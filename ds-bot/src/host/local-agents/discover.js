@@ -473,13 +473,13 @@ export function terminateChild(child, { forceKillAfterMs = DEFAULT_FORCE_KILL_AF
     return
   }
   signalChild(child, 'SIGTERM', { processGroup, platform, spawnKiller })
-  // In process-group mode the escalation target is the group, not the leader:
-  // a leader that exits first must not disarm the SIGKILL while descendants
-  // still ignore the SIGTERM. The probe question becomes group liveness.
   const groupMode = processGroup === true
-  const targetGone = () => (groupMode
-    ? !isChildAlive(child) && !processGroupAlive(child.pid)
-    : !isChildAlive(child))
+  // Outside process-group mode the child itself is the whole target, so any of
+  // exit/close/error settles it: the escalation disarms even when the fake or
+  // the event ordering still answers isChildAlive. In process-group mode the
+  // escalation target is the group, not the leader: a leader that exits first
+  // must not disarm the SIGKILL while descendants still ignore the SIGTERM.
+  const targetGone = () => !isChildAlive(child) && (!groupMode || !processGroupAlive(child.pid))
   if (targetGone()) return
   let timer
   const disarm = () => {
@@ -489,9 +489,10 @@ export function terminateChild(child, { forceKillAfterMs = DEFAULT_FORCE_KILL_AF
     child.off?.('error', onEnd)
   }
   const onEnd = () => {
-    // Only a dead target disarms the escalation. The listeners stay in place
-    // while the group still lives so a late descendant death shortens the wait.
-    if (targetGone()) disarm()
+    // In group mode only a dead target disarms the escalation; the listeners
+    // stay in place while the group still lives so a late descendant death
+    // shortens the wait.
+    if (!groupMode || targetGone()) disarm()
   }
   timer = setTimeout(() => {
     disarm()
