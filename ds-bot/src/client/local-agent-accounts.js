@@ -393,7 +393,7 @@ const usesOf = (refs) => {
 
 // One account's row: who it is, whether it is signed in, and what can be done with it.
 // A CLI with no guided sign-in keeps the copy-command button.
-export function AccountRow({ account, grouped = false, readOnly = false, armedRemove = false, armedLogout = false, onEdit, onRemove, onLogout, onBlurRemove, onChanged }) {
+export function AccountRow({ account, grouped = false, readOnly = false, quotaAction = null, armedRemove = false, armedLogout = false, onEdit, onRemove, onLogout, onBlurRemove, onChanged }) {
   const [open, setOpen] = useState(false)
   // Focus goes back to the Sign in button when the panel closes.
   const signButton = useRef(null)
@@ -427,7 +427,7 @@ export function AccountRow({ account, grouped = false, readOnly = false, armedRe
       armedRemove && uses !== '' ? h('span', { className: 'bt-note bt-la-note bt-danger', role: 'alert' }, t('Still used by {uses}. They will need another account.', { uses })) : null,
       armedLogout && account.profile === undefined ? h('span', { className: 'bt-note bt-la-note bt-danger', role: 'alert' }, t('This also signs {agent} out in your terminal.', { agent: account.name })) : null,
       message),
-    status !== null || guided || canCopy || named ? h('div', { className: 'bt-set-control bt-la-actions' },
+    status !== null || guided || canCopy || named || quotaAction !== null ? h('div', { className: 'bt-set-control bt-la-actions' },
       status !== null ? h('span', { className: 'bt-la-state', 'data-state': String(present ? account.signedIn : false) },
         h('i', { className: 'bt-cli-dot', 'aria-hidden': true }), status) : null,
       guided ? h('button', { ref: signButton, type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly || open, onClick: () => { if (!readOnly) setOpen(true) } }, signLabel) : null,
@@ -439,6 +439,7 @@ export function AccountRow({ account, grouped = false, readOnly = false, armedRe
         onClick: onLogout,
         onBlur: onBlurRemove,
       }, armedLogout ? t('Sign out?') : t('Sign out')) : null,
+      quotaAction,
       named ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: onEdit }, t('Edit')) : null,
       named ? h('button', {
         type: 'button',

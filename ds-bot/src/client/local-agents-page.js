@@ -2,12 +2,12 @@
 // and named accounts, and custom ACP agents the user added. A Bot runs on one of these
 // when the user chooses it: on the Create Bot form, or later under Runs on in the Bot's
 // settings.
-import { createElement as h, useEffect, useRef, useState } from 'react'
+import { createElement as h, useEffect, useId, useRef, useState } from 'react'
 import { AgentLogo, shortVersion } from './agent-cards.js'
 import { AccountRow, accountGroups, signedInOf } from './local-agent-accounts.js'
 import { PlusIcon, TrashIcon } from './icons.js'
 import { call } from './api.js'
-import { t } from './i18n.js'
+import { dateLocale, t } from './i18n.js'
 
 
 function AgentForm({ initial, submit, close }) {
@@ -112,6 +112,67 @@ function GroupHead({ agent, installed, canAdd, readOnly, onAdd }) {
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', disabled: readOnly, 'aria-label': t('Add account'), onClick: onAdd }, h(PlusIcon), t('Add account'))) : null)
 }
 
+function QuotaPanel({ result, loading, refresh, id }) {
+  const locale = dateLocale()
+  const datetime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' })
+  const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumSignificantDigits: 3 })
+  const time = (label, at) => h('time', { dateTime: new Date(at).toISOString() }, t(label, { time: datetime.format(at) }))
+  const failed = result?.status === 'error'
+  return h('div', { id, className: 'bt-la-quota', hidden: result === null && !loading },
+    h('div', { className: 'bt-la-quota-head' },
+      h('div', { className: 'bt-set-hint', role: 'status' },
+        loading ? t('Checking quota…')
+          : result?.status === 'unsupported'
+            ? (result.unsupportedReason === 'unavailable' ? t('Quota is unavailable.') : t('Quota is not supported.'))
+            : result?.fetchedAt != null ? time('Last checked: {time}', result.fetchedAt)
+              : null),
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: loading, onClick: refresh },
+        failed ? t('Try again') : t('Refresh quota'))),
+    !loading && failed ? h('div', { className: 'bt-set-hint bt-danger', role: 'alert' }, t('Could not check quota.')) : null,
+    !loading && result?.status === 'ok'
+      ? result.groups.length === 0
+        ? h('div', { className: 'bt-set-hint' }, t('No quota data reported.'))
+        : result.groups.map(({ label, description, windows }, index) => h('div', { key: index, className: 'bt-la-quota-group' },
+            h('h4', { className: 'bt-la-quota-label' }, label ?? t('Unnamed model')),
+            description ? h('div', { className: 'bt-set-hint' }, description) : null,
+            h('ul', { className: 'bt-la-quota-windows' }, windows.map(({ window, remainingFraction, resetAt, disabled }, at) => h('li', { key: at },
+              h('span', null, window === 'weekly' ? t('Weekly quota') : window === '5h' ? t('5-hour quota') : window),
+              h('span', { className: !disabled && remainingFraction === 0 ? 'bt-danger' : undefined },
+                disabled ? t('Quota disabled') : remainingFraction === null ? t('Remaining quota unknown')
+                  : remainingFraction === 0 ? t('Quota exhausted') : t('{percent} remaining', { percent: percent.format(remainingFraction) })),
+              resetAt != null ? h('span', { className: 'bt-set-hint' }, time('Resets: {time}', resetAt)) : null)))))
+      : null)
+}
+
+// Quota is read from the CLI's own login, so its button sits on the Global row.
+function QuotaRow({ agent, render }) {
+  const id = useId()
+  const [result, setResult] = useState(null)
+  const [loading, setLoading] = useState(false)
+  const pending = useRef(false)
+  const open = loading || result !== null
+  const check = async (refresh = false) => {
+    if (pending.current) return
+    pending.current = true
+    setLoading(true)
+    try {
+      setResult(await call('local-agent-quota', { route: agent.route, ...(refresh ? { refresh: true } : {}) }))
+    } catch {
+      setResult({ status: 'error' })
+    } finally {
+      pending.current = false
+      setLoading(false)
+    }
+  }
+  return h('div', null,
+    render(h('button', {
+      type: 'button', className: 'bt-soft bt-soft-sm', disabled: loading,
+      'aria-controls': id, 'aria-expanded': open,
+      onClick: () => { if (open) setResult(null); else void check() },
+    }, open ? t('Hide quota') : t('View quota'))),
+    h(QuotaPanel, { result, loading, id, refresh: () => void check(true) }))
+}
+
 export function LocalAgentsPage({ run, readOnly = false }) {
   const [view, setView] = useState(null)
   const [editing, setEditing] = useState(null) // 'new' | custom.id | 'profile:new:' + base route | 'profile:' + route
@@ -181,11 +242,12 @@ export function LocalAgentsPage({ run, readOnly = false }) {
       })
     }
     const logoutKey = `logout:${account.route}`
-    return h(AccountRow, {
+    const row = quotaAction => h(AccountRow, {
       key: account.route,
       account,
       grouped: true,
       readOnly,
+      quotaAction,
       armedRemove: key !== null && armedRemove === key,
       armedLogout: armedRemove === logoutKey,
       onEdit: () => { if (!readOnly) { setArmedRemove(null); setEditing(key) } },
@@ -194,22 +256,27 @@ export function LocalAgentsPage({ run, readOnly = false }) {
       onBlurRemove: () => { disarm(key); disarm(logoutKey) },
       onChanged: reload,
     })
+    return account.isGlobal && group.agent.supportsQuota === true
+      ? h(QuotaRow, { key: account.route, agent: group.agent, render: row })
+      : row()
   }
   const renderGroup = (group) => {
     const { agent } = group
     // A CLI with only its Global login and no way to add accounts stays one plain row.
     if (group.installed && group.accounts.length === 1 && !group.canAdd) {
       const [account] = group.accounts
-      return h(AgentSignInRow, {
+      const row = quotaAction => h(AgentSignInRow, {
         key: agent.route,
         agent,
         account: { ...account, title: agent.name },
         readOnly,
+        quotaAction,
         armedLogout: armedRemove === `logout:${account.route}`,
         onLogout: () => { if (confirmed(`logout:${account.route}`)) void run(call('local-agent-logout', { route: account.route })).then(reload) },
         onBlurRemove: () => disarm(`logout:${account.route}`),
         onChanged: reload,
       })
+      return agent.supportsQuota === true ? h(QuotaRow, { key: agent.route, agent, render: row }) : row()
     }
     const addKey = `profile:new:${agent.route}`
     return [
