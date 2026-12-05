@@ -1524,7 +1524,10 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
 .bt-veil{animation:bt-veil-in .22s ease-out}
 .bt-with-icon{display:inline-flex;align-items:center;gap:4px}
 .bt-with-icon svg{width:14px;height:14px}
-.bt-soft-sm.bt-with-icon:not(.bt-tour-trigger){gap:5px}
+.bt-soft-sm.bt-with-icon:not(.bt-tour-trigger){height:28px;border-radius:8px;border:.5px solid var(--bt-line-2);background:var(--bt-card);box-shadow:var(--bt-btn-shadow);padding:0 10px 0 8px;gap:5px;font-size:12.5px;line-height:16px;font-weight:500;color:var(--bt-ink);box-sizing:border-box}
+.bt-soft-sm.bt-with-icon:not(.bt-tour-trigger):hover:not(:disabled){background:var(--bt-hover);border-color:color-mix(in srgb,var(--bt-ink) 22%,transparent)}
+body[data-ds-dark-theme] .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger){background:color-mix(in srgb,var(--bt-ink) 6%,var(--bt-card))}
+body[data-ds-dark-theme] .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger):hover:not(:disabled){background:color-mix(in srgb,var(--bt-ink) 11%,var(--bt-card))}
 .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger) svg{width:12px;height:12px;opacity:.75;flex:none}
 .bt-tag-admin{display:inline-flex;align-items:center;gap:4px}
 .bt-create-inline{padding:20px;border:.5px solid var(--bt-glass-rim);border-radius:12px;background:var(--bt-card);box-shadow:var(--bt-card-shadow)}

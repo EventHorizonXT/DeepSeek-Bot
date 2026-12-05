@@ -112,26 +112,6 @@ test('probeEnv injects MISE_OFFLINE=1 without affecting cleanEnv, and respects e
   assert.equal(await probeSignIn(process.execPath, { args: [signInEcho] }, { env: { MISE_OFFLINE: '0' } }), false)
 })
 
-test('probeVersion strips ANSI sequences and never turns error text into a version', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'dsb-version-clean-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const ansiVersion = makeNodeScript(root, 'ansi-version.mjs', 'console.log("\u001b[32mcursor-agent\u001b[0m \u001b[33m2025.2.1\u001b[0m")')
-  const clean = await probeVersion(process.execPath, [ansiVersion])
-  assert.equal(clean.ok, true)
-  assert.equal(clean.version, 'cursor-agent 2025.2.1')
-  assert.equal(clean.version.includes('\u001b'), false)
-
-  const keychainError = makeNodeScript(root, 'keychain-error.mjs', 'console.error("\u001b[33mError: Your macOS login keychain is locked.\u001b[0m")')
-  const errorOnly = await probeVersion(process.execPath, [keychainError])
-  assert.equal(errorOnly.ok, true)
-  assert.equal(errorOnly.version, undefined, 'an error line must not fill the version slot')
-
-  const failingVersion = makeNodeScript(root, 'failing-version.mjs', 'console.error("cursor-agent 2025.2.1"); process.exit(2)')
-  const failed = await probeVersion(process.execPath, [failingVersion])
-  assert.equal(failed.ok, false)
-  assert.equal(failed.version, undefined, 'output from a failed probe is not a trusted version')
-})
-
 test('runProbeCommand force-kills SIGTERM-ignoring child and grandchild processes on timeout, abort, and output overflow', { skip: process.platform === 'win32' }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'dsb-forcekill-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))

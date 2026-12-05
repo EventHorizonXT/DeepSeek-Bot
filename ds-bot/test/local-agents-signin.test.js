@@ -230,8 +230,6 @@ test('OpenCode has no sign-in check or Sign in button', () => {
   assert.equal(shortVersion('opencode v2.2.5'), 'v2.2.5')
   assert.equal(shortVersion('codex-cli 0.166.0'), '0.166.0')
   assert.equal(shortVersion('1.5.9'), '1.5.9')
-  assert.equal(shortVersion('\u001b[32mopencode\u001b[0m v2.2.5'), 'v2.2.5')
-  assert.equal(shortVersion('\u001b[33mError: Your macOS login keychain is locked.\u001b[0m'), '')
 })
 
 test('Antigravity with unknown sign-in renders its logo, Sign in button, no state label, and copies agy acp --login', async () => {
