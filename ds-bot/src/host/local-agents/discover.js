@@ -8,6 +8,7 @@ import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join, posix, win32 } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { compareSemver, parseSemver } from '../../shared/semver.js'
+import { versionLineOf } from '../../shared/ansi.js'
 import { isInjectedGitConfigEnvKey } from '../git-config-env.js'
 
 // The CLI signs in by itself; an API key or another agent's backend variable in
@@ -599,9 +600,9 @@ export async function probeVersion(executable, args, env, { timeoutMs = 10_000, 
       env: withProbeEnv(env ?? cleanEnv()),
       spawnOptions: launch.options,
     })
-    if (result.timedOut || result.aborted || result.overflowed) return { ok: false, version: undefined }
-    const text = `${result.stdout}${result.stderr}`.split('\n').map(line => line.trim()).find(Boolean)
-    return { ok: result.ok, version: text }
+    if (!result.ok) return { ok: false, version: undefined }
+    const text = versionLineOf(`${result.stdout}\n${result.stderr}`)
+    return { ok: true, version: text === '' ? undefined : text }
   } catch {
     return { ok: false, version: undefined }
   }

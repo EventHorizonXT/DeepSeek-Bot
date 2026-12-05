@@ -689,6 +689,22 @@ test('review: signing in again over a live account warns that existing CLI sessi
 // socket must not offer an entry that only fails after the click). The legacy
 // supportsProfiles flag is the fallback for hosts with no rich view at all.
 
+test('AccountRow does not repeat the scope label under the same account title', async () => {
+  const { harness, AccountRow } = await load()
+  const base = { route: 'local-codex-cli', name: 'Codex CLI', version: '0.80.0', signedIn: true, canLogin: true }
+  const render = account => harness.render(harness.React.createElement(AccountRow, { account, grouped: true, readOnly: false }))
+
+  const globalRow = render({ ...base, isGlobal: true, title: 'Global', label: 'Global' })
+  assert.equal(find(globalRow, node => String(node.props?.className ?? '').includes('bt-la-sub')), undefined, 'Global is not repeated')
+
+  const namedRow = render({ ...base, isGlobal: false, title: 'Work', label: 'Work' })
+  assert.equal(find(namedRow, node => String(node.props?.className ?? '').includes('bt-la-sub')), undefined, 'the account name is not repeated')
+
+  const detailedRow = render({ ...base, isGlobal: false, title: 'Work', label: 'Work', plan: 'pro' })
+  const sub = find(detailedRow, node => String(node.props?.className ?? '').includes('bt-la-sub'))
+  assert.equal(textOf(sub), 'pro', 'only non-duplicate details remain')
+})
+
 test('r3-5: accountGroups gates canAdd on capabilities.namedAccounts when the rich view knows it', async () => {
   const { accountGroups } = await load()
   const legacy = {

@@ -10,6 +10,7 @@ import { CheckIcon } from './icons.js'
 import { ModelMenu } from './model-menu.js'
 import { Segmented } from './motion.js'
 import { t } from './i18n.js'
+import { versionLineOf } from '../shared/ansi.js'
 
 // The CLIs found on this machine and the custom agents, read when the list is about to show.
 export function useLocalAgents(wanted) {
@@ -43,8 +44,9 @@ export function useLocalAgents(wanted) {
 // Strips a repeated CLI name ("codex-cli 0.166.0") and trailing build hash ("(91c3aec)")
 // from a `--version` line so it sits cleanly beside the agent's name.
 export const shortVersion = (version) => {
-  if (!version) return ''
-  return String(version)
+  const line = versionLineOf(version)
+  if (line === '') return ''
+  return line
     .replace(/\s*\([^)]*\)\s*$/u, '')
     .replace(/^[a-z][\w-]*\s+(?=v?\d)/iu, '')
     .trim()

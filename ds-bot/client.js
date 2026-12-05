@@ -38918,10 +38918,7 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
 .bt-veil{animation:bt-veil-in .22s ease-out}
 .bt-with-icon{display:inline-flex;align-items:center;gap:4px}
 .bt-with-icon svg{width:14px;height:14px}
-.bt-soft-sm.bt-with-icon:not(.bt-tour-trigger){height:28px;border-radius:8px;border:.5px solid var(--bt-line-2);background:var(--bt-card);box-shadow:var(--bt-btn-shadow);padding:0 10px 0 8px;gap:5px;font-size:12.5px;line-height:16px;font-weight:500;color:var(--bt-ink);box-sizing:border-box}
-.bt-soft-sm.bt-with-icon:not(.bt-tour-trigger):hover:not(:disabled){background:var(--bt-hover);border-color:color-mix(in srgb,var(--bt-ink) 22%,transparent)}
-body[data-ds-dark-theme] .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger){background:color-mix(in srgb,var(--bt-ink) 6%,var(--bt-card))}
-body[data-ds-dark-theme] .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger):hover:not(:disabled){background:color-mix(in srgb,var(--bt-ink) 11%,var(--bt-card))}
+.bt-soft-sm.bt-with-icon:not(.bt-tour-trigger){gap:5px}
 .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger) svg{width:12px;height:12px;opacity:.75;flex:none}
 .bt-tag-admin{display:inline-flex;align-items:center;gap:4px}
 .bt-create-inline{padding:20px;border:.5px solid var(--bt-glass-rim);border-radius:12px;background:var(--bt-card);box-shadow:var(--bt-card-shadow)}
@@ -49197,6 +49194,22 @@ function runModeNotes({ bot, roster, target, agent }) {
   return notes;
 }
 
+// src/shared/ansi.js
+var CSI = /(?:\u001b\[|\u009b)[\u0020-\u003f]*[\u0040-\u007e]/giu;
+var OSC = /\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/giu;
+var ESC = /\u001b[@-_]/giu;
+function stripAnsi(value) {
+  return String(value ?? "").replace(OSC, "").replace(CSI, "").replace(ESC, "");
+}
+var VERSION_SHAPE = /\d/u;
+var ERROR_SHAPE = /^(?:error|fatal|warning|usage|invalid|failed)\b/iu;
+function versionLineOf(value) {
+  for (const line of stripAnsi(value).split(/\r?\n/u).map((line2) => line2.trim())) {
+    if (line !== "" && VERSION_SHAPE.test(line) && !ERROR_SHAPE.test(line)) return line;
+  }
+  return "";
+}
+
 // src/client/agent-cards.js
 var import_react33 = require("react");
 function useLocalAgents(wanted) {
@@ -49227,8 +49240,9 @@ function useLocalAgents(wanted) {
   return { agents, known: view !== null, scanning, refresh: () => load("local-agent-refresh") };
 }
 var shortVersion = (version) => {
-  if (!version) return "";
-  return String(version).replace(/\s*\([^)]*\)\s*$/u, "").replace(/^[a-z][\w-]*\s+(?=v?\d)/iu, "").trim();
+  const line = versionLineOf(version);
+  if (line === "") return "";
+  return line.replace(/\s*\([^)]*\)\s*$/u, "").replace(/^[a-z][\w-]*\s+(?=v?\d)/iu, "").trim();
 };
 function AgentLogo({ route, name = "", size = 28, className = "bt-cli-logo" }) {
   const logo = agentAvatar(route)?.image;
@@ -68692,7 +68706,8 @@ function AccountRow({ account, grouped: grouped3 = false, readOnly = false, quot
   const status = !present ? t("Not installed") : account.signedIn === true ? t("Signed in") : account.signedIn === false ? t("Not signed in") : account.signedIn === "pending" ? t("Signing in…") : null;
   const signLabel = account.signedIn === true ? t("Sign in again") : t("Sign in");
   const uses = usesOf(account.refs);
-  const person = [account.label, account.plan].filter(Boolean).join(" · ");
+  const titleKey = norm2(account.title);
+  const person = [...new Set([account.label, account.plan].filter(Boolean))].filter((item) => norm2(item) !== titleKey && !(account.isGlobal === true && norm2(item) === "global")).join(" · ");
   const row = (0, import_react69.createElement)(
     "div",
     { key: "row", className: grouped3 ? "bt-set-row bt-la-row bt-la-account" : "bt-set-row bt-la-row" },

@@ -414,7 +414,10 @@ export function AccountRow({ account, grouped = false, readOnly = false, quotaAc
         : account.signedIn === 'pending' ? t('Signing in…') : null
   const signLabel = account.signedIn === true ? t('Sign in again') : t('Sign in')
   const uses = usesOf(account.refs)
-  const person = [account.label, account.plan].filter(Boolean).join(' · ')
+  const titleKey = norm(account.title)
+  const person = [...new Set([account.label, account.plan].filter(Boolean))]
+    .filter(item => norm(item) !== titleKey && !(account.isGlobal === true && norm(item) === 'global'))
+    .join(' · ')
   const row = h('div', { key: 'row', className: grouped ? 'bt-set-row bt-la-row bt-la-account' : 'bt-set-row bt-la-row' },
     grouped ? null : h(AgentLogo, { route: account.route, name: account.name, size: 32, className: 'bt-cli-logo bt-la-logo' }),
     h('div', { className: 'bt-set-copy bt-la-copy' },
