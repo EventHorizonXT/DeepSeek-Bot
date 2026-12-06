@@ -922,6 +922,9 @@ function Streaming({ sessionId, p, flat, maxWidth, inRoom }: { sessionId: string
     if (onFeed === undefined) return
     const attempts = new Map<string, string>()
     return onFeed((event, data) => {
+      // The link sends this when a new connection has completed its handshake, before the
+      // events that connection buffered: the phone link replays no stream, so whatever is
+      // still held here belongs to a link that is gone.
       if (event === 'hello') { attempts.clear(); setText(''); return }
       if (event !== 'stream' || data?.sessionId !== sessionId) return
       if (data.phase === 'start') attempts.set(data.attemptId, '')

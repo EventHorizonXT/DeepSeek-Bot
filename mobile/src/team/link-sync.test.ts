@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { after, before, test } from 'node:test'
+import { runInNewContext } from 'node:vm'
+import ts from 'typescript'
 import type { TeamState } from '../connection.ts'
 import { pendingCountOf } from '../nav/pending.ts'
 
@@ -187,6 +190,61 @@ test('useTeamLink forwards hello and replay events to chat feed listeners in ord
   link.emit('stream', { phase: 'start', sessionId: 's1', attemptId: 'a1' })
   link.emit('stream', { text: 'Replay', sessionId: 's1', attemptId: 'a1' })
   assert.deepEqual(events, ['hello', 'stream', 'stream'])
+})
+
+// Streaming's source, compiled on its own, fed by the real link.
+function mountStreaming() {
+  const source = readFileSync(new URL('../screens/Chat.tsx', import.meta.url), 'utf8')
+  const component = source.slice(source.indexOf('function Streaming('), source.indexOf('\nconst type ='))
+  const { outputText } = ts.transpileModule(component, { compilerOptions: { jsx: ts.JsxEmit.React } })
+  let listener: (event: string, data?: any) => void = () => {}
+  let text = ''
+  const render = runInNewContext(`${outputText}\nStreaming`, {
+    useTeam: () => ({ onFeed: (fn: typeof listener) => { listener = fn; return () => {} } }),
+    useState: () => [text, (value: string) => { text = value }],
+    useEffect: (fn: () => void) => fn(),
+    React: { createElement: () => null },
+    Item: () => null,
+  })
+  render({ sessionId: 's1' })
+  return { feed: (event: string, data?: any) => listener(event, data), text: () => text }
+}
+
+test('a new connection resets the stream before it dispatches the events it buffered', async (t) => {
+  const hellos: ((value: { api: number; capabilities: string[]; boot: string; seq: number }) => void)[] = []
+  const link = mountUseTeamLink({
+    onStateCall: async () => ({ revision: 1, bots: [], rooms: [] }) as TeamState,
+    onHelloCall: () => new Promise(resolve => { hellos.push(resolve) }),
+  })
+  t.after(link.cleanup)
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20))
+  const until = async (ready: () => boolean) => {
+    for (let attempt = 0; attempt < 50 && !ready(); attempt += 1) await settle()
+    assert.equal(ready(), true, 'the link did not reach the expected state')
+  }
+  link.render()
+  await until(() => hellos.length === 1)
+  const chat = mountStreaming()
+  const seen: string[] = []
+  const off = link.render().onFeed((event: string, data: any) => { seen.push(event); chat.feed(event, data) })
+  t.after(off)
+  // The first connection is up: a reply starts, and its `end` is lost with the link.
+  hellos.shift()!({ api: 1, capabilities: [], boot: 'boot-1', seq: 0 })
+  await settle()
+  link.emit('stream', { phase: 'start', sessionId: 's1', attemptId: 'old' })
+  link.emit('stream', { text: '如果想', sessionId: 's1', attemptId: 'old' })
+  assert.equal(chat.text(), '如果想')
+  link.dropLink()
+  await until(() => hellos.length === 1)
+  // The new connection already carries stream events before its handshake completes.
+  link.emit('stream', { phase: 'start', sessionId: 's1', attemptId: 'new' })
+  link.emit('stream', { text: '接着写', sessionId: 's1', attemptId: 'new' })
+  assert.equal(chat.text(), '如果想', 'nothing is dispatched before the handshake')
+  hellos.shift()!({ api: 1, capabilities: [], boot: 'boot-2', seq: 0 })
+  await settle()
+  // The reset came first: the new connection's own stream is on screen, the old one is gone.
+  assert.deepEqual(seen.slice(-3), ['hello', 'stream', 'stream'])
+  assert.equal(chat.text(), '接着写')
 })
 
 test('useTeamLink continues polling after a transient state error and reconciles settled pending items', async (t) => {
