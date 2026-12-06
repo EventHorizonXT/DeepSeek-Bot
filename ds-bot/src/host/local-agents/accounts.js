@@ -22,10 +22,11 @@ const MAX_LOGIN_LINE_LENGTH = 4096
 // redirect_uri, state — the CSRF nonce a legitimate flow needs) intact.
 const CREDENTIAL_PARAM_KEYS = new Set(['code', 'access_token', 'refresh_token', 'id_token', 'token', 'auth_code', 'authorization_code'])
 const USER_CODE_PATTERNS = [
-  /enter the code:?\s*([A-Z0-9][A-Z0-9-]{2,23})\s*$/i,
+  /enter (?:the|this)(?:\s+(?:one-time|verification|device))?\s+code:?\s*([A-Z0-9][A-Z0-9-]{2,23})\s*$/i,
   /enter code:?\s*([A-Z0-9][A-Z0-9-]{2,23})\s*$/i,
   /\bcode:\s*([A-Z0-9][A-Z0-9-]{2,23})\s*$/i,
 ]
+const EXPECT_CODE_PROMPT_RE = /\benter\s+(?:the|this)(?:\s+(?:one-time|verification|device))?\s+code\b/i
 const BARE_TOKEN_RE = /^[A-Z0-9][A-Z0-9-]{3,23}$/
 const EXPIRES_RE = /expires in (\d+)\s*(minutes?|mins?|seconds?|secs?|hours?)/i
 
@@ -625,7 +626,7 @@ export class AccountManager {
         }
       }
       if (run.pendingUserCode === undefined) {
-        if (/enter the code\b/i.test(trimmed)) run.expectCodeLines = 2
+        if (EXPECT_CODE_PROMPT_RE.test(trimmed)) run.expectCodeLines = 2
         else if (run.expectCodeLines > 0) {
           run.expectCodeLines -= 1
           if (BARE_TOKEN_RE.test(trimmed)) setUserCode(trimmed)

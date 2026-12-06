@@ -391,3 +391,29 @@ test('manager logout removes only the route account credentials and invalidates 
   assert.equal(existsSync(join(globalDir, 'auth.json')), true, 'global credentials are not touched')
   assert.deepEqual(invalidated, [route], 'logout invalidates only the profile route')
 })
+
+test('parseLine captures real Codex 0.174 multi-line one-time device code output', (t) => {
+  const { manager } = setupManager(t, 'codex')
+  const run = {
+    route: BASE.codex,
+    done: false,
+    flow: 'device',
+    adapter: { loginFlow: { authHosts: ['auth.openai.com'], acceptsCode: false } },
+    lineBytes: 0,
+    lines: [],
+    expectCodeLines: 0,
+  }
+  const realLines = [
+    'Welcome to Codex [v0.174.0]',
+    "OpenAI's command-line coding agent",
+    'Follow these steps to sign in with ChatGPT using device code authorization:',
+    '1. Open this link in your browser and sign in to your account',
+    '   https://auth.openai.com/codex/device',
+    '2. Enter this one-time code (expires in 15 minutes)',
+    '   MSKB-AIGFV',
+  ]
+  for (const line of realLines) manager.parseLine(run, line)
+  assert.equal(run.challenge?.url, 'https://auth.openai.com/codex/device')
+  assert.equal(run.challenge?.userCode, 'MSKB-AIGFV')
+  assert.equal(typeof run.challenge?.expiresAt, 'number')
+})
