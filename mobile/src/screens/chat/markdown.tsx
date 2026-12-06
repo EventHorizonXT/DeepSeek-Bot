@@ -8,6 +8,9 @@ import { lexer, type Token, type Tokens } from 'marked'
 import { useTeam } from '../../team/context.tsx'
 import { t } from '../../ui/i18n.ts'
 import { MONO, radius, type as typeScale, type Palette } from '../../ui/tokens.ts'
+import type { Photo } from '../../team/save-image.ts'
+import { photoFromDataUri, photoUri, type PhotoUnavailable } from '../../team/photo-bytes.ts'
+import { PhotoActions } from './photo-actions.tsx'
 import {
   computeTableWidths,
   listItemInfo,
@@ -291,7 +294,10 @@ function MarkdownTable({ table, p, ink, textColor, fs, lh, top, bottom }: {
 }
 
 const MD_IMAGE_TTL_MS = 15_000
-type MdImageEntry = { uri?: string; svg?: string; rev?: string; at: number }
+// `unavailable` says why an image the phone read itself has no bytes to hand on; it is
+// still shown, and the viewer says so instead of offering two actions that cannot work.
+type MdImageEntry = { uri?: string; svg?: string; rev?: string; photo?: Photo; unavailable?: PhotoUnavailable; at: number }
+type MdImageShown = Omit<MdImageEntry, 'at'>
 const mdImageCache = new Map<string, MdImageEntry>()
 const MD_IMAGES_KEPT = 64
 let mdImageEpoch = 0
@@ -303,7 +309,7 @@ export function bumpMarkdownImageCache(): void {
   for (const listener of mdImageListeners) listener(mdImageEpoch)
 }
 
-function keepMdImage(key: string, value: { uri?: string; svg?: string; rev?: string }) {
+function keepMdImage(key: string, value: MdImageShown) {
   mdImageCache.set(key, { ...value, at: Date.now() })
   if (mdImageCache.size > MD_IMAGES_KEPT) {
     const oldest = mdImageCache.keys().next().value
@@ -311,14 +317,30 @@ function keepMdImage(key: string, value: { uri?: string; svg?: string; rev?: str
   }
 }
 
+// The photo of a markdown image, for the viewer. A link names the file it points at; a
+// `data:` image has no name of its own, and the gallery makes one from its type.
+const mdPhotoOf = (entry: { photo?: Photo } | null, href: string): Photo | undefined => {
+  if (entry?.photo === undefined) return undefined
+  const name = /^data:/i.test(href) ? undefined : href.split(/[?#]/)[0].split('/').filter(Boolean).pop()
+  return { ...entry.photo, name }
+}
+
+const unavailableText = (reason: PhotoUnavailable) =>
+  reason === 'too-large' ? t('This image is too large to keep')
+    : reason === 'not-an-image' ? t('The link is not an image')
+      : reason === 'external' ? t('An image from a link cannot be saved or shared')
+        : t('This image cannot be saved or shared')
+
 function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
   href: string; alt: string; linkHref?: string; p: Palette; ink: Ink; sessionId?: string; botId?: string
 }) {
   const { call } = useTeam()
   const remote = /^https?:\/\//i.test(href) || /^data:image\//i.test(href)
+  const dataUri = /^data:image\//i.test(href)
   const cacheKey = remote ? href : `${sessionId ?? ''}:${botId ?? ''}:${href}`
-  const [loaded, setLoaded] = useState<{ uri?: string; svg?: string; rev?: string } | null>(() => (remote ? { uri: href } : mdImageCache.get(cacheKey) ?? null))
+  const [loaded, setLoaded] = useState<MdImageShown | null>(() => (remote ? { uri: href } : mdImageCache.get(cacheKey) ?? null))
   const [failed, setFailed] = useState(false)
+  const [unavailable, setUnavailable] = useState<PhotoUnavailable | undefined>(undefined)
   const [aspect, setAspect] = useState<number>(16 / 9)
   const [open, setOpen] = useState(false)
   const [epoch, setEpoch] = useState(mdImageEpoch)
@@ -334,7 +356,23 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
 
   useEffect(() => {
     setFailed(false)
-    if (remote) { setLoaded({ uri: href }); return }
+    setUnavailable(undefined)
+    if (remote) {
+      // A `data:` image carries its own bytes, and what the viewer shows is those bytes, so a
+      // tap hands on exactly what is on screen. An image behind a link is shown as the link:
+      // the phone does not download it, and says so instead of offering what it cannot keep.
+      if (!dataUri) {
+        setLoaded({ uri: href })
+        setUnavailable('external')
+        return
+      }
+      const read = photoFromDataUri(href)
+      const uri = read.photo === undefined ? href : photoUri(read.photo)
+      keepMdImage(cacheKey, { uri, photo: read.photo, unavailable: read.unavailable })
+      setLoaded({ uri, photo: read.photo })
+      setUnavailable(read.unavailable)
+      return
+    }
     const cached = mdImageCache.get(cacheKey)
     if (lastKeyRef.current !== cacheKey) {
       lastKeyRef.current = cacheKey
@@ -350,7 +388,7 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
         if (!active) return
         const res = result as { mime?: string; bytes?: string; rev?: string; unchanged?: boolean }
         if (res?.unchanged === true && cached !== undefined) {
-          keepMdImage(cacheKey, { uri: cached.uri, svg: cached.svg, rev: res.rev ?? cached.rev })
+          keepMdImage(cacheKey, { uri: cached.uri, svg: cached.svg, rev: res.rev ?? cached.rev, photo: cached.photo, unavailable: cached.unavailable })
           return
         }
         if (typeof res?.bytes !== 'string' || res.bytes === '') { setFailed(true); return }
@@ -364,7 +402,8 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
           } catch { setFailed(true) }
         } else {
           const uri = `data:${mime};base64,${res.bytes}`
-          const next = { uri, rev: res.rev }
+          // The bytes stay with the entry: the viewer saves and shares the photo itself.
+          const next = { uri, rev: res.rev, photo: { mime, data: res.bytes } }
           keepMdImage(cacheKey, next)
           setLoaded(prev => (prev?.rev !== undefined && prev.rev === next.rev && prev.uri === next.uri ? prev : next))
         }
@@ -423,6 +462,11 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
           <Pressable onPress={() => setOpen(false)} style={[styles.imgClose, { top: insets.top + 10 }]}>
             <Text style={[typeScale.settingsRow, { color: '#fff' }]}>{t('Done')}</Text>
           </Pressable>
+          <PhotoActions
+            photo={mdPhotoOf(loaded, href)}
+            note={unavailable === undefined ? undefined : unavailableText(unavailable)}
+            bottom={insets.bottom + 18}
+          />
         </Pressable>
       </Modal>
     </View>

@@ -16,6 +16,8 @@ import { viewHasControls } from './inline-views.ts'
 import { handoffTitleOf, relayReplyText, roundEventText, settledQuestionPicks, stripLongNote, type RelayReplyData, type SettledQuestionData } from './settled.ts'
 import { viewAnswerText } from 'deep-view/core'
 import type { FileRef } from '../../team/file-preview.ts'
+import type { Photo } from '../../team/save-image.ts'
+import { PhotoActions } from './photo-actions.tsx'
 
 export interface ImageRef { attachmentId: string; mime?: string; name?: string }
 
@@ -68,9 +70,10 @@ export interface ChatItem {
 // Session data URIs, kept only in memory so nothing touches disk. The chat shows
 // previews; an original is fetched when its photo is opened, and only the last few stay.
 const imageCache = new Map<string, string>()
-const originals = new Map<string, string>()
+const originals = new Map<string, Photo>()
 const ORIGINALS_KEPT = 6
-const dataUri = (value: unknown) => `data:${(value as { mime?: string })?.mime ?? 'image/png'};base64,${(value as { data?: string })?.data ?? ''}`
+const photoOf = (value: unknown): Photo => ({ mime: (value as { mime?: string })?.mime ?? 'image/png', data: (value as { data?: string })?.data ?? '' })
+const dataUri = (photo: Photo) => `data:${photo.mime};base64,${photo.data}`
 
 // One displayItems row (parts.js). Bubbles: radius 18, padding 7×12, Bot on the
 // theme's bubble color, the user on user/userInk. `prefs.width` caps the Bot
@@ -419,20 +422,25 @@ function ImageGrid({ refs, sessionId, p }: { refs: ImageRef[]; sessionId: string
 export function PhotoViewer({ open, onClose }: { open: { sessionId: string; refs: ImageRef[]; index: number } | null; onClose: () => void }) {
   const insets = useSafeAreaInsets()
   const width = Dimensions.get('window').width
-  const [at, setAt] = useState(0)
-  useEffect(() => { if (open !== null) setAt(open.index) }, [open])
+  // The page comes from `open.index` in the very render that opens the viewer, and a swipe
+  // moves it from there. Waiting for an effect would let the first frame act on the page the
+  // previous opening left behind, so the photo shown, its name and its bytes could differ.
+  const [swiped, setSwiped] = useState<{ open: typeof open; at: number } | undefined>(undefined)
+  const at = open === null ? 0 : swiped?.open === open ? swiped.at : open.index
   const refs = open?.refs ?? []
   const states = useImages(open?.sessionId ?? '', refs)
   const whole = useOriginal(open?.sessionId ?? '', open !== null ? refs[at] : undefined)
+  // The computer's name for the photo, which the image itself does not carry.
+  const photo = whole === undefined ? undefined : { ...whole, name: refs[at]?.name }
   return (
     <Modal visible={open !== null} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <View style={styles.viewer}>
         {open !== null ? (
           <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}
             contentOffset={{ x: open.index * width, y: 0 }}
-            onMomentumScrollEnd={event => setAt(Math.round(event.nativeEvent.contentOffset.x / width))}>
+            onMomentumScrollEnd={event => setSwiped({ open, at: Math.round(event.nativeEvent.contentOffset.x / width) })}>
             {refs.map((ref, index) => {
-              const uri = (index === at ? whole : undefined) ?? states[index]?.uri
+              const uri = (index === at && whole !== undefined ? dataUri(whole) : undefined) ?? states[index]?.uri
               return (
                 <Pressable key={ref.attachmentId} onPress={onClose} style={{ width, flex: 1, justifyContent: 'center' }}>
                   {uri !== undefined ? <Image source={{ uri }} style={{ width, height: '100%' }} resizeMode="contain" accessibilityLabel={ref.name ?? t('Image')} /> : <ActivityIndicator color="#fff" />}
@@ -447,6 +455,7 @@ export function PhotoViewer({ open, onClose }: { open: { sessionId: string; refs
             <Text style={[typeScale.settingsRow, { color: '#fff' }]}>{t('Done')}</Text>
           </Pressable>
         </View>
+        {open === null ? null : <PhotoActions photo={photo} bottom={insets.bottom + 18} />}
       </View>
     </Modal>
   )
@@ -466,7 +475,7 @@ function useImages(sessionId: string, refs: ImageRef[]): ImageState[] {
       if (imageCache.has(cacheKey)) continue
       call('image', { sessionId, attachmentId: ref.attachmentId, preview: true })
         .then(value => {
-          imageCache.set(cacheKey, dataUri(value))
+          imageCache.set(cacheKey, dataUri(photoOf(value)))
           if (live) bump(n => n + 1)
         })
         .catch(error => {
@@ -484,27 +493,33 @@ function useImages(sessionId: string, refs: ImageRef[]): ImageState[] {
 }
 
 // The original of the photo open in the viewer; the preview shows until it arrives.
-function useOriginal(sessionId: string, ref: ImageRef | undefined): string | undefined {
+// The photo is kept with the key it was fetched for: after a swipe the state still holds
+// the previous photo until the effect runs, and pairing it with the new ref's name would
+// show, share or save the wrong image.
+function useOriginal(sessionId: string, ref: ImageRef | undefined): Photo | undefined {
   const { call } = useTeam()
   const key = ref === undefined ? undefined : `${sessionId}:${ref.attachmentId}`
-  const [uri, setUri] = useState<string | undefined>(undefined)
+  const [held, setHeld] = useState<{ key: string; photo: Photo } | undefined>(undefined)
   useEffect(() => {
-    if (key === undefined || ref === undefined) { setUri(undefined); return }
+    if (key === undefined || ref === undefined) { setHeld(undefined); return }
     const kept = originals.get(key)
-    setUri(kept)
+    setHeld(kept === undefined ? undefined : { key, photo: kept })
     if (kept !== undefined) return
     let live = true
     call('image', { sessionId, attachmentId: ref.attachmentId })
       .then(value => {
-        const next = dataUri(value)
+        const next = photoOf(value)
         originals.set(key, next)
         while (originals.size > ORIGINALS_KEPT) originals.delete(originals.keys().next().value as string)
-        if (live) setUri(next)
+        if (live) setHeld({ key, photo: next })
       })
       .catch(() => {})
     return () => { live = false }
   }, [key])
-  return uri
+  if (key === undefined) return undefined
+  const cached = originals.get(key)
+  if (cached !== undefined) return cached
+  return held?.key === key ? held.photo : undefined
 }
 
 // The bottom sheet a long-press opens: copy the source text or read it in a
