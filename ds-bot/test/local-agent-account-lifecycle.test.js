@@ -472,9 +472,13 @@ test('r3-3: cancel on an expired run whose real child is slow to die still waits
   // it, and the cancel lands inside the settle window. On Windows taskkill is
   // forceful, so the child always dies — what this pins cross-platform is the
   // ordering: when cancel resolves, no login process of that route is alive.
-  const marker = join(mkdtempSync(join(tmpdir(), 'dsb-acctlc-termwait-')), 'marker.log')
+  const markerDir = mkdtempSync(join(tmpdir(), 'dsb-acctlc-termwait-'))
+  t.after(() => rmSync(markerDir, { recursive: true, force: true, maxRetries: 8 }))
+  const marker = join(markerDir, 'marker.log')
   const { manager } = setupManager(t, 'grok', {
-    loginTimeoutMs: 400,
+    // Allow ample headroom for the Node child to boot and write its start marker
+    // under CI load before the login-expiry kill fires.
+    loginTimeoutMs: 1500,
     specEnv: {
       GROK_FAKE_SCENARIO: 'hang',
       GROK_FAKE_MARKER: marker,
