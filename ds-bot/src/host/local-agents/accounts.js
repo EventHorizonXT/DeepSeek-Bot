@@ -1007,27 +1007,32 @@ export class AccountManager {
     if (typeof code !== 'string' || code.trim() === '' || code.length > 512 || /[\x00-\x1f]/.test(code)) {
       throw Object.assign(new Error('A valid authorization code is required'), { code: 'bot/invalid' })
     }
-    const run = this.runs.get(clean)
-    if (run === undefined || TERMINAL_STATES.has(run.state) || run.done) {
-      throw Object.assign(new Error('No login is waiting for a code on this route'), { code: 'bot/invalid' })
-    }
-    if (run.adapter.loginFlow.acceptsCode !== true) {
-      throw Object.assign(new Error(`${run.spec.name}'s ${run.flow} login does not accept a pasted code`), { code: 'bot/unsupported' })
-    }
-    if (run.child === undefined || run.child.exitCode != null || run.child.signalCode != null) {
-      throw Object.assign(new Error('The login process is no longer running'), { code: 'bot/invalid' })
-    }
-    try {
-      run.child.stdin.write(`${code.trim()}\n`)
-    } catch {
-      throw Object.assign(new Error(`Could not pass the code to ${run.spec.name}`), { code: 'bot/invalid' })
-    }
-    // The CLI may echo the pasted authorization code back to stdout; it is
-    // collected so the failure diagnostics scrub it verbatim, whatever shape
-    // the echo takes.
-    run.secrets.add(code.trim())
-    run.state = 'submitting'
-    return this.snapshotOf(run)
+    return this.withLock(clean, async () => {
+      const run = this.runs.get(clean)
+      if (run === undefined || TERMINAL_STATES.has(run.state) || run.done || run.cancelled === true) {
+        throw Object.assign(new Error('No login is waiting for a code on this route'), { code: 'bot/invalid' })
+      }
+      if (run.state === 'submitting') {
+        throw Object.assign(new Error('A code is already being submitted for this login'), { code: 'bot/invalid' })
+      }
+      if (run.adapter.loginFlow.acceptsCode !== true) {
+        throw Object.assign(new Error(`${run.spec.name}'s ${run.flow} login does not accept a pasted code`), { code: 'bot/unsupported' })
+      }
+      if (run.child === undefined || run.child.exitCode != null || run.child.signalCode != null) {
+        throw Object.assign(new Error('The login process is no longer running'), { code: 'bot/invalid' })
+      }
+      try {
+        run.child.stdin.write(`${code.trim()}\n`)
+      } catch {
+        throw Object.assign(new Error(`Could not pass the code to ${run.spec.name}`), { code: 'bot/invalid' })
+      }
+      // The CLI may echo the pasted authorization code back to stdout; it is
+      // collected so the failure diagnostics scrub it verbatim, whatever shape
+      // the echo takes.
+      run.secrets.add(code.trim())
+      run.state = 'submitting'
+      return this.snapshotOf(run)
+    })
   }
 
   // Explicit user action only. Never logs out the global CLI account as a side

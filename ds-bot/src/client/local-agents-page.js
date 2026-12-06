@@ -3,7 +3,7 @@
 // when the user chooses it: on the Create Bot form, or later under Runs on in the Bot's
 // settings.
 import { createElement as h, useEffect, useId, useRef, useState } from 'react'
-import { AgentLogo, shortVersion } from './agent-cards.js'
+import { AgentLogo } from './agent-cards.js'
 import { AccountRow, accountGroups, signedInOf } from './local-agent-accounts.js'
 import { PlusIcon, TrashIcon } from './icons.js'
 import { call } from './api.js'
@@ -103,19 +103,6 @@ export function AgentSignInRow({ agent, account = null, ...rest }) {
       signedIn: signedInOf(agent.signedIn),
     },
   })
-}
-
-function GroupHead({ agent, installed, canAdd, readOnly, onAdd }) {
-  const version = shortVersion(agent.version)
-  return h('div', { className: 'bt-set-row bt-la-row' },
-    h(AgentLogo, { route: agent.route, name: agent.name, size: 32, className: 'bt-cli-logo bt-la-logo' }),
-    h('div', { className: 'bt-set-copy bt-la-copy' },
-      h('span', { className: 'bt-la-head' },
-        h('span', { className: 'bt-la-name' }, agent.name),
-        version ? h('span', { className: 'bt-la-ver' }, version) : null),
-      agent.path ? h('span', { className: 'bt-la-path' }, agent.path) : null),
-    installed && canAdd ? h('div', { className: 'bt-set-control bt-la-actions' },
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', disabled: readOnly, 'aria-label': t('Add account'), onClick: onAdd }, h(PlusIcon), t('Add account'))) : null)
 }
 
 function QuotaPanel({ result, loading, refresh, id }) {
@@ -248,12 +235,22 @@ export function LocalAgentsPage({ run, readOnly = false }) {
       })
     }
     const logoutKey = `logout:${account.route}`
+    const addKey = `profile:new:${group.agent.route}`
+    const addAction = account.isGlobal && group.canAdd && editing !== addKey
+      ? h('button', {
+        type: 'button',
+        className: 'bt-soft bt-soft-sm bt-with-icon',
+        disabled: readOnly,
+        'aria-label': t('Add account'),
+        onClick: () => { if (!readOnly) { setArmedRemove(null); setEditing(addKey) } },
+      }, h(PlusIcon), t('Add account'))
+      : null
     const row = quotaAction => h(AccountRow, {
       key: account.route,
       account,
-      grouped: true,
       readOnly,
       quotaAction,
+      addAction,
       armedRemove: key !== null && armedRemove === key,
       armedLogout: armedRemove === logoutKey,
       onEdit: () => { if (!readOnly) { setArmedRemove(null); setEditing(key) } },
@@ -268,32 +265,8 @@ export function LocalAgentsPage({ run, readOnly = false }) {
   }
   const renderGroup = (group) => {
     const { agent } = group
-    // A CLI with only its Global login and no way to add accounts stays one plain row.
-    if (group.installed && group.accounts.length === 1 && !group.canAdd) {
-      const [account] = group.accounts
-      const row = quotaAction => h(AgentSignInRow, {
-        key: agent.route,
-        agent,
-        account: { ...account, title: agent.name },
-        readOnly,
-        quotaAction,
-        armedLogout: armedRemove === `logout:${account.route}`,
-        onLogout: () => { if (confirmed(`logout:${account.route}`)) void run(call('local-agent-logout', { route: account.route })).then(reload) },
-        onBlurRemove: () => disarm(`logout:${account.route}`),
-        onChanged: reload,
-      })
-      return agent.supportsQuota === true ? h(QuotaRow, { key: agent.route, agent, render: row }) : row()
-    }
     const addKey = `profile:new:${agent.route}`
     return [
-      h(GroupHead, {
-        key: `head:${agent.route}`,
-        agent,
-        installed: group.installed,
-        canAdd: group.canAdd && editing !== addKey,
-        readOnly,
-        onAdd: () => { if (!readOnly) { setArmedRemove(null); setEditing(addKey) } },
-      }),
       ...group.accounts.map(account => accountRows(group, account)),
       editing === addKey && !readOnly
         ? h(ProfileForm, {

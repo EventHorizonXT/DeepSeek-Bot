@@ -240,6 +240,37 @@ test('manager Claude login accepts a manually pasted code through stdin and reje
   assert.ok(done)
 })
 
+test('submitLoginCode serializes under withLock and refuses cancelled or already-submitting runs', async (t) => {
+  const kind = 'claude'
+  const { manager } = setupManager(t, kind, {
+    specEnv: {
+      CLAUDE_FAKE_ACCEPTS_CODE: '1',
+      CLAUDE_FAKE_EXPECT_CODE: 'right-code-123',
+    },
+  })
+  await manager.beginLogin(BASE.claude)
+  await until(async () => {
+    const status = flatChallenge(await manager.loginStatus(BASE.claude))
+    return status.state === 'waiting' ? status : null
+  }, 5000, 'Claude challenge')
+
+  const run = manager.runs.get(BASE.claude)
+  assert.ok(run)
+  run.cancelled = true
+  await assert.rejects(
+    () => manager.submitLoginCode(BASE.claude, 'right-code-123'),
+    /No login is waiting for a code/,
+  )
+
+  run.cancelled = false
+  run.state = 'submitting'
+  await assert.rejects(
+    () => manager.submitLoginCode(BASE.claude, 'right-code-123'),
+    /already being submitted/,
+  )
+  await manager.cancelLogin(BASE.claude).catch(() => {})
+})
+
 test('manager cancel terminates the login process and records cancelled state', async (t) => {
   const kind = 'grok'
   const marker = join(mkdtempSync(join(tmpdir(), 'dsb-acctmgr-marker-parent-')), 'marker.log')

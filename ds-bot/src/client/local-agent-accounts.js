@@ -68,7 +68,7 @@ export function accountGroups(view, accountsView) {
       name: agentName,
       version: profile.version,
       configDir: extra?.configDir ?? profile.configDir ?? null,
-      label: extra?.label ?? null,
+      label: extra?.accountLabel ?? null,
       plan: extra?.plan ?? null,
       signIn: profile.signIn,
       signedIn: signedInOf(extra?.loginState ?? profile.signedIn),
@@ -93,12 +93,12 @@ export function accountGroups(view, accountsView) {
         {
           route: agent.route,
           isGlobal: true,
-          title: t('Global'),
+          title: agent.name,
           name: agent.name,
           version: agent.version,
           path: agent.path,
           configDir: extra?.configDir ?? null,
-          label: extra?.label ?? null,
+          label: extra?.accountLabel ?? null,
           plan: extra?.plan ?? null,
           signIn: agent.signIn,
           signedIn: signedInOf(extra?.loginState ?? agent.signedIn),
@@ -179,10 +179,10 @@ const clock = (ms) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
-const hintOf = (flow) => {
-  switch (norm(flow)) {
+const hintOf = (challenge) => {
+  if (challenge?.acceptsCode === true) return t('Open the page, sign in, then paste the code here.')
+  switch (norm(challenge?.flow)) {
     case 'device': return t('Open the page and enter the code.')
-    case 'code': return t('Open the page, sign in, then paste the code here.')
     default: return t('Finish signing in in your browser.')
   }
 }
@@ -308,7 +308,7 @@ function LoginPanel({ account, replacing = false, onClose, onDone }) {
   }
 
   const url = challenge?.url === undefined || challenge?.url === null ? null : safeAuthUrl(challenge.url)
-  const hint = hintOf(challenge?.flow)
+  const hint = hintOf(challenge)
   const ended = shown === 'idle' || shown === 'unknown'
   const failure = shown === 'failed' || lost || ended || (error !== '' && challenge === null)
   const retry = failure || shown === 'expired' || shown === 'cancelled'
@@ -393,7 +393,7 @@ const usesOf = (refs) => {
 
 // One account's row: who it is, whether it is signed in, and what can be done with it.
 // A CLI with no guided sign-in keeps the copy-command button.
-export function AccountRow({ account, grouped = false, readOnly = false, quotaAction = null, armedRemove = false, armedLogout = false, onEdit, onRemove, onLogout, onBlurRemove, onChanged }) {
+export function AccountRow({ account, readOnly = false, quotaAction = null, addAction = null, armedRemove = false, armedLogout = false, onEdit, onRemove, onLogout, onBlurRemove, onChanged }) {
   const [open, setOpen] = useState(false)
   // Focus goes back to the Sign in button when the panel closes.
   const signButton = useRef(null)
@@ -414,36 +414,39 @@ export function AccountRow({ account, grouped = false, readOnly = false, quotaAc
         : account.signedIn === 'pending' ? t('Signing in…') : null
   const signLabel = account.signedIn === true ? t('Sign in again') : t('Sign in')
   const uses = usesOf(account.refs)
-  const person = [account.label, account.plan].filter(Boolean).join(' · ')
-  const row = h('div', { key: 'row', className: grouped ? 'bt-set-row bt-la-row bt-la-account' : 'bt-set-row bt-la-row' },
-    grouped ? null : h(AgentLogo, { route: account.route, name: account.name, size: 32, className: 'bt-cli-logo bt-la-logo' }),
+  const cliTag = named && account.name && account.title !== account.name ? account.name : null
+  const person = [cliTag, account.label, account.plan].filter(Boolean).join(' · ')
+  const busy = readOnly || open
+  const row = h('div', { key: 'row', className: 'bt-set-row bt-la-row' },
+    h(AgentLogo, { route: account.route, name: account.name, size: 32, className: 'bt-cli-logo bt-la-logo' }),
     h('div', { className: 'bt-set-copy bt-la-copy' },
       h('span', { className: 'bt-la-head' },
         h('span', { className: 'bt-la-name' }, account.title),
-        version && !grouped ? h('span', { className: 'bt-la-ver' }, version) : null),
+        version ? h('span', { className: 'bt-la-ver' }, version) : null),
       person !== '' ? h('span', { className: 'bt-la-sub' }, person) : null,
-      account.path && !grouped ? h('span', { className: 'bt-la-path' }, account.path) : null,
+      account.path ? h('span', { className: 'bt-la-path' }, account.path) : null,
       account.configDir ? h('span', { className: 'bt-la-path' }, account.configDir) : null,
       armedRemove && uses !== '' ? h('span', { className: 'bt-note bt-la-note bt-danger', role: 'alert' }, t('Still used by {uses}. They will need another account.', { uses })) : null,
       armedLogout && account.profile === undefined ? h('span', { className: 'bt-note bt-la-note bt-danger', role: 'alert' }, t('This also signs {agent} out in your terminal.', { agent: account.name })) : null,
       message),
-    status !== null || guided || canCopy || named || quotaAction !== null ? h('div', { className: 'bt-set-control bt-la-actions' },
+    status !== null || guided || canCopy || named || quotaAction !== null || addAction !== null ? h('div', { className: 'bt-set-control bt-la-actions' },
       status !== null ? h('span', { className: 'bt-la-state', 'data-state': String(present ? account.signedIn : false) },
         h('i', { className: 'bt-cli-dot', 'aria-hidden': true }), status) : null,
-      guided ? h('button', { ref: signButton, type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly || open, onClick: () => { if (!readOnly) setOpen(true) } }, signLabel) : null,
+      guided ? h('button', { ref: signButton, type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: () => { if (!busy) setOpen(true) } }, signLabel) : null,
       canCopy ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', title: t('Copies the sign-in command'), onClick: copy }, t('Sign in')) : null,
       guided && account.canLogout && account.signedIn === true ? h('button', {
         type: 'button',
         className: armedLogout ? 'bt-soft bt-soft-sm bt-danger bt-la-armed' : 'bt-soft bt-soft-sm',
-        disabled: readOnly,
+        disabled: busy,
         onClick: onLogout,
         onBlur: onBlurRemove,
       }, armedLogout ? t('Sign out?') : t('Sign out')) : null,
+      addAction,
       quotaAction,
-      named ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: onEdit }, t('Edit')) : null,
+      named ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: onEdit }, t('Edit')) : null,
       named ? h('button', {
         type: 'button',
-        disabled: readOnly,
+        disabled: busy,
         className: armedRemove ? 'bt-soft bt-soft-sm bt-danger bt-la-armed' : 'bt-soft bt-soft-sm bt-danger',
         'aria-label': armedRemove ? t('Click again to remove') : t('Remove'),
         onClick: onRemove,

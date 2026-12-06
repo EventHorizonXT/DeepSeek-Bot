@@ -20,6 +20,7 @@ import {
   customRoute,
   defaultProfileDir,
   engineOf as engineSpecOf,
+  cliStartFolder,
   ensureProfileDir,
   globalProfileDirsFor,
   grokSocketIsolationAvailable,
@@ -47,6 +48,25 @@ const VERSION_FAIL_TTL_MS = 30_000
 // the bridged call executes.
 const BRIDGED_SCHEDULE_TOOLS = ['schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit']
 const invalid = message => Object.assign(new Error(message), { code: 'bot/invalid' })
+
+const ACCOUNT_CHANNEL_ROUTES = Object.freeze({
+  'local-agent-accounts': { readOnly: true },
+  'local-agent-login-status': { readOnly: true },
+  'local-agent-login-begin': {},
+  'local-agent-login-submit': {},
+  'local-agent-login-cancel': {},
+  'local-agent-logout': {},
+})
+
+export function localAgentAccountRoutes(rt) {
+  return Object.fromEntries(Object.entries(ACCOUNT_CHANNEL_ROUTES).map(([endpoint, options]) => [endpoint, {
+    ...options,
+    handler: async ({ body }) => {
+      await rt.load()
+      return await rt.localAgentsEndpoint(endpoint, body)
+    },
+  }]))
+}
 const FORBIDDEN_WINDOW_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const safeWindowKey = value => typeof value === 'string' && value !== '' && !FORBIDDEN_WINDOW_KEYS.has(value)
 const supportsQuota = (quota, version) => quota !== undefined
@@ -383,13 +403,19 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
     },
     switchOnResumeLost: sessionId => rt.isBotSession?.(sessionId) === true && rt.readOnly?.() === undefined,
     cwdFor: async (sessionId, session) => {
+      // A configured folder can be gone (deleted, or a drive that is not mounted); the CLI then
+      // cannot start there, so fall back to where this Session really is, then to the team folder.
       try {
-        if (session === undefined && rt.readSessionHeader !== undefined) {
-          const header = await rt.readSessionHeader(sessionId)
-          return rt.sessionFolder?.({ id: sessionId, header }) ?? header?.cwd ?? rt.teamFolder?.() ?? tmpdir()
-        }
-        session ??= (await rt.resolveAgent(sessionId)).session
-        return rt.sessionFolder?.(session) ?? session.header?.cwd ?? rt.teamFolder?.() ?? tmpdir()
+        const found = await cliStartFolder({
+          sessionId,
+          session,
+          resolveSession: async id => (await rt.resolveAgent(id)).session,
+          readSessionHeader: rt.readSessionHeader,
+          sessionFolder: rt.sessionFolder,
+          isFolder: rt.isFolder,
+          fallbacks: [rt.teamFolder?.(), tmpdir()],
+        })
+        return found ?? rt.teamFolder?.() ?? tmpdir()
       } catch {
         return rt.teamFolder?.() ?? tmpdir()
       }

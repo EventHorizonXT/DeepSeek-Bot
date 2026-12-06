@@ -95,17 +95,21 @@ test('accountGroups pairs Global and named accounts with the rich view and degra
   }
   const rich = {
     accounts: [
-      { baseRoute: 'local-codex-cli', loginState: 'signed-in', label: 'global@example.invalid', plan: 'pro', configDir: 'global-dir', refs: { bots: 1, rooms: 0, classic: 0, archived: 0 }, capabilities: { loginFlows: ['device'], logout: true } },
-      { baseRoute: 'local-codex-cli', profileId: 'work', loginState: 'signed-out', configDir: 'work-dir', refs: { bots: 2, rooms: 1, classic: 0, archived: 0 }, capabilities: { loginFlows: ['device'], logout: true } },
+      { baseRoute: 'local-codex-cli', loginState: 'signed-in', label: 'Global', accountLabel: 'global@example.invalid', plan: 'pro', configDir: 'global-dir', refs: { bots: 1, rooms: 0, classic: 0, archived: 0 }, capabilities: { loginFlows: ['device'], logout: true } },
+      { baseRoute: 'local-codex-cli', profileId: 'work', loginState: 'signed-out', accountLabel: 'work@example.invalid', configDir: 'work-dir', refs: { bots: 2, rooms: 1, classic: 0, archived: 0 }, capabilities: { loginFlows: ['device'], logout: true } },
     ],
   }
   const groups = accountGroups(legacy, rich)
   assert.equal(groups.length, 1)
   assert.equal(groups[0].accounts.length, 2)
   assert.equal(groups[0].accounts[0].isGlobal, true)
+  assert.equal(groups[0].accounts[0].title, 'Codex CLI')
+  assert.equal(groups[0].accounts[0].label, 'global@example.invalid', 'identity comes from accountLabel, never the row-name label')
   assert.equal(groups[0].accounts[0].signedIn, true)
   assert.equal(groups[0].accounts[0].configDir, 'global-dir')
   assert.equal(groups[0].accounts[1].route, 'local-codex-cli@work')
+  assert.equal(groups[0].accounts[1].title, 'Work')
+  assert.equal(groups[0].accounts[1].label, 'work@example.invalid')
   assert.equal(groups[0].accounts[1].signedIn, false)
   assert.equal(groups[0].accounts[1].configDir, 'work-dir')
   assert.equal(groups[0].accounts[1].refs.bots, 2)
@@ -846,5 +850,114 @@ test('dangerous challenge url is not rendered as a link and readOnly disables th
   button.props.onClick?.()
   tree = render(true)
   assert.equal(find(tree, node => node.props?.className?.includes?.('bt-la-login')), undefined, 'readOnly never opens the panel')
+  harness.unmount()
+})
+
+test('browser flow with acceptsCode shows the paste-back hint, not the generic browser copy', async (t) => {
+  const { harness, AccountRow } = await load()
+  installFetch(t, async (endpoint) => {
+    if (endpoint === 'local-agent-login-begin') {
+      return { flow: 'browser', url: 'https://claude.ai/oauth/authorize', expiresAt: Date.now() + 60_000, acceptsCode: true, state: 'waiting' }
+    }
+    if (endpoint === 'local-agent-login-cancel') return { state: 'cancelled' }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  const account = {
+    route: 'local-claude-code', isGlobal: true, title: 'Claude Code', name: 'Claude Code', version: '2.0.0',
+    signIn: 'claude', signedIn: false, available: true, canLogin: true, canLogout: false,
+  }
+  const render = () => harness.render(harness.React.createElement(AccountRow, { account, readOnly: false }))
+  let tree = render()
+  buttonByText(tree, 'Sign in').props.onClick()
+  tree = render()
+  await flush()
+  tree = render()
+  const panel = find(tree, node => node.props?.className?.includes?.('bt-la-login'))
+  assert.ok(panel)
+  assert.match(textOf(panel), /paste the code here/)
+  assert.ok(find(panel, node => node.type === 'input' && node.props?.['aria-label'] === 'Authorization code'))
+  harness.unmount()
+})
+
+test('opening LoginPanel disables Sign out, Edit and Remove on the same row', async (t) => {
+  const { harness, AccountRow } = await load()
+  installFetch(t, async (endpoint) => {
+    if (endpoint === 'local-agent-login-begin') {
+      return { flow: 'device', url: 'https://auth.openai.com/codex/device', userCode: 'FCOD-E42A', expiresAt: Date.now() + 60_000, acceptsCode: false, state: 'waiting' }
+    }
+    if (endpoint === 'local-agent-login-cancel') return { state: 'cancelled' }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  const account = {
+    route: 'local-codex-cli@work', isGlobal: false, title: 'Work', name: 'Codex CLI', version: '0.80.0',
+    signIn: 'codex login', signedIn: true, available: true, canLogin: true, canLogout: true,
+    profile: { id: 'work', name: 'Work', route: 'local-codex-cli@work', baseRoute: 'local-codex-cli' },
+  }
+  const render = () => harness.render(harness.React.createElement(AccountRow, {
+    account,
+    readOnly: false,
+    onEdit: () => {},
+    onRemove: () => {},
+    onLogout: () => {},
+  }))
+  let tree = render()
+  const before = {
+    signOut: buttonByText(tree, 'Sign out'),
+    edit: buttonByText(tree, 'Edit'),
+    remove: find(tree, node => node.type === 'button' && node.props?.['aria-label'] === 'Remove'),
+  }
+  assert.equal(before.signOut.props.disabled, false)
+  assert.equal(before.edit.props.disabled, false)
+  assert.equal(before.remove.props.disabled, false)
+  buttonByText(tree, 'Sign in again').props.onClick()
+  tree = render()
+  await flush()
+  tree = render()
+  assert.ok(find(tree, node => node.props?.className?.includes?.('bt-la-login')), 'login panel is open')
+  assert.equal(buttonByText(tree, 'Sign out').props.disabled, true, 'Sign out is locked while the panel is open')
+  assert.equal(buttonByText(tree, 'Edit').props.disabled, true, 'Edit is locked while the panel is open')
+  assert.equal(find(tree, node => node.type === 'button' && node.props?.['aria-label'] === 'Remove').props.disabled, true, 'Remove is locked while the panel is open')
+  harness.unmount()
+})
+
+test('Local agents page renders each account as a peer provider row with its custom name', async (t) => {
+  const { harness, LocalAgentsPage } = await loadPage()
+  installControllableFetch(t, async (endpoint) => {
+    if (endpoint === 'local-agents') {
+      return {
+        available: true,
+        detected: [{ route: 'local-codex-cli', name: 'Codex CLI', version: '0.80.0', path: 'C:\\codex.cmd', signIn: 'codex login', signedIn: true, supportsProfiles: true }],
+        profiles: [{ id: 'work', baseRoute: 'local-codex-cli', route: 'local-codex-cli@work', name: 'Work laptop', version: '0.80.0', signIn: 'codex login', signedIn: false, available: true, configDir: 'work-dir' }],
+        custom: [],
+      }
+    }
+    if (endpoint === 'local-agent-accounts') {
+      return {
+        accounts: [
+          { route: 'local-codex-cli', baseRoute: 'local-codex-cli', isGlobal: true, label: 'Global', accountLabel: 'user@codex.invalid', loginState: 'signed-in', capabilities: { loginFlows: ['device'], logout: true, namedAccounts: true } },
+          { route: 'local-codex-cli@work', baseRoute: 'local-codex-cli', profileId: 'work', isGlobal: false, label: 'Work laptop', accountLabel: 'work@codex.invalid', loginState: 'signed-out', capabilities: { loginFlows: ['device'], logout: true, namedAccounts: true } },
+        ],
+        generatedAt: Date.now(),
+      }
+    }
+    throw new Error(`unexpected endpoint ${endpoint}`)
+  })
+  const render = () => harness.render(harness.React.createElement(LocalAgentsPage, {
+    run: promise => promise.then(() => true, () => false),
+    readOnly: false,
+  }))
+  let tree = render()
+  await flush(8)
+  tree = render()
+  const pageText = textOf(tree)
+  assert.match(pageText, /Codex CLI/)
+  assert.match(pageText, /Work laptop/)
+  assert.equal(pageText.includes('Global'), false, 'the nested Global row name is gone')
+  assert.equal(find(tree, node => String(node.props?.className ?? '').includes('bt-la-account')), undefined, 'no indented nested account row')
+  assert.ok(buttonByText(tree, 'Add account'), 'Add account stays on the default account row')
+  const names = findAll(tree, node => node.props?.className === 'bt-la-name').map(textOf)
+  assert.deepEqual(names, ['Codex CLI', 'Work laptop'])
+  const logos = findAll(tree, node => node.type === 'img' && String(node.props?.className ?? '').includes('bt-la-logo'))
+  assert.equal(logos.length, 2, 'each account is a full peer row with its own logo')
   harness.unmount()
 })
