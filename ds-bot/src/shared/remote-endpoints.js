@@ -91,6 +91,7 @@ export const COMPUTER_ONLY_ENDPOINTS = new Set([
   'local-agent-logout',
   // Quota probing runs the CLI on this computer against its local credentials.
   'local-agent-quota',
+  'local-agent-quotas',
 ])
 
 // The only computer-prefixed endpoints a paired phone may use. Every other computer-*
