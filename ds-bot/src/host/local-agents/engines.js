@@ -41,6 +41,8 @@ const QODER_CN_SIGN_IN = { file: ['.qoder-cn', '.auth', 'user'] }
 const CLIS = {
   'devin-cli': {
     name: 'Devin CLI', kind: 'acp', command: 'devin', args: ['acp'], version: ['--version'], signIn: 'devin auth login',
+    profileEnv: { win32: 'APPDATA', default: 'XDG_DATA_HOME' },
+    defaultConfigDir: { win32: ['AppData', 'Roaming', 'devin'], default: ['.local', 'share', 'devin'] },
     // A warm Devin runtime keeps the original MCP bridge even after session/load.
     sessionPerProcess: true,
     // `devin auth status` fetches remote team settings and can time out offline;
@@ -60,6 +62,8 @@ const CLIS = {
   'codex-cli': { name: 'Codex CLI', kind: 'codex', command: 'codex', args: ['app-server', '--listen', 'stdio://'], version: ['--version'], signIn: 'codex login', profileEnv: 'CODEX_HOME', defaultConfigDir: ['.codex'], signedIn: { args: ['login', 'status'] } },
   'cursor-cli': {
     name: 'Cursor CLI', kind: 'acp', command: 'cursor-agent', args: ['acp'], version: ['--version'], signIn: 'cursor-agent login',
+    profileEnv: 'CURSOR_CONFIG_DIR',
+    defaultConfigDir: { darwin: ['.cursor'], win32: ['AppData', 'Roaming', 'Cursor'], default: ['.config', 'cursor'] },
     // `cursor-agent status` validates over the network and requires either both OAuth
     // tokens (access + refresh) or an API key; fall back to macOS Keychain metadata
     // or auth.json with the same contract if the status call is inconclusive.
@@ -85,6 +89,8 @@ const CLIS = {
   'gemini-cli': { name: 'Gemini CLI', kind: 'acp', command: 'gemini', args: ['--acp'], version: ['--version'], signIn: 'gemini', signedIn: { file: ['.gemini', 'oauth_creds.json'] } },
   'antigravity': {
     name: 'Antigravity', kind: 'acp', command: 'agy', args: ['acp'], version: ['--version'], signIn: 'agy acp --login',
+    profileIsolation: true,
+    defaultConfigDir: ['.gemini'],
     quota: { minVersion: '1.5.20', probe: probeAntigravityQuota },
     // Antigravity stores OAuth credentials via go-keyring: macOS Keychain
     // (`gemini` / `antigravity`) on macOS and Windows Credential Manager
@@ -203,13 +209,13 @@ export function signInFor(spec, path, { platform = process.platform } = {}) {
   if (platform === 'win32' && isBundledExecutable(spec.command, path)) {
     base = `& ${quotePowerShellSingle(path)}${base.slice(spec.command.length)}`
   }
-  if (spec?.profile === true && spec.profileEnvKey && spec.profileDir) {
-    // A named Grok profile's manual command would have to defeat the host's
-    // GROK_AUTH_PATH override AND pass the profile's leader socket — a bare
-    // `grok login` does neither and can delete or write global credentials.
-    // No cross-platform shell line expresses that safely, so none is offered:
-    // the guided flow is the only safe path (Hiro P1-2).
-    if (spec.id === 'grok-cli') return undefined
+  if (spec?.profile === true) {
+    // Profiles whose isolation requires multiple env vars or CLI flags (Grok leader
+    // socket, Devin in-process XDG, Cursor file credential store, Antigravity
+    // --gemini-dir) cannot be safely expressed in a single shell line without risking
+    // global credentials; the guided flow is the only safe path.
+    if (!spec.profileEnvKey || !spec.profileDir) return undefined
+    if (spec.id === 'grok-cli' || spec.id === 'devin-cli' || spec.id === 'cursor-cli' || spec.id === 'antigravity') return undefined
     const key = String(spec.profileEnvKey)
     if (!ENV_KEY_RE.test(key) || hasControlChars(String(spec.profileDir))) return undefined
     return platform === 'win32'
@@ -255,7 +261,7 @@ export function profileEnvKeyFor(baseRoute, platform = process.platform) {
 }
 
 export function supportsProfiles(baseRoute, platform = process.platform) {
-  return profileEnvKeyFor(baseRoute, platform) !== null
+  return profileEnvKeyFor(baseRoute, platform) !== null || ENGINES[baseRoute]?.profileIsolation === true
 }
 
 function envLookup(env, name, platform) {
@@ -312,13 +318,28 @@ export function canonicalizeProfileDir(dir, { platform = process.platform } = {}
   return platform === 'win32' ? resolved.toLowerCase() : resolved
 }
 
+function joinForPlatform(platform, ...parts) {
+  if (platform === process.platform) return join(...parts)
+  return (platform === 'win32' ? win32 : posix).join(...parts)
+}
+
+function defaultConfigDirParts(spec, platform) {
+  const raw = spec?.defaultConfigDir
+  if (Array.isArray(raw)) return raw
+  if (raw !== undefined && raw !== null && typeof raw === 'object') {
+    const picked = raw[platform] ?? raw.default
+    return Array.isArray(picked) ? picked : null
+  }
+  return null
+}
+
 export function globalProfileDirsFor(baseRoute, { userHome = homedir(), env = process.env, platform = process.platform } = {}) {
   const spec = ENGINES[baseRoute]
   if (spec === undefined) return []
   const dirs = []
-  const pathImpl = platform === 'win32' ? win32 : posix
-  if (Array.isArray(spec.defaultConfigDir) && spec.defaultConfigDir.length > 0 && userHome) {
-    dirs.push(platform === process.platform ? join(userHome, ...spec.defaultConfigDir) : pathImpl.join(userHome, ...spec.defaultConfigDir))
+  const parts = defaultConfigDirParts(spec, platform)
+  if (parts !== null && parts.length > 0 && userHome) {
+    dirs.push(joinForPlatform(platform, userHome, ...parts))
   }
   const envKey = profileEnvKeyFor(baseRoute, platform)
   if (envKey !== null) {
@@ -326,7 +347,9 @@ export function globalProfileDirsFor(baseRoute, { userHome = homedir(), env = pr
     if (rawEnvDir !== '' && !hasControlChars(rawEnvDir)) {
       const expanded = expandHomeDir(rawEnvDir, userHome, platform)
       if (isAbsoluteForPlatform(expanded, platform)) {
-        dirs.push(resolveForPlatform(expanded, platform))
+        const resolved = resolveForPlatform(expanded, platform)
+        // Devin nests its store under `<XDG_DATA_HOME>/devin` (or `%APPDATA%\devin`).
+        dirs.push(spec.id === 'devin-cli' ? joinForPlatform(platform, resolved, 'devin') : resolved)
       }
     }
   }
@@ -412,21 +435,48 @@ export async function cliStartFolder({
   return firstExistingFolder([folder, header?.cwd, ...fallbacks], isFolder)
 }
 
+function setManagedEnv(env, entries) {
+  for (const [name, value] of Object.entries(entries)) {
+    const upper = name.toUpperCase()
+    for (const key of Object.keys(env)) {
+      if (key.toUpperCase() === upper) delete env[key]
+    }
+    env[name] = value
+  }
+}
+
 export function profileEnvFor(baseRoute, profileDir, extraEnv = {}, { platform = process.platform } = {}) {
   if (ENGINES[baseRoute] === undefined) throw new Error(`Unknown built-in local agent: ${baseRoute}`)
+  if (!supportsProfiles(baseRoute, platform)) throw new Error(`${ENGINES[baseRoute].name} does not support isolated profiles`)
   const isolationKey = profileEnvKeyFor(baseRoute, platform)
-  if (isolationKey === null) throw new Error(`${ENGINES[baseRoute].name} does not support isolated profiles`)
   const env = validateProfileEnv(extraEnv)
   if (profileDir !== undefined && profileDir !== null && String(profileDir) !== '') {
     if (typeof profileDir !== 'string' || hasControlChars(profileDir)) {
       throw new Error('Profile folder must not contain control characters or newlines')
     }
     if (profileDir.trim() !== '') {
-      const upperKey = isolationKey.toUpperCase()
-      for (const key of Object.keys(env)) {
-        if (key.toUpperCase() === upperKey) delete env[key]
+      if (baseRoute === 'local-devin-cli') {
+        setManagedEnv(env, platform === 'win32'
+          ? {
+              APPDATA: joinForPlatform(platform, profileDir, 'roaming'),
+              LOCALAPPDATA: joinForPlatform(platform, profileDir, 'local'),
+            }
+          : {
+              XDG_DATA_HOME: joinForPlatform(platform, profileDir, 'data'),
+              XDG_CONFIG_HOME: joinForPlatform(platform, profileDir, 'config'),
+              XDG_CACHE_HOME: joinForPlatform(platform, profileDir, 'cache'),
+            })
+      } else if (baseRoute === 'local-cursor-cli') {
+        setManagedEnv(env, {
+          CURSOR_CONFIG_DIR: profileDir,
+          CURSOR_DATA_DIR: profileDir,
+          AGENT_CLI_CREDENTIAL_STORE: 'file',
+        })
+      } else if (baseRoute === 'local-antigravity') {
+        setManagedEnv(env, { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' })
+      } else if (isolationKey !== null) {
+        setManagedEnv(env, { [isolationKey]: profileDir })
       }
-      env[isolationKey] = profileDir
     }
   }
   return env
@@ -694,6 +744,36 @@ export function engineOf(route, custom = [], profiles = [], { home, platform = p
         const socket = grokLeaderSocket(split.baseRoute, split.profileId, profileDir)
         spec.socketDir = socket.dir
         spec.args = ['agent', '--leader-socket', socket.path, 'stdio']
+      } else if (base.id === 'devin-cli') {
+        if (profileDir === undefined) return undefined
+        // Devin shares a background daemon by default; named profiles run in-process
+        // against their isolated XDG/APPDATA folders so credentials never bleed.
+        spec.args = ['acp', '--process-model', 'in-process']
+        spec.signedIn = {
+          args: ['auth', 'status', '--process-model', 'in-process'],
+          fallback: base.signedIn.fallback,
+        }
+      } else if (base.id === 'cursor-cli') {
+        if (profileDir === undefined) return undefined
+        // Named Cursor profiles use file-backed auth in CURSOR_CONFIG_DIR and must
+        // never fall back to the global macOS Keychain or default user config dir.
+        spec.signedIn = {
+          args: ['status'],
+          fallback: {
+            file: ['.cursor', 'auth.json'],
+            envDir: 'CURSOR_CONFIG_DIR',
+            stringGroups: [[['accessToken'], ['refreshToken']], [['apiKey']]],
+          },
+        }
+      } else if (base.id === 'antigravity') {
+        if (profileDir === undefined) return undefined
+        // Antigravity isolates accounts via `--gemini-dir <profileDir> --app-data-dir antigravity-acp`
+        // plus AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1. `agy models` does not accept --gemini-dir,
+        // so isolated profiles discover models through the ACP session itself.
+        spec.args = ['acp', '--gemini-dir', profileDir, '--app-data-dir', 'antigravity-acp']
+        delete spec.modelsArgs
+        delete spec.quota
+        spec.signedIn = { antigravityProfileDir: profileDir }
       }
       return spec
     }

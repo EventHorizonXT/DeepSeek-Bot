@@ -89,6 +89,8 @@ export function probeEnv(extra = {}) {
   return withProbeEnv(cleanEnv(extra))
 }
 
+const ALLOWED_PROFILE_PROBE_ENV = new Set(['AGY_CLI_FORCE_FILE_TOKEN_STORAGE'])
+
 // Builds a probe environment from sanitized host env + explicit caller/profile
 // overrides (CLAUDE_CONFIG_DIR, CODEX_HOME, MISE_OFFLINE, etc.)
 // without leaking dropped host secrets or losing PATH when overrideEnv is sparse.
@@ -102,7 +104,7 @@ function probeEnvWithOverride(overrideEnv, extraEnv) {
   }
   if (extraEnv !== undefined && extraEnv !== null) {
     for (const [key, value] of Object.entries(extraEnv)) {
-      if (value === undefined || isDroppedEnvKey(key)) continue
+      if (value === undefined || (isDroppedEnvKey(key) && !ALLOWED_PROFILE_PROBE_ENV.has(key.toUpperCase()))) continue
       setCaseInsensitiveEnv(merged, key, String(value))
     }
   }
@@ -600,8 +602,18 @@ export async function probeVersion(executable, args, env, { timeoutMs = 10_000, 
       env: withProbeEnv(env ?? cleanEnv()),
       spawnOptions: launch.options,
     })
-    if (result.timedOut || result.aborted || result.overflowed) return { ok: false, version: undefined }
-    const text = `${result.stdout}${result.stderr}`.split('\n').map(line => line.trim()).find(Boolean)
+    if (!result.ok || result.timedOut || result.aborted || result.overflowed) return { ok: false, version: undefined }
+    // Strip ANSI escapes and skip leading warning/error lines (e.g. a keychain
+    // warning printed before the actual version string).
+    // eslint-disable-next-line no-control-regex
+    const clean = text => String(text ?? '').replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+    const lines = `${clean(result.stdout)}\n${clean(result.stderr)}`
+      .split(/\r?\n/u)
+      .map(line => line.trim())
+      .filter(Boolean)
+    const text = lines.find(line => /\d+\.\d+/.test(line) && !/^(?:error|warn(?:ing)?):/iu.test(line))
+      ?? lines.find(line => !/^(?:error|warn(?:ing)?):/iu.test(line))
+      ?? lines[0]
     return { ok: result.ok, version: text }
   } catch {
     return { ok: false, version: undefined }
@@ -1024,11 +1036,24 @@ function resolveSimpleFile(check, home, platform, env, { isolated = false } = {}
   return join(home, ...check.file)
 }
 
+const ANTIGRAVITY_PROFILE_TOKENS = {
+  stringGroups: [[['refresh_token']], [['token', 'refresh_token']], [['access_token']], [['token', 'access_token']]],
+}
+
+function probeAntigravityProfileAuth(profileDir) {
+  if (typeof profileDir !== 'string' || profileDir.trim() === '') return false
+  const appDir = join(profileDir, 'antigravity-acp')
+  for (const name of ['antigravity-oauth-token', 'acp_token.json']) {
+    if (probeFile(join(appDir, name), ANTIGRAVITY_PROFILE_TOKENS) === true) return true
+  }
+  return false
+}
+
 function hasIsolatedProfileEnv(env, extraEnv, isolated) {
   if (isolated === true) return true
   const checkKeys = (obj, keys) => obj !== undefined && obj !== null
     && Object.keys(obj).some(key => keys.includes(key.toUpperCase()) && String(obj[key] ?? '').trim() !== '')
-  if (checkKeys(extraEnv, ['CLAUDE_CONFIG_DIR', 'CODEX_HOME'])) return true
+  if (checkKeys(extraEnv, ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CURSOR_CONFIG_DIR', 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE'])) return true
   if (env !== process.env && checkKeys(env, ['CLAUDE_CONFIG_DIR', 'CODEX_HOME'])) return true
   return false
 }
@@ -1065,6 +1090,7 @@ function probeOne(executable, check, { home, platform, env, extraEnv, isolated, 
   if (check.grokAuth === true) return Promise.resolve(probeGrokAuth(home, platform, fileEnv, isIsolated))
   if (check.kimiAuth === true) return Promise.resolve(probeKimiAuth(home, platform, fileEnv, isIsolated))
   if (check.openCodeAuth === true) return Promise.resolve(probeOpenCodeAuth(home, platform, fileEnv, isIsolated))
+  if (typeof check.antigravityProfileDir === 'string') return Promise.resolve(probeAntigravityProfileAuth(check.antigravityProfileDir))
   if (check.file !== undefined) {
     const file = resolveSimpleFile(check, home, platform, fileEnv, { isolated: isIsolated })
     return Promise.resolve(file === undefined ? null : probeFile(file, check))

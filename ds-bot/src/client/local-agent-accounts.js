@@ -421,7 +421,7 @@ export function usePathTip(paths) {
     }
     const vw = typeof window === 'undefined' ? 1280 : window.innerWidth
     const vh = typeof window === 'undefined' ? 800 : window.innerHeight
-    const left = Math.max(12, Math.min(rect.left, vw - 360))
+    const left = Math.max(12, Math.min(rect.left, vw - 472))
     const below = vh - rect.bottom
     setPlace(below >= 84 || below >= rect.top
       ? { left, top: rect.bottom + 6 }

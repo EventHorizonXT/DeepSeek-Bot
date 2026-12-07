@@ -3,8 +3,11 @@
 // every account's writes under a per-account mutex. It never sees a token: the
 // official CLI owns the credential store, and only sanitized challenge metadata
 // (URL, user code, expiry) crosses back into DS Bot.
+import { lstatSync, readFileSync, unlinkSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
-import { cleanEnv, launchOf, probeSignIn, processGroupAlive, runProbeCommand, signalProcessGroup, spawnAgent, terminateChild } from './discover.js'
+import { cleanEnv, findExecutable, launchOf, probeSignIn, processGroupAlive, runProbeCommand, signalProcessGroup, spawnAgent, terminateChild } from './discover.js'
 import { ENGINES, ensureSecureSocketDir, grokSocketIsolationAvailable, MIN_GROK_SOCKET_VERSION, signedInFor, splitProfileRoute, supportsProfiles } from './engines.js'
 
 const LOGIN_TIMEOUT_MS = 10 * 60_000
@@ -12,6 +15,9 @@ const LOGIN_TIMEOUT_MS = 10 * 60_000
 // they are dropped and the status reads idle again.
 const LOGIN_LINGER_MS = 5 * 60_000
 const LOGIN_STATUS_TTL_MS = 30_000
+const IDENTITY_TTL_MS = 60_000
+const ANTIGRAVITY_APP_DATA_DIR = 'antigravity-acp'
+const ANTIGRAVITY_TOKEN_FILES = ['antigravity-oauth-token', 'acp_token.json']
 const TERMINAL_STATES = new Set(['completed', 'failed', 'cancelled', 'expired'])
 // A login child that floods output is not a login flow: parsing stops rather
 // than buffering unbounded memory, and the run fails with a fixed message.
@@ -66,6 +72,9 @@ const AUTH_HOSTS = {
   'claude-code': ['claude.ai', 'console.anthropic.com'],
   'codex-cli': ['auth.openai.com'],
   'grok-cli': ['accounts.x.ai'],
+  'devin-cli': ['app.devin.ai', 'devin.ai'],
+  'cursor-cli': ['cursor.com', 'authenticator.cursor.sh'],
+  'antigravity': ['accounts.google.com', 'antigravity.google'],
 }
 
 function isAllowedAuthHost(hostname, hosts) {
@@ -139,6 +148,223 @@ const LOGIN_FLOWS = {
   'claude-code': { flow: 'browser', args: ['auth', 'login'], acceptsCode: true, statusArgs: ['auth', 'status'], authHosts: AUTH_HOSTS['claude-code'] },
   'codex-cli': { flow: 'device', args: ['login', '--device-auth'], acceptsCode: false, statusArgs: ['login', 'status'], authHosts: AUTH_HOSTS['codex-cli'] },
   'grok-cli': { flow: 'device', args: ['login', '--device-auth'], acceptsCode: false, leaderSocket: true, authHosts: AUTH_HOSTS['grok-cli'] },
+  // Devin's manual-token prompt reads raw terminal keys via crossterm; on POSIX it
+  // needs a PTY so pasted codes from DS Bot reach its prompt instead of blocking.
+  'devin-cli': { flow: 'browser', args: ['auth', 'login', '--process-model', 'in-process', '--force-manual-token-flow'], acceptsCode: true, pty: true, statusArgs: ['auth', 'status', '--process-model', 'in-process'], authHosts: AUTH_HOSTS['devin-cli'] },
+  'cursor-cli': { flow: 'browser', args: ['login'], extraEnv: { NO_OPEN_BROWSER: '1' }, acceptsCode: false, statusArgs: ['status'], authHosts: AUTH_HOSTS['cursor-cli'] },
+  'antigravity': { flow: 'browser', args: ['acp', '--login'], acceptsCode: true, authHosts: AUTH_HOSTS['antigravity'] },
+}
+
+// Minimal POSIX PTY bridge for CLIs whose interactive code prompt checks isatty(stdin).
+// Runs inside the login's detached process group, forwards SIGTERM/SIGINT to the child,
+// answers cursor-position probes (\x1b[6n]), and propagates the child's exact exit code.
+const POSIX_PTY_BRIDGE = [
+  'import errno, os, pty, select, signal, subprocess, sys',
+  'master, slave = pty.openpty()',
+  'proc = subprocess.Popen(sys.argv[1:], stdin=slave, stdout=slave, stderr=slave, close_fds=True)',
+  'os.close(slave)',
+  'def forward(sig, _frame):',
+  '  try: proc.send_signal(sig)',
+  '  except OSError: pass',
+  'signal.signal(signal.SIGTERM, forward)',
+  'signal.signal(signal.SIGINT, forward)',
+  'stdin_fd = sys.stdin.fileno()',
+  'stdin_open = True',
+  'while True:',
+  '  rfds = [master] + ([stdin_fd] if stdin_open else [])',
+  '  try: ready, _, _ = select.select(rfds, [], [], 0.1)',
+  '  except InterruptedError: continue',
+  '  if master in ready:',
+  '    try: data = os.read(master, 4096)',
+  '    except OSError as e:',
+  '      if e.errno == errno.EIO: data = b""',
+  '      else: raise',
+  '    if not data: break',
+  '    if b"\\x1b[6n" in data:',
+  '      try: os.write(master, b"\\x1b[1;1R")',
+  '      except OSError: pass',
+  '    os.write(sys.stdout.fileno(), data)',
+  '  if stdin_open and stdin_fd in ready:',
+  '    data = os.read(stdin_fd, 4096)',
+  '    if not data: stdin_open = False',
+  '    else:',
+  '      try: os.write(master, data)',
+  '      except OSError: break',
+  '  if proc.poll() is not None:',
+  '    while True:',
+  '      r, _, _ = select.select([master], [], [], 0.05)',
+  '      if not r: break',
+  '      try: data = os.read(master, 4096)',
+  '      except OSError: break',
+  '      if not data: break',
+  '      os.write(sys.stdout.fileno(), data)',
+  '    break',
+  'os.close(master)',
+  'rc = proc.wait()',
+  'sys.exit(rc if rc >= 0 else 128 - rc)',
+].join('\n')
+
+const SECRET_LIKE_RE = /^(?:sk-|gho_|ghp_|github_pat_|xai-|eyJ|Bearer\s|AIza)/i
+
+function sanitizeIdentityValue(raw, maxLen = 120) {
+  if (typeof raw !== 'string') return null
+  const value = raw.trim()
+  // eslint-disable-next-line no-control-regex
+  if (value === '' || value.length > maxLen || /[\x00-\x1f\x7f]/.test(value)) return null
+  if (SECRET_LIKE_RE.test(value)) return null
+  return value
+}
+
+function formatPlan(raw) {
+  const clean = sanitizeIdentityValue(raw, 32)
+  if (clean === null) return null
+  if (/^[a-z]+$/.test(clean)) return `${clean[0].toUpperCase()}${clean.slice(1)}`
+  return clean
+}
+
+function decodeJwtPayload(token) {
+  if (typeof token !== 'string') return null
+  const parts = token.split('.')
+  if (parts.length < 2 || parts[1] === '') return null
+  try {
+    const parsed = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function readJsonSilent(file) {
+  try {
+    const raw = readFileSync(file, 'utf8')
+    return JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw)
+  } catch {
+    return null
+  }
+}
+
+function envString(env, key, platform = process.platform) {
+  if (env === undefined || env === null) return ''
+  if (platform !== 'win32') return typeof env[key] === 'string' ? env[key].trim() : ''
+  const upper = key.toUpperCase()
+  const foundKey = Object.keys(env).find(candidate => candidate.toUpperCase() === upper)
+  return foundKey !== undefined && typeof env[foundKey] === 'string' ? env[foundKey].trim() : ''
+}
+
+// Extracts strictly non-secret account identity (email/username + plan) from a
+// CLI's local credential file when available. Never returns or logs tokens.
+export function readFileAccountIdentity(spec, { home = homedir(), platform = process.platform, env = process.env } = {}) {
+  if (spec === undefined || spec === null) return { accountLabel: null, plan: null }
+  if (spec.id === 'codex-cli') {
+    const dir = spec.profile === true
+      ? spec.profileDir
+      : (envString(spec.env, 'CODEX_HOME', platform) || envString(env, 'CODEX_HOME', platform) || join(home, '.codex'))
+    if (typeof dir !== 'string' || dir.trim() === '') return { accountLabel: null, plan: null }
+    const data = readJsonSilent(join(dir, 'auth.json'))
+    const payload = decodeJwtPayload(data?.tokens?.id_token)
+    if (payload === null) return { accountLabel: null, plan: null }
+    const authClaim = payload['https://api.openai.com/auth']
+    return {
+      accountLabel: sanitizeIdentityValue(payload.email ?? payload.preferred_username),
+      plan: formatPlan(authClaim?.chatgpt_plan_type),
+    }
+  }
+  if (spec.id === 'antigravity') {
+    const candidates = spec.profile === true
+      ? (typeof spec.profileDir === 'string' && spec.profileDir.trim() !== ''
+          ? ANTIGRAVITY_TOKEN_FILES.map(name => join(spec.profileDir, ANTIGRAVITY_APP_DATA_DIR, name))
+          : [])
+      : [
+          join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token'),
+          join(home, '.gemini', 'antigravity-acp', 'acp_token.json'),
+        ]
+    for (const file of candidates) {
+      const data = readJsonSilent(file)
+      if (data === null || typeof data !== 'object') continue
+      const direct = sanitizeIdentityValue(data.email ?? data.token?.email)
+      if (direct !== null) return { accountLabel: direct, plan: null }
+      const payload = decodeJwtPayload(data.id_token ?? data.token?.id_token)
+      const jwtEmail = sanitizeIdentityValue(payload?.email)
+      if (jwtEmail !== null) return { accountLabel: jwtEmail, plan: null }
+    }
+    return { accountLabel: null, plan: null }
+  }
+  if (spec.id === 'grok-cli') {
+    const dir = spec.profile === true
+      ? spec.profileDir
+      : (envString(spec.env, 'GROK_HOME', platform) || envString(env, 'GROK_HOME', platform) || join(home, '.grok'))
+    if (typeof dir !== 'string' || dir.trim() === '') return { accountLabel: null, plan: null }
+    const data = readJsonSilent(join(dir, 'auth.json'))
+    if (data !== null && typeof data === 'object' && !Array.isArray(data)) {
+      for (const session of Object.values(data)) {
+        const label = sanitizeIdentityValue(session?.email ?? session?.username)
+        if (label !== null) return { accountLabel: label, plan: null }
+      }
+    }
+  }
+  return { accountLabel: null, plan: null }
+}
+
+// Extracts strictly non-secret identity metadata (email/handle + plan) from a
+// CLI's own `status` command output.
+export function extractAccountIdentity(cliId, text) {
+  const clean = stripAnsi(text)
+  if (cliId === 'devin-cli') {
+    const emailMatch = /^\s*Email:\s+([^\s]+@[^\s]+)\s*$/im.exec(clean)
+    const planMatch = /^\s*Plan:\s+([A-Za-z0-9][A-Za-z0-9 ._-]{0,30})\s*$/im.exec(clean)
+    return {
+      accountLabel: sanitizeIdentityValue(emailMatch?.[1]),
+      plan: formatPlan(planMatch?.[1]),
+    }
+  }
+  if (cliId === 'claude-code') {
+    const trimmed = clean.trim()
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed)
+        const accountLabel = sanitizeIdentityValue(parsed?.email ?? parsed?.account?.email ?? parsed?.accountEmail)
+        const plan = formatPlan(parsed?.subscriptionType ?? parsed?.plan ?? parsed?.account?.plan)
+        if (accountLabel !== null || plan !== null) return { accountLabel, plan }
+      } catch {}
+    }
+  }
+  const asMatch = /\b(?:logged in|signed in) as\s+([^\s·,]+)/i.exec(clean)
+  const emailMatch = asMatch ?? /\b([\w.+-]+@[\w-]+(?:\.[\w-]+)+)\b/.exec(clean)
+  return {
+    accountLabel: sanitizeIdentityValue(emailMatch?.[1]),
+    plan: null,
+  }
+}
+
+function removeAntigravityProfileTokens(profileDir) {
+  if (typeof profileDir !== 'string' || profileDir.trim() === '') {
+    throw Object.assign(new Error('Antigravity profile folder is missing'), { code: 'bot/invalid' })
+  }
+  const appDir = join(profileDir, ANTIGRAVITY_APP_DATA_DIR)
+  let dirStat
+  try {
+    dirStat = lstatSync(appDir)
+  } catch (error) {
+    if (error?.code === 'ENOENT') return
+    throw error
+  }
+  if (!dirStat.isDirectory()) {
+    throw Object.assign(new Error('Antigravity profile data folder is not a regular directory'), { code: 'bot/invalid' })
+  }
+  for (const name of ANTIGRAVITY_TOKEN_FILES) {
+    const target = join(appDir, name)
+    let fileStat
+    try {
+      fileStat = lstatSync(target)
+    } catch (error) {
+      if (error?.code === 'ENOENT') continue
+      throw error
+    }
+    if (!fileStat.isFile()) {
+      throw Object.assign(new Error('Refusing to remove non-regular credential entry'), { code: 'bot/invalid' })
+    }
+    unlinkSync(target)
+  }
 }
 
 // One CLI family's account logic. Methods return metadata and runtime
@@ -154,7 +380,7 @@ export class CliAccountAdapter {
   // a documented login flow or profile environment must not pretend otherwise,
   // and Grok's named accounts exist only where the installed version proves
   // the `--leader-socket` isolation they depend on.
-  capabilities({ version } = {}) {
+  capabilities({ version, isGlobal } = {}) {
     const notes = []
     let namedAccounts = supportsProfiles(`local-${this.id}`)
     if (this.id === 'grok-cli') {
@@ -169,9 +395,9 @@ export class CliAccountAdapter {
       globalLogin: typeof this.engine.signIn === 'string',
       namedAccounts,
       loginFlows: this.loginFlow === undefined ? [] : [this.loginFlow.flow],
-      // Every adapter with an official login flow also implements the matching
-      // official logout; the UI renders its Sign out button from this flag.
-      logout: this.loginFlow !== undefined,
+      // Antigravity has no CLI logout command and its global account shares the OS
+      // keyring; named Antigravity profiles isolate file tokens and support safe logout.
+      logout: this.loginFlow !== undefined && (this.id !== 'antigravity' || isGlobal === false),
       // PR 1a carries no structured quota probe; PR 1b wires Codex rateLimits
       // and `grok usage --json` separately. Unknown is never shown as zero.
       quota: false,
@@ -189,15 +415,28 @@ export class CliAccountAdapter {
 
   loginArgs(spec) {
     if (this.loginFlow === undefined) return undefined
+    if (this.id === 'antigravity' && spec?.profile === true) {
+      if (typeof spec.profileDir !== 'string' || spec.profileDir.trim() === '') return undefined
+      return ['acp', '--gemini-dir', spec.profileDir, '--app-data-dir', ANTIGRAVITY_APP_DATA_DIR, '--login']
+    }
     const args = [...this.loginFlow.args]
     const socket = this.leaderSocketOf(spec)
     if (socket !== undefined) args.push('--leader-socket', socket)
     return args
   }
 
+  supportsFileLogout(spec) {
+    return this.id === 'antigravity' && spec?.profile === true && typeof spec.profileDir === 'string' && spec.profileDir.trim() !== ''
+  }
+
   logoutArgs(spec) {
     if (this.loginFlow === undefined) return undefined
-    const args = this.id === 'claude-code' ? ['auth', 'logout'] : ['logout']
+    if (this.id === 'antigravity') return undefined
+    const args = this.id === 'claude-code'
+      ? ['auth', 'logout']
+      : this.id === 'devin-cli'
+        ? ['auth', 'logout', '--process-model', 'in-process']
+        : ['logout']
     const socket = this.leaderSocketOf(spec)
     if (socket !== undefined) args.push('--leader-socket', socket)
     return args
@@ -264,6 +503,8 @@ export class AccountManager {
     this.runs = new Map()        // route -> login run
     this.locks = new Map()       // route -> promise chain (per-account mutex)
     this.statusCache = new Map() // route -> { at, view }
+    this.identityCache = new Map() // route -> { at, accountLabel, plan }
+    this.identityInflight = new Map() // route -> promise<{ accountLabel, plan }>
     this.children = new Set()    // live login child processes, for host dispose
     this.invalidationChains = new Map() // route -> in-flight invalidation promise chain
     this.pendingReleases = new Map() // route -> route-gate releases parked on failed cleanups
@@ -494,11 +735,21 @@ export class AccountManager {
   }
 
   spawnLogin(run, executable, args) {
-    const env = cleanEnv(run.spec.env ?? {})
+    const env = cleanEnv({ ...(run.adapter.loginFlow.extraEnv ?? {}), ...(run.spec.env ?? {}) })
     const processGroup = process.platform !== 'win32'
+    let cmd = executable
+    let cmdArgs = args
+    if (run.adapter.loginFlow.pty === true && process.platform !== 'win32') {
+      const python = (this.deps.findExecutable ?? findExecutable)('python3', { env })
+      if (typeof python === 'string' && python !== '') {
+        cmd = python
+        cmdArgs = ['-c', POSIX_PTY_BRIDGE, executable, ...args]
+        run.usesPty = true
+      }
+    }
     let child
     try {
-      child = (this.deps.spawnCommand ?? spawnAgent)(executable, args, {
+      child = (this.deps.spawnCommand ?? spawnAgent)(cmd, cmdArgs, {
         env,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
@@ -841,6 +1092,7 @@ export class AccountManager {
         }
         this.finishRun(run, { state: 'completed', verified: probe })
         this.statusCache.delete(run.route)
+        this.identityCache.delete(run.route)
         return
       } finally {
         releaseHold()
@@ -1005,7 +1257,7 @@ export class AccountManager {
   async submitLoginCode(route, code) {
     const { route: clean } = await this.resolveRoute(route)
     // eslint-disable-next-line no-control-regex
-    if (typeof code !== 'string' || code.trim() === '' || code.length > 512 || /[\x00-\x1f]/.test(code)) {
+    if (typeof code !== 'string' || code.trim() === '' || code.length > 2048 || /[\x00-\x1f]/.test(code)) {
       throw Object.assign(new Error('A valid authorization code is required'), { code: 'bot/invalid' })
     }
     return this.withLock(clean, async () => {
@@ -1023,7 +1275,7 @@ export class AccountManager {
         throw Object.assign(new Error('The login process is no longer running'), { code: 'bot/invalid' })
       }
       try {
-        run.child.stdin.write(`${code.trim()}\n`)
+        run.child.stdin.write(`${code.trim()}${run.usesPty ? '\r' : '\n'}`)
       } catch {
         throw Object.assign(new Error(`Could not pass the code to ${run.spec.name}`), { code: 'bot/invalid' })
       }
@@ -1067,21 +1319,27 @@ export class AccountManager {
           if (!active.done) this.finishRun(active, { state: 'cancelled' })
         }
         const adapter = this.adapterFor(spec)
+        const fileLogout = adapter?.supportsFileLogout(spec) === true
         const args = adapter?.logoutArgs(spec)
-        if (adapter === undefined || args === undefined) {
+        if (adapter === undefined || (!fileLogout && args === undefined)) {
           throw Object.assign(new Error(`${spec.name} has no guided logout; use its manual command instead`), { code: 'bot/unsupported' })
         }
         const executable = this.executableOf(spec)
         if (executable === undefined) throw Object.assign(new Error(`${spec.name} is not installed`), { code: 'bot/not-found' })
-        if (spec.socketDir !== undefined) ensureSecureSocketDir(spec.socketDir)
-        const launch = launchOf(executable, args)
-        const result = await runProbeCommand(launch.file, launch.args, {
-          env: cleanEnv(spec.env ?? {}),
-          timeoutMs: 15_000,
-          spawnOptions: { ...launch.options, windowsHide: true },
-        })
-        if (result.timedOut) {
-          throw Object.assign(new Error(`${spec.name} logout timed out`), { code: 'bot/invalid' })
+        let result = { ok: true, timedOut: false }
+        if (fileLogout) {
+          removeAntigravityProfileTokens(spec.profileDir)
+        } else {
+          if (spec.socketDir !== undefined) ensureSecureSocketDir(spec.socketDir)
+          const launch = launchOf(executable, args)
+          result = await runProbeCommand(launch.file, launch.args, {
+            env: cleanEnv(spec.env ?? {}),
+            timeoutMs: 15_000,
+            spawnOptions: { ...launch.options, windowsHide: true },
+          })
+          if (result.timedOut) {
+            throw Object.assign(new Error(`${spec.name} logout timed out`), { code: 'bot/invalid' })
+          }
         }
         const probe = await this.probeSignIn({ spec, executable }).catch(() => null)
         if (probe === true) {
@@ -1093,6 +1351,7 @@ export class AccountManager {
           throw Object.assign(new Error(`${spec.name} logout failed`), { code: 'bot/invalid' })
         }
         this.statusCache.delete(clean)
+        this.identityCache.delete(clean)
         // Identity is gone even when the directory is unchanged: the route's
         // CLI threads belong to the previous account and must never be
         // continued. Invalidation completes before the gate releases; a cleanup
@@ -1118,6 +1377,65 @@ export class AccountManager {
     })
   }
 
+  clearIdentityCache(route) {
+    if (route === undefined) {
+      this.identityCache.clear()
+      return
+    }
+    this.identityCache.delete(route)
+  }
+
+  // Non-secret account identity (email/username + plan) for a signed-in route.
+  // Reads local credential metadata first (zero subprocess) and falls back to
+  // the CLI's official status command with a short per-route cache.
+  async readAccountIdentity(route, { spec: providedSpec, executable: providedExecutable, force = false } = {}) {
+    if (this.disposed) return { accountLabel: null, plan: null }
+    const clean = typeof route === 'string' ? route.trim() : ''
+    if (clean === '') return { accountLabel: null, plan: null }
+    if (!force) {
+      const cached = this.identityCache.get(clean)
+      if (cached !== undefined && this.now() - cached.at < IDENTITY_TTL_MS) {
+        return { accountLabel: cached.accountLabel, plan: cached.plan }
+      }
+      const inflight = this.identityInflight.get(clean)
+      if (inflight !== undefined) return inflight
+    }
+    const spec = providedSpec ?? this.deps.specForRoute(clean)
+    if (spec === undefined) return { accountLabel: null, plan: null }
+    const executable = providedExecutable ?? this.executableOf(spec)
+    const run = (async () => {
+      const fromFile = readFileAccountIdentity(spec)
+      if (fromFile.accountLabel !== null || fromFile.plan !== null) {
+        this.identityCache.set(clean, { at: this.now(), ...fromFile })
+        return fromFile
+      }
+      const statusArgs = this.adapterFor(spec)?.loginFlow?.statusArgs
+      if (executable !== undefined && Array.isArray(statusArgs)) {
+        const launch = launchOf(executable, statusArgs)
+        const result = await runProbeCommand(launch.file, launch.args, {
+          env: cleanEnv(spec.env ?? {}),
+          timeoutMs: 8_000,
+          spawnOptions: { ...launch.options, windowsHide: true },
+        }).catch(() => null)
+        if (result?.ok) {
+          const parsed = extractAccountIdentity(spec.id, `${result.stdout}\n${result.stderr}`)
+          this.identityCache.set(clean, { at: this.now(), ...parsed })
+          return parsed
+        }
+        return { accountLabel: null, plan: null }
+      }
+      const empty = { accountLabel: null, plan: null }
+      this.identityCache.set(clean, { at: this.now(), ...empty })
+      return empty
+    })()
+    this.identityInflight.set(clean, run)
+    const clear = () => {
+      if (this.identityInflight.get(clean) === run) this.identityInflight.delete(clean)
+    }
+    void run.then(clear, clear)
+    return run
+  }
+
   // Login state of the account behind a route, reusing the inventory probe with
   // a short cache. `unknown` means the check cannot tell — never a guess.
   async readLoginStatus(route, { force = false } = {}) {
@@ -1140,21 +1458,10 @@ export class AccountManager {
       ...base,
       state: probe === true ? 'signed-in' : probe === false ? 'signed-out' : 'unknown',
     }
-    // Best-effort account label from the CLI's own status command. Only simple
-    // "as <label>" or user@host shapes are trusted; anything else stays null.
-    const statusArgs = this.adapterFor(spec)?.loginFlow?.statusArgs
-    if (view.state === 'signed-in' && Array.isArray(statusArgs)) {
-      const launch = launchOf(executable, statusArgs)
-      const result = await runProbeCommand(launch.file, launch.args, {
-        env: cleanEnv(spec.env ?? {}),
-        timeoutMs: 5_000,
-        spawnOptions: { ...launch.options, windowsHide: true },
-      }).catch(() => null)
-      if (result?.ok) {
-        const text = `${result.stdout}\n${result.stderr}`
-        const match = /\b(?:logged in|signed in) as\s+([^\s·]+)/i.exec(text) ?? /\b([\w.+-]+@[\w-]+(?:\.[\w-]+)+)\b/.exec(text)
-        if (match !== null) view.accountLabel = match[1]
-      }
+    if (view.state === 'signed-in') {
+      const identity = await this.readAccountIdentity(clean, { spec, executable, force }).catch(() => ({ accountLabel: null, plan: null }))
+      view.accountLabel = identity.accountLabel
+      view.plan = identity.plan
     }
     this.statusCache.set(clean, { at: this.now(), view })
     return view

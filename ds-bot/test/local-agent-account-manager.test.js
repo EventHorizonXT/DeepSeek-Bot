@@ -3,12 +3,12 @@
 // They do not wait for channel endpoint wiring, do not read real credentials,
 // and do not use network or a paid API.
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
-import { AccountManager } from '../src/host/local-agents/accounts.js'
+import { ACCOUNT_ADAPTERS, AccountManager, extractAccountIdentity, readFileAccountIdentity } from '../src/host/local-agents/accounts.js'
 import { spawnAgent } from '../src/host/local-agents/discover.js'
 import { engineOf } from '../src/host/local-agents/engines.js'
 
@@ -416,4 +416,262 @@ test('parseLine captures real Codex 0.174 multi-line one-time device code output
   assert.equal(run.challenge?.url, 'https://auth.openai.com/codex/device')
   assert.equal(run.challenge?.userCode, 'MSKB-AIGFV')
   assert.equal(typeof run.challenge?.expiresAt, 'number')
+})
+
+test('account identity extraction reads Codex JWT, Devin/Cursor/Claude status, and blocks secrets', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'dsb-identity-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256' })).toString('base64url')
+  const payload = Buffer.from(JSON.stringify({
+    email: 'alice@example.invalid',
+    'https://api.openai.com/auth': { chatgpt_plan_type: 'plus' },
+  })).toString('base64url')
+  writeFileSync(join(root, 'auth.json'), JSON.stringify({
+    tokens: { id_token: `${header}.${payload}.sig`, access_token: 'sk-secret-token' },
+  }))
+  assert.deepEqual(
+    readFileAccountIdentity({ id: 'codex-cli', profile: true, profileDir: root }),
+    { accountLabel: 'alice@example.invalid', plan: 'Plus' },
+  )
+
+  const agyProfile = join(root, 'agy')
+  mkdirSync(join(agyProfile, 'antigravity-acp'), { recursive: true })
+  const agyPayload = Buffer.from(JSON.stringify({ email: 'agy@example.invalid' })).toString('base64url')
+  writeFileSync(join(agyProfile, 'antigravity-acp', 'acp_token.json'), JSON.stringify({
+    refresh_token: 'rt-secret',
+    id_token: `${header}.${agyPayload}.sig`,
+  }))
+  assert.deepEqual(
+    readFileAccountIdentity({ id: 'antigravity', profile: true, profileDir: agyProfile }),
+    { accountLabel: 'agy@example.invalid', plan: null },
+  )
+
+  assert.deepEqual(
+    extractAccountIdentity('devin-cli', '\x1b[32mUser:\x1b[0m\n  Email:             dev@example.invalid\nAccount:\n  Plan:              Max\n'),
+    { accountLabel: 'dev@example.invalid', plan: 'Max' },
+  )
+  assert.deepEqual(
+    extractAccountIdentity('cursor-cli', '✓ Logged in as cursor@example.invalid\n'),
+    { accountLabel: 'cursor@example.invalid', plan: null },
+  )
+  assert.deepEqual(
+    extractAccountIdentity('claude-code', JSON.stringify({ email: 'claude@example.invalid', subscriptionType: 'pro' })),
+    { accountLabel: 'claude@example.invalid', plan: 'Pro' },
+  )
+  assert.deepEqual(
+    extractAccountIdentity('cursor-cli', 'Logged in as sk-should-never-surface'),
+    { accountLabel: null, plan: null },
+  )
+})
+
+test('Devin, Cursor, and Antigravity adapters expose verified login/logout capabilities and args', () => {
+  assert.equal(ACCOUNT_ADAPTERS['devin-cli'].capabilities({ isGlobal: true }).namedAccounts, true)
+  assert.equal(ACCOUNT_ADAPTERS['devin-cli'].capabilities({ isGlobal: true }).logout, true)
+  assert.deepEqual(ACCOUNT_ADAPTERS['devin-cli'].loginArgs({ id: 'devin-cli' }), ['auth', 'login', '--process-model', 'in-process', '--force-manual-token-flow'])
+  assert.deepEqual(ACCOUNT_ADAPTERS['devin-cli'].logoutArgs({ id: 'devin-cli' }), ['auth', 'logout', '--process-model', 'in-process'])
+
+  assert.equal(ACCOUNT_ADAPTERS['cursor-cli'].capabilities({ isGlobal: true }).namedAccounts, true)
+  assert.equal(ACCOUNT_ADAPTERS['cursor-cli'].capabilities({ isGlobal: true }).logout, true)
+  assert.deepEqual(ACCOUNT_ADAPTERS['cursor-cli'].loginArgs({ id: 'cursor-cli' }), ['login'])
+  assert.deepEqual(ACCOUNT_ADAPTERS['cursor-cli'].logoutArgs({ id: 'cursor-cli' }), ['logout'])
+
+  assert.equal(ACCOUNT_ADAPTERS.antigravity.capabilities({ isGlobal: true }).namedAccounts, true)
+  assert.equal(ACCOUNT_ADAPTERS.antigravity.capabilities({ isGlobal: true }).logout, false, 'global Antigravity does not offer logout over shared OS keyring')
+  assert.equal(ACCOUNT_ADAPTERS.antigravity.capabilities({ isGlobal: false }).logout, true, 'named Antigravity profile supports isolated file logout')
+  assert.deepEqual(ACCOUNT_ADAPTERS.antigravity.loginArgs({ id: 'antigravity' }), ['acp', '--login'])
+  assert.deepEqual(
+    ACCOUNT_ADAPTERS.antigravity.loginArgs({ id: 'antigravity', profile: true, profileDir: '/tmp/agy-p1' }),
+    ['acp', '--gemini-dir', '/tmp/agy-p1', '--app-data-dir', 'antigravity-acp', '--login'],
+  )
+})
+
+test('manager Antigravity profile accepts long callback URL (>512 chars), verifies token file, and logs out safely', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'dsb-agy-login-'))
+  const home = join(root, 'bot-home')
+  mkdirSync(home, { recursive: true })
+  const fakeScript = join(root, 'fake-agy.mjs')
+  writeFileSync(fakeScript, `
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import readline from 'node:readline'
+const args = process.argv.slice(2)
+const dirIdx = args.indexOf('--gemini-dir')
+const appIdx = args.indexOf('--app-data-dir')
+const dir = dirIdx >= 0 ? args[dirIdx + 1] : ''
+const appDir = appIdx >= 0 ? args[appIdx + 1] : 'antigravity-acp'
+if (process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE !== '1') {
+  console.error('missing AGY_CLI_FORCE_FILE_TOKEN_STORAGE')
+  process.exit(2)
+}
+console.log('Open this link in a browser to log in with Google:')
+console.log('  https://accounts.google.com/o/oauth2/auth?client_id=test&response_type=code&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback')
+console.log('Then paste the authorization code, or the full URL of the page you land on, and press Enter:')
+const rl = readline.createInterface({ input: process.stdin })
+rl.once('line', (line) => {
+  if (!line.includes('antigravity.google/oauth-callback')) process.exit(3)
+  const target = join(dir, appDir)
+  mkdirSync(target, { recursive: true })
+  writeFileSync(join(target, 'acp_token.json'), JSON.stringify({ refresh_token: 'rt-agy-work' }))
+  rl.close()
+  process.exit(0)
+})
+`)
+  const shim = writeCliShim(root, 'fake-agy', fakeScript)
+  const profiles = [{ id: 'work', baseRoute: 'local-antigravity', name: 'Work' }]
+  const invalidated = []
+  const manager = new AccountManager({
+    specForRoute: route => engineOf(route, [], profiles, { home }),
+    executableForBase: base => (base === 'local-antigravity' ? shim : undefined),
+    invalidateRoute: async (route) => { invalidated.push(route) },
+    spawnCommand: spawnAgent,
+  })
+  t.after(async () => {
+    await manager.dispose()
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  })
+
+  const route = 'local-antigravity@work'
+  const profileDir = join(home, 'cli-profiles', 'antigravity-work')
+  mkdirSync(join(profileDir, 'antigravity-acp'), { recursive: true })
+  writeFileSync(join(profileDir, 'antigravity-acp', 'keep.txt'), 'do-not-delete')
+
+  await manager.beginLogin(route)
+  const waiting = await until(async () => {
+    const snap = await manager.loginStatus(route)
+    return snap.state === 'waiting' ? snap : null
+  }, 5000, 'antigravity waiting')
+  assert.match(waiting.url, /^https:\/\/accounts\.google\.com\/o\/oauth2\/auth\?/)
+  assert.equal(waiting.acceptsCode, true)
+
+  // Submit a realistic >512-char Google OAuth callback URL
+  const longUrl = `https://antigravity.google/oauth-callback?state=${'s'.repeat(64)}&code=${'c'.repeat(500)}&scope=openid`
+  assert.ok(longUrl.length > 512)
+  await manager.submitLoginCode(route, longUrl)
+  const done = await until(async () => {
+    const snap = await manager.loginStatus(route)
+    return snap.state === 'complete' || snap.state === 'failed' ? snap : null
+  }, 5000, 'antigravity complete')
+  assert.equal(done.state, 'complete')
+  assert.equal(done.verified, true)
+  assert.equal(existsSync(join(profileDir, 'antigravity-acp', 'acp_token.json')), true)
+
+  const out = await manager.logout(route)
+  assert.equal(out.ok, true)
+  assert.equal(out.verified, true)
+  assert.equal(existsSync(join(profileDir, 'antigravity-acp', 'acp_token.json')), false, 'token file removed')
+  assert.equal(existsSync(join(profileDir, 'antigravity-acp', 'keep.txt')), true, 'unrelated profile files untouched')
+  assert.deepEqual(invalidated, [route, route])
+
+  // Global Antigravity logout must remain refused
+  await assert.rejects(() => manager.logout('local-antigravity'), /no guided logout/i)
+
+  // Symlinked token file inside profile must be refused on logout
+  if (process.platform !== 'win32') {
+    const outside = join(root, 'outside.json')
+    writeFileSync(outside, JSON.stringify({ refresh_token: 'keep-me' }))
+    symlinkSync(outside, join(profileDir, 'antigravity-acp', 'acp_token.json'))
+    await assert.rejects(() => manager.logout(route), /non-regular credential entry/i)
+    assert.equal(existsSync(outside), true, 'symlink target outside profile must never be deleted')
+  }
+})
+
+test('manager Cursor and Devin profile logins pass isolated env and parse browser challenges', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'dsb-cursor-devin-'))
+  const home = join(root, 'bot-home')
+  mkdirSync(home, { recursive: true })
+
+  const cursorScript = join(root, 'fake-cursor.mjs')
+  writeFileSync(cursorScript, `
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+const dir = process.env.CURSOR_CONFIG_DIR
+if (args[0] === 'login') {
+  if (process.env.NO_OPEN_BROWSER !== '1' || process.env.AGENT_CLI_CREDENTIAL_STORE !== 'file' || !dir) process.exit(2)
+  console.log('Open a browser and navigate to this link:')
+  console.log('  https://cursor.com/loginDeepControl?challenge=abc123')
+  setTimeout(() => {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'auth.json'), JSON.stringify({ accessToken: 'at-1', refreshToken: 'rt-1' }))
+    process.exit(0)
+  }, 150)
+} else if (args[0] === 'status') {
+  console.log('✓ Logged in as cursor-work@example.invalid')
+  process.exit(0)
+}
+`)
+  const cursorShim = writeCliShim(root, 'fake-cursor', cursorScript)
+
+  const devinScript = join(root, 'fake-devin.mjs')
+  writeFileSync(devinScript, `
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import readline from 'node:readline'
+const args = process.argv.slice(2)
+const dataDir = process.env.XDG_DATA_HOME || process.env.APPDATA
+if (args[0] === 'auth' && args[1] === 'login') {
+  if (!args.includes('--force-manual-token-flow') || !args.includes('--process-model') || !dataDir) process.exit(2)
+  console.log('Visit https://app.devin.ai/auth/cli/continue?state=s1&prompt=select_account&code_challenge=c1&code_challenge_method=S256 to sign in, then copy the code and paste it below.')
+  const rl = readline.createInterface({ input: process.stdin })
+  rl.once('line', () => {
+    const dir = join(dataDir, 'devin')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'credentials.toml'), 'windsurf_api_key = "k-1"\\n')
+    rl.close()
+    process.exit(0)
+  })
+} else if (args[0] === 'auth' && args[1] === 'status') {
+  console.log('User:\\n  Email: devin-work@example.invalid\\nAccount:\\n  Plan: Max')
+  process.exit(0)
+}
+`)
+  const devinShim = writeCliShim(root, 'fake-devin', devinScript)
+
+  const profiles = [
+    { id: 'work', baseRoute: 'local-cursor-cli', name: 'Work' },
+    { id: 'work', baseRoute: 'local-devin-cli', name: 'Work' },
+  ]
+  const manager = new AccountManager({
+    specForRoute: route => engineOf(route, [], profiles, { home }),
+    executableForBase: base => (base === 'local-cursor-cli' ? cursorShim : base === 'local-devin-cli' ? devinShim : undefined),
+    invalidateRoute: async () => {},
+    spawnCommand: spawnAgent,
+  })
+  t.after(async () => {
+    await manager.dispose()
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  })
+
+  // Cursor browser login
+  await manager.beginLogin('local-cursor-cli@work')
+  const cursorDone = await until(async () => {
+    const snap = await manager.loginStatus('local-cursor-cli@work')
+    return snap.state === 'complete' || snap.state === 'failed' ? snap : null
+  }, 5000, 'cursor complete')
+  assert.equal(cursorDone.state, 'complete')
+  assert.equal(cursorDone.url, 'https://cursor.com/loginDeepControl?challenge=abc123')
+  assert.deepEqual(
+    await manager.readAccountIdentity('local-cursor-cli@work', { force: true }),
+    { accountLabel: 'cursor-work@example.invalid', plan: null },
+  )
+
+  // Devin manual-token login
+  await manager.beginLogin('local-devin-cli@work')
+  const devinWait = await until(async () => {
+    const snap = await manager.loginStatus('local-devin-cli@work')
+    return snap.state === 'waiting' ? snap : null
+  }, 5000, 'devin waiting')
+  assert.match(devinWait.url, /^https:\/\/app\.devin\.ai\/auth\/cli\/continue\?/)
+  assert.equal(devinWait.acceptsCode, true)
+  await manager.submitLoginCode('local-devin-cli@work', 'devin-code-123')
+  const devinDone = await until(async () => {
+    const snap = await manager.loginStatus('local-devin-cli@work')
+    return snap.state === 'complete' || snap.state === 'failed' ? snap : null
+  }, 5000, 'devin complete')
+  assert.equal(devinDone.state, 'complete')
+  assert.deepEqual(
+    await manager.readAccountIdentity('local-devin-cli@work', { force: true }),
+    { accountLabel: 'devin-work@example.invalid', plan: 'Max' },
+  )
 })

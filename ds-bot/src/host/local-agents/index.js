@@ -742,6 +742,7 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
       }
       case 'local-agent-refresh': {
         adapter.dropModelCache()
+        manager.clearIdentityCache()
         await scan({ force: true })
         await rt.catalog?.({ fresh: true })
         return freshList({ forceSignIn: true, forceVersion: true })
@@ -917,6 +918,7 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
             await adapter.closeRoute(route, 'the local agent configuration changed', { code: 'LOCAL_AGENT_EXIT' })
             if (dirChanged) clearRouteSessions(route)
             clearProfileProbe(route)
+            manager.clearIdentityCache(route)
             await probeProfileSignIn(entry, { force: true })
           }
           await rt.catalog?.({ fresh: true })
@@ -983,6 +985,7 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
           adapter.dropWindows(route)
           rt.contextRuntime?.clearWindowCache?.()
           clearProfileProbe(route)
+          manager.clearIdentityCache(route)
           await adapter.closeRoute(route, 'the local agent profile was removed', { code: 'LOCAL_AGENT_MISSING' })
           clearRouteSessions(route)
           applyRoutes()
@@ -1012,7 +1015,7 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
       case 'local-agent-accounts': {
         await scan()
         await Promise.all([probeVersions(), probeSignIns()])
-        return accountsView()
+        return await accountsView()
       }
       case 'local-agent-login-begin':
         return manager.beginLogin(String(body?.route ?? ''))
@@ -1047,6 +1050,7 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
     // carrying the old account's cliSessionId — behind (Hiro P1-3).
     await adapter.closeRoute(route, 'the account on this route changed', { code: 'LOCAL_AGENT_EXIT' })
     clearRouteSessions(route)
+    manager.clearIdentityCache(route)
     const split = splitProfileRoute(route)
     if (split !== null) {
       clearProfileProbe(route)
@@ -1162,7 +1166,7 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
     return entry?.signedIn === true ? 'signed-in' : entry?.signedIn === false ? 'signed-out' : 'unknown'
   }
 
-  function accountViewOf(route) {
+  function accountViewOf(route, identity = null) {
     const spec = engineSpecOf(route, customAgents(), store().profiles, { home: rt.home })
     if (spec === undefined) return undefined
     const split = splitProfileRoute(route)
@@ -1171,7 +1175,7 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
     const baseFound = found.get(baseRoute)
     const adapterDef = ACCOUNT_ADAPTERS[spec.id]
     const capabilities = adapterDef !== undefined
-      ? adapterDef.capabilities({ version: baseFound?.version })
+      ? adapterDef.capabilities({ version: baseFound?.version, isGlobal })
       : {
           globalLogin: typeof spec.signIn === 'string',
           namedAccounts: supportsProfiles(baseRoute),
@@ -1190,6 +1194,7 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
       ? undefined
       : store().profiles.find(entry => entry?.baseRoute === split.baseRoute && entry?.id === split.profileId)
     const run = manager.runs.get(route)
+    const loginState = accountLoginStateOf(route)
     return {
       id: accountIdOf(route),
       route,
@@ -1202,9 +1207,9 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
       isGlobal,
       configDir,
       refs: accountRefsOf(route),
-      loginState: accountLoginStateOf(route),
-      accountLabel: null,
-      plan: null,
+      loginState,
+      accountLabel: loginState === 'signed-in' ? (identity?.accountLabel ?? null) : null,
+      plan: loginState === 'signed-in' ? (identity?.plan ?? null) : null,
       capabilities,
       version: baseFound?.version ?? null,
       available: Boolean(baseFound && registeredRoutes.has(route)),
@@ -1213,7 +1218,7 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
     }
   }
 
-  function accountsView() {
+  async function accountsView() {
     // Every account the user configured is listed, including the named accounts
     // of a CLI that is currently missing: the row reads unavailable instead of
     // pretending the account never existed.
@@ -1226,7 +1231,13 @@ export function install(rt, { probeSignIn: checkSignIn = probeSignIn, probeVersi
         routes.push(profileRoute(route, profile.id))
       }
     }
-    const accounts = routes.map(accountViewOf).filter(Boolean)
+    const accounts = (await Promise.all(routes.map(async (route) => {
+      const loginState = accountLoginStateOf(route)
+      const identity = loginState === 'signed-in'
+        ? await manager.readAccountIdentity(route).catch(() => null)
+        : null
+      return accountViewOf(route, identity)
+    }))).filter(Boolean)
     return {
       accounts,
       generatedAt: now(),
