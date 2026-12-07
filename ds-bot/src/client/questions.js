@@ -1,5 +1,5 @@
 import { createElement as h, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { keyLetter, useOptionKeys } from 'deep-view/react'
+import { keyLetter, useOptionKeys } from '../deep-view/option-keys.js'
 import { imPlatform } from '../shared/im-platforms.js'
 import { CheckIcon } from './icons.js'
 import { CellEmpty } from './cell-empty.js'

@@ -7,8 +7,8 @@ import { useDockHold } from './card-hold.js'
 import { SettledHandoff } from './handoff-card.js'
 import { SettledComputerHandoff } from './computer.js'
 import { heldCardKey } from './sources.js'
-import { DEEP_VIEW_CSS } from 'deep-view/react'
-import { asText, checkShownView, choiceValue, inputDefault, resolve, viewInputs, viewScope } from 'deep-view/core'
+import { DEEP_VIEW_CSS } from '../deep-view/styles.js'
+import { asText, choiceValue, inputDefault, resolve, resolveViewInput, viewInputs, viewScope } from '../deep-view/core.js'
 import { wrapCellBoundary } from './error-boundary.js'
 import { SettledViewBody, ViewCard, ViewMenuList, WidgetView } from './view-card.js'
 
@@ -18,7 +18,7 @@ export { ViewCard, ViewMenuList, WidgetView }
 function walkView(node, visit) {
   if (node === null || typeof node !== 'object') return
   visit(node)
-  if ((node.type === 'stack' || node.type === 'row') && Array.isArray(node.children)) {
+  if ((node.type === 'stack' || node.type === 'row' || node.type === 'tabs') && Array.isArray(node.children)) {
     for (const child of node.children) walkView(child, visit)
   }
 }
@@ -29,7 +29,7 @@ function stripPromptLine(raw) {
   return clean.length > 80 ? `${clean.slice(0, 79)}…` : clean
 }
 
-const LABELED_NODES = new Set(['metric', 'progress', 'slider', 'number', 'choice', 'toggle', 'submit'])
+const LABELED_NODES = new Set(['metric', 'progress', 'slider', 'number', 'choice', 'toggle', 'input', 'submit', 'steps', 'flow', 'math', 'map', 'tabs'])
 
 function viewPrompt(title, view, answer = null) {
   if (typeof title === 'string' && title.trim() !== '') return title.trim()
@@ -65,7 +65,15 @@ function collectInputRows(view, sentInputs) {
       value = raw === true ? '✓' : '—'
     } else if (node.type === 'choice') {
       const options = (Array.isArray(node.options) ? node.options : []).map(option => (typeof option === 'string' ? { label: option } : option))
-      value = options.find(option => choiceValue(option) === raw)?.label ?? asText(raw)
+      if (node.multi === true && Array.isArray(raw)) {
+        value = raw.map(item => options.find(option => choiceValue(option) === item)?.label ?? asText(item)).join(', ')
+      } else {
+        value = options.find(option => choiceValue(option) === raw)?.label ?? asText(raw)
+      }
+    } else if (node.type === 'chart' && node.kind === 'scatter' && Array.isArray(raw)) {
+      value = raw.map(asText).join(', ')
+    } else if (node.type === 'math' && raw !== null && typeof raw === 'object') {
+      value = Object.entries(raw).map(([key, pair]) => `${key}=(${Array.isArray(pair) ? pair.join(', ') : asText(pair)})`).join(', ')
     } else {
       value = `${asText(raw)}${node.unit ? ` ${node.unit}` : ''}`
     }
@@ -203,8 +211,10 @@ export function WidgetCell({ sessionId, callId, args, done, isError, roster, act
   const held = isPending && heldCards?.[heldCardKey('view', record.id)] > 0
   const skipShown = isPending || (done && isError)
   // Display-only and closed interactive cards draw from the recorded call arguments,
-  // which keep the provider's encoding: checkShownView measures and unwraps them as the host did.
-  const shown = skipShown ? null : checkShownView(args?.text?.('title'), args?.value?.('view'))
+  // which keep the provider's encoding: resolveViewInput handles both JSON and deepui-lang.
+  const rawView = skipShown ? null : (args?.value?.('view') ?? args?.text?.('view'))
+  const resolved = skipShown ? null : resolveViewInput(args?.text?.('title'), rawView)
+  const shown = resolved === null ? null : (resolved.error === undefined ? resolved.shown : { error: resolved.error })
   const interactive = !skipShown && shown.error === undefined && (shown.interactive || args?.value?.('await_reply') === true)
   const closed = interactive && callId !== undefined ? roster.closedCards?.[sessionId]?.[callId] : undefined
   const phase = held ? 'held'

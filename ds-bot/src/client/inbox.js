@@ -4,7 +4,7 @@
 // Each waiting item renders directly as one flat, actionable card in a single column
 // so the user can triage top-to-bottom without opening a second view or nesting boxes.
 import { createElement as h, useEffect, useRef, useState } from 'react'
-import { useOptionKeys } from 'deep-view/react'
+import { useOptionKeys } from '../deep-view/option-keys.js'
 import { BotAvatar, RoomAvatar } from './mark.js'
 import { Segmented } from './motion.js'
 import { useCloseLayer, useEscape } from './overlay-hooks.js'

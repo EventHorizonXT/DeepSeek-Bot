@@ -3,7 +3,7 @@ import type { ShownView } from '../../connection.ts'
 // Controls that give a view card a frame in the chat transcript (docs/plans/2026-10-20-widget-views.md):
 // display-only views sit frameless in the conversation flow; views with local inputs or
 // reply actions carry a light card frame.
-const CONTROL_TYPES = new Set(['slider', 'number', 'choice', 'toggle', 'options', 'confirm', 'form', 'submit'])
+const CONTROL_TYPES = new Set(['slider', 'number', 'choice', 'toggle', 'input', 'options', 'confirm', 'form', 'submit'])
 
 export interface ViewLikeItem {
   kind: string
@@ -29,6 +29,7 @@ export function viewHasControls(node: unknown): boolean {
   if (Array.isArray(node)) return node.some(viewHasControls)
   const rec = node as Record<string, unknown>
   if (typeof rec.type === 'string' && CONTROL_TYPES.has(rec.type)) return true
+  if (rec.type === 'chart' && rec.kind === 'scatter' && typeof rec.id === 'string' && rec.id !== '') return true
   if (Array.isArray(rec.children) && rec.children.some(viewHasControls)) return true
   return false
 }

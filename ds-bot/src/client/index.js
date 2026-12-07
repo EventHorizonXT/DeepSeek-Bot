@@ -42,6 +42,8 @@ import { SIDE_APP_CSS } from './side-app-styles.js'
 import { VOICE_BUNDLE, closingReplyText, requestPreparation } from './speech.js'
 import { QuestionCard, QuestionDock } from './questions.js'
 import { AnsweredReply, WidgetDock, WIDGET_CSS } from './widget-cell.js'
+import { MarkdownText } from './dsh-primitives.js'
+import { DeepViewFence, DeepViewHtmlFence, DEEP_VIEW_FENCE_LANGUAGES, DEEP_VIEW_HTML_FENCE_LANGUAGES, english, uiEn, uiZh } from '../deep-view/react.js'
 import { CHANGES_CSS } from './changes-card.js'
 import { HandoffDock, HANDOFF_CSS } from './handoff-card.js'
 import { WorkPauseDock } from './work-pause-card.js'
@@ -1269,6 +1271,26 @@ export function apply(ctx) {
     () => shadow('conversation.chat.node', { key: 'compaction', priority: BOT_PRIORITY, locale: 'chat' }, CellEmpty),
     // A profile update is a chat event even when it arrives as a non-waking note.
     () => shadow('conversation.chat.node', { key: 'context', priority: BOT_PRIORITY, locale: 'chat' }, ProfileUpdateCell),
+    ...DEEP_VIEW_FENCE_LANGUAGES.map(language => () => ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
+      name: 'conversation.chat.markdown.fence',
+      id: 'ds-bot-deep-view',
+      key: language,
+      priority: BOT_PRIORITY,
+    }, function DeepViewFenceSlot(props) {
+      const dict = typeof document !== 'undefined' && /^zh\b/i.test(document.documentElement?.lang || '') ? uiZh : uiEn
+      const fenceT = (key, params) => english(dict[key] ?? uiEn[key] ?? key, params)
+      return h(DeepViewFence, { ...props, t: fenceT, Markdown: MarkdownText })
+    }))),
+    ...DEEP_VIEW_HTML_FENCE_LANGUAGES.map(language => () => ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
+      name: 'conversation.chat.markdown.fence',
+      id: 'ds-bot-deep-view',
+      key: language,
+      priority: BOT_PRIORITY,
+    }, function DeepViewHtmlFenceSlot(props) {
+      const dict = typeof document !== 'undefined' && /^zh\b/i.test(document.documentElement?.lang || '') ? uiZh : uiEn
+      const fenceT = (key, params) => english(dict[key] ?? uiEn[key] ?? key, params)
+      return h(DeepViewHtmlFence, { ...props, t: fenceT })
+    }))),
     ...(canDrawUserMessages(hostDrawsUserText) ? [() => installUserBubble(ctx.slots, () => {
       const offs = ['user', 'steering'].map(key => shadow('conversation.chat.node', { key, priority: BOT_PRIORITY, locale: 'chat', inject: face }, UserMessageCell))
       return () => { for (const off of offs) off() }

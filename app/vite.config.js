@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build as esbuild } from 'esbuild'
 import { defineConfig } from 'vite'
@@ -28,8 +28,11 @@ const appResolved = new Map([
   ['@deepseek-ai/dsh-llm/assistant-stream', fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-llm/assistant-stream'))],
   ['@deepseek-ai/dsh-util-values', fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-util-values'))],
   ['qrcode-generator', fileURLToPath(import.meta.resolve('qrcode-generator'))],
-  ['deep-view/react', fileURLToPath(import.meta.resolve('deep-view/react'))],
-  ['deep-view/core', fileURLToPath(import.meta.resolve('deep-view/core'))],
+  ['@dagrejs/dagre', fileURLToPath(import.meta.resolve('@dagrejs/dagre'))],
+  ['jsonrepair', fileURLToPath(import.meta.resolve('jsonrepair'))],
+  ['@xyflow/react', fileURLToPath(import.meta.resolve('@xyflow/react'))],
+  ['mafs', fileURLToPath(import.meta.resolve('mafs'))],
+  ['maplibre-gl', fileURLToPath(import.meta.resolve('maplibre-gl'))],
 ])
 
 // Scoped desktop lazy aliases: redirect heavy optional modules ONLY when imported from
@@ -141,7 +144,8 @@ const VIRTUAL_EAGER_CSS_ID = 'virtual:ds-bot-eager.css'
 const RESOLVED_EAGER_CSS_ID = '\0virtual:ds-bot-eager.css'
 
 async function extractEagerCss() {
-  const { DEEP_VIEW_CSS = '' } = await import('deep-view/react')
+  const deepViewStylesPath = resolve(here, '../ds-bot/src/deep-view/styles.js')
+  const { DEEP_VIEW_CSS = '' } = await import(pathToFileURL(deepViewStylesPath).href)
   const entry = EAGER_CSS_SPECS
     .map(([file, names], i) => `import { ${names.join(', ')} } from ${JSON.stringify(resolve(clientDir, file))}; export const _${i} = [${names.join(', ')}];`)
     .join('\n')
@@ -154,7 +158,13 @@ async function extractEagerCss() {
     write: false,
     treeShaking: true,
     logLevel: 'silent',
-    external: ['react', 'react-dom', 'deep-view/*', '@deepseek-ai/*', 'qrcode-generator'],
+    external: ['react', 'react-dom', '@deepseek-ai/*', 'qrcode-generator', '@dagrejs/dagre', 'jsonrepair', '@xyflow/react', 'mafs', 'maplibre-gl'],
+    plugins: [{
+      name: 'stub-deep-view-react',
+      setup(bundler) {
+        bundler.onResolve({ filter: /deep-view\/react\.js$/ }, args => ({ path: args.path, external: true }))
+      },
+    }],
   })
   const inputs = Object.keys(result.metafile?.inputs ?? {}).filter(p => !p.startsWith('<'))
   const stub = new Proxy(() => null, {
@@ -266,7 +276,10 @@ export default defineConfig({
             { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
             { name: 'vendor-markdown', test: /node_modules[\\/](react-markdown|remark-|rehype-|micromark|mdast-|hast-|unist-|unified|vfile|property-information|comma-separated-tokens|space-separated-tokens)/, priority: 25 },
             { name: 'vendor-xterm', test: /node_modules[\\/]@xterm[\\/]/, priority: 24 },
-            { name: 'vendor-deep-view', test: /node_modules[\\/]deep-view[\\/]/, priority: 23 },
+            { name: 'vendor-xyflow', test: /node_modules[\\/]@xyflow[\\/]/, priority: 24 },
+            { name: 'vendor-mafs', test: /node_modules[\\/]mafs[\\/]/, priority: 24 },
+            { name: 'vendor-maplibre', test: /node_modules[\\/]maplibre-gl[\\/]/, priority: 24 },
+            { name: 'vendor-deep-view', test: /node_modules[\\/](@dagrejs[\\/]dagre|jsonrepair)[\\/]/, priority: 23 },
             {
               name: 'ds-bot-core',
               test: /ds-bot[\\/]src[\\/](?:client[\\/](?:api|sources|storage|enter-key|draft-keep|open-window|diagnostics|i18n|text|icons|inks|motion|effects|overlay-hooks|popup-ownership|shortcuts-model|sidebar-order|style-install|css-scale|frame-layout|chat-room|cell-empty|memo|lru|reaction-key|message-jump|fold|reading|turn-reasoning|session-mentions|select-menu|characters|mark-states|mark|reload-action|image-cache|card-hold|ui[\\/](?:card|dialog|index)|avatar[\\/]stage)|shared[\\/](?:mentions|assistant-text|conversation-order|appearance|secret-mask|group-replies|meta-tools|inks|lru|characters|mark-states))\.js$/,

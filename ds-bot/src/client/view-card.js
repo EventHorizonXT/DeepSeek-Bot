@@ -1,5 +1,6 @@
 import { createElement as h, Fragment, useEffect, useRef, useState } from 'react'
-import { ViewMenuList as CoreViewMenuList, WidgetView as CoreWidgetView, ViewUi } from 'deep-view/react'
+import { DvuiRoot, ViewMenuList as CoreViewMenuList, WidgetView as CoreWidgetView, ViewUi } from '../deep-view/react.js'
+import { ANSWER_TYPES, INPUT_SET } from '../deep-view/core.js'
 import { MarkdownText } from './dsh-primitives.js'
 import { DotsIcon } from './icons.js'
 import { t } from './i18n.js'
@@ -23,10 +24,9 @@ const withUi = Component => props => h(ViewUi.Provider, { value: VIEW_UI }, h(Co
 export const WidgetView = withUi(CoreWidgetView)
 export const ViewMenuList = withUi(CoreViewMenuList)
 
-const ANSWER_TYPES = new Set(['options', 'confirm', 'form', 'submit', 'slider', 'choice', 'toggle', 'number'])
 const someNode = (node, test) => node !== null && typeof node === 'object'
   && (test(node) || (Array.isArray(node.children) && node.children.some(child => someNode(child, test))))
-export const viewHasControls = view => someNode(view, node => ANSWER_TYPES.has(node.type))
+export const viewHasControls = view => someNode(view, node => ANSWER_TYPES.has(node.type) || INPUT_SET.has(node.type) || (node.type === 'chart' && node.kind === 'scatter' && typeof node.id === 'string' && node.id !== ''))
 const viewHasCharts = view => someNode(view, node => node.type === 'chart')
 
 // A chart keeps its actions (table view, copy, save) in the card's ⋯ menu: each chart
@@ -69,7 +69,7 @@ function ChartMenu({ charts }) {
 
 // A show_view blueprint's body: the core's components, without a frame of their own.
 export function ViewBody({ view, onSubmit, settled = false, answer = null, busy = false, footStart = null, registerChart, refreshCharts }) {
-  return h('div', { className: 'dv-view-body' },
+  return h(DvuiRoot, { className: 'dv-view-body' },
     h(WidgetView, { view, onSubmit, settled, answer, busy, footStart: settled ? null : footStart, registerChart, refreshCharts }))
 }
 

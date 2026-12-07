@@ -1,0 +1,352 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { runInNewContext } from 'node:vm'
+import { build } from 'esbuild'
+import {
+  CHART_KINDS,
+  checkShownView,
+  compileDeepUiLang,
+  compileFormula,
+  createScope,
+  evaluate,
+  resolve,
+  resolveViewInput,
+  validateViewAnswer,
+  viewAnswerText,
+  viewInputs,
+  viewScope,
+} from '../src/deep-view/core.js'
+import * as coreLite from '../src/deep-view/core-lite.js'
+import {
+  DEEP_VIEW_FENCE_LANGUAGES,
+  DEEP_VIEW_HTML_FENCE_LANGUAGES,
+  compileDeepUi,
+  parseDeepUi,
+} from '../src/deep-view/parser.js'
+import { readLegacyFence } from '../src/deep-view/legacy.js'
+import { DEEP_VIEW_CSS } from '../src/deep-view/styles.js'
+import { imViewChoices } from '../src/host/im/view-choices.js'
+import { imViewFormText, parseImViewForm } from '../src/host/im/view-form.js'
+
+test('upgraded formula engine supports aggregates, strings, math functions, powers, and constants', () => {
+  const evalExpr = (expr, scopeObj = {}) => {
+    const compiled = compileFormula(expr)
+    assert.equal('error' in compiled, false, `${expr}: ${compiled.error}`)
+    const out = evaluate(compiled.tree, createScope(new Map(Object.entries(scopeObj)), new Map()))
+    assert.equal('error' in out, false, `${expr}: ${out.error}`)
+    return out.value
+  }
+  assert.equal(evalExpr('sum(xs)', { xs: [10, 20, 30] }), 60)
+  assert.equal(evalExpr('mean(xs)', { xs: [10, 20, 30] }), 20)
+  assert.equal(evalExpr('avg(xs)', { xs: [2, 4, 6] }), 4)
+  assert.equal(evalExpr('count(xs)', { xs: [1, 2, 3, 4] }), 4)
+  assert.equal(evalExpr('length("deepview")'), 8)
+  assert.equal(evalExpr('join(tags, ", ")', { tags: ['a', 'b', 'c'] }), 'a, b, c')
+  assert.equal(evalExpr('contains("hello world", "world")'), true)
+  assert.equal(evalExpr('2 ** 3'), 8)
+  assert.equal(evalExpr('2 ^ 4'), 16)
+  assert.ok(Math.abs(evalExpr('sin(PI / 2)') - 1) < 1e-9)
+  assert.ok(Math.abs(evalExpr('cos(0)') - 1) < 1e-9)
+  assert.ok(Math.abs(evalExpr('ln(E)') - 1) < 1e-9)
+  assert.equal(evalExpr('log2(8)'), 3)
+  assert.equal(evalExpr('log(100)'), 2)
+})
+
+test('deepui-lang compiles complete, partial streaming, and patched views through resolveViewInput', () => {
+  const dsl = [
+    'title = "Quarterly KPI"',
+    'root = Stack([kpi, steps])',
+    'kpi = Row([Metric("Revenue", 1200, "$"), Badge("On Track", "good")])',
+    'steps = Steps([{ label: "Collect", status: "done" }, { label: "Verify", status: "active" }])',
+  ].join('\n')
+
+  const first = resolveViewInput(undefined, dsl)
+  assert.equal(first.error, undefined, first.error)
+  assert.equal(first.shown.title, 'Quarterly KPI')
+  assert.equal(first.shown.interactive, false)
+  assert.equal(first.shown.view.type, 'stack')
+  assert.equal(first.shown.view.children[0].type, 'row')
+  assert.equal(first.shown.view.children[0].children[1].type, 'badge')
+  assert.equal(first.shown.view.children[1].type, 'steps')
+
+  // Statement patch updates one symbol while preserving untouched statements.
+  const patch = 'kpi = Row([Metric("Revenue", 1500, "$"), Badge("Ahead", "good")])'
+  const patched = resolveViewInput(undefined, patch, { ...first.shown, revision: 1, source: first.source })
+  assert.equal(patched.error, undefined, patched.error)
+  assert.equal(patched.shown.title, 'Quarterly KPI')
+  assert.equal(patched.shown.view.children[0].children[0].value, 1500)
+  assert.equal(patched.shown.view.children[1].type, 'steps')
+
+  // Streaming partial prefix yields a partial view + skeleton placeholders for forward refs.
+  const partial = compileDeepUiLang('title = "Live"\nroot = Stack([Metric("Done", 3), pendingChart])\n', false)
+  assert.equal(partial.state, 'partial')
+  assert.equal(partial.shown.title, 'Live')
+  assert.ok(Array.isArray(partial.skeletons) && partial.skeletons.length >= 1)
+})
+
+test('all 9 chart kinds plus tabs, input, badge, image, steps, flow, math, and map validate cleanly', () => {
+  for (const kind of CHART_KINDS) {
+    const chart = kind === 'scatter'
+      ? { type: 'chart', kind: 'scatter', id: 'pts', xKey: 'x', yKey: 'y', data: [{ x: 1, y: 2 }, { x: 3, y: 4 }] }
+      : { type: 'chart', kind, categories: ['Q1', 'Q2'], series: [{ name: 'A', values: [10, 20] }] }
+    const checked = checkShownView('Chart', chart)
+    assert.equal(checked.error, undefined, `chart kind ${kind}: ${checked.error}`)
+  }
+
+  const rich = checkShownView('Rich Workspace', {
+    type: 'tabs',
+    label: 'Views',
+    children: [
+      {
+        type: 'stack',
+        label: 'Overview',
+        children: [
+          { type: 'badge', text: 'v0.4.0', tone: 'accent' },
+          { type: 'image', src: 'https://example.com/chart.png', alt: 'Chart' },
+          { type: 'input', id: 'note', label: 'Note', value: 'initial', multiline: true },
+          { type: 'choice', id: 'tags', label: 'Tags', multi: true, allowCustom: true, options: ['API', 'UI'] },
+          { type: 'submit', id: 'save', label: 'Save' },
+        ],
+      },
+      {
+        type: 'stack',
+        label: 'Pipeline',
+        children: [{
+          type: 'flow',
+          id: 'pipe',
+          nodes: [{ id: 'a', label: 'Ingest' }, { id: 'b', label: 'Serve' }],
+          edges: [{ from: 'a', to: 'b', label: 'sync' }],
+        }],
+      },
+      {
+        type: 'stack',
+        label: 'Curve',
+        children: [{
+          type: 'math',
+          id: 'plot',
+          mathPoints: [{ id: 'p', x: 1, y: 0 }],
+          curves: [{ expression: 'sin(x)', label: 'sine' }],
+        }],
+      },
+      {
+        type: 'stack',
+        label: 'Region',
+        children: [{
+          type: 'map',
+          id: 'geo',
+          center: [121.47, 31.23],
+          zoom: 10,
+          locations: [{ id: 'sh', lat: 31.23, lng: 121.47, label: 'Shanghai' }],
+        }],
+      },
+    ],
+  })
+  assert.equal(rich.error, undefined, rich.error)
+  assert.equal(rich.interactive, true)
+  const inputs = viewInputs(rich.view)
+  assert.ok(inputs.some(n => n.id === 'note'))
+  assert.ok(inputs.some(n => n.id === 'tags'))
+
+  // Validate multi-choice + custom value + text input answer.
+  const ans = validateViewAnswer(rich.view, 'save', { inputs: { note: 'looks good', tags: ['API', 'CustomTag'] } })
+  assert.equal(ans.error, undefined, ans.error)
+  assert.deepEqual(ans.inputs.tags, ['API', 'CustomTag'])
+  assert.match(viewAnswerText(rich.view, { action: 'save', values: ans }), /looks good/)
+
+  // Flow layout auto-positions nodes with dagre in full core, and also works in zero-dep core-lite.
+  const flowNode = rich.view.children[1].children[0]
+  assert.ok(flowNode.nodes.every(n => typeof n.x === 'number' && typeof n.y === 'number'))
+  const liteFlow = coreLite.checkShownView('Lite Flow', {
+    type: 'flow',
+    id: 'lf',
+    nodes: [{ id: 'n1', label: 'A' }, { id: 'n2', label: 'B' }],
+    edges: [{ from: 'n1', to: 'n2' }],
+  })
+  assert.equal(liteFlow.error, undefined, liteFlow.error)
+})
+
+test('DS Bot backward compatibility: confirm, form, html, and IM helpers keep working', () => {
+  const formView = checkShownView('Report', {
+    type: 'stack',
+    children: [
+      { type: 'html', html: '<b>Preview</b>', summary: 'HTML preview' },
+      {
+        type: 'form',
+        id: 'send',
+        submitLabel: 'Send',
+        cancelLabel: 'Discard',
+        fields: [
+          { id: 'subject', label: 'Subject', value: 'Hello' },
+          { id: 'body', label: 'Body', value: 'Line 1', multiline: true },
+        ],
+      },
+    ],
+  })
+  assert.equal(formView.error, undefined, formView.error)
+  assert.equal(formView.interactive, true)
+  const formAns = validateViewAnswer(formView.view, 'send', { fields: { subject: 'Hi', body: 'World' } })
+  assert.equal(formAns.error, undefined)
+
+  const confirmView = checkShownView('Deploy', {
+    type: 'confirm',
+    id: 'go',
+    confirmLabel: 'Ship',
+    cancelLabel: 'Hold',
+  })
+  assert.equal(confirmView.error, undefined)
+  assert.equal(imViewChoices(confirmView.view).length, 2)
+
+  // New input & choice.multi nodes inside tabs are handled by IM form helpers.
+  const imInputView = checkShownView('Prefs', {
+    type: 'tabs',
+    children: [
+      {
+        type: 'stack',
+        label: 'Main',
+        children: [
+          { type: 'input', id: 'memo', label: 'Memo', value: 'hi' },
+          { type: 'choice', id: 'modes', label: 'Modes', multi: true, options: ['Fast', 'Safe'] },
+          { type: 'submit', id: 'ok', label: 'Apply' },
+        ],
+      },
+      {
+        type: 'stack',
+        label: 'Info',
+        children: [{ type: 'text', text: 'Extra details' }],
+      },
+    ],
+  })
+  assert.equal(imInputView.error, undefined, imInputView.error)
+  assert.deepEqual(imViewChoices(imInputView.view), [])
+  const promptText = imViewFormText(imInputView.view, 'AB12')
+  assert.match(promptText, /1: Memo/)
+  assert.match(promptText, /2: Modes/)
+  const parsed = parseImViewForm(imInputView.view, '\n1: updated memo\n2: 1, 2')
+  assert.equal(parsed.error, undefined, parsed.error)
+  assert.equal(parsed.values.inputs.memo, 'updated memo')
+  assert.deepEqual(parsed.values.inputs.modes, ['Fast', 'Safe'])
+})
+
+test('inline fences (deepui / deepui-html), legacy fallback, and pure-JS DEEP_VIEW_CSS work', () => {
+  assert.ok(DEEP_VIEW_FENCE_LANGUAGES.includes('deepui'))
+  assert.ok(DEEP_VIEW_FENCE_LANGUAGES.includes('deep-view'))
+  assert.ok(DEEP_VIEW_HTML_FENCE_LANGUAGES.includes('deepui-html'))
+
+  const md = 'Intro\n\n```deepui\ntitle = "Summary"\nroot = Metric("Score", 98, "%")\n```\n\nOutro'
+  const parts = parseDeepUi(md)
+  assert.equal(parts.length, 3)
+  assert.equal(parts[1].kind, 'view')
+  assert.equal(parts[1].shown.title, 'Summary')
+  assert.equal(parts[1].shown.view.type, 'metric')
+
+  const jsonFence = compileDeepUi('{"title":"Budget","view":{"type":"metric","label":"Total","value":42}}', true)
+  assert.equal(jsonFence.state, 'complete')
+  assert.equal(jsonFence.shown.title, 'Budget')
+
+  const legacy = readLegacyFence('{"title":"Old","view":{"type":"kanban","columns":[]}}')
+  assert.ok(legacy !== null)
+  assert.ok(legacy.types.includes('kanban'))
+
+  assert.ok(typeof DEEP_VIEW_CSS === 'string' && DEEP_VIEW_CSS.includes('.dvui-root') && DEEP_VIEW_CSS.includes('--dsw-alias-label-primary'))
+})
+
+test('React DeepViewFence, DeepViewHtmlFence, and new WidgetView nodes render cleanly', async () => {
+  const { outputFiles } = await build({
+    stdin: {
+      contents: "export { WidgetView, DeepViewFence, DeepViewHtmlFence } from './src/deep-view/react.js'",
+      resolveDir: fileURLToPath(new URL('..', import.meta.url)),
+    },
+    bundle: true,
+    format: 'cjs',
+    platform: 'browser',
+    write: false,
+    logLevel: 'silent',
+    external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
+  })
+  const Fragment = Symbol('Fragment')
+  const h = (type, props, ...children) => ({ type, props: { ...(props ?? {}), children } })
+  const react = {
+    createElement: h,
+    Fragment,
+    createContext: (initial) => { const ctx = { value: initial }; ctx.Provider = ({ value, children }) => { ctx.value = value; return children }; return ctx },
+    useContext: ctx => ctx.value,
+    useState: init => [typeof init === 'function' ? init() : init, () => {}],
+    useRef: current => ({ current }),
+    useMemo: make => make(),
+    useCallback: fn => fn,
+    useEffect() {},
+    useLayoutEffect() {},
+    useId: () => 'dv-id',
+    useSyncExternalStore: (_sub, snap) => snap(),
+  }
+  const mod = { exports: {} }
+  runInNewContext(outputFiles[0].text, {
+    module: mod,
+    exports: mod.exports,
+    require: name => (name === 'react' ? react : {}),
+    URL,
+    TextEncoder,
+    Math,
+    Object,
+    Array,
+    String,
+    Number,
+    Boolean,
+    Map,
+    Set,
+    RegExp,
+    JSON,
+    Date,
+    Promise,
+    Error,
+    RangeError,
+    TypeError,
+    Intl,
+    console,
+  })
+  const { WidgetView, DeepViewFence, DeepViewHtmlFence } = mod.exports
+  const expand = (node) => {
+    if (node === null || node === undefined || typeof node !== 'object') return node
+    if (Array.isArray(node)) return node.map(expand)
+    if (typeof node.type === 'function') return expand(node.type(node.props ?? {}))
+    return { ...node, props: { ...(node.props ?? {}), children: expand(node.props?.children) } }
+  }
+  const findAll = (node, pred, out = []) => {
+    if (node === null || node === undefined || typeof node !== 'object') return out
+    if (Array.isArray(node)) { node.forEach(item => findAll(item, pred, out)); return out }
+    if (pred(node)) out.push(node)
+    findAll(node.props?.children, pred, out)
+    return out
+  }
+
+  // Render DeepViewFence with deepui-lang tabs + badge + steps + sparkline + input
+  const code = [
+    'title = "Status Board"',
+    'root = Tabs("Board", [ops, notes])',
+    'ops = Stack([Badge("Healthy", "good"), Steps([{ label: "Build", status: "done" }]), Chart("sparkline", ["1", "2", "3"], [{ name: "CPU", values: [10, 40, 25] }])], { label: "Ops" })',
+    'notes = Stack([Input("note", "Note", { value: "ok" })], { label: "Notes" })',
+  ].join('\n')
+  const fenceTree = expand(DeepViewFence({ code, streaming: false }))
+  assert.equal(findAll(fenceTree, n => n.props?.role === 'tab').length, 2)
+  assert.ok(findAll(fenceTree, n => n.props?.className === 'dvui-badge').length >= 1)
+  assert.ok(findAll(fenceTree, n => n.props?.className === 'dvui-steps').length >= 1)
+  assert.ok(findAll(fenceTree, n => n.type === 'svg' && n.props?.className === 'dvui-chart-svg').length >= 1)
+
+  // Streaming empty DeepViewHtmlFence renders a quiet pending placeholder.
+  const htmlPending = expand(DeepViewHtmlFence({ code: '  ', streaming: true }))
+  assert.ok(findAll(htmlPending, n => typeof n.props?.className === 'string' && n.props.className.includes('dvui-fence-pending')).length === 1)
+
+  // WidgetView resolves upgraded formulas in live scope.
+  const calc = checkShownView('Calc', {
+    type: 'stack',
+    let: { total: 'pow(a, 2) + 5' },
+    children: [
+      { type: 'slider', id: 'a', label: 'A', min: 0, max: 50, value: 5 },
+      { type: 'metric', label: 'Total', value: { '=': 'total' } },
+    ],
+  })
+  assert.equal(resolve(calc.view.children[1].value, viewScope(calc.view)), 30)
+  const calcTree = expand(WidgetView({ view: calc.view }))
+  assert.ok(findAll(calcTree, n => typeof n.props?.className === 'string' && n.props.className.includes('dv-widget-metric-value')).length === 1)
+})
