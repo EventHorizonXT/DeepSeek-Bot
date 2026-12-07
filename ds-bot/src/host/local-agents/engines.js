@@ -62,7 +62,12 @@ const CLIS = {
   'codex-cli': { name: 'Codex CLI', kind: 'codex', command: 'codex', args: ['app-server', '--listen', 'stdio://'], version: ['--version'], signIn: 'codex login', profileEnv: 'CODEX_HOME', defaultConfigDir: ['.codex'], signedIn: { args: ['login', 'status'] } },
   'cursor-cli': {
     name: 'Cursor CLI', kind: 'acp', command: 'cursor-agent', args: ['acp'], version: ['--version'], signIn: 'cursor-agent login',
-    profileEnv: 'CURSOR_CONFIG_DIR',
+    // Verified against cursor-agent 2026.11.11's getAuthFilePath(): with
+    // AGENT_CLI_CREDENTIAL_STORE=file, Windows reads %APPDATA%\Cursor\auth.json and
+    // Linux reads $XDG_CONFIG_HOME/cursor/auth.json, whereas macOS hardcodes
+    // ~/.cursor/auth.json and ignores CURSOR_CONFIG_DIR/XDG_CONFIG_HOME.
+    // Named accounts therefore stay disabled on darwin rather than corrupting global auth.
+    profileEnv: { win32: 'APPDATA', linux: 'XDG_CONFIG_HOME' },
     defaultConfigDir: { darwin: ['.cursor'], win32: ['AppData', 'Roaming', 'Cursor'], default: ['.config', 'cursor'] },
     // `cursor-agent status` validates over the network and requires either both OAuth
     // tokens (access + refresh) or an API key; fall back to macOS Keychain metadata
@@ -91,6 +96,10 @@ const CLIS = {
     name: 'Antigravity', kind: 'acp', command: 'agy', args: ['acp'], version: ['--version'], signIn: 'agy acp --login',
     profileIsolation: true,
     defaultConfigDir: ['.gemini'],
+    // agy retries a silent model stream after its own ten-minute timeout without
+    // an ACP update first. A running prompt with no active tool gets this much
+    // past the idle deadline so the backoff and the retried reply can still land.
+    turnIdleGraceMs: 2 * 60_000,
     quota: { minVersion: '1.5.20', probe: probeAntigravityQuota },
     // Antigravity stores OAuth credentials via go-keyring: macOS Keychain
     // (`gemini` / `antigravity`) on macOS and Windows Credential Manager
@@ -348,8 +357,11 @@ export function globalProfileDirsFor(baseRoute, { userHome = homedir(), env = pr
       const expanded = expandHomeDir(rawEnvDir, userHome, platform)
       if (isAbsoluteForPlatform(expanded, platform)) {
         const resolved = resolveForPlatform(expanded, platform)
-        // Devin nests its store under `<XDG_DATA_HOME>/devin` (or `%APPDATA%\devin`).
-        dirs.push(spec.id === 'devin-cli' ? joinForPlatform(platform, resolved, 'devin') : resolved)
+        // Devin nests under `<XDG_DATA_HOME>/devin` or `%APPDATA%\devin`;
+        // Cursor nests under `<XDG_CONFIG_HOME>/cursor` (Linux) or `%APPDATA%\Cursor` (Windows).
+        if (spec.id === 'devin-cli') dirs.push(joinForPlatform(platform, resolved, 'devin'))
+        else if (spec.id === 'cursor-cli') dirs.push(joinForPlatform(platform, resolved, platform === 'win32' ? 'Cursor' : 'cursor'))
+        else dirs.push(resolved)
       }
     }
   }
@@ -467,11 +479,19 @@ export function profileEnvFor(baseRoute, profileDir, extraEnv = {}, { platform =
               XDG_CACHE_HOME: joinForPlatform(platform, profileDir, 'cache'),
             })
       } else if (baseRoute === 'local-cursor-cli') {
-        setManagedEnv(env, {
-          CURSOR_CONFIG_DIR: profileDir,
-          CURSOR_DATA_DIR: profileDir,
-          AGENT_CLI_CREDENTIAL_STORE: 'file',
-        })
+        setManagedEnv(env, platform === 'win32'
+          ? {
+              APPDATA: joinForPlatform(platform, profileDir, 'roaming'),
+              CURSOR_CONFIG_DIR: profileDir,
+              CURSOR_DATA_DIR: profileDir,
+              AGENT_CLI_CREDENTIAL_STORE: 'file',
+            }
+          : {
+              XDG_CONFIG_HOME: joinForPlatform(platform, profileDir, 'config'),
+              CURSOR_CONFIG_DIR: profileDir,
+              CURSOR_DATA_DIR: profileDir,
+              AGENT_CLI_CREDENTIAL_STORE: 'file',
+            })
       } else if (baseRoute === 'local-antigravity') {
         setManagedEnv(env, { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' })
       } else if (isolationKey !== null) {
@@ -755,14 +775,16 @@ export function engineOf(route, custom = [], profiles = [], { home, platform = p
         }
       } else if (base.id === 'cursor-cli') {
         if (profileDir === undefined) return undefined
-        // Named Cursor profiles use file-backed auth in CURSOR_CONFIG_DIR and must
-        // never fall back to the global macOS Keychain or default user config dir.
+        // Named Cursor profiles use file-backed auth via APPDATA (win32) or
+        // XDG_CONFIG_HOME (linux) and never fall back to global OS credential stores.
         spec.signedIn = {
           args: ['status'],
           fallback: {
-            file: ['.cursor', 'auth.json'],
-            envDir: 'CURSOR_CONFIG_DIR',
-            stringGroups: [[['accessToken'], ['refreshToken']], [['apiKey']]],
+            platformFile: {
+              win32: { env: 'APPDATA', base: ['AppData', 'Roaming'], path: ['Cursor', 'auth.json'] },
+              default: { env: 'XDG_CONFIG_HOME', base: ['.config'], path: ['cursor', 'auth.json'] },
+              stringGroups: [[['accessToken'], ['refreshToken']], [['apiKey']]],
+            },
           },
         }
       } else if (base.id === 'antigravity') {

@@ -1053,7 +1053,7 @@ function hasIsolatedProfileEnv(env, extraEnv, isolated) {
   if (isolated === true) return true
   const checkKeys = (obj, keys) => obj !== undefined && obj !== null
     && Object.keys(obj).some(key => keys.includes(key.toUpperCase()) && String(obj[key] ?? '').trim() !== '')
-  if (checkKeys(extraEnv, ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CURSOR_CONFIG_DIR', 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE'])) return true
+  if (checkKeys(extraEnv, ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CURSOR_CONFIG_DIR', 'CURSOR_DATA_DIR', 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE'])) return true
   if (env !== process.env && checkKeys(env, ['CLAUDE_CONFIG_DIR', 'CODEX_HOME'])) return true
   return false
 }

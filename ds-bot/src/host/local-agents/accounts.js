@@ -16,6 +16,12 @@ const LOGIN_TIMEOUT_MS = 10 * 60_000
 const LOGIN_LINGER_MS = 5 * 60_000
 const LOGIN_STATUS_TTL_MS = 30_000
 const IDENTITY_TTL_MS = 60_000
+const IDENTITY_RETRY_TTL_MS = 15_000
+// Verified empirically against agy 1.5.20 with AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1
+// + `--gemini-dir <profileDir> --app-data-dir antigravity-acp`: agy reads/writes
+// `<profileDir>/antigravity-acp/antigravity-oauth-token` with JSON schema
+// `{ token: { access_token, refresh_token, token_type, expiry, expires_in }, auth_method, id_token_email, writer_id }`.
+// `acp_token.json` is retained as a legacy fallback filename.
 const ANTIGRAVITY_APP_DATA_DIR = 'antigravity-acp'
 const ANTIGRAVITY_TOKEN_FILES = ['antigravity-oauth-token', 'acp_token.json']
 const TERMINAL_STATES = new Set(['completed', 'failed', 'cancelled', 'expired'])
@@ -281,7 +287,7 @@ export function readFileAccountIdentity(spec, { home = homedir(), platform = pro
     for (const file of candidates) {
       const data = readJsonSilent(file)
       if (data === null || typeof data !== 'object') continue
-      const direct = sanitizeIdentityValue(data.email ?? data.token?.email)
+      const direct = sanitizeIdentityValue(data.id_token_email ?? data.email ?? data.token?.email)
       if (direct !== null) return { accountLabel: direct, plan: null }
       const payload = decodeJwtPayload(data.id_token ?? data.token?.id_token)
       const jwtEmail = sanitizeIdentityValue(payload?.email)
@@ -380,9 +386,9 @@ export class CliAccountAdapter {
   // a documented login flow or profile environment must not pretend otherwise,
   // and Grok's named accounts exist only where the installed version proves
   // the `--leader-socket` isolation they depend on.
-  capabilities({ version, isGlobal } = {}) {
+  capabilities({ version, isGlobal, platform = process.platform, find = findExecutable } = {}) {
     const notes = []
-    let namedAccounts = supportsProfiles(`local-${this.id}`)
+    let namedAccounts = supportsProfiles(`local-${this.id}`, platform)
     if (this.id === 'grok-cli') {
       if (!grokSocketIsolationAvailable(version)) {
         namedAccounts = false
@@ -390,11 +396,18 @@ export class CliAccountAdapter {
       } else {
         notes.push('Named accounts isolate GROK_HOME and use a dedicated leader socket; GROK_AUTH_PATH overrides are refused inside profiles.')
       }
+    } else if (this.id === 'cursor-cli' && !namedAccounts) {
+      notes.push('Named accounts are unavailable on macOS because Cursor CLI reads ~/.cursor/auth.json regardless of CURSOR_CONFIG_DIR.')
+    }
+    const ptyRequired = this.loginFlow?.pty === true
+    const ptyAvailable = !ptyRequired || (platform !== 'win32' && typeof find('python3') === 'string')
+    if (ptyRequired && !ptyAvailable) {
+      notes.push('Guided sign-in requires a POSIX terminal with python3; use the manual sign-in command on this platform.')
     }
     return {
       globalLogin: typeof this.engine.signIn === 'string',
       namedAccounts,
-      loginFlows: this.loginFlow === undefined ? [] : [this.loginFlow.flow],
+      loginFlows: this.loginFlow === undefined || !ptyAvailable ? [] : [this.loginFlow.flow],
       // Antigravity has no CLI logout command and its global account shares the OS
       // keyring; named Antigravity profiles isolate file tokens and support safe logout.
       logout: this.loginFlow !== undefined && (this.id !== 'antigravity' || isGlobal === false),
@@ -698,6 +711,23 @@ export class AccountManager {
       }
       const executable = this.executableOf(spec)
       if (executable === undefined) throw Object.assign(new Error(`${spec.name} is not installed`), { code: 'bot/not-found' })
+      let ptyPython
+      if (adapter.loginFlow.pty === true) {
+        if (process.platform === 'win32') {
+          throw Object.assign(
+            new Error(`${spec.name} guided login requires a POSIX terminal; use its manual sign-in command instead`),
+            { code: 'bot/unsupported' },
+          )
+        }
+        const envForLookup = cleanEnv({ ...(adapter.loginFlow.extraEnv ?? {}), ...(spec.env ?? {}) })
+        ptyPython = (this.deps.findExecutable ?? findExecutable)('python3', { env: envForLookup })
+        if (typeof ptyPython !== 'string' || ptyPython === '') {
+          throw Object.assign(
+            new Error(`${spec.name} guided login requires python3 for terminal input; use its manual sign-in command instead`),
+            { code: 'bot/unsupported' },
+          )
+        }
+      }
       if (spec.socketDir !== undefined) ensureSecureSocketDir(spec.socketDir)
       const run = {
         id: `login-${++this.nextRunId}`,
@@ -706,6 +736,7 @@ export class AccountManager {
         configFingerprint: this.fingerprintOf(spec),
         adapter,
         executable,
+        ptyPython,
         flow: adapter.loginFlow.flow,
         state: 'starting',
         challenge: undefined,
@@ -739,13 +770,10 @@ export class AccountManager {
     const processGroup = process.platform !== 'win32'
     let cmd = executable
     let cmdArgs = args
-    if (run.adapter.loginFlow.pty === true && process.platform !== 'win32') {
-      const python = (this.deps.findExecutable ?? findExecutable)('python3', { env })
-      if (typeof python === 'string' && python !== '') {
-        cmd = python
-        cmdArgs = ['-c', POSIX_PTY_BRIDGE, executable, ...args]
-        run.usesPty = true
-      }
+    if (run.adapter.loginFlow.pty === true && typeof run.ptyPython === 'string' && run.ptyPython !== '') {
+      cmd = run.ptyPython
+      cmdArgs = ['-c', POSIX_PTY_BRIDGE, executable, ...args]
+      run.usesPty = true
     }
     let child
     try {
@@ -1394,7 +1422,8 @@ export class AccountManager {
     if (clean === '') return { accountLabel: null, plan: null }
     if (!force) {
       const cached = this.identityCache.get(clean)
-      if (cached !== undefined && this.now() - cached.at < IDENTITY_TTL_MS) {
+      const ttl = cached?.retry === true ? IDENTITY_RETRY_TTL_MS : IDENTITY_TTL_MS
+      if (cached !== undefined && this.now() - cached.at < ttl) {
         return { accountLabel: cached.accountLabel, plan: cached.plan }
       }
       const inflight = this.identityInflight.get(clean)
@@ -1422,7 +1451,9 @@ export class AccountManager {
           this.identityCache.set(clean, { at: this.now(), ...parsed })
           return parsed
         }
-        return { accountLabel: null, plan: null }
+        const retryEmpty = { accountLabel: null, plan: null }
+        this.identityCache.set(clean, { at: this.now(), retry: true, ...retryEmpty })
+        return retryEmpty
       }
       const empty = { accountLabel: null, plan: null }
       this.identityCache.set(clean, { at: this.now(), ...empty })

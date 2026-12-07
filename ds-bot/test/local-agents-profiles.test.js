@@ -104,7 +104,12 @@ test('profile route parsing, validation, env isolation, and sign-in hints', asyn
   // Only CLIs with verified isolation support profiles (no blind XDG_CONFIG_HOME fallback)
   assert.equal(profileEnvKeyFor('local-claude-code'), 'CLAUDE_CONFIG_DIR')
   assert.equal(profileEnvKeyFor('local-codex-cli'), 'CODEX_HOME')
-  assert.equal(profileEnvKeyFor('local-cursor-cli'), 'CURSOR_CONFIG_DIR')
+  assert.equal(profileEnvKeyFor('local-cursor-cli', 'darwin'), null)
+  assert.equal(profileEnvKeyFor('local-cursor-cli', 'linux'), 'XDG_CONFIG_HOME')
+  assert.equal(profileEnvKeyFor('local-cursor-cli', 'win32'), 'APPDATA')
+  assert.equal(supportsProfiles('local-cursor-cli', 'darwin'), false, 'macOS Cursor CLI hardcodes ~/.cursor/auth.json')
+  assert.equal(supportsProfiles('local-cursor-cli', 'linux'), true)
+  assert.equal(supportsProfiles('local-cursor-cli', 'win32'), true)
   assert.equal(profileEnvKeyFor('local-devin-cli', 'darwin'), 'XDG_DATA_HOME')
   assert.equal(profileEnvKeyFor('local-devin-cli', 'win32'), 'APPDATA')
   assert.equal(profileEnvKeyFor('local-antigravity'), null)
@@ -113,7 +118,6 @@ test('profile route parsing, validation, env isolation, and sign-in hints', asyn
     'local-codex-cli',
     'local-grok-cli',
     'local-devin-cli',
-    'local-cursor-cli',
     'local-antigravity',
   ]) {
     assert.equal(supportsProfiles(supported), true, `${supported} supports verified profile isolation`)
@@ -131,7 +135,7 @@ test('profile route parsing, validation, env isolation, and sign-in hints', asyn
     assert.equal(engineOf(`${unsupported}@work`, [], [{ id: 'work', baseRoute: unsupported, name: 'Work' }], { home }), undefined)
   }
 
-  // Verified multi-var / flag isolation for Devin, Cursor, and Antigravity
+  // Verified multi-var / flag isolation for Devin, Cursor (Linux/Windows), and Antigravity
   const devinDir = join(home, 'cli-profiles', 'devin-work')
   assert.deepEqual(profileEnvFor('local-devin-cli', devinDir, { XDG_DATA_HOME: '/wrong' }, { platform: 'darwin' }), {
     XDG_DATA_HOME: `${devinDir}/data`,
@@ -147,16 +151,27 @@ test('profile route parsing, validation, env isolation, and sign-in hints', asyn
   assert.deepEqual(devinSpec.signedIn.args, ['auth', 'status', '--process-model', 'in-process'])
   assert.equal(signInFor(devinSpec, '/usr/bin/devin'), undefined)
 
-  const cursorDir = join(home, 'cli-profiles', 'cursor-work')
-  assert.deepEqual(profileEnvFor('local-cursor-cli', cursorDir, { AGENT_CLI_CREDENTIAL_STORE: 'keychain' }), {
+  const cursorDir = '/tmp/cursor-work'
+  assert.throws(() => profileEnvFor('local-cursor-cli', cursorDir, {}, { platform: 'darwin' }), /does not support isolated profiles/)
+  assert.throws(() => validateProfile({ baseRoute: 'local-cursor-cli', name: 'Work' }, { platform: 'darwin' }), /does not support isolated profiles/)
+  assert.deepEqual(profileEnvFor('local-cursor-cli', cursorDir, { AGENT_CLI_CREDENTIAL_STORE: 'keychain' }, { platform: 'linux' }), {
+    XDG_CONFIG_HOME: '/tmp/cursor-work/config',
     CURSOR_CONFIG_DIR: cursorDir,
     CURSOR_DATA_DIR: cursorDir,
     AGENT_CLI_CREDENTIAL_STORE: 'file',
   })
-  const cursorSpec = engineOf('local-cursor-cli@work', [], [{ id: 'work', baseRoute: 'local-cursor-cli', name: 'Work', configDir: cursorDir }], { home })
-  assert.equal(cursorSpec.signedIn.fallback.macKeychain, undefined, 'Cursor profile must never fall back to global macOS Keychain')
-  assert.equal(cursorSpec.signedIn.fallback.envDir, 'CURSOR_CONFIG_DIR')
-  assert.equal(signInFor(cursorSpec, '/usr/bin/cursor-agent'), undefined)
+  assert.deepEqual(profileEnvFor('local-cursor-cli', 'C:\\profiles\\cursor-work', {}, { platform: 'win32' }), {
+    APPDATA: 'C:\\profiles\\cursor-work\\roaming',
+    CURSOR_CONFIG_DIR: 'C:\\profiles\\cursor-work',
+    CURSOR_DATA_DIR: 'C:\\profiles\\cursor-work',
+    AGENT_CLI_CREDENTIAL_STORE: 'file',
+  })
+  const cursorLinuxSpec = engineOf('local-cursor-cli@work', [], [{ id: 'work', baseRoute: 'local-cursor-cli', name: 'Work', configDir: cursorDir }], { home, platform: 'linux' })
+  assert.equal(cursorLinuxSpec.signedIn.fallback.macKeychain, undefined, 'Cursor profile must never fall back to macOS Keychain')
+  assert.equal(cursorLinuxSpec.signedIn.fallback.platformFile.default.env, 'XDG_CONFIG_HOME')
+  assert.equal(cursorLinuxSpec.signedIn.fallback.platformFile.win32.env, 'APPDATA')
+  assert.equal(signInFor(cursorLinuxSpec, '/usr/bin/cursor-agent', { platform: 'linux' }), undefined)
+  assert.throws(() => validateProfile({ baseRoute: 'local-cursor-cli', name: 'GlobalCursor', configDir: '/home/u/.config/cursor' }, { platform: 'linux', userHome: '/home/u', env: {} }), /default global directory/)
 
   const agyDir = join(home, 'cli-profiles', 'agy-work')
   assert.deepEqual(profileEnvFor('local-antigravity', agyDir), { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' })
@@ -168,11 +183,14 @@ test('profile route parsing, validation, env isolation, and sign-in hints', asyn
   assert.equal(signInFor(agySpec, '/usr/bin/agy'), undefined)
   assert.equal(await probeSignIn('/usr/bin/agy', agySpec.signedIn, { isolated: true }), false)
   mkdirSync(join(agyDir, 'antigravity-acp'), { recursive: true })
-  writeFileSync(join(agyDir, 'antigravity-acp', 'acp_token.json'), JSON.stringify({ refresh_token: 'rt-1' }))
+  writeFileSync(join(agyDir, 'antigravity-acp', 'antigravity-oauth-token'), JSON.stringify({
+    token: { access_token: 'at-1', refresh_token: 'rt-1', token_type: 'Bearer' },
+    auth_method: 'oauth-personal',
+    id_token_email: 'agy@example.invalid',
+  }))
   assert.equal(await probeSignIn('/usr/bin/agy', agySpec.signedIn, { isolated: true }), true)
   assert.throws(() => validateProfile({ baseRoute: 'local-antigravity', name: 'GlobalAgy', configDir: join(homedir(), '.gemini') }), /default global directory/)
   assert.throws(() => validateProfile({ baseRoute: 'local-devin-cli', name: 'GlobalDevin', configDir: join(homedir(), '.local', 'share', 'devin') }, { platform: 'darwin', env: {} }), /default global directory/)
-  assert.throws(() => validateProfile({ baseRoute: 'local-cursor-cli', name: 'GlobalCursor', configDir: join(homedir(), '.cursor') }, { platform: 'darwin', env: {} }), /default global directory/)
 
   // Isolated env vars per verified engine
   const dir = join(home, 'cli-profiles', 'test')
