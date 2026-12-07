@@ -4,7 +4,7 @@
 // settings.
 import { createElement as h, useEffect, useId, useRef, useState } from 'react'
 import { AgentLogo } from './agent-cards.js'
-import { AccountRow, accountGroups, signedInOf } from './local-agent-accounts.js'
+import { AccountRow, accountGroups, signedInOf, uniquePaths, usePathTip } from './local-agent-accounts.js'
 import { PlusIcon, TrashIcon } from './icons.js'
 import { call } from './api.js'
 import { dateLocale, t } from './i18n.js'
@@ -166,6 +166,26 @@ function QuotaRow({ agent, render }) {
     h(QuotaPanel, { result, loading, id, refresh: () => void check(true) }))
 }
 
+function CustomAgentRow({ agent, readOnly, armed, onEdit, onRemove, onBlurRemove }) {
+  const command = [agent.command, ...(agent.args ?? [])].join(' ').trim()
+  const { bind: tipBind, portal: pathTip } = usePathTip(uniquePaths([command]))
+  return h('div', { className: 'bt-set-row bt-la-row' },
+    h(AgentLogo, { route: agent.route, name: agent.name, size: 32, className: 'bt-cli-logo bt-la-logo' }),
+    h('div', { className: 'bt-set-copy bt-la-copy', ...tipBind },
+      h('span', { className: 'bt-la-head' }, h('span', { className: 'bt-la-name' }, agent.name))),
+    pathTip,
+    h('div', { className: 'bt-set-control bt-la-actions' },
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: onEdit }, t('Edit')),
+      h('button', {
+        type: 'button',
+        disabled: readOnly,
+        className: armed ? 'bt-soft bt-soft-sm bt-danger bt-la-armed' : 'bt-soft bt-soft-sm bt-danger',
+        'aria-label': armed ? t('Click again to remove') : t('Remove'),
+        onClick: onRemove,
+        onBlur: onBlurRemove,
+      }, armed ? t('Remove?') : h(TrashIcon))))
+}
+
 export function LocalAgentsPage({ run, readOnly = false }) {
   const [view, setView] = useState(null)
   const [editing, setEditing] = useState(null) // 'new' | custom.id | 'profile:new:' + base route | 'profile:' + route
@@ -299,26 +319,20 @@ export function LocalAgentsPage({ run, readOnly = false }) {
           : null,
         view.custom.map(agent => (editing === agent.id && !readOnly
           ? h(AgentForm, { key: agent.id, initial: agent, close: () => setEditing(null), submit: payload => call('local-agent-update', { id: agent.id, ...payload }).then(() => load('local-agents')) })
-          : h('div', { key: agent.id, className: 'bt-set-row bt-la-row' },
-            h(AgentLogo, { route: agent.route, name: agent.name, size: 32, className: 'bt-cli-logo bt-la-logo' }),
-            h('div', { className: 'bt-set-copy bt-la-copy' },
-              h('span', { className: 'bt-la-head' }, h('span', { className: 'bt-la-name' }, agent.name)),
-              h('span', { className: 'bt-la-path' }, [agent.command, ...(agent.args ?? [])].join(' '))),
-            h('div', { className: 'bt-set-control bt-la-actions' },
-              h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: () => { if (!readOnly) { setArmedRemove(null); setEditing(agent.id) } } }, t('Edit')),
-              h('button', {
-                type: 'button',
-                disabled: readOnly,
-                className: armedRemove === agent.id ? 'bt-soft bt-soft-sm bt-danger bt-la-armed' : 'bt-soft bt-soft-sm bt-danger',
-                'aria-label': armedRemove === agent.id ? t('Click again to remove') : t('Remove'),
-                onClick: () => {
-                  if (readOnly) return
-                  if (armedRemove !== agent.id) { setArmedRemove(agent.id); return }
-                  setArmedRemove(null)
-                  void run(call('local-agent-remove', { id: agent.id })).then(() => load('local-agents'))
-                },
-                onBlur: () => { if (armedRemove === agent.id) setArmedRemove(null) },
-              }, armedRemove === agent.id ? t('Remove?') : h(TrashIcon)))))),
+          : h(CustomAgentRow, {
+            key: agent.id,
+            agent,
+            readOnly,
+            armed: armedRemove === agent.id,
+            onEdit: () => { if (!readOnly) { setArmedRemove(null); setEditing(agent.id) } },
+            onRemove: () => {
+              if (readOnly) return
+              if (armedRemove !== agent.id) { setArmedRemove(agent.id); return }
+              setArmedRemove(null)
+              void run(call('local-agent-remove', { id: agent.id })).then(() => load('local-agents'))
+            },
+            onBlurRemove: () => { if (armedRemove === agent.id) setArmedRemove(null) },
+          }))),
         editing === 'new'
           ? h(AgentForm, { key: 'new', close: () => setEditing(null), submit: payload => call('local-agent-add', payload).then(() => load('local-agents')) })
           : null)),

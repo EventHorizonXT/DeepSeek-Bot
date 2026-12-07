@@ -213,9 +213,16 @@ test('an agent that is already signed in shows Signed in without a Sign in butto
   const logo = collect(n => n.type === 'img' && String(n.props?.className ?? '').includes('bt-cli-logo'))[0]
   assert.ok(logo, 'renders the agent logo')
   const ver = collect(n => String(n.props?.className ?? '').includes('bt-la-ver'))[0]
-  const path = collect(n => String(n.props?.className ?? '').includes('bt-la-path'))[0]
   assert.equal(text(ver), '3000.12.28')
-  assert.equal(text(path), '/bench/bin/devin')
+  assert.equal(collect(n => String(n.props?.className ?? '').includes('bt-la-path')).length, 0, 'path stays hidden until hover')
+  const copy = collect(n => String(n.props?.className ?? '').includes('bt-la-copy'))[0]
+  assert.ok(copy?.props?.onMouseEnter, 'hover handler reveals path tooltip')
+  copy.props.onMouseEnter()
+  const tip = collect(n => n.props?.role === 'tooltip')[0]
+  assert.ok(tip, 'tooltip renders on hover')
+  assert.equal(text(tip), '/bench/bin/devin')
+  copy.props.onMouseLeave()
+  assert.equal(collect(n => n.props?.role === 'tooltip').length, 0, 'tooltip hides on leave')
 })
 
 test('OpenCode reports a sign-in check and shows its Sign in button (#2918)', () => {
