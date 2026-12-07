@@ -9,8 +9,11 @@ const FallbackMarkdown = ({ text }) => <span>{String(text ?? '')}</span>
 
 export const english = (key, params) => String(key).replace(/\{(\w+)\}/g, (_, name) => String(params?.[name] ?? `{${name}}`))
 
-export const ViewUi = createContext({ t: english, Markdown: FallbackMarkdown })
-export const useViewUi = () => useContext(ViewUi)
+const createCtx = typeof createContext === 'function' ? createContext : (fallback) => React.createContext(fallback)
+const readCtx = typeof useContext === 'function' ? useContext : (ctx) => React.useContext(ctx)
+
+export const ViewUi = createCtx({ t: english, Markdown: FallbackMarkdown })
+export const useViewUi = () => readCtx(ViewUi)
 
 const subscribeNoop = () => () => {}
 const subscribeDocScheme = (listener) => (typeof document === 'undefined' ? subscribeNoop() : subscribeDocumentColorScheme(document, listener))

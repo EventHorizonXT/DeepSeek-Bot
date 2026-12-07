@@ -28704,7 +28704,7 @@ function Segmented2({ label, value: value2, className, children: children2 }) {
   }, [value2, children2]);
   return /* @__PURE__ */ import_react21.default.createElement("div", { ref: root3, className: className ? `dvui-seg dv-seg ${className}` : "dvui-seg dv-seg", role: "group", "aria-label": label, "data-active": value2 }, /* @__PURE__ */ import_react21.default.createElement("span", { className: "dvui-seg-indicator", "aria-hidden": "true", style: { width: indicator.width, height: indicator.height, transform: `translate(${indicator.x}px, ${indicator.y}px)` } }), children2);
 }
-var import_react21, FallbackMarkdown, english, ViewUi, useViewUi, subscribeNoop, subscribeDocScheme, getDocSchemeSnapshot, getServerSchemeSnapshot, safeForwardRef, DvuiRoot, DotsIcon2, CheckIcon2, DownloadIcon2, CopyIcon2, TableIcon, InfoIcon2, LinkIcon, CloseIcon2;
+var import_react21, FallbackMarkdown, english, createCtx, readCtx, ViewUi, useViewUi, subscribeNoop, subscribeDocScheme, getDocSchemeSnapshot, getServerSchemeSnapshot, safeForwardRef, DvuiRoot, DotsIcon2, CheckIcon2, DownloadIcon2, CopyIcon2, TableIcon, InfoIcon2, LinkIcon, CloseIcon2;
 var init_ui = __esm({
   "src/deep-view/react/ui.jsx"() {
     import_react21 = __toESM(require("react"), 1);
@@ -28712,8 +28712,10 @@ var init_ui = __esm({
     init_option_keys();
     FallbackMarkdown = ({ text: text2 }) => /* @__PURE__ */ import_react21.default.createElement("span", null, String(text2 ?? ""));
     english = (key, params) => String(key).replace(/\{(\w+)\}/g, (_2, name) => String(params?.[name] ?? `{${name}}`));
-    ViewUi = (0, import_react21.createContext)({ t: english, Markdown: FallbackMarkdown });
-    useViewUi = () => (0, import_react21.useContext)(ViewUi);
+    createCtx = typeof import_react21.createContext === "function" ? import_react21.createContext : (fallback) => import_react21.default.createContext(fallback);
+    readCtx = typeof import_react21.useContext === "function" ? import_react21.useContext : (ctx) => import_react21.default.useContext(ctx);
+    ViewUi = createCtx({ t: english, Markdown: FallbackMarkdown });
+    useViewUi = () => readCtx(ViewUi);
     subscribeNoop = () => () => {
     };
     subscribeDocScheme = (listener) => typeof document === "undefined" ? subscribeNoop() : subscribeDocumentColorScheme(document, listener);
@@ -57740,7 +57742,7 @@ function FlowView({ node, lookup, setInput, t: t5 = english, editable = true, as
     rfNodes.length >= 8 ? /* @__PURE__ */ import_react31.default.createElement(MiniMap, { pannable: true, zoomable: true, position: "bottom-left" }) : null
   )), /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-flow-selection" }, /* @__PURE__ */ import_react31.default.createElement("span", { "aria-live": "polite" }, selected2 === void 0 ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-flow-hint" }, t5("Select a node")) : /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-flow-detail", "data-tone": selected2.data.tone }, /* @__PURE__ */ import_react31.default.createElement("strong", { className: "dvui-flow-detail-label" }, selected2.data.label), selected2.data.detail !== "" ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-flow-detail-text" }, selected2.data.detail) : null)), selected2 === void 0 ? null : /* @__PURE__ */ import_react31.default.createElement(AskButton, { ask, element: { label: selected2.data.label, detail: selected2.data.detail }, t: t5 })), legendTones.length >= 2 ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-flow-legend" }, legendTones.map((tone) => /* @__PURE__ */ import_react31.default.createElement("span", { key: tone, className: `dvui-flow-legend-item dvui-flow-edge-${tone}` }, /* @__PURE__ */ import_react31.default.createElement("i", null), t5(`tone.${tone}`)))) : null, caption !== "" ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-caption" }, caption) : null));
 }
-var import_react31, FLOW_NODE_TYPE, FLOW_GROUP_TYPE, flowEdgeWidth, TONE_SET, NODE_CHANGES, EDGE_CHANGES, FIT_VIEW_OPTIONS, finite2, flowToneOf, selectedFlowNodeId, FlowAskContext, DvuiFlowNode, DvuiFlowGroup, NODE_TYPES, reducedMotionStores, DvuiFlowEdge, EDGE_TYPES;
+var import_react31, FLOW_NODE_TYPE, FLOW_GROUP_TYPE, flowEdgeWidth, TONE_SET, NODE_CHANGES, EDGE_CHANGES, FIT_VIEW_OPTIONS, finite2, flowToneOf, selectedFlowNodeId, safeCreateContext, safeMemo, FlowAskContext, DvuiFlowNode, DvuiFlowGroup, NODE_TYPES, reducedMotionStores, DvuiFlowEdge, EDGE_TYPES;
 var init_flow = __esm({
   "src/deep-view/react/flow.jsx"() {
     import_react31 = __toESM(require("react"), 1);
@@ -57758,17 +57760,19 @@ var init_flow = __esm({
     finite2 = (value2) => typeof value2 === "number" && Number.isFinite(value2) ? value2 : 0;
     flowToneOf = (tone) => TONE_SET.has(tone) ? tone : "neutral";
     selectedFlowNodeId = (nodes) => nodes.find((item) => item.selected === true)?.id ?? "";
-    FlowAskContext = (0, import_react31.createContext)(void 0);
-    DvuiFlowNode = (0, import_react31.memo)(function DvuiFlowNode2({ data }) {
+    safeCreateContext = typeof import_react31.createContext === "function" ? import_react31.createContext : (fallback) => import_react31.default.createContext(fallback);
+    safeMemo = typeof import_react31.memo === "function" ? import_react31.memo : (component) => import_react31.default.memo(component);
+    FlowAskContext = safeCreateContext(void 0);
+    DvuiFlowNode = safeMemo(function DvuiFlowNode2({ data }) {
       const followup = (0, import_react31.useContext)(FlowAskContext);
       return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-flow-node-body", style: { animationDelay: `${Math.min(data.entrance, 8) * 45}ms` } }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-flow-node-label" }, data.label), data.detail !== "" ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-flow-node-detail" }, data.detail) : null, followup?.ask ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-flow-ask nodrag", onPointerDown: (event) => event.stopPropagation(), onClick: (event) => event.stopPropagation() }, /* @__PURE__ */ import_react31.default.createElement(AskButton, { ask: followup.ask, element: { label: data.label, detail: data.detail }, t: followup.t })) : null, /* @__PURE__ */ import_react31.default.createElement(Handle, { id: "t-left", type: "target", position: Position.Left, isConnectable: false }), /* @__PURE__ */ import_react31.default.createElement(Handle, { id: "t-top", type: "target", position: Position.Top, isConnectable: false }), /* @__PURE__ */ import_react31.default.createElement(Handle, { id: "t-right", type: "target", position: Position.Right, isConnectable: false }), /* @__PURE__ */ import_react31.default.createElement(Handle, { id: "t-bottom", type: "target", position: Position.Bottom, isConnectable: false }), /* @__PURE__ */ import_react31.default.createElement(Handle, { id: "s-right", type: "source", position: Position.Right, isConnectable: false }), /* @__PURE__ */ import_react31.default.createElement(Handle, { id: "s-bottom", type: "source", position: Position.Bottom, isConnectable: false }), /* @__PURE__ */ import_react31.default.createElement(Handle, { id: "s-left", type: "source", position: Position.Left, isConnectable: false }), /* @__PURE__ */ import_react31.default.createElement(Handle, { id: "s-top", type: "source", position: Position.Top, isConnectable: false }));
     });
-    DvuiFlowGroup = (0, import_react31.memo)(function DvuiFlowGroup2({ data }) {
+    DvuiFlowGroup = safeMemo(function DvuiFlowGroup2({ data }) {
       return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-flow-group-box" }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-flow-group-label" }, data.label));
     });
     NODE_TYPES = { [FLOW_NODE_TYPE]: DvuiFlowNode, [FLOW_GROUP_TYPE]: DvuiFlowGroup };
     reducedMotionStores = /* @__PURE__ */ new WeakMap();
-    DvuiFlowEdge = (0, import_react31.memo)(function DvuiFlowEdge2({ id: id3, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, label, markerEnd, data }) {
+    DvuiFlowEdge = safeMemo(function DvuiFlowEdge2({ id: id3, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, label, markerEnd, data }) {
       const [path3, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 10 });
       const tone = data?.tone ?? "neutral";
       const cssTone = tone === "success" ? "good" : tone;

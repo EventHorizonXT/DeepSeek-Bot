@@ -26,7 +26,9 @@ const FIT_VIEW_OPTIONS = { padding: 0.22 };
 const finite = (value) => typeof value === "number" && Number.isFinite(value) ? value : 0;
 const flowToneOf = (tone) => TONE_SET.has(tone) ? tone : "neutral";
 const selectedFlowNodeId = (nodes) => nodes.find((item) => item.selected === true)?.id ?? "";
-const FlowAskContext = createContext(void 0);
+const safeCreateContext = typeof createContext === "function" ? createContext : (fallback) => React.createContext(fallback);
+const safeMemo = typeof memo === "function" ? memo : (component) => React.memo(component);
+const FlowAskContext = safeCreateContext(void 0);
 function edgeHandles(sourcePos, targetPos) {
   if (!sourcePos || !targetPos) return { sourceHandle: "s-right", targetHandle: "t-left" };
   const dx = targetPos.x - sourcePos.x;
@@ -130,7 +132,7 @@ function applyFlowNodeChanges(nodes, changes) {
 function applyFlowEdgeChanges(edges, changes) {
   return applyEdgeChanges(changes.filter((change) => EDGE_CHANGES.includes(change.type)), [...edges]);
 }
-const DvuiFlowNode = memo(function DvuiFlowNode2({ data }) {
+const DvuiFlowNode = safeMemo(function DvuiFlowNode2({ data }) {
   const followup = useContext(FlowAskContext);
   return <div className="dvui-flow-node-body" style={{ animationDelay: `${Math.min(data.entrance, 8) * 45}ms` }}>
     <span className="dvui-flow-node-label">{data.label}</span>
@@ -148,7 +150,7 @@ const DvuiFlowNode = memo(function DvuiFlowNode2({ data }) {
     <Handle id="s-top" type="source" position={Position.Top} isConnectable={false} />
   </div>;
 });
-const DvuiFlowGroup = memo(function DvuiFlowGroup2({ data }) {
+const DvuiFlowGroup = safeMemo(function DvuiFlowGroup2({ data }) {
   return <div className="dvui-flow-group-box"><span className="dvui-flow-group-label">{data.label}</span></div>;
 });
 const NODE_TYPES = { [FLOW_NODE_TYPE]: DvuiFlowNode, [FLOW_GROUP_TYPE]: DvuiFlowGroup };
@@ -194,7 +196,7 @@ function usePrefersReducedMotion() {
   }, []);
   return reduced;
 }
-const DvuiFlowEdge = memo(function DvuiFlowEdge2({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, label, markerEnd, data }) {
+const DvuiFlowEdge = safeMemo(function DvuiFlowEdge2({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, label, markerEnd, data }) {
   const [path, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 10 });
   const tone = data?.tone ?? "neutral";
   const cssTone = tone === "success" ? "good" : tone;
