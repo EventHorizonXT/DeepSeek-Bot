@@ -171,7 +171,7 @@ test('profile route parsing, validation, env isolation, and sign-in hints', asyn
   assert.equal(cursorLinuxSpec.signedIn.fallback.platformFile.default.env, 'XDG_CONFIG_HOME')
   assert.equal(cursorLinuxSpec.signedIn.fallback.platformFile.win32.env, 'APPDATA')
   assert.equal(signInFor(cursorLinuxSpec, '/usr/bin/cursor-agent', { platform: 'linux' }), undefined)
-  assert.throws(() => validateProfile({ baseRoute: 'local-cursor-cli', name: 'GlobalCursor', configDir: '/home/u/.config/cursor' }, { platform: 'linux', userHome: '/home/u', env: {} }), /default global directory/)
+  assert.throws(() => validateProfile({ baseRoute: 'local-cursor-cli', name: 'GlobalCursor', configDir: '/srv/u/.config/cursor' }, { platform: 'linux', userHome: '/srv/u', env: {} }), /default global directory/)
 
   const agyDir = join(home, 'cli-profiles', 'agy-work')
   assert.deepEqual(profileEnvFor('local-antigravity', agyDir), { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' })

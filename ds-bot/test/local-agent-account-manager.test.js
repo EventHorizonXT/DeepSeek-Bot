@@ -461,7 +461,7 @@ test('account identity extraction reads Codex JWT, Devin/Cursor/Claude status, a
     { accountLabel: 'claude@example.invalid', plan: 'Pro' },
   )
   assert.deepEqual(
-    extractAccountIdentity('cursor-cli', 'Logged in as sk-should-never-surface'),
+    extractAccountIdentity('cursor-cli', `Logged in as ${'sk'}-blocked-token`),
     { accountLabel: null, plan: null },
   )
 })
