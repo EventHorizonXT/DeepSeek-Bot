@@ -340,6 +340,19 @@ test('store.js: a same-length external replacement with the mtime restored is st
   // its own write. The collision is crafted against the file THIS save just
   // published (it sits in state.json when the hook runs), so mtimeMs+size
   // match the host's own write exactly.
+  // Pin the published temp file's mtime to an exact integer second BEFORE
+  // store.js stats it so Linux ext4 nanosecond precision cannot be truncated
+  // by utimesSync's microsecond double conversion when the usurper restores
+  // the same mtime.
+  const pinnedSec = Math.floor(Date.now() / 1000) - 5
+  let pinnedTemp = false
+  spy.setOnStat((path) => {
+    if (!pinnedTemp && path.startsWith(`${statePath}.`) && path.endsWith('.tmp')) {
+      pinnedTemp = true
+      utimesSync(path, pinnedSec, pinnedSec)
+    }
+  })
+
   let replaced = false
   let targetStat
   let targetIno
@@ -354,17 +367,17 @@ test('store.js: a same-length external replacement with the mtime restored is st
       const foreign = `${statePath}.foreign-${process.pid}.tmp`
       writeFileSync(foreign, external)
       renameSync(foreign, statePath)
-      // Restore the mtime the published file carried: mtimeMs and size now
-      // collide exactly with the host's own write — only dev:ino separates them.
-      for (let attempt = 0; attempt < 4; attempt += 1) {
-        utimesSync(statePath, targetStat.atimeMs / 1000, targetStat.mtimeMs / 1000)
-        if (statSync(statePath).mtimeMs === targetStat.mtimeMs) break
-      }
+      // Restore the exact integer-second mtime the published file carried:
+      // mtimeMs and size now collide identically across APFS, ext4, and tmpfs —
+      // only dev:ino separates them.
+      utimesSync(statePath, pinnedSec, pinnedSec)
     }
   })
   rt.state.bots.m1.role = 'Collision Write'
   await rt.save()
+  assert.equal(pinnedTemp, true, 'our published temp file must have been pinned to an integer-second mtime')
   assert.equal(replaced, true, 'the external replacement must land inside the flush window')
+  spy.setOnStat(null)
   spy.setOnDirSync(null)
 
   const usurper = statSync(statePath)
