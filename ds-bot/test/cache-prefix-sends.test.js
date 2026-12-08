@@ -662,7 +662,21 @@ test('peak budget evicts older digests before allocating the next request, caps 
   assert.ok(afterFourthDelta <= 8 * 1024 * 1024, `real arrayBuffers after 4th send (${afterFourthDelta}) must stay <= 8 MiB`)
   for (let i = 0; i < 4; i += 1) releaseSentRequests(`sends-ab-peak-${i}`)
 
-  // 3) Mid-hash exception synchronously releases the pre-allocated digest ArrayBuffer.
+  // 3) Near-cap boundary: two 349,479-message requests (~4.19 MB each) cannot
+  //    exceed 8 MiB even when adding the fixed 64 KiB hash scratch buffer.
+  const HASH_SCRATCH_BYTES = 65_536
+  const nearCapBatch = Array.from({ length: 349_479 }, () => ({ role: 'user', content: 'x' }))
+  const abNearCapBase = process.memoryUsage().arrayBuffers
+  noteSentRequest('sends-ab-nearcap-1', { provider: 'p', model: 'm', messages: nearCapBatch }, { now: 10_005 })
+  noteSentRequest('sends-ab-nearcap-2', { provider: 'p', model: 'm', messages: nearCapBatch }, { now: 10_006 })
+  const nearCapFootprint = sentRequestFootprint()
+  const nearCapAbDelta = process.memoryUsage().arrayBuffers - abNearCapBase
+  assert.ok(nearCapFootprint.bytes - before.bytes + HASH_SCRATCH_BYTES <= 8 * 1024 * 1024, `tracked bytes (${nearCapFootprint.bytes - before.bytes}) + 64 KiB scratch must stay <= 8 MiB`)
+  assert.ok(nearCapAbDelta + HASH_SCRATCH_BYTES <= 8 * 1024 * 1024, `real arrayBuffers (${nearCapAbDelta}) + 64 KiB scratch must stay <= 8 MiB`)
+  releaseSentRequests('sends-ab-nearcap-1')
+  releaseSentRequests('sends-ab-nearcap-2')
+
+  // 4) Mid-hash exception synchronously releases the pre-allocated digest ArrayBuffer.
   const circular = {}
   circular.self = circular
   const throwingBatch = Array.from({ length: 100_000 }, (_, i) => (
@@ -744,7 +758,11 @@ test('ordinary session/disposed releases the full entry (including baseline), wh
   //    while leaving other owners' sends untouched), AND a previously captured llm/stream
   //    listener resuming after dispose cannot write new sends.
   sent({ provider: 'p', model: 'm', sessionId: 'sends-fifo-0', messages: [{ role: 'user', content: 'pre-settle' }] }, () => (async function* () {})())
-  ctx.emit('session/event', { id: 'sends-fifo-0' }, { type: 'step/end', time: Date.now() })
+  assert.equal(sentRequestFootprint().sessions - before.sessions, 1)
+  for (const listener of ctx.listeners.get('session/event') ?? []) {
+    listener({ id: 'sends-fifo-0' }, { type: 'step/end', time: Date.now() })
+  }
+  assert.deepEqual(sentRequestFootprint(), before, 'step/end listener must settle and clear sends-fifo-0 before re-send')
   for (let i = 0; i < 512; i += 1) {
     sent({ provider: 'p', model: 'm', sessionId: `sends-fifo-${i}`, messages: [{ role: 'user', content: 'x' }] }, () => (async function* () {})())
   }

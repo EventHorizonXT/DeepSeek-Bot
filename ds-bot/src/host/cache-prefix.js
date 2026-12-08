@@ -36,14 +36,20 @@ const RETENTION_SAMPLES_MAX = 32
 const RETENTION_SAMPLE_MAX_AGE_MS = 24 * 60 * 60_000
 const SENT_SESSIONS_MAX = 512
 const SENDS_PER_SESSION_MAX = 16
+const HASH_STRING_CHUNK_CHARS = 32_768
+// Reused scratch buffer for raw UTF-16LE string hashing so large strings never
+// allocate temporary per-chunk `Buffer`/`ArrayBuffer` instances that wait on GC.
+// Its 64 KiB footprint is reserved out of the 8 MiB default send budget below.
+const HASH_SCRATCH_U8 = new Uint8Array(HASH_STRING_CHUNK_CHARS * 2)
 // Total byte budget for pending sends across every session. Settled requests are
 // reclaimed as their step or turn ends (settleSentRequests) and a released session
 // drops its pending sends, so this only ever bounds in-flight or never-settled
 // sends; it is a backstop, not the primary reclamation. Costs are the exact
 // typed-array byteLength of a send's digests plus a fixed overhead per record that
 // covers the object, its index entries, the session key, and backing-store slack,
-// so peak heap retention under the budget stays strictly bounded at or below ~8 MiB.
-const SENT_BYTES_MAX = 8 * 1024 * 1024
+// and the default budget reserves `HASH_SCRATCH_U8.byteLength` so total native
+// ArrayBuffer retention (digests + fixed hash scratch) stays strictly <= 8 MiB.
+const SENT_BYTES_MAX = 8 * 1024 * 1024 - HASH_SCRATCH_U8.byteLength
 // Each per-message prefix digest is the first 12 bytes (96 bits) of the request
 // hash — the collision strength of the 16 base64 characters stored before — packed
 // contiguously into one flat Uint8Array per send instead of one string per message.
@@ -151,11 +157,6 @@ const cacheReadsByRoute = new Map()
 // memory only: after a restart, misses are not evidence until requests are seen
 // again (survivals still are).
 const sentBySession = new Map()
-
-const HASH_STRING_CHUNK_CHARS = 32_768
-// Reused scratch buffer for raw UTF-16LE string hashing so large strings never
-// allocate temporary per-chunk `Buffer`/`ArrayBuffer` instances that wait on GC.
-const HASH_SCRATCH_U8 = new Uint8Array(HASH_STRING_CHUNK_CHARS * 2)
 
 function hexNibble(code) {
   return code <= 57 ? code - 48 : (code | 32) - 87
