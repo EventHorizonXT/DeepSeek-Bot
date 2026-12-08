@@ -547,8 +547,10 @@ export function install(rt) {
   const TRACKED_SESSION_IDS_MAX = 512
   const notedSendSessions = new Set()
   const idleUnloadedSessions = new Set()
+  // Pure insertion order (matching `sentBySession`'s FIFO session eviction in
+  // `cache-prefix.js`) so re-sending on an older session never desyncs eviction order.
   const trackBounded = (set, id) => {
-    set.delete(id)
+    if (set.has(id)) return
     if (set.size >= TRACKED_SESSION_IDS_MAX) {
       const oldest = set.values().next().value
       if (oldest !== undefined) set.delete(oldest)

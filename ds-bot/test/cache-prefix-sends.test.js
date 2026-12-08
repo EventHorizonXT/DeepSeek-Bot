@@ -580,11 +580,64 @@ test('peak budget evicts older digests before allocating the next request, caps 
   }
   assert.equal(isSessionPrefixWarm(reader, { now: t0 + 50 * MIN }), true, 'distinct emoji across chunk boundary must not collide into false cold votes')
 
+  // Distinct lone UTF-16 surrogates (`\uD800`, `\uD801`, `\uFFFD`) must also stay distinct.
+  const loneProvider = 'sends-lone-surrogate'
+  const loneSid = 'sends-lone-surrogate-session'
+  const loneEvents = []
+  const loneSession = { id: loneSid, get seq() { return loneEvents.length }, eventAt: seq => loneEvents[seq] && { seq, ...loneEvents[seq] } }
+  const pushLone = (type, minutes, data = {}) => { loneEvents.push({ type, time: t0 + Math.round(minutes * MIN), data }) }
+  for (const [idx, text] of ['\uD800', '\uD801', '\uFFFD'].entries()) {
+    const mins = idx * 10
+    if (idx > 0) {
+      pushLone('user/message', mins)
+      pushLone('turn/start', mins)
+      pushLone('step/start', mins)
+    }
+    noteSentRequest(loneSid, { provider: loneProvider, model: 'm', messages: [{ role: 'user', content: text }] }, { now: t0 + mins * MIN + 1_000, atSeq: loneEvents.length })
+    pushLone('assistant/message', mins + 0.1, { message: { source: { provider: loneProvider, model: 'm' } }, usage: { inputTokens: 100_000 + idx * 100, cacheReadTokens: 0 } })
+    pushLone('step/end', mins + 0.2)
+    pushLone('turn/end', mins + 0.2, { reason: { kind: 'completed' } })
+    observeCacheRetention(loneSession)
+  }
+  const loneReader = {
+    id: 'sends-lone-surrogate-reader',
+    seq: 1,
+    eventAt: seq => (seq === 0
+      ? { seq, type: 'assistant/message', time: t0 + 35 * MIN, data: { message: { source: { provider: loneProvider, model: 'm' } }, usage: { inputTokens: 120_000 } } }
+      : undefined),
+  }
+  assert.equal(isSessionPrefixWarm(loneReader, { now: t0 + 50 * MIN }), true, 'distinct lone surrogates must never collide into false cold votes')
+
+  // Real `process.memoryUsage().arrayBuffers` peak bound across 4 x 210k-message sends
+  // (~2.52 MB each) under the default 8 MiB budget: synchronous ArrayBuffer.transfer(0)
+  // on pre-eviction keeps actual native ArrayBuffer allocation strictly <= 8 MiB without GC.
   releaseSentRequests('sends-peak-1')
   releaseSentRequests('sends-peak-2')
   releaseSentRequests('sends-peak-half')
   releaseSentRequests('sends-stream-ctrl')
   releaseSentRequests(sid)
+  releaseSentRequests(loneSid)
+  const abBaseline = process.memoryUsage().arrayBuffers
+  const bigBatch = Array.from({ length: 210_000 }, () => ({ role: 'user', content: 'x' }))
+  for (let i = 0; i < 3; i += 1) {
+    noteSentRequest(`sends-ab-peak-${i}`, { provider: 'p', model: 'm', messages: bigBatch }, { now: 10_000 + i })
+  }
+  let peakAbDelta = 0
+  const fourthBatch = [...bigBatch]
+  const probeMsg = { role: 'user' }
+  Object.defineProperty(probeMsg, 'content', {
+    enumerable: true,
+    get() {
+      peakAbDelta = process.memoryUsage().arrayBuffers - abBaseline
+      return 'x'
+    },
+  })
+  fourthBatch[0] = probeMsg
+  noteSentRequest('sends-ab-peak-3', { provider: 'p', model: 'm', messages: fourthBatch }, { now: 10_003 })
+  const afterFourthDelta = process.memoryUsage().arrayBuffers - abBaseline
+  assert.ok(peakAbDelta <= 8 * 1024 * 1024, `real arrayBuffers peak during 4th hash (${peakAbDelta}) must stay <= 8 MiB`)
+  assert.ok(afterFourthDelta <= 8 * 1024 * 1024, `real arrayBuffers after 4th send (${afterFourthDelta}) must stay <= 8 MiB`)
+  for (let i = 0; i < 4; i += 1) releaseSentRequests(`sends-ab-peak-${i}`)
   assert.deepEqual(sentRequestFootprint(), before)
 })
 
@@ -650,13 +703,17 @@ test('ordinary session/disposed releases the full entry (including baseline), wh
   assert.equal(isSessionPrefixWarm(reloadReader, { now: t0 + 45 * MIN }), false, 'baseline preserved across idle-unload survived fresh Session object replay and voted cold')
   releaseSentRequests(sidIdle)
 
-  // 3. Plugin dispose clears pending sends AND a previously captured llm/stream listener
-  //    resuming after dispose cannot write new pending sends.
-  const sidPlugin = 'sends-plugin-dispose'
-  sent({ provider: 'p', model: 'm', sessionId: sidPlugin, messages: [{ role: 'user', content: 'pending-at-dispose' }] }, () => (async function* () {})())
-  assert.equal(sentRequestFootprint().sends - before.sends, 1)
+  // 3. Plugin dispose clears pending sends (even after 512+ sessions with re-sends on s0,
+  //    proving FIFO eviction parity between `notedSendSessions` and `sentBySession`) AND a
+  //    previously captured llm/stream listener resuming after dispose cannot write new sends.
+  for (let i = 0; i < 512; i += 1) {
+    sent({ provider: 'p', model: 'm', sessionId: `sends-fifo-${i}`, messages: [{ role: 'user', content: 'x' }] }, () => (async function* () {})())
+  }
+  sent({ provider: 'p', model: 'm', sessionId: 'sends-fifo-0', messages: [{ role: 'user', content: 'x2' }] }, () => (async function* () {})())
+  sent({ provider: 'p', model: 'm', sessionId: 'sends-fifo-512', messages: [{ role: 'user', content: 'x' }] }, () => (async function* () {})())
+  assert.equal(sentRequestFootprint().sessions - before.sessions, 512)
   await ctx.dispose()
-  assert.deepEqual(sentRequestFootprint(), before, 'plugin dispose must reclaim pending sends immediately')
+  assert.deepEqual(sentRequestFootprint(), before, 'plugin dispose must reclaim all 512 pending sessions including s1 without FIFO desync')
   sent({ provider: 'p', model: 'm', sessionId: 'sends-after-dispose', messages: [{ role: 'user', content: 'late' }] }, () => (async function* () {})())
   assert.deepEqual(sentRequestFootprint(), before, 'post-dispose llm/stream invocation must not record pending sends')
 })

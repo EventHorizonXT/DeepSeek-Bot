@@ -152,11 +152,13 @@ const cacheReadsByRoute = new Map()
 // again (survivals still are).
 const sentBySession = new Map()
 
-const HASH_STRING_CHUNK_CHARS = 65_536
+const HASH_STRING_CHUNK_CHARS = 32_768
 
 // Streams a canonical structural representation directly into `hash` without
 // allocating an intermediate `JSON.stringify` string (a 5 MiB string of control
 // characters would otherwise expand into ~30 MiB of temporary escaped JSON).
+// Strings are hashed as raw UTF-16LE code units so distinct lone surrogates
+// (`\uD800`, `\uD801`, `\uFFFD`) and chunk-boundary surrogate pairs never collide.
 function hashValue(hash, value, seen) {
   if (value === null || value === undefined) {
     hash.update('N;')
@@ -165,17 +167,8 @@ function hashValue(hash, value, seen) {
   const kind = typeof value
   if (kind === 'string') {
     hash.update(`S${value.length}:`)
-    let offset = 0
-    while (offset < value.length) {
-      let end = Math.min(offset + HASH_STRING_CHUNK_CHARS, value.length)
-      // Never split a UTF-16 surrogate pair across chunk boundaries: encoding
-      // a lone high surrogate as U+FFFD would collide distinct emoji prefixes.
-      if (end < value.length) {
-        const code = value.charCodeAt(end - 1)
-        if (code >= 0xD800 && code <= 0xDBFF) end -= 1
-      }
-      hash.update(value.slice(offset, end))
-      offset = end
+    for (let offset = 0; offset < value.length; offset += HASH_STRING_CHUNK_CHARS) {
+      hash.update(Buffer.from(value.slice(offset, offset + HASH_STRING_CHUNK_CHARS), 'utf16le'))
     }
     hash.update(';')
     return
@@ -280,12 +273,34 @@ function setBaseline(entry, baseline) {
   if (baseline !== undefined) sentBytesTotal += SENT_BASELINE_BYTES
 }
 
+// Synchronously detaches and releases the backing ArrayBuffer of a dedicated
+// digest Uint8Array via ES2024 `ArrayBuffer.prototype.transfer(0)` so evicted
+// or dropped sends free native ArrayBuffer memory immediately without waiting
+// for V8 GC (keeping real `process.memoryUsage().arrayBuffers` strictly <= maxBytes).
+function releaseBackingBuffer(view) {
+  if (view === null || view === undefined) return
+  const buf = view.buffer
+  if (
+    buf instanceof ArrayBuffer
+    && !buf.detached
+    && typeof buf.transfer === 'function'
+    && view.byteOffset === 0
+    && view.byteLength === buf.byteLength
+  ) {
+    try { buf.transfer(0) } catch { /* non-transferable */ }
+  }
+}
+
 // Untracks one send's bytes and sequence index; the caller removes it from the
 // session queue.
 function dropSend(send) {
   sentBytesTotal -= send.bytes
   const index = send.prints === null ? pendingStoneBySeq : pendingRealBySeq
   index.delete(send.seq)
+  if (send.prints !== null) {
+    releaseBackingBuffer(send.prints)
+    send.prints = null
+  }
 }
 
 // Tombstones in place: the request content becomes unknown while the slot and its
@@ -294,6 +309,7 @@ function dropSend(send) {
 // marker costs only the fixed record overhead — no digest bytes.
 function convertToTombstone(send) {
   if (send.prints === null) return
+  releaseBackingBuffer(send.prints)
   send.prints = null
   pendingRealBySeq.delete(send.seq)
   pendingStoneBySeq.set(send.seq, send)
@@ -509,19 +525,21 @@ function takeSend(sessionId, answerTime, answerSeq) {
     }
     return undefined
   }
-  for (const send of consumed) dropSend(send)
-  entry.sends = later
   const baseline = entry.answered
   if (found.prints === null) {
+    for (const send of consumed) dropSend(send)
+    entry.sends = later
     setBaseline(entry, undefined)
     releaseEmptyEntry(sessionId, entry)
     return undefined
   }
   const length = found.prints.byteLength / SENT_DIGEST_BYTES - 1
   const digest = found.prints.slice(length * SENT_DIGEST_BYTES, (length + 1) * SENT_DIGEST_BYTES)
+  const unchanged = baseline !== undefined && sameDigest(found.prints, baseline.length * SENT_DIGEST_BYTES, baseline.digest)
+  for (const send of consumed) dropSend(send)
+  entry.sends = later
   setBaseline(entry, { length, digest, seq: hasAnswerSeq ? answerSeq : undefined })
   releaseEmptyEntry(sessionId, entry)
-  const unchanged = baseline !== undefined && sameDigest(found.prints, baseline.length * SENT_DIGEST_BYTES, baseline.digest)
   return { unchanged }
 }
 
