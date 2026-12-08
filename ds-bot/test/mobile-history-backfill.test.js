@@ -408,7 +408,8 @@ test('room-chat skips corrupt/missing middle, head, mid-cursor, and earliest par
   assert.deepEqual(earliestMissing.items, [])
   assert.equal(earliestMissing.cursor, null)
 
-  // 3. More than ROOM_EMPTY_SCAN_PAGES consecutive corrupt parts stops at scan budget with resumable cursor.
+  // 3. More than ROOM_EMPTY_SCAN_PAGES consecutive corrupt older parts (behind an intact empty head)
+  //    stops at scan budget with resumable cursor.
   pageErrors.delete('s-p0')
   const manyParts = [{ sessionId: 's-p0', endedAt: 1 }]
   for (let i = 1; i <= ROOM_EMPTY_SCAN_PAGES + 1; i += 1) {
@@ -417,8 +418,8 @@ test('room-chat skips corrupt/missing middle, head, mid-cursor, and earliest par
     pageErrors.set(sid, new SessionPersistenceCorruptionError(`session "${sid}" is corrupt`))
   }
   saved.parts = manyParts
-  saved.sessionId = 's-corrupt-head'
-  pageErrors.set('s-corrupt-head', new SessionPersistenceNotFoundError('s-corrupt-head'))
+  saved.sessionId = 's-empty-head'
+  history['s-empty-head'] = []
   await rt.save()
   await rt.load()
 
@@ -481,7 +482,7 @@ test('room-chat anti-contract: transient, abort, timeout, OS errno, and unknown 
   }
 })
 
-test('room-chat incremental fast path fails closed to backfill on permanent unreadable head part, but rethrows transient errors', async (t) => {
+test('room-chat propagates errors when the active head part is unreadable on latest-page/incremental requests (preventing transcript merge corruption), while explicit cursor pagination skips unreadable parts', async (t) => {
   const { call, ctx, history, pageErrors, rt, stop } = startUnit()
   t.after(stop)
   const { room } = await createTeam(call)
@@ -512,32 +513,23 @@ test('room-chat incremental fast path fails closed to backfill on permanent unre
     { code: 'EMFILE' },
   )
 
-  // Permanent corrupt head part on delta read falls through to full backfill WITHOUT paging head
-  // a second time in the same request, returns intact older part, and emits a degraded tip (`seq: null`)
-  // so that once head recovers at the same seq the next request loads the recovered head instead of
-  // taking a zero-I/O empty incremental shortcut.
-  let headPageCalls = 0
-  const origPage = ctx.sessionController.page
-  ctx.sessionController.page = async (req, signal) => {
-    if (req.address?.sessionId === 's-head') headPageCalls += 1
-    return origPage(req, signal)
-  }
-
+  // Corrupt active head part on incremental refresh or latest-page refresh MUST propagate
+  // (never silently return an older part as the latest page, which would invert or wipe
+  // already-rendered head items in desktop chat-transcript merge).
   pageErrors.set('s-head', new SessionQueryError('stored session "s-head" is corrupt', 'SESSION_QUERY_CORRUPT_SESSION'))
-  const recovered = await rt.mobileEndpoint('room-chat', { roomId: room.id, after: initial.tip })
-  assert.equal(headPageCalls, 1, 'corrupt head skipped during delta must not be paged a second time in the same request')
-  assert.equal(recovered.incremental, undefined)
-  assert.deepEqual(recovered.items.map(item => [item.sessionId, item.text]), [['s-old', 'Old intact message']])
-  assert.equal(recovered.cursor, null)
-  assert.equal(recovered.tip.seq, null, 'degraded tip must not advertise unread head seq as synced')
+  await assert.rejects(
+    rt.mobileEndpoint('room-chat', { roomId: room.id, after: initial.tip }),
+    { code: 'SESSION_QUERY_CORRUPT_SESSION' },
+  )
+  await assert.rejects(
+    rt.mobileEndpoint('room-chat', { roomId: room.id }),
+    { code: 'SESSION_QUERY_CORRUPT_SESSION' },
+  )
 
-  // Head recovers at the SAME seq=2 (headSeq=3): sending the degraded tip must read head instead of returning empty incremental.
-  pageErrors.delete('s-head')
-  history['s-head'] = [userEvent(1, 'Initial head message', 20), userEvent(2, 'Recovered head seq 2', 25)]
-  const afterRecovery = await rt.mobileEndpoint('room-chat', { roomId: room.id, after: recovered.tip })
-  assert.equal(afterRecovery.incremental, undefined)
-  assert.deepEqual(afterRecovery.items.map(item => item.text), ['Initial head message', 'Recovered head seq 2'])
-  assert.equal(afterRecovery.tip.seq, 2)
+  // Explicit backward pagination (`cursor !== undefined`) CAN safely skip the unreadable part and prepend older intact history.
+  const earlier = await rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: { part: 1, beforeSeq: 1 } })
+  assert.deepEqual(earlier.items.map(item => [item.sessionId, item.text]), [['s-old', 'Old intact message']])
+  assert.equal(earlier.cursor, null)
 })
 
 test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zstd numeric errno, duplicate/flat targeting, and cross-session v3 migration failures', async (t) => {
@@ -551,6 +543,9 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
     })],
     ['CORRUPT_SESSION -> Error -> SQLITE_IOERR', new SessionQueryError('corrupt', 'SESSION_QUERY_CORRUPT_SESSION', {
       cause: new Error('wrapper', { cause: Object.assign(new Error('disk I/O error'), { code: 'SQLITE_IOERR' }) }),
+    })],
+    ['CORRUPT_SESSION -> Node native ERR_SQLITE_ERROR / errcode 8', new SessionQueryError('corrupt', 'SESSION_QUERY_CORRUPT_SESSION', {
+      cause: Object.assign(new Error('attempt to write a readonly database'), { code: 'ERR_SQLITE_ERROR', errcode: 8 }),
     })],
     ['PERSISTENCE_FAILED -> corrupt session log -> EIO', new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
       cause: new Error('corrupt session log: truncated', {
@@ -592,27 +587,34 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
     'Zstd numeric errno must not be mistaken for an OS filesystem failure',
   )
 
-  // 3. Duplicate session ID and legacy flat layout: target-specific skips, foreign/whole-root propagates.
+  // 3. Duplicate session ID (including quoted IDs like `s"x`): target-specific skips, foreign propagates.
+  //    Legacy flat-file layout & encoding mismatch are whole-root errors and ALWAYS propagate.
   const dupOwn = new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
     cause: new Error('duplicate JSONL session id "s-dup" appears in multiple project directories'),
   })
   assert.equal(isUnreadableHistoryPartError(dupOwn, undefined, 's-dup'), true)
   assert.equal(isUnreadableHistoryPartError(dupOwn, undefined, 's-other'), false)
 
-  const flatOwn = new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
-    cause: new Error('session artifact "/tmp/proj/s-flat.jsonl.zstd" uses the unsupported flat-file layout; use a separate root or move it into a project/session directory before loading'),
+  const dupQuoted = new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
+    cause: new Error('duplicate JSONL session id "s"x" appears in multiple project directories'),
   })
-  assert.equal(isUnreadableHistoryPartError(flatOwn, undefined, 's-flat'), true)
-  assert.equal(isUnreadableHistoryPartError(flatOwn, undefined, 's-other'), false)
-  assert.equal(isUnreadableHistoryPartError(flatOwn, undefined, undefined), false)
+  assert.equal(isUnreadableHistoryPartError(dupQuoted, undefined, 's"x'), true)
+  assert.equal(isUnreadableHistoryPartError(dupQuoted, undefined, 's"y'), false)
+
+  const flatRoot = new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
+    cause: new Error('session artifact "/tmp/proj/s~002Fx.jsonl.zstd" uses the unsupported flat-file layout; use a separate root or move it into a project/session directory before loading'),
+  })
+  assert.equal(isUnreadableHistoryPartError(flatRoot, undefined, 's~002Fx'), false)
+  assert.equal(isUnreadableHistoryPartError(flatRoot, undefined, 's/x'), false)
 
   const encodingMismatch = new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
     cause: new Error('session artifact "/tmp/proj/s-1/s-1.v4.jsonl" uses .jsonl, but this backend is configured for compression "zstd"; use a separate root or select the matching compression mode'),
   })
   assert.equal(isUnreadableHistoryPartError(encodingMismatch, undefined, 's-1'), false)
 
-  // 4. Real DSH 0.2.2-rc.5: sibling bad v4 retired-policy header must NOT cause an intact v3 part to be skipped,
-  //    while a duplicate JSONL session ID for the target part IS skipped cleanly.
+  // 4. Real DSH 0.2.2-rc.5:
+  //    - Older duplicate JSONL session ID part (behind an intact empty head) IS skipped cleanly.
+  //    - Older intact v3 part beside a bad sibling v4 (retired policy OR mismatched header id) MUST propagate.
   const { call, rt, sessionsRoot, projectDir, persistSession, makeHeaderLine, warnings } = await startRealDsh(t)
   const { room } = await createTeam(call)
 
@@ -631,9 +633,11 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
       },
     },
   ])
+  const emptyHead = 's-real-empty-head'
+  await persistSession(emptyHead)
   const realProjectDir = dirname(dirname(intactPath))
 
-  // Create a real duplicate JSONL session id across two project directories for `s-real-dup-p1`.
+  // Create a real duplicate JSONL session id across two project directories for older part `s-real-dup-p1`.
   const dupPart = 's-real-dup-p1'
   const dupDir1 = join(sessionsRoot, 'proj-a', dupPart)
   const dupDir2 = join(sessionsRoot, 'proj-b', dupPart)
@@ -643,21 +647,23 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
   writeFileSync(join(dupDir2, 'session.v4.jsonl.zstd'), zstdFrame(makeHeaderLine(dupPart, 4)))
 
   const saved = rt.state.rooms[room.id]
-  saved.parts = [{ sessionId: intactPart, endedAt: 15 }]
-  saved.sessionId = dupPart
+  saved.parts = [
+    { sessionId: intactPart, endedAt: 15 },
+    { sessionId: dupPart, endedAt: 25 },
+  ]
+  saved.sessionId = emptyHead
   await rt.save()
   await rt.load()
 
   warnings.length = 0
   const skippedDup = await rt.mobileEndpoint('room-chat', { roomId: room.id })
   assert.deepEqual(skippedDup.items.map(item => [item.sessionId, item.text]), [[intactPart, 'Intact older message']])
-  assert.equal(skippedDup.tip.seq, null)
   assert.ok(
     warnings.some(line => /duplicate JSONL session id "s-real-dup-p1"/.test(line)),
     `expected real duplicate JSONL session id warning, got: ${warnings.join(' | ')}`,
   )
 
-  // Remove the duplicate so corpus is clean, then place an intact v3 part beside a bad sibling v4 with `sandboxMode`.
+  // Remove the duplicate so corpus is clean, then place an intact v3 part beside a bad sibling v4.
   rmSync(join(sessionsRoot, 'proj-a'), { recursive: true, force: true })
   rmSync(join(sessionsRoot, 'proj-b'), { recursive: true, force: true })
 
@@ -687,15 +693,28 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
     sandboxMode: 'legacy-retired',
   })}\n`))
 
-  saved.parts = [{ sessionId: intactPart, endedAt: 15 }]
-  saved.sessionId = v3Part
+  saved.parts = [
+    { sessionId: intactPart, endedAt: 15 },
+    { sessionId: v3Part, endedAt: 25 },
+  ]
+  saved.sessionId = emptyHead
   await rt.save()
   await rt.load()
 
   await assert.rejects(
     rt.mobileEndpoint('room-chat', { roomId: room.id }),
     error => error?.code === 'SESSION_QUERY_CORRUPT_SESSION' && /retired policy baseline fields/.test(String(error?.cause?.message ?? error?.message ?? '')),
-    'v3 migration failure caused by a sibling bad v4 header must propagate rather than skipping the intact v3 part',
+    'v3 migration failure caused by a sibling bad v4 retired-policy header must propagate rather than skipping the intact v3 part',
+  )
+
+  // Replace sibling v4 with mismatched header id (directory says badSiblingV4, header says s-different-id):
+  // DSH listArtifacts() throws `corrupt session log ... header id ... and cwd identify ...` wrapped in
+  // v3's SessionPersistenceCorruptionError — MUST ALSO propagate, not skip intact v3!
+  writeFileSync(join(siblingDir, 'session.v4.jsonl.zstd'), zstdFrame(makeHeaderLine('s-different-id', 4)))
+  await assert.rejects(
+    rt.mobileEndpoint('room-chat', { roomId: room.id }),
+    error => error?.code === 'SESSION_QUERY_CORRUPT_SESSION' && /corrupt session log/.test(String(error?.cause?.message ?? error?.message ?? '')),
+    'v3 migration failure caused by a sibling bad v4 mismatched header id must propagate rather than skipping the intact v3 part',
   )
 })
 

@@ -96,20 +96,12 @@ const UNREADABLE_HISTORY_NAMES = new Set([
 // `dsh-session-persistence-jsonl` throws as plain `Error` (no errno/code),
 // which `dsh-session-query` wraps in `SESSION_QUERY_PERSISTENCE_FAILED`.
 const PERMANENT_PERSISTENCE_CAUSE_RE = /^(?:corrupt session log\b|session generation filename identifies v\d+, but its header identifies v\d+|session header uses retired policy baseline fields)/i
-const DUPLICATE_SESSION_ID_RE = /^duplicate JSONL session id "([^"]+)" appears in multiple project directories$/
-const LEGACY_FLAT_LAYOUT_RE = /^session artifact "((?:\\.|[^"\\])+)" uses the unsupported flat-file layout\b/
+const DUPLICATE_SESSION_ID_RE = /^duplicate JSONL session id "(.+)" appears in multiple project directories$/
+const LEGACY_FLAT_LAYOUT_RE = /^session artifact "(?:\\.|[^"\\])+" uses the unsupported flat-file layout\b/
 const ENCODING_MISMATCH_RE = /^session artifact "(?:\\.|[^"\\])+" uses \.jsonl(?:\.zstd)?, but this backend is configured for compression\b/
-const RETIRED_POLICY_BASELINE_RE = /^session header uses retired policy baseline fields\b/i
-const GENERATION_VERSION_MISMATCH_RE = /^session generation filename identifies v\d+, but its header identifies v\d+/i
 const ANY_RAW_LOG_RE = /\(raw log: .*?\.jsonl(?:\.zstd)?\)$/
 const V4_RAW_LOG_RE = /\(raw log: .*?\.v4\.jsonl(?:\.zstd)?\)$/
 const SQLITE_TRANSIENT_OR_IO_CODE_RE = /^SQLITE_(?:BUSY|LOCKED|IOERR|NOMEM|FULL|PROTOCOL|INTERRUPT|ABORT|CANTOPEN|READONLY)/
-
-function encodeDshSegment(raw) {
-  if (raw === '.') return '~002E'
-  if (raw === '..') return '~002E~002E'
-  return raw.replace(/[^A-Za-z0-9._-]/g, ch => `~${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`)
-}
 
 function collectErrorChain(error) {
   const nodes = []
@@ -146,29 +138,18 @@ function isSystemOrSqliteError(node) {
   if (node === undefined || node === null || typeof node !== 'object') return false
   if (isCompressionDecodeError(node)) return false
   if (typeof node.syscall === 'string') return true
+  if (typeof node.errcode === 'number') return true
   if (typeof node.code === 'string') {
-    if (SQLITE_TRANSIENT_OR_IO_CODE_RE.test(node.code)) return true
+    if (node.code === 'ERR_SQLITE_ERROR' || SQLITE_TRANSIENT_OR_IO_CODE_RE.test(node.code)) return true
     if (/^E(?!RR_)[A-Z0-9_]+$/.test(node.code)) return true
   }
   return typeof node.errno === 'number'
 }
 
-function flatArtifactMatchesSession(rawPathLiteral, sessionId) {
-  if (typeof sessionId !== 'string' || sessionId === '') return false
-  let unescaped
-  try {
-    unescaped = JSON.parse(`"${rawPathLiteral}"`)
-  } catch {
-    unescaped = rawPathLiteral
-  }
-  const base = unescaped.replace(/^.*[/\\]/, '').replace(/\.jsonl(?:\.zstd)?$/, '')
-  return base === sessionId || base === encodeDshSegment(sessionId)
-}
-
 // Distinguishes permanently unreadable/missing persisted session logs for the
 // target `sessionId` from transient, timeout/abort, OS/SQLite I/O, whole-root
-// misconfiguration, or cross-session migration scan failures against DSH
-// 0.2.2-rc.5's `sessionController.page()` error contract.
+// misconfiguration (encoding mismatch / flat-file layout), or cross-session
+// migration scan failures against DSH 0.2.2-rc.5's `sessionController.page()` contract.
 export function isUnreadableHistoryPartError(error, signal, sessionId) {
   if (signal?.aborted === true) return false
   if (error === undefined || error === null || typeof error !== 'object') return false
@@ -180,34 +161,30 @@ export function isUnreadableHistoryPartError(error, signal, sessionId) {
   }
 
   // 2. Reject whole-root misconfiguration or cross-session corpus-scan failures
-  //    (for example, DSH rc.5 v3->v4 migration failing because an unrelated sibling
-  //    v4 session has a retired policy header or duplicate session id).
-  let isHistoricalGenerationCorruption = false
+  //    (e.g. flat-file root layout, compression mismatch, foreign duplicate id, or
+  //    DSH rc.5 v3->v4 migration failing in `listArtifacts()` on an unrelated sibling).
   for (const node of chain) {
     const msg = String(node.message ?? '')
-    if (ENCODING_MISMATCH_RE.test(msg)) return false
+    if (ENCODING_MISMATCH_RE.test(msg) || LEGACY_FLAT_LAYOUT_RE.test(msg)) return false
     const dupMatch = DUPLICATE_SESSION_ID_RE.exec(msg)
     if (dupMatch !== null && typeof sessionId === 'string' && sessionId !== '' && dupMatch[1] !== sessionId) {
       return false
     }
-    const flatMatch = LEGACY_FLAT_LAYOUT_RE.exec(msg)
-    if (flatMatch !== null && !flatArtifactMatchesSession(flatMatch[1], sessionId)) {
+    if (
+      node.name === 'SessionPersistenceCorruptionError'
+      && ANY_RAW_LOG_RE.test(msg)
+      && !V4_RAW_LOG_RE.test(msg)
+      && node.cause !== undefined
+      && node.cause !== null
+      && typeof node.cause === 'object'
+      && node.cause.name === 'Error'
+      && !isCompressionDecodeError(node.cause)
+    ) {
+      // For pre-v4 historical generations, target-session body corruption is wrapped
+      // in `SessionFormatError` by `readDecodedJsonlSource`. A direct plain `Error`
+      // cause under `generationFailure` comes from `listArtifacts()` sibling scanning
+      // (retired policy baseline, header id/cwd mismatch, filename/header version mismatch).
       return false
-    }
-    if (node.name === 'SessionPersistenceCorruptionError' && ANY_RAW_LOG_RE.test(msg) && !V4_RAW_LOG_RE.test(msg)) {
-      isHistoricalGenerationCorruption = true
-    }
-  }
-  if (isHistoricalGenerationCorruption) {
-    // Before v3->v4 migration enumerates sibling headers, DSH rc.5 already validated
-    // the target v3 session's own header via `readGenerationHeader`. A retired-policy
-    // or filename-mismatch plain Error wrapped inside a historical generation
-    // SessionPersistenceCorruptionError therefore originated from an unrelated sibling.
-    for (let i = 1; i < chain.length; i += 1) {
-      const msg = String(chain[i].message ?? '')
-      if (RETIRED_POLICY_BASELINE_RE.test(msg) || GENERATION_VERSION_MISMATCH_RE.test(msg)) {
-        return false
-      }
     }
   }
 
@@ -224,10 +201,6 @@ export function isUnreadableHistoryPartError(error, signal, sessionId) {
         if (PERMANENT_PERSISTENCE_CAUSE_RE.test(causeMsg)) return true
         const dupMatch = DUPLICATE_SESSION_ID_RE.exec(causeMsg)
         if (dupMatch !== null && (typeof sessionId !== 'string' || sessionId === '' || dupMatch[1] === sessionId)) {
-          return true
-        }
-        const flatMatch = LEGACY_FLAT_LAYOUT_RE.exec(causeMsg)
-        if (flatMatch !== null && flatArtifactMatchesSession(flatMatch[1], sessionId)) {
           return true
         }
       }
@@ -612,16 +585,14 @@ export function install(rt) {
       }
       return items
     }
-    const makeTip = (openCounts, { degraded = false } = {}) => ({
+    const makeTip = (openCounts) => ({
       boot,
       sessionId: headPart.sessionId,
       part: index,
-      seq: degraded ? null : currentSeq,
+      seq: currentSeq,
       roomSeq: currentRoomSeq,
       openCounts,
     })
-
-    let headSkipped = false
 
     // Incremental fast path: strictly an optimization (fail-closed to a full page on any doubt).
     // Invariant: every user-visible group row written to the room ledger goes through `say()`
@@ -675,53 +646,42 @@ export function install(rt) {
       } else if (openCompatible && currentSeq > after.seq && prevCallIds.length === 0) {
         const seqGap = currentSeq - after.seq
         if (seqGap <= ROOM_PAGE) {
-          const deltaSignal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
-          let deltaPage
-          try {
-            deltaPage = await ctx.sessionController.page({
-              address: { kind: 'session', sessionId: headPart.sessionId },
-              ...(headThroughSeq !== undefined ? { throughSeq: headThroughSeq } : {}),
-              maxMessages: Math.min(ROOM_PAGE, seqGap + 4),
-            }, deltaSignal)
-          } catch (error) {
-            if (!isUnreadableHistoryPartError(error, deltaSignal, headPart.sessionId)) throw error
-            rt.warn?.('ds-bot: skipping unreadable room delta part %s of %s: %s', headPart.sessionId, room.id, error?.message ?? error)
-            headSkipped = true
-            deltaPage = undefined
-          }
-          if (deltaPage !== undefined) {
-            const rawEvents = deltaPage.records.map(record => rt.projectGroupSessionEvent?.(headPart.sessionId, record.event) ?? record.event)
-            const covered = !deltaPage.hasMore || (rawEvents.length > 0 && rawEvents[0].seq <= after.seq + 1)
-            if (covered) {
-              const newEvents = rawEvents.filter(ev => Number.isInteger(ev?.seq) && ev.seq > after.seq)
-              let minNewRoundFrom = Infinity
-              const { items: deltaItems, open: deltaOpen } = roomItems(newEvents, (range) => {
-                if (Number.isInteger(range?.from) && range.from < minNewRoundFrom) minNewRoundFrom = range.from
-                return rt.groupRows?.(room.id, range.from, range.to, range.anchor) ?? []
-              }, turnAt(headAgent?.session, newEvents), seq => rt.sessionMentionRefs?.(headPart.sessionId, seq))
-              stampPartSession(deltaItems, headPart.sessionId)
-              const splicedCalls = new Set()
-              for (const { callId, at } of deltaOpen.reverse()) {
-                const round = rt.roomProgress.get(callId)
-                if (round === undefined) continue
-                splicedCalls.add(callId)
-                if (Number.isInteger(round.from) && round.from < minNewRoundFrom) minNewRoundFrom = round.from
-                const said = Number.isInteger(round.from) ? rt.groupRows?.(room.id, round.from, undefined, round.anchor) ?? [] : round.replies ?? []
-                const live = stampPartSession(said.map((reply, idx) => replyItem(reply, `${callId}:${idx}`, { live: true })).filter(Boolean), headPart.sessionId)
-                deltaItems.splice(at, 0, ...live)
-              }
-              const roomSeqCovered = currentRoomSeq === after.roomSeq || minNewRoundFrom <= after.roomSeq + 1
-              // If any running round was not opened inside `newEvents`, or a visible `say()` row
-              // landed outside new-round coverage, fall back to a full page.
-              if (roomSeqCovered && running.every(([callId]) => splicedCalls.has(callId))) {
-                return {
-                  roomId: room.id,
-                  items: deltaItems,
-                  incremental: true,
-                  tip: makeTip(nextOpenCounts),
-                  running: running.length > 0,
-                  speaking,
-                }
+          const deltaPage = await ctx.sessionController.page({
+            address: { kind: 'session', sessionId: headPart.sessionId },
+            ...(headThroughSeq !== undefined ? { throughSeq: headThroughSeq } : {}),
+            maxMessages: Math.min(ROOM_PAGE, seqGap + 4),
+          }, AbortSignal.timeout(HISTORY_TIMEOUT_MS))
+          const rawEvents = deltaPage.records.map(record => rt.projectGroupSessionEvent?.(headPart.sessionId, record.event) ?? record.event)
+          const covered = !deltaPage.hasMore || (rawEvents.length > 0 && rawEvents[0].seq <= after.seq + 1)
+          if (covered) {
+            const newEvents = rawEvents.filter(ev => Number.isInteger(ev?.seq) && ev.seq > after.seq)
+            let minNewRoundFrom = Infinity
+            const { items: deltaItems, open: deltaOpen } = roomItems(newEvents, (range) => {
+              if (Number.isInteger(range?.from) && range.from < minNewRoundFrom) minNewRoundFrom = range.from
+              return rt.groupRows?.(room.id, range.from, range.to, range.anchor) ?? []
+            }, turnAt(headAgent?.session, newEvents), seq => rt.sessionMentionRefs?.(headPart.sessionId, seq))
+            stampPartSession(deltaItems, headPart.sessionId)
+            const splicedCalls = new Set()
+            for (const { callId, at } of deltaOpen.reverse()) {
+              const round = rt.roomProgress.get(callId)
+              if (round === undefined) continue
+              splicedCalls.add(callId)
+              if (Number.isInteger(round.from) && round.from < minNewRoundFrom) minNewRoundFrom = round.from
+              const said = Number.isInteger(round.from) ? rt.groupRows?.(room.id, round.from, undefined, round.anchor) ?? [] : round.replies ?? []
+              const live = stampPartSession(said.map((reply, idx) => replyItem(reply, `${callId}:${idx}`, { live: true })).filter(Boolean), headPart.sessionId)
+              deltaItems.splice(at, 0, ...live)
+            }
+            const roomSeqCovered = currentRoomSeq === after.roomSeq || minNewRoundFrom <= after.roomSeq + 1
+            // If any running round was not opened inside `newEvents`, or a visible `say()` row
+            // landed outside new-round coverage, fall back to a full page.
+            if (roomSeqCovered && running.every(([callId]) => splicedCalls.has(callId))) {
+              return {
+                roomId: room.id,
+                items: deltaItems,
+                incremental: true,
+                tip: makeTip(nextOpenCounts),
+                running: running.length > 0,
+                speaking,
               }
             }
           }
@@ -734,15 +694,15 @@ export function install(rt) {
     // is found, or pause with the next cursor so the client can continue loading.
     const deadline = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
     const settledCallIds = new Set()
-    let curIndex = headSkipped ? index - 1 : index
-    let curBeforeSeq = headSkipped ? undefined : (Number.isInteger(cursor?.beforeSeq) ? cursor.beforeSeq : undefined)
+    let curIndex = index
+    let curBeforeSeq = Number.isInteger(cursor?.beforeSeq) ? cursor.beforeSeq : undefined
     let cachedPartIndex = index
     let curAgent = headAgent
     let curLiveThrough = headThroughSeq
     let items = []
     let nextCursor = null
 
-    for (let scanned = headSkipped ? 1 : 0; curIndex >= 0 && scanned < ROOM_EMPTY_SCAN_PAGES; scanned += 1) {
+    for (let scanned = 0; curIndex >= 0 && scanned < ROOM_EMPTY_SCAN_PAGES; scanned += 1) {
       const curPart = parts[curIndex]
       if (curIndex !== cachedPartIndex) {
         cachedPartIndex = curIndex
@@ -766,9 +726,14 @@ export function install(rt) {
             maxMessages: ROOM_PAGE,
           }, deadline)
         } catch (error) {
-          if (!isUnreadableHistoryPartError(error, deadline, curPart.sessionId)) throw error
+          // Never skip the active head part on a latest-page request (`cursor === undefined`):
+          // returning an older part as the latest page would break transcript merge ordering
+          // on desktop clients that already rendered items from the head part. Older parts
+          // (`curIndex < parts.length - 1`) and explicit backward pagination (`cursor !== undefined`)
+          // can safely skip permanently unreadable parts to reach earlier intact history.
+          const canSkipUnreadable = curIndex < parts.length - 1 || cursor !== undefined
+          if (!canSkipUnreadable || !isUnreadableHistoryPartError(error, deadline, curPart.sessionId)) throw error
           rt.warn?.('ds-bot: skipping unreadable room history part %s of %s: %s', curPart.sessionId, room.id, error?.message ?? error)
-          if (curIndex === parts.length - 1) headSkipped = true
           nextCursor = curIndex > 0 ? { part: curIndex - 1 } : null
           if (nextCursor === null) break
           curIndex = nextCursor.part
@@ -827,7 +792,7 @@ export function install(rt) {
 
     return {
       roomId: room.id,
-      ...(cursor === undefined ? { tip: makeTip(collectOpenCounts(running), { degraded: headSkipped }) } : {}),
+      ...(cursor === undefined ? { tip: makeTip(collectOpenCounts(running)) } : {}),
       items,
       cursor: nextCursor,
       running: running.length > 0,
