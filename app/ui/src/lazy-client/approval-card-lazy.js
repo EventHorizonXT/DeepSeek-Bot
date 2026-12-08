@@ -11,18 +11,8 @@ const loadMod = createChunkLoader(
 )
 
 const LazyInlineToolApprovals = createRetryableLazy(loadMod, m => m.InlineToolApprovals)
-const LazyToolApprovalCard = createRetryableLazy(loadMod, m => m.ToolApprovalCard)
-const LazyAppAccessCard = createRetryableLazy(loadMod, m => m.AppAccessCard)
 
 export function InlineToolApprovals(props) {
   if (!Array.isArray(props.approvals) || props.approvals.length === 0) return null
   return h(Suspense, { fallback: null }, h(LazyInlineToolApprovals, props))
-}
-
-export function ToolApprovalCard(props) {
-  return h(Suspense, { fallback: null }, h(LazyToolApprovalCard, props))
-}
-
-export function AppAccessCard(props) {
-  return h(Suspense, { fallback: null }, h(LazyAppAccessCard, props))
 }
