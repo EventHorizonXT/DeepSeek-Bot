@@ -124,9 +124,12 @@ function recordRetention(route, sample) {
 // evidence; stray misses or hits are outvoted rather than trusted. Ties keep the
 // larger threshold, and "never expires" (Infinity) wins every tie, so a prefix is
 // treated as gone only when the evidence clearly says so. Returns Infinity, or a
-// threshold backed by at least two expiries at or above it.
+// threshold backed by at least two expiries at or above it and raised to at least
+// the second-shortest expiry, so one stray short miss cannot pull it down (an
+// overnight expiry only says the prefix is gone within that long gap).
 function retentionThreshold(samples) {
   const expiries = samples.filter(sample => !sample.survived)
+  if (expiries.length < RETENTION_MIN_EXPIRIES) return Infinity
   let best = Infinity
   let bestErrors = expiries.length
   const candidates = [...new Set(expiries.map(sample => sample.gap))].sort((a, b) => b - a)
@@ -142,15 +145,17 @@ function retentionThreshold(samples) {
   }
   if (best === Infinity) return Infinity
   const support = expiries.filter(sample => sample.gap >= best).length
-  return support >= RETENTION_MIN_EXPIRIES ? best : Infinity
+  if (support < RETENTION_MIN_EXPIRIES) return Infinity
+  const shortest = expiries.map(sample => sample.gap).sort((a, b) => a - b)
+  return Math.max(best, shortest[RETENTION_MIN_EXPIRIES - 1])
 }
 
 // True when the route's evidence from the last day says a prefix is gone after
-// `elapsed`.
+// `elapsed`. A sample dated in the future (the clock moved back) does not count.
 function routeDropsPrefixAfter(route, elapsed, now) {
   const samples = retentionByRoute.get(route)
   if (samples === undefined) return false
-  const recent = samples.filter(sample => now - sample.at <= RETENTION_SAMPLE_MAX_AGE_MS)
+  const recent = samples.filter(sample => now - sample.at >= 0 && now - sample.at <= RETENTION_SAMPLE_MAX_AGE_MS)
   return elapsed >= retentionThreshold(recent)
 }
 

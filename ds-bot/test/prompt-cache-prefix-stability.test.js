@@ -860,8 +860,31 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
   ])
   assert.equal(at(shortTtl2, 14.2 + 4), true, 'below the floor a prefix is always warm')
   assert.equal(at(shortTtl2, 14.2 + 5.5), true)
-  assert.equal(at(shortTtl2, 14.2 + 7), false, 'expiries at 6 and 8 minutes put retention at about 6 minutes')
-  assert.equal(at(shortTtl2, 14.2 + 9), false)
+  assert.equal(at(shortTtl2, 14.2 + 7), true, 'only one expiry says the prefix is gone within 7 minutes')
+  assert.equal(at(shortTtl2, 14.2 + 9), false, 'two expiries say it is gone within 8 minutes')
+  // The best-fitting threshold still needs two expiries at or past it: here only
+  // the 20-minute expiry says "gone after 20", against a 15-minute survival.
+  const thin = sessionOf('retention-thin', [
+    answer(0, 100_000),
+    ...wake(10),
+    answer(10.1, 100_400),
+    ...wake(25.1),
+    answer(25.2, 1_000, 100_700),
+    ...wake(45.2),
+    answer(45.3, 102_000),
+  ])
+  assert.equal(at(thin, 45.3 + 25), true, 'one expiry past the threshold is not enough')
+  // One stray short miss plus an ordinary overnight expiry: the overnight one only
+  // says the prefix is gone within 8 hours, so 30 minutes stays warm.
+  const overnight = sessionOf('retention-overnight', [
+    answer(0, 100_000),
+    ...wake(6),
+    answer(6.1, 100_400),
+    ...wake(486.1),
+    answer(486.2, 100_800),
+  ])
+  assert.equal(at(overnight, 486.2 + 30), true, 'a single 6-minute miss must not set the threshold')
+  assert.equal(at(overnight, 486.2 + 481), false)
   // Evidence belongs to its route only.
   assert.equal(at(sessionOf('retention-short-other', [answer(0, 100_000)]), 20), true)
 
@@ -1106,6 +1129,18 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
   ], { id: 'hook-writer' })
   observeCacheRetention(hookWriter)
   assert.equal(at(sessionOf('retention-hook', [answer(30, 120_000)], { id: 'hook-reader' }), 30 + 15), false)
+
+  // Samples dated in the future (the clock moved back since) do not count.
+  const futureWriter = sessionOf('retention-clock', [
+    answer(1_000, 100_000),
+    ...wake(1_009),
+    answer(1_009.1, 100_400),
+    ...wake(1_019.1),
+    answer(1_019.2, 100_800),
+  ], { id: 'future-writer' })
+  observeCacheRetention(futureWriter)
+  assert.equal(at(sessionOf('retention-clock', [answer(30, 120_000)], { id: 'clock-reader' }), 30 + 15), true)
+  assert.equal(at(sessionOf('retention-clock', [answer(1_030, 120_000)], { id: 'clock-reader-later' }), 1_030 + 15), false)
 
   // Evidence older than a day stops counting: the route is warm again until re-measured.
   assert.equal(at(sessionOf('retention-hook', [answer(25 * 60, 120_000)], { id: 'late-reader' }), 25 * 60 + 15), true)
