@@ -4971,3 +4971,136 @@ test('host S12-2: a rollback with no prior credential durably deletes the half-p
   const reconnected = await until(() => s.fake.connects >= 2)
   assert.ok(reconnected, 'the connection reconnects cleanly on the new account after the recovered swap')
 })
+
+// R7 P1a: Phase 3 account commit must enforce `requireDurable: true`. If the
+// state.json rename lands (`published: true`) while its directory fsync fails
+// with EIO, im-update MUST reject, MUST NOT roll back the new credentials
+// (which already match the published state.json), and MUST keep polling parked
+// until a retry confirms state.json durability.
+test('host R7 P1: Phase 3 directory-fsync failure keeps credentials and parks polling until retry proves durable', { skip: skipOnWindows }, async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  await pairedHost(s)
+  const conn = Object.values(s.rt.state.im.connections)[0]
+  const one = s.rt.state.im.connections[conn.id]
+  const secretName = one.secrets.token
+
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('dsb-imdur-probe-')
+  const spy = await spyFs(cleanup, probe)
+
+  // Fail every directory fsync of s.home AFTER Phase 2's secrets.json rename
+  // has landed — so Phase 1 and Phase 2 succeed durably, and Phase 3's
+  // state.json directory fsync hits EIO (`published: true`).
+  const isRename = (e, suffix) => (e.op === 'rename' || e.op === 'renameSync') && typeof e.dst === 'string' && e.dst.endsWith(suffix)
+  let failStateDirSync = false
+  let failCount = 0
+  spy.setOnDirSync(async (path) => {
+    if (path !== s.home) return
+    if (!failStateDirSync) {
+      const secretsIdx = spy.events.findLastIndex(e => isRename(e, 'secrets.json'))
+      const stateAfterSecrets = secretsIdx !== -1 && spy.events.slice(secretsIdx).some(e => isRename(e, 'state.json'))
+      if (stateAfterSecrets) failStateDirSync = true
+    }
+    if (failStateDirSync) {
+      failCount += 1
+      throw EIO()
+    }
+  })
+
+  const realCheck = s.fake.check
+  s.fake.check = async () => ({ account: { id: 'bot2', name: '@otherbot' } })
+  s.fake.accountFor = fields => (fields?.token === 'tok-other' ? { id: 'bot2', name: '@otherbot' } : { id: 'bot1', name: '@fakebot' })
+  await assert.rejects(
+    s.rt.imEndpoint('im-update', { id: conn.id, fields: { token: 'tok-other' } }),
+    error => error?.code === 'EDURABILITY' && error?.published === true,
+    'Phase 3 directory-fsync failure must reject im-update with published:true',
+  )
+  assert.ok(failCount >= 1, 'Phase 3 directory-fsync EIO must have fired')
+  assert.equal(s.rt.secretValue(secretName), 'tok-other', 'credentials MUST NOT roll back once Phase 3 published state.json')
+  assert.equal(one.account?.id, 'bot2', 'committed account stays in memory')
+  assert.equal(one.pendingCursorReset, true, 'pendingCursorReset stays set')
+  assert.equal(one.pendingAccountSwap?.account, 'bot2', 'matching swap intent stays set')
+  assert.equal(s.fake.connects, 1, 'polling must stay parked while durability is unproven')
+
+  // Retrying while EIO persists still refuses to start polling.
+  await s.rt.imEndpoint('im-retry', { id: conn.id })
+  assert.equal(s.fake.connects, 1, 'im-retry must keep polling parked while state.json dir fsync still fails')
+
+  // Once EIO clears, im-retry completes the durable save and resumes polling.
+  failStateDirSync = false
+  spy.setOnDirSync(null)
+  await s.rt.imEndpoint('im-retry', { id: conn.id })
+  s.fake.check = realCheck
+  assert.equal(one.pendingCursorReset, undefined, 'markers clear once state.json durability is proven')
+  assert.equal(one.pendingAccountSwap, undefined)
+  const reconnected = await until(() => s.fake.connects >= 2)
+  assert.ok(reconnected, 'polling resumes only after state.json directory fsync succeeds')
+})
+
+// R7 P1b: Phase 4 completion save (clearing pendingCursorReset/pendingAccountSwap)
+// must enforce `requireDurable: true`. If Phase 4 renames state.json (`published: true`)
+// while its directory fsync fails with EIO, im-update MUST reject and keep polling
+// parked (even though commit() cleared the markers in memory) until a retry
+// proves state.json durable.
+test('host R7 P1: Phase 4 completion directory-fsync failure parks polling until retry proves durable', { skip: skipOnWindows }, async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  await pairedHost(s)
+  const conn = Object.values(s.rt.state.im.connections)[0]
+  const one = s.rt.state.im.connections[conn.id]
+
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('dsb-imdur-probe-')
+  const spy = await spyFs(cleanup, probe)
+
+  // Fail every directory fsync of s.home AFTER clearSwapCursor's runtime file
+  // rename (`im/<id>.json`) — i.e., Phase 4's completion save.
+  const isRename = (e, suffix) => (e.op === 'rename' || e.op === 'renameSync') && typeof e.dst === 'string' && e.dst.endsWith(suffix)
+  let failPhase4DirSync = false
+  let failCount = 0
+  spy.setOnDirSync(async (path) => {
+    if (path !== s.home) return
+    if (!failPhase4DirSync) {
+      const runtimeResetIdx = spy.events.findLastIndex(e => isRename(e, `${conn.id}.json`))
+      const secretsIdx = spy.events.findLastIndex(e => isRename(e, 'secrets.json'))
+      if (secretsIdx !== -1 && runtimeResetIdx > secretsIdx) {
+        const stateAfterReset = spy.events.slice(runtimeResetIdx).some(e => isRename(e, 'state.json'))
+        if (stateAfterReset) failPhase4DirSync = true
+      }
+    }
+    if (failPhase4DirSync) {
+      failCount += 1
+      throw EIO()
+    }
+  })
+
+  const realCheck = s.fake.check
+  s.fake.check = async () => ({ account: { id: 'bot2', name: '@otherbot' } })
+  s.fake.accountFor = fields => (fields?.token === 'tok-other' ? { id: 'bot2', name: '@otherbot' } : { id: 'bot1', name: '@fakebot' })
+  await assert.rejects(
+    s.rt.imEndpoint('im-update', { id: conn.id, fields: { token: 'tok-other' } }),
+    error => error?.code === 'EDURABILITY' && error?.published === true,
+    'Phase 4 directory-fsync failure must reject im-update with published:true',
+  )
+  assert.ok(failCount >= 1, 'Phase 4 directory-fsync EIO must have fired')
+  assert.equal(s.fake.connects, 1, 'polling must stay parked while Phase 4 completion durability is unproven')
+
+  // While EIO persists, neither im-retry nor re-submitting im-update may start polling.
+  await s.rt.imEndpoint('im-retry', { id: conn.id })
+  assert.equal(s.fake.connects, 1, 'im-retry must keep polling parked while EIO persists')
+  await assert.rejects(
+    s.rt.imEndpoint('im-update', { id: conn.id, fields: { token: 'tok-other' } }),
+    error => error?.code === 'EDURABILITY',
+    'retrying im-update while EIO persists must still reject',
+  )
+  assert.equal(s.fake.connects, 1, 'failed im-update retry must not lift the durability fence')
+
+  // Once EIO clears, im-retry proves state.json durable and resumes polling.
+  failPhase4DirSync = false
+  spy.setOnDirSync(null)
+  await s.rt.imEndpoint('im-retry', { id: conn.id })
+  s.fake.check = realCheck
+  const reconnected = await until(() => s.fake.connects >= 2)
+  assert.ok(reconnected, 'polling resumes cleanly once Phase 4 durability is proven on retry')
+})

@@ -1281,43 +1281,58 @@ test('handoffs.js: trailing slash on rt.home normalizes before chain traversal',
   assert.equal(fsynced.includes(outer), false, 'trailing slash must not walk past home to outer')
 })
 
-// R6 P2-2 regression: when POSIX syncDirSync returns false (filesystem reports
+// R6/R7 P2-2 regression: when POSIX syncDirSync returns false (filesystem reports
 // EINVAL/ENOTSUP for directory fsync), both the ancestor-chain flush and the
 // post-rename resultsDir flush must emit warnings instead of passing silently,
-// and the ancestor stays owed for retry.
-test('handoffs.js: POSIX unsupported directory fsync (false) warns and keeps ancestor owed', { skip: skipOnWindows }, async (t) => {
+// and a non-home intermediate ancestor (with no fallback re-queue) must stay
+// owed and flush together with resultsDir once directory fsync recovers.
+test('handoffs.js: POSIX unsupported directory fsync (false) warns and keeps non-home ancestor owed', { skip: skipOnWindows }, async (t) => {
   const cleanup = createCleanup(t)
   const probe = cleanup.dir('ds-bot-csd-probe-')
   const spy = await spyFs(cleanup, probe)
-  const { rt, home, warnings } = handoffsRuntime(t, cleanup)
+  const outer = cleanup.dir('ds-bot-csd-einval-')
+  const mid = join(outer, 'mid')
+  const home = join(mid, 'home')
   const resultsDir = join(home, 'handoff-results')
+  const warnings = []
+  const ctx = fakeContext()
+  ctx.logger = { warn: (...args) => warnings.push(args), info() {} }
+  const rt = { ctx, home, state: { bots: {}, rooms: {} }, readOnly: () => undefined, warn: (...args) => warnings.push(args) }
+  installHandoffs(rt)
+  cleanup.dispose(async () => { await ctx.dispose() })
   const body = `result-body-${'r'.repeat(TEXT_KEPT + 128)}`
 
   const EINVAL = () => Object.assign(new Error('invalid argument'), { code: 'EINVAL' })
   let unsupported = true
   spy.setOnSyncOpen((path, flags) => {
-    if (unsupported && flags === 'r' && (path === home || path === resultsDir)) throw EINVAL()
+    if (unsupported && flags === 'r' && (path === mid || path === resultsDir)) throw EINVAL()
   })
 
   assert.equal(rt.keepResultFile('w-einval-1', body), 'w-einval-1.txt')
-  assert.equal(spy.events.some(e => e.op === 'fsyncSync' && e.path === home), false)
+  assert.equal(spy.events.some(e => e.op === 'fsyncSync' && e.path === mid), false)
+  assert.equal(spy.events.some(e => e.op === 'fsyncSync' && e.path === resultsDir), false)
   assert.ok(
-    warnings.some(args => args.map(String).join(' ').includes(home) && args.map(String).join(' ').includes('unsupported')),
-    'ancestor chain returning false on POSIX must warn explicitly',
+    warnings.some(args => args.map(String).join(' ').includes(mid) && args.map(String).join(' ').includes('unsupported')),
+    'non-home ancestor chain returning false on POSIX must warn explicitly',
   )
   assert.ok(
     warnings.some(args => args.map(String).join(' ').includes('w-einval-1') && args.map(String).join(' ').includes('unsupported')),
     'post-rename resultsDir returning false on POSIX must warn explicitly',
   )
 
-  // Once the filesystem supports directory fsync, home is still owed and gets flushed.
+  // Once the filesystem supports directory fsync, BOTH the non-home ancestor
+  // `mid` (which has no home-only fallback re-queue) and `resultsDir` flush.
   unsupported = false
   spy.setOnSyncOpen(null)
   spy.clear()
   assert.equal(rt.keepResultFile('w-einval-2', body), 'w-einval-2.txt')
   assert.ok(
-    spy.events.some(e => e.op === 'fsyncSync' && e.path === home),
-    'home must remain owed after false return and flush once supported',
+    spy.events.some(e => e.op === 'fsyncSync' && e.path === mid),
+    'non-home ancestor mid must remain owed after false return and flush once supported',
+  )
+  assert.ok(
+    spy.events.some(e => e.op === 'fsyncSync' && e.path === resultsDir),
+    'resultsDir must flush cleanly once supported',
   )
 })
 
