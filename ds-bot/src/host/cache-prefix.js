@@ -1,5 +1,7 @@
 // Prompt-cache prefix reuse markers, warm-cache heuristics, cache-aware pruning
 // and tail calibration, and session-scoped system-prompt pinning.
+import { createHash } from 'node:crypto'
+
 const prefixReusableCompactions = new WeakSet()
 
 // A prefix used within the last 5 minutes counts as warm on every route. Past
@@ -32,6 +34,8 @@ const RETENTION_SAMPLES_MAX = 32
 // Evidence older than this stops counting, so a wrong verdict (or a route whose
 // policy changed) cannot stick: the route falls back to warm and is measured again.
 const RETENTION_SAMPLE_MAX_AGE_MS = 24 * 60 * 60_000
+const SENT_SESSIONS_MAX = 512
+const SENDS_PER_SESSION_MAX = 16
 
 export function markPrefixReusableCompaction(options) {
   if (options !== null && typeof options === 'object') prefixReusableCompactions.add(options)
@@ -102,6 +106,83 @@ export function lastSessionUsage(session) {
 // whether the prefix was still read from cache after that gap.
 const retentionByRoute = new Map()
 const retentionScans = new WeakMap()
+// Per route, when it last reported a cache read above zero. Some adapters (pi-ai)
+// leave the cache-read count out when it is zero, and so does a gateway that never
+// reports cache use: a miss without the count is evidence only on a route that is
+// known to report it.
+const cacheReadsByRoute = new Map()
+
+// Send-time proof that a request repeated its predecessor's prefix. Hooks rewrite
+// requests in `llm/stream` (image readings, tool filters, vault masks) without
+// writing Session events, so the log alone cannot show a prefix was unchanged.
+// The last `llm/stream` listener notes each Session request as it is sent; a miss
+// counts as an expiry only when its request began with exactly the request that
+// produced the previous answer. Kept in memory only: after a restart, misses are
+// not evidence until requests are seen again (survivals still are).
+const sentBySession = new Map()
+
+// Digests of the model-facing request (route, system, tools, then each message's
+// role, content and tool-call link): entry i covers the first i messages.
+function promptPrints(options) {
+  const hash = createHash('sha256')
+  hash.update(JSON.stringify([options.provider ?? null, options.model ?? null, options.system ?? null, options.tools ?? null, options.toolHistory ?? null]))
+  const messages = Array.isArray(options.messages) ? options.messages : []
+  const prints = [hash.copy().digest('base64').slice(0, 16)]
+  for (const message of messages) {
+    hash.update(JSON.stringify([message?.role ?? null, message?.content ?? null, message?.toolCallId ?? null, message?.isError ?? null]))
+    prints.push(hash.copy().digest('base64').slice(0, 16))
+  }
+  return prints
+}
+
+// Notes one request of a Session as it goes to the provider (called by the last
+// `llm/stream` listener, after every rewrite).
+export function noteSentRequest(sessionId, options, { now = Date.now() } = {}) {
+  if (typeof sessionId !== 'string' || sessionId === '' || options === null || typeof options !== 'object') return
+  try {
+    const prints = promptPrints(options)
+    let entry = sentBySession.get(sessionId)
+    if (entry === undefined) {
+      if (sentBySession.size >= SENT_SESSIONS_MAX) sentBySession.delete(sentBySession.keys().next().value)
+      entry = { answered: undefined, sends: [] }
+      sentBySession.set(sessionId, entry)
+    }
+    entry.sends.push({ time: now, prints })
+    if (entry.sends.length > SENDS_PER_SESSION_MAX) entry.sends.splice(0, entry.sends.length - SENDS_PER_SESSION_MAX)
+  } catch {
+    // A request that cannot be fingerprinted just yields no expiry evidence.
+  }
+}
+
+// Whether the request that produced an answer began with exactly the request that
+// produced the previous answer. The answer's request is the last one sent before
+// it (a failed request in between breaks the pair in the log anyway). Sends up to
+// the answer are dropped, and its request becomes the next baseline (none when the
+// answer has no noted send, e.g. a log read again after a restart).
+function takeSend(sessionId, answerTime) {
+  const entry = typeof sessionId === 'string' ? sentBySession.get(sessionId) : undefined
+  if (entry === undefined || !Number.isFinite(answerTime)) return undefined
+  let found
+  const later = []
+  for (const send of entry.sends) {
+    if (send.time > answerTime) later.push(send)
+    else if (found === undefined || send.time >= found.time) found = send
+  }
+  const baseline = entry.answered
+  entry.sends = later
+  entry.answered = found === undefined ? undefined : { length: found.prints.length - 1, digest: found.prints.at(-1) }
+  if (found === undefined) return undefined
+  return { unchanged: baseline !== undefined && found.prints[baseline.length] === baseline.digest }
+}
+
+function noteCacheReads(route, time) {
+  if (!cacheReadsByRoute.has(route) && cacheReadsByRoute.size >= RETENTION_ROUTES_MAX) {
+    cacheReadsByRoute.delete(cacheReadsByRoute.keys().next().value)
+  }
+  cacheReadsByRoute.set(route, Math.max(cacheReadsByRoute.get(route) ?? -Infinity, time))
+}
+
+const isRecent = (time, now) => now - time >= 0 && now - time <= RETENTION_SAMPLE_MAX_AGE_MS
 
 function recordRetention(route, sample) {
   let samples = retentionByRoute.get(route)
@@ -151,11 +232,14 @@ function retentionThreshold(samples) {
 }
 
 // True when the route's evidence from the last day says a prefix is gone after
-// `elapsed`. A sample dated in the future (the clock moved back) does not count.
+// `elapsed`. A sample dated in the future (the clock moved back) does not count,
+// nor does a miss without a cache-read count on a route not known to report one.
 function routeDropsPrefixAfter(route, elapsed, now) {
   const samples = retentionByRoute.get(route)
   if (samples === undefined) return false
-  const recent = samples.filter(sample => now - sample.at >= 0 && now - sample.at <= RETENTION_SAMPLE_MAX_AGE_MS)
+  const reads = cacheReadsByRoute.get(route)
+  const reportsReads = reads !== undefined && isRecent(reads, now)
+  const recent = samples.filter(sample => isRecent(sample.at, now) && (sample.survived || sample.reported || reportsReads))
   return elapsed >= retentionThreshold(recent)
 }
 
@@ -217,8 +301,9 @@ function changesPrefix(event) {
 // A retried, failed, or interrupted request, or a fork, breaks the chain: the
 // request that failed may have refreshed the cache, an interrupted answer's usage
 // may be partial, and a fork runs under its own cache key. A pair can only show an
-// expiry when nothing between them changed the prefix. The thresholds are the
-// module defaults, so every caller feeds the same shared evidence.
+// expiry when nothing in the log between them changed the prefix and the later
+// request was seen going out with the earlier one's exact prefix (noteSentRequest).
+// The thresholds are the module defaults, so every caller feeds the same evidence.
 function ingestRetention(session) {
   if (typeof session?.eventAt !== 'function' || !Number.isInteger(session.seq)) return
   const baseSeq = Number.isInteger(session.baseSeq) && session.baseSeq >= 0 ? session.baseSeq : 0
@@ -239,6 +324,10 @@ function ingestRetention(session) {
         const usage = event.data?.interrupted === true ? undefined : promptUsageOf(event)
         const route = routeOf(event)
         const prev = state.prev
+        const send = takeSend(session.id, event.time)
+        if (usage !== undefined && route !== undefined && usage.cacheReadTokens > 0 && Number.isFinite(event.time)) {
+          noteCacheReads(route, event.time)
+        }
         if (
           usage !== undefined
           && route !== undefined
@@ -251,8 +340,9 @@ function ingestRetention(session) {
             const at = Number.isFinite(event.time) ? event.time : state.stepStart
             if (usage.cacheReadTokens >= prev.promptTokens * RETENTION_SURVIVED_RATIO) {
               recordRetention(route, { at, gap, survived: true })
-            } else if (!state.changed && usage.cacheReadTokens < prev.promptTokens * RETENTION_EXPIRED_RATIO) {
-              recordRetention(route, { at, gap, survived: false })
+            } else if (!state.changed && send?.unchanged === true && usage.cacheReadTokens < prev.promptTokens * RETENTION_EXPIRED_RATIO) {
+              const reported = Number.isFinite(event.data?.usage?.cacheReadTokens)
+              recordRetention(route, { at, gap, survived: false, reported })
             }
           }
         }
@@ -330,8 +420,8 @@ export function isSessionPrefixWarm(session, {
   if (latest === undefined || latest.time === undefined) return false
   if (latest.promptTokens < minPromptTokens) return false
   const elapsed = now - latest.time
-  if (elapsed < 0) return false
   if (latest.route !== undefined) observeCacheRetention(session)
+  // An answer dated in the future means the clock moved back since: it is recent.
   if (elapsed < warmWindowMs) return true
   if (latest.route === undefined) return true
   return !routeDropsPrefixAfter(latest.route, elapsed, now)

@@ -20,6 +20,7 @@ import {
   isPrefixReusableCompaction,
   isSessionPrefixWarm,
   markPrefixReusableCompaction,
+  noteSentRequest,
   observeCacheRetention,
   shouldPruneForCache,
 } from '../src/host/cache-prefix.js'
@@ -722,24 +723,32 @@ test('createSystemPromptPinner keeps node-0 byte-identical across mid-session pl
 })
 
 // Teaches the retention evidence that `provider` drops an unchanged prefix after
-// `expiredGapMs`, the way real Session logs show it.
+// `expiredGapMs`, the way real Session logs show it: each request is seen going out
+// with the previous one's exact prefix, and the miss is reported as a zero read.
 // The evidence ends an hour before `now`, inside the one-day evidence window.
 function seedExpiredRoute(provider, expiredGapMs, { now = Date.now(), model = 'm' } = {}) {
   const t0 = now - 2 * expiredGapMs - 60 * 60_000
+  const id = `seed-${provider}`
   const source = { provider, model }
   const events = []
+  const messages = []
   let time = t0
   let input = 100_000
-  events.push({ type: 'assistant/message', time, data: { message: { source }, usage: { inputTokens: input } } })
+  const answer = () => {
+    messages.push({ role: 'user', content: [{ type: 'text', text: `request ${messages.length}` }] })
+    noteSentRequest(id, { provider, model, messages: [...messages] }, { now: time })
+    events.push({ type: 'assistant/message', time, data: { message: { source }, usage: { inputTokens: input, cacheReadTokens: 0 } } })
+  }
+  answer()
   // Two clean expiries at this gap: the evidence a route needs before it counts as cold.
   for (let round = 0; round < 2; round += 1) {
     time += expiredGapMs
     events.push({ type: 'user/message', time, data: {} }, { type: 'step/start', time, data: {} })
     time += 5_000
     input += 500
-    events.push({ type: 'assistant/message', time, data: { message: { source }, usage: { inputTokens: input } } })
+    answer()
   }
-  const session = { id: `seed-${provider}`, seq: events.length, eventAt: seq => events[seq] && { seq, ...events[seq] } }
+  const session = { id, seq: events.length, eventAt: seq => events[seq] && { seq, ...events[seq] } }
   observeCacheRetention(session)
 }
 
@@ -816,6 +825,10 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
   const t0 = 1_650_000_000_000
   // Builds a Session log from [type, minutesAfterT0, data] rows; assistant rows carry
   // their route on the message source like DSH does.
+  // Each answer's request is noted as sent, as the last `llm/stream` listener does:
+  // by default it repeats the previous request and appends one message; `sent:
+  // 'rewritten'` changes its first message (a hook rewrote history), and `sent:
+  // 'unseen'` notes nothing.
   const sessionOf = (provider, rows, { id = provider, model = 'm' } = {}) => {
     const source = { provider, model }
     const events = rows.map(([type, minutes, data = {}], seq) => ({
@@ -825,9 +838,19 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
       data: type === 'assistant/message' && data.message === undefined ? { message: { source }, ...data } : data,
       ...(data.surfaceOp ? { surfaceOp: data.surfaceOp } : {}),
     }))
+    const messages = []
+    for (const event of events) {
+      if (event.type !== 'assistant/message') continue
+      messages.push({ role: 'user', content: [{ type: 'text', text: `request ${messages.length}` }] })
+      if (event.data.sent === 'unseen') continue
+      const sent = event.data.sent === 'rewritten'
+        ? [{ role: 'user', content: [{ type: 'text', text: 'request 0, read again' }] }, ...messages.slice(1)]
+        : [...messages]
+      noteSentRequest(id, { provider, model, messages: sent }, { now: event.time })
+    }
     return { id, seq: events.length, eventAt: seq => events[seq] }
   }
-  const answer = (minutes, inputTokens, cacheReadTokens = 0) => ['assistant/message', minutes, { usage: { inputTokens, cacheReadTokens } }]
+  const answer = (minutes, inputTokens, cacheReadTokens = 0, sent) => ['assistant/message', minutes, { usage: { inputTokens, cacheReadTokens }, ...(sent ? { sent } : {}) }]
   // A wakeup the way DSH logs it: the input, the turn, then the step whose request follows.
   const wake = minutes => [['user/message', minutes], ['turn/start', minutes], ['step/start', minutes]]
   const at = (session, minutes) => isSessionPrefixWarm(session, { now: t0 + Math.round(minutes * MIN) })
@@ -1130,6 +1153,16 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
   observeCacheRetention(hookWriter)
   assert.equal(at(sessionOf('retention-hook', [answer(30, 120_000)], { id: 'hook-reader' }), 30 + 15), false)
 
+  // pi-ai leaves a zero cache read out, and so does a gateway that never reports
+  // cache use: such misses count only on a route seen reporting cache reads.
+  const silent = (minutes, inputTokens) => ['assistant/message', minutes, { usage: { inputTokens } }]
+  const silentRows = [silent(0, 100_000), ...wake(6), silent(6.1, 100_400), ...wake(13.1), silent(13.2, 100_800)]
+  assert.equal(at(sessionOf('retention-unreported', silentRows), 13.2 + 10), true, 'no cache-read count is not a miss')
+  const reporting = sessionOf('retention-reporting', [...silentRows, ...wake(13.5), answer(13.6, 1_000, 100_800)])
+  assert.equal(at(reporting, 13.6 + 10), false, 'the route reports cache reads, so a missing count is a zero')
+  // An answer dated in the future means the clock moved back: it is recent.
+  assert.equal(at(sessionOf('retention-clock-back', [answer(10, 120_000)]), 9), true)
+
   // Samples dated in the future (the clock moved back since) do not count.
   const futureWriter = sessionOf('retention-clock', [
     answer(1_000, 100_000),
@@ -1155,6 +1188,10 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
     time: t0 + Math.round(minutes * MIN),
     data: type === 'assistant/message' ? { message: { source: { provider: 'retention-long-log', model: 'm' } }, ...data } : data,
   }]))
+  for (const [seq, event] of recent) {
+    if (event.type !== 'assistant/message') continue
+    noteSentRequest('long-log', { provider: 'retention-long-log', model: 'm', messages: Array.from({ length: seq - 2_589 }, (_, index) => ({ role: 'user', content: [{ type: 'text', text: `request ${index}` }] })) }, { now: event.time })
+  }
   const longLog = {
     id: 'long-log',
     seq: 2_600,
@@ -1202,31 +1239,58 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
       return { seq, type, time: t0 + Math.round(minutes * MIN), data: type === 'assistant/message' ? { message: { source }, ...data } : data }
     },
   }
+  const request = count => ({ provider: 'retention-growing', model: 'm', messages: Array.from({ length: count }, (_, index) => ({ role: 'user', content: [{ type: 'text', text: `request ${index}` }] })) })
+  noteSentRequest('growing', request(1), { now: t0 })
   assert.equal(at(live, 20), true)
   growing.push(...wake(20), answer(20.1, 100_300), ...wake(45.1), answer(45.2, 100_600))
+  noteSentRequest('growing', request(2), { now: t0 + 20.1 * MIN })
+  noteSentRequest('growing', request(3), { now: t0 + 45.2 * MIN })
   assert.equal(at(live, 45.2 + 30), false)
 })
 
-test('the parts plugin feeds every written answer into the shared prefix-retention evidence', () => {
+test('requests seen by the last llm/stream listener and answers seen by the parts hook teach every Session on the route, unless a hook rewrote history', (t) => {
   const MIN = 60_000
-  const now = Date.now()
-  const t0 = now - 60 * MIN
-  const source = { provider: 'retention-parts-hook', model: 'm' }
-  const answer = (minutes, inputTokens) => ({ type: 'assistant/message', time: t0 + minutes * MIN, data: { message: { source }, usage: { inputTokens, cacheReadTokens: 0 } } })
-  const stepStart = minutes => ({ type: 'step/start', time: t0 + minutes * MIN, data: {} })
-  const events = []
-  const writer = { id: 'parts-hook-writer', get seq() { return events.length }, eventAt: seq => events[seq] }
+  const t0 = Date.now() - 60 * MIN
+  t.mock.timers.enable({ apis: ['Date'], now: t0 })
   const ctx = fakeContext()
-  installParts({ ctx, home: '/unused', config: {}, warn: () => {}, state: { bots: {}, rooms: {}, prefs: {}, exchanges: [], capabilities: { items: {} }, switching: {}, questions: {}, views: {} } })
-  const listeners = ctx.listeners.get('session/event') ?? []
-  // DSH pushes each event into the log before it notifies `session/event` observers.
-  for (const event of [answer(0, 100_000), stepStart(9), answer(9.1, 100_400), stepStart(19.1), answer(19.2, 100_800)]) {
-    events.push({ seq: events.length, ...event })
-    for (const listener of listeners) listener(writer, events.at(-1))
+  const home = mkdtempSync(join(tmpdir(), 'dsb-retention-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+  const rt = { ctx, home, config: {}, warn: () => {}, load: async () => {}, save: async () => {}, readOnly: () => undefined, isBotSession: () => false, botOf: () => undefined, roomOf: () => undefined, selfOf: () => undefined, state: { bots: {}, rooms: {}, prefs: {}, exchanges: [], capabilities: { items: {} }, switching: {}, questions: {}, views: {} } }
+  installParts(rt)
+  installUsage(rt)
+  const sent = ctx.listeners.get('llm/stream').at(-1)
+  const written = ctx.listeners.get('session/event') ?? []
+  // One Session on `provider`: each step's request goes out through the last
+  // `llm/stream` listener, then DSH writes the answer (log first, then observers).
+  const run = (id, provider, steps) => {
+    const events = []
+    const session = { id, get seq() { return events.length }, eventAt: seq => events[seq] }
+    const write = (type, data = {}) => {
+      events.push({ seq: events.length, type, time: Date.now(), data })
+      for (const listener of written) listener(session, events.at(-1))
+    }
+    const history = []
+    for (const [minutes, inputTokens, rewrite] of steps) {
+      t.mock.timers.setTime(t0 + minutes * MIN)
+      if (history.length > 0) write('step/start')
+      history.push({ role: 'user', content: [{ type: 'text', text: `request ${history.length}` }] })
+      const messages = rewrite ? [{ role: 'user', content: [{ type: 'text', text: 'request 0, read again' }] }, ...history.slice(1)] : [...history]
+      sent({ provider, model: 'm', sessionId: id, messages }, () => (async function* () {})())
+      t.mock.timers.setTime(t0 + minutes * MIN + 6_000)
+      write('assistant/message', { message: { source: { provider, model: 'm' } }, usage: { inputTokens, cacheReadTokens: 0 } })
+    }
   }
-  // No check ever ran on the writer, yet another Session on the route now goes cold.
-  const reader = { id: 'parts-hook-reader', seq: 1, eventAt: seq => (seq === 0 ? { seq, ...answer(30, 120_000) } : undefined) }
-  assert.equal(isSessionPrefixWarm(reader, { now: t0 + 45 * MIN }), false)
+  const later = provider => ({ id: `${provider}-reader`, seq: 1, eventAt: seq => (seq === 0 ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source: { provider, model: 'm' } }, usage: { inputTokens: 120_000 } } } : undefined) })
+
+  // Two misses after unchanged prefixes: no check ever ran on the writer, yet another
+  // Session on the route now counts as cold.
+  run('hook-writer', 'retention-wired', [[0, 100_000], [9, 100_400], [19.1, 100_800]])
+  assert.equal(isSessionPrefixWarm(later('retention-wired'), { now: t0 + 45 * MIN }), false)
+
+  // The same misses, but the second request's history was rewritten on the way out
+  // (an image reading that changed): that miss is not an expiry.
+  run('hook-rewritten', 'retention-rewritten', [[0, 100_000], [9, 100_400], [19.1, 100_800, true]])
+  assert.equal(isSessionPrefixWarm(later('retention-rewritten'), { now: t0 + 45 * MIN }), true)
 })
 
 test('calibratedRetainTokens keeps the retained tail proportional to the window and scales via usage deltas without overhead distortion', () => {
