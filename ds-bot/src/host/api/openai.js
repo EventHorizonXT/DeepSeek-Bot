@@ -212,6 +212,10 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
         const teardown = () => {
           if (tornDown) return
           tornDown = true
+          if (expiryTimer !== undefined) {
+            clearTimeout(expiryTimer)
+            expiryTimer = undefined
+          }
           offTokenChange?.()
           offTokenChange = undefined
           offSaved?.()
@@ -227,10 +231,6 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
           if (cleaned) return
           cleaned = true
           pacer?.reset()
-          if (expiryTimer !== undefined) {
-            clearTimeout(expiryTimer)
-            expiryTimer = undefined
-          }
           unsub?.()
           unsub = undefined
           sseClients.delete(client)
@@ -288,7 +288,7 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
           expiryTimer = setTimeout(() => {
             expiryTimer = undefined
             if (!authorized()) client.close()
-            else scheduleExpiry()
+            else if (!tornDown) scheduleExpiry()
           }, delayMs)
           expiryTimer.unref?.()
         }

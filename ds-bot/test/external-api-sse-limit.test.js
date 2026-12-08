@@ -998,6 +998,65 @@ test('a token revoked while its terminal frame is queued behind a pipelined resp
   assert.ok(statusLines.length <= 1, 'the revoked stream never sends a second status line')
 })
 
+test('a token that expires naturally while its terminal frame is queued behind a pipelined response never receives the frame', async t => {
+  for (const [label, buildTail, emitTail] of [
+    [
+      'REST',
+      token => `GET /v1/runs/run_tail/events HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${token}\r\nconnection: keep-alive\r\n\r\n`,
+      h => h.emitRunFor('run_tail', { event: 'run.completed', data: { runId: 'run_tail', status: 'completed', output: { text: 'EXPIRED_TERMINAL_SECRET' } } }),
+    ],
+    [
+      'OpenAI',
+      (token) => {
+        const body = JSON.stringify({ model: 'dsbot/bot/b1', stream: true, messages: [{ role: 'user', content: 'go' }] })
+        return `POST /compat/openai/v1/chat/completions HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${token}\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: keep-alive\r\n\r\n${body}`
+      },
+      h => h.emitRunFor('run_live', { event: 'run.completed', data: { runId: 'run_live', status: 'completed', output: { text: 'EXPIRED_TERMINAL_SECRET' } } }),
+    ],
+  ]) {
+    const h = sseHarness(t, { maxSseConnections: 2 })
+    const port = await h.port()
+    // Head uses the non-expiring token; ONLY the queued tail uses the short-lived
+    // token so teardown can only come from the tail's OWN expiryTimer surviving cleanup().
+    const expiring = h.auth.createToken({
+      name: `Expiring-${label}`,
+      scopes: ['read', 'message'],
+      targetScope: 'all_public',
+      expiresAt: Date.now() + 350,
+    })
+
+    const client = connectRawTcp(port)
+    t.after(() => client.socket.destroy())
+    client.socket.write(
+      `GET /v1/runs/run_head/events HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${h.token}\r\nconnection: keep-alive\r\n\r\n`
+      + buildTail(expiring.token),
+    )
+    assert.equal(await waitUntil(() => h.sseClients.size === 2, { timeoutMs: 2_000 }), true, `${label}: both pipelined streams opened`)
+    const tailRes = h.seenRequests[1].res
+
+    // Commit the tail's terminal frame and end() it BEFORE expiry while it is
+    // still unattached behind run_head. cleanup() runs here; expiryTimer must
+    // survive until teardown() so natural expiry still retracts the buffered bytes.
+    emitTail(h)
+    assert.equal(await waitUntil(() => tailRes.writableEnded === true, { timeoutMs: 2_000 }), true, `${label}: queued tail ended before expiry`)
+    assert.equal(tailRes.socket, null, `${label}: queued tail is still unattached behind head`)
+
+    // Wait for natural expiry (no explicit revokeToken call!).
+    assert.equal(
+      await waitUntil(() => client.socket.destroyed === true, { timeoutMs: 2_000 }),
+      true,
+      `${label}: natural expiry destroyed the shared connection before flushing queued bytes`,
+    )
+    assert.equal(await waitUntil(() => h.sseLeases.activeCount() === 0, { timeoutMs: 2_000 }), true, `${label}: both leases released`)
+    assert.equal(await waitUntil(() => h.sseClients.size === 0, { timeoutMs: 2_000 }), true, `${label}: no clients left`)
+    assert.equal(h.runs.liveSubscriptions(), 0, `${label}: no live subscriptions left`)
+
+    await new Promise(resolve => setTimeout(resolve, 150))
+    const wire = client.output()
+    assert.equal(wire.includes('EXPIRED_TERMINAL_SECRET'), false, `${label}: expired client never receives the queued terminal frame`)
+  }
+})
+
 test('a pipelined streaming POST disconnecting before socket attachment releases lease, client, and subscription', async t => {
   for (const [label, path, payload] of [
     ['REST', '/v1/bots/b1/messages', JSON.stringify({ text: 'go', stream: true })],
@@ -1121,6 +1180,7 @@ function realApiHarness(t, { maxSseConnections = 1 } = {}) {
   return {
     rt,
     auth,
+    runs,
     created,
     token: created.token,
     sseLeases,
@@ -1186,6 +1246,58 @@ test('a group streaming POST rejected at the SSE cap releases inline budget and 
   const accepted = await postJson(port, '/v1/groups/g1/messages', h.headers, JSON.stringify({ text: 'go', attachments: [{ uploadId }] }))
   assert.equal(accepted.status, 202, 'the same staged upload works in a later message')
   assert.equal(await waitUntil(() => inFlightBodyBytesNow() === baseline, { timeoutMs: 2_000 }), true, 'the accepted message settles its budget too')
+})
+
+test('startGroupRun releases attachments and acquired run slots on pre-handoff exceptions (text coercion and tracker construction)', async t => {
+  const h = realApiHarness(t, { maxSseConnections: 2 })
+  const port = await h.port()
+  const singleSlot = h.auth.createToken({
+    name: 'SingleSlot',
+    scopes: ['read', 'message'],
+    targetScope: 'all_public',
+    maxConcurrentRuns: 1,
+  })
+  const singleHeaders = { authorization: `Bearer ${singleSlot.token}`, host: 'localhost' }
+
+  const staged = await postJson(port, '/v1/uploads', singleHeaders, JSON.stringify({ name: 'photo.png', data: PNG_BASE64 }))
+  assert.equal(staged.status, 201)
+  const uploadId = staged.body.uploadId
+  const baseline = inFlightBodyBytesNow()
+
+  // Case 1: text coercion throws at startGroupRun entry (before lease/slot acquisition).
+  let releasedInline = 0
+  const principal = (await h.auth.authenticate({ headers: singleHeaders, socket: { remoteAddress: '127.0.0.1' } })).token
+  await assert.rejects(
+    h.runs.startGroupRun({
+      principal,
+      room: h.rt.roomOf('g1'),
+      text: { toString() { throw new Error('boom-text-coercion') } },
+      attachments: [{ release() { releasedInline += 1 } }],
+    }),
+    /boom-text-coercion/,
+  )
+  assert.equal(releasedInline, 1, 'text coercion throw still releases attachments via pre-handoff finally')
+
+  // Case 2: failure AFTER acquireRunSlot (rt.sessionOfRoom throws during tracker
+  // construction) must release BOTH attachments AND the acquired run slot.
+  const realSessionOfRoom = h.rt.sessionOfRoom
+  h.rt.sessionOfRoom = () => { throw new Error('boom-session-of-room') }
+  const failed = await postJson(
+    port,
+    '/v1/groups/g1/messages',
+    singleHeaders,
+    JSON.stringify({ text: 'go', attachments: [{ uploadId }, { name: 'inline.png', data: PNG_BASE64 }] }),
+  )
+  h.rt.sessionOfRoom = realSessionOfRoom
+  assert.equal(failed.status, 500, 'pre-handoff tracker construction error returns 500')
+  assert.equal(inFlightBodyBytesNow(), baseline, 'inline attachment byte budget is fully released on post-slot throw')
+  assert.equal(h.routes.uploadsSnapshot().find(entry => entry.id === uploadId)?.inFlight ?? null, 0, 'staged upload inFlight returns to 0 on post-slot throw')
+
+  // Because the acquired run slot was released too (maxConcurrentRuns: 1), a
+  // follow-up message with the same staged upload succeeds cleanly.
+  const followUp = await postJson(port, '/v1/groups/g1/messages', singleHeaders, JSON.stringify({ text: 'after-recovery', attachments: [{ uploadId }] }))
+  assert.equal(followUp.status, 202, 'acquired run slot was released and upload remains reusable')
+  assert.equal(await waitUntil(() => inFlightBodyBytesNow() === baseline, { timeoutMs: 2_000 }), true)
 })
 
 function sseLeasesHeld(sseLeases) {

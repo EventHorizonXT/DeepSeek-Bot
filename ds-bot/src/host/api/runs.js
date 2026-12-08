@@ -2096,27 +2096,29 @@ export function createRunCoordinator(rt, auth) {
   }
 
   async function startGroupRun({ principal, room, text, mentions = [], attachments = [], idempotencyKey, signal, acquireStreamLease }) {
-    if (!writes()) {
-      releaseAllAttachments(attachments)
-      throw Object.assign(new Error('Host is read-only'), { status: 503, code: 'bot/read-only' })
-    }
-    let cleanText = String(text ?? '').trim()
-    if (cleanText === '' && attachments.length === 0) {
-      releaseAllAttachments(attachments)
-      throw Object.assign(new Error('Message text or attachments required'), { status: 400, code: 'api/invalid' })
-    }
-    // Same SSE lease discipline as startBotRun: after the side-effect-free
-    // validations, before idempotency, slots, and dispatch. Until the tracker
-    // exists, NOTHING owns the attachments yet — ownership transfers to
-    // tracker.releaseAttachments only at tracker creation — so EVERY failure
-    // exit of this whole preparation region releases them: the key format
-    // rejection, the SSE lease acquisition rejecting with 429, the mentions
-    // resolution, the idempotency conflict, and the run-slot rejection alike.
-    // Without this umbrella a 429 at full SSE capacity would leak the inline
-    // byte budget and every staged upload's in-flight reference.
+    // Until the tracker is persisted and registered, NOTHING owns the
+    // attachments or the acquired run slot yet. A single `finally` umbrella
+    // covers the ENTIRE pre-handoff region — read-only checks, text coercion,
+    // key format validation, SSE lease acquisition, mentions resolution,
+    // idempotency lookup/replay, run-slot acquisition, tracker construction,
+    // and SQLite persistence — so any early return or thrown error releases
+    // both the attachments and any acquired run slot idempotently.
+    let handedOff = false
+    let slot = null
+    let cleanText
     let idemRecord
-    let slot
+    let roomSid
+    let record
+    let launching = false
+    let tracker
     try {
+      if (!writes()) {
+        throw Object.assign(new Error('Host is read-only'), { status: 503, code: 'bot/read-only' })
+      }
+      cleanText = String(text ?? '').trim()
+      if (cleanText === '' && attachments.length === 0) {
+        throw Object.assign(new Error('Message text or attachments required'), { status: 400, code: 'api/invalid' })
+      }
       assertValidIdempotencyKey(idempotencyKey)
       if (typeof acquireStreamLease === 'function') acquireStreamLease()
       // Prepend explicit @mentions if the caller passed `mentions` not already in the body.
@@ -2138,87 +2140,86 @@ export function createRunCoordinator(rt, auth) {
         idempotencyKey,
         payload: { targetKind: 'group', targetId: room.id, text: cleanText, mentions, attachments: attachments.map(a => a.fingerprint ?? a.id ?? a.name) },
       })
-    } catch (error) {
-      releaseAllAttachments(attachments)
-      throw error
-    }
-    if (idemRecord.replay !== undefined) {
-      for (const attachment of attachments) attachment.markConsumed?.()
-      releaseAllAttachments(attachments)
-      return { run: idemRecord.replay, replayed: true }
-    }
+      if (idemRecord.replay !== undefined) {
+        for (const attachment of attachments) attachment.markConsumed?.()
+        return { run: idemRecord.replay, replayed: true }
+      }
 
-    slot = auth.acquireRunSlot(principal)
-    if (!slot.ok) {
-      releaseAllAttachments(attachments)
-      throw Object.assign(new Error(slot.message), { status: slot.status, code: slot.code, details: slot.details })
-    }
+      const acquiredSlot = auth.acquireRunSlot(principal)
+      if (!acquiredSlot.ok) {
+        throw Object.assign(new Error(acquiredSlot.message), { status: acquiredSlot.status, code: acquiredSlot.code, details: acquiredSlot.details })
+      }
+      slot = acquiredSlot
 
-    const runId = newRunId()
-    const requestId = `api:${principal.keyId}:${runId}`
-    const now = Date.now()
-    const roomSid = rt.sessionOfRoom(room)
-    const record = {
-      runId,
-      requestId,
-      tokenId: principal.keyId,
-      tokenName: principal.name,
-      target: { kind: 'group', id: room.id, name: room.name },
-      mode: 'chat',
-      status: 'queued',
-      createdAtMs: now,
-      startedAtMs: null,
-      finishedAtMs: null,
-      sessionId: roomSid ?? room.id,
-      partId: roomSid ?? room.id,
-      taskId: null,
-      output: { text: '', truncated: false, fullFileRef: null, messages: [], deliverables: [] },
-      pendingAction: null,
-      usage: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, calls: 0 },
-      error: null,
-    }
-    let launching = false
-    const tracker = {
-      run: record,
-      requestId,
-      sessions: new Set([roomSid ?? room.id]),
-      dispatched: false,
-      events: [],
-      eventSeq: 0,
-      listeners: new Set(),
-      waiters: [],
-      settleCheckQueued: false,
-      lastRoomSeq: Number(room.seq ?? 0),
-      roomHeardActivity: false,
-      releaseSlot: slot.release,
-      releaseAttachments: () => releaseAllAttachments(attachments),
-      uploadAbort: new AbortController(),
-      tryLaunch: null,
-      requestSignal: signal,
-    }
-    active.set(runId, tracker)
-    byRequestId.set(requestId, runId)
-    if (idemRecord.key !== undefined) {
-      inflightIdem.set(idemRecord.key, { fingerprint: idemRecord.fingerprint, record })
-    }
+      const runId = newRunId()
+      const requestId = `api:${principal.keyId}:${runId}`
+      const now = Date.now()
+      roomSid = rt.sessionOfRoom(room)
+      record = {
+        runId,
+        requestId,
+        tokenId: principal.keyId,
+        tokenName: principal.name,
+        target: { kind: 'group', id: room.id, name: room.name },
+        mode: 'chat',
+        status: 'queued',
+        createdAtMs: now,
+        startedAtMs: null,
+        finishedAtMs: null,
+        sessionId: roomSid ?? room.id,
+        partId: roomSid ?? room.id,
+        taskId: null,
+        output: { text: '', truncated: false, fullFileRef: null, messages: [], deliverables: [] },
+        pendingAction: null,
+        usage: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, calls: 0 },
+        error: null,
+      }
+      tracker = {
+        run: record,
+        requestId,
+        sessions: new Set([roomSid ?? room.id]),
+        dispatched: false,
+        events: [],
+        eventSeq: 0,
+        listeners: new Set(),
+        waiters: [],
+        settleCheckQueued: false,
+        lastRoomSeq: Number(room.seq ?? 0),
+        roomHeardActivity: false,
+        releaseSlot: slot.release,
+        releaseAttachments: () => releaseAllAttachments(attachments),
+        uploadAbort: new AbortController(),
+        tryLaunch: null,
+        requestSignal: signal,
+      }
+      active.set(runId, tracker)
+      byRequestId.set(requestId, runId)
+      if (idemRecord.key !== undefined) {
+        inflightIdem.set(idemRecord.key, { fingerprint: idemRecord.fingerprint, record })
+      }
 
-    // Persist group API work + Idempotency-Key in SQLite BEFORE launching into the room.
-    try {
-      persistCreateWork(record, {
-        idempotencyKey: idemRecord.key ?? null,
-        idempotencyFingerprint: idemRecord.fingerprint,
-        inputText: cleanText,
-        attachmentCount: attachments.length,
-      })
-    } catch (error) {
-      if (idemRecord.key !== undefined) inflightIdem.delete(idemRecord.key)
-      byRequestId.delete(requestId)
-      active.delete(runId)
-      tracker.releaseAttachments?.()
-      tracker.releaseAttachments = null
-      tracker.releaseSlot?.()
-      tracker.releaseSlot = null
-      throw error
+      // Persist group API work + Idempotency-Key in SQLite BEFORE launching into the room.
+      try {
+        persistCreateWork(record, {
+          idempotencyKey: idemRecord.key ?? null,
+          idempotencyFingerprint: idemRecord.fingerprint,
+          inputText: cleanText,
+          attachmentCount: attachments.length,
+        })
+      } catch (error) {
+        if (idemRecord.key !== undefined) inflightIdem.delete(idemRecord.key)
+        byRequestId.delete(requestId)
+        active.delete(runId)
+        tracker.releaseAttachments = null
+        tracker.releaseSlot = null
+        throw error
+      }
+      handedOff = true
+    } finally {
+      if (!handedOff) {
+        releaseAllAttachments(attachments)
+        slot?.release?.()
+      }
     }
 
     const launch = async () => {

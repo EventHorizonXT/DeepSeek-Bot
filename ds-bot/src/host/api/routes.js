@@ -1649,6 +1649,10 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
     const teardown = () => {
       if (tornDown) return
       tornDown = true
+      if (expiryTimer !== undefined) {
+        clearTimeout(expiryTimer)
+        expiryTimer = undefined
+      }
       offTokenChange?.()
       offTokenChange = undefined
       offSaved?.()
@@ -1666,18 +1670,15 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
       cleaned = true
       pacer?.reset()
       clearInterval(keepalive)
-      if (expiryTimer !== undefined) {
-        clearTimeout(expiryTimer)
-        expiryTimer = undefined
-      }
       sseClients.delete(client)
       for (const close of closers) {
         try { close() } catch { /* one failing closer must not leak the rest */ }
       }
       closers.clear()
-      // When the response is already gone the revocation window is closed for
-      // good, so the lifecycle listeners detach immediately instead of waiting
-      // for a finish/close/lease-release that can never come again.
+      // When the response is already gone the revocation and expiry window is
+      // closed for good, so the lifecycle listeners and expiry timer detach
+      // immediately instead of waiting for a finish/close/lease-release that
+      // can never come again.
       if (res.writableFinished === true || res.destroyed === true || res.closed === true) teardown()
     }
     // Every closing path of this stream — normal completion, replay
@@ -1740,7 +1741,7 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
       expiryTimer = setTimeout(() => {
         expiryTimer = undefined
         if (!authorized()) client.close()
-        else scheduleExpiry()
+        else if (!tornDown) scheduleExpiry()
       }, delayMs)
       expiryTimer.unref?.()
     }
