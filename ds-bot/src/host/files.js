@@ -199,6 +199,40 @@ export function syncDirSync(dirPath) {
   return true
 }
 
+/**
+ * The durability-barrier counterpart of `syncDirSync`, exactly as `syncDirRequired`
+ * is to `syncDir`, for the synchronous small-file writers whose ordering guarantee
+ * is load-bearing (a phone revocation must be proven durable before the debt of an
+ * owed revocation persistence may settle — otherwise a power loss can bring back a
+ * phone.json that re-grants access to the revoked device).
+ *
+ * Same contract as the async barrier: real errors propagate wrapped in an
+ * `EDURABILITY`-coded error (`durable: false`, `cause` kept), and a POSIX
+ * filesystem that cannot even attempt the fsync (`EINVAL`, `ENOTSUP`, ...) is a
+ * failure of the barrier, never a degraded pass. Windows keeps its documented
+ * degradation and returns `false`. Returns `true` only when the directory fsync
+ * genuinely ran.
+ */
+export function syncDirRequiredSync(dirPath) {
+  if (process.platform === 'win32') return false
+  let proven = false
+  try {
+    proven = syncDirSync(dirPath) === true
+  } catch (error) {
+    throw Object.assign(
+      new Error(`the directory could not be flushed, so durability is unproven: ${error?.message ?? error}`),
+      { code: 'EDURABILITY', durable: false, cause: error },
+    )
+  }
+  if (!proven) {
+    throw Object.assign(
+      new Error('the filesystem cannot flush directory entries on this platform, so durability cannot be proven'),
+      { code: 'EDURABILITY', durable: false },
+    )
+  }
+  return true
+}
+
 // On Windows a file cannot be replaced while another program has it open: another DSH
 // reading the team's state, the search indexer, a virus scanner, a sync client. Those
 // readers let go within moments.

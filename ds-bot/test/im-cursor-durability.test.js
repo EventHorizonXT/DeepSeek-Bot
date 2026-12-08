@@ -4552,24 +4552,29 @@ test('host S12-2: the cursor reset is durable in the im directory before the com
   const resetRenameIdx = spy.events.findIndex((e, i) => i > resetWriteIdx && (e.op === 'rename' || e.op === 'renameSync') && e.dst === runtimeTarget)
   assert.ok(resetRenameIdx !== -1, 'the cursor reset publishes atomically')
 
-  // Ordering leg 2: on POSIX the im directory is fsynced after that rename —
-  // the durability proof of the reset — BEFORE the completion save of
-  // state.json (the one dropping pendingCursorReset/pendingAccountSwap) is
-  // even written. Windows cannot fsync directories at all (documented no-op),
-  // so the ordering assertion is POSIX-only while the flushed write and the
-  // atomic rename above are asserted on every platform.
+  // Ordering leg 2 — cross-file ordering. The cursor file's replacement must
+  // land BEFORE the completion save of state.json (the one dropping
+  // pendingCursorReset/pendingAccountSwap) is even written. This leg compares
+  // file operations only — a flushed temp write and an atomic rename hold on
+  // Windows exactly as on POSIX — so it runs on every platform. On POSIX the
+  // im directory fsync (the durability proof of the reset) must additionally
+  // complete before that same completion write; Windows cannot fsync
+  // directories at all (documented no-op), so ONLY the fsync-ordering part is
+  // platform-gated.
+  const stateWrites = spy.events
+    .map((e, i) => ({ e, i }))
+    .filter(({ e }) => e.op === 'writeFile' && e.path.startsWith(`${stateTarget}.`) && e.path.endsWith('.tmp'))
+  assert.ok(stateWrites.length >= 2, 'the swap commits state.json in several transactional writes (intent, account, completion)')
+  // The completion save is the FIRST state write after the reset write: the
+  // swap is serialized, so nothing else can write state.json in between, and
+  // later trailing saves of updateConnection must not weaken the comparison.
+  const completionWrite = stateWrites.find(({ i }) => i > resetWriteIdx)
+  assert.ok(completionWrite !== undefined, 'the completion save of the swap must write state.json after the reset')
+  assert.ok(resetRenameIdx < completionWrite.i,
+    'the cursor file replacement must land BEFORE state.json even starts removing pendingCursorReset')
   if (process.platform !== 'win32') {
     const imDirFsyncIdx = spy.events.findIndex((e, i) => i > resetRenameIdx && e.op === 'fsync' && e.path === imDir)
     assert.ok(imDirFsyncIdx !== -1, 'the im directory must be fsynced after the reset rename')
-    const stateWrites = spy.events
-      .map((e, i) => ({ e, i }))
-      .filter(({ e }) => e.op === 'writeFile' && e.path.startsWith(`${stateTarget}.`) && e.path.endsWith('.tmp'))
-    assert.ok(stateWrites.length >= 2, 'the swap commits state.json in several transactional writes (intent, account, completion)')
-    // The completion save is the FIRST state write after the reset write: the
-    // swap is serialized, so nothing else can write state.json in between, and
-    // later trailing saves of updateConnection must not weaken the comparison.
-    const completionWrite = stateWrites.find(({ i }) => i > resetWriteIdx)
-    assert.ok(completionWrite !== undefined, 'the completion save of the swap must write state.json after the reset')
     assert.ok(imDirFsyncIdx < completionWrite.i,
       'the durable cursor reset (im dir fsync) must complete BEFORE the completion markers may even start leaving state.json')
   }
@@ -4878,4 +4883,84 @@ test('host S12-2: a successful rollback clears the swap intent only behind its o
   assert.equal(one.pendingAccountSwap, undefined)
   assert.equal(one.pendingCursorReset, undefined)
   await until(() => s.fake.connects >= 2)
+})
+
+test('host S12-2: a rollback with no prior credential durably deletes the half-published new key and the connection recovers cleanly', { skip: skipOnWindows }, async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const conn = await add(s)
+  await until(() => s.fake.connects >= 1)
+  const one = s.rt.state.im.connections[conn.id]
+  const secretName = `IM_TELEGRAM_${conn.id.slice(3, 9).toUpperCase()}_TOKEN`
+
+  // The exact shape of the P1-1 interruption: the credential the swap is
+  // about to write has NO prior existence — the user deleted it from the
+  // vault — so the rollback must DELETE the key instead of restoring an old
+  // value. And the forward write fails AFTER its atomic rename already
+  // published the new key, inside its own durability barrier: commit() rolls
+  // the key back out of memory while the disk copy still carries it. A plain
+  // rollback delete would die on 'No such key' — memory has nothing to
+  // delete — and the disk copy would survive every retry forever, fencing
+  // the connection even after the filesystem recovered.
+  await s.rt.secretEndpoint('secret-delete', { name: secretName })
+  assert.equal(s.rt.secretValue(secretName), undefined, 'the vault no longer carries the credential before the swap')
+
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('dsb-imdur-probe-')
+  const spy = await spyFs(cleanup, probe)
+
+  // ONE EIO at the first directory fsync of the state directory after the
+  // secrets.json temp write appears — the forward credential write's own
+  // durability barrier. The rollback delete that follows flushes cleanly:
+  // the absence must be proven durable, the intent must clear, and nothing
+  // may be left behind on disk.
+  let injecting = false
+  let fired = 0
+  spy.setOnDirSync(async (path) => {
+    if (path !== s.home) return
+    if (!injecting && spy.events.some(e => e.op === 'writeFile' && typeof e.path === 'string' && e.path.includes('secrets.json'))) {
+      injecting = true
+    }
+    if (injecting && fired === 0) {
+      fired += 1
+      throw EIO()
+    }
+  })
+
+  const realCheck = s.fake.check
+  s.fake.check = async () => ({ account: { id: 'bot2', name: '@otherbot' } })
+  s.fake.accountFor = fields => (fields?.token === 'tok-other' ? { id: 'bot2', name: '@otherbot' } : { id: 'bot1', name: '@fakebot' })
+  await assert.rejects(
+    s.rt.imEndpoint('im-update', { id: conn.id, fields: { token: 'tok-other' } }),
+    error => error?.code === 'EDURABILITY',
+    'the swap surfaces the forward credential durability barrier failure',
+  )
+  spy.setOnDirSync(null)
+  assert.equal(fired, 1, 'the injected barrier failure must actually have fired exactly once, at the forward write')
+
+  // The rollback deletion was not fooled by the empty memory state: it
+  // persisted the durable ABSENCE of the key, so the half-published disk
+  // copy is overwritten — disk and memory agree that the key is gone.
+  assert.equal(s.rt.secretValue(secretName), undefined, 'the rolled-back credential is absent from memory')
+  assert.equal(
+    JSON.parse(readFileSync(join(s.home, 'secrets.json'), 'utf8')).secrets.some(entry => entry.name === secretName),
+    false,
+    'the rollback durably deleted the half-published key from disk — no leftover survives a power loss',
+  )
+  assert.equal(one.account?.id, 'bot1', 'Phase 3 never published the new account')
+  assert.equal(one.pendingAccountSwap, undefined, 'the intent marker clears: the rollback is complete AND durable')
+  const diskConn = JSON.parse(readFileSync(join(s.home, 'state.json'), 'utf8')).im.connections[conn.id]
+  assert.equal(diskConn.pendingAccountSwap, undefined, 'the intent marker clears on disk too — the connection is not fenced')
+
+  // The connection is not bricked by the interrupted swap: the retried
+  // update re-runs the whole protocol from the clean pre-swap state and
+  // completes end to end.
+  await s.rt.imEndpoint('im-update', { id: conn.id, fields: { token: 'tok-other' } })
+  s.fake.check = realCheck
+  assert.equal(s.rt.secretValue(secretName), 'tok-other', 'the retried swap stores the new credential')
+  assert.equal(one.account?.id, 'bot2', 'the retried swap commits the new account')
+  assert.equal(one.pendingAccountSwap, undefined)
+  assert.equal(one.pendingCursorReset, undefined)
+  const reconnected = await until(() => s.fake.connects >= 2)
+  assert.ok(reconnected, 'the connection reconnects cleanly on the new account after the recovered swap')
 })

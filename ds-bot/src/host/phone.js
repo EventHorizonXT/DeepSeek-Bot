@@ -43,7 +43,7 @@ import {
   validateIdentityFile,
   validateSshTarget,
 } from './phone-transports.js'
-import { replaceFileSync, syncDirSync, writeFileFlushedSync } from './files.js'
+import { replaceFileSync, syncDirRequiredSync, syncDirSync, writeFileFlushedSync } from './files.js'
 import { BROWSER_ALLOWED } from '../shared/browser-endpoints.js'
 import {
   DEFAULT_CLOUD_AUTH_ISSUER,
@@ -562,6 +562,15 @@ export function install(rt, {
   // showing it (disconnected) while the revocation is unproven: revocation is
   // retryable exactly as long as the user can still see and remove the device.
   const unpersistedRevocations = new Map()
+  // The write running inside a revocation is a security-critical durability
+  // barrier, not an ordinary flush: a power loss before the rename's entry is
+  // proven durable can bring back the pre-revocation phone.json and RE-GRANT
+  // access to the revoked device. Ordinary configuration or pairing writes
+  // stay lenient (the change is the truth on disk the moment the atomic
+  // rename lands; only its power-loss window is unproven), but a write that
+  // carries a revocation must surface an unproven flush as a failure so the
+  // revocation stays visible and retryable instead of looking done.
+  let revokingWrite = false
   const write = () => {
     mkdirSync(rt.home, { recursive: true })
     // Unique random suffix: a leftover temp from a dead process is never
@@ -580,17 +589,33 @@ export function install(rt, {
       try { rmSync(temp, { force: true }) } catch {}
       throw error
     }
-    // The rename published this memory state atomically — devices added or
-    // removed since their own failed writes are now exactly what the disk
-    // carries, so every owed revocation persistence is settled by this write.
-    unpersistedRevocations.clear()
     // The rename is already published, so a directory-fsync failure can never
     // un-publish it: it only means the new pairing/revocation may reappear or
     // vanish after a power loss before the next write flushes the directory.
-    // Warn and keep the write counted as done — throwing here would report a
-    // failure for a change that is already the truth on disk.
+    // The owed revocations settle ONLY behind the proven flush — never behind
+    // the rename alone: a power loss inside that window resurrects the
+    // pre-revocation phone.json and re-grants the revoked device access, so
+    // the revocation must stay visible and retryable until the directory
+    // itself is proven flushed.
+    if (revokingWrite) {
+      // The write carrying a revocation is a strict durability barrier: it
+      // throws on POSIX when the flush fails or cannot even be attempted
+      // (EINVAL), and Windows degrades to the documented no-op. The caller
+      // keeps the revocation in effect (disconnected, blocked) and records
+      // the owed persistence while surfacing the retryable failure — success
+      // is only ever reported behind the flush that genuinely ran.
+      syncDirRequiredSync(rt.home)
+      unpersistedRevocations.clear()
+      return
+    }
     try {
-      syncDirSync(rt.home)
+      // An ordinary write stays lenient — the change is already the truth on
+      // disk and throwing here would report a failure for a write that is
+      // already published — but it still settles owed revocations only when
+      // its flush genuinely ran: the published memory state and the durable
+      // memory state are only the same thing behind the proven barrier.
+      const proven = syncDirSync(rt.home)
+      if (proven === true || process.platform === 'win32') unpersistedRevocations.clear()
     } catch (error) {
       rt.warn?.('ds-bot: phone.json is written but its directory could not be flushed, so a power loss before the next write may lose this change: %s', error)
     }
@@ -1355,6 +1380,11 @@ export function install(rt, {
         // write failure surfaces, and the snapshot is what keeps the revoked
         // device visible in the list while its persistence is owed.
         const snapshotBeforeRevoke = registry.list().find(entry => entry.deviceId === id) ?? null
+        // `revokingWrite` arms the strict durability barrier for the write the
+        // revocation itself triggers (and for its retries): the revoke callback
+        // runs write() synchronously inside revoke(), and the flag is scoped to
+        // exactly these synchronous calls so no other write turns strict.
+        revokingWrite = true
         try {
           removed = registry.revoke(id) === true
         } catch (error) {
@@ -1368,19 +1398,24 @@ export function install(rt, {
           // the device visible in the list so the retry stays reachable from
           // the UI exactly like a first removal.
           unpersistedRevocations.set(id, unpersistedRevocations.get(id) ?? snapshotBeforeRevoke)
+        } finally {
+          revokingWrite = false
         }
         if (!removed && unpersistedRevocations.has(id)) {
           // Retry of a revocation whose first write failed: the device is
           // already out of memory and disconnects stay revoked, only the disk
-          // persistence is owed. A successful write settles the debt (and any
-          // successful write of an unrelated change does too, since every
-          // write serializes the same memory state).
+          // persistence is owed. A successful DURABLE write settles the debt
+          // (and any successful durable write of an unrelated change does too,
+          // since every write serializes the same memory state).
+          revokingWrite = true
           try {
             write()
             removed = true
           } catch (error) {
             diskError = error
             removed = true
+          } finally {
+            revokingWrite = false
           }
         }
         if (!removed) throw invalid('This phone is not paired')

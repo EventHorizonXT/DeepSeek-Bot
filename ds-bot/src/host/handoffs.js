@@ -292,6 +292,14 @@ export function install(rt) {
   // flush actually succeeded, so an interrupted (EIO) or impossible flush is
   // retried by the next write instead of being lost forever.
   const syncedDirs = new Set()
+  // Directories whose entry flush is still OWED. Every write flushes each of
+  // them again, and a directory only leaves this set behind the fsync that
+  // genuinely ran — never behind a mere attempt. This is what keeps a failed
+  // flush retryable at all: without it, a recursive mkdir that fails to flush
+  // an intermediate ancestor on its first write never retries it, because the
+  // second write's mkdir creates nothing new and the candidate chain shrinks
+  // to rt.home alone.
+  const pendingSyncDirs = new Set()
   const resultPath = name => join(resultsDir, name)
   const resultName = (id) => {
     const text = String(id)
@@ -352,20 +360,39 @@ export function install(rt) {
       if (parent === dir) break
       dir = parent
     }
-    for (const dir of chain) {
-      // When the mkdir created directories in this call the whole chain is
-      // newly owed even where an earlier write already flushed some of it —
-      // the new entry was never covered by that flush. Without a creation,
-      // only rt.home can carry an unproven handoff-results entry from a dead
-      // process, so only it is re-proven once per process.
-      if (createdDir === undefined && syncedDirs.has(dir)) continue
+    // When the mkdir created directories in this call the whole chain is
+    // newly owed even where an earlier write already flushed some of it —
+    // the new entry was never covered by that flush. The debt is recorded
+    // BEFORE the flush loop runs: a directory whose flush fails below stays
+    // pending and the NEXT write retries it even when that write creates
+    // nothing new, which is the whole point — otherwise a failed flush of an
+    // intermediate ancestor is silently dropped forever (the retried write's
+    // mkdir resolves to nothing created, and the candidate chain shrinks to
+    // rt.home alone).
+    if (createdDir !== undefined) {
+      for (const dir of chain) {
+        syncedDirs.delete(dir)
+        pendingSyncDirs.add(dir)
+      }
+    }
+    // Without a creation, only rt.home can carry an unproven handoff-results
+    // entry from a dead process, so it is re-proven once per process: it joins
+    // the owed set until its flush genuinely ran here.
+    if (!syncedDirs.has(rt.home)) pendingSyncDirs.add(rt.home)
+    // Direct iteration is safe: the loop body is fully synchronous and the
+    // only mutations are this loop's own delete() calls, which a live Set
+    // iterator tolerates by contract.
+    for (const dir of pendingSyncDirs) {
       try {
         const proven = syncDirSync(dir)
         // Windows flushes nothing (documented no-op), so there is no debt to
         // retry; on POSIX a directory the filesystem cannot fsync is never
         // marked as proven either, so the retry keeps surfacing the gap in
         // the warning instead of pretending it away.
-        if (proven === true || process.platform === 'win32') syncedDirs.add(dir)
+        if (proven === true || process.platform === 'win32') {
+          pendingSyncDirs.delete(dir)
+          syncedDirs.add(dir)
+        }
       } catch (error) {
         rt.warn?.('ds-bot: the handoff-results directory chain could not be flushed at %s, so a power loss may lose it: %s', dir, error)
       }

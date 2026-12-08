@@ -3324,7 +3324,17 @@ export function install(rt) {
                 // behind a rollback whose rename is proven durable, or a power
                 // loss can keep the intent cleared while the credentials on
                 // disk are the mixed state the gate exists to fence.
-                if (prior === undefined) await rt.secretEndpoint('secret-delete', { name, durable: true })
+                // `ensureAbsent: true` is load-bearing for the deletion: the
+                // forward write that created the key can have published it to
+                // disk and then failed its own durability barrier, which
+                // already rolled the key back out of memory. A plain delete
+                // would die on 'No such key' and leave the disk copy behind
+                // forever — the intent marker could never clear, and the
+                // connection would stay fenced even after the filesystem
+                // recovered. The durable absence proof overwrites the disk
+                // copy with a map that does not carry the key, whatever the
+                // memory state was when the rollback started.
+                if (prior === undefined) await rt.secretEndpoint('secret-delete', { name, durable: true, ensureAbsent: true })
                 else await rt.secretEndpoint('secret-set', { name, value: prior, purpose: `${platform.name} IM bot`, scope: [], durable: true })
               } catch (error) {
                 complete = false

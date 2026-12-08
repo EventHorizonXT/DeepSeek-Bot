@@ -19,7 +19,13 @@
 //   3. Revoking a paired phone drops its live tunnel even when the disk flush
 //      fails — revocation is a security operation, never hostage to fsync —
 //      and the owed persistence can be retried instead of leaving the
-//      pre-failure phone.json to re-pair the device on the next start.
+//      pre-failure phone.json to re-pair the device on the next start. The
+//      revocation write is a strict durability barrier: a rename whose
+//      directory flush cannot be proven never reports success and never
+//      clears the retry state, because a power loss inside that window
+//      resurrects the pre-revocation phone.json and re-grants the device.
+//      Ordinary (non-revocation) writes stay lenient — published is truth —
+//      but they only settle owed revocations behind the same proven flush.
 //   4. Synchronous small-file writers (phone.json, cloud-auth.json,
 //      handoff-results) flush bytes and fsync the directory through the same
 //      files.js primitives, preserving private file permissions, and the first
@@ -574,7 +580,7 @@ test('phone.js: phone.json publishes flushed bytes through an atomic rename plus
   }
 })
 
-test('phone.js: revoking a phone drops its live tunnel even when the post-publish directory fsync fails', { skip: skipOnWindows }, async (t) => {
+test('phone.js: revoking a phone drops its live tunnel when the post-publish directory fsync fails — and the revocation stays owed and retryable', { skip: skipOnWindows }, async (t) => {
   const cleanup = createCleanup(t)
   const home = cleanup.dir('ds-bot-csd-phone-')
   const { desk, link, offer } = await pairPhone(t, home, cleanup)
@@ -584,35 +590,57 @@ test('phone.js: revoking a phone drops its live tunnel even when the post-publis
   assert.equal(listed.phones.length, 1)
   const deviceId = listed.phones[0].id
 
-  // Inject EIO into the SYNC directory fsync only (syncDirSync inside phone.js
-  // write()); the store's async path uses fsp.open and is untouched.
-  let injected = false
+  // Inject EIO into the SYNC directory fsync only (the syncDirRequiredSync
+  // barrier inside phone.js write()); the store's async path uses fsp.open
+  // and is untouched. A revocation write is a strict durability barrier: the
+  // rename already published the memory state atomically, but reporting
+  // success before the directory entry is proven durable would hide the
+  // power-loss window in which the pre-revocation phone.json comes back and
+  // RE-GRANTS the revoked device access — so the failure must surface, the
+  // revocation must stay visible and retryable, and the retry state must
+  // never clear ahead of the proven flush.
+  let fired = 0
+  let failDir = true
   spy.setOnSyncOpen((path, flags) => {
-    if (!injected && path === home && flags === 'r') {
-      injected = true
+    if (failDir && path === home && flags === 'r') {
+      fired += 1
       throw EIO()
     }
   })
 
   const closed = new Promise(resolve => link.client.onClose(resolve))
   const removed = await desk.call('phone-remove', { id: deviceId })
-  spy.setOnSyncOpen(null)
-  assert.equal(injected, true, 'the injected directory fsync failure must actually have fired')
+  assert.ok(fired >= 1, 'the injected directory fsync failure must actually have fired')
 
-  // Invariants #3+#4: the revocation is already published atomically, so the
-  // endpoint reports success, the paired device is gone from memory and disk —
+  // Invariant #3: the revocation is already published atomically, so the
+  // endpoint surfaces the unproven durability as a retryable failure — never
+  // a silent success — while the paired device is gone from memory and disk
   // and the live tunnel is cut regardless of the flush failure.
-  assert.equal(removed.error, undefined, `phone-remove must succeed past a post-publish fsync failure: ${JSON.stringify(removed.error)}`)
-  assert.deepEqual(removed.value.phones, [])
+  assert.equal(removed.ok, false, `an unproven revocation durability must surface, never report success: ${JSON.stringify(removed)}`)
   await closed
   const onDisk = JSON.parse(readFileSync(join(home, 'phone.json'), 'utf8'))
-  assert.deepEqual(onDisk.devices, [], 'the revocation is the truth on disk')
-  assert.ok(
-    desk.warnings.some(args => args.map(String).join(' ').includes('phone.json')),
-    'a durability warning names phone.json instead of failing the revocation',
-  )
+  assert.deepEqual(onDisk.devices, [], 'the revocation is published atomically: memory and the on-disk bytes agree')
+
+  // The retry state was NOT cleared before the proven flush: the revoked
+  // device stays visible (disconnected, revoking) so the user can retry the
+  // removal exactly like a first one — the pre-revocation phone.json a power
+  // loss could resurrect stays fenced behind a visible, retryable debt.
+  const owed = (await desk.call('state', {})).value.phone.phones
+  assert.equal(owed.length, 1, 'the revoked device stays listed while its durability is unproven')
+  assert.equal(owed[0].id, deviceId)
+  assert.equal(owed[0].connected, false, 'the revoked device is disconnected')
+  assert.equal(owed[0].revoking, true, 'the revoked device is marked as revoking while the debt is owed')
   // The revoked device cannot reconnect either: memory and disk agree.
   await assert.rejects(phoneClient(offer, {}, link.keys, link.token).client.connect(), { code: 'NOT_PAIRED' })
+
+  // The retry — flush healthy again — proves the rename durable, settles the
+  // debt and reports success: the device leaves the list only NOW.
+  failDir = false
+  const retried = await desk.call('phone-remove', { id: deviceId })
+  spy.setOnSyncOpen(null)
+  assert.equal(retried.error, undefined, `the retry of the owed revocation succeeds behind the proven flush: ${JSON.stringify(retried.error)}`)
+  assert.deepEqual(retried.value.phones, [], 'the device leaves the list once the revocation is durably proven')
+  assert.deepEqual((await desk.call('state', {})).value.phone.phones, [], 'nothing is owed anymore: the list no longer carries the device')
 })
 
 test('phone.js: revoking a phone still drops its live tunnel when the pre-publish write itself fails', async (t) => {
@@ -962,6 +990,93 @@ test('handoffs.js: recursive multi-level creation flushes every newly created an
   assert.ok(fsynced.includes(mid), 'the intermediate parent is fsynced: it holds the rt.home entry')
   assert.ok(fsynced.includes(outer), 'the outermost new directory\'s parent is fsynced: it holds its entry')
   assert.ok(fsynced.includes(join(home, 'handoff-results')), 'the results directory itself is fsynced after the rename')
+})
+
+// P1-2 regression: a recursive mkdir that creates several nested levels must
+// RETRY the flush of an intermediate ancestor whose fsync failed on the first
+// write. The naive candidate chain — derived from what THIS write's mkdir
+// created — shrinks to rt.home alone on the second write (nothing new gets
+// created), so without per-directory debt tracking the failed intermediate
+// flush is dropped forever: the outer directory proves the intermediate
+// entry, but the intermediate itself never proves the rt.home entry, and a
+// power loss can lose rt.home and the whole results chain inside it.
+test('handoffs.js: a failed intermediate ancestor flush of recursive creation is retried by the next write', { skip: skipOnWindows }, async (t) => {
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('ds-bot-csd-probe-')
+  const spy = await spyFs(cleanup, probe)
+  const outer = cleanup.dir('ds-bot-csd-nested-')
+  const mid = join(outer, 'mid')
+  const home = join(mid, 'home')
+  const warnings = []
+  const ctx = fakeContext()
+  ctx.logger = { warn: (...args) => warnings.push(args), info() {} }
+  const rt = {
+    ctx,
+    home,
+    state: { bots: {}, rooms: {} },
+    readOnly: () => undefined,
+    warn: (...args) => warnings.push(args),
+  }
+  installHandoffs(rt)
+  cleanup.dispose(async () => { await ctx.dispose() })
+  const body = `result-body-${'r'.repeat(TEXT_KEPT + 128)}`
+
+  // Write #1: the recursive mkdir creates outer/mid, mid/home and
+  // mid/home/handoff-results in one pass. The intermediate ancestor outer/mid
+  // — the directory whose own fsync is the proof of the mid/home entry —
+  // fails exactly once with EIO, while the flushes of mid/home and outer
+  // still land. mkdir created them either way, so every other chain link is
+  // proven except mid.
+  let failMid = true
+  spy.setOnSyncOpen((path, flags) => {
+    if (failMid && path === mid && flags === 'r') {
+      throw EIO()
+    }
+  })
+  const first = rt.keepResultFile('w-mid-retry', body)
+  assert.equal(first, 'w-mid-retry.txt', 'the write completes: the chain flush is owed, not a precondition')
+  const firstFsynced = spy.events.filter(e => e.op === 'fsyncSync').map(e => e.path)
+  assert.ok(firstFsynced.includes(home), 'rt.home itself is fsynced on the first write')
+  assert.ok(firstFsynced.includes(outer), 'the outer parent is fsynced on the first write')
+  assert.ok(!firstFsynced.includes(mid), 'the injected failure means the intermediate ancestor was never really fsynced')
+  assert.ok(
+    warnings.some(args => args.map(String).join(' ').includes('handoff-results')),
+    'the owed flush warns instead of failing silently',
+  )
+  spy.clear()
+
+  // Write #2: mkdir creates NOTHING new (every level already exists), so the
+  // candidate chain derived from this write is rt.home alone. The flush of
+  // the intermediate ancestor mid must still be retried — the debt is owed
+  // per directory, never re-derived from the mkdir result — and it lands now
+  // that the fault cleared. rt.home, already proven on write #1, must NOT
+  // pay the flush again.
+  failMid = false
+  rt.keepResultFile('w-mid-retry-2', body)
+  assert.ok(
+    spy.events.some(e => e.op === 'fsyncSync' && e.path === mid),
+    'the second write retries and lands the intermediate ancestor flush the first write owed',
+  )
+  assert.equal(
+    spy.events.some(e => e.op === 'fsyncSync' && e.path === home),
+    false,
+    'an already-proven chain link is not re-flushed by the retry write',
+  )
+  spy.clear()
+
+  // Write #3: with every chain link proven, nothing is re-flushed at all.
+  rt.keepResultFile('w-mid-retry-3', body)
+  spy.setOnSyncOpen(null)
+  assert.equal(
+    spy.events.some(e => e.op === 'fsyncSync' && e.path === mid),
+    false,
+    'a proven intermediate ancestor is not flushed on every write',
+  )
+  assert.equal(
+    spy.events.some(e => e.op === 'fsyncSync' && e.path === home),
+    false,
+    'a proven parent chain stays proven',
+  )
 })
 
 test('handoffs.js: a directory-fsync failure after the publish still counts the result as kept', { skip: skipOnWindows }, async (t) => {

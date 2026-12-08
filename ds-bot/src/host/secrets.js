@@ -1850,7 +1850,28 @@ export function install(rt) {
     async 'secret-delete'(body) {
       const name = normalizeName(body.name)
       const existing = secrets.get(name)
-      if (existing === undefined) throw new Error('No such key')
+      if (existing === undefined) {
+        // `ensureAbsent` is the internal rollback contract of cross-store
+        // transactions (the im account swap): the forward write can have
+        // published the key to disk and then failed its own durability
+        // barrier, which rolls the key back out of MEMORY — so at rollback
+        // time memory no longer carries it while disk still does. A plain
+        // delete would die on 'No such key' and leave the disk copy behind
+        // forever. The durable absence proof instead persists the current
+        // memory map — which does not carry the key — through the same
+        // durability barrier, so the disk copy is overwritten with its
+        // absence and the caller's intent marker may clear exactly as if
+        // the key had been deleted the ordinary way. It is never a user
+        // affordance: callers only pass it when "the key must be gone" is
+        // the goal, not "delete the key I see".
+        if (body.ensureAbsent === true) {
+          if (!SECRET_NAME.test(name)) throw new Error('A name uses capitals, digits, and underscores, and starts with a letter')
+          await persist({ durable: body.durable === true })
+          changed()
+          return true
+        }
+        throw new Error('No such key')
+      }
       if (existing.kind === 'external') {
         retireSecretValue(existing)
       }
