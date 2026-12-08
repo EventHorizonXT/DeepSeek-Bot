@@ -96,6 +96,8 @@ export function createClassicAdapter({
   }
 
   const noteTeamSession = (id) => { lastTeamSession = id }
+  const noteAgentSession = (id) => { lastAgentSession = id }
+  const getLastTeamSession = () => lastTeamSession
 
   const onHydrated = (indexed) => {
     if ((indexed.agents ?? []).some(agent => (agent.sessions?.length ?? 0) > 0)) {
@@ -448,6 +450,8 @@ export function createClassicAdapter({
     latestAgentSession,
     noteShown,
     noteTeamSession,
+    noteAgentSession,
+    lastTeamSession: getLastTeamSession,
     onHydrated,
     initialLandingSession,
     refreshClassicSessions,
