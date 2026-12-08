@@ -77,6 +77,73 @@ const PREVIEWS_KEPT = 200
 const NOTICE_TEXT_MAX = 300
 const ROOM_PAGE = 60
 export const ROOM_EMPTY_SCAN_PAGES = 8
+const ABORT_OR_TIMEOUT_CODES = new Set(['ABORT_ERR', 'SESSION_QUERY_ABORTED', 'gateway/cancelled', 'ETIMEDOUT'])
+const UNREADABLE_HISTORY_CODES = new Set([
+  'session/not-found',
+  'SESSION_QUERY_SESSION_NOT_FOUND',
+  'SESSION_QUERY_CORRUPT_SESSION',
+  'SESSION_QUERY_INVALID_SURFACE',
+  'SESSION_QUERY_SOURCE_CONFLICT',
+  'session/log_unreadable',
+])
+const UNREADABLE_HISTORY_NAMES = new Set([
+  'SessionPersistenceNotFoundError',
+  'SessionPersistenceCorruptionError',
+  'SessionFormatError',
+  'SessionFormatUnsupportedError',
+])
+// Permanent on-disk header/identity corruption messages that DSH 0.2.2-rc.5
+// `dsh-session-persistence-jsonl` throws as plain `Error` (no errno/code),
+// which `dsh-session-query` wraps in `SESSION_QUERY_PERSISTENCE_FAILED`.
+const PERMANENT_PERSISTENCE_CAUSE_RE = /^(?:corrupt session log\b|session generation filename identifies v\d+, but its header identifies v\d+|session header uses retired policy baseline fields)/i
+
+function hasAbortOrTimeout(error) {
+  const seen = new Set()
+  let current = error
+  for (let depth = 0; current !== undefined && current !== null && depth < 8; depth += 1) {
+    if (typeof current === 'object') {
+      if (seen.has(current)) break
+      seen.add(current)
+    }
+    if (current?.name === 'AbortError' || current?.name === 'TimeoutError') return true
+    if (typeof current?.code === 'string' && ABORT_OR_TIMEOUT_CODES.has(current.code)) return true
+    current = typeof current === 'object' ? current.cause : undefined
+  }
+  return false
+}
+
+function isSystemErrnoError(error) {
+  if (error === undefined || error === null || typeof error !== 'object') return false
+  if (typeof error.errno === 'number' || typeof error.syscall === 'string') return true
+  return typeof error.code === 'string' && /^E[A-Z0-9_]+$/.test(error.code)
+}
+
+// Distinguishes permanently unreadable/missing persisted session logs from
+// transient, timeout/abort, OS I/O (EACCES/EMFILE/EIO), or unknown failures
+// against DSH 0.2.2-rc.5's `sessionController.page()` error contract.
+export function isUnreadableHistoryPartError(error, signal) {
+  if (signal?.aborted === true) return false
+  if (error === undefined || error === null || typeof error !== 'object') return false
+  if (hasAbortOrTimeout(error)) return false
+  if (isSystemErrnoError(error)) return false
+
+  const code = typeof error.code === 'string' ? error.code : undefined
+  if (code !== undefined) {
+    if (UNREADABLE_HISTORY_CODES.has(code)) return true
+    if (code === 'SESSION_QUERY_PERSISTENCE_FAILED') {
+      const cause = error.cause
+      if (cause === undefined || cause === null || typeof cause !== 'object' || isSystemErrnoError(cause)) return false
+      if (typeof cause.name === 'string' && UNREADABLE_HISTORY_NAMES.has(cause.name)) return true
+      if (typeof cause.code === 'string' && UNREADABLE_HISTORY_CODES.has(cause.code)) return true
+      if (cause.code === undefined && PERMANENT_PERSISTENCE_CAUSE_RE.test(String(cause.message ?? ''))) return true
+      return false
+    }
+    return false
+  }
+
+  return typeof error.name === 'string' && UNREADABLE_HISTORY_NAMES.has(error.name)
+}
+
 const liveThroughSeqOf = (agent) => {
   const raw = agent?.session?.seq
   return typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 ? raw - 1 : undefined
@@ -511,42 +578,52 @@ export function install(rt) {
       } else if (openCompatible && currentSeq > after.seq && prevCallIds.length === 0) {
         const seqGap = currentSeq - after.seq
         if (seqGap <= ROOM_PAGE) {
-          const deltaPage = await ctx.sessionController.page({
-            address: { kind: 'session', sessionId: headPart.sessionId },
-            ...(headThroughSeq !== undefined ? { throughSeq: headThroughSeq } : {}),
-            maxMessages: Math.min(ROOM_PAGE, seqGap + 4),
-          }, AbortSignal.timeout(HISTORY_TIMEOUT_MS))
-          const rawEvents = deltaPage.records.map(record => rt.projectGroupSessionEvent?.(headPart.sessionId, record.event) ?? record.event)
-          const covered = !deltaPage.hasMore || (rawEvents.length > 0 && rawEvents[0].seq <= after.seq + 1)
-          if (covered) {
-            const newEvents = rawEvents.filter(ev => Number.isInteger(ev?.seq) && ev.seq > after.seq)
-            let minNewRoundFrom = Infinity
-            const { items: deltaItems, open: deltaOpen } = roomItems(newEvents, (range) => {
-              if (Number.isInteger(range?.from) && range.from < minNewRoundFrom) minNewRoundFrom = range.from
-              return rt.groupRows?.(room.id, range.from, range.to, range.anchor) ?? []
-            }, turnAt(headAgent?.session, newEvents), seq => rt.sessionMentionRefs?.(headPart.sessionId, seq))
-            stampPartSession(deltaItems, headPart.sessionId)
-            const splicedCalls = new Set()
-            for (const { callId, at } of deltaOpen.reverse()) {
-              const round = rt.roomProgress.get(callId)
-              if (round === undefined) continue
-              splicedCalls.add(callId)
-              if (Number.isInteger(round.from) && round.from < minNewRoundFrom) minNewRoundFrom = round.from
-              const said = Number.isInteger(round.from) ? rt.groupRows?.(room.id, round.from, undefined, round.anchor) ?? [] : round.replies ?? []
-              const live = stampPartSession(said.map((reply, idx) => replyItem(reply, `${callId}:${idx}`, { live: true })).filter(Boolean), headPart.sessionId)
-              deltaItems.splice(at, 0, ...live)
-            }
-            const roomSeqCovered = currentRoomSeq === after.roomSeq || minNewRoundFrom <= after.roomSeq + 1
-            // If any running round was not opened inside `newEvents`, or a visible `say()` row
-            // landed outside new-round coverage, fall back to a full page.
-            if (roomSeqCovered && running.every(([callId]) => splicedCalls.has(callId))) {
-              return {
-                roomId: room.id,
-                items: deltaItems,
-                incremental: true,
-                tip: makeTip(nextOpenCounts),
-                running: running.length > 0,
-                speaking,
+          const deltaSignal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
+          let deltaPage
+          try {
+            deltaPage = await ctx.sessionController.page({
+              address: { kind: 'session', sessionId: headPart.sessionId },
+              ...(headThroughSeq !== undefined ? { throughSeq: headThroughSeq } : {}),
+              maxMessages: Math.min(ROOM_PAGE, seqGap + 4),
+            }, deltaSignal)
+          } catch (error) {
+            if (!isUnreadableHistoryPartError(error, deltaSignal)) throw error
+            rt.warn?.('ds-bot: skipping unreadable room delta part %s of %s: %s', headPart.sessionId, room.id, error?.message ?? error)
+            deltaPage = undefined
+          }
+          if (deltaPage !== undefined) {
+            const rawEvents = deltaPage.records.map(record => rt.projectGroupSessionEvent?.(headPart.sessionId, record.event) ?? record.event)
+            const covered = !deltaPage.hasMore || (rawEvents.length > 0 && rawEvents[0].seq <= after.seq + 1)
+            if (covered) {
+              const newEvents = rawEvents.filter(ev => Number.isInteger(ev?.seq) && ev.seq > after.seq)
+              let minNewRoundFrom = Infinity
+              const { items: deltaItems, open: deltaOpen } = roomItems(newEvents, (range) => {
+                if (Number.isInteger(range?.from) && range.from < minNewRoundFrom) minNewRoundFrom = range.from
+                return rt.groupRows?.(room.id, range.from, range.to, range.anchor) ?? []
+              }, turnAt(headAgent?.session, newEvents), seq => rt.sessionMentionRefs?.(headPart.sessionId, seq))
+              stampPartSession(deltaItems, headPart.sessionId)
+              const splicedCalls = new Set()
+              for (const { callId, at } of deltaOpen.reverse()) {
+                const round = rt.roomProgress.get(callId)
+                if (round === undefined) continue
+                splicedCalls.add(callId)
+                if (Number.isInteger(round.from) && round.from < minNewRoundFrom) minNewRoundFrom = round.from
+                const said = Number.isInteger(round.from) ? rt.groupRows?.(room.id, round.from, undefined, round.anchor) ?? [] : round.replies ?? []
+                const live = stampPartSession(said.map((reply, idx) => replyItem(reply, `${callId}:${idx}`, { live: true })).filter(Boolean), headPart.sessionId)
+                deltaItems.splice(at, 0, ...live)
+              }
+              const roomSeqCovered = currentRoomSeq === after.roomSeq || minNewRoundFrom <= after.roomSeq + 1
+              // If any running round was not opened inside `newEvents`, or a visible `say()` row
+              // landed outside new-round coverage, fall back to a full page.
+              if (roomSeqCovered && running.every(([callId]) => splicedCalls.has(callId))) {
+                return {
+                  roomId: room.id,
+                  items: deltaItems,
+                  incremental: true,
+                  tip: makeTip(nextOpenCounts),
+                  running: running.length > 0,
+                  speaking,
+                }
               }
             }
           }
@@ -582,12 +659,23 @@ export function install(rt) {
       let events = []
       let hasMore = false
       if (curThrough === undefined || curThrough >= 0) {
-        const page = await ctx.sessionController.page({
-          address: { kind: 'session', sessionId: curPart.sessionId },
-          ...(curThrough !== undefined ? { throughSeq: curThrough } : {}),
-          ...(curBeforeSeq !== undefined ? { beforeSeq: curBeforeSeq } : {}),
-          maxMessages: ROOM_PAGE,
-        }, deadline)
+        let page
+        try {
+          page = await ctx.sessionController.page({
+            address: { kind: 'session', sessionId: curPart.sessionId },
+            ...(curThrough !== undefined ? { throughSeq: curThrough } : {}),
+            ...(curBeforeSeq !== undefined ? { beforeSeq: curBeforeSeq } : {}),
+            maxMessages: ROOM_PAGE,
+          }, deadline)
+        } catch (error) {
+          if (!isUnreadableHistoryPartError(error, deadline)) throw error
+          rt.warn?.('ds-bot: skipping unreadable room history part %s of %s: %s', curPart.sessionId, room.id, error?.message ?? error)
+          nextCursor = curIndex > 0 ? { part: curIndex - 1 } : null
+          if (nextCursor === null) break
+          curIndex = nextCursor.part
+          curBeforeSeq = undefined
+          continue
+        }
         events = page.records
           .map(record => rt.projectGroupSessionEvent?.(curPart.sessionId, record.event) ?? record.event)
           .filter(event => boundThrough === undefined || !Number.isInteger(event?.seq) || event.seq <= boundThrough)
@@ -731,15 +819,25 @@ export function install(rt) {
     return { mime, data: bytes.toString('base64') }
   }
 
-  async function scanAddressForImage(address, throughSeq, attachmentId, wantPreview, attachments) {
+  async function scanAddressForImage(address, throughSeq, attachmentId, wantPreview, attachments, { skipUnreadable = false } = {}) {
     let beforeSeq
     for (;;) {
-      const page = await ctx.sessionController.page({
-        address,
-        ...(throughSeq !== undefined ? { throughSeq } : {}),
-        ...(beforeSeq !== undefined ? { beforeSeq } : {}),
-        maxMessages: 500,
-      }, AbortSignal.timeout(HISTORY_TIMEOUT_MS))
+      const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
+      let page
+      try {
+        page = await ctx.sessionController.page({
+          address,
+          ...(throughSeq !== undefined ? { throughSeq } : {}),
+          ...(beforeSeq !== undefined ? { beforeSeq } : {}),
+          maxMessages: 500,
+        }, signal)
+      } catch (error) {
+        if (skipUnreadable && isUnreadableHistoryPartError(error, signal)) {
+          rt.warn?.('ds-bot: skipping unreadable history part %s while scanning for image: %s', address?.sessionId, error?.message ?? error)
+          return null
+        }
+        throw error
+      }
       for (const record of page.records) {
         for (const block of eventContentBlocks(record.event)) {
           if (block?.type === 'image' && String(block.attachment?.attachmentId) === String(attachmentId)) {
@@ -852,7 +950,7 @@ export function install(rt) {
     for (const targetId of sessions) {
       const throughSeq = await throughSeqOf(targetId)
       if (throughSeq !== undefined && throughSeq < 0) continue
-      const found = await scanAddressForImage({ kind: 'session', sessionId: targetId }, throughSeq, body.attachmentId, body.preview === true, attachments)
+      const found = await scanAddressForImage({ kind: 'session', sessionId: targetId }, throughSeq, body.attachmentId, body.preview === true, attachments, { skipUnreadable: true })
       if (found) return found
     }
     throw Object.assign(new Error('Unknown attachment'), { code: 'bot/not-found' })
@@ -965,12 +1063,22 @@ export function install(rt) {
       if (throughSeq !== undefined && throughSeq < 0) continue
       let beforeSeq
       for (;;) {
-        const page = await ctx.sessionController.page({
-          address: { kind: 'session', sessionId: targetId },
-          ...(throughSeq !== undefined ? { throughSeq } : {}),
-          ...(beforeSeq !== undefined ? { beforeSeq } : {}),
-          maxMessages: 500,
-        }, AbortSignal.timeout(HISTORY_TIMEOUT_MS))
+        const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
+        let page
+        try {
+          page = await ctx.sessionController.page({
+            address: { kind: 'session', sessionId: targetId },
+            ...(throughSeq !== undefined ? { throughSeq } : {}),
+            ...(beforeSeq !== undefined ? { beforeSeq } : {}),
+            maxMessages: 500,
+          }, signal)
+        } catch (error) {
+          if (isUnreadableHistoryPartError(error, signal)) {
+            rt.warn?.('ds-bot: skipping unreadable history part %s while scanning for file: %s', targetId, error?.message ?? error)
+            break
+          }
+          throw error
+        }
         for (const record of page.records) {
           const event = record.event
           if (presentedSeq !== undefined && event?.type === 'deliverables/presented' && Number(event.seq) === presentedSeq) {
