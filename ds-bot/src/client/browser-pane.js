@@ -17,7 +17,7 @@ import { panelHasStrip, sideChatsOf, stripMenuKeys } from './side-model.js'
 import { FileIcon, FolderIcon, SideIcon, TerminalIcon, CheckIcon, ThreadMapIcon } from './icons.js'
 import { CanvasIcon, ReaderIcon } from './side-app-icons.js'
 import { ImportCard, ImportMenu, PreviewCard, RemoteDebugCard, SafariPermissionCard, orderImportSources, siteMatchesHost, useCookieImportFlow } from './cookie-import-ui.js'
-import { attachSideAppView, defaultWidthOf, getSideApp, isFileApp, menuSideApps, sideAppsVersion, subscribeSideApps, tabLabels, widthRangeOf } from './side-apps.js'
+import { attachSideAppView, defaultWidthOf, getSideApp, isFileApp, isSideAppAvailable, menuSideApps, sideAppsVersion, subscribeSideApps, tabLabels, widthRangeOf } from './side-apps.js'
 import { focusTargetOnClose, openerBeforeOpen } from './panel-focus.js'
 import { CanvasView } from './canvas-app.js'
 import { ReaderView } from './reader-app.js'
@@ -179,7 +179,7 @@ export function menuItemFor(key, actions, subject) {
   }
 }
 
-export function sideAppMenuItems(subject, actions, onView, extraItems = []) {
+export function sideAppMenuItems(subject, actions, onView, extraItems = [], options = undefined) {
   const seen = new Set()
   const out = []
   for (const item of Array.isArray(extraItems) ? extraItems : []) {
@@ -187,7 +187,7 @@ export function sideAppMenuItems(subject, actions, onView, extraItems = []) {
     if (item.key) seen.add(item.key)
     out.push(item)
   }
-  for (const app of menuSideApps()) {
+  for (const app of menuSideApps(options)) {
     const key = `side-app:${app.id}`
     if (seen.has(key)) continue
     seen.add(key)
@@ -381,7 +381,7 @@ export function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids,
     canTerminal: actions.canOpenTerminal?.() === true,
     canFiles: actions.canOpenFiles?.() === true,
   }).map(key => menuItemFor(key, actions, key === 'browser' || key === 'new-tab' ? browserId : subject))
-  const extraItems = sideAppMenuItems(subject, actions, onView, workspace?.menuItems)
+  const extraItems = sideAppMenuItems(subject, actions, onView, workspace?.menuItems, { hasSubjectDetails })
   const items = extraItems.length > 0
     ? (baseItems.length > 0 ? [...baseItems, { sep: true }, ...extraItems] : extraItems)
     : baseItems
@@ -852,7 +852,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   const sideChat = sideChats.find(chat => chat?.id === pane.side)
   const fileTab = isFileApp(pane.view) ? fileTabs.find(tab => tab.key === pane.fileTab && tab.app === pane.view) : undefined
   const registeredView = getSideApp(pane.view)
-  const customSideApp = registeredView && (registeredView.source === 'plugin' || registeredView.menu === true) && !registeredView.files && typeof registeredView.render === 'function'
+  const customSideApp = registeredView && (registeredView.source === 'plugin' || registeredView.menu === true) && !registeredView.files && typeof registeredView.render === 'function' && isSideAppAvailable(registeredView, { hasSubjectDetails })
     ? registeredView
     : undefined
   const [openAppIds, setOpenAppIds] = useState(() => (customSideApp ? [customSideApp.id] : []))
@@ -862,11 +862,12 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   }, [customSideApp?.id])
   const pinnedApps = openAppIds
     .map(id => getSideApp(id))
-    .filter(app => app && (app.source === 'plugin' || app.menu === true) && !app.files && typeof app.render === 'function')
+    .filter(app => app && (app.source === 'plugin' || app.menu === true) && !app.files && typeof app.render === 'function' && isSideAppAvailable(app, { hasSubjectDetails }))
   const closeSideApp = (appId) => {
     setOpenAppIds(prev => prev.filter(id => id !== appId))
     if (view === appId) {
       if (hasSubjectDetails) switchView('details')
+      else if (hasWs) switchView('workspace')
       else actions.closePanel?.()
     }
   }

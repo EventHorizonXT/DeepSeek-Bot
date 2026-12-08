@@ -103,7 +103,7 @@ export const SIDE_APP_CSS = `
 
 /* Thread Map Side App */
 .bt-cmap{background:var(--bt-main);color:var(--bt-ink);min-height:0;overflow:hidden}
-.bt-cmap-bar{padding:6px 10px;gap:6px;flex-wrap:nowrap}
+.bt-cmap-bar{padding:6px 10px;gap:6px;row-gap:4px}
 .bt-cmap-bar-end{margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:none}
 .bt-cmap-scope{height:26px;padding:0 8px;border:.5px solid var(--bt-line-2);border-radius:999px;background:none;color:var(--bt-ink-2);font:inherit;font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap;flex:none;transition:background-color .12s ease,color .12s ease,border-color .12s ease}
 .bt-cmap-scope:hover{background:var(--bt-hover);color:var(--bt-ink)}

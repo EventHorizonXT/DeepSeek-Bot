@@ -8,7 +8,7 @@ import { t } from '../i18n.js'
 import { lookOf } from '../mark.js'
 import { needsIdleSample } from '../polling.js'
 import { newSendRequestId, updateSendRequest } from '../send-request.js'
-import { FILE_TABS_MAX, closeFileTab, isFileApp, isSideApp, openFileTab, parseDescriptor, reopenBody, setTabMode, tabFromDescriptor } from '../side-apps.js'
+import { FILE_TABS_MAX, closeFileTab, getSideApp, isFileApp, isSideApp, openFileTab, parseDescriptor, reopenBody, setTabMode, tabFromDescriptor } from '../side-apps.js'
 import { dropSession } from '../side-file-registry.js'
 import { countCards, createSource, heldCardKey } from '../sources.js'
 import { currentPart } from '../text.js'
@@ -153,7 +153,8 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
             : state.view === 'side' && !(snap.sideChats?.[snap.byId[id]?.id] ?? []).some(chat => chat?.id === state.side) ? 'details'
               : state.view === 'task' ? 'details'
                 : isFileApp(state.view) && !(state.fileTabs?.[subjectOf(snap, id)] ?? []).some(tab => tab.key === state.fileTab) ? 'details'
-                  : state.view
+                  : !hasSubject && getSideApp(state.view)?.teamOnly === true ? 'details'
+                    : state.view
         return { ...state, details: id, view, task: null, renaming: false, tab: null }
       })
     },
@@ -455,7 +456,11 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     roomTodoClear: roomId => after(call('room-todo', { roomId, action: 'clear' })),
     chatMapTodo: (payload) => {
       const req = call('chat-map-todo', payload)
-      return payload?.action === 'sync-room' || payload?.syncedRoomTodoId ? after(req) : req
+      const touchesRoom = payload?.action === 'sync-room'
+        || payload?.action === 'clear-done'
+        || Boolean(payload?.syncedRoomTodoId)
+        || payload?.source === 'room'
+      return touchesRoom ? after(req) : req
     },
     send: (sessionId, text, options = {}) => {
       const request = options.request ?? { requestId: options.requestId ?? newSendRequestId() }

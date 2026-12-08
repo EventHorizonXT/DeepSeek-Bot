@@ -99,12 +99,16 @@ function useActiveTranscriptTurn(sessionId, enabled) {
     const schedule = () => {
       if (!frame && typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(measure)
     }
-    document.addEventListener('scroll', schedule, true)
+    const onScroll = (event) => {
+      if (event?.target instanceof Element && !event.target.hasAttribute('data-bt-scroll')) return
+      schedule()
+    }
+    document.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', schedule)
     schedule()
     return () => {
       if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
-      document.removeEventListener('scroll', schedule, true)
+      document.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', schedule)
     }
   }, [sessionId, enabled])
@@ -210,6 +214,7 @@ function FlowNodeRow({
   isExpanded,
   earlierHint,
   readOnly,
+  todoBusy,
   onHover,
   onJump,
   onToggleExpand,
@@ -224,6 +229,7 @@ function FlowNodeRow({
   const turnLabel = formatTurnLabel(node.turn, node.endTurn)
   const timeLabel = formatShortTime(node.time)
   const isSide = (node.lane ?? 0) > 0
+  const showBranchTag = Boolean(isSide && isBranchHead && branch?.label && !samePrefix(node.title, branch.label))
   const showCollapseBtn = isBranchHead && branchSize > 1
   const rowCls = [
     'bt-cmap-row',
@@ -268,7 +274,7 @@ function FlowNodeRow({
       onClick: (event) => { event.stopPropagation(); onToggleExpand(node.id) },
     }, h(isExpanded ? ChevronDownIcon : ChevronRightIcon))),
 
-  (showPartTag || node.speaker || mergedBranchLabels.length > 0 || (isSide && node.status === 'open') || openLinked.length > 0 || showCollapseBtn)
+  (showPartTag || node.speaker || mergedBranchLabels.length > 0 || showBranchTag || (isSide && node.status === 'open') || openLinked.length > 0 || showCollapseBtn)
     ? h('div', { className: 'bt-cmap-row-tags' },
         showPartTag ? h('span', { className: 'bt-cmap-tag' }, t('Part {n}', { n: (node.partIndex ?? 0) + 1 })) : null,
         node.speaker ? h('span', { className: 'bt-cmap-tag' }, node.speaker) : null,
@@ -276,7 +282,7 @@ function FlowNodeRow({
           ? h('span', { className: 'bt-cmap-tag bt-cmap-tag-merge' },
               t('Merged {label}', { label: mergedBranchLabels.join(', ') }))
           : null,
-        isSide && isBranchHead && branch?.label && !samePrefix(node.title, branch.label)
+        showBranchTag
           ? h('span', { className: `bt-cmap-tag bt-cmap-tag-branch ${laneToneClass(node.lane)}` }, branch.label)
           : null,
         isSide && node.status === 'open'
@@ -315,7 +321,7 @@ function FlowNodeRow({
                 type: 'checkbox',
                 className: 'bt-cmap-cb-in',
                 checked: item.done === true,
-                disabled: readOnly,
+                disabled: readOnly || todoBusy,
                 onChange: () => onToggleTodo(item),
               }),
               h('span', { className: 'bt-cmap-cb', 'aria-hidden': true }, item.done ? h(CheckIcon) : null),
@@ -324,11 +330,11 @@ function FlowNodeRow({
         h('div', { className: 'bt-cmap-detail-actions' },
           h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => onJump(node) }, t('Jump to chat')),
           !readOnly ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => onAskNode(node) }, t('Add to chat')) : null,
-          !readOnly ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => onAddTodoFromNode(node) }, t('Save as to-do')) : null))
+          !readOnly ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: todoBusy, onClick: () => onAddTodoFromNode(node) }, t('Save as to-do')) : null))
     : null)
 }
 
-function TodoRow({ item, isGroup, readOnly, highlighted, onToggle, onRemove, onJump, onAsk, onSyncRoom }) {
+function TodoRow({ item, isGroup, readOnly, busy, highlighted, onToggle, onRemove, onJump, onAsk, onSyncRoom }) {
   const turnLabel = Number.isInteger(item.turn) ? `T${item.turn}` : ''
   const isShared = item.source === 'room' || Boolean(item.syncedRoomTodoId)
   return h('div', {
@@ -341,7 +347,7 @@ function TodoRow({ item, isGroup, readOnly, highlighted, onToggle, onRemove, onJ
       type: 'checkbox',
       className: 'bt-cmap-cb-in',
       checked: item.done === true,
-      disabled: readOnly,
+      disabled: readOnly || busy,
       'aria-label': item.done ? t('Mark incomplete: {text}', { text: item.text }) : t('Mark complete: {text}', { text: item.text }),
       onChange: () => onToggle(item),
     }),
@@ -373,6 +379,7 @@ function TodoRow({ item, isGroup, readOnly, highlighted, onToggle, onRemove, onJ
       ? h('button', {
           type: 'button',
           className: 'bt-cmap-act',
+          disabled: busy,
           title: t('Add to group to-dos'),
           'aria-label': t('Add to group to-dos'),
           onClick: () => onSyncRoom(item),
@@ -382,6 +389,7 @@ function TodoRow({ item, isGroup, readOnly, highlighted, onToggle, onRemove, onJ
       ? h('button', {
           type: 'button',
           className: 'bt-cmap-act bt-cmap-act-del',
+          disabled: busy,
           title: t('Remove to-do'),
           'aria-label': t('Remove to-do'),
           onClick: () => onRemove(item),
@@ -398,7 +406,7 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
   const isGroup = room !== undefined
   const scopeId = bot?.id ?? room?.id ?? subject
   const activeSessionId = bot ? currentPart(bot) : (room ? (room.sessionId ?? room.id) : subject)
-  const readOnly = roster?.readOnly === true
+  const readOnly = Boolean(roster?.readOnly)
 
   // Subscribe softly to turn count + running edge so the map stays aware of new replies.
   const turnSignal = useSessions((list) => {
@@ -430,17 +438,26 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
   const [collapsedBranches, setCollapsedBranches] = useState(() => new Set())
   const [todoDraft, setTodoDraft] = useState('')
   const [todoFilterNodeId, setTodoFilterNodeId] = useState(null)
-  const [todoBusy, setTodoBusy] = useState(false)
+  const [todoPending, setTodoPending] = useState(0)
+  const todoBusy = todoPending > 0
 
   const listRef = useRef(null)
   const anchorRefs = useRef(new Map())
-  const [rowCenters, setRowCenters] = useState({})
+  const [rowCenters, setRowCenters] = useState(() => Object.create(null))
   const mountedRef = useRef(true)
   const reqGenRef = useRef(0)
+  const todoGenRef = useRef(0)
+  const loadAbortRef = useRef(null)
+  const activeKey = `${scopeId ?? ''}\0${activeSessionId ?? ''}\0${range}`
+  const activeKeyRef = useRef(activeKey)
+  activeKeyRef.current = activeKey
 
   useEffect(() => {
     mountedRef.current = true
-    return () => { mountedRef.current = false }
+    return () => {
+      mountedRef.current = false
+      loadAbortRef.current?.abort()
+    }
   }, [])
 
   // Reset per-conversation UI selections when switching Bot / group.
@@ -451,18 +468,23 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
     setExpandedNodeId(null)
     setEarlierHintNodeId(null)
     setCollapsedBranches(new Set())
+    setTodoDraft('')
     setTodoFilterNodeId(null)
     setRange('current')
-    setState(prev => ({ ...prev, loading: true, error: null }))
+    setState(prev => ({ ...prev, loading: true, analyzing: false, error: null }))
   }, [scopeId])
 
   const loadMap = useCallback(async (targetRange = range, { silent = false } = {}) => {
     if (!scopeId) return
+    const targetKey = `${scopeId}\0${activeSessionId ?? ''}\0${targetRange}`
     const gen = ++reqGenRef.current
+    loadAbortRef.current?.abort()
+    const controller = typeof AbortController === 'function' ? new AbortController() : null
+    loadAbortRef.current = controller
     if (!silent) setState(prev => ({ ...prev, loading: prev.map === null || prev.map.scopeId !== scopeId, error: null }))
     try {
-      const res = await call('chat-map-read', { sessionId: activeSessionId, range: targetRange })
-      if (!mountedRef.current || gen !== reqGenRef.current) return
+      const res = await call('chat-map-read', { sessionId: activeSessionId, range: targetRange }, controller?.signal)
+      if (!mountedRef.current || gen !== reqGenRef.current || activeKeyRef.current !== targetKey) return
       setState({
         loading: false,
         analyzing: res?.analyzing === true,
@@ -473,26 +495,43 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
         error: typeof res?.lastError === 'string' && res.lastError ? res.lastError : null,
       })
     } catch (error) {
-      if (!mountedRef.current || gen !== reqGenRef.current) return
+      if (error?.name === 'AbortError') return
+      if (!mountedRef.current || gen !== reqGenRef.current || activeKeyRef.current !== targetKey) return
       setState(prev => ({ ...prev, loading: false, error: hostText(error?.message ?? String(error)) }))
     }
   }, [scopeId, activeSessionId, range])
 
+  const lastImmediateKeyRef = useRef('')
   useEffect(() => {
-    if (!visible) return
-    void loadMap(range, { silent: state.map !== null && state.map.scopeId === scopeId && state.map.scopeRange === range })
-  }, [visible, scopeId, activeSessionId, range, turnSignal, running, roomSeq, roomTodoSig])
+    if (!visible) return undefined
+    const silent = state.map !== null && state.map.scopeId === scopeId && state.map.scopeRange === range && lastImmediateKeyRef.current === activeKey
+    lastImmediateKeyRef.current = activeKey
+    if (!silent) {
+      void loadMap(range, { silent: false })
+      return () => { loadAbortRef.current?.abort() }
+    }
+    const timer = setTimeout(() => { void loadMap(range, { silent: true }) }, 120)
+    return () => {
+      clearTimeout(timer)
+      loadAbortRef.current?.abort()
+    }
+  }, [visible, activeKey, scopeId, activeSessionId, range, turnSignal, running, roomSeq, roomTodoSig, loadMap])
 
   const runAnalyze = useCallback(async () => {
     if (readOnly || !activeSessionId) return
+    const targetKey = activeKeyRef.current
+    const gen = ++reqGenRef.current
+    loadAbortRef.current?.abort()
     setState(prev => ({ ...prev, analyzing: true, error: null }))
     try {
       const res = await call('chat-map-analyze', { sessionId: activeSessionId, range, lang: language() })
-      if (!mountedRef.current) return
+      if (!mountedRef.current || activeKeyRef.current !== targetKey) return
       if (res?.cancelled) {
         setState(prev => ({ ...prev, analyzing: false }))
         return
       }
+      // Advance reqGenRef so any earlier in-flight loadMap cannot clobber the fresh AI map.
+      reqGenRef.current = Math.max(reqGenRef.current, gen) + 1
       setState({
         loading: false,
         analyzing: false,
@@ -503,33 +542,43 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
         error: null,
       })
     } catch (error) {
-      if (!mountedRef.current) return
+      if (!mountedRef.current || activeKeyRef.current !== targetKey) return
       setState(prev => ({ ...prev, analyzing: false, error: hostText(error?.message ?? String(error)) }))
     }
   }, [readOnly, activeSessionId, range])
 
   const cancelAnalyze = useCallback(async () => {
+    const targetKey = activeKeyRef.current
     try { await call('chat-map-cancel', { sessionId: activeSessionId, range }) } catch { /* ignore */ }
-    if (mountedRef.current) setState(prev => ({ ...prev, analyzing: false }))
+    if (mountedRef.current && activeKeyRef.current === targetKey) {
+      setState(prev => ({ ...prev, analyzing: false }))
+    }
   }, [activeSessionId, range])
 
   const mutateTodo = useCallback(async (payload) => {
-    if (readOnly || !activeSessionId) return
-    setTodoBusy(true)
+    if (readOnly || !activeSessionId) return false
+    const targetKey = activeKeyRef.current
+    const todoGen = ++todoGenRef.current
+    setTodoPending(count => count + 1)
     try {
       const req = { sessionId: activeSessionId, range, ...payload }
       const res = typeof actions?.chatMapTodo === 'function'
         ? await actions.chatMapTodo(req)
         : await call('chat-map-todo', req)
-      if (!mountedRef.current) return
-      if (Array.isArray(res?.todos)) {
-        setState(prev => (prev.map ? { ...prev, map: { ...prev.map, todos: res.todos } } : prev))
+      if (!mountedRef.current || activeKeyRef.current !== targetKey) return true
+      if (todoGen === todoGenRef.current && Array.isArray(res?.todos)) {
+        reqGenRef.current += 1
+        loadAbortRef.current?.abort()
+        setState(prev => (prev.map ? { ...prev, error: null, map: { ...prev.map, todos: res.todos } } : prev))
       }
+      return true
     } catch (error) {
-      if (!mountedRef.current) return
-      setState(prev => ({ ...prev, error: hostText(error?.message ?? String(error)) }))
+      if (mountedRef.current && activeKeyRef.current === targetKey) {
+        setState(prev => ({ ...prev, error: hostText(error?.message ?? String(error)) }))
+      }
+      return false
     } finally {
-      if (mountedRef.current) setTodoBusy(false)
+      if (mountedRef.current) setTodoPending(count => Math.max(0, count - 1))
     }
   }, [readOnly, activeSessionId, range, actions])
 
@@ -596,7 +645,7 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
     if (!container) return
     const containerRect = container.getBoundingClientRect?.()
     if (!containerRect) return
-    const next = {}
+    const next = Object.create(null)
     let changed = false
     for (const node of visibleNodes) {
       const el = anchorRefs.current.get(node.id)
@@ -677,9 +726,16 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
         setEarlierHintNodeId(null)
         return
       }
-      if (nodeId) {
-        setExpandedNodeId(nodeId)
-        setEarlierHintNodeId(nodeId)
+      const resolvedNodeId = nodeId
+        ?? allNodes.find(n => n.sessionId === targetSession && Number.isInteger(anchor.turn) && n.turn === anchor.turn)?.id
+        ?? null
+      if (resolvedNodeId) {
+        setTab('flow')
+        setTodoFilterNodeId(null)
+        setExpandedNodeId(resolvedNodeId)
+        setEarlierHintNodeId(resolvedNodeId)
+      } else {
+        setState(prev => ({ ...prev, error: t('This node is in an earlier part. Scroll up in the chat to load earlier messages.') }))
       }
       return
     }
@@ -696,7 +752,7 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
     if (typeof document !== 'undefined' && document.querySelector('.bt-panel[data-overlay]')) {
       actions?.closeOverlay?.()
     }
-  }, [activeSessionId, isGroup, room, actions])
+  }, [activeSessionId, isGroup, room, actions, allNodes])
 
   const insertDraft = useCallback((text) => {
     if (!text) return
@@ -706,12 +762,14 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
     }
   }, [actions, activeSessionId])
 
-  const handleAddTodoSubmit = (event) => {
+  const handleAddTodoSubmit = async (event) => {
     event?.preventDefault?.()
     const text = todoDraft.trim()
     if (!text || todoBusy || readOnly) return
-    setTodoDraft('')
-    void mutateTodo({ action: 'add', text })
+    const ok = await mutateTodo({ action: 'add', text })
+    if (ok && mountedRef.current) {
+      setTodoDraft(prev => (prev.trim() === text ? '' : prev))
+    }
   }
 
   const toggleCollapseBranch = (branchId) => {
@@ -932,6 +990,7 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
                         isExpanded: expandedNodeId === node.id,
                         earlierHint: earlierHintNodeId === node.id,
                         readOnly,
+                        todoBusy,
                         onHover: setHoveredNodeId,
                         onJump: target => jumpToAnchor(target, target.id),
                         onToggleExpand: (id) => {
@@ -1031,6 +1090,7 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
                               item,
                               isGroup,
                               readOnly,
+                              busy: todoBusy,
                               highlighted: todoFilterNodeId !== null && item.nodeId === todoFilterNodeId,
                               onToggle: entry => void mutateTodo({
                                 action: 'toggle',
@@ -1085,12 +1145,18 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
                               item,
                               isGroup,
                               readOnly,
+                              busy: todoBusy,
                               highlighted: false,
                               onToggle: entry => void mutateTodo({
                                 action: 'toggle',
                                 id: entry.id,
                                 text: entry.text,
                                 source: entry.source,
+                                nodeId: entry.nodeId,
+                                turn: entry.turn,
+                                anchorSessionId: entry.sessionId,
+                                messageId: entry.messageId,
+                                snippet: entry.snippet,
                                 syncedRoomTodoId: entry.syncedRoomTodoId,
                               }),
                               onRemove: entry => void mutateTodo({
@@ -1102,7 +1168,17 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
                               }),
                               onJump: entry => jumpToAnchor(entry, entry.nodeId),
                               onAsk: entry => insertDraft(t('Follow up on: {text}', { text: entry.text })),
-                              onSyncRoom: entry => void mutateTodo({ action: 'sync-room', id: entry.id, text: entry.text, done: entry.done }),
+                              onSyncRoom: entry => void mutateTodo({
+                                action: 'sync-room',
+                                id: entry.id,
+                                text: entry.text,
+                                done: entry.done,
+                                nodeId: entry.nodeId,
+                                turn: entry.turn,
+                                anchorSessionId: entry.sessionId,
+                                messageId: entry.messageId,
+                                snippet: entry.snippet,
+                              }),
                             }))))
                       : null))))
 }

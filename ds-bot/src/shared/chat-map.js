@@ -38,7 +38,27 @@ const TODO_CUE_RE = /^(?:(?:todo|fixme|action|follow[- ]?up|next step|remaining|
 const CHECKBOX_OPEN_RE = /^\s*(?:[-*+]|\d+\.)\s+\[\s\]\s+(.+)$/
 const CHECKBOX_DONE_RE = /^\s*(?:[-*+]|\d+\.)\s+\[[xX]\]\s+(.+)$/
 const QUESTION_DEFERRED_RE = /(?:later|afterwards|follow[- ]?up|pending|unresolved|todo|稍后|回头|待定|待确认|以后再|后续再|先记着|先放着|还没修|还没测|未解决|未完成)/iu
-const INLINE_TODO_RE = /(?:^|[。！？.!?\n]\s*)(?:(?:TODO|FIXME)\s*[:：]\s*|(?:待办|遗留(?:事项|问题)?|后续待办)\s*[:：]\s*)(.+?)(?=(?:[。！？\n]|$))/giu
+const INLINE_TODO_RE = /(?:^|[。！？.!?\n]\s*)(?:(?:TODO|FIXME)\s*[:：]\s*|(?:待办|遗留(?:事项|问题)?|后续待办)\s*[:：]\s*)(.+?)(?=(?:[。！？\n]|[.!?](?:\s|$)|$))/giu
+
+function toOptionalInt(value) {
+  if (Number.isInteger(value)) return value
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (/^-?\d+$/.test(trimmed)) {
+      const parsed = Number.parseInt(trimmed, 10)
+      if (Number.isSafeInteger(parsed)) return parsed
+    }
+  }
+  return null
+}
+
+function latestTurnOf(ordered) {
+  const current = ordered.filter(item => item.isCurrentPart !== false)
+  const pool = current.length > 0 ? current : ordered
+  return pool.reduce((best, item) => (
+    Number.isInteger(item.turn) && (best === null || item.turn > best) ? item.turn : best
+  ), null)
+}
 
 export function clipText(raw, max = 120) {
   const clean = String(raw ?? '').replace(/\s+/g, ' ').trim()
@@ -295,8 +315,10 @@ export function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [],
     if (prev.done !== true) continue
     const fp = normalizeFingerprint(prev.text)
     if (!fp || seenFp.has(fp)) continue
+    const normalized = prevByFp.get(fp)
+    if (!normalized) continue
     seenFp.add(fp)
-    out.push(prev)
+    out.push(normalized)
   }
 
   const tombstones = [...dismissedByFp.values()].slice(-MAX_DISMISSED)
@@ -313,10 +335,19 @@ export function visibleTodosOf(todos) {
 
 export function fingerprintTurns(turns) {
   if (!Array.isArray(turns) || turns.length === 0) return 'empty'
+  let hash = 0x811c9dc5
+  const mix = (str) => {
+    for (let i = 0; i < str.length; i += 1) {
+      hash ^= str.charCodeAt(i)
+      hash = Math.imul(hash, 0x01000193) >>> 0
+    }
+  }
+  for (const item of turns) {
+    mix(`${item?.sessionId ?? ''}|${item?.partIndex ?? 0}|${item?.turn ?? ''}|${item?.messageId ?? ''}|${(item?.prompt ?? '').length}|${(item?.response ?? '').length}\n`)
+  }
   const last = turns.at(-1)
   const first = turns[0]
-  const sample = `${turns.length}:${first?.sessionId ?? ''}:${first?.turn ?? ''}:${last?.sessionId ?? ''}:${last?.turn ?? ''}:${last?.messageId ?? ''}:${(last?.prompt ?? '').length}:${(last?.response ?? '').length}`
-  return sample
+  return `${turns.length}:${first?.sessionId ?? ''}:${first?.turn ?? ''}:${last?.sessionId ?? ''}:${last?.turn ?? ''}:${hash.toString(16)}`
 }
 
 function chooseSideLane(openBranches) {
@@ -375,51 +406,113 @@ function assignBranchLanes(branches, nodes) {
   }
 }
 
-function compactLongNodes(nodes, branches) {
-  if (nodes.length <= 20) return nodes
+function compactLongNodes(inputNodes, branches) {
+  const idRemap = new Map()
+  const resolveId = (id) => {
+    let cur = id
+    const seen = new Set()
+    while (cur && idRemap.has(cur) && !seen.has(cur)) {
+      seen.add(cur)
+      cur = idRemap.get(cur)
+    }
+    return cur
+  }
+  let current = inputNodes.map(node => ({ ...node }))
   const target = 20
-  const referenced = new Set()
-  for (const node of nodes) {
-    if (node.mergeFromNodeId) referenced.add(node.mergeFromNodeId)
-    for (const mid of node.mergeFromNodeIds ?? []) referenced.add(mid)
-  }
-  for (const branch of branches) {
-    if (branch.forkFromNodeId) referenced.add(branch.forkFromNodeId)
-    if (branch.mergeIntoNodeId) referenced.add(branch.mergeIntoNodeId)
-  }
-  const result = []
-  let i = 0
-  while (i < nodes.length) {
-    const cur = nodes[i]
-    const next = nodes[i + 1]
-    const canFold = next !== undefined
-      && result.length + (nodes.length - i) > target
-      && cur.kind === 'step'
-      && next.kind === 'step'
-      && cur.branchId === next.branchId
-      && cur.partIndex === next.partIndex
-      && !referenced.has(cur.id)
-      && !referenced.has(next.id)
-      && i + 1 < nodes.length - 1
-    if (canFold) {
-      const merged = {
-        ...cur,
-        endTurn: next.endTurn ?? next.turn ?? cur.endTurn ?? cur.turn,
-        summary: next.summary || cur.summary,
-        time: cur.time ?? next.time,
+  if (current.length > target) {
+    const referenced = new Set()
+    for (const node of current) {
+      if (node.mergeFromNodeId) referenced.add(node.mergeFromNodeId)
+      for (const mid of node.mergeFromNodeIds ?? []) referenced.add(mid)
+    }
+    for (const branch of branches) {
+      if (branch.forkFromNodeId) referenced.add(branch.forkFromNodeId)
+      if (branch.mergeIntoNodeId) referenced.add(branch.mergeIntoNodeId)
+    }
+    while (current.length > target) {
+      const result = []
+      let foldedAny = false
+      let i = 0
+      while (i < current.length) {
+        const cur = current[i]
+        const next = current[i + 1]
+        const canFold = next !== undefined
+          && result.length + (current.length - i) > target
+          && cur.kind === 'step'
+          && next.kind === 'step'
+          && cur.branchId === next.branchId
+          && cur.partIndex === next.partIndex
+          && !referenced.has(cur.id)
+          && !referenced.has(next.id)
+          && i + 1 < current.length - 1
+        if (canFold) {
+          const merged = {
+            ...cur,
+            endTurn: next.endTurn ?? next.turn ?? cur.endTurn ?? cur.turn,
+            summary: next.summary || cur.summary,
+            time: cur.time ?? next.time,
+          }
+          idRemap.set(next.id, merged.id)
+          // Re-parent any child that pointed at `next` to `merged.id`.
+          for (let j = i + 2; j < current.length; j += 1) {
+            if (current[j].parentId === next.id) current[j] = { ...current[j], parentId: merged.id }
+          }
+          result.push(merged)
+          foldedAny = true
+          i += 2
+        } else {
+          result.push(cur)
+          i += 1
+        }
       }
-      // Re-parent any child that pointed at `next` to `merged.id`.
-      for (let j = i + 2; j < nodes.length; j += 1) {
-        if (nodes[j].parentId === next.id) nodes[j] = { ...nodes[j], parentId: merged.id }
-      }
-      result.push(merged)
-      i += 2
-    } else {
-      result.push(cur)
-      i += 1
+      current = result
+      if (!foldedAny) break
     }
   }
-  return result
+  if (current.length > MAX_NODES) {
+    // Always preserve the opening origin node alongside the most recent tail.
+    current = [current[0], ...current.slice(-(MAX_NODES - 1))]
+    const kept = new Set(current.map(node => node.id))
+    const byId = new Map(current.map(node => [node.id, node]))
+    const lastSeen = new Map()
+    for (let i = 0; i < current.length; i += 1) {
+      const node = { ...current[i] }
+      if (i === 0) {
+        node.parentId = null
+        node.mergeFromNodeId = null
+        node.mergeFromBranchId = null
+        delete node.mergeFromNodeIds
+        delete node.mergeFromBranchIds
+      } else {
+        if (!node.parentId || !kept.has(node.parentId)) {
+          node.parentId = lastSeen.get(node.branchId) ?? lastSeen.get('main') ?? current[0].id
+        }
+        const rawMerges = Array.isArray(node.mergeFromNodeIds)
+          ? node.mergeFromNodeIds
+          : (node.mergeFromNodeId ? [node.mergeFromNodeId] : [])
+        const validMerges = rawMerges.filter(mid => kept.has(mid) && mid !== node.parentId)
+        node.mergeFromNodeId = validMerges[0] ?? null
+        if (validMerges.length > 0) {
+          node.mergeFromNodeIds = validMerges
+          const validBranches = [...new Set(validMerges.map(mid => byId.get(mid)?.branchId).filter(b => b && b !== node.branchId))]
+          node.mergeFromBranchId = validBranches[0] ?? null
+          if (validBranches.length > 0) node.mergeFromBranchIds = validBranches
+          else delete node.mergeFromBranchIds
+        } else {
+          delete node.mergeFromNodeIds
+          node.mergeFromBranchId = null
+          delete node.mergeFromBranchIds
+        }
+      }
+      lastSeen.set(node.branchId, node.id)
+      current[i] = node
+    }
+    for (const branch of branches) {
+      if (branch.forkFromNodeId && !kept.has(branch.forkFromNodeId)) branch.forkFromNodeId = null
+      if (branch.mergeIntoNodeId && !kept.has(branch.mergeIntoNodeId)) branch.mergeIntoNodeId = null
+    }
+  }
+  return { nodes: current, resolveId }
 }
 
 /**
@@ -438,9 +531,7 @@ export function buildHeuristicMap({
   now = Date.now(),
 }) {
   const ordered = Array.isArray(turns) ? turns.filter(Boolean) : []
-  const latestTurn = ordered.reduce((best, item) => (
-    Number.isInteger(item.turn) && (best === null || item.turn > best) ? item.turn : best
-  ), null)
+  const latestTurn = latestTurnOf(ordered)
   const latestFingerprint = fingerprintTurns(ordered)
 
   if (ordered.length === 0) {
@@ -663,8 +754,10 @@ export function buildHeuristicMap({
   }
 
   const cleanBranches = branches.map(({ tokens: _tokens, tailNodeId: _tail, ...rest }) => rest)
-  const compacted = compactLongNodes(nodes, cleanBranches).slice(-MAX_NODES)
-  assignBranchLanes(cleanBranches, compacted)
+  const { nodes: compacted, resolveId } = compactLongNodes(nodes, cleanBranches)
+  const usedBranches = new Set(['main', ...compacted.map(node => node.branchId)])
+  const finalBranches = cleanBranches.filter(branch => usedBranches.has(branch.id))
+  assignBranchLanes(finalBranches, compacted)
 
   const first = compacted[0]
   const firstTurn = ordered[0]
@@ -681,7 +774,10 @@ export function buildHeuristicMap({
     : null
 
   const validNodeIds = new Set(compacted.map(n => n.id))
-  const mappedTodos = extractedTodos.map(item => (validNodeIds.has(item.nodeId) ? item : { ...item, nodeId: null }))
+  const mappedTodos = extractedTodos.map((item) => {
+    const resolved = item.nodeId ? resolveId(item.nodeId) : null
+    return resolved && validNodeIds.has(resolved) ? { ...item, nodeId: resolved } : { ...item, nodeId: null }
+  })
   const mergedTodos = mergeTodos(existingTodos, mappedTodos, { roomTodos, now })
 
   return {
@@ -697,7 +793,7 @@ export function buildHeuristicMap({
     latestFingerprint,
     hasEarlierParts: Boolean(hasEarlierParts),
     origin,
-    branches: cleanBranches,
+    branches: finalBranches,
     nodes: compacted,
     todos: mergedTodos.visible,
     _storedTodos: mergedTodos.stored,
@@ -790,15 +886,36 @@ export function parseAiChatMap(rawText, {
     const id = typeof b.id === 'string' && b.id.trim() ? b.id.trim().slice(0, 32) : ''
     if (!id) continue
     const label = clipText(b.label || (id === 'main' ? 'Main thread' : id), 38)
-    const status = VALID_BRANCH_STATUSES.has(b.status) ? b.status : (id === 'main' ? 'active' : 'open')
+    if (id === 'main') {
+      branchMap.set('main', {
+        id: 'main',
+        label,
+        lane: 0,
+        status: 'active',
+        forkFromNodeId: null,
+        mergeIntoNodeId: null,
+      })
+      continue
+    }
+    const status = VALID_BRANCH_STATUSES.has(b.status) ? b.status : 'open'
     branchMap.set(id, {
       id,
       label,
-      lane: id === 'main' ? 0 : 1,
+      lane: 1,
       status,
       forkFromNodeId: typeof b.forkFromNodeId === 'string' ? b.forkFromNodeId.trim() || null : null,
       mergeIntoNodeId: typeof b.mergeIntoNodeId === 'string' ? b.mergeIntoNodeId.trim() || null : null,
     })
+  }
+
+  const maxTurnByPart = new Map()
+  let maxRealTurn = null
+  for (const item of ordered) {
+    if (!Number.isInteger(item.turn)) continue
+    if (maxRealTurn === null || item.turn > maxRealTurn) maxRealTurn = item.turn
+    const partKey = Number.isInteger(item.partIndex) ? item.partIndex : 0
+    const prevMax = maxTurnByPart.get(partKey)
+    if (prevMax === undefined || item.turn > prevMax) maxTurnByPart.set(partKey, item.turn)
   }
 
   const seenNodeIds = new Set()
@@ -807,17 +924,27 @@ export function parseAiChatMap(rawText, {
   for (let i = 0; i < rawNodes.length; i += 1) {
     const raw = rawNodes[i]
     if (!raw || typeof raw !== 'object') continue
-    const baseId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 32) : `n${i + 1}`
-    const id = seenNodeIds.has(baseId) ? `${baseId}_${i + 1}` : baseId
+    const isFirst = nodes.length === 0
+    const baseId = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 32) : `n${nodes.length + 1}`
+    let id = baseId
+    if (seenNodeIds.has(id)) {
+      let suffix = i + 1
+      while (seenNodeIds.has(`${baseId}_${suffix}`)) suffix += 1
+      id = `${baseId}_${suffix}`
+    }
     seenNodeIds.add(id)
 
-    const turnNum = Number.isInteger(raw.turn) ? raw.turn : (Number.isInteger(Number(raw.turn)) ? Math.trunc(Number(raw.turn)) : null)
-    const partIdx = Number.isInteger(raw.partIndex) ? raw.partIndex : null
-    const matched = matchRealTurn(ordered, turnNum, partIdx) ?? ordered[Math.min(i, ordered.length - 1)]
-    const rawEnd = Number.isInteger(raw.endTurn) ? raw.endTurn : (Number.isInteger(Number(raw.endTurn)) ? Math.trunc(Number(raw.endTurn)) : null)
-    const endTurn = rawEnd !== null && Number.isInteger(matched.turn) && rawEnd > matched.turn ? rawEnd : null
+    const turnNum = toOptionalInt(raw.turn)
+    const partIdx = toOptionalInt(raw.partIndex)
+    const matched = matchRealTurn(ordered, turnNum, partIdx) ?? ordered[Math.min(nodes.length, ordered.length - 1)]
+    const rawEnd = toOptionalInt(raw.endTurn)
+    const partMaxTurn = maxTurnByPart.get(Number.isInteger(matched.partIndex) ? matched.partIndex : 0) ?? maxRealTurn
+    const endTurn = rawEnd !== null && Number.isInteger(matched.turn) && rawEnd > matched.turn && (partMaxTurn === null || rawEnd <= partMaxTurn)
+      ? rawEnd
+      : null
 
-    const branchId = typeof raw.branchId === 'string' && raw.branchId.trim() ? raw.branchId.trim().slice(0, 32) : 'main'
+    const rawBranchId = typeof raw.branchId === 'string' && raw.branchId.trim() ? raw.branchId.trim().slice(0, 32) : 'main'
+    const branchId = isFirst ? 'main' : rawBranchId
     if (!branchMap.has(branchId)) {
       branchMap.set(branchId, {
         id: branchId,
@@ -828,9 +955,9 @@ export function parseAiChatMap(rawText, {
         mergeIntoNodeId: null,
       })
     }
-    const rawKind = VALID_KINDS.has(raw.kind) ? raw.kind : (i === 0 ? 'origin' : (branchId === 'main' ? 'step' : 'branch'))
-    const kind = i === 0 ? 'origin' : rawKind
-    const title = clipText(raw.title || makeTitleFromTurn(matched, i), 72)
+    const rawKind = VALID_KINDS.has(raw.kind) ? raw.kind : (isFirst ? 'origin' : (branchId === 'main' ? 'step' : 'branch'))
+    const kind = isFirst ? 'origin' : rawKind
+    const title = clipText(raw.title || makeTitleFromTurn(matched, nodes.length), 72)
     const summary = clipText(raw.summary ?? '', 160)
     const status = VALID_STATUSES.has(raw.status) ? raw.status : (i === rawNodes.length - 1 ? 'active' : 'done')
 
@@ -859,7 +986,7 @@ export function parseAiChatMap(rawText, {
       summary,
       kind,
       status,
-      branchId: i === 0 ? 'main' : branchId,
+      branchId,
       lane: 0,
       parentId: typeof raw.parentId === 'string' && raw.parentId.trim() ? raw.parentId.trim() : null,
       mergeFromBranchId: mergeBranchList[0] ?? null,
@@ -906,7 +1033,7 @@ export function parseAiChatMap(rawText, {
       // If the model provided mergeFromBranchId without mergeFromNodeId, resolve tail node of that branch.
       for (const mb of node.mergeFromBranchIds ?? (node.mergeFromBranchId ? [node.mergeFromBranchId] : [])) {
         const tailId = lastInBranch.get(mb)
-        if (mb !== 'main' && tailId && priorIds.has(tailId) && !validMergeNodes.includes(tailId)) {
+        if (mb !== 'main' && tailId && tailId !== node.parentId && priorIds.has(tailId) && !validMergeNodes.includes(tailId)) {
           validMergeNodes.push(tailId)
         }
       }
@@ -949,7 +1076,8 @@ export function parseAiChatMap(rawText, {
 
   const first = nodes[0]
   const rawOrigin = parsed.origin && typeof parsed.origin === 'object' ? parsed.origin : {}
-  const originTurn = matchRealTurn(ordered, Number.isInteger(rawOrigin.turn) ? rawOrigin.turn : first.turn, null) ?? ordered[0]
+  const parsedOriginTurn = toOptionalInt(rawOrigin.turn)
+  const originTurn = matchRealTurn(ordered, parsedOriginTurn ?? first.turn, null) ?? ordered[0]
   const origin = {
     title: clipText(rawOrigin.title || first.title, 96),
     summary: clipText(rawOrigin.summary || first.summary || cleanSentence(originTurn?.prompt || '', 200) || first.title, 220),
@@ -966,7 +1094,7 @@ export function parseAiChatMap(rawText, {
     const text = clipText(rawTodo.text ?? rawTodo.title ?? '', 160)
     if (!text) continue
     const linkedNode = typeof rawTodo.nodeId === 'string' && nodeById.has(rawTodo.nodeId) ? nodeById.get(rawTodo.nodeId) : null
-    const rawTurn = Number.isInteger(rawTodo.turn) ? rawTodo.turn : linkedNode?.turn ?? null
+    const rawTurn = toOptionalInt(rawTodo.turn) ?? linkedNode?.turn ?? null
     const matched = rawTurn !== null ? matchRealTurn(ordered, rawTurn, linkedNode?.partIndex ?? null) : null
     aiTodos.push({
       text,
@@ -981,9 +1109,7 @@ export function parseAiChatMap(rawText, {
   }
 
   const mergedTodos = mergeTodos(existingTodos, aiTodos, { roomTodos, now })
-  const latestTurn = ordered.reduce((best, item) => (
-    Number.isInteger(item.turn) && (best === null || item.turn > best) ? item.turn : best
-  ), null)
+  const latestTurn = latestTurnOf(ordered)
 
   return {
     version: CHAT_MAP_VERSION,
@@ -1040,8 +1166,9 @@ export function computeFlowGraph(visibleNodes = [], rowCenters = {}, {
   const maxLane = list.reduce((best, node) => Math.max(best, Math.min(MAX_LANES - 1, Math.max(0, node?.lane ?? 0))), 0)
   const railWidth = padLeft * 2 + maxLane * laneGap
   const laneX = lane => padLeft + Math.min(MAX_LANES - 1, Math.max(0, lane ?? 0)) * laneGap
+  const hasCenters = rowCenters !== null && typeof rowCenters === 'object'
   const yOf = (node, index) => {
-    const measured = rowCenters?.[node.id]
+    const measured = hasCenters && Object.hasOwn(rowCenters, node.id) ? rowCenters[node.id] : undefined
     return Number.isFinite(measured) ? measured : Math.round(index * defaultRowHeight + 22)
   }
 
@@ -1095,8 +1222,11 @@ export function computeFlowGraph(visibleNodes = [], rowCenters = {}, {
         pushEdge(prevInBranch.id, node.id, 'branch', node.lane, node.branchId)
       } else if (node.parentId && pos.has(node.parentId)) {
         pushEdge(node.parentId, node.id, 'fork', node.lane, node.branchId)
-      } else if (prevMain && pos.get(prevMain.id)?.index < pos.get(node.id)?.index) {
-        pushEdge(prevMain.id, node.id, 'fork', node.lane, node.branchId)
+      } else {
+        const lastMain = lastVisibleInBranch.get('main')
+        if (lastMain && pos.get(lastMain.id)?.index < pos.get(node.id)?.index) {
+          pushEdge(lastMain.id, node.id, 'fork', node.lane, node.branchId)
+        }
       }
       lastVisibleInBranch.set(node.branchId, node)
     } else if (node.branchId === 'main') {

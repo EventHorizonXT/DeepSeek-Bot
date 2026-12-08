@@ -678,6 +678,7 @@ export const STORAGE_MANIFEST = Object.freeze([
     hideFromBots: true,
     moveWithData: true,
     privacyTier: 'private-shared',
+    privacyShared: true,
   }),
   entry({
     name: 'avatars',

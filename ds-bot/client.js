@@ -28540,7 +28540,7 @@ var registry = new Map([
   builtin("workspace", 3, 360, 440, null),
   builtin("canvas", 4, 400, 520, null, { title: "Canvas", files: true, extensions: [".html", ".htm"] }),
   builtin("reader", 5, 360, 520, 720, { title: "Reader", files: true, extensions: [".md", ".markdown", ".mdx"] }),
-  builtin("chat-map", 6, 340, 420, 640, { title: "Thread map", menu: true })
+  builtin("chat-map", 6, 340, 420, 640, { title: "Thread map", menu: true, teamOnly: true })
 ]);
 var normWidth = (w) => {
   const min = Number.isFinite(w?.min) && w.min >= 240 ? Math.round(w.min) : 360;
@@ -28622,7 +28622,8 @@ var getSideApp = (id) => typeof id === "string" ? registry.get(id) : void 0;
 var listSideApps = () => [...registry.values()].sort((a, b2) => a.order - b2.order || a.id.localeCompare(b2.id));
 var isSideApp = (id) => typeof id === "string" && registry.has(id);
 var isFileApp = (id) => getSideApp(id)?.files === true;
-var menuSideApps = () => listSideApps().filter((app) => (app.source === "plugin" || app.menu === true) && !app.files && typeof app.render === "function");
+var isSideAppAvailable = (app, { hasSubjectDetails = true } = {}) => Boolean(app && (!app.teamOnly || hasSubjectDetails));
+var menuSideApps = (options) => listSideApps().filter((app) => (app.source === "plugin" || app.menu === true) && !app.files && typeof app.render === "function" && isSideAppAvailable(app, options));
 function fileAppForPath(filePath) {
   const ext = /[^./\\](\.[^./\\]+)$/.exec(String(filePath ?? "").trim().toLowerCase())?.[1];
   return ext ? listSideApps().find((app) => app.files && app.extensions?.includes(ext)) : void 0;
@@ -36273,7 +36274,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
           if (state.rightPanel !== void 0) return { ...state, details: null, view: "details", task: null, renaming: false, tab: null, side: null };
         }
         if (subjectOf(snap, state.details) === subjectOf(snap, id)) return { ...state, details: id };
-        const view = state.view === "workspace" ? state.rightPanel !== void 0 && !hasWorkspace ? "details" : "workspace" : state.view === "browser" && snap.byId[id] === void 0 ? "details" : state.view === "side" && !(snap.sideChats?.[snap.byId[id]?.id] ?? []).some((chat) => chat?.id === state.side) ? "details" : state.view === "task" ? "details" : isFileApp(state.view) && !(state.fileTabs?.[subjectOf(snap, id)] ?? []).some((tab) => tab.key === state.fileTab) ? "details" : state.view;
+        const view = state.view === "workspace" ? state.rightPanel !== void 0 && !hasWorkspace ? "details" : "workspace" : state.view === "browser" && snap.byId[id] === void 0 ? "details" : state.view === "side" && !(snap.sideChats?.[snap.byId[id]?.id] ?? []).some((chat) => chat?.id === state.side) ? "details" : state.view === "task" ? "details" : isFileApp(state.view) && !(state.fileTabs?.[subjectOf(snap, id)] ?? []).some((tab) => tab.key === state.fileTab) ? "details" : !hasSubject && getSideApp(state.view)?.teamOnly === true ? "details" : state.view;
         return { ...state, details: id, view, task: null, renaming: false, tab: null };
       });
     },
@@ -36593,7 +36594,8 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     roomTodoClear: (roomId) => after(call2("room-todo", { roomId, action: "clear" })),
     chatMapTodo: (payload) => {
       const req = call2("chat-map-todo", payload);
-      return payload?.action === "sync-room" || payload?.syncedRoomTodoId ? after(req) : req;
+      const touchesRoom = payload?.action === "sync-room" || payload?.action === "clear-done" || Boolean(payload?.syncedRoomTodoId) || payload?.source === "room";
+      return touchesRoom ? after(req) : req;
     },
     send: (sessionId, text, options = {}) => {
       const request2 = options.request ?? { requestId: options.requestId ?? newSendRequestId() };
@@ -59923,7 +59925,7 @@ function UserMessageCell({ node, sessionId, useRoster, actions, renderMessageIma
   const fold = { data, text, shown, folded, control, onClick: tapTools };
   return (0, import_react53.createElement)(
     "div",
-    { ref: row, className: "bt-umsg", "data-steering": steering || void 0, ...messageAnchor(sessionId, node.location?.turn?.turn ?? data.turn, "prompt") },
+    { ref: row, className: "bt-umsg", "data-steering": steering || void 0, ...messageAnchor(sessionId, node.location?.turn?.turn ?? data.turn, "prompt", sessionEventMessageId(data.seq)) },
     (0, import_react53.createElement)(
       "div",
       { className: "bt-ustack" },
@@ -60803,7 +60805,7 @@ function EarlierUser({ row, sessionId, roster, actions, renderUserAttachments, r
   const hasMeta = row.via !== void 0 || showTime && Number.isFinite(row.time);
   return (0, import_react54.createElement)(
     "div",
-    { className: "bt-urow", ...messageAnchor(row.sessionId, row.turn, "prompt") },
+    { className: "bt-urow", ...messageAnchor(row.sessionId, row.turn, "prompt", sessionEventMessageId(row.seq)) },
     attachments,
     showBubble ? (0, import_react54.createElement)(
       "div",
@@ -89485,7 +89487,7 @@ var SIDE_APP_CSS = `
 
 /* Thread Map Side App */
 .bt-cmap{background:var(--bt-main);color:var(--bt-ink);min-height:0;overflow:hidden}
-.bt-cmap-bar{padding:6px 10px;gap:6px;flex-wrap:nowrap}
+.bt-cmap-bar{padding:6px 10px;gap:6px;row-gap:4px}
 .bt-cmap-bar-end{margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:none}
 .bt-cmap-scope{height:26px;padding:0 8px;border:.5px solid var(--bt-line-2);border-radius:999px;background:none;color:var(--bt-ink-2);font:inherit;font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap;flex:none;transition:background-color .12s ease,color .12s ease,border-color .12s ease}
 .bt-cmap-scope:hover{background:var(--bt-hover);color:var(--bt-ink)}
@@ -94661,7 +94663,23 @@ var TODO_CUE_RE = /^(?:(?:todo|fixme|action|follow[- ]?up|next step|remaining|le
 var CHECKBOX_OPEN_RE = /^\s*(?:[-*+]|\d+\.)\s+\[\s\]\s+(.+)$/;
 var CHECKBOX_DONE_RE = /^\s*(?:[-*+]|\d+\.)\s+\[[xX]\]\s+(.+)$/;
 var QUESTION_DEFERRED_RE = /(?:later|afterwards|follow[- ]?up|pending|unresolved|todo|稍后|回头|待定|待确认|以后再|后续再|先记着|先放着|还没修|还没测|未解决|未完成)/iu;
-var INLINE_TODO_RE = /(?:^|[。！？.!?\n]\s*)(?:(?:TODO|FIXME)\s*[:：]\s*|(?:待办|遗留(?:事项|问题)?|后续待办)\s*[:：]\s*)(.+?)(?=(?:[。！？\n]|$))/giu;
+var INLINE_TODO_RE = /(?:^|[。！？.!?\n]\s*)(?:(?:TODO|FIXME)\s*[:：]\s*|(?:待办|遗留(?:事项|问题)?|后续待办)\s*[:：]\s*)(.+?)(?=(?:[。！？\n]|[.!?](?:\s|$)|$))/giu;
+function toOptionalInt(value) {
+  if (Number.isInteger(value)) return value;
+  if (typeof value === "string") {
+    const trimmed2 = value.trim();
+    if (/^-?\d+$/.test(trimmed2)) {
+      const parsed = Number.parseInt(trimmed2, 10);
+      if (Number.isSafeInteger(parsed)) return parsed;
+    }
+  }
+  return null;
+}
+function latestTurnOf2(ordered) {
+  const current2 = ordered.filter((item) => item.isCurrentPart !== false);
+  const pool = current2.length > 0 ? current2 : ordered;
+  return pool.reduce((best, item) => Number.isInteger(item.turn) && (best === null || item.turn > best) ? item.turn : best, null);
+}
 function clipText(raw, max = 120) {
   const clean = String(raw ?? "").replace(/\s+/g, " ").trim();
   if (clean.length <= max) return clean;
@@ -94870,8 +94888,10 @@ function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [], now: n
     if (prev.done !== true) continue;
     const fp = normalizeFingerprint(prev.text);
     if (!fp || seenFp.has(fp)) continue;
+    const normalized2 = prevByFp.get(fp);
+    if (!normalized2) continue;
     seenFp.add(fp);
-    out.push(prev);
+    out.push(normalized2);
   }
   const tombstones = [...dismissedByFp.values()].slice(-MAX_DISMISSED);
   return {
@@ -94885,10 +94905,20 @@ function visibleTodosOf(todos) {
 }
 function fingerprintTurns(turns2) {
   if (!Array.isArray(turns2) || turns2.length === 0) return "empty";
+  let hash = 2166136261;
+  const mix = (str) => {
+    for (let i = 0; i < str.length; i += 1) {
+      hash ^= str.charCodeAt(i);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+  };
+  for (const item of turns2) {
+    mix(`${item?.sessionId ?? ""}|${item?.partIndex ?? 0}|${item?.turn ?? ""}|${item?.messageId ?? ""}|${(item?.prompt ?? "").length}|${(item?.response ?? "").length}
+`);
+  }
   const last = turns2.at(-1);
   const first = turns2[0];
-  const sample = `${turns2.length}:${first?.sessionId ?? ""}:${first?.turn ?? ""}:${last?.sessionId ?? ""}:${last?.turn ?? ""}:${last?.messageId ?? ""}:${(last?.prompt ?? "").length}:${(last?.response ?? "").length}`;
-  return sample;
+  return `${turns2.length}:${first?.sessionId ?? ""}:${first?.turn ?? ""}:${last?.sessionId ?? ""}:${last?.turn ?? ""}:${hash.toString(16)}`;
 }
 function chooseSideLane(openBranches) {
   const used = new Set(openBranches.map((b2) => b2.lane));
@@ -94942,42 +94972,101 @@ function assignBranchLanes(branches, nodes) {
     node.lane = node.branchId === "main" ? 0 : laneByBranch.get(node.branchId) ?? 1;
   }
 }
-function compactLongNodes(nodes, branches) {
-  if (nodes.length <= 20) return nodes;
+function compactLongNodes(inputNodes, branches) {
+  const idRemap = /* @__PURE__ */ new Map();
+  const resolveId = (id) => {
+    let cur = id;
+    const seen = /* @__PURE__ */ new Set();
+    while (cur && idRemap.has(cur) && !seen.has(cur)) {
+      seen.add(cur);
+      cur = idRemap.get(cur);
+    }
+    return cur;
+  };
+  let current2 = inputNodes.map((node) => ({ ...node }));
   const target = 20;
-  const referenced = /* @__PURE__ */ new Set();
-  for (const node of nodes) {
-    if (node.mergeFromNodeId) referenced.add(node.mergeFromNodeId);
-    for (const mid of node.mergeFromNodeIds ?? []) referenced.add(mid);
-  }
-  for (const branch of branches) {
-    if (branch.forkFromNodeId) referenced.add(branch.forkFromNodeId);
-    if (branch.mergeIntoNodeId) referenced.add(branch.mergeIntoNodeId);
-  }
-  const result = [];
-  let i = 0;
-  while (i < nodes.length) {
-    const cur = nodes[i];
-    const next = nodes[i + 1];
-    const canFold = next !== void 0 && result.length + (nodes.length - i) > target && cur.kind === "step" && next.kind === "step" && cur.branchId === next.branchId && cur.partIndex === next.partIndex && !referenced.has(cur.id) && !referenced.has(next.id) && i + 1 < nodes.length - 1;
-    if (canFold) {
-      const merged = {
-        ...cur,
-        endTurn: next.endTurn ?? next.turn ?? cur.endTurn ?? cur.turn,
-        summary: next.summary || cur.summary,
-        time: cur.time ?? next.time
-      };
-      for (let j = i + 2; j < nodes.length; j += 1) {
-        if (nodes[j].parentId === next.id) nodes[j] = { ...nodes[j], parentId: merged.id };
+  if (current2.length > target) {
+    const referenced = /* @__PURE__ */ new Set();
+    for (const node of current2) {
+      if (node.mergeFromNodeId) referenced.add(node.mergeFromNodeId);
+      for (const mid of node.mergeFromNodeIds ?? []) referenced.add(mid);
+    }
+    for (const branch of branches) {
+      if (branch.forkFromNodeId) referenced.add(branch.forkFromNodeId);
+      if (branch.mergeIntoNodeId) referenced.add(branch.mergeIntoNodeId);
+    }
+    while (current2.length > target) {
+      const result = [];
+      let foldedAny = false;
+      let i = 0;
+      while (i < current2.length) {
+        const cur = current2[i];
+        const next = current2[i + 1];
+        const canFold = next !== void 0 && result.length + (current2.length - i) > target && cur.kind === "step" && next.kind === "step" && cur.branchId === next.branchId && cur.partIndex === next.partIndex && !referenced.has(cur.id) && !referenced.has(next.id) && i + 1 < current2.length - 1;
+        if (canFold) {
+          const merged = {
+            ...cur,
+            endTurn: next.endTurn ?? next.turn ?? cur.endTurn ?? cur.turn,
+            summary: next.summary || cur.summary,
+            time: cur.time ?? next.time
+          };
+          idRemap.set(next.id, merged.id);
+          for (let j = i + 2; j < current2.length; j += 1) {
+            if (current2[j].parentId === next.id) current2[j] = { ...current2[j], parentId: merged.id };
+          }
+          result.push(merged);
+          foldedAny = true;
+          i += 2;
+        } else {
+          result.push(cur);
+          i += 1;
+        }
       }
-      result.push(merged);
-      i += 2;
-    } else {
-      result.push(cur);
-      i += 1;
+      current2 = result;
+      if (!foldedAny) break;
     }
   }
-  return result;
+  if (current2.length > MAX_NODES2) {
+    current2 = [current2[0], ...current2.slice(-(MAX_NODES2 - 1))];
+    const kept = new Set(current2.map((node) => node.id));
+    const byId = new Map(current2.map((node) => [node.id, node]));
+    const lastSeen = /* @__PURE__ */ new Map();
+    for (let i = 0; i < current2.length; i += 1) {
+      const node = { ...current2[i] };
+      if (i === 0) {
+        node.parentId = null;
+        node.mergeFromNodeId = null;
+        node.mergeFromBranchId = null;
+        delete node.mergeFromNodeIds;
+        delete node.mergeFromBranchIds;
+      } else {
+        if (!node.parentId || !kept.has(node.parentId)) {
+          node.parentId = lastSeen.get(node.branchId) ?? lastSeen.get("main") ?? current2[0].id;
+        }
+        const rawMerges = Array.isArray(node.mergeFromNodeIds) ? node.mergeFromNodeIds : node.mergeFromNodeId ? [node.mergeFromNodeId] : [];
+        const validMerges = rawMerges.filter((mid) => kept.has(mid) && mid !== node.parentId);
+        node.mergeFromNodeId = validMerges[0] ?? null;
+        if (validMerges.length > 0) {
+          node.mergeFromNodeIds = validMerges;
+          const validBranches = [...new Set(validMerges.map((mid) => byId.get(mid)?.branchId).filter((b2) => b2 && b2 !== node.branchId))];
+          node.mergeFromBranchId = validBranches[0] ?? null;
+          if (validBranches.length > 0) node.mergeFromBranchIds = validBranches;
+          else delete node.mergeFromBranchIds;
+        } else {
+          delete node.mergeFromNodeIds;
+          node.mergeFromBranchId = null;
+          delete node.mergeFromBranchIds;
+        }
+      }
+      lastSeen.set(node.branchId, node.id);
+      current2[i] = node;
+    }
+    for (const branch of branches) {
+      if (branch.forkFromNodeId && !kept.has(branch.forkFromNodeId)) branch.forkFromNodeId = null;
+      if (branch.mergeIntoNodeId && !kept.has(branch.mergeIntoNodeId)) branch.mergeIntoNodeId = null;
+    }
+  }
+  return { nodes: current2, resolveId };
 }
 function buildHeuristicMap({
   scopeId,
@@ -94991,7 +95080,7 @@ function buildHeuristicMap({
   now: now3 = Date.now()
 }) {
   const ordered = Array.isArray(turns2) ? turns2.filter(Boolean) : [];
-  const latestTurn = ordered.reduce((best, item) => Number.isInteger(item.turn) && (best === null || item.turn > best) ? item.turn : best, null);
+  const latestTurn = latestTurnOf2(ordered);
   const latestFingerprint = fingerprintTurns(ordered);
   if (ordered.length === 0) {
     const mergedTodos2 = mergeTodos(existingTodos, [], { roomTodos, now: now3 });
@@ -95194,8 +95283,10 @@ ${responseText}`);
     }
   }
   const cleanBranches = branches.map(({ tokens: _tokens, tailNodeId: _tail, ...rest }) => rest);
-  const compacted = compactLongNodes(nodes, cleanBranches).slice(-MAX_NODES2);
-  assignBranchLanes(cleanBranches, compacted);
+  const { nodes: compacted, resolveId } = compactLongNodes(nodes, cleanBranches);
+  const usedBranches = /* @__PURE__ */ new Set(["main", ...compacted.map((node) => node.branchId)]);
+  const finalBranches = cleanBranches.filter((branch) => usedBranches.has(branch.id));
+  assignBranchLanes(finalBranches, compacted);
   const first = compacted[0];
   const firstTurn = ordered[0];
   const origin = first ? {
@@ -95208,7 +95299,10 @@ ${responseText}`);
     snippet: first.snippet
   } : null;
   const validNodeIds = new Set(compacted.map((n) => n.id));
-  const mappedTodos = extractedTodos.map((item) => validNodeIds.has(item.nodeId) ? item : { ...item, nodeId: null });
+  const mappedTodos = extractedTodos.map((item) => {
+    const resolved = item.nodeId ? resolveId(item.nodeId) : null;
+    return resolved && validNodeIds.has(resolved) ? { ...item, nodeId: resolved } : { ...item, nodeId: null };
+  });
   const mergedTodos = mergeTodos(existingTodos, mappedTodos, { roomTodos, now: now3 });
   return {
     version: CHAT_MAP_VERSION,
@@ -95223,7 +95317,7 @@ ${responseText}`);
     latestFingerprint,
     hasEarlierParts: Boolean(hasEarlierParts),
     origin,
-    branches: cleanBranches,
+    branches: finalBranches,
     nodes: compacted,
     todos: mergedTodos.visible,
     _storedTodos: mergedTodos.stored,
@@ -95309,15 +95403,35 @@ function parseAiChatMap(rawText, {
     const id = typeof b2.id === "string" && b2.id.trim() ? b2.id.trim().slice(0, 32) : "";
     if (!id) continue;
     const label = clipText(b2.label || (id === "main" ? "Main thread" : id), 38);
-    const status = VALID_BRANCH_STATUSES.has(b2.status) ? b2.status : id === "main" ? "active" : "open";
+    if (id === "main") {
+      branchMap.set("main", {
+        id: "main",
+        label,
+        lane: 0,
+        status: "active",
+        forkFromNodeId: null,
+        mergeIntoNodeId: null
+      });
+      continue;
+    }
+    const status = VALID_BRANCH_STATUSES.has(b2.status) ? b2.status : "open";
     branchMap.set(id, {
       id,
       label,
-      lane: id === "main" ? 0 : 1,
+      lane: 1,
       status,
       forkFromNodeId: typeof b2.forkFromNodeId === "string" ? b2.forkFromNodeId.trim() || null : null,
       mergeIntoNodeId: typeof b2.mergeIntoNodeId === "string" ? b2.mergeIntoNodeId.trim() || null : null
     });
+  }
+  const maxTurnByPart = /* @__PURE__ */ new Map();
+  let maxRealTurn = null;
+  for (const item of ordered) {
+    if (!Number.isInteger(item.turn)) continue;
+    if (maxRealTurn === null || item.turn > maxRealTurn) maxRealTurn = item.turn;
+    const partKey = Number.isInteger(item.partIndex) ? item.partIndex : 0;
+    const prevMax = maxTurnByPart.get(partKey);
+    if (prevMax === void 0 || item.turn > prevMax) maxTurnByPart.set(partKey, item.turn);
   }
   const seenNodeIds = /* @__PURE__ */ new Set();
   const rawNodes = parsed.nodes.slice(0, MAX_NODES2);
@@ -95325,15 +95439,23 @@ function parseAiChatMap(rawText, {
   for (let i = 0; i < rawNodes.length; i += 1) {
     const raw = rawNodes[i];
     if (!raw || typeof raw !== "object") continue;
-    const baseId = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim().slice(0, 32) : `n${i + 1}`;
-    const id = seenNodeIds.has(baseId) ? `${baseId}_${i + 1}` : baseId;
+    const isFirst = nodes.length === 0;
+    const baseId = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim().slice(0, 32) : `n${nodes.length + 1}`;
+    let id = baseId;
+    if (seenNodeIds.has(id)) {
+      let suffix = i + 1;
+      while (seenNodeIds.has(`${baseId}_${suffix}`)) suffix += 1;
+      id = `${baseId}_${suffix}`;
+    }
     seenNodeIds.add(id);
-    const turnNum = Number.isInteger(raw.turn) ? raw.turn : Number.isInteger(Number(raw.turn)) ? Math.trunc(Number(raw.turn)) : null;
-    const partIdx = Number.isInteger(raw.partIndex) ? raw.partIndex : null;
-    const matched = matchRealTurn(ordered, turnNum, partIdx) ?? ordered[Math.min(i, ordered.length - 1)];
-    const rawEnd = Number.isInteger(raw.endTurn) ? raw.endTurn : Number.isInteger(Number(raw.endTurn)) ? Math.trunc(Number(raw.endTurn)) : null;
-    const endTurn = rawEnd !== null && Number.isInteger(matched.turn) && rawEnd > matched.turn ? rawEnd : null;
-    const branchId = typeof raw.branchId === "string" && raw.branchId.trim() ? raw.branchId.trim().slice(0, 32) : "main";
+    const turnNum = toOptionalInt(raw.turn);
+    const partIdx = toOptionalInt(raw.partIndex);
+    const matched = matchRealTurn(ordered, turnNum, partIdx) ?? ordered[Math.min(nodes.length, ordered.length - 1)];
+    const rawEnd = toOptionalInt(raw.endTurn);
+    const partMaxTurn = maxTurnByPart.get(Number.isInteger(matched.partIndex) ? matched.partIndex : 0) ?? maxRealTurn;
+    const endTurn = rawEnd !== null && Number.isInteger(matched.turn) && rawEnd > matched.turn && (partMaxTurn === null || rawEnd <= partMaxTurn) ? rawEnd : null;
+    const rawBranchId = typeof raw.branchId === "string" && raw.branchId.trim() ? raw.branchId.trim().slice(0, 32) : "main";
+    const branchId = isFirst ? "main" : rawBranchId;
     if (!branchMap.has(branchId)) {
       branchMap.set(branchId, {
         id: branchId,
@@ -95344,9 +95466,9 @@ function parseAiChatMap(rawText, {
         mergeIntoNodeId: null
       });
     }
-    const rawKind = VALID_KINDS.has(raw.kind) ? raw.kind : i === 0 ? "origin" : branchId === "main" ? "step" : "branch";
-    const kind = i === 0 ? "origin" : rawKind;
-    const title = clipText(raw.title || makeTitleFromTurn(matched, i), 72);
+    const rawKind = VALID_KINDS.has(raw.kind) ? raw.kind : isFirst ? "origin" : branchId === "main" ? "step" : "branch";
+    const kind = isFirst ? "origin" : rawKind;
+    const title = clipText(raw.title || makeTitleFromTurn(matched, nodes.length), 72);
     const summary = clipText(raw.summary ?? "", 160);
     const status = VALID_STATUSES.has(raw.status) ? raw.status : i === rawNodes.length - 1 ? "active" : "done";
     const mergeFromList = [];
@@ -95373,7 +95495,7 @@ function parseAiChatMap(rawText, {
       summary,
       kind,
       status,
-      branchId: i === 0 ? "main" : branchId,
+      branchId,
       lane: 0,
       parentId: typeof raw.parentId === "string" && raw.parentId.trim() ? raw.parentId.trim() : null,
       mergeFromBranchId: mergeBranchList[0] ?? null,
@@ -95416,7 +95538,7 @@ function parseAiChatMap(rawText, {
       }
       for (const mb of node.mergeFromBranchIds ?? (node.mergeFromBranchId ? [node.mergeFromBranchId] : [])) {
         const tailId = lastInBranch.get(mb);
-        if (mb !== "main" && tailId && priorIds.has(tailId) && !validMergeNodes.includes(tailId)) {
+        if (mb !== "main" && tailId && tailId !== node.parentId && priorIds.has(tailId) && !validMergeNodes.includes(tailId)) {
           validMergeNodes.push(tailId);
         }
       }
@@ -95456,7 +95578,8 @@ function parseAiChatMap(rawText, {
   assignBranchLanes(branches, nodes);
   const first = nodes[0];
   const rawOrigin = parsed.origin && typeof parsed.origin === "object" ? parsed.origin : {};
-  const originTurn = matchRealTurn(ordered, Number.isInteger(rawOrigin.turn) ? rawOrigin.turn : first.turn, null) ?? ordered[0];
+  const parsedOriginTurn = toOptionalInt(rawOrigin.turn);
+  const originTurn = matchRealTurn(ordered, parsedOriginTurn ?? first.turn, null) ?? ordered[0];
   const origin = {
     title: clipText(rawOrigin.title || first.title, 96),
     summary: clipText(rawOrigin.summary || first.summary || cleanSentence(originTurn?.prompt || "", 200) || first.title, 220),
@@ -95472,7 +95595,7 @@ function parseAiChatMap(rawText, {
     const text = clipText(rawTodo.text ?? rawTodo.title ?? "", 160);
     if (!text) continue;
     const linkedNode = typeof rawTodo.nodeId === "string" && nodeById.has(rawTodo.nodeId) ? nodeById.get(rawTodo.nodeId) : null;
-    const rawTurn = Number.isInteger(rawTodo.turn) ? rawTodo.turn : linkedNode?.turn ?? null;
+    const rawTurn = toOptionalInt(rawTodo.turn) ?? linkedNode?.turn ?? null;
     const matched = rawTurn !== null ? matchRealTurn(ordered, rawTurn, linkedNode?.partIndex ?? null) : null;
     aiTodos.push({
       text,
@@ -95486,7 +95609,7 @@ function parseAiChatMap(rawText, {
     });
   }
   const mergedTodos = mergeTodos(existingTodos, aiTodos, { roomTodos, now: now3 });
-  const latestTurn = ordered.reduce((best, item) => Number.isInteger(item.turn) && (best === null || item.turn > best) ? item.turn : best, null);
+  const latestTurn = latestTurnOf2(ordered);
   return {
     version: CHAT_MAP_VERSION,
     scopeId: String(scopeId ?? ""),
@@ -95531,8 +95654,9 @@ function computeFlowGraph(visibleNodes = [], rowCenters = {}, {
   const maxLane = list.reduce((best, node) => Math.max(best, Math.min(MAX_LANES - 1, Math.max(0, node?.lane ?? 0))), 0);
   const railWidth = padLeft * 2 + maxLane * laneGap;
   const laneX = (lane) => padLeft + Math.min(MAX_LANES - 1, Math.max(0, lane ?? 0)) * laneGap;
+  const hasCenters = rowCenters !== null && typeof rowCenters === "object";
   const yOf = (node, index) => {
-    const measured = rowCenters?.[node.id];
+    const measured = hasCenters && Object.hasOwn(rowCenters, node.id) ? rowCenters[node.id] : void 0;
     return Number.isFinite(measured) ? measured : Math.round(index * defaultRowHeight + 22);
   };
   const pos = /* @__PURE__ */ new Map();
@@ -95580,8 +95704,11 @@ function computeFlowGraph(visibleNodes = [], rowCenters = {}, {
         pushEdge(prevInBranch.id, node.id, "branch", node.lane, node.branchId);
       } else if (node.parentId && pos.has(node.parentId)) {
         pushEdge(node.parentId, node.id, "fork", node.lane, node.branchId);
-      } else if (prevMain && pos.get(prevMain.id)?.index < pos.get(node.id)?.index) {
-        pushEdge(prevMain.id, node.id, "fork", node.lane, node.branchId);
+      } else {
+        const lastMain = lastVisibleInBranch.get("main");
+        if (lastMain && pos.get(lastMain.id)?.index < pos.get(node.id)?.index) {
+          pushEdge(lastMain.id, node.id, "fork", node.lane, node.branchId);
+        }
       }
       lastVisibleInBranch.set(node.branchId, node);
     } else if (node.branchId === "main") {
@@ -95807,12 +95934,16 @@ function useActiveTranscriptTurn(sessionId, enabled) {
     const schedule = () => {
       if (!frame3 && typeof requestAnimationFrame === "function") frame3 = requestAnimationFrame(measure);
     };
-    document.addEventListener("scroll", schedule, true);
+    const onScroll = (event) => {
+      if (event?.target instanceof Element && !event.target.hasAttribute("data-bt-scroll")) return;
+      schedule();
+    };
+    document.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", schedule);
     schedule();
     return () => {
       if (frame3 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame3);
-      document.removeEventListener("scroll", schedule, true);
+      document.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", schedule);
     };
   }, [sessionId, enabled]);
@@ -95933,6 +96064,7 @@ function FlowNodeRow({
   isExpanded,
   earlierHint,
   readOnly,
+  todoBusy,
   onHover,
   onJump,
   onToggleExpand,
@@ -95947,6 +96079,7 @@ function FlowNodeRow({
   const turnLabel = formatTurnLabel(node.turn, node.endTurn);
   const timeLabel = formatShortTime(node.time);
   const isSide = (node.lane ?? 0) > 0;
+  const showBranchTag = Boolean(isSide && isBranchHead && branch?.label && !samePrefix(node.title, branch.label));
   const showCollapseBtn = isBranchHead && branchSize > 1;
   const rowCls = [
     "bt-cmap-row",
@@ -96006,7 +96139,7 @@ function FlowNodeRow({
         }
       }, (0, import_react123.createElement)(isExpanded ? ChevronDownIcon : ChevronRightIcon))
     ),
-    showPartTag || node.speaker || mergedBranchLabels.length > 0 || isSide && node.status === "open" || openLinked.length > 0 || showCollapseBtn ? (0, import_react123.createElement)(
+    showPartTag || node.speaker || mergedBranchLabels.length > 0 || showBranchTag || isSide && node.status === "open" || openLinked.length > 0 || showCollapseBtn ? (0, import_react123.createElement)(
       "div",
       { className: "bt-cmap-row-tags" },
       showPartTag ? (0, import_react123.createElement)("span", { className: "bt-cmap-tag" }, t("Part {n}", { n: (node.partIndex ?? 0) + 1 })) : null,
@@ -96016,7 +96149,7 @@ function FlowNodeRow({
         { className: "bt-cmap-tag bt-cmap-tag-merge" },
         t("Merged {label}", { label: mergedBranchLabels.join(", ") })
       ) : null,
-      isSide && isBranchHead && branch?.label && !samePrefix(node.title, branch.label) ? (0, import_react123.createElement)("span", { className: `bt-cmap-tag bt-cmap-tag-branch ${laneToneClass(node.lane)}` }, branch.label) : null,
+      showBranchTag ? (0, import_react123.createElement)("span", { className: `bt-cmap-tag bt-cmap-tag-branch ${laneToneClass(node.lane)}` }, branch.label) : null,
       isSide && node.status === "open" ? (0, import_react123.createElement)("span", { className: `bt-cmap-tag bt-cmap-tag-open ${laneToneClass(node.lane)}` }, t("Open branch")) : null,
       showCollapseBtn ? (0, import_react123.createElement)("button", {
         type: "button",
@@ -96054,7 +96187,7 @@ function FlowNodeRow({
             type: "checkbox",
             className: "bt-cmap-cb-in",
             checked: item.done === true,
-            disabled: readOnly,
+            disabled: readOnly || todoBusy,
             onChange: () => onToggleTodo(item)
           }),
           (0, import_react123.createElement)("span", { className: "bt-cmap-cb", "aria-hidden": true }, item.done ? (0, import_react123.createElement)(CheckIcon) : null),
@@ -96066,12 +96199,12 @@ function FlowNodeRow({
         { className: "bt-cmap-detail-actions" },
         (0, import_react123.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => onJump(node) }, t("Jump to chat")),
         !readOnly ? (0, import_react123.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => onAskNode(node) }, t("Add to chat")) : null,
-        !readOnly ? (0, import_react123.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => onAddTodoFromNode(node) }, t("Save as to-do")) : null
+        !readOnly ? (0, import_react123.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: todoBusy, onClick: () => onAddTodoFromNode(node) }, t("Save as to-do")) : null
       )
     ) : null
   );
 }
-function TodoRow({ item, isGroup: isGroup2, readOnly, highlighted, onToggle, onRemove, onJump, onAsk, onSyncRoom }) {
+function TodoRow({ item, isGroup: isGroup2, readOnly, busy, highlighted, onToggle, onRemove, onJump, onAsk, onSyncRoom }) {
   const turnLabel = Number.isInteger(item.turn) ? `T${item.turn}` : "";
   const isShared = item.source === "room" || Boolean(item.syncedRoomTodoId);
   return (0, import_react123.createElement)(
@@ -96088,7 +96221,7 @@ function TodoRow({ item, isGroup: isGroup2, readOnly, highlighted, onToggle, onR
         type: "checkbox",
         className: "bt-cmap-cb-in",
         checked: item.done === true,
-        disabled: readOnly,
+        disabled: readOnly || busy,
         "aria-label": item.done ? t("Mark incomplete: {text}", { text: item.text }) : t("Mark complete: {text}", { text: item.text }),
         onChange: () => onToggle(item)
       }),
@@ -96124,6 +96257,7 @@ function TodoRow({ item, isGroup: isGroup2, readOnly, highlighted, onToggle, onR
       !readOnly && isGroup2 && !isShared ? (0, import_react123.createElement)("button", {
         type: "button",
         className: "bt-cmap-act",
+        disabled: busy,
         title: t("Add to group to-dos"),
         "aria-label": t("Add to group to-dos"),
         onClick: () => onSyncRoom(item)
@@ -96131,6 +96265,7 @@ function TodoRow({ item, isGroup: isGroup2, readOnly, highlighted, onToggle, onR
       !readOnly ? (0, import_react123.createElement)("button", {
         type: "button",
         className: "bt-cmap-act bt-cmap-act-del",
+        disabled: busy,
         title: t("Remove to-do"),
         "aria-label": t("Remove to-do"),
         onClick: () => onRemove(item)
@@ -96146,7 +96281,7 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
   const isGroup2 = room2 !== void 0;
   const scopeId = bot?.id ?? room2?.id ?? subject;
   const activeSessionId = bot ? currentPart(bot) : room2 ? room2.sessionId ?? room2.id : subject;
-  const readOnly = roster?.readOnly === true;
+  const readOnly = Boolean(roster?.readOnly);
   const turnSignal = useSessions((list) => {
     const outline2 = list ? turnOutlineOf(list, activeSessionId) : null;
     const count = Array.isArray(outline2) ? outline2.length : 0;
@@ -96175,16 +96310,23 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
   const [collapsedBranches, setCollapsedBranches] = (0, import_react123.useState)(() => /* @__PURE__ */ new Set());
   const [todoDraft, setTodoDraft] = (0, import_react123.useState)("");
   const [todoFilterNodeId, setTodoFilterNodeId] = (0, import_react123.useState)(null);
-  const [todoBusy, setTodoBusy] = (0, import_react123.useState)(false);
+  const [todoPending, setTodoPending] = (0, import_react123.useState)(0);
+  const todoBusy = todoPending > 0;
   const listRef = (0, import_react123.useRef)(null);
   const anchorRefs = (0, import_react123.useRef)(/* @__PURE__ */ new Map());
-  const [rowCenters, setRowCenters] = (0, import_react123.useState)({});
+  const [rowCenters, setRowCenters] = (0, import_react123.useState)(() => /* @__PURE__ */ Object.create(null));
   const mountedRef = (0, import_react123.useRef)(true);
   const reqGenRef = (0, import_react123.useRef)(0);
+  const todoGenRef = (0, import_react123.useRef)(0);
+  const loadAbortRef = (0, import_react123.useRef)(null);
+  const activeKey = `${scopeId ?? ""}\0${activeSessionId ?? ""}\0${range}`;
+  const activeKeyRef = (0, import_react123.useRef)(activeKey);
+  activeKeyRef.current = activeKey;
   (0, import_react123.useEffect)(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      loadAbortRef.current?.abort();
     };
   }, []);
   (0, import_react123.useEffect)(() => {
@@ -96194,17 +96336,22 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
     setExpandedNodeId(null);
     setEarlierHintNodeId(null);
     setCollapsedBranches(/* @__PURE__ */ new Set());
+    setTodoDraft("");
     setTodoFilterNodeId(null);
     setRange("current");
-    setState((prev) => ({ ...prev, loading: true, error: null }));
+    setState((prev) => ({ ...prev, loading: true, analyzing: false, error: null }));
   }, [scopeId]);
   const loadMap = (0, import_react123.useCallback)(async (targetRange = range, { silent = false } = {}) => {
     if (!scopeId) return;
+    const targetKey = `${scopeId}\0${activeSessionId ?? ""}\0${targetRange}`;
     const gen = ++reqGenRef.current;
+    loadAbortRef.current?.abort();
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    loadAbortRef.current = controller;
     if (!silent) setState((prev) => ({ ...prev, loading: prev.map === null || prev.map.scopeId !== scopeId, error: null }));
     try {
-      const res = await call("chat-map-read", { sessionId: activeSessionId, range: targetRange });
-      if (!mountedRef.current || gen !== reqGenRef.current) return;
+      const res = await call("chat-map-read", { sessionId: activeSessionId, range: targetRange }, controller?.signal);
+      if (!mountedRef.current || gen !== reqGenRef.current || activeKeyRef.current !== targetKey) return;
       setState({
         loading: false,
         analyzing: res?.analyzing === true,
@@ -96215,24 +96362,44 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
         error: typeof res?.lastError === "string" && res.lastError ? res.lastError : null
       });
     } catch (error) {
-      if (!mountedRef.current || gen !== reqGenRef.current) return;
+      if (error?.name === "AbortError") return;
+      if (!mountedRef.current || gen !== reqGenRef.current || activeKeyRef.current !== targetKey) return;
       setState((prev) => ({ ...prev, loading: false, error: hostText(error?.message ?? String(error)) }));
     }
   }, [scopeId, activeSessionId, range]);
+  const lastImmediateKeyRef = (0, import_react123.useRef)("");
   (0, import_react123.useEffect)(() => {
-    if (!visible) return;
-    void loadMap(range, { silent: state.map !== null && state.map.scopeId === scopeId && state.map.scopeRange === range });
-  }, [visible, scopeId, activeSessionId, range, turnSignal, running, roomSeq, roomTodoSig]);
+    if (!visible) return void 0;
+    const silent = state.map !== null && state.map.scopeId === scopeId && state.map.scopeRange === range && lastImmediateKeyRef.current === activeKey;
+    lastImmediateKeyRef.current = activeKey;
+    if (!silent) {
+      void loadMap(range, { silent: false });
+      return () => {
+        loadAbortRef.current?.abort();
+      };
+    }
+    const timer3 = setTimeout(() => {
+      void loadMap(range, { silent: true });
+    }, 120);
+    return () => {
+      clearTimeout(timer3);
+      loadAbortRef.current?.abort();
+    };
+  }, [visible, activeKey, scopeId, activeSessionId, range, turnSignal, running, roomSeq, roomTodoSig, loadMap]);
   const runAnalyze = (0, import_react123.useCallback)(async () => {
     if (readOnly || !activeSessionId) return;
+    const targetKey = activeKeyRef.current;
+    const gen = ++reqGenRef.current;
+    loadAbortRef.current?.abort();
     setState((prev) => ({ ...prev, analyzing: true, error: null }));
     try {
       const res = await call("chat-map-analyze", { sessionId: activeSessionId, range, lang: language() });
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeKeyRef.current !== targetKey) return;
       if (res?.cancelled) {
         setState((prev) => ({ ...prev, analyzing: false }));
         return;
       }
+      reqGenRef.current = Math.max(reqGenRef.current, gen) + 1;
       setState({
         loading: false,
         analyzing: false,
@@ -96243,32 +96410,42 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
         error: null
       });
     } catch (error) {
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || activeKeyRef.current !== targetKey) return;
       setState((prev) => ({ ...prev, analyzing: false, error: hostText(error?.message ?? String(error)) }));
     }
   }, [readOnly, activeSessionId, range]);
   const cancelAnalyze = (0, import_react123.useCallback)(async () => {
+    const targetKey = activeKeyRef.current;
     try {
       await call("chat-map-cancel", { sessionId: activeSessionId, range });
     } catch {
     }
-    if (mountedRef.current) setState((prev) => ({ ...prev, analyzing: false }));
+    if (mountedRef.current && activeKeyRef.current === targetKey) {
+      setState((prev) => ({ ...prev, analyzing: false }));
+    }
   }, [activeSessionId, range]);
   const mutateTodo = (0, import_react123.useCallback)(async (payload) => {
-    if (readOnly || !activeSessionId) return;
-    setTodoBusy(true);
+    if (readOnly || !activeSessionId) return false;
+    const targetKey = activeKeyRef.current;
+    const todoGen = ++todoGenRef.current;
+    setTodoPending((count) => count + 1);
     try {
       const req = { sessionId: activeSessionId, range, ...payload };
       const res = typeof actions?.chatMapTodo === "function" ? await actions.chatMapTodo(req) : await call("chat-map-todo", req);
-      if (!mountedRef.current) return;
-      if (Array.isArray(res?.todos)) {
-        setState((prev) => prev.map ? { ...prev, map: { ...prev.map, todos: res.todos } } : prev);
+      if (!mountedRef.current || activeKeyRef.current !== targetKey) return true;
+      if (todoGen === todoGenRef.current && Array.isArray(res?.todos)) {
+        reqGenRef.current += 1;
+        loadAbortRef.current?.abort();
+        setState((prev) => prev.map ? { ...prev, error: null, map: { ...prev.map, todos: res.todos } } : prev);
       }
+      return true;
     } catch (error) {
-      if (!mountedRef.current) return;
-      setState((prev) => ({ ...prev, error: hostText(error?.message ?? String(error)) }));
+      if (mountedRef.current && activeKeyRef.current === targetKey) {
+        setState((prev) => ({ ...prev, error: hostText(error?.message ?? String(error)) }));
+      }
+      return false;
     } finally {
-      if (mountedRef.current) setTodoBusy(false);
+      if (mountedRef.current) setTodoPending((count) => Math.max(0, count - 1));
     }
   }, [readOnly, activeSessionId, range, actions]);
   const map = state.map;
@@ -96326,7 +96503,7 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
     if (!container) return;
     const containerRect = container.getBoundingClientRect?.();
     if (!containerRect) return;
-    const next = {};
+    const next = /* @__PURE__ */ Object.create(null);
     let changed = false;
     for (const node of visibleNodes) {
       const el = anchorRefs.current.get(node.id);
@@ -96398,9 +96575,14 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
         setEarlierHintNodeId(null);
         return;
       }
-      if (nodeId) {
-        setExpandedNodeId(nodeId);
-        setEarlierHintNodeId(nodeId);
+      const resolvedNodeId = nodeId ?? allNodes.find((n) => n.sessionId === targetSession && Number.isInteger(anchor.turn) && n.turn === anchor.turn)?.id ?? null;
+      if (resolvedNodeId) {
+        setTab("flow");
+        setTodoFilterNodeId(null);
+        setExpandedNodeId(resolvedNodeId);
+        setEarlierHintNodeId(resolvedNodeId);
+      } else {
+        setState((prev) => ({ ...prev, error: t("This node is in an earlier part. Scroll up in the chat to load earlier messages.") }));
       }
       return;
     }
@@ -96417,7 +96599,7 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
     if (typeof document !== "undefined" && document.querySelector(".bt-panel[data-overlay]")) {
       actions?.closeOverlay?.();
     }
-  }, [activeSessionId, isGroup2, room2, actions]);
+  }, [activeSessionId, isGroup2, room2, actions, allNodes]);
   const insertDraft = (0, import_react123.useCallback)((text) => {
     if (!text) return;
     actions?.draftInsert?.(activeSessionId, text);
@@ -96425,12 +96607,14 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
       actions?.closeOverlay?.();
     }
   }, [actions, activeSessionId]);
-  const handleAddTodoSubmit = (event) => {
+  const handleAddTodoSubmit = async (event) => {
     event?.preventDefault?.();
     const text = todoDraft.trim();
     if (!text || todoBusy || readOnly) return;
-    setTodoDraft("");
-    void mutateTodo({ action: "add", text });
+    const ok = await mutateTodo({ action: "add", text });
+    if (ok && mountedRef.current) {
+      setTodoDraft((prev) => prev.trim() === text ? "" : prev);
+    }
   };
   const toggleCollapseBranch = (branchId) => {
     setCollapsedBranches((prev) => {
@@ -96679,6 +96863,7 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
                 isExpanded: expandedNodeId === node.id,
                 earlierHint: earlierHintNodeId === node.id,
                 readOnly,
+                todoBusy,
                 onHover: setHoveredNodeId,
                 onJump: (target) => jumpToAnchor(target, target.id),
                 onToggleExpand: (id) => {
@@ -96801,6 +96986,7 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
                   item,
                   isGroup: isGroup2,
                   readOnly,
+                  busy: todoBusy,
                   highlighted: todoFilterNodeId !== null && item.nodeId === todoFilterNodeId,
                   onToggle: (entry) => void mutateTodo({
                     action: "toggle",
@@ -96860,12 +97046,18 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
                   item,
                   isGroup: isGroup2,
                   readOnly,
+                  busy: todoBusy,
                   highlighted: false,
                   onToggle: (entry) => void mutateTodo({
                     action: "toggle",
                     id: entry.id,
                     text: entry.text,
                     source: entry.source,
+                    nodeId: entry.nodeId,
+                    turn: entry.turn,
+                    anchorSessionId: entry.sessionId,
+                    messageId: entry.messageId,
+                    snippet: entry.snippet,
                     syncedRoomTodoId: entry.syncedRoomTodoId
                   }),
                   onRemove: (entry) => void mutateTodo({
@@ -96877,7 +97069,17 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
                   }),
                   onJump: (entry) => jumpToAnchor(entry, entry.nodeId),
                   onAsk: (entry) => insertDraft(t("Follow up on: {text}", { text: entry.text })),
-                  onSyncRoom: (entry) => void mutateTodo({ action: "sync-room", id: entry.id, text: entry.text, done: entry.done })
+                  onSyncRoom: (entry) => void mutateTodo({
+                    action: "sync-room",
+                    id: entry.id,
+                    text: entry.text,
+                    done: entry.done,
+                    nodeId: entry.nodeId,
+                    turn: entry.turn,
+                    anchorSessionId: entry.sessionId,
+                    messageId: entry.messageId,
+                    snippet: entry.snippet
+                  })
                 }))
               )
             ) : null
@@ -97061,7 +97263,7 @@ function menuItemFor(key, actions, subject) {
       return { sep: true };
   }
 }
-function sideAppMenuItems(subject, actions, onView, extraItems = []) {
+function sideAppMenuItems(subject, actions, onView, extraItems = [], options = void 0) {
   const seen = /* @__PURE__ */ new Set();
   const out = [];
   for (const item of Array.isArray(extraItems) ? extraItems : []) {
@@ -97069,7 +97271,7 @@ function sideAppMenuItems(subject, actions, onView, extraItems = []) {
     if (item.key) seen.add(item.key);
     out.push(item);
   }
-  for (const app of menuSideApps()) {
+  for (const app of menuSideApps(options)) {
     const key = `side-app:${app.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -97241,7 +97443,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
     canTerminal: actions.canOpenTerminal?.() === true,
     canFiles: actions.canOpenFiles?.() === true
   }).map((key) => menuItemFor(key, actions, key === "browser" || key === "new-tab" ? browserId : subject));
-  const extraItems = sideAppMenuItems(subject, actions, onView, workspace?.menuItems);
+  const extraItems = sideAppMenuItems(subject, actions, onView, workspace?.menuItems, { hasSubjectDetails });
   const items = extraItems.length > 0 ? baseItems.length > 0 ? [...baseItems, { sep: true }, ...extraItems] : extraItems : baseItems;
   return (0, import_react124.createElement)(
     "div",
@@ -97874,17 +98076,18 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const sideChat = sideChats.find((chat) => chat?.id === pane.side);
   const fileTab = isFileApp(pane.view) ? fileTabs.find((tab) => tab.key === pane.fileTab && tab.app === pane.view) : void 0;
   const registeredView = getSideApp(pane.view);
-  const customSideApp = registeredView && (registeredView.source === "plugin" || registeredView.menu === true) && !registeredView.files && typeof registeredView.render === "function" ? registeredView : void 0;
+  const customSideApp = registeredView && (registeredView.source === "plugin" || registeredView.menu === true) && !registeredView.files && typeof registeredView.render === "function" && isSideAppAvailable(registeredView, { hasSubjectDetails }) ? registeredView : void 0;
   const [openAppIds, setOpenAppIds] = (0, import_react124.useState)(() => customSideApp ? [customSideApp.id] : []);
   (0, import_react124.useEffect)(() => {
     if (!customSideApp) return;
     setOpenAppIds((prev) => prev.includes(customSideApp.id) ? prev : [...prev, customSideApp.id]);
   }, [customSideApp?.id]);
-  const pinnedApps = openAppIds.map((id) => getSideApp(id)).filter((app) => app && (app.source === "plugin" || app.menu === true) && !app.files && typeof app.render === "function");
+  const pinnedApps = openAppIds.map((id) => getSideApp(id)).filter((app) => app && (app.source === "plugin" || app.menu === true) && !app.files && typeof app.render === "function" && isSideAppAvailable(app, { hasSubjectDetails }));
   const closeSideApp = (appId) => {
     setOpenAppIds((prev) => prev.filter((id) => id !== appId));
     if (view === appId) {
       if (hasSubjectDetails) switchView("details");
+      else if (hasWs) switchView("workspace");
       else actions.closePanel?.();
     }
   };
