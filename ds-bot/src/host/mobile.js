@@ -96,46 +96,141 @@ const UNREADABLE_HISTORY_NAMES = new Set([
 // `dsh-session-persistence-jsonl` throws as plain `Error` (no errno/code),
 // which `dsh-session-query` wraps in `SESSION_QUERY_PERSISTENCE_FAILED`.
 const PERMANENT_PERSISTENCE_CAUSE_RE = /^(?:corrupt session log\b|session generation filename identifies v\d+, but its header identifies v\d+|session header uses retired policy baseline fields)/i
+const DUPLICATE_SESSION_ID_RE = /^duplicate JSONL session id "([^"]+)" appears in multiple project directories$/
+const LEGACY_FLAT_LAYOUT_RE = /^session artifact "((?:\\.|[^"\\])+)" uses the unsupported flat-file layout\b/
+const ENCODING_MISMATCH_RE = /^session artifact "(?:\\.|[^"\\])+" uses \.jsonl(?:\.zstd)?, but this backend is configured for compression\b/
+const RETIRED_POLICY_BASELINE_RE = /^session header uses retired policy baseline fields\b/i
+const GENERATION_VERSION_MISMATCH_RE = /^session generation filename identifies v\d+, but its header identifies v\d+/i
+const ANY_RAW_LOG_RE = /\(raw log: .*?\.jsonl(?:\.zstd)?\)$/
+const V4_RAW_LOG_RE = /\(raw log: .*?\.v4\.jsonl(?:\.zstd)?\)$/
+const SQLITE_TRANSIENT_OR_IO_CODE_RE = /^SQLITE_(?:BUSY|LOCKED|IOERR|NOMEM|FULL|PROTOCOL|INTERRUPT|ABORT|CANTOPEN|READONLY)/
 
-function hasAbortOrTimeout(error) {
+function encodeDshSegment(raw) {
+  if (raw === '.') return '~002E'
+  if (raw === '..') return '~002E~002E'
+  return raw.replace(/[^A-Za-z0-9._-]/g, ch => `~${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`)
+}
+
+function collectErrorChain(error) {
+  const nodes = []
   const seen = new Set()
-  let current = error
-  for (let depth = 0; current !== undefined && current !== null && depth < 8; depth += 1) {
-    if (typeof current === 'object') {
-      if (seen.has(current)) break
-      seen.add(current)
+  const stack = [error]
+  while (stack.length > 0) {
+    const current = stack.pop()
+    if (current === undefined || current === null || typeof current !== 'object') continue
+    if (seen.has(current)) continue
+    seen.add(current)
+    nodes.push(current)
+    if (Array.isArray(current.errors)) {
+      for (let i = current.errors.length - 1; i >= 0; i -= 1) stack.push(current.errors[i])
     }
-    if (current?.name === 'AbortError' || current?.name === 'TimeoutError') return true
-    if (typeof current?.code === 'string' && ABORT_OR_TIMEOUT_CODES.has(current.code)) return true
-    current = typeof current === 'object' ? current.cause : undefined
+    if (current.cause !== undefined && current.cause !== null) stack.push(current.cause)
   }
-  return false
+  return nodes
 }
 
-function isSystemErrnoError(error) {
-  if (error === undefined || error === null || typeof error !== 'object') return false
-  if (typeof error.errno === 'number' || typeof error.syscall === 'string') return true
-  return typeof error.code === 'string' && /^E[A-Z0-9_]+$/.test(error.code)
+function isCompressionDecodeError(node) {
+  return typeof node?.code === 'string' && (
+    node.code.startsWith('ZSTD_')
+    || node.code.startsWith('ERR_ZSTD')
+    || node.code.startsWith('Z_')
+  )
 }
 
-// Distinguishes permanently unreadable/missing persisted session logs from
-// transient, timeout/abort, OS I/O (EACCES/EMFILE/EIO), or unknown failures
-// against DSH 0.2.2-rc.5's `sessionController.page()` error contract.
-export function isUnreadableHistoryPartError(error, signal) {
+function isAbortOrTimeoutNode(node) {
+  if (node?.name === 'AbortError' || node?.name === 'TimeoutError') return true
+  return typeof node?.code === 'string' && ABORT_OR_TIMEOUT_CODES.has(node.code)
+}
+
+function isSystemOrSqliteError(node) {
+  if (node === undefined || node === null || typeof node !== 'object') return false
+  if (isCompressionDecodeError(node)) return false
+  if (typeof node.syscall === 'string') return true
+  if (typeof node.code === 'string') {
+    if (SQLITE_TRANSIENT_OR_IO_CODE_RE.test(node.code)) return true
+    if (/^E(?!RR_)[A-Z0-9_]+$/.test(node.code)) return true
+  }
+  return typeof node.errno === 'number'
+}
+
+function flatArtifactMatchesSession(rawPathLiteral, sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') return false
+  let unescaped
+  try {
+    unescaped = JSON.parse(`"${rawPathLiteral}"`)
+  } catch {
+    unescaped = rawPathLiteral
+  }
+  const base = unescaped.replace(/^.*[/\\]/, '').replace(/\.jsonl(?:\.zstd)?$/, '')
+  return base === sessionId || base === encodeDshSegment(sessionId)
+}
+
+// Distinguishes permanently unreadable/missing persisted session logs for the
+// target `sessionId` from transient, timeout/abort, OS/SQLite I/O, whole-root
+// misconfiguration, or cross-session migration scan failures against DSH
+// 0.2.2-rc.5's `sessionController.page()` error contract.
+export function isUnreadableHistoryPartError(error, signal, sessionId) {
   if (signal?.aborted === true) return false
   if (error === undefined || error === null || typeof error !== 'object') return false
-  if (hasAbortOrTimeout(error)) return false
-  if (isSystemErrnoError(error)) return false
+
+  const chain = collectErrorChain(error)
+  // 1. Transient / abort / OS / SQLite failures anywhere in the cause chain ALWAYS win.
+  for (const node of chain) {
+    if (isAbortOrTimeoutNode(node) || isSystemOrSqliteError(node)) return false
+  }
+
+  // 2. Reject whole-root misconfiguration or cross-session corpus-scan failures
+  //    (for example, DSH rc.5 v3->v4 migration failing because an unrelated sibling
+  //    v4 session has a retired policy header or duplicate session id).
+  let isHistoricalGenerationCorruption = false
+  for (const node of chain) {
+    const msg = String(node.message ?? '')
+    if (ENCODING_MISMATCH_RE.test(msg)) return false
+    const dupMatch = DUPLICATE_SESSION_ID_RE.exec(msg)
+    if (dupMatch !== null && typeof sessionId === 'string' && sessionId !== '' && dupMatch[1] !== sessionId) {
+      return false
+    }
+    const flatMatch = LEGACY_FLAT_LAYOUT_RE.exec(msg)
+    if (flatMatch !== null && !flatArtifactMatchesSession(flatMatch[1], sessionId)) {
+      return false
+    }
+    if (node.name === 'SessionPersistenceCorruptionError' && ANY_RAW_LOG_RE.test(msg) && !V4_RAW_LOG_RE.test(msg)) {
+      isHistoricalGenerationCorruption = true
+    }
+  }
+  if (isHistoricalGenerationCorruption) {
+    // Before v3->v4 migration enumerates sibling headers, DSH rc.5 already validated
+    // the target v3 session's own header via `readGenerationHeader`. A retired-policy
+    // or filename-mismatch plain Error wrapped inside a historical generation
+    // SessionPersistenceCorruptionError therefore originated from an unrelated sibling.
+    for (let i = 1; i < chain.length; i += 1) {
+      const msg = String(chain[i].message ?? '')
+      if (RETIRED_POLICY_BASELINE_RE.test(msg) || GENERATION_VERSION_MISMATCH_RE.test(msg)) {
+        return false
+      }
+    }
+  }
 
   const code = typeof error.code === 'string' ? error.code : undefined
   if (code !== undefined) {
     if (UNREADABLE_HISTORY_CODES.has(code)) return true
     if (code === 'SESSION_QUERY_PERSISTENCE_FAILED') {
       const cause = error.cause
-      if (cause === undefined || cause === null || typeof cause !== 'object' || isSystemErrnoError(cause)) return false
+      if (cause === undefined || cause === null || typeof cause !== 'object') return false
       if (typeof cause.name === 'string' && UNREADABLE_HISTORY_NAMES.has(cause.name)) return true
       if (typeof cause.code === 'string' && UNREADABLE_HISTORY_CODES.has(cause.code)) return true
-      if (cause.code === undefined && PERMANENT_PERSISTENCE_CAUSE_RE.test(String(cause.message ?? ''))) return true
+      if (cause.code === undefined) {
+        const causeMsg = String(cause.message ?? '')
+        if (PERMANENT_PERSISTENCE_CAUSE_RE.test(causeMsg)) return true
+        const dupMatch = DUPLICATE_SESSION_ID_RE.exec(causeMsg)
+        if (dupMatch !== null && (typeof sessionId !== 'string' || sessionId === '' || dupMatch[1] === sessionId)) {
+          return true
+        }
+        const flatMatch = LEGACY_FLAT_LAYOUT_RE.exec(causeMsg)
+        if (flatMatch !== null && flatArtifactMatchesSession(flatMatch[1], sessionId)) {
+          return true
+        }
+      }
       return false
     }
     return false
@@ -517,14 +612,16 @@ export function install(rt) {
       }
       return items
     }
-    const makeTip = (openCounts) => ({
+    const makeTip = (openCounts, { degraded = false } = {}) => ({
       boot,
       sessionId: headPart.sessionId,
       part: index,
-      seq: currentSeq,
+      seq: degraded ? null : currentSeq,
       roomSeq: currentRoomSeq,
       openCounts,
     })
+
+    let headSkipped = false
 
     // Incremental fast path: strictly an optimization (fail-closed to a full page on any doubt).
     // Invariant: every user-visible group row written to the room ledger goes through `say()`
@@ -587,8 +684,9 @@ export function install(rt) {
               maxMessages: Math.min(ROOM_PAGE, seqGap + 4),
             }, deltaSignal)
           } catch (error) {
-            if (!isUnreadableHistoryPartError(error, deltaSignal)) throw error
+            if (!isUnreadableHistoryPartError(error, deltaSignal, headPart.sessionId)) throw error
             rt.warn?.('ds-bot: skipping unreadable room delta part %s of %s: %s', headPart.sessionId, room.id, error?.message ?? error)
+            headSkipped = true
             deltaPage = undefined
           }
           if (deltaPage !== undefined) {
@@ -636,15 +734,15 @@ export function install(rt) {
     // is found, or pause with the next cursor so the client can continue loading.
     const deadline = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
     const settledCallIds = new Set()
-    let curIndex = index
-    let curBeforeSeq = Number.isInteger(cursor?.beforeSeq) ? cursor.beforeSeq : undefined
+    let curIndex = headSkipped ? index - 1 : index
+    let curBeforeSeq = headSkipped ? undefined : (Number.isInteger(cursor?.beforeSeq) ? cursor.beforeSeq : undefined)
     let cachedPartIndex = index
     let curAgent = headAgent
     let curLiveThrough = headThroughSeq
     let items = []
     let nextCursor = null
 
-    for (let scanned = 0; curIndex >= 0 && scanned < ROOM_EMPTY_SCAN_PAGES; scanned += 1) {
+    for (let scanned = headSkipped ? 1 : 0; curIndex >= 0 && scanned < ROOM_EMPTY_SCAN_PAGES; scanned += 1) {
       const curPart = parts[curIndex]
       if (curIndex !== cachedPartIndex) {
         cachedPartIndex = curIndex
@@ -668,8 +766,9 @@ export function install(rt) {
             maxMessages: ROOM_PAGE,
           }, deadline)
         } catch (error) {
-          if (!isUnreadableHistoryPartError(error, deadline)) throw error
+          if (!isUnreadableHistoryPartError(error, deadline, curPart.sessionId)) throw error
           rt.warn?.('ds-bot: skipping unreadable room history part %s of %s: %s', curPart.sessionId, room.id, error?.message ?? error)
+          if (curIndex === parts.length - 1) headSkipped = true
           nextCursor = curIndex > 0 ? { part: curIndex - 1 } : null
           if (nextCursor === null) break
           curIndex = nextCursor.part
@@ -728,7 +827,7 @@ export function install(rt) {
 
     return {
       roomId: room.id,
-      ...(cursor === undefined ? { tip: makeTip(collectOpenCounts(running)) } : {}),
+      ...(cursor === undefined ? { tip: makeTip(collectOpenCounts(running), { degraded: headSkipped }) } : {}),
       items,
       cursor: nextCursor,
       running: running.length > 0,
@@ -832,7 +931,7 @@ export function install(rt) {
           maxMessages: 500,
         }, signal)
       } catch (error) {
-        if (skipUnreadable && isUnreadableHistoryPartError(error, signal)) {
+        if (skipUnreadable && isUnreadableHistoryPartError(error, signal, address?.sessionId)) {
           rt.warn?.('ds-bot: skipping unreadable history part %s while scanning for image: %s', address?.sessionId, error?.message ?? error)
           return null
         }
@@ -1073,7 +1172,7 @@ export function install(rt) {
             maxMessages: 500,
           }, signal)
         } catch (error) {
-          if (isUnreadableHistoryPartError(error, signal)) {
+          if (isUnreadableHistoryPartError(error, signal, targetId)) {
             rt.warn?.('ds-bot: skipping unreadable history part %s while scanning for file: %s', targetId, error?.message ?? error)
             break
           }

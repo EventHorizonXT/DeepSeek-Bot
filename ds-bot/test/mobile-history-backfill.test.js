@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import * as zlib from 'node:zlib'
 import { Context } from '@deepseek-ai/cordis'
@@ -126,11 +126,18 @@ async function createTeam(call) {
 // stack and attaches it to DS Bot runtime so tests verify the live DSH error contract.
 async function startRealDsh(t) {
   const base = mkdtempSync(join(tmpdir(), 'ds-bot-dsh-backfill-'))
+  let root
+  let unit
+  t.after(async () => {
+    if (unit) await unit.stop().catch(() => {})
+    if (root) await root.fiber.dispose().catch(() => {})
+    rmSync(base, { recursive: true, force: true, maxRetries: 5 })
+  })
   const sessionsRoot = join(base, 'sessions')
   const projectDir = join(base, 'proj')
   mkdirSync(projectDir, { recursive: true })
 
-  const root = new Context()
+  root = new Context()
   await mountAgentLoopTestDependencies(root)
   await root.plugin(Storage)
   await root.plugin(StorageJson, { root: join(base, 'storage') })
@@ -171,7 +178,7 @@ async function startRealDsh(t) {
   })
   await root.plugin(SessionController, { nativeOpen: false })
 
-  const unit = startUnit()
+  unit = startUnit()
   const origResolveAgent = unit.ctx.sessionController.resolveAgent
   unit.ctx.sessionController.page = (req, signal) => root.sessionController.page(req, signal)
   unit.ctx.sessionController.resolveAgent = async (sessionId) => {
@@ -180,12 +187,6 @@ async function startRealDsh(t) {
     }
     return origResolveAgent(sessionId)
   }
-
-  t.after(async () => {
-    await unit.stop()
-    await root.fiber.dispose()
-    rmSync(base, { recursive: true, force: true, maxRetries: 5 })
-  })
 
   const makeHeaderLine = (id, version = 4) => `${JSON.stringify({
     type: 'session',
@@ -200,14 +201,14 @@ async function startRealDsh(t) {
   async function persistSession(id, events = []) {
     const header = { version: 4, id, createdAt: 1000, cwd: projectDir, isSeeded: false, delegationDepth: 0 }
     const handle = await root.sessionPersistence.create(header, [])
-    if (events.length > 0) handle.append(events)
+    if (events.length > 0) await handle.append(events)
     await handle.flush()
     await handle.close()
     const st = await root.sessionPersistence.stat(id)
     return st.location.path
   }
 
-  return { ...unit, root, projectDir, persistSession, makeHeaderLine }
+  return { ...unit, root, base, sessionsRoot, projectDir, persistSession, makeHeaderLine }
 }
 
 test('isUnreadableHistoryPartError accepts only permanent DSH missing/corrupt errors and rejects aborts, timeouts, OS errno, and unknown failures', () => {
@@ -381,8 +382,9 @@ test('room-chat skips corrupt/missing middle, head, mid-cursor, and earliest par
   t.after(stop)
   const { room } = await createTeam(call)
 
-  // 1. Mid-part cursor on a part that became corrupt advances cleanly to the earlier intact part.
-  history['s-p0'] = [userEvent(1, 'Earliest intact message', 10)]
+  // 1. Mid-part cursor on a part that became corrupt advances cleanly to the earlier intact part
+  //    WITHOUT carrying `beforeSeq: 50` across part boundaries (older part has seq 60 >= 50).
+  history['s-p0'] = [userEvent(60, 'Earliest intact message', 10)]
   pageErrors.set('s-p1-corrupt', new SessionQueryError('stored session "s-p1-corrupt" is corrupt', 'SESSION_QUERY_CORRUPT_SESSION'))
   history['s-p2-head'] = [userEvent(1, 'Head message', 30)]
 
@@ -407,7 +409,7 @@ test('room-chat skips corrupt/missing middle, head, mid-cursor, and earliest par
   assert.equal(earliestMissing.cursor, null)
 
   // 3. More than ROOM_EMPTY_SCAN_PAGES consecutive corrupt parts stops at scan budget with resumable cursor.
-  delete pageErrors.delete('s-p0')
+  pageErrors.delete('s-p0')
   const manyParts = [{ sessionId: 's-p0', endedAt: 1 }]
   for (let i = 1; i <= ROOM_EMPTY_SCAN_PAGES + 1; i += 1) {
     const sid = `s-corrupt-${i}`
@@ -510,12 +512,191 @@ test('room-chat incremental fast path fails closed to backfill on permanent unre
     { code: 'EMFILE' },
   )
 
-  // Permanent corrupt head part on delta read falls through to full backfill and returns intact older part.
+  // Permanent corrupt head part on delta read falls through to full backfill WITHOUT paging head
+  // a second time in the same request, returns intact older part, and emits a degraded tip (`seq: null`)
+  // so that once head recovers at the same seq the next request loads the recovered head instead of
+  // taking a zero-I/O empty incremental shortcut.
+  let headPageCalls = 0
+  const origPage = ctx.sessionController.page
+  ctx.sessionController.page = async (req, signal) => {
+    if (req.address?.sessionId === 's-head') headPageCalls += 1
+    return origPage(req, signal)
+  }
+
   pageErrors.set('s-head', new SessionQueryError('stored session "s-head" is corrupt', 'SESSION_QUERY_CORRUPT_SESSION'))
   const recovered = await rt.mobileEndpoint('room-chat', { roomId: room.id, after: initial.tip })
+  assert.equal(headPageCalls, 1, 'corrupt head skipped during delta must not be paged a second time in the same request')
   assert.equal(recovered.incremental, undefined)
   assert.deepEqual(recovered.items.map(item => [item.sessionId, item.text]), [['s-old', 'Old intact message']])
   assert.equal(recovered.cursor, null)
+  assert.equal(recovered.tip.seq, null, 'degraded tip must not advertise unread head seq as synced')
+
+  // Head recovers at the SAME seq=2 (headSeq=3): sending the degraded tip must read head instead of returning empty incremental.
+  pageErrors.delete('s-head')
+  history['s-head'] = [userEvent(1, 'Initial head message', 20), userEvent(2, 'Recovered head seq 2', 25)]
+  const afterRecovery = await rt.mobileEndpoint('room-chat', { roomId: room.id, after: recovered.tip })
+  assert.equal(afterRecovery.incremental, undefined)
+  assert.deepEqual(afterRecovery.items.map(item => item.text), ['Initial head message', 'Recovered head seq 2'])
+  assert.equal(afterRecovery.tip.seq, 2)
+})
+
+test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zstd numeric errno, duplicate/flat targeting, and cross-session v3 migration failures', async (t) => {
+  // 1. Deep transient / OS / SQLite causes MUST override outer CORRUPT_SESSION / PERSISTENCE_FAILED labels.
+  const nestedTransient = [
+    ['CORRUPT_SESSION -> Error -> EIO', new SessionQueryError('corrupt', 'SESSION_QUERY_CORRUPT_SESSION', {
+      cause: new Error('wrapper', { cause: Object.assign(new Error('EIO'), { code: 'EIO', errno: -5, syscall: 'read' }) }),
+    })],
+    ['CORRUPT_SESSION -> Error -> SQLITE_BUSY', new SessionQueryError('corrupt', 'SESSION_QUERY_CORRUPT_SESSION', {
+      cause: new Error('wrapper', { cause: Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' }) }),
+    })],
+    ['CORRUPT_SESSION -> Error -> SQLITE_IOERR', new SessionQueryError('corrupt', 'SESSION_QUERY_CORRUPT_SESSION', {
+      cause: new Error('wrapper', { cause: Object.assign(new Error('disk I/O error'), { code: 'SQLITE_IOERR' }) }),
+    })],
+    ['PERSISTENCE_FAILED -> corrupt session log -> EIO', new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
+      cause: new Error('corrupt session log: truncated', {
+        cause: Object.assign(new Error('EIO'), { code: 'EIO', errno: -5, syscall: 'read' }),
+      }),
+    })],
+  ]
+  for (const [label, err] of nestedTransient) {
+    assert.equal(isUnreadableHistoryPartError(err, undefined, 's-1'), false, `${label} must NOT be skipped`)
+  }
+
+  // 10-level deep TimeoutError (beyond any fixed depth-8 cap) + cyclic cause graph must return false without hanging.
+  let deep = new DOMException('timed out', 'TimeoutError')
+  for (let i = 0; i < 10; i += 1) deep = new Error(`wrap-${i}`, { cause: deep })
+  assert.equal(
+    isUnreadableHistoryPartError(new SessionQueryError('corrupt', 'SESSION_QUERY_CORRUPT_SESSION', { cause: deep }), undefined, 's-1'),
+    false,
+    '10-level nested TimeoutError must propagate',
+  )
+  const cyclic = new Error('cycle')
+  cyclic.cause = cyclic
+  assert.equal(
+    isUnreadableHistoryPartError(new SessionQueryError('corrupt', 'SESSION_QUERY_CORRUPT_SESSION', { cause: cyclic }), undefined, 's-1'),
+    true,
+    'cyclic cause without transient error must terminate cleanly',
+  )
+
+  // 2. Zstd decode error has numeric `errno` (e.g. 10) + `ZSTD_error_*` code — MUST still be treated as permanent corruption.
+  const zstdErr = Object.assign(new Error('Unknown frame descriptor'), { code: 'ZSTD_error_prefix_unknown', errno: 10 })
+  assert.equal(
+    isUnreadableHistoryPartError(
+      new SessionQueryError('corrupt', 'SESSION_QUERY_CORRUPT_SESSION', {
+        cause: new SessionPersistenceCorruptionError('session "s-1": stored log is corrupt', { cause: zstdErr }),
+      }),
+      undefined,
+      's-1',
+    ),
+    true,
+    'Zstd numeric errno must not be mistaken for an OS filesystem failure',
+  )
+
+  // 3. Duplicate session ID and legacy flat layout: target-specific skips, foreign/whole-root propagates.
+  const dupOwn = new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
+    cause: new Error('duplicate JSONL session id "s-dup" appears in multiple project directories'),
+  })
+  assert.equal(isUnreadableHistoryPartError(dupOwn, undefined, 's-dup'), true)
+  assert.equal(isUnreadableHistoryPartError(dupOwn, undefined, 's-other'), false)
+
+  const flatOwn = new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
+    cause: new Error('session artifact "/tmp/proj/s-flat.jsonl.zstd" uses the unsupported flat-file layout; use a separate root or move it into a project/session directory before loading'),
+  })
+  assert.equal(isUnreadableHistoryPartError(flatOwn, undefined, 's-flat'), true)
+  assert.equal(isUnreadableHistoryPartError(flatOwn, undefined, 's-other'), false)
+  assert.equal(isUnreadableHistoryPartError(flatOwn, undefined, undefined), false)
+
+  const encodingMismatch = new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
+    cause: new Error('session artifact "/tmp/proj/s-1/s-1.v4.jsonl" uses .jsonl, but this backend is configured for compression "zstd"; use a separate root or select the matching compression mode'),
+  })
+  assert.equal(isUnreadableHistoryPartError(encodingMismatch, undefined, 's-1'), false)
+
+  // 4. Real DSH 0.2.2-rc.5: sibling bad v4 retired-policy header must NOT cause an intact v3 part to be skipped,
+  //    while a duplicate JSONL session ID for the target part IS skipped cleanly.
+  const { call, rt, sessionsRoot, projectDir, persistSession, makeHeaderLine, warnings } = await startRealDsh(t)
+  const { room } = await createTeam(call)
+
+  const intactPart = 's-real-intact-p0'
+  const intactPath = await persistSession(intactPart, [
+    {
+      seq: 0,
+      time: 1010,
+      type: 'user/message',
+      surfaceOp: 'append',
+      data: {
+        id: 'm0',
+        role: 'user',
+        source: { kind: 'user' },
+        content: [{ type: 'text', text: 'Intact older message' }],
+      },
+    },
+  ])
+  const realProjectDir = dirname(dirname(intactPath))
+
+  // Create a real duplicate JSONL session id across two project directories for `s-real-dup-p1`.
+  const dupPart = 's-real-dup-p1'
+  const dupDir1 = join(sessionsRoot, 'proj-a', dupPart)
+  const dupDir2 = join(sessionsRoot, 'proj-b', dupPart)
+  mkdirSync(dupDir1, { recursive: true })
+  mkdirSync(dupDir2, { recursive: true })
+  writeFileSync(join(dupDir1, 'session.v4.jsonl.zstd'), zstdFrame(makeHeaderLine(dupPart, 4)))
+  writeFileSync(join(dupDir2, 'session.v4.jsonl.zstd'), zstdFrame(makeHeaderLine(dupPart, 4)))
+
+  const saved = rt.state.rooms[room.id]
+  saved.parts = [{ sessionId: intactPart, endedAt: 15 }]
+  saved.sessionId = dupPart
+  await rt.save()
+  await rt.load()
+
+  warnings.length = 0
+  const skippedDup = await rt.mobileEndpoint('room-chat', { roomId: room.id })
+  assert.deepEqual(skippedDup.items.map(item => [item.sessionId, item.text]), [[intactPart, 'Intact older message']])
+  assert.equal(skippedDup.tip.seq, null)
+  assert.ok(
+    warnings.some(line => /duplicate JSONL session id "s-real-dup-p1"/.test(line)),
+    `expected real duplicate JSONL session id warning, got: ${warnings.join(' | ')}`,
+  )
+
+  // Remove the duplicate so corpus is clean, then place an intact v3 part beside a bad sibling v4 with `sandboxMode`.
+  rmSync(join(sessionsRoot, 'proj-a'), { recursive: true, force: true })
+  rmSync(join(sessionsRoot, 'proj-b'), { recursive: true, force: true })
+
+  const v3Part = 's-real-v3-intact'
+  const badSiblingV4 = 's-real-bad-sibling-v4'
+  const intactDir = join(realProjectDir, v3Part)
+  const siblingDir = join(realProjectDir, badSiblingV4)
+  mkdirSync(intactDir, { recursive: true })
+  mkdirSync(siblingDir, { recursive: true })
+  writeFileSync(join(intactDir, 'session.v3.jsonl.zstd'), zstdFrame(`${JSON.stringify({
+    type: 'session',
+    version: 3,
+    id: v3Part,
+    createdAt: 1000,
+    cwd: projectDir,
+    isSeeded: false,
+    delegationDepth: 0,
+  })}\n`))
+  writeFileSync(join(siblingDir, 'session.v4.jsonl.zstd'), zstdFrame(`${JSON.stringify({
+    type: 'session',
+    version: 4,
+    id: badSiblingV4,
+    createdAt: 1000,
+    cwd: projectDir,
+    isSeeded: false,
+    delegationDepth: 0,
+    sandboxMode: 'legacy-retired',
+  })}\n`))
+
+  saved.parts = [{ sessionId: intactPart, endedAt: 15 }]
+  saved.sessionId = v3Part
+  await rt.save()
+  await rt.load()
+
+  await assert.rejects(
+    rt.mobileEndpoint('room-chat', { roomId: room.id }),
+    error => error?.code === 'SESSION_QUERY_CORRUPT_SESSION' && /retired policy baseline fields/.test(String(error?.cause?.message ?? error?.message ?? '')),
+    'v3 migration failure caused by a sibling bad v4 header must propagate rather than skipping the intact v3 part',
+  )
 })
 
 test('image and file-download skip permanently unreadable parts when scanning multi-part history, while rethrowing transient errors', async (t) => {
