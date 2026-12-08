@@ -387,7 +387,16 @@ function collectDynamicHopByHop(headers) {
   return dynamicHopByHop
 }
 
-function cleanForwardHeaders(headers, hostHeader, { keepExpect = false } = {}) {
+function hasIncomingRequestBody(headers) {
+  if (!headers) return false
+  if (headers['transfer-encoding'] !== undefined) return true
+  const rawCl = headers['content-length']
+  if (rawCl === undefined) return false
+  const parsed = Number(Array.isArray(rawCl) ? rawCl[0] : rawCl)
+  return Number.isFinite(parsed) && parsed > 0
+}
+
+function cleanForwardHeaders(headers, hostHeader, { keepExpect = false, closeUpstream = true } = {}) {
   const dynamicHopByHop = collectDynamicHopByHop(headers)
   const out = {}
   for (const [key, value] of Object.entries(headers ?? {})) {
@@ -398,9 +407,11 @@ function cleanForwardHeaders(headers, hostHeader, { keepExpect = false } = {}) {
     out[key] = value
   }
   if (hostHeader) out.host = hostHeader
-  // Each forwarded plain HTTP request uses a single-use unpooled socket; force close so the
-  // upstream peer closes cleanly instead of holding the socket open until idle timeout.
-  out.connection = 'close'
+  // Bodyless requests can ask upstream to close right after the response; body-bearing
+  // requests omit `connection: close` so full-duplex HTTP/1.1 servers keep the read side
+  // open for remaining POST bytes even after finishing an early response (`maybeCloseUpstream`
+  // still half-closes our single-use socket as soon as both upload and response complete).
+  if (closeUpstream) out.connection = 'close'
   return out
 }
 
@@ -437,7 +448,7 @@ function splitHeaderList(value) {
   return tokens
 }
 
-function cleanResponseHeaders(headers, { forceClose = false, statusCode = 200, method = 'GET' } = {}) {
+function cleanResponseHeaders(headers, { forceClose = false, forceKeepAlive = false, statusCode = 200, method = 'GET' } = {}) {
   const dynamicHopByHop = collectDynamicHopByHop(headers)
   const out = {}
   let nonChunkedCodings = []
@@ -465,6 +476,7 @@ function cleanResponseHeaders(headers, { forceClose = false, statusCode = 200, m
     out['transfer-encoding'] = [...nonChunkedCodings, 'chunked'].join(', ')
   }
   if (forceClose) out.connection = 'close'
+  else if (forceKeepAlive) out.connection = 'keep-alive'
   return out
 }
 
@@ -813,7 +825,10 @@ export async function createProxyBridge({
     void (async () => {
       const candidates = await resolveCandidates(target.href, targetHost, targetPort, target.protocol)
       if (closed || aborted || res.destroyed) return
-      const headers = cleanForwardHeaders(req.headers, target.host, { keepExpect: expectContinue })
+      const headers = cleanForwardHeaders(req.headers, target.host, {
+        keepExpect: expectContinue,
+        closeUpstream: !hasIncomingRequestBody(req.headers),
+      })
       const transport = target.protocol === 'https:' ? https : http
 
       let lastError
@@ -933,8 +948,14 @@ export async function createProxyBridge({
         // body (ungranted Expect: 100-continue per RFC 9110 §10.1.1); forcing close while
         // undici is still writing a large POST makes Node tear down the client socket with EPIPE.
         const forceClose = clientNeverSentBody
+        // When an impatient Expect: 100-continue client already started streaming its body
+        // without receiving 100 Continue, Node's ServerResponse would otherwise auto-inject
+        // `Connection: close` and tear down the client socket before the upload finishes.
+        const clientAskedClose = splitHeaderList(req.headers.connection ?? '').some(t => t.toLowerCase() === 'close')
+        const forceKeepAlive = !forceClose && expectContinue && uploadStarted && !continueSent && clientBodyIncomplete && !clientAskedClose
         const responseHeaders = cleanResponseHeaders(upRes.headers, {
           forceClose,
+          forceKeepAlive,
           statusCode,
           method: req.method,
         })

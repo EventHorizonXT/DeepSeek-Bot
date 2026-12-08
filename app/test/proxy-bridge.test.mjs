@@ -1427,6 +1427,20 @@ test('full-duplex POST uploads survive early 200/409 responses and headers-only 
     const chunks = []
     req.on('data', c => chunks.push(c))
 
+    if (req.url === '/node-early-200') {
+      res.writeHead(200, { 'content-type': 'text/plain', 'content-length': '2' })
+      res.end('ok')
+      req.once('end', () => { receivedBodies.set('/node-early-200', Buffer.concat(chunks)) })
+      return
+    }
+
+    if (req.url === '/node-early-200-expect') {
+      res.writeHead(200, { 'content-type': 'text/plain', 'content-length': '2' })
+      res.end('ok')
+      req.once('end', () => { receivedBodies.set('/node-early-200-expect', Buffer.concat(chunks)) })
+      return
+    }
+
     if (req.url === '/streaming-409') {
       // Emit 409 + first chunk immediately, then wait for the rest of the POST body before finishing.
       res.writeHead(409, { 'content-type': 'text/plain' })
@@ -1503,6 +1517,49 @@ test('full-duplex POST uploads survive early 200/409 responses and headers-only 
     }
     assert.equal(receivedBodies.get('/early-complete-200')?.length, fullPayload1m.length)
     assert.equal(receivedBodies.get('/early-complete-200'), fullPayload1m.toString('utf8'))
+
+    // 1b. Standard Node http.Server upstream completing 200 early STILL receives all 1,048,580 bytes
+    //     both without Expect and with an impatient Expect: 100-continue client.
+    for (const [path, extraHeaders] of [
+      ['/node-early-200', {}],
+      ['/node-early-200-expect', { expect: '100-continue' }],
+    ]) {
+      const rNode = await new Promise((resolve, reject) => {
+        const req = http.request({
+          host: '127.0.0.1',
+          port: bridge.port,
+          method: 'POST',
+          path: `http://127.0.0.1:${String(upstreamPort)}${path}`,
+          headers: {
+            host: `127.0.0.1:${String(upstreamPort)}`,
+            'proxy-authorization': bridgeAuth,
+            'content-length': String(fullPayload1m.length),
+            connection: 'keep-alive',
+            ...extraHeaders,
+          },
+        }, (resp) => {
+          const chunks = []
+          resp.on('data', c => chunks.push(c))
+          resp.once('end', () => {
+            setTimeout(() => {
+              req.end(tail1m)
+              resolve({ status: resp.statusCode, body: Buffer.concat(chunks).toString('utf8') })
+            }, 25)
+          })
+          resp.once('error', reject)
+        })
+        req.once('error', reject)
+        req.write('1234')
+      })
+      assert.equal(rNode.status, 200)
+      assert.equal(rNode.body, 'ok')
+      const dl = Date.now() + 3000
+      while (!receivedBodies.has(path) && Date.now() < dl) {
+        await new Promise(r => setTimeout(r, 15))
+      }
+      assert.equal(receivedBodies.get(path)?.length, fullPayload1m.length, `${path} must receive full 1 MiB body`)
+      assert.equal(sha256Hex(receivedBodies.get(path)), sha256Hex(fullPayload1m))
+    }
 
     // 2. Upstream sends 409 + first chunk and waits for the remaining POST body before ending response.
     const r409 = await new Promise((resolve, reject) => {
