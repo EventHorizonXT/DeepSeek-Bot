@@ -5126,10 +5126,21 @@ test('host R7 P1: Phase 4 completion directory-fsync failure parks polling until
 // updates keep the fence and markers intact; only re-providing ALL secrets unlocks it.
 test('host R8 P1-2: multi-secret credential window blocks partial-secret unlock with or without pendingCursorReset', async (t) => {
   const realSlack = adapters.slack
+  const realFeishu = adapters.feishu
   const fakeSlack = fakeAdapter()
-  fakeSlack.check = async (fields) => ({ account: { id: fields?.botToken === 'xoxb-new' ? 'slack2' : 'slack1', name: '@slackbot' } })
+  const slackAccount = fields => ({ id: fields?.botToken === 'xoxb-new' ? 'slack2' : 'slack1', name: '@slackbot' })
+  fakeSlack.check = async fields => ({ account: slackAccount(fields) })
+  fakeSlack.accountFor = slackAccount
+  const fakeFeishu = fakeAdapter()
+  const feishuAccount = fields => ({ id: fields?.appSecret === 'sec-new' ? 'fs2' : 'fs1', name: '@feishubot' })
+  fakeFeishu.check = async fields => ({ account: feishuAccount(fields) })
+  fakeFeishu.accountFor = feishuAccount
   adapters.slack = fakeSlack
-  t.after(() => { adapters.slack = realSlack })
+  adapters.feishu = fakeFeishu
+  t.after(() => {
+    adapters.slack = realSlack
+    adapters.feishu = realFeishu
+  })
 
   const s = await start()
   t.after(s.stop)
@@ -5140,6 +5151,7 @@ test('host R8 P1-2: multi-secret credential window blocks partial-secret unlock 
   })
   const conn = s.rt.state.im.connections[added.id]
   await until(() => fakeSlack.connects >= 1)
+  assert.equal(conn.account?.id, 'slack1', 'connect and check agree on the initial Slack account id')
 
   for (const withOlderReset of [false, true]) {
     // Stop and park the connection with an unmatched credential-window intent
@@ -5166,14 +5178,9 @@ test('host R8 P1-2: multi-secret credential window blocks partial-secret unlock 
     assert.equal(s.rt.secretValue(conn.secrets.botToken), 'xoxb-old', 'rejected partial update must not overwrite botToken')
     assert.equal(fakeSlack.connects, connectsBefore, 'polling remains parked after rejected partial update')
 
-    // Non-secret-only update succeeds while preserving the fence and markers.
-    await s.rt.imEndpoint('im-update', { id: conn.id, fields: {} })
-    assert.equal(conn.pendingAccountSwap?.account, 'slack-foreign', 'non-secret update keeps unmatched intent')
-    assert.equal(conn.pendingCursorReset, withOlderReset ? true : undefined, 'non-secret update keeps pendingCursorReset')
-    assert.equal(fakeSlack.connects, connectsBefore, 'non-secret update keeps polling parked')
-
     // Re-entering ALL secrets (both botToken and appToken) cleanly resolves
-    // the credential window and resumes polling.
+    // the credential window and resumes polling — iteration 1 exercises the
+    // same-account fenced branch (xoxb-old / slack1), iteration 2 exercises swap.
     const nextBot = withOlderReset ? 'xoxb-new' : 'xoxb-old'
     const nextApp = withOlderReset ? 'xapp-new' : 'xapp-old'
     await s.rt.imEndpoint('im-update', { id: conn.id, fields: { botToken: nextBot, appToken: nextApp } })
@@ -5182,4 +5189,134 @@ test('host R8 P1-2: multi-secret credential window blocks partial-secret unlock 
     const resumed = await until(() => fakeSlack.connects >= connectsBefore + 1)
     assert.ok(resumed, `polling resumes once all secrets are re-entered (reset=${withOlderReset})`)
   }
+
+  // Non-secret-only update on a platform with real non-secret fields (Feishu:
+  // domain + appId alongside secret appSecret) must actually persist the
+  // non-secret settings while keeping the credential-window fence and markers.
+  const addedFs = await s.rt.imEndpoint('im-add', {
+    platform: 'feishu',
+    botId: 'a',
+    fields: { domain: 'feishu', appId: 'app-initial', appSecret: 'sec-old' },
+  })
+  const fsConn = s.rt.state.im.connections[addedFs.id]
+  await until(() => fakeFeishu.connects >= 1)
+  await s.rt.imEndpoint('im-update', { id: fsConn.id, enabled: false })
+  const fsConnectsBefore = fakeFeishu.connects
+  fsConn.pendingAccountSwap = { account: 'fs-foreign', accountEpoch: 1, at: Date.now() }
+  fsConn.pendingCursorReset = true
+  fsConn.enabled = true
+  await s.rt.save({ required: true })
+  await s.rt.imEndpoint('im-retry', { id: fsConn.id })
+  assert.equal(fakeFeishu.connects, fsConnectsBefore, 'Feishu unmatched intent fences polling')
+
+  await s.rt.imEndpoint('im-update', { id: fsConn.id, fields: { domain: 'lark', appId: 'app-updated' } })
+  assert.equal(fsConn.settings.domain, 'lark', 'non-secret domain field actually updated')
+  assert.equal(fsConn.settings.appId, 'app-updated', 'non-secret appId field actually updated')
+  assert.equal(fsConn.pendingAccountSwap?.account, 'fs-foreign', 'non-secret update keeps unmatched intent')
+  assert.equal(fsConn.pendingCursorReset, true, 'non-secret update keeps pendingCursorReset')
+  assert.equal(fakeFeishu.connects, fsConnectsBefore, 'non-secret update keeps polling parked')
+})
+
+// R9 P1: recoveryAwaitingRetry must be checked INSIDE serializedConnectionOp
+// (so a passive sync() queued behind an in-flight im-update cannot slip through
+// and rewrite state.json once Phase 4 fails), and a cursor-reset write failure
+// must also arm recoveryAwaitingRetry so unrelated saves do not re-attempt it.
+test('host R9 P1: queued passive sync and cursor-reset failures obey recoveryAwaitingRetry inside the connection lock', { skip: skipOnWindows }, async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  await pairedHost(s)
+  const conn = Object.values(s.rt.state.im.connections)[0]
+  const one = s.rt.state.im.connections[conn.id]
+
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('dsb-imdur-probe-')
+  const spy = await spyFs(cleanup, probe)
+
+  // Part 1: queue a passive sync() behind an in-flight im-update paused inside
+  // checkAccount(), then let Phase 4 hit EIO on state.json dir fsync.
+  let releaseCheck
+  const checkEntered = new Promise((resolve) => {
+    const gate = new Promise(r => { releaseCheck = r })
+    s.fake.check = async () => {
+      resolve()
+      await gate
+      return { account: { id: 'bot2', name: '@otherbot' } }
+    }
+  })
+  s.fake.accountFor = fields => (fields?.token === 'tok-other' ? { id: 'bot2', name: '@otherbot' } : { id: 'bot1', name: '@fakebot' })
+
+  const isRename = (e, suffix) => (e.op === 'rename' || e.op === 'renameSync') && typeof e.dst === 'string' && e.dst.endsWith(suffix)
+  let failPhase4StateDirSync = false
+  let stateDirEioCount = 0
+  spy.setOnDirSync(async (path) => {
+    if (path !== s.home) return
+    const lastRename = spy.events.findLast(e => e.op === 'rename' || e.op === 'renameSync')
+    if (!failPhase4StateDirSync) {
+      const runtimeResetIdx = spy.events.findLastIndex(e => isRename(e, `${conn.id}.json`))
+      const secretsIdx = spy.events.findLastIndex(e => isRename(e, 'secrets.json'))
+      if (secretsIdx !== -1 && runtimeResetIdx > secretsIdx && lastRename !== undefined && isRename(lastRename, 'state.json')) {
+        failPhase4StateDirSync = true
+      }
+    }
+    if (failPhase4StateDirSync && lastRename !== undefined && isRename(lastRename, 'state.json')) {
+      stateDirEioCount += 1
+      throw EIO()
+    }
+  })
+
+  // Pause connection so a passive sync() wants to call start(conn) -> recoverInterruptedSwap(conn)
+  // while im-update holds serializedConnectionOp(conn.id).
+  await s.rt.imEndpoint('im-update', { id: conn.id, enabled: false })
+  one.enabled = true
+  const updatePromise = s.rt.imEndpoint('im-update', { id: conn.id, fields: { token: 'tok-other' } })
+  await checkEntered
+  // Trigger a passive onSaved -> sync() while im-update holds the connection lock.
+  await s.rt.save()
+  await new Promise(resolve => setTimeout(resolve, 40))
+  releaseCheck()
+
+  await assert.rejects(
+    updatePromise,
+    error => error?.code === 'EDURABILITY' && error?.published === true,
+    'Phase 4 EIO must reject im-update with published:true',
+  )
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(stateDirEioCount, 1, 'queued passive sync() waiting on the connection lock must not rewrite state.json after Phase 4 armed recoveryAwaitingRetry')
+
+  // Clear EIO and let explicit im-retry finish cleanly.
+  failPhase4StateDirSync = false
+  spy.setOnDirSync(null)
+  await s.rt.imEndpoint('im-retry', { id: conn.id })
+  await until(() => s.fake.connects >= 2)
+
+  // Part 2: cursor-reset failure in Phase 4 arms recoveryAwaitingRetry so an
+  // unrelated passive rt.save() does not keep retrying clearSwapCursor.
+  let barrierCalls = 0
+  s.rt.imRuntimeWriteBarrier = async () => {
+    barrierCalls += 1
+    throw Object.assign(new Error('EACCES: simulated runtime dir failure'), { code: 'EACCES' })
+  }
+  t.after(() => { s.rt.imRuntimeWriteBarrier = undefined })
+  s.fake.check = async () => ({ account: { id: 'bot3', name: '@thirdbot' } })
+  s.fake.accountFor = () => ({ id: 'bot3', name: '@thirdbot' })
+
+  await assert.rejects(
+    s.rt.imEndpoint('im-update', { id: conn.id, fields: { token: 'tok-third' } }),
+    /simulated runtime dir failure/,
+    'Phase 4 cursor-reset failure rejects im-update',
+  )
+  assert.equal(barrierCalls, 1, 'Phase 4 attempted clearSwapCursor once')
+
+  // An unrelated ordinary save fires onSaved -> passive sync(), which must NOT
+  // re-attempt clearSwapCursor while awaiting explicit retry.
+  await s.rt.save()
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(barrierCalls, 1, 'passive onSaved sync must not retry failed cursor reset until explicit im-retry')
+
+  // Explicit im-retry clears the gate and succeeds once the barrier lifts.
+  s.rt.imRuntimeWriteBarrier = undefined
+  await s.rt.imEndpoint('im-retry', { id: conn.id })
+  await until(() => s.fake.connects >= 3)
+  assert.equal(one.pendingCursorReset, undefined)
+  assert.equal(one.pendingAccountSwap, undefined)
 })

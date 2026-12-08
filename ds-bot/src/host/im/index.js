@@ -2888,7 +2888,9 @@ export function install(rt) {
       && Number.isSafeInteger(marker.accountEpoch)
       && marker.accountEpoch === (Number.isSafeInteger(conn.accountEpoch) ? conn.accountEpoch : 0)
   }
-  const recoverInterruptedSwapInner = async (conn) => {
+  const recoverInterruptedSwapInner = async (conn, { retryRecovery = false } = {}) => {
+    if (retryRecovery === true) recoveryAwaitingRetry.delete(conn.id)
+    else if (recoveryAwaitingRetry.has(conn.id)) return false
     if (conn.pendingCursorReset === true) {
       // The reset marker says the committed account swap finished its durable
       // point. But an intent marker that does NOT match the committed account
@@ -2910,6 +2912,7 @@ export function install(rt) {
       try {
         await clearSwapCursor(conn.id)
       } catch (error) {
+        recoveryAwaitingRetry.add(conn.id)
         fenceSwap(conn, `the interrupted account swap's cursor reset could not be persisted: ${String(error?.message ?? error).slice(0, 160)}`)
         return false
       }
@@ -2991,7 +2994,7 @@ export function install(rt) {
   // phases would otherwise clear that swap's intent and boot the runner off
   // half-written credentials. The runner never starts while ANY intent is
   // still parked — the gate is evaluated strictly inside the mutex.
-  const recoverInterruptedSwap = conn => serializedConnectionOp(conn.id, () => recoverInterruptedSwapInner(conn))
+  const recoverInterruptedSwap = (conn, opts) => serializedConnectionOp(conn.id, () => recoverInterruptedSwapInner(conn, opts))
 
   const canStartConnection = (id) => {
     const current = connections()[id]
@@ -3003,9 +3006,9 @@ export function install(rt) {
     return current
   }
 
-  const start = async (conn) => {
+  const start = async (conn, opts) => {
     if (removingConnections.has(conn.id) || swappingConnections.has(conn.id)) return
-    if (!await recoverInterruptedSwap(conn)) return
+    if (!await recoverInterruptedSwap(conn, opts)) return
     const eligible = canStartConnection(conn.id)
     if (eligible === undefined || runners.has(conn.id)) return
     conn = eligible
@@ -3169,18 +3172,18 @@ export function install(rt) {
   // fire while a sync is still starting an adapter, and they must see its
   // reserved slots rather than start a second adapter.
   let syncing = Promise.resolve()
-  const sync = ({ retryRecovery = false } = {}) => {
+  const sync = ({ retryRecovery = false, retryRecoveryId } = {}) => {
     if (stopped) return Promise.resolve()
     const run = syncing.then(async () => {
       if (stopped) return
-      if (retryRecovery === true) recoveryAwaitingRetry.clear()
       const conns = connections()
       for (const conn of Object.values(conns)) {
         const wants = stopped !== true && !removingConnections.has(conn.id) && !swappingConnections.has(conn.id) && adapters[conn.platform] !== undefined && conn.enabled !== false
           && rt.readOnly() === undefined && hasSecrets(conn)
         if (wants && !runners.has(conn.id)) {
-          if (!retryRecovery && recoveryAwaitingRetry.has(conn.id)) continue
-          await start(conn)
+          const allowRetry = retryRecovery === true || retryRecoveryId === conn.id
+          if (!allowRetry && recoveryAwaitingRetry.has(conn.id)) continue
+          await start(conn, { retryRecovery: allowRetry })
         } else if (!wants && runners.has(conn.id)) await stop(conn.id)
       }
       for (const id of [...runners.keys()]) if (conns[id] === undefined) await stop(id)
@@ -3688,6 +3691,7 @@ export function install(rt) {
           try {
             await clearSwapCursor(conn.id)
           } catch (error) {
+            recoveryAwaitingRetry.add(conn.id)
             rt.warn('ds-bot: im connection %s is committed to its new account but the cursor reset failed (%s); polling stays parked until it lands', conn.id, error)
             throw error
           }
@@ -3741,7 +3745,15 @@ export function install(rt) {
         swappingConnections.add(conn.id)
         try {
           await saveSecrets(conn, platform, fields, { durable: true })
-          if (conn.pendingCursorReset === true) await clearSwapCursor(conn.id)
+          if (conn.pendingCursorReset === true) {
+            try {
+              await clearSwapCursor(conn.id)
+            } catch (error) {
+              recoveryAwaitingRetry.add(conn.id)
+              fenceSwap(conn, `the account swap's cursor reset could not be persisted: ${String(error?.message ?? error).slice(0, 160)}`)
+              throw error
+            }
+          }
           let fencedCommit = false
           const applyFencedFields = () => {
             const hadAccount = Object.hasOwn(conn, 'account')
@@ -3940,8 +3952,7 @@ export function install(rt) {
       // deadlock with `im-update`.
       const id = String(body.id ?? '')
       const updated = await serializedConnectionOp(id, () => updateConnection(body))
-      recoveryAwaitingRetry.delete(id)
-      await sync()
+      await sync({ retryRecoveryId: id })
       return viewOf(connections()[id] ?? updated)
     },
     async 'im-remove'(body) {
@@ -4068,8 +4079,7 @@ export function install(rt) {
       if (conn === undefined) throw new Error('No such IM bot')
       if (statuses.get(conn.id)?.state !== 'ready') {
         if (runners.has(conn.id)) await stop(conn.id)
-        recoveryAwaitingRetry.delete(conn.id)
-        await sync()
+        await sync({ retryRecoveryId: conn.id })
       }
       if (!runners.has(conn.id)) return true
       const chats = failedSends.get(conn.id)
