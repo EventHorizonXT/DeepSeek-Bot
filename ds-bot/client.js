@@ -2572,6 +2572,10 @@ var init_zh = __esm({
       "Open Inbox": "打开收件箱",
       "Previous conversation": "上一个对话",
       "Next conversation": "下一个对话",
+      "Back in history": "后退到上一个会话",
+      "Forward in history": "前进到下一个会话",
+      "Mouse Back": "鼠标后退键",
+      "Mouse Forward": "鼠标前进键",
       "Toggle right panel": "切换右侧面板",
       "Toggle Bot browser": "打开 / 关闭 Bot 浏览器",
       "Open terminal": "打开终端",
@@ -6700,6 +6704,10 @@ var init_ja = __esm({
       "Open Inbox": "受信トレイを開く",
       "Previous conversation": "前の会話",
       "Next conversation": "次の会話",
+      "Back in history": "履歴を戻る",
+      "Forward in history": "履歴を進む",
+      "Mouse Back": "マウス戻る",
+      "Mouse Forward": "マウス進む",
       "Toggle right panel": "右パネルの切り替え",
       "Toggle Bot browser": "Bot ブラウザの切り替え",
       "Open terminal": "ターミナルを開く",
@@ -11107,6 +11115,10 @@ var init_ko = __esm({
       "Open Inbox": "받은편지함 열기",
       "Previous conversation": "이전 대화",
       "Next conversation": "다음 대화",
+      "Back in history": "방문 기록 뒤로",
+      "Forward in history": "방문 기록 앞으로",
+      "Mouse Back": "마우스 뒤로",
+      "Mouse Forward": "마우스 앞으로",
       "Toggle right panel": "오른쪽 패널 전환",
       "Toggle Bot browser": "Bot 브라우저 전환",
       "Open terminal": "터미널 열기",
@@ -15515,6 +15527,10 @@ var init_es = __esm({
       "Open Inbox": "Abrir bandeja de entrada",
       "Previous conversation": "Conversación anterior",
       "Next conversation": "Siguiente conversación",
+      "Back in history": "Atrás en el historial",
+      "Forward in history": "Adelante en el historial",
+      "Mouse Back": "Ratón Atrás",
+      "Mouse Forward": "Ratón Adelante",
       "Toggle right panel": "Mostrar u ocultar el panel derecho",
       "Toggle Bot browser": "Abrir o cerrar el navegador del Bot",
       "Open terminal": "Abrir terminal",
@@ -19879,6 +19895,10 @@ var init_fr = __esm({
       "Open Inbox": "Ouvrir la boîte de réception",
       "Previous conversation": "Conversation précédente",
       "Next conversation": "Conversation suivante",
+      "Back in history": "Précédent dans l’historique",
+      "Forward in history": "Suivant dans l’historique",
+      "Mouse Back": "Souris Précédent",
+      "Mouse Forward": "Souris Suivant",
       "Toggle right panel": "Afficher ou masquer le panneau droit",
       "Toggle Bot browser": "Ouvrir ou fermer le navigateur du Bot",
       "Open terminal": "Ouvrir le terminal",
@@ -24286,6 +24306,10 @@ var init_de = __esm({
       "Open Inbox": "Posteingang öffnen",
       "Previous conversation": "Vorheriges Gespräch",
       "Next conversation": "Nächstes Gespräch",
+      "Back in history": "Im Verlauf zurück",
+      "Forward in history": "Im Verlauf vor",
+      "Mouse Back": "Maus Zurück",
+      "Mouse Forward": "Maus Vor",
       "Toggle right panel": "Rechtes Panel ein-/ausblenden",
       "Toggle Bot browser": "Bot-Browser ein-/ausblenden",
       "Open terminal": "Terminal öffnen",
@@ -39701,7 +39725,7 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-about-link{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
 .bt-about-link svg{width:14px;height:14px}
 .bt-kbd-group{display:inline-flex;align-items:center;gap:4px;flex:none}
-.bt-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:6px;background:var(--bt-hover);box-shadow:inset 0 0 0 1px var(--bt-line-2);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1;color:var(--bt-ink)}
+.bt-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border-radius:6px;background:var(--bt-hover);box-shadow:inset 0 0 0 1px var(--bt-line-2);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1;color:var(--bt-ink);white-space:nowrap}
 .bt-palette-kbd{margin-left:auto;padding-left:8px;flex:none}
 .bt-connector-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .bt-connector-title{display:flex;align-items:center;gap:6px;min-width:0}
@@ -64694,6 +64718,11 @@ function isMacPlatform() {
   if (typeof navigator === "undefined") return false;
   return /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || "");
 }
+var MOUSE_BACK_CODE = "MouseBack";
+var MOUSE_FORWARD_CODE = "MouseForward";
+var MOUSE_CODES = /* @__PURE__ */ new Set([MOUSE_BACK_CODE, MOUSE_FORWARD_CODE]);
+var isMouseBindingCode = (code) => MOUSE_CODES.has(code);
+var isMouseBinding = (binding) => Boolean(binding && MOUSE_CODES.has(binding.code));
 var SHORTCUT_GROUPS = [
   { id: "navigation", label: "Navigation" },
   { id: "panels", label: "Panels" },
@@ -64734,6 +64763,8 @@ var SHORTCUT_DEFS = [
   },
   { id: "prev-chat", group: "navigation", hosts: DESKTOP_ONLY, label: "Previous conversation", defaultBinding: b("BracketLeft", { mod: true }) },
   { id: "next-chat", group: "navigation", hosts: DESKTOP_ONLY, label: "Next conversation", defaultBinding: b("BracketRight", { mod: true }) },
+  { id: "history-back", group: "navigation", hosts: DESKTOP_ONLY, label: "Back in history", defaultBinding: b(MOUSE_BACK_CODE), allowInModal: ["inbox"] },
+  { id: "history-forward", group: "navigation", hosts: DESKTOP_ONLY, label: "Forward in history", defaultBinding: b(MOUSE_FORWARD_CODE), allowInModal: ["inbox"] },
   // Panels
   { id: "sidebar", group: "panels", hosts: DESKTOP_ONLY, label: "Toggle sidebar", defaultBinding: b("Backslash", { mod: true }) },
   { id: "right-panel", group: "panels", hosts: DESKTOP_ONLY, label: "Toggle right panel", defaultBinding: b("Backslash", { mod: true, shift: true }) },
@@ -64802,7 +64833,7 @@ function bindingToDshModifiers(binding) {
 }
 function pluginShortcutDefaults(def) {
   const code = def?.defaultBinding?.code;
-  if (!code) return {};
+  if (!code || isMouseBindingCode(code)) return {};
   const desktopModifiers = def?.plugin?.desktopModifiers ?? bindingToDshModifiers(def.defaultBinding);
   const webModifiers = def?.plugin?.webModifiers;
   return {
@@ -64869,7 +64900,9 @@ var CODE_LABELS = {
   Home: "Home",
   End: "End",
   PageUp: "PgUp",
-  PageDown: "PgDn"
+  PageDown: "PgDn",
+  MouseBack: "Mouse Back",
+  MouseForward: "Mouse Forward"
 };
 var KEY_TO_CODE = {
   "`": "Backquote",
@@ -64974,7 +65007,7 @@ function formatBindingCaps(binding, mac = isMacPlatform()) {
   return caps;
 }
 function formatBindingAria(binding, mac = isMacPlatform()) {
-  if (!binding || !binding.code) return void 0;
+  if (!binding || !binding.code || isMouseBindingCode(binding.code)) return void 0;
   const mods = resolveModifiers(binding, mac);
   const parts = [];
   if (mods.ctrl) parts.push("Control");
@@ -65034,6 +65067,31 @@ function eventToBinding(event, mac = isMacPlatform()) {
     shift: shiftKey
   };
 }
+function mouseButtonCodeOfEvent(event) {
+  if (!event) return "";
+  if (typeof event.code === "string" && isMouseBindingCode(event.code)) return event.code;
+  if (event.button === 3) return MOUSE_BACK_CODE;
+  if (event.button === 4) return MOUSE_FORWARD_CODE;
+  return "";
+}
+function mouseEventToBinding(event, mac = isMacPlatform()) {
+  if (!event) return null;
+  if (typeof event.target?.closest === "function" && event.target.closest("webview")) return null;
+  const code = mouseButtonCodeOfEvent(event);
+  if (!code) return null;
+  const metaKey = Boolean(event.metaKey ?? event.meta);
+  const ctrlKey = Boolean(event.ctrlKey ?? event.control);
+  const altKey = Boolean(event.altKey ?? event.alt);
+  const shiftKey = Boolean(event.shiftKey ?? event.shift);
+  if (!mac && metaKey) return null;
+  return {
+    code,
+    mod: mac ? metaKey : ctrlKey,
+    ctrl: mac ? ctrlKey : false,
+    alt: altKey,
+    shift: shiftKey
+  };
+}
 function validateBinding(binding, mac = isMacPlatform()) {
   if (!binding || !binding.code || MODIFIER_CODES.has(binding.code)) {
     return { ok: false, reason: "modifier-only" };
@@ -65041,6 +65099,10 @@ function validateBinding(binding, mac = isMacPlatform()) {
   const mods = resolveModifiers(binding, mac);
   const hasPrimary = mods.meta || mods.ctrl;
   const hasAnyMod = hasPrimary || mods.alt || mods.shift;
+  if (isMouseBindingCode(binding.code)) {
+    if (!mac && mods.meta) return { ok: false, reason: "reserved" };
+    return { ok: true };
+  }
   if (binding.code === "Escape" && !hasAnyMod) {
     return { ok: false, reason: "reserved" };
   }
@@ -65161,11 +65223,22 @@ function saveShortcutOverrides(overrides, storage = typeof localStorage === "und
   }
 }
 var recordingCount = 0;
+var activeMouseRecorder = null;
 function setShortcutRecording(active) {
   recordingCount = Math.max(0, recordingCount + (active ? 1 : -1));
 }
 function isShortcutRecording() {
   return recordingCount > 0;
+}
+function setShortcutMouseRecorder(handler) {
+  activeMouseRecorder = typeof handler === "function" ? handler : null;
+  return () => {
+    if (activeMouseRecorder === handler) activeMouseRecorder = null;
+  };
+}
+function dispatchShortcutMouseRecord(binding) {
+  if (typeof activeMouseRecorder !== "function" || !binding) return false;
+  return activeMouseRecorder(binding) === true;
 }
 function createShortcutStore({ storage, mac = isMacPlatform() } = {}) {
   const resolveStorage = () => storage !== void 0 ? storage : typeof localStorage === "undefined" ? null : localStorage;
@@ -65244,7 +65317,7 @@ function createShortcutStore({ storage, mac = isMacPlatform() } = {}) {
       for (const def of shortcutsForHost("desktop")) {
         if (!isCommandAvailable(def, capabilities)) continue;
         const binding = effectiveBinding(def.id, effective);
-        if (!binding) continue;
+        if (!binding || isMouseBinding(binding)) continue;
         list.push({ id: def.id, ...binding });
       }
       return list;
@@ -65294,6 +65367,34 @@ function matchShortcutEvent(event, {
     return def.id;
   }
   return null;
+}
+function resolveMouseShortcutEvent(event, {
+  mac = isMacPlatform(),
+  settingsOpen = false,
+  modal = null,
+  overrides = shortcutsStore.getSnapshot(),
+  capabilities = {},
+  ignoreRecording = false
+} = {}) {
+  const binding = mouseEventToBinding(event, mac);
+  if (!binding) return { id: null, matchedId: null, bound: false, binding: null };
+  const wantedKey = bindingKey(binding, mac);
+  const activeModal = modal ?? (settingsOpen ? "settings" : null);
+  for (const def of shortcutsForHost("desktop")) {
+    if (!isCommandAvailable(def, capabilities)) continue;
+    const current2 = effectiveBinding(def.id, overrides);
+    if (!current2 || !isMouseBinding(current2)) continue;
+    if (bindingKey(current2, mac) !== wantedKey) continue;
+    if (!ignoreRecording && isShortcutRecording()) return { id: null, matchedId: def.id, bound: true, binding };
+    if (activeModal && !(def.allowInModal && def.allowInModal.includes(activeModal))) {
+      return { id: null, matchedId: def.id, bound: true, binding };
+    }
+    return { id: def.id, matchedId: def.id, bound: true, binding };
+  }
+  return { id: null, matchedId: null, bound: false, binding };
+}
+function matchMouseShortcutEvent(event, options = {}) {
+  return resolveMouseShortcutEvent(event, options).id;
 }
 function visibleSidebarTargets(roster, sessionsById = {}, activeId = null, sectionFolds) {
   if (!roster) return [];
@@ -79712,12 +79813,14 @@ function useShortcutOverrides(store = shortcutsStore) {
   }, [store]);
   return overrides;
 }
+var LOCALIZED_CAPS = /* @__PURE__ */ new Set(["Mouse Back", "Mouse Forward"]);
+var displayCap = (cap) => LOCALIZED_CAPS.has(cap) ? t(cap) : cap;
 function KeyCaps({ caps, className = "" }) {
   if (!caps || caps.length === 0) return null;
   return (0, import_react90.createElement)(
     "span",
     { className: `bt-kbd-group ${className}`.trim() },
-    caps.map((cap, index) => (0, import_react90.createElement)("kbd", { key: `${cap}-${index}`, className: "bt-kbd" }, cap))
+    caps.map((cap, index) => (0, import_react90.createElement)("kbd", { key: `${cap}-${index}`, className: "bt-kbd" }, displayCap(cap)))
   );
 }
 function labelForDef(def, classic = false) {
@@ -79745,6 +79848,37 @@ function ShortcutsPage({ roster, actions, surfaceMode = "bot", Section: Section2
   (0, import_react90.useEffect)(() => {
     if (!recordingId) return void 0;
     setShortcutRecording(true);
+    const applyRecordedBinding = (currentId, binding) => {
+      if (!currentId || !binding) return false;
+      const result = store.setBinding(currentId, binding);
+      if (result.ok) {
+        setRecordingId(null);
+        setNotice(null);
+        return true;
+      }
+      if (result.reason === "conflict") {
+        setNotice({
+          id: currentId,
+          kind: "conflict",
+          conflict: result.conflict,
+          binding
+        });
+      } else if (result.reason === "need-modifier") {
+        setNotice({
+          id: currentId,
+          kind: "error",
+          message: t("Include a modifier key (or use F1–F12)")
+        });
+      } else if (result.reason === "reserved") {
+        setNotice({
+          id: currentId,
+          kind: "error",
+          message: t("Reserved system shortcut")
+        });
+      }
+      return true;
+    };
+    const offMouseRecorder = setShortcutMouseRecorder((binding) => applyRecordedBinding(recordingRef.current, binding));
     const onKeyDown = (event) => {
       if (isImeComposing(event)) return;
       const currentId = recordingRef.current;
@@ -79781,43 +79915,51 @@ function ShortcutsPage({ roster, actions, surfaceMode = "bot", Section: Section2
         });
         return;
       }
-      const result = store.setBinding(currentId, binding);
-      if (result.ok) {
-        setRecordingId(null);
-        setNotice(null);
-      } else if (result.reason === "conflict") {
-        setNotice({
-          id: currentId,
-          kind: "conflict",
-          conflict: result.conflict,
-          binding
-        });
-      } else if (result.reason === "need-modifier") {
-        setNotice({
-          id: currentId,
-          kind: "error",
-          message: t("Include a modifier key (or use F1–F12)")
-        });
-      } else if (result.reason === "reserved") {
-        setNotice({
-          id: currentId,
-          kind: "error",
-          message: t("Reserved system shortcut")
-        });
-      }
+      applyRecordedBinding(currentId, binding);
     };
+    let lastRecordedMouse = null;
     const onMouseDown = (event) => {
+      if (mouseButtonCodeOfEvent(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        lastRecordedMouse = null;
+        return;
+      }
       const row = event.target instanceof Element ? event.target.closest("[data-shortcut-row]") : null;
       if (row && row.getAttribute("data-shortcut-row") === recordingRef.current) return;
       setRecordingId(null);
       setNotice(null);
     };
+    const handleMouseSideRecord = (event, kind) => {
+      const code = mouseButtonCodeOfEvent(event);
+      if (!code) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const currentId = recordingRef.current;
+      if (!currentId) return;
+      const now3 = Date.now();
+      if (lastRecordedMouse && lastRecordedMouse.code === code && lastRecordedMouse.kind !== kind && now3 - lastRecordedMouse.at <= 200) {
+        lastRecordedMouse = null;
+        return;
+      }
+      lastRecordedMouse = { code, kind, at: now3 };
+      const binding = mouseEventToBinding(event, mac);
+      if (!binding) return;
+      applyRecordedBinding(currentId, binding);
+    };
+    const onMouseUp = (event) => handleMouseSideRecord(event, "mouseup");
+    const onAuxClick = (event) => handleMouseSideRecord(event, "auxclick");
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("mousedown", onMouseDown, true);
+    window.addEventListener("mouseup", onMouseUp, true);
+    window.addEventListener("auxclick", onAuxClick, true);
     return () => {
+      offMouseRecorder();
       setShortcutRecording(false);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("mousedown", onMouseDown, true);
+      window.removeEventListener("mouseup", onMouseUp, true);
+      window.removeEventListener("auxclick", onAuxClick, true);
     };
   }, [recordingId, mac, store]);
   useEscape(() => setNotice(null), Boolean(notice && !recordingId), { priority: ESCAPE_PRIORITY.RECORDING });
@@ -79829,8 +79971,10 @@ function ShortcutsPage({ roster, actions, surfaceMode = "bot", Section: Section2
       if (!wanted) return true;
       const label = labelForDef(def, classic).toLowerCase();
       const rawLabel = (classic && def.classicLabel ? def.classicLabel : def.label).toLowerCase();
-      const caps = formatBindingCaps(effectiveBinding(def.id, overrides), mac).join(" ").toLowerCase();
-      return label.includes(wanted) || rawLabel.includes(wanted) || caps.includes(wanted);
+      const rawCaps = formatBindingCaps(effectiveBinding(def.id, overrides), mac);
+      const caps = rawCaps.join(" ").toLowerCase();
+      const localizedCaps = rawCaps.map(displayCap).join(" ").toLowerCase();
+      return label.includes(wanted) || rawLabel.includes(wanted) || caps.includes(wanted) || localizedCaps.includes(wanted);
     });
   }, [hasSurface, hasBrowser, hasInbox, hasDetails, hasMemory, hasGroupSearch, classic, wanted, overrides, mac]);
   const grouped3 = (0, import_react90.useMemo)(() => {
@@ -79965,7 +80109,7 @@ function ShortcutsPage({ roster, actions, surfaceMode = "bot", Section: Section2
                   className: "bt-sc-keybtn",
                   "data-recording": isRecording ? "" : void 0,
                   "data-empty": !isRecording && caps.length === 0 ? "" : void 0,
-                  "aria-label": isRecording ? t("Press keys for {name}", { name: label }) : `${label}: ${caps.length > 0 ? caps.join(" ") : t("Not set")}`,
+                  "aria-label": isRecording ? t("Press keys for {name}", { name: label }) : `${label}: ${caps.length > 0 ? caps.map(displayCap).join(" ") : t("Not set")}`,
                   onClick: () => startRecording(def.id)
                 },
                 isRecording ? (0, import_react90.createElement)("span", { className: "bt-sc-prompt" }, t("Press keys…")) : caps.length > 0 ? (0, import_react90.createElement)(KeyCaps, { caps }) : (0, import_react90.createElement)("span", { className: "bt-sc-unset" }, t("Not set"))
@@ -95220,6 +95364,404 @@ function registerPluginShortcuts(shortcuts, { onError, ...deps }) {
   };
 }
 
+// src/client/session-history.js
+var DEFAULT_MAX_HISTORY = 100;
+var DEFAULT_CROSS_CHANNEL_WINDOW_MS = 250;
+var DEFAULT_AUXCLICK_WINDOW_MS = 200;
+function sameNavigationTarget(a, b2) {
+  if (a === b2) return true;
+  if (!a || !b2 || a.kind !== b2.kind) return false;
+  if (a.kind === "inbox") return true;
+  return a.kind === "session" && a.id === b2.id && a.surface === b2.surface;
+}
+function canonicalNavigationTarget({
+  shownId = null,
+  roster = null,
+  ui = null,
+  surfaceMode = "bot",
+  isAgentSession: isAgentSession2 = null
+} = {}) {
+  if (!roster?.ready) return null;
+  const mode = surfaceMode === "agent" ? "agent" : "bot";
+  if (mode === "bot" && ui?.inbox === true) {
+    return { kind: "inbox", surface: "bot" };
+  }
+  if (typeof shownId !== "string" || shownId === "") return null;
+  const bot = roster.byId?.[shownId];
+  if (bot) return { kind: "session", id: bot.id, surface: "bot" };
+  const room2 = roster.roomsById?.[shownId];
+  if (room2) return { kind: "session", id: room2.id, surface: "bot" };
+  const agentOwned = roster.agentOf?.[shownId] !== void 0 || Boolean(isAgentSession2?.(shownId));
+  if (agentOwned) {
+    return { kind: "session", id: shownId, surface: mode };
+  }
+  return null;
+}
+function isNavigationTargetReachable(entry, {
+  roster = null,
+  isAgentSession: isAgentSession2 = null,
+  canOpenInbox = true
+} = {}) {
+  if (!entry || !roster?.ready) return false;
+  if (entry.kind === "inbox") return Boolean(canOpenInbox);
+  if (entry.kind !== "session" || typeof entry.id !== "string" || entry.id === "") return false;
+  if (entry.surface === "agent") {
+    return roster.agentOf?.[entry.id] !== void 0 || Boolean(isAgentSession2?.(entry.id));
+  }
+  return Boolean(
+    roster.byId?.[entry.id] || roster.roomsById?.[entry.id] || roster.agentOf?.[entry.id] !== void 0 || isAgentSession2?.(entry.id)
+  );
+}
+function isSessionNavigationBlocked({
+  ui = null,
+  doc = typeof document === "undefined" ? null : document,
+  isRecording = isShortcutRecording
+} = {}) {
+  if (isRecording?.() === true) return true;
+  if (ui && (ui.shortcuts || ui.palette || ui.groupSearch || ui.releaseNotes || ui.memory || ui.settings || ui.newChat || ui.exchange || ui.groupActivity || ui.voice || ui.signIn)) {
+    return true;
+  }
+  if (doc && typeof doc.querySelectorAll === "function") {
+    for (const modal of doc.querySelectorAll('[aria-modal="true"], [role="alertdialog"]')) {
+      if (typeof modal.closest === "function" && modal.closest("[data-leaving]")) continue;
+      if (modal.classList?.contains("bt-ib-page") || typeof modal.closest === "function" && modal.closest(".bt-ib-pane")) {
+        continue;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+function createSessionHistory({
+  maxEntries = DEFAULT_MAX_HISTORY
+} = {}) {
+  const limit = Number.isInteger(maxEntries) && maxEntries > 0 ? maxEntries : DEFAULT_MAX_HISTORY;
+  let entries2 = [];
+  let index = -1;
+  let observed = null;
+  let pending = null;
+  const cloneEntry = (entry) => entry.kind === "inbox" ? { kind: "inbox", surface: "bot" } : { kind: "session", id: entry.id, surface: entry.surface === "agent" ? "agent" : "bot" };
+  const compact2 = (isReachable, pinnedIndex) => {
+    const kept = [];
+    let nextIndex = -1;
+    for (let i = 0; i < entries2.length; i += 1) {
+      const item = entries2[i];
+      const keep = i === pinnedIndex || Boolean(isReachable(item));
+      if (!keep) continue;
+      const prev = kept.at(-1);
+      if (prev && sameNavigationTarget(prev, item)) {
+        if (i === pinnedIndex) nextIndex = kept.length - 1;
+        continue;
+      }
+      kept.push(item);
+      if (i === pinnedIndex) nextIndex = kept.length - 1;
+    }
+    entries2 = kept;
+    if (nextIndex >= 0) index = nextIndex;
+    else if (entries2.length === 0) index = -1;
+    else index = Math.min(Math.max(0, index), entries2.length - 1);
+  };
+  const record = (raw) => {
+    if (!raw || typeof raw !== "object") return false;
+    const entry = cloneEntry(raw);
+    observed = entry;
+    pending = null;
+    if (index >= 0 && sameNavigationTarget(entries2[index], entry)) return false;
+    if (index < entries2.length - 1) {
+      entries2 = entries2.slice(0, index + 1);
+    }
+    entries2.push(entry);
+    index = entries2.length - 1;
+    if (entries2.length > limit) {
+      const excess = entries2.length - limit;
+      entries2 = entries2.slice(excess);
+      index = Math.max(0, index - excess);
+    }
+    return true;
+  };
+  const sync2 = (raw) => {
+    if (!raw || typeof raw !== "object") return false;
+    const entry = cloneEntry(raw);
+    if (observed !== null && sameNavigationTarget(entry, observed)) return false;
+    observed = entry;
+    if (pending !== null) {
+      if (sameNavigationTarget(entry, pending.to)) {
+        pending = null;
+        return false;
+      }
+      if (pending.ignored.some((item) => sameNavigationTarget(entry, item))) {
+        return false;
+      }
+      pending = null;
+    }
+    return record(entry);
+  };
+  const findTargetIndex = (direction, isReachable) => {
+    const delta = direction === "back" ? -1 : direction === "forward" ? 1 : 0;
+    if (delta === 0 || index < 0 || entries2.length === 0) return -1;
+    const current2 = entries2[index];
+    for (let i = index + delta; i >= 0 && i < entries2.length; i += delta) {
+      const candidate = entries2[i];
+      if (!isReachable(candidate)) continue;
+      if (sameNavigationTarget(candidate, current2)) continue;
+      return i;
+    }
+    return -1;
+  };
+  const step = (direction, isReachable = () => true) => {
+    if (index < 0 || entries2.length === 0) return null;
+    const current2 = entries2[index];
+    const targetIdx = findTargetIndex(direction, isReachable);
+    if (targetIdx < 0) {
+      const currentReachable = Boolean(isReachable(current2));
+      compact2(isReachable, currentReachable ? index : -1);
+      return null;
+    }
+    const target = cloneEntry(entries2[targetIdx]);
+    compact2(isReachable, targetIdx);
+    if (observed !== null && sameNavigationTarget(observed, target)) {
+      pending = null;
+    } else {
+      const prevIgnored = pending !== null ? pending.ignored : [];
+      const ignored = prevIgnored.some((item) => sameNavigationTarget(item, current2)) ? prevIgnored : [...prevIgnored, current2];
+      pending = { ignored, to: target };
+    }
+    return target;
+  };
+  return {
+    record,
+    sync: sync2,
+    step,
+    canGo: (direction, isReachable = () => true) => findTargetIndex(direction, isReachable) >= 0,
+    clearPending: () => {
+      pending = null;
+    },
+    reset: () => {
+      entries2 = [];
+      index = -1;
+      observed = null;
+      pending = null;
+    },
+    snapshot: () => ({ entries: entries2.map(cloneEntry), index })
+  };
+}
+function mouseSideButtonDirection(event) {
+  if (!event || typeof event.button !== "number") return null;
+  if (event.button !== 3 && event.button !== 4) return null;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return null;
+  if (typeof event.target?.closest === "function" && event.target.closest("webview")) return null;
+  return event.button === 3 ? "back" : "forward";
+}
+function createMouseNavDispatcher({
+  resolveEvent = null,
+  onCommand = null,
+  onNavigate = null,
+  isBlocked = () => false,
+  isActive = () => true,
+  isRecording = isShortcutRecording,
+  recordFromAppCommand = dispatchShortcutMouseRecord,
+  now: now3 = () => Date.now(),
+  crossChannelWindowMs = DEFAULT_CROSS_CHANNEL_WINDOW_MS,
+  auxClickWindowMs = DEFAULT_AUXCLICK_WINDOW_MS,
+  mouseDownWindowMs = 5e3
+} = {}) {
+  const pendingPairs = [];
+  let lastDomEvent = null;
+  let pendingMouseDown = null;
+  const codeToDirection = (code) => code === MOUSE_BACK_CODE ? "back" : code === MOUSE_FORWARD_CODE ? "forward" : null;
+  const directionToCode = (dir) => dir === "back" ? MOUSE_BACK_CODE : dir === "forward" ? MOUSE_FORWARD_CODE : "";
+  const hasAnyModifier = (event) => Boolean(event?.ctrlKey || event?.metaKey || event?.altKey || event?.shiftKey);
+  const prunePairs = (t2) => {
+    while (pendingPairs.length > 0 && t2 - pendingPairs[0].at > crossChannelWindowMs) {
+      pendingPairs.shift();
+    }
+  };
+  const takeCrossChannelPair = (pairKey, source) => {
+    const t2 = now3();
+    prunePairs(t2);
+    const matchIdx = pendingPairs.findIndex((item) => item.key === pairKey && item.source !== source);
+    if (matchIdx >= 0) {
+      pendingPairs.splice(matchIdx, 1);
+      return true;
+    }
+    return false;
+  };
+  const pushCrossChannelPair = (pairKey, source) => {
+    const t2 = now3();
+    prunePairs(t2);
+    pendingPairs.push({ key: pairKey, source, at: t2 });
+    if (pendingPairs.length > 8) pendingPairs.shift();
+  };
+  const consumeCrossChannelPair = (pairKey, source) => {
+    if (takeCrossChannelPair(pairKey, source)) return true;
+    pushCrossChannelPair(pairKey, source);
+    return false;
+  };
+  const dispatchDirect = (direction, source) => {
+    if (direction !== "back" && direction !== "forward") return false;
+    if (!isActive()) return false;
+    if (consumeCrossChannelPair(direction, source)) return false;
+    if (isBlocked()) return false;
+    onNavigate?.(direction);
+    return true;
+  };
+  const resolveUnified = (event) => {
+    const res = resolveEvent(event);
+    if (!res || typeof res !== "object") return { id: null, bound: false };
+    return res;
+  };
+  const handleDomRelease = (event, kind) => {
+    if (!isActive()) return false;
+    if (resolveEvent) {
+      const code = mouseButtonCodeOfEvent(event);
+      if (!code) return false;
+      if (typeof event.target?.closest === "function" && event.target.closest("webview")) return false;
+      const dir = codeToDirection(code);
+      const t3 = now3();
+      if (pendingMouseDown && pendingMouseDown.code === code) pendingMouseDown = null;
+      const recording = isRecording?.() === true;
+      const resolved = recording ? null : resolveUnified(event);
+      const shouldPrevent = recording || Boolean(resolved?.bound);
+      if (shouldPrevent) event.preventDefault?.();
+      if (lastDomEvent && lastDomEvent.code === code && lastDomEvent.kind !== kind && t3 - lastDomEvent.at <= auxClickWindowMs) {
+        lastDomEvent = null;
+        return shouldPrevent;
+      }
+      lastDomEvent = { code, kind, at: t3 };
+      const pairedWithIpc = dir ? takeCrossChannelPair(dir, "dom") : false;
+      if (!pairedWithIpc && dir) pushCrossChannelPair(dir, "dom");
+      if (recording) return true;
+      if (!resolved?.bound) return false;
+      if (pairedWithIpc) return true;
+      if (resolved.id) onCommand?.(resolved.id);
+      return true;
+    }
+    const direction = mouseSideButtonDirection(event);
+    if (!direction) return false;
+    event.preventDefault?.();
+    const t2 = now3();
+    if (lastDomEvent !== null && lastDomEvent.direction === direction && lastDomEvent.kind !== kind && t2 - lastDomEvent.at <= auxClickWindowMs) {
+      lastDomEvent = null;
+      return true;
+    }
+    lastDomEvent = { direction, kind, at: t2 };
+    dispatchDirect(direction, "dom");
+    return true;
+  };
+  return {
+    handleMouseDown(event) {
+      if (!isActive()) return false;
+      if (resolveEvent) {
+        const code = mouseButtonCodeOfEvent(event);
+        if (!code) return false;
+        if (typeof event.target?.closest === "function" && event.target.closest("webview")) return false;
+        if (lastDomEvent && lastDomEvent.code === code) lastDomEvent = null;
+        pendingMouseDown = { code, hasModifier: hasAnyModifier(event), at: now3() };
+        if (isRecording?.() === true || resolveUnified(event).bound) {
+          event.preventDefault?.();
+          return true;
+        }
+        return false;
+      }
+      const direction = mouseSideButtonDirection(event);
+      if (!direction) return false;
+      if (lastDomEvent && lastDomEvent.direction === direction) lastDomEvent = null;
+      event.preventDefault?.();
+      return true;
+    },
+    handleMouseUp: (event) => handleDomRelease(event, "mouseup"),
+    handleAuxClick: (event) => handleDomRelease(event, "auxclick"),
+    handleBlur() {
+      pendingMouseDown = null;
+    },
+    handleAppCommand(direction) {
+      if (direction !== "back" && direction !== "forward") return false;
+      if (!isActive()) return false;
+      if (resolveEvent) {
+        if (takeCrossChannelPair(direction, "ipc")) return false;
+        const code = directionToCode(direction);
+        const recording = isRecording?.() === true;
+        const t2 = now3();
+        if (pendingMouseDown && t2 - pendingMouseDown.at > mouseDownWindowMs) {
+          pendingMouseDown = null;
+        }
+        if (pendingMouseDown && pendingMouseDown.code === code && (recording || pendingMouseDown.hasModifier)) {
+          pendingMouseDown = null;
+          return false;
+        }
+        if (recording) {
+          const handled = recordFromAppCommand?.({ code, mod: false, ctrl: false, alt: false, shift: false }) === true;
+          if (handled) pushCrossChannelPair(direction, "ipc");
+          return handled;
+        }
+        const resolved = resolveUnified({ code, button: direction === "back" ? 3 : 4 });
+        if (!resolved.id) return false;
+        pushCrossChannelPair(direction, "ipc");
+        onCommand?.(resolved.id);
+        return true;
+      }
+      return dispatchDirect(direction, "ipc");
+    }
+  };
+}
+function attachMouseNavigation({
+  target = typeof window === "undefined" ? null : window,
+  bridge: bridge3 = null,
+  resolveEvent,
+  onCommand,
+  onNavigate,
+  isBlocked,
+  isActive,
+  isRecording,
+  recordFromAppCommand,
+  now: now3,
+  crossChannelWindowMs,
+  auxClickWindowMs
+} = {}) {
+  const dispatcher = createMouseNavDispatcher({
+    resolveEvent,
+    onCommand,
+    onNavigate,
+    isBlocked,
+    isActive,
+    isRecording,
+    recordFromAppCommand,
+    now: now3,
+    crossChannelWindowMs,
+    auxClickWindowMs
+  });
+  const onMouseDown = (event) => {
+    dispatcher.handleMouseDown(event);
+  };
+  const onMouseUp = (event) => {
+    dispatcher.handleMouseUp(event);
+  };
+  const onAuxClick = (event) => {
+    dispatcher.handleAuxClick(event);
+  };
+  const onBlur = () => {
+    dispatcher.handleBlur();
+  };
+  if (typeof target?.addEventListener === "function") {
+    target.addEventListener("mousedown", onMouseDown, true);
+    target.addEventListener("mouseup", onMouseUp, true);
+    target.addEventListener("auxclick", onAuxClick, true);
+    target.addEventListener("blur", onBlur);
+  }
+  const offBridge = typeof bridge3?.onNavigateHistory === "function" ? bridge3.onNavigateHistory((direction) => {
+    dispatcher.handleAppCommand(direction);
+  }) : null;
+  return () => {
+    if (typeof target?.removeEventListener === "function") {
+      target.removeEventListener("mousedown", onMouseDown, true);
+      target.removeEventListener("mouseup", onMouseUp, true);
+      target.removeEventListener("auxclick", onAuxClick, true);
+      target.removeEventListener("blur", onBlur);
+    }
+    if (typeof offBridge === "function") offBridge();
+  };
+}
+
 // src/client/locales/all.js
 init_zh();
 init_zh_tw();
@@ -97839,6 +98381,71 @@ ${rules.join("\n")}` : rules.join("\n");
     unread: botCompletions,
     ui
   }), "ds-bot: sidebar completions");
+  ctx.effect(() => {
+    const history = createSessionHistory();
+    const syncHistory = () => {
+      if (surface.getSnapshot().mode !== "bot") return;
+      const entry = canonicalNavigationTarget({
+        shownId: mainView(),
+        roster: roster.getSnapshot(),
+        ui: ui.getSnapshot(),
+        surfaceMode: "bot",
+        isAgentSession: isAgentSessionId
+      });
+      if (entry) history.sync(entry);
+    };
+    const isReachable = (entry) => isNavigationTargetReachable(entry, {
+      roster: roster.getSnapshot(),
+      isAgentSession: isAgentSessionId,
+      canOpenInbox: typeof actions.openInbox === "function"
+    });
+    const offList = ctx.sessions.list.subscribe(syncHistory);
+    const offRoster = roster.subscribe(syncHistory);
+    const offUi = ui.subscribe(syncHistory);
+    const offSurface = surface.subscribe(syncHistory);
+    syncHistory();
+    const offMouse = attachMouseNavigation({
+      target: typeof window === "undefined" ? null : window,
+      isActive: () => surface.getSnapshot().mode === "bot",
+      resolveEvent: (event) => {
+        const uiSnap = ui.getSnapshot();
+        const blocked = isSessionNavigationBlocked({
+          ui: uiSnap,
+          doc: typeof document === "undefined" ? null : document
+        });
+        const res = resolveMouseShortcutEvent(event, {
+          settingsOpen: Boolean(uiSnap.settings),
+          modal: blocked ? "dialog" : uiSnap.inbox ? "inbox" : null,
+          capabilities: {
+            hasSurface: typeof actions.setSurface === "function",
+            hasBrowser: roster.getSnapshot().browser !== false,
+            hasInbox: typeof actions.openInbox === "function"
+          }
+        });
+        if (res.matchedId !== "history-back" && res.matchedId !== "history-forward") {
+          return { id: null, matchedId: res.matchedId, bound: res.bound, binding: res.binding };
+        }
+        return res;
+      },
+      onCommand: (id) => {
+        const direction = id === "history-back" ? "back" : id === "history-forward" ? "forward" : null;
+        if (!direction) return;
+        syncHistory();
+        const target = history.step(direction, isReachable);
+        if (!target) return;
+        if (target.kind === "inbox") actions.openInbox?.();
+        else if (isAgentSessionId(target.id)) actions.openAgentSession(target.id);
+        else actions.openSession(target.id);
+      }
+    });
+    return () => {
+      offMouse();
+      offList();
+      offRoster();
+      offUi();
+      offSurface();
+    };
+  }, "ds-bot: mouse navigation history");
   ctx.effect(() => {
     const groups = surfaceGroups({ shell: installShell, conversation: installConversation }, {
       onError: (_group, error) => actions.reportError(new Error(t("Bot mode could not be set up here: {error}", { error: error?.message ?? String(error) })), "surface")
