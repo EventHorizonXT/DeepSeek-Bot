@@ -165,8 +165,17 @@ function hashValue(hash, value, seen) {
   const kind = typeof value
   if (kind === 'string') {
     hash.update(`S${value.length}:`)
-    for (let offset = 0; offset < value.length; offset += HASH_STRING_CHUNK_CHARS) {
-      hash.update(value.slice(offset, offset + HASH_STRING_CHUNK_CHARS))
+    let offset = 0
+    while (offset < value.length) {
+      let end = Math.min(offset + HASH_STRING_CHUNK_CHARS, value.length)
+      // Never split a UTF-16 surrogate pair across chunk boundaries: encoding
+      // a lone high surrogate as U+FFFD would collide distinct emoji prefixes.
+      if (end < value.length) {
+        const code = value.charCodeAt(end - 1)
+        if (code >= 0xD800 && code <= 0xDBFF) end -= 1
+      }
+      hash.update(value.slice(offset, end))
+      offset = end
     }
     hash.update(';')
     return
@@ -338,7 +347,7 @@ function trackSend(entry, send, maxBytes) {
 // whose digests alone would exceed the budget is never fingerprinted at all and
 // leaves only a tiny tombstone (no digest bytes) in the causal order, so a later
 // answer proves nothing instead of falling back to an earlier failed send.
-export function noteSentRequest(sessionId, options, { now = Date.now(), maxBytes = SENT_BYTES_MAX } = {}) {
+export function noteSentRequest(sessionId, options, { now = Date.now(), maxBytes = SENT_BYTES_MAX, atSeq } = {}) {
   if (typeof sessionId !== 'string' || sessionId === '' || options === null || typeof options !== 'object') return
   let entry = sentBySession.get(sessionId)
   if (entry === undefined) {
@@ -359,9 +368,15 @@ export function noteSentRequest(sessionId, options, { now = Date.now(), maxBytes
   }
   const messages = Array.isArray(options.messages) ? options.messages : []
   const printCount = messages.length + 1
-  const bytes = printCount * SENT_DIGEST_BYTES + SENT_SEND_OVERHEAD_BYTES
-  const send = { seq: ++sendSeq, time: now, sessionId, prints: null, bytes: SENT_SEND_OVERHEAD_BYTES }
-  if (bytes <= maxBytes) {
+  const digestBytes = printCount * SENT_DIGEST_BYTES
+  const bytes = digestBytes + SENT_SEND_OVERHEAD_BYTES
+  // Cap any single send's digest allocation to half the byte budget so that even
+  // if V8 has not yet GC'd a freshly evicted Uint8Array when the next send
+  // allocates, live + pending-GC ArrayBuffer memory still stays within `maxBytes`.
+  const singleSendDigestCap = Math.floor(maxBytes / 2)
+  const seqStamp = Number.isInteger(atSeq) && atSeq >= 0 ? atSeq : undefined
+  const send = { seq: ++sendSeq, time: now, atSeq: seqStamp, sessionId, prints: null, bytes: SENT_SEND_OVERHEAD_BYTES }
+  if (bytes <= maxBytes && digestBytes <= singleSendDigestCap) {
     // Evict older pending digests BEFORE allocating the new Uint8Array so peak
     // digest memory stays within `maxBytes` rather than spiking above it first.
     while (sentBytesTotal + bytes > maxBytes) {
@@ -449,25 +464,46 @@ export function releaseSentRequests(sessionId) {
 // the next baseline. A consumable tombstone — a request whose digests were never
 // recorded — yields no evidence and clears the baseline: the answer's request is
 // unknown, so nothing must ever fall back to an earlier send of the same step.
-function takeSend(sessionId, answerTime) {
+function takeSend(sessionId, answerTime, answerSeq) {
   const entry = typeof sessionId === 'string' ? sentBySession.get(sessionId) : undefined
   if (entry === undefined || !Number.isFinite(answerTime)) return undefined
+  // A reloaded Session (fresh object after an idle unload) replays its historical
+  // log from seq 0. Never let replay of already-answered historical events clear
+  // the baseline that was intentionally preserved across the idle unload.
+  if (
+    entry.sends.length === 0
+    && entry.answered !== undefined
+    && Number.isInteger(answerSeq)
+    && Number.isInteger(entry.answered.seq)
+    && answerSeq <= entry.answered.seq
+  ) {
+    return undefined
+  }
   let found
   const later = []
   const consumed = []
+  const hasAnswerSeq = Number.isInteger(answerSeq) && answerSeq >= 0
   for (const send of entry.sends) {
-    if (send.time > answerTime) later.push(send)
+    // Prefer causal log sequence (`atSeq <= answerSeq`) over wall-clock time when
+    // available (all live DSH sessions): immune to wall-clock step-backs between
+    // send and answer, including same-step retries.
+    const isLater = hasAnswerSeq && send.atSeq !== undefined
+      ? send.atSeq > answerSeq
+      : send.time > answerTime
+    if (isLater) later.push(send)
     else {
       consumed.push(send)
       found = send
     }
   }
   if (consumed.length === 0) {
-    // An answer arrived without any consumable send (for example after a wall-clock
-    // step-back where `send.time > answerTime`, or after an unobserved send). Clear
-    // any previous answered baseline so a later answer cannot compare against a
-    // stale pre-gap baseline (e.g. A -> B[clock step-back] -> A matching A == A).
-    if (entry.answered !== undefined) {
+    // A genuinely new answer arrived without any consumable send (for example
+    // after a wall-clock step-back without `atSeq`, or an unobserved send).
+    // Clear the previous baseline so a later answer cannot match a stale pre-gap baseline.
+    if (
+      entry.answered !== undefined
+      && (!hasAnswerSeq || !Number.isInteger(entry.answered.seq) || answerSeq > entry.answered.seq)
+    ) {
       setBaseline(entry, undefined)
       releaseEmptyEntry(sessionId, entry)
     }
@@ -483,7 +519,7 @@ function takeSend(sessionId, answerTime) {
   }
   const length = found.prints.byteLength / SENT_DIGEST_BYTES - 1
   const digest = found.prints.slice(length * SENT_DIGEST_BYTES, (length + 1) * SENT_DIGEST_BYTES)
-  setBaseline(entry, { length, digest })
+  setBaseline(entry, { length, digest, seq: hasAnswerSeq ? answerSeq : undefined })
   releaseEmptyEntry(sessionId, entry)
   const unchanged = baseline !== undefined && sameDigest(found.prints, baseline.length * SENT_DIGEST_BYTES, baseline.digest)
   return { unchanged }
@@ -650,7 +686,7 @@ function ingestRetention(session) {
         const usage = event.data?.interrupted === true ? undefined : promptUsageOf(event)
         const route = routeOf(event)
         const prev = state.prev
-        const send = takeSend(session.id, event.time)
+        const send = takeSend(session.id, event.time, seq)
         if (usage !== undefined && route !== undefined && usage.cacheReadTokens > 0 && Number.isFinite(event.time)) {
           noteCacheReads(route, event.time)
         }

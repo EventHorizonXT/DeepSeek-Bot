@@ -544,8 +544,17 @@ export function install(rt) {
     })
     return job
   }
+  const TRACKED_SESSION_IDS_MAX = 512
   const notedSendSessions = new Set()
   const idleUnloadedSessions = new Set()
+  const trackBounded = (set, id) => {
+    set.delete(id)
+    if (set.size >= TRACKED_SESSION_IDS_MAX) {
+      const oldest = set.values().next().value
+      if (oldest !== undefined) set.delete(oldest)
+    }
+    set.add(id)
+  }
 
   ctx.effect(() => {
     const timer = setInterval(() => {
@@ -1305,13 +1314,15 @@ export function install(rt) {
   // every hook's rewrite (only the adapter's own projection follows): its prompt
   // prefix is noted for cache-retention evidence.
   ctx.on('llm/stream', (options, next) => {
+    if (disposed) return next()
     const tag = tags.get(options.messages)
     const logicalSessionId = rt.originalSessionId?.(options) ?? options.sessionId
     if (tag === undefined && logicalSessionId !== undefined && options.purpose === undefined) {
       noteSession(logicalSessionId)
       idleUnloadedSessions.delete(logicalSessionId)
-      notedSendSessions.add(logicalSessionId)
-      noteSentRequest(logicalSessionId, options)
+      trackBounded(notedSendSessions, logicalSessionId)
+      const liveSeq = serviceOf(ctx, 'sessions')?.get?.(logicalSessionId)?.seq
+      noteSentRequest(logicalSessionId, options, liveSeq !== undefined ? { atSeq: liveSeq } : undefined)
       return next()
     }
     return (async function* meter() {
@@ -1417,7 +1428,8 @@ export function install(rt) {
   // retirement, and part replacement release the entire entry.
   rt.onSessionReleased?.((sessionId, { reason } = {}) => {
     if (reason === 'idle-unload') {
-      idleUnloadedSessions.add(sessionId)
+      trackBounded(idleUnloadedSessions, sessionId)
+      notedSendSessions.delete(sessionId)
       clearPendingSentRequests(sessionId)
     } else {
       idleUnloadedSessions.delete(sessionId)

@@ -214,13 +214,16 @@ test('an over-budget retry after a failed shorter send cannot vote the route col
   // One message chain every send shares, so each later request really does repeat
   // the previous request's prefix: without tombstones both misses would vote.
   const chain = count => Array.from({ length: count }, (_, index) => ({ role: 'user', content: [{ type: 'text', text: `request ${index}` }] }))
-  // Budget large enough to hold entry (256) + baseline (192) + count-2 send (292)
-  // + tombstone (256) = 996 bytes, while a count-110 retry alone (1,588 bytes) exceeds
-  // it and becomes a tombstone IN THE SAME QUEUE behind the count-2 send.
+  // Budget 1,500 (single-send digest cap = 750) holds entry (256) + baseline (192)
+  // + count-2 send (292) + tombstone (256) = 996 bytes, while a count-65 retry's
+  // digests (66 * 12 = 792 > 750) become a tombstone IN THE SAME QUEUE behind count-2.
+  // Crucially, step 3 (`chain(3)`, 48 digest bytes) FITS the budget and extends
+  // `chain(2)`: if `takeSend` ever skipped the tombstone and fell back to `chain(2)`,
+  // BOTH step 2 and step 3 would vote cold and fail this test!
   const maxBytes = 1_500
   assert.ok(ENTRY_BYTES + BASELINE_BYTES + SEND_BYTES(2) + 256 <= maxBytes)
-  assert.ok(SEND_BYTES(110) > maxBytes)
-  const run = (provider, budget, expectTombstoneInQueue) => {
+  assert.ok((65 + 1) * 12 > Math.floor(maxBytes / 2))
+  const run = (provider, budget, { retryCount, step3Count, expectTombstoneInQueue }) => {
     const id = `sends-obr-${provider}`
     const events = []
     const session = { id, get seq() { return events.length }, eventAt: seq => events[seq] && { seq, ...events[seq] } }
@@ -248,7 +251,7 @@ test('an over-budget retry after a failed shorter send cannot vote the route col
     step(9)
     const beforeStep = sentRequestFootprint()
     noteSentRequest(id, { provider, model: 'm', messages: chain(2) }, { now: t0 + 9 * MIN + 1_000, maxBytes: budget })
-    noteSentRequest(id, { provider, model: 'm', messages: chain(110) }, { now: t0 + 9 * MIN + 3_000, maxBytes: budget })
+    noteSentRequest(id, { provider, model: 'm', messages: chain(retryCount) }, { now: t0 + 9 * MIN + 3_000, maxBytes: budget })
     if (expectTombstoneInQueue) {
       const queued = sentRequestFootprint()
       assert.equal(queued.sends - beforeStep.sends, 2, 'both the earlier shorter send and the over-budget tombstone stay queued')
@@ -257,17 +260,17 @@ test('an over-budget retry after a failed shorter send cannot vote the route col
     answer(9.1, 100_400)
     close(9.2)
     observeCacheRetention(session)
-    // A second clean miss: with the baseline destroyed by the tombstone it must
-    // not vote either, even though its request really repeats the prefix (`chain(110)` -> `chain(111)`).
+    // A second clean miss that FITS the budget: with the baseline destroyed by the
+    // tombstone it must not vote either, even though `chain(3)` extends `chain(2)`.
     step(19.1)
-    noteSentRequest(id, { provider, model: 'm', messages: chain(111) }, { now: t0 + 19.1 * MIN + 1_000, maxBytes: budget })
+    noteSentRequest(id, { provider, model: 'm', messages: chain(step3Count) }, { now: t0 + 19.1 * MIN + 1_000, maxBytes: budget })
     answer(19.2, 100_800)
     close(19.3)
     observeCacheRetention(session)
   }
   // Control: everything fits the budget, so both misses prove the prefix was
   // unchanged and two expiries teach the route its short retention.
-  run('sends-obr-control', 100_000, false)
+  run('sends-obr-control', 100_000, { retryCount: 3, step3Count: 4, expectTombstoneInQueue: false })
   const controlReader = {
     id: 'sends-obr-control-reader',
     seq: 1,
@@ -276,7 +279,7 @@ test('an over-budget retry after a failed shorter send cannot vote the route col
   assert.equal(isSessionPrefixWarm(controlReader, { now: t0 + 45 * MIN }), false, 'control: two unchanged misses vote the route cold')
   // Tombstoned: the retry's answer matches the tombstone, never the failed shorter
   // send — no baseline, no unchanged proof, no expiry vote, and the route stays warm.
-  run('sends-obr-tombstoned', maxBytes, true)
+  run('sends-obr-tombstoned', maxBytes, { retryCount: 65, step3Count: 3, expectTombstoneInQueue: true })
   const reader = {
     id: 'sends-obr-tombstoned-reader',
     seq: 1,
@@ -505,12 +508,12 @@ test('healthy steps keep their voting evidence while failed turns lose their dig
   assert.deepEqual(sentRequestFootprint(), before)
 })
 
-test('peak budget evicts older digests before allocating the next request and streams large control-char content', () => {
+test('peak budget evicts older digests before allocating the next request, caps single sends at half budget, and preserves UTF-16 surrogate pairs across chunk boundaries', () => {
   const before = sentRequestFootprint()
-  // Each send has 100 messages -> 1,212 + 256 = 1,468 bytes. Budget 2,400 fits
-  // two entries (512) + one tombstone (256) + one real send (1,468) = 2,236,
+  // Each send has 100 messages -> 1,212 digest bytes (<= 1,600 = 3,200/2) + 256 = 1,468 bytes.
+  // Budget 3,200 fits two entries (512) + one tombstone (256) + one real send (1,468) = 2,236,
   // NOT two simultaneous real sends (3,448).
-  const maxBytes = before.bytes + 2_400
+  const maxBytes = before.bytes + 3_200
   const msgs1 = Array.from({ length: 100 }, (_, i) => ({ role: 'user', content: `m1-${i}` }))
   noteSentRequest('sends-peak-1', { provider: 'p', model: 'm', messages: msgs1 }, { now: 1_000, maxBytes })
 
@@ -531,6 +534,12 @@ test('peak budget evicts older digests before allocating the next request and st
   assert.equal(footprintDuringHash.stones - before.stones, 1, 'first send was already tombstoned BEFORE hashing/allocating the second send')
   assert.ok(footprintDuringHash.bytes - before.bytes + SEND_BYTES(100) <= maxBytes, 'peak digest bytes stayed within maxBytes')
 
+  // Single send whose digests alone exceed half the budget (> 1,600 bytes) is tombstoned
+  // without allocating so GC lag on an evicted buffer can never spike peak > maxBytes.
+  const hugeMsgs = Array.from({ length: 150 }, (_, i) => ({ role: 'user', content: `big-${i}` }))
+  noteSentRequest('sends-peak-half', { provider: 'p', model: 'm', messages: hugeMsgs }, { now: 2_500, maxBytes })
+  assert.equal(sentRequestFootprint().stones - before.stones, 2, 'single send > 50% of budget becomes a tombstone without allocating')
+
   // Streaming hasher handles 5 MiB of control characters without allocating ~30 MiB of escaped JSON.
   const controlPayload = '\u0000'.repeat(5 * 1024 * 1024)
   assert.doesNotThrow(() => noteSentRequest('sends-stream-ctrl', {
@@ -539,13 +548,47 @@ test('peak budget evicts older digests before allocating the next request and st
     messages: [{ role: 'user', content: controlPayload }],
   }, { now: 3_000 }))
 
+  // Distinct UTF-16 surrogate pairs straddling the 65,536-char chunk boundary must produce
+  // distinct digests (never split into lone surrogates that collapse to U+FFFD).
+  const MIN = 60_000
+  const t0 = 1_700_000_000_000
+  const boundaryPad = 'a'.repeat(65_535)
+  const provider = 'sends-surrogate-boundary'
+  const sid = 'sends-surrogate-session'
+  const events = []
+  const session = { id: sid, get seq() { return events.length }, eventAt: seq => events[seq] && { seq, ...events[seq] } }
+  const push = (type, minutes, data = {}) => { events.push({ type, time: t0 + Math.round(minutes * MIN), data }) }
+  for (const [idx, emoji] of ['😀', '😁', '😂'].entries()) {
+    const mins = idx * 10
+    if (idx > 0) {
+      push('user/message', mins)
+      push('turn/start', mins)
+      push('step/start', mins)
+    }
+    noteSentRequest(sid, { provider, model: 'm', messages: [{ role: 'user', content: boundaryPad + emoji }] }, { now: t0 + mins * MIN + 1_000, atSeq: events.length })
+    push('assistant/message', mins + 0.1, { message: { source: { provider, model: 'm' } }, usage: { inputTokens: 100_000 + idx * 100, cacheReadTokens: 0 } })
+    push('step/end', mins + 0.2)
+    push('turn/end', mins + 0.2, { reason: { kind: 'completed' } })
+    observeCacheRetention(session)
+  }
+  const reader = {
+    id: 'sends-surrogate-reader',
+    seq: 1,
+    eventAt: seq => (seq === 0
+      ? { seq, type: 'assistant/message', time: t0 + 35 * MIN, data: { message: { source: { provider, model: 'm' } }, usage: { inputTokens: 120_000 } } }
+      : undefined),
+  }
+  assert.equal(isSessionPrefixWarm(reader, { now: t0 + 50 * MIN }), true, 'distinct emoji across chunk boundary must not collide into false cold votes')
+
   releaseSentRequests('sends-peak-1')
   releaseSentRequests('sends-peak-2')
+  releaseSentRequests('sends-peak-half')
   releaseSentRequests('sends-stream-ctrl')
+  releaseSentRequests(sid)
   assert.deepEqual(sentRequestFootprint(), before)
 })
 
-test('ordinary session/disposed releases the full entry (including baseline), while idle-unload preserves baseline and plugin dispose clears pending sends', async (t) => {
+test('ordinary session/disposed releases the full entry (including baseline), while idle-unload survives a fresh reloaded Session object and plugin dispose blocks post-dispose writes', async (t) => {
   const { ctx, releaseListeners } = wiredHarness(t)
   const before = sentRequestFootprint()
   const sent = ctx.listeners.get('llm/stream').at(-1)
@@ -563,38 +606,118 @@ test('ordinary session/disposed releases the full entry (including baseline), wh
   for (const listener of disposedListeners) listener({ id: sidOrdinary })
   assert.deepEqual(sentRequestFootprint(), before, 'ordinary session/disposed must free the full entry including baseline')
 
-  // 2. idle-unload followed by session/disposed: pending sends drop, answered baseline survives.
+  // 2. idle-unload followed by session/disposed AND a brand-new reloaded Session object:
+  //    replaying historical seq 0 must NOT wipe the preserved baseline, so two post-reload misses vote cold.
+  const MIN = 60_000
+  const t0 = 1_700_000_000_000
+  const provider = 'sends-idle-reload-fresh'
   const sidIdle = 'sends-idle-disposed'
-  sent({ provider: 'p', model: 'm', sessionId: sidIdle, messages: [{ role: 'user', content: 'hi' }] }, () => (async function* () {})())
-  observeCacheRetention({
-    id: sidIdle,
-    seq: 1,
-    eventAt: () => ({ seq: 0, type: 'assistant/message', time: Date.now() + 100, data: { message: { source: { provider: 'p', model: 'm' } }, usage: { inputTokens: 100_000, cacheReadTokens: 0 } } }),
-  })
-  sent({ provider: 'p', model: 'm', sessionId: sidIdle, messages: [{ role: 'user', content: 'hi' }, { role: 'user', content: 'pending' }] }, () => (async function* () {})())
+  const log = []
+  const push = (type, minutes, data = {}) => { log.push({ type, time: t0 + Math.round(minutes * MIN), data }) }
+  const firstSession = { id: sidIdle, get seq() { return log.length }, eventAt: seq => log[seq] && { seq, ...log[seq] } }
+  noteSentRequest(sidIdle, { provider, model: 'm', messages: [{ role: 'user', content: 'turn-0' }] }, { now: t0, atSeq: log.length })
+  push('assistant/message', 0.1, { message: { source: { provider, model: 'm' } }, usage: { inputTokens: 100_000, cacheReadTokens: 0 } })
+  push('step/end', 0.2)
+  push('turn/end', 0.2, { reason: { kind: 'completed' } })
+  observeCacheRetention(firstSession)
+
+  // Unload via idle-unload + session/disposed.
   for (const listener of releaseListeners) listener(sidIdle, { reason: 'idle-unload' })
   for (const listener of disposedListeners) listener({ id: sidIdle })
-  const afterIdle = sentRequestFootprint()
-  assert.equal(afterIdle.sends - before.sends, 0)
-  assert.equal(afterIdle.bytes - before.bytes, ENTRY_BYTES + BASELINE_BYTES, 'idle-unload keeps answered baseline across session/disposed')
+  assert.equal(sentRequestFootprint().bytes - before.bytes, ENTRY_BYTES + BASELINE_BYTES, 'idle-unload keeps answered baseline across session/disposed')
+
+  // Reload into a BRAND NEW Session object (triggers full log replay from seq 0 on first scan).
+  const reloadedSession = { id: sidIdle, get seq() { return log.length }, eventAt: seq => log[seq] && { seq, ...log[seq] } }
+  for (const [mins, msg] of [[9, 'turn-1'], [19.1, 'turn-2']]) {
+    push('user/message', mins)
+    push('turn/start', mins)
+    push('step/start', mins)
+    const msgs = [{ role: 'user', content: 'turn-0' }, { role: 'user', content: 'turn-1' }]
+    if (msg === 'turn-2') msgs.push({ role: 'user', content: 'turn-2' })
+    noteSentRequest(sidIdle, { provider, model: 'm', messages: msgs }, { now: t0 + mins * MIN + 1_000, atSeq: log.length })
+    push('assistant/message', mins + 0.1, { message: { source: { provider, model: 'm' } }, usage: { inputTokens: 100_500, cacheReadTokens: 0 } })
+    push('step/end', mins + 0.2)
+    push('turn/end', mins + 0.2, { reason: { kind: 'completed' } })
+    observeCacheRetention(reloadedSession)
+  }
+  const reloadReader = {
+    id: 'sends-idle-reload-reader',
+    seq: 1,
+    eventAt: seq => (seq === 0
+      ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source: { provider, model: 'm' } }, usage: { inputTokens: 120_000 } } }
+      : undefined),
+  }
+  assert.equal(isSessionPrefixWarm(reloadReader, { now: t0 + 45 * MIN }), false, 'baseline preserved across idle-unload survived fresh Session object replay and voted cold')
   releaseSentRequests(sidIdle)
 
-  // 3. Plugin dispose clears pending sends of sessions noted by this runtime immediately.
+  // 3. Plugin dispose clears pending sends AND a previously captured llm/stream listener
+  //    resuming after dispose cannot write new pending sends.
   const sidPlugin = 'sends-plugin-dispose'
   sent({ provider: 'p', model: 'm', sessionId: sidPlugin, messages: [{ role: 'user', content: 'pending-at-dispose' }] }, () => (async function* () {})())
   assert.equal(sentRequestFootprint().sends - before.sends, 1)
   await ctx.dispose()
   assert.deepEqual(sentRequestFootprint(), before, 'plugin dispose must reclaim pending sends immediately')
+  sent({ provider: 'p', model: 'm', sessionId: 'sends-after-dispose', messages: [{ role: 'user', content: 'late' }] }, () => (async function* () {})())
+  assert.deepEqual(sentRequestFootprint(), before, 'post-dispose llm/stream invocation must not record pending sends')
 })
 
-test('wall-clock step-back during answer matching clears stale baseline so A -> B -> A -> A cannot falsely vote cold', () => {
+test('wall-clock step-back with same-step retry matches by causal atSeq (not stale earlier send) and without atSeq clears stale baseline', () => {
   const MIN = 60_000
   const t0 = 1_700_000_000_000
   const prefixA = [{ role: 'user', content: 'prefix-A' }]
   const prefixB = [{ role: 'user', content: 'prefix-B' }]
+
+  // Part 1: Real DSH causal `atSeq` path — A answers, then same-step retry sends A (fails)
+  // and B (t=+5s) while clock steps back so Answer(B) lands at t=+2s. Causal `atSeq`
+  // matches B (NOT stale A), so subsequent A -> A has only 1 vote and route stays warm!
+  const providerSeq = 'sends-clock-retry-seq'
+  const idSeq = 'sends-clock-retry-seq-session'
+  const evSeq = []
+  const sesSeq = { id: idSeq, get seq() { return evSeq.length }, eventAt: seq => evSeq[seq] && { seq, ...evSeq[seq] } }
+  const pushSeq = (type, time, data = {}) => { evSeq.push({ type, time, data }) }
+  noteSentRequest(idSeq, { provider: providerSeq, model: 'm', messages: prefixA }, { now: t0, atSeq: evSeq.length })
+  pushSeq('assistant/message', t0 + 1_000, { message: { source: { provider: providerSeq, model: 'm' } }, usage: { inputTokens: 100_000, cacheReadTokens: 0 } })
+  pushSeq('step/end', t0 + 2_000)
+  pushSeq('turn/end', t0 + 2_000, { reason: { kind: 'completed' } })
+  observeCacheRetention(sesSeq)
+
+  pushSeq('user/message', t0 + 9 * MIN)
+  pushSeq('turn/start', t0 + 9 * MIN)
+  pushSeq('step/start', t0 + 9 * MIN)
+  noteSentRequest(idSeq, { provider: providerSeq, model: 'm', messages: prefixA }, { now: t0 + 9 * MIN + 1_000, atSeq: evSeq.length })
+  pushSeq('llm/retry', t0 + 9 * MIN + 1_500)
+  noteSentRequest(idSeq, { provider: providerSeq, model: 'm', messages: prefixB }, { now: t0 + 9 * MIN + 5_000, atSeq: evSeq.length })
+  // Clock steps back so Answer(B) is stamped at +2s (< B's +5s, > A's +1s).
+  pushSeq('assistant/message', t0 + 9 * MIN + 2_000, { message: { source: { provider: providerSeq, model: 'm' } }, usage: { inputTokens: 100_200, cacheReadTokens: 0 } })
+  pushSeq('step/end', t0 + 9 * MIN + 2_500)
+  pushSeq('turn/end', t0 + 9 * MIN + 2_500, { reason: { kind: 'completed' } })
+  observeCacheRetention(sesSeq)
+
+  for (const [mins, tokens] of [[19, 100_400], [29, 100_600]]) {
+    pushSeq('user/message', t0 + mins * MIN)
+    pushSeq('turn/start', t0 + mins * MIN)
+    pushSeq('step/start', t0 + mins * MIN)
+    noteSentRequest(idSeq, { provider: providerSeq, model: 'm', messages: prefixA }, { now: t0 + mins * MIN + 1_000, atSeq: evSeq.length })
+    pushSeq('assistant/message', t0 + mins * MIN + 2_000, { message: { source: { provider: providerSeq, model: 'm' } }, usage: { inputTokens: tokens, cacheReadTokens: 0 } })
+    pushSeq('step/end', t0 + mins * MIN + 3_000)
+    pushSeq('turn/end', t0 + mins * MIN + 3_000, { reason: { kind: 'completed' } })
+    observeCacheRetention(sesSeq)
+  }
+  const readerSeq = {
+    id: 'sends-clock-retry-seq-reader',
+    seq: 1,
+    eventAt: seq => (seq === 0
+      ? { seq, type: 'assistant/message', time: t0 + 35 * MIN, data: { message: { source: { provider: providerSeq, model: 'm' } }, usage: { inputTokens: 120_000 } } }
+      : undefined),
+  }
+  assert.equal(isSessionPrefixWarm(readerSeq, { now: t0 + 50 * MIN }), true, 'causal atSeq matched B across clock step-back so only one A->A miss voted')
+  releaseSentRequests(idSeq)
+
+  // Part 2: Without `atSeq`, wall-clock step-back leaves consumed empty and clears stale baseline A.
   const provider = 'sends-clock-stepback'
   const id = 'sends-clock-stepback-session'
   const events = []
+  const session = { id, get seq() { return events.length }, eventAt: seq => events[seq] && { seq, ...events[seq] } }
   const write = (type, time, data = {}) => { events.push({ type, time, data }) }
   const answer = (time, inputTokens) => write('assistant/message', time, {
     message: { source: { provider, model: 'm' } },
@@ -610,33 +733,28 @@ test('wall-clock step-back during answer matching clears stale baseline so A -> 
     write('turn/end', time, { reason: { kind: 'completed' } })
   }
 
-  // Answer 1 (prefix A): establishes baseline A.
   noteSentRequest(id, { provider, model: 'm', messages: prefixA }, { now: t0 })
   answer(t0 + 1_000, 100_000)
   close(t0 + 2_000)
-  observeCacheRetention({ id, seq: events.length, eventAt: seq => events[seq] && { seq, ...events[seq] } })
+  observeCacheRetention(session)
 
-  // Answer 2 (prefix B): wall-clock steps backward so answerTime < send.time.
-  // Baseline A MUST be cleared so Answer 3 (prefix A) cannot match stale baseline A.
   step(t0 + 9 * MIN)
   noteSentRequest(id, { provider, model: 'm', messages: prefixB }, { now: t0 + 9 * MIN + 5_000 })
   answer(t0 + 9 * MIN + 1_000, 100_200)
   close(t0 + 9 * MIN + 2_000)
-  observeCacheRetention({ id, seq: events.length, eventAt: seq => events[seq] && { seq, ...events[seq] } })
+  observeCacheRetention(session)
 
-  // Answer 3 (prefix A): must NOT count as unchanged against Answer 1's A.
   step(t0 + 19 * MIN)
   noteSentRequest(id, { provider, model: 'm', messages: prefixA }, { now: t0 + 19 * MIN + 1_000 })
   answer(t0 + 19 * MIN + 2_000, 100_400)
   close(t0 + 19 * MIN + 3_000)
-  observeCacheRetention({ id, seq: events.length, eventAt: seq => events[seq] && { seq, ...events[seq] } })
+  observeCacheRetention(session)
 
-  // Answer 4 (prefix A): only THIS single A -> A pair can vote (1 vote < 2 needed for cold).
   step(t0 + 29 * MIN)
   noteSentRequest(id, { provider, model: 'm', messages: prefixA }, { now: t0 + 29 * MIN + 1_000 })
   answer(t0 + 29 * MIN + 2_000, 100_600)
   close(t0 + 29 * MIN + 3_000)
-  observeCacheRetention({ id, seq: events.length, eventAt: seq => events[seq] && { seq, ...events[seq] } })
+  observeCacheRetention(session)
 
   const reader = {
     id: 'sends-clock-stepback-reader',
