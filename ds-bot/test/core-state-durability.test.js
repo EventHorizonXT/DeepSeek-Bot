@@ -375,6 +375,83 @@ test('store.js: a same-length external replacement with the mtime restored is st
   )
 })
 
+// Cross-platform platform fact the pre-rename stamp relies on: rename(2)
+// preserves the file's dev, inode, mtime and size — only ctime may change.
+// Where the filesystem reports real inode numbers, dev:ino must survive the
+// rename exactly; where inodes are synthesized as 0 (some Windows volumes),
+// mtimeMs and size still carry the stamp.
+test('platform fact: rename preserves dev:ino, mtimeMs and size of the moved file', async (t) => {
+  const cleanup = createCleanup(t)
+  const home = cleanup.dir('ds-bot-csd-rename-')
+  const src = join(home, 'probe.tmp')
+  const dst = join(home, 'probe.json')
+  writeFileSync(src, '{"probe":true}')
+  const before = statSync(src)
+  renameSync(src, dst)
+  const after = statSync(dst)
+  assert.equal(after.dev, before.dev, 'the device id survives the rename')
+  if (before.ino !== 0) {
+    assert.equal(after.ino, before.ino, 'the inode survives the rename wherever real inode numbers exist')
+  }
+  assert.equal(after.mtimeMs, before.mtimeMs, 'the mtime survives the rename')
+  assert.equal(after.size, before.size, 'the size survives the rename')
+})
+
+// P1-3 regression: an IN-PLACE external overwrite of state.json inside the
+// post-rename window shares the inode with the file this host published, so a
+// post-rename re-stat of statePath cannot tell it apart from the host's own
+// write. Recording the pre-rename temp-file stamp (never refreshed from
+// statePath) makes the overwrite visible as an mtime/size change instead —
+// the next required save must refuse to trample it with ELOCKLOST.
+test('store.js: an in-place external overwrite right after the rename is never adopted as our own write', async (t) => {
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('ds-bot-csd-probe-')
+  const spy = await spyFs(cleanup, probe)
+  const { rt, statePath } = storeRuntime(t, cleanup, TEAM)
+  await rt.load()
+
+  // The overwrite lands in the exact post-rename race window: the rename of
+  // THIS save's temp file onto state.json has completed, and no continuation
+  // of the write has run yet. writeFileSync(statePath) truncates in place —
+  // same dev:ino, new mtimeMs/size — the one overwrite shape a post-rename
+  // re-stat of statePath would have stamped as the host's own write.
+  let overwritten = false
+  spy.setOnRename((src, dst) => {
+    if (!overwritten && dst === statePath) {
+      overwritten = true
+      const external = {
+        ...TEAM,
+        revision: 55,
+        bots: {
+          m1: { id: 'm1', sessionId: 'm1', name: 'In-Place Overwrite', role: 'Injected', instructions: 'in-place-padding-in-place-padding', capabilities: [], createdAt: 1 },
+        },
+        padding: 'y'.repeat(512),
+      }
+      writeFileSync(statePath, JSON.stringify(external))
+    }
+  })
+
+  rt.state.bots.m1.role = 'Our Write'
+  await rt.save()
+  assert.equal(overwritten, true, 'the in-place overwrite must land inside the post-rename race window')
+  spy.setOnRename(null)
+
+  const onDisk = JSON.parse(readFileSync(statePath, 'utf8'))
+  assert.equal(onDisk.bots.m1.name, 'In-Place Overwrite', 'the external bytes are what the disk carries')
+
+  // seen names the pre-rename temp file's stamp, so the in-place overwrite —
+  // same inode, changed mtime/size — is an external change: the next required
+  // save must refuse to overwrite it (ELOCKLOST) and the host adopts the
+  // external state instead of silently discarding it.
+  await assert.rejects(rt.save({ required: true }), { code: 'ELOCKLOST' })
+  await settle(
+    () => rt.state.bots.m1?.name === 'In-Place Overwrite',
+    4000,
+    'the host adopting the external in-place overwrite instead of overwriting it',
+  )
+  assert.equal(rt.state.bots.m1?.role, 'Injected', 'the external team is adopted, not trampled')
+})
+
 test('store.js: a failed stat of the flushed temp file rejects the write before anything is published', async (t) => {
   const cleanup = createCleanup(t)
   const probe = cleanup.dir('ds-bot-csd-probe-')
@@ -452,17 +529,22 @@ function phoneClient(offer, hello, keys = generateKeyPair(), token = randomToken
   return { client, keys, token }
 }
 
-async function pairPhone(t, home) {
+async function pairPhone(t, home, cleanup) {
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
   const desk = openDesk(home)
-  t.after(async () => { await desk.ctx.dispose() })
+  // The runtime disposers MUST be registered through the shared cleanup:
+  // its single t.after runs disposers first and removes the temp directories
+  // last. Bare t.after hooks here would run FIFO — possibly AFTER the cleanup
+  // hook — and the removal would reap the home directory out from under the
+  // still-running phone runtime, which recreates entries mid-delete.
+  cleanup.dispose(async () => { await desk.ctx.dispose() })
   await desk.call('phone-set', { server: relay.url, on: true })
   await until(() => desk.call('state', {}), state => state.value.phone.status === 'online')
   const paired = await desk.call('phone-pair', {})
   const offer = parsePairingUri(paired.value.pairing.uri)
   const link = phoneClient(offer, { pairingCode: offer.code, name: 'Pixel' })
   await link.client.connect()
-  t.after(async () => { await link.client.close().catch(() => {}) })
+  cleanup.dispose(async () => { await link.client.close().catch(() => {}) })
   return { desk, offer, link }
 }
 
@@ -495,7 +577,7 @@ test('phone.js: phone.json publishes flushed bytes through an atomic rename plus
 test('phone.js: revoking a phone drops its live tunnel even when the post-publish directory fsync fails', { skip: skipOnWindows }, async (t) => {
   const cleanup = createCleanup(t)
   const home = cleanup.dir('ds-bot-csd-phone-')
-  const { desk, link, offer } = await pairPhone(t, home)
+  const { desk, link, offer } = await pairPhone(t, home, cleanup)
   const probe = cleanup.dir('ds-bot-csd-probe-')
   const spy = await spyFs(cleanup, probe)
   const listed = (await desk.call('state', {})).value.phone
@@ -536,7 +618,7 @@ test('phone.js: revoking a phone drops its live tunnel even when the post-publis
 test('phone.js: revoking a phone still drops its live tunnel when the pre-publish write itself fails', async (t) => {
   const cleanup = createCleanup(t)
   const home = cleanup.dir('ds-bot-csd-phone-')
-  const { desk, link } = await pairPhone(t, home)
+  const { desk, link } = await pairPhone(t, home, cleanup)
   const probe = cleanup.dir('ds-bot-csd-probe-')
   const spy = await spyFs(cleanup, probe)
   const listed = (await desk.call('state', {})).value.phone
@@ -559,13 +641,20 @@ test('phone.js: revoking a phone still drops its live tunnel when the pre-publis
   assert.equal(removed.ok, false, 'a pre-publish write failure must surface as an endpoint error, never a silent half-write')
   // Invariant #3: the security operation does not depend on the disk flush.
   await closed
-  assert.deepEqual((await desk.call('state', {})).value.phone.phones, [], 'the revoked device is out of the in-memory registry even though the disk write failed')
+  // The device is out of the in-memory registry even though the disk write
+  // failed — but it must stay VISIBLE in the device list (disconnected) so
+  // the revocation stays retryable from the UI exactly like a first removal,
+  // instead of hiding the retry behind a restart hazard.
+  const owed = (await desk.call('state', {})).value.phone.phones
+  assert.equal(owed.length, 1, 'the revoked device stays listed while its persistence is owed')
+  assert.equal(owed[0].id, deviceId)
+  assert.equal(owed[0].connected, false, 'the revoked device is disconnected')
 })
 
 test('phone.js: a revocation whose disk write failed can be retried — the owed persistence is not lost', async (t) => {
   const cleanup = createCleanup(t)
   const home = cleanup.dir('ds-bot-csd-phone-')
-  const { desk, link } = await pairPhone(t, home)
+  const { desk, link, offer } = await pairPhone(t, home, cleanup)
   const probe = cleanup.dir('ds-bot-csd-probe-')
   const spy = await spyFs(cleanup, probe)
   const listed = (await desk.call('state', {})).value.phone
@@ -586,18 +675,33 @@ test('phone.js: a revocation whose disk write failed can be retried — the owed
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'phone.json'), 'utf8')).devices.map(d => d.deviceId), [deviceId],
     'the pre-failure phone.json still carries the device — the exact restart hazard the retry exists for')
 
+  // The security and reachability invariants while the persistence is owed:
+  // the device is disconnected and BLOCKED from reconnecting (it is out of
+  // the registry for real) — and it stays VISIBLE in the device list, so the
+  // user can retry the removal exactly like a first one instead of the retry
+  // disappearing behind a refresh.
+  const owedList = (await desk.call('state', {})).value.phone.phones
+  assert.equal(owedList.length, 1, 'the revoked device stays listed while its persistence is owed')
+  assert.equal(owedList[0].id, deviceId)
+  assert.equal(owedList[0].connected, false, 'the revoked device stays disconnected')
+  await assert.rejects(phoneClient(offer, {}, link.keys, link.token).client.connect(), { code: 'NOT_PAIRED' },
+    'the revoked device cannot reconnect while its persistence is owed — visible must never mean usable')
+
   // A retry while the disk is still broken fails again, still without lying
   // about pairing state, and keeps the security properties.
   const second = await desk.call('phone-remove', { id: deviceId })
   assert.equal(second.ok, false, 'the retry surfaces the still-failing write instead of reporting not-paired')
-  assert.deepEqual((await desk.call('state', {})).value.phone.phones, [], 'the device stays revoked in memory through every failed write')
+  const stillListed = (await desk.call('state', {})).value.phone.phones
+  assert.equal(stillListed.length, 1, 'the device stays listed (and retryable) through every failed write')
+  assert.equal(stillListed[0].connected, false, 'the device stays revoked and disconnected through every failed write')
 
   // Once the write can land, the retry persists the revocation for real.
   failWrites = false
   const third = await desk.call('phone-remove', { id: deviceId })
   spy.setOnWriteFileSync(null)
   assert.equal(third.error, undefined, `the retry of the owed revocation succeeds: ${JSON.stringify(third.error)}`)
-  assert.deepEqual(third.value.phones, [])
+  assert.deepEqual(third.value.phones, [], 'the device leaves the list once the revocation is durably persisted')
+  assert.deepEqual((await desk.call('state', {})).value.phone.phones, [], 'nothing is owed anymore: the list no longer carries the device')
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'phone.json'), 'utf8')).devices, [],
     'the retried write persists the revocation — a restart no longer re-pairs the device')
 
@@ -769,6 +873,95 @@ test('handoffs.js: the first creation of handoff-results/ flushes its parent dir
     spy.events.some(e => e.op === 'fsyncSync' && e.path === join(home, 'handoff-results')),
     'the results directory flush still covers every rename',
   )
+})
+
+// P1-4 regression (a): a failed parent-chain flush is owed, not lost. The
+// first write hits EIO flushing rt.home, so rt.home is never marked as
+// flushed; the next write — which creates nothing new — must retry the
+// rt.home flush, and once the fault clears the flush genuinely lands.
+test('handoffs.js: a failed parent flush of the results directory is retried by the next write', { skip: skipOnWindows }, async (t) => {
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('ds-bot-csd-probe-')
+  const spy = await spyFs(cleanup, probe)
+  const { rt, home, warnings } = handoffsRuntime(t, cleanup)
+  const body = `result-body-${'r'.repeat(TEXT_KEPT + 128)}`
+  spy.clear()
+
+  let failHome = true
+  spy.setOnSyncOpen((path, flags) => {
+    if (failHome && path === home && flags === 'r') throw EIO()
+  })
+  const first = rt.keepResultFile('w-retry-flush', body)
+  assert.equal(first, 'w-retry-flush.txt', 'the write still completes: the chain flush is owed, not a precondition')
+  assert.equal(
+    spy.events.some(e => e.op === 'fsyncSync' && e.path === home),
+    false,
+    'the injected failure means rt.home was never really fsynced',
+  )
+  assert.ok(
+    warnings.some(args => args.map(String).join(' ').includes('handoff-results')),
+    'the owed flush warns instead of failing silently',
+  )
+  spy.clear()
+
+  // The retry happens without any new directory creation: the second write
+  // re-proves rt.home because it was never marked as flushed.
+  failHome = false
+  rt.keepResultFile('w-retry-flush-2', body)
+  spy.setOnSyncOpen(null)
+  assert.ok(
+    spy.events.some(e => e.op === 'fsyncSync' && e.path === home),
+    'the second write retries the rt.home flush and it lands once the fault clears',
+  )
+
+  // And once the chain is proven, a further write does not pay it again.
+  spy.clear()
+  rt.keepResultFile('w-retry-flush-3', body)
+  assert.equal(
+    spy.events.some(e => e.op === 'fsyncSync' && e.path === home),
+    false,
+    'an already-proven parent chain is not re-flushed on every write',
+  )
+})
+
+// P1-4 regression (b): a recursive mkdir that creates several nested levels
+// must flush EVERY ancestor that gained an entry — the outermost created
+// directory's own parent included — not just rt.home.
+test('handoffs.js: recursive multi-level creation flushes every newly created ancestor chain link', { skip: skipOnWindows }, async (t) => {
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('ds-bot-csd-probe-')
+  const spy = await spyFs(cleanup, probe)
+  const outer = cleanup.dir('ds-bot-csd-nested-')
+  const mid = join(outer, 'mid')
+  const home = join(mid, 'home')
+  const warnings = []
+  const ctx = fakeContext()
+  ctx.logger = { warn: (...args) => warnings.push(args), info() {} }
+  const rt = {
+    ctx,
+    home,
+    state: { bots: {}, rooms: {} },
+    readOnly: () => undefined,
+    warn: (...args) => warnings.push(args),
+  }
+  installHandoffs(rt)
+  cleanup.dispose(async () => { await ctx.dispose() })
+  const body = `result-body-${'r'.repeat(TEXT_KEPT + 128)}`
+  spy.clear()
+
+  const name = rt.keepResultFile('w-nested', body)
+  assert.equal(name, 'w-nested.txt')
+
+  // mkdir created outer/mid first, then mid/home, then mid/home/handoff-results:
+  //   - mid/home/handoff-results' entry lives in mid/home
+  //   - mid/home's entry lives in outer/mid
+  //   - outer/mid's entry lives in outer
+  // Every one of those parents must be fsynced before the file publish.
+  const fsynced = spy.events.filter(e => e.op === 'fsyncSync').map(e => e.path)
+  assert.ok(fsynced.includes(home), 'rt.home is fsynced: it holds the handoff-results entry')
+  assert.ok(fsynced.includes(mid), 'the intermediate parent is fsynced: it holds the rt.home entry')
+  assert.ok(fsynced.includes(outer), 'the outermost new directory\'s parent is fsynced: it holds its entry')
+  assert.ok(fsynced.includes(join(home, 'handoff-results')), 'the results directory itself is fsynced after the rename')
 })
 
 test('handoffs.js: a directory-fsync failure after the publish still counts the result as kept', { skip: skipOnWindows }, async (t) => {

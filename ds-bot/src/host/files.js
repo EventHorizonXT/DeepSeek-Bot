@@ -127,6 +127,47 @@ export async function syncDir(dirPath) {
 }
 
 /**
+ * The durability-barrier counterpart of `syncDir` for callers whose ordering
+ * guarantee is load-bearing (an intent marker that must be durable before the
+ * first credential byte changes, a cursor reset before its completion markers
+ * may drop, a credential write before the account commit it belongs to).
+ *
+ * The difference from `syncDir` is only the treatment of the platform no-op:
+ * a real error still propagates unchanged, but a directory that cannot be
+ * proven flushed on POSIX — the filesystem genuinely cannot fsync directories
+ * (`EINVAL`, `ENOTSUP`, ...) — is NOT silently tolerated. Proving durability
+ * is the entire point of the barrier, so "cannot even be attempted" is a
+ * failure of the barrier and rejects with an `EDURABILITY`-coded error.
+ * Windows keeps its documented degradation: directory durability is not
+ * available there at all, so the barrier resolves `false` instead of blocking
+ * Windows users and CI behind an ordering proof the platform cannot provide.
+ *
+ * Resolves `true` when the directory fsync genuinely ran, `false` only on
+ * Windows. Throws the underlying error on real failures, or an
+ * `EDURABILITY`-coded error (with `durable: false`) when POSIX cannot prove
+ * the flush.
+ */
+export async function syncDirRequired(dirPath) {
+  if (process.platform === 'win32') return false
+  let proven = false
+  try {
+    proven = await syncDir(dirPath) === true
+  } catch (error) {
+    throw Object.assign(
+      new Error(`the directory could not be flushed, so durability is unproven: ${error?.message ?? error}`),
+      { code: 'EDURABILITY', durable: false, cause: error },
+    )
+  }
+  if (!proven) {
+    throw Object.assign(
+      new Error('the filesystem cannot flush directory entries on this platform, so durability cannot be proven'),
+      { code: 'EDURABILITY', durable: false },
+    )
+  }
+  return true
+}
+
+/**
  * Synchronous counterpart of `syncDir`, for writers that publish with `linkSync`/
  * `renameSync` on the JS thread. Same POSIX semantics: real permission and I/O
  * errors (`EACCES`, `EPERM`, `EIO`, `ENOENT`, ...) propagate so the caller knows

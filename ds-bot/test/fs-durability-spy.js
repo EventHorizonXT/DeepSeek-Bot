@@ -69,7 +69,11 @@ async function getFileHandleProto(dir) {
 //    tests verify the leftover removal honestly).
 //  - `onRenameSync(src, dst)`: runs BEFORE the real renameSync (publish-failure
 //    injection with the temp file already on disk).
-//  - `onStat(path)`: may throw for async fsp.stat calls (temp-stat failure tests).
+//  - `onRename(src, dst)`: runs AFTER the real async rename resolved (the exact
+//    post-publish race window: the file is at its target, nothing else ran).
+//  - `onStat(path)`: may throw for async fsp.stat and FileHandle.stat calls
+//    (temp-stat failure tests) — store.js stamps the published file through
+//    `fh.stat()` on a handle of the temp file.
 // Sync directory flushes are recorded with their resolved path as `fsyncSync`
 // events, so tests assert the real fsyncSync call, not just the directory open.
 export async function spyFs(cleanup, probeDir) {
@@ -83,6 +87,8 @@ export async function spyFs(cleanup, probeDir) {
   const origWriteFile = fsp.writeFile
   const origStat = fsp.stat
   const origFhSync = fhProto.sync
+  const origFhStat = fhProto.stat
+  const origFhWriteFile = fhProto.writeFile
   const origOpenSync = fs.openSync
   const origCloseSync = fs.closeSync
   const origWriteFileSync = fs.writeFileSync
@@ -94,6 +100,7 @@ export async function spyFs(cleanup, probeDir) {
     syncOpen: null,
     writeFileSync: null,
     renameSync: null,
+    rename: null,
     stat: null,
   }
 
@@ -104,7 +111,12 @@ export async function spyFs(cleanup, probeDir) {
   }
   fsp.rename = async (src, dst) => {
     events.push({ op: 'rename', src: String(src), dst: String(dst) })
-    return origRename(src, dst)
+    const result = await origRename(src, dst)
+    // The hook runs after the real publish on purpose: it is the deterministic
+    // post-rename race window, where an external writer can observe the file
+    // at its final path before the writer's own continuation runs.
+    if (hooks.rename !== null) await hooks.rename(String(src), String(dst))
+    return result
   }
   fsp.writeFile = async (path, data, options) => {
     events.push({
@@ -114,9 +126,23 @@ export async function spyFs(cleanup, probeDir) {
     })
     return origWriteFile(path, data, options)
   }
+  fhProto.writeFile = async function (data, options) {
+    const path = handlePaths.get(this)
+    events.push({
+      op: 'writeFile',
+      path,
+      flush: typeof options === 'object' && options?.flush === true,
+    })
+    return origFhWriteFile.call(this, data, options)
+  }
   fsp.stat = async (path, options) => {
     if (hooks.stat !== null) hooks.stat(String(path))
     return origStat(path, options)
+  }
+  fhProto.stat = async function (...args) {
+    const path = handlePaths.get(this)
+    if (hooks.stat !== null && path !== undefined) hooks.stat(path)
+    return origFhStat.apply(this, args)
   }
   fhProto.sync = async function (...args) {
     const path = handlePaths.get(this)
@@ -166,6 +192,8 @@ export async function spyFs(cleanup, probeDir) {
   syncBuiltinESMExports()
   cleanup.restore(() => {
     fhProto.sync = origFhSync
+    fhProto.stat = origFhStat
+    fhProto.writeFile = origFhWriteFile
     fsp.open = origOpen
     fsp.rename = origRename
     fsp.writeFile = origWriteFile
@@ -184,6 +212,7 @@ export async function spyFs(cleanup, probeDir) {
     setOnSyncOpen: fn => { hooks.syncOpen = fn },
     setOnWriteFileSync: fn => { hooks.writeFileSync = fn },
     setOnRenameSync: fn => { hooks.renameSync = fn },
+    setOnRename: fn => { hooks.rename = fn },
     setOnStat: fn => { hooks.stat = fn },
   }
 }

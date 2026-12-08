@@ -6,7 +6,7 @@ import { copyFileSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { copyFile, mkdir, open as openFile, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { LEGACY_THEMES, MAX_EXCHANGES, ROOM_MODES, SECTION_COLORS, SECTION_NAME_MAX, TEXT_KEPT } from './constants.js'
-import { replaceFile, syncDir } from './files.js'
+import { replaceFile, syncDir, syncDirRequired } from './files.js'
 import { homeLock } from './home-lock.js'
 import { currentColor, headOf, normalize, unquote } from './text.js'
 import { isActiveTask } from './threads.js'
@@ -1351,16 +1351,24 @@ export function install(rt) {
         await writeFile(temp, snapshot, { encoding: 'utf8', flush: true })
         ensureLock()
         // `seen` must stamp the identity of the file this write publishes, captured
-        // from the temp file BEFORE the rename: rename(2) carries inode, mtime and
-        // size over unchanged, so this is exactly the stamp the published file will
-        // bear. Stamping `statePath` only after the rename would leave a race window
-        // in which an outside overwrite of state.json gets falsely adopted as this
-        // host's own write (hiding the external change from the reclaim/adopt checks),
-        // because that later stat cannot tell our inode apart from its replacement.
-        // A failed temp stat must NOT fall back to that re-stat: it reopens exactly
-        // the race window, so the write itself fails instead (before anything is
-        // published — the error keeps its honest "never written" meaning).
-        const published = await stat(temp)
+        // through `fh.stat()` on a handle of the flushed temp file BEFORE the rename:
+        // rename(2) carries dev, inode, mtime and size over unchanged, so this is
+        // exactly the stamp the published file will bear, provably tied to the bytes
+        // this write flushed. Stamping `statePath` after the rename — even guarded by
+        // a dev:ino match — would leave a race window in which an IN-PLACE outside
+        // overwrite of state.json (same inode, new mtime/size) gets falsely adopted
+        // as this host's own write, hiding the external change from every later
+        // stamp() comparison. A failed temp stat must NOT fall back to that re-stat:
+        // it reopens exactly the race window, so the write itself fails instead
+        // (before anything is published — the error keeps its honest "never written"
+        // meaning).
+        const published = await openFile(temp, 'r').then(async fh => {
+          try {
+            return await fh.stat()
+          } finally {
+            await fh.close().catch(() => {})
+          }
+        })
         let committed = false
         const applyCommit = () => {
           if (committed) return
@@ -1375,23 +1383,14 @@ export function install(rt) {
         const sync = lease !== undefined || syncRename === true
         await replaceFile(temp, statePath, ensureLock, { sync, onReplaced: sync ? applyCommit : undefined })
         applyCommit()
-        // rename(2) cannot change a file's inode: if the published state.json
-        // still carries the temp file's dev:ino, it IS the file this write
-        // published, so re-stamping it is exact even on a filesystem that
-        // rewrites mtimes across renames. A dev:ino mismatch means an outside
-        // replacement won the tiny post-rename race — then the pre-rename temp
-        // stamp stands, which can never collide with the usurper's inode and
-        // the next stamp() comparison detects the external change. The refresh
-        // only trusts dev:ino on filesystems that report real inode numbers:
-        // where ino is always 0 the pair cannot discriminate at all, and the
-        // pre-rename stamp (same ino either way) is exactly as safe.
+        // The pre-rename stamp is final: rename(2) preserves dev, inode, mtime
+        // and size, so refreshing it from statePath after the rename could only
+        // ever re-observe the same file — or, in the race the stamp exists to
+        // close, an in-place outside overwrite sharing the inode. There is no
+        // correct refresh, so there is none: whatever lands at statePath after
+        // the rename and differs in mtime or size is an external change the
+        // next stamp() comparison detects.
         seen = formatStamp(published)
-        if (published.ino !== 0) {
-          const after = await stat(statePath).catch(() => undefined)
-          if (after !== undefined && after.dev === published.dev && after.ino === published.ino) {
-            seen = formatStamp(after)
-          }
-        }
         // Durability, not correctness, is at stake past this point: the new
         // state.json is already published atomically and every caller's commit
         // landed, so a directory-fsync failure must NOT roll anything back — a
@@ -1404,10 +1403,17 @@ export function install(rt) {
         // a `requireDurable` save instead rejects with `published: true` —
         // the commit stands in memory and on disk, and the caller must abort
         // whatever step the barrier guarded, NEVER roll back the write.
+        // The barrier is strict about the platform no-op: on POSIX a directory
+        // fsync that cannot even be attempted (EINVAL/ENOTSUP/...) is an
+        // unproven barrier and rejects exactly like a real flush failure —
+        // `syncDirRequired` throws EDURABILITY for both. Only Windows degrades,
+        // because directory durability does not exist there at all.
         let durable = false
         let flushError
         try {
-          durable = await syncDir(dirname(statePath)) === true
+          durable = requireDurable === true
+            ? await syncDirRequired(dirname(statePath)) === true
+            : await syncDir(dirname(statePath)) === true
         } catch (error) {
           flushError = error
         }

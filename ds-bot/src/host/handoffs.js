@@ -7,7 +7,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, unlinkSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { LATE_ANSWER, TEXT_KEPT } from './constants.js'
 import { CoordinationError } from './coordination-db.js'
 import { replaceFileSync, syncDirSync, writeFileFlushedSync } from './files.js'
@@ -285,6 +285,13 @@ export function install(rt) {
 
   // --- Large result files (`<home>/handoff-results/`) ---
   const resultsDir = join(rt.home, 'handoff-results')
+  // Directories of the handoff-results chain whose entry flush genuinely ran
+  // in THIS process. The set starts empty on every startup — a process cannot
+  // know whether its predecessor crashed between mkdir and fsync, so the first
+  // write of a process re-proves the chain. Entries are added only after the
+  // flush actually succeeded, so an interrupted (EIO) or impossible flush is
+  // retried by the next write instead of being lost forever.
+  const syncedDirs = new Set()
   const resultPath = name => join(resultsDir, name)
   const resultName = (id) => {
     const text = String(id)
@@ -313,27 +320,54 @@ export function install(rt) {
     // truncated/reused by a later write, so the 0600 create-mode always applies
     // to a freshly created file and no stale bytes survive inside the window.
     const temp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
-    let createdResultsDir = false
+    let createdDir
     try {
-      // mkdirSync recursive resolves to the first directory it actually
-      // created — undefined when every level already existed.
-      createdResultsDir = mkdirSync(resultsDir, { recursive: true }) !== undefined
+      // mkdirSync recursive resolves to the first (outermost) directory it
+      // actually created — undefined when every level already existed.
+      createdDir = mkdirSync(resultsDir, { recursive: true })
     } catch (error) {
       rt.warn?.('ds-bot: result of work %s not kept whole: %s', id, error)
       return undefined
     }
-    if (createdResultsDir) {
-      // The new directory entry lives in rt.home: without this flush a power
-      // loss after the result file's own durable publish can lose the whole
-      // handoff-results/ directory — the coordination row's resultRef then
-      // points into a directory that never made it to disk. Like the
-      // post-publish flushes this is an owed flush, not a precondition: a
-      // failure warns and the write continues, because a power loss before
-      // ANY later flush risks the entry either way.
+    // Every directory that gained an entry from this mkdir must be flushed
+    // BEFORE the result file publishes durably inside it: the entry for
+    // handoff-results/ lives in rt.home, the entry for a newly created rt.home
+    // lives in its own parent, and so on up to the parent of the outermost
+    // created directory. Skipping any of them lets a power loss after the
+    // file's own durable publish lose a piece of the directory chain — the
+    // coordination row's resultRef then points into a directory that never
+    // made it to disk. The flush is owed, not a precondition: a failure warns
+    // and the write continues, because a power loss before ANY later flush
+    // risks the entry either way. But the debt is tracked per process — a
+    // directory is only marked as flushed AFTER its flush genuinely ran — so
+    // a failed or never-attempted flush is retried by the next write, and a
+    // process restart re-proves the chain instead of trusting the previous
+    // process to have flushed it.
+    const stop = createdDir === undefined ? rt.home : dirname(createdDir)
+    const chain = []
+    for (let dir = rt.home; ;) {
+      chain.push(dir)
+      if (dir === stop) break
+      const parent = dirname(dir)
+      if (parent === dir) break
+      dir = parent
+    }
+    for (const dir of chain) {
+      // When the mkdir created directories in this call the whole chain is
+      // newly owed even where an earlier write already flushed some of it —
+      // the new entry was never covered by that flush. Without a creation,
+      // only rt.home can carry an unproven handoff-results entry from a dead
+      // process, so only it is re-proven once per process.
+      if (createdDir === undefined && syncedDirs.has(dir)) continue
       try {
-        syncDirSync(rt.home)
+        const proven = syncDirSync(dir)
+        // Windows flushes nothing (documented no-op), so there is no debt to
+        // retry; on POSIX a directory the filesystem cannot fsync is never
+        // marked as proven either, so the retry keeps surfacing the gap in
+        // the warning instead of pretending it away.
+        if (proven === true || process.platform === 'win32') syncedDirs.add(dir)
       } catch (error) {
-        rt.warn?.('ds-bot: the handoff-results directory was created but its parent could not be flushed, so a power loss may lose it: %s', error)
+        rt.warn?.('ds-bot: the handoff-results directory chain could not be flushed at %s, so a power loss may lose it: %s', dir, error)
       }
     }
     try {

@@ -557,8 +557,11 @@ export function install(rt, {
   // the in-memory registry (and its tunnel is dropped) but the pre-failure
   // phone.json still carries it, so a restart would re-pair it. The endpoint
   // can retry the persistence of exactly these ids, and any successful write —
-  // of any change — persists the same memory state and clears the debt.
-  const unpersistedRevocations = new Set()
+  // of any change — persists the same memory state and clears the debt. The
+  // entry keeps a snapshot of the revoked device so the device list can keep
+  // showing it (disconnected) while the revocation is unproven: revocation is
+  // retryable exactly as long as the user can still see and remove the device.
+  const unpersistedRevocations = new Map()
   const write = () => {
     mkdirSync(rt.home, { recursive: true })
     // Unique random suffix: a leftover temp from a dead process is never
@@ -1191,14 +1194,31 @@ export function install(rt, {
       ...(authRequired ? { authRequired: true } : {}),
       ...(authError ? { authError } : {}),
       ...(reason === undefined ? {} : { error: reason }),
-      phones: registry.list().map(({ deviceId, name, pairedAt, kind, push }) => ({
-        id: deviceId,
-        name,
-        pairedAt,
-        kind,
-        connected: connected.has(deviceId),
-        ...(push !== undefined ? { push: { kind: push.kind } } : {}),
-      })),
+      phones: [
+        ...registry.list().map(({ deviceId, name, pairedAt, kind, push }) => ({
+          id: deviceId,
+          name,
+          pairedAt,
+          kind,
+          connected: connected.has(deviceId),
+          ...(push !== undefined ? { push: { kind: push.kind } } : {}),
+        })),
+        // A device whose revocation persistence failed is revoked for real —
+        // out of the registry, disconnected, unable to reconnect — but the
+        // disk file may still re-pair it on restart, so it must stay visible
+        // (disconnected) and retryable until the revocation is durably on
+        // disk. Devices that re-paired in the meantime are listed live above.
+        ...[...unpersistedRevocations.entries()]
+          .filter(([deviceId]) => !registry.list().some(entry => entry.deviceId === deviceId))
+          .map(([deviceId, snapshot]) => ({
+            id: deviceId,
+            name: snapshot?.name ?? '',
+            pairedAt: snapshot?.pairedAt ?? 0,
+            kind: snapshot?.kind ?? 'phone',
+            connected: false,
+            revoking: true,
+          })),
+      ],
       pairing,
     }
   }
@@ -1331,6 +1351,10 @@ export function install(rt, {
         // drop first, then the error surfaces so the failure is not silent.
         let diskError
         let removed = false
+        // Captured BEFORE the revoke: the registry entry is gone by the time a
+        // write failure surfaces, and the snapshot is what keeps the revoked
+        // device visible in the list while its persistence is owed.
+        const snapshotBeforeRevoke = registry.list().find(entry => entry.deviceId === id) ?? null
         try {
           removed = registry.revoke(id) === true
         } catch (error) {
@@ -1340,8 +1364,10 @@ export function install(rt, {
           // record a retry would report "not paired" and never write again,
           // while the pre-failure phone.json on disk would re-pair the device
           // on the next start. The id stays owed until any write publishes
-          // the memory state that no longer carries it.
-          unpersistedRevocations.add(id)
+          // the memory state that no longer carries it. The snapshot keeps
+          // the device visible in the list so the retry stays reachable from
+          // the UI exactly like a first removal.
+          unpersistedRevocations.set(id, unpersistedRevocations.get(id) ?? snapshotBeforeRevoke)
         }
         if (!removed && unpersistedRevocations.has(id)) {
           // Retry of a revocation whose first write failed: the device is

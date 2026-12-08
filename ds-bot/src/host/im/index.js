@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { replaceFile, syncDir } from '../files.js'
+import { replaceFile, syncDirRequired } from '../files.js'
 import { viewCardText } from '../parts.js'
 import { imPlatform, IM_PLATFORMS } from '../../shared/im-platforms.js'
 import { isSilentTurnText, REPLY_KIND, SOURCE_KIND } from '../constants.js'
@@ -481,13 +481,15 @@ export function install(rt) {
       await replaceFile(temp, join(imDir, `${id}.json`))
       // The durable barrier's ordering guarantee: the rename's directory entry
       // must be proven flushed before the caller may treat the reset as done
-      // and clear the swap markers in state.json. A real fsync failure throws
-      // past the publish — the file IS renamed on disk, but only the reset
-      // retry may treat it as unfinished; the parked runner and the markers
-      // keep every polling path closed. A platform that cannot fsync
-      // directories at all (Windows) degrades to the flushed-bytes write, the
-      // strongest ordering that platform offers.
-      if (durable) await syncDir(imDir)
+      // and clear the swap markers in state.json. A real fsync failure — and on
+      // POSIX also a directory fsync that cannot even be attempted
+      // (`syncDirRequired` rejects both with EDURABILITY) — throws past the
+      // publish: the file IS renamed on disk, but only the reset retry may
+      // treat it as unfinished; the parked runner and the markers keep every
+      // polling path closed. A platform that cannot fsync directories at all
+      // (Windows) degrades to the flushed-bytes write, the strongest ordering
+      // that platform offers.
+      if (durable) await syncDirRequired(imDir)
     } catch (error) {
       await rm(temp, { force: true }).catch(() => {})
       throw error
@@ -3157,11 +3159,21 @@ export function install(rt) {
     return out
   }
 
-  const saveSecrets = async (conn, platform, fields) => {
+  const saveSecrets = async (conn, platform, fields, { durable = false } = {}) => {
     for (const field of platform.fields) {
       if (!field.secret || fields[field.key] === undefined) continue
       const name = conn.secrets[field.key] ?? secretName(conn, field.key)
-      await rt.secretEndpoint('secret-set', { name, value: fields[field.key], purpose: `${platform.name} IM bot`, scope: [] })
+      // `durable` is an internal cross-store ordering flag of the swap, not
+      // part of the user-facing secret-set payload: it only rides along when
+      // the swap actually needs the barrier, so ordinary callers see the
+      // exact same endpoint body as before.
+      await rt.secretEndpoint('secret-set', {
+        name,
+        value: fields[field.key],
+        purpose: `${platform.name} IM bot`,
+        scope: [],
+        ...(durable === true ? { durable: true } : {}),
+      })
       conn.secrets[field.key] = name
     }
   }
@@ -3307,8 +3319,13 @@ export function install(rt) {
               const name = conn.secrets[field.key] ?? secretName(conn, field.key)
               const prior = previousSecretValues.get(name)
               try {
-                if (prior === undefined) await rt.secretEndpoint('secret-delete', { name })
-                else await rt.secretEndpoint('secret-set', { name, value: prior, purpose: `${platform.name} IM bot`, scope: [] })
+                // The rollback writes are durability-barriered exactly like the
+                // forward writes: the interrupted-swap intent may only clear
+                // behind a rollback whose rename is proven durable, or a power
+                // loss can keep the intent cleared while the credentials on
+                // disk are the mixed state the gate exists to fence.
+                if (prior === undefined) await rt.secretEndpoint('secret-delete', { name, durable: true })
+                else await rt.secretEndpoint('secret-set', { name, value: prior, purpose: `${platform.name} IM bot`, scope: [], durable: true })
               } catch (error) {
                 complete = false
                 rt.warn('ds-bot: im secret %s could not be rolled back after the failed account swap: %s', name, error)
@@ -3442,14 +3459,22 @@ export function install(rt) {
           // Phase 2 — the new credentials, with the old values captured for
           // the rollback BEFORE the first write. A failure anywhere in here
           // still leaves zero committed mutation: the intent marker and the
-          // in-memory secret names go back out.
+          // in-memory secret names go back out. Every credential write is a
+          // durability barrier of its own (`durable: true`): the swap must not
+          // proceed to the Phase-3 account commit behind a credential rename
+          // that only LOOKS durable — a power loss could otherwise keep the
+          // committed state.json while losing the credentials rename, the
+          // "new account, old credentials" mix every gate exists to prevent.
+          // An EDURABILITY failure here is a barrier failure like any other:
+          // the rollback rewrites the old credentials (itself durability-
+          // barriered) and the intent marker only clears behind that proof.
           try {
             for (const field of platform.fields) {
               if (!field.secret || fields[field.key] === undefined) continue
               const name = conn.secrets[field.key] ?? secretName(conn, field.key)
               if (!previousSecretValues.has(name)) previousSecretValues.set(name, rt.secretValue(name))
             }
-            await saveSecrets(conn, platform, fields)
+            await saveSecrets(conn, platform, fields, { durable: true })
           } catch (error) {
             conn.secrets = { ...previousSecrets }
             const rollbackComplete = await rollbackSecrets()
