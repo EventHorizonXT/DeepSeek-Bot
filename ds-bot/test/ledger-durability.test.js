@@ -1555,3 +1555,45 @@ test('R3-P1-1: flush/written/empty-merge serialize pendingRepair truncation with
     assert.deepEqual(memIds, ['r1', 'r3'], `${scenario.name}: memory must match disk`)
   }
 })
+
+test('append() rejects directory handles as EISDIR without writing or reporting clean size 0 (Windows semantics)', async (t) => {
+  const cleanup = createCleanup(t)
+  const { rt, file } = host(t, cleanup)
+  const book = 'group-win-dir'
+  const target = file(book)
+  mkdirSync(target, { recursive: true })
+
+  let writeAttempted = false
+  let closed = false
+  const origOpen = fsp.open
+  fsp.open = async (p, flags, ...rest) => {
+    if (p === target && flags === 'r+') {
+      // Simulate Windows libuv FILE_FLAG_BACKUP_SEMANTICS succeeding on a directory with size 0.
+      return {
+        async stat() {
+          return { size: 0, ino: 0, dev: 0, isDirectory: () => true }
+        },
+        async write() {
+          writeAttempted = true
+          throw Object.assign(new Error('invalid handle write'), { code: 'EINVAL' })
+        },
+        async close() {
+          closed = true
+        },
+      }
+    }
+    return origOpen(p, flags, ...rest)
+  }
+  syncBuiltinESMExports()
+  cleanup.restore(() => {
+    fsp.open = origOpen
+    syncBuiltinESMExports()
+  })
+
+  rt.ledger.append(book, { seq: 1, text: 'cannot land' })
+  await assert.rejects(rt.ledger.written(book), { code: 'EISDIR' })
+  assert.equal(writeAttempted, false, 'append must reject a directory handle before calling fh.write')
+  assert.equal(closed, true, 'directory FileHandle must be closed in finally')
+  assert.deepEqual(rt.ledger.records(book), [], 'failed append must roll back record from memory')
+  assert.equal(rt.ledger.open(book).size, -1, 'failed append on a directory must keep entry.size at -1')
+})

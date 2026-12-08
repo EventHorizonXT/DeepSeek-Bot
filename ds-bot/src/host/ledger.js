@@ -27,6 +27,15 @@ const LEDGER_CONCURRENCY = 8
 // `preload()` skips those stems so it never caches a file under its hash instead of its real id.
 const HASHED_BOOK_STEM = /^[0-9a-f]{32}$/
 
+// On Windows (libuv `FILE_FLAG_BACKUP_SEMANTICS`), opening a directory handle can
+// succeed with `stat.size === 0`; reject directories explicitly as EISDIR before
+// reading, writing, or treating `postSize === priorSize === 0` as a clean repair.
+function assertNotDirectory(st, filePath) {
+  if (st?.isDirectory?.()) {
+    throw Object.assign(new Error(`EISDIR: illegal operation on a directory, open '${filePath}'`), { code: 'EISDIR' })
+  }
+}
+
 async function eachLimited(items, limit, work) {
   if (items.length === 0) return
   let next = 0
@@ -678,6 +687,7 @@ export function install(rt) {
     }
     try {
       const st = await fh.stat()
+      assertNotDirectory(st, pathOf(book))
       if (st.size > pending.targetSize) {
         assertWriteLease(lease, `ledger:${book}`)
         await fh.truncate(pending.targetSize)
@@ -855,6 +865,7 @@ export function install(rt) {
   const statOf = (book) => {
     try {
       const s = statSync(pathOf(book))
+      if (s.isDirectory?.()) return undefined
       return { size: s.size, ino: s.ino, dev: s.dev }
     } catch {
       return undefined
@@ -866,6 +877,7 @@ export function install(rt) {
   const statOfStrictAsync = async (book) => {
     try {
       const s = await stat(pathOf(book))
+      assertNotDirectory(s, pathOf(book))
       return { size: s.size, ino: s.ino, dev: s.dev }
     } catch (error) {
       if (error?.code === 'ENOENT') return undefined
@@ -877,6 +889,7 @@ export function install(rt) {
     try {
       fh = await openFile(pathOf(book), 'r')
       const st = await fh.stat()
+      assertNotDirectory(st, pathOf(book))
       const buf = await fh.readFile()
       const text = buf.toString('utf8')
       return {
@@ -944,7 +957,7 @@ export function install(rt) {
         try {
           fd = openSync(pathOf(book), 'r')
           const fdStat = fstatSync(fd)
-          if (fdStat.ino !== 0 && fdStat.ino === known.ino && fdStat.dev === known.dev && fdStat.size >= known.size) {
+          if (!fdStat.isDirectory?.() && fdStat.ino !== 0 && fdStat.ino === known.ino && fdStat.dev === known.dev && fdStat.size >= known.size) {
             const length = fdStat.size - known.size
             if (length === 0) {
               validTail = true
@@ -992,6 +1005,7 @@ export function install(rt) {
     try {
       fd = openSync(pathOf(book), 'r')
       const fileStat = fstatSync(fd)
+      assertNotDirectory(fileStat, pathOf(book))
       ino = fileStat.ino
       dev = fileStat.dev
       buf = readFileSync(fd)
@@ -1048,6 +1062,7 @@ export function install(rt) {
             try {
               rereadFd = openSync(pathOf(book), 'r')
               const rereadStat = fstatSync(rereadFd)
+              assertNotDirectory(rereadStat, pathOf(book))
               ino = rereadStat.ino
               dev = rereadStat.dev
               buf = readFileSync(rereadFd)
@@ -1147,6 +1162,7 @@ export function install(rt) {
             const fdStat = await fh.stat()
             if (!disposed && !writes() && (dropGen.get(book) ?? 0) === gen && books.get(book) === currentKnown
               && !currentKnown.torn
+              && !fdStat.isDirectory?.()
               && fdStat.ino !== 0 && fdStat.ino === currentKnown.ino && fdStat.dev === currentKnown.dev && fdStat.size >= currentKnown.size) {
               const baseSize = currentKnown.size
               const baseCount = currentKnown.records.length
@@ -1241,6 +1257,7 @@ export function install(rt) {
       try {
         fh = await openFile(pathOf(book), 'r')
         const st = await fh.stat()
+        assertNotDirectory(st, pathOf(book))
         ino = st.ino
         dev = st.dev
         buf = await fh.readFile()
@@ -1553,6 +1570,7 @@ export function install(rt) {
       }
       try {
         const preStat = await fh.stat()
+        assertNotDirectory(preStat, filePath)
         const priorSize = preStat.size
         // Re-check lease and drop generation after open/stat awaits, before mutating bytes.
         assertWriteLease(lease, `ledger:${book}`)
@@ -1684,6 +1702,8 @@ export function install(rt) {
           entry.torn = true
           entry.size = -1
         }
+      } else if (error?.code === 'EISDIR') {
+        entry.size = -1
       }
     }).finally(() => {
       if (writing.get(book) === current) {
