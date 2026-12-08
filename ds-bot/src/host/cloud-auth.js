@@ -4,7 +4,7 @@
 // cloud-auth.json holds only non-sensitive profile metadata and issuer URL.
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
@@ -97,13 +97,17 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
 
   const write = () => {
     mkdirSync(rt.home, { recursive: true })
-    const temp = `${path}.${process.pid}.tmp`
+    // Unique random suffix: a leftover temp from a dead process is never
+    // truncated/reused, so the 0600 create-mode always applies to a freshly
+    // created file.
+    const temp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
     try {
       // Flushed before the rename publishes it: after a crash or power loss, a
       // renamed cloud-auth.json whose bytes never reached the disk can come back
       // empty (#2238). The temp write carries mode 0o600, and rename(2) preserves
       // it, so the published file keeps its private permissions.
       writeFileFlushedSync(temp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 })
+      chmodSync(temp, 0o600)
       replaceFileSync(temp, path)
     } catch (error) {
       try { rmSync(temp, { force: true }) } catch {}

@@ -407,7 +407,14 @@ export function install(rt) {
     adoptListeners.add(listener)
     return () => adoptListeners.delete(listener)
   }
-  const formatStamp = (st) => `${st.mtimeMs}:${st.size}`
+  // The stamp is the file IDENTITY, not just its content shape: dev:ino pin the
+  // inode, so a same-length, same-mtime replacement written by an outside actor
+  // (copy + rename + utimes to restore the original mtime) can never collide
+  // with the file this host published. mtimeMs and size still discriminate
+  // in-place edits on filesystems whose inode numbers are unstable or always
+  // zero (some network/FUSE volumes), where dev:ino degrade to constants and
+  // the stamp is no worse than the plain mtime:size shape it replaced.
+  const formatStamp = (st) => `${st.dev}:${st.ino}:${st.mtimeMs}:${st.size}`
   const stamp = () => {
     try {
       return formatStamp(statSync(statePath))
@@ -1214,7 +1221,7 @@ export function install(rt) {
   )
 
   let queued
-  const save = ({ required = false, stage, commit, lease, beforeCommit, syncRename = false } = {}) => {
+  const save = ({ required = false, stage, commit, lease, beforeCommit, syncRename = false, requireDurable = false } = {}) => {
     if (stopped) return required || lease !== undefined ? Promise.reject(new Error('The Bot team cannot be saved after this host stopped.')) : writing
     if (lease !== undefined) {
       try { assertTeamWriteLease(lease) } catch (error) { return Promise.reject(error) }
@@ -1238,16 +1245,20 @@ export function install(rt) {
     const settle = result => {
       if (result?.skipped !== undefined && required) throw new Error(`This host cannot save the Bot team: ${result.skipped}`)
       if (required && (lockEpoch !== epoch || result?.epoch !== epoch)) throw adoptedSaveError()
+      return result
     }
     // Transactional saves serialize on `writing` with their own dedicated write step,
     // never joining or letting concurrent `save()` calls coalesce onto uncommitted state.
-    if (typeof stage === 'function' || typeof commit === 'function' || lease !== undefined || typeof beforeCommit === 'function') {
+    // A durability barrier is transactional by nature: joining it onto a queued write
+    // would settle it on a flush timing the caller cannot tie to its own mutation.
+    if (typeof stage === 'function' || typeof commit === 'function' || lease !== undefined || typeof beforeCommit === 'function' || requireDurable === true) {
       queued = undefined
       const job = queueWrite({
         stage,
         commit,
         beforeCommit,
         syncRename,
+        requireDurable,
         expectedEpoch: required ? epoch : undefined,
         expectedSerial: required && !lockBroken ? serial : undefined,
         lease,
@@ -1269,14 +1280,14 @@ export function install(rt) {
       return queued.then(settle)
     })
   }
-  const queueWrite = ({ stage, commit, beforeCommit, syncRename = false, expectedEpoch, expectedSerial, lease } = {}) => {
+  const queueWrite = ({ stage, commit, beforeCommit, syncRename = false, requireDurable = false, expectedEpoch, expectedSerial, lease } = {}) => {
     const run = writing.then(async () => {
       if (queued === job) queued = undefined
       // Re-check writability once the queued write runs: an adopt queued before
       // it may have made this host read-only (e.g. a file a newer DS Bot wrote).
       if (stuck !== undefined || holder !== undefined) {
         warnReadOnly()
-        return { skipped: readOnly(), epoch: lockEpoch }
+        return { skipped: readOnly(), epoch: lockEpoch, durable: false }
       }
       if (lease !== undefined) assertTeamWriteLease(lease)
       if (expectedEpoch !== undefined && lockEpoch !== expectedEpoch) {
@@ -1346,7 +1357,10 @@ export function install(rt) {
         // in which an outside overwrite of state.json gets falsely adopted as this
         // host's own write (hiding the external change from the reclaim/adopt checks),
         // because that later stat cannot tell our inode apart from its replacement.
-        const published = await stat(temp).catch(() => undefined)
+        // A failed temp stat must NOT fall back to that re-stat: it reopens exactly
+        // the race window, so the write itself fails instead (before anything is
+        // published — the error keeps its honest "never written" meaning).
+        const published = await stat(temp)
         let committed = false
         const applyCommit = () => {
           if (committed) return
@@ -1361,24 +1375,57 @@ export function install(rt) {
         const sync = lease !== undefined || syncRename === true
         await replaceFile(temp, statePath, ensureLock, { sync, onReplaced: sync ? applyCommit : undefined })
         applyCommit()
-        seen = published !== undefined ? formatStamp(published) : await stampAsync()
+        // rename(2) cannot change a file's inode: if the published state.json
+        // still carries the temp file's dev:ino, it IS the file this write
+        // published, so re-stamping it is exact even on a filesystem that
+        // rewrites mtimes across renames. A dev:ino mismatch means an outside
+        // replacement won the tiny post-rename race — then the pre-rename temp
+        // stamp stands, which can never collide with the usurper's inode and
+        // the next stamp() comparison detects the external change. The refresh
+        // only trusts dev:ino on filesystems that report real inode numbers:
+        // where ino is always 0 the pair cannot discriminate at all, and the
+        // pre-rename stamp (same ino either way) is exactly as safe.
+        seen = formatStamp(published)
+        if (published.ino !== 0) {
+          const after = await stat(statePath).catch(() => undefined)
+          if (after !== undefined && after.dev === published.dev && after.ino === published.ino) {
+            seen = formatStamp(after)
+          }
+        }
         // Durability, not correctness, is at stake past this point: the new
         // state.json is already published atomically and every caller's commit
-        // landed, so a directory-fsync failure must NOT reject the save — a
-        // transactional caller (im account swap) that treats the rejection as
+        // landed, so a directory-fsync failure must NOT roll anything back — a
+        // transactional caller (im account swap) that treats the failure as
         // "nothing was written" would roll credentials and memory back while
         // disk already carries the committed state, a half-rollback across
         // stores. The owed fsync covers only the rename's directory entry
-        // surviving power loss; when it cannot land, warn and keep the write
-        // committed, and the next save's directory sync covers the same entry.
-        await syncDir(dirname(statePath)).catch((error) => {
-          warn('ds-bot: the Bot team file is saved but its directory could not be flushed, so a power loss before the next save may lose this write: %s', error)
-        })
+        // surviving power loss. An ordinary save warns and keeps the write
+        // committed (the next save's directory sync covers the same entry);
+        // a `requireDurable` save instead rejects with `published: true` —
+        // the commit stands in memory and on disk, and the caller must abort
+        // whatever step the barrier guarded, NEVER roll back the write.
+        let durable = false
+        let flushError
+        try {
+          durable = await syncDir(dirname(statePath)) === true
+        } catch (error) {
+          flushError = error
+        }
         rt.capabilitiesStateSaved?.()
         for (const listener of savedListeners) {
           try { listener() } catch (error) { warn('ds-bot: saved listener failed: %s', error) }
         }
-        return { epoch }
+        if (flushError !== undefined) {
+          if (requireDurable === true) {
+            const error = Object.assign(
+              new Error(`ds-bot: the Bot team file is saved but could not be proven durable: ${flushError?.message ?? flushError}`),
+              { code: 'EDURABILITY', published: true, durable: false, cause: flushError },
+            )
+            throw error
+          }
+          warn('ds-bot: the Bot team file is saved but its directory could not be flushed, so a power loss before the next save may lose this write: %s', flushError)
+        }
+        return { epoch, durable }
       } catch (error) {
         await unlink(temp).catch(() => {})
         throw error
@@ -1386,7 +1433,10 @@ export function install(rt) {
     })
     writing = run.catch(() => {})
     const job = run.catch(error => {
-      if (error?.retryStage !== true) warn('ds-bot: state write failed: %s', error)
+      // A `published` error already carries the write's real outcome (committed
+      // on disk, durability unproven); repeating it as a write failure would
+      // read exactly like the rollback-inducing failure it is not.
+      if (error?.retryStage !== true && error?.published !== true) warn('ds-bot: state write failed: %s', error)
       throw error
     })
     return job

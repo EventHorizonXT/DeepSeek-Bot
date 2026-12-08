@@ -4,7 +4,7 @@
 // All coordination state lives in SQLite (`rt.coordDb`): works, calls, inbox, waits, ready.
 // No state.works / closedWorks / pairLoops / abandonedWorks / imReplyOrigins / workSeq,
 // and no hardcoded WORK_ASK_BACK_LIMIT or WORK_REWORK_CHECKPOINT counters.
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, unlinkSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -309,14 +309,40 @@ export function install(rt) {
     whole.set(id, body)
     const name = resultName(id)
     const path = resultPath(name)
-    const temp = `${path}.${process.pid}.tmp`
+    // Unique random suffix: a leftover temp from a dead process can never be
+    // truncated/reused by a later write, so the 0600 create-mode always applies
+    // to a freshly created file and no stale bytes survive inside the window.
+    const temp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
+    let createdResultsDir = false
     try {
-      mkdirSync(resultsDir, { recursive: true })
+      // mkdirSync recursive resolves to the first directory it actually
+      // created — undefined when every level already existed.
+      createdResultsDir = mkdirSync(resultsDir, { recursive: true }) !== undefined
+    } catch (error) {
+      rt.warn?.('ds-bot: result of work %s not kept whole: %s', id, error)
+      return undefined
+    }
+    if (createdResultsDir) {
+      // The new directory entry lives in rt.home: without this flush a power
+      // loss after the result file's own durable publish can lose the whole
+      // handoff-results/ directory — the coordination row's resultRef then
+      // points into a directory that never made it to disk. Like the
+      // post-publish flushes this is an owed flush, not a precondition: a
+      // failure warns and the write continues, because a power loss before
+      // ANY later flush risks the entry either way.
+      try {
+        syncDirSync(rt.home)
+      } catch (error) {
+        rt.warn?.('ds-bot: the handoff-results directory was created but its parent could not be flushed, so a power loss may lose it: %s', error)
+      }
+    }
+    try {
       // Flushed before the rename publishes it: after a crash or power loss, a
       // renamed result file whose bytes never reached the disk can come back
       // empty, and the coordination row pointing at it would read as a lost
-      // result instead of the whole text (#2238).
-      writeFileFlushedSync(temp, body, 'utf8')
+      // result instead of the whole text (#2238). The temp file carries mode
+      // 0o600 — result bodies are user content and never world-readable.
+      writeFileFlushedSync(temp, body, { encoding: 'utf8', mode: 0o600 })
       replaceFileSync(temp, path)
     } catch (error) {
       rt.warn?.('ds-bot: result of work %s not kept whole: %s', id, error)

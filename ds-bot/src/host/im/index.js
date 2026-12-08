@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { replaceFile } from '../files.js'
+import { replaceFile, syncDir } from '../files.js'
 import { viewCardText } from '../parts.js'
 import { imPlatform, IM_PLATFORMS } from '../../shared/im-platforms.js'
 import { isSilentTurnText, REPLY_KIND, SOURCE_KIND } from '../constants.js'
@@ -433,8 +433,8 @@ export function install(rt) {
     }, RUNTIME_SAVE_MS)
     held.timer.unref?.()
   }
-  const queueRuntimeWrite = (id, held, { force = false, clearRuntimeKeys = false } = {}) => {
-    held.write = (held.write ?? Promise.resolve()).catch(() => {}).then(() => persistRuntime(id, held, { force, clearRuntimeKeys }))
+  const queueRuntimeWrite = (id, held, { force = false, clearRuntimeKeys = false, durable = false } = {}) => {
+    held.write = (held.write ?? Promise.resolve()).catch(() => {}).then(() => persistRuntime(id, held, { force, clearRuntimeKeys, durable }))
     return held.write
   }
   const writeRuntime = (id) => {
@@ -442,7 +442,7 @@ export function install(rt) {
     if (held === undefined || runtimeWritesClosed || rt.readOnly() !== undefined) return Promise.resolve()
     return queueRuntimeWrite(id, held)
   }
-  const persistRuntime = async (id, held, { force = false, clearRuntimeKeys = false } = {}) => {
+  const persistRuntime = async (id, held, { force = false, clearRuntimeKeys = false, durable = false } = {}) => {
     if (!force && runtimeWritesClosed) return
     if (!runtimeOwnsFile(id)) return
     await mkdir(imDir, { recursive: true })
@@ -464,7 +464,14 @@ export function install(rt) {
     data.legacyViewCodeCutoff = held.data.legacyViewCodeCutoff
     if (held.data.privacyCardsScrubbed === true) data.privacyCardsScrubbed = true
     try {
-      await writeFile(temp, JSON.stringify(data), { encoding: 'utf8', mode: 0o600 })
+      // A durable write (the account swap's cursor reset) flushes its bytes
+      // BEFORE the rename publishes them: an unflushed rename that survives
+      // the crash could come back empty or partial, and the reset would look
+      // done on disk without ever having been written (#2238). Ordinary cursor
+      // writes stay unflushed on purpose — losing one just redelivers updates
+      // the dedupe evidence drops — so the per-batch fsync cost is paid only
+      // at the one barrier that needs it.
+      await writeFile(temp, JSON.stringify(data), { encoding: 'utf8', mode: 0o600, flush: durable })
       await chmod(temp, 0o600)
       // Test-only hook: the durability tests park the write right here —
       // temp file written, rename not done — to deterministically overlap
@@ -472,6 +479,15 @@ export function install(rt) {
       // filesystem poll. Production never sets it.
       if (typeof rt.imRuntimeWriteBarrier === 'function') await rt.imRuntimeWriteBarrier(id, temp)
       await replaceFile(temp, join(imDir, `${id}.json`))
+      // The durable barrier's ordering guarantee: the rename's directory entry
+      // must be proven flushed before the caller may treat the reset as done
+      // and clear the swap markers in state.json. A real fsync failure throws
+      // past the publish — the file IS renamed on disk, but only the reset
+      // retry may treat it as unfinished; the parked runner and the markers
+      // keep every polling path closed. A platform that cannot fsync
+      // directories at all (Windows) degrades to the flushed-bytes write, the
+      // strongest ordering that platform offers.
+      if (durable) await syncDir(imDir)
     } catch (error) {
       await rm(temp, { force: true }).catch(() => {})
       throw error
@@ -2806,7 +2822,11 @@ export function install(rt) {
   // cursor keys out of the snapshot WITHOUT touching the in-memory copy (so no
   // queued write — including one that starts after it — can ever observe and
   // persist a half-reset state), and the in-memory copy only catches up once
-  // the reset is durable. Returns true only when the reset is durably on disk.
+  // the reset is durable. `durable: true` makes that word literal: the write
+  // flushes its bytes before the rename and fsyncs the im directory after it,
+  // throwing on a real flush failure — so the markers clearing it in state.json
+  // can never durably record a reset that a power loss would silently undo.
+  // Returns true only when the reset is durably on disk.
   const clearSwapCursor = async (id) => {
     const held = await runtimeOf(id)
     for (;;) {
@@ -2815,7 +2835,7 @@ export function install(rt) {
       await pending.catch(() => {})
       if (held.write === pending) break
     }
-    await queueRuntimeWrite(id, held, { force: true, clearRuntimeKeys: true })
+    await queueRuntimeWrite(id, held, { force: true, clearRuntimeKeys: true, durable: true })
     delete held.data.runtime.offset
     delete held.data.runtime.cursor
     return true
@@ -3367,6 +3387,12 @@ export function install(rt) {
           // Phase 1 — the intent marker, committed transactionally so a queued
           // ordinary `rt.save()` during a failing Phase 1 never persists the
           // new intent over a pre-existing gate (or onto a clean connection).
+          // `requireDurable` turns this save into the one true barrier of the
+          // swap: the intent must be proven flushed to the state directory
+          // BEFORE the first credential byte changes. Without that ordering a
+          // power loss after the credential write can come back to old account
+          // + old cursor + NEW credentials with no marker left to fence
+          // polling — the exact account mix every gate exists to prevent.
           const intentSnapshot = {
             account: account?.id !== undefined ? String(account.id) : null,
             accountEpoch: (Number.isSafeInteger(conn.accountEpoch) ? conn.accountEpoch : 0) + 1,
@@ -3390,11 +3416,25 @@ export function install(rt) {
                 conn.pendingAccountSwap = { ...intentSnapshot }
               },
               syncRename: true,
+              requireDurable: true,
             })
             if (!phase1Committed) {
               throw new Error('account swap intent did not execute its transaction commit')
             }
           } catch (error) {
+            if (error?.published === true) {
+              // The intent marker IS committed — in memory and atomically on
+              // disk — only its durability could not be proven. Rolling it
+              // back would diverge memory from disk into exactly the liar
+              // state the transactional contract forbids, so the marker stays
+              // and gates polling; the swap simply aborts before a single
+              // credential byte was touched. Retrying im-update re-runs the
+              // whole protocol with the pre-existing intent handled, and the
+              // rollback path of a later failure restores that intent
+              // transactionally.
+              rt.warn('ds-bot: im connection %s: the account swap is aborted before touching credentials: the swap intent is saved but could not be proven durable (%s); retry the update', conn.id, error?.cause ?? error)
+              throw error
+            }
             if (preExistingIntent !== undefined) conn.pendingAccountSwap = { ...preExistingIntent }
             else delete conn.pendingAccountSwap
             throw error

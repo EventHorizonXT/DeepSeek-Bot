@@ -14,6 +14,7 @@ import weixin from '../src/host/im/platforms/weixin.js'
 import { adapters } from '../src/host/im/platforms/index.js'
 import { fakeContext } from './fake-ctx.js'
 import { fakeWsServer } from './fake-ws.js'
+import { EIO, createCleanup, skipOnWindows, spyFs } from './fs-durability-spy.js'
 
 const until = async (fn, tries = 200) => {
   for (let at = 0; at < tries; at += 1) {
@@ -4441,4 +4442,197 @@ test('host R10 P1-2: real transactional Phase 1 failure restores pre-existing ga
   assert.deepEqual(one.pendingAccountSwap, preIntent, 'memory keeps bot2 gate')
   const finalDisk = JSON.parse(readFileSync(join(s.home, 'state.json'), 'utf8')).im.connections[conn.id]
   assert.deepEqual(finalDisk.pendingAccountSwap, preIntent, 'concurrent queued save never overwrote bot2 gate on disk')
+})
+
+// ---------------------------------------------------------------------------
+// S12-2 durability barriers: "published" is not "proven durable". The account
+// swap's two cross-file ordering guarantees — the swap intent must be durable
+// in the state directory BEFORE the first credential byte changes, and the
+// cursor reset must be durable in the im directory BEFORE the completion
+// markers may leave state.json — are driven through real directory-fsync
+// failures injected into the same fs objects the modules under test use.
+
+test('host S12-2: the swap aborts before touching credentials when the intent marker cannot be proven durable', { skip: skipOnWindows }, async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const conn = await add(s)
+  await until(() => s.fake.connects >= 1)
+  const one = s.rt.state.im.connections[conn.id]
+
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('dsb-imdur-probe-')
+  const spy = await spyFs(cleanup, probe)
+
+  // Break exactly one directory fsync of the state directory: the flush that
+  // must prove the Phase-1 intent marker durable. The rename itself already
+  // published the marker atomically — the write is committed — so this is the
+  // published-but-not-proven case, never a rollback case.
+  let injected = false
+  spy.setOnDirSync(async (path) => {
+    if (!injected && path === s.home) {
+      injected = true
+      throw EIO()
+    }
+  })
+
+  const realCheck = s.fake.check
+  s.fake.check = async () => ({ account: { id: 'bot2', name: '@otherbot' } })
+  s.fake.accountFor = fields => (fields?.token === 'tok-other' ? { id: 'bot2', name: '@otherbot' } : { id: 'bot1', name: '@fakebot' })
+  await assert.rejects(
+    s.rt.imEndpoint('im-update', { id: conn.id, fields: { token: 'tok-other' } }),
+    error => error?.code === 'EDURABILITY' && error?.published === true,
+    'the swap must surface the durability barrier failure distinctly — published but not proven',
+  )
+  spy.setOnDirSync(null)
+  assert.equal(injected, true, 'the injected directory fsync failure must actually have fired')
+
+  // The barrier held: not a single credential byte was written, and the
+  // rollback path — which only exists for writes that never published — was
+  // never entered: the committed intent marker stands in memory AND on disk,
+  // gating every runner start.
+  const secretName = `IM_TELEGRAM_${conn.id.slice(3, 9).toUpperCase()}_TOKEN`
+  assert.equal(s.rt.secretValue(secretName), 'tok-1234', 'the credential store was never touched')
+  assert.equal(one.pendingAccountSwap?.account, 'bot2', 'the committed intent marker stays in memory — memory must not diverge from the published disk')
+  const diskConn = JSON.parse(readFileSync(join(s.home, 'state.json'), 'utf8')).im.connections[conn.id]
+  assert.equal(diskConn.pendingAccountSwap?.account, 'bot2', 'the intent marker is published on disk: a rollback would have been the liar state')
+  assert.equal(one.account?.id, 'bot1', 'the account never mutated')
+  assert.equal(s.fake.connects, 1, 'no runner starts off the unproven swap intent')
+  await delay(50)
+  assert.equal(s.fake.connects, 1, 'the parked connection stays parked')
+
+  // The connection is not bricked: once the flush can land, the retried swap
+  // completes the whole protocol — credentials, account, cursor reset and
+  // marker drop — from exactly where the barrier stopped it.
+  await s.rt.imEndpoint('im-update', { id: conn.id, fields: { token: 'tok-other' } })
+  s.fake.check = realCheck
+  assert.equal(s.rt.secretValue(secretName), 'tok-other', 'the retried swap stores the new credentials')
+  assert.equal(one.account?.id, 'bot2', 'the retried swap commits the new account')
+  assert.equal(one.pendingAccountSwap, undefined, 'the intent marker drops with the completed swap')
+  assert.equal(one.pendingCursorReset, undefined)
+  await until(() => s.fake.connects >= 2)
+})
+
+test('host S12-2: the cursor reset is durable in the im directory before the completion markers leave state.json', { skip: skipOnWindows }, async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const conn = await add(s)
+  await until(() => s.fake.connects >= 1)
+  s.fake.env.runtime.set({ offset: 314 })
+  await until(() => {
+    try {
+      return JSON.parse(readFileSync(join(s.home, 'im', `${conn.id}.json`), 'utf8')).runtime?.offset === 314
+    } catch { return false }
+  })
+
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('dsb-imdur-probe-')
+  const spy = await spyFs(cleanup, probe)
+  spy.clear()
+
+  const realCheck = s.fake.check
+  s.fake.check = async () => ({ account: { id: 'bot2', name: '@otherbot' } })
+  s.fake.accountFor = fields => (fields?.token === 'tok-other' ? { id: 'bot2', name: '@otherbot' } : { id: 'bot1', name: '@fakebot' })
+  await s.rt.imEndpoint('im-update', { id: conn.id, fields: { token: 'tok-other' } })
+  s.fake.check = realCheck
+  await until(() => s.fake.connects >= 2)
+
+  const imDir = join(s.home, 'im')
+  const runtimeTarget = join(imDir, `${conn.id}.json`)
+  const stateTarget = join(s.home, 'state.json')
+
+  // Ordering leg 1: the reset write itself flushes its bytes and publishes
+  // atomically. (writeFile events cannot carry flush:true on the durable path
+  // unless the write actually asked for it.)
+  const resetWriteIdx = spy.events.findIndex(e => e.op === 'writeFile' && e.path.startsWith(join(imDir, `${conn.id}.`)) && e.path.endsWith('.tmp'))
+  assert.ok(resetWriteIdx !== -1, 'the cursor reset writes the runtime temp file')
+  assert.equal(spy.events[resetWriteIdx].flush, true, 'the durable reset write flushes its bytes before the rename')
+  const resetRenameIdx = spy.events.findIndex((e, i) => i > resetWriteIdx && (e.op === 'rename' || e.op === 'renameSync') && e.dst === runtimeTarget)
+  assert.ok(resetRenameIdx !== -1, 'the cursor reset publishes atomically')
+
+  // Ordering leg 2: the im directory is fsynced after that rename — the
+  // durability proof of the reset — BEFORE the completion save of state.json
+  // (the one dropping pendingCursorReset/pendingAccountSwap) is even written.
+  const imDirFsyncIdx = spy.events.findIndex((e, i) => i > resetRenameIdx && e.op === 'fsync' && e.path === imDir)
+  assert.ok(imDirFsyncIdx !== -1, 'the im directory must be fsynced after the reset rename')
+  const stateWrites = spy.events
+    .map((e, i) => ({ e, i }))
+    .filter(({ e }) => e.op === 'writeFile' && e.path.startsWith(`${stateTarget}.`) && e.path.endsWith('.tmp'))
+  assert.ok(stateWrites.length >= 2, 'the swap commits state.json in several transactional writes (intent, account, completion)')
+  // The completion save is the FIRST state write after the reset write: the
+  // swap is serialized, so nothing else can write state.json in between, and
+  // later trailing saves of updateConnection must not weaken the comparison.
+  const completionWrite = stateWrites.find(({ i }) => i > resetWriteIdx)
+  assert.ok(completionWrite !== undefined, 'the completion save of the swap must write state.json after the reset')
+  assert.ok(imDirFsyncIdx < completionWrite.i,
+    'the durable cursor reset (im dir fsync) must complete BEFORE the completion markers may even start leaving state.json')
+
+  // The completion write really is the marker drop: its snapshot no longer
+  // carries either marker.
+  const completion = JSON.parse(readFileSync(stateTarget, 'utf8')).im.connections[conn.id]
+  assert.equal(completion.pendingCursorReset, undefined)
+  assert.equal(completion.pendingAccountSwap, undefined)
+  const diskRuntime = JSON.parse(readFileSync(runtimeTarget, 'utf8'))
+  assert.equal(diskRuntime.runtime?.offset, undefined, 'the cursor reset is on disk')
+})
+
+test('host S12-2: a directory-fsync failure of the cursor reset keeps the swap markers parked — memory and disk together', { skip: skipOnWindows }, async (t) => {
+  const s = await start()
+  t.after(s.stop)
+  const conn = await add(s)
+  await until(() => s.fake.connects >= 1)
+  const one = s.rt.state.im.connections[conn.id]
+  s.fake.env.runtime.set({ offset: 271 })
+  await until(() => {
+    try {
+      return JSON.parse(readFileSync(join(s.home, 'im', `${conn.id}.json`), 'utf8')).runtime?.offset === 271
+    } catch { return false }
+  })
+
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('dsb-imdur-probe-')
+  const spy = await spyFs(cleanup, probe)
+
+  // Break exactly one fsync of the IM directory: the durability proof of the
+  // cursor reset. The rename already published the cleared runtime — but
+  // "published" must never be mistaken for "proven durable": the markers may
+  // only drop behind the real flush.
+  const imDir = join(s.home, 'im')
+  let injected = false
+  spy.setOnDirSync(async (path) => {
+    if (!injected && path === imDir) {
+      injected = true
+      throw EIO()
+    }
+  })
+
+  const realCheck = s.fake.check
+  s.fake.check = async () => ({ account: { id: 'bot2', name: '@otherbot' } })
+  s.fake.accountFor = fields => (fields?.token === 'tok-other' ? { id: 'bot2', name: '@otherbot' } : { id: 'bot1', name: '@fakebot' })
+  await assert.rejects(
+    s.rt.imEndpoint('im-update', { id: conn.id, fields: { token: 'tok-other' } }),
+    undefined,
+    'the swap surfaces the unproven reset loudly',
+  )
+  spy.setOnDirSync(null)
+  assert.equal(injected, true, 'the injected im-directory fsync failure must actually have fired')
+
+  // The completion markers never dropped: pendingCursorReset keeps every
+  // runner parked — in memory and, crucially, on disk, because a save that
+  // would have dropped them never ran.
+  assert.equal(one.pendingCursorReset, true, 'the reset marker stays in memory')
+  const diskConn = JSON.parse(readFileSync(join(s.home, 'state.json'), 'utf8')).im.connections[conn.id]
+  assert.equal(diskConn.pendingCursorReset, true, 'the reset marker stays on disk — no completion save slipped past the barrier')
+  await delay(50)
+  assert.equal(s.fake.connects, 1, 'no runner polls while the reset is not proven durable')
+
+  // Recovery completes the swap: the reset write re-runs, its flush lands,
+  // and only then do the markers leave memory and disk together.
+  await s.rt.imEndpoint('im-retry', { id: conn.id })
+  s.fake.check = realCheck
+  await until(() => s.fake.connects >= 2)
+  assert.equal(one.pendingCursorReset, undefined, 'the marker drops only behind the durable reset')
+  assert.equal(one.pendingAccountSwap, undefined)
+  const after = JSON.parse(readFileSync(join(s.home, 'state.json'), 'utf8')).im.connections[conn.id]
+  assert.equal(after.pendingCursorReset, undefined, 'the durable completion is on disk')
+  assert.equal(JSON.parse(readFileSync(join(s.home, 'im', `${conn.id}.json`), 'utf8')).runtime?.offset, undefined)
 })

@@ -97,25 +97,33 @@ const DIR_SYNC_UNSUPPORTED = new Set(['EINVAL', 'EISDIR', 'ENOTSUP', 'EOPNOTSUPP
  * `EISDIR`/`EPERM`/`EACCES`), so `syncDir` returns early as a no-op and
  * durability on Windows is limited to file-data flushes (`writeFileFlushed`,
  * `writeFileFlushedSync`, `syncFile`).
+ *
+ * Returns `true` when a directory fsync actually ran, `false` when the flush
+ * could not even be attempted (Windows, or a filesystem that genuinely cannot
+ * fsync directories) — a documented platform no-op, never a failure. Real
+ * errors still throw, so a caller that needs a durability barrier can tell
+ * "proven flushed" apart from both "not provable on this platform" and
+ * "attempted and failed".
  */
 export async function syncDir(dirPath) {
   assertFilePath(dirPath, 'syncDir')
-  if (process.platform === 'win32') return
+  if (process.platform === 'win32') return false
   let fh
   try {
     fh = await open(dirPath, 'r')
   } catch (error) {
-    if (DIR_SYNC_UNSUPPORTED.has(error?.code)) return
+    if (DIR_SYNC_UNSUPPORTED.has(error?.code)) return false
     throw error
   }
   try {
     await fh.sync()
   } catch (error) {
-    if (DIR_SYNC_UNSUPPORTED.has(error?.code)) return
+    if (DIR_SYNC_UNSUPPORTED.has(error?.code)) return false
     throw error
   } finally {
     await fh.close().catch(() => {})
   }
+  return true
 }
 
 /**
@@ -126,26 +134,28 @@ export async function syncDir(dirPath) {
  * accept the owed flush) and `EBADF` (invalid descriptor, a caller bug) included —
  * while platforms that cannot fsync a directory (`EINVAL`, `EISDIR`, `ENOTSUP`,
  * `EOPNOTSUPP`, `ENOSYS`) degrade to the file-data flush alone. No-op on Windows,
- * exactly like `syncDir`.
+ * exactly like `syncDir`. Returns `true` when a directory fsync actually ran,
+ * `false` for the documented platform no-op; real errors still throw.
  */
 export function syncDirSync(dirPath) {
   assertFilePath(dirPath, 'syncDirSync')
-  if (process.platform === 'win32') return
+  if (process.platform === 'win32') return false
   let fd
   try {
     fd = openSync(dirPath, 'r')
   } catch (error) {
-    if (DIR_SYNC_UNSUPPORTED.has(error?.code)) return
+    if (DIR_SYNC_UNSUPPORTED.has(error?.code)) return false
     throw error
   }
   try {
     fsyncSync(fd)
   } catch (error) {
-    if (DIR_SYNC_UNSUPPORTED.has(error?.code)) return
+    if (DIR_SYNC_UNSUPPORTED.has(error?.code)) return false
     throw error
   } finally {
     if (fd !== undefined) try { closeSync(fd) } catch {}
   }
+  return true
 }
 
 // On Windows a file cannot be replaced while another program has it open: another DSH

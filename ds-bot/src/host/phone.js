@@ -4,8 +4,9 @@
 //
 // phone.json keeps this computer's identity key, its Server token and the paired phones.
 // Only the dsh that owns the team runs the link: two would push each other off the Server.
+import { randomBytes } from 'node:crypto'
 import { lookup as dnsLookup } from 'node:dns/promises'
-import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { hostname } from 'node:os'
@@ -552,20 +553,34 @@ export function install(rt, {
     registry = new DeviceRegistry(data.devices, (devices) => { data.devices = devices; write() })
     return data
   }
+  // Revocations whose disk write failed stay owed: the device is already out of
+  // the in-memory registry (and its tunnel is dropped) but the pre-failure
+  // phone.json still carries it, so a restart would re-pair it. The endpoint
+  // can retry the persistence of exactly these ids, and any successful write —
+  // of any change — persists the same memory state and clears the debt.
+  const unpersistedRevocations = new Set()
   const write = () => {
     mkdirSync(rt.home, { recursive: true })
-    const temp = `${path}.${process.pid}.tmp`
+    // Unique random suffix: a leftover temp from a dead process is never
+    // truncated/reused, so the 0600 create-mode always applies to a freshly
+    // created file.
+    const temp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
     try {
       // Flushed before the rename publishes it: after a crash or power loss, a
       // renamed phone.json whose bytes never reached the disk can come back empty,
       // and an empty file reads as an unconfigured link that silently forgets every
       // paired phone (#2238).
       writeFileFlushedSync(temp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 })
+      chmodSync(temp, 0o600)
       replaceFileSync(temp, path)
     } catch (error) {
       try { rmSync(temp, { force: true }) } catch {}
       throw error
     }
+    // The rename published this memory state atomically — devices added or
+    // removed since their own failed writes are now exactly what the disk
+    // carries, so every owed revocation persistence is settled by this write.
+    unpersistedRevocations.clear()
     // The rename is already published, so a directory-fsync failure can never
     // un-publish it: it only means the new pairing/revocation may reappear or
     // vanish after a power loss before the next write flushes the directory.
@@ -1321,6 +1336,26 @@ export function install(rt, {
         } catch (error) {
           diskError = error
           removed = true
+          // The memory revocation must not become unreachable: without this
+          // record a retry would report "not paired" and never write again,
+          // while the pre-failure phone.json on disk would re-pair the device
+          // on the next start. The id stays owed until any write publishes
+          // the memory state that no longer carries it.
+          unpersistedRevocations.add(id)
+        }
+        if (!removed && unpersistedRevocations.has(id)) {
+          // Retry of a revocation whose first write failed: the device is
+          // already out of memory and disconnects stay revoked, only the disk
+          // persistence is owed. A successful write settles the debt (and any
+          // successful write of an unrelated change does too, since every
+          // write serializes the same memory state).
+          try {
+            write()
+            removed = true
+          } catch (error) {
+            diskError = error
+            removed = true
+          }
         }
         if (!removed) throw invalid('This phone is not paired')
         // Revocation is a security operation: a failing fsync, rename or directory
