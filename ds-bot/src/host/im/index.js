@@ -2821,6 +2821,11 @@ export function install(rt) {
   // directory fsync failed. Polling stays parked until a retry proves state.json
   // durable through `requireDurable: true`.
   const pendingDurableStateSwaps = new Set()
+  // Connections whose durable swap/recovery save already failed and must wait
+  // for an explicit retry (`im-retry`, `im-update`) or the periodic backoff
+  // interval — passive `onSaved` triggers must never tight-loop rewriting state.json.
+  const recoveryAwaitingRetry = new Set()
+  let recoverySavesInFlight = 0
   const swapErrorReported = new Set()
 
   // The cursor clear that finishes a committed account swap. The clear is one
@@ -2909,6 +2914,7 @@ export function install(rt) {
         return false
       }
       let recoveryCommitted = false
+      recoverySavesInFlight += 1
       try {
         await rt.save({
           required: true,
@@ -2939,10 +2945,14 @@ export function install(rt) {
         }
       } catch (error) {
         if (error?.published === true) pendingDurableStateSwaps.add(conn.id)
+        recoveryAwaitingRetry.add(conn.id)
         fenceSwap(conn, `the interrupted account swap's completion could not be proven durable: ${String(error?.cause?.message ?? error?.message ?? error).slice(0, 160)}`)
         return false
+      } finally {
+        recoverySavesInFlight -= 1
       }
       pendingDurableStateSwaps.delete(conn.id)
+      recoveryAwaitingRetry.delete(conn.id)
       fencedSwaps.delete(conn.id)
       swapErrorReported.delete(conn.id)
       return true
@@ -2956,13 +2966,18 @@ export function install(rt) {
       return false
     }
     if (pendingDurableStateSwaps.has(conn.id)) {
+      recoverySavesInFlight += 1
       try {
         await rt.save({ required: true, syncRename: true, requireDurable: true })
       } catch (error) {
+        recoveryAwaitingRetry.add(conn.id)
         fenceSwap(conn, `the account swap completion could not be proven durable: ${String(error?.cause?.message ?? error?.message ?? error).slice(0, 160)}`)
         return false
+      } finally {
+        recoverySavesInFlight -= 1
       }
       pendingDurableStateSwaps.delete(conn.id)
+      recoveryAwaitingRetry.delete(conn.id)
       fencedSwaps.delete(conn.id)
       swapErrorReported.delete(conn.id)
       return true
@@ -3154,16 +3169,19 @@ export function install(rt) {
   // fire while a sync is still starting an adapter, and they must see its
   // reserved slots rather than start a second adapter.
   let syncing = Promise.resolve()
-  const sync = () => {
+  const sync = ({ retryRecovery = false } = {}) => {
     if (stopped) return Promise.resolve()
     const run = syncing.then(async () => {
       if (stopped) return
+      if (retryRecovery === true) recoveryAwaitingRetry.clear()
       const conns = connections()
       for (const conn of Object.values(conns)) {
         const wants = stopped !== true && !removingConnections.has(conn.id) && !swappingConnections.has(conn.id) && adapters[conn.platform] !== undefined && conn.enabled !== false
           && rt.readOnly() === undefined && hasSecrets(conn)
-        if (wants && !runners.has(conn.id)) await start(conn)
-        else if (!wants && runners.has(conn.id)) await stop(conn.id)
+        if (wants && !runners.has(conn.id)) {
+          if (!retryRecovery && recoveryAwaitingRetry.has(conn.id)) continue
+          await start(conn)
+        } else if (!wants && runners.has(conn.id)) await stop(conn.id)
       }
       for (const id of [...runners.keys()]) if (conns[id] === undefined) await stop(id)
       for (const id of [...statuses.keys()]) if (conns[id] === undefined) { statuses.delete(id); sendStatuses.delete(id) }
@@ -3299,23 +3317,41 @@ export function install(rt) {
     let swapCompletedDurably = false
     if (body.fields !== undefined) {
       const fields = cleanFields(platform, body.fields, conn.settings)
-      const env = await envFor(conn)
-      const check = { ...fields }
-      for (const field of platform.fields) {
-        if (field.secret && check[field.key] === undefined) check[field.key] = rt.secretValue(conn.secrets[field.key])
-      }
-      // The bot account behind the credentials can change without the
-      // connection id changing (a pasted token for a different Telegram bot):
-      // the persisted update offset of the OLD account must never ack the new
-      // account's backlog, or the new bot's first messages are confirmed
-      // without ever being delivered.
-      const secretSwapped = platform.fields.some(field => field.secret
-        && typeof fields[field.key] === 'string'
-        && fields[field.key] !== rt.secretValue(conn.secrets[field.key]))
-      const previousAccountId = conn.account?.id
-      const { account } = await checkAccount(platform, check, env)
-      const accountSwapped = previousAccountId !== undefined && account?.id !== undefined && account.id !== previousAccountId
-      if (secretSwapped || accountSwapped) {
+      // Any unmatched `pendingAccountSwap` — whether alone or alongside an older
+      // `pendingCursorReset` — means a prior swap crashed inside its credential
+      // window, so stored secrets cannot be trusted as a coherent set. Before
+      // branching into swap or same-account update, require EVERY secret field
+      // of the platform to be re-provided before touching credentials or lifting
+      // the fence; non-secret-only edits keep the fence and markers intact.
+      const hasUnverifiableCredentialWindow = conn.pendingAccountSwap !== undefined
+        && !(conn.pendingCursorReset === true && swapMarkerMatches(conn, conn.pendingAccountSwap))
+      const allSecretsProvided = platform.fields.filter(f => f.secret).every(f => fields[f.key] !== undefined)
+      const anySecretProvided = platform.fields.some(f => f.secret && fields[f.key] !== undefined)
+      if (hasUnverifiableCredentialWindow && !allSecretsProvided) {
+        if (anySecretProvided) {
+          throw new Error('an interrupted account swap left the credentials in an unverifiable state; re-enter all credentials in Settings → IM')
+        }
+        for (const field of platform.fields) {
+          if (!field.secret && fields[field.key] !== undefined) conn.settings[field.key] = fields[field.key]
+        }
+      } else {
+        const env = await envFor(conn)
+        const check = { ...fields }
+        for (const field of platform.fields) {
+          if (field.secret && check[field.key] === undefined) check[field.key] = rt.secretValue(conn.secrets[field.key])
+        }
+        // The bot account behind the credentials can change without the
+        // connection id changing (a pasted token for a different Telegram bot):
+        // the persisted update offset of the OLD account must never ack the new
+        // account's backlog, or the new bot's first messages are confirmed
+        // without ever being delivered.
+        const secretSwapped = platform.fields.some(field => field.secret
+          && typeof fields[field.key] === 'string'
+          && fields[field.key] !== rt.secretValue(conn.secrets[field.key]))
+        const previousAccountId = conn.account?.id
+        const { account } = await checkAccount(platform, check, env)
+        const accountSwapped = previousAccountId !== undefined && account?.id !== undefined && account.id !== previousAccountId
+        if (secretSwapped || accountSwapped) {
         // NOTHING may mutate before the old runner is dead and the reset is
         // durable. While secrets/conn.account are being updated, a callback
         // of the old runner reading the fresh connection object would key its
@@ -3451,6 +3487,7 @@ export function install(rt) {
                   // polling parked until a retry proves durability instead of
                   // diverging memory back to the rolled-back intent.
                   pendingDurableStateSwaps.add(conn.id)
+                  recoveryAwaitingRetry.add(conn.id)
                   fenceSwap(conn, `the rolled-back account swap could not be proven durable: ${String(error?.cause?.message ?? error?.message ?? error).slice(0, 160)}`)
                   return
                 }
@@ -3626,6 +3663,7 @@ export function install(rt) {
               // NEVER roll back credentials (which would mix the committed new
               // account with old credentials). Keep polling fenced until a retry
               // completes the cursor reset and proves state.json durable.
+              recoveryAwaitingRetry.add(conn.id)
               fenceSwap(conn, `the account swap committed on disk but could not be proven durable (${String(error?.cause?.message ?? error?.message ?? error).slice(0, 160)}); polling stays parked until a retry confirms it`)
               throw error
             }
@@ -3688,6 +3726,7 @@ export function install(rt) {
             swapCompletedDurably = true
           } catch (error) {
             if (error?.published === true) pendingDurableStateSwaps.add(conn.id)
+            recoveryAwaitingRetry.add(conn.id)
             fenceSwap(conn, `the account swap completion could not be proven durable (${String(error?.cause?.message ?? error?.message ?? error).slice(0, 160)}); polling stays parked until a retry confirms it`)
             throw error
           }
@@ -3696,95 +3735,84 @@ export function install(rt) {
         }
       } else if (fencedSwaps.has(conn.id) || pendingDurableStateSwaps.has(conn.id) || conn.pendingCursorReset === true || conn.pendingAccountSwap !== undefined) {
         // Re-verifying the same credentials while fenced or awaiting durable
-        // completion: keep the swap durability contract strict before lifting
-        // any fence. A credential-window fence (`pendingAccountSwap` without
-        // `pendingCursorReset`) only lifts when every secret field was
-        // actually re-provided so a non-secret-only update can never un-fence
-        // unverifiable credentials.
-        const credentialWindowFenced = conn.pendingAccountSwap !== undefined
-          && conn.pendingCursorReset !== true
-          && !swapMarkerMatches(conn, conn.pendingAccountSwap)
-        const allSecretsProvided = platform.fields.filter(f => f.secret).every(f => fields[f.key] !== undefined)
-        if (!credentialWindowFenced || allSecretsProvided) {
-          swappingConnections.add(conn.id)
-          try {
-            await saveSecrets(conn, platform, fields, { durable: true })
-            if (conn.pendingCursorReset === true) await clearSwapCursor(conn.id)
-            let fencedCommit = false
-            const applyFencedFields = () => {
-              const hadAccount = Object.hasOwn(conn, 'account')
-              const prevAccount = conn.account
-              const hadReset = Object.hasOwn(conn, 'pendingCursorReset')
-              const prevReset = conn.pendingCursorReset
-              const hadIntent = Object.hasOwn(conn, 'pendingAccountSwap')
-              const prevIntent = conn.pendingAccountSwap
-              const hadBotId = Object.hasOwn(conn, 'botId')
-              const prevBotId = conn.botId
-              const hadPastBotIds = Object.hasOwn(conn, 'pastBotIds')
-              const prevPastBotIds = Array.isArray(conn.pastBotIds) ? [...conn.pastBotIds] : conn.pastBotIds
-              const hadEnabled = Object.hasOwn(conn, 'enabled')
-              const prevEnabled = conn.enabled
-              const prevSettings = []
-              for (const field of platform.fields) {
-                if (!field.secret && fields[field.key] !== undefined) {
-                  prevSettings.push({ key: field.key, had: Object.hasOwn(conn.settings, field.key), value: conn.settings[field.key] })
-                }
+        // completion (all secrets already verified present when in an
+        // unverifiable credential window): keep the swap durability contract
+        // strict before lifting any fence.
+        swappingConnections.add(conn.id)
+        try {
+          await saveSecrets(conn, platform, fields, { durable: true })
+          if (conn.pendingCursorReset === true) await clearSwapCursor(conn.id)
+          let fencedCommit = false
+          const applyFencedFields = () => {
+            const hadAccount = Object.hasOwn(conn, 'account')
+            const prevAccount = conn.account
+            const hadReset = Object.hasOwn(conn, 'pendingCursorReset')
+            const prevReset = conn.pendingCursorReset
+            const hadIntent = Object.hasOwn(conn, 'pendingAccountSwap')
+            const prevIntent = conn.pendingAccountSwap
+            const hadBotId = Object.hasOwn(conn, 'botId')
+            const prevBotId = conn.botId
+            const hadPastBotIds = Object.hasOwn(conn, 'pastBotIds')
+            const prevPastBotIds = Array.isArray(conn.pastBotIds) ? [...conn.pastBotIds] : conn.pastBotIds
+            const hadEnabled = Object.hasOwn(conn, 'enabled')
+            const prevEnabled = conn.enabled
+            const prevSettings = []
+            for (const field of platform.fields) {
+              if (!field.secret && fields[field.key] !== undefined) {
+                prevSettings.push({ key: field.key, had: Object.hasOwn(conn.settings, field.key), value: conn.settings[field.key] })
               }
-              conn.account = account
-              delete conn.pendingCursorReset
-              delete conn.pendingAccountSwap
-              for (const field of platform.fields) {
-                if (!field.secret && fields[field.key] !== undefined) conn.settings[field.key] = fields[field.key]
+            }
+            conn.account = account
+            delete conn.pendingCursorReset
+            delete conn.pendingAccountSwap
+            for (const field of platform.fields) {
+              if (!field.secret && fields[field.key] !== undefined) conn.settings[field.key] = fields[field.key]
+            }
+            mutationsStaged = false
+            applyStagedMutations()
+            return () => {
+              if (hadAccount) conn.account = prevAccount
+              else delete conn.account
+              if (hadReset) conn.pendingCursorReset = prevReset
+              else delete conn.pendingCursorReset
+              if (hadIntent) conn.pendingAccountSwap = prevIntent
+              else delete conn.pendingAccountSwap
+              if (hadBotId) conn.botId = prevBotId
+              else delete conn.botId
+              if (hadPastBotIds) conn.pastBotIds = prevPastBotIds
+              else delete conn.pastBotIds
+              if (hadEnabled) conn.enabled = prevEnabled
+              else delete conn.enabled
+              for (const item of prevSettings) {
+                if (item.had) conn.settings[item.key] = item.value
+                else delete conn.settings[item.key]
               }
               mutationsStaged = false
-              applyStagedMutations()
-              return () => {
-                if (hadAccount) conn.account = prevAccount
-                else delete conn.account
-                if (hadReset) conn.pendingCursorReset = prevReset
-                else delete conn.pendingCursorReset
-                if (hadIntent) conn.pendingAccountSwap = prevIntent
-                else delete conn.pendingAccountSwap
-                if (hadBotId) conn.botId = prevBotId
-                else delete conn.botId
-                if (hadPastBotIds) conn.pastBotIds = prevPastBotIds
-                else delete conn.pastBotIds
-                if (hadEnabled) conn.enabled = prevEnabled
-                else delete conn.enabled
-                for (const item of prevSettings) {
-                  if (item.had) conn.settings[item.key] = item.value
-                  else delete conn.settings[item.key]
-                }
-                mutationsStaged = false
-              }
             }
-            try {
-              await rt.save({
-                required: true,
-                stage: () => applyFencedFields(),
-                commit: () => {
-                  fencedCommit = true
-                  applyFencedFields()
-                },
-                syncRename: true,
-                requireDurable: true,
-              })
-              if (!fencedCommit) {
-                throw new Error('fenced account update did not execute its transaction commit')
-              }
-              swapCompletedDurably = true
-            } catch (error) {
-              if (error?.published === true) pendingDurableStateSwaps.add(conn.id)
-              fenceSwap(conn, `the account update could not be proven durable (${String(error?.cause?.message ?? error?.message ?? error).slice(0, 160)}); polling stays parked until a retry confirms it`)
-              throw error
+          }
+          try {
+            await rt.save({
+              required: true,
+              stage: () => applyFencedFields(),
+              commit: () => {
+                fencedCommit = true
+                applyFencedFields()
+              },
+              syncRename: true,
+              requireDurable: true,
+            })
+            if (!fencedCommit) {
+              throw new Error('fenced account update did not execute its transaction commit')
             }
-          } finally {
-            swappingConnections.delete(conn.id)
+            swapCompletedDurably = true
+          } catch (error) {
+            if (error?.published === true) pendingDurableStateSwaps.add(conn.id)
+            recoveryAwaitingRetry.add(conn.id)
+            fenceSwap(conn, `the account update could not be proven durable (${String(error?.cause?.message ?? error?.message ?? error).slice(0, 160)}); polling stays parked until a retry confirms it`)
+            throw error
           }
-        } else {
-          for (const field of platform.fields) {
-            if (!field.secret && fields[field.key] !== undefined) conn.settings[field.key] = fields[field.key]
-          }
+        } finally {
+          swappingConnections.delete(conn.id)
         }
       } else {
         conn.account = account
@@ -3793,11 +3821,13 @@ export function install(rt) {
           if (!field.secret && fields[field.key] !== undefined) conn.settings[field.key] = fields[field.key]
         }
       }
+      }
     }
     if (swapCompletedDurably) {
       // Every durability barrier of the swap (or fenced recovery) succeeded:
       // lift the fence so sync() may resume polling safely.
       pendingDurableStateSwaps.delete(conn.id)
+      recoveryAwaitingRetry.delete(conn.id)
       fencedSwaps.delete(conn.id)
       swapErrorReported.delete(conn.id)
     } else {
@@ -3831,6 +3861,7 @@ export function install(rt) {
     failedSends.delete(id)
     sendStatuses.delete(id)
     pendingDurableStateSwaps.delete(id)
+    recoveryAwaitingRetry.delete(id)
     fencedSwaps.delete(id)
     swapErrorReported.delete(id)
     for (const entry of pendingSends.get(id)?.values() ?? []) entry.resolve()
@@ -3909,6 +3940,7 @@ export function install(rt) {
       // deadlock with `im-update`.
       const id = String(body.id ?? '')
       const updated = await serializedConnectionOp(id, () => updateConnection(body))
+      recoveryAwaitingRetry.delete(id)
       await sync()
       return viewOf(connections()[id] ?? updated)
     },
@@ -4036,6 +4068,7 @@ export function install(rt) {
       if (conn === undefined) throw new Error('No such IM bot')
       if (statuses.get(conn.id)?.state !== 'ready') {
         if (runners.has(conn.id)) await stop(conn.id)
+        recoveryAwaitingRetry.delete(conn.id)
         await sync()
       }
       if (!runners.has(conn.id)) return true
@@ -4631,7 +4664,7 @@ export function install(rt) {
     }
     recordWithheldQuestions()
     void trackOutbound(diffCards().then(settleGone).catch(() => {}))
-    void trackOutbound(sync().catch(() => {}))
+    if (recoverySavesInFlight === 0) void trackOutbound(sync().catch(() => {}))
   })
 
   const drainOutboundBounded = async (ms = DISPOSE_DRAIN_MS) => {
@@ -4652,7 +4685,7 @@ export function install(rt) {
   let interval
   ctx.effect(() => {
     interval = setInterval(() => {
-      void trackOutbound(rt.refresh().then(() => sync()).catch(() => {}))
+      void trackOutbound(rt.refresh().then(() => sync({ retryRecovery: true })).catch(() => {}))
     }, RECONCILE_MS)
     interval.unref?.()
     void trackOutbound(rt.load().then(() => sync()).catch(() => {}))

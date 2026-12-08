@@ -5054,22 +5054,25 @@ test('host R7 P1: Phase 4 completion directory-fsync failure parks polling until
   const probe = cleanup.dir('dsb-imdur-probe-')
   const spy = await spyFs(cleanup, probe)
 
-  // Fail every directory fsync of s.home AFTER clearSwapCursor's runtime file
-  // rename (`im/<id>.json`) — i.e., Phase 4's completion save.
+  // Fail directory fsync of s.home ONLY for state.json publishes AFTER
+  // clearSwapCursor's runtime file rename (`im/<id>.json`) — i.e. Phase 4's
+  // completion save and subsequent state.json retries, while letting
+  // secrets.json writes pass so an im-update retry reaches the state.json
+  // transactional durability barrier itself (R8 P2).
   const isRename = (e, suffix) => (e.op === 'rename' || e.op === 'renameSync') && typeof e.dst === 'string' && e.dst.endsWith(suffix)
-  let failPhase4DirSync = false
+  let failPhase4StateDirSync = false
   let failCount = 0
   spy.setOnDirSync(async (path) => {
     if (path !== s.home) return
-    if (!failPhase4DirSync) {
+    const lastRename = spy.events.findLast(e => e.op === 'rename' || e.op === 'renameSync')
+    if (!failPhase4StateDirSync) {
       const runtimeResetIdx = spy.events.findLastIndex(e => isRename(e, `${conn.id}.json`))
       const secretsIdx = spy.events.findLastIndex(e => isRename(e, 'secrets.json'))
-      if (secretsIdx !== -1 && runtimeResetIdx > secretsIdx) {
-        const stateAfterReset = spy.events.slice(runtimeResetIdx).some(e => isRename(e, 'state.json'))
-        if (stateAfterReset) failPhase4DirSync = true
+      if (secretsIdx !== -1 && runtimeResetIdx > secretsIdx && lastRename !== undefined && isRename(lastRename, 'state.json')) {
+        failPhase4StateDirSync = true
       }
     }
-    if (failPhase4DirSync) {
+    if (failPhase4StateDirSync && lastRename !== undefined && isRename(lastRename, 'state.json')) {
       failCount += 1
       throw EIO()
     }
@@ -5089,21 +5092,94 @@ test('host R7 P1: Phase 4 completion directory-fsync failure parks polling until
   assert.equal(one.pendingAccountSwap, undefined, 'Phase 4 commit() already cleared pendingAccountSwap in memory')
   assert.equal(s.fake.connects, 1, 'polling must stay parked while Phase 4 completion durability is unproven')
 
-  // While EIO persists, neither im-retry nor re-submitting im-update may start polling.
+  // R8 P1-1: while EIO persists, an explicit im-retry attempts state.json
+  // durability ONCE and must NOT trigger an infinite onSaved -> sync() rewrite loop.
+  const countBeforeRetry = failCount
   await s.rt.imEndpoint('im-retry', { id: conn.id })
+  await new Promise(resolve => setTimeout(resolve, 120))
+  assert.equal(failCount - countBeforeRetry, 1, 'persistent EIO must attempt recovery once per explicit retry, never tight-loop via onSaved')
   assert.equal(s.fake.connects, 1, 'im-retry must keep polling parked while EIO persists')
+
+  // R8 P2: retrying im-update while secrets.json passes and state.json fails
+  // must reach the state.json transactional barrier (published:true) and keep
+  // polling parked.
   await assert.rejects(
     s.rt.imEndpoint('im-update', { id: conn.id, fields: { token: 'tok-other' } }),
-    error => error?.code === 'EDURABILITY',
-    'retrying im-update while EIO persists must still reject',
+    error => error?.code === 'EDURABILITY' && error?.published === true,
+    'retrying im-update while state.json dir fsync fails must reject with published:true from the state barrier',
   )
   assert.equal(s.fake.connects, 1, 'failed im-update retry must not lift the durability fence')
 
   // Once EIO clears, im-retry proves state.json durable and resumes polling.
-  failPhase4DirSync = false
+  failPhase4StateDirSync = false
   spy.setOnDirSync(null)
   await s.rt.imEndpoint('im-retry', { id: conn.id })
   s.fake.check = realCheck
   const reconnected = await until(() => s.fake.connects >= 2)
   assert.ok(reconnected, 'polling resumes cleanly once Phase 4 durability is proven on retry')
+})
+
+// R8 P1-2: on a multi-secret platform (Slack: botToken + appToken), an unmatched
+// `pendingAccountSwap` — whether alone OR paired with an older `pendingCursorReset` —
+// must NOT be unfenced by updating only a subset of secrets (even if that subset
+// changes botToken and would otherwise enter the swap branch). Non-secret-only
+// updates keep the fence and markers intact; only re-providing ALL secrets unlocks it.
+test('host R8 P1-2: multi-secret credential window blocks partial-secret unlock with or without pendingCursorReset', async (t) => {
+  const realSlack = adapters.slack
+  const fakeSlack = fakeAdapter()
+  fakeSlack.check = async (fields) => ({ account: { id: fields?.botToken === 'xoxb-new' ? 'slack2' : 'slack1', name: '@slackbot' } })
+  adapters.slack = fakeSlack
+  t.after(() => { adapters.slack = realSlack })
+
+  const s = await start()
+  t.after(s.stop)
+  const added = await s.rt.imEndpoint('im-add', {
+    platform: 'slack',
+    botId: 'a',
+    fields: { botToken: 'xoxb-old', appToken: 'xapp-old' },
+  })
+  const conn = s.rt.state.im.connections[added.id]
+  await until(() => fakeSlack.connects >= 1)
+
+  for (const withOlderReset of [false, true]) {
+    // Stop and park the connection with an unmatched credential-window intent
+    // (either standalone or foreign alongside an older pendingCursorReset).
+    await s.rt.imEndpoint('im-update', { id: conn.id, enabled: false })
+    const connectsBefore = fakeSlack.connects
+    conn.pendingAccountSwap = { account: 'slack-foreign', accountEpoch: (conn.accountEpoch ?? 0) + 1, at: Date.now() }
+    if (withOlderReset) conn.pendingCursorReset = true
+    else delete conn.pendingCursorReset
+    conn.enabled = true
+    await s.rt.save({ required: true })
+    await s.rt.imEndpoint('im-retry', { id: conn.id })
+    assert.equal(fakeSlack.connects, connectsBefore, `unmatched intent (reset=${withOlderReset}) must fence polling`)
+
+    // Partial secret update (changing botToken while omitting appToken) must
+    // reject BEFORE entering the swap branch and leave fence/markers intact.
+    await assert.rejects(
+      s.rt.imEndpoint('im-update', { id: conn.id, fields: { botToken: 'xoxb-new' } }),
+      /re-enter all credentials/,
+      `partial secret change (reset=${withOlderReset}) must reject instead of unfencing`,
+    )
+    assert.equal(conn.pendingAccountSwap?.account, 'slack-foreign', 'unmatched intent stays intact after partial secret rejection')
+    assert.equal(conn.pendingCursorReset, withOlderReset ? true : undefined, 'pendingCursorReset stays intact after partial secret rejection')
+    assert.equal(s.rt.secretValue(conn.secrets.botToken), 'xoxb-old', 'rejected partial update must not overwrite botToken')
+    assert.equal(fakeSlack.connects, connectsBefore, 'polling remains parked after rejected partial update')
+
+    // Non-secret-only update succeeds while preserving the fence and markers.
+    await s.rt.imEndpoint('im-update', { id: conn.id, fields: {} })
+    assert.equal(conn.pendingAccountSwap?.account, 'slack-foreign', 'non-secret update keeps unmatched intent')
+    assert.equal(conn.pendingCursorReset, withOlderReset ? true : undefined, 'non-secret update keeps pendingCursorReset')
+    assert.equal(fakeSlack.connects, connectsBefore, 'non-secret update keeps polling parked')
+
+    // Re-entering ALL secrets (both botToken and appToken) cleanly resolves
+    // the credential window and resumes polling.
+    const nextBot = withOlderReset ? 'xoxb-new' : 'xoxb-old'
+    const nextApp = withOlderReset ? 'xapp-new' : 'xapp-old'
+    await s.rt.imEndpoint('im-update', { id: conn.id, fields: { botToken: nextBot, appToken: nextApp } })
+    assert.equal(conn.pendingAccountSwap, undefined, `full re-entry (reset=${withOlderReset}) clears pendingAccountSwap`)
+    assert.equal(conn.pendingCursorReset, undefined, `full re-entry (reset=${withOlderReset}) clears pendingCursorReset`)
+    const resumed = await until(() => fakeSlack.connects >= connectsBefore + 1)
+    assert.ok(resumed, `polling resumes once all secrets are re-entered (reset=${withOlderReset})`)
+  }
 })
