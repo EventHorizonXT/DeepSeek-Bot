@@ -300,6 +300,7 @@ export function install(rt) {
   // second write's mkdir creates nothing new and the candidate chain shrinks
   // to rt.home alone.
   const pendingSyncDirs = new Set()
+  const createdChainDirs = new Set()
   let ancestorChainSeeded = false
   const OS_ANCESTOR_BOUNDARY_CODES = new Set(['EACCES', 'EPERM', 'EROFS'])
   const resultPath = name => join(resultsDir, name)
@@ -344,6 +345,7 @@ export function install(rt) {
       for (let dir = rt.home; ;) {
         syncedDirs.delete(dir)
         pendingSyncDirs.add(dir)
+        createdChainDirs.add(dir)
         if (dir === deepestExisting) break
         const parent = dirname(dir)
         if (parent === dir) break
@@ -372,6 +374,7 @@ export function install(rt) {
       for (let dir = rt.home; ;) {
         syncedDirs.delete(dir)
         pendingSyncDirs.add(dir)
+        createdChainDirs.add(dir)
         if (dir === stop) break
         const parent = dirname(dir)
         if (parent === dir) break
@@ -401,13 +404,16 @@ export function install(rt) {
         // the warning instead of pretending it away.
         if (proven === true || process.platform === 'win32') {
           pendingSyncDirs.delete(dir)
+          createdChainDirs.delete(dir)
           syncedDirs.add(dir)
         }
       } catch (error) {
-        if (dir !== rt.home && OS_ANCESTOR_BOUNDARY_CODES.has(error?.code)) {
-          // Read-only or OS-owned system directory above rt.home (e.g. container
-          // mountpoint): treat as non-actionable boundary rather than endlessly
-          // warning on every write. Real I/O failures (like EIO) still warn & retry.
+        if (dir !== rt.home && !createdChainDirs.has(dir) && OS_ANCESTOR_BOUNDARY_CODES.has(error?.code)) {
+          // Untouched, pre-existing OS-owned system ancestor above rt.home (e.g.
+          // a locked container mountpoint) that did NOT participate in directory
+          // creation: treat as non-actionable boundary rather than warning on
+          // every write. Any directory involved in mkdir (createdChainDirs) or
+          // rt.home itself always warns and stays owed for retry on recovery.
           pendingSyncDirs.delete(dir)
           syncedDirs.add(dir)
           continue

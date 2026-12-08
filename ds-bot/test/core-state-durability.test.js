@@ -37,7 +37,7 @@
 // flushed file bytes, atomic renames, revocations, cleanup — are asserted
 // unconditionally.
 import assert from 'node:assert/strict'
-import fs, { mkdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { apply } from '../index.js'
@@ -1129,7 +1129,9 @@ test('handoffs.js: host restart after intermediate ancestor fsync failure re-pro
 
 // R4 P1 regression (b): partial recursive mkdirSync that creates outer/mid and
 // then throws before home/handoff-results must still flush outer (the parent of
-// the partially-created mid) when a same-host retry succeeds.
+// the partially-created mid) when a same-host retry succeeds — even AFTER the
+// host already warmed up and proved outer earlier (so cold-start ancestor seeding
+// cannot mask a missing pre-mkdir deepestExisting record).
 test('handoffs.js: partial recursive mkdirSync failure still flushes parent of partially-created dirs on retry', { skip: skipOnWindows }, async (t) => {
   const cleanup = createCleanup(t)
   const probe = cleanup.dir('ds-bot-csd-probe-')
@@ -1145,6 +1147,12 @@ test('handoffs.js: partial recursive mkdirSync failure still flushes parent of p
   installHandoffs(rt)
   cleanup.dispose(async () => { await ctx.dispose() })
   const body = `result-body-${'r'.repeat(TEXT_KEPT + 128)}`
+
+  // Warm write #0: proves the initial ancestor chain (including outer) so
+  // ancestorChainSeeded is already true and outer is already in syncedDirs.
+  assert.equal(rt.keepResultFile('w-partial-0', body), 'w-partial-0.txt')
+  rmSync(mid, { recursive: true, force: true })
+  spy.clear()
 
   // Attempt #1: mkdirSync partially creates outer/mid, then fails before home/handoff-results.
   let failPartial = true
@@ -1168,6 +1176,50 @@ test('handoffs.js: partial recursive mkdirSync failure still flushes parent of p
   assert.ok(fsynced.includes(mid), 'retry must flush partially-created mid')
   assert.ok(fsynced.includes(home), 'retry must flush rt.home')
   assert.ok(fsynced.includes(resultsDir), 'retry must flush handoff-results itself')
+})
+
+// R5 P1 regression: a created-chain parent directory that allows mkdir (0o300)
+// but refuses read-only open for fsync (real OS EACCES) must warn and stay owed
+// (NEVER be silently marked as synced as an OS boundary), so restoring its
+// permissions causes the next write to retry and fsync it.
+test('handoffs.js: EACCES on a created-chain parent directory warns and retries once permissions recover', { skip: skipOnWindows || process.getuid?.() === 0 }, async (t) => {
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('ds-bot-csd-probe-')
+  const spy = await spyFs(cleanup, probe)
+  const outer = cleanup.dir('ds-bot-csd-eacces-')
+  const mid = join(outer, 'mid')
+  const home = join(mid, 'home')
+  mkdirSync(mid, { mode: 0o755 })
+  chmodSync(mid, 0o300)
+  cleanup.dispose(() => {
+    try { chmodSync(mid, 0o755) } catch {}
+  })
+  const warnings = []
+  const ctx = fakeContext()
+  ctx.logger = { warn: (...args) => warnings.push(args), info() {} }
+  const rt = { ctx, home, state: { bots: {}, rooms: {} }, readOnly: () => undefined, warn: (...args) => warnings.push(args) }
+  installHandoffs(rt)
+  cleanup.dispose(async () => { await ctx.dispose() })
+  const body = `result-body-${'r'.repeat(TEXT_KEPT + 128)}`
+  spy.clear()
+
+  // Write #1: mkdir creates mid/home and mid/home/handoff-results under mid (0o300),
+  // but openSync(mid, 'r') fails with real EACCES — must warn and keep mid owed.
+  assert.equal(rt.keepResultFile('w-eacces-1', body), 'w-eacces-1.txt')
+  assert.equal(spy.events.some(e => e.op === 'fsyncSync' && e.path === mid), false)
+  assert.ok(
+    warnings.some(args => args.map(String).join(' ').includes('handoff-results')),
+    'EACCES on a created-chain parent must emit a durability warning instead of silently passing',
+  )
+
+  // Restore read permission on mid and write again: mid must be retried and fsynced.
+  chmodSync(mid, 0o755)
+  spy.clear()
+  assert.equal(rt.keepResultFile('w-eacces-2', body), 'w-eacces-2.txt')
+  assert.ok(
+    spy.events.some(e => e.op === 'fsyncSync' && e.path === mid),
+    'restoring permissions on a created-chain parent must retry and fsync it on the next write',
+  )
 })
 
 test('handoffs.js: a directory-fsync failure after the publish still counts the result as kept', { skip: skipOnWindows }, async (t) => {

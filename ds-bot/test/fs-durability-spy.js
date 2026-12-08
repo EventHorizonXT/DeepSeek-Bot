@@ -149,9 +149,12 @@ export async function spyFs(cleanup, probeDir) {
   }
   fhProto.sync = async function (...args) {
     const path = handlePaths.get(this)
-    events.push({ op: 'fsync', path })
     if (hooks.dirSync !== null && path !== undefined) await hooks.dirSync(path)
-    return origFhSync.apply(this, args)
+    const result = await origFhSync.apply(this, args)
+    // Record completion AFTER origFhSync succeeds so ordering assertions prove
+    // the real OS fsync finished before subsequent writes begin.
+    events.push({ op: 'fsync', path })
+    return result
   }
   fs.openSync = function (path, flags, mode) {
     const p = String(path)
