@@ -244,7 +244,7 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
             // may still be unsent (queued behind a pipelined predecessor or
             // flushing on a slow socket), and eviction must retract them
             // instead of letting them reach a revoked or expired client.
-            if (!res.writableEnded) {
+            if (!res.writableEnded && !ender.isPreFlush()) {
               pacer.writeRaw('data: [DONE]\n\n')
             }
             ender.terminate()

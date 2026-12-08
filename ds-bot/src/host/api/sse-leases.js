@@ -214,20 +214,35 @@ export function createSseEnder({ res, req, lease, isCurrent, graceMs = SSE_DESTR
   let fallback = null
   let watchingAttach = false
   let ended = false
+  let checkingAttach = false
   const pipelinedUnattached = () => (res.socket ?? res.connection ?? null) === null
     && (req?.socket ?? req?.connection ?? null) !== null
+  const isPreFlush = () => checkingAttach || pipelinedUnattached()
   const onSocketAttach = () => {
     watchingAttach = false
     // Node emits 'socket' synchronously inside ServerResponse.assignSocket()
     // right BEFORE _flush() writes queued pipelined bytes onto the socket.
     // Re-check authorization here so a token that expired (even before its
     // expiry timer callback fires) or was revoked never flushes queued bytes
-    // when the preceding pipelined response finishes.
-    if (typeof isCurrent === 'function' && !isCurrent()) {
-      cancel()
-      destroyResponseAndSocket(res, req)
-      lease?.release()
-      return
+    // when the preceding pipelined response finishes. `checkingAttach` stays
+    // true across `isCurrent()` so a re-entrant revocation callback triggered
+    // by a synchronous token-file reload destroys the socket directly instead
+    // of writing a shutdown/[DONE] frame (whose res.write() would itself flush
+    // queued bytes onto the newly assigned socket).
+    if (typeof isCurrent === 'function') {
+      checkingAttach = true
+      let allowed = true
+      try {
+        allowed = isCurrent()
+      } finally {
+        checkingAttach = false
+      }
+      if (!allowed) {
+        cancel()
+        destroyResponseAndSocket(res, req)
+        lease?.release()
+        return
+      }
     }
     if (ended) arm()
   }
@@ -308,7 +323,7 @@ export function createSseEnder({ res, req, lease, isCurrent, graceMs = SSE_DESTR
     // final shutdown frame can flush inside the grace window.
     if (res.writableFinished === true || res.destroyed === true || res.closed === true) return
     const endedUnflushed = res.writableEnded === true && res.writableFinished !== true
-    if (pipelinedUnattached() || endedUnflushed) {
+    if (checkingAttach || pipelinedUnattached() || endedUnflushed) {
       cancel()
       destroyResponseAndSocket(res, req)
       lease?.release()
@@ -316,5 +331,5 @@ export function createSseEnder({ res, req, lease, isCurrent, graceMs = SSE_DESTR
     }
     end()
   }
-  return { end, terminate, cancel }
+  return { end, terminate, cancel, isPreFlush }
 }

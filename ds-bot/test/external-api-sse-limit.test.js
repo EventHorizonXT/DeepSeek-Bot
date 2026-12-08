@@ -12,7 +12,7 @@
 // instead of a hand-waved mock.
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request as httpRequest } from 'node:http'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
@@ -1075,7 +1075,10 @@ test('a queued pipelined response whose token expired before its expiry timer fi
   ]) {
     const h = sseHarness(t, { maxSseConnections: 2 })
     const port = await h.port()
-    const expiresAt = Date.now() + 180
+    // Generous 60s expiry window so slow CI never expires during setup; once
+    // the tail is deterministically queued and ended, we advance Date.now
+    // past expiresAt so expiryTimer has not fired when head finishes.
+    const expiresAt = Date.now() + 60_000
     const expiring = h.auth.createToken({
       name: `AttachRace-${label}`,
       scopes: ['read', 'message'],
@@ -1097,16 +1100,30 @@ test('a queued pipelined response whose token expired before its expiry timer fi
     assert.equal(await waitUntil(() => tailRes.writableEnded === true, { timeoutMs: 2_000 }), true, `${label}: queued tail ended before expiry`)
     assert.equal(tailRes.socket, null, `${label}: queued tail is still unattached`)
 
-    // Cross expiresAt synchronously inside the current JS turn so the token IS
-    // expired while the expiry setTimeout callback has NOT run yet, then end
-    // the predecessor immediately in the same turn so assignSocket() attaches
-    // the tail before the timer phase runs.
-    while (Date.now() <= expiresAt + 5) {
-      // intentional short busy-wait across the 180ms boundary to prevent the timer phase from firing first
-    }
+    // Advance Date.now past expiresAt with a controlled clock so the token IS
+    // expired while the 60s expiryTimer has NOT fired, then finish head so
+    // assignSocket() attaches the tail synchronously while expired.
     let attachedObserved = false
     tailRes.once('socket', () => { attachedObserved = true })
-    h.emitRunFor('run_head', { event: 'run.completed', data: { runId: 'run_head', status: 'completed', output: { text: 'head-done' } } })
+    const realDateNow = Date.now
+    Date.now = () => expiresAt + 5
+    try {
+      h.emitRunFor('run_head', { event: 'run.completed', data: { runId: 'run_head', status: 'completed', output: { text: 'head-done' } } })
+      assert.equal(
+        await new Promise((resolve) => {
+          const check = () => {
+            if (attachedObserved || client.socket.destroyed) resolve(true)
+            else setTimeout(check, 5)
+          }
+          setTimeout(() => resolve(false), 2_000).unref?.()
+          check()
+        }),
+        true,
+        `${label}: head finished and tail reached attach while clock was past expiresAt`,
+      )
+    } finally {
+      Date.now = realDateNow
+    }
 
     assert.equal(await waitUntil(() => client.socket.destroyed === true, { timeoutMs: 2_000 }), true, `${label}: socket attach auth re-check destroyed the connection`)
     assert.equal(await waitUntil(() => h.sseLeases.activeCount() === 0, { timeoutMs: 2_000 }), true, `${label}: leases released`)
@@ -1117,6 +1134,79 @@ test('a queued pipelined response whose token expired before its expiry timer fi
     await new Promise(resolve => setTimeout(resolve, 150))
     const wire = client.output()
     assert.equal(wire.includes('EXPIRED_ATTACH_RACE_SECRET'), false, `${label}: queued expired terminal frame must never flush during assignSocket`)
+  }
+})
+
+test('a re-entrant cross-process revocation during socket attach on an un-ended pipelined stream destroys without flushing buffered frames', async t => {
+  for (const [label, buildTail, emitDelta] of [
+    [
+      'REST',
+      token => `GET /v1/runs/run_tail/events HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${token}\r\nconnection: keep-alive\r\n\r\n`,
+      h => h.emitRunFor('run_tail', { event: 'message.delta', data: { runId: 'run_tail', delta: 'REENTRANT_REVOKED_SECRET' } }),
+    ],
+    [
+      'OpenAI',
+      (token) => {
+        const body = JSON.stringify({ model: 'dsbot/bot/b1', stream: true, messages: [{ role: 'user', content: 'go' }] })
+        return `POST /compat/openai/v1/chat/completions HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${token}\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: keep-alive\r\n\r\n${body}`
+      },
+      h => h.emitRunFor('run_live', { event: 'message.delta', data: { runId: 'run_live', delta: 'REENTRANT_REVOKED_SECRET' } }),
+    ],
+  ]) {
+    const h = sseHarness(t, { maxSseConnections: 2 })
+    const port = await h.port()
+    const revocable = h.auth.createToken({
+      name: `ReentrantRevoke-${label}`,
+      scopes: ['read', 'message'],
+      targetScope: 'all_public',
+    })
+
+    const client = connectRawTcp(port)
+    t.after(() => client.socket.destroy())
+    client.socket.write(
+      `GET /v1/runs/run_head/events HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${h.token}\r\nconnection: keep-alive\r\n\r\n`
+      + buildTail(revocable.token),
+    )
+    assert.equal(await waitUntil(() => h.sseClients.size === 2, { timeoutMs: 2_000 }), true, `${label}: both pipelined streams opened`)
+    const tailRes = h.seenRequests[1].res
+
+    // Buffer a non-terminal frame on the still-open, unattached tail stream.
+    emitDelta(h)
+    await new Promise(resolve => setTimeout(resolve, 25))
+    assert.equal(tailRes.writableEnded, false, `${label}: tail stream is still open (un-ended)`)
+    assert.equal(tailRes.socket, null, `${label}: tail stream is still unattached behind head`)
+
+    // Rewrite api-tokens.json directly on disk right as tailRes.assignSocket()
+    // fires 'socket' — BEFORE createSseEnder's onSocketAttach listener runs —
+    // simulating a cross-process revocation landing between head's final write
+    // and tail's socket attachment: onSocketAttach calls isCurrent() -> sync
+    // token reload -> synchronous onTokenChange -> client.close() while
+    // res.socket is ALREADY assigned. isPreFlush() must skip writing
+    // shutdown/[DONE] and destroy immediately before any buffered bytes flush.
+    const tokensPath = join(h.rt.home, 'api-tokens.json')
+    const entries = JSON.parse(readFileSync(tokensPath, 'utf8'))
+    const target = entries.find(entry => entry.keyId === revocable.meta.keyId)
+    assert.ok(target, `${label}: target token exists in api-tokens.json`)
+    target.revoked = true
+
+    let attachedObserved = false
+    tailRes.prependOnceListener('socket', () => {
+      attachedObserved = true
+      writeFileSync(tokensPath, JSON.stringify(entries, null, 2))
+    })
+    h.emitRunFor('run_head', { event: 'run.completed', data: { runId: 'run_head', status: 'completed', output: { text: 'head-done' } } })
+
+    assert.equal(await waitUntil(() => client.socket.destroyed === true, { timeoutMs: 2_000 }), true, `${label}: re-entrant revocation destroyed the connection`)
+    assert.equal(await waitUntil(() => h.sseLeases.activeCount() === 0, { timeoutMs: 2_000 }), true, `${label}: leases released`)
+    assert.equal(await waitUntil(() => h.sseClients.size === 0, { timeoutMs: 2_000 }), true, `${label}: clients cleared`)
+    assert.equal(h.runs.liveSubscriptions(), 0, `${label}: subscriptions cleared`)
+    assert.equal(attachedObserved, true, `${label}: tail reached assignSocket() and triggered sync reload`)
+
+    await new Promise(resolve => setTimeout(resolve, 150))
+    const wire = client.output()
+    assert.equal(wire.includes('REENTRANT_REVOKED_SECRET'), false, `${label}: buffered secret must never flush during re-entrant attach revocation`)
+    assert.equal(wire.includes('server_shutdown'), false, `${label}: must not write shutdown frame before destroying`)
+    assert.equal(wire.includes('[DONE]'), false, `${label}: must not write [DONE] frame before destroying`)
   }
 })
 

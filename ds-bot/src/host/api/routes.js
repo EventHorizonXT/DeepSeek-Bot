@@ -1696,7 +1696,7 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
         // letting them reach a revoked or expired client. The ender decides —
         // graceful end for a live attached stream, outright destroy whenever
         // committed frames are still retractable.
-        if (!res.writableEnded) {
+        if (!res.writableEnded && !ender.isPreFlush()) {
           pacer.writeRaw('event: shutdown\ndata: {"reason":"server_shutdown"}\n\n')
         }
         ender.terminate()
