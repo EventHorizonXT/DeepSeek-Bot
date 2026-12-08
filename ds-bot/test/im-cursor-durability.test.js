@@ -5084,6 +5084,9 @@ test('host R7 P1: Phase 4 completion directory-fsync failure parks polling until
     'Phase 4 directory-fsync failure must reject im-update with published:true',
   )
   assert.ok(failCount >= 1, 'Phase 4 directory-fsync EIO must have fired')
+  assert.equal(one.account?.id, 'bot2', 'Phase 4 runs on the committed new account')
+  assert.equal(one.pendingCursorReset, undefined, 'Phase 4 commit() already cleared pendingCursorReset in memory')
+  assert.equal(one.pendingAccountSwap, undefined, 'Phase 4 commit() already cleared pendingAccountSwap in memory')
   assert.equal(s.fake.connects, 1, 'polling must stay parked while Phase 4 completion durability is unproven')
 
   // While EIO persists, neither im-retry nor re-submitting im-update may start polling.
