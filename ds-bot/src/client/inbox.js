@@ -3,7 +3,7 @@
 // sidebar trigger beside New…, this page, the sidebar's marks and the notifications.
 // Each waiting item renders directly as one flat, actionable card in a single column
 // so the user can triage top-to-bottom without opening a second view or nesting boxes.
-import { createElement as h, useCallback, useEffect, useRef, useState } from 'react'
+import { createElement as h, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useOptionKeys } from 'deep-view/react'
 import { BotAvatar, RoomAvatar } from './mark.js'
 import { SPRING_POP, SPRING_SHAPE, SPRING_TRAIL, Segmented, reducedMotion, spring } from './motion.js'
@@ -32,6 +32,11 @@ const NONE = []
 const useNothing = () => undefined
 const noop = () => {}
 const DEFAULT_OUTCOME = Object.freeze({ tone: 'ok', label: 'Handled' })
+// Kinds whose card either holds sensitive inputs (secret: masked values / plaintext op://)
+// or self-collapses to empty/hidden as soon as answered (question, view, handoff, paused).
+// Unmounting them on lock while holding the measured body height protects secret inputs
+// and avoids leaving a blank padded frame during the settle beat.
+const SCRUB_ON_LOCK = new Set(['secret', 'question', 'view', 'handoff', 'paused'])
 
 function outcomeOf(kind, choice) {
   if (kind === 'approval') {
@@ -66,12 +71,26 @@ function resolvePayload(item, bot, roster, hooks) {
   switch (item.kind) {
     case 'approval': return bot ? (hooks.approvals.find(entry => entry.id === item.ref) ?? null) : null
     case 'computer': return bot ? (hooks.asks[item.ref] ?? null) : null
-    case 'question': return roster.questions?.[item.sessionId] ?? null
-    case 'view': return roster.views?.[item.sessionId] ?? null
+    case 'question': {
+      const card = roster.questions?.[item.sessionId]
+      return card && (card.id === undefined || String(card.id) === String(item.ref)) ? card : null
+    }
+    case 'view': {
+      const card = roster.views?.[item.sessionId]
+      return card && (card.id === undefined || String(card.id) === String(item.ref)) ? card : null
+    }
     case 'secret': return bot ? (secretRequestOf(roster, item) ?? null) : null
     case 'connector': return bot ? ((roster.connectorRequests?.[item.botId] ?? NONE).find(entry => entry.id === item.ref) ?? null) : null
     case 'mail': return bot ? ((roster.mailRequests?.[item.botId] ?? NONE).find(entry => entry.id === item.ref) ?? null) : null
-    case 'handoff': return bot ? ((item.surface === 'computer' ? hooks.computerHolds[item.botId] : hooks.browserHolds[item.botId]) ?? null) : null
+    case 'handoff': {
+      if (!bot) return null
+      if (item.surface === 'computer') {
+        const hold = hooks.computerHolds[item.botId]
+        return hold && String(hold.id ?? item.botId) === String(item.ref) ? hold : null
+      }
+      const hold = hooks.browserHolds[item.botId]
+      return hold && (hold.callId === undefined || String(hold.callId) === String(item.ref)) ? hold : null
+    }
     case 'paused': return hooks.paused.find(entry => entry.id === item.ref) ?? null
     case 'room-paused':
     case 'blocked': return true
@@ -111,13 +130,14 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
   // other actions report it. Record the semantic outcome before calling the action
   // because host pull callbacks settle roster synchronously before the promise returns.
   const run = (make, { rethrow = false, outcome } = {}) => {
-    if (locked) return undefined
     if (inFlightRef.current) return inFlightRef.current
+    if (locked) return undefined
     setBusy(true)
-    if (outcome) onOutcome?.(item.id, outcome)
+    const token = outcome ? Symbol('outcome') : null
+    if (outcome) onOutcome?.(item.id, outcome, token)
     const pending = Promise.resolve().then(make)
       .catch((error) => {
-        if (outcome) onOutcome?.(item.id, null)
+        if (outcome) onOutcome?.(item.id, null, token)
         if (rethrow) throw error
         actions.reportError?.(error, 'inbox')
       })
@@ -191,14 +211,10 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
   }
 }
 
-function TriageCard({ item, leavePhase, outcome, onOutcome, entering, roster, actions, hooks, itemRef }) {
-  const bot = item.botId === undefined ? undefined : roster.byId?.[item.botId]
-  const room = item.roomId === undefined ? undefined : roster.roomsById?.[item.roomId]
+function TriageCard({ item, bot, room, livePayload, generation, leavePhase, outcome, onOutcome, entering, roster, actions, hooks, itemRef }) {
   const who = [bot?.name, room?.name].filter(Boolean).join(' · ')
   const summary = inboxSummary(item, t, id => roster.byId?.[id]?.name)
-  const livePayload = resolvePayload(item, bot, roster, hooks)
   const cachedRef = useRef({ id: null, value: null })
-  if (livePayload !== null) cachedRef.current = { id: item.id, value: livePayload }
   const payload = livePayload ?? (cachedRef.current.id === item.id ? cachedRef.current.value : null)
   const stale = livePayload === null && payload !== null
   const gone = leavePhase !== null
@@ -206,10 +222,26 @@ function TriageCard({ item, leavePhase, outcome, onOutcome, entering, roster, ac
   const settled = gone || (stale && outcome !== undefined)
   const locked = settled || stale
   const detailRef = useRef(null)
-  useEffect(() => {
+  const heightRef = useRef(0)
+  const captureHeight = () => {
+    if (locked) return
+    const hNow = detailRef.current?.offsetHeight ?? 0
+    if (hNow > 0) heightRef.current = hNow
+  }
+  useLayoutEffect(() => {
+    if (livePayload !== null) cachedRef.current = { id: item.id, value: livePayload }
+  }, [item.id, livePayload])
+  useLayoutEffect(() => {
+    heightRef.current = 0
+  }, [item.id, generation])
+  useLayoutEffect(() => {
     const node = detailRef.current
-    if (node && 'inert' in node) node.inert = locked
-  }, [locked])
+    if (!node) return
+    if (!locked && node.offsetHeight > 0) heightRef.current = node.offsetHeight
+    if ('inert' in node) node.inert = locked
+  }, [locked, generation])
+  const scrub = locked && SCRUB_ON_LOCK.has(item.kind)
+  const frozenMinHeight = scrub && heightRef.current > 0 ? `${heightRef.current}px` : undefined
   const shownOutcome = outcome ?? DEFAULT_OUTCOME
   const showOpenLink = !locked && !isInboxOnlySecret(roster, item) && livePayload !== null
   return h('div', {
@@ -237,15 +269,26 @@ function TriageCard({ item, leavePhase, outcome, onOutcome, entering, roster, ac
         !settled && item.at > 0 ? h('span', { className: 'bt-ib-sep', 'aria-hidden': true }, '·') : null,
         !settled && item.at > 0 ? h(Elapsed, { at: item.at, className: 'bt-ib-time', dot: false }) : null),
       settled
-        ? h('span', { className: 'bt-ib-ok', role: 'status', 'data-tone': shownOutcome.tone },
+        ? h('span', { className: 'bt-ib-ok', 'data-tone': shownOutcome.tone },
             shownOutcome.tone === 'reject' ? h(CloseIcon) : h(CheckIcon),
             t(shownOutcome.label))
         : showOpenLink
           ? h('button', { type: 'button', className: 'bt-ib-link', onClick: () => openItem(item, actions) },
               t('Open in chat'), h(ChevronRightIcon))
           : null),
-    h('div', { ref: detailRef, className: 'bt-ib-detail', 'data-locked': locked || undefined, 'aria-hidden': locked || undefined },
-      h(ItemBody, { item, bot, payload, locked, summary, roster, actions, hooks, onOutcome })))))
+    h('div', {
+      ref: detailRef,
+      className: 'bt-ib-detail',
+      'data-locked': locked || undefined,
+      'data-scrubbed': scrub || undefined,
+      'aria-hidden': locked || undefined,
+      style: frozenMinHeight ? { minHeight: frozenMinHeight } : undefined,
+      onPointerDownCapture: captureHeight,
+      onKeyDownCapture: captureHeight,
+    },
+    scrub
+      ? h('div', { className: 'bt-ib-gone-summary' }, summary || who)
+      : h(ItemBody, { key: generation, item, bot, payload, locked, summary, roster, actions, hooks, onOutcome })))))
 }
 
 // An answered item holds its full height briefly with a clear status pill so the next
@@ -253,38 +296,49 @@ function TriageCard({ item, leavePhase, outcome, onOutcome, entering, roster, ac
 const SETTLE_MS = 480
 const REDUCED_SETTLE_MS = 320
 const EXIT_MS = SPRING_TRAIL.duration
-const EXIT_BUFFER_MS = 28
-function useLeaving(items, onRemoved) {
+const EXIT_BUFFER_MS = 48
+function useLeaving(items, { onSettled, onRestored, onRemoved }) {
   const [gone, setGone] = useState(() => new Map())
   const last = useRef(items)
   const tokenRef = useRef(0)
+  const generationsRef = useRef(new Map())
+  const orphanedRef = useRef(false)
   // Track live leaving tokens outside React state updaters so React 18/19 automatic
   // batching (which defers setState callbacks inside setTimeout) never skips phase 2.
   const activeTokens = useRef(new Map())
   const timers = useRef(new Map())
-  const onRemovedRef = useRef(onRemoved)
-  onRemovedRef.current = onRemoved
+  const callbacksRef = useRef({ onSettled, onRestored, onRemoved })
+  callbacksRef.current = { onSettled, onRestored, onRemoved }
   const clearFor = (id) => {
     const active = timers.current.get(id)
     if (!active) return
     clearTimeout(active)
     timers.current.delete(id)
   }
-  useEffect(() => () => {
-    for (const timer of timers.current.values()) clearTimeout(timer)
-    timers.current.clear()
-    activeTokens.current.clear()
+  useEffect(() => {
+    if (orphanedRef.current) {
+      orphanedRef.current = false
+      setGone(current => (current.size === 0 ? current : new Map()))
+    }
+    return () => {
+      if (activeTokens.current.size > 0) orphanedRef.current = true
+      for (const timer of timers.current.values()) clearTimeout(timer)
+      timers.current.clear()
+      activeTokens.current.clear()
+    }
   }, [])
   const ids = new Set(items.map(item => item.id))
   const leftNow = last.current.filter(item => !ids.has(item.id))
+  const backNow = [...gone.keys()].filter(id => ids.has(id))
   const effective = (() => {
-    const back = [...gone.keys()].filter(id => ids.has(id))
-    if (back.length === 0 && leftNow.length === 0) return gone
+    if (backNow.length === 0 && leftNow.length === 0) return gone
     const next = new Map(gone)
-    for (const id of back) next.delete(id)
+    for (const id of backNow) next.delete(id)
     for (const item of leftNow) next.set(item.id, { item, phase: 'settled', token: 0 })
     return next
   })()
+  const backSet = backNow.length > 0 ? new Set(backNow) : null
+  const generationOf = (id) => (generationsRef.current.get(id) ?? 0) + (backSet?.has(id) ? 1 : 0)
   useEffect(() => {
     const currentIds = new Set(items.map(item => item.id))
     const left = last.current.filter(item => !currentIds.has(item.id))
@@ -293,6 +347,7 @@ function useLeaving(items, onRemoved) {
     for (const id of restored) {
       clearFor(id)
       activeTokens.current.delete(id)
+      generationsRef.current.set(id, (generationsRef.current.get(id) ?? 0) + 1)
     }
     const entries = left.map((item) => {
       const token = ++tokenRef.current
@@ -309,21 +364,23 @@ function useLeaving(items, onRemoved) {
         return next
       })
     }
-    for (const id of restored) onRemovedRef.current?.(id)
+    for (const id of restored) callbacksRef.current.onRestored?.(id)
     if (entries.length === 0) return
+    callbacksRef.current.onSettled?.(entries.map(entry => entry.item))
     const quiet = reducedMotion()
     const settleDelay = quiet ? REDUCED_SETTLE_MS : SETTLE_MS
     const remove = (entry) => {
       if (activeTokens.current.get(entry.item.id) !== entry.token) return
       activeTokens.current.delete(entry.item.id)
       timers.current.delete(entry.item.id)
+      generationsRef.current.delete(entry.item.id)
       setGone((current) => {
         if (current.get(entry.item.id)?.token !== entry.token) return current
         const next = new Map(current)
         next.delete(entry.item.id)
         return next
       })
-      onRemovedRef.current?.(entry.item.id)
+      callbacksRef.current.onRemoved?.(entry.item.id)
     }
     for (const entry of entries) {
       const timer = setTimeout(() => {
@@ -340,7 +397,7 @@ function useLeaving(items, onRemoved) {
       timers.current.set(entry.item.id, timer)
     }
   }, [items])
-  return effective
+  return { gone: effective, generationOf }
 }
 
 function Empty({ text, soft = false }) {
@@ -358,17 +415,57 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
   const [tab, setTab] = useState('wait')
   const [who, setWho] = useState('all')
   const paneRef = useRef(null)
+  const stageRef = useRef(null)
+  const pillsSlotRef = useRef(null)
   const refs = useRef(new Map())
+  const lastFocusedIdRef = useRef(null)
+  const hadPayloadRef = useRef(new Set())
   const outcomesRef = useRef(new Map())
+  const activeGoneRef = useRef(new Set())
+  const [, bumpOutcomes] = useState(0)
+  const [announcement, setAnnouncement] = useState('')
+  const announceTickRef = useRef(0)
   const bornLiveRef = useRef(new Set())
   const seenRef = useRef(null)
-  const onOutcome = useCallback((id, outcome) => {
-    if (outcome) outcomesRef.current.set(id, outcome)
-    else outcomesRef.current.delete(id)
+  const sourceOrderRef = useRef([])
+  const rosterRef = useRef(roster)
+  rosterRef.current = roster
+  const onOutcome = useCallback((id, outcome, token) => {
+    if (outcome) {
+      outcomesRef.current.set(id, { value: outcome, token })
+      return
+    }
+    if (activeGoneRef.current.has(id)) return
+    const current = outcomesRef.current.get(id)
+    if (!current || (token !== undefined && current.token !== token)) return
+    outcomesRef.current.delete(id)
+    bumpOutcomes(n => n + 1)
+  }, [])
+  const onSettled = useCallback((settledItems) => {
+    if (settledItems.length === 0) return
+    const snap = rosterRef.current
+    const pad = (++announceTickRef.current % 2) === 1 ? '\u200B' : ''
+    if (settledItems.length === 1) {
+      const [item] = settledItems
+      const label = outcomesRef.current.get(item.id)?.value?.label ?? DEFAULT_OUTCOME.label
+      const whoLabel = [
+        item.botId === undefined ? undefined : snap.byId?.[item.botId]?.name,
+        item.roomId === undefined ? undefined : snap.roomsById?.[item.roomId]?.name,
+      ].filter(Boolean).join(' · ')
+      const line = whoLabel ? `${whoLabel} · ${t(label)}` : t(label)
+      setAnnouncement(`${line}${pad}`)
+    } else {
+      setAnnouncement(`${settledItems.length} · ${t('Handled')}${pad}`)
+    }
+  }, [])
+  const onRestored = useCallback((id) => {
+    outcomesRef.current.delete(id)
+    bornLiveRef.current.delete(id)
   }, [])
   const onRemoved = useCallback((id) => {
     outcomesRef.current.delete(id)
     bornLiveRef.current.delete(id)
+    hadPayloadRef.current.delete(id)
     seenRef.current?.ids.delete(id)
   }, [])
 
@@ -385,7 +482,8 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
   }, [])
 
   const items = inboxItems(roster)
-  const gone = useLeaving(items, onRemoved)
+  const { gone, generationOf } = useLeaving(items, { onSettled, onRestored, onRemoved })
+  activeGoneRef.current = new Set(gone.keys())
   const approvals = (useWork ?? useNothing)(work => work?.approvals) ?? NONE
   const paused = (useWork ?? useNothing)(work => work?.paused) ?? NONE
   const asks = (useComputer ?? useNothing)(computer => computer?.asks) ?? {}
@@ -395,31 +493,50 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
 
   const visible = [...items, ...[...gone.values()].map(entry => entry.item)]
     .filter((item, index, all) => all.findIndex(other => other.id === item.id) === index)
-  const sources = []
+  const rawSources = []
   for (const item of visible) {
     for (const id of [item.roomId, item.roomId === undefined ? item.botId : undefined]) {
-      if (id !== undefined && !sources.includes(id)) sources.push(id)
+      if (id !== undefined && !rawSources.includes(id)) rawSources.push(id)
     }
   }
+  const rawSourceSet = new Set(rawSources)
+  // Keep filter pill order stable while an item is settling/exiting so the answered
+  // Bot's pill does not jump to the far right before disappearing.
+  const sources = [
+    ...sourceOrderRef.current.filter(id => rawSourceSet.has(id)),
+    ...rawSources.filter(id => !sourceOrderRef.current.includes(id)),
+  ]
+  const sourcesKey = sources.join('\u0000')
+  useEffect(() => { sourceOrderRef.current = sources }, [sourcesKey])
   // Reset a depleted filter synchronously during render so the empty state never flashes
   // for one frame before the effect restores `who` to 'all'.
   const activeWho = who !== 'all' && !sources.includes(who) ? 'all' : who
   const shown = visible.filter(item => activeWho === 'all' || item.botId === activeWho || item.roomId === activeWho)
-  const scopeKey = `${tab}:${activeWho}`
-  if (seenRef.current === null || seenRef.current.scope !== scopeKey) {
-    seenRef.current = { scope: scopeKey, ids: new Set(items.map(item => item.id)) }
-    bornLiveRef.current.clear()
-  }
-  const freshIds = items.filter(item => !seenRef.current.ids.has(item.id)).map(item => item.id)
-  const freshKey = freshIds.join('|')
+  const scopeKey = `${tab}\u0000${activeWho}`
+  const scopeChanged = seenRef.current === null || seenRef.current.scope !== scopeKey
+  const freshIds = scopeChanged ? NONE : items.filter(item => !seenRef.current.ids.has(item.id)).map(item => item.id)
+  const freshKey = freshIds.join('\u0000')
+  const itemsKey = items.map(item => item.id).join('\u0000')
   useEffect(() => {
+    if (seenRef.current === null || seenRef.current.scope !== scopeKey) {
+      seenRef.current = { scope: scopeKey, ids: new Set(items.map(item => item.id)) }
+      bornLiveRef.current.clear()
+      return
+    }
     for (const id of freshIds) {
       seenRef.current.ids.add(id)
       bornLiveRef.current.add(id)
     }
-  }, [scopeKey, freshKey])
+  }, [scopeKey, freshKey, itemsKey])
+  const prevWhoRef = useRef({ tab, who: activeWho })
+  useLayoutEffect(() => {
+    const prev = prevWhoRef.current
+    prevWhoRef.current = { tab, who: activeWho }
+    if (prev.tab !== tab || prev.who === activeWho || reducedMotion()) return
+    stageRef.current?.animate?.([{ opacity: 0.68 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' })
+  }, [tab, activeWho])
   const nameOf = id => roster.byId?.[id]?.name ?? roster.roomsById?.[id]?.name ?? ''
-  useEffect(() => { if (who !== 'all' && !sources.includes(who)) setWho('all') }, [sources.join('|')])
+  useEffect(() => { if (who !== 'all' && !sources.includes(who)) setWho('all') }, [who, sourcesKey])
   useEscape(() => actions.closeInbox?.())
   useCloseLayer(() => actions.closeInbox?.())
 
@@ -456,24 +573,49 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
   }).filter(section => section.rows.length > 0)
 
   const orderedRows = sections.flatMap(section => section.rows)
-  const goneKey = [...gone.entries()].map(([id, entry]) => `${id}:${entry.phase}`).join('|')
-  // Keep focus inside the inbox when the focused card settles (and turns inert), moving
-  // cleanly to the next waiting card without jumping the scroll position.
-  useEffect(() => {
+  const payloadById = new Map()
+  const lockedIds = new Set()
+  for (const item of orderedRows) {
+    const bot = item.botId === undefined ? undefined : roster.byId?.[item.botId]
+    const livePayload = resolvePayload(item, bot, roster, hooks)
+    payloadById.set(item.id, livePayload)
+    if (gone.has(item.id) || (livePayload === null && hadPayloadRef.current.has(item.id))) {
+      lockedIds.add(item.id)
+    }
+  }
+  const payloadIdsKey = orderedRows.filter(item => payloadById.get(item.id) !== null).map(item => item.id).join('\u0000')
+  useLayoutEffect(() => {
+    for (const item of orderedRows) {
+      if (payloadById.get(item.id) !== null) hadPayloadRef.current.add(item.id)
+    }
+  }, [payloadIdsKey])
+  const lockedKey = [...lockedIds].join('\u0000')
+  // Keep focus inside the inbox when the focused card locks (inert, disabled button, or
+  // removed tabIndex). Track lastFocusedId via onFocusCapture because child effects and
+  // commit-time button disabling trigger browser focus fixup back to document.body first.
+  useLayoutEffect(() => {
     if (tab !== 'wait' || typeof document === 'undefined') return
     const active = document.activeElement
-    if (!active || active === document.body || active === paneRef.current) return
+    const bodyReset = !active || active === document.body
     const settledIndex = orderedRows.findIndex((item) => {
-      if (!gone.has(item.id)) return false
+      if (!lockedIds.has(item.id)) return false
+      if (bodyReset) return lastFocusedIdRef.current === item.id
       const node = refs.current.get(item.id)
       return node === active || Boolean(node?.contains?.(active))
     })
     if (settledIndex === -1) return
-    const after = orderedRows.slice(settledIndex + 1).find(item => !gone.has(item.id))
-    const before = orderedRows.slice(0, settledIndex).reverse().find(item => !gone.has(item.id))
-    const target = (after ?? before) ? refs.current.get((after ?? before).id) : paneRef.current
+    const after = orderedRows.slice(settledIndex + 1).find(item => !lockedIds.has(item.id))
+    const before = orderedRows.slice(0, settledIndex).reverse().find(item => !lockedIds.has(item.id))
+    const nextItem = after ?? before ?? null
+    lastFocusedIdRef.current = nextItem ? nextItem.id : null
+    const target = nextItem ? refs.current.get(nextItem.id) : paneRef.current
     target?.focus?.({ preventScroll: true })
-  }, [tab, goneKey])
+  }, [tab, lockedKey])
+
+  const onFocusCapture = (event) => {
+    const row = typeof event.target?.closest === 'function' ? event.target.closest('.bt-ib-row[data-item-id]') : null
+    lastFocusedIdRef.current = row?.getAttribute?.('data-item-id') ?? null
+  }
 
   // ↑ ↓ step focus across cards or replies without stealing keys handled by inner
   // widgets (charts, menus, sliders, radiogroups, form inputs).
@@ -483,7 +625,7 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
     if (typeof Element !== 'undefined' && event.target instanceof Element
       && event.target.closest('input,textarea,select,[contenteditable=true],[role=menu],[role=listbox],[role=slider],[role=radiogroup]')) return
     const ids = tab === 'wait'
-      ? sections.flatMap(section => section.rows).filter(item => !gone.has(item.id)).map(item => item.id)
+      ? orderedRows.filter(item => !lockedIds.has(item.id)).map(item => item.id)
       : replies.map(entry => `reply:${entry.id}`)
     if (ids.length === 0) return
     event.preventDefault()
@@ -500,13 +642,28 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
 
   const count = items.length
   const showPills = tab === 'wait' && sources.length > 1
-  const hadItemsRef = useRef(shown.length > 0)
-  const becameEmpty = tab === 'wait' && shown.length === 0 && hadItemsRef.current
-  useEffect(() => { if (tab === 'wait') hadItemsRef.current = shown.length > 0 }, [tab, shown.length])
+  useEffect(() => {
+    const node = pillsSlotRef.current
+    if (node && 'inert' in node) node.inert = !showPills
+  }, [showPills])
+  const [emptySoft, setEmptySoft] = useState(false)
+  const prevWaitRef = useRef({ tab, count: shown.length })
+  const becameEmptyNow = tab === 'wait' && prevWaitRef.current.tab === 'wait' && prevWaitRef.current.count > 0 && shown.length === 0
+  const softEmpty = tab === 'wait' && shown.length === 0 && (emptySoft || becameEmptyNow)
+  useEffect(() => {
+    const prev = prevWaitRef.current
+    prevWaitRef.current = { tab, count: shown.length }
+    if (tab !== 'wait' || shown.length > 0) {
+      setEmptySoft(false)
+    } else if (prev.tab === 'wait' && prev.count > 0) {
+      setEmptySoft(true)
+    }
+  }, [tab, shown.length])
 
   return h('div', { className: 'bt-pane bt-ib-pane', style: { left: paneLeft } },
     h(OptionKeyGuard),
-    h('div', { ref: paneRef, tabIndex: -1, className: 'bt-ib-page', role: 'dialog', 'aria-modal': modal || undefined, 'aria-label': t('Inbox'), onKeyDown: onKey },
+    h('div', { ref: paneRef, tabIndex: -1, className: 'bt-ib-page', role: 'dialog', 'aria-modal': modal || undefined, 'aria-label': t('Inbox'), onKeyDown: onKey, onFocusCapture },
+      h('div', { className: 'bt-ib-sr', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' }, announcement),
       h('header', { className: 'bt-ib-top', 'data-window-drag': true },
         h('div', { className: 'bt-ib-top-in' },
           h('div', { className: 'bt-ib-head-row' },
@@ -518,28 +675,29 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
                 h('button', { type: 'button', 'aria-pressed': tab === 'replies', onClick: () => setTab('replies') },
                   t('New replies'), replies.length > 0 ? h('span', { className: 'bt-ib-tab-n' }, String(replies.length)) : null))),
             h('button', { type: 'button', className: 'bt-icon-btn bt-ib-close', 'aria-label': t('Close'), title: t('Close'), onClick: () => actions.closeInbox?.() }, h(CloseIcon))),
-          h(Collapse, { open: showPills },
-            h('div', { className: 'bt-ib-pills', role: 'group', 'aria-label': t('Filter by Bot or group chat'), 'aria-hidden': !showPills || undefined },
-              h('button', {
-                type: 'button', className: 'bt-ib-pill', 'aria-pressed': activeWho === 'all', tabIndex: showPills ? undefined : -1,
-                onClick: () => setWho('all'),
-              }, t('All')),
-              sources.map((id) => {
-                const sourceBot = roster.byId?.[id]
-                const sourceRoom = roster.roomsById?.[id]
-                return h('button', {
-                  key: id, type: 'button', className: 'bt-ib-pill', 'aria-pressed': activeWho === id, tabIndex: showPills ? undefined : -1,
-                  onClick: () => setWho(current => (current === id ? 'all' : id)),
-                },
-                sourceBot ? h(BotAvatar, { bot: sourceBot, size: 16, badge: false, live: false })
-                  : sourceRoom ? h(RoomAvatar, { room: sourceRoom, roster, size: 16 }) : null,
-                h('span', null, nameOf(id)))
-              }))))),
+          h('div', { ref: pillsSlotRef, className: 'bt-ib-pills-slot', 'data-closed': !showPills || undefined, 'aria-hidden': !showPills || undefined },
+            h(Collapse, { open: showPills },
+              h('div', { className: 'bt-ib-pills', role: 'group', 'aria-label': t('Filter by Bot or group chat') },
+                h('button', {
+                  type: 'button', className: 'bt-ib-pill', 'aria-pressed': activeWho === 'all',
+                  onClick: () => setWho('all'),
+                }, t('All')),
+                sources.map((id) => {
+                  const sourceBot = roster.byId?.[id]
+                  const sourceRoom = roster.roomsById?.[id]
+                  return h('button', {
+                    key: id, type: 'button', className: 'bt-ib-pill', 'aria-pressed': activeWho === id,
+                    onClick: () => setWho(current => (current === id ? 'all' : id)),
+                  },
+                  sourceBot ? h(BotAvatar, { bot: sourceBot, size: 16, badge: false, live: false })
+                    : sourceRoom ? h(RoomAvatar, { room: sourceRoom, roster, size: 16 }) : null,
+                  h('span', null, nameOf(id)))
+                })))))),
       h('div', { className: 'bt-ib-scroll' },
-        h('div', { key: scopeKey, className: 'bt-ib-stage' },
+        h('div', { key: tab, ref: stageRef, className: 'bt-ib-stage' },
           tab === 'wait'
             ? (shown.length === 0
-                ? h(Empty, { text: t('Nothing waits for you'), soft: becameEmpty })
+                ? h(Empty, { text: t('Nothing waits for you'), soft: softEmpty })
                 : h('div', { className: 'bt-ib-sections' }, sections.map(({ group, title, rows }) => {
                     const left = rows.filter(item => !gone.has(item.id)).length
                     const sectionExiting = rows.length > 0 && rows.every(item => gone.get(item.id)?.phase === 'exiting')
@@ -551,18 +709,26 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
                               h('span', { className: 'bt-ib-dot', 'data-group': group, 'aria-hidden': true }),
                               t(title),
                               left > 0 ? h('span', { className: 'bt-ib-sec-n' }, String(left)) : null))),
-                        h('div', { className: 'bt-ib-list' }, rows.map(item => h(TriageCard, {
-                          key: item.id,
-                          item,
-                          leavePhase: gone.get(item.id)?.phase ?? null,
-                          outcome: outcomesRef.current.get(item.id),
-                          onOutcome,
-                          entering: bornLiveRef.current.has(item.id) || freshIds.includes(item.id),
-                          roster,
-                          actions,
-                          hooks,
-                          itemRef: (node) => { if (node) refs.current.set(item.id, node); else refs.current.delete(item.id) },
-                        })))))
+                        h('div', { className: 'bt-ib-list' }, rows.map((item) => {
+                          const bot = item.botId === undefined ? undefined : roster.byId?.[item.botId]
+                          const room = item.roomId === undefined ? undefined : roster.roomsById?.[item.roomId]
+                          return h(TriageCard, {
+                            key: item.id,
+                            item,
+                            bot,
+                            room,
+                            livePayload: payloadById.get(item.id) ?? null,
+                            generation: generationOf(item.id),
+                            leavePhase: gone.get(item.id)?.phase ?? null,
+                            outcome: outcomesRef.current.get(item.id)?.value,
+                            onOutcome,
+                            entering: bornLiveRef.current.has(item.id) || freshIds.includes(item.id),
+                            roster,
+                            actions,
+                            hooks,
+                            itemRef: (node) => { if (node) refs.current.set(item.id, node); else refs.current.delete(item.id) },
+                          })
+                        }))))
                   })))
             : (replies.length === 0
                 ? h(Empty, { text: t('No new replies') })
@@ -604,13 +770,16 @@ export const INBOX_CSS = `
 .bt-ib-seg button{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;font-size:13px;white-space:nowrap}
 .bt-ib-tab-n{font-size:11px;line-height:16px;font-weight:600;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
 .bt-ib-seg button[aria-pressed=true] .bt-ib-tab-n{color:var(--bt-ink-2)}
-.bt-ib-pills{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;padding:10px 3px 3px;margin:0 -3px -3px;box-sizing:border-box}
+.bt-ib-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.bt-ib-pills-slot{margin:0 -3px -3px;transition:${spring(SPRING_SHAPE, 'margin-bottom')}}
+.bt-ib-pills-slot[data-closed]{margin-bottom:0}
+.bt-ib-pills{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;padding:10px 3px 3px;box-sizing:border-box}
 .bt-ib-pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border:0;border-radius:999px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
 .bt-ib-pill:hover{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-ib-pill[aria-pressed=true]{background:var(--bt-active);color:var(--bt-ink)}
 .bt-ib-pill:focus-visible,.bt-ib-row:focus-visible,.bt-ib-link:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
 .bt-ib-scroll{flex:1;min-height:0;overflow-y:auto;overflow-anchor:none;padding:20px 28px 40px;display:flex;flex-direction:column;box-sizing:border-box}
-.bt-ib-stage{width:100%;max-width:680px;margin:0 auto;box-sizing:border-box;animation:bt-ib-stage-in .16s ease-out backwards}
+.bt-ib-stage{width:100%;max-width:680px;margin:0 auto;box-sizing:border-box;animation:bt-ib-fade .16s ease-out backwards}
 .bt-ib-sections{display:flex;flex-direction:column;margin-bottom:-24px}
 .bt-ib-sec-slot{padding-bottom:24px;transition:${spring(SPRING_TRAIL, 'padding-bottom')}}
 .bt-ib-sec-slot[data-exiting]{padding-bottom:0;pointer-events:none}
@@ -624,13 +793,13 @@ export const INBOX_CSS = `
 .bt-ib-dot[data-group=fix]{background:var(--bt-danger)}
 .bt-ib-dot[data-group=suggest]{background:var(--bt-accent)}
 .bt-ib-sec-n{color:var(--bt-ink-3);font-weight:500;font-variant-numeric:tabular-nums}
-.bt-ib-list{display:flex;flex-direction:column;margin:-3px -4px -7px;transition:${spring(SPRING_TRAIL, 'margin-top', 'margin-bottom')}}
+.bt-ib-list{display:flex;flex-direction:column;margin:-4px -4px -6px;transition:${spring(SPRING_TRAIL, 'margin-top', 'margin-bottom')}}
 .bt-ib-sec[data-exiting]>.bt-ib-list{margin-top:0;margin-bottom:0}
 .bt-ib-slot{display:grid;grid-template-rows:1fr;transition:${spring(SPRING_TRAIL, 'grid-template-rows')}}
 .bt-ib-slot[data-exiting]{grid-template-rows:0fr;pointer-events:none}
 .bt-ib-slot[data-entering]{animation:bt-ib-enter ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} backwards,bt-ib-fade .2s ease-out backwards}
 .bt-ib-slot-in{min-height:0;overflow:hidden}
-.bt-ib-slot-in>.bt-ib-row{margin:3px 4px 7px}
+.bt-ib-slot-in>.bt-ib-row{margin:4px 4px 6px}
 .bt-ib-row{border-radius:12px;background:var(--bt-card);border:1px solid var(--bt-line);box-sizing:border-box;transform-origin:50% 0%;transition:border-color .18s ease,opacity .22s ease-out,${spring(SPRING_TRAIL, 'translate', 'scale')}}
 .bt-ib-row:hover:not([data-settled]){border-color:var(--bt-line-2)}
 .bt-ib-row[data-settled][data-tone=ok]{border-color:color-mix(in srgb,var(--bt-green) 36%,var(--bt-line))}
@@ -649,14 +818,17 @@ export const INBOX_CSS = `
 .bt-ib-kind[data-group=fix]{color:var(--bt-danger)}
 .bt-ib-kind[data-group=suggest]{color:var(--bt-accent)}
 .bt-ib-time{flex:none;font-size:11px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
-.bt-ib-ok{flex:none;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px 0 6px;border-radius:999px;background:color-mix(in srgb,var(--bt-green) 12%,transparent);font-size:12px;line-height:16px;color:var(--bt-green);font-weight:500;white-space:nowrap;box-sizing:border-box;animation:bt-ib-ok-in .18s ease-out backwards}
+.bt-ib-ok{flex:none;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px 0 6px;border-radius:999px;background:color-mix(in srgb,var(--bt-green) 13%,transparent);font-size:12px;line-height:16px;color:color-mix(in srgb,var(--bt-green) 70%,var(--bt-ink));font-weight:500;white-space:nowrap;box-sizing:border-box;animation:bt-ib-ok-shift ${SPRING_TRAIL.duration}ms ${SPRING_TRAIL.easing} backwards,bt-ib-fade .18s ease-out backwards}
+body[data-ds-dark-theme] .bt-ib-ok:not([data-tone=reject]){color:var(--bt-green)}
 .bt-ib-ok[data-tone=reject]{background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger)}
 .bt-ib-ok svg{flex:none;width:14px;height:14px;animation:bt-check-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing} backwards}
 .bt-ib-link{flex:none;display:inline-flex;align-items:center;gap:2px;height:24px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
 .bt-ib-link:hover{background:var(--bt-hover);color:var(--bt-ink)}
-.bt-ib-detail{padding:14px 16px;transition:opacity .18s ease}
+.bt-ib-detail{padding:14px 16px;box-sizing:border-box;transition:opacity .18s ease}
 .bt-ib-detail[data-locked]{pointer-events:none;user-select:none}
+.bt-ib-detail[data-scrubbed]{display:flex;align-items:center}
 .bt-ib-row[data-settled]>.bt-ib-detail{opacity:.42}
+.bt-ib-gone-summary{min-width:0;font-size:13px;line-height:18px;color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-ib-page .bt-ib-detail .bt-q-inline{margin:0;max-width:none;width:100%;order:0}
 .bt-ib-page .bt-ib-detail .bt-q{margin:0;max-width:none;width:100%;order:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;animation:none}
 .bt-ib-page .bt-ib-detail .bt-q-submit,.bt-ib-page .bt-ib-detail .dv-q-submit{animation:none}
@@ -678,8 +850,7 @@ export const INBOX_CSS = `
 .bt-ib-empty-mark{width:48px;height:48px;border-radius:50%;corner-shape:round;display:inline-flex;align-items:center;justify-content:center;background:var(--bt-hover);color:var(--bt-ink-3)}
 .bt-ib-empty-text{font-size:14px;line-height:20px;font-weight:500;color:var(--bt-ink-2)}
 @keyframes bt-ib-fade{from{opacity:0}}
-@keyframes bt-ib-stage-in{from{opacity:0;translate:0 4px}}
 @keyframes bt-ib-enter{from{translate:0 8px}}
-@keyframes bt-ib-ok-in{from{opacity:0;translate:4px 0}}
-@media (prefers-reduced-motion:reduce){.bt-ib-page,.bt-ib-stage,.bt-ib-slot[data-entering],.bt-ib-ok,.bt-ib-ok svg,.bt-ib-empty[data-soft]{animation:none}.bt-ib-pill,.bt-ib-sec-slot,.bt-ib-sec-head-slot,.bt-ib-list,.bt-ib-slot,.bt-ib-row,.bt-ib-bar,.bt-ib-who,.bt-ib-detail,.bt-ib-reply-row,.bt-ib-link,.bt-ib-go{transition:none}}
+@keyframes bt-ib-ok-shift{from{translate:4px 0}}
+@media (prefers-reduced-motion:reduce){.bt-ib-page,.bt-ib-stage,.bt-ib-slot[data-entering],.bt-ib-ok,.bt-ib-ok svg,.bt-ib-empty[data-soft]{animation:none}.bt-ib-pills-slot,.bt-ib-pill,.bt-ib-sec-slot,.bt-ib-sec-head-slot,.bt-ib-list,.bt-ib-slot,.bt-ib-row,.bt-ib-bar,.bt-ib-who,.bt-ib-detail,.bt-ib-reply-row,.bt-ib-link,.bt-ib-go{transition:none}}
 `
