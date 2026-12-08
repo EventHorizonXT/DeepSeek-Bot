@@ -1465,7 +1465,10 @@ test('full-duplex POST uploads survive early 200/409 responses and headers-only 
   const bridgeAuth = `Basic ${Buffer.from(new URL(bridge.proxyUrl).username + ':' + new URL(bridge.proxyUrl).password).toString('base64')}`
 
   try {
-    // 1. Upstream completes 200 immediately while client sends tail of 8-byte POST after receiving 200.
+    // 1. Upstream completes 200 immediately while client sends a 1 MiB tail of a POST after receiving 200
+    //    (exercising socket backpressure past the 64 KiB highWaterMark).
+    const tail1m = Buffer.alloc(1024 * 1024, 0x78)
+    const fullPayload1m = Buffer.concat([Buffer.from('1234'), tail1m])
     const r200 = await new Promise((resolve, reject) => {
       const req = http.request({
         host: '127.0.0.1',
@@ -1475,7 +1478,7 @@ test('full-duplex POST uploads survive early 200/409 responses and headers-only 
         headers: {
           host: `127.0.0.1:${String(rawEarly200Port)}`,
           'proxy-authorization': bridgeAuth,
-          'content-length': '8',
+          'content-length': String(fullPayload1m.length),
           connection: 'keep-alive',
         },
       }, (resp) => {
@@ -1483,7 +1486,7 @@ test('full-duplex POST uploads survive early 200/409 responses and headers-only 
         resp.on('data', c => chunks.push(c))
         resp.once('end', () => {
           setTimeout(() => {
-            req.end('5678')
+            req.end(tail1m)
             resolve({ status: resp.statusCode, body: Buffer.concat(chunks).toString('utf8') })
           }, 25)
         })
@@ -1494,11 +1497,12 @@ test('full-duplex POST uploads survive early 200/409 responses and headers-only 
     })
     assert.equal(r200.status, 200)
     assert.equal(r200.body, 'ok')
-    const deadline200 = Date.now() + 2000
+    const deadline200 = Date.now() + 3000
     while (!receivedBodies.has('/early-complete-200') && Date.now() < deadline200) {
       await new Promise(r => setTimeout(r, 15))
     }
-    assert.equal(receivedBodies.get('/early-complete-200'), '12345678')
+    assert.equal(receivedBodies.get('/early-complete-200')?.length, fullPayload1m.length)
+    assert.equal(receivedBodies.get('/early-complete-200'), fullPayload1m.toString('utf8'))
 
     // 2. Upstream sends 409 + first chunk and waits for the remaining POST body before ending response.
     const r409 = await new Promise((resolve, reject) => {
@@ -1576,6 +1580,7 @@ test('full-duplex POST uploads survive early 200/409 responses and headers-only 
 test('preserves non-chunked Transfer-Encoding codings, distinguishes complete-401-then-upload-RST from mid-response abort, and strictly allowlists 502 log output', async () => {
   const gzipPayload = zlib.gzipSync(Buffer.from('transfer-encoded-gzip-body'))
   const openSockets = new Set()
+  let upstreamAbortedClosed = false
   const rawUpstream = net.createServer({ allowHalfOpen: true }, (sock) => {
     openSockets.add(sock)
     sock.once('close', () => openSockets.delete(sock))
@@ -1597,6 +1602,26 @@ test('preserves non-chunked Transfer-Encoding codings, distinguishes complete-40
           gzipPayload,
           Buffer.from('\r\n0\r\n\r\n'),
         ]))
+        return
+      }
+      if (path === '/te-quoted-param') {
+        sock.end('HTTP/1.1 200 OK\r\nTransfer-Encoding: Foo; key="Value, Test", chunked\r\nConnection: close\r\n\r\n2\r\nok\r\n0\r\n\r\n')
+        return
+      }
+      if (path === '/get-then-rst-on-fin') {
+        sock.write('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok')
+        sock.once('end', () => {
+          if (typeof sock.resetAndDestroy === 'function') sock.resetAndDestroy()
+          else sock.destroy()
+        })
+        return
+      }
+      if (path === '/early-401-keepopen') {
+        // Sends complete 401 without closing so we can verify client upload abort still closes upstream promptly.
+        const body = JSON.stringify({ error: 'abort-check' })
+        sock.write(`HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: ${String(body.length)}\r\n\r\n${body}`)
+        sock.once('end', () => { upstreamAbortedClosed = true; sock.end() })
+        sock.once('close', () => { upstreamAbortedClosed = true })
         return
       }
       if (path === '/complete-401-then-rst') {
@@ -1665,6 +1690,85 @@ test('preserves non-chunked Transfer-Encoding codings, distinguishes complete-40
     assert.equal(teRes.headers['transfer-encoding'], 'gzip, chunked')
     assert.equal(zlib.gunzipSync(teRes.body).toString('utf8'), 'transfer-encoded-gzip-body')
 
+    // 1b. Transfer-Encoding with quoted parameters preserves casing and comma inside quotes verbatim.
+    const teQuoted = await new Promise((resolve, reject) => {
+      const req = http.request({
+        host: '127.0.0.1',
+        port: bridge.port,
+        method: 'GET',
+        path: `http://127.0.0.1:${String(upstreamPort)}/te-quoted-param`,
+        headers: { host: `127.0.0.1:${String(upstreamPort)}`, 'proxy-authorization': bridgeAuth, connection: 'close' },
+      }, (resp) => {
+        const chunks = []
+        resp.on('data', c => chunks.push(c))
+        resp.once('end', () => resolve({ status: resp.statusCode, headers: resp.headers, body: Buffer.concat(chunks).toString('utf8') }))
+        resp.once('error', reject)
+      })
+      req.once('error', reject)
+      req.end()
+    })
+    assert.equal(teQuoted.status, 200)
+    assert.equal(teQuoted.headers['transfer-encoding'], 'Foo; key="Value, Test", chunked')
+    assert.equal(teQuoted.body, 'ok')
+
+    // 1c. Peer replying TCP RST after bridge FIN following a normal GET 200 must never throw uncaughtException.
+    const uncaught = []
+    const onUncaught = (err) => uncaught.push(err)
+    process.on('uncaughtException', onUncaught)
+    try {
+      const rGet = await new Promise((resolve, reject) => {
+        const req = http.request({
+          host: '127.0.0.1',
+          port: bridge.port,
+          method: 'GET',
+          path: `http://127.0.0.1:${String(upstreamPort)}/get-then-rst-on-fin`,
+          headers: { host: `127.0.0.1:${String(upstreamPort)}`, 'proxy-authorization': bridgeAuth, connection: 'close' },
+        }, (resp) => {
+          const chunks = []
+          resp.on('data', c => chunks.push(c))
+          resp.once('end', () => resolve({ status: resp.statusCode, body: Buffer.concat(chunks).toString('utf8') }))
+          resp.once('error', reject)
+        })
+        req.once('error', reject)
+        req.end()
+      })
+      assert.equal(rGet.status, 200)
+      assert.equal(rGet.body, 'ok')
+      await new Promise(r => setTimeout(r, 60))
+      assert.deepEqual(uncaught, [], 'late upstream RST after FIN must be swallowed cleanly')
+    } finally {
+      process.off('uncaughtException', onUncaught)
+    }
+
+    // 1d. Client aborting upload after receiving complete 401 must release the upstream socket immediately.
+    await new Promise((resolve, reject) => {
+      const sock = net.connect(bridge.port, '127.0.0.1', () => {
+        sock.write([
+          `POST http://127.0.0.1:${String(upstreamPort)}/early-401-keepopen HTTP/1.1`,
+          `Host: 127.0.0.1:${String(upstreamPort)}`,
+          `Proxy-Authorization: ${bridgeAuth}`,
+          'Content-Length: 100000',
+          'Connection: keep-alive',
+          '',
+          'head',
+        ].join('\r\n'))
+      })
+      let buf = ''
+      sock.on('data', (c) => {
+        buf += c.toString('latin1')
+        if (buf.includes('abort-check')) {
+          sock.destroy()
+          resolve()
+        }
+      })
+      sock.once('error', reject)
+    })
+    const abortDeadline = Date.now() + 1000
+    while (!upstreamAbortedClosed && Date.now() < abortDeadline) {
+      await new Promise(r => setTimeout(r, 15))
+    }
+    assert.equal(upstreamAbortedClosed, true, 'upstream socket must close promptly when client aborts upload after 401')
+
     // 2. Complete 401 delivered, then upload-side RST during large streamed POST -> intact 401, never 502.
     const r401 = await new Promise((resolve, reject) => {
       const payload = Buffer.alloc(256 * 1024, 0x61)
@@ -1697,7 +1801,9 @@ test('preserves non-chunked Transfer-Encoding codings, distinguishes complete-40
     assert.equal(r401.status, 401)
     assert.deepEqual(r401.body, { error: 'auth-failed' })
 
-    // 3. Mid-response disconnect must surface an error/aborted stream to client, not silent clean EOF.
+    // 3. Mid-response disconnect must deliver 200 + partial body and then surface an error/abort, never clean EOF.
+    let midStatus = 0
+    let midPartial = ''
     const midAbortOutcome = await new Promise((resolve) => {
       const req = http.request({
         host: '127.0.0.1',
@@ -1706,17 +1812,21 @@ test('preserves non-chunked Transfer-Encoding codings, distinguishes complete-40
         path: `http://127.0.0.1:${String(upstreamPort)}/mid-response-abort`,
         headers: { host: `127.0.0.1:${String(upstreamPort)}`, 'proxy-authorization': bridgeAuth, connection: 'close' },
       }, (resp) => {
-        let ended = false
-        resp.on('data', () => {})
-        resp.once('end', () => { ended = true })
-        resp.once('error', () => resolve('error'))
-        resp.once('aborted', () => resolve('aborted'))
-        resp.once('close', () => { if (!ended) resolve('closed-incomplete') })
+        midStatus = resp.statusCode ?? 0
+        let settled = false
+        const done = (tag) => { if (!settled) { settled = true; resolve(tag) } }
+        resp.on('data', (c) => { midPartial += c.toString('utf8') })
+        resp.once('end', () => done('clean-eof'))
+        resp.once('error', () => done('error'))
+        resp.once('aborted', () => done('aborted'))
+        resp.once('close', () => done('closed-incomplete'))
       })
       req.once('error', () => resolve('req-error'))
       req.end()
     })
-    assert.notEqual(midAbortOutcome, 'clean-eof')
+    assert.equal(midStatus, 200)
+    assert.equal(midPartial, 'partial-only')
+    assert.ok(['error', 'aborted', 'closed-incomplete'].includes(midAbortOutcome), `expected mid-response abort, got ${midAbortOutcome}`)
 
     // 4. 502 log allowlist never logs query secrets or arbitrary exception text.
     const r502 = await rawForwardThroughBridge(

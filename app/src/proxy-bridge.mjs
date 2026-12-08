@@ -404,6 +404,39 @@ function cleanForwardHeaders(headers, hostHeader, { keepExpect = false } = {}) {
   return out
 }
 
+function splitHeaderList(value) {
+  const entries = Array.isArray(value) ? value : [String(value)]
+  const tokens = []
+  for (const entry of entries) {
+    let start = 0
+    let inQuotes = false
+    let escaped = false
+    for (let i = 0; i < entry.length; i += 1) {
+      const ch = entry[i]
+      if (escaped) {
+        escaped = false
+        continue
+      }
+      if (ch === '\\' && inQuotes) {
+        escaped = true
+        continue
+      }
+      if (ch === '"') {
+        inQuotes = !inQuotes
+        continue
+      }
+      if (ch === ',' && !inQuotes) {
+        const part = entry.slice(start, i).trim()
+        if (part) tokens.push(part)
+        start = i + 1
+      }
+    }
+    const tail = entry.slice(start).trim()
+    if (tail) tokens.push(tail)
+  }
+  return tokens
+}
+
 function cleanResponseHeaders(headers, { forceClose = false, statusCode = 200, method = 'GET' } = {}) {
   const dynamicHopByHop = collectDynamicHopByHop(headers)
   const out = {}
@@ -412,11 +445,9 @@ function cleanResponseHeaders(headers, { forceClose = false, statusCode = 200, m
     if (value === undefined) continue
     const lower = key.toLowerCase()
     if (lower === 'transfer-encoding') {
-      const entries = Array.isArray(value) ? value : [String(value)]
-      nonChunkedCodings = entries
-        .flatMap(entry => entry.split(','))
-        .map(token => token.trim().toLowerCase())
-        .filter(token => token && token !== 'chunked')
+      // Preserve non-chunked codings and their quoted parameters verbatim; only strip
+      // the outer `chunked` token that Node's HTTP parser already decoded.
+      nonChunkedCodings = splitHeaderList(value).filter(token => token.toLowerCase() !== 'chunked')
       continue
     }
     // Strip hop-by-hop headers (especially upstream `connection: close`, which otherwise tears
@@ -509,7 +540,17 @@ export async function createProxyBridge({
 
   const trackSocket = (socket) => {
     activeSockets.add(socket)
-    socket.once('close', () => { activeSockets.delete(socket) })
+    // Keep a lifecycle fallback error guard on every bridge-owned socket until close:
+    // once ClientRequest detaches its own error listener after response completion, a late
+    // peer RST after FIN would otherwise throw an uncaught ECONNRESET and crash the process.
+    const onLateSocketError = () => {
+      if (socket.listenerCount('error') === 1 && !socket.destroyed) socket.destroy()
+    }
+    socket.on('error', onLateSocketError)
+    socket.once('close', () => {
+      socket.off('error', onLateSocketError)
+      activeSockets.delete(socket)
+    })
     return socket
   }
 
@@ -653,6 +694,14 @@ export async function createProxyBridge({
     let upstreamReq
     let upstreamSocket
 
+    const clientSocket = req.socket
+    let clientCloseGuarded = false
+    const detachClientCloseGuard = () => {
+      if (!clientCloseGuarded) return
+      clientCloseGuarded = false
+      clientSocket?.off('close', onClientSocketClose)
+    }
+
     const clearContinueWait = () => {
       if (continueTimer) {
         clearTimeout(continueTimer)
@@ -669,6 +718,7 @@ export async function createProxyBridge({
 
     const maybeCloseUpstream = () => {
       const uploadDone = uploadFinished || uploadFailed || clientNeverSentBody || !upstreamReq || upstreamReq.destroyed
+      if (uploadDone) detachClientCloseGuard()
       if (!uploadDone || !responseFinished || !upstreamResEnded) return
       if (!upstreamSocket || upstreamSocket.destroyed) return
       if (uploadFailed || clientNeverSentBody) {
@@ -708,6 +758,7 @@ export async function createProxyBridge({
     const destroyUpstream = () => {
       clearContinueWait()
       clearUpstreamCloseTimer()
+      detachClientCloseGuard()
       req.off('readable', onEarlyClientBody)
       if (upstreamReq) req.unpipe(upstreamReq)
       upstreamReq?.destroy()
@@ -724,8 +775,24 @@ export async function createProxyBridge({
       res.writeHead(502, { connection: 'close' }).end('Bad Gateway')
     }
 
+    const onClientSocketClose = () => {
+      if (!req.complete && !uploadFinished) {
+        uploadFailed = true
+        destroyUpstream()
+      } else {
+        detachClientCloseGuard()
+      }
+    }
+    if (clientSocket && !req.complete) {
+      clientCloseGuarded = true
+      clientSocket.once('close', onClientSocketClose)
+    }
+
     req.on('error', () => {
-      if (responseFinished) return
+      if (responseFinished) {
+        onClientSocketClose()
+        return
+      }
       aborted = true
       destroyUpstream()
       if (!res.destroyed) res.destroy()
@@ -733,8 +800,7 @@ export async function createProxyBridge({
     req.once('close', () => {
       if (!req.complete && !uploadFinished) {
         uploadFailed = true
-        if (upstreamReq) req.unpipe(upstreamReq)
-        maybeCloseUpstream()
+        destroyUpstream()
       }
     })
     res.on('close', () => {
@@ -770,7 +836,7 @@ export async function createProxyBridge({
               method: req.method,
               path: `${target.pathname}${target.search}`,
               headers,
-              createConnection: () => (target.protocol === 'https:' ? tls.connect(tlsTargetOptions(socket, targetHost)) : socket),
+              createConnection: () => (target.protocol === 'https:' ? trackSocket(tls.connect(tlsTargetOptions(socket, targetHost))) : socket),
             })
             break
           }
@@ -807,7 +873,7 @@ export async function createProxyBridge({
             method: req.method,
             path: `${target.pathname}${target.search}`,
             headers,
-            createConnection: () => (target.protocol === 'https:' ? tls.connect(tlsTargetOptions(socket, targetHost)) : socket),
+            createConnection: () => (target.protocol === 'https:' ? trackSocket(tls.connect(tlsTargetOptions(socket, targetHost))) : socket),
           })
           break
         } catch (error) {
@@ -878,6 +944,27 @@ export async function createProxyBridge({
         res.flushHeaders()
         upRes.once('end', () => {
           upstreamResEnded = true
+          // Node's ClientRequest detaches its socket `drain` bridge when the response finishes,
+          // which otherwise stalls large POST uploads past the 64 KiB highWaterMark. Re-bridge
+          // socket `drain` to `upstreamReq` while the upload is still actively writing.
+          if (!uploadFinished && !uploadFailed && !clientNeverSentBody && upstreamReq && !upstreamReq.destroyed) {
+            const reqSock = upstreamReq.socket
+            if (reqSock && !reqSock.destroyed && reqSock.writable && reqSock.listenerCount('drain') === 0) {
+              const onDrain = () => {
+                if (!uploadFinished && !uploadFailed && upstreamReq && !upstreamReq.destroyed) {
+                  upstreamReq.emit('drain')
+                }
+              }
+              reqSock.on('drain', onDrain)
+              const detachDrain = () => { reqSock.off('drain', onDrain) }
+              upstreamReq.once('finish', detachDrain)
+              upstreamReq.once('close', detachDrain)
+              upstreamReq.once('error', detachDrain)
+              if (reqSock.writableLength < reqSock.writableHighWaterMark && upstreamReq.writableNeedDrain) {
+                queueMicrotask(onDrain)
+              }
+            }
+          }
           maybeCloseUpstream()
         })
         upRes.on('error', () => {
