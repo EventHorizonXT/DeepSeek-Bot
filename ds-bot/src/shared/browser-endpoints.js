@@ -16,8 +16,9 @@ export const BROWSER_ALLOWED = new Set([
   'resume-work', 'cancel-work', 'resume-room-pause',
   // Bot background tasks
   'bot-stop-task',
-  // Side questions
+  // Side questions and Thread Map side app
   'side-new', 'side-ask', 'side-cancel', 'side-close',
+  'chat-map-read', 'chat-map-analyze', 'chat-map-cancel', 'chat-map-todo', 'chat-map-reset',
   // Bot and group management
   'create-bot', 'update-bot', 'duplicate-bot', 'delete-bot', 'set-main',
   'create-room', 'update-room', 'delete-room',

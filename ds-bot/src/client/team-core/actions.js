@@ -181,6 +181,18 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
       if (!isSideApp(view) && view !== 'workspace') return
       ui.set(state => (state.details && state.view !== view ? { ...state, view, ...(view === 'details' ? { tab: null } : {}), panelYield: yieldTo(state, view) } : state))
     },
+    toggleThreadMap: (id, force = false) => {
+      if (!id) return
+      ui.set((state) => {
+        const snap = roster.getSnapshot()
+        const sameSubject = state.details !== null && subjectOf(snap, state.details) === subjectOf(snap, id)
+        const closing = !force && sameSubject && state.view === 'chat-map' && panelFolded?.('chat-map') !== true
+        if (closing) {
+          return { ...state, details: null, view: 'details', renaming: false, tab: null, panelYield: false, ...(state.rightPanel !== undefined ? { rightPanel: null } : {}) }
+        }
+        return { ...state, inbox: false, details: id, view: 'chat-map', renaming: false, tab: null, panelYield: yieldTo(state, 'chat-map') }
+      })
+    },
     // The Canvas and Reader tabs of a subject. A descriptor from a card, a tool result or
     // an unconsumed open names the file; the host proves it again on every read. `auto`
     // opens never move the user off the conversation they are in: they only touch the
