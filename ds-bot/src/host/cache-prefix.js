@@ -153,6 +153,23 @@ const cacheReadsByRoute = new Map()
 const sentBySession = new Map()
 
 const HASH_STRING_CHUNK_CHARS = 32_768
+// Reused scratch buffer for raw UTF-16LE string hashing so large strings never
+// allocate temporary per-chunk `Buffer`/`ArrayBuffer` instances that wait on GC.
+const HASH_SCRATCH_U8 = new Uint8Array(HASH_STRING_CHUNK_CHARS * 2)
+
+function hexNibble(code) {
+  return code <= 57 ? code - 48 : (code | 32) - 87
+}
+
+// Writes the first `SENT_DIGEST_BYTES` of `hash.copy()` directly into `target`
+// via `digest('hex')` (a JS string, zero `ArrayBuffer` / Node Buffer-pool slab
+// allocation per message), keeping peak `arrayBuffers` strictly within budget.
+function writeDigestPrefix(hash, target, offset) {
+  const hex = hash.copy().digest('hex')
+  for (let i = 0; i < SENT_DIGEST_BYTES; i += 1) {
+    target[offset + i] = (hexNibble(hex.charCodeAt(i * 2)) << 4) | hexNibble(hex.charCodeAt(i * 2 + 1))
+  }
+}
 
 // Streams a canonical structural representation directly into `hash` without
 // allocating an intermediate `JSON.stringify` string (a 5 MiB string of control
@@ -168,7 +185,13 @@ function hashValue(hash, value, seen) {
   if (kind === 'string') {
     hash.update(`S${value.length}:`)
     for (let offset = 0; offset < value.length; offset += HASH_STRING_CHUNK_CHARS) {
-      hash.update(Buffer.from(value.slice(offset, offset + HASH_STRING_CHUNK_CHARS), 'utf16le'))
+      const len = Math.min(HASH_STRING_CHUNK_CHARS, value.length - offset)
+      for (let i = 0; i < len; i += 1) {
+        const code = value.charCodeAt(offset + i)
+        HASH_SCRATCH_U8[i * 2] = code & 0xff
+        HASH_SCRATCH_U8[i * 2 + 1] = code >>> 8
+      }
+      hash.update(HASH_SCRATCH_U8.subarray(0, len * 2))
     }
     hash.update(';')
     return
@@ -232,17 +255,22 @@ function hashValue(hash, value, seen) {
 // is the exact heap cost.
 function promptPrints(options, printCount) {
   const prints = new Uint8Array(printCount * SENT_DIGEST_BYTES)
-  const hash = createHash('sha256')
-  const seen = new Set()
-  hashValue(hash, [options.provider ?? null, options.model ?? null, options.system ?? null, options.tools ?? null, options.toolHistory ?? null], seen)
-  hash.copy().digest().copy(prints, 0, 0, SENT_DIGEST_BYTES)
-  const messages = Array.isArray(options.messages) ? options.messages : []
-  for (let index = 0; index < messages.length; index += 1) {
-    const message = messages[index]
-    hashValue(hash, [message?.role ?? null, message?.content ?? null, message?.toolCallId ?? null, message?.isError ?? null], seen)
-    hash.copy().digest().copy(prints, (index + 1) * SENT_DIGEST_BYTES, 0, SENT_DIGEST_BYTES)
+  try {
+    const hash = createHash('sha256')
+    const seen = new Set()
+    hashValue(hash, [options.provider ?? null, options.model ?? null, options.system ?? null, options.tools ?? null, options.toolHistory ?? null], seen)
+    writeDigestPrefix(hash, prints, 0)
+    const messages = Array.isArray(options.messages) ? options.messages : []
+    for (let index = 0; index < messages.length; index += 1) {
+      const message = messages[index]
+      hashValue(hash, [message?.role ?? null, message?.content ?? null, message?.toolCallId ?? null, message?.isError ?? null], seen)
+      writeDigestPrefix(hash, prints, (index + 1) * SENT_DIGEST_BYTES)
+    }
+    return prints
+  } catch (err) {
+    releaseBackingBuffer(prints)
+    throw err
   }
-  return prints
 }
 
 // Whether two packed digests are the same request prefix.
@@ -268,7 +296,10 @@ function releaseEmptyEntry(sessionId, entry) {
 // reloaded from disk answers again, and its next request is compared against this
 // baseline to prove the prefix was unchanged.
 function setBaseline(entry, baseline) {
-  if (entry.answered !== undefined) sentBytesTotal -= SENT_BASELINE_BYTES
+  if (entry.answered !== undefined) {
+    releaseBackingBuffer(entry.answered.digest)
+    sentBytesTotal -= SENT_BASELINE_BYTES
+  }
   entry.answered = baseline
   if (baseline !== undefined) sentBytesTotal += SENT_BASELINE_BYTES
 }
@@ -363,7 +394,7 @@ function trackSend(entry, send, maxBytes) {
 // whose digests alone would exceed the budget is never fingerprinted at all and
 // leaves only a tiny tombstone (no digest bytes) in the causal order, so a later
 // answer proves nothing instead of falling back to an earlier failed send.
-export function noteSentRequest(sessionId, options, { now = Date.now(), maxBytes = SENT_BYTES_MAX, atSeq } = {}) {
+export function noteSentRequest(sessionId, options, { now = Date.now(), maxBytes = SENT_BYTES_MAX, atSeq, owner } = {}) {
   if (typeof sessionId !== 'string' || sessionId === '' || options === null || typeof options !== 'object') return
   let entry = sentBySession.get(sessionId)
   if (entry === undefined) {
@@ -391,7 +422,7 @@ export function noteSentRequest(sessionId, options, { now = Date.now(), maxBytes
   // allocates, live + pending-GC ArrayBuffer memory still stays within `maxBytes`.
   const singleSendDigestCap = Math.floor(maxBytes / 2)
   const seqStamp = Number.isInteger(atSeq) && atSeq >= 0 ? atSeq : undefined
-  const send = { seq: ++sendSeq, time: now, atSeq: seqStamp, sessionId, prints: null, bytes: SENT_SEND_OVERHEAD_BYTES }
+  const send = { seq: ++sendSeq, time: now, atSeq: seqStamp, sessionId, owner, prints: null, bytes: SENT_SEND_OVERHEAD_BYTES }
   if (bytes <= maxBytes && digestBytes <= singleSendDigestCap) {
     // Evict older pending digests BEFORE allocating the new Uint8Array so peak
     // digest memory stays within `maxBytes` rather than spiking above it first.
@@ -458,6 +489,31 @@ export function clearPendingSentRequests(sessionId) {
   for (const send of entry.sends) dropSend(send)
   entry.sends = []
   releaseEmptyEntry(sessionId, entry)
+}
+
+// Drops every pending send tagged with `owner` across all tracked sessions while
+// leaving other owners' sends and answered baselines intact. Used on plugin
+// teardown so ownership cleanup never relies on a duplicate bounded session set
+// that could desync with `sentBySession` across settlements or evictions.
+export function clearPendingSentRequestsByOwner(owner) {
+  if (owner === undefined) return
+  for (const [sessionId, entry] of sentBySession) {
+    if (entry.sends.length === 0) continue
+    const kept = []
+    let changed = false
+    for (const send of entry.sends) {
+      if (send.owner === owner) {
+        dropSend(send)
+        changed = true
+      } else {
+        kept.push(send)
+      }
+    }
+    if (changed) {
+      entry.sends = kept
+      releaseEmptyEntry(sessionId, entry)
+    }
+  }
 }
 
 // Drops every trace of a Session that is gone for good — archived, deleted,

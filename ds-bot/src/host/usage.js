@@ -18,7 +18,7 @@ import { join } from 'node:path'
 import { openSessions } from './threads.js'
 import { isLocalAgentRoute } from './local-agents/engines.js'
 import { serviceOf } from './services.js'
-import { clearPendingSentRequests, noteSentRequest, releaseSentRequests, settleSentRequests } from './cache-prefix.js'
+import { clearPendingSentRequests, clearPendingSentRequestsByOwner, noteSentRequest, releaseSentRequests, settleSentRequests } from './cache-prefix.js'
 
 const LEDGER_VERSION = 5
 const PAGE_MESSAGES = 2_000
@@ -545,10 +545,8 @@ export function install(rt) {
     return job
   }
   const TRACKED_SESSION_IDS_MAX = 512
-  const notedSendSessions = new Set()
+  const sendOwner = Symbol('ds-bot:usage-sends')
   const idleUnloadedSessions = new Set()
-  // Pure insertion order (matching `sentBySession`'s FIFO session eviction in
-  // `cache-prefix.js`) so re-sending on an older session never desyncs eviction order.
   const trackBounded = (set, id) => {
     if (set.has(id)) return
     if (set.size >= TRACKED_SESSION_IDS_MAX) {
@@ -587,8 +585,7 @@ export function install(rt) {
       journaled.clear()
       unreadable.clear()
       corruptRevisions.clear()
-      for (const sessionId of notedSendSessions) clearPendingSentRequests(sessionId)
-      notedSendSessions.clear()
+      clearPendingSentRequestsByOwner(sendOwner)
       idleUnloadedSessions.clear()
       return pending?.then(() => {
         ledger?.close()
@@ -1322,9 +1319,12 @@ export function install(rt) {
     if (tag === undefined && logicalSessionId !== undefined && options.purpose === undefined) {
       noteSession(logicalSessionId)
       idleUnloadedSessions.delete(logicalSessionId)
-      trackBounded(notedSendSessions, logicalSessionId)
       const liveSeq = serviceOf(ctx, 'sessions')?.get?.(logicalSessionId)?.seq
-      noteSentRequest(logicalSessionId, options, liveSeq !== undefined ? { atSeq: liveSeq } : undefined)
+      noteSentRequest(
+        logicalSessionId,
+        options,
+        liveSeq !== undefined ? { atSeq: liveSeq, owner: sendOwner } : { owner: sendOwner },
+      )
       return next()
     }
     return (async function* meter() {
@@ -1431,17 +1431,14 @@ export function install(rt) {
   rt.onSessionReleased?.((sessionId, { reason } = {}) => {
     if (reason === 'idle-unload') {
       trackBounded(idleUnloadedSessions, sessionId)
-      notedSendSessions.delete(sessionId)
       clearPendingSentRequests(sessionId)
     } else {
       idleUnloadedSessions.delete(sessionId)
-      notedSendSessions.delete(sessionId)
       releaseSentRequests(sessionId)
     }
   })
   ctx.on?.('session-manager/session-deleted', ({ sessionId } = {}) => {
     idleUnloadedSessions.delete(sessionId)
-    notedSendSessions.delete(sessionId)
     releaseSentRequests(sessionId)
   })
   ctx.on?.('session/disposed', (session) => {
@@ -1450,7 +1447,6 @@ export function install(rt) {
     if (idleUnloadedSessions.delete(id)) {
       clearPendingSentRequests(id)
     } else {
-      notedSendSessions.delete(id)
       releaseSentRequests(id)
     }
   })
@@ -1461,7 +1457,6 @@ export function install(rt) {
     if (idleUnloadedSessions.has(id) || liveSession) {
       clearPendingSentRequests(id)
     } else {
-      notedSendSessions.delete(id)
       releaseSentRequests(id)
     }
   })

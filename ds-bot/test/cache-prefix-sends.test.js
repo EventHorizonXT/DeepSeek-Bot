@@ -608,9 +608,11 @@ test('peak budget evicts older digests before allocating the next request, caps 
   }
   assert.equal(isSessionPrefixWarm(loneReader, { now: t0 + 50 * MIN }), true, 'distinct lone surrogates must never collide into false cold votes')
 
-  // Real `process.memoryUsage().arrayBuffers` peak bound across 4 x 210k-message sends
-  // (~2.52 MB each) under the default 8 MiB budget: synchronous ArrayBuffer.transfer(0)
-  // on pre-eviction keeps actual native ArrayBuffer allocation strictly <= 8 MiB without GC.
+  // Real `process.memoryUsage().arrayBuffers` peak bound without GC:
+  // 1) A 5 MiB string hashes through a fixed reusable UTF-16LE scratch buffer (zero per-chunk Buffers).
+  // 2) 4 x 210k-message sends (~2.52 MB each) sampled every 512 messages stay strictly <= 8 MiB
+  //    (zero per-message Buffer-pool slabs from digest(), plus synchronous ArrayBuffer.transfer(0) on eviction).
+  // 3) Mid-hashing throw synchronously detaches the partially filled digest buffer and leaves only a tombstone.
   releaseSentRequests('sends-peak-1')
   releaseSentRequests('sends-peak-2')
   releaseSentRequests('sends-peak-half')
@@ -618,26 +620,60 @@ test('peak budget evicts older digests before allocating the next request, caps 
   releaseSentRequests(sid)
   releaseSentRequests(loneSid)
   const abBaseline = process.memoryUsage().arrayBuffers
-  const bigBatch = Array.from({ length: 210_000 }, () => ({ role: 'user', content: 'x' }))
-  for (let i = 0; i < 3; i += 1) {
-    noteSentRequest(`sends-ab-peak-${i}`, { provider: 'p', model: 'm', messages: bigBatch }, { now: 10_000 + i })
-  }
-  let peakAbDelta = 0
-  const fourthBatch = [...bigBatch]
-  const probeMsg = { role: 'user' }
-  Object.defineProperty(probeMsg, 'content', {
+
+  // 1) 5 MiB ASCII string must not allocate temporary per-chunk UTF-16LE ArrayBuffers.
+  let fiveMibPeak = 0
+  const fiveMibProbe = { role: 'user' }
+  Object.defineProperty(fiveMibProbe, 'content', {
     enumerable: true,
     get() {
-      peakAbDelta = process.memoryUsage().arrayBuffers - abBaseline
-      return 'x'
+      fiveMibPeak = process.memoryUsage().arrayBuffers - abBaseline
+      return 'after-5mib'
     },
   })
-  fourthBatch[0] = probeMsg
-  noteSentRequest('sends-ab-peak-3', { provider: 'p', model: 'm', messages: fourthBatch }, { now: 10_003 })
+  noteSentRequest('sends-ab-5mib', {
+    provider: 'p',
+    model: 'm',
+    messages: [{ role: 'user', content: 'a'.repeat(5 * 1024 * 1024) }, fiveMibProbe],
+  }, { now: 9_999 })
+  assert.ok(fiveMibPeak <= 1024 * 1024, `5 MiB string hashing must not spike arrayBuffers (${fiveMibPeak} B)`)
+  releaseSentRequests('sends-ab-5mib')
+
+  // 2) 4 batches of 210,000 messages sampled every 512 messages without GC.
+  let peakAbDelta = 0
+  const sampledBatch = Array.from({ length: 210_000 }, (_, idx) => {
+    if (idx % 512 !== 0) return { role: 'user', content: 'x' }
+    const msg = { role: 'user' }
+    Object.defineProperty(msg, 'content', {
+      enumerable: true,
+      get() {
+        const delta = process.memoryUsage().arrayBuffers - abBaseline
+        if (delta > peakAbDelta) peakAbDelta = delta
+        return 'x'
+      },
+    })
+    return msg
+  })
+  for (let i = 0; i < 4; i += 1) {
+    noteSentRequest(`sends-ab-peak-${i}`, { provider: 'p', model: 'm', messages: sampledBatch }, { now: 10_000 + i })
+  }
   const afterFourthDelta = process.memoryUsage().arrayBuffers - abBaseline
-  assert.ok(peakAbDelta <= 8 * 1024 * 1024, `real arrayBuffers peak during 4th hash (${peakAbDelta}) must stay <= 8 MiB`)
+  assert.ok(peakAbDelta <= 8 * 1024 * 1024, `real arrayBuffers peak across 4x210k sends (${peakAbDelta}) must stay <= 8 MiB`)
   assert.ok(afterFourthDelta <= 8 * 1024 * 1024, `real arrayBuffers after 4th send (${afterFourthDelta}) must stay <= 8 MiB`)
   for (let i = 0; i < 4; i += 1) releaseSentRequests(`sends-ab-peak-${i}`)
+
+  // 3) Mid-hash exception synchronously releases the pre-allocated digest ArrayBuffer.
+  const circular = {}
+  circular.self = circular
+  const throwingBatch = Array.from({ length: 100_000 }, (_, i) => (
+    i === 99_999 ? { role: 'user', content: circular } : { role: 'user', content: 'x' }
+  ))
+  const abBeforeThrow = process.memoryUsage().arrayBuffers
+  noteSentRequest('sends-ab-throw', { provider: 'p', model: 'm', messages: throwingBatch }, { now: 10_010 })
+  const abAfterThrowDelta = process.memoryUsage().arrayBuffers - abBeforeThrow
+  assert.ok(abAfterThrowDelta <= 64 * 1024, `mid-hash throw must detach digest buffer immediately (${abAfterThrowDelta} B)`)
+  assert.equal(sentRequestFootprint().stones - before.stones, 1, 'mid-hash throw leaves only a tombstone')
+  releaseSentRequests('sends-ab-throw')
   assert.deepEqual(sentRequestFootprint(), before)
 })
 
@@ -703,9 +739,12 @@ test('ordinary session/disposed releases the full entry (including baseline), wh
   assert.equal(isSessionPrefixWarm(reloadReader, { now: t0 + 45 * MIN }), false, 'baseline preserved across idle-unload survived fresh Session object replay and voted cold')
   releaseSentRequests(sidIdle)
 
-  // 3. Plugin dispose clears pending sends (even after 512+ sessions with re-sends on s0,
-  //    proving FIFO eviction parity between `notedSendSessions` and `sentBySession`) AND a
-  //    previously captured llm/stream listener resuming after dispose cannot write new sends.
+  // 3. Plugin dispose clears every pending send owned by this usage instance (even after
+  //    interleaved `step/end` settlements, re-sends on s0, and 512+ session FIFO evictions,
+  //    while leaving other owners' sends untouched), AND a previously captured llm/stream
+  //    listener resuming after dispose cannot write new sends.
+  sent({ provider: 'p', model: 'm', sessionId: 'sends-fifo-0', messages: [{ role: 'user', content: 'pre-settle' }] }, () => (async function* () {})())
+  ctx.emit('session/event', { id: 'sends-fifo-0' }, { type: 'step/end', time: Date.now() })
   for (let i = 0; i < 512; i += 1) {
     sent({ provider: 'p', model: 'm', sessionId: `sends-fifo-${i}`, messages: [{ role: 'user', content: 'x' }] }, () => (async function* () {})())
   }
@@ -713,7 +752,7 @@ test('ordinary session/disposed releases the full entry (including baseline), wh
   sent({ provider: 'p', model: 'm', sessionId: 'sends-fifo-512', messages: [{ role: 'user', content: 'x' }] }, () => (async function* () {})())
   assert.equal(sentRequestFootprint().sessions - before.sessions, 512)
   await ctx.dispose()
-  assert.deepEqual(sentRequestFootprint(), before, 'plugin dispose must reclaim all 512 pending sessions including s1 without FIFO desync')
+  assert.deepEqual(sentRequestFootprint(), before, 'plugin dispose must reclaim all 512 pending sessions even after step/end + re-send + eviction')
   sent({ provider: 'p', model: 'm', sessionId: 'sends-after-dispose', messages: [{ role: 'user', content: 'late' }] }, () => (async function* () {})())
   assert.deepEqual(sentRequestFootprint(), before, 'post-dispose llm/stream invocation must not record pending sends')
 })
