@@ -4,9 +4,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { copyFileSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { copyFile, mkdir, open as openFile, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { LEGACY_THEMES, MAX_EXCHANGES, ROOM_MODES, SECTION_COLORS, SECTION_NAME_MAX, TEXT_KEPT } from './constants.js'
-import { replaceFile } from './files.js'
+import { replaceFile, syncDir } from './files.js'
 import { homeLock } from './home-lock.js'
 import { currentColor, headOf, normalize, unquote } from './text.js'
 import { isActiveTask } from './threads.js'
@@ -1339,6 +1339,14 @@ export function install(rt) {
         // as an empty team (#2238).
         await writeFile(temp, snapshot, { encoding: 'utf8', flush: true })
         ensureLock()
+        // `seen` must stamp the identity of the file this write publishes, captured
+        // from the temp file BEFORE the rename: rename(2) carries inode, mtime and
+        // size over unchanged, so this is exactly the stamp the published file will
+        // bear. Stamping `statePath` only after the rename would leave a race window
+        // in which an outside overwrite of state.json gets falsely adopted as this
+        // host's own write (hiding the external change from the reclaim/adopt checks),
+        // because that later stat cannot tell our inode apart from its replacement.
+        const published = await stat(temp).catch(() => undefined)
         let committed = false
         const applyCommit = () => {
           if (committed) return
@@ -1353,7 +1361,19 @@ export function install(rt) {
         const sync = lease !== undefined || syncRename === true
         await replaceFile(temp, statePath, ensureLock, { sync, onReplaced: sync ? applyCommit : undefined })
         applyCommit()
-        seen = await stampAsync()
+        seen = published !== undefined ? formatStamp(published) : await stampAsync()
+        // Durability, not correctness, is at stake past this point: the new
+        // state.json is already published atomically and every caller's commit
+        // landed, so a directory-fsync failure must NOT reject the save — a
+        // transactional caller (im account swap) that treats the rejection as
+        // "nothing was written" would roll credentials and memory back while
+        // disk already carries the committed state, a half-rollback across
+        // stores. The owed fsync covers only the rename's directory entry
+        // surviving power loss; when it cannot land, warn and keep the write
+        // committed, and the next save's directory sync covers the same entry.
+        await syncDir(dirname(statePath)).catch((error) => {
+          warn('ds-bot: the Bot team file is saved but its directory could not be flushed, so a power loss before the next save may lose this write: %s', error)
+        })
         rt.capabilitiesStateSaved?.()
         for (const listener of savedListeners) {
           try { listener() } catch (error) { warn('ds-bot: saved listener failed: %s', error) }

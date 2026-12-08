@@ -5,12 +5,12 @@
 // No state.works / closedWorks / pairLoops / abandonedWorks / imReplyOrigins / workSeq,
 // and no hardcoded WORK_ASK_BACK_LIMIT or WORK_REWORK_CHECKPOINT counters.
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, unlinkSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { LATE_ANSWER, TEXT_KEPT } from './constants.js'
 import { CoordinationError } from './coordination-db.js'
-import { replaceFileSync } from './files.js'
+import { replaceFileSync, syncDirSync, writeFileFlushedSync } from './files.js'
 import { normalizeImOrigin, sameImOrigin } from './im/origin.js'
 import { headOf, textOf } from './text.js'
 import { terminalWorkContinuation, terminalWorkResultText } from './work-result.js'
@@ -312,15 +312,28 @@ export function install(rt) {
     const temp = `${path}.${process.pid}.tmp`
     try {
       mkdirSync(resultsDir, { recursive: true })
-      writeFileSync(temp, body, 'utf8')
+      // Flushed before the rename publishes it: after a crash or power loss, a
+      // renamed result file whose bytes never reached the disk can come back
+      // empty, and the coordination row pointing at it would read as a lost
+      // result instead of the whole text (#2238).
+      writeFileFlushedSync(temp, body, 'utf8')
       replaceFileSync(temp, path)
-      if (!startupSweepDone) uncommittedStartupResults.add(name)
-      return name
     } catch (error) {
       rt.warn?.('ds-bot: result of work %s not kept whole: %s', id, error)
       try { rmSync(temp, { force: true }) } catch {}
       return undefined
     }
+    // The rename is already published atomically, so a directory-fsync failure
+    // can never un-publish it: the file is already what a reader finds, and the
+    // owed flush only decides whether the entry survives a power loss before the
+    // next write flushes this directory. Warn and keep the result counted as kept.
+    try {
+      syncDirSync(resultsDir)
+    } catch (error) {
+      rt.warn?.('ds-bot: result of work %s is kept but its directory could not be flushed, so a power loss before the next write may lose the file: %s', id, error)
+    }
+    if (!startupSweepDone) uncommittedStartupResults.add(name)
+    return name
   }
 
   function readResultFile(refOrName) {

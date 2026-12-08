@@ -5,7 +5,7 @@
 // phone.json keeps this computer's identity key, its Server token and the paired phones.
 // Only the dsh that owns the team runs the link: two would push each other off the Server.
 import { lookup as dnsLookup } from 'node:dns/promises'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { hostname } from 'node:os'
@@ -42,6 +42,7 @@ import {
   validateIdentityFile,
   validateSshTarget,
 } from './phone-transports.js'
+import { replaceFileSync, syncDirSync, writeFileFlushedSync } from './files.js'
 import { BROWSER_ALLOWED } from '../shared/browser-endpoints.js'
 import {
   DEFAULT_CLOUD_AUTH_ISSUER,
@@ -554,8 +555,27 @@ export function install(rt, {
   const write = () => {
     mkdirSync(rt.home, { recursive: true })
     const temp = `${path}.${process.pid}.tmp`
-    writeFileSync(temp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 })
-    renameSync(temp, path)
+    try {
+      // Flushed before the rename publishes it: after a crash or power loss, a
+      // renamed phone.json whose bytes never reached the disk can come back empty,
+      // and an empty file reads as an unconfigured link that silently forgets every
+      // paired phone (#2238).
+      writeFileFlushedSync(temp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 })
+      replaceFileSync(temp, path)
+    } catch (error) {
+      try { rmSync(temp, { force: true }) } catch {}
+      throw error
+    }
+    // The rename is already published, so a directory-fsync failure can never
+    // un-publish it: it only means the new pairing/revocation may reappear or
+    // vanish after a power loss before the next write flushes the directory.
+    // Warn and keep the write counted as done — throwing here would report a
+    // failure for a change that is already the truth on disk.
+    try {
+      syncDirSync(rt.home)
+    } catch (error) {
+      rt.warn?.('ds-bot: phone.json is written but its directory could not be flushed, so a power loss before the next write may lose this change: %s', error)
+    }
   }
   const effectiveMode = () => {
     if (PHONE_MODES.has(data.mode)) return data.mode
@@ -1288,11 +1308,28 @@ export function install(rt, {
         break
       case 'phone-remove': {
         const id = String(body.id ?? '')
-        if (!registry.revoke(id)) throw invalid('This phone is not paired')
+        // `revoke` throws only out of the write() inside its change callback, and
+        // that callback runs only after the device already left the in-memory
+        // registry — so a throw here always means the pairing is revoked in memory
+        // even though phone.json may still carry it. Whatever happens to the disk
+        // write, the device must never keep its live access: the tunnel and queues
+        // drop first, then the error surfaces so the failure is not silent.
+        let diskError
+        let removed = false
+        try {
+          removed = registry.revoke(id) === true
+        } catch (error) {
+          diskError = error
+          removed = true
+        }
+        if (!removed) throw invalid('This phone is not paired')
+        // Revocation is a security operation: a failing fsync, rename or directory
+        // flush must never skip disconnecting the revoked device's active sessions.
         pushRegistrations.delete(id)
         clearPushQueue(id)
         link?.disconnect(id)
         reconcileFeed()
+        if (diskError !== undefined) throw diskError
         break
       }
       default:
