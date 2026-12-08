@@ -1079,6 +1079,97 @@ test('handoffs.js: a failed intermediate ancestor flush of recursive creation is
   )
 })
 
+// R4 P1 regression (a): host restart after an intermediate ancestor fsync failure
+// must still re-prove that intermediate ancestor on the new host's first write,
+// even though mkdirSync creates nothing new and in-memory debt started empty.
+test('handoffs.js: host restart after intermediate ancestor fsync failure re-proves the full ancestor chain', { skip: skipOnWindows }, async (t) => {
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('ds-bot-csd-probe-')
+  const spy = await spyFs(cleanup, probe)
+  const outer = cleanup.dir('ds-bot-csd-restart-')
+  const mid = join(outer, 'mid')
+  const home = join(mid, 'home')
+  const body = `result-body-${'r'.repeat(TEXT_KEPT + 128)}`
+
+  // Host #1: creates outer/mid/home/handoff-results, but mid fails fsync with EIO.
+  const ctx1 = fakeContext()
+  const warnings1 = []
+  ctx1.logger = { warn: (...args) => warnings1.push(args), info() {} }
+  const rt1 = { ctx: ctx1, home, state: { bots: {}, rooms: {} }, readOnly: () => undefined, warn: (...args) => warnings1.push(args) }
+  installHandoffs(rt1)
+  let failMid = true
+  spy.setOnSyncOpen((path, flags) => {
+    if (failMid && path === mid && flags === 'r') throw EIO()
+  })
+  assert.equal(rt1.keepResultFile('w-restart-1', body), 'w-restart-1.txt')
+  assert.equal(spy.events.some(e => e.op === 'fsyncSync' && e.path === mid), false)
+  await ctx1.dispose()
+
+  // Host #2 (fresh process/host instance with empty in-memory syncedDirs):
+  // fault cleared; first write must still flush mid even though mkdirSync returns undefined.
+  spy.clear()
+  failMid = false
+  spy.setOnSyncOpen(null)
+  const ctx2 = fakeContext()
+  const warnings2 = []
+  ctx2.logger = { warn: (...args) => warnings2.push(args), info() {} }
+  const rt2 = { ctx: ctx2, home, state: { bots: {}, rooms: {} }, readOnly: () => undefined, warn: (...args) => warnings2.push(args) }
+  installHandoffs(rt2)
+  cleanup.dispose(async () => { await ctx2.dispose() })
+  assert.equal(rt2.keepResultFile('w-restart-2', body), 'w-restart-2.txt')
+  assert.ok(
+    spy.events.some(e => e.op === 'fsyncSync' && e.path === mid),
+    'restarted host must fsync the intermediate ancestor on its first write',
+  )
+  // Second write in Host #2 does not repeat mid now that it is proven.
+  spy.clear()
+  assert.equal(rt2.keepResultFile('w-restart-3', body), 'w-restart-3.txt')
+  assert.equal(spy.events.some(e => e.op === 'fsyncSync' && e.path === mid), false)
+})
+
+// R4 P1 regression (b): partial recursive mkdirSync that creates outer/mid and
+// then throws before home/handoff-results must still flush outer (the parent of
+// the partially-created mid) when a same-host retry succeeds.
+test('handoffs.js: partial recursive mkdirSync failure still flushes parent of partially-created dirs on retry', { skip: skipOnWindows }, async (t) => {
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('ds-bot-csd-probe-')
+  const spy = await spyFs(cleanup, probe)
+  const outer = cleanup.dir('ds-bot-csd-partial-')
+  const mid = join(outer, 'mid')
+  const home = join(mid, 'home')
+  const resultsDir = join(home, 'handoff-results')
+  const warnings = []
+  const ctx = fakeContext()
+  ctx.logger = { warn: (...args) => warnings.push(args), info() {} }
+  const rt = { ctx, home, state: { bots: {}, rooms: {} }, readOnly: () => undefined, warn: (...args) => warnings.push(args) }
+  installHandoffs(rt)
+  cleanup.dispose(async () => { await ctx.dispose() })
+  const body = `result-body-${'r'.repeat(TEXT_KEPT + 128)}`
+
+  // Attempt #1: mkdirSync partially creates outer/mid, then fails before home/handoff-results.
+  let failPartial = true
+  spy.setOnMkdirSync((path, options, origMkdirSync) => {
+    if (failPartial && path === resultsDir) {
+      failPartial = false
+      origMkdirSync(mid, { recursive: true })
+      throw EIO()
+    }
+    return origMkdirSync(path, options)
+  })
+  assert.equal(rt.keepResultFile('w-partial-1', body), undefined, 'failed mkdir returns undefined')
+  spy.setOnMkdirSync(null)
+  spy.clear()
+
+  // Attempt #2 (same host): mkdirSync only creates home + handoff-results (mid already exists),
+  // yet outer (parent of partially-created mid), mid, and home must ALL be fsynced.
+  assert.equal(rt.keepResultFile('w-partial-2', body), 'w-partial-2.txt')
+  const fsynced = spy.events.filter(e => e.op === 'fsyncSync').map(e => e.path)
+  assert.ok(fsynced.includes(outer), 'retry must flush outer (parent of partially-created mid)')
+  assert.ok(fsynced.includes(mid), 'retry must flush partially-created mid')
+  assert.ok(fsynced.includes(home), 'retry must flush rt.home')
+  assert.ok(fsynced.includes(resultsDir), 'retry must flush handoff-results itself')
+})
+
 test('handoffs.js: a directory-fsync failure after the publish still counts the result as kept', { skip: skipOnWindows }, async (t) => {
   const cleanup = createCleanup(t)
   const probe = cleanup.dir('ds-bot-csd-probe-')

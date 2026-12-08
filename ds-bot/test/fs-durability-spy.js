@@ -94,6 +94,7 @@ export async function spyFs(cleanup, probeDir) {
   const origWriteFileSync = fs.writeFileSync
   const origRenameSync = fs.renameSync
   const origFsyncSync = fs.fsyncSync
+  const origMkdirSync = fs.mkdirSync
 
   const hooks = {
     dirSync: null,
@@ -102,6 +103,7 @@ export async function spyFs(cleanup, probeDir) {
     renameSync: null,
     rename: null,
     stat: null,
+    mkdirSync: null,
   }
 
   fsp.open = async (path, flags, mode) => {
@@ -110,11 +112,10 @@ export async function spyFs(cleanup, probeDir) {
     return fh
   }
   fsp.rename = async (src, dst) => {
-    events.push({ op: 'rename', src: String(src), dst: String(dst) })
     const result = await origRename(src, dst)
-    // The hook runs after the real publish on purpose: it is the deterministic
-    // post-rename race window, where an external writer can observe the file
-    // at its final path before the writer's own continuation runs.
+    // Record completion AFTER origRename finishes so ordering assertions compare
+    // against a genuinely completed atomic publish, before the post-rename hook.
+    events.push({ op: 'rename', src: String(src), dst: String(dst) })
     if (hooks.rename !== null) await hooks.rename(String(src), String(dst))
     return result
   }
@@ -123,6 +124,7 @@ export async function spyFs(cleanup, probeDir) {
       op: 'writeFile',
       path: String(path),
       flush: typeof options === 'object' && options?.flush === true,
+      body: typeof data === 'string' ? data : (Buffer.isBuffer(data) ? data.toString('utf8') : undefined),
     })
     return origWriteFile(path, data, options)
   }
@@ -132,6 +134,7 @@ export async function spyFs(cleanup, probeDir) {
       op: 'writeFile',
       path,
       flush: typeof options === 'object' && options?.flush === true,
+      body: typeof data === 'string' ? data : (Buffer.isBuffer(data) ? data.toString('utf8') : undefined),
     })
     return origFhWriteFile.call(this, data, options)
   }
@@ -189,6 +192,10 @@ export async function spyFs(cleanup, probeDir) {
     events.push({ op: 'fsyncSync', fd, path: fdPaths.get(fd) })
     return result
   }
+  fs.mkdirSync = function (path, options) {
+    if (hooks.mkdirSync !== null) return hooks.mkdirSync(String(path), options, origMkdirSync)
+    return origMkdirSync.call(this, path, options)
+  }
   syncBuiltinESMExports()
   cleanup.restore(() => {
     fhProto.sync = origFhSync
@@ -203,6 +210,7 @@ export async function spyFs(cleanup, probeDir) {
     fs.writeFileSync = origWriteFileSync
     fs.renameSync = origRenameSync
     fs.fsyncSync = origFsyncSync
+    fs.mkdirSync = origMkdirSync
     syncBuiltinESMExports()
   })
   return {
@@ -214,6 +222,7 @@ export async function spyFs(cleanup, probeDir) {
     setOnRenameSync: fn => { hooks.renameSync = fn },
     setOnRename: fn => { hooks.rename = fn },
     setOnStat: fn => { hooks.stat = fn },
+    setOnMkdirSync: fn => { hooks.mkdirSync = fn },
   }
 }
 

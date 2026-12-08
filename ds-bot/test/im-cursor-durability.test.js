@@ -4565,13 +4565,20 @@ test('host S12-2: the cursor reset is durable in the im directory before the com
     .map((e, i) => ({ e, i }))
     .filter(({ e }) => e.op === 'writeFile' && e.path.startsWith(`${stateTarget}.`) && e.path.endsWith('.tmp'))
   assert.ok(stateWrites.length >= 2, 'the swap commits state.json in several transactional writes (intent, account, completion)')
-  // The completion save is the FIRST state write after the reset write: the
-  // swap is serialized, so nothing else can write state.json in between, and
-  // later trailing saves of updateConnection must not weaken the comparison.
-  const completionWrite = stateWrites.find(({ i }) => i > resetWriteIdx)
-  assert.ok(completionWrite !== undefined, 'the completion save of the swap must write state.json after the reset')
+  const connSnapshot = (e) => {
+    if (typeof e.body !== 'string') return undefined
+    try { return JSON.parse(e.body)?.im?.connections?.[conn.id] } catch { return undefined }
+  }
+  // Locate the swap commit that set pendingCursorReset, then locate the FIRST
+  // state.json write after that whose snapshot actually drops pendingCursorReset.
+  // Checking snapshot content directly prevents a false pass if the marker were
+  // dropped before the cursor rename and a later unrelated save happened after it.
+  const pendingSetWrite = stateWrites.find(({ e }) => connSnapshot(e)?.pendingCursorReset === true)
+  assert.ok(pendingSetWrite !== undefined, 'the swap must persist pendingCursorReset before clearing the cursor')
+  const completionWrite = stateWrites.find(({ e, i }) => i > pendingSetWrite.i && connSnapshot(e)?.pendingCursorReset === undefined)
+  assert.ok(completionWrite !== undefined, 'the completion save of the swap must write a state.json snapshot dropping pendingCursorReset')
   assert.ok(resetRenameIdx < completionWrite.i,
-    'the cursor file replacement must land BEFORE state.json even starts removing pendingCursorReset')
+    'the cursor file replacement must complete BEFORE state.json even starts writing the snapshot that drops pendingCursorReset')
   if (process.platform !== 'win32') {
     const imDirFsyncIdx = spy.events.findIndex((e, i) => i > resetRenameIdx && e.op === 'fsync' && e.path === imDir)
     assert.ok(imDirFsyncIdx !== -1, 'the im directory must be fsynced after the reset rename')
