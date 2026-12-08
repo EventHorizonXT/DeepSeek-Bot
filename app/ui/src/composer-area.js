@@ -1,3 +1,4 @@
+import { setDeepViewInputActions } from './lazy-client/deep-view-host-bridge.js'
 import { createElement as h, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { call } from '../../../ds-bot/src/client/api.js'
@@ -889,6 +890,7 @@ export const Composer = memo(function Composer({
     return true
   }, [persistCurrentQuotes])
   const inputActions = useInput(field, textRef, setText, setCaret, noteTextEdit, insertQuote)
+  useEffect(() => { setDeepViewInputActions(inputActions); return () => setDeepViewInputActions(undefined) }, [inputActions])
   useEffect(() => {
     if (!insertQuoteRef) return undefined
     insertQuoteRef.current = insertQuote

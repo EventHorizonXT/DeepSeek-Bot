@@ -331,6 +331,7 @@ function Node({ node, val, p, surfaceBg, readOnly, inputs, setInputs, answer, do
         <View style={{ gap: 4 }}>
           {n.label !== undefined ? <Text style={[type.caption, { color: p.ink2 }]}>{String(val(n.label) ?? '')}</Text> : null}
           <TextInput
+          maxLength={typeof n.maxLength === 'number' ? n.maxLength : undefined}
             editable={!readOnly && n.readOnly !== true}
             placeholder={n.placeholder !== undefined ? String(val(n.placeholder) ?? '') : undefined}
             placeholderTextColor={p.ink3}
@@ -350,7 +351,7 @@ function Node({ node, val, p, surfaceBg, readOnly, inputs, setInputs, answer, do
         ? `${Array.isArray(n.nodes) ? n.nodes.length : 0} nodes · ${Array.isArray(n.edges) ? n.edges.length : 0} edges`
         : n.type === 'math'
           ? `${Array.isArray(n.curves) ? n.curves.length : 0} curves`
-          : `${Array.isArray(n.markers) ? n.markers.length : 0} markers`
+          : `${Array.isArray(n.locations) ? n.locations.length : 0} ${t('locations')}`
       return (
         <View style={[styles.callout, { backgroundColor: p.hover, borderLeftColor: p.accent, gap: 2 }]}>
           {caption !== '' ? <Text style={[type.small, { color: p.ink, fontWeight: '500' }]}>{caption}</Text> : null}
@@ -427,11 +428,15 @@ function OptionsNode({ n, p, readOnly, answer }: { n: Record<string, unknown>; p
   return (
     <View style={{ gap: 6, marginTop: 4 }}>
       {options.map((o, i) => {
-        const v = String(choiceValue(o)), on = picked.has(v)
+        const label = typeof (o as any)?.label === 'string' && (o as any).label.trim() !== '' ? String((o as any).label) : String(choiceValue(o))
+        const description = typeof (o as any)?.description === 'string' ? String((o as any).description) : ''
+        const v = label
+        const on = picked.has(v)
         return (
           <Pressable key={i} accessibilityRole="button" disabled={readOnly} onPress={() => (multi || allowCustom) ? toggle(v) : answer(id, 'options', { selected: [v] })}
             style={[styles.optionRow, { borderColor: on ? p.accent : p.line, backgroundColor: on ? p.hover : 'transparent' }]}>
-            <Text style={[type.settingsRow, { color: p.ink }]}>{v}</Text>
+            <Text style={[type.settingsRow, { color: p.ink }]}>{label}</Text>
+            {description ? <Text style={[type.settingsRow, { color: p.ink3, fontSize: 12 }]}>{description}</Text> : null}
           </Pressable>
         )
       })}

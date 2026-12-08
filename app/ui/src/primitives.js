@@ -23,6 +23,7 @@ import { fileSizeText } from './image-cache.js'
 import { MarkdownImage, MarkdownImageSession, isLocalMarkdownImage, normalizeMarkdownImageContext } from './markdown-image.js'
 import { MathExpression, escapeCurrencyDollars, normalizeMathDelimiters, remarkCjkFriendlyStrong, remarkGuardCurrencyMath, serializeMathCopySelection } from './math-render.js'
 import { DeepViewFence, DeepViewHtmlFence } from './lazy-client/deep-view-fence-lazy.js'
+import { getDeepViewInputActions, ensureDeepViewWorkspaceImageReader } from './lazy-client/deep-view-host-bridge.js'
 
 const DEEP_VIEW_FENCE_SET = new Set(['deepui', 'deep-view', 'deep-ui', 'deepui-lang', 'deep-view-lang'])
 const DEEP_VIEW_HTML_FENCE_SET = new Set(['deepui-html', 'deep-view-html'])
@@ -446,6 +447,7 @@ function CodeBlock({ children, labels, startLine }) {
       streaming: isUnclosedFence,
       Markdown: MarkdownText,
       sessionId: imageCtx?.sessionId ?? undefined,
+      inputActions: getDeepViewInputActions(),
     }, codeBlockEl)
   }
   return codeBlockEl

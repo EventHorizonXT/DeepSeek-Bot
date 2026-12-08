@@ -112,7 +112,6 @@
     "@xmldom/xmldom": "0.9.12",
     "@xyflow/react": "12.12.1",
     "esbuild": "0.28.2",
-    "jsonrepair": "3.15.0",
     "mafs": "0.21.0",
     "maplibre-gl": "6.18.0",
     "qrcode-generator": "2.0.4",
@@ -131,7 +130,8 @@
     "saxes": "6.0.0",
     "semver": "^7.8.6",
     "undici": "8.11.2",
-    "ws": "8.18.3"
+    "ws": "8.18.3",
+    "jsonrepair": "3.15.0"
   },
   "bin": {
     "ds-bot": "./bin/ds-bot-cli.mjs",

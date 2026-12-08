@@ -103735,6 +103735,7 @@ var FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'u
 var HEIGHT = "dv-view-height";
 var THEME = "dv-view-theme";
 var MIN_HEIGHT = 24;
+var MAX_HEIGHT = 2400;
 function themeVars2() {
   if (typeof getComputedStyle !== "function" || typeof document === "undefined" || !document.body) return {};
   const style2 = getComputedStyle(document.body);
@@ -103749,9 +103750,9 @@ function themeVars2() {
   return vars;
 }
 var cssValue = (value2) => String(value2).replace(/[<>{};]/g, "");
-function frameDocument(html, vars = {}) {
+function frameDocument(html, vars = {}, nonce = "") {
   const root3 = Object.entries(vars).map(([name, value2]) => `${name}:${cssValue(value2)}`).join(";");
-  const report = `(()=>{const send=()=>parent.postMessage({type:${JSON.stringify(HEIGHT)},height:Math.ceil(document.documentElement.getBoundingClientRect().height)},'*');new ResizeObserver(send).observe(document.documentElement);addEventListener('load',send);addEventListener('message',e=>{if(e.source!==parent||!e.data||e.data.type!==${JSON.stringify(THEME)})return;for(const[k,v]of Object.entries(e.data.vars||{}))document.documentElement.style.setProperty(k,String(v))})})()`;
+  const report = `(()=>{const send=()=>parent.postMessage({type:${JSON.stringify(HEIGHT)},nonce:${JSON.stringify(nonce)},height:Math.ceil(document.documentElement.getBoundingClientRect().height)},'*');new ResizeObserver(send).observe(document.documentElement);addEventListener('load',send);addEventListener('message',e=>{if(e.source!==parent||!e.data||e.data.type!==${JSON.stringify(THEME)})return;for(const[k,v]of Object.entries(e.data.vars||{}))document.documentElement.style.setProperty(k,String(v))})})()`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><style>:root{${root3}}html,body{margin:0;padding:0;background:transparent;color:var(--view-ink,var(--bt-ink));font:14px/22px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}*{box-sizing:border-box}</style><script>${report}<\/script></head><body>${html}</body></html>`;
 }
 function HtmlFrame({ node, t: t5 }) {
@@ -103761,13 +103762,15 @@ function HtmlFrame({ node, t: t5 }) {
   const loads = (0, import_react23.useRef)(0);
   const [height, setHeight] = (0, import_react23.useState)(Number.isFinite(node.height) ? node.height : 120);
   const [stopped, setStopped] = (0, import_react23.useState)(false);
-  const doc = (0, import_react23.useMemo)(() => frameDocument(String(node.html ?? ""), themeVars2()), [node.html]);
+  const frameNonce = (0, import_react23.useMemo)(() => `dvf-${Math.random().toString(36).slice(2)}`, []);
+  const doc = (0, import_react23.useMemo)(() => frameDocument(String(node.html ?? ""), themeVars2(), frameNonce), [node.html, frameNonce]);
   (0, import_react23.useEffect)(() => {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return void 0;
     const onMessage = (event) => {
       if (event.source !== frame4.current?.contentWindow || event.data?.type !== HEIGHT) return;
+      if (event.data?.nonce && event.data.nonce !== frameNonce) return;
       const next = Number(event.data.height);
-      if (Number.isFinite(next)) setHeight(Math.max(MIN_HEIGHT, Math.ceil(next)));
+      if (Number.isFinite(next)) setHeight(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.ceil(next))));
     };
     window.addEventListener("message", onMessage);
     const retheme = () => frame4.current?.contentWindow?.postMessage({ type: THEME, vars: themeVars2() }, "*");
@@ -103778,7 +103781,7 @@ function HtmlFrame({ node, t: t5 }) {
       observer2?.disconnect();
     };
   }, []);
-  if (stopped) return /* @__PURE__ */ import_react23.default.createElement("p", { className: "dv-view-frame-stopped" }, tr4("This view tried to open a page and was stopped."));
+  if (stopped) return /* @__PURE__ */ import_react23.default.createElement("p", { className: "dv-view-frame-stopped" }, tr4("htmlFrameStopped", void 0) === "htmlFrameStopped" ? tr4("This view tried to open a page and was stopped.") : tr4("htmlFrameStopped"));
   return /* @__PURE__ */ import_react23.default.createElement(
     "iframe",
     {
@@ -103786,6 +103789,7 @@ function HtmlFrame({ node, t: t5 }) {
       className: "dv-view-frame",
       title: String(node.summary ?? ""),
       sandbox: "allow-scripts",
+      "data-dv-nonce": frameNonce,
       srcDoc: doc,
       referrerPolicy: "no-referrer",
       style: { height: `${height}px` },
@@ -107903,12 +107907,8 @@ function withTitleStatement(source, title) {
 // src/deep-view/lang/index.js
 init_core();
 var LANG_SOURCE_MAX_CHARS = VIEW_BYTE_LIMIT * 4;
-var stream = createStreamParser();
-var streamCompileCache;
 function parseDeepUiLang(source, strict = false) {
-  if (strict) return createStreamParser().set(source, true);
-  streamCompileCache = void 0;
-  return stream.set(source, false);
+  return createStreamParser().set(source, !!strict);
 }
 function uniqueProblems(problems) {
   const seen = /* @__PURE__ */ new Set();
@@ -107940,27 +107940,42 @@ function finalizeCompiled(parse3, strict) {
   }
   return { state: "complete", shown: checked };
 }
-function compileDeepUiLang(source, strict) {
+var streamByOwner = /* @__PURE__ */ new WeakMap();
+function streamStateFor(owner) {
+  const key = owner && typeof owner === "object" ? owner : streamStateFor;
+  let state = streamByOwner.get(key);
+  if (!state) {
+    state = { stream: createStreamParser(), cache: void 0 };
+    streamByOwner.set(key, state);
+  }
+  return state;
+}
+function compileDeepUiLang(source, strict, owner) {
   if (source.length > LANG_SOURCE_MAX_CHARS) {
     return strict ? { state: "invalid", error: `Deep View Lang source exceeds limit of ${LANG_SOURCE_MAX_CHARS} characters` } : { state: "partial" };
   }
-  if (strict || !stream.stepStreaming) {
+  if (strict) {
+    return finalizeCompiled(parseDeepUiLang(source, strict), strict);
+  }
+  const { stream, cache } = streamStateFor(owner);
+  if (!stream.stepStreaming) {
     return finalizeCompiled(parseDeepUiLang(source, strict), strict);
   }
   const step = stream.stepStreaming(
     source,
-    streamCompileCache ? streamCompileCache.version : -1,
-    streamCompileCache ? streamCompileCache.incomplete : false,
-    streamCompileCache ? streamCompileCache.pendingKey : "\0"
+    cache ? cache.version : -1,
+    cache ? cache.incomplete : false,
+    cache ? cache.pendingKey : "\0"
   );
-  if (step.unchanged && streamCompileCache !== void 0) {
-    return streamCompileCache.result;
+  const state = streamStateFor(owner);
+  if (step.unchanged && state.cache !== void 0) {
+    return state.cache.result;
   }
   if (step.unchanged) {
     return finalizeCompiled(stream.set(source, false), false);
   }
   const result = finalizeCompiled(step.parse, false);
-  streamCompileCache = step.cacheable ? { version: step.version, incomplete: step.incomplete, pendingKey: step.pendingKey, result } : void 0;
+  state.cache = step.cacheable ? { version: step.version, incomplete: step.incomplete, pendingKey: step.pendingKey, result } : void 0;
   return result;
 }
 
@@ -108268,14 +108283,15 @@ var uiZh = {
   sending: "正在发送…",
   filling: "正在填入输入框…",
   filled: "已填入输入框，请检查后发送",
-  fillFailed: "未能填入输入框，请检查当前草稿状态",
+  htmlFrameStopped: "该视图尝试打开页面，已被阻止。",
+  fillFailed: "未能填入输入框，请检查当前未发送内容状态",
   fillDraft: "填入输入框",
   waitingDock: "请在输入框上方的卡片中回答。",
   expired: "这张卡片已过期，请让模型重新生成。",
   dismissFailed: "关闭失败，请重试。",
   dismissView: "关闭视图",
-  draftConflict: "输入框已有草稿，请选择填入方式",
-  replaceDraft: "替换草稿",
+  draftConflict: "输入框已有未发送内容，请选择填入方式",
+  replaceDraft: "替换未发送内容",
   appendDraft: "保留并追加",
   steps: "步骤",
   pointValues: "坐标点数值",
@@ -108387,6 +108403,7 @@ var uiEn = {
   sending: "Sending…",
   filling: "Filling the composer…",
   filled: "Added to the composer. Review and send when ready.",
+  htmlFrameStopped: "This view tried to open a page and was stopped.",
   fillFailed: "Could not fill the composer. Check its current draft state.",
   fillDraft: "Fill composer",
   waitingDock: "Answer in the card above the composer.",
@@ -109411,7 +109428,7 @@ function useDvBridge(options) {
 var INLINE_SELF_CONTAINED_CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline' blob:; img-src data: blob:; font-src data: blob:; media-src data: blob:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; navigate-to 'none'">`;
 
 // src/deep-view/react/canvas/vendor-morphdom.js
-var MORPHDOM_SOURCE = `/*! morphdom 2.7.8 | MIT License | Copyright (c) Patrick Steele-Idem <pnidem@gmail.com> (psteeleidem.com) | https://github.com/patrick-steele-idem/morphdom */
+var MORPHDOM_SOURCE = `/*! morphdom 2.7.8 | MIT License | Copyright (c) Patrick Steele-Idem <[redacted-email]> (psteeleidem.com) | https://github.com/patrick-steele-idem/morphdom */
 (function (global, factory) {
     typeof exports === 'object' && typeof module !== 'undefined' ? module.exports = factory() :
     typeof define === 'function' && define.amd ? define(factory) :
@@ -153244,9 +153261,9 @@ var captureError = (kind, cause) => Object.assign(new Error(kind), { kind, cause
 async function openCapture() {
   const devices = navigator.mediaDevices;
   if (!devices?.getUserMedia || typeof MediaRecorder === "undefined") throw captureError("unavailable");
-  let stream2;
+  let stream;
   try {
-    stream2 = await devices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+    stream = await devices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
   } catch (error) {
     throw captureError(error?.name === "NotAllowedError" ? "blocked" : "failed", error);
   }
@@ -153259,15 +153276,15 @@ async function openCapture() {
     audio = new AudioContext();
     analyser = audio.createAnalyser();
     analyser.fftSize = 512;
-    audio.createMediaStreamSource(stream2).connect(analyser);
+    audio.createMediaStreamSource(stream).connect(analyser);
     frame4 = new Float32Array(analyser.fftSize);
-    recorder = new MediaRecorder(stream2);
+    recorder = new MediaRecorder(stream);
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) chunks.push(event.data);
     };
     recorder.start();
   } catch (error) {
-    stream2.getTracks().forEach((track) => track.stop());
+    stream.getTracks().forEach((track) => track.stop());
     void audio?.close().catch(() => {
     });
     throw error;
@@ -153277,7 +153294,7 @@ async function openCapture() {
     if (closed) return;
     closed = true;
     if (recorder.state !== "inactive") recorder.stop();
-    stream2.getTracks().forEach((track) => track.stop());
+    stream.getTracks().forEach((track) => track.stop());
     void audio.close().catch(() => {
     });
   };
@@ -153300,7 +153317,7 @@ async function openCapture() {
           recorder.onstop = resolve2;
           recorder.stop();
         });
-        stream2.getTracks().forEach((track) => track.stop());
+        stream.getTracks().forEach((track) => track.stop());
         const blob = new Blob(chunks, { type: recorder.mimeType });
         if (blob.size === 0) return null;
         const decoded = await audio.decodeAudioData(await blob.arrayBuffer());
@@ -156938,7 +156955,7 @@ function watchReply(read, watch2, consume) {
 function useMicLevel(enabled, targetRef) {
   (0, import_react130.useEffect)(() => {
     if (!enabled || !navigator.mediaDevices?.getUserMedia) return void 0;
-    let stream2 = null;
+    let stream = null;
     let audio = null;
     let frame4 = 0;
     let stopped = false;
@@ -156954,7 +156971,7 @@ function useMicLevel(enabled, targetRef) {
         media.getTracks().forEach((track) => track.stop());
         return;
       }
-      stream2 = media;
+      stream = media;
       try {
         audio = new AudioContext();
         const analyser = audio.createAnalyser();
@@ -156972,8 +156989,8 @@ function useMicLevel(enabled, targetRef) {
         };
         tick();
       } catch {
-        stream2.getTracks().forEach((track) => track.stop());
-        stream2 = null;
+        stream.getTracks().forEach((track) => track.stop());
+        stream = null;
         void audio?.close().catch(() => {
         });
         audio = null;
@@ -156983,7 +157000,7 @@ function useMicLevel(enabled, targetRef) {
     return () => {
       stopped = true;
       cancelAnimationFrame(frame4);
-      stream2?.getTracks().forEach((track) => track.stop());
+      stream?.getTracks().forEach((track) => track.stop());
       void audio?.close().catch(() => {
       });
       write(0);
@@ -163756,6 +163773,17 @@ ${rules.join("\n")}` : rules.join("\n");
     const speech = ctx.get("remote.speech");
     return speech === void 0 || providerId === void 0 ? null : { prepare: () => requestPreparation(speech, providerId) };
   };
+  try {
+    setWorkspaceImageReader(async (sessionId, src, _opts, signal) => {
+      const url = await ctx.uiConversation.imageUrl(sessionId, { path: src });
+      if (!url) return null;
+      const res = await fetch(url, signal ? { signal } : void 0);
+      if (!res.ok) return null;
+      const buf = await res.arrayBuffer();
+      return { bytes: new Uint8Array(buf), mime: res.headers.get("content-type") || void 0 };
+    });
+  } catch {
+  }
   actions.closingReply = (sessionId, turn) => {
     try {
       const binding = ctx.sessions.binding(sessionId);
@@ -164193,7 +164221,9 @@ ${rules.join("\n")}` : rules.join("\n");
     }, function DeepViewFenceSlot(props) {
       const dict = typeof document !== "undefined" && /^zh\b/i.test(document.documentElement?.lang || "") ? uiZh : uiEn;
       const fenceT = (key, params) => english(dict[key] ?? uiEn[key] ?? key, params);
-      return (0, import_react145.createElement)(DeepViewFence, { ...props, t: fenceT, Markdown: import_dsh_client_ui_primitives.MarkdownText });
+      const sessionId = props.sessionId ?? props.session?.id ?? props.face?.sessionId;
+      const inputActions = props.inputActions ?? props.useInput;
+      return (0, import_react145.createElement)(DeepViewFence, { ...props, sessionId, ...inputActions !== void 0 ? { inputActions } : {}, t: fenceT, Markdown: import_dsh_client_ui_primitives.MarkdownText });
     }))),
     ...DEEP_VIEW_HTML_FENCE_LANGUAGES.map((language2) => () => ctx.slots.inject("conversation.chat.markdown.fence", () => ctx.slots.register({
       name: "conversation.chat.markdown.fence",
@@ -164203,7 +164233,8 @@ ${rules.join("\n")}` : rules.join("\n");
     }, function DeepViewHtmlFenceSlot(props) {
       const dict = typeof document !== "undefined" && /^zh\b/i.test(document.documentElement?.lang || "") ? uiZh : uiEn;
       const fenceT = (key, params) => english(dict[key] ?? uiEn[key] ?? key, params);
-      return (0, import_react145.createElement)(DeepViewHtmlFence, { ...props, t: fenceT });
+      const inputActions = props.inputActions ?? props.useInput;
+      return (0, import_react145.createElement)(DeepViewHtmlFence, { ...props, ...inputActions !== void 0 ? { inputActions } : {}, t: fenceT });
     }))),
     ...canDrawUserMessages(hostDrawsUserText) ? [() => installUserBubble(ctx.slots, () => {
       const offs = ["user", "steering"].map((key) => shadow("conversation.chat.node", { key, priority: BOT_PRIORITY, locale: "chat", inject: face }, UserMessageCell));

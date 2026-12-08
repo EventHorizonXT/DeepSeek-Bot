@@ -20,7 +20,8 @@ const stubs = {
 }
 const { outputFiles } = await build({
   entryPoints: [fileURLToPath(new URL('../ui/src/chat.js', import.meta.url))],
-  bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
+  bundle: true, format: 'cjs', platform: 'browser',
+  nodePaths: [fileURLToPath(new URL('../node_modules', import.meta.url))], write: false, logLevel: 'silent',
   external: ['react', 'react-dom'],
   plugins: [{
     name: 'app-chat-stubs',

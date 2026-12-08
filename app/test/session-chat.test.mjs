@@ -106,7 +106,8 @@ const { outputFiles } = await build({
     resolveDir: fileURLToPath(new URL('..', import.meta.url)),
     loader: 'js',
   },
-  bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
+  bundle: true, format: 'cjs', platform: 'browser',
+  nodePaths: [fileURLToPath(new URL('../node_modules', import.meta.url))], write: false, logLevel: 'silent',
   external: ['react', 'react-dom'],
   plugins: [{
     name: 'session-chat-stubs',

@@ -96,6 +96,7 @@ const { outputFiles } = await build({
   bundle: true,
   format: 'cjs',
   platform: 'browser',
+  nodePaths: [fileURLToPath(new URL('../node_modules', import.meta.url))],
   write: false,
   logLevel: 'silent',
   external: ['react', 'react-dom'],

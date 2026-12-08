@@ -1,3 +1,4 @@
+import { ensureDeepViewWorkspaceImageReader } from './deep-view-host-bridge.js'
 // Desktop-only lazy wrapper for inline Deep View Markdown fences (```deepui and
 // ```deepui-html) so cold start never pulls the Deep View engine or chart/diagram
 // vendors into the initial bundle.
@@ -22,6 +23,11 @@ function useDeepViewMod() {
     let live = true
     loadPromise ??= loadMod().then((loaded) => {
       cachedMod = loaded
+      // Workspace relative Image() nodes need a host reader; desktop app supplies session file bytes via feed when available.
+      try {
+        const feed = typeof window !== 'undefined' ? window.__dsBotWorkspaceFileRead : undefined
+        if (typeof feed === 'function') ensureDeepViewWorkspaceImageReader(loaded, feed)
+      } catch {}
       return loaded
     }, (error) => {
       loadPromise = null
@@ -41,7 +47,7 @@ function makeFenceT(mod) {
   return (key, params) => mod.english(dict[key] ?? mod.uiEn[key] ?? key, params)
 }
 
-export function DeepViewFence({ code, language, streaming, Markdown, sessionId, children }) {
+export function DeepViewFence({ code, language, streaming, Markdown, sessionId, inputActions, children }) {
   const mod = useDeepViewMod()
   if (!mod) {
     return h('div', { className: 'dvui-fence dvui-fence-pending', role: 'status' },
@@ -53,11 +59,12 @@ export function DeepViewFence({ code, language, streaming, Markdown, sessionId, 
     streaming,
     Markdown,
     sessionId,
+    ...(inputActions !== undefined ? { inputActions } : {}),
     t: makeFenceT(mod),
   }, children)
 }
 
-export function DeepViewHtmlFence({ code, language, streaming }) {
+export function DeepViewHtmlFence({ code, language, streaming, inputActions }) {
   const mod = useDeepViewMod()
   if (!mod) {
     return h('div', { className: 'dvui-fence dvui-fence-pending', role: 'status' },
@@ -67,6 +74,7 @@ export function DeepViewHtmlFence({ code, language, streaming }) {
     code,
     language,
     streaming,
+    ...(inputActions !== undefined ? { inputActions } : {}),
     t: makeFenceT(mod),
   })
 }

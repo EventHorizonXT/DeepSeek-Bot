@@ -43,7 +43,7 @@ import { VOICE_BUNDLE, closingReplyText, requestPreparation } from './speech.js'
 import { QuestionCard, QuestionDock } from './questions.js'
 import { AnsweredReply, WidgetDock, WIDGET_CSS } from './widget-cell.js'
 import { MarkdownText } from './dsh-primitives.js'
-import { DeepViewFence, DeepViewHtmlFence, DEEP_VIEW_FENCE_LANGUAGES, DEEP_VIEW_HTML_FENCE_LANGUAGES, english, uiEn, uiZh } from '../deep-view/react.js'
+import { DeepViewFence, DeepViewHtmlFence, DEEP_VIEW_FENCE_LANGUAGES, DEEP_VIEW_HTML_FENCE_LANGUAGES, english, uiEn, uiZh, setWorkspaceImageReader } from '../deep-view/react.js'
 import { CHANGES_CSS } from './changes-card.js'
 import { HandoffDock, HANDOFF_CSS } from './handoff-card.js'
 import { WorkPauseDock } from './work-pause-card.js'
@@ -812,6 +812,16 @@ export function apply(ctx) {
   // The full text the voice chat reads aloud: the turn's closing Assistant
   // message, not the turn outline's bounded preview. undefined while the chat
   // view has not materialized the turn; null when the Session is not bound.
+    try {
+    setWorkspaceImageReader(async (sessionId, src, _opts, signal) => {
+      const url = await ctx.uiConversation.imageUrl(sessionId, { path: src })
+      if (!url) return null
+      const res = await fetch(url, signal ? { signal } : undefined)
+      if (!res.ok) return null
+      const buf = await res.arrayBuffer()
+      return { bytes: new Uint8Array(buf), mime: res.headers.get('content-type') || undefined }
+    })
+  } catch {}
   actions.closingReply = (sessionId, turn) => {
     try {
       const binding = ctx.sessions.binding(sessionId)
@@ -1279,7 +1289,9 @@ export function apply(ctx) {
     }, function DeepViewFenceSlot(props) {
       const dict = typeof document !== 'undefined' && /^zh\b/i.test(document.documentElement?.lang || '') ? uiZh : uiEn
       const fenceT = (key, params) => english(dict[key] ?? uiEn[key] ?? key, params)
-      return h(DeepViewFence, { ...props, t: fenceT, Markdown: MarkdownText })
+      const sessionId = props.sessionId ?? props.session?.id ?? props.face?.sessionId
+      const inputActions = props.inputActions ?? props.useInput
+      return h(DeepViewFence, { ...props, sessionId, ...(inputActions !== undefined ? { inputActions } : {}), t: fenceT, Markdown: MarkdownText })
     }))),
     ...DEEP_VIEW_HTML_FENCE_LANGUAGES.map(language => () => ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
       name: 'conversation.chat.markdown.fence',
@@ -1289,7 +1301,8 @@ export function apply(ctx) {
     }, function DeepViewHtmlFenceSlot(props) {
       const dict = typeof document !== 'undefined' && /^zh\b/i.test(document.documentElement?.lang || '') ? uiZh : uiEn
       const fenceT = (key, params) => english(dict[key] ?? uiEn[key] ?? key, params)
-      return h(DeepViewHtmlFence, { ...props, t: fenceT })
+      const inputActions = props.inputActions ?? props.useInput
+      return h(DeepViewHtmlFence, { ...props, ...(inputActions !== undefined ? { inputActions } : {}), t: fenceT })
     }))),
     ...(canDrawUserMessages(hostDrawsUserText) ? [() => installUserBubble(ctx.slots, () => {
       const offs = ['user', 'steering'].map(key => shadow('conversation.chat.node', { key, priority: BOT_PRIORITY, locale: 'chat', inject: face }, UserMessageCell))

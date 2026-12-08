@@ -1,4 +1,4 @@
-const MORPHDOM_SOURCE = `/*! morphdom 2.7.8 | MIT License | Copyright (c) Patrick Steele-Idem <pnidem@gmail.com> (psteeleidem.com) | https://github.com/patrick-steele-idem/morphdom */
+const MORPHDOM_SOURCE = `/*! morphdom 2.7.8 | MIT License | Copyright (c) Patrick Steele-Idem <[redacted-email]> (psteeleidem.com) | https://github.com/patrick-steele-idem/morphdom */
 (function (global, factory) {
     typeof exports === 'object' && typeof module !== 'undefined' ? module.exports = factory() :
     typeof define === 'function' && define.amd ? define(factory) :

@@ -15,12 +15,8 @@ import {
 } from "./parser.js";
 import { autoClose, split } from "./statements.js";
 import { T } from "./tokens.js";
-const stream = createStreamParser();
-let streamCompileCache;
 function parseDeepUiLang(source, strict = false) {
-  if (strict) return createStreamParser().set(source, true);
-  streamCompileCache = void 0;
-  return stream.set(source, false);
+  return createStreamParser().set(source, !!strict);
 }
 function uniqueProblems(problems) {
   const seen = /* @__PURE__ */ new Set();
@@ -52,27 +48,42 @@ function finalizeCompiled(parse, strict) {
   }
   return { state: "complete", shown: checked };
 }
-function compileDeepUiLang(source, strict) {
+const streamByOwner = /* @__PURE__ */ new WeakMap();
+function streamStateFor(owner) {
+  const key = owner && typeof owner === "object" ? owner : streamStateFor;
+  let state = streamByOwner.get(key);
+  if (!state) {
+    state = { stream: createStreamParser(), cache: void 0 };
+    streamByOwner.set(key, state);
+  }
+  return state;
+}
+function compileDeepUiLang(source, strict, owner) {
   if (source.length > LANG_SOURCE_MAX_CHARS) {
     return strict ? { state: "invalid", error: `Deep View Lang source exceeds limit of ${LANG_SOURCE_MAX_CHARS} characters` } : { state: "partial" };
   }
-  if (strict || !stream.stepStreaming) {
+  if (strict) {
+    return finalizeCompiled(parseDeepUiLang(source, strict), strict);
+  }
+  const { stream, cache } = streamStateFor(owner);
+  if (!stream.stepStreaming) {
     return finalizeCompiled(parseDeepUiLang(source, strict), strict);
   }
   const step = stream.stepStreaming(
     source,
-    streamCompileCache ? streamCompileCache.version : -1,
-    streamCompileCache ? streamCompileCache.incomplete : false,
-    streamCompileCache ? streamCompileCache.pendingKey : "\0"
+    cache ? cache.version : -1,
+    cache ? cache.incomplete : false,
+    cache ? cache.pendingKey : "\0"
   );
-  if (step.unchanged && streamCompileCache !== void 0) {
-    return streamCompileCache.result;
+  const state = streamStateFor(owner);
+  if (step.unchanged && state.cache !== void 0) {
+    return state.cache.result;
   }
   if (step.unchanged) {
     return finalizeCompiled(stream.set(source, false), false);
   }
   const result = finalizeCompiled(step.parse, false);
-  streamCompileCache = step.cacheable ? { version: step.version, incomplete: step.incomplete, pendingKey: step.pendingKey, result } : void 0;
+  state.cache = step.cacheable ? { version: step.version, incomplete: step.incomplete, pendingKey: step.pendingKey, result } : void 0;
   return result;
 }
 export {

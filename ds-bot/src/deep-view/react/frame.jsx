@@ -23,6 +23,7 @@ export const FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; sty
 const HEIGHT = 'dv-view-height'
 const THEME = 'dv-view-theme'
 const MIN_HEIGHT = 24
+const MAX_HEIGHT = 2400
 
 export function themeVars() {
   if (typeof getComputedStyle !== 'function' || typeof document === 'undefined' || !document.body) return {}
@@ -40,9 +41,9 @@ export function themeVars() {
 
 const cssValue = value => String(value).replace(/[<>{};]/g, '')
 
-export function frameDocument(html, vars = {}) {
+export function frameDocument(html, vars = {}, nonce = '') {
   const root = Object.entries(vars).map(([name, value]) => `${name}:${cssValue(value)}`).join(';')
-  const report = `(()=>{const send=()=>parent.postMessage({type:${JSON.stringify(HEIGHT)},height:Math.ceil(document.documentElement.getBoundingClientRect().height)},'*');`
+  const report = `(()=>{const send=()=>parent.postMessage({type:${JSON.stringify(HEIGHT)},nonce:${JSON.stringify(nonce)},height:Math.ceil(document.documentElement.getBoundingClientRect().height)},'*');`
     + 'new ResizeObserver(send).observe(document.documentElement);addEventListener(\'load\',send);'
     + `addEventListener('message',e=>{if(e.source!==parent||!e.data||e.data.type!==${JSON.stringify(THEME)})return;for(const[k,v]of Object.entries(e.data.vars||{}))document.documentElement.style.setProperty(k,String(v))})})()`
   return '<!doctype html><html><head><meta charset="utf-8">'
@@ -58,13 +59,15 @@ export function HtmlFrame({ node, t }) {
   const loads = useRef(0)
   const [height, setHeight] = useState(Number.isFinite(node.height) ? node.height : 120)
   const [stopped, setStopped] = useState(false)
-  const doc = useMemo(() => frameDocument(String(node.html ?? ''), themeVars()), [node.html])
+  const frameNonce = useMemo(() => `dvf-${Math.random().toString(36).slice(2)}`, [])
+  const doc = useMemo(() => frameDocument(String(node.html ?? ''), themeVars(), frameNonce), [node.html, frameNonce])
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
     const onMessage = (event) => {
       if (event.source !== frame.current?.contentWindow || event.data?.type !== HEIGHT) return
+      if (event.data?.nonce && event.data.nonce !== frameNonce) return
       const next = Number(event.data.height)
-      if (Number.isFinite(next)) setHeight(Math.max(MIN_HEIGHT, Math.ceil(next)))
+      if (Number.isFinite(next)) setHeight(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.ceil(next))))
     }
     window.addEventListener('message', onMessage)
     const retheme = () => frame.current?.contentWindow?.postMessage({ type: THEME, vars: themeVars() }, '*')
@@ -74,13 +77,14 @@ export function HtmlFrame({ node, t }) {
     observer?.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'style', 'class'] })
     return () => { window.removeEventListener('message', onMessage); observer?.disconnect() }
   }, [])
-  if (stopped) return <p className="dv-view-frame-stopped">{tr('This view tried to open a page and was stopped.')}</p>
+  if (stopped) return <p className="dv-view-frame-stopped">{tr('htmlFrameStopped', undefined) === 'htmlFrameStopped' ? tr('This view tried to open a page and was stopped.') : tr('htmlFrameStopped')}</p>
   return (
     <iframe
       ref={frame}
       className="dv-view-frame"
       title={String(node.summary ?? '')}
       sandbox="allow-scripts"
+      data-dv-nonce={frameNonce}
       srcDoc={doc}
       referrerPolicy="no-referrer"
       style={{ height: `${height}px` }}

@@ -76,7 +76,8 @@
     "pnpm": "11.7.0",
     "undici": "8.11.2",
     "ws": "8.18.3",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "jsonrepair": "3.15.0"
   },
   "devDependencies": {
     "@xterm/addon-fit": "^0.11.0",
@@ -87,7 +88,6 @@
     "esbuild": "0.28.2",
     "extract-zip": "2.0.1",
     "highlight.js": "11.12.0",
-    "jsonrepair": "3.15.0",
     "katex": "0.19.1",
     "mafs": "0.21.0",
     "maplibre-gl": "6.18.0",
