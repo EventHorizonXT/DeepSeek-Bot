@@ -1103,8 +1103,15 @@ test('early upstream 401/400/500 closing before draining 512KB–2MB POST return
 
 test('Expect: 100-continue handles upstream 100 Continue, ignored Expect, early 200, immediate 401+RST, and impatient clients', async () => {
   const openSockets = new Set()
-  let triggerReject401Reset = null
-  let reject401ClientSawBody = false
+  const reject401States = new Map()
+  const getReject401State = (key) => {
+    let state = reject401States.get(key)
+    if (!state) {
+      state = { sawHeaders: false, trigger: null, done: false }
+      reject401States.set(key, state)
+    }
+    return state
+  }
   const upstream = net.createServer({ allowHalfOpen: true }, (sock) => {
     openSockets.add(sock)
     sock.once('close', () => openSockets.delete(sock))
@@ -1120,19 +1127,26 @@ test('Expect: 100-continue handles upstream 100 Continue, ignored Expect, early 
       const cl = Number((head.match(/\r\ncontent-length:\s*(\d+)/iu) ?? [])[1] ?? 0)
       const bodyStart = buf.subarray(end + 4)
 
-      if (path === '/reject-401-rst') {
+      if (path.startsWith('/reject-401-rst')) {
         sock.pause()
+        const state = getReject401State(path)
         const body = JSON.stringify({ error: 'unauthorized', hasExpect, earlyBodyBytes: bodyStart.length })
         sock.write(`HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: ${String(body.length)}\r\nConnection: close\r\n\r\n${body}`, () => {
+          if (sock.destroyed) {
+            state.done = true
+            reject401States.delete(path)
+            return
+          }
           // On Windows Winsock loopback, SO_LINGER(0) inside sock.write's callback purges unread
           // bytes from the peer's receive buffer before the proxy reads the 401. Wait until the
-          // bridge closes upstream or delivers the 401 to the client (with a fallback timer), then RST.
-          let resetDone = false
+          // client receives the flushed 401 headers (single small TCP write already drained from
+          // Winsock), with a short unref'd fallback timer, then send TCP RST.
           const resetNow = () => {
-            if (resetDone) return
-            resetDone = true
+            if (state.done) return
+            state.done = true
+            state.trigger = null
             clearTimeout(fallbackTimer)
-            if (triggerReject401Reset === resetNow) triggerReject401Reset = null
+            reject401States.delete(path)
             if (!sock.destroyed) {
               if (typeof sock.resetAndDestroy === 'function') sock.resetAndDestroy()
               else sock.destroy()
@@ -1140,12 +1154,12 @@ test('Expect: 100-continue handles upstream 100 Continue, ignored Expect, early 
           }
           const fallbackTimer = setTimeout(resetNow, 200)
           fallbackTimer.unref?.()
-          triggerReject401Reset = resetNow
-          if (reject401ClientSawBody) { resetNow(); return }
-          sock.once('end', resetNow)
+          state.trigger = resetNow
+          if (state.sawHeaders) { resetNow(); return }
           sock.once('close', () => {
             clearTimeout(fallbackTimer)
-            if (triggerReject401Reset === resetNow) triggerReject401Reset = null
+            if (state.trigger === resetNow) state.trigger = null
+            reject401States.delete(path)
           })
         })
         return
@@ -1191,7 +1205,7 @@ test('Expect: 100-continue handles upstream 100 Continue, ignored Expect, early 
 
   /** Real raw TCP HTTP/1.1 client exercising exact Expect: 100-continue wire semantics. */
   const rawExpectPost = (path, payload, { sendBodyImmediately = false } = {}) => new Promise((resolve, reject) => {
-    if (path === '/reject-401-rst') reject401ClientSawBody = false
+    const rejectState = path.startsWith('/reject-401-rst') ? getReject401State(path) : null
     const socket = net.connect(bridge.port, '127.0.0.1', () => {
       const headers = [
         `POST http://127.0.0.1:${String(upstreamPort)}${path} HTTP/1.1`,
@@ -1224,9 +1238,9 @@ test('Expect: 100-continue handles upstream 100 Continue, ignored Expect, early 
           }
         }
       }
-      if (path === '/reject-401-rst' && !reject401ClientSawBody && raw.includes('unauthorized')) {
-        reject401ClientSawBody = true
-        triggerReject401Reset?.()
+      if (rejectState && !rejectState.sawHeaders && raw.includes('\r\n\r\n')) {
+        rejectState.sawHeaders = true
+        rejectState.trigger?.()
       }
     })
     socket.once('end', () => {
@@ -1274,7 +1288,7 @@ test('Expect: 100-continue handles upstream 100 Continue, ignored Expect, early 
     //    proxy NEVER sends 100 Continue, sends 0 body bytes, returns 401 (never 502).
     const body2m = Buffer.alloc(2 * 1024 * 1024, 0x72)
     for (let i = 0; i < 5; i += 1) {
-      const r4 = await rawExpectPost('/reject-401-rst', body2m)
+      const r4 = await rawExpectPost(`/reject-401-rst?i=${String(i)}`, body2m)
       assert.equal(r4.sawContinue, false, 'must not send 100 Continue when upstream rejects 401')
       assert.equal(r4.status, 401, `attempt ${String(i)} must return 401, never 502`)
       assert.deepEqual(r4.body, { error: 'unauthorized', hasExpect: true, earlyBodyBytes: 0 })
@@ -1673,7 +1687,10 @@ test('preserves non-chunked Transfer-Encoding codings, distinguishes complete-40
   const gzipPayload = zlib.gzipSync(Buffer.from('transfer-encoded-gzip-body'))
   const openSockets = new Set()
   let upstreamAbortedClosed = false
-  let complete401ClientSawBody = false
+  let complete401ClientSawHeaders = false
+  let complete401ResetSent = false
+  let resolveComplete401Reset = null
+  const complete401ResetPromise = new Promise((resolve) => { resolveComplete401Reset = resolve })
   let armComplete401Reset = null
   const rawUpstream = net.createServer({ allowHalfOpen: true }, (sock) => {
     openSockets.add(sock)
@@ -1723,37 +1740,43 @@ test('preserves non-chunked Transfer-Encoding codings, distinguishes complete-40
         sock.write(
           `HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: ${String(body.length)}\r\nConnection: close\r\n\r\n${body}`,
           () => {
-            // Wait until the bridge delivers the complete 401 body to the client so Windows
-            // Winsock's SO_LINGER(0) RST cannot purge unread 401 bytes from the loopback buffer,
-            // then RST while the large streamed POST is still uploading.
+            if (sock.destroyed) return
+            // Wait until the client receives the flushed 401 headers so Windows Winsock's
+            // SO_LINGER(0) RST cannot purge the single small 401 write out of the bridge's
+            // loopback receive buffer, then RST on the next incoming upload chunk.
             let resetDone = false
             let fallbackTimer = null
             const resetNow = () => {
               if (resetDone) return
               resetDone = true
               if (fallbackTimer !== null) clearTimeout(fallbackTimer)
-              armComplete401Reset = null
+              if (armComplete401Reset === arm) armComplete401Reset = null
               if (!sock.destroyed) {
+                complete401ResetSent = true
                 if (typeof sock.resetAndDestroy === 'function') sock.resetAndDestroy()
                 else sock.destroy()
               }
+              resolveComplete401Reset?.()
             }
             const arm = () => {
-              if (resetDone || fallbackTimer !== null) return
+              if (resetDone) return
+              if (sock.readableEnded) { resetNow(); return }
+              if (fallbackTimer !== null) return
               fallbackTimer = setTimeout(resetNow, 200)
               fallbackTimer.unref?.()
             }
             armComplete401Reset = arm
-            if (complete401ClientSawBody) arm()
+            if (complete401ClientSawHeaders) arm()
             sock.on('data', () => {
-              if (complete401ClientSawBody) resetNow()
+              if (complete401ClientSawHeaders) resetNow()
             })
             sock.once('end', () => {
-              if (complete401ClientSawBody) resetNow()
+              if (complete401ClientSawHeaders) resetNow()
             })
             sock.once('close', () => {
               if (fallbackTimer !== null) clearTimeout(fallbackTimer)
               if (armComplete401Reset === arm) armComplete401Reset = null
+              resolveComplete401Reset?.()
             })
           },
         )
@@ -1886,66 +1909,88 @@ test('preserves non-chunked Transfer-Encoding codings, distinguishes complete-40
     assert.equal(upstreamAbortedClosed, true, 'upstream socket must close promptly when client aborts upload after 401')
 
     // 2. Complete 401 delivered, then upload-side RST during large streamed POST -> intact 401, never 502.
-    const r401 = await new Promise((resolve, reject) => {
-      const payload = Buffer.alloc(256 * 1024, 0x61)
-      let settled = false
-      let gotResponse = false
-      let iv = null
-      const finish = (fn, val) => {
-        if (settled) return
-        settled = true
-        if (iv !== null) clearInterval(iv)
-        fn(val)
+    // Use Connection: keep-alive (standard HTTP/1.1 client behavior) so Node's ServerResponse does
+    // not close the client-side socket with unread POST bytes still arriving (which triggers a TCP
+    // RST on Windows Winsock before the client reads the 401). Keep streaming until upstream RST runs.
+    let r401Interval = null
+    let r401Req = null
+    const r401Uncaught = []
+    const onR401Uncaught = (err) => r401Uncaught.push(err)
+    process.on('uncaughtException', onR401Uncaught)
+    let r401
+    try {
+      r401 = await new Promise((resolve, reject) => {
+        const payload = Buffer.alloc(256 * 1024, 0x61)
+        let settled = false
+        let gotResponse = false
+        const finish = (fn, val) => {
+          if (settled) return
+          settled = true
+          fn(val)
+        }
+        const req = http.request({
+          host: '127.0.0.1',
+          port: bridge.port,
+          agent: false,
+          method: 'POST',
+          path: `http://127.0.0.1:${String(upstreamPort)}/complete-401-then-rst`,
+          headers: {
+            host: `127.0.0.1:${String(upstreamPort)}`,
+            'proxy-authorization': bridgeAuth,
+            'content-length': String(payload.length),
+            connection: 'keep-alive',
+          },
+        }, (resp) => {
+          gotResponse = true
+          complete401ClientSawHeaders = true
+          armComplete401Reset?.()
+          const chunks = []
+          resp.on('data', c => chunks.push(c))
+          resp.once('end', () => {
+            const text = Buffer.concat(chunks).toString('utf8')
+            try {
+              finish(resolve, { status: resp.statusCode, body: JSON.parse(text) })
+            } catch (err) {
+              finish(reject, new Error(`step 2 expected JSON for /complete-401-then-rst (HTTP ${String(resp.statusCode)}), got: ${text.slice(0, 120)} (${err.message})`))
+            }
+          })
+          resp.once('error', err => finish(reject, new Error(`step 2 resp error: ${err.message}`, { cause: err })))
+          resp.once('close', () => {
+            if (!resp.complete) finish(reject, new Error(`step 2 response closed before end (HTTP ${String(resp.statusCode)})`))
+          })
+        })
+        r401Req = req
+        req.on('error', (err) => {
+          if (!gotResponse) finish(reject, new Error(`step 2 req error before response: ${err.message}`, { cause: err }))
+        })
+        let off = 0
+        r401Interval = setInterval(() => {
+          if (complete401ResetSent || req.destroyed) { clearInterval(r401Interval); r401Interval = null; return }
+          const next = Math.min(off + 16_384, payload.length)
+          if (next > off) { req.write(payload.subarray(off, next)); off = next }
+          if (off >= payload.length) { clearInterval(r401Interval); r401Interval = null; req.end() }
+        }, 2)
+      })
+      let rstWaitTimer = null
+      try {
+        await Promise.race([
+          complete401ResetPromise,
+          new Promise((_, reject) => {
+            rstWaitTimer = setTimeout(() => reject(new Error('step 2 timed out waiting for upstream RST during active upload')), 2000)
+            rstWaitTimer.unref?.()
+          }),
+        ])
+      } finally {
+        if (rstWaitTimer !== null) clearTimeout(rstWaitTimer)
       }
-      const req = http.request({
-        host: '127.0.0.1',
-        port: bridge.port,
-        method: 'POST',
-        path: `http://127.0.0.1:${String(upstreamPort)}/complete-401-then-rst`,
-        headers: {
-          host: `127.0.0.1:${String(upstreamPort)}`,
-          'proxy-authorization': bridgeAuth,
-          'content-length': String(payload.length),
-          connection: 'close',
-        },
-      }, (resp) => {
-        gotResponse = true
-        const chunks = []
-        resp.on('data', (c) => {
-          chunks.push(c)
-          if (!complete401ClientSawBody && Buffer.concat(chunks).includes('auth-failed')) {
-            complete401ClientSawBody = true
-            armComplete401Reset?.()
-          }
-        })
-        resp.once('end', () => {
-          if (!complete401ClientSawBody) {
-            complete401ClientSawBody = true
-            armComplete401Reset?.()
-          }
-          const text = Buffer.concat(chunks).toString('utf8')
-          try {
-            finish(resolve, { status: resp.statusCode, body: JSON.parse(text) })
-          } catch (err) {
-            finish(reject, new Error(`Expected JSON for /complete-401-then-rst (HTTP ${String(resp.statusCode)}), got: ${text.slice(0, 120)} (${err.message})`))
-          }
-        })
-        resp.once('error', err => finish(reject, err))
-        resp.once('close', () => {
-          if (!resp.complete) finish(reject, new Error(`Response closed before end (HTTP ${String(resp.statusCode)})`))
-        })
-      })
-      req.on('error', (err) => {
-        if (!gotResponse) finish(reject, err)
-      })
-      let off = 0
-      iv = setInterval(() => {
-        if (settled || req.destroyed) { clearInterval(iv); return }
-        const next = Math.min(off + 16_384, payload.length)
-        if (next > off) { req.write(payload.subarray(off, next)); off = next }
-        if (off >= payload.length) { clearInterval(iv); req.end() }
-      }, 2)
-    })
+      await new Promise(r => setTimeout(r, 25))
+    } finally {
+      if (r401Interval !== null) { clearInterval(r401Interval); r401Interval = null }
+      r401Req?.destroy()
+      process.off('uncaughtException', onR401Uncaught)
+    }
+    assert.equal(complete401ResetSent, true, 'upstream must actually send TCP RST during the streamed POST')
+    assert.deepEqual(r401Uncaught, [], 'upload-side TCP RST after 401 must not throw uncaughtException')
     assert.equal(r401.status, 401)
     assert.deepEqual(r401.body, { error: 'auth-failed' })
 
