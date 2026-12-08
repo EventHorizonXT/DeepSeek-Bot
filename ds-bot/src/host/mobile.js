@@ -96,11 +96,14 @@ const UNREADABLE_HISTORY_NAMES = new Set([
 // `dsh-session-persistence-jsonl` throws as plain `Error` (no errno/code),
 // which `dsh-session-query` wraps in `SESSION_QUERY_PERSISTENCE_FAILED`.
 const PERMANENT_PERSISTENCE_CAUSE_RE = /^(?:corrupt session log\b|session generation filename identifies v\d+, but its header identifies v\d+|session header uses retired policy baseline fields)/i
-const DUPLICATE_SESSION_ID_RE = /^duplicate JSONL session id "(.+)" appears in multiple project directories$/
+const DUPLICATE_SESSION_ID_RE = /^duplicate JSONL session id "([\s\S]+)" appears in multiple project directories$/
 const LEGACY_FLAT_LAYOUT_RE = /^session artifact "(?:\\.|[^"\\])+" uses the unsupported flat-file layout\b/
 const ENCODING_MISMATCH_RE = /^session artifact "(?:\\.|[^"\\])+" uses \.jsonl(?:\.zstd)?, but this backend is configured for compression\b/
-const ANY_RAW_LOG_RE = /\(raw log: .*?\.jsonl(?:\.zstd)?\)$/
-const V4_RAW_LOG_RE = /\(raw log: .*?\.v4\.jsonl(?:\.zstd)?\)$/
+const RETIRED_POLICY_BASELINE_RE = /^session header uses retired policy baseline fields\b/i
+const GENERATION_VERSION_MISMATCH_RE = /^session generation filename identifies v\d+, but its header identifies v\d+/i
+const CORRUPT_LOG_PATH_RE = /^corrupt session log "([\s\S]+?)": /
+const RAW_LOG_CAPTURE_RE = /\(raw log: ([\s\S]+?\.jsonl(?:\.zstd)?)\)$/
+const V4_RAW_LOG_SUFFIX_RE = /\.v4\.jsonl(?:\.zstd)?$/
 const SQLITE_TRANSIENT_OR_IO_CODE_RE = /^SQLITE_(?:BUSY|LOCKED|IOERR|NOMEM|FULL|PROTOCOL|INTERRUPT|ABORT|CANTOPEN|READONLY)/
 
 function collectErrorChain(error) {
@@ -163,6 +166,7 @@ export function isUnreadableHistoryPartError(error, signal, sessionId) {
   // 2. Reject whole-root misconfiguration or cross-session corpus-scan failures
   //    (e.g. flat-file root layout, compression mismatch, foreign duplicate id, or
   //    DSH rc.5 v3->v4 migration failing in `listArtifacts()` on an unrelated sibling).
+  let historicalRawLogPath
   for (const node of chain) {
     const msg = String(node.message ?? '')
     if (ENCODING_MISMATCH_RE.test(msg) || LEGACY_FLAT_LAYOUT_RE.test(msg)) return false
@@ -170,21 +174,32 @@ export function isUnreadableHistoryPartError(error, signal, sessionId) {
     if (dupMatch !== null && typeof sessionId === 'string' && sessionId !== '' && dupMatch[1] !== sessionId) {
       return false
     }
-    if (
-      node.name === 'SessionPersistenceCorruptionError'
-      && ANY_RAW_LOG_RE.test(msg)
-      && !V4_RAW_LOG_RE.test(msg)
-      && node.cause !== undefined
-      && node.cause !== null
-      && typeof node.cause === 'object'
-      && node.cause.name === 'Error'
-      && !isCompressionDecodeError(node.cause)
-    ) {
-      // For pre-v4 historical generations, target-session body corruption is wrapped
-      // in `SessionFormatError` by `readDecodedJsonlSource`. A direct plain `Error`
-      // cause under `generationFailure` comes from `listArtifacts()` sibling scanning
-      // (retired policy baseline, header id/cwd mismatch, filename/header version mismatch).
-      return false
+    if (node.name === 'SessionPersistenceCorruptionError') {
+      const rawMatch = RAW_LOG_CAPTURE_RE.exec(msg)
+      if (rawMatch !== null && !V4_RAW_LOG_SUFFIX_RE.test(rawMatch[1])) {
+        historicalRawLogPath = rawMatch[1]
+      }
+    }
+  }
+  if (historicalRawLogPath !== undefined) {
+    // Before v3->v4 migration calls `listArtifacts()` across sibling sessions, DSH rc.5
+    // already validated the target v3 session's own header via `readGenerationHeader`.
+    // Therefore, inside a historical non-v4 `SessionPersistenceCorruptionError`:
+    //   - `retired policy baseline fields` or `generation filename identifies vX...`
+    //     came from an unrelated sibling header, not the target v3 session;
+    //   - `corrupt session log "<path>": ...` naming a path other than `historicalRawLogPath`
+    //     came from an unrelated sibling's identity validation.
+    // Meanwhile, target v3 body corruption (e.g. torn JSONL record inside a Zstd frame)
+    // stays classified as permanently unreadable so earlier intact history stays reachable.
+    for (let i = 1; i < chain.length; i += 1) {
+      const msg = String(chain[i].message ?? '')
+      if (RETIRED_POLICY_BASELINE_RE.test(msg) || GENERATION_VERSION_MISMATCH_RE.test(msg)) {
+        return false
+      }
+      const pathMatch = CORRUPT_LOG_PATH_RE.exec(msg)
+      if (pathMatch !== null && pathMatch[1] !== historicalRawLogPath) {
+        return false
+      }
     }
   }
 
@@ -726,12 +741,14 @@ export function install(rt) {
             maxMessages: ROOM_PAGE,
           }, deadline)
         } catch (error) {
-          // Never skip the active head part on a latest-page request (`cursor === undefined`):
-          // returning an older part as the latest page would break transcript merge ordering
-          // on desktop clients that already rendered items from the head part. Older parts
-          // (`curIndex < parts.length - 1`) and explicit backward pagination (`cursor !== undefined`)
-          // can safely skip permanently unreadable parts to reach earlier intact history.
-          const canSkipUnreadable = curIndex < parts.length - 1 || cursor !== undefined
+          // Only skip permanently unreadable parts on explicit backward pagination
+          // (`cursor !== undefined`), where desktop/mobile clients prepend earlier
+          // items (`reduceEarlierRoomView`). On latest-page/refresh requests
+          // (`cursor === undefined`), skipping either the head part or a recently
+          // archived part behind an empty head would return an older part to
+          // `mergeLatestPage`, which can invert order (`[B, A]`) or replace
+          // already-rendered messages.
+          const canSkipUnreadable = cursor !== undefined
           if (!canSkipUnreadable || !isUnreadableHistoryPartError(error, deadline, curPart.sessionId)) throw error
           rt.warn?.('ds-bot: skipping unreadable room history part %s of %s: %s', curPart.sessionId, room.id, error?.message ?? error)
           nextCursor = curIndex > 0 ? { part: curIndex - 1 } : null

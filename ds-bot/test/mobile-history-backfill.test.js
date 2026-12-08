@@ -346,15 +346,21 @@ test('real DSH 0.2.2-rc.5 contract: room-chat skips on-disk missing and corrupt 
   await rt.save()
   await rt.load()
 
-  const res = await rt.mobileEndpoint('room-chat', { roomId: room.id })
+  // Latest-page request (`cursor === undefined`) behind an empty head propagates the error on corrupt part 5
+  // so desktop `mergeLatestPage` cannot overwrite or invert a recently rolled-over part already on screen.
+  await assert.rejects(
+    rt.mobileEndpoint('room-chat', { roomId: room.id }),
+    error => error?.code === 'session/not-found',
+  )
+
+  // Explicit backward pagination (`cursor !== undefined`) skips all 5 on-disk corrupt/missing parts to reach intact part 0.
+  const res = await rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: { part: 5 } })
   assert.deepEqual(res.items.map(item => [item.sessionId, item.text]), [
     [intactPart, 'Surviving message in part 0'],
   ])
   assert.equal(res.cursor, null)
-  assert.equal(res.tip.sessionId, headPart, 'tip stays anchored to the head part')
-  assert.equal(res.tip.part, 6)
 
-  // Anti-contract with real OS EACCES on POSIX non-root: must propagate, never skip to part 0.
+  // Anti-contract with real OS EACCES on POSIX non-root: must propagate even on explicit backward pagination.
   if (process.platform !== 'win32' && process.getuid?.() !== 0) {
     const eaccesPart = 's-real-eacces-part'
     const eaccesPath = await persistSession(eaccesPart)
@@ -370,7 +376,7 @@ test('real DSH 0.2.2-rc.5 contract: room-chat skips on-disk missing and corrupt 
     await rt.load()
 
     await assert.rejects(
-      rt.mobileEndpoint('room-chat', { roomId: room.id }),
+      rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: { part: 1 } }),
       (error) => error?.code === 'SESSION_QUERY_PERSISTENCE_FAILED' && error?.cause?.code === 'EACCES',
       'real OS EACCES must propagate instead of silently skipping the part',
     )
@@ -408,7 +414,7 @@ test('room-chat skips corrupt/missing middle, head, mid-cursor, and earliest par
   assert.deepEqual(earliestMissing.items, [])
   assert.equal(earliestMissing.cursor, null)
 
-  // 3. More than ROOM_EMPTY_SCAN_PAGES consecutive corrupt older parts (behind an intact empty head)
+  // 3. More than ROOM_EMPTY_SCAN_PAGES consecutive corrupt older parts on explicit backward pagination
   //    stops at scan budget with resumable cursor.
   pageErrors.delete('s-p0')
   const manyParts = [{ sessionId: 's-p0', endedAt: 1 }]
@@ -423,9 +429,9 @@ test('room-chat skips corrupt/missing middle, head, mid-cursor, and earliest par
   await rt.save()
   await rt.load()
 
-  const first = await rt.mobileEndpoint('room-chat', { roomId: room.id })
+  const first = await rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: { part: manyParts.length - 1 } })
   assert.deepEqual(first.items, [])
-  assert.deepEqual(first.cursor, { part: manyParts.length - ROOM_EMPTY_SCAN_PAGES })
+  assert.deepEqual(first.cursor, { part: manyParts.length - 1 - ROOM_EMPTY_SCAN_PAGES })
 
   const resumed = await rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: first.cursor })
   assert.deepEqual(resumed.items.map(item => [item.sessionId, item.text]), [['s-p0', 'Earliest intact message']])
@@ -473,11 +479,11 @@ test('room-chat anti-contract: transient, abort, timeout, OS errno, and unknown 
   for (const [label, makeError] of fatalErrors) {
     pageErrors.set('s-transient', makeError)
     await assert.rejects(
-      rt.mobileEndpoint('room-chat', { roomId: room.id }),
+      rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: { part: 1 } }),
       error => error instanceof Error,
       `room-chat must rethrow ${label}`,
     )
-    const viaApi = await call('room-chat', { roomId: room.id })
+    const viaApi = await call('room-chat', { roomId: room.id, cursor: { part: 1 } })
     assert.equal(viaApi.ok, false, `/api/bot room-chat must return ok:false on ${label}`)
   }
 })
@@ -601,6 +607,21 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
   assert.equal(isUnreadableHistoryPartError(dupQuoted, undefined, 's"x'), true)
   assert.equal(isUnreadableHistoryPartError(dupQuoted, undefined, 's"y'), false)
 
+  const dupNewline = new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
+    cause: new Error('duplicate JSONL session id "s\nx" appears in multiple project directories'),
+  })
+  assert.equal(isUnreadableHistoryPartError(dupNewline, undefined, 's\nx'), true)
+  assert.equal(isUnreadableHistoryPartError(dupNewline, undefined, 's\ny'), false)
+
+  // Newline in data directory path must still protect an intact v3 from a bad sibling v4 header.
+  const newlinePathSiblingErr = new SessionQueryError('corrupt', 'SESSION_QUERY_CORRUPT_SESSION', {
+    cause: new SessionPersistenceCorruptionError(
+      'session "s-v3": stored log is corrupt: Error: session header uses retired policy baseline fields (raw log: /tmp/dir\nwith-nl/s-v3/session.v3.jsonl.zstd)',
+      { cause: new Error('session header uses retired policy baseline fields') },
+    ),
+  })
+  assert.equal(isUnreadableHistoryPartError(newlinePathSiblingErr, undefined, 's-v3'), false)
+
   const flatRoot = new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
     cause: new Error('session artifact "/tmp/proj/s~002Fx.jsonl.zstd" uses the unsupported flat-file layout; use a separate root or move it into a project/session directory before loading'),
   })
@@ -656,7 +677,7 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
   await rt.load()
 
   warnings.length = 0
-  const skippedDup = await rt.mobileEndpoint('room-chat', { roomId: room.id })
+  const skippedDup = await rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: { part: 1 } })
   assert.deepEqual(skippedDup.items.map(item => [item.sessionId, item.text]), [[intactPart, 'Intact older message']])
   assert.ok(
     warnings.some(line => /duplicate JSONL session id "s-real-dup-p1"/.test(line)),
@@ -702,7 +723,7 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
   await rt.load()
 
   await assert.rejects(
-    rt.mobileEndpoint('room-chat', { roomId: room.id }),
+    rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: { part: 1 } }),
     error => error?.code === 'SESSION_QUERY_CORRUPT_SESSION' && /retired policy baseline fields/.test(String(error?.cause?.message ?? error?.message ?? '')),
     'v3 migration failure caused by a sibling bad v4 retired-policy header must propagate rather than skipping the intact v3 part',
   )
@@ -712,10 +733,32 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
   // v3's SessionPersistenceCorruptionError — MUST ALSO propagate, not skip intact v3!
   writeFileSync(join(siblingDir, 'session.v4.jsonl.zstd'), zstdFrame(makeHeaderLine('s-different-id', 4)))
   await assert.rejects(
-    rt.mobileEndpoint('room-chat', { roomId: room.id }),
+    rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: { part: 1 } }),
     error => error?.code === 'SESSION_QUERY_CORRUPT_SESSION' && /corrupt session log/.test(String(error?.cause?.message ?? error?.message ?? '')),
     'v3 migration failure caused by a sibling bad v4 mismatched header id must propagate rather than skipping the intact v3 part',
   )
+
+  // Remove the bad sibling v4 and corrupt the v3 part's OWN body with a torn JSONL record inside a valid Zstd frame:
+  // DSH prepareMigration() wraps a plain Error in SessionPersistenceCorruptionError for v3's own body —
+  // explicit backward pagination MUST skip the genuinely corrupt v3 part and backfill `intactPart`!
+  rmSync(siblingDir, { recursive: true, force: true })
+  writeFileSync(
+    join(intactDir, 'session.v3.jsonl.zstd'),
+    Buffer.concat([
+      zstdFrame(`${JSON.stringify({
+        type: 'session',
+        version: 3,
+        id: v3Part,
+        createdAt: 1000,
+        cwd: projectDir,
+        isSeeded: false,
+        delegationDepth: 0,
+      })}\n`),
+      zstdFrame('{"seq":'),
+    ]),
+  )
+  const skippedOwnCorruptV3 = await rt.mobileEndpoint('room-chat', { roomId: room.id, cursor: { part: 1 } })
+  assert.deepEqual(skippedOwnCorruptV3.items.map(item => [item.sessionId, item.text]), [[intactPart, 'Intact older message']])
 })
 
 test('image and file-download skip permanently unreadable parts when scanning multi-part history, while rethrowing transient errors', async (t) => {
