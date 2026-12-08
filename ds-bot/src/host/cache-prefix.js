@@ -204,10 +204,11 @@ function recordRetention(route, sample) {
 // is a misjudgment). Retention is monotone, so one threshold explains consistent
 // evidence; stray misses or hits are outvoted rather than trusted. Ties keep the
 // larger threshold, and "never expires" (Infinity) wins every tie, so a prefix is
-// treated as gone only when the evidence clearly says so. Returns Infinity, or a
-// threshold backed by at least two expiries at or above it and raised to at least
-// the second-shortest expiry, so one stray short miss cannot pull it down (an
-// overnight expiry only says the prefix is gone within that long gap).
+// treated as gone only when the evidence clearly says so. Returns Infinity, or the
+// second-shortest of the expiries at or above the best threshold (at least two),
+// so one stray short miss cannot pull it down: an overnight expiry only says the
+// prefix is gone within that long gap, and a miss already outvoted by survivals
+// past it does not count.
 function retentionThreshold(samples) {
   const expiries = samples.filter(sample => !sample.survived)
   if (expiries.length < RETENTION_MIN_EXPIRIES) return Infinity
@@ -225,22 +226,33 @@ function retentionThreshold(samples) {
     }
   }
   if (best === Infinity) return Infinity
-  const support = expiries.filter(sample => sample.gap >= best).length
-  if (support < RETENTION_MIN_EXPIRIES) return Infinity
-  const shortest = expiries.map(sample => sample.gap).sort((a, b) => a - b)
-  return Math.max(best, shortest[RETENTION_MIN_EXPIRIES - 1])
+  const supported = expiries.filter(sample => sample.gap >= best).map(sample => sample.gap).sort((a, b) => a - b)
+  return supported.length >= RETENTION_MIN_EXPIRIES ? supported[RETENTION_MIN_EXPIRIES - 1] : Infinity
 }
 
 // True when the route's evidence from the last day says a prefix is gone after
-// `elapsed`. A sample dated in the future (the clock moved back) does not count,
-// nor does a miss without a cache-read count on a route not known to report one.
+// `elapsed`: past the route's threshold, and at this gap the direct evidence agrees
+// (at least two expiries at or below it, outnumbering survivals at or above it).
+// A sample dated in the future (the clock moved back) does not count, nor does a
+// miss without a cache-read count on a route not known to report one.
 function routeDropsPrefixAfter(route, elapsed, now) {
   const samples = retentionByRoute.get(route)
   if (samples === undefined) return false
+  // A read dated in the future still shows the route reports cache reads.
   const reads = cacheReadsByRoute.get(route)
-  const reportsReads = reads !== undefined && isRecent(reads, now)
+  const reportsReads = reads !== undefined && now - reads <= RETENTION_SAMPLE_MAX_AGE_MS
   const recent = samples.filter(sample => isRecent(sample.at, now) && (sample.survived || sample.reported || reportsReads))
-  return elapsed >= retentionThreshold(recent)
+  if (elapsed < retentionThreshold(recent)) return false
+  let dead = 0
+  let alive = 0
+  for (const sample of recent) {
+    if (sample.survived) {
+      if (sample.gap >= elapsed) alive += 1
+    } else if (sample.gap <= elapsed) {
+      dead += 1
+    }
+  }
+  return dead >= RETENTION_MIN_EXPIRIES && dead > alive
 }
 
 // Request headers are compared by content: a header that differs from the previous

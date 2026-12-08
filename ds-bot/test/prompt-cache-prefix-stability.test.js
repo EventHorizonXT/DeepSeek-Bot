@@ -897,6 +897,40 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
     answer(45.3, 102_000),
   ])
   assert.equal(at(thin, 45.3 + 25), true, 'one expiry past the threshold is not enough')
+  // A short miss already outvoted by longer survivals does not help pull the
+  // threshold down: here only the 30-minute and 8-hour expiries back it.
+  const outvotedMiss = sessionOf('retention-outvoted-miss', [
+    answer(0, 100_000),
+    ...wake(6),
+    answer(6.1, 100_400),
+    ...wake(16.1),
+    answer(16.2, 1_000, 100_400),
+    ...wake(36.2),
+    answer(36.3, 1_000, 101_400),
+    ...wake(66.3),
+    answer(66.4, 103_000),
+    ...wake(546.4),
+    answer(546.5, 103_500),
+  ])
+  assert.equal(at(outvotedMiss, 546.5 + 60), true, 'E6 is outvoted, so retention is about 8 hours, not 30 minutes')
+  assert.equal(at(outvotedMiss, 546.5 + 500), false)
+  // At the gap asked about, the direct evidence must agree: at 10 minutes two misses
+  // (6 and 8) tie two later hits (30 and 300), so it stays warm.
+  const tiedAtGap = sessionOf('retention-tied-at-gap', [
+    answer(0, 100_000),
+    ...wake(6),
+    answer(6.1, 100_400),
+    ...wake(14.1),
+    answer(14.2, 100_800),
+    ...wake(44.2),
+    answer(44.3, 1_000, 100_800),
+    ...wake(284.3),
+    answer(284.4, 103_000),
+    ...wake(584.4),
+    answer(584.5, 1_000, 103_000),
+  ])
+  assert.equal(at(tiedAtGap, 584.5 + 10), true, 'two misses against two hits at this gap')
+  assert.equal(at(tiedAtGap, 584.5 + 60), false, 'past 30 minutes only the 300-minute hit is left against them')
   // One stray short miss plus an ordinary overnight expiry: the overnight one only
   // says the prefix is gone within 8 hours, so 30 minutes stays warm.
   const overnight = sessionOf('retention-overnight', [
@@ -1160,6 +1194,10 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
   assert.equal(at(sessionOf('retention-unreported', silentRows), 13.2 + 10), true, 'no cache-read count is not a miss')
   const reporting = sessionOf('retention-reporting', [...silentRows, ...wake(13.5), answer(13.6, 1_000, 100_800)])
   assert.equal(at(reporting, 13.6 + 10), false, 'the route reports cache reads, so a missing count is a zero')
+  // A cache read dated in the future (the clock moved back) still shows the route
+  // reports cache reads.
+  observeCacheRetention(sessionOf('retention-reads-ahead', [answer(2_000, 1_000, 100_000)], { id: 'reads-ahead' }))
+  assert.equal(at(sessionOf('retention-reads-ahead', silentRows, { id: 'reads-ahead-now' }), 13.2 + 10), false)
   // An answer dated in the future means the clock moved back: it is recent.
   assert.equal(at(sessionOf('retention-clock-back', [answer(10, 120_000)]), 9), true)
 
