@@ -1602,20 +1602,30 @@ test('syncFile() rejects directory handles as EISDIR without calling fh.sync() (
   const cleanup = createCleanup(t)
   const dir = cleanup.dir('ds-bot-syncfile-dir-')
   let syncAttempted = false
-  let closed = false
+  let closed = 0
+  let mode = 'r+-handle'
   const origOpen = fsp.open
   fsp.open = async (p, flags, ...rest) => {
-    if (p === dir && flags === 'r+') {
-      return {
-        async stat() {
-          return { size: 0, ino: 0, dev: 0, isDirectory: () => true }
-        },
-        async sync() {
-          syncAttempted = true
-        },
-        async close() {
-          closed = true
-        },
+    if (p === dir) {
+      if (mode === 'r+-handle' && flags === 'r+') {
+        return {
+          async stat() { return { size: 0, ino: 0, dev: 0, isDirectory: () => true } },
+          async sync() { syncAttempted = true },
+          async close() { closed += 1 },
+        }
+      }
+      if (mode === 'r+-eperm' && flags === 'r+') {
+        throw Object.assign(new Error('access denied on dir'), { code: 'EPERM' })
+      }
+      if (mode === 'rofs-fallback') {
+        if (flags === 'r+') throw Object.assign(new Error('read-only fs'), { code: 'EROFS' })
+        if (flags === 'r') {
+          return {
+            async stat() { return { size: 0, ino: 0, dev: 0, isDirectory: () => true } },
+            async sync() { syncAttempted = true },
+            async close() { closed += 1 },
+          }
+        }
       }
     }
     return origOpen(p, flags, ...rest)
@@ -1627,6 +1637,78 @@ test('syncFile() rejects directory handles as EISDIR without calling fh.sync() (
   })
 
   await assert.rejects(syncFile(dir), { code: 'EISDIR' })
+  assert.equal(closed, 1, 'r+ directory FileHandle must be closed in finally')
+
+  mode = 'r+-eperm'
+  await assert.rejects(syncFile(dir), { code: 'EISDIR' })
+
+  if (process.platform !== 'win32') {
+    mode = 'rofs-fallback'
+    await assert.rejects(syncFile(dir), { code: 'EISDIR' })
+    assert.equal(closed, 2, 'POSIX read-only fallback directory FileHandle must be closed in finally')
+  }
   assert.equal(syncAttempted, false, 'syncFile must reject a directory handle before calling fh.sync')
-  assert.equal(closed, true, 'directory FileHandle must be closed in finally')
+})
+
+test('append() normalizes Windows r+ EPERM on a directory to EISDIR, preserves real file EPERM, and passes unmocked', async (t) => {
+  const cleanup = createCleanup(t)
+  const { rt, file } = host(t, cleanup)
+
+  // 1. Unmocked pre-existing directory: cold append fails with EISDIR and keeps entry.size === -1.
+  const coldBook = 'group-real-dir-cold'
+  mkdirSync(file(coldBook), { recursive: true })
+  rt.ledger.append(coldBook, { seq: 1, text: 'blocked' })
+  await assert.rejects(rt.ledger.written(coldBook), { code: 'EISDIR' })
+  assert.deepEqual(rt.ledger.records(coldBook), [])
+  assert.equal(rt.ledger.open(coldBook).size, -1)
+
+  // 2. Unmocked cached non-empty book replaced by directory: resets entry.size to -1 and keeps prior record.
+  const swapBook = 'group-real-dir-swap'
+  rt.ledger.append(swapBook, { seq: 1, text: 'kept' })
+  await rt.ledger.written(swapBook)
+  assert.ok(rt.ledger.open(swapBook).size > 0)
+  rmSync(file(swapBook))
+  mkdirSync(file(swapBook))
+  rt.ledger.append(swapBook, { seq: 2, text: 'blocked' })
+  await assert.rejects(rt.ledger.written(swapBook), { code: 'EISDIR' })
+  assert.deepEqual(rt.ledger.records(swapBook).map(r => r.text), ['kept'])
+  assert.equal(rt.ledger.open(swapBook).size, -1)
+
+  // 3. Simulated Windows libuv r+ EPERM: directory (incl. cached size > 0) normalizes to EISDIR; real file keeps EPERM.
+  const swapEpermBook = 'group-win-eperm-dir-swap'
+  rt.ledger.append(swapEpermBook, { seq: 1, text: 'cached' })
+  await rt.ledger.written(swapEpermBook)
+  assert.ok(rt.ledger.open(swapEpermBook).size > 0)
+  rmSync(file(swapEpermBook))
+  mkdirSync(file(swapEpermBook))
+
+  const regularBook = 'group-real-file-eperm'
+  rt.ledger.append(regularBook, { seq: 1, text: 'ok' })
+  await rt.ledger.written(regularBook)
+  const regularSize = rt.ledger.open(regularBook).size
+  assert.ok(regularSize > 0)
+
+  const dirTarget = file(swapEpermBook)
+  const fileTarget = file(regularBook)
+  const origOpen = fsp.open
+  fsp.open = async (p, flags, ...rest) => {
+    if (flags === 'r+' && (p === dirTarget || p === fileTarget)) {
+      throw Object.assign(new Error('simulated EPERM'), { code: 'EPERM' })
+    }
+    return origOpen(p, flags, ...rest)
+  }
+  syncBuiltinESMExports()
+  cleanup.restore(() => {
+    fsp.open = origOpen
+    syncBuiltinESMExports()
+  })
+
+  rt.ledger.append(swapEpermBook, { seq: 2, text: 'dir-eperm' })
+  await assert.rejects(rt.ledger.written(swapEpermBook), { code: 'EISDIR' })
+  assert.deepEqual(rt.ledger.records(swapEpermBook).map(r => r.text), ['cached'])
+  assert.equal(rt.ledger.open(swapEpermBook).size, -1, 'Windows r+ EPERM on directory must normalize to EISDIR and reset entry.size')
+
+  rt.ledger.append(regularBook, { seq: 2, text: 'file-eperm' })
+  await assert.rejects(rt.ledger.written(regularBook), { code: 'EPERM' })
+  assert.equal(rt.ledger.open(regularBook).size, regularSize, 'real regular-file EPERM must preserve cached entry.size')
 })

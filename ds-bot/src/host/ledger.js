@@ -15,7 +15,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { assertNotDirectory, replaceFile, syncDir, syncDirSync, syncFile, writeFileFlushed, writeFileFlushedSync } from './files.js'
+import { assertNotDirectory, assertOpenErrorNotDirectory, replaceFile, syncDir, syncDirSync, syncFile, writeFileFlushed, writeFileFlushedSync } from './files.js'
 import { pidAlive } from './home-lock.js'
 import { searchTextFor } from './search-text.js'
 
@@ -674,6 +674,7 @@ export function install(rt) {
         if (pendingRepair.get(book) === pending) pendingRepair.delete(book)
         return
       }
+      await assertOpenErrorNotDirectory(error, pathOf(book))
       throw error
     }
     try {
@@ -1546,17 +1547,28 @@ export function install(rt) {
       try {
         fh = await openFile(filePath, 'r+')
       } catch (openError) {
-        if (openError?.code !== 'ENOENT') throw openError
+        if (openError?.code !== 'ENOENT') {
+          await assertOpenErrorNotDirectory(openError, filePath)
+          throw openError
+        }
         try {
           fh = await openFile(filePath, 'wx+')
           createdFile = true
           notePublish()
           markDirSyncPending(book, gen)
         } catch (createError) {
-          if (createError?.code !== 'EEXIST') throw createError
+          if (createError?.code !== 'EEXIST') {
+            await assertOpenErrorNotDirectory(createError, filePath)
+            throw createError
+          }
           notePublish()
           markDirSyncPending(book, gen)
-          fh = await openFile(filePath, 'r+')
+          try {
+            fh = await openFile(filePath, 'r+')
+          } catch (retryError) {
+            await assertOpenErrorNotDirectory(retryError, filePath)
+            throw retryError
+          }
         }
       }
       try {

@@ -1,5 +1,5 @@
 import { closeSync, fsyncSync, openSync, renameSync, writeFileSync } from 'node:fs'
-import { open, rename, writeFile } from 'node:fs/promises'
+import { open, rename, stat, writeFile } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 
 function assertFilePath(filePath, fnName) {
@@ -65,6 +65,19 @@ export function assertNotDirectory(st, filePath, op = 'open') {
 }
 
 /**
+ * On Windows, libuv opens `'r+'` without `FILE_FLAG_BACKUP_SEMANTICS`, so
+ * opening a directory fails with `EPERM`/`EACCES` instead of `EISDIR`. Re-stat
+ * only on those errors so directory collisions normalize to `EISDIR` while real
+ * regular-file permission errors stay untouched.
+ */
+export async function assertOpenErrorNotDirectory(error, filePath, op = 'open') {
+  if (error?.code === 'EPERM' || error?.code === 'EACCES') {
+    const st = await stat(filePath).catch(() => undefined)
+    assertNotDirectory(st, filePath, op)
+  }
+}
+
+/**
  * Opens an existing file at `filePath` and calls `fsync` on it before closing.
  * Uses `'r+'` first because Windows `FlushFileBuffers` requires write access;
  * on POSIX, falls back to `'r'` if the file is read-only.
@@ -75,6 +88,7 @@ export async function syncFile(filePath) {
   try {
     fh = await open(filePath, 'r+')
   } catch (error) {
+    await assertOpenErrorNotDirectory(error, filePath)
     if (process.platform === 'win32' || (error?.code !== 'EACCES' && error?.code !== 'EPERM' && error?.code !== 'EROFS')) {
       throw error
     }
