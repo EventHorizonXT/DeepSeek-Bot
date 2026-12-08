@@ -1295,8 +1295,9 @@ export function install(rt) {
     tag?.kind ?? (purpose === 'handoff' || purpose === 'steward' ? 'compaction' : (purpose ?? 'other'))
   )
   // A Session's own requests are in its log; every other request is metered here.
-  // This is the last `llm/stream` listener, so a Session request seen here is the
-  // one the provider gets: its prompt prefix is noted for cache-retention evidence.
+  // This is the last `llm/stream` listener, so a Session request seen here carries
+  // every hook's rewrite (only the adapter's own projection follows): its prompt
+  // prefix is noted for cache-retention evidence.
   ctx.on('llm/stream', (options, next) => {
     const tag = tags.get(options.messages)
     const logicalSessionId = rt.originalSessionId?.(options) ?? options.sessionId

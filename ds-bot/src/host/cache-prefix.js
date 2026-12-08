@@ -74,7 +74,9 @@ function promptUsageOf(event) {
 
 // The provider and model that answered an assistant/message (DSH records both on
 // the message source). Prefix retention is a property of this route; an answer
-// without one has no route and yields no evidence.
+// without one has no route and yields no evidence. The log does not record the
+// endpoint, so a provider name moved to another gateway keeps the old gateway's
+// evidence until it ages out (a day at most).
 function routeOf(event) {
   const source = event?.data?.message?.source
   const provider = typeof source?.provider === 'string' ? source.provider : ''
@@ -115,10 +117,13 @@ const cacheReadsByRoute = new Map()
 // Send-time proof that a request repeated its predecessor's prefix. Hooks rewrite
 // requests in `llm/stream` (image readings, tool filters, vault masks) without
 // writing Session events, so the log alone cannot show a prefix was unchanged.
-// The last `llm/stream` listener notes each Session request as it is sent; a miss
-// counts as an expiry only when its request began with exactly the request that
-// produced the previous answer. Kept in memory only: after a restart, misses are
-// not evidence until requests are seen again (survivals still are).
+// The last `llm/stream` listener notes each Session request after every rewrite;
+// a miss counts as an expiry only when its request began with exactly the request
+// that produced the previous answer. The adapter still projects the request after
+// that (file text, text-only images, tool updates), from these same fields except
+// for inputs outside the request such as an attachment's saved path. Kept in
+// memory only: after a restart, misses are not evidence until requests are seen
+// again (survivals still are).
 const sentBySession = new Map()
 
 // Digests of the model-facing request (route, system, tools, then each message's
