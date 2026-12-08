@@ -544,6 +544,9 @@ export function install(rt) {
     })
     return job
   }
+  const notedSendSessions = new Set()
+  const idleUnloadedSessions = new Set()
+
   ctx.effect(() => {
     const timer = setInterval(() => {
       if (!disposed && scanning === undefined && ledger !== undefined) ledger.checkpoint?.({ truncate: true })
@@ -573,6 +576,9 @@ export function install(rt) {
       journaled.clear()
       unreadable.clear()
       corruptRevisions.clear()
+      for (const sessionId of notedSendSessions) clearPendingSentRequests(sessionId)
+      notedSendSessions.clear()
+      idleUnloadedSessions.clear()
       return pending?.then(() => {
         ledger?.close()
         ledger = undefined
@@ -1303,6 +1309,8 @@ export function install(rt) {
     const logicalSessionId = rt.originalSessionId?.(options) ?? options.sessionId
     if (tag === undefined && logicalSessionId !== undefined && options.purpose === undefined) {
       noteSession(logicalSessionId)
+      idleUnloadedSessions.delete(logicalSessionId)
+      notedSendSessions.add(logicalSessionId)
       noteSentRequest(logicalSessionId, options)
       return next()
     }
@@ -1402,22 +1410,47 @@ export function install(rt) {
   })
 
   // Pending request digests leave with a Session that no longer answers in memory.
-  // How much of the tiny evidence goes with it depends on why it left: a permanent
-  // removal (archive, deletion, retirement, a replaced part) never answers again,
-  // so everything drops; a recoverable unload (the idle sweep, or DSH disposing the
-  // in-memory Session or Agent while the log stays on disk) answers again after a
-  // reload, so only the unsettled sends drop and the answered baseline survives —
-  // the expiry evidence of a gap that spans the unload is exactly what it is for.
+  // How much of the tiny evidence goes with it depends on why it left: only a
+  // recoverable idle unload (which fires `onSessionReleased('idle-unload')` before
+  // `handle.dispose()`) or an Agent restart under a still-live Session preserves the
+  // answered baseline across reload; ordinary `session/disposed`, archiving, deletion,
+  // retirement, and part replacement release the entire entry.
   rt.onSessionReleased?.((sessionId, { reason } = {}) => {
-    if (reason === 'idle-unload') clearPendingSentRequests(sessionId)
-    else releaseSentRequests(sessionId)
+    if (reason === 'idle-unload') {
+      idleUnloadedSessions.add(sessionId)
+      clearPendingSentRequests(sessionId)
+    } else {
+      idleUnloadedSessions.delete(sessionId)
+      notedSendSessions.delete(sessionId)
+      releaseSentRequests(sessionId)
+    }
   })
-  ctx.on?.('session-manager/session-deleted', ({ sessionId } = {}) => { releaseSentRequests(sessionId) })
-  // DSH's own disposal events cover the paths that never pass through the release
-  // hook (an Agent restarted under a live Session, a Session closed outside the
-  // pool). Both are recoverable — the log stays on disk — so they keep baseline.
-  ctx.on?.('session/disposed', (session) => { clearPendingSentRequests(session?.id) })
-  ctx.on?.('agent/disposed', ({ agent } = {}) => { clearPendingSentRequests(agent?.id ?? agent?.session?.id) })
+  ctx.on?.('session-manager/session-deleted', ({ sessionId } = {}) => {
+    idleUnloadedSessions.delete(sessionId)
+    notedSendSessions.delete(sessionId)
+    releaseSentRequests(sessionId)
+  })
+  ctx.on?.('session/disposed', (session) => {
+    const id = session?.id
+    if (typeof id !== 'string' || id === '') return
+    if (idleUnloadedSessions.delete(id)) {
+      clearPendingSentRequests(id)
+    } else {
+      notedSendSessions.delete(id)
+      releaseSentRequests(id)
+    }
+  })
+  ctx.on?.('agent/disposed', ({ agent } = {}) => {
+    const id = agent?.id ?? agent?.session?.id
+    if (typeof id !== 'string' || id === '') return
+    const liveSession = serviceOf(ctx, 'sessions')?.get?.(id) !== undefined
+    if (idleUnloadedSessions.has(id) || liveSession) {
+      clearPendingSentRequests(id)
+    } else {
+      notedSendSessions.delete(id)
+      releaseSentRequests(id)
+    }
+  })
 
   // A request DS Bot makes of a local agent CLI outside the model stream.
   const recordUsage = entry => record(entry)

@@ -152,6 +152,77 @@ const cacheReadsByRoute = new Map()
 // again (survivals still are).
 const sentBySession = new Map()
 
+const HASH_STRING_CHUNK_CHARS = 65_536
+
+// Streams a canonical structural representation directly into `hash` without
+// allocating an intermediate `JSON.stringify` string (a 5 MiB string of control
+// characters would otherwise expand into ~30 MiB of temporary escaped JSON).
+function hashValue(hash, value, seen) {
+  if (value === null || value === undefined) {
+    hash.update('N;')
+    return
+  }
+  const kind = typeof value
+  if (kind === 'string') {
+    hash.update(`S${value.length}:`)
+    for (let offset = 0; offset < value.length; offset += HASH_STRING_CHUNK_CHARS) {
+      hash.update(value.slice(offset, offset + HASH_STRING_CHUNK_CHARS))
+    }
+    hash.update(';')
+    return
+  }
+  if (kind === 'number') {
+    hash.update(`D${Number.isFinite(value) ? Object.is(value, -0) ? '0' : String(value) : 'null'};`)
+    return
+  }
+  if (kind === 'boolean') {
+    hash.update(value ? 'T;' : 'F;')
+    return
+  }
+  if (kind === 'bigint') {
+    hash.update(`I${value};`)
+    return
+  }
+  if (kind !== 'object') {
+    hash.update('N;')
+    return
+  }
+  if (seen.has(value)) throw new TypeError('Converting circular structure')
+  seen.add(value)
+  try {
+    if (Array.isArray(value)) {
+      hash.update(`A${value.length}[`)
+      for (let i = 0; i < value.length; i += 1) hashValue(hash, value[i], seen)
+      hash.update(']')
+      return
+    }
+    if (ArrayBuffer.isView(value)) {
+      const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+      hash.update(`B${bytes.byteLength}:`)
+      hash.update(bytes)
+      hash.update(';')
+      return
+    }
+    if (typeof value.toJSON === 'function') {
+      hashValue(hash, value.toJSON(), seen)
+      return
+    }
+    const keys = Object.keys(value)
+    hash.update('O{')
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i]
+      const prop = value[key]
+      if (prop === undefined || typeof prop === 'function' || typeof prop === 'symbol') continue
+      hashValue(hash, key, seen)
+      hash.update(':')
+      hashValue(hash, prop, seen)
+    }
+    hash.update('}')
+  } finally {
+    seen.delete(value)
+  }
+}
+
 // Digests of the model-facing request (route, system, tools, then each message's
 // role, content and tool-call link): the digest at position i covers the first i
 // messages, packed contiguously into one flat Uint8Array (12 bytes per position)
@@ -160,12 +231,13 @@ const sentBySession = new Map()
 function promptPrints(options, printCount) {
   const prints = new Uint8Array(printCount * SENT_DIGEST_BYTES)
   const hash = createHash('sha256')
-  hash.update(JSON.stringify([options.provider ?? null, options.model ?? null, options.system ?? null, options.tools ?? null, options.toolHistory ?? null]))
+  const seen = new Set()
+  hashValue(hash, [options.provider ?? null, options.model ?? null, options.system ?? null, options.tools ?? null, options.toolHistory ?? null], seen)
   hash.copy().digest().copy(prints, 0, 0, SENT_DIGEST_BYTES)
   const messages = Array.isArray(options.messages) ? options.messages : []
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index]
-    hash.update(JSON.stringify([message?.role ?? null, message?.content ?? null, message?.toolCallId ?? null, message?.isError ?? null]))
+    hashValue(hash, [message?.role ?? null, message?.content ?? null, message?.toolCallId ?? null, message?.isError ?? null], seen)
     hash.copy().digest().copy(prints, (index + 1) * SENT_DIGEST_BYTES, 0, SENT_DIGEST_BYTES)
   }
   return prints
@@ -225,7 +297,7 @@ function convertToTombstone(send) {
 // (by insertion sequence, immune to wall-clock step-backs) goes first: it becomes
 // a tombstone, keeping its causal position as proof of an unknown request. Only
 // when no real send is left does the oldest tombstone leave its queue entirely.
-function evictOldestSend() {
+function evictOldestSend(keepSessionId) {
   const realSeq = pendingRealBySeq.keys().next()
   if (!realSeq.done) {
     convertToTombstone(pendingRealBySeq.get(realSeq.value))
@@ -239,7 +311,7 @@ function evictOldestSend() {
   if (entry !== undefined) {
     const at = entry.sends.indexOf(victim)
     if (at !== -1) entry.sends.splice(at, 1)
-    releaseEmptyEntry(victim.sessionId, entry)
+    if (victim.sessionId !== keepSessionId) releaseEmptyEntry(victim.sessionId, entry)
   }
   return true
 }
@@ -290,13 +362,20 @@ export function noteSentRequest(sessionId, options, { now = Date.now(), maxBytes
   const bytes = printCount * SENT_DIGEST_BYTES + SENT_SEND_OVERHEAD_BYTES
   const send = { seq: ++sendSeq, time: now, sessionId, prints: null, bytes: SENT_SEND_OVERHEAD_BYTES }
   if (bytes <= maxBytes) {
-    try {
-      send.prints = promptPrints(options, printCount)
-      send.bytes = bytes
-    } catch {
-      // A request that cannot be fingerprinted leaves a tombstone instead of
-      // digests: its content is unknown, so a later answer must not match an
-      // earlier send of the same step.
+    // Evict older pending digests BEFORE allocating the new Uint8Array so peak
+    // digest memory stays within `maxBytes` rather than spiking above it first.
+    while (sentBytesTotal + bytes > maxBytes) {
+      if (!evictOldestSend(sessionId)) break
+    }
+    if (sentBytesTotal + bytes <= maxBytes) {
+      try {
+        send.prints = promptPrints(options, printCount)
+        send.bytes = bytes
+      } catch {
+        // A request that cannot be fingerprinted leaves a tombstone instead of
+        // digests: its content is unknown, so a later answer must not match an
+        // earlier send of the same step.
+      }
     }
   }
   trackSend(entry, send, maxBytes)
@@ -383,7 +462,17 @@ function takeSend(sessionId, answerTime) {
       found = send
     }
   }
-  if (consumed.length === 0) return undefined
+  if (consumed.length === 0) {
+    // An answer arrived without any consumable send (for example after a wall-clock
+    // step-back where `send.time > answerTime`, or after an unobserved send). Clear
+    // any previous answered baseline so a later answer cannot compare against a
+    // stale pre-gap baseline (e.g. A -> B[clock step-back] -> A matching A == A).
+    if (entry.answered !== undefined) {
+      setBaseline(entry, undefined)
+      releaseEmptyEntry(sessionId, entry)
+    }
+    return undefined
+  }
   for (const send of consumed) dropSend(send)
   entry.sends = later
   const baseline = entry.answered

@@ -181,13 +181,25 @@ test('the byte budget converts the oldest sends to tombstones and stays bounded'
 test('an over-budget request is never hashed and leaves only a tiny tombstone', () => {
   const before = sentRequestFootprint()
   // The digest cost of 200 messages alone (201 * 12 bytes) already exceeds this
-  // budget, so the pre-check rejects the request before hashing a single message:
-  // the byte accounting moves by exactly the fixed tombstone cost and not one
-  // digest byte, and nothing throws.
-  const messages = Array.from({ length: 200 }, (_, index) => ({ role: 'user', content: [{ type: 'text', text: `message ${index}` }] }))
+  // budget, so the pre-check rejects the request before reading or hashing a single
+  // message: the byte accounting moves by exactly the fixed tombstone cost and not
+  // one digest byte, content getters are never touched, and nothing throws.
+  let contentReads = 0
+  const messages = Array.from({ length: 200 }, (_, index) => {
+    const msg = { role: 'user' }
+    Object.defineProperty(msg, 'content', {
+      enumerable: true,
+      get() {
+        contentReads += 1
+        return [{ type: 'text', text: `message ${index}` }]
+      },
+    })
+    return msg
+  })
   const maxBytes = 2_000
   assert.ok((messages.length + 1) * 12 + 256 > maxBytes, 'the digests alone would exceed the budget')
   assert.doesNotThrow(() => noteSentRequest('sends-budget-big', { provider: 'p', model: 'm', messages }, { now: 4_000, maxBytes }))
+  assert.equal(contentReads, 0, 'over-budget pre-check must not read or serialize message contents')
   const noted = sentRequestFootprint()
   assert.equal(noted.sends - before.sends, 1)
   assert.equal(noted.stones - before.stones, 1)
@@ -202,13 +214,16 @@ test('an over-budget retry after a failed shorter send cannot vote the route col
   // One message chain every send shares, so each later request really does repeat
   // the previous request's prefix: without tombstones both misses would vote.
   const chain = count => Array.from({ length: count }, (_, index) => ({ role: 'user', content: [{ type: 'text', text: `request ${index}` }] }))
-  const maxBytes = 300
-  // A count-2 send fits this budget (292 bytes) while a count-3 one does not
-  // (304 bytes): the retry's digests alone exceed it and are never hashed.
-  assert.ok(SEND_BYTES(2) <= maxBytes && SEND_BYTES(3) > maxBytes)
-  const run = (provider, budget) => {
+  // Budget large enough to hold entry (256) + baseline (192) + count-2 send (292)
+  // + tombstone (256) = 996 bytes, while a count-110 retry alone (1,588 bytes) exceeds
+  // it and becomes a tombstone IN THE SAME QUEUE behind the count-2 send.
+  const maxBytes = 1_500
+  assert.ok(ENTRY_BYTES + BASELINE_BYTES + SEND_BYTES(2) + 256 <= maxBytes)
+  assert.ok(SEND_BYTES(110) > maxBytes)
+  const run = (provider, budget, expectTombstoneInQueue) => {
     const id = `sends-obr-${provider}`
     const events = []
+    const session = { id, get seq() { return events.length }, eventAt: seq => events[seq] && { seq, ...events[seq] } }
     const write = (type, minutes, data = {}) => {
       events.push({ type, time: t0 + Math.round(minutes * MIN), data })
     }
@@ -226,25 +241,33 @@ test('an over-budget retry after a failed shorter send cannot vote the route col
     noteSentRequest(id, { provider, model: 'm', messages: chain(1) }, { now: t0, maxBytes: budget })
     answer(0.1, 100_000)
     close(0.2)
+    observeCacheRetention(session)
     // One step whose first (shorter) request failed silently and whose over-budget
-    // retry answered with a miss: the log shows no chain-breaking event, so the
-    // send evidence alone decides whether this miss may vote.
+    // retry answered with a miss: both the shorter send AND the tombstone coexist in
+    // the queue so the answer MUST hit the tombstone rather than falling back.
     step(9)
+    const beforeStep = sentRequestFootprint()
     noteSentRequest(id, { provider, model: 'm', messages: chain(2) }, { now: t0 + 9 * MIN + 1_000, maxBytes: budget })
-    noteSentRequest(id, { provider, model: 'm', messages: chain(3) }, { now: t0 + 9 * MIN + 3_000, maxBytes: budget })
+    noteSentRequest(id, { provider, model: 'm', messages: chain(110) }, { now: t0 + 9 * MIN + 3_000, maxBytes: budget })
+    if (expectTombstoneInQueue) {
+      const queued = sentRequestFootprint()
+      assert.equal(queued.sends - beforeStep.sends, 2, 'both the earlier shorter send and the over-budget tombstone stay queued')
+      assert.equal(queued.stones - beforeStep.stones, 1, 'the over-budget retry is queued as a tombstone')
+    }
     answer(9.1, 100_400)
     close(9.2)
+    observeCacheRetention(session)
     // A second clean miss: with the baseline destroyed by the tombstone it must
-    // not vote either, even though its request really repeats the prefix.
+    // not vote either, even though its request really repeats the prefix (`chain(110)` -> `chain(111)`).
     step(19.1)
-    noteSentRequest(id, { provider, model: 'm', messages: chain(4) }, { now: t0 + 19.1 * MIN + 1_000, maxBytes: budget })
+    noteSentRequest(id, { provider, model: 'm', messages: chain(111) }, { now: t0 + 19.1 * MIN + 1_000, maxBytes: budget })
     answer(19.2, 100_800)
     close(19.3)
-    observeCacheRetention({ id, seq: events.length, eventAt: seq => events[seq] && { seq, ...events[seq] } })
+    observeCacheRetention(session)
   }
   // Control: everything fits the budget, so both misses prove the prefix was
   // unchanged and two expiries teach the route its short retention.
-  run('sends-obr-control', 100_000)
+  run('sends-obr-control', 100_000, false)
   const controlReader = {
     id: 'sends-obr-control-reader',
     seq: 1,
@@ -253,7 +276,7 @@ test('an over-budget retry after a failed shorter send cannot vote the route col
   assert.equal(isSessionPrefixWarm(controlReader, { now: t0 + 45 * MIN }), false, 'control: two unchanged misses vote the route cold')
   // Tombstoned: the retry's answer matches the tombstone, never the failed shorter
   // send — no baseline, no unchanged proof, no expiry vote, and the route stays warm.
-  run('sends-obr-tombstoned', maxBytes)
+  run('sends-obr-tombstoned', maxBytes, true)
   const reader = {
     id: 'sends-obr-tombstoned-reader',
     seq: 1,
@@ -480,4 +503,148 @@ test('healthy steps keep their voting evidence while failed turns lose their dig
   assert.equal(isSessionPrefixWarm(reader, { now: t0 + 45 * MIN }), false, 'voting evidence survived the sweep intact')
   releaseSentRequests(session.id)
   assert.deepEqual(sentRequestFootprint(), before)
+})
+
+test('peak budget evicts older digests before allocating the next request and streams large control-char content', () => {
+  const before = sentRequestFootprint()
+  // Each send has 100 messages -> 1,212 + 256 = 1,468 bytes. Budget 2,400 fits
+  // two entries (512) + one tombstone (256) + one real send (1,468) = 2,236,
+  // NOT two simultaneous real sends (3,448).
+  const maxBytes = before.bytes + 2_400
+  const msgs1 = Array.from({ length: 100 }, (_, i) => ({ role: 'user', content: `m1-${i}` }))
+  noteSentRequest('sends-peak-1', { provider: 'p', model: 'm', messages: msgs1 }, { now: 1_000, maxBytes })
+
+  let footprintDuringHash
+  const msgs2 = Array.from({ length: 100 }, (_, i) => {
+    const msg = { role: 'user' }
+    Object.defineProperty(msg, 'content', {
+      enumerable: true,
+      get() {
+        if (i === 0) footprintDuringHash = sentRequestFootprint()
+        return `m2-${i}`
+      },
+    })
+    return msg
+  })
+  noteSentRequest('sends-peak-2', { provider: 'p', model: 'm', messages: msgs2 }, { now: 2_000, maxBytes })
+  assert.ok(footprintDuringHash !== undefined, 'second send was hashed')
+  assert.equal(footprintDuringHash.stones - before.stones, 1, 'first send was already tombstoned BEFORE hashing/allocating the second send')
+  assert.ok(footprintDuringHash.bytes - before.bytes + SEND_BYTES(100) <= maxBytes, 'peak digest bytes stayed within maxBytes')
+
+  // Streaming hasher handles 5 MiB of control characters without allocating ~30 MiB of escaped JSON.
+  const controlPayload = '\u0000'.repeat(5 * 1024 * 1024)
+  assert.doesNotThrow(() => noteSentRequest('sends-stream-ctrl', {
+    provider: 'p',
+    model: 'm',
+    messages: [{ role: 'user', content: controlPayload }],
+  }, { now: 3_000 }))
+
+  releaseSentRequests('sends-peak-1')
+  releaseSentRequests('sends-peak-2')
+  releaseSentRequests('sends-stream-ctrl')
+  assert.deepEqual(sentRequestFootprint(), before)
+})
+
+test('ordinary session/disposed releases the full entry (including baseline), while idle-unload preserves baseline and plugin dispose clears pending sends', async (t) => {
+  const { ctx, releaseListeners } = wiredHarness(t)
+  const before = sentRequestFootprint()
+  const sent = ctx.listeners.get('llm/stream').at(-1)
+  const disposedListeners = ctx.listeners.get('session/disposed') ?? []
+
+  // 1. Ordinary session/disposed (NOT preceded by idle-unload): baseline + entry are fully released.
+  const sidOrdinary = 'sends-ordinary-disposed'
+  sent({ provider: 'p', model: 'm', sessionId: sidOrdinary, messages: [{ role: 'user', content: 'hi' }] }, () => (async function* () {})())
+  observeCacheRetention({
+    id: sidOrdinary,
+    seq: 1,
+    eventAt: () => ({ seq: 0, type: 'assistant/message', time: Date.now() + 100, data: { message: { source: { provider: 'p', model: 'm' } }, usage: { inputTokens: 100_000, cacheReadTokens: 0 } } }),
+  })
+  assert.equal(sentRequestFootprint().bytes - before.bytes, ENTRY_BYTES + BASELINE_BYTES)
+  for (const listener of disposedListeners) listener({ id: sidOrdinary })
+  assert.deepEqual(sentRequestFootprint(), before, 'ordinary session/disposed must free the full entry including baseline')
+
+  // 2. idle-unload followed by session/disposed: pending sends drop, answered baseline survives.
+  const sidIdle = 'sends-idle-disposed'
+  sent({ provider: 'p', model: 'm', sessionId: sidIdle, messages: [{ role: 'user', content: 'hi' }] }, () => (async function* () {})())
+  observeCacheRetention({
+    id: sidIdle,
+    seq: 1,
+    eventAt: () => ({ seq: 0, type: 'assistant/message', time: Date.now() + 100, data: { message: { source: { provider: 'p', model: 'm' } }, usage: { inputTokens: 100_000, cacheReadTokens: 0 } } }),
+  })
+  sent({ provider: 'p', model: 'm', sessionId: sidIdle, messages: [{ role: 'user', content: 'hi' }, { role: 'user', content: 'pending' }] }, () => (async function* () {})())
+  for (const listener of releaseListeners) listener(sidIdle, { reason: 'idle-unload' })
+  for (const listener of disposedListeners) listener({ id: sidIdle })
+  const afterIdle = sentRequestFootprint()
+  assert.equal(afterIdle.sends - before.sends, 0)
+  assert.equal(afterIdle.bytes - before.bytes, ENTRY_BYTES + BASELINE_BYTES, 'idle-unload keeps answered baseline across session/disposed')
+  releaseSentRequests(sidIdle)
+
+  // 3. Plugin dispose clears pending sends of sessions noted by this runtime immediately.
+  const sidPlugin = 'sends-plugin-dispose'
+  sent({ provider: 'p', model: 'm', sessionId: sidPlugin, messages: [{ role: 'user', content: 'pending-at-dispose' }] }, () => (async function* () {})())
+  assert.equal(sentRequestFootprint().sends - before.sends, 1)
+  await ctx.dispose()
+  assert.deepEqual(sentRequestFootprint(), before, 'plugin dispose must reclaim pending sends immediately')
+})
+
+test('wall-clock step-back during answer matching clears stale baseline so A -> B -> A -> A cannot falsely vote cold', () => {
+  const MIN = 60_000
+  const t0 = 1_700_000_000_000
+  const prefixA = [{ role: 'user', content: 'prefix-A' }]
+  const prefixB = [{ role: 'user', content: 'prefix-B' }]
+  const provider = 'sends-clock-stepback'
+  const id = 'sends-clock-stepback-session'
+  const events = []
+  const write = (type, time, data = {}) => { events.push({ type, time, data }) }
+  const answer = (time, inputTokens) => write('assistant/message', time, {
+    message: { source: { provider, model: 'm' } },
+    usage: { inputTokens, cacheReadTokens: 0 },
+  })
+  const step = (time) => {
+    write('user/message', time)
+    write('turn/start', time)
+    write('step/start', time)
+  }
+  const close = (time) => {
+    write('step/end', time)
+    write('turn/end', time, { reason: { kind: 'completed' } })
+  }
+
+  // Answer 1 (prefix A): establishes baseline A.
+  noteSentRequest(id, { provider, model: 'm', messages: prefixA }, { now: t0 })
+  answer(t0 + 1_000, 100_000)
+  close(t0 + 2_000)
+  observeCacheRetention({ id, seq: events.length, eventAt: seq => events[seq] && { seq, ...events[seq] } })
+
+  // Answer 2 (prefix B): wall-clock steps backward so answerTime < send.time.
+  // Baseline A MUST be cleared so Answer 3 (prefix A) cannot match stale baseline A.
+  step(t0 + 9 * MIN)
+  noteSentRequest(id, { provider, model: 'm', messages: prefixB }, { now: t0 + 9 * MIN + 5_000 })
+  answer(t0 + 9 * MIN + 1_000, 100_200)
+  close(t0 + 9 * MIN + 2_000)
+  observeCacheRetention({ id, seq: events.length, eventAt: seq => events[seq] && { seq, ...events[seq] } })
+
+  // Answer 3 (prefix A): must NOT count as unchanged against Answer 1's A.
+  step(t0 + 19 * MIN)
+  noteSentRequest(id, { provider, model: 'm', messages: prefixA }, { now: t0 + 19 * MIN + 1_000 })
+  answer(t0 + 19 * MIN + 2_000, 100_400)
+  close(t0 + 19 * MIN + 3_000)
+  observeCacheRetention({ id, seq: events.length, eventAt: seq => events[seq] && { seq, ...events[seq] } })
+
+  // Answer 4 (prefix A): only THIS single A -> A pair can vote (1 vote < 2 needed for cold).
+  step(t0 + 29 * MIN)
+  noteSentRequest(id, { provider, model: 'm', messages: prefixA }, { now: t0 + 29 * MIN + 1_000 })
+  answer(t0 + 29 * MIN + 2_000, 100_600)
+  close(t0 + 29 * MIN + 3_000)
+  observeCacheRetention({ id, seq: events.length, eventAt: seq => events[seq] && { seq, ...events[seq] } })
+
+  const reader = {
+    id: 'sends-clock-stepback-reader',
+    seq: 1,
+    eventAt: seq => (seq === 0
+      ? { seq, type: 'assistant/message', time: t0 + 35 * MIN, data: { message: { source: { provider, model: 'm' } }, usage: { inputTokens: 120_000 } } }
+      : undefined),
+  }
+  assert.equal(isSessionPrefixWarm(reader, { now: t0 + 50 * MIN }), true, 'clock step-back cleared stale A baseline so only one genuine A->A miss voted')
+  releaseSentRequests(id)
 })
