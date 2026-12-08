@@ -631,18 +631,42 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
   })
   assert.equal(isUnreadableHistoryPartError(newlinePathMismatchErr, undefined, 's-v3'), false)
 
-  // Cross-session v3->v4 migration refusal (e.g. child subagent conflicts with parent catalog;
-  // source v3 artifact remains unchanged) MUST propagate rather than silently skipping an intact v3 part.
-  const migrationConflictErr = new SessionQueryError(
-    'failed to observe session "s-v3": subagent session "s-child" conflicts with its parent catalog; source v3 artifact remains unchanged (raw log: /tmp/proj/s-v3/session.v3.jsonl.zstd)',
-    'SESSION_QUERY_PERSISTENCE_FAILED',
-    {
-      cause: new SessionFormatUnsupportedError(
-        'subagent session "s-child" conflicts with its parent catalog; source v3 artifact remains unchanged (raw log: /tmp/proj/s-v3/session.v3.jsonl.zstd)',
-      ),
-    },
-  )
-  assert.equal(isUnreadableHistoryPartError(migrationConflictErr, undefined, 's-v3'), false)
+  // Cross-session v3->v4 migration refusals MUST propagate across each independent guard:
+  // (a) catalog conflict wording alone, (b) source-artifact-unchanged suffix alone, (c) historical v3 raw log alone.
+  assert.equal(isUnreadableHistoryPartError(
+    new SessionQueryError('failed: subagent conflicts with its parent catalog', 'SESSION_QUERY_PERSISTENCE_FAILED', {
+      cause: new SessionFormatUnsupportedError('subagent conflicts with its parent catalog'),
+    }),
+    undefined,
+    's-v3',
+  ), false)
+  assert.equal(isUnreadableHistoryPartError(
+    new SessionQueryError('failed: cannot migrate; source v3 artifact remains unchanged', 'SESSION_QUERY_PERSISTENCE_FAILED', {
+      cause: new SessionFormatUnsupportedError('cannot migrate; source v3 artifact remains unchanged'),
+    }),
+    undefined,
+    's-v3',
+  ), false)
+  assert.equal(isUnreadableHistoryPartError(
+    new SessionQueryError('failed: custom refusal (raw log: /tmp/proj/s-v3/session.v3.jsonl.zstd)', 'SESSION_QUERY_PERSISTENCE_FAILED', {
+      cause: new SessionFormatUnsupportedError('custom refusal (raw log: /tmp/proj/s-v3/session.v3.jsonl.zstd)'),
+    }),
+    undefined,
+    's-v3',
+  ), false)
+
+  // Future v99 logs MUST still be skipped even when their directory path contains migration-conflict phrases.
+  for (const hostilePath of [
+    '/tmp/conflicts with its parent catalog/--proj--/s-v99/session.v99.jsonl.zstd',
+    '/tmp/; source v3 artifact remains unchanged/--proj--/s-v99/session.v99.jsonl.zstd',
+  ]) {
+    const v99Err = new SessionQueryError(
+      `failed to observe session "s-v99": session "s-v99" uses log format v99 (raw log: ${hostilePath})`,
+      'SESSION_QUERY_PERSISTENCE_FAILED',
+      { cause: new SessionFormatUnsupportedError(`session "s-v99" uses log format v99 (raw log: ${hostilePath})`) },
+    )
+    assert.equal(isUnreadableHistoryPartError(v99Err, undefined, 's-v99'), true, `future v99 with path ${hostilePath} must still be skipped`)
+  }
 
   const flatRoot = new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
     cause: new Error('session artifact "/tmp/proj/s~002Fx.jsonl.zstd" uses the unsupported flat-file layout; use a separate root or move it into a project/session directory before loading'),

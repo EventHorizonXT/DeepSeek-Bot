@@ -176,20 +176,16 @@ export function isUnreadableHistoryPartError(error, signal, sessionId) {
   let historicalRawLogPath
   for (const node of chain) {
     const msg = String(node.message ?? '')
-    if (ENCODING_MISMATCH_RE.test(msg) || LEGACY_FLAT_LAYOUT_RE.test(msg) || UNSUPPORTED_MIGRATION_RE.test(msg)) return false
-    if (node.name === 'SessionFormatUnsupportedError') {
-      const rawMatch = RAW_LOG_CAPTURE_RE.exec(msg)
-      if (rawMatch !== null && isHistoricalRawLog(rawMatch[1])) return false
-    }
+    const rawMatch = RAW_LOG_CAPTURE_RE.exec(msg)
+    const msgWithoutRawLog = rawMatch !== null ? msg.slice(0, rawMatch.index).trimEnd() : msg
+    if (ENCODING_MISMATCH_RE.test(msg) || LEGACY_FLAT_LAYOUT_RE.test(msg) || UNSUPPORTED_MIGRATION_RE.test(msgWithoutRawLog)) return false
+    if (node.name === 'SessionFormatUnsupportedError' && rawMatch !== null && isHistoricalRawLog(rawMatch[1])) return false
     const dupMatch = DUPLICATE_SESSION_ID_RE.exec(msg)
     if (dupMatch !== null && typeof sessionId === 'string' && sessionId !== '' && dupMatch[1] !== sessionId) {
       return false
     }
-    if (node.name === 'SessionPersistenceCorruptionError') {
-      const rawMatch = RAW_LOG_CAPTURE_RE.exec(msg)
-      if (rawMatch !== null && isHistoricalRawLog(rawMatch[1])) {
-        historicalRawLogPath = rawMatch[1]
-      }
+    if (node.name === 'SessionPersistenceCorruptionError' && rawMatch !== null && isHistoricalRawLog(rawMatch[1])) {
+      historicalRawLogPath = rawMatch[1]
     }
   }
   if (historicalRawLogPath !== undefined) {
