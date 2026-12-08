@@ -3692,7 +3692,7 @@ export function install(rt) {
             await clearSwapCursor(conn.id)
           } catch (error) {
             recoveryAwaitingRetry.add(conn.id)
-            rt.warn('ds-bot: im connection %s is committed to its new account but the cursor reset failed (%s); polling stays parked until it lands', conn.id, error)
+            fenceSwap(conn, `is committed to its new account but the cursor reset failed (${String(error?.message ?? error).slice(0, 160)}); polling stays parked until it lands`)
             throw error
           }
           // The reset is durable: the markers leave memory and disk together

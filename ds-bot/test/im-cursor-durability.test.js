@@ -5306,12 +5306,14 @@ test('host R9 P1: queued passive sync and cursor-reset failures obey recoveryAwa
     'Phase 4 cursor-reset failure rejects im-update',
   )
   assert.equal(barrierCalls, 1, 'Phase 4 attempted clearSwapCursor once')
+  assert.equal(s.rt.imStatusView()[conn.id]?.state, 'error', 'cursor-reset failure must surface error status so Settings → IM offers Retry')
 
   // An unrelated ordinary save fires onSaved -> passive sync(), which must NOT
   // re-attempt clearSwapCursor while awaiting explicit retry.
   await s.rt.save()
   await new Promise(resolve => setTimeout(resolve, 100))
   assert.equal(barrierCalls, 1, 'passive onSaved sync must not retry failed cursor reset until explicit im-retry')
+  assert.equal(s.rt.imStatusView()[conn.id]?.state, 'error', 'error status stays visible while awaiting explicit retry')
 
   // Explicit im-retry clears the gate and succeeds once the barrier lifts.
   s.rt.imRuntimeWriteBarrier = undefined
