@@ -1685,7 +1685,7 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
     // exhaustion, subscription failure, revocation, shutdown — goes through
     // this ender so a stalled socket is always destroyed after the grace
     // window and its lease evicted, never leaking behind a zombie connection.
-    const ender = createSseEnder({ res, req, lease })
+    const ender = createSseEnder({ res, req, lease, isCurrent: authorized })
     const client = {
       res,
       close: () => {

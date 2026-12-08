@@ -1057,6 +1057,69 @@ test('a token that expires naturally while its terminal frame is queued behind a
   }
 })
 
+test('a queued pipelined response whose token expired before its expiry timer fires destroys on socket attach before flushing', async t => {
+  for (const [label, buildTail, emitTail] of [
+    [
+      'REST',
+      token => `GET /v1/runs/run_tail/events HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${token}\r\nconnection: keep-alive\r\n\r\n`,
+      h => h.emitRunFor('run_tail', { event: 'run.completed', data: { runId: 'run_tail', status: 'completed', output: { text: 'EXPIRED_ATTACH_RACE_SECRET' } } }),
+    ],
+    [
+      'OpenAI',
+      (token) => {
+        const body = JSON.stringify({ model: 'dsbot/bot/b1', stream: true, messages: [{ role: 'user', content: 'go' }] })
+        return `POST /compat/openai/v1/chat/completions HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${token}\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: keep-alive\r\n\r\n${body}`
+      },
+      h => h.emitRunFor('run_live', { event: 'run.completed', data: { runId: 'run_live', status: 'completed', output: { text: 'EXPIRED_ATTACH_RACE_SECRET' } } }),
+    ],
+  ]) {
+    const h = sseHarness(t, { maxSseConnections: 2 })
+    const port = await h.port()
+    const expiresAt = Date.now() + 180
+    const expiring = h.auth.createToken({
+      name: `AttachRace-${label}`,
+      scopes: ['read', 'message'],
+      targetScope: 'all_public',
+      expiresAt,
+    })
+
+    const client = connectRawTcp(port)
+    t.after(() => client.socket.destroy())
+    client.socket.write(
+      `GET /v1/runs/run_head/events HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${h.token}\r\nconnection: keep-alive\r\n\r\n`
+      + buildTail(expiring.token),
+    )
+    assert.equal(await waitUntil(() => h.sseClients.size === 2, { timeoutMs: 2_000 }), true, `${label}: both pipelined streams opened`)
+    const tailRes = h.seenRequests[1].res
+
+    // End the queued tail while still unattached behind head.
+    emitTail(h)
+    assert.equal(await waitUntil(() => tailRes.writableEnded === true, { timeoutMs: 2_000 }), true, `${label}: queued tail ended before expiry`)
+    assert.equal(tailRes.socket, null, `${label}: queued tail is still unattached`)
+
+    // Cross expiresAt synchronously inside the current JS turn so the token IS
+    // expired while the expiry setTimeout callback has NOT run yet, then end
+    // the predecessor immediately in the same turn so assignSocket() attaches
+    // the tail before the timer phase runs.
+    while (Date.now() <= expiresAt + 5) {
+      // intentional short busy-wait across the 180ms boundary to prevent the timer phase from firing first
+    }
+    let attachedObserved = false
+    tailRes.once('socket', () => { attachedObserved = true })
+    h.emitRunFor('run_head', { event: 'run.completed', data: { runId: 'run_head', status: 'completed', output: { text: 'head-done' } } })
+
+    assert.equal(await waitUntil(() => client.socket.destroyed === true, { timeoutMs: 2_000 }), true, `${label}: socket attach auth re-check destroyed the connection`)
+    assert.equal(await waitUntil(() => h.sseLeases.activeCount() === 0, { timeoutMs: 2_000 }), true, `${label}: leases released`)
+    assert.equal(await waitUntil(() => h.sseClients.size === 0, { timeoutMs: 2_000 }), true, `${label}: clients cleared`)
+    assert.equal(h.runs.liveSubscriptions(), 0, `${label}: subscriptions cleared`)
+    assert.equal(attachedObserved, true, `${label}: tail genuinely reached assignSocket() before the expiry timer ran`)
+
+    await new Promise(resolve => setTimeout(resolve, 150))
+    const wire = client.output()
+    assert.equal(wire.includes('EXPIRED_ATTACH_RACE_SECRET'), false, `${label}: queued expired terminal frame must never flush during assignSocket`)
+  }
+})
+
 test('a pipelined streaming POST disconnecting before socket attachment releases lease, client, and subscription', async t => {
   for (const [label, path, payload] of [
     ['REST', '/v1/bots/b1/messages', JSON.stringify({ text: 'go', stream: true })],

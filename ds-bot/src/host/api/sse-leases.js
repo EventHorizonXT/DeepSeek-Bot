@@ -210,13 +210,35 @@ export function destroyResponseAndSocket(res, req) {
 // response (never attached to the socket) the grace window is pointless —
 // none of its bytes can flush anyway — so the connection is destroyed at once
 // instead of letting the evicted stream's buffered frames flush later.
-export function createSseEnder({ res, req, lease, graceMs = SSE_DESTROY_GRACE_MS } = {}) {
+export function createSseEnder({ res, req, lease, isCurrent, graceMs = SSE_DESTROY_GRACE_MS } = {}) {
   let fallback = null
   let watchingAttach = false
+  let ended = false
+  const pipelinedUnattached = () => (res.socket ?? res.connection ?? null) === null
+    && (req?.socket ?? req?.connection ?? null) !== null
+  const onSocketAttach = () => {
+    watchingAttach = false
+    // Node emits 'socket' synchronously inside ServerResponse.assignSocket()
+    // right BEFORE _flush() writes queued pipelined bytes onto the socket.
+    // Re-check authorization here so a token that expired (even before its
+    // expiry timer callback fires) or was revoked never flushes queued bytes
+    // when the preceding pipelined response finishes.
+    if (typeof isCurrent === 'function' && !isCurrent()) {
+      cancel()
+      destroyResponseAndSocket(res, req)
+      lease?.release()
+      return
+    }
+    if (ended) arm()
+  }
   const cancel = () => {
     if (fallback !== null) {
       clearTimeout(fallback)
       fallback = null
+    }
+    if (watchingAttach) {
+      watchingAttach = false
+      res.removeListener?.('socket', onSocketAttach)
     }
   }
   const arm = () => {
@@ -238,28 +260,33 @@ export function createSseEnder({ res, req, lease, graceMs = SSE_DESTROY_GRACE_MS
   // shared socket only once its predecessor finishes. Node performs the
   // attachment inside ServerResponse.assignSocket — which emits a 'socket'
   // event on the response on every supported Node version (verified on Node
-  // 22 and 24) — and only THEN can the client stall the flush. The grace
-  // timer is therefore armed at the attachment instant: arming it earlier
-  // would shoot a healthy queued stream whose bytes simply wait in line,
-  // while never arming it would leak the lease forever behind a client that
-  // stops reading right after the predecessor finished.
-  const armWhenAttached = () => {
+  // 22 and 24) — and only THEN can queued bytes flush or stall. Watching
+  // 'socket' lets us re-check authorization before _flush() and arm the grace
+  // timer at the exact attachment instant.
+  const watchAttach = () => {
     if (watchingAttach || fallback !== null) return
     if (res.writableFinished === true || res.destroyed === true || res.closed === true) return
     if ((res.socket ?? res.connection ?? null) !== null) {
-      // Attached between end() and now: arm directly, no watch needed.
-      arm()
+      if (typeof isCurrent === 'function' && !isCurrent()) {
+        cancel()
+        destroyResponseAndSocket(res, req)
+        lease?.release()
+        return
+      }
+      if (ended) arm()
       return
     }
     watchingAttach = true
-    res.once?.('socket', () => {
-      watchingAttach = false
-      arm()
-    })
+    res.once?.('socket', onSocketAttach)
   }
-  const pipelinedUnattached = () => (res.socket ?? res.connection ?? null) === null
-    && (req?.socket ?? req?.connection ?? null) !== null
+  if (pipelinedUnattached()) {
+    watchAttach()
+    res.once?.('finish', cancel)
+    res.once?.('close', cancel)
+    lease?.onRelease?.(cancel)
+  }
   const end = () => {
+    ended = true
     if (!res.writableEnded) {
       try { res.end() } catch { /* half-closed socket */ }
     }
@@ -267,7 +294,7 @@ export function createSseEnder({ res, req, lease, graceMs = SSE_DESTROY_GRACE_MS
     // stall on the client yet — its bytes simply wait behind the preceding
     // response — so the grace timer starts only when the response actually
     // attaches. An attached (or socket-less synthetic) response arms at once.
-    if (pipelinedUnattached()) armWhenAttached()
+    if (pipelinedUnattached()) watchAttach()
     else arm()
   }
   const terminate = () => {

@@ -192,7 +192,7 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
         // Every closing path of this stream — normal completion, revocation,
         // expiry, shutdown — goes through this ender so a stalled socket is
         // always destroyed after the grace window and its lease evicted.
-        const ender = createSseEnder({ res, req, lease: streamLease })
+        const ender = createSseEnder({ res, req, lease: streamLease, isCurrent: authorized })
         const sendDoneAndEnd = () => {
           if (!res.writableEnded) {
             pacer.writeRaw('data: [DONE]\n\n')
