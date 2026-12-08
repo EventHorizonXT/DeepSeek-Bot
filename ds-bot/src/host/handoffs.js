@@ -7,7 +7,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { LATE_ANSWER, TEXT_KEPT } from './constants.js'
 import { CoordinationError } from './coordination-db.js'
 import { replaceFileSync, syncDirSync, writeFileFlushedSync } from './files.js'
@@ -284,25 +284,25 @@ export function install(rt) {
   }
 
   // --- Large result files (`<home>/handoff-results/`) ---
-  const resultsDir = join(rt.home, 'handoff-results')
+  const homeDir = resolve(rt.home)
+  const resultsDir = join(homeDir, 'handoff-results')
   // Directories of the handoff-results chain whose entry flush genuinely ran
   // in THIS process. The set starts empty on every startup — a process cannot
   // know whether its predecessor crashed between mkdir and fsync, so the first
   // write of a process re-proves the chain. Entries are added only after the
-  // flush actually succeeded, so an interrupted (EIO) or impossible flush is
-  // retried by the next write instead of being lost forever.
+  // flush actually succeeded, so an interrupted (EIO), permission-blocked
+  // (EACCES), or impossible flush is retried by the next write instead of being
+  // lost forever.
   const syncedDirs = new Set()
   // Directories whose entry flush is still OWED. Every write flushes each of
   // them again, and a directory only leaves this set behind the fsync that
-  // genuinely ran — never behind a mere attempt. This is what keeps a failed
-  // flush retryable at all: without it, a recursive mkdir that fails to flush
-  // an intermediate ancestor on its first write never retries it, because the
-  // second write's mkdir creates nothing new and the candidate chain shrinks
-  // to rt.home alone.
+  // genuinely ran — never behind a mere attempt or a heuristic exemption. This
+  // is what keeps a failed flush retryable at all: without it, a recursive
+  // mkdir that fails to flush an intermediate ancestor on its first write never
+  // retries it, because the second write's mkdir creates nothing new and the
+  // candidate chain shrinks to homeDir alone.
   const pendingSyncDirs = new Set()
-  const createdChainDirs = new Set()
   let ancestorChainSeeded = false
-  const OS_ANCESTOR_BOUNDARY_CODES = new Set(['EACCES', 'EPERM', 'EROFS'])
   const resultPath = name => join(resultsDir, name)
   const resultName = (id) => {
     const text = String(id)
@@ -333,7 +333,7 @@ export function install(rt) {
     const temp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
     // Detect the deepest already-existing ancestor BEFORE calling recursive
     // mkdirSync so that even if mkdirSync creates partial levels and throws
-    // partway through, every ancestor from rt.home up to that existing base is
+    // partway through, every ancestor from homeDir up to that existing base is
     // already recorded as owed in pendingSyncDirs for the next retry.
     let deepestExisting = resultsDir
     while (!existsSync(deepestExisting)) {
@@ -342,10 +342,9 @@ export function install(rt) {
       deepestExisting = parent
     }
     if (deepestExisting !== resultsDir) {
-      for (let dir = rt.home; ;) {
+      for (let dir = homeDir; ;) {
         syncedDirs.delete(dir)
         pendingSyncDirs.add(dir)
-        createdChainDirs.add(dir)
         if (dir === deepestExisting) break
         const parent = dirname(dir)
         if (parent === dir) break
@@ -363,18 +362,17 @@ export function install(rt) {
     }
     // Every directory that gained an entry from this mkdir must be flushed
     // BEFORE the result file publishes durably inside it: the entry for
-    // handoff-results/ lives in rt.home, the entry for a newly created rt.home
+    // handoff-results/ lives in homeDir, the entry for a newly created homeDir
     // lives in its own parent, and so on up to the parent of the outermost
     // created directory. On a fresh host instance / restart, `ancestorChainSeeded`
-    // starts false, so the first write also seeds every ancestor from rt.home up
+    // starts false, so the first write also seeds every ancestor from homeDir up
     // to the filesystem root — re-proving any intermediate ancestor whose flush
     // failed in a previous process before restart.
     if (createdDir !== undefined) {
-      const stop = dirname(createdDir)
-      for (let dir = rt.home; ;) {
+      const stop = dirname(resolve(createdDir))
+      for (let dir = homeDir; ;) {
         syncedDirs.delete(dir)
         pendingSyncDirs.add(dir)
-        createdChainDirs.add(dir)
         if (dir === stop) break
         const parent = dirname(dir)
         if (parent === dir) break
@@ -383,14 +381,14 @@ export function install(rt) {
     }
     if (!ancestorChainSeeded) {
       ancestorChainSeeded = true
-      for (let dir = rt.home; ;) {
+      for (let dir = homeDir; ;) {
         if (!syncedDirs.has(dir)) pendingSyncDirs.add(dir)
         const parent = dirname(dir)
         if (parent === dir) break
         dir = parent
       }
-    } else if (!syncedDirs.has(rt.home)) {
-      pendingSyncDirs.add(rt.home)
+    } else if (!syncedDirs.has(homeDir)) {
+      pendingSyncDirs.add(homeDir)
     }
     // Direct iteration is safe: the loop body is fully synchronous and the
     // only mutations are this loop's own delete() calls, which a live Set
@@ -399,25 +397,15 @@ export function install(rt) {
       try {
         const proven = syncDirSync(dir)
         // Windows flushes nothing (documented no-op), so there is no debt to
-        // retry; on POSIX a directory the filesystem cannot fsync is never
-        // marked as proven either, so the retry keeps surfacing the gap in
-        // the warning instead of pretending it away.
+        // retry; on POSIX a directory the filesystem cannot fsync stays owed
+        // and warns explicitly instead of silently pretending it is durable.
         if (proven === true || process.platform === 'win32') {
           pendingSyncDirs.delete(dir)
-          createdChainDirs.delete(dir)
           syncedDirs.add(dir)
+        } else {
+          rt.warn?.('ds-bot: the handoff-results directory chain could not be flushed at %s (directory fsync unsupported), so a power loss may lose it', dir)
         }
       } catch (error) {
-        if (dir !== rt.home && !createdChainDirs.has(dir) && OS_ANCESTOR_BOUNDARY_CODES.has(error?.code)) {
-          // Untouched, pre-existing OS-owned system ancestor above rt.home (e.g.
-          // a locked container mountpoint) that did NOT participate in directory
-          // creation: treat as non-actionable boundary rather than warning on
-          // every write. Any directory involved in mkdir (createdChainDirs) or
-          // rt.home itself always warns and stays owed for retry on recovery.
-          pendingSyncDirs.delete(dir)
-          syncedDirs.add(dir)
-          continue
-        }
         rt.warn?.('ds-bot: the handoff-results directory chain could not be flushed at %s, so a power loss may lose it: %s', dir, error)
       }
     }
@@ -439,7 +427,10 @@ export function install(rt) {
     // owed flush only decides whether the entry survives a power loss before the
     // next write flushes this directory. Warn and keep the result counted as kept.
     try {
-      syncDirSync(resultsDir)
+      const resultsProven = syncDirSync(resultsDir)
+      if (resultsProven !== true && process.platform !== 'win32') {
+        rt.warn?.('ds-bot: result of work %s is kept but its directory could not be flushed (directory fsync unsupported), so a power loss before the next write may lose the file', id)
+      }
     } catch (error) {
       rt.warn?.('ds-bot: result of work %s is kept but its directory could not be flushed, so a power loss before the next write may lose the file: %s', id, error)
     }

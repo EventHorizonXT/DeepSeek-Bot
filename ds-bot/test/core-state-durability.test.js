@@ -38,7 +38,7 @@
 // unconditionally.
 import assert from 'node:assert/strict'
 import fs, { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { after, test } from 'node:test'
 import { apply } from '../index.js'
 import { RelayTransport, RpcClient, SecureTransport, deviceIdFor, generateKeyPair, parsePairingUri, randomToken } from '../link.js'
@@ -1178,11 +1178,12 @@ test('handoffs.js: partial recursive mkdirSync failure still flushes parent of p
   assert.ok(fsynced.includes(resultsDir), 'retry must flush handoff-results itself')
 })
 
-// R5 P1 regression: a created-chain parent directory that allows mkdir (0o300)
-// but refuses read-only open for fsync (real OS EACCES) must warn and stay owed
-// (NEVER be silently marked as synced as an OS boundary), so restoring its
-// permissions causes the next write to retry and fsync it.
-test('handoffs.js: EACCES on a created-chain parent directory warns and retries once permissions recover', { skip: skipOnWindows || process.getuid?.() === 0 }, async (t) => {
+// R5/R6 P1 regression: a parent directory that allows mkdir (0o300) but refuses
+// read-only open for fsync (real OS EACCES) must warn (naming the directory and
+// EACCES) and stay owed — both in the same process AND across a cold host
+// restart while EACCES persists — so restoring permissions causes the next
+// write to retry and fsync it.
+test('handoffs.js: EACCES on a parent directory warns and retries across restart once permissions recover', { skip: skipOnWindows || process.getuid?.() === 0 }, async (t) => {
   const cleanup = createCleanup(t)
   const probe = cleanup.dir('ds-bot-csd-probe-')
   const spy = await spyFs(cleanup, probe)
@@ -1194,31 +1195,129 @@ test('handoffs.js: EACCES on a created-chain parent directory warns and retries 
   cleanup.dispose(() => {
     try { chmodSync(mid, 0o755) } catch {}
   })
-  const warnings = []
-  const ctx = fakeContext()
-  ctx.logger = { warn: (...args) => warnings.push(args), info() {} }
-  const rt = { ctx, home, state: { bots: {}, rooms: {} }, readOnly: () => undefined, warn: (...args) => warnings.push(args) }
-  installHandoffs(rt)
-  cleanup.dispose(async () => { await ctx.dispose() })
+  const warnings1 = []
+  const ctx1 = fakeContext()
+  ctx1.logger = { warn: (...args) => warnings1.push(args), info() {} }
+  const rt1 = { ctx: ctx1, home, state: { bots: {}, rooms: {} }, readOnly: () => undefined, warn: (...args) => warnings1.push(args) }
+  installHandoffs(rt1)
+  cleanup.dispose(async () => { await ctx1.dispose() })
   const body = `result-body-${'r'.repeat(TEXT_KEPT + 128)}`
   spy.clear()
 
-  // Write #1: mkdir creates mid/home and mid/home/handoff-results under mid (0o300),
-  // but openSync(mid, 'r') fails with real EACCES — must warn and keep mid owed.
-  assert.equal(rt.keepResultFile('w-eacces-1', body), 'w-eacces-1.txt')
-  assert.equal(spy.events.some(e => e.op === 'fsyncSync' && e.path === mid), false)
-  assert.ok(
-    warnings.some(args => args.map(String).join(' ').includes('handoff-results')),
-    'EACCES on a created-chain parent must emit a durability warning instead of silently passing',
-  )
+  const hasMidEaccesWarn = list => list.some((args) => {
+    const line = args.map(a => (a instanceof Error ? `${a.code ?? ''} ${a.message}` : String(a))).join(' ')
+    return line.includes(mid) && line.includes('EACCES')
+  })
 
-  // Restore read permission on mid and write again: mid must be retried and fsynced.
+  // Write #1 (Host #1): mkdir creates mid/home and mid/home/handoff-results under
+  // mid (0o300), but openSync(mid, 'r') fails with real EACCES — must warn with
+  // mid + EACCES and keep mid owed.
+  assert.equal(rt1.keepResultFile('w-eacces-1', body), 'w-eacces-1.txt')
+  assert.equal(spy.events.some(e => e.op === 'fsyncSync' && e.path === mid), false)
+  assert.ok(hasMidEaccesWarn(warnings1), 'Host #1 must warn with mid path and EACCES')
+  await ctx1.dispose()
+
+  // Restart as Host #2 while mid is STILL 0o300 (cold start: directories already
+  // exist, so mkdirSync creates nothing). mid must STILL warn with EACCES and
+  // NEVER be silently dropped into syncedDirs as an OS boundary.
+  const warnings2 = []
+  const ctx2 = fakeContext()
+  ctx2.logger = { warn: (...args) => warnings2.push(args), info() {} }
+  const rt2 = { ctx: ctx2, home, state: { bots: {}, rooms: {} }, readOnly: () => undefined, warn: (...args) => warnings2.push(args) }
+  installHandoffs(rt2)
+  cleanup.dispose(async () => { await ctx2.dispose() })
+  spy.clear()
+
+  assert.equal(rt2.keepResultFile('w-eacces-2', body), 'w-eacces-2.txt')
+  assert.equal(spy.events.some(e => e.op === 'fsyncSync' && e.path === mid), false)
+  assert.ok(hasMidEaccesWarn(warnings2), 'restarted Host #2 must still warn with mid path and EACCES')
+
+  // Restore read permission on mid and write again in Host #2: mid must still be
+  // owed in pendingSyncDirs, retry, and fsync cleanly.
   chmodSync(mid, 0o755)
   spy.clear()
-  assert.equal(rt.keepResultFile('w-eacces-2', body), 'w-eacces-2.txt')
+  assert.equal(rt2.keepResultFile('w-eacces-3', body), 'w-eacces-3.txt')
   assert.ok(
     spy.events.some(e => e.op === 'fsyncSync' && e.path === mid),
-    'restoring permissions on a created-chain parent must retry and fsync it on the next write',
+    'restoring permissions after restart must retry and fsync mid on the next write',
+  )
+  // Once proven, the following write does not repeat mid.
+  spy.clear()
+  assert.equal(rt2.keepResultFile('w-eacces-4', body), 'w-eacces-4.txt')
+  assert.equal(spy.events.some(e => e.op === 'fsyncSync' && e.path === mid), false)
+})
+
+// R6 P2-1 regression: a trailing slash on rt.home must be normalized before
+// walking ancestor chains so recreating handoff-results never walks past home
+// into unrelated parent/system directories.
+test('handoffs.js: trailing slash on rt.home normalizes before chain traversal', { skip: skipOnWindows }, async (t) => {
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('ds-bot-csd-probe-')
+  const spy = await spyFs(cleanup, probe)
+  const outer = cleanup.dir('ds-bot-csd-slash-')
+  const mid = join(outer, 'mid')
+  const normalizedHome = resolve(join(mid, 'home'))
+  const trailingHome = `${normalizedHome}/`
+  const resultsDir = join(normalizedHome, 'handoff-results')
+  const warnings = []
+  const ctx = fakeContext()
+  ctx.logger = { warn: (...args) => warnings.push(args), info() {} }
+  const rt = { ctx, home: trailingHome, state: { bots: {}, rooms: {} }, readOnly: () => undefined, warn: (...args) => warnings.push(args) }
+  installHandoffs(rt)
+  cleanup.dispose(async () => { await ctx.dispose() })
+  const body = `result-body-${'r'.repeat(TEXT_KEPT + 128)}`
+
+  // Warm write proves the entire ancestor chain.
+  assert.equal(rt.keepResultFile('w-slash-0', body), 'w-slash-0.txt')
+  // Remove only handoff-results; home itself still exists.
+  rmSync(resultsDir, { recursive: true, force: true })
+  spy.clear()
+
+  assert.equal(rt.keepResultFile('w-slash-1', body), 'w-slash-1.txt')
+  const fsynced = spy.events.filter(e => e.op === 'fsyncSync').map(e => e.path)
+  assert.ok(fsynced.includes(normalizedHome), 'normalized home must be re-flushed for recreated handoff-results')
+  assert.ok(fsynced.includes(resultsDir), 'recreated handoff-results must be flushed')
+  assert.equal(fsynced.includes(mid), false, 'trailing slash must not walk past home to mid')
+  assert.equal(fsynced.includes(outer), false, 'trailing slash must not walk past home to outer')
+})
+
+// R6 P2-2 regression: when POSIX syncDirSync returns false (filesystem reports
+// EINVAL/ENOTSUP for directory fsync), both the ancestor-chain flush and the
+// post-rename resultsDir flush must emit warnings instead of passing silently,
+// and the ancestor stays owed for retry.
+test('handoffs.js: POSIX unsupported directory fsync (false) warns and keeps ancestor owed', { skip: skipOnWindows }, async (t) => {
+  const cleanup = createCleanup(t)
+  const probe = cleanup.dir('ds-bot-csd-probe-')
+  const spy = await spyFs(cleanup, probe)
+  const { rt, home, warnings } = handoffsRuntime(t, cleanup)
+  const resultsDir = join(home, 'handoff-results')
+  const body = `result-body-${'r'.repeat(TEXT_KEPT + 128)}`
+
+  const EINVAL = () => Object.assign(new Error('invalid argument'), { code: 'EINVAL' })
+  let unsupported = true
+  spy.setOnSyncOpen((path, flags) => {
+    if (unsupported && flags === 'r' && (path === home || path === resultsDir)) throw EINVAL()
+  })
+
+  assert.equal(rt.keepResultFile('w-einval-1', body), 'w-einval-1.txt')
+  assert.equal(spy.events.some(e => e.op === 'fsyncSync' && e.path === home), false)
+  assert.ok(
+    warnings.some(args => args.map(String).join(' ').includes(home) && args.map(String).join(' ').includes('unsupported')),
+    'ancestor chain returning false on POSIX must warn explicitly',
+  )
+  assert.ok(
+    warnings.some(args => args.map(String).join(' ').includes('w-einval-1') && args.map(String).join(' ').includes('unsupported')),
+    'post-rename resultsDir returning false on POSIX must warn explicitly',
+  )
+
+  // Once the filesystem supports directory fsync, home is still owed and gets flushed.
+  unsupported = false
+  spy.setOnSyncOpen(null)
+  spy.clear()
+  assert.equal(rt.keepResultFile('w-einval-2', body), 'w-einval-2.txt')
+  assert.ok(
+    spy.events.some(e => e.op === 'fsyncSync' && e.path === home),
+    'home must remain owed after false return and flush once supported',
   )
 })
 
