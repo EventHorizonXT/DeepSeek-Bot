@@ -18,7 +18,7 @@ import { join } from 'node:path'
 import { openSessions } from './threads.js'
 import { isLocalAgentRoute } from './local-agents/engines.js'
 import { serviceOf } from './services.js'
-import { noteSentRequest, releaseSentRequests, settleSentRequests } from './cache-prefix.js'
+import { clearPendingSentRequests, noteSentRequest, releaseSentRequests, settleSentRequests } from './cache-prefix.js'
 
 const LEDGER_VERSION = 5
 const PAGE_MESSAGES = 2_000
@@ -1390,8 +1390,10 @@ export function install(rt) {
     // When a step or turn ends, every request it sent has either logged its answer
     // (the answer consumed its noted send) or settled without one; reclaim the
     // pending prefix digests of those failed requests at once instead of letting
-    // them sit in memory until some later answer happens to arrive.
-    if ((event?.type === 'step/end' || event?.type === 'turn/end') && Number.isFinite(event.time)) {
+    // them sit in memory until some later answer happens to arrive. Settlement
+    // follows the causal step lifecycle, not the wall clock, so a stepped-back
+    // clock cannot strand a send stamped in the future.
+    if (event?.type === 'step/end' || event?.type === 'turn/end') {
       settleSentRequests(session.id, event.time)
     }
     if (event?.type !== 'turn/end') return
@@ -1399,10 +1401,23 @@ export function install(rt) {
     scheduleTurnSync(session.id)
   })
 
-  // A Session that is archived, deleted, retired, or unloaded never answers again
-  // in memory, so its pending request digests leave with it.
-  rt.onSessionReleased?.((sessionId) => { releaseSentRequests(sessionId) })
+  // Pending request digests leave with a Session that no longer answers in memory.
+  // How much of the tiny evidence goes with it depends on why it left: a permanent
+  // removal (archive, deletion, retirement, a replaced part) never answers again,
+  // so everything drops; a recoverable unload (the idle sweep, or DSH disposing the
+  // in-memory Session or Agent while the log stays on disk) answers again after a
+  // reload, so only the unsettled sends drop and the answered baseline survives —
+  // the expiry evidence of a gap that spans the unload is exactly what it is for.
+  rt.onSessionReleased?.((sessionId, { reason } = {}) => {
+    if (reason === 'idle-unload') clearPendingSentRequests(sessionId)
+    else releaseSentRequests(sessionId)
+  })
   ctx.on?.('session-manager/session-deleted', ({ sessionId } = {}) => { releaseSentRequests(sessionId) })
+  // DSH's own disposal events cover the paths that never pass through the release
+  // hook (an Agent restarted under a live Session, a Session closed outside the
+  // pool). Both are recoverable — the log stays on disk — so they keep baseline.
+  ctx.on?.('session/disposed', (session) => { clearPendingSentRequests(session?.id) })
+  ctx.on?.('agent/disposed', ({ agent } = {}) => { clearPendingSentRequests(agent?.id ?? agent?.session?.id) })
 
   // A request DS Bot makes of a local agent CLI outside the model stream.
   const recordUsage = entry => record(entry)

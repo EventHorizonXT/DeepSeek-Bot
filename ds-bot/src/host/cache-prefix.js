@@ -38,17 +38,30 @@ const SENT_SESSIONS_MAX = 512
 const SENDS_PER_SESSION_MAX = 16
 // Total byte budget for pending sends across every session. Settled requests are
 // reclaimed as their step or turn ends (settleSentRequests) and a released session
-// drops its whole entry (releaseSentRequests), so this only ever bounds in-flight
-// or never-settled sends; it is a backstop, not the primary reclamation. One print
-// is a 16-character digest string, so the per-print and per-send constants are
-// conservative V8 heap estimates: exactness matters less than never drifting.
+// drops its pending sends, so this only ever bounds in-flight or never-settled
+// sends; it is a backstop, not the primary reclamation. Costs are the exact
+// typed-array byteLength of a send's digests plus a fixed overhead per record that
+// covers the object, its index entries, the session key, and backing-store slack,
+// so peak heap retention under the budget stays strictly bounded at or below ~8 MiB.
 const SENT_BYTES_MAX = 8 * 1024 * 1024
-const SENT_PRINT_BYTES = 48
-const SENT_SEND_OVERHEAD_BYTES = 96
-// Tracked heap cost of every pending send in `sentBySession`. Every insertion adds
-// its send's bytes and every removal subtracts exactly them, so a session whose
-// sends all settle or drop returns the total to what it was before.
+// Each per-message prefix digest is the first 12 bytes (96 bits) of the request
+// hash — the collision strength of the 16 base64 characters stored before — packed
+// contiguously into one flat Uint8Array per send instead of one string per message.
+export const SENT_DIGEST_BYTES = 12
+const SENT_SEND_OVERHEAD_BYTES = 256
+const SENT_ENTRY_OVERHEAD_BYTES = 256
+const SENT_BASELINE_BYTES = 192
+// Tracked heap cost of everything `sentBySession` holds. Every insertion adds its
+// exact bytes and every removal subtracts exactly them, so a session whose sends
+// all settle or drop returns the total to what it was before.
 let sentBytesTotal = 0
+// Insertion sequence of every pending send: the causal order the requests went out
+// in, immune to wall-clock step-backs. Eviction victims come out of these indexes
+// oldest-first in O(1) — real sends and tombstones each in insertion order —
+// instead of rescanning every session's queue for the minimum stamped time.
+let sendSeq = 0
+const pendingRealBySeq = new Map()
+const pendingStoneBySeq = new Map()
 
 export function markPrefixReusableCompaction(options) {
   if (options !== null && typeof options === 'object') prefixReusableCompactions.add(options)
@@ -140,152 +153,251 @@ const cacheReadsByRoute = new Map()
 const sentBySession = new Map()
 
 // Digests of the model-facing request (route, system, tools, then each message's
-// role, content and tool-call link): entry i covers the first i messages.
-function promptPrints(options) {
+// role, content and tool-call link): the digest at position i covers the first i
+// messages, packed contiguously into one flat Uint8Array (12 bytes per position)
+// instead of one slice-string per message — a single allocation whose byteLength
+// is the exact heap cost.
+function promptPrints(options, printCount) {
+  const prints = new Uint8Array(printCount * SENT_DIGEST_BYTES)
   const hash = createHash('sha256')
   hash.update(JSON.stringify([options.provider ?? null, options.model ?? null, options.system ?? null, options.tools ?? null, options.toolHistory ?? null]))
+  hash.copy().digest().copy(prints, 0, 0, SENT_DIGEST_BYTES)
   const messages = Array.isArray(options.messages) ? options.messages : []
-  const prints = [hash.copy().digest('base64').slice(0, 16)]
-  for (const message of messages) {
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index]
     hash.update(JSON.stringify([message?.role ?? null, message?.content ?? null, message?.toolCallId ?? null, message?.isError ?? null]))
-    prints.push(hash.copy().digest('base64').slice(0, 16))
+    hash.copy().digest().copy(prints, (index + 1) * SENT_DIGEST_BYTES, 0, SENT_DIGEST_BYTES)
   }
   return prints
 }
 
-// Tracked byte cost of one pending send: its per-message digests plus a flat
-// overhead for the record itself.
-const sendBytes = prints => prints.length * SENT_PRINT_BYTES + SENT_SEND_OVERHEAD_BYTES
+// Whether two packed digests are the same request prefix.
+const sameDigest = (a, offsetA, b) => {
+  if (a.length - offsetA < SENT_DIGEST_BYTES || b.length !== SENT_DIGEST_BYTES) return false
+  for (let index = 0; index < SENT_DIGEST_BYTES; index += 1) {
+    if (a[offsetA + index] !== b[index]) return false
+  }
+  return true
+}
 
 // An entry whose sends are all gone and which never baselined an answer holds
 // nothing; keeping it would only ever grow the session map.
 function releaseEmptyEntry(sessionId, entry) {
-  if (entry.sends.length === 0 && entry.answered === undefined) sentBySession.delete(sessionId)
+  if (entry.sends.length === 0 && entry.answered === undefined) {
+    if (sentBySession.delete(sessionId)) sentBytesTotal -= SENT_ENTRY_OVERHEAD_BYTES
+  }
 }
 
-// Evicts the single oldest pending send across every session, returning false when
-// none is left. Sends are appended in time order per session, so each session's
-// oldest send sits at the front of its list.
+// The answered baseline of one session: the digest and message count of the
+// request that produced its latest answer, kept in a small copy of its own. It is
+// the only send evidence worth keeping across a recoverable unload — a Session
+// reloaded from disk answers again, and its next request is compared against this
+// baseline to prove the prefix was unchanged.
+function setBaseline(entry, baseline) {
+  if (entry.answered !== undefined) sentBytesTotal -= SENT_BASELINE_BYTES
+  entry.answered = baseline
+  if (baseline !== undefined) sentBytesTotal += SENT_BASELINE_BYTES
+}
+
+// Untracks one send's bytes and sequence index; the caller removes it from the
+// session queue.
+function dropSend(send) {
+  sentBytesTotal -= send.bytes
+  const index = send.prints === null ? pendingStoneBySeq : pendingRealBySeq
+  index.delete(send.seq)
+}
+
+// Tombstones in place: the request content becomes unknown while the slot and its
+// position in the causal order stay, so an answer that really belongs to this
+// request can never fall back to an earlier failed send of the same step. The
+// marker costs only the fixed record overhead — no digest bytes.
+function convertToTombstone(send) {
+  if (send.prints === null) return
+  send.prints = null
+  pendingRealBySeq.delete(send.seq)
+  pendingStoneBySeq.set(send.seq, send)
+  sentBytesTotal -= send.bytes - SENT_SEND_OVERHEAD_BYTES
+  send.bytes = SENT_SEND_OVERHEAD_BYTES
+}
+
+// Evicts one pending send under the byte budget, returning false when nothing is
+// left to evict. Real sends are the only significant cost, so the oldest real send
+// (by insertion sequence, immune to wall-clock step-backs) goes first: it becomes
+// a tombstone, keeping its causal position as proof of an unknown request. Only
+// when no real send is left does the oldest tombstone leave its queue entirely.
 function evictOldestSend() {
-  let victimId
-  let victimTime = Infinity
-  for (const [id, entry] of sentBySession) {
-    const first = entry.sends[0]
-    if (first !== undefined && first.time < victimTime) {
-      victimId = id
-      victimTime = first.time
-    }
+  const realSeq = pendingRealBySeq.keys().next()
+  if (!realSeq.done) {
+    convertToTombstone(pendingRealBySeq.get(realSeq.value))
+    return true
   }
-  if (victimId === undefined) return false
-  const entry = sentBySession.get(victimId)
-  const dropped = entry.sends.shift()
-  sentBytesTotal -= dropped.bytes
-  releaseEmptyEntry(victimId, entry)
+  const stoneSeq = pendingStoneBySeq.keys().next()
+  if (stoneSeq.done) return false
+  const victim = pendingStoneBySeq.get(stoneSeq.value)
+  dropSend(victim)
+  const entry = sentBySession.get(victim.sessionId)
+  if (entry !== undefined) {
+    const at = entry.sends.indexOf(victim)
+    if (at !== -1) entry.sends.splice(at, 1)
+    releaseEmptyEntry(victim.sessionId, entry)
+  }
   return true
 }
 
+// Appends one send to its session's queue and tracks it everywhere, then enforces
+// the per-session cap (the trimmed entries are the session's oldest in causal
+// order, so no earlier send survives that an answer could be misattributed to, and
+// they drop out entirely without a tombstone) and the total byte budget.
+function trackSend(entry, send, maxBytes) {
+  entry.sends.push(send)
+  sentBytesTotal += send.bytes
+  ;(send.prints === null ? pendingStoneBySeq : pendingRealBySeq).set(send.seq, send)
+  while (entry.sends.length > SENDS_PER_SESSION_MAX) {
+    dropSend(entry.sends.shift())
+  }
+  while (sentBytesTotal > maxBytes) {
+    if (!evictOldestSend()) break
+  }
+}
+
 // Notes one request of a Session as it goes to the provider (called by the last
-// `llm/stream` listener, after every rewrite). A request whose digests alone exceed
-// the byte budget is dropped cleanly instead of stored — it just yields no expiry
-// evidence — and the total budget is enforced by evicting the oldest pending sends.
+// `llm/stream` listener, after every rewrite). The exact byte cost of the request's
+// digests is checked BEFORE a single message is hashed or allocated: a request
+// whose digests alone would exceed the budget is never fingerprinted at all and
+// leaves only a tiny tombstone (no digest bytes) in the causal order, so a later
+// answer proves nothing instead of falling back to an earlier failed send.
 export function noteSentRequest(sessionId, options, { now = Date.now(), maxBytes = SENT_BYTES_MAX } = {}) {
   if (typeof sessionId !== 'string' || sessionId === '' || options === null || typeof options !== 'object') return
-  try {
-    const prints = promptPrints(options)
-    const bytes = sendBytes(prints)
-    if (bytes > maxBytes) return
-    let entry = sentBySession.get(sessionId)
-    if (entry === undefined) {
-      if (sentBySession.size >= SENT_SESSIONS_MAX) {
-        const evictedId = sentBySession.keys().next().value
-        const evicted = sentBySession.get(evictedId)
-        for (const send of evicted.sends) sentBytesTotal -= send.bytes
-        sentBySession.delete(evictedId)
-      }
-      entry = { answered: undefined, sends: [] }
-      sentBySession.set(sessionId, entry)
+  let entry = sentBySession.get(sessionId)
+  if (entry === undefined) {
+    if (sentBySession.size >= SENT_SESSIONS_MAX) {
+      // The entry that has been in the map longest leaves whole: its pending sends
+      // drop out in causal order, and evicting entire entries needs no tombstones —
+      // a send noted after the eviction starts a fresh entry whose requests can
+      // never be misattributed to it, since they are newer than anything dropped.
+      const evictedId = sentBySession.keys().next().value
+      const evicted = sentBySession.get(evictedId)
+      for (const send of evicted.sends) dropSend(send)
+      if (evicted.answered !== undefined) setBaseline(evicted, undefined)
+      if (sentBySession.delete(evictedId)) sentBytesTotal -= SENT_ENTRY_OVERHEAD_BYTES
     }
-    entry.sends.push({ time: now, prints, bytes })
-    sentBytesTotal += bytes
-    while (entry.sends.length > SENDS_PER_SESSION_MAX) {
-      sentBytesTotal -= entry.sends[0].bytes
-      entry.sends.shift()
-    }
-    while (sentBytesTotal > maxBytes) {
-      if (!evictOldestSend()) break
-    }
-  } catch {
-    // A request that cannot be fingerprinted just yields no expiry evidence.
+    entry = { answered: undefined, sends: [] }
+    sentBySession.set(sessionId, entry)
+    sentBytesTotal += SENT_ENTRY_OVERHEAD_BYTES
   }
+  const messages = Array.isArray(options.messages) ? options.messages : []
+  const printCount = messages.length + 1
+  const bytes = printCount * SENT_DIGEST_BYTES + SENT_SEND_OVERHEAD_BYTES
+  const send = { seq: ++sendSeq, time: now, sessionId, prints: null, bytes: SENT_SEND_OVERHEAD_BYTES }
+  if (bytes <= maxBytes) {
+    try {
+      send.prints = promptPrints(options, printCount)
+      send.bytes = bytes
+    } catch {
+      // A request that cannot be fingerprinted leaves a tombstone instead of
+      // digests: its content is unknown, so a later answer must not match an
+      // earlier send of the same step.
+    }
+  }
+  trackSend(entry, send, maxBytes)
 }
 
 // Pending-send heap cost as tracked right now: sessions with an entry, pending
-// sends, and the bytes they account for. Diagnostics and tests read this; nothing
-// in the cache logic does.
+// sends (and how many of them are tombstones), and the bytes they account for.
+// Diagnostics and tests read this; nothing in the cache logic does.
 export function sentRequestFootprint() {
   let sessions = 0
   let sends = 0
+  let stones = 0
   for (const entry of sentBySession.values()) {
     sessions += 1
     sends += entry.sends.length
+    for (const send of entry.sends) if (send.prints === null) stones += 1
   }
-  return { sessions, sends, bytes: sentBytesTotal }
+  return { sessions, sends, stones, bytes: sentBytesTotal }
 }
 
-// Drops every pending send at or before `through` that no answer matched. Called
-// when a step or turn of the Session ends: by then every request it sent has
-// either logged its answer (which already consumed its send) or settled without
-// one — failed, errored, aborted, or never started — and those sends can never
-// match anything, so keeping them would only retain heap. Sends strictly after
-// `through` belong to a later unsettled step and stay.
+// Drops every pending send of a step or turn that just closed. Called with the
+// closer's log time, but settlement never compares wall-clock stamps: a step ends
+// only after every request it sent has either logged its answer (which already
+// consumed its send) or settled without one — failed, errored, aborted, or never
+// started — and the next step cannot send before this one ends, so every send
+// still pending when the closer fires causally belongs to the closed step or turn,
+// even when the clock stepped backwards and its stamped time reads as later.
+// `through` is accepted for the call site's convenience and deliberately unused.
 export function settleSentRequests(sessionId, through) {
-  if (typeof sessionId !== 'string' || sessionId === '' || !Number.isFinite(through)) return
+  void through
+  if (typeof sessionId !== 'string' || sessionId === '') return
   const entry = sentBySession.get(sessionId)
   if (entry === undefined) return
-  const kept = []
-  for (const send of entry.sends) {
-    if (send.time <= through) sentBytesTotal -= send.bytes
-    else kept.push(send)
-  }
-  entry.sends = kept
+  for (const send of entry.sends) dropSend(send)
+  entry.sends = []
   releaseEmptyEntry(sessionId, entry)
 }
 
-// Drops every pending send of a Session that is gone for good (archived, deleted,
-// or unloaded): no answer will ever match them again.
+// Drops ONLY the pending unsettled sends of a Session whose in-memory copy is
+// being disposed but whose log survives on disk (an idle unload, or DSH's own
+// session/agent disposal): those sends can never match an answer again, but the
+// tiny answered baseline stays — the reloaded Session answers again, and its next
+// request is compared against this baseline for cache-expiry evidence even when
+// the gap spans the unload.
+export function clearPendingSentRequests(sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') return
+  const entry = sentBySession.get(sessionId)
+  if (entry === undefined) return
+  for (const send of entry.sends) dropSend(send)
+  entry.sends = []
+  releaseEmptyEntry(sessionId, entry)
+}
+
+// Drops every trace of a Session that is gone for good — archived, deleted,
+// retired, or replaced by a new part: no answer will ever match its sends again,
+// and its answered baseline belongs to a conversation that does not continue.
 export function releaseSentRequests(sessionId) {
   if (typeof sessionId !== 'string' || sessionId === '') return
   const entry = sentBySession.get(sessionId)
   if (entry === undefined) return
-  for (const send of entry.sends) sentBytesTotal -= send.bytes
-  sentBySession.delete(sessionId)
+  for (const send of entry.sends) dropSend(send)
+  if (entry.answered !== undefined) setBaseline(entry, undefined)
+  entry.sends = []
+  releaseEmptyEntry(sessionId, entry)
 }
 
 // Whether the request that produced an answer began with exactly the request that
-// produced the previous answer. The answer's request is the last one sent before
-// it (a failed request in between breaks the pair in the log anyway). Sends up to
-// the answer are dropped, and its request becomes the next baseline (none when the
-// answer has no noted send, e.g. a log read again after a restart).
+// produced the previous answer. The answer's request is the latest one sent before
+// it in causal order (a failed request in between breaks the pair in the log
+// anyway). Consumable sends up to the answer are dropped, and its request becomes
+// the next baseline. A consumable tombstone — a request whose digests were never
+// recorded — yields no evidence and clears the baseline: the answer's request is
+// unknown, so nothing must ever fall back to an earlier send of the same step.
 function takeSend(sessionId, answerTime) {
   const entry = typeof sessionId === 'string' ? sentBySession.get(sessionId) : undefined
   if (entry === undefined || !Number.isFinite(answerTime)) return undefined
   let found
-  let droppedBytes = 0
   const later = []
+  const consumed = []
   for (const send of entry.sends) {
     if (send.time > answerTime) later.push(send)
     else {
-      droppedBytes += send.bytes
-      if (found === undefined || send.time >= found.time) found = send
+      consumed.push(send)
+      found = send
     }
   }
-  sentBytesTotal -= droppedBytes
-  const baseline = entry.answered
+  if (consumed.length === 0) return undefined
+  for (const send of consumed) dropSend(send)
   entry.sends = later
-  entry.answered = found === undefined ? undefined : { length: found.prints.length - 1, digest: found.prints.at(-1) }
+  const baseline = entry.answered
+  if (found.prints === null) {
+    setBaseline(entry, undefined)
+    releaseEmptyEntry(sessionId, entry)
+    return undefined
+  }
+  const length = found.prints.byteLength / SENT_DIGEST_BYTES - 1
+  const digest = found.prints.slice(length * SENT_DIGEST_BYTES, (length + 1) * SENT_DIGEST_BYTES)
+  setBaseline(entry, { length, digest })
   releaseEmptyEntry(sessionId, entry)
-  if (found === undefined) return undefined
-  return { unchanged: baseline !== undefined && found.prints[baseline.length] === baseline.digest }
+  const unchanged = baseline !== undefined && sameDigest(found.prints, baseline.length * SENT_DIGEST_BYTES, baseline.digest)
+  return { unchanged }
 }
 
 function noteCacheReads(route, time) {
