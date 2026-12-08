@@ -655,7 +655,8 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
     's-v3',
   ), false)
 
-  // Future v99 logs MUST still be skipped even when their directory path contains migration-conflict phrases.
+  // Future v99 logs AND ordinary v4 corrupt-header logs MUST still be skipped even when their
+  // directory path contains migration-conflict phrases.
   for (const hostilePath of [
     '/tmp/conflicts with its parent catalog/--proj--/s-v99/session.v99.jsonl.zstd',
     '/tmp/; source v3 artifact remains unchanged/--proj--/s-v99/session.v99.jsonl.zstd',
@@ -666,6 +667,13 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
       { cause: new SessionFormatUnsupportedError(`session "s-v99" uses log format v99 (raw log: ${hostilePath})`) },
     )
     assert.equal(isUnreadableHistoryPartError(v99Err, undefined, 's-v99'), true, `future v99 with path ${hostilePath} must still be skipped`)
+
+    const v4CorruptPathErr = new SessionQueryError(
+      `failed to observe session "s-bad": corrupt session log "${hostilePath}": requested id "s-bad" does not match header id "s-different"`,
+      'SESSION_QUERY_PERSISTENCE_FAILED',
+      { cause: new Error(`corrupt session log "${hostilePath}": requested id "s-bad" does not match header id "s-different"`) },
+    )
+    assert.equal(isUnreadableHistoryPartError(v4CorruptPathErr, undefined, 's-bad'), true, `v4 header corruption with path ${hostilePath} must still be skipped`)
   }
 
   const flatRoot = new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {

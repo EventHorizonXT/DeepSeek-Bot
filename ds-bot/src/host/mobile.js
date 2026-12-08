@@ -177,9 +177,12 @@ export function isUnreadableHistoryPartError(error, signal, sessionId) {
   for (const node of chain) {
     const msg = String(node.message ?? '')
     const rawMatch = RAW_LOG_CAPTURE_RE.exec(msg)
-    const msgWithoutRawLog = rawMatch !== null ? msg.slice(0, rawMatch.index).trimEnd() : msg
-    if (ENCODING_MISMATCH_RE.test(msg) || LEGACY_FLAT_LAYOUT_RE.test(msg) || UNSUPPORTED_MIGRATION_RE.test(msgWithoutRawLog)) return false
-    if (node.name === 'SessionFormatUnsupportedError' && rawMatch !== null && isHistoricalRawLog(rawMatch[1])) return false
+    if (ENCODING_MISMATCH_RE.test(msg) || LEGACY_FLAT_LAYOUT_RE.test(msg)) return false
+    if (node.name === 'SessionFormatUnsupportedError' || node.name === 'SessionFormatUnsupportedMigrationError') {
+      const msgWithoutRawLog = rawMatch !== null ? msg.slice(0, rawMatch.index).trimEnd() : msg
+      if (UNSUPPORTED_MIGRATION_RE.test(msgWithoutRawLog)) return false
+      if (rawMatch !== null && isHistoricalRawLog(rawMatch[1])) return false
+    }
     const dupMatch = DUPLICATE_SESSION_ID_RE.exec(msg)
     if (dupMatch !== null && typeof sessionId === 'string' && sessionId !== '' && dupMatch[1] !== sessionId) {
       return false
