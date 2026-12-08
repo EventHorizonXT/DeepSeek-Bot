@@ -50,6 +50,9 @@ import { TEXT_KEPT } from '../src/host/constants.js'
 import { fakeContext } from './fake-ctx.js'
 import { EIO, assertPublishOrder, createCleanup, settle, skipOnWindows, spyFs } from './fs-durability-spy.js'
 
+const relay = await startRelayServer()
+after(() => relay.close())
+
 const TEAM = {
   version: 1,
   mainBotIds: ['m1'],
@@ -502,9 +505,6 @@ test('store.js: a failed stat of the flushed temp file rejects the write before 
 })
 
 // --- phone.js: phone.json -----------------------------------------------------
-
-const relay = await startRelayServer()
-after(() => relay.close())
 
 function openDesk(home) {
   const ctx = fakeContext()
