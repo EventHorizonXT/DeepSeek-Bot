@@ -47,7 +47,6 @@ const EAGER_IMPORTERS = new Set([
   'app/ui/src/chat.js',
   'app/ui/src/composer-area.js',
   'app/ui/src/composer-menus.js',
-  'app/ui/src/classic-feedback.js',
   'app/ui/src/session-chat.js',
   'app/ui/src/chat-transcript.js',
   'app/ui/src/delivered-image.js',
@@ -73,13 +72,15 @@ const SCOPED_LAZY_ALIASES = new Map([
 const UI_LAZY_ALIASES = new Map([
   ['approval-dock.js', resolve(lazyClientDir, 'approval-dock-lazy.js')],
   ['classic-controls.js', resolve(lazyClientDir, 'classic-lazy.js')],
-  ['classic-feedback-ui.js', resolve(lazyClientDir, 'classic-lazy.js')],
+  ['classic-feedback.js', resolve(lazyClientDir, 'classic-lazy.js')],
+  ['classic-goal-island.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['classic-questions.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['classic-sidebar.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['browser-computer-tool-views.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['subagent-job-tool-views.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['image-lightbox.js', resolve(lazyClientDir, 'image-lightbox-lazy.js')],
   ['queue-dock.js', resolve(lazyClientDir, 'queue-dock-lazy.js')],
+  ['tool-card.js', resolve(lazyClientDir, 'classic-lazy.js')],
 ])
 
 const isEagerImporter = (importer) => {
