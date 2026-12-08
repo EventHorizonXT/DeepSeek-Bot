@@ -39,7 +39,6 @@ const parseRetryAfter = (headers) => {
   return delta > 0 ? delta : undefined
 }
 
-
 const apiBase = (env, fields) => String(env.config?.api ?? (fields.domain === 'lark' ? 'https://open.larksuite.com' : 'https://open.feishu.cn')).replace(/\/+$/, '')
 
 // ---- pbbp2.Frame codec (protobuf wire format, only this message) ----------
@@ -233,7 +232,6 @@ export default {
         if (!direct && botOpenId === '' && mentions.length > 0) {
           const me = await rest('/open-apis/bot/v3/info', { method: 'GET' }).catch(() => ({}))
           botOpenId = String(me?.bot?.open_id ?? me?.open_id ?? '')
-
         }
         const isBotMention = m => botOpenId !== '' && m.id?.open_id === botOpenId
         const mentioned = !direct && mentions.some(isBotMention)
@@ -640,7 +638,11 @@ export default {
                 // A non-2xx is a definite refusal decided by the status line;
                 // an unreadable error body must not mask it as a retryable
                 // transport failure — and the upload is idempotent anyway.
-                if (!upload.ok) throw apiError(upload, undefined, `Feishu image upload answered ${upload.status}`)
+                if (!upload.ok) {
+                  const failure = apiError(upload, undefined, `Feishu image upload answered ${upload.status}`)
+                  failure.cause = error
+                  throw failure
+                }
                 throw error
               }
               return {
@@ -790,12 +792,22 @@ function apiError(response, json, fallback) {
 // definite refusal, so a body read that stalls, truncates or aborts underneath
 // it rethrows the same HTTP error the parsed path would have raised — never the
 // bare abort, which the send classification would misread as a transport
-// failure (or worse, as an unknown delivery).
-async function readApiJson(response, deadlineSignal) {
+// failure (or worse, as an unknown delivery). Conversely, once an HTTP 2xx
+// response header arrives for a delivery call, any body-read failure — deadline
+// timeout, stop() abort, or mid-body socket reset (TypeError: terminated) —
+// leaves the delivery outcome unknown unconditionally, matching slack.js.
+async function readApiJson(response, deadlineSignal, { unknownOnOkError } = {}) {
   try {
     return await readJson(response, { allowInvalid: true, signal: deadlineSignal })
   } catch (error) {
-    if (!response.ok) throw apiError(response, undefined)
+    if (!response.ok) {
+      const failure = apiError(response, undefined)
+      failure.cause = error
+      throw failure
+    }
+    if (unknownOnOkError !== undefined) {
+      throw Object.assign(new Error(unknownOnOkError), { unknown: true, cause: error })
+    }
     throw error
   }
 }
@@ -869,7 +881,9 @@ async function api(env, base, token, path, { method = 'GET', body, signal, deliv
         ...(signal !== undefined ? { signal } : {}),
       },
       async (response, deadlineSignal) => {
-        const parsed = await readApiJson(response, deadlineSignal)
+        const parsed = await readApiJson(response, deadlineSignal, {
+          unknownOnOkError: delivery ? 'Feishu accepted the send but did not finish the response body' : undefined,
+        })
         if (!response.ok) throw apiError(response, parsed.value)
         if (!parsed.ok) {
           // An HTTP 2xx whose body is not valid JSON proves neither success

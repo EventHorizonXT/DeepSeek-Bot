@@ -1623,3 +1623,89 @@ test('a malformed expire string does not pin the tenant token forever', async (t
   await handle.send({ key: 'oc_1', kind: 'direct' }, { text: 'second' })
   assert.equal(state.tokens, 2, 'the malformed-expiry token is refreshed instead of trusted forever')
 })
+
+test('stop() racing a stalled HTTP 200 delivery body keeps unknown: true for send and sendImage', async (t) => {
+  const runCase = async (kind) => {
+    const fake = await scriptableFeishu(({ req, res, json, canned }) => {
+      if (canned()) return
+      if (req.url === '/open-apis/im/v1/images') {
+        json({ code: 0, data: { image_key: 'img_stalled_200' } })
+        return
+      }
+      if (req.url.startsWith('/open-apis/im/v1/messages?')) {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.write('{"code":0,"data":{"message_id":"om_maybe"')
+        return
+      }
+      res.writeHead(404)
+      res.end()
+    })
+    t.after(() => fake.close())
+    let headersArrived
+    const sawHeaders = new Promise(resolve => { headersArrived = resolve })
+    const base = scriptableEnv(fake, { fetchTimeoutMs: 60_000 })
+    const observingFetch = async (url, init) => {
+      const response = await base.fetch(url, init)
+      if (String(url).includes('/open-apis/im/v1/messages?')) headersArrived()
+      return response
+    }
+    const statuses = []
+    const handle = feishu.connect(FIELDS, { ...base, fetch: observingFetch }, {
+      onMessage() {}, onAction() {}, onStatus: status => statuses.push(status),
+    })
+    t.after(() => handle.stop())
+    assert.equal(await until(() => statuses.some(status => status.state === 'ready'), 120), true)
+    const png = { data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]), mediaType: 'image/png', name: 'x.png' }
+    const started = Date.now()
+    const pending = outcomeOf(kind === 'image'
+      ? handle.sendImage({ key: 'oc_1', kind: 'direct' }, png)
+      : handle.send({ key: 'oc_1', kind: 'direct' }, { text: 'hi' }))
+    await sawHeaders
+    handle.stop()
+    const error = await pending
+    assert.ok(Date.now() - started < 5_000, `[${kind}] resolved via stop() abort rather than the 60 s deadline`)
+    assert.equal(error.unknown, true, `[${kind}] 2xx headers already arrived, so stop() cannot turn delivery back into a retryable replay`)
+    assert.notEqual(error.stopped, true)
+    assert.notEqual(error.permanent, true)
+    assert.ok(error.cause !== undefined)
+  }
+  await runCase('text')
+  await runCase('image')
+})
+
+test('a mid-body socket reset on an HTTP 200 delivery reply is classified unknown: true', async (t) => {
+  let activeRes
+  let headersArrived
+  const sawHeaders = new Promise(resolve => { headersArrived = resolve })
+  const fake = await scriptableFeishu(({ req, res, canned }) => {
+    if (canned()) return
+    if (req.url.startsWith('/open-apis/im/v1/messages?')) {
+      activeRes = res
+      res.writeHead(200, { 'content-type': 'application/json', 'content-length': '64' })
+      res.write('{"code":0,"data":')
+      return
+    }
+    res.writeHead(404)
+    res.end()
+  })
+  t.after(() => fake.close())
+  const base = scriptableEnv(fake, { fetchTimeoutMs: 60_000 })
+  const observingFetch = async (url, init) => {
+    const response = await base.fetch(url, init)
+    if (String(url).includes('/open-apis/im/v1/messages?')) headersArrived()
+    return response
+  }
+  const statuses = []
+  const handle = feishu.connect(FIELDS, { ...base, fetch: observingFetch }, {
+    onMessage() {}, onAction() {}, onStatus: status => statuses.push(status),
+  })
+  t.after(() => handle.stop())
+  assert.equal(await until(() => statuses.some(status => status.state === 'ready'), 120), true)
+  const pending = outcomeOf(handle.send({ key: 'oc_1', kind: 'direct' }, { text: 'hi' }))
+  await sawHeaders
+  activeRes.socket.destroy()
+  const error = await pending
+  assert.equal(error.unknown, true, 'a TCP reset mid-2xx-body leaves delivery outcome unknown instead of double-posting')
+  assert.notEqual(error.permanent, true)
+  assert.ok(error.cause instanceof Error)
+})
