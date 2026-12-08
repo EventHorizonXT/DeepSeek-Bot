@@ -60,7 +60,7 @@ export function PrivacyPage({ actions, run, Section, Row, readOnly = false }) {
     h(Section, { key: 'dsbot', title: t('DS Bot telemetry') },
       h(Row, {
         label: t('Anonymous usage statistics'),
-        hint: t('Daily active count, versions, OS, and built-in feature overview. Sent at most once per day.'),
+        hint: t('Daily active count, versions, OS, built-in features, and coarse per-provider token totals (non-private Bots). Sent at most once per day.'),
       }, h(Switch, {
         label: t('Anonymous usage statistics'),
         on: !disabled && state?.usage === true && state?.noticeAccepted === true,
@@ -163,7 +163,7 @@ export function TelemetryNotice({ actions, leaving = false, onDone }) {
     h('div', { className: 'bt-set-row bt-priv-row' },
       h('div', { className: 'bt-set-copy' },
         h('span', null, t('Anonymous usage statistics')),
-        h('span', { className: 'bt-set-hint' }, t('Daily active count, versions, OS, and built-in feature toggles. Random ID rotates monthly.'))),
+        h('span', { className: 'bt-set-hint' }, t('Daily active count, versions, OS, built-in features, and coarse per-provider token totals (non-private Bots). Random ID rotates monthly.'))),
       h('div', { className: 'bt-set-control' },
         h(Switch, { label: t('Anonymous usage statistics'), on: usage, disabled: busy, onChange: setUsage }))),
     h('div', { className: 'bt-set-row bt-priv-row' },

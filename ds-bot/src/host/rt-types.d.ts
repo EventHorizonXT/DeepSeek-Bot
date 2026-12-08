@@ -1755,6 +1755,8 @@ export interface HostRuntime {
   /** @owner src/host/handoffs.js */
   upstreamOf: any
   /** @owner src/host/usage.js */
+  usageDayRows: any
+  /** @owner src/host/usage.js */
   usageView: any
   /** @owner src/host/capabilities.js */
   usePack: any
