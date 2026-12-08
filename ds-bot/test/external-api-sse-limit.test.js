@@ -1142,7 +1142,7 @@ test('a re-entrant cross-process revocation during socket attach on an un-ended 
     [
       'REST',
       token => `GET /v1/runs/run_tail/events HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${token}\r\nconnection: keep-alive\r\n\r\n`,
-      h => h.emitRunFor('run_tail', { event: 'message.delta', data: { runId: 'run_tail', delta: 'REENTRANT_REVOKED_SECRET' } }),
+      h => h.emitRunFor('run_tail', { event: 'delta', data: { text: 'REENTRANT_REVOKED_SECRET' } }),
     ],
     [
       'OpenAI',
@@ -1150,7 +1150,7 @@ test('a re-entrant cross-process revocation during socket attach on an un-ended 
         const body = JSON.stringify({ model: 'dsbot/bot/b1', stream: true, messages: [{ role: 'user', content: 'go' }] })
         return `POST /compat/openai/v1/chat/completions HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${token}\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: keep-alive\r\n\r\n${body}`
       },
-      h => h.emitRunFor('run_live', { event: 'message.delta', data: { runId: 'run_live', delta: 'REENTRANT_REVOKED_SECRET' } }),
+      h => h.emitRunFor('run_live', { event: 'delta', data: { text: 'REENTRANT_REVOKED_SECRET' } }),
     ],
   ]) {
     const h = sseHarness(t, { maxSseConnections: 2 })
@@ -1170,9 +1170,21 @@ test('a re-entrant cross-process revocation during socket attach on an un-ended 
     assert.equal(await waitUntil(() => h.sseClients.size === 2, { timeoutMs: 2_000 }), true, `${label}: both pipelined streams opened`)
     const tailRes = h.seenRequests[1].res
 
-    // Buffer a non-terminal frame on the still-open, unattached tail stream.
+    // Buffer a real coordinator `delta` frame (`{ event: 'delta', data: { text } }`)
+    // on the still-open, unattached tail stream and prove the secret bytes
+    // actually grew tailRes's pre-attach buffer before finishing head.
+    const bufferedBefore = tailRes.outputSize ?? 0
     emitDelta(h)
-    await new Promise(resolve => setTimeout(resolve, 25))
+    assert.equal(
+      await waitUntil(
+        () => (tailRes.outputSize ?? 0) > bufferedBefore
+          && Array.isArray(tailRes.outputData)
+          && tailRes.outputData.some(chunk => String(chunk?.data ?? '').includes('REENTRANT_REVOKED_SECRET')),
+        { timeoutMs: 2_000 },
+      ),
+      true,
+      `${label}: tail response buffer actually holds the queued secret payload before head finishes`,
+    )
     assert.equal(tailRes.writableEnded, false, `${label}: tail stream is still open (un-ended)`)
     assert.equal(tailRes.socket, null, `${label}: tail stream is still unattached behind head`)
 
