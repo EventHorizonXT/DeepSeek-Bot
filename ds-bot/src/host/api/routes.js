@@ -8,6 +8,7 @@ import { openTasksOf } from '../tasks.js'
 import { API_ACTOR } from '../roster.js'
 import { AvatarValidationError, mimeOf } from '../avatar.js'
 import { cleanText } from '../diagnostics.js'
+import { createSseLeaseManager, SSE_DESTROY_GRACE_MS } from './sse-leases.js'
 
 const PKG = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'))
 
@@ -33,10 +34,10 @@ const SSE_BACKPRESSURE_LIMIT = 2 * 1024 * 1024
 // progress instead of tripping SSE_BACKPRESSURE_LIMIT in one synchronous tick.
 const SSE_REPLAY_PAUSE_BYTES = 256 * 1024
 const SSE_REPLAY_DRAIN_TIMEOUT_MS = 15_000
-// After a teardown end(), a stalled/half-open socket gets this long to flush and
-// close before the response is destroyed — guaranteeing revoked streams actually
-// disconnect instead of lingering half-open forever.
-const SSE_DESTROY_GRACE_MS = 1_500
+// After a teardown end(), a stalled/half-open socket gets SSE_DESTROY_GRACE_MS
+// (sse-leases.js) to flush and close before the response is destroyed —
+// guaranteeing revoked streams actually disconnect instead of lingering
+// half-open forever.
 const BOT_FIELDS = new Set(['name', 'role', 'instructions', 'color', 'avatar', 'model', 'effort'])
 const GROUP_FIELDS = new Set(['name', 'notice', 'mode', 'members', 'add', 'remove', 'avatar'])
 
@@ -264,7 +265,7 @@ export function createRequestAbortSignal(req, res) {
   }
 }
 
-export function createSsePacer(res, { isDead, onCleanup, isCurrent, onUnauthorized }) {
+export function createSsePacer(res, { isDead, onCleanup, isCurrent, onUnauthorized, onDestroy }) {
   const queue = []
   let replaying = false
   let collectingReplay = false
@@ -297,6 +298,10 @@ export function createSsePacer(res, { isDead, onCleanup, isCurrent, onUnauthoriz
     reset()
     onCleanup()
     try { res.destroy?.() } catch { /* already gone */ }
+    // The socket is destroyed NOW, not after a grace window: any resource
+    // accounting tied to the connection (the SSE lease) ends here even when
+    // no 'close' event ever follows the destroy.
+    try { onDestroy?.() } catch { /* accounting must never throw into teardown */ }
   }
 
   const writeRaw = (chunk) => {
@@ -508,7 +513,8 @@ function normalizeMemoryEntries(view, wantedScope) {
     }))
 }
 
-export function createApiRoutes(rt, { auth, runs, sseClients }) {
+export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) {
+  sseLeases ??= createSseLeaseManager()
   const { state } = rt
   const uploadsDir = join(rt.home, 'api-uploads')
   const uploads = new Map() // uploadId -> { id, path, name, mime, size, tokenId, createdAt }
@@ -1563,17 +1569,38 @@ export function createApiRoutes(rt, { auth, runs, sseClients }) {
     return true
   }
 
-  function openSse(res, req, principal, { isAuthorized } = {}) {
+  function openSse(res, req, principal, { isAuthorized, lease: leaseOption } = {}) {
     const closers = new Set()
     let offTokenChange
     let offSaved
     let expiryTimer
     let cleaned = false
-    res.writeHead(200, {
-      'content-type': 'text/event-stream; charset=utf-8',
-      'cache-control': 'no-store',
-      connection: 'keep-alive',
-    })
+    // The connection lease is acquired BEFORE the SSE headers go out: an
+    // over-limit request must fail as an ordinary JSON error response, never
+    // as an SSE stream that is torn down one frame later.
+    let lease = leaseOption ?? null
+    if (lease === null || typeof lease.bind !== 'function') {
+      const acquired = sseLeases.acquire()
+      if (!acquired.ok) throw httpError(acquired.status, acquired.code, acquired.message, acquired.details)
+      lease = acquired.lease
+    }
+    lease.bind(res)
+    try {
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-store',
+        connection: 'keep-alive',
+      })
+    } catch (error) {
+      // Headers never went out, so the socket lifecycle events that normally
+      // release the lease may never fire either.
+      lease.release()
+      throw error
+    }
+    // A quiet stream (a run without events yet) must still complete its SSE
+    // handshake immediately: without an explicit flush the headers would only
+    // ride out with the first event or the 20 s keepalive.
+    res.flushHeaders?.()
     const dead = () => cleaned || res.writableEnded || res.destroyed === true
     const authorized = () => principal?.isCurrent?.() !== false && (isAuthorized ? isAuthorized() : true)
     let pacer
@@ -1620,6 +1647,10 @@ export function createApiRoutes(rt, { auth, runs, sseClients }) {
           // or closing; guarantee a revoked/expired stream actually disconnects.
           const fallback = setTimeout(() => {
             try { res.destroy?.() } catch { /* already gone */ }
+            // A destroyed socket must also free its connection slot even when
+            // the platform never emits 'close' for it — otherwise zombie
+            // half-open connections would bypass the cap indefinitely.
+            sseLeases.evict(lease)
           }, SSE_DESTROY_GRACE_MS)
           fallback.unref?.()
           const cancel = () => clearTimeout(fallback)
@@ -1634,6 +1665,7 @@ export function createApiRoutes(rt, { auth, runs, sseClients }) {
       onCleanup: cleanup,
       isCurrent: authorized,
       onUnauthorized: () => client.close(),
+      onDestroy: () => sseLeases.evict(lease),
     })
     const writeEvent = (event, data, id, opts) => {
       if (!authorized()) { client.close(); return }
@@ -1682,6 +1714,20 @@ export function createApiRoutes(rt, { auth, runs, sseClients }) {
       beginReplay: pacer.beginReplay,
       endReplay: pacer.endReplay,
       cleanup,
+      // Ends the stream only after every already queued frame has flushed:
+      // enqueuing the end through the pacer keeps it behind replay frames
+      // still waiting on drain instead of truncating them.
+      endWhenFlushed: () => {
+        if (dead()) { cleanup(); return }
+        pacer.enqueue('', {
+          afterWrite: () => {
+            if (!res.writableEnded) {
+              try { res.end() } catch { /* half-closed socket */ }
+            }
+            cleanup()
+          },
+        })
+      },
       onClose: (fn) => {
         if (cleaned) { fn(); return }
         closers.add(fn)
@@ -1815,26 +1861,38 @@ export function createApiRoutes(rt, { auth, runs, sseClients }) {
     res.end(bytes)
   }
 
-  function streamRunSse(req, res, runId, principal, target) {
+  function streamRunSse(req, res, runId, principal, target, { lease } = {}) {
     const lastEventId = req.headers['last-event-id'] ? String(req.headers['last-event-id']) : undefined
     const isAuthorized = () => canAccessTarget(principal, target)
-    const { writeEvent, beginReplay, endReplay, cleanup, onClose } = openSse(res, req, principal, { isAuthorized })
+    const { writeEvent, beginReplay, endReplay, cleanup, endWhenFlushed, onClose } = openSse(res, req, principal, { isAuthorized, lease })
     if (res.writableEnded) return
     const endSafely = () => {
       if (!res.writableEnded) {
         try { res.end() } catch { /* half-closed socket */ }
       }
     }
+    let terminalEnqueued = false
     beginReplay()
-    const unsub = runs.subscribeRun(runId, (entry) => {
-      const terminal = entry.event === 'run.completed' || entry.event === 'run.failed' || entry.event === 'run.stopped'
-      writeEvent(entry.event, entry.data, entry.id, terminal ? {
-        afterWrite: () => {
-          endSafely()
-          cleanup()
-        },
-      } : undefined)
-    }, { lastEventId })
+    let unsub
+    try {
+      unsub = runs.subscribeRun(runId, (entry) => {
+        const terminal = entry.event === 'run.completed' || entry.event === 'run.failed' || entry.event === 'run.stopped'
+        if (terminal) terminalEnqueued = true
+        writeEvent(entry.event, entry.data, entry.id, terminal ? {
+          afterWrite: () => {
+            endSafely()
+            cleanup()
+          },
+        } : undefined)
+      }, { lastEventId })
+    } catch (error) {
+      // A subscription failure after the headers went out must end the stream
+      // cleanly so the connection lease follows the closing socket instead of
+      // leaking behind an open but never-producing response.
+      endSafely()
+      cleanup()
+      throw error
+    }
     if (unsub === null) {
       endSafely()
       cleanup()
@@ -1842,6 +1900,19 @@ export function createApiRoutes(rt, { auth, runs, sseClients }) {
     }
     onClose(unsub)
     endReplay()
+    // A run that is already terminal will never produce another event. When
+    // its terminal frame was replayed the stream ends right behind it; when
+    // the client's cursor already sits at or past that frame the replay above
+    // sends nothing at all, so the stream must end gracefully here instead of
+    // hanging the connection (and its lease) open on keepalives forever. The
+    // end travels through the pacer so drain-paused replay frames flush first.
+    if (!terminalEnqueued && !res.writableEnded) {
+      const latest = runs.getRunForPrincipal?.(runId, principal)
+      const status = latest?.ok === true ? latest.run?.status : undefined
+      if (status === 'completed' || status === 'failed' || status === 'stopped') {
+        endWhenFlushed()
+      }
+    }
   }
 
   function streamGlobalEvents(req, res, principal, url) {
@@ -1965,10 +2036,24 @@ export function createApiRoutes(rt, { auth, runs, sseClients }) {
           const body = await readJsonBody(req, MULTIMODAL_JSON_BODY_LIMIT)
           const idempotencyKey = req.headers['idempotency-key'] ? String(req.headers['idempotency-key']) : undefined
           const wantsStream = body.stream === true || String(req.headers.accept ?? '').includes('text/event-stream')
+          // A streaming answer occupies its SSE connection slot from before
+          // the run starts, so an over-limit request is rejected with a clean
+          // JSON error before any work is launched and before SSE headers.
+          let streamLease = null
+          if (wantsStream) {
+            const acquired = sseLeases.acquire()
+            if (!acquired.ok) throw httpError(acquired.status, acquired.code, acquired.message, acquired.details)
+            streamLease = acquired.lease
+          }
           const abort = createRequestAbortSignal(req, res)
           let run
           try {
             ({ run } = await service.sendToBot(principal, id, wantsStream ? { ...body, wait: 0 } : body, { idempotencyKey, signal: abort.signal }))
+          } catch (error) {
+            // The stream never opened, so its socket lifecycle cannot free
+            // the slot; release is idempotent and ownership-aware.
+            streamLease?.release()
+            throw error
           } finally {
             abort.cleanup()
           }
@@ -1977,7 +2062,9 @@ export function createApiRoutes(rt, { auth, runs, sseClients }) {
           audit.targetName = run.target.name
           audit.runId = run.runId
           if (wantsStream) {
-            streamRunSse(req, res, run.runId, principal, run.target)
+            // Ownership passes into the open SSE stream: from here the lease
+            // follows the response finish/close lifecycle.
+            streamRunSse(req, res, run.runId, principal, run.target, { lease: streamLease })
             return true
           }
           const done = run.status === 'completed' || run.status === 'failed' || run.status === 'stopped'
@@ -2065,10 +2152,22 @@ export function createApiRoutes(rt, { auth, runs, sseClients }) {
           const body = await readJsonBody(req, MULTIMODAL_JSON_BODY_LIMIT)
           const idempotencyKey = req.headers['idempotency-key'] ? String(req.headers['idempotency-key']) : undefined
           const wantsStream = body.stream === true || String(req.headers.accept ?? '').includes('text/event-stream')
+          // Same lease discipline as the Bot endpoint: the slot is taken
+          // before the group run starts and follows the stream's socket
+          // lifecycle once the SSE response is open.
+          let streamLease = null
+          if (wantsStream) {
+            const acquired = sseLeases.acquire()
+            if (!acquired.ok) throw httpError(acquired.status, acquired.code, acquired.message, acquired.details)
+            streamLease = acquired.lease
+          }
           const abort = createRequestAbortSignal(req, res)
           let run
           try {
             ({ run } = await service.sendToGroup(principal, id, wantsStream ? { ...body, wait: 0 } : body, { idempotencyKey, signal: abort.signal }))
+          } catch (error) {
+            streamLease?.release()
+            throw error
           } finally {
             abort.cleanup()
           }
@@ -2077,7 +2176,7 @@ export function createApiRoutes(rt, { auth, runs, sseClients }) {
           audit.targetName = run.target.name
           audit.runId = run.runId
           if (wantsStream) {
-            streamRunSse(req, res, run.runId, principal, run.target)
+            streamRunSse(req, res, run.runId, principal, run.target, { lease: streamLease })
             return true
           }
           const done = run.status === 'completed' || run.status === 'failed' || run.status === 'stopped'

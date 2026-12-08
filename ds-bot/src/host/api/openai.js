@@ -1,6 +1,7 @@
 // Thin opt-in OpenAI-compatible adapter (/compat/openai/v1/*) backed by the exact same
 // Run coordinator, auth, scopes, and privacy filters as /v1/*.
 import { createRequestAbortSignal, createSsePacer, httpError, MULTIMODAL_JSON_BODY_LIMIT, readJsonBody, sendJson } from './routes.js'
+import { createSseLeaseManager, SSE_DESTROY_GRACE_MS } from './sse-leases.js'
 
 // Shared no-op 'error' absorber: keeps late EPIPE/ECONNRESET events on torn-down
 // SSE responses from surfacing as unhandled 'error' events that crash the host.
@@ -9,8 +10,6 @@ function noopErrorListener() {}
 const BOT_PREFIX = 'dsbot/bot/'
 const GROUP_PREFIX = 'dsbot/group/'
 const DEFAULT_SYNC_WAIT_SEC = 180
-// Same teardown grace as the /v1 SSE streams: a torn-down end() must actually disconnect.
-const SSE_DESTROY_GRACE_MS = 1_500
 
 function extractLastUserInput(messages) {
   if (!Array.isArray(messages)) return { text: '', attachments: [] }
@@ -61,7 +60,8 @@ function waitingNotice(run) {
   return `[DS Bot paused (waiting_human · ${action.kind}): ${action.summary}. Run ID: ${run.runId}]`
 }
 
-export function createOpenAiHandler({ auth, service, runs, sseClients, onStateChange }) {
+export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases, onStateChange } = {}) {
+  sseLeases ??= createSseLeaseManager()
   async function handleOpenAi(req, res, url, principal, audit) {
     if (!url.pathname.startsWith('/compat/openai/v1/')) return false
     if (auth.getConfig().openaiCompat !== true) {
@@ -110,12 +110,25 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, onStateCh
       const wantsStream = body.stream === true
       const created = Math.floor(Date.now() / 1000)
       const wait = wantsStream ? 0 : DEFAULT_SYNC_WAIT_SEC
+      // A streaming completion occupies the shared SSE connection slot from
+      // before the run starts: over-limit requests fail as ordinary JSON
+      // errors before SSE headers, and no work is launched for them.
+      let streamLease = null
+      if (wantsStream) {
+        const acquired = sseLeases.acquire()
+        if (!acquired.ok) throw httpError(acquired.status, acquired.code, acquired.message, acquired.details)
+        streamLease = acquired.lease
+      }
       const abort = createRequestAbortSignal(req, res)
       let run
       try {
         ({ run } = target.kind === 'bot'
           ? await service.sendToBot(principal, target.id, { text, attachments, mode: 'chat', wait }, { idempotencyKey, signal: abort.signal, imagesOnly: true })
           : await service.sendToGroup(principal, target.id, { text, attachments, wait }, { idempotencyKey, signal: abort.signal, imagesOnly: true }))
+      } catch (error) {
+        // The stream never opened, so no socket lifecycle can free the slot.
+        streamLease?.release()
+        throw error
       } finally {
         abort.cleanup()
       }
@@ -135,13 +148,25 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, onStateCh
         let expiryTimer
         let cleaned = false
         let pacer
-        res.writeHead(200, {
-          'content-type': 'text/event-stream; charset=utf-8',
-          'cache-control': 'no-store',
-          connection: 'keep-alive',
-          'x-dsbot-run-id': run.runId,
-          'x-dsbot-status': run.status,
-        })
+        // The lease taken before the run launched is bound to the response
+        // lifecycle before headers go out; a writeHead failure releases it
+        // manually because such a response may never emit finish/close.
+        streamLease.bind(res)
+        try {
+          res.writeHead(200, {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'cache-control': 'no-store',
+            connection: 'keep-alive',
+            'x-dsbot-run-id': run.runId,
+            'x-dsbot-status': run.status,
+          })
+        } catch (error) {
+          streamLease.release()
+          throw error
+        }
+        // Same handshake discipline as the /v1 streams: headers flush at once
+        // instead of waiting for the first completion chunk.
+        res.flushHeaders?.()
         const dead = () => cleaned || res.writableEnded || res.destroyed === true
         const canAccessTarget = () => {
           if (run.target?.kind === 'bot') return principal.canAccessBot?.(run.target.id) !== false
@@ -188,6 +213,10 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, onStateCh
               // or closing; guarantee a revoked/expired stream actually disconnects.
               const fallback = setTimeout(() => {
                 try { res.destroy?.() } catch { /* already gone */ }
+                // The connection slot must die with the socket even when no
+                // 'close' event follows the destroy, or zombie half-open
+                // connections would occupy the capped slots forever.
+                sseLeases.evict(streamLease)
               }, SSE_DESTROY_GRACE_MS)
               fallback.unref?.()
               const cancel = () => clearTimeout(fallback)
@@ -202,6 +231,7 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, onStateCh
           onCleanup: cleanup,
           isCurrent: authorized,
           onUnauthorized: () => client.close(),
+          onDestroy: () => sseLeases.evict(streamLease),
         })
         const sendChunk = (delta, finishReason = null, opts) => {
           if (!authorized()) { client.close(); return }
