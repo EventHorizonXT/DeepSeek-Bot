@@ -101,10 +101,17 @@ const LEGACY_FLAT_LAYOUT_RE = /^session artifact "(?:\\.|[^"\\])+" uses the unsu
 const ENCODING_MISMATCH_RE = /^session artifact "(?:\\.|[^"\\])+" uses \.jsonl(?:\.zstd)?, but this backend is configured for compression\b/
 const RETIRED_POLICY_BASELINE_RE = /^session header uses retired policy baseline fields\b/i
 const GENERATION_VERSION_MISMATCH_RE = /^session generation filename identifies v\d+, but its header identifies v\d+/i
+const UNSUPPORTED_MIGRATION_RE = /(?:;\s*source v\d+ artifact remains unchanged\b|conflicts with its parent catalog\b)/i
 const CORRUPT_LOG_PATH_RE = /^corrupt session log "([\s\S]+?)": /
 const RAW_LOG_CAPTURE_RE = /\(raw log: ([\s\S]+?\.jsonl(?:\.zstd)?)\)$/
-const V4_RAW_LOG_SUFFIX_RE = /\.v4\.jsonl(?:\.zstd)?$/
+const GEN_VERSION_SUFFIX_RE = /\.v(\d+)\.jsonl(?:\.zstd)?$/
 const SQLITE_TRANSIENT_OR_IO_CODE_RE = /^SQLITE_(?:BUSY|LOCKED|IOERR|NOMEM|FULL|PROTOCOL|INTERRUPT|ABORT|CANTOPEN|READONLY)/
+
+function isHistoricalRawLog(rawPath) {
+  const match = GEN_VERSION_SUFFIX_RE.exec(rawPath)
+  if (match === null) return /\.jsonl(?:\.zstd)?$/.test(rawPath)
+  return Number(match[1]) < 4
+}
 
 function collectErrorChain(error) {
   const nodes = []
@@ -169,14 +176,18 @@ export function isUnreadableHistoryPartError(error, signal, sessionId) {
   let historicalRawLogPath
   for (const node of chain) {
     const msg = String(node.message ?? '')
-    if (ENCODING_MISMATCH_RE.test(msg) || LEGACY_FLAT_LAYOUT_RE.test(msg)) return false
+    if (ENCODING_MISMATCH_RE.test(msg) || LEGACY_FLAT_LAYOUT_RE.test(msg) || UNSUPPORTED_MIGRATION_RE.test(msg)) return false
+    if (node.name === 'SessionFormatUnsupportedError') {
+      const rawMatch = RAW_LOG_CAPTURE_RE.exec(msg)
+      if (rawMatch !== null && isHistoricalRawLog(rawMatch[1])) return false
+    }
     const dupMatch = DUPLICATE_SESSION_ID_RE.exec(msg)
     if (dupMatch !== null && typeof sessionId === 'string' && sessionId !== '' && dupMatch[1] !== sessionId) {
       return false
     }
     if (node.name === 'SessionPersistenceCorruptionError') {
       const rawMatch = RAW_LOG_CAPTURE_RE.exec(msg)
-      if (rawMatch !== null && !V4_RAW_LOG_SUFFIX_RE.test(rawMatch[1])) {
+      if (rawMatch !== null && isHistoricalRawLog(rawMatch[1])) {
         historicalRawLogPath = rawMatch[1]
       }
     }

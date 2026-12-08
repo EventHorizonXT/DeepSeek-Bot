@@ -613,7 +613,8 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
   assert.equal(isUnreadableHistoryPartError(dupNewline, undefined, 's\nx'), true)
   assert.equal(isUnreadableHistoryPartError(dupNewline, undefined, 's\ny'), false)
 
-  // Newline in data directory path must still protect an intact v3 from a bad sibling v4 header.
+  // Newline in data directory path must still protect an intact v3 from a bad sibling v4 header
+  // (both retired-policy AND `corrupt session log "<path>"` path comparison).
   const newlinePathSiblingErr = new SessionQueryError('corrupt', 'SESSION_QUERY_CORRUPT_SESSION', {
     cause: new SessionPersistenceCorruptionError(
       'session "s-v3": stored log is corrupt: Error: session header uses retired policy baseline fields (raw log: /tmp/dir\nwith-nl/s-v3/session.v3.jsonl.zstd)',
@@ -621,6 +622,27 @@ test('isUnreadableHistoryPartError respects deep transient/IO/SQLite causes, Zst
     ),
   })
   assert.equal(isUnreadableHistoryPartError(newlinePathSiblingErr, undefined, 's-v3'), false)
+
+  const newlinePathMismatchErr = new SessionQueryError('corrupt', 'SESSION_QUERY_CORRUPT_SESSION', {
+    cause: new SessionPersistenceCorruptionError(
+      'session "s-v3": stored log is corrupt: Error: corrupt session log "/tmp/dir\nwith-nl/s-bad-v4/session.v4.jsonl.zstd": header id "x" and cwd identify "/tmp/other" (raw log: /tmp/dir\nwith-nl/s-v3/session.v3.jsonl.zstd)',
+      { cause: new Error('corrupt session log "/tmp/dir\nwith-nl/s-bad-v4/session.v4.jsonl.zstd": header id "x" and cwd identify "/tmp/other"') },
+    ),
+  })
+  assert.equal(isUnreadableHistoryPartError(newlinePathMismatchErr, undefined, 's-v3'), false)
+
+  // Cross-session v3->v4 migration refusal (e.g. child subagent conflicts with parent catalog;
+  // source v3 artifact remains unchanged) MUST propagate rather than silently skipping an intact v3 part.
+  const migrationConflictErr = new SessionQueryError(
+    'failed to observe session "s-v3": subagent session "s-child" conflicts with its parent catalog; source v3 artifact remains unchanged (raw log: /tmp/proj/s-v3/session.v3.jsonl.zstd)',
+    'SESSION_QUERY_PERSISTENCE_FAILED',
+    {
+      cause: new SessionFormatUnsupportedError(
+        'subagent session "s-child" conflicts with its parent catalog; source v3 artifact remains unchanged (raw log: /tmp/proj/s-v3/session.v3.jsonl.zstd)',
+      ),
+    },
+  )
+  assert.equal(isUnreadableHistoryPartError(migrationConflictErr, undefined, 's-v3'), false)
 
   const flatRoot = new SessionQueryError('failed', 'SESSION_QUERY_PERSISTENCE_FAILED', {
     cause: new Error('session artifact "/tmp/proj/s~002Fx.jsonl.zstd" uses the unsupported flat-file layout; use a separate root or move it into a project/session directory before loading'),
