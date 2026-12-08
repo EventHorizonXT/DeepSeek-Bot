@@ -1951,7 +1951,7 @@ export function createRunCoordinator(rt, auth) {
     }
   }
 
-  async function startBotRun({ principal, bot, text, mode = 'chat', title, attachments = [], idempotencyKey, signal }) {
+  async function startBotRun({ principal, bot, text, mode = 'chat', title, attachments = [], idempotencyKey, signal, acquireStreamLease }) {
     if (!writes()) throw Object.assign(new Error('Host is read-only'), { status: 503, code: 'bot/read-only' })
     if (mode === 'task') {
       throw Object.assign(
@@ -1964,6 +1964,12 @@ export function createRunCoordinator(rt, auth) {
     if (cleanText === '' && attachments.length === 0) {
       throw Object.assign(new Error('Message text or attachments required'), { status: 400, code: 'api/invalid' })
     }
+
+    // A streaming caller takes its SSE connection lease here — after every
+    // side-effect-free validation of the request itself, before any run slot,
+    // idempotency replay, or dispatch — so validation failures never consume
+    // or probe the capped SSE slots.
+    if (typeof acquireStreamLease === 'function') acquireStreamLease()
 
     // Idempotency check before acquiring a run slot or sending anything.
     const idemRecord = checkIdempotency({
@@ -2076,7 +2082,7 @@ export function createRunCoordinator(rt, auth) {
     }
   }
 
-  async function startGroupRun({ principal, room, text, mentions = [], attachments = [], idempotencyKey, signal }) {
+  async function startGroupRun({ principal, room, text, mentions = [], attachments = [], idempotencyKey, signal, acquireStreamLease }) {
     if (!writes()) {
       releaseAllAttachments(attachments)
       throw Object.assign(new Error('Host is read-only'), { status: 503, code: 'bot/read-only' })
@@ -2086,6 +2092,10 @@ export function createRunCoordinator(rt, auth) {
       releaseAllAttachments(attachments)
       throw Object.assign(new Error('Message text or attachments required'), { status: 400, code: 'api/invalid' })
     }
+
+    // Same SSE lease discipline as startBotRun: after the side-effect-free
+    // validations, before idempotency, slots, and dispatch.
+    if (typeof acquireStreamLease === 'function') acquireStreamLease()
     // Prepend explicit @mentions if the caller passed `mentions` not already in the body.
     if (Array.isArray(mentions) && mentions.length > 0) {
       const prefix = []

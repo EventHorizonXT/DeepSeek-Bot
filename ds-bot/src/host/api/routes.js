@@ -8,7 +8,7 @@ import { openTasksOf } from '../tasks.js'
 import { API_ACTOR } from '../roster.js'
 import { AvatarValidationError, mimeOf } from '../avatar.js'
 import { cleanText } from '../diagnostics.js'
-import { createSseLeaseManager, SSE_DESTROY_GRACE_MS } from './sse-leases.js'
+import { createSseEnder, createSseLeaseManager, destroyResponseAndSocket } from './sse-leases.js'
 
 const PKG = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'))
 
@@ -247,7 +247,9 @@ export function createRequestAbortSignal(req, res) {
   const abort = () => {
     if (!controller.signal.aborted) controller.abort()
   }
-  if (res?.destroyed || req?.aborted === true || (req?.destroyed === true && req?.readableEnded !== true && req?.complete !== true)) {
+  const socket = res?.socket ?? res?.connection ?? req?.socket ?? req?.connection ?? null
+  if (res?.destroyed || socket?.destroyed === true || req?.aborted === true
+    || (req?.destroyed === true && req?.readableEnded !== true && req?.complete !== true)) {
     abort()
     return { signal: controller.signal, cleanup: () => {} }
   }
@@ -256,16 +258,22 @@ export function createRequestAbortSignal(req, res) {
   }
   res?.on?.('close', onResClose)
   req?.on?.('aborted', abort)
+  // The shared connection socket is the one disconnect signal that exists for
+  // every response shape — including pipelined responses that never emit their
+  // own close on some Node versions — so dispatch aborts on real disconnects
+  // regardless of when (or whether) the response itself reports one.
+  socket?.on?.('close', abort)
   return {
     signal: controller.signal,
     cleanup: () => {
       res?.removeListener?.('close', onResClose)
       req?.removeListener?.('aborted', abort)
+      socket?.removeListener?.('close', abort)
     },
   }
 }
 
-export function createSsePacer(res, { isDead, onCleanup, isCurrent, onUnauthorized, onDestroy }) {
+export function createSsePacer(res, { isDead, onCleanup, isCurrent, onUnauthorized, onDestroy, req } = {}) {
   const queue = []
   let replaying = false
   let collectingReplay = false
@@ -297,7 +305,10 @@ export function createSsePacer(res, { isDead, onCleanup, isCurrent, onUnauthoriz
   const destroySlow = () => {
     reset()
     onCleanup()
-    try { res.destroy?.() } catch { /* already gone */ }
+    // A wedged connection is torn down completely — response AND socket — so
+    // even a pipelined response that was never attached cannot be flushed
+    // behind its predecessor once that predecessor finishes.
+    destroyResponseAndSocket(res, req)
     // The socket is destroyed NOW, not after a grace window: any resource
     // accounting tied to the connection (the SSE lease) ends here even when
     // no 'close' event ever follows the destroy.
@@ -993,7 +1004,7 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
       }
     },
 
-    async sendToBot(principal, botId, body, { idempotencyKey, signal, imagesOnly = false } = {}) {
+    async sendToBot(principal, botId, body, { idempotencyKey, signal, imagesOnly = false, acquireStreamLease } = {}) {
       requireScope(principal, 'message')
       const bot = findAuthorizedBot(principal, botId)
       if (signal?.aborted) throw httpError(499, 'api/client-closed', 'Client closed request')
@@ -1016,6 +1027,7 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
           attachments,
           idempotencyKey,
           signal,
+          acquireStreamLease,
         }))
       } finally {
         releaseAttachments(attachments)
@@ -1031,7 +1043,7 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
       return { run, replayed }
     },
 
-    async sendToGroup(principal, groupId, body, { idempotencyKey, signal, imagesOnly = false } = {}) {
+    async sendToGroup(principal, groupId, body, { idempotencyKey, signal, imagesOnly = false, acquireStreamLease } = {}) {
       requireScope(principal, 'message')
       const room = findAuthorizedGroup(principal, groupId)
       if (signal?.aborted) throw httpError(499, 'api/client-closed', 'Client closed request')
@@ -1054,6 +1066,7 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
           attachments,
           idempotencyKey,
           signal,
+          acquireStreamLease,
         }))
       } catch (error) {
         if (!handedToRuns) releaseAttachments(attachments)
@@ -1584,7 +1597,10 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
       if (!acquired.ok) throw httpError(acquired.status, acquired.code, acquired.message, acquired.details)
       lease = acquired.lease
     }
-    lease.bind(res)
+    // Bind response AND request: a pipelined response may never emit its own
+    // close on some Node versions, while the request (and the shared socket
+    // behind it) always reports the connection's real end.
+    lease.bind(res, req)
     try {
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
@@ -1636,26 +1652,18 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
       }
       closers.clear()
     }
+    // Every closing path of this stream — normal completion, replay
+    // exhaustion, subscription failure, revocation, shutdown — goes through
+    // this ender so a stalled socket is always destroyed after the grace
+    // window and its lease evicted, never leaking behind a zombie connection.
+    const ender = createSseEnder({ res, req, lease })
     const client = {
       res,
       close: () => {
         pacer.reset()
         if (!res.writableEnded) {
           pacer.writeRaw('event: shutdown\ndata: {"reason":"server_shutdown"}\n\n')
-          try { res.end() } catch {}
-          // A slow or stalled socket can swallow end() without ever flushing
-          // or closing; guarantee a revoked/expired stream actually disconnects.
-          const fallback = setTimeout(() => {
-            try { res.destroy?.() } catch { /* already gone */ }
-            // A destroyed socket must also free its connection slot even when
-            // the platform never emits 'close' for it — otherwise zombie
-            // half-open connections would bypass the cap indefinitely.
-            sseLeases.evict(lease)
-          }, SSE_DESTROY_GRACE_MS)
-          fallback.unref?.()
-          const cancel = () => clearTimeout(fallback)
-          res.once?.('finish', cancel)
-          res.once?.('close', cancel)
+          ender.terminate()
         }
         cleanup()
       },
@@ -1666,6 +1674,7 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
       isCurrent: authorized,
       onUnauthorized: () => client.close(),
       onDestroy: () => sseLeases.evict(lease),
+      req,
     })
     const writeEvent = (event, data, id, opts) => {
       if (!authorized()) { client.close(); return }
@@ -1714,6 +1723,7 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
       beginReplay: pacer.beginReplay,
       endReplay: pacer.endReplay,
       cleanup,
+      ender,
       // Ends the stream only after every already queued frame has flushed:
       // enqueuing the end through the pacer keeps it behind replay frames
       // still waiting on drain instead of truncating them.
@@ -1721,9 +1731,7 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
         if (dead()) { cleanup(); return }
         pacer.enqueue('', {
           afterWrite: () => {
-            if (!res.writableEnded) {
-              try { res.end() } catch { /* half-closed socket */ }
-            }
+            ender.end()
             cleanup()
           },
         })
@@ -1864,13 +1872,12 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
   function streamRunSse(req, res, runId, principal, target, { lease } = {}) {
     const lastEventId = req.headers['last-event-id'] ? String(req.headers['last-event-id']) : undefined
     const isAuthorized = () => canAccessTarget(principal, target)
-    const { writeEvent, beginReplay, endReplay, cleanup, endWhenFlushed, onClose } = openSse(res, req, principal, { isAuthorized, lease })
+    const { writeEvent, beginReplay, endReplay, cleanup, endWhenFlushed, ender, onClose } = openSse(res, req, principal, { isAuthorized, lease })
     if (res.writableEnded) return
-    const endSafely = () => {
-      if (!res.writableEnded) {
-        try { res.end() } catch { /* half-closed socket */ }
-      }
-    }
+    // Normal completion, replay exhaustion, and subscription failure all end
+    // through the same ender: the grace-timer eviction after end() is what
+    // guarantees a non-reading client's zombie socket cannot hold the lease.
+    const endSafely = () => ender.end()
     let terminalEnqueued = false
     beginReplay()
     let unsub
@@ -1922,6 +1929,19 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
     const typesParam = url.searchParams.get('types')
     const filterTypes = typesParam ? new Set(typesParam.split(',').map(s => s.trim()).filter(Boolean)) : null
     const lastEventId = req.headers['last-event-id'] ? String(req.headers['last-event-id']) : null
+
+    // Side-effect-free validation happens BEFORE the SSE connection lease is
+    // acquired: an explicit filter target that does not exist or is outside
+    // the token's authorization must fail as a plain JSON 404/403 — never as
+    // a 429 at full capacity, and never as a stream that opens and closes.
+    if (filterBot) {
+      const access = principal.assertBotAccess?.(filterBot) ?? { ok: true }
+      if (!access.ok) throw httpError(access.status, access.code, access.message)
+    }
+    if (filterGroup) {
+      const access = principal.assertRoomAccess?.(filterGroup) ?? { ok: true }
+      if (!access.ok) throw httpError(access.status, access.code, access.message)
+    }
 
     const visible = (record) => {
       if (filterTypes && !filterTypes.has(record.event)) return false
@@ -2036,19 +2056,27 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
           const body = await readJsonBody(req, MULTIMODAL_JSON_BODY_LIMIT)
           const idempotencyKey = req.headers['idempotency-key'] ? String(req.headers['idempotency-key']) : undefined
           const wantsStream = body.stream === true || String(req.headers.accept ?? '').includes('text/event-stream')
-          // A streaming answer occupies its SSE connection slot from before
-          // the run starts, so an over-limit request is rejected with a clean
-          // JSON error before any work is launched and before SSE headers.
-          let streamLease = null
-          if (wantsStream) {
-            const acquired = sseLeases.acquire()
-            if (!acquired.ok) throw httpError(acquired.status, acquired.code, acquired.message, acquired.details)
-            streamLease = acquired.lease
-          }
           const abort = createRequestAbortSignal(req, res)
+          // A streaming answer occupies its SSE connection slot from before
+          // the run starts. The lease is acquired inside the service — after
+          // every side-effect-free validation (scope, target existence,
+          // target authorization, input shape) has already passed, so a
+          // 400/403/404 always wins over a 429 and a doomed request never
+          // consumes a slot — and it is bound to the connection lifecycle at
+          // once, so a client disconnecting during dispatch frees the slot
+          // immediately instead of when the dispatch returns.
+          let streamLease = null
+          const acquireStreamLease = wantsStream
+            ? () => {
+              const acquired = sseLeases.acquire()
+              if (!acquired.ok) throw httpError(acquired.status, acquired.code, acquired.message, acquired.details)
+              streamLease = acquired.lease
+              streamLease.bind(res, req, abort.signal)
+            }
+            : undefined
           let run
           try {
-            ({ run } = await service.sendToBot(principal, id, wantsStream ? { ...body, wait: 0 } : body, { idempotencyKey, signal: abort.signal }))
+            ({ run } = await service.sendToBot(principal, id, wantsStream ? { ...body, wait: 0 } : body, { idempotencyKey, signal: abort.signal, acquireStreamLease }))
           } catch (error) {
             // The stream never opened, so its socket lifecycle cannot free
             // the slot; release is idempotent and ownership-aware.
@@ -2062,8 +2090,14 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
           audit.targetName = run.target.name
           audit.runId = run.runId
           if (wantsStream) {
-            // Ownership passes into the open SSE stream: from here the lease
-            // follows the response finish/close lifecycle.
+            // The lease may already be gone: a disconnect during dispatch
+            // released it together with the response, or a server drain
+            // force-freed it. Either way this response must never become a
+            // stream — exit cleanly without SSE headers or a subscription.
+            if (streamLease == null || streamLease.released() || res.writableEnded || res.destroyed === true) {
+              streamLease?.release()
+              return true
+            }
             streamRunSse(req, res, run.runId, principal, run.target, { lease: streamLease })
             return true
           }
@@ -2152,19 +2186,23 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
           const body = await readJsonBody(req, MULTIMODAL_JSON_BODY_LIMIT)
           const idempotencyKey = req.headers['idempotency-key'] ? String(req.headers['idempotency-key']) : undefined
           const wantsStream = body.stream === true || String(req.headers.accept ?? '').includes('text/event-stream')
-          // Same lease discipline as the Bot endpoint: the slot is taken
-          // before the group run starts and follows the stream's socket
-          // lifecycle once the SSE response is open.
-          let streamLease = null
-          if (wantsStream) {
-            const acquired = sseLeases.acquire()
-            if (!acquired.ok) throw httpError(acquired.status, acquired.code, acquired.message, acquired.details)
-            streamLease = acquired.lease
-          }
           const abort = createRequestAbortSignal(req, res)
+          // Same lease discipline as the Bot endpoint: the slot is acquired
+          // inside the service after every side-effect-free validation, bound
+          // to the connection lifecycle at once, and released the instant the
+          // connection dies — even mid-dispatch.
+          let streamLease = null
+          const acquireStreamLease = wantsStream
+            ? () => {
+              const acquired = sseLeases.acquire()
+              if (!acquired.ok) throw httpError(acquired.status, acquired.code, acquired.message, acquired.details)
+              streamLease = acquired.lease
+              streamLease.bind(res, req, abort.signal)
+            }
+            : undefined
           let run
           try {
-            ({ run } = await service.sendToGroup(principal, id, wantsStream ? { ...body, wait: 0 } : body, { idempotencyKey, signal: abort.signal }))
+            ({ run } = await service.sendToGroup(principal, id, wantsStream ? { ...body, wait: 0 } : body, { idempotencyKey, signal: abort.signal, acquireStreamLease }))
           } catch (error) {
             streamLease?.release()
             throw error
@@ -2176,6 +2214,10 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
           audit.targetName = run.target.name
           audit.runId = run.runId
           if (wantsStream) {
+            if (streamLease == null || streamLease.released() || res.writableEnded || res.destroyed === true) {
+              streamLease?.release()
+              return true
+            }
             streamRunSse(req, res, run.runId, principal, run.target, { lease: streamLease })
             return true
           }

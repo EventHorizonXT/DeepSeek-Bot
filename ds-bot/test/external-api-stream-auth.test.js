@@ -75,7 +75,18 @@ async function openStream(t, transport, { rt, auth, runs, clients, sseLeases, pr
   })
   t.after(() => { req.emit('close'); routes.dispose() })
   if (transport === 'openai') {
-    const handler = createOpenAiHandler({ auth, runs, sseClients: clients, sseLeases, service: { sendToBot: async () => ({ run: runs.run }) } })
+    const handler = createOpenAiHandler({
+      auth,
+      runs,
+      sseClients: clients,
+      sseLeases,
+      service: {
+        sendToBot: async (_p, _id, _body, { acquireStreamLease } = {}) => {
+          if (typeof acquireStreamLease === 'function') acquireStreamLease()
+          return { run: runs.run }
+        },
+      },
+    })
     await handler.handleOpenAi(req, res, new URL('http://localhost/compat/openai/v1/chat/completions'), principal, {})
   } else {
     await routes.handleV1(req, res, new URL(transport === 'events' ? 'http://localhost/v1/events/stream' : 'http://localhost/v1/runs/run_test/events'), principal, {})
@@ -728,7 +739,12 @@ test('SSE re-checks Bot/group access and privacy before writing queued replay an
     runs,
     sseClients: clients,
     sseLeases,
-    service: { sendToBot: async () => ({ run: botRun }) },
+    service: {
+      sendToBot: async (_p, _id, _body, { acquireStreamLease } = {}) => {
+        if (typeof acquireStreamLease === 'function') acquireStreamLease()
+        return { run: botRun }
+      },
+    },
   })
   t.after(async () => {
     for (const c of Array.from(clients)) c.close()

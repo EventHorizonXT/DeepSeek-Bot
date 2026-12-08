@@ -35,8 +35,10 @@ export function install(rt, deps = {}) {
   const auth = createApiAuth(rt)
   const runs = createRunCoordinator(rt, auth)
   // One lease manager per gateway instance, shared by every SSE transport so
-  // the cap counts ALL active SSE connections of this server together.
-  const sseLeases = createSseLeaseManager({ maxSseConnections: deps.maxSseConnections })
+  // the cap counts ALL active SSE connections of this server together. An
+  // invalid configured cap never blocks startup: it falls back to the default
+  // with a warning instead.
+  const sseLeases = createSseLeaseManager({ maxSseConnections: deps.maxSseConnections, warn: rt.warn })
   const routes = createApiRoutes(rt, { auth, runs, sseClients, sseLeases })
   const mcp = createMcpHandler({ auth, service: routes.service })
   const openai = createOpenAiHandler({ auth, service: routes.service, runs, sseClients, sseLeases, onStateChange: rt.onSaved })

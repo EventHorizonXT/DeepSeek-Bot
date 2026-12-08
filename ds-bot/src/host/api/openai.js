@@ -1,7 +1,7 @@
 // Thin opt-in OpenAI-compatible adapter (/compat/openai/v1/*) backed by the exact same
 // Run coordinator, auth, scopes, and privacy filters as /v1/*.
 import { createRequestAbortSignal, createSsePacer, httpError, MULTIMODAL_JSON_BODY_LIMIT, readJsonBody, sendJson } from './routes.js'
-import { createSseLeaseManager, SSE_DESTROY_GRACE_MS } from './sse-leases.js'
+import { createSseEnder, createSseLeaseManager } from './sse-leases.js'
 
 // Shared no-op 'error' absorber: keeps late EPIPE/ECONNRESET events on torn-down
 // SSE responses from surfacing as unhandled 'error' events that crash the host.
@@ -110,21 +110,27 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
       const wantsStream = body.stream === true
       const created = Math.floor(Date.now() / 1000)
       const wait = wantsStream ? 0 : DEFAULT_SYNC_WAIT_SEC
-      // A streaming completion occupies the shared SSE connection slot from
-      // before the run starts: over-limit requests fail as ordinary JSON
-      // errors before SSE headers, and no work is launched for them.
-      let streamLease = null
-      if (wantsStream) {
-        const acquired = sseLeases.acquire()
-        if (!acquired.ok) throw httpError(acquired.status, acquired.code, acquired.message, acquired.details)
-        streamLease = acquired.lease
-      }
       const abort = createRequestAbortSignal(req, res)
+      // A streaming completion occupies the shared SSE connection slot from
+      // before the run starts. The lease is acquired inside the service —
+      // after target existence, authorization, and attachment validation have
+      // all passed, so a 400/403/404 always wins over a 429 — and it is bound
+      // to the connection lifecycle at once, so a disconnect during dispatch
+      // frees the slot immediately instead of when the dispatch returns.
+      let streamLease = null
+      const acquireStreamLease = wantsStream
+        ? () => {
+          const acquired = sseLeases.acquire()
+          if (!acquired.ok) throw httpError(acquired.status, acquired.code, acquired.message, acquired.details)
+          streamLease = acquired.lease
+          streamLease.bind(res, req, abort.signal)
+        }
+        : undefined
       let run
       try {
         ({ run } = target.kind === 'bot'
-          ? await service.sendToBot(principal, target.id, { text, attachments, mode: 'chat', wait }, { idempotencyKey, signal: abort.signal, imagesOnly: true })
-          : await service.sendToGroup(principal, target.id, { text, attachments, wait }, { idempotencyKey, signal: abort.signal, imagesOnly: true }))
+          ? await service.sendToBot(principal, target.id, { text, attachments, mode: 'chat', wait }, { idempotencyKey, signal: abort.signal, imagesOnly: true, acquireStreamLease })
+          : await service.sendToGroup(principal, target.id, { text, attachments, wait }, { idempotencyKey, signal: abort.signal, imagesOnly: true, acquireStreamLease }))
       } catch (error) {
         // The stream never opened, so no socket lifecycle can free the slot.
         streamLease?.release()
@@ -142,16 +148,25 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
       const chatId = `chatcmpl-${run.runId}`
 
       if (wantsStream) {
+        // The lease may already be gone: a disconnect during dispatch released
+        // it together with the response, or a server drain force-freed it.
+        // Either way this response must never become a stream — exit cleanly
+        // without SSE headers or a subscription.
+        if (streamLease == null || streamLease.released() || res.writableEnded || res.destroyed === true) {
+          streamLease?.release()
+          return true
+        }
         let unsub
         let offTokenChange
         let offSaved
         let expiryTimer
         let cleaned = false
         let pacer
-        // The lease taken before the run launched is bound to the response
-        // lifecycle before headers go out; a writeHead failure releases it
-        // manually because such a response may never emit finish/close.
-        streamLease.bind(res)
+        // The lease taken before the run launched is already bound to the
+        // connection lifecycle (first bind wins, so this is a no-op); a
+        // writeHead failure releases it manually because such a response may
+        // never emit finish/close.
+        streamLease.bind(res, req)
         try {
           res.writeHead(200, {
             'content-type': 'text/event-stream; charset=utf-8',
@@ -174,11 +189,15 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
           return true
         }
         const authorized = () => principal.isCurrent?.() !== false && canAccessTarget()
+        // Every closing path of this stream — normal completion, revocation,
+        // expiry, shutdown — goes through this ender so a stalled socket is
+        // always destroyed after the grace window and its lease evicted.
+        const ender = createSseEnder({ res, req, lease: streamLease })
         const sendDoneAndEnd = () => {
           if (!res.writableEnded) {
             pacer.writeRaw('data: [DONE]\n\n')
-            try { res.end() } catch { /* half-closed socket */ }
           }
+          ender.end()
         }
         const cleanup = () => {
           if (cleaned) return
@@ -206,22 +225,9 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
           res,
           close: () => {
             pacer.reset()
-            const hadEnded = res.writableEnded
-            sendDoneAndEnd()
-            if (!hadEnded) {
-              // A slow or stalled socket can swallow end() without ever flushing
-              // or closing; guarantee a revoked/expired stream actually disconnects.
-              const fallback = setTimeout(() => {
-                try { res.destroy?.() } catch { /* already gone */ }
-                // The connection slot must die with the socket even when no
-                // 'close' event follows the destroy, or zombie half-open
-                // connections would occupy the capped slots forever.
-                sseLeases.evict(streamLease)
-              }, SSE_DESTROY_GRACE_MS)
-              fallback.unref?.()
-              const cancel = () => clearTimeout(fallback)
-              res.once?.('finish', cancel)
-              res.once?.('close', cancel)
+            if (!res.writableEnded) {
+              pacer.writeRaw('data: [DONE]\n\n')
+              ender.terminate()
             }
             cleanup()
           },
@@ -232,6 +238,7 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
           isCurrent: authorized,
           onUnauthorized: () => client.close(),
           onDestroy: () => sseLeases.evict(streamLease),
+          req,
         })
         const sendChunk = (delta, finishReason = null, opts) => {
           if (!authorized()) { client.close(); return }
