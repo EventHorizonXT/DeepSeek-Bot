@@ -21,6 +21,10 @@ export const MULTIMODAL_JSON_BODY_LIMIT = Math.ceil((UPLOAD_BODY_LIMIT * 4) / 3)
 // so many parallel multimodal requests cannot amplify heap usage unboundedly.
 export const INFLIGHT_BODY_BYTES_LIMIT = 128 * 1024 * 1024 // 128 MiB
 let inFlightBodyBytes = 0
+// Introspection for budget accounting verification: the aggregate bytes of
+// request bodies and inline attachments currently in flight. It must return
+// to its baseline after every request settles — success or failure alike.
+export const inFlightBodyBytesNow = () => inFlightBodyBytes
 const UPLOAD_TTL_MS = 30 * 60_000
 const UPLOADS_PER_TOKEN = 20
 const UPLOAD_BYTES_PER_TOKEN = 128 * 1024 * 1024
@@ -1626,6 +1630,37 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
       pacer.writeRaw(': keepalive\n\n')
     }, SSE_KEEPALIVE_MS)
     keepalive.unref?.()
+    // Teardown runs in two phases. stopProducers() fires the instant the
+    // stream stops producing (end, eviction, disconnect): the pacer queue is
+    // dropped, timers die, the run/event producers unsubscribe, and the
+    // client leaves the shutdown set. The connection-lifecycle listeners —
+    // token revocation, scope/privacy changes, expiry — must survive end()
+    // for exactly as long as already-committed frames can still flush: a
+    // token revoked while the terminal frame is buffered behind a pipelined
+    // predecessor (or mid-flush on a slow socket) must still reach
+    // client.close(), whose terminate() then destroys the response and its
+    // socket so zero frames ever reach the revoked client. Only the
+    // response's real end — finish, close, destroy, or the lease release
+    // that always accompanies connection death — runs teardown(), which
+    // detaches those listeners. lease.onRelease is the catch-all trigger:
+    // the lease is bound to every connection-death signal including the
+    // pipelined shapes whose response object never emits close by itself.
+    let tornDown = false
+    const teardown = () => {
+      if (tornDown) return
+      tornDown = true
+      offTokenChange?.()
+      offTokenChange = undefined
+      offSaved?.()
+      offSaved = undefined
+      res.removeListener?.('finish', teardown)
+      res.removeListener?.('close', teardown)
+      res.removeListener?.('error', cleanup)
+      // A half-closed socket can still emit 'error' (EPIPE/ECONNRESET) after the
+      // stream is torn down; without a listener that would crash the host with an
+      // unhandled 'error' event. Absorb it until the response object dies.
+      res.on?.('error', noopErrorListener)
+    }
     const cleanup = () => {
       if (cleaned) return
       cleaned = true
@@ -1635,22 +1670,15 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
         clearTimeout(expiryTimer)
         expiryTimer = undefined
       }
-      offTokenChange?.()
-      offTokenChange = undefined
-      offSaved?.()
-      offSaved = undefined
       sseClients.delete(client)
-      req.removeListener?.('close', cleanup)
-      res.removeListener?.('close', cleanup)
-      res.removeListener?.('error', cleanup)
-      // A half-closed socket can still emit 'error' (EPIPE/ECONNRESET) after the
-      // stream is torn down; without a listener that would crash the host with an
-      // unhandled 'error' event. Absorb it until the response object dies.
-      res.on?.('error', noopErrorListener)
       for (const close of closers) {
         try { close() } catch { /* one failing closer must not leak the rest */ }
       }
       closers.clear()
+      // When the response is already gone the revocation window is closed for
+      // good, so the lifecycle listeners detach immediately instead of waiting
+      // for a finish/close/lease-release that can never come again.
+      if (res.writableFinished === true || res.destroyed === true || res.closed === true) teardown()
     }
     // Every closing path of this stream — normal completion, replay
     // exhaustion, subscription failure, revocation, shutdown — goes through
@@ -1661,10 +1689,16 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
       res,
       close: () => {
         pacer.reset()
+        // terminate() runs even when the stream already ended: its bytes may
+        // still be unsent (queued behind a pipelined predecessor or flushing
+        // on a slow socket), and eviction must retract them instead of
+        // letting them reach a revoked or expired client. The ender decides —
+        // graceful end for a live attached stream, outright destroy whenever
+        // committed frames are still retractable.
         if (!res.writableEnded) {
           pacer.writeRaw('event: shutdown\ndata: {"reason":"server_shutdown"}\n\n')
-          ender.terminate()
         }
+        ender.terminate()
         cleanup()
       },
     }
@@ -1711,11 +1745,26 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
       expiryTimer.unref?.()
     }
     scheduleExpiry()
+    // The lifecycle listeners are registered last, once every teardown piece
+    // exists: finish/close end the revocation window when the response really
+    // dies, and the lease release — bound to every connection-death signal,
+    // including the pipelined shapes whose response object never emits close
+    // by itself — is the catch-all that also covers a lease released before
+    // this stream even opened (the hook fires synchronously in that case).
+    res.once?.('finish', teardown)
+    res.once?.('close', teardown)
+    lease.onRelease?.(() => {
+      cleanup()
+      teardown()
+    })
     if (!cleaned && !authorized()) {
       client.close()
     } else if (!cleaned) {
-      req.on?.('close', cleanup)
-      res.on?.('close', cleanup)
+      // No req close listener here: a consumed POST body closes the request
+      // stream on healthy connections (verified on Node 22/24), so it is not
+      // a disconnect signal. Every real teardown — res close, socket close,
+      // premature request death, abort — reaches cleanup through the lease's
+      // onRelease hook, which is bound to exactly those signals.
       res.on?.('error', cleanup)
     }
     return {
@@ -2372,5 +2421,14 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
     await Promise.all(paths.map(path => rm(path, { force: true }).catch(() => {})))
   }
 
-  return { service, handleV1, dispose }
+  // Introspection for attachment lifecycle verification: staged uploads with
+  // their in-flight reference counts. A staged upload's inFlight must return
+  // to zero once every message that referenced it has settled — a rejection
+  // (including the SSE capacity 429) releases its references exactly like a
+  // success does.
+  function uploadsSnapshot() {
+    return [...uploads.values()].map(entry => ({ id: entry.id, inFlight: entry.inFlight ?? 0 }))
+  }
+
+  return { service, handleV1, dispose, uploadsSnapshot }
 }

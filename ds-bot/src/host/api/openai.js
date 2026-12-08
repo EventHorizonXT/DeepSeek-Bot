@@ -199,6 +199,30 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
           }
           ender.end()
         }
+        // Same two-phase teardown discipline as the /v1 streams (see
+        // routes.js openSse): producers stop the instant the stream ends,
+        // but the revocation/authorization listeners survive end() for
+        // exactly as long as already-committed frames can still flush, so a
+        // token revoked mid-flush still reaches client.close() — whose
+        // terminate() destroys the response and socket, guaranteeing zero
+        // frames reach the revoked client. The response's real end (finish,
+        // close, destroy, or the lease release that always accompanies
+        // connection death) runs teardown(), which detaches them.
+        let tornDown = false
+        const teardown = () => {
+          if (tornDown) return
+          tornDown = true
+          offTokenChange?.()
+          offTokenChange = undefined
+          offSaved?.()
+          offSaved = undefined
+          res.removeListener?.('finish', teardown)
+          res.removeListener?.('close', teardown)
+          res.removeListener?.('error', cleanup)
+          // A half-closed socket can still emit 'error' (EPIPE/ECONNRESET) after
+          // the stream is torn down; absorb it so the host never crashes.
+          res.on?.('error', noopErrorListener)
+        }
         const cleanup = () => {
           if (cleaned) return
           cleaned = true
@@ -207,28 +231,23 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
             clearTimeout(expiryTimer)
             expiryTimer = undefined
           }
-          offTokenChange?.()
-          offTokenChange = undefined
-          offSaved?.()
-          offSaved = undefined
           unsub?.()
           unsub = undefined
           sseClients.delete(client)
-          req.removeListener?.('close', cleanup)
-          res.removeListener?.('close', cleanup)
-          res.removeListener?.('error', cleanup)
-          // A half-closed socket can still emit 'error' (EPIPE/ECONNRESET) after
-          // the stream is torn down; absorb it so the host never crashes.
-          res.on?.('error', noopErrorListener)
+          if (res.writableFinished === true || res.destroyed === true || res.closed === true) teardown()
         }
         const client = {
           res,
           close: () => {
             pacer.reset()
+            // terminate() runs even when the stream already ended: its bytes
+            // may still be unsent (queued behind a pipelined predecessor or
+            // flushing on a slow socket), and eviction must retract them
+            // instead of letting them reach a revoked or expired client.
             if (!res.writableEnded) {
               pacer.writeRaw('data: [DONE]\n\n')
-              ender.terminate()
             }
+            ender.terminate()
             cleanup()
           },
         }
@@ -274,11 +293,21 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
           expiryTimer.unref?.()
         }
         scheduleExpiry()
+        // The lifecycle listeners are registered once every teardown piece
+        // exists; the lease release is the catch-all teardown trigger because
+        // it is bound to every connection-death signal, including pipelined
+        // shapes whose response object never emits close by itself.
+        res.once?.('finish', teardown)
+        res.once?.('close', teardown)
+        streamLease.onRelease?.(() => {
+          cleanup()
+          teardown()
+        })
         if (!cleaned && !authorized()) {
           client.close()
         } else if (!cleaned) {
-          req.on?.('close', cleanup)
-          res.on?.('close', cleanup)
+          // No req close listener: a consumed POST body closes the request
+          // stream on healthy connections, so it is not a disconnect signal.
           res.on?.('error', cleanup)
         }
         sendChunk({ role: 'assistant' })
@@ -288,35 +317,50 @@ export function createOpenAiHandler({ auth, service, runs, sseClients, sseLeases
         }
         let sawDelta = false
         pacer.beginReplay()
-        unsub = runs.subscribeRun(run.runId, (entry) => {
-          if (!authorized()) { client.close(); return }
-          if (entry.event === 'delta' && typeof entry.data?.text === 'string') {
-            sawDelta = true
-            sendChunk({ content: entry.data.text })
-          } else if (entry.event === 'group.message' && entry.data?.message) {
-            sawDelta = true
-            sendChunk({ content: `${entry.data.message.name}: ${entry.data.message.text}\n\n` })
-          } else if (entry.event === 'human.required') {
-            const latest = runs.getRunForPrincipal(run.runId, principal)
-            if (!latest.ok) { client.close(); return }
-            sendChunk({ content: `\n${waitingNotice(latest.run)}` }, 'stop', {
-              afterWrite: () => {
-                sendDoneAndEnd()
-                cleanup()
-              },
-            })
-          } else if (entry.event === 'run.completed' || entry.event === 'run.failed' || entry.event === 'run.stopped') {
-            if (!sawDelta && entry.data?.output?.text) {
-              sendChunk({ content: entry.data.output.text })
+        // A subscription that fails — null because the run record vanished,
+        // or a thrown coordinator error — must end the stream through the
+        // same unified teardown as every other closing path: never a 200
+        // response left open holding its lease on keepalives forever.
+        try {
+          unsub = runs.subscribeRun(run.runId, (entry) => {
+            if (!authorized()) { client.close(); return }
+            if (entry.event === 'delta' && typeof entry.data?.text === 'string') {
+              sawDelta = true
+              sendChunk({ content: entry.data.text })
+            } else if (entry.event === 'group.message' && entry.data?.message) {
+              sawDelta = true
+              sendChunk({ content: `${entry.data.message.name}: ${entry.data.message.text}\n\n` })
+            } else if (entry.event === 'human.required') {
+              const latest = runs.getRunForPrincipal(run.runId, principal)
+              if (!latest.ok) { client.close(); return }
+              sendChunk({ content: `\n${waitingNotice(latest.run)}` }, 'stop', {
+                afterWrite: () => {
+                  sendDoneAndEnd()
+                  cleanup()
+                },
+              })
+            } else if (entry.event === 'run.completed' || entry.event === 'run.failed' || entry.event === 'run.stopped') {
+              if (!sawDelta && entry.data?.output?.text) {
+                sendChunk({ content: entry.data.output.text })
+              }
+              sendChunk({}, 'stop', {
+                afterWrite: () => {
+                  sendDoneAndEnd()
+                  cleanup()
+                },
+              })
             }
-            sendChunk({}, 'stop', {
-              afterWrite: () => {
-                sendDoneAndEnd()
-                cleanup()
-              },
-            })
-          }
-        })
+          })
+        } catch (error) {
+          sendDoneAndEnd()
+          cleanup()
+          throw error
+        }
+        if (unsub === null) {
+          sendDoneAndEnd()
+          cleanup()
+          return true
+        }
         pacer.endReplay()
         if (cleaned || res.writableEnded) {
           unsub?.()

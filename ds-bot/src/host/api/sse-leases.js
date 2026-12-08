@@ -56,10 +56,11 @@ export function createSseLeaseManager({ maxSseConnections = DEFAULT_MAX_SSE_CONN
     // `self` exists from the start because bind() can release synchronously
     // (an already-dead response) before the acquire call frame has finished
     // assembling the public lease object.
-    const self = { release: null, bind: null, released: () => released }
+    const self = { release: null, bind: null, released: () => released, onRelease: null }
     let released = false
     let detach = null
     let bound = false
+    let releaseHooks = []
 
     const release = () => {
       if (released) return
@@ -67,6 +68,30 @@ export function createSseLeaseManager({ maxSseConnections = DEFAULT_MAX_SSE_CONN
       detach?.()
       detach = null
       outstanding.delete(self)
+      // Stream-level teardown hooks fire synchronously with the release, in
+      // registration order. They are the ONE teardown signal every stream can
+      // rely on: it is driven by exactly the same lifecycle events that free
+      // the connection slot, so a disconnect shape that releases the lease
+      // (e.g. a pipelined response on Node 22, whose response object never
+      // emits close of its own) tears the stream down with it instead of
+      // leaking subscriptions, token listeners, and client handles.
+      const hooks = releaseHooks
+      releaseHooks = []
+      for (const hook of hooks) {
+        try { hook() } catch { /* teardown must never break the release path */ }
+      }
+    }
+
+    // Registers a teardown hook fired exactly once when the lease releases —
+    // or immediately when the lease is already released. Hooks survive
+    // re-binding and are never dropped by a manual release.
+    const onRelease = (hook) => {
+      if (typeof hook !== 'function') return
+      if (released) {
+        try { hook() } catch { /* same isolation as a release-time hook */ }
+        return
+      }
+      releaseHooks.push(hook)
     }
 
     // Binds release to the connection's real end signals. Both 'finish' and
@@ -127,6 +152,7 @@ export function createSseLeaseManager({ maxSseConnections = DEFAULT_MAX_SSE_CONN
 
     self.release = release
     self.bind = bind
+    self.onRelease = onRelease
     outstanding.add(self)
     return { ok: true, lease: self }
   }
@@ -186,6 +212,7 @@ export function destroyResponseAndSocket(res, req) {
 // instead of letting the evicted stream's buffered frames flush later.
 export function createSseEnder({ res, req, lease, graceMs = SSE_DESTROY_GRACE_MS } = {}) {
   let fallback = null
+  let watchingAttach = false
   const cancel = () => {
     if (fallback !== null) {
       clearTimeout(fallback)
@@ -207,23 +234,55 @@ export function createSseEnder({ res, req, lease, graceMs = SSE_DESTROY_GRACE_MS
     res.once?.('finish', cancel)
     res.once?.('close', cancel)
   }
+  // A response queued behind another pipelined response is attached to the
+  // shared socket only once its predecessor finishes. Node performs the
+  // attachment inside ServerResponse.assignSocket — which emits a 'socket'
+  // event on the response on every supported Node version (verified on Node
+  // 22 and 24) — and only THEN can the client stall the flush. The grace
+  // timer is therefore armed at the attachment instant: arming it earlier
+  // would shoot a healthy queued stream whose bytes simply wait in line,
+  // while never arming it would leak the lease forever behind a client that
+  // stops reading right after the predecessor finished.
+  const armWhenAttached = () => {
+    if (watchingAttach || fallback !== null) return
+    if (res.writableFinished === true || res.destroyed === true || res.closed === true) return
+    if ((res.socket ?? res.connection ?? null) !== null) {
+      // Attached between end() and now: arm directly, no watch needed.
+      arm()
+      return
+    }
+    watchingAttach = true
+    res.once?.('socket', () => {
+      watchingAttach = false
+      arm()
+    })
+  }
+  const pipelinedUnattached = () => (res.socket ?? res.connection ?? null) === null
+    && (req?.socket ?? req?.connection ?? null) !== null
   const end = () => {
     if (!res.writableEnded) {
       try { res.end() } catch { /* half-closed socket */ }
     }
     // A genuinely pipelined response (never attached to the socket) cannot
     // stall on the client yet — its bytes simply wait behind the preceding
-    // response — so the grace timer would only ever shoot a healthy queued
-    // stream. Once it attaches, its own finish/close still release the lease.
-    const pipelinedUnattached = (res.socket ?? res.connection ?? null) === null
-      && (req?.socket ?? req?.connection ?? null) !== null
-    if (!pipelinedUnattached) arm()
+    // response — so the grace timer starts only when the response actually
+    // attaches. An attached (or socket-less synthetic) response arms at once.
+    if (pipelinedUnattached()) armWhenAttached()
+    else arm()
   }
   const terminate = () => {
-    const pipelinedUnattached = (res.socket ?? res.connection ?? null) === null
-      && (req?.socket ?? req?.connection ?? null) !== null
-      && res.writableEnded !== true
-    if (pipelinedUnattached) {
+    // Eviction must guarantee that no already-committed frame ever reaches
+    // the evicted client. Two shapes can still flush buffered bytes after
+    // end(): a response queued behind a pipelined predecessor (its bytes sit
+    // in the output queue and flush the instant the predecessor finishes),
+    // and an attached response that ended but has not finished flushing.
+    // Both are destroyed outright — grace would only deliver the evicted
+    // stream's bytes. A live attached stream still ends gracefully so its
+    // final shutdown frame can flush inside the grace window.
+    if (res.writableFinished === true || res.destroyed === true || res.closed === true) return
+    const endedUnflushed = res.writableEnded === true && res.writableFinished !== true
+    if (pipelinedUnattached() || endedUnflushed) {
+      cancel()
       destroyResponseAndSocket(res, req)
       lease?.release()
       return

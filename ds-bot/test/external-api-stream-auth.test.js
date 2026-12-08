@@ -144,7 +144,12 @@ for (const transport of ['events', 'run', 'openai']) {
       assert.equal(stream.res.writableEnded, true, 'stream closes instantly on revoke push')
       assert.ok(performance.now() - startedAt < 1_000)
       assert.equal(clients.size, 0)
-      assert.equal(counter.live(), 0, 'revoke cleanup unsubscribed the token listener')
+      // The revocation listener deliberately survives end() until the response
+      // really finishes flushing (a terminal frame buffered behind a pipelined
+      // predecessor must still be retractable); the harness socket flushes
+      // finish/close on a microtask, after which the listener is detached.
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(counter.live(), 0, 'revoke teardown unsubscribed the token listener once the response finished')
 
       // After close, no further frames may leak into the dead stream.
       emitRun({ event: 'delta', data: { text: 'MUST_NOT_LEAK' } })
@@ -165,7 +170,10 @@ for (const transport of ['events', 'run', 'openai']) {
     assert.equal(checked.ok, true)
     const stream = await openStream(t, transport, { rt, auth, runs, clients, sseLeases, principal: checked.token })
     assert.equal(counter.live(), 1)
-    stream.req.emit('close')
+    // A client disconnect closes the response object itself on a real socket;
+    // the request's own close is not a disconnect signal for POST transports
+    // because a consumed body ends the request stream on healthy connections.
+    stream.res.emit('close')
     assert.equal(counter.live(), 0, 'client close unsubscribes the token listener')
     assert.equal(clients.size, 0)
     // A later revoke must not touch the dead stream nor throw on stale listeners.
@@ -194,6 +202,7 @@ test('streams close themselves when the token expires, without any polling timer
   t.mock.timers.tick(1)
   assert.equal(stream.res.writableEnded, true, 'stream closes at expiry time')
   assert.equal(clients.size, 0)
+  await new Promise(resolve => setImmediate(resolve))
   assert.equal(counter.live(), 0)
   // Further time passing must not error on stale timers or listeners.
   t.mock.timers.tick(10_000)
@@ -218,6 +227,7 @@ test('a token change unrelated to the stream token closes nothing', async t => {
   assert.equal(counter.live(), 1)
   auth.revokeToken(first.meta.keyId)
   assert.equal(stream.res.writableEnded, true)
+  await new Promise(resolve => setImmediate(resolve))
   assert.equal(counter.live(), 0)
 })
 
@@ -258,6 +268,7 @@ test('a late error event on the response after stream close never crashes', asyn
   auth.revokeToken(created.meta.keyId)
   assert.equal(stream.res.writableEnded, true)
   assert.equal(clients.size, 0)
+  await new Promise(resolve => setImmediate(resolve))
   // EPIPE/ECONNRESET arriving after teardown is routine on half-closed sockets:
   // the absorbed error must neither throw nor resurrect listeners.
   stream.res.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }))
@@ -772,7 +783,16 @@ test('SSE re-checks Bot/group access and privacy before writing queued replay an
         out += chunk
         return !paused
       },
-      end() { this.writableEnded = true },
+      end() {
+        this.writableEnded = true
+        // Model the healthy-socket flush the way production sockets do: finish
+        // and close arrive asynchronously after end(), which is also when the
+        // stream's revocation window closes for good.
+        queueMicrotask(() => {
+          this.emit('finish')
+          this.emit('close')
+        })
+      },
       destroy() { this.destroyed = true },
       resumeDrain() {
         paused = false
@@ -865,6 +885,9 @@ test('SSE re-checks Bot/group access and privacy before writing queued replay an
   runListener?.({ id: 'o3', event: 'delta', data: { text: 'OAI_LIVE_PRIVATE_LEAK' } })
   assert.equal(oRes.output().includes('OAI_LIVE_PRIVATE_LEAK'), false)
   assert.equal(clients.size, 0)
+  // Every torn-down stream flushed its finish/close, which is what detaches
+  // the token listener now that revocation survives end() by design.
+  await new Promise(resolve => setImmediate(resolve))
   assert.equal(counter.live(), 0)
 })
 
@@ -906,11 +929,18 @@ test('cross-process api-tokens.json edit between auth and waitForRun/openSse reg
     destroyed: false,
     writeHead() {},
     write(v) { out += v },
-    end() { this.writableEnded = true },
+    end() {
+      this.writableEnded = true
+      queueMicrotask(() => {
+        this.emit('finish')
+        this.emit('close')
+      })
+    },
     destroy() { this.destroyed = true },
   })
   await routes.handleV1(req, res, new URL('http://localhost/v1/events/stream'), p2, {})
   assert.equal(res.writableEnded, true, 'SSE catches external disk scope change immediately on registration')
   assert.equal(out.includes('event: hello'), false, 'no hello frame sent to externally changed token')
+  await new Promise(resolve => setImmediate(resolve))
   assert.equal(counter.live(), 0, 'no listener leak when closing on registration catch-up')
 })

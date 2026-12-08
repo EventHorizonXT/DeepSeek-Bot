@@ -22,6 +22,18 @@ const COMPOSER_REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f
 
 const isTerminal = status => TERMINAL_STATUSES.has(status)
 const newRunId = () => `run_${randomBytes(6).toString('hex')}`
+
+// Pure format validation of Idempotency-Key. It is side-effect-free, so it
+// runs BEFORE the streaming SSE lease is acquired: a malformed key must
+// always surface as its own 400 even when every SSE slot is occupied, never
+// as the capacity 429. The replay/conflict lookup itself stays behind the
+// lease because it is part of dispatch.
+function assertValidIdempotencyKey(idempotencyKey) {
+  if (idempotencyKey === undefined || idempotencyKey === null || idempotencyKey === '') return
+  if (String(idempotencyKey).trim().length > IDEMPOTENCY_MAX_LEN) {
+    throw Object.assign(new Error(`Idempotency-Key must be at most ${IDEMPOTENCY_MAX_LEN} characters`), { status: 400, code: 'api/invalid' })
+  }
+}
 const newFileRef = () => `file_${randomBytes(8).toString('hex')}`
 const workIdOf = runId => `api:${runId}`
 
@@ -1964,6 +1976,7 @@ export function createRunCoordinator(rt, auth) {
     if (cleanText === '' && attachments.length === 0) {
       throw Object.assign(new Error('Message text or attachments required'), { status: 400, code: 'api/invalid' })
     }
+    assertValidIdempotencyKey(idempotencyKey)
 
     // A streaming caller takes its SSE connection lease here — after every
     // side-effect-free validation of the request itself, before any run slot,
@@ -2092,24 +2105,32 @@ export function createRunCoordinator(rt, auth) {
       releaseAllAttachments(attachments)
       throw Object.assign(new Error('Message text or attachments required'), { status: 400, code: 'api/invalid' })
     }
-
     // Same SSE lease discipline as startBotRun: after the side-effect-free
-    // validations, before idempotency, slots, and dispatch.
-    if (typeof acquireStreamLease === 'function') acquireStreamLease()
-    // Prepend explicit @mentions if the caller passed `mentions` not already in the body.
-    if (Array.isArray(mentions) && mentions.length > 0) {
-      const prefix = []
-      for (const ref of mentions) {
-        const member = rt.botOf(ref) ?? room.members.map(id => rt.botOf(id)).find(b => b?.name === ref)
-        if (member !== undefined && room.members.includes(member.id) && !cleanText.includes(`@${member.name}`)) {
-          prefix.push(`@${member.name}`)
-        }
-      }
-      if (prefix.length > 0) cleanText = `${prefix.join(' ')} ${cleanText}`.trim()
-    }
-
+    // validations, before idempotency, slots, and dispatch. Until the tracker
+    // exists, NOTHING owns the attachments yet — ownership transfers to
+    // tracker.releaseAttachments only at tracker creation — so EVERY failure
+    // exit of this whole preparation region releases them: the key format
+    // rejection, the SSE lease acquisition rejecting with 429, the mentions
+    // resolution, the idempotency conflict, and the run-slot rejection alike.
+    // Without this umbrella a 429 at full SSE capacity would leak the inline
+    // byte budget and every staged upload's in-flight reference.
     let idemRecord
+    let slot
     try {
+      assertValidIdempotencyKey(idempotencyKey)
+      if (typeof acquireStreamLease === 'function') acquireStreamLease()
+      // Prepend explicit @mentions if the caller passed `mentions` not already in the body.
+      if (Array.isArray(mentions) && mentions.length > 0) {
+        const prefix = []
+        for (const ref of mentions) {
+          const member = rt.botOf(ref) ?? room.members.map(id => rt.botOf(id)).find(b => b?.name === ref)
+          if (member !== undefined && room.members.includes(member.id) && !cleanText.includes(`@${member.name}`)) {
+            prefix.push(`@${member.name}`)
+          }
+        }
+        if (prefix.length > 0) cleanText = `${prefix.join(' ')} ${cleanText}`.trim()
+      }
+
       idemRecord = checkIdempotency({
         tokenId: principal.keyId,
         targetKind: 'group',
@@ -2127,7 +2148,7 @@ export function createRunCoordinator(rt, auth) {
       return { run: idemRecord.replay, replayed: true }
     }
 
-    const slot = auth.acquireRunSlot(principal)
+    slot = auth.acquireRunSlot(principal)
     if (!slot.ok) {
       releaseAllAttachments(attachments)
       throw Object.assign(new Error(slot.message), { status: slot.status, code: slot.code, details: slot.details })
@@ -2240,11 +2261,9 @@ export function createRunCoordinator(rt, auth) {
 
   function checkIdempotency({ tokenId, targetKind, targetId, idempotencyKey, payload }) {
     if (!reconciled) reconcileInterruptedApiRuns()
+    assertValidIdempotencyKey(idempotencyKey)
     if (idempotencyKey === undefined || idempotencyKey === null || idempotencyKey === '') return {}
     const clean = String(idempotencyKey).trim()
-    if (clean.length > IDEMPOTENCY_MAX_LEN) {
-      throw Object.assign(new Error(`Idempotency-Key must be at most ${IDEMPOTENCY_MAX_LEN} characters`), { status: 400, code: 'api/invalid' })
-    }
     const key = `${tokenId}\0${targetKind}\0${targetId}\0${clean}`
     const fingerprint = fingerprintOf(payload)
 

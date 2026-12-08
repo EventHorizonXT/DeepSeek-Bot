@@ -20,7 +20,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createApiAuth } from '../src/host/api/auth.js'
 import { createOpenAiHandler } from '../src/host/api/openai.js'
-import { createApiRoutes, sendError } from '../src/host/api/routes.js'
+import { createApiRoutes, inFlightBodyBytesNow, sendError } from '../src/host/api/routes.js'
+import { createRunCoordinator } from '../src/host/api/runs.js'
 import { createSseLeaseManager, DEFAULT_MAX_SSE_CONNECTIONS, MAX_SSE_CONNECTIONS_LIMIT, SSE_DESTROY_GRACE_MS } from '../src/host/api/sse-leases.js'
 
 async function waitUntil(predicate, { timeoutMs = 5_000, intervalMs = 5 } = {}) {
@@ -104,16 +105,26 @@ function sseHarness(t, { maxSseConnections = 2 } = {}) {
   const created = auth.createToken({ name: 'SseLimit', scopes: ['read', 'message'], targetScope: 'all_public' })
 
   const run = { runId: 'run_live', target: { kind: 'bot', id: 'b1', name: 'Chief' }, status: 'running', output: { text: '' } }
-  let listener = null
+  // Every live subscription is tracked individually — keyed by the run id it
+  // subscribed to — so tests can target events at one specific pipelined
+  // stream and can prove teardown removed a subscription exactly.
+  const subscriptions = []
   let replay = []
   let subscribeCalls = 0
+  // subscribeMode simulates coordinator failures: 'null' answers null (run
+  // record vanished), 'throw' raises inside subscribeRun.
+  let subscribeMode = 'normal'
   // The dispatch implementation can be swapped per test; the default mirrors
   // the real startBotRun contract — including invoking acquireStreamLease —
   // and returns the shared live run immediately.
   let botDispatch = async () => ({ run, replayed: false })
   const runs = {
-    getRunForPrincipal: () => ({ ok: true, run }),
+    // The subscription id follows the REQUESTED run id, not one shared
+    // record, so two pipelined streams to different run ids are distinct
+    // subscriptions a test can target individually.
+    getRunForPrincipal: id => ({ ok: true, run: id === undefined || id === run.runId ? run : { ...run, runId: id } }),
     subscribeCalls: () => subscribeCalls,
+    liveSubscriptions: () => subscriptions.filter(sub => sub.live).length,
     startBotRun: async ({ text, attachments = [], acquireStreamLease } = {}) => {
       // Mirror the real contract: input validation happens BEFORE the lease
       // is acquired, so a doomed request never consumes a slot.
@@ -130,16 +141,19 @@ function sseHarness(t, { maxSseConnections = 2 } = {}) {
       if (typeof acquireStreamLease === 'function') acquireStreamLease()
       return botDispatch()
     },
-    subscribeRun: (_id, cb, { lastEventId } = {}) => {
+    subscribeRun: (id, cb, { lastEventId } = {}) => {
       subscribeCalls += 1
+      if (subscribeMode === 'null') return null
+      if (subscribeMode === 'throw') throw Object.assign(new Error('coordinator exploded'), { code: 'api/internal-error' })
       let start = 0
       if (typeof lastEventId === 'string' && lastEventId !== '') {
         const found = replay.findIndex(item => item.id === lastEventId)
         if (found >= 0) start = found + 1
       }
       for (let i = start; i < replay.length; i += 1) cb(replay[i])
-      listener = cb
-      return () => { listener = null }
+      const sub = { id, cb, live: true }
+      subscriptions.push(sub)
+      return () => { sub.live = false }
     },
   }
 
@@ -208,9 +222,19 @@ function sseHarness(t, { maxSseConnections = 2 } = {}) {
     sseClients,
     runs,
     server,
-    emitRun: entry => listener?.(entry),
+    emitRun: entry => {
+      for (const sub of subscriptions) {
+        if (sub.live) sub.cb(entry)
+      }
+    },
+    emitRunFor: (runId, entry) => {
+      for (const sub of subscriptions) {
+        if (sub.live && sub.id === runId) sub.cb(entry)
+      }
+    },
     setReplay: events => { replay = events },
     setDispatch: fn => { botDispatch = fn },
+    setSubscribeMode: mode => { subscribeMode = mode },
     seenRequests,
     port: async () => {
       await started
@@ -868,6 +892,334 @@ test('zombie stalled sockets free their lease exactly at the destroy-grace evict
   const reuse = sseLeases.acquire()
   assert.equal(reuse.ok, true, 'the evicted slot is immediately reusable')
   reuse.lease.release()
+})
+
+test('a pipelined SSE that ends before socket attachment arms the destroy-grace fallback when it attaches', async t => {
+  const h = sseHarness(t, { maxSseConnections: 2 })
+  const port = await h.port()
+
+  // A raw TCP client that writes two pipelined SSE GETs and NEVER reads a
+  // byte: the second stream's terminal frame stalls on the socket the instant
+  // the queued response attaches, so only the destroy-grace fallback — armed
+  // at the attachment moment — can ever free its lease.
+  const socket = net.connect(port, '127.0.0.1')
+  socket.on('error', () => {})
+  t.after(() => socket.destroy())
+  await new Promise(resolve => socket.on('connect', resolve))
+  socket.write(
+    `GET /v1/runs/run_head/events HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${h.token}\r\nconnection: keep-alive\r\n\r\n`
+    + `GET /v1/runs/run_tail/events HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${h.token}\r\nconnection: keep-alive\r\n\r\n`,
+  )
+
+  assert.equal(await waitUntil(() => h.sseClients.size === 2, { timeoutMs: 2_000 }), true, 'both pipelined streams opened')
+  assert.equal(h.sseLeases.activeCount(), 2)
+  const [headSeen, tailSeen] = h.seenRequests
+  assert.notEqual(headSeen.res.socket, null, 'the first response owns the connection socket')
+  assert.equal(tailSeen.res.socket, null, 'the queued response is not attached yet')
+
+  // Watch the attachment through the 'socket' event instead of polling
+  // res.socket: a finished response detaches its socket again, so the
+  // observable window would otherwise be a race. The same listener corks the
+  // connection inside the attachment burst (before Node flushes the buffered
+  // pipeline bytes): together with the never-reading client this makes the
+  // post-attachment stall deterministic on every platform — kernel buffer
+  // capacity no longer decides whether finish can ever fire.
+  let attachedAt = 0
+  tailSeen.res.once('socket', (sock) => {
+    attachedAt = Date.now()
+    ;(sock ?? tailSeen.req.socket)?.cork?.()
+  })
+
+  // The queued stream ENDS while still unattached: its terminal frame and the
+  // end() bytes sit in the pipeline queue behind the first response.
+  const bigText = 'x'.repeat(1_800_000)
+  h.emitRunFor('run_tail', { event: 'run.completed', data: { runId: 'run_tail', status: 'completed', output: { text: bigText } } })
+  assert.equal(await waitUntil(() => tailSeen.res.writableEnded === true, { timeoutMs: 2_000 }), true, 'the queued stream ended before attachment')
+  assert.equal(tailSeen.res.socket, null, 'still unattached behind the first response')
+
+  // Now finish the predecessor with a tiny frame: loopback kernel buffers
+  // absorb it even though the client never reads, so the first response
+  // completes and the queued response finally ATTACHES to the socket.
+  h.emitRunFor('run_head', { event: 'run.completed', data: { runId: 'run_head', status: 'completed', output: { text: 'done' } } })
+  assert.equal(
+    await waitUntil(() => attachedAt !== 0, { timeoutMs: 2_000 }),
+    true,
+    'the queued response attached once its predecessor finished',
+  )
+  // The connection is corked behind a client that never reads: the big
+  // terminal frame stalls on the socket, so finish never fires. Only the
+  // grace timer armed at attachment destroys the zombie — without it the
+  // lease would leak behind the stalled socket forever.
+  await new Promise(resolve => setTimeout(resolve, 150))
+  assert.equal(tailSeen.res.writableFinished !== true, true, 'the stalled connection never lets the response finish')
+  assert.equal(
+    await waitUntil(() => h.sseLeases.activeCount() === 0, { timeoutMs: SSE_DESTROY_GRACE_MS + 2_500 }),
+    true,
+    'the destroy-grace fallback armed at attachment evicts the stalled stream',
+  )
+  assert.equal(await waitUntil(() => h.sseClients.size === 0, { timeoutMs: 2_000 }), true)
+  assert.equal(h.runs.liveSubscriptions(), 0)
+})
+
+test('a token revoked while its terminal frame is queued behind a pipelined response never receives the frame', async t => {
+  const h = sseHarness(t, { maxSseConnections: 2 })
+  const port = await h.port()
+
+  // Two pipelined SSE subscriptions on one shared connection.
+  const client = connectRawTcp(port)
+  t.after(() => client.socket.destroy())
+  client.socket.write(
+    `GET /v1/runs/run_head/events HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${h.token}\r\nconnection: keep-alive\r\n\r\n`
+    + `GET /v1/runs/run_tail/events HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${h.token}\r\nconnection: keep-alive\r\n\r\n`,
+  )
+  assert.equal(await waitUntil(() => h.sseClients.size === 2, { timeoutMs: 2_000 }), true, 'both pipelined streams opened')
+  const tailRes = h.seenRequests[1].res
+
+  // The queued stream commits its terminal frame behind the predecessor and
+  // ends. None of those bytes can flush yet: the first response is still open.
+  h.emitRunFor('run_tail', { event: 'run.completed', data: { runId: 'run_tail', status: 'completed', output: { text: 'REVOKED_TERMINAL_SECRET' } } })
+  assert.equal(await waitUntil(() => tailRes.writableEnded === true, { timeoutMs: 2_000 }), true, 'the queued stream ended with its terminal frame buffered')
+  assert.equal(tailRes.socket, null, 'the terminal frame is still queued behind the first response')
+
+  // Revoke the token NOW — while the terminal frame is still unsent. The
+  // eviction must retract every unsent byte of the revoked client instead of
+  // flushing the frame once the predecessor finishes.
+  h.auth.revokeToken(h.created.meta.keyId)
+  assert.equal(await waitUntil(() => client.socket.destroyed === true, { timeoutMs: 2_000 }), true, 'revocation destroyed the shared connection')
+  assert.equal(await waitUntil(() => h.sseLeases.activeCount() === 0, { timeoutMs: 2_000 }), true, 'both leases released')
+  assert.equal(await waitUntil(() => h.sseClients.size === 0, { timeoutMs: 2_000 }), true)
+  assert.equal(h.runs.liveSubscriptions(), 0)
+
+  // Give any wrongly-scheduled flush a fair chance to happen, then verify.
+  await new Promise(resolve => setTimeout(resolve, 300))
+  const wire = client.output()
+  assert.equal(wire.includes('REVOKED_TERMINAL_SECRET'), false, 'the revoked client never receives the queued terminal frame')
+  const statusLines = wire.match(/HTTP\/1\.1 200/g) ?? []
+  assert.ok(statusLines.length <= 1, 'the revoked stream never sends a second status line')
+})
+
+test('a pipelined streaming POST disconnecting before socket attachment releases lease, client, and subscription', async t => {
+  for (const [label, path, payload] of [
+    ['REST', '/v1/bots/b1/messages', JSON.stringify({ text: 'go', stream: true })],
+    ['OpenAI', '/compat/openai/v1/chat/completions', JSON.stringify({ model: 'dsbot/bot/b1', stream: true, messages: [{ role: 'user', content: 'go' }] })],
+  ]) {
+    const h = sseHarness(t, { maxSseConnections: 4 })
+    const port = await h.port()
+    const client = connectRawTcp(port)
+    client.socket.write(
+      `GET /v1/runs/run_live/events HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${h.token}\r\nconnection: keep-alive\r\n\r\n`
+      + `POST ${path} HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer ${h.token}\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(payload)}\r\nconnection: keep-alive\r\n\r\n${payload}`,
+    )
+    assert.equal(
+      await waitUntil(() => h.sseClients.size === 2 && h.runs.liveSubscriptions() === 2, { timeoutMs: 2_000 }),
+      true,
+      `${label}: the GET stream and the pipelined streaming POST are both open and subscribed`,
+    )
+    assert.equal(h.sseLeases.activeCount(), 2)
+    assert.equal(h.seenRequests[1].res.socket, null, `${label}: the streaming POST response is queued behind the first response`)
+
+    // Disconnect BEFORE the queued response ever attaches. On Node 22 the
+    // queued response emits no close of its own, so every piece of teardown
+    // must follow the one signal that always exists: the lease release driven
+    // by the shared connection socket.
+    client.socket.destroy()
+    assert.equal(await waitUntil(() => h.sseLeases.activeCount() === 0, { timeoutMs: 2_000 }), true, `${label}: disconnect releases both leases`)
+    assert.equal(await waitUntil(() => h.sseClients.size === 0, { timeoutMs: 2_000 }), true, `${label}: disconnect tears down both stream clients`)
+    assert.equal(await waitUntil(() => h.runs.liveSubscriptions() === 0, { timeoutMs: 2_000 }), true, `${label}: disconnect unsubscribes both run subscriptions`)
+  }
+})
+
+test('OpenAI streaming ends cleanly when the run subscription fails instead of leaking an open 200 stream', async t => {
+  for (const mode of ['null', 'throw']) {
+    const h = sseHarness(t, { maxSseConnections: 2 })
+    const port = await h.port()
+    h.setSubscribeMode(mode)
+    const payload = JSON.stringify({ model: 'dsbot/bot/b1', stream: true, messages: [{ role: 'user', content: 'hi' }] })
+    const headers = postHeaders(h.headers, payload)
+    const res = await new Promise((resolve, reject) => {
+      const req = httpRequest({ host: '127.0.0.1', port, path: '/compat/openai/v1/chat/completions', method: 'POST', headers }, resolve)
+      req.on('error', reject)
+      req.end(payload)
+    })
+    assert.equal(res.statusCode, 200, `${mode}: headers were already committed before the subscription ran`)
+    // The stream must END through the unified teardown — never stay open on
+    // keepalives holding its lease. readResponse hanging would fail the test
+    // by timeout.
+    const text = await readResponse(res)
+    assert.equal(text.includes('[DONE]'), true, `${mode}: the failed subscription ends through the unified [DONE] teardown`)
+    assert.equal(await waitUntil(() => h.sseLeases.activeCount() === 0, { timeoutMs: 2_000 }), true, `${mode}: no lease leaks behind the failed stream`)
+    assert.equal(await waitUntil(() => h.sseClients.size === 0, { timeoutMs: 2_000 }), true, `${mode}: no client leaks behind the failed stream`)
+    assert.equal(h.runs.liveSubscriptions(), 0, `${mode}: no subscription survives the failed stream`)
+  }
+})
+
+// Real-coordinator harness over real HTTP: the run lifecycle, attachment
+// ownership, and idempotency validation all run in the production modules —
+// only the Bot-facing sendUser boundary is stubbed, because the failures
+// under test happen before any dispatch.
+function realApiHarness(t, { maxSseConnections = 1 } = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-sse-realcoord-'))
+  const bots = { b1: { id: 'b1', name: 'Chief', private: false } }
+  const rooms = { g1: { id: 'g1', name: 'Team', members: ['b1'] } }
+  const rt = {
+    home,
+    ctx: { on: () => () => {}, get: () => undefined },
+    state: { bots, rooms, questions: {}, views: {}, secretRequests: {}, revision: 1 },
+    live: new Map(),
+    chatOwners: new Map(),
+    roomOwners: new Map(),
+    groupOwners: new Map(),
+    botOf: id => bots[id],
+    roomOf: id => rooms[id],
+    chatOf: id => id,
+    sessionOfRoom: room => room?.id,
+    isMain: () => false,
+    own: () => false,
+    sendUser: async () => {},
+    refresh: async () => {},
+  }
+  const auth = createApiAuth(rt)
+  auth.updateConfig({ openaiCompat: true })
+  const created = auth.createToken({ name: 'RealCoord', scopes: ['read', 'message'], targetScope: 'all_public' })
+  const runs = createRunCoordinator(rt, auth)
+  runs.attachListeners()
+  const sseLeases = createSseLeaseManager({ maxSseConnections })
+  const sseClients = new Set()
+  const routes = createApiRoutes(rt, { auth, runs, sseClients, sseLeases })
+  const server = createServer((req, res) => {
+    void (async () => {
+      try {
+        const url = new URL(req.url || '/', 'http://127.0.0.1')
+        const check = await auth.authenticate(req)
+        if (!check.ok) {
+          sendError(res, check)
+          return
+        }
+        if (await routes.handleV1(req, res, url, check.token, {})) return
+        sendError(res, { status: 404, code: 'api/not-found', message: 'not found' })
+      } catch (error) {
+        if (!res.headersSent) sendError(res, error)
+        else if (!res.writableEnded) res.end()
+      }
+    })()
+  })
+  const started = new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  t.after(async () => {
+    for (const client of Array.from(sseClients)) client.close()
+    sseClients.clear()
+    sseLeases.drain()
+    try { server.closeAllConnections?.() } catch { /* already closed */ }
+    await new Promise((resolve) => server.close(() => resolve()))
+    runs.dispose()
+    await routes.dispose()
+    await auth.dispose()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  })
+  return {
+    rt,
+    auth,
+    created,
+    token: created.token,
+    sseLeases,
+    sseClients,
+    routes,
+    server,
+    headers: { authorization: `Bearer ${created.token}`, host: 'localhost' },
+    port: async () => {
+      await started
+      return server.address().port
+    },
+  }
+}
+
+async function postJson(port, path, headers, payload, extraHeaders = {}) {
+  const res = await new Promise((resolve, reject) => {
+    const req = httpRequest({ host: '127.0.0.1', port, path, method: 'POST', headers: { ...postHeaders(headers, payload), ...extraHeaders } }, resolve)
+    req.on('error', reject)
+    req.end(payload)
+  })
+  const text = await readResponse(res)
+  let body = null
+  try { body = JSON.parse(text) } catch { /* an SSE stream or empty body */ }
+  return { status: res.statusCode, headers: res.headers, body, text }
+}
+
+const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0KsAAAAASUVORK5CYII='
+
+test('a group streaming POST rejected at the SSE cap releases inline budget and staged upload references', async t => {
+  const h = realApiHarness(t, { maxSseConnections: 1 })
+  const port = await h.port()
+
+  // Stage a real upload through the real endpoint, then measure the baseline
+  // of the shared in-flight body budget.
+  const staged = await postJson(port, '/v1/uploads', h.headers, JSON.stringify({ name: 'photo.png', data: PNG_BASE64 }))
+  assert.equal(staged.status, 201)
+  const uploadId = staged.body.uploadId
+  assert.equal(h.routes.uploadsSnapshot().find(entry => entry.id === uploadId)?.inFlight ?? null, 0)
+  const baseline = inFlightBodyBytesNow()
+
+  // Fill the single SSE slot so the streaming POST rejects with 429 inside
+  // startGroupRun — BEFORE the run tracker exists to own the attachments.
+  const held = sseLeasesHeld(h.sseLeases)
+  const payload = JSON.stringify({
+    text: 'go',
+    stream: true,
+    attachments: [{ uploadId }, { name: 'inline.png', data: PNG_BASE64 }],
+  })
+  const rejected = await postJson(port, '/v1/groups/g1/messages', h.headers, payload)
+  assert.equal(rejected.status, 429, 'the streaming POST is rejected at the SSE connection cap')
+  assert.equal(rejected.body.error.code, 'api/sse-connection-limit')
+
+  // The 429 exit must release exactly what resolving the attachments
+  // reserved: the inline attachment bytes leave the shared in-flight budget
+  // and the staged upload's in-flight reference count returns to zero.
+  assert.equal(inFlightBodyBytesNow(), baseline, 'the inline attachment byte budget is fully released after the 429')
+  assert.equal(h.routes.uploadsSnapshot().find(entry => entry.id === uploadId)?.inFlight ?? null, 0, 'the staged upload keeps no in-flight reference after the 429')
+
+  // Once the cap frees, the same attachments are still usable: the staged
+  // upload was not consumed or corrupted by the rejected attempt.
+  held.release()
+  assert.equal(h.sseLeases.activeCount(), 0)
+  const accepted = await postJson(port, '/v1/groups/g1/messages', h.headers, JSON.stringify({ text: 'go', attachments: [{ uploadId }] }))
+  assert.equal(accepted.status, 202, 'the same staged upload works in a later message')
+  assert.equal(await waitUntil(() => inFlightBodyBytesNow() === baseline, { timeoutMs: 2_000 }), true, 'the accepted message settles its budget too')
+})
+
+function sseLeasesHeld(sseLeases) {
+  const acquired = sseLeases.acquire()
+  assert.equal(acquired.ok, true)
+  return acquired.lease
+}
+
+test('an invalid Idempotency-Key fails as 400 even when every SSE slot is occupied', async t => {
+  const h = realApiHarness(t, { maxSseConnections: 1 })
+  const port = await h.port()
+  const held = sseLeasesHeld(h.sseLeases)
+  t.after(() => held.release())
+
+  const tooLongKey = 'k'.repeat(201)
+  const streamPayload = JSON.stringify({ text: 'go', stream: true })
+  for (const [label, path] of [
+    ['bot', '/v1/bots/b1/messages'],
+    ['group', '/v1/groups/g1/messages'],
+  ]) {
+    const rejected = await postJson(port, path, h.headers, streamPayload, { 'idempotency-key': tooLongKey })
+    assert.equal(rejected.status, 400, `${label}: a malformed Idempotency-Key is a 400 even at full SSE capacity`)
+    assert.equal(rejected.body.error.code, 'api/invalid')
+    assert.match(rejected.body.error.message, /Idempotency-Key/)
+  }
+
+  // The control: the same request with a VALID key is the one that hits the
+  // capacity 429, proving the 400 above was never a disguised slot rejection.
+  for (const path of ['/v1/bots/b1/messages', '/v1/groups/g1/messages']) {
+    const valid = await postJson(port, path, h.headers, streamPayload, { 'idempotency-key': 'valid-key' })
+    assert.equal(valid.status, 429, `${path}: a valid streaming request at full capacity 429s`)
+    assert.equal(valid.body.error.code, 'api/sse-connection-limit')
+  }
+  assert.equal(h.sseLeases.activeCount(), 1, 'no rejected request ever consumed or probed a slot')
 })
 
 test('server shutdown and restart over real HTTP closes streams and leaves the lease count at zero', async t => {
