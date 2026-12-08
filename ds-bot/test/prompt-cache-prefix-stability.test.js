@@ -20,9 +20,11 @@ import {
   isPrefixReusableCompaction,
   isSessionPrefixWarm,
   markPrefixReusableCompaction,
+  observeCacheRetention,
   shouldPruneForCache,
 } from '../src/host/cache-prefix.js'
 import { install as installImages } from '../src/host/images.js'
+import { install as installParts } from '../src/host/parts.js'
 import { install as installUsage } from '../src/host/usage.js'
 import { fakeContext } from './fake-ctx.js'
 import { inspect, review, setupV2 } from './approval-v2-helpers.js'
@@ -721,8 +723,9 @@ test('createSystemPromptPinner keeps node-0 byte-identical across mid-session pl
 
 // Teaches the retention evidence that `provider` drops an unchanged prefix after
 // `expiredGapMs`, the way real Session logs show it.
-function seedExpiredRoute(provider, expiredGapMs, model = 'm') {
-  const t0 = 1_600_000_000_000
+// The evidence ends an hour before `now`, inside the one-day evidence window.
+function seedExpiredRoute(provider, expiredGapMs, { now = Date.now(), model = 'm' } = {}) {
+  const t0 = now - 2 * expiredGapMs - 60 * 60_000
   const source = { provider, model }
   const events = []
   let time = t0
@@ -737,13 +740,13 @@ function seedExpiredRoute(provider, expiredGapMs, model = 'm') {
     events.push({ type: 'assistant/message', time, data: { message: { source }, usage: { inputTokens: input } } })
   }
   const session = { id: `seed-${provider}`, seq: events.length, eventAt: seq => events[seq] && { seq, ...events[seq] } }
-  isSessionPrefixWarm(session, { now: time + 60 * 60_000 })
+  observeCacheRetention(session)
 }
 
 test('cache-aware pruning gate blocks warm mid-prefix thrashing and allows cold-cache or high-ROI tail pruning', () => {
   const now = 1_700_000_000_000
   const source = { provider: 'gate-short-ttl', model: 'm' }
-  seedExpiredRoute(source.provider, 6 * 60_000)
+  seedExpiredRoute(source.provider, 6 * 60_000, { now })
   const warmSession = {
     seq: 2,
     eventAt: seq => (seq === 1 ? { type: 'assistant/message', time: now - 30_000, data: { message: { source }, usage: { inputTokens: 800, cacheReadTokens: 185_000 } } } : undefined),
@@ -857,7 +860,7 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
   ])
   assert.equal(at(shortTtl2, 14.2 + 4), true, 'below the floor a prefix is always warm')
   assert.equal(at(shortTtl2, 14.2 + 5.5), true)
-  assert.equal(at(shortTtl2, 14.2 + 7), true, 'only the 6-minute expiry is at or below 7 minutes')
+  assert.equal(at(shortTtl2, 14.2 + 7), false, 'expiries at 6 and 8 minutes put retention at about 6 minutes')
   assert.equal(at(shortTtl2, 14.2 + 9), false)
   // Evidence belongs to its route only.
   assert.equal(at(sessionOf('retention-short-other', [answer(0, 100_000)]), 20), true)
@@ -876,18 +879,56 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
   assert.equal(at(longTtl, 500.3 + 150), true)
   assert.equal(at(longTtl, 500.3 + 215), false)
 
-  // Earlier expiries contradicted by a later, longer survival are noise.
+  // A long-retention route with many hits does not flip on a couple of stray misses,
+  // whatever their order: the threshold that misjudges the fewest samples wins.
+  const hits = (from, gaps) => {
+    const rows = []
+    let last = from
+    for (const gap of gaps) {
+      rows.push(...wake(last + gap), answer(last + gap + 0.1, 900, 100_000))
+      last += gap + 0.1
+    }
+    return { rows, last }
+  }
+  const manyHits = hits(0.1, [60, 90, 120, 150, 180])
   const noisy = sessionOf('retention-noisy', [
-    answer(0, 100_000),
-    ...wake(10),
-    answer(10.1, 100_400),
-    ...wake(22.1),
-    answer(22.2, 100_800),
-    ...wake(142.2),
-    answer(142.3, 900, 100_700),
+    answer(0.1, 100_000),
+    ...manyHits.rows,
+    ...wake(manyHits.last + 6),
+    answer(manyHits.last + 6.1, 100_900),
+    ...wake(manyHits.last + 13.1),
+    answer(manyHits.last + 13.2, 101_300),
   ])
-  assert.equal(at(noisy, 142.3 + 60), true)
-  // A survival contradicted by later, shorter expiries is outdated (the route changed).
+  assert.equal(at(noisy, manyHits.last + 13.2 + 30), true, 'two newer misses must not void five longer hits')
+  assert.equal(at(noisy, manyHits.last + 13.2 + 200), true)
+  // ...and a short-retention route does not flip on one stray hit.
+  const strayHit = sessionOf('retention-stray-hit', [
+    answer(0, 100_000),
+    ...wake(6),
+    answer(6.1, 100_400),
+    ...wake(13.1),
+    answer(13.2, 100_800),
+    ...wake(21.2),
+    answer(21.3, 101_200),
+    ...wake(51.3),
+    answer(51.4, 900, 101_000),
+  ])
+  assert.equal(at(strayHit, 51.4 + 10), false, 'one 30-minute hit must not outvote three short misses')
+  // Evidence that splits evenly contradicts itself: a wrong "cold" busts a live
+  // cache, a wrong "warm" only skips one cleanup, so a tie stays warm.
+  const split = sessionOf('retention-split', [
+    answer(0, 100_000),
+    ...wake(8),
+    answer(8.1, 100_400),
+    ...wake(17.1),
+    answer(17.2, 100_800),
+    ...wake(37.2),
+    answer(37.3, 1_000, 100_700),
+    ...wake(67.3),
+    answer(67.4, 1_000, 101_000),
+  ])
+  assert.equal(at(split, 67.4 + 10), true, 'two short misses and two long hits tie')
+  // When newer, shorter expiries outnumber an older survival, the route changed.
   const changedPolicy = sessionOf('retention-policy', [
     answer(0, 100_000),
     ...wake(120),
@@ -1009,8 +1050,8 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
   const grandchildRows = [...childRows, ['session/end-seed', 7.3, { inherited: true }]]
   assert.equal(at(sessionOf('retention-fork-copy', grandchildRows, { id: 'grandchild' }), 7.1 + 20), true)
 
-  // A failed request may have refreshed the cache: a pair across it is not evidence,
-  // so it can neither void real expiries nor add a long survival.
+  // A failed request may have refreshed the cache: a pair across it is not evidence.
+  // Two bridged "survivals" would otherwise tie the two real expiries and keep it warm.
   const failureRows = (provider, failure) => sessionOf(provider, [
     answer(0, 100_000),
     ...wake(6),
@@ -1022,11 +1063,74 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
     ['turn/end', 20.2, { reason: { kind: 'error' } }],
     ...wake(40),
     answer(40.1, 1_000, 100_700),
+    ...wake(60),
+    ...failure(60),
+    ['turn/end', 60.2, { reason: { kind: 'error' } }],
+    ...wake(80),
+    answer(80.1, 1_000, 101_000),
   ])
   const failedStream = failureRows('retention-failed-stream', m => [['assistant/attempt', m + 0.1], ['step/end', m + 0.1]])
-  assert.equal(at(failedStream, 40.1 + 8), false, 'an answer after a failed attempt must not count as a 20-minute survival')
+  assert.equal(at(failedStream, 80.1 + 8), false, 'answers after failed attempts must not count as survivals')
   const failedEarly = failureRows('retention-failed-early', m => [['step/end', m + 0.1]])
-  assert.equal(at(failedEarly, 40.1 + 8), false, 'an answer after a step that never answered must not count as a survival')
+  assert.equal(at(failedEarly, 80.1 + 8), false, 'answers after steps that never answered must not count as survivals')
+  // An interrupted answer's usage may be partial: it is neither evidence nor a pair end.
+  const interrupted = sessionOf('retention-interrupted', [
+    answer(0, 100_000),
+    ...wake(6),
+    answer(6.1, 100_400),
+    ...wake(13.1),
+    ['assistant/message', 13.2, { interrupted: true, usage: { inputTokens: 100_800 } }],
+    ...wake(21.2),
+    answer(21.3, 101_200),
+  ])
+  assert.equal(at(interrupted, 21.3 + 10), true, 'only one clean expiry remains')
+
+  // Answers feed the shared evidence as they are written, even when no check ever
+  // looks past the warm floor on that Session: another Session on the route learns.
+  const writer = sessionOf('retention-shared', [
+    answer(0, 100_000),
+    ...wake(9),
+    answer(9.1, 100_400),
+    ...wake(19.1),
+    answer(19.2, 100_800),
+  ], { id: 'writer' })
+  assert.equal(at(writer, 19.2 + 1), true, 'a check inside the floor is warm')
+  const reader = sessionOf('retention-shared', [answer(30, 120_000)], { id: 'reader' })
+  assert.equal(at(reader, 30 + 15), false, 'the writer Session already taught the route its retention')
+  const hookWriter = sessionOf('retention-hook', [
+    answer(0, 100_000),
+    ...wake(9),
+    answer(9.1, 100_400),
+    ...wake(19.1),
+    answer(19.2, 100_800),
+  ], { id: 'hook-writer' })
+  observeCacheRetention(hookWriter)
+  assert.equal(at(sessionOf('retention-hook', [answer(30, 120_000)], { id: 'hook-reader' }), 30 + 15), false)
+
+  // Evidence older than a day stops counting: the route is warm again until re-measured.
+  assert.equal(at(sessionOf('retention-hook', [answer(25 * 60, 120_000)], { id: 'late-reader' }), 25 * 60 + 15), true)
+
+  // A long log (past the first-scan window) whose older events are gone or unreadable
+  // still yields the evidence in its recent window, and a check never throws.
+  const recent = new Map([
+    answer(0, 100_000), ['step/start', 9], answer(9.1, 100_400), ['step/start', 19.1], answer(19.2, 100_800),
+  ].map(([type, minutes, data = {}], index) => [2_590 + index, {
+    seq: 2_590 + index,
+    type,
+    time: t0 + Math.round(minutes * MIN),
+    data: type === 'assistant/message' ? { message: { source: { provider: 'retention-long-log', model: 'm' } }, ...data } : data,
+  }]))
+  const longLog = {
+    id: 'long-log',
+    seq: 2_600,
+    eventAt: seq => {
+      if (recent.has(seq)) return recent.get(seq)
+      if (seq < 2_590 && seq % 7 === 0) throw new Error('unreadable event')
+      return undefined
+    },
+  }
+  assert.doesNotThrow(() => at(longLog, 19.2 + 15))
+  assert.equal(at(longLog, 19.2 + 15), false, 'two clean expiries in the recent window')
 
   // In-history routes append changed system prompts at the tail, which keeps the
   // prefix; a node-0 replacement does not.
@@ -1066,6 +1170,28 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
   assert.equal(at(live, 20), true)
   growing.push(...wake(20), answer(20.1, 100_300), ...wake(45.1), answer(45.2, 100_600))
   assert.equal(at(live, 45.2 + 30), false)
+})
+
+test('the parts plugin feeds every written answer into the shared prefix-retention evidence', () => {
+  const MIN = 60_000
+  const now = Date.now()
+  const t0 = now - 60 * MIN
+  const source = { provider: 'retention-parts-hook', model: 'm' }
+  const answer = (minutes, inputTokens) => ({ type: 'assistant/message', time: t0 + minutes * MIN, data: { message: { source }, usage: { inputTokens, cacheReadTokens: 0 } } })
+  const stepStart = minutes => ({ type: 'step/start', time: t0 + minutes * MIN, data: {} })
+  const events = []
+  const writer = { id: 'parts-hook-writer', get seq() { return events.length }, eventAt: seq => events[seq] }
+  const ctx = fakeContext()
+  installParts({ ctx, home: '/unused', config: {}, warn: () => {}, state: { bots: {}, rooms: {}, prefs: {}, exchanges: [], capabilities: { items: {} }, switching: {}, questions: {}, views: {} } })
+  const listeners = ctx.listeners.get('session/event') ?? []
+  // DSH pushes each event into the log before it notifies `session/event` observers.
+  for (const event of [answer(0, 100_000), stepStart(9), answer(9.1, 100_400), stepStart(19.1), answer(19.2, 100_800)]) {
+    events.push({ seq: events.length, ...event })
+    for (const listener of listeners) listener(writer, events.at(-1))
+  }
+  // No check ever ran on the writer, yet another Session on the route now goes cold.
+  const reader = { id: 'parts-hook-reader', seq: 1, eventAt: seq => (seq === 0 ? { seq, ...answer(30, 120_000) } : undefined) }
+  assert.equal(isSessionPrefixWarm(reader, { now: t0 + 45 * MIN }), false)
 })
 
 test('calibratedRetainTokens keeps the retained tail proportional to the window and scales via usage deltas without overhead distortion', () => {

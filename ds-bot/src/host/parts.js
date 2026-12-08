@@ -34,6 +34,7 @@ import {
   isSessionPrefixWarm,
   lastSessionUsage,
   markPrefixReusableCompaction,
+  observeCacheRetention,
   shouldPruneForCache,
   unmarkPrefixReusableCompaction,
 } from './cache-prefix.js'
@@ -868,6 +869,11 @@ export function install(rt) {
     adoptedEngines.clear()
   }, 'ds-bot: Bot compaction')
   ctx.on('agent/created', ({ agent }) => { adoptCompaction(agent) })
+  // Every written answer feeds the per-route prefix-retention evidence that decides
+  // when a wakeup counts as cold (see isSessionPrefixWarm).
+  ctx.on('session/event', (session, event) => {
+    if (event?.type === 'assistant/message') observeCacheRetention(session)
+  })
 
   // A Bot's own chat, or its Session in one group, or the group's own Session
   // (`botId === undefined`), as numbered parts, oldest first; the last one is
