@@ -24,6 +24,7 @@ import {
 } from './proxy-prefs.mjs'
 
 const CONNECT_TIMEOUT_MS = 15_000
+const DEFAULT_HEADERS_TIMEOUT_MS = 0
 const EXPECT_CONTINUE_TIMEOUT_MS = 500
 const MAX_UPSTREAM_HEADER_BYTES = 16 * 1024
 const LOOPBACK_NO_PROXY = 'localhost,127.0.0.1,::1,[::1],0.0.0.0'
@@ -503,6 +504,7 @@ const ALLOWED_BAD_GATEWAY_CODES = new Set([
 function safeBadGatewayReason(error) {
   const msg = error instanceof Error ? error.message : ''
   if (msg === 'Connection timed out'
+    || msg === 'TLS handshake timed out'
     || msg === 'Upstream request timed out'
     || msg === 'Proxy handshake timed out'
     || msg === 'Proxy connection closed during handshake'
@@ -531,6 +533,7 @@ function safeBadGatewayReason(error) {
  *   resolveSystemProxy?: (url: string) => Promise<string>,
  *   getEnvProxy?: () => { http: any, https: any, noProxy: string },
  *   timeoutMs?: number,
+ *   headersTimeoutMs?: number,
  *   allowLoopbackTargets?: boolean,
  *   log?: { warn?: Function, error?: Function },
  * }} options
@@ -540,9 +543,13 @@ export async function createProxyBridge({
   resolveSystemProxy = async () => 'DIRECT',
   getEnvProxy = () => readEnvProxyConfig(process.env),
   timeoutMs = CONNECT_TIMEOUT_MS,
+  headersTimeoutMs = DEFAULT_HEADERS_TIMEOUT_MS,
   allowLoopbackTargets = false,
   log = console,
 } = {}) {
+  const effectiveHeadersTimeoutMs = Number.isFinite(headersTimeoutMs) && headersTimeoutMs > 0
+    ? headersTimeoutMs
+    : 0
   const secret = randomBytes(24).toString('hex')
   const expectedAuth = `Basic ${Buffer.from(`dsbot:${secret}`).toString('base64')}`
   const activeSockets = new Set()
@@ -702,9 +709,11 @@ export async function createProxyBridge({
     let clientNeverSentBody = false
     let continueSent = false
     let continueTimer
+    let tlsHandshakeTimer
     let upstreamCloseTimer
     let upstreamReq
     let upstreamSocket
+    let upstreamTlsSocket
 
     const clientSocket = req.socket
     let clientCloseGuarded = false
@@ -718,6 +727,13 @@ export async function createProxyBridge({
       if (continueTimer) {
         clearTimeout(continueTimer)
         continueTimer = undefined
+      }
+    }
+
+    const clearTlsHandshakeTimer = () => {
+      if (tlsHandshakeTimer) {
+        clearTimeout(tlsHandshakeTimer)
+        tlsHandshakeTimer = undefined
       }
     }
 
@@ -769,11 +785,13 @@ export async function createProxyBridge({
 
     const destroyUpstream = () => {
       clearContinueWait()
+      clearTlsHandshakeTimer()
       clearUpstreamCloseTimer()
       detachClientCloseGuard()
       req.off('readable', onEarlyClientBody)
       if (upstreamReq) req.unpipe(upstreamReq)
       upstreamReq?.destroy()
+      upstreamTlsSocket?.destroy()
       if (upstreamSocket) {
         detachPreHandoffGuard(upstreamSocket)
         upstreamSocket.destroy()
@@ -830,6 +848,39 @@ export async function createProxyBridge({
         closeUpstream: !hasIncomingRequestBody(req.headers),
       })
       const transport = target.protocol === 'https:' ? https : http
+      const createTargetConnection = (socket) => {
+        if (target.protocol !== 'https:') return socket
+        const tlsSocket = trackSocket(tls.connect(tlsTargetOptions(socket, targetHost)))
+        upstreamTlsSocket = tlsSocket
+        let timer
+        const detachHandshake = () => {
+          if (timer) {
+            clearTimeout(timer)
+            if (tlsHandshakeTimer === timer) tlsHandshakeTimer = undefined
+            timer = undefined
+          }
+          tlsSocket.off('secureConnect', onHandshakeDone)
+          tlsSocket.off('close', detachHandshake)
+        }
+        const onHandshakeDone = () => {
+          detachHandshake()
+          if (upstreamTlsSocket !== tlsSocket) return
+          if (effectiveHeadersTimeoutMs > 0 && !responseReceived && !aborted && !closed && upstreamReq && !upstreamReq.destroyed) {
+            upstreamReq.setTimeout(effectiveHeadersTimeoutMs)
+          }
+        }
+        timer = setTimeout(() => {
+          if (tlsHandshakeTimer === timer) tlsHandshakeTimer = undefined
+          timer = undefined
+          detachHandshake()
+          tlsSocket.destroy(new Error('TLS handshake timed out'))
+        }, timeoutMs)
+        timer.unref?.()
+        tlsHandshakeTimer = timer
+        tlsSocket.once('secureConnect', onHandshakeDone)
+        tlsSocket.once('close', detachHandshake)
+        return tlsSocket
+      }
 
       let lastError
       for (const candidate of candidates) {
@@ -851,7 +902,7 @@ export async function createProxyBridge({
               method: req.method,
               path: `${target.pathname}${target.search}`,
               headers,
-              createConnection: () => (target.protocol === 'https:' ? trackSocket(tls.connect(tlsTargetOptions(socket, targetHost))) : socket),
+              createConnection: () => createTargetConnection(socket),
             })
             break
           }
@@ -888,13 +939,18 @@ export async function createProxyBridge({
             method: req.method,
             path: `${target.pathname}${target.search}`,
             headers,
-            createConnection: () => (target.protocol === 'https:' ? trackSocket(tls.connect(tlsTargetOptions(socket, targetHost))) : socket),
+            createConnection: () => createTargetConnection(socket),
           })
           break
         } catch (error) {
           // The socket is pre-dialed before the request adopts it, so a throw after the dial
           // (e.g. request construction) must not leak it; the error handler below would only
           // destroy it once every candidate has failed.
+          clearTlsHandshakeTimer()
+          if (upstreamTlsSocket) {
+            upstreamTlsSocket.destroy()
+            upstreamTlsSocket = undefined
+          }
           if (upstreamSocket) {
             detachPreHandoffGuard(upstreamSocket)
             upstreamSocket.destroy()
@@ -909,9 +965,14 @@ export async function createProxyBridge({
         throw lastError ?? new Error('No proxy candidate succeeded')
       }
 
-      // ClientRequest ignores options.timeout when agent is unset with a custom
-      // createConnection, so arm the socket timeout explicitly (disarmed on response).
-      upstreamReq.setTimeout(timeoutMs)
+      // `timeoutMs` bounds only connect/proxy/TLS handshakes (matching HTTPS CONNECT tunnels).
+      // Leave HTTP response-header waiting to the caller unless `headersTimeoutMs` is explicitly
+      // configured, so slow plain-HTTP LLM gateways (reasoning TTFT > 15s) are not cut off with 502.
+      // ClientRequest ignores options.timeout when agent is unset with a custom createConnection,
+      // so arm the optional timer explicitly (for forwarded `https:`, armed on `secureConnect`).
+      if (effectiveHeadersTimeoutMs > 0 && !upstreamTlsSocket) {
+        upstreamReq.setTimeout(effectiveHeadersTimeoutMs)
+      }
 
       // Keep the single-use socket writable across an early response end when upstream did not
       // ask to close yet; maybeCloseUpstream() closes the socket once both upload and response end.
@@ -1023,6 +1084,7 @@ export async function createProxyBridge({
         sendBadGateway(error)
       })
       upstreamReq.on('timeout', () => {
+        if (responseReceived) return
         clearContinueWait()
         upstreamReq.destroy(new Error('Upstream request timed out'))
         upstreamSocket?.destroy()
