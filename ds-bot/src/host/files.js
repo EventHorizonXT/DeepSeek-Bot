@@ -54,6 +54,17 @@ export function writeFileFlushedSync(path, data, options) {
 }
 
 /**
+ * On Windows (libuv `FILE_FLAG_BACKUP_SEMANTICS`), opening a directory handle can
+ * succeed with `stat.size === 0`; reject directories explicitly as EISDIR before
+ * reading, writing, syncing, or treating `postSize === priorSize === 0` as clean.
+ */
+export function assertNotDirectory(st, filePath, op = 'open') {
+  if (st?.isDirectory?.()) {
+    throw Object.assign(new Error(`EISDIR: illegal operation on a directory, ${op} '${filePath}'`), { code: 'EISDIR' })
+  }
+}
+
+/**
  * Opens an existing file at `filePath` and calls `fsync` on it before closing.
  * Uses `'r+'` first because Windows `FlushFileBuffers` requires write access;
  * on POSIX, falls back to `'r'` if the file is read-only.
@@ -70,6 +81,7 @@ export async function syncFile(filePath) {
     fh = await open(filePath, 'r')
   }
   try {
+    assertNotDirectory(await fh.stat(), filePath)
     await fh.sync()
   } finally {
     await fh.close().catch(() => {})

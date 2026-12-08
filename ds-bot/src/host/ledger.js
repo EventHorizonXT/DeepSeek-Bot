@@ -15,7 +15,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { replaceFile, syncDir, syncDirSync, syncFile, writeFileFlushed, writeFileFlushedSync } from './files.js'
+import { assertNotDirectory, replaceFile, syncDir, syncDirSync, syncFile, writeFileFlushed, writeFileFlushedSync } from './files.js'
 import { pidAlive } from './home-lock.js'
 import { searchTextFor } from './search-text.js'
 
@@ -26,15 +26,6 @@ const LEDGER_CONCURRENCY = 8
 // `bookFile()` hashes non-plain book ids into 32-char lowercase hex stems; directory-scan
 // `preload()` skips those stems so it never caches a file under its hash instead of its real id.
 const HASHED_BOOK_STEM = /^[0-9a-f]{32}$/
-
-// On Windows (libuv `FILE_FLAG_BACKUP_SEMANTICS`), opening a directory handle can
-// succeed with `stat.size === 0`; reject directories explicitly as EISDIR before
-// reading, writing, or treating `postSize === priorSize === 0` as a clean repair.
-function assertNotDirectory(st, filePath) {
-  if (st?.isDirectory?.()) {
-    throw Object.assign(new Error(`EISDIR: illegal operation on a directory, open '${filePath}'`), { code: 'EISDIR' })
-  }
-}
 
 async function eachLimited(items, limit, work) {
   if (items.length === 0) return
@@ -877,7 +868,7 @@ export function install(rt) {
   const statOfStrictAsync = async (book) => {
     try {
       const s = await stat(pathOf(book))
-      assertNotDirectory(s, pathOf(book))
+      assertNotDirectory(s, pathOf(book), 'stat')
       return { size: s.size, ino: s.ino, dev: s.dev }
     } catch (error) {
       if (error?.code === 'ENOENT') return undefined

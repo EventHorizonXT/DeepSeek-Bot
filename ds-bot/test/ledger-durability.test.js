@@ -21,7 +21,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { install, bookFile, parseBook } from '../src/host/ledger.js'
-import { syncDir, syncDirSync, writeFileFlushedSync } from '../src/host/files.js'
+import { syncDir, syncDirSync, syncFile, writeFileFlushedSync } from '../src/host/files.js'
 
 const cjsFs = createRequire(import.meta.url)('node:fs')
 
@@ -1596,4 +1596,37 @@ test('append() rejects directory handles as EISDIR without writing or reporting 
   assert.equal(closed, true, 'directory FileHandle must be closed in finally')
   assert.deepEqual(rt.ledger.records(book), [], 'failed append must roll back record from memory')
   assert.equal(rt.ledger.open(book).size, -1, 'failed append on a directory must keep entry.size at -1')
+})
+
+test('syncFile() rejects directory handles as EISDIR without calling fh.sync() (Windows/POSIX fallback)', async (t) => {
+  const cleanup = createCleanup(t)
+  const dir = cleanup.dir('ds-bot-syncfile-dir-')
+  let syncAttempted = false
+  let closed = false
+  const origOpen = fsp.open
+  fsp.open = async (p, flags, ...rest) => {
+    if (p === dir && flags === 'r+') {
+      return {
+        async stat() {
+          return { size: 0, ino: 0, dev: 0, isDirectory: () => true }
+        },
+        async sync() {
+          syncAttempted = true
+        },
+        async close() {
+          closed = true
+        },
+      }
+    }
+    return origOpen(p, flags, ...rest)
+  }
+  syncBuiltinESMExports()
+  cleanup.restore(() => {
+    fsp.open = origOpen
+    syncBuiltinESMExports()
+  })
+
+  await assert.rejects(syncFile(dir), { code: 'EISDIR' })
+  assert.equal(syncAttempted, false, 'syncFile must reject a directory handle before calling fh.sync')
+  assert.equal(closed, true, 'directory FileHandle must be closed in finally')
 })
