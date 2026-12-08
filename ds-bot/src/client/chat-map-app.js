@@ -517,13 +517,13 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
     if (readOnly || !activeSessionId) return
     setTodoBusy(true)
     try {
-      const res = await call('chat-map-todo', { sessionId: activeSessionId, range, ...payload })
+      const req = { sessionId: activeSessionId, range, ...payload }
+      const res = typeof actions?.chatMapTodo === 'function'
+        ? await actions.chatMapTodo(req)
+        : await call('chat-map-todo', req)
       if (!mountedRef.current) return
       if (Array.isArray(res?.todos)) {
         setState(prev => (prev.map ? { ...prev, map: { ...prev.map, todos: res.todos } } : prev))
-      }
-      if (payload.action === 'sync-room' || payload.action === 'toggle') {
-        void actions?.refresh?.()
       }
     } catch (error) {
       if (!mountedRef.current) return

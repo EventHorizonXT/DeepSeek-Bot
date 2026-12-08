@@ -36591,6 +36591,10 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     roomTodoCheck: (roomId, id, done) => after(call2("room-todo", { roomId, id, done })),
     roomTodoRemove: (roomId, id) => after(call2("room-todo", { roomId, id, action: "remove" })),
     roomTodoClear: (roomId) => after(call2("room-todo", { roomId, action: "clear" })),
+    chatMapTodo: (payload) => {
+      const req = call2("chat-map-todo", payload);
+      return payload?.action === "sync-room" || payload?.syncedRoomTodoId ? after(req) : req;
+    },
     send: (sessionId, text, options = {}) => {
       const request2 = options.request ?? { requestId: options.requestId ?? newSendRequestId() };
       const payload = {
@@ -89538,7 +89542,7 @@ var SIDE_APP_CSS = `
 
 /* Scrollable flowchart + precision SVG Bézier rail */
 .bt-cmap-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 20px;box-sizing:border-box}
-.bt-cmap-flow{position:relative;min-height:48px}
+.bt-cmap-flow{position:relative;min-height:48px;--bt-cmap-rail-w:28px}
 .bt-cmap-rail{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .bt-cmap-edge{fill:none;stroke-linecap:round;stroke-linejoin:round;transition:opacity .15s ease,stroke-width .15s ease}
 .bt-cmap-edge-main{stroke:color-mix(in srgb,var(--bt-ink) 20%,transparent);stroke-width:1.75}
@@ -96254,13 +96258,11 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
     if (readOnly || !activeSessionId) return;
     setTodoBusy(true);
     try {
-      const res = await call("chat-map-todo", { sessionId: activeSessionId, range, ...payload });
+      const req = { sessionId: activeSessionId, range, ...payload };
+      const res = typeof actions?.chatMapTodo === "function" ? await actions.chatMapTodo(req) : await call("chat-map-todo", req);
       if (!mountedRef.current) return;
       if (Array.isArray(res?.todos)) {
         setState((prev) => prev.map ? { ...prev, map: { ...prev.map, todos: res.todos } } : prev);
-      }
-      if (payload.action === "sync-room" || payload.action === "toggle") {
-        void actions?.refresh?.();
       }
     } catch (error) {
       if (!mountedRef.current) return;

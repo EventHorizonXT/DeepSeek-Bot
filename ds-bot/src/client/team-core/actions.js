@@ -453,6 +453,10 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     roomTodoCheck: (roomId, id, done) => after(call('room-todo', { roomId, id, done })),
     roomTodoRemove: (roomId, id) => after(call('room-todo', { roomId, id, action: 'remove' })),
     roomTodoClear: roomId => after(call('room-todo', { roomId, action: 'clear' })),
+    chatMapTodo: (payload) => {
+      const req = call('chat-map-todo', payload)
+      return payload?.action === 'sync-room' || payload?.syncedRoomTodoId ? after(req) : req
+    },
     send: (sessionId, text, options = {}) => {
       const request = options.request ?? { requestId: options.requestId ?? newSendRequestId() }
       const payload = {

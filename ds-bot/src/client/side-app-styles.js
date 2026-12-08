@@ -160,7 +160,7 @@ export const SIDE_APP_CSS = `
 
 /* Scrollable flowchart + precision SVG Bézier rail */
 .bt-cmap-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 20px;box-sizing:border-box}
-.bt-cmap-flow{position:relative;min-height:48px}
+.bt-cmap-flow{position:relative;min-height:48px;--bt-cmap-rail-w:28px}
 .bt-cmap-rail{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .bt-cmap-edge{fill:none;stroke-linecap:round;stroke-linejoin:round;transition:opacity .15s ease,stroke-width .15s ease}
 .bt-cmap-edge-main{stroke:color-mix(in srgb,var(--bt-ink) 20%,transparent);stroke-width:1.75}
