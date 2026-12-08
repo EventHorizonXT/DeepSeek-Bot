@@ -36,6 +36,19 @@ const RETENTION_SAMPLES_MAX = 32
 const RETENTION_SAMPLE_MAX_AGE_MS = 24 * 60 * 60_000
 const SENT_SESSIONS_MAX = 512
 const SENDS_PER_SESSION_MAX = 16
+// Total byte budget for pending sends across every session. Settled requests are
+// reclaimed as their step or turn ends (settleSentRequests) and a released session
+// drops its whole entry (releaseSentRequests), so this only ever bounds in-flight
+// or never-settled sends; it is a backstop, not the primary reclamation. One print
+// is a 16-character digest string, so the per-print and per-send constants are
+// conservative V8 heap estimates: exactness matters less than never drifting.
+const SENT_BYTES_MAX = 8 * 1024 * 1024
+const SENT_PRINT_BYTES = 48
+const SENT_SEND_OVERHEAD_BYTES = 96
+// Tracked heap cost of every pending send in `sentBySession`. Every insertion adds
+// its send's bytes and every removal subtracts exactly them, so a session whose
+// sends all settle or drop returns the total to what it was before.
+let sentBytesTotal = 0
 
 export function markPrefixReusableCompaction(options) {
   if (options !== null && typeof options === 'object') prefixReusableCompactions.add(options)
@@ -140,23 +153,112 @@ function promptPrints(options) {
   return prints
 }
 
+// Tracked byte cost of one pending send: its per-message digests plus a flat
+// overhead for the record itself.
+const sendBytes = prints => prints.length * SENT_PRINT_BYTES + SENT_SEND_OVERHEAD_BYTES
+
+// An entry whose sends are all gone and which never baselined an answer holds
+// nothing; keeping it would only ever grow the session map.
+function releaseEmptyEntry(sessionId, entry) {
+  if (entry.sends.length === 0 && entry.answered === undefined) sentBySession.delete(sessionId)
+}
+
+// Evicts the single oldest pending send across every session, returning false when
+// none is left. Sends are appended in time order per session, so each session's
+// oldest send sits at the front of its list.
+function evictOldestSend() {
+  let victimId
+  let victimTime = Infinity
+  for (const [id, entry] of sentBySession) {
+    const first = entry.sends[0]
+    if (first !== undefined && first.time < victimTime) {
+      victimId = id
+      victimTime = first.time
+    }
+  }
+  if (victimId === undefined) return false
+  const entry = sentBySession.get(victimId)
+  const dropped = entry.sends.shift()
+  sentBytesTotal -= dropped.bytes
+  releaseEmptyEntry(victimId, entry)
+  return true
+}
+
 // Notes one request of a Session as it goes to the provider (called by the last
-// `llm/stream` listener, after every rewrite).
-export function noteSentRequest(sessionId, options, { now = Date.now() } = {}) {
+// `llm/stream` listener, after every rewrite). A request whose digests alone exceed
+// the byte budget is dropped cleanly instead of stored — it just yields no expiry
+// evidence — and the total budget is enforced by evicting the oldest pending sends.
+export function noteSentRequest(sessionId, options, { now = Date.now(), maxBytes = SENT_BYTES_MAX } = {}) {
   if (typeof sessionId !== 'string' || sessionId === '' || options === null || typeof options !== 'object') return
   try {
     const prints = promptPrints(options)
+    const bytes = sendBytes(prints)
+    if (bytes > maxBytes) return
     let entry = sentBySession.get(sessionId)
     if (entry === undefined) {
-      if (sentBySession.size >= SENT_SESSIONS_MAX) sentBySession.delete(sentBySession.keys().next().value)
+      if (sentBySession.size >= SENT_SESSIONS_MAX) {
+        const evictedId = sentBySession.keys().next().value
+        const evicted = sentBySession.get(evictedId)
+        for (const send of evicted.sends) sentBytesTotal -= send.bytes
+        sentBySession.delete(evictedId)
+      }
       entry = { answered: undefined, sends: [] }
       sentBySession.set(sessionId, entry)
     }
-    entry.sends.push({ time: now, prints })
-    if (entry.sends.length > SENDS_PER_SESSION_MAX) entry.sends.splice(0, entry.sends.length - SENDS_PER_SESSION_MAX)
+    entry.sends.push({ time: now, prints, bytes })
+    sentBytesTotal += bytes
+    while (entry.sends.length > SENDS_PER_SESSION_MAX) {
+      sentBytesTotal -= entry.sends[0].bytes
+      entry.sends.shift()
+    }
+    while (sentBytesTotal > maxBytes) {
+      if (!evictOldestSend()) break
+    }
   } catch {
     // A request that cannot be fingerprinted just yields no expiry evidence.
   }
+}
+
+// Pending-send heap cost as tracked right now: sessions with an entry, pending
+// sends, and the bytes they account for. Diagnostics and tests read this; nothing
+// in the cache logic does.
+export function sentRequestFootprint() {
+  let sessions = 0
+  let sends = 0
+  for (const entry of sentBySession.values()) {
+    sessions += 1
+    sends += entry.sends.length
+  }
+  return { sessions, sends, bytes: sentBytesTotal }
+}
+
+// Drops every pending send at or before `through` that no answer matched. Called
+// when a step or turn of the Session ends: by then every request it sent has
+// either logged its answer (which already consumed its send) or settled without
+// one — failed, errored, aborted, or never started — and those sends can never
+// match anything, so keeping them would only retain heap. Sends strictly after
+// `through` belong to a later unsettled step and stay.
+export function settleSentRequests(sessionId, through) {
+  if (typeof sessionId !== 'string' || sessionId === '' || !Number.isFinite(through)) return
+  const entry = sentBySession.get(sessionId)
+  if (entry === undefined) return
+  const kept = []
+  for (const send of entry.sends) {
+    if (send.time <= through) sentBytesTotal -= send.bytes
+    else kept.push(send)
+  }
+  entry.sends = kept
+  releaseEmptyEntry(sessionId, entry)
+}
+
+// Drops every pending send of a Session that is gone for good (archived, deleted,
+// or unloaded): no answer will ever match them again.
+export function releaseSentRequests(sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') return
+  const entry = sentBySession.get(sessionId)
+  if (entry === undefined) return
+  for (const send of entry.sends) sentBytesTotal -= send.bytes
+  sentBySession.delete(sessionId)
 }
 
 // Whether the request that produced an answer began with exactly the request that
@@ -168,14 +270,20 @@ function takeSend(sessionId, answerTime) {
   const entry = typeof sessionId === 'string' ? sentBySession.get(sessionId) : undefined
   if (entry === undefined || !Number.isFinite(answerTime)) return undefined
   let found
+  let droppedBytes = 0
   const later = []
   for (const send of entry.sends) {
     if (send.time > answerTime) later.push(send)
-    else if (found === undefined || send.time >= found.time) found = send
+    else {
+      droppedBytes += send.bytes
+      if (found === undefined || send.time >= found.time) found = send
+    }
   }
+  sentBytesTotal -= droppedBytes
   const baseline = entry.answered
   entry.sends = later
   entry.answered = found === undefined ? undefined : { length: found.prints.length - 1, digest: found.prints.at(-1) }
+  releaseEmptyEntry(sessionId, entry)
   if (found === undefined) return undefined
   return { unchanged: baseline !== undefined && found.prints[baseline.length] === baseline.digest }
 }

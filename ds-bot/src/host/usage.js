@@ -18,7 +18,7 @@ import { join } from 'node:path'
 import { openSessions } from './threads.js'
 import { isLocalAgentRoute } from './local-agents/engines.js'
 import { serviceOf } from './services.js'
-import { noteSentRequest } from './cache-prefix.js'
+import { noteSentRequest, releaseSentRequests, settleSentRequests } from './cache-prefix.js'
 
 const LEDGER_VERSION = 5
 const PAGE_MESSAGES = 2_000
@@ -1386,10 +1386,23 @@ export function install(rt) {
     turnSyncTimers.set(sessionId, timer)
   }
   ctx.on?.('session/event', (session, event) => {
-    if (event?.type !== 'turn/end' || typeof session?.id !== 'string' || session.id === '') return
+    if (typeof session?.id !== 'string' || session.id === '') return
+    // When a step or turn ends, every request it sent has either logged its answer
+    // (the answer consumed its noted send) or settled without one; reclaim the
+    // pending prefix digests of those failed requests at once instead of letting
+    // them sit in memory until some later answer happens to arrive.
+    if ((event?.type === 'step/end' || event?.type === 'turn/end') && Number.isFinite(event.time)) {
+      settleSentRequests(session.id, event.time)
+    }
+    if (event?.type !== 'turn/end') return
     if (session.origin === 'subagent' || session.header?.origin === 'subagent') return
     scheduleTurnSync(session.id)
   })
+
+  // A Session that is archived, deleted, retired, or unloaded never answers again
+  // in memory, so its pending request digests leave with it.
+  rt.onSessionReleased?.((sessionId) => { releaseSentRequests(sessionId) })
+  ctx.on?.('session-manager/session-deleted', ({ sessionId } = {}) => { releaseSentRequests(sessionId) })
 
   // A request DS Bot makes of a local agent CLI outside the model stream.
   const recordUsage = entry => record(entry)
