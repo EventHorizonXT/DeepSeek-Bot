@@ -7,7 +7,7 @@ import { sendsOnEnter } from './enter-key.js'
 import { t } from './i18n.js'
 import { useDockHold } from './card-hold.js'
 import { blockingQuestionId } from './question-draft.js'
-import { SPRING_SHAPE, SPRING_SLIDE, reducedEffects, reducedMotion, useMorph } from './motion.js'
+import { SPRING_SLIDE, findScrollParent, noteScrollTop, reducedEffects, reducedMotion, restoreClampedScrollTop, useMorph } from './motion.js'
 import { heldCardKey } from './sources.js'
 import { ViewCard } from './ui/card.js'
 import { wrapCellBoundary } from './error-boundary.js'
@@ -49,12 +49,17 @@ function QuestionView({ question, onAnswer, onDismiss, onInteract, onOwnChange, 
     onInteract?.()
     onAnswer({ selected: multi ? picked : [], ...(custom ? { custom } : {}) })
   }
-  const hints = useOptionKeys(busy ? 0 : options.length, index => choose(options[index].label), ownRef)
+  const liveHints = useOptionKeys(busy ? 0 : options.length, index => choose(options[index].label), ownRef)
+  // Keep keycap badges visible while a submission is in flight so option labels don't jump
+  // horizontally/vertically for a frame; shortcuts themselves remain unregistered while busy.
+  const prevHintsRef = useRef(false)
+  if (!busy) prevHintsRef.current = liveHints
+  const hints = busy ? prevHintsRef.current : liveHints
   const ownLetter = options.length > 0 ? keyLetter(options.length) : undefined
   const field = ownAnswer ? h('textarea', {
     ref: ownRef, rows: 1, value: own, readOnly: busy, autoComplete: 'off', spellCheck: false, className: 'bt-q-input',
     'aria-label': t('Your own answer'), placeholder: t('Type your own answer'),
-    'aria-keyshortcuts': hints ? ownLetter?.toLowerCase() : undefined,
+    'aria-keyshortcuts': liveHints ? ownLetter?.toLowerCase() : undefined,
     onChange: (event) => {
       if (!busy) {
         onInteract?.()
@@ -74,7 +79,7 @@ function QuestionView({ question, onAnswer, onDismiss, onInteract, onOwnChange, 
     return h('button', {
       key: option.label, type: 'button', className: 'bt-q-opt', disabled: busy,
       'aria-pressed': multi ? selected : undefined,
-      'aria-keyshortcuts': hints ? keyLetter(optionIndex).toLowerCase() : undefined,
+      'aria-keyshortcuts': liveHints ? keyLetter(optionIndex).toLowerCase() : undefined,
       onClick: () => choose(option.label),
     },
     hints ? h('span', { className: 'bt-key', 'aria-hidden': true }, keyLetter(optionIndex)) : null,
@@ -135,41 +140,87 @@ const JUST_ANSWERED_TTL = 2000
 const justAnswered = new Map()
 const answerKey = (kind, id) => `${kind}:${id}`
 
-export function noteJustAnswered(kind, id, height) {
+function pruneJustAnswered(now) {
+  for (const [key, entry] of justAnswered) {
+    if (now - entry.at >= JUST_ANSWERED_TTL) {
+      if (entry.timer && typeof clearTimeout === 'function') clearTimeout(entry.timer)
+      justAnswered.delete(key)
+    }
+  }
+}
+
+export function noteJustAnswered(kind, id, height, onClaimed = null) {
   if (!id || typeof height !== 'number' || height <= 0) return
   const now = Date.now()
-  for (const [key, entry] of justAnswered) {
-    if (now - entry.at >= JUST_ANSWERED_TTL) justAnswered.delete(key)
+  pruneJustAnswered(now)
+  const key = answerKey(kind, id)
+  const existing = justAnswered.get(key)
+  if (existing?.timer && typeof clearTimeout === 'function') clearTimeout(existing.timer)
+  const entry = { height, at: now, onClaimed: typeof onClaimed === 'function' ? onClaimed : null, timer: null }
+  if (typeof setTimeout === 'function') {
+    entry.timer = setTimeout(() => {
+      if (justAnswered.get(key) === entry && Date.now() - entry.at >= JUST_ANSWERED_TTL) {
+        justAnswered.delete(key)
+      }
+    }, JUST_ANSWERED_TTL)
+    entry.timer?.unref?.()
   }
-  justAnswered.set(answerKey(kind, id), { height, at: now })
+  justAnswered.set(key, entry)
 }
 
 export function clearJustAnswered(kind, id) {
-  if (id) justAnswered.delete(answerKey(kind, id))
-}
-
-export function takeJustAnswered(kind, id) {
-  if (!id) return undefined
+  if (!id) return
   const key = answerKey(kind, id)
   const entry = justAnswered.get(key)
+  if (entry?.timer) clearTimeout(entry.timer)
   justAnswered.delete(key)
-  if (!entry || Date.now() - entry.at >= JUST_ANSWERED_TTL) return undefined
+}
+
+export function sameCardContainer(pendingNode, settledNode) {
+  if (!pendingNode || !settledNode) return false
+  const pendingFlow = pendingNode.closest?.('[data-bt-flow]') ?? null
+  const settledFlow = settledNode.closest?.('[data-bt-flow]') ?? null
+  if (pendingFlow || settledFlow) return pendingFlow !== null && pendingFlow === settledFlow
+  const pendingScroll = findScrollParent(pendingNode)
+  const settledScroll = findScrollParent(settledNode)
+  return pendingScroll !== null && pendingScroll === settledScroll
+}
+
+export function takeJustAnswered(kind, id, settledNode = null) {
+  if (!id) return undefined
+  const now = Date.now()
+  pruneJustAnswered(now)
+  const key = answerKey(kind, id)
+  const entry = justAnswered.get(key)
+  if (!entry) return undefined
+  if (entry.onClaimed && entry.onClaimed(settledNode) === false) return undefined
+  if (entry.timer) clearTimeout(entry.timer)
+  justAnswered.delete(key)
   return entry.height
 }
 
-// Plays one SPRING_SHAPE height transition on first mount if a pending card with the
-// same id was just answered inline in this turn.
+// Plays one critically damped SPRING_SLIDE height transition on first mount if a pending card
+// with the same id was just answered inline in this turn, hiding the pending copy in the same
+// frame when the reply stream arrives before the answer RPC resolves.
 export function useAnswerMorph(cardRef, kind, id) {
   useLayoutEffect(() => {
-    const from = takeJustAnswered(kind, id)
+    if (!id || !justAnswered.has(answerKey(kind, id))) return undefined
     const node = cardRef.current
+    const scroller = node ? findScrollParent(node) : null
+    // Read scrollTop before `onClaimed` hides the pending copy so the scroller isn't clamped yet.
+    const savedTop = scroller ? (scroller.scrollTop ?? 0) : null
+    const from = takeJustAnswered(kind, id, node)
     if (from === undefined || !node || reducedEffects() || typeof node.animate !== 'function') return undefined
     const to = node.offsetHeight
+    const shrunkMax = to < from && scroller
+      ? Math.max(0, (scroller.scrollHeight ?? 0) - (scroller.clientHeight ?? 0))
+      : null
     if (Math.abs(from - to) < 1) return undefined
     node.dataset.morph = ''
     const animation = node.animate([{ height: `${from}px` }, { height: `${to}px` }], {
-      duration: SPRING_SHAPE.duration, easing: SPRING_SHAPE.easing, id: 'bt-morph',
+      duration: SPRING_SLIDE.duration, easing: SPRING_SLIDE.easing, id: 'bt-morph',
     })
+    if (to < from && savedTop !== null) restoreClampedScrollTop(scroller, savedTop, shrunkMax)
     const clear = () => {
       if (!node.getAnimations?.()?.some(other => other.id === 'bt-morph' && other !== animation)) delete node.dataset.morph
     }
@@ -180,7 +231,7 @@ export function useAnswerMorph(cardRef, kind, id) {
 }
 
 // Expand/collapse controller shared by settled question and view cards: smoothly morphs
-// height on SPRING_SHAPE and lingers the leaving body out-of-flow during collapse so the
+// height on SPRING_SLIDE and lingers the leaving body out-of-flow during collapse so the
 // card neither snaps to zero nor shifts when it unmounts.
 export function useFoldCard(cardRef, bodyRef, hasDetail) {
   const [open, setOpen] = useState(false)
@@ -198,6 +249,7 @@ export function useFoldCard(cardRef, bodyRef, hasDetail) {
   }, [open, leaving])
   const toggle = () => {
     if (!hasDetail) return
+    noteScrollTop(cardRef.current)
     if (open && bodyRef.current) foldTopRef.current = bodyRef.current.offsetTop
     if (open && !reducedMotion() && typeof setTimeout === 'function') setLeaving(true)
     else setLeaving(false)
@@ -207,6 +259,7 @@ export function useFoldCard(cardRef, bodyRef, hasDetail) {
     if (open || !hasDetail) return
     if (typeof window !== 'undefined' && window.getSelection?.()?.toString()) return
     if (event?.target?.closest?.('button, a, input, textarea, select, label')) return
+    noteScrollTop(cardRef.current)
     setLeaving(false)
     setOpen(true)
   }
@@ -241,8 +294,8 @@ export function SettledQuestion({ question, answer, closed }) {
     : options.length > 0)
   const cardRef = useRef(null)
   const bodyRef = useRef(null)
-  useAnswerMorph(cardRef, 'question', question?.id)
   const fold = useFoldCard(cardRef, bodyRef, hasDetail)
+  useAnswerMorph(cardRef, 'question', question?.id)
   const badge = answered ? null : h('span', { className: 'bt-q-badge' }, closedLabel(closed))
   return h(ViewCard, {
     settled: true,
@@ -349,6 +402,7 @@ export function PendingQuestion({ sessionId, question, actions, inline, enterToS
   const [answered, setAnswered] = useState(null)
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
+  const claimedIdRef = useRef(null)
   const boxRef = useRef(null)
   const hold = useDockHold(sessionId, 'question', question.id, actions, inline)
   const initialOwn = actions?.readQuestionDraft?.('ask_user', question.id) ?? ''
@@ -366,6 +420,10 @@ export function PendingQuestion({ sessionId, question, actions, inline, enterToS
       if (outcome) actions?.finishQuestionSettle?.('ask_user', question.id, true)
       if (settle) setAnswered(question.id)
     }, (failure) => {
+      if (claimedIdRef.current === question.id) {
+        if (outcome) actions?.finishQuestionSettle?.('ask_user', question.id, true)
+        return
+      }
       if (outcome) actions?.finishQuestionSettle?.('ask_user', question.id, false)
       onFail?.()
       setAnswered(null)
@@ -380,12 +438,26 @@ export function PendingQuestion({ sessionId, question, actions, inline, enterToS
   }
   const onAnswer = (answer) => {
     if (busyRef.current) return
-    const height = boxRef.current?.firstElementChild?.offsetHeight || boxRef.current?.offsetHeight
-    if (inline) noteJustAnswered('question', question.id, height)
+    const box = boxRef.current
+    const height = box?.firstElementChild?.offsetHeight || box?.offsetHeight
+    if (inline) {
+      noteJustAnswered('question', question.id, height, (settledNode) => {
+        const current = boxRef.current
+        if (!current) return true
+        if (settledNode && !sameCardContainer(current, settledNode)) return false
+        claimedIdRef.current = question.id
+        if (current.dataset) current.dataset.claimed = ''
+        setAnswered(question.id)
+        return true
+      })
+    }
     run(() => actions.answerQuestion(sessionId, question.id, { selected: answer.selected ?? [], custom: answer.custom ?? '' }), {
       settle: true,
       outcome: 'answered',
-      onFail: () => clearJustAnswered('question', question.id),
+      onFail: () => {
+        if (boxRef.current?.dataset) delete boxRef.current.dataset.claimed
+        clearJustAnswered('question', question.id)
+      },
     })
   }
   const onDismiss = () => run(() => actions.dismissQuestion(sessionId), { outcome: 'dismissed' })
@@ -394,7 +466,7 @@ export function PendingQuestion({ sessionId, question, actions, inline, enterToS
 }
 
 // Inline ask_user call in the transcript: keeps a single wrapper across pending and
-// message/dismissed states so settling folds smoothly on SPRING_SHAPE.
+// message/dismissed states so settling folds smoothly on SPRING_SLIDE.
 export function AskUserCell({ sessionId, callId, arg, argValue, roster, actions, heldCards }) {
   const question = roster.questions?.[sessionId]
   const isPending = Boolean(question) && (question.callSessionId ?? sessionId) === sessionId && question.callId === callId

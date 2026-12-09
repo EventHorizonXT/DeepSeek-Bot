@@ -763,7 +763,7 @@ body[data-ds-dark-theme] .bt-btask-btn.is-danger:hover:not(:disabled){background
 .bt-tread-pill.is-danger:hover:not(:disabled){background:var(--bt-danger-soft)}
 .bt-tread-pill:disabled{opacity:.45;cursor:default}
 .bt-tread-err{margin:8px 14px 0;padding:8px 10px;border-radius:8px;background:var(--bt-danger-soft);color:var(--bt-danger);font-size:12px}
-.bt-tread-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;padding:16px 16px 24px;display:flex;flex-direction:column;gap:12px}
+.bt-tread-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-anchor:none;padding:16px 16px 24px;display:flex;flex-direction:column;gap:12px}
 .bt-tread-more{align-self:center;border:.5px solid var(--bt-line-2);border-radius:999px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12px;padding:4px 12px;cursor:pointer}
 .bt-tread-more:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
 .bt-tread-empty{text-align:center;color:var(--bt-ink-3);font-size:13px;padding:36px 12px}

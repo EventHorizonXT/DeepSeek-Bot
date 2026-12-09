@@ -2,7 +2,7 @@ import { createElement as h, useEffect, useRef, useState } from 'react'
 import { CellEmpty } from './cell-empty.js'
 import { t } from './i18n.js'
 import { reducedMotion, useMorph } from './motion.js'
-import { AnsweredCell, clearJustAnswered, closedLabel, keyLetter, noteJustAnswered, useAnswerMorph, useFoldCard } from './questions.js'
+import { AnsweredCell, clearJustAnswered, closedLabel, keyLetter, noteJustAnswered, sameCardContainer, useAnswerMorph, useFoldCard } from './questions.js'
 import { useDockHold } from './card-hold.js'
 import { SettledHandoff } from './handoff-card.js'
 import { SettledComputerHandoff } from './computer.js'
@@ -123,8 +123,8 @@ export function SettledView({ id, title, view, answer = null, closed }) {
   const hasDetail = view !== null && typeof view === 'object'
   const cardRef = useRef(null)
   const bodyRef = useRef(null)
-  useAnswerMorph(cardRef, 'view', id)
   const fold = useFoldCard(cardRef, bodyRef, hasDetail)
+  useAnswerMorph(cardRef, 'view', id)
   const badge = summary.badge
     ? h('span', { className: 'bt-q-badge', 'data-accent': summary.badge.accent ? '' : undefined }, summary.badge.text)
     : null
@@ -164,6 +164,7 @@ export function PendingView({ sessionId, view, actions, inline, bare = false }) 
   const [answered, setAnswered] = useState(null)
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
+  const claimedIdRef = useRef(null)
   const boxRef = useRef(null)
   const hold = useDockHold(sessionId, 'view', view.id, actions, inline)
   if (answered === view.id) return h(CellEmpty)
@@ -174,6 +175,7 @@ export function PendingView({ sessionId, view, actions, inline, bare = false }) 
     busyRef.current = true
     setBusy(true)
     void Promise.resolve().then(make).then(() => { if (settle) setAnswered(view.id) }, (failure) => {
+      if (claimedIdRef.current === view.id) return
       onFail?.()
       setAnswered(null)
       actions?.reportError?.(failure, 'view')
@@ -184,11 +186,25 @@ export function PendingView({ sessionId, view, actions, inline, bare = false }) 
   }
   const onSubmit = (action, values) => {
     if (busyRef.current) return
-    const height = boxRef.current?.firstElementChild?.offsetHeight || boxRef.current?.offsetHeight
-    if (inline) noteJustAnswered('view', view.id, height)
+    const box = boxRef.current
+    const height = box?.firstElementChild?.offsetHeight || box?.offsetHeight
+    if (inline) {
+      noteJustAnswered('view', view.id, height, (settledNode) => {
+        const current = boxRef.current
+        if (!current) return true
+        if (settledNode && !sameCardContainer(current, settledNode)) return false
+        claimedIdRef.current = view.id
+        if (current.dataset) current.dataset.claimed = ''
+        setAnswered(view.id)
+        return true
+      })
+    }
     run(() => actions.answerView(sessionId, view.id, action, values), {
       settle: true,
-      onFail: () => clearJustAnswered('view', view.id),
+      onFail: () => {
+        if (boxRef.current?.dataset) delete boxRef.current.dataset.claimed
+        clearJustAnswered('view', view.id)
+      },
     })
   }
   const onDismiss = () => run(() => actions.dismissView(sessionId))
