@@ -263,6 +263,12 @@ export function checkChatZones(source: ts.SourceFile): string[] {
             errors.push(`forbidden nested child inside @list View: ${grand.kind === 'expr' ? `{${grand.text}}` : grand.tag}`)
           }
         }
+      } else if (child.tag === 'Pressable') {
+        for (const grand of expandChildrenFailClosed(childrenOf(child.node), source)) {
+          if (grand.kind === 'expr' || (grand.tag !== 'Text' && grand.tag !== 'ArrowDownIcon')) {
+            errors.push(`forbidden nested child inside @list Pressable: ${grand.kind === 'expr' ? `{${grand.text}}` : grand.tag}`)
+          }
+        }
       } else if (!ALLOWED_LIST_CHILDREN.has(child.tag)) {
         errors.push(`forbidden element inside @list View: ${child.tag}`)
       }
@@ -347,15 +353,38 @@ export function checkPrivateCardShells(source: ts.SourceFile, { allowBorderedNam
     }
     const hasRadius = keys.has('borderRadius')
     const hasBorder = keys.has('borderWidth')
-    const hasPadding = keys.has('padding') || (keys.has('paddingHorizontal') && keys.has('paddingVertical'))
+    const hasHorizPad = keys.has('paddingHorizontal') || keys.has('paddingLeft') || keys.has('paddingRight')
+    const hasVertPad = keys.has('paddingVertical') || keys.has('paddingTop') || keys.has('paddingBottom')
+    const hasPadding = keys.has('padding') || (hasHorizPad && hasVertPad)
     if (hasRadius && hasBorder && hasPadding) {
       errors.push(`structural card shell style "${name}" (borderRadius + borderWidth + padding)`)
+    }
+  }
+  const inspectInlineStyleExpr = (expr: ts.Expression) => {
+    const inner = unwrapParens(expr)
+    if (ts.isObjectLiteralExpression(inner)) {
+      inspectStyleObj('<inline>', inner)
+    } else if (ts.isArrayLiteralExpression(inner)) {
+      for (const el of inner.elements) {
+        if (ts.isExpression(el)) inspectInlineStyleExpr(el)
+      }
+    } else if (ts.isConditionalExpression(inner)) {
+      inspectInlineStyleExpr(inner.whenTrue)
+      inspectInlineStyleExpr(inner.whenFalse)
+    } else if (ts.isBinaryExpression(inner)) {
+      inspectInlineStyleExpr(inner.right)
     }
   }
   const visit = (node: ts.Node) => {
     // Flag `styles.<banned>` accesses.
     if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'styles') {
       if (BANNED_SHELL_STYLE_NAMES.has(node.name.text)) errors.push(`styles.${node.name.text}`)
+    }
+    // Inspect inline JSX `style={{ ... }}` / `style={[...]}` for private card shells.
+    if (ts.isJsxAttribute(node) && node.name.getText(source) === 'style'
+      && node.initializer !== undefined && ts.isJsxExpression(node.initializer)
+      && node.initializer.expression !== undefined) {
+      inspectInlineStyleExpr(node.initializer.expression)
     }
     // Inspect StyleSheet.create({ ... }) and top-level `const styles = { ... }`.
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
@@ -421,7 +450,7 @@ const FORBIDDEN_COMPONENT_NAME_RE = /(?:Dock|Strip|Banner)$/
 export function checkNoStrayDockComponents(files: readonly { path: string; source: ts.SourceFile }[]): string[] {
   const errors: string[] = []
   for (const { path, source } of files) {
-    const base = path.split('/').at(-1) ?? path
+    const base = path.split(/[\\/]/).at(-1) ?? path
     if (/(?:^|[-_])(?:dock|strip|banner)\.tsx?$/i.test(base)) {
       errors.push(`forbidden file name: ${path}`)
     }
@@ -461,6 +490,19 @@ export function checkListHeader(source: ts.SourceFile): string[] {
     if (tags.includes('Streaming') || tags.includes('StreamingRow')) {
       errors.push(`Streaming component forbidden inside ListHeaderComponent: ${tags.join(', ')}`)
     }
+    const checkHeaderSubtree = (jsxNode: ts.JsxElement | ts.JsxSelfClosingElement | ts.JsxFragment) => {
+      for (const child of expandChildrenFailClosed(childrenOf(jsxNode), source)) {
+        if (child.kind === 'expr') {
+          errors.push(`forbidden non-JSX expression inside ListHeaderComponent: {${child.text}}`)
+        } else {
+          if (child.tag === 'Streaming' || child.tag === 'StreamingRow') {
+            errors.push(`Streaming component forbidden inside ListHeaderComponent: ${child.tag}`)
+          }
+          checkHeaderSubtree(child.node)
+        }
+      }
+    }
+    checkHeaderSubtree(expr)
   }
   return errors
 }
@@ -505,6 +547,7 @@ export function checkSecretBody(source: ts.SourceFile): string[] {
       } else if (ts.isPropertyAccessExpression(callee)) {
         const prop = callee.name.text
         if (persistentAliases.has(prop)) errors.push(`SecretBody calls forbidden persistent state hook ".${prop}"`)
+        if (draftHookAliases.has(prop)) errors.push(`SecretBody accesses draft store via ".${prop}"`)
         if (prop === 'set' && /draft/i.test(callee.expression.getText(source))) {
           errors.push(`SecretBody writes draft store via ${callee.getText(source)}`)
         }
@@ -648,7 +691,7 @@ test('negative self-tests: every adversarial bypass is caught by its real AST ru
   assert.ok(checkListHeader(astOfText('const x = () => <FlatList ListHeaderComponent={<Streaming sessionId="s" />} />')).some(e => e.includes('Streaming')))
   assert.ok(checkListHeader(astOfText('const x = () => <FlatList ListHeaderComponent={streamHeader} />')).some(e => e.includes('inline JSX')))
 
-  // 11. SecretBody aliased `usePersistentState as useKeep`, `drafts.set`, or `secret:${id}` key.
+  // 11. SecretBody aliased `usePersistentState as useKeep`, `drafts.set`, namespace `ns.useDrafts()`, or `secret:${id}` key.
   assert.ok(checkSecretBody(astOfText(`
     import { usePersistentState as useKeep } from './draft-state.ts'
     import { useSensitiveWipe } from './sensitive-wipe.ts'
@@ -667,4 +710,23 @@ test('negative self-tests: every adversarial bypass is caught by its real AST ru
       return null
     }
   `)).length >= 2)
+  assert.ok(checkSecretBody(astOfText(`
+    import * as ds from './draft-state.ts'
+    import { useSensitiveWipe } from './sensitive-wipe.ts'
+    export function SecretBody() {
+      const d = ds.useDrafts()
+      useSensitiveWipe(() => {})
+      return null
+    }
+  `)).some(e => e.includes('.useDrafts')))
+
+  // 12. Second-order red-team bypasses: Windows paths, inline/split-padding shell,
+  // ListHeaderComponent wrapped expression, and @list Pressable subtree.
+  assert.ok(checkNoStrayDockComponents([{ path: 'screens\\chat\\dock.tsx', source: astOfText('export const x = 1') }]).some(e => e.includes('forbidden file name')))
+  assert.ok(checkPrivateCardShells(astOfText('const C = () => <View style={{ borderRadius: 16, borderWidth: 1, padding: 14 }} />')).some(e => e.includes('structural card shell')))
+  assert.ok(checkPrivateCardShells(astOfText('const styles = StyleSheet.create({ box: { borderRadius: 16, borderWidth: 1, paddingTop: 10, paddingHorizontal: 12 } })')).some(e => e.includes('structural card shell')))
+  assert.ok(checkListHeader(astOfText('const x = () => <FlatList ListHeaderComponent={<View>{streamHeader}</View>} />')).some(e => e.includes('{streamHeader}')))
+  assert.ok(checkChatZones(astOfText(`export function C() { return (
+    <KeyboardAvoidingView><View style={styles.list}><FlatList /><Pressable><PendingWidget /></Pressable></View><Composer /></KeyboardAvoidingView>
+  ) }`)).some(e => e.includes('PendingWidget')))
 })
