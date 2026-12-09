@@ -278,7 +278,9 @@ test('useIslandExit keeps the closing panel in the same .bt-island-slot without 
     assert.equal(openTree.props['data-closing'], undefined)
     openTree.props.ref(fakeNode)
     assert.equal(fakeNode.inert, false)
-    // Re-render while open so useLayoutEffect observes slotRef.current.offsetWidth
+    // Re-open cycle lets useLayoutEffect observe slotRef.current.offsetWidth after ref attachment
+    render(Harness, { open: false, panel: null })
+    for (const cb of [...timers.values()]) cb()
     render(Harness, { open: true, panel: h('div', { className: 'bt-island-panel' }, 'Live') })
 
     // 2. Close keeps the EXACT same .bt-island-slot wrapper type with data-closing, frozen width, + inert=true
@@ -293,11 +295,11 @@ test('useIslandExit keeps the closing panel in the same .bt-island-slot without 
     assert.equal(fakeNode.inert, true)
     assert.equal(timers.size, 1)
 
-    // 3. CSS hides non-last closing slots so multi-pod switching never overlaps lower pods, and reverses smoothly via transition
+    // 3. CSS defines --bt-slot-w, hides non-last closing slots, and reverses smoothly via transition
+    assert.match(ui.ISLAND_CSS, /:where\(\.bt-island-slot\)\{--bt-slot-w:100%;[^}]*transition:opacity \.2s ease-out,translate \.2s ease-out/)
     assert.match(ui.ISLAND_CSS, /:where\(\.bt-island-slot\[data-closing\]:not\(:last-child\)\)\{display:none\}/)
-    assert.match(ui.ISLAND_CSS, /:where\(\.bt-island-slot\)\{[^}]*transition:opacity \.2s ease-out,translate \.2s ease-out/)
 
-    // 3. Re-opening mid-close cancels the exit timer and clears inert & data-closing
+    // 4. Re-opening mid-close cancels the exit timer and clears inert & data-closing
     const reopenTree = render(Harness, { open: true, panel: h('div', { className: 'bt-island-panel' }, 'Live2') })
     assert.equal(reopenTree.props.className, 'bt-island-slot')
     assert.equal(reopenTree.props['data-closing'], undefined)
@@ -305,14 +307,14 @@ test('useIslandExit keeps the closing panel in the same .bt-island-slot without 
     assert.equal(fakeNode.inert, false)
     assert.equal(timers.size, 0)
 
-    // 4. Close again and let the exit timer settle -> unmounts cleanly
+    // 5. Close again and let the exit timer settle -> unmounts cleanly
     render(Harness, { open: false, panel: null })
     assert.equal(timers.size, 1)
     for (const cb of [...timers.values()]) cb()
     const settledTree = render(Harness, { open: false, panel: null })
     assert.equal(settledTree, null)
 
-    // 5. Opening with null panel clears stale lastPanel so a subsequent close does not flash old content
+    // 6. Opening with null panel clears stale lastPanel so a subsequent close does not flash old content
     render(Harness, { open: true, panel: h('div', null, 'Old') })
     render(Harness, { open: true, panel: null })
     const afterNullClose = render(Harness, { open: false, panel: null })

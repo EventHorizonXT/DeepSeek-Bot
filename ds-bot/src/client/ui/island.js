@@ -49,10 +49,12 @@ export function useIslandExit(open, panel) {
   const canAnimate = canAnimateExit()
   const closingNow = !open && prevOpenRef.current && lastPanelRef.current !== null && canAnimate
   useLayoutEffect(() => {
-    if (open && slotRef.current && slotRef.current.offsetWidth > 0) {
-      widthRef.current = slotRef.current.offsetWidth
+    if (!open || !slotRef.current) return
+    const width = slotRef.current.offsetWidth
+    if (width > 0 && (!exiting || width > widthRef.current)) {
+      widthRef.current = width
     }
-  })
+  }, [open])
   useEffect(() => {
     const wasOpen = prevOpenRef.current
     prevOpenRef.current = open
@@ -278,10 +280,10 @@ export const ISLAND_CSS = `
 :where(.bt-island-pod-meta){flex:none;font-size:12px;line-height:16px;color:var(--bt-ink-3);white-space:nowrap}
 :where(.bt-island-pod-count){flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--bt-hover);color:var(--bt-ink-2);font-size:11px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums}
 :where(.bt-island-panel){display:flex;flex-direction:column;border-top:.5px solid var(--bt-line);animation:bt-veil-in .22s ease-out backwards}
-:where(.bt-island-slot){display:flex;flex-direction:column;min-width:0;opacity:1;translate:none;transition:opacity .2s ease-out,translate .2s ease-out}
+:where(.bt-island-slot){--bt-slot-w:100%;display:flex;flex-direction:column;min-width:0;opacity:1;translate:none;transition:opacity .2s ease-out,translate .2s ease-out}
 :where(.bt-island-slot[data-closing]){position:relative;z-index:0;flex:none;height:0;overflow:visible;pointer-events:none;opacity:0;translate:0 -4px}
 :where(.bt-island-slot[data-closing]:not(:last-child)){display:none}
-:where(.bt-island-slot[data-closing])>*{position:absolute;left:0;top:0;width:var(--bt-slot-w,100%)}
+:where(.bt-island-slot[data-closing])>*{position:absolute;left:0;top:0;width:var(--bt-slot-w)}
 :where(.bt-island-panel-body){display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;max-height:min(60vh,520px);overflow:auto}
 :where(.bt-island-panel-foot){display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:6px 12px;border-top:.5px solid var(--bt-line);box-sizing:border-box}
 :where(.bt-island-pager){display:inline-flex;align-items:center;gap:4px;flex:none}
