@@ -19,7 +19,6 @@ import { SecretCard } from './secret-card.js'
 import { ConnectorCard, MailSendCard } from './connectors.js'
 import { PendingHandoff } from './handoff-card.js'
 import { PendingComputerHandoff } from './computer.js'
-import { WorkPauseCard } from './work-pause-card.js'
 import { ProposalCard } from './learning-card.js'
 import { sendsOnEnter } from './enter-key.js'
 import { currentPart, previewOf } from './text.js'
@@ -34,10 +33,10 @@ const useNothing = () => undefined
 const noop = () => {}
 const DEFAULT_OUTCOME = Object.freeze({ tone: 'ok', label: 'Handled' })
 // Kinds whose card either holds sensitive inputs (secret: masked values / plaintext op://)
-// or self-collapses to empty/hidden as soon as answered (question, view, handoff, paused).
+// or self-collapses to empty/hidden as soon as answered (question, view, handoff).
 // Unmounting them on lock while holding the measured body height protects secret inputs
 // and avoids leaving a blank padded frame during the settle beat.
-const SCRUB_ON_LOCK = new Set(['secret', 'question', 'view', 'handoff', 'paused'])
+const SCRUB_ON_LOCK = new Set(['secret', 'question', 'view', 'handoff'])
 
 function outcomeOf(kind, choice) {
   if (kind === 'approval') {
@@ -92,7 +91,6 @@ function resolvePayload(item, bot, roster, hooks) {
       const hold = hooks.browserHolds[item.botId]
       return hold && hold.callId !== undefined && String(hold.callId) === String(item.ref) ? hold : null
     }
-    case 'paused': return hooks.paused.find(entry => entry.id === item.ref) ?? null
     case 'room-paused':
     case 'blocked': return true
     case 'learning': return (roster.learning?.[item.botId] ?? NONE).find(entry => entry.id === item.ref) ?? null
@@ -206,8 +204,6 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
         return h(PendingComputerHandoff, { sessionId: item.sessionId ?? currentPart(bot), bot, hold: payload, actions: guardedActions, inline: true })
       }
       return h(PendingHandoff, { sessionId: item.sessionId ?? currentPart(bot), bot, hold: payload, hooks: hooks.browser, actions: guardedActions, inline: true })
-    case 'paused':
-      return payload ? h(WorkPauseCard, { work: payload, roster, actions, inline: true }) : openFallback()
     case 'room-paused':
       return compact('Continue', () => void run(() => actions.resumeRoomPause(item.roomId)), { disabled: busy, dotTone: 'warn' })
     // The chat's own failure card holds every fix (a key, a sign-in, another model).
@@ -502,11 +498,10 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
   const { gone, generationOf } = useLeaving(items, { onSettled, onRestored, onRemoved })
   activeGoneRef.current = new Set(gone.keys())
   const approvals = (useWork ?? useNothing)(work => work?.approvals) ?? NONE
-  const paused = (useWork ?? useNothing)(work => work?.paused) ?? NONE
   const asks = (useComputer ?? useNothing)(computer => computer?.asks) ?? {}
   const computerHolds = (useComputer ?? useNothing)(computer => computer?.holds) ?? {}
   const browserHolds = (useBrowserHolds ?? useNothing)(holds => holds) ?? {}
-  const hooks = { approvals, paused, asks, computerHolds, browserHolds, browser: { useBrowserTabs, useBrowserPages } }
+  const hooks = { approvals, asks, computerHolds, browserHolds, browser: { useBrowserTabs, useBrowserPages } }
 
   const visible = [...items, ...[...gone.values()].map(entry => entry.item)]
     .filter((item, index, all) => all.findIndex(other => other.id === item.id) === index)
