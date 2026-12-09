@@ -106,14 +106,81 @@ test('createProxyBridge throttles identical 502 warnings with exponential backof
     assert.equal(warnings.length, 6)
     assert.doesNotMatch(warnings[5], /suppressed/)
 
-    // After a long quiet period (>= 600s), backoff resets to the initial 60s window.
+    // After a long quiet period (>= 600s) even WITH prior suppressed warnings, backoff resets to 60s.
+    nowMs = 1_730_000
+    assert.match(await connectThroughBridge(bridge.port, auth, `127.0.0.1:${String(portA)}`), /^HTTP\/1\.1 502\b/)
+    assert.equal(warnings.length, 6, 'suppressed inside 300s window before long quiet gap')
     nowMs = 2_400_000
     assert.match(await connectThroughBridge(bridge.port, auth, `127.0.0.1:${String(portA)}`), /^HTTP\/1\.1 502\b/)
     assert.equal(warnings.length, 7)
+    assert.match(warnings[6], /\(suppressed 1 similar warnings\)$/)
     nowMs = 2_460_000
     assert.match(await connectThroughBridge(bridge.port, auth, `127.0.0.1:${String(portA)}`), /^HTTP\/1\.1 502\b/)
-    assert.equal(warnings.length, 8, 'long quiet period must reset backoff back to 60s')
+    assert.equal(warnings.length, 8, 'long quiet period must reset backoff back to 60s even when suppressed > 0')
+
+    // Backward clock jump (NTP correction) must fail open and reset backoff instead of suppressing.
+    nowMs = 2_000_000
+    assert.match(await connectThroughBridge(bridge.port, auth, `127.0.0.1:${String(portA)}`), /^HTTP\/1\.1 502\b/)
+    assert.equal(warnings.length, 9, 'backward clock jump must not suppress warnings')
+
+    // Non-finite now() fails open without poisoning subsequent finite throttling.
+    nowMs = Number.POSITIVE_INFINITY
+    assert.match(await connectThroughBridge(bridge.port, auth, `127.0.0.1:${String(portA)}`), /^HTTP\/1\.1 502\b/)
+    assert.equal(warnings.length, 10)
+    nowMs = 2_010_000
+    assert.match(await connectThroughBridge(bridge.port, auth, `127.0.0.1:${String(portA)}`), /^HTTP\/1\.1 502\b/)
+    assert.equal(warnings.length, 10, 'finite window after non-finite now() must remain intact')
   } finally {
     await bridge.close()
+  }
+})
+
+test('createProxyBridge supports badGatewayLogWindowMs <= 0 (unthrottled) and > 300s without shrinking', async () => {
+  const closedPort = await getClosedPort()
+
+  // 1. windowMs = 0 disables throttling.
+  const rawWarnings = []
+  const rawBridge = await createProxyBridge({
+    getPrefs: () => ({ mode: 'direct', url: '', bypass: '' }),
+    allowLoopbackTargets: true,
+    badGatewayLogWindowMs: 0,
+    log: { warn: msg => rawWarnings.push(String(msg)) },
+  })
+  const rawUrl = new URL(rawBridge.proxyUrl)
+  const rawAuth = `Basic ${Buffer.from(`${rawUrl.username}:${rawUrl.password}`).toString('base64')}`
+  try {
+    for (let i = 0; i < 3; i += 1) {
+      assert.match(await connectThroughBridge(rawBridge.port, rawAuth, `127.0.0.1:${String(closedPort)}`), /^HTTP\/1\.1 502\b/)
+    }
+    assert.equal(rawWarnings.length, 3)
+  } finally {
+    await rawBridge.close()
+  }
+
+  // 2. windowMs = 600_000 (> default 300_000 max) stays at 600_000 instead of shrinking to 300_000.
+  let nowMs = 1_000_000
+  const longWarnings = []
+  const longBridge = await createProxyBridge({
+    getPrefs: () => ({ mode: 'direct', url: '', bypass: '' }),
+    allowLoopbackTargets: true,
+    badGatewayLogWindowMs: 600_000,
+    now: () => nowMs,
+    log: { warn: msg => longWarnings.push(String(msg)) },
+  })
+  const longUrl = new URL(longBridge.proxyUrl)
+  const longAuth = `Basic ${Buffer.from(`${longUrl.username}:${longUrl.password}`).toString('base64')}`
+  try {
+    await connectThroughBridge(longBridge.port, longAuth, `127.0.0.1:${String(closedPort)}`)
+    nowMs += 10_000
+    await connectThroughBridge(longBridge.port, longAuth, `127.0.0.1:${String(closedPort)}`)
+    nowMs = 1_600_000
+    await connectThroughBridge(longBridge.port, longAuth, `127.0.0.1:${String(closedPort)}`)
+    assert.equal(longWarnings.length, 2)
+    // At +400s (>300s default max, <600s configured window), must still be suppressed.
+    nowMs = 2_000_000
+    await connectThroughBridge(longBridge.port, longAuth, `127.0.0.1:${String(closedPort)}`)
+    assert.equal(longWarnings.length, 2, 'configured window > 300s must never shrink to 300s')
+  } finally {
+    await longBridge.close()
   }
 })

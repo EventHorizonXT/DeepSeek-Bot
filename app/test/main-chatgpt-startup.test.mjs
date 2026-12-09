@@ -38,9 +38,12 @@ test('startup chatgpt:status is deferred past engine and team loading until wind
 
   // Simulate ds-bot/src/host/chatgpt.js sending chatgpt:status mid-boot before Host ready.
   hostState.emitFromHost({ type: 'ds-bot:chatgpt', id: 'boot-status-1', method: 'chatgpt:status' })
+  // Unknown methods must be ignored without opening the startup gate or touching safeStorage.
+  hostState.emitFromHost({ type: 'ds-bot:chatgpt', id: 'bogus-0', method: 'chatgpt:unknown-method' })
   await new Promise(resolve => setTimeout(resolve, 30))
   assert.deepEqual(state.safeStorageCalls, [], 'safeStorage must not be called while Host is still booting')
   assert.equal(hostState.sent.some(m => m?.id === 'boot-status-1'), false, 'chatgpt:status must wait while engine boots')
+  assert.equal(hostState.sent.some(m => m?.id === 'bogus-0'), false, 'unknown methods must be ignored')
 
   // Release Host boot -> engine is ready and team window begins loading.
   hostState.release()

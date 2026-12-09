@@ -18,7 +18,7 @@ import { join } from 'node:path'
 import { GONE, REVIEW_MEMORY_MAX, ROUTED, TEAM_SHARED, bodySize, cleanDay, cleanEntry, cleanTopic, entryId, isPinned, parseReview, reviewEntries } from './memory-entries.js'
 import { REVIEW_CHANGES_MAX, reviewRequest, reviewSystem, writtenIn } from './memory-copy.js'
 import { speakerOf } from '../shared/mentions.js'
-import { HANDOFF_ACK } from './constants.js'
+import { HANDOFF_ACK, HISTORY_PAGE } from './constants.js'
 import { INPUT_CONTENT_BLOCKED, normalizeFailureCode } from './overload.js'
 import { fenceQuotedText, inlineUntrusted } from '../shared/quoted-text-fence.js'
 
@@ -32,10 +32,11 @@ const REVIEW_RETRY_BACKOFF_MS = [30_000, 120_000, 600_000]
 const REVIEW_RETRY_MAX = 3
 const REVIEW_READ_MS = 15_000
 // Bounding backward scans prevents giant tool-heavy or relay-only Sessions from
-// timing out on REVIEW_READ_MS and looping forever, while still covering deep backlogs
-// (50 pages * 200 events = 10,000 events).
+// timing out on REVIEW_READ_MS and looping forever. Incremental scans advance in
+// forward windows of at most REVIEW_SCAN_PAGES_MAX pages (20 * 200 = 4,000 events)
+// so deep backlogs are still reviewed without dropping unread owner messages.
 const REVIEW_FIRST_SCAN_PAGES = 15
-const REVIEW_SCAN_PAGES_MAX = 50
+const REVIEW_SCAN_PAGES_MAX = 20
 const REVIEW_FIRST_LINES = 6
 const REVIEW_CONTEXT_LINES = 4
 const REVIEW_TEXT_MAX = 16_000
@@ -67,9 +68,8 @@ export function installReview(rt, memory) {
   const readTimeoutMs = positiveInt(config.memoryReviewReadTimeoutMs, REVIEW_READ_MS)
   const maxScanPages = positiveInt(config.memoryReviewMaxPages, REVIEW_SCAN_PAGES_MAX)
   const firstScanPages = Math.min(maxScanPages, positiveInt(config.memoryReviewFirstScanPages, REVIEW_FIRST_SCAN_PAGES))
-  const defaultCatchupPacing = config.memoryReviewCatchupDelayMs === undefined
-  const catchupSpacingMs = nonNegativeMs(config.memoryReviewCatchupSpacingMs, defaultCatchupPacing ? REVIEW_CATCHUP_SPACING_MS : 0)
-  const catchupProbePauseMs = nonNegativeMs(config.memoryReviewCatchupProbePauseMs, defaultCatchupPacing ? REVIEW_CATCHUP_PROBE_PAUSE_MS : 0)
+  const catchupSpacingMs = nonNegativeMs(config.memoryReviewCatchupSpacingMs, REVIEW_CATCHUP_SPACING_MS)
+  const catchupProbePauseMs = nonNegativeMs(config.memoryReviewCatchupProbePauseMs, REVIEW_CATCHUP_PROBE_PAUSE_MS)
   const sleepTimer = (ms, signal) => {
     if (ms <= 0 || signal?.aborted) return Promise.resolve()
     return new Promise((resolve) => {
@@ -178,7 +178,7 @@ export function installReview(rt, memory) {
   // reading it needs the raw events. The shaping — answers folded behind the
   // message they answer, bot-to-bot relays and scheduled reminders as bot lines,
   // question-card answers as user lines — is the same.
-  async function* transcriptLines(sessionId, signal, maxPages = maxScanPages, scan = {}) {
+  async function* transcriptLines(sessionId, signal, maxPages = maxScanPages, scan = {}, maxSeq) {
     let answers = []
     let pendingTail = []
     let pendingUsers = []
@@ -187,12 +187,12 @@ export function installReview(rt, memory) {
     // assistant replies AND any follow-up `who: 'bot'` relay/task-report turns and
     // summaries that ran before the next user turn. If ANY prompt in the cluster came
     // from an external channel (including interleaved `user(external) -> user(owner)`
-    // or `user(external) -> assistant -> bot-relay -> final-assistant`), tag every
-    // reply and relay in that turn external so attacker-induced output stays out of
-    // the transcript while verified owner messages are preserved.
-    function* flushCluster() {
+    // or `user(external) -> assistant -> bot-relay -> final-assistant`), or if a bounded
+    // scan truncated before proving no older external prompt opened the same cluster,
+    // tag every reply and relay in that turn external while keeping verified owner lines.
+    function* flushCluster(forceExternal = false) {
       if (pendingUsers.length === 0) return
-      const tainted = pendingUsers.some(item => item.trust === 'external')
+      const tainted = forceExternal || pendingUsers.some(item => item.trust === 'external')
       const keep = pendingUsers[0].keepAnswers
       if (pendingTail.length > 0) {
         yield* (tainted ? markExternal(pendingTail) : pendingTail)
@@ -207,8 +207,11 @@ export function installReview(rt, memory) {
       pendingTail = []
       pendingUsers = []
     }
-    for await (const event of rt.eventsBackwards(sessionId, signal, maxPages, scan)) {
-      if (scan.newestSeq === undefined && Number.isInteger(event?.seq)) scan.newestSeq = event.seq
+    for await (const event of rt.eventsBackwards(sessionId, signal, maxPages, scan, maxSeq)) {
+      if (Number.isInteger(event?.seq)) {
+        if (scan.newestSeq === undefined || event.seq > scan.newestSeq) scan.newestSeq = event.seq
+        if (scan.oldestSeq === undefined || event.seq < scan.oldestSeq) scan.oldestSeq = event.seq
+      }
       if (event.type === 'turn/end' && event.data?.reason?.kind === 'error'
         && normalizeFailureCode(event.data.reason.error ?? event.data.reason.failure) === INPUT_CONTENT_BLOCKED) {
         yield BLOCKED_TRANSCRIPT
@@ -246,11 +249,11 @@ export function installReview(rt, memory) {
       yield* kept
       if (entry.text !== '') yield { text: entry.who === 'user' ? `User: ${entry.text}` : entry.text, time: event.time, seq: event.seq, who: entry.who, trust }
     }
-    if (pendingUsers.length > 0) yield* flushCluster()
-    // When a bounded scan stops before seeing what initiated trailing bot relays,
-    // fail closed on trust so untrusted relays cannot enter an LLM review prompt
-    // while still exposing their newest seq so the cursor can advance past them.
+    // When a bounded scan stops before seeing what initiated an open cluster, trailing
+    // bot relays, or an assistant answer, fail closed on trust so untrusted content
+    // cannot enter an LLM review prompt while still exposing newest seq for cursor advance.
     const truncated = scan.capped === true && scan.complete !== true
+    if (pendingUsers.length > 0) yield* flushCluster(truncated)
     if (pendingTail.length > 0) yield* (truncated ? markExternal(pendingTail) : pendingTail)
     if (answers.length > 0 && truncated) {
       for (const item of answers) {
@@ -260,41 +263,80 @@ export function installReview(rt, memory) {
   }
 
   // What is new in a Bot's own chat, read newest first from the Session.
-  async function chatBatch(sessionId, bot, since, { taskId, signal } = {}) {
-    const fresh = []
-    const earlier = []
-    let through
-    let size = 0
-    let more = false
-    const scan = {}
+  async function chatBatch(sessionId, bot, since, { taskId, signal, headSeq } = {}) {
     const pageLimit = since === undefined ? firstScanPages : maxScanPages
+    const windowPages = pageLimit > 1 ? pageLimit - 1 : 1
+    const windowMax = since === undefined ? undefined : since + windowPages * HISTORY_PAGE
     const timeoutSignal = AbortSignal.timeout(readTimeoutMs)
     const readSignal = signal !== undefined ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal
-    for await (const line of transcriptLines(sessionId, readSignal, pageLimit, scan)) {
-      // A provider can reject any part of the input, not just its latest line.
-      if (line === BLOCKED_TRANSCRIPT) return
-      through ??= line.seq
-      // Lines that only masquerade as the user never enter the transcript at all:
-      // an injected instruction cannot be laundered through the review into a
-      // permanent entry when it is not there to be read. The review's cursor
-      // still passes them, so ignoring them is final, not a recurring cost.
-      if (line.trust === 'external') continue
-      // A first review reads back at least to the user's latest line.
-      if (since === undefined ? fresh.length < REVIEW_FIRST_LINES || !fresh.some(seen => seen.who === 'user') : line.seq > since) {
-        const text = reviewLine(line.who, line.text, bot)
-        fresh.push({ ...line, text, formatted: true })
-        size += text.length
-        // Retain an oldest-first batch, not the entire backlog. Newer lines stay
-        // ahead of the saved cursor and are read on the next pass.
-        while (fresh.length > 1 && size > REVIEW_TEXT_MAX * 2) {
-          size -= fresh.shift().text.length
-          more = true
+    const collectWindow = async (maxSeq) => {
+      const fresh = []
+      const earlier = []
+      let through
+      let size = 0
+      let more = false
+      const scan = {}
+      for await (const line of transcriptLines(sessionId, readSignal, pageLimit, scan, maxSeq)) {
+        // A provider can reject any part of the input, not just its latest line.
+        if (line === BLOCKED_TRANSCRIPT) return { blocked: true }
+        through ??= line.seq
+        // Lines that only masquerade as the user never enter the transcript at all:
+        // an injected instruction cannot be laundered through the review into a
+        // permanent entry when it is not there to be read. The review's cursor
+        // still passes them, so ignoring them is final, not a recurring cost.
+        if (line.trust === 'external') continue
+        // A first review reads back at least to the user's latest line.
+        if (since === undefined ? fresh.length < REVIEW_FIRST_LINES || !fresh.some(seen => seen.who === 'user') : line.seq > since) {
+          const text = reviewLine(line.who, line.text, bot)
+          fresh.push({ ...line, text, formatted: true })
+          size += text.length
+          // Retain an oldest-first batch, not the entire backlog. Newer lines stay
+          // ahead of the saved cursor and are read on the next pass.
+          while (fresh.length > 1 && size > REVIEW_TEXT_MAX * 2) {
+            size -= fresh.shift().text.length
+            more = true
+          }
         }
+        else if (earlier.push(line) >= REVIEW_CONTEXT_LINES) break
       }
-      else if (earlier.push(line) >= REVIEW_CONTEXT_LINES) break
+      return { blocked: false, fresh, earlier, through, more, scan }
     }
-    if (through === undefined && scan.capped === true && scan.complete !== true && scan.newestSeq !== undefined) {
-      through = scan.newestSeq
+
+    let result = await collectWindow(windowMax)
+    if (result.blocked) return
+    let usedWindow = windowMax !== undefined
+    // If a sessionController.page implementation ignores `throughSeq` on a huge backlog,
+    // the windowed scan filters out every returned page; fall back once to a bounded
+    // scan from the tip and warn explicitly if older events had to be skipped.
+    if (usedWindow && result.scan.capped === true && result.scan.complete !== true && result.scan.newestSeq === undefined) {
+      usedWindow = false
+      result = await collectWindow(undefined)
+      if (result.blocked) return
+    }
+    const { fresh, earlier, more, scan } = result
+    let { through } = result
+    let windowMore = false
+    const truncated = scan.capped === true && scan.complete !== true
+    if (usedWindow && windowMax !== undefined) {
+      const liveSeq = ctx.get?.('agents')?.get(sessionId)?.session?.seq ?? ctx.get?.('sessions')?.get(sessionId)?.seq
+      const validHead = typeof liveSeq === 'number'
+        ? liveSeq - 1
+        : (typeof headSeq === 'number' && (scan.newestSeq === undefined || headSeq >= scan.newestSeq) ? headSeq : undefined)
+      const hitBoundary = validHead !== undefined
+        ? validHead > windowMax
+        : scan.newestSeq === windowMax
+      if (hitBoundary) {
+        windowMore = true
+        const advanceTo = scan.newestSeq !== undefined && scan.newestSeq > since ? scan.newestSeq : windowMax
+        through = through === undefined ? advanceTo : Math.max(through, advanceTo)
+      } else if (truncated && scan.newestSeq !== undefined) {
+        through = through === undefined ? scan.newestSeq : Math.max(through, scan.newestSeq)
+      }
+    } else if (truncated && scan.newestSeq !== undefined) {
+      through = through === undefined ? scan.newestSeq : Math.max(through, scan.newestSeq)
+    }
+    if (since !== undefined && truncated && scan.oldestSeq !== undefined && scan.oldestSeq > since + 1) {
+      rt.warn('ds-bot: memory review of %s skipped events %d..%d beyond %d-page scan limit', bot.name, since + 1, scan.oldestSeq - 1, pageLimit)
     }
     const parts = rt.partsOfThread(bot.id, sessionId)
     const at = parts.findIndex(part => part.sessionId === sessionId)
@@ -303,6 +345,7 @@ export function installReview(rt, memory) {
     return {
       through,
       more,
+      windowMore,
       fresh: fresh.reverse(),
       earlier: earlier.reverse(),
       where: 'its own chat with the user',
@@ -645,7 +688,7 @@ export function installReview(rt, memory) {
     if (!canReview()) return
     const since = (await cursorsAsync())[seen.key]
     attempt.since = since
-    const batch = await chatBatch(seen.sessionId, bot, since, { taskId: seen.taskId, signal })
+    const batch = await chatBatch(seen.sessionId, bot, since, { taskId: seen.taskId, signal, headSeq: seen.headSeq })
     if (batch === undefined || !canReview() || reviewBusy(seen)) return
     await reviewBatch({
       key: seen.key, since, batch, attempt,
@@ -767,8 +810,9 @@ export function installReview(rt, memory) {
     // only passes lines the model has seen.
     const fresh = fitted(batch.fresh, keeper)
     const read = batch.fresh.slice(0, fresh.count)
-    const more = batch.more === true || fresh.count < batch.fresh.length
-    let through = more ? read.at(-1).seq : batch.through
+    const textMore = batch.more === true || fresh.count < batch.fresh.length
+    const more = textMore || batch.windowMore === true
+    let through = textMore ? read.at(-1).seq : batch.through
     let again = more
     let overflowPass = false
     // A first review fixes where it starts before the model call, so a failure
@@ -905,8 +949,16 @@ export function installReview(rt, memory) {
     reviewChain = reviewChain.then(async () => {
       queuedRuns.delete(seen.key)
       if (signal.aborted) return
-      const waited = reviewQueue.get(seen.key)
+      let waited = reviewQueue.get(seen.key)
       if (waited === undefined) return
+      if (waited.catchup === true && lastCatchupRan && catchupSpacingMs > 0) {
+        // Keep the entry in reviewQueue while pausing so memoryReviews() stays exact,
+        // concurrent group logs still merge, and a newly started turn preserves the snapshot.
+        await sleepTimer(Math.min(catchupSpacingMs, REVIEW_CATCHUP_GAP_MAX_MS), signal)
+        if (signal.aborted || !reviewOn()) return
+        waited = reviewQueue.get(seen.key)
+        if (waited === undefined) return
+      }
       // The busy check is re-run where the review actually starts, not only where
       // it was queued: a turn that began while the review waited in the chain must
       // not have its in-flight lines read and passed. The entry stays in the line,
@@ -928,18 +980,10 @@ export function installReview(rt, memory) {
       // end a model failure recorded, which the cooldown probes key on.
       const attempt = {}
       try {
-        if (waited.catchup === true && lastCatchupRan && catchupSpacingMs > 0) {
-          await sleepTimer(Math.min(catchupSpacingMs, REVIEW_CATCHUP_GAP_MAX_MS), signal)
-          if (signal.aborted || !reviewOn()) return
-          if (reviewBusy(waited)) {
-            if (waited.roomId !== undefined && !groupMembersActive(waited.roomId)) {
-              pollGroupUntilIdle?.(waited)
-            }
-            return
-          }
+        if (reviewOn() && rt.readOnly() === undefined) {
+          ranCatchup = waited.catchup === true
+          await (waited.roomId === undefined ? reviewChat(waited, signal, attempt) : reviewGroup(waited, signal, attempt))
         }
-        ranCatchup = waited.catchup === true
-        if (reviewOn() && rt.readOnly() === undefined) await (waited.roomId === undefined ? reviewChat(waited, signal, attempt) : reviewGroup(waited, signal, attempt))
       } catch (error) {
         if (signal.aborted || !reviewOn()) return
         rt.warn('ds-bot: memory review of %s failed: %s', waited?.key ?? seen.key, error?.message ?? error)
@@ -958,6 +1002,7 @@ export function installReview(rt, memory) {
     for (const key of reviewFailures.keys()) clearFailure(key)
     overflowed.clear()
     reviewQueue.clear()
+    lastCatchupRan = false
   }
 
   function memoryReviewChanged() {
@@ -1136,7 +1181,7 @@ export function installReview(rt, memory) {
           if (cursor !== undefined && seq - 1 <= cursor) continue
           if (signal.aborted || !reviewOn()) return
           if (reviewTimers.has(key) || reviewQueue.has(key) || queuedRuns.has(key)) continue
-          enqueueCatchup({ key, sessionId: sid, botId: bot.id })
+          enqueueCatchup({ key, sessionId: sid, botId: bot.id, headSeq: seq - 1 })
         }
       }
     }

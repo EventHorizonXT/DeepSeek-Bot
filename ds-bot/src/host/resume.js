@@ -14,7 +14,7 @@ export const RESUME_DELAY_MS = 3000
 const STARTUP_DELIVERY_CONCURRENCY = 3
 const STARTUP_EARLY_DISPATCH_CONCURRENCY = 2
 
-async function runBounded(items, concurrency, worker) {
+async function runBounded(items, concurrency, worker, onError) {
   if (items.length === 0) return
   const limit = Math.max(1, Math.min(items.length, Math.floor(Number(concurrency) || 1)))
   let next = 0
@@ -22,10 +22,14 @@ async function runBounded(items, concurrency, worker) {
     while (next < items.length) {
       const index = next
       next += 1
-      await worker(items[index], index)
+      try {
+        await worker(items[index], index)
+      } catch (error) {
+        onError?.(error, items[index], index)
+      }
     }
   })
-  await Promise.allSettled(runners)
+  await Promise.all(runners)
 }
 
 export const resumeText = record => [
@@ -1142,11 +1146,10 @@ export function install(rt) {
       const deliveryConcurrency = positiveConcurrency(rt.config?.startupDeliveryConcurrency, STARTUP_DELIVERY_CONCURRENCY)
       await runBounded(deliveryJobs, deliveryConcurrency, async ({ work, sessionId, query }) => {
         if (disposed || coordDb.isClosed() || rt.readOnly?.() !== undefined) return
-        try {
-          await reconcileInterruptedDelivery(work, sessionId, query)
-        } catch (error) {
-          rt.warn?.('ds-bot: reconciling interrupted delivery for %s failed: %s', work.workId, error?.message ?? error)
-        }
+        if (rt.hasActiveWorkClaim?.(work.workId, work.claimToken) === true) return
+        await reconcileInterruptedDelivery(work, sessionId, query)
+      }, (error, { work }) => {
+        rt.warn?.('ds-bot: reconciling interrupted delivery for %s failed: %s', work.workId, error?.message ?? error)
       })
       if (disposed || coordDb.isClosed() || rt.readOnly?.() !== undefined) return
       const foreground = await foregroundRecoveries(coordDb)

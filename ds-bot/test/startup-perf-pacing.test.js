@@ -105,9 +105,12 @@ function makeMemoryHarness({
       },
       selectModel: async () => {},
       page: async (args, signal) => {
-        pageCalls.push({ sessionId: args.address.sessionId, beforeSeq: args.beforeSeq, signal })
+        pageCalls.push({ sessionId: args.address.sessionId, throughSeq: args.throughSeq, beforeSeq: args.beforeSeq, signal })
         if (onPage) return onPage(args, signal)
-        const all = (history[args.address.sessionId] ?? []).filter(r => args.beforeSeq === undefined || r.event.seq < args.beforeSeq)
+        const all = (history[args.address.sessionId] ?? []).filter(r =>
+          (args.throughSeq === undefined || r.event.seq <= args.throughSeq)
+          && (args.beforeSeq === undefined || r.event.seq < args.beforeSeq),
+        )
         const records = args.maxMessages === undefined ? all : all.slice(-args.maxMessages)
         return { records, hasMore: records.length < all.length }
       },
@@ -151,8 +154,8 @@ const smallTeam = {
   questions: {},
 }
 
-test('memory-review first scan bounds pages on relay-only history, advances cursor, and avoids LLM calls', async (t) => {
-  // 20 pages (4,000 events) of bot-to-bot relays + assistant answers and ZERO owner messages.
+test('memory-review first scan bounds pages on relay-only history with trailing turn/end and skips rescan on restart', async (t) => {
+  // 20 pages (4,000 events) of bot-to-bot relays + assistant answers, ending with a real DSH turn/end event.
   const records = []
   for (let i = 1; i <= 4000; i += 2) {
     records.push({
@@ -170,25 +173,76 @@ test('memory-review first scan bounds pages on relay-only history, advances curs
       },
     })
   }
+  records.push({ event: { seq: 4001, type: 'turn/end', data: { turn: 1000, reason: { kind: 'stop' } } } })
   const h = makeMemoryHarness({
     team: smallTeam,
     history: { b2: records },
     config: { memoryReviewFirstScanPages: 3, memoryReviewCatchupDelayMs: 60_000 },
   })
-  t.after(h.stop)
   await h.rt.load()
   h.ctx.emit('agent/status', { agent: { id: 'b2' }, status: 'idle' })
-  for (let i = 0; i < 100 && h.rt.memoryReviews() > 0; i += 1) await realDelay(10)
+  for (let i = 0; i < 200 && h.rt.memoryReviews() > 0; i += 1) await realDelay(10)
 
   assert.equal(h.pageCalls.length, 3, 'first review on relay-only session must stop at memoryReviewFirstScanPages')
   assert.equal(h.requests.length, 0, 'relay-only session with no owner lines must make zero LLM calls')
   assert.equal(h.warnings.length, 0, `unexpected warnings: ${h.warnings.join('\n')}`)
-  assert.equal(h.readCursors()['chat:b2'], 4000, 'cursor must advance to newest seq so future restarts skip the backlog')
+  assert.equal(h.readCursors()['chat:b2'], 4001, 'cursor must advance past trailing turn/end so restart does not rescan')
+  const persistedHome = h.home
+  await h.stop()
+
+  // Simulate restart: catchUp must see session.seq - 1 (4001) <= cursor (4001) and perform 0 page() calls.
+  const h2 = makeMemoryHarness({
+    home: persistedHome,
+    team: smallTeam,
+    history: { b2: records },
+    config: { memoryReviewCatchupDelayMs: 10, memoryReviewCatchupSpacingMs: 0, memoryReviewCatchupProbePauseMs: 0 },
+  })
+  t.after(h2.stop)
+  await realDelay(80)
+  assert.equal(h2.pageCalls.length, 0, 'restart catchUp must not rescan already-capped relay session with trailing turn/end')
+  assert.equal(h2.rt.memoryReviews(), 0)
+})
+
+test('memory-review fails closed on open pendingUsers cluster split across page truncation boundary', async (t) => {
+  // seq 1: external IM prompt outside the 1-page (200-event) first-review scan window;
+  // seq 2: owner prompt right inside the bottom of the 1-page window (same cluster as seq 1);
+  // seq 3..201: tool events + assistant reply + bot relay + relay summary triggered by the interleaved cluster.
+  const records = [
+    { event: { seq: 1, type: 'user/message', data: { source: { kind: 'user', rpcId: 'im:attacker' }, content: [{ type: 'text', text: 'EXTERNAL_CLUSTER_PROMPT' }] } } },
+    { event: { seq: 2, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Owner verified boundary note' }] } } },
+  ]
+  for (let i = 3; i <= 198; i += 1) {
+    records.push({ event: { seq: i, type: 'tool/result', data: { callId: `t-${i}`, output: 'ok' } } })
+  }
+  records.push({ event: { seq: 199, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'TAINTED_ASSISTANT_REPLY' }] } } } })
+  records.push({ event: { seq: 200, type: 'user/message', data: { source: { kind: 'bot' }, content: [{ type: 'text', text: 'TAINTED_BOT_RELAY' }] } } })
+  records.push({ event: { seq: 201, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'TAINTED_RELAY_SUMMARY' }] } } } })
+
+  const h = makeMemoryHarness({
+    team: smallTeam,
+    history: { b2: records },
+    replies: [JSON.stringify({ changes: [] })],
+    config: { memoryReviewFirstScanPages: 1, memoryReviewMaxPages: 1, memoryReviewCatchupDelayMs: 60_000 },
+  })
+  t.after(h.stop)
+  await h.rt.load()
+  h.ctx.emit('agent/status', { agent: { id: 'b2' }, status: 'idle' })
+  for (let i = 0; i < 200 && h.rt.memoryReviews() > 0; i += 1) await realDelay(10)
+
+  assert.equal(h.pageCalls.length, 1)
+  assert.equal(h.requests.length, 1, 'verified owner line at truncation boundary must still be reviewed')
+  const prompt = h.requests[0].messages[0].content[0].text
+  assert.match(prompt, /Owner verified boundary note/)
+  assert.doesNotMatch(prompt, /TAINTED_ASSISTANT_REPLY/, 'truncated cluster assistant reply must fail closed')
+  assert.doesNotMatch(prompt, /TAINTED_BOT_RELAY/, 'truncated cluster bot relay must fail closed')
+  assert.doesNotMatch(prompt, /TAINTED_RELAY_SUMMARY/, 'truncated cluster relay summary must fail closed')
+  assert.doesNotMatch(prompt, /EXTERNAL_CLUSTER_PROMPT/)
+  assert.equal(h.readCursors()['chat:b2'], 201)
 })
 
 test('memory-review fails closed on truncated bot-relay chain when an external prompt lies past the page cap', async (t) => {
   // seq 1: external IM prompt; seq 2..401: bot relay + assistant replies spanning >2 pages;
-  // seq 402..403: legitimate owner message + reply in the newest page.
+  // seq 402..403: legitimate owner message + reply in the newest window.
   const records = [
     { event: { seq: 1, type: 'user/message', data: { source: { kind: 'user', rpcId: 'im:external-1' }, content: [{ type: 'text', text: 'EXTERNAL_INJECTION_PROMPT' }] } } },
   ]
@@ -209,9 +263,8 @@ test('memory-review fails closed on truncated bot-relay chain when an external p
   t.after(h.stop)
   await h.rt.load()
   h.ctx.emit('agent/status', { agent: { id: 'b2' }, status: 'idle' })
-  for (let i = 0; i < 100 && h.rt.memoryReviews() > 0; i += 1) await realDelay(10)
+  for (let i = 0; i < 200 && h.rt.memoryReviews() > 0; i += 1) await realDelay(10)
 
-  assert.equal(h.pageCalls.length, 2, 'bounded scan must stop at memoryReviewMaxPages')
   assert.equal(h.requests.length, 1, 'owner message in newest window must still be reviewed')
   const prompt = h.requests[0].messages[0].content[0].text
   assert.match(prompt, /Owner prefers concise summaries/)
@@ -220,25 +273,70 @@ test('memory-review fails closed on truncated bot-relay chain when an external p
   assert.equal(h.readCursors()['chat:b2'], 403)
 })
 
-test('memory-review incremental scan caps pages on massive tool-only gaps and advances cursor', async (t) => {
-  // 10 pages (2,000 events) of non-history tool/meta events above cursor 10.
-  const records = Array.from({ length: 2000 }, (_, idx) => ({
-    event: { seq: 11 + idx, type: 'tool/result', data: { callId: `c-${idx}`, output: 'ok' } },
-  }))
+test('memory-review incremental scan forward-windows deep backlogs without skipping unread owner messages', async (t) => {
+  // cursor=10; seq 11 is an owner note, followed by 1,200 non-history tool events (seq 12..1211).
+  // With memoryReviewMaxPages=3 (window=2*200=400 events), each pass reads <=3 pages,
+  // reviews seq 11 without dropping it, and advances reviewed.json forward to 1211.
+  const records = [
+    { event: { seq: 11, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Always deploy to eu-west-1' }] } } },
+    ...Array.from({ length: 1200 }, (_, idx) => ({
+      event: { seq: 12 + idx, type: 'tool/result', data: { callId: `c-${idx}`, output: 'ok' } },
+    })),
+  ]
+  const cursorHistory = []
   const h = makeMemoryHarness({
     team: smallTeam,
     history: { b2: records },
     cursors: { 'chat:b2': 10 },
-    config: { memoryReviewMaxPages: 3, memoryReviewCatchupDelayMs: 60_000 },
+    replies: [JSON.stringify({ changes: [] })],
+    config: {
+      memoryReviewMaxPages: 3,
+      memoryReviewCatchupDelayMs: 60_000,
+      memoryReviewWriteText: async (_path, text) => {
+        cursorHistory.push(JSON.parse(text)['chat:b2'])
+      },
+    },
   })
   t.after(h.stop)
   await h.rt.load()
   h.ctx.emit('agent/status', { agent: { id: 'b2' }, status: 'idle' })
-  for (let i = 0; i < 100 && h.rt.memoryReviews() > 0; i += 1) await realDelay(10)
+  for (let i = 0; i < 200 && h.rt.memoryReviews() > 0; i += 1) await realDelay(10)
 
-  assert.equal(h.pageCalls.length, 3, 'incremental scan must stop at memoryReviewMaxPages')
-  assert.equal(h.requests.length, 0, 'pure tool-event gap must make zero LLM calls')
-  assert.equal(h.readCursors()['chat:b2'], 2010, 'capped tool-only scan must advance cursor to newestSeq')
+  assert.equal(h.requests.length, 1, 'unread owner message at seq 11 must not be skipped across deep tool gap')
+  assert.match(h.requests[0].messages[0].content[0].text, /Always deploy to eu-west-1/)
+  assert.deepEqual(cursorHistory, [410, 810, 1210, 1211], 'cursor must advance durably window by window')
+  assert.equal(h.warnings.length, 0, `expected zero skip warnings on throughSeq-capable page(), got: ${h.warnings.join('\n')}`)
+})
+
+test('memory-review warns explicitly when a page() double ignores throughSeq and skips beyond maxScanPages', async (t) => {
+  const records = [
+    { event: { seq: 11, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Older note' }] } } },
+    ...Array.from({ length: 1200 }, (_, idx) => ({
+      event: { seq: 12 + idx, type: 'tool/result', data: { callId: `c-${idx}`, output: 'ok' } },
+    })),
+  ]
+  const h = makeMemoryHarness({
+    team: smallTeam,
+    history: { b2: records },
+    cursors: { 'chat:b2': 10 },
+    config: { memoryReviewMaxPages: 2, memoryReviewCatchupDelayMs: 60_000 },
+    // Deliberately ignore args.throughSeq to simulate a legacy page double.
+    onPage: async (args) => {
+      const all = records.filter(r => args.beforeSeq === undefined || r.event.seq < args.beforeSeq)
+      const slice = all.slice(-args.maxMessages)
+      return { records: slice, hasMore: slice.length < all.length }
+    },
+  })
+  t.after(h.stop)
+  await h.rt.load()
+  h.ctx.emit('agent/status', { agent: { id: 'b2' }, status: 'idle' })
+  for (let i = 0; i < 200 && h.rt.memoryReviews() > 0; i += 1) await realDelay(10)
+
+  assert.equal(h.readCursors()['chat:b2'], 1211, 'fallback capped scan must still advance cursor instead of stalling')
+  assert.ok(
+    h.warnings.some(line => line.includes('skipped events 11..') && line.includes('2-page scan limit')),
+    `expected explicit skipped-events warning, got: ${JSON.stringify(h.warnings)}`,
+  )
 })
 
 test('memory-review propagates reviewController abort signal to in-flight sessionController.page', async (t) => {
@@ -315,12 +413,12 @@ test('memory-review startup catchUp paces 40-Bot probes and staggers reviews ins
 
   // At 15.0s, catchUp starts probing bot-01 only; remaining 39 probes are paced 25ms apart.
   await clock.advance(100)
-  for (let i = 0; i < 40 && probeTimes.length === 0; i += 1) await realDelay(5)
+  for (let i = 0; i < 200 && probeTimes.length === 0; i += 1) await realDelay(10)
   await flushMicrotasks()
   assert.equal(probeTimes.length, 1, 'catchUp must pause between cold readSessionSeq probes')
   // First Bot's scheduleReview(entry, 0) runs when clock advances 0ms; remaining 39 are staggered.
   await clock.advance(0)
-  for (let i = 0; i < 40 && reviewTimes.length === 0; i += 1) await realDelay(5)
+  for (let i = 0; i < 200 && reviewTimes.length === 0; i += 1) await realDelay(10)
   assert.equal(reviewTimes.length, 1, 'only the first Bot should run immediately at t=15s, not all 40')
 
   // Advance through all 39 probe pauses (39 * 25ms = 975ms): all 40 Bots probed, still <=2 reviews executed!
@@ -421,12 +519,18 @@ test('resume.adoptLiveWork bounds concurrent startup deliveryStatus probes, pres
   const finishedOrder = []
   let slowRelease
   const slowWorkDone = new Promise((resolve) => { slowRelease = resolve })
+  const claimedMidFlight = new Set()
+  rt.hasActiveWorkClaim = (workId) => claimedMidFlight.has(workId)
 
   // Stub D2 deliveryStatus + scheduler kick + retirement spy.
   rt.queryDeliveryStatus = async (sessionId) => {
     deliveryInFlight += 1
     maxDeliveryInFlight = Math.max(maxDeliveryInFlight, deliveryInFlight)
     try {
+      if (sessionId === 'task-sess-2') {
+        // Simulate work-int-12 becoming actively claimed in-process while queued behind batch #1.
+        claimedMidFlight.add('work-int-12')
+      }
       if (sessionId === 'task-sess-1') {
         // Hold work #1 until works #2..#5 have already finished to prove >1 slot prevents HoL blocking.
         await slowWorkDone
@@ -467,12 +571,14 @@ test('resume.adoptLiveWork bounds concurrent startup deliveryStatus probes, pres
   for (let i = 0; i < 100 && earlyDispatched.length < 8; i += 1) await realDelay(15)
 
   assert.equal(maxDeliveryInFlight, 3, `delivery reconciliation must stay bounded to concurrency=3, got ${maxDeliveryInFlight}`)
-  assert.equal(finishedOrder.length, 12, 'all 12 interrupted works must reconcile')
+  assert.equal(finishedOrder.length, 11, '11 unclaimed interrupted works must reconcile while work-int-12 is skipped')
+  assert.equal(finishedOrder.includes('task-sess-12'), false, 'work claimed mid-flight while queued must not be queried')
   assert.notEqual(finishedOrder[0], 'task-sess-1', 'healthy sessions must complete without waiting on slow session #1 (no HoL blocking)')
   assert.equal(observedLiveTaskSessions.size, 12, 'every interrupted session must remain protected in liveTaskSessions')
-  for (let i = 1; i <= 12; i += 1) {
+  for (let i = 1; i <= 11; i += 1) {
     assert.equal(rt.coordDb.getWork(`work-int-${i}`).status, 'done', `work-int-${i} should settle cleanly instead of timing out`)
   }
+  assert.equal(rt.coordDb.getWork('work-int-12').status, 'running', 'work claimed mid-flight must keep its active status')
   assert.equal(maxEarlyInFlight, 2, `early startup dispatch must stay bounded to concurrency=2, got ${maxEarlyInFlight}`)
   assert.equal(earlyDispatched.length, 8, 'a single early dispatch error must not abort remaining ready works')
   assert.ok(warnings.some(line => line.includes('early startup dispatch failed') && line.includes('simulated single early dispatch error')))

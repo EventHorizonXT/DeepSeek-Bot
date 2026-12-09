@@ -9,7 +9,7 @@ import './install-socket-tos-guard.mjs'
 import { app, BrowserWindow, clipboard, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, safeStorage, screen, session, shell as electronShell, systemPreferences, Tray, WebContentsView } from 'electron'
 import { createChatGPTSignIn } from './chatgpt-signin.mjs'
 import { createChatGPTRelay } from './chatgpt-relay.mjs'
-import { createChatGPTBridge } from './chatgpt-bridge.mjs'
+import { CHATGPT_METHODS, createChatGPTBridge } from './chatgpt-bridge.mjs'
 import { createProxyBridge } from './proxy-bridge.mjs'
 import { readEnvProxyConfig, readProxyPrefs, stripBrackets, toChromiumProxyConfig, writeProxyPrefs } from './proxy-prefs.mjs'
 import { createWebFetchBridge } from './web-fetch.mjs'
@@ -154,7 +154,7 @@ let host
 let chatgpt
 const CHATGPT_STARTUP_DEFER_MS = 15_000
 const chatgptStartupDeferMs = () => {
-  const raw = process.env.DS_BOT_CHATGPT_DEFER_MS
+  const raw = process.env.DS_BOT_CHATGPT_DEFER_MS?.trim()
   if (raw === undefined || raw === '') return CHATGPT_STARTUP_DEFER_MS
   const parsed = Number(raw)
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : CHATGPT_STARTUP_DEFER_MS
@@ -497,6 +497,7 @@ function createChatGPTGate(child) {
     fallbackTimer = undefined
     revealTimer = undefined
   }
+  const send = response => { if (!cancelled) child.send(response) }
   const release = () => {
     if (cancelled || open) return
     open = true
@@ -504,14 +505,14 @@ function createChatGPTGate(child) {
     const queued = pending.splice(0)
     if (queued.length === 0) return
     const bridge = ensureChatGPT()
-    for (const message of queued) bridge.handle(message, response => child.send(response))
+    for (const message of queued) bridge.handle(message, send)
   }
   return {
     handle(message) {
-      if (cancelled || typeof message?.id !== 'string') return
+      if (cancelled || typeof message?.id !== 'string' || !CHATGPT_METHODS.has(message.method)) return
       if (open || message.method !== 'chatgpt:status' || pending.length >= 32) {
         if (!open) release()
-        ensureChatGPT().handle(message, response => child.send(response))
+        ensureChatGPT().handle(message, send)
         return
       }
       // Defer background startup `chatgpt:status` past engine boot and splash handoff so
@@ -544,6 +545,7 @@ function createChatGPTGate(child) {
 
 function stopHost() {
   stopping = true
+  chatgptGates.get(host)?.cancel()
   hostStop ??= (host?.stop() ?? Promise.resolve()).catch((error) => { console.error(error) }).finally(() => { stopped = true })
   return hostStop
 }

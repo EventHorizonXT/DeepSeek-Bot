@@ -1,9 +1,7 @@
-// Startup ChatGPT deferral fallback & urgent bypass:
-// 1. If the team window does not reveal within DS_BOT_CHATGPT_DEFER_MS after engine
-//    ready, deferred `chatgpt:status` flushes via the bounded fallback timer so background
-//    routes are never starved.
-// 2. Non-`chatgpt:status` requests (e.g. user-initiated cancel/sign-in) bypass deferral
-//    immediately without waiting for reveal.
+// Startup ChatGPT deferral fallback: if the team window does not reveal within
+// DS_BOT_CHATGPT_DEFER_MS after engine ready, deferred `chatgpt:status` flushes via
+// the bounded fallback timer so background routes are never starved.
+// (Urgent non-status bypass is covered by main-chatgpt-urgent-bypass.test.mjs.)
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'

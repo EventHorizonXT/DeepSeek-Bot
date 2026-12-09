@@ -663,6 +663,7 @@ export async function createProxyBridge({
   const effectiveBadGatewayWindowMs = Number.isFinite(badGatewayLogWindowMs) && badGatewayLogWindowMs > 0
     ? badGatewayLogWindowMs
     : 0
+  const maxBadGatewayWindowMs = Math.max(MAX_BAD_GATEWAY_LOG_WINDOW_MS, effectiveBadGatewayWindowMs)
   const badGatewayLogState = new Map()
 
   const warnBadGateway = (method, host, port, error) => {
@@ -675,19 +676,24 @@ export async function createProxyBridge({
       return
     }
     const currentTime = now()
+    if (!Number.isFinite(currentTime)) {
+      log?.warn?.(`DS Bot: proxy bridge 502 for ${summary}`)
+      return
+    }
     const entry = badGatewayLogState.get(summary)
-    if (entry !== undefined && currentTime - entry.lastLoggedAt < entry.windowMs) {
+    const elapsed = entry === undefined ? Infinity : currentTime - entry.lastLoggedAt
+    if (entry !== undefined && elapsed >= 0 && elapsed < entry.windowMs) {
       entry.suppressed += 1
+      badGatewayLogState.delete(summary)
+      badGatewayLogState.set(summary, entry)
       return
     }
     const suppressed = entry ? entry.suppressed : 0
     let nextWindowMs = effectiveBadGatewayWindowMs
-    if (entry !== undefined) {
-      if (suppressed > 0) {
-        nextWindowMs = Math.min(entry.windowMs * 2, MAX_BAD_GATEWAY_LOG_WINDOW_MS)
-      } else if (currentTime - entry.lastLoggedAt < MAX_BAD_GATEWAY_LOG_WINDOW_MS * 2) {
-        nextWindowMs = entry.windowMs
-      }
+    if (entry !== undefined && elapsed >= 0 && elapsed < maxBadGatewayWindowMs * 2) {
+      nextWindowMs = suppressed > 0
+        ? Math.min(entry.windowMs * 2, maxBadGatewayWindowMs)
+        : entry.windowMs
     }
     badGatewayLogState.delete(summary)
     if (badGatewayLogState.size >= MAX_BAD_GATEWAY_LOG_KEYS) {

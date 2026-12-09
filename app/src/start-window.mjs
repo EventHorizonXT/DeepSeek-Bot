@@ -1096,7 +1096,11 @@ export class StartWindow {
     note(`cross-fade at ready + ${String(Date.now() - this.#readyAt)} ms`)
     const began = Date.now()
     const step = () => {
-      if (!this.#open() || main.isDestroyed()) return
+      if (!this.#open()) {
+        if (!main.isDestroyed()) this.#o.onRevealed?.()
+        return
+      }
+      if (main.isDestroyed()) return
       const time = this.#o.effects === 'off' ? 1 : Math.min(1, (Date.now() - began) / CROSSFADE.duration)
       const eased = time * time * (3 - 2 * time)
       main.setOpacity(eased)
