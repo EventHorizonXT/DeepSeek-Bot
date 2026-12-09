@@ -4,7 +4,7 @@
 // sign-in it started; anything that needs a form or a choice opens the app's own
 // view, which reuses the rows in connectors.js. Connected apps and the mailbox
 // accounts have their own view.
-import { createElement as h, useEffect, useRef, useState } from 'react'
+import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ConnectorMark, ConnectorRow, MailAccount, MailCatalogRow, MailPending, MailRules, AddMenu, openSignIn, SignInPanel } from './connectors.js'
 import { useMorph } from './motion.js'
 import { reserveWindow } from './open-window.js'
@@ -114,8 +114,8 @@ function Section({ title, apps, actions, open, onAll, place, signInPlaces, readO
     h(Grid, { apps: onAll ? apps.slice(0, PREVIEW) : apps, actions, open, place, signInPlaces, readOnly }))
 }
 
-function Subview({ title, onBack, children }) {
-  return h('div', { className: 'bt-app-sub' },
+function Subview({ title, onBack, rootRef, children }) {
+  return h('div', { ref: rootRef, className: 'bt-app-sub' },
     h('div', { className: 'bt-app-sub-head' },
       h('button', { type: 'button', className: 'bt-icon-btn', 'aria-label': t('Back'), onClick: onBack }, h(ChevronLeftIcon)),
       h('h3', null, title)),
@@ -136,6 +136,35 @@ export function ConnectorsPage({ roster, actions }) {
   const [view, setView] = useState(null)
   const [error, setError] = useState(null)
   const signInPlaces = useRef({})
+  const rootRef = useRef(null)
+  const savedScroll = useRef(null)
+  const scrollIntent = useRef(null)
+  const scrollBox = () => rootRef.current?.closest?.('.bt-settings-scroll') ?? null
+  useLayoutEffect(() => {
+    const intent = scrollIntent.current
+    if (!intent) return
+    scrollIntent.current = null
+    const box = scrollBox()
+    if (!box) return
+    const part = rootRef.current?.closest?.('[data-part]')
+    const top = intent.kind === 'restore' && typeof intent.top === 'number'
+      ? intent.top
+      : (!part || part.previousElementSibling === null
+        ? 0
+        : part.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop)
+    const clamped = Math.max(0, top)
+    if (typeof box.scrollTo === 'function') box.scrollTo({ top: clamped, behavior: 'auto' })
+    else box.scrollTop = clamped
+  }, [view, category])
+  const enterView = (next) => {
+    if (view === null) savedScroll.current = scrollBox()?.scrollTop ?? null
+    scrollIntent.current = { kind: 'top' }
+    setView(next)
+  }
+  const selectCategory = (next) => {
+    if (next !== category) scrollIntent.current = { kind: 'top' }
+    setCategory(next)
+  }
   const run = (task, onDone) => Promise.resolve(task).then((value) => { setError(null); onDone?.(value) }, failure => setError(failure?.message ?? String(failure)))
   const data = roster?.connectors ?? { connectors: [], mail: { accounts: [], google: false } }
   const mail = data.mail ?? { accounts: [] }
@@ -149,12 +178,16 @@ export function ConnectorsPage({ roster, actions }) {
   const connected = apps.filter(app => app.state !== 'off' || app.pending)
   const marks = [...accounts.map(account => ({ id: `mail-${account.provider}`, name: account.address })), ...connected.filter(app => app.id !== 'mail')]
   const count = accounts.length + connected.filter(app => app.id !== 'mail').length
-  const open = (id, initialError = null) => setView({ app: id, ...(typeof initialError === 'string' && initialError !== '' ? { initialError } : {}) })
-  const back = () => setView(null)
+  const open = (id, initialError = null) => enterView({ app: id, ...(typeof initialError === 'string' && initialError !== '' ? { initialError } : {}) })
+  const back = () => {
+    scrollIntent.current = { kind: 'restore', top: savedScroll.current }
+    savedScroll.current = null
+    setView(null)
+  }
   const banner = error ? h('div', { className: 'bt-connector-error bt-connector-banner', role: 'alert' }, hostText(error)) : null
 
   if (view?.app === 'mail') {
-    return h(Subview, { title: t('Mailbox'), onBack: back }, banner,
+    return h(Subview, { title: t('Mailbox'), onBack: back, rootRef }, banner,
       h('div', { className: 'bt-set-card bt-connectors-card' },
         accounts.map(account => h(MailAccount, { key: account.id, account, actions, run, readOnly })),
         (mail.pending ?? []).map(p => h(MailPending, { key: p.address ?? 'google', pending: p })),
@@ -163,13 +196,13 @@ export function ConnectorsPage({ roster, actions }) {
   }
   const shown = view?.app ? apps.find(app => app.id === view.app) : null
   if (shown) {
-    return h(Subview, { title: shown.name, onBack: back },
+    return h(Subview, { title: shown.name, onBack: back, rootRef },
       h('div', { className: 'bt-set-card bt-connectors-card bt-app-detail' }, h(ConnectorRow, { connector: shown, actions, readOnly, initialError: view.initialError ?? null })),
       shown.about ? h('p', { className: 'bt-app-about' }, t(shown.about)) : null)
   }
   if (view === 'connected') {
     const rows = connected.filter(app => app.id !== 'mail')
-    return h(Subview, { title: t('Connected'), onBack: back }, banner,
+    return h(Subview, { title: t('Connected'), onBack: back, rootRef }, banner,
       h('div', { className: 'bt-set-card bt-connectors-card' },
         count === 0 ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('No connectors connected'))) : null,
         rows.map(app => h(ConnectorRow, { key: app.id, connector: app, actions, readOnly })),
@@ -178,7 +211,7 @@ export function ConnectorsPage({ roster, actions }) {
         h(MailRules, { mail, bots: roster?.bots, actions, run, readOnly })))
   }
   if (view === 'custom') {
-    return h(Subview, { title: t('Other MCP server'), onBack: back }, banner,
+    return h(Subview, { title: t('Other MCP server'), onBack: back, rootRef }, banner,
       h('div', { className: 'bt-set-card bt-connectors-card' }, h(AddMenu, { actions, run, initialKind: 'url', onCancel: back, readOnly })))
   }
 
@@ -194,23 +227,23 @@ export function ConnectorsPage({ roster, actions }) {
     const featured = FEATURED.map(id => apps.find(app => app.id === id)).filter(Boolean)
     body = [
       h(Section, { key: 'featured', place: 'featured', signInPlaces, readOnly, title: t('Recommended'), apps: featured, actions, open, tour: 'conn-grid' }),
-      ...CATEGORIES.map(([id, label]) => h(Section, { key: id, place: id, signInPlaces, readOnly, title: t(label), apps: inCategory(id), actions, open, onAll: () => setCategory(id) })),
+      ...CATEGORIES.map(([id, label]) => h(Section, { key: id, place: id, signInPlaces, readOnly, title: t(label), apps: inCategory(id), actions, open, onAll: () => selectCategory(id) })),
       // An added server has no catalog category. Without its own section a new OAuth
       // entry, which stays off until its sign-in finishes, would be on neither the
       // default page nor Connected, leaving Connect and Remove reachable by search only.
-      h(Section, { key: 'custom', place: 'custom', signInPlaces, readOnly, title: t('Other MCP server'), apps: inCategory('custom'), actions, open, onAll: () => setCategory('custom') }),
+      h(Section, { key: 'custom', place: 'custom', signInPlaces, readOnly, title: t('Other MCP server'), apps: inCategory('custom'), actions, open, onAll: () => selectCategory('custom') }),
     ]
   }
-  return h('div', { className: 'bt-apps' },
+  return h('div', { ref: rootRef, className: 'bt-apps' },
     banner,
     h('div', { className: 'bt-app-bar', 'data-tour': 'conn-search' },
       h('label', { className: 'bt-app-search' },
         h(SearchIcon),
         h('input', { type: 'search', 'aria-label': t('Search connectors'), placeholder: t('Search connectors'), value: query, onChange: e => setQuery(e.target.value) })),
-      h('button', { type: 'button', className: 'bt-app-pill', disabled: readOnly, onClick: () => { if (!readOnly) setView('custom') } }, h(PlusIcon), t('Custom')),
-      h(ConnectedSummary, { apps: marks, count, onClick: () => setView('connected') })),
+      h('button', { type: 'button', className: 'bt-app-pill', disabled: readOnly, onClick: () => { if (!readOnly) enterView('custom') } }, h(PlusIcon), t('Custom')),
+      h(ConnectedSummary, { apps: marks, count, onClick: () => enterView('connected') })),
     h('div', { className: 'bt-app-chips', role: 'group', 'aria-label': t('Category') },
-      [['', 'All'], ...CATEGORIES].map(([id, label]) => h('button', { key: id || 'all', type: 'button', 'aria-pressed': category === id, onClick: () => setCategory(id) }, t(label)))),
+      [['', 'All'], ...CATEGORIES].map(([id, label]) => h('button', { key: id || 'all', type: 'button', 'aria-pressed': category === id, onClick: () => selectCategory(id) }, t(label)))),
     body)
 }
 

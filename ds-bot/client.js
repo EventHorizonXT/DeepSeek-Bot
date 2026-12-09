@@ -68951,10 +68951,10 @@ function Section({ title, apps, actions, open, onAll, place, signInPlaces, readO
     (0, import_react69.createElement)(Grid, { apps: onAll ? apps.slice(0, PREVIEW) : apps, actions, open, place, signInPlaces, readOnly })
   );
 }
-function Subview({ title, onBack, children }) {
+function Subview({ title, onBack, rootRef, children }) {
   return (0, import_react69.createElement)(
     "div",
-    { className: "bt-app-sub" },
+    { ref: rootRef, className: "bt-app-sub" },
     (0, import_react69.createElement)(
       "div",
       { className: "bt-app-sub-head" },
@@ -68981,6 +68981,31 @@ function ConnectorsPage({ roster, actions }) {
   const [view, setView] = (0, import_react69.useState)(null);
   const [error, setError] = (0, import_react69.useState)(null);
   const signInPlaces = (0, import_react69.useRef)({});
+  const rootRef = (0, import_react69.useRef)(null);
+  const savedScroll = (0, import_react69.useRef)(null);
+  const scrollIntent = (0, import_react69.useRef)(null);
+  const scrollBox = () => rootRef.current?.closest?.(".bt-settings-scroll") ?? null;
+  (0, import_react69.useLayoutEffect)(() => {
+    const intent = scrollIntent.current;
+    if (!intent) return;
+    scrollIntent.current = null;
+    const box = scrollBox();
+    if (!box) return;
+    const part = rootRef.current?.closest?.("[data-part]");
+    const top = intent.kind === "restore" && typeof intent.top === "number" ? intent.top : !part || part.previousElementSibling === null ? 0 : part.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    const clamped = Math.max(0, top);
+    if (typeof box.scrollTo === "function") box.scrollTo({ top: clamped, behavior: "auto" });
+    else box.scrollTop = clamped;
+  }, [view, category]);
+  const enterView = (next) => {
+    if (view === null) savedScroll.current = scrollBox()?.scrollTop ?? null;
+    scrollIntent.current = { kind: "top" };
+    setView(next);
+  };
+  const selectCategory = (next) => {
+    if (next !== category) scrollIntent.current = { kind: "top" };
+    setCategory(next);
+  };
   const run2 = (task, onDone) => Promise.resolve(task).then((value) => {
     setError(null);
     onDone?.(value);
@@ -69000,13 +69025,17 @@ function ConnectorsPage({ roster, actions }) {
   const connected = apps.filter((app) => app.state !== "off" || app.pending);
   const marks2 = [...accounts.map((account) => ({ id: `mail-${account.provider}`, name: account.address })), ...connected.filter((app) => app.id !== "mail")];
   const count = accounts.length + connected.filter((app) => app.id !== "mail").length;
-  const open = (id, initialError = null) => setView({ app: id, ...typeof initialError === "string" && initialError !== "" ? { initialError } : {} });
-  const back = () => setView(null);
+  const open = (id, initialError = null) => enterView({ app: id, ...typeof initialError === "string" && initialError !== "" ? { initialError } : {} });
+  const back = () => {
+    scrollIntent.current = { kind: "restore", top: savedScroll.current };
+    savedScroll.current = null;
+    setView(null);
+  };
   const banner = error ? (0, import_react69.createElement)("div", { className: "bt-connector-error bt-connector-banner", role: "alert" }, hostText(error)) : null;
   if (view?.app === "mail") {
     return (0, import_react69.createElement)(
       Subview,
-      { title: t("Mailbox"), onBack: back },
+      { title: t("Mailbox"), onBack: back, rootRef },
       banner,
       (0, import_react69.createElement)(
         "div",
@@ -69022,7 +69051,7 @@ function ConnectorsPage({ roster, actions }) {
   if (shown) {
     return (0, import_react69.createElement)(
       Subview,
-      { title: shown.name, onBack: back },
+      { title: shown.name, onBack: back, rootRef },
       (0, import_react69.createElement)("div", { className: "bt-set-card bt-connectors-card bt-app-detail" }, (0, import_react69.createElement)(ConnectorRow, { connector: shown, actions, readOnly, initialError: view.initialError ?? null })),
       shown.about ? (0, import_react69.createElement)("p", { className: "bt-app-about" }, t(shown.about)) : null
     );
@@ -69031,7 +69060,7 @@ function ConnectorsPage({ roster, actions }) {
     const rows2 = connected.filter((app) => app.id !== "mail");
     return (0, import_react69.createElement)(
       Subview,
-      { title: t("Connected"), onBack: back },
+      { title: t("Connected"), onBack: back, rootRef },
       banner,
       (0, import_react69.createElement)(
         "div",
@@ -69047,7 +69076,7 @@ function ConnectorsPage({ roster, actions }) {
   if (view === "custom") {
     return (0, import_react69.createElement)(
       Subview,
-      { title: t("Other MCP server"), onBack: back },
+      { title: t("Other MCP server"), onBack: back, rootRef },
       banner,
       (0, import_react69.createElement)("div", { className: "bt-set-card bt-connectors-card" }, (0, import_react69.createElement)(AddMenu, { actions, run: run2, initialKind: "url", onCancel: back, readOnly }))
     );
@@ -69062,16 +69091,16 @@ function ConnectorsPage({ roster, actions }) {
     const featured = FEATURED.map((id) => apps.find((app) => app.id === id)).filter(Boolean);
     body = [
       (0, import_react69.createElement)(Section, { key: "featured", place: "featured", signInPlaces, readOnly, title: t("Recommended"), apps: featured, actions, open, tour: "conn-grid" }),
-      ...CATEGORIES.map(([id, label]) => (0, import_react69.createElement)(Section, { key: id, place: id, signInPlaces, readOnly, title: t(label), apps: inCategory(id), actions, open, onAll: () => setCategory(id) })),
+      ...CATEGORIES.map(([id, label]) => (0, import_react69.createElement)(Section, { key: id, place: id, signInPlaces, readOnly, title: t(label), apps: inCategory(id), actions, open, onAll: () => selectCategory(id) })),
       // An added server has no catalog category. Without its own section a new OAuth
       // entry, which stays off until its sign-in finishes, would be on neither the
       // default page nor Connected, leaving Connect and Remove reachable by search only.
-      (0, import_react69.createElement)(Section, { key: "custom", place: "custom", signInPlaces, readOnly, title: t("Other MCP server"), apps: inCategory("custom"), actions, open, onAll: () => setCategory("custom") })
+      (0, import_react69.createElement)(Section, { key: "custom", place: "custom", signInPlaces, readOnly, title: t("Other MCP server"), apps: inCategory("custom"), actions, open, onAll: () => selectCategory("custom") })
     ];
   }
   return (0, import_react69.createElement)(
     "div",
-    { className: "bt-apps" },
+    { ref: rootRef, className: "bt-apps" },
     banner,
     (0, import_react69.createElement)(
       "div",
@@ -69083,14 +69112,14 @@ function ConnectorsPage({ roster, actions }) {
         (0, import_react69.createElement)("input", { type: "search", "aria-label": t("Search connectors"), placeholder: t("Search connectors"), value: query, onChange: (e) => setQuery(e.target.value) })
       ),
       (0, import_react69.createElement)("button", { type: "button", className: "bt-app-pill", disabled: readOnly, onClick: () => {
-        if (!readOnly) setView("custom");
+        if (!readOnly) enterView("custom");
       } }, (0, import_react69.createElement)(PlusIcon), t("Custom")),
-      (0, import_react69.createElement)(ConnectedSummary, { apps: marks2, count, onClick: () => setView("connected") })
+      (0, import_react69.createElement)(ConnectedSummary, { apps: marks2, count, onClick: () => enterView("connected") })
     ),
     (0, import_react69.createElement)(
       "div",
       { className: "bt-app-chips", role: "group", "aria-label": t("Category") },
-      [["", "All"], ...CATEGORIES].map(([id, label]) => (0, import_react69.createElement)("button", { key: id || "all", type: "button", "aria-pressed": category === id, onClick: () => setCategory(id) }, t(label)))
+      [["", "All"], ...CATEGORIES].map(([id, label]) => (0, import_react69.createElement)("button", { key: id || "all", type: "button", "aria-pressed": category === id, onClick: () => selectCategory(id) }, t(label)))
     ),
     body
   );
