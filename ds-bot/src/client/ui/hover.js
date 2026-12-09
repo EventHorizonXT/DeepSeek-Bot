@@ -18,17 +18,20 @@ export const HOVER_TIMING = Object.freeze({
   CARD_OPEN_MS: 450,
   PREVIEW_OPEN_MS: 720,
   WARM_RESET_MS: 400,
+  GROUP_GAP_MS: 65,
   BRIDGE_LEAVE_MS: 200,
   CARD_LEAVE_MS: 280,
 })
 
 // Shared state for a group of peer hover targets (toolbar buttons, list rows).
-// Once any member opens, sibling targets open with 0ms delay and claim focus from the
-// previous member; leaving every member resets warmth after `resetMs`.
+// Once any member opens, sibling targets open with 0ms delay and claim focus from
+// every other member (including any still playing a leave fade); leaving every
+// member resets warmth after `resetMs`.
 export function createHoverGroup(resetMs = HOVER_TIMING.WARM_RESET_MS) {
   let warm = false
   let coolTimer = null
   let active = null
+  const members = new Set()
 
   const clearCool = () => {
     if (coolTimer !== null) { clearTimeout(coolTimer); coolTimer = null }
@@ -37,15 +40,15 @@ export function createHoverGroup(resetMs = HOVER_TIMING.WARM_RESET_MS) {
   return {
     isWarm: () => warm,
     claim(member) {
+      const wasWarm = warm
       clearCool()
       warm = true
-      if (active && active !== member) {
-        const previous = active
-        active = member
-        previous.yield?.()
-      } else {
-        active = member
+      members.add(member)
+      active = member
+      for (const other of members) {
+        if (other !== member) other.yield?.()
       }
+      return wasWarm
     },
     release(member, { cool = true } = {}) {
       const wasActive = active === member
@@ -65,14 +68,14 @@ export function createHoverGroup(resetMs = HOVER_TIMING.WARM_RESET_MS) {
         if (active === null) warm = false
       }, resetMs)
     },
+    forget(member) {
+      members.delete(member)
+    },
     reset() {
       clearCool()
       warm = false
-      if (active) {
-        const previous = active
-        active = null
-        previous.yield?.()
-      }
+      active = null
+      for (const member of members) member.yield?.()
     },
   }
 }
@@ -86,6 +89,7 @@ export function useHoverIntent({
   disabled = false,
   onOpen,
   onClose,
+  onYield,
 } = {}) {
   const box = useRef(null)
   if (box.current === null) {
@@ -96,9 +100,11 @@ export function useHoverIntent({
       yield() {
         clearOpen()
         clearClose()
-        if (!s.open) return
+        const wasOpen = s.open
         s.open = false
-        if (s.mounted) s.opts.onClose?.('yield')
+        if (!s.mounted) return
+        if (wasOpen) s.opts.onClose?.('yield')
+        else s.opts.onYield?.()
       },
     }
     const openNow = (reason = 'hover') => {
@@ -106,8 +112,8 @@ export function useHoverIntent({
       clearClose()
       if (s.open) return
       s.open = true
-      s.opts.group?.claim(member)
-      s.opts.onOpen?.(reason)
+      const warm = Boolean(s.opts.group?.claim(member))
+      s.opts.onOpen?.(reason, { warm })
     }
     const closeNow = (reason = 'leave', { cool = true } = {}) => {
       clearOpen()
@@ -141,7 +147,7 @@ export function useHoverIntent({
       ctl: { scheduleOpen, scheduleClose, cancelClose: clearClose, openNow, closeNow, isOpen: () => s.open },
     }
   }
-  box.current.s.opts = { group, openDelay, closeDelay, disabled, onOpen, onClose }
+  box.current.s.opts = { group, openDelay, closeDelay, disabled, onOpen, onClose, onYield }
 
   useEffect(() => {
     const { s, ctl } = box.current
@@ -159,6 +165,7 @@ export function useHoverIntent({
         s.open = false
         group?.release(member, { cool: true })
       }
+      group?.forget?.(member)
     }
   }, [group])
 
@@ -200,7 +207,8 @@ export function HoverTip({
   const tipId = useId()
   const wrap = useRef(null)
   const tipRef = useRef(null)
-  const yielded = useRef(false)
+  const [suppressed, setSuppressed] = useState(false)
+  const [warmOpen, setWarmOpen] = useState(false)
   const [place, setPlace] = useState(null)
   const [shownPlace, leaving] = useLinger(place, TIP_EXIT_MS)
   const active = Boolean(label) && !disabled
@@ -215,16 +223,20 @@ export function HoverTip({
   const hover = useHoverIntent({
     group,
     openDelay,
-    closeDelay: 0,
+    closeDelay: group ? HOVER_TIMING.GROUP_GAP_MS : 0,
     disabled: !active,
-    onOpen: () => {
-      yielded.current = false
+    onOpen: (_reason, meta) => {
+      setSuppressed(false)
+      setWarmOpen(Boolean(meta?.warm))
       const next = measure()
       if (next) setPlace(next)
     },
     onClose: (reason) => {
-      yielded.current = reason === 'yield'
+      setSuppressed(reason === 'yield')
       setPlace(null)
+    },
+    onYield: () => {
+      setSuppressed(true)
     },
   })
 
@@ -257,13 +269,14 @@ export function HoverTip({
     })
     : children
 
-  const portal = shownPlace && !(leaving && yielded.current) && active && typeof document !== 'undefined' && document.body
+  const portal = shownPlace && !(leaving && suppressed) && active && typeof document !== 'undefined' && document.body
     ? createPortal(h('div', {
       ref: tipRef,
       id: tipId,
       role: 'tooltip',
       className: 'bt-hover-tip',
       'data-side': shownPlace.side,
+      'data-warm': warmOpen ? '' : undefined,
       'data-leaving': leaving ? '' : undefined,
       style: {
         left: shownPlace.left,
@@ -276,7 +289,7 @@ export function HoverTip({
     ref: wrap,
     className: className ? `bt-tip-wrap ${className}` : 'bt-tip-wrap',
     onMouseEnter: () => hover.scheduleOpen(false),
-    onMouseLeave: () => hover.scheduleClose(0),
+    onMouseLeave: () => hover.scheduleClose(),
     onMouseDown: () => hover.closeNow('press', { cool: false }),
     onFocus: (event) => {
       if (event?.target?.matches?.(':focus-visible')) hover.openNow('focus')

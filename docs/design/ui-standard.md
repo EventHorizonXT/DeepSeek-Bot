@@ -217,8 +217,7 @@ Bot 形象色定义在 `inks.js`（均含浅色、深色双值）：
 
 - 必须使用 `icons.js` 中的自绘描边图标（`viewBox="0 0 20 20"`、`stroke="currentColor"`、圆头圆角），不复制其他产品图标；官方 `FishLogo` 仅表示 DSH Agent。连接第三方本地 Agent CLI 时仅用其官方 logo 并在 `NOTICE` 登记。
 - 线宽：15px 图标 1.5；16–18px 图标 1.6；箭头可用 1.8。尺寸：行内/菜单 14–15px，按钮 16px，主操作 18px。
-- **父级悬停微动（同组一致）**：默认保持静止，**严禁孤立微动**（菜单、设置浮窗 `.bt-account-menu`、设置导航栏、命令面板与混合操作栏内禁止仅个别图标悬停动画而相邻图标静止）。仅按完整交互组或独立主动作按钮显式作用域启用纯 CSS `:hover` 单次语义微动（`SPRING_TAP`、保留 `color` 过渡、严禁循环与 JS 开销），并受 `@media (hover: hover) and (prefers-reduced-motion: no-preference)`、`data-bt-effects`（`reduced`/`off` 关闭）与 `:not([data-spinning])` 门控：
-  - 消息工具栏（`.bt-tools .bt-tool` 全员联动）：表情（`SmileIcon` 轻倾微弹）、回复（`ReplyIcon` 左轻推）、更多（`DotsIcon` 左右两点微外扩）、复制（`CopyIcon` 前页轻提）；
+- **父级悬停微动（同组一致、零过冲）**：默认保持静止，**严禁孤立微动或密集小按钮抖动**（菜单、设置浮窗 `.bt-account-menu`、设置导航栏、命令面板、混合操作栏与紧排消息工具栏 `.bt-tools` 内均保持图标静止，靠底色高亮与稳态 `HoverTip` 反馈）。仅对无相邻图标干扰的独立直接动作按钮显式作用域启用纯 CSS `:hover` 零过冲微动（`SPRING_SLIDE`、保留 `color` 过渡、严禁循环与 JS 开销），并受 `@media (hover: hover) and (prefers-reduced-motion: no-preference)`、`data-bt-effects`（`reduced`/`off` 关闭）与 `:not([data-spinning])` 门控：
   - 独立主发送 CTA（`.dsb-send` / `.bt-nc-send` / `.bt-side-send` / `.bt-mem-send` / `.bt-btask-send`）：发送箭头（`ArrowUpIcon` 上推）；
   - 独立单图标工具按钮（滑块重置 `.bt-slider-reset` / `.bt-effort-reset`、配额刷新 `.bt-la-q-refresh` / `.bt-us-card-btn`、独立复制 `.bt-fail-copy` / `.bt-sapp-end`）：重置（`ResetIcon` 逆转）、复制（`CopyIcon` 前页轻提）。
 
@@ -283,7 +282,7 @@ Bot 形象色定义在 `inks.js`（均含浅色、深色双值）：
 
 - 共用原语：`useGlide`、`Segmented`、`useFlip`、`useMorph`、`useLinger`、`stepMenuFocus`、`bt-veil-in`、`createHoverGroup`、`useHoverIntent`、`useScrollFade`。
 - **悬停意图延时（`HOVER_TIMING`，`ui/hover.js`）**：悬停浮层不写死统一短延时，按视觉打扰体量分级并支持同组热启动（首次悬停过滤无意划过，组内连续切换 `0ms` 即时跟手并让上一浮层立即让位，彻底离开整组后冷却重置）：
-  - 单行轻提示（`HoverTip`）：首次 `380ms` → 组内 `0ms` → 离开 `400ms` 冷却；
+  - 单行轻提示（`HoverTip`）：首次 `380ms`（零过冲入场）→ 组内跨缝宽限 `65ms` + `0ms` 即时稳态切换（`data-warm` 跳过上下弹跳并立即清退旧提示残影，保证同组同时最多 1 个提示）→ 离开 `400ms` 冷却；
   - 资料卡 / 配额浮层（如 `QuotaHoverRow`）：首次 `450ms` → 组内 `0ms` → 移出缓冲 `280ms`，触发器与浮层缝隙必须配透明桥接区；
   - 大面积预览浮层：首次 `720ms`；
   - 触屏设备（`noHover()`）一律不触发悬停浮层。

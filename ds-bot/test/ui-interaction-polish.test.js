@@ -293,6 +293,69 @@ test('HoverTip attaches aria-describedby to child button, respects disabled and 
   assert.equal(findAll(touchTree, n => n.props?.role === 'tooltip').length, 0)
 })
 
+test('HoverTip sibling sweeps across gaps show at most 1 tooltip, skip warm bounce, and cancel leaving ghosts immediately', async () => {
+  const { mod, h, render } = loadBundle()
+  const group = mod.createHoverGroup(300)
+
+  function Toolbar() {
+    return h('div', { className: 'bt-tools' },
+      h(mod.HoverTip, { label: 'Add reaction', group, openDelay: 25 }, h('button', { type: 'button' }, 'S')),
+      h(mod.HoverTip, { label: 'Reply', group, openDelay: 25 }, h('button', { type: 'button' }, 'R')),
+      h(mod.HoverTip, { label: 'More', group, openDelay: 25 }, h('button', { type: 'button' }, 'M')))
+  }
+
+  let tree = render(Toolbar, {})
+  const wraps = () => findAll(tree, n => String(n.props?.className ?? '').includes('bt-tip-wrap'))
+  wraps().forEach((w, idx) => {
+    w.props.ref.current = { getBoundingClientRect: () => ({ left: 700 + idx * 26, right: 724 + idx * 26, top: 380, bottom: 404, width: 24, height: 24 }) }
+  })
+
+  // Cold enter first button: opens after openDelay without data-warm.
+  wraps()[0].props.onMouseEnter()
+  await wait(40)
+  tree = render(Toolbar, {})
+  let tips = findAll(tree, n => n.props?.role === 'tooltip')
+  assert.equal(tips.length, 1)
+  assert.equal(textOf(tips[0]), 'Add reaction')
+  assert.equal(tips[0].props['data-warm'], undefined)
+
+  // Fast sweep across 2px gap into sibling 2 (within 65ms group gap grace): still exactly 1 tooltip, warm handoff, zero overlap.
+  wraps()[0].props.onMouseLeave()
+  await wait(15)
+  wraps()[1].props.onMouseEnter()
+  tree = render(Toolbar, {})
+  tips = findAll(tree, n => n.props?.role === 'tooltip')
+  assert.equal(tips.length, 1, 'sibling sweep across 2px gap must never overlap two tooltips')
+  assert.equal(textOf(tips[0]), 'Reply')
+  assert.equal(tips[0].props['data-warm'], '', 'warm sibling handoff sets data-warm to suppress vertical bounce')
+
+  // Fast sweep across 2px gap into sibling 3: still strictly 1 tooltip.
+  wraps()[1].props.onMouseLeave()
+  await wait(15)
+  wraps()[2].props.onMouseEnter()
+  tree = render(Toolbar, {})
+  tips = findAll(tree, n => n.props?.role === 'tooltip')
+  assert.equal(tips.length, 1, 'third sibling sweep must never stack leaving ghosts')
+  assert.equal(textOf(tips[0]), 'More')
+  assert.equal(tips[0].props['data-warm'], '')
+
+  // Leave >65ms so sibling 3 enters its 100ms leaving fade, then enter sibling 1 within 300ms warm window:
+  // sibling 3's leaving ghost must be cancelled immediately so still strictly 1 tooltip.
+  wraps()[2].props.onMouseLeave()
+  await wait(80)
+  tree = render(Toolbar, {})
+  tips = findAll(tree, n => n.props?.role === 'tooltip')
+  assert.equal(tips.length, 1)
+  assert.equal(tips[0].props['data-leaving'], '')
+
+  wraps()[0].props.onMouseEnter()
+  tree = render(Toolbar, {})
+  tips = findAll(tree, n => n.props?.role === 'tooltip')
+  assert.equal(tips.length, 1, 'entering a sibling during a peer leave fade must cancel the leaving ghost immediately')
+  assert.equal(textOf(tips[0]), 'Add reaction')
+  assert.equal(tips[0].props['data-warm'], '')
+})
+
 test('measureTipPlace flips below near top viewport edge and clamps wide tooltips using rendered width', () => {
   const { mod } = loadBundle()
   const normal = mod.measureTipPlace({ left: 400, right: 424, top: 200, bottom: 224, width: 24, height: 24 }, 'top', 60)
@@ -529,22 +592,18 @@ test('SHELL_CSS and icons enforce PopoverMenu specificity, unmasked anchor divid
   assert.match(mod.SHELL_CSS, /text-spacing-trim:trim-start/)
   assert.match(mod.SHELL_CSS, /\.bt-q-detail[^}]*:is\(pre,code,kbd,samp\),\.bt-secret-name\{text-autospace:no-autospace;text-spacing-trim:space-all\}/)
 
-  // Peer-consistent icon micro-motions: complete .bt-tools group + standalone CTAs only, never leaking into menus/nav rails.
+  // Peer-consistent icon micro-motions: standalone CTAs only (zero overshoot), never leaking into menus, nav rails, or tight .bt-tools bars.
+  assert.match(mod.SHELL_CSS, /\.bt-hover-tip\[data-warm\]\{animation:none\}/)
   assert.match(mod.SHELL_CSS, /@media \(hover:hover\) and \(prefers-reduced-motion:no-preference\)/)
-  assert.match(mod.SHELL_CSS, /body:not\(\[data-bt-effects=reduced\]\):not\(\[data-bt-effects=off\]\) :is\(\.bt-ico-send,\.bt-ico-reset,\.bt-ico-smile,\.bt-ico-reply,\.bt-ico-dot-l,\.bt-ico-dot-r,\.bt-ico-copy-front\)\{[^}]*transition:color \.14s ease,/)
-  assert.match(mod.SHELL_CSS, /\.bt-tools \.bt-tool:not\(:disabled\):not\(\[aria-disabled=true\]\):hover \.bt-ico-smile\{/)
-  assert.match(mod.SHELL_CSS, /\.bt-tools \.bt-tool:not\(:disabled\):not\(\[aria-disabled=true\]\):hover \.bt-ico-reply\{/)
-  assert.match(mod.SHELL_CSS, /\.bt-tools \.bt-tool:not\(:disabled\):not\(\[aria-disabled=true\]\):hover \.bt-ico-dot-l\{/)
-  assert.match(mod.SHELL_CSS, /\.bt-tools \.bt-tool:not\(:disabled\):not\(\[aria-disabled=true\]\):hover \.bt-ico-dot-r\{/)
+  assert.match(mod.SHELL_CSS, /body:not\(\[data-bt-effects=reduced\]\):not\(\[data-bt-effects=off\]\) :is\(\.bt-ico-send,\.bt-ico-reset,\.bt-ico-copy-front\)\{[^}]*transition:color \.14s ease,/)
   assert.doesNotMatch(mod.SHELL_CSS, /:is\(button,a,\[role=button\]\)[^}]*\.bt-ico-/, 'icon motion must never bind globally across arbitrary buttons/menus/nav items')
-  assert.doesNotMatch(mod.SHELL_CSS, /\.bt-ico-gear/, 'GearIcon must not spin in isolation inside menus or Settings nav')
+  assert.doesNotMatch(mod.SHELL_CSS, /\.bt-ico-(?:gear|smile|reply|dot-l|dot-r)/, 'menus, Settings nav, and tight .bt-tools bars must stay visually calm without jittering icons')
 
   assert.equal(render(mod.ArrowUpIcon, {}).props.className, 'bt-ico-send')
   assert.equal(render(mod.ResetIcon, {}).props.className, 'bt-ico-reset')
-  assert.equal(render(mod.SmileIcon, {}).props.className, 'bt-ico-smile')
-  assert.equal(render(mod.ReplyIcon, {}).props.className, 'bt-ico-reply')
+  assert.equal(render(mod.SmileIcon, {}).props.className, undefined)
+  assert.equal(render(mod.ReplyIcon, {}).props.className, undefined)
+  assert.equal(render(mod.DotsIcon, {}).props.className, undefined)
   assert.equal(render(mod.GearIcon, {}).props.className, undefined)
-  assert.equal(findAll(render(mod.DotsIcon, {}), n => n.props?.className === 'bt-ico-dot-l').length, 1)
-  assert.equal(findAll(render(mod.DotsIcon, {}), n => n.props?.className === 'bt-ico-dot-r').length, 1)
   assert.equal(findAll(render(mod.CopyIcon, {}), n => n.props?.className === 'bt-ico-copy-front').length, 1)
 })

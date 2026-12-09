@@ -1753,9 +1753,10 @@ body[data-bt-effects=off] :is(.bt-spin,.bt-model-spin,.bt-mem-spin,.bt-loading-s
 .bt-menu:has(>.bt-menu-scroll){padding:0;overflow:hidden}
 .bt-menu-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px;display:flex;flex-direction:column;gap:2px;box-sizing:border-box}
 .bt-tip-wrap{display:inline-flex;align-items:center}
-.bt-hover-tip{position:fixed;z-index:70;pointer-events:none;max-width:min(240px,calc(100vw - 24px));padding:4px 8px;border-radius:6px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:var(--bt-glass-shadow);color:var(--bt-ink);font-family:var(--bt-font);font-size:12px;line-height:16px;font-weight:450;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translateX(-50%);transform-origin:bottom center;animation:bt-tip-in ${SPRING_TAP.duration}ms ${SPRING_TAP.easing},bt-veil-in .12s ease-out}
+.bt-hover-tip{position:fixed;z-index:70;pointer-events:none;max-width:min(240px,calc(100vw - 24px));padding:4px 8px;border-radius:6px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:var(--bt-glass-shadow);color:var(--bt-ink);font-family:var(--bt-font);font-size:12px;line-height:16px;font-weight:450;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translateX(-50%);transform-origin:bottom center;animation:bt-tip-in ${SPRING_SLIDE.duration}ms ${SPRING_SLIDE.easing},bt-veil-in .12s ease-out}
 .bt-hover-tip[data-side=bottom]{transform-origin:top center;animation-name:bt-tip-in-down,bt-veil-in}
-.bt-hover-tip[data-leaving]{animation:bt-tip-out .1s ease-out forwards}
+.bt-hover-tip[data-warm]{animation:none}
+.bt-hover-tip[data-leaving]{animation:bt-tip-out .09s ease-out forwards}
 @keyframes bt-tip-in{from{opacity:0;translate:0 3px;scale:.95}}
 @keyframes bt-tip-in-down{from{opacity:0;translate:0 -3px;scale:.95}}
 @keyframes bt-tip-out{to{opacity:0;scale:.96}}
@@ -1779,16 +1780,12 @@ body[data-bt-effects=off] .bt-hover-tip{animation:none!important;transition:none
 :is(.bt-bubble,.bt-ububble,.bt-q-detail,.bt-q-desc,.bt-set-hint,.bt-note,.bt-empty){text-wrap:pretty;text-autospace:normal;text-spacing-trim:trim-start}
 :is(.bt-bubble,.bt-ububble,.bt-md,.bt-q-detail,.bt-q-desc,.bt-set-hint,.bt-note,.bt-empty) :is(pre,code,kbd,samp),.bt-secret-name{text-autospace:no-autospace;text-spacing-trim:space-all}
 :is(.bt-mini,.bt-q-submit,.bt-q-btn,.bt-ov-link,.bt-more){white-space:nowrap}
-/* Peer-consistent parent-hover icon micro-motions, strictly scoped to complete cohesive toolbars and standalone triggers (never leaking into menus, nav rails, or mixed rows). */
+/* Peer-consistent parent-hover icon micro-motions, strictly scoped to standalone direct-action buttons (zero overshoot, never leaking into menus, nav rails, or tight multi-icon toolbars). */
 @media (hover:hover) and (prefers-reduced-motion:no-preference){
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(.bt-ico-send,.bt-ico-reset,.bt-ico-smile,.bt-ico-reply,.bt-ico-dot-l,.bt-ico-dot-r,.bt-ico-copy-front){transform-box:fill-box;transform-origin:center;transition:color .14s ease,${spring(SPRING_TAP, 'transform')}}
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) .bt-tools .bt-tool:not(:disabled):not([aria-disabled=true]):hover .bt-ico-smile{transform:rotate(-8deg) scale(1.06)}
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) .bt-tools .bt-tool:not(:disabled):not([aria-disabled=true]):hover .bt-ico-reply{transform:translateX(-1.5px)}
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) .bt-tools .bt-tool:not(:disabled):not([aria-disabled=true]):hover .bt-ico-dot-l{transform:translateX(-.9px)}
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) .bt-tools .bt-tool:not(:disabled):not([aria-disabled=true]):hover .bt-ico-dot-r{transform:translateX(.9px)}
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(.bt-tools .bt-tool,.bt-fail-copy,.bt-sapp-end):not(:disabled):not([aria-disabled=true]):hover .bt-ico-copy-front{transform:translate(.65px,-.65px)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(.bt-ico-send,.bt-ico-reset,.bt-ico-copy-front){transform-box:fill-box;transform-origin:center;transition:color .14s ease,${spring(SPRING_SLIDE, 'transform')}}
   body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(.dsb-send,.bt-nc-send,.bt-side-send,.bt-mem-send,.bt-btask-send):not(:disabled):not([aria-disabled=true]):hover .bt-ico-send{transform:translateY(-1.5px)}
   body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(.bt-slider-reset,.bt-effort-reset,.bt-la-q-refresh,.bt-us-card-btn):not(:disabled):not([aria-disabled=true]):not([data-spinning]):hover .bt-ico-reset{transform:rotate(-32deg)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(.bt-fail-copy,.bt-sapp-end):not(:disabled):not([aria-disabled=true]):hover .bt-ico-copy-front{transform:translate(.65px,-.65px)}
 }
 `
 

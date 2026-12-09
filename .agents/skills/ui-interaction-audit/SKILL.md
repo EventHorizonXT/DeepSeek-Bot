@@ -20,12 +20,12 @@ description: 按 DS Bot UI 设计标准对前端界面做工程化交互巡检�
 
 | 维度 | 检查什么 | 标准落点与判定 |
 |---|---|---|
-| **1. 悬停意图与防误触** | 是否用写死短延时（< 250ms）触发大浮层？同组工具栏/列表行切换是否每次重等？触发器与可交互浮层间缝隙是否断触？ | 复用 `createHoverGroup` + `useHoverIntent` / `HoverTip`（`ui/hover.js`）：轻提示 `380ms`、资料卡 `450ms`、大预览 `720ms`；组内热启动 `0ms` 并让旧浮层让位；离开组 `400ms` 冷却；可移入浮层加透明桥接伪元素（外框 `overflow: visible`）与 `200–280ms` 缓冲；触屏 `noHover()` 禁用 |
+| **1. 悬停意图与防误触** | 是否用写死短延时（< 250ms）触发大浮层？同组工具栏/列表行切换是否每次重等、跨缝叠层或上下抽动？触发器与可交互浮层间缝隙是否断触？ | 复用 `createHoverGroup` + `useHoverIntent` / `HoverTip`（`ui/hover.js`）：轻提示 `380ms`、资料卡 `450ms`、大预览 `720ms`；同组带 `65ms` 跨缝宽限、`0ms` 热切换（`data-warm` 无弹跳）并清退旧提示残影保证同时最多 1 个提示；离开组 `400ms` 冷却；可移入浮层加透明桥接伪元素（外框 `overflow: visible`）与 `200–280ms` 缓冲；触屏 `noHover()` 禁用 |
 | **2. 浮层避让与滚动渐隐** | 浮层靠近视窗边缘或长列表底部是否裁切？限高可滚动菜单/列表、横向可滚动标签栏是否缺少截断提示？ | 菜单走 `PopoverMenu` / `SelectMenu`，视窗安全区翻转 + 限高滚动 + 外部滚动收起；可滚动内层接 `useScrollFade`（`ui/scroll-fade.js`，`data-fade` / `data-fade-x`），遮罩只加在内容滚动层，绝不加在带边框/圆角/阴影的外壳上 |
 | **3. 智能省略与信息保留** | 长文件路径、版本号文件名、密钥名、ID 是否一律末尾 `...` 裁掉真正区分彼此的后缀？Flex 子项省略是否失效？ | 路径与标识符改用 `MiddleEllipsis`（`ui/controls.js`），保持复制/搜索/读屏为完整原文；所有单行省略 Flex 子项确认具备 `min-width: 0`；精确数值（金额、计数、日期）优先等宽或简写，不截断末尾数字 |
 | **4. 零布局偏移（Layout Shift）** | 异步按钮文案切换（`Check for updates` → `Checking…`）是否回缩挤压相邻按钮？媒体/附件/头像加载前是否塌陷？报错插入是否猛推整页？ | 遵循 4 原则：先占位再出现、同位同尺寸、少变化晚变化、必要变化走过渡；异步操作按钮用 `useStableBusyWidth` 以 `min-width` 锁定进入 `busy` 时的最小宽度（防回缩且不截断较长多语言译文），空闲态释放；动态数字一律 `tabular-nums` |
 | **5. CJK 与多语言排版** | 标题/空状态是否尾行落单？中英混排是否粘连或行首引号未对齐？代码块是否被误伤？窄容器按钮是否意外折行？ | 标题与空状态 `text-wrap: balance`；正文/说明 `text-wrap: pretty; text-autospace: normal; text-spacing-trim: trim-start`；`pre`/`code`/`kbd`/`samp` 显式豁免 `text-autospace: no-autospace; text-spacing-trim: space-all`；按钮 `white-space: nowrap` |
-| **6. 图标与克制动效** | 是否滥用循环动画、自写 `cubic-bezier` 或硬编码弹簧？是否在同一菜单、导航栏或并排工具栏里只让 1 枚图标动而相邻图标静止？是否忽略 `reducedMotion` / `data-bt-effects`？ | 形状位移只用 `motion.js` 导出弹簧常量；图标纯 CSS 父级 `:hover` 微动（`SPRING_TAP`）必须遵守**同组一致**：仅按完整交互组（如 `.bt-tools .bt-tool` 全员联动）或独立主按钮显式作用域启用，严禁在菜单、设置导航、命令面板或混合操作栏内触发孤立微动；避开 `[data-spinning]` 并受 `hover: hover`、`prefers-reduced-motion` 与 `data-bt-effects` 门控 |
+| **6. 图标与克制动效** | 是否滥用循环动画、自写 `cubic-bezier` 或硬编码弹簧？是否在同一菜单、导航栏或紧排工具栏里出现孤立微动或小图标抖动？是否忽略 `reducedMotion` / `data-bt-effects`？ | 形状位移只用 `motion.js` 导出弹簧常量；图标纯 CSS 父级 `:hover` 微动（零过冲 `SPRING_SLIDE`）仅按独立无邻居干扰的直接动作按钮显式作用域启用，菜单、设置导航、命令面板与紧排消息工具栏 `.bt-tools` 保持图标静止；避开 `[data-spinning]` 并受 `hover: hover`、`prefers-reduced-motion` 与 `data-bt-effects` 门控 |
 | **7. 统一载体与门禁** | 是否偷造裸控件/平行卡片/硬编码色值/非档位圆角/不合规则的 Hook 顺序？ | 全部归口 `ds-bot/src/client/ui/`；颜色只用 `--bt-*`；圆角仅用规范档位；浮层包在 `OverlayBoundary` 内 |
 
 ## 2. 输出诊断表（修复前）
