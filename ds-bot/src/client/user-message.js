@@ -9,7 +9,8 @@ import { useSessionMentions } from './session-mentions.js'
 import { detectSecrets, maskSecrets, projectSecretsToSlice } from '../shared/secret-mask.js'
 import { call } from './api.js'
 import { BotMark } from './mark.js'
-import { CheckIcon, CloseIcon, CopyIcon, EyeIcon, FileIcon, HideIcon, ImageIcon } from './icons.js'
+import { CheckIcon, CloseIcon, CopyIcon, DownloadIcon, EyeIcon, FileIcon, HideIcon, ImageIcon } from './icons.js'
+import { DeepViewFileRows } from './ui/deep-view.js'
 import { t } from './i18n.js'
 import { lruGet, lruSet } from './memo.js'
 import { noHover } from './motion.js'
@@ -332,43 +333,64 @@ async function savePresentedFile(target) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
-// The files a Bot presented in a group, as cards like the files the user sends (#975).
-// A card opens its file in the side panel when an opener is available; on web or when
-// opening fails and a presented locator exists, it falls back to downloading the bytes.
+// The files a Bot presented in a group, rendered via the unified DeepViewFileRows
+// block so DM and group deliverables share layout, collapse, open, and save behavior (#975).
 export function PresentedFiles({ files, openFile, actions }) {
   if (!files?.length) return null
-  return h('div', { className: 'bt-pfiles' }, files.map((file) => {
+  const canOpen = typeof openFile === 'function' || typeof actions?.openFile === 'function'
+  const items = files.map((file, index) => {
     const name = file.name || presentedFileName(file.path)
     const meta = file.description ?? ui.fileExtension?.(name)?.toUpperCase().slice(0, 8)
     const icon = ui.FileTypeIcon
-      ? h(ui.FileTypeIcon, { key: 'icon', path: name, className: 'bt-ufile-icon' })
-      : h('span', { key: 'icon', className: 'bt-ufile-icon bt-pfile-ico', 'aria-hidden': true }, h(FileIcon))
-    const body = [
-      icon,
-      h('span', { key: 'text', className: 'bt-ufile-text' },
-        h('span', { className: 'bt-ufile-name' }, name),
-        meta ? h('span', { className: 'bt-ufile-meta' }, meta) : null),
-    ]
+      ? h(ui.FileTypeIcon, { path: name, className: 'dsb-deliverable-icon' })
+      : null
     const target = typeof file.sessionId === 'string' && file.sessionId !== '' && Number.isInteger(file.seq) && Number.isInteger(file.index)
       ? { sessionId: file.sessionId, seq: file.seq, index: file.index }
       : null
-    const canOpen = typeof openFile === 'function' || typeof actions?.openFile === 'function'
-    if (!canOpen && target === null) return h('span', { key: file.path, className: 'bt-ufile', title: file.path }, body)
-    const open = () => {
-      const fallback = target !== null ? () => savePresentedFile(target) : undefined
-      const attempt = typeof openFile === 'function'
-        ? Promise.resolve().then(() => openFile(file.path))
-        : typeof actions?.openFile === 'function'
-          ? Promise.resolve().then(() => actions.openFile(file.sessionId
-            ? { path: file.path, sessionId: file.sessionId, ...(fallback ? { onUnavailable: fallback } : {}) }
-            : (fallback ? { path: file.path, onUnavailable: fallback } : file.path)))
-          : savePresentedFile(target)
-      void attempt
-        .catch(() => (canOpen && target !== null ? savePresentedFile(target) : Promise.reject(new Error())))
-        .catch(() => { actions?.notice?.(t('Could not save this file')) })
+    return {
+      key: `${file.path}:${index}`,
+      name,
+      path: file.path,
+      description: meta || '',
+      icon,
+      canOpen: canOpen || target !== null,
+      raw: file,
+      target,
     }
-    return h('button', { key: file.path, type: 'button', className: 'bt-ufile bt-pfile', title: file.path, 'aria-label': t('Open {name}', { name }), onClick: open }, body)
-  }))
+  })
+  const open = (item) => {
+    const { raw: file, target } = item
+    const fallback = target !== null ? () => savePresentedFile(target) : undefined
+    const attempt = typeof openFile === 'function'
+      ? Promise.resolve().then(() => openFile(file.path))
+      : typeof actions?.openFile === 'function'
+        ? Promise.resolve().then(() => actions.openFile(file.sessionId
+          ? { path: file.path, sessionId: file.sessionId, ...(fallback ? { onUnavailable: fallback } : {}) }
+          : (fallback ? { path: file.path, onUnavailable: fallback } : file.path)))
+        : savePresentedFile(target)
+    void attempt
+      .catch(() => (canOpen && target !== null ? savePresentedFile(target) : Promise.reject(new Error())))
+      .catch(() => { actions?.notice?.(t('Could not save this file')) })
+  }
+  const rowActions = (item) => {
+    if (!canOpen || item.target === null) return []
+    return [{
+      key: 'download',
+      dataAction: 'download',
+      label: t('Download'),
+      icon: h(DownloadIcon),
+      onClick: () => {
+        void savePresentedFile(item.target).catch(() => { actions?.notice?.(t('Could not save this file')) })
+      },
+    }]
+  }
+  return h(DeepViewFileRows, {
+    className: 'bt-pfiles',
+    files: items,
+    collapseAt: 4,
+    onOpen: open,
+    actions: rowActions,
+  })
 }
 
 function CopyButton({ text }) {

@@ -175,7 +175,6 @@ export function ComputerAppApprovalCard({ ask, bot, actions, showBot = false, re
     botName: bot.name,
     actions,
     readOnly,
-    wrap: false,
     as: 'div',
     className: 'bt-approval-fill',
     icon: showBot ? h(BotMark, { bot, size: 18, state: 'alert' }) : null,

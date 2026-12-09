@@ -46,11 +46,14 @@ const EAGER_IMPORTERS = new Set([
   'ds-bot/src/client/sidebar.js',
   'ds-bot/src/client/turn-error.js',
   'ds-bot/src/client/error-boundary.js',
+  'ds-bot/src/client/transcript-tail.js',
   'app/ui/src/app.js',
   'app/ui/src/chat.js',
+  'app/ui/src/chat-tail.js',
   'app/ui/src/composer-area.js',
   'app/ui/src/session-chat.js',
   'app/ui/src/chat-transcript.js',
+  'app/ui/src/tool-card.js',
   'app/ui/src/delivered-image.js',
   'app/ui/src/markdown-image.js',
 ])
@@ -58,7 +61,7 @@ const SCOPED_LAZY_ALIASES = new Map([
   ['avatar/live.js', resolve(lazyClientDir, 'avatar-live-lazy.js')],
   ['agent-badge.js', resolve(lazyClientDir, 'agent-badge-lazy.js')],
   ['overlays.js', resolve(here, 'ui/src/overlays-lazy.js')],
-  ['view-card.js', resolve(lazyClientDir, 'view-card-lazy.js')],
+  ['deep-view-blueprint.js', resolve(lazyClientDir, 'deep-view-lazy.js')],
   ['widget-cell.js', resolve(lazyClientDir, 'widget-cell-lazy.js')],
   ['connectors.js', resolve(lazyClientDir, 'connectors-lazy.js')],
   ['secret-card.js', resolve(lazyClientDir, 'secret-card-lazy.js')],
@@ -74,7 +77,7 @@ const SCOPED_LAZY_ALIASES = new Map([
   ['changes-card.js', resolve(lazyClientDir, 'changes-card-lazy.js')],
 ])
 const UI_LAZY_ALIASES = new Map([
-  ['approval-dock.js', resolve(lazyClientDir, 'approval-dock-lazy.js')],
+  ['approval-tail.js', resolve(lazyClientDir, 'approval-tail-lazy.js')],
   ['classic-controls.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['classic-feedback.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['classic-goal-island.js', resolve(lazyClientDir, 'classic-lazy.js')],
@@ -274,7 +277,7 @@ export default defineConfig({
             { name: 'vendor-deep-view', test: /node_modules[\\/]deep-view[\\/]/, priority: 23 },
             {
               name: 'ds-bot-core',
-              test: /ds-bot[\\/]src[\\/](?:client[\\/](?:api|sources|storage|enter-key|draft-keep|open-window|diagnostics|i18n|text|icons|inks|motion|effects|overlay-hooks|popup-ownership|shortcuts-model|sidebar-order|style-install|css-scale|frame-layout|chat-room|cell-empty|memo|lru|reaction-key|message-jump|fold|reading|turn-reasoning|session-mentions|select-menu|characters|mark-states|mark|reload-action|image-cache|card-hold|ui[\\/](?:card|dialog|index)|avatar[\\/]stage)|shared[\\/](?:mentions|assistant-text|conversation-order|appearance|secret-mask|group-replies|meta-tools|inks|lru|characters|mark-states))\.js$/,
+              test: /ds-bot[\\/]src[\\/](?:client[\\/](?:api|sources|storage|enter-key|draft-keep|open-window|diagnostics|i18n|text|icons|inks|motion|effects|overlay-hooks|popup-ownership|shortcuts-model|sidebar-order|style-install|css-scale|frame-layout|chat-room|cell-empty|memo|lru|reaction-key|message-jump|fold|reading|turn-reasoning|session-mentions|select-menu|characters|mark-states|mark|reload-action|image-cache|card-hold|request-registry|transcript-tail|approval-match|ui[\\/](?:deep-view|dialog|index)|avatar[\\/]stage)|shared[\\/](?:mentions|assistant-text|conversation-order|appearance|secret-mask|group-replies|meta-tools|inks|lru|characters|mark-states))\.js$/,
               priority: 15,
             },
             {

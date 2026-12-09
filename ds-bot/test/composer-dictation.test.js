@@ -109,10 +109,11 @@ function all(node, check) {
 
 const tick = () => new Promise(resolve => setImmediate(resolve))
 
-test('ComposerVoice shows actionable missing-speech-model banner opening deepseek-services settings', async () => {
+test('ComposerVoice routes missing-speech-model notice through island toast with Voice settings action', async () => {
   delete win.SpeechRecognition
   delete win.webkitSpeechRecognition
   const openedSettings = []
+  const notices = []
   const inst = mount({
     sessionId: 'b1',
     actions: {
@@ -122,6 +123,7 @@ test('ComposerVoice shows actionable missing-speech-model banner opening deepsee
       }),
       openVoice() {},
       openSettings: tab => openedSettings.push(tab),
+      notice: (text, opts) => notices.push({ text, opts }),
     },
     inputActions: { captureInsertion: () => ({ start: 0, end: 0 }), insertText() {} },
     useRoster: s => s({ byId: { b1: { id: 'b1', name: 'Chief' } }, roomsById: {} }),
@@ -137,14 +139,12 @@ test('ComposerVoice shows actionable missing-speech-model banner opening deepsee
     await tick()
     await tick()
     tree = inst.render()
-    const banner = all(tree, n => n.props?.className === 'bt-mic-note bt-mic-note-action')[0]
-    assert.ok(banner, 'actionable missing-speech-model banner appears')
-    const settingsBtn = all(banner, n => n.type === 'button' && n.props?.className === 'bt-mic-note-btn')[0]
-    assert.ok(settingsBtn, 'Voice settings button rendered')
-    settingsBtn.props.onClick()
+    assert.equal(all(tree, n => String(n.props?.className ?? '').includes('bt-mic-note')).length, 0, 'no floating .bt-mic-note banner above composer')
+    assert.equal(notices.length, 1, 'dispatches actionable island toast notice')
+    assert.equal(notices[0].opts?.tone, 'warn')
+    assert.equal(typeof notices[0].opts?.action?.run, 'function', 'notice includes actionable Voice settings callback')
+    notices[0].opts.action.run()
     assert.deepEqual(openedSettings, ['deepseek-services'])
-    tree = inst.render()
-    assert.equal(all(tree, n => n.props?.className === 'bt-mic-note bt-mic-note-action').length, 0, 'banner dismisses after opening settings')
   } finally {
     inst.unmount()
   }

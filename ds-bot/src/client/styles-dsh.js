@@ -192,8 +192,7 @@ div:has(> nav [class*="_marks"]){display:none!important}
 [data-bt-news] [class*="_toBottomSlot"]>button{visibility:hidden!important;pointer-events:none!important}
 @media (prefers-reduced-motion:reduce){[class*="_toBottomSlot"]>button{animation:none}}
 .bt-ububble [class*="_markdown"]{color:inherit!important}
-[data-composer-dock]:has(.bt-btw){display:flex!important;flex-direction:column;align-items:center;width:100%;max-width:var(--dsh-composer-card-max-width,748px)}
-[data-composer-dock]:has(.bt-btw)>:not([data-slot="conversation.composer.dock"]){display:none!important}
+[data-chain-overlay-fallback="conversation.composer"]:has(~ [data-bt-suppress-takeover]),[data-chain-overlay-fallback="conversation.composer"]:has(~ * [data-bt-suppress-takeover]){display:contents!important}
 body[data-bt-effects=off] :is([data-composer-card],[data-chat-flow-kind=user] [class*="_actions"],[class*="_toBottomSlot"]>button){transition:none!important}
 body[data-bt-effects=off] [class*="_toBottomSlot"]>button{animation:none!important}
 `

@@ -12,12 +12,13 @@ const { outputFiles } = await build({
     contents: [
       "export { ToolCell, TriggerCell, ProfileUpdateCell, ChatRows, callTree, CellEmpty, Bubbles } from './src/client/cells.js'",
       "export { stackReplies } from './src/shared/group-replies.js'",
-      "export { QuestionDock, SettledQuestion } from './src/client/questions.js'",
-      "export { SecretDock } from './src/client/secret-card.js'",
+      "export { QuestionTail, SettledQuestion } from './src/client/questions.js'",
+      "export { SecretTail } from './src/client/secret-card.js'",
       "export { countCards } from './src/client/sources.js'",
       "export { DetailsDrawer } from './src/client/details-drawer.js'",
       "export { installLocale } from './src/client/i18n.js'",
-      "export { ViewMenuList, WidgetView, WidgetDock, SettledView, AnsweredView, ClosedView } from './src/client/widget-cell.js'",
+      "export { ViewMenuList, WidgetView, ViewTail, SettledView, AnsweredView, ClosedView } from './src/client/widget-cell.js'",
+      "export { makeTailContext } from './src/client/request-registry.js'",
     ].join('\n'),
     resolveDir: fileURLToPath(new URL('..', import.meta.url)),
   },
@@ -73,7 +74,7 @@ runInNewContext(outputFiles[0].text, {
     throw new Error(`Unexpected platform module ${name}`)
   },
 })
-const { ToolCell, TriggerCell, ProfileUpdateCell, ChatRows, callTree, stackReplies, CellEmpty, Bubbles, QuestionDock, SettledQuestion, SecretDock, countCards, ViewMenuList, WidgetView, WidgetDock, SettledView, AnsweredView, ClosedView } = module.exports
+const { ToolCell, TriggerCell, ProfileUpdateCell, ChatRows, callTree, stackReplies, CellEmpty, Bubbles, QuestionTail, SettledQuestion, SecretTail, countCards, ViewMenuList, WidgetView, ViewTail, SettledView, AnsweredView, ClosedView, makeTailContext } = module.exports
 const { DetailsDrawer, installLocale } = module.exports
 
 // Runs the effects collected since the last render; returns the cleanups.
@@ -657,14 +658,19 @@ test('a cell tells the docks which card calls it draws, until it unmounts', () =
 })
 
 const dockProps = (store, roster, { sessionId = chief.id, openState = 'open', actions = {}, held = {} } = {}) => ({
-  sessionId, actions,
-  useRoster: select => select(roster),
-  useCards: select => select(store.state),
-  useHeldCards: select => select(held),
-  useSession: select => select({ openState }),
+  ctx: makeTailContext({
+    sessionId,
+    actions,
+    hooks: {
+      useRoster: select => select(roster),
+      useCards: select => select(store.state),
+      useHeldCards: select => select(held),
+      useSession: select => select({ openState }),
+    },
+  }),
 })
 const docks = (store, roster, options) => {
-  const out = text(expand([QuestionDock(dockProps(store, roster, options)), SecretDock(dockProps(store, roster, options))]))
+  const out = text(expand([QuestionTail(dockProps(store, roster, options)), SecretTail(dockProps(store, roster, options))]))
   effects = []
   return out
 }
@@ -693,7 +699,7 @@ test('group-origin secret requests stay out of the dock and tool cell', () => {
     secretRequests: { chief: [entry] },
   })
   const pending = groupRoster(groupRequest)
-  assert.equal(SecretDock(dockProps(store, pending)), null)
+  assert.equal(SecretTail(dockProps(store, pending)), null)
   assert.ok(emptied(show(groupCall, { sessionId, roster: pending })))
   const settled = groupRoster({ ...groupRequest, status: 'canceled' })
   assert.ok(emptied(show(groupCall, { sessionId, roster: settled })))
@@ -725,13 +731,20 @@ test('a card whose call is not drawn waits in the dock; a drawn one shows only a
 // React needs the same hooks on every render: the dock reads the Enter preference
 // before its early returns, so a card arriving or moving to the transcript never
 // changes the count.
-test('the question dock calls the same hooks whether its card shows or not', () => {
+test('the question tail calls the same hooks whether its card shows or not', () => {
   const store = cardStore()
   const render = (roster) => {
     let calls = 0
-    const props = dockProps(store, roster)
-    props.useRoster = (select) => { calls += 1; return select(roster) }
-    const out = expand(QuestionDock(props))
+    const ctx = makeTailContext({
+      sessionId: chief.id,
+      actions: {},
+      hooks: {
+        useRoster: (select) => { calls += 1; return select(roster) },
+        useCards: select => select(store.state),
+        useHeldCards: select => select({}),
+      },
+    })
+    const out = expand(QuestionTail({ ctx }))
     return { calls, out }
   }
   const empty = render(team({}))
@@ -818,11 +831,11 @@ test('a question can be answered and a secret request canceled before history ar
   const answers = []
   const canceled = []
   const actions = { answerQuestion: async (...args) => answers.push(args), secretCancel: async id => canceled.push(id) }
-  const asking = expand(QuestionDock(dockProps(store, roster, { openState: 'cold', actions })))
+  const asking = expand(QuestionTail(dockProps(store, roster, { openState: 'cold', actions })))
   find(asking, node => node.type === 'button' && node.props.className === 'bt-q-opt').props.onClick()
   await Promise.resolve()
   assert.deepEqual(JSON.parse(JSON.stringify(answers)), [['chief', 'question', { selected: ['Short'], custom: '' }]])
-  const secret = expand(SecretDock(dockProps(store, roster, { openState: 'loading', actions })))
+  const secret = expand(SecretTail(dockProps(store, roster, { openState: 'loading', actions })))
   await find(secret, node => node.props['aria-label'] === 'Cancel the request').props.onClick()
   assert.deepEqual(canceled, ['request'])
   effects = []
@@ -1088,31 +1101,31 @@ test('a hidden-turn card floats in the dock while pending, then leaves the dock 
   const pendingCell = draw(root, store, { roster: pendingRoster })
   assert.equal(text(pendingCell.out), '')
   assert.deepEqual(store.state, {})
-  const pendingViewDock = expand(WidgetDock(dockProps(store, pendingRoster)))
-  const pendingQuestionDock = expand(QuestionDock(dockProps(store, pendingRoster)))
+  const pendingViewDock = expand(ViewTail(dockProps(store, pendingRoster)))
+  const pendingQuestionDock = expand(QuestionTail(dockProps(store, pendingRoster)))
   assert.match(text(pendingViewDock), /Pick a lane/)
   assert.match(text(pendingQuestionDock), /Which draft\?/)
   pendingCell.unmount()
 
-  // Once closed by message or dismiss, both docks empty and the hidden turn draws only the settled cards.
+  // Once closed by message or dismiss, both tails empty and the hidden turn draws only the settled cards.
   const closedRoster = team({
     exchangeTurns: { [chief.id]: [1] },
     questions: {},
     views: {},
     closedCards: { [chief.id]: { 'q-hidden': 'dismissed', 'v-hidden': 'replied' } },
   })
-  assert.equal(expand(WidgetDock(dockProps(store, closedRoster))), null)
-  assert.equal(expand(QuestionDock(dockProps(store, closedRoster))), null)
+  assert.equal(expand(ViewTail(dockProps(store, closedRoster))), null)
+  assert.equal(expand(QuestionTail(dockProps(store, closedRoster))), null)
   const settledCell = show(root, { roster: closedRoster })
   assert.equal(text(settledCell), 'Which draft?DismissedPick a laneAnswered by message')
-  assert.deepEqual(findAll(settledCell, each => each.type === 'button').map(each => each.props?.className), ['bt-q-head bt-q-fold', 'bt-q-head bt-q-fold'])
+  assert.deepEqual(findAll(settledCell, each => each.type === 'div' && each.props?.role === 'button').map(each => each.props?.className), ['bt-q-head bt-q-fold', 'bt-q-head bt-q-fold'])
 
-  // A card carried from an earlier part stays in the dock even if the current part drew the same call id.
+  // A card carried from an earlier part stays in the tail even if the current part drew the same call id.
   store.noteCards(chief.id, ['same-call'], 1)
   const carriedRoster = team({
     views: { [chief.id]: { id: 'v-2', callId: 'same-call', callSessionId: 'chief-old', ...pick } },
   })
-  assert.match(text(expand(WidgetDock(dockProps(store, carriedRoster)))), /Pick a lane/)
+  assert.match(text(expand(ViewTail(dockProps(store, carriedRoster)))), /Pick a lane/)
   assert.ok(find(show(call('show_view', 'same-call', { args: pick }), { roster: carriedRoster }), each => each.props?.className === 'bt-q-gone') !== undefined)
 })
 

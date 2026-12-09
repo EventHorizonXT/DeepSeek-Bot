@@ -545,7 +545,8 @@ button.dsb-sub-crumb:focus-visible{outline:2px solid var(--bt-accent);outline-of
 .dsb-compaction-chev{display:inline-flex;align-items:center;color:var(--bt-ink-3);transition:transform .16s ease}
 .dsb-compaction-chev svg{width:12px;height:12px}
 .dsb-compaction[data-open] .dsb-compaction-chev{transform:rotate(90deg)}
-.dsb-compaction-summary{margin:0 auto;max-width:min(680px,100%);padding:10px 12px;border-radius:12px;background:var(--bt-card);box-shadow:inset 0 0 0 1px var(--bt-line);color:var(--bt-ink-2);font-size:13px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;box-sizing:border-box}
+.dsb-compaction-summary{--bt-q-py:10px;--bt-q-px:12px;margin:0 auto;max-width:min(680px,100%)}
+.dsb-compaction-summary-text{color:var(--bt-ink-2);font-size:13px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere}
 
 .dsb-slot-error,.dsb-session-error,.dsb-card-error-compact{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0;padding:8px 12px;border-radius:12px;background:var(--bt-card);box-shadow:inset 0 0 0 1px var(--bt-line);color:var(--bt-ink-2);font-size:13px;line-height:18px;box-sizing:border-box}
 .dsb-frame>.dsb-slot-error{position:fixed;left:50%;bottom:24px;z-index:90;transform:translateX(-50%);max-width:min(520px,calc(100vw - 32px));margin:0}
@@ -574,30 +575,10 @@ button.dsb-sub-crumb:focus-visible{outline:2px solid var(--bt-accent);outline-of
 .dsb-cmenu-code{font-family:var(--bt-mono);font-size:11px;font-weight:400;color:var(--bt-ink-3)}
 .dsb-cmenu-sub{font-size:12px;line-height:16px;color:var(--bt-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
-/* Foreground DM tool approval dock: a stack of raised approval ViewCards (approval-card.js). */
-.dsb-approval-dock{width:100%;max-width:min(992px,100%);display:flex;flex-direction:column;gap:8px}
-
-/* Delivered files row (deliverables/presented + SaveFileAction). */
-.dsb-deliverables{display:flex;flex-direction:column;gap:6px;margin:4px 0;max-width:min(680px,100%)}
+/* Delivered inline image frames (file rows are styled by `DeepViewFileRows` in UI_CSS). */
 .dsb-delivered-image.dsb-timg-btn{max-width:100%}
 .dsb-delivered-image[hidden]{display:none}
 .dsb-delivered-image .dsb-timg{max-height:min(460px,60vh)}
-.dsb-deliverable{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;background:var(--bt-card);box-shadow:inset 0 0 0 1px var(--bt-line);box-sizing:border-box}
-.dsb-deliverable-icon{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;background:var(--bt-hover);color:var(--bt-ink-2)}
-.dsb-deliverable-icon svg{width:15px;height:15px}
-.dsb-deliverable-text{display:flex;flex-direction:column;min-width:0;flex:1 1 auto;gap:1px}
-.dsb-deliverable-name{font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dsb-deliverable-link{display:inline-flex;align-items:center;min-height:28px;padding:0;border:0;background:none;color:var(--bt-ink);font:inherit;font-size:13px;line-height:18px;font-weight:500;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.dsb-deliverable-link:hover{color:var(--bt-accent);text-decoration:underline}
-.dsb-deliverable-link:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px;border-radius:6px}
-.dsb-deliverable-desc{font-size:12px;line-height:16px;color:var(--bt-ink-2);overflow-wrap:anywhere}
-.dsb-deliverable-actions{display:inline-flex;align-items:center;gap:4px;flex:none}
-.dsb-deliverable-act{width:28px;height:28px;min-width:28px;min-height:28px;color:var(--bt-ink-2)}
-.dsb-deliverable-act svg{width:14px;height:14px}
-.dsb-deliverables-toggle{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;min-height:28px;padding:2px 10px;border:0;border-radius:8px;background:var(--bt-hover);color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer}
-.dsb-deliverables-toggle:hover{background:var(--bt-active);color:var(--bt-ink)}
-.dsb-deliverables-toggle:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
-.dsb-deliverables-toggle svg{width:13px;height:13px}
 
 body:is([data-bt-effects=reduced],[data-bt-effects=off],[data-bt-os=windows]) .dsb-mobile-menu{-webkit-backdrop-filter:none;backdrop-filter:none}
 

@@ -120,8 +120,6 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
   })
   const [hostListening, setHostListening] = useState(false)
   const [hostBusy, setHostBusy] = useState(false)
-  const [hostNote, setHostNote] = useState('')
-  const [missingModel, setMissingModel] = useState(false)
   const [elapsedSec, setElapsedSec] = useState(0)
   const [levels, setLevels] = useState(DEFAULT_LEVELS)
   const hostCapture = useRef(undefined)
@@ -160,10 +158,8 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
     }
   }, [])
   useEffect(() => {
-    if (!hostNote) return undefined
-    const timer = setTimeout(() => setHostNote(''), 2600)
-    return () => clearTimeout(timer)
-  }, [hostNote])
+    if (dictation.note) actions.notice?.(dictation.note, { tone: 'warn' })
+  }, [dictation.note])
   const listening = dictation.listening || hostListening
   const cancelDictationRef = useRef(null)
   cancelDictationRef.current = () => {
@@ -242,21 +238,23 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
           const afterChar = at && at.end < value.length ? value[at.end] ?? '' : ''
           inputActions.insertText(spacedDictation(text, beforeChar, afterChar), at)
         }
-        if (limitReached && mounted.current) setHostNote(t('That was too long to recognize'))
+        if (limitReached && mounted.current) actions.notice?.(t('That was too long to recognize'), { tone: 'warn' })
       })
       .catch((error) => {
         if (ctl.signal.aborted || !mounted.current) return
         const kind = error?.kind
-        setHostNote(kind === 'too-long' ? t('That was too long to recognize') : t("Couldn't reach the speech service"))
+        actions.notice?.(kind === 'too-long' ? t('That was too long to recognize') : t("Couldn't reach the speech service"), { tone: 'warn' })
       })
       .finally(() => {
         if (hostAbort.current === ctl) hostAbort.current = undefined
         if (mounted.current) setHostBusy(false)
       })
   }
+  const openVoiceSettings = () => {
+    actions.openSettings?.('deepseek-services')
+  }
   const toggleMic = () => {
     if (hostBusy) return
-    setMissingModel(false)
     if (dictation.listening) { dictation.stop(); return }
     if (hostListening && hostCapture.current) { finishHostDictation(false); return }
     const speech = actions.speech?.()
@@ -274,7 +272,12 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
             dictation.start()
             return
           }
-          setMissingModel(true)
+          actions.notice?.(t('Voice input needs its speech model'), {
+            tone: 'warn',
+            ...(typeof actions?.openSettings === 'function'
+              ? { action: { label: t('Voice settings'), run: openVoiceSettings } }
+              : {}),
+          })
           return
         }
         const cap = await openCapture()
@@ -288,7 +291,7 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
       .catch((error) => {
         if (!mounted.current || hostGen.current !== gen) return
         const kind = error?.kind
-        setHostNote(kind === 'blocked' ? t('Microphone access is blocked') : t("Couldn't start dictation"))
+        actions.notice?.(kind === 'blocked' ? t('Microphone access is blocked') : t("Couldn't start dictation"), { tone: 'warn' })
       })
       .finally(() => { if (mounted.current && hostGen.current === gen) setHostBusy(false) })
   }
@@ -300,14 +303,9 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
     cancelDictationRef.current?.()
   }
   const openVoiceChat = () => {
-    setMissingModel(false)
     if (dictation.listening) dictation.stop()
     if (hostListening || hostBusy || hostCapture.current || hostAbort.current) cancelHostDictation()
     actions.openVoice(sessionId)
-  }
-  const openVoiceSettings = () => {
-    setMissingModel(false)
-    actions.openSettings?.('deepseek-services')
   }
   const insertIntoComposer = (text) => {
     inputActions.insertText(text, inputActions.captureInsertion())
@@ -353,8 +351,6 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
   // DS Bot's own desktop window provides no separate DSH UI mic, so it keeps this button
   // and routes dictation straight through the host speech controller.
   const pluginMic = typeof actions.hasPluginMic === 'function' ? actions.hasPluginMic() : actions.speech() !== undefined
-  const note = hostNote || dictation.note
-  const canOpenSettings = typeof actions?.openSettings === 'function'
   return h(Fragment, null,
     pluginMic ? (voiceChat ? null : h('span', { ref: composerRoot, hidden: true })) : (
       listening
@@ -398,21 +394,7 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
       ref: composerRoot, type: 'button', className: 'bt-voice', 'aria-label': t('Start voice chat'), title: t('Voice chat'),
       disabled: disabled || listening,
       onMouseDown: keepComposerFocus, onClick: openVoiceChat,
-    }, h(WaveIcon, { size: 18 })) : null,
-    missingModel ? h('div', { className: 'bt-mic-note bt-mic-note-action', role: 'status' },
-      h('span', null, t('Voice input needs its speech model')),
-      canOpenSettings ? h('button', {
-        type: 'button',
-        className: 'bt-mic-note-btn',
-        onClick: openVoiceSettings,
-      }, t('Voice settings')) : null,
-      h('button', {
-        type: 'button',
-        className: 'bt-mic-note-x',
-        'aria-label': t('Dismiss'),
-        onClick: () => setMissingModel(false),
-      }, h(CloseIcon))) : null,
-    !missingModel && note ? h('span', { className: 'bt-mic-note', role: 'status' }, note) : null)
+    }, h(WaveIcon, { size: 18 })) : null)
 }
 
 // Character marks for the "@" menu rows. Each Bot keeps one component, so the menu

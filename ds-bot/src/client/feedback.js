@@ -164,9 +164,11 @@ export function ErrorToast({ useUi, actions }) {
     onBlur: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false) },
   },
     h('span', { className: 'bt-toast-text' }, toast.text),
-    isError
-      ? h('button', { type: 'button', className: 'bt-toast-link', onClick: () => { actions.dismissToast(toast.token); actions.openSettings('feedback') } }, t('Details'))
-      : null,
+    toast.action && typeof toast.action.run === 'function'
+      ? h('button', { type: 'button', className: 'bt-toast-link', onClick: () => { actions.dismissToast(toast.token); toast.action.run() } }, toast.action.label)
+      : isError
+        ? h('button', { type: 'button', className: 'bt-toast-link', onClick: () => { actions.dismissToast(toast.token); actions.openSettings('feedback') } }, t('Details'))
+        : null,
     h('button', { type: 'button', className: 'bt-icon-btn bt-toast-close', 'aria-label': t('Dismiss'), onClick: () => setLeaving(true) }, h(CloseIcon)))
 }
 

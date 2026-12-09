@@ -1,15 +1,14 @@
 // Guards DS Bot's canonical UI carrier architecture across `ds-bot/src/client/` and `app/ui/src/`.
 // Every product interaction family must compose from `ds-bot/src/client/ui/`:
-//   - Top surfaces / notices   -> `ui/island.js`   (DynamicIsland, IslandNotice, IslandPod, IslandPanel, IslandPager)
-//   - Every request card       -> `ui/card.js`     (ViewCard: host cards and, through `view-card.js`, show_view
-//                                                   blueprints; pending or settled, inline or raised)
-//   - Tool rows & dock stack   -> `ui/card.js`     (CardShell, CardDock)
-//   - Continuous & stepped     -> `ui/slider.js`   (Slider)
-//   - Centered modals          -> `ui/dialog.js`   (Dialog)
-//   - Anchored popovers/menus  -> `ui/popover.js`  (PopoverMenu, useAnchoredMenu, useInlineMenu, Collapse)
-//   - Settings & form controls -> `ui/controls.js` (Switch, SwitchRow, SettingSection, SettingCard, SettingRow,
-//                                                   Choice, SelectMenu, Segmented, InlineText, StatusAlert,
-//                                                   EmptyState, SearchInput)
+//   - Top surfaces / notices   -> `ui/island.js`           (DynamicIsland, IslandNotice, IslandPod, IslandPanel, IslandPager)
+//   - Every request card       -> `ui/deep-view.js`        (DeepView, DeepViewRow, BlueprintSlot; `deep-view-blueprint.js` wires show_view)
+//   - Declarative card blocks  -> `ui/deep-view-blocks.js` (DeepViewOptions, DeepViewFields, DeepViewCode, DeepViewDiff, DeepViewActions, DeepViewFileRows)
+//   - Continuous & stepped     -> `ui/slider.js`           (Slider)
+//   - Centered modals          -> `ui/dialog.js`           (Dialog)
+//   - Anchored popovers/menus  -> `ui/popover.js`          (PopoverMenu, useAnchoredMenu, useInlineMenu, Collapse)
+//   - Settings & form controls -> `ui/controls.js`         (Switch, SwitchRow, SettingSection, SettingCard, SettingRow,
+//                                                           Choice, SelectMenu, Segmented, InlineText, StatusAlert,
+//                                                           EmptyState, SearchInput)
 //
 // `test/ui-architecture-debt.json` records legacy counts that predate the guard; the CI test
 // fails when any file introduces a new violation, and when an existing one is removed without
@@ -94,14 +93,26 @@ export function stripComments(text) {
 }
 
 const isUiCarrier = file => file.startsWith('ds-bot/src/client/ui/')
+const DEEP_VIEW_CARRIERS = new Set([
+  'ds-bot/src/client/ui/deep-view.js',
+  'ds-bot/src/client/ui/deep-view-blocks.js',
+])
+const PURE_DEEP_VIEW_LAYER = new Set([
+  'ds-bot/src/client/ui/deep-view.js',
+  'ds-bot/src/client/ui/deep-view-blocks.js',
+  'ds-bot/src/client/request-registry.js',
+  'ds-bot/src/client/transcript-tail.js',
+])
+const FORBIDDEN_DEEP_VIEW_IMPORTS_RE = /\b(?:import|export)\s+[^;\n]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g
+const FORBIDDEN_SPECIFIER_RE = /^(?:deep-view(?:\/.*)?|(?:\.\.?\/)+(?:questions|secret-card|connectors|handoff-card|computer|model-menu|learning-card|btw|widget-cell|approval-card|deep-view-blueprint|plugin-tail)\.js)$/
 
 const SWITCH_RE = /\brole\s*:\s*['"]switch['"]|(?<!\[)\brole=["']switch["']/g
 const SLIDER_RE = /\btype\s*:\s*['"]range['"]|(?<!\[)\btype=["']range["']|\brole\s*:\s*['"]slider['"]|(?<!\[)\brole=["']slider["']/g
 const SELECT_RE = /\b(?:h|createElement)\(\s*['"]select['"]/g
 const DIALOG_RE = /\brole\s*:\s*['"](?:dialog|alertdialog)['"]|(?<!\[)\brole=["'](?:dialog|alertdialog)["']/g
-// Match JS className expressions (string literals, template literals, or ternaries) that build a bare raised/dock/settled card shell outside ui/card.js.
+// Match JS className expressions (string literals, template literals, or ternaries) that build a bare raised/dock/settled card shell outside ui/deep-view*.js.
 const CARD_SHELL_RE = /\bclassName\s*:[^\n;]*\b(bt-q-raised|bt-q-dock|bt-q-settled)\b/g
-// One card: nothing outside ui/card.js reaches for the frame, a second card component, or bare
+// One card: nothing outside ui/deep-view*.js reaches for the frame, a second card component, or bare
 // `.bt-q` frame markup.
 const CARD_COMPONENT_RE = /\b(ActionCard|SettledCard|WidgetCard|CardFrame|SettledFrame)\b/g
 const CARD_FRAME_CLASS_RE = /\bclassName\s*:[^\n;]*?['"`\s](bt-q|dv-q|bt-mw-card|dsb-approval)(?=['"`\s])/g
@@ -128,17 +139,26 @@ export const checks = {
   ),
   cards: (file, text) => {
     if (!file.endsWith('.js')) return []
-    if (file === 'ds-bot/src/client/ui/card.js') return []
+    if (DEEP_VIEW_CARRIERS.has(file)) return []
     return [...text.matchAll(CARD_SHELL_RE)].map(m => m[1])
   },
   cardComponents: (file, text) => {
     if (!file.endsWith('.js')) return []
-    if (file === 'ds-bot/src/client/ui/card.js') return []
+    if (DEEP_VIEW_CARRIERS.has(file)) return []
     return [...text.matchAll(CARD_COMPONENT_RE)].map(m => m[1])
   },
   cardFrames: (file, text) => {
-    if (!file.endsWith('.js') || file === 'ds-bot/src/client/ui/card.js') return []
+    if (!file.endsWith('.js') || DEEP_VIEW_CARRIERS.has(file)) return []
     return [...text.matchAll(CARD_FRAME_CLASS_RE)].map(m => `className:'${m[1]}'`)
+  },
+  deepViewImports: (file, text) => {
+    if (!file.endsWith('.js') || !PURE_DEEP_VIEW_LAYER.has(file)) return []
+    const bad = []
+    for (const m of text.matchAll(FORBIDDEN_DEEP_VIEW_IMPORTS_RE)) {
+      const spec = m[1] ?? m[2] ?? ''
+      if (FORBIDDEN_SPECIFIER_RE.test(spec)) bad.push(`import:'${spec}'`)
+    }
+    return bad
   },
   approvalCards: (file, text) => {
     if (!file.endsWith('.js') || file === 'ds-bot/src/client/approval-card.js') return []

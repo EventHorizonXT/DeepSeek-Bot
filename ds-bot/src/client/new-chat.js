@@ -215,15 +215,15 @@ export function NewChat({ mode, sectionId = null, paneLeft, roster, actions }) {
       h('div', { className: 'bt-nc-spacer' }),
       error ? h('div', { className: 'bt-error' }, error) : null,
       h('div', { className: 'bt-nc-compose' },
-        pasted === null ? null : h('div', { className: 'bt-paste-dock' }, h(PasteCard, {
-          text: pasted.text,
-          onPutBack: () => { setMessage(current => `${current}${pasted.text}`); setPasted(null); messageRef.current?.focus() },
-          onRemove: () => {
-            if (message.trim() === '') pendingSend.current = { current: null }
-            setPasted(null)
-          },
-        })),
         h('div', { className: 'bt-nc-card' },
+          pasted === null ? null : h('div', { className: 'bt-paste-list' }, h(PasteCard, {
+            text: pasted.text,
+            onPutBack: () => { setMessage(current => `${current}${pasted.text}`); setPasted(null); messageRef.current?.focus() },
+            onRemove: () => {
+              if (message.trim() === '') pendingSend.current = { current: null }
+              setPasted(null)
+            },
+          })),
           h('span', { className: 'bt-nc-plus', 'aria-hidden': true }, h(PlusIcon)),
           h('textarea', {
             ref: messageRef, rows: 1, value: message, placeholder, 'aria-label': placeholder,
