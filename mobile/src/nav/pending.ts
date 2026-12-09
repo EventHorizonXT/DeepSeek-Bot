@@ -13,6 +13,7 @@ export interface PendingItem {
   botId?: string
   roomId?: string
   sessionId?: string
+  surface?: string
   summary: string
 }
 
@@ -40,6 +41,7 @@ function fromInbox(team: TeamState, items: InboxItem[]): PendingItem[] {
       ...(item.botId !== undefined ? { botId: item.botId } : {}),
       ...(item.roomId !== undefined ? { roomId: item.roomId } : {}),
       ...(item.sessionId !== undefined ? { sessionId: item.sessionId } : {}),
+      ...(item.surface !== undefined ? { surface: item.surface } : {}),
       summary: inboxSummary(item, t, (id: string) => names.get(id)),
     }))
 }

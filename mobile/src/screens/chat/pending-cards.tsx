@@ -84,13 +84,16 @@ export function QuestionBody({ question, sessionId, call, p }: { question: Quest
 export function SecretBody({ secret, botName, call, p }: { secret: SecretRequest; botName?: string; call: Call; p: Palette }) {
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
+  const busyRef = useRef(false)
   const [error, setError] = useState('')
   const allow = secret.kind === 'allow'
+  const trimmedName = (secret.name ?? '').trim()
   const canAnswer = canCallEndpoint(allow ? 'secret-allow' : 'secret-set', Platform.OS)
   useSensitiveWipe(() => setValue(''))
 
   const send = async (endpoint: string, payload: Record<string, unknown>) => {
-    if (busy) return
+    if (busyRef.current) return
+    busyRef.current = true
     setBusy(true)
     setError('')
     try {
@@ -101,6 +104,7 @@ export function SecretBody({ secret, botName, call, p }: { secret: SecretRequest
       if ((failure as { code?: string })?.code !== 'unlock/canceled') setError((failure as Error)?.message ?? String(failure))
     } finally {
       setValue('')
+      busyRef.current = false
       setBusy(false)
     }
   }
@@ -116,12 +120,12 @@ export function SecretBody({ secret, botName, call, p }: { secret: SecretRequest
   const scope = Array.isArray(secret.scope) ? secret.scope.join(', ') : secret.scope
   return (
     <View>
-      <DeepViewMetaChip label={secret.name ?? ''} p={p} />
+      {trimmedName !== '' ? <DeepViewMetaChip label={trimmedName} p={p} /> : null}
       {secret.purpose ? <Text style={[type.small, { color: p.ink2, marginTop: 6 }]}>{secret.purpose}</Text> : null}
       {allow && scope ? <Text style={[type.caption, { color: p.ink3, marginTop: 4 }]}>{scope}</Text> : null}
       {!allow && canAnswer ? (
         <TextInput style={[styles.secretInput, { color: p.ink, borderColor: p.line }]} value={value} onChangeText={setValue}
-          placeholder={t('Value of {name}', { name: secret.name ?? '' })} placeholderTextColor={p.ink3}
+          placeholder={t('Value of {name}', { name: trimmedName })} placeholderTextColor={p.ink3}
           autoCapitalize="none" autoCorrect={false} secureTextEntry />
       ) : null}
       {!canAnswer ? (
@@ -132,8 +136,8 @@ export function SecretBody({ secret, botName, call, p }: { secret: SecretRequest
         {canAnswer ? (
           allow ? (
             <DeepViewButton label={busy ? t('Allowing…') : t('Allow')} variant="primary"
-              disabled={busy || secret.name === undefined || secret.name === ''}
-              accessibilityLabel={secret.name !== undefined && secret.name !== '' ? t('Let {bot} use {name}?', { bot: botName ?? t('the Bot'), name: secret.name }) : undefined}
+              disabled={busy || trimmedName === ''}
+              accessibilityHint={trimmedName !== '' ? t('Let {bot} use {name}?', { bot: botName ?? t('the Bot'), name: trimmedName }) : undefined}
               onPress={() => void send('secret-allow', {})} p={p} />
           ) : (
             <DeepViewButton label={busy ? t('Saving…') : t('Save')} variant="primary" disabled={busy || value.trim() === ''} onPress={save} p={p} />
@@ -148,9 +152,10 @@ export function SecretBody({ secret, botName, call, p }: { secret: SecretRequest
 // The title of a secret card (the frame's, and the inbox row's): an allow names the
 // key it would hand over; a fill names the Bot that asks.
 export function secretTitle(secret: SecretRequest, botName: string): string {
+  const trimmedName = (secret.name ?? '').trim()
   if (secret.kind === 'allow') {
-    return secret.name !== undefined && secret.name !== ''
-      ? t('Let {bot} use {name}?', { bot: botName, name: secret.name })
+    return trimmedName !== ''
+      ? t('Let {bot} use {name}?', { bot: botName, name: trimmedName })
       : t('Allow a secret')
   }
   return t('{name} needs a key', { name: botName })

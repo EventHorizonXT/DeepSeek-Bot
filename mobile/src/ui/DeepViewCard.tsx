@@ -22,6 +22,7 @@ export interface DeepViewActionItem {
   flex?: boolean
   onPress: () => void
   accessibilityLabel?: string
+  accessibilityHint?: string
 }
 
 export interface DeepViewCardProps {
@@ -47,7 +48,7 @@ export interface DeepViewCardProps {
   children?: React.ReactNode
 }
 
-export function DeepViewButton({ label, variant = 'secondary', disabled, flex = true, fullWidth = false, onPress, accessibilityLabel, p }: {
+export function DeepViewButton({ label, variant = 'secondary', disabled, flex = true, fullWidth = false, onPress, accessibilityLabel, accessibilityHint, p }: {
   label: string
   variant?: 'primary' | 'secondary' | 'danger'
   disabled?: boolean
@@ -58,10 +59,11 @@ export function DeepViewButton({ label, variant = 'secondary', disabled, flex = 
   fullWidth?: boolean
   onPress: () => void
   accessibilityLabel?: string
+  accessibilityHint?: string
   p: Palette
 }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} disabled={disabled} onPress={onPress}
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint} disabled={disabled} onPress={onPress}
       style={({ pressed }) => [
         styles.button,
         flex && !fullWidth ? styles.buttonFlex : null,
@@ -81,7 +83,7 @@ export function DeepViewActions({ items, p }: { items: DeepViewActionItem[]; p: 
     <View style={styles.actions}>
       {items.map(item => (
         <DeepViewButton key={item.key} label={item.label} variant={item.variant} disabled={item.disabled} flex={item.flex}
-          onPress={item.onPress} accessibilityLabel={item.accessibilityLabel} p={p} />
+          onPress={item.onPress} accessibilityLabel={item.accessibilityLabel} accessibilityHint={item.accessibilityHint} p={p} />
       ))}
     </View>
   )
@@ -136,14 +138,15 @@ export function DeepViewCard({ variant = 'active', indent = false, tone = 'defau
   ) : variant === 'settled' ? (
     <View style={[styles.settled, { backgroundColor: p.card, borderColor: p.line }]}>{framed}</View>
   ) : (
-    <View style={[styles.card, shadow(1), { backgroundColor: p.card, borderColor: tone === 'alert' ? p.danger : p.line }]}>{framed}</View>
+    <View accessibilityRole={tone === 'alert' ? 'alert' : undefined} style={[styles.card, shadow(1), { backgroundColor: p.card, borderColor: tone === 'alert' ? p.danger : p.line }]}>{framed}</View>
   )
-  // The card itself carries the press handlers: wrapping it in a full-width Pressable
-  // would stretch it past its own 92% width.
+  // Settled and unframed cards fill the chat column width (matching desktop SettledQuestion),
+  // while active interactive cards stay at 92% (capped at 560px) flush with Bot bubbles.
+  const fullColumn = unframed || variant === 'settled'
   const inner = onLongPress !== undefined ? (
-    <Pressable onLongPress={onLongPress} style={unframed ? styles.unframedWidth : styles.inFlow}>{body}</Pressable>
+    <Pressable onLongPress={onLongPress} style={fullColumn ? styles.unframedWidth : styles.inFlow}>{body}</Pressable>
   ) : (
-    <View style={unframed ? styles.unframedWidth : styles.inFlow}>{body}</View>
+    <View style={fullColumn ? styles.unframedWidth : styles.inFlow}>{body}</View>
   )
   // Group indent as outer padding, never a margin on the card: the card's own 92%
   // width then measures against the space after the indent, so the right edge keeps
@@ -163,7 +166,7 @@ const styles = StyleSheet.create({
   settled: { borderRadius: radius.dialog, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
   unframed: { gap: 10 },
   head: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
-  dismiss: { width: 44, height: 44, marginTop: -10, marginRight: -12, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  dismiss: { width: 44, height: 44, marginVertical: -10, marginRight: -12, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, borderWidth: 1, borderStyle: 'dashed', flexShrink: 0 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 12 },
   button: {
@@ -180,7 +183,7 @@ const styles = StyleSheet.create({
 export function DeepViewMetaChip({ label, p }: { label: string; p: Palette }) {
   return (
     <View style={[stylesMeta.chip, { backgroundColor: p.hover }]}>
-      <Text selectable style={[typeScale.small, { color: p.ink, fontFamily: Platform.OS === 'ios' ? 'Menlo' : MONO }]} numberOfLines={1}>{label}</Text>
+      <Text selectable style={[typeScale.small, { color: p.ink, fontFamily: Platform.OS === 'ios' ? 'Menlo' : MONO }]}>{label}</Text>
     </View>
   )
 }

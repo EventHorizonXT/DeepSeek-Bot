@@ -180,7 +180,11 @@ function ComputerControl({ botId, team, call }: { botId: string; team: unknown; 
   const active = control?.state !== undefined && control.state !== 'idle'
   const app = control?.app ?? ''
   useEffect(() => {
-    if (!active || app !== undefined) { setError(''); busyRef.current = false; setBusy(false) }
+    setError('')
+    if (!active) {
+      busyRef.current = false
+      setBusy(false)
+    }
   }, [active, app])
   if (!active) return null
   const canStop = canCallEndpoint('computer-stop', Platform.OS)

@@ -59,10 +59,10 @@ test('ChatView wires every exit path of the wipe matrix', () => {
 test('secret allow is fail-closed and the name chip always shows', () => {
   const source = readFileSync(new URL('./pending-cards.tsx', import.meta.url), 'utf8')
   const body = source.slice(source.indexOf('export function SecretBody'), source.indexOf('export function secretTitle'))
-  // The monospace name chip renders before any input or button, on every entry point.
-  assert.match(body, /<DeepViewMetaChip label=\{secret\.name \?\? ''\}/)
-  // An allow without a name cannot be approved at all.
-  assert.match(body, /disabled=\{busy \|\| secret\.name === undefined \|\| secret\.name === ''\}/)
+  // The monospace name chip renders before any input or button whenever a non-blank name exists.
+  assert.match(body, /trimmedName !== '' \? <DeepViewMetaChip label=\{trimmedName\}/)
+  // An allow without a non-blank name cannot be approved at all (fail-closed).
+  assert.match(body, /disabled=\{busy \|\| trimmedName === ''\}/)
   // The web build cannot answer secrets at all.
   assert.match(body, /canCallEndpoint\(allow \? 'secret-allow' : 'secret-set'/)
 })

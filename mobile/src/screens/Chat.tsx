@@ -396,7 +396,10 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
   const connectorRequests = useMemo(() => (team?.connectorRequests?.[bot?.id ?? ''] ?? []).filter((r: { status?: string }) => r.status === 'pending'), [team?.connectorRequests, bot?.id])
   const mailRequests = useMemo(() => (team?.mailRequests?.[bot?.id ?? ''] ?? []).filter((r: { status?: string }) => r.status === 'pending'), [team?.mailRequests, bot?.id])
   const handoff = (team as { browserHolds?: Record<string, { callId?: string; reason?: string; note?: string }> } | null)?.browserHolds?.[bot?.id ?? '']
-  const browserHold = handoff !== undefined && handoff.callId !== undefined ? { callId: handoff.callId, reason: handoff.reason, note: handoff.note } : undefined
+  const browserHold = useMemo(
+    () => (handoff !== undefined && handoff.callId !== undefined ? { callId: handoff.callId, reason: handoff.reason, note: handoff.note } : undefined),
+    [handoff?.callId, handoff?.reason, handoff?.note],
+  )
   const btw = useMemo(
     () => ((team as { btwCards?: Record<string, { id: string; partId?: string; question?: string; answer?: string; failure?: string }[]> } | null)?.btwCards?.[bot?.id ?? ''] ?? []).filter(card => card.partId === undefined || card.partId === sessionId),
     [team?.btwCards, bot?.id, sessionId],
@@ -505,7 +508,7 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
       streamStore.feed(event, data as { sessionId?: string; attemptId?: string; phase?: string; text?: string })
       if (event === 'hello') wipeRegistry.wipeAll()
     })
-  }, [onFeed, streamStore])
+  }, [onFeed, streamStore, wipeRegistry])
   useEffect(() => {
     if (onFeed === undefined) return
     const gen = generation.current
@@ -635,7 +638,11 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
   )
   const computerHolds = (team as { computerLive?: { holds?: Record<string, { id?: string; by?: string; fromBot?: boolean; callId?: string; reason?: string; note?: string }> } } | null)?.computerLive?.holds
   const rawComputerHold = bot !== undefined ? computerHolds?.[bot.id] : undefined
-  const computerHold = isComputerHandoff(rawComputerHold) && bot !== undefined ? { hold: { reason: rawComputerHold?.reason, note: rawComputerHold?.note }, botId: bot.id } : undefined
+  const computerHoldActive = isComputerHandoff(rawComputerHold)
+  const computerHold = useMemo(
+    () => (computerHoldActive && bot !== undefined ? { hold: { reason: rawComputerHold?.reason, note: rawComputerHold?.note }, botId: bot.id } : undefined),
+    [computerHoldActive, bot?.id, rawComputerHold?.reason, rawComputerHold?.note],
+  )
   const botBlocked = bot !== undefined && directChatBlock(bot) !== undefined ? bot.blocked : undefined
   const providerName = botBlocked !== undefined ? ((team?.models ?? []).find(model => model.ref.split('/')[0] === botBlocked.provider)?.providerName ?? botBlocked.provider ?? '') : ''
   // A jump reminder belongs to an inline view card that is not the newest transcript
@@ -655,7 +662,7 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
     ...(bot?.name !== undefined ? { botName: bot.name } : {}),
     connectorRequests,
     mailRequests,
-    ...(browserHold !== undefined ? { handoff: browserHold } : {}),
+    ...(browserHold !== undefined ? { handoff: browserHold, ...(bot?.id !== undefined ? { handoffBotId: bot.id } : {}) } : {}),
     views: tailViews,
     jumpRows: jumpEntries.map(entry => ({
       rowKey: `msg:${entry.rowKey}`,
@@ -713,11 +720,16 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
   const rowsRef = useRef(rows)
   rowsRef.current = rows
   const scrollRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const scrollSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const scrollRetryCountRef = useRef(0)
   const clearScrollRetry = useCallback(() => {
     if (scrollRetryTimerRef.current !== null) {
       clearTimeout(scrollRetryTimerRef.current)
       scrollRetryTimerRef.current = null
+    }
+    if (scrollSettleTimerRef.current !== null) {
+      clearTimeout(scrollSettleTimerRef.current)
+      scrollSettleTimerRef.current = null
     }
     scrollRetryCountRef.current = 0
     scrollRetryRowKeyRef.current = null
@@ -730,6 +742,10 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
     scrollRetryRowKeyRef.current = rowKey
     restoredForRef.current = chatKey
     list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 })
+    scrollSettleTimerRef.current = setTimeout(() => {
+      scrollSettleTimerRef.current = null
+      scrollRetryRowKeyRef.current = null
+    }, 600)
     return true
   }, [chatKey, clearScrollRetry])
   const handleViewSettled = useCallback(() => {

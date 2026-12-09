@@ -9,12 +9,7 @@ const ZH = DESKTOP_ZH as Record<string, string>
 const MOBILE_SENSE = new Set(['New', 'Light', 'Back', 'Unknown', 'Verified'])
 
 const MOBILE_ZH: Record<string, string> = {
-  'Stopping…': '停止中…',
   'queued': '排队中',
-  'Send': '发送',
-  'Deny': '拒绝',
-  'Decline': '拒绝',
-  'Dismiss': '忽略',
   'answer': '回答',
   'view': '卡片',
   'note': '笔记',

@@ -496,7 +496,6 @@ function DataTable({ columns, rows, p }: { columns: string[]; rows: unknown[][];
 }
 
 const styles = StyleSheet.create({
-  card: { alignSelf: 'stretch', width: '100%', borderRadius: radius.card, borderWidth: 1, padding: 14, gap: 10, marginVertical: 4 },
   unframed: { alignSelf: 'stretch', width: '100%', gap: 10, marginVertical: 6 },
   track: { height: 6, borderRadius: 3 },
   knob: { position: 'absolute', top: 4, width: 14, height: 14, borderRadius: 7, marginLeft: -7 },

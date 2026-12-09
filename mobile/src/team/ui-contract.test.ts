@@ -109,8 +109,8 @@ test('ComputerControl in the header clears stale errors, never double-fires, and
   // Mounted per host and bot: switching computers rebuilds the control instead of
   // dragging the old machine's error along.
   assert.match(shell, /<ComputerControl key=\{`\$\{computer\?\.hostDeviceId \?\? ''\}:\$\{bot\.id\}`\}/)
-  // A state that goes idle — or an app switch — clears the error and the busy flag.
-  assert.match(shell, /if \(!active \|\| app !== undefined\) \{ setError\(''\); busyRef\.current = false; setBusy\(false\) \}/)
+  // A state that goes idle clears busy, while app switches clear error without unlocking an in-flight stop.
+  assert.match(shell, /setError\(''\)\s*\n\s*if \(!active\) \{\s*\n\s*busyRef\.current = false\s*\n\s*setBusy\(false\)/)
   // No double-fire and no write after unmount.
   assert.match(shell, /if \(busyRef\.current\) return/)
   assert.match(shell, /aliveRef\.current = false/)
@@ -121,8 +121,8 @@ test('ComputerControl in the header clears stale errors, never double-fires, and
 test('every secret card shows the name chip and fail-closed allow, in English and Chinese', async () => {
   const fs = await import('node:fs')
   const cards = fs.readFileSync(new URL('../screens/chat/pending-cards.tsx', import.meta.url), 'utf8')
-  assert.match(cards, /<DeepViewMetaChip label=\{secret\.name \?\? ''\}/)
-  assert.match(cards, /secret\.name === undefined \|\| secret\.name === ''/)
+  assert.match(cards, /trimmedName !== '' \? <DeepViewMetaChip label=\{trimmedName\}/)
+  assert.match(cards, /disabled=\{busy \|\| trimmedName === ''\}/)
   assert.match(cards, /t\('Let \{bot\} use \{name\}\?'/)
   const i18n = fs.readFileSync(new URL('../ui/i18n.ts', import.meta.url), 'utf8')
   assert.match(i18n, /'Allow a secret': '允许使用密钥'/)
