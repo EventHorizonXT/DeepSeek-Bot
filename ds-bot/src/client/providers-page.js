@@ -6,7 +6,7 @@ import { createElement as h, useEffect, useRef, useState } from 'react'
 import { BotAvatar } from './mark.js'
 import { ArrowUpRightIcon, CheckIcon, ChevronRightIcon, EyeIcon, HideIcon, PlusIcon, SearchIcon, TrashIcon } from './icons.js'
 import { KeyIcon, MaskedInput } from './secret-card.js'
-import { SPRING_SHAPE, SPRING_TAP } from './motion.js'
+import { SPRING_SHAPE, SPRING_TAP, Segmented } from './motion.js'
 import { reducedMotion } from './effects.js'
 import { isLocalRoute } from './agent-routes.js'
 import { PROVIDER_LOGO_CSS, ProviderLogo, matchProviderId } from './provider-logos.js'
@@ -26,16 +26,111 @@ const PROTOCOL_NAMES = {
 }
 const PROVIDER_LABELS = {
   openai: 'OpenAI',
+  'openai-chatgpt': 'ChatGPT Plan',
   anthropic: 'Anthropic',
   google: 'Google',
   xai: 'xAI',
+  'xai-plan': 'xAI Plan',
   deepseek: 'DeepSeek API',
   openrouter: 'OpenRouter',
-  opencode: 'OpenCode',
+  opencode: 'OpenCode Zen',
   'opencode-go': 'OpenCode Go',
   modelgo: 'ModelGo',
+  stepfun: 'StepFun',
+  'stepfun-cn': 'StepFun CN',
+  'stepfun-plan': 'StepFun Step Plan',
+  'stepfun-plan-cn': 'StepFun Step Plan CN',
+  xiaomi: 'Xiaomi MiMo',
+  'xiaomi-token-plan-cn': 'Xiaomi MiMo Token Plan CN',
+  'xiaomi-token-plan-sgp': 'Xiaomi MiMo Token Plan SGP',
+  'xiaomi-token-plan-ams': 'Xiaomi MiMo Token Plan AMS',
+  minimax: 'MiniMax',
+  'minimax-cn': 'MiniMax CN',
+  'minimax-token-plan': 'MiniMax Token Plan',
+  'minimax-token-plan-cn': 'MiniMax Token Plan CN',
+  moonshotai: 'Moonshot (Kimi)',
+  'moonshotai-cn': 'Moonshot (Kimi) CN',
+  'kimi-coding': 'Kimi Code CN',
+  'kimi-coding-global': 'Kimi Code',
+  zai: 'Z.AI Coding Plan',
+  'zai-coding-cn': 'Zhipu Coding Plan CN',
+  'zai-api': 'Z.AI',
+  'zai-api-cn': 'Zhipu (GLM) CN',
+  qwen: 'Qwen (DashScope)',
+  'qwen-cn': 'Qwen (DashScope) CN',
+  'qwen-token-plan': 'Qwen Token Plan Team',
+  'qwen-token-plan-cn': 'Qwen Token Plan Team CN',
+  'qwen-token-plan-individual': 'Qwen Token Plan Individual',
+  'qwen-token-plan-individual-cn': 'Qwen Token Plan Individual CN',
+  'volcengine-cn': 'Volcengine Ark CN',
+  'volcengine-coding-cn': 'Volcengine Ark Coding Plan CN',
+  byteplus: 'BytePlus ModelArk',
+  'byteplus-coding': 'BytePlus ModelArk Coding Plan',
+  siliconflow: 'SiliconFlow',
+  'siliconflow-cn': 'SiliconFlow CN',
+  'ant-ling': 'Ant Ling',
+  'amazon-bedrock': 'Amazon Bedrock',
+  azure: 'Azure OpenAI',
+  baseten: 'Baseten',
+  cerebras: 'Cerebras',
+  'cloudflare-ai-gateway': 'Cloudflare AI Gateway',
+  'cloudflare-workers-ai': 'Cloudflare Workers AI',
+  fireworks: 'Fireworks AI',
+  'github-copilot': 'GitHub Copilot',
+  'google-vertex': 'Google Vertex AI',
+  groq: 'Groq',
+  huggingface: 'Hugging Face',
+  meta: 'Meta',
+  mistral: 'Mistral',
+  nvidia: 'NVIDIA',
+  radius: 'Radius',
+  together: 'Together AI',
+  typesafe: 'TypeSafe',
+  'vercel-ai-gateway': 'Vercel AI Gateway',
 }
 const providerLabel = (id, name) => (name && name !== id ? name : (PROVIDER_LABELS[id] ?? name ?? id))
+const PLAN_LABELS = {
+  subscription: 'Subscription',
+  'token-plan': 'Token Plan',
+  'coding-plan': 'Coding Plan',
+  team: 'Team',
+  individual: 'Individual',
+}
+function tileSubtitle(option) {
+  if (!option?.showSub) return ''
+  const parts = []
+  if (option.region === 'cn') parts.push(t('CN'))
+  else if (option.region === 'global' && option.regionDetail === 'sgp') parts.push(t('Global (SGP)'))
+  else if (option.region === 'global' && option.regionDetail === 'ams') parts.push(t('Europe (AMS)'))
+  else if (option.region === 'global' && option.dualRegion) parts.push(t('Global'))
+  if (option.planLabel && PLAN_LABELS[option.planLabel]) parts.push(t(PLAN_LABELS[option.planLabel]))
+  else if (option.billing === 'api') parts.push(t('API'))
+  return parts.join(' · ')
+}
+const isPlanOption = option => option?.billing === 'token-plan' || option?.billing === 'subscription' || option?.auth === 'chatgpt' || option?.auth === 'xai-plan'
+const matchesBilling = (option, filter) => (filter === 'all' ? true : filter === 'plan' ? isPlanOption(option) : !isPlanOption(option))
+const matchesRegion = (option, filter) => {
+  if (filter === 'all') return true
+  if (option?.region === 'both') return true
+  if (filter === 'cn') return option?.region === 'cn'
+  return option?.region !== 'cn'
+}
+const tileDisplayName = option => option?.tileName || providerLabel(option.id, option.name)
+const compareByRegionOrder = (a, b) => {
+  const rank = (option) => {
+    if (option.region === 'cn') return 2
+    if (option.regionDetail === 'ams') return 1
+    return 0
+  }
+  return rank(a) - rank(b)
+}
+const compareOptions = (a, b) => {
+  const byTile = tileDisplayName(a).localeCompare(tileDisplayName(b))
+  if (byTile !== 0) return byTile
+  const byRegion = compareByRegionOrder(a, b)
+  if (byRegion !== 0) return byRegion
+  return providerLabel(a.id, a.name).localeCompare(providerLabel(b.id, b.name))
+}
 // Anthropic's SDK appends /v1/messages itself, Gemini takes /v1beta, and OpenAI takes /v1.
 const ENDPOINT_HINTS = {
   'anthropic-messages': 'https://gateway.example',
@@ -243,6 +338,8 @@ export function ProviderPage({ route, actions, roster }) {
 function AddChooser({ actions }) {
   const [view, setView] = useState(null)
   const [query, setQuery] = useState('')
+  const [billingFilter, setBillingFilter] = useState('all')
+  const [regionFilter, setRegionFilter] = useState('all')
   const [error, setError] = useState('')
   useEffect(() => {
     let live = true
@@ -252,48 +349,82 @@ function AddChooser({ actions }) {
   if (error) return h('p', { className: 'bt-set-hint', 'data-error': '' }, error)
   if (view === null) return h(Skeleton, { rows: 4 })
   const needle = query.trim().toLowerCase()
+  const tokens = needle === '' ? [] : needle.split(/\s+/).filter(Boolean)
   const addable = view.addable ?? []
+  const hasFilters = addable.some(option => option.billing !== undefined || option.region !== undefined)
   const byPopularThenName = (a, b) => {
     const ra = typeof a.popular === 'number' ? a.popular : Infinity
     const rb = typeof b.popular === 'number' ? b.popular : Infinity
     if (ra !== rb) return ra - rb
-    return providerLabel(a.id, a.name).localeCompare(providerLabel(b.id, b.name))
+    return compareOptions(a, b)
   }
-  const tile = option => h('button', { key: option.id, type: 'button', role: 'listitem', className: 'bt-pv-tile', onClick: () => actions.openSettings('models', `new:${option.id}`) },
-    h(Logo, { id: option.id, name: option.name, size: 32 }),
-    h('span', { className: 'bt-pv-tile-head' },
-      h('span', { className: 'bt-pv-tile-name' }, providerLabel(option.id, option.name)),
-      option.sponsored ? h(SponsoredTag) : null))
+  const matchesQuery = (option) => {
+    if (tokens.length === 0) return true
+    const haystack = [
+      option.id,
+      option.name,
+      option.tileName,
+      providerLabel(option.id, option.name),
+      tileSubtitle(option),
+      ...(Array.isArray(option.aliases) ? option.aliases : []),
+    ].filter(Boolean).join(' ').toLowerCase()
+    return tokens.every(token => haystack.includes(token))
+  }
+  const tile = (option) => {
+    const sub = tileSubtitle(option)
+    return h('button', { key: option.id, type: 'button', role: 'listitem', className: 'bt-pv-tile', onClick: () => actions.openSettings('models', `new:${option.id}`) },
+      h(Logo, { id: option.id, name: option.name, size: 32 }),
+      h('span', { className: 'bt-pv-tile-copy' },
+        h('span', { className: 'bt-pv-tile-head' },
+          h('span', { className: 'bt-pv-tile-name' }, tileDisplayName(option)),
+          option.sponsored ? h(SponsoredTag) : null),
+        sub ? h('span', { className: 'bt-pv-tile-sub' }, sub) : null))
+  }
   const customTile = h('button', { type: 'button', className: 'bt-pv-tile bt-pv-tile-custom', onClick: () => actions.openSettings('models', 'custom') },
     h('span', { className: 'bt-pv-logo bt-pv-logo-plus', 'data-size': 36, 'aria-hidden': true }, h(PlusIcon)),
     h('span', { className: 'bt-pv-tile-copy' },
       h('span', { className: 'bt-pv-tile-name' }, t('Custom API')),
       h('span', { className: 'bt-pv-tile-sub' }, (view.protocols ?? []).map(api => PROTOCOL_NAMES[api]?.split(' ')[0] ?? api).filter((item, index, list) => list.indexOf(item) === index).join(' · '))),
     h('span', { className: 'bt-pv-chevron', 'aria-hidden': true }, h(ChevronRightIcon)))
-  if (needle !== '') {
+  const searchBar = h('label', { className: 'bt-pv-search bt-pv-search-lg' }, h(SearchIcon),
+    h('input', { autoFocus: true, value: query, placeholder: t('Search providers'), 'aria-label': t('Search providers'), spellCheck: false, onChange: event => setQuery(event.target.value) }))
+  const filterBar = hasFilters ? h('div', { className: 'bt-pv-filters' },
+    h(Segmented, { label: t('Plan type'), value: billingFilter, className: 'bt-pv-filter-seg' },
+      [['all', 'All'], ['api', 'API'], ['plan', 'Token Plan']].map(([value, label]) => h('button', {
+        key: value, type: 'button', 'aria-pressed': billingFilter === value, onClick: () => setBillingFilter(value),
+      }, t(label)))),
+    h(Segmented, { label: t('Region'), value: regionFilter, className: 'bt-pv-filter-seg' },
+      [['all', 'All regions'], ['global', 'Global'], ['cn', 'CN']].map(([value, label]) => h('button', {
+        key: value, type: 'button', 'aria-pressed': regionFilter === value, onClick: () => setRegionFilter(value),
+      }, t(label))))) : null
+  const filtered = tokens.length > 0 || billingFilter !== 'all' || regionFilter !== 'all'
+  if (filtered) {
     const matched = [...addable]
-      .filter(option => option.name.toLowerCase().includes(needle)
-        || option.id.toLowerCase().includes(needle)
-        || providerLabel(option.id, option.name).toLowerCase().includes(needle))
+      .filter(option => matchesBilling(option, billingFilter) && matchesRegion(option, regionFilter) && matchesQuery(option))
       .sort(byPopularThenName)
     return h('div', { className: 'bt-pv-add-page' },
-      h('label', { className: 'bt-pv-search bt-pv-search-lg' }, h(SearchIcon),
-        h('input', { autoFocus: true, value: query, placeholder: t('Search providers'), 'aria-label': t('Search providers'), spellCheck: false, onChange: event => setQuery(event.target.value) })),
-      customTile,
+      searchBar,
+      filterBar,
       matched.length > 0 ? h('div', { className: 'bt-pv-grid-tiles', role: 'list' }, matched.map(tile))
-        : h('div', { className: 'bt-pv-empty' }, t('No provider matches')))
+        : h('div', { className: 'bt-pv-empty' }, t('No provider matches')),
+      customTile)
   }
   const popular = addable.filter(option => typeof option.popular === 'number').sort((a, b) => a.popular - b.popular)
-  const rest = addable.filter(option => typeof option.popular !== 'number').sort((a, b) => providerLabel(a.id, a.name).localeCompare(providerLabel(b.id, b.name)))
+  const remaining = addable.filter(option => typeof option.popular !== 'number')
+  const plans = remaining.filter(isPlanOption).sort(compareOptions)
+  const rest = remaining.filter(option => !isPlanOption(option)).sort(compareOptions)
   return h('div', { className: 'bt-pv-add-page' },
-    h('label', { className: 'bt-pv-search bt-pv-search-lg' }, h(SearchIcon),
-      h('input', { autoFocus: true, value: query, placeholder: t('Search providers'), 'aria-label': t('Search providers'), spellCheck: false, onChange: event => setQuery(event.target.value) })),
+    searchBar,
+    filterBar,
     popular.length > 0 ? h('section', { className: 'bt-pv-add-group' },
       h('h3', { className: 'bt-pv-add-heading' }, t('Popular')),
       h('div', { className: 'bt-pv-grid-tiles bt-pv-grid-popular', role: 'list' }, popular.map(tile))) : null,
     customTile,
+    plans.length > 0 ? h('section', { className: 'bt-pv-add-group' },
+      h('h3', { className: 'bt-pv-add-heading' }, t('Token Plans & Subscriptions')),
+      h('div', { className: 'bt-pv-grid-tiles', role: 'list' }, plans.map(tile))) : null,
     rest.length > 0 ? h('section', { className: 'bt-pv-add-group' },
-      popular.length > 0 ? h('h3', { className: 'bt-pv-add-heading' }, t('More providers')) : null,
+      popular.length > 0 || plans.length > 0 ? h('h3', { className: 'bt-pv-add-heading' }, t('More providers')) : null,
       h('div', { className: 'bt-pv-grid-tiles', role: 'list' }, rest.map(tile))) : null)
 }
 
@@ -310,7 +441,9 @@ function initialDraft(detail, kind) {
     displayName: detail.displayName?.value ?? '',
     baseURL: detail.baseURL?.value ?? '',
     api: detail.api?.value || (kind === 'custom' ? detail.api?.choices?.[0] ?? '' : ''),
-    models: kind === 'custom' || detail.preset ? [] : (Array.isArray(detail.models?.user) ? detail.models.user : undefined),
+    models: kind === 'custom'
+      ? []
+      : (Array.isArray(detail.models?.user) ? detail.models.user : (detail.preset && kind === 'new' ? [] : undefined)),
     overrides: detail.models?.overrides ?? undefined,
     retry: detail.retry?.value ?? undefined,
   }
@@ -388,7 +521,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
     return translated(actions.providerDetail(id, kind === 'custom' ? { custom: true } : undefined))
       .then((next) => {
         if (!current()) return
-        if (kind === 'new' && next?.auth === 'xai-plan' && !next?.isNew) {
+        if (kind === 'new' && (next?.auth === 'xai-plan' || next?.auth === 'chatgpt') && !next?.isNew) {
           actions.openSettings('models', `provider:${id}`)
           return
         }
@@ -546,8 +679,8 @@ function ProviderEditor({ kind, id, actions, roster }) {
   }) : null
   return h('div', { ref: page, className: 'bt-pv-page', 'data-tour': 'provider-page' },
     h(Hero, { detail, draft, kind, roster }),
-    (detail.id === 'openai' || isChatGPT) && actions.chatgpt && kind !== 'custom'
-      ? h('section', { className: 'bt-set-section' }, h(ChatGPTSettings, { actions, apply, provider: isChatGPT ? { ...detail, models: detail.models?.served ?? [] } : undefined })) : null,
+    isChatGPT && actions.chatgpt && kind !== 'custom'
+      ? h(ChatGPTSettings, { actions, apply, provider: !detail.isNew ? { ...detail, models: detail.models?.served ?? [] } : undefined }) : null,
     isXaiPlan && actions.xaiPlan && kind !== 'custom'
       ? h(XaiPlanSettings, { actions, apply, provider: !detail.isNew ? { ...detail, models: detail.models?.served ?? [] } : undefined }) : null,
     showConnection ? h('section', { className: 'bt-set-section' },
@@ -724,11 +857,8 @@ function SaveBar({ shown, creating, saving, ready, notice, error, missing, impac
 }
 
 export const PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
-.bt-chatgpt{padding:12px;border:1px solid var(--bt-line);border-radius:12px;min-width:0}
-.bt-chatgpt-account{display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
 .bt-chatgpt .bt-set-hint{margin:0}
 .bt-chatgpt [data-error]{color:var(--bt-danger)}
-.bt-chatgpt .bt-secret-row-actions{flex-wrap:wrap}
 .bt-chatgpt button:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 .bt-provider-models{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .bt-provider-models .bt-tag{max-width:220px}
@@ -831,9 +961,11 @@ export const PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 @keyframes bt-pv-rise{from{opacity:0;translate:0 12px;scale:.96}}
 @keyframes bt-pv-sink{to{opacity:0;translate:0 8px;scale:.98}}
 .bt-pv-add-page{display:flex;flex-direction:column;gap:14px;animation:bt-veil-in .22s ease-out backwards}
-.bt-pv-search.bt-pv-search-lg{height:38px;border-radius:10px}
+.bt-pv-search.bt-pv-search-lg{flex:none;height:38px;min-height:38px;padding:0 12px;border-radius:10px}
 .bt-pv-search.bt-pv-search-lg input{font-size:14px}
-.bt-pv-tile{display:flex;align-items:center;gap:12px;min-width:0;padding:12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .12s ease,border-color .12s ease,box-shadow .12s ease,translate ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing}}
+.bt-pv-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.bt-pv-filter-seg button{min-height:28px;padding:0 10px;font-size:12px;line-height:28px}
+.bt-pv-tile{display:flex;align-items:center;gap:12px;min-width:0;min-height:62px;box-sizing:border-box;padding:12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .12s ease,border-color .12s ease,box-shadow .12s ease,translate ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing}}
 .bt-pv-tile:hover{border-color:var(--bt-line-2);box-shadow:0 2px 8px -1px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04);translate:0 -1px}
 .bt-pv-tile:active{translate:0 0}
 .bt-pv-tile:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
@@ -842,10 +974,10 @@ export const PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 .bt-pv-tile-head{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px}
 .bt-pv-tile-name{font-size:13px;line-height:18px;color:var(--bt-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
 .bt-pv-tile-custom .bt-pv-tile-name{font-size:14px;font-weight:500}
-.bt-pv-tile-sub{font-size:12px;line-height:16px;color:var(--bt-ink-3)}
+.bt-pv-tile-sub{font-size:12px;line-height:16px;color:var(--bt-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
 .bt-pv-add-group{display:flex;flex-direction:column;gap:8px}
 .bt-pv-add-heading{margin:2px 0 0;font-size:12px;line-height:16px;font-weight:600;color:var(--bt-ink-2)}
-.bt-pv-grid-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:8px}
+.bt-pv-grid-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:8px}
 .bt-pv-grid-popular{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
 ${MODEL_EDITOR_CSS}
 ${RETRY_EDITOR_CSS}

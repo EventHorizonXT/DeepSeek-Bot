@@ -1334,3 +1334,95 @@ test('ModelGo preset enables Add when key is pre-configured, switches endpoint w
   render()
   assert.equal(input('Endpoint').props.value, 'https://api.modelgo.ai/v1')
 })
+
+test('AddChooser separates Token Plans, filters by API/Token Plan and CN/Global, and searches aliases including codex -> ChatGPT Plan', async () => {
+  const calls = await open('add', {
+    acts: {
+      providers: async () => ({
+        available: true,
+        providers: [],
+        protocols: ['openai-completions', 'anthropic-messages'],
+        addable: [
+          { id: 'openai-chatgpt', name: 'ChatGPT Plan', tileName: 'ChatGPT Plan', auth: 'chatgpt', billing: 'subscription', planLabel: 'subscription', region: 'global', showSub: true, aliases: ['codex', 'gpt-codex'], popular: 0 },
+          { id: 'stepfun', name: 'StepFun', tileName: 'StepFun', preset: true, billing: 'api', region: 'global', dualRegion: true, showSub: true, aliases: ['step', '阶跃'] },
+          { id: 'stepfun-cn', name: 'StepFun CN', tileName: 'StepFun', preset: true, billing: 'api', region: 'cn', dualRegion: true, showSub: true, aliases: ['step', '阶跃', 'cn'] },
+          { id: 'stepfun-plan-cn', name: 'StepFun Step Plan CN', tileName: 'StepFun', preset: true, billing: 'token-plan', planLabel: 'token-plan', region: 'cn', dualRegion: true, showSub: true, aliases: ['step', '阶跃', 'token plan'] },
+          { id: 'xiaomi-token-plan-cn', name: 'Xiaomi MiMo Token Plan CN', tileName: 'Xiaomi MiMo', billing: 'token-plan', planLabel: 'token-plan', region: 'cn', dualRegion: true, showSub: true, aliases: ['mimo', '小米'] },
+          { id: 'minimax-token-plan', name: 'MiniMax Token Plan', tileName: 'MiniMax', preset: true, billing: 'token-plan', planLabel: 'token-plan', region: 'global', dualRegion: true, showSub: true, aliases: ['minimax'] },
+        ],
+      }),
+    },
+  })
+  assert.deepEqual(byClass('bt-pv-add-heading').map(textOf), ['Popular', 'Token Plans & Subscriptions', 'More providers'])
+
+  // Filter by Token Plan + CN shows only CN Token Plans.
+  click(button('Token Plan'))
+  click(button('CN'))
+  const cnPlanIds = all().filter(node => node.props?.role === 'listitem').map(node => node.props?.key)
+  assert.deepEqual(cnPlanIds, ['stepfun-plan-cn', 'xiaomi-token-plan-cn'])
+
+  // Reset filters and search "codex" -> surfaces ChatGPT Plan and opens new:openai-chatgpt.
+  click(button('All'))
+  click(button('All regions'))
+  type(input('Search providers'), 'codex')
+  const matched = all().filter(node => node.props?.role === 'listitem')
+  assert.deepEqual(matched.map(node => node.props?.key), ['openai-chatgpt'])
+  click(matched[0])
+  assert.deepEqual(calls.opened.at(-1), ['models', 'new:openai-chatgpt'])
+
+  // Multi-token search "step cn" finds both CN StepFun variants.
+  await open('add', {
+    acts: {
+      providers: async () => ({
+        available: true,
+        providers: [],
+        protocols: ['openai-completions', 'anthropic-messages'],
+        addable: [
+          { id: 'stepfun', name: 'StepFun', tileName: 'StepFun', preset: true, billing: 'api', region: 'global', dualRegion: true, showSub: true, aliases: ['step'] },
+          { id: 'stepfun-cn', name: 'StepFun CN', tileName: 'StepFun', preset: true, billing: 'api', region: 'cn', dualRegion: true, showSub: true, aliases: ['step', 'cn'] },
+          { id: 'stepfun-plan-cn', name: 'StepFun Step Plan CN', tileName: 'StepFun', preset: true, billing: 'token-plan', planLabel: 'token-plan', region: 'cn', dualRegion: true, showSub: true, aliases: ['step', 'cn'] },
+        ],
+      }),
+    },
+  })
+  type(input('Search providers'), 'step cn')
+  assert.deepEqual(all().filter(node => node.props?.role === 'listitem').map(node => node.props?.key), ['stepfun-cn', 'stepfun-plan-cn'])
+})
+
+test('configured presets preserve saved models on edit and ChatGPT Plan redirects after sign-in', async () => {
+  await open('provider:stepfun-cn', {
+    detail: {
+      id: 'stepfun-cn', name: 'StepFun CN', family: 'pi-ai', declared: true, preset: true,
+      keyUrl: 'https://platform.stepfun.com/interface-key',
+      writable: true, removable: true,
+      key: { ref: 'STEPFUN_CN_API_KEY', configured: true, writable: true, masked: '••••1234' },
+      env: [],
+      fields: ['displayName', 'baseURL', 'api', 'models', 'retryPolicy'],
+      displayName: { value: 'StepFun CN', placeholder: 'StepFun CN' },
+      baseURL: { value: 'https://api.stepfun.com/v1', placeholder: 'https://api.stepfun.com/v1', env: [] },
+      api: { value: 'openai-completions', choices: ['openai-completions'] },
+      models: {
+        user: [{ id: 'step-3.5-flash', name: 'Step 3.5 Flash', contextWindow: 262144 }],
+        overrides: null, inherited: [], installed: [],
+        served: [{ id: 'step-3.5-flash', ref: 'stepfun-cn/step-3.5-flash', name: 'Step 3.5 Flash' }],
+        defaults: { contextWindow: 128000, maxTokens: 16384, input: ['text'] },
+        reasoningLevels: ['off', 'low', 'medium', 'high'],
+        listable: true,
+      },
+      retry: null,
+    },
+  })
+  assert.equal(byClass('bt-pv-model-main').length, 1)
+  assert.match(textOf(byClass('bt-pv-model-main')[0]), /Step 3\.5 Flash/)
+
+  // Opening new:openai-chatgpt when already connected redirects to provider:openai-chatgpt.
+  const calls = await open('new:openai-chatgpt', {
+    detail: {
+      id: 'openai-chatgpt', name: 'ChatGPT Plan', auth: 'chatgpt', family: 'pi-ai', declared: true,
+      writable: true, removable: false, key: null, env: [], fields: ['models', 'retryPolicy'],
+      models: { user: [{ id: 'gpt-5.6-sol' }], overrides: null, inherited: [], installed: [], served: [{ id: 'gpt-5.6-sol', ref: 'openai-chatgpt/gpt-5.6-sol', name: 'GPT-5.6 Sol' }], defaults: { contextWindow: 128000, maxTokens: 16384, input: ['text'] }, reasoningLevels: ['low', 'high'], listable: false },
+      retry: null,
+    },
+  })
+  assert.deepEqual(calls.opened.at(-1), ['models', 'provider:openai-chatgpt'])
+})

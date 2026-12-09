@@ -534,9 +534,23 @@ var init_zh = __esm({
       "Known provider": "常用服务商",
       "Custom API": "自定义接口",
       "Popular": "常用服务商",
+      "Token Plans & Subscriptions": "Token Plan 与订阅套餐",
       "More providers": "更多服务商",
       "Sponsored": "赞助",
       "Get API key": "获取 API Key",
+      "Token Plan": "Token Plan",
+      "Coding Plan": "Coding Plan",
+      "Subscription": "订阅套餐",
+      "CN": "国内版",
+      "Global": "国际版",
+      "Global (SGP)": "国际版 (新加坡)",
+      "Europe (AMS)": "欧洲版 (阿姆斯特丹)",
+      "Individual": "个人版",
+      "All regions": "全部地区",
+      "Plan type": "计费方式",
+      "Region": "地区",
+      "ChatGPT Plan": "ChatGPT Plan",
+      "xAI Plan": "xAI Plan",
       "Add at least one model, or paste the API key to fetch models": "请至少添加一个模型，或粘贴 API Key 以拉取模型",
       Provider: "服务商",
       "Choose a provider": "选择服务商",
@@ -4640,9 +4654,23 @@ var init_ja = __esm({
       "Known provider": "定番プロバイダー",
       "Custom API": "カスタム API",
       "Popular": "よく使うプロバイダー",
+      "Token Plans & Subscriptions": "Token Plan とサブスクリプション",
       "More providers": "その他のプロバイダー",
       "Sponsored": "スポンサー",
       "Get API key": "API キーを取得",
+      "Token Plan": "Token Plan",
+      "Coding Plan": "Coding Plan",
+      "Subscription": "サブスクリプション",
+      "CN": "中国版",
+      "Global": "グローバル",
+      "Global (SGP)": "グローバル (SGP)",
+      "Europe (AMS)": "欧州 (AMS)",
+      "Individual": "個人向け",
+      "All regions": "すべての地域",
+      "Plan type": "プラン種別",
+      "Region": "地域",
+      "ChatGPT Plan": "ChatGPT Plan",
+      "xAI Plan": "xAI Plan",
       "Add at least one model, or paste the API key to fetch models": "モデルを少なくとも 1 つ追加するか、API キーを貼り付けてモデルを取得してください",
       "Provider": "プロバイダー",
       "Choose a provider": "プロバイダーを選択",
@@ -9052,9 +9080,23 @@ var init_ko = __esm({
       "Known provider": "기본 제공자",
       "Custom API": "사용자 지정 API",
       "Popular": "인기 제공자",
+      "Token Plans & Subscriptions": "Token Plan 및 구독 요금제",
       "More providers": "더 많은 제공자",
       "Sponsored": "스폰서",
       "Get API key": "API 키 발급",
+      "Token Plan": "Token Plan",
+      "Coding Plan": "Coding Plan",
+      "Subscription": "구독 요금제",
+      "CN": "중국 (CN)",
+      "Global": "글로벌",
+      "Global (SGP)": "글로벌 (SGP)",
+      "Europe (AMS)": "유럽 (AMS)",
+      "Individual": "개인용",
+      "All regions": "모든 지역",
+      "Plan type": "요금 유형",
+      "Region": "지역",
+      "ChatGPT Plan": "ChatGPT Plan",
+      "xAI Plan": "xAI Plan",
       "Add at least one model, or paste the API key to fetch models": "최소 1개의 모델을 추가하거나 API 키를 붙여 넣어 모델을 가져오세요",
       Provider: "제공자",
       "Choose a provider": "제공자 선택",
@@ -13504,9 +13546,23 @@ var init_es = __esm({
       "Known provider": "Proveedor conocido",
       "Custom API": "API personalizada",
       "Popular": "Populares",
+      "Token Plans & Subscriptions": "Token Plans y suscripciones",
       "More providers": "Más proveedores",
       "Sponsored": "Patrocinado",
       "Get API key": "Obtener clave API",
+      "Token Plan": "Token Plan",
+      "Coding Plan": "Coding Plan",
+      "Subscription": "Suscripción",
+      "CN": "China (CN)",
+      "Global": "Global",
+      "Global (SGP)": "Global (SGP)",
+      "Europe (AMS)": "Europa (AMS)",
+      "Individual": "Individual",
+      "All regions": "Todas las regiones",
+      "Plan type": "Tipo de plan",
+      "Region": "Región",
+      "ChatGPT Plan": "ChatGPT Plan",
+      "xAI Plan": "xAI Plan",
       "Add at least one model, or paste the API key to fetch models": "Añade al menos un modelo o pega la clave de API para obtenerlos",
       Provider: "Proveedor",
       "Choose a provider": "Elige un proveedor",
@@ -17951,9 +18007,23 @@ var init_fr = __esm({
       "Known provider": "Fournisseur connu",
       "Custom API": "API personnalisée",
       "Popular": "Populaires",
+      "Token Plans & Subscriptions": "Token Plans et abonnements",
       "More providers": "Plus de fournisseurs",
       "Sponsored": "Sponsorisé",
       "Get API key": "Obtenir une clé API",
+      "Token Plan": "Token Plan",
+      "Coding Plan": "Coding Plan",
+      "Subscription": "Abonnement",
+      "CN": "Chine (CN)",
+      "Global": "International",
+      "Global (SGP)": "International (SGP)",
+      "Europe (AMS)": "Europe (AMS)",
+      "Individual": "Individuel",
+      "All regions": "Toutes les régions",
+      "Plan type": "Type d'offre",
+      "Region": "Région",
+      "ChatGPT Plan": "ChatGPT Plan",
+      "xAI Plan": "xAI Plan",
       "Add at least one model, or paste the API key to fetch models": "Ajoutez au moins un modèle ou collez la clé API pour récupérer les modèles",
       "Provider": "Fournisseur",
       "Choose a provider": "Choisir un fournisseur",
@@ -22363,9 +22433,23 @@ var init_de = __esm({
       "Known provider": "Bekannter Anbieter",
       "Custom API": "Benutzerdefinierte API",
       "Popular": "Beliebt",
+      "Token Plans & Subscriptions": "Token Plans & Abos",
       "More providers": "Weitere Anbieter",
       "Sponsored": "Gesponsert",
       "Get API key": "API-Schlüssel abrufen",
+      "Token Plan": "Token Plan",
+      "Coding Plan": "Coding Plan",
+      "Subscription": "Abo",
+      "CN": "China (CN)",
+      "Global": "Global",
+      "Global (SGP)": "Global (SGP)",
+      "Europe (AMS)": "Europa (AMS)",
+      "Individual": "Einzelperson",
+      "All regions": "Alle Regionen",
+      "Plan type": "Tarifart",
+      "Region": "Region",
+      "ChatGPT Plan": "ChatGPT Plan",
+      "xAI Plan": "xAI Plan",
       "Add at least one model, or paste the API key to fetch models": "Mindestens ein Modell hinzufügen oder den API-Schlüssel einfügen, um Modelle abzurufen",
       Provider: "Anbieter",
       "Choose a provider": "Anbieter wählen",
@@ -45108,7 +45192,7 @@ function CellEmpty({ className }) {
   return (0, import_react17.createElement)("span", { ref, className, hidden: true, "data-bt-empty": true });
 }
 
-// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/react/ui.js
+// node_modules/deep-view/src/react/ui.js
 var import_react18 = require("react");
 var FallbackMarkdown = ({ text }) => (0, import_react18.createElement)("span", null, String(text ?? ""));
 var ViewUi = (0, import_react18.createContext)({ t: (key) => key, Markdown: FallbackMarkdown });
@@ -45175,7 +45259,7 @@ function useOptionKeys(count, onPick, ownRef) {
   return count > 0 && listening2 <= 1;
 }
 
-// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/core/formula.js
+// node_modules/deep-view/src/core/formula.js
 var FUNCTIONS = {
   min: { args: [1, Infinity], run: (...values) => Math.min(...values.map(num)) },
   max: { args: [1, Infinity], run: (...values) => Math.max(...values.map(num)) },
@@ -45456,7 +45540,7 @@ function evaluate(tree, lookup) {
   }
 }
 
-// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/core/views.js
+// node_modules/deep-view/src/core/views.js
 var LAYOUT = ["stack", "row"];
 var DISPLAY = ["text", "metric", "table", "chart", "progress", "callout", "sources", "html"];
 var INPUT_TYPES = ["slider", "choice", "toggle", "number"];
@@ -46088,7 +46172,7 @@ function validateForm(node, values) {
   return { fields };
 }
 
-// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/react/chart.js
+// node_modules/deep-view/src/react/chart.js
 var import_react19 = require("react");
 var PALETTE = ["var(--dv-accent)", "var(--dv-ink-tangerine)", "var(--dv-ink-green)", "var(--dv-ink-violet)", "var(--dv-ink-sky)", "var(--dv-ink-rose)", "var(--dv-ink-yellow)", "var(--dv-ink-cyan)", "var(--dv-ink-magenta)"];
 var colorAt = (index) => PALETTE[index % PALETTE.length];
@@ -46527,7 +46611,7 @@ var CHART_CSS = `
 @media (prefers-reduced-motion:reduce){.dv-chart-mark,.dv-chart-dot{transition:none}.dv-chart-tip{animation:none}}
 `;
 
-// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/react/frame.js
+// node_modules/deep-view/src/react/frame.js
 var import_react20 = require("react");
 var THEME_VARS = [
   ["--view-ink", "--bt-ink", "--dv-ink"],
@@ -46609,7 +46693,7 @@ var HTML_CSS = `
 .dv-view-frame-stopped{margin:0;font-size:13px;line-height:18px;color:var(--dv-ink-2)}
 `;
 
-// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/react/card.js
+// node_modules/deep-view/src/react/card.js
 var import_react21 = require("react");
 var mdLabels2 = (ui) => ({ code: { copyLabel: ui.t("Copy"), copiedLabel: ui.t("Copied") }, footnotes: ui.t("Footnotes") });
 var TONES2 = ["good", "warn", "bad"];
@@ -47351,7 +47435,7 @@ ${CHART_CSS}
 ${HTML_CSS}
 `;
 
-// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/react/styles.js
+// node_modules/deep-view/src/react/styles.js
 var THEME_CSS = `
 body{
 --dv-ink:var(--dsw-alias-label-primary);
@@ -47449,7 +47533,7 @@ button.dv-q-opt:active{background:var(--dv-active)}
 @media (prefers-reduced-motion:reduce){.dv-q,.dv-view-bare,.dv-q-submit,.dv-menu,.dv-q-check{animation:none}}
 `;
 
-// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/react/index.js
+// node_modules/deep-view/src/react/index.js
 var DEEP_VIEW_CSS = THEME_CSS + QUESTION_CSS + WIDGET_CSS;
 
 // src/shared/im-platforms.js
@@ -49139,7 +49223,7 @@ var COMPUTER_CSS = `
 @media (max-width:768px){.bt-sel.bt-level-pick{width:100%;min-width:0;max-width:100%}}
 `;
 
-// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/core/reply.js
+// node_modules/deep-view/src/core/reply.js
 var REPLY_KIND = "user-question-reply";
 var REPLY_SOURCE_KIND = "deep-view-reply";
 function viewCardText(args) {
@@ -69874,7 +69958,7 @@ var GROUP_SETTINGS_CSS = `
 @media (prefers-reduced-motion:reduce){.bt-gs-pick{animation:none}}
 `;
 
-// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/qrcode-generator/dist/qrcode.mjs
+// node_modules/qrcode-generator/dist/qrcode.mjs
 var qrcode = function(typeNumber, errorCorrectionLevel) {
   const PAD0 = 236;
   const PAD1 = 17;
@@ -77354,51 +77438,79 @@ function ChatGPTSettings({ actions, apply: apply2, provider }) {
       }
     }
   };
-  return (0, import_react83.createElement)(ChatGPTControls, { status, pending, error: error || pollError, notice, models: provider?.models ?? [], operate });
+  return (0, import_react83.createElement)(ChatGPTControls, { status, pending, error: error || pollError, notice, models: provider?.models ?? [], showEmptyModels: provider !== void 0, operate });
 }
-function ChatGPTControls({ status, pending = null, error = "", notice = "", models: models2 = [], operate }) {
+function ChatGPTControls({ status, pending = null, error = "", notice = "", models: models2 = [], showEmptyModels = true, operate }) {
   const state = status?.state;
   const account = status?.account;
   const working = pending !== null;
-  const button = (label, kind, body, disabled = working) => (0, import_react83.createElement)("button", {
+  const button = (label, kind, body, disabled = working, extraClass = "") => (0, import_react83.createElement)("button", {
     key: kind,
     type: "button",
-    className: `bt-soft bt-soft-sm${kind === "sign-out" ? " bt-secret-danger" : ""}`,
+    className: extraClass || `bt-soft bt-soft-sm${kind === "sign-out" ? " bt-secret-danger" : ""}`,
     disabled,
     onClick: () => operate(kind, body)
   }, t(label));
   const controls = [];
   if (!status) controls.push(button("Retry", "retry"));
-  else if (state === "unsupported") controls.push(button("Sign in with ChatGPT", "sign-in", void 0, true));
+  else if (state === "unsupported") controls.push(button("Sign in with ChatGPT", "sign-in", void 0, true, "bt-send bt-soft-sm"));
   else if (state === "signing-in") controls.push(button("Cancel", "cancel", void 0, working && pending !== "sign-in"));
   else {
-    if (state === "signed-out" || state === "needs-sign-in") controls.push(button("Sign in with ChatGPT", "sign-in"));
-    if (state === "plan-usage-off") controls.push(button("Enable plan usage", "sign-in", { consent: true }));
+    if (state === "signed-out" || state === "needs-sign-in") controls.push(button("Sign in with ChatGPT", "sign-in", void 0, working, "bt-send bt-soft-sm"));
+    if (state === "plan-usage-off") controls.push(button("Enable plan usage", "sign-in", { consent: true }, working, "bt-send bt-soft-sm"));
     if (state === "temporarily-unavailable") controls.push(button("Retry", typeof status.planUsage === "boolean" ? "models" : "sign-in"));
     if (state === "connected") controls.push(button("Refresh models", "models"));
     if (state !== "signed-out") controls.push(button("Sign out", "sign-out"));
   }
-  return (0, import_react83.createElement)(
+  const titleNode = account?.name || account?.email ? (0, import_react83.createElement)(
     "div",
-    { className: "bt-secret-edit-block bt-chatgpt" },
-    (0, import_react83.createElement)("div", { className: "bt-secret-edit-label" }, t("ChatGPT plan")),
-    account?.name || account?.email ? (0, import_react83.createElement)(
+    { className: "bt-xai-plan-account" },
+    account.name ? (0, import_react83.createElement)("span", null, account.name) : null,
+    account.email ? (0, import_react83.createElement)("span", { className: "bt-set-hint" }, account.email) : null
+  ) : (0, import_react83.createElement)("span", null, t("ChatGPT Plan"));
+  const hintText = t(STATE_TEXT[state] ?? "Checking ChatGPT connection…");
+  const statusNode = state === "connected" ? (0, import_react83.createElement)("span", { className: "bt-pv-state", "data-state": "set", role: "status" }, t("Connected")) : state === "needs-sign-in" ? (0, import_react83.createElement)("span", { className: "bt-pv-state", "data-state": "missing", role: "status" }, hintText) : (0, import_react83.createElement)("span", { className: "bt-set-hint", role: "status" }, hintText);
+  const showEmptyNotice = state === "connected" && showEmptyModels && models2.length === 0 && notice !== EMPTY_MODELS;
+  return (0, import_react83.createElement)(
+    "section",
+    { className: "bt-set-section" },
+    (0, import_react83.createElement)("h3", null, t("Account")),
+    (0, import_react83.createElement)(
       "div",
-      { className: "bt-chatgpt-account" },
-      account.name ? (0, import_react83.createElement)("span", null, account.name) : null,
-      account.email ? (0, import_react83.createElement)("span", { className: "bt-set-hint" }, account.email) : null
-    ) : null,
-    (0, import_react83.createElement)("div", { className: "bt-set-hint", role: "status" }, t(STATE_TEXT[state] ?? "Checking ChatGPT connection…")),
-    typeof status?.planUsage === "boolean" && state !== "signed-out" && state !== "unsupported" ? (0, import_react83.createElement)("div", { className: "bt-set-hint" }, t(status.planUsage ? "Plan usage enabled" : "Plan usage disabled")) : null,
-    state === "connected" && models2.length === 0 && notice !== EMPTY_MODELS ? (0, import_react83.createElement)("div", { className: "bt-set-hint" }, t(EMPTY_MODELS)) : null,
-    models2.length > 0 ? (0, import_react83.createElement)(
-      "div",
-      { className: "bt-provider-models", "aria-label": t("Models") },
-      models2.map((model) => (0, import_react83.createElement)("span", { key: model.ref ?? model.id, className: "bt-tag", title: model.ref ?? model.id }, model.name ?? model.id))
-    ) : null,
-    (0, import_react83.createElement)("div", { className: "bt-secret-row-actions", "aria-busy": working || void 0 }, controls),
-    notice ? (0, import_react83.createElement)("div", { className: "bt-set-hint", role: "status" }, t(notice)) : null,
-    error ? (0, import_react83.createElement)("div", { className: "bt-set-hint", "data-error": "", role: "alert" }, error) : null
+      { className: "bt-set-card bt-pv-card bt-chatgpt" },
+      (0, import_react83.createElement)(
+        "div",
+        { className: "bt-set-row" },
+        (0, import_react83.createElement)(
+          "div",
+          { className: "bt-set-copy" },
+          titleNode,
+          statusNode,
+          typeof status?.planUsage === "boolean" && state !== "signed-out" && state !== "unsupported" ? (0, import_react83.createElement)("span", { className: "bt-set-hint" }, t(status.planUsage ? "Plan usage enabled" : "Plan usage disabled")) : null
+        ),
+        (0, import_react83.createElement)("div", { className: "bt-set-control bt-xai-plan-actions", "aria-busy": working || void 0 }, controls)
+      ),
+      showEmptyNotice ? (0, import_react83.createElement)(
+        "div",
+        { className: "bt-xai-plan-sub" },
+        (0, import_react83.createElement)("span", { className: "bt-set-hint" }, t(EMPTY_MODELS))
+      ) : null,
+      models2.length > 0 ? (0, import_react83.createElement)(
+        "div",
+        { className: "bt-provider-models", "aria-label": t("Models") },
+        models2.map((model) => (0, import_react83.createElement)("span", { key: model.ref ?? model.id, className: "bt-tag", title: model.ref ?? model.id }, model.name ?? model.id))
+      ) : null,
+      notice ? (0, import_react83.createElement)(
+        "div",
+        { className: "bt-xai-plan-sub" },
+        (0, import_react83.createElement)("span", { className: "bt-set-hint", role: "status" }, t(notice))
+      ) : null,
+      error ? (0, import_react83.createElement)(
+        "div",
+        { className: "bt-xai-plan-sub" },
+        (0, import_react83.createElement)("span", { className: "bt-set-hint", "data-error": "", role: "alert" }, error)
+      ) : null
+    )
   );
 }
 
@@ -77618,7 +77730,7 @@ function XaiPlanControls({ status, pending = null, error = "", notice = "", mode
     { className: "bt-xai-plan-account" },
     account.name ? (0, import_react84.createElement)("span", null, account.name) : null,
     account.email ? (0, import_react84.createElement)("span", { className: "bt-set-hint" }, account.email) : null
-  ) : (0, import_react84.createElement)("span", null, t("xAI plan"));
+  ) : (0, import_react84.createElement)("span", null, t("xAI Plan"));
   const statusNode = state === "connected" ? (0, import_react84.createElement)("span", { className: "bt-pv-state", "data-state": "set", role: "status" }, t("Connected")) : state === "needs-sign-in" ? (0, import_react84.createElement)("span", { className: "bt-pv-state", "data-state": "missing", role: "status" }, hintText) : (0, import_react84.createElement)("span", { className: "bt-set-hint", role: "status" }, hintText);
   return (0, import_react84.createElement)(
     "section",
@@ -79200,16 +79312,111 @@ var PROTOCOL_NAMES = {
 };
 var PROVIDER_LABELS2 = {
   openai: "OpenAI",
+  "openai-chatgpt": "ChatGPT Plan",
   anthropic: "Anthropic",
   google: "Google",
   xai: "xAI",
+  "xai-plan": "xAI Plan",
   deepseek: "DeepSeek API",
   openrouter: "OpenRouter",
-  opencode: "OpenCode",
+  opencode: "OpenCode Zen",
   "opencode-go": "OpenCode Go",
-  modelgo: "ModelGo"
+  modelgo: "ModelGo",
+  stepfun: "StepFun",
+  "stepfun-cn": "StepFun CN",
+  "stepfun-plan": "StepFun Step Plan",
+  "stepfun-plan-cn": "StepFun Step Plan CN",
+  xiaomi: "Xiaomi MiMo",
+  "xiaomi-token-plan-cn": "Xiaomi MiMo Token Plan CN",
+  "xiaomi-token-plan-sgp": "Xiaomi MiMo Token Plan SGP",
+  "xiaomi-token-plan-ams": "Xiaomi MiMo Token Plan AMS",
+  minimax: "MiniMax",
+  "minimax-cn": "MiniMax CN",
+  "minimax-token-plan": "MiniMax Token Plan",
+  "minimax-token-plan-cn": "MiniMax Token Plan CN",
+  moonshotai: "Moonshot (Kimi)",
+  "moonshotai-cn": "Moonshot (Kimi) CN",
+  "kimi-coding": "Kimi Code CN",
+  "kimi-coding-global": "Kimi Code",
+  zai: "Z.AI Coding Plan",
+  "zai-coding-cn": "Zhipu Coding Plan CN",
+  "zai-api": "Z.AI",
+  "zai-api-cn": "Zhipu (GLM) CN",
+  qwen: "Qwen (DashScope)",
+  "qwen-cn": "Qwen (DashScope) CN",
+  "qwen-token-plan": "Qwen Token Plan Team",
+  "qwen-token-plan-cn": "Qwen Token Plan Team CN",
+  "qwen-token-plan-individual": "Qwen Token Plan Individual",
+  "qwen-token-plan-individual-cn": "Qwen Token Plan Individual CN",
+  "volcengine-cn": "Volcengine Ark CN",
+  "volcengine-coding-cn": "Volcengine Ark Coding Plan CN",
+  byteplus: "BytePlus ModelArk",
+  "byteplus-coding": "BytePlus ModelArk Coding Plan",
+  siliconflow: "SiliconFlow",
+  "siliconflow-cn": "SiliconFlow CN",
+  "ant-ling": "Ant Ling",
+  "amazon-bedrock": "Amazon Bedrock",
+  azure: "Azure OpenAI",
+  baseten: "Baseten",
+  cerebras: "Cerebras",
+  "cloudflare-ai-gateway": "Cloudflare AI Gateway",
+  "cloudflare-workers-ai": "Cloudflare Workers AI",
+  fireworks: "Fireworks AI",
+  "github-copilot": "GitHub Copilot",
+  "google-vertex": "Google Vertex AI",
+  groq: "Groq",
+  huggingface: "Hugging Face",
+  meta: "Meta",
+  mistral: "Mistral",
+  nvidia: "NVIDIA",
+  radius: "Radius",
+  together: "Together AI",
+  typesafe: "TypeSafe",
+  "vercel-ai-gateway": "Vercel AI Gateway"
 };
 var providerLabel2 = (id, name) => name && name !== id ? name : PROVIDER_LABELS2[id] ?? name ?? id;
+var PLAN_LABELS = {
+  subscription: "Subscription",
+  "token-plan": "Token Plan",
+  "coding-plan": "Coding Plan",
+  team: "Team",
+  individual: "Individual"
+};
+function tileSubtitle(option) {
+  if (!option?.showSub) return "";
+  const parts = [];
+  if (option.region === "cn") parts.push(t("CN"));
+  else if (option.region === "global" && option.regionDetail === "sgp") parts.push(t("Global (SGP)"));
+  else if (option.region === "global" && option.regionDetail === "ams") parts.push(t("Europe (AMS)"));
+  else if (option.region === "global" && option.dualRegion) parts.push(t("Global"));
+  if (option.planLabel && PLAN_LABELS[option.planLabel]) parts.push(t(PLAN_LABELS[option.planLabel]));
+  else if (option.billing === "api") parts.push(t("API"));
+  return parts.join(" · ");
+}
+var isPlanOption = (option) => option?.billing === "token-plan" || option?.billing === "subscription" || option?.auth === "chatgpt" || option?.auth === "xai-plan";
+var matchesBilling = (option, filter) => filter === "all" ? true : filter === "plan" ? isPlanOption(option) : !isPlanOption(option);
+var matchesRegion = (option, filter) => {
+  if (filter === "all") return true;
+  if (option?.region === "both") return true;
+  if (filter === "cn") return option?.region === "cn";
+  return option?.region !== "cn";
+};
+var tileDisplayName = (option) => option?.tileName || providerLabel2(option.id, option.name);
+var compareByRegionOrder = (a, b2) => {
+  const rank = (option) => {
+    if (option.region === "cn") return 2;
+    if (option.regionDetail === "ams") return 1;
+    return 0;
+  };
+  return rank(a) - rank(b2);
+};
+var compareOptions = (a, b2) => {
+  const byTile = tileDisplayName(a).localeCompare(tileDisplayName(b2));
+  if (byTile !== 0) return byTile;
+  const byRegion = compareByRegionOrder(a, b2);
+  if (byRegion !== 0) return byRegion;
+  return providerLabel2(a.id, a.name).localeCompare(providerLabel2(b2.id, b2.name));
+};
 var ENDPOINT_HINTS = {
   "anthropic-messages": "https://gateway.example",
   "google-generative-ai": "https://generativelanguage.googleapis.com/v1beta"
@@ -79425,6 +79632,8 @@ function ProviderPage({ route, actions, roster }) {
 function AddChooser({ actions }) {
   const [view, setView] = (0, import_react87.useState)(null);
   const [query, setQuery] = (0, import_react87.useState)("");
+  const [billingFilter, setBillingFilter] = (0, import_react87.useState)("all");
+  const [regionFilter, setRegionFilter] = (0, import_react87.useState)("all");
   const [error, setError] = (0, import_react87.useState)("");
   (0, import_react87.useEffect)(() => {
     let live = true;
@@ -79440,24 +79649,46 @@ function AddChooser({ actions }) {
   if (error) return (0, import_react87.createElement)("p", { className: "bt-set-hint", "data-error": "" }, error);
   if (view === null) return (0, import_react87.createElement)(Skeleton2, { rows: 4 });
   const needle = query.trim().toLowerCase();
+  const tokens = needle === "" ? [] : needle.split(/\s+/).filter(Boolean);
   const addable = view.addable ?? [];
+  const hasFilters = addable.some((option) => option.billing !== void 0 || option.region !== void 0);
   const byPopularThenName = (a, b2) => {
     const ra = typeof a.popular === "number" ? a.popular : Infinity;
     const rb = typeof b2.popular === "number" ? b2.popular : Infinity;
     if (ra !== rb) return ra - rb;
-    return providerLabel2(a.id, a.name).localeCompare(providerLabel2(b2.id, b2.name));
+    return compareOptions(a, b2);
   };
-  const tile = (option) => (0, import_react87.createElement)(
-    "button",
-    { key: option.id, type: "button", role: "listitem", className: "bt-pv-tile", onClick: () => actions.openSettings("models", `new:${option.id}`) },
-    (0, import_react87.createElement)(Logo, { id: option.id, name: option.name, size: 32 }),
-    (0, import_react87.createElement)(
-      "span",
-      { className: "bt-pv-tile-head" },
-      (0, import_react87.createElement)("span", { className: "bt-pv-tile-name" }, providerLabel2(option.id, option.name)),
-      option.sponsored ? (0, import_react87.createElement)(SponsoredTag) : null
-    )
-  );
+  const matchesQuery = (option) => {
+    if (tokens.length === 0) return true;
+    const haystack = [
+      option.id,
+      option.name,
+      option.tileName,
+      providerLabel2(option.id, option.name),
+      tileSubtitle(option),
+      ...Array.isArray(option.aliases) ? option.aliases : []
+    ].filter(Boolean).join(" ").toLowerCase();
+    return tokens.every((token) => haystack.includes(token));
+  };
+  const tile = (option) => {
+    const sub2 = tileSubtitle(option);
+    return (0, import_react87.createElement)(
+      "button",
+      { key: option.id, type: "button", role: "listitem", className: "bt-pv-tile", onClick: () => actions.openSettings("models", `new:${option.id}`) },
+      (0, import_react87.createElement)(Logo, { id: option.id, name: option.name, size: 32 }),
+      (0, import_react87.createElement)(
+        "span",
+        { className: "bt-pv-tile-copy" },
+        (0, import_react87.createElement)(
+          "span",
+          { className: "bt-pv-tile-head" },
+          (0, import_react87.createElement)("span", { className: "bt-pv-tile-name" }, tileDisplayName(option)),
+          option.sponsored ? (0, import_react87.createElement)(SponsoredTag) : null
+        ),
+        sub2 ? (0, import_react87.createElement)("span", { className: "bt-pv-tile-sub" }, sub2) : null
+      )
+    );
+  };
   const customTile = (0, import_react87.createElement)(
     "button",
     { type: "button", className: "bt-pv-tile bt-pv-tile-custom", onClick: () => actions.openSettings("models", "custom") },
@@ -79470,32 +79701,57 @@ function AddChooser({ actions }) {
     ),
     (0, import_react87.createElement)("span", { className: "bt-pv-chevron", "aria-hidden": true }, (0, import_react87.createElement)(ChevronRightIcon))
   );
-  if (needle !== "") {
-    const matched = [...addable].filter((option) => option.name.toLowerCase().includes(needle) || option.id.toLowerCase().includes(needle) || providerLabel2(option.id, option.name).toLowerCase().includes(needle)).sort(byPopularThenName);
+  const searchBar = (0, import_react87.createElement)(
+    "label",
+    { className: "bt-pv-search bt-pv-search-lg" },
+    (0, import_react87.createElement)(SearchIcon),
+    (0, import_react87.createElement)("input", { autoFocus: true, value: query, placeholder: t("Search providers"), "aria-label": t("Search providers"), spellCheck: false, onChange: (event) => setQuery(event.target.value) })
+  );
+  const filterBar = hasFilters ? (0, import_react87.createElement)(
+    "div",
+    { className: "bt-pv-filters" },
+    (0, import_react87.createElement)(
+      Segmented,
+      { label: t("Plan type"), value: billingFilter, className: "bt-pv-filter-seg" },
+      [["all", "All"], ["api", "API"], ["plan", "Token Plan"]].map(([value, label]) => (0, import_react87.createElement)("button", {
+        key: value,
+        type: "button",
+        "aria-pressed": billingFilter === value,
+        onClick: () => setBillingFilter(value)
+      }, t(label)))
+    ),
+    (0, import_react87.createElement)(
+      Segmented,
+      { label: t("Region"), value: regionFilter, className: "bt-pv-filter-seg" },
+      [["all", "All regions"], ["global", "Global"], ["cn", "CN"]].map(([value, label]) => (0, import_react87.createElement)("button", {
+        key: value,
+        type: "button",
+        "aria-pressed": regionFilter === value,
+        onClick: () => setRegionFilter(value)
+      }, t(label)))
+    )
+  ) : null;
+  const filtered = tokens.length > 0 || billingFilter !== "all" || regionFilter !== "all";
+  if (filtered) {
+    const matched = [...addable].filter((option) => matchesBilling(option, billingFilter) && matchesRegion(option, regionFilter) && matchesQuery(option)).sort(byPopularThenName);
     return (0, import_react87.createElement)(
       "div",
       { className: "bt-pv-add-page" },
-      (0, import_react87.createElement)(
-        "label",
-        { className: "bt-pv-search bt-pv-search-lg" },
-        (0, import_react87.createElement)(SearchIcon),
-        (0, import_react87.createElement)("input", { autoFocus: true, value: query, placeholder: t("Search providers"), "aria-label": t("Search providers"), spellCheck: false, onChange: (event) => setQuery(event.target.value) })
-      ),
-      customTile,
-      matched.length > 0 ? (0, import_react87.createElement)("div", { className: "bt-pv-grid-tiles", role: "list" }, matched.map(tile)) : (0, import_react87.createElement)("div", { className: "bt-pv-empty" }, t("No provider matches"))
+      searchBar,
+      filterBar,
+      matched.length > 0 ? (0, import_react87.createElement)("div", { className: "bt-pv-grid-tiles", role: "list" }, matched.map(tile)) : (0, import_react87.createElement)("div", { className: "bt-pv-empty" }, t("No provider matches")),
+      customTile
     );
   }
   const popular = addable.filter((option) => typeof option.popular === "number").sort((a, b2) => a.popular - b2.popular);
-  const rest = addable.filter((option) => typeof option.popular !== "number").sort((a, b2) => providerLabel2(a.id, a.name).localeCompare(providerLabel2(b2.id, b2.name)));
+  const remaining = addable.filter((option) => typeof option.popular !== "number");
+  const plans = remaining.filter(isPlanOption).sort(compareOptions);
+  const rest = remaining.filter((option) => !isPlanOption(option)).sort(compareOptions);
   return (0, import_react87.createElement)(
     "div",
     { className: "bt-pv-add-page" },
-    (0, import_react87.createElement)(
-      "label",
-      { className: "bt-pv-search bt-pv-search-lg" },
-      (0, import_react87.createElement)(SearchIcon),
-      (0, import_react87.createElement)("input", { autoFocus: true, value: query, placeholder: t("Search providers"), "aria-label": t("Search providers"), spellCheck: false, onChange: (event) => setQuery(event.target.value) })
-    ),
+    searchBar,
+    filterBar,
     popular.length > 0 ? (0, import_react87.createElement)(
       "section",
       { className: "bt-pv-add-group" },
@@ -79503,10 +79759,16 @@ function AddChooser({ actions }) {
       (0, import_react87.createElement)("div", { className: "bt-pv-grid-tiles bt-pv-grid-popular", role: "list" }, popular.map(tile))
     ) : null,
     customTile,
+    plans.length > 0 ? (0, import_react87.createElement)(
+      "section",
+      { className: "bt-pv-add-group" },
+      (0, import_react87.createElement)("h3", { className: "bt-pv-add-heading" }, t("Token Plans & Subscriptions")),
+      (0, import_react87.createElement)("div", { className: "bt-pv-grid-tiles", role: "list" }, plans.map(tile))
+    ) : null,
     rest.length > 0 ? (0, import_react87.createElement)(
       "section",
       { className: "bt-pv-add-group" },
-      popular.length > 0 ? (0, import_react87.createElement)("h3", { className: "bt-pv-add-heading" }, t("More providers")) : null,
+      popular.length > 0 || plans.length > 0 ? (0, import_react87.createElement)("h3", { className: "bt-pv-add-heading" }, t("More providers")) : null,
       (0, import_react87.createElement)("div", { className: "bt-pv-grid-tiles", role: "list" }, rest.map(tile))
     ) : null
   );
@@ -79520,7 +79782,7 @@ function initialDraft(detail, kind) {
     displayName: detail.displayName?.value ?? "",
     baseURL: detail.baseURL?.value ?? "",
     api: detail.api?.value || (kind === "custom" ? detail.api?.choices?.[0] ?? "" : ""),
-    models: kind === "custom" || detail.preset ? [] : Array.isArray(detail.models?.user) ? detail.models.user : void 0,
+    models: kind === "custom" ? [] : Array.isArray(detail.models?.user) ? detail.models.user : detail.preset && kind === "new" ? [] : void 0,
     overrides: detail.models?.overrides ?? void 0,
     retry: detail.retry?.value ?? void 0
   };
@@ -79594,7 +79856,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
     const current2 = () => live.current && ticket === loads.current;
     return translated(actions.providerDetail(id, kind === "custom" ? { custom: true } : void 0)).then((next) => {
       if (!current2()) return;
-      if (kind === "new" && next?.auth === "xai-plan" && !next?.isNew) {
+      if (kind === "new" && (next?.auth === "xai-plan" || next?.auth === "chatgpt") && !next?.isNew) {
         actions.openSettings("models", `provider:${id}`);
         return;
       }
@@ -79782,7 +80044,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
     "div",
     { ref: page, className: "bt-pv-page", "data-tour": "provider-page" },
     (0, import_react87.createElement)(Hero, { detail, draft, kind, roster }),
-    (detail.id === "openai" || isChatGPT) && actions.chatgpt && kind !== "custom" ? (0, import_react87.createElement)("section", { className: "bt-set-section" }, (0, import_react87.createElement)(ChatGPTSettings, { actions, apply: apply2, provider: isChatGPT ? { ...detail, models: detail.models?.served ?? [] } : void 0 })) : null,
+    isChatGPT && actions.chatgpt && kind !== "custom" ? (0, import_react87.createElement)(ChatGPTSettings, { actions, apply: apply2, provider: !detail.isNew ? { ...detail, models: detail.models?.served ?? [] } : void 0 }) : null,
     isXaiPlan && actions.xaiPlan && kind !== "custom" ? (0, import_react87.createElement)(XaiPlanSettings, { actions, apply: apply2, provider: !detail.isNew ? { ...detail, models: detail.models?.served ?? [] } : void 0 }) : null,
     showConnection ? (0, import_react87.createElement)(
       "section",
@@ -80053,11 +80315,8 @@ function SaveBar({ shown, creating, saving, ready, notice, error, missing, impac
   );
 }
 var PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
-.bt-chatgpt{padding:12px;border:1px solid var(--bt-line);border-radius:12px;min-width:0}
-.bt-chatgpt-account{display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
 .bt-chatgpt .bt-set-hint{margin:0}
 .bt-chatgpt [data-error]{color:var(--bt-danger)}
-.bt-chatgpt .bt-secret-row-actions{flex-wrap:wrap}
 .bt-chatgpt button:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 .bt-provider-models{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .bt-provider-models .bt-tag{max-width:220px}
@@ -80160,9 +80419,11 @@ var PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 @keyframes bt-pv-rise{from{opacity:0;translate:0 12px;scale:.96}}
 @keyframes bt-pv-sink{to{opacity:0;translate:0 8px;scale:.98}}
 .bt-pv-add-page{display:flex;flex-direction:column;gap:14px;animation:bt-veil-in .22s ease-out backwards}
-.bt-pv-search.bt-pv-search-lg{height:38px;border-radius:10px}
+.bt-pv-search.bt-pv-search-lg{flex:none;height:38px;min-height:38px;padding:0 12px;border-radius:10px}
 .bt-pv-search.bt-pv-search-lg input{font-size:14px}
-.bt-pv-tile{display:flex;align-items:center;gap:12px;min-width:0;padding:12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .12s ease,border-color .12s ease,box-shadow .12s ease,translate ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing}}
+.bt-pv-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.bt-pv-filter-seg button{min-height:28px;padding:0 10px;font-size:12px;line-height:28px}
+.bt-pv-tile{display:flex;align-items:center;gap:12px;min-width:0;min-height:62px;box-sizing:border-box;padding:12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .12s ease,border-color .12s ease,box-shadow .12s ease,translate ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing}}
 .bt-pv-tile:hover{border-color:var(--bt-line-2);box-shadow:0 2px 8px -1px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04);translate:0 -1px}
 .bt-pv-tile:active{translate:0 0}
 .bt-pv-tile:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
@@ -80171,10 +80432,10 @@ var PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 .bt-pv-tile-head{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px}
 .bt-pv-tile-name{font-size:13px;line-height:18px;color:var(--bt-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
 .bt-pv-tile-custom .bt-pv-tile-name{font-size:14px;font-weight:500}
-.bt-pv-tile-sub{font-size:12px;line-height:16px;color:var(--bt-ink-3)}
+.bt-pv-tile-sub{font-size:12px;line-height:16px;color:var(--bt-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
 .bt-pv-add-group{display:flex;flex-direction:column;gap:8px}
 .bt-pv-add-heading{margin:2px 0 0;font-size:12px;line-height:16px;font-weight:600;color:var(--bt-ink-2)}
-.bt-pv-grid-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:8px}
+.bt-pv-grid-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:8px}
 .bt-pv-grid-popular{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
 ${MODEL_EDITOR_CSS}
 ${RETRY_EDITOR_CSS}

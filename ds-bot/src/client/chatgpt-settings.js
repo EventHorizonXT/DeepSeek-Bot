@@ -82,40 +82,56 @@ export function ChatGPTSettings({ actions, apply, provider }) {
       }
     }
   }
-  return h(ChatGPTControls, { status, pending, error: error || pollError, notice, models: provider?.models ?? [], operate })
+  return h(ChatGPTControls, { status, pending, error: error || pollError, notice, models: provider?.models ?? [], showEmptyModels: provider !== undefined, operate })
 }
 
-export function ChatGPTControls({ status, pending = null, error = '', notice = '', models = [], operate }) {
+export function ChatGPTControls({ status, pending = null, error = '', notice = '', models = [], showEmptyModels = true, operate }) {
   const state = status?.state
   const account = status?.account
   const working = pending !== null
-  const button = (label, kind, body, disabled = working) => h('button', {
-    key: kind, type: 'button', className: `bt-soft bt-soft-sm${kind === 'sign-out' ? ' bt-secret-danger' : ''}`,
+  const button = (label, kind, body, disabled = working, extraClass = '') => h('button', {
+    key: kind, type: 'button', className: extraClass || `bt-soft bt-soft-sm${kind === 'sign-out' ? ' bt-secret-danger' : ''}`,
     disabled, onClick: () => operate(kind, body),
   }, t(label))
   const controls = []
   if (!status) controls.push(button('Retry', 'retry'))
-  else if (state === 'unsupported') controls.push(button('Sign in with ChatGPT', 'sign-in', undefined, true))
+  else if (state === 'unsupported') controls.push(button('Sign in with ChatGPT', 'sign-in', undefined, true, 'bt-send bt-soft-sm'))
   else if (state === 'signing-in') controls.push(button('Cancel', 'cancel', undefined, working && pending !== 'sign-in'))
   else {
-    if (state === 'signed-out' || state === 'needs-sign-in') controls.push(button('Sign in with ChatGPT', 'sign-in'))
-    if (state === 'plan-usage-off') controls.push(button('Enable plan usage', 'sign-in', { consent: true }))
+    if (state === 'signed-out' || state === 'needs-sign-in') controls.push(button('Sign in with ChatGPT', 'sign-in', undefined, working, 'bt-send bt-soft-sm'))
+    if (state === 'plan-usage-off') controls.push(button('Enable plan usage', 'sign-in', { consent: true }, working, 'bt-send bt-soft-sm'))
     if (state === 'temporarily-unavailable') controls.push(button('Retry', typeof status.planUsage === 'boolean' ? 'models' : 'sign-in'))
     if (state === 'connected') controls.push(button('Refresh models', 'models'))
     if (state !== 'signed-out') controls.push(button('Sign out', 'sign-out'))
   }
-  return h('div', { className: 'bt-secret-edit-block bt-chatgpt' },
-    h('div', { className: 'bt-secret-edit-label' }, t('ChatGPT plan')),
-    account?.name || account?.email ? h('div', { className: 'bt-chatgpt-account' },
+  const titleNode = account?.name || account?.email
+    ? h('div', { className: 'bt-xai-plan-account' },
       account.name ? h('span', null, account.name) : null,
-      account.email ? h('span', { className: 'bt-set-hint' }, account.email) : null) : null,
-    h('div', { className: 'bt-set-hint', role: 'status' }, t(STATE_TEXT[state] ?? 'Checking ChatGPT connection…')),
-    typeof status?.planUsage === 'boolean' && state !== 'signed-out' && state !== 'unsupported'
-      ? h('div', { className: 'bt-set-hint' }, t(status.planUsage ? 'Plan usage enabled' : 'Plan usage disabled')) : null,
-    state === 'connected' && models.length === 0 && notice !== EMPTY_MODELS ? h('div', { className: 'bt-set-hint' }, t(EMPTY_MODELS)) : null,
-    models.length > 0 ? h('div', { className: 'bt-provider-models', 'aria-label': t('Models') },
-      models.map(model => h('span', { key: model.ref ?? model.id, className: 'bt-tag', title: model.ref ?? model.id }, model.name ?? model.id))) : null,
-    h('div', { className: 'bt-secret-row-actions', 'aria-busy': working || undefined }, controls),
-    notice ? h('div', { className: 'bt-set-hint', role: 'status' }, t(notice)) : null,
-    error ? h('div', { className: 'bt-set-hint', 'data-error': '', role: 'alert' }, error) : null)
+      account.email ? h('span', { className: 'bt-set-hint' }, account.email) : null)
+    : h('span', null, t('ChatGPT Plan'))
+  const hintText = t(STATE_TEXT[state] ?? 'Checking ChatGPT connection…')
+  const statusNode = state === 'connected'
+    ? h('span', { className: 'bt-pv-state', 'data-state': 'set', role: 'status' }, t('Connected'))
+    : state === 'needs-sign-in'
+      ? h('span', { className: 'bt-pv-state', 'data-state': 'missing', role: 'status' }, hintText)
+      : h('span', { className: 'bt-set-hint', role: 'status' }, hintText)
+  const showEmptyNotice = state === 'connected' && showEmptyModels && models.length === 0 && notice !== EMPTY_MODELS
+  return h('section', { className: 'bt-set-section' },
+    h('h3', null, t('Account')),
+    h('div', { className: 'bt-set-card bt-pv-card bt-chatgpt' },
+      h('div', { className: 'bt-set-row' },
+        h('div', { className: 'bt-set-copy' },
+          titleNode,
+          statusNode,
+          typeof status?.planUsage === 'boolean' && state !== 'signed-out' && state !== 'unsupported'
+            ? h('span', { className: 'bt-set-hint' }, t(status.planUsage ? 'Plan usage enabled' : 'Plan usage disabled')) : null),
+        h('div', { className: 'bt-set-control bt-xai-plan-actions', 'aria-busy': working || undefined }, controls)),
+      showEmptyNotice ? h('div', { className: 'bt-xai-plan-sub' },
+        h('span', { className: 'bt-set-hint' }, t(EMPTY_MODELS))) : null,
+      models.length > 0 ? h('div', { className: 'bt-provider-models', 'aria-label': t('Models') },
+        models.map(model => h('span', { key: model.ref ?? model.id, className: 'bt-tag', title: model.ref ?? model.id }, model.name ?? model.id))) : null,
+      notice ? h('div', { className: 'bt-xai-plan-sub' },
+        h('span', { className: 'bt-set-hint', role: 'status' }, t(notice))) : null,
+      error ? h('div', { className: 'bt-xai-plan-sub' },
+        h('span', { className: 'bt-set-hint', 'data-error': '', role: 'alert' }, error)) : null))
 }

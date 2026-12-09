@@ -100,10 +100,16 @@ test('the page lists the providers set up and the ones DSH can add', async () =>
   ])
   // The account route has no key and no models before a sign-in.
   assert.equal(row(view, 'deepseek-account'), undefined)
-  assert.deepEqual(view.addable, [
-    { id: 'anthropic', name: 'anthropic' },
-    { id: 'modelgo', name: 'ModelGo', preset: true, sponsored: true, popular: 5 },
-  ])
+  const anthropic = view.addable.find(entry => entry.id === 'anthropic')
+  assert.deepEqual({ id: anthropic?.id, name: anthropic?.name, billing: anthropic?.billing, region: anthropic?.region }, { id: 'anthropic', name: 'Anthropic', billing: 'api', region: 'global' })
+  const modelgo = view.addable.find(entry => entry.id === 'modelgo')
+  assert.equal(modelgo?.name, 'ModelGo')
+  assert.equal(modelgo?.preset, true)
+  assert.equal(modelgo?.sponsored, true)
+  assert.equal(typeof modelgo?.popular, 'number')
+  for (const presetId of ['stepfun', 'stepfun-cn', 'stepfun-plan', 'stepfun-plan-cn', 'minimax-token-plan', 'minimax-token-plan-cn', 'zai-api', 'zai-api-cn', 'kimi-coding-global', 'qwen', 'qwen-cn', 'volcengine-cn', 'volcengine-coding-cn', 'byteplus', 'byteplus-coding', 'siliconflow', 'siliconflow-cn']) {
+    assert.ok(view.addable.some(entry => entry.id === presetId && entry.preset === true), `expected preset ${presetId} in addable`)
+  }
   assert.deepEqual(view.protocols, ['openai-completions', 'openai-responses', 'anthropic-messages'])
 })
 
@@ -765,4 +771,107 @@ test('built-in ModelGo preset handles pre-configured env keys, catalog enrichmen
   await anth.rt.addProvider({ provider: 'modelgo', key: 'mgk_anth', config: { api: 'anthropic-messages', models: [{ id: 'claude-sonnet-4-5' }] } })
   assert.equal(anth.writes[0][1][0].value.baseURL, 'https://api.modelgo.ai')
   assert.equal(anth.writes[0][1][0].value.compat, undefined)
+})
+
+test('openai-codex is replaced by ChatGPT Plan in addable while preserving already-configured openai-codex routes', async () => {
+  const { rt } = dsh({
+    catalog: {
+      'openai-codex': ['gpt-5.6-sol'],
+      xiaomi: ['mimo-v2.6-pro'],
+      'xiaomi-token-plan-cn': ['mimo-v2.6-pro'],
+      'xiaomi-token-plan-sgp': ['mimo-v2.6-pro'],
+      minimax: ['MiniMax-M3'],
+      'minimax-cn': ['MiniMax-M3'],
+    },
+  })
+  const view = await rt.providersView()
+  assert.equal(view.addable.some(entry => entry.id === 'openai-codex'), false)
+  const chatgpt = view.addable.find(entry => entry.id === 'openai-chatgpt')
+  assert.equal(chatgpt?.name, 'ChatGPT Plan')
+  assert.equal(chatgpt?.auth, 'chatgpt')
+  assert.equal(chatgpt?.billing, 'subscription')
+  assert.equal(typeof chatgpt?.popular, 'number')
+
+  // Opening ChatGPT Plan before sign-in yields a clean subscription setup template.
+  const detail = await rt.providerDetail('openai-chatgpt')
+  assert.equal(detail.id, 'openai-chatgpt')
+  assert.equal(detail.name, 'ChatGPT Plan')
+  assert.equal(detail.auth, 'chatgpt')
+  assert.equal(detail.isNew, true)
+  assert.equal(detail.key, null)
+  assert.deepEqual(detail.fields, [])
+
+  // Xiaomi MiMo and MiniMax native catalog entries carry human-readable names, search aliases, and keyUrls.
+  const mimo = view.addable.find(entry => entry.id === 'xiaomi')
+  assert.equal(mimo?.name, 'Xiaomi MiMo')
+  assert.ok(mimo?.aliases?.includes('mimo'))
+  const mimoCnPlan = view.addable.find(entry => entry.id === 'xiaomi-token-plan-cn')
+  assert.equal(mimoCnPlan?.name, 'Xiaomi MiMo Token Plan CN')
+  assert.equal(mimoCnPlan?.region, 'cn')
+  assert.equal(mimoCnPlan?.billing, 'token-plan')
+  const minimaxDetail = await rt.providerDetail('minimax-cn')
+  assert.equal(minimaxDetail.name, 'MiniMax CN')
+  assert.match(minimaxDetail.keyUrl, /^https:\/\/platform\.minimaxi\.com\//)
+
+  // An already-configured openai-codex route stays intact in configured providers.
+  const existing = dsh({
+    catalog: { 'openai-codex': ['gpt-5.6-sol'] },
+    user: { providers: { 'openai-codex': { apiKeyEnv: 'OPENAI_CODEX_API_KEY' } } },
+  })
+  const existingView = await existing.rt.providersView()
+  assert.ok(existingView.providers.some(entry => entry.id === 'openai-codex'))
+})
+
+test('StepFun, MiniMax Token Plan, Z.AI API, and Qwen API presets split CN/Global and API/Token Plan cleanly', async () => {
+  const f = dsh()
+  const stepGlobal = await f.rt.providerDetail('stepfun')
+  const stepCn = await f.rt.providerDetail('stepfun-cn')
+  const stepPlan = await f.rt.providerDetail('stepfun-plan')
+  const stepPlanCn = await f.rt.providerDetail('stepfun-plan-cn')
+  assert.equal(stepGlobal.baseURL.value, 'https://api.stepfun.ai/v1')
+  assert.equal(stepCn.baseURL.value, 'https://api.stepfun.com/v1')
+  assert.equal(stepPlan.baseURL.value, 'https://api.stepfun.ai/step_plan/v1')
+  assert.equal(stepPlan.baseURL.byApi['anthropic-messages'], 'https://api.stepfun.ai/step_plan')
+  assert.equal(stepPlanCn.baseURL.value, 'https://api.stepfun.com/step_plan/v1')
+  assert.equal(stepPlanCn.baseURL.byApi['anthropic-messages'], 'https://api.stepfun.com/step_plan')
+  assert.ok(Array.isArray(stepPlanCn.models.user) && stepPlanCn.models.user.some(m => m.id === 'step-3.5-flash'))
+
+  // MiniMax Token Plan uses dedicated key refs and succeeds via curated starter models when /models returns 404.
+  const mmPlan = dsh()
+  mmPlan.rt.ctx.llm.discoverModels = async () => { throw new Error('404 Not Found') }
+  const mmDetail = await mmPlan.rt.providerDetail('minimax-token-plan-cn')
+  assert.equal(mmDetail.api.value, 'anthropic-messages')
+  assert.equal(mmDetail.baseURL.value, 'https://api.minimaxi.com/anthropic')
+  assert.equal(mmDetail.baseURL.byApi['openai-completions'], 'https://api.minimaxi.com/v1')
+  assert.equal(mmDetail.key.ref, 'MINIMAX_TOKEN_PLAN_CN_API_KEY')
+  await mmPlan.rt.addProvider({ provider: 'minimax-token-plan-cn', key: 'sk-cp-test-123' })
+  assert.equal(mmPlan.store.MINIMAX_TOKEN_PLAN_CN_API_KEY, 'sk-cp-test-123')
+  assert.equal(mmPlan.writes[0][1][0].value.api, 'anthropic-messages')
+  assert.equal(mmPlan.writes[0][1][0].value.compat, undefined)
+  assert.ok(mmPlan.writes[0][1][0].value.models.some(m => m.id === 'MiniMax-M4'))
+
+  // Z.AI API and Qwen API apply provider-specific thinkingFormat on openai-completions and guard unofficial endpoints.
+  const zai = dsh()
+  zai.rt.ctx.llm.discoverModels = async () => []
+  await zai.rt.addProvider({ provider: 'zai-api-cn', key: 'zai-test-key' })
+  assert.equal(zai.writes[0][1][0].value.baseURL, 'https://open.bigmodel.cn/api/paas/v4')
+  assert.equal(zai.writes[0][1][0].value.compat?.thinkingFormat, 'zai')
+
+  const qwen = dsh()
+  qwen.rt.ctx.llm.discoverModels = async () => []
+  await qwen.rt.addProvider({ provider: 'qwen-cn', key: 'sk-qwen-cn' })
+  assert.equal(qwen.writes[0][1][0].value.baseURL, 'https://dashscope.aliyuncs.com/compatible-mode/v1')
+  assert.equal(qwen.writes[0][1][0].value.compat?.thinkingFormat, 'qwen')
+
+  // Unofficial custom route sharing a preset id is not branded as official and gets no official keyUrl.
+  const customStep = dsh({
+    user: {
+      providers: {
+        stepfun: { displayName: 'Local Proxy', api: 'openai-completions', baseURL: 'https://proxy.example/v1', apiKeyEnv: 'STEPFUN_API_KEY', models: [{ id: 'm1' }] },
+      },
+    },
+  })
+  const customDetail = await customStep.rt.providerDetail('stepfun')
+  assert.equal(customDetail.preset, undefined)
+  assert.equal(customDetail.keyUrl, undefined)
 })

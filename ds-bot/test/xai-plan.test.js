@@ -410,7 +410,7 @@ test('device code sign-in polls pending/slow_down, persists encrypted tokens, cr
   }
 
   // Distinct `xai-plan` route created; existing `xai` API-key route untouched.
-  assert.equal(f.routes[XAI_PLAN_PROVIDER].displayName, 'xAI (plan)')
+  assert.equal(f.routes[XAI_PLAN_PROVIDER].displayName, 'xAI Plan')
   assert.equal(f.routes[XAI_PLAN_PROVIDER].api, 'openai-responses')
   assert.equal(f.routes[XAI_PLAN_PROVIDER].apiKeyEnv, XAI_PLAN_KEY_REF)
   assert.match(f.routes[XAI_PLAN_PROVIDER].baseURL, /^http:\/\/127\.0\.0\.1:\d+\/v1$/)
