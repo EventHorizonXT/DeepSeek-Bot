@@ -1,14 +1,119 @@
 // Canonical form & settings controls (`Switch`, `SwitchRow`, `InlineText`,
 // `SettingSection`, `SettingCard`, `SettingRow`, `Choice`, `StatusAlert`, `EmptyState`,
-// `SearchInput`). Re-exports `SelectMenu` and `Segmented` so business pages import all
-// standard controls from one place.
-import { createElement as h, useEffect, useRef, useState } from 'react'
+// `SearchInput`, `MiddleEllipsis`, `ActionButton`). Re-exports `SelectMenu` and
+// `Segmented` so business pages import all standard controls from one place.
+import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CloseIcon, SearchIcon } from '../icons.js'
 import { t } from '../i18n.js'
 import { Segmented } from '../motion.js'
 import { SelectMenu } from '../select-menu.js'
 
 export { Segmented, SelectMenu }
+
+// Splits a path, identifier, or long label into `{ head, tail }` so CSS truncates the
+// redundant middle while keeping the distinguishing suffix visible. Copy, find-in-page,
+// and screen readers still read the exact uninterrupted original string.
+export function splitMiddleEllipsis(raw, { kind = 'auto', minLength = 12 } = {}) {
+  const text = String(raw ?? '')
+  if (text.length <= minLength) return { head: text, tail: '' }
+  const isPath = kind === 'path' || (kind === 'auto' && /[\\/]/.test(text))
+  if (isPath) {
+    const trimmed = text.replace(/[\\/]+$/, '')
+    const sep = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+    if (sep > 0 && sep < text.length - 1) {
+      const tail = text.slice(sep)
+      if (tail.length <= 24) return { head: text.slice(0, sep), tail }
+      // Very long leaf filename: preserve extension or final distinguishing characters.
+      const dot = tail.lastIndexOf('.')
+      const suffixLen = dot > 1 && tail.length - dot <= 10 ? Math.min(tail.length - 1, (tail.length - dot) + 6) : 12
+      const cut = text.length - suffixLen
+      if (cut > 3) return { head: text.slice(0, cut), tail: text.slice(cut) }
+    }
+  }
+  const isId = kind === 'id' || (kind === 'auto' && !/\s/.test(text) && /[_-]/.test(text))
+  if (isId) {
+    const sep = Math.max(text.lastIndexOf('_'), text.lastIndexOf('-'))
+    if (sep > 3 && text.length - sep >= 4 && text.length - sep <= 14) {
+      return { head: text.slice(0, sep), tail: text.slice(sep) }
+    }
+    const keep = Math.min(8, Math.max(5, Math.floor(text.length * 0.3)))
+    return { head: text.slice(0, text.length - keep), tail: text.slice(text.length - keep) }
+  }
+  const keep = Math.min(10, Math.max(4, Math.floor(text.length * 0.35)))
+  return { head: text.slice(0, text.length - keep), tail: text.slice(text.length - keep) }
+}
+
+export function MiddleEllipsis({ text, kind = 'auto', minLength = 12, className = '', title }) {
+  const raw = String(text ?? '')
+  const { head, tail } = splitMiddleEllipsis(raw, { kind, minLength })
+  const cls = className ? `bt-mid-ellipsis ${className}` : 'bt-mid-ellipsis'
+  const resolvedTitle = title === null ? undefined : (title ?? raw)
+  if (tail === '') return h('span', { className: cls, title: resolvedTitle }, raw)
+  return h('span', { className: cls, title: resolvedTitle },
+    h('span', { className: 'bt-mid-head' }, head),
+    h('span', { className: 'bt-mid-tail' }, tail))
+}
+
+// Locks an async action button's rendered width on the transition into `busy`, preventing
+// sibling controls from jumping while labels swap (e.g. "Save" -> "Saving…"). Releases
+// once settled so idle buttons keep their natural content width.
+export function useStableBusyWidth(busy) {
+  const ref = useRef(null)
+  const measured = useRef(0)
+
+  const readWidth = () => {
+    const el = ref.current
+    if (!el) return 0
+    const w = el.getBoundingClientRect?.().width || el.offsetWidth || 0
+    return w > 0 ? Math.ceil(w) : 0
+  }
+
+  useLayoutEffect(() => {
+    if (!busy) {
+      const w = readWidth()
+      if (w > 0) measured.current = w
+    }
+  }, [busy])
+
+  const capture = () => {
+    const w = readWidth()
+    if (w > 0) measured.current = w
+  }
+
+  const width = busy ? (measured.current || readWidth()) : 0
+  return {
+    ref,
+    capture,
+    style: width > 0 ? { minWidth: `${width}px` } : undefined,
+  }
+}
+
+export function ActionButton({
+  busy = false,
+  busyLabel = null,
+  disabled = false,
+  className = 'bt-soft bt-soft-sm',
+  style = null,
+  onClick,
+  children,
+  ...rest
+}) {
+  const stable = useStableBusyWidth(busy)
+  const mergedStyle = stable.style ? (style ? { ...style, ...stable.style } : stable.style) : style
+  return h('button', {
+    ...rest,
+    ref: stable.ref,
+    type: rest.type ?? 'button',
+    className,
+    style: mergedStyle ?? undefined,
+    disabled: disabled || busy,
+    'aria-busy': busy || undefined,
+    onClick: (event) => {
+      stable.capture()
+      onClick?.(event)
+    },
+  }, busy && busyLabel !== null ? busyLabel : children)
+}
 
 export function Switch({ on, label, disabled = false, className = '', onChange }) {
   return h('button', {
@@ -178,4 +283,7 @@ export const CONTROLS_CSS = `
 :where(.bt-ui-search-clear){flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:0;border-radius:50%;corner-shape:round;background:none;color:var(--bt-ink-3);cursor:pointer}
 :where(.bt-ui-search-clear:hover){background:var(--bt-hover);color:var(--bt-ink)}
 :where(.bt-ui-search-clear svg){width:12px;height:12px}
+:where(.bt-mid-ellipsis){display:inline-flex;align-items:baseline;max-width:100%;min-width:0;vertical-align:bottom}
+:where(.bt-mid-head){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:where(.bt-mid-tail){flex:none;white-space:pre}
 `

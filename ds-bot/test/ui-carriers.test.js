@@ -45,6 +45,8 @@ test('UI_CSS bundles all canonical carrier stylesheets', () => {
   assert.match(ui.UI_CSS, /\.bt-card-dock/)
   assert.match(ui.UI_CSS, /\.bt-slider-row/)
   assert.match(ui.UI_CSS, /\.bt-ui-dialog-mask/)
+  assert.match(ui.UI_CSS, /\.bt-hover-tip/)
+  assert.match(ui.UI_CSS, /\.bt-mid-ellipsis/)
   assert.match(ui.UI_CSS, /\.bt-ui-search/)
 })
 

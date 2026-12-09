@@ -40128,7 +40128,8 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-la-item{display:flex;flex-direction:column}
 .bt-la-hover-quota>.bt-la-row{transition:background-color .12s ease}
 .bt-la-hover-quota>.bt-la-row:hover{background:var(--bt-hover)}
-.bt-la-q-pop{position:fixed;z-index:95;width:min(360px,calc(100vw - 24px));max-height:min(320px,calc(100vh - 24px));overflow-y:auto;box-sizing:border-box;padding:10px 12px;border-radius:12px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:var(--bt-glass-shadow);animation:bt-veil-in .12s ease-out}
+.bt-la-q-pop{position:fixed;z-index:95;width:min(360px,calc(100vw - 24px));max-height:min(320px,calc(100vh - 24px));overflow:visible;box-sizing:border-box;border-radius:12px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:var(--bt-glass-shadow);animation:bt-veil-in .12s ease-out}
+.bt-la-q-body{max-height:min(320px,calc(100vh - 24px));overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;padding:10px 12px}
 .bt-la-quota{padding:10px 16px 12px 60px;border-top:.5px solid var(--bt-line)}
 .bt-la-quota-compact{padding:0;border-top:0}
 .bt-la-q-inline{display:flex;align-items:center;gap:10px;min-width:0}
@@ -40831,6 +40832,32 @@ body[data-bt-effects=off] :is([class^="bt-"],[class*=" bt-"]):not(.bt-spin):not(
 @media (prefers-reduced-motion:reduce){.bt-rn-dialog,.bt-rn-layer[data-leaving] .bt-rn-dialog{animation:none}}
 body[data-bt-effects=off] :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us):not(.bt-spin):not(.bt-model-spin):not(.bt-mem-spin):not(.bt-loading-spin),body[data-bt-effects=off] :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *:not(.bt-spin):not(.bt-model-spin):not(.bt-mem-spin):not(.bt-loading-spin),body[data-bt-effects=off] :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us)::before,body[data-bt-effects=off] :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us)::after,body[data-bt-effects=off] :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *::before,body[data-bt-effects=off] :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *::after{animation:none!important;transition:none!important}
 body[data-bt-effects=off] :is(.bt-spin,.bt-model-spin,.bt-mem-spin,.bt-loading-spin){animation-timing-function:steps(8)!important;transition:none!important}
+/* Hover bridge over the 6px gap between a local-agent row and its floating quota card. */
+.bt-la-q-pop::before{content:"";position:absolute;left:0;right:0;top:-10px;height:10px}
+.bt-la-q-pop[data-side=top]::before{top:auto;bottom:-10px}
+/* Scroll-edge fade masks for overflowed menus, select lists, quota popovers, and horizontal anchor strips. */
+:is(.bt-menu-scroll,.bt-sel-list,.bt-la-q-body)[data-fade=top]{-webkit-mask-image:linear-gradient(to bottom,transparent,#000 18px);mask-image:linear-gradient(to bottom,transparent,#000 18px)}
+:is(.bt-menu-scroll,.bt-sel-list,.bt-la-q-body)[data-fade=bottom]{-webkit-mask-image:linear-gradient(to top,transparent,#000 18px);mask-image:linear-gradient(to top,transparent,#000 18px)}
+:is(.bt-menu-scroll,.bt-sel-list,.bt-la-q-body)[data-fade=both]{-webkit-mask-image:linear-gradient(to bottom,transparent,#000 18px,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(to bottom,transparent,#000 18px,#000 calc(100% - 18px),transparent)}
+.bt-settings-anchors[data-fade-x=start]{-webkit-mask-image:linear-gradient(to right,transparent,#000 22px);mask-image:linear-gradient(to right,transparent,#000 22px)}
+.bt-settings-anchors[data-fade-x=end]{-webkit-mask-image:linear-gradient(to left,transparent,#000 22px);mask-image:linear-gradient(to left,transparent,#000 22px)}
+.bt-settings-anchors[data-fade-x=both]{-webkit-mask-image:linear-gradient(to right,transparent,#000 22px,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(to right,transparent,#000 22px,#000 calc(100% - 22px),transparent)}
+/* CJK and multilingual typography refinements (progressively enhanced). */
+:is(.bt-settings-head h2,.bt-part-head,.bt-subhead-title,.bt-q-title,.bt-empty,.bt-hint,.bt-palette-empty){text-wrap:balance}
+:is(.bt-bubble,.bt-ububble,.bt-q-detail,.bt-q-desc,.bt-set-hint,.bt-note,.bt-empty){text-wrap:pretty;text-autospace:normal;text-spacing-trim:trim-start}
+:is(.bt-bubble,.bt-ububble,.bt-md) :is(pre,code,kbd,samp){text-autospace:no-autospace;text-spacing-trim:space-all}
+:is(.bt-mini,.bt-q-submit,.bt-q-btn,.bt-ov-link,.bt-more){white-space:nowrap}
+/* Parent-triggered one-shot icon micro-motions on high-frequency action controls. */
+@media (hover:hover) and (prefers-reduced-motion:no-preference){
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(.bt-ico-send,.bt-ico-refresh,.bt-ico-reset,.bt-ico-gear,.bt-ico-reply,.bt-ico-dl-arrow,.bt-ico-copy-front){transform-box:fill-box;transform-origin:center;transition:${spring(SPRING_TAP, "transform")}}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):hover .bt-ico-send{transform:translateY(-1.5px)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):not([data-spinning]):hover .bt-ico-refresh{transform:rotate(45deg)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):not([data-spinning]):hover .bt-ico-reset{transform:rotate(-32deg)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):hover .bt-ico-gear{transform:rotate(28deg)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):hover .bt-ico-reply{transform:translateX(-1.5px)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):hover .bt-ico-dl-arrow{transform:translateY(1.5px)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):hover .bt-ico-copy-front{transform:translate(.65px,-.65px)}
+}
 `;
 var CONVERSATION_CSS = `
 .bt-message-jump{outline:2px solid var(--bt-accent);outline-offset:2px;border-radius:8px}
@@ -41201,7 +41228,7 @@ function PeopleIcon() {
   );
 }
 function ArrowUpIcon() {
-  return (0, import_react3.createElement)("svg", { width: 16, height: 16, viewBox: "0 0 20 20", "aria-hidden": true }, (0, import_react3.createElement)("path", { d: "M10 16V4M5 9l5-5 5 5", stroke: "currentColor", strokeWidth: 1.8, fill: "none", strokeLinecap: "round", strokeLinejoin: "round" }));
+  return (0, import_react3.createElement)("svg", { className: "bt-ico-send", width: 16, height: 16, viewBox: "0 0 20 20", "aria-hidden": true }, (0, import_react3.createElement)("path", { d: "M10 16V4M5 9l5-5 5 5", stroke: "currentColor", strokeWidth: 1.8, fill: "none", strokeLinecap: "round", strokeLinejoin: "round" }));
 }
 function StopIcon() {
   return (0, import_react3.createElement)("svg", { width: 14, height: 14, viewBox: "0 0 20 20", fill: "currentColor", "aria-hidden": true }, (0, import_react3.createElement)("rect", { x: 5, y: 5, width: 10, height: 10, rx: 2 }));
@@ -41235,10 +41262,10 @@ var ChevronLeftIcon = () => (0, import_react3.createElement)("svg", { width: 16,
 var ChevronRightIcon = () => (0, import_react3.createElement)("svg", { width: 14, height: 14, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, (0, import_react3.createElement)("path", { d: "M7.5 4.5L13 10l-5.5 5.5" }));
 var ChevronDownIcon = () => (0, import_react3.createElement)("svg", { width: 14, height: 14, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, (0, import_react3.createElement)("path", { d: "M5 7.5L10 12.5L15 7.5" }));
 var ChevronUpIcon = () => (0, import_react3.createElement)("svg", { width: 14, height: 14, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, (0, import_react3.createElement)("path", { d: "M5 12.5L10 7.5l5 5" }));
-var lineIcon = (paths) => function LineIcon() {
+var lineIcon = (paths, className) => function LineIcon() {
   return (0, import_react3.createElement)(
     "svg",
-    { width: 15, height: 15, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+    { className, width: 15, height: 15, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
     paths.map((d, index) => (0, import_react3.createElement)("path", { key: index, d }))
   );
 };
@@ -41252,7 +41279,7 @@ function CloudDownloadIcon({ done = false }) {
   );
 }
 var SmileIcon = lineIcon(["M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z", "M7.3 11.6a3.4 3.4 0 0 0 5.4 0", "M7.75 8.25h.01M12.25 8.25h.01"]);
-var ReplyIcon = lineIcon(["M8 5L4 9l4 4", "M4 9h7.5a4.5 4.5 0 0 1 4.5 4.5V15"]);
+var ReplyIcon = lineIcon(["M8 5L4 9l4 4", "M4 9h7.5a4.5 4.5 0 0 1 4.5 4.5V15"], "bt-ico-reply");
 var DotsIcon = lineIcon(["M5 10h.01M10 10h.01M15 10h.01"]);
 var CheckIcon = lineIcon(["M4.5 10.5l3.5 3.5 7.5-8"]);
 var GlobeIcon = lineIcon(["M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14z", "M3 10h14", "M10 3c2 2.2 2.9 4.5 2.9 7S12 14.8 10 17c-2-2.2-2.9-4.5-2.9-7S8 5.2 10 3z"]);
@@ -41263,10 +41290,17 @@ function GripIcon() {
     [[7.5, 5], [12.5, 5], [7.5, 10], [12.5, 10], [7.5, 15], [12.5, 15]].map(([cx, cy]) => (0, import_react3.createElement)("circle", { key: `${cx}-${cy}`, cx, cy, r: 1.25 }))
   );
 }
-var RefreshIcon = lineIcon(["M15.5 8.5A5.75 5.75 0 0 0 5 6.6", "M4.5 3.75v3.5H8", "M4.5 11.5A5.75 5.75 0 0 0 15 13.4", "M15.5 16.25v-3.5H12"]);
+var RefreshIcon = lineIcon(["M15.5 8.5A5.75 5.75 0 0 0 5 6.6", "M4.5 3.75v3.5H8", "M4.5 11.5A5.75 5.75 0 0 0 15 13.4", "M15.5 16.25v-3.5H12"], "bt-ico-refresh");
 var MoveIcon = lineIcon(["M3.5 10h9.5", "M9.5 6l4 4-4 4", "M16.5 4.5v11"]);
 var ArrowDownIcon = lineIcon(["M10 4v12", "M5 11l5 5 5-5"]);
-var DownloadIcon = lineIcon(["M10 3.5v9", "M6.5 9.5L10 13l3.5-3.5", "M4 16h12"]);
+function DownloadIcon() {
+  return (0, import_react3.createElement)(
+    "svg",
+    { width: 15, height: 15, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+    (0, import_react3.createElement)("g", { className: "bt-ico-dl-arrow" }, (0, import_react3.createElement)("path", { d: "M10 3.5v9" }), (0, import_react3.createElement)("path", { d: "M6.5 9.5L10 13l3.5-3.5" })),
+    (0, import_react3.createElement)("path", { d: "M4 16h12" })
+  );
+}
 var GaugeIcon = lineIcon(["M3.5 13.5a6.5 6.5 0 1 1 13 0", "M10 13.5l3-4", "M10 13.5h.01"]);
 var PhoneIcon = lineIcon(["M7 2.5h6A1.5 1.5 0 0 1 14.5 4v12a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 16V4A1.5 1.5 0 0 1 7 2.5z", "M9 15h2"]);
 var PlugIcon = lineIcon(["M7 3v4M13 3v4", "M5 7h10v2.5a5 5 0 0 1-10 0z", "M10 14.5V17"]);
@@ -41278,7 +41312,7 @@ var SignInIcon = lineIcon(["M11.5 3H14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2.5", "M3
 var PaperclipIcon = lineIcon(["M15.5 9.5l-5.6 5.6a3.4 3.4 0 0 1-4.8-4.8l6.1-6.1a2.25 2.25 0 0 1 3.2 3.2l-6 6a1.1 1.1 0 0 1-1.6-1.6l5.5-5.5"]);
 var TextIcon = lineIcon(["M4 5h12", "M4 8.5h12", "M4 12h9", "M4 15.5h6"]);
 var ClockIcon = lineIcon(["M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z", "M10 6.5V10l2.5 1.5"]);
-var GearIcon = lineIcon(["M10 7.4a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z", "M7.85 4.4l.29-1.87a7.7 7.7 0 0 1 3.72 0l.29 1.87a6 6 0 0 1 1.63.94l1.76-.69a7.7 7.7 0 0 1 1.86 3.23l-1.47 1.18a6 6 0 0 1 0 1.88l1.47 1.18a7.7 7.7 0 0 1-1.86 3.23l-1.76-.69a6 6 0 0 1-1.63.94l-.29 1.87a7.7 7.7 0 0 1-3.72 0l-.29-1.87a6 6 0 0 1-1.63-.94l-1.76.69a7.7 7.7 0 0 1-1.86-3.23l1.47-1.18a6 6 0 0 1 0-1.88L2.6 7.88a7.7 7.7 0 0 1 1.86-3.23l1.76.69a6 6 0 0 1 1.63-.94z"]);
+var GearIcon = lineIcon(["M10 7.4a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z", "M7.85 4.4l.29-1.87a7.7 7.7 0 0 1 3.72 0l.29 1.87a6 6 0 0 1 1.63.94l1.76-.69a7.7 7.7 0 0 1 1.86 3.23l-1.47 1.18a6 6 0 0 1 0 1.88l1.47 1.18a7.7 7.7 0 0 1-1.86 3.23l-1.76-.69a6 6 0 0 1-1.63.94l-.29 1.87a7.7 7.7 0 0 1-3.72 0l-.29-1.87a6 6 0 0 1-1.63-.94l-1.76.69a7.7 7.7 0 0 1-1.86-3.23l1.47-1.18a6 6 0 0 1 0-1.88L2.6 7.88a7.7 7.7 0 0 1 1.86-3.23l1.76.69a6 6 0 0 1 1.63-.94z"], "bt-ico-gear");
 var PinIcon = lineIcon(["M12.5 3l4.5 4.5-3 1.5-2.5 2.5.5 3.5-1.5 1.5L7 13 3.5 16.5", "M7 13l-3.5-3.5L5 8l3.5.5L11 6l1.5-3"]);
 function PinMarkIcon() {
   return (0, import_react3.createElement)(
@@ -41302,7 +41336,14 @@ var CodeIcon = lineIcon(["M7 6.5L3.5 10 7 13.5", "M13 6.5L16.5 10 13 13.5", "M11
 var InfoIcon = lineIcon(["M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z", "M10 9.25v4", "M10 6.6h.01"]);
 var ShieldIcon = lineIcon(["M10 2.75l6 2.5v4.5c0 3.7-2.55 6.45-6 7.5-3.45-1.05-6-3.8-6-7.5v-4.5z", "M7.5 10.25l1.75 1.75 3.25-3.5"]);
 var StarLineIcon = lineIcon(["M10 3l2.1 4.3 4.7.7-3.4 3.3.8 4.7L10 13.8 5.8 16l.8-4.7L3.2 8l4.7-.7z"]);
-var CopyIcon = lineIcon(["M8.5 7h6A1.5 1.5 0 0 1 16 8.5v6a1.5 1.5 0 0 1-1.5 1.5h-6A1.5 1.5 0 0 1 7 14.5v-6A1.5 1.5 0 0 1 8.5 7z", "M4 12.5V5.5A1.5 1.5 0 0 1 5.5 4H13"]);
+function CopyIcon() {
+  return (0, import_react3.createElement)(
+    "svg",
+    { width: 15, height: 15, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+    (0, import_react3.createElement)("path", { d: "M4 12.5V5.5A1.5 1.5 0 0 1 5.5 4H13" }),
+    (0, import_react3.createElement)("path", { className: "bt-ico-copy-front", d: "M8.5 7h6A1.5 1.5 0 0 1 16 8.5v6a1.5 1.5 0 0 1-1.5 1.5h-6A1.5 1.5 0 0 1 7 14.5v-6A1.5 1.5 0 0 1 8.5 7z" })
+  );
+}
 function QuoteIcon({ size = 14 } = {}) {
   return (0, import_react3.createElement)(
     "svg",
@@ -41340,7 +41381,7 @@ var CompassIcon = lineIcon(["M10 3.25a6.75 6.75 0 1 1 0 13.5 6.75 6.75 0 0 1 0-1
 var PaletteIcon = lineIcon(["M10 3.25a6.75 6.75 0 1 0 0 13.5h1.2a1.7 1.7 0 0 0 1.2-2.9 1.7 1.7 0 0 1 1.2-2.9h1.2a2.2 2.2 0 0 0 2.1-2.5A6.75 6.75 0 0 0 10 3.25z", "M7.1 8.6h.01M9.5 6.6h.01M12.7 7.6h.01"]);
 var KeyboardIcon = lineIcon(["M3 6.5A1.5 1.5 0 0 1 4.5 5h11A1.5 1.5 0 0 1 17 6.5v7A1.5 1.5 0 0 1 15.5 15h-11A1.5 1.5 0 0 1 3 13.5z", "M5.5 8.25h1M8.5 8.25h1M11.5 8.25h1M14 8.25h.5", "M5.5 10.75h1M13.5 10.75h1M7.75 12.25h4.5"]);
 var PuzzleIcon = lineIcon(["M8 3.5a1.5 1.5 0 0 1 3 0v1.25h3.5a1 1 0 0 1 1 1v3.5h1.25a1.5 1.5 0 0 1 0 3H15.5v3.25a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1H8z"]);
-var ResetIcon = lineIcon(["M4 8.2A6.2 6.2 0 1 1 5.4 14.3", "M3.6 4.4v3.9h3.9"]);
+var ResetIcon = lineIcon(["M4 8.2A6.2 6.2 0 1 1 5.4 14.3", "M3.6 4.4v3.9h3.9"], "bt-ico-reset");
 var LockIcon = lineIcon(["M6.5 9V7a3.5 3.5 0 0 1 7 0v2", "M4.5 9h11a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z"]);
 var WarnIcon = lineIcon(["M10 3.5l7 12.5H3z", "M10 8.5v3.5", "M10 14.2h.01"]);
 var SETTINGS_ICONS = { guide: CompassIcon, general: GearIcon, appearance: PaletteIcon, bots: PeopleIcon, groups: ChatsIcon, im: SendIcon, usage: GaugeIcon };
@@ -42009,10 +42050,451 @@ function useCloseLayer(onClose, active = true, { priority = 0 } = {}) {
   }, [active, priority]);
 }
 
-// src/client/select-menu.js
+// src/client/ui/popover.js
 var import_react6 = require("react");
 var import_react_dom = require("react-dom");
 var MENU_EXIT_MS = 120;
+var TIP_EXIT_MS = 100;
+var HOVER_TIMING = Object.freeze({
+  LIGHT_OPEN_MS: 380,
+  CARD_OPEN_MS: 450,
+  PREVIEW_OPEN_MS: 720,
+  WARM_RESET_MS: 400,
+  BRIDGE_LEAVE_MS: 200,
+  CARD_LEAVE_MS: 280
+});
+function createHoverGroup(resetMs = HOVER_TIMING.WARM_RESET_MS) {
+  let warm = false;
+  let coolTimer = null;
+  let active = null;
+  const clearCool = () => {
+    if (coolTimer !== null) {
+      clearTimeout(coolTimer);
+      coolTimer = null;
+    }
+  };
+  return {
+    isWarm: () => warm,
+    claim(member) {
+      clearCool();
+      warm = true;
+      if (active && active !== member) {
+        const previous = active;
+        active = member;
+        previous.yield?.();
+      } else {
+        active = member;
+      }
+    },
+    release(member, { cool = true } = {}) {
+      if (active === member) active = null;
+      if (!cool) {
+        clearCool();
+        warm = false;
+        return;
+      }
+      if (active !== null) return;
+      clearCool();
+      coolTimer = setTimeout(() => {
+        coolTimer = null;
+        if (active === null) warm = false;
+      }, resetMs);
+    },
+    reset() {
+      clearCool();
+      warm = false;
+      if (active) {
+        const previous = active;
+        active = null;
+        previous.yield?.();
+      }
+    }
+  };
+}
+function useHoverIntent({
+  group = null,
+  openDelay = HOVER_TIMING.LIGHT_OPEN_MS,
+  closeDelay = 0,
+  disabled = false,
+  onOpen,
+  onClose
+} = {}) {
+  const openTimer = (0, import_react6.useRef)(null);
+  const closeTimer = (0, import_react6.useRef)(null);
+  const isOpenRef = (0, import_react6.useRef)(false);
+  const mounted2 = (0, import_react6.useRef)(true);
+  const callbacks = (0, import_react6.useRef)({ onOpen, onClose });
+  callbacks.current = { onOpen, onClose };
+  const clearOpen = () => {
+    if (openTimer.current !== null) {
+      clearTimeout(openTimer.current);
+      openTimer.current = null;
+    }
+  };
+  const clearClose = () => {
+    if (closeTimer.current !== null) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  };
+  const member = (0, import_react6.useRef)(null);
+  if (member.current === null) {
+    member.current = {
+      yield() {
+        clearOpen();
+        clearClose();
+        if (!isOpenRef.current) return;
+        isOpenRef.current = false;
+        if (mounted2.current) callbacks.current.onClose?.("yield");
+      }
+    };
+  }
+  const openNow = (0, import_react6.useCallback)((reason = "hover") => {
+    clearOpen();
+    clearClose();
+    if (isOpenRef.current) return;
+    isOpenRef.current = true;
+    group?.claim(member.current);
+    callbacks.current.onOpen?.(reason);
+  }, [group]);
+  const closeNow = (0, import_react6.useCallback)((reason = "leave", { cool = true } = {}) => {
+    clearOpen();
+    clearClose();
+    const wasOpen = isOpenRef.current;
+    isOpenRef.current = false;
+    group?.release(member.current, { cool });
+    if (wasOpen) callbacks.current.onClose?.(reason);
+  }, [group]);
+  const scheduleOpen = (0, import_react6.useCallback)((immediate = false) => {
+    if (disabled || typeof window !== "undefined" && noHover()) return;
+    clearClose();
+    if (isOpenRef.current) return;
+    if (immediate || openDelay <= 0 || group?.isWarm()) {
+      openNow("hover");
+      return;
+    }
+    if (openTimer.current !== null) return;
+    openTimer.current = setTimeout(() => {
+      openTimer.current = null;
+      if (mounted2.current) openNow("hover");
+    }, openDelay);
+  }, [disabled, openDelay, group, openNow]);
+  const scheduleClose = (0, import_react6.useCallback)((delay = closeDelay) => {
+    clearOpen();
+    if (!isOpenRef.current) return;
+    if (delay <= 0) {
+      closeNow("leave");
+      return;
+    }
+    if (closeTimer.current !== null) return;
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
+      if (mounted2.current) closeNow("leave");
+    }, delay);
+  }, [closeDelay, closeNow]);
+  const cancelClose = (0, import_react6.useCallback)(() => {
+    clearClose();
+  }, []);
+  (0, import_react6.useEffect)(() => {
+    if (disabled && (isOpenRef.current || openTimer.current !== null)) closeNow("disabled", { cool: false });
+  }, [disabled, closeNow]);
+  (0, import_react6.useEffect)(() => {
+    mounted2.current = true;
+    return () => {
+      mounted2.current = false;
+      clearOpen();
+      clearClose();
+      if (isOpenRef.current) {
+        isOpenRef.current = false;
+        group?.release(member.current, { cool: true });
+      }
+    };
+  }, [group]);
+  return {
+    scheduleOpen,
+    scheduleClose,
+    cancelClose,
+    openNow,
+    closeNow,
+    isOpen: () => isOpenRef.current
+  };
+}
+function measureScrollFade(el, axis = "y", threshold = 2) {
+  if (!el) return "";
+  if (axis === "x") {
+    const max2 = (el.scrollWidth ?? 0) - (el.clientWidth ?? 0);
+    if (max2 <= threshold) return "";
+    const pos = Math.abs(el.scrollLeft ?? 0);
+    const start = pos > threshold;
+    const end = pos < max2 - threshold;
+    return start && end ? "both" : start ? "start" : end ? "end" : "";
+  }
+  const max = (el.scrollHeight ?? 0) - (el.clientHeight ?? 0);
+  if (max <= threshold) return "";
+  const top = (el.scrollTop ?? 0) > threshold;
+  const bottom = (el.scrollTop ?? 0) < max - threshold;
+  return top && bottom ? "both" : top ? "top" : bottom ? "bottom" : "";
+}
+function useScrollFade(ref, { axis = "y", active = true, threshold = 2 } = {}) {
+  (0, import_react6.useLayoutEffect)(() => {
+    if (!active) return void 0;
+    const el = ref?.current;
+    if (!el) return void 0;
+    const attr = axis === "x" ? "data-fade-x" : "data-fade";
+    const sync2 = () => {
+      const next = measureScrollFade(el, axis, threshold);
+      if (next) el.setAttribute?.(attr, next);
+      else el.removeAttribute?.(attr);
+    };
+    sync2();
+    el.addEventListener?.("scroll", sync2, { passive: true });
+    let observer2 = null;
+    if (typeof ResizeObserver === "function") {
+      observer2 = new ResizeObserver(sync2);
+      observer2.observe(el);
+      for (const child of el.children ?? []) observer2.observe(child);
+    }
+    return () => {
+      el.removeEventListener?.("scroll", sync2);
+      observer2?.disconnect();
+    };
+  }, [ref, axis, active, threshold]);
+}
+function measureTipPlace(rect, side2 = "top") {
+  if (!rect || rect.width === 0 && rect.height === 0 || typeof window === "undefined") return null;
+  const margin2 = 12;
+  const gap = 6;
+  const vw = window.innerWidth;
+  const vh = viewBottom();
+  const cx = Math.max(margin2 + 40, Math.min(rect.left + rect.width / 2, vw - margin2 - 40));
+  const preferTop = side2 !== "bottom";
+  const above = rect.top - margin2 - gap;
+  const below = vh - rect.bottom - margin2 - gap;
+  const placeTop = preferTop ? above >= 34 || above >= below : !(below >= 34 || below >= above);
+  return placeTop ? { left: Math.round(cx), bottom: Math.round(window.innerHeight - rect.top + gap), side: "top" } : { left: Math.round(cx), top: Math.round(rect.bottom + gap), side: "bottom" };
+}
+function HoverTip({
+  label,
+  group = null,
+  side: side2 = "top",
+  openDelay = HOVER_TIMING.LIGHT_OPEN_MS,
+  disabled = false,
+  className = "",
+  children
+}) {
+  const tipId = (0, import_react6.useId)();
+  const wrap2 = (0, import_react6.useRef)(null);
+  const yielded = (0, import_react6.useRef)(false);
+  const [place, setPlace] = (0, import_react6.useState)(null);
+  const [shownPlace, leaving] = useLinger(place, TIP_EXIT_MS);
+  const active = Boolean(label) && !disabled;
+  const tick = useViewport(place !== null);
+  const openTip = (0, import_react6.useCallback)(() => {
+    yielded.current = false;
+    const rect = wrap2.current?.getBoundingClientRect?.();
+    const next = measureTipPlace(rect, side2);
+    if (next) setPlace(next);
+  }, [side2]);
+  const closeTip = (0, import_react6.useCallback)((reason) => {
+    yielded.current = reason === "yield";
+    setPlace(null);
+  }, []);
+  const hover = useHoverIntent({
+    group,
+    openDelay,
+    closeDelay: 0,
+    disabled: !active,
+    onOpen: openTip,
+    onClose: closeTip
+  });
+  (0, import_react6.useLayoutEffect)(() => {
+    if (place === null) return;
+    const rect = wrap2.current?.getBoundingClientRect?.();
+    const next = measureTipPlace(rect, side2);
+    if (next && (next.left !== place.left || next.top !== place.top || next.bottom !== place.bottom || next.side !== place.side)) {
+      setPlace(next);
+    }
+  }, [tick, side2]);
+  (0, import_react6.useEffect)(() => {
+    if (place === null || typeof window === "undefined") return void 0;
+    const hide = () => hover.closeNow("dismiss", { cool: false });
+    const onKey = (event) => {
+      if (event.key === "Escape") hide();
+    };
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("scroll", hide, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [place, hover]);
+  const portal = shownPlace && !(leaving && yielded.current) && active && typeof document !== "undefined" && document.body ? (0, import_react_dom.createPortal)((0, import_react6.createElement)("div", {
+    id: tipId,
+    role: "tooltip",
+    className: "bt-hover-tip",
+    "data-side": shownPlace.side,
+    "data-leaving": leaving ? "" : void 0,
+    style: {
+      left: shownPlace.left,
+      ...shownPlace.top !== void 0 ? { top: shownPlace.top } : { bottom: shownPlace.bottom }
+    }
+  }, label), document.body) : null;
+  return (0, import_react6.createElement)("span", {
+    ref: wrap2,
+    className: className ? `bt-tip-wrap ${className}` : "bt-tip-wrap",
+    "aria-describedby": place !== null && active ? tipId : void 0,
+    onMouseEnter: () => hover.scheduleOpen(false),
+    onMouseLeave: () => hover.scheduleClose(0),
+    onMouseDown: () => hover.closeNow("press", { cool: false }),
+    onFocus: (event) => {
+      if (event?.target?.matches?.(":focus-visible")) hover.openNow("focus");
+    },
+    onBlur: () => hover.closeNow("blur", { cool: false })
+  }, children, portal);
+}
+function useAnchoredMenu(minWidth = 240, align = "right", onDismiss) {
+  const [anchor, setAnchor] = (0, import_react6.useState)(null);
+  const [place, setPlace] = (0, import_react6.useState)(null);
+  const [shownPlace, leaving] = useLinger(place, MENU_EXIT_MS);
+  const button = (0, import_react6.useRef)(null);
+  const menu = (0, import_react6.useRef)(null);
+  const dismissRef = (0, import_react6.useRef)(onDismiss);
+  dismissRef.current = onDismiss;
+  (0, import_react6.useLayoutEffect)(() => registerPopupOwner(button, menu), [button, menu]);
+  const tick = useViewport(anchor !== null || Boolean(shownPlace));
+  const close = () => {
+    setAnchor(null);
+    setPlace(null);
+  };
+  const dismiss = (reason) => {
+    close();
+    dismissRef.current?.(reason);
+  };
+  (0, import_react6.useEffect)(() => {
+    if (place === null) return void 0;
+    const onDown = (event) => {
+      if (menu.current?.contains(event.target) || button.current?.contains(event.target)) return;
+      dismiss("outside");
+    };
+    const onKey = (event) => {
+      stepMenuFocus(menu.current, event, button.current);
+    };
+    const onScroll = ({ target }) => {
+      if (target !== document && !(target instanceof Element)) return;
+      if (menu.current?.contains(target)) return;
+      if (target === document || target === document.scrollingElement || target.contains(button.current)) dismiss("scroll");
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [place]);
+  useEscape(() => {
+    dismiss("escape");
+    button.current?.focus();
+  }, place !== null, { priority: ESCAPE_PRIORITY.MENU });
+  const open = () => setAnchor({});
+  (0, import_react6.useLayoutEffect)(() => {
+    if (anchor === null || !button.current) return;
+    const rect = button.current.getBoundingClientRect();
+    const width = Math.min(Math.max(minWidth, rect.width), window.innerWidth - 16);
+    const rawLeft = align === "left" ? rect.left : rect.right - width;
+    const left = Math.max(8, Math.min(rawLeft, window.innerWidth - width - 8));
+    const below = viewBottom() - rect.bottom;
+    const originX = align === "left" ? "left" : "right";
+    setPlace(below >= 260 || below >= rect.top ? { left, width, top: rect.bottom + 4, maxHeight: below - 16, "--bt-origin": `top ${originX}` } : { left, width, bottom: viewBottom() - rect.top + 4, maxHeight: rect.top - 16, "--bt-origin": `bottom ${originX}` });
+  }, [anchor, tick, minWidth, align]);
+  return { isOpen: place !== null, shownPlace, leaving, button, menu, open, close };
+}
+function useInlineMenu() {
+  const [isOpen, setOpen] = (0, import_react6.useState)(false);
+  const root = (0, import_react6.useRef)(null);
+  const button = (0, import_react6.useRef)(null);
+  const menu = (0, import_react6.useRef)(null);
+  const close = () => setOpen(false);
+  (0, import_react6.useEffect)(() => {
+    if (!isOpen) return void 0;
+    const onDown = (event) => {
+      if (!root.current?.contains(event.target)) close();
+    };
+    const onKey = (event) => {
+      stepMenuFocus(menu.current, event, button.current);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [isOpen]);
+  useEscape(() => {
+    close();
+    button.current?.focus();
+  }, isOpen, { priority: ESCAPE_PRIORITY.MENU });
+  return { isOpen, root, button, menu, open: () => setOpen(true), close };
+}
+function Collapse({ open, children }) {
+  const [shown] = useLinger(open, SPRING_SHAPE.duration);
+  const [expanded, setExpanded] = (0, import_react6.useState)(open);
+  const box = (0, import_react6.useRef)(null);
+  const last = (0, import_react6.useRef)(children);
+  if (open) last.current = children;
+  (0, import_react6.useLayoutEffect)(() => {
+    if (open) void box.current?.offsetHeight;
+    setExpanded(open);
+  }, [open]);
+  if (!shown) return null;
+  return (0, import_react6.createElement)(
+    "div",
+    { ref: box, className: "bt-collapse", "data-open": expanded || void 0 },
+    (0, import_react6.createElement)("div", { className: "bt-collapse-in" }, open ? children : last.current)
+  );
+}
+function PopoverMenu({
+  menuRef,
+  place,
+  leaving = false,
+  label,
+  role = "menu",
+  className = "",
+  style = null,
+  children
+}) {
+  const scrollRef = (0, import_react6.useRef)(null);
+  useScrollFade(scrollRef, { axis: "y", active: Boolean(place) && !leaving });
+  if (!place || typeof document === "undefined") return null;
+  const up = place.bottom !== void 0;
+  const classes = ["bt-menu", up ? "bt-menu-up" : "", className].filter(Boolean).join(" ");
+  return (0, import_react_dom.createPortal)((0, import_react6.createElement)("div", {
+    ref: menuRef,
+    className: classes,
+    role,
+    "aria-label": label,
+    "data-leaving": leaving ? "" : void 0,
+    style: style ? { ...place, ...style } : place
+  }, (0, import_react6.createElement)("div", { ref: scrollRef, className: "bt-menu-scroll", role: "none" }, children)), document.body);
+}
+var POPOVER_CSS = `
+:where(.bt-tip-wrap){display:inline-flex;align-items:center}
+:where(.bt-menu:has(>.bt-menu-scroll)){padding:0;overflow:hidden}
+:where(.bt-menu-scroll){flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px;display:flex;flex-direction:column;gap:2px;box-sizing:border-box}
+:where(.bt-hover-tip){position:fixed;z-index:70;pointer-events:none;max-width:min(240px,calc(100vw - 24px));padding:4px 8px;border-radius:6px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:var(--bt-glass-shadow);color:var(--bt-ink);font-family:var(--bt-font);font-size:12px;line-height:16px;font-weight:450;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translateX(-50%);transform-origin:bottom center;animation:bt-tip-in ${SPRING_TAP.duration}ms ${SPRING_TAP.easing},bt-veil-in .12s ease-out}
+:where(.bt-hover-tip[data-side=bottom]){transform-origin:top center;animation-name:bt-tip-in-down,bt-veil-in}
+:where(.bt-hover-tip[data-leaving]){animation:bt-tip-out .1s ease-out forwards}
+@keyframes bt-tip-in{from{opacity:0;translate:0 3px;scale:.95}}
+@keyframes bt-tip-in-down{from{opacity:0;translate:0 -3px;scale:.95}}
+@keyframes bt-tip-out{to{opacity:0;scale:.96}}
+@media (prefers-reduced-motion:reduce){:where(.bt-hover-tip){animation:bt-fade .08s ease-out}:where(.bt-hover-tip[data-leaving]){animation:none;opacity:0}}
+`;
+
+// src/client/select-menu.js
+var import_react7 = require("react");
+var import_react_dom2 = require("react-dom");
+var MENU_EXIT_MS2 = 120;
 var TYPEAHEAD_RESET_MS = 500;
 var VIEW_MARGIN = 8;
 var POPUP_GAP = 4;
@@ -42199,23 +42681,24 @@ function SelectMenu({
   "data-tour": dataTour
 }) {
   const resolvedAriaLabel = ariaLabel ?? label;
-  const listboxId = (0, import_react6.useId)();
-  const button = (0, import_react6.useRef)(null);
-  const menu = (0, import_react6.useRef)(null);
-  const list = (0, import_react6.useRef)(null);
-  const openIntent = (0, import_react6.useRef)(null);
-  const typeahead = (0, import_react6.useRef)({ query: "", at: 0 });
-  const [place, setPlace] = (0, import_react6.useState)(null);
-  const [shownPlace, leaving] = useLinger(place, MENU_EXIT_MS);
+  const listboxId = (0, import_react7.useId)();
+  const button = (0, import_react7.useRef)(null);
+  const menu = (0, import_react7.useRef)(null);
+  const list = (0, import_react7.useRef)(null);
+  const openIntent = (0, import_react7.useRef)(null);
+  const typeahead = (0, import_react7.useRef)({ query: "", at: 0 });
+  const [place, setPlace] = (0, import_react7.useState)(null);
+  const [shownPlace, leaving] = useLinger(place, MENU_EXIT_MS2);
   const isOpen = place !== null;
+  useScrollFade(list, { axis: "y", active: isOpen });
   const tick = useViewport(isOpen);
-  const [resizeTick, setResizeTick] = (0, import_react6.useState)(0);
-  const flat = (0, import_react6.useMemo)(() => flattenOptions(options), [options]);
+  const [resizeTick, setResizeTick] = (0, import_react7.useState)(0);
+  const flat = (0, import_react7.useMemo)(() => flattenOptions(options), [options]);
   const selected = flat.find((option) => Object.is(option.value, value));
   const isDisabled = disabled || flat.length === 0;
   const isPlaceholder = selected === void 0 && placeholder !== "";
   const displayLabel = selected ? selected.label : placeholder || (value !== void 0 && value !== null ? String(value) : "");
-  (0, import_react6.useLayoutEffect)(() => registerPopupOwner(button, menu), []);
+  (0, import_react7.useLayoutEffect)(() => registerPopupOwner(button, menu), []);
   const close = () => {
     openIntent.current = null;
     setPlace(null);
@@ -42225,14 +42708,14 @@ function SelectMenu({
     openIntent.current = intent;
     setPlace(measureSelectPlace(button.current, { variant, minMenuWidth }));
   };
-  (0, import_react6.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     if (isDisabled && isOpen) close();
   }, [isDisabled, isOpen]);
   useEscape(() => {
     close();
     button.current?.focus?.({ preventScroll: true });
   }, isOpen, { priority: ESCAPE_PRIORITY.SELECT_MENU });
-  (0, import_react6.useEffect)(() => {
+  (0, import_react7.useEffect)(() => {
     if (!isOpen || typeof window === "undefined") return void 0;
     const onResize2 = () => setResizeTick((count) => count + 1);
     const onDown = (event) => {
@@ -42302,7 +42785,7 @@ function SelectMenu({
       window.removeEventListener("keydown", onKey, true);
     };
   }, [isOpen]);
-  (0, import_react6.useLayoutEffect)(() => {
+  (0, import_react7.useLayoutEffect)(() => {
     if (!isOpen) return;
     const box = menu.current;
     const scroller = list.current ?? box;
@@ -42349,7 +42832,7 @@ function SelectMenu({
   };
   const renderOption = (option, key) => {
     const isSelected = Object.is(option.value, value);
-    return (0, import_react6.createElement)(
+    return (0, import_react7.createElement)(
       "button",
       {
         key,
@@ -42367,16 +42850,16 @@ function SelectMenu({
           }
         }
       },
-      (0, import_react6.createElement)("span", { className: "bt-menu-label" }, option.label),
-      (0, import_react6.createElement)("span", { className: "bt-sel-tick", "aria-hidden": true }, isSelected ? (0, import_react6.createElement)(CheckIcon) : null)
+      (0, import_react7.createElement)("span", { className: "bt-menu-label" }, option.label),
+      (0, import_react7.createElement)("span", { className: "bt-sel-tick", "aria-hidden": true }, isSelected ? (0, import_react7.createElement)(CheckIcon) : null)
     );
   };
   const menuContent = (options ?? []).map((entry, index) => {
     if (isGroup(entry)) {
-      return (0, import_react6.createElement)(
+      return (0, import_react7.createElement)(
         "div",
         { key: `g:${entry.group}:${index}`, role: "group", "aria-label": entry.group, className: "bt-sel-group-box" },
-        (0, import_react6.createElement)("div", { className: "bt-sel-group", "aria-hidden": true }, entry.group),
+        (0, import_react7.createElement)("div", { className: "bt-sel-group", "aria-hidden": true }, entry.group),
         entry.options.map((option, optIndex) => renderOption(option, `${String(option.value)}:${optIndex}`))
       );
     }
@@ -42385,10 +42868,10 @@ function SelectMenu({
   const triggerClass = className ? `bt-sel ${className}` : "bt-sel";
   const popupClass = `bt-menu bt-sel-menu${shownPlace?.bottom !== void 0 ? " bt-menu-up" : ""}${menuClassName ? ` ${menuClassName}` : ""}`;
   const portalTarget = typeof document === "undefined" ? null : document.body;
-  return (0, import_react6.createElement)(
-    import_react6.Fragment,
+  return (0, import_react7.createElement)(
+    import_react7.Fragment,
     null,
-    (0, import_react6.createElement)(
+    (0, import_react7.createElement)(
       "button",
       {
         ref: button,
@@ -42427,10 +42910,10 @@ function SelectMenu({
           }
         }
       },
-      (0, import_react6.createElement)("span", { className: "bt-sel-label" }, displayLabel),
-      (0, import_react6.createElement)("span", { className: "bt-sel-caret", "aria-hidden": true }, (0, import_react6.createElement)(ChevronDownIcon))
+      (0, import_react7.createElement)("span", { className: "bt-sel-label" }, displayLabel),
+      (0, import_react7.createElement)("span", { className: "bt-sel-caret", "aria-hidden": true }, (0, import_react7.createElement)(ChevronDownIcon))
     ),
-    shownPlace && portalTarget ? (0, import_react_dom.createPortal)((0, import_react6.createElement)("div", {
+    shownPlace && portalTarget ? (0, import_react_dom2.createPortal)((0, import_react7.createElement)("div", {
       ref: menu,
       id: listboxId,
       role: "listbox",
@@ -42441,15 +42924,108 @@ function SelectMenu({
       "data-compact": variant === "compact" ? "" : void 0,
       "data-leaving": leaving ? "" : void 0,
       style: shownPlace
-    }, (0, import_react6.createElement)("div", { ref: list, className: "bt-sel-list", role: "none" }, menuContent)), portalTarget) : null
+    }, (0, import_react7.createElement)("div", { ref: list, className: "bt-sel-list", role: "none" }, menuContent)), portalTarget) : null
   );
 }
 
 // src/client/ui/controls.js
-var import_react7 = require("react");
+var import_react8 = require("react");
 init_i18n();
+function splitMiddleEllipsis(raw, { kind = "auto", minLength = 12 } = {}) {
+  const text = String(raw ?? "");
+  if (text.length <= minLength) return { head: text, tail: "" };
+  const isPath = kind === "path" || kind === "auto" && /[\\/]/.test(text);
+  if (isPath) {
+    const trimmed2 = text.replace(/[\\/]+$/, "");
+    const sep = Math.max(trimmed2.lastIndexOf("/"), trimmed2.lastIndexOf("\\"));
+    if (sep > 0 && sep < text.length - 1) {
+      const tail = text.slice(sep);
+      if (tail.length <= 24) return { head: text.slice(0, sep), tail };
+      const dot2 = tail.lastIndexOf(".");
+      const suffixLen = dot2 > 1 && tail.length - dot2 <= 10 ? Math.min(tail.length - 1, tail.length - dot2 + 6) : 12;
+      const cut = text.length - suffixLen;
+      if (cut > 3) return { head: text.slice(0, cut), tail: text.slice(cut) };
+    }
+  }
+  const isId = kind === "id" || kind === "auto" && !/\s/.test(text) && /[_-]/.test(text);
+  if (isId) {
+    const sep = Math.max(text.lastIndexOf("_"), text.lastIndexOf("-"));
+    if (sep > 3 && text.length - sep >= 4 && text.length - sep <= 14) {
+      return { head: text.slice(0, sep), tail: text.slice(sep) };
+    }
+    const keep2 = Math.min(8, Math.max(5, Math.floor(text.length * 0.3)));
+    return { head: text.slice(0, text.length - keep2), tail: text.slice(text.length - keep2) };
+  }
+  const keep = Math.min(10, Math.max(4, Math.floor(text.length * 0.35)));
+  return { head: text.slice(0, text.length - keep), tail: text.slice(text.length - keep) };
+}
+function MiddleEllipsis({ text, kind = "auto", minLength = 12, className = "", title }) {
+  const raw = String(text ?? "");
+  const { head, tail } = splitMiddleEllipsis(raw, { kind, minLength });
+  const cls = className ? `bt-mid-ellipsis ${className}` : "bt-mid-ellipsis";
+  const resolvedTitle = title === null ? void 0 : title ?? raw;
+  if (tail === "") return (0, import_react8.createElement)("span", { className: cls, title: resolvedTitle }, raw);
+  return (0, import_react8.createElement)(
+    "span",
+    { className: cls, title: resolvedTitle },
+    (0, import_react8.createElement)("span", { className: "bt-mid-head" }, head),
+    (0, import_react8.createElement)("span", { className: "bt-mid-tail" }, tail)
+  );
+}
+function useStableBusyWidth(busy) {
+  const ref = (0, import_react8.useRef)(null);
+  const measured = (0, import_react8.useRef)(0);
+  const readWidth = () => {
+    const el = ref.current;
+    if (!el) return 0;
+    const w = el.getBoundingClientRect?.().width || el.offsetWidth || 0;
+    return w > 0 ? Math.ceil(w) : 0;
+  };
+  (0, import_react8.useLayoutEffect)(() => {
+    if (!busy) {
+      const w = readWidth();
+      if (w > 0) measured.current = w;
+    }
+  }, [busy]);
+  const capture = () => {
+    const w = readWidth();
+    if (w > 0) measured.current = w;
+  };
+  const width = busy ? measured.current || readWidth() : 0;
+  return {
+    ref,
+    capture,
+    style: width > 0 ? { minWidth: `${width}px` } : void 0
+  };
+}
+function ActionButton({
+  busy = false,
+  busyLabel = null,
+  disabled = false,
+  className = "bt-soft bt-soft-sm",
+  style = null,
+  onClick,
+  children,
+  ...rest
+}) {
+  const stable = useStableBusyWidth(busy);
+  const mergedStyle = stable.style ? style ? { ...style, ...stable.style } : stable.style : style;
+  return (0, import_react8.createElement)("button", {
+    ...rest,
+    ref: stable.ref,
+    type: rest.type ?? "button",
+    className,
+    style: mergedStyle ?? void 0,
+    disabled: disabled || busy,
+    "aria-busy": busy || void 0,
+    onClick: (event) => {
+      stable.capture();
+      onClick?.(event);
+    }
+  }, busy && busyLabel !== null ? busyLabel : children);
+}
 function Switch({ on, label, disabled = false, className = "", onChange }) {
-  return (0, import_react7.createElement)("button", {
+  return (0, import_react8.createElement)("button", {
     type: "button",
     role: "switch",
     className: className ? `bt-switch ${className}` : "bt-switch",
@@ -42457,29 +43033,29 @@ function Switch({ on, label, disabled = false, className = "", onChange }) {
     "aria-label": label,
     disabled,
     onClick: () => onChange(!on)
-  }, (0, import_react7.createElement)("span", { className: "bt-switch-knob", "aria-hidden": true }));
+  }, (0, import_react8.createElement)("span", { className: "bt-switch-knob", "aria-hidden": true }));
 }
 function SwitchRow({ label, hint = null, on, disabled = false, onChange, className = "", tour = null }) {
-  return (0, import_react7.createElement)(
+  return (0, import_react8.createElement)(
     "div",
     {
       className: className ? `bt-set-row bt-bs-row ${className}` : "bt-set-row bt-bs-row",
       "data-tour": tour || void 0
     },
-    (0, import_react7.createElement)(
+    (0, import_react8.createElement)(
       "span",
       { className: "bt-set-copy" },
-      (0, import_react7.createElement)("span", { className: "bt-bs-label" }, label),
-      hint ? (0, import_react7.createElement)("span", { className: "bt-set-hint" }, hint) : null
+      (0, import_react8.createElement)("span", { className: "bt-bs-label" }, label),
+      hint ? (0, import_react8.createElement)("span", { className: "bt-set-hint" }, hint) : null
     ),
-    (0, import_react7.createElement)(Switch, { on, label, disabled, onChange })
+    (0, import_react8.createElement)(Switch, { on, label, disabled, onChange })
   );
 }
 function InlineText({ label, value, placeholder, required = false, maxLength, multiline = false, className, autoFocus = false, disabled = false, onSave, onDone }) {
-  const [draft, setDraft] = (0, import_react7.useState)(null);
-  const reverting = (0, import_react7.useRef)(false);
-  const field = (0, import_react7.useRef)(null);
-  (0, import_react7.useEffect)(() => {
+  const [draft, setDraft] = (0, import_react8.useState)(null);
+  const reverting = (0, import_react8.useRef)(false);
+  const field = (0, import_react8.useRef)(null);
+  (0, import_react8.useEffect)(() => {
     const node = field.current;
     if (!autoFocus || disabled || !node) return;
     node.focus();
@@ -42512,7 +43088,7 @@ function InlineText({ label, value, placeholder, required = false, maxLength, mu
       finish(outcome);
     }
   };
-  return (0, import_react7.createElement)(multiline ? "textarea" : "input", {
+  return (0, import_react8.createElement)(multiline ? "textarea" : "input", {
     ref: field,
     className: className ?? (multiline ? "bt-bs-input bt-bs-area" : "bt-bs-input"),
     value: draft ?? value ?? "",
@@ -42539,53 +43115,53 @@ function InlineText({ label, value, placeholder, required = false, maxLength, mu
   });
 }
 function SettingSection({ title = null, action = null, className = "", tour = null, children }) {
-  return (0, import_react7.createElement)(
+  return (0, import_react8.createElement)(
     "section",
     {
       className: className ? `bt-set-section ${className}` : "bt-set-section",
       "data-tour": tour || void 0
     },
-    action ? (0, import_react7.createElement)("div", { className: "bt-la-sec-head" }, title ? (0, import_react7.createElement)("h3", null, title) : null, action) : title ? (0, import_react7.createElement)("h3", null, title) : null,
-    (0, import_react7.createElement)("div", { className: "bt-set-card" }, children)
+    action ? (0, import_react8.createElement)("div", { className: "bt-la-sec-head" }, title ? (0, import_react8.createElement)("h3", null, title) : null, action) : title ? (0, import_react8.createElement)("h3", null, title) : null,
+    (0, import_react8.createElement)("div", { className: "bt-set-card" }, children)
   );
 }
 function SettingCard({ title = null, children }) {
-  return (0, import_react7.createElement)(SettingSection, { title }, children);
+  return (0, import_react8.createElement)(SettingSection, { title }, children);
 }
 function SettingRow({ label, hint = null, stack = false, asLabel = false, className = "", tour = null, children = null }) {
   if (asLabel) {
-    return (0, import_react7.createElement)(
+    return (0, import_react8.createElement)(
       "label",
       {
         className: [stack ? "bt-set-row bt-bs-row bt-bs-stack" : "bt-set-row bt-bs-row", className].filter(Boolean).join(" "),
         "data-tour": tour || void 0
       },
-      (0, import_react7.createElement)(
+      (0, import_react8.createElement)(
         "span",
         { className: "bt-set-copy" },
-        (0, import_react7.createElement)("span", { className: "bt-bs-label" }, label),
-        hint ? (0, import_react7.createElement)("span", { className: "bt-set-hint" }, hint) : null
+        (0, import_react8.createElement)("span", { className: "bt-bs-label" }, label),
+        hint ? (0, import_react8.createElement)("span", { className: "bt-set-hint" }, hint) : null
       ),
       children
     );
   }
-  return (0, import_react7.createElement)(
+  return (0, import_react8.createElement)(
     "div",
     {
       className: [stack ? "bt-set-row bt-bs-stack" : "bt-set-row", className].filter(Boolean).join(" "),
       "data-tour": tour || void 0
     },
-    (0, import_react7.createElement)(
+    (0, import_react8.createElement)(
       "div",
       { className: "bt-set-copy" },
-      (0, import_react7.createElement)("span", null, label),
-      hint ? (0, import_react7.createElement)("span", { className: "bt-set-hint" }, hint) : null
+      (0, import_react8.createElement)("span", null, label),
+      hint ? (0, import_react8.createElement)("span", { className: "bt-set-hint" }, hint) : null
     ),
-    children ? (0, import_react7.createElement)("div", { className: "bt-set-control" }, children) : null
+    children ? (0, import_react8.createElement)("div", { className: "bt-set-control" }, children) : null
   );
 }
 function Choice({ label, value, options, pick: pick2, className = "bt-look-seg", translate = true, disabled = false }) {
-  return (0, import_react7.createElement)(Segmented, { label, value, className }, options.map(([id, text]) => (0, import_react7.createElement)("button", {
+  return (0, import_react8.createElement)(Segmented, { label, value, className }, options.map(([id, text]) => (0, import_react8.createElement)("button", {
     key: id,
     type: "button",
     "aria-pressed": value === id,
@@ -42597,20 +43173,20 @@ function Choice({ label, value, options, pick: pick2, className = "bt-look-seg",
 }
 function StatusAlert({ error = "", notice = "", className = "" }) {
   if (!error && !notice) return null;
-  return (0, import_react7.createElement)("div", {
+  return (0, import_react8.createElement)("div", {
     className: [error ? "bt-error" : "bt-set-hint", className].filter(Boolean).join(" "),
     role: error ? "alert" : "status"
   }, error || notice);
 }
 function EmptyState({ children, className = "" }) {
-  return (0, import_react7.createElement)("div", { className: className ? `bt-empty ${className}` : "bt-empty" }, children);
+  return (0, import_react8.createElement)("div", { className: className ? `bt-empty ${className}` : "bt-empty" }, children);
 }
 function SearchInput({ value, onChange, placeholder = "", label = "", className = "", autoFocus = false }) {
-  return (0, import_react7.createElement)(
+  return (0, import_react8.createElement)(
     "div",
     { className: className ? `bt-ui-search ${className}` : "bt-ui-search" },
-    (0, import_react7.createElement)("span", { className: "bt-ui-search-ico", "aria-hidden": true }, (0, import_react7.createElement)(SearchIcon)),
-    (0, import_react7.createElement)("input", {
+    (0, import_react8.createElement)("span", { className: "bt-ui-search-ico", "aria-hidden": true }, (0, import_react8.createElement)(SearchIcon)),
+    (0, import_react8.createElement)("input", {
       type: "search",
       className: "bt-ui-search-input",
       value,
@@ -42620,12 +43196,12 @@ function SearchInput({ value, onChange, placeholder = "", label = "", className 
       spellCheck: false,
       onChange: (event) => onChange(event.target.value)
     }),
-    value ? (0, import_react7.createElement)("button", {
+    value ? (0, import_react8.createElement)("button", {
       type: "button",
       className: "bt-ui-search-clear",
       "aria-label": t("Clear"),
       onClick: () => onChange("")
-    }, (0, import_react7.createElement)(CloseIcon)) : null
+    }, (0, import_react8.createElement)(CloseIcon)) : null
   );
 }
 var CONTROLS_CSS = `
@@ -42639,11 +43215,14 @@ var CONTROLS_CSS = `
 :where(.bt-ui-search-clear){flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:0;border-radius:50%;corner-shape:round;background:none;color:var(--bt-ink-3);cursor:pointer}
 :where(.bt-ui-search-clear:hover){background:var(--bt-hover);color:var(--bt-ink)}
 :where(.bt-ui-search-clear svg){width:12px;height:12px}
+:where(.bt-mid-ellipsis){display:inline-flex;align-items:baseline;max-width:100%;min-width:0;vertical-align:bottom}
+:where(.bt-mid-head){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:where(.bt-mid-tail){flex:none;white-space:pre}
 `;
 
 // src/client/ui/dialog.js
-var import_react8 = require("react");
-var import_react_dom2 = require("react-dom");
+var import_react9 = require("react");
+var import_react_dom3 = require("react-dom");
 init_i18n();
 function Dialog({
   open = true,
@@ -42674,9 +43253,9 @@ function Dialog({
   dataAttrs = null,
   children = null
 }) {
-  const internalRef = (0, import_react8.useRef)(null);
+  const internalRef = (0, import_react9.useRef)(null);
   const ref = externalRef ?? internalRef;
-  const maskRef = (0, import_react8.useRef)(null);
+  const maskRef = (0, import_react9.useRef)(null);
   const setMaskRef = (node2) => {
     maskRef.current = node2;
     if (typeof layerRef === "function") layerRef(node2);
@@ -42689,7 +43268,7 @@ function Dialog({
     onClose?.();
   }, open && !leaving && typeof onClose === "function", { priority: escapePriority });
   useModalFocusTrap(ref, open && !leaving && focusTrap, { initialFocusRef, isolateRootRef: maskRef });
-  (0, import_react8.useEffect)(() => {
+  (0, import_react9.useEffect)(() => {
     if (!open || leaving || !autoFocus || focusTrap) return;
     ref.current?.focus?.({ preventScroll: true });
   }, [open, leaving, autoFocus, focusTrap, ref]);
@@ -42700,7 +43279,7 @@ function Dialog({
   const handleBackdrop = () => {
     if (closeOnBackdrop && !leaving) onClose?.();
   };
-  const node = (0, import_react8.createElement)(
+  const node = (0, import_react9.createElement)(
     "div",
     {
       ref: setMaskRef,
@@ -42716,14 +43295,14 @@ function Dialog({
         if (event.target === event.currentTarget && event.detail === 0) handleBackdrop();
       } : void 0
     },
-    scrimClassName ? (0, import_react8.createElement)("div", {
+    scrimClassName ? (0, import_react9.createElement)("div", {
       className: scrimClassName,
       style: scrimStyle,
       "data-bt-dialog-scrim": "",
       "aria-hidden": true,
       onClick: handleBackdrop
     }) : null,
-    (0, import_react8.createElement)(
+    (0, import_react9.createElement)(
       as,
       {
         ref,
@@ -42737,25 +43316,25 @@ function Dialog({
         onSubmit,
         ...dataAttrs
       },
-      header !== null ? header : title !== null ? (0, import_react8.createElement)(
+      header !== null ? header : title !== null ? (0, import_react9.createElement)(
         "div",
         { className: "bt-ui-dialog-head" },
-        (0, import_react8.createElement)("h2", { className: "bt-ui-dialog-title" }, title),
-        onClose ? (0, import_react8.createElement)("button", {
+        (0, import_react9.createElement)("h2", { className: "bt-ui-dialog-title" }, title),
+        onClose ? (0, import_react9.createElement)("button", {
           type: "button",
           className: "bt-icon-btn bt-ui-dialog-close",
           "aria-label": t("Close"),
           title: t("Close"),
           onClick: onClose
-        }, (0, import_react8.createElement)(CloseIcon)) : null
+        }, (0, import_react9.createElement)(CloseIcon)) : null
       ) : null,
       children,
-      footer ? (0, import_react8.createElement)("div", { className: "bt-ui-dialog-foot" }, footer) : null
+      footer ? (0, import_react9.createElement)("div", { className: "bt-ui-dialog-foot" }, footer) : null
     )
   );
   if (portal) {
     const target = typeof document !== "undefined" && document?.body ? document.body : null;
-    return target ? (0, import_react_dom2.createPortal)(node, target) : node;
+    return target ? (0, import_react_dom3.createPortal)(node, target) : node;
   }
   return node;
 }
@@ -42779,25 +43358,25 @@ var DIALOG_CSS = `
 `;
 
 // src/client/ui/island.js
-var import_react9 = require("react");
+var import_react10 = require("react");
 init_i18n();
 function IslandNotice({ shown, icon: icon3 = null, label, className = "" }) {
-  const inner = (0, import_react9.useRef)(null);
-  const [width, setWidth] = (0, import_react9.useState)(0);
-  (0, import_react9.useLayoutEffect)(() => {
+  const inner = (0, import_react10.useRef)(null);
+  const [width, setWidth] = (0, import_react10.useState)(0);
+  (0, import_react10.useLayoutEffect)(() => {
     if (shown) setWidth(inner.current?.scrollWidth ?? 0);
   }, [label, shown]);
-  return (0, import_react9.createElement)(
+  return (0, import_react10.createElement)(
     "span",
     {
       className: className ? `bt-pill-mem ${className}` : "bt-pill-mem",
       "aria-hidden": true,
       style: { "--bt-mem-w": `${width}px` }
     },
-    (0, import_react9.createElement)(
+    (0, import_react10.createElement)(
       "span",
       { className: "bt-pill-mem-in", ref: inner },
-      icon3 ? (0, import_react9.createElement)("span", { className: "bt-pill-mem-ico" }, icon3) : null,
+      icon3 ? (0, import_react10.createElement)("span", { className: "bt-pill-mem-ico" }, icon3) : null,
       label
     )
   );
@@ -42821,40 +43400,40 @@ function IslandPod({
   const interactive = typeof onClick === "function";
   const barClasses = ["bt-island-pod-bar", barClassName, className].filter(Boolean).join(" ");
   const content = [
-    dotTone ? (0, import_react9.createElement)("span", { key: "dot", className: "bt-island-pod-dot", "data-tone": dotTone, "aria-hidden": true }) : null,
-    icon3 ? (0, import_react9.createElement)("span", { key: "ico", className: "bt-island-pod-ico", "aria-hidden": true }, icon3) : null,
-    (0, import_react9.createElement)("span", { key: "lbl", className: "bt-island-pod-label" }, label),
-    meta ? (0, import_react9.createElement)("span", { key: "meta", className: "bt-island-pod-meta" }, meta) : null,
-    count !== null && count !== void 0 ? (0, import_react9.createElement)("span", { key: "cnt", className: "bt-island-pod-count" }, count) : null,
+    dotTone ? (0, import_react10.createElement)("span", { key: "dot", className: "bt-island-pod-dot", "data-tone": dotTone, "aria-hidden": true }) : null,
+    icon3 ? (0, import_react10.createElement)("span", { key: "ico", className: "bt-island-pod-ico", "aria-hidden": true }, icon3) : null,
+    (0, import_react10.createElement)("span", { key: "lbl", className: "bt-island-pod-label" }, label),
+    meta ? (0, import_react10.createElement)("span", { key: "meta", className: "bt-island-pod-meta" }, meta) : null,
+    count !== null && count !== void 0 ? (0, import_react10.createElement)("span", { key: "cnt", className: "bt-island-pod-count" }, count) : null,
     faces,
     action,
-    expandable && interactive ? (0, import_react9.createElement)("span", { key: "chev", className: "bt-goal-chev", "aria-hidden": true }, (0, import_react9.createElement)(ChevronDownIcon)) : null
+    expandable && interactive ? (0, import_react10.createElement)("span", { key: "chev", className: "bt-goal-chev", "aria-hidden": true }, (0, import_react10.createElement)(ChevronDownIcon)) : null
   ];
-  const bar = interactive ? (0, import_react9.createElement)("button", {
+  const bar = interactive ? (0, import_react10.createElement)("button", {
     type: "button",
     className: barClasses,
     "aria-expanded": expandable ? open : void 0,
     onClick,
     ...barAttrs
-  }, ...content) : (0, import_react9.createElement)("div", { className: barClasses, ...barAttrs }, ...content);
-  return (0, import_react9.createElement)(import_react9.Fragment, null, bar, open ? panel : null);
+  }, ...content) : (0, import_react10.createElement)("div", { className: barClasses, ...barAttrs }, ...content);
+  return (0, import_react10.createElement)(import_react10.Fragment, null, bar, open ? panel : null);
 }
 function IslandPanel({ label, className = "", footer = null, children }) {
-  return (0, import_react9.createElement)(
+  return (0, import_react10.createElement)(
     "div",
     {
       className: className ? `bt-island-panel ${className}` : "bt-island-panel",
       role: "region",
       "aria-label": label
     },
-    (0, import_react9.createElement)("div", { className: "bt-island-panel-body" }, children),
-    footer ? (0, import_react9.createElement)("div", { className: "bt-island-panel-foot" }, footer) : null
+    (0, import_react10.createElement)("div", { className: "bt-island-panel-body" }, children),
+    footer ? (0, import_react10.createElement)("div", { className: "bt-island-panel-foot" }, footer) : null
   );
 }
 function IslandPager({ count, index, onStep, onSelect = null, label = "", keyboard = true }) {
-  const stepRef = (0, import_react9.useRef)(onStep);
+  const stepRef = (0, import_react10.useRef)(onStep);
   stepRef.current = onStep;
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     if (!keyboard || count <= 1 || typeof window === "undefined") return void 0;
     const onKey = (event) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
@@ -42872,19 +43451,19 @@ function IslandPager({ count, index, onStep, onSelect = null, label = "", keyboa
     return () => window.removeEventListener("keydown", onKey);
   }, [keyboard, count]);
   if (count <= 1) return null;
-  return (0, import_react9.createElement)(
+  return (0, import_react10.createElement)(
     "div",
     { className: "bt-island-pager", role: "group", "aria-label": label || t("Items") },
-    (0, import_react9.createElement)("button", {
+    (0, import_react10.createElement)("button", {
       type: "button",
       className: "bt-island-page-btn",
       "aria-label": t("Previous"),
       onClick: () => onStep(-1)
-    }, (0, import_react9.createElement)(ChevronLeftIcon)),
-    onSelect ? (0, import_react9.createElement)(
+    }, (0, import_react10.createElement)(ChevronLeftIcon)),
+    onSelect ? (0, import_react10.createElement)(
       "span",
       { className: "bt-island-page-dots", "aria-hidden": true },
-      Array.from({ length: count }, (_, i) => (0, import_react9.createElement)("button", {
+      Array.from({ length: count }, (_, i) => (0, import_react10.createElement)("button", {
         key: i,
         type: "button",
         tabIndex: -1,
@@ -42893,20 +43472,20 @@ function IslandPager({ count, index, onStep, onSelect = null, label = "", keyboa
         onClick: () => onSelect(i)
       }))
     ) : null,
-    (0, import_react9.createElement)("span", { className: "bt-island-page-num" }, `${index + 1}/${count}`),
-    (0, import_react9.createElement)("button", {
+    (0, import_react10.createElement)("span", { className: "bt-island-page-num" }, `${index + 1}/${count}`),
+    (0, import_react10.createElement)("button", {
       type: "button",
       className: "bt-island-page-btn",
       "aria-label": t("Next"),
       onClick: () => onStep(1)
-    }, (0, import_react9.createElement)(ChevronRightIcon))
+    }, (0, import_react10.createElement)(ChevronRightIcon))
   );
 }
 function IslandDismiss({ island, close }) {
-  const closeRef = (0, import_react9.useRef)(close);
+  const closeRef = (0, import_react10.useRef)(close);
   closeRef.current = close;
   useEscape(() => closeRef.current?.(), true, { priority: ESCAPE_PRIORITY.ISLAND });
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     const onDown = (event) => {
       if (!island.current?.contains(event.target)) closeRef.current?.();
     };
@@ -42927,19 +43506,19 @@ function DynamicIsland({
   className = "",
   dataAttrs = null
 }) {
-  const island = (0, import_react9.useRef)(null);
-  const leaveTimer = (0, import_react9.useRef)(null);
-  const [hovered, setHovered] = (0, import_react9.useState)(false);
+  const island = (0, import_react10.useRef)(null);
+  const leaveTimer = (0, import_react10.useRef)(null);
+  const [hovered, setHovered] = (0, import_react10.useState)(false);
   const visiblePods = pods.filter((entry) => entry && entry.node !== null && entry.node !== void 0);
   const hasPods = visiblePods.length > 0;
   const anyOpen = expanded || visiblePods.some((entry) => entry.open === true);
   const compact2 = hoverReveal && hasPods && !anyOpen && !hovered;
   const resolvedMorphKey = compact2 ? `compact:${morphKey}` : morphKey;
   useMorph(island, resolvedMorphKey, { width: true });
-  (0, import_react9.useEffect)(() => () => {
+  (0, import_react10.useEffect)(() => () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
   }, []);
-  (0, import_react9.useEffect)(() => {
+  (0, import_react10.useEffect)(() => {
     if (!hoverReveal || !hasPods) setHovered(false);
   }, [hoverReveal, hasPods]);
   const onEnter = hoverReveal ? () => {
@@ -42958,7 +43537,7 @@ function DynamicIsland({
   } : void 0;
   const canDismiss = (anyOpen || dismissible) && typeof onClose === "function";
   const hasTop = pill !== null && pill !== void 0 || Boolean(compact2 && compactBadge);
-  return (0, import_react9.createElement)(
+  return (0, import_react10.createElement)(
     "div",
     {
       ref: island,
@@ -42970,15 +43549,15 @@ function DynamicIsland({
       onMouseLeave: onLeave,
       ...dataAttrs
     },
-    canDismiss ? (0, import_react9.createElement)(IslandDismiss, { island, close: onClose }) : null,
-    hasTop ? (0, import_react9.createElement)("div", { className: "bt-island-top" }, pill, compact2 ? compactBadge : null) : null,
-    compact2 || !hasPods ? null : (0, import_react9.createElement)(
+    canDismiss ? (0, import_react10.createElement)(IslandDismiss, { island, close: onClose }) : null,
+    hasTop ? (0, import_react10.createElement)("div", { className: "bt-island-top" }, pill, compact2 ? compactBadge : null) : null,
+    compact2 || !hasPods ? null : (0, import_react10.createElement)(
       "div",
       { className: "bt-goal-pod" },
-      visiblePods.map((entry, idx) => (0, import_react9.createElement)(
-        import_react9.Fragment,
+      visiblePods.map((entry, idx) => (0, import_react10.createElement)(
+        import_react10.Fragment,
         { key: entry.id ?? idx },
-        idx > 0 ? (0, import_react9.createElement)("span", { className: "bt-island-sep", "aria-hidden": true }) : null,
+        idx > 0 ? (0, import_react10.createElement)("span", { className: "bt-island-sep", "aria-hidden": true }) : null,
         entry.node
       ))
     )
@@ -43045,7 +43624,7 @@ var ISLAND_CSS = `
 `;
 
 // src/client/ui/slider.js
-var import_react10 = require("react");
+var import_react11 = require("react");
 init_i18n();
 function clamp3(value, min, max) {
   return Math.max(min, Math.min(max, value));
@@ -43057,19 +43636,19 @@ function snapContinuous(ratio, min, max, step) {
   return clamp3(Number(snapped.toFixed(decimals)), min, max);
 }
 function useRestingValue(value, onCommit, delay) {
-  const [shown, setShown] = (0, import_react10.useState)(value);
-  const pending = (0, import_react10.useRef)(void 0);
-  const timer3 = (0, import_react10.useRef)(0);
+  const [shown, setShown] = (0, import_react11.useState)(value);
+  const pending = (0, import_react11.useRef)(void 0);
+  const timer3 = (0, import_react11.useRef)(0);
   const flush = () => {
     clearTimeout(timer3.current);
     const next = pending.current;
     pending.current = void 0;
     if (next !== void 0) next.commit?.(next.value);
   };
-  (0, import_react10.useEffect)(() => {
+  (0, import_react11.useEffect)(() => {
     if (pending.current === void 0) setShown(value);
   }, [value]);
-  (0, import_react10.useEffect)(() => flush, []);
+  (0, import_react11.useEffect)(() => flush, []);
   const pick2 = (next, immediate = false) => {
     setShown(next);
     if (!delay || immediate) {
@@ -43114,9 +43693,9 @@ function Slider({
   trackClassName = ""
 }) {
   const isStepped = Array.isArray(stops) && stops.length > 0;
-  const track = (0, import_react10.useRef)(null);
-  const drag = (0, import_react10.useRef)(null);
-  const [dragRatio, setDragRatio] = (0, import_react10.useState)(null);
+  const track = (0, import_react11.useRef)(null);
+  const drag = (0, import_react11.useRef)(null);
+  const [dragRatio, setDragRatio] = (0, import_react11.useState)(null);
   const [shownContinuous, pickContinuous] = useRestingValue(
     isStepped ? 0 : value,
     onCommit,
@@ -43202,7 +43781,7 @@ function Slider({
     onChange?.(next);
     pickContinuous(next, false);
   };
-  const trackNode = (0, import_react10.createElement)(
+  const trackNode = (0, import_react11.createElement)(
     "div",
     {
       ref: track,
@@ -43224,10 +43803,10 @@ function Slider({
       onLostPointerCapture: finishDrag,
       onKeyDown
     },
-    (0, import_react10.createElement)("span", { className: isStepped ? "bt-slider-fill bt-effort-fill" : "bt-slider-fill bt-slider-fill-slim", "aria-hidden": true }),
+    (0, import_react11.createElement)("span", { className: isStepped ? "bt-slider-fill bt-effort-fill" : "bt-slider-fill bt-slider-fill-slim", "aria-hidden": true }),
     isStepped && showDots ? stops.map((stop, index) => {
       const dotRatio = count <= 1 ? 1 : index / (count - 1);
-      return (0, import_react10.createElement)("span", {
+      return (0, import_react11.createElement)("span", {
         key: stop.key ?? stop.value ?? `stop-${index}`,
         className: "bt-slider-dot bt-effort-dot",
         "data-filled": dotRatio <= ratio + 1e-3 || void 0,
@@ -43235,45 +43814,45 @@ function Slider({
         "aria-hidden": true
       });
     }) : null,
-    (0, import_react10.createElement)("span", { className: isStepped ? "bt-slider-knob bt-effort-knob" : "bt-slider-knob bt-slider-knob-slim", "aria-hidden": true })
+    (0, import_react11.createElement)("span", { className: isStepped ? "bt-slider-knob bt-effort-knob" : "bt-slider-knob bt-slider-knob-slim", "aria-hidden": true })
   );
   if (isStepped) {
-    return (0, import_react10.createElement)(
+    return (0, import_react11.createElement)(
       "div",
       {
         className: className ? `bt-slider bt-effort-bar ${className}` : "bt-slider bt-effort-bar",
         role: "group",
         "aria-label": headerLabel || label
       },
-      headerLabel ? (0, import_react10.createElement)(
+      headerLabel ? (0, import_react11.createElement)(
         "div",
         { className: "bt-effort-head" },
-        (0, import_react10.createElement)("span", { className: "bt-effort-label" }, headerLabel),
-        (0, import_react10.createElement)(
+        (0, import_react11.createElement)("span", { className: "bt-effort-label" }, headerLabel),
+        (0, import_react11.createElement)(
           "span",
           { className: "bt-effort-meta" },
-          defaultTag ? (0, import_react10.createElement)("span", { className: "bt-effort-tag" }, defaultTag) : null,
-          (0, import_react10.createElement)("span", { className: "bt-effort-val" }, valueLabel || activeStop?.label || ""),
-          onReset ? (0, import_react10.createElement)("button", {
+          defaultTag ? (0, import_react11.createElement)("span", { className: "bt-effort-tag" }, defaultTag) : null,
+          (0, import_react11.createElement)("span", { className: "bt-effort-val" }, valueLabel || activeStop?.label || ""),
+          onReset ? (0, import_react11.createElement)("button", {
             type: "button",
             className: resetClassName,
             "aria-label": resetLabel || t("Default"),
             disabled: disabled || resetDisabled,
             onClick: onReset
-          }, (0, import_react10.createElement)(ResetIcon)) : null
+          }, (0, import_react11.createElement)(ResetIcon)) : null
         )
       ) : null,
       trackNode
     );
   }
-  return (0, import_react10.createElement)(
+  return (0, import_react11.createElement)(
     "div",
     {
       className: className ? `bt-range bt-slider-row ${className}` : "bt-range bt-slider-row",
       style: { "--bt-fill": `${ratio * 100}%` }
     },
     trackNode,
-    showValue ? (0, import_react10.createElement)("output", null, format(shownContinuous)) : null
+    showValue ? (0, import_react11.createElement)("output", null, format(shownContinuous)) : null
   );
 }
 var SLIDER_CSS = `
@@ -43289,137 +43868,8 @@ var SLIDER_CSS = `
 @media (prefers-reduced-motion:reduce){:where(.bt-slider-fill-slim,.bt-slider-knob-slim){transition:none}}
 `;
 
-// src/client/ui/popover.js
-var import_react11 = require("react");
-var import_react_dom3 = require("react-dom");
-var MENU_EXIT_MS2 = 120;
-function useAnchoredMenu(minWidth = 240, align = "right", onDismiss) {
-  const [anchor, setAnchor] = (0, import_react11.useState)(null);
-  const [place, setPlace] = (0, import_react11.useState)(null);
-  const [shownPlace, leaving] = useLinger(place, MENU_EXIT_MS2);
-  const button = (0, import_react11.useRef)(null);
-  const menu = (0, import_react11.useRef)(null);
-  const dismissRef = (0, import_react11.useRef)(onDismiss);
-  dismissRef.current = onDismiss;
-  (0, import_react11.useLayoutEffect)(() => registerPopupOwner(button, menu), [button, menu]);
-  const tick = useViewport(anchor !== null || Boolean(shownPlace));
-  const close = () => {
-    setAnchor(null);
-    setPlace(null);
-  };
-  const dismiss = (reason) => {
-    close();
-    dismissRef.current?.(reason);
-  };
-  (0, import_react11.useEffect)(() => {
-    if (place === null) return void 0;
-    const onDown = (event) => {
-      if (menu.current?.contains(event.target) || button.current?.contains(event.target)) return;
-      dismiss("outside");
-    };
-    const onKey = (event) => {
-      stepMenuFocus(menu.current, event, button.current);
-    };
-    const onScroll = ({ target }) => {
-      if (target !== document && !(target instanceof Element)) return;
-      if (menu.current?.contains(target)) return;
-      if (target === document || target === document.scrollingElement || target.contains(button.current)) dismiss("scroll");
-    };
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("scroll", onScroll, true);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("scroll", onScroll, true);
-    };
-  }, [place]);
-  useEscape(() => {
-    dismiss("escape");
-    button.current?.focus();
-  }, place !== null, { priority: ESCAPE_PRIORITY.MENU });
-  const open = () => setAnchor({});
-  (0, import_react11.useLayoutEffect)(() => {
-    if (anchor === null || !button.current) return;
-    const rect = button.current.getBoundingClientRect();
-    const width = Math.min(Math.max(minWidth, rect.width), window.innerWidth - 16);
-    const rawLeft = align === "left" ? rect.left : rect.right - width;
-    const left = Math.max(8, Math.min(rawLeft, window.innerWidth - width - 8));
-    const below = viewBottom() - rect.bottom;
-    const originX = align === "left" ? "left" : "right";
-    setPlace(below >= 260 || below >= rect.top ? { left, width, top: rect.bottom + 4, maxHeight: below - 16, "--bt-origin": `top ${originX}` } : { left, width, bottom: viewBottom() - rect.top + 4, maxHeight: rect.top - 16, "--bt-origin": `bottom ${originX}` });
-  }, [anchor, tick, minWidth, align]);
-  return { isOpen: place !== null, shownPlace, leaving, button, menu, open, close };
-}
-function useInlineMenu() {
-  const [isOpen, setOpen] = (0, import_react11.useState)(false);
-  const root = (0, import_react11.useRef)(null);
-  const button = (0, import_react11.useRef)(null);
-  const menu = (0, import_react11.useRef)(null);
-  const close = () => setOpen(false);
-  (0, import_react11.useEffect)(() => {
-    if (!isOpen) return void 0;
-    const onDown = (event) => {
-      if (!root.current?.contains(event.target)) close();
-    };
-    const onKey = (event) => {
-      stepMenuFocus(menu.current, event, button.current);
-    };
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey, true);
-    };
-  }, [isOpen]);
-  useEscape(() => {
-    close();
-    button.current?.focus();
-  }, isOpen, { priority: ESCAPE_PRIORITY.MENU });
-  return { isOpen, root, button, menu, open: () => setOpen(true), close };
-}
-function Collapse({ open, children }) {
-  const [shown] = useLinger(open, SPRING_SHAPE.duration);
-  const [expanded, setExpanded] = (0, import_react11.useState)(open);
-  const box = (0, import_react11.useRef)(null);
-  const last = (0, import_react11.useRef)(children);
-  if (open) last.current = children;
-  (0, import_react11.useLayoutEffect)(() => {
-    if (open) void box.current?.offsetHeight;
-    setExpanded(open);
-  }, [open]);
-  if (!shown) return null;
-  return (0, import_react11.createElement)(
-    "div",
-    { ref: box, className: "bt-collapse", "data-open": expanded || void 0 },
-    (0, import_react11.createElement)("div", { className: "bt-collapse-in" }, open ? children : last.current)
-  );
-}
-function PopoverMenu({
-  menuRef,
-  place,
-  leaving = false,
-  label,
-  role = "menu",
-  className = "",
-  style = null,
-  children
-}) {
-  if (!place || typeof document === "undefined") return null;
-  const up = place.bottom !== void 0;
-  const classes = ["bt-menu", up ? "bt-menu-up" : "", className].filter(Boolean).join(" ");
-  return (0, import_react_dom3.createPortal)((0, import_react11.createElement)("div", {
-    ref: menuRef,
-    className: classes,
-    role,
-    "aria-label": label,
-    "data-leaving": leaving ? "" : void 0,
-    style: style ? { ...place, ...style } : place
-  }, children), document.body);
-}
-
 // src/client/ui/index.js
-var UI_CSS = ISLAND_CSS + CARD_CSS + SLIDER_CSS + DIALOG_CSS + CONTROLS_CSS;
+var UI_CSS = ISLAND_CSS + CARD_CSS + SLIDER_CSS + DIALOG_CSS + POPOVER_CSS + CONTROLS_CSS;
 
 // src/client/styles-dsh.js
 var SHELL_FRAME = ':is([class*="_frame"],.dshDesktopFrame)';
@@ -44386,7 +44836,7 @@ function ChangesCard({ changes, actions }) {
           initialFileIndex: Number.isInteger(file.index) ? file.index : index,
           initialPath: file.rawPath ?? file.path
         })
-      }, file.path)),
+      }, (0, import_react13.createElement)(MiddleEllipsis, { text: file.path, kind: "path", title: null }))),
       rest > 0 ? (0, import_react13.createElement)("button", {
         type: "button",
         className: "bt-changes-file bt-changes-more bt-changes-file-btn",
@@ -49674,6 +50124,7 @@ function SecretCard({ sessionId, bot, request: request2, roster, actions, inline
     }
     setReplacing(true);
   };
+  const submitStable = useStableBusyWidth(busy);
   const footStart = isVault && filling && request2.kind === "fill" ? (0, import_react33.createElement)(ScopeSwitch, { value: scope, onChange: (next) => {
     hold();
     setScope(next);
@@ -49686,7 +50137,13 @@ function SecretCard({ sessionId, bot, request: request2, roster, actions, inline
       "div",
       { className: "bt-secret-foot-actions" },
       (0, import_react33.createElement)("button", { type: "button", className: "bt-q-btn", disabled: busy, onClick: cancel }, t("Cancel")),
-      filling ? (0, import_react33.createElement)("button", { type: "button", className: "bt-q-submit", disabled: !ready || busy, onClick: save }, submitLabel) : (0, import_react33.createElement)("button", { type: "button", className: "bt-q-submit", disabled: busy, onClick: allow }, busy ? t("Allowing…") : t("Allow"))
+      filling ? (0, import_react33.createElement)("button", { ref: submitStable.ref, type: "button", className: "bt-q-submit", style: submitStable.style, disabled: !ready || busy, "aria-busy": busy || void 0, onClick: () => {
+        submitStable.capture();
+        save();
+      } }, submitLabel) : (0, import_react33.createElement)("button", { ref: submitStable.ref, type: "button", className: "bt-q-submit", style: submitStable.style, disabled: busy, "aria-busy": busy || void 0, onClick: () => {
+        submitStable.capture();
+        allow();
+      } }, busy ? t("Allowing…") : t("Allow"))
     )
   );
   const noteNode = (0, import_react33.createElement)(
@@ -49711,7 +50168,7 @@ function SecretCard({ sessionId, bot, request: request2, roster, actions, inline
       detail: (0, import_react33.createElement)(
         "span",
         { className: "bt-secret-meta" },
-        (0, import_react33.createElement)("code", { className: "bt-secret-name" }, request2.name),
+        (0, import_react33.createElement)("code", { className: "bt-secret-name" }, (0, import_react33.createElement)(MiddleEllipsis, { text: request2.name, kind: "id" })),
         request2.purpose ? (0, import_react33.createElement)("span", { className: "bt-secret-meta-purpose" }, request2.purpose) : null
       ),
       onDismiss: busy ? null : cancel,
@@ -49959,7 +50416,7 @@ function SecretRow({ secret, roster, actions, run: run2, open, onToggle, readOnl
           "span",
           { className: "bt-secret-title" },
           (0, import_react33.createElement)(KeyIcon),
-          (0, import_react33.createElement)("code", { className: "bt-secret-name" }, secret.name),
+          (0, import_react33.createElement)("code", { className: "bt-secret-name" }, (0, import_react33.createElement)(MiddleEllipsis, { text: secret.name, kind: "id" })),
           external ? (0, import_react33.createElement)("span", { className: "bt-tag" }, "1Password") : null,
           external && secret.externalStatus === "error" ? (0, import_react33.createElement)("span", { className: "bt-tag bt-secret-tag-warn" }, t("Error")) : null,
           secret.purpose ? (0, import_react33.createElement)("span", { className: "bt-secret-purpose" }, secret.purpose) : null
@@ -50281,7 +50738,7 @@ var SECRET_CSS = `
 .bt-secret-who{position:relative;flex:none;display:inline-flex}
 .bt-secret-lock{position:absolute;right:-4px;bottom:-3px;width:16px;height:16px;border-radius:50%;corner-shape:round;background:var(--bt-card);color:var(--bt-ink-2);display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--bt-line-2);box-shadow:0 0 0 2px var(--bt-card);box-sizing:border-box}
 .bt-secret-lock svg{width:10px;height:10px}
-.bt-secret-name{font-family:var(--bt-mono);font-size:11px;line-height:16px;font-weight:500;padding:1px 6px;border-radius:6px;background:var(--bt-hover);color:var(--bt-ink);letter-spacing:.01em}
+.bt-secret-name{display:inline-flex;align-items:baseline;max-width:100%;min-width:0;font-family:var(--bt-mono);font-size:11px;line-height:16px;font-weight:500;padding:1px 6px;border-radius:6px;background:var(--bt-hover);color:var(--bt-ink);letter-spacing:.01em;box-sizing:border-box}
 .bt-secret-body{display:flex;flex-direction:column;gap:10px}
 .bt-secret-input-group{display:flex;flex-direction:column;gap:6px}
 .bt-secret-field-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 10px}
@@ -52456,7 +52913,7 @@ function FolderMenu({
         "span",
         { className: "bt-folder-copy" },
         (0, import_react37.createElement)("span", { className: "bt-menu-label" }, fallback),
-        !group && info?.team ? (0, import_react37.createElement)("span", { className: "bt-folder-path" }, info.team) : null
+        !group && info?.team ? (0, import_react37.createElement)("span", { className: "bt-folder-path" }, (0, import_react37.createElement)(MiddleEllipsis, { text: info.team, kind: "path", title: null })) : null
       ),
       (0, import_react37.createElement)(Tick, { on: defaultChecked })
     ),
@@ -52476,14 +52933,14 @@ function FolderMenu({
             title: blockedByLimit ? t("Up to {count} extra folders.", { count: maxExtra }) : folder.path,
             onClick: () => toggleMulti(folder.path)
           },
-          (0, import_react37.createElement)("span", { className: "bt-folder-copy" }, (0, import_react37.createElement)("span", { className: "bt-menu-label" }, folder.title), (0, import_react37.createElement)("span", { className: "bt-folder-path" }, folder.path)),
+          (0, import_react37.createElement)("span", { className: "bt-folder-copy" }, (0, import_react37.createElement)("span", { className: "bt-menu-label" }, folder.title), (0, import_react37.createElement)("span", { className: "bt-folder-path" }, (0, import_react37.createElement)(MiddleEllipsis, { text: folder.path, kind: "path", title: null }))),
           (0, import_react37.createElement)(Tick, { on: isPicked })
         );
       }
       return (0, import_react37.createElement)(
         "button",
         { key: folder.path, type: "button", role: "menuitemradio", "aria-checked": folder.path === menuSel.workDir, title: folder.path, onClick: () => commitSingle(folder.path) },
-        (0, import_react37.createElement)("span", { className: "bt-folder-copy" }, (0, import_react37.createElement)("span", { className: "bt-menu-label" }, folder.title), (0, import_react37.createElement)("span", { className: "bt-folder-path" }, folder.path)),
+        (0, import_react37.createElement)("span", { className: "bt-folder-copy" }, (0, import_react37.createElement)("span", { className: "bt-menu-label" }, folder.title), (0, import_react37.createElement)("span", { className: "bt-folder-path" }, (0, import_react37.createElement)(MiddleEllipsis, { text: folder.path, kind: "path", title: null }))),
         (0, import_react37.createElement)(Tick, { on: folder.path === menuSel.workDir })
       );
     }),
@@ -52600,7 +53057,7 @@ function FolderMenu({
           onClick: () => browse(crumb.path)
         }, crumb.name)
       ))
-    ) : (0, import_react37.createElement)("div", { className: "bt-folder-path bt-folder-here" }, listing.path),
+    ) : (0, import_react37.createElement)("div", { className: "bt-folder-path bt-folder-here" }, (0, import_react37.createElement)(MiddleEllipsis, { text: listing.path, kind: "path" })),
     creatingFolder ? (0, import_react37.createElement)(
       "div",
       { className: "bt-folder-mkdir" },
@@ -59384,7 +59841,12 @@ function CopyButton({ text }) {
       setTimeout(() => setCopied(false), 1e3);
     });
   };
-  return (0, import_react53.createElement)("button", { type: "button", className: "bt-tool", "aria-label": copied ? t("Copied") : t("Copy"), title: copied ? t("Copied") : t("Copy"), onClick: copy2 }, copied ? (0, import_react53.createElement)(CheckIcon) : (0, import_react53.createElement)(CopyIcon));
+  const label = copied ? t("Copied") : t("Copy");
+  return (0, import_react53.createElement)(
+    HoverTip,
+    { label },
+    (0, import_react53.createElement)("button", { type: "button", className: "bt-tool", "aria-label": label, onClick: copy2 }, copied ? (0, import_react53.createElement)(CheckIcon) : (0, import_react53.createElement)(CopyIcon))
+  );
 }
 var clock4 = (time) => typeof time === "number" ? clockTime(time) : void 0;
 var viaOf2 = (source, roster) => {
@@ -59750,6 +60212,7 @@ var Bubble = memo(function Bubble2({ text, index, first = true, last = true, ros
   );
 }, sameBubble, "Bubble");
 var REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+var MSG_TOOLS_HOVER_GROUP = createHoverGroup();
 var STRIP_HALF = (REACTIONS.length * 34 + 10) / 2 + 8;
 function useDismiss(open, close, refs) {
   (0, import_react54.useEffect)(() => {
@@ -59832,9 +60295,21 @@ function MessageTools({ text, name, sessionId, react, actions, open: tapped }) {
   return (0, import_react54.createElement)(
     "div",
     { ref: tools, className: "bt-tools", "data-open": panel !== null || tapped || void 0 },
-    react ? (0, import_react54.createElement)("button", { type: "button", className: "bt-tool", "aria-label": t("Add reaction"), title: t("Add reaction"), "aria-expanded": panel?.kind === "react", onClick: (event) => open("react", event) }, (0, import_react54.createElement)(SmileIcon)) : null,
-    sessionId ? (0, import_react54.createElement)("button", { type: "button", className: "bt-tool", "aria-label": t("Reply"), title: t("Reply"), onClick: () => actions.quote(sessionId, text) }, (0, import_react54.createElement)(ReplyIcon)) : null,
-    (0, import_react54.createElement)("button", { type: "button", className: "bt-tool", "aria-label": t("More message actions"), title: t("More"), "aria-haspopup": "menu", "aria-expanded": panel?.kind === "more", onClick: (event) => open("more", event) }, copied ? (0, import_react54.createElement)(CheckIcon) : (0, import_react54.createElement)(DotsIcon)),
+    react ? (0, import_react54.createElement)(
+      HoverTip,
+      { label: t("Add reaction"), group: MSG_TOOLS_HOVER_GROUP, disabled: panel !== null },
+      (0, import_react54.createElement)("button", { type: "button", className: "bt-tool", "aria-label": t("Add reaction"), "aria-expanded": panel?.kind === "react", onClick: (event) => open("react", event) }, (0, import_react54.createElement)(SmileIcon))
+    ) : null,
+    sessionId ? (0, import_react54.createElement)(
+      HoverTip,
+      { label: t("Reply"), group: MSG_TOOLS_HOVER_GROUP, disabled: panel !== null },
+      (0, import_react54.createElement)("button", { type: "button", className: "bt-tool", "aria-label": t("Reply"), onClick: () => actions.quote(sessionId, text) }, (0, import_react54.createElement)(ReplyIcon))
+    ) : null,
+    (0, import_react54.createElement)(
+      HoverTip,
+      { label: copied ? t("Copied") : t("More"), group: MSG_TOOLS_HOVER_GROUP, disabled: panel !== null },
+      (0, import_react54.createElement)("button", { type: "button", className: "bt-tool", "aria-label": t("More message actions"), "aria-haspopup": "menu", "aria-expanded": panel?.kind === "more", onClick: (event) => open("more", event) }, copied ? (0, import_react54.createElement)(CheckIcon) : (0, import_react54.createElement)(DotsIcon))
+    ),
     panel?.kind === "react" ? (0, import_react_dom10.createPortal)((0, import_react54.createElement)(
       "div",
       { ref: pop, className: "bt-react-strip", role: "menu", "aria-label": t("Reactions"), style: place, onKeyDown: onMenuKeyDown },
@@ -66150,6 +66625,9 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
   const phase = update.phase ?? "idle";
   const dsh = update.dsh;
   const dshPhase = dsh?.phase ?? "idle";
+  const botBusy = checking || phase === "installing";
+  const botBtnStable = useStableBusyWidth(botBusy);
+  const dshBtnStable = useStableBusyWidth(dshPhase === "installing");
   (0, import_react63.useEffect)(() => {
     if (phase === "installed" || phase === "updated" || dshPhase === "installed") setCheer(true);
   }, [phase, dshPhase]);
@@ -66160,12 +66638,21 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
   const ownControl = ownRow?.button === "restart" ? (0, import_react63.createElement)("button", { type: "button", className: "bt-fb-primary", onClick: () => run2(actions.installOwnApp()) }, t("Restart to update")) : ownRow?.button === "check" ? (0, import_react63.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.checkOwnApp()) }, t("Check for updates")) : ownRow?.button === "download" ? (0, import_react63.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.downloadOwnApp()) }, t("Download")) : ownRow?.button === "open" ? (0, import_react63.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.openOwnApp()) }, t("Download")) : null;
   const botControl = ownRow !== null ? ownControl : phase === "installed" || phase === "updated" || update.source === "app" ? null : update.available || phase === "installing" ? (0, import_react63.createElement)(
     "button",
-    { type: "button", className: "bt-fb-primary", disabled: phase === "installing", onClick: () => run2(actions.installUpdate()) },
+    { ref: botBtnStable.ref, type: "button", className: "bt-fb-primary", style: botBtnStable.style, disabled: phase === "installing", "aria-busy": phase === "installing" || void 0, onClick: () => {
+      botBtnStable.capture();
+      void run2(actions.installUpdate());
+    } },
     phase === "installing" ? t("Updating…") : phase === "failed" ? t("Try again") : t("Update")
-  ) : (0, import_react63.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: checking || update.enabled === false, onClick: check }, checking ? t("Checking…") : t("Check for updates"));
+  ) : (0, import_react63.createElement)("button", { ref: botBtnStable.ref, type: "button", className: "bt-soft bt-soft-sm", style: botBtnStable.style, disabled: checking || update.enabled === false, "aria-busy": checking || void 0, onClick: () => {
+    botBtnStable.capture();
+    check();
+  } }, checking ? t("Checking…") : t("Check for updates"));
   const dshControl = !dshNew || dshPhase === "installed" ? null : dsh.kind === "app" ? dsh.available ? (0, import_react63.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.openAppUpdates(dsh.verified)) }, t("Open updates")) : null : dsh.available || dshPhase !== "idle" ? (0, import_react63.createElement)(
     "button",
-    { type: "button", className: "bt-fb-primary", disabled: dshPhase === "installing", onClick: () => run2(actions.installDshUpdate()) },
+    { ref: dshBtnStable.ref, type: "button", className: "bt-fb-primary", style: dshBtnStable.style, disabled: dshPhase === "installing", "aria-busy": dshPhase === "installing" || void 0, onClick: () => {
+      dshBtnStable.capture();
+      void run2(actions.installDshUpdate());
+    } },
     dshPhase === "installing" ? t("Updating…") : dshPhase === "failed" ? t("Try again") : t("Update")
   ) : null;
   const repo = update.repoUrl;
@@ -72284,46 +72771,34 @@ function collectQuotaTargets(view, accountsView = null) {
   for (const profile of profiles) pushProfile(profile);
   return items;
 }
-var HOVER_OPEN_MS = 150;
-var HOVER_CLOSE_MS = 160;
 var POPOVER_MAX_WIDTH = 360;
+var QUOTA_HOVER_GROUP = createHoverGroup();
 function computePopoverPlace(rect) {
-  if (!rect || rect.width === 0 && rect.height === 0) return { right: 16, top: 16 };
+  if (!rect || rect.width === 0 && rect.height === 0) return { style: { right: 16, top: 16 }, side: "bottom" };
   const vw = typeof window === "undefined" ? 1280 : window.innerWidth;
   const vh = typeof window === "undefined" ? 800 : window.innerHeight;
   const width = Math.max(0, Math.min(POPOVER_MAX_WIDTH, vw - 24));
   const desiredLeft = rect.right - width - 16;
   const left = Math.max(12, Math.min(desiredLeft, Math.max(12, vw - width - 12)));
   const below = vh - rect.bottom;
-  return below >= 132 || below >= rect.top ? { left, top: rect.bottom + 6 } : { left, bottom: vh - rect.top + 6 };
+  return below >= 132 || below >= rect.top ? { style: { left, top: rect.bottom + 6 }, side: "bottom" } : { style: { left, bottom: vh - rect.top + 6 }, side: "top" };
 }
 function QuotaHoverRow({ route, initialQuota = null, children }) {
   const popId = (0, import_react75.useId)();
   const anchorRef = (0, import_react75.useRef)(null);
   const popRef = (0, import_react75.useRef)(null);
-  const openTimer = (0, import_react75.useRef)(null);
-  const closeTimer = (0, import_react75.useRef)(null);
+  const popBodyRef = (0, import_react75.useRef)(null);
   const pending = (0, import_react75.useRef)(false);
   const mounted2 = (0, import_react75.useRef)(true);
   const [place, setPlace] = (0, import_react75.useState)(null);
   const [result, setResult] = (0, import_react75.useState)(initialQuota);
   const [loading, setLoading] = (0, import_react75.useState)(false);
   const open = place !== null;
-  const clearTimers = () => {
-    if (openTimer.current !== null) {
-      clearTimeout(openTimer.current);
-      openTimer.current = null;
-    }
-    if (closeTimer.current !== null) {
-      clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-  };
+  useScrollFade(popBodyRef, { axis: "y", active: open });
   (0, import_react75.useEffect)(() => {
     mounted2.current = true;
     return () => {
       mounted2.current = false;
-      clearTimers();
     };
   }, []);
   (0, import_react75.useEffect)(() => {
@@ -72347,11 +72822,18 @@ function QuotaHoverRow({ route, initialQuota = null, children }) {
     }
   }, [route]);
   const openNow = (0, import_react75.useCallback)(() => {
-    clearTimers();
     const rect = anchorRef.current?.getBoundingClientRect?.();
     setPlace(computePopoverPlace(rect));
     void check(false);
   }, [check]);
+  const closeNow = (0, import_react75.useCallback)(() => setPlace(null), []);
+  const hover = useHoverIntent({
+    group: QUOTA_HOVER_GROUP,
+    openDelay: HOVER_TIMING.CARD_OPEN_MS,
+    closeDelay: HOVER_TIMING.CARD_LEAVE_MS,
+    onOpen: openNow,
+    onClose: closeNow
+  });
   const isRowButton = (event) => {
     const target = event?.target;
     if (!target || typeof target.closest !== "function") return false;
@@ -72360,46 +72842,18 @@ function QuotaHoverRow({ route, initialQuota = null, children }) {
   };
   const scheduleOpen = (event) => {
     if (isRowButton(event)) return;
-    if (closeTimer.current !== null) {
-      clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-    if (open) return;
-    if (openTimer.current !== null) return;
-    openTimer.current = setTimeout(() => {
-      openTimer.current = null;
-      if (mounted2.current) openNow();
-    }, HOVER_OPEN_MS);
+    hover.scheduleOpen(false);
   };
-  const scheduleClose = () => {
-    if (openTimer.current !== null) {
-      clearTimeout(openTimer.current);
-      openTimer.current = null;
-    }
-    if (!open || closeTimer.current !== null) return;
-    closeTimer.current = setTimeout(() => {
-      closeTimer.current = null;
-      if (mounted2.current) setPlace(null);
-    }, HOVER_CLOSE_MS);
-  };
-  const cancelClose = () => {
-    if (closeTimer.current !== null) {
-      clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-  };
+  const scheduleClose = () => hover.scheduleClose();
+  const cancelClose = () => hover.cancelClose();
   (0, import_react75.useEffect)(() => {
     if (!open || typeof window === "undefined") return void 0;
     const onScroll = (event) => {
       if (popRef.current && typeof Node !== "undefined" && event.target instanceof Node && popRef.current.contains(event.target)) return;
-      clearTimers();
-      setPlace(null);
+      hover.closeNow("scroll", { cool: false });
     };
     const onKeyDown = (event) => {
-      if (event.key === "Escape") {
-        clearTimers();
-        setPlace(null);
-      }
+      if (event.key === "Escape") hover.closeNow("escape", { cool: false });
     };
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("keydown", onKeyDown);
@@ -72407,14 +72861,15 @@ function QuotaHoverRow({ route, initialQuota = null, children }) {
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open]);
+  }, [open, hover]);
   const popNode = open ? (0, import_react75.createElement)("div", {
     ref: popRef,
     id: popId,
     className: "bt-la-q-pop",
     role: "region",
     "aria-label": t("Quotas"),
-    style: place,
+    "data-side": place.side,
+    style: place.style,
     onMouseEnter: (event) => {
       event?.stopPropagation?.();
       cancelClose();
@@ -72426,7 +72881,11 @@ function QuotaHoverRow({ route, initialQuota = null, children }) {
       event?.stopPropagation?.();
       scheduleClose();
     }
-  }, (0, import_react75.createElement)(QuotaStrip, { result, loading, onRefresh: () => void check(true), compact: true })) : null;
+  }, (0, import_react75.createElement)(
+    "div",
+    { ref: popBodyRef, className: "bt-la-q-body" },
+    (0, import_react75.createElement)(QuotaStrip, { result, loading, onRefresh: () => void check(true), compact: true })
+  )) : null;
   const portal = popNode === null ? null : typeof document !== "undefined" && document.body ? (0, import_react_dom16.createPortal)(popNode, document.body) : popNode;
   return (0, import_react75.createElement)("div", {
     ref: anchorRef,
@@ -72435,15 +72894,12 @@ function QuotaHoverRow({ route, initialQuota = null, children }) {
     onMouseEnter: scheduleOpen,
     onMouseMove: (event) => {
       if (isRowButton(event)) {
-        if (openTimer.current !== null) {
-          clearTimeout(openTimer.current);
-          openTimer.current = null;
-        }
         if (open) scheduleClose();
+        else hover.closeNow("button", { cool: true });
         return;
       }
       cancelClose();
-      if (!open && openTimer.current === null) scheduleOpen(event);
+      if (!open) scheduleOpen(event);
     },
     onMouseLeave: scheduleClose
   }, children, portal);
@@ -82802,6 +83258,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
   const [spied, setSpied] = (0, import_react92.useState)(null);
   const activePart = parts ? partKeys.includes(spied) ? spied : shown : tabbed ? shown : null;
   const anchors = useGlide(activePart ?? "", { axis: "x", selector: '[aria-selected="true"], [aria-current="location"]', syncKey: layoutSyncKey });
+  useScrollFade(anchors.box, { axis: "x", active: Boolean(domainPages) });
   (0, import_react92.useEffect)(() => {
     anchors.box.current?.querySelector?.('[aria-selected="true"], [aria-current=location]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [activePart]);

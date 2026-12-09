@@ -2,6 +2,7 @@
 import { createElement as h } from 'react'
 import { DiffIcon } from './icons.js'
 import { t } from './i18n.js'
+import { MiddleEllipsis } from './ui/controls.js'
 
 // The names a row shows before it counts the rest. Three fits one line at the width a
 // group bubble has, even in the flat layout.
@@ -41,7 +42,7 @@ export function ChangesCard({ changes, actions }) {
           initialFileIndex: Number.isInteger(file.index) ? file.index : index,
           initialPath: file.rawPath ?? file.path,
         }),
-      }, file.path)),
+      }, h(MiddleEllipsis, { text: file.path, kind: 'path', title: null }))),
       rest > 0 ? h('button', {
         type: 'button',
         className: 'bt-changes-file bt-changes-more bt-changes-file-btn',

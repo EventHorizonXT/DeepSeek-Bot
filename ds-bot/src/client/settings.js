@@ -8,6 +8,7 @@ import { modelLine } from './bot-models-page.js'
 import { settingsOwnsKeyboard, useCloseLayer, useEscape } from './overlay-hooks.js'
 export { settingsOwnsKeyboard }
 import { Choice, Segmented, SelectMenu, SettingRow as SetRow, SettingSection as SetSection, Switch } from './ui/controls.js'
+import { useScrollFade } from './ui/popover.js'
 import { useGlide } from './motion.js'
 import { KeyIcon } from './secret-card.js'
 import { FeedbackIcon } from './feedback.js'
@@ -737,6 +738,7 @@ export function SettingsDialog({ page, id, roster, actions, useUpdate, leaving =
   const [spied, setSpied] = useState(null)
   const activePart = parts ? (partKeys.includes(spied) ? spied : shown) : tabbed ? shown : null
   const anchors = useGlide(activePart ?? '', { axis: 'x', selector: '[aria-selected="true"], [aria-current="location"]', syncKey: layoutSyncKey })
+  useScrollFade(anchors.box, { axis: 'x', active: Boolean(domainPages) })
   // Phone width: the anchor/tab row scrolls sideways, so the current one stays in view.
   useEffect(() => {
     anchors.box.current?.querySelector?.('[aria-selected="true"], [aria-current=location]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })

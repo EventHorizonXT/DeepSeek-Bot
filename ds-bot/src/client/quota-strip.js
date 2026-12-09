@@ -12,6 +12,7 @@ import { AgentLogo } from './agent-cards.js'
 import { call } from './api.js'
 import { dateLocale, t } from './i18n.js'
 import { ResetIcon } from './icons.js'
+import { HOVER_TIMING, createHoverGroup, useHoverIntent, useScrollFade } from './ui/popover.js'
 
 const AUTO_REFRESH_MS = 120_000
 const RETURN_REFETCH_MS = 60_000
@@ -364,12 +365,11 @@ export function collectQuotaTargets(view, accountsView = null) {
   return items
 }
 
-const HOVER_OPEN_MS = 150
-const HOVER_CLOSE_MS = 160
 const POPOVER_MAX_WIDTH = 360
+const QUOTA_HOVER_GROUP = createHoverGroup()
 
 function computePopoverPlace(rect) {
-  if (!rect || (rect.width === 0 && rect.height === 0)) return { right: 16, top: 16 }
+  if (!rect || (rect.width === 0 && rect.height === 0)) return { style: { right: 16, top: 16 }, side: 'bottom' }
   const vw = typeof window === 'undefined' ? 1280 : window.innerWidth
   const vh = typeof window === 'undefined' ? 800 : window.innerHeight
   const width = Math.max(0, Math.min(POPOVER_MAX_WIDTH, vw - 24))
@@ -377,8 +377,8 @@ function computePopoverPlace(rect) {
   const left = Math.max(12, Math.min(desiredLeft, Math.max(12, vw - width - 12)))
   const below = vh - rect.bottom
   return below >= 132 || below >= rect.top
-    ? { left, top: rect.bottom + 6 }
-    : { left, bottom: vh - rect.top + 6 }
+    ? { style: { left, top: rect.bottom + 6 }, side: 'bottom' }
+    : { style: { left, bottom: vh - rect.top + 6 }, side: 'top' }
 }
 
 // Wraps a Local agents row so hovering over it opens a compact floating quota
@@ -388,26 +388,18 @@ export function QuotaHoverRow({ route, initialQuota = null, children }) {
   const popId = useId()
   const anchorRef = useRef(null)
   const popRef = useRef(null)
-  const openTimer = useRef(null)
-  const closeTimer = useRef(null)
+  const popBodyRef = useRef(null)
   const pending = useRef(false)
   const mounted = useRef(true)
   const [place, setPlace] = useState(null)
   const [result, setResult] = useState(initialQuota)
   const [loading, setLoading] = useState(false)
   const open = place !== null
-
-  const clearTimers = () => {
-    if (openTimer.current !== null) { clearTimeout(openTimer.current); openTimer.current = null }
-    if (closeTimer.current !== null) { clearTimeout(closeTimer.current); closeTimer.current = null }
-  }
+  useScrollFade(popBodyRef, { axis: 'y', active: open })
 
   useEffect(() => {
     mounted.current = true
-    return () => {
-      mounted.current = false
-      clearTimers()
-    }
+    return () => { mounted.current = false }
   }, [])
 
   useEffect(() => {
@@ -435,11 +427,20 @@ export function QuotaHoverRow({ route, initialQuota = null, children }) {
   }, [route])
 
   const openNow = useCallback(() => {
-    clearTimers()
     const rect = anchorRef.current?.getBoundingClientRect?.()
     setPlace(computePopoverPlace(rect))
     void check(false)
   }, [check])
+
+  const closeNow = useCallback(() => setPlace(null), [])
+
+  const hover = useHoverIntent({
+    group: QUOTA_HOVER_GROUP,
+    openDelay: HOVER_TIMING.CARD_OPEN_MS,
+    closeDelay: HOVER_TIMING.CARD_LEAVE_MS,
+    onOpen: openNow,
+    onClose: closeNow,
+  })
 
   const isRowButton = (event) => {
     const target = event?.target
@@ -451,40 +452,20 @@ export function QuotaHoverRow({ route, initialQuota = null, children }) {
   const scheduleOpen = (event) => {
     // Don't pop up while the user is directly targeting an action button like Edit / Remove.
     if (isRowButton(event)) return
-    if (closeTimer.current !== null) { clearTimeout(closeTimer.current); closeTimer.current = null }
-    if (open) return
-    if (openTimer.current !== null) return
-    openTimer.current = setTimeout(() => {
-      openTimer.current = null
-      if (mounted.current) openNow()
-    }, HOVER_OPEN_MS)
+    hover.scheduleOpen(false)
   }
 
-  const scheduleClose = () => {
-    if (openTimer.current !== null) { clearTimeout(openTimer.current); openTimer.current = null }
-    if (!open || closeTimer.current !== null) return
-    closeTimer.current = setTimeout(() => {
-      closeTimer.current = null
-      if (mounted.current) setPlace(null)
-    }, HOVER_CLOSE_MS)
-  }
-
-  const cancelClose = () => {
-    if (closeTimer.current !== null) { clearTimeout(closeTimer.current); closeTimer.current = null }
-  }
+  const scheduleClose = () => hover.scheduleClose()
+  const cancelClose = () => hover.cancelClose()
 
   useEffect(() => {
     if (!open || typeof window === 'undefined') return undefined
     const onScroll = (event) => {
       if (popRef.current && typeof Node !== 'undefined' && event.target instanceof Node && popRef.current.contains(event.target)) return
-      clearTimers()
-      setPlace(null)
+      hover.closeNow('scroll', { cool: false })
     }
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        clearTimers()
-        setPlace(null)
-      }
+      if (event.key === 'Escape') hover.closeNow('escape', { cool: false })
     }
     window.addEventListener('scroll', onScroll, true)
     window.addEventListener('keydown', onKeyDown)
@@ -492,7 +473,7 @@ export function QuotaHoverRow({ route, initialQuota = null, children }) {
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [open])
+  }, [open, hover])
 
   const popNode = open
     ? h('div', {
@@ -501,11 +482,13 @@ export function QuotaHoverRow({ route, initialQuota = null, children }) {
       className: 'bt-la-q-pop',
       role: 'region',
       'aria-label': t('Quotas'),
-      style: place,
+      'data-side': place.side,
+      style: place.style,
       onMouseEnter: (event) => { event?.stopPropagation?.(); cancelClose() },
       onMouseMove: (event) => { event?.stopPropagation?.() },
       onMouseLeave: (event) => { event?.stopPropagation?.(); scheduleClose() },
-    }, h(QuotaStrip, { result, loading, onRefresh: () => void check(true), compact: true }))
+    }, h('div', { ref: popBodyRef, className: 'bt-la-q-body' },
+      h(QuotaStrip, { result, loading, onRefresh: () => void check(true), compact: true })))
     : null
 
   const portal = popNode === null
@@ -519,12 +502,12 @@ export function QuotaHoverRow({ route, initialQuota = null, children }) {
     onMouseEnter: scheduleOpen,
     onMouseMove: (event) => {
       if (isRowButton(event)) {
-        if (openTimer.current !== null) { clearTimeout(openTimer.current); openTimer.current = null }
         if (open) scheduleClose()
+        else hover.closeNow('button', { cool: true })
         return
       }
       cancelClose()
-      if (!open && openTimer.current === null) scheduleOpen(event)
+      if (!open) scheduleOpen(event)
     },
     onMouseLeave: scheduleClose,
   }, children, portal)

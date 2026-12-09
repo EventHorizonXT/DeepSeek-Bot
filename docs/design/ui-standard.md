@@ -123,6 +123,14 @@ Bot 形象色定义在 `inks.js`（均含浅色、深色双值）：
 
 字重只用 `400`、`500`、`600`；分区标题 `13 / 600`。
 
+### 3.3 排版细节、溢出与布局稳定
+
+- **多语言与中英文混排**：标题与空状态引导文案使用 `text-wrap: balance`；对话正文、卡片说明与提示文字使用 `text-wrap: pretty`、`text-autospace: normal` 与 `text-spacing-trim: trim-start`（渐进增强）；代码块与行内代码（`pre`、`code`、`kbd`、`samp`）必须显式豁免 `text-autospace: no-autospace; text-spacing-trim: space-all`，不干扰代码间距。
+- **按钮与 Flex 截断**：按钮文字统一 `white-space: nowrap`；所有参与单行省略的 Flex 子项必须声明 `min-width: 0`。
+- **智能省略**：路径、带版本号的文件名、长密钥与同前缀编号优先使用 `MiddleEllipsis`（`ui/controls.js`）省略中间重复段、保留末尾差异；视觉省略不得破坏复制、页内搜索与读屏读取原始全文。
+- **滚动边缘渐隐**：限高可滚动菜单（`PopoverMenu`、`SelectMenu`）与横向可滚动标签/锚点条（`.bt-settings-anchors`）通过 `useScrollFade`（`ui/popover.js`）按实际溢出方向挂载 `data-fade` / `data-fade-x` 渐隐遮罩，并只作用在内容滚动层，不裁切外框边框与圆角。
+- **零布局偏移（Layout Shift）**：① 先占位再出现（图片/附件/头像预设固定尺寸或比例）；② 同位同尺寸（状态切换保持区域体积稳定）；③ 少变化、晚变化（异步操作按钮使用 `ActionButton` / `useStableBusyWidth` 在 `busy` 过渡态锁定触发瞬间宽度，空闲态保持自然宽度）；④ 结构确需变化时用弹簧过渡替代瞬间跳变。
+
 ## 4. 间距与尺寸
 
 ### 4.1 间距
@@ -209,6 +217,7 @@ Bot 形象色定义在 `inks.js`（均含浅色、深色双值）：
 
 - 必须使用 `icons.js` 中的自绘描边图标（`viewBox="0 0 20 20"`、`stroke="currentColor"`、圆头圆角），不复制其他产品图标；官方 `FishLogo` 仅表示 DSH Agent。连接第三方本地 Agent CLI 时仅用其官方 logo 并在 `NOTICE` 登记。
 - 线宽：15px 图标 1.5；16–18px 图标 1.6；箭头可用 1.8。尺寸：行内/菜单 14–15px，按钮 16px，主操作 18px。
+- **父级悬停微动**：默认保持静止；仅允许在少数高频动作图标（发送、刷新、重置、设置、回复、下载、复制）上通过纯 CSS `:is(button,a,[role=button]):hover` 触发单次极克制语义位移/旋转，使用 `SPRING_TAP`，严禁循环、严禁增加 JS 运行时开销，并受 `@media (hover: hover) and (prefers-reduced-motion: no-preference)` 与 `data-bt-effects`（`reduced`/`off` 关闭）双重门控。
 
 ## 8. Bot 形象与动画
 
@@ -267,9 +276,14 @@ Bot 形象色定义在 `inks.js`（均含浅色、深色双值）：
 
 仅用于颜色与透明度：`.12s ease`（悬停与边框）、`.16s`（退场淡出）、`.22s ease-out`（内容模糊淡入 `bt-veil-in` / 遮罩淡入）。
 
-### 9.3 共用件与入退场
+### 9.3 共用件、悬停意图与入退场
 
-- 共用原语：`useGlide`、`Segmented`、`useFlip`、`useMorph`、`useLinger`、`stepMenuFocus`、`bt-veil-in`。
+- 共用原语：`useGlide`、`Segmented`、`useFlip`、`useMorph`、`useLinger`、`stepMenuFocus`、`bt-veil-in`、`createHoverGroup`、`useHoverIntent`、`useScrollFade`。
+- **悬停意图延时（`HOVER_TIMING`，`ui/popover.js`）**：悬停浮层不写死统一短延时，按视觉打扰体量分级并支持同组热启动（首次悬停过滤无意划过，组内连续切换 `0ms` 即时跟手并让上一浮层立即让位，彻底离开整组后冷却重置）：
+  - 单行轻提示（`HoverTip`）：首次 `380ms` → 组内 `0ms` → 离开 `400ms` 冷却；
+  - 资料卡 / 配额浮层（如 `QuotaHoverRow`）：首次 `450ms` → 组内 `0ms` → 移出缓冲 `280ms`，触发器与浮层缝隙必须配透明桥接区；
+  - 大面积预览浮层：首次 `720ms`；
+  - 触屏设备（`noHover()`）一律不触发悬停浮层。
 - 入退场：`bt-pop-drop` / `bt-pop-lift` → `bt-pop-out`（菜单与下拉）；`bt-dialog-rise` → `bt-dialog-sink`（对话框）。关键帧仅操作独立 `translate` / `scale`，不覆盖 `transform`。
 
 ### 9.4 性能与减少动态效果
@@ -292,8 +306,8 @@ Bot 形象色定义在 `inks.js`（均含浅色、深色双值）：
 | **工具折叠行 / Dock 容器** | `ui/card.js` | `CardShell`、`CardDock` |
 | **连续与分档滑块** | `ui/slider.js` | `Slider`（内置弹簧轨迹、键盘、拖拽与重置） |
 | **居中模态对话框** | `ui/dialog.js` | `Dialog`（内置无边框顶栏拖拽带、Escape 栈、焦点陷阱与弹簧升降） |
-| **锚定菜单与折叠** | `ui/popover.js` | `PopoverMenu`、`useAnchoredMenu`、`useInlineMenu`、`Collapse` |
-| **设置与表单基础控件** | `ui/controls.js` | `Switch`、`SwitchRow`、`SettingSection`、`SettingCard`、`SettingRow`、`Choice`、`SelectMenu`、`Segmented`、`InlineText`、`StatusAlert`、`EmptyState`、`SearchInput` |
+| **锚定菜单、悬停提示与折叠** | `ui/popover.js` | `PopoverMenu`、`useAnchoredMenu`、`useInlineMenu`、`Collapse`、`HoverTip`、`createHoverGroup`、`useHoverIntent`、`useScrollFade` |
+| **设置与表单基础控件** | `ui/controls.js` | `Switch`、`SwitchRow`、`SettingSection`、`SettingCard`、`SettingRow`、`Choice`、`SelectMenu`、`Segmented`、`InlineText`、`StatusAlert`、`EmptyState`、`SearchInput`、`MiddleEllipsis`、`ActionButton` |
 
 - **按钮**：主按钮 `.bt-send`（高 40 / 小号 28，胶囊，强调色底）、次按钮 `.bt-soft` / `.bt-soft-sm`（高 36 / 28，`--bt-hover` 底）、圆形 `.bt-round`（36 × 36）、图标 `.bt-icon-btn`（28 × 28）、迷你 `.bt-mini`（12px，圆角 6）。危险操作用 `--bt-danger`，放菜单末尾并加分隔线，不可逆操作需二次确认。
 - **输入与选择**：`.bt-input`（高 36，圆角 8）、`.bt-select`（高 34，圆角 8）、`.bt-input-area`（最小高 80）、`Segmented`（2–4 互斥项）、`.bt-switch`（36 × 20 开关）、`.bt-swatch`（22 × 22 色块）。
@@ -335,3 +349,4 @@ Bot 形象色定义在 `inks.js`（均含浅色、深色双值）：
 | 2026-11-28 | 统一交互载体与架构门禁 | 在 `ds-bot/src/client/ui/` 沉淀 6 类产品级唯一交互载体（灵动岛、卡片、滑块、对话框、弹出菜单、基础控件），插件与桌面端全面收口并新增 `ui-architecture-guard` CI 门禁 |
 | 2026-12-05 | 卡片只剩一个：`ViewCard` | show_view 蓝图改为在与提问、审批、密钥等同一个卡片外框里画内容；`ActionCard` / `SettledCard` / 手写 `.bt-q` 外框 / 私有卡片壳全部收进 `ViewCard`，门禁按「零存量」拦截第二种卡片；工具审批与应用授权在所有入口共用 `approval-card.js` |
 | 2026-12-05 | 待办清单与经典目标收口进灵动岛 | 移除输入框上方的 `TodoDock` / `ClassicGoalDock`，改为灵动岛内 `TodoIslandPod` / `ClassicGoalIslandPod`（复用 `IslandPod` + `IslandPanel`），并在 `ui-architecture-guard` 增设 `composerStatusDocks` 零存量门禁 |
+| 2026-12-09 | 交互细节统一沉淀 | 在 `ui/popover.js` 与 `ui/controls.js` 沉淀悬停意图热启动（`HOVER_TIMING`/`HoverTip`）、滚动边缘渐隐（`useScrollFade`）、智能中间省略（`MiddleEllipsis`）与异步按钮稳宽（`ActionButton`）；补齐 CJK/多语言排版细节与高频动作图标纯 CSS 父级微动，并新增 `.agents/skills/ui-interaction-audit/SKILL.md` 交互巡检规程 |

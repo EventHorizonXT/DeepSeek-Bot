@@ -69,17 +69,19 @@ test('LocalAgentsPage never adds a View quota button and shows a floating quota 
 
   // Hovering directly on an action button (e.g. Edit) must NOT open the quota popover.
   hoverRows[1].props.onMouseEnter({ target: { closest: sel => sel === 'button' } })
-  await settle(200)
+  await settle(480)
   tree = draw()
   assert.equal(quotaCalls().length, 0)
 
-  // Hovering the row body opens the floating popover and fetches quota on demand.
+  // Cold hover filters brief pass-through (<450ms) and opens after warm-up delay.
   hoverRows[0].props.onMouseEnter({ target: { closest: () => null } })
-  hoverRows[1].props.onMouseEnter({ target: { closest: () => null } })
-  await settle(200)
+  await settle(180)
+  tree = draw()
+  assert.equal(quotaCalls().length, 0, 'brief pass-through must not flash the quota card')
+  await settle(310)
   tree = draw()
 
-  assert.deepEqual(quotaCalls().map(c => c.route).sort(), ['local-antigravity', 'local-codex-cli@work'])
+  assert.deepEqual(quotaCalls().map(c => c.route), ['local-antigravity'])
   assert.ok(hasText(tree, 'Checking quota…'))
 
   const now = Date.now()
@@ -105,31 +107,18 @@ test('LocalAgentsPage never adds a View quota button and shows a floating quota 
       },
     ],
   })
-  answer('local-codex-cli@work', {
-    status: 'ok',
-    fetchedAt: now,
-    planType: 'team',
-    groups: [{
-      label: null,
-      description: null,
-      windows: [{ window: '5h', remainingFraction: 0.72, resetAt, disabled: false }],
-    }],
-  })
   await settle()
   tree = draw()
 
-  const bars = findAll(tree, node => node.props.role === 'progressbar')
-  assert.equal(bars.length, 4)
+  assert.equal(findAll(tree, node => node.props.role === 'progressbar').length, 3)
   assert.ok(hasText(tree, 'Gemini Models'))
   assert.ok(hasText(tree, '84%'))
   assert.ok(hasText(tree, '0%'))
   assert.ok(hasText(tree, 'Paused'))
-  assert.ok(hasText(tree, 'Team'))
-  assert.ok(hasText(tree, '72%'))
 
   // Refreshing inside the floating popover keeps last good bars visible if stale.
   const refreshBtns = findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Refresh quota')
-  assert.equal(refreshBtns.length, 2)
+  assert.equal(refreshBtns.length, 1)
   refreshBtns[0].props.onClick()
   await settle()
   answer('local-antigravity', {
@@ -144,26 +133,46 @@ test('LocalAgentsPage never adds a View quota button and shows a floating quota 
   assert.ok(hasText(tree, 'Cached'))
   assert.ok(hasText(tree, '84%'))
 
-  // Moving from the popover or a row button back onto the row body cancels any pending close timer
+  // Warmed peer handoff: hovering the second row opens at 0ms and yields the first popover.
+  const rowsBeforeSwitch = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))
+  rowsBeforeSwitch[1].props.onMouseEnter({ target: { closest: () => null } })
+  tree = draw()
+  assert.deepEqual(quotaCalls().map(c => c.route).slice(-1), ['local-codex-cli@work'])
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 1)
+  answer('local-codex-cli@work', {
+    status: 'ok',
+    fetchedAt: now,
+    planType: 'team',
+    groups: [{
+      label: null,
+      description: null,
+      windows: [{ window: '5h', remainingFraction: 0.72, resetAt, disabled: false }],
+    }],
+  })
+  await settle()
+  tree = draw()
+  assert.ok(hasText(tree, 'Team'))
+  assert.ok(hasText(tree, '72%'))
+
+  // Moving from the popover or a row button back onto the row body cancels the close grace timer
   // so the popover stays open without flickering or re-fetching.
   const callsBeforeMove = quotaCalls().length
   const openPopovers = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop'))
-  assert.equal(openPopovers.length, 2)
+  assert.equal(openPopovers.length, 1)
   const activeRows = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))
   openPopovers[0].props.onMouseLeave({ stopPropagation() {} })
-  activeRows[0].props.onMouseMove({ target: { closest: () => null } })
+  activeRows[1].props.onMouseMove({ target: { closest: () => null } })
   activeRows[1].props.onMouseMove({ target: { closest: sel => sel === 'button' } })
   activeRows[1].props.onMouseMove({ target: { closest: () => null } })
-  await settle(210)
+  await settle(320)
   tree = draw()
-  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 2)
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 1)
   assert.equal(quotaCalls().length, callsBeforeMove)
 
-  // Leaving the rows closes the floating popovers cleanly.
+  // Leaving the row closes the floating popover cleanly after the leave grace delay.
   const openHoverRows = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))
-  openHoverRows[0].props.onMouseLeave()
   openHoverRows[1].props.onMouseLeave()
-  await settle(210)
+  await settle(320)
   tree = draw()
   assert.equal(findAll(tree, node => node.props.role === 'progressbar').length, 0)
 })

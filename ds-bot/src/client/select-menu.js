@@ -4,6 +4,7 @@ import { CheckIcon, ChevronDownIcon } from './icons.js'
 import { useLinger, useViewport, viewBottom } from './motion.js'
 import { registerPopupOwner } from './popup-ownership.js'
 import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
+import { useScrollFade } from './ui/popover.js'
 
 const MENU_EXIT_MS = 120
 const TYPEAHEAD_RESET_MS = 500
@@ -221,6 +222,7 @@ export function SelectMenu({
   const [place, setPlace] = useState(null)
   const [shownPlace, leaving] = useLinger(place, MENU_EXIT_MS)
   const isOpen = place !== null
+  useScrollFade(list, { axis: 'y', active: isOpen })
   const tick = useViewport(isOpen)
   const [resizeTick, setResizeTick] = useState(0)
 

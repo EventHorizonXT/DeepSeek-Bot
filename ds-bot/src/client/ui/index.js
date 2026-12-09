@@ -12,14 +12,48 @@ import { CARD_CSS } from './card.js'
 import { CONTROLS_CSS } from './controls.js'
 import { DIALOG_CSS } from './dialog.js'
 import { ISLAND_CSS } from './island.js'
+import { POPOVER_CSS } from './popover.js'
 import { SLIDER_CSS } from './slider.js'
 
 export { DynamicIsland, IslandNotice, IslandPager, IslandPanel, IslandPod, ISLAND_CSS } from './island.js'
 export { CardDock, CardShell, ViewCard, CARD_CSS } from './card.js'
 export { Slider, SLIDER_CSS } from './slider.js'
 export { Dialog, DIALOG_CSS } from './dialog.js'
-export { Collapse, MENU_EXIT_MS, PopoverMenu, useAnchoredMenu, useInlineMenu } from './popover.js'
-export { Choice, EmptyState, InlineText, SearchInput, Segmented, SelectMenu, SettingCard, SettingRow, SettingSection, StatusAlert, Switch, SwitchRow, CONTROLS_CSS } from './controls.js'
+export {
+  Collapse,
+  HOVER_TIMING,
+  HoverTip,
+  MENU_EXIT_MS,
+  POPOVER_CSS,
+  PopoverMenu,
+  TIP_EXIT_MS,
+  createHoverGroup,
+  measureScrollFade,
+  measureTipPlace,
+  useAnchoredMenu,
+  useHoverIntent,
+  useInlineMenu,
+  useScrollFade,
+} from './popover.js'
+export {
+  ActionButton,
+  Choice,
+  EmptyState,
+  InlineText,
+  MiddleEllipsis,
+  SearchInput,
+  Segmented,
+  SelectMenu,
+  SettingCard,
+  SettingRow,
+  SettingSection,
+  StatusAlert,
+  Switch,
+  SwitchRow,
+  CONTROLS_CSS,
+  splitMiddleEllipsis,
+  useStableBusyWidth,
+} from './controls.js'
 export {
   QUICK_EDGES,
   SPRING_GLIDE,
@@ -48,4 +82,4 @@ export {
   viewBottom,
 } from '../motion.js'
 
-export const UI_CSS = ISLAND_CSS + CARD_CSS + SLIDER_CSS + DIALOG_CSS + CONTROLS_CSS
+export const UI_CSS = ISLAND_CSS + CARD_CSS + SLIDER_CSS + DIALOG_CSS + POPOVER_CSS + CONTROLS_CSS
