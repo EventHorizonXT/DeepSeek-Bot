@@ -307,9 +307,10 @@ function TriageCard({ item, bot, room, livePayload, generation, leavePhase, outc
       : h(ItemBody, { key: generation, item, bot, payload, locked, summary, roster, actions, hooks, onOutcome })))))
 }
 
-// An answered item holds its full height briefly with a clear status pill so the next
-// card never jumps right under the pointer, then collapses smoothly in one single glide.
-const SETTLE_MS = 480
+// An answered item holds its full height briefly with a clear status pill (and, on
+// ok outcomes, a single diagonal specular gleam matching connector/plugin activation)
+// so the next card never jumps under the pointer, then collapses in one smooth glide.
+const SETTLE_MS = 580
 const REDUCED_SETTLE_MS = 320
 const EXIT_MS = SPRING_TRAIL.duration
 const EXIT_BUFFER_MS = 48
@@ -774,7 +775,8 @@ export const INBOX_CSS = `
 .bt-ib-badge{position:absolute;top:-1px;right:-2px;min-width:15px;height:15px;padding:0 4px;box-sizing:border-box;border-radius:999px;corner-shape:round;background:var(--bt-accent);color:var(--bt-accent-ink);font-size:10px;line-height:15px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;box-shadow:0 0 0 1.5px var(--bt-sidebar);pointer-events:none}
 .bt-ib-trigger[data-rail] .bt-ib-badge{top:-3px;right:-3px;min-width:16px;height:16px;line-height:16px}
 .bt-ib-pane{z-index:44}
-.bt-ib-page{flex:1;min-width:0;display:flex;flex-direction:column;--bt-flat-w:1;background:var(--bt-main);color:var(--bt-ink);font-family:var(--bt-font);animation:bt-ib-fade .14s ease-out}
+.bt-ib-page{flex:1;min-width:0;display:flex;flex-direction:column;--bt-flat-w:1;--bt-ib-settled-bg:color-mix(in srgb,var(--bt-ink) 3%,var(--bt-card));--bt-ib-gleam:linear-gradient(105deg,transparent 20%,color-mix(in srgb,var(--bt-ink) 6%,transparent) 37%,color-mix(in srgb,var(--bt-card) 58%,transparent) 46%,color-mix(in srgb,var(--bt-card) 74%,transparent) 50%,color-mix(in srgb,var(--bt-card) 58%,transparent) 54%,color-mix(in srgb,var(--bt-ink) 6%,transparent) 63%,transparent 80%);--bt-ib-rim-peak:0 2px 6px -2px rgba(0,0,0,.07),inset 0 0 0 1px color-mix(in srgb,var(--bt-ink) 18%,transparent),inset 0 1px 0 var(--bt-card);background:var(--bt-main);color:var(--bt-ink);font-family:var(--bt-font);animation:bt-ib-fade .14s ease-out}
+body[data-ds-dark-theme] .bt-ib-page{--bt-ib-settled-bg:color-mix(in srgb,var(--bt-card) 70%,var(--bt-main));--bt-ib-gleam:linear-gradient(105deg,transparent 20%,color-mix(in srgb,var(--bt-ink) 4%,transparent) 33%,color-mix(in srgb,var(--bt-ink) 18%,transparent) 45%,color-mix(in srgb,var(--bt-ink) 22%,transparent) 49%,color-mix(in srgb,var(--bt-ink) 7%,transparent) 54%,color-mix(in srgb,var(--bt-ink) 14%,transparent) 59%,color-mix(in srgb,var(--bt-ink) 3%,transparent) 69%,transparent 80%);--bt-ib-rim-peak:0 0 0 1px color-mix(in srgb,var(--bt-ink) 7%,transparent),inset 0 0 0 1px color-mix(in srgb,var(--bt-ink) 30%,transparent),inset 0 1px 0 color-mix(in srgb,var(--bt-ink) 24%,transparent),inset 0 0 14px -6px color-mix(in srgb,var(--bt-ink) 10%,transparent)}
 .bt-ib-page:focus{outline:none}
 .bt-ib-top{flex:none;padding:14px 28px 12px;border-bottom:1px solid var(--bt-line);box-sizing:border-box}
 .bt-ib-top-in{display:flex;flex-direction:column;max-width:680px;margin:0 auto}
@@ -793,7 +795,7 @@ export const INBOX_CSS = `
 .bt-ib-pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border:0;border-radius:999px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
 .bt-ib-pill:hover{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-ib-pill[aria-pressed=true]{background:var(--bt-active);color:var(--bt-ink)}
-.bt-ib-pill:focus-visible,.bt-ib-reply-row:focus-visible,.bt-ib-link:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.bt-ib-pill:focus-visible,.bt-ib-link:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
 .bt-ib-scroll{flex:1;min-height:0;overflow-y:auto;overflow-anchor:none;padding:22px 28px 44px;display:flex;flex-direction:column;box-sizing:border-box}
 .bt-ib-stage{width:100%;max-width:680px;margin:0 auto;box-sizing:border-box;animation:bt-ib-fade .16s ease-out backwards}
 .bt-ib-sections{display:flex;flex-direction:column;margin-bottom:-28px}
@@ -842,12 +844,15 @@ body[data-ds-dark-theme] .bt-ib-ok:not([data-tone=reject]) svg{color:var(--bt-gr
 .bt-ib-detail[data-locked]{pointer-events:none;user-select:none}
 .bt-ib-detail[data-scrubbed]{display:flex}
 .bt-ib-page .bt-ib-detail .bt-q-inline{margin:0;max-width:none;width:100%;order:0}
-.bt-ib-page .bt-ib-detail .bt-q,.bt-ib-page .bt-ib-detail .bt-q-inline .bt-q{margin:0;max-width:none;width:100%;order:0;animation:none;transition:box-shadow .2s ease,background-color .2s ease}
+.bt-ib-page .bt-ib-detail .bt-q,.bt-ib-page .bt-ib-detail .bt-q-inline .bt-q{position:relative;margin:0;max-width:none;width:100%;order:0;animation:none;transition:box-shadow .2s ease,background-color .2s ease}
 .bt-ib-page .bt-ib-row:hover:not([data-settled])>.bt-ib-detail .bt-q{--bt-q-edge:color-mix(in srgb,var(--bt-ink) 16%,transparent)}
 body[data-ds-dark-theme] .bt-ib-page .bt-ib-row:hover:not([data-settled])>.bt-ib-detail .bt-q{--bt-q-edge:color-mix(in srgb,var(--bt-ink) 22%,transparent)}
-.bt-ib-page .bt-ib-row[data-settled]>.bt-ib-detail .bt-q{background:color-mix(in srgb,var(--bt-card) 70%,var(--bt-main));box-shadow:inset 0 0 0 1px var(--bt-line)}
+.bt-ib-page .bt-ib-row[data-settled]>.bt-ib-detail .bt-q{background:var(--bt-ib-settled-bg);box-shadow:inset 0 0 0 1px var(--bt-line)}
+.bt-ib-page .bt-ib-row[data-settled][data-tone=ok]>.bt-ib-detail .bt-q{overflow:hidden;isolation:isolate;animation:bt-ib-gleam-rim .54s ease-out both}
+.bt-ib-page .bt-ib-row[data-settled][data-tone=ok]>.bt-ib-detail .bt-q::after{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;border-radius:inherit;opacity:0;background:var(--bt-ib-gleam);animation:bt-ib-gleam .54s ease-out both}
 .bt-ib-page .bt-ib-detail .bt-q>*{transition:opacity .2s ease}
 .bt-ib-page .bt-ib-row[data-settled]>.bt-ib-detail .bt-q>*{opacity:.42}
+.bt-ib-page .bt-ib-row[data-settled][data-tone=ok]>.bt-ib-detail .bt-q>*{opacity:.5;transition:opacity .26s ease-out .18s}
 .bt-ib-page .bt-ib-detail .bt-q-submit,.bt-ib-page .bt-ib-detail .dv-q-submit{animation:none}
 .bt-ib-scrub-card{min-height:inherit;justify-content:center}
 .bt-ib-scrub-card .bt-q-title{color:var(--bt-ink-2)}
@@ -874,5 +879,7 @@ body[data-ds-dark-theme] .bt-ib-page .bt-ib-row:hover:not([data-settled])>.bt-ib
 @keyframes bt-ib-fade{from{opacity:0}}
 @keyframes bt-ib-enter{from{translate:0 8px}}
 @keyframes bt-ib-ok-shift{from{translate:4px 0}}
-@media (prefers-reduced-motion:reduce){.bt-ib-page,.bt-ib-stage,.bt-ib-slot[data-entering],.bt-ib-ok,.bt-ib-ok svg,.bt-ib-empty[data-soft]{animation:none}.bt-ib-pills-slot,.bt-ib-pill,.bt-ib-sec-slot,.bt-ib-sec-head-slot,.bt-ib-list,.bt-ib-slot,.bt-ib-row,.bt-ib-who,.bt-ib-page .bt-ib-detail .bt-q,.bt-ib-page .bt-ib-detail .bt-q>*,.bt-ib-btn,.bt-ib-row.bt-ib-reply-row,.bt-ib-link,.bt-ib-go{transition:none}}
+@keyframes bt-ib-gleam{0%{translate:-85% 0;opacity:0}8%{opacity:1}86%{opacity:1}100%{translate:85% 0;opacity:0}}
+@keyframes bt-ib-gleam-rim{0%{box-shadow:0 1px 3px rgba(0,0,0,.04),inset 0 0 0 1px var(--bt-q-edge)}28%{box-shadow:var(--bt-ib-rim-peak)}100%{box-shadow:inset 0 0 0 1px var(--bt-line)}}
+@media (prefers-reduced-motion:reduce){.bt-ib-page,.bt-ib-stage,.bt-ib-slot[data-entering],.bt-ib-ok,.bt-ib-ok svg,.bt-ib-empty[data-soft],.bt-ib-page .bt-ib-row[data-settled][data-tone=ok]>.bt-ib-detail .bt-q{animation:none}.bt-ib-page .bt-ib-row[data-settled][data-tone=ok]>.bt-ib-detail .bt-q::after{animation:none;display:none}.bt-ib-pills-slot,.bt-ib-pill,.bt-ib-sec-slot,.bt-ib-sec-head-slot,.bt-ib-list,.bt-ib-slot,.bt-ib-row,.bt-ib-who,.bt-ib-page .bt-ib-detail .bt-q,.bt-ib-page .bt-ib-detail .bt-q-inline .bt-q,.bt-ib-page .bt-ib-detail .bt-q>*,.bt-ib-page .bt-ib-row[data-settled][data-tone=ok]>.bt-ib-detail .bt-q>*,.bt-ib-btn,.bt-ib-row.bt-ib-reply-row,.bt-ib-link,.bt-ib-go{transition:none}}
 `
