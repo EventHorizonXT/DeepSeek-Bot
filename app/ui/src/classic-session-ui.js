@@ -1,9 +1,15 @@
-import { createElement as h, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createElement as h, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import { call } from '../../../ds-bot/src/client/api.js'
-import { t } from '../../../ds-bot/src/client/i18n.js'
+import { localeKey, t } from '../../../ds-bot/src/client/i18n.js'
 import { GaugeIcon, LayersIcon } from '../../../ds-bot/src/client/icons.js'
-import { SelectMenu } from '../../../ds-bot/src/client/ui/controls.js'
+import { ESCAPE_PRIORITY, useEscape } from '../../../ds-bot/src/client/overlay-hooks.js'
+import { SelectMenu } from '../../../ds-bot/src/client/select-menu.js'
 import { canViewSubagent, subagentPath } from './classic-session-data.js'
+
+const EMPTY_ROWS = []
+const STAT_POP_MARGIN = 12
+const STAT_POP_GAP = 8
 
 export function useClassicTab() {
   const id = useId()
@@ -42,7 +48,8 @@ export function ClassicSessionBar({ sessionId, data, tabs, viewedId, onSelect })
     return () => request.abort()
   }, [sessionId, cursor, refresh])
 
-  const rows = catalog?.rows ?? []
+  const lang = localeKey()
+  const rows = catalog?.rows ?? EMPTY_ROWS
   const selected = viewedId && rows.some(row => row.id === viewedId) ? viewedId : viewedId ? '#current' : ''
   const showSubagents = rows.length > 0 || Boolean(viewedId)
   const options = [['conversation', t('Conversation')], ['trace', t('Prompt trace')]]
@@ -73,7 +80,7 @@ export function ClassicSessionBar({ sessionId, data, tabs, viewedId, onSelect })
       })
     }
     return list
-  }, [rows, selected])
+  }, [rows, selected, lang])
 
   const triggerRefresh = () => setRefresh(value => value + 1)
 
@@ -93,8 +100,12 @@ export function ClassicSessionBar({ sessionId, data, tabs, viewedId, onSelect })
         }, label))),
       showSubagents ? h('div', {
         className: 'dsb-classic-subagents',
-        onFocus: triggerRefresh,
         onPointerDown: triggerRefresh,
+        onKeyDown: (event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
+            triggerRefresh()
+          }
+        },
       },
       h(SelectMenu, {
         value: selected,
@@ -142,21 +153,27 @@ export function ClassicPromptTrace({ sessionId, data, active, panelProps }) {
     return () => request.abort()
   }, [active, sessionId, choice, beforeSeq, liveCursor, refresh])
 
+  const lang = localeKey()
   const pageTo = seq => { setChoice(null); setBeforeSeq(seq) }
   const page = trace?.beforeSeq === beforeSeq ? trace?.value : null
-  const { steps = [], nextBeforeSeq, selected, prompt } = page ?? {}
+  const { steps = EMPTY_ROWS, nextBeforeSeq, selected, prompt } = page ?? {}
   const matchesSelection = page && (choice
     ? selected && stepKey(selected) === stepKey(choice)
     : trace?.choice === null)
   const loading = pending || !matchesSelection
   const pickedStep = choice ?? (beforeSeq === undefined ? null : selected)
-  const stepOptions = [...steps].reverse()
-  if (pickedStep && !steps.some(step => stepKey(step) === stepKey(pickedStep))) stepOptions.push(pickedStep)
-  const labelOf = step => t('Turn {turn} · Step {step}', { turn: step.turn, step: step.step })
-  const menuOptions = useMemo(() => [
-    { value: '', label: selected && !pickedStep && matchesSelection ? labelOf(selected) : t('Latest step') },
-    ...stepOptions.map(step => ({ value: stepKey(step), label: labelOf(step) })),
-  ], [selected, pickedStep, matchesSelection, stepOptions])
+  const stepOptions = useMemo(() => {
+    const list = [...steps].reverse()
+    if (pickedStep && !steps.some(step => stepKey(step) === stepKey(pickedStep))) list.push(pickedStep)
+    return list
+  }, [steps, pickedStep])
+  const menuOptions = useMemo(() => {
+    const labelOf = step => t('Turn {turn} · Step {step}', { turn: step.turn, step: step.step })
+    return [
+      { value: '', label: selected && !pickedStep && matchesSelection ? labelOf(selected) : t('Latest step') },
+      ...stepOptions.map(step => ({ value: stepKey(step), label: labelOf(step) })),
+    ]
+  }, [selected, pickedStep, matchesSelection, stepOptions, lang])
 
   return h('section', { ...panelProps, hidden: !active, tabIndex: 0, className: 'dsb-classic-trace' },
     h('div', { className: 'dsb-classic-trace-inner' },
@@ -216,9 +233,10 @@ function formatCompactTokens(value) {
 
 function formatCompactDuration(ms) {
   if (!Number.isFinite(ms) || ms <= 0) return ''
-  const s = ms / 1000
-  if (s < 60) return `${Math.round(s * 10) / 10}s`
-  const whole = Math.round(s)
+  if (ms < 1000) return `${Math.max(1, Math.round(ms))}ms`
+  const roundedTenths = Math.round((ms / 1000) * 10) / 10
+  if (roundedTenths < 60) return `${roundedTenths}s`
+  const whole = Math.round(ms / 1000)
   return `${Math.floor(whole / 60)}m${whole % 60}s`
 }
 
@@ -230,28 +248,31 @@ function formatCacheHitPercent(readTokens, billedInput) {
   return String(rounded >= 100 ? 99 : rounded)
 }
 
+function measureStatPopover(trigger) {
+  if (typeof window === 'undefined' || !trigger || typeof trigger.getBoundingClientRect !== 'function') {
+    return { left: STAT_POP_MARGIN, bottom: 40 }
+  }
+  const rect = trigger.getBoundingClientRect()
+  const vw = window.innerWidth || 1000
+  const vh = window.innerHeight || 800
+  const maxWidth = Math.max(180, Math.min(360, vw - STAT_POP_MARGIN * 2))
+  const width = Math.min(280, maxWidth)
+  const centered = rect.left + (rect.width - width) / 2
+  const left = Math.round(Math.max(STAT_POP_MARGIN, Math.min(centered, vw - width - STAT_POP_MARGIN)))
+  const bottom = Math.round(Math.max(STAT_POP_MARGIN, vh - rect.top + STAT_POP_GAP))
+  return { left, bottom, minWidth: Math.min(260, maxWidth), maxWidth }
+}
+
+const isNodeTarget = target => typeof Node !== 'undefined' && target instanceof Node
+
 export function ClassicStatsFooter({ data }) {
   const stats = useSyncExternalStore(data.stats.subscribe, data.stats.getSnapshot)
   const [openPill, setOpenPill] = useState(null)
+  const [popPlace, setPopPlace] = useState(null)
   const rootRef = useRef(null)
-
-  useEffect(() => {
-    if (!openPill || typeof document === 'undefined') return undefined
-    const onPointerDown = (event) => {
-      if (rootRef.current && event.target && !rootRef.current.contains(event.target)) {
-        setOpenPill(null)
-      }
-    }
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') setOpenPill(null)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [openPill])
+  const panelRef = useRef(null)
+  const activityBtnRef = useRef(null)
+  const usageBtnRef = useRef(null)
 
   const { tokenUsage, contextPressure, sessionStats } = stats?.values ?? {}
   const number = (n, digits = 0) => Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: digits }) : '—'
@@ -266,22 +287,88 @@ export function ClassicStatsFooter({ data }) {
   const hasUsage = totalTokens > 0
   const cacheHit = hasUsage ? formatCacheHitPercent(cacheRead, billedInput) : null
 
+  const turns = Number.isFinite(sessionStats?.turns) && sessionStats.turns > 0 ? Math.round(sessionStats.turns) : 0
+  const steps = Number.isFinite(sessionStats?.steps) && sessionStats.steps > 0 ? Math.round(sessionStats.steps) : 0
   const llmMs = Number.isFinite(sessionStats?.llmMs) && sessionStats.llmMs > 0 ? sessionStats.llmMs : 0
   const toolMs = Number.isFinite(sessionStats?.toolMs) && sessionStats.toolMs > 0 ? sessionStats.toolMs : 0
-  const averageTtft = sessionStats?.ttftSteps > 0 ? sessionStats.ttftMs / sessionStats.ttftSteps : null
+  const averageTtft = Number.isFinite(sessionStats?.ttftSteps) && sessionStats.ttftSteps > 0 && Number.isFinite(sessionStats?.ttftMs)
+    ? sessionStats.ttftMs / sessionStats.ttftSteps
+    : null
+  const decodeMs = Number.isFinite(sessionStats?.decodeMs) && sessionStats.decodeMs > 0 ? sessionStats.decodeMs : 0
+  const decodeTokens = Number.isFinite(sessionStats?.decodeTokens) && sessionStats.decodeTokens > 0 ? sessionStats.decodeTokens : 0
+  const speedText = decodeMs > 0 && decodeTokens > 0
+    ? t('{speed} tok/s', { speed: (decodeTokens / (decodeMs / 1000)).toFixed(1) })
+    : null
   const contextPct = Number.isFinite(contextPressure?.percent) ? `${number(contextPressure.percent)}%` : null
-  const hasActivity = llmMs > 0 || toolMs > 0 || averageTtft !== null || contextPct !== null
+  const countsLabel = steps > 0
+    ? [
+      turns > 0 ? (turns === 1 ? t('1 turn') : t('{count} turns', { count: turns })) : '',
+      steps === 1 ? t('1 step') : t('{count} steps', { count: steps }),
+    ].filter(Boolean).join(' ')
+    : ''
+  const hasActivityDetails = llmMs > 0 || toolMs > 0 || averageTtft !== null || speedText !== null || contextPct !== null
+  const hasActivity = hasActivityDetails
 
   const usageLabel = hasUsage
     ? (cacheHit !== null
       ? t('{tokens} tok · Cache hit {hit}%', { tokens: formatCompactTokens(totalTokens), hit: cacheHit })
       : `${formatCompactTokens(totalTokens)} tok`)
     : ''
-  const activityParts = []
-  if (llmMs > 0) activityParts.push(formatCompactDuration(llmMs))
-  if (toolMs > 0) activityParts.push(formatCompactDuration(toolMs))
-  if (contextPct !== null) activityParts.push(contextPct)
-  const activityLabel = activityParts.join(' · ')
+  let activityLabel = ''
+  if (countsLabel !== '') {
+    activityLabel = speedText ? `${countsLabel} · ${speedText}` : countsLabel
+  } else if (speedText) {
+    activityLabel = speedText
+  } else if (llmMs > 0 || toolMs > 0) {
+    activityLabel = [formatCompactDuration(llmMs), formatCompactDuration(toolMs)].filter(Boolean).join(' · ')
+  } else if (averageTtft !== null) {
+    activityLabel = formatCompactDuration(averageTtft)
+  } else if (contextPct !== null) {
+    activityLabel = t('Context {percent}%', { percent: number(contextPressure.percent) })
+  }
+
+  // Close open popover when switching sessions or when its underlying stat disappears.
+  useEffect(() => { setOpenPill(null) }, [data])
+  useEffect(() => {
+    if ((openPill === 'activity' && !hasActivity) || (openPill === 'usage' && !hasUsage)) {
+      setOpenPill(null)
+    }
+  }, [openPill, hasActivity, hasUsage])
+
+  const activeButton = openPill === 'activity' ? activityBtnRef.current : (openPill === 'usage' ? usageBtnRef.current : null)
+
+  useLayoutEffect(() => {
+    if (!openPill) { setPopPlace(null); return undefined }
+    const update = () => {
+      const btn = openPill === 'activity' ? activityBtnRef.current : usageBtnRef.current
+      setPopPlace(measureStatPopover(btn))
+    }
+    update()
+    if (typeof window === 'undefined') return undefined
+    window.addEventListener('resize', update)
+    return () => { window.removeEventListener('resize', update) }
+  }, [openPill, activityLabel, usageLabel])
+
+  useEscape(() => {
+    const btn = activeButton
+    setOpenPill(null)
+    btn?.focus?.({ preventScroll: true })
+  }, openPill !== null, { priority: ESCAPE_PRIORITY.MENU })
+
+  useEffect(() => {
+    if (!openPill || typeof document === 'undefined') return undefined
+    const isInside = (target) => isNodeTarget(target)
+      && (Boolean(rootRef.current?.contains(target)) || Boolean(panelRef.current?.contains(target)))
+    const onOutside = (event) => {
+      if (!isInside(event.target)) setOpenPill(null)
+    }
+    document.addEventListener('pointerdown', onOutside)
+    document.addEventListener('click', onOutside, true)
+    return () => {
+      document.removeEventListener('pointerdown', onOutside)
+      document.removeEventListener('click', onOutside, true)
+    }
+  }, [openPill])
 
   const usageRows = hasUsage ? [
     ...(cacheHit !== null ? [[t('Cache hit'), `${cacheHit}%`]] : []),
@@ -299,39 +386,42 @@ export function ClassicStatsFooter({ data }) {
   ] : []
 
   const toggle = key => setOpenPill(prev => (prev === key ? null : key))
+  const portalTarget = typeof document === 'undefined' ? null : document.body
+  const renderPopover = (key, icon, title, titleValue, rows) => {
+    if (openPill !== key || !portalTarget) return null
+    return createPortal(h('div', {
+      ref: panelRef,
+      className: 'dsb-classic-stat-pop',
+      role: 'region',
+      'aria-label': title,
+      style: popPlace ?? undefined,
+    },
+    h('div', { className: 'dsb-classic-stat-head' },
+      h('span', { className: 'dsb-classic-stat-title' }, icon, title),
+      titleValue ? h('span', { className: 'dsb-classic-stat-total' }, titleValue) : null),
+    h('dl', { className: 'dsb-classic-stat-dl' },
+      rows.map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value))))), portalTarget)
+  }
 
   return h('footer', { ref: rootRef, className: 'dsb-classic-stats', 'aria-label': t('Session statistics') },
     hasActivity ? h('span', { className: 'dsb-classic-stat-anchor', 'data-classic-stat': 'activity' },
       h('button', {
+        ref: activityBtnRef,
         type: 'button',
         className: 'dsb-classic-stat-pill',
         'aria-expanded': openPill === 'activity',
+        'aria-label': activityLabel,
         onClick: () => toggle('activity'),
       }, h(GaugeIcon), h('span', { className: 'dsb-classic-stat-label' }, activityLabel)),
-      openPill === 'activity' ? h('div', {
-        className: 'dsb-classic-stat-pop',
-        role: 'region',
-        'aria-label': t('Session statistics'),
-      },
-      h('div', { className: 'dsb-classic-stat-head' },
-        h('span', { className: 'dsb-classic-stat-title' }, h(GaugeIcon), t('Session statistics'))),
-      h('dl', { className: 'dsb-classic-stat-dl' },
-        activityRows.map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value))))) : null) : null,
+      renderPopover('activity', h(GaugeIcon), t('Session statistics'), countsLabel, activityRows)) : null,
     hasUsage ? h('span', { className: 'dsb-classic-stat-anchor', 'data-classic-stat': 'usage' },
       h('button', {
+        ref: usageBtnRef,
         type: 'button',
         className: 'dsb-classic-stat-pill',
         'aria-expanded': openPill === 'usage',
+        'aria-label': usageLabel,
         onClick: () => toggle('usage'),
       }, h(LayersIcon), h('span', { className: 'dsb-classic-stat-label' }, usageLabel)),
-      openPill === 'usage' ? h('div', {
-        className: 'dsb-classic-stat-pop',
-        role: 'region',
-        'aria-label': t('Usage'),
-      },
-      h('div', { className: 'dsb-classic-stat-head' },
-        h('span', { className: 'dsb-classic-stat-title' }, h(LayersIcon), t('Usage')),
-        h('span', { className: 'dsb-classic-stat-total' }, number(totalTokens))),
-      h('dl', { className: 'dsb-classic-stat-dl' },
-        usageRows.map(([label, value]) => h('div', { key: label }, h('dt', null, label), h('dd', null, value))))) : null) : null)
+      renderPopover('usage', h(LayersIcon), t('Usage'), number(totalTokens), usageRows)) : null)
 }

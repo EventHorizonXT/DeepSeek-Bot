@@ -1727,12 +1727,12 @@ export const TurnProcessBar = memo(function TurnProcessBar({ group, children }) 
   const [override, setOverride] = useState(null)
   const open = override !== null ? override : autoOpen
   const toggle = () => setOverride(prev => !(prev !== null ? prev : autoOpen))
-  const duration = !group.running && !group.errored && Number.isFinite(group.durationMs) && group.durationMs >= 1000
-    ? elapsedLabel(group.durationMs)
+  const duration = !group.running && !group.errored && Number.isFinite(group.durationMs) && group.durationMs > 0
+    ? elapsedLabel(Math.max(1000, group.durationMs))
     : ''
   const primaryLabel = group.running
     ? t('Working…')
-    : (group.errored ? t('Stopped') : t('Completed'))
+    : (group.stopped ? t('Stopped') : (group.failed || group.errored ? t('Failed') : t('Completed')))
 
   return h('div', {
     className: 'dsb-turn-proc',
@@ -1937,6 +1937,7 @@ function renderClassicGroupedRows(props) {
   return segments.flatMap((seg) => {
     if (seg.kind === 'turn-process') {
       const inner = renderTranscriptRows({ ...props, rows: seg.rows, inProcess: true })
+      if (inner.length === 0) return []
       return [h(TurnProcessBar, { key: seg.key, group: seg }, inner)]
     }
     return renderTranscriptRows({ ...props, rows: [seg.row] })
@@ -1950,9 +1951,9 @@ function splitClassicTrailingOpenTurn(committed, live) {
   let splitAt = committed.length
   for (let i = committed.length - 1; i >= 0; i -= 1) {
     const row = committed[i]
-    if (row?.turn === liveTurn && row.kind !== 'user') splitAt = i
+    if (row?.turn === liveTurn) splitAt = i
     else if (Number.isInteger(row?.turn) && row.turn !== liveTurn) break
-    else if (row?.kind === 'user' || row?.kind === 'turn-tail') break
+    else if (row?.kind === 'turn-tail') break
   }
   if (splitAt === committed.length) return { settled: committed, trailing: [] }
   return { settled: committed.slice(0, splitAt), trailing: committed.slice(splitAt) }

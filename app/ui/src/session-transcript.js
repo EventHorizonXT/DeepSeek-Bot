@@ -1404,6 +1404,8 @@ export function groupClassicTurnRows(rows) {
         turn: row.turn,
         tail: null,
         hasError: false,
+        failed: false,
+        stopped: false,
         firstProcessEvidenceIdx: -1,
         openingInputIdx: -1,
         hasInterleavedInput: false,
@@ -1419,7 +1421,8 @@ export function groupClassicTurnRows(rows) {
     if (Number.isFinite(row.time) && row.time > info.maxTime) info.maxTime = row.time
     if (row.kind === 'turn-tail') {
       info.tail = row
-      if (row.turnInfo?.failed === true || row.turnInfo?.aborted === true) info.hasError = true
+      if (row.turnInfo?.failed === true) { info.hasError = true; info.failed = true }
+      if (row.turnInfo?.aborted === true) { info.hasError = true; info.stopped = true }
       if (Number.isFinite(row.turnInfo?.start?.time) && row.turnInfo.start.time < info.minTime) {
         info.minTime = row.turnInfo.start.time
       }
@@ -1428,13 +1431,14 @@ export function groupClassicTurnRows(rows) {
       }
     } else if (row.kind === 'turn-error') {
       info.hasError = true
+      info.failed = true
     } else if (row.kind === 'user' || row.kind === 'turn-trigger') {
       if (info.firstProcessEvidenceIdx === -1) info.openingInputIdx = i
       else info.hasInterleavedInput = true
     } else if (row.kind === 'tool') {
       if (info.firstProcessEvidenceIdx === -1) info.firstProcessEvidenceIdx = i
       info.lastToolIdx = i
-      if (row.block?.error?.code === 'interrupted') info.hasError = true
+      if (row.block?.error?.code === 'interrupted') { info.hasError = true; info.stopped = true }
     } else if (row.kind === 'assistant') {
       if (info.firstProcessEvidenceIdx === -1) info.firstProcessEvidenceIdx = i
       if (isClosingAnswerRow(row)) info.closingAnswerIdx = i
@@ -1492,6 +1496,8 @@ export function groupClassicTurnRows(rows) {
       rows: groupRows,
       running,
       errored,
+      failed: info.failed,
+      stopped: info.stopped,
       toolCount,
       stepCount: nonContextCount,
       contextCount,

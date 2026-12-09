@@ -1656,6 +1656,13 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     const emptyStats = all(tree, n => n.type === 'footer' && n.props.className === 'dsb-classic-stats')[0]
     assert.equal(all(emptyStats, n => n.props?.['data-classic-stat'] !== undefined).length, 0, 'empty stats dock renders no pills')
 
+    // Malformed ttftSteps without finite ttftMs must never produce a NaN or blank-label activity pill.
+    sse.get('agent-s1').push('classic-stats', { kind: 'snapshot', sessionId: 'agent-s1', asOfSeq: 3,
+      values: { sessionStats: { turns: 0, steps: 0, llmMs: 0, toolMs: 0, ttftSteps: 2 } } })
+    await tick()
+    tree = view.render()
+    assert.equal(all(tree, n => n.props?.['data-classic-stat'] !== undefined).length, 0, 'non-finite ttftMs yields no empty pill')
+
     sse.get('agent-s1').push('classic-stats', { kind: 'snapshot', sessionId: 'agent-s1', asOfSeq: 4,
       values: { tokenUsage: { outputTokens: 12 }, contextPressure: { percent: 32 } } })
     sse.get('agent-s1').push('classic-stats', { kind: 'delta', sessionId: 'agent-s1', asOfSeq: 5,
@@ -1675,6 +1682,12 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     all(statPill('activity'), n => n.type === 'button')[0].props.onClick()
     tree = view.render()
     assert.ok(all(stats(), n => n.type === 'dd').some(n => n.props.children[0] === '32%'))
+    // Session stats with turns/steps/speed use official DSH activity format without duplicating context% in the pill label.
+    sse.get('agent-s1').push('classic-stats', { kind: 'delta', sessionId: 'agent-s1', asOfSeq: 6,
+      values: { sessionStats: { turns: 1, steps: 3, llmMs: 21800, toolMs: 5500, decodeMs: 2000, decodeTokens: 100 } } })
+    await tick()
+    tree = view.render()
+    assert.equal(all(statPill('activity'), n => n.props?.className === 'dsb-classic-stat-label')[0].props.children[0], '1 turn 3 steps · 50.0 tok/s')
     all(statPill('activity'), n => n.type === 'button')[0].props.onClick()
     tree = view.render()
     assert.equal(all(stats(), n => n.type === 'dd').length, 0, 'clicking the active pill closes the popover')

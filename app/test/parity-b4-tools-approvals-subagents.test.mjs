@@ -766,6 +766,78 @@ test('Classic TurnProcessBar aligns with official DSH: folds context + steps on 
   assert.equal(runProc.props['data-open'], '', 'running turn process bar defaults to open')
   assert.match(h.textOf(runProc), /Working…/)
   runInst.unmount()
+
+  // 4. Failed vs Stopped turns distinguish labels, default open, and omit elapsed duration;
+  // post-answer context rows remain outside TurnProcessBar.
+  const failedAndStoppedLog = applyFrame(emptyLog(), {
+    type: 'snapshot',
+    header: { id: 'c1', cwd: '/repo' },
+    cursor: 20,
+    hasMore: false,
+    records: [
+      { type: 'event', event: { type: 'turn/start', seq: 1, time: T0, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'tool/call', seq: 2, time: T0 + 100, data: { turn: 1, step: 1, callId: 'tf', name: 'bash', arguments: '{"command":"false"}' } } },
+      { type: 'event', event: { type: 'tool/result', seq: 3, time: T0 + 2100, data: { turn: 1, step: 1, message: { toolCallId: 'tf', isError: true, content: [{ type: 'text', text: 'boom' }] } } } },
+      { type: 'event', event: { type: 'turn/end', seq: 4, time: T0 + 2200, data: { turn: 1, reason: { kind: 'error', error: { message: 'boom' } } } } },
+      { type: 'event', event: { type: 'turn/start', seq: 5, time: T0 + 3000, data: { turn: 2 } } },
+      { type: 'event', event: { type: 'tool/call', seq: 6, time: T0 + 3100, data: { turn: 2, step: 1, callId: 'ts', name: 'bash', arguments: '{"command":"sleep 9"}' } } },
+      { type: 'event', event: { type: 'turn/end', seq: 7, time: T0 + 5100, data: { turn: 2, reason: { kind: 'aborted' } } } },
+      { type: 'event', event: { type: 'turn/start', seq: 8, time: T0 + 6000, data: { turn: 3 } } },
+      { type: 'event', event: { type: 'user/message', seq: 9, time: T0 + 6010, data: { turn: 3, source: { kind: 'user' }, content: [{ type: 'text', text: 'simple question' }] } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 10, time: T0 + 7000, data: { turn: 3, step: 1, message: { content: [{ type: 'text', text: 'simple answer' }] } } } },
+      { type: 'event', event: { type: 'user/message', seq: 11, time: T0 + 7010, data: { turn: 3, source: { kind: 'hook', hook: 'post-note' }, content: [{ type: 'text', text: 'trailing note' }] } } },
+      { type: 'event', event: { type: 'turn/end', seq: 12, time: T0 + 7020, data: { turn: 3, reason: { kind: 'completed' } } } },
+    ],
+  }).log
+  const fsInst = h.mount(SessionTranscript, { log: failedAndStoppedLog, sessionId: 'c1', roster, actions: {}, classic: true })
+  const fsTree = fsInst.render()
+  const failProc = h.all(fsTree, n => n.props?.['data-turn-process'] === '1')[0]
+  const stopProc = h.all(fsTree, n => n.props?.['data-turn-process'] === '2')[0]
+  assert.equal(failProc.props['data-open'], '', 'failed turn defaults open')
+  assert.equal(h.textOf(h.all(failProc, n => n.props?.className === 'dsb-turn-proc-head')[0]).trim(), 'Failed')
+  assert.equal(stopProc.props['data-open'], '', 'stopped turn defaults open')
+  assert.equal(h.textOf(h.all(stopProc, n => n.props?.className === 'dsb-turn-proc-head')[0]).trim(), 'Stopped')
+  assert.equal(h.all(fsTree, n => n.props?.['data-turn-process'] === '3').length, 0, '0-tool turn with only post-answer context renders no TurnProcessBar')
+  assert.equal(h.all(fsTree, n => n.props?.className === 'dsb-ctx-row').length, 1, 'post-answer context remains visible outside TurnProcessBar')
+  fsInst.unmount()
+
+  // 5. Mid-turn steering stays unwrapped both while streaming (activeAttempt) and after settlement.
+  const steeredBase = applyFrame(emptyLog(), {
+    type: 'snapshot',
+    header: { id: 'c1', cwd: '/repo' },
+    cursor: 8,
+    hasMore: false,
+    activeAttempt: { turn: 1, step: 2, text: 'Continuing after steer...' },
+    records: [
+      { type: 'event', event: { type: 'turn/start', seq: 1, time: T0, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'user/message', seq: 2, time: T0 + 10, data: { turn: 1, source: { kind: 'user' }, content: [{ type: 'text', text: 'start' }] } } },
+      { type: 'event', event: { type: 'tool/call', seq: 3, time: T0 + 100, data: { turn: 1, step: 1, callId: 't1', name: 'bash', arguments: '{"command":"ls"}' } } },
+      { type: 'event', event: { type: 'tool/result', seq: 4, time: T0 + 500, data: { turn: 1, step: 1, message: { toolCallId: 't1', isError: false, content: [{ type: 'text', text: 'ok' }] } } } },
+      { type: 'event', event: { type: 'user/message', seq: 5, time: T0 + 600, data: { turn: 1, source: { kind: 'user' }, content: [{ type: 'text', text: 'actually check git status too' }] } } },
+      { type: 'event', event: { type: 'tool/call', seq: 6, time: T0 + 700, data: { turn: 1, step: 2, callId: 't2', name: 'bash', arguments: '{"command":"git status"}' } } },
+      { type: 'event', event: { type: 'tool/result', seq: 7, time: T0 + 900, data: { turn: 1, step: 2, message: { toolCallId: 't2', isError: false, content: [{ type: 'text', text: 'clean' }] } } } },
+    ],
+  }).log
+  const steerInst = h.mount(SessionTranscript, { log: steeredBase, sessionId: 'c1', roster, actions: {}, classic: true })
+  assert.equal(h.all(steerInst.render(), n => n.props?.['data-turn-process'] === '1').length, 0, 'mid-turn steering stays unwrapped even while streaming')
+  steerInst.unmount()
+
+  // 6. Reasoning-only intermediate step with showThinking off does not render an empty TurnProcessBar.
+  const reasoningOnlyLog = applyFrame(emptyLog(), {
+    type: 'snapshot',
+    header: { id: 'c1', cwd: '/repo' },
+    cursor: 5,
+    hasMore: false,
+    records: [
+      { type: 'event', event: { type: 'turn/start', seq: 1, time: T0, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 2, time: T0 + 200, data: { turn: 1, step: 1, message: { content: [{ type: 'thinking', thinking: 'hmm' }] } } } },
+      { type: 'event', event: { type: 'assistant/message', seq: 3, time: T0 + 1500, data: { turn: 1, step: 2, message: { content: [{ type: 'text', text: 'Done.' }] } } } },
+      { type: 'event', event: { type: 'turn/end', seq: 4, time: T0 + 1600, data: { turn: 1, reason: { kind: 'completed' } } } },
+    ],
+  }).log
+  const noThinkInst = h.mount(SessionTranscript, { log: reasoningOnlyLog, sessionId: 'c1', roster: { ...roster, prefs: { showThinking: false } }, actions: {}, classic: true })
+  assert.equal(h.all(noThinkInst.render(), n => n.props?.['data-turn-process'] === '1').length, 0, 'empty process bar is suppressed when hidden thinking leaves zero visible steps')
+  noThinkInst.unmount()
 })
 
 test('BackgroundJobPanel renders ANSI color spans cleanly and ClassicHeader exposes Subagent Catalog + Jobs popovers', async () => {
