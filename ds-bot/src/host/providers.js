@@ -5,6 +5,7 @@
 
 import { serviceOf } from './services.js'
 import { CHATGPT_PROVIDER } from './chatgpt.js'
+import { XAI_PLAN_PROVIDER, fallbackXaiReasoningEfforts } from './xai-plan.js'
 import { PROTOCOLS, protocolsOf, reasoningLevelsOf, retryShapeOf, schemaDefault } from './provider-schema.js'
 export { PROTOCOLS } from './provider-schema.js'
 const PI_AI = 'llm-pi-ai'
@@ -460,13 +461,13 @@ export function install(rt) {
       }).filter(Boolean)
       providers.push({
         id: entry.provider,
-        ...(entry.provider === CHATGPT_PROVIDER ? { auth: 'chatgpt' } : {}),
+        ...(entry.provider === CHATGPT_PROVIDER ? { auth: 'chatgpt' } : entry.provider === XAI_PLAN_PROVIDER ? { auth: 'xai-plan' } : {}),
         name: entry.displayName,
         models,
         declaredModels: declared,
         refreshable,
-        key: ref === undefined ? null : { configured: info?.configured === true, writable: entry.provider !== CHATGPT_PROVIDER && info?.writable !== false },
-        removable: entry.provider !== CHATGPT_PROVIDER && entry.settingsNs === PI_AI && profileOf(entry, map, 'user') !== undefined && profileOf(entry, map, 'base') === undefined,
+        key: ref === undefined ? null : { configured: info?.configured === true, writable: entry.provider !== CHATGPT_PROVIDER && entry.provider !== XAI_PLAN_PROVIDER && info?.writable !== false },
+        removable: entry.provider !== CHATGPT_PROVIDER && entry.provider !== XAI_PLAN_PROVIDER && entry.settingsNs === PI_AI && profileOf(entry, map, 'user') !== undefined && profileOf(entry, map, 'base') === undefined,
         custom: entry.declared === true,
         editable: fieldsOf(entry).length > 0,
         ...(entry.error ? { error: entry.error } : {}),
@@ -479,6 +480,7 @@ export function install(rt) {
 
   async function writableRef(provider) {
     if (provider === CHATGPT_PROVIDER) throw invalid('Use ChatGPT sign-in and sign-out to manage this connection, not an API key.')
+    if (provider === XAI_PLAN_PROVIDER) throw invalid('Use xAI plan sign-in and sign-out to manage this connection, not an API key.')
     const ref = keyRefs().get(provider)
     if (ref === undefined) throw invalid(`${provider} takes no API key here`)
     if ((await usable().credentials.describe(ref)).writable === false) throw invalid(`The API key for ${provider} is set outside DS Bot and cannot be changed here`)
@@ -488,6 +490,7 @@ export function install(rt) {
   // A key is only ever written; nothing here reads one back.
   async function setProviderKey(provider, value) {
     if (provider === CHATGPT_PROVIDER) throw invalid('Use ChatGPT sign-in and sign-out to manage this connection, not an API key.')
+    if (provider === XAI_PLAN_PROVIDER) throw invalid('Use xAI plan sign-in and sign-out to manage this connection, not an API key.')
     const key = checkKey(value)
     await usable().credentials.set(await writableRef(provider), key)
     rt.dropCatalog()
@@ -506,6 +509,7 @@ export function install(rt) {
     const { settings, credentials } = usable()
     const provider = String(body.provider ?? '').trim()
     if (provider === CHATGPT_PROVIDER) throw invalid('Use ChatGPT sign-in to add this connection.')
+    if (provider === XAI_PLAN_PROVIDER) throw invalid('Use xAI plan sign-in to add this connection.')
     const custom = body.custom === true
     const known = custom ? await knownCatalogModels() : undefined
     const map = sections(settings)
@@ -621,8 +625,8 @@ export function install(rt) {
     const family = familyOf(entry)
     if (family === 'deepseek') return ['baseURL', 'models', 'retryPolicy']
     if (family !== 'pi-ai') return []
-    // ChatGPT's route and endpoint belong to its sign-in; only its models and retries are the user's.
-    if (entry.provider === CHATGPT_PROVIDER) return ['models', 'retryPolicy']
+    // Subscription plan routes own their endpoint and relay; only their models and retries are the user's.
+    if (entry.provider === CHATGPT_PROVIDER || entry.provider === XAI_PLAN_PROVIDER) return ['models', 'retryPolicy']
     return entry.declared === true
       ? ['displayName', 'baseURL', 'api', 'models', 'retryPolicy']
       : ['baseURL', 'models', 'modelOverrides', 'retryPolicy']
@@ -673,11 +677,13 @@ export function install(rt) {
     const fields = fieldsOf(entry)
     const catalog = (await rt.catalog({ fresh: true })).filter(model => model.provider === entry.provider)
     const isChatGPT = entry.provider === CHATGPT_PROVIDER
+    const isXaiPlan = entry.provider === XAI_PLAN_PROVIDER
+    const isPlanAuth = isChatGPT || isXaiPlan
     // The key: the reference the profile names, else the provider's own environment
     // variables. A route that authenticates only by an OAuth sign-in has no key field.
     const ref = refOf(profile)
     let key = null
-    if (!isChatGPT && ref !== undefined) {
+    if (!isPlanAuth && ref !== undefined) {
       const info = await credentials.describe(ref).catch(() => undefined)
       key = {
         ref,
@@ -686,7 +692,7 @@ export function install(rt) {
         ...(typeof info?.source === 'string' ? { source: info.source } : {}),
         ...(typeof info?.masked === 'string' && info.masked !== '' ? { masked: info.masked } : {}),
       }
-    } else if (!isChatGPT && family === 'pi-ai' && !(entry.nativeAuth?.env?.length === 0 && entry.nativeAuth?.oauth)) {
+    } else if (!isPlanAuth && family === 'pi-ai' && !(entry.nativeAuth?.env?.length === 0 && entry.nativeAuth?.oauth)) {
       // Adding keeps a key already stored under the derived reference; an existing route
       // that names no reference does not read it.
       const info = await credentials.describe(keyRefFor(entry.provider)).catch(() => undefined)
@@ -703,8 +709,8 @@ export function install(rt) {
       .map(async name => ({ name, configured: (await credentials.describe(name).catch(() => undefined))?.configured === true })))
     const declared = entry.declared === true
     const api = typeof profile?.api === 'string' ? profile.api : undefined
-    // ChatGPT's route lists its models through its own sign-in, not an endpoint.
-    const listable = family === 'pi-ai' && !isChatGPT && (declared || typeof profile?.baseURL === 'string')
+    // Subscription plan routes list their models through their own sign-in, not an endpoint.
+    const listable = family === 'pi-ai' && !isPlanAuth && (declared || typeof profile?.baseURL === 'string')
       ? LISTABLE_PROTOCOLS.has(api ?? 'openai-completions')
       : false
     // A catalog route's installed models, read from the adapter's own registry without
@@ -806,11 +812,11 @@ export function install(rt) {
       family: family ?? null,
       declared,
       ...(isNew ? { isNew: true } : {}),
-      ...(isChatGPT ? { auth: 'chatgpt' } : {}),
+      ...(isChatGPT ? { auth: 'chatgpt' } : isXaiPlan ? { auth: 'xai-plan' } : {}),
       ...(entry.error ? { error: entry.error } : {}),
       revision: section?.revision,
       writable: settings.writable !== false && fields.length > 0,
-      removable: !isNew && !isChatGPT && family === 'pi-ai' && profileOf(entry, map, 'user') !== undefined && profileOf(entry, map, 'base') === undefined,
+      removable: !isNew && !isPlanAuth && family === 'pi-ai' && profileOf(entry, map, 'user') !== undefined && profileOf(entry, map, 'base') === undefined,
       key,
       env,
       fields,
@@ -897,6 +903,14 @@ export function install(rt) {
         const saved = new Set((Array.isArray(user.models) ? user.models : []).map(model => model?.id))
         value = await chatgptEfforts(value, saved, map)
       }
+      if (field === 'models' && value !== undefined && provider === XAI_PLAN_PROVIDER) {
+        const saved = new Set((Array.isArray(user.models) ? user.models : []).map(model => model?.id))
+        value = value.map((model) => {
+          if (model.reasoningEfforts !== undefined || saved.has(model.id)) return model
+          const efforts = fallbackXaiReasoningEfforts(model.id)
+          return efforts === undefined ? model : { ...model, reasoningEfforts: efforts }
+        })
+      }
       if (value === undefined) {
         if (user[field] !== undefined) ops.push({ op: 'unset', path: sectionPath(entry, field) })
       } else if ((field === 'retryPolicy' || field === 'modelOverrides') && isRecord(user[field])) {
@@ -927,6 +941,7 @@ export function install(rt) {
     let dropRef
     if (body?.key !== undefined) {
       if (provider === CHATGPT_PROVIDER) throw invalid('Use ChatGPT sign-in and sign-out to manage this connection, not an API key.')
+      if (provider === XAI_PLAN_PROVIDER) throw invalid('Use xAI plan sign-in and sign-out to manage this connection, not an API key.')
       const named = refOf(profile)
       if (body.key === null) {
         if (named === undefined) throw invalid(`${provider} has no stored API key`)
@@ -1022,6 +1037,8 @@ export function install(rt) {
           fallbackEfforts = openaiReasoningEfforts(info)
         }
         fallbackEfforts ??= fallbackChatGPTReasoningEfforts(id)
+      } else if (provider === XAI_PLAN_PROVIDER && !incomingHasEfforts && saved?.reasoningEfforts === undefined && id) {
+        fallbackEfforts = fallbackXaiReasoningEfforts(id)
       }
       const mergedInput = { ...saved, ...incoming, ...(fallbackEfforts !== undefined ? { reasoningEfforts: fallbackEfforts } : {}) }
       const next = modelEntry(mergedInput, known)
@@ -1043,6 +1060,7 @@ export function install(rt) {
   // derives and no other provider names it.
   async function removeProvider(provider) {
     if (provider === CHATGPT_PROVIDER) throw invalid('Use ChatGPT sign-out to disconnect this connection; its model route is retained.')
+    if (provider === XAI_PLAN_PROVIDER) throw invalid('Use xAI plan sign-out to disconnect this connection; its model route is retained.')
     await repairing
     const { settings, credentials } = usable()
     const map = sections(settings)

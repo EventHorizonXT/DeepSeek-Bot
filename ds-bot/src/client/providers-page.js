@@ -13,6 +13,7 @@ import { PROVIDER_LOGO_CSS, ProviderLogo, matchProviderId } from './provider-log
 import { SelectMenu } from './select-menu.js'
 import { hostText, t } from './i18n.js'
 import { ChatGPTSettings } from './chatgpt-settings.js'
+import { XaiPlanSettings } from './xai-plan-settings.js'
 import { MODEL_EDITOR_CSS, ModelsEditor, modelRows } from './model-editor.js'
 import { RETRY_EDITOR_CSS, RetryEditor } from './retry-editor.js'
 import { lruGet, lruSet } from './lru.js'
@@ -189,8 +190,8 @@ export function ProvidersPage({ actions, roster, Section }) {
 }
 
 export function ProviderRow({ provider, roster, onOpen }) {
-  const isChatGPT = provider.auth === 'chatgpt'
-  const state = isChatGPT ? null : keyState(provider.key)
+  const isPlan = provider.auth === 'chatgpt' || provider.auth === 'xai-plan'
+  const state = isPlan ? null : keyState(provider.key)
   const count = provider.models.length
   // A provider waiting for its key serves nothing yet; its state says so.
   const hint = provider.error ?? (count > 0 ? t('{count} models', { count }) : state?.[0] === 'missing' ? '' : t('No models'))
@@ -452,11 +453,13 @@ function ProviderEditor({ kind, id, actions, roster }) {
   // ChatGPT's own sign-in reports through `apply`; the page reads the provider again.
   const apply = promise => translated(promise).then(() => { void load(false); return true }, (failure) => { setSaveError(failure.message); return false })
   const isChatGPT = detail.auth === 'chatgpt'
+  const isXaiPlan = detail.auth === 'xai-plan'
+  const isPlan = isChatGPT || isXaiPlan
   const fields = detail.fields ?? []
   const customFields = kind === 'custom'
   const showConnection = customFields || detail.key !== null || fields.includes('baseURL') || fields.includes('displayName') || fields.includes('api')
 
-  const keyField = !isChatGPT && (detail.key !== null || customFields) ? h(KeyField, {
+  const keyField = !isPlan && (detail.key !== null || customFields) ? h(KeyField, {
     key: 'key',
     info: detail.key, env: detail.env ?? [], value: draft.key, disabled: !writable && !customFields, autoFocus: kind === 'new',
     removable: kind === 'provider',
@@ -468,6 +471,8 @@ function ProviderEditor({ kind, id, actions, roster }) {
     h(Hero, { detail, draft, kind, roster }),
     (detail.id === 'openai' || isChatGPT) && actions.chatgpt && kind !== 'custom'
       ? h('section', { className: 'bt-set-section' }, h(ChatGPTSettings, { actions, apply, provider: isChatGPT ? { ...detail, models: detail.models?.served ?? [] } : undefined })) : null,
+    (detail.id === 'xai' || isXaiPlan) && actions.xaiPlan && kind !== 'custom'
+      ? h('section', { className: 'bt-set-section' }, h(XaiPlanSettings, { actions, apply, provider: isXaiPlan ? { ...detail, models: detail.models?.served ?? [] } : undefined })) : null,
     showConnection ? h('section', { className: 'bt-set-section' },
       h('h3', null, t('Connection')),
       h('div', { className: 'bt-set-card bt-pv-card bt-pv-fields' },
@@ -528,7 +533,7 @@ function Hero({ detail, draft, kind, roster }) {
   const name = kind === 'custom' ? (draft.displayName.trim() || draft.id.trim() || t('Custom API')) : detail.name
   const served = detail.models?.served ?? []
   const count = kind === 'custom' ? (draft.models ?? []).length : modelRows(detail, draft).rows.length
-  const state = detail.auth === 'chatgpt' || kind !== 'provider' ? null : keyState(detail.key)
+  const state = detail.auth === 'chatgpt' || detail.auth === 'xai-plan' || kind !== 'provider' ? null : keyState(detail.key)
   const bots = kind === 'provider' ? usersOf({ models: served }, roster) : []
   return h('div', { className: 'bt-pv-hero' },
     kind === 'custom'
