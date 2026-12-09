@@ -529,15 +529,22 @@ test('SHELL_CSS and icons enforce PopoverMenu specificity, unmasked anchor divid
   assert.match(mod.SHELL_CSS, /text-spacing-trim:trim-start/)
   assert.match(mod.SHELL_CSS, /\.bt-q-detail[^}]*:is\(pre,code,kbd,samp\),\.bt-secret-name\{text-autospace:no-autospace;text-spacing-trim:space-all\}/)
 
-  // Gated parent-hover icon micro-motions preserve color transition on icons (e.g. Settings nav gear).
+  // Peer-consistent icon micro-motions: complete .bt-tools group + standalone CTAs only, never leaking into menus/nav rails.
   assert.match(mod.SHELL_CSS, /@media \(hover:hover\) and \(prefers-reduced-motion:no-preference\)/)
-  assert.match(mod.SHELL_CSS, /body:not\(\[data-bt-effects=reduced\]\):not\(\[data-bt-effects=off\]\) :is\(\.bt-ico-send,\.bt-ico-refresh,\.bt-ico-reset,\.bt-ico-gear,\.bt-ico-reply,\.bt-ico-dl-arrow,\.bt-ico-copy-front\)\{[^}]*transition:color \.14s ease,/)
+  assert.match(mod.SHELL_CSS, /body:not\(\[data-bt-effects=reduced\]\):not\(\[data-bt-effects=off\]\) :is\(\.bt-ico-send,\.bt-ico-reset,\.bt-ico-smile,\.bt-ico-reply,\.bt-ico-dot-l,\.bt-ico-dot-r,\.bt-ico-copy-front\)\{[^}]*transition:color \.14s ease,/)
+  assert.match(mod.SHELL_CSS, /\.bt-tools \.bt-tool:not\(:disabled\):not\(\[aria-disabled=true\]\):hover \.bt-ico-smile\{/)
+  assert.match(mod.SHELL_CSS, /\.bt-tools \.bt-tool:not\(:disabled\):not\(\[aria-disabled=true\]\):hover \.bt-ico-reply\{/)
+  assert.match(mod.SHELL_CSS, /\.bt-tools \.bt-tool:not\(:disabled\):not\(\[aria-disabled=true\]\):hover \.bt-ico-dot-l\{/)
+  assert.match(mod.SHELL_CSS, /\.bt-tools \.bt-tool:not\(:disabled\):not\(\[aria-disabled=true\]\):hover \.bt-ico-dot-r\{/)
+  assert.doesNotMatch(mod.SHELL_CSS, /:is\(button,a,\[role=button\]\)[^}]*\.bt-ico-/, 'icon motion must never bind globally across arbitrary buttons/menus/nav items')
+  assert.doesNotMatch(mod.SHELL_CSS, /\.bt-ico-gear/, 'GearIcon must not spin in isolation inside menus or Settings nav')
 
   assert.equal(render(mod.ArrowUpIcon, {}).props.className, 'bt-ico-send')
-  assert.equal(render(mod.RefreshIcon, {}).props.className, 'bt-ico-refresh')
   assert.equal(render(mod.ResetIcon, {}).props.className, 'bt-ico-reset')
-  assert.equal(render(mod.GearIcon, {}).props.className, 'bt-ico-gear')
+  assert.equal(render(mod.SmileIcon, {}).props.className, 'bt-ico-smile')
   assert.equal(render(mod.ReplyIcon, {}).props.className, 'bt-ico-reply')
-  assert.equal(findAll(render(mod.DownloadIcon, {}), n => n.props?.className === 'bt-ico-dl-arrow').length, 1)
+  assert.equal(render(mod.GearIcon, {}).props.className, undefined)
+  assert.equal(findAll(render(mod.DotsIcon, {}), n => n.props?.className === 'bt-ico-dot-l').length, 1)
+  assert.equal(findAll(render(mod.DotsIcon, {}), n => n.props?.className === 'bt-ico-dot-r').length, 1)
   assert.equal(findAll(render(mod.CopyIcon, {}), n => n.props?.className === 'bt-ico-copy-front').length, 1)
 })

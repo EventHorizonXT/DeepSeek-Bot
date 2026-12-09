@@ -40866,16 +40866,16 @@ body[data-bt-effects=off] .bt-hover-tip{animation:none!important;transition:none
 :is(.bt-bubble,.bt-ububble,.bt-q-detail,.bt-q-desc,.bt-set-hint,.bt-note,.bt-empty){text-wrap:pretty;text-autospace:normal;text-spacing-trim:trim-start}
 :is(.bt-bubble,.bt-ububble,.bt-md,.bt-q-detail,.bt-q-desc,.bt-set-hint,.bt-note,.bt-empty) :is(pre,code,kbd,samp),.bt-secret-name{text-autospace:no-autospace;text-spacing-trim:space-all}
 :is(.bt-mini,.bt-q-submit,.bt-q-btn,.bt-ov-link,.bt-more){white-space:nowrap}
-/* Parent-triggered one-shot icon micro-motions on high-frequency action controls. */
+/* Peer-consistent parent-hover icon micro-motions, strictly scoped to complete cohesive toolbars and standalone triggers (never leaking into menus, nav rails, or mixed rows). */
 @media (hover:hover) and (prefers-reduced-motion:no-preference){
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(.bt-ico-send,.bt-ico-refresh,.bt-ico-reset,.bt-ico-gear,.bt-ico-reply,.bt-ico-dl-arrow,.bt-ico-copy-front){transform-box:fill-box;transform-origin:center;transition:color .14s ease,${spring(SPRING_TAP, "transform")}}
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):hover .bt-ico-send{transform:translateY(-1.5px)}
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):not([data-spinning]):hover .bt-ico-refresh{transform:rotate(45deg)}
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):not([data-spinning]):hover .bt-ico-reset{transform:rotate(-32deg)}
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):hover .bt-ico-gear{transform:rotate(28deg)}
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):hover .bt-ico-reply{transform:translateX(-1.5px)}
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):hover .bt-ico-dl-arrow{transform:translateY(1.5px)}
-  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(button,a,[role=button]):not(:disabled):not([aria-disabled=true]):hover .bt-ico-copy-front{transform:translate(.65px,-.65px)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(.bt-ico-send,.bt-ico-reset,.bt-ico-smile,.bt-ico-reply,.bt-ico-dot-l,.bt-ico-dot-r,.bt-ico-copy-front){transform-box:fill-box;transform-origin:center;transition:color .14s ease,${spring(SPRING_TAP, "transform")}}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) .bt-tools .bt-tool:not(:disabled):not([aria-disabled=true]):hover .bt-ico-smile{transform:rotate(-8deg) scale(1.06)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) .bt-tools .bt-tool:not(:disabled):not([aria-disabled=true]):hover .bt-ico-reply{transform:translateX(-1.5px)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) .bt-tools .bt-tool:not(:disabled):not([aria-disabled=true]):hover .bt-ico-dot-l{transform:translateX(-.9px)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) .bt-tools .bt-tool:not(:disabled):not([aria-disabled=true]):hover .bt-ico-dot-r{transform:translateX(.9px)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(.bt-tools .bt-tool,.bt-fail-copy,.bt-sapp-end):not(:disabled):not([aria-disabled=true]):hover .bt-ico-copy-front{transform:translate(.65px,-.65px)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(.dsb-send,.bt-nc-send,.bt-side-send,.bt-mem-send,.bt-btask-send):not(:disabled):not([aria-disabled=true]):hover .bt-ico-send{transform:translateY(-1.5px)}
+  body:not([data-bt-effects=reduced]):not([data-bt-effects=off]) :is(.bt-slider-reset,.bt-effort-reset,.bt-la-q-refresh,.bt-us-card-btn):not(:disabled):not([aria-disabled=true]):not([data-spinning]):hover .bt-ico-reset{transform:rotate(-32deg)}
 }
 `;
 var CONVERSATION_CSS = `
@@ -41297,9 +41297,9 @@ function CloudDownloadIcon({ done = false }) {
     done ? (0, import_react3.createElement)("path", { d: "M7.75 13.25l1.75 1.75 3-3.25" }) : (0, import_react3.createElement)("g", { className: "bt-cloud-arrow" }, (0, import_react3.createElement)("path", { d: "M10 9.75v7" }), (0, import_react3.createElement)("path", { d: "M7.75 14.5L10 16.75l2.25-2.25" }))
   );
 }
-var SmileIcon = lineIcon(["M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z", "M7.3 11.6a3.4 3.4 0 0 0 5.4 0", "M7.75 8.25h.01M12.25 8.25h.01"]);
+var SmileIcon = lineIcon(["M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z", "M7.3 11.6a3.4 3.4 0 0 0 5.4 0", "M7.75 8.25h.01M12.25 8.25h.01"], "bt-ico-smile");
 var ReplyIcon = lineIcon(["M8 5L4 9l4 4", "M4 9h7.5a4.5 4.5 0 0 1 4.5 4.5V15"], "bt-ico-reply");
-var DotsIcon = lineIcon(["M5 10h.01M10 10h.01M15 10h.01"]);
+var DotsIcon = lineIcon([["M5 10h.01", "bt-ico-dot-l"], "M10 10h.01", ["M15 10h.01", "bt-ico-dot-r"]]);
 var CheckIcon = lineIcon(["M4.5 10.5l3.5 3.5 7.5-8"]);
 var GlobeIcon = lineIcon(["M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14z", "M3 10h14", "M10 3c2 2.2 2.9 4.5 2.9 7S12 14.8 10 17c-2-2.2-2.9-4.5-2.9-7S8 5.2 10 3z"]);
 function GripIcon() {
@@ -41309,10 +41309,10 @@ function GripIcon() {
     [[7.5, 5], [12.5, 5], [7.5, 10], [12.5, 10], [7.5, 15], [12.5, 15]].map(([cx, cy]) => (0, import_react3.createElement)("circle", { key: `${cx}-${cy}`, cx, cy, r: 1.25 }))
   );
 }
-var RefreshIcon = lineIcon(["M15.5 8.5A5.75 5.75 0 0 0 5 6.6", "M4.5 3.75v3.5H8", "M4.5 11.5A5.75 5.75 0 0 0 15 13.4", "M15.5 16.25v-3.5H12"], "bt-ico-refresh");
+var RefreshIcon = lineIcon(["M15.5 8.5A5.75 5.75 0 0 0 5 6.6", "M4.5 3.75v3.5H8", "M4.5 11.5A5.75 5.75 0 0 0 15 13.4", "M15.5 16.25v-3.5H12"]);
 var MoveIcon = lineIcon(["M3.5 10h9.5", "M9.5 6l4 4-4 4", "M16.5 4.5v11"]);
 var ArrowDownIcon = lineIcon(["M10 4v12", "M5 11l5 5 5-5"]);
-var DownloadIcon = lineIcon([["M10 3.5v9M6.5 9.5L10 13l3.5-3.5", "bt-ico-dl-arrow"], "M4 16h12"]);
+var DownloadIcon = lineIcon(["M10 3.5v9", "M6.5 9.5L10 13l3.5-3.5", "M4 16h12"]);
 var GaugeIcon = lineIcon(["M3.5 13.5a6.5 6.5 0 1 1 13 0", "M10 13.5l3-4", "M10 13.5h.01"]);
 var PhoneIcon = lineIcon(["M7 2.5h6A1.5 1.5 0 0 1 14.5 4v12a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 16V4A1.5 1.5 0 0 1 7 2.5z", "M9 15h2"]);
 var PlugIcon = lineIcon(["M7 3v4M13 3v4", "M5 7h10v2.5a5 5 0 0 1-10 0z", "M10 14.5V17"]);
@@ -41324,7 +41324,7 @@ var SignInIcon = lineIcon(["M11.5 3H14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2.5", "M3
 var PaperclipIcon = lineIcon(["M15.5 9.5l-5.6 5.6a3.4 3.4 0 0 1-4.8-4.8l6.1-6.1a2.25 2.25 0 0 1 3.2 3.2l-6 6a1.1 1.1 0 0 1-1.6-1.6l5.5-5.5"]);
 var TextIcon = lineIcon(["M4 5h12", "M4 8.5h12", "M4 12h9", "M4 15.5h6"]);
 var ClockIcon = lineIcon(["M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z", "M10 6.5V10l2.5 1.5"]);
-var GearIcon = lineIcon(["M10 7.4a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z", "M7.85 4.4l.29-1.87a7.7 7.7 0 0 1 3.72 0l.29 1.87a6 6 0 0 1 1.63.94l1.76-.69a7.7 7.7 0 0 1 1.86 3.23l-1.47 1.18a6 6 0 0 1 0 1.88l1.47 1.18a7.7 7.7 0 0 1-1.86 3.23l-1.76-.69a6 6 0 0 1-1.63.94l-.29 1.87a7.7 7.7 0 0 1-3.72 0l-.29-1.87a6 6 0 0 1-1.63-.94l-1.76.69a7.7 7.7 0 0 1-1.86-3.23l1.47-1.18a6 6 0 0 1 0-1.88L2.6 7.88a7.7 7.7 0 0 1 1.86-3.23l1.76.69a6 6 0 0 1 1.63-.94z"], "bt-ico-gear");
+var GearIcon = lineIcon(["M10 7.4a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z", "M7.85 4.4l.29-1.87a7.7 7.7 0 0 1 3.72 0l.29 1.87a6 6 0 0 1 1.63.94l1.76-.69a7.7 7.7 0 0 1 1.86 3.23l-1.47 1.18a6 6 0 0 1 0 1.88l1.47 1.18a7.7 7.7 0 0 1-1.86 3.23l-1.76-.69a6 6 0 0 1-1.63.94l-.29 1.87a7.7 7.7 0 0 1-3.72 0l-.29-1.87a6 6 0 0 1-1.63-.94l-1.76.69a7.7 7.7 0 0 1-1.86-3.23l1.47-1.18a6 6 0 0 1 0-1.88L2.6 7.88a7.7 7.7 0 0 1 1.86-3.23l1.76.69a6 6 0 0 1 1.63-.94z"]);
 var PinIcon = lineIcon(["M12.5 3l4.5 4.5-3 1.5-2.5 2.5.5 3.5-1.5 1.5L7 13 3.5 16.5", "M7 13l-3.5-3.5L5 8l3.5.5L11 6l1.5-3"]);
 function PinMarkIcon() {
   return (0, import_react3.createElement)(

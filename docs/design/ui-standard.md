@@ -217,7 +217,10 @@ Bot 形象色定义在 `inks.js`（均含浅色、深色双值）：
 
 - 必须使用 `icons.js` 中的自绘描边图标（`viewBox="0 0 20 20"`、`stroke="currentColor"`、圆头圆角），不复制其他产品图标；官方 `FishLogo` 仅表示 DSH Agent。连接第三方本地 Agent CLI 时仅用其官方 logo 并在 `NOTICE` 登记。
 - 线宽：15px 图标 1.5；16–18px 图标 1.6；箭头可用 1.8。尺寸：行内/菜单 14–15px，按钮 16px，主操作 18px。
-- **父级悬停微动**：默认保持静止；仅允许在少数高频动作图标（发送/向上箭头、刷新、重置、设置、回复、下载、复制）上通过纯 CSS `:is(button,a,[role=button]):hover` 触发单次极克制语义位移/旋转，使用 `SPRING_TAP` 并保留 `color` 过渡，严禁循环、严禁增加 JS 运行时开销，并受 `@media (hover: hover) and (prefers-reduced-motion: no-preference)` 与 `data-bt-effects`（`reduced`/`off` 关闭）双重门控。
+- **父级悬停微动（同组一致）**：默认保持静止，**严禁孤立微动**（菜单、设置浮窗 `.bt-account-menu`、设置导航栏、命令面板与混合操作栏内禁止仅个别图标悬停动画而相邻图标静止）。仅按完整交互组或独立主动作按钮显式作用域启用纯 CSS `:hover` 单次语义微动（`SPRING_TAP`、保留 `color` 过渡、严禁循环与 JS 开销），并受 `@media (hover: hover) and (prefers-reduced-motion: no-preference)`、`data-bt-effects`（`reduced`/`off` 关闭）与 `:not([data-spinning])` 门控：
+  - 消息工具栏（`.bt-tools .bt-tool` 全员联动）：表情（`SmileIcon` 轻倾微弹）、回复（`ReplyIcon` 左轻推）、更多（`DotsIcon` 左右两点微外扩）、复制（`CopyIcon` 前页轻提）；
+  - 独立主发送 CTA（`.dsb-send` / `.bt-nc-send` / `.bt-side-send` / `.bt-mem-send` / `.bt-btask-send`）：发送箭头（`ArrowUpIcon` 上推）；
+  - 独立单图标工具按钮（滑块重置 `.bt-slider-reset` / `.bt-effort-reset`、配额刷新 `.bt-la-q-refresh` / `.bt-us-card-btn`、独立复制 `.bt-fail-copy` / `.bt-sapp-end`）：重置（`ResetIcon` 逆转）、复制（`CopyIcon` 前页轻提）。
 
 ## 8. Bot 形象与动画
 
