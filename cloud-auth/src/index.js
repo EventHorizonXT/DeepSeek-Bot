@@ -20,7 +20,6 @@ import {
   handleDeviceVerifyPost,
   revokeUserDeviceSessions,
 } from './device-auth.js'
-import { htmlResponse, renderErrorPage } from './oauth-pages.js'
 import {
   handleOAuth2AuthorizeGet,
   handleOAuth2AuthorizePost,
