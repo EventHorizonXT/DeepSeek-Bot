@@ -258,7 +258,7 @@ test('useIslandExit keeps the closing panel in the same .bt-island-slot without 
   const prevClearTimeout = globalThis.clearTimeout
   const timers = new Map()
   let nextTimerId = 1
-  const fakeNode = { inert: false }
+  const fakeNode = { inert: false, offsetWidth: 520 }
   function Harness({ open, panel }) {
     return ui.useIslandExit(open, panel)
   }
@@ -278,17 +278,24 @@ test('useIslandExit keeps the closing panel in the same .bt-island-slot without 
     assert.equal(openTree.props['data-closing'], undefined)
     openTree.props.ref(fakeNode)
     assert.equal(fakeNode.inert, false)
+    // Re-render while open so useLayoutEffect observes slotRef.current.offsetWidth
+    render(Harness, { open: true, panel: h('div', { className: 'bt-island-panel' }, 'Live') })
 
-    // 2. Close keeps the EXACT same .bt-island-slot wrapper type with data-closing + inert=true
+    // 2. Close keeps the EXACT same .bt-island-slot wrapper type with data-closing, frozen width, + inert=true
     const closeTree = render(Harness, { open: false, panel: null })
     assert.equal(closeTree.type, 'div')
     assert.equal(closeTree.props.className, 'bt-island-slot')
     assert.equal(closeTree.props['data-closing'], true)
     assert.equal(closeTree.props['aria-hidden'], true)
+    assert.equal(closeTree.props.style?.['--bt-slot-w'], '520px')
     assert.equal(textOf(closeTree), 'Live')
     closeTree.props.ref(fakeNode)
     assert.equal(fakeNode.inert, true)
     assert.equal(timers.size, 1)
+
+    // 3. CSS hides non-last closing slots so multi-pod switching never overlaps lower pods, and reverses smoothly via transition
+    assert.match(ui.ISLAND_CSS, /:where\(\.bt-island-slot\[data-closing\]:not\(:last-child\)\)\{display:none\}/)
+    assert.match(ui.ISLAND_CSS, /:where\(\.bt-island-slot\)\{[^}]*transition:opacity \.2s ease-out,translate \.2s ease-out/)
 
     // 3. Re-opening mid-close cancels the exit timer and clears inert & data-closing
     const reopenTree = render(Harness, { open: true, panel: h('div', { className: 'bt-island-panel' }, 'Live2') })
