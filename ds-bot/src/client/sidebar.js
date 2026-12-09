@@ -739,8 +739,6 @@ export function TeamSidebar(props) {
   // visible overlap to the inset already applied converges without overshooting.
   const correctRoom = () => {
     if (typeof document === 'undefined' || modeRef.current === 'hidden' || activeDrag.current !== null) return
-    // While the shell slides its own sidebar, its in-between track is not settled.
-    if (document.querySelector('[data-animating]') !== null) return
     const state = slideRef.current
     if (state?.springs?.isRunning()) return
     const panel = document.querySelector('.bt-leftcol')
@@ -932,26 +930,22 @@ export function TeamSidebar(props) {
     state.springs.set({ slide: targetSlide, margin: targetMargin, pane: pushed }, curves, false)
   }, [mode, shown, ourWidth, pushed, targetMargin, targetSlide, collapsedWidth, frameSnap.viewport])
   // Follow the host frame after a mode switch: the shell may fold its sidebar track
-  // a frame later than our first paint, and a resize or a panel settle can move the
-  // column again. Observing the real boxes keeps the conversation clear (#936).
+  // after our first paint, and a panel settle can move the column again. Observing
+  // the real boxes keeps the conversation clear (#936).
   useEffect(() => {
     if (typeof document === 'undefined') return undefined
     const run = () => correctRoom()
     run()
-    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(run) : 0
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(run) : null
     const panel = document.querySelector('.bt-leftcol')
     const column = document.querySelector('[data-bt-center]')
     if (observer && panel) observer.observe(panel)
     if (observer && column) observer.observe(column)
-    window.addEventListener?.('resize', run)
     // The host can fold its sidebar track after this paint; recheck once it settles.
-    const timers = [250, 700].map(ms => setTimeout(run, ms))
+    const timer = setTimeout(run, 500)
     return () => {
-      if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf)
       observer?.disconnect()
-      window.removeEventListener?.('resize', run)
-      for (const timer of timers) clearTimeout(timer)
+      clearTimeout(timer)
     }
   }, [mode, shown, pushed, ourWidth, frameSnap.viewport])
 

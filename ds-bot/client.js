@@ -62415,7 +62415,6 @@ function TeamSidebar(props) {
   modeRef.current = mode;
   const correctRoom = () => {
     if (typeof document === "undefined" || modeRef.current === "hidden" || activeDrag.current !== null) return;
-    if (document.querySelector("[data-animating]") !== null) return;
     const state = slideRef.current;
     if (state?.springs?.isRunning()) return;
     const panel = document.querySelector(".bt-leftcol");
@@ -62592,19 +62591,15 @@ function TeamSidebar(props) {
     if (typeof document === "undefined") return void 0;
     const run2 = () => correctRoom();
     run2();
-    const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame(run2) : 0;
     const observer2 = typeof ResizeObserver === "function" ? new ResizeObserver(run2) : null;
     const panel = document.querySelector(".bt-leftcol");
     const column = document.querySelector("[data-bt-center]");
     if (observer2 && panel) observer2.observe(panel);
     if (observer2 && column) observer2.observe(column);
-    window.addEventListener?.("resize", run2);
-    const timers = [250, 700].map((ms) => setTimeout(run2, ms));
+    const timer3 = setTimeout(run2, 500);
     return () => {
-      if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
       observer2?.disconnect();
-      window.removeEventListener?.("resize", run2);
-      for (const timer3 of timers) clearTimeout(timer3);
+      clearTimeout(timer3);
     };
   }, [mode, shown, pushed, ourWidth, frameSnap.viewport]);
   (0, import_react58.useEffect)(() => () => {
