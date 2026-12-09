@@ -1,8 +1,8 @@
 // The inbox: one place for everything across Bots and group chats that waits on the
 // user. The host derives the list (src/host/inbox.js) and every surface reads it: the
 // sidebar trigger beside New…, this page, the sidebar's marks and the notifications.
-// Each waiting item renders directly as one flat, actionable card in a single column
-// so the user can triage top-to-bottom without opening a second view or nesting boxes.
+// Each waiting item pairs a quiet attribution eyebrow with the chat's own canonical
+// ViewCard in a single column so the user can triage top-to-bottom with zero nested boxes.
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useOptionKeys } from 'deep-view/react'
 import { BotAvatar, RoomAvatar } from './mark.js'
@@ -123,7 +123,7 @@ function ItemAvatar({ item, bot, room, roster, size = 20 }) {
   return h('span', { className: 'bt-ib-noface', style: { width: size, height: size } })
 }
 
-// The chat's own card rendered flat inside the single item surface (zero nested chrome).
+// The chat's own canonical ViewCard rendered directly beneath the item's eyebrow.
 function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks, onOutcome }) {
   const [busy, setBusy] = useState(false)
   const inFlightRef = useRef(null)
@@ -151,7 +151,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     wrap: false,
     as: 'div',
     className: 'bt-ib-compact-card',
-    ariaLabel: summary,
+    ariaLabel: summary || undefined,
     header: h('div', { className: 'bt-ib-compact' },
       dotTone ? h('span', { className: 'bt-card-dot bt-ib-compact-dot', 'data-tone': dotTone, 'aria-hidden': true }) : null,
       h('span', { className: 'bt-ib-compact-text' }, summary),
@@ -774,7 +774,7 @@ export const INBOX_CSS = `
 .bt-ib-badge{position:absolute;top:-1px;right:-2px;min-width:15px;height:15px;padding:0 4px;box-sizing:border-box;border-radius:999px;corner-shape:round;background:var(--bt-accent);color:var(--bt-accent-ink);font-size:10px;line-height:15px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;box-shadow:0 0 0 1.5px var(--bt-sidebar);pointer-events:none}
 .bt-ib-trigger[data-rail] .bt-ib-badge{top:-3px;right:-3px;min-width:16px;height:16px;line-height:16px}
 .bt-ib-pane{z-index:44}
-.bt-ib-page{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bt-main);color:var(--bt-ink);font-family:var(--bt-font);animation:bt-ib-fade .14s ease-out}
+.bt-ib-page{flex:1;min-width:0;display:flex;flex-direction:column;--bt-flat-w:1;background:var(--bt-main);color:var(--bt-ink);font-family:var(--bt-font);animation:bt-ib-fade .14s ease-out}
 .bt-ib-page:focus{outline:none}
 .bt-ib-top{flex:none;padding:14px 28px 12px;border-bottom:1px solid var(--bt-line);box-sizing:border-box}
 .bt-ib-top-in{display:flex;flex-direction:column;max-width:680px;margin:0 auto}
@@ -817,8 +817,8 @@ export const INBOX_CSS = `
 .bt-ib-slot-in{min-height:0;overflow:hidden}
 .bt-ib-slot-in>.bt-ib-row{margin:4px 5px 14px}
 .bt-ib-row{display:flex;flex-direction:column;gap:6px;box-sizing:border-box;transform-origin:50% 0%;transition:opacity .22s ease-out,${spring(SPRING_TRAIL, 'translate', 'scale')}}
-.bt-ib-row:focus{outline:none}
-.bt-ib-row:focus-visible>.bt-ib-detail .bt-q{outline:2px solid var(--bt-accent);outline-offset:2px}
+article.bt-ib-row:focus{outline:none}
+article.bt-ib-row:focus-visible>.bt-ib-detail .bt-q{outline:2px solid var(--bt-accent);outline-offset:2px}
 .bt-ib-row[data-exiting]{opacity:0;translate:0 -8px;scale:.986}
 .bt-ib-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:24px;padding:0 4px;box-sizing:border-box}
 .bt-ib-who{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;line-height:16px;color:var(--bt-ink-2);transition:opacity .2s ease}
@@ -836,14 +836,13 @@ export const INBOX_CSS = `
 body[data-ds-dark-theme] .bt-ib-ok:not([data-tone=reject]) svg{color:var(--bt-green)}
 .bt-ib-ok[data-tone=reject]{border-style:dotted;background:transparent;color:var(--bt-ink-2)}
 .bt-ib-ok[data-tone=reject] svg{color:color-mix(in srgb,var(--bt-danger) 72%,var(--bt-ink-2))}
-.bt-ib-link{flex:none;display:inline-flex;align-items:center;gap:2px;height:24px;padding:0 8px;border:0;border-radius:999px;background:transparent;color:var(--bt-ink-3);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
-.bt-ib-row:hover:not([data-settled]) .bt-ib-link{color:var(--bt-ink-2)}
-.bt-ib-link:hover{background:var(--bt-hover);color:var(--bt-ink)!important}
+.bt-ib-link{flex:none;display:inline-flex;align-items:center;gap:2px;height:24px;padding:0 8px;border:0;border-radius:999px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
+.bt-ib-link:hover{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-ib-detail{box-sizing:border-box}
 .bt-ib-detail[data-locked]{pointer-events:none;user-select:none}
 .bt-ib-detail[data-scrubbed]{display:flex}
 .bt-ib-page .bt-ib-detail .bt-q-inline{margin:0;max-width:none;width:100%;order:0}
-.bt-ib-page .bt-ib-detail .bt-q{margin:0;max-width:none;width:100%;order:0;animation:none;transition:box-shadow .2s ease,background-color .2s ease}
+.bt-ib-page .bt-ib-detail .bt-q,.bt-ib-page .bt-ib-detail .bt-q-inline .bt-q{margin:0;max-width:none;width:100%;order:0;animation:none;transition:box-shadow .2s ease,background-color .2s ease}
 .bt-ib-page .bt-ib-row:hover:not([data-settled])>.bt-ib-detail .bt-q{--bt-q-edge:color-mix(in srgb,var(--bt-ink) 16%,transparent)}
 body[data-ds-dark-theme] .bt-ib-page .bt-ib-row:hover:not([data-settled])>.bt-ib-detail .bt-q{--bt-q-edge:color-mix(in srgb,var(--bt-ink) 22%,transparent)}
 .bt-ib-page .bt-ib-row[data-settled]>.bt-ib-detail .bt-q{background:color-mix(in srgb,var(--bt-card) 70%,var(--bt-main));box-shadow:inset 0 0 0 1px var(--bt-line)}
@@ -857,8 +856,9 @@ body[data-ds-dark-theme] .bt-ib-page .bt-ib-row:hover:not([data-settled])>.bt-ib
 .bt-ib-compact-text{flex:1;min-width:0;font-size:14px;line-height:20px;font-weight:500;color:var(--bt-ink);overflow-wrap:anywhere}
 .bt-ib-btn{flex:none}
 .bt-ib-replies{display:flex;flex-direction:column;gap:4px}
-.bt-ib-reply-row{width:100%;flex-direction:row;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:transparent;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color .12s ease}
-.bt-ib-reply-row:hover{background:var(--bt-hover)}
+.bt-ib-row.bt-ib-reply-row{width:100%;display:flex;flex-direction:row;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:transparent;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color .12s ease}
+.bt-ib-row.bt-ib-reply-row:hover{background:var(--bt-hover)}
+.bt-ib-row.bt-ib-reply-row:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
 .bt-ib-reply-row .bt-ib-name{font-size:14px;line-height:20px;color:var(--bt-ink)}
 .bt-ib-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .bt-ib-reply-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
@@ -874,5 +874,5 @@ body[data-ds-dark-theme] .bt-ib-page .bt-ib-row:hover:not([data-settled])>.bt-ib
 @keyframes bt-ib-fade{from{opacity:0}}
 @keyframes bt-ib-enter{from{translate:0 8px}}
 @keyframes bt-ib-ok-shift{from{translate:4px 0}}
-@media (prefers-reduced-motion:reduce){.bt-ib-page,.bt-ib-stage,.bt-ib-slot[data-entering],.bt-ib-ok,.bt-ib-ok svg,.bt-ib-empty[data-soft]{animation:none}.bt-ib-pills-slot,.bt-ib-pill,.bt-ib-sec-slot,.bt-ib-sec-head-slot,.bt-ib-list,.bt-ib-slot,.bt-ib-row,.bt-ib-who,.bt-ib-page .bt-ib-detail .bt-q,.bt-ib-page .bt-ib-detail .bt-q>*,.bt-ib-reply-row,.bt-ib-link,.bt-ib-go{transition:none}}
+@media (prefers-reduced-motion:reduce){.bt-ib-page,.bt-ib-stage,.bt-ib-slot[data-entering],.bt-ib-ok,.bt-ib-ok svg,.bt-ib-empty[data-soft]{animation:none}.bt-ib-pills-slot,.bt-ib-pill,.bt-ib-sec-slot,.bt-ib-sec-head-slot,.bt-ib-list,.bt-ib-slot,.bt-ib-row,.bt-ib-who,.bt-ib-page .bt-ib-detail .bt-q,.bt-ib-page .bt-ib-detail .bt-q>*,.bt-ib-btn,.bt-ib-row.bt-ib-reply-row,.bt-ib-link,.bt-ib-go{transition:none}}
 `

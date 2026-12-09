@@ -938,4 +938,24 @@ test('Inbox scrubs SecretCard on settle, keeps cards mounted across filter switc
     if (!row) break
   }
   assert.equal(sawQ2Exiting, false, 'data-bt-effects=off skips exiting phase')
+
+  // 7. Manual browser takeover (callId === undefined) never matches a bot handoff item.
+  const manualTree = harness.render(harness.React.createElement(InboxPane, {
+    paneLeft: 280,
+    roster: {
+      bots: [writer], rooms: [], byId: { writer }, roomsById: {},
+      inbox: {
+        count: 1, counts: { decide: 1, fix: 0, suggest: 0 },
+        items: [{ id: 'handoff:bh-9', kind: 'handoff', group: 'decide', ref: 'bh-9', at: 50, botId: 'writer', sessionId: 'writer', surface: 'browser', text: 'Sign in' }],
+      },
+    },
+    actions,
+    useWork: pick => pick({ approvals: [], paused: [] }),
+    useComputer: pick => pick({ asks: {}, holds: {} }),
+    useBrowserHolds: pick => pick({ writer: { by: 'user', reason: 'takeover' } }),
+    useSessionStatus: pick => pick(new Map()),
+    useBotCompletions: pick => pick({}),
+  }))
+  const manualRow = rowOf(manualTree, 'handoff:bh-9')
+  assert.equal(all(manualRow, node => node.type === 'button' && textOf(node) === 'Open in chat').length, 1, 'manual hold without callId falls back to single Open in chat card')
 })
