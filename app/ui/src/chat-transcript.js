@@ -193,6 +193,10 @@ export function adaptRoomItem(item) {
       },
     }
   }
+  if (item.kind === 'user' && item.seq === undefined && typeof item.id === 'string' && /^\d+$/.test(item.id)) {
+    const seq = Number.parseInt(item.id, 10)
+    if (Number.isSafeInteger(seq)) return { ...item, seq }
+  }
   return item
 }
 

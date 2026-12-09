@@ -493,25 +493,31 @@ export function install(rt) {
 
   function writeStore(scopeId, data) {
     if (dropped.has(scopeId)) return Promise.resolve()
-    const lease = leaseAware() ? rt.teamWriteLease() : undefined
+    const enforceLease = leaseAware()
+    const lease = enforceLease ? rt.teamWriteLease() : undefined
     const run = writing.then(async () => {
       if (dropped.has(scopeId)) return
       if (!canWrite()) {
+        cache.delete(scopeId)
         throw Object.assign(new Error('This window is read-only.'), { code: 'bot/read-only' })
       }
       if (mapDir === undefined) {
-        if (lease !== undefined) rt.assertTeamWriteLease(lease, 'chat-map')
+        if (enforceLease) {
+          try { rt.assertTeamWriteLease(lease, 'chat-map') } catch (error) { cache.delete(scopeId); throw error }
+        }
         if (!dropped.has(scopeId)) cache.set(scopeId, data)
         return
       }
-      if (lease !== undefined) rt.assertTeamWriteLease(lease, 'chat-map')
+      if (enforceLease) {
+        try { rt.assertTeamWriteLease(lease, 'chat-map') } catch (error) { cache.delete(scopeId); throw error }
+      }
       const target = scopeFile(scopeId)
       await mkdir(mapDir, { recursive: true })
       const temp = `${target}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
       const checkBeforeReplace = () => {
         if (dropped.has(scopeId)) throw Object.assign(new Error('Scope deleted.'), { name: 'AbortError' })
         if (!canWrite()) throw Object.assign(new Error('This window is read-only.'), { code: 'bot/read-only' })
-        if (lease !== undefined) rt.assertTeamWriteLease(lease, 'chat-map')
+        if (enforceLease) rt.assertTeamWriteLease(lease, 'chat-map')
       }
       try {
         await writeFileFlushed(temp, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 })
@@ -522,6 +528,7 @@ export function install(rt) {
           },
         })
       } catch (error) {
+        cache.delete(scopeId)
         await unlink(temp).catch(() => {})
         if (error?.name === 'AbortError' && dropped.has(scopeId)) return
         throw error
@@ -941,9 +948,15 @@ export function install(rt) {
     const range = body.range === 'all' ? 'all' : 'current'
     const safeId = typeof body.id === 'string' ? body.id.trim().slice(0, MAX_TODO_ID_LEN) : ''
     await rt.loadSecrets?.()
+    if (scope.scopeKind === 'room' && rt.groupVaultUnavailable?.()) {
+      throw refused('Unlock the vault before changing group to-dos.')
+    }
 
     return withScopeLock(scope.scopeId, async () => {
       if (dropped.has(scope.scopeId)) throw notFound('Unknown conversation')
+      if (scope.scopeKind === 'room' && rt.groupVaultUnavailable?.()) {
+        throw refused('Unlock the vault before changing group to-dos.')
+      }
       const currentRoom = scope.scopeKind === 'room' ? rt.roomOf?.(scope.scopeId) : null
       const roomTodos = roomTodosOf(currentRoom, scope.sessionId)
       const store = (await readStore(scope.scopeId)) ?? { version: CHAT_MAP_VERSION, maps: {}, todos: [] }
@@ -1145,9 +1158,11 @@ export function install(rt) {
       const postRoom = scope.scopeKind === 'room' ? rt.roomOf?.(scope.scopeId) : null
       const postRoomTodos = roomTodosOf(postRoom, scope.sessionId)
       let visible = visibleTodosOf(list)
-      if (postRoom && postRoomTodos.length > 0) {
+      if (postRoom) {
         const keptNonUser = visible.filter(item => item.source !== 'user' && item.source !== 'room')
-        visible = mergeTodos(list, keptNonUser, { roomTodos: postRoomTodos, now }).visible
+        const reconciled = mergeTodos(list, keptNonUser, { roomTodos: postRoomTodos, now })
+        visible = reconciled.visible
+        list = reconciled.stored
       }
       const nextMaps = { ...(store.maps ?? {}) }
       for (const [rKey, mapVal] of Object.entries(nextMaps)) {

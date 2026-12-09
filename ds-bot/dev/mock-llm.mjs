@@ -165,7 +165,11 @@ function decide(body) {
     if (parsedTurns.length === 0) {
       return [text(JSON.stringify({ origin: { title: 'Empty', summary: '', turn: 1 }, branches: [], nodes: [], todos: [] }))]
     }
-    const isZh = /[\u4e00-\u9fff]/.test(rawPrompt.slice(rawPrompt.indexOf('<transcript>')))
+    const fenceIdx = rawPrompt.search(/^<<<+ transcript$/m)
+    const sampleText = fenceIdx >= 0
+      ? rawPrompt.slice(fenceIdx)
+      : parsedTurns.map(entry => `${entry.userLine} ${entry.asstLine}`).join(' ')
+    const isZh = /[\u4e00-\u9fff]/.test(sampleText)
     const clip = (s, n) => (s.length <= n ? s : `${s.slice(0, n - 1)}…`)
     const first = parsedTurns[0]
     const nodes = []

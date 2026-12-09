@@ -60805,7 +60805,7 @@ function EarlierUser({ row, sessionId, roster, actions, renderUserAttachments, r
   const hasMeta = row.via !== void 0 || showTime && Number.isFinite(row.time);
   return (0, import_react54.createElement)(
     "div",
-    { className: "bt-urow", ...messageAnchor(row.sessionId, row.turn, "prompt", sessionEventMessageId(row.seq)) },
+    { className: "bt-urow", ...messageAnchor(row.sessionId ?? sessionId, row.turn, "prompt", sessionEventMessageId(row.seq)) },
     attachments,
     showBubble ? (0, import_react54.createElement)(
       "div",
@@ -96317,6 +96317,7 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
   const [rowCenters, setRowCenters] = (0, import_react123.useState)(() => /* @__PURE__ */ Object.create(null));
   const mountedRef = (0, import_react123.useRef)(true);
   const reqGenRef = (0, import_react123.useRef)(0);
+  const analyzeGenRef = (0, import_react123.useRef)(0);
   const todoGenRef = (0, import_react123.useRef)(0);
   const loadAbortRef = (0, import_react123.useRef)(null);
   const activeKey = `${scopeId ?? ""}\0${activeSessionId ?? ""}\0${range}`;
@@ -96338,6 +96339,7 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
     setCollapsedBranches(/* @__PURE__ */ new Set());
     setTodoDraft("");
     setTodoFilterNodeId(null);
+    analyzeGenRef.current += 1;
     setRange("current");
     setState((prev) => ({ ...prev, loading: true, analyzing: false, error: null }));
   }, [scopeId]);
@@ -96390,11 +96392,12 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
     if (readOnly || !activeSessionId) return;
     const targetKey = activeKeyRef.current;
     const gen = ++reqGenRef.current;
+    const analyzeGen = ++analyzeGenRef.current;
     loadAbortRef.current?.abort();
     setState((prev) => ({ ...prev, analyzing: true, error: null }));
     try {
       const res = await call("chat-map-analyze", { sessionId: activeSessionId, range, lang: language() });
-      if (!mountedRef.current || activeKeyRef.current !== targetKey) return;
+      if (!mountedRef.current || activeKeyRef.current !== targetKey || analyzeGen !== analyzeGenRef.current) return;
       if (res?.cancelled) {
         setState((prev) => ({ ...prev, analyzing: false }));
         return;
@@ -96410,17 +96413,18 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
         error: null
       });
     } catch (error) {
-      if (!mountedRef.current || activeKeyRef.current !== targetKey) return;
+      if (!mountedRef.current || activeKeyRef.current !== targetKey || analyzeGen !== analyzeGenRef.current) return;
       setState((prev) => ({ ...prev, analyzing: false, error: hostText(error?.message ?? String(error)) }));
     }
   }, [readOnly, activeSessionId, range]);
   const cancelAnalyze = (0, import_react123.useCallback)(async () => {
     const targetKey = activeKeyRef.current;
+    const cancelGen = ++analyzeGenRef.current;
     try {
       await call("chat-map-cancel", { sessionId: activeSessionId, range });
     } catch {
     }
-    if (mountedRef.current && activeKeyRef.current === targetKey) {
+    if (mountedRef.current && activeKeyRef.current === targetKey && cancelGen === analyzeGenRef.current) {
       setState((prev) => ({ ...prev, analyzing: false }));
     }
   }, [activeSessionId, range]);

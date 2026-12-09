@@ -446,6 +446,7 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
   const [rowCenters, setRowCenters] = useState(() => Object.create(null))
   const mountedRef = useRef(true)
   const reqGenRef = useRef(0)
+  const analyzeGenRef = useRef(0)
   const todoGenRef = useRef(0)
   const loadAbortRef = useRef(null)
   const activeKey = `${scopeId ?? ''}\0${activeSessionId ?? ''}\0${range}`
@@ -470,6 +471,7 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
     setCollapsedBranches(new Set())
     setTodoDraft('')
     setTodoFilterNodeId(null)
+    analyzeGenRef.current += 1
     setRange('current')
     setState(prev => ({ ...prev, loading: true, analyzing: false, error: null }))
   }, [scopeId])
@@ -521,11 +523,12 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
     if (readOnly || !activeSessionId) return
     const targetKey = activeKeyRef.current
     const gen = ++reqGenRef.current
+    const analyzeGen = ++analyzeGenRef.current
     loadAbortRef.current?.abort()
     setState(prev => ({ ...prev, analyzing: true, error: null }))
     try {
       const res = await call('chat-map-analyze', { sessionId: activeSessionId, range, lang: language() })
-      if (!mountedRef.current || activeKeyRef.current !== targetKey) return
+      if (!mountedRef.current || activeKeyRef.current !== targetKey || analyzeGen !== analyzeGenRef.current) return
       if (res?.cancelled) {
         setState(prev => ({ ...prev, analyzing: false }))
         return
@@ -542,15 +545,16 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
         error: null,
       })
     } catch (error) {
-      if (!mountedRef.current || activeKeyRef.current !== targetKey) return
+      if (!mountedRef.current || activeKeyRef.current !== targetKey || analyzeGen !== analyzeGenRef.current) return
       setState(prev => ({ ...prev, analyzing: false, error: hostText(error?.message ?? String(error)) }))
     }
   }, [readOnly, activeSessionId, range])
 
   const cancelAnalyze = useCallback(async () => {
     const targetKey = activeKeyRef.current
+    const cancelGen = ++analyzeGenRef.current
     try { await call('chat-map-cancel', { sessionId: activeSessionId, range }) } catch { /* ignore */ }
-    if (mountedRef.current && activeKeyRef.current === targetKey) {
+    if (mountedRef.current && activeKeyRef.current === targetKey && cancelGen === analyzeGenRef.current) {
       setState(prev => ({ ...prev, analyzing: false }))
     }
   }, [activeSessionId, range])

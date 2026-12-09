@@ -15,6 +15,7 @@ import {
   parseAiChatMap,
 } from '../src/shared/chat-map.js'
 import { chatMapFile, chatMapRoutes, install as installChatMap } from '../src/host/chat-map.js'
+import { roomItems } from '../src/host/mobile.js'
 import { derivePrivacyLists } from '../src/host/storage-manifest.js'
 import { BROWSER_ALLOWED } from '../src/shared/browser-endpoints.js'
 import { TEAM_ENDPOINTS } from '../src/shared/remote-endpoints.js'
@@ -613,9 +614,13 @@ test('host redacts secrets on cold start/localAgentAsk, blocks locked group vaul
   assert.equal(dmDisk.includes('VAULT_TOK_99'), false)
   assert.equal(dmDisk.includes(fakeKey), false)
 
-  // Locked group vault refuses AI analysis cleanly.
+  // Locked group vault refuses both analyze AND mutateTodo without corrupting persisted todos.
   await assert.rejects(
     () => rt.chatMapEndpoint('chat-map-analyze', { sessionId: 'grp1' }),
+    err => err?.code === 'bot/refused',
+  )
+  await assert.rejects(
+    () => rt.chatMapEndpoint('chat-map-todo', { sessionId: 'grp1', action: 'add', text: 'Should be blocked' }),
     err => err?.code === 'bot/refused',
   )
 
@@ -623,6 +628,24 @@ test('host redacts secrets on cold start/localAgentAsk, blocks locked group vaul
   vaultLocked = false
   const grpRead = await rt.chatMapEndpoint('chat-map-read', { sessionId: 'grp1' })
   assert.ok(grpRead.map.todos.some(item => item.text.includes('verify rollback script')))
+  await rt.chatMapEndpoint('chat-map-todo', { sessionId: 'grp1', action: 'add', text: 'Keep intact while locked' })
+  // Re-lock vault and verify mutateTodo rejects and preserves persisted todo text on disk.
+  vaultLocked = true
+  for (const payload of [
+    { action: 'add', text: 'Blocked add' },
+    { action: 'clear-done' },
+    { action: 'remove', id: 'missing', text: 'Keep intact while locked' },
+  ]) {
+    await assert.rejects(
+      () => rt.chatMapEndpoint('chat-map-todo', { sessionId: 'grp1', ...payload }),
+      err => err?.code === 'bot/refused',
+    )
+  }
+  const grpDiskLocked = readFileSync(join(home, 'chat-map', 'grp1.json'), 'utf8')
+  assert.equal(grpDiskLocked.includes('Keep intact while locked'), true)
+  assert.equal(grpDiskLocked.includes('[hidden until vault unlocks]'), false)
+
+  vaultLocked = false
   await rt.chatMapEndpoint('chat-map-analyze', { sessionId: 'grp1' })
   assert.equal(capturedGroupCall.sessionId, 's-grp1')
   assert.equal(capturedGroupCall.purpose, 'aside')
@@ -778,4 +801,18 @@ test('host serializes concurrent mutateTodo, syncs group remove/clear-done, enfo
   const dropRace = rt.chatMapDropScope('r1')
   await Promise.all([writeRace, dropRace])
   assert.equal(existsSync(filePath), false)
+})
+
+test('roomItems uses pure numeric id for user messages and callId:index for group_relay nested user replies', () => {
+  const { items } = roomItems([
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 42, type: 'user/message', time: 1000, data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Hello group' }] } },
+    { seq: 43, type: 'tool/result', time: 1005, data: { message: { toolCallId: 'call-1', content: [{ type: 'text', text: JSON.stringify({ replies: [{ kind: 'user', text: 'Steered msg', time: 1004 }] }) }] } } },
+  ])
+  assert.equal(items[0].kind, 'user')
+  assert.equal(items[0].id, '42')
+  assert.match(items[0].id, /^\d+$/)
+  assert.equal(items[1].kind, 'user')
+  assert.equal(items[1].id, 'call-1:0')
+  assert.doesNotMatch(items[1].id, /^\d+$/)
 })
