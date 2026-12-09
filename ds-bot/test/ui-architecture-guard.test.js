@@ -95,10 +95,73 @@ test('guard detectors catch disallowed patterns and allow canonical carriers', (
   assert.deepEqual(checks.composerStatusDocks('app/ui/src/composer-classic.css', '.dsb-todo-dock{margin:0}'), ['dsb-todo-dock'])
   assert.deepEqual(checks.composerStatusDocks('app/ui/src/classic-controls.js', 'export function ClassicGoalDock() {}'), ['ClassicGoalDock'])
   assert.deepEqual(checks.composerStatusDocks('ds-bot/src/client/todo-island.js', 'export function TodoIslandPod() {}'), [])
-  assert.deepEqual(checks.curves('ds-bot/src/client/foo.js', 'transition:transform .2s cubic-bezier(.2,0,0,1)'), ['cubic-bezier(.2,0,0,1)'])
+  assert.deepEqual(checks.curves('ds-bot/src/client/foo.js', "const s = 'transition:transform .2s cubic-bezier(.2,0,0,1)'"), ['cubic-bezier(.2,0,0,1)'])
   assert.deepEqual(checks.curves('ds-bot/src/client/motion.js', 'cubic-bezier(.2,0,0,1)'), [])
   assert.deepEqual(
     lowered({ switches: { 'a.js': { "role:'switch'": 2 } }, sliders: {}, selects: {}, dialogs: {}, cards: {}, topBanners: {}, curves: {} }, { switches: { 'a.js': { "role:'switch'": 1 } }, sliders: {}, selects: {}, dialogs: {}, cards: {}, topBanners: {}, curves: {} }).switches,
     { 'a.js': { "role:'switch'": 1 } },
   )
+})
+
+test('AST guard: §6.4 boundary cases (22)', () => {
+  const F = 'ds-bot/src/client/foo.js'
+  // 1. Regression: a regex containing `//` must not swallow the rest of the line.
+  assert.deepEqual(checks.dialogs(F, "const RE = /a\\/\\//; h('div', { role: 'dialog' })"), ["role:'dialog'"])
+  // 2. Block-commented code is not code.
+  assert.deepEqual(checks.dialogs(F, "/* h('div', { role: 'dialog' }) */"), [])
+  // 3. A string that merely looks like a role prop is data, not a prop.
+  assert.deepEqual(checks.dialogs(F, `const s = "role: 'dialog'"`), [])
+  // 4. Multiline string-concatenated className.
+  assert.deepEqual(checks.cards(F, "h('div', { className: 'bt-q ' +\n 'bt-q-dock' })"), ['bt-q-dock'])
+  // 5. Template-literal className keeps its static tokens.
+  assert.deepEqual(checks.cards(F, "h('div', { className: `bt-q-dock ${x}` })"), ['bt-q-dock'])
+  assert.deepEqual(checks.cardFrames(F, 'h(\'div\', { className: `bt-q ${x}` })'), ["className:'bt-q'"])
+  // 6. Ternary role values resolve to one dialog site.
+  assert.equal(checks.dialogs(F, "h('div', { role: alert ? 'alertdialog' : 'dialog' })").length, 1)
+  // 7. Computed literal key.
+  assert.deepEqual(checks.dialogs(F, "h('div', { ['role']: 'dialog' })"), ["role:'dialog'"])
+  // 8. setAttribute role writes count.
+  assert.deepEqual(checks.dialogs(F, "node.setAttribute('role', 'alertdialog')"), ["role:'alertdialog'"])
+  // 9. Local const string binding folds into the prop.
+  assert.deepEqual(checks.dialogs(F, "const R = 'dialog'; h('div', { role: R })"), ["role:'dialog'"])
+  // 10. Import aliases resolve to the original component name (CardFrame stands in
+  // for design §6.4's CardDock example: CardDock is still the canonical dock in
+  // ui/card.js on this branch, so the alias proof uses a component from the set).
+  assert.deepEqual(
+    checks.cardComponents(F, "import { CardFrame as F2 } from './ui/card.js'\nh(F2, {})"),
+    ['CardFrame'],
+  )
+  // 11. Hand-written mask on Dialog is a carrier escape.
+  assert.deepEqual(checks.dialogCarrierEscapes(F, "h(Dialog, { maskClassName: 'x' })"), ['maskClassName'])
+  assert.deepEqual(checks.dialogCarrierEscapes(F, "h(Dialog, { scrimClassName: 'x' })"), ['scrimClassName'])
+  // 12. The variant API is the canonical form: no escape, no dialog finding.
+  assert.deepEqual(checks.dialogCarrierEscapes(F, "h(Dialog, { variant: 'palette' })"), [])
+  assert.deepEqual(checks.dialogs(F, "h(Dialog, { variant: 'inline', role: 'alertdialog' })"), [])
+  // 13. Bare card frame class.
+  assert.deepEqual(checks.cardFrames(F, "h('div', { className: 'bt-q' })"), ["className:'bt-q'"])
+  // 14/15. Layer specks: numeric z-index flagged, token var() allowed.
+  assert.deepEqual(checks.layerSpecks('app/ui/src/foo.css', '.x{z-index:90}'), ['z-index:90'])
+  assert.deepEqual(checks.layerSpecks('app/ui/src/foo.css', '.x{z-index:var(--bt-z-lightbox)}'), [])
+  assert.deepEqual(checks.layerSpecks(F, "h('div', { style: { zIndex: 1100 } })"), ['zIndex:1100'])
+  assert.deepEqual(checks.layerSpecks(F, "h('div', { style: { zIndex: LAYER.SELECT } })"), [])
+  // 16. Native select via h() and via JSX both count (JSX goes through the fallback extractor).
+  assert.equal(checks.selects('app/ui/src/foo.js', "h('select', {})").length, 1)
+  assert.equal(checks.selects('app/ui/src/foo.js', 'const x = <select />').length, 1)
+  // 17. Syntax errors throw with the file name instead of passing silently.
+  assert.throws(() => checks.dialogs(F, 'const = = 1'), /foo\.js/)
+  // 18. Spread object literals are followed.
+  assert.deepEqual(checks.dialogs(F, "h('div', { ...{ role: 'dialog' } })"), ["role:'dialog'"])
+  // 19. Class fields are not element props.
+  assert.deepEqual(checks.dialogs(F, "class X { role = 'dialog' }"), [])
+  // 20. A regex full of quote characters does not break the parse.
+  assert.deepEqual(checks.dialogs(F, "const R = /['\"]/g; h('div', { role: 'dialog' })"), ["role:'dialog'"])
+  // 21. Regression: `//` inside a regex on the same line as a card className.
+  assert.deepEqual(checks.cards(F, "const R = /a\\/\\//; h('div', { className: 'bt-q-dock' })"), ['bt-q-dock'])
+  // 22. Line comments are not code.
+  assert.deepEqual(checks.dialogs(F, "// role: 'dialog'\nconst x = 1"), [])
+})
+
+test('AST guard: dialog carrier escapes stay at zero in the repo', () => {
+  check('dialogCarrierEscapes', 'Use Dialog variant/layer/scrim instead of maskClassName/scrimClassName hand-written layer classes.')
+  check('layerSpecks', 'Use the LAYER ladder (ui/layers.js / --bt-z-*) instead of numeric z-index >= 45.')
 })

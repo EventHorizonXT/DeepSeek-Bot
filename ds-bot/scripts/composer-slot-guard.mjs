@@ -25,10 +25,10 @@
 // CLI:
 //   node scripts/composer-slot-guard.mjs          prints current extracted slots
 //   node scripts/composer-slot-guard.mjs --write  prunes removed `forbiddenLegacy` entries only
-import { readFileSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseModule, unwrapExpr, walkAst } from './lib/acorn.mjs'
 
 const PLUGIN = resolve(import.meta.dirname, '..')
 const REPO = resolve(PLUGIN, '..')
@@ -62,66 +62,6 @@ export const EXPECTED_ANCHORS = Object.freeze({
 })
 
 const DSH_DOCK_SLOTS = new Set(['conversation.input.dock', 'conversation.composer.dock'])
-
-function loadAcorn() {
-  const roots = [
-    join(PLUGIN, 'package.json'),
-    join(PLUGIN, 'dev', 'harness', 'package.json'),
-    join(REPO, 'app', 'package.json'),
-  ]
-  for (const anchor of roots) {
-    try {
-      const req = createRequire(anchor)
-      return req('acorn')
-    } catch {
-      // try next root
-    }
-  }
-  throw new Error('composer-slot-guard requires acorn (expected in ds-bot/dev/harness/node_modules or app/node_modules)')
-}
-
-const acorn = loadAcorn()
-
-export function parseModule(source) {
-  return acorn.parse(source, {
-    ecmaVersion: 'latest',
-    sourceType: 'module',
-    allowHashBang: true,
-  })
-}
-
-function walkAst(node, visitor, { enterFunction = true } = {}) {
-  if (!node || typeof node !== 'object') return
-  const stop = visitor(node)
-  if (stop === false) return
-  for (const [key, value] of Object.entries(node)) {
-    if (key === 'start' || key === 'end' || key === 'loc' || key === 'range') continue
-    if (!enterFunction && key === 'body' && (
-      node.type === 'FunctionDeclaration'
-      || node.type === 'FunctionExpression'
-      || node.type === 'ArrowFunctionExpression'
-    )) {
-      continue
-    }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        if (item && typeof item === 'object' && typeof item.type === 'string') {
-          walkAst(item, visitor, { enterFunction })
-        }
-      }
-    } else if (value && typeof value === 'object' && typeof value.type === 'string') {
-      walkAst(value, visitor, { enterFunction })
-    }
-  }
-}
-
-function unwrapExpr(node) {
-  let cur = node
-  while (cur && (cur.type === 'ChainExpression' || cur.type === 'ParenthesizedExpression')) {
-    cur = cur.expression
-  }
-  return cur
-}
 
 function evalStaticString(node) {
   const n = unwrapExpr(node)
@@ -285,19 +225,133 @@ export function unwrapBranches(node) {
   return [n]
 }
 
-function describeLeafNode(node, source) {
+
+// Binding-origin resolution for slot components: import aliases (including
+// `import * as`), local aliases, one-level `.bind(...)` wraps and `let`
+// reassignments all resolve back to the original (imported) component name,
+// so a slot cannot hide behind a local rename. Union semantics: any origin
+// that may flow into a name contributes, and the *imported* original wins
+// when present — fail-closed over-approximation, never a guess the other way.
+function collectBindingOrigins(ast) {
+  const importByLocal = new Map()
+  const origins = new Map() // local name -> Set<originalName>
+  const passthrough = new Set() // names bound from props.children
+  const lastAssigned = new Map() // name -> original from the latest `name = X` assignment (source order)
+  const addOrigin = (name, original) => {
+    if (!name || !original) return
+    if (!origins.has(name)) origins.set(name, new Set())
+    origins.get(name).add(original)
+  }
+  const collectFrom = (targetName, node, depth = 0) => {
+    const n = unwrapExpr(node)
+    if (!n || depth > 4 || !targetName) return
+    if (n.type === 'Identifier') {
+      const imp = importByLocal.get(n.name)
+      if (imp && imp !== '*') addOrigin(targetName, imp)
+      for (const o of origins.get(n.name) ?? []) addOrigin(targetName, o)
+      addOrigin(targetName, n.name)
+    } else if (n.type === 'CallExpression') {
+      const callee = unwrapExpr(n.callee)
+      if (callee?.type === 'MemberExpression' && getMemberPropertyName(callee) === 'bind') collectFrom(targetName, callee.object, depth + 1)
+    } else if (n.type === 'ConditionalExpression') {
+      collectFrom(targetName, n.consequent, depth + 1); collectFrom(targetName, n.alternate, depth + 1)
+    } else if (n.type === 'LogicalExpression') {
+      collectFrom(targetName, n.left, depth + 1); collectFrom(targetName, n.right, depth + 1)
+    }
+  }
+  const addOriginTo = (name) => {
+    const imp = importByLocal.get(name)
+    if (imp && imp !== '*') addOrigin(name, imp)
+    for (const o of [...(origins.get(name) ?? [])]) addOrigin(name, o)
+  }
+  for (let pass = 0; pass < 3; pass += 1) {
+    walkAst(ast, (node) => {
+      if (node.type === 'ImportDeclaration') {
+        for (const spec of node.specifiers) {
+          if (spec.type === 'ImportNamespaceSpecifier') importByLocal.set(spec.local.name, '*')
+          else if (spec.type === 'ImportDefaultSpecifier') importByLocal.set(spec.local.name, 'default')
+          else importByLocal.set(spec.local.name, spec.imported.name)
+        }
+        return undefined
+      }
+      if ((node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') && node.params?.[0]?.type === 'ObjectPattern') {
+        for (const prop of node.params[0].properties) {
+          if (prop.type !== 'Property') continue
+          const key = prop.key?.name ?? evalStaticString(prop.key)
+          if (key === 'children' && prop.value?.type === 'Identifier') passthrough.add(prop.value.name)
+        }
+        return undefined
+      }
+      if (node.type === 'VariableDeclarator') {
+        if (node.id?.type === 'ObjectPattern' && node.init) {
+          for (const prop of node.id.properties) {
+            const key = prop.key?.name ?? evalStaticString(prop.key)
+            if (key === 'children' && prop.value?.type === 'Identifier') passthrough.add(prop.value.name)
+          }
+        } else if (node.id?.type === 'Identifier' && node.init) {
+          collectFrom(node.id.name, node.init)
+          addOriginTo(node.id.name)
+        }
+        return undefined
+      }
+      if (node.type === 'AssignmentExpression' && node.left.type === 'Identifier' && node.right.type === 'Identifier') {
+        addOriginTo(node.right.name)
+        for (const o of origins.get(node.right.name) ?? []) addOrigin(node.left.name, o)
+        const imp = importByLocal.get(node.right.name)
+        if (imp) addOrigin(node.left.name, imp)
+        addOrigin(node.left.name, node.right.name)
+        lastAssigned.set(node.left.name, imp && imp !== '*' ? imp : node.right.name)
+        return undefined
+      }
+      return undefined
+    })
+  }
+  return { importByLocal, origins, passthrough, lastAssigned }
+}
+
+function resolveComponentName(name, bindings) {
+  if (!bindings || !name) return name
+  const imp = bindings.importByLocal.get(name)
+  if (imp && imp !== '*') return imp
+  // A later `name = X` reassignment is the value the use site observes.
+  const assigned = bindings.lastAssigned?.get(name)
+  if (assigned && assigned !== name) return assigned
+  const set = bindings.origins.get(name)
+  if (set) {
+    // Prefer an imported original over the local spelling.
+    for (const o of set) if (bindings.importByLocal.has(o) || o !== name) return o
+    for (const o of set) return o
+  }
+  return name
+}
+
+function isPropsChildren(node) {
+  const n = unwrapExpr(node)
+  if (!n || n.type !== 'MemberExpression') return false
+  if (getMemberPropertyName(n) !== 'children') return false
+  const obj = unwrapExpr(n.object)
+  if (obj?.type === 'Identifier' && obj.name === 'props') return true
+  // this.props.children
+  return obj?.type === 'MemberExpression' && getMemberPropertyName(obj) === 'props' && obj.object?.type === 'ThisExpression'
+}
+
+function describeLeafNode(node, source, bindings = null) {
   const n = unwrapExpr(node)
   if (!n) return 'expr:<empty>'
   if (n.type === 'SpreadElement') return `spread:${source.slice(n.start, n.end).replace(/\s+/g, ' ').slice(0, 40)}`
-  if (n.type === 'Identifier') return `ident:${n.name}`
+  if (isPropsChildren(n)) return 'props-children'
+  if (n.type === 'Identifier') {
+    if (bindings?.passthrough?.has(n.name)) return 'props-children'
+    return `ident:${n.name}`
+  }
 
   if (n.type === 'CallExpression') {
     const callee = unwrapExpr(n.callee)
     if (callee?.type === 'Identifier' && callee.name === 'dock') {
       const name = evalStaticString(n.arguments[0]) ?? '<dynamic>'
       const innerLeaves = n.arguments[1] ? unwrapBranches(n.arguments[1]) : []
-      if (innerLeaves.length === 1) return `dock:${name}:${describeLeafNode(innerLeaves[0], source)}`
-      return `dock:${name}:<multi:${innerLeaves.map(l => describeLeafNode(l, source)).join('|')}>`
+      if (innerLeaves.length === 1) return `dock:${name}:${describeLeafNode(innerLeaves[0], source, bindings)}`
+      return `dock:${name}:<multi:${innerLeaves.map(l => describeLeafNode(l, source, bindings)).join('|')}>`
     }
     if (isCreateElementCallee(callee)) {
       const typeArg = unwrapExpr(n.arguments[0])
@@ -305,7 +359,11 @@ function describeLeafNode(node, source) {
       if (tag !== null) {
         return `tag:${tag}.${normalizedTagClass(n.arguments[1])}`
       }
-      if (typeArg?.type === 'Identifier') return `component:${typeArg.name}`
+      if (typeArg?.type === 'Identifier') return `component:${resolveComponentName(typeArg.name, bindings)}`
+      if (typeArg?.type === 'MemberExpression') {
+        const propName = getMemberPropertyName(typeArg)
+        if (propName) return `component:${propName}`
+      }
       return `component:<dynamic:${source.slice(typeArg?.start ?? n.start, typeArg?.end ?? n.end).slice(0, 32)}>`
     }
   }
@@ -385,6 +443,7 @@ function collectCanonicalShadowExemptCalls(declNode, slotsAliases) {
 
 export function extractDshDocks(source) {
   const ast = parseModule(source)
+  const bindings = collectBindingOrigins(ast)
   const dshInputDock = {}
   const dshComposerDock = {}
 
@@ -425,7 +484,7 @@ export function extractDshDocks(source) {
       const id = evalStaticString(idNode) ?? '<dynamic>'
       const compNode = unwrapExpr(args[2])
       const comp = compNode?.type === 'Identifier'
-        ? compNode.name
+        ? resolveComponentName(compNode.name, bindings)
         : `<dynamic:${source.slice(compNode?.start ?? node.start, compNode?.end ?? node.end).slice(0, 32)}>`
       const sig = `${id}:${comp}`
       if (slot === 'conversation.input.dock') addCount(dshInputDock, sig)
@@ -582,6 +641,7 @@ function walkRenderedChildrenOnly(node, visitor) {
 
 export function extractComposerAreaSlots(source) {
   const ast = parseModule(source)
+  const bindings = collectBindingOrigins(ast)
   const desktopComposerRoot = {}
   const desktopCardDock = {}
   const desktopComposerWrap = {}
@@ -599,7 +659,7 @@ export function extractComposerAreaSlots(source) {
           && evalStaticString(rootLeaf.arguments[0]) === 'div'
           && hasExactStaticClass(rootLeaf.arguments[1], 'dsb-composer-root')
         if (!isRootAnchor) {
-          addCount(desktopComposerRoot, `<non-anchor-return>:${describeLeafNode(rootLeaf, source)}`)
+          addCount(desktopComposerRoot, `<non-anchor-return>:${describeLeafNode(rootLeaf, source, bindings)}`)
           continue
         }
         rootAnchors += 1
@@ -616,11 +676,11 @@ export function extractComposerAreaSlots(source) {
               for (const dockChild of leaf.arguments.slice(2)) {
                 const dockLeaves = dockChild.type === 'SpreadElement' ? [dockChild] : unwrapBranches(dockChild)
                 for (const dockLeaf of dockLeaves) {
-                  addCount(desktopCardDock, describeLeafNode(dockLeaf, source))
+                  addCount(desktopCardDock, describeLeafNode(dockLeaf, source, bindings))
                 }
               }
             } else {
-              addCount(desktopComposerRoot, describeLeafNode(leaf, source))
+              addCount(desktopComposerRoot, describeLeafNode(leaf, source, bindings))
             }
           }
         }
@@ -637,14 +697,14 @@ export function extractComposerAreaSlots(source) {
           && evalStaticString(wrapLeaf.arguments[0]) === 'div'
           && hasExactStaticClass(wrapLeaf.arguments[1], 'dsb-composer-wrap')
         if (!isWrapAnchor) {
-          addCount(desktopComposerWrap, `<non-anchor-return>:${describeLeafNode(wrapLeaf, source)}`)
+          addCount(desktopComposerWrap, `<non-anchor-return>:${describeLeafNode(wrapLeaf, source, bindings)}`)
           continue
         }
         wrapAnchors += 1
         for (const childArg of wrapLeaf.arguments.slice(2)) {
           const leaves = childArg.type === 'SpreadElement' ? [childArg] : unwrapBranches(childArg)
           for (const leaf of leaves) {
-            addCount(desktopComposerWrap, describeLeafNode(leaf, source))
+            addCount(desktopComposerWrap, describeLeafNode(leaf, source, bindings))
           }
         }
       }
@@ -665,6 +725,7 @@ export function extractComposerAreaSlots(source) {
 
 export function extractChatSlots(source) {
   const ast = parseModule(source)
+  const bindings = collectBindingOrigins(ast)
   const desktopChatRoot = {}
   const desktopClassicConv = {}
   let chatAnchors = 0
@@ -689,14 +750,14 @@ export function extractChatSlots(source) {
           && evalStaticString(rootLeaf.arguments[0]) === 'div'
           && hasExactStaticClass(rootLeaf.arguments[1], 'dsb-chat')
         if (!isChatAnchor) {
-          addCount(desktopChatRoot, `<non-anchor-return>:${describeLeafNode(rootLeaf, source)}`)
+          addCount(desktopChatRoot, `<non-anchor-return>:${describeLeafNode(rootLeaf, source, bindings)}`)
           continue
         }
         chatAnchors += 1
         for (const childArg of rootLeaf.arguments.slice(2)) {
           const leaves = childArg.type === 'SpreadElement' ? [childArg] : unwrapBranches(childArg)
           for (const leaf of leaves) {
-            addCount(desktopChatRoot, describeLeafNode(leaf, source))
+            addCount(desktopChatRoot, describeLeafNode(leaf, source, bindings))
             // Traverse ONLY rendered React children (never props/dead code) to inspect `.dsb-classic-conversation`.
             walkRenderedChildrenOnly(leaf, (inner) => {
               if (
@@ -709,7 +770,7 @@ export function extractChatSlots(source) {
                 for (const convChild of inner.arguments.slice(2)) {
                   const convLeaves = convChild.type === 'SpreadElement' ? [convChild] : unwrapBranches(convChild)
                   for (const convLeaf of convLeaves) {
-                    addCount(desktopClassicConv, describeLeafNode(convLeaf, source))
+                    addCount(desktopClassicConv, describeLeafNode(convLeaf, source, bindings))
                   }
                 }
                 return false
@@ -733,11 +794,102 @@ export function extractChatSlots(source) {
   }
 }
 
-export function scanComposerSlots(files = FILES) {
+
+// Assert an allowlisted dock component does not smuggle its own dialog,
+// card frame or nested dock inside its declaration. `componentNames` are the
+// original names as they appear in the allowlist surfaces; pass the source
+// text of the file declaring them. Returns violation strings (empty = clean).
+export function findComponentInternalViolations(source, componentNames) {
+  const ast = parseModule(source)
+  const names = new Set(componentNames)
+  const bindings = collectBindingOrigins(ast)
+  const violations = []
+  const frameTokens = new Set(['bt-q', 'bt-q-raised', 'bt-q-dock', 'bt-q-settled', 'dv-q'])
+  const inspect = (declNode, ownName) => {
+    walkAst(declNode, (node) => {
+      if (node.type === 'CallExpression') {
+        const callee = unwrapExpr(node.callee)
+        if (callee?.type === 'MemberExpression' && getMemberPropertyName(callee) === 'setAttribute') {
+          const key = evalStaticString(node.arguments[0])
+          const val = evalStaticString(node.arguments[1])
+          if (key === 'role' && (val === 'dialog' || val === 'alertdialog')) {
+            violations.push(`${ownName}: contains setAttribute role="${val}"`)
+          }
+          return undefined
+        }
+        if (!isCreateElementCallee(callee)) return undefined
+        const typeArg = unwrapExpr(node.arguments[0])
+        const typeName = typeArg?.type === 'Identifier'
+          ? resolveComponentName(typeArg.name, bindings)
+          : (typeArg?.type === 'MemberExpression' ? getMemberPropertyName(typeArg) : null)
+        if (typeName && /Dock$/.test(typeName) && typeName !== ownName) {
+          violations.push(`${ownName}: nests dock component ${typeName}`)
+        }
+        const props = node.arguments[1]
+        const role = evalStaticString(getObjectProp(props, 'role'))
+        if (role === 'dialog' || role === 'alertdialog') violations.push(`${ownName}: contains role="${role}"`)
+        for (const branch of collectClassBranches(getObjectProp(props, 'className'))) {
+          for (const token of branch.split(/\s+/)) {
+            if (frameTokens.has(token)) violations.push(`${ownName}: contains card frame class "${token}"`)
+          }
+        }
+        return undefined
+      }
+      return undefined
+    })
+  }
+  for (const stmt of ast.body) {
+    const decl = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt
+    if (!decl) continue
+    if (decl.type === 'FunctionDeclaration' && names.has(decl.id?.name)) inspect(decl, decl.id.name)
+    else if (decl.type === 'VariableDeclaration') {
+      for (const d of decl.declarations) {
+        if (d.id?.type !== 'Identifier' || !names.has(d.id.name) || !d.init) continue
+        inspect(d.init, d.id.name)
+      }
+    }
+  }
+  return violations
+}
+
+function allowlistedDockNames(allowlist) {
+  const names = new Set()
+  for (const surface of Object.values(allowlist?.allowed ?? {})) {
+    for (const slot of Object.keys(surface ?? {})) {
+      const m = slot.match(/component:([A-Za-z0-9_]+)/)
+      // CardDock is the sanctioned frame carrier itself (ui/card.js); every
+      // other allowlisted *Dock must stay free of its own dialog/frame/nesting.
+      if (m && /Dock$/.test(m[1]) && m[1] !== 'CardDock') names.add(m[1])
+    }
+  }
+  return [...names]
+}
+
+function findDockDeclarationSource(name, dirs) {
+  const declRe = new RegExp(`(?:function|const|let|var)\\s+${name}\\b|\\b${name}\\s*=`)
+  for (const dir of dirs) {
+    const stack = [dir]
+    while (stack.length > 0) {
+      const current = stack.pop()
+      let entries
+      try { entries = readdirSync(current, { withFileTypes: true }) } catch { continue }
+      for (const entry of entries) {
+        const path = join(current, entry.name)
+        if (entry.isDirectory()) { stack.push(path); continue }
+        if (!entry.name.endsWith('.js') || path.endsWith(join('ui', 'card.js'))) continue
+        const source = readFileSync(path, 'utf8')
+        if (declRe.test(source)) return source
+      }
+    }
+  }
+  return null
+}
+
+export function scanComposerSlots(files = FILES, { allowlist = null } = {}) {
   const dsh = extractDshDocks(readFileSync(files.clientIndex, 'utf8'))
   const composer = extractComposerAreaSlots(readFileSync(files.composerArea, 'utf8'))
   const chat = extractChatSlots(readFileSync(files.chat, 'utf8'))
-  return {
+  const scanned = {
     surfaces: {
       dshInputDock: dsh.dshInputDock,
       dshComposerDock: dsh.dshComposerDock,
@@ -753,6 +905,16 @@ export function scanComposerSlots(files = FILES) {
       ...chat.anchors,
     },
   }
+  if (allowlist) {
+    const dirs = [join(REPO, 'app', 'ui', 'src'), join(PLUGIN, 'src', 'client')]
+    const internals = []
+    for (const name of allowlistedDockNames(allowlist)) {
+      const source = findDockDeclarationSource(name, dirs)
+      if (source) internals.push(...findComponentInternalViolations(source, [name]))
+    }
+    scanned.internals = internals
+  }
+  return scanned
 }
 
 export function readAllowlist(path = ALLOWLIST_PATH) {
@@ -843,6 +1005,8 @@ export function evaluateComposerSlots(allowlist, scanned) {
     }
   }
 
+  for (const violation of scanned?.internals ?? []) violations.push(violation)
+
   return violations
 }
 
@@ -870,7 +1034,7 @@ export function pruneLegacy(allowlist, scanned) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const scanned = scanComposerSlots()
+  const scanned = scanComposerSlots(undefined, { allowlist: readAllowlist() })
   if (process.argv.includes('--write')) {
     const pruned = pruneLegacy(readAllowlist(), scanned)
     writeFileSync(ALLOWLIST_PATH, `${JSON.stringify(pruned, null, 2)}\n`)

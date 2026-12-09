@@ -26,17 +26,11 @@ html[data-windows-titlebar] body .bt-leftcol:not([data-left=rail]) .bt-side-top{
    no-drag would otherwise prevent moving the window while they are open. Keep a top drag
    strip on each layer (or on the scrim child when present, since Chromium collects app-region
    in layout-tree order) and stack the dialog surface and controls after it as no-drag. */
-html[data-windows-titlebar]:not([data-fullscreen]) :is(.dsb-lightbox,.dsb-shortcuts-layer,.dsb-risk-layer,.dsb-fb-backdrop,.dsb-drawer-scrim,.dsb-signin-mask)::before,html[data-windows-titlebar]:not([data-fullscreen]) .dsb-preset-modal-layer>.dsb-preset-modal-scrim::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-titlebar-h,var(--dsb-band));z-index:1;-webkit-app-region:drag;app-region:drag}
-html[data-windows-titlebar]:not([data-fullscreen]) :is(.dsb-lightbox,.dsb-shortcuts-layer,.dsb-risk-layer,.dsb-fb-backdrop,.dsb-signin-mask)[data-leaving]::before,html[data-windows-titlebar]:not([data-fullscreen]) .dsb-preset-modal-layer[data-leaving]>.dsb-preset-modal-scrim::before{-webkit-app-region:initial;app-region:initial}
-html[data-windows-titlebar]:not([data-fullscreen]) :is(.dsb-shortcuts-layer,.dsb-preset-modal-layer,.dsb-risk-layer,.dsb-fb-backdrop,.dsb-signin-mask){padding-top:max(20px,var(--bt-titlebar-h,var(--dsb-band)))}
-:is(.dsb-shortcuts-layer,.dsb-preset-modal-layer,.dsb-risk-layer,.dsb-fb-backdrop,.dsb-lightbox,.dsb-signin-mask)>:is(.dsb-shortcuts,.dsb-preset-modal,.dsb-risk-dialog,.dsb-fb-dialog,.dsb-lightbox-fig,.dsb-signin-dialog){position:relative;z-index:2;-webkit-app-region:no-drag;app-region:no-drag}
+html[data-windows-titlebar]:not([data-fullscreen]) .dsb-drawer-scrim::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-titlebar-h,var(--dsb-band));z-index:1;-webkit-app-region:drag;app-region:drag}
 .dsb-lightbox>:is(.dsb-lightbox-close,.dsb-lightbox-save){z-index:3;-webkit-app-region:no-drag;app-region:no-drag}
 .dsb-lightbox>.dsb-lightbox-copy{z-index:3;-webkit-app-region:no-drag;app-region:no-drag}
 html[data-windows-titlebar]:not([data-fullscreen]) .dsb-lightbox>:is(.dsb-lightbox-close,.dsb-lightbox-save){top:calc(var(--bt-titlebar-h,var(--dsb-band)) + 12px)}
 html[data-windows-titlebar]:not([data-fullscreen]) .dsb-lightbox>.dsb-lightbox-copy{top:calc(var(--bt-titlebar-h,var(--dsb-band)) + 12px)}
-html[data-windows-titlebar]:not([data-fullscreen]) .dsb-modal-layer{padding-top:max(20px,var(--bt-titlebar-h,var(--dsb-band)))}
-html[data-windows-titlebar]:not([data-fullscreen]) .dsb-modal-layer>.dsb-modal-mask::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-titlebar-h,var(--dsb-band));z-index:1;-webkit-app-region:drag;app-region:drag}
-.dsb-modal-layer>.dsb-modal-dialog{position:relative;z-index:2;-webkit-app-region:no-drag;app-region:no-drag}
 /* Side panels and full panes already clear the caption band vertically via styles.js
    (--bt-caption-band), so their top rows sit below the Windows caption buttons and must
    not also reserve horizontal right padding for them. */
@@ -54,7 +48,7 @@ html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-le
 html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-leftcol[data-left=rail] .bt-rail-top>.bt-side-collapse:hover{background:var(--bt-hover);color:var(--bt-ink)}
 html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-leftcol[data-left=rail] .bt-rail-top>.bt-side-collapse svg{width:16px;height:16px}
 /* Avoid a window-sized backdrop filter composited over native sidebar vibrancy. */
-html[data-windows-titlebar] body[data-bt-os=macos][data-bt-material=on] .bt-settings-layer>.bt-scrim{-webkit-backdrop-filter:none;backdrop-filter:none;}
+html[data-windows-titlebar] body[data-bt-os=macos][data-bt-material=on] .bt-ui-dialog-mask[data-variant="console"]{-webkit-backdrop-filter:none;backdrop-filter:none;}
 .dsb-side-foot{display:flex;align-items:center;gap:9px;padding:8px 6px 6px}
 .dsb-settings{padding:0;border:0;background:none;border-radius:50%;corner-shape:round;cursor:pointer}
 .dsb-settings:hover .bt-you{background:color-mix(in srgb,var(--bt-ink) 9%,var(--bt-sidebar))}
@@ -188,7 +182,7 @@ body[data-ds-dark-theme] .dsb-quote-pill{background:color-mix(in srgb,var(--bt-a
 .dsb-uimg-btn{padding:0;border:.5px solid var(--bt-line-2);border-radius:12px;overflow:hidden;background:var(--bt-card);cursor:zoom-in;display:block;max-width:240px;max-height:220px;line-height:0}
 .dsb-uimg-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 .dsb-uimg{display:block;max-width:240px;max-height:220px;width:auto;height:auto;object-fit:cover}
-.dsb-lightbox{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:24px;background:rgba(0,0,0,.72)}
+.dsb-lightbox{display:grid;place-items:center}
 .dsb-lightbox-close{position:fixed;top:16px;right:16px;width:36px;height:36px;padding:0;border:0;border-radius:50%;display:inline-grid;place-items:center;background:var(--bt-card);color:var(--bt-ink);cursor:pointer;box-shadow:var(--bt-glass-shadow)}
 .dsb-lightbox-save{position:fixed;top:16px;right:60px;height:36px;padding:0 14px;border-radius:18px;display:inline-flex;align-items:center;gap:6px;background:var(--bt-card);color:var(--bt-ink);font-size:13px;font-weight:500;text-decoration:none;box-shadow:var(--bt-glass-shadow)}
 .dsb-lightbox-copy{position:fixed;top:16px;right:148px;height:36px;padding:0 14px;border:0;border-radius:18px;display:inline-flex;align-items:center;gap:6px;background:var(--bt-card);color:var(--bt-ink);font:inherit;font-size:13px;font-weight:500;cursor:pointer;box-shadow:var(--bt-glass-shadow)}
@@ -273,8 +267,6 @@ body[data-ds-dark-theme] .dsb-quote-pill{background:color-mix(in srgb,var(--bt-a
 .dsb-json-body{margin:4px 0 2px;padding:6px 8px;border-radius:6px;background:color-mix(in srgb,var(--bt-main) 88%,transparent);color:var(--bt-ink);font-family:var(--bt-mono);font-size:11.5px;line-height:17px;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 
 /* Accessible portal Modal (`primitives.js` `Modal`, including `CleanPartHistory`). */
-.dsb-modal-layer{position:fixed;inset:0;z-index:74;display:grid;place-items:center;padding:24px;box-sizing:border-box}
-.dsb-modal-mask{position:absolute;inset:0;background:var(--bt-palette-scrim);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
 .dsb-modal-dialog{width:min(640px,100%);max-height:82vh;display:flex;flex-direction:column;border-radius:16px;border:.5px solid var(--bt-line-2);background:var(--bt-card);box-shadow:var(--bt-dialog-shadow);color:var(--bt-ink);overflow:hidden;outline:none;box-sizing:border-box}
 .dsb-modal-content{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
 .dsb-modal-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 14px 12px 18px;border-bottom:.5px solid var(--bt-line);flex:none}
@@ -548,7 +540,7 @@ button.dsb-sub-crumb:focus-visible{outline:2px solid var(--bt-accent);outline-of
 .dsb-compaction-summary{margin:0 auto;max-width:min(680px,100%);padding:10px 12px;border-radius:12px;background:var(--bt-card);box-shadow:inset 0 0 0 1px var(--bt-line);color:var(--bt-ink-2);font-size:13px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;box-sizing:border-box}
 
 .dsb-slot-error,.dsb-session-error,.dsb-card-error-compact{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0;padding:8px 12px;border-radius:12px;background:var(--bt-card);box-shadow:inset 0 0 0 1px var(--bt-line);color:var(--bt-ink-2);font-size:13px;line-height:18px;box-sizing:border-box}
-.dsb-frame>.dsb-slot-error{position:fixed;left:50%;bottom:24px;z-index:90;transform:translateX(-50%);max-width:min(520px,calc(100vw - 32px));margin:0}
+.dsb-frame>.dsb-slot-error{position:fixed;left:50%;bottom:24px;z-index:var(--bt-z-lightbox);transform:translateX(-50%);max-width:min(520px,calc(100vw - 32px));margin:0}
 .dsb-session-error{margin:0 0 10px}
 .dsb-card-error{pointer-events:auto}
 .dsb-card-error-compact{width:100%;max-width:min(992px,100%);justify-content:flex-start}
@@ -894,7 +886,6 @@ body[data-ds-dark-theme] .dsb-pv-md{color:color-mix(in srgb,var(--bt-ink) 86%,tr
 .dsb-term-host .xterm-viewport::-webkit-scrollbar-thumb:hover{background-color:var(--bt-ink-3)}
 
 /* Keyboard shortcuts cheatsheet modal. */
-.dsb-shortcuts-layer{position:fixed;inset:0;z-index:75;display:grid;place-items:center;padding:24px;background:rgba(0,0,0,.46)}
 .dsb-shortcuts{width:min(520px,100%);max-height:80vh;display:flex;flex-direction:column;border-radius:16px;background:var(--bt-card);box-shadow:inset 0 0 0 1px var(--bt-line-2),var(--bt-dialog-shadow);color:var(--bt-ink);overflow:hidden}
 .dsb-shortcuts-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 14px 10px 18px;border-bottom:1px solid var(--bt-line)}
 .dsb-shortcuts-head-actions{display:inline-flex;align-items:center;gap:8px;flex:none}
@@ -1000,7 +991,7 @@ html[data-windows-titlebar] .dsb-frame[data-surface=agent][data-collapsed] .dsb-
 .dsb-classic-bar-pill:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
 .dsb-classic-bar-pill svg{width:14px;height:14px;flex:none}
 .dsb-classic-pill-count{font-variant-numeric:tabular-nums}
-.dsb-classic-popover{position:absolute;right:0;top:calc(100% + 6px);width:min(320px,84vw);max-height:380px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:12px;background:var(--bt-card);box-shadow:inset 0 0 0 1px var(--bt-line-2),var(--bt-dialog-shadow);z-index:45;box-sizing:border-box}
+.dsb-classic-popover{position:absolute;right:0;top:calc(100% + 6px);width:min(320px,84vw);max-height:380px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:12px;background:var(--bt-card);box-shadow:inset 0 0 0 1px var(--bt-line-2),var(--bt-dialog-shadow);z-index:var(--bt-z-popover);box-sizing:border-box}
 .dsb-classic-jobs-pop{width:min(420px,90vw)}
 .dsb-classic-pop-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 6px;border-bottom:.5px solid var(--bt-line);font-size:12px;line-height:16px;font-weight:600;color:var(--bt-ink-2)}
 .dsb-classic-pop-list{display:flex;flex-direction:column;gap:4px}
@@ -1300,8 +1291,6 @@ button.dsb-plug-row:hover .dsb-plug-chev{color:var(--bt-ink-2)}
 .dsb-preset-creator:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 .dsb-preset-creator:disabled{opacity:.45;cursor:default}
 .dsb-preset-creator svg{width:15px;height:15px;flex:none}
-.dsb-preset-modal-layer{position:fixed;inset:0;z-index:76;display:grid;place-items:center;padding:24px}
-.dsb-preset-modal-scrim{position:absolute;inset:0;background:rgba(0,0,0,.44)}
 .dsb-preset-modal{position:relative;z-index:1;width:min(680px,100%);max-height:80vh;display:flex;flex-direction:column;border-radius:16px;border:.5px solid var(--bt-line-2);background:var(--bt-card);box-shadow:var(--bt-dialog-shadow);color:var(--bt-ink);overflow:hidden}
 .dsb-preset-modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px 12px 18px;border-bottom:.5px solid var(--bt-line)}
 .dsb-preset-modal-titles{display:flex;align-items:center;gap:8px;min-width:0}
@@ -1310,16 +1299,13 @@ button.dsb-plug-row:hover .dsb-plug-chev{color:var(--bt-ink-2)}
 .dsb-preset-code{margin:0;padding:14px 18px;overflow:auto;flex:1 1 auto;background:var(--bt-sidebar);color:var(--bt-ink);font-family:var(--bt-mono);font-size:12.5px;line-height:19px;white-space:pre;tab-size:2}
 
 /* Text-selection Quote / Annotate popover host (`TextSelectionOverlay`). */
-.dsb-selection-host{position:fixed;z-index:60;pointer-events:auto}
+.dsb-selection-host{position:fixed;z-index:var(--bt-z-popover);pointer-events:auto}
 
 /* DeepSeek account sign-in dialog (`DesktopDeepSeekSignInModal`). */
-.dsb-signin-mask{position:fixed;inset:0;z-index:68;display:grid;place-items:center;padding:24px;background:var(--bt-palette-scrim);box-sizing:border-box;transition:opacity .16s ease-in}
-.dsb-signin-mask[data-leaving]{opacity:0;pointer-events:none}
 .dsb-signin-dialog{width:min(420px,calc(100vw - 32px));padding:18px 20px;border-radius:16px;border:.5px solid var(--bt-line-2);background:var(--bt-card);box-shadow:var(--bt-dialog-shadow);color:var(--bt-ink);box-sizing:border-box;display:flex;flex-direction:column;gap:14px}
-.dsb-signin-mask[data-leaving]>.dsb-signin-dialog{animation:bt-dialog-sink .16s cubic-bezier(.4,0,1,1) forwards}
-@media (prefers-reduced-motion:reduce){.dsb-signin-mask{transition:none}.dsb-signin-mask[data-leaving]>.dsb-signin-dialog{animation:none}}
-body[data-bt-effects=off] .dsb-signin-mask{transition:none}
-body[data-bt-effects=off] .dsb-signin-mask[data-leaving]>.dsb-signin-dialog{animation:none}
+.bt-ui-dialog-mask[data-leaving]>.dsb-signin-dialog{animation:bt-dialog-sink .16s ease forwards}
+@media (prefers-reduced-motion:reduce){.bt-ui-dialog-mask[data-leaving]>.dsb-signin-dialog{animation:none}}
+body[data-bt-effects=off] .bt-ui-dialog-mask[data-leaving]>.dsb-signin-dialog{animation:none}
 .dsb-signin-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .dsb-signin-title{margin:0;font-size:15px;line-height:20px;font-weight:600;color:var(--bt-ink)}
 .dsb-signin-body{display:flex;flex-direction:column;gap:8px;min-height:0}

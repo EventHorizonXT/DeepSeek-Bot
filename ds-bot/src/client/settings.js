@@ -5,7 +5,8 @@ import { IconAgentPresetOutlineMedium, IconArchiveOutlineMedium, IconSettingsOut
 import { AdminStar, BotAvatar, RoomAvatar } from './mark.js'
 import { AgentBadge } from './agent-badge.js'
 import { modelLine } from './bot-models-page.js'
-import { settingsOwnsKeyboard, useCloseLayer, useEscape } from './overlay-hooks.js'
+import { settingsOwnsKeyboard } from './overlay-hooks.js'
+import { Dialog } from './ui/dialog.js'
 export { settingsOwnsKeyboard }
 import { Choice, Segmented, SelectMenu, SettingRow as SetRow, SettingSection as SetSection, Switch } from './ui/controls.js'
 import { useGlide } from './motion.js'
@@ -577,8 +578,6 @@ export function SettingsDialog({ page, id, roster, actions, useUpdate, leaving =
     if (palette) { setPalette(false); return }
     close()
   }, [palette, close])
-  useEscape(onEscape, !leaving)
-  useCloseLayer(onEscape, !leaving)
   // Search sits over the page; a walkthrough under way ends when the user opens it, since
   // the walkthrough keeps the keyboard to its own card.
   const paletteRef = useRef(palette)
@@ -1145,9 +1144,17 @@ export function SettingsDialog({ page, id, roster, actions, useUpdate, leaving =
         !parts && !atHome && !bot && !creatingBot && !room && !enginePlugins && !providerRoute && !section && !['account', 'general', 'appearance', 'plugins', 'usage'].includes(shown) ? partPage(shown) : null))
   }
 
-  return h('div', { className: 'bt-settings-layer', 'data-leaving': leaving || undefined },
-    h('div', { className: 'bt-scrim', onMouseDown: close }),
-    h('div', { ref: dialogRef, className: 'bt-settings', role: 'dialog', 'aria-modal': true, 'aria-label': t('Settings'), 'data-shortcut-modal': 'settings', 'data-home': atHome || undefined },
+  return h(Dialog, {
+    variant: 'console',
+    size: 'xl',
+    leaving,
+    dialogRef,
+    label: t('Settings'),
+    onClose: onEscape,
+    onBackdrop: close,
+    className: 'bt-settings',
+    dataAttrs: { 'data-shortcut-modal': 'settings', 'data-home': atHome || undefined },
+  },
       h('div', { className: 'bt-settings-rail' },
         h('button', { type: 'button', className: 'bt-set-search', 'data-tour': 'search', 'aria-haspopup': 'dialog', 'aria-keyshortcuts': isMac() ? 'Meta+K' : 'Control+K', onClick: openPalette },
           h(SearchIcon),
@@ -1221,5 +1228,5 @@ export function SettingsDialog({ page, id, roster, actions, useUpdate, leaving =
         hasProviders,
         onNavigate: navigateForTour,
         onDismiss: dismissTour,
-      })))
+      }))
 }

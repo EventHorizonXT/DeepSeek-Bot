@@ -11,6 +11,7 @@ import { reducedMotion } from './effects.js'
 import { isLocalRoute } from './agent-routes.js'
 import { PROVIDER_LOGO_CSS, ProviderLogo, matchProviderId } from './provider-logos.js'
 import { SelectMenu } from './select-menu.js'
+import { Dialog } from './ui/dialog.js'
 import { hostText, t } from './i18n.js'
 import { ChatGPTSettings } from './chatgpt-settings.js'
 import { MODEL_EDITOR_CSS, ModelsEditor, modelRows } from './model-editor.js'
@@ -512,7 +513,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
         h(RetryEditor, { key: `retry-${epoch}`, retry: detail.retry, value: draft.retry, disabled: !writable && !customFields, onChange: value => setDraft({ retry: value }) }))) : null,
     detail.removable && !creating ? h('section', { className: 'bt-set-section bt-pv-danger-zone' },
       confirmRemove
-        ? h('div', { className: 'bt-pv-confirm', role: 'alertdialog', 'aria-label': t('Remove provider') },
+        ? h(Dialog, { variant: 'inline', role: 'alertdialog', label: t('Remove provider'), className: 'bt-pv-confirm' },
             h('span', null, t('Remove {name}? Bots on its models need another model.', { name: detail.name })),
             h('div', { className: 'bt-pv-confirm-actions' },
               h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => setConfirmRemove(false) }, t('Keep')),

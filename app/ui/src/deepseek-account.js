@@ -195,7 +195,7 @@ function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, cancelSi
     focusTrap: true,
     initialFocusRef: closeRef,
     label: t('Sign in to DeepSeek'),
-    maskClassName: 'dsb-signin-mask',
+    variant: 'modal', scrim: 'blur',
     className: 'dsb-signin-dialog',
     onClose: dismiss,
     header: h('div', { className: 'dsb-signin-head' },

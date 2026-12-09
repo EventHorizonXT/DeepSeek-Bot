@@ -21,11 +21,34 @@ export const UI_SLOT_APPROVED_LABEL = 'ui-slot-approved'
 export const COMPOSER_SLOT_ALLOWLIST_FILE = 'ds-bot/test/composer-slot-allowlist.json'
 export const UI_ARCH_DEBT_FILE = 'ds-bot/test/ui-architecture-debt.json'
 export const UI_GUARD_ENFORCEMENT_FILES = Object.freeze([
+  // A: guards, shared AST facts, baselines and their tests. Touching these
+  // changes what the architecture gates enforce, so they need maintainer
+  // verification (`ui-slot-approved`) before merge.
+  'ds-bot/scripts/ui-architecture-guard.mjs',
   'ds-bot/scripts/composer-slot-guard.mjs',
+  'ds-bot/scripts/style-debt.mjs',
+  'ds-bot/scripts/lib/acorn.mjs',
+  'ds-bot/scripts/lib/ast-facts.mjs',
+  'ds-bot/test/ui-architecture-debt.json',
+  'ds-bot/test/style-debt.json',
+  'ds-bot/test/composer-slot-allowlist.json',
+  'ds-bot/test/ui-architecture-guard.test.js',
+  'ds-bot/test/style-debt.test.js',
   'ds-bot/test/composer-slot-guard.test.js',
   'app/test/composer-slot-guard.test.mjs',
   'scripts/check-release-milestone.mjs',
   '.github/workflows/pr-merge-guard.yml',
+  // B: core UI carriers. Their APIs (Dialog variants, the LAYER ladder, the
+  // island/card/control surfaces) are the contract every other surface
+  // composes from; widening them needs the same verification.
+  'ds-bot/src/client/ui/dialog.js',
+  'ds-bot/src/client/ui/layers.js',
+  'ds-bot/src/client/ui/island.js',
+  'ds-bot/src/client/ui/controls.js',
+  'ds-bot/src/client/ui/popover.js',
+  'ds-bot/src/client/ui/index.js',
+  'app/ui/src/app.css',
+  'ds-bot/src/client/styles-dsh.js',
 ])
 export const RELEASE_BLOCKER_LABEL = 'release-blocker'
 export const P0_LABEL = 'p0'
