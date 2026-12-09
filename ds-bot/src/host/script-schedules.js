@@ -400,7 +400,7 @@ export function scheduleScriptRoutes(rt) {
 
 export function createScriptSchedules(rt) {
   const { ctx } = rt
-  const filePath = join(rt.home, SCRIPT_SCHEDULES_FILE)
+  const filePath = typeof rt.home === 'string' && rt.home !== '' ? join(rt.home, SCRIPT_SCHEDULES_FILE) : undefined
   const runningIds = new Set()
   const inflightControllers = new Set()
   let cache = null
@@ -413,9 +413,15 @@ export function createScriptSchedules(rt) {
   let disposed = false
 
   const ptcRuntimeOf = () => ctx.get?.('ptcRuntime')
-  const isAvailable = () => ptcRuntimeOf() !== undefined
+  const isAvailable = () => filePath !== undefined && ptcRuntimeOf() !== undefined
 
   function loadStore() {
+    if (filePath === undefined) {
+      cache = { version: 1, tasks: [] }
+      cacheStatKey = ''
+      storeCorrupt = false
+      return cache
+    }
     let key = ''
     try {
       key = statKeyOf(filePath)
@@ -446,6 +452,7 @@ export function createScriptSchedules(rt) {
 
   function mutateStore(mutator) {
     const run = writeChain.then(async () => {
+      if (filePath === undefined) throw invalid('Bot home directory is not configured.')
       const readOnly = rt.readOnly?.()
       if (readOnly !== undefined) throw Object.assign(new Error(readOnly), { code: 'bot/read-only' })
       const lease = typeof rt.teamWriteLease === 'function' ? rt.teamWriteLease() : undefined
@@ -1365,7 +1372,7 @@ export function createScriptSchedules(rt) {
     additionalProperties: false,
   }
 
-  rt.teamTools.push(
+  if (Array.isArray(rt.teamTools)) rt.teamTools.push(
     defineTool({
       name: 'schedule_script',
       description: 'Manage zero-token Code Mode check-script scheduled tasks for this chat or group. On each tick, the TypeScript/JS script runs via await tools.<name>(args) and await state.get(key) / state.set({ key, value }) / state.delete(key) / state.keys(); returning null/false/empty finishes silently with 0 tokens, while returning a non-empty prompt string wakes this chat. User approval is requested when creating or changing a script.',
