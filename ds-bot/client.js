@@ -37302,11 +37302,8 @@ var REPLY_FACES = [["normal", FONT_FILES.latin], ["italic", FONT_FILES.latinItal
   { file: cjk, style, weight, range: "cjk" }
 ]));
 
-// src/client/themes.js
-var fontFace = ({ file, style, weight, range }) => `@font-face{font-family:"${REPLY_FAMILY}";src:url(${FONT_ROUTE}/${file}) format("woff2");font-style:${style};font-weight:${weight};font-display:swap;unicode-range:${FONT_RANGES[range]}}`;
-var SERIF_REPLIES = `${REPLY_FACES.map(fontFace).join("\n")}
-.bt-look-bot,.bt-model-dock .bt-bubble,.bt-bubble .bt-md,.bt-bubble .bt-md :is(h1,h2,h3,h4,h5,h6,th,td){font-family:var(--bt-reply-font,"${REPLY_FAMILY}","Source Han Serif SC","Noto Serif CJK SC","Songti SC"),var(--bt-reply-font-default,sans-serif)}`;
-var THEMES = {
+// src/shared/theme-palette.js
+var BUILT_IN_THEMES = {
   deepseek: {
     label: "DeepSeek",
     light: { bg: "#fcfcfc", sidebar: "#f7f7f7", bubble: "#eeeeee", card: "#ffffff", text: "#141414", user: "#070707", userText: "#fcfcfc", accent: "#4d6bfe" },
@@ -37330,13 +37327,62 @@ var THEMES = {
   fei: {
     label: "Fei",
     light: { bg: "#faf6ee", sidebar: "#f3ede2", bubble: "#efe8db", card: "#fdfbf7", text: "#211f1b", user: "#e2eeec", userText: "#163f46", accent: "#1e8294" },
-    dark: { bg: "#1d1c19", sidebar: "#23221e", bubble: "#2d2b26", card: "#27251f", text: "#f2ede3", user: "#1f4a51", userText: "#e6f1f0", accent: "#3fa9ba" },
-    css: SERIF_REPLIES
+    dark: { bg: "#1d1c19", sidebar: "#23221e", bubble: "#2d2b26", card: "#27251f", text: "#f2ede3", user: "#1f4a51", userText: "#e6f1f0", accent: "#3fa9ba" }
   }
 };
 var DARK_INK = "#141414";
 var accentInk = (accent) => contrast("#ffffff", accent) >= 4.2 ? "#ffffff" : (luminance(accent) + 0.05) ** 2 > 1.05 * (luminance(DARK_INK) + 0.05) ? DARK_INK : "#ffffff";
 var rgba = (hex, alpha) => `rgba(${[1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16)).join(",")},${alpha})`;
+var darkAccent = (accent) => {
+  const ink = ACCENT_INKS.find((id) => INKS[id][0] === accent);
+  return ink === void 0 ? accent : INKS[ink][1];
+};
+var accentIn = (theme, modeName, accent) => (modeName === "dark" ? darkAccent(accent) : accent) ?? theme[modeName].accent;
+function resolveInkColor(color, dark, fallback = "gray") {
+  if (color === void 0) return INKS[inkName(fallback)][dark ? 1 : 0];
+  if (isHex(color)) return color;
+  return INKS[inkName(color)][dark ? 1 : 0];
+}
+function derivePaletteTokens(mode, dark, accent = mode.accent) {
+  return {
+    ink: mode.text,
+    ink2: rgba(mode.text, 0.6),
+    ink3: rgba(mode.text, 0.36),
+    bubble: mode.bubble,
+    sidebar: mode.sidebar,
+    main: mode.bg,
+    card: mode.card,
+    line: rgba(mode.text, 0.08),
+    line2: rgba(mode.text, 0.15),
+    hover: dark ? "rgba(160,160,160,.12)" : "rgba(119,119,119,.09)",
+    active: dark ? "rgba(160,160,160,.2)" : "rgba(119,119,119,.17)",
+    accent,
+    accentInk: accentInk(accent),
+    user: mode.user,
+    userInk: mode.userText,
+    tagBg: rgba(mode.text, dark ? 0.09 : 0.06),
+    tagInk: rgba(mode.text, 0.58),
+    // Warning text and icon: readable on the card in both modes (ui-standard 2.3).
+    warn: dark ? "#f0b84a" : "#8a5a00"
+  };
+}
+function resolveThemes(prefs, custom = {}) {
+  const own = {};
+  for (const [id, theme] of Object.entries(prefs?.themes ?? {})) {
+    if (!USER_THEME.test(id)) continue;
+    try {
+      own[id] = { ...cleanTheme(theme), own: true };
+    } catch {
+    }
+  }
+  return { ...BUILT_IN_THEMES, ...custom, ...own };
+}
+
+// src/client/themes.js
+var fontFace = ({ file, style, weight, range }) => `@font-face{font-family:"${REPLY_FAMILY}";src:url(${FONT_ROUTE}/${file}) format("woff2");font-style:${style};font-weight:${weight};font-display:swap;unicode-range:${FONT_RANGES[range]}}`;
+var SERIF_REPLIES = `${REPLY_FACES.map(fontFace).join("\n")}
+.bt-look-bot,.bt-model-dock .bt-bubble,.bt-bubble .bt-md,.bt-bubble .bt-md :is(h1,h2,h3,h4,h5,h6,th,td){font-family:var(--bt-reply-font,"${REPLY_FAMILY}","Source Han Serif SC","Noto Serif CJK SC","Songti SC"),var(--bt-reply-font-default,sans-serif)}`;
+var THEMES = { ...BUILT_IN_THEMES, fei: { ...BUILT_IN_THEMES.fei, css: SERIF_REPLIES } };
 var SIDEBAR_TINT = 0.4;
 var FLOATING = 0.94;
 var round = (alpha) => Math.round(alpha * 100) / 100;
@@ -37437,34 +37483,29 @@ function deriveThemeMode(canvasHex, accentHex, appearance) {
   };
 }
 function themeVars(mode, dark, accent = mode.accent) {
+  const tokens = derivePaletteTokens(mode, dark, accent);
   return {
-    "--bt-ink": mode.text,
-    "--bt-ink-2": rgba(mode.text, 0.6),
-    "--bt-ink-3": rgba(mode.text, 0.36),
-    "--bt-bubble": mode.bubble,
-    "--bt-sidebar": `var(--bt-skin-sidebar, ${mode.sidebar})`,
-    "--bt-main": `var(--bt-skin-main, ${mode.bg})`,
-    "--bt-card": `var(--bt-skin-card, ${mode.card})`,
-    "--bt-line": rgba(mode.text, 0.08),
-    "--bt-line-2": rgba(mode.text, 0.15),
-    "--bt-hover": dark ? "rgba(160,160,160,.12)" : "rgba(119,119,119,.09)",
-    "--bt-active": dark ? "rgba(160,160,160,.2)" : "rgba(119,119,119,.17)",
-    "--bt-accent": accent,
-    "--bt-accent-ink": accentInk(accent),
-    "--bt-user": mode.user,
-    "--bt-user-ink": mode.userText,
-    "--bt-tag-bg": rgba(mode.text, dark ? 0.09 : 0.06),
-    "--bt-tag-ink": rgba(mode.text, 0.58),
-    // Warning text and icon: readable on the card in both modes (ui-standard 2.3).
-    "--bt-warn": dark ? "#f0b84a" : "#8a5a00"
+    "--bt-ink": tokens.ink,
+    "--bt-ink-2": tokens.ink2,
+    "--bt-ink-3": tokens.ink3,
+    "--bt-bubble": tokens.bubble,
+    "--bt-sidebar": `var(--bt-skin-sidebar, ${tokens.sidebar})`,
+    "--bt-main": `var(--bt-skin-main, ${tokens.main})`,
+    "--bt-card": `var(--bt-skin-card, ${tokens.card})`,
+    "--bt-line": tokens.line,
+    "--bt-line-2": tokens.line2,
+    "--bt-hover": tokens.hover,
+    "--bt-active": tokens.active,
+    "--bt-accent": tokens.accent,
+    "--bt-accent-ink": tokens.accentInk,
+    "--bt-user": tokens.user,
+    "--bt-user-ink": tokens.userInk,
+    "--bt-tag-bg": tokens.tagBg,
+    "--bt-tag-ink": tokens.tagInk,
+    "--bt-warn": tokens.warn
   };
 }
 var declarations = (vars) => Object.entries(vars).map(([name, value]) => `${name}:${value}`).join(";");
-var darkAccent = (accent) => {
-  const ink = ACCENT_INKS.find((id) => INKS[id][0] === accent);
-  return ink === void 0 ? accent : INKS[ink][1];
-};
-var accentIn = (theme, modeName, accent) => (modeName === "dark" ? darkAccent(accent) : accent) ?? theme[modeName].accent;
 var themeCss = (theme, accent) => `html body{${declarations(themeVars(theme.light, false, accent ?? theme.light.accent))}}
 html body[data-ds-dark-theme]{${declarations(themeVars(theme.dark, true, darkAccent(accent) ?? theme.dark.accent))}}
 ${theme.css ?? ""}`;
@@ -37524,15 +37565,8 @@ function registerTheme(id, theme) {
 }
 var allThemes = () => ({ ...THEMES, ...customThemes });
 function themesOf(prefs) {
-  const own = {};
-  for (const [id, theme] of Object.entries(prefs?.themes ?? {})) {
-    if (!USER_THEME.test(id)) continue;
-    try {
-      own[id] = { ...cleanTheme(theme), own: true };
-    } catch {
-    }
-  }
-  return { ...allThemes(), ...own };
+  const themes = resolveThemes(prefs, customThemes);
+  return themes.fei === BUILT_IN_THEMES.fei ? { ...themes, fei: THEMES.fei } : themes;
 }
 var MESSAGE_WIDTH = { min: 50, max: 100, step: 5 };
 var percent = (value, initial) => Number.isInteger(value) && value >= MESSAGE_WIDTH.min && value <= MESSAGE_WIDTH.max ? value : initial;
@@ -38456,6 +38490,25 @@ function messageJumpStep({ row, waiting, failed, cursor }, triedCursors) {
   return "load";
 }
 
+// src/shared/motion-springs.js
+var SPRINGS2 = {
+  shape: { stiffness: 400, damping: 31.2 },
+  tap: { stiffness: 900, damping: 48 },
+  list: { stiffness: 484, damping: 35.2 },
+  stretch: { stiffness: 320, damping: 20 },
+  pop: { stiffness: 500, damping: 22 },
+  // A thumb's two edges: the front runs the fast spring (ω=28), the back the slower
+  // one (ω=17), so the thumb stretches into the move and settles behind it.
+  lead: { stiffness: 784, damping: 48.2 },
+  trail: { stiffness: 289, damping: 29.2 },
+  // Critically damped layout glide (ω≈31.6, ζ=1) for sidebar row reordering.
+  glide: { stiffness: 1e3, damping: 63 },
+  // Critically damped pane slide (ω=28, ζ=1, zero overshoot) for bounded edge surfaces.
+  slide: { stiffness: 784, damping: 56 }
+};
+var micro = (value) => Math.round(value * 1e6) / 1e6;
+var springOf = (w, z) => ({ mass: 1, stiffness: micro(w * w), damping: micro(2 * z * w) });
+
 // src/client/motion.js
 var import_react2 = require("react");
 var noHover = () => window.matchMedia?.("(hover: none)").matches === true;
@@ -38490,15 +38543,15 @@ function springEasing(stiffness, damping) {
   const progress = (ms) => ms >= duration ? 1 : ms <= 0 ? 0 : at2(ms / 1e3);
   return { duration, easing: `linear(${points.join(",")})`, stiffness, damping, progress };
 }
-var SPRING_SHAPE = springEasing(400, 31.2);
-var SPRING_TAP = springEasing(900, 48);
-var SPRING_LIST = springEasing(484, 35.2);
-var SPRING_STRETCH = springEasing(320, 20);
-var SPRING_POP = springEasing(500, 22);
-var SPRING_LEAD = springEasing(784, 48.2);
-var SPRING_TRAIL = springEasing(289, 29.2);
-var SPRING_GLIDE = springEasing(1e3, 63);
-var SPRING_SLIDE = springEasing(784, 56);
+var SPRING_SHAPE = springEasing(SPRINGS2.shape.stiffness, SPRINGS2.shape.damping);
+var SPRING_TAP = springEasing(SPRINGS2.tap.stiffness, SPRINGS2.tap.damping);
+var SPRING_LIST = springEasing(SPRINGS2.list.stiffness, SPRINGS2.list.damping);
+var SPRING_STRETCH = springEasing(SPRINGS2.stretch.stiffness, SPRINGS2.stretch.damping);
+var SPRING_POP = springEasing(SPRINGS2.pop.stiffness, SPRINGS2.pop.damping);
+var SPRING_LEAD = springEasing(SPRINGS2.lead.stiffness, SPRINGS2.lead.damping);
+var SPRING_TRAIL = springEasing(SPRINGS2.trail.stiffness, SPRINGS2.trail.damping);
+var SPRING_GLIDE = springEasing(SPRINGS2.glide.stiffness, SPRINGS2.glide.damping);
+var SPRING_SLIDE = springEasing(SPRINGS2.slide.stiffness, SPRINGS2.slide.damping);
 var QUICK_EDGES = { lead: SPRING_SLIDE, trail: SPRING_SLIDE };
 var spring = (curve, ...properties) => properties.map((property) => `${property} ${curve.duration}ms ${curve.easing}`).join(",");
 function liveSprings(apply2) {
