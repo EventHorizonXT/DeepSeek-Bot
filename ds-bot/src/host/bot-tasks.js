@@ -12,7 +12,7 @@
 // 3. Explicit `bot/unsupported` rejections for retired endpoints (`bot-move-to-background`, etc.).
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { HISTORY_TIMEOUT_MS, SOURCE_KIND } from './constants.js'
+import { HISTORY_TIMEOUT_MS, SEND_CONFIRM_CLAIM_WAIT_MS, SOURCE_KIND } from './constants.js'
 import { threadCurrentOfPart, threadOfPart } from './threads.js'
 
 const TERMINAL_TASK_STATUSES = new Set(['done', 'completed', 'cancelled', 'failed', 'interrupted', 'stopped'])
@@ -368,9 +368,9 @@ export function install(rt) {
   }
   const liveAdmissionEvidence = (sid, requestId) => liveAdmissionKind(sid, requestId) !== undefined ? true : undefined
 
-  const waitForClaimedAdmission = (sessionId, agent, requestId, holdsRequest, timeoutMs = 5000) => {
+  const waitForClaimedAdmission = (sessionId, agent, requestId, holdsRequest, timeoutMs = SEND_CONFIRM_CLAIM_WAIT_MS, signal) => {
     if (holdsRequest()) return Promise.resolve(true)
-    if (disposed || !isClaimedInTurn(agent, requestId)) return Promise.resolve(false)
+    if (disposed || signal?.aborted === true || !isClaimedInTurn(agent, requestId)) return Promise.resolve(false)
     if (typeof ctx.on !== 'function') return Promise.resolve(false)
     return new Promise((resolve) => {
       let settled = false
@@ -381,18 +381,21 @@ export function install(rt) {
         settled = true
         activeAdmissionWaiters.delete(onHostDispose)
         clearTimeout(timer)
+        signal?.removeEventListener?.('abort', onAbort)
         offEvent?.()
         offDisposed?.()
         resolve(ok)
       }
       const onHostDispose = () => finish(holdsRequest())
+      const onAbort = () => finish(holdsRequest())
       const check = () => {
         if (holdsRequest()) return finish(true)
         if (disposed || !isClaimedInTurn(agent, requestId)) return finish(false)
       }
       activeAdmissionWaiters.add(onHostDispose)
+      signal?.addEventListener?.('abort', onAbort, { once: true })
       // Keep the bounded timeout ref'd while waiting; host dispose cancels it immediately.
-      const timer = setTimeout(() => finish(holdsRequest()), timeoutMs)
+      const timer = setTimeout(() => finish(holdsRequest()), Math.max(0, timeoutMs))
       offEvent = ctx.on('session/event', (evSession, ev) => {
         if (evSession?.id !== sessionId) return
         if (ev?.type === 'user/message' || ev?.type === 'turn/end' || ev?.type === 'agent/inbox/spliced') check()
@@ -405,20 +408,66 @@ export function install(rt) {
     })
   }
 
-  const confirmSessionFlushed = async (sessionId, requestId) => {
-    if (typeof ctx.sessions?.flush !== 'function') return false
-    if (typeof sessionId !== 'string' || sessionId === '') return false
+  // Replays the inbox splices of `events`: whether `requestId` is still pending at
+  // the end, and whether its pending state changed at or after index `fromIndex`.
+  const pendingStateOf = (events, requestId, fromIndex = Infinity) => {
+    const pending = { 'next-turn': [], 'next-step': [] }
+    const matches = msg => msg?.id === requestId || msg?.source?.rpcId === requestId
+    let isPending = false
+    let changedSince = false
+    if (!Array.isArray(events)) return { pending: false, changedSince: false }
+    for (let index = 0; index < events.length; index += 1) {
+      const ev = events[index]
+      if (ev?.type !== 'agent/inbox/spliced' || !ev.data) continue
+      const inbox = pending[ev.data.target]
+      if (inbox === undefined) continue
+      const start = ev.data.start
+      const removedCount = ev.data.removedCount ?? 0
+      const inserted = Array.isArray(ev.data.inserted) ? ev.data.inserted : []
+      if (!Number.isSafeInteger(start) || start < 0 || start > inbox.length
+        || !Number.isSafeInteger(removedCount) || removedCount < 0 || start + removedCount > inbox.length) continue
+      inbox.splice(start, removedCount, ...inserted)
+      const now = pending['next-turn'].some(matches) || pending['next-step'].some(matches)
+      if (now !== isPending) {
+        if (index >= fromIndex) changedSince = true
+        isPending = now
+      }
+    }
+    return { pending: isPending, changedSince }
+  }
+
+  const errorCodeOf = error => (typeof error?.code === 'string' && error.code !== ''
+    ? error.code
+    : typeof error?.name === 'string' && error.name !== '' ? error.name : 'Error')
+
+  // Proves that `requestId` is on disk in `sessionId`: an append-only user/message,
+  // or an inbox entry that stayed pending across a completed flush. A claimed entry
+  // proves nothing until its step logs it (a crash in between loses it), so the
+  // check waits for that step up to `claimWaitMs`. `trace` receives why a check
+  // failed; it never carries message content.
+  const confirmSessionFlushed = async (sessionId, requestId, { claimWaitMs = SEND_CONFIRM_CLAIM_WAIT_MS, signal, trace } = {}) => {
+    const unproven = (reason, extra) => {
+      if (trace !== undefined) Object.assign(trace, { reason, sessionId, ...extra })
+      return false
+    }
+    const threw = (error) => {
+      const errorCode = errorCodeOf(error)
+      if (trace === undefined) rt.warn?.('ds-bot: the save check for a message on %s failed: %s', sessionId, errorCode)
+      return unproven('flush-threw', { errorCode })
+    }
+    if (typeof ctx.sessions?.flush !== 'function') return unproven('no-flush')
+    if (typeof sessionId !== 'string' || sessionId === '') return unproven('no-session')
     const agent = ctx.get?.('agents')?.get?.(sessionId)
     const session = agent?.session ?? ctx.sessions?.get?.(sessionId)
-    if (session === undefined) return false
+    if (session === undefined) return unproven('session-missing')
     const canVerifyAdmission = requestId !== undefined && typeof session.snapshotEvents === 'function'
     if (!canVerifyAdmission) {
       try {
-        if ((await ctx.sessions.flush(session)) !== true) return false
+        if ((await ctx.sessions.flush(session)) !== true) return unproven('flush-false')
         if (requestId !== undefined) noteLogicalAdmittedRpc(sessionId, requestId, { durable: true })
         return true
-      } catch {
-        return false
+      } catch (error) {
+        return threw(error)
       }
     }
     const hasUserMessageIn = events => events.some(
@@ -440,33 +489,47 @@ export function install(rt) {
       for (let pass = 0; pass < 4; pass += 1) {
         let before = session.snapshotEvents?.() ?? []
         let hadUserMessageBeforeFlush = hasUserMessageIn(before)
-        const hadDurableInboxBeforeFlush = !hadUserMessageBeforeFlush
-          && collectAdmittedIdsFromEvents(before).has(requestId)
-        if (!hadUserMessageBeforeFlush && !hadDurableInboxBeforeFlush) {
-          if (agent === undefined || !isClaimedInTurn(agent, requestId)) return false
-          if (!(await waitForClaimedAdmission(sessionId, agent, requestId, hasUserMessageNow))) return false
+        if (!hadUserMessageBeforeFlush && !pendingStateOf(before, requestId).pending) {
+          if (agent === undefined || !isClaimedInTurn(agent, requestId)) return unproven('no-evidence')
+          // The step that claimed it logs it only after every pre-step hook ran:
+          // compaction, or a part switch deciding to move on, can take far longer
+          // than an ordinary step.
+          const waitStarted = Date.now()
+          await waitForClaimedAdmission(sessionId, agent, requestId, hasUserMessageNow, claimWaitMs, signal)
           before = session.snapshotEvents?.() ?? []
           hadUserMessageBeforeFlush = hasUserMessageIn(before)
-          if (!hadUserMessageBeforeFlush) return false
+          if (!hadUserMessageBeforeFlush) {
+            // A part switch parks what the step claimed back in this inbox; the
+            // next pass proves that entry like any other pending one.
+            if (pendingStateOf(before, requestId).pending) continue
+            const waitedMs = Date.now() - waitStarted
+            if (isClaimedInTurn(agent, requestId)) return unproven(signal?.aborted === true ? 'aborted' : 'claim-timeout', { waitedMs })
+            return unproven('claim-ended', { waitedMs })
+          }
         }
         const beforeLen = before.length
-        if ((await ctx.sessions.flush(session)) !== true) return false
+        if ((await ctx.sessions.flush(session)) !== true) return unproven('flush-false')
         if (hadUserMessageBeforeFlush) {
           noteLogicalAdmittedRpc(sessionId, requestId, { durable: true, userMessage: true })
           return true
         }
         const after = session.snapshotEvents?.() ?? []
-        const spliceMutatedDuringFlush = after.length < beforeLen
-          || after.slice(beforeLen).some(ev => ev?.type === 'agent/inbox/spliced')
-        if (!spliceMutatedDuringFlush && !hasUserMessageIn(after) && collectAdmittedIdsFromEvents(after).has(requestId)) {
-          if (supersededWithInboxOnlyEvidence()) return false
+        // Logged while the flush ran: the next pass flushes the receipt itself.
+        if (after.length < beforeLen || hasUserMessageIn(after)) continue
+        // Every state on disk now is a prefix of `after` at least `beforeLen` long.
+        // If the entry stayed pending through all of them, any crash keeps it.
+        // Splices of other messages do not matter; a claim, park or removal of
+        // this one does.
+        const { pending, changedSince } = pendingStateOf(after, requestId, beforeLen)
+        if (pending && !changedSince) {
+          if (supersededWithInboxOnlyEvidence()) return unproven('superseded')
           noteLogicalAdmittedRpc(sessionId, requestId, { durable: true, userMessage: false })
           return true
         }
       }
-      return false
-    } catch {
-      return false
+      return unproven('inbox-churn')
+    } catch (error) {
+      return threw(error)
     }
   }
 

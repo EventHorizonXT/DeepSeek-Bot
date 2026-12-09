@@ -216,6 +216,15 @@ export const ASIDE_LIMIT = 'Answer cut off at the output limit.'
 
 export const STEER_CUT = 'ds-bot/steer'
 
+// How long a send waits for proof that its message is saved while the Bot is still
+// moving it: a step that claimed it but has not logged it yet (compaction, a part
+// switch deciding), or a part switch handing it to the next part. Past this the send
+// answers bot/unavailable with its requestId, so the same message can be retried.
+export const SEND_CONFIRM_WAIT_MS = 120_000
+// The same wait for IM redeliveries, which retry on their own and must not hold
+// up the rest of their chat.
+export const SEND_CONFIRM_CLAIM_WAIT_MS = 5_000
+
 // Inactive Bot, group, task, and DSH Agent Sessions unload from V8 memory after
 // this idle grace period and resume transparently from disk on next use.
 export const SESSION_IDLE_UNLOAD_MS = 5 * 60_000

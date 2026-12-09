@@ -1880,6 +1880,8 @@ export interface HostRuntime {
   schedulerRetryInitialMs?: any
   /** @externalHook test timing override in dsh-adapter.js */
   schedulerRetryMaxMs?: any
+  /** @externalHook test timing override in channel.js */
+  sendConfirmWaitMs?: any
   /** @externalHook test shell detection override in workspace-panel.js */
   shellDetectOptions?: any
   /** @externalHook test platform override in workspace-panel.js */

@@ -2278,3 +2278,339 @@ test('Issue #3078: HTTP and IM durability guards reject inbox-only proof if part
   assert.equal(host.rt.isDurableProofStillValid(oldSid, reqId, false), false)
   assert.equal(host.rt.isDurableProofStillValid(oldSid, reqId, true), true)
 })
+
+// Longer than the fixed 5 s the confirmation used to give a claimed message or an
+// in-flight part switch before it answered bot/unavailable (#3442).
+const PAST_OLD_CONFIRM_WINDOW_MS = 6000
+
+const sendUnconfirmedEntries = async host => (await host.rt.diagnostics.entries()).filter(entry => entry.code === 'SEND_UNCONFIRMED')
+
+// Holds the step that claimed `requestId` in a real `agent/pre-step` hook, the way
+// pressure compaction or a part-switch decision holds it on a large part: DSH takes
+// the entry out of the inbox first and logs its user/message only after every hook ran.
+const holdClaimingStep = (host, requestId) => {
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const dispose = host.root.on('agent/pre-step', async (payload, next) => {
+    if (payload.messages?.some(message => message?.source?.rpcId === requestId)) {
+      entered.resolve(payload.agent?.id)
+      await release.promise
+    }
+    return next()
+  })
+  return {
+    entered: entered.promise,
+    release: () => release.resolve(),
+    dispose: () => { try { dispose?.() } catch {} },
+  }
+}
+
+const loggedIn = (session, requestId) => (session?.snapshotEvents?.() ?? []).filter(
+  ev => ev?.type === 'user/message' && ev.data?.source?.rpcId === requestId,
+).length
+
+test('Issue #3442: a message inserted while the Bot works confirms once its step logs it, even when that step outlasts the old window', async (t) => {
+  const firstPrompt = `HOLD-LONG-TASK-${randomUUID()}`
+  const insertBody = `INSERT-WHILE-BUSY-${randomUUID()}`
+  const host = await createRealDshWebHost(t, { holdStreamFor: firstPrompt })
+  const state = await host.postBot('state', {})
+  const chief = state.body.value.bots.find(b => b.id === state.body.value.mainBotId)
+  assert.ok(chief)
+  const sid = chief.sessionId
+
+  const first = await host.postBot('send', { sessionId: chief.id, requestId: `long-task-${randomUUID()}`, text: firstPrompt })
+  assert.deepEqual(first.body, { ok: true, value: true })
+  await host.holdStarted.promise
+
+  const insertRid = `insert-${randomUUID()}`
+  const hold = holdClaimingStep(host, insertRid)
+  const origPrompt = host.root.sessionController.prompt.bind(host.root.sessionController)
+  host.root.sessionController.prompt = async (req, sig) => {
+    const res = await origPrompt(req, sig)
+    if (req.requestId === insertRid) {
+      // The long step ends; the next step boundary claims the insert and the hook holds it,
+      // so the confirmation starts with the message claimed and not yet logged.
+      host.holdGate.resolve()
+      await hold.entered
+    }
+    return res
+  }
+  try {
+    let settled = false
+    const sending = host.postBot('send', { sessionId: chief.id, requestId: insertRid, mode: 'steer', text: insertBody })
+      .finally(() => { settled = true })
+    await hold.entered
+    const session = host.root.sessions.get(sid)
+    assert.equal(loggedIn(session, insertRid), 0, 'the claiming step is still held before its user/message')
+    await delay(PAST_OLD_CONFIRM_WINDOW_MS)
+    assert.equal(settled, false, 'the send must keep waiting while the step that claimed it is still running')
+
+    hold.release()
+    const sent = await sending
+    assert.deepEqual(sent.body, { ok: true, value: true })
+    assert.equal(loggedIn(session, insertRid), 1)
+
+    const crashDir = host.snapshotCrashDisk()
+    const host2 = await createRealDshWebHost(t, { baseDir: crashDir })
+    const persisted = await host2.rt.readSessionEvidence(sid, undefined, { preferPersisted: true })
+    assert.equal(persisted.status, 'ok')
+    assert.equal(
+      persisted.events.filter(ev => ev?.type === 'user/message' && ev.data?.source?.rpcId === insertRid && textOf(ev.data) === insertBody).length,
+      1,
+      'a confirmed insert must already be on disk when HTTP 200 returns',
+    )
+    assert.deepEqual(await sendUnconfirmedEntries(host), [])
+  } finally {
+    hold.release()
+    hold.dispose()
+    host.root.sessionController.prompt = origPrompt
+  }
+})
+
+test('Issue #3442: a send racing an automatic part switch confirms on the replacement part even when the handoff outlasts the old window', async (t) => {
+  const host = await createRealDshWebHost(t)
+  const state = await host.postBot('state', {})
+  const chief = state.body.value.bots.find(b => b.id === state.body.value.mainBotId)
+  assert.ok(chief)
+  const oldSid = host.rt.chatOf(chief.id)
+
+  const warm = await host.postBot('send', { sessionId: chief.id, requestId: `warm-${randomUUID()}`, text: `warmup ${randomUUID()}` })
+  assert.deepEqual(warm.body, { ok: true, value: true })
+  {
+    const { agent } = await host.root.sessionController.resolveAgent(oldSid)
+    await settle(() => agent.status === 'idle', 5000, 'warmup turn did not settle')
+  }
+
+  const requestId = `switch-race-${randomUUID()}`
+  const body = `SWITCH-RACE-${randomUUID()}`
+  const evidenceIn = session => (session?.snapshotEvents?.() ?? []).some(
+    ev => (ev?.type === 'user/message' && ev.data?.source?.rpcId === requestId)
+      || (ev?.type === 'agent/inbox/spliced' && Array.isArray(ev.data?.inserted) && ev.data.inserted.some(msg => msg?.source?.rpcId === requestId)),
+  )
+
+  const createEntered = Promise.withResolvers()
+  const releaseCreate = Promise.withResolvers()
+  const releaseOldFlush = Promise.withResolvers()
+  let replacementSid
+  let oldFlushInFlight = false
+  let oldGateReleased = false
+  let activationHeldAt
+  const origCreateSession = host.rt.createSession.bind(host.rt)
+  const origFlush = host.root.sessions.flush.bind(host.root.sessions)
+  const origEnsure = host.rt.ensureCapabilities.bind(host.rt)
+  host.rt.createSession = async (...args) => {
+    const created = await origCreateSession(...args)
+    if (replacementSid === undefined) {
+      replacementSid = typeof created === 'string' ? created : created?.sessionId ?? created?.id
+      createEntered.resolve()
+      await releaseCreate.promise
+    }
+    return created
+  }
+  // The old part's confirm-flush spans the switch commit, so the confirmation finds the
+  // message pending on a part that was retired meanwhile.
+  host.root.sessions.flush = async (session) => {
+    if (session?.id === oldSid && !oldGateReleased && evidenceIn(session)) {
+      oldFlushInFlight = true
+      await releaseOldFlush.promise
+    }
+    return origFlush(session)
+  }
+  // After the commit the switch activates the new part before it hands the waiting
+  // input on; on a real host that loads tools, MCP servers and skills.
+  host.rt.ensureCapabilities = async (sid, ...rest) => {
+    if (activationHeldAt === undefined && replacementSid !== undefined && sid === replacementSid && host.rt.pastOwners.has(oldSid)) {
+      activationHeldAt = Date.now()
+      await delay(PAST_OLD_CONFIRM_WINDOW_MS)
+    }
+    return origEnsure(sid, ...rest)
+  }
+
+  let sending
+  try {
+    const switchPromise = host.rt.recoverNewPart(chief.id, oldSid, { manual: true, clean: true })
+      .then(result => ({ result }), error => ({ error }))
+    await createEntered.promise
+
+    let settled = false
+    sending = host.postBot('send', { sessionId: chief.id, requestId, text: body }).finally(() => { settled = true })
+    await settle(() => evidenceIn(host.root.sessions.get(oldSid)), 5000, 'the send never reached the old part inbox')
+
+    releaseCreate.resolve()
+    await settle(() => host.rt.pastOwners.has(oldSid) && oldFlushInFlight, 5000, 'the switch did not commit while the confirm-flush was in flight')
+    oldGateReleased = true
+    releaseOldFlush.resolve()
+    const releasedAt = Date.now()
+    await settle(() => activationHeldAt !== undefined, 5000, 'the committed switch never activated the replacement part')
+    await delay(Math.max(0, Math.max(releasedAt, activationHeldAt) + 5300 - Date.now()))
+    assert.equal(settled, false, 'the send must keep waiting while the running switch is still handing it on')
+    assert.equal(evidenceIn(host.root.sessions.get(replacementSid)), false, 'the replacement part does not hold it yet')
+
+    const res = await sending
+    assert.deepEqual(res.body, { ok: true, value: true })
+    const settledSwitch = await switchPromise
+    assert.equal(settledSwitch.error, undefined, `part switch failed: ${settledSwitch.error ?? ''}`)
+
+    const crashDir = host.snapshotCrashDisk()
+    const host2 = await createRealDshWebHost(t, { baseDir: crashDir })
+    const persisted = await host2.rt.readSessionEvidence(replacementSid, undefined, { preferPersisted: true })
+    assert.equal(persisted.status, 'ok')
+    assert.equal(persisted.persisted, true)
+    assert.ok(
+      persisted.events.some(ev => (ev?.type === 'user/message' && textOf(ev.data) === body)
+        || (ev?.type === 'agent/inbox/spliced' && Array.isArray(ev.data?.inserted) && ev.data.inserted.some(msg => textOf(msg) === body))),
+      'the forwarded message must be on disk on the replacement part when HTTP 200 returns',
+    )
+    assert.deepEqual(await sendUnconfirmedEntries(host), [])
+  } finally {
+    releaseCreate.resolve()
+    releaseOldFlush.resolve()
+    host.rt.createSession = origCreateSession
+    host.root.sessions.flush = origFlush
+    host.rt.ensureCapabilities = origEnsure
+    if (sending !== undefined) await sending.catch(() => {})
+  }
+})
+
+test('Issue #3442: a send that cannot be proven saved still fails closed and leaves one structured diagnostics entry', async (t) => {
+  const host = await createRealDshWebHost(t)
+  const state = await host.postBot('state', {})
+  const chief = state.body.value.bots.find(b => b.id === state.body.value.mainBotId)
+  assert.ok(chief)
+  const sid = chief.sessionId
+  const idle = async () => {
+    const { agent } = await host.root.sessionController.resolveAgent(sid)
+    await settle(() => agent.status === 'idle', 5000, 'turn did not settle')
+  }
+  const assertCleanEntry = (entry, body, requestId) => {
+    assert.equal(entry.level, 'warn')
+    assert.equal(entry.text.includes(body), false, 'diagnostics must never carry the message')
+    assert.equal(entry.text.includes(requestId), false, 'diagnostics must never carry the requestId')
+  }
+
+  // 1) The step that claimed the message is still held when the wait ends: bot/unavailable
+  //    with the requestId, and the retry confirms once the step logged it, without a second prompt.
+  const claimRid = `claim-held-${randomUUID()}`
+  const claimBody = `CLAIM-HELD-${randomUUID()}`
+  const hold = holdClaimingStep(host, claimRid)
+  host.rt.sendConfirmWaitMs = 400
+  try {
+    const started = Date.now()
+    const res = await host.postBot('send', { sessionId: chief.id, requestId: claimRid, text: claimBody })
+    assert.equal(res.body.ok, false)
+    assert.equal(res.body.error.code, 'bot/unavailable')
+    assert.equal(res.body.error.details.requestId, claimRid)
+    assert.ok(Date.now() - started < 5000, 'the wait ends at the configured limit')
+    const [entry, ...more] = await sendUnconfirmedEntries(host)
+    assert.equal(more.length, 0)
+    assert.match(entry.text, /reason=claim-timeout/)
+    assert.match(entry.text, /stage=primary/)
+    assert.match(entry.text, /claimed=yes/)
+    assert.match(entry.text, /superseded=no/)
+    assertCleanEntry(entry, claimBody, claimRid)
+  } finally {
+    hold.release()
+    hold.dispose()
+    delete host.rt.sendConfirmWaitMs
+  }
+  await settle(() => loggedIn(host.root.sessions.get(sid), claimRid) === 1, 5000, 'the held step never logged the message')
+  const retry = await host.postBot('send', { sessionId: chief.id, requestId: claimRid, text: claimBody })
+  assert.deepEqual(retry.body, { ok: true, value: true })
+  assert.equal(loggedIn(host.root.sessions.get(sid), claimRid), 1, 'the retry must not prompt a second copy')
+  await idle()
+
+  // 2) The flush reports no durable writer, then 3) the flush throws: both fail closed.
+  const origFlush = host.root.sessions.flush.bind(host.root.sessions)
+  for (const [mode, expected] of [['false', /reason=flush-false/], ['throw', /reason=flush-threw, stage=primary, error=EIO/]]) {
+    const rid = `flush-${mode}-${randomUUID()}`
+    const body = `FLUSH-${mode.toUpperCase()}-${randomUUID()}`
+    const before = (await sendUnconfirmedEntries(host)).length
+    host.root.sessions.flush = async (session) => {
+      if (session?.id === sid && loggedIn(session, rid) > 0) {
+        if (mode === 'throw') throw Object.assign(new Error('write failed'), { code: 'EIO' })
+        return false
+      }
+      return origFlush(session)
+    }
+    try {
+      const res = await host.postBot('send', { sessionId: chief.id, requestId: rid, text: body })
+      assert.equal(res.body.ok, false)
+      assert.equal(res.body.error.code, 'bot/unavailable')
+      assert.equal(res.body.error.details.requestId, rid)
+    } finally {
+      host.root.sessions.flush = origFlush
+    }
+    const entries = await sendUnconfirmedEntries(host)
+    assert.equal(entries.length, before + 1)
+    assert.match(entries.at(-1).text, expected)
+    assertCleanEntry(entries.at(-1), body, rid)
+    await idle()
+  }
+})
+
+test('Issue #3442: splices of other inbox messages during the flush no longer void the proof, but churn of the message itself still does', async (t) => {
+  const firstPrompt = `HOLD-CHURN-${randomUUID()}`
+  const host = await createRealDshWebHost(t, { holdStreamFor: firstPrompt })
+  const state = await host.postBot('state', {})
+  const chief = state.body.value.bots.find(b => b.id === state.body.value.mainBotId)
+  assert.ok(chief)
+  const sid = chief.sessionId
+  const first = await host.postBot('send', { sessionId: chief.id, requestId: `churn-task-${randomUUID()}`, text: firstPrompt })
+  assert.deepEqual(first.body, { ok: true, value: true })
+  await host.holdStarted.promise
+  const { agent } = await host.root.sessionController.resolveAgent(sid)
+
+  const origFlush = host.root.sessions.flush.bind(host.root.sessions)
+  const pendingWith = rid => [...agent.inbox.nextTurn, ...agent.inbox.nextStep].find(msg => msg?.source?.rpcId === rid)
+  let churn
+  host.root.sessions.flush = async (session) => {
+    if (session?.id === sid && churn !== undefined && pendingWith(churn.rid) !== undefined) churn.during(session)
+    return origFlush(session)
+  }
+  try {
+    // 1) Every flush of the busy part races an unrelated note into its inbox. The queued
+    //    message stays pending through each one, so its first flush already proves it.
+    const queuedRid = `queued-${randomUUID()}`
+    let notes = 0
+    churn = {
+      rid: queuedRid,
+      during: () => {
+        notes += 1
+        agent.inject(createUserMessage({ content: [{ type: 'text', text: `note ${notes}` }], source: { kind: 'ds-bot-test-note' } }))
+      },
+    }
+    const queued = await host.postBot('send', { sessionId: chief.id, requestId: queuedRid, mode: 'queue', text: `QUEUED-${randomUUID()}` })
+    assert.deepEqual(queued.body, { ok: true, value: true })
+    assert.ok(notes >= 1, 'an unrelated splice landed during the confirm-flush')
+
+    // 2) Every flush takes the message itself out of the inbox and puts it back. No state on
+    //    disk can be shown to keep it, so the send fails closed and says why.
+    const churnRid = `self-churn-${randomUUID()}`
+    const churnBody = `SELF-CHURN-${randomUUID()}`
+    churn = {
+      rid: churnRid,
+      during: () => {
+        const message = pendingWith(churnRid)
+        agent.inbox.remove(message.id)
+        agent.inbox.append('next-turn', message)
+      },
+    }
+    const res = await host.postBot('send', { sessionId: chief.id, requestId: churnRid, mode: 'queue', text: churnBody })
+    assert.equal(res.body.ok, false)
+    assert.equal(res.body.error.code, 'bot/unavailable')
+    const entries = await sendUnconfirmedEntries(host)
+    assert.equal(entries.length, 1)
+    assert.match(entries[0].text, /reason=inbox-churn/)
+    assert.match(entries[0].text, /pending=yes/)
+    assert.equal(entries[0].text.includes(churnBody), false)
+
+    // Once the inbox holds still, the retry proves it without a second prompt.
+    churn = undefined
+    const retry = await host.postBot('send', { sessionId: chief.id, requestId: churnRid, mode: 'queue', text: churnBody })
+    assert.deepEqual(retry.body, { ok: true, value: true })
+    assert.equal([...agent.inbox.nextTurn, ...agent.inbox.nextStep].filter(msg => msg?.source?.rpcId === churnRid).length, 1)
+  } finally {
+    churn = undefined
+    host.root.sessions.flush = origFlush
+  }
+})
