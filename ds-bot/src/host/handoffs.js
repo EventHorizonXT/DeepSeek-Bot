@@ -1852,7 +1852,21 @@ export function install(rt) {
   const checkPairLoop = () => ({ ok: true })
   const noteWorkCompleted = () => {}
   const resetPairLoop = () => {}
-  const resetBotLoops = () => {}
+  // Release a held foreground work (`paused` / `needs_verification`) when the user writes
+  // directly in that Bot's chat so it never stays deaf to future delegated results without
+  // re-running interrupted child works (`resumeChain: false`).
+  const resetBotLoops = (botId) => {
+    if (typeof botId !== 'string' || botId === '' || !writableCoordDb()) return
+    const db = existingCoordDb()
+    if (db === null) return
+    try {
+      const fg = db.getForegroundWork(botId)
+      if (fg === undefined || (fg.status !== 'paused' && fg.status !== 'needs_verification')) return
+      resumeWork(fg.workId, { resumeChain: false, resetProgress: true, reason: 'user_message' })
+    } catch (error) {
+      rt.warn?.('ds-bot: releasing held foreground work for %s on user message failed: %s', botId, error?.message ?? error)
+    }
+  }
   const markWorkWorked = () => {}
   const taken = () => {}
   const lateWork = () => {}
@@ -2039,7 +2053,7 @@ export function install(rt) {
       for (const work of activeWorks) {
         if (work.originKind === 'request_dedup') continue
         if (work.status === 'paused' || work.status === 'needs_verification') {
-          lines.push(`paused work ${work.workRef ?? work.workId} (${work.pauseReason ?? work.status}; waiting for the user to continue or cancel)`)
+          lines.push(`paused work ${work.workRef ?? work.workId} (${work.pauseReason ?? work.status}; use cancel_work to drop it if no longer needed)`)
           continue
         }
         const openWaits = db.listWaits({ workId: work.workId, status: 'open', limit: 20 })

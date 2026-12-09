@@ -1305,3 +1305,34 @@ test('STEER_CUT during a private reply turn preserves userInput, ordinary user t
   assert.match(fromReflessLate, /^Delegated work #W4/)
   emit('a', 'turn/end', { turn: 5, reason: { kind: 'completed' } })
 })
+
+test('user message releases held foreground work without re-running paused children or surfacing inbox pause cards', async (t) => {
+  const { rt, emit, tool, stop } = await start()
+  t.after(stop)
+
+  await tool('delegate_work', { to: 'Writer', goal: 'Interrupted child task' }, 'a')
+  const child = rt.coordDb.listWorks({ botId: 'b', limit: 10 }).find(w => w.workRef === 'W1')
+  assert.ok(child, 'child work W1 should exist')
+  const fg = rt.coordDb.getForegroundWork('a')
+  assert.ok(fg, 'foreground work fg:a should exist')
+
+  rt.coordDb.pauseWork(child.workId, { status: 'needs_verification', reason: 'interrupted_tools', detail: { message: 'tool cut short' } })
+  rt.coordDb.pauseWork(fg.workId, {
+    status: 'needs_verification',
+    reason: 'delivery_status_unreadable',
+    detail: { message: 'Delivery status check for a did not finish within 30000ms' },
+  })
+  assert.equal(rt.coordDb.getWork(fg.workId).status, 'needs_verification')
+  assert.equal(rt.coordDb.getWork(child.workId).status, 'needs_verification')
+  assert.equal(rt.inboxView().items.some(item => item.kind === 'paused'), false, 'paused works must not emit inbox pause cards')
+
+  // Writing a normal user message in Chief's chat releases fg:a only (resumeChain: false).
+  emit('a', 'turn/start', { turn: 1 })
+  emit('a', 'user/message', { content: textBlock('continue chatting'), source: { kind: 'user' } })
+  const afterFg = rt.coordDb.getWork(fg.workId)
+  assert.notEqual(afterFg.status, 'needs_verification')
+  assert.notEqual(afterFg.status, 'paused')
+  assert.equal(afterFg.pauseReason, null)
+  assert.equal(rt.coordDb.getWork(child.workId).status, 'needs_verification', 'paused child work must not auto-rerun on user message')
+  emit('a', 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+})
