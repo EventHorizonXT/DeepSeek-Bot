@@ -4,9 +4,7 @@
 import { Suspense, createElement as h, useEffect, useMemo, useRef, useState } from 'react'
 import { call } from '../../../ds-bot/src/client/api.js'
 import { t } from '../../../ds-bot/src/client/i18n.js'
-import { SelectMenu } from '../../../ds-bot/src/client/select-menu.js'
 import { bustImportUrl } from './import-url.js'
-import { LANGUAGE_OPTIONS, getAppLocale } from './locale.js'
 import { pluginRuntime, usePlugins } from './plugin-runtime.js'
 import { createRetryableLazy } from './retryable-lazy.js'
 export { createRetryableLazy }
@@ -84,29 +82,6 @@ function sectionLabel(entry) {
   } catch {
     return entry.id
   }
-}
-
-/**
- * Synchronous Language switcher rendered inside `Settings → General → Basics`.
- */
-export function LanguageGeneralItem() {
-  const service = getAppLocale()
-  const [preference, setPreference] = useState(() => service?.getLocale?.().preference ?? 'auto')
-  useEffect(() => {
-    if (!service?.subscribe) return undefined
-    setPreference(service.getLocale().preference)
-    return service.subscribe(next => setPreference(next.preference))
-  }, [service])
-  if (!service) return null
-  return h('div', { className: 'bt-set-row' },
-    h('div', { className: 'bt-set-copy' }, h('span', null, t('Language'))),
-    h('div', { className: 'bt-set-control' },
-      h(SelectMenu, {
-        'aria-label': t('Language'),
-        value: preference,
-        options: LANGUAGE_OPTIONS.map(([id, nativeLabel]) => ({ value: id, label: nativeLabel ?? t('System default') })),
-        onChange: next => { service.setLocale(next) },
-      })))
 }
 
 function isLoopbackPage() {
@@ -194,6 +169,7 @@ export function registerEngineSettingsPlugin(runtime, { pages, loadEngineSetting
     const LazyAgentPresetsSection = createRetryableLazy(loadWithRetry, mod => mod.AgentPresetsSettingsPage)
     const LazyArchivedSessionsSection = createRetryableLazy(loadWithRetry, mod => mod.ArchivedSessionsPage)
     const LazyDefaultPermissionItem = createRetryableLazy(loadWithRetry, mod => mod.DefaultPermissionPresetItem)
+    const LazyLanguageItem = createRetryableLazy(loadWithRetry, mod => mod.LanguageGeneralItem)
     const LazyNotificationsItem = createRetryableLazy(loadWithRetry, mod => mod.NotificationsRow)
 
     ctx.slot({ name: SETTINGS_SECTION_SLOT, id: 'account', priority: 10, meta: { labelKey: 'Account' } }, LazyAccountSection)
@@ -202,7 +178,7 @@ export function registerEngineSettingsPlugin(runtime, { pages, loadEngineSetting
     ctx.slot({ name: SETTINGS_SECTION_SLOT, id: 'engine-diagnostics', priority: 25, meta: { labelKey: 'Engine diagnostics' } }, LazyEngineDiagnosticsSection)
     ctx.slot({ name: SETTINGS_SECTION_SLOT, id: 'agent-presets', priority: 30, meta: { labelKey: 'Agent presets' } }, LazyAgentPresetsSection)
     ctx.slot({ name: SETTINGS_SECTION_SLOT, id: 'archived-sessions', priority: 40, meta: { labelKey: 'Archived sessions', surface: 'agent' } }, LazyArchivedSessionsSection)
-    ctx.slot({ name: SETTINGS_GENERAL_ITEM_SLOT, id: 'language', priority: 1, meta: { sync: true } }, LanguageGeneralItem)
+    ctx.slot({ name: SETTINGS_GENERAL_ITEM_SLOT, id: 'language', priority: 1 }, LazyLanguageItem)
     ctx.slot({ name: SETTINGS_GENERAL_ITEM_SLOT, id: 'notifications', priority: 5 }, LazyNotificationsItem)
     ctx.slot({ name: SETTINGS_GENERAL_ITEM_SLOT, id: 'permission', priority: 10 }, LazyDefaultPermissionItem)
     ctx.slot({ name: SETTINGS_ACTION_SLOT, id: 'open-document', priority: 0, meta: { sync: true } }, OpenDocumentAction)

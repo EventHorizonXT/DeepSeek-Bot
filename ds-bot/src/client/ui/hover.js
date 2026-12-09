@@ -248,7 +248,8 @@ export function HoverTip({
 
   const open = place !== null && active
   const targetChild = Array.isArray(children) && children.length === 1 ? children[0] : children
-  const describedChild = open && isValidElement(targetChild)
+  const redundantA11y = typeof label === 'string' && targetChild?.props?.['aria-label'] === label
+  const describedChild = open && !redundantA11y && isValidElement(targetChild)
     ? cloneElement(targetChild, {
       'aria-describedby': targetChild.props?.['aria-describedby']
         ? `${targetChild.props['aria-describedby']} ${tipId}`

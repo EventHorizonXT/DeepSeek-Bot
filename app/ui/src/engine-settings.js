@@ -6,6 +6,30 @@ import { call } from '../../../ds-bot/src/client/api.js'
 import { SettingRow as EngineRow, SettingSection as EngineSection, Switch } from '../../../ds-bot/src/client/ui/controls.js'
 import { Dialog } from '../../../ds-bot/src/client/ui/dialog.js'
 export { NotificationsRow } from '../../../ds-bot/src/client/notifications.js'
+
+/**
+ * Language switcher rendered inside `Settings → General → Basics`.
+ * Kept in the lazy Engine settings chunk so `SelectMenu` never loads on cold start.
+ */
+export function LanguageGeneralItem() {
+  const service = getAppLocale()
+  const [preference, setPreference] = useState(() => service?.getLocale?.().preference ?? 'auto')
+  useEffect(() => {
+    if (!service?.subscribe) return undefined
+    setPreference(service.getLocale().preference)
+    return service.subscribe(next => setPreference(next.preference))
+  }, [service])
+  if (!service) return null
+  return h('div', { className: 'bt-set-row' },
+    h('div', { className: 'bt-set-copy' }, h('span', null, t('Language'))),
+    h('div', { className: 'bt-set-control' },
+      h(SelectMenu, {
+        'aria-label': t('Language'),
+        value: preference,
+        options: LANGUAGE_OPTIONS.map(([id, nativeLabel]) => ({ value: id, label: nativeLabel ?? t('System default') })),
+        onChange: next => { service.setLocale(next) },
+      })))
+}
 import { MAIN_LOOK } from '../../../ds-bot/src/client/characters.js'
 import { hostText, language, t } from '../../../ds-bot/src/client/i18n.js'
 import {
@@ -36,6 +60,7 @@ import { SelectMenu } from '../../../ds-bot/src/client/select-menu.js'
 import { relativeShort } from '../../../ds-bot/src/client/text.js'
 import { isBlockedEngineBundle } from '../../../ds-bot/src/shared/engine-bundles.js'
 import { authorizeUrlWithTheme, getDesktopAccountState, publishDesktopAccountState, subscribeDesktopAccountState } from './deepseek-account.js'
+import { LANGUAGE_OPTIONS, getAppLocale } from './locale.js'
 import { pluginRuntime, usePlugins } from './plugin-runtime.js'
 import { writeClipboard } from './primitives.js'
 import { reloadExternalUiPlugins } from './ui-plugin-loader.js'

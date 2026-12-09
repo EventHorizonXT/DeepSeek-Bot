@@ -259,6 +259,19 @@ test('HoverTip attaches aria-describedby to child button, respects disabled and 
   tree = render(Scene, { disabled: true })
   assert.equal(findAll(tree, n => n.props?.role === 'tooltip').length, 0)
 
+  // When tooltip label duplicates child's exact aria-label, omit aria-describedby so screen readers don't speak it twice.
+  const dup = loadBundle()
+  let dupTree = dup.render(() => dup.h(dup.mod.HoverTip, { label: 'Reply', openDelay: 10 },
+    dup.h('button', { type: 'button', 'aria-label': 'Reply' }, 'R')), {})
+  const dupWrap = findAll(dupTree, n => String(n.props?.className ?? '').includes('bt-tip-wrap'))[0]
+  dupWrap.props.ref.current = { getBoundingClientRect: () => ({ left: 40, right: 64, top: 200, bottom: 224, width: 24, height: 24 }) }
+  dupWrap.props.onMouseEnter()
+  await wait(25)
+  dupTree = dup.render(() => dup.h(dup.mod.HoverTip, { label: 'Reply', openDelay: 10 },
+    dup.h('button', { type: 'button', 'aria-label': 'Reply' }, 'R')), {})
+  assert.equal(findAll(dupTree, n => n.props?.role === 'tooltip').length, 1)
+  assert.equal(findAll(dupTree, n => n.type === 'button')[0].props['aria-describedby'], undefined)
+
   // Touch-only devices never show hover tooltips.
   const touch = loadBundle({
     window: {
@@ -495,10 +508,12 @@ test('SHELL_CSS and icons enforce PopoverMenu specificity, unmasked anchor divid
   assert.match(mod.SHELL_CSS, /\.bt-hover-tip\{/)
   assert.match(mod.SHELL_CSS, /\.bt-mid-ellipsis\{/)
 
-  // Anchor strip divider sits on outer wrap so inner horizontal mask never fades the hairline.
+  // Anchor strip divider sits on outer wrap so inner horizontal mask never fades the hairline, and scroll padding clears the 22px fade band.
   assert.match(mod.SHELL_CSS, /\.bt-settings-anchors-wrap\{[^}]*border-bottom:\.5px solid var\(--bt-line\)/)
   assert.doesNotMatch(mod.SHELL_CSS, /\.bt-settings-anchors\{[^}]*border-bottom:/)
+  assert.match(mod.SHELL_CSS, /\.bt-settings-anchors\{[^}]*scroll-padding-inline:22px/)
   assert.match(mod.SHELL_CSS, /\.bt-settings-anchors\[data-fade-x=both\]/)
+  assert.match(mod.SHELL_CSS, /@media \(prefers-reduced-motion:reduce\)\{\.bt-hover-tip,\.bt-hover-tip\[data-side=bottom\]\{animation:bt-fade \.08s ease-out\}/)
 
   // Quota popover uses flex column + inner border-radius:inherit and exact 7px bridge over 6px gap.
   assert.match(mod.SHELL_CSS, /\.bt-la-q-pop\{[^}]*display:flex;flex-direction:column[^}]*overflow:visible/)

@@ -128,7 +128,7 @@ Bot 形象色定义在 `inks.js`（均含浅色、深色双值）：
 - **多语言与中英文混排**：标题与空状态引导文案使用 `text-wrap: balance`；对话正文、卡片说明与提示文字使用 `text-wrap: pretty`、`text-autospace: normal` 与 `text-spacing-trim: trim-start`（渐进增强）；代码块与行内代码（`pre`、`code`、`kbd`、`samp`）必须显式豁免 `text-autospace: no-autospace; text-spacing-trim: space-all`，不干扰代码间距。
 - **按钮与 Flex 截断**：按钮文字统一 `white-space: nowrap`；所有参与单行省略的 Flex 子项必须声明 `min-width: 0`。
 - **智能省略**：路径、带版本号的文件名、长密钥与同前缀编号优先使用 `MiddleEllipsis`（`ui/controls.js`）省略中间重复段、保留末尾差异；视觉省略不得破坏复制、页内搜索与读屏读取原始全文。
-- **滚动边缘渐隐**：限高可滚动菜单（`PopoverMenu`、`SelectMenu`）、额度浮层（`.bt-la-q-body`）与横向可滚动锚点条（`.bt-settings-anchors`）通过 `useScrollFade`（`ui/popover.js`）按实际溢出方向挂载 `data-fade` / `data-fade-x` 渐隐遮罩；遮罩只作用在内层滚动容器，外框边框、分隔线与圆角由外层承载，不被淡化或裁切。
+- **滚动边缘渐隐**：限高可滚动菜单（`PopoverMenu`、`SelectMenu`）、额度浮层（`.bt-la-q-body`）与横向可滚动锚点条（`.bt-settings-anchors`）通过 `useScrollFade`（`ui/scroll-fade.js`）按实际溢出方向挂载 `data-fade` / `data-fade-x` 渐隐遮罩；遮罩只作用在内层滚动容器，外框边框、分隔线与圆角由外层承载，不被淡化或裁切。
 - **消除中间态布局偏移（Layout Shift）**：① 先占位再出现（图片/附件/头像预设固定尺寸或比例）；② 同位同尺寸（状态切换保持区域体积稳定）；③ 少变化、晚变化（异步操作按钮使用 `useStableBusyWidth` 以 `min-width` 锁定进入 `busy` 时的最小宽度，防止长文案切短文案时回缩挤压相邻控件，同时允许较长的多语言过渡文案完整展示不截断；空闲态释放保持自然宽度）；④ 结构确需变化时用弹簧过渡替代瞬间跳变。
 
 ## 4. 间距与尺寸
@@ -279,7 +279,7 @@ Bot 形象色定义在 `inks.js`（均含浅色、深色双值）：
 ### 9.3 共用件、悬停意图与入退场
 
 - 共用原语：`useGlide`、`Segmented`、`useFlip`、`useMorph`、`useLinger`、`stepMenuFocus`、`bt-veil-in`、`createHoverGroup`、`useHoverIntent`、`useScrollFade`。
-- **悬停意图延时（`HOVER_TIMING`，`ui/popover.js`）**：悬停浮层不写死统一短延时，按视觉打扰体量分级并支持同组热启动（首次悬停过滤无意划过，组内连续切换 `0ms` 即时跟手并让上一浮层立即让位，彻底离开整组后冷却重置）：
+- **悬停意图延时（`HOVER_TIMING`，`ui/hover.js`）**：悬停浮层不写死统一短延时，按视觉打扰体量分级并支持同组热启动（首次悬停过滤无意划过，组内连续切换 `0ms` 即时跟手并让上一浮层立即让位，彻底离开整组后冷却重置）：
   - 单行轻提示（`HoverTip`）：首次 `380ms` → 组内 `0ms` → 离开 `400ms` 冷却；
   - 资料卡 / 配额浮层（如 `QuotaHoverRow`）：首次 `450ms` → 组内 `0ms` → 移出缓冲 `280ms`，触发器与浮层缝隙必须配透明桥接区；
   - 大面积预览浮层：首次 `720ms`；

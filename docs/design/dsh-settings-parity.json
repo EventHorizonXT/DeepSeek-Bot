@@ -140,10 +140,16 @@
     },
     "settings.general.item::language::dsh-client-locale": {
       "status": "implemented",
-      "anchor": {
-        "file": "app/ui/src/engine-settings-bridge.js",
-        "pattern": "export function LanguageGeneralItem"
-      }
+      "anchors": [
+        {
+          "file": "app/ui/src/engine-settings-bridge.js",
+          "pattern": "id: 'language'"
+        },
+        {
+          "file": "app/ui/src/engine-settings.js",
+          "pattern": "export function LanguageGeneralItem"
+        }
+      ]
     },
     "settings.general.item::link-opening::dsh-client-ui-chat": {
       "status": "excluded",
