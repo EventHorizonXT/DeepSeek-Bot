@@ -40778,11 +40778,11 @@ body[data-bt-layout=flat] .bt-think{max-width:calc(var(--bt-flat-w) * 100%)}
 .bt-think-text[data-fade=top]{mask-image:linear-gradient(to bottom,transparent,#000 18px)}
 .bt-think-text[data-fade=bottom]{mask-image:linear-gradient(to top,transparent,#000 18px)}
 .bt-think-text[data-fade=both]{mask-image:linear-gradient(to bottom,transparent,#000 18px,#000 calc(100% - 18px),transparent)}
-.bt-event{display:flex;justify-content:center;align-items:center;gap:2px;min-height:24px;margin:2px 0;font-size:12px;line-height:16px;color:var(--bt-ink-2);flex-wrap:wrap}
-.bt-event>span{padding:0 2px}
-.bt-event button:not(.bt-soft){border:0;background:none;color:inherit;font:inherit;display:inline-flex;align-items:center;gap:4px;cursor:pointer;height:24px;padding:4px 6px 4px 4px;border-radius:999px;box-sizing:border-box;transition:background-color .12s ease}
-.bt-event button:not(.bt-soft):hover{background:var(--bt-hover)}
-.bt-event button:not(.bt-soft):active{background:var(--bt-active)}
+.bt-event:not(.dsb-tool){display:flex;justify-content:center;align-items:center;gap:2px;min-height:24px;margin:2px 0;font-size:12px;line-height:16px;color:var(--bt-ink-2);flex-wrap:wrap}
+.bt-event:not(.dsb-tool)>span{padding:0 2px}
+.bt-event:not(.dsb-tool) button:not(.bt-soft){border:0;background:none;color:inherit;font:inherit;display:inline-flex;align-items:center;gap:4px;cursor:pointer;height:24px;padding:4px 6px 4px 4px;border-radius:999px;box-sizing:border-box;transition:background-color .12s ease}
+.bt-event:not(.dsb-tool) button:not(.bt-soft):hover{background:var(--bt-hover)}
+.bt-event:not(.dsb-tool) button:not(.bt-soft):active{background:var(--bt-active)}
 .bt-event .bt-soft{margin-left:6px}
 .bt-event button.bt-event-whole{min-width:0;max-width:100%;padding:4px 6px 4px 8px}
 .bt-event-whole>*{flex:none}
@@ -41835,18 +41835,22 @@ function IntoTranscript({ blank: blank3 = false, selectors = DEFAULT_COLUMN_SELE
     const host = hostRef.current;
     const anchor = anchorRef.current;
     if (!host || !anchor) return void 0;
+    const detach = () => {
+      if (typeof host.remove === "function") host.remove();
+      else host.parentNode?.removeChild?.(host);
+    };
     const place = () => {
       const center = findColumnCenter(anchor, selectors);
       if (center === null) {
         host.classList?.remove("bt-tail-blank-mode");
-        if (host.parentNode !== null) host.remove?.();
+        if (host.parentNode !== null) detach();
         return;
       }
       const flow = findColumnFlow(center, selectors);
       if (flow !== null) {
         host.classList?.remove("bt-tail-blank-mode");
         if (host.parentNode !== flow) {
-          movePreservingFocus(host, () => flow.append(host));
+          movePreservingFocus(host, () => flow.appendChild(host));
         }
         return;
       }
@@ -41860,19 +41864,15 @@ function IntoTranscript({ blank: blank3 = false, selectors = DEFAULT_COLUMN_SELE
           return;
         }
       }
-      if (host.parentNode !== null) host.remove?.();
+      if (host.parentNode !== null) detach();
     };
     place();
     if (typeof MutationObserver !== "function") {
-      return () => {
-        host.remove?.();
-      };
+      return detach;
     }
     const target = findColumnCenter(anchor, selectors) ?? anchor.parentElement;
     if (target === null) {
-      return () => {
-        host.remove?.();
-      };
+      return detach;
     }
     const observer2 = new MutationObserver(() => {
       const center = findColumnCenter(anchor, selectors);
@@ -41888,7 +41888,7 @@ function IntoTranscript({ blank: blank3 = false, selectors = DEFAULT_COLUMN_SELE
     observer2.observe(target, { childList: true, subtree: true });
     return () => {
       observer2.disconnect();
-      host.remove?.();
+      detach();
     };
   }, [blank3, selectors.center, selectors.flow, selectors.seat]);
   return (0, import_react4.createElement)(
@@ -42027,10 +42027,11 @@ body[data-bt-layout=flat] .dsb-tool{max-width:calc(var(--bt-flat-w,1) * 100%)}
 .dsb-tool-pill[data-tone=warn]{background:color-mix(in srgb,var(--bt-warn) 14%,transparent);color:var(--bt-warn)}
 .dsb-tool-pill[data-tone=danger]{background:var(--bt-danger-soft);color:var(--bt-danger)}
 .bt-fail-row{max-width:100%}
-.bt-fail-row .dsb-tool-head{flex-wrap:wrap;align-items:flex-start}
+.bt-fail-row .dsb-tool-head{flex-wrap:wrap;align-items:flex-start;padding:8px 10px}
 .bt-fail-row .dsb-tool-dot{margin-top:6px}
-.bt-fail-row .dsb-tool-name{flex:1 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere}
-.bt-fail-row .dsb-tool-summary{flex:1 0 100%;white-space:normal;overflow:visible;text-overflow:clip;padding-left:15px}
+.bt-fail-row .dsb-tool-name{flex:1 1 0;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.bt-fail-row .dsb-tool-meta{order:1;margin-top:1px}
+.bt-fail-row .dsb-tool-summary{order:2;flex:1 0 100%;white-space:normal;overflow:visible;text-overflow:clip;padding-left:15px}
 .bt-fail-row-reason{display:block;font-family:var(--bt-mono);font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
 @media (max-width:640px){.bt-q{--bt-q-py:12px;--bt-q-px:14px;width:100%;max-width:none}.bt-q-inline>.bt-q,.bt-q-hold>.bt-q{width:100%;max-width:100%}}
 @media (prefers-reduced-motion:reduce){.bt-q{animation:bt-fade .12s ease-out backwards}.bt-q-settled,.bt-q-submit,.bt-q-expand,.bt-q.bt-q-settled[data-folding]>.bt-q-summary,.bt-tail [data-leaving]{animation:none}.bt-q-chevron,:where(.bt-q-foot>button){transition:none}}

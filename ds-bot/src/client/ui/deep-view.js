@@ -624,20 +624,25 @@ export function IntoTranscript({ blank = false, selectors = DEFAULT_COLUMN_SELEC
     const anchor = anchorRef.current
     if (!host || !anchor) return undefined
 
+    const detach = () => {
+      if (typeof host.remove === 'function') host.remove()
+      else host.parentNode?.removeChild?.(host)
+    }
+
     const place = () => {
       const center = findColumnCenter(anchor, selectors)
       if (center === null) {
         // Never mount business cards into the composer's input dock when no
         // conversation column center exists; detach host while keeping React mounted.
         host.classList?.remove('bt-tail-blank-mode')
-        if (host.parentNode !== null) host.remove?.()
+        if (host.parentNode !== null) detach()
         return
       }
       const flow = findColumnFlow(center, selectors)
       if (flow !== null) {
         host.classList?.remove('bt-tail-blank-mode')
         if (host.parentNode !== flow) {
-          movePreservingFocus(host, () => flow.append(host))
+          movePreservingFocus(host, () => flow.appendChild(host))
         }
         return
       }
@@ -651,16 +656,16 @@ export function IntoTranscript({ blank = false, selectors = DEFAULT_COLUMN_SELEC
           return
         }
       }
-      if (host.parentNode !== null) host.remove?.()
+      if (host.parentNode !== null) detach()
     }
 
     place()
     if (typeof MutationObserver !== 'function') {
-      return () => { host.remove?.() }
+      return detach
     }
     const target = findColumnCenter(anchor, selectors) ?? anchor.parentElement
     if (target === null) {
-      return () => { host.remove?.() }
+      return detach
     }
     const observer = new MutationObserver(() => {
       const center = findColumnCenter(anchor, selectors)
@@ -677,7 +682,7 @@ export function IntoTranscript({ blank = false, selectors = DEFAULT_COLUMN_SELEC
     observer.observe(target, { childList: true, subtree: true })
     return () => {
       observer.disconnect()
-      host.remove?.()
+      detach()
     }
   }, [blank, selectors.center, selectors.flow, selectors.seat])
 
@@ -815,10 +820,11 @@ body[data-bt-layout=flat] .dsb-tool{max-width:calc(var(--bt-flat-w,1) * 100%)}
 .dsb-tool-pill[data-tone=warn]{background:color-mix(in srgb,var(--bt-warn) 14%,transparent);color:var(--bt-warn)}
 .dsb-tool-pill[data-tone=danger]{background:var(--bt-danger-soft);color:var(--bt-danger)}
 .bt-fail-row{max-width:100%}
-.bt-fail-row .dsb-tool-head{flex-wrap:wrap;align-items:flex-start}
+.bt-fail-row .dsb-tool-head{flex-wrap:wrap;align-items:flex-start;padding:8px 10px}
 .bt-fail-row .dsb-tool-dot{margin-top:6px}
-.bt-fail-row .dsb-tool-name{flex:1 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere}
-.bt-fail-row .dsb-tool-summary{flex:1 0 100%;white-space:normal;overflow:visible;text-overflow:clip;padding-left:15px}
+.bt-fail-row .dsb-tool-name{flex:1 1 0;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.bt-fail-row .dsb-tool-meta{order:1;margin-top:1px}
+.bt-fail-row .dsb-tool-summary{order:2;flex:1 0 100%;white-space:normal;overflow:visible;text-overflow:clip;padding-left:15px}
 .bt-fail-row-reason{display:block;font-family:var(--bt-mono);font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
 @media (max-width:640px){.bt-q{--bt-q-py:12px;--bt-q-px:14px;width:100%;max-width:none}.bt-q-inline>.bt-q,.bt-q-hold>.bt-q{width:100%;max-width:100%}}
 @media (prefers-reduced-motion:reduce){.bt-q{animation:bt-fade .12s ease-out backwards}.bt-q-settled,.bt-q-submit,.bt-q-expand,.bt-q.bt-q-settled[data-folding]>.bt-q-summary,.bt-tail [data-leaving]{animation:none}.bt-q-chevron,:where(.bt-q-foot>button){transition:none}}
