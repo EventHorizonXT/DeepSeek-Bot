@@ -36264,7 +36264,11 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
           }
         }
       };
-      return after(send());
+      return send().then((value) => {
+        void Promise.resolve(after(Promise.resolve(value))).catch(() => {
+        });
+        return value;
+      });
     },
     stageImage: (mediaType, data, name, signal) => call2("stage-image", { mediaType, data, ...name ? { name } : {} }, signal),
     stageFile: (name, data, mediaType, signal) => call2("stage-file", { name, data, ...mediaType ? { mediaType } : {} }, signal),
