@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { generateSigningJwk, sha256Base64Url, verifyAccessToken } from '../src/crypto.js'
 import { handleRequest, resetRateLimits } from '../src/index.js'
-import { renderMobileHandoffPage } from '../src/oauth-pages.js'
+import { htmlResponse, renderConsentPage, renderMobileHandoffPage, renderProviderChooserPage } from '../src/oauth-pages.js'
 
 const SCHEMA = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8')
 const ISSUER = 'https://auth.dsbot.app'
@@ -599,7 +599,7 @@ test('/v1/providers advertises sanitized TRUSTED_RELAY_ORIGINS when configured',
   }
 })
 
-test('mobile browser OAuth callback renders zero-JS HTML handoff page with clickable button and copyable callback link', async () => {
+test('mobile browser OAuth callback renders nonce-locked HTML handoff page with clickable button and copyable callback link', async () => {
   resetRateLimits()
   const env = await makeEnv()
   const now = Date.parse('2026-12-09T07:00:00Z')
@@ -630,10 +630,15 @@ test('mobile browser OAuth callback renders zero-JS HTML handoff page with click
     assert.equal(cbRes.headers.get('cache-control'), 'no-store')
     assert.equal(cbRes.headers.get('referrer-policy'), 'no-referrer')
     assert.equal(cbRes.headers.get('x-frame-options'), 'DENY')
-    assert.match(cbRes.headers.get('content-security-policy') ?? '', /default-src 'none'/)
+    const csp = cbRes.headers.get('content-security-policy') ?? ''
+    assert.match(csp, /default-src 'none'/)
+    const nonceMatch = csp.match(/script-src 'nonce-([A-Za-z0-9_-]{16,64})'/)
+    assert.ok(nonceMatch, 'mobile handoff CSP must lock interactive script to a per-request nonce')
+    assert.doesNotMatch(csp, /unsafe-inline.*script-src|script-src[^;]*unsafe-inline/i)
     const html = await cbRes.text()
     assert.doesNotMatch(html, /http-equiv="refresh"/i, 'mobile handoff must not auto-navigate to custom scheme and clobber HarmonyOS page')
-    assert.doesNotMatch(html, /<script\b/i)
+    assert.ok(html.includes(`<script nonce="${nonceMatch[1]}">`), 'script tag must carry matching CSP nonce')
+    assert.equal((html.match(/<script\b/gi) ?? []).length, 1, 'only the single nonce-locked static script may be emitted')
     assert.match(html, /打开 DS Bot/)
     assert.match(html, /鸿蒙 \/ 卓易通/)
     assert.match(html, /target="_blank" rel="noopener noreferrer"/, 'button must keep handoff tab intact on HarmonyOS NEXT')
@@ -647,14 +652,18 @@ test('mobile browser OAuth callback renders zero-JS HTML handoff page with click
     assert.ok(oneTimeCode)
     assert.ok(html.includes(`>${hrefMatch[1]}</textarea>`), 'must expose exact copyable callback link')
 
-    // 3. Refreshing the consumed callback URL in a browser renders HTML error page instead of raw JSON
+    // 3. Refreshing the consumed callback URL in a browser renders zero-JS HTML error page instead of raw JSON
     const refreshCb = await handleRequest(new Request(
       `${ISSUER}/oauth/github/callback?code=ghc&state=${encodeURIComponent(state)}`,
       { headers: { accept: 'text/html', 'accept-language': 'zh-CN' } },
     ), env, { nowMs: now + 3_000, fetchFn: ghFetch })
     assert.equal(refreshCb.status, 400)
     assert.match(refreshCb.headers.get('content-type') ?? '', /^text\/html/i)
-    assert.match(await refreshCb.text(), /invalid_state/)
+    assert.doesNotMatch(refreshCb.headers.get('content-security-policy') ?? '', /script-src/i, 'error page must emit no script-src')
+    const refreshHtml = await refreshCb.text()
+    assert.match(refreshHtml, /invalid_state/)
+    assert.doesNotMatch(refreshHtml, /<script\b/i, 'error page must remain strictly zero-JS')
+    assert.doesNotMatch(refreshHtml, /role="button"/, 'non-interactive error page whale must not advertise button role')
 
     // 4. Extracted one-time code exchanges at /v1/token
     const tokRes = await handleRequest(new Request(`${ISSUER}/v1/token`, {
@@ -680,6 +689,9 @@ test('mobile browser OAuth callback renders zero-JS HTML handoff page with click
       { headers: { accept: 'text/html', 'accept-language': 'en-US' } },
     ), env, { nowMs: now + 6_000 })
     assert.equal(errCb.status, 200)
+    const errNonceMatch = (errCb.headers.get('content-security-policy') ?? '').match(/script-src 'nonce-([A-Za-z0-9_-]{16,64})'/)
+    assert.ok(errNonceMatch, 'mobile error handoff page carries its own CSP nonce')
+    assert.notEqual(errNonceMatch[1], nonceMatch[1], 'every handoff response must generate a fresh cryptographic nonce')
     const errHtml = await errCb.text()
     assert.match(errHtml, /Sign-in cancelled/)
     assert.match(errHtml, /access_denied/)
@@ -717,6 +729,41 @@ test('mobile browser OAuth callback renders zero-JS HTML handoff page with click
     assert.match(httpUnsafe, /Sign-in failed/)
     const zhZhihu = renderMobileHandoffPage({ ok: true, targetUrl: 'dsbot://auth/callback?code=c&state=s', providerLabel: 'Zhihu', lang: 'zh' })
     assert.match(zhZhihu, /知乎/)
+    assert.doesNotMatch(zhZhihu, /<script\b/i, 'omitting scriptNonce must emit zero-JS fallback HTML')
+
+    // 9. Fail-closed nonce validation & zero-JS guarantee on consent / provider chooser pages
+    const maliciousNonce = "'unsafe-inline'; script-src *"
+    const badRes = htmlResponse(
+      renderMobileHandoffPage({ ok: true, targetUrl: 'dsbot://auth/callback?code=c&state=s', scriptNonce: maliciousNonce }),
+      { scriptNonce: maliciousNonce },
+    )
+    assert.doesNotMatch(badRes.headers.get('content-security-policy') ?? '', /script-src/i)
+    assert.doesNotMatch(await badRes.text(), /<script\b/i)
+    const shortRes = htmlResponse(
+      renderMobileHandoffPage({ ok: true, targetUrl: 'dsbot://auth/callback?code=c&state=s', scriptNonce: 'too_short' }),
+      { scriptNonce: 'too_short' },
+    )
+    assert.doesNotMatch(shortRes.headers.get('content-security-policy') ?? '', /script-src/i)
+    assert.doesNotMatch(await shortRes.text(), /<script\b/i)
+
+    const chooserHtml = renderProviderChooserPage({
+      client: { name: 'Demo' },
+      redirectHost: 'example.com',
+      scopes: ['openid'],
+      providers: [{ id: 'github', label: 'GitHub' }],
+      txId: 'tx1',
+      csrfToken: 'csrf1',
+    })
+    assert.doesNotMatch(chooserHtml, /<script\b/i)
+    const consentHtml = renderConsentPage({
+      client: { name: 'Demo' },
+      redirectHost: 'example.com',
+      scopes: ['openid'],
+      user: { id: 'u1', displayName: 'Alice', email: 'a@example.com' },
+      txId: 'tx1',
+      csrfToken: 'csrf1',
+    })
+    assert.doesNotMatch(consentHtml, /<script\b/i)
   } finally {
     resetRateLimits()
     env.DB.close()

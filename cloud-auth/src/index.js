@@ -544,6 +544,7 @@ async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
   const finishClientCallback = (params, { ok, errorCode = '' }) => {
     const targetUrl = appendRedirectParams(authReq.redirect_uri, params)
     if (authReq.client_type === 'mobile' && wantsHtml(request)) {
+      const scriptNonce = randomToken(16)
       return htmlResponse(renderMobileHandoffPage({
         ok,
         targetUrl,
@@ -551,8 +552,10 @@ async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
         providerLabel: provider.label,
         errorCode,
         lang: preferredLang(request),
+        scriptNonce,
       }), {
         status: 200,
+        scriptNonce,
         extraHeaders: { 'referrer-policy': 'no-referrer' },
       })
     }

@@ -1,5 +1,6 @@
 // Server-rendered HTML views for DS Bot Cloud Auth OAuth 2.0 / OIDC authorization flows.
-// Zero client-side JavaScript; all dynamic strings are strictly HTML-escaped.
+// All dynamic strings are strictly HTML-escaped. Consent/login/error pages emit zero JavaScript;
+// only the mobile handoff page optionally attaches a static, per-request nonce-locked script.
 
 const SCOPE_DESCRIPTIONS = Object.freeze({
   openid: 'Verify your DS Bot account ID (sub)',
@@ -16,10 +17,14 @@ export function escapeHtml(value) {
     .replace(/'/g, '&#39;')
 }
 
-export function htmlResponse(html, { status = 200, redirectOrigin = null, extraHeaders = {} } = {}) {
+const NONCE_RE = /^[A-Za-z0-9_-]{16,64}$/
+
+export function htmlResponse(html, { status = 200, redirectOrigin = null, scriptNonce = null, extraHeaders = {} } = {}) {
   const formAction = redirectOrigin ? `'self' ${redirectOrigin}` : "'self'"
+  const safeNonce = typeof scriptNonce === 'string' && NONCE_RE.test(scriptNonce) ? scriptNonce : null
   const csp = [
     "default-src 'none'",
+    ...(safeNonce ? [`script-src 'nonce-${safeNonce}'`] : []),
     "style-src 'unsafe-inline'",
     'img-src https:',
     `form-action ${formAction}`,
@@ -48,35 +53,409 @@ export function htmlResponse(html, { status = 200, redirectOrigin = null, extraH
 const WHALE_BODY_PATH = 'M65.3 20.9l5.1 .1 4.8 .9 4.8 1.7 4.3 2.3 3.8 3.1 3 3.4 2.3 3.8 1.6 4.3 .9 4.3 0 4.8-.8 4.8-1.4 4.3-2.3 4.3-3.2 4.3-3.4 3.3-4.3 3.1-7.2 3.5-7.6 1.7-7.2 .1-9.6-1.6-3.3-1-2.9-1.7-8.8-8.9-6-4.7-3.3-.5-7.7 1.1-4.8-.1-4.7-1.2-1.9-1.2-1-1-.5-1.5 .4-1.4 1.1-1.3 1.9-1.3 4.7-1.5 7.7-.6 1.1-.5 .7-1 0-1.4-2.8-7.2-1.2-5.3-.1-4.3 .4-1.4 .9-1.2 1.9-.2 2 1 2.2 2.3 2.2 3.4 3.2 7.6 1.9 9.7 .5-.1 1.1-7.2 1.8-4.8 3.2-5.2 3.9-4.3 4.9-3.9 5.6-2.9 5.8-1.9z'
 const WHALE_BELLY_PATH = 'M93.3 55.8l1-.3 .1 1.2-2.4 5.3-3.4 4.8-3.8 3.8-4.8 3.4-5.7 2.8-4.8 1.5-4.8 .4 20.1-17.4 5.2-3.7z'
 
-function renderBrandMark({ size = 48, badge = null, hero = false } = {}) {
+function renderBrandMark({ size = 48, badge = null, hero = false, interactive = false } = {}) {
   const badgeHtml = badge === 'ok'
     ? `<span class="mark-badge mark-badge-ok" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.8"/></svg></span>`
     : badge === 'err'
       ? `<span class="mark-badge mark-badge-err" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5"/></svg></span>`
       : ''
-  const orbitHtml = hero
-    ? `<svg class="mark-orbit" viewBox="0 0 160 160" width="152" height="152" aria-hidden="true"><circle cx="80" cy="80" r="64" fill="none" stroke="var(--orbit)" stroke-opacity="0.22" stroke-width="1.5" stroke-dasharray="2 10" stroke-linecap="round"/></svg>`
-    : ''
-  return `<div class="mark-wrap${hero ? ' mark-wrap-hero' : ''}" style="width:${size}px;height:${size}px">
-    ${orbitHtml}
-    <svg class="mark-svg" viewBox="0 0 100 100" width="${size}" height="${size}" role="img" aria-label="DS Bot">
-      <defs>
-        <mask id="dsb-whale-eyes">
-          <rect width="100" height="100" fill="#fff"/>
-          <g transform="translate(72.5 48.4) rotate(-15.8)"><rect x="-4.65" y="-11.5" width="9.3" height="23" rx="4.65" fill="#000"/></g>
-          <g transform="translate(85.6 43.4) rotate(-21.2)"><rect x="-3.5" y="-11.45" width="7" height="22.9" rx="3.5" fill="#000"/></g>
-        </mask>
-      </defs>
-      <g mask="url(#dsb-whale-eyes)">
-        <path d="${WHALE_BODY_PATH}" fill="var(--accent)"/>
-        <path d="${WHALE_BELLY_PATH}" fill="#ffffff" fill-opacity="0.92"/>
-      </g>
-    </svg>
-    ${badgeHtml}
+  const cls = `mark-wrap${hero ? ' mark-wrap-hero' : ''}${hero && interactive ? ' mark-wrap-interactive' : ''}`
+  const attrs = hero && interactive ? ' id="dsb-whale" role="button" tabindex="-1" aria-label="DS Bot"' : ''
+  const svgA11y = hero && interactive ? ' aria-hidden="true"' : ' role="img" aria-label="DS Bot"'
+  return `<div class="${cls}"${attrs} style="width:${size}px;height:${size}px">
+    <div class="mark-body">
+      <svg class="mark-svg" viewBox="0 0 100 100" width="${size}" height="${size}"${svgA11y}>
+        <defs>
+          <mask id="dsb-whale-eyes">
+            <rect width="100" height="100" fill="#fff"/>
+            <g class="mark-eye" transform="translate(72.5 48.4) rotate(-15.8)"><rect x="-4.65" y="-11.5" width="9.3" height="23" rx="4.65" fill="#000"/></g>
+            <g class="mark-eye" transform="translate(85.6 43.4) rotate(-21.2)"><rect x="-3.5" y="-11.45" width="7" height="22.9" rx="3.5" fill="#000"/></g>
+          </mask>
+        </defs>
+        <g mask="url(#dsb-whale-eyes)">
+          <path d="${WHALE_BODY_PATH}" fill="var(--accent)"/>
+          <path d="${WHALE_BELLY_PATH}" fill="#ffffff" fill-opacity="0.92"/>
+        </g>
+      </svg>
+      ${badgeHtml}
+    </div>
   </div>`
 }
 
-function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRow = true } = {}) {
+// 100% static interactive 3D optical lens dot-matrix & one-tap copy script (zero dynamic data interpolated).
+// Protected by per-request cryptographic CSP nonce; degrades cleanly when JS is disabled.
+const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
+  var stage=document.querySelector('main.stage');
+  var canvas=document.getElementById('dsb-fx');
+  var whale=document.getElementById('dsb-whale');
+  var copyBtn=document.getElementById('dsb-copy-btn');
+  var cbBox=document.getElementById('dsb-callback-box');
+  var reduceMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var darkQuery=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)');
+  var triggerWave=null;
+
+  function isDark(){
+    if(document.documentElement.dataset.theme==='dark')return true;
+    if(document.documentElement.dataset.theme==='light')return false;
+    return !!(darkQuery&&darkQuery.matches);
+  }
+
+  function pokeWhale(){
+    if(!whale)return;
+    whale.classList.remove('is-poked');
+    void whale.offsetWidth;
+    whale.classList.add('is-poked');
+  }
+
+  var ctx=canvas&&canvas.getContext?canvas.getContext('2d'):null;
+  if(ctx){
+    var hasEllipse=typeof ctx.ellipse==='function';
+    var w=0,h=0,dpr=1,gap=22,lensR=185;
+    var lx=0,ly=0,tx=0,ty=0;
+    var strength=0.72,targetStrength=0.72;
+    var pointerActive=false,pointerDown=false;
+    var waves=[];
+    var rafId=0;
+
+    function anchorPos(){
+      if(whale){
+        var r=whale.getBoundingClientRect();
+        if(r.width>0)return {x:r.left+r.width/2,y:r.top+r.height/2};
+      }
+      return {x:w*0.5,y:h*0.34};
+    }
+
+    function resize(){
+      dpr=Math.min(window.devicePixelRatio||1,2);
+      w=window.innerWidth||390;
+      h=window.innerHeight||740;
+      gap=w<640?20:(w>1600?26:22);
+      lensR=Math.min(220,Math.max(150,Math.min(w,h)*0.36));
+      canvas.width=Math.round(w*dpr);
+      canvas.height=Math.round(h*dpr);
+      canvas.style.width=w+'px';
+      canvas.style.height=h+'px';
+      ctx.setTransform(dpr,0,0,dpr,0,0);
+      if(!pointerActive){
+        var a=anchorPos();
+        tx=a.x;ty=a.y;
+        if(lx===0&&ly===0){lx=tx;ly=ty;}
+      }
+    }
+
+    function spawnWave(x,y,opts){
+      if(reduceMotion)return;
+      opts=opts||{};
+      if(waves.length>5)waves.shift();
+      waves.push({
+        x:x,y:y,
+        r:0,
+        maxR:opts.maxR||Math.max(w,h)*0.72,
+        speed:opts.speed||6.8,
+        band:opts.band||68,
+        amp:opts.amp||0.82,
+        green:!!opts.green
+      });
+    }
+
+    function drawFrame(ts){
+      ctx.clearRect(0,0,w,h);
+      var t=(ts||0)*0.001;
+      var dark=isDark();
+
+      if(!pointerActive){
+        var a=anchorPos();
+        if(reduceMotion){
+          tx=a.x;ty=a.y;
+        }else{
+          tx=a.x+Math.sin(t*0.65)*30;
+          ty=a.y+Math.sin(t*1.3)*14;
+        }
+        targetStrength=0.74;
+      }
+
+      if(reduceMotion){
+        lx=tx;ly=ty;strength=0.74;
+      }else{
+        lx+=(tx-lx)*0.16;
+        ly+=(ty-ly)*0.16;
+        strength+=(targetStrength-strength)*0.13;
+      }
+
+      for(var wi=waves.length-1;wi>=0;wi--){
+        var wv=waves[wi];
+        wv.r+=wv.speed;
+        if(wv.r-wv.band>wv.maxR)waves.splice(wi,1);
+      }
+
+      var glow=ctx.createRadialGradient(lx,ly,0,lx,ly,lensR*1.08);
+      if(dark){
+        glow.addColorStop(0,'rgba(91,123,255,'+(0.17*strength).toFixed(3)+')');
+        glow.addColorStop(0.55,'rgba(77,107,254,'+(0.055*strength).toFixed(3)+')');
+        glow.addColorStop(1,'rgba(77,107,254,0)');
+      }else{
+        glow.addColorStop(0,'rgba(77,107,254,'+(0.095*strength).toFixed(3)+')');
+        glow.addColorStop(0.55,'rgba(77,107,254,'+(0.03*strength).toFixed(3)+')');
+        glow.addColorStop(1,'rgba(77,107,254,0)');
+      }
+      ctx.fillStyle=glow;
+      ctx.fillRect(0,0,w,h);
+
+      var ox=((w%gap)*0.5);
+      var oy=((h%gap)*0.5);
+      var baseR=1.22;
+      var focal=2.02;
+      var invR=1/lensR;
+      var halfPi=Math.PI*0.5;
+      var twoPi=Math.PI*2;
+
+      var restFill=dark?'rgba(148,168,255,0.16)':'rgba(11,13,19,0.13)';
+      var bR=dark?136:15, bG=dark?156:23, bB=dark?228:42;
+      var aR=dark?96:77,  aG=dark?136:107, aB=dark?255:254;
+      var sR=dark?224:142, sG=dark?236:174, sB=dark?255:255;
+
+      ctx.fillStyle=restFill;
+      ctx.beginPath();
+
+      var activeCount=0;
+      var ax=[],ay=[],arx=[],ary=[],aang=[],ar=[],ag=[],ab=[],aa=[];
+
+      for(var gy=oy;gy<=h+gap;gy+=gap){
+        for(var gx=ox;gx<=w+gap;gx+=gap){
+          var dx=gx-lx,dy=gy-ly;
+          var d2=dx*dx+dy*dy;
+          var inLens=d2<lensR*lensR;
+          var wz=0,wPushX=0,wPushY=0,wGreen=0;
+
+          if(waves.length>0){
+            for(var k=0;k<waves.length;k++){
+              var wg=waves[k];
+              var wdx=gx-wg.x,wdy=gy-wg.y;
+              var wd=Math.sqrt(wdx*wdx+wdy*wdy);
+              var delta=Math.abs(wd-wg.r);
+              if(delta<wg.band){
+                var env=Math.cos((delta/wg.band)*halfPi);
+                var fade=Math.max(0,1-wg.r/wg.maxR);
+                var contrib=env*env*fade*wg.amp;
+                if(contrib>0.008){
+                  wz+=contrib;
+                  if(wd>0.5){
+                    var push=contrib*13;
+                    wPushX+=(wdx/wd)*push;
+                    wPushY+=(wdy/wd)*push;
+                  }
+                  if(wg.green)wGreen=Math.max(wGreen,contrib);
+                }
+              }
+            }
+          }
+
+          if(!inLens&&wz<0.01){
+            ctx.moveTo(gx+baseR,gy);
+            ctx.arc(gx,gy,baseR,0,twoPi);
+            continue;
+          }
+
+          var px=gx+wPushX,py=gy+wPushY;
+          var zLens=0,slope=0,spec=0,ang=0;
+
+          if(inLens){
+            var dist=Math.sqrt(d2);
+            var u=dist*invR;
+            var dome=Math.cos(u*halfPi);
+            zLens=Math.pow(dome,1.25)*strength;
+            var effZ=Math.min(0.98,zLens)*0.92;
+            var persp=focal/(focal-effZ);
+            px=lx+dx*persp+wPushX;
+            py=ly+dy*persp+wPushY;
+            slope=Math.sin(u*Math.PI)*Math.min(1,strength);
+            if(dist>0.5){
+              var ux=dx/dist,uy=dy/dist;
+              var nx=ux*slope*0.78,ny=uy*slope*0.78;
+              var nz=Math.sqrt(Math.max(0.15,1-nx*nx-ny*ny));
+              var light=Math.max(0,nx*-0.42+ny*-0.5+nz*0.76);
+              spec=Math.pow(light,3.6)*Math.min(1,zLens);
+              ang=Math.atan2(dy,dx);
+            }else{
+              spec=0.65*Math.min(1,zLens);
+            }
+          }
+
+          var totalZ=Math.min(1.25,zLens+wz*0.85);
+          var dotR=baseR*(1+zLens*1.92+wz*1.55);
+          var radScale=1-Math.min(0.36,slope*0.32);
+
+          var tint=Math.min(1,totalZ*1.12);
+          var cr=bR+(aR-bR)*tint;
+          var cg=bG+(aG-bG)*tint;
+          var cb=bB+(aB-bB)*tint;
+
+          if(spec>0.01){
+            var sp=Math.min(1,spec*(dark?0.85:0.55));
+            cr+=(sR-cr)*sp;
+            cg+=(sG-cg)*sp;
+            cb+=(sB-cb)*sp;
+          }
+          if(wGreen>0.01){
+            var gm=Math.min(1,wGreen*1.35);
+            cr+=(0-cr)*gm;
+            cg+=(201-cg)*gm;
+            cb+=(114-cb)*gm;
+          }
+
+          var alpha=(dark?0.16:0.13)+Math.min(dark?0.8:0.76,totalZ*(dark?0.74:0.7)+spec*0.18);
+
+          ax[activeCount]=px;
+          ay[activeCount]=py;
+          arx[activeCount]=dotR*radScale;
+          ary[activeCount]=dotR;
+          aang[activeCount]=ang;
+          ar[activeCount]=Math.round(cr);
+          ag[activeCount]=Math.round(cg);
+          ab[activeCount]=Math.round(cb);
+          aa[activeCount]=alpha;
+          activeCount++;
+        }
+      }
+      ctx.fill();
+
+      for(var idx=0;idx<activeCount;idx++){
+        ctx.fillStyle='rgba('+ar[idx]+','+ag[idx]+','+ab[idx]+','+aa[idx].toFixed(3)+')';
+        ctx.beginPath();
+        if(hasEllipse&&Math.abs(arx[idx]-ary[idx])>0.08){
+          ctx.ellipse(ax[idx],ay[idx],arx[idx],ary[idx],aang[idx],0,twoPi);
+        }else{
+          ctx.arc(ax[idx],ay[idx],ary[idx],0,twoPi);
+        }
+        ctx.fill();
+      }
+
+      if(!reduceMotion&&!document.hidden){
+        rafId=requestAnimationFrame(drawFrame);
+      }
+    }
+
+    function startLoop(){
+      if(rafId)cancelAnimationFrame(rafId);
+      if(reduceMotion){drawFrame(0);return;}
+      if(!document.hidden)rafId=requestAnimationFrame(drawFrame);
+    }
+
+    triggerWave=spawnWave;
+    resize();
+    startLoop();
+
+    window.addEventListener('resize',function(){resize();if(reduceMotion)drawFrame(0);});
+    document.addEventListener('visibilitychange',function(){
+      if(document.hidden&&rafId){cancelAnimationFrame(rafId);rafId=0;}
+      else if(!document.hidden&&!reduceMotion&&!rafId){rafId=requestAnimationFrame(drawFrame);}
+    });
+
+    if(whale&&stage&&stage.dataset.ok==='1'&&!reduceMotion){
+      setTimeout(function(){
+        var a=anchorPos();
+        pokeWhale();
+        spawnWave(a.x,a.y,{amp:0.9,speed:7.2,band:74});
+      },140);
+    }
+
+    var releaseTimer=0;
+    function resetPointer(){
+      clearTimeout(releaseTimer);
+      pointerActive=false;
+      pointerDown=false;
+    }
+    window.addEventListener('pointermove',function(e){
+      clearTimeout(releaseTimer);
+      tx=e.clientX;ty=e.clientY;
+      pointerActive=true;
+      targetStrength=pointerDown?1.12:1.0;
+    },{passive:true});
+    document.documentElement.addEventListener('pointerleave',resetPointer);
+    window.addEventListener('blur',resetPointer);
+    window.addEventListener('pointercancel',resetPointer,{passive:true});
+    window.addEventListener('pointerup',function(e){
+      pointerDown=false;
+      if(e&&e.pointerType==='touch'){
+        clearTimeout(releaseTimer);
+        releaseTimer=setTimeout(function(){pointerActive=false;},1600);
+      }else if(pointerActive){
+        targetStrength=1.0;
+      }
+    },{passive:true});
+
+    if(whale){
+      var onWhaleTap=function(e){
+        e.stopPropagation();
+        pokeWhale();
+        var a=anchorPos();
+        tx=a.x;ty=a.y;
+        spawnWave(a.x,a.y,{amp:0.95,speed:7.4,band:76});
+      };
+      whale.addEventListener('click',onWhaleTap);
+      whale.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();onWhaleTap(e);}});
+    }
+
+    document.addEventListener('pointerdown',function(e){
+      tx=e.clientX;ty=e.clientY;
+      pointerActive=true;
+      pointerDown=true;
+      targetStrength=1.12;
+      if(e.target&&e.target.closest&&e.target.closest('a,button,summary,textarea,input,#dsb-whale'))return;
+      spawnWave(e.clientX,e.clientY,{amp:0.85,speed:6.8,band:68});
+    },{passive:true});
+  }
+
+  if(copyBtn&&cbBox){
+    copyBtn.hidden=false;
+    var defaultText=copyBtn.textContent;
+    var doneText=copyBtn.dataset.done||'Copied';
+    var copyTimer=0;
+    copyBtn.addEventListener('click',function(){
+      var val=cbBox.value||'';
+      var onCopied=function(){
+        copyBtn.textContent=doneText;
+        copyBtn.classList.add('is-copied');
+        clearTimeout(copyTimer);
+        copyTimer=setTimeout(function(){copyBtn.textContent=defaultText;copyBtn.classList.remove('is-copied');},2200);
+        if(triggerWave){
+          var r=copyBtn.getBoundingClientRect();
+          triggerWave(r.left+r.width/2,r.top+r.height/2,{amp:0.9,speed:6.4,band:70,green:true});
+        }
+      };
+      var fallbackCopy=function(){
+        cbBox.focus();
+        cbBox.select();
+        try{if(cbBox.setSelectionRange)cbBox.setSelectionRange(0,val.length);}catch(_s){}
+        try{if(document.execCommand('copy'))onCopied();}catch(_e){}
+      };
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        var settled=false;
+        var clipTimeout=setTimeout(function(){
+          if(settled)return;
+          settled=true;
+          fallbackCopy();
+        },1200);
+        navigator.clipboard.writeText(val).then(function(){
+          if(settled)return;
+          settled=true;
+          clearTimeout(clipTimeout);
+          onCopied();
+        },function(){
+          if(settled)return;
+          settled=true;
+          clearTimeout(clipTimeout);
+          fallbackCopy();
+        });
+      }else{
+        fallbackCopy();
+      }
+    });
+  }
+})();`
+
+function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRow = true, scriptNonce = null, okState = false } = {}) {
+  const safeNonce = typeof scriptNonce === 'string' && NONCE_RE.test(scriptNonce) ? scriptNonce : null
   return `<!doctype html>
 <html lang="${lang === 'zh' ? 'zh-CN' : 'en'}">
 <head>
@@ -94,10 +473,9 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       --ink-2: rgba(11, 13, 19, 0.58);
       --ink-3: rgba(11, 13, 19, 0.38);
       --accent: #4d6bfe;
-      --orbit: #4d6bfe;
-      --glow-1: rgba(77, 107, 254, 0.14);
-      --glow-2: rgba(77, 107, 254, 0.045);
-      --glow-3: rgba(124, 158, 255, 0.09);
+      --glow-1: rgba(77, 107, 254, 0.08);
+      --glow-2: rgba(77, 107, 254, 0.025);
+      --glow-3: rgba(124, 158, 255, 0.05);
       --whale-drop: drop-shadow(0 16px 24px rgba(22, 32, 90, 0.18));
       --btn-bg: #0b0d13;
       --btn-ink: #ffffff;
@@ -115,10 +493,9 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
         --ink-2: rgba(243, 244, 247, 0.62);
         --ink-3: rgba(243, 244, 247, 0.4);
         --accent: #5b7bff;
-        --orbit: #6a84ff;
-        --glow-1: rgba(77, 107, 254, 0.24);
-        --glow-2: rgba(77, 107, 254, 0.07);
-        --glow-3: rgba(91, 123, 255, 0.12);
+        --glow-1: rgba(77, 107, 254, 0.14);
+        --glow-2: rgba(77, 107, 254, 0.04);
+        --glow-3: rgba(91, 123, 255, 0.07);
         --whale-drop: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.52));
         --btn-bg: #f3f4f7;
         --btn-ink: #0b0d13;
@@ -146,8 +523,19 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       color: var(--ink);
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    .fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
     }
     .stage {
+      position: relative;
+      z-index: 1;
       width: 100%;
       max-width: 360px;
     }
@@ -171,23 +559,53 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       justify-content: center;
       flex: 0 0 auto;
     }
-    .mark-wrap-hero {
+    .mark-wrap-interactive {
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+      outline: none;
+    }
+    .mark-wrap-interactive:focus-visible { border-radius: 50%; box-shadow: 0 0 0 3px var(--accent); }
+    .mark-body {
+      position: relative;
+      display: inline-flex;
+      z-index: 1;
+    }
+    .mark-wrap-hero .mark-body {
       filter: var(--whale-drop);
       animation: dsb-float 5.2s ease-in-out infinite;
+      transition: transform 220ms cubic-bezier(0.22, 1.4, 0.36, 1);
+    }
+    .mark-wrap-interactive:hover .mark-body {
+      transform: translate3d(0, -3px, 0) scale(1.06) rotate(-3deg);
+    }
+    .mark-wrap-interactive.is-poked .mark-body {
+      animation: dsb-poke 560ms cubic-bezier(0.22, 1, 0.36, 1), dsb-float 5.2s ease-in-out 560ms infinite;
+    }
+    .mark-wrap-interactive.is-poked .mark-eye rect {
+      animation: dsb-blink 260ms ease-in-out;
+      transform-box: fill-box;
+      transform-origin: center;
     }
     @keyframes dsb-float {
       0%, 100% { transform: translate3d(0, 0, 0); }
       50% { transform: translate3d(0, -4px, 0); }
     }
-    @media (prefers-reduced-motion: reduce) {
-      .mark-wrap-hero { animation: none; }
+    @keyframes dsb-poke {
+      0% { transform: scale(1, 1) translate3d(0, 0, 0); }
+      22% { transform: scale(1.14, 0.86) translate3d(0, 4px, 0); }
+      52% { transform: scale(0.93, 1.1) translate3d(0, -10px, 0) rotate(-4deg); }
+      78% { transform: scale(1.04, 0.97) translate3d(0, 1px, 0) rotate(1.5deg); }
+      100% { transform: scale(1, 1) translate3d(0, 0, 0); }
     }
-    .mark-orbit {
-      position: absolute;
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%);
-      pointer-events: none;
+    @keyframes dsb-blink {
+      0%, 100% { transform: scaleY(1); }
+      45% { transform: scaleY(0.14); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .mark-wrap-hero .mark-body { animation: none; }
     }
     .stage-center .mark-hero {
       margin: 0 auto 30px;
@@ -257,6 +675,8 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
     .stack { display: flex; flex-direction: column; gap: 10px; }
     .row { display: flex; gap: 10px; }
     .btn {
+      position: relative;
+      overflow: hidden;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -270,14 +690,27 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       letter-spacing: -0.01em;
       text-decoration: none;
       cursor: pointer;
-      transition: background-color 140ms ease, transform 120ms ease, opacity 140ms ease;
+      transition: background-color 140ms ease, transform 140ms cubic-bezier(0.22, 1.4, 0.36, 1), box-shadow 180ms ease;
     }
-    .btn:active { transform: scale(0.97); }
+    .btn:active { transform: scale(0.965); }
     .btn-primary {
       background: var(--btn-bg);
       color: var(--btn-ink);
     }
-    .btn-primary:hover { background: var(--btn-hover); }
+    .btn-primary::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.18) 50%, transparent 75%);
+      transform: translateX(-120%);
+      transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+    .btn-primary:hover {
+      background: var(--btn-hover);
+      box-shadow: 0 10px 26px -10px rgba(77, 107, 254, 0.45);
+    }
+    .btn-primary:hover::after { transform: translateX(120%); }
     .btn-secondary {
       background: var(--surface);
       color: var(--ink);
@@ -349,12 +782,33 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       flex-direction: column;
       gap: 10px;
     }
+    .fallback-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
     .callback-hint {
       margin: 0;
       font-size: 13px;
       color: var(--ink-2);
-      line-height: 1.5;
+      line-height: 1.45;
     }
+    .copy-pill {
+      flex: 0 0 auto;
+      border: 0;
+      border-radius: 999px;
+      padding: 6px 13px;
+      background: var(--btn-bg);
+      color: var(--btn-ink);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 140ms ease, transform 120ms ease;
+    }
+    .copy-pill:hover { background: var(--btn-hover); }
+    .copy-pill:active { transform: scale(0.95); }
+    .copy-pill.is-copied { background: var(--green); color: #ffffff; }
     .callback-box {
       width: 100%;
       resize: none;
@@ -384,10 +838,12 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
   </style>
 </head>
 <body>
-  <main class="stage${centered ? ' stage-center' : ''}">
+  ${safeNonce ? '<canvas id="dsb-fx" class="fx-canvas" aria-hidden="true"></canvas>' : ''}
+  <main class="stage${centered ? ' stage-center' : ''}"${okState ? ' data-ok="1"' : ''}>
     ${showBrandRow ? `<div class="brand-row">${renderBrandMark({ size: 26 })}<span>DS Bot</span></div>` : ''}
     ${bodyHtml}
   </main>
+  ${safeNonce ? `<script nonce="${safeNonce}">${HANDOFF_INTERACTIVE_SCRIPT}</script>` : ''}
 </body>
 </html>`
 }
@@ -490,9 +946,10 @@ function isSafeHandoffUrl(raw, allowedPrefix = 'dsbot://') {
   }
 }
 
-export function renderMobileHandoffPage({ ok, targetUrl, allowedRedirectUri = '', providerLabel = '', errorCode = '', lang = 'en' }) {
+export function renderMobileHandoffPage({ ok, targetUrl, allowedRedirectUri = '', providerLabel = '', errorCode = '', lang = 'en', scriptNonce = null }) {
   const zh = lang === 'zh'
   const safeTarget = isSafeHandoffUrl(targetUrl, allowedRedirectUri || 'dsbot://') ? escapeHtml(targetUrl) : ''
+  const interactive = typeof scriptNonce === 'string' && NONCE_RE.test(scriptNonce)
   const localizedProvider = zh && providerLabel === 'Zhihu' ? '知乎' : providerLabel
   if (ok && safeTarget) {
     const title = zh ? '登录已完成' : 'Sign-in complete'
@@ -502,28 +959,33 @@ export function renderMobileHandoffPage({ ok, targetUrl, allowedRedirectUri = ''
     const openLabel = zh ? '打开 DS Bot' : 'Open DS Bot'
     const fallbackTitle = zh ? '无法跳转？鸿蒙 / 卓易通手动完成' : "Didn't open? Copy callback link"
     const fallbackHint = zh
-      ? '复制下方链接，切回 DS Bot 粘贴即可完成登录。'
-      : 'Copy this link, switch back to DS Bot, and paste it to finish signing in.'
+      ? '复制后切回 DS Bot 粘贴即可'
+      : 'Copy and paste back into DS Bot.'
+    const copyLabel = zh ? '复制链接' : 'Copy link'
+    const copiedLabel = zh ? '已复制 ✓' : 'Copied ✓'
     const copyAria = zh ? 'DS Bot 登录回调链接' : 'DS Bot sign-in callback link'
     const footer = zh
       ? '一次性链接，2 分钟内有效，仅限本机使用。'
       : 'One-time link · expires in 2 minutes · only works on this device.'
     const chevron = '<svg class="fallback-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>'
     const body = `
-      <div class="mark-hero">${renderBrandMark({ size: 76, badge: 'ok', hero: true })}</div>
+      <div class="mark-hero">${renderBrandMark({ size: 76, badge: 'ok', hero: true, interactive })}</div>
       <h1>${escapeHtml(title)}</h1>
       <p class="sub">${sub}</p>
       <a class="btn btn-primary" href="${safeTarget}" target="_blank" rel="noopener noreferrer">${escapeHtml(openLabel)}</a>
       <details class="fallback">
         <summary><span>${escapeHtml(fallbackTitle)}</span>${chevron}</summary>
         <div class="fallback-body">
-          <p class="callback-hint">${escapeHtml(fallbackHint)}</p>
-          <textarea class="callback-box" readonly rows="4" aria-label="${escapeHtml(copyAria)}">${safeTarget}</textarea>
+          <div class="fallback-head">
+            <p class="callback-hint">${escapeHtml(fallbackHint)}</p>
+            <button id="dsb-copy-btn" class="copy-pill" type="button" hidden data-done="${escapeHtml(copiedLabel)}">${escapeHtml(copyLabel)}</button>
+          </div>
+          <textarea id="dsb-callback-box" class="callback-box" readonly rows="4" aria-label="${escapeHtml(copyAria)}">${safeTarget}</textarea>
           <p class="callback-meta">${escapeHtml(footer)}</p>
         </div>
       </details>
     `
-    return pageShell(title, body, { lang, centered: true, showBrandRow: false })
+    return pageShell(title, body, { lang, centered: true, showBrandRow: false, scriptNonce, okState: true })
   }
 
   const title = errorCode === 'access_denied'
@@ -538,11 +1000,11 @@ export function renderMobileHandoffPage({ ok, targetUrl, allowedRedirectUri = ''
       : (zh ? '未能完成登录，请返回 DS Bot 重试。' : 'Could not complete sign-in. Return to DS Bot and try again.')
   const returnLabel = zh ? '返回 DS Bot' : 'Return to DS Bot'
   const body = `
-    <div class="mark-hero">${renderBrandMark({ size: 76, badge: 'err', hero: true })}</div>
+    <div class="mark-hero">${renderBrandMark({ size: 76, badge: 'err', hero: true, interactive })}</div>
     <h1>${escapeHtml(title)}</h1>
     <p class="sub">${escapeHtml(message)}</p>
     ${safeTarget ? `<a class="btn btn-secondary" href="${safeTarget}" target="_blank" rel="noopener noreferrer">${escapeHtml(returnLabel)}</a>` : ''}
     ${errorCode ? `<span class="err-code">${escapeHtml(errorCode)}</span>` : ''}
   `
-  return pageShell(title, body, { lang, centered: true, showBrandRow: false })
+  return pageShell(title, body, { lang, centered: true, showBrandRow: false, scriptNonce })
 }
