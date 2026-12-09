@@ -1,6 +1,9 @@
 // Korean (ko) localization for DS Bot client and DSH settings namespaces.
 
 export const KO = {
+  'Install Grok CLI': 'Grok CLI 설치',
+  'Grok CLI path': 'Grok CLI 경로',
+  'Search public X posts, profiles, and threads via Grok CLI': 'Grok CLI로 X 공개 게시물, 프로필 및 스레드 검색',
   'Starting': '시작 중',
   'Ended': '종료됨',
   'View {name}’s group activity': '{name}의 그룹 활동 보기',

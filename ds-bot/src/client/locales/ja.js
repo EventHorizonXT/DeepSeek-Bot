@@ -1,6 +1,9 @@
 // Japanese (ja) localization for DS Bot client and DSH settings namespaces.
 
 export const JA = {
+  'Install Grok CLI': 'Grok CLI をインストール',
+  'Grok CLI path': 'Grok CLI のパス',
+  'Search public X posts, profiles, and threads via Grok CLI': 'Grok CLI で X の公開ポスト・プロフィール・スレッドを検索',
   'Starting': '開始中',
   'Ended': '終了',
   'View {name}’s group activity': '{name} のグループ活動を表示',

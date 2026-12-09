@@ -1,6 +1,9 @@
 // Spanish (es) localization for DS Bot client and DSH settings namespaces.
 
 export const ES = {
+  'Install Grok CLI': 'Instalar Grok CLI',
+  'Grok CLI path': 'Ruta de Grok CLI',
+  'Search public X posts, profiles, and threads via Grok CLI': 'Busca publicaciones, perfiles e hilos públicos de X con Grok CLI',
   'Starting': 'Iniciando',
   'Ended': 'Terminado',
   'View {name}’s group activity': 'Ver la actividad de grupo de {name}',

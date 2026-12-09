@@ -1,6 +1,9 @@
 // French (fr) localization for DS Bot client and DSH settings namespaces.
 
 export const FR = {
+  'Install Grok CLI': 'Installer Grok CLI',
+  'Grok CLI path': 'Chemin de Grok CLI',
+  'Search public X posts, profiles, and threads via Grok CLI': 'Rechercher des publications, profils et fils publics X via Grok CLI',
   'Starting': 'Démarrage',
   'Ended': 'Terminé',
   'View {name}’s group activity': 'Voir l’activité de groupe de {name}',

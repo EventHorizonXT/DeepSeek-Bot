@@ -13,6 +13,7 @@ import { CATALOG, entryOf, customId, tokenSecretOf, refreshSecretOf, clientSecre
 import * as oauth from './oauth.js'
 import { createGateway, isAllowedConnectorUrl } from './gateway.js'
 import { install as installMail } from './mail/index.js'
+import { install as installX } from './x/index.js'
 import { CONNECTOR_IDS } from '../capabilities.js'
 import { matchSecretRefs } from '../secret-refs.js'
 import { DS_BOT_REPO } from '../diagnostics.js'
@@ -115,6 +116,7 @@ export function install(rt) {
   const hasCredential = (id) => {
     const entry = entryFor(id)
     if (entry === undefined) return false
+    if (entry.id === 'x') return xApi?.isEnabled?.() ?? state.connectors?.x?.enabled === true
     if (entry.auth.kind === 'none') return state.connectors?.[id] !== undefined
     return credentialOf(id) !== undefined
   }
@@ -254,6 +256,7 @@ export function install(rt) {
   }
 
   const connectorState = (id) => {
+    if (id === 'x') return xApi?.currentState?.() ?? { state: 'off' }
     const mount = mounts.get(id)
     const status = statuses.get(id)
     const connected = hasCredential(id)
@@ -335,7 +338,7 @@ export function install(rt) {
       for (const match of raw.matchAll(/\$DSH_SECRET_([A-Z][A-Z0-9_]*)/g)) names.add(match[1])
     }
     for (const entry of entries()) {
-      if (entry.id === 'mail' || id !== undefined && entry.id !== id) continue
+      if (entry.id === 'mail' || entry.id === 'x' || id !== undefined && entry.id !== id) continue
       if (state.connectors?.[entry.id] === undefined) continue
       if (entry.auth.kind === 'oauth') names.add(tokenSecretOf(entry.id))
       if (entry.auth.kind === 'key') names.add(keySecretOf(entry.id))
@@ -363,9 +366,10 @@ export function install(rt) {
       if (force || missing) await unmount(id, { invalidate: missing })
     }
     for (const entry of entries()) {
-      if (entry.id === 'mail' || !hasCredential(entry.id)) continue
+      if (entry.id === 'mail' || entry.id === 'x' || !hasCredential(entry.id)) continue
       await mountOne(entry.id)
     }
+    await xApi?.sync?.()
   }
   const enqueue = (work) => {
     queue = queue.then(work).catch(error => rt.warn('ds-bot: connectors: %s', reason(error)))
@@ -1109,9 +1113,12 @@ export function install(rt) {
       const agentId = exec.agent?.id
       const bot = rt.botOf(rt.selfOf(agentId))
       if (bot === undefined) return 'Only Bots on the team can use request_connector.'
-      const connected = id === 'mail' ? mailHasAccounts() : hasCredential(id)
-      const signIn = statuses.get(id)?.state === 'needs-sign-in'
-      if (connected && !signIn && !offFor(id).includes(bot.id)) return `${entry.name} is already connected; use its tools (mcp__${id}__*).`
+      const connected = id === 'mail' ? mailHasAccounts() : id === 'x' ? xApi.isReady() : hasCredential(id)
+      const signIn = id === 'x' ? xApi.currentState().state === 'needs-sign-in' : statuses.get(id)?.state === 'needs-sign-in'
+      if (connected && !signIn && !offFor(id).includes(bot.id)) {
+        const hint = id === 'mail' ? 'mail_*' : id === 'x' ? 'x_search_posts, x_get_user, x_get_thread' : `mcp__${id}__*`
+        return `${entry.name} is already connected; use its tools (${hint}).`
+      }
       if (offFor(id).includes(bot.id)) return `${entry.name} is turned off for you. The user can turn it on in your details.`
       if (rt.taskOwners?.has(agentId)) return 'Background tasks cannot show connector cards. Finish or report back to your own chat so it can ask the user.'
       if (rt.groupOwners.has(agentId)) return 'Connector cards only work in your own chat. Tell the group you will ask the user in your own chat, and call request_connector there.'
@@ -1221,6 +1228,7 @@ export function install(rt) {
   // --- view & endpoints ---------------------------------------------------
 
   const rowFor = (entry) => {
+    if (entry.id === 'x') return xApi.rowFor(entry)
     const saved = state.connectors?.[entry.id]
     const { state: state_, error } = connectorState(entry.id)
     const connected = hasCredential(entry.id)
@@ -1261,6 +1269,10 @@ export function install(rt) {
     async 'connector-connect'(body) {
       const entry = known(body.id)
       if (entry.id === 'github' && options === null) throw new Error('No such connector')
+      if (entry.id === 'x') {
+        await xApi.connect(body)
+        return connectorsView()
+      }
       if (entry.auth.kind === 'none') {
         await saveState(entry.id, { connectedAt: Date.now() })
         await sync()
@@ -1309,6 +1321,10 @@ export function install(rt) {
     },
     async 'connector-disconnect'(body) {
       const entry = known(body.id)
+      if (entry.id === 'x') {
+        await xApi.disconnect()
+        return connectorsView()
+      }
       await updateCredentials(entry.id, async () => {
         await endPending(entry.id)
         await dropSecrets(entry.id)
@@ -1324,6 +1340,10 @@ export function install(rt) {
     },
     async 'connector-retry'(body) {
       const entry = known(body.id)
+      if (entry.id === 'x') {
+        await xApi.retry()
+        return connectorsView()
+      }
       statuses.delete(entry.id)
       await rt.loadSecrets()
       await sync(true)
@@ -1386,6 +1406,10 @@ export function install(rt) {
     },
     async 'connector-set'(body) {
       const entry = known(body.id)
+      if (entry.id === 'x') {
+        await xApi.set(body)
+        return connectorsView()
+      }
       const patch = {}
       if (body.readOnly !== undefined) patch.readOnly = body.readOnly === true
       if (Array.isArray(body.offFor)) patch.offFor = [...new Set(body.offFor.filter(id => rt.botOf(id) !== undefined))]
@@ -1501,6 +1525,7 @@ export function install(rt) {
   const mailApi = installMail(rt, { entries: () => entries().find(e => e.id === 'mail'), offFor, secrets: { writeSecret, value: name => rt.secretValue(name) }, reason })
   const mailHasAccounts = () => mailApi.hasAccounts()
   rt.mailView = mailApi.mailView
+  const xApi = installX(rt, { offFor, reason, settleRequests })
 
   const connectorEndpoint = async (endpoint, body) => {
     await rt.loadSecrets()
@@ -1522,7 +1547,7 @@ export function install(rt) {
       mounts.clear()
       const gw = gateways.gw
       gateways.gw = null
-      return Promise.all([...released, ...closing, gw?.close(), mailApi.dispose()])
+      return Promise.all([...released, ...closing, gw?.close(), mailApi.dispose(), xApi.dispose()])
     }
   }, 'ds-bot: connectors')
 
@@ -1535,6 +1560,7 @@ export function install(rt) {
       for (const entry of entries()) {
         if (!offFor(entry.id).includes(botId)) continue
         if (entry.id === 'mail') prefixes.push('mail_')
+        else if (entry.id === 'x') prefixes.push('x_')
         else prefixes.push(`mcp__${entry.id}__`)
       }
       return prefixes

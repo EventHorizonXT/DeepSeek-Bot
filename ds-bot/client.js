@@ -49,6 +49,9 @@ var ZH, HOST_ERRORS, HOST_ZH;
 var init_zh = __esm({
   "src/client/locales/zh.js"() {
     ZH = {
+      "Install Grok CLI": "安装 Grok CLI",
+      "Grok CLI path": "Grok CLI 路径",
+      "Search public X posts, profiles, and threads via Grok CLI": "通过 Grok CLI 搜索 X 公开推文、主页与话题串",
       "Starting": "正在启动",
       "Ended": "已结束",
       "View {name}’s group activity": "查看 {name} 的群活动",
@@ -3998,6 +4001,9 @@ var JA, HOST_ERRORS_JA, DSH_JA;
 var init_ja = __esm({
   "src/client/locales/ja.js"() {
     JA = {
+      "Install Grok CLI": "Grok CLI をインストール",
+      "Grok CLI path": "Grok CLI のパス",
+      "Search public X posts, profiles, and threads via Grok CLI": "Grok CLI で X の公開ポスト・プロフィール・スレッドを検索",
       "Starting": "開始中",
       "Ended": "終了",
       "View {name}’s group activity": "{name} のグループ活動を表示",
@@ -8384,6 +8390,9 @@ var KO, HOST_ERRORS_KO, DSH_KO;
 var init_ko = __esm({
   "src/client/locales/ko.js"() {
     KO = {
+      "Install Grok CLI": "Grok CLI 설치",
+      "Grok CLI path": "Grok CLI 경로",
+      "Search public X posts, profiles, and threads via Grok CLI": "Grok CLI로 X 공개 게시물, 프로필 및 스레드 검색",
       "Starting": "시작 중",
       "Ended": "종료됨",
       "View {name}’s group activity": "{name}의 그룹 활동 보기",
@@ -12815,6 +12824,9 @@ var ES, HOST_ERRORS_ES, DSH_ES;
 var init_es = __esm({
   "src/client/locales/es.js"() {
     ES = {
+      "Install Grok CLI": "Instalar Grok CLI",
+      "Grok CLI path": "Ruta de Grok CLI",
+      "Search public X posts, profiles, and threads via Grok CLI": "Busca publicaciones, perfiles e hilos públicos de X con Grok CLI",
       "Starting": "Iniciando",
       "Ended": "Terminado",
       "View {name}’s group activity": "Ver la actividad de grupo de {name}",
@@ -17246,6 +17258,9 @@ var FR, HOST_ERRORS_FR, DSH_FR;
 var init_fr = __esm({
   "src/client/locales/fr.js"() {
     FR = {
+      "Install Grok CLI": "Installer Grok CLI",
+      "Grok CLI path": "Chemin de Grok CLI",
+      "Search public X posts, profiles, and threads via Grok CLI": "Rechercher des publications, profils et fils publics X via Grok CLI",
       "Starting": "Démarrage",
       "Ended": "Terminé",
       "View {name}’s group activity": "Voir l’activité de groupe de {name}",
@@ -21632,6 +21647,9 @@ var DE, HOST_ERRORS_DE, DSH_DE;
 var init_de = __esm({
   "src/client/locales/de.js"() {
     DE = {
+      "Install Grok CLI": "Grok CLI installieren",
+      "Grok CLI path": "Grok-CLI-Pfad",
+      "Search public X posts, profiles, and threads via Grok CLI": "Öffentliche X-Beiträge, Profile und Threads über Grok CLI durchsuchen",
       "Starting": "Wird gestartet",
       "Ended": "Beendet",
       "View {name}’s group activity": "Gruppenaktivität von {name} ansehen",
@@ -55834,12 +55852,15 @@ function BotConnectors({ bot, roster, actions, run: run2, Card: Card2, disabled 
       }
     });
   };
-  const localNote = local && list.length > 0 ? t("MCP connectors do not reach local agents. Local agents use their own integrations.") : null;
+  const nativeTeam = /* @__PURE__ */ new Set(["x"]);
+  const bridged = list.filter((c) => nativeTeam.has(c.id));
+  const mcpOnly = list.filter((c) => !nativeTeam.has(c.id));
+  const localNote = local && mcpOnly.length > 0 ? t("MCP connectors do not reach local agents. Local agents use their own integrations.") : null;
   const note = localNote ? Card2 ? (0, import_react44.createElement)("div", { key: "local-note", className: "bt-set-row" }, (0, import_react44.createElement)("span", { className: "bt-set-hint" }, localNote)) : (0, import_react44.createElement)("div", { key: "local-note", className: "bt-note" }, localNote) : null;
   const content = local ? [
-    ...mailRow.map((connector) => switchFor(connector)),
+    ...[...mailRow, ...bridged].map((connector) => switchFor(connector)),
     ...note ? [note] : [],
-    ...list.map((connector) => switchFor(connector, { blocked: true }))
+    ...mcpOnly.map((connector) => switchFor(connector, { blocked: true }))
   ] : [...list, ...mailRow].map((connector) => switchFor(connector));
   if (Card2) return (0, import_react44.createElement)(Card2, { title: t("Connectors") }, content);
   return (0, import_react44.createElement)(
@@ -56412,7 +56433,8 @@ var SI = {
   telegram: ["M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z", "#26A5E4"],
   wechat: ["M8.691 2.188C3.891 2.188 0 5.476 0 9.53c0 2.212 1.17 4.203 3.002 5.55a.59.59 0 0 1 .213.665l-.39 1.48c-.019.07-.048.141-.048.213 0 .163.13.295.29.295a.326.326 0 0 0 .167-.054l1.903-1.114a.864.864 0 0 1 .717-.098 10.16 10.16 0 0 0 2.837.403c.276 0 .543-.027.811-.05-.857-2.578.157-4.972 1.932-6.446 1.703-1.415 3.882-1.98 5.853-1.838-.576-3.583-4.196-6.348-8.596-6.348zM5.785 5.991c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178A1.17 1.17 0 0 1 4.623 7.17c0-.651.52-1.18 1.162-1.18zm5.813 0c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178 1.17 1.17 0 0 1-1.162-1.178c0-.651.52-1.18 1.162-1.18zm5.34 2.867c-1.797-.052-3.746.512-5.28 1.786-1.72 1.428-2.687 3.72-1.78 6.22.942 2.453 3.666 4.229 6.884 4.229.826 0 1.622-.12 2.361-.336a.722.722 0 0 1 .598.082l1.584.926a.272.272 0 0 0 .14.047c.134 0 .24-.111.24-.247 0-.06-.023-.12-.038-.177l-.327-1.233a.582.582 0 0 1-.023-.156.49.49 0 0 1 .201-.398C23.024 18.48 24 16.82 24 14.98c0-3.21-2.931-5.837-6.656-6.088V8.89c-.135-.01-.27-.027-.407-.03zm-2.53 3.274c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.97-.982zm4.844 0c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.969-.982z", "#07C160"],
   discord: ["M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z", "#5865F2"],
-  qq: ["M21.395 15.035a40 40 0 0 0-.803-2.264l-1.079-2.695c.001-.032.014-.562.014-.836C19.526 4.632 17.351 0 12 0S4.474 4.632 4.474 9.241c0 .274.013.804.014.836l-1.08 2.695a39 39 0 0 0-.802 2.264c-1.021 3.283-.69 4.643-.438 4.673.54.065 2.103-2.472 2.103-2.472 0 1.469.756 3.387 2.394 4.771-.612.188-1.363.479-1.845.835-.434.32-.379.646-.301.778.343.578 5.883.369 7.482.189 1.6.18 7.14.389 7.483-.189.078-.132.132-.458-.301-.778-.483-.356-1.233-.646-1.846-.836 1.637-1.384 2.393-3.302 2.393-4.771 0 0 1.563 2.537 2.103 2.472.251-.03.581-1.39-.438-4.673", "#1EBAFC"]
+  qq: ["M21.395 15.035a40 40 0 0 0-.803-2.264l-1.079-2.695c.001-.032.014-.562.014-.836C19.526 4.632 17.351 0 12 0S4.474 4.632 4.474 9.241c0 .274.013.804.014.836l-1.08 2.695a39 39 0 0 0-.802 2.264c-1.021 3.283-.69 4.643-.438 4.673.54.065 2.103-2.472 2.103-2.472 0 1.469.756 3.387 2.394 4.771-.612.188-1.363.479-1.845.835-.434.32-.379.646-.301.778.343.578 5.883.369 7.482.189 1.6.18 7.14.389 7.483-.189.078-.132.132-.458-.301-.778-.483-.356-1.233-.646-1.846-.836 1.637-1.384 2.393-3.302 2.393-4.771 0 0 1.563 2.537 2.103 2.472.251-.03.581-1.39-.438-4.673", "#1EBAFC"],
+  x: ["M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z", "var(--bt-mark-ink)"]
 };
 var siMarks = Object.fromEntries(Object.entries(SI).map(([id, [d, fill2]]) => [id, mark(path(d, fill2))]));
 var AtlassianMark = mark(
@@ -56707,6 +56729,72 @@ var openSignIn = (win, id, view) => {
   }
   win.close();
 };
+function CliPanel({ connector, actions, run: run2, readOnly }) {
+  const cli = connector.cli ?? {};
+  const [model, setModel] = (0, import_react47.useState)(cli.model ?? "");
+  const [command, setCommand] = (0, import_react47.useState)(cli.command ?? "");
+  (0, import_react47.useEffect)(() => {
+    setModel(cli.model ?? "");
+    setCommand(cli.command ?? "");
+  }, [cli.model, cli.command]);
+  const dirty = model.trim() !== (cli.model ?? "") || command.trim() !== (cli.command ?? "");
+  const installUrl = cli.installUrl ?? connector.auth?.installUrl;
+  const loginCmd = "grok login";
+  const copies = (0, import_react47.useSyncExternalStore)(watchCopies, () => codeCopies.get(loginCmd) ?? 0);
+  return (0, import_react47.createElement)(
+    "div",
+    { className: "bt-connector-form" },
+    cli.installed === false && installUrl ? (0, import_react47.createElement)(
+      "div",
+      { className: "bt-connector-form-row" },
+      (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(installUrl) }, t("Install Grok CLI"))
+    ) : null,
+    cli.installed === true && cli.signedIn === false ? (0, import_react47.createElement)(
+      "div",
+      { className: "bt-connector-setup-uri" },
+      (0, import_react47.createElement)("code", { className: "bt-connector-uri" }, loginCmd),
+      (0, import_react47.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void copyCode(loginCmd) }, t("Copy")),
+      copies > 0 ? (0, import_react47.createElement)(
+        "span",
+        { className: "bt-connector-copied", role: "status" },
+        (0, import_react47.createElement)("span", { key: copies, className: "bt-connector-copied-text" }, (0, import_react47.createElement)(CheckIcon), t("Copied to clipboard"))
+      ) : null
+    ) : null,
+    (0, import_react47.createElement)(
+      "div",
+      { className: "bt-connector-form-row" },
+      (0, import_react47.createElement)("input", {
+        className: "bt-input",
+        "aria-label": t("Model"),
+        placeholder: t("Default model"),
+        value: model,
+        spellCheck: false,
+        autoComplete: "off",
+        disabled: readOnly,
+        onChange: (e) => setModel(e.target.value)
+      }),
+      (0, import_react47.createElement)("input", {
+        className: "bt-input",
+        "aria-label": t("Grok CLI path"),
+        placeholder: "grok",
+        value: command,
+        spellCheck: false,
+        autoComplete: "off",
+        disabled: readOnly,
+        onChange: (e) => setCommand(e.target.value)
+      })
+    ),
+    dirty && !readOnly ? (0, import_react47.createElement)(
+      "div",
+      { className: "bt-secret-row-actions" },
+      (0, import_react47.createElement)("button", {
+        type: "button",
+        className: "bt-soft bt-soft-sm",
+        onClick: () => void run2(actions.connectorSet(connector.id, { model: model.trim(), command: command.trim() }))
+      }, t("Save"))
+    ) : null
+  );
+}
 function ConnectorRow({ connector, actions, readOnly = false }) {
   const [form, setForm] = (0, import_react47.useState)(null);
   const [busy, setBusy] = (0, import_react47.useState)(false);
@@ -56734,6 +56822,7 @@ function ConnectorRow({ connector, actions, readOnly = false }) {
   const connect = () => {
     if (readOnly) return void 0;
     if (connector.auth?.kind === "none") return void run2(actions.connectorConnect(connector.id, {}));
+    if (connector.auth?.kind === "cli") return void run2(actions.connectorConnect(connector.id, {}));
     if (connector.auth?.kind === "key") return setForm("token");
     if (connector.auth?.kind === "oauth") return connector.auth.client?.id || !connector.auth.token ? signIn() : setForm("token");
     return void 0;
@@ -56743,7 +56832,7 @@ function ConnectorRow({ connector, actions, readOnly = false }) {
   } }, label);
   let actionsNode = null;
   if (pending || form || connector.state === "needs-client") actionsNode = null;
-  else if (connector.state === "needs-sign-in") actionsNode = [button(t("Sign in again"), signIn), button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
+  else if (connector.state === "needs-sign-in") actionsNode = [button(connector.auth?.kind === "cli" ? t("Try again") : t("Sign in again"), connector.auth?.kind === "cli" ? () => void run2(actions.connectorRetry(connector.id)) : signIn), button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
   else if (connector.state === "error") actionsNode = [button(t("Try again"), () => void run2(actions.connectorRetry(connector.id))), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
   else if (on) actionsNode = button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)));
   else {
@@ -56783,6 +56872,7 @@ function ConnectorRow({ connector, actions, readOnly = false }) {
     (0, import_react47.createElement)(SignInPanel, { connector, actions, run: run2, onUseToken: () => {
       if (!readOnly) setForm("token");
     } }),
+    connector.auth?.kind === "cli" ? (0, import_react47.createElement)(CliPanel, { connector, actions, run: run2, readOnly }) : null,
     !readOnly && connector.state === "needs-client" && !pending?.kind ? (0, import_react47.createElement)(ClientPanel, { connector, actions, run: run2 }) : null,
     !readOnly && form === "token" ? (0, import_react47.createElement)(TokenPanel, { connector, actions, run: run2, onDone: () => {
       setForm(null);
@@ -68710,6 +68800,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     if (readOnly) return void 0;
     const auth = app.auth ?? {};
     if (app.id === "mail" || auth.kind === "key" || auth.kind === "oauth" && auth.token && !auth.client?.id) return onOpen();
+    if (auth.kind === "cli") return void run2(actions.connectorConnect(app.id, {}), void 0, () => onOpen());
     if (auth.kind === "oauth") {
       onSignIn();
       const win = reserveWindow();

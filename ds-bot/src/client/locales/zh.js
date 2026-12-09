@@ -1,6 +1,9 @@
 // Simplified Chinese (zh) localization for DS Bot client and host messages.
 
 export const ZH = {
+  'Install Grok CLI': '安装 Grok CLI',
+  'Grok CLI path': 'Grok CLI 路径',
+  'Search public X posts, profiles, and threads via Grok CLI': '通过 Grok CLI 搜索 X 公开推文、主页与话题串',
   'Starting': '正在启动',
   'Ended': '已结束',
   'View {name}’s group activity': '查看 {name} 的群活动',

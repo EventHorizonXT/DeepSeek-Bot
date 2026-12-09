@@ -158,6 +158,55 @@ export const openSignIn = (win, id, view) => {
   win.close()
 }
 
+function CliPanel({ connector, actions, run, readOnly }) {
+  const cli = connector.cli ?? {}
+  const [model, setModel] = useState(cli.model ?? '')
+  const [command, setCommand] = useState(cli.command ?? '')
+  useEffect(() => {
+    setModel(cli.model ?? '')
+    setCommand(cli.command ?? '')
+  }, [cli.model, cli.command])
+  const dirty = model.trim() !== (cli.model ?? '') || command.trim() !== (cli.command ?? '')
+  const installUrl = cli.installUrl ?? connector.auth?.installUrl
+  const loginCmd = 'grok login'
+  const copies = useSyncExternalStore(watchCopies, () => codeCopies.get(loginCmd) ?? 0)
+  return h('div', { className: 'bt-connector-form' },
+    cli.installed === false && installUrl ? h('div', { className: 'bt-connector-form-row' },
+      h('button', { type: 'button', className: 'bt-connector-link', onClick: () => openPage(installUrl) }, t('Install Grok CLI'))) : null,
+    cli.installed === true && cli.signedIn === false ? h('div', { className: 'bt-connector-setup-uri' },
+      h('code', { className: 'bt-connector-uri' }, loginCmd),
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => void copyCode(loginCmd) }, t('Copy')),
+      copies > 0 ? h('span', { className: 'bt-connector-copied', role: 'status' },
+        h('span', { key: copies, className: 'bt-connector-copied-text' }, h(CheckIcon), t('Copied to clipboard'))) : null) : null,
+    h('div', { className: 'bt-connector-form-row' },
+      h('input', {
+        className: 'bt-input',
+        'aria-label': t('Model'),
+        placeholder: t('Default model'),
+        value: model,
+        spellCheck: false,
+        autoComplete: 'off',
+        disabled: readOnly,
+        onChange: e => setModel(e.target.value),
+      }),
+      h('input', {
+        className: 'bt-input',
+        'aria-label': t('Grok CLI path'),
+        placeholder: 'grok',
+        value: command,
+        spellCheck: false,
+        autoComplete: 'off',
+        disabled: readOnly,
+        onChange: e => setCommand(e.target.value),
+      })),
+    dirty && !readOnly ? h('div', { className: 'bt-secret-row-actions' },
+      h('button', {
+        type: 'button',
+        className: 'bt-soft bt-soft-sm',
+        onClick: () => void run(actions.connectorSet(connector.id, { model: model.trim(), command: command.trim() })),
+      }, t('Save'))) : null)
+}
+
 export function ConnectorRow({ connector, actions, readOnly = false }) {
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -179,6 +228,7 @@ export function ConnectorRow({ connector, actions, readOnly = false }) {
   const connect = () => {
     if (readOnly) return undefined
     if (connector.auth?.kind === 'none') return void run(actions.connectorConnect(connector.id, {}))
+    if (connector.auth?.kind === 'cli') return void run(actions.connectorConnect(connector.id, {}))
     if (connector.auth?.kind === 'key') return setForm('token')
     if (connector.auth?.kind === 'oauth') return connector.auth.client?.id || !connector.auth.token ? signIn() : setForm('token')
     return undefined
@@ -186,7 +236,7 @@ export function ConnectorRow({ connector, actions, readOnly = false }) {
   const button = (label, onClick) => h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: locked, onClick: () => { if (!readOnly) onClick() } }, label)
   let actionsNode = null
   if (pending || form || connector.state === 'needs-client') actionsNode = null
-  else if (connector.state === 'needs-sign-in') actionsNode = [button(t('Sign in again'), signIn), button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
+  else if (connector.state === 'needs-sign-in') actionsNode = [button(connector.auth?.kind === 'cli' ? t('Try again') : t('Sign in again'), connector.auth?.kind === 'cli' ? () => void run(actions.connectorRetry(connector.id)) : signIn), button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
   else if (connector.state === 'error') actionsNode = [button(t('Try again'), () => void run(actions.connectorRetry(connector.id))), button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
   else if (on) actionsNode = button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))
   else {
@@ -209,6 +259,7 @@ export function ConnectorRow({ connector, actions, readOnly = false }) {
     connector.readOnly !== undefined && on && connector.state === 'ready' ? h('div', { className: 'bt-connector-ro' },
       h(SwitchRow, { label: t('Read-only'), on: connector.readOnly === true, disabled: readOnly, onChange: checked => { if (!readOnly) void run(actions.connectorSet(connector.id, { readOnly: checked })) } })) : null,
     h(SignInPanel, { connector, actions, run, onUseToken: () => { if (!readOnly) setForm('token') } }),
+    connector.auth?.kind === 'cli' ? h(CliPanel, { connector, actions, run, readOnly }) : null,
     !readOnly && connector.state === 'needs-client' && !pending?.kind ? h(ClientPanel, { connector, actions, run }) : null,
     !readOnly && form === 'token' ? h(TokenPanel, { connector, actions, run, onDone: () => { setForm(null); setError(null) } }) : null,
     error ? h('div', { className: 'bt-connector-error', role: 'alert' }, hostText(error)) : null)

@@ -692,3 +692,56 @@ test('BotConnectors drawer shows MCP connectors disabled and off with a note for
   dshSwitches[0].props.onClick()
   assert.deepEqual(structuredClone(calls), [{ id: 'github', patch: { offFor: ['b1'] } }])
 })
+
+test('BotConnectors keeps native X connector interactive on local CLI routes alongside Mailbox', () => {
+  const calls = []
+  const actions = { connectorSet: (id, patch) => { calls.push({ id, patch }); return Promise.resolve() } }
+  const run = promise => promise
+  const connectors = {
+    connectors: [
+      { id: 'x', name: 'X', state: 'ready', offFor: [] },
+      { id: 'github', name: 'GitHub', state: 'ready', offFor: [] },
+    ],
+    mail: { accounts: [] },
+  }
+  slots.length = 0
+  active = () => expand(BotConnectors({ bot: { id: 'b1', model: 'local-codex-cli/default', engine: 'local-codex-cli' }, roster: { connectors }, actions, run }))
+  rerender()
+  const switches = collect(node => node.props?.role === 'switch')
+  assert.deepEqual(
+    switches.map(node => [node.props['aria-label'], node.props['aria-checked'], node.props.disabled]),
+    [['X', true, false], ['GitHub', false, true]],
+  )
+  switches[0].props.onClick()
+  assert.deepEqual(structuredClone(calls), [{ id: 'x', patch: { offFor: ['b1'] } }])
+})
+
+test('X connector row shows Grok CLI install/sign-in guidance and saves model override', async () => {
+  const saved = []
+  const actions = {
+    connectorConnect: () => Promise.resolve(),
+    connectorRetry: () => Promise.resolve(),
+    connectorDisconnect: () => Promise.resolve(),
+    connectorSet: (id, patch) => { saved.push({ id, patch }); return Promise.resolve() },
+  }
+  const connector = {
+    id: 'x',
+    name: 'X',
+    category: 'search',
+    about: 'Search public X posts, profiles, and threads via Grok CLI',
+    auth: { kind: 'cli', cli: 'grok', installUrl: 'https://grok.com/product/build' },
+    state: 'needs-sign-in',
+    error: 'Grok CLI is not signed in.',
+    offFor: [],
+    tools: 0,
+    cli: { installed: true, version: '0.2.40', signedIn: false, installUrl: 'https://grok.com/product/build', model: '', command: '' },
+  }
+  slots.length = 0
+  active = () => expand(ConnectorRow({ connector, actions }))
+  rerender()
+  assert.ok(collect(n => n.type === 'code' && flatten(n).join('') === 'grok login').length === 1)
+  fill('Model', 'grok-4.7')
+  click('Save')
+  await flush()
+  assert.deepEqual(structuredClone(saved), [{ id: 'x', patch: { model: 'grok-4.7', command: '' } }])
+})

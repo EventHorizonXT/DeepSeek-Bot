@@ -60,6 +60,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     if (readOnly) return undefined
     const auth = app.auth ?? {}
     if (app.id === 'mail' || auth.kind === 'key' || (auth.kind === 'oauth' && auth.token && !auth.client?.id)) return onOpen()
+    if (auth.kind === 'cli') return void run(actions.connectorConnect(app.id, {}), undefined, () => onOpen())
     if (auth.kind === 'oauth') {
       onSignIn()
       const win = reserveWindow()
