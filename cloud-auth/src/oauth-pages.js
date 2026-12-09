@@ -593,7 +593,7 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       --btn-bg: #0b0d13;
       --btn-ink: #ffffff;
       --btn-hover: #222633;
-      --md-primary: #4d6bfe;
+      --md-primary: #0b0d13;
       --md-on-primary: #ffffff;
       --md-elev-1: 0 1px 2px rgba(0, 0, 0, 0.16), 0 1px 3px 1px rgba(0, 0, 0, 0.10);
       --green: #00c972;
@@ -616,8 +616,8 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
         --btn-bg: #f3f4f7;
         --btn-ink: #0b0d13;
         --btn-hover: #dfe3ec;
-        --md-primary: #b4c5ff;
-        --md-on-primary: #0b1d5e;
+        --md-primary: #f3f4f7;
+        --md-on-primary: #0b0d13;
         --md-elev-1: 0 1px 2px rgba(0, 0, 0, 0.32), 0 1px 3px 1px rgba(0, 0, 0, 0.18);
         --green: #00c972;
         --danger: #ff5c6c;
