@@ -1612,6 +1612,7 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
   }
   try {
     let tree = view.render()
+    assert.equal(all(tree, n => n.props?.className === 'dsb-classic-subagents').length, 0, 'subagent picker stays hidden when session has no subagents')
     await tick()
     sse.get('agent-s1')?.push('frame', {
       type: 'snapshot',
@@ -1652,16 +1653,31 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
 
     assert.equal(new URL(sse.get('agent-s1').url, 'http://localhost').searchParams.get('stats'), '1')
     assert.equal(calls.some(([endpoint]) => endpoint === 'session-trace'), false, 'trace is loaded on demand')
+    const emptyStats = all(tree, n => n.type === 'footer' && n.props.className === 'dsb-classic-stats')[0]
+    assert.equal(all(emptyStats, n => n.props?.['data-classic-stat'] !== undefined).length, 0, 'empty stats dock renders no pills')
+
     sse.get('agent-s1').push('classic-stats', { kind: 'snapshot', sessionId: 'agent-s1', asOfSeq: 4,
       values: { tokenUsage: { outputTokens: 12 }, contextPressure: { percent: 32 } } })
     sse.get('agent-s1').push('classic-stats', { kind: 'delta', sessionId: 'agent-s1', asOfSeq: 5,
       values: { tokenUsage: { outputTokens: 25 } } })
     await tick()
     tree = view.render()
-    const stats = all(tree, n => n.type === 'footer' && n.props.className === 'dsb-classic-stats')[0]
-    assert.ok(all(stats, n => n.type === 'dd').some(n => n.props.children[0] === '25'))
-    assert.ok(all(stats, n => n.type === 'dd').some(n => n.props.children[0] === '32%'))
-    assert.doesNotMatch(JSON.stringify(stats), /cost|currency/i)
+    const stats = () => all(tree, n => n.type === 'footer' && n.props.className === 'dsb-classic-stats')[0]
+    const statPill = id => all(stats(), n => n.props?.['data-classic-stat'] === id)[0]
+    assert.ok(statPill('activity'), 'activity pill renders in composer dock')
+    assert.ok(statPill('usage'), 'usage pill renders in composer dock')
+    assert.equal(all(stats(), n => n.type === 'dd').length, 0, 'breakdown stays hidden until a pill is clicked')
+    assert.doesNotMatch(JSON.stringify(stats()), /cost|currency/i)
+    all(statPill('usage'), n => n.type === 'button')[0].props.onClick()
+    tree = view.render()
+    assert.ok(all(stats(), n => n.type === 'dd').some(n => n.props.children[0] === '25'))
+    assert.doesNotMatch(JSON.stringify(stats()), /cost|currency/i)
+    all(statPill('activity'), n => n.type === 'button')[0].props.onClick()
+    tree = view.render()
+    assert.ok(all(stats(), n => n.type === 'dd').some(n => n.props.children[0] === '32%'))
+    all(statPill('activity'), n => n.type === 'button')[0].props.onClick()
+    tree = view.render()
+    assert.equal(all(stats(), n => n.type === 'dd').length, 0, 'clicking the active pill closes the popover')
 
     const conversation = () => all(tree, n => n.props?.className === 'dsb-classic-conversation')[0]
     const transcript = () => all(conversation(), n => n.props?.className === 'dsb-scroll')[0]
@@ -1711,10 +1727,23 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     assert.ok(all(tree, n => n.type === 'p' && /omitted/.test(n.props.children[0])).length)
 
     const tracePanel = () => all(tree, n => n.props?.className === 'dsb-classic-trace')[0]
-    const stepSelector = () => all(tracePanel(), n => n.type === 'select')[0]
+    const stepTrigger = () => all(tracePanel(), n => n.type === 'button' && n.props?.['aria-haspopup'] === 'listbox')[0]
+    const optionLabel = node => all(node, n => n.props?.className === 'bt-menu-label')[0]?.props.children[0] ?? ''
+    const openMenuOptions = (rootFn, triggerFn) => {
+      if (triggerFn().props['aria-expanded'] !== true) {
+        triggerFn().props.onClick({ detail: 1 })
+        tree = view.render()
+      }
+      const box = all(rootFn(), n => n.props?.role === 'listbox')[0]
+      return all(box, n => n.type === 'button' && n.props?.role === 'option')
+    }
     const loadingTrace = () => all(tracePanel(), n => n.props.role === 'status' && n.props.children[0] === 'Loading…').length
     const hasModel = model => all(tracePanel(), n => n.type === 'pre' && n.props.children[0] === JSON.stringify({ model }, null, 2)).length
-    const chooseStep = value => stepSelector().props.onChange({ target: { value } })
+    const chooseStepLabel = label => {
+      const match = openMenuOptions(tracePanel, stepTrigger).find(node => optionLabel(node) === label)
+      assert.ok(match, `expected step option "${label}"`)
+      match.props.onClick()
+    }
     const updateTranscript = async cursor => {
       sse.get('agent-s1').push('frame', {
         type: 'snapshot', header: { id: 'agent-s1', cwd: '/tmp/project-alpha' },
@@ -1729,7 +1758,21 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
       view.render()
       tree = view.render()
     }
-    stepSelector().props.onChange({ target: { value: '2:1' } })
+    // Opening the Prompt trace step menu and switching back to Conversation closes the menu automatically.
+    openMenuOptions(tracePanel, stepTrigger)
+    assert.equal(stepTrigger().props['aria-expanded'], true)
+    selectTab('Conversation')
+    view.render()
+    tree = view.render()
+    assert.equal(stepTrigger().props.disabled, true, 'inactive trace step menu disables so its portal closes')
+    assert.equal(stepTrigger().props['aria-expanded'], false, 'leaving Prompt trace closes an open step menu')
+    selectTab('Prompt trace')
+    view.render()
+    await tick()
+    tree = view.render()
+
+    // Select explicit step 2:1 (the second option after the Latest step entry, which shares the label while on latest).
+    openMenuOptions(tracePanel, stepTrigger)[1].props.onClick()
     view.render()
     await tick()
     tree = view.render()
@@ -1750,9 +1793,9 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     view.render()
     await tick()
     tree = view.render()
-    stepSelector().props.onChange({ target: { value: '1:1' } })
+    chooseStepLabel('Turn 1 · Step 1')
     tree = view.render()
-    assert.equal(stepSelector().props.value, '1:1')
+    assert.equal(stepTrigger().props['data-value'], '1:1')
     assert.equal(loadingTrace(), 1)
     assert.equal(hasModel('turn-2'), 0)
     assert.equal(hasModel('turn-1'), 0)
@@ -1771,7 +1814,9 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     await updateTranscript(200)
     await tick()
     tree = view.render()
-    assert.equal(all(stepSelector(), n => n.type === 'option').length, 201)
+    assert.equal(openMenuOptions(tracePanel, stepTrigger).length, 201)
+    stepTrigger().props.onClick({ detail: 1 })
+    tree = view.render()
     newestTurn = 201
     holdTrace = () => true
     const disconnected = sse.get('agent-s1')
@@ -1784,14 +1829,13 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     finishTraceReload()
     await tick()
     tree = view.render()
-    const option = value => all(stepSelector(), n => n.type === 'option' && n.props.value === value)
-    assert.equal(stepSelector().props.value, '1:1')
-    assert.equal(option('1:1').length, 1)
-    assert.equal(option('1:1')[0].props.children[0], 'Turn 1 · Step 1')
-    assert.equal(option('201:1').length, 1)
-    assert.equal(option('')[0].props.children[0], 'Latest step')
+    const stepOpts = openMenuOptions(tracePanel, stepTrigger)
+    assert.equal(stepTrigger().props['data-value'], '1:1')
+    assert.ok(stepOpts.some(node => optionLabel(node) === 'Turn 1 · Step 1'))
+    assert.ok(stepOpts.some(node => optionLabel(node) === 'Turn 201 · Step 1'))
+    assert.equal(optionLabel(stepOpts[0]), 'Latest step')
     assert.equal(hasModel('turn-1'), 1)
-    chooseStep('')
+    stepOpts[0].props.onClick()
     tree = view.render()
     assert.equal(loadingTrace(), 1)
     assert.equal(hasModel('turn-1'), 0)
@@ -1809,7 +1853,7 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     await tick()
     assert.deepEqual(calls.at(-1), ['session-trace', { sessionId: 'agent-s1', beforeSeq: 16 }])
     tree = view.render()
-    assert.equal(stepSelector().props.value, '1:1', 'the historical page identifies its step, not global latest')
+    assert.equal(stepTrigger().props['data-value'], '1:1', 'the historical page identifies its step, not global latest')
     assert.equal(hasModel('turn-1'), 1)
     const traceRequestCount = () => calls.filter(([endpoint]) => endpoint === 'session-trace').length
     const olderCount = traceRequestCount()
@@ -1817,16 +1861,18 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     await updateTranscript(202)
     assert.equal(traceRequestCount(), olderCount, 'a newer snapshot does not refresh a fixed historical page')
     assert.equal(hasModel('turn-1'), 1)
-    chooseStep('')
+    chooseStepLabel('Latest step')
     tree = view.render()
     assert.equal(loadingTrace(), 1)
     assert.equal(hasModel('turn-1'), 0)
     assert.deepEqual(calls.at(-1), ['session-trace', { sessionId: 'agent-s1' }])
     const rootSignal = traceSignal
     const finishRoot = finishTraceReload
-    assert.equal(all(tree, n => n.type === 'option' && n.props.value === 'external')[0].props.disabled, true)
-    const bar = all(tree, n => n.props.className === 'dsb-classic-session-bar')[0]
-    all(bar, n => n.type === 'select')[0].props.onChange({ target: { value: 'nested' } })
+    const bar = () => all(tree, n => n.props.className === 'dsb-classic-session-bar')[0]
+    const subTrigger = () => all(bar(), n => n.type === 'button' && n.props?.['aria-haspopup'] === 'listbox')[0]
+    const subOpts = openMenuOptions(bar, subTrigger)
+    assert.equal(subOpts.find(node => /External/.test(optionLabel(node)))?.props.disabled, true)
+    subOpts.find(node => /Check/.test(optionLabel(node))).props.onClick()
     tree = view.render()
     assert.equal(tracePanel().props.hidden, true)
     assert.equal(rootSignal.aborted, true, 'opening a child cancels the visible root trace read')
