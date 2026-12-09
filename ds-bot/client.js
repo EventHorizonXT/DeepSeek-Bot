@@ -3812,6 +3812,12 @@ var init_zh = __esm({
       "Sign-in failed. Please try again.": "登录失败，请重试。",
       "Sign-in timed out. Try again.": "登录超时，请重试。",
       "Could not finish signing in. Check your network and try again.": "无法完成登录，请检查网络后重试。",
+      "Confirm code in your browser": "在浏览器中核对确认码",
+      "This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.": "该链接与本次登录不匹配，请从浏览器地址栏复制完整的回调地址后重试。",
+      "Could not reach the authentication server. Check your network and try again.": "无法连接认证服务器，请检查网络后重试。",
+      "Could not start remote sign-in. Try again.": "无法启动远程登录，请重试。",
+      "Authentication server returned an invalid sign-in response.": "认证服务器返回的登录信息无效。",
+      "No browser callback sign-in is currently pending.": "当前没有等待回调的登录流程。",
       "DS Bot account is managed on the computer": "DS Bot 账号只能在电脑端管理",
       "Official relay": "官方中转",
       "Custom relay": "自定义中转",
@@ -7431,6 +7437,12 @@ var init_ja = __esm({
       "Sign-in failed. Please try again.": "サインインに失敗しました。もう一度お試しください。",
       "Sign-in timed out. Try again.": "サインインがタイムアウトしました。もう一度お試しください。",
       "Could not finish signing in. Check your network and try again.": "サインインを完了できませんでした。ネットワークを確認して再試行してください。",
+      "Confirm code in your browser": "ブラウザーで確認コードを照合してください",
+      "This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.": "このリンクは現在のサインインと一致しません。ブラウザーからコールバック URL 全体をコピーして再試行してください。",
+      "Could not reach the authentication server. Check your network and try again.": "認証サーバーに接続できませんでした。ネットワークを確認して再試行してください。",
+      "Could not start remote sign-in. Try again.": "リモートサインインを開始できませんでした。もう一度お試しください。",
+      "Authentication server returned an invalid sign-in response.": "認証サーバーから無効なサインイン応答が返されました。",
+      "No browser callback sign-in is currently pending.": "コールバック待機中のサインインはありません。",
       "DS Bot account is managed on the computer": "DS Bot アカウントはコンピューターで管理されます",
       "Network": "ネットワーク",
       "Proxy": "プロキシ",
@@ -11861,6 +11873,12 @@ var init_ko = __esm({
       "Sign-in failed. Please try again.": "로그인에 실패했습니다. 다시 시도하세요.",
       "Sign-in timed out. Try again.": "로그인 시간이 초과되었습니다. 다시 시도하세요.",
       "Could not finish signing in. Check your network and try again.": "로그인을 완료할 수 없습니다. 네트워크를 확인한 후 다시 시도하세요.",
+      "Confirm code in your browser": "브라우저에서 확인 코드를 대조하세요",
+      "This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.": "이 링크는 현재 로그인 시도와 일치하지 않습니다. 브라우저 주소창에서 전체 콜백 URL을 복사해 다시 시도하세요.",
+      "Could not reach the authentication server. Check your network and try again.": "인증 서버에 연결할 수 없습니다. 네트워크를 확인한 후 다시 시도하세요.",
+      "Could not start remote sign-in. Try again.": "원격 로그인을 시작할 수 없습니다. 다시 시도하세요.",
+      "Authentication server returned an invalid sign-in response.": "인증 서버가 잘못된 로그인 응답을 반환했습니다.",
+      "No browser callback sign-in is currently pending.": "대기 중인 브라우저 콜백 로그인이 없습니다.",
       "DS Bot account is managed on the computer": "DS Bot 계정은 컴퓨터에서 관리됩니다",
       "Network": "네트워크",
       "Proxy": "프록시",
@@ -16292,6 +16310,12 @@ var init_es = __esm({
       "Sign-in failed. Please try again.": "No se pudo iniciar sesión. Inténtalo de nuevo.",
       "Sign-in timed out. Try again.": "Se agotó el tiempo de inicio de sesión. Inténtalo de nuevo.",
       "Could not finish signing in. Check your network and try again.": "No se pudo completar el inicio de sesión. Comprueba tu red e inténtalo de nuevo.",
+      "Confirm code in your browser": "Confirma el código en tu navegador",
+      "This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.": "Este enlace no coincide con el inicio de sesión actual. Copia la URL de callback completa del navegador e inténtalo de nuevo.",
+      "Could not reach the authentication server. Check your network and try again.": "No se pudo conectar con el servidor de autenticación. Comprueba tu red e inténtalo de nuevo.",
+      "Could not start remote sign-in. Try again.": "No se pudo iniciar la sesión remota. Inténtalo de nuevo.",
+      "Authentication server returned an invalid sign-in response.": "El servidor de autenticación devolvió una respuesta no válida.",
+      "No browser callback sign-in is currently pending.": "No hay ningún inicio de sesión pendiente de callback.",
       "DS Bot account is managed on the computer": "La cuenta de DS Bot se administra en la computadora",
       "Network": "Red",
       "Proxy": "Proxy",
@@ -20679,6 +20703,12 @@ var init_fr = __esm({
       "Sign-in failed. Please try again.": "Échec de la connexion. Veuillez réessayer.",
       "Sign-in timed out. Try again.": "Délai de connexion dépassé. Réessayez.",
       "Could not finish signing in. Check your network and try again.": "Impossible de terminer la connexion. Vérifiez votre réseau et réessayez.",
+      "Confirm code in your browser": "Vérifiez le code dans votre navigateur",
+      "This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.": "Ce lien ne correspond pas à la connexion en cours. Copiez l’URL de redirection complète depuis votre navigateur et réessayez.",
+      "Could not reach the authentication server. Check your network and try again.": "Impossible de joindre le serveur d’authentification. Vérifiez votre réseau et réessayez.",
+      "Could not start remote sign-in. Try again.": "Impossible de démarrer la connexion à distance. Réessayez.",
+      "Authentication server returned an invalid sign-in response.": "Le serveur d’authentification a renvoyé une réponse invalide.",
+      "No browser callback sign-in is currently pending.": "Aucune connexion par redirection de navigateur n’est en attente.",
       "DS Bot account is managed on the computer": "Le compte DS Bot est géré sur l’ordinateur",
       "Network": "Réseau",
       "Proxy": "Proxy",
@@ -25109,6 +25139,12 @@ var init_de = __esm({
       "Sign-in failed. Please try again.": "Anmeldung fehlgeschlagen. Bitte versuche es erneut.",
       "Sign-in timed out. Try again.": "Zeitüberschreitung bei der Anmeldung. Bitte erneut versuchen.",
       "Could not finish signing in. Check your network and try again.": "Anmeldung konnte nicht abgeschlossen werden. Prüfe deine Verbindung und versuche es erneut.",
+      "Confirm code in your browser": "Bestätigungscode im Browser prüfen",
+      "This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.": "Dieser Link passt nicht zur aktuellen Anmeldung. Kopiere die vollständige Callback-URL aus dem Browser und versuche es erneut.",
+      "Could not reach the authentication server. Check your network and try again.": "Authentifizierungsserver nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
+      "Could not start remote sign-in. Try again.": "Remote-Anmeldung konnte nicht gestartet werden. Bitte erneut versuchen.",
+      "Authentication server returned an invalid sign-in response.": "Der Authentifizierungsserver hat eine ungültige Antwort zurückgegeben.",
+      "No browser callback sign-in is currently pending.": "Derzeit wartet keine Browser-Callback-Anmeldung.",
       "DS Bot account is managed on the computer": "Das DS Bot-Konto wird auf dem Computer verwaltet",
       "Network": "Netzwerk",
       "Proxy": "Proxy",
@@ -36328,7 +36364,12 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     phoneProbe: () => after(call2("phone-probe")),
     phoneTest: (server) => call2("phone-test", server === void 0 ? {} : { server }),
     cloudAuthStatus: (refresh = false) => call2("cloud-auth-status", { refresh }),
-    cloudAuthStart: (provider) => after(call2("cloud-auth-start", { provider })),
+    cloudAuthStart: (provider, opts) => after(call2("cloud-auth-start", {
+      provider,
+      ...opts?.remote ? { remote: true } : {},
+      ...opts?.mode ? { mode: opts.mode } : {}
+    })),
+    cloudAuthComplete: (callbackUrl) => after(call2("cloud-auth-complete", { callbackUrl })),
     cloudAuthCancel: () => after(call2("cloud-auth-cancel")),
     cloudAuthSignOut: () => after(call2("cloud-auth-signout")),
     apiSet: (settings) => after(call2("api-set", settings)),
@@ -40221,7 +40262,12 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-cloud-provider-btn{display:inline-flex;align-items:center;gap:6px}
 .bt-cloud-icon{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px}
 .bt-cloud-icon svg{width:15px;height:15px}
-.bt-cloud-error{padding:0 12px 12px}
+.bt-cloud-code-hint{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px}
+.bt-cloud-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;font-weight:600;letter-spacing:.08em;padding:1px 6px;border-radius:6px;background:var(--bt-hover);color:var(--bt-ink);user-select:all}
+.bt-cloud-manual-toggle{padding:10px 16px 12px}
+.bt-cloud-manual{display:flex;align-items:center;gap:8px;padding:12px 16px}
+.bt-cloud-manual-input{flex:1;min-width:0}
+.bt-cloud-error{font-size:12px;line-height:16px;color:var(--bt-danger);padding:10px 16px 12px}
 .bt-api{display:flex;flex-direction:column;gap:16px}
 .bt-api-bind{gap:10px;align-items:flex-end}
 .bt-api-bind-fields{display:flex;flex:1;gap:10px;min-width:0}
@@ -68356,6 +68402,13 @@ var FALLBACK_PROVIDERS = [
   { id: "github", label: "GitHub" },
   { id: "zhihu", label: "Zhihu" }
 ];
+function isRemoteBrowser() {
+  if (typeof window === "undefined" || !window.location) return false;
+  const { protocol, hostname } = window.location;
+  if (protocol === "file:" || !hostname) return false;
+  const lower = hostname.toLowerCase();
+  return lower !== "127.0.0.1" && lower !== "localhost" && lower !== "[::1]" && lower !== "::1";
+}
 function GoogleIcon() {
   return (0, import_react68.createElement)(
     "svg",
@@ -68391,6 +68444,8 @@ function CloudAccountPage({ roster, actions, Section: Section2, Row: Row4 }) {
   const [busy, setBusy] = (0, import_react68.useState)(false);
   const [error, setError] = (0, import_react68.useState)("");
   const [copied, setCopied] = (0, import_react68.useState)(false);
+  const [showManual, setShowManual] = (0, import_react68.useState)(() => Boolean(initial?.pending?.manualCallback));
+  const [callbackUrl, setCallbackUrl] = (0, import_react68.useState)("");
   const copyTimer = (0, import_react68.useRef)(null);
   const live = (0, import_react68.useRef)(false);
   (0, import_react68.useEffect)(() => {
@@ -68425,6 +68480,12 @@ function CloudAccountPage({ roster, actions, Section: Section2, Row: Row4 }) {
     };
   }, [actions]);
   const pending = status?.pending ?? null;
+  const pendingKey = pending ? `${pending.startedAt ?? ""}:${pending.authorizeUrl ?? ""}` : "";
+  const pendingManual = Boolean(pending?.manualCallback);
+  (0, import_react68.useEffect)(() => {
+    setCallbackUrl("");
+    setShowManual(pendingManual);
+  }, [pendingKey, pendingManual]);
   (0, import_react68.useEffect)(() => {
     if (!pending) return void 0;
     let cancelled = false;
@@ -68444,11 +68505,26 @@ function CloudAccountPage({ roster, actions, Section: Section2, Row: Row4 }) {
     setBusy(true);
     setError("");
     try {
-      const next = await actions.cloudAuthStart(providerId);
+      const remote = isRemoteBrowser();
+      const next = remote ? await actions.cloudAuthStart(providerId, { remote: true }) : await actions.cloudAuthStart(providerId);
       if (live.current && next) setStatus(next);
       if (typeof next?.authorizeUrl === "string" && next.authorizeUrl !== "") {
         window.open(next.authorizeUrl, "_blank", "noopener,noreferrer");
       }
+    } catch (failure) {
+      if (live.current) setError(hostText(failure?.message ?? String(failure)));
+    } finally {
+      if (live.current) setBusy(false);
+    }
+  };
+  const completeManual = async () => {
+    const trimmed2 = callbackUrl.trim();
+    if (readOnly || busy || !trimmed2 || typeof actions?.cloudAuthComplete !== "function") return;
+    setBusy(true);
+    setError("");
+    try {
+      const next = await actions.cloudAuthComplete(trimmed2);
+      if (live.current && next) setStatus(next);
     } catch (failure) {
       if (live.current) setError(hostText(failure?.message ?? String(failure)));
     } finally {
@@ -68501,6 +68577,10 @@ function CloudAccountPage({ roster, actions, Section: Section2, Row: Row4 }) {
   const loadingProviders = !statusReady && !hasServerProviders;
   const providers = hasServerProviders ? status.providers : FALLBACK_PROVIDERS;
   const displayError = error || (status?.error ? hostText(status.error) : "");
+  const isDevicePending = pending?.mode === "device";
+  const canManualCallback = Boolean(
+    pending && !isDevicePending && typeof actions?.cloudAuthComplete === "function"
+  );
   return (0, import_react68.createElement)(
     "div",
     { className: "bt-cloud-account" },
@@ -68532,34 +68612,78 @@ function CloudAccountPage({ roster, actions, Section: Section2, Row: Row4 }) {
           disabled: busy || readOnly,
           onClick: signOut
         }, t("Sign out"))
-      ) : pending ? (0, import_react68.createElement)(
-        Row4,
-        {
-          label: t("Signing in with {provider}", { provider: providerLabel(pending.provider) }),
-          hint: t("Complete sign-in in your browser")
-        },
+      ) : pending ? [
         (0, import_react68.createElement)(
-          "div",
-          { className: "bt-cloud-actions" },
-          (0, import_react68.createElement)("a", {
-            className: "bt-send bt-soft-sm",
-            href: pending.authorizeUrl,
-            target: "_blank",
-            rel: "noopener noreferrer"
-          }, t("Open browser")),
-          (0, import_react68.createElement)("button", {
-            type: "button",
-            className: "bt-soft bt-soft-sm",
-            onClick: () => copyUrl(pending.authorizeUrl)
-          }, copied ? t("Copied") : t("Copy link")),
-          (0, import_react68.createElement)("button", {
-            type: "button",
-            className: "bt-soft bt-soft-sm",
+          Row4,
+          {
+            key: "pending-row",
+            label: t("Signing in with {provider}", { provider: providerLabel(pending.provider) }),
+            hint: isDevicePending && pending.userCode ? (0, import_react68.createElement)(
+              "span",
+              { className: "bt-cloud-code-hint" },
+              t("Confirm code in your browser"),
+              (0, import_react68.createElement)("code", { className: "bt-cloud-code" }, pending.userCode)
+            ) : t("Complete sign-in in your browser")
+          },
+          (0, import_react68.createElement)(
+            "div",
+            { className: "bt-cloud-actions" },
+            (0, import_react68.createElement)("a", {
+              className: "bt-send bt-soft-sm",
+              href: pending.authorizeUrl,
+              target: "_blank",
+              rel: "noopener noreferrer"
+            }, t("Open browser")),
+            (0, import_react68.createElement)("button", {
+              type: "button",
+              className: "bt-soft bt-soft-sm",
+              onClick: () => copyUrl(pending.authorizeUrl)
+            }, copied ? t("Copied") : t("Copy link")),
+            (0, import_react68.createElement)("button", {
+              type: "button",
+              className: "bt-soft bt-soft-sm",
+              disabled: busy || readOnly,
+              onClick: cancel
+            }, t("Cancel"))
+          )
+        ),
+        canManualCallback ? showManual ? (0, import_react68.createElement)(
+          "form",
+          {
+            key: "manual-form",
+            className: "bt-cloud-manual",
+            onSubmit: (e) => {
+              e.preventDefault();
+              void completeManual();
+            }
+          },
+          (0, import_react68.createElement)("input", {
+            type: "text",
+            className: "bt-input bt-cloud-manual-input",
+            "aria-label": t("Paste the address you land on"),
+            placeholder: t("Paste the address you land on"),
+            value: callbackUrl,
+            spellCheck: false,
+            autoComplete: "off",
             disabled: busy || readOnly,
-            onClick: cancel
-          }, t("Cancel"))
-        )
-      ) : (0, import_react68.createElement)(
+            onChange: (e) => setCallbackUrl(e.target.value)
+          }),
+          (0, import_react68.createElement)("button", {
+            type: "submit",
+            className: "bt-soft bt-soft-sm",
+            disabled: busy || readOnly || callbackUrl.trim() === ""
+          }, t("Finish sign-in"))
+        ) : (0, import_react68.createElement)(
+          "div",
+          { key: "manual-toggle", className: "bt-cloud-manual-toggle" },
+          (0, import_react68.createElement)("button", {
+            type: "button",
+            className: "bt-connector-link",
+            disabled: busy || readOnly,
+            onClick: () => setShowManual(true)
+          }, t("Did not come back here?"))
+        ) : null
+      ] : (0, import_react68.createElement)(
         Row4,
         {
           label: t("Sign in"),
@@ -68578,7 +68702,7 @@ function CloudAccountPage({ roster, actions, Section: Section2, Row: Row4 }) {
           }, (0, import_react68.createElement)(ProviderIcon, { id: entry.id }), (0, import_react68.createElement)("span", null, providerLabel(entry.id, entry.label))))
         )
       ),
-      displayError ? (0, import_react68.createElement)("div", { className: "bt-connector-error bt-cloud-error", role: "alert" }, displayError) : null
+      displayError ? (0, import_react68.createElement)("div", { className: "bt-cloud-error", role: "alert" }, displayError) : null
     )
   );
 }

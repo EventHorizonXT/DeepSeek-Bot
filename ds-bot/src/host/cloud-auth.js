@@ -1,5 +1,6 @@
 // DS Bot cloud account sign-in on the computer host.
-// Uses system-browser OAuth 2.0 + PKCE with a loopback callback server.
+// Supports both local loopback OAuth 2.0 + PKCE (with optional manual callback URL paste)
+// and remote/NAS/Docker device authorization flow (cloud-hosted callback + PKCE polling).
 // Refresh tokens live in DS Bot's secret store (scope: [], never readable by Bots);
 // cloud-auth.json holds only non-sensitive profile metadata and issuer URL.
 
@@ -16,10 +17,16 @@ export const CLOUD_AUTH_PROVIDERS = Object.freeze(['google', 'github', 'zhihu'])
 
 const FILE = 'cloud-auth.json'
 const REFRESH_SECRET = 'CLOUD_AUTH_REFRESH_TOKEN'
+const DEVICE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code'
 const SIGNIN_TIMEOUT_MS = 5 * 60_000
+const DEVICE_TIMEOUT_MIN_MS = 60_000
+const DEVICE_TIMEOUT_MAX_MS = 30 * 60_000
+const DEVICE_POLL_DEFAULT_MS = 2_000
+const DEVICE_POLL_MAX_BACKOFF_MS = 10_000
 const TOKEN_REFRESH_MARGIN_MS = 60_000
 const PROVIDERS_CACHE_MS = 60_000
 const FETCH_TIMEOUT_MS = 15_000
+const MAX_CALLBACK_URL_LENGTH = 4096
 
 const invalid = message => Object.assign(new Error(message), { code: 'bot/invalid' })
 
@@ -32,6 +39,45 @@ function constantEqual(a, b) {
   const left = Buffer.from(a, 'utf8')
   const right = Buffer.from(b, 'utf8')
   return left.length === right.length && timingSafeEqual(left, right)
+}
+
+function validateVerificationUri(raw, base) {
+  if (typeof raw !== 'string' || raw.trim() === '') return null
+  let parsed
+  let baseUrl
+  try {
+    parsed = new URL(raw)
+    baseUrl = new URL(base)
+  } catch {
+    return null
+  }
+  if (parsed.origin !== baseUrl.origin) return null
+  if (parsed.username !== '' || parsed.password !== '') return null
+  if (parsed.pathname !== '/v1/device/verify') return null
+  return parsed.toString()
+}
+
+function parseManualCallbackUrl(rawUrl, expectedRedirectUri) {
+  if (typeof rawUrl !== 'string') return null
+  const trimmed = rawUrl.trim()
+  if (trimmed === '' || trimmed.length > MAX_CALLBACK_URL_LENGTH) return null
+  let parsed
+  let expected
+  try {
+    parsed = new URL(trimmed)
+    expected = new URL(expectedRedirectUri)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'http:') return null
+  if (parsed.username !== '' || parsed.password !== '') return null
+  if (parsed.hostname !== '127.0.0.1' && parsed.hostname !== 'localhost') return null
+  if (parsed.port !== expected.port || parsed.pathname !== '/callback') return null
+  return {
+    returnedState: parsed.searchParams.get('state') ?? '',
+    returnedError: parsed.searchParams.get('error'),
+    returnedCode: parsed.searchParams.get('code') ?? '',
+  }
 }
 
 function callbackHtml({ ok, title, body }) {
@@ -62,7 +108,7 @@ function callbackHtml({ ok, title, body }) {
 </html>`
 }
 
-export function install(rt, { env = process.env, fetchFn } = {}) {
+export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs } = {}) {
   const path = join(rt.home, FILE)
   const request = (url, init) => (fetchFn ?? rt.cloudAuthFetch ?? fetch)(url, {
     ...init,
@@ -77,6 +123,9 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
   // Bumped whenever the session is replaced (signed in or out): a refresh already on
   // the wire carries the old session, and its answer must not overwrite the new one.
   let sessionGen = 0
+  // Bumped on every new sign-in, cancel, sign-out, or teardown so an in-flight callback
+  // or device poll from an older attempt can never commit after cancellation.
+  let authEpoch = 0
   let pending = null
   let lastError = null
   let sessionExpired = false
@@ -153,7 +202,10 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
     const current = pending
     pending = null
     clearTimeout(current.timer)
-    try { current.listener.close() } catch { /* already closed */ }
+    if (current.pollTimer) clearTimeout(current.pollTimer)
+    if (current.listener) {
+      try { current.listener.close() } catch { /* already closed */ }
+    }
   }
 
   // The phone link reconnects only when the session itself changes (signed in, signed
@@ -164,6 +216,32 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
     rt.notifyLive?.()
   }
   const notifyView = () => rt.notifyLive?.()
+
+  const applyIssuedSession = async (base, json, expectedEpoch) => {
+    if (typeof json?.access_token !== 'string' || typeof json?.refresh_token !== 'string') {
+      throw new Error('Token exchange failed')
+    }
+    if (expectedEpoch !== authEpoch) return { applied: false, touched: false }
+    await writeRefreshToken(json.refresh_token)
+    if (expectedEpoch !== authEpoch) {
+      if (accessToken === null && !pending) await deleteRefreshToken().catch(() => {})
+      return { applied: false, touched: false }
+    }
+    accessToken = json.access_token
+    sessionGen += 1
+    accessIssuer = base
+    const ttlSec = typeof json.expires_in === 'number' && Number.isFinite(json.expires_in) ? json.expires_in : 900
+    accessExpiresAt = Date.now() + ttlSec * 1000
+    sessionExpired = false
+    lastError = null
+    read()
+    data.issuer = base
+    data.user = json.user ?? null
+    data.updatedAt = Date.now()
+    write()
+    notifyChanged()
+    return { applied: true, touched: true }
+  }
 
   const fetchProviders = async (force = false) => {
     const base = issuer()
@@ -277,25 +355,83 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
       user,
       providers,
       providersReachable: cached ? providersCache.reachable : true,
-      pending: pending ? { provider: pending.provider, authorizeUrl: pending.authorizeUrl, startedAt: pending.startedAt } : null,
+      pending: pending
+        ? {
+          mode: pending.mode,
+          provider: pending.provider,
+          authorizeUrl: pending.authorizeUrl,
+          startedAt: pending.startedAt,
+          ...(pending.userCode ? { userCode: pending.userCode } : {}),
+          ...(pending.manualCallback ? { manualCallback: true } : {}),
+        }
+        : null,
       ...(lastError ? { error: lastError } : {}),
     }
   }
 
-  const startSignIn = async (providerId) => {
-    const provider = String(providerId ?? '').trim().toLowerCase()
-    if (!CLOUD_AUTH_PROVIDERS.includes(provider)) {
-      throw invalid(`Unsupported sign-in provider: ${provider}`)
+  const finishLoopbackCallback = async (expectedPending, { returnedState, returnedCode, returnedError }) => {
+    if (!pending || pending !== expectedPending || !constantEqual(returnedState, expectedPending.state)) {
+      return { ok: false, status: 400, title: 'Sign-in could not be verified', body: 'Return to DS Bot and try signing in again.' }
     }
-    closePending()
-    lastError = null
-    sessionExpired = false
 
-    const base = issuer()
+    const { base, redirectUri, codeVerifier, epoch } = expectedPending
+    closePending()
+
+    if (returnedError) {
+      if (epoch === authEpoch) {
+        lastError = returnedError === 'access_denied' ? 'Sign-in was cancelled.' : 'Sign-in failed. Please try again.'
+        notifyView()
+      }
+      return { ok: false, status: 200, title: 'Sign-in not completed', body: 'You can close this tab and return to DS Bot.' }
+    }
+
+    if (!returnedCode) {
+      if (epoch === authEpoch) {
+        lastError = 'Missing authorization code.'
+        notifyView()
+      }
+      return { ok: false, status: 400, title: 'Sign-in failed', body: 'You can close this tab and return to DS Bot.' }
+    }
+
+    let sessionTouched = false
+    try {
+      const tokenRes = await request(`${base}/v1/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          grant_type: 'authorization_code',
+          code: returnedCode,
+          redirect_uri: redirectUri,
+          code_verifier: codeVerifier,
+          device_label: hostname(),
+        }),
+      })
+      const json = await tokenRes.json().catch(() => null)
+      if (!tokenRes.ok || typeof json?.access_token !== 'string' || typeof json?.refresh_token !== 'string') {
+        throw new Error('Token exchange failed')
+      }
+      const outcome = await applyIssuedSession(base, json, epoch)
+      sessionTouched = outcome.touched
+      if (!outcome.applied) {
+        return { ok: false, status: 400, title: 'Sign-in not completed', body: 'This sign-in attempt was cancelled.' }
+      }
+      return { ok: true, status: 200, title: 'Signed in to DS Bot', body: 'You can close this tab and return to DS Bot.' }
+    } catch {
+      if (epoch === authEpoch) {
+        lastError = 'Could not finish signing in. Check your network and try again.'
+        if (sessionTouched) notifyChanged()
+        else notifyView()
+      }
+      return { ok: false, status: 500, title: 'Sign-in failed', body: 'Return to DS Bot and try again.' }
+    }
+  }
+
+  const startLoopbackSignIn = async (provider, { base, epoch, manualCallback = false }) => {
     const state = randomBytes(24).toString('base64url')
     const codeVerifier = randomBytes(48).toString('base64url')
     const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url')
 
+    let current = null
     const listener = createServer((req, res) => {
       void (async () => {
         if (req.method !== 'GET') {
@@ -311,76 +447,14 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
           res.writeHead(404).end()
           return
         }
-        const returnedState = parsed.searchParams.get('state') ?? ''
-        const returnedError = parsed.searchParams.get('error')
-        const returnedCode = parsed.searchParams.get('code') ?? ''
 
-        if (!pending || pending.listener !== listener || !constantEqual(returnedState, state)) {
-          res.writeHead(400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-            .end(callbackHtml({ ok: false, title: 'Sign-in could not be verified', body: 'Return to DS Bot and try signing in again.' }))
-          return
-        }
-
-        const redirectUri = pending.redirectUri
-        closePending()
-
-        if (returnedError) {
-          lastError = returnedError === 'access_denied' ? 'Sign-in was cancelled.' : 'Sign-in failed. Please try again.'
-          notifyView()
-          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-            .end(callbackHtml({ ok: false, title: 'Sign-in not completed', body: 'You can close this tab and return to DS Bot.' }))
-          return
-        }
-
-        if (!returnedCode) {
-          lastError = 'Missing authorization code.'
-          notifyView()
-          res.writeHead(400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-            .end(callbackHtml({ ok: false, title: 'Sign-in failed', body: 'You can close this tab and return to DS Bot.' }))
-          return
-        }
-
-        let sessionTouched = false
-        try {
-          const tokenRes = await request(`${base}/v1/token`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', accept: 'application/json' },
-            body: JSON.stringify({
-              grant_type: 'authorization_code',
-              code: returnedCode,
-              redirect_uri: redirectUri,
-              code_verifier: codeVerifier,
-              device_label: hostname(),
-            }),
-          })
-          const json = await tokenRes.json().catch(() => null)
-          if (!tokenRes.ok || typeof json?.access_token !== 'string' || typeof json?.refresh_token !== 'string') {
-            throw new Error('Token exchange failed')
-          }
-          sessionTouched = true
-          accessToken = json.access_token
-          sessionGen += 1
-          accessIssuer = base
-          const ttlSec = typeof json.expires_in === 'number' && Number.isFinite(json.expires_in) ? json.expires_in : 900
-          accessExpiresAt = Date.now() + ttlSec * 1000
-          sessionExpired = false
-          lastError = null
-          await writeRefreshToken(json.refresh_token)
-          read()
-          data.issuer = base
-          data.user = json.user ?? null
-          data.updatedAt = Date.now()
-          write()
-          notifyChanged()
-          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-            .end(callbackHtml({ ok: true, title: 'Signed in to DS Bot', body: 'You can close this tab and return to DS Bot.' }))
-        } catch {
-          lastError = 'Could not finish signing in. Check your network and try again.'
-          if (sessionTouched) notifyChanged()
-          else notifyView()
-          res.writeHead(500, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-            .end(callbackHtml({ ok: false, title: 'Sign-in failed', body: 'Return to DS Bot and try again.' }))
-        }
+        const outcome = await finishLoopbackCallback(current, {
+          returnedState: parsed.searchParams.get('state') ?? '',
+          returnedError: parsed.searchParams.get('error'),
+          returnedCode: parsed.searchParams.get('code') ?? '',
+        })
+        res.writeHead(outcome.status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+          .end(callbackHtml({ ok: outcome.ok, title: outcome.title, body: outcome.body }))
       })()
     })
 
@@ -391,6 +465,11 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
         resolve()
       })
     })
+    if (epoch !== authEpoch) {
+      try { listener.close() } catch { /* already closed */ }
+      return rt.cloudAuthView()
+    }
+
     const { port } = listener.address()
     const redirectUri = `http://127.0.0.1:${port}/callback`
     const authorize = new URL(`${base}/v1/oauth/${provider}/start`)
@@ -401,7 +480,7 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
     authorize.searchParams.set('client_state', state)
 
     const timer = setTimeout(() => {
-      if (pending?.listener === listener) {
+      if (pending === current) {
         closePending()
         lastError = 'Sign-in timed out. Try again.'
         notifyView()
@@ -409,19 +488,245 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
     }, SIGNIN_TIMEOUT_MS)
     timer.unref?.()
 
-    pending = {
+    current = {
+      mode: 'loopback',
+      epoch,
       provider,
+      base,
+      state,
+      codeVerifier,
       listener,
       redirectUri,
       authorizeUrl: authorize.toString(),
+      manualCallback: Boolean(manualCallback),
       startedAt: Date.now(),
       timer,
     }
+    pending = current
     notifyView()
     return { ...rt.cloudAuthView(), authorizeUrl: pending.authorizeUrl }
   }
 
+  const scheduleDevicePoll = (current, delayMs) => {
+    if (pending !== current || current.epoch !== authEpoch) return
+    current.pollTimer = setTimeout(() => {
+      current.pollTimer = null
+      void pollDeviceOnce(current)
+    }, delayMs)
+    current.pollTimer.unref?.()
+  }
+
+  const pollDeviceOnce = async (current) => {
+    if (pending !== current || current.epoch !== authEpoch) return
+    let res
+    let json = null
+    try {
+      res = await request(`${current.base}/v1/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          grant_type: DEVICE_GRANT_TYPE,
+          device_code: current.deviceCode,
+          code_verifier: current.codeVerifier,
+          device_label: hostname(),
+        }),
+      })
+      json = await res.json().catch(() => null)
+    } catch {
+      if (pending !== current || current.epoch !== authEpoch) return
+      current.pollIntervalMs = Math.min(current.pollIntervalMs * 2, DEVICE_POLL_MAX_BACKOFF_MS)
+      scheduleDevicePoll(current, current.pollIntervalMs)
+      return
+    }
+
+    if (pending !== current || current.epoch !== authEpoch) return
+
+    if (res.ok && typeof json?.access_token === 'string' && typeof json?.refresh_token === 'string') {
+      closePending()
+      let sessionTouched = false
+      try {
+        const outcome = await applyIssuedSession(current.base, json, current.epoch)
+        sessionTouched = outcome.touched
+      } catch {
+        if (current.epoch === authEpoch) {
+          lastError = 'Could not finish signing in. Check your network and try again.'
+          if (sessionTouched) notifyChanged()
+          else notifyView()
+        }
+      }
+      return
+    }
+
+    const errCode = typeof json?.error === 'string' ? json.error : ''
+    if (errCode === 'authorization_pending') {
+      scheduleDevicePoll(current, current.pollIntervalMs)
+      return
+    }
+    if (errCode === 'slow_down' || res.status === 429) {
+      const retryAfterSec = Number(res.headers.get('retry-after'))
+      const nextMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
+        ? Math.min(retryAfterSec * 1000, DEVICE_POLL_MAX_BACKOFF_MS)
+        : Math.min(current.pollIntervalMs * 2, DEVICE_POLL_MAX_BACKOFF_MS)
+      current.pollIntervalMs = nextMs
+      scheduleDevicePoll(current, nextMs)
+      return
+    }
+    if (errCode === 'access_denied') {
+      closePending()
+      lastError = 'Sign-in was cancelled.'
+      notifyView()
+      return
+    }
+    if (errCode === 'expired_token') {
+      closePending()
+      lastError = 'Sign-in timed out. Try again.'
+      notifyView()
+      return
+    }
+    if (res.status >= 500 && errCode !== 'device_flow_unavailable') {
+      current.pollIntervalMs = Math.min(current.pollIntervalMs * 2, DEVICE_POLL_MAX_BACKOFF_MS)
+      scheduleDevicePoll(current, current.pollIntervalMs)
+      return
+    }
+
+    closePending()
+    lastError = 'Sign-in failed. Please try again.'
+    notifyView()
+  }
+
+  const startDeviceSignIn = async (provider, { base, epoch }) => {
+    const codeVerifier = randomBytes(48).toString('base64url')
+    const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url')
+
+    let res
+    let json = null
+    try {
+      res = await request(`${base}/v1/device/start`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          provider,
+          code_challenge: codeChallenge,
+          code_challenge_method: 'S256',
+          device_label: hostname(),
+        }),
+      })
+      json = await res.json().catch(() => null)
+    } catch {
+      if (epoch === authEpoch) {
+        lastError = 'Could not reach the authentication server. Check your network and try again.'
+        notifyView()
+      }
+      throw invalid('Could not reach the authentication server. Check your network and try again.')
+    }
+
+    if (epoch !== authEpoch) return rt.cloudAuthView()
+
+    if (!res.ok) {
+      const errCode = typeof json?.error === 'string' ? json.error : ''
+      if (errCode === 'provider_unavailable') {
+        throw invalid(`Sign-in provider is not available: ${provider}`)
+      }
+      const unsupported = (res.status === 404 && errCode !== 'provider_unavailable')
+        || res.status === 405
+        || res.status === 501
+        || (res.status === 503 && errCode === 'device_flow_unavailable')
+      if (unsupported) {
+        return startLoopbackSignIn(provider, { base, epoch, manualCallback: true })
+      }
+      throw invalid('Could not start remote sign-in. Try again.')
+    }
+
+    const deviceCode = typeof json?.device_code === 'string' ? json.device_code.trim() : ''
+    const userCode = typeof json?.user_code === 'string' ? json.user_code.trim() : ''
+    const verificationUri = validateVerificationUri(json?.verification_uri, base)
+    if (!deviceCode || !userCode || !verificationUri) {
+      throw invalid('Authentication server returned an invalid sign-in response.')
+    }
+
+    const rawExpiresSec = Number(json?.expires_in)
+    const timeoutMs = Number.isFinite(rawExpiresSec) && rawExpiresSec > 0
+      ? Math.min(Math.max(rawExpiresSec * 1000, DEVICE_TIMEOUT_MIN_MS), DEVICE_TIMEOUT_MAX_MS)
+      : SIGNIN_TIMEOUT_MS
+    const serverIntervalMs = Number.isFinite(Number(json?.interval)) && Number(json.interval) > 0
+      ? Number(json.interval) * 1000
+      : DEVICE_POLL_DEFAULT_MS
+    const pollIntervalMs = typeof devicePollIntervalMs === 'number' && Number.isFinite(devicePollIntervalMs) && devicePollIntervalMs > 0
+      ? devicePollIntervalMs
+      : Math.max(serverIntervalMs, 1000)
+
+    let current = null
+    const timer = setTimeout(() => {
+      if (pending === current) {
+        closePending()
+        lastError = 'Sign-in timed out. Try again.'
+        notifyView()
+      }
+    }, timeoutMs)
+    timer.unref?.()
+
+    current = {
+      mode: 'device',
+      epoch,
+      provider,
+      base,
+      deviceCode,
+      userCode,
+      codeVerifier,
+      authorizeUrl: verificationUri,
+      pollIntervalMs,
+      pollTimer: null,
+      startedAt: Date.now(),
+      timer,
+    }
+    pending = current
+    notifyView()
+    scheduleDevicePoll(current, pollIntervalMs)
+    return { ...rt.cloudAuthView(), authorizeUrl: pending.authorizeUrl }
+  }
+
+  const shouldUseDeviceFlow = (body) => {
+    const requestedMode = typeof body?.mode === 'string' ? body.mode.trim().toLowerCase() : ''
+    if (requestedMode === 'device') return true
+    if (requestedMode === 'loopback') return false
+    const envMode = typeof env.DS_BOT_CLOUD_AUTH_MODE === 'string' ? env.DS_BOT_CLOUD_AUTH_MODE.trim().toLowerCase() : ''
+    if (envMode === 'device') return true
+    if (envMode === 'loopback') return false
+    return body?.remote === true
+  }
+
+  const startSignIn = async (providerId, body = {}) => {
+    const provider = String(providerId ?? '').trim().toLowerCase()
+    if (!CLOUD_AUTH_PROVIDERS.includes(provider)) {
+      throw invalid(`Unsupported sign-in provider: ${provider}`)
+    }
+    authEpoch += 1
+    const epoch = authEpoch
+    closePending()
+    lastError = null
+    sessionExpired = false
+
+    const base = issuer()
+    if (shouldUseDeviceFlow(body)) {
+      return startDeviceSignIn(provider, { base, epoch })
+    }
+    return startLoopbackSignIn(provider, { base, epoch, manualCallback: false })
+  }
+
+  const completeManualCallback = async (rawCallbackUrl) => {
+    if (!pending || pending.mode !== 'loopback') {
+      throw invalid('No browser callback sign-in is currently pending.')
+    }
+    const parsed = parseManualCallbackUrl(rawCallbackUrl, pending.redirectUri)
+    if (!parsed || !constantEqual(parsed.returnedState, pending.state)) {
+      throw invalid('This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.')
+    }
+    await finishLoopbackCallback(pending, parsed)
+    return rt.cloudAuthView()
+  }
+
   const signOut = async () => {
+    authEpoch += 1
     sessionGen += 1
     closePending()
     const refreshToken = await readRefreshToken().catch(() => undefined)
@@ -453,8 +758,11 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
         await fetchProviders(body?.refresh === true)
         return rt.cloudAuthView()
       case 'cloud-auth-start':
-        return startSignIn(body?.provider)
+        return startSignIn(body?.provider, body)
+      case 'cloud-auth-complete':
+        return completeManualCallback(body?.callbackUrl)
       case 'cloud-auth-cancel':
+        authEpoch += 1
         closePending()
         lastError = null
         notifyView()
@@ -466,7 +774,10 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
     }
   }
 
-  rt.ctx.effect(() => () => closePending(), 'ds-bot: cloud auth')
+  rt.ctx.effect(() => () => {
+    authEpoch += 1
+    closePending()
+  }, 'ds-bot: cloud auth')
 }
 
 export function cloudAuthRoutes(rt) {
@@ -477,6 +788,7 @@ export function cloudAuthRoutes(rt) {
   return {
     'cloud-auth-status': forward('cloud-auth-status'),
     'cloud-auth-start': forward('cloud-auth-start'),
+    'cloud-auth-complete': forward('cloud-auth-complete'),
     'cloud-auth-cancel': forward('cloud-auth-cancel'),
     'cloud-auth-signout': forward('cloud-auth-signout'),
   }

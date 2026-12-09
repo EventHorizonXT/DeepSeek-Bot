@@ -181,6 +181,7 @@ test('desktop cloud-auth loopback PKCE sign-in unlocks an auth-required Relay an
     const stripped = phone.remoteState({ phone: { pairing: { uri: 'x' } }, cloudAuth: rt.cloudAuthView() })
     assert.equal('cloudAuth' in stripped, false)
     assert.equal(phone.remoteAccessError({ kind: 'phone' }, 'cloud-auth-status')?.code, 'bot/refused')
+    assert.equal(phone.remoteAccessError({ kind: 'phone' }, 'cloud-auth-complete')?.code, 'bot/refused')
     assert.equal(phone.remoteAccessError({ kind: 'browser' }, 'cloud-auth-signout')?.code, 'bot/refused')
     assert.equal(phone.canSendCloudTokenToRelay('wss://relay.dsbot.app/v1/link'), true)
     assert.equal(phone.canSendCloudTokenToRelay('ws://127.0.0.1:8787/v1/link'), true)
@@ -488,6 +489,197 @@ test('starting or cancelling a sign-in leaves connected phones online', async ()
   } finally {
     for (const stop of cleanups) await stop?.()
     await relay.close()
+    await authServer.close()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('remote/NAS device flow signs in without reaching 127.0.0.1 and unlocks an auth-required Relay', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsbot-cloud-device-flow-'))
+  const authServer = await startLocalAuthServer()
+  const relay = await startRelayServer({
+    accountAuth: {
+      mode: 'required',
+      issuer: authServer.issuer,
+      audience: 'dsbot-cloud',
+    },
+  })
+  const secretBag = new Map()
+  const cleanups = []
+  const rt = {
+    home,
+    config: { cloudAuthIssuer: authServer.issuer },
+    ctx: { effect: (fn) => { cleanups.push(fn()) } },
+    state: { revision: 1 },
+    load: async () => {},
+    readOnly: () => undefined,
+    feedTap: () => () => {},
+    notifyLive: () => {},
+    loadSecrets: async () => {},
+    secretValue: (name) => secretBag.get(name),
+    secretEndpoint: async (endpoint, body) => {
+      if (endpoint === 'secret-set') secretBag.set(body.name, body.value)
+      if (endpoint === 'secret-delete') secretBag.delete(body.name)
+    },
+  }
+  try {
+    cloudAuth.install(rt, { devicePollIntervalMs: 30 })
+    phone.install(rt)
+    rt.phoneServe(async () => ({ ok: true, value: {} }))
+
+    await rt.phoneEndpoint('phone-set', { server: relay.url, on: true })
+    await waitFor(() => rt.phoneView().authRequired === true)
+
+    // Start remote sign-in (as sent when the browser accesses DS Bot via NAS IP/domain).
+    const started = await rt.cloudAuthEndpoint('cloud-auth-start', { provider: 'google', remote: true })
+    assert.equal(started.pending?.mode, 'device')
+    assert.match(started.pending?.userCode ?? '', /^[A-Z2-9]{4}-[A-Z2-9]{4}$/)
+    assert.ok(started.authorizeUrl.startsWith(`${authServer.issuer}/v1/device/verify?id=`))
+
+    // User opens verification_uri in another machine's browser, approves, and finishes Google OAuth.
+    const verifyHtml = await (await fetch(started.authorizeUrl)).text()
+    const tx = verifyHtml.match(/name="tx"\s+value="([^"]+)"/)?.[1]
+    const csrf = verifyHtml.match(/name="csrf_token"\s+value="([^"]+)"/)?.[1]
+    assert.ok(tx && csrf)
+
+    const confirmRes = await fetch(`${authServer.issuer}/v1/device/verify`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        origin: authServer.issuer,
+        'sec-fetch-site': 'same-origin',
+      },
+      body: new URLSearchParams({ tx, csrf_token: csrf, decision: 'continue' }).toString(),
+      redirect: 'manual',
+    })
+    assert.equal(confirmRes.status, 302)
+    const cookie = (confirmRes.headers.get('set-cookie') ?? '').split(';')[0]
+    const upstreamState = new URL(confirmRes.headers.get('location')).searchParams.get('state')
+
+    const cbRes = await fetch(`${authServer.issuer}/oauth/google/callback?code=mock&state=${encodeURIComponent(upstreamState)}`, {
+      headers: { cookie },
+    })
+    assert.equal(cbRes.status, 200)
+    assert.match(await cbRes.text(), /Signed in to DS Bot/)
+
+    // NAS host finishes polling automatically without ever receiving a 127.0.0.1 callback.
+    await waitFor(() => rt.cloudAuthView().signedIn === true)
+    assert.equal(rt.cloudAuthView().pending, null)
+    assert.equal(rt.cloudAuthView().user?.displayName, 'Cloud Tester')
+    assert.ok(secretBag.get('CLOUD_AUTH_REFRESH_TOKEN'))
+    await waitFor(() => rt.phoneView().status === 'online')
+  } finally {
+    for (const stop of cleanups) await stop?.()
+    await relay.close()
+    await authServer.close()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('remote sign-in falls back to manual callback URL paste when auth server lacks device flow', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsbot-cloud-manual-fallback-'))
+  const authServer = await startLocalAuthServer()
+  const secretBag = new Map()
+  const cleanups = []
+  // Wrap fetch to simulate an older cloud-auth deployment where /v1/device/start returns 404 not_found.
+  const legacyFetch = (url, init) => {
+    if (new URL(String(url)).pathname === '/v1/device/start') {
+      return Promise.resolve(new Response(JSON.stringify({ error: 'not_found' }), { status: 404 }))
+    }
+    return fetch(url, init)
+  }
+  const rt = {
+    home,
+    config: { cloudAuthIssuer: authServer.issuer },
+    ctx: { effect: (fn) => { cleanups.push(fn()) } },
+    notifyLive: () => {},
+    loadSecrets: async () => {},
+    secretValue: (name) => secretBag.get(name),
+    secretEndpoint: async (endpoint, body) => {
+      if (endpoint === 'secret-set') secretBag.set(body.name, body.value)
+      if (endpoint === 'secret-delete') secretBag.delete(body.name)
+    },
+  }
+  try {
+    cloudAuth.install(rt, { env: { DS_BOT_CLOUD_AUTH_MODE: 'device' }, fetchFn: legacyFetch })
+    const started = await rt.cloudAuthEndpoint('cloud-auth-start', { provider: 'google' })
+    assert.equal(started.pending?.mode, 'loopback')
+    assert.equal(started.pending?.manualCallback, true)
+
+    // Complete upstream OAuth without ever calling the host's 127.0.0.1 listener directly.
+    const step1 = await fetch(started.authorizeUrl, { redirect: 'manual' })
+    const upstreamState = new URL(step1.headers.get('location')).searchParams.get('state')
+    const step2 = await fetch(`${authServer.issuer}/oauth/google/callback?code=mock&state=${encodeURIComponent(upstreamState)}`, { redirect: 'manual' })
+    const landedCallbackUrl = step2.headers.get('location')
+    assert.ok(landedCallbackUrl.startsWith('http://127.0.0.1:'))
+
+    // Wrong state is rejected without cancelling the pending attempt.
+    await assert.rejects(
+      () => rt.cloudAuthEndpoint('cloud-auth-complete', { callbackUrl: `${landedCallbackUrl.split('?')[0]}?code=abc&state=wrong` }),
+      /does not match/i,
+    )
+    assert.equal(rt.cloudAuthView().pending?.mode, 'loopback')
+
+    // Pasting the exact callback URL from the browser completes sign-in.
+    const completed = await rt.cloudAuthEndpoint('cloud-auth-complete', { callbackUrl: `  ${landedCallbackUrl}  ` })
+    assert.equal(completed.signedIn, true)
+    assert.equal(completed.pending, null)
+    assert.equal(completed.user?.displayName, 'Cloud Tester')
+    assert.ok(secretBag.get('CLOUD_AUTH_REFRESH_TOKEN'))
+  } finally {
+    for (const stop of cleanups) await stop?.()
+    await authServer.close()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('device flow rejects cross-origin verification_uri and surfaces browser denial cleanly', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsbot-cloud-device-edge-'))
+  const authServer = await startLocalAuthServer()
+  const cleanups = []
+  const rt = {
+    home,
+    config: { cloudAuthIssuer: authServer.issuer },
+    ctx: { effect: (fn) => { cleanups.push(fn()) } },
+    notifyLive: () => {},
+    loadSecrets: async () => {},
+    secretValue: () => undefined,
+    secretEndpoint: async () => {},
+  }
+  try {
+    // 1. Reject tampered verification_uri pointing to another origin.
+    const evilRt = { ...rt, ctx: { effect: (fn) => { cleanups.push(fn()) } } }
+    cloudAuth.install(evilRt, {
+      fetchFn: async () => new Response(JSON.stringify({
+        device_code: 'dsbd_x',
+        user_code: 'ABCD-EFGH',
+        verification_uri: 'https://evil.example/v1/device/verify?id=1',
+        expires_in: 600,
+        interval: 2,
+      }), { status: 200 }),
+    })
+    await assert.rejects(
+      () => evilRt.cloudAuthEndpoint('cloud-auth-start', { provider: 'google', remote: true }),
+      /invalid sign-in response/i,
+    )
+
+    // 2. User denies device confirmation -> polling ends with Sign-in was cancelled.
+    cloudAuth.install(rt, { devicePollIntervalMs: 30 })
+    const started = await rt.cloudAuthEndpoint('cloud-auth-start', { provider: 'google', remote: true })
+    const verifyHtml = await (await fetch(started.authorizeUrl)).text()
+    const tx = verifyHtml.match(/name="tx"\s+value="([^"]+)"/)?.[1]
+    const csrf = verifyHtml.match(/name="csrf_token"\s+value="([^"]+)"/)?.[1]
+    await fetch(`${authServer.issuer}/v1/device/verify`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: authServer.issuer },
+      body: new URLSearchParams({ tx, csrf_token: csrf, decision: 'deny' }).toString(),
+    })
+
+    await waitFor(() => rt.cloudAuthView().pending === null && Boolean(rt.cloudAuthView().error))
+    assert.equal(rt.cloudAuthView().error, 'Sign-in was cancelled.')
+    assert.equal(rt.cloudAuthView().signedIn, false)
+  } finally {
+    for (const stop of cleanups) await stop?.()
     await authServer.close()
     rmSync(home, { recursive: true, force: true })
   }

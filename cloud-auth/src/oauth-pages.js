@@ -194,6 +194,34 @@ function pageShell(title, bodyHtml) {
       font-size: 12px;
       color: var(--danger);
     }
+    .code-box {
+      margin: 0 0 18px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: var(--secondary-bg);
+      border: 1px solid var(--border);
+      text-align: center;
+    }
+    .code-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .code-value {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--text);
+    }
+    .status-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      margin: 0 0 14px;
+    }
+    .status-dot-ok { background: #00c972; }
+    .status-dot-err { background: var(--danger); }
   </style>
 </head>
 <body>
@@ -274,6 +302,36 @@ export function renderErrorPage({ title = 'Authorization error', message, code }
     <h1>${escapeHtml(title)}</h1>
     <p class="sub">${escapeHtml(message)}</p>
     ${code ? `<span class="err-code">${escapeHtml(code)}</span>` : ''}
+  `
+  return pageShell(title, body)
+}
+
+export function renderDeviceConfirmPage({ providerLabel, deviceLabel, userCode, txId, csrfToken }) {
+  const targetDevice = deviceLabel ? `<strong>${escapeHtml(deviceLabel)}</strong>` : 'your DS Bot device'
+  const body = `
+    <h1>Confirm sign-in</h1>
+    <p class="sub">Sign in to ${targetDevice} with <strong>${escapeHtml(providerLabel)}</strong>. Make sure the code below matches what is shown in DS Bot.</p>
+    <div class="code-box">
+      <div class="code-label">Confirmation code</div>
+      <div class="code-value">${escapeHtml(userCode)}</div>
+    </div>
+    <form method="POST" action="/v1/device/verify" class="stack">
+      <input type="hidden" name="tx" value="${escapeHtml(txId)}">
+      <input type="hidden" name="csrf_token" value="${escapeHtml(csrfToken)}">
+      <button class="btn btn-primary" type="submit" name="decision" value="continue">Continue with ${escapeHtml(providerLabel)}</button>
+      <button class="btn btn-secondary" type="submit" name="decision" value="deny">Cancel</button>
+    </form>
+    <p class="footer-note">If you did not start this sign-in in DS Bot, click Cancel.</p>
+  `
+  return pageShell('Confirm sign-in', body)
+}
+
+export function renderDeviceStatusPage({ ok, title, message }) {
+  const dotClass = ok ? 'status-dot status-dot-ok' : 'status-dot status-dot-err'
+  const body = `
+    <div class="${dotClass}" aria-hidden="true"></div>
+    <h1>${escapeHtml(title)}</h1>
+    <p class="sub">${escapeHtml(message)}</p>
   `
   return pageShell(title, body)
 }
