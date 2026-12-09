@@ -30,6 +30,17 @@ const PASSIVE_REPLY_TTL_MS = 5 * 60_000
 const PASSIVE_REPLY_MARGIN_MS = 30_000
 const SUBSCRIBE_TIMEOUT_MS = 15_000
 const SEND_TIMEOUT_MS = 15_000
+// The liveness check the gateway expects, as @wecom/aibot-node-sdk runs it: once
+// the subscription lands, a { cmd: 'ping' } frame every 30s, answered by a
+// receipt { headers: { req_id }, errcode: 0 } that carries no cmd. A half-open
+// TCP path (a NAT or proxy that dropped the flow, a sleeping laptop) raises no
+// error and no close, so without the receipt check the socket stays `ready`
+// while every reply times out into an unknown-delivery drop.
+const HEARTBEAT_INTERVAL_MS = 30_000
+// The SDK forgives one ping without a receipt and drops the socket when a
+// second one in a row also goes unanswered; the next tick after that does it
+// here too. A late receipt for either ping still proves the path alive.
+const HEARTBEAT_MISS_LIMIT = 2
 // Known permanent WeCom credential/config errcodes (invalid secret/corpid/token/agentid/bot or disabled API).
 // Transient errors (-1, 45009/45011 rate limits, session conflicts, unknown codes) retry with backoff.
 const FATAL_SUBSCRIBE_ERRCODES = new Set([40001, 40013, 40014, 40056, 41002, 41004, 48002, 60111])
@@ -106,6 +117,11 @@ export default {
     let subscribeTimer
     const subscribeTimeoutMs = Number(env.config?.subscribeTimeoutMs) > 0 ? Number(env.config.subscribeTimeoutMs) : SUBSCRIBE_TIMEOUT_MS
     const sendTimeoutMs = Number(env.config?.sendTimeoutMs) > 0 ? Number(env.config.sendTimeoutMs) : SEND_TIMEOUT_MS
+    const heartbeatIntervalMs = Number(env.config?.heartbeatIntervalMs) > 0 ? Number(env.config.heartbeatIntervalMs) : HEARTBEAT_INTERVAL_MS
+    // req_ids of the live socket's pings still waiting for their receipt. They
+    // share the r<n> counter with sends, so a ping receipt can never settle a
+    // send and a send receipt can never count as a heartbeat.
+    const unansweredPings = new Set()
     let reqCounter = 0
     // True only between the current socket's aibot_subscribe receipt and its
     // replacement: the open frame alone does not mean the gateway routes sends.
@@ -227,6 +243,46 @@ export default {
       } catch {
         return false
       }
+    }
+    const stopHeartbeat = () => {
+      clearInterval(pingTimer)
+      pingTimer = undefined
+      unansweredPings.clear()
+    }
+    // Every tick first judges the pings already out, then sends the next one.
+    // A dead path is terminated rather than closed: a close frame cannot cross
+    // it, and terminate() fires 'close' without waiting on the peer, so the
+    // socket's own close handler rejects the waiting sends as retryable and
+    // reconnects with backoff. A send that already timed out stays an unknown
+    // delivery: one slow receipt says nothing about the path, the heartbeat does.
+    const startHeartbeat = (gen, target) => {
+      stopHeartbeat()
+      const timer = setInterval(() => {
+        // A timer of a replaced or stopped socket must never judge the live one.
+        if (stopped || generation !== gen || socket !== target || !subscribed) {
+          clearInterval(timer)
+          return
+        }
+        let lost
+        // A socket that is no longer open (the peer's close frame came but its
+        // FIN did not) is waiting out ws's own close timer: drop it now.
+        if (target.readyState !== 1) lost = 'socket closing'
+        else if (unansweredPings.size >= HEARTBEAT_MISS_LIMIT) lost = `heartbeat lost (${unansweredPings.size} pings unanswered)`
+        else {
+          const req_id = nextReqId()
+          unansweredPings.add(req_id)
+          if (!sendFrame({ cmd: 'ping', headers: { req_id } })) lost = 'heartbeat could not be sent'
+        }
+        if (lost === undefined) return
+        stopHeartbeat()
+        // Sends from here on reject as not connected — retryable — instead of
+        // going into the dead socket and timing out as unknown delivery.
+        subscribed = false
+        env.log?.warn?.('ds-bot im: wecom %s, reconnecting', lost)
+        terminateSocket(target, 4000, 'heartbeat lost')
+      }, heartbeatIntervalMs)
+      timer.unref?.()
+      pingTimer = timer
     }
     // Outbound user traffic is the opposite: a message that cannot leave must
     // reject, so the core retries it instead of silently losing the reply. The
@@ -353,8 +409,7 @@ export default {
     const open = async () => {
       if (stopped || fatalAuth) return
       const gen = ++generation
-      clearInterval(pingTimer)
-      pingTimer = undefined
+      stopHeartbeat()
       clearTimeout(subscribeTimer)
       subscribeTimer = undefined
       const previous = socket
@@ -397,6 +452,15 @@ export default {
         let packet
         try { packet = JSON.parse(String(data)) } catch { return }
         if (packet.errcode !== undefined) {
+          // A ping receipt is heartbeat bookkeeping only: it settles no send and
+          // changes no status. A refused ping proves nothing about the session,
+          // so like the SDK it does not count as an answer.
+          const receiptId = packet.headers?.req_id
+          if (receiptId !== undefined && receiptId !== null && unansweredPings.has(String(receiptId))) {
+            if (packet.errcode === 0) unansweredPings.clear()
+            else env.log?.warn?.('ds-bot im: wecom heartbeat refused: %s', String(packet.errmsg ?? packet.errcode))
+            return
+          }
           if (packet.errcode !== 0) {
             const held = shiftPending(packet.headers?.req_id)
             if (held !== undefined) {
@@ -415,8 +479,7 @@ export default {
               subscribeTimer = undefined
               fail(String(packet.errmsg ?? `WeCom answered ${packet.errcode}`))
               if (FATAL_SUBSCRIBE_ERRCODES.has(Number(packet.errcode))) fatalAuth = true
-              clearInterval(pingTimer)
-              pingTimer = undefined
+              stopHeartbeat()
               terminateSocket(next, 1000, fatalAuth ? 'auth refused' : 'subscribe failed')
             }
             return
@@ -428,6 +491,10 @@ export default {
             clearTimeout(subscribeTimer)
             subscribeTimer = undefined
             subscribed = true
+            // The heartbeat belongs to the subscribed session: it starts here,
+            // not at socket creation, so every ping has a full interval to come
+            // back and none is judged before the session exists.
+            startHeartbeat(gen, next)
           }
           // Never report ready before the current socket's aibot_subscribe receipt
           // succeeds — otherwise heartbeats/unrelated errcode:0 frames mask a dead
@@ -467,8 +534,7 @@ export default {
         if (socket === next) {
           socket = undefined
           subscribed = false
-          clearInterval(pingTimer)
-          pingTimer = undefined
+          stopHeartbeat()
           clearTimeout(subscribeTimer)
           subscribeTimer = undefined
           clearSessionReqIds()
@@ -492,8 +558,6 @@ export default {
         terminateSocket(next, 1000, 'subscribe timeout')
       }, subscribeTimeoutMs)
       subscribeTimer.unref?.()
-      pingTimer = setInterval(() => { if (!stopped && generation === gen && socket === next && subscribed && next.readyState === 1) sendFrame({ cmd: 'ping', headers: { req_id: nextReqId() } }) }, 30_000)
-      pingTimer.unref?.()
     }
 
     handlers.onStatus({ state: 'connecting' })
@@ -570,8 +634,7 @@ export default {
         stopping.abort()
         generation += 1
         clearTimeout(reconnectTimer)
-        clearInterval(pingTimer)
-        pingTimer = undefined
+        stopHeartbeat()
         clearTimeout(subscribeTimer)
         subscribeTimer = undefined
         clearSessionReqIds()
