@@ -49,18 +49,18 @@ export function PrivacyPage({ actions, run, Section, Row, readOnly = false }) {
   const disabled = state?.envDisabled === true
   const recent = state?.recentSent ?? []
   const logText = recent.length === 0
-    ? t('No telemetry data has been sent yet.')
+    ? t('No data has been sent yet.')
     : JSON.stringify(recent, null, 2)
 
   return [
     disabled
       ? h('div', { key: 'env', className: 'bt-note bt-priv-banner', role: 'status' },
-          t('Telemetry is disabled by {env}.', { env: state.envReason }))
+          t('Data sharing is disabled by {env}.', { env: state.envReason }))
       : null,
-    h(Section, { key: 'dsbot', title: t('DS Bot telemetry') },
+    h(Section, { key: 'dsbot', title: t('DS Bot data') },
       h(Row, {
         label: t('Anonymous usage statistics'),
-        hint: t('Daily active count, versions, OS, built-in features, and rough token totals. Sent at most once a day.'),
+        hint: t('Daily active count, versions, OS, built-in features, and rough token totals.'),
       }, h(Switch, {
         label: t('Anonymous usage statistics'),
         on: !disabled && state?.usage === true && state?.noticeAccepted === true,
