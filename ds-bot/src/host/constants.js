@@ -220,7 +220,11 @@ export const STEER_CUT = 'ds-bot/steer'
 // moving it: a step that claimed it but has not logged it yet (compaction, a part
 // switch deciding), or a part switch handing it to the next part. Past this the send
 // answers bot/unavailable with its requestId, so the same message can be retried.
-export const SEND_CONFIRM_WAIT_MS = 120_000
+export const SEND_CONFIRM_WAIT_MS = 45_000
+// The same wait for a send from the phone. It stays below the phone link's 30 s call
+// timeout, so the phone gets the bot/unavailable answer with its requestId instead
+// of a timeout that keeps the call open on the computer.
+export const SEND_CONFIRM_REMOTE_WAIT_MS = 22_000
 // The same wait for IM redeliveries, which retry on their own and must not hold
 // up the rest of their chat.
 export const SEND_CONFIRM_CLAIM_WAIT_MS = 5_000

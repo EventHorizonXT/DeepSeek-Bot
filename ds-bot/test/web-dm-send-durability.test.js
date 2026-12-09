@@ -20,6 +20,7 @@ import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import { createRuntime } from '../index.js'
+import { SEND_CONFIRM_CLAIM_WAIT_MS, SEND_CONFIRM_REMOTE_WAIT_MS, SEND_CONFIRM_WAIT_MS } from '../src/host/constants.js'
 
 const SessionPersistence = typeof Jsonl.apply === 'function' ? Jsonl : Jsonl.default
 
@@ -362,6 +363,7 @@ async function createRealDshWebHost(t, {
   return {
     root,
     rt,
+    fiber,
     baseDir,
     home,
     dshDir,
@@ -2279,9 +2281,9 @@ test('Issue #3078: HTTP and IM durability guards reject inbox-only proof if part
   assert.equal(host.rt.isDurableProofStillValid(oldSid, reqId, true), true)
 })
 
-// Longer than the fixed 5 s the confirmation used to give a claimed message or an
-// in-flight part switch before it answered bot/unavailable (#3442).
-const PAST_OLD_CONFIRM_WINDOW_MS = 6000
+// Longer than the fixed 5 s the confirmation used to give a claimed message before it
+// answered bot/unavailable (#3442); IM redeliveries still use that wait.
+const PAST_OLD_CONFIRM_WINDOW_MS = SEND_CONFIRM_CLAIM_WAIT_MS + 500
 
 const sendUnconfirmedEntries = async host => (await host.rt.diagnostics.entries()).filter(entry => entry.code === 'SEND_UNCONFIRMED')
 
@@ -2367,34 +2369,50 @@ test('Issue #3442: a message inserted while the Bot works confirms once its step
   }
 })
 
-test('Issue #3442: a send racing an automatic part switch confirms on the replacement part even when the handoff outlasts the old window', async (t) => {
-  const host = await createRealDshWebHost(t)
+// Whether `events` on disk keep the message `requestId` with `body`: a logged
+// user/message, or an entry still pending after every inbox splice is replayed.
+const keptOnDisk = (events, requestId, body) => {
+  const same = msg => msg?.source?.rpcId === requestId && textOf(msg) === body
+  if (events.some(ev => ev?.type === 'user/message' && same(ev.data))) return true
+  const pending = { 'next-turn': [], 'next-step': [] }
+  for (const ev of events) {
+    if (ev?.type !== 'agent/inbox/spliced') continue
+    pending[ev.data?.target]?.splice(ev.data.start, ev.data.removedCount ?? 0, ...(ev.data.inserted ?? []))
+  }
+  return [...pending['next-turn'], ...pending['next-step']].some(same)
+}
+
+const warmUpChief = async (host) => {
   const state = await host.postBot('state', {})
   const chief = state.body.value.bots.find(b => b.id === state.body.value.mainBotId)
   assert.ok(chief)
-  const oldSid = host.rt.chatOf(chief.id)
-
   const warm = await host.postBot('send', { sessionId: chief.id, requestId: `warm-${randomUUID()}`, text: `warmup ${randomUUID()}` })
   assert.deepEqual(warm.body, { ok: true, value: true })
-  {
-    const { agent } = await host.root.sessionController.resolveAgent(oldSid)
-    await settle(() => agent.status === 'idle', 5000, 'warmup turn did not settle')
-  }
+  const { agent } = await host.root.sessionController.resolveAgent(host.rt.chatOf(chief.id))
+  await settle(() => agent.status === 'idle', 5000, 'warmup turn did not settle')
+  return chief
+}
 
-  const requestId = `switch-race-${randomUUID()}`
-  const body = `SWITCH-RACE-${randomUUID()}`
+// Sends `body` while a real part switch of the chief's chat runs. The old part's
+// confirm-flush spans the switch commit, so the confirmation finds the message pending
+// on a part that was retired meanwhile. The switch is then held where it activates the
+// new part, before it hands the waiting input on (on a real host that loads tools, MCP
+// servers and skills), until `releaseActivation()`.
+const sendDuringHeldHandoff = async (host, chief, { requestId, body }) => {
+  const oldSid = host.rt.chatOf(chief.id)
   const evidenceIn = session => (session?.snapshotEvents?.() ?? []).some(
     ev => (ev?.type === 'user/message' && ev.data?.source?.rpcId === requestId)
       || (ev?.type === 'agent/inbox/spliced' && Array.isArray(ev.data?.inserted) && ev.data.inserted.some(msg => msg?.source?.rpcId === requestId)),
   )
-
   const createEntered = Promise.withResolvers()
   const releaseCreate = Promise.withResolvers()
   const releaseOldFlush = Promise.withResolvers()
+  const activationHeld = Promise.withResolvers()
+  const releaseActivation = Promise.withResolvers()
   let replacementSid
   let oldFlushInFlight = false
   let oldGateReleased = false
-  let activationHeldAt
+  let activationSeen = false
   const origCreateSession = host.rt.createSession.bind(host.rt)
   const origFlush = host.root.sessions.flush.bind(host.root.sessions)
   const origEnsure = host.rt.ensureCapabilities.bind(host.rt)
@@ -2407,8 +2425,6 @@ test('Issue #3442: a send racing an automatic part switch confirms on the replac
     }
     return created
   }
-  // The old part's confirm-flush spans the switch commit, so the confirmation finds the
-  // message pending on a part that was retired meanwhile.
   host.root.sessions.flush = async (session) => {
     if (session?.id === oldSid && !oldGateReleased && evidenceIn(session)) {
       oldFlushInFlight = true
@@ -2416,59 +2432,159 @@ test('Issue #3442: a send racing an automatic part switch confirms on the replac
     }
     return origFlush(session)
   }
-  // After the commit the switch activates the new part before it hands the waiting
-  // input on; on a real host that loads tools, MCP servers and skills.
   host.rt.ensureCapabilities = async (sid, ...rest) => {
-    if (activationHeldAt === undefined && replacementSid !== undefined && sid === replacementSid && host.rt.pastOwners.has(oldSid)) {
-      activationHeldAt = Date.now()
-      await delay(PAST_OLD_CONFIRM_WINDOW_MS)
+    if (!activationSeen && replacementSid !== undefined && sid === replacementSid && host.rt.pastOwners.has(oldSid)) {
+      activationSeen = true
+      activationHeld.resolve()
+      await releaseActivation.promise
     }
     return origEnsure(sid, ...rest)
   }
-
-  let sending
+  const send = { settled: false, result: undefined }
+  const restore = async () => {
+    releaseCreate.resolve()
+    releaseOldFlush.resolve()
+    releaseActivation.resolve()
+    host.rt.createSession = origCreateSession
+    host.root.sessions.flush = origFlush
+    host.rt.ensureCapabilities = origEnsure
+    if (send.result !== undefined) await send.result.catch(() => {})
+  }
   try {
     const switchPromise = host.rt.recoverNewPart(chief.id, oldSid, { manual: true, clean: true })
       .then(result => ({ result }), error => ({ error }))
     await createEntered.promise
-
-    let settled = false
-    sending = host.postBot('send', { sessionId: chief.id, requestId, text: body }).finally(() => { settled = true })
+    send.result = host.postBot('send', { sessionId: chief.id, requestId, text: body }).finally(() => { send.settled = true })
     await settle(() => evidenceIn(host.root.sessions.get(oldSid)), 5000, 'the send never reached the old part inbox')
-
     releaseCreate.resolve()
     await settle(() => host.rt.pastOwners.has(oldSid) && oldFlushInFlight, 5000, 'the switch did not commit while the confirm-flush was in flight')
     oldGateReleased = true
     releaseOldFlush.resolve()
-    const releasedAt = Date.now()
-    await settle(() => activationHeldAt !== undefined, 5000, 'the committed switch never activated the replacement part')
-    await delay(Math.max(0, Math.max(releasedAt, activationHeldAt) + 5300 - Date.now()))
-    assert.equal(settled, false, 'the send must keep waiting while the running switch is still handing it on')
-    assert.equal(evidenceIn(host.root.sessions.get(replacementSid)), false, 'the replacement part does not hold it yet')
+    await activationHeld.promise
+    return {
+      oldSid,
+      get replacementSid() { return replacementSid },
+      evidenceIn,
+      send,
+      switchPromise,
+      releaseActivation: () => releaseActivation.resolve(),
+      restore,
+    }
+  } catch (error) {
+    await restore()
+    throw error
+  }
+}
 
-    const res = await sending
+// Counts the timers started by the confirmation's own waits and keeps the ones still
+// pending, so a test can show none outlives the send.
+const trackConfirmWaitTimers = () => {
+  const real = {
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+    setInterval: globalThis.setInterval,
+    clearInterval: globalThis.clearInterval,
+  }
+  const live = new Map()
+  const created = { handoff: 0, claim: 0 }
+  const waitOf = () => {
+    const stack = new Error().stack ?? ''
+    if (stack.includes('waitForHandoffSettlement')) return 'handoff'
+    if (stack.includes('waitForClaimedAdmission')) return 'claim'
+    return undefined
+  }
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    const wait = waitOf()
+    if (wait === undefined || typeof fn !== 'function') return real.setTimeout(fn, ms, ...args)
+    const handle = real.setTimeout((...a) => {
+      live.delete(handle)
+      return fn(...a)
+    }, ms, ...args)
+    created[wait] += 1
+    live.set(handle, wait)
+    return handle
+  }
+  globalThis.setInterval = (fn, ms, ...args) => {
+    const wait = waitOf()
+    const handle = real.setInterval(fn, ms, ...args)
+    if (wait !== undefined) {
+      created[wait] += 1
+      live.set(handle, wait)
+    }
+    return handle
+  }
+  globalThis.clearTimeout = (handle) => {
+    live.delete(handle)
+    return real.clearTimeout(handle)
+  }
+  globalThis.clearInterval = (handle) => {
+    live.delete(handle)
+    return real.clearInterval(handle)
+  }
+  return {
+    live,
+    created,
+    restore: () => Object.assign(globalThis, real),
+  }
+}
+
+test('Issue #3442: a send racing an automatic part switch confirms on the replacement part once the running handoff places it there', async (t) => {
+  const host = await createRealDshWebHost(t)
+  const chief = await warmUpChief(host)
+  const requestId = `switch-race-${randomUUID()}`
+  const body = `SWITCH-RACE-${randomUUID()}`
+
+  const race = await sendDuringHeldHandoff(host, chief, { requestId, body })
+  try {
+    await delay(300)
+    assert.equal(race.send.settled, false, 'the send must keep waiting while the running switch is still handing it on')
+    assert.equal(race.evidenceIn(host.root.sessions.get(race.replacementSid)), false, 'the replacement part does not hold it yet')
+    race.releaseActivation()
+
+    const res = await race.send.result
     assert.deepEqual(res.body, { ok: true, value: true })
-    const settledSwitch = await switchPromise
+    const settledSwitch = await race.switchPromise
     assert.equal(settledSwitch.error, undefined, `part switch failed: ${settledSwitch.error ?? ''}`)
 
     const crashDir = host.snapshotCrashDisk()
     const host2 = await createRealDshWebHost(t, { baseDir: crashDir })
-    const persisted = await host2.rt.readSessionEvidence(replacementSid, undefined, { preferPersisted: true })
+    const persisted = await host2.rt.readSessionEvidence(race.replacementSid, undefined, { preferPersisted: true })
     assert.equal(persisted.status, 'ok')
     assert.equal(persisted.persisted, true)
     assert.ok(
-      persisted.events.some(ev => (ev?.type === 'user/message' && textOf(ev.data) === body)
-        || (ev?.type === 'agent/inbox/spliced' && Array.isArray(ev.data?.inserted) && ev.data.inserted.some(msg => textOf(msg) === body))),
-      'the forwarded message must be on disk on the replacement part when HTTP 200 returns',
+      keptOnDisk(persisted.events, requestId, body),
+      'the forwarded message, with its requestId, must be on disk on the replacement part when HTTP 200 returns',
     )
     assert.deepEqual(await sendUnconfirmedEntries(host), [])
   } finally {
-    releaseCreate.resolve()
-    releaseOldFlush.resolve()
-    host.rt.createSession = origCreateSession
-    host.root.sessions.flush = origFlush
-    host.rt.ensureCapabilities = origEnsure
-    if (sending !== undefined) await sending.catch(() => {})
+    await race.restore()
+  }
+})
+
+test('Issue #3442: disposing the host while a send waits on a part-switch handoff answers bot/unavailable with the requestId and leaves no wait timer', async (t) => {
+  const host = await createRealDshWebHost(t)
+  const chief = await warmUpChief(host)
+  const requestId = `switch-dispose-${randomUUID()}`
+  const timers = trackConfirmWaitTimers()
+  let race
+  try {
+    race = await sendDuringHeldHandoff(host, chief, { requestId, body: `SWITCH-DISPOSE-${randomUUID()}` })
+    await settle(() => timers.created.handoff > 0, 5000, 'the send never started waiting on the handoff')
+    assert.equal(race.send.settled, false)
+
+    const disposing = Promise.resolve().then(() => host.fiber.dispose()).catch(error => error)
+    const res = await race.send.result
+    assert.equal(res.status, 200)
+    assert.equal(res.body.ok, false)
+    assert.equal(res.body.error.code, 'bot/unavailable', `expected bot/unavailable, got ${JSON.stringify(res.body.error)}`)
+    assert.equal(res.body.error.details.requestId, requestId)
+    assert.deepEqual([...timers.live.values()], [], 'no wait timer may outlive the send')
+
+    race.releaseActivation()
+    await Promise.race([disposing, delay(5000)])
+  } finally {
+    timers.restore()
+    await race?.restore()
   }
 })
 
@@ -2507,6 +2623,7 @@ test('Issue #3442: a send that cannot be proven saved still fails closed and lea
     assert.match(entry.text, /stage=primary/)
     assert.match(entry.text, /claimed=yes/)
     assert.match(entry.text, /superseded=no/)
+    assert.match(entry.text, /limit=400ms/)
     assertCleanEntry(entry, claimBody, claimRid)
   } finally {
     hold.release()
@@ -2611,6 +2728,191 @@ test('Issue #3442: splices of other inbox messages during the flush no longer vo
     assert.equal([...agent.inbox.nextTurn, ...agent.inbox.nextStep].filter(msg => msg?.source?.rpcId === churnRid).length, 1)
   } finally {
     churn = undefined
+    host.root.sessions.flush = origFlush
+  }
+})
+
+test('Issue #3442: an aborted send stops waiting at once without more disk reads, and a phone send waits at most the phone limit', async (t) => {
+  const host = await createRealDshWebHost(t)
+  const state = await host.postBot('state', {})
+  const chief = state.body.value.bots.find(b => b.id === state.body.value.mainBotId)
+  assert.ok(chief)
+  const sid = chief.sessionId
+  const idle = async () => {
+    const { agent } = await host.root.sessionController.resolveAgent(sid)
+    await settle(() => agent.status === 'idle', 5000, 'turn did not settle')
+  }
+  const origRead = host.rt.readSessionEvidence
+  let reads = 0
+  host.rt.readSessionEvidence = async (...args) => {
+    reads += 1
+    return origRead(...args)
+  }
+  try {
+    // The computer path uses its own limit; the phone path never waits past the phone
+    // limit, even when a longer one is configured.
+    for (const [label, meta, override, limit] of [
+      ['computer', { ownerComposer: true }, undefined, SEND_CONFIRM_WAIT_MS],
+      ['phone', { remote: true, ownerComposer: true }, 10 * SEND_CONFIRM_REMOTE_WAIT_MS, SEND_CONFIRM_REMOTE_WAIT_MS],
+    ]) {
+      const rid = `abort-${label}-${randomUUID()}`
+      const body = `ABORT-${label.toUpperCase()}-${randomUUID()}`
+      const hold = holdClaimingStep(host, rid)
+      if (override !== undefined) host.rt.sendConfirmWaitMs = override
+      const controller = new AbortController()
+      try {
+        const sending = host.rt.channelCall('send', { sessionId: chief.id, requestId: rid, text: body }, controller.signal, meta)
+        await hold.entered
+        await delay(200)
+        const readsBefore = reads
+        const abortedAt = Date.now()
+        controller.abort()
+        const res = await sending
+        assert.ok(Date.now() - abortedAt < 1000, `${label}: the abort ends the wait at once`)
+        assert.equal(res.ok, false)
+        assert.equal(res.error.code, 'bot/unavailable')
+        assert.equal(res.error.details.requestId, rid)
+        assert.equal(reads, readsBefore, `${label}: no disk read after the abort`)
+        const entry = (await sendUnconfirmedEntries(host)).at(-1)
+        assert.match(entry.text, /reason=aborted/)
+        assert.match(entry.text, /aborted=yes/)
+        assert.match(entry.text, new RegExp(`limit=${limit}ms`))
+        assert.equal(entry.text.includes(body), false)
+      } finally {
+        hold.release()
+        hold.dispose()
+        delete host.rt.sendConfirmWaitMs
+      }
+      await settle(() => loggedIn(host.root.sessions.get(sid), rid) === 1, 5000, 'the held step never logged the message')
+      await idle()
+    }
+  } finally {
+    host.rt.readSessionEvidence = origRead
+  }
+})
+
+test('Issue #3442: an in-place edit of the message during the flush, or a splice the check cannot replay, still fails closed', async (t) => {
+  const firstPrompt = `HOLD-EDIT-${randomUUID()}`
+  const host = await createRealDshWebHost(t, { holdStreamFor: firstPrompt })
+  const state = await host.postBot('state', {})
+  const chief = state.body.value.bots.find(b => b.id === state.body.value.mainBotId)
+  assert.ok(chief)
+  const sid = chief.sessionId
+  const first = await host.postBot('send', { sessionId: chief.id, requestId: `edit-task-${randomUUID()}`, text: firstPrompt })
+  assert.deepEqual(first.body, { ok: true, value: true })
+  await host.holdStarted.promise
+  const { agent } = await host.root.sessionController.resolveAgent(sid)
+
+  const origFlush = host.root.sessions.flush.bind(host.root.sessions)
+  const pendingWith = rid => [...agent.inbox.nextTurn, ...agent.inbox.nextStep].find(msg => msg?.source?.rpcId === rid)
+  let during
+  host.root.sessions.flush = async (session) => {
+    if (session?.id === sid) during?.()
+    return origFlush(session)
+  }
+  const session = agent.session
+  const ownSnapshot = Object.hasOwn(session, 'snapshotEvents')
+  const origSnapshot = session.snapshotEvents
+  try {
+    // 1) Every flush replaces the message in place (Inbox.replace): it stays pending
+    //    under the same id, but no state on disk can be shown to keep the one sent.
+    const editRid = `edit-${randomUUID()}`
+    const editBody = `EDIT-${randomUUID()}`
+    during = () => {
+      const message = pendingWith(editRid)
+      if (message !== undefined) agent.inbox.replace(message.id, { ...message, content: [{ type: 'text', text: `${textOf(message)} (edited)` }] })
+    }
+    const edited = await host.postBot('send', { sessionId: chief.id, requestId: editRid, mode: 'queue', text: editBody })
+    assert.equal(edited.body.ok, false)
+    assert.equal(edited.body.error.code, 'bot/unavailable')
+    assert.equal(edited.body.error.details.requestId, editRid)
+    const [entry] = await sendUnconfirmedEntries(host)
+    assert.match(entry.text, /reason=inbox-churn/)
+    during = undefined
+    const editRetry = await host.postBot('send', { sessionId: chief.id, requestId: editRid, mode: 'queue', text: editBody })
+    assert.deepEqual(editRetry.body, { ok: true, value: true })
+
+    // 2) The log read after the flush holds a splice that cannot be replayed
+    //    (out of range): the inbox is unknown from there, so the proof fails closed.
+    const oddRid = `odd-splice-${randomUUID()}`
+    const oddBody = `ODD-SPLICE-${randomUUID()}`
+    let oddTail = false
+    session.snapshotEvents = function (...args) {
+      const events = origSnapshot.apply(this, args)
+      return oddTail
+        ? [...events, { type: 'agent/inbox/spliced', data: { target: 'next-turn', start: events.length + 1000, removedCount: 1, inserted: [] } }]
+        : events
+    }
+    during = () => { if (pendingWith(oddRid) !== undefined) oddTail = true }
+    const odd = await host.postBot('send', { sessionId: chief.id, requestId: oddRid, mode: 'queue', text: oddBody })
+    assert.equal(odd.body.ok, false)
+    assert.equal(odd.body.error.code, 'bot/unavailable')
+    assert.equal(odd.body.error.details.requestId, oddRid)
+    during = undefined
+    oddTail = false
+    const oddRetry = await host.postBot('send', { sessionId: chief.id, requestId: oddRid, mode: 'queue', text: oddBody })
+    assert.deepEqual(oddRetry.body, { ok: true, value: true })
+    assert.equal([...agent.inbox.nextTurn, ...agent.inbox.nextStep].filter(msg => msg?.source?.rpcId === oddRid).length, 1)
+  } finally {
+    during = undefined
+    host.root.sessions.flush = origFlush
+    if (ownSnapshot) session.snapshotEvents = origSnapshot
+    else delete session.snapshotEvents
+  }
+})
+
+test('Issue #3442: the wait for a claimed message is one budget across passes, not one per pass', async (t) => {
+  const firstPrompt = `HOLD-BUDGET-${randomUUID()}`
+  const host = await createRealDshWebHost(t, { holdStreamFor: firstPrompt })
+  const state = await host.postBot('state', {})
+  const chief = state.body.value.bots.find(b => b.id === state.body.value.mainBotId)
+  assert.ok(chief)
+  const sid = chief.sessionId
+  const first = await host.postBot('send', { sessionId: chief.id, requestId: `budget-task-${randomUUID()}`, text: firstPrompt })
+  assert.deepEqual(first.body, { ok: true, value: true })
+  await host.holdStarted.promise
+  const { agent } = await host.root.sessionController.resolveAgent(sid)
+  assert.equal(agent.status, 'running')
+
+  const rid = `budget-${randomUUID()}`
+  const message = createUserMessage({ content: [{ type: 'text', text: `BUDGET-${randomUUID()}` }], source: { kind: 'ds-bot-test', rpcId: rid } })
+  // A step boundary claims a pending entry with a splice that has no outcome (DSH
+  // Inbox.claim); a part switch parks it back with an append.
+  const claim = () => {
+    const start = agent.inbox.nextTurn.findIndex(msg => msg.id === message.id)
+    assert.ok(start >= 0)
+    agent.session.append('agent/inbox/spliced', { target: 'next-turn', start, removedCount: 1, inserted: [] })
+  }
+  agent.inbox.append('next-turn', message)
+  claim()
+  assert.equal(agent.inbox.nextTurn.some(msg => msg.id === message.id), false)
+
+  const origFlush = host.root.sessions.flush.bind(host.root.sessions)
+  let reclaim = false
+  host.root.sessions.flush = async (session) => {
+    if (session?.id === sid && reclaim) {
+      reclaim = false
+      claim()
+    }
+    return origFlush(session)
+  }
+  try {
+    // Parked late in the wait and claimed again during its flush, the message needs a
+    // second wait; that wait gets only what is left of the budget.
+    const budgetMs = 1200
+    const trace = {}
+    const started = Date.now()
+    const confirming = host.rt.confirmSessionFlushed(sid, rid, { claimWaitMs: budgetMs, trace })
+    await delay(budgetMs * 0.6)
+    reclaim = true
+    agent.inbox.append('next-turn', message)
+    assert.equal(await confirming, false)
+    const elapsed = Date.now() - started
+    assert.equal(reclaim, false, 'the parked entry was claimed again during its flush')
+    assert.equal(trace.reason, 'claim-timeout')
+    assert.ok(elapsed >= budgetMs - 50, `waited the budget, took ${elapsed}ms`)
+    assert.ok(elapsed < budgetMs + 300, `the second wait must not start a fresh budget, took ${elapsed}ms`)
+  } finally {
     host.root.sessions.flush = origFlush
   }
 })
