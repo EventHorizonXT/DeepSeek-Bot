@@ -23,6 +23,7 @@ import { openLink } from '../connection.ts'
 import { addComputer, type PhoneIdentity, type SavedComputer } from '../store.ts'
 import { errorText } from '../team/link.ts'
 import { t } from '../ui/i18n.ts'
+import { CloudProviderIcon } from '../ui/icons.tsx'
 import { radius, type as typeScale, useTheme } from '../ui/tokens.ts'
 import { CloudSignInPending } from './CloudSignInPending.tsx'
 
@@ -221,6 +222,7 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
                       onPress={() => void startSignIn(entry.id)}
                       style={[styles.cloudBtn, { backgroundColor: p.main, opacity: startingSignIn ? 0.5 : 1 }]}
                     >
+                      <CloudProviderIcon provider={entry.id} size={15} />
                       <Text style={[typeScale.small, { color: p.ink, fontWeight: '500' }]}>{t(PROVIDER_LABELS[entry.id] ?? entry.label)}</Text>
                     </Pressable>
                   ))}
@@ -255,5 +257,5 @@ const styles = StyleSheet.create({
   cloudCard: { alignSelf: 'stretch', marginTop: 16, borderRadius: radius.card, padding: 12, gap: 10 },
   cloudRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   cloudProviders: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  cloudBtn: { minHeight: 36, borderRadius: radius.pill, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  cloudBtn: { minHeight: 36, borderRadius: radius.pill, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
 })

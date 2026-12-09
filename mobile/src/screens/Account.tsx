@@ -17,6 +17,7 @@ import {
 } from '../team/cloud-auth.ts'
 import { errorText } from '../team/link.ts'
 import { t } from '../ui/i18n.ts'
+import { CloudProviderIcon } from '../ui/icons.tsx'
 import { radius, type as typeScale, useTheme } from '../ui/tokens.ts'
 import { CloudSignInPending } from './CloudSignInPending.tsx'
 import { SettingsBack, SettingsRow, SettingsScreen, SettingsSection } from './settings-primitives.tsx'
@@ -173,6 +174,7 @@ export function Account({ navigation }: { navigation?: any }) {
                       { backgroundColor: pressed ? p.line : p.hover, opacity: busy ? 0.5 : 1 },
                     ]}
                   >
+                    <CloudProviderIcon provider={entry.id} size={16} />
                     <Text style={[typeScale.settingsRow, { color: p.ink, fontWeight: '500' }]}>
                       {t(PROVIDER_LABELS[entry.id] ?? entry.label)}
                     </Text>
@@ -199,5 +201,5 @@ const styles = StyleSheet.create({
   actionRow: { paddingHorizontal: 16, paddingVertical: 12, minHeight: 50, justifyContent: 'center' },
   loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 14 },
   providersWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 14 },
-  providerBtn: { minHeight: 40, borderRadius: radius.pill, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
+  providerBtn: { minHeight: 40, borderRadius: radius.pill, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
 })

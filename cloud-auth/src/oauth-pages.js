@@ -471,8 +471,38 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
     },{passive:true});
 
     if(cta){
-      cta.addEventListener('pointerenter',function(){ctaHover=true;});
-      cta.addEventListener('pointerleave',function(){ctaHover=false;});
+      var resetCta=function(){
+        ctaHover=false;
+        cta.style.setProperty('--tx','0px');
+        cta.style.setProperty('--ty','0px');
+        cta.style.setProperty('--m-op','0.45');
+      };
+      cta.addEventListener('pointerenter',function(){
+        ctaHover=true;
+        cta.style.setProperty('--m-op','1');
+      });
+      cta.addEventListener('pointermove',function(e){
+        var r=cta.getBoundingClientRect();
+        if(r.width<=0||r.height<=0)return;
+        var rx=e.clientX-r.left,ry=e.clientY-r.top;
+        cta.style.setProperty('--mx',rx.toFixed(1)+'px');
+        cta.style.setProperty('--my',ry.toFixed(1)+'px');
+        if(!reduceMotion){
+          var nx=(rx/r.width-0.5)*2;
+          var ny=(ry/r.height-0.5)*2;
+          cta.style.setProperty('--tx',(nx*3.5).toFixed(2)+'px');
+          cta.style.setProperty('--ty',(ny*2.2-1.5).toFixed(2)+'px');
+        }
+      },{passive:true});
+      cta.addEventListener('pointerleave',resetCta);
+      cta.addEventListener('pointercancel',resetCta);
+      cta.addEventListener('pointerdown',function(e){
+        var r=cta.getBoundingClientRect();
+        cta.style.setProperty('--mx',(e.clientX-r.left).toFixed(1)+'px');
+        cta.style.setProperty('--my',(e.clientY-r.top).toFixed(1)+'px');
+        pokeWhale();
+        spawnWave(e.clientX,e.clientY,{amp:0.58,speed:6.2,band:62});
+      },{passive:true});
     }
 
     if(whale){
@@ -571,6 +601,10 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       --btn-bg: #0b0d13;
       --btn-ink: #ffffff;
       --btn-hover: #222633;
+      --cta-grad: linear-gradient(180deg, #5e7cff 0%, #4462fa 100%);
+      --cta-grad-hover: linear-gradient(180deg, #6885ff 0%, #4a68ff 100%);
+      --cta-shadow: 0 1px 2px rgba(17, 29, 94, 0.16), 0 10px 26px -8px rgba(77, 107, 254, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(19, 36, 130, 0.24);
+      --cta-shadow-hover: 0 2px 4px rgba(17, 29, 94, 0.18), 0 16px 34px -8px rgba(77, 107, 254, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.44), inset 0 -1px 0 rgba(19, 36, 130, 0.28);
       --green: #00c972;
       --danger: #e02135;
     }
@@ -591,6 +625,10 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
         --btn-bg: #f3f4f7;
         --btn-ink: #0b0d13;
         --btn-hover: #dfe3ec;
+        --cta-grad: linear-gradient(180deg, #6886ff 0%, #4a68fe 100%);
+        --cta-grad-hover: linear-gradient(180deg, #7490ff 0%, #5472ff 100%);
+        --cta-shadow: 0 2px 6px rgba(0, 0, 0, 0.36), 0 12px 30px -8px rgba(77, 107, 254, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.36), inset 0 -1px 0 rgba(16, 30, 110, 0.35);
+        --cta-shadow-hover: 0 4px 10px rgba(0, 0, 0, 0.42), 0 18px 38px -8px rgba(91, 123, 255, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.46), inset 0 -1px 0 rgba(16, 30, 110, 0.38);
         --green: #00c972;
         --danger: #ff5c6c;
       }
@@ -796,20 +834,70 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       background: var(--btn-bg);
       color: var(--btn-ink);
     }
-    .btn-primary::after {
+    .btn-primary:hover {
+      background: var(--btn-hover);
+    }
+    .btn-handoff {
+      max-width: 276px;
+      min-height: 50px;
+      padding: 0 28px;
+      margin: 0 auto;
+      gap: 7px;
+      background: var(--cta-grad);
+      color: #ffffff;
+      box-shadow: var(--cta-shadow);
+      transform: translate3d(var(--tx, 0px), var(--ty, 0px), 0);
+      transition: transform 200ms cubic-bezier(0.22, 1.4, 0.36, 1), box-shadow 220ms ease, filter 180ms ease;
+      will-change: transform;
+    }
+    .btn-handoff::before {
       content: '';
       position: absolute;
       inset: 0;
-      background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.18) 50%, transparent 75%);
-      transform: translateX(-120%);
-      transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+      border-radius: inherit;
+      background: radial-gradient(115px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.08) 46%, transparent 72%);
+      opacity: var(--m-op, 0.45);
+      transition: opacity 220ms ease;
       pointer-events: none;
     }
-    .btn-primary:hover {
-      background: var(--btn-hover);
-      box-shadow: 0 10px 26px -10px rgba(77, 107, 254, 0.45);
+    .btn-handoff::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+      transition: box-shadow 200ms ease;
+      pointer-events: none;
     }
-    .btn-primary:hover::after { transform: translateX(120%); }
+    .btn-handoff:hover {
+      background: var(--cta-grad-hover);
+      box-shadow: var(--cta-shadow-hover);
+    }
+    .btn-handoff:hover::after {
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
+    }
+    .btn-handoff:active {
+      transform: translate3d(var(--tx, 0px), calc(var(--ty, 0px) + 0.5px), 0) scale(0.97);
+    }
+    .btn-handoff:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+    .btn-label, .btn-arrow {
+      position: relative;
+      z-index: 1;
+    }
+    .btn-arrow {
+      width: 15px;
+      height: 15px;
+      flex: 0 0 auto;
+      opacity: 0.92;
+      transition: transform 200ms cubic-bezier(0.22, 1.4, 0.36, 1), opacity 180ms ease;
+    }
+    .btn-handoff:hover .btn-arrow {
+      transform: translateX(3px);
+      opacity: 1;
+    }
     .btn-secondary {
       background: var(--surface);
       color: var(--ink);
@@ -1067,11 +1155,12 @@ export function renderMobileHandoffPage({ ok, targetUrl, allowedRedirectUri = ''
       ? '一次性链接，2 分钟内有效，仅限本机使用。'
       : 'One-time link · expires in 2 minutes · only works on this device.'
     const chevron = '<svg class="fallback-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>'
+    const arrow = '<svg class="btn-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8h9M9 4.5 12.5 8 9 11.5"/></svg>'
     const body = `
       <div class="mark-hero">${renderBrandMark({ size: 76, badge: 'ok', hero: true, interactive })}</div>
       <h1>${escapeHtml(title)}</h1>
       <p class="sub">${sub}</p>
-      <a class="btn btn-primary" href="${safeTarget}" target="_blank" rel="noopener noreferrer">${escapeHtml(openLabel)}</a>
+      <a class="btn btn-primary btn-handoff" href="${safeTarget}" target="_blank" rel="noopener noreferrer"><span class="btn-label">${escapeHtml(openLabel)}</span>${arrow}</a>
       <details class="fallback">
         <summary><span>${escapeHtml(fallbackTitle)}</span>${chevron}</summary>
         <div class="fallback-body">
