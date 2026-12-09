@@ -833,13 +833,13 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       min-height: 46px;
       padding: 0 28px;
       margin: 0 auto;
-      border-radius: 24px;
+      border-radius: 999px;
       background: var(--md-primary);
       color: var(--md-on-primary);
       font-weight: 500;
       letter-spacing: 0.005em;
       box-shadow: none;
-      transition: border-radius 240ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms cubic-bezier(0.2, 0, 0, 1), transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+      transition: box-shadow 160ms cubic-bezier(0.2, 0, 0, 1), transform 140ms cubic-bezier(0.2, 0, 0, 1);
     }
     .btn-handoff::before {
       content: '';
@@ -866,9 +866,8 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       opacity: 0.12;
     }
     .btn-handoff:active {
-      border-radius: 12px;
       box-shadow: none;
-      transform: scale(0.985);
+      transform: scale(0.98);
     }
     .btn-handoff:active::before {
       opacity: 0.12;
@@ -893,7 +892,7 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
     }
     @media (prefers-reduced-motion: reduce) {
       .btn-handoff { transition: box-shadow 160ms ease; }
-      .btn-handoff:active { border-radius: 24px; transform: none; }
+      .btn-handoff:active { transform: none; }
       .md-ripple { display: none; }
     }
     .btn-secondary {
