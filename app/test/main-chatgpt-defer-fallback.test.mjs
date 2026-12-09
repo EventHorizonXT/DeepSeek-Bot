@@ -16,6 +16,7 @@ await installHooks()
 before(async () => {
   process.env.DS_BOT_CHATGPT_DEFER_MS = '80'
   state.encryptionAvailable = true
+  state.storageBackend = 'gnome_libsecret'
   writeFileSync(
     join(paths.userData, 'chatgpt-signin.enc'),
     JSON.stringify({ version: 1, hostId: 'urn:uuid:22222222-3333-4444-8555-666666666666' }),

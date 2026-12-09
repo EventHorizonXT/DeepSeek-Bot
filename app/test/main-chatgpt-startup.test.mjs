@@ -15,6 +15,7 @@ await installHooks()
 
 before(async () => {
   state.encryptionAvailable = true
+  state.storageBackend = 'gnome_libsecret'
   // Seed an encrypted ChatGPT credential record so createChatGPTSignIn() would call
   // safeStorage.decryptString() immediately if invoked during startup.
   writeFileSync(

@@ -13,6 +13,7 @@ await installHooks()
 
 before(async () => {
   state.encryptionAvailable = true
+  state.storageBackend = 'gnome_libsecret'
   writeFileSync(
     join(paths.userData, 'chatgpt-signin.enc'),
     JSON.stringify({ version: 1, hostId: 'urn:uuid:33333333-4444-4555-8666-777777777777' }),

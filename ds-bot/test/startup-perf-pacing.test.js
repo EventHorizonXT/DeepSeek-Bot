@@ -107,7 +107,13 @@ function makeMemoryHarness({
       page: async (args, signal) => {
         pageCalls.push({ sessionId: args.address.sessionId, throughSeq: args.throughSeq, beforeSeq: args.beforeSeq, signal })
         if (onPage) return onPage(args, signal)
-        const all = (history[args.address.sessionId] ?? []).filter(r =>
+        const sessionRecords = history[args.address.sessionId] ?? []
+        const tailSeq = sessionRecords.at(-1)?.event?.seq
+        // Enforce real DSH session-controller contract: throughSeq > observation.cursor throws gateway/bad-request.
+        if (args.throughSeq !== undefined && (tailSeq === undefined || args.throughSeq > tailSeq)) {
+          throw Object.assign(new Error(`session history cut ${args.throughSeq} exceeds ${tailSeq ?? -1}`), { code: 'gateway/bad-request' })
+        }
+        const all = sessionRecords.filter(r =>
           (args.throughSeq === undefined || r.event.seq <= args.throughSeq)
           && (args.beforeSeq === undefined || r.event.seq < args.beforeSeq),
         )
@@ -191,16 +197,98 @@ test('memory-review first scan bounds pages on relay-only history with trailing 
   await h.stop()
 
   // Simulate restart: catchUp must see session.seq - 1 (4001) <= cursor (4001) and perform 0 page() calls.
+  let restartProbed = 0
   const h2 = makeMemoryHarness({
     home: persistedHome,
     team: smallTeam,
     history: { b2: records },
+    onReadSeq: (sid) => { if (sid === 'b2') restartProbed += 1 },
     config: { memoryReviewCatchupDelayMs: 10, memoryReviewCatchupSpacingMs: 0, memoryReviewCatchupProbePauseMs: 0 },
   })
   t.after(h2.stop)
-  await realDelay(80)
+  for (let i = 0; i < 200 && restartProbed === 0; i += 1) await realDelay(10)
+  assert.ok(restartProbed >= 1, 'restart catchUp must probe b2 before asserting zero page calls')
+  await realDelay(20)
   assert.equal(h2.pageCalls.length, 0, 'restart catchUp must not rescan already-capped relay session with trailing turn/end')
   assert.equal(h2.rt.memoryReviews(), 0)
+})
+
+test('memory-review cold incremental catchUp never passes throughSeq past observation.cursor', async (t) => {
+  // Cold session with cursor=10 and tailSeq=49 (< since + window = 3810): must omit throughSeq.
+  const records = [
+    { event: { seq: 10, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'earlier note' }] } } },
+    ...Array.from({ length: 38 }, (_, idx) => ({
+      event: { seq: 11 + idx, type: 'tool/result', data: { callId: `c-${idx}`, output: 'ok' } },
+    })),
+    { event: { seq: 49, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Fresh cold note' }] } } },
+  ]
+  const h = makeMemoryHarness({
+    team: smallTeam,
+    history: { b2: records },
+    cursors: { 'chat:b2': 10 },
+    replies: [JSON.stringify({ changes: [] })],
+    config: { memoryReviewCatchupDelayMs: 10, memoryReviewCatchupSpacingMs: 0, memoryReviewCatchupProbePauseMs: 0 },
+  })
+  t.after(h.stop)
+  for (let i = 0; i < 200 && h.requests.length === 0; i += 1) await realDelay(10)
+  for (let i = 0; i < 200 && h.rt.memoryReviews() > 0; i += 1) await realDelay(10)
+
+  assert.equal(h.requests.length, 1)
+  assert.match(h.requests[0].messages[0].content[0].text, /Fresh cold note/)
+  assert.equal(h.readCursors()['chat:b2'], 49)
+  assert.ok(h.pageCalls.every(call => call.throughSeq === undefined || call.throughSeq <= 49))
+  assert.equal(h.warnings.filter(w => w.includes('memory review')).length, 0)
+})
+
+test('memory-review windowed failure tracks farEnd so new messages wake a probe after retries exhaust', async (t) => {
+  const clock = makeClock(1_000_000)
+  const records = [
+    { event: { seq: 11, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Window 1 note' }] } } },
+    ...Array.from({ length: 889 }, (_, idx) => ({
+      event: { seq: 12 + idx, type: 'tool/result', data: { callId: `t-${idx}`, output: 'ok' } },
+    })),
+  ]
+  let failModel = true
+  const savedCursors = new Map()
+  const h = makeMemoryHarness({
+    team: smallTeam,
+    history: { b2: records },
+    cursors: { 'chat:b2': 10 },
+    clock,
+    replies: () => (failModel ? 'not valid json' : JSON.stringify({ changes: [] })),
+    config: {
+      memoryReviewMaxPages: 3, // window = 400 -> windowMax = 410 < tail 900
+      memoryReviewRetryMax: 2,
+      memoryReviewRetryMs: 1_000,
+      memoryReviewCatchupDelayMs: 1e9,
+      memoryReviewWriteText: async (path, text) => { savedCursors.set(path, text) },
+    },
+  })
+  t.after(h.stop)
+  await h.rt.load()
+
+  // Exhaust retryMax (2 failures) on window 1 (through=410, farEnd=900).
+  h.ctx.emit('agent/status', { agent: { id: 'b2' }, status: 'idle' })
+  for (let step = 0; step < 30 && h.requests.length < 2; step += 1) {
+    await clock.advance(500)
+    await realDelay(5)
+  }
+  assert.equal(h.requests.length, 2, 'retryMax=2 should exhaust after 2 malformed model replies')
+
+  // Model recovers and a new message arrives past farEnd (seq 901 > 900).
+  failModel = false
+  records.push({ event: { seq: 901, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'New wake note' }] } } })
+  h.ctx.emit('agent/status', { agent: { id: 'b2' }, status: 'idle' })
+  for (let step = 0; step < 40 && h.requests.length < 4; step += 1) {
+    await clock.advance(500)
+    await realDelay(5)
+  }
+  for (let step = 0; step < 20 && h.rt.memoryReviews() > 0; step += 1) {
+    await clock.advance(500)
+    await realDelay(5)
+  }
+  const persisted = JSON.parse(savedCursors.get(join(h.home, 'memory', 'reviewed.json')) ?? '{}')
+  assert.equal(persisted['chat:b2'], 901, 'new message past farEnd must wake probe and advance through all windows to 901')
 })
 
 test('memory-review fails closed on open pendingUsers cluster split across page truncation boundary', async (t) => {
@@ -304,7 +392,7 @@ test('memory-review incremental scan forward-windows deep backlogs without skipp
 
   assert.equal(h.requests.length, 1, 'unread owner message at seq 11 must not be skipped across deep tool gap')
   assert.match(h.requests[0].messages[0].content[0].text, /Always deploy to eu-west-1/)
-  assert.deepEqual(cursorHistory, [410, 810, 1210, 1211], 'cursor must advance durably window by window')
+  assert.deepEqual(cursorHistory, [410, 810, 1211], 'cursor must advance durably window by window without an extra 1-event tail pass')
   assert.equal(h.warnings.length, 0, `expected zero skip warnings on throughSeq-capable page(), got: ${h.warnings.join('\n')}`)
 })
 

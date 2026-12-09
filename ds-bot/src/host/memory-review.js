@@ -302,32 +302,59 @@ export function installReview(rt, memory) {
       return { blocked: false, fresh, earlier, through, more, scan }
     }
 
-    let result = await collectWindow(windowMax)
-    if (result.blocked) return
-    let usedWindow = windowMax !== undefined
-    // If a sessionController.page implementation ignores `throughSeq` on a huge backlog,
-    // the windowed scan filters out every returned page; fall back once to a bounded
-    // scan from the tip and warn explicitly if older events had to be skipped.
-    if (usedWindow && result.scan.capped === true && result.scan.complete !== true && result.scan.newestSeq === undefined) {
-      usedWindow = false
+    // DSH rejects `throughSeq > observation.cursor` with gateway/bad-request, so only
+    // pass `windowMax` when a known monotonic head strictly exceeds it.
+    const liveSeq = ctx.get?.('agents')?.get(sessionId)?.session?.seq ?? ctx.get?.('sessions')?.get(sessionId)?.seq
+    let effectiveHead = typeof liveSeq === 'number'
+      ? liveSeq - 1
+      : (typeof headSeq === 'number' ? headSeq : undefined)
+
+    let result
+    let usedWindow = false
+    if (windowMax !== undefined && effectiveHead !== undefined && effectiveHead > windowMax) {
+      usedWindow = true
+      result = await collectWindow(windowMax)
+      if (result.blocked) return
+      // If a sessionController.page implementation ignores `throughSeq` on a huge backlog,
+      // every returned page is filtered out; fall back once to a bounded scan from the tip.
+      if (result.scan.capped === true && result.scan.complete !== true && result.scan.newestSeq === undefined) {
+        usedWindow = false
+        result = await collectWindow(undefined)
+        if (result.blocked) return
+      }
+    } else {
       result = await collectWindow(undefined)
       if (result.blocked) return
+      if (result.scan.newestSeq !== undefined && (effectiveHead === undefined || result.scan.newestSeq > effectiveHead)) {
+        effectiveHead = result.scan.newestSeq
+      }
+      // Cold non-catchUp incremental review with an unexpectedly deep backlog: now that
+      // `effectiveHead` (scan.newestSeq) is proven > windowMax, scan the oldest window first.
+      if (windowMax !== undefined
+        && result.scan.capped === true
+        && result.scan.complete !== true
+        && result.scan.oldestSeq !== undefined
+        && result.scan.oldestSeq > since + 1
+        && effectiveHead !== undefined
+        && effectiveHead > windowMax) {
+        const winResult = await collectWindow(windowMax)
+        if (winResult.blocked) return
+        if (!(winResult.scan.capped === true && winResult.scan.complete !== true && winResult.scan.newestSeq === undefined)) {
+          usedWindow = true
+          result = winResult
+        }
+      }
     }
     const { fresh, earlier, more, scan } = result
     let { through } = result
     let windowMore = false
     const truncated = scan.capped === true && scan.complete !== true
     if (usedWindow && windowMax !== undefined) {
-      const liveSeq = ctx.get?.('agents')?.get(sessionId)?.session?.seq ?? ctx.get?.('sessions')?.get(sessionId)?.seq
-      const validHead = typeof liveSeq === 'number'
-        ? liveSeq - 1
-        : (typeof headSeq === 'number' && (scan.newestSeq === undefined || headSeq >= scan.newestSeq) ? headSeq : undefined)
-      const hitBoundary = validHead !== undefined
-        ? validHead > windowMax
-        : scan.newestSeq === windowMax
-      if (hitBoundary) {
+      if (effectiveHead !== undefined && effectiveHead > windowMax) {
         windowMore = true
-        const advanceTo = scan.newestSeq !== undefined && scan.newestSeq > since ? scan.newestSeq : windowMax
+        const advanceTo = !truncated
+          ? windowMax
+          : (scan.newestSeq !== undefined && scan.newestSeq > since ? scan.newestSeq : windowMax)
         through = through === undefined ? advanceTo : Math.max(through, advanceTo)
       } else if (truncated && scan.newestSeq !== undefined) {
         through = through === undefined ? scan.newestSeq : Math.max(through, scan.newestSeq)
@@ -338,12 +365,16 @@ export function installReview(rt, memory) {
     if (since !== undefined && truncated && scan.oldestSeq !== undefined && scan.oldestSeq > since + 1) {
       rt.warn('ds-bot: memory review of %s skipped events %d..%d beyond %d-page scan limit', bot.name, since + 1, scan.oldestSeq - 1, pageLimit)
     }
+    const farEnd = effectiveHead !== undefined && (through === undefined || effectiveHead > through)
+      ? effectiveHead
+      : through
     const parts = rt.partsOfThread(bot.id, sessionId)
     const at = parts.findIndex(part => part.sessionId === sessionId)
     const ownerTask = taskOwnerOf?.(sessionId) ?? rt.taskOwners?.get(sessionId)
     const ownTaskId = taskId ?? (ownerTask?.roomId === undefined ? ownerTask?.taskId : undefined)
     return {
       through,
+      farEnd,
       more,
       windowMore,
       fresh: fresh.reverse(),
@@ -760,9 +791,11 @@ export function installReview(rt, memory) {
   async function reviewBatch({ key, since, batch, attempt, keeper, name, home, teamWrites, group = false, who, tag, alive, next, retrySeen, signal }) {
     const interrupted = () => signal.aborted || !reviewOn()
     if (interrupted()) return
-    // A batch was read from here: the failure metadata knows where this attempt
-    // reached before anything else can throw.
-    attempt.through = batch.through
+    // A batch was read from here: the failure metadata tracks the session's farthest
+    // known seq (`farEnd`) so windowed failures whose cursor is capped at `windowMax`
+    // still wake a recovery probe when newer messages arrive beyond `farEnd`.
+    const farEnd = batch.farEnd ?? batch.through
+    attempt.through = farEnd
     // The cursor only moves forward.
     if (batch.through === undefined || (since !== undefined && batch.through <= since)) return
     const priorFail = reviewFailures.get(key)
@@ -776,7 +809,7 @@ export function installReview(rt, memory) {
         // turn of the user happened to go idle. Multiple idles during the cooldown
         // share the one timer, and a probe that fails re-arms nothing because the
         // count is already at retryMax.
-        if (priorFail.through !== undefined && batch.through > priorFail.through
+        if (priorFail.through !== undefined && farEnd > priorFail.through
           && !stopped && retrySeen !== undefined) {
           const existing = retryTimers.get(key)
           if (existing !== undefined) {
@@ -804,7 +837,7 @@ export function installReview(rt, memory) {
       // own. New messages past the failed far end may probe once the cooldown has
       // expired; a probe that fails keeps count at retryMax, so no retry timer is
       // re-armed and the next probe waits out the backoff again.
-      if (priorFail.count >= retryMax && priorFail.through !== undefined && batch.through <= priorFail.through) return
+      if (priorFail.count >= retryMax && priorFail.through !== undefined && farEnd <= priorFail.through) return
     }
     // A backlog past the text limit is read in passes, oldest first, so the cursor
     // only passes lines the model has seen.

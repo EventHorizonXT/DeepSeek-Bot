@@ -14,13 +14,14 @@ await installHooks()
 
 let origStop
 before(async () => {
-  process.env.DS_BOT_CHATGPT_DEFER_MS = '60'
+  process.env.DS_BOT_CHATGPT_DEFER_MS = '250'
   origStop = HostProcess.prototype.stop
   HostProcess.prototype.stop = async function slowStop() {
-    await new Promise(resolve => setTimeout(resolve, 140))
+    await new Promise(resolve => setTimeout(resolve, 400))
     return origStop.call(this)
   }
   state.encryptionAvailable = true
+  state.storageBackend = 'gnome_libsecret'
   writeFileSync(
     join(paths.userData, 'chatgpt-signin.enc'),
     JSON.stringify({ version: 1, hostId: 'urn:uuid:44444444-5555-4666-8777-888888888888' }),
@@ -42,7 +43,8 @@ test('stopHost() cancels deferred chatgpt:status timer before slow host shutdown
   hostState.release()
   await waitFor(() => window()?.loaded.some(url => url.startsWith('http://127.0.0.1:')), 'load the team view')
 
-  // Trigger quit BEFORE the 60ms fallback fires; host.stop() sleeps 140ms (past the 60ms mark).
+  // Trigger quit BEFORE the 250ms fallback fires; host.stop() sleeps 400ms (past the 250ms mark).
+  assert.deepEqual(state.safeStorageCalls, [], 'safeStorage must still be untouched right before Quit')
   trayMenu().at(-1).click()
   await waitFor(() => state.tray.destroyed === true, 'complete slow quit')
   assert.deepEqual(state.safeStorageCalls, [], 'safeStorage must never be called while stopHost() is shutting down')
