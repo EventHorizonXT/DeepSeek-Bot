@@ -247,6 +247,7 @@ export function install(rt) {
   )
 
   const coordDeliveryFields = (source) => {
+    if (typeof source?.coordWorkId !== 'string' || source.coordWorkId === '') return {}
     const coordClaimToken = typeof source?.coordClaimToken === 'string' && source.coordClaimToken !== ''
       ? source.coordClaimToken
       : undefined
@@ -256,7 +257,7 @@ export function install(rt) {
     const idempotencyKey = coordDeliveryKey
       ?? (typeof source?.idempotencyKey === 'string' && source.idempotencyKey !== '' ? source.idempotencyKey : undefined)
     return {
-      ...(typeof source?.coordWorkId === 'string' && source.coordWorkId !== '' ? { coordWorkId: source.coordWorkId } : {}),
+      coordWorkId: source.coordWorkId,
       ...(Number.isInteger(source?.coordThroughSeq) ? { coordThroughSeq: source.coordThroughSeq } : {}),
       ...(Number.isInteger(source?.coordExactSeq) ? { coordExactSeq: source.coordExactSeq } : {}),
       ...(coordClaimToken !== undefined ? { coordClaimToken } : {}),
@@ -2935,16 +2936,25 @@ export function install(rt) {
             hadUserMessage: false,
           })
         }
-        const settleBlockedCoordDelivery = (source, settleFailure) => {
-          if (typeof source?.coordWorkId !== 'string' || source.coordWorkId === '') return
+        const isDisposedDeliveryError = (error) => (
+          error?.code === 'plugin/disposed'
+          || error?.code === 'host/stopped'
+          || error?.stopped === true
+        )
+        const settleBlockedCoordDelivery = (source, settleFailure, options) => {
+          if (typeof source?.coordWorkId !== 'string' || source.coordWorkId === '') return false
+          if (typeof rt.settleUnadmittedDelivery !== 'function') return false
           const work = readCoordWork(source.coordWorkId)
-          if (work?.kind === 'room_work') return
+          if (work?.kind === 'room_work') return false
+          if (work !== undefined && typeof work.sessionId === 'string' && work.sessionId !== '' && work.sessionId !== id) return false
           const hasLiveClaim = rt.hasActiveWorkClaim?.(source.coordWorkId, source.coordClaimToken) === true
-          if (!hasLiveClaim && !hasCoordClaimOnInfo(source) && work?.status !== 'running') return
-          rt.settleUnadmittedDelivery?.(id, turn, source, settleFailure)
+          if (!hasLiveClaim && !hasCoordClaimOnInfo(source) && work?.status !== 'running') return false
+          const settled = rt.settleUnadmittedDelivery(id, turn, source, settleFailure, options)
+          if (settled === false) return false
           if (typeof settleFailure?.requestId === 'string' && settleFailure.requestId !== '' && typeof source.senderSessionId === 'string') {
             notifiedFailureCallers.add(`${source.senderSessionId}\u0000${source.senderRoomId ?? ''}\u0000${source.senderPart ?? ''}`)
           }
+          return true
         }
         const disposedTurn = reason?.kind === 'aborted' && reason?.reason?.kind === 'disposed'
         const unrecoverableFailure = failure !== undefined && UNRECOVERABLE_SESSION_FAILURE_CODES.has(failure.code)
@@ -2958,8 +2968,7 @@ export function install(rt) {
               releaseDisposedCoordClaim(item.info)
               continue
             }
-            if (!suppressed && unrecoverableFailure) {
-              settleBlockedCoordDelivery(item.info, failure)
+            if (!suppressed && unrecoverableFailure && settleBlockedCoordDelivery(item.info, failure, { toolCount: 0 })) {
               continue
             }
           }
@@ -2983,8 +2992,8 @@ export function install(rt) {
             ...(isCoordLater ? { shouldEnqueue: () => isCoordDeliveryActive(item.info) } : {}),
             deferred: true,
           })).catch((error) => {
-            if (isCoordLater && error?.delivered !== true && error?.code !== 'plugin/disposed' && isCoordDeliveryActive(item.info)) {
-              settleBlockedCoordDelivery(item.info, turnFailure(error))
+            if (isCoordLater && error?.delivered !== true && !isDisposedDeliveryError(error) && isCoordDeliveryActive(item.info)) {
+              settleBlockedCoordDelivery(item.info, turnFailure(error), { toolCount: 0 })
             }
             rt.warn('ds-bot: deferred later delivery failed: %s', error)
           })
@@ -3055,8 +3064,12 @@ export function install(rt) {
               // `dsh-adapter.js` keeps activeClaims across user-turn aborts/failures expecting
               // a dedicated deferred turn; only unrecoverable session failures settle directly
               // through coordDb so blocked/paused sessions are never auto-woken or stranded.
+              // If the item cannot be settled through coordDb (e.g. room_work or claimless wait),
+              // fall back to legacy `answer()` rather than silently dropping it.
               if (unrecoverableFailure) {
-                settleBlockedCoordDelivery(request.info, failure)
+                if (!settleBlockedCoordDelivery(request.info, failure, { toolCount: 0 })) {
+                  answer(request.info, '')
+                }
                 continue
               }
             } else {
@@ -3094,8 +3107,8 @@ export function install(rt) {
             deferred: true,
           })).catch((error) => {
             if (request.info.role === 'room' && error?.delivered !== true) rt.finishLateRoomExchange?.(request.info.exchangeId)
-            else if (isCoordRequest && error?.delivered !== true && error?.code !== 'plugin/disposed' && isCoordDeliveryActive(request.info)) {
-              settleBlockedCoordDelivery(request.info, turnFailure(error))
+            else if (isCoordRequest && error?.delivered !== true && !isDisposedDeliveryError(error) && isCoordDeliveryActive(request.info)) {
+              settleBlockedCoordDelivery(request.info, turnFailure(error), { toolCount: 0 })
             }
             rt.warn('ds-bot: deferred request delivery failed: %s', error)
           })

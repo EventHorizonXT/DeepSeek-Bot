@@ -856,3 +856,94 @@ test('S13-4 (d4): preserved coordDeliveryKey/idempotencyKey grants abortWorkExec
   assert.deepEqual(res.cancelledTurns, [{ sessionId: 'dm-b', turn: 2 }], 'preserved delivery key must authorize cancelling deferred Turn 2')
   assert.equal(agents.get('dm-b').calls.some(([kind]) => kind === 'cancel'), true)
 })
+
+test('S13-4 (d5): unrecoverable failures do not silently drop room_work later items, claimless joined items, or cross-session claims', async (t) => {
+  const { rt, agents, emit } = await startHost(t)
+
+  // 1) A `room_work` later clarification (no claimToken, status waiting) on an AUTH-failing turn
+  // must NOT be silently swallowed by `settleBlockedCoordDelivery`: it still falls back to redelivery.
+  const roomWork = rt.coordDb.createWork({
+    workId: 'w-room-clarify-1',
+    botId: 'b',
+    kind: 'room_work',
+    originKind: 'group',
+    status: 'waiting',
+    sessionId: 'dm-b',
+  }).work
+  emit('dm-b', 'turn/start', { turn: 1 })
+  emit('dm-b', 'user/message', { content: textBlock('user turn fails auth'), source: { kind: 'user' } })
+  emit('dm-b', 'user/message', {
+    content: textBlock('[Work · Reviewer asks]\nclarify room step'),
+    source: {
+      kind: SOURCE_KIND,
+      form: 'relay',
+      role: 'ask_back',
+      exchangeId: 'ex-room-clarify-1',
+      work: roomWork.workId,
+      senderSessionId: 'c',
+      senderName: 'Reviewer',
+      coordWorkId: roomWork.workId,
+      coordExactSeq: 5,
+      idempotencyKey: 'room-clarify:5',
+    },
+  })
+  // 2) A claimless waiting coord `joined` request on an AUTH-failing turn cannot be settled via
+  // `settleUnadmittedDelivery`; it must fall back to legacy `answer()` instead of being dropped.
+  const claimlessWork = rt.coordDb.createWork({
+    workId: 'w-claimless-joined-1',
+    botId: 'b',
+    kind: 'task',
+    originKind: 'bot',
+    status: 'waiting',
+    sessionId: 'dm-b',
+  }).work
+  emit('dm-b', 'user/message', {
+    content: textBlock('[Work from Chief]\nclaimless follow-up'),
+    source: {
+      kind: SOURCE_KIND,
+      form: 'relay',
+      role: 'request',
+      exchangeId: 'ex-claimless-joined-1',
+      senderSessionId: 'a',
+      senderName: 'Chief',
+      coordWorkId: claimlessWork.workId,
+      coordExactSeq: 7,
+    },
+  })
+  // 3) A running coord work whose sessionId belongs to ANOTHER session (`dm-c`) must NOT be settled
+  // when `dm-b` fails with AUTH (cross-session guard).
+  const otherSessionWork = rt.coordDb.createWork({
+    workId: 'w-other-session-1',
+    botId: 'c',
+    kind: 'task',
+    originKind: 'bot',
+    status: 'queued',
+    sessionId: 'dm-c',
+  }).work
+  rt.coordDb.receiveMessage({ workId: otherSessionWork.workId, kind: 'result', bodyPreview: 'ok', wake: true })
+  const otherClaim = rt.coordDb.claimReady({ owner: 'test', sessionId: 'dm-c', workId: otherSessionWork.workId })
+  emit('dm-b', 'user/message', {
+    content: textBlock('[Work · Reviewer]\nother session item'),
+    source: {
+      kind: SOURCE_KIND,
+      form: 'relay',
+      role: 'reply',
+      exchangeId: 'ex-other-session-1',
+      replyTo: 'w-sub',
+      work: otherSessionWork.workId,
+      senderSessionId: 'c',
+      senderName: 'Reviewer',
+      coordWorkId: otherSessionWork.workId,
+      coordClaimToken: otherClaim.claimToken,
+    },
+  })
+
+  emit('dm-b', 'turn/end', { turn: 1, reason: { kind: 'error', error: { code: 'AUTH', status: 401, message: 'bad key' } } })
+
+  // room_work later item was redelivered (not silently dropped).
+  await settle(() => agents.get('dm-b').calls.some(([, m]) => m.source?.exchangeId === 'ex-room-clarify-1' && m.source?.deferred === true), 2000, 'room_work later item must redeliver instead of being dropped')
+  // claimless joined item fell back to legacy answer() to Chief (not silently dropped).
+  await settle(() => agents.get('dm-a').calls.some(([, m]) => m.source?.replyTo === 'ex-claimless-joined-1'), 2000, 'claimless joined item must fall back to legacy answer()')
+  // cross-session work on dm-c was NOT settled failed by dm-b's failure.
+  assert.equal(rt.coordDb.getWork(otherSessionWork.workId).status, 'running', 'other-session running work must not be settled by unrelated session failure')
+})
