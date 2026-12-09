@@ -35,18 +35,18 @@ const appResolved = new Map([
 // Scoped desktop lazy aliases: redirect heavy optional modules ONLY when imported from
 // cold-start eager files, while keeping direct imports inside lazy chunks and the DSH
 // plugin bundle (`ds-bot/client.js`) completely unchanged.
+// Note: `composer.js` and `composer-menus.js` now import pure `goal-model.js` instead of
+// `goal.js`, so they no longer need eager aliases (guarded by `first-load-bundle.test.mjs`).
 const EAGER_IMPORTERS = new Set([
   'ds-bot/src/client/mark.js',
   'ds-bot/src/client/cells.js',
   'ds-bot/src/client/header.js',
   'ds-bot/src/client/sidebar.js',
-  'ds-bot/src/client/composer.js',
   'ds-bot/src/client/turn-error.js',
   'ds-bot/src/client/error-boundary.js',
   'app/ui/src/app.js',
   'app/ui/src/chat.js',
   'app/ui/src/composer-area.js',
-  'app/ui/src/composer-menus.js',
   'app/ui/src/session-chat.js',
   'app/ui/src/chat-transcript.js',
   'app/ui/src/delivered-image.js',
@@ -131,7 +131,6 @@ const EAGER_CSS_SPECS = [
   ['goal.js', ['GOAL_CSS']],
   ['task-board.js', ['TASK_CSS']],
   ['group-delegations.js', ['DELEGATIONS_CSS']],
-  ['bot-tasks.js', ['TASKS_CSS']],
   ['learning-card.js', ['LEARNING_CSS']],
   ['schedules.js', ['SCHEDULE_CSS']],
   ['feedback.js', ['FEEDBACK_CSS']],
