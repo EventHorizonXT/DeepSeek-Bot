@@ -21,6 +21,7 @@ import { diagnosticsRoutes } from './diagnostics.js'
 import { phoneRoutes } from './phone.js'
 import { telemetryRoutes } from './telemetry.js'
 import { sideAppRoutes } from './side-app.js'
+import { scheduleScriptRoutes } from './script-schedules.js'
 
 // Remaining inline `switch (endpoint)` cases in `handle()` below. Kept in exact parity with
 // the AST of `switch (endpoint)` (guarded by `test/channel-registry.test.js`) and ratcheted
@@ -733,6 +734,7 @@ export function install(rt) {
   registerChannelRoutes('cloud-auth', cloudAuthRoutes(rt))
   registerChannelRoutes('phone', phoneRoutes(rt))
   registerChannelRoutes('parts', partsRoutes(rt))
+  registerChannelRoutes('script-schedules', scheduleScriptRoutes(rt))
 
   const modelRequests = { approvalModel: 0, defaultBotModel: 0, memoryReviewModel: 0 }
 
