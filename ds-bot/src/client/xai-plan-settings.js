@@ -24,6 +24,9 @@ export function XaiPlanSettings({ actions, apply, provider }) {
   const generation = useRef(0)
   const busy = useRef(null)
   const lastState = useRef(null)
+  const applyRef = useRef(apply)
+  applyRef.current = apply
+  const windowRef = useRef(null)
 
   useEffect(() => {
     live.current = true
@@ -39,7 +42,8 @@ export function XaiPlanSettings({ actions, apply, provider }) {
           setStatus(next)
           setPollError('')
           if (becameConnected) {
-            void Promise.resolve(apply(actions.providers())).catch(() => {})
+            setError('')
+            void Promise.resolve(applyRef.current(actions.providers())).catch(() => {})
             void actions.refreshModels?.()
           }
         }
@@ -49,8 +53,17 @@ export function XaiPlanSettings({ actions, apply, provider }) {
       if (!disposed) timer = setTimeout(poll, 1500)
     }
     void poll()
-    return () => { disposed = true; live.current = false; clearTimeout(timer); generation.current++ }
-  }, [actions, apply])
+    return () => {
+      disposed = true
+      live.current = false
+      clearTimeout(timer)
+      generation.current++
+      busy.current = null
+      setPending(null)
+      windowRef.current?.close?.()
+      windowRef.current = null
+    }
+  }, [actions])
 
   const operate = async (kind, body) => {
     if (busy.current !== null && !(kind === 'cancel' && busy.current === 'sign-in')) return
@@ -60,8 +73,18 @@ export function XaiPlanSettings({ actions, apply, provider }) {
     setError('')
     setPollError('')
     setNotice('')
+    if (kind === 'cancel') {
+      windowRef.current?.close?.()
+      windowRef.current = null
+    }
     const win = kind === 'sign-in' && typeof window !== 'undefined' ? reserveWindow() : null
-    if (kind === 'sign-in') setStatus(current => ({ ...current, state: 'signing-in' }))
+    if (win) {
+      windowRef.current?.close?.()
+      windowRef.current = win
+    }
+    if (kind === 'sign-in') {
+      setStatus(current => ({ ...(current?.account ? { account: current.account } : {}), state: 'signing-in' }))
+    }
     let refreshCatalog = kind === 'sign-out' || kind === 'models' || kind === 'code'
     try {
       const next = await ({
@@ -73,13 +96,18 @@ export function XaiPlanSettings({ actions, apply, provider }) {
         retry: () => actions.xaiPlan(),
       })[kind]()
       if (win) {
-        const target = next?.pending?.kind === 'device'
-          ? (next.pending.verificationUriComplete || next.pending.verificationUri)
-          : next?.pending?.kind === 'browser'
-            ? next.pending.url
-            : ''
-        if (target) win.go(target)
-        else win.close()
+        if (windowRef.current === win) windowRef.current = null
+        if (!live.current || version !== generation.current) {
+          win.close()
+        } else {
+          const target = next?.pending?.kind === 'device'
+            ? (next.pending.verificationUriComplete || next.pending.verificationUri)
+            : next?.pending?.kind === 'browser'
+              ? next.pending.url
+              : ''
+          if (target) win.go(target)
+          else win.close()
+        }
       }
       if (live.current && version === generation.current) {
         if (kind !== 'models') {
@@ -93,7 +121,10 @@ export function XaiPlanSettings({ actions, apply, provider }) {
         }
       }
     } catch (failure) {
-      win?.close()
+      if (win) {
+        if (windowRef.current === win) windowRef.current = null
+        win.close()
+      }
       if (live.current && version === generation.current) setError(hostText(failure?.message ?? String(failure)))
     } finally {
       try {
@@ -106,7 +137,7 @@ export function XaiPlanSettings({ actions, apply, provider }) {
       } catch { /* Keep the last known status and the operation error. */ }
       try {
         if (refreshCatalog) {
-          await apply(actions.providers())
+          await applyRef.current(actions.providers())
           void actions.refreshModels?.()
         }
       } catch (failure) {
@@ -136,6 +167,14 @@ export function XaiPlanControls({ status, pending = null, error = '', notice = '
   const account = status?.account
   const flow = status?.pending
   const working = pending !== null
+  const isBrowserSigningIn = state === 'signing-in' && flow?.kind === 'browser'
+
+  useEffect(() => {
+    if (!isBrowserSigningIn) {
+      setPasting(false)
+      setPasteInput('')
+    }
+  }, [isBrowserSigningIn])
 
   const copyUserCode = (code) => {
     if (!code) return
@@ -190,7 +229,7 @@ export function XaiPlanControls({ status, pending = null, error = '', notice = '
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => copyUserCode(flow.userCode) }, t('Copy')),
       copiedCode === flow.userCode ? h('span', { className: 'bt-connector-copied', role: 'status' },
         h('span', { className: 'bt-connector-copied-text' }, h(CheckIcon), t('Copied to clipboard'))) : null) : null,
-    state === 'signing-in' && flow?.kind === 'browser' ? (
+    isBrowserSigningIn ? (
       pasting
         ? h('div', { className: 'bt-connector-form-row' },
           h('input', {

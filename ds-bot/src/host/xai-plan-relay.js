@@ -39,12 +39,13 @@ function constantEqual(a, b) {
   return left.length === right.length && timingSafeEqual(left, right)
 }
 
-function jsonError(res, status, code, message) {
+function jsonError(res, status, code, message, extraHeaders = {}) {
   if (res.headersSent || res.writableEnded) return
   const payload = JSON.stringify({ error: { code, message } })
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
+    ...extraHeaders,
   })
   res.end(payload)
 }
@@ -81,6 +82,7 @@ function readBody(req, limitBytes = MAX_BODY_BYTES) {
 
 export function createXaiPlanRelay({
   getAccessToken,
+  onSuccess,
   upstreamBase = DEFAULT_XAI_API_BASE,
   allowedOrigin = 'https://api.x.ai',
   fetchFn = fetch,
@@ -103,15 +105,20 @@ export function createXaiPlanRelay({
   const server = createServer(async (req, res) => {
     const hostHeader = String(req.headers.host ?? '').trim()
     if (!expectedHost || !constantEqual(hostHeader, expectedHost)) {
-      return jsonError(res, 403, 'xai_plan_invalid_host', 'Invalid Host header.')
+      return jsonError(res, 403, 'xai_plan_invalid_host', 'Invalid Host header.', { connection: 'close' })
     }
     const authHeader = String(req.headers.authorization ?? '')
     if (!constantEqual(authHeader, expectedAuth)) {
-      return jsonError(res, 401, 'xai_plan_unauthorized', 'Invalid local relay credential.')
+      return jsonError(res, 401, 'xai_plan_unauthorized', 'Invalid local relay credential.', { connection: 'close' })
     }
 
     const method = String(req.method ?? 'GET').toUpperCase()
-    const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
+    let pathname
+    try {
+      pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
+    } catch {
+      return jsonError(res, 400, 'xai_plan_bad_request', 'Invalid request URL.', { connection: 'close' })
+    }
     const routeKey = `${method} ${pathname}`
     if (!ALLOWED_ROUTES.has(routeKey)) {
       return jsonError(res, 404, 'xai_plan_not_found', 'Unsupported xAI relay endpoint.')
@@ -123,14 +130,20 @@ export function createXaiPlanRelay({
         bodyBytes = await readBody(req, maxBodyBytes)
       } catch (error) {
         if (error?.status === 499) return
-        return jsonError(res, error?.status ?? 400, error?.code ?? 'xai_plan_bad_request', error?.message ?? 'Invalid request body.')
+        const status = error?.status ?? 400
+        return jsonError(
+          res,
+          status,
+          error?.code ?? 'xai_plan_bad_request',
+          error?.message ?? 'Invalid request body.',
+          status === 413 ? { connection: 'close' } : {},
+        )
       }
     }
 
     const controller = new AbortController()
     inFlight.add(controller)
-    const onClose = () => { if (!res.writableEnded) controller.abort() }
-    req.once('close', onClose)
+    const onClose = () => { if (!res.writableFinished) controller.abort() }
     res.once('close', onClose)
 
     const upstreamPath = pathname.replace(/^\/v1/, '')
@@ -170,7 +183,7 @@ export function createXaiPlanRelay({
       try {
         token = await getAccessToken({ forceRefresh: false, signal: controller.signal })
       } catch (error) {
-        const state = error?.state ?? 'needs-sign-in'
+        const state = error?.state ?? 'temporarily-unavailable'
         const status = state === 'temporarily-unavailable' ? 503 : 401
         return jsonError(res, status, `xai_plan_${state.replace(/-/g, '_')}`, error?.message ?? 'xAI plan sign-in required.')
       }
@@ -180,9 +193,9 @@ export function createXaiPlanRelay({
         await upstream.body?.cancel?.().catch(() => {})
         let refreshed
         try {
-          refreshed = await getAccessToken({ forceRefresh: true, signal: controller.signal })
+          refreshed = await getAccessToken({ forceRefresh: true, failedToken: token, signal: controller.signal })
         } catch (error) {
-          const state = error?.state ?? 'needs-sign-in'
+          const state = error?.state ?? 'temporarily-unavailable'
           const status = state === 'temporarily-unavailable' ? 503 : 401
           return jsonError(res, status, `xai_plan_${state.replace(/-/g, '_')}`, error?.message ?? 'xAI plan session expired. Sign in again.')
         }
@@ -196,12 +209,17 @@ export function createXaiPlanRelay({
         return jsonError(res, 502, 'xai_plan_redirect_refused', 'Upstream xAI redirect refused.')
       }
 
+      if (upstream.ok) {
+        try { onSuccess?.() } catch {}
+      }
+
       const outHeaders = { 'cache-control': 'no-store' }
       const contentType = upstream.headers?.get?.('content-type')
       if (contentType) outHeaders['content-type'] = contentType
       const retryAfter = upstream.headers?.get?.('retry-after')
       if (retryAfter && VALID_RETRY_AFTER.test(retryAfter.trim())) outHeaders['retry-after'] = retryAfter.trim()
       res.writeHead(upstream.status, outHeaders)
+      res.flushHeaders?.()
 
       if (upstream.body) {
         const nodeStream = typeof upstream.body.getReader === 'function'
@@ -216,7 +234,6 @@ export function createXaiPlanRelay({
       if (controller.signal.aborted) return
       jsonError(res, 502, 'xai_plan_upstream_error', 'Could not reach xAI upstream service.')
     } finally {
-      req.off('close', onClose)
       res.off('close', onClose)
       inFlight.delete(controller)
     }
@@ -226,9 +243,13 @@ export function createXaiPlanRelay({
     if (closed) throw new Error('xAI plan relay is closed.')
     if (listening) return listening
     listening = new Promise((resolve, reject) => {
-      server.once('error', reject)
+      const onError = (error) => {
+        listening = null
+        reject(error)
+      }
+      server.once('error', onError)
       server.listen(0, '127.0.0.1', () => {
-        server.off('error', reject)
+        server.off('error', onError)
         const addr = server.address()
         expectedHost = `127.0.0.1:${addr.port}`
         resolve({ baseURL: `http://${expectedHost}/v1`, secret, port: addr.port })
@@ -242,6 +263,7 @@ export function createXaiPlanRelay({
     closed = true
     for (const ctrl of inFlight) ctrl.abort()
     inFlight.clear()
+    try { server.closeAllConnections?.() } catch {}
     await new Promise(resolve => server.close(() => resolve()))
   }
 

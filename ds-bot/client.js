@@ -3170,6 +3170,12 @@ var init_zh = __esm({
       "Jitter must be between 0 and 1": "抖动必须在 0 到 1 之间",
       "Model customizations must be an object": "模型自定义格式不对",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "这个连接请用 ChatGPT 登录和退出来管理，不用 API 密钥。",
+      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "这个连接请用 xAI 套餐登录和退出来管理，不用 API 密钥。",
+      "Use xAI plan sign-in to add this connection.": "请使用 xAI 套餐登录添加此连接。",
+      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "请使用 xAI 套餐退出断开此连接，其模型路由会被保留。",
+      "xAI sign-in code expired. Try again.": "xAI 登录验证码已过期，请重试。",
+      "xAI sign-in timed out. Try again.": "xAI 登录已超时，请重试。",
+      "xAI sign-in was canceled.": "已取消 xAI 登录。",
       "Click a provider to set its API key, endpoint, and models.": "点击服务商，设置它的 API 密钥、接口和模型。",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "点这里添加常用服务商，或自定义 OpenAI、Anthropic、Gemini 接口。",
       "Fix the highlighted fields": "请先改正标红的输入",
@@ -7371,6 +7377,12 @@ var init_ja = __esm({
       "Jitter must be between 0 and 1": "ジッターは 0 から 1 の間にしてください",
       "Model customizations must be an object": "モデルのカスタマイズの形式が正しくありません",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "この接続は API キーではなく、ChatGPT のサインインとサインアウトで管理してください。",
+      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "この接続は API キーではなく、xAI プランのサインインとサインアウトで管理してください。",
+      "Use xAI plan sign-in to add this connection.": "この接続を追加するには xAI プランでサインインしてください。",
+      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "この接続を解除するには xAI プランからサインアウトしてください。モデルルートは保持されます。",
+      "xAI sign-in code expired. Try again.": "xAI サインインコードの有効期限が切れました。もう一度お試しください。",
+      "xAI sign-in timed out. Try again.": "xAI へのサインインがタイムアウトしました。もう一度お試しください。",
+      "xAI sign-in was canceled.": "xAI へのサインインはキャンセルされました。",
       "Click a provider to set its API key, endpoint, and models.": "プロバイダーをクリックして、API キー・エンドポイント・モデルを設定します。",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "ここをクリックして、既知のプロバイダーか、カスタムの OpenAI・Anthropic・Gemini エンドポイントを追加します。",
       "Fix the highlighted fields": "強調表示された項目を直してください",
@@ -11810,6 +11822,12 @@ var init_ko = __esm({
       "Jitter must be between 0 and 1": "지터는 0과 1 사이여야 합니다",
       "Model customizations must be an object": "모델 사용자 지정 형식이 올바르지 않습니다",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "이 연결은 API 키가 아니라 ChatGPT 로그인과 로그아웃으로 관리하세요.",
+      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "이 연결은 API 키가 아니라 xAI 요금제 로그인과 로그아웃으로 관리하세요.",
+      "Use xAI plan sign-in to add this connection.": "이 연결을 추가하려면 xAI 요금제로 로그인하세요.",
+      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "이 연결을 해제하려면 xAI 요금제에서 로그아웃하세요. 모델 경로는 유지됩니다.",
+      "xAI sign-in code expired. Try again.": "xAI 로그인 코드가 만료되었습니다. 다시 시도하세요.",
+      "xAI sign-in timed out. Try again.": "xAI 로그인 시간이 초과되었습니다. 다시 시도하세요.",
+      "xAI sign-in was canceled.": "xAI 로그인이 취소되었습니다.",
       "Click a provider to set its API key, endpoint, and models.": "제공자를 클릭해 API 키, 엔드포인트, 모델을 설정하세요.",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "여기를 클릭해 알려진 제공자나 사용자 지정 OpenAI, Anthropic, Gemini 엔드포인트를 추가하세요.",
       "Fix the highlighted fields": "표시된 항목을 먼저 고치세요",
@@ -16250,6 +16268,12 @@ var init_es = __esm({
       "Jitter must be between 0 and 1": "La variación debe estar entre 0 y 1",
       "Model customizations must be an object": "Las personalizaciones del modelo no tienen el formato correcto",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "Gestiona esta conexión iniciando y cerrando sesión en ChatGPT, no con una clave de API.",
+      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "Gestiona esta conexión iniciando y cerrando sesión con tu plan de xAI, no con una clave de API.",
+      "Use xAI plan sign-in to add this connection.": "Inicia sesión con tu plan de xAI para añadir esta conexión.",
+      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "Cierra sesión en tu plan de xAI para desconectar esta conexión; se conservará su ruta de modelos.",
+      "xAI sign-in code expired. Try again.": "El código de inicio de sesión de xAI ha caducado. Inténtalo de nuevo.",
+      "xAI sign-in timed out. Try again.": "El inicio de sesión de xAI agotó el tiempo de espera. Inténtalo de nuevo.",
+      "xAI sign-in was canceled.": "Se canceló el inicio de sesión en xAI.",
       "Click a provider to set its API key, endpoint, and models.": "Haz clic en un proveedor para configurar su clave de API, su endpoint y sus modelos.",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "Haz clic aquí para añadir un proveedor conocido o un endpoint personalizado de OpenAI, Anthropic o Gemini.",
       "Fix the highlighted fields": "Corrige los campos marcados",
@@ -20646,6 +20670,12 @@ var init_fr = __esm({
       "Jitter must be between 0 and 1": "La gigue doit être comprise entre 0 et 1",
       "Model customizations must be an object": "Les personnalisations du modèle n’ont pas le bon format",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "Gérez cette connexion via la connexion et la déconnexion ChatGPT, pas avec une clé API.",
+      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "Gérez cette connexion via la connexion et la déconnexion du forfait xAI, pas avec une clé API.",
+      "Use xAI plan sign-in to add this connection.": "Utilisez la connexion au forfait xAI pour ajouter cette connexion.",
+      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "Déconnectez-vous du forfait xAI pour fermer cette connexion ; sa route de modèles est conservée.",
+      "xAI sign-in code expired. Try again.": "Le code de connexion xAI a expiré. Réessayez.",
+      "xAI sign-in timed out. Try again.": "La connexion à xAI a expiré. Réessayez.",
+      "xAI sign-in was canceled.": "La connexion à xAI a été annulée.",
       "Click a provider to set its API key, endpoint, and models.": "Cliquez sur un fournisseur pour définir sa clé API, son point de terminaison et ses modèles.",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "Cliquez ici pour ajouter un fournisseur connu ou un point de terminaison OpenAI, Anthropic ou Gemini personnalisé.",
       "Fix the highlighted fields": "Corrigez les champs signalés",
@@ -25085,6 +25115,12 @@ var init_de = __esm({
       "Jitter must be between 0 and 1": "Jitter muss zwischen 0 und 1 liegen",
       "Model customizations must be an object": "Die Modellanpassungen haben nicht das richtige Format",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "Verwalte diese Verbindung über die ChatGPT-Anmeldung und -Abmeldung, nicht über einen API-Schlüssel.",
+      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "Verwalte diese Verbindung über die xAI-Tarif-Anmeldung und -Abmeldung, nicht über einen API-Schlüssel.",
+      "Use xAI plan sign-in to add this connection.": "Melde dich mit deinem xAI-Tarif an, um diese Verbindung hinzuzufügen.",
+      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "Melde dich vom xAI-Tarif ab, um diese Verbindung zu trennen; die Modellroute bleibt erhalten.",
+      "xAI sign-in code expired. Try again.": "Der xAI-Anmeldecode ist abgelaufen. Versuche es erneut.",
+      "xAI sign-in timed out. Try again.": "Zeitüberschreitung bei der xAI-Anmeldung. Versuche es erneut.",
+      "xAI sign-in was canceled.": "Die xAI-Anmeldung wurde abgebrochen.",
       "Click a provider to set its API key, endpoint, and models.": "Klicke auf einen Anbieter, um API-Schlüssel, Endpunkt und Modelle festzulegen.",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "Klicke hier, um einen bekannten Anbieter oder einen eigenen OpenAI-, Anthropic- oder Gemini-Endpunkt hinzuzufügen.",
       "Fix the highlighted fields": "Korrigiere die markierten Felder",
@@ -77219,6 +77255,9 @@ function XaiPlanSettings({ actions, apply: apply2, provider }) {
   const generation = (0, import_react84.useRef)(0);
   const busy = (0, import_react84.useRef)(null);
   const lastState = (0, import_react84.useRef)(null);
+  const applyRef = (0, import_react84.useRef)(apply2);
+  applyRef.current = apply2;
+  const windowRef = (0, import_react84.useRef)(null);
   (0, import_react84.useEffect)(() => {
     live.current = true;
     let disposed = false;
@@ -77233,7 +77272,8 @@ function XaiPlanSettings({ actions, apply: apply2, provider }) {
           setStatus(next);
           setPollError("");
           if (becameConnected) {
-            void Promise.resolve(apply2(actions.providers())).catch(() => {
+            setError("");
+            void Promise.resolve(applyRef.current(actions.providers())).catch(() => {
             });
             void actions.refreshModels?.();
           }
@@ -77249,8 +77289,12 @@ function XaiPlanSettings({ actions, apply: apply2, provider }) {
       live.current = false;
       clearTimeout(timer3);
       generation.current++;
+      busy.current = null;
+      setPending(null);
+      windowRef.current?.close?.();
+      windowRef.current = null;
     };
-  }, [actions, apply2]);
+  }, [actions]);
   const operate = async (kind, body) => {
     if (busy.current !== null && !(kind === "cancel" && busy.current === "sign-in")) return;
     const version2 = ++generation.current;
@@ -77259,8 +77303,18 @@ function XaiPlanSettings({ actions, apply: apply2, provider }) {
     setError("");
     setPollError("");
     setNotice("");
+    if (kind === "cancel") {
+      windowRef.current?.close?.();
+      windowRef.current = null;
+    }
     const win = kind === "sign-in" && typeof window !== "undefined" ? reserveWindow() : null;
-    if (kind === "sign-in") setStatus((current2) => ({ ...current2, state: "signing-in" }));
+    if (win) {
+      windowRef.current?.close?.();
+      windowRef.current = win;
+    }
+    if (kind === "sign-in") {
+      setStatus((current2) => ({ ...current2?.account ? { account: current2.account } : {}, state: "signing-in" }));
+    }
     let refreshCatalog = kind === "sign-out" || kind === "models" || kind === "code";
     try {
       const next = await {
@@ -77272,9 +77326,14 @@ function XaiPlanSettings({ actions, apply: apply2, provider }) {
         retry: () => actions.xaiPlan()
       }[kind]();
       if (win) {
-        const target = next?.pending?.kind === "device" ? next.pending.verificationUriComplete || next.pending.verificationUri : next?.pending?.kind === "browser" ? next.pending.url : "";
-        if (target) win.go(target);
-        else win.close();
+        if (windowRef.current === win) windowRef.current = null;
+        if (!live.current || version2 !== generation.current) {
+          win.close();
+        } else {
+          const target = next?.pending?.kind === "device" ? next.pending.verificationUriComplete || next.pending.verificationUri : next?.pending?.kind === "browser" ? next.pending.url : "";
+          if (target) win.go(target);
+          else win.close();
+        }
       }
       if (live.current && version2 === generation.current) {
         if (kind !== "models") {
@@ -77288,7 +77347,10 @@ function XaiPlanSettings({ actions, apply: apply2, provider }) {
         }
       }
     } catch (failure) {
-      win?.close();
+      if (win) {
+        if (windowRef.current === win) windowRef.current = null;
+        win.close();
+      }
       if (live.current && version2 === generation.current) setError(hostText(failure?.message ?? String(failure)));
     } finally {
       try {
@@ -77302,7 +77364,7 @@ function XaiPlanSettings({ actions, apply: apply2, provider }) {
       }
       try {
         if (refreshCatalog) {
-          await apply2(actions.providers());
+          await applyRef.current(actions.providers());
           void actions.refreshModels?.();
         }
       } catch (failure) {
@@ -77333,6 +77395,13 @@ function XaiPlanControls({ status, pending = null, error = "", notice = "", mode
   const account = status?.account;
   const flow = status?.pending;
   const working = pending !== null;
+  const isBrowserSigningIn = state === "signing-in" && flow?.kind === "browser";
+  (0, import_react84.useEffect)(() => {
+    if (!isBrowserSigningIn) {
+      setPasting(false);
+      setPasteInput("");
+    }
+  }, [isBrowserSigningIn]);
   const copyUserCode = (code) => {
     if (!code) return;
     void navigator?.clipboard?.writeText?.(code).then(() => setCopiedCode(code), () => {
@@ -77392,7 +77461,7 @@ function XaiPlanControls({ status, pending = null, error = "", notice = "", mode
         (0, import_react84.createElement)("span", { className: "bt-connector-copied-text" }, (0, import_react84.createElement)(CheckIcon), t("Copied to clipboard"))
       ) : null
     ) : null,
-    state === "signing-in" && flow?.kind === "browser" ? pasting ? (0, import_react84.createElement)(
+    isBrowserSigningIn ? pasting ? (0, import_react84.createElement)(
       "div",
       { className: "bt-connector-form-row" },
       (0, import_react84.createElement)("input", {

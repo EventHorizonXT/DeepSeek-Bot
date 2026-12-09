@@ -6,11 +6,11 @@ Let users sign in with their xAI subscription (SuperGrok / X Premium+) via OAuth
 ## Architecture
 - **Host OAuth & lifecycle (`ds-bot/src/host/xai-plan.js`)**:
   - Talks to xAI's public OAuth 2.0 issuer (`https://auth.x.ai`) using the published client ID (`b1a00492-073a-47ea-816f-4c329264a828`) and scopes (`openid profile email offline_access grok-cli:access api:access`).
-  - Supports **RFC 8628 Device Code flow** by default (works across Desktop, Web, and remote hosts) plus **PKCE browser loopback** (`http://127.0.0.1:56121/callback`, falling back to device flow on `EADDRINUSE`, with manual callback-URL/code paste fallback).
-  - Stores OAuth access and refresh tokens exclusively in DS Bot's encrypted secret store with `scope: []` (never exposed to Bots, renderer, or DSH settings); persists only non-sensitive metadata (`account`, `expiresAt`, `established`, `issuer`) atomically in `xai-plan.json` (`0o600`, fsynced before rename).
-  - Single-flight token refresh with monotonic `sessionGen` fencing so sign-out/cancel/re-sign-in cannot be overwritten by an in-flight refresh.
-  - Revokes refresh tokens against `/oauth2/revoke` on sign-out while retaining the `xai-plan` model route (mirroring `openai-chatgpt`) so Bots keep their model selections across sign-out/sign-in.
-  - Registers channel endpoints via `registerChannelRoutes('xai-plan', xaiPlanRoutes(rt))` (`xai-plan`, `xai-plan-sign-in`, `xai-plan-code`, `xai-plan-cancel`, `xai-plan-sign-out`, `xai-plan-models`).
+  - Supports **RFC 8628 Device Code flow** by default (works across Desktop and Web on the computer) plus **PKCE browser loopback** (`http://127.0.0.1:56121/callback`, falling back to device flow on `EADDRINUSE`, with manual callback-URL/code paste fallback).
+  - Stores OAuth access and refresh tokens exclusively in DS Bot's encrypted secret store with `scope: []` (never exposed to Bots, renderer, or DSH settings); persists only non-sensitive metadata (`account`, `expiresAt`, `established`, `issuer`, `needsSignIn`) atomically in `xai-plan.json` (`0o600`, fsynced before rename, registered in `storage-manifest.js`).
+  - Serializes all credential writes/deletes through a single-channel `authQueue` with single-flight token refresh and monotonic `sessionGen` fencing so sign-out/cancel/re-sign-in cannot be overwritten by an in-flight refresh, and read-only windows never mutate shared DSH routes or rotate refresh tokens.
+  - Revokes refresh and access tokens against `/oauth2/revoke` on sign-out while retaining the `xai-plan` model route (mirroring `openai-chatgpt`) so Bots keep their model selections across sign-out/sign-in.
+  - Registers channel endpoints via `registerChannelRoutes('xai-plan', xaiPlanRoutes(rt))` (`xai-plan`, `xai-plan-cancel`, `xai-plan-sign-out`, `xai-plan-models` are team endpoints; `xai-plan-sign-in` and `xai-plan-code` are computer-only, matching ChatGPT).
 - **Loopback HTTP relay (`ds-bot/src/host/xai-plan-relay.js`)**:
   - Binds `127.0.0.1:0` with a 32-byte per-launch random bearer secret stored under `XAI_PLAN_API_KEY` in DSH's credential store; validates `Host` and `Authorization` in constant time (`timingSafeEqual`).
   - Pins upstream requests strictly to `https://api.x.ai/v1` (rejecting off-origin URLs, backslashes, userinfo, and HTTP 3xx redirects with `502`).

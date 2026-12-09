@@ -1,9 +1,9 @@
 // xAI subscription (SuperGrok / X Premium+) OAuth 2.0 provider for DS Bot.
-// Supports RFC 8628 Device Code flow (default; works across Desktop, Web, and
-// remote hosts) and PKCE browser loopback flow against `https://auth.x.ai`.
-// Real access/refresh tokens live encrypted in DS Bot's secret vault (`scope: []`),
-// while DSH's `llm-pi-ai` `xai-plan` route connects only to the per-launch
-// loopback relay (`xai-plan-relay.js`) using a random relay secret.
+// Supports RFC 8628 Device Code flow (default) and PKCE browser loopback flow
+// against `https://auth.x.ai`. Real access/refresh tokens live encrypted in DS
+// Bot's secret vault (`scope: []`), while DSH's `llm-pi-ai` `xai-plan` route
+// connects only to the per-launch loopback relay (`xai-plan-relay.js`) using a
+// random relay secret.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -36,7 +36,21 @@ const DEVICE_SAFETY_MARGIN_MS = 3_000
 const DEVICE_DEFAULT_EXPIRES_MS = 5 * 60_000
 const USER_AGENT = 'ds-bot-xai-plan/1.0'
 
+const CALLBACK_SECURITY_HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  'cache-control': 'no-store',
+  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+  'referrer-policy': 'no-referrer',
+  connection: 'close',
+}
+
 const invalid = message => Object.assign(new Error(message), { code: 'bot/invalid' })
+
+function nonEmpty(value) {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed === '' ? undefined : trimmed
+}
 
 function constantEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false
@@ -86,6 +100,9 @@ export function resolveTokenExpiry(tokens, now = Date.now()) {
   return now + 3600_000
 }
 
+// Per xAI docs, `grok-4`, `grok-4-0709`, `grok-4-fast*`, and `grok-4-1-fast*`
+// reject `reasoning_effort` with HTTP 400; only models explicitly supporting
+// effort levels advertise reasoningEfforts.
 export function fallbackXaiReasoningEfforts(rawId) {
   const id = typeof rawId === 'string' ? rawId.trim().toLowerCase() : ''
   if (id === '' || id.includes('non-reasoning') || id.includes('imagine') || id.includes('tts') || id.includes('embed')) {
@@ -93,10 +110,10 @@ export function fallbackXaiReasoningEfforts(rawId) {
   }
   if (id.startsWith('grok-4.20-multi-agent')) return { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' }
   if (id.startsWith('grok-4.20')) return undefined
-  if (/^grok-(?:4\.[5-9]|[5-9])/.test(id) || id.startsWith('grok-build')) {
+  if (/^grok-(?:4\.[5-9]|[5-9])(?:$|-|\.)/.test(id) || id.startsWith('grok-build')) {
     return { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' }
   }
-  if (/^grok-(?:4\.3|4|3-mini)/.test(id)) {
+  if (/^grok-(?:4\.3|3-mini)(?:$|-)/.test(id)) {
     return { low: 'low', medium: 'medium', high: 'high' }
   }
   return undefined
@@ -167,25 +184,59 @@ function positiveSecondsMs(value, fallbackMs) {
 }
 
 function isTerminalRefreshFailure(status, body) {
-  if (status === 400 || status === 401) return true
   const code = String(body?.error ?? '').toLowerCase()
-  return code === 'invalid_grant' || code === 'invalid_token' || code === 'access_denied'
+  if (code === 'invalid_grant' || code === 'invalid_token' || code === 'access_denied') return true
+  return status === 401
+}
+
+function extractErrorMessage(detail) {
+  if (typeof detail?.error === 'string' && detail.error.trim() !== '') return detail.error.trim()
+  if (typeof detail?.error?.message === 'string' && detail.error.message.trim() !== '') return detail.error.message.trim()
+  if (typeof detail?.message === 'string' && detail.message.trim() !== '') return detail.message.trim()
+  return ''
+}
+
+function resolvePinnedEndpoint(rawCandidate, defaultUrl, defaultOrigin, allowCustomOrigin, warn, label) {
+  const candidate = (rawCandidate ?? defaultUrl).replace(/\/+$/, '')
+  let allowedOrigin = defaultOrigin
+  if (allowCustomOrigin) {
+    try {
+      allowedOrigin = new URL(candidate).origin
+    } catch {
+      warn?.('ds-bot: xai-plan ignoring invalid %s override; using default %s', label, defaultUrl)
+      return { url: defaultUrl.replace(/\/+$/, ''), allowedOrigin: defaultOrigin }
+    }
+  }
+  if (!isPinnedXaiUrl(candidate, allowedOrigin)) {
+    warn?.('ds-bot: xai-plan ignoring unpinned %s override; using default %s', label, defaultUrl)
+    return { url: defaultUrl.replace(/\/+$/, ''), allowedOrigin: defaultOrigin }
+  }
+  return { url: candidate, allowedOrigin }
 }
 
 export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
   const cfg = rt.config?.xaiPlan ?? {}
   const metaPath = join(rt.home, META_FILE)
-  const issuerBase = String(cfg.issuer ?? env.DS_BOT_XAI_OAUTH_ISSUER ?? DEFAULT_XAI_OAUTH_ISSUER).trim().replace(/\/+$/, '')
-  const apiBase = String(cfg.apiBase ?? env.DS_BOT_XAI_API_BASE_URL ?? DEFAULT_XAI_API_BASE).trim().replace(/\/+$/, '')
-  const allowedIssuerOrigin = cfg.allowCustomOrigin ? new URL(issuerBase).origin : DEFAULT_XAI_OAUTH_ISSUER
-  const allowedApiOrigin = cfg.allowCustomOrigin ? new URL(apiBase).origin : 'https://api.x.ai'
-  if (!isPinnedXaiUrl(issuerBase, allowedIssuerOrigin)) {
-    throw new Error('xAI OAuth issuer URL must stay on the pinned xAI origin.')
-  }
-  if (!isPinnedXaiUrl(apiBase, allowedApiOrigin)) {
-    throw new Error('xAI API base URL must stay on the pinned xAI origin.')
-  }
-  const clientId = String(cfg.clientId ?? env.DS_BOT_XAI_OAUTH_CLIENT_ID ?? DEFAULT_XAI_OAUTH_CLIENT_ID).trim()
+  const issuerResolved = resolvePinnedEndpoint(
+    nonEmpty(cfg.issuer) ?? nonEmpty(env.DS_BOT_XAI_OAUTH_ISSUER),
+    DEFAULT_XAI_OAUTH_ISSUER,
+    DEFAULT_XAI_OAUTH_ISSUER,
+    cfg.allowCustomOrigin === true,
+    rt.warn,
+    'issuer',
+  )
+  const apiResolved = resolvePinnedEndpoint(
+    nonEmpty(cfg.apiBase) ?? nonEmpty(env.DS_BOT_XAI_API_BASE_URL),
+    DEFAULT_XAI_API_BASE,
+    'https://api.x.ai',
+    cfg.allowCustomOrigin === true,
+    rt.warn,
+    'apiBase',
+  )
+  const issuerBase = issuerResolved.url
+  const apiBase = apiResolved.url
+  const allowedApiOrigin = apiResolved.allowedOrigin
+  const clientId = nonEmpty(cfg.clientId) ?? nonEmpty(env.DS_BOT_XAI_OAUTH_CLIENT_ID) ?? DEFAULT_XAI_OAUTH_CLIENT_ID
   const redirectPort = Number.isInteger(cfg.redirectPort) ? cfg.redirectPort : XAI_OAUTH_REDIRECT_PORT
 
   const send = (url, init = {}) => (fetchFn ?? cfg.fetch ?? fetch)(url, {
@@ -203,26 +254,45 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
   let meta
   let pending = null
   let sessionGen = 0
+  let signingOutCount = 0
   let refreshInFlight = null
+  let authQueue = Promise.resolve()
   let syncQueue = Promise.resolve()
   let relay = null
   let relayInfo = null
+  const closingServers = new Set()
   let sessionExpired = false
   let temporaryError = null
   let disposed = false
 
-  const readMeta = () => {
-    if (meta !== undefined) return meta
+  const isReadOnly = () => rt.readOnly?.() !== undefined
+  const readOnlyError = () => Object.assign(new Error(rt.readOnly()), { code: 'bot/read-only' })
+
+  const serializeAuth = (task) => {
+    const next = authQueue.catch(() => {}).then(task)
+    authQueue = next.catch(() => {})
+    return next
+  }
+
+  const readMetaFromDisk = () => {
     try {
       const parsed = JSON.parse(readFileSync(metaPath, 'utf8'))
-      meta = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
     } catch {
-      meta = {}
+      return {}
     }
+  }
+
+  const readMeta = () => {
+    if (isReadOnly()) return readMetaFromDisk()
+    if (meta !== undefined) return meta
+    meta = readMetaFromDisk()
     return meta
   }
 
   const writeMeta = () => {
+    if (isReadOnly()) throw readOnlyError()
+    rt.assertTeamWriteLease?.(META_FILE)
     mkdirSync(rt.home, { recursive: true })
     const temp = `${metaPath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
     try {
@@ -243,19 +313,22 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
 
   const writeSecret = async (name, value, purpose) => {
     await rt.loadSecrets?.()
-    const exists = rt.secretValue?.(name) !== undefined
     await rt.secretEndpoint('secret-set', {
       name,
       value,
       purpose,
-      ...(exists ? {} : { scope: [] }),
+      scope: [],
     })
   }
 
   const deleteSecret = async (name) => {
     await rt.loadSecrets?.()
     if (rt.secretValue?.(name) !== undefined) {
-      await rt.secretEndpoint('secret-delete', { name }).catch(() => {})
+      try {
+        await rt.secretEndpoint('secret-delete', { name })
+      } catch (error) {
+        if (!/No such key/i.test(String(error?.message ?? ''))) throw error
+      }
     }
   }
 
@@ -265,61 +338,116 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     'user-agent': USER_AGENT,
   })
 
-  const closePending = () => {
-    if (!pending) return
+  const closeServer = (server, force = false) => {
+    if (!server) return Promise.resolve()
+    const p = new Promise((resolve) => {
+      try {
+        if (force) server.closeAllConnections?.()
+        else server.closeIdleConnections?.()
+      } catch {}
+      try {
+        server.close(() => resolve())
+      } catch {
+        resolve()
+      }
+    })
+    closingServers.add(p)
+    p.finally(() => closingServers.delete(p))
+    return p
+  }
+
+  const closePending = ({ force = false, only = null, waitForServer = true } = {}) => {
+    if (!pending) return Promise.resolve()
+    if (only !== null && pending !== only) return Promise.resolve()
     const current = pending
     pending = null
     clearTimeout(current.timer)
     current.controller?.abort()
-    try { current.server?.closeIdleConnections?.() } catch {}
-    try { current.server?.close?.() } catch {}
+    const closing = closeServer(current.server, force)
+    return waitForServer ? closing : Promise.resolve()
   }
 
   async function ensureRelay() {
+    if (disposed) throw new Error('xAI plan is closed.')
     if (relayInfo) return relayInfo
-    relay ??= createXaiPlanRelay({
-      getAccessToken: ({ forceRefresh, signal }) => resolveAccessToken({ forceRefresh, signal }),
+    const instance = relay ?? createXaiPlanRelay({
+      getAccessToken: ({ forceRefresh, failedToken, signal }) => resolveAccessToken({ forceRefresh, failedToken, signal }),
+      onSuccess: () => { if (!disposed) temporaryError = null },
       upstreamBase: apiBase,
       allowedOrigin: allowedApiOrigin,
       fetchFn: fetchFn ?? cfg.fetch ?? fetch,
       userAgent: USER_AGENT,
     })
-    relayInfo = await relay.listen()
+    relay = instance
+    const info = await instance.listen()
+    if (disposed || relay !== instance) {
+      await instance.close().catch(() => {})
+      throw new Error('xAI plan is closed.')
+    }
+    relayInfo = info
     return relayInfo
   }
 
-  async function persistTokens(tokens, expectedGen) {
-    if (disposed || expectedGen !== sessionGen) return false
-    const access = typeof tokens?.access_token === 'string' ? tokens.access_token.trim() : ''
-    const refresh = typeof tokens?.refresh_token === 'string' ? tokens.refresh_token.trim() : ''
-    if (access === '') throw new Error('xAI token response is missing access_token.')
-    const expiresAt = resolveTokenExpiry(tokens)
-    const account = extractAccountFromTokens(tokens) ?? readMeta().account
-    await writeSecret(ACCESS_SECRET, access, 'xAI subscription session')
-    if (refresh !== '') {
-      await writeSecret(REFRESH_SECRET, refresh, 'xAI subscription refresh token')
-    }
-    if (disposed || expectedGen !== sessionGen) return false
-    meta = {
-      ...readMeta(),
-      ...(account ? { account } : {}),
-      expiresAt,
-      established: true,
-      issuer: issuerBase,
-    }
-    writeMeta()
-    sessionExpired = false
-    temporaryError = null
-    return true
+  async function persistTokens(tokens, expectedGen, { isRefresh = false } = {}) {
+    return serializeAuth(async () => {
+      if (disposed || isReadOnly() || expectedGen !== sessionGen) return false
+      const access = typeof tokens?.access_token === 'string' ? tokens.access_token.trim() : ''
+      const refresh = typeof tokens?.refresh_token === 'string' ? tokens.refresh_token.trim() : ''
+      if (access === '') throw new Error('xAI token response is missing access_token.')
+      const expiresAt = resolveTokenExpiry(tokens)
+      const prev = readMeta()
+      const extracted = extractAccountFromTokens(tokens)
+      const account = isRefresh ? (extracted ?? prev.account) : extracted
+      await writeSecret(ACCESS_SECRET, access, 'xAI subscription session')
+      if (refresh !== '') {
+        await writeSecret(REFRESH_SECRET, refresh, 'xAI subscription refresh token')
+      } else if (!isRefresh) {
+        await deleteSecret(REFRESH_SECRET)
+      }
+      if (disposed || expectedGen !== sessionGen) {
+        await deleteSecret(ACCESS_SECRET).catch(() => {})
+        await deleteSecret(REFRESH_SECRET).catch(() => {})
+        return false
+      }
+      const nextMeta = {
+        ...prev,
+        expiresAt,
+        established: true,
+        issuer: issuerBase,
+      }
+      delete nextMeta.needsSignIn
+      if (account) nextMeta.account = account
+      else if (!isRefresh) delete nextMeta.account
+      meta = nextMeta
+      writeMeta()
+      sessionExpired = false
+      temporaryError = null
+      return true
+    })
+  }
+
+  async function markSessionExpired(expectedGen) {
+    return serializeAuth(async () => {
+      if (disposed || isReadOnly() || expectedGen !== sessionGen) return
+      sessionExpired = true
+      temporaryError = null
+      await deleteSecret(ACCESS_SECRET).catch(() => {})
+      await deleteSecret(REFRESH_SECRET).catch(() => {})
+      meta = { ...readMeta(), needsSignIn: true }
+      try { writeMeta() } catch {}
+    })
   }
 
   async function refreshTokensNow() {
+    if (isReadOnly()) {
+      throw Object.assign(new Error('This window is read-only and cannot refresh the xAI session.'), { state: 'temporarily-unavailable' })
+    }
     if (refreshInFlight) return refreshInFlight
     const gen = sessionGen
     const job = (async () => {
       const refresh = await readSecret(REFRESH_SECRET)
       if (!refresh) {
-        sessionExpired = true
+        await markSessionExpired(gen)
         throw Object.assign(new Error('xAI plan session expired. Sign in again.'), { state: 'needs-sign-in' })
       }
       let response
@@ -334,29 +462,40 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
           }).toString(),
         })
       } catch {
-        temporaryError = 'Could not reach xAI to refresh your session. Retry without signing out.'
-        throw Object.assign(new Error(temporaryError), { state: 'temporarily-unavailable' })
+        const msg = 'Could not reach xAI to refresh your session. Retry without signing out.'
+        if (!disposed && gen === sessionGen) temporaryError = msg
+        throw Object.assign(new Error(msg), { state: 'temporarily-unavailable' })
       }
       if (!response.ok) {
         const body = await response.json().catch(() => ({}))
         if (isTerminalRefreshFailure(response.status, body)) {
-          if (gen === sessionGen) {
-            sessionExpired = true
-            temporaryError = null
-            await deleteSecret(ACCESS_SECRET)
-            await deleteSecret(REFRESH_SECRET)
-          }
+          await markSessionExpired(gen)
           throw Object.assign(new Error('Your xAI plan session expired or was revoked. Sign in again.'), { state: 'needs-sign-in' })
         }
-        temporaryError = `xAI session refresh failed (${response.status}). Retry without signing out.`
-        throw Object.assign(new Error(temporaryError), { state: 'temporarily-unavailable' })
+        const msg = `xAI session refresh failed (${response.status}). Retry without signing out.`
+        if (!disposed && gen === sessionGen) temporaryError = msg
+        throw Object.assign(new Error(msg), { state: 'temporarily-unavailable' })
       }
-      const tokens = await response.json()
-      const saved = await persistTokens(tokens, gen)
+      let tokens
+      try {
+        tokens = await response.json()
+      } catch {
+        const msg = 'xAI returned an invalid refresh response. Retry without signing out.'
+        if (!disposed && gen === sessionGen) temporaryError = msg
+        throw Object.assign(new Error(msg), { state: 'temporarily-unavailable' })
+      }
+      let saved
+      try {
+        saved = await persistTokens(tokens, gen, { isRefresh: true })
+      } catch (error) {
+        const msg = error?.message ?? 'Could not save refreshed xAI session.'
+        if (!disposed && gen === sessionGen) temporaryError = msg
+        throw Object.assign(new Error(msg), { state: 'temporarily-unavailable' })
+      }
       if (!saved) {
         throw Object.assign(new Error('xAI plan session changed during refresh.'), { state: 'signed-out' })
       }
-      return tokens.access_token
+      return tokens.access_token.trim()
     })().finally(() => {
       if (refreshInFlight === job) refreshInFlight = null
     })
@@ -364,8 +503,12 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     return job
   }
 
-  async function resolveAccessToken({ forceRefresh = false } = {}) {
-    if (sessionExpired) {
+  async function resolveAccessToken({ forceRefresh = false, failedToken } = {}) {
+    if (signingOutCount > 0) {
+      throw Object.assign(new Error('Sign in with xAI to use your subscription models.'), { state: 'signed-out' })
+    }
+    const info = readMeta()
+    if (sessionExpired || info.needsSignIn === true) {
       throw Object.assign(new Error('Your xAI plan session expired or was revoked. Sign in again.'), { state: 'needs-sign-in' })
     }
     const access = await readSecret(ACCESS_SECRET)
@@ -373,68 +516,84 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     if (!access && !refresh) {
       throw Object.assign(new Error('Sign in with xAI to use your subscription models.'), { state: 'signed-out' })
     }
-    const expiresAt = Number(readMeta().expiresAt ?? 0)
+    const expiresAt = Number(info.expiresAt ?? 0)
     const expiring = !access || (expiresAt > 0 && expiresAt - Date.now() <= REFRESH_SKEW_MS)
+    if (forceRefresh && failedToken && access && access !== failedToken && !expiring) {
+      return access
+    }
     if (!forceRefresh && !expiring) return access
+    if (isReadOnly()) {
+      if (!forceRefresh && access) return access
+      throw Object.assign(new Error('This window is read-only and cannot refresh the xAI session.'), { state: 'temporarily-unavailable' })
+    }
     if (!refresh) {
       if (!forceRefresh && access) return access
-      sessionExpired = true
+      await markSessionExpired(sessionGen)
       throw Object.assign(new Error('Your xAI plan session expired. Sign in again.'), { state: 'needs-sign-in' })
     }
     return refreshTokensNow()
   }
 
   async function fetchUpstreamModels() {
+    const gen = sessionGen
     const token = await resolveAccessToken({ forceRefresh: false })
-    let response
-    try {
-      response = await send(`${apiBase}/models`, {
-        method: 'GET',
-        headers: {
-          authorization: `Bearer ${token}`,
-          accept: 'application/json',
-          'user-agent': USER_AGENT,
-        },
-      })
-    } catch {
-      temporaryError = 'Could not reach xAI to load models. Retry without signing out.'
-      throw Object.assign(new Error(temporaryError), { state: 'temporarily-unavailable' })
+    const requestModels = async (bearer) => {
+      try {
+        return await send(`${apiBase}/models`, {
+          method: 'GET',
+          headers: {
+            authorization: `Bearer ${bearer}`,
+            accept: 'application/json',
+            'user-agent': USER_AGENT,
+          },
+        })
+      } catch {
+        const msg = 'Could not reach xAI to load models. Retry without signing out.'
+        if (!disposed && gen === sessionGen) temporaryError = msg
+        throw Object.assign(new Error(msg), { state: 'temporarily-unavailable' })
+      }
     }
+
+    let response = await requestModels(token)
     if (response.status === 401) {
-      const refreshed = await resolveAccessToken({ forceRefresh: true })
-      response = await send(`${apiBase}/models`, {
-        method: 'GET',
-        headers: {
-          authorization: `Bearer ${refreshed}`,
-          accept: 'application/json',
-          'user-agent': USER_AGENT,
-        },
-      })
+      const refreshed = await resolveAccessToken({ forceRefresh: true, failedToken: token })
+      response = await requestModels(refreshed)
     }
     if (response.status === 403) {
       const detail = await response.json().catch(() => ({}))
-      const msg = String(detail?.error ?? detail?.message ?? '').trim()
-      temporaryError = msg || 'xAI rejected OAuth model access (HTTP 403). Your SuperGrok subscription tier may not include OAuth API access.'
-      throw Object.assign(new Error(temporaryError), { code: 'bot/refused', state: 'temporarily-unavailable' })
+      const msg = extractErrorMessage(detail) || 'xAI rejected OAuth model access (HTTP 403). Your SuperGrok subscription tier may not include OAuth API access.'
+      if (!disposed && gen === sessionGen) temporaryError = msg
+      throw Object.assign(new Error(msg), { code: 'bot/refused', state: 'temporarily-unavailable' })
     }
     if (!response.ok) {
-      temporaryError = `xAI could not list models (${response.status}). Retry without signing out.`
-      throw Object.assign(new Error(temporaryError), { state: 'temporarily-unavailable' })
+      const msg = `xAI could not list models (${response.status}). Retry without signing out.`
+      if (!disposed && gen === sessionGen) temporaryError = msg
+      throw Object.assign(new Error(msg), { state: 'temporarily-unavailable' })
     }
-    temporaryError = null
-    return normalizeXaiModels(await response.json())
+    let payload
+    try {
+      payload = await response.json()
+    } catch {
+      const msg = 'xAI returned an invalid models response. Retry without signing out.'
+      if (!disposed && gen === sessionGen) temporaryError = msg
+      throw Object.assign(new Error(msg), { state: 'temporarily-unavailable' })
+    }
+    if (!disposed && gen === sessionGen) temporaryError = null
+    return normalizeXaiModels(payload)
   }
 
   const llmSection = settings => settings.describe({ redactSecrets: true }).find(item => item.ns === 'llm-pi-ai')
 
   function synchronize(refreshModels = false) {
     const work = async () => {
+      if (disposed || isReadOnly()) return []
       const settings = serviceOf(rt.ctx, 'settings')
       const credentials = serviceOf(rt.ctx, 'credentials')
       if (!settings || !credentials) return []
       const current = llmSection(settings)
       const previous = current?.value?.providers?.[XAI_PLAN_PROVIDER]
       const currentStatus = await status()
+      if (disposed || isReadOnly()) return []
 
       if (currentStatus.state === 'signed-out' && !readMeta().established) {
         if (current?.user?.providers?.[XAI_PLAN_PROVIDER]) {
@@ -447,10 +606,12 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       if (!previous && currentStatus.state !== 'connected' && !refreshModels) return []
 
       const route = await ensureRelay()
+      if (disposed || isReadOnly()) return []
       await credentials.set(XAI_PLAN_KEY_REF, route.secret)
 
       let models = Array.isArray(previous?.models) ? previous.models : []
       const writeProfile = async (list) => {
+        if (disposed || isReadOnly()) return
         const stored = llmSection(settings)?.user?.providers?.[XAI_PLAN_PROVIDER]
         const { displayName: _n, api: _a, baseURL: _u, apiKeyEnv: _k, models: _m, compat: _c, ...kept } = stored && typeof stored === 'object' ? stored : {}
         const profile = {
@@ -468,13 +629,12 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
 
       if (previous && models.length > 0) await writeProfile(models)
       if (refreshModels || currentStatus.state === 'connected') {
-        const fetched = await fetchUpstreamModels()
-        if (fetched.length > 0) models = fetched
+        models = await fetchUpstreamModels()
       }
       if (!previous && models.length > 0) {
         await writeProfile(models.map(({ id, name }) => ({ id, ...(typeof name === 'string' && name.trim() !== '' ? { name: name.trim() } : {}) })))
       }
-      if (models.length > 0 && typeof rt.saveProviderModels === 'function') {
+      if (models.length > 0 && typeof rt.saveProviderModels === 'function' && !disposed && !isReadOnly()) {
         await rt.saveProviderModels({ provider: XAI_PLAN_PROVIDER, models })
       }
       return models
@@ -498,7 +658,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     const access = await readSecret(ACCESS_SECRET)
     const refresh = await readSecret(REFRESH_SECRET)
     const hasTokens = Boolean(access || refresh)
-    if (sessionExpired) {
+    if (sessionExpired || info.needsSignIn === true) {
       return {
         state: 'needs-sign-in',
         ...(account ? { account } : {}),
@@ -527,7 +687,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
   }
 
   async function startDeviceSignIn() {
-    closePending()
+    await closePending({ force: true })
     sessionGen += 1
     const gen = sessionGen
     temporaryError = null
@@ -540,11 +700,17 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
         referrer: 'ds-bot',
       }).toString(),
     })
+    if (disposed || gen !== sessionGen) {
+      throw invalid('xAI sign-in was canceled.')
+    }
     if (!response.ok) {
       const detail = await response.text().catch(() => '')
       throw new Error(`xAI device authorization failed (${response.status})${detail ? `: ${detail.slice(0, 160)}` : ''}`)
     }
     const device = await response.json()
+    if (disposed || gen !== sessionGen) {
+      throw invalid('xAI sign-in was canceled.')
+    }
     if (!device?.device_code || !device?.user_code || !device?.verification_uri) {
       throw new Error('xAI device authorization response was incomplete.')
     }
@@ -560,16 +726,25 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
         : String(device.verification_uri),
       expiresAt,
     }
-    const timer = setTimeout(() => {
-      if (pending === entry) closePending()
-    }, expiresInMs + 5_000)
-    timer.unref?.()
     const entry = {
       kind: 'device',
       gen,
       controller,
       publicView,
-      timer,
+      timer: null,
+    }
+    entry.timer = setTimeout(() => {
+      if (pending === entry) {
+        if (!disposed && gen === sessionGen) temporaryError = 'xAI sign-in code expired. Try again.'
+        void closePending({ force: true, only: entry })
+      }
+    }, expiresInMs + 5_000)
+    entry.timer.unref?.()
+    await closePending({ force: true })
+    if (disposed || gen !== sessionGen) {
+      clearTimeout(entry.timer)
+      controller.abort()
+      throw invalid('xAI sign-in was canceled.')
     }
     pending = entry
 
@@ -600,16 +775,23 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
         if (disposed || pending !== entry) return
         if (pollRes.ok) {
           const tokens = await pollRes.json().catch(() => null)
-          if (tokens?.access_token) {
-            closePending()
-            try {
-              const saved = await persistTokens(tokens, gen)
-              if (saved) await synchronize(true).catch(() => {})
-            } catch (error) {
-              temporaryError = error?.message ?? 'Could not save xAI session.'
-            }
+          if (!tokens?.access_token) {
+            if (!disposed && gen === sessionGen) temporaryError = 'xAI token response was incomplete.'
+            await closePending({ force: true, only: entry })
+            return
+          }
+          try {
+            const saved = await persistTokens(tokens, gen, { isRefresh: false })
+            await closePending({ force: true, only: entry })
+            if (saved) await synchronize(true).catch(() => {})
+          } catch (error) {
+            await closePending({ force: true, only: entry })
+            if (!disposed && gen === sessionGen) temporaryError = error?.message ?? 'Could not save xAI session.'
           }
           return
+        }
+        if (pollRes.status >= 500) {
+          continue
         }
         const errBody = await pollRes.json().catch(() => ({}))
         const code = String(errBody?.error ?? '')
@@ -618,51 +800,69 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
           intervalMs += DEVICE_SLOW_DOWN_INCREMENT_MS
           continue
         }
-        closePending()
-        if (code === 'access_denied' || code === 'authorization_denied') {
-          temporaryError = 'xAI sign-in was canceled.'
-        } else if (code === 'expired_token') {
-          temporaryError = 'xAI sign-in code expired. Try again.'
-        } else {
-          temporaryError = `xAI sign-in failed (${pollRes.status}).`
+        await closePending({ force: true, only: entry })
+        if (!disposed && gen === sessionGen) {
+          if (code === 'access_denied' || code === 'authorization_denied') {
+            temporaryError = 'xAI sign-in was canceled.'
+          } else if (code === 'expired_token') {
+            temporaryError = 'xAI sign-in code expired. Try again.'
+          } else {
+            temporaryError = `xAI sign-in failed (${pollRes.status}).`
+          }
         }
         return
       }
-      if (pending === entry) closePending()
+      if (pending === entry) {
+        if (!disposed && gen === sessionGen) temporaryError = 'xAI sign-in code expired. Try again.'
+        await closePending({ force: true, only: entry })
+      }
     })()
 
     return status()
   }
 
-  async function completeBrowserCode(entry, { code, state }) {
+  async function completeBrowserCode(entry, { code, state, fromCallback = false }) {
     if (!entry || pending !== entry) throw invalid('No browser sign-in is in progress.')
     if (!constantEqual(String(state ?? ''), entry.expectedState)) {
       throw invalid('Sign-in state mismatch. Start xAI sign-in again.')
     }
-    const response = await send(`${issuerBase}/oauth2/token`, {
-      method: 'POST',
-      headers: formHeaders(),
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        code: String(code),
-        redirect_uri: entry.redirectUri,
-        client_id: clientId,
-        code_verifier: entry.verifier,
-      }).toString(),
-    })
-    if (!response.ok) {
-      const detail = await response.text().catch(() => '')
-      throw new Error(`xAI token exchange failed (${response.status})${detail ? `: ${detail.slice(0, 160)}` : ''}`)
+    if (entry.exchanging) {
+      throw Object.assign(invalid('xAI sign-in is already completing.'), { alreadyExchanging: true })
     }
-    const tokens = await response.json()
-    closePending()
-    const saved = await persistTokens(tokens, entry.gen)
-    if (saved) await synchronize(true).catch(() => {})
-    return status()
+    entry.exchanging = true
+    try {
+      const response = await send(`${issuerBase}/oauth2/token`, {
+        method: 'POST',
+        headers: formHeaders(),
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: String(code),
+          redirect_uri: entry.redirectUri,
+          client_id: clientId,
+          code_verifier: entry.verifier,
+        }).toString(),
+      })
+      if (!response.ok) {
+        const detail = await response.text().catch(() => '')
+        throw new Error(`xAI token exchange failed (${response.status})${detail ? `: ${detail.slice(0, 160)}` : ''}`)
+      }
+      const tokens = await response.json()
+      const saved = await persistTokens(tokens, entry.gen, { isRefresh: false })
+      if (!saved) {
+        throw invalid('xAI sign-in was superseded or canceled.')
+      }
+      await closePending({ force: false, only: entry, waitForServer: !fromCallback })
+      await synchronize(true).catch(() => {})
+      return status()
+    } catch (error) {
+      await closePending({ force: false, only: entry, waitForServer: !fromCallback })
+      throw error
+    }
   }
 
   async function startBrowserSignIn() {
-    closePending()
+    await closePending({ force: true })
+    if (closingServers.size > 0) await Promise.allSettled(closingServers)
     sessionGen += 1
     const gen = sessionGen
     temporaryError = null
@@ -673,48 +873,70 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     const nonce = base64Url(randomBytes(24))
 
     let entry
+    let expectedHosts = new Set()
     const server = createServer(async (req, res) => {
+      const hostHeader = String(req.headers.host ?? '').trim().toLowerCase()
+      if (expectedHosts.size > 0 && !expectedHosts.has(hostHeader)) {
+        res.writeHead(403, CALLBACK_SECURITY_HEADERS)
+        res.end(callbackHtml({ ok: false, title: 'Sign-in could not be verified', body: 'Return to DS Bot and try signing in again.' }))
+        return
+      }
       if (req.method !== 'GET') {
-        res.writeHead(405)
+        res.writeHead(405, { connection: 'close' })
         res.end()
         return
       }
-      const parsed = new URL(req.url ?? '/', 'http://127.0.0.1')
+      let parsed
+      try {
+        parsed = new URL(req.url ?? '/', 'http://127.0.0.1')
+      } catch {
+        res.writeHead(400, CALLBACK_SECURITY_HEADERS)
+        res.end(callbackHtml({ ok: false, title: 'Invalid sign-in request', body: 'Return to DS Bot and try signing in again.' }))
+        return
+      }
       if (parsed.pathname !== XAI_OAUTH_REDIRECT_PATH) {
-        res.writeHead(404)
+        res.writeHead(404, { connection: 'close' })
         res.end('Not found')
         return
       }
       const returnedState = parsed.searchParams.get('state') ?? ''
       if (!entry || pending !== entry || !constantEqual(returnedState, entry.expectedState)) {
-        res.writeHead(400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', connection: 'close' })
+        res.writeHead(400, CALLBACK_SECURITY_HEADERS)
         res.end(callbackHtml({ ok: false, title: 'Sign-in could not be verified', body: 'Return to DS Bot and try signing in again.' }))
         return
       }
       const err = parsed.searchParams.get('error')
       if (err) {
-        closePending()
-        temporaryError = parsed.searchParams.get('error_description') || `xAI sign-in failed (${err}).`
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', connection: 'close' })
+        await closePending({ force: false, only: entry, waitForServer: false })
+        if (!disposed && entry.gen === sessionGen) {
+          temporaryError = parsed.searchParams.get('error_description') || `xAI sign-in failed (${err}).`
+        }
+        res.writeHead(200, CALLBACK_SECURITY_HEADERS)
         res.end(callbackHtml({ ok: false, title: 'xAI sign-in canceled', body: 'You can close this tab and return to DS Bot.' }))
         return
       }
       const code = parsed.searchParams.get('code') ?? ''
       if (!code) {
-        closePending()
-        temporaryError = 'xAI sign-in callback was missing an authorization code.'
-        res.writeHead(400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', connection: 'close' })
+        await closePending({ force: false, only: entry, waitForServer: false })
+        if (!disposed && entry.gen === sessionGen) {
+          temporaryError = 'xAI sign-in callback was missing an authorization code.'
+        }
+        res.writeHead(400, CALLBACK_SECURITY_HEADERS)
         res.end(callbackHtml({ ok: false, title: 'xAI sign-in failed', body: 'Return to DS Bot and try again.' }))
         return
       }
       try {
-        await completeBrowserCode(entry, { code, state: returnedState })
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', connection: 'close' })
+        await completeBrowserCode(entry, { code, state: returnedState, fromCallback: true })
+        res.writeHead(200, CALLBACK_SECURITY_HEADERS)
         res.end(callbackHtml({ ok: true, title: 'Signed in to xAI', body: 'You can close this tab and return to DS Bot.' }))
       } catch (error) {
-        if (pending === entry) closePending()
-        temporaryError = error?.message ?? 'xAI sign-in failed.'
-        res.writeHead(400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', connection: 'close' })
+        if (!error?.alreadyExchanging) {
+          await closePending({ force: false, only: entry, waitForServer: false })
+          if (!disposed && entry.gen === sessionGen) {
+            temporaryError = error?.message ?? 'xAI sign-in failed.'
+          }
+        }
+        res.writeHead(error?.alreadyExchanging ? 409 : 400, CALLBACK_SECURITY_HEADERS)
         res.end(callbackHtml({ ok: false, title: 'xAI sign-in failed', body: 'Return to DS Bot and try again.' }))
       }
     })
@@ -726,6 +948,11 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
         resolve(server.address().port)
       })
     })
+    if (disposed || gen !== sessionGen) {
+      await closeServer(server, true)
+      throw invalid('xAI sign-in was canceled.')
+    }
+    expectedHosts = new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`])
     const redirectUri = `http://127.0.0.1:${boundPort}${XAI_OAUTH_REDIRECT_PATH}`
     const params = new URLSearchParams({
       response_type: 'code',
@@ -740,10 +967,6 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       referrer: 'ds-bot',
     })
     const url = `${issuerBase}/oauth2/authorize?${params.toString()}`
-    const timer = setTimeout(() => {
-      if (pending === entry) closePending()
-    }, SIGN_IN_TIMEOUT_MS)
-    timer.unref?.()
     entry = {
       kind: 'browser',
       gen,
@@ -751,15 +974,29 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       verifier,
       expectedState,
       redirectUri,
+      exchanging: false,
       publicView: { kind: 'browser', url },
-      timer,
+      timer: null,
+    }
+    entry.timer = setTimeout(() => {
+      if (pending === entry) {
+        if (!disposed && gen === sessionGen) temporaryError = 'xAI sign-in timed out. Try again.'
+        void closePending({ force: true, only: entry })
+      }
+    }, SIGN_IN_TIMEOUT_MS)
+    entry.timer.unref?.()
+    await closePending({ force: true })
+    if (disposed || gen !== sessionGen) {
+      clearTimeout(entry.timer)
+      await closeServer(server, true)
+      throw invalid('xAI sign-in was canceled.')
     }
     pending = entry
     return status()
   }
 
   async function signIn(body = {}) {
-    if (rt.readOnly?.() !== undefined) throw Object.assign(new Error(rt.readOnly()), { code: 'bot/read-only' })
+    if (isReadOnly()) throw readOnlyError()
     const method = body?.method === 'browser' ? 'browser' : 'device'
     if (method === 'browser') {
       try {
@@ -775,7 +1012,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
   }
 
   async function submitCode(body = {}) {
-    if (rt.readOnly?.() !== undefined) throw Object.assign(new Error(rt.readOnly()), { code: 'bot/read-only' })
+    if (isReadOnly()) throw readOnlyError()
     if (!pending || pending.kind !== 'browser') throw invalid('No browser sign-in is waiting for a code.')
     const input = String(body?.input ?? body?.code ?? '').trim()
     if (input === '') throw invalid('Paste the callback URL or authorization code.')
@@ -792,55 +1029,74 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
   }
 
   async function cancel() {
-    if (pending) {
-      sessionGen += 1
-      closePending()
-    }
+    if (isReadOnly()) throw readOnlyError()
+    sessionGen += 1
+    await closePending({ force: true })
     temporaryError = null
     return status()
   }
 
+  async function revokeTokenBestEffort(token, tokenTypeHint) {
+    try {
+      const res = await send(`${issuerBase}/oauth2/revoke`, {
+        method: 'POST',
+        headers: formHeaders(),
+        body: new URLSearchParams({
+          token,
+          token_type_hint: tokenTypeHint,
+          client_id: clientId,
+        }).toString(),
+        signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
+      })
+      return res.ok
+    } catch {
+      return false
+    }
+  }
+
   async function signOut() {
-    if (rt.readOnly?.() !== undefined) throw Object.assign(new Error(rt.readOnly()), { code: 'bot/read-only' })
-    closePending()
+    if (isReadOnly()) throw readOnlyError()
     sessionGen += 1
+    const gen = sessionGen
+    signingOutCount += 1
     refreshInFlight = null
     sessionExpired = false
     temporaryError = null
+    try {
+      await closePending({ force: true })
+      const tokensToRevoke = await serializeAuth(async () => {
+        if (disposed || gen !== sessionGen) return []
+        const refresh = await readSecret(REFRESH_SECRET)
+        const access = await readSecret(ACCESS_SECRET)
+        await deleteSecret(ACCESS_SECRET)
+        await deleteSecret(REFRESH_SECRET)
+        const info = readMeta()
+        meta = info.established ? { established: true, issuer: info.issuer } : {}
+        writeMeta()
+        const list = []
+        if (refresh) list.push([refresh, 'refresh_token'])
+        if (access) list.push([access, 'access_token'])
+        return list
+      })
 
-    const refresh = await readSecret(REFRESH_SECRET)
-    let remoteRevocationConfirmed = false
-    if (refresh) {
-      try {
-        const res = await send(`${issuerBase}/oauth2/revoke`, {
-          method: 'POST',
-          headers: formHeaders(),
-          body: new URLSearchParams({
-            token: refresh,
-            token_type_hint: 'refresh_token',
-            client_id: clientId,
-          }).toString(),
-          signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
-        })
-        remoteRevocationConfirmed = res.ok
-      } catch {
-        remoteRevocationConfirmed = false
+      let remoteRevocationConfirmed = true
+      for (const [tok, hint] of tokensToRevoke) {
+        const ok = await revokeTokenBestEffort(tok, hint)
+        if (!ok) remoteRevocationConfirmed = false
       }
-    } else {
-      remoteRevocationConfirmed = true
-    }
 
-    await deleteSecret(ACCESS_SECRET)
-    await deleteSecret(REFRESH_SECRET)
-    const info = readMeta()
-    meta = info.established ? { account: info.account, established: true, issuer: info.issuer } : {}
-    writeMeta()
-    await synchronize(false).catch(() => {})
-    const next = await status()
-    return { ...next, remoteRevocationConfirmed }
+      if (!disposed && gen === sessionGen) {
+        await synchronize(false).catch(() => {})
+      }
+      const next = await status()
+      return { ...next, remoteRevocationConfirmed }
+    } finally {
+      signingOutCount -= 1
+    }
   }
 
   async function refreshModels() {
+    if (isReadOnly()) throw readOnlyError()
     return synchronize(true)
   }
 
@@ -867,24 +1123,28 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     disposed = false
     void (async () => {
       try {
-        const current = await status()
-        if (current.state === 'connected') await synchronize(false)
+        await rt.load?.()
+        if (disposed || isReadOnly()) return
+        await synchronize(false)
       } catch { /* keep boot non-fatal */ }
     })()
     return () => {
       disposed = true
-      closePending()
+      sessionGen += 1
+      const pendingClose = closePending({ force: true })
       const activeRelay = relay
       relay = null
       relayInfo = null
-      return activeRelay?.close?.()
+      return Promise.allSettled([pendingClose, ...closingServers, activeRelay?.close?.()])
     }
   }, 'ds-bot: xai-plan')
 
   Object.assign(rt, {
     xaiPlanEndpoint: endpoint,
     xaiPlanStatus: status,
-    xaiPlanInternals: { ensureRelay, resolveAccessToken, synchronize, readMeta },
+    ...(cfg.exposeInternals === true || fetchFn !== undefined
+      ? { xaiPlanInternals: { ensureRelay, resolveAccessToken, synchronize, readMeta } }
+      : {}),
   })
 }
 

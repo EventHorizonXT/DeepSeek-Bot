@@ -135,6 +135,11 @@ function createFixture(t, { fetchImpl, previous, redirectPort = 0 } = {}) {
     await new Promise(resolve => setImmediate(resolve))
     await new Promise(resolve => setImmediate(resolve))
   }
+  const calls = { credentialSets: 0, settingsMutates: 0 }
+  const origSet = credentials.set
+  credentials.set = async (...args) => { calls.credentialSets += 1; return origSet(...args) }
+  const origMutate = settings.mutate
+  settings.mutate = async (...args) => { calls.settingsMutates += 1; return origMutate(...args) }
   t.after(async () => {
     for (const dispose of disposers) await dispose?.()
   })
@@ -146,6 +151,7 @@ function createFixture(t, { fetchImpl, previous, redirectPort = 0 } = {}) {
     secretScopes,
     keys,
     routes,
+    calls,
     start,
     post: (endpoint, payload) => rt.channelCall(endpoint, payload),
   }
@@ -160,10 +166,14 @@ test('isPinnedXaiUrl enforces exact origin and rejects userinfo or backslashes',
   assert.equal(isPinnedXaiUrl('http://api.x.ai/v1', 'https://api.x.ai'), false)
 })
 
-test('normalizeXaiModels filters non-chat models and derives reasoning efforts', () => {
+test('normalizeXaiModels filters non-chat models and derives accurate reasoning efforts', () => {
   const models = normalizeXaiModels({
     data: [
       { id: 'grok-4', name: 'Grok 4', context_window: 256000, input_modalities: ['text', 'image'] },
+      { id: 'grok-4-0709', name: 'Grok 4 0709' },
+      { id: 'grok-4-fast-reasoning', name: 'Grok 4 Fast' },
+      { id: 'grok-3-mini', name: 'Grok 3 Mini' },
+      { id: 'grok-4.3', name: 'Grok 4.3' },
       { id: 'grok-4.20-multi-agent', name: 'Grok 4.20 Multi-Agent' },
       { id: 'grok-4.20-non-reasoning', name: 'Grok 4.20 Fast' },
       { id: 'grok-imagine-image', name: 'Imagine' },
@@ -171,13 +181,23 @@ test('normalizeXaiModels filters non-chat models and derives reasoning efforts',
       { id: 'grok-4', name: 'Duplicate' },
     ],
   })
-  assert.deepEqual(models.map(m => m.id), ['grok-4', 'grok-4.20-multi-agent', 'grok-4.20-non-reasoning'])
-  assert.deepEqual(models[0].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high' })
+  assert.deepEqual(
+    models.map(m => m.id),
+    ['grok-4', 'grok-4-0709', 'grok-4-fast-reasoning', 'grok-3-mini', 'grok-4.3', 'grok-4.20-multi-agent', 'grok-4.20-non-reasoning'],
+  )
+  // grok-4 / grok-4-0709 / grok-4-fast* reject reasoning_effort with HTTP 400 on xAI.
+  assert.equal(models[0].reasoningEfforts, undefined)
   assert.deepEqual(models[0].input, ['text', 'image'])
   assert.equal(models[0].contextWindow, 256000)
-  assert.deepEqual(models[1].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' })
+  assert.equal(models[1].reasoningEfforts, undefined)
   assert.equal(models[2].reasoningEfforts, undefined)
+  assert.deepEqual(models[3].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high' })
+  assert.deepEqual(models[4].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high' })
+  assert.deepEqual(models[5].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' })
+  assert.equal(models[6].reasoningEfforts, undefined)
   assert.deepEqual(fallbackXaiReasoningEfforts('grok-build-preview'), { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' })
+  assert.deepEqual(fallbackXaiReasoningEfforts('grok-4.5'), { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' })
+  assert.equal(fallbackXaiReasoningEfforts('grok-4-1-fast-reasoning'), undefined)
 })
 
 test('extractAccountFromTokens reads name and email from JWT claims', () => {
@@ -564,4 +584,202 @@ test('single-flight token refresh handles concurrent calls, terminal invalid_gra
   assert.equal(isTeamEndpoint('xai-plan-sign-out'), true)
   assert.equal(isComputerOnlyEndpoint('xai-plan-sign-in'), true)
   assert.equal(isComputerOnlyEndpoint('xai-plan-code'), true)
+})
+
+test('read-only window never mutates shared DSH route or refreshes tokens; writable boot rebinds stale previous port', async (t) => {
+  let refreshCalled = false
+  const f = createFixture(t, {
+    previous: {
+      displayName: 'xAI (plan)',
+      api: 'openai-responses',
+      baseURL: 'http://127.0.0.1:19999/v1',
+      apiKeyEnv: XAI_PLAN_KEY_REF,
+      models: [{ id: 'grok-4.3' }],
+      compat: { supportsDeveloperRole: false },
+    },
+    fetchImpl: async () => {
+      refreshCalled = true
+      return jsonResponse({ access_token: 'should-not-happen' })
+    },
+  })
+  f.secrets.set('XAI_PLAN_OAUTH_ACCESS_TOKEN', 'existing-access')
+  f.secrets.set('XAI_PLAN_OAUTH_REFRESH_TOKEN', 'existing-refresh')
+  f.rt.setReadOnly('Locked by primary window')
+  await f.start()
+
+  assert.equal(f.calls.credentialSets, 0)
+  assert.equal(f.calls.settingsMutates, 0)
+  assert.equal(f.routes[XAI_PLAN_PROVIDER].baseURL, 'http://127.0.0.1:19999/v1')
+  await assert.rejects(
+    f.rt.xaiPlanInternals.resolveAccessToken({ forceRefresh: true }),
+    err => err.state === 'temporarily-unavailable',
+  )
+  assert.equal(refreshCalled, false)
+  assert.equal((await f.post('xai-plan-cancel')).error.code, 'bot/read-only')
+  assert.equal((await f.post('xai-plan-models')).error.code, 'bot/read-only')
+
+  // Writable boot with a persisted previous route (even signed out) rebinds baseURL to live relay port.
+  const f2 = createFixture(t, {
+    previous: {
+      displayName: 'xAI (plan)',
+      api: 'openai-responses',
+      baseURL: 'http://127.0.0.1:19999/v1',
+      apiKeyEnv: XAI_PLAN_KEY_REF,
+      models: [{ id: 'grok-4.3' }],
+      compat: { supportsDeveloperRole: false },
+    },
+    fetchImpl: async () => { throw new Error('no upstream call expected') },
+  })
+  // Pretend established metadata exists on disk so signed-out keeps route and rebinds port.
+  const { writeFileSync } = await import('node:fs')
+  writeFileSync(join(f2.home, 'xai-plan.json'), JSON.stringify({ established: true }))
+  await f2.start()
+  assert.notEqual(f2.routes[XAI_PLAN_PROVIDER].baseURL, 'http://127.0.0.1:19999/v1')
+  assert.match(f2.routes[XAI_PLAN_PROVIDER].baseURL, /^http:\/\/127\.0\.0\.1:\d+\/v1$/)
+})
+
+test('authQueue serializes signOut vs refresh, revokes both tokens, clears stale account/refresh on fresh login, and extracts 403 nested error', async (t) => {
+  let releaseRefresh
+  const revokedTokens = []
+  let modelsMode = 'ok'
+  const f = createFixture(t, {
+    fetchImpl: async (url, init) => {
+      if (url === 'https://auth.x.ai/oauth2/token') {
+        const params = new URLSearchParams(init.body)
+        if (params.get('grant_type') === 'refresh_token') {
+          await new Promise(resolve => { releaseRefresh = resolve })
+          return jsonResponse({ access_token: 'stale-refreshed', refresh_token: 'stale-refresh', expires_in: 3600 })
+        }
+        // Fresh login returning opaque access token with NO refresh_token and NO account claims.
+        await new Promise(resolve => setTimeout(resolve, 25))
+        return jsonResponse({ access_token: 'new-opaque-access', expires_in: 3600 })
+      }
+      if (url === 'https://auth.x.ai/oauth2/revoke') {
+        const params = new URLSearchParams(init.body)
+        revokedTokens.push([params.get('token'), params.get('token_type_hint')])
+        return new Response(null, { status: 200 })
+      }
+      if (url === 'https://api.x.ai/v1/models') {
+        if (modelsMode === '403') return jsonResponse({ error: { message: 'Subscription tier required' } }, 403)
+        if (modelsMode === 'empty') return jsonResponse({ data: [] }, 200)
+        return jsonResponse({ data: [{ id: 'grok-4.3', name: 'Grok 4.3' }] }, 200)
+      }
+      throw new Error(`Unexpected fetch ${url}`)
+    },
+  })
+  await f.start()
+
+  // Seed Account A credentials + metadata, start refresh, then signOut before refresh resolves.
+  f.secrets.set('XAI_PLAN_OAUTH_ACCESS_TOKEN', 'acctA-access')
+  f.secrets.set('XAI_PLAN_OAUTH_REFRESH_TOKEN', 'acctA-refresh')
+  const refreshP = f.rt.xaiPlanInternals.resolveAccessToken({ forceRefresh: true })
+  await new Promise(r => setTimeout(r, 10))
+  const outRes = await f.post('xai-plan-sign-out')
+  assert.equal(outRes.ok, true)
+  assert.equal(outRes.value.remoteRevocationConfirmed, true)
+  assert.deepEqual(revokedTokens, [['acctA-refresh', 'refresh_token'], ['acctA-access', 'access_token']])
+  releaseRefresh()
+  await assert.rejects(refreshP, err => err.state === 'signed-out')
+  assert.equal(f.secrets.get('XAI_PLAN_OAUTH_ACCESS_TOKEN'), undefined)
+  assert.equal(f.secrets.get('XAI_PLAN_OAUTH_REFRESH_TOKEN'), undefined)
+
+  // Fresh browser login with opaque token + no refresh_token does not leave old refresh token or old account.
+  const b = await f.post('xai-plan-sign-in', { method: 'browser' })
+  const state = new URL(b.value.pending.url).searchParams.get('state')
+  const redirectUri = new URL(b.value.pending.url).searchParams.get('redirect_uri')
+
+  // Concurrent callback + manual code paste must exchange the auth code only once and return CSP headers.
+  const [cbRes, pasteRes] = await Promise.all([
+    fetch(`${redirectUri}?code=one-time-code&state=${encodeURIComponent(state)}`),
+    f.post('xai-plan-code', { input: `http://127.0.0.1:56121/callback?code=one-time-code&state=${encodeURIComponent(state)}` }),
+  ])
+  assert.equal(cbRes.headers.get('referrer-policy'), 'no-referrer')
+  assert.match(cbRes.headers.get('content-security-policy') ?? '', /default-src 'none'/)
+  assert.ok((cbRes.status === 200 && pasteRes.ok === false) || ((cbRes.status === 400 || cbRes.status === 409) && pasteRes.ok === true))
+  assert.equal((await f.post('xai-plan')).value.state, 'connected')
+  assert.equal(f.secrets.get('XAI_PLAN_OAUTH_ACCESS_TOKEN'), 'new-opaque-access')
+  assert.equal(f.secrets.get('XAI_PLAN_OAUTH_REFRESH_TOKEN'), undefined)
+  assert.equal(f.routes[XAI_PLAN_PROVIDER].models[0].id, 'grok-4.3')
+
+  // 403 nested `{ error: { message } }` extracts real message, never "[object Object]".
+  modelsMode = '403'
+  const errModels = await f.post('xai-plan-models')
+  assert.equal(errModels.ok, false)
+  assert.equal(errModels.error.message, 'Subscription tier required')
+
+  // Empty upstream list returns `[]` while preserving existing route models.
+  modelsMode = 'empty'
+  const emptyModels = await f.post('xai-plan-models')
+  assert.equal(emptyModels.ok, true)
+  assert.deepEqual(emptyModels.value, [])
+  assert.equal(f.routes[XAI_PLAN_PROVIDER].models[0].id, 'grok-4.3')
+})
+
+test('invalid/empty env overrides fall back cleanly instead of throwing out of install(), and generic HTTP 400 refresh keeps tokens', async (t) => {
+  const warnings = []
+  const home = mkdtempSync(join(tmpdir(), 'dsb-xai-env-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+  const secrets = new Map([
+    ['XAI_PLAN_OAUTH_ACCESS_TOKEN', 'keep-access'],
+    ['XAI_PLAN_OAUTH_REFRESH_TOKEN', 'keep-refresh'],
+  ])
+  const rt = {
+    ctx: { get: () => undefined, effect: () => {} },
+    home,
+    config: {},
+    readOnly: () => undefined,
+    loadSecrets: async () => {},
+    secretValue: name => secrets.get(name),
+    secretEndpoint: async (op, body) => { if (op === 'secret-delete') secrets.delete(body.name) },
+    warn: (...args) => warnings.push(args.join(' ')),
+  }
+  installXaiPlan(rt, {
+    env: {
+      DS_BOT_XAI_OAUTH_ISSUER: '',
+      DS_BOT_XAI_API_BASE_URL: 'https://evil.example/v1',
+      DS_BOT_XAI_OAUTH_CLIENT_ID: '   ',
+    },
+    fetchFn: async () => jsonResponse({ error: 'invalid_request' }, 400),
+  })
+  assert.ok(warnings.some(w => w.includes('ignoring unpinned')))
+  await assert.rejects(
+    rt.xaiPlanInternals.resolveAccessToken({ forceRefresh: true }),
+    err => err.state === 'temporarily-unavailable',
+  )
+  // Tokens must NOT be wiped on a generic HTTP 400 invalid_request.
+  assert.equal(secrets.get('XAI_PLAN_OAUTH_REFRESH_TOKEN'), 'keep-refresh')
+})
+
+test('relay maps non-state token errors to 503, deduplicates concurrent 401 refreshes via failedToken, and calls onSuccess', async (t) => {
+  let cleared = 0
+  let seenFailedToken = null
+  let throwPlain = true
+  const relay = createXaiPlanRelay({
+    getAccessToken: async ({ forceRefresh, failedToken }) => {
+      if (throwPlain) throw new Error('Vault is locked')
+      if (forceRefresh) {
+        seenFailedToken = failedToken
+        return 'fresh-token'
+      }
+      return 'expired-token'
+    },
+    onSuccess: () => { cleared += 1 },
+    upstreamBase: 'https://api.x.ai/v1',
+    allowedOrigin: 'https://api.x.ai',
+    fetchFn: async (_url, init) => {
+      if (init.headers.authorization === 'Bearer expired-token') return jsonResponse({ error: 'expired' }, 401)
+      return jsonResponse({ ok: true }, 200)
+    },
+  })
+  const info = await relay.listen()
+  t.after(() => relay.close())
+
+  const locked = await fetch(`${info.baseURL}/models`, { headers: { authorization: `Bearer ${info.secret}` } })
+  assert.equal(locked.status, 503)
+
+  throwPlain = false
+  const ok = await fetch(`${info.baseURL}/models`, { headers: { authorization: `Bearer ${info.secret}` } })
+  assert.equal(ok.status, 200)
+  assert.equal(seenFailedToken, 'expired-token')
+  assert.equal(cleared, 1)
 })

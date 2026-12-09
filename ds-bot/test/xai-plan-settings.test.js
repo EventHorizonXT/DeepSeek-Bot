@@ -18,8 +18,17 @@ const textOf = node => Array.isArray(node) ? node.map(textOf).join('') : typeof 
 const buttons = node => Array.isArray(node) ? node.flatMap(buttons) : node && typeof node === 'object' ? [...(node.type === 'button' ? [node] : []), ...buttons(node.props?.children)] : []
 const inputs = node => Array.isArray(node) ? node.flatMap(inputs) : node && typeof node === 'object' ? [...(node.type === 'input' ? [node] : []), ...inputs(node.props?.children)] : []
 
-function bench(overrides = {}) {
-  const cells = [], effects = [], timers = new Map()
+function depsChanged(prev, next) {
+  if (!prev || !next || prev.length !== next.length) return true
+  for (let i = 0; i < prev.length; i += 1) {
+    if (!Object.is(prev[i], next[i])) return true
+  }
+  return false
+}
+
+function bench(overrides = {}, { withWindow = false } = {}) {
+  const cells = [], cleanups = [], timers = new Map()
+  const openedWindows = []
   let cursor = 0
   const react = {
     createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
@@ -29,14 +38,33 @@ function bench(overrides = {}) {
       return [cells[index], value => { cells[index] = typeof value === 'function' ? value(cells[index]) : value }]
     },
     useRef(initial) { const index = cursor++; return cells[index] ??= { current: initial } },
-    useEffect(effect) { const index = cursor++; if (!(index in cells)) { cells[index] = true; effects.push(effect()) } },
+    useEffect(effect, deps) {
+      const index = cursor++
+      const slot = cells[index]
+      if (!slot || depsChanged(slot.deps, deps)) {
+        slot?.cleanup?.()
+        const cleanup = effect()
+        cells[index] = { deps, cleanup }
+        cleanups[index] = cleanup
+      }
+    },
   }
   const module = { exports: {} }
-  runInNewContext(outputFiles[0].text, {
+  const sandbox = {
     module, exports: module.exports, require: () => react,
     setTimeout(fn) { const id = Symbol(); timers.set(id, fn); return id },
     clearTimeout: id => timers.delete(id),
-  })
+  }
+  if (withWindow) {
+    sandbox.window = {
+      open: () => {
+        const win = { closed: false, navigated: [], location: { replace(url) { win.navigated.push(url) } }, close() { win.closed = true } }
+        openedWindows.push(win)
+        return win
+      },
+    }
+  }
+  runInNewContext(outputFiles[0].text, sandbox)
   const calls = []
   const actions = {
     xaiPlan: async () => ({ state: 'signed-out' }),
@@ -49,9 +77,10 @@ function bench(overrides = {}) {
     refreshModels: () => calls.push('models'),
     ...overrides,
   }
-  const render = () => {
+  const render = (extraProps = {}) => {
     cursor = 0
-    const node = module.exports.XaiPlanSettings({ actions, apply: promise => promise, provider: { models: [] } })
+    // Intentionally pass a brand-new `apply` arrow function every render, matching ProviderEditor.
+    const node = module.exports.XaiPlanSettings({ actions, apply: promise => promise, provider: { models: [] }, ...extraProps })
     return module.exports.XaiPlanControls(node.props)
   }
   const renderControls = (props) => {
@@ -59,9 +88,9 @@ function bench(overrides = {}) {
     return module.exports.XaiPlanControls(props)
   }
   return {
-    render, calls, timers,
+    render, calls, timers, openedWindows,
     controls: renderControls,
-    cleanup: () => effects.forEach(cleanup => cleanup?.()),
+    cleanup: () => cleanups.forEach(cleanup => cleanup?.()),
     click: label => buttons(render()).find(node => textOf(node) === label)?.props.onClick(),
   }
 }
@@ -85,7 +114,7 @@ test('all xAI plan states render exact controls without exposing credentials', (
   }
 })
 
-test('browser sign-in manual fallback reveals paste input and submits callback code', () => {
+test('browser sign-in manual fallback reveals paste input, submits callback code, and resets when leaving browser flow', () => {
   const b = bench()
   const sent = []
   const status = { state: 'signing-in', pending: { kind: 'browser', url: 'https://auth.x.ai/oauth2/authorize' } }
@@ -96,9 +125,40 @@ test('browser sign-in manual fallback reveals paste input and submits callback c
   const third = b.controls({ status, operate: (...args) => sent.push(args) })
   buttons(third).find(node => textOf(node) === 'Finish sign-in').props.onClick()
   assert.deepEqual(structuredClone(sent), [['code', { input: 'http://127.0.0.1:56121/callback?code=abc&state=st' }]])
+
+  // Leaving browser signing-in and returning must NOT retain old pasteInput or expanded pasting state.
+  b.controls({ status: { state: 'signed-out' }, operate: () => {} })
+  const reopened = b.controls({ status, operate: () => {} })
+  assert.equal(inputs(reopened).length, 0)
+  assert.ok(buttons(reopened).some(node => textOf(node) === 'Did not come back here?'))
 })
 
-test('polling transition into connected automatically refreshes providers and models, and stops on unmount', async () => {
+test('parent re-render with fresh apply arrow during in-flight operation neither restarts polling nor locks buttons', async () => {
+  const modelsReq = deferred()
+  let polls = 0
+  const b = bench({
+    xaiPlan: async () => { polls += 1; return { state: 'connected' } },
+    xaiPlanModels: () => modelsReq.promise,
+  })
+  b.render()
+  await settle()
+  assert.equal(polls, 1)
+
+  const refreshP = b.click('Refresh models')
+  // Parent re-renders repeatedly with new `apply` function references while request is in flight.
+  b.render()
+  b.render()
+  assert.equal(polls, 1, 'polling effect must not re-fire on new apply prop identity')
+
+  modelsReq.resolve([{ id: 'grok-4.3' }])
+  await refreshP
+  // Buttons must NOT be permanently disabled after completion.
+  const finalButtons = buttons(b.render())
+  assert.equal(finalButtons.find(node => textOf(node) === 'Refresh models').props.disabled, false)
+  b.cleanup()
+})
+
+test('polling transition into connected automatically refreshes providers and models, clears stale error, and stops on unmount', async () => {
   let step = 0
   const b = bench({
     xaiPlan: async () => (++step === 1
@@ -117,19 +177,22 @@ test('polling transition into connected automatically refreshes providers and mo
   assert.equal(b.timers.size, 0)
 })
 
-test('cancel supersedes a pending sign-in and sign-out surfaces unconfirmed remote revocation', async () => {
+test('cancel closes reserved window and prevents late navigation; sign-out surfaces unconfirmed remote revocation', async () => {
   const signing = deferred()
   let reads = 0
   const b = bench({
     xaiPlan: async () => ({ state: ++reads <= 2 ? 'signed-out' : 'connected' }),
     xaiPlanSignIn: () => signing.promise,
-  })
+  }, { withWindow: true })
   b.render()
   await settle()
   const start = b.click('Sign in with xAI')
+  assert.equal(b.openedWindows.length, 1)
   await b.click('Cancel')
-  signing.resolve({ state: 'connected' })
+  assert.equal(b.openedWindows[0].closed, true)
+  signing.resolve({ state: 'signing-in', pending: { kind: 'device', userCode: 'LATE-1', verificationUri: 'https://auth.x.ai/device' } })
   await start
+  assert.deepEqual(b.openedWindows[0].navigated, [], 'canceled sign-in must never navigate reserved window')
   assert.match(textOf(b.render()), /Sign in to use your xAI plan/)
 
   const b2 = bench({
