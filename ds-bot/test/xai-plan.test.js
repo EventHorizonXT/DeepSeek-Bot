@@ -15,6 +15,8 @@ import {
 } from '../src/host/xai-plan.js'
 import { install as installProviders } from '../src/host/providers.js'
 import { install as installChannel } from '../src/host/channel.js'
+import { createRuntime } from '../index.js'
+import { fakeContext } from './fake-ctx.js'
 import { isComputerOnlyEndpoint, isTeamEndpoint } from '../src/shared/remote-endpoints.js'
 
 function makeJwt(payload) {
@@ -82,6 +84,8 @@ function createFixture(t, { fetchImpl, previous, redirectPort = 0 } = {}) {
     },
   }
   let readOnlyReason
+  let lockEpoch = 0
+  let leaseChecks = 0
   const rt = {
     ctx,
     home,
@@ -116,6 +120,16 @@ function createFixture(t, { fetchImpl, previous, redirectPort = 0 } = {}) {
     },
     readOnly: () => readOnlyReason,
     setReadOnly: reason => { readOnlyReason = reason },
+    teamWriteLease: () => (readOnlyReason === undefined ? { epoch: lockEpoch } : undefined),
+    assertTeamWriteLease: (lease, context) => {
+      leaseChecks += 1
+      if (readOnlyReason !== undefined) throw Object.assign(new Error(readOnlyReason), { code: 'bot/read-only' })
+      if (!lease || typeof lease !== 'object' || lease.epoch !== lockEpoch) {
+        throw Object.assign(new Error(`Lost write lease for ${context}`), { code: 'ELOCKLOST' })
+      }
+    },
+    bumpLockEpoch: () => { lockEpoch += 1 },
+    leaseChecks: () => leaseChecks,
     phoneServe() {},
     warn() {},
   }
@@ -166,7 +180,7 @@ test('isPinnedXaiUrl enforces exact origin and rejects userinfo or backslashes',
   assert.equal(isPinnedXaiUrl('http://api.x.ai/v1', 'https://api.x.ai'), false)
 })
 
-test('normalizeXaiModels filters non-chat models and derives accurate reasoning efforts', () => {
+test('normalizeXaiModels filters non-chat models without pre-stamping efforts; fallbackXaiReasoningEfforts matches xAI model rules', () => {
   const models = normalizeXaiModels({
     data: [
       { id: 'grok-4', name: 'Grok 4', context_window: 256000, input_modalities: ['text', 'image'] },
@@ -185,19 +199,23 @@ test('normalizeXaiModels filters non-chat models and derives accurate reasoning 
     models.map(m => m.id),
     ['grok-4', 'grok-4-0709', 'grok-4-fast-reasoning', 'grok-3-mini', 'grok-4.3', 'grok-4.20-multi-agent', 'grok-4.20-non-reasoning'],
   )
-  // grok-4 / grok-4-0709 / grok-4-fast* reject reasoning_effort with HTTP 400 on xAI.
-  assert.equal(models[0].reasoningEfforts, undefined)
+  // normalizeXaiModels intentionally omits inferred reasoningEfforts so user overrides survive refresh.
+  for (const m of models) assert.equal(m.reasoningEfforts, undefined)
   assert.deepEqual(models[0].input, ['text', 'image'])
   assert.equal(models[0].contextWindow, 256000)
-  assert.equal(models[1].reasoningEfforts, undefined)
-  assert.equal(models[2].reasoningEfforts, undefined)
-  assert.deepEqual(models[3].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high' })
-  assert.deepEqual(models[4].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high' })
-  assert.deepEqual(models[5].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' })
-  assert.equal(models[6].reasoningEfforts, undefined)
+
+  // grok-4 / grok-4-0709 / grok-4-fast* reject reasoning_effort with HTTP 400 on xAI.
+  assert.equal(fallbackXaiReasoningEfforts('grok-4'), undefined)
+  assert.equal(fallbackXaiReasoningEfforts('grok-4-0709'), undefined)
+  assert.equal(fallbackXaiReasoningEfforts('grok-4-fast-reasoning'), undefined)
+  assert.equal(fallbackXaiReasoningEfforts('grok-4-1-fast-reasoning'), undefined)
+  assert.equal(fallbackXaiReasoningEfforts('grok-4.20-non-reasoning'), undefined)
+  // grok-3-mini accepts only low / high (no medium).
+  assert.deepEqual(fallbackXaiReasoningEfforts('grok-3-mini'), { low: 'low', high: 'high' })
+  assert.deepEqual(fallbackXaiReasoningEfforts('grok-4.3'), { low: 'low', medium: 'medium', high: 'high' })
+  assert.deepEqual(fallbackXaiReasoningEfforts('grok-4.20-multi-agent'), { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' })
   assert.deepEqual(fallbackXaiReasoningEfforts('grok-build-preview'), { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' })
   assert.deepEqual(fallbackXaiReasoningEfforts('grok-4.5'), { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' })
-  assert.equal(fallbackXaiReasoningEfforts('grok-4-1-fast-reasoning'), undefined)
 })
 
 test('extractAccountFromTokens reads name and email from JWT claims', () => {
@@ -696,10 +714,22 @@ test('authQueue serializes signOut vs refresh, revokes both tokens, clears stale
   assert.equal(cbRes.headers.get('referrer-policy'), 'no-referrer')
   assert.match(cbRes.headers.get('content-security-policy') ?? '', /default-src 'none'/)
   assert.ok((cbRes.status === 200 && pasteRes.ok === false) || ((cbRes.status === 400 || cbRes.status === 409) && pasteRes.ok === true))
+  // Browser callback responds immediately and triggers background synchronize(true).
+  for (let i = 0; i < 40; i += 1) {
+    if (f.routes[XAI_PLAN_PROVIDER]?.models?.[0]?.id === 'grok-4.3') break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
   assert.equal((await f.post('xai-plan')).value.state, 'connected')
   assert.equal(f.secrets.get('XAI_PLAN_OAUTH_ACCESS_TOKEN'), 'new-opaque-access')
   assert.equal(f.secrets.get('XAI_PLAN_OAUTH_REFRESH_TOKEN'), undefined)
   assert.equal(f.routes[XAI_PLAN_PROVIDER].models[0].id, 'grok-4.3')
+  // Default fallback efforts were applied by providers.js on initial save.
+  assert.deepEqual(f.routes[XAI_PLAN_PROVIDER].models[0].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high' })
+  // User explicitly disables reasoningEfforts -> Refresh models preserves the user's override!
+  f.routes[XAI_PLAN_PROVIDER].models[0].reasoningEfforts = false
+  const refreshedKeep = await f.post('xai-plan-models')
+  assert.equal(refreshedKeep.ok, true)
+  assert.equal(f.routes[XAI_PLAN_PROVIDER].models[0].reasoningEfforts, false)
 
   // 403 nested `{ error: { message } }` extracts real message, never "[object Object]".
   modelsMode = '403'
@@ -713,6 +743,76 @@ test('authQueue serializes signOut vs refresh, revokes both tokens, clears stale
   assert.equal(emptyModels.ok, true)
   assert.deepEqual(emptyModels.value, [])
   assert.equal(f.routes[XAI_PLAN_PROVIDER].models[0].id, 'grok-4.3')
+  assert.ok(f.rt.leaseChecks() >= 2, 'writeMeta checked real teamWriteLease')
+})
+
+test('idle cancel does not kill background token refresh, concurrent cancel during signOut still wipes secrets, and real createRuntime store.js lease succeeds', async (t) => {
+  let releaseRefresh
+  const f = createFixture(t, {
+    fetchImpl: async (url) => {
+      if (url === 'https://auth.x.ai/oauth2/token') {
+        await new Promise(resolve => { releaseRefresh = resolve })
+        return jsonResponse({ access_token: 'rotated-access', refresh_token: 'rotated-refresh', expires_in: 3600 })
+      }
+      if (url === 'https://auth.x.ai/oauth2/revoke') return new Response(null, { status: 200 })
+      if (url === 'https://auth.x.ai/oauth2/device/code') {
+        return jsonResponse({ device_code: 'd1', user_code: 'EVIL-1', verification_uri: 'https://evil.example/device', expires_in: 60 })
+      }
+      throw new Error(`Unexpected fetch ${url}`)
+    },
+  })
+  await f.start()
+  f.secrets.set('XAI_PLAN_OAUTH_ACCESS_TOKEN', 'orig-access')
+  f.secrets.set('XAI_PLAN_OAUTH_REFRESH_TOKEN', 'orig-refresh')
+
+  // Idle cancel() during in-flight refreshTokensNow() must NOT abort or discard rotated tokens.
+  const refreshP = f.rt.xaiPlanInternals.resolveAccessToken({ forceRefresh: true })
+  await new Promise(r => setTimeout(r, 10))
+  await f.post('xai-plan-cancel')
+  releaseRefresh()
+  assert.equal(await refreshP, 'rotated-access')
+  assert.equal(f.secrets.get('XAI_PLAN_OAUTH_ACCESS_TOKEN'), 'rotated-access')
+  assert.equal(f.secrets.get('XAI_PLAN_OAUTH_REFRESH_TOKEN'), 'rotated-refresh')
+
+  // Concurrent cancel() while signOut() is running must NOT skip local secret wipe.
+  const [outRes] = await Promise.all([f.post('xai-plan-sign-out'), f.post('xai-plan-cancel')])
+  assert.equal(outRes.ok, true)
+  assert.equal(f.secrets.get('XAI_PLAN_OAUTH_ACCESS_TOKEN'), undefined)
+  assert.equal(f.secrets.get('XAI_PLAN_OAUTH_REFRESH_TOKEN'), undefined)
+
+  // Untrusted non-x.ai verification_uri is rejected.
+  const evilDevice = await f.post('xai-plan-sign-in', { method: 'device' })
+  assert.equal(evilDevice.ok, false)
+  assert.match(evilDevice.error.message, /untrusted verification URL/i)
+
+  // Integration check with real createRuntime (real store.js assertTeamWriteLease + real secrets.js).
+  const realHome = mkdtempSync(join(tmpdir(), 'dsb-xai-real-rt-'))
+  t.after(() => rmSync(realHome, { recursive: true, force: true, maxRetries: 5 }))
+  const ctx = fakeContext()
+  const rt = createRuntime(ctx, {
+    home: realHome,
+    github: false,
+    xaiPlan: {
+      redirectPort: 0,
+      fetch: async (url) => {
+        if (url === 'https://auth.x.ai/oauth2/token') {
+          return jsonResponse({ access_token: 'real-rt-access', refresh_token: 'real-rt-refresh', expires_in: 3600 })
+        }
+        if (url === 'https://auth.x.ai/oauth2/revoke') return new Response(null, { status: 200 })
+        if (url === 'https://api.x.ai/v1/models') return jsonResponse({ data: [{ id: 'grok-4.3' }] })
+        throw new Error(`Unexpected fetch ${url}`)
+      },
+    },
+  })
+  t.after(() => ctx.dispose())
+  await rt.load()
+  const started = await rt.xaiPlanEndpoint('xai-plan-sign-in', { method: 'browser' })
+  const state = new URL(started.pending.url).searchParams.get('state')
+  const finished = await rt.xaiPlanEndpoint('xai-plan-code', { input: `http://127.0.0.1:56121/callback?code=real-code&state=${encodeURIComponent(state)}` })
+  assert.equal(finished.state, 'connected')
+  const signedOut = await rt.xaiPlanEndpoint('xai-plan-sign-out')
+  assert.equal(signedOut.state, 'signed-out')
+  assert.equal(signedOut.remoteRevocationConfirmed, true)
 })
 
 test('invalid/empty env overrides fall back cleanly instead of throwing out of install(), and generic HTTP 400 refresh keeps tokens', async (t) => {

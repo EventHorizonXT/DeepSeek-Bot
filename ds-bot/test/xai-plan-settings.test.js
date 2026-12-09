@@ -158,20 +158,28 @@ test('parent re-render with fresh apply arrow during in-flight operation neither
   b.cleanup()
 })
 
-test('polling transition into connected automatically refreshes providers and models, clears stale error, and stops on unmount', async () => {
+test('polling transition into connected and catalogRev increments automatically refresh providers and models, and stop on unmount', async () => {
   let step = 0
   const b = bench({
-    xaiPlan: async () => (++step === 1
-      ? { state: 'signing-in', pending: { kind: 'device', userCode: 'CODE-1', verificationUri: 'https://auth.x.ai/device' } }
-      : { state: 'connected', account: { email: 'ada@xai.example' } }),
+    xaiPlan: async () => {
+      step += 1
+      if (step === 1) return { state: 'signing-in', pending: { kind: 'device', userCode: 'CODE-1', verificationUri: 'https://auth.x.ai/device' } }
+      if (step === 2) return { state: 'connected', account: { email: 'ada@xai.example' }, catalogRev: 0 }
+      return { state: 'connected', account: { email: 'ada@xai.example' }, catalogRev: 1 }
+    },
   })
   b.render()
   await settle()
   assert.deepEqual(b.calls, [])
-  const poll = [...b.timers.values()][0]
+  const poll1 = [...b.timers.values()][0]
   b.timers.clear()
-  await poll()
+  await poll1()
   assert.deepEqual(b.calls, ['providers', 'models'])
+  // Subsequent background model sync increments catalogRev while already connected -> refreshes again!
+  const poll2 = [...b.timers.values()][0]
+  b.timers.clear()
+  await poll2()
+  assert.deepEqual(b.calls, ['providers', 'models', 'providers', 'models'])
   assert.match(textOf(b.render()), /ada@xai\.example/)
   b.cleanup()
   assert.equal(b.timers.size, 0)

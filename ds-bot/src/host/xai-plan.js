@@ -101,8 +101,9 @@ export function resolveTokenExpiry(tokens, now = Date.now()) {
 }
 
 // Per xAI docs, `grok-4`, `grok-4-0709`, `grok-4-fast*`, and `grok-4-1-fast*`
-// reject `reasoning_effort` with HTTP 400; only models explicitly supporting
-// effort levels advertise reasoningEfforts.
+// reject `reasoning_effort` with HTTP 400, and `grok-3-mini` accepts only
+// `low` / `high`. Only models explicitly supporting effort levels advertise
+// reasoningEfforts (applied in `providers.js` when a model has no saved override).
 export function fallbackXaiReasoningEfforts(rawId) {
   const id = typeof rawId === 'string' ? rawId.trim().toLowerCase() : ''
   if (id === '' || id.includes('non-reasoning') || id.includes('imagine') || id.includes('tts') || id.includes('embed')) {
@@ -113,14 +114,19 @@ export function fallbackXaiReasoningEfforts(rawId) {
   if (/^grok-(?:4\.[5-9]|[5-9])(?:$|-|\.)/.test(id) || id.startsWith('grok-build')) {
     return { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh' }
   }
-  if (/^grok-(?:4\.3|3-mini)(?:$|-)/.test(id)) {
+  if (/^grok-4\.3(?:$|-)/.test(id)) {
     return { low: 'low', medium: 'medium', high: 'high' }
+  }
+  if (/^grok-3-mini(?:$|-)/.test(id)) {
+    return { low: 'low', high: 'high' }
   }
   return undefined
 }
 
 const NON_CHAT_MODEL_RE = /(?:^|-)(?:imagine|image|video|tts|audio|speech|embed|embedding|whisper|transcribe|moderation)(?:$|-)/i
 
+// Intentionally omits inferred `reasoningEfforts` so `providers.js` can apply
+// `fallbackXaiReasoningEfforts` only when the user has not customized or disabled it.
 export function normalizeXaiModels(payload) {
   const list = Array.isArray(payload?.data) ? payload.data : Array.isArray(payload?.models) ? payload.models : []
   const seen = new Set()
@@ -135,7 +141,6 @@ export function normalizeXaiModels(payload) {
       : Number.isInteger(raw?.contextWindow) && raw.contextWindow > 0
         ? raw.contextWindow
         : undefined
-    const efforts = fallbackXaiReasoningEfforts(id)
     const input = Array.isArray(raw?.input_modalities)
       ? raw.input_modalities.filter(m => m === 'text' || m === 'image')
       : undefined
@@ -144,7 +149,6 @@ export function normalizeXaiModels(payload) {
       name,
       ...(contextWindow !== undefined ? { contextWindow } : {}),
       ...(input?.length ? { input } : {}),
-      ...(efforts !== undefined ? { reasoningEfforts: efforts } : {}),
     })
   }
   return models
@@ -214,14 +218,28 @@ function resolvePinnedEndpoint(rawCandidate, defaultUrl, defaultOrigin, allowCus
   return { url: candidate, allowedOrigin }
 }
 
+function isSafeVerificationUrl(raw, allowCustomOrigin) {
+  if (typeof raw !== 'string') return false
+  const trimmed = raw.trim()
+  if (trimmed === '' || trimmed.includes('\\')) return false
+  let parsed
+  try { parsed = new URL(trimmed) } catch { return false }
+  if (parsed.username !== '' || parsed.password !== '') return false
+  if (allowCustomOrigin) return parsed.protocol === 'https:' || parsed.protocol === 'http:'
+  if (parsed.protocol !== 'https:') return false
+  const host = parsed.hostname.toLowerCase()
+  return host === 'x.ai' || host.endsWith('.x.ai')
+}
+
 export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
   const cfg = rt.config?.xaiPlan ?? {}
   const metaPath = join(rt.home, META_FILE)
+  const allowCustomOrigin = cfg.allowCustomOrigin === true
   const issuerResolved = resolvePinnedEndpoint(
     nonEmpty(cfg.issuer) ?? nonEmpty(env.DS_BOT_XAI_OAUTH_ISSUER),
     DEFAULT_XAI_OAUTH_ISSUER,
     DEFAULT_XAI_OAUTH_ISSUER,
-    cfg.allowCustomOrigin === true,
+    allowCustomOrigin,
     rt.warn,
     'issuer',
   )
@@ -229,7 +247,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     nonEmpty(cfg.apiBase) ?? nonEmpty(env.DS_BOT_XAI_API_BASE_URL),
     DEFAULT_XAI_API_BASE,
     'https://api.x.ai',
-    cfg.allowCustomOrigin === true,
+    allowCustomOrigin,
     rt.warn,
     'apiBase',
   )
@@ -253,20 +271,27 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
 
   let meta
   let pending = null
+  // `sessionGen` fences authenticated session mutations (refresh, sign-out,
+  // fresh login commit, dispose); `signInGen` fences in-flight sign-in attempts
+  // (including cancel) so an idle `cancel()` never aborts a background refresh.
   let sessionGen = 0
+  let signInGen = 0
   let signingOutCount = 0
   let refreshInFlight = null
+  let refreshInFlightGen = -1
   let authQueue = Promise.resolve()
   let syncQueue = Promise.resolve()
+  let catalogSyncRev = 0
   let relay = null
   let relayInfo = null
-  const closingServers = new Set()
+  const closingServers = new Map()
   let sessionExpired = false
   let temporaryError = null
   let disposed = false
 
   const isReadOnly = () => rt.readOnly?.() !== undefined
   const readOnlyError = () => Object.assign(new Error(rt.readOnly()), { code: 'bot/read-only' })
+  const leaseAware = () => typeof rt.teamWriteLease === 'function' && typeof rt.assertTeamWriteLease === 'function'
 
   const serializeAuth = (task) => {
     const next = authQueue.catch(() => {}).then(task)
@@ -290,20 +315,24 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     return meta
   }
 
-  const writeMeta = () => {
+  const writeMeta = (nextMeta) => {
     if (isReadOnly()) throw readOnlyError()
-    rt.assertTeamWriteLease?.(META_FILE)
+    const useLease = leaseAware()
+    const lease = useLease ? rt.teamWriteLease() : undefined
+    if (useLease) rt.assertTeamWriteLease(lease, META_FILE)
     mkdirSync(rt.home, { recursive: true })
     const temp = `${metaPath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
     try {
-      writeFileFlushedSync(temp, `${JSON.stringify(meta ?? {}, null, 2)}\n`, { mode: 0o600 })
+      writeFileFlushedSync(temp, `${JSON.stringify(nextMeta ?? {}, null, 2)}\n`, { mode: 0o600 })
       chmodSync(temp, 0o600)
+      if (useLease) rt.assertTeamWriteLease(lease, META_FILE)
       replaceFileSync(temp, metaPath)
     } catch (error) {
       try { rmSync(temp, { force: true }) } catch {}
       throw error
     }
     try { syncDirSync(rt.home) } catch {}
+    meta = nextMeta
   }
 
   const readSecret = async (name) => {
@@ -340,6 +369,13 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
 
   const closeServer = (server, force = false) => {
     if (!server) return Promise.resolve()
+    const existing = closingServers.get(server)
+    if (existing) {
+      if (force) {
+        try { server.closeAllConnections?.() } catch {}
+      }
+      return existing
+    }
     const p = new Promise((resolve) => {
       try {
         if (force) server.closeAllConnections?.()
@@ -351,9 +387,19 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
         resolve()
       }
     })
-    closingServers.add(p)
-    p.finally(() => closingServers.delete(p))
+    closingServers.set(server, p)
+    p.finally(() => closingServers.delete(server))
     return p
+  }
+
+  const drainClosingServers = async ({ force = false } = {}) => {
+    if (closingServers.size === 0) return
+    if (force) {
+      for (const server of closingServers.keys()) {
+        try { server.closeAllConnections?.() } catch {}
+      }
+    }
+    await Promise.allSettled(closingServers.values())
   }
 
   const closePending = ({ force = false, only = null, waitForServer = true } = {}) => {
@@ -388,9 +434,11 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     return relayInfo
   }
 
-  async function persistTokens(tokens, expectedGen, { isRefresh = false } = {}) {
+  async function persistTokens(tokens, { isRefresh = false, expectedSessionGen, expectedSignInGen } = {}) {
     return serializeAuth(async () => {
-      if (disposed || isReadOnly() || expectedGen !== sessionGen) return false
+      if (disposed || isReadOnly()) return false
+      if (isRefresh && expectedSessionGen !== sessionGen) return false
+      if (!isRefresh && expectedSignInGen !== signInGen) return false
       const access = typeof tokens?.access_token === 'string' ? tokens.access_token.trim() : ''
       const refresh = typeof tokens?.refresh_token === 'string' ? tokens.refresh_token.trim() : ''
       if (access === '') throw new Error('xAI token response is missing access_token.')
@@ -404,9 +452,17 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       } else if (!isRefresh) {
         await deleteSecret(REFRESH_SECRET)
       }
-      if (disposed || expectedGen !== sessionGen) {
-        await deleteSecret(ACCESS_SECRET).catch(() => {})
-        await deleteSecret(REFRESH_SECRET).catch(() => {})
+      // Never delete tokens on `disposed`, `isRefresh`, or while `signOut` is
+      // queued right behind us (so shutdown keeps rotated tokens and signOut
+      // can still read + revoke + delete them). Only roll back a fresh login
+      // that was explicitly canceled mid-write with no sign-out in flight.
+      if (isRefresh) {
+        if (disposed || expectedSessionGen !== sessionGen) return false
+      } else if (disposed || expectedSignInGen !== signInGen) {
+        if (!disposed && signingOutCount === 0) {
+          await deleteSecret(ACCESS_SECRET).catch(() => {})
+          await deleteSecret(REFRESH_SECRET).catch(() => {})
+        }
         return false
       }
       const nextMeta = {
@@ -418,8 +474,12 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       delete nextMeta.needsSignIn
       if (account) nextMeta.account = account
       else if (!isRefresh) delete nextMeta.account
-      meta = nextMeta
-      writeMeta()
+      writeMeta(nextMeta)
+      if (!isRefresh) {
+        sessionGen += 1
+        refreshInFlight = null
+        refreshInFlightGen = -1
+      }
       sessionExpired = false
       temporaryError = null
       return true
@@ -433,8 +493,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       temporaryError = null
       await deleteSecret(ACCESS_SECRET).catch(() => {})
       await deleteSecret(REFRESH_SECRET).catch(() => {})
-      meta = { ...readMeta(), needsSignIn: true }
-      try { writeMeta() } catch {}
+      try { writeMeta({ ...readMeta(), needsSignIn: true }) } catch {}
     })
   }
 
@@ -442,8 +501,8 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     if (isReadOnly()) {
       throw Object.assign(new Error('This window is read-only and cannot refresh the xAI session.'), { state: 'temporarily-unavailable' })
     }
-    if (refreshInFlight) return refreshInFlight
     const gen = sessionGen
+    if (refreshInFlight && refreshInFlightGen === gen) return refreshInFlight
     const job = (async () => {
       const refresh = await readSecret(REFRESH_SECRET)
       if (!refresh) {
@@ -486,7 +545,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       }
       let saved
       try {
-        saved = await persistTokens(tokens, gen, { isRefresh: true })
+        saved = await persistTokens(tokens, { isRefresh: true, expectedSessionGen: gen })
       } catch (error) {
         const msg = error?.message ?? 'Could not save refreshed xAI session.'
         if (!disposed && gen === sessionGen) temporaryError = msg
@@ -497,22 +556,34 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       }
       return tokens.access_token.trim()
     })().finally(() => {
-      if (refreshInFlight === job) refreshInFlight = null
+      if (refreshInFlight === job) {
+        refreshInFlight = null
+        refreshInFlightGen = -1
+      }
     })
     refreshInFlight = job
+    refreshInFlightGen = gen
     return job
   }
 
   async function resolveAccessToken({ forceRefresh = false, failedToken } = {}) {
+    const gen = sessionGen
     if (signingOutCount > 0) {
+      throw Object.assign(new Error('Sign in with xAI to use your subscription models.'), { state: 'signed-out' })
+    }
+    const initialInfo = readMeta()
+    if (sessionExpired || initialInfo.needsSignIn === true) {
+      throw Object.assign(new Error('Your xAI plan session expired or was revoked. Sign in again.'), { state: 'needs-sign-in' })
+    }
+    const access = await readSecret(ACCESS_SECRET)
+    const refresh = await readSecret(REFRESH_SECRET)
+    if (signingOutCount > 0 || gen !== sessionGen) {
       throw Object.assign(new Error('Sign in with xAI to use your subscription models.'), { state: 'signed-out' })
     }
     const info = readMeta()
     if (sessionExpired || info.needsSignIn === true) {
       throw Object.assign(new Error('Your xAI plan session expired or was revoked. Sign in again.'), { state: 'needs-sign-in' })
     }
-    const access = await readSecret(ACCESS_SECRET)
-    const refresh = await readSecret(REFRESH_SECRET)
     if (!access && !refresh) {
       throw Object.assign(new Error('Sign in with xAI to use your subscription models.'), { state: 'signed-out' })
     }
@@ -528,7 +599,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     }
     if (!refresh) {
       if (!forceRefresh && access) return access
-      await markSessionExpired(sessionGen)
+      await markSessionExpired(gen)
       throw Object.assign(new Error('Your xAI plan session expired. Sign in again.'), { state: 'needs-sign-in' })
     }
     return refreshTokensNow()
@@ -590,14 +661,14 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       const settings = serviceOf(rt.ctx, 'settings')
       const credentials = serviceOf(rt.ctx, 'credentials')
       if (!settings || !credentials) return []
-      const current = llmSection(settings)
-      const previous = current?.value?.providers?.[XAI_PLAN_PROVIDER]
       const currentStatus = await status()
       if (disposed || isReadOnly()) return []
+      const current = llmSection(settings)
+      const previous = current?.value?.providers?.[XAI_PLAN_PROVIDER]
 
       if (currentStatus.state === 'signed-out' && !readMeta().established) {
         if (current?.user?.providers?.[XAI_PLAN_PROVIDER]) {
-          await settings.mutate('llm-pi-ai', [{ op: 'unset', path: ['providers', XAI_PLAN_PROVIDER] }], current.revision)
+          await settings.mutate('llm-pi-ai', [{ op: 'unset', path: ['providers', XAI_PLAN_PROVIDER] }], llmSection(settings)?.revision)
           await credentials.unset(XAI_PLAN_KEY_REF)
           rt.dropCatalog?.()
         }
@@ -637,6 +708,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       if (models.length > 0 && typeof rt.saveProviderModels === 'function' && !disposed && !isReadOnly()) {
         await rt.saveProviderModels({ provider: XAI_PLAN_PROVIDER, models })
       }
+      catalogSyncRev += 1
       return models
     }
     const result = syncQueue.then(work)
@@ -683,14 +755,17 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       state: 'connected',
       ...(account ? { account } : {}),
       ...(expiresAt !== undefined ? { expiresAt } : {}),
+      catalogRev: catalogSyncRev,
     }
   }
 
   async function startDeviceSignIn() {
-    await closePending({ force: true })
-    sessionGen += 1
-    const gen = sessionGen
+    const gen = ++signInGen
     temporaryError = null
+    await closePending({ force: true })
+    if (disposed || gen !== signInGen) {
+      throw invalid('xAI sign-in was canceled.')
+    }
     const response = await send(`${issuerBase}/oauth2/device/code`, {
       method: 'POST',
       headers: formHeaders(),
@@ -700,7 +775,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
         referrer: 'ds-bot',
       }).toString(),
     })
-    if (disposed || gen !== sessionGen) {
+    if (disposed || gen !== signInGen) {
       throw invalid('xAI sign-in was canceled.')
     }
     if (!response.ok) {
@@ -708,22 +783,30 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       throw new Error(`xAI device authorization failed (${response.status})${detail ? `: ${detail.slice(0, 160)}` : ''}`)
     }
     const device = await response.json()
-    if (disposed || gen !== sessionGen) {
+    if (disposed || gen !== signInGen) {
       throw invalid('xAI sign-in was canceled.')
     }
     if (!device?.device_code || !device?.user_code || !device?.verification_uri) {
       throw new Error('xAI device authorization response was incomplete.')
     }
+    const verificationUri = String(device.verification_uri).trim()
+    if (!isSafeVerificationUrl(verificationUri, allowCustomOrigin)) {
+      throw new Error('xAI returned an untrusted verification URL.')
+    }
+    const rawComplete = typeof device.verification_uri_complete === 'string'
+      ? device.verification_uri_complete.trim()
+      : ''
+    const verificationUriComplete = isSafeVerificationUrl(rawComplete, allowCustomOrigin)
+      ? rawComplete
+      : verificationUri
     const expiresInMs = positiveSecondsMs(device.expires_in, DEVICE_DEFAULT_EXPIRES_MS)
     const expiresAt = Date.now() + expiresInMs
     const controller = new AbortController()
     const publicView = {
       kind: 'device',
       userCode: String(device.user_code),
-      verificationUri: String(device.verification_uri),
-      verificationUriComplete: typeof device.verification_uri_complete === 'string'
-        ? device.verification_uri_complete
-        : String(device.verification_uri),
+      verificationUri,
+      verificationUriComplete,
       expiresAt,
     }
     const entry = {
@@ -735,13 +818,13 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     }
     entry.timer = setTimeout(() => {
       if (pending === entry) {
-        if (!disposed && gen === sessionGen) temporaryError = 'xAI sign-in code expired. Try again.'
+        if (!disposed && gen === signInGen) temporaryError = 'xAI sign-in code expired. Try again.'
         void closePending({ force: true, only: entry })
       }
     }, expiresInMs + 5_000)
     entry.timer.unref?.()
     await closePending({ force: true })
-    if (disposed || gen !== sessionGen) {
+    if (disposed || gen !== signInGen) {
       clearTimeout(entry.timer)
       controller.abort()
       throw invalid('xAI sign-in was canceled.')
@@ -776,17 +859,18 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
         if (pollRes.ok) {
           const tokens = await pollRes.json().catch(() => null)
           if (!tokens?.access_token) {
-            if (!disposed && gen === sessionGen) temporaryError = 'xAI token response was incomplete.'
+            if (!disposed && gen === signInGen) temporaryError = 'xAI token response was incomplete.'
             await closePending({ force: true, only: entry })
             return
           }
           try {
-            const saved = await persistTokens(tokens, gen, { isRefresh: false })
-            await closePending({ force: true, only: entry })
+            clearTimeout(entry.timer)
+            const saved = await persistTokens(tokens, { isRefresh: false, expectedSignInGen: gen })
             if (saved) await synchronize(true).catch(() => {})
+            await closePending({ force: true, only: entry })
           } catch (error) {
             await closePending({ force: true, only: entry })
-            if (!disposed && gen === sessionGen) temporaryError = error?.message ?? 'Could not save xAI session.'
+            if (!disposed && gen === signInGen) temporaryError = error?.message ?? 'Could not save xAI session.'
           }
           return
         }
@@ -801,7 +885,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
           continue
         }
         await closePending({ force: true, only: entry })
-        if (!disposed && gen === sessionGen) {
+        if (!disposed && gen === signInGen) {
           if (code === 'access_denied' || code === 'authorization_denied') {
             temporaryError = 'xAI sign-in was canceled.'
           } else if (code === 'expired_token') {
@@ -813,7 +897,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
         return
       }
       if (pending === entry) {
-        if (!disposed && gen === sessionGen) temporaryError = 'xAI sign-in code expired. Try again.'
+        if (!disposed && gen === signInGen) temporaryError = 'xAI sign-in code expired. Try again.'
         await closePending({ force: true, only: entry })
       }
     })()
@@ -847,12 +931,20 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
         throw new Error(`xAI token exchange failed (${response.status})${detail ? `: ${detail.slice(0, 160)}` : ''}`)
       }
       const tokens = await response.json()
-      const saved = await persistTokens(tokens, entry.gen, { isRefresh: false })
+      clearTimeout(entry.timer)
+      const saved = await persistTokens(tokens, { isRefresh: false, expectedSignInGen: entry.gen })
       if (!saved) {
         throw invalid('xAI sign-in was superseded or canceled.')
       }
-      await closePending({ force: false, only: entry, waitForServer: !fromCallback })
-      await synchronize(true).catch(() => {})
+      if (fromCallback) {
+        // Return the browser confirmation page immediately while catalog sync
+        // runs in the background; `catalogRev` wakes the UI poller when done.
+        await closePending({ force: false, only: entry, waitForServer: false })
+        void synchronize(true).catch(() => {})
+      } else {
+        await synchronize(true).catch(() => {})
+        await closePending({ force: false, only: entry, waitForServer: true })
+      }
       return status()
     } catch (error) {
       await closePending({ force: false, only: entry, waitForServer: !fromCallback })
@@ -861,11 +953,13 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
   }
 
   async function startBrowserSignIn() {
-    await closePending({ force: true })
-    if (closingServers.size > 0) await Promise.allSettled(closingServers)
-    sessionGen += 1
-    const gen = sessionGen
+    const gen = ++signInGen
     temporaryError = null
+    await closePending({ force: true })
+    await drainClosingServers({ force: true })
+    if (disposed || gen !== signInGen) {
+      throw invalid('xAI sign-in was canceled.')
+    }
 
     const verifier = base64Url(randomBytes(48))
     const challenge = base64Url(createHash('sha256').update(verifier).digest())
@@ -908,7 +1002,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       const err = parsed.searchParams.get('error')
       if (err) {
         await closePending({ force: false, only: entry, waitForServer: false })
-        if (!disposed && entry.gen === sessionGen) {
+        if (!disposed && entry.gen === signInGen) {
           temporaryError = parsed.searchParams.get('error_description') || `xAI sign-in failed (${err}).`
         }
         res.writeHead(200, CALLBACK_SECURITY_HEADERS)
@@ -918,7 +1012,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       const code = parsed.searchParams.get('code') ?? ''
       if (!code) {
         await closePending({ force: false, only: entry, waitForServer: false })
-        if (!disposed && entry.gen === sessionGen) {
+        if (!disposed && entry.gen === signInGen) {
           temporaryError = 'xAI sign-in callback was missing an authorization code.'
         }
         res.writeHead(400, CALLBACK_SECURITY_HEADERS)
@@ -932,7 +1026,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
       } catch (error) {
         if (!error?.alreadyExchanging) {
           await closePending({ force: false, only: entry, waitForServer: false })
-          if (!disposed && entry.gen === sessionGen) {
+          if (!disposed && entry.gen === signInGen) {
             temporaryError = error?.message ?? 'xAI sign-in failed.'
           }
         }
@@ -948,7 +1042,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
         resolve(server.address().port)
       })
     })
-    if (disposed || gen !== sessionGen) {
+    if (disposed || gen !== signInGen) {
       await closeServer(server, true)
       throw invalid('xAI sign-in was canceled.')
     }
@@ -980,13 +1074,13 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     }
     entry.timer = setTimeout(() => {
       if (pending === entry) {
-        if (!disposed && gen === sessionGen) temporaryError = 'xAI sign-in timed out. Try again.'
+        if (!disposed && gen === signInGen) temporaryError = 'xAI sign-in timed out. Try again.'
         void closePending({ force: true, only: entry })
       }
     }, SIGN_IN_TIMEOUT_MS)
     entry.timer.unref?.()
     await closePending({ force: true })
-    if (disposed || gen !== sessionGen) {
+    if (disposed || gen !== signInGen) {
       clearTimeout(entry.timer)
       await closeServer(server, true)
       throw invalid('xAI sign-in was canceled.')
@@ -1030,7 +1124,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
 
   async function cancel() {
     if (isReadOnly()) throw readOnlyError()
-    sessionGen += 1
+    signInGen += 1
     await closePending({ force: true })
     temporaryError = null
     return status()
@@ -1056,28 +1150,37 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
 
   async function signOut() {
     if (isReadOnly()) throw readOnlyError()
+    // Bump both generations and enqueue the local wipe synchronously before any
+    // await so concurrent cancel/sign-in/dispose cannot skip local secret removal
+    // and any subsequent sign-in queues its writes strictly after this wipe.
     sessionGen += 1
+    signInGen += 1
     const gen = sessionGen
     signingOutCount += 1
     refreshInFlight = null
+    refreshInFlightGen = -1
     sessionExpired = false
     temporaryError = null
+
+    const localCleanup = serializeAuth(async () => {
+      if (isReadOnly()) throw readOnlyError()
+      const refresh = await readSecret(REFRESH_SECRET)
+      const access = await readSecret(ACCESS_SECRET)
+      await deleteSecret(ACCESS_SECRET)
+      await deleteSecret(REFRESH_SECRET)
+      const info = readMeta()
+      writeMeta(info.established ? { established: true, issuer: info.issuer } : {})
+      const list = []
+      if (refresh) list.push([refresh, 'refresh_token'])
+      if (access) list.push([access, 'access_token'])
+      return list
+    })
+
     try {
-      await closePending({ force: true })
-      const tokensToRevoke = await serializeAuth(async () => {
-        if (disposed || gen !== sessionGen) return []
-        const refresh = await readSecret(REFRESH_SECRET)
-        const access = await readSecret(ACCESS_SECRET)
-        await deleteSecret(ACCESS_SECRET)
-        await deleteSecret(REFRESH_SECRET)
-        const info = readMeta()
-        meta = info.established ? { established: true, issuer: info.issuer } : {}
-        writeMeta()
-        const list = []
-        if (refresh) list.push([refresh, 'refresh_token'])
-        if (access) list.push([access, 'access_token'])
-        return list
-      })
+      const [, tokensToRevoke] = await Promise.all([
+        closePending({ force: true }),
+        localCleanup,
+      ])
 
       let remoteRevocationConfirmed = true
       for (const [tok, hint] of tokensToRevoke) {
@@ -1131,11 +1234,13 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
     return () => {
       disposed = true
       sessionGen += 1
+      signInGen += 1
       const pendingClose = closePending({ force: true })
+      const drainClose = drainClosingServers({ force: true })
       const activeRelay = relay
       relay = null
       relayInfo = null
-      return Promise.allSettled([pendingClose, ...closingServers, activeRelay?.close?.()])
+      return Promise.allSettled([pendingClose, drainClose, activeRelay?.close?.()])
     }
   }, 'ds-bot: xai-plan')
 

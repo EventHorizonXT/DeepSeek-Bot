@@ -24,6 +24,7 @@ export function XaiPlanSettings({ actions, apply, provider }) {
   const generation = useRef(0)
   const busy = useRef(null)
   const lastState = useRef(null)
+  const lastCatalogRev = useRef(null)
   const applyRef = useRef(apply)
   applyRef.current = apply
   const windowRef = useRef(null)
@@ -38,10 +39,15 @@ export function XaiPlanSettings({ actions, apply, provider }) {
         const next = await actions.xaiPlan()
         if (!disposed && version === generation.current) {
           const becameConnected = lastState.current !== null && lastState.current !== 'connected' && next?.state === 'connected'
+          const catalogUpdated = next?.state === 'connected'
+            && typeof next.catalogRev === 'number'
+            && lastCatalogRev.current !== null
+            && next.catalogRev !== lastCatalogRev.current
           lastState.current = next?.state ?? null
+          if (typeof next?.catalogRev === 'number') lastCatalogRev.current = next.catalogRev
           setStatus(next)
           setPollError('')
-          if (becameConnected) {
+          if (becameConnected || catalogUpdated) {
             setError('')
             void Promise.resolve(applyRef.current(actions.providers())).catch(() => {})
             void actions.refreshModels?.()
@@ -112,6 +118,7 @@ export function XaiPlanSettings({ actions, apply, provider }) {
       if (live.current && version === generation.current) {
         if (kind !== 'models') {
           lastState.current = next?.state ?? null
+          if (typeof next?.catalogRev === 'number') lastCatalogRev.current = next.catalogRev
           setStatus(next)
           if (next?.state === 'connected') refreshCatalog = true
         }
@@ -131,7 +138,9 @@ export function XaiPlanSettings({ actions, apply, provider }) {
         const next = await actions.xaiPlan()
         if (live.current && version === generation.current) {
           if (lastState.current !== 'connected' && next?.state === 'connected') refreshCatalog = true
+          if (next?.state === 'connected' && typeof next.catalogRev === 'number' && lastCatalogRev.current !== null && next.catalogRev !== lastCatalogRev.current) refreshCatalog = true
           lastState.current = next?.state ?? null
+          if (typeof next?.catalogRev === 'number') lastCatalogRev.current = next.catalogRev
           setStatus(next)
         }
       } catch { /* Keep the last known status and the operation error. */ }

@@ -77255,6 +77255,7 @@ function XaiPlanSettings({ actions, apply: apply2, provider }) {
   const generation = (0, import_react84.useRef)(0);
   const busy = (0, import_react84.useRef)(null);
   const lastState = (0, import_react84.useRef)(null);
+  const lastCatalogRev = (0, import_react84.useRef)(null);
   const applyRef = (0, import_react84.useRef)(apply2);
   applyRef.current = apply2;
   const windowRef = (0, import_react84.useRef)(null);
@@ -77268,10 +77269,12 @@ function XaiPlanSettings({ actions, apply: apply2, provider }) {
         const next = await actions.xaiPlan();
         if (!disposed && version2 === generation.current) {
           const becameConnected = lastState.current !== null && lastState.current !== "connected" && next?.state === "connected";
+          const catalogUpdated = next?.state === "connected" && typeof next.catalogRev === "number" && lastCatalogRev.current !== null && next.catalogRev !== lastCatalogRev.current;
           lastState.current = next?.state ?? null;
+          if (typeof next?.catalogRev === "number") lastCatalogRev.current = next.catalogRev;
           setStatus(next);
           setPollError("");
-          if (becameConnected) {
+          if (becameConnected || catalogUpdated) {
             setError("");
             void Promise.resolve(applyRef.current(actions.providers())).catch(() => {
             });
@@ -77338,6 +77341,7 @@ function XaiPlanSettings({ actions, apply: apply2, provider }) {
       if (live.current && version2 === generation.current) {
         if (kind !== "models") {
           lastState.current = next?.state ?? null;
+          if (typeof next?.catalogRev === "number") lastCatalogRev.current = next.catalogRev;
           setStatus(next);
           if (next?.state === "connected") refreshCatalog = true;
         }
@@ -77357,7 +77361,9 @@ function XaiPlanSettings({ actions, apply: apply2, provider }) {
         const next = await actions.xaiPlan();
         if (live.current && version2 === generation.current) {
           if (lastState.current !== "connected" && next?.state === "connected") refreshCatalog = true;
+          if (next?.state === "connected" && typeof next.catalogRev === "number" && lastCatalogRev.current !== null && next.catalogRev !== lastCatalogRev.current) refreshCatalog = true;
           lastState.current = next?.state ?? null;
+          if (typeof next?.catalogRev === "number") lastCatalogRev.current = next.catalogRev;
           setStatus(next);
         }
       } catch {
