@@ -38,7 +38,6 @@ test('coordination-db idle reconcileRuntimeInvariants skips write tx when clean 
 
 test('inboxView reuses precomputed subviews without double-calling live view providers', () => {
   let approvalsCalls = 0
-  let pausedCalls = 0
   let learningCalls = 0
   let computerCalls = 0
   const rt = {
@@ -58,7 +57,6 @@ test('inboxView reuses precomputed subviews without double-calling live view pro
     selfOf: () => 'b1',
     cachedCatalog: () => [],
     approvalsView: () => { approvalsCalls += 1; return [{ id: 'ap1', tool: 'bash', botId: 'b1', sessionId: 's1', at: 100 }] },
-    pausedWorksView: () => { pausedCalls += 1; return [{ id: 'pw1', from: 'b1', goal: 'paused task', at: 200 }] },
     learningView: () => { learningCalls += 1; return { b1: [{ id: 'l1', kind: 'skill', name: 'fast', at: 300 }] } },
     computerLive: () => { computerCalls += 1; return { asks: {}, holds: {} } },
     browserChannel: { holdSnapshot: () => ({}) },
@@ -67,23 +65,20 @@ test('inboxView reuses precomputed subviews without double-calling live view pro
 
   // Direct call evaluates providers once.
   const direct = rt.inboxView()
-  assert.equal(direct.count, 3)
+  assert.equal(direct.count, 2)
   assert.equal(approvalsCalls, 1)
-  assert.equal(pausedCalls, 1)
   assert.equal(learningCalls, 1)
   assert.equal(computerCalls, 1)
 
   // Shared precomputed subviews produce byte-identical output with ZERO extra provider calls.
   const shared = rt.inboxView({
     approvals: [{ id: 'ap1', tool: 'bash', botId: 'b1', sessionId: 's1', at: 100 }],
-    paused: [{ id: 'pw1', from: 'b1', goal: 'paused task', at: 200 }],
     learning: { b1: [{ id: 'l1', kind: 'skill', name: 'fast', at: 300 }] },
     computerLive: { asks: {}, holds: {} },
     browserHolds: {},
   })
   assert.deepEqual(shared, direct)
   assert.equal(approvalsCalls, 1, 'approvalsView not called again')
-  assert.equal(pausedCalls, 1, 'pausedWorksView not called again')
   assert.equal(learningCalls, 1, 'learningView not called again')
   assert.equal(computerCalls, 1, 'computerLive not called again')
 })

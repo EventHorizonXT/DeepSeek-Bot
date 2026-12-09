@@ -684,8 +684,8 @@ export function install(rt) {
       browserHolds,
       // Everything across the team that waits on the user (inbox.js): one list for the
       // sidebar, the inbox page, the phone and notifications. Share precomputed subviews
-      // so live() never evaluates approvals/paused/learning/computer/browserHolds twice.
-      inbox: rt.inboxView?.({ approvals, computerLive, browserHolds, paused, learning }) ?? null,
+      // so live() never evaluates approvals/learning/computer/browserHolds twice.
+      inbox: rt.inboxView?.({ approvals, computerLive, browserHolds, learning }) ?? null,
       // Plugin runtime summary (active slots, restart status, installed count) updates
       // asynchronously as slots reconcile, so it rides on live().
       plugins: rt.pluginsSummary?.() ?? null,
