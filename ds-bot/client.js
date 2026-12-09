@@ -95850,7 +95850,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: Array.isArray(ui.exchange) ? ui.exchange.join(":") : String(ui.exchange),
       onDismiss: () => (actions.closeExchange ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react125.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions, useWork }), document.body)) : null,
+    }, (0, import_react_dom22.createPortal)((0, import_react125.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions }), document.body)) : null,
     activityBot && activityRoom?.members.includes(activityBot.id) ? (0, import_react125.createElement)(OverlayBoundary, {
       name: "group-activity",
       reset: groupActivity,
