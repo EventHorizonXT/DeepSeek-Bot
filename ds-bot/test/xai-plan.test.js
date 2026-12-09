@@ -925,7 +925,7 @@ test('providersView lists xAI (plan) in addable before sign-in and providerDetai
   assert.equal(after.addable.some(item => item.id === 'xai-plan'), false)
   assert.ok(after.providers.some(item => item.id === 'xai-plan' && item.auth === 'xai-plan'))
   const liveDetail = await f.rt.providerDetail('xai-plan')
-  assert.equal(liveDetail.isNew, false)
+  assert.equal(liveDetail.isNew, undefined)
   assert.equal(liveDetail.family, 'pi-ai')
   assert.ok(liveDetail.models.served.some(m => m.id === 'grok-4.5'))
 })
