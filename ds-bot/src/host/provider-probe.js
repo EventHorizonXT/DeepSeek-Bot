@@ -288,6 +288,13 @@ function buildProbeRequest({ baseURL, api, apiKey, extraHeaders, model, useMaxCo
   }
 }
 
+function shouldRetryMaxCompletionTokens(errText) {
+  if (typeof errText !== 'string' || errText === '') return false
+  const mentionsBoth = /\bmax_tokens\b[\s\S]{0,120}\bmax_completion_tokens\b|\bmax_completion_tokens\b[\s\S]{0,120}\bmax_tokens\b/i.test(errText)
+  if (!mentionsBoth) return false
+  return /unsupported|not\s+supported|use\s+['"`]?max_completion_tokens|instead/i.test(errText)
+}
+
 export async function probeHttpModel({ baseURL, api, apiKey, headers: extraHeaders, model, signal, fetchImpl = globalThis.fetch }) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const req = buildProbeRequest({ baseURL, api, apiKey, extraHeaders, model, useMaxCompletionTokens: attempt === 1 })
@@ -311,7 +318,7 @@ export async function probeHttpModel({ baseURL, api, apiKey, headers: extraHeade
     const contentType = String(response.headers?.get?.('content-type') ?? '').toLowerCase()
     if (!response.ok) {
       const errText = await readBoundedText(response, MAX_PROBE_BODY_BYTES).catch(() => '')
-      if (attempt === 0 && api === 'openai-completions' && response.status === 400 && /max_completion_tokens/i.test(errText) && !signal?.aborted) {
+      if (attempt === 0 && api === 'openai-completions' && response.status === 400 && shouldRetryMaxCompletionTokens(errText) && !signal?.aborted) {
         continue
       }
       return {
@@ -335,23 +342,25 @@ export async function probeHttpModel({ baseURL, api, apiKey, headers: extraHeade
     if (/^\s*(?:<!doctype\s+html|<html\b)/i.test(bodyText)) {
       return { ok: false, code: 'INVALID_RESPONSE', error: 'The endpoint returned HTML instead of an API response; check the endpoint URL' }
     }
-    const embeddedError = extractApiError(bodyText, { requireErrorKey: true })
+    let parsed
+    try {
+      parsed = JSON.parse(bodyText)
+    } catch {
+      return { ok: false, code: 'INVALID_RESPONSE', error: 'The endpoint did not answer with a valid JSON API response; check the endpoint URL' }
+    }
+    if (parsed === null || typeof parsed !== 'object') {
+      return { ok: false, code: 'INVALID_RESPONSE', error: 'The endpoint did not answer with a valid JSON API response; check the endpoint URL' }
+    }
+    const embeddedError = errorFromObject(parsed)
     if (embeddedError !== undefined) {
       return { ok: false, code: 'SERVER', error: sanitizeProbeError(embeddedError, apiKey) }
-    }
-    if (contentType.includes('json')) {
-      try {
-        JSON.parse(bodyText)
-      } catch {
-        return { ok: false, code: 'INVALID_RESPONSE', error: sanitizeProbeError(`${req.url} did not answer with valid JSON`, apiKey) }
-      }
     }
     return { ok: true }
   }
   return { ok: false, code: 'INVALID_REQUEST', error: 'HTTP 400' }
 }
 
-export async function probeStreamModel({ llm, provider, model, signal }) {
+export async function probeStreamModel({ llm, provider, model, signal, secret }) {
   let sawOutput = false
   let finish
   const iterable = llm.stream({
@@ -386,7 +395,7 @@ export async function probeStreamModel({ llm, provider, model, signal }) {
       ok: false,
       ...(status !== undefined ? { status } : {}),
       code,
-      error: sanitizeProbeError(error?.message || String(error)),
+      error: sanitizeProbeError(error?.message || String(error), secret),
     }
   }
   if (finish?.kind === 'error') {
@@ -397,12 +406,12 @@ export async function probeStreamModel({ llm, provider, model, signal }) {
       ok: false,
       ...(status !== undefined ? { status } : {}),
       code,
-      error: sanitizeProbeError(failure.message || code),
+      error: sanitizeProbeError(failure.message || code, secret),
     }
   }
   if (finish?.kind === 'aborted') {
     if (isTimeoutError(finish.failure, signal)) return { ok: false, code: 'TIMEOUT', error: 'Connection timed out' }
-    return { ok: false, code: 'ABORTED', error: sanitizeProbeError(finish.failure?.message || 'Test aborted') }
+    return { ok: false, code: 'ABORTED', error: sanitizeProbeError(finish.failure?.message || 'Test aborted', secret) }
   }
   if (finish?.kind === 'stop' || finish?.kind === 'max-tokens' || finish?.kind === 'tool-calls' || finish?.kind === 'refusal' || sawOutput) {
     return { ok: true }

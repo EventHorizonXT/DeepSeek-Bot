@@ -3322,6 +3322,7 @@ export const JA = {
   "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "先にエンドポイントの変更を保存するか、API キーを貼り付けてから取得してください",
   "Save the endpoint changes first, or paste the API key to test this endpoint": "先にエンドポイントの変更を保存するか、API キーを貼り付けてからテストしてください",
   "The endpoint returned HTML instead of an API response; check the endpoint URL": "API 応答ではなく HTML が返されました。エンドポイント URL を確認してください",
+  "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "有効な JSON API 応答が返されませんでした。エンドポイント URL を確認してください",
   "The endpoint redirected the request; enter the final URL directly": "リクエストがリダイレクトされました。最終 URL を直接入力してください",
   "The model returned an empty response": "モデルから空の応答が返されました",
   "Reorder {name}": "{name} を並べ替え",

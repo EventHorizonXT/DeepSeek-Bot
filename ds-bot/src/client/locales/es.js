@@ -3355,6 +3355,7 @@ export const ES = {
   "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Guarda primero los cambios del endpoint o pega la clave API para obtener modelos",
   "Save the endpoint changes first, or paste the API key to test this endpoint": "Guarda primero los cambios del endpoint o pega la clave API para probar",
   "The endpoint returned HTML instead of an API response; check the endpoint URL": "El endpoint devolvió HTML en lugar de una respuesta API; revisa la URL",
+  "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "El endpoint no devolvió una respuesta API JSON válida; revisa la URL",
   "The endpoint redirected the request; enter the final URL directly": "El endpoint redirigió la solicitud; introduce la URL final directamente",
   "The model returned an empty response": "El modelo devolvió una respuesta vacía",
   "Reorder {name}": "Reordenar {name}",

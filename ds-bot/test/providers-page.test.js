@@ -1359,6 +1359,7 @@ test('connection Test and per-model Test show latency and dismissible errors, an
   await settle()
   assert.equal(byClass('bt-pv-conn-status').length, 0, 'late response from previous endpoint is dropped')
   assert.equal(formatLatency(85), '85 ms')
+  assert.equal(formatLatency(999.6), '1.0 s')
   assert.equal(formatLatency(1250), '1.3 s')
   assert.equal(formatLatency(12400), '12 s')
 })

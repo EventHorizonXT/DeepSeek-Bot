@@ -845,7 +845,8 @@ export function install(rt, { fetchImpl = globalThis.fetch } = {}) {
       if (canUseStream) {
         const catalog = await rt.catalog({ fresh: true })
         if (catalog.some(item => item.provider === provider && item.id === model)) {
-          const result = await probeStreamModel({ llm: ctx.llm, provider, model, signal: controller.signal })
+          const secret = await resolveStoredKey(entry, profile, credentials).catch(() => undefined)
+          const result = await probeStreamModel({ llm: ctx.llm, provider, model, signal: controller.signal, secret })
           return { ...result, mode: 'model', model, latencyMs: elapsed() }
         }
       }

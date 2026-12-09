@@ -3125,6 +3125,7 @@ var init_zh = __esm({
       "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "请先保存新的接口地址，或粘贴 API Key 后再获取模型",
       "Save the endpoint changes first, or paste the API key to test this endpoint": "请先保存新的接口地址，或粘贴 API Key 后再测试",
       "The endpoint returned HTML instead of an API response; check the endpoint URL": "接口返回了 HTML 页面而非 API 响应，请检查接口地址",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "接口未返回有效的 JSON API 响应，请检查接口地址",
       "The endpoint redirected the request; enter the final URL directly": "接口发生了重定向，请直接填写最终地址",
       "The model returned an empty response": "模型返回了空响应",
       "Reorder {name}": "调整 {name} 的顺序",
@@ -7342,6 +7343,7 @@ var init_ja = __esm({
       "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "先にエンドポイントの変更を保存するか、API キーを貼り付けてから取得してください",
       "Save the endpoint changes first, or paste the API key to test this endpoint": "先にエンドポイントの変更を保存するか、API キーを貼り付けてからテストしてください",
       "The endpoint returned HTML instead of an API response; check the endpoint URL": "API 応答ではなく HTML が返されました。エンドポイント URL を確認してください",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "有効な JSON API 応答が返されませんでした。エンドポイント URL を確認してください",
       "The endpoint redirected the request; enter the final URL directly": "リクエストがリダイレクトされました。最終 URL を直接入力してください",
       "The model returned an empty response": "モデルから空の応答が返されました",
       "Reorder {name}": "{name} を並べ替え",
@@ -11797,6 +11799,7 @@ var init_ko = __esm({
       "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "먼저 엔드포인트 변경 사항을 저장하거나 API 키를 붙여넣은 뒤 모델을 가져오세요",
       "Save the endpoint changes first, or paste the API key to test this endpoint": "먼저 엔드포인트 변경 사항을 저장하거나 API 키를 붙여넣은 뒤 테스트하세요",
       "The endpoint returned HTML instead of an API response; check the endpoint URL": "API 응답 대신 HTML이 반환되었습니다. 엔드포인트 URL을 확인하세요",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "유효한 JSON API 응답이 반환되지 않았습니다. 엔드포인트 URL을 확인하세요",
       "The endpoint redirected the request; enter the final URL directly": "요청이 리디렉션되었습니다. 최종 URL을 직접 입력하세요",
       "The model returned an empty response": "모델이 빈 응답을 반환했습니다",
       "Reorder {name}": "{name} 순서 변경",
@@ -16253,6 +16256,7 @@ var init_es = __esm({
       "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Guarda primero los cambios del endpoint o pega la clave API para obtener modelos",
       "Save the endpoint changes first, or paste the API key to test this endpoint": "Guarda primero los cambios del endpoint o pega la clave API para probar",
       "The endpoint returned HTML instead of an API response; check the endpoint URL": "El endpoint devolvió HTML en lugar de una respuesta API; revisa la URL",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "El endpoint no devolvió una respuesta API JSON válida; revisa la URL",
       "The endpoint redirected the request; enter the final URL directly": "El endpoint redirigió la solicitud; introduce la URL final directamente",
       "The model returned an empty response": "El modelo devolvió una respuesta vacía",
       "Reorder {name}": "Reordenar {name}",
@@ -20665,6 +20669,7 @@ var init_fr = __esm({
       "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Enregistrez d'abord le point de terminaison ou collez la clé API pour récupérer les modèles",
       "Save the endpoint changes first, or paste the API key to test this endpoint": "Enregistrez d'abord le point de terminaison ou collez la clé API pour tester",
       "The endpoint returned HTML instead of an API response; check the endpoint URL": "Le point de terminaison a renvoyé du HTML au lieu d'une réponse API ; vérifiez l'URL",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "Le point de terminaison n'a pas renvoyé une réponse API JSON valide ; vérifiez l'URL",
       "The endpoint redirected the request; enter the final URL directly": "Le point de terminaison a redirigé la requête ; saisissez directement l'URL finale",
       "The model returned an empty response": "Le modèle a renvoyé une réponse vide",
       "Reorder {name}": "Réordonner {name}",
@@ -25120,6 +25125,7 @@ var init_de = __esm({
       "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Speichere zuerst den Endpunkt oder füge den API-Schlüssel ein, um Modelle abzurufen",
       "Save the endpoint changes first, or paste the API key to test this endpoint": "Speichere zuerst den Endpunkt oder füge den API-Schlüssel ein, um zu testen",
       "The endpoint returned HTML instead of an API response; check the endpoint URL": "Der Endpunkt hat HTML statt einer API-Antwort geliefert; prüfe die URL",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "Der Endpunkt hat keine gültige JSON-API-Antwort geliefert; prüfe die URL",
       "The endpoint redirected the request; enter the final URL directly": "Der Endpunkt hat die Anfrage umgeleitet; gib die endgültige URL direkt ein",
       "The model returned an empty response": "Das Modell hat eine leere Antwort zurückgegeben",
       "Reorder {name}": "{name} verschieben",
@@ -77631,8 +77637,9 @@ function parseModelIds(raw) {
 }
 function formatLatency(ms) {
   if (!Number.isFinite(ms) || ms < 0) return "";
-  if (ms < 1e3) return `${Math.round(ms)} ms`;
-  return `${(ms / 1e3).toFixed(ms >= 1e4 ? 0 : 1)} s`;
+  const rounded = Math.round(ms);
+  if (rounded < 1e3) return `${rounded} ms`;
+  return `${(rounded / 1e3).toFixed(rounded >= 1e4 ? 0 : 1)} s`;
 }
 function testBadgeText(entry) {
   if (!entry) return "";
@@ -77680,6 +77687,7 @@ function ModelsEditor({
   (0, import_react84.useEffect)(() => {
     setAskError("");
     setAskSource(null);
+    setPicker(null);
   }, [draft.baseURL, draft.api, draft.key]);
   const order = view.rows.map((row) => row.id).join("\0");
   useFlip(list, order, "[data-flip]:not([data-dragging])");

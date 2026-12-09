@@ -480,8 +480,9 @@ export function parseModelIds(raw) {
 // A probe round-trip duration as a short tabular label: "240 ms", "1.4 s", "12 s".
 export function formatLatency(ms) {
   if (!Number.isFinite(ms) || ms < 0) return ''
-  if (ms < 1000) return `${Math.round(ms)} ms`
-  return `${(ms / 1000).toFixed(ms >= 10_000 ? 0 : 1)} s`
+  const rounded = Math.round(ms)
+  if (rounded < 1000) return `${rounded} ms`
+  return `${(rounded / 1000).toFixed(rounded >= 10_000 ? 0 : 1)} s`
 }
 
 function testBadgeText(entry) {
@@ -514,7 +515,7 @@ export function ModelsEditor({
   const box = useRef(null)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
-  useEffect(() => { setAskError(''); setAskSource(null) }, [draft.baseURL, draft.api, draft.key])
+  useEffect(() => { setAskError(''); setAskSource(null); setPicker(null) }, [draft.baseURL, draft.api, draft.key])
   const order = view.rows.map(row => row.id).join('\u0000')
   useFlip(list, order, '[data-flip]:not([data-dragging])')
   useMorph(box, picker === null ? 'list' : 'picker')

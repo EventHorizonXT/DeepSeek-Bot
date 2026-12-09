@@ -3322,6 +3322,7 @@ export const FR = {
   "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Enregistrez d'abord le point de terminaison ou collez la clé API pour récupérer les modèles",
   "Save the endpoint changes first, or paste the API key to test this endpoint": "Enregistrez d'abord le point de terminaison ou collez la clé API pour tester",
   "The endpoint returned HTML instead of an API response; check the endpoint URL": "Le point de terminaison a renvoyé du HTML au lieu d'une réponse API ; vérifiez l'URL",
+  "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "Le point de terminaison n'a pas renvoyé une réponse API JSON valide ; vérifiez l'URL",
   "The endpoint redirected the request; enter the final URL directly": "Le point de terminaison a redirigé la requête ; saisissez directement l'URL finale",
   "The model returned an empty response": "Le modèle a renvoyé une réponse vide",
   "Reorder {name}": "Réordonner {name}",

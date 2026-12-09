@@ -3355,6 +3355,7 @@ export const KO = {
   "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "먼저 엔드포인트 변경 사항을 저장하거나 API 키를 붙여넣은 뒤 모델을 가져오세요",
   "Save the endpoint changes first, or paste the API key to test this endpoint": "먼저 엔드포인트 변경 사항을 저장하거나 API 키를 붙여넣은 뒤 테스트하세요",
   "The endpoint returned HTML instead of an API response; check the endpoint URL": "API 응답 대신 HTML이 반환되었습니다. 엔드포인트 URL을 확인하세요",
+  "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "유효한 JSON API 응답이 반환되지 않았습니다. 엔드포인트 URL을 확인하세요",
   "The endpoint redirected the request; enter the final URL directly": "요청이 리디렉션되었습니다. 최종 URL을 직접 입력하세요",
   "The model returned an empty response": "모델이 빈 응답을 반환했습니다",
   "Reorder {name}": "{name} 순서 변경",

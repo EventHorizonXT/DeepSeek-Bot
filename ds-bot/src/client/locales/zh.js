@@ -3070,6 +3070,7 @@ export const ZH = {
   "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "请先保存新的接口地址，或粘贴 API Key 后再获取模型",
   "Save the endpoint changes first, or paste the API key to test this endpoint": "请先保存新的接口地址，或粘贴 API Key 后再测试",
   "The endpoint returned HTML instead of an API response; check the endpoint URL": "接口返回了 HTML 页面而非 API 响应，请检查接口地址",
+  "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "接口未返回有效的 JSON API 响应，请检查接口地址",
   "The endpoint redirected the request; enter the final URL directly": "接口发生了重定向，请直接填写最终地址",
   "The model returned an empty response": "模型返回了空响应",
   "Reorder {name}": "调整 {name} 的顺序",
