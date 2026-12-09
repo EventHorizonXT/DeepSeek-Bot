@@ -23,6 +23,7 @@ import { frameLayout, dragColumn, RAIL_WIDTH, FALLBACK_SIDEBAR_WIDTH, userSideba
 import { chatRoom, dshCollapsed } from './chat-room.js'
 import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
 import { Dialog } from './ui/dialog.js'
+import { LAYER } from './ui/layers.js'
 import { InboxEntry, waitLineOf, waitsOf } from './inbox-summary.js'
 import { awayText, minutesLabel, statusFacts, useMinuteNow, waitText } from './bot-status.js'
 
@@ -1564,7 +1565,7 @@ function glideOnto(mark, from) {
   const inner = document.createElement('div')
   const copy = mark.cloneNode(true)
   copy.removeAttribute('data-live')
-  Object.assign(outer.style, { position: 'fixed', left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`, zIndex: '2147483647', pointerEvents: 'none' })
+  Object.assign(outer.style, { position: 'fixed', left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`, zIndex: String(LAYER.DRAG), pointerEvents: 'none' })
   Object.assign(inner.style, { width: '100%', height: '100%', transformOrigin: '0 0' })
   Object.assign(copy.style, { width: '100%', height: '100%' })
   copy.style.setProperty('--bt-ink-deepseek', getComputedStyle(mark).getPropertyValue('--bt-ink-deepseek'))

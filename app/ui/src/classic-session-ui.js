@@ -135,13 +135,7 @@ export function ClassicPromptTrace({ sessionId, data, active, panelProps }) {
   const stepOptions = [...steps].reverse()
   if (pickedStep && !steps.some(step => stepKey(step) === stepKey(pickedStep))) stepOptions.push(pickedStep)
   const labelOf = step => t('Turn {turn} · Step {step}', { turn: step.turn, step: step.step })
-  const stepGroups = []
-  for (const step of stepOptions) {
-    const group = labelOf(step).split(' · ')[0]
-    const last = stepGroups[stepGroups.length - 1]
-    if (last?.group === group) last.options.push({ value: stepKey(step), label: labelOf(step) })
-    else stepGroups.push({ group, options: [{ value: stepKey(step), label: labelOf(step) }] })
-  }
+  const stepMenuOptions = stepOptions.map(step => ({ value: stepKey(step), label: labelOf(step) }))
   return h('section', { ...panelProps, hidden: !active, tabIndex: 0, className: 'dsb-classic-trace' },
     h('div', { className: 'dsb-classic-trace-inner' },
       h('header', null, h('h2', null, t('Prompt trace')),
@@ -158,7 +152,7 @@ export function ClassicPromptTrace({ sessionId, data, active, panelProps }) {
           },
           options: [
             { value: '', label: selected && !pickedStep && matchesSelection ? labelOf(selected) : t('Latest step') },
-            ...stepGroups,
+            ...stepMenuOptions,
           ],
         })) : null,
         beforeSeq !== undefined ? h('button', { type: 'button', disabled: pending, onClick: () => pageTo(undefined) }, t('Newest steps')) : null,

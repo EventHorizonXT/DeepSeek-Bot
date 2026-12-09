@@ -76,7 +76,6 @@ class SettingsEntryBoundary extends Component {
     return h(Dialog, {
       variant: 'console',
       size: 'xl',
-      busy: true,
       registerEscape: false,
       label: t('Settings'),
       onClose: close,

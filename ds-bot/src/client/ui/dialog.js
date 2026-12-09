@@ -30,8 +30,8 @@ const bare = (layer, escapePriority, dismiss, extra = {}) => ({ layer, scrim: 'n
 
 export const DIALOG_VARIANTS = Object.freeze({
   modal: mask('MODAL', 'dim', ESCAPE_PRIORITY.DIALOG),
-  console: mask('CONSOLE', 'dim', ESCAPE_PRIORITY.DIALOG),
-  palette: mask('PALETTE', 'blur', ESCAPE_PRIORITY.PALETTE),
+  console: mask('CONSOLE', 'blur', ESCAPE_PRIORITY.DIALOG),
+  palette: mask('PALETTE', 'dim', ESCAPE_PRIORITY.PALETTE),
   sheet: bare(null, ESCAPE_PRIORITY.DIALOG, 'none'),
   lightbox: { ...mask('LIGHTBOX', 'dark', ESCAPE_PRIORITY.LIGHTBOX), frame: 'none' },
   anchored: bare('POPOVER', ESCAPE_PRIORITY.INLINE_ACTION, 'escape+outside', { frame: 'card' }),
@@ -123,6 +123,8 @@ export function Dialog({
   const internalRef = useRef(null)
   const ref = externalRef ?? internalRef
   const maskRef = useRef(null)
+  const downOnMask = useRef(false)
+  const downInside = useRef(false)
   const setMaskRef = (node) => {
     maskRef.current = node
     if (typeof layerRef === 'function') layerRef(node)
@@ -137,8 +139,13 @@ export function Dialog({
     }
   }
 
-  useEscape(() => { onClose?.() }, open && !leaving && escapeEnabled, { priority: escapePriorityEffective })
-  useCloseLayer(() => { onClose?.() }, open && !leaving && escapeEnabled, { priority: escapePriorityEffective })
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  const anchorRef = useRef(anchor)
+  anchorRef.current = anchor
+
+  useEscape(() => { onCloseRef.current?.() }, open && !leaving && escapeEnabled, { priority: escapePriorityEffective })
+  useCloseLayer(() => { onCloseRef.current?.() }, open && !leaving && hasMask && escapeEnabled, { priority: escapePriorityEffective })
   useModalFocusTrap(ref, open && !leaving && trapEffective, { initialFocusRef, isolateRootRef: maskRef })
 
   useEffect(() => {
@@ -153,21 +160,22 @@ export function Dialog({
   // Maskless outside dismissal (`escape+outside`): a press outside the dialog
   // node (and outside popups it owns, and outside any `anchor.within` ref) closes.
   useEffect(() => {
-    if (!open || leaving || !outsideEnabled || typeof onClose !== 'function' || typeof document === 'undefined') return undefined
+    if (!open || leaving || !outsideEnabled || typeof document === 'undefined') return undefined
     const onDown = (event) => {
+      if (typeof onCloseRef.current !== 'function') return
       const node = ref.current
       if (!node || event.target instanceof Node === false) return
       if (node.contains(event.target)) return
       if (ownedPopups([node]).some(popup => popup.contains?.(event.target))) return
-      for (const within of anchor?.within ?? []) {
+      for (const within of anchorRef.current?.within ?? []) {
         const el = within && typeof within === 'object' && 'current' in within ? within.current : within
         if (el?.contains?.(event.target)) return
       }
-      onClose()
+      onCloseRef.current()
     }
     document.addEventListener('mousedown', onDown, true)
     return () => { document.removeEventListener('mousedown', onDown, true) }
-  }, [open, leaving, outsideEnabled, onClose, anchor, ref])
+  }, [open, leaving, outsideEnabled, ref])
 
   if (!open && !leaving) return null
 
@@ -199,9 +207,13 @@ export function Dialog({
     'data-leaving': leaving ? '' : undefined,
     'aria-busy': busy || undefined,
     'data-busy': busy ? '' : undefined,
-    onSubmit,
-    onKeyDownCapture: hasMask ? undefined : onKeyDownCapture,
     ...dataAttrs,
+    onSubmit,
+    onMouseDown: (event) => {
+      downInside.current = true
+      dataAttrs?.onMouseDown?.(event)
+    },
+    onKeyDownCapture: hasMask ? undefined : (onKeyDownCapture ?? dataAttrs?.onKeyDownCapture),
     style: Object.keys(nodeStyle).length > 0 ? nodeStyle : undefined,
   },
   header !== null
@@ -233,10 +245,18 @@ export function Dialog({
     'data-leaving': leaving ? '' : undefined,
     onKeyDownCapture,
     onMouseDown: !scrimClassName ? (event) => {
-      if (event.button === 0 && event.target === event.currentTarget) handleBackdrop()
+      if (event.button === 0 && event.target === event.currentTarget) {
+        downOnMask.current = true
+        downInside.current = false
+        handleBackdrop()
+      }
     } : undefined,
     onClick: !scrimClassName ? (event) => {
-      if (event.target === event.currentTarget && event.detail === 0) handleBackdrop()
+      const fromMask = downOnMask.current
+      const fromInside = downInside.current
+      downOnMask.current = false
+      downInside.current = false
+      if (!fromMask && !fromInside && event.target === event.currentTarget) handleBackdrop()
     } : undefined,
   },
   scrimClassName ? h('div', {
@@ -254,6 +274,7 @@ export function Dialog({
 export const DIALOG_CSS = `
 :where(.bt-ui-dialog-mask){position:fixed;inset:0;z-index:var(--bt-z-modal);display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;animation:bt-veil-in .18s ease-out backwards}
 :where(.bt-ui-dialog-mask[data-layer="CONSOLE"]){z-index:var(--bt-z-console)}
+:where(.bt-ui-dialog-mask[data-layer="CONSOLE_CHILD"]){z-index:var(--bt-z-console-child)}
 :where(.bt-ui-dialog-mask[data-layer="PALETTE"]){z-index:var(--bt-z-palette)}
 :where(.bt-ui-dialog-mask[data-layer="MODAL"]){z-index:var(--bt-z-modal)}
 :where(.bt-ui-dialog-mask[data-layer="ALERT"]){z-index:var(--bt-z-alert)}
@@ -262,20 +283,26 @@ export const DIALOG_CSS = `
 :where(.bt-ui-dialog-mask[data-scrim="dark"]){background:rgba(0,0,0,.46)}
 :where(.bt-ui-dialog-mask[data-scrim="blur"]){background:var(--bt-palette-scrim,rgba(0,0,0,.28));-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 :where(.bt-ui-dialog-mask[data-scrim="none"]){background:transparent}
-:where(.bt-ui-dialog-mask[data-variant="palette"]){align-items:flex-start;padding-top:12vh}
-:where(.bt-ui-dialog-mask[data-variant="palette"][data-local]){position:absolute;z-index:2;padding-top:84px}
+:where(.bt-ui-dialog-mask[data-variant="console"]){inset:var(--bt-chrome-top,0px) 0 0;padding:0;font-family:var(--bt-font)}
+:where(.bt-ui-dialog-mask[data-variant="console"][data-scrim="blur"]){background:rgba(0,0,0,.32)}
+:where(body[data-ds-dark-theme] .bt-ui-dialog-mask[data-variant="console"][data-scrim="blur"]){background:rgba(0,0,0,.5)}
+:where(.bt-ui-dialog-mask[data-variant="palette"]){inset:var(--bt-chrome-top,0px) 0 0;align-items:flex-start;padding-top:12vh}
+:where(.bt-ui-dialog-mask[data-variant="palette"][data-scrim="dim"]){background:rgba(0,0,0,.18)}
+:where(body[data-ds-dark-theme] .bt-ui-dialog-mask[data-variant="palette"][data-scrim="dim"]){background:rgba(0,0,0,.38)}
+:where(.bt-ui-dialog-mask[data-variant="palette"][data-local]){position:absolute;inset:0;z-index:20;padding-top:84px;border-radius:inherit;background:var(--bt-palette-scrim)}
 :where(.bt-ui-dialog-mask[data-variant="lightbox"]){display:grid;place-items:center;background:rgba(0,0,0,.72)}
 :where(.bt-ui-dialog-mask[data-has-scrim]){background:transparent}
 :where(.bt-ui-dialog-mask[data-leaving]){opacity:0;pointer-events:none;transition:opacity .16s ease}
-:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask){padding-top:max(20px,var(--bt-titlebar-h,var(--dsb-band,40px)))}
-:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask:not([data-variant="palette"]):not([data-variant="lightbox"]):not([data-has-scrim]))::before,:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-has-scrim]>[data-bt-dialog-scrim])::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-titlebar-h,var(--dsb-band,40px));-webkit-app-region:drag;app-region:drag;z-index:1}
+:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask:not([data-variant="console"]):not([data-variant="palette"]):not([data-variant="lightbox"]):not([data-local])){padding-top:max(20px,var(--bt-titlebar-h,var(--dsb-band,40px)))}
+:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask:not([data-has-scrim]))::before,:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-has-scrim]>[data-bt-dialog-scrim])::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-modal-drag-h,var(--bt-titlebar-h,var(--dsb-band,40px)));-webkit-app-region:drag;app-region:drag;z-index:1}
 :where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-leaving]:not([data-has-scrim]))::before,:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-leaving][data-has-scrim]>[data-bt-dialog-scrim])::before{-webkit-app-region:initial;app-region:initial}
 :where(.bt-ui-dialog){position:relative;z-index:2;display:flex;flex-direction:column;width:min(520px,100%);max-height:min(760px,calc(100% - 16px));border-radius:16px;background:var(--bt-main);border:.5px solid var(--bt-line-2);box-shadow:0 24px 80px rgba(0,0,0,.24);color:var(--bt-ink);outline:none;overflow:hidden;-webkit-app-region:no-drag;app-region:no-drag;animation:bt-dialog-rise ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} backwards}
 :where(.bt-ui-dialog-sm){width:min(420px,100%)}
 :where(.bt-ui-dialog-lg){width:min(680px,100%)}
 :where(.bt-ui-dialog-xl){width:min(1100px,100%);height:min(780px,calc(100% - 16px))}
+:where(.bt-ui-dialog[data-variant="console"]){max-height:none}
 :where(.bt-ui-dialog[data-variant="palette"]){width:min(560px,100%)}
-:where(.bt-ui-dialog[data-variant="anchored"]){border-radius:12px}
+:where(.bt-ui-dialog[data-variant="anchored"]){width:auto;max-height:none;overflow:visible;border-radius:12px}
 :where(.bt-ui-dialog[data-variant="sheet"],.bt-ui-dialog[data-variant="stage"]){z-index:2}
 :where(.bt-ui-dialog[data-frame="none"]){width:auto;max-height:none;background:transparent;border:0;border-radius:0;box-shadow:none;overflow:visible;animation:none}
 :where(.bt-ui-dialog[data-layer="POPOVER"]){z-index:var(--bt-z-popover)}

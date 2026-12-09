@@ -134,9 +134,11 @@ test('AST guard: §6.4 boundary cases (22)', () => {
   // 11. Hand-written mask on Dialog is a carrier escape.
   assert.deepEqual(checks.dialogCarrierEscapes(F, "h(Dialog, { maskClassName: 'x' })"), ['maskClassName'])
   assert.deepEqual(checks.dialogCarrierEscapes(F, "h(Dialog, { scrimClassName: 'x' })"), ['scrimClassName'])
-  // 12. The variant API is the canonical form: no escape, no dialog finding.
-  assert.deepEqual(checks.dialogCarrierEscapes(F, "h(Dialog, { variant: 'palette' })"), [])
-  assert.deepEqual(checks.dialogs(F, "h(Dialog, { variant: 'inline', role: 'alertdialog' })"), [])
+  // 12. The variant API on canonical Dialog is clean; fake/unimported Dialog is flagged.
+  assert.deepEqual(checks.dialogCarrierEscapes(F, "import { Dialog } from './ui/dialog.js'\nh(Dialog, { variant: 'palette' })"), [])
+  assert.deepEqual(checks.dialogs(F, "import { Dialog } from './ui/dialog.js'\nh(Dialog, { variant: 'inline', role: 'alertdialog' })"), [])
+  assert.deepEqual(checks.dialogs(F, "function Dialog() {}\nh(Dialog, { role: 'dialog' })"), ["role:'dialog'"])
+  assert.deepEqual(checks.dialogs(F, "import { Dialog } from './fake-dialog.js'\nh(Dialog, { role: 'dialog' })"), ["role:'dialog'"])
   // 13. Bare card frame class.
   assert.deepEqual(checks.cardFrames(F, "h('div', { className: 'bt-q' })"), ["className:'bt-q'"])
   // 14/15. Layer specks: numeric z-index flagged, token var() allowed.
@@ -159,6 +161,20 @@ test('AST guard: §6.4 boundary cases (22)', () => {
   assert.deepEqual(checks.cards(F, "const R = /a\\/\\//; h('div', { className: 'bt-q-dock' })"), ['bt-q-dock'])
   // 22. Line comments are not code.
   assert.deepEqual(checks.dialogs(F, "// role: 'dialog'\nconst x = 1"), [])
+  // 23. Indirect props objects and spread variables cannot hide role:'dialog'.
+  assert.deepEqual(checks.dialogs(F, "const p = { role: 'dialog' }; h('div', p)"), ["role:'dialog'"])
+  assert.deepEqual(checks.dialogs(F, "const p = { role: 'alertdialog' }; h('div', { ...p })"), ["role:'alertdialog'"])
+  // 24. Single-arg h('select'), aliased h, and jsx('select') are all caught.
+  assert.equal(checks.selects(F, "h('select')").length, 1)
+  assert.equal(checks.selects(F, "const el = h; el('select', {})").length, 1)
+  assert.equal(checks.selects(F, "jsx('select', {})").length, 1)
+  // 25. Numeric string zIndex, computed arithmetic, .style.zIndex assignment, and setProperty('z-index') are caught.
+  assert.deepEqual(checks.layerSpecks(F, "h('div', { style: { zIndex: '1100' } })"), ['zIndex:1100'])
+  assert.deepEqual(checks.layerSpecks(F, "h('div', { style: { zIndex: 1000 + 100 } })"), ['zIndex:1100'])
+  assert.deepEqual(checks.layerSpecks(F, 'el.style.zIndex = 1100'), ['zIndex:1100'])
+  assert.deepEqual(checks.layerSpecks(F, "el.style.setProperty('z-index', '95')"), ['zIndex:95'])
+  // 26. approvalCards uses AST, so a `//` regex on the same line never hides `t('Allow once')`.
+  assert.deepEqual(checks.approvalCards(F, "const R = /a\\/\\//; t('Allow once')"), ['Allow once'])
 })
 
 test('AST guard: dialog carrier escapes stay at zero in the repo', () => {

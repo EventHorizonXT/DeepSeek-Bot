@@ -118,7 +118,10 @@ export const checks = {
     for (const m of text.matchAll(/z-index\s*:\s*(-?\d+(?:\.\d+)?)/gi)) {
       if (Number(m[1]) >= 45) out.push(`z-index:${m[1]}`)
     }
-    for (const m of text.matchAll(/\bzIndex\s*:\s*(-?\d+(?:\.\d+)?)/g)) {
+    for (const m of text.matchAll(/\bzIndex\s*[:=]\s*['"]?(-?\d+(?:\.\d+)?)['"]?/g)) {
+      if (Number(m[1]) >= 45) out.push(`zIndex:${m[1]}`)
+    }
+    for (const m of text.matchAll(/setProperty\(\s*['"]z-index['"]\s*,\s*['"]?(-?\d+(?:\.\d+)?)['"]?/g)) {
       if (Number(m[1]) >= 45) out.push(`zIndex:${m[1]}`)
     }
     return out

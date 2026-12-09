@@ -452,6 +452,7 @@ export function MemoryDialog({ owner, actions, leaving = false }) {
   return h(Fragment, null,
     h(Dialog, {
       variant: 'console',
+      layer: 'CONSOLE_CHILD',
       size: 'lg',
       leaving,
       label: t("{name}'s memory", { name: owner.name }),

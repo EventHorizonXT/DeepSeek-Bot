@@ -18,7 +18,42 @@ import { parseModule, unwrapExpr, walkAst } from './acorn.mjs'
 
 const MAX_SET = 16
 
-const isCreateElementName = name => name === 'h' || name === 'createElement'
+const isCreateElementName = name => name === 'h' || name === 'createElement' || name === 'jsx' || name === 'jsxs'
+const NUMERIC_STRING_RE = /^-?\d+(?:\.\d+)?$/
+
+function isCanonicalDialogImport(imp, file) {
+  if (!imp || imp.imported !== 'Dialog') return false
+  const src = String(imp.source ?? '')
+  if (/(?:^|\/)ui\/(?:dialog|index)(?:\.js)?$/.test(src)) return true
+  if (file.startsWith('ds-bot/src/client/ui/') && /^\.\/(?:dialog|index)(?:\.js)?$/.test(src)) return true
+  return false
+}
+
+function staticNumber(node, numberBindings, depth = 0) {
+  if (!node || depth > 8) return null
+  const n = unwrapExpr(node)
+  if (!n) return null
+  if (n.type === 'Literal') {
+    if (typeof n.value === 'number' && Number.isFinite(n.value)) return n.value
+    if (typeof n.value === 'string' && NUMERIC_STRING_RE.test(n.value.trim())) return Number(n.value.trim())
+    return null
+  }
+  if (n.type === 'Identifier') return numberBindings.get(n.name) ?? null
+  if (n.type === 'UnaryExpression' && (n.operator === '+' || n.operator === '-')) {
+    const v = staticNumber(n.argument, numberBindings, depth + 1)
+    if (v === null) return null
+    return n.operator === '-' ? -v : v
+  }
+  if (n.type === 'BinaryExpression' && (n.operator === '+' || n.operator === '-' || n.operator === '*')) {
+    const a = staticNumber(n.left, numberBindings, depth + 1)
+    const b = staticNumber(n.right, numberBindings, depth + 1)
+    if (a === null || b === null) return null
+    if (n.operator === '+') return a + b
+    if (n.operator === '-') return a - b
+    return a * b
+  }
+  return null
+}
 
 function memberName(node) {
   const n = unwrapExpr(node)
@@ -219,7 +254,7 @@ function jsxFallbackFacts(text) {
 
 export function analyze(file, text) {
   if (file.endsWith('.css')) {
-    return { css: true, elements: [], imports: [], stringLiterals: [], identifierNames: new Set(), zIndexSpecks: [], dynamicClassNames: 0 }
+    return { css: true, elements: [], imports: [], stringLiterals: [], identifierNames: new Set(), zIndexSpecks: [], dynamicClassNames: 0, roleValuesAll: [], standaloneDialogRoles: [], approvalTranslationCalls: [] }
   }
   let ast
   try {
@@ -235,6 +270,9 @@ export function analyze(file, text) {
       identifierNames: new Set(),
       zIndexSpecks: [],
       dynamicClassNames: jsx.dynamicClassNames,
+      roleValuesAll: [],
+      standaloneDialogRoles: [],
+      approvalTranslationCalls: [],
     }
   }
 
@@ -280,8 +318,8 @@ export function analyze(file, text) {
           const prev = stringBindings.get(name)
           stringBindings.set(name, prev ? new Set([...prev, ...strings]) : strings)
         }
-        const init = unwrapExpr(node.init)
-        if (init?.type === 'Literal' && typeof init.value === 'number') numberBindings.set(name, init.value)
+        const numVal = staticNumber(node.init, numberBindings)
+        if (numVal !== null) numberBindings.set(name, numVal)
         const origins = new Set()
         const collectOrigin = (n) => {
           const e = unwrapExpr(n)
@@ -295,6 +333,8 @@ export function analyze(file, text) {
             collectOrigin(unwrapExpr(e.callee).object)
           } else if (e.type === 'ConditionalExpression') {
             collectOrigin(e.consequent); collectOrigin(e.alternate)
+          } else if (e.type === 'LogicalExpression') {
+            collectOrigin(e.left); collectOrigin(e.right)
           }
         }
         collectOrigin(node.init)
@@ -309,8 +349,9 @@ export function analyze(file, text) {
           const prev = stringBindings.get(name)
           stringBindings.set(name, prev ? new Set([...prev, ...strings]) : strings)
         }
+        const numVal = staticNumber(node.right, numberBindings)
+        if (numVal !== null) numberBindings.set(name, numVal)
         const right = unwrapExpr(node.right)
-        if (right?.type === 'Literal' && typeof right.value === 'number') numberBindings.set(name, right.value)
         if (right?.type === 'Identifier') {
           const imp = importByLocal.get(right.name)
           const origins = new Set(originBindings.get(name) ?? [])
@@ -341,27 +382,79 @@ export function analyze(file, text) {
     return []
   }
 
+  const isCanonicalDialogNode = (node) => {
+    const n = unwrapExpr(node)
+    if (!n) return false
+    if (n.type === 'Identifier') {
+      const imp = importByLocal.get(n.name)
+      if (isCanonicalDialogImport(imp, file)) return true
+      // Local alias `const D = Dialog` where Dialog itself is canonically imported.
+      const origins = originBindings.get(n.name)
+      if (origins) {
+        for (const o of origins) {
+          if (isCanonicalDialogImport(importByLocal.get(o), file)) return true
+        }
+      }
+      return false
+    }
+    if (n.type === 'MemberExpression' && memberName(n) === 'Dialog') {
+      const obj = unwrapExpr(n.object)
+      if (obj?.type === 'Identifier') {
+        const imp = importByLocal.get(obj.name)
+        if (imp?.imported === '*' && /(?:^|\/)ui\/(?:dialog|index)(?:\.js)?$/.test(String(imp.source ?? ''))) return true
+      }
+    }
+    return false
+  }
+
+  const isCreateElementCallee = (callee) => {
+    if (!callee) return false
+    if (callee.type === 'Identifier') {
+      if (isCreateElementName(callee.name)) return true
+      const imp = importByLocal.get(callee.name)
+      if (imp && isCreateElementName(imp.imported)) return true
+      for (const o of originBindings.get(callee.name) ?? []) {
+        if (isCreateElementName(o)) return true
+      }
+    }
+    if (callee.type === 'MemberExpression') {
+      const prop = memberName(callee)
+      if (prop === 'createElement' || prop === 'jsx' || prop === 'jsxs') return true
+    }
+    return false
+  }
+
   const elements = []
   let dynamicClassNames = 0
   const roleValuesAll = []
+  const elementPropsObjects = new Set()
+  const standaloneDialogRoles = []
+  const approvalTranslationCalls = []
+  const APPROVAL_ANSWER_STRINGS = new Set(['Allow once', 'Always allow', 'This time'])
 
   walkAst(ast, (node) => {
     if (node.type === 'CallExpression') {
       const callee = unwrapExpr(node.callee)
-      const isElement = callee && (
-        (callee.type === 'Identifier' && (isCreateElementName(callee.name) || importByLocal.get(callee.name)?.imported === 'createElement'))
-        || (callee.type === 'MemberExpression' && memberName(callee) === 'createElement')
-      )
-      if (isElement && node.arguments.length >= 2) {
+      if (isCreateElementCallee(callee) && node.arguments.length >= 1) {
         const [typeNode, propsNode] = node.arguments
         const tagValues = staticStrings(typeNode, resolveIdentStrings)
         const tag = tagValues && tagValues.size === 1 ? [...tagValues][0] : null
-        const role = propValues(propsNode, 'role', resolveIdentStrings)
-        const type = propValues(propsNode, 'type', resolveIdentStrings)
-        const carrierKeys = ['maskClassName', 'scrimClassName'].filter(k => propValues(propsNode, k, resolveIdentStrings).present)
-        const layer = propValues(propsNode, 'layer', resolveIdentStrings)
+        const unwrappedProps = unwrapExpr(propsNode)
+        if (unwrappedProps?.type === 'ObjectExpression') {
+          elementPropsObjects.add(unwrappedProps)
+          for (const prop of unwrappedProps.properties) {
+            if (prop.type === 'SpreadElement') {
+              const spreadObj = unwrapExpr(prop.argument)
+              if (spreadObj?.type === 'ObjectExpression') elementPropsObjects.add(spreadObj)
+            }
+          }
+        }
+        const role = propsNode ? propValues(propsNode, 'role', resolveIdentStrings) : { values: [], present: false, unknown: false }
+        const type = propsNode ? propValues(propsNode, 'type', resolveIdentStrings) : { values: [], present: false, unknown: false }
+        const carrierKeys = propsNode ? ['maskClassName', 'scrimClassName'].filter(k => propValues(propsNode, k, resolveIdentStrings).present) : []
+        const layer = propsNode ? propValues(propsNode, 'layer', resolveIdentStrings) : { values: [], present: false, unknown: false }
         const classNode = (() => {
-          const p = unwrapExpr(propsNode)
+          const p = unwrappedProps
           if (!p || p.type !== 'ObjectExpression') return null
           for (const prop of p.properties) {
             if (prop.type === 'Property' && propKey(prop, resolveIdentStrings) === 'className') return prop.value
@@ -381,6 +474,7 @@ export function analyze(file, text) {
         elements.push({
           tag,
           typeNames: resolveTypeName(typeNode),
+          canonicalDialog: isCanonicalDialogNode(typeNode),
           roleValues: role.values,
           typeValues: type.values,
           classValues: branches ?? [],
@@ -396,17 +490,42 @@ export function analyze(file, text) {
           if (vals) roleValuesAll.push(...vals)
         }
       }
+      if (callee?.type === 'MemberExpression' && memberName(callee) === 'setProperty') {
+        const keyVals = staticStrings(node.arguments[0], resolveIdentStrings)
+        if (keyVals?.has('z-index')) {
+          const num = staticNumber(node.arguments[1], numberBindings)
+          if (num !== null && num >= 45) zIndexSpecks.push(`zIndex:${num}`)
+        }
+      }
+      if (callee?.type === 'Identifier' && (callee.name === 't' || originBindings.get(callee.name)?.has('t'))) {
+        const arg0 = staticStrings(node.arguments[0], resolveIdentStrings)
+        if (arg0) {
+          for (const s of arg0) {
+            if (APPROVAL_ANSWER_STRINGS.has(s)) approvalTranslationCalls.push(s)
+          }
+        }
+      }
+    }
+    if (node.type === 'AssignmentExpression' && node.left.type === 'MemberExpression' && memberName(node.left) === 'zIndex') {
+      const num = staticNumber(node.right, numberBindings)
+      if (num !== null && num >= 45) zIndexSpecks.push(`zIndex:${num}`)
     }
     if (node.type === 'ObjectExpression') {
+      const isDirectElementProps = elementPropsObjects.has(node)
       for (const prop of node.properties) {
         if (prop.type !== 'Property') continue
         const key = propKey(prop, resolveIdentStrings)
-        if (key !== 'zIndex' && key !== 'z-index') continue
-        const v = unwrapExpr(prop.value)
-        let num = null
-        if (v?.type === 'Literal' && typeof v.value === 'number') num = v.value
-        else if (v?.type === 'Identifier') num = numberBindings.get(v.name) ?? null
-        if (num !== null && num >= 45) zIndexSpecks.push(`zIndex:${num}`)
+        if (key === 'zIndex' || key === 'z-index') {
+          const num = staticNumber(prop.value, numberBindings)
+          if (num !== null && num >= 45) zIndexSpecks.push(`zIndex:${num}`)
+        } else if (!isDirectElementProps && key === 'role') {
+          const vals = staticStrings(prop.value, resolveIdentStrings)
+          if (vals) {
+            for (const v of vals) {
+              if (v === 'dialog' || v === 'alertdialog') standaloneDialogRoles.push(v)
+            }
+          }
+        }
       }
     }
     return undefined
@@ -421,6 +540,8 @@ export function analyze(file, text) {
     zIndexSpecks,
     dynamicClassNames,
     roleValuesAll,
+    standaloneDialogRoles,
+    approvalTranslationCalls,
     importByLocal,
     originBindings,
     stringBindings,

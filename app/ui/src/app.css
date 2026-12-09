@@ -991,7 +991,7 @@ html[data-windows-titlebar] .dsb-frame[data-surface=agent][data-collapsed] .dsb-
 .dsb-classic-bar-pill:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
 .dsb-classic-bar-pill svg{width:14px;height:14px;flex:none}
 .dsb-classic-pill-count{font-variant-numeric:tabular-nums}
-.dsb-classic-popover{position:absolute;right:0;top:calc(100% + 6px);width:min(320px,84vw);max-height:380px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:12px;background:var(--bt-card);box-shadow:inset 0 0 0 1px var(--bt-line-2),var(--bt-dialog-shadow);z-index:var(--bt-z-popover);box-sizing:border-box}
+.dsb-classic-popover{position:absolute;right:0;top:calc(100% + 6px);width:min(320px,84vw);max-height:380px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding:8px;border-radius:12px;background:var(--bt-card);box-shadow:inset 0 0 0 1px var(--bt-line-2),var(--bt-dialog-shadow);z-index:var(--bt-z-float);box-sizing:border-box}
 .dsb-classic-jobs-pop{width:min(420px,90vw)}
 .dsb-classic-pop-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 6px;border-bottom:.5px solid var(--bt-line);font-size:12px;line-height:16px;font-weight:600;color:var(--bt-ink-2)}
 .dsb-classic-pop-list{display:flex;flex-direction:column;gap:4px}
@@ -1299,7 +1299,7 @@ button.dsb-plug-row:hover .dsb-plug-chev{color:var(--bt-ink-2)}
 .dsb-preset-code{margin:0;padding:14px 18px;overflow:auto;flex:1 1 auto;background:var(--bt-sidebar);color:var(--bt-ink);font-family:var(--bt-mono);font-size:12.5px;line-height:19px;white-space:pre;tab-size:2}
 
 /* Text-selection Quote / Annotate popover host (`TextSelectionOverlay`). */
-.dsb-selection-host{position:fixed;z-index:var(--bt-z-popover);pointer-events:auto}
+.dsb-selection-host{position:fixed;z-index:var(--bt-z-float);pointer-events:auto}
 
 /* DeepSeek account sign-in dialog (`DesktopDeepSeekSignInModal`). */
 .dsb-signin-dialog{width:min(420px,calc(100vw - 32px));padding:18px 20px;border-radius:16px;border:.5px solid var(--bt-line-2);background:var(--bt-card);box-shadow:var(--bt-dialog-shadow);color:var(--bt-ink);box-sizing:border-box;display:flex;flex-direction:column;gap:14px}

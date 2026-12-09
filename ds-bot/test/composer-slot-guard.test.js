@@ -338,12 +338,15 @@ test('hardening: props.children, destructured children, let-reassignment, .bind,
   `)
   assert.ok(destructured.desktopComposerRoot['props-children'] >= 1, `destructured children should surface as props-children: ${JSON.stringify(destructured.desktopComposerRoot)}`)
 
-  // Aliases (import, namespace, .bind, let-reassignment) resolve to the original name.
+  // Aliases (import, namespace, .bind, let-reassignment, conditional, logical) fail closed on ALL branches.
   const aliasCases = [
     ["import { EvilDock as ED } from './evil.js'", '', 'h(ED, {})', 'component:EvilDock'],
     ["import * as UI from './evil.js'", '', 'h(UI.EvilDock, {})', 'component:EvilDock'],
     ["import { EvilDock } from './evil.js'", 'const D = EvilDock.bind(null)', 'h(D, {})', 'component:EvilDock'],
     ["import { EvilDock, SafeDock } from './evil.js'", 'let D = SafeDock; D = EvilDock', 'h(D, {})', 'component:EvilDock'],
+    ["import { EvilDock, CardDock } from './evil.js'", 'let D = EvilDock; if (x) D = CardDock', 'h(D, {})', 'component:EvilDock'],
+    ["import { EvilDock, CardDock } from './evil.js'", 'const D = flag ? CardDock : EvilDock', 'h(D, {})', 'component:EvilDock'],
+    ["import { EvilDock, CardDock } from './evil.js'", 'const D = CardDock || EvilDock', 'h(D, {})', 'component:EvilDock'],
   ]
   for (const [header, setup, body, expected] of aliasCases) {
     const extracted = extractComposerAreaSlots(composerAreaWith(body, header, setup))

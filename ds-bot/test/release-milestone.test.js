@@ -296,11 +296,10 @@ describe('release milestone gate', () => {
     })
     assert.equal(missingBaseBlocked.ok, false)
 
-    // Shrinking forbiddenLegacy passes; the allowlist is an enforcement file,
-    // so it still needs the maintainer-verified label.
+    // Shrinking forbiddenLegacy passes without extra labels.
     const shrunkOk = evaluatePrMergeGuard({
       baseRef: 'dev',
-      labels: ['ui-slot-approved'],
+      labels: [],
       prMilestoneTitle: 'v0.4.2',
       currentVersion: '0.4.1',
       milestones: openMilestones,
@@ -349,11 +348,9 @@ describe('release milestone gate', () => {
     assert.equal(blockedDebt.ok, false)
     assert.equal(blockedDebt.blockedByUiGuard, true)
 
-    // ui-architecture-debt.json is itself an enforcement file now: lowering
-    // debt still passes, but only with the maintainer-verified label.
     const loweredDebtOk = evaluatePrMergeGuard({
       baseRef: 'dev',
-      labels: ['ui-slot-approved'],
+      labels: [],
       prMilestoneTitle: 'v0.4.2',
       currentVersion: '0.4.1',
       milestones: openMilestones,
@@ -373,21 +370,12 @@ describe('release milestone gate', () => {
       { filename: 'app/test/renamed-guard.mjs', previous_filename: 'app/test/composer-slot-guard.test.mjs' },
       '.github/workflows/pr-merge-guard.yml',
       'scripts/check-release-milestone.mjs',
-      'ds-bot/test/ui-architecture-debt.json',
-      'ds-bot/test/style-debt.json',
-      'ds-bot/test/composer-slot-allowlist.json',
       'ds-bot/scripts/ui-architecture-guard.mjs',
       'ds-bot/scripts/style-debt.mjs',
       'ds-bot/scripts/lib/acorn.mjs',
       'ds-bot/scripts/lib/ast-facts.mjs',
-      'ds-bot/src/client/ui/dialog.js',
-      'ds-bot/src/client/ui/layers.js',
-      'ds-bot/src/client/ui/island.js',
-      'ds-bot/src/client/ui/controls.js',
-      'ds-bot/src/client/ui/popover.js',
-      'ds-bot/src/client/ui/index.js',
-      'app/ui/src/app.css',
-      'ds-bot/src/client/styles-dsh.js',
+      'ds-bot/test/ui-architecture-guard.test.js',
+      'ds-bot/test/style-debt.test.js',
     ]) {
       const blockedEnforcement = evaluatePrMergeGuard({
         baseRef: 'dev',

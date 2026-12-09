@@ -7,7 +7,9 @@
 // small plain number — only cross-surface stacking uses this ladder.
 export const LAYER = Object.freeze({
   PANE: 45,
+  FLOAT: 50,
   CONSOLE: 60,
+  CONSOLE_CHILD: 61,
   POPOVER: 65,
   PALETTE: 70,
   MODAL: 75,
@@ -19,4 +21,4 @@ export const LAYER = Object.freeze({
   DRAG: 2147483647,
 })
 
-export const LAYER_CSS = `:root{--bt-z-pane:${LAYER.PANE};--bt-z-console:${LAYER.CONSOLE};--bt-z-popover:${LAYER.POPOVER};--bt-z-palette:${LAYER.PALETTE};--bt-z-modal:${LAYER.MODAL};--bt-z-alert:${LAYER.ALERT};--bt-z-select:${LAYER.SELECT};--bt-z-lightbox:${LAYER.LIGHTBOX};--bt-z-coach:${LAYER.COACH};--bt-z-toast:${LAYER.TOAST}}`
+export const LAYER_CSS = `:root{--bt-z-pane:${LAYER.PANE};--bt-z-float:${LAYER.FLOAT};--bt-z-console:${LAYER.CONSOLE};--bt-z-console-child:${LAYER.CONSOLE_CHILD};--bt-z-popover:${LAYER.POPOVER};--bt-z-palette:${LAYER.PALETTE};--bt-z-modal:${LAYER.MODAL};--bt-z-alert:${LAYER.ALERT};--bt-z-select:${LAYER.SELECT};--bt-z-lightbox:${LAYER.LIGHTBOX};--bt-z-coach:${LAYER.COACH};--bt-z-toast:${LAYER.TOAST};--bt-z-drag:${LAYER.DRAG}}`

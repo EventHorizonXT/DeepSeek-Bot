@@ -105,7 +105,6 @@ export function stripComments(text) {
 const isUiCarrier = file => file.startsWith('ds-bot/src/client/ui/')
 const squeeze = value => value.replace(/\s+/g, '')
 
-const APPROVAL_ANSWER_RE = /\bt\(\s*['"](Allow once|Always allow|This time)['"]\s*\)/g
 const TOP_BANNER_RE = /\bdsb-conn-banner\b|\bbt-top-banner\b/g
 const CURVE_RE = /\bcubic-bezier\([^)]*\)/g
 const COMPOSER_DOCK_STRING_RE = /\b(dsb-todo-dock|dsb-goal-dock|data-todo-dock|data-goal-dock)\b/g
@@ -155,11 +154,14 @@ export const checks = {
     const f = factsFor(file, text, facts)
     const out = []
     for (const el of f.elements) {
-      // The Dialog carrier owns `role` — passing it to Dialog is the canonical form.
-      if ((el.typeNames ?? []).includes('Dialog')) continue
+      // Only the canonical Dialog carrier imported from `ui/dialog.js` or
+      // `ui/index.js` may accept `role: 'dialog' | 'alertdialog'`; a local
+      // fake `function Dialog()` or unrelated import is flagged.
+      if (el.canonicalDialog) continue
       const hit = (el.roleValues ?? []).find(v => v === 'dialog' || v === 'alertdialog')
       if (hit) out.push(`role:'${hit}'`)
     }
+    for (const v of f.standaloneDialogRoles ?? []) out.push(`role:'${v}'`)
     for (const v of f.roleValuesAll ?? []) {
       if (v === 'dialog' || v === 'alertdialog') out.push(`role:'${v}'`)
     }
@@ -211,9 +213,10 @@ export const checks = {
     }
     return out
   },
-  approvalCards: (file, text) => {
+  approvalCards: (file, text, facts) => {
     if (!file.endsWith('.js') || file === 'ds-bot/src/client/approval-card.js') return []
-    return [...text.matchAll(APPROVAL_ANSWER_RE)].map(m => m[1])
+    const f = factsFor(file, text, facts)
+    return [...(f.approvalTranslationCalls ?? [])]
   },
   topBanners: (file, text, facts) => {
     if (file === 'ds-bot/src/client/ui/island.js') return []

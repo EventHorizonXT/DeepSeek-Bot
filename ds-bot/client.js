@@ -40146,7 +40146,7 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-la-item{display:flex;flex-direction:column}
 .bt-la-hover-quota>.bt-la-row{transition:background-color .12s ease}
 .bt-la-hover-quota>.bt-la-row:hover{background:var(--bt-hover)}
-.bt-la-q-pop{position:fixed;z-index:var(--bt-z-popover);width:min(360px,calc(100vw - 24px));max-height:min(320px,calc(100vh - 24px));overflow-y:auto;box-sizing:border-box;padding:10px 12px;border-radius:12px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:var(--bt-glass-shadow);animation:bt-veil-in .12s ease-out}
+.bt-la-q-pop{position:fixed;z-index:var(--bt-z-coach);width:min(360px,calc(100vw - 24px));max-height:min(320px,calc(100vh - 24px));overflow-y:auto;box-sizing:border-box;padding:10px 12px;border-radius:12px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:var(--bt-glass-shadow);animation:bt-veil-in .12s ease-out}
 .bt-la-quota{padding:10px 16px 12px 60px;border-top:.5px solid var(--bt-line)}
 .bt-la-quota-compact{padding:0;border-top:0}
 .bt-la-q-inline{display:flex;align-items:center;gap:10px;min-width:0}
@@ -40397,7 +40397,7 @@ body[data-bt-layout=flat] .bt-tools{top:100%;bottom:auto;right:0;left:auto;margi
 .bt-tool:hover,.bt-tool[aria-expanded=true]{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-tool:active{background:var(--bt-active)}
 .bt-tool:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
-.bt-react-strip{position:fixed;z-index:var(--bt-z-popover);pointer-events:auto;display:flex;gap:2px;padding:4px;border-radius:999px;background:var(--bt-glass-bg);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-glass-shadow);transform:translate(-50%,-100%);transform-origin:bottom center;animation:bt-pop-lift ${SPRING_TAP.duration}ms ${SPRING_TAP.easing},bt-veil-in .14s ease-out}
+.bt-react-strip{position:fixed;z-index:var(--bt-z-float);pointer-events:auto;display:flex;gap:2px;padding:4px;border-radius:999px;background:var(--bt-glass-bg);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-glass-shadow);transform:translate(-50%,-100%);transform-origin:bottom center;animation:bt-pop-lift ${SPRING_TAP.duration}ms ${SPRING_TAP.easing},bt-veil-in .14s ease-out}
 .bt-react-strip button{width:32px;height:32px;border:0;border-radius:50%;background:none;font-size:18px;line-height:1;cursor:pointer;transition:background-color .12s ease,${spring(SPRING_POP, "transform")};animation:bt-check-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing} backwards}
 .bt-react-strip button:nth-child(2){animation-delay:20ms}
 .bt-react-strip button:nth-child(3){animation-delay:40ms}
@@ -40686,7 +40686,7 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
 .bt-settings{--bt-set-h:min(780px,calc(100dvh - 2*max(32px,var(--bt-overlay-top,32px))))}
 .bt-mem{height:min(760px,calc(100dvh - 2*max(32px,var(--bt-overlay-top,32px))))}
 @media (max-width:640px){.bt-mem{width:100vw;height:100%;border-radius:0;border:0}:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-mem{padding-top:var(--bt-modal-drag-h,0px);box-sizing:border-box}:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-mem::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-modal-drag-h,0px);z-index:1;-webkit-app-region:drag;app-region:drag}:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-variant="console"][data-leaving] .bt-mem::before{-webkit-app-region:initial;app-region:initial}.bt-mem-body{padding:18px 18px 20px}.bt-mem-foot{padding:8px 12px 12px}}
-@media (prefers-reduced-motion:reduce){.bt-mem,.bt-mem-scrim,.bt-mem-summary>*,.bt-mem-empty,.bt-mem-reply,.bt-mem-skel-block span,.bt-mem-entries,.bt-mem-send>*,.bt-mem-changes li svg{animation:none}}
+@media (prefers-reduced-motion:reduce){.bt-mem,.bt-mem-summary>*,.bt-mem-empty,.bt-mem-reply,.bt-mem-skel-block span,.bt-mem-entries,.bt-mem-send>*,.bt-mem-changes li svg{animation:none}}
 
 .bt-thumb{position:absolute;left:0;top:0;z-index:0;pointer-events:none;transition:opacity .14s ease}
 .bt-thumb[data-hidden]{opacity:0}
@@ -40715,7 +40715,8 @@ body[data-ds-dark-theme] .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger):hover:no
 :is(.bt-soft,.bt-send,.bt-mini,.bt-tab,.bt-avedit-tab,.bt-q-submit,.bt-q-btn):active:not(:disabled){scale:.96}
 @media (prefers-reduced-motion:reduce){.bt-thumb,.bt-tour-spot,.bt-tour-card{transition:none}.bt-panel-view>[data-move],.bt-drawer-name-input,.bt-veil,.bt-pop-in,.bt-token,.bt-drop,.bt-newchat,.bt-option-hint,.bt-connector-form,.bt-settings-head>*,.bt-tour-spot,.bt-tour-card,.bt-main-pill[data-confirm],.bt-main-pill[aria-pressed=true] .bt-main-pill-mark{animation:none}}
 /* Safe-area padding where full-screen layers and bottom regions meet the device's own bars. */
-.bt-ui-dialog-mask{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+.bt-ui-dialog-mask{padding-left:max(24px,env(safe-area-inset-left,0px));padding-right:max(24px,env(safe-area-inset-right,0px))}
+.bt-ui-dialog-mask[data-variant="console"]{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
 .bt-panel{padding-bottom:env(safe-area-inset-bottom,0px)}
 .bt-settings-scroll{padding-bottom:calc(28px + env(safe-area-inset-bottom,0px))}
 .bt-voice-bar{padding-bottom:calc(32px + env(safe-area-inset-bottom,0px))}
@@ -40759,7 +40760,8 @@ body[data-ds-dark-theme] .bt-cli-logo{background:var(--bt-cli-tile);filter:brigh
   :is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-settings::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-modal-drag-h,0px);z-index:1;-webkit-app-region:drag;app-region:drag}
   :is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-variant="console"][data-leaving] .bt-settings::before{-webkit-app-region:initial;app-region:initial}
   :is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-settings-close{top:calc(14px + var(--bt-modal-drag-h,0px))}
-        .bt-settings-rail{display:none}
+  :is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-variant="palette"][data-local]{padding-top:calc(12px + var(--bt-modal-drag-h,0px))}
+  .bt-settings-rail{display:none}
   .bt-ov-search{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border:0;border-radius:10px;background:var(--bt-hover);color:var(--bt-ink-3);font:inherit;font-size:15px;text-align:left;cursor:pointer}
   .bt-ov-search svg{width:16px;height:16px}
   .bt-ov-list{display:flex}
@@ -40837,7 +40839,7 @@ body[data-bt-effects=off] :is([class^="bt-"],[class*=" bt-"]):not(.bt-spin):not(
 .bt-rn-link:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px;border-radius:4px}
 .bt-rn-ok{flex:none;white-space:nowrap;height:36px;padding:0 20px;font-size:14px;line-height:20px;font-weight:500}
 @media (prefers-reduced-motion:reduce){.bt-rn-dialog,.bt-ui-dialog-mask[data-leaving]>.bt-rn-dialog{animation:none}}
-body[data-bt-effects=off] :is(.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us):not(.bt-spin):not(.bt-model-spin):not(.bt-mem-spin):not(.bt-loading-spin),body[data-bt-effects=off] :is(.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *:not(.bt-spin):not(.bt-model-spin):not(.bt-mem-spin):not(.bt-loading-spin),body[data-bt-effects=off] :is(.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us)::before,body[data-bt-effects=off] :is(.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us)::after,body[data-bt-effects=off] :is(.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *::before,body[data-bt-effects=off] :is(.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *::after{animation:none!important;transition:none!important}
+body[data-bt-effects=off] :is(.bt-ui-dialog-mask,.bt-ui-dialog,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us):not(.bt-spin):not(.bt-model-spin):not(.bt-mem-spin):not(.bt-loading-spin),body[data-bt-effects=off] :is(.bt-ui-dialog-mask,.bt-ui-dialog,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *:not(.bt-spin):not(.bt-model-spin):not(.bt-mem-spin):not(.bt-loading-spin),body[data-bt-effects=off] :is(.bt-ui-dialog-mask,.bt-ui-dialog,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us)::before,body[data-bt-effects=off] :is(.bt-ui-dialog-mask,.bt-ui-dialog,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us)::after,body[data-bt-effects=off] :is(.bt-ui-dialog-mask,.bt-ui-dialog,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *::before,body[data-bt-effects=off] :is(.bt-ui-dialog-mask,.bt-ui-dialog,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *::after{animation:none!important;transition:none!important}
 body[data-bt-effects=off] :is(.bt-spin,.bt-model-spin,.bt-mem-spin,.bt-loading-spin){animation-timing-function:steps(8)!important;transition:none!important}
 `;
 var CONVERSATION_CSS = `
@@ -42659,8 +42661,8 @@ var mask = (layer, scrim, escapePriority) => ({ layer, scrim, frame: "card", mas
 var bare2 = (layer, escapePriority, dismiss, extra = {}) => ({ layer, scrim: "none", frame: "none", mask: false, trap: false, ariaModal: false, autoFocus: false, escapePriority, dismiss, ...extra });
 var DIALOG_VARIANTS = Object.freeze({
   modal: mask("MODAL", "dim", ESCAPE_PRIORITY.DIALOG),
-  console: mask("CONSOLE", "dim", ESCAPE_PRIORITY.DIALOG),
-  palette: mask("PALETTE", "blur", ESCAPE_PRIORITY.PALETTE),
+  console: mask("CONSOLE", "blur", ESCAPE_PRIORITY.DIALOG),
+  palette: mask("PALETTE", "dim", ESCAPE_PRIORITY.PALETTE),
   sheet: bare2(null, ESCAPE_PRIORITY.DIALOG, "none"),
   lightbox: { ...mask("LIGHTBOX", "dark", ESCAPE_PRIORITY.LIGHTBOX), frame: "none" },
   anchored: bare2("POPOVER", ESCAPE_PRIORITY.INLINE_ACTION, "escape+outside", { frame: "card" }),
@@ -42746,6 +42748,8 @@ function Dialog({
   const internalRef = (0, import_react8.useRef)(null);
   const ref = externalRef ?? internalRef;
   const maskRef = (0, import_react8.useRef)(null);
+  const downOnMask = (0, import_react8.useRef)(false);
+  const downInside = (0, import_react8.useRef)(false);
   const setMaskRef = (node2) => {
     maskRef.current = node2;
     if (typeof layerRef === "function") layerRef(node2);
@@ -42759,12 +42763,16 @@ function Dialog({
       else if (layerRef && typeof layerRef === "object") layerRef.current = node2;
     }
   };
+  const onCloseRef = (0, import_react8.useRef)(onClose);
+  onCloseRef.current = onClose;
+  const anchorRef = (0, import_react8.useRef)(anchor);
+  anchorRef.current = anchor;
   useEscape(() => {
-    onClose?.();
+    onCloseRef.current?.();
   }, open && !leaving && escapeEnabled, { priority: escapePriorityEffective });
   useCloseLayer(() => {
-    onClose?.();
-  }, open && !leaving && escapeEnabled, { priority: escapePriorityEffective });
+    onCloseRef.current?.();
+  }, open && !leaving && hasMask && escapeEnabled, { priority: escapePriorityEffective });
   useModalFocusTrap(ref, open && !leaving && trapEffective, { initialFocusRef, isolateRootRef: maskRef });
   (0, import_react8.useEffect)(() => {
     if (!open || leaving || !autoFocusEffective || trapEffective) return;
@@ -42773,23 +42781,24 @@ function Dialog({
     ref.current?.focus?.({ preventScroll: true });
   }, [open, leaving, autoFocusEffective, trapEffective, ref]);
   (0, import_react8.useEffect)(() => {
-    if (!open || leaving || !outsideEnabled || typeof onClose !== "function" || typeof document === "undefined") return void 0;
+    if (!open || leaving || !outsideEnabled || typeof document === "undefined") return void 0;
     const onDown = (event) => {
+      if (typeof onCloseRef.current !== "function") return;
       const node2 = ref.current;
       if (!node2 || event.target instanceof Node === false) return;
       if (node2.contains(event.target)) return;
       if (ownedPopups([node2]).some((popup) => popup.contains?.(event.target))) return;
-      for (const within of anchor?.within ?? []) {
+      for (const within of anchorRef.current?.within ?? []) {
         const el = within && typeof within === "object" && "current" in within ? within.current : within;
         if (el?.contains?.(event.target)) return;
       }
-      onClose();
+      onCloseRef.current();
     };
     document.addEventListener("mousedown", onDown, true);
     return () => {
       document.removeEventListener("mousedown", onDown, true);
     };
-  }, [open, leaving, outsideEnabled, onClose, anchor, ref]);
+  }, [open, leaving, outsideEnabled, ref]);
   if (!open && !leaving) return null;
   const sizeClass = size === "sm" ? "bt-ui-dialog-sm" : size === "lg" ? "bt-ui-dialog-lg" : size === "xl" ? "bt-ui-dialog-xl" : "";
   const dialogClasses = ["bt-ui-dialog", sizeClass, className].filter(Boolean).join(" ");
@@ -42819,9 +42828,13 @@ function Dialog({
       "data-leaving": leaving ? "" : void 0,
       "aria-busy": busy || void 0,
       "data-busy": busy ? "" : void 0,
-      onSubmit,
-      onKeyDownCapture: hasMask ? void 0 : onKeyDownCapture,
       ...dataAttrs,
+      onSubmit,
+      onMouseDown: (event) => {
+        downInside.current = true;
+        dataAttrs?.onMouseDown?.(event);
+      },
+      onKeyDownCapture: hasMask ? void 0 : onKeyDownCapture ?? dataAttrs?.onKeyDownCapture,
       style: Object.keys(nodeStyle).length > 0 ? nodeStyle : void 0
     },
     header !== null ? header : title !== null ? (0, import_react8.createElement)(
@@ -42854,10 +42867,18 @@ function Dialog({
       "data-leaving": leaving ? "" : void 0,
       onKeyDownCapture,
       onMouseDown: !scrimClassName ? (event) => {
-        if (event.button === 0 && event.target === event.currentTarget) handleBackdrop();
+        if (event.button === 0 && event.target === event.currentTarget) {
+          downOnMask.current = true;
+          downInside.current = false;
+          handleBackdrop();
+        }
       } : void 0,
       onClick: !scrimClassName ? (event) => {
-        if (event.target === event.currentTarget && event.detail === 0) handleBackdrop();
+        const fromMask = downOnMask.current;
+        const fromInside = downInside.current;
+        downOnMask.current = false;
+        downInside.current = false;
+        if (!fromMask && !fromInside && event.target === event.currentTarget) handleBackdrop();
       } : void 0
     },
     scrimClassName ? (0, import_react8.createElement)("div", {
@@ -42874,6 +42895,7 @@ function Dialog({
 var DIALOG_CSS = `
 :where(.bt-ui-dialog-mask){position:fixed;inset:0;z-index:var(--bt-z-modal);display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;animation:bt-veil-in .18s ease-out backwards}
 :where(.bt-ui-dialog-mask[data-layer="CONSOLE"]){z-index:var(--bt-z-console)}
+:where(.bt-ui-dialog-mask[data-layer="CONSOLE_CHILD"]){z-index:var(--bt-z-console-child)}
 :where(.bt-ui-dialog-mask[data-layer="PALETTE"]){z-index:var(--bt-z-palette)}
 :where(.bt-ui-dialog-mask[data-layer="MODAL"]){z-index:var(--bt-z-modal)}
 :where(.bt-ui-dialog-mask[data-layer="ALERT"]){z-index:var(--bt-z-alert)}
@@ -42882,20 +42904,26 @@ var DIALOG_CSS = `
 :where(.bt-ui-dialog-mask[data-scrim="dark"]){background:rgba(0,0,0,.46)}
 :where(.bt-ui-dialog-mask[data-scrim="blur"]){background:var(--bt-palette-scrim,rgba(0,0,0,.28));-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 :where(.bt-ui-dialog-mask[data-scrim="none"]){background:transparent}
-:where(.bt-ui-dialog-mask[data-variant="palette"]){align-items:flex-start;padding-top:12vh}
-:where(.bt-ui-dialog-mask[data-variant="palette"][data-local]){position:absolute;z-index:2;padding-top:84px}
+:where(.bt-ui-dialog-mask[data-variant="console"]){inset:var(--bt-chrome-top,0px) 0 0;padding:0;font-family:var(--bt-font)}
+:where(.bt-ui-dialog-mask[data-variant="console"][data-scrim="blur"]){background:rgba(0,0,0,.32)}
+:where(body[data-ds-dark-theme] .bt-ui-dialog-mask[data-variant="console"][data-scrim="blur"]){background:rgba(0,0,0,.5)}
+:where(.bt-ui-dialog-mask[data-variant="palette"]){inset:var(--bt-chrome-top,0px) 0 0;align-items:flex-start;padding-top:12vh}
+:where(.bt-ui-dialog-mask[data-variant="palette"][data-scrim="dim"]){background:rgba(0,0,0,.18)}
+:where(body[data-ds-dark-theme] .bt-ui-dialog-mask[data-variant="palette"][data-scrim="dim"]){background:rgba(0,0,0,.38)}
+:where(.bt-ui-dialog-mask[data-variant="palette"][data-local]){position:absolute;inset:0;z-index:20;padding-top:84px;border-radius:inherit;background:var(--bt-palette-scrim)}
 :where(.bt-ui-dialog-mask[data-variant="lightbox"]){display:grid;place-items:center;background:rgba(0,0,0,.72)}
 :where(.bt-ui-dialog-mask[data-has-scrim]){background:transparent}
 :where(.bt-ui-dialog-mask[data-leaving]){opacity:0;pointer-events:none;transition:opacity .16s ease}
-:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask){padding-top:max(20px,var(--bt-titlebar-h,var(--dsb-band,40px)))}
-:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask:not([data-variant="palette"]):not([data-variant="lightbox"]):not([data-has-scrim]))::before,:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-has-scrim]>[data-bt-dialog-scrim])::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-titlebar-h,var(--dsb-band,40px));-webkit-app-region:drag;app-region:drag;z-index:1}
+:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask:not([data-variant="console"]):not([data-variant="palette"]):not([data-variant="lightbox"]):not([data-local])){padding-top:max(20px,var(--bt-titlebar-h,var(--dsb-band,40px)))}
+:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask:not([data-has-scrim]))::before,:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-has-scrim]>[data-bt-dialog-scrim])::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-modal-drag-h,var(--bt-titlebar-h,var(--dsb-band,40px)));-webkit-app-region:drag;app-region:drag;z-index:1}
 :where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-leaving]:not([data-has-scrim]))::before,:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-leaving][data-has-scrim]>[data-bt-dialog-scrim])::before{-webkit-app-region:initial;app-region:initial}
 :where(.bt-ui-dialog){position:relative;z-index:2;display:flex;flex-direction:column;width:min(520px,100%);max-height:min(760px,calc(100% - 16px));border-radius:16px;background:var(--bt-main);border:.5px solid var(--bt-line-2);box-shadow:0 24px 80px rgba(0,0,0,.24);color:var(--bt-ink);outline:none;overflow:hidden;-webkit-app-region:no-drag;app-region:no-drag;animation:bt-dialog-rise ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} backwards}
 :where(.bt-ui-dialog-sm){width:min(420px,100%)}
 :where(.bt-ui-dialog-lg){width:min(680px,100%)}
 :where(.bt-ui-dialog-xl){width:min(1100px,100%);height:min(780px,calc(100% - 16px))}
+:where(.bt-ui-dialog[data-variant="console"]){max-height:none}
 :where(.bt-ui-dialog[data-variant="palette"]){width:min(560px,100%)}
-:where(.bt-ui-dialog[data-variant="anchored"]){border-radius:12px}
+:where(.bt-ui-dialog[data-variant="anchored"]){width:auto;max-height:none;overflow:visible;border-radius:12px}
 :where(.bt-ui-dialog[data-variant="sheet"],.bt-ui-dialog[data-variant="stage"]){z-index:2}
 :where(.bt-ui-dialog[data-frame="none"]){width:auto;max-height:none;background:transparent;border:0;border-radius:0;box-shadow:none;overflow:visible;animation:none}
 :where(.bt-ui-dialog[data-layer="POPOVER"]){z-index:var(--bt-z-popover)}
@@ -43179,7 +43207,9 @@ var ISLAND_CSS = `
 // src/client/ui/layers.js
 var LAYER = Object.freeze({
   PANE: 45,
+  FLOAT: 50,
   CONSOLE: 60,
+  CONSOLE_CHILD: 61,
   POPOVER: 65,
   PALETTE: 70,
   MODAL: 75,
@@ -43190,7 +43220,7 @@ var LAYER = Object.freeze({
   TOAST: 1e3,
   DRAG: 2147483647
 });
-var LAYER_CSS = `:root{--bt-z-pane:${LAYER.PANE};--bt-z-console:${LAYER.CONSOLE};--bt-z-popover:${LAYER.POPOVER};--bt-z-palette:${LAYER.PALETTE};--bt-z-modal:${LAYER.MODAL};--bt-z-alert:${LAYER.ALERT};--bt-z-select:${LAYER.SELECT};--bt-z-lightbox:${LAYER.LIGHTBOX};--bt-z-coach:${LAYER.COACH};--bt-z-toast:${LAYER.TOAST}}`;
+var LAYER_CSS = `:root{--bt-z-pane:${LAYER.PANE};--bt-z-float:${LAYER.FLOAT};--bt-z-console:${LAYER.CONSOLE};--bt-z-console-child:${LAYER.CONSOLE_CHILD};--bt-z-popover:${LAYER.POPOVER};--bt-z-palette:${LAYER.PALETTE};--bt-z-modal:${LAYER.MODAL};--bt-z-alert:${LAYER.ALERT};--bt-z-select:${LAYER.SELECT};--bt-z-lightbox:${LAYER.LIGHTBOX};--bt-z-coach:${LAYER.COACH};--bt-z-toast:${LAYER.TOAST};--bt-z-drag:${LAYER.DRAG}}`;
 
 // src/client/ui/slider.js
 var import_react10 = require("react");
@@ -48715,7 +48745,7 @@ var COMPUTER_CSS = `
 .bt-cview-step{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--bt-ink-2)}
 .bt-cview-step[data-ok=no]{color:var(--bt-danger)}
 .bt-cview-step-err{font-size:11px}
-.bt-cbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:var(--bt-z-popover);display:flex;align-items:center;gap:8px;max-width:min(760px,calc(100vw - 32px));padding:6px 12px;border-radius:999px;background:var(--bt-glass-bg);border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-glass-shadow);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font-size:12.5px}
+.bt-cbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:var(--bt-z-float);display:flex;align-items:center;gap:8px;max-width:min(760px,calc(100vw - 32px));padding:6px 12px;border-radius:999px;background:var(--bt-glass-bg);border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-glass-shadow);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font-size:12.5px}
 .bt-cbar-live{flex:none;width:7px;height:7px;border-radius:50%;corner-shape:round;background:var(--bt-danger);box-shadow:0 0 0 3px var(--bt-danger-glow)}
 .bt-cbar-sep{flex:none;width:1px;height:14px;background:var(--bt-line);opacity:.7}
 .bt-cbar-entry{display:flex;align-items:center;gap:6px;min-width:0}
@@ -54238,6 +54268,7 @@ function MemoryDialog({ owner, actions, leaving = false }) {
       Dialog,
       {
         variant: "console",
+        layer: "CONSOLE_CHILD",
         size: "lg",
         leaving,
         label: t("{name}'s memory", { name: owner.name }),
@@ -63618,7 +63649,7 @@ function glideOnto(mark2, from) {
   const inner = document.createElement("div");
   const copy2 = mark2.cloneNode(true);
   copy2.removeAttribute("data-live");
-  Object.assign(outer.style, { position: "fixed", left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`, zIndex: "2147483647", pointerEvents: "none" });
+  Object.assign(outer.style, { position: "fixed", left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`, zIndex: String(LAYER.DRAG), pointerEvents: "none" });
   Object.assign(inner.style, { width: "100%", height: "100%", transformOrigin: "0 0" });
   Object.assign(copy2.style, { width: "100%", height: "100%" });
   copy2.style.setProperty("--bt-ink-deepseek", getComputedStyle(mark2).getPropertyValue("--bt-ink-deepseek"));
@@ -89259,9 +89290,9 @@ var SIDE_APP_CSS = `
 .bt-sapp-menu button[data-depth="1"]{padding-left:22px}
 .bt-sapp-menu button[data-depth="2"]{padding-left:34px}
 .bt-sapp-menu button[aria-current]{color:var(--bt-accent);font-weight:500}
-.bt-sapp-pill{position:fixed;z-index:var(--bt-z-popover);height:28px;padding:0 12px;border:.5px solid var(--bt-line-2);border-radius:999px;background:var(--bt-main);color:var(--bt-ink);font:inherit;font-size:12px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.12);animation:bt-pop-drop ${SPRING_TAP.duration}ms ${SPRING_TAP.easing}}
+.bt-sapp-pill{position:fixed;z-index:var(--bt-z-float);height:28px;padding:0 12px;border:.5px solid var(--bt-line-2);border-radius:999px;background:var(--bt-main);color:var(--bt-ink);font:inherit;font-size:12px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.12);animation:bt-pop-drop ${SPRING_TAP.duration}ms ${SPRING_TAP.easing}}
 .bt-sapp-pill:hover{background:var(--bt-hover)}
-.bt-sapp-ask{position:fixed;z-index:var(--bt-z-popover);width:min(320px,calc(100vw - 16px));display:flex;flex-direction:column;gap:8px;padding:10px;border:.5px solid var(--bt-line-2);border-radius:12px;background:var(--bt-main);color:var(--bt-ink);box-shadow:0 8px 28px rgba(0,0,0,.18);animation:bt-pop-drop ${SPRING_TAP.duration}ms ${SPRING_TAP.easing}}
+.bt-sapp-ask{position:fixed;z-index:var(--bt-z-float);width:min(320px,calc(100vw - 16px));display:flex;flex-direction:column;gap:8px;padding:10px;border:.5px solid var(--bt-line-2);border-radius:12px;background:var(--bt-main);color:var(--bt-ink);box-shadow:0 8px 28px rgba(0,0,0,.18);animation:bt-pop-drop ${SPRING_TAP.duration}ms ${SPRING_TAP.easing}}
 .bt-sapp-ask[data-leaving]{opacity:0;transition:opacity .12s ease}
 .bt-sapp-ask-quote{margin:0;padding:2px 0 2px 8px;border-left:2px solid var(--bt-line-2);color:var(--bt-ink-2);font-size:12px;line-height:17px;max-height:72px;overflow:auto}
 .bt-sapp-ask-input{box-sizing:border-box;width:100%;resize:none;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-card);color:var(--bt-ink);font:inherit;font-size:13px;line-height:19px;padding:6px 8px}
@@ -91115,7 +91146,7 @@ function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, use
     (0, import_react112.createElement)(OptionKeyGuard),
     (0, import_react112.createElement)(
       Dialog,
-      { variant: "sheet", local: true, ariaModal: Boolean(modal), focusTrap: Boolean(modal), dialogRef: paneRef, label: t("Inbox"), onClose: () => actions.closeInbox?.(), className: "bt-ib-page", dataAttrs: { onKeyDown: onKey, onFocusCapture } },
+      { variant: "sheet", local: true, ariaModal: Boolean(modal), focusTrap: false, dialogRef: paneRef, label: t("Inbox"), onClose: () => actions.closeInbox?.(), className: "bt-ib-page", dataAttrs: { onKeyDown: onKey, onFocusCapture } },
       (0, import_react112.createElement)("div", { className: "bt-ib-sr", role: "status", "aria-live": "polite", "aria-atomic": "true" }, announcement),
       (0, import_react112.createElement)(
         "header",
@@ -92098,7 +92129,7 @@ function VoiceMode({ sessionId, paneLeft, roster, actions, useSessions, useSessi
     { className: "bt-pane bt-voice-pane", style: { left: paneLeft } },
     (0, import_react115.createElement)(
       Dialog,
-      { variant: "stage", label: t("Voice chat with {name}", { name }), onClose: close, registerEscape: false, escapePriority: ESCAPE_PRIORITY.RECORDING, dismiss: "none", className: "bt-voice-stage", dataAttrs: { "data-phase": phase === "transcribing" ? "thinking" : phase } },
+      { variant: "stage", label: t("Voice chat with {name}", { name }), onClose: close, registerEscape: false, dismiss: "none", className: "bt-voice-stage", dataAttrs: { "data-phase": phase === "transcribing" ? "thinking" : phase } },
       (0, import_react115.createElement)(
         "div",
         { ref: orbRef, className: "bt-voice-orb" },
