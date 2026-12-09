@@ -1099,4 +1099,33 @@ test('built-in preset routes satisfy real dsh-llm-pi-ai resolution and emit expe
   await mmMove.rt.saveProvider({ provider: 'minimax-token-plan-cn', patch: { baseURL: 'https://api.minimaxi.com/anthropic' } })
   const mmRestored = mmMove.rt.ctx.get('settings').describe().find(item => item.ns === 'llm-pi-ai').user.providers['minimax-token-plan-cn']
   assert.deepEqual(mmRestored.models.find(m => m.id === 'MiniMax-M3.1-Flash')?.compat, { forceAdaptiveThinking: true })
+
+  // Resetting a user proxy baseURL back to an inherited official base-layer URL via null/empty restores official compat.
+  const inheritedZai = dsh({
+    base: {
+      providers: {
+        'zai-api-cn': {
+          displayName: 'Zhipu (GLM) CN',
+          api: 'openai-completions',
+          baseURL: 'https://open.bigmodel.cn/api/paas/v4',
+          models: [{ id: 'glm-5.3' }, { id: 'glm-4.7', compat: { supportsReasoningEffort: false } }],
+        },
+      },
+    },
+    user: {
+      providers: {
+        'zai-api-cn': {
+          api: 'openai-completions',
+          baseURL: 'https://proxy.example/v1',
+          compat: { supportsDeveloperRole: false, supportsStore: false, maxTokensField: 'max_tokens', requiresReasoningContentOnAssistantMessages: true },
+          models: [{ id: 'glm-5.3' }, { id: 'glm-4.7' }],
+        },
+      },
+    },
+  })
+  await inheritedZai.rt.saveProvider({ provider: 'zai-api-cn', patch: { baseURL: null } })
+  const afterReset = inheritedZai.rt.ctx.get('settings').describe().find(item => item.ns === 'llm-pi-ai').user.providers['zai-api-cn']
+  assert.equal(afterReset.compat?.thinkingFormat, 'zai')
+  assert.equal(afterReset.compat?.supportsReasoningEffort, true)
+  assert.deepEqual(afterReset.models.find(m => m.id === 'glm-4.7')?.compat, { supportsReasoningEffort: false })
 })

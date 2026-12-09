@@ -1243,9 +1243,17 @@ export function install(rt) {
     if (family === 'pi-ai' && profile === undefined) throw invalid(`${provider} is not set up`)
     if (body?.revision !== undefined && section !== undefined && body.revision !== section.revision) throw stale()
     const user = profileOf(entry, map, 'user') ?? {}
+    const baseProfile = profileOf(entry, map, 'base')
     const patch = body?.patch && typeof body.patch === 'object' ? body.patch : {}
-    const nextApi = typeof patch.api === 'string' ? patch.api : (profile?.api ?? 'openai-completions')
-    const nextBaseURL = patch.baseURL === null ? undefined : typeof patch.baseURL === 'string' ? patch.baseURL : profile?.baseURL
+    const protocols = protocolsOf(map.get(PI_AI))
+    const cleaned = {}
+    for (const [field, raw] of Object.entries(patch)) {
+      if (!fields.includes(field)) throw invalid(`${provider} cannot change ${field} here`)
+      cleaned[field] = raw === null ? undefined : cleanField(field, raw, { family, declared: entry.declared === true, protocols })
+    }
+    const oldApi = profile?.api ?? 'openai-completions'
+    const nextApi = Object.hasOwn(cleaned, 'api') ? (cleaned.api ?? baseProfile?.api ?? 'openai-completions') : oldApi
+    const nextBaseURL = Object.hasOwn(cleaned, 'baseURL') ? (cleaned.baseURL ?? baseProfile?.baseURL) : profile?.baseURL
     const knownPreset = presetOf(provider)
     const wasOfficialPreset = isOfficialPresetRoute(provider, { declared: entry.declared === true, baseURL: profile?.baseURL })
       ? knownPreset
@@ -1265,9 +1273,8 @@ export function install(rt) {
       return modelCompat !== undefined ? { ...rest, compat: modelCompat } : rest
     })
     const ops = []
-    for (const [field, raw] of Object.entries(patch)) {
-      if (!fields.includes(field)) throw invalid(`${provider} cannot change ${field} here`)
-      let value = raw === null ? undefined : cleanField(field, raw, { family, declared: entry.declared === true, protocols: protocolsOf(map.get(PI_AI)) })
+    for (const [field, rawValue] of Object.entries(cleaned)) {
+      let value = rawValue
       if (field === 'models' && value !== undefined && provider === CHATGPT_PROVIDER) {
         const saved = new Set((Array.isArray(user.models) ? user.models : []).map(model => model?.id))
         value = await chatgptEfforts(value, saved, map)
@@ -1298,14 +1305,13 @@ export function install(rt) {
     }
     // A protocol change or official↔unofficial endpoint transition reconciles route and
     // starter model compatibility switches so vendor-only switches neither stick to a proxy
-    // nor vanish when returning to an official endpoint.
-    const apiChanged = typeof patch.api === 'string' && patch.api !== profile?.api
+    // nor vanish when returning to an official endpoint (including null/empty reset to base).
+    const apiChanged = Object.hasOwn(cleaned, 'api') && nextApi !== profile?.api
     const officialChanged = knownPreset !== undefined && (wasOfficialPreset !== undefined) !== (officialPreset !== undefined)
     if (apiChanged || officialChanged) {
       const baseCompat = CUSTOM_COMPAT[nextApi]
       const extraCompat = presetCompat(officialPreset, nextApi)
       const compat = baseCompat || extraCompat ? { ...baseCompat, ...extraCompat } : undefined
-      const oldApi = profile?.api ?? 'openai-completions'
       const oldDefaults = { ...CUSTOM_COMPAT[oldApi], ...presetCompat(wasOfficialPreset, oldApi) }
       const presetManagedKeys = new Set(Object.keys(presetCompat(knownPreset, nextApi) ?? {}))
       const tuned = isRecord(user.compat)
