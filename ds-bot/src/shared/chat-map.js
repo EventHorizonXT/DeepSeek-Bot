@@ -88,6 +88,25 @@ export function normalizeFingerprint(text) {
     .trim()
 }
 
+/**
+ * Pure non-reversible 64-bit fingerprint hash so dismissed tombstones match
+ * without retaining deleted to-do plaintext on disk.
+ */
+export function fingerprintHash(text) {
+  const fp = normalizeFingerprint(text)
+  if (!fp) return ''
+  let h1 = 0x811c9dc5
+  let h2 = 0x6c62272e
+  for (let i = 0; i < fp.length; i += 1) {
+    const code = fp.charCodeAt(i)
+    h1 ^= code
+    h1 = Math.imul(h1, 0x01000193) >>> 0
+    h2 ^= code ^ (i & 0xff)
+    h2 = Math.imul(h2, 0x9e3779b1) >>> 0
+  }
+  return `h_${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`
+}
+
 export function tokenize(text) {
   const source = String(text ?? '')
     .replace(/```[\s\S]*?```/g, ' ')
@@ -227,19 +246,29 @@ function makeTodoId(prefix, fp, index) {
  */
 export function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [], now = Date.now() } = {}) {
   const prevList = Array.isArray(existingTodos) ? existingTodos : []
-  const dismissedByFp = new Map()
+  const dismissedByHash = new Map()
   const prevByFp = new Map()
   const prevByRoomId = new Map()
   const userItems = []
 
   for (const item of prevList) {
     if (!item || typeof item !== 'object') continue
-    const text = clipText(item.text, 180)
-    const fp = normalizeFingerprint(text)
     if (item.dismissed === true) {
-      if (fp) dismissedByFp.set(fp, item)
+      const fpHash = typeof item.fpHash === 'string' && item.fpHash
+        ? item.fpHash
+        : fingerprintHash(clipText(item.text ?? '', 180))
+      if (fpHash) {
+        dismissedByHash.set(fpHash, {
+          id: typeof item.id === 'string' && item.id ? item.id : `dm_${fpHash.slice(2, 12)}`,
+          fpHash,
+          dismissed: true,
+          updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : now,
+        })
+      }
       continue
     }
+    const text = clipText(item.text, 180)
+    const fp = normalizeFingerprint(text)
     if (!text) continue
     const normalized = {
       id: typeof item.id === 'string' && item.id ? item.id : makeTodoId('td', fp, prevByFp.size),
@@ -267,7 +296,7 @@ export function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [],
     const text = clipText(entry?.text, 180)
     const fp = normalizeFingerprint(text)
     if (!fp || seenFp.has(fp)) return
-    if (entry.source !== 'user' && entry.source !== 'room' && dismissedByFp.has(fp)) return
+    if (entry.source !== 'user' && entry.source !== 'room' && dismissedByHash.has(fingerprintHash(text))) return
     const prev = (entry.syncedRoomTodoId ? prevByRoomId.get(entry.syncedRoomTodoId) : undefined) ?? prevByFp.get(fp)
     seenFp.add(fp)
     out.push({
@@ -292,8 +321,8 @@ export function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [],
   // Include active shared room to-dos when inspecting a group chat.
   for (const rtItem of Array.isArray(roomTodos) ? roomTodos : []) {
     if (!rtItem || typeof rtItem !== 'object' || typeof rtItem.text !== 'string') continue
-    const fp = normalizeFingerprint(rtItem.text)
-    if (dismissedByFp.has(fp) && rtItem.done === true) continue
+    const fpHash = fingerprintHash(rtItem.text)
+    if (fpHash && dismissedByHash.has(fpHash) && rtItem.done === true) continue
     addEntry({
       text: rtItem.text,
       done: rtItem.done === true,
@@ -321,7 +350,7 @@ export function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [],
     out.push(normalized)
   }
 
-  const tombstones = [...dismissedByFp.values()].slice(-MAX_DISMISSED)
+  const tombstones = [...dismissedByHash.values()].slice(-MAX_DISMISSED)
   return {
     visible: out.slice(0, MAX_TODOS),
     stored: [...out.slice(0, MAX_TODOS), ...tombstones],

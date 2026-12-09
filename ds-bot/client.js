@@ -94695,6 +94695,20 @@ function cleanSentence(raw, max = 96) {
 function normalizeFingerprint(text) {
   return String(text ?? "").toLowerCase().replace(/[`*_~[\]()#>*.,!?;:'"“”‘’。，！？；：、\-\s]+/g, "").trim();
 }
+function fingerprintHash(text) {
+  const fp = normalizeFingerprint(text);
+  if (!fp) return "";
+  let h1 = 2166136261;
+  let h210 = 1818371886;
+  for (let i = 0; i < fp.length; i += 1) {
+    const code = fp.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 16777619) >>> 0;
+    h210 ^= code ^ i & 255;
+    h210 = Math.imul(h210, 2654435761) >>> 0;
+  }
+  return `h_${h1.toString(16).padStart(8, "0")}${h210.toString(16).padStart(8, "0")}`;
+}
 function tokenize2(text) {
   const source = String(text ?? "").replace(/```[\s\S]*?```/g, " ").replace(/https?:\/\/\S+/g, " ").toLowerCase();
   const tokens = /* @__PURE__ */ new Set();
@@ -94810,18 +94824,26 @@ function makeTodoId(prefix, fp, index) {
 }
 function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [], now: now3 = Date.now() } = {}) {
   const prevList = Array.isArray(existingTodos) ? existingTodos : [];
-  const dismissedByFp = /* @__PURE__ */ new Map();
+  const dismissedByHash = /* @__PURE__ */ new Map();
   const prevByFp = /* @__PURE__ */ new Map();
   const prevByRoomId = /* @__PURE__ */ new Map();
   const userItems = [];
   for (const item of prevList) {
     if (!item || typeof item !== "object") continue;
-    const text = clipText(item.text, 180);
-    const fp = normalizeFingerprint(text);
     if (item.dismissed === true) {
-      if (fp) dismissedByFp.set(fp, item);
+      const fpHash = typeof item.fpHash === "string" && item.fpHash ? item.fpHash : fingerprintHash(clipText(item.text ?? "", 180));
+      if (fpHash) {
+        dismissedByHash.set(fpHash, {
+          id: typeof item.id === "string" && item.id ? item.id : `dm_${fpHash.slice(2, 12)}`,
+          fpHash,
+          dismissed: true,
+          updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : now3
+        });
+      }
       continue;
     }
+    const text = clipText(item.text, 180);
+    const fp = normalizeFingerprint(text);
     if (!text) continue;
     const normalized2 = {
       id: typeof item.id === "string" && item.id ? item.id : makeTodoId("td", fp, prevByFp.size),
@@ -94847,7 +94869,7 @@ function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [], now: n
     const text = clipText(entry?.text, 180);
     const fp = normalizeFingerprint(text);
     if (!fp || seenFp.has(fp)) return;
-    if (entry.source !== "user" && entry.source !== "room" && dismissedByFp.has(fp)) return;
+    if (entry.source !== "user" && entry.source !== "room" && dismissedByHash.has(fingerprintHash(text))) return;
     const prev = (entry.syncedRoomTodoId ? prevByRoomId.get(entry.syncedRoomTodoId) : void 0) ?? prevByFp.get(fp);
     seenFp.add(fp);
     out.push({
@@ -94868,8 +94890,8 @@ function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [], now: n
   for (const item of userItems) addEntry(item);
   for (const rtItem of Array.isArray(roomTodos) ? roomTodos : []) {
     if (!rtItem || typeof rtItem !== "object" || typeof rtItem.text !== "string") continue;
-    const fp = normalizeFingerprint(rtItem.text);
-    if (dismissedByFp.has(fp) && rtItem.done === true) continue;
+    const fpHash = fingerprintHash(rtItem.text);
+    if (fpHash && dismissedByHash.has(fpHash) && rtItem.done === true) continue;
     addEntry({
       text: rtItem.text,
       done: rtItem.done === true,
@@ -94893,7 +94915,7 @@ function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [], now: n
     seenFp.add(fp);
     out.push(normalized2);
   }
-  const tombstones = [...dismissedByFp.values()].slice(-MAX_DISMISSED);
+  const tombstones = [...dismissedByHash.values()].slice(-MAX_DISMISSED);
   return {
     visible: out.slice(0, MAX_TODOS),
     stored: [...out.slice(0, MAX_TODOS), ...tombstones]

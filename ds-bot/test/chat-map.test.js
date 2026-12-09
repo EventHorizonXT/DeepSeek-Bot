@@ -9,6 +9,7 @@ import {
   applyBranchCollapse,
   buildHeuristicMap,
   computeFlowGraph,
+  fingerprintHash,
   fingerprintTurns,
   lineageOf,
   mergeTodos,
@@ -174,7 +175,7 @@ test('mergeTodos preserves manual entries, completion ticks, dismissed tombstone
   assert.equal(visible.some(t => t.text === 'Dismissed noise'), false)
   assert.ok(visible.some(t => t.text === 'Fresh follow-up' && t.done === false))
   assert.ok(visible.some(t => t.syncedRoomTodoId === 'rt-9' && t.source === 'room'))
-  assert.ok(stored.some(t => t.dismissed === true && t.text === 'Dismissed noise'))
+  assert.ok(stored.some(t => t.dismissed === true && t.fpHash === fingerprintHash('Dismissed noise') && t.text === undefined))
 })
 
 test('computeFlowGraph, applyBranchCollapse, and lineageOf produce aligned curves and stubs', () => {
@@ -815,4 +816,161 @@ test('roomItems uses pure numeric id for user messages and callId:index for grou
   assert.equal(items[1].kind, 'user')
   assert.equal(items[1].id, 'call-1:0')
   assert.doesNotMatch(items[1].id, /^\d+$/)
+})
+
+test('host seeds turn from earlier turn/start on truncated mid-turn pages and avoids fake T1/T2', async () => {
+  const bot = { id: 'long1', sessionId: 's-long1', name: 'LongBot' }
+  const seenSeedTurns = []
+  const pages = new Map([
+    [undefined, {
+      hasMore: true,
+      records: [
+        { event: { seq: 500, type: 'assistant/message', time: 1700, data: { text: 'Tail answer of turn 17' } } },
+        { event: { seq: 501, type: 'turn/start', time: 1800, data: { turn: 18 } } },
+        { event: { seq: 502, type: 'user/message', time: 1801, data: { text: 'Follow up in turn 18' } } },
+      ],
+    }],
+    [500, {
+      hasMore: true,
+      records: [
+        { event: { seq: 495, type: 'tool/result', time: 1690, data: {} } },
+      ],
+    }],
+    [495, {
+      hasMore: false,
+      records: [
+        { event: { seq: 480, type: 'turn/start', time: 1600, data: { turn: 17 } } },
+        { event: { seq: 481, type: 'user/message', time: 1601, data: { text: 'Earlier prompt in turn 17' } } },
+      ],
+    }],
+  ])
+  const rt = {
+    config: { chatMapMaxPagesPerPart: 1 },
+    ctx: {
+      sessionController: {
+        page: async ({ beforeSeq }) => pages.get(beforeSeq) ?? { hasMore: false, records: [] },
+      },
+      effect: () => {},
+    },
+    displayItems: (_sid, events, _session, seedTurn) => {
+      seenSeedTurns.push(seedTurn)
+      let turn = seedTurn
+      const out = []
+      for (const ev of events) {
+        if (ev.type === 'turn/start') { turn = ev.data.turn; continue }
+        if (ev.type === 'assistant/message') out.push({ kind: 'bot', seq: ev.seq, time: ev.time, text: ev.data.text, ...(turn !== undefined ? { turn } : {}) })
+        if (ev.type === 'user/message') out.push({ kind: 'user', seq: ev.seq, time: ev.time, text: ev.data.text, ...(turn !== undefined ? { turn } : {}) })
+      }
+      return out
+    },
+    botOf: id => (id === 'long1' ? bot : undefined),
+    chatOf: () => 's-long1',
+    chatOwners: new Map([['s-long1', 'long1']]),
+    partsOf: () => [{ sessionId: 's-long1' }],
+    load: async () => {},
+  }
+  installChatMap(rt)
+
+  const res = await rt.chatMapEndpoint('chat-map-read', { sessionId: 'long1' })
+  assert.equal(res.truncated, true)
+  assert.deepEqual(seenSeedTurns, [17])
+  assert.deepEqual(res.map.nodes.map(n => n.turn), [17, 18])
+
+  // When retention trimmed all earlier turn/start events (no seedTurn found), do NOT fabricate fake T1/T2.
+  pages.set(500, { hasMore: false, records: [{ event: { seq: 495, type: 'tool/result', time: 1690, data: {} } }] })
+  const resNoSeed = await rt.chatMapEndpoint('chat-map-read', { sessionId: 'long1' })
+  assert.equal(resNoSeed.map.nodes[0].turn, null)
+  assert.equal(resNoSeed.map.nodes[1].turn, 18)
+})
+
+test('host propagates room.todos write failures without diverging local chat-map and stores hash-only tombstones', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-cmap-p2-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  let failSetDone = false
+  let failRemove = false
+  const room = {
+    id: 'r2',
+    sessionId: 'sr2',
+    name: 'Ops',
+    todos: [
+      { id: 'rt-1', text: 'Rotate prod cert', done: false },
+      { id: 'rt-2', text: 'Audit firewall rule', done: true },
+    ],
+  }
+  const rt = {
+    home,
+    config: {},
+    ctx: {
+      sessionController: {
+        page: async () => ({
+          records: [
+            { event: { seq: 1, type: 'turn/start', time: 100, data: { turn: 1 } } },
+            { event: { seq: 2, type: 'user/message', time: 101, data: { turn: 1, text: 'TODO: sensitive internal note alpha' } } },
+          ],
+          hasMore: false,
+        }),
+      },
+      effect: () => {},
+    },
+    roomOf: id => (id === 'r2' ? room : undefined),
+    sessionOfRoom: () => 'sr2',
+    roomOwners: new Map([['sr2', 'r2']]),
+    partsOf: () => [{ sessionId: 'sr2' }],
+    setRoomTodoDone: async (_rid, id, done) => {
+      if (failSetDone) throw new Error('disk write failed')
+      const entry = room.todos.find(it => it.id === id)
+      if (!entry) throw new Error('That to-do is no longer on the list.')
+      entry.done = done
+    },
+    removeRoomTodo: async (_rid, id) => {
+      if (failRemove) throw new Error('state lock lost')
+      const idx = room.todos.findIndex(it => it.id === id)
+      if (idx === -1) throw new Error('That to-do is no longer on the list.')
+      room.todos.splice(idx, 1)
+    },
+    load: async () => {},
+    warn: () => {},
+  }
+  installChatMap(rt)
+
+  // Failed setRoomTodoDone must reject and NOT persist toggled local state.
+  failSetDone = true
+  await assert.rejects(
+    () => rt.chatMapEndpoint('chat-map-todo', {
+      sessionId: 'r2', action: 'toggle', id: 'rt-1-local', text: 'Rotate prod cert', source: 'room', syncedRoomTodoId: 'rt-1', done: true,
+    }),
+    /disk write failed/,
+  )
+  assert.equal(existsSync(join(home, 'chat-map', 'r2.json')), false)
+  failSetDone = false
+
+  // Failed removeRoomTodo on remove & clear-done must reject without writing tombstone.
+  failRemove = true
+  await assert.rejects(
+    () => rt.chatMapEndpoint('chat-map-todo', {
+      sessionId: 'r2', action: 'remove', id: 'rt-1-local', text: 'Rotate prod cert', source: 'room', syncedRoomTodoId: 'rt-1',
+    }),
+    /state lock lost/,
+  )
+  await assert.rejects(
+    () => rt.chatMapEndpoint('chat-map-todo', { sessionId: 'r2', action: 'clear-done' }),
+    /state lock lost/,
+  )
+  assert.equal(existsSync(join(home, 'chat-map', 'r2.json')), false)
+  failRemove = false
+
+  // Dismissing a heuristic to-do stores hash-only tombstone (no plaintext on disk) and keeps it hidden.
+  const initial = await rt.chatMapEndpoint('chat-map-read', { sessionId: 'r2' })
+  const sensitive = initial.map.todos.find(it => it.text.includes('sensitive internal note alpha'))
+  assert.ok(sensitive)
+  await rt.chatMapEndpoint('chat-map-todo', { sessionId: 'r2', action: 'remove', id: sensitive.id })
+  const diskRaw = readFileSync(join(home, 'chat-map', 'r2.json'), 'utf8')
+  assert.equal(diskRaw.includes('sensitive internal note alpha'), false, 'dismissed tombstone must not store plaintext text')
+  assert.match(diskRaw, /"fpHash":\s*"h_[0-9a-f]{16}"/)
+  const afterRemove = await rt.chatMapEndpoint('chat-map-read', { sessionId: 'r2' })
+  assert.equal(afterRemove.map.todos.some(it => it.text.includes('sensitive internal note alpha')), false)
+  // Manually re-adding the exact text clears the hash-only tombstone.
+  await rt.chatMapEndpoint('chat-map-todo', { sessionId: 'r2', action: 'add', text: sensitive.text })
+  const afterReAdd = await rt.chatMapEndpoint('chat-map-read', { sessionId: 'r2' })
+  assert.equal(afterReAdd.map.todos.some(it => it.text.includes('sensitive internal note alpha')), true)
 })

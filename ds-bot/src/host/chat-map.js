@@ -18,6 +18,7 @@ import {
   MAX_TODOS,
   buildHeuristicMap,
   clipText,
+  fingerprintHash,
   fingerprintTurns,
   mergeTodos,
   normalizeFingerprint,
@@ -35,6 +36,7 @@ const ENDPOINTS = [
 
 const PAGE_SIZE = 80
 const MAX_PAGES_PER_PART = 14
+const MAX_SEED_SCAN_PAGES = 32
 const MAX_PARTS_ALL = 6
 const PROMPT_CHARS_MAX = 42_000
 const TURN_LINE_MAX = 900
@@ -184,9 +186,29 @@ function rawEventText(content) {
   return stripReasoning(textOf(content)).trim()
 }
 
-function itemsFromFallbackEvents(events, redact) {
+const isAlreadyRemovedRoomTodo = error => (
+  error?.code === 'bot/not-found' || error?.message === 'That to-do is no longer on the list.'
+)
+
+function tombstoneHashOf(item) {
+  if (!item || typeof item !== 'object') return ''
+  return typeof item.fpHash === 'string' && item.fpHash ? item.fpHash : fingerprintHash(item.text ?? '')
+}
+
+function makeTombstone(id, text, now) {
+  const fpHash = fingerprintHash(text)
+  if (!fpHash) return null
+  return {
+    id: typeof id === 'string' && id ? id : `dm_${fpHash.slice(2, 12)}`,
+    fpHash,
+    dismissed: true,
+    updatedAt: now,
+  }
+}
+
+function itemsFromFallbackEvents(events, redact, seedTurn) {
   const out = []
-  let turn = null
+  let turn = Number.isInteger(seedTurn) ? seedTurn : null
   for (const event of events) {
     if (!event || typeof event !== 'object') continue
     if (event.type === 'turn/start' && Number.isInteger(event.data?.turn)) {
@@ -205,9 +227,25 @@ function itemsFromFallbackEvents(events, redact) {
 }
 
 function extractTurnsFromItems(items, { partSessionId, partIndex, isCurrentPart, isGroup, botNameOf, redact = v => v }) {
+  const list = Array.isArray(items) ? items : []
+  const hasKnownTurn = list.some(entry => entry && typeof entry === 'object' && Number.isInteger(entry.turn))
+  let sawKnownTurn = false
   const turns = []
   let current = null
   let fallbackTurn = 0
+
+  const resolveItemTurn = (itemTurn) => {
+    if (itemTurn !== null) {
+      sawKnownTurn = true
+      fallbackTurn = Math.max(fallbackTurn, itemTurn)
+      return itemTurn
+    }
+    // Never fabricate T1/T2 ahead of real turn numbers when a window starts mid-turn
+    // and no earlier `turn/start` could be recovered (e.g. retention trimming).
+    if (hasKnownTurn && !sawKnownTurn) return null
+    fallbackTurn += 1
+    return fallbackTurn
+  }
 
   const flush = () => {
     if (current && (current.prompt || current.response)) {
@@ -216,7 +254,7 @@ function extractTurnsFromItems(items, { partSessionId, partIndex, isCurrentPart,
     current = null
   }
 
-  for (const item of Array.isArray(items) ? items : []) {
+  for (const item of list) {
     if (!item || typeof item !== 'object') continue
     if (item.kind === 'user') {
       const text = redact(String(item.text ?? '')).trim()
@@ -227,10 +265,9 @@ function extractTurnsFromItems(items, { partSessionId, partIndex, isCurrentPart,
         continue
       }
       flush()
-      if (itemTurn !== null) fallbackTurn = Math.max(fallbackTurn, itemTurn)
-      else fallbackTurn += 1
+      const resolvedTurn = resolveItemTurn(itemTurn)
       current = {
-        turn: itemTurn ?? fallbackTurn,
+        turn: resolvedTurn,
         sessionId: typeof item.sessionId === 'string' && item.sessionId ? item.sessionId : partSessionId,
         messageId: typeof item.messageId === 'string' && item.messageId
           ? item.messageId
@@ -267,10 +304,9 @@ function extractTurnsFromItems(items, { partSessionId, partIndex, isCurrentPart,
         continue
       }
       flush()
-      if (itemTurn !== null) fallbackTurn = Math.max(fallbackTurn, itemTurn)
-      else fallbackTurn += 1
+      const resolvedTurn = resolveItemTurn(itemTurn)
       current = {
-        turn: itemTurn ?? fallbackTurn,
+        turn: resolvedTurn,
         sessionId: typeof item.sessionId === 'string' && item.sessionId ? item.sessionId : partSessionId,
         messageId: typeof item.messageId === 'string' && item.messageId
           ? item.messageId
@@ -539,11 +575,15 @@ export function install(rt) {
   }
 
   async function readPartEvents(partSessionId, signal, { strict = false } = {}) {
-    if (typeof ctx?.sessionController?.page !== 'function') return { events: [], truncated: false }
+    if (typeof ctx?.sessionController?.page !== 'function') return { events: [], truncated: false, hasMoreBefore: false }
+    const maxPages = Number.isInteger(rt.config?.chatMapMaxPagesPerPart) && rt.config.chatMapMaxPagesPerPart > 0
+      ? rt.config.chatMapMaxPagesPerPart
+      : MAX_PAGES_PER_PART
     const chunks = []
     let beforeSeq
     let truncated = false
-    for (let pageIndex = 0; pageIndex < MAX_PAGES_PER_PART; pageIndex += 1) {
+    let hasMoreBefore = false
+    for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
       signal?.throwIfAborted?.()
       const pageSignal = signal
         ? AbortSignal.any([signal, AbortSignal.timeout(HISTORY_TIMEOUT_MS)])
@@ -567,15 +607,48 @@ export function install(rt) {
       if (events.length === 0) break
       chunks.unshift(events)
       if (!page.hasMore) break
-      if (pageIndex === MAX_PAGES_PER_PART - 1) {
+      if (pageIndex === maxPages - 1) {
         truncated = true
+        hasMoreBefore = true
         break
       }
       const firstSeq = events[0]?.seq
       if (!Number.isInteger(firstSeq) || (beforeSeq !== undefined && firstSeq >= beforeSeq)) break
       beforeSeq = firstSeq
     }
-    return { events: chunks.flat(), truncated }
+    return { events: chunks.flat(), truncated, hasMoreBefore }
+  }
+
+  // Mirrors parts.js `turnBefore`: walks backward from the earliest loaded event
+  // when a truncated window starts mid-turn so leading items keep their real turn number.
+  async function findSeedTurn(partSessionId, beforeSeq, signal, { strict = false } = {}) {
+    if (typeof ctx?.sessionController?.page !== 'function') return undefined
+    let cursor = beforeSeq
+    for (let scan = 0; scan < MAX_SEED_SCAN_PAGES && Number.isInteger(cursor); scan += 1) {
+      signal?.throwIfAborted?.()
+      const pageSignal = signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(HISTORY_TIMEOUT_MS)])
+        : AbortSignal.timeout(HISTORY_TIMEOUT_MS)
+      let page
+      try {
+        page = await ctx.sessionController.page({
+          address: { kind: 'session', sessionId: partSessionId },
+          beforeSeq: cursor,
+          maxMessages: PAGE_SIZE,
+        }, pageSignal)
+      } catch (error) {
+        if (error?.name === 'AbortError' && signal?.aborted) throw error
+        if (strict) throw error
+        return undefined
+      }
+      const records = Array.isArray(page?.records) ? page.records : []
+      const start = records.findLast(record => record?.event?.type === 'turn/start' && Number.isInteger(record.event.data?.turn))
+      if (start !== undefined) return start.event.data.turn
+      const next = records[0]?.event?.seq
+      if (!page?.hasMore || !Number.isInteger(next) || next >= cursor) return undefined
+      cursor = next
+    }
+    return undefined
   }
 
   async function loadTurns(scope, range, signal, { strict = false } = {}) {
@@ -599,10 +672,18 @@ export function install(rt) {
       const isCurrentPart = partIndex === normalizedParts.length - 1
       const pageResult = await readPartEvents(part.sessionId, signal, { strict })
       if (pageResult.truncated) truncated = true
+      const firstEvent = pageResult.events[0]
+      const missingLeadingTurn = firstEvent !== undefined && firstEvent.type !== 'turn/start'
+      const agent = missingLeadingTurn
+        ? await rt.resolveLiveAgent?.(part.sessionId).catch(() => undefined)
+        : undefined
+      const seedTurn = missingLeadingTurn && pageResult.hasMoreBefore && Number.isInteger(firstEvent.seq)
+        ? await findSeedTurn(part.sessionId, firstEvent.seq, signal, { strict })
+        : undefined
       const redact = value => redactText(part.sessionId, value)
       const items = typeof rt.displayItems === 'function'
-        ? rt.displayItems(part.sessionId, pageResult.events)
-        : itemsFromFallbackEvents(pageResult.events, redact)
+        ? rt.displayItems(part.sessionId, pageResult.events, agent?.session, seedTurn)
+        : itemsFromFallbackEvents(pageResult.events, redact, seedTurn)
       const partTurns = extractTurnsFromItems(items, {
         partSessionId: part.sessionId,
         partIndex,
@@ -987,9 +1068,9 @@ export function install(rt) {
         const text = clipText(redactText(scope.sessionId, String(body.text ?? '')), 180)
         if (!text) throw invalid('To-do text cannot be empty.')
         assertCapacity()
-        const fp = normalizeFingerprint(text)
+        const fpHash = fingerprintHash(text)
         // Remove any tombstone for the exact text the user is deliberately adding back.
-        list = list.filter(item => !(item?.dismissed === true && normalizeFingerprint(item.text) === fp))
+        list = list.filter(item => !(item?.dismissed === true && tombstoneHashOf(item) === fpHash))
         const item = {
           id: `u_${randomUUID().slice(0, 10)}`,
           text,
@@ -1035,10 +1116,11 @@ export function install(rt) {
         const nextDone = typeof body.done === 'boolean' ? body.done : !list[idx].done
         const roomTodoId = validRoomTodoId(currentRoom, list[idx].syncedRoomTodoId)
           ?? (list[idx].source === 'room' ? (findRoomTodoByText(currentRoom, scope.sessionId, list[idx].text)?.id ?? null) : null)
-        list[idx] = { ...list[idx], done: nextDone, syncedRoomTodoId: roomTodoId ?? list[idx].syncedRoomTodoId, updatedAt: now }
+        // Update shared room.todos first so a save/lease failure aborts without diverging local state.
         if (currentRoom && roomTodoId && typeof rt.setRoomTodoDone === 'function') {
-          await rt.setRoomTodoDone(currentRoom.id, roomTodoId, nextDone).catch(() => {})
+          await rt.setRoomTodoDone(currentRoom.id, roomTodoId, nextDone)
         }
+        list[idx] = { ...list[idx], done: nextDone, syncedRoomTodoId: roomTodoId ?? list[idx].syncedRoomTodoId, updatedAt: now }
       } else if (action === 'edit') {
         const text = clipText(redactText(scope.sessionId, String(body.text ?? '')), 180)
         if (!text) throw invalid('To-do text cannot be empty.')
@@ -1062,23 +1144,29 @@ export function install(rt) {
         const roomTodoId = validRoomTodoId(currentRoom, target.syncedRoomTodoId)
           ?? validRoomTodoId(currentRoom, body.syncedRoomTodoId)
           ?? (target.source === 'room' ? (findRoomTodoByText(currentRoom, scope.sessionId, target.text)?.id ?? null) : null)
+        // Remove shared room to-do first; propagate persistence/lease failures before writing a local tombstone.
+        if (currentRoom && roomTodoId && typeof rt.removeRoomTodo === 'function') {
+          try {
+            await rt.removeRoomTodo(currentRoom.id, roomTodoId)
+          } catch (error) {
+            if (!isAlreadyRemovedRoomTodo(error)) throw error
+          }
+        }
         if (idx >= 0) list.splice(idx, 1)
         if (target.source !== 'user') {
-          const fp = normalizeFingerprint(target.text)
-          if (fp) {
-            list.push({ id: target.id, text: target.text, dismissed: true, updatedAt: now })
+          const tomb = makeTombstone(target.id, target.text, now)
+          if (tomb) {
+            list.push(tomb)
             const active = list.filter(item => item?.dismissed !== true)
             const dismissed = list.filter(item => item?.dismissed === true).slice(-MAX_DISMISSED)
             list = [...active, ...dismissed]
           }
         }
-        if (currentRoom && roomTodoId && typeof rt.removeRoomTodo === 'function') {
-          await rt.removeRoomTodo(currentRoom.id, roomTodoId).catch(() => {})
-        }
       } else if (action === 'clear-done') {
         const active = []
         const dismissed = list.filter(item => item?.dismissed === true)
         const roomIdsToRemove = new Set()
+        const pendingTombstones = []
         for (const item of list) {
           if (!item || item.dismissed === true) continue
           if (item.done === true) {
@@ -1086,7 +1174,8 @@ export function install(rt) {
               ?? (item.source === 'room' ? (findRoomTodoByText(currentRoom, scope.sessionId, item.text)?.id ?? null) : null)
             if (roomTodoId) roomIdsToRemove.add(roomTodoId)
             if (item.source !== 'user') {
-              dismissed.push({ id: item.id, text: item.text, dismissed: true, updatedAt: now })
+              const tomb = makeTombstone(item.id, item.text, now)
+              if (tomb) pendingTombstones.push(tomb)
             }
             continue
           }
@@ -1097,15 +1186,20 @@ export function install(rt) {
           if (typeof rtItem.id === 'string' && rtItem.id) roomIdsToRemove.add(rtItem.id)
           if (typeof rtItem.text === 'string' && rtItem.text.trim()) {
             const masked = clipText(redactText(scope.sessionId, rtItem.text), 180)
-            if (masked) dismissed.push({ id: `rt_${rtItem.id ?? ''}`, text: masked, dismissed: true, updatedAt: now })
+            const tomb = makeTombstone(`rt_${rtItem.id ?? ''}`, masked, now)
+            if (tomb) pendingTombstones.push(tomb)
           }
         }
-        list = [...active, ...dismissed.slice(-MAX_DISMISSED)]
         if (currentRoom && typeof rt.removeRoomTodo === 'function') {
           for (const roomTodoId of roomIdsToRemove) {
-            await rt.removeRoomTodo(currentRoom.id, roomTodoId).catch(() => {})
+            try {
+              await rt.removeRoomTodo(currentRoom.id, roomTodoId)
+            } catch (error) {
+              if (!isAlreadyRemovedRoomTodo(error)) throw error
+            }
           }
         }
+        list = [...active, ...[...dismissed, ...pendingTombstones].slice(-MAX_DISMISSED)]
       } else if (action === 'sync-room') {
         if (!currentRoom || typeof rt.addRoomTodo !== 'function') {
           throw invalid('Shared group to-dos are only available in group chats.')
@@ -1138,14 +1232,14 @@ export function install(rt) {
           const duplicate = findRoomTodoByText(currentRoom, scope.sessionId, list[idx].text)
           if (duplicate?.id) {
             if (list[idx].done && duplicate.done !== true && typeof rt.setRoomTodoDone === 'function') {
-              await rt.setRoomTodoDone(currentRoom.id, duplicate.id, true).catch(() => {})
+              await rt.setRoomTodoDone(currentRoom.id, duplicate.id, true)
             }
             list[idx] = { ...list[idx], syncedRoomTodoId: duplicate.id, updatedAt: now }
           } else {
             const added = await rt.addRoomTodo(currentRoom.id, list[idx].text, 'user')
             if (added?.id) {
               if (list[idx].done && typeof rt.setRoomTodoDone === 'function') {
-                await rt.setRoomTodoDone(currentRoom.id, added.id, true).catch(() => {})
+                await rt.setRoomTodoDone(currentRoom.id, added.id, true)
               }
               list[idx] = { ...list[idx], syncedRoomTodoId: added.id, updatedAt: now }
             }
