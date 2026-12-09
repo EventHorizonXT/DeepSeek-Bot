@@ -62,32 +62,41 @@ function renderBrandMark({ size = 48, badge = null, hero = false, interactive = 
   const cls = `mark-wrap${hero ? ' mark-wrap-hero' : ''}${hero && interactive ? ' mark-wrap-interactive' : ''}`
   const attrs = hero && interactive ? ' id="dsb-whale" role="button" tabindex="-1" aria-label="DS Bot"' : ''
   const svgA11y = hero && interactive ? ' aria-hidden="true"' : ' role="img" aria-label="DS Bot"'
+  const eyesGroupAttr = hero && interactive ? ' id="dsb-eyes"' : ''
+  const tiltAttr = hero && interactive ? ' id="dsb-whale-tilt"' : ''
   return `<div class="${cls}"${attrs} style="width:${size}px;height:${size}px">
     <div class="mark-body">
-      <svg class="mark-svg" viewBox="0 0 100 100" width="${size}" height="${size}"${svgA11y}>
-        <defs>
-          <mask id="dsb-whale-eyes">
-            <rect width="100" height="100" fill="#fff"/>
-            <g class="mark-eye" transform="translate(72.5 48.4) rotate(-15.8)"><rect x="-4.65" y="-11.5" width="9.3" height="23" rx="4.65" fill="#000"/></g>
-            <g class="mark-eye" transform="translate(85.6 43.4) rotate(-21.2)"><rect x="-3.5" y="-11.45" width="7" height="22.9" rx="3.5" fill="#000"/></g>
-          </mask>
-        </defs>
-        <g mask="url(#dsb-whale-eyes)">
-          <path d="${WHALE_BODY_PATH}" fill="var(--accent)"/>
-          <path d="${WHALE_BELLY_PATH}" fill="#ffffff" fill-opacity="0.92"/>
-        </g>
-      </svg>
-      ${badgeHtml}
+      <div class="mark-tilt"${tiltAttr}>
+        <svg class="mark-svg" viewBox="0 0 100 100" width="${size}" height="${size}"${svgA11y}>
+          <defs>
+            <mask id="dsb-whale-eyes">
+              <rect width="100" height="100" fill="#fff"/>
+              <g${eyesGroupAttr}>
+                <g class="mark-eye" transform="translate(72.5 48.4) rotate(-15.8)"><rect x="-4.65" y="-11.5" width="9.3" height="23" rx="4.65" fill="#000"/></g>
+                <g class="mark-eye" transform="translate(85.6 43.4) rotate(-21.2)"><rect x="-3.5" y="-11.45" width="7" height="22.9" rx="3.5" fill="#000"/></g>
+              </g>
+            </mask>
+          </defs>
+          <g mask="url(#dsb-whale-eyes)">
+            <path d="${WHALE_BODY_PATH}" fill="var(--accent)"/>
+            <path d="${WHALE_BELLY_PATH}" fill="#ffffff" fill-opacity="0.92"/>
+          </g>
+        </svg>
+        ${badgeHtml}
+      </div>
     </div>
   </div>`
 }
 
-// 100% static interactive 3D optical lens dot-matrix & one-tap copy script (zero dynamic data interpolated).
+// 100% static interactive 3D optical lens dot-matrix, Whale gaze tracking & one-tap copy script (zero dynamic data interpolated).
 // Protected by per-request cryptographic CSP nonce; degrades cleanly when JS is disabled.
 const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
   var stage=document.querySelector('main.stage');
   var canvas=document.getElementById('dsb-fx');
   var whale=document.getElementById('dsb-whale');
+  var whaleTilt=document.getElementById('dsb-whale-tilt');
+  var whaleEyes=document.getElementById('dsb-eyes');
+  var cta=document.querySelector('a.btn-primary');
   var copyBtn=document.getElementById('dsb-copy-btn');
   var cbBox=document.getElementById('dsb-callback-box');
   var reduceMotion=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -107,15 +116,24 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
     whale.classList.add('is-poked');
   }
 
+  function blinkWhale(){
+    if(!whale||reduceMotion)return;
+    whale.classList.remove('is-blinking');
+    void whale.offsetWidth;
+    whale.classList.add('is-blinking');
+  }
+
   var ctx=canvas&&canvas.getContext?canvas.getContext('2d'):null;
   if(ctx){
     var hasEllipse=typeof ctx.ellipse==='function';
-    var w=0,h=0,dpr=1,gap=22,lensR=185;
+    var w=0,h=0,dpr=1,gap=24,lensR=165;
     var lx=0,ly=0,tx=0,ty=0;
-    var strength=0.72,targetStrength=0.72;
-    var pointerActive=false,pointerDown=false;
+    var strength=0.48,targetStrength=0.48;
+    var eyeX=0,eyeY=0,bodyX=0,bodyY=0,bodyRot=0;
+    var pointerActive=false,pointerDown=false,ctaHover=false;
     var waves=[];
     var rafId=0;
+    var blinkTimer=0;
 
     function anchorPos(){
       if(whale){
@@ -129,8 +147,8 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
       dpr=Math.min(window.devicePixelRatio||1,2);
       w=window.innerWidth||390;
       h=window.innerHeight||740;
-      gap=w<640?20:(w>1600?26:22);
-      lensR=Math.min(220,Math.max(150,Math.min(w,h)*0.36));
+      gap=w<640?22:(w>1600?28:24);
+      lensR=Math.min(185,Math.max(135,Math.min(w,h)*0.30));
       canvas.width=Math.round(w*dpr);
       canvas.height=Math.round(h*dpr);
       canvas.style.width=w+'px';
@@ -146,41 +164,89 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
     function spawnWave(x,y,opts){
       if(reduceMotion)return;
       opts=opts||{};
-      if(waves.length>5)waves.shift();
+      if(waves.length>4)waves.shift();
       waves.push({
         x:x,y:y,
         r:0,
-        maxR:opts.maxR||Math.max(w,h)*0.72,
-        speed:opts.speed||6.8,
-        band:opts.band||68,
-        amp:opts.amp||0.82,
+        maxR:opts.maxR||Math.max(w,h)*0.62,
+        speed:opts.speed||5.8,
+        band:opts.band||58,
+        amp:opts.amp||0.56,
         green:!!opts.green
       });
+    }
+
+    function scheduleBlink(){
+      clearTimeout(blinkTimer);
+      if(reduceMotion||!whale)return;
+      blinkTimer=setTimeout(function(){
+        if(!document.hidden)blinkWhale();
+        scheduleBlink();
+      },4200+Math.round(Math.random()*2800));
+    }
+
+    function updateWhale(a,t){
+      if(!whale)return;
+      var lookX=0,lookY=0,leanX=0,leanY=0,leanRot=0;
+      if(!reduceMotion){
+        var gx=lx-a.x,gy=ly-a.y;
+        if(ctaHover&&cta){
+          var cr=cta.getBoundingClientRect();
+          gx=(cr.left+cr.width/2)-a.x;
+          gy=(cr.top+cr.height/2)-a.y;
+        }
+        if(pointerActive||ctaHover){
+          var nx=gx/(Math.abs(gx)+135);
+          var ny=gy/(Math.abs(gy)+135);
+          lookX=nx<0?nx*4.2:nx*2.6;
+          lookY=ny*3.0;
+          leanX=nx*4.5;
+          leanY=ny*3.2;
+          leanRot=nx*3.8;
+        }else{
+          lookX=Math.sin(t*0.55)*1.1-0.3;
+          lookY=Math.sin(t*1.1)*0.55;
+        }
+      }
+      eyeX+=(lookX-eyeX)*0.15;
+      eyeY+=(lookY-eyeY)*0.15;
+      bodyX+=(leanX-bodyX)*0.11;
+      bodyY+=(leanY-bodyY)*0.11;
+      bodyRot+=(leanRot-bodyRot)*0.11;
+
+      if(whaleEyes){
+        whaleEyes.setAttribute('transform','translate('+eyeX.toFixed(2)+' '+eyeY.toFixed(2)+')');
+      }
+      if(whaleTilt){
+        whaleTilt.style.transform='translate3d('+bodyX.toFixed(2)+'px,'+bodyY.toFixed(2)+'px,0) rotate('+bodyRot.toFixed(2)+'deg)';
+      }
     }
 
     function drawFrame(ts){
       ctx.clearRect(0,0,w,h);
       var t=(ts||0)*0.001;
       var dark=isDark();
+      var anchor=anchorPos();
 
       if(!pointerActive){
-        var a=anchorPos();
         if(reduceMotion){
-          tx=a.x;ty=a.y;
+          tx=anchor.x;ty=anchor.y;
         }else{
-          tx=a.x+Math.sin(t*0.65)*30;
-          ty=a.y+Math.sin(t*1.3)*14;
+          tx=anchor.x+Math.sin(t*0.55)*22;
+          ty=anchor.y+Math.sin(t*1.1)*10;
         }
-        targetStrength=0.74;
+        targetStrength=0.46;
       }
 
       if(reduceMotion){
-        lx=tx;ly=ty;strength=0.74;
+        lx=tx;ly=ty;strength=0.46;
       }else{
-        lx+=(tx-lx)*0.16;
-        ly+=(ty-ly)*0.16;
-        strength+=(targetStrength-strength)*0.13;
+        lx+=(tx-lx)*0.14;
+        ly+=(ty-ly)*0.14;
+        strength+=(targetStrength-strength)*0.12;
       }
+
+      updateWhale(anchor,t);
 
       for(var wi=waves.length-1;wi>=0;wi--){
         var wv=waves[wi];
@@ -188,14 +254,14 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
         if(wv.r-wv.band>wv.maxR)waves.splice(wi,1);
       }
 
-      var glow=ctx.createRadialGradient(lx,ly,0,lx,ly,lensR*1.08);
+      var glow=ctx.createRadialGradient(lx,ly,0,lx,ly,lensR*1.05);
       if(dark){
-        glow.addColorStop(0,'rgba(91,123,255,'+(0.17*strength).toFixed(3)+')');
-        glow.addColorStop(0.55,'rgba(77,107,254,'+(0.055*strength).toFixed(3)+')');
+        glow.addColorStop(0,'rgba(91,123,255,'+(0.095*strength).toFixed(3)+')');
+        glow.addColorStop(0.55,'rgba(77,107,254,'+(0.03*strength).toFixed(3)+')');
         glow.addColorStop(1,'rgba(77,107,254,0)');
       }else{
-        glow.addColorStop(0,'rgba(77,107,254,'+(0.095*strength).toFixed(3)+')');
-        glow.addColorStop(0.55,'rgba(77,107,254,'+(0.03*strength).toFixed(3)+')');
+        glow.addColorStop(0,'rgba(77,107,254,'+(0.048*strength).toFixed(3)+')');
+        glow.addColorStop(0.55,'rgba(77,107,254,'+(0.014*strength).toFixed(3)+')');
         glow.addColorStop(1,'rgba(77,107,254,0)');
       }
       ctx.fillStyle=glow;
@@ -203,16 +269,19 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
 
       var ox=((w%gap)*0.5);
       var oy=((h%gap)*0.5);
-      var baseR=1.22;
-      var focal=2.02;
+      var baseR=1.05;
+      var focal=3.4;
       var invR=1/lensR;
       var halfPi=Math.PI*0.5;
       var twoPi=Math.PI*2;
+      var whaleClearR=52;
+      var whaleClearR2=whaleClearR*whaleClearR;
 
-      var restFill=dark?'rgba(148,168,255,0.16)':'rgba(11,13,19,0.13)';
-      var bR=dark?136:15, bG=dark?156:23, bB=dark?228:42;
-      var aR=dark?96:77,  aG=dark?136:107, aB=dark?255:254;
-      var sR=dark?224:142, sG=dark?236:174, sB=dark?255:255;
+      var restAlpha=dark?0.11:0.085;
+      var restFill=dark?'rgba(148,168,255,'+restAlpha+')':'rgba(11,13,19,'+restAlpha+')';
+      var bR=dark?136:22, bG=dark?156:30, bB=dark?224:50;
+      var aR=dark?104:77, aG=dark?138:107, aB=dark?255:254;
+      var sR=dark?210:136, sG=dark?226:164, sB=dark?255:255;
 
       ctx.fillStyle=restFill;
       ctx.beginPath();
@@ -240,7 +309,7 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
                 if(contrib>0.008){
                   wz+=contrib;
                   if(wd>0.5){
-                    var push=contrib*13;
+                    var push=contrib*6.5;
                     wPushX+=(wdx/wd)*push;
                     wPushY+=(wdy/wd)*push;
                   }
@@ -250,7 +319,11 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
             }
           }
 
-          if(!inLens&&wz<0.01){
+          var wdxA=gx-anchor.x,wdyA=gy-anchor.y;
+          var whaleD2=wdxA*wdxA+wdyA*wdyA;
+          var inWhaleHalo=whale&&whaleD2<whaleClearR2;
+
+          if(!inLens&&wz<0.01&&!inWhaleHalo){
             ctx.moveTo(gx+baseR,gy);
             ctx.arc(gx,gy,baseR,0,twoPi);
             continue;
@@ -263,35 +336,35 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
             var dist=Math.sqrt(d2);
             var u=dist*invR;
             var dome=Math.cos(u*halfPi);
-            zLens=Math.pow(dome,1.25)*strength;
-            var effZ=Math.min(0.98,zLens)*0.92;
+            zLens=Math.pow(dome,1.45)*strength;
+            var effZ=Math.min(0.95,zLens)*0.72;
             var persp=focal/(focal-effZ);
             px=lx+dx*persp+wPushX;
             py=ly+dy*persp+wPushY;
             slope=Math.sin(u*Math.PI)*Math.min(1,strength);
             if(dist>0.5){
               var ux=dx/dist,uy=dy/dist;
-              var nx=ux*slope*0.78,ny=uy*slope*0.78;
-              var nz=Math.sqrt(Math.max(0.15,1-nx*nx-ny*ny));
+              var nx=ux*slope*0.58,ny=uy*slope*0.58;
+              var nz=Math.sqrt(Math.max(0.2,1-nx*nx-ny*ny));
               var light=Math.max(0,nx*-0.42+ny*-0.5+nz*0.76);
-              spec=Math.pow(light,3.6)*Math.min(1,zLens);
+              spec=Math.pow(light,3.4)*Math.min(1,zLens);
               ang=Math.atan2(dy,dx);
             }else{
-              spec=0.65*Math.min(1,zLens);
+              spec=0.5*Math.min(1,zLens);
             }
           }
 
-          var totalZ=Math.min(1.25,zLens+wz*0.85);
-          var dotR=baseR*(1+zLens*1.92+wz*1.55);
-          var radScale=1-Math.min(0.36,slope*0.32);
+          var totalZ=Math.min(1.05,zLens+wz*0.75);
+          var dotR=baseR*(1+zLens*0.78+wz*0.65);
+          var radScale=1-Math.min(0.20,slope*0.18);
 
-          var tint=Math.min(1,totalZ*1.12);
+          var tint=Math.min(1,totalZ*0.95);
           var cr=bR+(aR-bR)*tint;
           var cg=bG+(aG-bG)*tint;
           var cb=bB+(aB-bB)*tint;
 
           if(spec>0.01){
-            var sp=Math.min(1,spec*(dark?0.85:0.55));
+            var sp=Math.min(1,spec*(dark?0.62:0.38));
             cr+=(sR-cr)*sp;
             cg+=(sG-cg)*sp;
             cb+=(sB-cb)*sp;
@@ -303,7 +376,19 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
             cb+=(114-cb)*gm;
           }
 
-          var alpha=(dark?0.16:0.13)+Math.min(dark?0.8:0.76,totalZ*(dark?0.74:0.7)+spec*0.18);
+          var alpha=restAlpha+Math.min(dark?0.42:0.35,totalZ*(dark?0.36:0.30)+spec*0.09);
+
+          // Softly clear dots right beneath the Whale body so its cutout eyes stay crisp
+          if(whale){
+            var pdxA=px-anchor.x,pdyA=py-anchor.y;
+            var pWhaleD2=pdxA*pdxA+pdyA*pdyA;
+            if(pWhaleD2<whaleClearR2){
+              var wdNorm=Math.sqrt(pWhaleD2)/whaleClearR;
+              var fadeOut=wdNorm<0.52?0:(wdNorm-0.52)/0.48;
+              alpha*=fadeOut*fadeOut;
+              if(alpha<0.012)continue;
+            }
+          }
 
           ax[activeCount]=px;
           ay[activeCount]=py;
@@ -322,7 +407,7 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
       for(var idx=0;idx<activeCount;idx++){
         ctx.fillStyle='rgba('+ar[idx]+','+ag[idx]+','+ab[idx]+','+aa[idx].toFixed(3)+')';
         ctx.beginPath();
-        if(hasEllipse&&Math.abs(arx[idx]-ary[idx])>0.08){
+        if(hasEllipse&&Math.abs(arx[idx]-ary[idx])>0.06){
           ctx.ellipse(ax[idx],ay[idx],arx[idx],ary[idx],aang[idx],0,twoPi);
         }else{
           ctx.arc(ax[idx],ay[idx],ary[idx],0,twoPi);
@@ -344,6 +429,7 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
     triggerWave=spawnWave;
     resize();
     startLoop();
+    scheduleBlink();
 
     window.addEventListener('resize',function(){resize();if(reduceMotion)drawFrame(0);});
     document.addEventListener('visibilitychange',function(){
@@ -355,8 +441,8 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
       setTimeout(function(){
         var a=anchorPos();
         pokeWhale();
-        spawnWave(a.x,a.y,{amp:0.9,speed:7.2,band:74});
-      },140);
+        spawnWave(a.x,a.y,{amp:0.55,speed:6.0,band:62});
+      },160);
     }
 
     var releaseTimer=0;
@@ -369,7 +455,7 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
       clearTimeout(releaseTimer);
       tx=e.clientX;ty=e.clientY;
       pointerActive=true;
-      targetStrength=pointerDown?1.12:1.0;
+      targetStrength=pointerDown?1.05:0.90;
     },{passive:true});
     document.documentElement.addEventListener('pointerleave',resetPointer);
     window.addEventListener('blur',resetPointer);
@@ -380,9 +466,14 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
         clearTimeout(releaseTimer);
         releaseTimer=setTimeout(function(){pointerActive=false;},1600);
       }else if(pointerActive){
-        targetStrength=1.0;
+        targetStrength=0.90;
       }
     },{passive:true});
+
+    if(cta){
+      cta.addEventListener('pointerenter',function(){ctaHover=true;});
+      cta.addEventListener('pointerleave',function(){ctaHover=false;});
+    }
 
     if(whale){
       var onWhaleTap=function(e){
@@ -390,7 +481,7 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
         pokeWhale();
         var a=anchorPos();
         tx=a.x;ty=a.y;
-        spawnWave(a.x,a.y,{amp:0.95,speed:7.4,band:76});
+        spawnWave(a.x,a.y,{amp:0.62,speed:6.2,band:64});
       };
       whale.addEventListener('click',onWhaleTap);
       whale.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();onWhaleTap(e);}});
@@ -400,9 +491,9 @@ const HANDOFF_INTERACTIVE_SCRIPT = `(function(){
       tx=e.clientX;ty=e.clientY;
       pointerActive=true;
       pointerDown=true;
-      targetStrength=1.12;
+      targetStrength=1.05;
       if(e.target&&e.target.closest&&e.target.closest('a,button,summary,textarea,input,#dsb-whale'))return;
-      spawnWave(e.clientX,e.clientY,{amp:0.85,speed:6.8,band:68});
+      spawnWave(e.clientX,e.clientY,{amp:0.52,speed:5.8,band:58});
     },{passive:true});
   }
 
@@ -573,19 +664,27 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       display: inline-flex;
       z-index: 1;
     }
+    .mark-tilt {
+      position: relative;
+      display: inline-flex;
+      will-change: transform;
+    }
     .mark-wrap-hero .mark-body {
       filter: var(--whale-drop);
       animation: dsb-float 5.2s ease-in-out infinite;
+    }
+    .mark-wrap-interactive .mark-svg {
       transition: transform 220ms cubic-bezier(0.22, 1.4, 0.36, 1);
     }
-    .mark-wrap-interactive:hover .mark-body {
-      transform: translate3d(0, -3px, 0) scale(1.06) rotate(-3deg);
+    .mark-wrap-interactive:hover .mark-svg {
+      transform: scale(1.05);
     }
     .mark-wrap-interactive.is-poked .mark-body {
       animation: dsb-poke 560ms cubic-bezier(0.22, 1, 0.36, 1), dsb-float 5.2s ease-in-out 560ms infinite;
     }
-    .mark-wrap-interactive.is-poked .mark-eye rect {
-      animation: dsb-blink 260ms ease-in-out;
+    .mark-wrap-interactive.is-poked .mark-eye rect,
+    .mark-wrap-interactive.is-blinking .mark-eye rect {
+      animation: dsb-blink 240ms ease-in-out;
       transform-box: fill-box;
       transform-origin: center;
     }
