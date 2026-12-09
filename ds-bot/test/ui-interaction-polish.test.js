@@ -594,6 +594,8 @@ test('SHELL_CSS and icons enforce PopoverMenu specificity, unmasked anchor divid
 
   // Peer-consistent icon micro-motions: standalone CTAs only (zero overshoot), never leaking into menus, nav rails, or tight .bt-tools bars.
   assert.match(mod.SHELL_CSS, /\.bt-hover-tip\[data-warm\]\{animation:none\}/)
+  assert.match(mod.SHELL_CSS, /\.bt-react-strip button:hover\{background:var\(--bt-hover\)\}/)
+  assert.doesNotMatch(mod.SHELL_CSS, /\.bt-react-strip button:hover\{[^}]*scale\(/, 'reaction strip hover must keep hit-boxes steady without bouncy scaling')
   assert.match(mod.SHELL_CSS, /@media \(hover:hover\) and \(prefers-reduced-motion:no-preference\)/)
   assert.match(mod.SHELL_CSS, /body:not\(\[data-bt-effects=reduced\]\):not\(\[data-bt-effects=off\]\) :is\(\.bt-ico-send,\.bt-ico-reset,\.bt-ico-copy-front\)\{[^}]*transition:color \.14s ease,/)
   assert.doesNotMatch(mod.SHELL_CSS, /:is\(button,a,\[role=button\]\)[^}]*\.bt-ico-/, 'icon motion must never bind globally across arbitrary buttons/menus/nav items')
