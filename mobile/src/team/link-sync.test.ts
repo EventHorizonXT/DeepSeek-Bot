@@ -832,3 +832,39 @@ test('useTeamLink does not retry NOT_PAIRED even if foreground woke while the re
   await new Promise(resolve => setTimeout(resolve, 30))
   assert.equal(opens, 1, 'revoked phone must NOT retry after NOT_PAIRED')
 })
+
+test('useTeamLink reports onDialState while dialing and polls after inbox-mutating writes', async (t) => {
+  let releaseOpen!: () => void
+  const dialStates: boolean[] = []
+  let stateCalls = 0
+  const h = mountUseTeamLink({
+    async onOpen() {
+      await new Promise<void>(resolve => { releaseOpen = resolve })
+    },
+    async onStateCall() {
+      stateCalls += 1
+      return { revision: 1, liveKey: `lk-${stateCalls}`, bots: [], questions: {} }
+    },
+    async onCallBotState() {
+      return { value: true }
+    },
+    linkHooks: {
+      onDialState: (dialing: boolean) => { dialStates.push(dialing) },
+    },
+  })
+  t.after(h.cleanup)
+  h.render()
+  await new Promise(resolve => setTimeout(resolve, 15))
+  assert.deepEqual(dialStates, [true], 'onDialState(true) fires immediately while openLink is pending')
+
+  releaseOpen()
+  await new Promise(resolve => setTimeout(resolve, 25))
+  assert.deepEqual(dialStates, [true, false], 'onDialState(false) clears once handshake settles')
+
+  const before = stateCalls
+  await h.render().call('resume-room-pause', { roomId: 'r1' })
+  await h.render().call('resume', { botId: 'b1' })
+  await h.render().call('connector-request-cancel', { requestId: 'c1' })
+  await new Promise(resolve => setTimeout(resolve, 25))
+  assert.ok(stateCalls > before, 'inbox-mutating endpoints trigger state poll when revision is unchanged')
+})

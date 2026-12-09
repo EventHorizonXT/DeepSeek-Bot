@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ActivityIndicator, Dimensions, FlatList, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, StyleSheet, Text, View, ScrollView, type ListRenderItem } from 'react-native'
+import { ActivityIndicator, Animated, Dimensions, FlatList, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, StyleSheet, Text, View, ScrollView, type ListRenderItem } from 'react-native'
+import { useReducedMotion } from 'react-native-reanimated'
 import { useIsFocused, useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Haptics from 'expo-haptics'
@@ -20,7 +21,8 @@ import { shadow, useTheme } from '../ui/tokens.ts'
 import { Avatar, RoomAvatar } from '../ui/marks.tsx'
 import { ArrowDownIcon, FishLogo } from '../ui/icons.tsx'
 import { roomTitle, workPhrase } from '../ui/phrases.ts'
-import { ActionRow, Dock, ViewJumpStrip } from './chat/dock.tsx'
+import { ActionRow, ComputerAskCard, Dock, ViewJumpStrip } from './chat/dock.tsx'
+import { ACTION_ROW_HEIGHT, ACTIVITY_FADE_MS, resolveActivityTransition, type ActivitySnapshot, type ActivityTarget } from './chat/activity.ts'
 import { splitChatViews, viewFocusKey, viewReminderLabel } from './chat/inline-views.ts'
 import { learningForChat } from './chat/learning.ts'
 import { Composer, type Photo } from './chat/composer.tsx'
@@ -347,7 +349,8 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
     || (entry.roomId !== undefined && entry.roomId === room?.id)
   ))
   const doing = bot !== undefined ? ownWorkOf(team, bot.id) : undefined
-  const secrets = (team?.secretRequests?.[bot?.id ?? ''] ?? []).filter((r: { status?: string }) => r.status === 'pending')
+  // Group-origin secret requests (#2925) are handled only in the owner's private Inbox.
+  const secrets = (team?.secretRequests?.[bot?.id ?? ''] ?? []).filter(r => r.status === 'pending' && r.roomId === undefined)
   const connectorRequests = (team?.connectorRequests?.[bot?.id ?? ''] ?? []).filter((r: { status?: string }) => r.status === 'pending')
   const mailRequests = (team?.mailRequests?.[bot?.id ?? ''] ?? []).filter((r: { status?: string }) => r.status === 'pending')
   const handoff = (team as { browserHolds?: Record<string, { callId?: string; reason?: string; note?: string }> } | null)?.browserHolds?.[bot?.id ?? '']
@@ -358,6 +361,30 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
   const running = doing !== undefined || roomWork.length > 0 || agentWork !== undefined
   const doingBot = bot ?? (roomWork[0] !== undefined ? team?.bots?.find(b => b.id === roomWork[0].botId) : undefined)
   const doingText = doing !== undefined ? workPhrase(doing) : roomWork[0] !== undefined ? `${doingBot?.name ?? ''} · ${workPhrase(roomWork[0])}` : ''
+  const doingState = workMarkState(doing ?? roomWork[0])
+  const activityTarget = useMemo<ActivityTarget<Bot> | null>(
+    () => (running && doingBot !== undefined ? { bot: doingBot, doing: doingText, state: doingState } : null),
+    [running, doingBot, doingText, doingState],
+  )
+  const activity = useStableActivity(activityTarget, chatKey)
+  const reducedMotion = useReducedMotion()
+  const activityOpacity = useRef(new Animated.Value(activity.visible ? 1 : 0)).current
+  useEffect(() => {
+    const targetOpacity = activity.visible ? 1 : 0
+    if (reducedMotion) {
+      activityOpacity.stopAnimation()
+      activityOpacity.setValue(targetOpacity)
+      return
+    }
+    const anim = Animated.timing(activityOpacity, {
+      toValue: targetOpacity,
+      duration: ACTIVITY_FADE_MS,
+      useNativeDriver: Platform.OS !== 'web',
+      isInteraction: false,
+    })
+    anim.start()
+    return () => anim.stop()
+  }, [activity.visible, activityOpacity, reducedMotion])
   const flat = team?.prefs?.layout === 'flat'
   const width = Math.min(100, Math.max(50, team?.prefs?.width ?? 80))
   const [chatWidth, setChatWidth] = useState(() => Math.max(0, Dimensions.get('window').width - 24))
@@ -710,7 +737,12 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
                   if (y <= 80 && unreadBelow > 0) setUnreadBelow(0)
                 }}
                 scrollEventThrottle={100}
-                ListHeaderComponent={<Streaming key={sessionId} sessionId={sessionId} p={p} flat={flat} maxWidth={botMax} inRoom={inRoom} />}
+                ListHeaderComponent={(
+                  <View>
+                    <Streaming key={sessionId} sessionId={sessionId} p={p} flat={flat} maxWidth={botMax} inRoom={inRoom} />
+                    <View style={styles.actionSpacer} />
+                  </View>
+                )}
                 ListFooterComponent={hasOlder
                   ? loadingOlder
                     ? <View style={styles.historyFooter}><ActivityIndicator color={p.ink3} /></View>
@@ -722,10 +754,22 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
                   : undefined}
               />}
         {empty && !gone ? <EmptyChat bot={bot} room={room} agent={agent} bots={team?.bots ?? []} p={p} dark={dark} /> : null}
+        <Animated.View
+          pointerEvents={activity.visible ? 'box-none' : 'none'}
+          style={[styles.actionOverlay, { backgroundColor: p.main, opacity: activityOpacity }]}
+        >
+          {activity.entry !== null ? (
+            <ActionRow bot={activity.entry.bot} doing={activity.entry.doing} state={activity.entry.state} p={p} dark={dark} active={activity.visible} />
+          ) : null}
+        </Animated.View>
         {awayFromLatest || unreadBelow > 0 ? (
           <Pressable accessibilityRole="button" accessibilityLabel={t('Latest messages')}
             onPress={() => { setUnreadBelow(0); keepScrollOffset(chatKey, 0); list.current?.scrollToOffset({ offset: 0, animated: true }) }}
-            style={[unreadBelow > 0 ? styles.toLatestPill : styles.toLatest, { backgroundColor: unreadBelow > 0 ? p.accent : p.card, borderColor: unreadBelow > 0 ? p.accent : p.line2 }, shadow(2)]}>
+            style={[
+              unreadBelow > 0 ? styles.toLatestPill : styles.toLatest,
+              { bottom: activity.visible ? ACTION_ROW_HEIGHT + 8 : 10, backgroundColor: unreadBelow > 0 ? p.accent : p.card, borderColor: unreadBelow > 0 ? p.accent : p.line2 },
+              shadow(2),
+            ]}>
             {unreadBelow > 0 ? <Text style={[type.caption, { color: p.accentInk, fontWeight: '600' }]}>{t('{count} new', { count: unreadBelow })}</Text> : null}
             <ArrowDownIcon size={16} color={unreadBelow > 0 ? p.accentInk : p.ink2} />
           </Pressable>
@@ -733,7 +777,6 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
       </View>
       {bot && directChatBlock(bot) !== undefined ? <BlockedCard bot={bot} p={p} /> : null}
       {bot !== undefined || room !== undefined ? <ComputerCards bot={bot} room={room} p={p} /> : null}
-      {running && doingBot ? <ActionRow bot={doingBot} doing={doingText} state={workMarkState(doing ?? roomWork[0])} p={p} dark={dark} /> : null}
       <ViewJumpStrip
         items={inlineViews.map(entry => ({
           key: viewFocusKey(entry),
@@ -869,18 +912,7 @@ function ComputerCards({ bot, room, p }: { bot?: Bot; room?: Room; p: ReturnType
   return (
     <View>
       {asks.map(ask => (
-        <View key={ask.id} style={[styles.blocked, { backgroundColor: p.card, borderColor: p.line }]}>
-          <Text style={[type.settingsRow, { color: p.ink }]}>{t('Allow {name} to use {app}?', { name: ask.botName, app: ask.appName ?? '' })}</Text>
-          {Platform.OS === 'web' ? (
-            <Text style={[type.small, { color: p.ink2, marginTop: 8 }]}>{t('Not available from a browser. Use the phone app or the computer.')}</Text>
-          ) : (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-              <Pressable accessibilityRole="button" onPress={() => act('computer-app-answer', { id: ask.id, answer: 'deny' })} style={[styles.fix, { backgroundColor: p.hover }]}><Text style={{ color: p.ink }}>{t('Deny')}</Text></Pressable>
-              <Pressable accessibilityRole="button" onPress={() => act('computer-app-answer', { id: ask.id, answer: 'once' })} style={[styles.fix, { backgroundColor: p.hover }]}><Text style={{ color: p.ink }}>{t('This time')}</Text></Pressable>
-              <Pressable accessibilityRole="button" onPress={() => act('computer-app-answer', { id: ask.id, answer: 'always' })} style={[styles.fix, { backgroundColor: p.accent }]}><Text style={{ color: p.accentInk, fontWeight: '600' }}>{t('Always')}</Text></Pressable>
-            </View>
-          )}
-        </View>
+        <ComputerAskCard key={ask.id} ask={ask} call={call} p={p} />
       ))}
       {bot !== undefined && hold !== undefined ? (
         <View style={[styles.blocked, { backgroundColor: p.card, borderColor: p.line }]}>
@@ -962,12 +994,87 @@ function Streaming({ sessionId, p, flat, maxWidth, inRoom }: { sessionId: string
   return text === '' ? null : <Item item={{ kind: 'bot', text }} p={p} flat={flat} maxWidth={maxWidth} inRoom={inRoom} sessionId={sessionId} />
 }
 
+// Stabilizes ActionRow across rapid tool switches (phrase hold) and brief
+// running -> false -> running poll gaps (exit grace), clearing LiveMark only after
+// its fade-out finishes so idle chats do not spin the avatar clock.
+function useStableActivity(target: ActivityTarget<Bot> | null, chatKey: string): ActivitySnapshot<Bot> {
+  const [state, setState] = useState<ActivitySnapshot<Bot>>(() => (
+    target !== null ? { entry: target, visible: true, shownAt: Date.now() } : { entry: null, visible: false, shownAt: 0 }
+  ))
+  const stateRef = useRef(state)
+  stateRef.current = state
+  const targetRef = useRef(target)
+  targetRef.current = target
+  const prevChatKey = useRef(chatKey)
+
+  useEffect(() => {
+    let swapTimer: ReturnType<typeof setTimeout> | undefined
+    let hideTimer: ReturnType<typeof setTimeout> | undefined
+    let unmountTimer: ReturnType<typeof setTimeout> | undefined
+    const now = Date.now()
+
+    if (prevChatKey.current !== chatKey) {
+      prevChatKey.current = chatKey
+      const reset: ActivitySnapshot<Bot> = target !== null
+        ? { entry: target, visible: true, shownAt: now }
+        : { entry: null, visible: false, shownAt: 0 }
+      stateRef.current = reset
+      setState(reset)
+      return undefined
+    }
+
+    const { snapshot, swapAfterMs, hideAfterMs } = resolveActivityTransition(stateRef.current, target, now)
+    if (snapshot !== stateRef.current) {
+      stateRef.current = snapshot
+      setState(snapshot)
+    }
+    if (swapAfterMs !== null) {
+      swapTimer = setTimeout(() => {
+        const latest = targetRef.current
+        if (latest === null) return
+        const next: ActivitySnapshot<Bot> = { entry: latest, visible: true, shownAt: Date.now() }
+        stateRef.current = next
+        setState(next)
+      }, swapAfterMs)
+    } else if (hideAfterMs !== null) {
+      hideTimer = setTimeout(() => {
+        if (targetRef.current !== null) return
+        const hiding: ActivitySnapshot<Bot> = { ...stateRef.current, visible: false }
+        stateRef.current = hiding
+        setState(hiding)
+        unmountTimer = setTimeout(() => {
+          if (targetRef.current !== null) return
+          const cleared: ActivitySnapshot<Bot> = { entry: null, visible: false, shownAt: 0 }
+          stateRef.current = cleared
+          setState(cleared)
+        }, ACTIVITY_FADE_MS + 20)
+      }, hideAfterMs)
+    } else if (target === null && stateRef.current.entry !== null && !stateRef.current.visible) {
+      unmountTimer = setTimeout(() => {
+        if (targetRef.current !== null) return
+        const cleared: ActivitySnapshot<Bot> = { entry: null, visible: false, shownAt: 0 }
+        stateRef.current = cleared
+        setState(cleared)
+      }, ACTIVITY_FADE_MS + 20)
+    }
+    return () => {
+      if (swapTimer !== undefined) clearTimeout(swapTimer)
+      if (hideTimer !== undefined) clearTimeout(hideTimer)
+      if (unmountTimer !== undefined) clearTimeout(unmountTimer)
+    }
+  }, [target, chatKey])
+
+  return state
+}
+
 const type = { caption: { fontSize: 12, lineHeight: 16 }, small: { fontSize: 13, lineHeight: 18 }, bubble: { fontSize: 16, lineHeight: 24 }, settingsRow: { fontSize: 16, lineHeight: 22 } }
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   loading: { flex: 1 },
   list: { flex: 1 },
-  listContent: { paddingVertical: 8, paddingHorizontal: 12 },
+  listContent: { paddingTop: 2, paddingBottom: 8, paddingHorizontal: 12 },
+  actionSpacer: { height: ACTION_ROW_HEIGHT },
+  actionOverlay: { position: 'absolute', left: 0, right: 0, bottom: 0, height: ACTION_ROW_HEIGHT, justifyContent: 'center' },
   historyFooter: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   reader: { flex: 1 },
   empty: { position: 'absolute', left: 24, right: 24, top: '28%', alignItems: 'center' },

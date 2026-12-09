@@ -17,12 +17,12 @@ const POLL_MS = 15_000
 const RETRY_MS = 2_000
 export const AUTH_RETRY_MS = 30_000
 // Grace window before closing the foreground socket when backgrounded in non-keepalive mode,
-// long enough to survive photo/file pickers and quick app switches while releasing the relay
-// session before Android freezes the process.
-export const BACKGROUND_DISCONNECT_MS = 15_000
+// long enough to survive photo/file pickers and quick app switches (e.g. replying to a message
+// or copying a code) while still releasing the relay session when left idle in background.
+export const BACKGROUND_DISCONNECT_MS = 60_000
 // Liveness probe budget on returning to foreground: short enough to catch half-open links,
-// generous enough to survive cellular radio wakeups and cross-region relay RTT.
-export const FOREGROUND_PROBE_MS = 5_000
+// generous enough to survive 5G cellular radio wakeups and VPN/cross-region relay RTT.
+export const FOREGROUND_PROBE_MS = 8_000
 // Writes that settle pending items without always bumping state.revision.
 const PENDING_MUTATING = new Set([
   'approval-answer',
@@ -37,6 +37,11 @@ const PENDING_MUTATING = new Set([
   'secret-set',
   'secret-allow',
   'secret-cancel',
+  'connector-request-cancel',
+  'mail-send-answer',
+  'computer-app-answer',
+  'resume',
+  'resume-room-pause',
 ])
 
 // Profile photos travel by reference and are fetched once per content hash
@@ -49,6 +54,7 @@ export type FeedHandler = (event: string, data: any) => void
 export interface TeamLinkHooks {
   keepAliveInBackground?: () => boolean
   subscribeCloudAuth?: (listener: () => void) => () => void
+  onDialState?: (dialing: boolean) => void
   onConnected?: (hello: Hello, call: (endpoint: string, payload?: unknown) => Promise<unknown>) => void
   onDisconnected?: () => void
   loadCursor?: () => Promise<{ boot: string; seq: number } | null>
@@ -227,6 +233,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
           dialAbort?.abort()
           dialAbort = undefined
           connecting = false
+          hooksRef.current?.onDialState?.(false)
           pendingReconnect = false
           reconnectAfterConnect = false
           bgDisconnected = true
@@ -283,6 +290,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
       bgDisconnected = false
       pendingReconnect = false
       connecting = true
+      hooksRef.current?.onDialState?.(true)
       const myAttempt = ++connectAttempt
       const controller = new AbortController()
       dialAbort = controller
@@ -478,6 +486,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
         if (dialAbort === controller) dialAbort = undefined
         if (myAttempt !== connectAttempt) return
         connecting = false
+        hooksRef.current?.onDialState?.(false)
         if (reconnectAfterConnect && !stopped) {
           reconnectAfterConnect = false
           pendingReconnect = false
@@ -558,6 +567,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
           dialAbort?.abort()
           dialAbort = undefined
           connecting = false
+          hooksRef.current?.onDialState?.(false)
           pendingReconnect = false
           reconnectAfterConnect = false
         }
@@ -579,6 +589,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
       offTransfersIdle()
       offCloudAuth?.()
       foreground.remove()
+      hooksRef.current?.onDialState?.(false)
       if (activeClient !== undefined) {
         hooksRef.current?.onDisconnected?.()
         void activeClient.close()

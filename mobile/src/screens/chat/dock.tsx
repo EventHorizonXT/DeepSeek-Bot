@@ -121,13 +121,14 @@ export function Dock({ question, questions, sessionId, questionSessionId, viewSe
 const LEARNING_COLLAPSE_ROWS = 8
 const LEARNING_MONO = Platform.OS === 'ios' ? 'Menlo' : MONO
 
-function LearningCard({ proposal, call, p }: { proposal: LearningProposal; call: Call; p: Palette }) {
+export function LearningCard({ proposal, call, p }: { proposal: LearningProposal; call: Call; p: Palette }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showAll, setShowAll] = useState(false)
   const busyRef = useRef(false)
+  const onWeb = Platform.OS === 'web'
   const answer = async (approve: boolean) => {
-    if (busyRef.current) return
+    if (busyRef.current || onWeb) return
     busyRef.current = true
     setBusy(true)
     setError('')
@@ -158,10 +159,14 @@ function LearningCard({ proposal, call, p }: { proposal: LearningProposal; call:
     </View>
     {(agents ? proposal.edits?.map(edit => edit.why).filter(Boolean) : [proposal.why])?.map((why, index) => why ? <Text key={index} style={[typeScale.small, { color: p.ink2, marginTop: 8 }]}>{why}</Text> : null)}
     {error ? <Text accessibilityRole="alert" style={[typeScale.small, { color: p.danger, marginTop: 8 }]}>{error}</Text> : null}
-    <View style={styles.answerRow}>
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => void answer(false)} style={[styles.choice, { backgroundColor: p.hover, opacity: busy ? 0.35 : 1 }]}><Text style={{ color: p.ink }}>{t('Decline')}</Text></Pressable>
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => void answer(true)} style={[styles.choice, { backgroundColor: p.accent, opacity: busy ? 0.35 : 1 }]}><Text style={{ color: p.accentInk, fontWeight: '600' }}>{t('Approve')}</Text></Pressable>
-    </View>
+    {onWeb ? (
+      <Text style={[typeScale.small, { color: p.ink2, marginTop: 10 }]}>{t('Not available from a browser. Use the phone app or the computer.')}</Text>
+    ) : (
+      <View style={styles.answerRow}>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => void answer(false)} style={[styles.choice, { backgroundColor: p.hover, opacity: busy ? 0.35 : 1 }]}><Text style={{ color: p.ink }}>{t('Decline')}</Text></Pressable>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => void answer(true)} style={[styles.choice, { backgroundColor: p.accent, opacity: busy ? 0.35 : 1 }]}><Text style={{ color: p.accentInk, fontWeight: '600' }}>{t('Approve')}</Text></Pressable>
+      </View>
+    )}
   </View>
 }
 
@@ -247,15 +252,16 @@ export function ApprovalCard({ approval, call, p , bare = false }: { approval: A
 
 // "X is doing…" while a Bot works: 28px avatar + shimmering text (off under
 // reduced motion).
-export interface SecretRequest { id: string; name?: string; kind?: string; status?: string; scope?: string | string[] }
+export interface SecretRequest { id: string; name?: string; kind?: string; status?: string; scope?: string | string[]; roomId?: string; sessionId?: string }
 
-export function SecretCard({ secret, call, p , bare = false }: { secret: SecretRequest; call: Call; p: Palette; bare?: boolean }) {
+export function SecretCard({ secret, call, p, bare = false, botName, showTitle = false }: { secret: SecretRequest; call: Call; p: Palette; bare?: boolean; botName?: string; showTitle?: boolean }) {
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const onWeb = Platform.OS === 'web'
   const allow = secret.kind === 'allow'
   const send = async (endpoint: string, payload: Record<string, unknown>) => {
-    if (busy) return
+    if (busy || (onWeb && endpoint !== 'secret-cancel')) return
     setBusy(true)
     try { await call(endpoint, { requestId: secret.id, ...payload }) } catch (failure) {
       if ((failure as { code?: string })?.code === 'unlock/canceled') { /* stay open */ }
@@ -263,20 +269,26 @@ export function SecretCard({ secret, call, p , bare = false }: { secret: SecretR
       else setFailed(true)
     } finally { setBusy(false) }
   }
+  const heading = allow
+    ? t('Let {bot} use {name}?', { bot: botName || t('the Bot'), name: secret.name ?? '' })
+    : (secret.name ? t('{name} needs a key', { name: secret.name }) : t('A secret is needed'))
   return (
     <View style={bare ? undefined : [styles.card, { backgroundColor: p.card, borderColor: p.line }]}>
-      {bare && !allow ? null : <Text style={[type.settingsRow, { color: p.ink, fontWeight: '600' }]}>{allow ? t('Let {bot} use {name}?', { bot: t('the Bot'), name: secret.name ?? "" }) : t('{name} needs a key', { name: secret.name ?? "" })}</Text>}
+      {bare && !allow && !showTitle ? null : <Text style={[type.settingsRow, { color: p.ink, fontWeight: '600' }]}>{heading}</Text>}
       {allow && secret.scope ? <Text style={[type.small, { color: p.ink2, marginTop: 6 }]}>{Array.isArray(secret.scope) ? secret.scope.join(", ") : secret.scope}</Text> : null}
-      {!allow ? (
+      {!allow && !onWeb ? (
         <TextInput style={[styles.secretInput, { color: p.ink, borderColor: p.line }]} value={value} onChangeText={setValue}
           placeholder={t('Value of {name}', { name: secret.name ?? "" })} placeholderTextColor={p.ink3}
           autoCapitalize="none" autoCorrect={false} secureTextEntry />
+      ) : null}
+      {onWeb ? (
+        <Text style={[type.small, { color: p.ink2, marginTop: 8 }]}>{t('Not available from a browser. Use the phone app or the computer.')}</Text>
       ) : null}
       <View style={styles.answerRow}>
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => void send('secret-cancel', {})} style={[styles.choice, { backgroundColor: p.hover, opacity: busy ? 0.35 : 1 }]}>
           <Text style={{ color: p.ink, fontSize: 14 }}>{t('Cancel')}</Text>
         </Pressable>
-        {allow ? (
+        {onWeb ? null : allow ? (
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => void send('secret-allow', {})} style={[styles.choice, { backgroundColor: p.accent, opacity: busy ? 0.35 : 1 }]}>
             <Text style={{ color: p.accentInk, fontSize: 14, fontWeight: '600' }}>{busy ? t('Allowing…') : t('Allow')}</Text>
           </Pressable>
@@ -458,6 +470,51 @@ export function ViewJumpStrip({ items, p }: { items: { key: string; label: strin
   )
 }
 
+export function ComputerAskCard({ ask, call, p, bare = false }: {
+  ask: { id: string; botName: string; appName?: string }
+  call: Call
+  p: Palette
+  bare?: boolean
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const onWeb = Platform.OS === 'web'
+  const answer = async (choice: 'deny' | 'once' | 'always') => {
+    if (busy || onWeb) return
+    setBusy(true)
+    setError(null)
+    try {
+      await call('computer-app-answer', { id: ask.id, answer: choice })
+      void Haptics.notificationAsync(choice === 'deny' ? Haptics.NotificationFeedbackType.Warning : Haptics.NotificationFeedbackType.Success)
+    } catch (failure) {
+      setError((failure as Error)?.message ?? t('This approval is no longer open.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <View style={bare ? undefined : [styles.card, { backgroundColor: p.card, borderColor: p.line }]}>
+      <Text style={[type.settingsRow, { color: p.ink, fontWeight: '500' }]}>{t('Allow {name} to use {app}?', { name: ask.botName, app: ask.appName ?? '' })}</Text>
+      {onWeb ? (
+        <Text style={[type.small, { color: p.ink2, marginTop: 8 }]}>{t('Not available from a browser. Use the phone app or the computer.')}</Text>
+      ) : (
+        <View style={styles.answerRow}>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => void answer('deny')} style={[styles.choice, { backgroundColor: p.hover, opacity: busy ? 0.35 : 1 }]}>
+            <Text style={{ color: p.ink, fontSize: 14 }}>{t('Deny')}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => void answer('once')} style={[styles.choice, { backgroundColor: p.hover, opacity: busy ? 0.35 : 1 }]}>
+            <Text style={{ color: p.ink, fontSize: 14 }}>{t('This time')}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => void answer('always')} style={[styles.choice, { backgroundColor: p.accent, opacity: busy ? 0.35 : 1 }]}>
+            <Text style={{ color: p.accentInk, fontSize: 14, fontWeight: '600' }}>{t('Always')}</Text>
+          </Pressable>
+        </View>
+      )}
+      {error !== null ? <Text style={[type.small, { color: p.danger, marginTop: 8 }]}>{error}</Text> : null}
+    </View>
+  )
+}
+
 export function ActionRow({ bot, doing, state = 'thinking', p, dark, active = true }: { bot: Bot; doing: string; state?: string; p: Palette; dark: boolean; active?: boolean }) {
   const reduced = useReducedMotion()
   const opacityRef = useRef<Animated.Value | null>(null)
@@ -473,7 +530,7 @@ export function ActionRow({ bot, doing, state = 'thinking', p, dark, active = tr
   }), [opacity, reduced, active])
   return (
     <View style={styles.action}>
-      <Avatar bot={bot} dark={dark} size={28} ring={p.main} working state={state} live pokeable />
+      <Avatar bot={bot} dark={dark} size={28} ring={p.main} badge={false} state={state} live pokeable />
       <Animated.Text style={[type.rowPreview, { color: p.ink2, marginLeft: 8, flex: 1, opacity }]} numberOfLines={1}>{doing}…</Animated.Text>
     </View>
   )

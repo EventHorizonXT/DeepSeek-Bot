@@ -130,8 +130,11 @@ export interface Approval {
 export interface SecretRequest {
   id: string
   name?: string
+  kind?: string
   scope?: string | string[]
   status?: string
+  roomId?: string
+  sessionId?: string
 }
 
 export interface ConnectorRequest {
@@ -179,7 +182,7 @@ export interface TeamState {
   browserHolds?: Record<string, { by?: string; reason?: string; note?: string; callId?: string }>
   computerLive?: {
     asks?: Record<string, { id: string; botId: string; appName?: string; roomId?: string }>
-    holds?: Record<string, { by?: string; fromBot?: boolean; reason?: string; note?: string; callId?: string }>
+    holds?: Record<string, { id?: string; by?: string; fromBot?: boolean; reason?: string; note?: string; callId?: string }>
   }
   inbox?: { count: number; counts: Record<'decide' | 'fix' | 'suggest', number>; items: InboxItem[] } | null
   btwCards?: Record<string, { id: string; partId?: string; question?: string; answer?: string; failure?: string; status?: string }[]>
@@ -255,13 +258,17 @@ export async function openLink(
     const session = allowCloudToken ? await loadCloudSession() : null
     throwIfAborted()
     const expectedIssuer = session
-      ? await resolveRelayTokenIssuer(computer.server, { bypassCache: forceRefresh, sessionIssuer: session.issuer })
+      ? await resolveRelayTokenIssuer(computer.server, { bypassCache: forceRefresh, sessionIssuer: session.issuer, signal })
       : null
     throwIfAborted()
     const relay = new RelayTransport(computer.server, {
       deviceId: identity.deviceId,
       identityKey: identity.publicKey,
       accessToken: identity.accessToken,
+      // Gateway and DirectHostLink emit heartbeats every 25s (75s timeout); keep client
+      // watchdog silence past one server beat so idle cellular/VPN links avoid unnecessary probes.
+      watchdogSilenceMs: 30_000,
+      probeTimeoutMs: 15_000,
       ...(Platform.OS === 'android' ? { createSocket: openAndroidRelaySocket } : {}),
       ...(expectedIssuer ? { getAccountToken: () => getCloudAccessToken({ issuer: expectedIssuer, forceRefresh }) } : {}),
       targetDeviceId: computer.hostDeviceId,
