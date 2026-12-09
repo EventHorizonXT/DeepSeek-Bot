@@ -48,13 +48,17 @@ export function htmlResponse(html, { status = 200, redirectOrigin = null, extraH
 const WHALE_BODY_PATH = 'M65.3 20.9l5.1 .1 4.8 .9 4.8 1.7 4.3 2.3 3.8 3.1 3 3.4 2.3 3.8 1.6 4.3 .9 4.3 0 4.8-.8 4.8-1.4 4.3-2.3 4.3-3.2 4.3-3.4 3.3-4.3 3.1-7.2 3.5-7.6 1.7-7.2 .1-9.6-1.6-3.3-1-2.9-1.7-8.8-8.9-6-4.7-3.3-.5-7.7 1.1-4.8-.1-4.7-1.2-1.9-1.2-1-1-.5-1.5 .4-1.4 1.1-1.3 1.9-1.3 4.7-1.5 7.7-.6 1.1-.5 .7-1 0-1.4-2.8-7.2-1.2-5.3-.1-4.3 .4-1.4 .9-1.2 1.9-.2 2 1 2.2 2.3 2.2 3.4 3.2 7.6 1.9 9.7 .5-.1 1.1-7.2 1.8-4.8 3.2-5.2 3.9-4.3 4.9-3.9 5.6-2.9 5.8-1.9z'
 const WHALE_BELLY_PATH = 'M93.3 55.8l1-.3 .1 1.2-2.4 5.3-3.4 4.8-3.8 3.8-4.8 3.4-5.7 2.8-4.8 1.5-4.8 .4 20.1-17.4 5.2-3.7z'
 
-function renderBrandMark({ size = 48, badge = null } = {}) {
+function renderBrandMark({ size = 48, badge = null, hero = false } = {}) {
   const badgeHtml = badge === 'ok'
-    ? `<span class="mark-badge mark-badge-ok" aria-hidden="true"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.8"/></svg></span>`
+    ? `<span class="mark-badge mark-badge-ok" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.8"/></svg></span>`
     : badge === 'err'
-      ? `<span class="mark-badge mark-badge-err" aria-hidden="true"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5"/></svg></span>`
+      ? `<span class="mark-badge mark-badge-err" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5"/></svg></span>`
       : ''
-  return `<div class="mark-wrap" style="width:${size}px;height:${size}px">
+  const orbitHtml = hero
+    ? `<svg class="mark-orbit" viewBox="0 0 160 160" width="152" height="152" aria-hidden="true"><circle cx="80" cy="80" r="64" fill="none" stroke="var(--orbit)" stroke-opacity="0.22" stroke-width="1.5" stroke-dasharray="2 10" stroke-linecap="round"/></svg>`
+    : ''
+  return `<div class="mark-wrap${hero ? ' mark-wrap-hero' : ''}" style="width:${size}px;height:${size}px">
+    ${orbitHtml}
     <svg class="mark-svg" viewBox="0 0 100 100" width="${size}" height="${size}" role="img" aria-label="DS Bot">
       <defs>
         <mask id="dsb-whale-eyes">
@@ -82,76 +86,83 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
   <style>
     :root {
       color-scheme: light dark;
-      --bg: #fcfcfc;
-      --card: #ffffff;
-      --well: #f5f5f5;
-      --line: rgba(20, 20, 20, 0.08);
-      --line-2: rgba(20, 20, 20, 0.14);
-      --ink: #141414;
-      --ink-2: rgba(20, 20, 20, 0.58);
-      --ink-3: rgba(20, 20, 20, 0.36);
+      --bg: #ffffff;
+      --surface: #f5f6f8;
+      --surface-hover: #eceef2;
+      --line: rgba(11, 13, 19, 0.08);
+      --ink: #0b0d13;
+      --ink-2: rgba(11, 13, 19, 0.58);
+      --ink-3: rgba(11, 13, 19, 0.38);
       --accent: #4d6bfe;
-      --accent-hover: #3d5be8;
-      --hover: rgba(119, 119, 119, 0.09);
-      --active: rgba(119, 119, 119, 0.15);
+      --orbit: #4d6bfe;
+      --glow-1: rgba(77, 107, 254, 0.14);
+      --glow-2: rgba(77, 107, 254, 0.045);
+      --glow-3: rgba(124, 158, 255, 0.09);
+      --whale-drop: drop-shadow(0 16px 24px rgba(22, 32, 90, 0.18));
+      --btn-bg: #0b0d13;
+      --btn-ink: #ffffff;
+      --btn-hover: #222633;
       --green: #00c972;
       --danger: #e02135;
-      --shadow: 0 10px 24px -6px rgba(0, 0, 0, 0.06), 0 2px 6px -1px rgba(0, 0, 0, 0.03);
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #141414;
-        --card: #1c1c1c;
-        --well: #242424;
-        --line: rgba(242, 242, 242, 0.09);
-        --line-2: rgba(242, 242, 242, 0.15);
-        --ink: #f2f2f2;
-        --ink-2: rgba(242, 242, 242, 0.6);
-        --ink-3: rgba(242, 242, 242, 0.38);
+        --bg: #0b0d13;
+        --surface: #131722;
+        --surface-hover: #1b202e;
+        --line: rgba(243, 244, 247, 0.1);
+        --ink: #f3f4f7;
+        --ink-2: rgba(243, 244, 247, 0.62);
+        --ink-3: rgba(243, 244, 247, 0.4);
         --accent: #5b7bff;
-        --accent-hover: #4d6bfe;
-        --hover: rgba(160, 160, 160, 0.12);
-        --active: rgba(160, 160, 160, 0.2);
+        --orbit: #6a84ff;
+        --glow-1: rgba(77, 107, 254, 0.24);
+        --glow-2: rgba(77, 107, 254, 0.07);
+        --glow-3: rgba(91, 123, 255, 0.12);
+        --whale-drop: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.52));
+        --btn-bg: #f3f4f7;
+        --btn-ink: #0b0d13;
+        --btn-hover: #dfe3ec;
         --green: #00c972;
         --danger: #ff5c6c;
-        --shadow: 0 14px 32px -8px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.24);
       }
     }
     * { box-sizing: border-box; }
+    html, body { height: 100%; }
     body {
       margin: 0;
       min-height: 100vh;
       min-height: 100dvh;
       display: grid;
       place-items: center;
-      padding: 24px 16px;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "HarmonyOS Sans SC", sans-serif;
-      background: var(--bg);
+      padding: 40px 24px 52px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "HarmonyOS Sans SC", system-ui, sans-serif;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(560px 420px at 50% 28%, var(--glow-1), var(--glow-2) 50%, transparent 74%),
+        radial-gradient(460px 360px at 84% 10%, var(--glow-3), transparent 68%),
+        radial-gradient(420px 340px at 14% 88%, var(--glow-2), transparent 70%);
+      background-attachment: fixed;
       color: var(--ink);
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
     }
-    .card {
+    .stage {
       width: 100%;
-      max-width: 380px;
-      background: var(--card);
-      border: 0.5px solid var(--line-2);
-      border-radius: 20px;
-      padding: 32px 26px 26px;
-      box-shadow: var(--shadow);
+      max-width: 360px;
     }
-    .card-center {
+    .stage-center {
       text-align: center;
     }
     .brand-row {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      margin: 0 0 18px;
-      font-size: 13px;
+      gap: 9px;
+      margin: 0 0 24px;
+      font-size: 15px;
       font-weight: 600;
-      letter-spacing: -0.01em;
-      color: var(--ink-2);
+      letter-spacing: -0.015em;
+      color: var(--ink);
     }
     .mark-wrap {
       position: relative;
@@ -160,35 +171,56 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       justify-content: center;
       flex: 0 0 auto;
     }
-    .card-center .mark-hero {
-      margin: 0 auto 18px;
+    .mark-wrap-hero {
+      filter: var(--whale-drop);
+      animation: dsb-float 5.2s ease-in-out infinite;
     }
-    .mark-svg { display: block; }
+    @keyframes dsb-float {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      50% { transform: translate3d(0, -4px, 0); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .mark-wrap-hero { animation: none; }
+    }
+    .mark-orbit {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+    .stage-center .mark-hero {
+      margin: 0 auto 30px;
+      display: flex;
+      justify-content: center;
+    }
+    .mark-svg { display: block; position: relative; z-index: 1; }
     .mark-badge {
       position: absolute;
       right: -2px;
-      bottom: 0;
-      width: 21px;
-      height: 21px;
+      bottom: 2px;
+      z-index: 2;
+      width: 24px;
+      height: 24px;
       border-radius: 999px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       color: #ffffff;
-      border: 2.5px solid var(--card);
+      border: 3px solid var(--bg);
     }
     .mark-badge-ok { background: var(--green); }
     .mark-badge-err { background: var(--danger); }
     h1 {
-      margin: 0 0 6px;
-      font-size: 20px;
+      margin: 0 0 8px;
+      font-size: 26px;
       font-weight: 600;
-      letter-spacing: -0.02em;
-      line-height: 1.3;
+      letter-spacing: -0.03em;
+      line-height: 1.22;
     }
     .sub {
-      margin: 0 0 24px;
-      font-size: 14px;
+      margin: 0 0 32px;
+      font-size: 15px;
       color: var(--ink-2);
       line-height: 1.55;
     }
@@ -197,27 +229,27 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       display: flex;
       align-items: center;
       gap: 12px;
-      padding: 10px 12px;
-      border-radius: 12px;
-      background: var(--well);
-      margin-bottom: 18px;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: var(--surface);
+      margin-bottom: 20px;
       text-align: left;
     }
     .avatar {
-      width: 36px;
-      height: 36px;
+      width: 38px;
+      height: 38px;
       border-radius: 999px;
       object-fit: cover;
       background: var(--line);
       flex: 0 0 auto;
     }
     .user-meta { min-width: 0; flex: 1; }
-    .user-name { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .user-email { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .user-name { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .user-email { font-size: 12.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .scopes {
-      margin: 0 0 22px;
+      margin: 0 0 24px;
       padding: 0 0 0 18px;
-      font-size: 13px;
+      font-size: 14px;
       color: var(--ink-2);
       text-align: left;
     }
@@ -229,76 +261,76 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       align-items: center;
       justify-content: center;
       width: 100%;
-      min-height: 44px;
-      padding: 10px 20px;
+      min-height: 48px;
+      padding: 12px 24px;
       border-radius: 999px;
-      border: 1px solid transparent;
-      font-size: 14px;
-      font-weight: 500;
-      letter-spacing: -0.005em;
+      border: 0;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
       text-decoration: none;
       cursor: pointer;
-      transition: background-color 140ms ease, opacity 140ms ease;
+      transition: background-color 140ms ease, transform 120ms ease, opacity 140ms ease;
     }
+    .btn:active { transform: scale(0.97); }
     .btn-primary {
-      background: var(--accent);
-      color: #ffffff;
+      background: var(--btn-bg);
+      color: var(--btn-ink);
     }
-    .btn-primary:hover { background: var(--accent-hover); }
-    .btn-primary:active { opacity: 0.88; }
+    .btn-primary:hover { background: var(--btn-hover); }
     .btn-secondary {
-      background: var(--hover);
+      background: var(--surface);
       color: var(--ink);
     }
-    .btn-secondary:hover { background: var(--active); }
+    .btn-secondary:hover { background: var(--surface-hover); }
     .link-btn {
       background: none;
-      border: none;
+      border: 0;
       color: var(--ink-2);
-      font-size: 13px;
-      padding: 6px 0 0;
+      font-size: 13.5px;
+      padding: 8px 0 0;
       cursor: pointer;
       text-decoration: none;
     }
     .link-btn:hover { color: var(--ink); text-decoration: underline; }
     .footer-note {
-      margin: 16px 0 0;
-      font-size: 12px;
+      margin: 20px 0 0;
+      font-size: 12.5px;
       color: var(--ink-3);
       line-height: 1.5;
     }
     .err-code {
       display: inline-block;
-      margin-top: 14px;
-      padding: 3px 9px;
+      margin-top: 18px;
+      padding: 4px 10px;
       border-radius: 999px;
-      background: var(--well);
+      background: var(--surface);
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 11px;
+      font-size: 11.5px;
       color: var(--ink-2);
     }
     .fallback {
-      margin-top: 20px;
-      padding-top: 16px;
-      border-top: 1px solid var(--line);
-      text-align: left;
+      margin-top: 26px;
+      text-align: center;
     }
     .fallback summary {
       list-style: none;
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 13px;
+      justify-content: center;
+      gap: 6px;
+      font-size: 13.5px;
       font-weight: 500;
       color: var(--ink-2);
       cursor: pointer;
       user-select: none;
       -webkit-user-select: none;
-      padding: 2px 0;
+      padding: 6px 12px;
+      border-radius: 999px;
+      transition: background-color 140ms ease, color 140ms ease;
     }
     .fallback summary::-webkit-details-marker { display: none; }
-    .fallback summary:hover { color: var(--ink); }
+    .fallback summary:hover { color: var(--ink); background: var(--surface); }
     .fallback-chevron {
       width: 14px;
       height: 14px;
@@ -308,14 +340,18 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
     }
     .fallback[open] .fallback-chevron { transform: rotate(180deg); }
     .fallback-body {
-      margin-top: 12px;
+      margin-top: 14px;
+      padding: 16px;
+      border-radius: 18px;
+      background: var(--surface);
+      text-align: left;
       display: flex;
       flex-direction: column;
       gap: 10px;
     }
     .callback-hint {
       margin: 0;
-      font-size: 12.5px;
+      font-size: 13px;
       color: var(--ink-2);
       line-height: 1.5;
     }
@@ -323,9 +359,9 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       width: 100%;
       resize: none;
       padding: 10px 12px;
-      border-radius: 10px;
-      border: 1px solid var(--line);
-      background: var(--well);
+      border-radius: 12px;
+      border: 0;
+      background: var(--bg);
       color: var(--ink-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 16px;
@@ -338,22 +374,18 @@ function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRo
       outline: none;
     }
     .callback-box::-webkit-scrollbar { display: none; }
-    .callback-box:focus { border-color: var(--accent); color: var(--ink); }
+    .callback-box:focus { box-shadow: 0 0 0 2px var(--accent); color: var(--ink); }
     .callback-meta {
       margin: 0;
-      font-size: 11.5px;
+      font-size: 12px;
       color: var(--ink-3);
       line-height: 1.45;
-    }
-    @media (max-width: 440px) {
-      body { padding: 20px 16px; }
-      .card { padding: 28px 22px 22px; }
     }
   </style>
 </head>
 <body>
-  <main class="card${centered ? ' card-center' : ''}">
-    ${showBrandRow ? `<div class="brand-row">${renderBrandMark({ size: 22 })}<span>DS Bot</span></div>` : ''}
+  <main class="stage${centered ? ' stage-center' : ''}">
+    ${showBrandRow ? `<div class="brand-row">${renderBrandMark({ size: 26 })}<span>DS Bot</span></div>` : ''}
     ${bodyHtml}
   </main>
 </body>
@@ -426,7 +458,7 @@ export function renderConsentPage({ client, redirectHost, scopes, user, txId, cs
 
 export function renderErrorPage({ title = 'Authorization error', message, code, lang = 'en' }) {
   const body = `
-    <div class="mark-hero">${renderBrandMark({ size: 52, badge: 'err' })}</div>
+    <div class="mark-hero">${renderBrandMark({ size: 72, badge: 'err', hero: true })}</div>
     <h1>${escapeHtml(title)}</h1>
     <p class="sub">${escapeHtml(message)}</p>
     ${code ? `<span class="err-code">${escapeHtml(code)}</span>` : ''}
@@ -478,7 +510,7 @@ export function renderMobileHandoffPage({ ok, targetUrl, allowedRedirectUri = ''
       : 'One-time link · expires in 2 minutes · only works on this device.'
     const chevron = '<svg class="fallback-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>'
     const body = `
-      <div class="mark-hero">${renderBrandMark({ size: 54, badge: 'ok' })}</div>
+      <div class="mark-hero">${renderBrandMark({ size: 76, badge: 'ok', hero: true })}</div>
       <h1>${escapeHtml(title)}</h1>
       <p class="sub">${sub}</p>
       <a class="btn btn-primary" href="${safeTarget}" target="_blank" rel="noopener noreferrer">${escapeHtml(openLabel)}</a>
@@ -506,7 +538,7 @@ export function renderMobileHandoffPage({ ok, targetUrl, allowedRedirectUri = ''
       : (zh ? '未能完成登录，请返回 DS Bot 重试。' : 'Could not complete sign-in. Return to DS Bot and try again.')
   const returnLabel = zh ? '返回 DS Bot' : 'Return to DS Bot'
   const body = `
-    <div class="mark-hero">${renderBrandMark({ size: 54, badge: 'err' })}</div>
+    <div class="mark-hero">${renderBrandMark({ size: 76, badge: 'err', hero: true })}</div>
     <h1>${escapeHtml(title)}</h1>
     <p class="sub">${escapeHtml(message)}</p>
     ${safeTarget ? `<a class="btn btn-secondary" href="${safeTarget}" target="_blank" rel="noopener noreferrer">${escapeHtml(returnLabel)}</a>` : ''}
