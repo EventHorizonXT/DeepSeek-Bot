@@ -8,7 +8,7 @@
 // The gateway takes a WebSocket on its root path only (/wss answers 403) and
 // matches Connection / Upgrade case-sensitively, so the socket comes from `ws`:
 // Node's built-in WebSocket sends those header names in lowercase.
-import { createDecipheriv } from 'node:crypto'
+import { createDecipheriv, randomBytes } from 'node:crypto'
 import { chunkMarkdown } from '../format.js'
 import { createChatQueue, discardBody, FILE_LIMIT, IMAGE_LIMIT, mediaSignal, readCappedBytes } from './media.js'
 import { retryDelay } from './retry.js'
@@ -37,6 +37,8 @@ const SEND_TIMEOUT_MS = 15_000
 // error and no close, so without the receipt check the socket stays `ready`
 // while every reply times out into an unknown-delivery drop.
 const HEARTBEAT_INTERVAL_MS = 30_000
+const MIN_HEARTBEAT_INTERVAL_MS = 50
+const MAX_TIMER_MS = 2_147_483_647
 // The SDK forgives one ping without a receipt and drops the socket when a
 // second one in a row also goes unanswered; the next tick after that does it
 // here too. A late receipt for either ping still proves the path alive.
@@ -117,10 +119,20 @@ export default {
     let subscribeTimer
     const subscribeTimeoutMs = Number(env.config?.subscribeTimeoutMs) > 0 ? Number(env.config.subscribeTimeoutMs) : SUBSCRIBE_TIMEOUT_MS
     const sendTimeoutMs = Number(env.config?.sendTimeoutMs) > 0 ? Number(env.config.sendTimeoutMs) : SEND_TIMEOUT_MS
-    const heartbeatIntervalMs = Number(env.config?.heartbeatIntervalMs) > 0 ? Number(env.config.heartbeatIntervalMs) : HEARTBEAT_INTERVAL_MS
-    // req_ids of the live socket's pings still waiting for their receipt. They
-    // share the r<n> counter with sends, so a ping receipt can never settle a
-    // send and a send receipt can never count as a heartbeat.
+    const rawHeartbeatInterval = env.config?.heartbeatIntervalMs
+    const parsedHeartbeatInterval = typeof rawHeartbeatInterval === 'number' || (typeof rawHeartbeatInterval === 'string' && rawHeartbeatInterval.trim() !== '')
+      ? Number(rawHeartbeatInterval)
+      : NaN
+    const heartbeatIntervalMs = Number.isFinite(parsedHeartbeatInterval)
+      && parsedHeartbeatInterval >= MIN_HEARTBEAT_INTERVAL_MS
+      && parsedHeartbeatInterval <= MAX_TIMER_MS
+      ? parsedHeartbeatInterval
+      : HEARTBEAT_INTERVAL_MS
+    // Pings carry a per-connection random namespace (`ping-<nonce>-<n>`) so
+    // their receipts never collide with outbound `r<n>` sends or server-issued
+    // passive callback req_ids, and late/out-of-order ping receipts stay inside
+    // heartbeat bookkeeping instead of re-emitting `ready`.
+    const pingPrefix = `ping-${randomBytes(6).toString('hex')}-`
     const unansweredPings = new Set()
     let reqCounter = 0
     // True only between the current socket's aibot_subscribe receipt and its
@@ -233,6 +245,7 @@ export default {
     const stoppedError = () => Object.assign(new Error('stopped'), { stopped: true })
 
     const nextReqId = () => `r${++reqCounter}`
+    const nextPingId = () => `${pingPrefix}${++reqCounter}`
     // Fire-and-forget frames (ping, aibot_subscribe): sent only on an open socket,
     // a closed or failing one is simply skipped. Returns whether it went out.
     const sendFrame = (packet) => {
@@ -269,15 +282,19 @@ export default {
         if (target.readyState !== 1) lost = 'socket closing'
         else if (unansweredPings.size >= HEARTBEAT_MISS_LIMIT) lost = `heartbeat lost (${unansweredPings.size} pings unanswered)`
         else {
-          const req_id = nextReqId()
+          const req_id = nextPingId()
           unansweredPings.add(req_id)
           if (!sendFrame({ cmd: 'ping', headers: { req_id } })) lost = 'heartbeat could not be sent'
         }
         if (lost === undefined) return
         stopHeartbeat()
         // Sends from here on reject as not connected — retryable — instead of
-        // going into the dead socket and timing out as unknown delivery.
+        // going into the dead socket and timing out as unknown delivery. Reject
+        // any in-flight sends synchronously too so a sendTimeoutMs expiring in
+        // the same timers tick cannot turn a dead socket into an unknown drop.
         subscribed = false
+        clearSessionReqIds()
+        rejectPending(new Error('WeCom socket closed before send was acknowledged'))
         env.log?.warn?.('ds-bot im: wecom %s, reconnecting', lost)
         terminateSocket(target, 4000, 'heartbeat lost')
       }, heartbeatIntervalMs)
@@ -453,12 +470,25 @@ export default {
         try { packet = JSON.parse(String(data)) } catch { return }
         if (packet.errcode !== undefined) {
           // A ping receipt is heartbeat bookkeeping only: it settles no send and
-          // changes no status. A refused ping proves nothing about the session,
-          // so like the SDK it does not count as an answer.
+          // changes no status. Match only our per-connection ping namespace and
+          // cumulatively ack up to the answered ping so newer in-flight pings
+          // stay tracked, while late out-of-order ping receipts still return
+          // here instead of falling through to emit a redundant `ready`.
           const receiptId = packet.headers?.req_id
-          if (receiptId !== undefined && receiptId !== null && unansweredPings.has(String(receiptId))) {
-            if (packet.errcode === 0) unansweredPings.clear()
-            else env.log?.warn?.('ds-bot im: wecom heartbeat refused: %s', String(packet.errmsg ?? packet.errcode))
+          const id = receiptId !== undefined && receiptId !== null ? String(receiptId) : ''
+          if ((packet.cmd === undefined || packet.cmd === 'ping') && id.startsWith(pingPrefix) && !pending.has(id)) {
+            if (unansweredPings.has(id)) {
+              if (packet.errcode === 0) {
+                for (const pendingPingId of unansweredPings) {
+                  unansweredPings.delete(pendingPingId)
+                  if (pendingPingId === id) break
+                }
+              } else {
+                env.log?.warn?.('ds-bot im: wecom heartbeat refused: %s', String(packet.errmsg ?? packet.errcode))
+              }
+            } else if (packet.errcode !== 0) {
+              env.log?.warn?.('ds-bot im: wecom heartbeat refused: %s', String(packet.errmsg ?? packet.errcode))
+            }
             return
           }
           if (packet.errcode !== 0) {

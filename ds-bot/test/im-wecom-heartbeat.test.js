@@ -25,13 +25,13 @@ async function fakeGateway({ behavior = () => 'ok' } = {}) {
   const wss = await fakeWsServer({
     checkUpgrade: () => undefined,
     onSocket(ws) {
-      const conn = { index: connections.length + 1, frames: [], closed: false }
+      const conn = { index: connections.length + 1, frames: [], closed: false, closedAt: 0, ws }
       connections.push(conn)
-      ws.on('close', () => { conn.closed = true })
+      ws.on('close', () => { conn.closed = true; conn.closedAt = Date.now() })
       ws.on('message', (raw) => {
         const packet = JSON.parse(raw)
         conn.frames.push(packet)
-        const answer = behavior(conn.index, packet)
+        const answer = behavior(conn.index, packet, ws)
         if (answer === 'silent') return
         const req_id = packet.headers?.req_id
         if (answer !== 'ok') {
@@ -118,7 +118,7 @@ test('one ping without a receipt is forgiven when the next one is answered', asy
     },
   })
   const { warnings } = connectTo(gateway, t)
-  await until(() => gateway.pings(1).length >= 6)
+  assert.ok(await until(() => gateway.pings(1).length >= 6))
   assert.equal(skipped, true)
   assert.equal(gateway.connections.length, 1, 'a single missing receipt does not drop the socket')
   assert.equal(gateway.connections[0].closed, false)
@@ -139,7 +139,7 @@ test('a half-open socket is dropped after two unanswered pings, the waiting send
   const inFlight = handle.send({ key: 'u1', kind: 'direct' }, message).then(value => ({ value }), error => ({ error }))
 
   assert.ok(await until(() => gateway.connections[0].closed), 'the silent socket is terminated')
-  const droppedAt = Date.now()
+  const droppedAt = gateway.connections[0].closedAt
   // Ticks at 1, 2 and 3 intervals after the subscription: two pings, then the verdict.
   assert.equal(gateway.pings(1).length, 2, 'exactly the miss limit of pings went out before the verdict')
   assert.ok(droppedAt - readyAt >= INTERVAL_MS * 3 - 20, `not dropped before the third tick (${droppedAt - readyAt}ms)`)
@@ -181,12 +181,13 @@ test('a refused ping receipt does not count as an answer', async (t) => {
   const gateway = await fakeGateway({
     behavior: (index, packet) => (index === 1 && packet.cmd === 'ping' ? { errcode: -1, errmsg: 'system busy' } : 'ok'),
   })
-  const { warnings, readyCount } = connectTo(gateway, t)
+  const { statuses, warnings, readyCount } = connectTo(gateway, t)
   assert.ok(await until(() => gateway.connections[0]?.closed === true), 'dropped after refused pings')
   assert.equal(gateway.pings(1).length, 2)
   assert.ok(warnings.some(line => /heartbeat refused: system busy/.test(line)), warnings.join('\n'))
   // A refused ping is not a refused send: it never puts the connection in error.
   assert.ok(await until(() => readyCount() === 2))
+  assert.equal(statuses.every(status => status.state !== 'error'), true)
 })
 
 test('stop() ends the heartbeat and the reconnect for good, even with pings unanswered', async (t) => {
@@ -219,4 +220,80 @@ test('stop() between the heartbeat verdict and the reconnect cancels the reconne
   handle.stop()
   await sleep(RETRY_DELAYS_MS[0] + INTERVAL_MS * 3)
   assert.equal(gateway.connections.length, 1)
+})
+
+test('out-of-range or non-numeric heartbeatIntervalMs falls back to the 30s default without overflow or 1ms storms', async (t) => {
+  const processWarnings = []
+  const onWarning = w => processWarnings.push(w)
+  process.on('warning', onWarning)
+  t.after(() => process.off('warning', onWarning))
+  for (const bad of [Infinity, 'Infinity', 3_000_000_000, true, 0.5, 1, -100, NaN, '']) {
+    const gateway = await fakeGateway({ behavior: (_i, p) => (p.cmd === 'ping' ? 'silent' : 'ok') })
+    const { handle, readyCount } = connectTo(gateway, t, { heartbeatIntervalMs: bad })
+    assert.ok(await until(() => readyCount() === 1), `subscribes with bad interval ${String(bad)}`)
+    await sleep(40)
+    assert.equal(gateway.pings(1).length, 0, `no 1ms ping storm for ${String(bad)}`)
+    assert.equal(gateway.connections.length, 1, `no reconnect storm for ${String(bad)}`)
+    handle.stop()
+    await gateway.close()
+  }
+  assert.equal(processWarnings.some(w => w?.name === 'TimeoutOverflowWarning'), false)
+})
+
+test('a late ping receipt clears only up to itself: newer in-flight ping stays tracked and never re-emits ready', async (t) => {
+  let pingCount = 0
+  let firstPingReqId
+  const gateway = await fakeGateway({
+    behavior: (index, packet, ws) => {
+      if (index !== 1 || packet.cmd !== 'ping') return 'ok'
+      pingCount += 1
+      if (pingCount === 1) {
+        firstPingReqId = packet.headers?.req_id
+        return 'silent'
+      }
+      if (pingCount === 2) {
+        // Answer ping #1 late after ping #2 has already gone out, then refuse ping #2.
+        ws.send(JSON.stringify({ headers: { req_id: firstPingReqId }, errcode: 0, errmsg: 'ok' }))
+        return { errcode: -1, errmsg: 'late refusal on ping 2' }
+      }
+      return 'silent'
+    },
+  })
+  const { warnings, readyCount } = connectTo(gateway, t)
+  assert.ok(await until(() => gateway.connections[0]?.closed === true), 'ping #2 still counted as unanswered so ping #3 triggers reconnect')
+  assert.equal(gateway.pings(1).length, 3, 'ping #1 cleared, ping #2 + #3 unanswered trigger drop on tick 4')
+  assert.ok(warnings.some(line => /heartbeat refused: late refusal on ping 2/.test(line)), warnings.join('\n'))
+  assert.ok(await until(() => readyCount() === 2))
+  assert.equal(readyCount(), 2, 'late/out-of-order ping receipts never emit extra ready states')
+})
+
+test('concurrent send and ping receipts stay strictly isolated', async (t) => {
+  let sendWs
+  let sendReqId
+  let pingsSeen = 0
+  const gateway = await fakeGateway({
+    behavior: (index, packet, ws) => {
+      if (index !== 1) return 'ok'
+      if (packet.cmd === 'aibot_send_msg') {
+        sendWs = ws
+        sendReqId = packet.headers?.req_id
+        return 'silent'
+      }
+      if (packet.cmd === 'ping') {
+        pingsSeen += 1
+        // Answering a send while pings remain silent must NOT clear unansweredPings.
+        if (pingsSeen === 1 && sendWs && sendReqId) {
+          sendWs.send(JSON.stringify({ headers: { req_id: sendReqId }, errcode: 0, errmsg: 'ok', body: { msgid: 'm-concurrent' } }))
+        }
+        return 'silent'
+      }
+      return 'ok'
+    },
+  })
+  const { handle, readyCount } = connectTo(gateway, t, { sendTimeoutMs: 20_000 })
+  assert.ok(await until(() => readyCount() === 1))
+  const sent = await handle.send({ key: 'u1', kind: 'direct' }, { text: 'concurrent' })
+  assert.equal(sent.messageId, 'm-concurrent')
+  assert.ok(await until(() => gateway.connections[0]?.closed === true), 'send receipt did not reset unanswered pings')
+  assert.equal(gateway.pings(1).length, 2)
 })
