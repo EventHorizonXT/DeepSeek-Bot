@@ -39335,112 +39335,7 @@ body[data-bt-layout=flat] .bt-claim{margin-left:0}
 .bt-x::after{content:"";position:absolute;inset:-4px}
 .bt-x:hover{background:var(--bt-hover);color:var(--bt-ink)}
 
-.bt-q{margin:0 auto 8px;width:100%;max-width:var(--bt-chat-w,748px);display:flex;flex-direction:column;gap:12px;--bt-q-edge:color-mix(in srgb,var(--bt-ink) 10%,transparent);--bt-q-rule:color-mix(in srgb,var(--bt-ink) 8%,transparent);--bt-q-rule-2:color-mix(in srgb,var(--bt-ink) 5%,transparent);background:var(--bt-card);box-shadow:0 1px 3px rgba(20,20,20,.04),inset 0 0 0 1px var(--bt-q-edge);border-radius:16px;padding:14px 16px;box-sizing:border-box;color:var(--bt-ink);font-family:var(--bt-font);animation:bt-q-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} backwards,bt-veil-in .2s ease-out backwards}
-body[data-ds-dark-theme] .bt-q{--bt-q-edge:rgba(255,255,255,.16);--bt-q-rule:rgba(255,255,255,.12);--bt-q-rule-2:rgba(255,255,255,.08)}
-@keyframes bt-q-in{from{transform:translateY(10px) scale(.97)}}
-.bt-q-settled{animation:none}
-.bt-q-head{display:flex;align-items:flex-start;gap:8px;min-width:0}
-.bt-q-text{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
-.bt-q-title{margin:0;font-size:15px;line-height:22px;font-weight:600;overflow-wrap:anywhere}
-.bt-q-detail{font-size:13px;line-height:18px;color:var(--bt-ink-2)}
-.bt-q-x{position:relative;flex:none;width:20px;height:20px;border:0;padding:0;border-radius:6px;background:none;color:var(--bt-ink-2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .12s ease,color .12s ease,${spring(SPRING_TAP, "scale")}}
-.bt-q-x::after{content:"";position:absolute;inset:-4px}
-.bt-q-x svg{width:14px;height:14px}
-.bt-q-x:hover{background:var(--bt-hover);color:var(--bt-ink)}
-.bt-q-x:focus-visible,.bt-q-opt:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
-.bt-q-list{display:flex;flex-direction:column;gap:1px;min-width:0;box-sizing:border-box;margin:0 -8px}
-.bt-q-opt{position:relative;display:flex;align-items:flex-start;gap:16px;width:100%;min-width:0;box-sizing:border-box;margin:0;border:0;border-radius:12px;background:transparent;padding:10px 8px;font:inherit;color:var(--bt-ink);text-align:start;cursor:pointer;transition:background-color .12s ease}
-.bt-q:not(.bt-q-raised)>.bt-q-head:has(+.bt-q-list){padding-bottom:12px;border-bottom:1px solid var(--bt-q-rule)}
-.bt-q:not(.bt-q-raised)>.bt-q-head+.bt-q-list{margin-top:-6px}
-.bt-q-opt+.bt-q-opt::before{content:"";position:absolute;left:calc(var(--bt-key,24px) + 24px);right:8px;top:-1px;height:1px;background:var(--bt-q-rule-2);transition:opacity .12s ease;pointer-events:none}
-button.bt-q-opt:hover::before,button.bt-q-opt:hover+.bt-q-opt::before,.bt-q-opt[aria-pressed=true]::before,.bt-q-opt[aria-pressed=true]+.bt-q-opt::before{opacity:0}
-.bt-q-raised .bt-q-opt::before{display:none}
-button.bt-q-opt:hover{background:var(--bt-hover)}
-button.bt-q-opt:active{background:var(--bt-active)}
-.bt-q-opt[aria-pressed=true]{background:var(--bt-active)}
-.bt-q:not(.bt-q-raised) :is(button.bt-q-opt:hover,.bt-q-opt[aria-pressed=true]) .bt-key{background:var(--bt-card);color:var(--bt-ink)}
-.bt-key{flex:none;box-sizing:border-box;width:var(--bt-key,24px);height:var(--bt-key,24px);border-radius:8px;background:var(--bt-hover);color:var(--bt-ink-2);font-size:12px;line-height:var(--bt-key,24px);font-weight:500;text-align:center;font-variant-numeric:tabular-nums;transition:background-color .12s ease,color .12s ease}
-.bt-q-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px;padding-top:2px}
-/* With a description the key spans the two text lines less 2px above and below. */
-.bt-q-opt:has(.bt-q-desc){--bt-key:34px}
-.bt-q-opt:has(.bt-q-desc) .bt-key{margin-top:2px;border-radius:10px;font-size:13px}
-.bt-q-opt:has(.bt-q-desc) .bt-q-body{padding-top:0}
-.bt-q-label{font-size:14px;line-height:20px;font-weight:500;white-space:normal;overflow-wrap:anywhere}
-.bt-q-desc{font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
-.bt-q-check{flex:none;display:inline-flex;align-items:center;color:var(--bt-ink-2);animation:bt-check-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing} backwards}
-.bt-q-settled .bt-q-check{animation:none}
-.bt-q-check svg{width:16px;height:16px}
-.bt-q-settled .bt-key{opacity:.4}
-.bt-q-settled .bt-q-label{color:color-mix(in srgb,var(--bt-ink) 45%,transparent)}
-.bt-q-answered .bt-q-title{color:var(--bt-ink-2)}
-.bt-q-answered .bt-key{opacity:1;background:var(--bt-accent);color:var(--bt-accent-ink)}
-.bt-q-answered .bt-q-label{color:var(--bt-ink)}
-.bt-q-answered .bt-q-opt+.bt-q-opt::before{display:none}
-.bt-q-dismissed .bt-q-title{color:var(--bt-ink-2)}
-.bt-q-hold{width:100%;display:flex}
-.bt-q.bt-q-settled{position:relative;--bt-q-py:12px;--bt-q-px:16px;gap:6px;padding:var(--bt-q-py) var(--bt-q-px);transition:box-shadow .15s ease,background-color .15s ease}
-.bt-q.bt-q-settled[data-expandable]:not([data-open]){cursor:pointer}
-.bt-q.bt-q-settled[data-expandable]:not([data-open]):hover{--bt-q-edge:color-mix(in srgb,var(--bt-ink) 18%,transparent)}
-body[data-ds-dark-theme] .bt-q.bt-q-settled[data-expandable]:not([data-open]):hover{--bt-q-edge:color-mix(in srgb,var(--bt-ink) 24%,transparent)}
-.bt-q-fold{appearance:none;width:calc(100% + var(--bt-q-px) * 2);margin:calc(var(--bt-q-py) * -1) calc(var(--bt-q-px) * -1);padding:var(--bt-q-py) var(--bt-q-px);border:0;border-radius:16px;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer;align-items:center;box-sizing:border-box;transition:background-color .12s ease}
-.bt-q-fold:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
-.bt-q.bt-q-settled[data-open]>.bt-q-fold{border-radius:16px 16px 0 0}
-.bt-q.bt-q-settled[data-open]>.bt-q-fold:hover{background:color-mix(in srgb,var(--bt-hover) 55%,transparent)}
-.bt-q-chevron{flex:none;width:20px;height:20px;border-radius:6px;color:var(--bt-ink-3);display:inline-flex;align-items:center;justify-content:center;transition:transform ${SPRING_SLIDE.duration}ms ${SPRING_SLIDE.easing},color .12s ease}
-.bt-q.bt-q-settled:hover .bt-q-chevron{color:var(--bt-ink-2)}
-.bt-q.bt-q-settled[data-open] .bt-q-chevron{transform:rotate(180deg);color:var(--bt-ink-2)}
-.bt-q-settled .bt-q-title{font-size:14px;line-height:20px;font-weight:500}
-.bt-q.bt-q-settled>.bt-q-head:not(.bt-q-fold):has(+.bt-q-list){padding-bottom:0;border-bottom:0}
-.bt-q.bt-q-settled>.bt-q-fold:has(+.bt-q-summary){padding-bottom:6px;margin-bottom:-6px;border-bottom:0;border-radius:16px 16px 0 0}
-.bt-q.bt-q-settled>.bt-q-head+.bt-q-list{margin-top:0}
-.bt-q-summary{margin-top:0}
-.bt-q.bt-q-settled[data-folding]>.bt-q-summary{animation:bt-summary-in .14s ease-out .07s backwards}
-.bt-q-expand{display:flex;flex-direction:column;gap:10px;min-width:0;margin-top:6px;padding-top:10px;border-top:1px solid var(--bt-q-rule);animation:bt-expand-in .18s ease-out backwards}
-.bt-q-expand[data-leaving]{position:absolute;top:var(--bt-fold-top,44px);left:var(--bt-q-px,16px);right:var(--bt-q-px,16px);margin-top:0;z-index:1;border-top-color:transparent;pointer-events:none;animation:bt-expand-out .09s ease-out forwards}
-@keyframes bt-expand-in{from{opacity:0;transform:translateY(-4px)}}
-@keyframes bt-expand-out{to{opacity:0;transform:translateY(-4px)}}
-@keyframes bt-summary-in{from{opacity:0;transform:translateY(3px)}}
-.bt-q-full-list .bt-q-opt{padding:6px 8px;cursor:default}
-.bt-q-full-list .bt-q-opt:not([data-chosen]) .bt-key{opacity:1;background:var(--bt-hover);color:var(--bt-ink-2)}
-.bt-q-full-list .bt-q-opt:not([data-chosen]) .bt-q-label{color:var(--bt-ink-2)}
-.bt-q-full-list .bt-q-opt[data-chosen] .bt-key{opacity:1;background:var(--bt-accent);color:var(--bt-accent-ink)}
-.bt-q-full-list .bt-q-opt[data-chosen] .bt-q-label{color:var(--bt-ink)}
-.bt-q-kv-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:3px 8px;font-size:13px;line-height:18px;min-width:0}
-.bt-q-kv-key{flex:none;max-width:45%;color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-q-kv-val{flex:1 1 auto;min-width:0;text-align:end;color:var(--bt-ink);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-q-settled .bt-q-opt{padding:4px 8px}
-.bt-q-badge{flex:none;height:20px;padding:0 7px;border-radius:999px;border:1px dotted var(--bt-line-2);color:var(--bt-ink-2);font-size:12px;line-height:18px;box-sizing:border-box}
-.bt-q-badge[data-accent]{border-style:solid;border-color:color-mix(in srgb,var(--bt-accent) 28%,transparent);background:color-mix(in srgb,var(--bt-accent) 10%,transparent);color:var(--bt-ink);font-weight:500}
-.bt-q-custom{display:flex;align-items:flex-start;gap:8px;width:100%;min-width:0}
-.bt-q-field{flex:1 1 0;min-width:0;display:flex;box-sizing:border-box;min-height:32px;padding:5px 11px;border-radius:8px;border:.5px solid var(--bt-line-2);background:none;cursor:text;transition:border-color .12s ease}
-.bt-q-field:focus-within{border-color:color-mix(in srgb,var(--bt-ink) 30%,transparent)}
-.bt-q-input{flex:1;width:100%;min-width:0;max-height:120px;margin:0;padding:0;border:0;outline:none;background:transparent;color:var(--bt-ink);font:inherit;font-size:14px;line-height:20px;resize:none;overflow-y:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
-.bt-q-input:not(:placeholder-shown){field-sizing:content}
-.bt-q-input::placeholder{color:var(--bt-ink-3)}
-.bt-q-submit,.bt-q-btn{flex:none;height:36px;padding:0 14px;border:0;border-radius:999px;font:inherit;font-size:14px;font-weight:500;cursor:pointer;transition:opacity .12s ease,background-color .12s ease,${spring(SPRING_TAP, "scale")}}
-.bt-q-submit{background:var(--bt-accent);color:var(--bt-accent-ink,#fff);animation:bt-q-submit-in ${SPRING_TAP.duration}ms ${SPRING_TAP.easing} backwards,bt-veil-in .16s ease-out backwards}
-@keyframes bt-q-submit-in{from{transform:translateX(8px) scale(.9)}}
-.bt-q-submit:hover:not(:disabled){opacity:.86}
-.bt-q-submit:disabled,.bt-q-btn:disabled{opacity:.4;cursor:default}
-.bt-q-btn{background:var(--bt-hover);color:var(--bt-ink)}
-.bt-q-btn:hover:not(:disabled){background:var(--bt-active)}
-.bt-q-submit:focus-visible,.bt-q-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
-.bt-q-foot{display:flex;justify-content:flex-end;gap:8px}
-.bt-q-raised{width:calc(var(--bt-chat-w,748px) - 32px);max-width:calc(100% - 32px);gap:0;padding:0;box-shadow:0 2px 8px rgba(20,20,20,.035),inset 0 0 0 .5px color-mix(in srgb,var(--bt-ink) 5%,transparent)}
-.bt-q-raised .bt-q-head{padding:14px 16px 4px 20px}
-.bt-q-raised .bt-q-head:last-child{padding-bottom:16px}
-.bt-q-raised .bt-q-list{gap:1px;margin:0;padding:8px}
-.bt-q-raised .bt-q-opt{gap:4px;padding:7px;border-radius:16px;color:var(--bt-ink-2)}
-.bt-q-raised button.bt-q-opt:hover{color:var(--bt-ink)}
-.bt-q-raised .bt-q-opt[aria-pressed=true]{background:transparent;color:var(--bt-ink)}
-.bt-q-raised .bt-q-opt[aria-pressed=true]:hover{background:var(--bt-hover)}
-.bt-q-raised .bt-q-opt[aria-pressed=true] .bt-key,.bt-q-ownrow:focus-within .bt-key,.bt-q-ownrow[data-filled] .bt-key{background:var(--bt-user);color:var(--bt-user-ink)}
-.bt-q-raised .bt-q-body{padding:2px 6px 0}
-.bt-q-raised .bt-q-desc{color:color-mix(in srgb,var(--bt-ink) 61%,transparent)}
-.bt-q-ownrow{cursor:text}
-.bt-q-ownrow .bt-q-input{color:var(--bt-ink)}
-.bt-q-raised .bt-q-foot{padding:0 8px 8px}
-@media (prefers-reduced-motion:reduce){.bt-q{animation:bt-fade .12s ease-out backwards}.bt-q-settled,.bt-q-submit,.bt-q-expand,.bt-q.bt-q-settled[data-folding]>.bt-q-summary,.bt-q-dock[data-leaving]{animation:none}.bt-q-chevron{transition:none}}
+/* Card frame & block rules (.bt-q*) now live canonically in DEEP_VIEW_CSS + DEEP_VIEW_BLOCKS_CSS (ui/deep-view*.js). */
 
 .bt-newchat{flex:1;display:flex;flex-direction:column;min-width:0;position:relative;animation:bt-veil-in .18s ease-out}
 .bt-to-wrap{position:relative;flex:none}
@@ -41615,6 +41510,7 @@ function DeepViewRow({
   expanded = false,
   onToggle = null,
   hasBody = false,
+  showChevron = true,
   tone = void 0,
   className = "",
   headClassName = "",
@@ -41635,7 +41531,7 @@ function DeepViewRow({
       { key: "meta", className: "dsb-tool-meta" },
       badges,
       running ? (0, import_react4.createElement)("span", { className: "dsb-tool-state" }, t("Running")) : isError && (!badges || Array.isArray(badges) && badges.length === 0) ? (0, import_react4.createElement)("span", { className: "dsb-tool-state" }, t("Error")) : duration ? (0, import_react4.createElement)("span", { className: "dsb-tool-time" }, duration) : null,
-      hasBody ? (0, import_react4.createElement)("span", { className: "dsb-tool-chev", "aria-hidden": true }, (0, import_react4.createElement)(ChevronRightIcon)) : null
+      hasBody && showChevron ? (0, import_react4.createElement)("span", { className: "dsb-tool-chev", "aria-hidden": true }, (0, import_react4.createElement)(ChevronRightIcon)) : null
     )
   ];
   const headButton = interactive ? (0, import_react4.createElement)("button", {
@@ -41883,17 +41779,21 @@ function DeepViewFileRows({
     ) : null
   );
 }
-var COLUMN_CENTER_SELECTOR = '[data-bt-center], .dsb-chat, [data-conversation-content], [class*="_centerCol"], .dshDesktopConversationSurface';
-function findColumnCenter(anchor) {
+var DEFAULT_COLUMN_SELECTORS = Object.freeze({
+  center: "[data-bt-center], .dsb-chat",
+  flow: "[data-bt-flow]",
+  seat: "[data-bt-composer], .dsb-composer-root"
+});
+function findColumnCenter(anchor, selectors) {
   if (!anchor || typeof anchor.closest !== "function") return null;
-  return anchor.closest(COLUMN_CENTER_SELECTOR) ?? null;
+  return anchor.closest(selectors.center) ?? null;
 }
-function findColumnFlow(center) {
+function findColumnFlow(center, selectors) {
   if (!center || typeof center.querySelector !== "function") return null;
-  return center.querySelector("[data-bt-flow]") ?? center.querySelector("[data-chat-flow]") ?? null;
+  return center.querySelector(selectors.flow) ?? null;
 }
-function findComposerSeat(center, anchor) {
-  return center?.querySelector?.("[data-composer-seat]") ?? anchor?.closest?.("[data-composer-seat]") ?? null;
+function findComposerSeat(center, anchor, selectors) {
+  return center?.querySelector?.(selectors.seat) ?? anchor?.closest?.(selectors.seat) ?? null;
 }
 function movePreservingFocus(host, move) {
   const doc = host?.ownerDocument ?? (typeof document !== "undefined" ? document : null);
@@ -41922,7 +41822,7 @@ function movePreservingFocus(host, move) {
     }
   }
 }
-function IntoTranscript({ blank: blank3 = false, children }) {
+function IntoTranscript({ blank: blank3 = false, selectors = DEFAULT_COLUMN_SELECTORS, children }) {
   const anchorRef = (0, import_react4.useRef)(null);
   const hostRef = (0, import_react4.useRef)(null);
   if (hostRef.current === null && typeof document !== "undefined" && typeof document.createElement === "function") {
@@ -41936,13 +41836,13 @@ function IntoTranscript({ blank: blank3 = false, children }) {
     const anchor = anchorRef.current;
     if (!host || !anchor) return void 0;
     const place = () => {
-      const center = findColumnCenter(anchor);
+      const center = findColumnCenter(anchor, selectors);
       if (center === null) {
         host.classList?.remove("bt-tail-blank-mode");
         if (host.parentNode !== null) host.remove?.();
         return;
       }
-      const flow = findColumnFlow(center);
+      const flow = findColumnFlow(center, selectors);
       if (flow !== null) {
         host.classList?.remove("bt-tail-blank-mode");
         if (host.parentNode !== flow) {
@@ -41951,7 +41851,7 @@ function IntoTranscript({ blank: blank3 = false, children }) {
         return;
       }
       if (blank3 === true) {
-        const seat = findComposerSeat(center, anchor);
+        const seat = findComposerSeat(center, anchor, selectors);
         if (seat?.parentNode) {
           host.classList?.add("bt-tail-blank-mode");
           if (host.parentNode !== seat.parentNode || host.nextSibling !== seat) {
@@ -41968,19 +41868,19 @@ function IntoTranscript({ blank: blank3 = false, children }) {
         host.remove?.();
       };
     }
-    const target = findColumnCenter(anchor) ?? anchor.parentElement;
+    const target = findColumnCenter(anchor, selectors) ?? anchor.parentElement;
     if (target === null) {
       return () => {
         host.remove?.();
       };
     }
     const observer2 = new MutationObserver(() => {
-      const center = findColumnCenter(anchor);
-      const flowNow = findColumnFlow(center);
+      const center = findColumnCenter(anchor, selectors);
+      const flowNow = findColumnFlow(center, selectors);
       if (flowNow !== null && host.parentNode === flowNow) return;
       if (flowNow === null && !blank3 && host.parentNode === null) return;
       if (flowNow === null && blank3) {
-        const seat = findComposerSeat(center, anchor);
+        const seat = findComposerSeat(center, anchor, selectors);
         if (seat?.parentNode && host.parentNode === seat.parentNode && host.nextSibling === seat) return;
       }
       place();
@@ -41990,7 +41890,7 @@ function IntoTranscript({ blank: blank3 = false, children }) {
       observer2.disconnect();
       host.remove?.();
     };
-  }, [blank3]);
+  }, [blank3, selectors.center, selectors.flow, selectors.seat]);
   return (0, import_react4.createElement)(
     "span",
     { ref: anchorRef, className: "bt-tail-anchor", hidden: true },
@@ -42075,7 +41975,6 @@ body[data-ds-dark-theme] .bt-q.bt-q-settled[data-expandable]:not([data-open]):ho
 .bt-tail{display:flex;flex-direction:column;gap:6px;width:100%;min-width:0}
 .bt-tail:empty{display:none}
 .bt-tail>.bt-q-inline{margin:0}
-[data-chat-flow] .bt-tail{order:9999}
 .bt-tail-host{display:contents}
 .bt-tail-blank-mode>.bt-tail{margin:auto auto 0;width:100%;max-width:var(--bt-chat-w,748px)}
 .bt-tail [data-leaving]{pointer-events:none;animation:bt-dock-out .15s ease-out forwards}
@@ -43655,7 +43554,8 @@ var DEEP_VIEW_BLOCKS_CSS = `
 .bt-q-group+.bt-q-group{margin-top:6px}
 .bt-q-group-label{padding:4px 8px 2px;font-size:11.5px;line-height:16px;font-weight:600;color:var(--bt-ink-3);overflow-wrap:anywhere}
 .bt-q-opt{position:relative;display:flex;align-items:flex-start;gap:12px;width:100%;min-width:0;box-sizing:border-box;margin:0;border:0;border-radius:12px;background:transparent;padding:9px 8px;font:inherit;color:var(--bt-ink);text-align:start;cursor:pointer;transition:background-color .12s ease}
-.bt-q-opt+.bt-q-opt::before{content:"";position:absolute;left:calc(var(--bt-key,24px) + 20px);right:8px;top:-1px;height:1px;background:var(--bt-q-rule-2);transition:opacity .12s ease;pointer-events:none}
+.bt-q-opt+.bt-q-opt::before{content:"";position:absolute;left:8px;right:8px;top:-1px;height:1px;background:var(--bt-q-rule-2);transition:opacity .12s ease;pointer-events:none}
+.bt-q-opt:has(.bt-key)+.bt-q-opt::before{left:calc(var(--bt-key,24px) + 20px)}
 button.bt-q-opt:hover::before,button.bt-q-opt:hover+.bt-q-opt::before,.bt-q-opt[aria-pressed=true]::before,.bt-q-opt[aria-pressed=true]+.bt-q-opt::before{opacity:0}
 button.bt-q-opt:hover:not(:disabled){background:var(--bt-hover)}
 button.bt-q-opt:active:not(:disabled){background:var(--bt-active)}
@@ -44704,6 +44604,7 @@ div:has(> nav [class*="_marks"]){display:none!important}
 [data-chat-flow-kind=user] [class*="_actions"] svg{width:15px;height:15px}
 [data-chat-flow-kind=assistant-step]+[data-step-process]:has(.bt-q-inline){margin-top:0!important}
 [data-chat-flow-kind=question-reply]:has(.bt-q-inline),[data-chat-group-key]:has([data-chat-flow-kind=question-reply] .bt-q-inline),[data-chat-group-key]:has(.bt-q-gone){margin-top:0!important}
+[data-chat-flow] .bt-tail{order:9999}
 @media (max-width:640px){
 [data-chat-flow] [class*="_bubble"]{max-width:100%;overflow-wrap:anywhere;word-break:break-word}
 }
@@ -45481,6 +45382,7 @@ function ChangesCard({ changes, actions }) {
       ].filter(Boolean),
       expanded: true,
       hasBody: true,
+      showChevron: false,
       onToggle: () => actions.openChanges?.(changes)
     },
     (0, import_react14.createElement)(DeepViewFileRows, {
@@ -90510,6 +90412,11 @@ var PLUGIN_REQUEST_KINDS = defineRequestKinds([
     render: (ctx) => (0, import_react107.createElement)(LearningTail, { ctx })
   }
 ]);
+var DSH_COLUMN_SELECTORS = Object.freeze({
+  center: '[data-bt-center], [data-conversation-content], [class*="_centerCol"], .dshDesktopConversationSurface',
+  flow: "[data-bt-flow], [data-chat-flow]",
+  seat: "[data-composer-seat]"
+});
 function PluginTail({
   sessionId,
   actions,
@@ -90552,7 +90459,7 @@ function PluginTail({
   });
   return (0, import_react107.createElement)(
     IntoTranscript,
-    { key: sessionId, blank: true },
+    { key: sessionId, blank: true, selectors: DSH_COLUMN_SELECTORS },
     (0, import_react107.createElement)(RequestTail, { ctx, entries: PLUGIN_REQUEST_KINDS })
   );
 }

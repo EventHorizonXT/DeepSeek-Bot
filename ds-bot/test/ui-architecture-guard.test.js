@@ -97,6 +97,7 @@ test('guard detectors catch disallowed patterns and allow canonical carriers', (
   assert.deepEqual(checks.deepViewImports('ds-bot/src/client/ui/deep-view.js', "import {\n  WidgetView,\n} from 'deep-view/react'"), ["import:'deep-view/react'"])
   assert.deepEqual(checks.deepViewImports('ds-bot/src/client/request-registry.js', "import './questions.js'"), ["import:'./questions.js'"])
   assert.deepEqual(checks.deepViewImports('ds-bot/src/client/request-registry.js', "export * from 'deep-view/core'"), ["import:'deep-view/core'"])
+  assert.deepEqual(checks.deepViewImports('ds-bot/src/client/request-registry.js', "import raw from './questions.js?raw'"), ["import:'./questions.js'"])
   assert.deepEqual(checks.deepViewImports('ds-bot/src/client/ui/deep-view.js', "import { t } from '../i18n.js'"), [])
   assert.deepEqual(checks.sliders('app/ui/src/foo.js', "el.closest('[role=\"slider\"]')"), [])
   assert.equal(stripComments("const url = 'https://example.com' /* inline */ + 1 // tail\n/* multi\nline */const x = 2"), "const url = 'https://example.com'   + 1 \n\n const x = 2")

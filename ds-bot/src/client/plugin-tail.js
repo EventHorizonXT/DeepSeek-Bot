@@ -136,6 +136,12 @@ export const PLUGIN_REQUEST_KINDS = defineRequestKinds([
   },
 ])
 
+const DSH_COLUMN_SELECTORS = Object.freeze({
+  center: '[data-bt-center], [data-conversation-content], [class*="_centerCol"], .dshDesktopConversationSurface',
+  flow: '[data-bt-flow], [data-chat-flow]',
+  seat: '[data-composer-seat]',
+})
+
 export function PluginTail({
   sessionId,
   actions,
@@ -176,6 +182,6 @@ export function PluginTail({
       useSessions,
     },
   })
-  return h(IntoTranscript, { key: sessionId, blank: true },
+  return h(IntoTranscript, { key: sessionId, blank: true, selectors: DSH_COLUMN_SELECTORS },
     h(RequestTail, { ctx, entries: PLUGIN_REQUEST_KINDS }))
 }

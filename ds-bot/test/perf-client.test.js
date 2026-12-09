@@ -780,28 +780,27 @@ test('cells.js TOOL_ROSTER_FIELDS includes connectors and MailToolCell updates l
   }
   const actions = { noteLive() {}, noteCards() {} }
 
-  const findMailCard = (tree) => {
+  const findMailFields = (tree) => {
     if (!tree || typeof tree !== 'object') return null
-    if (tree.type?.name === 'MailToolCell') {
-      const rendered = tree.type(tree.props)
-      return findMailCard(rendered)
+    if (tree.type?.name === 'DeepViewFields') {
+      return tree.props?.fields ?? null
     }
-    if (tree.type?.name === 'MailSendCard') {
+    if (tree.type?.name === 'MailToolCell' || tree.type?.name === 'MailSendCard') {
       const rendered = tree.type(tree.props)
-      return rendered?.props?.view ?? null
+      return findMailFields(rendered)
     }
     for (const child of tree.children ?? []) {
-      const hit = findMailCard(child)
+      const hit = findMailFields(child)
       if (hit) return hit
     }
     return null
   }
-  const fromFieldOf = view => view?.children?.[0]?.fields?.find(f => f.id === 'from')?.value
+  const fromFieldOf = fields => fields?.find(f => f.id === 'from')?.value
 
   resetRender()
   const tree1 = exports.ToolCell({ node, sessionId: 'b1', useRoster, actions })
-  const view1 = findMailCard(tree1)
-  assert.equal(fromFieldOf(view1), 'old@example.com')
+  const fields1 = findMailFields(tree1)
+  assert.equal(fromFieldOf(fields1), 'old@example.com')
 
   // Update roster.connectors live (same revision/mailRequests): ToolCell must pick up the new address!
   rosterSource.set(prev => ({
@@ -810,8 +809,8 @@ test('cells.js TOOL_ROSTER_FIELDS includes connectors and MailToolCell updates l
   }))
   resetRender()
   const tree2 = exports.ToolCell({ node, sessionId: 'b1', useRoster, actions })
-  const view2 = findMailCard(tree2)
-  assert.equal(fromFieldOf(view2), 'new@example.com')
+  const fields2 = findMailFields(tree2)
+  assert.equal(fromFieldOf(fields2), 'new@example.com')
 })
 
 // -------------------------------------------------------------------------

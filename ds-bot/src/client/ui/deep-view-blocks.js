@@ -525,7 +525,8 @@ export const DEEP_VIEW_BLOCKS_CSS = `
 .bt-q-group+.bt-q-group{margin-top:6px}
 .bt-q-group-label{padding:4px 8px 2px;font-size:11.5px;line-height:16px;font-weight:600;color:var(--bt-ink-3);overflow-wrap:anywhere}
 .bt-q-opt{position:relative;display:flex;align-items:flex-start;gap:12px;width:100%;min-width:0;box-sizing:border-box;margin:0;border:0;border-radius:12px;background:transparent;padding:9px 8px;font:inherit;color:var(--bt-ink);text-align:start;cursor:pointer;transition:background-color .12s ease}
-.bt-q-opt+.bt-q-opt::before{content:"";position:absolute;left:calc(var(--bt-key,24px) + 20px);right:8px;top:-1px;height:1px;background:var(--bt-q-rule-2);transition:opacity .12s ease;pointer-events:none}
+.bt-q-opt+.bt-q-opt::before{content:"";position:absolute;left:8px;right:8px;top:-1px;height:1px;background:var(--bt-q-rule-2);transition:opacity .12s ease;pointer-events:none}
+.bt-q-opt:has(.bt-key)+.bt-q-opt::before{left:calc(var(--bt-key,24px) + 20px)}
 button.bt-q-opt:hover::before,button.bt-q-opt:hover+.bt-q-opt::before,.bt-q-opt[aria-pressed=true]::before,.bt-q-opt[aria-pressed=true]+.bt-q-opt::before{opacity:0}
 button.bt-q-opt:hover:not(:disabled){background:var(--bt-hover)}
 button.bt-q-opt:active:not(:disabled){background:var(--bt-active)}

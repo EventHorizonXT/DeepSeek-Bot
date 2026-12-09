@@ -31,6 +31,7 @@ export function ChangesCard({ changes, actions }) {
     ].filter(Boolean),
     expanded: true,
     hasBody: true,
+    showChevron: false,
     onToggle: () => actions.openChanges?.(changes),
   },
   h(DeepViewFileRows, {

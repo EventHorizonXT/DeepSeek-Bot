@@ -270,6 +270,7 @@ export function DeepViewRow({
   expanded = false,
   onToggle = null,
   hasBody = false,
+  showChevron = true,
   tone = undefined,
   className = '',
   headClassName = '',
@@ -290,7 +291,7 @@ export function DeepViewRow({
       running ? h('span', { className: 'dsb-tool-state' }, t('Running'))
         : isError && (!badges || (Array.isArray(badges) && badges.length === 0)) ? h('span', { className: 'dsb-tool-state' }, t('Error'))
           : duration ? h('span', { className: 'dsb-tool-time' }, duration) : null,
-      hasBody ? h('span', { className: 'dsb-tool-chev', 'aria-hidden': true }, h(ChevronRightIcon)) : null),
+      hasBody && showChevron ? h('span', { className: 'dsb-tool-chev', 'aria-hidden': true }, h(ChevronRightIcon)) : null),
   ]
   const headButton = interactive
     ? h('button', {
@@ -560,23 +561,25 @@ export function DeepViewFileRows({
     : null)
 }
 
-const COLUMN_CENTER_SELECTOR = '[data-bt-center], .dsb-chat, [data-conversation-content], [class*="_centerCol"], .dshDesktopConversationSurface'
+const DEFAULT_COLUMN_SELECTORS = Object.freeze({
+  center: '[data-bt-center], .dsb-chat',
+  flow: '[data-bt-flow]',
+  seat: '[data-bt-composer], .dsb-composer-root',
+})
 
-function findColumnCenter(anchor) {
+function findColumnCenter(anchor, selectors) {
   if (!anchor || typeof anchor.closest !== 'function') return null
-  return anchor.closest(COLUMN_CENTER_SELECTOR) ?? null
+  return anchor.closest(selectors.center) ?? null
 }
 
-function findColumnFlow(center) {
+function findColumnFlow(center, selectors) {
   if (!center || typeof center.querySelector !== 'function') return null
-  return center.querySelector('[data-bt-flow]')
-    ?? center.querySelector('[data-chat-flow]')
-    ?? null
+  return center.querySelector(selectors.flow) ?? null
 }
 
-function findComposerSeat(center, anchor) {
-  return center?.querySelector?.('[data-composer-seat]')
-    ?? anchor?.closest?.('[data-composer-seat]')
+function findComposerSeat(center, anchor, selectors) {
+  return center?.querySelector?.(selectors.seat)
+    ?? anchor?.closest?.(selectors.seat)
     ?? null
 }
 
@@ -603,11 +606,10 @@ function movePreservingFocus(host, move) {
 
 /**
  * Persistent unmount-free portal host that projects its children into the current
- * column's transcript flow (`[data-bt-flow]` / `[data-chat-flow]`), or before
- * `[data-composer-seat]` when `blank` is true and no flow exists yet.
- * Never inserts into the composer's own dock when no column center is found.
+ * column's transcript flow, or before the composer seat when `blank` is true and no
+ * flow exists yet. Never inserts into the composer's own dock when no column center is found.
  */
-export function IntoTranscript({ blank = false, children }) {
+export function IntoTranscript({ blank = false, selectors = DEFAULT_COLUMN_SELECTORS, children }) {
   const anchorRef = useRef(null)
   const hostRef = useRef(null)
   if (hostRef.current === null && typeof document !== 'undefined' && typeof document.createElement === 'function') {
@@ -623,7 +625,7 @@ export function IntoTranscript({ blank = false, children }) {
     if (!host || !anchor) return undefined
 
     const place = () => {
-      const center = findColumnCenter(anchor)
+      const center = findColumnCenter(anchor, selectors)
       if (center === null) {
         // Never mount business cards into the composer's input dock when no
         // conversation column center exists; detach host while keeping React mounted.
@@ -631,7 +633,7 @@ export function IntoTranscript({ blank = false, children }) {
         if (host.parentNode !== null) host.remove?.()
         return
       }
-      const flow = findColumnFlow(center)
+      const flow = findColumnFlow(center, selectors)
       if (flow !== null) {
         host.classList?.remove('bt-tail-blank-mode')
         if (host.parentNode !== flow) {
@@ -640,7 +642,7 @@ export function IntoTranscript({ blank = false, children }) {
         return
       }
       if (blank === true) {
-        const seat = findComposerSeat(center, anchor)
+        const seat = findComposerSeat(center, anchor, selectors)
         if (seat?.parentNode) {
           host.classList?.add('bt-tail-blank-mode')
           if (host.parentNode !== seat.parentNode || host.nextSibling !== seat) {
@@ -656,18 +658,18 @@ export function IntoTranscript({ blank = false, children }) {
     if (typeof MutationObserver !== 'function') {
       return () => { host.remove?.() }
     }
-    const target = findColumnCenter(anchor) ?? anchor.parentElement
+    const target = findColumnCenter(anchor, selectors) ?? anchor.parentElement
     if (target === null) {
       return () => { host.remove?.() }
     }
     const observer = new MutationObserver(() => {
-      const center = findColumnCenter(anchor)
-      const flowNow = findColumnFlow(center)
+      const center = findColumnCenter(anchor, selectors)
+      const flowNow = findColumnFlow(center, selectors)
       // O(1) streaming fast path: flow exists and host is already mounted inside it.
       if (flowNow !== null && host.parentNode === flowNow) return
       if (flowNow === null && !blank && host.parentNode === null) return
       if (flowNow === null && blank) {
-        const seat = findComposerSeat(center, anchor)
+        const seat = findComposerSeat(center, anchor, selectors)
         if (seat?.parentNode && host.parentNode === seat.parentNode && host.nextSibling === seat) return
       }
       place()
@@ -677,7 +679,7 @@ export function IntoTranscript({ blank = false, children }) {
       observer.disconnect()
       host.remove?.()
     }
-  }, [blank])
+  }, [blank, selectors.center, selectors.flow, selectors.seat])
 
   return h('span', { ref: anchorRef, className: 'bt-tail-anchor', hidden: true },
     hostRef.current !== null ? createPortal(children, hostRef.current) : children)
@@ -761,7 +763,6 @@ body[data-ds-dark-theme] .bt-q.bt-q-settled[data-expandable]:not([data-open]):ho
 .bt-tail{display:flex;flex-direction:column;gap:6px;width:100%;min-width:0}
 .bt-tail:empty{display:none}
 .bt-tail>.bt-q-inline{margin:0}
-[data-chat-flow] .bt-tail{order:9999}
 .bt-tail-host{display:contents}
 .bt-tail-blank-mode>.bt-tail{margin:auto auto 0;width:100%;max-width:var(--bt-chat-w,748px)}
 .bt-tail [data-leaving]{pointer-events:none;animation:bt-dock-out .15s ease-out forwards}

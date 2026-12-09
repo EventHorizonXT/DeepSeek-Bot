@@ -230,7 +230,8 @@ export const checks = {
     if (!file.endsWith('.js') || !PURE_DEEP_VIEW_LAYER.has(file)) return []
     const bad = []
     for (const spec of collectModuleSpecifiers(text)) {
-      if (FORBIDDEN_SPECIFIER_RE.test(spec)) bad.push(`import:'${spec}'`)
+      const bare = spec.split(/[?#]/)[0]
+      if (FORBIDDEN_SPECIFIER_RE.test(bare)) bad.push(`import:'${bare}'`)
     }
     return bad
   },

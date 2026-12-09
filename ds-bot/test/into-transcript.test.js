@@ -127,8 +127,13 @@ test('IntoTranscript preserves component instance, textarea value, and selection
 
     const mountPoint = document.getElementById('dock-mount')
     const root = createRoot(mountPoint)
+    const dshSelectors = {
+      center: '[data-bt-center]',
+      flow: '[data-bt-flow]',
+      seat: '[data-composer-seat]',
+    }
     await act(async () => {
-      root.render(h(IntoTranscript, { blank: true }, h(DraftCard)))
+      root.render(h(IntoTranscript, { blank: true, selectors: dshSelectors }, h(DraftCard)))
     })
 
     const center = document.querySelector('[data-bt-center]')
