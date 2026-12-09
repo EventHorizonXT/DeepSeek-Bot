@@ -52,6 +52,14 @@ var init_zh = __esm({
       "Install Grok CLI": "安装 Grok CLI",
       "Grok CLI path": "Grok CLI 路径",
       "Search public X posts, profiles, and threads via Grok CLI": "通过 Grok CLI 搜索 X 公开推文、主页与话题串",
+      "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "未安装 Grok CLI，请从 grok.com/product/build 安装后再试。",
+      "Grok CLI is not signed in. Run `grok login` in your terminal, then retry.": "Grok CLI 尚未登录，请在终端运行 `grok login` 后重试。",
+      "Grok CLI session expired or is not signed in. Run `grok login` and try again.": "Grok CLI 登录已过期或未登录，请运行 `grok login` 后重试。",
+      "Invalid Grok model name.": "无效的 Grok 模型名称。",
+      "Invalid Grok CLI path.": "无效的 Grok CLI 路径。",
+      "X query was canceled.": "已取消 X 查询。",
+      "X query timed out while waiting for Grok CLI.": "等待 Grok CLI 响应超时。",
+      "X query output exceeded the maximum size limit.": "X 查询返回内容超出大小上限。",
       "Starting": "正在启动",
       "Ended": "已结束",
       "View {name}’s group activity": "查看 {name} 的群活动",
@@ -3289,6 +3297,8 @@ var init_zh = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "$1 里的 Bot 团队已在另一个 dsh 中打开（$2）。这个窗口只能查看，不能修改；关掉另一个后刷新。"],
       [/^HTTP (\d+)$/, "请求失败（HTTP $1）"],
       [/^GitHub answered (\d+)$/, "GitHub 返回了 $1"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "在 PATH 中找不到 Grok CLI（$1）。"],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "无法运行 Grok CLI（$1）。"],
       [/^Keep the name under (\d+) characters$/, "名字不能超过 $1 个字"],
       [/^Give the full path of the folder, not (.+)$/, "请填写文件夹的完整路径，而不是 $1"],
       [/^The avatar library holds at most (\d+) photos\.$/, "头像库最多放 $1 张照片"],
@@ -4004,6 +4014,14 @@ var init_ja = __esm({
       "Install Grok CLI": "Grok CLI をインストール",
       "Grok CLI path": "Grok CLI のパス",
       "Search public X posts, profiles, and threads via Grok CLI": "Grok CLI で X の公開ポスト・プロフィール・スレッドを検索",
+      "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI がインストールされていません。grok.com/product/build からインストールして再試行してください。",
+      "Grok CLI is not signed in. Run `grok login` in your terminal, then retry.": "Grok CLI にサインインしていません。ターミナルで `grok login` を実行してから再試行してください。",
+      "Grok CLI session expired or is not signed in. Run `grok login` and try again.": "Grok CLI のセッションが期限切れか未サインインです。`grok login` を実行して再試行してください。",
+      "Invalid Grok model name.": "無効な Grok モデル名です。",
+      "Invalid Grok CLI path.": "無効な Grok CLI のパスです。",
+      "X query was canceled.": "X の検索がキャンセルされました。",
+      "X query timed out while waiting for Grok CLI.": "Grok CLI の応答待ちがタイムアウトしました。",
+      "X query output exceeded the maximum size limit.": "X の検索結果が最大サイズを超えました。",
       "Starting": "開始中",
       "Ended": "終了",
       "View {name}’s group activity": "{name} のグループ活動を表示",
@@ -7685,6 +7703,8 @@ var init_ja = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "$1 の Bot チームは別の dsh（$2）で開かれています。このウィンドウは閲覧専用で変更できません。もう一方を閉じてから再読み込みしてください。"],
       [/^HTTP (\d+)$/, "リクエストに失敗しました（HTTP $1）"],
       [/^GitHub answered (\d+)$/, "GitHub がステータス $1 を返しました"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "PATH 上で Grok CLI（$1）が見つかりませんでした。"],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "Grok CLI（$1）を実行できませんでした。"],
       [/^Keep the name under (\d+) characters$/, "名前は $1 文字以内で入力してください"],
       [/^Give the full path of the folder, not (.+)$/, "$1 ではなく、フォルダのフルパスを指定してください"],
       [/^The avatar library holds at most (\d+) photos\.$/, "アバターライブラリには最大 $1 枚まで写真を保存できます。"],
@@ -8393,6 +8413,14 @@ var init_ko = __esm({
       "Install Grok CLI": "Grok CLI 설치",
       "Grok CLI path": "Grok CLI 경로",
       "Search public X posts, profiles, and threads via Grok CLI": "Grok CLI로 X 공개 게시물, 프로필 및 스레드 검색",
+      "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI가 설치되어 있지 않습니다. grok.com/product/build에서 설치한 뒤 다시 시도하세요.",
+      "Grok CLI is not signed in. Run `grok login` in your terminal, then retry.": "Grok CLI에 로그인되어 있지 않습니다. 터미널에서 `grok login`을 실행한 뒤 다시 시도하세요.",
+      "Grok CLI session expired or is not signed in. Run `grok login` and try again.": "Grok CLI 세션이 만료되었거나 로그인되어 있지 않습니다. `grok login`을 실행한 뒤 다시 시도하세요.",
+      "Invalid Grok model name.": "잘못된 Grok 모델 이름입니다.",
+      "Invalid Grok CLI path.": "잘못된 Grok CLI 경로입니다.",
+      "X query was canceled.": "X 검색이 취소되었습니다.",
+      "X query timed out while waiting for Grok CLI.": "Grok CLI 응답을 기다리는 중 시간이 초과되었습니다.",
+      "X query output exceeded the maximum size limit.": "X 검색 결과가 최대 크기 제한을 초과했습니다.",
       "Starting": "시작 중",
       "Ended": "종료됨",
       "View {name}’s group activity": "{name}의 그룹 활동 보기",
@@ -12118,6 +12146,8 @@ var init_ko = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "$1의 Bot 팀이 다른 dsh($2)에서 열려 있습니다. 이 창에서는 보기만 가능하며 수정할 수 없습니다. 다른 창을 닫고 새로고침하세요."],
       [/^HTTP (\d+)$/, "요청 실패 (HTTP $1)"],
       [/^GitHub answered (\d+)$/, "GitHub에서 $1 응답을 반환했습니다"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "PATH에서 Grok CLI($1)를 찾을 수 없습니다."],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "Grok CLI($1)를 실행할 수 없습니다."],
       [/^Keep the name under (\d+) characters$/, "이름은 $1자 이내로 입력하세요"],
       [/^Give the full path of the folder, not (.+)$/, "$1 대신 폴더의 전체 경로를 입력하세요"],
       [/^The avatar library holds at most (\d+) photos\.$/, "아바타 라이브러리에는 최대 $1장까지 보관할 수 있습니다."],
@@ -12827,6 +12857,14 @@ var init_es = __esm({
       "Install Grok CLI": "Instalar Grok CLI",
       "Grok CLI path": "Ruta de Grok CLI",
       "Search public X posts, profiles, and threads via Grok CLI": "Busca publicaciones, perfiles e hilos públicos de X con Grok CLI",
+      "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI no está instalado. Instálalo desde grok.com/product/build e inténtalo de nuevo.",
+      "Grok CLI is not signed in. Run `grok login` in your terminal, then retry.": "Grok CLI no ha iniciado sesión. Ejecuta `grok login` en tu terminal y vuelve a intentarlo.",
+      "Grok CLI session expired or is not signed in. Run `grok login` and try again.": "La sesión de Grok CLI expiró o no está iniciada. Ejecuta `grok login` e inténtalo de nuevo.",
+      "Invalid Grok model name.": "Nombre de modelo de Grok no válido.",
+      "Invalid Grok CLI path.": "Ruta de Grok CLI no válida.",
+      "X query was canceled.": "La consulta de X fue cancelada.",
+      "X query timed out while waiting for Grok CLI.": "Se agotó el tiempo de espera de Grok CLI para la consulta de X.",
+      "X query output exceeded the maximum size limit.": "La salida de la consulta de X superó el límite máximo de tamaño.",
       "Starting": "Iniciando",
       "Ended": "Terminado",
       "View {name}’s group activity": "Ver la actividad de grupo de {name}",
@@ -16552,6 +16590,8 @@ var init_es = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "El equipo de Bots en $1 está abierto en otro dsh ($2). Esta ventana muestra el equipo pero no puede modificarlo; cierra la otra y recarga."],
       [/^HTTP (\d+)$/, "Error de solicitud (HTTP $1)"],
       [/^GitHub answered (\d+)$/, "GitHub respondió $1"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "No se encontró Grok CLI ($1) en PATH."],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "No se pudo ejecutar Grok CLI ($1)."],
       [/^Keep the name under (\d+) characters$/, "Mantén el nombre por debajo de $1 caracteres"],
       [/^Give the full path of the folder, not (.+)$/, "Indica la ruta completa de la carpeta, no $1"],
       [/^The avatar library holds at most (\d+) photos\.$/, "La biblioteca de avatares admite como máximo $1 fotos."],
@@ -17261,6 +17301,14 @@ var init_fr = __esm({
       "Install Grok CLI": "Installer Grok CLI",
       "Grok CLI path": "Chemin de Grok CLI",
       "Search public X posts, profiles, and threads via Grok CLI": "Rechercher des publications, profils et fils publics X via Grok CLI",
+      "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI n’est pas installé. Installez-le depuis grok.com/product/build puis réessayez.",
+      "Grok CLI is not signed in. Run `grok login` in your terminal, then retry.": "Grok CLI n’est pas connecté. Exécutez `grok login` dans votre terminal puis réessayez.",
+      "Grok CLI session expired or is not signed in. Run `grok login` and try again.": "La session Grok CLI a expiré ou n’est pas connectée. Exécutez `grok login` puis réessayez.",
+      "Invalid Grok model name.": "Nom de modèle Grok invalide.",
+      "Invalid Grok CLI path.": "Chemin Grok CLI invalide.",
+      "X query was canceled.": "La requête X a été annulée.",
+      "X query timed out while waiting for Grok CLI.": "Délai dépassé en attendant Grok CLI pour la requête X.",
+      "X query output exceeded the maximum size limit.": "La réponse de la requête X a dépassé la taille maximale autorisée.",
       "Starting": "Démarrage",
       "Ended": "Terminé",
       "View {name}’s group activity": "Voir l’activité de groupe de {name}",
@@ -20942,6 +20990,8 @@ var init_fr = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "L’équipe de Bots dans $1 est déjà ouverte dans une autre instance de dsh ($2). Cette fenêtre affiche l’équipe en lecture seule ; fermez l’autre instance puis rechargez."],
       [/^HTTP (\d+)$/, "Échec de la requête (HTTP $1)"],
       [/^GitHub answered (\d+)$/, "GitHub a répondu $1"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "Grok CLI ($1) est introuvable dans PATH."],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "Impossible d’exécuter Grok CLI ($1)."],
       [/^Keep the name under (\d+) characters$/, "Le nom ne doit pas dépasser $1 caractères"],
       [/^Give the full path of the folder, not (.+)$/, "Indiquez le chemin complet du dossier, et non $1"],
       [/^The avatar library holds at most (\d+) photos\.$/, "La bibliothèque d’avatars peut contenir au maximum $1 photos."],
@@ -21650,6 +21700,14 @@ var init_de = __esm({
       "Install Grok CLI": "Grok CLI installieren",
       "Grok CLI path": "Grok-CLI-Pfad",
       "Search public X posts, profiles, and threads via Grok CLI": "Öffentliche X-Beiträge, Profile und Threads über Grok CLI durchsuchen",
+      "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI ist nicht installiert. Installiere es von grok.com/product/build und versuche es erneut.",
+      "Grok CLI is not signed in. Run `grok login` in your terminal, then retry.": "Grok CLI ist nicht angemeldet. Führe `grok login` im Terminal aus und versuche es erneut.",
+      "Grok CLI session expired or is not signed in. Run `grok login` and try again.": "Die Grok-CLI-Sitzung ist abgelaufen oder nicht angemeldet. Führe `grok login` aus und versuche es erneut.",
+      "Invalid Grok model name.": "Ungültiger Grok-Modellname.",
+      "Invalid Grok CLI path.": "Ungültiger Grok-CLI-Pfad.",
+      "X query was canceled.": "X-Abfrage wurde abgebrochen.",
+      "X query timed out while waiting for Grok CLI.": "Zeitüberschreitung beim Warten auf Grok CLI.",
+      "X query output exceeded the maximum size limit.": "Die Ausgabe der X-Abfrage hat das Größenlimit überschritten.",
       "Starting": "Wird gestartet",
       "Ended": "Beendet",
       "View {name}’s group activity": "Gruppenaktivität von {name} ansehen",
@@ -25375,6 +25433,8 @@ var init_de = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "Das Bot-Team in $1 ist bereits in einem anderen dsh ($2) geöffnet. Dieses Fenster kann das Team nur anzeigen, aber nicht ändern; schließe das andere Fenster und lade neu."],
       [/^HTTP (\d+)$/, "Anfrage fehlgeschlagen (HTTP $1)"],
       [/^GitHub answered (\d+)$/, "GitHub hat mit Status $1 geantwortet"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "Grok CLI ($1) wurde nicht im PATH gefunden."],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "Grok CLI ($1) konnte nicht ausgeführt werden."],
       [/^Keep the name under (\d+) characters$/, "Der Name darf höchstens $1 Zeichen lang sein"],
       [/^Give the full path of the folder, not (.+)$/, "Gib bitte den vollständigen Pfad des Ordners an, nicht $1"],
       [/^The avatar library holds at most (\d+) photos\.$/, "Die Mediathek kann höchstens $1 Fotos speichern."],
@@ -36315,9 +36375,17 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     secretEncrypt: (passphrase) => after(call2("secret-encrypt", { passphrase })),
     secretDecrypt: (passphrase) => after(call2("secret-decrypt", { passphrase })),
     secretRefreshExternal: (providerId, resolve2 = false) => after(call2("secret-refresh-external", { ...providerId ? { providerId } : {}, ...resolve2 ? { resolve: true } : {} })),
-    connectorConnect: (id, payload = {}) => after(call2("connector-connect", { id, ...payload })),
+    connectorConnect: (id, payload = {}) => call2("connector-connect", { id, ...payload }).then((value) => after(Promise.resolve(value)), async (error) => {
+      await after(Promise.resolve()).catch(() => {
+      });
+      throw error;
+    }),
     connectorDisconnect: (id) => after(call2("connector-disconnect", { id })),
-    connectorRetry: (id) => after(call2("connector-retry", { id })),
+    connectorRetry: (id) => call2("connector-retry", { id }).then((value) => after(Promise.resolve(value)), async (error) => {
+      await after(Promise.resolve()).catch(() => {
+      });
+      throw error;
+    }),
     connectorSignInCode: (id, input) => after(call2("connector-sign-in-code", { id, input })),
     connectorCancel: (id) => after(call2("connector-cancel", { id })),
     connectorClient: (id, clientId, clientSecret) => after(call2("connector-client", { id, clientId, clientSecret })),
@@ -55852,9 +55920,8 @@ function BotConnectors({ bot, roster, actions, run: run2, Card: Card2, disabled 
       }
     });
   };
-  const nativeTeam = /* @__PURE__ */ new Set(["x"]);
-  const bridged = list.filter((c) => nativeTeam.has(c.id));
-  const mcpOnly = list.filter((c) => !nativeTeam.has(c.id));
+  const bridged = list.filter((c) => c.bridged === true || c.id === "x");
+  const mcpOnly = list.filter((c) => c.bridged !== true && c.id !== "x");
   const localNote = local && mcpOnly.length > 0 ? t("MCP connectors do not reach local agents. Local agents use their own integrations.") : null;
   const note = localNote ? Card2 ? (0, import_react44.createElement)("div", { key: "local-note", className: "bt-set-row" }, (0, import_react44.createElement)("span", { className: "bt-set-hint" }, localNote)) : (0, import_react44.createElement)("div", { key: "local-note", className: "bt-note" }, localNote) : null;
   const content = local ? [
@@ -56576,7 +56643,7 @@ function statusText2(connector) {
   if (connector.state === "connecting") return connector.pending ? t("Waiting for sign-in…") : t("Connecting…");
   if (connector.state === "needs-sign-in") return t("Sign in again");
   if (connector.state === "needs-client") return t("This service needs an app client ID");
-  if (connector.state === "error") return t("Could not connect: {error}", { error: connector.error ?? "" });
+  if (connector.state === "error") return t("Could not connect: {error}", { error: hostText(connector.error ?? "") });
   if (connector.state === "ready") {
     const who = connector.account ? t("Connected as {account}", { account: connector.account }) : t("Connected");
     return connector.tools > 0 ? `${who} · ${t("{count} tools", { count: connector.tools })}` : who;
@@ -56729,7 +56796,7 @@ var openSignIn = (win, id, view) => {
   }
   win.close();
 };
-function CliPanel({ connector, actions, run: run2, readOnly }) {
+function CliPanel({ connector, actions, run: run2, readOnly, busy = false }) {
   const cli = connector.cli ?? {};
   const [model, setModel] = (0, import_react47.useState)(cli.model ?? "");
   const [command, setCommand] = (0, import_react47.useState)(cli.command ?? "");
@@ -56790,15 +56857,22 @@ function CliPanel({ connector, actions, run: run2, readOnly }) {
       (0, import_react47.createElement)("button", {
         type: "button",
         className: "bt-soft bt-soft-sm",
+        disabled: busy || readOnly,
         onClick: () => void run2(actions.connectorSet(connector.id, { model: model.trim(), command: command.trim() }))
       }, t("Save"))
     ) : null
   );
 }
-function ConnectorRow({ connector, actions, readOnly = false }) {
+function ConnectorRow({ connector, actions, readOnly = false, initialError = null }) {
   const [form, setForm] = (0, import_react47.useState)(null);
   const [busy, setBusy] = (0, import_react47.useState)(false);
-  const [error, setError] = (0, import_react47.useState)(null);
+  const [error, setError] = (0, import_react47.useState)(initialError);
+  (0, import_react47.useEffect)(() => {
+    if (initialError) setError(initialError);
+  }, [initialError]);
+  (0, import_react47.useEffect)(() => {
+    if (connector.state === "ready") setError(null);
+  }, [connector.state]);
   const run2 = (task, after, failed) => {
     setBusy(true);
     setError(null);
@@ -56872,7 +56946,7 @@ function ConnectorRow({ connector, actions, readOnly = false }) {
     (0, import_react47.createElement)(SignInPanel, { connector, actions, run: run2, onUseToken: () => {
       if (!readOnly) setForm("token");
     } }),
-    connector.auth?.kind === "cli" ? (0, import_react47.createElement)(CliPanel, { connector, actions, run: run2, readOnly }) : null,
+    connector.auth?.kind === "cli" ? (0, import_react47.createElement)(CliPanel, { connector, actions, run: run2, readOnly, busy }) : null,
     !readOnly && connector.state === "needs-client" && !pending?.kind ? (0, import_react47.createElement)(ClientPanel, { connector, actions, run: run2 }) : null,
     !readOnly && form === "token" ? (0, import_react47.createElement)(TokenPanel, { connector, actions, run: run2, onDone: () => {
       setForm(null);
@@ -68792,7 +68866,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     setBusy(true);
     setError(null);
     return Promise.resolve(task).then((value) => after?.(value), (failure) => {
-      failed?.();
+      failed?.(failure);
       setError(failure?.message ?? String(failure));
     }).finally(() => setBusy(false));
   };
@@ -68800,7 +68874,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     if (readOnly) return void 0;
     const auth = app.auth ?? {};
     if (app.id === "mail" || auth.kind === "key" || auth.kind === "oauth" && auth.token && !auth.client?.id) return onOpen();
-    if (auth.kind === "cli") return void run2(actions.connectorConnect(app.id, {}), void 0, () => onOpen());
+    if (auth.kind === "cli") return void run2(actions.connectorConnect(app.id, {}), void 0, (failure) => onOpen(failure?.message ?? String(failure)));
     if (auth.kind === "oauth") {
       onSignIn();
       const win = reserveWindow();
@@ -68811,7 +68885,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   const ready = app.state === "ready";
   const off = app.state === "off";
   const status = error ? hostText(error) : tileStatus(app);
-  const label = busy ? t("Connecting…") : ready ? t("Connected") : off ? t("Connect") : app.state === "error" ? t("Try again") : app.state === "needs-sign-in" ? t("Sign in again") : t("Open");
+  const label = busy ? t("Connecting…") : ready ? t("Connected") : off ? t("Connect") : app.state === "error" ? t("Try again") : app.state === "needs-sign-in" ? app.auth?.kind === "cli" ? t("Try again") : t("Sign in again") : t("Open");
   const press = () => {
     if (readOnly && (off || app.state === "error")) return void 0;
     if (off) return connect();
@@ -68826,7 +68900,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     { ref: tile, className: "bt-app", "data-state": app.state, "data-fresh": fresh ? "" : void 0, "data-error": error ? "" : void 0, "data-signing": signIn ? "" : void 0 },
     (0, import_react69.createElement)(
       "button",
-      { type: "button", className: "bt-app-main", onClick: onOpen },
+      { type: "button", className: "bt-app-main", onClick: () => onOpen() },
       (0, import_react69.createElement)(AppIcon, { app }),
       (0, import_react69.createElement)(
         "span",
@@ -68851,7 +68925,7 @@ function Grid({ apps, actions, open, place = null, signInPlaces, readOnly = fals
     app,
     actions,
     readOnly,
-    onOpen: () => open(app.id),
+    onOpen: (initialError = null) => open(app.id, initialError),
     showsSignIn: place === null || place === (signInPlaces.current[app.id] ?? homePlace(app)),
     onSignIn: () => {
       signInPlaces.current[app.id] = place;
@@ -68921,7 +68995,7 @@ function ConnectorsPage({ roster, actions }) {
   const connected = apps.filter((app) => app.state !== "off" || app.pending);
   const marks2 = [...accounts.map((account) => ({ id: `mail-${account.provider}`, name: account.address })), ...connected.filter((app) => app.id !== "mail")];
   const count = accounts.length + connected.filter((app) => app.id !== "mail").length;
-  const open = (id) => setView({ app: id });
+  const open = (id, initialError = null) => setView({ app: id, ...typeof initialError === "string" && initialError !== "" ? { initialError } : {} });
   const back = () => setView(null);
   const banner = error ? (0, import_react69.createElement)("div", { className: "bt-connector-error bt-connector-banner", role: "alert" }, hostText(error)) : null;
   if (view?.app === "mail") {
@@ -68944,7 +69018,7 @@ function ConnectorsPage({ roster, actions }) {
     return (0, import_react69.createElement)(
       Subview,
       { title: shown.name, onBack: back },
-      (0, import_react69.createElement)("div", { className: "bt-set-card bt-connectors-card bt-app-detail" }, (0, import_react69.createElement)(ConnectorRow, { connector: shown, actions, readOnly })),
+      (0, import_react69.createElement)("div", { className: "bt-set-card bt-connectors-card bt-app-detail" }, (0, import_react69.createElement)(ConnectorRow, { connector: shown, actions, readOnly, initialError: view.initialError ?? null })),
       shown.about ? (0, import_react69.createElement)("p", { className: "bt-app-about" }, t(shown.about)) : null
     );
   }

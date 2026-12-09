@@ -52,7 +52,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   const fresh = useJustConnected(app.state)
   const run = (task, after, failed) => {
     setBusy(true); setError(null)
-    return Promise.resolve(task).then(value => after?.(value), (failure) => { failed?.(); setError(failure?.message ?? String(failure)) }).finally(() => setBusy(false))
+    return Promise.resolve(task).then(value => after?.(value), (failure) => { failed?.(failure); setError(failure?.message ?? String(failure)) }).finally(() => setBusy(false))
   }
   // Connects in place when no form is needed; a browser sign-in gets its window
   // inside the click so it is not blocked.
@@ -60,7 +60,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     if (readOnly) return undefined
     const auth = app.auth ?? {}
     if (app.id === 'mail' || auth.kind === 'key' || (auth.kind === 'oauth' && auth.token && !auth.client?.id)) return onOpen()
-    if (auth.kind === 'cli') return void run(actions.connectorConnect(app.id, {}), undefined, () => onOpen())
+    if (auth.kind === 'cli') return void run(actions.connectorConnect(app.id, {}), undefined, (failure) => onOpen(failure?.message ?? String(failure)))
     if (auth.kind === 'oauth') {
       onSignIn()
       const win = reserveWindow()
@@ -71,7 +71,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   const ready = app.state === 'ready'
   const off = app.state === 'off'
   const status = error ? hostText(error) : tileStatus(app)
-  const label = busy ? t('Connecting…') : ready ? t('Connected') : off ? t('Connect') : app.state === 'error' ? t('Try again') : app.state === 'needs-sign-in' ? t('Sign in again') : t('Open')
+  const label = busy ? t('Connecting…') : ready ? t('Connected') : off ? t('Connect') : app.state === 'error' ? t('Try again') : app.state === 'needs-sign-in' ? (app.auth?.kind === 'cli' ? t('Try again') : t('Sign in again')) : t('Open')
   const press = () => {
     if (readOnly && (off || app.state === 'error')) return undefined
     if (off) return connect()
@@ -82,7 +82,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   const tile = useRef(null)
   useMorph(tile, signIn ?? '')
   return h('div', { ref: tile, className: 'bt-app', 'data-state': app.state, 'data-fresh': fresh ? '' : undefined, 'data-error': error ? '' : undefined, 'data-signing': signIn ? '' : undefined },
-    h('button', { type: 'button', className: 'bt-app-main', onClick: onOpen },
+    h('button', { type: 'button', className: 'bt-app-main', onClick: () => onOpen() },
       h(AppIcon, { app }),
       h('span', { className: 'bt-app-text' },
         h('span', { className: 'bt-app-name' }, app.name, app.custom ? h('span', { className: 'bt-tag' }, t('Added')) : null),
@@ -98,7 +98,7 @@ function Grid({ apps, actions, open, place = null, signInPlaces, readOnly = fals
   const homePlace = app => (FEATURED.includes(app.id) ? 'featured' : app.category)
   return h('div', { className: 'bt-app-grid' }, apps.map(app => h(AppTile, {
     key: app.id, app, actions, readOnly,
-    onOpen: () => open(app.id),
+    onOpen: (initialError = null) => open(app.id, initialError),
     showsSignIn: place === null || place === (signInPlaces.current[app.id] ?? homePlace(app)),
     onSignIn: () => { signInPlaces.current[app.id] = place },
   })))
@@ -148,7 +148,7 @@ export function ConnectorsPage({ roster, actions }) {
   const connected = apps.filter(app => app.state !== 'off' || app.pending)
   const marks = [...accounts.map(account => ({ id: `mail-${account.provider}`, name: account.address })), ...connected.filter(app => app.id !== 'mail')]
   const count = accounts.length + connected.filter(app => app.id !== 'mail').length
-  const open = id => setView({ app: id })
+  const open = (id, initialError = null) => setView({ app: id, ...(typeof initialError === 'string' && initialError !== '' ? { initialError } : {}) })
   const back = () => setView(null)
   const banner = error ? h('div', { className: 'bt-connector-error bt-connector-banner', role: 'alert' }, hostText(error)) : null
 
@@ -163,7 +163,7 @@ export function ConnectorsPage({ roster, actions }) {
   const shown = view?.app ? apps.find(app => app.id === view.app) : null
   if (shown) {
     return h(Subview, { title: shown.name, onBack: back },
-      h('div', { className: 'bt-set-card bt-connectors-card bt-app-detail' }, h(ConnectorRow, { connector: shown, actions, readOnly })),
+      h('div', { className: 'bt-set-card bt-connectors-card bt-app-detail' }, h(ConnectorRow, { connector: shown, actions, readOnly, initialError: view.initialError ?? null })),
       shown.about ? h('p', { className: 'bt-app-about' }, t(shown.about)) : null)
   }
   if (view === 'connected') {

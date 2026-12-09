@@ -1,7 +1,6 @@
 // Built-in X connector backed by headless Grok Build CLI (`grok -p`).
 // Exposes read-only Bot team tools (x_search_posts, x_get_user, x_get_thread)
-// only while connected and ready, with per-Bot offFor gating via `x_` prefix
-// and bounded concurrency.
+// only while connected and ready, with per-Bot offFor gating and bounded concurrency.
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { output } from '../../tools.js'
 import {
@@ -12,30 +11,43 @@ import {
   buildSearchPostsQuery,
   probeGrokCli,
   runGrokHeadless,
+  validateCommandPath,
+  validateModelName,
 } from './runner.js'
 
 const MAX_CONCURRENT_QUERIES = 3
-const X_TOOLS_COUNT = 3
-const MODEL_RE = /^[A-Za-z0-9._:/-]{1,120}$/
+export const X_TOOL_NAMES = ['x_search_posts', 'x_get_user', 'x_get_thread']
+
+function isObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function stringOrEmpty(value) {
+  return typeof value === 'string' ? value.trim() : ''
+}
 
 function formatPosts(data, meta) {
+  const safe = isObject(data) ? data : {}
   const lines = []
-  if (data.summary) lines.push(data.summary)
-  const posts = Array.isArray(data.posts) ? data.posts : []
+  const summary = stringOrEmpty(safe.summary)
+  if (summary) lines.push(summary)
+  const posts = Array.isArray(safe.posts) ? safe.posts.filter(isObject) : []
   if (posts.length > 0) {
     lines.push('')
     for (const post of posts) {
-      const handle = post.handle ? `@${String(post.handle).replace(/^@+/, '')}` : ''
-      const author = post.author && post.author !== handle ? `${post.author} (${handle})` : (handle || post.author || 'Unknown')
-      const head = [author, post.date].filter(Boolean).join(' · ')
+      const handleRaw = stringOrEmpty(post.handle)
+      const handle = handleRaw ? `@${handleRaw.replace(/^@+/, '')}` : ''
+      const authorRaw = stringOrEmpty(post.author)
+      const author = authorRaw && authorRaw !== handle ? `${authorRaw} (${handle})` : (handle || authorRaw || 'Unknown')
+      const head = [author, stringOrEmpty(post.date)].filter(Boolean).join(' · ')
       const body = String(post.text ?? '').replace(/\s+/g, ' ').trim()
-      const tail = [post.metrics, post.url].filter(Boolean).join(' | ')
+      const tail = [stringOrEmpty(post.metrics), stringOrEmpty(post.url)].filter(Boolean).join(' | ')
       lines.push(`- ${head}: ${body}${tail ? `\n  ${tail}` : ''}`)
     }
-  } else if (!data.summary) {
+  } else if (!summary) {
     lines.push(`No matching public X posts found for "${meta.query || meta.handles.join(', ')}".`)
   }
-  const citations = Array.isArray(data.citations) ? data.citations : []
+  const citations = Array.isArray(safe.citations) ? safe.citations.map(stringOrEmpty).filter(Boolean) : []
   if (citations.length > 0 && posts.length === 0) {
     lines.push('', 'Sources:', ...citations.map(url => `- ${url}`))
   }
@@ -43,54 +55,65 @@ function formatPosts(data, meta) {
 }
 
 function formatUser(data, meta) {
-  const handle = `@${String(data.handle || meta.handle).replace(/^@+/, '')}`
-  const title = data.name ? `${data.name} (${handle})` : handle
+  const safe = isObject(data) ? data : {}
+  const handle = `@${(stringOrEmpty(safe.handle) || meta.handle).replace(/^@+/, '')}`
+  const name = stringOrEmpty(safe.name)
+  const title = name ? `${name} (${handle})` : handle
   const lines = [title]
-  if (data.url) lines.push(`URL: ${data.url}`)
-  if (data.bio) lines.push(`Bio: ${data.bio}`)
+  const url = stringOrEmpty(safe.url)
+  if (url) lines.push(`URL: ${url}`)
+  const bio = stringOrEmpty(safe.bio)
+  if (bio) lines.push(`Bio: ${bio}`)
   const stats = [
-    data.followers ? `Followers: ${data.followers}` : '',
-    data.following ? `Following: ${data.following}` : '',
-    data.verified === true ? 'Verified' : '',
+    stringOrEmpty(safe.followers) ? `Followers: ${stringOrEmpty(safe.followers)}` : '',
+    stringOrEmpty(safe.following) ? `Following: ${stringOrEmpty(safe.following)}` : '',
+    safe.verified === true ? 'Verified' : '',
   ].filter(Boolean)
   if (stats.length > 0) lines.push(stats.join(' · '))
-  if (data.summary) lines.push('', data.summary)
-  const posts = Array.isArray(data.recent_posts) ? data.recent_posts : []
+  const summary = stringOrEmpty(safe.summary)
+  if (summary) lines.push('', summary)
+  const posts = Array.isArray(safe.recent_posts) ? safe.recent_posts.filter(isObject) : []
   if (posts.length > 0) {
     lines.push('', 'Recent posts:')
     for (const post of posts) {
       const body = String(post.text ?? '').replace(/\s+/g, ' ').trim()
-      const metaParts = [post.date, post.url].filter(Boolean).join(' | ')
+      const metaParts = [stringOrEmpty(post.date), stringOrEmpty(post.url)].filter(Boolean).join(' | ')
       lines.push(`- ${body}${metaParts ? `\n  ${metaParts}` : ''}`)
     }
   }
-  const citations = Array.isArray(data.citations) ? data.citations : []
+  const citations = Array.isArray(safe.citations) ? safe.citations.map(stringOrEmpty).filter(Boolean) : []
   if (citations.length > 0 && posts.length === 0) {
-    lines.push('', 'Sources:', ...citations.map(url => `- ${url}`))
+    lines.push('', 'Sources:', ...citations.map(u => `- ${u}`))
   }
   return lines.join('\n').trim()
 }
 
 function formatThread(data, meta) {
+  const safe = isObject(data) ? data : {}
   const lines = []
-  const author = data.author || (data.handle ? `@${String(data.handle).replace(/^@+/, '')}` : '')
+  const handleRaw = stringOrEmpty(safe.handle)
+  const author = stringOrEmpty(safe.author) || (handleRaw ? `@${handleRaw.replace(/^@+/, '')}` : '')
   if (author) lines.push(`Thread by ${author}`)
-  lines.push(`URL: ${data.url || meta.url}`)
-  if (data.summary) lines.push('', data.summary)
-  const posts = Array.isArray(data.posts) ? data.posts : []
+  lines.push(`URL: ${stringOrEmpty(safe.url) || meta.url}`)
+  const summary = stringOrEmpty(safe.summary)
+  if (summary) lines.push('', summary)
+  const posts = Array.isArray(safe.posts) ? safe.posts.filter(isObject) : []
   if (posts.length > 0) {
     lines.push('', 'Posts:')
     posts.forEach((post, index) => {
-      const handle = post.handle ? `@${String(post.handle).replace(/^@+/, '')}` : ''
-      const who = post.author && post.author !== handle ? `${post.author} (${handle})` : (handle || post.author || `#${index + 1}`)
-      const head = [who, post.date].filter(Boolean).join(' · ')
+      const pHandleRaw = stringOrEmpty(post.handle)
+      const handle = pHandleRaw ? `@${pHandleRaw.replace(/^@+/, '')}` : ''
+      const pAuthor = stringOrEmpty(post.author)
+      const who = pAuthor && pAuthor !== handle ? `${pAuthor} (${handle})` : (handle || pAuthor || `#${index + 1}`)
+      const head = [who, stringOrEmpty(post.date)].filter(Boolean).join(' · ')
       const body = String(post.text ?? '').replace(/\s+/g, ' ').trim()
-      lines.push(`${index + 1}. ${head}: ${body}${post.url ? `\n   ${post.url}` : ''}`)
+      const postUrl = stringOrEmpty(post.url)
+      lines.push(`${index + 1}. ${head}: ${body}${postUrl ? `\n   ${postUrl}` : ''}`)
     })
   }
-  const citations = Array.isArray(data.citations) ? data.citations : []
+  const citations = Array.isArray(safe.citations) ? safe.citations.map(stringOrEmpty).filter(Boolean) : []
   if (citations.length > 0 && posts.length === 0) {
-    lines.push('', 'Sources:', ...citations.map(url => `- ${url}`))
+    lines.push('', 'Sources:', ...citations.map(u => `- ${u}`))
   }
   return lines.join('\n').trim()
 }
@@ -108,12 +131,24 @@ export function install(rt, host) {
     : MAX_CONCURRENT_QUERIES
 
   let disposed = false
+  let lifecycleEpoch = 0
+  let probeEpoch = 0
   let disposeController = new AbortController()
   let lastProbe = null
   let probeInFlight = null
+  let revokedAuthMtime = null
   let activeQueries = 0
   const waiters = []
+  const activeRuns = new Set()
   let toolsOn = false
+
+  const track = (promise) => {
+    const p = Promise.resolve(promise)
+    activeRuns.add(p)
+    const done = () => activeRuns.delete(p)
+    p.then(done, done)
+    return p
+  }
 
   const saved = () => state.connectors?.x
   const isEnabled = () => saved()?.enabled === true
@@ -127,6 +162,9 @@ export function install(rt, host) {
   }
 
   async function acquireSlot(signal) {
+    if (signal?.aborted) {
+      throw Object.assign(new Error('X query was canceled.'), { code: 'x/aborted' })
+    }
     if (activeQueries < maxConcurrent) {
       activeQueries += 1
       return
@@ -156,16 +194,38 @@ export function install(rt, host) {
     if (next) next.resolve()
   }
 
+  function applyRevokedAuthGuard(probe) {
+    if (!probe?.installed) return probe
+    if (probe.signedIn && revokedAuthMtime !== null && probe.authMtimeMs !== undefined && probe.authMtimeMs === revokedAuthMtime) {
+      return {
+        ...probe,
+        signedIn: false,
+        error: 'Grok CLI session expired or is not signed in. Run `grok login` and try again.',
+      }
+    }
+    if (probe.signedIn && (revokedAuthMtime === null || probe.authMtimeMs !== revokedAuthMtime)) {
+      revokedAuthMtime = null
+    }
+    return probe
+  }
+
   async function refreshProbe({ force = false } = {}) {
     if (disposed) return lastProbe
     if (!force && probeInFlight) return probeInFlight
+    const myLifecycle = lifecycleEpoch
+    const myProbe = ++probeEpoch
+    const myCommand = commandOf()
+    const signal = disposeController.signal
     const task = (async () => {
-      const next = await probeFn({
-        command: commandOf(),
-        signal: disposeController.signal,
-      })
-      if (!disposed) {
-        lastProbe = { ...next, checkedAt: Date.now() }
+      let next
+      try {
+        next = await track(probeFn({ command: myCommand, signal }))
+      } catch (error) {
+        if (error?.code === 'x/aborted' || signal.aborted || disposed) return lastProbe
+        throw error
+      }
+      if (!disposed && !signal.aborted && myLifecycle === lifecycleEpoch && myProbe === probeEpoch) {
+        lastProbe = { ...applyRevokedAuthGuard(next), command: myCommand, checkedAt: Date.now() }
         syncTools()
       }
       return lastProbe
@@ -201,29 +261,44 @@ export function install(rt, host) {
     const self = rt.selfOf(exec.agent?.id)
     const bot = rt.botOf(self)
     if (!bot) return 'Only Bots on the team can use X connector tools.'
+    if (disposed || !isEnabled()) return 'The X connector is not connected. Ask the user to connect X in Settings → Connectors.'
+    if (host.offFor('x').includes(bot.id)) return 'X is turned off for you. The user can turn it on in your Bot details.'
+
+    const combined = exec.signal
+      ? AbortSignal.any([disposeController.signal, exec.signal])
+      : disposeController.signal
+    const currentCommand = commandOf()
+    const probe = (lastProbe?.installed && lastProbe?.signedIn && lastProbe.command === currentCommand)
+      ? lastProbe
+      : await refreshProbe({ force: true })
+    if (disposed || combined.aborted) {
+      throw Object.assign(new Error('X query was canceled.'), { code: 'x/aborted' })
+    }
     if (!isEnabled()) return 'The X connector is not connected. Ask the user to connect X in Settings → Connectors.'
     if (host.offFor('x').includes(bot.id)) return 'X is turned off for you. The user can turn it on in your Bot details.'
-    const probe = lastProbe?.installed && lastProbe?.signedIn ? lastProbe : await refreshProbe({ force: true })
     if (!probe?.installed) return 'Grok CLI is not installed on this computer. Ask the user to install it from grok.com/product/build.'
     if (!probe.signedIn) return 'Grok CLI is not signed in. Ask the user to run `grok login` and retry X in Settings → Connectors.'
 
     const built = buildQuery()
-    const combined = exec.signal
-      ? AbortSignal.any([disposeController.signal, exec.signal])
-      : disposeController.signal
     await acquireSlot(combined)
     try {
-      const result = await runFn({
+      if (disposed || combined.aborted) {
+        throw Object.assign(new Error('X query was canceled.'), { code: 'x/aborted' })
+      }
+      if (!isEnabled()) return 'The X connector is not connected. Ask the user to connect X in Settings → Connectors.'
+      if (host.offFor('x').includes(bot.id)) return 'X is turned off for you. The user can turn it on in your Bot details.'
+      const result = await track(runFn({
         executable: probe.executable,
         prompt: built.prompt,
         schema: built.schema,
         model: modelOf(),
         timeoutMs,
         signal: combined,
-      })
+      }))
       return formatter(result.data, built.meta)
     } catch (error) {
-      if (error?.code === 'x/needs-sign-in') {
+      if (error?.code === 'x/needs-sign-in' && !disposed && isEnabled() && lastProbe === probe) {
+        if (probe.authMtimeMs !== undefined) revokedAuthMtime = probe.authMtimeMs
         lastProbe = { ...probe, signedIn: false, error: error.message, checkedAt: Date.now() }
         syncTools()
       }
@@ -244,7 +319,7 @@ export function install(rt, host) {
         from_date: { type: 'string', description: 'Start date (inclusive), YYYY-MM-DD' },
         to_date: { type: 'string', description: 'End date (inclusive), YYYY-MM-DD' },
         limit: { type: 'number', description: 'Max posts to return (1-30, default 10)' },
-        sort: { type: 'string', description: 'Sort order: "latest" (default) or "top"' },
+        sort: { type: 'string', enum: ['latest', 'top'], description: 'Sort order: "latest" (default) or "top"' },
       },
       output,
       async execute(args, exec) {
@@ -306,7 +381,7 @@ export function install(rt, host) {
   ]
 
   function syncTools() {
-    const want = isReady()
+    const want = !disposed && isReady()
     if (want === toolsOn) return
     toolsOn = want
     for (const tool of tools) {
@@ -326,11 +401,12 @@ export function install(rt, host) {
       category: entry.category,
       about: entry.about,
       auth: entry.auth,
+      bridged: true,
       state: s,
       ...(error !== undefined ? { error } : {}),
       account: s === 'ready' ? (cli.version ? `Grok CLI ${cli.version}` : 'Grok CLI') : null,
       offFor: saved()?.offFor ?? [],
-      tools: s === 'ready' ? X_TOOLS_COUNT : 0,
+      tools: s === 'ready' ? X_TOOL_NAMES.length : 0,
       cli: {
         ...cli,
         installUrl: GROK_INSTALL_URL,
@@ -353,14 +429,10 @@ export function install(rt, host) {
   function validateSettings(body) {
     const patch = {}
     if (body.model !== undefined) {
-      const m = String(body.model ?? '').trim()
-      if (m !== '' && !MODEL_RE.test(m)) throw new Error('Invalid Grok model name.')
-      patch.model = m === '' ? undefined : m
+      patch.model = validateModelName(body.model)
     }
     if (body.command !== undefined) {
-      const c = String(body.command ?? '').trim()
-      if (c.length > 300 || /[\r\n\0]/.test(c)) throw new Error('Invalid Grok CLI path.')
-      patch.command = c === '' ? undefined : c
+      patch.command = validateCommandPath(body.command)
     }
     if (Array.isArray(body.offFor)) {
       patch.offFor = [...new Set(body.offFor.filter(id => rt.botOf(id) !== undefined))]
@@ -371,60 +443,121 @@ export function install(rt, host) {
   async function connect(body = {}) {
     if (rt.readOnly() !== undefined) throw new Error(rt.readOnly())
     const settings = validateSettings(body)
-    const nextCommand = Object.hasOwn(settings, 'command') ? settings.command : commandOf()
-    const probe = await probeFn({ command: nextCommand, signal: disposeController.signal })
-    if (!disposed) lastProbe = { ...probe, checkedAt: Date.now() }
+    const prevCommand = commandOf()
+    const wasEnabled = isEnabled()
+    const nextCommand = Object.hasOwn(settings, 'command') ? settings.command : prevCommand
+    const myLifecycle = lifecycleEpoch
+    const signal = disposeController.signal
+    const rawProbe = await track(probeFn({ command: nextCommand, signal }))
+    if (disposed || signal.aborted || myLifecycle !== lifecycleEpoch) {
+      throw Object.assign(new Error('X connector connect was canceled.'), { code: 'x/aborted' })
+    }
+    const probe = applyRevokedAuthGuard(rawProbe)
+    const shouldWriteProbeOnFailure = !wasEnabled || nextCommand === prevCommand
     if (!probe.installed) {
+      if (shouldWriteProbeOnFailure) {
+        lastProbe = { ...probe, command: nextCommand, checkedAt: Date.now() }
+        syncTools()
+        rt.notifyLive?.()
+      }
       throw new Error(probe.error || 'Grok CLI is not installed. Install it from grok.com/product/build and try again.')
     }
     if (!probe.signedIn) {
+      if (shouldWriteProbeOnFailure) {
+        lastProbe = { ...probe, command: nextCommand, checkedAt: Date.now() }
+        syncTools()
+        rt.notifyLive?.()
+      }
       throw new Error(probe.error || 'Grok CLI is not signed in. Run `grok login` in your terminal, then retry.')
     }
+    revokedAuthMtime = null
     await savePatch({ ...settings, enabled: true, connectedAt: Date.now() })
+    if (disposed || signal.aborted || myLifecycle !== lifecycleEpoch) {
+      return
+    }
+    lastProbe = { ...probe, command: nextCommand, checkedAt: Date.now() }
     syncTools()
-    await host.settleRequests?.('x')
+    if (!disposed && isReady() && rt.readOnly?.() === undefined) {
+      await host.settleRequests?.('x')
+    }
   }
 
   async function disconnect() {
     if (rt.readOnly() !== undefined) throw new Error(rt.readOnly())
+    lifecycleEpoch += 1
+    probeEpoch += 1
+    revokedAuthMtime = null
     disposeController.abort(new Error('X connector disconnected'))
     disposeController = new AbortController()
+    lastProbe = null
+    probeInFlight = null
     if (state.connectors?.x !== undefined) {
-      delete state.connectors.x
+      const kept = {}
+      if (modelOf() !== undefined) kept.model = modelOf()
+      if (commandOf() !== undefined) kept.command = commandOf()
+      if (Object.keys(kept).length > 0) {
+        state.connectors = { ...state.connectors, x: { ...kept, enabled: false } }
+      } else {
+        delete state.connectors.x
+      }
       await rt.save()
     }
     syncTools()
   }
 
   async function retry() {
+    if (disposed) return
     await refreshProbe({ force: true })
-    if (isReady()) await host.settleRequests?.('x')
+    if (!disposed && isReady() && rt.readOnly?.() === undefined) {
+      await host.settleRequests?.('x')
+    }
   }
 
   async function set(body = {}) {
+    if (rt.readOnly() !== undefined) throw new Error(rt.readOnly())
     const patch = validateSettings(body)
     const commandChanged = Object.hasOwn(patch, 'command') && patch.command !== commandOf()
+    if (commandChanged) {
+      lifecycleEpoch += 1
+      probeEpoch += 1
+      revokedAuthMtime = null
+      lastProbe = null
+      probeInFlight = null
+    }
     await savePatch(patch)
-    if (commandChanged && isEnabled()) {
+    if (commandChanged && isEnabled() && !disposed) {
       await refreshProbe({ force: true })
     }
     rt.reapplyToolMasks?.()
   }
 
-  async function sync() {
+  async function sync(force = false) {
+    if (disposed) return
     if (!isEnabled()) {
       syncTools()
       return
     }
-    await refreshProbe({ force: false })
+    if (!force && lastProbe !== null && lastProbe.command === commandOf()) {
+      syncTools()
+      return
+    }
+    await refreshProbe({ force })
+    if (!disposed && isReady() && rt.readOnly?.() === undefined) {
+      await host.settleRequests?.('x')
+    }
   }
 
-  function dispose() {
+  async function dispose() {
     disposed = true
+    lifecycleEpoch += 1
+    probeEpoch += 1
     disposeController.abort(new Error('X connector is closed'))
     if (toolsOn) {
       toolsOn = false
       for (const tool of tools) rt.removeTeamTool?.(tool.name)
+    }
+    if (activeRuns.size > 0) {
+      await Promise.allSettled(activeRuns)
     }
   }
 

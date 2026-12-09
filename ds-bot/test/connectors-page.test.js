@@ -21,19 +21,34 @@ const { outputFiles } = await build({
   bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
   external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
 })
-const slots = []
-let idx = 0
+const slotMap = new Map()
+const slots = { set length(n) { if (n === 0) slotMap.clear() } }
+let curPath = 'root'
+let hookIdx = 0
 let concrete = null
 let props = {}
-const expand = (node) => {
+const expand = (node, path = 'root') => {
   if (node === null || node === undefined || node === false || node === true) return node
-  if (Array.isArray(node)) return node.map(expand)
+  if (Array.isArray(node)) return node.map((child, i) => expand(child, `${path}[${i}]`))
   if (typeof node !== 'object') return node
-  if (typeof node.type === 'function') return expand(node.type(node.props))
-  return { ...node, props: { ...(node.props ?? {}), children: expand(node.props?.children) } }
+  if (typeof node.type === 'function') {
+    const prevPath = curPath
+    const prevIdx = hookIdx
+    const nextPath = `${path}/${node.type.name || 'fn'}${node.props?.key !== undefined ? `:${node.props.key}` : ''}`
+    curPath = nextPath
+    hookIdx = 0
+    try {
+      const rendered = node.type(node.props)
+      return expand(rendered, nextPath)
+    } finally {
+      curPath = prevPath
+      hookIdx = prevIdx
+    }
+  }
+  return { ...node, props: { ...(node.props ?? {}), children: expand(node.props?.children, `${path}/${String(node.type)}`) } }
 }
-let active = () => expand(MailCatalogRow(props))
-const rerender = () => { idx = 0; concrete = active() }
+let active = () => expand({ type: MailCatalogRow, props })
+const rerender = () => { curPath = 'root'; hookIdx = 0; concrete = active() }
 const react = {
   createContext: (initial) => { const ctx = { value: initial }; ctx.Provider = ({ value, children }) => { ctx.value = value; return children }; return ctx },
   useContext: ctx => ctx.value,
@@ -43,15 +58,15 @@ const react = {
   Fragment: 'fragment',
   useEffect() {}, useLayoutEffect() {},
   useState: (init) => {
-    const i = idx++
-    if (!(i in slots)) slots[i] = typeof init === 'function' ? init() : init
-    return [slots[i], (value) => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; rerender() }]
+    const k = `${curPath}#${hookIdx++}`
+    if (!slotMap.has(k)) slotMap.set(k, typeof init === 'function' ? init() : init)
+    return [slotMap.get(k), (value) => { slotMap.set(k, typeof value === 'function' ? value(slotMap.get(k)) : value); rerender() }]
   },
   useMemo: make => make(),
   useRef: (current) => {
-    const i = idx++
-    if (!(i in slots)) slots[i] = { current }
-    return slots[i]
+    const k = `${curPath}#${hookIdx++}`
+    if (!slotMap.has(k)) slotMap.set(k, { current })
+    return slotMap.get(k)
   },
   useId: () => 'id',
 }
@@ -68,10 +83,10 @@ runInNewContext(outputFiles[0].text, {
 })
 const { AddMenu, BotConnectors, ConnectorRow, MailCatalogRow, MailToolCell, ConnectorsPage } = module.exports
 // The mail tests below draw MailCatalogRow; the connector tests name their own component.
-const render = (component = MailCatalogRow) => { active = () => expand(component(props)); rerender() }
-const renderCell = (cellProps) => { slots.length = 0; active = () => expand(MailToolCell(cellProps)); rerender() }
+const render = (component = MailCatalogRow) => { active = () => expand({ type: component, props }); rerender() }
+const renderCell = (cellProps) => { slots.length = 0; active = () => expand({ type: MailToolCell, props: cellProps }); rerender() }
 
-const renderPage = (pageProps) => { active = () => expand(ConnectorsPage(pageProps)); rerender() }
+const renderPage = (pageProps) => { active = () => expand({ type: ConnectorsPage, props: pageProps }); rerender() }
 
 const flatten = (node, out = []) => {
   if (node === null || node === undefined || node === false || node === true) return out
@@ -744,4 +759,52 @@ test('X connector row shows Grok CLI install/sign-in guidance and saves model ov
   click('Save')
   await flush()
   assert.deepEqual(structuredClone(saved), [{ id: 'x', patch: { model: 'grok-4.7', command: '' } }])
+})
+
+test('X connector tile opens detail view with error and Install Grok CLI guidance when Connect fails', async () => {
+  const xApp = {
+    id: 'x',
+    name: 'X',
+    category: 'search',
+    about: 'Search public X posts, profiles, and threads via Grok CLI',
+    auth: { kind: 'cli', cli: 'grok', installUrl: 'https://grok.com/product/build' },
+    bridged: true,
+    state: 'off',
+    offFor: [],
+    tools: 0,
+    cli: { installed: null, version: null, signedIn: null, installUrl: 'https://grok.com/product/build', model: '', command: '' },
+  }
+  const pageProps = {
+    roster: { connectors: { connectors: [xApp], mail: { accounts: [], google: false } } },
+    actions: {
+      connectorConnect: () => {
+        xApp.cli.installed = false
+        return Promise.reject(new Error('Grok CLI (grok) was not found on PATH.'))
+      },
+      connectorRetry: () => Promise.resolve(),
+      connectorDisconnect: () => Promise.resolve(),
+      connectorSet: () => Promise.resolve(),
+    },
+  }
+  slots.length = 0
+  renderPage(pageProps)
+  // Find the X tile specifically (Mailbox is also rendered in Recommended & Work sections).
+  const xTile = collect(n => n.props?.className === 'bt-app' && flatten(n).includes('X'))[0]
+  assert.ok(xTile, 'X app tile rendered')
+  const xConnectBtn = (() => {
+    let found = null
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return
+      if (Array.isArray(node)) { node.forEach(walk); return }
+      if (node.type === 'button' && flatten(node).join('') === 'Connect') found = node
+      walk(node.props?.children)
+    }
+    walk(xTile)
+    return found
+  })()
+  assert.ok(xConnectBtn, 'X tile Connect button')
+  xConnectBtn.props.onClick()
+  await flush()
+  assert.ok(collect(n => n.type === 'button' && flatten(n).join('') === 'Install Grok CLI').length === 1)
+  assert.ok(collect(n => n.props?.role === 'alert' && /not found on PATH/.test(flatten(n).join(''))).length === 1)
 })

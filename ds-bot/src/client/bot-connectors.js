@@ -34,9 +34,8 @@ export function BotConnectors({ bot, roster, actions, run, Card, disabled = fals
       },
     })
   }
-  const nativeTeam = new Set(['x'])
-  const bridged = list.filter(c => nativeTeam.has(c.id))
-  const mcpOnly = list.filter(c => !nativeTeam.has(c.id))
+  const bridged = list.filter(c => c.bridged === true || c.id === 'x')
+  const mcpOnly = list.filter(c => c.bridged !== true && c.id !== 'x')
   const localNote = local && mcpOnly.length > 0
     ? t('MCP connectors do not reach local agents. Local agents use their own integrations.')
     : null

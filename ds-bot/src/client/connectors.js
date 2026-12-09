@@ -36,7 +36,7 @@ function statusText(connector) {
   if (connector.state === 'connecting') return connector.pending ? t('Waiting for sign-in…') : t('Connecting…')
   if (connector.state === 'needs-sign-in') return t('Sign in again')
   if (connector.state === 'needs-client') return t('This service needs an app client ID')
-  if (connector.state === 'error') return t('Could not connect: {error}', { error: connector.error ?? '' })
+  if (connector.state === 'error') return t('Could not connect: {error}', { error: hostText(connector.error ?? '') })
   if (connector.state === 'ready') {
     const who = connector.account ? t('Connected as {account}', { account: connector.account }) : t('Connected')
     return connector.tools > 0 ? `${who} · ${t('{count} tools', { count: connector.tools })}` : who
@@ -158,7 +158,7 @@ export const openSignIn = (win, id, view) => {
   win.close()
 }
 
-function CliPanel({ connector, actions, run, readOnly }) {
+function CliPanel({ connector, actions, run, readOnly, busy = false }) {
   const cli = connector.cli ?? {}
   const [model, setModel] = useState(cli.model ?? '')
   const [command, setCommand] = useState(cli.command ?? '')
@@ -203,14 +203,21 @@ function CliPanel({ connector, actions, run, readOnly }) {
       h('button', {
         type: 'button',
         className: 'bt-soft bt-soft-sm',
+        disabled: busy || readOnly,
         onClick: () => void run(actions.connectorSet(connector.id, { model: model.trim(), command: command.trim() })),
       }, t('Save'))) : null)
 }
 
-export function ConnectorRow({ connector, actions, readOnly = false }) {
+export function ConnectorRow({ connector, actions, readOnly = false, initialError = null }) {
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(null)
+  const [error, setError] = useState(initialError)
+  useEffect(() => {
+    if (initialError) setError(initialError)
+  }, [initialError])
+  useEffect(() => {
+    if (connector.state === 'ready') setError(null)
+  }, [connector.state])
   const run = (task, after, failed) => {
     setBusy(true); setError(null)
     return Promise.resolve(task).then(value => { after?.(value) }, (failure) => { failed?.(); setError(failure?.message ?? String(failure)) }).finally(() => setBusy(false))
@@ -259,7 +266,7 @@ export function ConnectorRow({ connector, actions, readOnly = false }) {
     connector.readOnly !== undefined && on && connector.state === 'ready' ? h('div', { className: 'bt-connector-ro' },
       h(SwitchRow, { label: t('Read-only'), on: connector.readOnly === true, disabled: readOnly, onChange: checked => { if (!readOnly) void run(actions.connectorSet(connector.id, { readOnly: checked })) } })) : null,
     h(SignInPanel, { connector, actions, run, onUseToken: () => { if (!readOnly) setForm('token') } }),
-    connector.auth?.kind === 'cli' ? h(CliPanel, { connector, actions, run, readOnly }) : null,
+    connector.auth?.kind === 'cli' ? h(CliPanel, { connector, actions, run, readOnly, busy }) : null,
     !readOnly && connector.state === 'needs-client' && !pending?.kind ? h(ClientPanel, { connector, actions, run }) : null,
     !readOnly && form === 'token' ? h(TokenPanel, { connector, actions, run, onDone: () => { setForm(null); setError(null) } }) : null,
     error ? h('div', { className: 'bt-connector-error', role: 'alert' }, hostText(error)) : null)
