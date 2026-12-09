@@ -194,25 +194,42 @@ function pageShell(title, bodyHtml) {
       font-size: 12px;
       color: var(--danger);
     }
-    .code-box {
-      margin: 0 0 18px;
-      padding: 14px 16px;
-      border-radius: 10px;
-      background: var(--secondary-bg);
+    .code-input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 9px;
       border: 1px solid var(--border);
+      background: var(--secondary-bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
       text-align: center;
+      text-transform: uppercase;
     }
-    .code-label {
-      font-size: 12px;
-      color: var(--muted);
+    .code-input:focus {
+      outline: 2px solid var(--primary);
+      outline-offset: 1px;
+    }
+    .field-label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
       margin-bottom: 6px;
     }
-    .code-value {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 24px;
-      font-weight: 700;
-      letter-spacing: 0.12em;
-      color: var(--text);
+    .inline-err {
+      margin: 0 0 12px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(220, 38, 38, 0.1);
+      color: var(--danger);
+      font-size: 13px;
+    }
+    .device-meta {
+      margin: 0 0 16px;
+      font-size: 12px;
+      color: var(--muted);
     }
     .status-dot {
       width: 12px;
@@ -306,24 +323,64 @@ export function renderErrorPage({ title = 'Authorization error', message, code }
   return pageShell(title, body)
 }
 
-export function renderDeviceConfirmPage({ providerLabel, deviceLabel, userCode, txId, csrfToken }) {
-  const targetDevice = deviceLabel ? `<strong>${escapeHtml(deviceLabel)}</strong>` : 'your DS Bot device'
+export function renderDeviceConfirmPage({ providerLabel, deviceLabel, txId, csrfToken, errorMessage = '' }) {
+  const deviceNote = deviceLabel
+    ? `<p class="device-meta">Reported device name (unverified): ${escapeHtml(deviceLabel)}</p>`
+    : ''
+  const errHtml = errorMessage
+    ? `<p class="inline-err" role="alert">${escapeHtml(errorMessage)}</p>`
+    : ''
   const body = `
-    <h1>Confirm sign-in</h1>
-    <p class="sub">Sign in to ${targetDevice} with <strong>${escapeHtml(providerLabel)}</strong>. Make sure the code below matches what is shown in DS Bot.</p>
-    <div class="code-box">
-      <div class="code-label">Confirmation code</div>
-      <div class="code-value">${escapeHtml(userCode)}</div>
-    </div>
+    <h1>Sign in to another device</h1>
+    <p class="sub">Enter the confirmation code shown in DS Bot to continue signing in with <strong>${escapeHtml(providerLabel)}</strong>.</p>
+    ${deviceNote}
+    ${errHtml}
     <form method="POST" action="/v1/device/verify" class="stack">
       <input type="hidden" name="tx" value="${escapeHtml(txId)}">
       <input type="hidden" name="csrf_token" value="${escapeHtml(csrfToken)}">
+      <div>
+        <label class="field-label" for="user_code">Confirmation code</label>
+        <input id="user_code" class="code-input" type="text" name="user_code" placeholder="XXXX-XXXX" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="32" autofocus>
+      </div>
       <button class="btn btn-primary" type="submit" name="decision" value="continue">Continue with ${escapeHtml(providerLabel)}</button>
       <button class="btn btn-secondary" type="submit" name="decision" value="deny">Cancel</button>
     </form>
-    <p class="footer-note">If you did not start this sign-in in DS Bot, click Cancel.</p>
+    <p class="footer-note">Only enter a code shown on your own DS Bot screen. Never approve a sign-in requested by someone else.</p>
   `
   return pageShell('Confirm sign-in', body)
+}
+
+export function renderDeviceRedirectPage({ providerLabel, authorizeUrl }) {
+  const safeUrl = escapeHtml(authorizeUrl)
+  const title = `Continue to ${providerLabel}`
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="0;url=${safeUrl}">
+  <title>${escapeHtml(title)} — DS Bot Account</title>
+  <style>
+    :root { color-scheme: light dark; --bg: #f6f7f9; --card: #ffffff; --border: #e2e6ec; --text: #111827; --muted: #6b7280; --primary: #2563eb; }
+    @media (prefers-color-scheme: dark) { :root { --bg: #0f1117; --card: #171a23; --border: #2a2f3d; --text: #f3f4f6; --muted: #9ca3af; --primary: #3b82f6; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    .card { width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 28px 24px; }
+    .brand { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 8px; }
+    h1 { margin: 0 0 8px; font-size: 20px; font-weight: 650; }
+    .sub { margin: 0 0 20px; font-size: 14px; color: var(--muted); }
+    .btn { display: inline-flex; align-items: center; justify-content: center; width: 100%; padding: 10px 14px; border-radius: 9px; background: var(--primary); color: #fff; font-size: 14px; font-weight: 600; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <p class="brand">DS Bot Account</p>
+    <h1>Redirecting to ${escapeHtml(providerLabel)}…</h1>
+    <p class="sub">If your browser does not redirect automatically, click below to continue.</p>
+    <a class="btn" href="${safeUrl}">Continue to ${escapeHtml(providerLabel)}</a>
+  </main>
+</body>
+</html>`
 }
 
 export function renderDeviceStatusPage({ ok, title, message }) {

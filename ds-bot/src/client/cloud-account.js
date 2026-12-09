@@ -17,7 +17,7 @@ const FALLBACK_PROVIDERS = [
 function isRemoteBrowser() {
   if (typeof window === 'undefined' || !window.location) return false
   const { protocol, hostname } = window.location
-  if (protocol === 'file:' || !hostname) return false
+  if ((protocol !== 'http:' && protocol !== 'https:') || !hostname) return false
   const lower = hostname.toLowerCase()
   return lower !== '127.0.0.1' && lower !== 'localhost' && lower !== '[::1]' && lower !== '::1'
 }
@@ -59,9 +59,11 @@ export function CloudAccountPage({ roster, actions, Section, Row }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
+  const [copiedCode, setCopiedCode] = useState(false)
   const [showManual, setShowManual] = useState(() => Boolean(initial?.pending?.manualCallback))
   const [callbackUrl, setCallbackUrl] = useState('')
   const copyTimer = useRef(null)
+  const copyCodeTimer = useRef(null)
   const live = useRef(false)
 
   useEffect(() => {
@@ -82,6 +84,7 @@ export function CloudAccountPage({ roster, actions, Section, Row }) {
       return () => {
         live.current = false
         clearTimeout(copyTimer.current)
+        clearTimeout(copyCodeTimer.current)
       }
     }
     void actions.cloudAuthStatus().then((next) => {
@@ -94,19 +97,24 @@ export function CloudAccountPage({ roster, actions, Section, Row }) {
     return () => {
       live.current = false
       clearTimeout(copyTimer.current)
+      clearTimeout(copyCodeTimer.current)
     }
   }, [actions])
 
+  const signedIn = Boolean(status?.signedIn && status?.user)
   const pending = status?.pending ?? null
   const pendingKey = pending ? `${pending.startedAt ?? ''}:${pending.authorizeUrl ?? ''}` : ''
   const pendingManual = Boolean(pending?.manualCallback)
+
   useEffect(() => {
     setCallbackUrl('')
     setShowManual(pendingManual)
-  }, [pendingKey, pendingManual])
+    setCopiedCode(false)
+    setError('')
+  }, [pendingKey, pendingManual, signedIn])
 
   useEffect(() => {
-    if (!pending) return undefined
+    if (!pendingKey) return undefined
     let cancelled = false
     const timer = setInterval(() => {
       void actions.cloudAuthStatus?.().then((next) => {
@@ -114,7 +122,7 @@ export function CloudAccountPage({ roster, actions, Section, Row }) {
       }, () => {})
     }, 1500)
     return () => { cancelled = true; clearInterval(timer) }
-  }, [pending, actions])
+  }, [pendingKey, actions])
 
   const start = async (providerId) => {
     if (readOnly || busy) return
@@ -183,13 +191,24 @@ export function CloudAccountPage({ roster, actions, Section, Row }) {
     const task = navigator.clipboard?.writeText(url)
     if (!task) { setError(t('Clipboard is not available')); return }
     void task.then(() => {
+      if (!live.current) return
       setCopied(true)
       clearTimeout(copyTimer.current)
-      copyTimer.current = setTimeout(() => setCopied(false), 2000)
-    }, () => { setError(t('Clipboard is not available')) })
+      copyTimer.current = setTimeout(() => { if (live.current) setCopied(false) }, 2000)
+    }, () => { if (live.current) setError(t('Clipboard is not available')) })
   }
 
-  const signedIn = Boolean(status?.signedIn && status?.user)
+  const copyCode = (code) => {
+    const task = navigator.clipboard?.writeText(code)
+    if (!task) { setError(t('Clipboard is not available')); return }
+    void task.then(() => {
+      if (!live.current) return
+      setCopiedCode(true)
+      clearTimeout(copyCodeTimer.current)
+      copyCodeTimer.current = setTimeout(() => { if (live.current) setCopiedCode(false) }, 2000)
+    }, () => { if (live.current) setError(t('Clipboard is not available')) })
+  }
+
   const user = status?.user ?? null
   const hasServerProviders = Array.isArray(status?.providers) && status?.providersReachable !== false
   const loadingProviders = !statusReady && !hasServerProviders
@@ -228,8 +247,13 @@ export function CloudAccountPage({ roster, actions, Section, Row }) {
               label: t('Signing in with {provider}', { provider: providerLabel(pending.provider) }),
               hint: isDevicePending && pending.userCode
                 ? h('span', { className: 'bt-cloud-code-hint' },
-                  t('Confirm code in your browser'),
-                  h('code', { className: 'bt-cloud-code' }, pending.userCode))
+                  t('Enter this code in your browser'),
+                  h('code', { className: 'bt-cloud-code' }, pending.userCode),
+                  h('button', {
+                    type: 'button',
+                    className: 'bt-connector-link',
+                    onClick: () => copyCode(pending.userCode),
+                  }, copiedCode ? t('Copied') : t('Copy')))
                 : t('Complete sign-in in your browser'),
             },
             h('div', { className: 'bt-cloud-actions' },

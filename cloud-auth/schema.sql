@@ -153,7 +153,7 @@ CREATE TABLE IF NOT EXISTS device_auth_sessions (
   code_challenge_method TEXT NOT NULL,
   device_label TEXT,
   csrf_token TEXT NOT NULL,
-  tx_nonce_hash TEXT,
+  verify_attempts INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'pending',
   user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
   expires_at INTEGER NOT NULL,

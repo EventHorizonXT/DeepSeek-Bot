@@ -1,7 +1,9 @@
 // Remote / NAS / Docker device authorization flow for DS Bot Cloud Auth.
 // Keeps the OAuth callback on the auth server itself instead of redirecting to 127.0.0.1,
-// while protecting against remote phishing (explicit confirmation code + device label)
-// and Login CSRF (HttpOnly tx cookie + per-session CSRF token + PKCE S256).
+// while protecting against remote phishing (user must enter the code shown in DS Bot,
+// bounded attempts, unverified device label framing), form CSRF (browser-cookie-bound
+// CSRF token + fail-closed same-origin POST), and Login CSRF (per-attempt nonce stored
+// in auth_requests + HttpOnly SameSite=Lax tx cookie).
 
 import {
   constantTimeEqual,
@@ -16,6 +18,7 @@ import {
 import {
   htmlResponse,
   renderDeviceConfirmPage,
+  renderDeviceRedirectPage,
   renderDeviceStatusPage,
   renderErrorPage,
 } from './oauth-pages.js'
@@ -28,19 +31,15 @@ const MAX_BODY_BYTES = 16 * 1024
 const DEVICE_SESSION_TTL_MS = 10 * 60_000
 const DEVICE_SESSION_TTL_SEC = 10 * 60
 const AUTH_REQUEST_TTL_MS = 10 * 60_000
-const DEVICE_POLL_INTERVAL_SEC = 2
-const DEVICE_TX_COOKIE_MAX_AGE_SEC = 10 * 60
+const DEVICE_POLL_INTERVAL_SEC = 3
+const DEVICE_COOKIE_MAX_AGE_SEC = 10 * 60
+const MAX_VERIFY_ATTEMPTS = 5
 const MAX_TX_NONCES = 4
-const TX_NONCE_RE = /^[A-Za-z0-9_-]{24,64}$/
+const TOKEN_RE = /^[A-Za-z0-9_-]{24,64}$/
 const PKCE_CHALLENGE_RE = /^[A-Za-z0-9_-]{43,128}$/
 const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/g
 const USER_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 const USER_CODE_REJECT_MIN = Math.floor(256 / USER_CODE_ALPHABET.length) * USER_CODE_ALPHABET.length
-
-const BASE_SECURITY_HEADERS = {
-  'x-content-type-options': 'nosniff',
-  'referrer-policy': 'no-referrer',
-}
 
 function isSecureIssuer(issuer) {
   return typeof issuer === 'string' && issuer.startsWith('https://')
@@ -48,6 +47,10 @@ function isSecureIssuer(issuer) {
 
 export function deviceTxCookieName(issuer) {
   return isSecureIssuer(issuer) ? '__Host-dsb_device_tx' : 'dsb_device_tx'
+}
+
+export function deviceCsrfCookieName(issuer) {
+  return isSecureIssuer(issuer) ? '__Host-dsb_device_csrf' : 'dsb_device_csrf'
 }
 
 export function isMissingDeviceTableError(err) {
@@ -68,6 +71,11 @@ function generateUserCode() {
   return `${chars.slice(0, 4).join('')}-${chars.slice(4).join('')}`
 }
 
+function normalizeUserCode(raw) {
+  if (typeof raw !== 'string') return ''
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '')
+}
+
 function sanitizeDeviceLabel(raw) {
   if (typeof raw !== 'string') return null
   const clean = raw.replace(CONTROL_CHAR_RE, '').trim().slice(0, 80)
@@ -78,7 +86,7 @@ function parseDeviceTxNonces(request, issuer) {
   const cookies = parseCookies(request)
   const raw = cookies[deviceTxCookieName(issuer)] ?? ''
   if (!raw) return []
-  return raw.split('.').filter(item => TX_NONCE_RE.test(item)).slice(-MAX_TX_NONCES)
+  return raw.split('.').filter(item => TOKEN_RE.test(item)).slice(-MAX_TX_NONCES)
 }
 
 function buildDeviceTxCookie(issuer, nonces) {
@@ -87,31 +95,41 @@ function buildDeviceTxCookie(issuer, nonces) {
     return buildCookie(deviceTxCookieName(issuer), '', { maxAge: 0, secure })
   }
   return buildCookie(deviceTxCookieName(issuer), nonces.slice(-MAX_TX_NONCES).join('.'), {
-    maxAge: DEVICE_TX_COOKIE_MAX_AGE_SEC,
+    maxAge: DEVICE_COOKIE_MAX_AGE_SEC,
     secure,
   })
 }
 
+function parseDeviceCsrfSecret(request, issuer) {
+  const cookies = parseCookies(request)
+  const raw = cookies[deviceCsrfCookieName(issuer)] ?? ''
+  return TOKEN_RE.test(raw) ? raw : null
+}
+
+function buildDeviceCsrfCookie(issuer, secret) {
+  return buildCookie(deviceCsrfCookieName(issuer), secret, {
+    maxAge: DEVICE_COOKIE_MAX_AGE_SEC,
+    secure: isSecureIssuer(issuer),
+  })
+}
+
+async function computeBoundCsrfToken(browserSecret, sessionId, sessionCsrfToken) {
+  return sha256Hex(`${browserSecret}:${sessionId}:${sessionCsrfToken}`)
+}
+
+// Fail closed: require an explicit same-origin proof on form POSTs so stripped headers
+// cannot bypass CSRF checks.
 function isSameOriginPost(request, issuer) {
   const expectedOrigin = new URL(issuer).origin
   const origin = request.headers.get('origin')
   const fetchSite = request.headers.get('sec-fetch-site')
-  if (fetchSite !== null && fetchSite !== 'same-origin' && fetchSite !== 'none') return false
-  if (origin !== null && origin !== expectedOrigin) {
-    if (!(origin === 'null' && fetchSite === 'same-origin')) return false
+  if (origin === expectedOrigin) {
+    return fetchSite === null || fetchSite === 'same-origin'
   }
-  return true
-}
-
-function redirectWithCookies(location, cookies = []) {
-  const headers = new Headers({
-    ...BASE_SECURITY_HEADERS,
-    'cache-control': 'no-store',
-    pragma: 'no-cache',
-    location,
-  })
-  for (const cookie of cookies) headers.append('set-cookie', cookie)
-  return new Response(null, { status: 302, headers })
+  if (origin === 'null' || origin === null) {
+    return fetchSite === 'same-origin'
+  }
+  return false
 }
 
 async function readFormUrlEncoded(request, maxBytes = MAX_BODY_BYTES) {
@@ -156,6 +174,19 @@ async function readFormUrlEncoded(request, maxBytes = MAX_BODY_BYTES) {
   return { ok: true, value: out }
 }
 
+export async function revokeUserDeviceSessions(db, userId, nowIso) {
+  try {
+    await db.prepare(
+      `UPDATE device_auth_sessions
+       SET status = 'denied', consumed_at = ?
+       WHERE user_id = ? AND consumed_at IS NULL`,
+    ).bind(nowIso, userId).run()
+  } catch (err) {
+    if (isMissingDeviceTableError(err)) return
+    throw err
+  }
+}
+
 export async function handleDeviceStart(request, env, { issuer, nowMs, readBoundedJson, jsonResponse }) {
   if (!env?.DB) return jsonResponse({ error: 'storage_unavailable' }, { status: 503, request, env })
 
@@ -192,8 +223,8 @@ export async function handleDeviceStart(request, env, { issuer, nowMs, readBound
     await env.DB.prepare(
       `INSERT INTO device_auth_sessions (
          id, device_code_hash, user_code, provider, code_challenge, code_challenge_method,
-         device_label, csrf_token, tx_nonce_hash, status, user_id, expires_at, consumed_at, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'pending', NULL, ?, NULL, ?)`,
+         device_label, csrf_token, verify_attempts, status, user_id, expires_at, consumed_at, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'pending', NULL, ?, NULL, ?)`,
     ).bind(
       id,
       deviceCodeHash,
@@ -222,7 +253,7 @@ export async function handleDeviceStart(request, env, { issuer, nowMs, readBound
   }, { status: 200, request, env })
 }
 
-export async function handleDeviceVerifyGet(request, env, { nowMs }) {
+export async function handleDeviceVerifyGet(request, env, { issuer, nowMs }) {
   if (!env?.DB) {
     return htmlResponse(renderErrorPage({
       message: 'Authentication storage is temporarily unavailable.',
@@ -243,7 +274,7 @@ export async function handleDeviceVerifyGet(request, env, { nowMs }) {
   let session
   try {
     session = await env.DB.prepare(
-      `SELECT id, user_code, provider, device_label, csrf_token, status, expires_at, consumed_at
+      `SELECT id, provider, device_label, csrf_token, status, expires_at, consumed_at
        FROM device_auth_sessions WHERE id = ?`,
     ).bind(txId).first()
   } catch (err) {
@@ -290,13 +321,18 @@ export async function handleDeviceVerifyGet(request, env, { nowMs }) {
     }), { status: 404 })
   }
 
+  const browserSecret = parseDeviceCsrfSecret(request, issuer) ?? randomToken(24)
+  const boundCsrf = await computeBoundCsrfToken(browserSecret, session.id, session.csrf_token)
+
   return htmlResponse(renderDeviceConfirmPage({
     providerLabel: provider.label,
     deviceLabel: session.device_label,
-    userCode: session.user_code,
     txId: session.id,
-    csrfToken: session.csrf_token,
-  }), { status: 200 })
+    csrfToken: boundCsrf,
+  }), {
+    status: 200,
+    extraHeaders: { 'set-cookie': buildDeviceCsrfCookie(issuer, browserSecret) },
+  })
 }
 
 export async function handleDeviceVerifyPost(request, env, { issuer, nowMs }) {
@@ -327,6 +363,7 @@ export async function handleDeviceVerifyPost(request, env, { issuer, nowMs }) {
   const txId = typeof parsed.value.tx === 'string' ? parsed.value.tx.trim() : ''
   const csrfToken = typeof parsed.value.csrf_token === 'string' ? parsed.value.csrf_token : ''
   const decision = typeof parsed.value.decision === 'string' ? parsed.value.decision : ''
+  const rawUserCode = typeof parsed.value.user_code === 'string' ? parsed.value.user_code : ''
 
   if (!txId || !csrfToken || (decision !== 'continue' && decision !== 'deny')) {
     return htmlResponse(renderErrorPage({
@@ -336,10 +373,19 @@ export async function handleDeviceVerifyPost(request, env, { issuer, nowMs }) {
     }), { status: 400 })
   }
 
+  const browserSecret = parseDeviceCsrfSecret(request, issuer)
+  if (!browserSecret) {
+    return htmlResponse(renderErrorPage({
+      title: 'Verification failed',
+      message: 'Please reopen the sign-in link from DS Bot and try again.',
+      code: 'invalid_csrf',
+    }), { status: 403 })
+  }
+
   let session
   try {
     session = await env.DB.prepare(
-      `SELECT id, provider, code_challenge, csrf_token, status, expires_at, consumed_at
+      `SELECT id, user_code, provider, device_label, csrf_token, verify_attempts, status, expires_at, consumed_at
        FROM device_auth_sessions WHERE id = ?`,
     ).bind(txId).first()
   } catch (err) {
@@ -361,7 +407,8 @@ export async function handleDeviceVerifyPost(request, env, { issuer, nowMs }) {
     }), { status: 400 })
   }
 
-  if (!constantTimeEqual(csrfToken, session.csrf_token)) {
+  const expectedCsrf = await computeBoundCsrfToken(browserSecret, session.id, session.csrf_token)
+  if (!constantTimeEqual(csrfToken, expectedCsrf)) {
     return htmlResponse(renderErrorPage({
       title: 'Verification failed',
       message: 'Please reopen the sign-in link from DS Bot and try again.',
@@ -370,11 +417,18 @@ export async function handleDeviceVerifyPost(request, env, { issuer, nowMs }) {
   }
 
   if (decision === 'deny') {
-    await env.DB.prepare(
+    const denied = await env.DB.prepare(
       `UPDATE device_auth_sessions
-       SET status = 'denied', tx_nonce_hash = NULL
-       WHERE id = ? AND status = 'pending' AND consumed_at IS NULL`,
-    ).bind(session.id).run()
+       SET status = 'denied'
+       WHERE id = ? AND status = 'pending' AND consumed_at IS NULL AND expires_at >= ?`,
+    ).bind(session.id, nowMs).run()
+    if ((denied?.meta?.changes ?? 0) !== 1) {
+      return htmlResponse(renderDeviceStatusPage({
+        ok: false,
+        title: 'Sign-in not completed',
+        message: 'This sign-in attempt has already finished or expired.',
+      }), { status: 400 })
+    }
     return htmlResponse(renderDeviceStatusPage({
       ok: false,
       title: 'Sign-in cancelled',
@@ -391,33 +445,51 @@ export async function handleDeviceVerifyPost(request, env, { issuer, nowMs }) {
     }), { status: 404 })
   }
 
-  const txNonce = randomToken(24)
-  const txNonceHash = await sha256Hex(txNonce)
-  const bound = await env.DB.prepare(
-    `UPDATE device_auth_sessions
-     SET tx_nonce_hash = ?
-     WHERE id = ? AND status = 'pending' AND consumed_at IS NULL AND expires_at >= ?`,
-  ).bind(txNonceHash, session.id, nowMs).run()
-  if ((bound?.meta?.changes ?? 0) !== 1) {
-    return htmlResponse(renderErrorPage({
-      title: 'Sign-in link expired',
-      message: 'Return to DS Bot and start signing in again.',
-      code: 'expired_token',
+  const enteredCode = normalizeUserCode(rawUserCode)
+  const expectedCode = normalizeUserCode(session.user_code)
+  if (!enteredCode || !constantTimeEqual(enteredCode, expectedCode)) {
+    const bump = await env.DB.prepare(
+      `UPDATE device_auth_sessions
+       SET verify_attempts = verify_attempts + 1,
+           status = CASE WHEN verify_attempts + 1 >= ? THEN 'denied' ELSE status END
+       WHERE id = ? AND status = 'pending' AND consumed_at IS NULL AND expires_at >= ?`,
+    ).bind(MAX_VERIFY_ATTEMPTS, session.id, nowMs).run()
+    const afterBump = (bump?.meta?.changes ?? 0) === 1
+      ? await env.DB.prepare('SELECT status FROM device_auth_sessions WHERE id = ?').bind(session.id).first()
+      : null
+    if ((bump?.meta?.changes ?? 0) !== 1 || afterBump?.status !== 'pending') {
+      return htmlResponse(renderErrorPage({
+        title: 'Sign-in cancelled',
+        message: 'Too many incorrect confirmation codes. Return to DS Bot and start signing in again.',
+        code: 'too_many_attempts',
+      }), { status: 400 })
+    }
+    return htmlResponse(renderDeviceConfirmPage({
+      providerLabel: provider.label,
+      deviceLabel: session.device_label,
+      txId: session.id,
+      csrfToken: expectedCsrf,
+      errorMessage: 'Incorrect confirmation code. Check DS Bot and try again.',
     }), { status: 400 })
   }
 
+  const txNonce = randomToken(24)
+  const txNonceHash = await sha256Hex(txNonce)
   const state = randomToken(24)
   const nowIso = new Date(nowMs).toISOString()
+
   await env.DB.prepare('DELETE FROM auth_requests WHERE expires_at < ?').bind(nowMs).run()
+  // Store the per-attempt Login CSRF nonce hash in auth_requests.code_challenge so
+  // concurrent clicks/tabs each keep an independent nonce without overwriting each other.
   await env.DB.prepare(
     `INSERT INTO auth_requests (state, provider, client_type, redirect_uri, client_state, code_challenge, code_challenge_method, expires_at, created_at)
-     VALUES (?, ?, 'device', ?, ?, ?, 'S256', ?, ?)`,
+     VALUES (?, ?, 'device', ?, ?, ?, 'cookie-sha256', ?, ?)`,
   ).bind(
     state,
     provider.id,
     DEVICE_REDIRECT_URI,
     session.id,
-    session.code_challenge,
+    txNonceHash,
     Math.min(session.expires_at, nowMs + AUTH_REQUEST_TTL_MS),
     nowIso,
   ).run()
@@ -426,7 +498,17 @@ export async function handleDeviceVerifyPost(request, env, { issuer, nowMs }) {
   const nextCookie = buildDeviceTxCookie(issuer, [...existingNonces, txNonce])
   const callbackUrl = `${issuer}/oauth/${provider.id}/callback`
   const authorizeUrl = provider.buildAuthorizeUrl(env, { state, callbackUrl })
-  return redirectWithCookies(authorizeUrl, [nextCookie])
+
+  // Return a 200 HTML meta-refresh hop instead of a cross-origin 302 so Chromium/WebKit
+  // CSP3 `form-action 'self'` never blocks the redirect chain to Google/GitHub/Zhihu,
+  // while preserving Set-Cookie cleanly across all browsers.
+  return htmlResponse(renderDeviceRedirectPage({
+    providerLabel: provider.label,
+    authorizeUrl,
+  }), {
+    status: 200,
+    extraHeaders: { 'set-cookie': nextCookie },
+  })
 }
 
 export async function handleDeviceOAuthCallback(request, env, {
@@ -440,7 +522,8 @@ export async function handleDeviceOAuthCallback(request, env, {
   upsertIdentity,
 }) {
   const txId = typeof authReq.client_state === 'string' ? authReq.client_state : ''
-  if (!txId || authReq.expires_at < nowMs) {
+  const expectedNonceHash = typeof authReq.code_challenge === 'string' ? authReq.code_challenge : ''
+  if (!txId || !expectedNonceHash || authReq.expires_at < nowMs) {
     return htmlResponse(renderErrorPage({
       title: 'Sign-in expired',
       message: 'Return to DS Bot and start signing in again.',
@@ -448,45 +531,12 @@ export async function handleDeviceOAuthCallback(request, env, {
     }), { status: 400 })
   }
 
-  let session
-  try {
-    session = await env.DB.prepare(
-      `SELECT id, provider, tx_nonce_hash, status, expires_at, consumed_at
-       FROM device_auth_sessions WHERE id = ?`,
-    ).bind(txId).first()
-  } catch (err) {
-    if (isMissingDeviceTableError(err)) {
-      return htmlResponse(renderErrorPage({
-        title: 'Remote sign-in unavailable',
-        message: 'Return to DS Bot and try again.',
-        code: 'device_flow_unavailable',
-      }), { status: 503 })
-    }
-    throw err
-  }
-
-  if (
-    !session
-    || session.provider !== provider.id
-    || session.status !== 'pending'
-    || session.consumed_at !== null
-    || session.expires_at < nowMs
-    || !session.tx_nonce_hash
-  ) {
-    return htmlResponse(renderErrorPage({
-      title: 'Sign-in could not be verified',
-      message: 'Return to DS Bot and start signing in again.',
-      code: 'invalid_state',
-    }), { status: 400 })
-  }
-
   const nonces = parseDeviceTxNonces(request, issuer)
   let matchedIndex = -1
   for (let i = 0; i < nonces.length; i += 1) {
     const hash = await sha256Hex(nonces[i])
-    if (constantTimeEqual(hash, session.tx_nonce_hash)) {
+    if (constantTimeEqual(hash, expectedNonceHash) && matchedIndex === -1) {
       matchedIndex = i
-      break
     }
   }
   if (matchedIndex === -1) {
@@ -501,13 +551,51 @@ export async function handleDeviceOAuthCallback(request, env, {
   const cleanedCookie = buildDeviceTxCookie(issuer, remainingNonces)
   const extraHeaders = { 'set-cookie': cleanedCookie }
 
+  let session
+  try {
+    session = await env.DB.prepare(
+      `SELECT id, provider, status, expires_at, consumed_at
+       FROM device_auth_sessions WHERE id = ?`,
+    ).bind(txId).first()
+  } catch (err) {
+    if (isMissingDeviceTableError(err)) {
+      return htmlResponse(renderErrorPage({
+        title: 'Remote sign-in unavailable',
+        message: 'Return to DS Bot and try again.',
+        code: 'device_flow_unavailable',
+      }), { status: 503, extraHeaders })
+    }
+    throw err
+  }
+
+  if (
+    !session
+    || session.provider !== provider.id
+    || session.status !== 'pending'
+    || session.consumed_at !== null
+    || session.expires_at < nowMs
+  ) {
+    return htmlResponse(renderErrorPage({
+      title: 'Sign-in could not be verified',
+      message: 'Return to DS Bot and start signing in again.',
+      code: 'invalid_state',
+    }), { status: 400, extraHeaders })
+  }
+
   if (upstreamError) {
     if (upstreamError === 'access_denied') {
-      await env.DB.prepare(
+      const denied = await env.DB.prepare(
         `UPDATE device_auth_sessions
-         SET status = 'denied', tx_nonce_hash = NULL
-         WHERE id = ? AND status = 'pending' AND consumed_at IS NULL`,
-      ).bind(session.id).run()
+         SET status = 'denied'
+         WHERE id = ? AND status = 'pending' AND consumed_at IS NULL AND expires_at >= ?`,
+      ).bind(session.id, nowMs).run()
+      if ((denied?.meta?.changes ?? 0) !== 1) {
+        return htmlResponse(renderDeviceStatusPage({
+          ok: false,
+          title: 'Sign-in not completed',
+          message: 'This sign-in attempt has already finished or expired.',
+        }), { status: 400, extraHeaders })
+      }
       return htmlResponse(renderDeviceStatusPage({
         ok: false,
         title: 'Sign-in cancelled',
@@ -547,7 +635,7 @@ export async function handleDeviceOAuthCallback(request, env, {
     const userId = await upsertIdentity(env.DB, profile, nowIso)
     approved = await env.DB.prepare(
       `UPDATE device_auth_sessions
-       SET status = 'approved', user_id = ?, tx_nonce_hash = NULL
+       SET status = 'approved', user_id = ?
        WHERE id = ? AND status = 'pending' AND consumed_at IS NULL AND expires_at >= ?`,
     ).bind(userId, session.id, nowMs).run()
   } catch {
@@ -636,8 +724,8 @@ export async function handleDeviceTokenExchange(body, env, {
   const consume = await env.DB.prepare(
     `UPDATE device_auth_sessions
      SET consumed_at = ?
-     WHERE device_code_hash = ? AND status = 'approved' AND consumed_at IS NULL`,
-  ).bind(nowIso, deviceCodeHash).run()
+     WHERE device_code_hash = ? AND status = 'approved' AND consumed_at IS NULL AND expires_at >= ?`,
+  ).bind(nowIso, deviceCodeHash, nowMs).run()
   if ((consume?.meta?.changes ?? 0) !== 1) {
     return jsonResponse({ error: 'invalid_grant' }, { status: 400, request, env })
   }

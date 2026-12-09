@@ -21,12 +21,16 @@ const DEVICE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code'
 const SIGNIN_TIMEOUT_MS = 5 * 60_000
 const DEVICE_TIMEOUT_MIN_MS = 60_000
 const DEVICE_TIMEOUT_MAX_MS = 30 * 60_000
-const DEVICE_POLL_DEFAULT_MS = 2_000
+const DEVICE_POLL_DEFAULT_MS = 3_000
 const DEVICE_POLL_MAX_BACKOFF_MS = 10_000
+const DEVICE_POLL_MAX_RETRY_AFTER_MS = 60_000
+const DEVICE_SLOW_DOWN_STEP_MS = 5_000
 const TOKEN_REFRESH_MARGIN_MS = 60_000
 const PROVIDERS_CACHE_MS = 60_000
 const FETCH_TIMEOUT_MS = 15_000
 const MAX_CALLBACK_URL_LENGTH = 4096
+const MAX_VERIFICATION_URI_LENGTH = 2048
+const USER_CODE_PRINTABLE_RE = /^[\x21-\x7e ]{1,64}$/
 
 const invalid = message => Object.assign(new Error(message), { code: 'bot/invalid' })
 
@@ -42,19 +46,28 @@ function constantEqual(a, b) {
 }
 
 function validateVerificationUri(raw, base) {
-  if (typeof raw !== 'string' || raw.trim() === '') return null
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (trimmed === '' || trimmed.length > MAX_VERIFICATION_URI_LENGTH) return null
   let parsed
   let baseUrl
   try {
-    parsed = new URL(raw)
+    parsed = new URL(trimmed)
     baseUrl = new URL(base)
   } catch {
     return null
   }
   if (parsed.origin !== baseUrl.origin) return null
-  if (parsed.username !== '' || parsed.password !== '') return null
+  if (parsed.username !== '' || parsed.password !== '' || parsed.hash !== '') return null
   if (parsed.pathname !== '/v1/device/verify') return null
+  if (!(parsed.searchParams.get('id') ?? '').trim()) return null
   return parsed.toString()
+}
+
+function validateUserCode(raw) {
+  if (typeof raw !== 'string') return ''
+  const trimmed = raw.trim()
+  return USER_CODE_PRINTABLE_RE.test(trimmed) ? trimmed : ''
 }
 
 function parseManualCallbackUrl(rawUrl, expectedRedirectUri) {
@@ -110,10 +123,11 @@ function callbackHtml({ ok, title, body }) {
 
 export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs } = {}) {
   const path = join(rt.home, FILE)
-  const request = (url, init) => (fetchFn ?? rt.cloudAuthFetch ?? fetch)(url, {
-    ...init,
-    signal: init?.signal ?? AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  })
+  const request = (url, init) => {
+    const timeoutSignal = AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    const signal = init?.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal
+    return (fetchFn ?? rt.cloudAuthFetch ?? fetch)(url, { ...init, signal })
+  }
 
   let data
   let accessToken = null
@@ -126,12 +140,26 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
   // Bumped on every new sign-in, cancel, sign-out, or teardown so an in-flight callback
   // or device poll from an older attempt can never commit after cancellation.
   let authEpoch = 0
+  let startAbort = null
   let pending = null
   let lastError = null
   let sessionExpired = false
   let providersCache = { at: 0, issuer: '', items: null, reachable: true }
+  // Single-file serialization for CLOUD_AUTH_REFRESH_TOKEN mutations so overlapping
+  // sign-in / refresh / cancel / sign-out calls can never clobber or leak credentials.
+  let secretOpTail = Promise.resolve()
+
+  const withSecretLock = (fn) => {
+    const run = secretOpTail.then(fn, fn)
+    secretOpTail = run.then(() => {}, () => {})
+    return run
+  }
 
   const issuer = () => normalizeIssuer(rt.config?.cloudAuthIssuer ?? env.DS_BOT_CLOUD_AUTH_URL ?? data?.issuer)
+  const deviceLabel = () => {
+    const custom = typeof env.DS_BOT_DEVICE_LABEL === 'string' ? env.DS_BOT_DEVICE_LABEL.trim().slice(0, 80) : ''
+    return custom || hostname()
+  }
 
   const read = () => {
     if (data !== undefined) return data
@@ -197,12 +225,31 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
     }
   }
 
+  const revokeRefreshTokenBestEffort = (base, refreshToken) => {
+    if (!refreshToken) return
+    void request(`${base}/v1/logout`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    }).catch(() => {})
+  }
+
+  const abortStart = () => {
+    if (!startAbort) return
+    const current = startAbort
+    startAbort = null
+    try { current.abort() } catch { /* already aborted */ }
+  }
+
   const closePending = () => {
     if (!pending) return
     const current = pending
     pending = null
     clearTimeout(current.timer)
     if (current.pollTimer) clearTimeout(current.pollTimer)
+    if (current.abortController) {
+      try { current.abortController.abort() } catch { /* already aborted */ }
+    }
     if (current.listener) {
       try { current.listener.close() } catch { /* already closed */ }
     }
@@ -221,26 +268,38 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
     if (typeof json?.access_token !== 'string' || typeof json?.refresh_token !== 'string') {
       throw new Error('Token exchange failed')
     }
-    if (expectedEpoch !== authEpoch) return { applied: false, touched: false }
-    await writeRefreshToken(json.refresh_token)
     if (expectedEpoch !== authEpoch) {
-      if (accessToken === null && !pending) await deleteRefreshToken().catch(() => {})
+      revokeRefreshTokenBestEffort(base, json.refresh_token)
       return { applied: false, touched: false }
     }
-    accessToken = json.access_token
-    sessionGen += 1
-    accessIssuer = base
-    const ttlSec = typeof json.expires_in === 'number' && Number.isFinite(json.expires_in) ? json.expires_in : 900
-    accessExpiresAt = Date.now() + ttlSec * 1000
-    sessionExpired = false
-    lastError = null
-    read()
-    data.issuer = base
-    data.user = json.user ?? null
-    data.updatedAt = Date.now()
-    write()
-    notifyChanged()
-    return { applied: true, touched: true }
+    return withSecretLock(async () => {
+      if (expectedEpoch !== authEpoch) {
+        revokeRefreshTokenBestEffort(base, json.refresh_token)
+        return { applied: false, touched: false }
+      }
+      const prevRefresh = await readRefreshToken().catch(() => undefined)
+      await writeRefreshToken(json.refresh_token)
+      if (expectedEpoch !== authEpoch) {
+        if (prevRefresh !== undefined) await writeRefreshToken(prevRefresh).catch(() => {})
+        else await deleteRefreshToken().catch(() => {})
+        revokeRefreshTokenBestEffort(base, json.refresh_token)
+        return { applied: false, touched: false }
+      }
+      accessToken = json.access_token
+      sessionGen += 1
+      accessIssuer = base
+      const ttlSec = typeof json.expires_in === 'number' && Number.isFinite(json.expires_in) ? json.expires_in : 900
+      accessExpiresAt = Date.now() + ttlSec * 1000
+      sessionExpired = false
+      lastError = null
+      read()
+      data.issuer = base
+      data.user = json.user ?? null
+      data.updatedAt = Date.now()
+      write()
+      notifyChanged()
+      return { applied: true, touched: true }
+    })
   }
 
   const fetchProviders = async (force = false) => {
@@ -284,41 +343,61 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
         body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: refreshToken }),
       })
       const json = await res.json().catch(() => null)
-      if (gen !== sessionGen) return undefined
+      if (gen !== sessionGen) {
+        if (res.ok && typeof json?.refresh_token === 'string') {
+          revokeRefreshTokenBestEffort(base, json.refresh_token)
+        }
+        return undefined
+      }
       if (!res.ok) {
         if (res.status === 400 || res.status === 401) {
-          accessToken = null
-          accessIssuer = null
-          accessExpiresAt = 0
-          sessionExpired = true
-          lastError = 'Your DS Bot session expired. Sign in again.'
-          await deleteRefreshToken()
-          read()
-          delete data.user
-          write()
-          notifyChanged()
+          await withSecretLock(async () => {
+            if (gen !== sessionGen) return
+            accessToken = null
+            accessIssuer = null
+            accessExpiresAt = 0
+            sessionExpired = true
+            lastError = 'Your DS Bot session expired. Sign in again.'
+            await deleteRefreshToken()
+            read()
+            delete data.user
+            write()
+            notifyChanged()
+          })
         }
         return undefined
       }
       if (typeof json?.access_token !== 'string' || typeof json?.refresh_token !== 'string') {
         return undefined
       }
-      accessToken = json.access_token
-      accessIssuer = base
-      const ttlSec = typeof json.expires_in === 'number' && Number.isFinite(json.expires_in) ? json.expires_in : 900
-      accessExpiresAt = Date.now() + ttlSec * 1000
-      sessionExpired = false
-      lastError = null
-      await writeRefreshToken(json.refresh_token)
-      if (gen !== sessionGen) return undefined
-      if (json.user && typeof json.user === 'object') {
-        read()
-        data.issuer = base
-        data.user = json.user
-        data.updatedAt = Date.now()
-        write()
-      }
-      return accessToken
+      return withSecretLock(async () => {
+        if (gen !== sessionGen) {
+          revokeRefreshTokenBestEffort(base, json.refresh_token)
+          return undefined
+        }
+        const prevRefresh = await readRefreshToken().catch(() => undefined)
+        await writeRefreshToken(json.refresh_token)
+        if (gen !== sessionGen) {
+          if (prevRefresh !== undefined) await writeRefreshToken(prevRefresh).catch(() => {})
+          else await deleteRefreshToken().catch(() => {})
+          revokeRefreshTokenBestEffort(base, json.refresh_token)
+          return undefined
+        }
+        accessToken = json.access_token
+        accessIssuer = base
+        const ttlSec = typeof json.expires_in === 'number' && Number.isFinite(json.expires_in) ? json.expires_in : 900
+        accessExpiresAt = Date.now() + ttlSec * 1000
+        sessionExpired = false
+        lastError = null
+        if (json.user && typeof json.user === 'object') {
+          read()
+          data.issuer = base
+          data.user = json.user
+          data.updatedAt = Date.now()
+          write()
+        }
+        return accessToken
+      })
     })().finally(() => {
       refreshInFlight = null
     })
@@ -403,7 +482,7 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
           code: returnedCode,
           redirect_uri: redirectUri,
           code_verifier: codeVerifier,
-          device_label: hostname(),
+          device_label: deviceLabel(),
         }),
       })
       const json = await tokenRes.json().catch(() => null)
@@ -524,22 +603,31 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
       res = await request(`${current.base}/v1/token`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
+        signal: current.abortController.signal,
         body: JSON.stringify({
           grant_type: DEVICE_GRANT_TYPE,
           device_code: current.deviceCode,
           code_verifier: current.codeVerifier,
-          device_label: hostname(),
+          device_label: deviceLabel(),
         }),
       })
       json = await res.json().catch(() => null)
     } catch {
       if (pending !== current || current.epoch !== authEpoch) return
-      current.pollIntervalMs = Math.min(current.pollIntervalMs * 2, DEVICE_POLL_MAX_BACKOFF_MS)
-      scheduleDevicePoll(current, current.pollIntervalMs)
+      current.errorBackoffMs = Math.min(
+        Math.max(current.errorBackoffMs * 2, current.pollIntervalMs * 2),
+        DEVICE_POLL_MAX_BACKOFF_MS,
+      )
+      scheduleDevicePoll(current, current.errorBackoffMs)
       return
     }
 
-    if (pending !== current || current.epoch !== authEpoch) return
+    if (pending !== current || current.epoch !== authEpoch) {
+      if (res.ok && typeof json?.refresh_token === 'string') {
+        revokeRefreshTokenBestEffort(current.base, json.refresh_token)
+      }
+      return
+    }
 
     if (res.ok && typeof json?.access_token === 'string' && typeof json?.refresh_token === 'string') {
       closePending()
@@ -559,16 +647,22 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
 
     const errCode = typeof json?.error === 'string' ? json.error : ''
     if (errCode === 'authorization_pending') {
+      current.errorBackoffMs = 0
       scheduleDevicePoll(current, current.pollIntervalMs)
       return
     }
-    if (errCode === 'slow_down' || res.status === 429) {
+    if (errCode === 'slow_down') {
+      current.errorBackoffMs = 0
+      current.pollIntervalMs = Math.min(current.pollIntervalMs + DEVICE_SLOW_DOWN_STEP_MS, DEVICE_POLL_MAX_RETRY_AFTER_MS)
+      scheduleDevicePoll(current, current.pollIntervalMs)
+      return
+    }
+    if (res.status === 429) {
       const retryAfterSec = Number(res.headers.get('retry-after'))
-      const nextMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
-        ? Math.min(retryAfterSec * 1000, DEVICE_POLL_MAX_BACKOFF_MS)
-        : Math.min(current.pollIntervalMs * 2, DEVICE_POLL_MAX_BACKOFF_MS)
-      current.pollIntervalMs = nextMs
-      scheduleDevicePoll(current, nextMs)
+      const waitMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
+        ? Math.min(Math.max(retryAfterSec * 1000, current.pollIntervalMs), DEVICE_POLL_MAX_RETRY_AFTER_MS)
+        : Math.min(Math.max(current.pollIntervalMs * 2, current.basePollIntervalMs), DEVICE_POLL_MAX_RETRY_AFTER_MS)
+      scheduleDevicePoll(current, waitMs)
       return
     }
     if (errCode === 'access_denied') {
@@ -584,8 +678,11 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
       return
     }
     if (res.status >= 500 && errCode !== 'device_flow_unavailable') {
-      current.pollIntervalMs = Math.min(current.pollIntervalMs * 2, DEVICE_POLL_MAX_BACKOFF_MS)
-      scheduleDevicePoll(current, current.pollIntervalMs)
+      current.errorBackoffMs = Math.min(
+        Math.max(current.errorBackoffMs * 2, current.pollIntervalMs * 2),
+        DEVICE_POLL_MAX_BACKOFF_MS,
+      )
+      scheduleDevicePoll(current, current.errorBackoffMs)
       return
     }
 
@@ -597,6 +694,8 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
   const startDeviceSignIn = async (provider, { base, epoch }) => {
     const codeVerifier = randomBytes(48).toString('base64url')
     const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url')
+    const controller = new AbortController()
+    startAbort = controller
 
     let res
     let json = null
@@ -604,28 +703,29 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
       res = await request(`${base}/v1/device/start`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           provider,
           code_challenge: codeChallenge,
           code_challenge_method: 'S256',
-          device_label: hostname(),
+          device_label: deviceLabel(),
         }),
       })
       json = await res.json().catch(() => null)
     } catch {
-      if (epoch === authEpoch) {
-        lastError = 'Could not reach the authentication server. Check your network and try again.'
-        notifyView()
-      }
+      if (startAbort === controller) startAbort = null
+      if (epoch !== authEpoch) return rt.cloudAuthView()
+      lastError = 'Could not reach the authentication server. Check your network and try again.'
+      notifyView()
       throw invalid('Could not reach the authentication server. Check your network and try again.')
     }
-
+    if (startAbort === controller) startAbort = null
     if (epoch !== authEpoch) return rt.cloudAuthView()
 
     if (!res.ok) {
       const errCode = typeof json?.error === 'string' ? json.error : ''
       if (errCode === 'provider_unavailable') {
-        throw invalid(`Sign-in provider is not available: ${provider}`)
+        throw invalid('This sign-in provider is not available.')
       }
       const unsupported = (res.status === 404 && errCode !== 'provider_unavailable')
         || res.status === 405
@@ -638,7 +738,7 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
     }
 
     const deviceCode = typeof json?.device_code === 'string' ? json.device_code.trim() : ''
-    const userCode = typeof json?.user_code === 'string' ? json.user_code.trim() : ''
+    const userCode = validateUserCode(json?.user_code)
     const verificationUri = validateVerificationUri(json?.verification_uri, base)
     if (!deviceCode || !userCode || !verificationUri) {
       throw invalid('Authentication server returned an invalid sign-in response.')
@@ -651,10 +751,11 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
     const serverIntervalMs = Number.isFinite(Number(json?.interval)) && Number(json.interval) > 0
       ? Number(json.interval) * 1000
       : DEVICE_POLL_DEFAULT_MS
-    const pollIntervalMs = typeof devicePollIntervalMs === 'number' && Number.isFinite(devicePollIntervalMs) && devicePollIntervalMs > 0
+    const basePollIntervalMs = typeof devicePollIntervalMs === 'number' && Number.isFinite(devicePollIntervalMs) && devicePollIntervalMs > 0
       ? devicePollIntervalMs
       : Math.max(serverIntervalMs, 1000)
 
+    const pollAbort = new AbortController()
     let current = null
     const timer = setTimeout(() => {
       if (pending === current) {
@@ -674,14 +775,17 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
       userCode,
       codeVerifier,
       authorizeUrl: verificationUri,
-      pollIntervalMs,
+      basePollIntervalMs,
+      pollIntervalMs: basePollIntervalMs,
+      errorBackoffMs: 0,
+      abortController: pollAbort,
       pollTimer: null,
       startedAt: Date.now(),
       timer,
     }
     pending = current
     notifyView()
-    scheduleDevicePoll(current, pollIntervalMs)
+    scheduleDevicePoll(current, basePollIntervalMs)
     return { ...rt.cloudAuthView(), authorizeUrl: pending.authorizeUrl }
   }
 
@@ -702,6 +806,7 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
     }
     authEpoch += 1
     const epoch = authEpoch
+    abortStart()
     closePending()
     lastError = null
     sessionExpired = false
@@ -721,6 +826,9 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
     if (!parsed || !constantEqual(parsed.returnedState, pending.state)) {
       throw invalid('This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.')
     }
+    if (!parsed.returnedError && !parsed.returnedCode) {
+      throw invalid('This link is missing the authorization code. Copy the full callback URL from your browser and try again.')
+    }
     await finishLoopbackCallback(pending, parsed)
     return rt.cloudAuthView()
   }
@@ -728,18 +836,22 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
   const signOut = async () => {
     authEpoch += 1
     sessionGen += 1
+    abortStart()
     closePending()
-    const refreshToken = await readRefreshToken().catch(() => undefined)
     const base = issuer()
     accessToken = null
     accessIssuer = null
     accessExpiresAt = 0
     sessionExpired = false
     lastError = null
-    await deleteRefreshToken()
-    read()
-    delete data.user
-    write()
+    const refreshToken = await withSecretLock(async () => {
+      const existing = await readRefreshToken().catch(() => undefined)
+      await deleteRefreshToken()
+      read()
+      delete data.user
+      write()
+      return existing
+    })
     if (refreshToken) {
       await request(`${base}/v1/logout`, {
         method: 'POST',
@@ -763,6 +875,7 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
         return completeManualCallback(body?.callbackUrl)
       case 'cloud-auth-cancel':
         authEpoch += 1
+        abortStart()
         closePending()
         lastError = null
         notifyView()
@@ -776,6 +889,7 @@ export function install(rt, { env = process.env, fetchFn, devicePollIntervalMs }
 
   rt.ctx.effect(() => () => {
     authEpoch += 1
+    abortStart()
     closePending()
   }, 'ds-bot: cloud auth')
 }

@@ -193,7 +193,26 @@ test('CloudAccountPage requests remote sign-in when accessed from a non-loopback
     const pendingTree = render(props)
     const row = findAll(pendingTree, n => n.props?.['data-row'])[0]
     assert.match(textOf(row.props['data-hint']), /K7M2-P9Q4/)
+    assert.match(textOf(row.props['data-hint']), /Copy/)
     assert.equal(findAll(pendingTree, n => n.type === 'input').length, 0)
+
+    // Custom desktop app scheme (dsh-app://) must stay local (no remote flag).
+    globalThis.window.location = { protocol: 'dsh-app:', hostname: 'app' }
+    const localCalls = []
+    const localDesktop = loadCloudAccount()
+    const desktopTree = localDesktop.render({
+      roster: { cloudAuth: { signedIn: false, user: null, providers: [{ id: 'github', label: 'GitHub' }] } },
+      actions: {
+        cloudAuthStatus: () => new Promise(() => {}),
+        cloudAuthStart: async (provider, opts) => {
+          localCalls.push({ provider, opts })
+          return { signedIn: false }
+        },
+      },
+    })
+    const desktopBtn = findAll(desktopTree, n => n.type === 'button' && String(n.props?.className ?? '').includes('bt-cloud-provider-btn'))[0]
+    await desktopBtn.props.onClick()
+    assert.deepEqual(localCalls, [{ provider: 'github', opts: undefined }])
   } finally {
     if (prevWindow === undefined) delete globalThis.window
     else globalThis.window = prevWindow

@@ -17,7 +17,9 @@ import {
   handleDeviceTokenExchange,
   handleDeviceVerifyGet,
   handleDeviceVerifyPost,
+  revokeUserDeviceSessions,
 } from './device-auth.js'
+import { htmlResponse, renderErrorPage } from './oauth-pages.js'
 import {
   handleOAuth2AuthorizeGet,
   handleOAuth2AuthorizePost,
@@ -470,19 +472,31 @@ async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
   const upstreamError = url.searchParams.get('error')
   const upstreamCode = url.searchParams.get('code') ?? ''
 
-  if (state === '') return jsonResponse({ error: 'invalid_state' }, { status: 400, request, env })
+  const invalidStateResponse = () => {
+    const accept = (request.headers.get('accept') ?? '').toLowerCase()
+    if (accept.includes('text/html')) {
+      return htmlResponse(renderErrorPage({
+        title: 'Sign-in link expired',
+        message: 'This sign-in callback has already been used or expired. Return to DS Bot and try again.',
+        code: 'invalid_state',
+      }), { status: 400 })
+    }
+    return jsonResponse({ error: 'invalid_state' }, { status: 400, request, env })
+  }
+
+  if (state === '') return invalidStateResponse()
 
   const authReq = await env.DB.prepare(
     'SELECT state, provider, client_type, redirect_uri, client_state, code_challenge, expires_at FROM auth_requests WHERE state = ?',
   ).bind(state).first()
 
   if (!authReq || authReq.provider !== provider.id) {
-    return jsonResponse({ error: 'invalid_state' }, { status: 400, request, env })
+    return invalidStateResponse()
   }
 
   const consumed = await env.DB.prepare('DELETE FROM auth_requests WHERE state = ?').bind(state).run()
   if ((consumed?.meta?.changes ?? 0) !== 1) {
-    return jsonResponse({ error: 'invalid_state' }, { status: 400, request, env })
+    return invalidStateResponse()
   }
 
   if (authReq.client_type === 'oauth_idp') {
@@ -771,6 +785,7 @@ async function handleLogout(request, env, nowMs) {
       'UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL',
     ).bind(nowIso, verified.claims.sub).run()
     await revokeUserBrowserSessions(env.DB, verified.claims.sub, nowIso)
+    await revokeUserDeviceSessions(env.DB, verified.claims.sub, nowIso)
     return jsonResponse({ ok: true }, { status: 200, request, env })
   }
 

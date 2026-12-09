@@ -3812,8 +3812,11 @@ var init_zh = __esm({
       "Sign-in failed. Please try again.": "登录失败，请重试。",
       "Sign-in timed out. Try again.": "登录超时，请重试。",
       "Could not finish signing in. Check your network and try again.": "无法完成登录，请检查网络后重试。",
-      "Confirm code in your browser": "在浏览器中核对确认码",
+      "Enter this code in your browser": "在浏览器中输入此验证码",
       "This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.": "该链接与本次登录不匹配，请从浏览器地址栏复制完整的回调地址后重试。",
+      "This link is missing the authorization code. Copy the full callback URL from your browser and try again.": "该链接缺少授权码，请从浏览器地址栏复制完整的回调地址后重试。",
+      "Missing authorization code.": "缺少授权码。",
+      "This sign-in provider is not available.": "该登录方式当前不可用。",
       "Could not reach the authentication server. Check your network and try again.": "无法连接认证服务器，请检查网络后重试。",
       "Could not start remote sign-in. Try again.": "无法启动远程登录，请重试。",
       "Authentication server returned an invalid sign-in response.": "认证服务器返回的登录信息无效。",
@@ -7437,8 +7440,11 @@ var init_ja = __esm({
       "Sign-in failed. Please try again.": "サインインに失敗しました。もう一度お試しください。",
       "Sign-in timed out. Try again.": "サインインがタイムアウトしました。もう一度お試しください。",
       "Could not finish signing in. Check your network and try again.": "サインインを完了できませんでした。ネットワークを確認して再試行してください。",
-      "Confirm code in your browser": "ブラウザーで確認コードを照合してください",
+      "Enter this code in your browser": "ブラウザーでこのコードを入力してください",
       "This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.": "このリンクは現在のサインインと一致しません。ブラウザーからコールバック URL 全体をコピーして再試行してください。",
+      "This link is missing the authorization code. Copy the full callback URL from your browser and try again.": "このリンクには認証コードがありません。ブラウザーからコールバック URL 全体をコピーして再試行してください。",
+      "Missing authorization code.": "認証コードがありません。",
+      "This sign-in provider is not available.": "このサインインプロバイダーは現在利用できません。",
       "Could not reach the authentication server. Check your network and try again.": "認証サーバーに接続できませんでした。ネットワークを確認して再試行してください。",
       "Could not start remote sign-in. Try again.": "リモートサインインを開始できませんでした。もう一度お試しください。",
       "Authentication server returned an invalid sign-in response.": "認証サーバーから無効なサインイン応答が返されました。",
@@ -11873,8 +11879,11 @@ var init_ko = __esm({
       "Sign-in failed. Please try again.": "로그인에 실패했습니다. 다시 시도하세요.",
       "Sign-in timed out. Try again.": "로그인 시간이 초과되었습니다. 다시 시도하세요.",
       "Could not finish signing in. Check your network and try again.": "로그인을 완료할 수 없습니다. 네트워크를 확인한 후 다시 시도하세요.",
-      "Confirm code in your browser": "브라우저에서 확인 코드를 대조하세요",
+      "Enter this code in your browser": "브라우저에서 이 코드를 입력하세요",
       "This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.": "이 링크는 현재 로그인 시도와 일치하지 않습니다. 브라우저 주소창에서 전체 콜백 URL을 복사해 다시 시도하세요.",
+      "This link is missing the authorization code. Copy the full callback URL from your browser and try again.": "이 링크에 인증 코드가 없습니다. 브라우저 주소창에서 전체 콜백 URL을 복사해 다시 시도하세요.",
+      "Missing authorization code.": "인증 코드가 없습니다.",
+      "This sign-in provider is not available.": "이 로그인 공급자는 현재 사용할 수 없습니다.",
       "Could not reach the authentication server. Check your network and try again.": "인증 서버에 연결할 수 없습니다. 네트워크를 확인한 후 다시 시도하세요.",
       "Could not start remote sign-in. Try again.": "원격 로그인을 시작할 수 없습니다. 다시 시도하세요.",
       "Authentication server returned an invalid sign-in response.": "인증 서버가 잘못된 로그인 응답을 반환했습니다.",
@@ -16310,8 +16319,11 @@ var init_es = __esm({
       "Sign-in failed. Please try again.": "No se pudo iniciar sesión. Inténtalo de nuevo.",
       "Sign-in timed out. Try again.": "Se agotó el tiempo de inicio de sesión. Inténtalo de nuevo.",
       "Could not finish signing in. Check your network and try again.": "No se pudo completar el inicio de sesión. Comprueba tu red e inténtalo de nuevo.",
-      "Confirm code in your browser": "Confirma el código en tu navegador",
+      "Enter this code in your browser": "Introduce este código en tu navegador",
       "This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.": "Este enlace no coincide con el inicio de sesión actual. Copia la URL de callback completa del navegador e inténtalo de nuevo.",
+      "This link is missing the authorization code. Copy the full callback URL from your browser and try again.": "A este enlace le falta el código de autorización. Copia la URL de callback completa del navegador e inténtalo de nuevo.",
+      "Missing authorization code.": "Falta el código de autorización.",
+      "This sign-in provider is not available.": "Este proveedor de inicio de sesión no está disponible.",
       "Could not reach the authentication server. Check your network and try again.": "No se pudo conectar con el servidor de autenticación. Comprueba tu red e inténtalo de nuevo.",
       "Could not start remote sign-in. Try again.": "No se pudo iniciar la sesión remota. Inténtalo de nuevo.",
       "Authentication server returned an invalid sign-in response.": "El servidor de autenticación devolvió una respuesta no válida.",
@@ -20703,8 +20715,11 @@ var init_fr = __esm({
       "Sign-in failed. Please try again.": "Échec de la connexion. Veuillez réessayer.",
       "Sign-in timed out. Try again.": "Délai de connexion dépassé. Réessayez.",
       "Could not finish signing in. Check your network and try again.": "Impossible de terminer la connexion. Vérifiez votre réseau et réessayez.",
-      "Confirm code in your browser": "Vérifiez le code dans votre navigateur",
+      "Enter this code in your browser": "Saisissez ce code dans votre navigateur",
       "This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.": "Ce lien ne correspond pas à la connexion en cours. Copiez l’URL de redirection complète depuis votre navigateur et réessayez.",
+      "This link is missing the authorization code. Copy the full callback URL from your browser and try again.": "Le code d’autorisation est absent de ce lien. Copiez l’URL de redirection complète depuis votre navigateur et réessayez.",
+      "Missing authorization code.": "Code d’autorisation manquant.",
+      "This sign-in provider is not available.": "Ce fournisseur de connexion n’est pas disponible.",
       "Could not reach the authentication server. Check your network and try again.": "Impossible de joindre le serveur d’authentification. Vérifiez votre réseau et réessayez.",
       "Could not start remote sign-in. Try again.": "Impossible de démarrer la connexion à distance. Réessayez.",
       "Authentication server returned an invalid sign-in response.": "Le serveur d’authentification a renvoyé une réponse invalide.",
@@ -25139,8 +25154,11 @@ var init_de = __esm({
       "Sign-in failed. Please try again.": "Anmeldung fehlgeschlagen. Bitte versuche es erneut.",
       "Sign-in timed out. Try again.": "Zeitüberschreitung bei der Anmeldung. Bitte erneut versuchen.",
       "Could not finish signing in. Check your network and try again.": "Anmeldung konnte nicht abgeschlossen werden. Prüfe deine Verbindung und versuche es erneut.",
-      "Confirm code in your browser": "Bestätigungscode im Browser prüfen",
+      "Enter this code in your browser": "Gib diesen Code im Browser ein",
       "This link does not match the current sign-in attempt. Copy the full callback URL from your browser and try again.": "Dieser Link passt nicht zur aktuellen Anmeldung. Kopiere die vollständige Callback-URL aus dem Browser und versuche es erneut.",
+      "This link is missing the authorization code. Copy the full callback URL from your browser and try again.": "In diesem Link fehlt der Autorisierungscode. Kopiere die vollständige Callback-URL aus dem Browser und versuche es erneut.",
+      "Missing authorization code.": "Autorisierungscode fehlt.",
+      "This sign-in provider is not available.": "Dieser Anmeldeanbieter ist derzeit nicht verfügbar.",
       "Could not reach the authentication server. Check your network and try again.": "Authentifizierungsserver nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
       "Could not start remote sign-in. Try again.": "Remote-Anmeldung konnte nicht gestartet werden. Bitte erneut versuchen.",
       "Authentication server returned an invalid sign-in response.": "Der Authentifizierungsserver hat eine ungültige Antwort zurückgegeben.",
@@ -40263,7 +40281,7 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-cloud-icon{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px}
 .bt-cloud-icon svg{width:15px;height:15px}
 .bt-cloud-code-hint{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px}
-.bt-cloud-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;font-weight:600;letter-spacing:.08em;padding:1px 6px;border-radius:6px;background:var(--bt-hover);color:var(--bt-ink);user-select:all}
+.bt-cloud-code{font-family:var(--bt-mono);font-size:12px;font-weight:600;letter-spacing:.08em;padding:1px 6px;border-radius:6px;background:var(--bt-hover);color:var(--bt-ink);user-select:all}
 .bt-cloud-manual-toggle{padding:10px 16px 12px}
 .bt-cloud-manual{display:flex;align-items:center;gap:8px;padding:12px 16px}
 .bt-cloud-manual-input{flex:1;min-width:0}
@@ -68405,7 +68423,7 @@ var FALLBACK_PROVIDERS = [
 function isRemoteBrowser() {
   if (typeof window === "undefined" || !window.location) return false;
   const { protocol, hostname } = window.location;
-  if (protocol === "file:" || !hostname) return false;
+  if (protocol !== "http:" && protocol !== "https:" || !hostname) return false;
   const lower = hostname.toLowerCase();
   return lower !== "127.0.0.1" && lower !== "localhost" && lower !== "[::1]" && lower !== "::1";
 }
@@ -68444,9 +68462,11 @@ function CloudAccountPage({ roster, actions, Section: Section2, Row: Row4 }) {
   const [busy, setBusy] = (0, import_react68.useState)(false);
   const [error, setError] = (0, import_react68.useState)("");
   const [copied, setCopied] = (0, import_react68.useState)(false);
+  const [copiedCode, setCopiedCode] = (0, import_react68.useState)(false);
   const [showManual, setShowManual] = (0, import_react68.useState)(() => Boolean(initial?.pending?.manualCallback));
   const [callbackUrl, setCallbackUrl] = (0, import_react68.useState)("");
   const copyTimer = (0, import_react68.useRef)(null);
+  const copyCodeTimer = (0, import_react68.useRef)(null);
   const live = (0, import_react68.useRef)(false);
   (0, import_react68.useEffect)(() => {
     if (!roster?.cloudAuth) return;
@@ -68465,6 +68485,7 @@ function CloudAccountPage({ roster, actions, Section: Section2, Row: Row4 }) {
       return () => {
         live.current = false;
         clearTimeout(copyTimer.current);
+        clearTimeout(copyCodeTimer.current);
       };
     }
     void actions.cloudAuthStatus().then((next) => {
@@ -68477,17 +68498,21 @@ function CloudAccountPage({ roster, actions, Section: Section2, Row: Row4 }) {
     return () => {
       live.current = false;
       clearTimeout(copyTimer.current);
+      clearTimeout(copyCodeTimer.current);
     };
   }, [actions]);
+  const signedIn = Boolean(status?.signedIn && status?.user);
   const pending = status?.pending ?? null;
   const pendingKey = pending ? `${pending.startedAt ?? ""}:${pending.authorizeUrl ?? ""}` : "";
   const pendingManual = Boolean(pending?.manualCallback);
   (0, import_react68.useEffect)(() => {
     setCallbackUrl("");
     setShowManual(pendingManual);
-  }, [pendingKey, pendingManual]);
+    setCopiedCode(false);
+    setError("");
+  }, [pendingKey, pendingManual, signedIn]);
   (0, import_react68.useEffect)(() => {
-    if (!pending) return void 0;
+    if (!pendingKey) return void 0;
     let cancelled = false;
     const timer3 = setInterval(() => {
       void actions.cloudAuthStatus?.().then((next) => {
@@ -68499,7 +68524,7 @@ function CloudAccountPage({ roster, actions, Section: Section2, Row: Row4 }) {
       cancelled = true;
       clearInterval(timer3);
     };
-  }, [pending, actions]);
+  }, [pendingKey, actions]);
   const start = async (providerId) => {
     if (readOnly || busy) return;
     setBusy(true);
@@ -68564,14 +68589,33 @@ function CloudAccountPage({ roster, actions, Section: Section2, Row: Row4 }) {
       return;
     }
     void task.then(() => {
+      if (!live.current) return;
       setCopied(true);
       clearTimeout(copyTimer.current);
-      copyTimer.current = setTimeout(() => setCopied(false), 2e3);
+      copyTimer.current = setTimeout(() => {
+        if (live.current) setCopied(false);
+      }, 2e3);
     }, () => {
-      setError(t("Clipboard is not available"));
+      if (live.current) setError(t("Clipboard is not available"));
     });
   };
-  const signedIn = Boolean(status?.signedIn && status?.user);
+  const copyCode2 = (code) => {
+    const task = navigator.clipboard?.writeText(code);
+    if (!task) {
+      setError(t("Clipboard is not available"));
+      return;
+    }
+    void task.then(() => {
+      if (!live.current) return;
+      setCopiedCode(true);
+      clearTimeout(copyCodeTimer.current);
+      copyCodeTimer.current = setTimeout(() => {
+        if (live.current) setCopiedCode(false);
+      }, 2e3);
+    }, () => {
+      if (live.current) setError(t("Clipboard is not available"));
+    });
+  };
   const user = status?.user ?? null;
   const hasServerProviders = Array.isArray(status?.providers) && status?.providersReachable !== false;
   const loadingProviders = !statusReady && !hasServerProviders;
@@ -68621,8 +68665,13 @@ function CloudAccountPage({ roster, actions, Section: Section2, Row: Row4 }) {
             hint: isDevicePending && pending.userCode ? (0, import_react68.createElement)(
               "span",
               { className: "bt-cloud-code-hint" },
-              t("Confirm code in your browser"),
-              (0, import_react68.createElement)("code", { className: "bt-cloud-code" }, pending.userCode)
+              t("Enter this code in your browser"),
+              (0, import_react68.createElement)("code", { className: "bt-cloud-code" }, pending.userCode),
+              (0, import_react68.createElement)("button", {
+                type: "button",
+                className: "bt-connector-link",
+                onClick: () => copyCode2(pending.userCode)
+              }, copiedCode ? t("Copied") : t("Copy"))
             ) : t("Complete sign-in in your browser")
           },
           (0, import_react68.createElement)(
