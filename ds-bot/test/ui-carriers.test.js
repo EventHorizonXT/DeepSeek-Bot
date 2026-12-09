@@ -251,6 +251,73 @@ test('DynamicIsland, IslandPod, IslandPanel, and IslandPager compose cleanly', (
   assert.equal(page, 1)
 })
 
+test('useIslandExit keeps the closing panel in the same .bt-island-slot without remounting and clears inert on reopen', () => {
+  const { ui, h, render } = loadUi()
+  const prevElement = globalThis.Element
+  const prevSetTimeout = globalThis.setTimeout
+  const prevClearTimeout = globalThis.clearTimeout
+  const timers = new Map()
+  let nextTimerId = 1
+  const fakeNode = { inert: false }
+  function Harness({ open, panel }) {
+    return ui.useIslandExit(open, panel)
+  }
+  try {
+    globalThis.Element = { prototype: { animate() {} } }
+    globalThis.setTimeout = (cb) => {
+      const id = nextTimerId++
+      timers.set(id, cb)
+      return id
+    }
+    globalThis.clearTimeout = (id) => { timers.delete(id) }
+
+    // 1. Open state mounts panel inside .bt-island-slot (not closing, inert=false)
+    const openTree = render(Harness, { open: true, panel: h('div', { className: 'bt-island-panel' }, 'Live') })
+    assert.equal(openTree.type, 'div')
+    assert.equal(openTree.props.className, 'bt-island-slot')
+    assert.equal(openTree.props['data-closing'], undefined)
+    openTree.props.ref(fakeNode)
+    assert.equal(fakeNode.inert, false)
+
+    // 2. Close keeps the EXACT same .bt-island-slot wrapper type with data-closing + inert=true
+    const closeTree = render(Harness, { open: false, panel: null })
+    assert.equal(closeTree.type, 'div')
+    assert.equal(closeTree.props.className, 'bt-island-slot')
+    assert.equal(closeTree.props['data-closing'], true)
+    assert.equal(closeTree.props['aria-hidden'], true)
+    assert.equal(textOf(closeTree), 'Live')
+    closeTree.props.ref(fakeNode)
+    assert.equal(fakeNode.inert, true)
+    assert.equal(timers.size, 1)
+
+    // 3. Re-opening mid-close cancels the exit timer and clears inert & data-closing
+    const reopenTree = render(Harness, { open: true, panel: h('div', { className: 'bt-island-panel' }, 'Live2') })
+    assert.equal(reopenTree.props.className, 'bt-island-slot')
+    assert.equal(reopenTree.props['data-closing'], undefined)
+    reopenTree.props.ref(fakeNode)
+    assert.equal(fakeNode.inert, false)
+    assert.equal(timers.size, 0)
+
+    // 4. Close again and let the exit timer settle -> unmounts cleanly
+    render(Harness, { open: false, panel: null })
+    assert.equal(timers.size, 1)
+    for (const cb of [...timers.values()]) cb()
+    const settledTree = render(Harness, { open: false, panel: null })
+    assert.equal(settledTree, null)
+
+    // 5. Opening with null panel clears stale lastPanel so a subsequent close does not flash old content
+    render(Harness, { open: true, panel: h('div', null, 'Old') })
+    render(Harness, { open: true, panel: null })
+    const afterNullClose = render(Harness, { open: false, panel: null })
+    assert.equal(afterNullClose, null)
+  } finally {
+    if (prevElement === undefined) delete globalThis.Element
+    else globalThis.Element = prevElement
+    globalThis.setTimeout = prevSetTimeout
+    globalThis.clearTimeout = prevClearTimeout
+  }
+})
+
 test('controls.js primitives (Switch, SettingSection, SettingRow, StatusAlert, SearchInput) work cleanly', () => {
   const { ui, render } = loadUi()
   const toggled = []
