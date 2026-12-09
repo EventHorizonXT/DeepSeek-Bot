@@ -201,6 +201,7 @@ export const DE = {
   "xAI plan": "xAI-Abo",
   "Sign in with xAI": "Mit xAI anmelden",
   "Browser sign-in": "Browser-Anmeldung",
+  "Use a device code instead": "Stattdessen Gerätecode verwenden",
   "Sign in to use your xAI plan": "Melde dich an, um dein xAI-Abo zu nutzen",
   "Your xAI session expired or was revoked. Sign in again.": "Deine xAI-Sitzung ist abgelaufen oder wurde widerrufen. Melde dich erneut an.",
   "xAI is temporarily unavailable. Retry without signing out.": "xAI ist vorübergehend nicht verfügbar. Versuche es erneut, ohne dich abzumelden.",

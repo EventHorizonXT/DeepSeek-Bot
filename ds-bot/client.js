@@ -213,6 +213,7 @@ var init_zh = __esm({
       "xAI plan": "xAI 套餐",
       "Sign in with xAI": "使用 xAI 登录",
       "Browser sign-in": "浏览器登录",
+      "Use a device code instead": "改用设备码登录",
       "Sign in to use your xAI plan": "登录以使用你的 xAI 套餐",
       "Your xAI session expired or was revoked. Sign in again.": "你的 xAI 会话已过期或被撤销，请重新登录。",
       "xAI is temporarily unavailable. Retry without signing out.": "xAI 暂时不可用，请重试，无需退出登录。",
@@ -4213,6 +4214,7 @@ var init_ja = __esm({
       "xAI plan": "xAI プラン",
       "Sign in with xAI": "xAI でサインイン",
       "Browser sign-in": "ブラウザーでサインイン",
+      "Use a device code instead": "デバイスコードでサインイン",
       "Sign in to use your xAI plan": "xAI プランを使うにはサインインしてください",
       "Your xAI session expired or was revoked. Sign in again.": "xAI セッションが期限切れか取り消されました。再度サインインしてください。",
       "xAI is temporarily unavailable. Retry without signing out.": "xAI は一時的に利用できません。サインアウトせずに再試行してください。",
@@ -8614,6 +8616,7 @@ var init_ko = __esm({
       "xAI plan": "xAI 요금제",
       "Sign in with xAI": "xAI로 로그인",
       "Browser sign-in": "브라우저 로그인",
+      "Use a device code instead": "대신 기기 코드 사용",
       "Sign in to use your xAI plan": "xAI 요금제를 사용하려면 로그인하세요",
       "Your xAI session expired or was revoked. Sign in again.": "xAI 세션이 만료되었거나 취소되었습니다. 다시 로그인하세요.",
       "xAI is temporarily unavailable. Retry without signing out.": "xAI를 일시적으로 사용할 수 없습니다. 로그아웃하지 않고 다시 시도하세요.",
@@ -13060,6 +13063,7 @@ var init_es = __esm({
       "xAI plan": "Plan de xAI",
       "Sign in with xAI": "Iniciar sesión con xAI",
       "Browser sign-in": "Inicio de sesión en navegador",
+      "Use a device code instead": "Usar un código de dispositivo",
       "Sign in to use your xAI plan": "Inicia sesión para usar tu plan de xAI",
       "Your xAI session expired or was revoked. Sign in again.": "Tu sesión de xAI ha caducado o se ha revocado. Vuelve a iniciar sesión.",
       "xAI is temporarily unavailable. Retry without signing out.": "xAI no está disponible temporalmente. Reintenta sin cerrar sesión.",
@@ -17506,6 +17510,7 @@ var init_fr = __esm({
       "xAI plan": "Forfait xAI",
       "Sign in with xAI": "Se connecter avec xAI",
       "Browser sign-in": "Connexion via navigateur",
+      "Use a device code instead": "Utiliser plutôt un code d’appareil",
       "Sign in to use your xAI plan": "Connectez-vous pour utiliser votre forfait xAI",
       "Your xAI session expired or was revoked. Sign in again.": "Votre session xAI a expiré ou a été révoquée. Reconnectez-vous.",
       "xAI is temporarily unavailable. Retry without signing out.": "xAI est temporairement indisponible. Réessayez sans vous déconnecter.",
@@ -21907,6 +21912,7 @@ var init_de = __esm({
       "xAI plan": "xAI-Abo",
       "Sign in with xAI": "Mit xAI anmelden",
       "Browser sign-in": "Browser-Anmeldung",
+      "Use a device code instead": "Stattdessen Gerätecode verwenden",
       "Sign in to use your xAI plan": "Melde dich an, um dein xAI-Abo zu nutzen",
       "Your xAI session expired or was revoked. Sign in again.": "Deine xAI-Sitzung ist abgelaufen oder wurde widerrufen. Melde dich erneut an.",
       "xAI is temporarily unavailable. Retry without signing out.": "xAI ist vorübergehend nicht verfügbar. Versuche es erneut, ohne dich abzumelden.",
@@ -77416,7 +77422,7 @@ function XaiPlanControls({ status, pending = null, error = "", notice = "", mode
   const button = (label, kind, body, disabled = working, extraClass = "") => (0, import_react84.createElement)("button", {
     key: `${kind}:${body?.method ?? ""}`,
     type: "button",
-    className: `${extraClass || `bt-soft bt-soft-sm${kind === "sign-out" ? " bt-secret-danger" : ""}`}`,
+    className: extraClass || `bt-soft bt-soft-sm${kind === "sign-out" ? " bt-secret-danger" : ""}`,
     disabled,
     onClick: () => operate(kind, body)
   }, t(label));
@@ -77435,8 +77441,7 @@ function XaiPlanControls({ status, pending = null, error = "", notice = "", mode
     controls.push(button("Cancel", "cancel", void 0, working && pending !== "sign-in"));
   } else {
     if (state === "signed-out" || state === "needs-sign-in") {
-      controls.push(button("Sign in with xAI", "sign-in", { method: "device" }));
-      controls.push(button("Browser sign-in", "sign-in", { method: "browser" }, working, "bt-connector-link"));
+      controls.push(button("Sign in with xAI", "sign-in", { method: "browser" }, working, "bt-send bt-soft-sm"));
     }
     if (state === "temporarily-unavailable") controls.push(button("Retry", "models"));
     if (state === "connected") controls.push(button("Refresh models", "models"));
@@ -77445,56 +77450,84 @@ function XaiPlanControls({ status, pending = null, error = "", notice = "", mode
   const hostError = !error && status?.error ? hostText(status.error) : "";
   const shownError = error || hostError;
   const hintText = state === "signing-in" && flow?.kind === "device" && flow.verificationUri ? t("Paste the code on {host} and authorize.", { host: flow.verificationUri.replace(/^https?:\/\//, "") }) : t(STATE_TEXT2[state] ?? "Checking xAI plan connection…");
-  return (0, import_react84.createElement)(
+  const showEmptyNotice = state === "connected" && showEmptyModels && models2.length === 0 && notice !== EMPTY_MODELS2;
+  const titleNode = account?.name || account?.email ? (0, import_react84.createElement)(
     "div",
-    { className: "bt-secret-edit-block bt-chatgpt" },
-    (0, import_react84.createElement)("div", { className: "bt-secret-edit-label" }, t("xAI plan")),
-    account?.name || account?.email ? (0, import_react84.createElement)(
+    { className: "bt-xai-plan-account" },
+    account.name ? (0, import_react84.createElement)("span", null, account.name) : null,
+    account.email ? (0, import_react84.createElement)("span", { className: "bt-set-hint" }, account.email) : null
+  ) : (0, import_react84.createElement)("span", null, t("xAI plan"));
+  const statusNode = state === "connected" ? (0, import_react84.createElement)("span", { className: "bt-pv-state", "data-state": "set", role: "status" }, t("Connected")) : state === "needs-sign-in" ? (0, import_react84.createElement)("span", { className: "bt-pv-state", "data-state": "missing", role: "status" }, hintText) : (0, import_react84.createElement)("span", { className: "bt-set-hint", role: "status" }, hintText);
+  return (0, import_react84.createElement)(
+    "section",
+    { className: "bt-set-section" },
+    (0, import_react84.createElement)("h3", null, t("Account")),
+    (0, import_react84.createElement)(
       "div",
-      { className: "bt-chatgpt-account" },
-      account.name ? (0, import_react84.createElement)("span", null, account.name) : null,
-      account.email ? (0, import_react84.createElement)("span", { className: "bt-set-hint" }, account.email) : null
-    ) : null,
-    (0, import_react84.createElement)("div", { className: "bt-set-hint", role: "status" }, hintText),
-    state === "signing-in" && flow?.kind === "device" && flow.userCode ? (0, import_react84.createElement)(
-      "div",
-      { className: "bt-connector-device" },
-      (0, import_react84.createElement)("code", { className: "bt-connector-code" }, flow.userCode),
-      (0, import_react84.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => copyUserCode(flow.userCode) }, t("Copy")),
-      copiedCode === flow.userCode ? (0, import_react84.createElement)(
-        "span",
-        { className: "bt-connector-copied", role: "status" },
-        (0, import_react84.createElement)("span", { className: "bt-connector-copied-text" }, (0, import_react84.createElement)(CheckIcon), t("Copied to clipboard"))
+      { className: "bt-set-card bt-pv-card bt-xai-plan" },
+      (0, import_react84.createElement)(
+        "div",
+        { className: "bt-set-row" },
+        (0, import_react84.createElement)("div", { className: "bt-set-copy" }, titleNode, statusNode),
+        (0, import_react84.createElement)("div", { className: "bt-set-control bt-xai-plan-actions", "aria-busy": working || void 0 }, controls)
+      ),
+      state === "signing-in" && flow?.kind === "device" && flow.userCode ? (0, import_react84.createElement)(
+        "div",
+        { className: "bt-xai-plan-sub" },
+        (0, import_react84.createElement)(
+          "div",
+          { className: "bt-connector-device" },
+          (0, import_react84.createElement)("code", { className: "bt-connector-code" }, flow.userCode),
+          (0, import_react84.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => copyUserCode(flow.userCode) }, t("Copy")),
+          copiedCode === flow.userCode ? (0, import_react84.createElement)(
+            "span",
+            { className: "bt-connector-copied", role: "status" },
+            (0, import_react84.createElement)("span", { className: "bt-connector-copied-text" }, (0, import_react84.createElement)(CheckIcon), t("Copied to clipboard"))
+          ) : null
+        )
+      ) : null,
+      isBrowserSigningIn ? (0, import_react84.createElement)(
+        "div",
+        { className: "bt-xai-plan-sub" },
+        pasting ? (0, import_react84.createElement)(
+          "div",
+          { className: "bt-connector-form-row" },
+          (0, import_react84.createElement)("input", {
+            className: "bt-input",
+            "aria-label": t("Paste the address you land on"),
+            placeholder: t("Paste the address you land on"),
+            value: pasteInput,
+            spellCheck: false,
+            autoComplete: "off",
+            onChange: (event) => setPasteInput(event.target.value)
+          }),
+          (0, import_react84.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm",
+            disabled: working || pasteInput.trim() === "",
+            onClick: () => operate("code", { input: pasteInput.trim() })
+          }, t("Finish sign-in"))
+        ) : [
+          button("Use a device code instead", "sign-in", { method: "device" }, working, "bt-connector-link"),
+          (0, import_react84.createElement)("button", { key: "paste-toggle", type: "button", className: "bt-connector-link", onClick: () => setPasting(true) }, t("Did not come back here?"))
+        ]
+      ) : null,
+      showEmptyNotice ? (0, import_react84.createElement)(
+        "div",
+        { className: "bt-xai-plan-sub" },
+        (0, import_react84.createElement)("span", { className: "bt-set-hint" }, t(EMPTY_MODELS2))
+      ) : null,
+      notice ? (0, import_react84.createElement)(
+        "div",
+        { className: "bt-xai-plan-sub" },
+        (0, import_react84.createElement)("span", { className: "bt-set-hint", role: "status" }, t(notice))
+      ) : null,
+      shownError ? (0, import_react84.createElement)(
+        "div",
+        { className: "bt-xai-plan-sub" },
+        (0, import_react84.createElement)("span", { className: "bt-set-hint", "data-error": "", role: "alert" }, shownError)
       ) : null
-    ) : null,
-    isBrowserSigningIn ? pasting ? (0, import_react84.createElement)(
-      "div",
-      { className: "bt-connector-form-row" },
-      (0, import_react84.createElement)("input", {
-        className: "bt-input",
-        "aria-label": t("Paste the address you land on"),
-        placeholder: t("Paste the address you land on"),
-        value: pasteInput,
-        spellCheck: false,
-        autoComplete: "off",
-        onChange: (event) => setPasteInput(event.target.value)
-      }),
-      (0, import_react84.createElement)("button", {
-        type: "button",
-        className: "bt-soft bt-soft-sm",
-        disabled: working || pasteInput.trim() === "",
-        onClick: () => operate("code", { input: pasteInput.trim() })
-      }, t("Finish sign-in"))
-    ) : (0, import_react84.createElement)("button", { type: "button", className: "bt-connector-link bt-connector-aside", onClick: () => setPasting(true) }, t("Did not come back here?")) : null,
-    state === "connected" && showEmptyModels && models2.length === 0 && notice !== EMPTY_MODELS2 ? (0, import_react84.createElement)("div", { className: "bt-set-hint" }, t(EMPTY_MODELS2)) : null,
-    models2.length > 0 ? (0, import_react84.createElement)(
-      "div",
-      { className: "bt-provider-models", "aria-label": t("Models") },
-      models2.map((model) => (0, import_react84.createElement)("span", { key: model.ref ?? model.id, className: "bt-tag", title: model.ref ?? model.id }, model.name ?? model.id))
-    ) : null,
-    (0, import_react84.createElement)("div", { className: "bt-secret-row-actions", "aria-busy": working || void 0 }, controls),
-    notice ? (0, import_react84.createElement)("div", { className: "bt-set-hint", role: "status" }, t(notice)) : null,
-    shownError ? (0, import_react84.createElement)("div", { className: "bt-set-hint", "data-error": "", role: "alert" }, shownError) : null
+    )
   );
 }
 
@@ -79340,10 +79373,13 @@ function ProviderEditor({ kind, id, actions, roster }) {
     const ticket = ++loads.current;
     const current2 = () => live.current && ticket === loads.current;
     return translated(actions.providerDetail(id, kind === "custom" ? { custom: true } : void 0)).then((next) => {
-      if (current2()) {
-        setLoadError("");
-        adopt2(next, keepDraft2);
+      if (!current2()) return;
+      if (kind === "new" && next?.auth === "xai-plan" && !next?.isNew) {
+        actions.openSettings("models", `provider:${id}`);
+        return;
       }
+      setLoadError("");
+      adopt2(next, keepDraft2);
     }, (failure) => {
       if (current2()) setLoadError(failure.message);
     });
@@ -79368,10 +79404,13 @@ function ProviderEditor({ kind, id, actions, roster }) {
   if (loadError) return (0, import_react87.createElement)("div", { className: "bt-pv-page" }, (0, import_react87.createElement)("p", { className: "bt-set-hint", "data-error": "", role: "alert" }, loadError));
   if (detail === null || draft === null) return (0, import_react87.createElement)("div", { className: "bt-pv-page" }, (0, import_react87.createElement)(Skeleton2, { rows: 4 }));
   const writable = detail.writable !== false;
+  const isChatGPT = detail.auth === "chatgpt";
+  const isXaiPlan = detail.auth === "xai-plan";
+  const isPlan = isChatGPT || isXaiPlan;
   const api = draft.api || detail.api?.value || "";
   const patch = patchOf(detail, base, draft);
   const keyChange = draft.key === null || typeof draft.key === "string" && draft.key.trim() !== "";
-  const dirty = creating || Object.keys(patch).length > 0 || keyChange;
+  const dirty = creating && !isPlan || Object.keys(patch).length > 0 || keyChange;
   const impact = !creating && (patch.models !== void 0 || patch.modelOverrides !== void 0) ? impactOf(detail, draft, roster) : { switching: [], failed: [], local: [] };
   const missing = [];
   if (kind === "custom") {
@@ -79481,9 +79520,6 @@ function ProviderEditor({ kind, id, actions, roster }) {
     setSaveError(failure.message);
     return false;
   });
-  const isChatGPT = detail.auth === "chatgpt";
-  const isXaiPlan = detail.auth === "xai-plan";
-  const isPlan = isChatGPT || isXaiPlan;
   const fields = detail.fields ?? [];
   const customFields = kind === "custom";
   const showConnection = customFields || detail.key !== null || fields.includes("baseURL") || fields.includes("displayName") || fields.includes("api");
@@ -79506,7 +79542,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
     { ref: page, className: "bt-pv-page", "data-tour": "provider-page" },
     (0, import_react87.createElement)(Hero, { detail, draft, kind, roster }),
     (detail.id === "openai" || isChatGPT) && actions.chatgpt && kind !== "custom" ? (0, import_react87.createElement)("section", { className: "bt-set-section" }, (0, import_react87.createElement)(ChatGPTSettings, { actions, apply: apply2, provider: isChatGPT ? { ...detail, models: detail.models?.served ?? [] } : void 0 })) : null,
-    (detail.id === "xai" || isXaiPlan) && actions.xaiPlan && kind !== "custom" ? (0, import_react87.createElement)("section", { className: "bt-set-section" }, (0, import_react87.createElement)(XaiPlanSettings, { actions, apply: apply2, provider: isXaiPlan ? { ...detail, models: detail.models?.served ?? [] } : void 0 })) : null,
+    isXaiPlan && actions.xaiPlan && kind !== "custom" ? (0, import_react87.createElement)(XaiPlanSettings, { actions, apply: apply2, provider: !detail.isNew ? { ...detail, models: detail.models?.served ?? [] } : void 0 }) : null,
     showConnection ? (0, import_react87.createElement)(
       "section",
       { className: "bt-set-section" },
@@ -79636,7 +79672,7 @@ function Hero({ detail, draft, kind, roster }) {
         "div",
         { className: "bt-pv-hero-meta" },
         kind === "custom" ? null : (0, import_react87.createElement)("code", null, detail.id),
-        (0, import_react87.createElement)("span", null, t("{count} models", { count })),
+        detail.isNew && detail.auth === "xai-plan" && count === 0 ? null : (0, import_react87.createElement)("span", null, t("{count} models", { count })),
         state ? (0, import_react87.createElement)("span", { className: "bt-pv-state", "data-state": state[0] }, state[1]) : null,
         detail.error ? (0, import_react87.createElement)("span", { "data-error": "" }, detail.error) : null
       )
@@ -79772,6 +79808,13 @@ var PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 .bt-provider-models{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .bt-provider-models .bt-tag{max-width:220px}
 .bt-pv-page .bt-chatgpt .bt-provider-models{display:none}
+.bt-xai-plan-account{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;min-width:0;overflow-wrap:anywhere}
+.bt-xai-plan-actions{flex-wrap:wrap;justify-content:flex-end}
+.bt-xai-plan-sub{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 16px;min-height:0}
+.bt-xai-plan-sub .bt-connector-form-row{flex:1;min-width:0}
+.bt-xai-plan-sub .bt-connector-form-row>:first-child{flex:1;min-width:0}
+.bt-xai-plan-sub .bt-set-hint{margin:0}
+.bt-xai-plan-sub [data-error]{color:var(--bt-danger)}
 .bt-pv-logo{flex:none;width:32px;height:32px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:var(--bt-hover);color:var(--bt-ink);font-size:13px;font-weight:600;line-height:1;box-shadow:inset 0 0 0 .5px var(--bt-line-2)}
 .bt-pv-logo[data-size="36"]{width:36px;height:36px;border-radius:10px;font-size:14px}
 .bt-pv-logo[data-size="44"]{width:44px;height:44px;border-radius:12px;font-size:17px}

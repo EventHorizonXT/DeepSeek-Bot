@@ -883,3 +883,49 @@ test('relay maps non-state token errors to 503, deduplicates concurrent 401 refr
   assert.equal(seenFailedToken, 'expired-token')
   assert.equal(cleared, 1)
 })
+
+test('providersView lists xAI (plan) in addable before sign-in and providerDetail returns a clean subscription setup view', async (t) => {
+  const f = createFixture(t, {
+    fetchImpl: async (url) => {
+      if (url.endsWith('/oauth2/token')) {
+        return jsonResponse({
+          access_token: makeJwt({ email: 'plan@xai.example', exp: Math.floor(Date.now() / 1000) + 3600 }),
+          refresh_token: 'rt-plan-1',
+          expires_in: 3600,
+        })
+      }
+      if (url.endsWith('/v1/models')) {
+        return jsonResponse({ data: [{ id: 'grok-4.5' }] })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    },
+  })
+
+  const before = await f.rt.providersView()
+  assert.ok(before.addable.some(item => item.id === 'xai-plan' && item.auth === 'xai-plan'))
+  assert.equal(before.providers.some(item => item.id === 'xai-plan'), false)
+
+  const draftDetail = await f.rt.providerDetail('xai-plan')
+  assert.equal(draftDetail.id, 'xai-plan')
+  assert.equal(draftDetail.auth, 'xai-plan')
+  assert.equal(draftDetail.isNew, true)
+  assert.equal(draftDetail.key, null)
+  assert.deepEqual(draftDetail.fields, [])
+  assert.equal(draftDetail.family, undefined)
+  assert.equal(draftDetail.retry, null)
+
+  const started = await f.post('xai-plan-sign-in', { method: 'browser' })
+  assert.equal(started.ok, true)
+  const state = new URL(started.value.pending.url).searchParams.get('state')
+  const done = await f.post('xai-plan-code', { input: `http://127.0.0.1:56121/callback?code=plan-code&state=${encodeURIComponent(state)}` })
+  assert.equal(done.ok, true)
+  assert.equal(done.value.state, 'connected')
+
+  const after = await f.rt.providersView()
+  assert.equal(after.addable.some(item => item.id === 'xai-plan'), false)
+  assert.ok(after.providers.some(item => item.id === 'xai-plan' && item.auth === 'xai-plan'))
+  const liveDetail = await f.rt.providerDetail('xai-plan')
+  assert.equal(liveDetail.isNew, false)
+  assert.equal(liveDetail.family, 'pi-ai')
+  assert.ok(liveDetail.models.served.some(m => m.id === 'grok-4.5'))
+})

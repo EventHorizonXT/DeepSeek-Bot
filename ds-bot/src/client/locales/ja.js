@@ -201,6 +201,7 @@ export const JA = {
   "xAI plan": "xAI プラン",
   "Sign in with xAI": "xAI でサインイン",
   "Browser sign-in": "ブラウザーでサインイン",
+  "Use a device code instead": "デバイスコードでサインイン",
   "Sign in to use your xAI plan": "xAI プランを使うにはサインインしてください",
   "Your xAI session expired or was revoked. Sign in again.": "xAI セッションが期限切れか取り消されました。再度サインインしてください。",
   "xAI is temporarily unavailable. Retry without signing out.": "xAI は一時的に利用できません。サインアウトせずに再試行してください。",

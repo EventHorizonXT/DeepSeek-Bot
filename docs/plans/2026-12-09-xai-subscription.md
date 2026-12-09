@@ -20,5 +20,5 @@ Let users sign in with their xAI subscription (SuperGrok / X Premium+) via OAuth
   - Refuses manual API key edits or route removal on `xai-plan`, directing users to xAI plan sign-in/sign-out.
   - Applies `fallbackXaiReasoningEfforts` when saving or refreshing `xai-plan` models.
 - **Client UI (`ds-bot/src/client/xai-plan-settings.js`, `providers-page.js`)**:
-  - Mounted inside `Settings → Models → Providers` on both the `xAI` (`xai` / `new:xai`) and `xAI (plan)` (`xai-plan`) pages.
-  - Reuses DS Bot's canonical `.bt-secret-edit-block.bt-chatgpt` and `.bt-connector-device` / `.bt-connector-code` patterns with zero custom CSS.
+  - Listed as its own `xAI (plan)` entry in `Settings → Models → Add a provider` (without cluttering the `xai` API-key form).
+  - Opens a dedicated `xAI (plan)` page with an `Account` card (`.bt-set-card` / `.bt-set-row`) and a single primary `Sign in with xAI` action (browser PKCE loopback with automatic `EADDRINUSE` fallback to device code, plus an inline `Use a device code instead` switch while signing in); hides API key, endpoint, and floating `Add provider` save bar before sign-in, then transitions directly into `provider:xai-plan` once connected.

@@ -340,7 +340,15 @@ function ProviderEditor({ kind, id, actions, roster }) {
     const ticket = ++loads.current
     const current = () => live.current && ticket === loads.current
     return translated(actions.providerDetail(id, kind === 'custom' ? { custom: true } : undefined))
-      .then((next) => { if (current()) { setLoadError(''); adopt(next, keepDraft) } }, (failure) => { if (current()) setLoadError(failure.message) })
+      .then((next) => {
+        if (!current()) return
+        if (kind === 'new' && next?.auth === 'xai-plan' && !next?.isNew) {
+          actions.openSettings('models', `provider:${id}`)
+          return
+        }
+        setLoadError('')
+        adopt(next, keepDraft)
+      }, (failure) => { if (current()) setLoadError(failure.message) })
   }
   useEffect(() => { void load(true) }, [])
 
@@ -363,10 +371,13 @@ function ProviderEditor({ kind, id, actions, roster }) {
   if (detail === null || draft === null) return h('div', { className: 'bt-pv-page' }, h(Skeleton, { rows: 4 }))
 
   const writable = detail.writable !== false
+  const isChatGPT = detail.auth === 'chatgpt'
+  const isXaiPlan = detail.auth === 'xai-plan'
+  const isPlan = isChatGPT || isXaiPlan
   const api = draft.api || detail.api?.value || ''
   const patch = patchOf(detail, base, draft)
   const keyChange = draft.key === null || (typeof draft.key === 'string' && draft.key.trim() !== '')
-  const dirty = creating || Object.keys(patch).length > 0 || keyChange
+  const dirty = (creating && !isPlan) || Object.keys(patch).length > 0 || keyChange
   const impact = !creating && (patch.models !== undefined || patch.modelOverrides !== undefined) ? impactOf(detail, draft, roster) : { switching: [], failed: [], local: [] }
   const missing = []
   if (kind === 'custom') {
@@ -450,11 +461,8 @@ function ProviderEditor({ kind, id, actions, roster }) {
       .catch((failure) => { if (live.current) { setSaveError(failure.message); setSaving(false); setConfirmRemove(false) } })
       .finally(() => { busy.current = false })
   }
-  // ChatGPT's own sign-in reports through `apply`; the page reads the provider again.
+  // ChatGPT and xAI plan sign-in report through `apply`; the page reads the provider again.
   const apply = promise => translated(promise).then(() => { void load(false); return true }, (failure) => { setSaveError(failure.message); return false })
-  const isChatGPT = detail.auth === 'chatgpt'
-  const isXaiPlan = detail.auth === 'xai-plan'
-  const isPlan = isChatGPT || isXaiPlan
   const fields = detail.fields ?? []
   const customFields = kind === 'custom'
   const showConnection = customFields || detail.key !== null || fields.includes('baseURL') || fields.includes('displayName') || fields.includes('api')
@@ -471,8 +479,8 @@ function ProviderEditor({ kind, id, actions, roster }) {
     h(Hero, { detail, draft, kind, roster }),
     (detail.id === 'openai' || isChatGPT) && actions.chatgpt && kind !== 'custom'
       ? h('section', { className: 'bt-set-section' }, h(ChatGPTSettings, { actions, apply, provider: isChatGPT ? { ...detail, models: detail.models?.served ?? [] } : undefined })) : null,
-    (detail.id === 'xai' || isXaiPlan) && actions.xaiPlan && kind !== 'custom'
-      ? h('section', { className: 'bt-set-section' }, h(XaiPlanSettings, { actions, apply, provider: isXaiPlan ? { ...detail, models: detail.models?.served ?? [] } : undefined })) : null,
+    isXaiPlan && actions.xaiPlan && kind !== 'custom'
+      ? h(XaiPlanSettings, { actions, apply, provider: !detail.isNew ? { ...detail, models: detail.models?.served ?? [] } : undefined }) : null,
     showConnection ? h('section', { className: 'bt-set-section' },
       h('h3', null, t('Connection')),
       h('div', { className: 'bt-set-card bt-pv-card bt-pv-fields' },
@@ -543,7 +551,7 @@ function Hero({ detail, draft, kind, roster }) {
       h('div', { className: 'bt-pv-hero-name' }, name),
       h('div', { className: 'bt-pv-hero-meta' },
         kind === 'custom' ? null : h('code', null, detail.id),
-        h('span', null, t('{count} models', { count })),
+        detail.isNew && detail.auth === 'xai-plan' && count === 0 ? null : h('span', null, t('{count} models', { count })),
         state ? h('span', { className: 'bt-pv-state', 'data-state': state[0] }, state[1]) : null,
         detail.error ? h('span', { 'data-error': '' }, detail.error) : null)),
     h(UsedBy, { bots, size: 24 }))
@@ -642,6 +650,13 @@ export const PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 .bt-provider-models{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .bt-provider-models .bt-tag{max-width:220px}
 .bt-pv-page .bt-chatgpt .bt-provider-models{display:none}
+.bt-xai-plan-account{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;min-width:0;overflow-wrap:anywhere}
+.bt-xai-plan-actions{flex-wrap:wrap;justify-content:flex-end}
+.bt-xai-plan-sub{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 16px;min-height:0}
+.bt-xai-plan-sub .bt-connector-form-row{flex:1;min-width:0}
+.bt-xai-plan-sub .bt-connector-form-row>:first-child{flex:1;min-width:0}
+.bt-xai-plan-sub .bt-set-hint{margin:0}
+.bt-xai-plan-sub [data-error]{color:var(--bt-danger)}
 .bt-pv-logo{flex:none;width:32px;height:32px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;background:var(--bt-hover);color:var(--bt-ink);font-size:13px;font-weight:600;line-height:1;box-shadow:inset 0 0 0 .5px var(--bt-line-2)}
 .bt-pv-logo[data-size="36"]{width:36px;height:36px;border-radius:10px;font-size:14px}
 .bt-pv-logo[data-size="44"]{width:44px;height:44px;border-radius:12px;font-size:17px}

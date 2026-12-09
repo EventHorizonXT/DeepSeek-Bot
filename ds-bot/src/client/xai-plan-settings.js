@@ -193,7 +193,7 @@ export function XaiPlanControls({ status, pending = null, error = '', notice = '
   const button = (label, kind, body, disabled = working, extraClass = '') => h('button', {
     key: `${kind}:${body?.method ?? ''}`,
     type: 'button',
-    className: `${extraClass || `bt-soft bt-soft-sm${kind === 'sign-out' ? ' bt-secret-danger' : ''}`}`,
+    className: extraClass || `bt-soft bt-soft-sm${kind === 'sign-out' ? ' bt-secret-danger' : ''}`,
     disabled,
     onClick: () => operate(kind, body),
   }, t(label))
@@ -213,8 +213,7 @@ export function XaiPlanControls({ status, pending = null, error = '', notice = '
     controls.push(button('Cancel', 'cancel', undefined, working && pending !== 'sign-in'))
   } else {
     if (state === 'signed-out' || state === 'needs-sign-in') {
-      controls.push(button('Sign in with xAI', 'sign-in', { method: 'device' }))
-      controls.push(button('Browser sign-in', 'sign-in', { method: 'browser' }, working, 'bt-connector-link'))
+      controls.push(button('Sign in with xAI', 'sign-in', { method: 'browser' }, working, 'bt-send bt-soft-sm'))
     }
     if (state === 'temporarily-unavailable') controls.push(button('Retry', 'models'))
     if (state === 'connected') controls.push(button('Refresh models', 'models'))
@@ -226,42 +225,58 @@ export function XaiPlanControls({ status, pending = null, error = '', notice = '
   const hintText = state === 'signing-in' && flow?.kind === 'device' && flow.verificationUri
     ? t('Paste the code on {host} and authorize.', { host: flow.verificationUri.replace(/^https?:\/\//, '') })
     : t(STATE_TEXT[state] ?? 'Checking xAI plan connection…')
+  const showEmptyNotice = state === 'connected' && showEmptyModels && models.length === 0 && notice !== EMPTY_MODELS
 
-  return h('div', { className: 'bt-secret-edit-block bt-chatgpt' },
-    h('div', { className: 'bt-secret-edit-label' }, t('xAI plan')),
-    account?.name || account?.email ? h('div', { className: 'bt-chatgpt-account' },
+  const titleNode = account?.name || account?.email
+    ? h('div', { className: 'bt-xai-plan-account' },
       account.name ? h('span', null, account.name) : null,
-      account.email ? h('span', { className: 'bt-set-hint' }, account.email) : null) : null,
-    h('div', { className: 'bt-set-hint', role: 'status' }, hintText),
-    state === 'signing-in' && flow?.kind === 'device' && flow.userCode ? h('div', { className: 'bt-connector-device' },
-      h('code', { className: 'bt-connector-code' }, flow.userCode),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => copyUserCode(flow.userCode) }, t('Copy')),
-      copiedCode === flow.userCode ? h('span', { className: 'bt-connector-copied', role: 'status' },
-        h('span', { className: 'bt-connector-copied-text' }, h(CheckIcon), t('Copied to clipboard'))) : null) : null,
-    isBrowserSigningIn ? (
-      pasting
-        ? h('div', { className: 'bt-connector-form-row' },
-          h('input', {
-            className: 'bt-input',
-            'aria-label': t('Paste the address you land on'),
-            placeholder: t('Paste the address you land on'),
-            value: pasteInput,
-            spellCheck: false,
-            autoComplete: 'off',
-            onChange: event => setPasteInput(event.target.value),
-          }),
-          h('button', {
-            type: 'button',
-            className: 'bt-soft bt-soft-sm',
-            disabled: working || pasteInput.trim() === '',
-            onClick: () => operate('code', { input: pasteInput.trim() }),
-          }, t('Finish sign-in')))
-        : h('button', { type: 'button', className: 'bt-connector-link bt-connector-aside', onClick: () => setPasting(true) }, t('Did not come back here?'))
-    ) : null,
-    state === 'connected' && showEmptyModels && models.length === 0 && notice !== EMPTY_MODELS ? h('div', { className: 'bt-set-hint' }, t(EMPTY_MODELS)) : null,
-    models.length > 0 ? h('div', { className: 'bt-provider-models', 'aria-label': t('Models') },
-      models.map(model => h('span', { key: model.ref ?? model.id, className: 'bt-tag', title: model.ref ?? model.id }, model.name ?? model.id))) : null,
-    h('div', { className: 'bt-secret-row-actions', 'aria-busy': working || undefined }, controls),
-    notice ? h('div', { className: 'bt-set-hint', role: 'status' }, t(notice)) : null,
-    shownError ? h('div', { className: 'bt-set-hint', 'data-error': '', role: 'alert' }, shownError) : null)
+      account.email ? h('span', { className: 'bt-set-hint' }, account.email) : null)
+    : h('span', null, t('xAI plan'))
+
+  const statusNode = state === 'connected'
+    ? h('span', { className: 'bt-pv-state', 'data-state': 'set', role: 'status' }, t('Connected'))
+    : state === 'needs-sign-in'
+      ? h('span', { className: 'bt-pv-state', 'data-state': 'missing', role: 'status' }, hintText)
+      : h('span', { className: 'bt-set-hint', role: 'status' }, hintText)
+
+  return h('section', { className: 'bt-set-section' },
+    h('h3', null, t('Account')),
+    h('div', { className: 'bt-set-card bt-pv-card bt-xai-plan' },
+      h('div', { className: 'bt-set-row' },
+        h('div', { className: 'bt-set-copy' }, titleNode, statusNode),
+        h('div', { className: 'bt-set-control bt-xai-plan-actions', 'aria-busy': working || undefined }, controls)),
+      state === 'signing-in' && flow?.kind === 'device' && flow.userCode ? h('div', { className: 'bt-xai-plan-sub' },
+        h('div', { className: 'bt-connector-device' },
+          h('code', { className: 'bt-connector-code' }, flow.userCode),
+          h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => copyUserCode(flow.userCode) }, t('Copy')),
+          copiedCode === flow.userCode ? h('span', { className: 'bt-connector-copied', role: 'status' },
+            h('span', { className: 'bt-connector-copied-text' }, h(CheckIcon), t('Copied to clipboard'))) : null)) : null,
+      isBrowserSigningIn ? h('div', { className: 'bt-xai-plan-sub' },
+        pasting
+          ? h('div', { className: 'bt-connector-form-row' },
+            h('input', {
+              className: 'bt-input',
+              'aria-label': t('Paste the address you land on'),
+              placeholder: t('Paste the address you land on'),
+              value: pasteInput,
+              spellCheck: false,
+              autoComplete: 'off',
+              onChange: event => setPasteInput(event.target.value),
+            }),
+            h('button', {
+              type: 'button',
+              className: 'bt-soft bt-soft-sm',
+              disabled: working || pasteInput.trim() === '',
+              onClick: () => operate('code', { input: pasteInput.trim() }),
+            }, t('Finish sign-in')))
+          : [
+            button('Use a device code instead', 'sign-in', { method: 'device' }, working, 'bt-connector-link'),
+            h('button', { key: 'paste-toggle', type: 'button', className: 'bt-connector-link', onClick: () => setPasting(true) }, t('Did not come back here?')),
+          ]) : null,
+      showEmptyNotice ? h('div', { className: 'bt-xai-plan-sub' },
+        h('span', { className: 'bt-set-hint' }, t(EMPTY_MODELS))) : null,
+      notice ? h('div', { className: 'bt-xai-plan-sub' },
+        h('span', { className: 'bt-set-hint', role: 'status' }, t(notice))) : null,
+      shownError ? h('div', { className: 'bt-xai-plan-sub' },
+        h('span', { className: 'bt-set-hint', 'data-error': '', role: 'alert' }, shownError)) : null))
 }

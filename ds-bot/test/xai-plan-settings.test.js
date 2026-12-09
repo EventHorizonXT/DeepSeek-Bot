@@ -97,11 +97,11 @@ function bench(overrides = {}, { withWindow = false } = {}) {
 
 test('all xAI plan states render exact controls without exposing credentials', () => {
   const cases = [
-    [{ state: 'signed-out' }, ['Sign in with xAI', 'Browser sign-in']],
-    [{ state: 'signing-in', pending: { kind: 'device', userCode: 'WXYZ-9876', verificationUri: 'https://auth.x.ai/device' } }, ['Copy', 'Open again', 'Cancel']],
-    [{ state: 'signing-in', pending: { kind: 'browser', url: 'https://auth.x.ai/oauth2/authorize' } }, ['Did not come back here?', 'Open again', 'Cancel']],
+    [{ state: 'signed-out' }, ['Sign in with xAI']],
+    [{ state: 'signing-in', pending: { kind: 'device', userCode: 'WXYZ-9876', verificationUri: 'https://auth.x.ai/device' } }, ['Open again', 'Cancel', 'Copy']],
+    [{ state: 'signing-in', pending: { kind: 'browser', url: 'https://auth.x.ai/oauth2/authorize' } }, ['Open again', 'Cancel', 'Use a device code instead', 'Did not come back here?']],
     [{ state: 'connected', account: { name: 'Ada', email: 'ada@xai.example' } }, ['Refresh models', 'Sign out']],
-    [{ state: 'needs-sign-in', account: { email: 'ada@xai.example' } }, ['Sign in with xAI', 'Browser sign-in', 'Sign out']],
+    [{ state: 'needs-sign-in', account: { email: 'ada@xai.example' } }, ['Sign in with xAI', 'Sign out']],
     [{ state: 'temporarily-unavailable', error: 'HTTP 403 tier limit' }, ['Retry', 'Sign out']],
   ]
   for (const [status, labels] of cases) {
@@ -112,6 +112,22 @@ test('all xAI plan states render exact controls without exposing credentials', (
     if (status.pending?.userCode) assert.match(textOf(tree), /WXYZ-9876/)
     if (status.error) assert.match(textOf(tree), /HTTP 403 tier limit/)
   }
+})
+
+test('primary sign-in uses browser flow and signing-in offers switching to device code', () => {
+  const b = bench()
+  const sent = []
+  const signedOut = b.controls({ status: { state: 'signed-out' }, operate: (...args) => sent.push(args) })
+  buttons(signedOut).find(node => textOf(node) === 'Sign in with xAI').props.onClick()
+  const browserPending = b.controls({
+    status: { state: 'signing-in', pending: { kind: 'browser', url: 'https://auth.x.ai/oauth2/authorize' } },
+    operate: (...args) => sent.push(args),
+  })
+  buttons(browserPending).find(node => textOf(node) === 'Use a device code instead').props.onClick()
+  assert.deepEqual(structuredClone(sent), [
+    ['sign-in', { method: 'browser' }],
+    ['sign-in', { method: 'device' }],
+  ])
 })
 
 test('browser sign-in manual fallback reveals paste input, submits callback code, and resets when leaving browser flow', () => {

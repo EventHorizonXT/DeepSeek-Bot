@@ -165,6 +165,7 @@ export const ZH = {
   'xAI plan': 'xAI 套餐',
   'Sign in with xAI': '使用 xAI 登录',
   'Browser sign-in': '浏览器登录',
+  'Use a device code instead': '改用设备码登录',
   'Sign in to use your xAI plan': '登录以使用你的 xAI 套餐',
   'Your xAI session expired or was revoked. Sign in again.': '你的 xAI 会话已过期或被撤销，请重新登录。',
   'xAI is temporarily unavailable. Retry without signing out.': 'xAI 暂时不可用，请重试，无需退出登录。',

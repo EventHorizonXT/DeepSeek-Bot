@@ -201,6 +201,7 @@ export const KO = {
   "xAI plan": "xAI 요금제",
   "Sign in with xAI": "xAI로 로그인",
   "Browser sign-in": "브라우저 로그인",
+  "Use a device code instead": "대신 기기 코드 사용",
   "Sign in to use your xAI plan": "xAI 요금제를 사용하려면 로그인하세요",
   "Your xAI session expired or was revoked. Sign in again.": "xAI 세션이 만료되었거나 취소되었습니다. 다시 로그인하세요.",
   "xAI is temporarily unavailable. Retry without signing out.": "xAI를 일시적으로 사용할 수 없습니다. 로그아웃하지 않고 다시 시도하세요.",

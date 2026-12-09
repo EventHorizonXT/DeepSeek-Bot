@@ -475,6 +475,11 @@ export function install(rt) {
     }
     // The ones that come with the setup first, then the added ones as DSH lists them.
     providers.sort((a, b) => Number(a.removable) - Number(b.removable))
+    if (typeof rt.xaiPlanEndpoint === 'function' && map.has(PI_AI)
+      && !providers.some(item => item.id === XAI_PLAN_PROVIDER)
+      && !addable.some(item => item.id === XAI_PLAN_PROVIDER)) {
+      addable.push({ id: XAI_PLAN_PROVIDER, name: 'xAI (plan)', auth: 'xai-plan' })
+    }
     return { available: true, providers, addable, protocols: protocolsOf(map.get(PI_AI)), revision: map.get(PI_AI)?.revision }
   }
 
@@ -664,8 +669,38 @@ export function install(rt) {
     const { settings, credentials } = usable()
     const map = sections(settings)
     if (custom) return customTemplate(map, settings)
-    const entry = entryOf(String(provider ?? ''))
-    if (entry === undefined) throw invalid(`${provider} is not set up`)
+    const providerId = String(provider ?? '')
+    const entry = entryOf(providerId)
+    if (entry === undefined) {
+      if (providerId === XAI_PLAN_PROVIDER && typeof rt.xaiPlanEndpoint === 'function' && map.has(PI_AI)) {
+        return {
+          id: XAI_PLAN_PROVIDER,
+          name: 'xAI (plan)',
+          auth: 'xai-plan',
+          isNew: true,
+          custom: false,
+          writable: true,
+          removable: false,
+          key: null,
+          env: [],
+          fields: [],
+          models: {
+            user: null,
+            overrides: null,
+            inherited: [],
+            installed: [],
+            served: [],
+            defaults: PI_AI_DEFAULTS,
+            reasoningLevels: [],
+            levelsOnly: false,
+            listable: false,
+            maxModels: MAX_MODELS,
+          },
+          retry: null,
+        }
+      }
+      throw invalid(`${provider} is not set up`)
+    }
     const section = map.get(entry.settingsNs)
     const profile = profileOf(entry, map)
     const user = profileOf(entry, map, 'user') ?? {}
