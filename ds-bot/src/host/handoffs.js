@@ -268,6 +268,14 @@ export function install(rt) {
       whole.delete(oldest)
     }
   }
+  const setUnbackedWhole = (id, body) => {
+    const prev = whole.get(id)
+    if (prev !== undefined) {
+      wholeChars -= prev.length
+      whole.delete(id)
+    }
+    unbackedWhole.set(id, body)
+  }
   const deleteWhole = (id) => {
     unbackedWhole.delete(id)
     const prev = whole.get(id)
@@ -386,6 +394,8 @@ export function install(rt) {
       createdDir = mkdirSync(resultsDir, { recursive: true })
     } catch (error) {
       rt.warn?.('ds-bot: result of work %s not kept whole: %s', id, error)
+      // Keep disk-failed results in unbackedWhole so LRU eviction of disk-backed entries cannot drop them.
+      setUnbackedWhole(id, body)
       return undefined
     }
     // Every directory that gained an entry from this mkdir must be flushed
@@ -449,7 +459,7 @@ export function install(rt) {
       rt.warn?.('ds-bot: result of work %s not kept whole: %s', id, error)
       try { rmSync(temp, { force: true }) } catch {}
       // Keep disk-failed results in unbackedWhole so LRU eviction of disk-backed entries cannot drop them.
-      unbackedWhole.set(id, body)
+      setUnbackedWhole(id, body)
       return undefined
     }
     // The rename is already published atomically, so a directory-fsync failure

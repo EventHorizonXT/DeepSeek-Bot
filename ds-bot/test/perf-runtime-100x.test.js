@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { openCoordinationDb } from '../src/host/coordination-db.js'
+import { install as installHandoffs } from '../src/host/handoffs.js'
 import { install as installInbox } from '../src/host/inbox.js'
 import { normalizeFileLinks } from '../src/client/text.js'
 
@@ -87,4 +88,60 @@ test('normalizeFileLinks fast-paths non-Windows text and still normalizes drive-
   const latex = 'See [docs](https://example.com) and $\\frac{a}{b}$ with \\n escape'
   assert.equal(normalizeFileLinks(latex), latex)
   assert.equal(normalizeFileLinks('[report.md](C:\\work\\.dsh\\report.md)'), '[report.md](C:/work/.dsh/report.md)')
+})
+
+test('handoffs keepResult preserves full body in unbackedWhole when mkdirSync fails', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-perf100x-handoff-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  // Block handoff-results/ directory creation with a regular file.
+  writeFileSync(join(home, 'handoff-results'), 'blocker')
+  const db = openCoordinationDb({ path: join(home, 'coord.sqlite') })
+  t.after(() => db.close())
+
+  const warnings = []
+  const rt = {
+    ctx: { effect() {} },
+    home,
+    coordDb: db,
+    state: { bots: { chief: { id: 'chief', name: 'Chief' }, worker: { id: 'worker', name: 'Worker' } }, rooms: {} },
+    botOf: id => rt.state.bots[id],
+    readOnly: () => undefined,
+    warn: (...args) => warnings.push(args),
+  }
+  installHandoffs(rt)
+
+  const { work: parent } = db.ensureForegroundWork({ botId: 'chief', sessionId: 's-chief', logicalAddress: 'bot:chief:own' })
+  const body = `FULL-START-${'x'.repeat(2500)}-FULL-END`
+  const { work: child } = db.createWork({
+    kind: 'task',
+    botId: 'worker',
+    sessionId: 's-worker',
+    logicalAddress: 'bot:worker:task:1',
+    parentWorkId: parent.workId,
+    status: 'running',
+    goal: 'long result',
+    apiMeta: { resultLength: body.length },
+  })
+  db.createCall({
+    parentWorkId: parent.workId,
+    childWorkId: child.workId,
+    callerBotId: 'chief',
+    calleeBotId: 'worker',
+    meta: { resultLength: body.length },
+  })
+
+  const kept = rt.keepResultFile(child.workId, body)
+  assert.equal(kept, undefined, 'mkdirSync failure must not claim disk persistence')
+  assert.ok(warnings.length > 0, 'mkdirSync failure must emit warning')
+
+  db.settleWork({
+    workId: child.workId,
+    outcome: 'done',
+    summary: body.slice(0, 200),
+    resultRef: kept,
+  })
+
+  const combined = rt.answerText(parent.workId, 'summary', 'Chief')
+  assert.ok(combined.includes(body), 'answerText must recover full un-truncated body from unbackedWhole')
+  assert.ok(!combined.includes('[cut;'), 'answerText must not emit cut marker while full body is held in unbackedWhole')
 })
