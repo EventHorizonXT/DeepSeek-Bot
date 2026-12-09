@@ -321,7 +321,7 @@ export function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [],
   // Include active shared room to-dos when inspecting a group chat.
   for (const rtItem of Array.isArray(roomTodos) ? roomTodos : []) {
     if (!rtItem || typeof rtItem !== 'object' || typeof rtItem.text !== 'string') continue
-    const fpHash = fingerprintHash(rtItem.text)
+    const fpHash = fingerprintHash(clipText(rtItem.text, 180))
     if (fpHash && dismissedByHash.has(fpHash) && rtItem.done === true) continue
     addEntry({
       text: rtItem.text,

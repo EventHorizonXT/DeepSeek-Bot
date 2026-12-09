@@ -226,7 +226,7 @@ function itemsFromFallbackEvents(events, redact, seedTurn) {
   return out
 }
 
-function extractTurnsFromItems(items, { partSessionId, partIndex, isCurrentPart, isGroup, botNameOf, redact = v => v }) {
+function extractTurnsFromItems(items, { partSessionId, partIndex, isCurrentPart, isGroup, botNameOf, redact = v => v, truncated = false }) {
   const list = Array.isArray(items) ? items : []
   const hasKnownTurn = list.some(entry => entry && typeof entry === 'object' && Number.isInteger(entry.turn))
   let sawKnownTurn = false
@@ -240,9 +240,9 @@ function extractTurnsFromItems(items, { partSessionId, partIndex, isCurrentPart,
       fallbackTurn = Math.max(fallbackTurn, itemTurn)
       return itemTurn
     }
-    // Never fabricate T1/T2 ahead of real turn numbers when a window starts mid-turn
-    // and no earlier `turn/start` could be recovered (e.g. retention trimming).
-    if (hasKnownTurn && !sawKnownTurn) return null
+    // Never fabricate T1/T2 when a window is truncated or starts mid-turn before
+    // any real `turn/start` (including an earlier truncated part under range='all').
+    if ((truncated || hasKnownTurn) && !sawKnownTurn) return null
     fallbackTurn += 1
     return fallbackTurn
   }
@@ -296,7 +296,10 @@ function extractTurnsFromItems(items, { partSessionId, partIndex, isCurrentPart,
         ? (botNameOf(item.botId) || item.name || null)
         : null
       const itemTurn = Number.isInteger(item.turn) ? item.turn : null
-      if (current && (itemTurn === null || current.turn === itemTurn || current.response === '')) {
+      // Never swallow a bot/post row with a real turn into a preceding turn-less or
+      // different-turn row (e.g. truncated steered user message followed by T18 bot-only turn).
+      const canAttach = current !== null && (itemTurn === null || current.turn === itemTurn)
+      if (canAttach) {
         const piece = speaker ? `${speaker}: ${text}` : text
         current.response = current.response ? `${current.response}\n${piece}` : piece
         if (speaker && !current.speaker) current.speaker = speaker
@@ -691,6 +694,7 @@ export function install(rt) {
         isGroup: scope.scopeKind === 'room',
         botNameOf,
         redact,
+        truncated: pageResult.truncated,
       })
       turns.push(...partTurns)
     }

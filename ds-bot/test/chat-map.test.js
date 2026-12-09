@@ -881,6 +881,30 @@ test('host seeds turn from earlier turn/start on truncated mid-turn pages and av
   const resNoSeed = await rt.chatMapEndpoint('chat-map-read', { sessionId: 'long1' })
   assert.equal(resNoSeed.map.nodes[0].turn, null)
   assert.equal(resNoSeed.map.nodes[1].turn, 18)
+
+  // A leading turn-less user/steered message must NOT swallow a following real-turn bot-only turn (T18).
+  pages.set(undefined, {
+    hasMore: true,
+    records: [
+      { event: { seq: 600, type: 'user/message', time: 1750, data: { text: 'steered message without turn' } } },
+      { event: { seq: 601, type: 'turn/start', time: 1800, data: { turn: 18 } } },
+      { event: { seq: 602, type: 'assistant/message', time: 1801, data: { text: 'bot-only answer in turn 18' } } },
+    ],
+  })
+  pages.set(600, { hasMore: false, records: [] })
+  const resSteer = await rt.chatMapEndpoint('chat-map-read', { sessionId: 'long1' })
+  assert.deepEqual(resSteer.map.nodes.map(n => n.turn), [null, 18])
+
+  // A fully truncated part with zero known turns keeps turn: null instead of inventing fake T1.
+  pages.set(undefined, {
+    hasMore: true,
+    records: [
+      { event: { seq: 700, type: 'user/message', time: 1900, data: { text: 'orphan truncated prompt' } } },
+    ],
+  })
+  pages.set(700, { hasMore: false, records: [] })
+  const resAllNull = await rt.chatMapEndpoint('chat-map-read', { sessionId: 'long1' })
+  assert.deepEqual(resAllNull.map.nodes.map(n => n.turn), [null])
 })
 
 test('host propagates room.todos write failures without diverging local chat-map and stores hash-only tombstones', async (t) => {

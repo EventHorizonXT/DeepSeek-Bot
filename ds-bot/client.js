@@ -94890,7 +94890,7 @@ function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [], now: n
   for (const item of userItems) addEntry(item);
   for (const rtItem of Array.isArray(roomTodos) ? roomTodos : []) {
     if (!rtItem || typeof rtItem !== "object" || typeof rtItem.text !== "string") continue;
-    const fpHash = fingerprintHash(rtItem.text);
+    const fpHash = fingerprintHash(clipText(rtItem.text, 180));
     if (fpHash && dismissedByHash.has(fpHash) && rtItem.done === true) continue;
     addEntry({
       text: rtItem.text,
