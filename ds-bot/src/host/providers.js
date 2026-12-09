@@ -1245,8 +1245,11 @@ export function install(rt) {
     const user = profileOf(entry, map, 'user') ?? {}
     const patch = body?.patch && typeof body.patch === 'object' ? body.patch : {}
     const nextApi = typeof patch.api === 'string' ? patch.api : (profile?.api ?? 'openai-completions')
-    const nextBaseURL = typeof patch.baseURL === 'string' ? patch.baseURL : profile?.baseURL
+    const nextBaseURL = patch.baseURL === null ? undefined : typeof patch.baseURL === 'string' ? patch.baseURL : profile?.baseURL
     const knownPreset = presetOf(provider)
+    const wasOfficialPreset = isOfficialPresetRoute(provider, { declared: entry.declared === true, baseURL: profile?.baseURL })
+      ? knownPreset
+      : undefined
     const officialPreset = isOfficialPresetRoute(provider, { declared: entry.declared === true, baseURL: nextBaseURL })
       ? knownPreset
       : undefined
@@ -1293,21 +1296,31 @@ export function install(rt) {
     if (patch.models !== undefined && patch.models !== null && user.modelOverrides !== undefined && patch.modelOverrides === undefined) {
       ops.push({ op: 'unset', path: sectionPath(entry, 'modelOverrides') })
     }
-    // A protocol change takes that protocol's compatibility switches; the old ones would
-    // be refused by a protocol that does not declare them.
-    // A switch between the two OpenAI protocols keeps switches the user set by hand to
-    // something other than the old defaults, where the new protocol has them too.
-    if (typeof patch.api === 'string' && patch.api !== profile?.api) {
-      const baseCompat = CUSTOM_COMPAT[patch.api]
-      const extraCompat = presetCompat(officialPreset, patch.api)
+    // A protocol change or official↔unofficial endpoint transition reconciles route and
+    // starter model compatibility switches so vendor-only switches neither stick to a proxy
+    // nor vanish when returning to an official endpoint.
+    const apiChanged = typeof patch.api === 'string' && patch.api !== profile?.api
+    const officialChanged = knownPreset !== undefined && (wasOfficialPreset !== undefined) !== (officialPreset !== undefined)
+    if (apiChanged || officialChanged) {
+      const baseCompat = CUSTOM_COMPAT[nextApi]
+      const extraCompat = presetCompat(officialPreset, nextApi)
       const compat = baseCompat || extraCompat ? { ...baseCompat, ...extraCompat } : undefined
       const oldApi = profile?.api ?? 'openai-completions'
-      const oldDefaults = { ...CUSTOM_COMPAT[oldApi], ...presetCompat(knownPreset, oldApi) }
-      const tuned = compat !== undefined && isRecord(user.compat)
-        ? Object.fromEntries(Object.entries(user.compat).filter(([key, value]) => Object.hasOwn(compat, key) && !sameValue(value, oldDefaults[key])))
+      const oldDefaults = { ...CUSTOM_COMPAT[oldApi], ...presetCompat(wasOfficialPreset, oldApi) }
+      const presetManagedKeys = new Set(Object.keys(presetCompat(knownPreset, nextApi) ?? {}))
+      const tuned = isRecord(user.compat)
+        ? Object.fromEntries(Object.entries(user.compat).filter(([key, value]) => {
+            if (sameValue(value, oldDefaults[key])) return false
+            if (apiChanged) return compat !== undefined && Object.hasOwn(compat, key)
+            return !presetManagedKeys.has(key) || (extraCompat !== undefined && Object.hasOwn(extraCompat, key))
+          }))
         : {}
-      if (compat !== undefined) ops.push({ op: 'set', path: sectionPath(entry, 'compat'), value: { ...compat, ...tuned } })
-      else if (user.compat !== undefined) ops.push({ op: 'unset', path: sectionPath(entry, 'compat') })
+      const nextCompat = compat !== undefined || Object.keys(tuned).length > 0 ? { ...compat, ...tuned } : undefined
+      if (nextCompat !== undefined) {
+        if (!sameValue(user.compat, nextCompat)) ops.push({ op: 'set', path: sectionPath(entry, 'compat'), value: nextCompat })
+      } else if (user.compat !== undefined) {
+        ops.push({ op: 'unset', path: sectionPath(entry, 'compat') })
+      }
       if (patch.models === undefined && starterById !== undefined && Array.isArray(user.models)) {
         const reconciled = reconcileModelList(user.models)
         if (!sameValue(user.models, reconciled)) {

@@ -1071,4 +1071,32 @@ test('built-in preset routes satisfy real dsh-llm-pi-ai resolution and emit expe
   // 4. Kimi Code Global kimi-for-coding sends reasoning_effort: 'max'.
   const kimiMax = await runStream('kimi-coding-global', 'kimi-for-coding', 'max')
   assert.equal(kimiMax.reasoning_effort, 'max')
+
+  // 5. BaseURL-only official <-> proxy edits reconcile both route compat and starter model compat.
+  const zaiMove = dsh()
+  zaiMove.rt.ctx.llm.discoverModels = async () => []
+  await zaiMove.rt.addProvider({ provider: 'zai-api-cn', key: 'zai-move-key' })
+  // Official -> proxy: strips vendor thinkingFormat, supportsReasoningEffort, and glm-4.7 per-model compat.
+  await zaiMove.rt.saveProvider({ provider: 'zai-api-cn', patch: { baseURL: 'https://proxy.example/v1' } })
+  const zaiAtProxy = zaiMove.rt.ctx.get('settings').describe().find(item => item.ns === 'llm-pi-ai').user.providers['zai-api-cn']
+  assert.equal(zaiAtProxy.compat?.thinkingFormat, undefined)
+  assert.equal(zaiAtProxy.compat?.supportsReasoningEffort, undefined)
+  assert.equal(zaiAtProxy.models.find(m => m.id === 'glm-4.7')?.compat, undefined)
+  // Proxy -> official: restores vendor thinkingFormat, supportsReasoningEffort, and glm-4.7 per-model compat.
+  await zaiMove.rt.saveProvider({ provider: 'zai-api-cn', patch: { baseURL: 'https://open.bigmodel.cn/api/paas/v4' } })
+  const zaiRestored = zaiMove.rt.ctx.get('settings').describe().find(item => item.ns === 'llm-pi-ai').user.providers['zai-api-cn']
+  assert.equal(zaiRestored.compat?.thinkingFormat, 'zai')
+  assert.equal(zaiRestored.compat?.supportsReasoningEffort, true)
+  assert.deepEqual(zaiRestored.models.find(m => m.id === 'glm-4.7')?.compat, { supportsReasoningEffort: false })
+
+  // MiniMax official -> proxy -> official reconciles MiniMax-M3.1-Flash adaptive thinking compat.
+  const mmMove = dsh()
+  mmMove.rt.ctx.llm.discoverModels = async () => []
+  await mmMove.rt.addProvider({ provider: 'minimax-token-plan-cn', key: 'sk-cp-move' })
+  await mmMove.rt.saveProvider({ provider: 'minimax-token-plan-cn', patch: { baseURL: 'https://proxy.example/anthropic' } })
+  const mmAtProxy = mmMove.rt.ctx.get('settings').describe().find(item => item.ns === 'llm-pi-ai').user.providers['minimax-token-plan-cn']
+  assert.equal(mmAtProxy.models.find(m => m.id === 'MiniMax-M3.1-Flash')?.compat, undefined)
+  await mmMove.rt.saveProvider({ provider: 'minimax-token-plan-cn', patch: { baseURL: 'https://api.minimaxi.com/anthropic' } })
+  const mmRestored = mmMove.rt.ctx.get('settings').describe().find(item => item.ns === 'llm-pi-ai').user.providers['minimax-token-plan-cn']
+  assert.deepEqual(mmRestored.models.find(m => m.id === 'MiniMax-M3.1-Flash')?.compat, { forceAdaptiveThinking: true })
 })
