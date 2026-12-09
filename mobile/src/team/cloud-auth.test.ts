@@ -563,3 +563,114 @@ test('cancelling sign-in while token exchange is in flight discards session and 
   for (let i = 0; i < 50 && revoked.length === 0; i++) await new Promise(r => setTimeout(r, 5))
   assert.deepEqual(revoked, ['stale-ref'])
 })
+
+test('pending/error UI updates only notify onCloudAuthUiChange and never tear down live session listeners', async () => {
+  let sessionEvents = 0
+  let uiEvents = 0
+  const client = createCloudAuthClient({
+    store: memoryStore(),
+    fetchFn: async () => new Response(JSON.stringify({
+      access_token: 'ok-acc',
+      refresh_token: 'ok-ref',
+      expires_in: 900,
+    }), { status: 200 }),
+  })
+  const offSession = client.onCloudAuthChange(() => { sessionEvents += 1 })
+  const offUi = client.onCloudAuthUiChange(() => { uiEvents += 1 })
+  try {
+    const startUrl = await client.beginCloudSignIn({
+      provider: 'github',
+      issuer: ISSUER,
+      isWeb: false,
+      pendingOffer: 'dsbot://pair?server=wss%3A%2F%2Frelay.dsbot.app%2Fv1%2Flink',
+    })
+    assert.equal((await client.loadPendingCloudSignIn(false))?.pendingOffer, 'dsbot://pair?server=wss%3A%2F%2Frelay.dsbot.app%2Fv1%2Flink')
+    assert.equal(sessionEvents, 0, 'beginCloudSignIn must not tear down active relay link')
+    assert.equal(uiEvents, 1)
+
+    // Spoofed callback sets UI error without touching live session listeners
+    const bad = await client.completeCloudSignIn({ code: 'x', state: 'wrong' }, { isWeb: false })
+    assert.equal(bad.ok, false)
+    assert.equal(sessionEvents, 0)
+    assert.equal(uiEvents, 2)
+
+    client.clearCloudAuthError()
+    assert.equal(sessionEvents, 0)
+    assert.equal(uiEvents, 3)
+
+    await client.cancelCloudSignIn(false)
+    assert.equal(sessionEvents, 0)
+    assert.equal(uiEvents, 4)
+
+    // Real commit fires BOTH session and UI listeners
+    const start2 = await client.beginCloudSignIn({ provider: 'github', issuer: ISSUER, isWeb: false })
+    const state2 = new URL(start2).searchParams.get('client_state')!
+    const ok = await client.completeCloudSignIn({ code: 'good', state: state2 }, { isWeb: false })
+    assert.equal(ok.ok, true)
+    assert.equal(sessionEvents, 1)
+    assert.equal(uiEvents, 6)
+
+    // Unsolicited callback while already signed in must not surface a bogus error banner
+    const unsolicited = await client.completeCloudSignIn({ code: 'stale', state: 'old' }, { isWeb: false })
+    assert.equal(unsolicited.ok, false)
+    assert.equal(client.getLastCloudAuthError(), null)
+    assert.equal(sessionEvents, 1)
+  } finally {
+    offSession()
+    offUi()
+  }
+})
+
+test('storage write failure during commit revokes refresh token and leaves no half-written access token', async () => {
+  const revoked: string[] = []
+  const baseStore = memoryStore()
+  const flakyStore = {
+    getItemAsync: (k: string) => baseStore.getItemAsync(k),
+    deleteItemAsync: (k: string) => baseStore.deleteItemAsync(k),
+    setItemAsync: async (k: string, v: string) => {
+      if (k === 'dsbot.cloudAuth') throw new Error('KeyStore full')
+      await baseStore.setItemAsync(k, v)
+    },
+  }
+  const fetchFn: typeof fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname
+    if (path === '/v1/logout') {
+      const body = JSON.parse(String(init?.body))
+      if (typeof body?.refresh_token === 'string') revoked.push(body.refresh_token)
+      return new Response('{}', { status: 200 })
+    }
+    return new Response(JSON.stringify({
+      access_token: 'unpersisted-acc',
+      refresh_token: 'unpersisted-ref',
+      expires_in: 900,
+    }), { status: 200 })
+  }
+  const client = createCloudAuthClient({ store: flakyStore, fetchFn })
+  const startUrl = await client.beginCloudSignIn({ provider: 'github', issuer: ISSUER, isWeb: false })
+  const state = new URL(startUrl).searchParams.get('client_state')!
+
+  const res = await client.completeCloudSignIn({ code: 'c-fail-store', state }, { isWeb: false })
+  assert.equal(res.ok, false)
+  assert.equal(client.getLastCloudAuthError(), 'Could not finish signing in. Please try again.')
+  assert.equal(await client.loadCloudSession(), null)
+  assert.equal(await client.getCloudAccessToken(), undefined)
+  for (let i = 0; i < 50 && revoked.length === 0; i++) await new Promise(r => setTimeout(r, 5))
+  assert.deepEqual(revoked, ['unpersisted-ref'])
+})
+
+test('stale network rejection after cancelCloudSignIn does not clobber lastAuthError', async () => {
+  let rejectToken!: (err: Error) => void
+  const fetchFn: typeof fetch = async () => await new Promise<Response>((_res, rej) => { rejectToken = rej })
+  const client = createCloudAuthClient({ store: memoryStore(), fetchFn })
+  const startUrl = await client.beginCloudSignIn({ provider: 'github', issuer: ISSUER, isWeb: false })
+  const state = new URL(startUrl).searchParams.get('client_state')!
+
+  const completing = client.completeCloudSignIn({ code: 'c-timeout', state }, { isWeb: false })
+  for (let i = 0; i < 100 && !rejectToken; i++) await new Promise(r => setTimeout(r, 5))
+  await client.cancelCloudSignIn(false)
+  rejectToken(new Error('timeout'))
+
+  const res = await completing
+  assert.equal(res.ok, false)
+  assert.equal(client.getLastCloudAuthError(), null, 'stale rejection must not pollute UI error after cancel')
+})

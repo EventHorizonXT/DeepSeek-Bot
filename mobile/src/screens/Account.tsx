@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useTeam } from '../team/context.tsx'
 import {
@@ -9,7 +9,7 @@ import {
   getLastCloudAuthError,
   loadCloudSession,
   loadPendingCloudSignIn,
-  onCloudAuthChange,
+  onCloudAuthUiChange,
   signOutCloudAuth,
   type CloudAuthProviderId,
   type PendingCloudSignIn,
@@ -36,16 +36,18 @@ export function Account({ navigation }: { navigation?: any }) {
   const [providers, setProviders] = useState<{ id: CloudAuthProviderId; label: string }[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const reloadSeqRef = useRef(0)
   const isWeb = Platform.OS === 'web'
 
   useEffect(() => {
     let active = true
     const reload = () => {
+      const seq = ++reloadSeqRef.current
       void Promise.all([
         loadCloudSession(),
         loadPendingCloudSignIn(isWeb),
       ]).then(([nextSession, nextPending]) => {
-        if (!active) return
+        if (!active || seq !== reloadSeqRef.current) return
         setSession(nextSession)
         setPending(nextSession ? null : nextPending)
         const authErr = getLastCloudAuthError()
@@ -54,7 +56,7 @@ export function Account({ navigation }: { navigation?: any }) {
       })
     }
     reload()
-    const off = onCloudAuthChange(reload)
+    const off = onCloudAuthUiChange(reload)
     return () => { active = false; off() }
   }, [isWeb])
 

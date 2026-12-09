@@ -456,7 +456,34 @@ function wantsHtml(request) {
 }
 
 function preferredLang(request) {
-  return /(?:^|,)\s*zh\b/i.test(request.headers.get('accept-language') ?? '') ? 'zh' : 'en'
+  const header = request.headers.get('accept-language') ?? ''
+  let bestLang = 'en'
+  let bestQ = -1
+  let bestIndex = Number.POSITIVE_INFINITY
+  const parts = header.split(',')
+  for (let i = 0; i < parts.length; i += 1) {
+    const raw = parts[i].trim()
+    if (!raw) continue
+    const [tagPart, ...params] = raw.split(';')
+    const tag = tagPart.trim().toLowerCase()
+    if (!tag) continue
+    let q = 1
+    for (const param of params) {
+      const m = /^q\s*=\s*([0-9.]+)$/i.exec(param.trim())
+      if (m) {
+        const parsed = Number(m[1])
+        q = Number.isFinite(parsed) ? parsed : 0
+      }
+    }
+    if (q <= 0) continue
+    const candidate = tag === 'zh' || tag.startsWith('zh-') ? 'zh' : tag === 'en' || tag.startsWith('en-') ? 'en' : null
+    if (candidate && (q > bestQ || (q === bestQ && i < bestIndex))) {
+      bestLang = candidate
+      bestQ = q
+      bestIndex = i
+    }
+  }
+  return bestLang
 }
 
 async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
@@ -520,6 +547,7 @@ async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
       return htmlResponse(renderMobileHandoffPage({
         ok,
         targetUrl,
+        allowedRedirectUri: authReq.redirect_uri,
         providerLabel: provider.label,
         errorCode,
         lang: preferredLang(request),

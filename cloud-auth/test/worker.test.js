@@ -636,6 +636,7 @@ test('mobile browser OAuth callback renders zero-JS HTML handoff page with click
     assert.doesNotMatch(html, /<script\b/i)
     assert.match(html, /打开 DS Bot/)
     assert.match(html, /鸿蒙 \/ 卓易通/)
+    assert.match(html, /target="_blank" rel="noopener noreferrer"/, 'button must keep handoff tab intact on HarmonyOS NEXT')
 
     const hrefMatch = html.match(/href="(dsbot:\/\/auth\/callback\?[^"]+)"/)
     assert.ok(hrefMatch, 'must include user-gesture dsbot:// button href')
@@ -696,10 +697,26 @@ test('mobile browser OAuth callback renders zero-JS HTML handoff page with click
     assert.equal(deskCb.status, 302)
     assert.equal(deskCb.headers.get('location'), 'http://127.0.0.1:45200/callback?error=access_denied&state=desk-1')
 
-    // 7. Defensive scheme check in renderMobileHandoffPage never emits javascript: href
+    // 7. Accept-Language q-value priority picks English when en has higher q than zh
+    const qStart = await handleRequest(new Request(
+      `${ISSUER}/v1/oauth/github/start?client_type=mobile&redirect_uri=${encodeURIComponent(redirectUri)}&code_challenge=${challenge}&code_challenge_method=S256&client_state=mob-q-1`,
+    ), env, { nowMs: now + 8_500 })
+    const qState = new URL(qStart.headers.get('location')).searchParams.get('state')
+    const qCb = await handleRequest(new Request(
+      `${ISSUER}/oauth/github/callback?error=access_denied&state=${encodeURIComponent(qState)}`,
+      { headers: { accept: 'text/html', 'accept-language': 'en-US,en;q=0.9,zh-CN;q=0.8' } },
+    ), env, { nowMs: now + 8_600 })
+    assert.match(await qCb.text(), /Sign-in cancelled/)
+
+    // 8. Defensive allowlist check in renderMobileHandoffPage rejects javascript:/http: and allows dsbot:
     const unsafeHtml = renderMobileHandoffPage({ ok: true, targetUrl: 'javascript:alert(1)', providerLabel: 'GitHub' })
     assert.doesNotMatch(unsafeHtml, /javascript:/i)
     assert.match(unsafeHtml, /Sign-in failed/)
+    const httpUnsafe = renderMobileHandoffPage({ ok: true, targetUrl: 'http://evil.example/cb', providerLabel: 'GitHub' })
+    assert.doesNotMatch(httpUnsafe, /evil\.example/i)
+    assert.match(httpUnsafe, /Sign-in failed/)
+    const zhZhihu = renderMobileHandoffPage({ ok: true, targetUrl: 'dsbot://auth/callback?code=c&state=s', providerLabel: 'Zhihu', lang: 'zh' })
+    assert.match(zhZhihu, /知乎/)
   } finally {
     resetRateLimits()
     env.DB.close()

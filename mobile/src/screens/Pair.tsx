@@ -13,7 +13,7 @@ import {
   isAccountAuthError,
   loadCloudSession,
   loadPendingCloudSignIn,
-  onCloudAuthChange,
+  onCloudAuthUiChange,
   signOutCloudAuth,
   type CloudAuthProviderId,
   type PendingCloudSignIn,
@@ -45,9 +45,13 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
   )
   const [cloudSession, setCloudSession] = useState<StoredCloudSession | null>(null)
   const [pendingSignIn, setPendingSignIn] = useState<PendingCloudSignIn | null>(null)
+  const [startingSignIn, setStartingSignIn] = useState(false)
   const busyRef = useRef(false)
+  const startingRef = useRef(false)
   const needsSignInRef = useRef(false)
+  const reloadSeqRef = useRef(0)
   const linkRef = useRef(link)
+  const lastOfferRef = useRef<string | null>(null)
   const isWeb = Platform.OS === 'web'
   needsSignInRef.current = needsSignIn
   linkRef.current = link
@@ -57,14 +61,19 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
     busyRef.current = true; setBusy(true); setError(null)
     let parsedServer: string | undefined
     try {
-      const offer = Platform.OS === 'web' ? parseWebPairingInput(uri) : parsePhonePairingInput(uri)
-      parsedServer = offer.server
-      const client = await openLink(offer, identity, offer.code)
+      const parsedOffer = Platform.OS === 'web' ? parseWebPairingInput(uri) : parsePhonePairingInput(uri)
+      parsedServer = parsedOffer.server
+      lastOfferRef.current = uri
+      const client = await openLink(parsedOffer, identity, parsedOffer.code)
       await client.close()
+      needsSignInRef.current = false
       setNeedsSignIn(false)
-      onPaired(await addComputer(offer))
+      onPaired(await addComputer(parsedOffer))
     } catch (failure) {
       if (isAccountAuthError(failure)) {
+        lastOfferRef.current = uri
+        if (linkRef.current.trim() === '') setLink(uri)
+        needsSignInRef.current = true
         setNeedsSignIn(true)
         if (parsedServer) {
           void fetchRelayAuthInfo(parsedServer).then(info => {
@@ -80,48 +89,60 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
   useEffect(() => {
     let active = true
     const reload = () => {
+      const seq = ++reloadSeqRef.current
       void Promise.all([
         loadCloudSession(),
         loadPendingCloudSignIn(isWeb),
       ]).then(([nextSession, nextPending]) => {
-        if (!active) return
+        if (!active || seq !== reloadSeqRef.current) return
         setCloudSession(nextSession)
         setPendingSignIn(nextSession ? null : nextPending)
+        if (!nextSession && nextPending) {
+          setAuthIssuer(nextPending.issuer)
+          if (nextPending.pendingOffer && lastOfferRef.current === null) {
+            lastOfferRef.current = nextPending.pendingOffer
+          }
+        }
         const authErr = getLastCloudAuthError()
         if (authErr) {
           setError(t(authErr))
         } else if (nextSession && needsSignInRef.current) {
+          needsSignInRef.current = false
           setNeedsSignIn(false)
           setError(null)
-          const pendingUri = linkRef.current.trim()
+          const pendingUri = linkRef.current.trim() || lastOfferRef.current || ''
           if (pendingUri !== '') void pair(pendingUri)
         }
       })
     }
     reload()
-    const off = onCloudAuthChange(reload)
+    const off = onCloudAuthUiChange(reload)
     return () => { active = false; off() }
   }, [isWeb, pair])
 
   useEffect(() => {
-    if (!needsSignIn) return
+    if (!needsSignIn && pendingSignIn === null) return
     let active = true
     void fetchCloudAuthProviders(authIssuer).then(discovered => {
       if (active) setProviders(discovered.providers)
     })
     return () => { active = false }
-  }, [needsSignIn, authIssuer])
+  }, [needsSignIn, pendingSignIn, authIssuer])
 
   const startSignIn = useCallback(async (provider: CloudAuthProviderId) => {
+    if (startingRef.current) return
+    startingRef.current = true
+    setStartingSignIn(true)
     setError(null)
     try {
       const webRedirectUri = isWeb && typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : undefined
+      const resolvedOffer = link.trim() || lastOfferRef.current || pendingSignIn?.pendingOffer || offer || null
       const url = await beginCloudSignIn({
         provider,
         issuer: authIssuer,
         isWeb,
         webRedirectUri,
-        pendingOffer: link.trim() || offer || null,
+        pendingOffer: resolvedOffer,
       })
       if (isWeb && typeof window !== 'undefined') {
         window.location.assign(url)
@@ -134,11 +155,27 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
       }
     } catch (failure) {
       setError(errorText(failure))
+    } finally {
+      startingRef.current = false
+      setStartingSignIn(false)
     }
-  }, [authIssuer, isWeb, link, offer])
+  }, [authIssuer, isWeb, link, offer, pendingSignIn?.pendingOffer])
+
+  const handlePendingCompleted = useCallback(({ pendingOffer }: { pendingOffer: string | null }) => {
+    needsSignInRef.current = false
+    setNeedsSignIn(false)
+    const target = pendingOffer || linkRef.current.trim() || lastOfferRef.current || ''
+    if (target) {
+      setLink(target)
+      void pair(target)
+    }
+  }, [pair])
 
   useEffect(() => {
     if (offer === null || offer === undefined) return
+    needsSignInRef.current = false
+    setNeedsSignIn(false)
+    lastOfferRef.current = offer
     setLink(offer)
     void pair(offer)
   }, [offer, pair])
@@ -177,7 +214,13 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
               <>
                 <View style={styles.cloudProviders}>
                   {providers.map(entry => (
-                    <Pressable key={entry.id} accessibilityRole="button" onPress={() => void startSignIn(entry.id)} style={[styles.cloudBtn, { backgroundColor: p.main }]}>
+                    <Pressable
+                      key={entry.id}
+                      accessibilityRole="button"
+                      disabled={startingSignIn}
+                      onPress={() => void startSignIn(entry.id)}
+                      style={[styles.cloudBtn, { backgroundColor: p.main, opacity: startingSignIn ? 0.5 : 1 }]}
+                    >
                       <Text style={[typeScale.small, { color: p.ink, fontWeight: '500' }]}>{t(PROVIDER_LABELS[entry.id] ?? entry.label)}</Text>
                     </Pressable>
                   ))}
@@ -187,13 +230,7 @@ export function Pair({ identity, offer, onPaired, onCancel }: { identity: PhoneI
                     pending={pendingSignIn}
                     compact
                     onError={setError}
-                    onCompleted={({ pendingOffer }) => {
-                      const target = pendingOffer || link.trim()
-                      if (target) {
-                        setLink(target)
-                        void pair(target)
-                      }
-                    }}
+                    onCompleted={handlePendingCompleted}
                   />
                 ) : null}
               </>

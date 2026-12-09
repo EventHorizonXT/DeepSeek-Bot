@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import {
@@ -34,15 +34,17 @@ export function CloudSignInPending({
   const [callbackInput, setCallbackInput] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [copied, setCopied] = useState(false)
+  const submittingRef = useRef(false)
 
   useEffect(() => {
     setCallbackInput('')
     setCopied(false)
-  }, [pending.createdAt, pending.provider])
+  }, [pending.authUrl, pending.createdAt, pending.provider])
 
   const submitUrl = useCallback(async (raw: string) => {
     const trimmed = raw.trim()
-    if (submitting || trimmed === '') return
+    if (submittingRef.current || trimmed === '') return
+    submittingRef.current = true
     setSubmitting(true)
     clearCloudAuthError()
     onError?.(null)
@@ -57,9 +59,10 @@ export function CloudSignInPending({
     } catch (failure) {
       onError?.(errorText(failure))
     } finally {
+      submittingRef.current = false
       setSubmitting(false)
     }
-  }, [onCompleted, onError, submitting])
+  }, [onCompleted, onError])
 
   const handleOpenAgain = useCallback(async () => {
     if (!pending.authUrl) return
@@ -83,9 +86,12 @@ export function CloudSignInPending({
   }, [onError, pending.authUrl])
 
   const handlePaste = useCallback(async () => {
-    if (submitting) return
+    if (submittingRef.current) return
+    submittingRef.current = true
+    setSubmitting(true)
     clearCloudAuthError()
     onError?.(null)
+    let autoSubmitText: string | null = null
     try {
       const text = (await Clipboard.getStringAsync()).trim()
       if (text === '') {
@@ -94,18 +100,24 @@ export function CloudSignInPending({
       }
       setCallbackInput(text)
       if (parseMobileAuthCallbackUrl(text) !== null) {
-        await submitUrl(text)
+        autoSubmitText = text
       }
     } catch (failure) {
       onError?.(errorText(failure))
+    } finally {
+      submittingRef.current = false
+      setSubmitting(false)
     }
-  }, [onError, submitUrl, submitting])
+    if (autoSubmitText !== null) {
+      await submitUrl(autoSubmitText)
+    }
+  }, [onError, submitUrl])
 
   const handleCancel = useCallback(async () => {
-    if (submitting) return
+    if (submittingRef.current) return
     onError?.(null)
     await cancelCloudSignIn(false)
-  }, [onError, submitting])
+  }, [onError])
 
   const providerName = t(PROVIDER_LABELS[pending.provider] ?? pending.provider)
   const inputBg = compact ? p.main : p.hover

@@ -227,8 +227,8 @@ function pageShell(title, bodyHtml, { lang = 'en' } = {}) {
       background: var(--secondary-bg);
       color: var(--text);
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 12px;
-      line-height: 1.45;
+      font-size: 16px;
+      line-height: 1.4;
       word-break: break-all;
       user-select: all;
       -webkit-user-select: all;
@@ -317,29 +317,43 @@ export function renderErrorPage({ title = 'Authorization error', message, code, 
   return pageShell(title, body, { lang })
 }
 
-function isSafeHandoffUrl(raw) {
+const ALLOWED_HANDOFF_SCHEME_RE = /^[a-z][a-z0-9+.-]*:$/
+const BLOCKED_HANDOFF_SCHEMES = new Set(['javascript:', 'data:', 'vbscript:', 'file:', 'blob:', 'about:', 'http:'])
+
+function isSafeHandoffUrl(raw, allowedPrefix = 'dsbot://') {
   if (typeof raw !== 'string' || raw.trim() === '') return false
   try {
     const parsed = new URL(raw)
     const proto = parsed.protocol.toLowerCase()
-    return proto !== 'javascript:' && proto !== 'data:' && proto !== 'vbscript:'
+    if (!ALLOWED_HANDOFF_SCHEME_RE.test(proto) || BLOCKED_HANDOFF_SCHEMES.has(proto)) return false
+    if (proto === 'dsbot:') return true
+    if (typeof allowedPrefix === 'string' && allowedPrefix !== '') {
+      const prefixParsed = new URL(allowedPrefix)
+      const prefixProto = prefixParsed.protocol.toLowerCase()
+      return !BLOCKED_HANDOFF_SCHEMES.has(prefixProto)
+        && proto === prefixProto
+        && parsed.host.toLowerCase() === prefixParsed.host.toLowerCase()
+        && parsed.pathname === prefixParsed.pathname
+    }
+    return false
   } catch {
     return false
   }
 }
 
-export function renderMobileHandoffPage({ ok, targetUrl, providerLabel = '', errorCode = '', lang = 'en' }) {
+export function renderMobileHandoffPage({ ok, targetUrl, allowedRedirectUri = '', providerLabel = '', errorCode = '', lang = 'en' }) {
   const zh = lang === 'zh'
-  const safeTarget = isSafeHandoffUrl(targetUrl) ? escapeHtml(targetUrl) : ''
+  const safeTarget = isSafeHandoffUrl(targetUrl, allowedRedirectUri || 'dsbot://') ? escapeHtml(targetUrl) : ''
+  const localizedProvider = zh && providerLabel === 'Zhihu' ? '知乎' : providerLabel
   if (ok && safeTarget) {
     const title = zh ? '登录已完成' : 'Sign-in complete'
     const sub = zh
-      ? `${providerLabel ? `已通过 <strong>${escapeHtml(providerLabel)}</strong> 验证，` : ''}点下方按钮返回 DS Bot。`
-      : `${providerLabel ? `Signed in with <strong>${escapeHtml(providerLabel)}</strong>. ` : ''}Tap below to return to DS Bot.`
+      ? `${localizedProvider ? `已通过 <strong>${escapeHtml(localizedProvider)}</strong> 验证，` : ''}点下方按钮返回 DS Bot。`
+      : `${localizedProvider ? `Signed in with <strong>${escapeHtml(localizedProvider)}</strong>. ` : ''}Tap below to return to DS Bot.`
     const openLabel = zh ? '打开 DS Bot' : 'Open DS Bot'
-    const fallbackTitle = zh ? '无法自动跳转？（如鸿蒙 / 卓易通）' : "Didn't open DS Bot?"
+    const fallbackTitle = zh ? '鸿蒙 / 卓易通用户（或无法自动跳转）' : "Didn't open DS Bot?"
     const fallbackHint = zh
-      ? '复制下方链接，切回 DS Bot 粘贴完成登录。'
+      ? '请先复制下方链接，再切回 DS Bot 粘贴完成登录。'
       : 'Copy the callback link below, switch back to DS Bot, and paste it to finish signing in.'
     const copyAria = zh ? 'DS Bot 登录回调链接' : 'DS Bot sign-in callback link'
     const footer = zh
@@ -349,11 +363,11 @@ export function renderMobileHandoffPage({ ok, targetUrl, providerLabel = '', err
       <div class="status-dot status-dot-ok" aria-hidden="true"></div>
       <h1>${escapeHtml(title)}</h1>
       <p class="sub">${sub}</p>
-      <a class="btn btn-primary" href="${safeTarget}">${escapeHtml(openLabel)}</a>
+      <a class="btn btn-primary" href="${safeTarget}" target="_blank" rel="noopener noreferrer">${escapeHtml(openLabel)}</a>
       <hr class="handoff-divider">
       <p class="callback-label">${escapeHtml(fallbackTitle)}</p>
       <p class="callback-hint">${escapeHtml(fallbackHint)}</p>
-      <textarea class="callback-box" readonly rows="3" aria-label="${escapeHtml(copyAria)}">${safeTarget}</textarea>
+      <textarea class="callback-box" readonly rows="4" aria-label="${escapeHtml(copyAria)}">${safeTarget}</textarea>
       <p class="footer-note">${escapeHtml(footer)}</p>
     `
     return pageShell(title, body, { lang })
@@ -374,7 +388,7 @@ export function renderMobileHandoffPage({ ok, targetUrl, providerLabel = '', err
     <div class="status-dot status-dot-err" aria-hidden="true"></div>
     <h1>${escapeHtml(title)}</h1>
     <p class="sub">${escapeHtml(message)}</p>
-    ${safeTarget ? `<a class="btn btn-secondary" href="${safeTarget}">${escapeHtml(returnLabel)}</a>` : ''}
+    ${safeTarget ? `<a class="btn btn-secondary" href="${safeTarget}" target="_blank" rel="noopener noreferrer">${escapeHtml(returnLabel)}</a>` : ''}
     ${errorCode ? `<span class="err-code">${escapeHtml(errorCode)}</span>` : ''}
   `
   return pageShell(title, body, { lang })

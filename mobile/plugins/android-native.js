@@ -91,7 +91,7 @@ function patchManifest(manifest) {
       Array.isArray(intent?.action)
       && intent.action.some(a => a?.$?.['android:name'] === 'android.intent.action.VIEW')
       && Array.isArray(intent?.data)
-      && intent.data.some(d => d?.$?.['android:scheme'] === scheme),
+      && intent.data.some(d => d?.$?.['android:scheme'] === scheme && !d?.$?.['android:host'] && !d?.$?.['android:mimeType']),
     )
     if (!hasScheme) {
       queryIntents.push({

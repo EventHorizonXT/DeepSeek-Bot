@@ -338,8 +338,6 @@ const MOBILE_ZH: Record<string, string> = {
   'That is not a DS Bot sign-in callback link.': '这不是有效的 DS Bot 登录回调链接。',
   'Sign-in could not be verified. Please try again.': '登录校验失败，请重新登录。',
   'Sign-in expired. Please try again.': '登录已过期，请重新登录。',
-  'Sign-in was cancelled.': '已取消登录。',
-  'Sign-in failed. Please try again.': '登录失败，请重试。',
   'Missing authorization code.': '缺少授权码，请重试。',
   'Auth server address must use https://': '认证服务器地址必须使用 https://',
   'Could not finish signing in. Please try again.': '未能完成登录，请重试。',
