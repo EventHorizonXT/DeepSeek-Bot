@@ -12,7 +12,8 @@ import { AgentLogo } from './agent-cards.js'
 import { call } from './api.js'
 import { dateLocale, t } from './i18n.js'
 import { ResetIcon } from './icons.js'
-import { HOVER_TIMING, createHoverGroup, useHoverIntent, useScrollFade } from './ui/popover.js'
+import { HOVER_TIMING, createHoverGroup, useHoverIntent } from './ui/hover.js'
+import { useScrollFade } from './ui/scroll-fade.js'
 
 const AUTO_REFRESH_MS = 120_000
 const RETURN_REFETCH_MS = 60_000

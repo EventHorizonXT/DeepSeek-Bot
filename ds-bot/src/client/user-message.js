@@ -18,7 +18,7 @@ import { messagePopupRoot } from './popup-ownership.js'
 import { clockLabel, clockTime, messageClock } from './text.js'
 import { messageAnchor } from './message-jump.js'
 import { useFold } from './fold.js'
-import { HoverTip } from './ui/popover.js'
+import { HoverTip } from './ui/hover.js'
 
 const EMPTY_REVEALED_SECRETS = new Set()
 

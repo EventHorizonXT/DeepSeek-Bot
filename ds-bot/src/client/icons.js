@@ -47,7 +47,9 @@ export const ChevronUpIcon = () => h('svg', { width: 14, height: 14, viewBox: '0
 
 const lineIcon = (paths, className) => function LineIcon() {
   return h('svg', { className, width: 15, height: 15, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-    paths.map((d, index) => h('path', { key: index, d })))
+    paths.map((item, index) => (Array.isArray(item)
+      ? h('path', { key: index, d: item[0], className: item[1] })
+      : h('path', { key: index, d: item }))))
 }
 // The classic cloud with a down arrow; `done` swaps the arrow for a check. The arrow
 // is its own group so it can move while an update installs.
@@ -73,11 +75,7 @@ export function GripIcon() {
 export const RefreshIcon = lineIcon(['M15.5 8.5A5.75 5.75 0 0 0 5 6.6', 'M4.5 3.75v3.5H8', 'M4.5 11.5A5.75 5.75 0 0 0 15 13.4', 'M15.5 16.25v-3.5H12'], 'bt-ico-refresh')
 export const MoveIcon = lineIcon(['M3.5 10h9.5', 'M9.5 6l4 4-4 4', 'M16.5 4.5v11'])
 export const ArrowDownIcon = lineIcon(['M10 4v12', 'M5 11l5 5 5-5'])
-export function DownloadIcon() {
-  return h('svg', { width: 15, height: 15, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-    h('g', { className: 'bt-ico-dl-arrow' }, h('path', { d: 'M10 3.5v9' }), h('path', { d: 'M6.5 9.5L10 13l3.5-3.5' })),
-    h('path', { d: 'M4 16h12' }))
-}
+export const DownloadIcon = lineIcon([['M10 3.5v9M6.5 9.5L10 13l3.5-3.5', 'bt-ico-dl-arrow'], 'M4 16h12'])
 export const GaugeIcon = lineIcon(['M3.5 13.5a6.5 6.5 0 1 1 13 0', 'M10 13.5l3-4', 'M10 13.5h.01'])
 export const PhoneIcon = lineIcon(['M7 2.5h6A1.5 1.5 0 0 1 14.5 4v12a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 16V4A1.5 1.5 0 0 1 7 2.5z', 'M9 15h2'])
 export const PlugIcon = lineIcon(['M7 3v4M13 3v4', 'M5 7h10v2.5a5 5 0 0 1-10 0z', 'M10 14.5V17'])
@@ -110,11 +108,7 @@ export const CodeIcon = lineIcon(['M7 6.5L3.5 10 7 13.5', 'M13 6.5L16.5 10 13 13
 export const InfoIcon = lineIcon(['M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z', 'M10 9.25v4', 'M10 6.6h.01'])
 export const ShieldIcon = lineIcon(['M10 2.75l6 2.5v4.5c0 3.7-2.55 6.45-6 7.5-3.45-1.05-6-3.8-6-7.5v-4.5z', 'M7.5 10.25l1.75 1.75 3.25-3.5'])
 export const StarLineIcon = lineIcon(['M10 3l2.1 4.3 4.7.7-3.4 3.3.8 4.7L10 13.8 5.8 16l.8-4.7L3.2 8l4.7-.7z'])
-export function CopyIcon() {
-  return h('svg', { width: 15, height: 15, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
-    h('path', { d: 'M4 12.5V5.5A1.5 1.5 0 0 1 5.5 4H13' }),
-    h('path', { className: 'bt-ico-copy-front', d: 'M8.5 7h6A1.5 1.5 0 0 1 16 8.5v6a1.5 1.5 0 0 1-1.5 1.5h-6A1.5 1.5 0 0 1 7 14.5v-6A1.5 1.5 0 0 1 8.5 7z' }))
-}
+export const CopyIcon = lineIcon(['M4 12.5V5.5A1.5 1.5 0 0 1 5.5 4H13', ['M8.5 7h6A1.5 1.5 0 0 1 16 8.5v6a1.5 1.5 0 0 1-1.5 1.5h-6A1.5 1.5 0 0 1 7 14.5v-6A1.5 1.5 0 0 1 8.5 7z', 'bt-ico-copy-front']])
 // Opening double quotation mark: quote / annotate excerpts.
 export function QuoteIcon({ size = 14 } = {}) {
   return h('svg', { width: size, height: size, viewBox: '0 0 20 20', fill: 'currentColor', 'aria-hidden': true },

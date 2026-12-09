@@ -6,31 +6,78 @@ const code = await loadClientBundle(`
   export * from './src/client/ui/index.js'
   export * from './src/client/icons.js'
   export { SHELL_CSS } from './src/client/styles.js'
+  export { ESCAPE_PRIORITY, useEscape } from './src/client/overlay-hooks.js'
+  export { AboutPage } from './src/client/about.js'
+  export { SecretToolCell } from './src/client/secret-card.js'
 `)
+
+function makeListenerHub() {
+  const map = new Map()
+  return {
+    add: (type, fn, opts) => {
+      const key = `${type}:${Boolean(opts)}`
+      if (!map.has(key)) map.set(key, new Set())
+      map.get(key).add(fn)
+    },
+    remove: (type, fn, opts) => {
+      map.get(`${type}:${Boolean(opts)}`)?.delete(fn)
+    },
+    emit: (type, event, capture) => {
+      for (const fn of [...(map.get(`${type}:${Boolean(capture)}`) ?? [])]) fn(event)
+    },
+  }
+}
 
 function loadBundle(extraGlobals = {}) {
   const fake = makeStatefulReact()
+  fake.React.isValidElement = node => Boolean(node && typeof node === 'object' && 'type' in node && 'props' in node)
+  fake.React.cloneElement = (el, extra) => ({ ...el, props: { ...el.props, ...extra } })
   const mod = { exports: {} }
+  const docHub = makeListenerHub()
+  const winHub = makeListenerHub()
+  const dispatchKey = (key) => {
+    const event = {
+      key,
+      isComposing: false,
+      keyCode: key === 'Escape' ? 27 : 0,
+      defaultPrevented: false,
+      preventDefault() { this.defaultPrevented = true },
+      stopPropagation() {},
+      stopImmediatePropagation() {},
+    }
+    docHub.emit('keydown', event, true)
+    if (!event.defaultPrevented) winHub.emit('keydown', event, false)
+    return event
+  }
   const globals = {
-    document: { activeElement: null, body: {}, addEventListener() {}, removeEventListener() {} },
+    document: { activeElement: null, body: {}, addEventListener: docHub.add, removeEventListener: docHub.remove },
     window: {
       innerWidth: 1280,
       innerHeight: 800,
       matchMedia: () => ({ matches: false }),
-      addEventListener() {},
-      removeEventListener() {},
+      addEventListener: winHub.add,
+      removeEventListener: winHub.remove,
     },
     requestAnimationFrame: fn => { fn(); return 1 },
     cancelAnimationFrame() {},
     setTimeout,
     clearTimeout,
+    ResizeObserver: undefined,
+    MutationObserver: undefined,
     ...extraGlobals,
   }
   const ReactDOM = { createPortal: node => node }
-  const fn = new Function('module', 'exports', 'require', 'document', 'window', 'requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout', code)
-  fn(mod, mod.exports, id => (id === 'react-dom' ? ReactDOM : fake.React), globals.document, globals.window, globals.requestAnimationFrame, globals.cancelAnimationFrame, globals.setTimeout, globals.clearTimeout)
+  const fn = new Function(
+    'module', 'exports', 'require', 'document', 'window', 'requestAnimationFrame',
+    'cancelAnimationFrame', 'setTimeout', 'clearTimeout', 'ResizeObserver', 'MutationObserver', code,
+  )
+  fn(
+    mod, mod.exports, id => (id === 'react-dom' ? ReactDOM : fake.React),
+    globals.document, globals.window, globals.requestAnimationFrame, globals.cancelAnimationFrame,
+    globals.setTimeout, globals.clearTimeout, globals.ResizeObserver, globals.MutationObserver,
+  )
   const render = (Component, props, ...children) => fake.render(fake.React.createElement(Component, props, ...children))
-  return { mod: mod.exports, fake, h: fake.React.createElement, render }
+  return { mod: mod.exports, fake, h: fake.React.createElement, render, dispatchKey }
 }
 
 function textOf(node) {
@@ -50,7 +97,7 @@ function findAll(node, pred, out = []) {
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-test('createHoverGroup warms on first claim, yields previous sibling, and cools after resetMs', async () => {
+test('createHoverGroup warms on first claim, yields previous sibling, ignores inactive cool:false, and cools after resetMs', async () => {
   const { mod } = loadBundle()
   const group = mod.createHoverGroup(40)
   assert.equal(group.isWarm(), false)
@@ -58,10 +105,15 @@ test('createHoverGroup warms on first claim, yields previous sibling, and cools 
   let yielded = 0
   const a = { yield: () => { yielded += 1 } }
   const b = { yield: () => {} }
+  const c = { yield: () => {} }
 
   group.claim(a)
   assert.equal(group.isWarm(), true)
   assert.equal(yielded, 0)
+
+  // Inactive sibling releasing with cool:false must not clear warmth while `a` is active.
+  group.release(c, { cool: false })
+  assert.equal(group.isWarm(), true)
 
   // Claiming sibling immediately yields the previously active member while staying warm.
   group.claim(b)
@@ -74,14 +126,14 @@ test('createHoverGroup warms on first claim, yields previous sibling, and cools 
   await wait(60)
   assert.equal(group.isWarm(), false)
 
-  // Explicit cool:false resets warmth immediately.
+  // Active member releasing with cool:false resets warmth immediately.
   group.claim(a)
   assert.equal(group.isWarm(), true)
   group.release(a, { cool: false })
   assert.equal(group.isWarm(), false)
 })
 
-test('useHoverIntent delays cold entry, opens warmed peers at 0ms, supports leave grace, and skips touch', async () => {
+test('useHoverIntent keeps stable controller identity, delays cold entry, opens warmed peers at 0ms, supports leave grace, and skips touch', async () => {
   // Pointer device
   {
     const { mod, render } = loadBundle()
@@ -108,6 +160,9 @@ test('useHoverIntent delays cold entry, opens warmed peers at 0ms, supports leav
       return null
     }
     render(Harness, {})
+    const firstCtlA = ctlA
+    render(Harness, {})
+    assert.equal(ctlA, firstCtlA, 'useHoverIntent controller identity stays stable across re-renders')
 
     // Cold entry does not open before openDelay.
     ctlA.scheduleOpen(false)
@@ -158,8 +213,96 @@ test('useHoverIntent delays cold entry, opens warmed peers at 0ms, supports leav
   }
 })
 
-test('measureScrollFade reports vertical and horizontal clipped edges accurately', () => {
+test('HoverTip attaches aria-describedby to child button, respects disabled and touch, clamps wide labels, and isolates Escape from outer dialogs', async () => {
+  const { mod, h, render, dispatchKey } = loadBundle()
+  const group = mod.createHoverGroup(80)
+  let outerEscaped = 0
+
+  function Scene({ disabled = false }) {
+    mod.useEscape(() => { outerEscaped += 1 }, true, { priority: mod.ESCAPE_PRIORITY.DIALOG })
+    return h('div', null,
+      h(mod.HoverTip, { label: 'Antwort hinzufügen (sehr lang)', group, openDelay: 25, disabled },
+        h('button', { type: 'button', 'aria-label': 'Reply' }, 'R')))
+  }
+
+  let tree = render(Scene, { disabled: false })
+  const wrap = findAll(tree, n => String(n.props?.className ?? '').includes('bt-tip-wrap'))[0]
+  wrap.props.ref.current = { getBoundingClientRect: () => ({ left: 1230, right: 1254, top: 200, bottom: 224, width: 24, height: 24 }) }
+
+  // Hover opens after openDelay and attaches aria-describedby onto the child button, not the wrapper span.
+  wrap.props.onMouseEnter()
+  await wait(40)
+  tree = render(Scene, { disabled: false })
+  const tip = findAll(tree, n => n.props?.role === 'tooltip')[0]
+  assert.ok(tip, 'tooltip renders after openDelay')
+  const btn = findAll(tree, n => n.type === 'button')[0]
+  const updatedWrap = findAll(tree, n => String(n.props?.className ?? '').includes('bt-tip-wrap'))[0]
+  assert.equal(updatedWrap.props['aria-describedby'], undefined, 'aria-describedby must not sit on non-focusable wrapper span')
+  assert.equal(btn.props['aria-describedby'], tip.props.id, 'aria-describedby links directly on the focusable button')
+
+  // First Escape dismisses tooltip at higher priority without closing the underlying dialog.
+  const firstEsc = dispatchKey('Escape')
+  tree = render(Scene, { disabled: false })
+  assert.equal(firstEsc.defaultPrevented, true)
+  assert.equal(outerEscaped, 0, 'Escape consumed by tooltip must not leak to outer dialog')
+
+  // Once tooltip is closed, a second Escape reaches the outer dialog normally.
+  const secondEsc = dispatchKey('Escape')
+  assert.equal(secondEsc.defaultPrevented, true)
+  assert.equal(outerEscaped, 1)
+
+  // Disabled tip (e.g., when a sibling popover panel is open) never opens.
+  tree = render(Scene, { disabled: true })
+  const disabledWrap = findAll(tree, n => String(n.props?.className ?? '').includes('bt-tip-wrap'))[0]
+  disabledWrap.props.onMouseEnter()
+  await wait(40)
+  tree = render(Scene, { disabled: true })
+  assert.equal(findAll(tree, n => n.props?.role === 'tooltip').length, 0)
+
+  // Touch-only devices never show hover tooltips.
+  const touch = loadBundle({
+    window: {
+      innerWidth: 390,
+      innerHeight: 844,
+      matchMedia: query => ({ matches: query === '(hover: none)' }),
+      addEventListener() {},
+      removeEventListener() {},
+    },
+  })
+  let touchTree = touch.render(() => touch.h(touch.mod.HoverTip, { label: 'Reply', openDelay: 10 },
+    touch.h('button', { type: 'button' }, 'R')), {})
+  const touchWrap = findAll(touchTree, n => String(n.props?.className ?? '').includes('bt-tip-wrap'))[0]
+  touchWrap.props.ref.current = { getBoundingClientRect: () => ({ left: 40, right: 64, top: 200, bottom: 224, width: 24, height: 24 }) }
+  touchWrap.props.onMouseEnter()
+  await wait(25)
+  touchTree = touch.render(() => touch.h(touch.mod.HoverTip, { label: 'Reply', openDelay: 10 },
+    touch.h('button', { type: 'button' }, 'R')), {})
+  assert.equal(findAll(touchTree, n => n.props?.role === 'tooltip').length, 0)
+})
+
+test('measureTipPlace flips below near top viewport edge and clamps wide tooltips using rendered width', () => {
   const { mod } = loadBundle()
+  const normal = mod.measureTipPlace({ left: 400, right: 424, top: 200, bottom: 224, width: 24, height: 24 }, 'top', 60)
+  assert.equal(normal.side, 'top')
+  assert.equal(normal.left, 412)
+
+  const nearTopLeft = mod.measureTipPlace({ left: 10, right: 34, top: 8, bottom: 32, width: 24, height: 24 }, 'top', 180)
+  assert.equal(nearTopLeft.side, 'bottom')
+  assert.equal(nearTopLeft.left, 102, 'left edge clamps by margin (12) + half tip width (90)')
+
+  const nearRight = mod.measureTipPlace({ left: 1244, right: 1268, top: 200, bottom: 224, width: 24, height: 24 }, 'top', 220)
+  assert.equal(nearRight.left, 1158, 'right edge clamps by vw (1280) - margin (12) - half tip width (110)')
+})
+
+test('measureScrollFade and useScrollFade react to scroll, syncKey node swaps, and MutationObserver child changes', () => {
+  let mutationCb = null
+  class FakeMutationObserver {
+    constructor(cb) { mutationCb = cb }
+    observe() {}
+    disconnect() {}
+  }
+  const { mod, render } = loadBundle({ MutationObserver: FakeMutationObserver })
+
   assert.equal(mod.measureScrollFade(null, 'y'), '')
   assert.equal(mod.measureScrollFade({ scrollHeight: 200, clientHeight: 200, scrollTop: 0 }, 'y'), '')
   assert.equal(mod.measureScrollFade({ scrollHeight: 400, clientHeight: 200, scrollTop: 0 }, 'y'), 'bottom')
@@ -170,20 +313,43 @@ test('measureScrollFade reports vertical and horizontal clipped edges accurately
   assert.equal(mod.measureScrollFade({ scrollWidth: 500, clientWidth: 200, scrollLeft: 0 }, 'x'), 'end')
   assert.equal(mod.measureScrollFade({ scrollWidth: 500, clientWidth: 200, scrollLeft: 100 }, 'x'), 'both')
   assert.equal(mod.measureScrollFade({ scrollWidth: 500, clientWidth: 200, scrollLeft: 300 }, 'x'), 'start')
+
+  // Test hook binding across syncKey swaps and MutationObserver updates.
+  const makeEl = (scrollWidth, clientWidth) => {
+    const attrs = new Map()
+    return {
+      scrollWidth,
+      clientWidth,
+      scrollLeft: 0,
+      children: [],
+      attrs,
+      setAttribute(k, v) { attrs.set(k, v) },
+      removeAttribute(k) { attrs.delete(k) },
+      addEventListener() {},
+      removeEventListener() {},
+    }
+  }
+  const ref = { current: makeEl(200, 200) }
+  function Strip({ syncKey }) {
+    mod.useScrollFade(ref, { axis: 'x', active: true, syncKey })
+    return null
+  }
+  render(Strip, { syncKey: 'n:a,b' })
+  assert.equal(ref.current.attrs.get('data-fade-x'), undefined)
+
+  // Dynamic text expansion observed via MutationObserver updates fade immediately.
+  ref.current.scrollWidth = 360
+  mutationCb()
+  assert.equal(ref.current.attrs.get('data-fade-x'), 'end')
+
+  // Swapping to a new DOM element with a new syncKey re-binds and syncs immediately.
+  ref.current = makeEl(420, 200)
+  ref.current.scrollLeft = 50
+  render(Strip, { syncKey: 't:x,y,z' })
+  assert.equal(ref.current.attrs.get('data-fade-x'), 'both')
 })
 
-test('measureTipPlace flips below near top viewport edge and clamps horizontally', () => {
-  const { mod } = loadBundle()
-  const normal = mod.measureTipPlace({ left: 400, right: 424, top: 200, bottom: 224, width: 24, height: 24 }, 'top')
-  assert.equal(normal.side, 'top')
-  assert.equal(normal.left, 412)
-
-  const nearTop = mod.measureTipPlace({ left: 10, right: 34, top: 8, bottom: 32, width: 24, height: 24 }, 'top')
-  assert.equal(nearTop.side, 'bottom')
-  assert.ok(nearTop.left >= 52, 'horizontal center clamped inside safe margin')
-})
-
-test('splitMiddleEllipsis and MiddleEllipsis preserve distinguishing suffixes and full copyable text', () => {
+test('splitMiddleEllipsis and MiddleEllipsis preserve distinguishing suffixes, bare filename extensions, and full copyable text', () => {
   const { mod, render } = loadBundle()
 
   // Short text is kept whole without splitting.
@@ -195,11 +361,17 @@ test('splitMiddleEllipsis and MiddleEllipsis preserve distinguishing suffixes an
   assert.equal(splitPath.head + splitPath.tail, path)
   assert.equal(splitPath.tail, '/popover.js')
 
-  // Very long filename keeps extension + trailing distinguishing characters.
+  // Very long leaf filename keeps extension + trailing distinguishing characters.
   const longLeaf = '/workspace/releases/report-2026-12-09-final-signed-v2.pdf'
   const splitLeaf = mod.splitMiddleEllipsis(longLeaf, { kind: 'path' })
   assert.equal(splitLeaf.head + splitLeaf.tail, longLeaf)
   assert.ok(splitLeaf.tail.endsWith('.pdf'))
+
+  // Bare long filename with no path separator still keeps its extension intact.
+  const bareLong = 'quarterly-financial-report-2026-final-signed-v2.pdf'
+  const splitBare = mod.splitMiddleEllipsis(bareLong, { kind: 'path' })
+  assert.equal(splitBare.head + splitBare.tail, bareLong)
+  assert.ok(splitBare.tail.endsWith('.pdf'))
 
   // Secret/identifier keeps trailing segment after separator.
   const key = 'DEEPSEEK_PRODUCTION_API_KEY_V2'
@@ -219,57 +391,132 @@ test('splitMiddleEllipsis and MiddleEllipsis preserve distinguishing suffixes an
   assert.equal(noDupTitle.props.title, undefined)
 })
 
-test('ActionButton locks pre-busy width during async work and releases when idle', () => {
-  const { mod, render } = loadBundle()
+test('useStableBusyWidth locks pre-busy minWidth during async work and releases when idle', () => {
+  const { mod, h, render } = loadBundle()
 
-  let tree = render(mod.ActionButton, { busy: false, busyLabel: 'Saving…' }, 'Save')
-  assert.equal(textOf(tree), 'Save')
-  assert.equal(tree.props.disabled, false)
-  assert.equal(tree.props['aria-busy'], undefined)
+  function AsyncBtn({ busy }) {
+    const stable = mod.useStableBusyWidth(busy)
+    return h('button', {
+      ref: stable.ref,
+      type: 'button',
+      style: stable.style,
+      disabled: busy,
+      'aria-busy': busy || undefined,
+      onClick: () => stable.capture(),
+    }, busy ? 'Checking…' : 'Check for updates')
+  }
+
+  let tree = render(AsyncBtn, { busy: false })
+  assert.equal(textOf(tree), 'Check for updates')
   assert.equal(tree.props.style, undefined)
 
-  // Simulate DOM ref with measured idle width before transitioning to busy.
-  tree.props.ref.current = { offsetWidth: 86, getBoundingClientRect: () => ({ width: 85.4 }) }
-  tree.props.onClick({})
+  // Simulate DOM measurement on click before busy flips true.
+  tree.props.ref.current = { offsetWidth: 132, getBoundingClientRect: () => ({ width: 131.4 }) }
+  tree.props.onClick()
 
-  tree = render(mod.ActionButton, { busy: true, busyLabel: 'Saving…' }, 'Save')
-  assert.equal(textOf(tree), 'Saving…')
-  assert.equal(tree.props.disabled, true)
+  tree = render(AsyncBtn, { busy: true })
+  assert.equal(textOf(tree), 'Checking…')
   assert.equal(tree.props['aria-busy'], true)
-  assert.equal(tree.props.style?.minWidth, '86px')
+  assert.equal(tree.props.style?.minWidth, '132px')
 
-  // Settling back to idle releases the locked width.
-  tree = render(mod.ActionButton, { busy: false, busyLabel: 'Saving…' }, 'Save')
-  assert.equal(textOf(tree), 'Save')
-  assert.equal(tree.props.disabled, false)
+  // Settling back to idle releases the locked minWidth.
+  tree = render(AsyncBtn, { busy: false })
+  assert.equal(textOf(tree), 'Check for updates')
   assert.equal(tree.props.style, undefined)
 })
 
-test('UI_CSS, SHELL_CSS, and icons expose typography, scroll fade, hover bridge, and gated icon micro-motion rules', () => {
+test('AboutPage and SecretCard wire useStableBusyWidth and MiddleEllipsis cleanly', async () => {
+  const { mod, h, render } = loadBundle()
+
+  // 1. AboutPage "Check for updates" button locks minWidth and sets aria-busy while checking.
+  let updateState = { source: 'registry', checkedAt: Date.now(), latest: '0.2.1', checking: false }
+  const aboutProps = {
+    useUpdate: sel => sel(updateState),
+    actions: { repoStars: async () => null, openSettings() {}, checkUpdate: async () => {} },
+    run: p => p,
+    Section: ({ children }) => h('section', null, children),
+    Row: ({ children }) => h('div', null, children),
+  }
+  let aboutTree = render(mod.AboutPage, aboutProps)
+  const checkBtn = findAll(aboutTree, n => n.type === 'button' && textOf(n) === 'Check for updates')[0]
+  assert.ok(checkBtn, 'AboutPage renders Check for updates button')
+  checkBtn.props.ref.current = { offsetWidth: 142, getBoundingClientRect: () => ({ width: 141.6 }) }
+  checkBtn.props.onClick()
+  updateState = { ...updateState, checking: true }
+  aboutTree = render(mod.AboutPage, aboutProps)
+  const busyCheckBtn = findAll(aboutTree, n => n.type === 'button' && textOf(n) === 'Checking…')[0]
+  assert.equal(busyCheckBtn.props['aria-busy'], true)
+  assert.equal(busyCheckBtn.props.style?.minWidth, '142px')
+
+  // 2. SecretCard uses MiddleEllipsis on long secret name and locks Allow button minWidth during submit.
+  let resolveGrant = null
+  const secretName = 'DEEPSEEK_PRODUCTION_API_KEY_V2'
+  const bot = { id: 'bot-1', name: 'Helper', kind: 'bot' }
+  const secretProps = {
+    sessionId: 'bot-1',
+    callId: 'call-1',
+    name: secretName,
+    done: false,
+    content: '',
+    roster: {
+      byId: { 'bot-1': bot },
+      bots: [bot],
+      secrets: [{ name: secretName, scope: 'all' }],
+      secretRequests: {
+        'bot-1': [{ id: 'req-1', callId: 'call-1', sessionId: 'bot-1', kind: 'allow', status: 'pending', name: secretName, purpose: 'Call API' }],
+      },
+    },
+    actions: {
+      grantSecret: () => new Promise(resolve => { resolveGrant = resolve }),
+      cancelSecret: async () => {},
+    },
+  }
+  let secretTree = render(mod.SecretToolCell, secretProps)
+  assert.equal(findAll(secretTree, n => n.props?.className === 'bt-mid-ellipsis').length, 1, 'SecretCard renders MiddleEllipsis for long secret name')
+  const allowBtn = findAll(secretTree, n => n.type === 'button' && textOf(n) === 'Allow')[0]
+  assert.ok(allowBtn, 'SecretCard renders Allow button')
+  allowBtn.props.ref.current = { offsetWidth: 84, getBoundingClientRect: () => ({ width: 83.2 }) }
+  allowBtn.props.onClick()
+  secretTree = render(mod.SecretToolCell, secretProps)
+  const allowingBtn = findAll(secretTree, n => n.type === 'button' && textOf(n) === 'Allowing…')[0]
+  assert.equal(allowingBtn.props['aria-busy'], true)
+  assert.equal(allowingBtn.props.style?.minWidth, '84px')
+  resolveGrant?.()
+  await wait(0)
+})
+
+test('SHELL_CSS and icons enforce PopoverMenu specificity, unmasked anchor divider, rounded quota body, exact hover bridge, code exemption, and gated icon motion', () => {
   const { mod, render } = loadBundle()
 
-  assert.match(mod.UI_CSS, /\.bt-hover-tip/)
-  assert.match(mod.UI_CSS, /\.bt-menu-scroll/)
-  assert.match(mod.UI_CSS, /\.bt-mid-ellipsis/)
+  // PopoverMenu scroll reset must NOT be wrapped in :where() so it beats .bt-menu{padding:6px;overflow-y:auto}.
+  assert.match(mod.SHELL_CSS, /(?:^|\n)\.bt-menu:has\(>\.bt-menu-scroll\)\{padding:0;overflow:hidden\}/)
+  assert.doesNotMatch(mod.SHELL_CSS, /:where\(\.bt-menu:has\(>\.bt-menu-scroll\)\)/)
+  assert.match(mod.SHELL_CSS, /\.bt-menu-scroll\{/)
+  assert.match(mod.SHELL_CSS, /\.bt-hover-tip\{/)
+  assert.match(mod.SHELL_CSS, /\.bt-mid-ellipsis\{/)
 
-  // Hover bridge on quota popover sits outside overflow-visible shell; scrolling lives in body.
-  assert.match(mod.SHELL_CSS, /\.bt-la-q-pop\{[^}]*overflow:visible/)
-  assert.match(mod.SHELL_CSS, /\.bt-la-q-body\{[^}]*overflow-y:auto/)
-  assert.match(mod.SHELL_CSS, /\.bt-la-q-pop::before\{/)
-  assert.match(mod.SHELL_CSS, /\.bt-la-q-pop\[data-side=top\]::before\{/)
+  // Anchor strip divider sits on outer wrap so inner horizontal mask never fades the hairline.
+  assert.match(mod.SHELL_CSS, /\.bt-settings-anchors-wrap\{[^}]*border-bottom:\.5px solid var\(--bt-line\)/)
+  assert.doesNotMatch(mod.SHELL_CSS, /\.bt-settings-anchors\{[^}]*border-bottom:/)
+  assert.match(mod.SHELL_CSS, /\.bt-settings-anchors\[data-fade-x=both\]/)
+
+  // Quota popover uses flex column + inner border-radius:inherit and exact 7px bridge over 6px gap.
+  assert.match(mod.SHELL_CSS, /\.bt-la-q-pop\{[^}]*display:flex;flex-direction:column[^}]*overflow:visible/)
+  assert.match(mod.SHELL_CSS, /\.bt-la-q-body\{[^}]*flex:1 1 auto;min-height:0;overflow-y:auto[^}]*border-radius:inherit/)
+  assert.match(mod.SHELL_CSS, /\.bt-la-q-pop::before\{[^}]*top:-7px;height:7px/)
+  assert.match(mod.SHELL_CSS, /\.bt-la-q-pop\[data-side=top\]::before\{top:auto;bottom:-7px\}/)
 
   // Scroll-edge fade masks apply to inner scroll containers, never outer bordered menu shell.
   assert.match(mod.SHELL_CSS, /:is\(\.bt-menu-scroll,\.bt-sel-list,\.bt-la-q-body\)\[data-fade=bottom\]/)
-  assert.match(mod.SHELL_CSS, /\.bt-settings-anchors\[data-fade-x=both\]/)
 
-  // CJK typography rules + explicit code block exemption.
+  // CJK typography rules + comprehensive code & secret name exemption.
   assert.match(mod.SHELL_CSS, /text-wrap:balance/)
   assert.match(mod.SHELL_CSS, /text-spacing-trim:trim-start/)
-  assert.match(mod.SHELL_CSS, /:is\(\.bt-bubble,\.bt-ububble,\.bt-md\) :is\(pre,code,kbd,samp\)\{text-autospace:no-autospace;text-spacing-trim:space-all\}/)
+  assert.match(mod.SHELL_CSS, /\.bt-q-detail[^}]*:is\(pre,code,kbd,samp\),\.bt-secret-name\{text-autospace:no-autospace;text-spacing-trim:space-all\}/)
 
-  // Gated parent-hover icon micro-motions on the 7 high-frequency icons.
+  // Gated parent-hover icon micro-motions preserve color transition on icons (e.g. Settings nav gear).
   assert.match(mod.SHELL_CSS, /@media \(hover:hover\) and \(prefers-reduced-motion:no-preference\)/)
-  assert.match(mod.SHELL_CSS, /body:not\(\[data-bt-effects=reduced\]\):not\(\[data-bt-effects=off\]\) :is\(\.bt-ico-send,\.bt-ico-refresh,\.bt-ico-reset,\.bt-ico-gear,\.bt-ico-reply,\.bt-ico-dl-arrow,\.bt-ico-copy-front\)/)
+  assert.match(mod.SHELL_CSS, /body:not\(\[data-bt-effects=reduced\]\):not\(\[data-bt-effects=off\]\) :is\(\.bt-ico-send,\.bt-ico-refresh,\.bt-ico-reset,\.bt-ico-gear,\.bt-ico-reply,\.bt-ico-dl-arrow,\.bt-ico-copy-front\)\{[^}]*transition:color \.14s ease,/)
 
   assert.equal(render(mod.ArrowUpIcon, {}).props.className, 'bt-ico-send')
   assert.equal(render(mod.RefreshIcon, {}).props.className, 'bt-ico-refresh')

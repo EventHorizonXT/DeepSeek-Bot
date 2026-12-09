@@ -1,6 +1,6 @@
 // Canonical form & settings controls (`Switch`, `SwitchRow`, `InlineText`,
 // `SettingSection`, `SettingCard`, `SettingRow`, `Choice`, `StatusAlert`, `EmptyState`,
-// `SearchInput`, `MiddleEllipsis`, `ActionButton`). Re-exports `SelectMenu` and
+// `SearchInput`, `MiddleEllipsis`, `useStableBusyWidth`). Re-exports `SelectMenu` and
 // `Segmented` so business pages import all standard controls from one place.
 import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CloseIcon, SearchIcon } from '../icons.js'
@@ -29,6 +29,13 @@ export function splitMiddleEllipsis(raw, { kind = 'auto', minLength = 12 } = {})
       const cut = text.length - suffixLen
       if (cut > 3) return { head: text.slice(0, cut), tail: text.slice(cut) }
     }
+    // Bare long filename with no path separator: preserve extension + trailing chars.
+    const dot = trimmed.lastIndexOf('.')
+    if (dot > 3 && trimmed.length - dot <= 10) {
+      const suffixLen = Math.min(trimmed.length - 3, (trimmed.length - dot) + 6)
+      const cut = text.length - suffixLen
+      if (cut > 3) return { head: text.slice(0, cut), tail: text.slice(cut) }
+    }
   }
   const isId = kind === 'id' || (kind === 'auto' && !/\s/.test(text) && /[_-]/.test(text))
   if (isId) {
@@ -54,9 +61,9 @@ export function MiddleEllipsis({ text, kind = 'auto', minLength = 12, className 
     h('span', { className: 'bt-mid-tail' }, tail))
 }
 
-// Locks an async action button's rendered width on the transition into `busy`, preventing
-// sibling controls from jumping while labels swap (e.g. "Save" -> "Saving…"). Releases
-// once settled so idle buttons keep their natural content width.
+// Locks an async action button's minimum width to its pre-busy width so shorter busy labels
+// (e.g. "Check for updates" -> "Checking…") never shrink and pull sibling controls sideways,
+// while still allowing longer translated busy labels to render without clipping. Releases once idle.
 export function useStableBusyWidth(busy) {
   const ref = useRef(null)
   const measured = useRef(0)
@@ -86,33 +93,6 @@ export function useStableBusyWidth(busy) {
     capture,
     style: width > 0 ? { minWidth: `${width}px` } : undefined,
   }
-}
-
-export function ActionButton({
-  busy = false,
-  busyLabel = null,
-  disabled = false,
-  className = 'bt-soft bt-soft-sm',
-  style = null,
-  onClick,
-  children,
-  ...rest
-}) {
-  const stable = useStableBusyWidth(busy)
-  const mergedStyle = stable.style ? (style ? { ...style, ...stable.style } : stable.style) : style
-  return h('button', {
-    ...rest,
-    ref: stable.ref,
-    type: rest.type ?? 'button',
-    className,
-    style: mergedStyle ?? undefined,
-    disabled: disabled || busy,
-    'aria-busy': busy || undefined,
-    onClick: (event) => {
-      stable.capture()
-      onClick?.(event)
-    },
-  }, busy && busyLabel !== null ? busyLabel : children)
 }
 
 export function Switch({ on, label, disabled = false, className = '', onChange }) {
@@ -283,7 +263,4 @@ export const CONTROLS_CSS = `
 :where(.bt-ui-search-clear){flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:0;border-radius:50%;corner-shape:round;background:none;color:var(--bt-ink-3);cursor:pointer}
 :where(.bt-ui-search-clear:hover){background:var(--bt-hover);color:var(--bt-ink)}
 :where(.bt-ui-search-clear svg){width:12px;height:12px}
-:where(.bt-mid-ellipsis){display:inline-flex;align-items:baseline;max-width:100%;min-width:0;vertical-align:bottom}
-:where(.bt-mid-head){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-:where(.bt-mid-tail){flex:none;white-space:pre}
 `

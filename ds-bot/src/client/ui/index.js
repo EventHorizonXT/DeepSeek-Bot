@@ -12,7 +12,6 @@ import { CARD_CSS } from './card.js'
 import { CONTROLS_CSS } from './controls.js'
 import { DIALOG_CSS } from './dialog.js'
 import { ISLAND_CSS } from './island.js'
-import { POPOVER_CSS } from './popover.js'
 import { SLIDER_CSS } from './slider.js'
 
 export { DynamicIsland, IslandNotice, IslandPager, IslandPanel, IslandPod, ISLAND_CSS } from './island.js'
@@ -24,7 +23,6 @@ export {
   HOVER_TIMING,
   HoverTip,
   MENU_EXIT_MS,
-  POPOVER_CSS,
   PopoverMenu,
   TIP_EXIT_MS,
   createHoverGroup,
@@ -36,7 +34,6 @@ export {
   useScrollFade,
 } from './popover.js'
 export {
-  ActionButton,
   Choice,
   EmptyState,
   InlineText,
@@ -82,4 +79,4 @@ export {
   viewBottom,
 } from '../motion.js'
 
-export const UI_CSS = ISLAND_CSS + CARD_CSS + SLIDER_CSS + DIALOG_CSS + POPOVER_CSS + CONTROLS_CSS
+export const UI_CSS = ISLAND_CSS + CARD_CSS + SLIDER_CSS + DIALOG_CSS + CONTROLS_CSS
