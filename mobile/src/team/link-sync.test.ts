@@ -839,7 +839,7 @@ test('useTeamLink does not retry NOT_PAIRED even if foreground woke while the re
   assert.equal(opens, 1, 'revoked phone must NOT retry after NOT_PAIRED')
 })
 
-test('useTeamLink bounds the dial after opening or waking the app and retries a stalled one at once', async (t) => {
+test('useTeamLink leaves the opening dial unbounded, bounds the dial after waking, and retries a stalled bounded dial at once', async (t) => {
   const scheduled: { id: number; ms: number; run: () => void }[] = []
   const origSetTimeout = globalThis.setTimeout
   const origClearTimeout = globalThis.clearTimeout
@@ -886,7 +886,7 @@ test('useTeamLink bounds the dial after opening or waking the app and retries a 
   assert.equal(budgetOf(h.openArgs[0]), undefined)
   assert.ok(resumeConnectMs < 10_000)
 
-  // Background past the grace window, then come back: the dialog is bounded again.
+  // Background past the grace window, then come back: the dial is bounded again.
   h.appState('background')
   const bgEntry = scheduled.find(entry => entry.ms === bgDisconnectMs && !timers.get(entry.id)?.cleared)
   assert.ok(bgEntry, 'expected background grace disconnect timer')
@@ -967,4 +967,56 @@ test('useTeamLink starts no second dial when the app wakes while the instant ret
   await new Promise(resolve => origSetTimeout(resolve, 20))
   assert.equal(opens, 3)
   assert.equal(h.render().online, true)
+})
+
+test('useTeamLink does not retry a bounded dial that failed because the account is signed out', async (t) => {
+  const scheduled: { id: number; ms: number; run: () => void }[] = []
+  const origSetTimeout = globalThis.setTimeout
+  const origClearTimeout = globalThis.clearTimeout
+  const timers = new Map<number, { cleared: boolean }>()
+  let nextTimerId = 1
+  ;(globalThis as any).setTimeout = (fn: () => void, ms: number = 0) => {
+    if (ms >= 1_000) {
+      const id = nextTimerId++
+      timers.set(id, { cleared: false })
+      scheduled.push({ id, ms, run: () => { if (!timers.get(id)?.cleared) fn() } })
+      return id as unknown as ReturnType<typeof setTimeout>
+    }
+    return origSetTimeout(fn, ms)
+  }
+  ;(globalThis as any).clearTimeout = (id: any) => {
+    const entry = timers.get(id)
+    if (entry) entry.cleared = true
+    else origClearTimeout(id)
+  }
+  t.after(() => {
+    globalThis.setTimeout = origSetTimeout
+    globalThis.clearTimeout = origClearTimeout
+  })
+
+  let opens = 0
+  const budgetOf = (args: unknown[] | undefined) => (args?.[3] as { handshakeTimeoutMs?: number } | undefined)?.handshakeTimeoutMs
+  const h = mountUseTeamLink({
+    async onOpen(attempt, _signal, args) {
+      opens = attempt
+      if (budgetOf(args) !== undefined) throw Object.assign(new Error('the account sign-in expired'), { code: 'ACCOUNT_AUTH_EXPIRED' })
+    },
+    async onStateCall() {
+      return { revision: 1, liveKey: 'ok', bots: [{ id: 'b1', name: 'Chief', sessionId: 's1' }], questions: {} }
+    },
+  })
+  t.after(h.cleanup)
+  h.render()
+  await new Promise(resolve => origSetTimeout(resolve, 20))
+  assert.equal(opens, 1)
+
+  h.appState('background')
+  const bgEntry = scheduled.find(entry => entry.ms === bgDisconnectMs && !timers.get(entry.id)?.cleared)
+  assert.ok(bgEntry, 'expected background grace disconnect timer')
+  bgEntry.run()
+  h.appState('active')
+  await new Promise(resolve => origSetTimeout(resolve, 30))
+
+  assert.equal(opens, 2, 'a signed-out bounded dial must not be retried at once')
+  assert.ok(scheduled.some(entry => entry.ms === authRetryMs && !timers.get(entry.id)?.cleared), 'the auth backoff takes over')
 })
