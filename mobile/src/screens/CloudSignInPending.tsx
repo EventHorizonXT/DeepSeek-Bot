@@ -124,19 +124,30 @@ export function CloudSignInPending({
 
   return (
     <View style={[styles.wrap, compact ? styles.wrapCompact : styles.wrapSection, { borderTopColor: p.line }]}>
-      <Text style={[typeScale.small, { color: p.ink, fontWeight: '600' }]}>
-        {t('Waiting for {provider} sign-in…', { provider: providerName })}
-      </Text>
-      <Text style={[typeScale.small, { color: p.ink2 }]}>
-        {t('Finish signing in in your browser.')}
-      </Text>
+      <View style={styles.headerRow}>
+        <Text style={[typeScale.small, { color: p.ink, fontWeight: '500', flex: 1 }]}>
+          {t('Waiting for {provider} sign-in…', { provider: providerName })}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          disabled={submitting}
+          onPress={() => void handleCancel()}
+          hitSlop={8}
+          style={({ pressed }) => [pressed ? { opacity: 0.6 } : null]}
+        >
+          <Text style={[typeScale.small, { color: p.ink3 }]}>{t('Cancel')}</Text>
+        </Pressable>
+      </View>
       <View style={styles.actionsRow}>
         {pending.authUrl ? (
           <Pressable
             accessibilityRole="button"
             disabled={submitting}
             onPress={() => void handleOpenAgain()}
-            style={({ pressed }) => [styles.linkAction, pressed ? { opacity: 0.6 } : null]}
+            style={({ pressed }) => [
+              styles.chipBtn,
+              { backgroundColor: pressed ? p.active : inputBg, opacity: submitting ? 0.5 : 1 },
+            ]}
           >
             <Text style={[typeScale.small, { color: p.accent, fontWeight: '500' }]}>{t('Open again')}</Text>
           </Pressable>
@@ -146,25 +157,20 @@ export function CloudSignInPending({
             accessibilityRole="button"
             disabled={submitting}
             onPress={() => void handleCopyAuthUrl()}
-            style={({ pressed }) => [styles.linkAction, pressed ? { opacity: 0.6 } : null]}
+            style={({ pressed }) => [
+              styles.chipBtn,
+              { backgroundColor: pressed ? p.active : inputBg, opacity: submitting ? 0.5 : 1 },
+            ]}
           >
-            <Text style={[typeScale.small, { color: p.accent, fontWeight: '500' }]}>
+            <Text style={[typeScale.small, { color: p.ink, fontWeight: '500' }]}>
               {copied ? t('Copied to clipboard') : t('Copy link')}
             </Text>
           </Pressable>
         ) : null}
-        <Pressable
-          accessibilityRole="button"
-          disabled={submitting}
-          onPress={() => void handleCancel()}
-          style={({ pressed }) => [styles.linkAction, pressed ? { opacity: 0.6 } : null]}
-        >
-          <Text style={[typeScale.small, { color: p.ink2 }]}>{t('Cancel')}</Text>
-        </Pressable>
       </View>
 
       <View style={[styles.fallbackBox, { borderTopColor: p.line }]}>
-        <Text style={[typeScale.small, { color: p.ink2 }]}>
+        <Text style={[typeScale.caption, { color: p.ink2 }]}>
           {t('Did not come back here? Paste the callback link from your browser.')}
         </Text>
         <View style={styles.inputRow}>
@@ -187,7 +193,7 @@ export function CloudSignInPending({
             onPress={() => void handlePaste()}
             style={({ pressed }) => [
               styles.secondaryBtn,
-              { backgroundColor: pressed ? p.line : inputBg, borderColor: p.line, opacity: submitting ? 0.5 : 1 },
+              { backgroundColor: pressed ? p.active : inputBg, borderColor: p.line, opacity: submitting ? 0.5 : 1 },
             ]}
           >
             <Text style={[typeScale.small, { color: p.ink, fontWeight: '500' }]}>{t('Paste')}</Text>
@@ -214,24 +220,25 @@ export function CloudSignInPending({
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 8 },
+  wrap: { gap: 10 },
   wrapSection: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16, paddingVertical: 14 },
-  wrapCompact: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
-  actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, alignItems: 'center', marginTop: 2 },
-  linkAction: { paddingVertical: 2 },
-  fallbackBox: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, marginTop: 4, gap: 8 },
+  wrapCompact: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  chipBtn: { minHeight: 32, borderRadius: radius.pill, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
+  fallbackBox: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, gap: 8 },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   input: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 38,
     borderRadius: radius.input,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingVertical: 7,
     fontSize: 13,
   },
   secondaryBtn: {
-    minHeight: 40,
+    minHeight: 38,
     borderRadius: radius.pill,
     borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,

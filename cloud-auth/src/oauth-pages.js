@@ -44,104 +44,182 @@ export function htmlResponse(html, { status = 200, redirectOrigin = null, extraH
   return new Response(html, { status, headers })
 }
 
-function pageShell(title, bodyHtml, { lang = 'en' } = {}) {
+// DS Bot's signature Whale mark (matching ds-bot/src/shared/characters.js).
+const WHALE_BODY_PATH = 'M65.3 20.9l5.1 .1 4.8 .9 4.8 1.7 4.3 2.3 3.8 3.1 3 3.4 2.3 3.8 1.6 4.3 .9 4.3 0 4.8-.8 4.8-1.4 4.3-2.3 4.3-3.2 4.3-3.4 3.3-4.3 3.1-7.2 3.5-7.6 1.7-7.2 .1-9.6-1.6-3.3-1-2.9-1.7-8.8-8.9-6-4.7-3.3-.5-7.7 1.1-4.8-.1-4.7-1.2-1.9-1.2-1-1-.5-1.5 .4-1.4 1.1-1.3 1.9-1.3 4.7-1.5 7.7-.6 1.1-.5 .7-1 0-1.4-2.8-7.2-1.2-5.3-.1-4.3 .4-1.4 .9-1.2 1.9-.2 2 1 2.2 2.3 2.2 3.4 3.2 7.6 1.9 9.7 .5-.1 1.1-7.2 1.8-4.8 3.2-5.2 3.9-4.3 4.9-3.9 5.6-2.9 5.8-1.9z'
+const WHALE_BELLY_PATH = 'M93.3 55.8l1-.3 .1 1.2-2.4 5.3-3.4 4.8-3.8 3.8-4.8 3.4-5.7 2.8-4.8 1.5-4.8 .4 20.1-17.4 5.2-3.7z'
+
+function renderBrandMark({ size = 48, badge = null } = {}) {
+  const badgeHtml = badge === 'ok'
+    ? `<span class="mark-badge mark-badge-ok" aria-hidden="true"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.8"/></svg></span>`
+    : badge === 'err'
+      ? `<span class="mark-badge mark-badge-err" aria-hidden="true"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5"/></svg></span>`
+      : ''
+  return `<div class="mark-wrap" style="width:${size}px;height:${size}px">
+    <svg class="mark-svg" viewBox="0 0 100 100" width="${size}" height="${size}" role="img" aria-label="DS Bot">
+      <defs>
+        <mask id="dsb-whale-eyes">
+          <rect width="100" height="100" fill="#fff"/>
+          <g transform="translate(72.5 48.4) rotate(-15.8)"><rect x="-4.65" y="-11.5" width="9.3" height="23" rx="4.65" fill="#000"/></g>
+          <g transform="translate(85.6 43.4) rotate(-21.2)"><rect x="-3.5" y="-11.45" width="7" height="22.9" rx="3.5" fill="#000"/></g>
+        </mask>
+      </defs>
+      <g mask="url(#dsb-whale-eyes)">
+        <path d="${WHALE_BODY_PATH}" fill="var(--accent)"/>
+        <path d="${WHALE_BELLY_PATH}" fill="#ffffff" fill-opacity="0.92"/>
+      </g>
+    </svg>
+    ${badgeHtml}
+  </div>`
+}
+
+function pageShell(title, bodyHtml, { lang = 'en', centered = false, showBrandRow = true } = {}) {
   return `<!doctype html>
 <html lang="${lang === 'zh' ? 'zh-CN' : 'en'}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escapeHtml(title)} — DS Bot Account</title>
+  <title>${escapeHtml(title)} — DS Bot</title>
   <style>
     :root {
       color-scheme: light dark;
-      --bg: #f6f7f9;
+      --bg: #fcfcfc;
       --card: #ffffff;
-      --border: #e2e6ec;
-      --text: #111827;
-      --muted: #6b7280;
-      --primary: #2563eb;
-      --primary-hover: #1d4ed8;
-      --secondary-bg: #f3f4f6;
-      --secondary-hover: #e5e7eb;
-      --danger: #dc2626;
+      --well: #f5f5f5;
+      --line: rgba(20, 20, 20, 0.08);
+      --line-2: rgba(20, 20, 20, 0.14);
+      --ink: #141414;
+      --ink-2: rgba(20, 20, 20, 0.58);
+      --ink-3: rgba(20, 20, 20, 0.36);
+      --accent: #4d6bfe;
+      --accent-hover: #3d5be8;
+      --hover: rgba(119, 119, 119, 0.09);
+      --active: rgba(119, 119, 119, 0.15);
+      --green: #00c972;
+      --danger: #e02135;
+      --shadow: 0 10px 24px -6px rgba(0, 0, 0, 0.06), 0 2px 6px -1px rgba(0, 0, 0, 0.03);
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #0f1117;
-        --card: #171a23;
-        --border: #2a2f3d;
-        --text: #f3f4f6;
-        --muted: #9ca3af;
-        --primary: #3b82f6;
-        --primary-hover: #2563eb;
-        --secondary-bg: #232836;
-        --secondary-hover: #2d3344;
-        --danger: #f87171;
+        --bg: #141414;
+        --card: #1c1c1c;
+        --well: #242424;
+        --line: rgba(242, 242, 242, 0.09);
+        --line-2: rgba(242, 242, 242, 0.15);
+        --ink: #f2f2f2;
+        --ink-2: rgba(242, 242, 242, 0.6);
+        --ink-3: rgba(242, 242, 242, 0.38);
+        --accent: #5b7bff;
+        --accent-hover: #4d6bfe;
+        --hover: rgba(160, 160, 160, 0.12);
+        --active: rgba(160, 160, 160, 0.2);
+        --green: #00c972;
+        --danger: #ff5c6c;
+        --shadow: 0 14px 32px -8px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.24);
       }
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       min-height: 100vh;
+      min-height: 100dvh;
       display: grid;
       place-items: center;
       padding: 24px 16px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "HarmonyOS Sans SC", sans-serif;
       background: var(--bg);
-      color: var(--text);
+      color: var(--ink);
       line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
     .card {
       width: 100%;
-      max-width: 420px;
+      max-width: 380px;
       background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 28px 24px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+      border: 0.5px solid var(--line-2);
+      border-radius: 20px;
+      padding: 32px 26px 26px;
+      box-shadow: var(--shadow);
     }
-    .brand {
+    .card-center {
+      text-align: center;
+    }
+    .brand-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 18px;
       font-size: 13px;
       font-weight: 600;
-      letter-spacing: 0.02em;
-      color: var(--muted);
-      margin: 0 0 8px;
+      letter-spacing: -0.01em;
+      color: var(--ink-2);
     }
+    .mark-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: 0 0 auto;
+    }
+    .card-center .mark-hero {
+      margin: 0 auto 18px;
+    }
+    .mark-svg { display: block; }
+    .mark-badge {
+      position: absolute;
+      right: -2px;
+      bottom: 0;
+      width: 21px;
+      height: 21px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+      border: 2.5px solid var(--card);
+    }
+    .mark-badge-ok { background: var(--green); }
+    .mark-badge-err { background: var(--danger); }
     h1 {
-      margin: 0 0 8px;
+      margin: 0 0 6px;
       font-size: 20px;
-      font-weight: 650;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
     }
     .sub {
-      margin: 0 0 20px;
+      margin: 0 0 24px;
       font-size: 14px;
-      color: var(--muted);
+      color: var(--ink-2);
+      line-height: 1.55;
     }
-    .sub strong { color: var(--text); }
+    .sub strong { color: var(--ink); font-weight: 500; }
     .user-box {
       display: flex;
       align-items: center;
       gap: 12px;
-      padding: 12px;
-      border-radius: 10px;
-      background: var(--secondary-bg);
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--well);
       margin-bottom: 18px;
+      text-align: left;
     }
     .avatar {
-      width: 38px;
-      height: 38px;
+      width: 36px;
+      height: 36px;
       border-radius: 999px;
       object-fit: cover;
-      background: var(--border);
+      background: var(--line);
       flex: 0 0 auto;
     }
     .user-meta { min-width: 0; flex: 1; }
-    .user-name { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .user-email { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .user-name { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .user-email { font-size: 12px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .scopes {
       margin: 0 0 22px;
       padding: 0 0 0 18px;
-      font-size: 14px;
+      font-size: 13px;
+      color: var(--ink-2);
+      text-align: left;
     }
     .scopes li { margin-bottom: 6px; }
     .stack { display: flex; flex-direction: column; gap: 10px; }
@@ -151,93 +229,131 @@ function pageShell(title, bodyHtml, { lang = 'en' } = {}) {
       align-items: center;
       justify-content: center;
       width: 100%;
-      padding: 10px 14px;
-      border-radius: 9px;
+      min-height: 44px;
+      padding: 10px 20px;
+      border-radius: 999px;
       border: 1px solid transparent;
       font-size: 14px;
-      font-weight: 600;
+      font-weight: 500;
+      letter-spacing: -0.005em;
       text-decoration: none;
       cursor: pointer;
+      transition: background-color 140ms ease, opacity 140ms ease;
     }
     .btn-primary {
-      background: var(--primary);
+      background: var(--accent);
       color: #ffffff;
     }
-    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:active { opacity: 0.88; }
     .btn-secondary {
-      background: var(--secondary-bg);
-      color: var(--text);
-      border-color: var(--border);
+      background: var(--hover);
+      color: var(--ink);
     }
-    .btn-secondary:hover { background: var(--secondary-hover); }
+    .btn-secondary:hover { background: var(--active); }
     .link-btn {
       background: none;
       border: none;
-      color: var(--muted);
+      color: var(--ink-2);
       font-size: 13px;
       padding: 6px 0 0;
       cursor: pointer;
-      text-decoration: underline;
+      text-decoration: none;
     }
+    .link-btn:hover { color: var(--ink); text-decoration: underline; }
     .footer-note {
       margin: 16px 0 0;
       font-size: 12px;
-      color: var(--muted);
+      color: var(--ink-3);
+      line-height: 1.5;
     }
     .err-code {
       display: inline-block;
-      margin-top: 8px;
-      padding: 2px 8px;
-      border-radius: 6px;
-      background: var(--secondary-bg);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px;
-      color: var(--danger);
-    }
-    .status-dot {
-      width: 12px;
-      height: 12px;
+      margin-top: 14px;
+      padding: 3px 9px;
       border-radius: 999px;
-      margin: 0 0 14px;
+      background: var(--well);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      color: var(--ink-2);
     }
-    .status-dot-ok { background: #00c972; }
-    .status-dot-err { background: var(--danger); }
-    .handoff-divider {
-      border: 0;
-      border-top: 1px solid var(--border);
-      margin: 20px 0 16px;
+    .fallback {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      text-align: left;
     }
-    .callback-label {
-      margin: 0 0 6px;
+    .fallback summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
       font-size: 13px;
-      font-weight: 600;
-      color: var(--text);
+      font-weight: 500;
+      color: var(--ink-2);
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      padding: 2px 0;
+    }
+    .fallback summary::-webkit-details-marker { display: none; }
+    .fallback summary:hover { color: var(--ink); }
+    .fallback-chevron {
+      width: 14px;
+      height: 14px;
+      flex: 0 0 auto;
+      color: var(--ink-3);
+      transition: transform 160ms ease;
+    }
+    .fallback[open] .fallback-chevron { transform: rotate(180deg); }
+    .fallback-body {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
     .callback-hint {
-      margin: 0 0 10px;
-      font-size: 13px;
-      color: var(--muted);
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--ink-2);
+      line-height: 1.5;
     }
     .callback-box {
       width: 100%;
       resize: none;
       padding: 10px 12px;
-      border-radius: 9px;
-      border: 1px solid var(--border);
-      background: var(--secondary-bg);
-      color: var(--text);
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--well);
+      color: var(--ink-2);
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 16px;
+      letter-spacing: -0.02em;
       line-height: 1.4;
       word-break: break-all;
+      scrollbar-width: none;
       user-select: all;
       -webkit-user-select: all;
+      outline: none;
+    }
+    .callback-box::-webkit-scrollbar { display: none; }
+    .callback-box:focus { border-color: var(--accent); color: var(--ink); }
+    .callback-meta {
+      margin: 0;
+      font-size: 11.5px;
+      color: var(--ink-3);
+      line-height: 1.45;
+    }
+    @media (max-width: 440px) {
+      body { padding: 20px 16px; }
+      .card { padding: 28px 22px 22px; }
     }
   </style>
 </head>
 <body>
-  <main class="card">
-    <p class="brand">DS Bot Account</p>
+  <main class="card${centered ? ' card-center' : ''}">
+    ${showBrandRow ? `<div class="brand-row">${renderBrandMark({ size: 22 })}<span>DS Bot</span></div>` : ''}
     ${bodyHtml}
   </main>
 </body>
@@ -310,11 +426,12 @@ export function renderConsentPage({ client, redirectHost, scopes, user, txId, cs
 
 export function renderErrorPage({ title = 'Authorization error', message, code, lang = 'en' }) {
   const body = `
+    <div class="mark-hero">${renderBrandMark({ size: 52, badge: 'err' })}</div>
     <h1>${escapeHtml(title)}</h1>
     <p class="sub">${escapeHtml(message)}</p>
     ${code ? `<span class="err-code">${escapeHtml(code)}</span>` : ''}
   `
-  return pageShell(title, body, { lang })
+  return pageShell(title, body, { lang, centered: true, showBrandRow: false })
 }
 
 const ALLOWED_HANDOFF_SCHEME_RE = /^[a-z][a-z0-9+.-]*:$/
@@ -348,29 +465,33 @@ export function renderMobileHandoffPage({ ok, targetUrl, allowedRedirectUri = ''
   if (ok && safeTarget) {
     const title = zh ? '登录已完成' : 'Sign-in complete'
     const sub = zh
-      ? `${localizedProvider ? `已通过 <strong>${escapeHtml(localizedProvider)}</strong> 验证，` : ''}点下方按钮返回 DS Bot。`
-      : `${localizedProvider ? `Signed in with <strong>${escapeHtml(localizedProvider)}</strong>. ` : ''}Tap below to return to DS Bot.`
+      ? (localizedProvider ? `已通过 <strong>${escapeHtml(localizedProvider)}</strong> 验证` : '身份验证已通过')
+      : (localizedProvider ? `Signed in with <strong>${escapeHtml(localizedProvider)}</strong>` : 'Your account is verified')
     const openLabel = zh ? '打开 DS Bot' : 'Open DS Bot'
-    const fallbackTitle = zh ? '鸿蒙 / 卓易通用户（或无法自动跳转）' : "Didn't open DS Bot?"
+    const fallbackTitle = zh ? '无法跳转？鸿蒙 / 卓易通手动完成' : "Didn't open? Copy callback link"
     const fallbackHint = zh
-      ? '请先复制下方链接，再切回 DS Bot 粘贴完成登录。'
-      : 'Copy the callback link below, switch back to DS Bot, and paste it to finish signing in.'
+      ? '复制下方链接，切回 DS Bot 粘贴即可完成登录。'
+      : 'Copy this link, switch back to DS Bot, and paste it to finish signing in.'
     const copyAria = zh ? 'DS Bot 登录回调链接' : 'DS Bot sign-in callback link'
     const footer = zh
-      ? '此链接一次性有效，2 分钟后过期，仅限发起本次登录的设备使用。'
-      : 'This one-time link expires in 2 minutes and only works on the device that started sign-in.'
+      ? '一次性链接，2 分钟内有效，仅限本机使用。'
+      : 'One-time link · expires in 2 minutes · only works on this device.'
+    const chevron = '<svg class="fallback-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>'
     const body = `
-      <div class="status-dot status-dot-ok" aria-hidden="true"></div>
+      <div class="mark-hero">${renderBrandMark({ size: 54, badge: 'ok' })}</div>
       <h1>${escapeHtml(title)}</h1>
       <p class="sub">${sub}</p>
       <a class="btn btn-primary" href="${safeTarget}" target="_blank" rel="noopener noreferrer">${escapeHtml(openLabel)}</a>
-      <hr class="handoff-divider">
-      <p class="callback-label">${escapeHtml(fallbackTitle)}</p>
-      <p class="callback-hint">${escapeHtml(fallbackHint)}</p>
-      <textarea class="callback-box" readonly rows="4" aria-label="${escapeHtml(copyAria)}">${safeTarget}</textarea>
-      <p class="footer-note">${escapeHtml(footer)}</p>
+      <details class="fallback">
+        <summary><span>${escapeHtml(fallbackTitle)}</span>${chevron}</summary>
+        <div class="fallback-body">
+          <p class="callback-hint">${escapeHtml(fallbackHint)}</p>
+          <textarea class="callback-box" readonly rows="4" aria-label="${escapeHtml(copyAria)}">${safeTarget}</textarea>
+          <p class="callback-meta">${escapeHtml(footer)}</p>
+        </div>
+      </details>
     `
-    return pageShell(title, body, { lang })
+    return pageShell(title, body, { lang, centered: true, showBrandRow: false })
   }
 
   const title = errorCode === 'access_denied'
@@ -379,17 +500,17 @@ export function renderMobileHandoffPage({ ok, targetUrl, allowedRedirectUri = ''
       ? (zh ? '登录已过期' : 'Sign-in expired')
       : (zh ? '登录失败' : 'Sign-in failed')
   const message = errorCode === 'access_denied'
-    ? (zh ? '你取消了本次授权，请返回 DS Bot 重试。' : 'You cancelled authorization. Return to DS Bot to try again.')
+    ? (zh ? '已取消本次授权，可返回 DS Bot 重试。' : 'Authorization was cancelled. Return to DS Bot to try again.')
     : errorCode === 'expired_state'
-      ? (zh ? '本次登录已过期，请返回 DS Bot 重新发起登录。' : 'This sign-in session expired. Return to DS Bot and try again.')
+      ? (zh ? '本次登录已过期，请返回 DS Bot 重新发起。' : 'This sign-in session expired. Return to DS Bot and try again.')
       : (zh ? '未能完成登录，请返回 DS Bot 重试。' : 'Could not complete sign-in. Return to DS Bot and try again.')
   const returnLabel = zh ? '返回 DS Bot' : 'Return to DS Bot'
   const body = `
-    <div class="status-dot status-dot-err" aria-hidden="true"></div>
+    <div class="mark-hero">${renderBrandMark({ size: 54, badge: 'err' })}</div>
     <h1>${escapeHtml(title)}</h1>
     <p class="sub">${escapeHtml(message)}</p>
     ${safeTarget ? `<a class="btn btn-secondary" href="${safeTarget}" target="_blank" rel="noopener noreferrer">${escapeHtml(returnLabel)}</a>` : ''}
     ${errorCode ? `<span class="err-code">${escapeHtml(errorCode)}</span>` : ''}
   `
-  return pageShell(title, body, { lang })
+  return pageShell(title, body, { lang, centered: true, showBrandRow: false })
 }
