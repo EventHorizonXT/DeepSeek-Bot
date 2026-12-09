@@ -3108,6 +3108,25 @@ var init_zh = __esm({
       "Reasoning": "推理",
       "Reasoning levels": "推理档位",
       "Remove model": "移除模型",
+      "OK": "正常",
+      "No key": "未设密钥",
+      "Enter the endpoint first": "请先填写接口地址",
+      "Choose built-in models": "选择内置模型",
+      "Connected · {latency}": "已连通 · {latency}",
+      "Test {name}": "测试 {name}",
+      "Test model": "测试模型",
+      "Keep at least one model": "至少保留一个模型",
+      "Connection failed": "连接失败",
+      "Connected · {count} models": "已连通 · {count} 个模型",
+      "Connected · {count} models · {latency}": "已连通 · {count} 个模型 · {latency}",
+      "Connected · {model} · {latency}": "已连通 · {model} · {latency}",
+      "Connection timed out": "连接超时",
+      "Save changes first to test this model": "请先保存更改再测试此模型",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "请先保存新的接口地址，或粘贴 API Key 后再获取模型",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "请先保存新的接口地址，或粘贴 API Key 后再测试",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "接口返回了 HTML 页面而非 API 响应，请检查接口地址",
+      "The endpoint redirected the request; enter the final URL directly": "接口发生了重定向，请直接填写最终地址",
+      "The model returned an empty response": "模型返回了空响应",
       "Reorder {name}": "调整 {name} 的顺序",
       "Restore default models": "恢复默认模型",
       "Restore the built-in model list": "恢复内置模型列表",
@@ -7306,6 +7325,25 @@ var init_ja = __esm({
       "Reasoning": "推論",
       "Reasoning levels": "推論レベル",
       "Remove model": "モデルを削除",
+      "OK": "OK",
+      "No key": "キーなし",
+      "Enter the endpoint first": "先にエンドポイントを入力してください",
+      "Choose built-in models": "内蔵モデルから選択",
+      "Connected · {latency}": "接続済み · {latency}",
+      "Test {name}": "{name} をテスト",
+      "Test model": "モデルをテスト",
+      "Keep at least one model": "少なくとも 1 つのモデルを残してください",
+      "Connection failed": "接続に失敗しました",
+      "Connected · {count} models": "接続済み · {count} 件のモデル",
+      "Connected · {count} models · {latency}": "接続済み · {count} 件のモデル · {latency}",
+      "Connected · {model} · {latency}": "接続済み · {model} · {latency}",
+      "Connection timed out": "接続がタイムアウトしました",
+      "Save changes first to test this model": "このモデルをテストするには先に変更を保存してください",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "先にエンドポイントの変更を保存するか、API キーを貼り付けてから取得してください",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "先にエンドポイントの変更を保存するか、API キーを貼り付けてからテストしてください",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "API 応答ではなく HTML が返されました。エンドポイント URL を確認してください",
+      "The endpoint redirected the request; enter the final URL directly": "リクエストがリダイレクトされました。最終 URL を直接入力してください",
+      "The model returned an empty response": "モデルから空の応答が返されました",
       "Reorder {name}": "{name} を並べ替え",
       "Restore default models": "デフォルトのモデルに戻す",
       "Restore the built-in model list": "組み込みのモデル一覧に戻す",
@@ -11742,6 +11780,25 @@ var init_ko = __esm({
       "Reasoning": "추론",
       "Reasoning levels": "추론 수준",
       "Remove model": "모델 제거",
+      "OK": "정상",
+      "No key": "키 없음",
+      "Enter the endpoint first": "먼저 엔드포인트를 입력하세요",
+      "Choose built-in models": "기본 모델에서 선택",
+      "Connected · {latency}": "연결됨 · {latency}",
+      "Test {name}": "{name} 테스트",
+      "Test model": "모델 테스트",
+      "Keep at least one model": "최소 1개의 모델을 유지하세요",
+      "Connection failed": "연결 실패",
+      "Connected · {count} models": "연결됨 · 모델 {count}개",
+      "Connected · {count} models · {latency}": "연결됨 · 모델 {count}개 · {latency}",
+      "Connected · {model} · {latency}": "연결됨 · {model} · {latency}",
+      "Connection timed out": "연결 시간이 초과되었습니다",
+      "Save changes first to test this model": "이 모델을 테스트하려면 먼저 변경 사항을 저장하세요",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "먼저 엔드포인트 변경 사항을 저장하거나 API 키를 붙여넣은 뒤 모델을 가져오세요",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "먼저 엔드포인트 변경 사항을 저장하거나 API 키를 붙여넣은 뒤 테스트하세요",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "API 응답 대신 HTML이 반환되었습니다. 엔드포인트 URL을 확인하세요",
+      "The endpoint redirected the request; enter the final URL directly": "요청이 리디렉션되었습니다. 최종 URL을 직접 입력하세요",
+      "The model returned an empty response": "모델이 빈 응답을 반환했습니다",
       "Reorder {name}": "{name} 순서 변경",
       "Restore default models": "기본 모델로 복원",
       "Restore the built-in model list": "기본 제공 모델 목록으로 복원",
@@ -16179,6 +16236,25 @@ var init_es = __esm({
       "Reasoning": "Razonamiento",
       "Reasoning levels": "Niveles de razonamiento",
       "Remove model": "Quitar modelo",
+      "OK": "OK",
+      "No key": "Sin clave",
+      "Enter the endpoint first": "Introduce primero el endpoint",
+      "Choose built-in models": "Elegir modelos integrados",
+      "Connected · {latency}": "Conectado · {latency}",
+      "Test {name}": "Probar {name}",
+      "Test model": "Probar modelo",
+      "Keep at least one model": "Conserva al menos un modelo",
+      "Connection failed": "Error de conexión",
+      "Connected · {count} models": "Conectado · {count} modelos",
+      "Connected · {count} models · {latency}": "Conectado · {count} modelos · {latency}",
+      "Connected · {model} · {latency}": "Conectado · {model} · {latency}",
+      "Connection timed out": "La conexión agotó el tiempo de espera",
+      "Save changes first to test this model": "Guarda los cambios primero para probar este modelo",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Guarda primero los cambios del endpoint o pega la clave API para obtener modelos",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "Guarda primero los cambios del endpoint o pega la clave API para probar",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "El endpoint devolvió HTML en lugar de una respuesta API; revisa la URL",
+      "The endpoint redirected the request; enter the final URL directly": "El endpoint redirigió la solicitud; introduce la URL final directamente",
+      "The model returned an empty response": "El modelo devolvió una respuesta vacía",
       "Reorder {name}": "Reordenar {name}",
       "Restore default models": "Restaurar modelos predeterminados",
       "Restore the built-in model list": "Restaurar la lista de modelos integrada",
@@ -20572,6 +20648,25 @@ var init_fr = __esm({
       "Reasoning": "Raisonnement",
       "Reasoning levels": "Niveaux de raisonnement",
       "Remove model": "Retirer le modèle",
+      "OK": "OK",
+      "No key": "Aucune clé",
+      "Enter the endpoint first": "Saisissez d'abord le point de terminaison",
+      "Choose built-in models": "Choisir des modèles intégrés",
+      "Connected · {latency}": "Connecté · {latency}",
+      "Test {name}": "Tester {name}",
+      "Test model": "Tester le modèle",
+      "Keep at least one model": "Conservez au moins un modèle",
+      "Connection failed": "Échec de la connexion",
+      "Connected · {count} models": "Connecté · {count} modèles",
+      "Connected · {count} models · {latency}": "Connecté · {count} modèles · {latency}",
+      "Connected · {model} · {latency}": "Connecté · {model} · {latency}",
+      "Connection timed out": "Délai de connexion dépassé",
+      "Save changes first to test this model": "Enregistrez d'abord les modifications pour tester ce modèle",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Enregistrez d'abord le point de terminaison ou collez la clé API pour récupérer les modèles",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "Enregistrez d'abord le point de terminaison ou collez la clé API pour tester",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "Le point de terminaison a renvoyé du HTML au lieu d'une réponse API ; vérifiez l'URL",
+      "The endpoint redirected the request; enter the final URL directly": "Le point de terminaison a redirigé la requête ; saisissez directement l'URL finale",
+      "The model returned an empty response": "Le modèle a renvoyé une réponse vide",
       "Reorder {name}": "Réordonner {name}",
       "Restore default models": "Rétablir les modèles par défaut",
       "Restore the built-in model list": "Rétablir la liste de modèles intégrée",
@@ -25008,6 +25103,25 @@ var init_de = __esm({
       "Reasoning": "Reasoning",
       "Reasoning levels": "Reasoning-Stufen",
       "Remove model": "Modell entfernen",
+      "OK": "OK",
+      "No key": "Kein Schlüssel",
+      "Enter the endpoint first": "Gib zuerst den Endpunkt ein",
+      "Choose built-in models": "Integrierte Modelle wählen",
+      "Connected · {latency}": "Verbunden · {latency}",
+      "Test {name}": "{name} testen",
+      "Test model": "Modell testen",
+      "Keep at least one model": "Mindestens ein Modell behalten",
+      "Connection failed": "Verbindung fehlgeschlagen",
+      "Connected · {count} models": "Verbunden · {count} Modelle",
+      "Connected · {count} models · {latency}": "Verbunden · {count} Modelle · {latency}",
+      "Connected · {model} · {latency}": "Verbunden · {model} · {latency}",
+      "Connection timed out": "Zeitüberschreitung bei der Verbindung",
+      "Save changes first to test this model": "Speichere zuerst die Änderungen, um dieses Modell zu testen",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Speichere zuerst den Endpunkt oder füge den API-Schlüssel ein, um Modelle abzurufen",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "Speichere zuerst den Endpunkt oder füge den API-Schlüssel ein, um zu testen",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "Der Endpunkt hat HTML statt einer API-Antwort geliefert; prüfe die URL",
+      "The endpoint redirected the request; enter the final URL directly": "Der Endpunkt hat die Anfrage umgeleitet; gib die endgültige URL direkt ein",
+      "The model returned an empty response": "Das Modell hat eine leere Antwort zurückgegeben",
       "Reorder {name}": "{name} verschieben",
       "Restore default models": "Standardmodelle wiederherstellen",
       "Restore the built-in model list": "Integrierte Modellliste wiederherstellen",
@@ -36189,6 +36303,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     setProviderKey: (provider, value) => after(call2("provider-key", { provider, value })),
     addProvider: (body) => after(call2("provider-add", body)),
     providerModels: (body) => call2("provider-models", body),
+    testProvider: (body) => call2("provider-test", body),
     providerDetail: (provider, options) => call2("provider-detail", { provider, ...options }),
     saveProvider: (body) => after(call2("provider-save", body)),
     removeProvider: (provider) => after(call2("provider-remove", { provider })),
@@ -41377,6 +41492,7 @@ var PuzzleIcon = lineIcon(["M8 3.5a1.5 1.5 0 0 1 3 0v1.25h3.5a1 1 0 0 1 1 1v3.5h
 var ResetIcon = lineIcon(["M4 8.2A6.2 6.2 0 1 1 5.4 14.3", "M3.6 4.4v3.9h3.9"]);
 var LockIcon = lineIcon(["M6.5 9V7a3.5 3.5 0 0 1 7 0v2", "M4.5 9h11a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z"]);
 var WarnIcon = lineIcon(["M10 3.5l7 12.5H3z", "M10 8.5v3.5", "M10 14.2h.01"]);
+var BoltIcon = lineIcon(["M11 2.75L4.75 11H10l-1 6.25L15.25 9H10l1-6.25z"]);
 var SETTINGS_ICONS = { guide: CompassIcon, general: GearIcon, appearance: PaletteIcon, bots: PeopleIcon, groups: ChatsIcon, im: SendIcon, usage: GaugeIcon };
 function OverviewIcon() {
   return (0, import_react3.createElement)(
@@ -77513,7 +77629,33 @@ function parseModelIds(raw) {
   }
   return out;
 }
-function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onExpanded }) {
+function formatLatency(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  if (ms < 1e3) return `${Math.round(ms)} ms`;
+  return `${(ms / 1e3).toFixed(ms >= 1e4 ? 0 : 1)} s`;
+}
+function testBadgeText(entry) {
+  if (!entry) return "";
+  if (entry.status === "ok") return formatLatency(entry.latencyMs) || t("OK");
+  if (Number.isInteger(entry.statusCode) && entry.statusCode >= 400) return String(entry.statusCode);
+  if (entry.code === "TIMEOUT") return t("Timeout");
+  if (entry.code === "MISSING_CREDENTIAL") return t("No key");
+  return t("Failed");
+}
+function ModelsEditor({
+  detail,
+  draft,
+  update,
+  disabled,
+  discover,
+  discoverCatalog,
+  onTestModel,
+  modelTests,
+  onDismissTest,
+  onNeedEndpoint,
+  expandId,
+  onExpanded
+}) {
   const view = modelRows(detail, draft);
   const editable = view.mode !== "readonly" && !disabled;
   const [open, setOpen] = (0, import_react84.useState)(null);
@@ -77521,6 +77663,7 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
   const [picker, setPicker] = (0, import_react84.useState)(null);
   const [asking, setAsking] = (0, import_react84.useState)(false);
   const [askError, setAskError] = (0, import_react84.useState)("");
+  const [askSource, setAskSource] = (0, import_react84.useState)(null);
   const [addError, setAddError] = (0, import_react84.useState)("");
   const [filter, setFilter] = (0, import_react84.useState)("");
   const [showAll, setShowAll] = (0, import_react84.useState)(false);
@@ -77534,6 +77677,10 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
       mounted2.current = false;
     };
   }, []);
+  (0, import_react84.useEffect)(() => {
+    setAskError("");
+    setAskSource(null);
+  }, [draft.baseURL, draft.api, draft.key]);
   const order = view.rows.map((row) => row.id).join("\0");
   useFlip(list, order, "[data-flip]:not([data-dragging])");
   useMorph(box, picker === null ? "list" : "picker");
@@ -77559,13 +77706,18 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
     const before = models2[index]?.id;
     models2[index] = next;
     setList(models2);
-    if (open === before && next.id !== before) setOpen(next.id);
+    if (before !== void 0 && next.id !== before) {
+      if (open === before) setOpen(next.id);
+      onDismissTest?.(before);
+    }
   };
   const removeRow = (index) => {
     const models2 = materialize(detail, draft, view.rows);
+    const removedId = models2[index]?.id;
     models2.splice(index, 1);
     setList(models2);
-    setOpen(null);
+    if (open === removedId) setOpen(null);
+    if (removedId !== void 0) onDismissTest?.(removedId);
   };
   const moveRow = (from, to) => {
     if (to < 0 || to >= view.rows.length || from === to) return;
@@ -77599,11 +77751,22 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
     setOpen(ids.length === 1 ? added[0] : null);
     return true;
   };
-  const ask = () => {
+  const canFetchRemote = Boolean(detail.models?.listable);
+  const hasCatalog = detail.models?.hasCatalog !== void 0 ? Boolean(detail.models.hasCatalog) : view.mode === "catalog" || detail.family === "pi-ai" && !detail.declared && (detail.models?.installed?.length ?? 0) > 0;
+  const showAsk = canFetchRemote || hasCatalog || view.mode === "catalog" || detail.family === "pi-ai" && !detail.declared;
+  const ask = (source = canFetchRemote ? "remote" : "catalog") => {
     if (asking) return;
+    if (source === "remote" && (detail.isCustom || detail.declared && !detail.baseURL?.placeholder) && String(draft.baseURL ?? "").trim() === "") {
+      setAskError(t("Enter the endpoint first"));
+      setAskSource("validation");
+      onNeedEndpoint?.();
+      return;
+    }
     setAsking(true);
     setAskError("");
-    void Promise.resolve(discover()).then((candidates) => {
+    setAskSource(source);
+    const runDiscover = source === "catalog" && typeof discoverCatalog === "function" ? discoverCatalog : discover;
+    void Promise.resolve(runDiscover()).then((candidates) => {
       if (!mounted2.current) return;
       const seen = /* @__PURE__ */ new Set();
       const found = (Array.isArray(candidates) ? candidates : []).filter((model) => {
@@ -77615,6 +77778,7 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
         setAskError(t("The endpoint lists no models. Add them by id."));
         return;
       }
+      setAskSource(null);
       setPicker(found);
     }).catch((error) => {
       if (mounted2.current) setAskError(error?.message ?? String(error));
@@ -77643,7 +77807,7 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
   const matched = needle === "" ? indexed : indexed.filter((row) => row.id.toLowerCase().includes(needle) || String(row.model.name ?? row.info?.name ?? "").toLowerCase().includes(needle));
   const shownRows = long && needle === "" && !showAll ? matched.slice(0, SHORT_LIST).concat(open !== null && matched.findIndex((row) => row.id === open) >= SHORT_LIST ? [matched.find((row) => row.id === open)] : []) : matched;
   const hidden = needle === "" ? view.rows.length - shownRows.length : 0;
-  const fetchLabel = detail.declared || detail.isCustom ? t("Fetch models") : t("Choose models");
+  const fetchLabel = canFetchRemote ? t("Fetch models") : t("Choose models");
   const head = (0, import_react84.createElement)(
     "div",
     { className: "bt-la-sec-head" },
@@ -77651,15 +77815,16 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
     editable && picker === null ? (0, import_react84.createElement)(
       "div",
       { className: "bt-pv-sec-actions" },
-      detail.models?.listable || (view.mode === "catalog" || detail.family === "pi-ai" && !detail.declared) ? (0, import_react84.createElement)(
+      showAsk ? (0, import_react84.createElement)(
         "button",
-        { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", disabled: asking, "aria-busy": asking || void 0, onClick: ask },
+        { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", disabled: asking, "aria-busy": asking || void 0, onClick: () => ask(canFetchRemote ? "remote" : "catalog") },
         (0, import_react84.createElement)("span", { className: "bt-pv-spin", "data-on": asking || void 0 }, (0, import_react84.createElement)(RefreshIcon)),
         asking ? t("Asking…") : fetchLabel
       ) : null,
       (0, import_react84.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "aria-expanded": adding, onClick: () => setAdding((value) => !value) }, (0, import_react84.createElement)(PlusIcon), t("Add"))
     ) : null
   );
+  const canDelete = view.rows.length > 1;
   const body = picker !== null ? (0, import_react84.createElement)(ModelPicker, { key: "picker", candidates: picker, rows: view.rows, catalogMode: view.mode === "catalog" && !overridden, keepUnlisted, error: askError, onClearError: () => {
     if (askError) setAskError("");
   }, onCancel: () => {
@@ -77674,6 +77839,12 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
       setAdding(false);
       setAddError("");
     }, error: addError }) : null,
+    askError ? (0, import_react84.createElement)(
+      "div",
+      { className: "bt-pv-row-note bt-pv-note-bar bt-pv-note-top", "data-error": "", role: "alert" },
+      (0, import_react84.createElement)("span", { className: "bt-pv-note-text" }, askError),
+      askSource === "remote" && hasCatalog && typeof discoverCatalog === "function" ? (0, import_react84.createElement)("button", { type: "button", className: "bt-pv-link", disabled: asking, onClick: () => ask("catalog") }, t("Choose built-in models")) : null
+    ) : null,
     long ? (0, import_react84.createElement)(
       "div",
       { className: "bt-pv-filter" },
@@ -77692,7 +77863,12 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
       detail,
       onToggle: (id) => setOpen((current2) => current2 === id ? null : id),
       onMove: moveRow,
+      onRemove: removeRow,
+      canDelete,
       editable,
+      onTestModel,
+      modelTests,
+      onDismissTest,
       onContext: (row, value) => {
         if (value === CUSTOM_CONTEXT) {
           setOpen(row.id);
@@ -77711,7 +77887,9 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
         focusContext: focusContext === row.id,
         onFocused: () => setFocusContext(null),
         taken: new Set(view.rows.filter((other) => other.id !== row.id).map((other) => other.id)),
-        canDelete: view.rows.length > 1,
+        canDelete,
+        onTest: onTestModel ? () => onTestModel(row.id) : void 0,
+        testing: modelTests?.[row.id]?.status === "running",
         onChange: (next) => editRow(index, next),
         onDelete: () => removeRow(index)
       })
@@ -77722,7 +77900,6 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
       { className: "bt-pv-list-foot bt-pv-more" },
       (0, import_react84.createElement)("button", { type: "button", className: "bt-pv-link", onClick: () => setShowAll(true) }, t("Show all {count} models", { count: view.rows.length }))
     ) : null,
-    askError ? (0, import_react84.createElement)("div", { className: "bt-pv-row-note", "data-error": "", role: "alert" }, askError) : null,
     canReset ? (0, import_react84.createElement)(
       "div",
       { className: "bt-pv-list-foot" },
@@ -77796,7 +77973,23 @@ function AddModel({ onAdd, onEdit, onClose, error = "" }) {
     error ? (0, import_react84.createElement)("div", { className: "bt-pv-row-note", "data-error": "", role: "alert" }, error) : null
   );
 }
-function DragList({ listRef, rows: rows2, open, draggable, detail, editable, onToggle, onMove, onContext, renderEditor }) {
+function DragList({
+  listRef,
+  rows: rows2,
+  open,
+  draggable,
+  detail,
+  editable,
+  canDelete,
+  onToggle,
+  onMove,
+  onRemove,
+  onContext,
+  onTestModel,
+  modelTests,
+  onDismissTest,
+  renderEditor
+}) {
   const drag = (0, import_react84.useRef)(null);
   const [dragging, setDragging] = (0, import_react84.useState)(null);
   const positionDragged = () => {
@@ -77853,6 +78046,9 @@ function DragList({ listRef, rows: rows2, open, draggable, detail, editable, onT
       const shownContext = context ?? fallbackContext;
       const name = row.model.name || row.info?.name || row.id;
       const expanded = open === row.id;
+      const rowTest = modelTests?.[row.id];
+      const testing = rowTest?.status === "running";
+      const badge = rowTest && rowTest.status !== "running" ? testBadgeText(rowTest) : "";
       return (0, import_react84.createElement)(
         "div",
         {
@@ -77891,6 +78087,13 @@ function DragList({ listRef, rows: rows2, open, draggable, detail, editable, onT
             { type: "button", className: "bt-pv-model-main", "aria-expanded": expanded, onClick: () => onToggle(row.id) },
             (0, import_react84.createElement)("span", { className: "bt-pv-model-name" }, (0, import_react84.createElement)("span", { className: "bt-pv-model-title" }, name), name !== row.id ? (0, import_react84.createElement)("code", { className: "bt-pv-model-id" }, row.id) : null)
           ),
+          badge ? (0, import_react84.createElement)("span", {
+            className: "bt-pv-test-badge",
+            "data-state": rowTest.status,
+            role: rowTest.status === "ok" ? "status" : void 0,
+            "aria-hidden": rowTest.status === "error" && rowTest.message ? true : void 0,
+            title: rowTest.status === "error" ? rowTest.message || badge : t("Connected · {latency}", { latency: badge })
+          }, rowTest.status === "ok" ? (0, import_react84.createElement)(CheckIcon) : null, badge) : null,
           (0, import_react84.createElement)(
             "span",
             { className: "bt-pv-facts" },
@@ -77908,11 +78111,51 @@ function DragList({ listRef, rows: rows2, open, draggable, detail, editable, onT
             reasoning ? (0, import_react84.createElement)("span", { className: "bt-pv-fact", title: t("Reasoning") }, t("Reasoning")) : null
           ),
           (0, import_react84.createElement)(
-            "button",
-            { type: "button", className: "bt-pv-model-toggle", tabIndex: -1, "aria-hidden": true, onClick: () => onToggle(row.id) },
-            (0, import_react84.createElement)("span", { className: "bt-chevron bt-collapse-chevron", "data-open": expanded || void 0 }, (0, import_react84.createElement)(ChevronDownIcon))
+            "span",
+            { className: "bt-pv-row-actions" },
+            onTestModel ? (0, import_react84.createElement)("button", {
+              type: "button",
+              className: "bt-icon-btn bt-pv-row-btn",
+              "data-testing": testing || void 0,
+              disabled: testing,
+              "aria-busy": testing || void 0,
+              "aria-label": t("Test {name}", { name }),
+              title: testing ? t("Testing…") : t("Test model"),
+              onClick: (event) => {
+                event.stopPropagation();
+                onTestModel(row.id);
+              }
+            }, testing ? (0, import_react84.createElement)("span", { className: "bt-pv-spin", "data-on": "" }, (0, import_react84.createElement)(SpinnerIcon)) : (0, import_react84.createElement)(BoltIcon)) : null,
+            editable ? (0, import_react84.createElement)("button", {
+              type: "button",
+              className: "bt-icon-btn bt-pv-row-btn bt-pv-row-del",
+              disabled: !canDelete,
+              "aria-label": t("Remove {name}", { name }),
+              title: canDelete ? t("Remove model") : t("Keep at least one model"),
+              onClick: (event) => {
+                event.stopPropagation();
+                if (canDelete) onRemove(index);
+              }
+            }, (0, import_react84.createElement)(TrashIcon)) : null,
+            (0, import_react84.createElement)(
+              "button",
+              { type: "button", className: "bt-pv-model-toggle", tabIndex: -1, "aria-hidden": true, onClick: () => onToggle(row.id) },
+              (0, import_react84.createElement)("span", { className: "bt-chevron bt-collapse-chevron", "data-open": expanded || void 0 }, (0, import_react84.createElement)(ChevronDownIcon))
+            )
           )
         ),
+        rowTest?.status === "error" && rowTest.message ? (0, import_react84.createElement)(
+          "div",
+          { className: "bt-pv-model-err", role: "alert" },
+          (0, import_react84.createElement)("span", { className: "bt-pv-model-err-text" }, rowTest.message),
+          onDismissTest ? (0, import_react84.createElement)("button", {
+            type: "button",
+            className: "bt-icon-btn bt-pv-err-close",
+            "aria-label": t("Dismiss"),
+            title: t("Dismiss"),
+            onClick: () => onDismissTest(row.id)
+          }, (0, import_react84.createElement)(CloseIcon)) : null
+        ) : null,
         expanded ? renderEditor(row, index) : null
       );
     })
@@ -78012,7 +78255,7 @@ function IdField({ id, disabled, taken, onChange }) {
     })
   );
 }
-function ModelForm({ row, detail, mode, disabled, canDelete, taken, focusContext, onFocused, onChange, onDelete }) {
+function ModelForm({ row, detail, mode, disabled, canDelete, taken, focusContext, onFocused, onTest, testing = false, onChange, onDelete }) {
   const model = row.model;
   const info = row.info ?? {};
   const family = detail.family;
@@ -78091,10 +78334,16 @@ function ModelForm({ row, detail, mode, disabled, canDelete, taken, focusContext
       disabled,
       onChange: (value) => set("reasoningEfforts", value)
     }) : null,
-    canDelete ? (0, import_react84.createElement)(
+    canDelete || onTest ? (0, import_react84.createElement)(
       "div",
       { className: "bt-pv-form-foot" },
-      (0, import_react84.createElement)("button", { type: "button", className: "bt-pv-link bt-pv-danger", disabled, onClick: onDelete }, (0, import_react84.createElement)(TrashIcon), t("Remove model"))
+      onTest ? (0, import_react84.createElement)(
+        "button",
+        { type: "button", className: "bt-pv-link", disabled: testing, "aria-busy": testing || void 0, onClick: onTest },
+        testing ? (0, import_react84.createElement)("span", { className: "bt-pv-spin", "data-on": "" }, (0, import_react84.createElement)(SpinnerIcon)) : (0, import_react84.createElement)(BoltIcon),
+        testing ? t("Testing…") : t("Test model")
+      ) : null,
+      canDelete ? (0, import_react84.createElement)("button", { type: "button", className: "bt-pv-link bt-pv-danger", disabled, onClick: onDelete }, (0, import_react84.createElement)(TrashIcon), t("Remove model")) : null
     ) : null
   );
 }
@@ -78309,7 +78558,27 @@ var MODEL_EDITOR_CSS = `
 .bt-pv-facts .bt-sel.bt-pv-fact-sel:hover:not(:disabled),.bt-pv-facts .bt-sel.bt-pv-fact-sel[aria-expanded=true]{background:var(--bt-hover);border:0}
 .bt-pv-facts .bt-sel.bt-pv-fact-sel .bt-sel-caret svg{width:10px;height:10px}
 .bt-pv-facts .bt-sel.bt-pv-fact-inherited .bt-sel-label{color:var(--bt-ink-3)}
-.bt-pv-model-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-left:4px;padding:0;border:0;border-radius:8px;background:none;color:inherit;cursor:pointer}
+.bt-pv-row-actions{flex:none;display:inline-flex;align-items:center;gap:2px;margin-left:6px}
+.bt-pv-row-btn{flex:none;width:28px;height:28px;border-radius:6px;color:var(--bt-ink-3);transition:background .12s ease,color .12s ease,opacity .12s ease}
+.bt-pv-row-btn svg{width:14px;height:14px}
+.bt-pv-model:hover .bt-pv-row-btn:not(:disabled){color:var(--bt-ink-2)}
+.bt-pv-row-btn:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
+.bt-pv-row-btn[data-testing]{color:var(--bt-accent);opacity:1}
+.bt-pv-row-del:hover:not(:disabled),.bt-pv-row-del:focus-visible:not(:disabled){color:var(--bt-danger);background:color-mix(in srgb,var(--bt-danger) 10%,transparent)}
+.bt-pv-row-btn:disabled:not([data-testing]){opacity:.28;cursor:default}
+.bt-pv-row-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-1px}
+.bt-pv-test-badge{flex:none;display:inline-flex;align-items:center;gap:3px;height:20px;margin-right:6px;padding:0 6px;border-radius:4px;font-size:11px;line-height:16px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bt-pv-test-badge svg{width:11px;height:11px}
+.bt-pv-test-badge[data-state=ok]{background:color-mix(in srgb,var(--bt-green) 12%,transparent);color:var(--bt-green)}
+.bt-pv-test-badge[data-state=error]{background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger)}
+.bt-pv-model-err{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:-6px;padding:0 8px 8px 40px;font-size:12px;line-height:16px;color:var(--bt-danger);animation:bt-veil-in .22s ease-out backwards}
+.bt-pv-model-line:not(:has(.bt-pv-grip))+.bt-pv-model-err{padding-left:16px}
+.bt-pv-model-err-text{min-width:0;overflow-wrap:anywhere}
+.bt-pv-err-close{flex:none;width:28px;height:28px;border-radius:6px;color:var(--bt-ink-3)}
+.bt-pv-err-close svg{width:12px;height:12px}
+.bt-pv-err-close:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-pv-model-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:none;color:inherit;cursor:pointer;transition:background .12s ease}
+.bt-pv-model-toggle:hover{background:var(--bt-hover)}
 .bt-pv-capacity{position:relative;display:flex;align-items:center;min-width:0}
 .bt-pv-capacity .bt-input{flex:1;padding-right:34px}
 .bt-pv-capacity .bt-sel.bt-pv-preset{position:absolute;right:2px;top:2px;min-width:0;width:28px;height:28px;padding:0;justify-content:center;border:0;border-radius:6px;background:none}
@@ -78343,7 +78612,7 @@ var MODEL_EDITOR_CSS = `
 .bt-pv-wire{display:flex;align-items:center;gap:6px;min-width:0}
 .bt-pv-wire>span{flex:none;font-size:12px;color:var(--bt-ink-3);min-width:44px}
 .bt-pv-wire .bt-input{height:30px;flex:1;min-width:0}
-.bt-pv-form-foot{display:flex;justify-content:flex-end}
+.bt-pv-form-foot{display:flex;justify-content:flex-end;gap:8px}
 .bt-pv-add{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--bt-line);animation:bt-veil-in .22s ease-out backwards}
 .bt-pv-add .bt-input{flex:1;min-width:0;height:32px}
 .bt-pv-filter{padding:8px 10px;border-bottom:1px solid var(--bt-line)}
@@ -78353,6 +78622,14 @@ var MODEL_EDITOR_CSS = `
 .bt-pv-list-foot{display:flex;justify-content:flex-start;padding:8px 12px;border-top:1px solid var(--bt-line)}
 .bt-pv-row-note{padding:8px 16px;font-size:12px;line-height:16px;color:var(--bt-ink-2);border-top:1px solid var(--bt-line)}
 .bt-pv-row-note[data-error]{color:var(--bt-danger)}
+.bt-pv-note-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 14px}
+.bt-pv-note-top{border-top:0;border-bottom:1px solid var(--bt-line);animation:bt-veil-in .22s ease-out backwards}
+.bt-pv-note-text{min-width:0;overflow-wrap:anywhere}
+.bt-pv-conn-status{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 14px;border-top:1px solid var(--bt-line);font-size:12px;line-height:16px;color:var(--bt-ink-2);animation:bt-veil-in .22s ease-out backwards}
+.bt-pv-conn-status-copy{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.bt-pv-conn-status[data-state=ok] .bt-pv-conn-status-copy{color:var(--bt-green)}
+.bt-pv-conn-status[data-state=ok] .bt-pv-conn-status-copy svg{flex:none;width:13px;height:13px}
+.bt-pv-conn-status[data-state=error] .bt-pv-conn-status-copy{color:var(--bt-danger)}
 .bt-pv-spin{display:inline-flex}
 .bt-pv-spin[data-on]{animation:bt-pv-turn .9s linear infinite}
 @keyframes bt-pv-turn{to{rotate:360deg}}
@@ -78374,9 +78651,9 @@ var MODEL_EDITOR_CSS = `
 .bt-pv-picker-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-top:1px solid var(--bt-line)}
 .bt-pv-picker-foot .bt-set-hint{margin:0;font-variant-numeric:tabular-nums}
 .bt-pv-picker-actions{display:flex;gap:8px}
-@container (max-width:520px){.bt-pv-grid{grid-template-columns:minmax(0,1fr)}.bt-pv-form{padding-left:16px}.bt-pv-levels{padding-left:0}.bt-pv-facts{display:none}}
-@media (max-width:768px){.bt-pv-grid{grid-template-columns:minmax(0,1fr)}.bt-pv-form{padding-left:16px}.bt-pv-levels{padding-left:0}.bt-pv-grip{opacity:1}}
-@media (prefers-reduced-motion:reduce){.bt-pv-form,.bt-pv-add,.bt-pv-picker{animation:none}.bt-pv-spin[data-on]{animation:none}}
+@container (max-width:520px){.bt-pv-grid{grid-template-columns:minmax(0,1fr)}.bt-pv-form{padding-left:16px}.bt-pv-model-err,.bt-pv-model-line:not(:has(.bt-pv-grip))+.bt-pv-model-err{padding-left:16px}.bt-pv-levels{padding-left:0}.bt-pv-facts{display:none}}
+@media (max-width:768px){.bt-pv-grid{grid-template-columns:minmax(0,1fr)}.bt-pv-form{padding-left:16px}.bt-pv-model-err,.bt-pv-model-line:not(:has(.bt-pv-grip))+.bt-pv-model-err{padding-left:16px}.bt-pv-levels{padding-left:0}.bt-pv-grip{opacity:1}}
+@media (prefers-reduced-motion:reduce){.bt-pv-form,.bt-pv-add,.bt-pv-picker,.bt-pv-model-err,.bt-pv-conn-status,.bt-pv-note-top{animation:none}.bt-pv-spin[data-on]{animation:none}}
 `;
 
 // src/client/retry-editor.js
@@ -78904,10 +79181,23 @@ function ProviderEditor({ kind, id, actions, roster }) {
   const [confirmImpact, setConfirmImpact] = (0, import_react86.useState)(false);
   const [confirmRemove, setConfirmRemove] = (0, import_react86.useState)(false);
   const [epoch, setEpoch] = (0, import_react86.useState)(0);
+  const [connTest, setConnTest] = (0, import_react86.useState)(null);
+  const [modelTests, setModelTests] = (0, import_react86.useState)({});
   const live = (0, import_react86.useRef)(true);
   const busy = (0, import_react86.useRef)(false);
   const loads = (0, import_react86.useRef)(0);
   const page = (0, import_react86.useRef)(null);
+  const endpointInput = (0, import_react86.useRef)(null);
+  const testEpoch = (0, import_react86.useRef)(0);
+  const inFlightConn = (0, import_react86.useRef)(false);
+  const inFlightModels = (0, import_react86.useRef)(/* @__PURE__ */ new Set());
+  const clearTests = () => {
+    testEpoch.current += 1;
+    inFlightConn.current = false;
+    inFlightModels.current.clear();
+    setConnTest(null);
+    setModelTests({});
+  };
   (0, import_react86.useEffect)(() => {
     live.current = true;
     return () => {
@@ -78949,6 +79239,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
     setSaveError("");
     setConfirmImpact(false);
     setNotice("");
+    if ("key" in patch2 || "baseURL" in patch2 || "api" in patch2) clearTests();
     setDraftState((current2) => {
       const next = { ...current2, ...patch2 };
       if (patch2.api === GEMINI && current2.api !== GEMINI) next.models = toGemini(next.models);
@@ -79047,10 +79338,101 @@ function ProviderEditor({ kind, id, actions, roster }) {
     setEpoch((value) => value + 1);
     setSaveError("");
     setConfirmImpact(false);
+    clearTests();
+  };
+  const isChatGPT = detail.auth === "chatgpt";
+  const fields = detail.fields ?? [];
+  const customFields = kind === "custom";
+  const effectiveListable = customFields ? true : Boolean(detail.models?.listable) || draft.baseURL.trim() !== "" && detail.family === "pi-ai" && !isChatGPT;
+  const probePayload = (extra = {}) => {
+    const keyPayload = draft.key === null ? { key: null } : typeof draft.key === "string" && draft.key.trim() !== "" ? { key: draft.key } : {};
+    if (customFields) {
+      return { baseURL: draft.baseURL, api: draft.api, key: typeof draft.key === "string" ? draft.key : "", ...extra };
+    }
+    return {
+      provider: id,
+      ...draft.baseURL.trim() !== "" ? { baseURL: draft.baseURL } : {},
+      ...draft.api ? { api: draft.api } : {},
+      ...keyPayload,
+      ...extra
+    };
   };
   const discover = () => translated(actions.providerModels(
-    kind === "custom" ? { baseURL: draft.baseURL, api: draft.api, key: typeof draft.key === "string" ? draft.key : "" } : { provider: id, ...draft.baseURL.trim() !== "" ? { baseURL: draft.baseURL } : {}, ...draft.api ? { api: draft.api } : {}, ...typeof draft.key === "string" && draft.key.trim() !== "" ? { key: draft.key } : {} }
+    probePayload(!customFields && !detail.declared && effectiveListable ? { source: "remote" } : {})
   ));
+  const discoverCatalog = () => translated(actions.providerModels({ provider: id, source: "catalog" }));
+  const canTest = typeof actions.testProvider === "function";
+  const dismissModelTest = (modelId) => {
+    setModelTests((current2) => {
+      if (!Object.hasOwn(current2, modelId)) return current2;
+      const next = { ...current2 };
+      delete next[modelId];
+      return next;
+    });
+  };
+  const runTest = async (modelId, { asConnection = false } = {}) => {
+    if (!canTest) return;
+    const targetModel = typeof modelId === "string" ? modelId.trim() : "";
+    const missingUrl = (customFields || detail.declared && !detail.baseURL?.placeholder) && draft.baseURL.trim() === "";
+    if (missingUrl) {
+      const err = { status: "error", mode: targetModel ? "model" : "models", model: targetModel || void 0, message: t("Enter the endpoint first") };
+      if (asConnection) setConnTest(err);
+      if (targetModel) setModelTests((current2) => ({ ...current2, [targetModel]: err }));
+      endpointInput.current?.focus?.();
+      return;
+    }
+    if (asConnection && inFlightConn.current) return;
+    if (targetModel && inFlightModels.current.has(targetModel)) return;
+    const ticket = testEpoch.current;
+    if (asConnection) {
+      inFlightConn.current = true;
+      setConnTest({ status: "running", mode: targetModel ? "model" : "models", model: targetModel || void 0 });
+    }
+    if (targetModel) {
+      inFlightModels.current.add(targetModel);
+      setModelTests((current2) => ({ ...current2, [targetModel]: { status: "running" } }));
+    }
+    try {
+      const result = await translated(actions.testProvider(probePayload(targetModel ? { model: targetModel } : {})));
+      if (!live.current || ticket !== testEpoch.current) return;
+      const entry = result?.ok ? {
+        status: "ok",
+        mode: result.mode ?? (targetModel ? "model" : "models"),
+        model: result.model ?? (targetModel || void 0),
+        count: result.count,
+        latencyMs: result.latencyMs
+      } : {
+        status: "error",
+        mode: result?.mode ?? (targetModel ? "model" : "models"),
+        model: result?.model ?? (targetModel || void 0),
+        latencyMs: result?.latencyMs,
+        statusCode: result?.status,
+        code: result?.code,
+        message: hostText(result?.error || t("Connection failed"))
+      };
+      if (asConnection) setConnTest(entry);
+      if (targetModel) setModelTests((current2) => ({ ...current2, [targetModel]: entry }));
+    } catch (failure) {
+      if (!live.current || ticket !== testEpoch.current) return;
+      const entry = {
+        status: "error",
+        mode: targetModel ? "model" : "models",
+        model: targetModel || void 0,
+        message: failure?.message ?? String(failure)
+      };
+      if (asConnection) setConnTest(entry);
+      if (targetModel) setModelTests((current2) => ({ ...current2, [targetModel]: entry }));
+    } finally {
+      if (ticket === testEpoch.current) {
+        if (asConnection) inFlightConn.current = false;
+        if (targetModel) inFlightModels.current.delete(targetModel);
+      }
+    }
+  };
+  const testConnection = () => {
+    const firstModel = modelRows(detail, draft).rows[0]?.id ?? "";
+    void runTest(firstModel, { asConnection: true });
+  };
   const remove = () => {
     if (busy.current) return;
     busy.current = true;
@@ -79075,10 +79457,9 @@ function ProviderEditor({ kind, id, actions, roster }) {
     setSaveError(failure.message);
     return false;
   });
-  const isChatGPT = detail.auth === "chatgpt";
-  const fields = detail.fields ?? [];
-  const customFields = kind === "custom";
   const showConnection = customFields || detail.key !== null || fields.includes("baseURL") || fields.includes("displayName") || fields.includes("api");
+  const connLatency = connTest?.status === "ok" ? formatLatency(connTest.latencyMs) : "";
+  const connText = connTest?.status === "ok" ? connTest.mode === "models" ? connLatency ? t("Connected · {count} models · {latency}", { count: connTest.count ?? 0, latency: connLatency }) : t("Connected · {count} models", { count: connTest.count ?? 0 }) : connTest.model && connLatency ? t("Connected · {model} · {latency}", { model: connTest.model, latency: connLatency }) : connLatency ? t("Connected · {latency}", { latency: connLatency }) : t("Connected") : connTest?.status === "error" ? connTest.model ? `${connTest.model} · ${connTest.message}` : connTest.message : "";
   const keyField = !isChatGPT && (detail.key !== null || customFields) ? (0, import_react86.createElement)(KeyField, {
     key: "key",
     info: detail.key,
@@ -79101,7 +79482,27 @@ function ProviderEditor({ kind, id, actions, roster }) {
     showConnection ? (0, import_react86.createElement)(
       "section",
       { className: "bt-set-section" },
-      (0, import_react86.createElement)("h3", null, t("Connection")),
+      (0, import_react86.createElement)(
+        "div",
+        { className: "bt-la-sec-head" },
+        (0, import_react86.createElement)("h3", null, t("Connection")),
+        canTest ? (0, import_react86.createElement)(
+          "div",
+          { className: "bt-pv-sec-actions" },
+          (0, import_react86.createElement)(
+            "button",
+            {
+              type: "button",
+              className: "bt-soft bt-soft-sm bt-with-icon",
+              disabled: connTest?.status === "running",
+              "aria-busy": connTest?.status === "running" || void 0,
+              onClick: testConnection
+            },
+            connTest?.status === "running" ? (0, import_react86.createElement)("span", { className: "bt-pv-spin", "data-on": "" }, (0, import_react86.createElement)(SpinnerIcon)) : (0, import_react86.createElement)(BoltIcon),
+            connTest?.status === "running" ? t("Testing…") : t("Test")
+          )
+        ) : null
+      ),
       (0, import_react86.createElement)(
         "div",
         { className: "bt-set-card bt-pv-card bt-pv-fields" },
@@ -79120,6 +79521,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
           Field2,
           { label: t("Endpoint"), hint: !draft.baseURL && !detail.baseURL?.placeholder && detail.baseURL?.env?.length ? t("Set by {names} in the environment", { names: detail.baseURL.env.join(", ") }) : "" },
           (0, import_react86.createElement)("input", {
+            ref: endpointInput,
             className: "bt-input bt-pv-mono",
             value: draft.baseURL,
             spellCheck: false,
@@ -79141,7 +79543,28 @@ function ProviderEditor({ kind, id, actions, roster }) {
             onChange: (value) => setDraft({ api: value })
           })
         ) : null,
-        customFields ? keyField : null
+        customFields ? keyField : null,
+        connTest && connTest.status !== "running" ? (0, import_react86.createElement)(
+          "div",
+          {
+            className: "bt-pv-conn-status",
+            "data-state": connTest.status,
+            role: connTest.status === "error" ? "alert" : "status"
+          },
+          (0, import_react86.createElement)(
+            "span",
+            { className: "bt-pv-conn-status-copy" },
+            connTest.status === "ok" ? (0, import_react86.createElement)(CheckIcon) : null,
+            connText
+          ),
+          (0, import_react86.createElement)("button", {
+            type: "button",
+            className: "bt-icon-btn bt-pv-err-close",
+            "aria-label": t("Dismiss"),
+            title: t("Dismiss"),
+            onClick: () => setConnTest(null)
+          }, (0, import_react86.createElement)(CloseIcon))
+        ) : null
       )
     ) : null,
     detail.family !== void 0 ? (() => {
@@ -79153,7 +79576,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
           isCustom: customFields,
           models: {
             ...detail.models,
-            listable: customFields ? draft.baseURL.trim() !== "" : detail.models?.listable,
+            listable: effectiveListable,
             levelsOnly: isGemini,
             reasoningLevels: isGemini ? (detail.models?.reasoningLevels ?? []).filter((level) => GEMINI_LEVELS.includes(level)) : detail.models?.reasoningLevels
           }
@@ -79161,7 +79584,14 @@ function ProviderEditor({ kind, id, actions, roster }) {
         draft,
         update: setDraft,
         disabled: !writable && !customFields,
-        discover
+        discover,
+        discoverCatalog,
+        onTestModel: canTest ? ((modelId) => {
+          void runTest(modelId);
+        }) : void 0,
+        modelTests,
+        onDismissTest: dismissModelTest,
+        onNeedEndpoint: () => endpointInput.current?.focus?.()
       });
     })() : null,
     detail.retry ? (0, import_react86.createElement)(
