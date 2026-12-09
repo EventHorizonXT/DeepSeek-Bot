@@ -634,6 +634,7 @@ export const DE = {
   'Get API key': 'API-Schlüssel abrufen',
   'Token Plan': 'Token Plan',
   'Coding Plan': 'Coding Plan',
+  'Team plan': 'Team-Tarif',
   'Subscription': 'Abo',
   'CN': 'China (CN)',
   'Global': 'Global',

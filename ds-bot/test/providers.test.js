@@ -774,6 +774,15 @@ test('built-in ModelGo preset handles pre-configured env keys, catalog enrichmen
 })
 
 test('openai-codex is replaced by ChatGPT Plan in addable while preserving already-configured openai-codex routes', async () => {
+  // Without rt.chatgpt installed, unconfigured openai-codex stays hidden and openai-chatgpt is not exposed.
+  const withoutChatGPT = dsh({
+    catalog: { 'openai-codex': ['gpt-5.6-sol'] },
+  })
+  const viewWithout = await withoutChatGPT.rt.providersView()
+  assert.equal(viewWithout.addable.some(entry => entry.id === 'openai-codex'), false)
+  assert.equal(viewWithout.addable.some(entry => entry.id === 'openai-chatgpt'), false)
+  await assert.rejects(() => withoutChatGPT.rt.providerDetail('openai-chatgpt'), /not set up/)
+
   const { rt } = dsh({
     catalog: {
       'openai-codex': ['gpt-5.6-sol'],
@@ -784,6 +793,7 @@ test('openai-codex is replaced by ChatGPT Plan in addable while preserving alrea
       'minimax-cn': ['MiniMax-M3'],
     },
   })
+  rt.chatgpt = async () => ({ state: 'signed-out' })
   const view = await rt.providersView()
   assert.equal(view.addable.some(entry => entry.id === 'openai-codex'), false)
   const chatgpt = view.addable.find(entry => entry.id === 'openai-chatgpt')
@@ -834,7 +844,18 @@ test('StepFun, MiniMax Token Plan, Z.AI API, and Qwen API presets split CN/Globa
   assert.equal(stepPlan.baseURL.byApi['anthropic-messages'], 'https://api.stepfun.ai/step_plan')
   assert.equal(stepPlanCn.baseURL.value, 'https://api.stepfun.com/step_plan/v1')
   assert.equal(stepPlanCn.baseURL.byApi['anthropic-messages'], 'https://api.stepfun.com/step_plan')
-  assert.ok(Array.isArray(stepPlanCn.models.user) && stepPlanCn.models.user.some(m => m.id === 'step-3.5-flash'))
+  const stepStarter = stepPlanCn.models.user?.find(m => m.id === 'step-3.5-flash')
+  assert.ok(stepStarter)
+  assert.deepEqual(stepStarter.reasoningEfforts, { low: 'low', medium: 'medium', high: 'high' })
+
+  // discoverModels enriches discovered models with curated preset starter metadata.
+  f.rt.ctx.llm.discoverModels = async () => [{ id: 'step-5-preview' }]
+  const discoveredStep = await f.rt.discoverModels({ provider: 'stepfun-plan-cn', key: 'step-key' })
+  assert.equal(discoveredStep[0].name, 'Step 5 Preview')
+  assert.equal(discoveredStep[0].contextWindow, 1000000)
+  assert.equal(discoveredStep[0].maxTokens, 65536)
+  assert.deepEqual(discoveredStep[0].inputModalities, ['text', 'image'])
+  assert.deepEqual(discoveredStep[0].reasoningEfforts, { low: 'low', medium: 'medium', high: 'high' })
 
   // MiniMax Token Plan uses dedicated key refs and succeeds via curated starter models when /models returns 404.
   const mmPlan = dsh()
@@ -848,20 +869,36 @@ test('StepFun, MiniMax Token Plan, Z.AI API, and Qwen API presets split CN/Globa
   assert.equal(mmPlan.store.MINIMAX_TOKEN_PLAN_CN_API_KEY, 'sk-cp-test-123')
   assert.equal(mmPlan.writes[0][1][0].value.api, 'anthropic-messages')
   assert.equal(mmPlan.writes[0][1][0].value.compat, undefined)
-  assert.ok(mmPlan.writes[0][1][0].value.models.some(m => m.id === 'MiniMax-M4'))
+  const m31 = mmPlan.writes[0][1][0].value.models.find(m => m.id === 'MiniMax-M3.1-Flash')
+  assert.ok(m31)
+  assert.deepEqual(m31.reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' })
 
-  // Z.AI API and Qwen API apply provider-specific thinkingFormat on openai-completions and guard unofficial endpoints.
+  // Z.AI API and Qwen API apply provider-specific thinkingFormat and starter reasoningEfforts on official endpoints.
   const zai = dsh()
   zai.rt.ctx.llm.discoverModels = async () => []
   await zai.rt.addProvider({ provider: 'zai-api-cn', key: 'zai-test-key' })
   assert.equal(zai.writes[0][1][0].value.baseURL, 'https://open.bigmodel.cn/api/paas/v4')
   assert.equal(zai.writes[0][1][0].value.compat?.thinkingFormat, 'zai')
+  assert.deepEqual(zai.writes[0][1][0].value.models.find(m => m.id === 'glm-5.3')?.reasoningEfforts, { low: 'low', high: 'high', max: 'max' })
+
+  // Explicit reasoningEfforts: false overrides starter defaults, and unofficial baseURL omits vendor thinkingFormat.
+  const zaiProxy = dsh()
+  await zaiProxy.rt.addProvider({
+    provider: 'zai-api',
+    key: 'proxy-key',
+    config: { baseURL: 'https://proxy.example/v1', models: [{ id: 'glm-5.3', reasoningEfforts: false }] },
+  })
+  assert.equal(zaiProxy.writes[0][1][0].value.compat?.thinkingFormat, undefined)
+  assert.equal(zaiProxy.writes[0][1][0].value.models[0].reasoningEfforts, false)
 
   const qwen = dsh()
   qwen.rt.ctx.llm.discoverModels = async () => []
   await qwen.rt.addProvider({ provider: 'qwen-cn', key: 'sk-qwen-cn' })
   assert.equal(qwen.writes[0][1][0].value.baseURL, 'https://dashscope.aliyuncs.com/compatible-mode/v1')
   assert.equal(qwen.writes[0][1][0].value.compat?.thinkingFormat, 'qwen')
+  const qwen4 = qwen.writes[0][1][0].value.models.find(m => m.id === 'qwen4-max-preview')
+  assert.equal(qwen4?.maxTokens, 393216)
+  assert.deepEqual(qwen4?.reasoningEfforts, { low: 'low', medium: 'medium', xhigh: 'xhigh' })
 
   // Unofficial custom route sharing a preset id is not branded as official and gets no official keyUrl.
   const customStep = dsh({

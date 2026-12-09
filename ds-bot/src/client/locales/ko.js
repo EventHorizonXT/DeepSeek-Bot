@@ -634,6 +634,7 @@ export const KO = {
   'Get API key': 'API 키 발급',
   'Token Plan': 'Token Plan',
   'Coding Plan': 'Coding Plan',
+  'Team plan': '팀 플랜',
   'Subscription': '구독 요금제',
   'CN': '중국 (CN)',
   'Global': '글로벌',

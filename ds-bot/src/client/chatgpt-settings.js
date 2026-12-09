@@ -23,6 +23,9 @@ export function ChatGPTSettings({ actions, apply, provider }) {
   const live = useRef(false)
   const generation = useRef(0)
   const busy = useRef(null)
+  const lastState = useRef(null)
+  const applyRef = useRef(apply)
+  applyRef.current = apply
   useEffect(() => {
     live.current = true
     let disposed = false
@@ -31,14 +34,32 @@ export function ChatGPTSettings({ actions, apply, provider }) {
       const version = generation.current
       try {
         const next = await actions.chatgpt()
-        if (!disposed && version === generation.current) { setStatus(next); setPollError('') }
+        if (!disposed && version === generation.current) {
+          const prev = lastState.current
+          const transition = prev !== null && ((prev !== 'connected' && next?.state === 'connected') || (prev === 'connected' && next?.state !== 'connected'))
+          lastState.current = next?.state ?? null
+          setStatus(next)
+          setPollError('')
+          if (transition) {
+            setError('')
+            void Promise.resolve(applyRef.current(actions.providers())).catch(() => {})
+            void actions.refreshModels?.()
+          }
+        }
       } catch {
         if (!disposed && version === generation.current) setPollError(t('Could not read the ChatGPT connection. Retry.'))
       }
       if (!disposed) timer = setTimeout(poll, 1500)
     }
     void poll()
-    return () => { disposed = true; live.current = false; clearTimeout(timer); generation.current++ }
+    return () => {
+      disposed = true
+      live.current = false
+      clearTimeout(timer)
+      generation.current++
+      busy.current = null
+      setPending(null)
+    }
   }, [actions])
   const operate = async (kind, body) => {
     if (busy.current !== null && !(kind === 'cancel' && busy.current === 'sign-in')) return
@@ -58,7 +79,10 @@ export function ChatGPTSettings({ actions, apply, provider }) {
         retry: () => actions.chatgpt(),
       })[kind]()
       if (live.current && version === generation.current) {
-        if (kind !== 'models') setStatus(next)
+        if (kind !== 'models') {
+          lastState.current = next?.state ?? null
+          setStatus(next)
+        }
         if (kind === 'models' && Array.isArray(next) && next.length === 0) setNotice(EMPTY_MODELS)
         if (kind === 'sign-out' && next.remoteRevocationConfirmed === false) setNotice('Local credentials were cleared, but remote revocation was not confirmed.')
       }
@@ -68,11 +92,14 @@ export function ChatGPTSettings({ actions, apply, provider }) {
       // Failed operations can still change the session; never infer sign-out from an error.
       try {
         const next = await actions.chatgpt()
-        if (live.current && version === generation.current) setStatus(next)
+        if (live.current && version === generation.current) {
+          lastState.current = next?.state ?? null
+          setStatus(next)
+        }
       } catch { /* Keep the last known account and the operation's error. */ }
       try {
         if (kind !== 'retry' && kind !== 'cancel') {
-          await apply(actions.providers())
+          await applyRef.current(actions.providers())
           void actions.refreshModels?.()
         }
       } catch (failure) {
@@ -82,7 +109,7 @@ export function ChatGPTSettings({ actions, apply, provider }) {
       }
     }
   }
-  return h(ChatGPTControls, { status, pending, error: error || pollError, notice, models: provider?.models ?? [], showEmptyModels: provider !== undefined, operate })
+  return h(ChatGPTControls, { status, pending, error: error || pollError, notice, models: provider?.models ?? [], operate })
 }
 
 export function ChatGPTControls({ status, pending = null, error = '', notice = '', models = [], showEmptyModels = true, operate }) {
@@ -107,7 +134,7 @@ export function ChatGPTControls({ status, pending = null, error = '', notice = '
   const titleNode = account?.name || account?.email
     ? h('div', { className: 'bt-xai-plan-account' },
       account.name ? h('span', null, account.name) : null,
-      account.email ? h('span', { className: 'bt-set-hint' }, account.email) : null)
+      account.email ? h('span', { className: account.name ? 'bt-set-hint' : undefined }, account.email) : null)
     : h('span', null, t('ChatGPT Plan'))
   const hintText = t(STATE_TEXT[state] ?? 'Checking ChatGPT connection…')
   const statusNode = state === 'connected'
@@ -115,7 +142,7 @@ export function ChatGPTControls({ status, pending = null, error = '', notice = '
     : state === 'needs-sign-in'
       ? h('span', { className: 'bt-pv-state', 'data-state': 'missing', role: 'status' }, hintText)
       : h('span', { className: 'bt-set-hint', role: 'status' }, hintText)
-  const showEmptyNotice = state === 'connected' && showEmptyModels && models.length === 0 && notice !== EMPTY_MODELS
+  const showEmptyNotice = state === 'connected' && !working && showEmptyModels && models.length === 0 && notice !== EMPTY_MODELS
   return h('section', { className: 'bt-set-section' },
     h('h3', null, t('Account')),
     h('div', { className: 'bt-set-card bt-pv-card bt-chatgpt' },

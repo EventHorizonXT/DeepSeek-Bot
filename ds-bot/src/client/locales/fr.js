@@ -628,6 +628,7 @@ export const FR = {
   "Get API key": "Obtenir une clé API",
   "Token Plan": "Token Plan",
   "Coding Plan": "Coding Plan",
+  "Team plan": "Forfait Équipe",
   "Subscription": "Abonnement",
   "CN": "Chine (CN)",
   "Global": "International",

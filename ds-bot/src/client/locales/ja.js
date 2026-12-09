@@ -628,6 +628,7 @@ export const JA = {
   "Get API key": "API キーを取得",
   "Token Plan": "Token Plan",
   "Coding Plan": "Coding Plan",
+  "Team plan": "チームプラン",
   "Subscription": "サブスクリプション",
   "CN": "中国版",
   "Global": "グローバル",

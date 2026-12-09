@@ -93,7 +93,7 @@ const PLAN_LABELS = {
   subscription: 'Subscription',
   'token-plan': 'Token Plan',
   'coding-plan': 'Coding Plan',
-  team: 'Team',
+  team: 'Team plan',
   individual: 'Individual',
 }
 function tileSubtitle(option) {
@@ -663,7 +663,14 @@ function ProviderEditor({ kind, id, actions, roster }) {
       .finally(() => { busy.current = false })
   }
   // ChatGPT and xAI plan sign-in report through `apply`; the page reads the provider again.
-  const apply = promise => translated(promise).then(() => { void load(false); return true }, (failure) => { setSaveError(failure.message); return false })
+  const apply = promise => translated(promise).then(
+    () => { void load(false); return true },
+    (failure) => {
+      if (creating && isPlan) throw failure
+      setSaveError(failure.message)
+      return false
+    },
+  )
   const fields = detail.fields ?? []
   const customFields = kind === 'custom'
   const showConnection = customFields || detail.key !== null || fields.includes('baseURL') || fields.includes('displayName') || fields.includes('api')
@@ -742,7 +749,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
               h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-secret-danger', disabled: saving, onClick: remove }, t('Remove'))))
         : h('button', { type: 'button', className: 'bt-pv-link bt-pv-danger', disabled: saving, onClick: () => setConfirmRemove(true) }, h(TrashIcon), t('Remove provider'))) : null,
     h(SaveBar, {
-      shown: dirty || notice !== '' || saveError !== '', creating, saving, ready, notice, error: saveError, missing, impact, confirmImpact,
+      shown: !(creating && isPlan) && (dirty || notice !== '' || saveError !== ''), creating, saving, ready, notice, error: saveError, missing, impact, confirmImpact,
       onSave: () => { void save() }, onDiscard: creating ? () => { drafts.delete(memoryKey); actions.openSettings('models', 'add') } : discard,
     }))
 }

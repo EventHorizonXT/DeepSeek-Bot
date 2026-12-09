@@ -884,7 +884,7 @@ test('relay maps non-state token errors to 503, deduplicates concurrent 401 refr
   assert.equal(cleared, 1)
 })
 
-test('providersView lists xAI (plan) in addable before sign-in and providerDetail returns a clean subscription setup view', async (t) => {
+test('providersView lists xAI Plan in addable before sign-in and providerDetail returns a clean subscription setup view', async (t) => {
   const f = createFixture(t, {
     fetchImpl: async (url) => {
       if (url.endsWith('/oauth2/token')) {

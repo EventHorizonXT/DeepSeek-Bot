@@ -493,6 +493,7 @@ export const ZH = {
   'Get API key': '获取 API Key',
   'Token Plan': 'Token Plan',
   'Coding Plan': 'Coding Plan',
+  'Team plan': '团队版',
   'Subscription': '订阅套餐',
   'CN': '国内版',
   'Global': '国际版',

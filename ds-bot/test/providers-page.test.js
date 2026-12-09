@@ -1425,4 +1425,23 @@ test('configured presets preserve saved models on edit and ChatGPT Plan redirect
     },
   })
   assert.deepEqual(calls.opened.at(-1), ['models', 'provider:openai-chatgpt'])
+
+  // On new:openai-chatgpt (plan setup), SaveBar stays hidden and apply rejects to the plan card on refresh failure.
+  await open('new:openai-chatgpt', {
+    detail: {
+      id: 'openai-chatgpt', name: 'ChatGPT Plan', auth: 'chatgpt', isNew: true,
+      writable: true, removable: false, key: null, env: [], fields: [],
+      models: { user: null, overrides: null, inherited: [], installed: [], served: [], defaults: { contextWindow: 128000, maxTokens: 16384, input: ['text'] }, reasoningLevels: [], listable: false },
+      retry: null,
+    },
+    acts: {
+      chatgpt: async () => ({ state: 'signed-out' }),
+      providers: async () => { throw new Error('refresh failed') },
+    },
+  })
+  const planLeaf = all().find(node => typeof node.type === 'function' && node.type.name === 'ChatGPTSettings')
+  assert.ok(planLeaf)
+  await assert.rejects(() => planLeaf.props.apply(Promise.reject(new Error('refresh failed'))), /refresh failed/)
+  render()
+  assert.equal(byClass('bt-pv-savebar').length, 0)
 })

@@ -6,63 +6,73 @@
 const freezeModels = list => Object.freeze(list.map(model => Object.freeze({
   ...model,
   ...(Array.isArray(model.input) ? { input: Object.freeze([...model.input]) } : {}),
+  ...(model.reasoningEfforts && typeof model.reasoningEfforts === 'object'
+    ? { reasoningEfforts: Object.freeze({ ...model.reasoningEfforts }) }
+    : {}),
 })))
 
+const EFFORTS_STANDARD = Object.freeze({ low: 'low', medium: 'medium', high: 'high' })
+const EFFORTS_LOW_HIGH_MAX = Object.freeze({ low: 'low', high: 'high', max: 'max' })
+const EFFORTS_GLM52 = Object.freeze({ off: 'none', high: 'high', max: 'max' })
+const EFFORTS_TOGGLE = Object.freeze({ off: null, high: 'high' })
+const EFFORTS_QWEN38 = Object.freeze({ low: 'low', medium: 'medium', xhigh: 'xhigh' })
+const EFFORTS_MINIMAX_M31 = Object.freeze({ low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' })
+
 const STEPFUN_MODELS = freezeModels([
-  { id: 'step-5-preview', name: 'Step 5 Preview', contextWindow: 1000000, maxTokens: 65536, input: ['text', 'image'] },
-  { id: 'step-3.7-flash', name: 'Step 3.7 Flash', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'] },
-  { id: 'step-3.5-flash', name: 'Step 3.5 Flash', contextWindow: 262144, maxTokens: 65536, input: ['text'] },
+  { id: 'step-5-preview', name: 'Step 5 Preview', contextWindow: 1000000, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'step-3.7-flash', name: 'Step 3.7 Flash', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'step-3.5-flash', name: 'Step 3.5 Flash', contextWindow: 262144, maxTokens: 65536, input: ['text'], reasoningEfforts: EFFORTS_STANDARD },
 ])
 
 const MINIMAX_PLAN_MODELS = freezeModels([
-  { id: 'MiniMax-M4', name: 'MiniMax M4', contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'] },
-  { id: 'MiniMax-M3', name: 'MiniMax M3', contextWindow: 1000000, maxTokens: 524288, input: ['text', 'image'] },
-  { id: 'MiniMax-M3.1-Flash', name: 'MiniMax M3.1 Flash', contextWindow: 1000000, maxTokens: 524288, input: ['text', 'image'] },
-  { id: 'MiniMax-M2.7', name: 'MiniMax M2.7', contextWindow: 204800, maxTokens: 131072, input: ['text'] },
+  { id: 'MiniMax-M4', name: 'MiniMax M4', contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'MiniMax-M3', name: 'MiniMax M3', contextWindow: 1000000, maxTokens: 524288, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'MiniMax-M3.1-Flash', name: 'MiniMax M3.1 Flash', contextWindow: 1000000, maxTokens: 524288, input: ['text', 'image'], reasoningEfforts: EFFORTS_MINIMAX_M31 },
+  { id: 'MiniMax-M2.7', name: 'MiniMax M2.7', contextWindow: 204800, maxTokens: 131072, input: ['text'], reasoningEfforts: EFFORTS_STANDARD },
 ])
 
 const ZAI_API_MODELS = freezeModels([
-  { id: 'glm-5.3', name: 'GLM-5.3', contextWindow: 1000000, maxTokens: 131072, input: ['text'] },
-  { id: 'glm-5.3-flash', name: 'GLM-5.3 Flash', contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'] },
-  { id: 'glm-5.2', name: 'GLM-5.2', contextWindow: 1000000, maxTokens: 131072, input: ['text'] },
-  { id: 'glm-4.7', name: 'GLM-4.7', contextWindow: 204800, maxTokens: 131072, input: ['text'] },
+  { id: 'glm-5.3', name: 'GLM-5.3', contextWindow: 1000000, maxTokens: 131072, input: ['text'], reasoningEfforts: EFFORTS_LOW_HIGH_MAX },
+  { id: 'glm-5.3-flash', name: 'GLM-5.3 Flash', contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'], reasoningEfforts: EFFORTS_LOW_HIGH_MAX },
+  { id: 'glm-5.2', name: 'GLM-5.2', contextWindow: 1000000, maxTokens: 131072, input: ['text'], reasoningEfforts: EFFORTS_GLM52 },
+  { id: 'glm-4.7', name: 'GLM-4.7', contextWindow: 204800, maxTokens: 131072, input: ['text'], reasoningEfforts: EFFORTS_TOGGLE },
 ])
 
 const KIMI_CODE_MODELS = freezeModels([
-  { id: 'k3.1-pro', name: 'Kimi K3.1 Pro', contextWindow: 1048576, maxTokens: 1048576, input: ['text', 'image'] },
-  { id: 'k3.1-pro-highspeed', name: 'Kimi K3.1 Pro Highspeed', contextWindow: 1048576, maxTokens: 1048576, input: ['text', 'image'] },
-  { id: 'k3', name: 'Kimi K3', contextWindow: 1048576, maxTokens: 1048576, input: ['text', 'image'] },
-  { id: 'kimi-for-coding', name: 'Kimi For Coding', contextWindow: 1048576, maxTokens: 32768, input: ['text', 'image'] },
+  { id: 'k3.1-pro', name: 'Kimi K3.1 Pro', contextWindow: 1048576, maxTokens: 1048576, input: ['text', 'image'], reasoningEfforts: EFFORTS_LOW_HIGH_MAX },
+  { id: 'k3.1-pro-highspeed', name: 'Kimi K3.1 Pro Highspeed', contextWindow: 1048576, maxTokens: 1048576, input: ['text', 'image'], reasoningEfforts: EFFORTS_LOW_HIGH_MAX },
+  { id: 'k3', name: 'Kimi K3', contextWindow: 1048576, maxTokens: 1048576, input: ['text', 'image'], reasoningEfforts: EFFORTS_LOW_HIGH_MAX },
+  { id: 'kimi-for-coding', name: 'Kimi For Coding', contextWindow: 1048576, maxTokens: 32768, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
 ])
 
 const QWEN_API_MODELS = freezeModels([
-  { id: 'qwen4-max-preview', name: 'Qwen4 Max Preview', contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'] },
-  { id: 'qwen3.8-max', name: 'Qwen3.8 Max', contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'] },
-  { id: 'qwen3.8-flash', name: 'Qwen3.8 Flash', contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'] },
-  { id: 'qwen3.7-plus', name: 'Qwen3.7 Plus', contextWindow: 1000000, maxTokens: 65536, input: ['text', 'image'] },
+  { id: 'qwen4-max-preview', name: 'Qwen4 Max Preview', contextWindow: 1000000, maxTokens: 393216, input: ['text', 'image'], reasoningEfforts: EFFORTS_QWEN38 },
+  { id: 'qwen3.8-max', name: 'Qwen3.8 Max', contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'], reasoningEfforts: EFFORTS_QWEN38 },
+  { id: 'qwen3.8-flash', name: 'Qwen3.8 Flash', contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'], reasoningEfforts: EFFORTS_QWEN38 },
+  { id: 'qwen3.7-plus', name: 'Qwen3.7 Plus', contextWindow: 1000000, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_TOGGLE },
 ])
 
 const VOLCENGINE_API_MODELS = freezeModels([
-  { id: 'doubao-seed-2.1-pro', name: 'Doubao Seed 2.1 Pro', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'] },
-  { id: 'doubao-seed-2.1-lite', name: 'Doubao Seed 2.1 Lite', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'] },
-  { id: 'doubao-seed-2.0-code', name: 'Doubao Seed 2.0 Code', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'] },
+  { id: 'doubao-seed-2.1-pro', name: 'Doubao Seed 2.1 Pro', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'doubao-seed-2.1-lite', name: 'Doubao Seed 2.1 Lite', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'doubao-seed-2.0-code', name: 'Doubao Seed 2.0 Code', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
 ])
 
 const VOLCENGINE_CODING_MODELS = freezeModels([
-  { id: 'ark-code-latest', name: 'Ark Code Latest (Auto)', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'] },
-  { id: 'doubao-seed-2.0-code', name: 'Doubao Seed 2.0 Code', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'] },
-  { id: 'doubao-seed-2.1-pro', name: 'Doubao Seed 2.1 Pro', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'] },
+  { id: 'ark-code-latest', name: 'Ark Code Latest (Auto)', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'doubao-seed-2.0-code', name: 'Doubao Seed 2.0 Code', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'doubao-seed-2.1-pro', name: 'Doubao Seed 2.1 Pro', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
 ])
 
 const BYTEPLUS_API_MODELS = freezeModels([
-  { id: 'dola-seed-2.0-pro', name: 'Seed 2.0 Pro', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'] },
-  { id: 'doubao-seed-2.0-code', name: 'Seed 2.0 Code', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'] },
+  { id: 'dola-seed-2.0-pro', name: 'Seed 2.0 Pro', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'doubao-seed-2.0-code', name: 'Seed 2.0 Code', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
 ])
 
 const BYTEPLUS_CODING_MODELS = freezeModels([
-  { id: 'ark-code-latest', name: 'Ark Code Latest (Auto)', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'] },
-  { id: 'dola-seed-2.0-pro', name: 'Seed 2.0 Pro', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'] },
-  { id: 'doubao-seed-2.0-code', name: 'Seed 2.0 Code', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'] },
+  { id: 'ark-code-latest', name: 'Ark Code Latest (Auto)', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'dola-seed-2.0-pro', name: 'Seed 2.0 Pro', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'doubao-seed-2.0-code', name: 'Seed 2.0 Code', contextWindow: 262144, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
 ])
 
 export const BUILTIN_PROVIDER_PRESETS = Object.freeze({

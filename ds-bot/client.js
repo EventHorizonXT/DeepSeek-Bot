@@ -540,6 +540,7 @@ var init_zh = __esm({
       "Get API key": "获取 API Key",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
+      "Team plan": "团队版",
       "Subscription": "订阅套餐",
       "CN": "国内版",
       "Global": "国际版",
@@ -4660,6 +4661,7 @@ var init_ja = __esm({
       "Get API key": "API キーを取得",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
+      "Team plan": "チームプラン",
       "Subscription": "サブスクリプション",
       "CN": "中国版",
       "Global": "グローバル",
@@ -9086,6 +9088,7 @@ var init_ko = __esm({
       "Get API key": "API 키 발급",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
+      "Team plan": "팀 플랜",
       "Subscription": "구독 요금제",
       "CN": "중국 (CN)",
       "Global": "글로벌",
@@ -13552,6 +13555,7 @@ var init_es = __esm({
       "Get API key": "Obtener clave API",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
+      "Team plan": "Plan de equipo",
       "Subscription": "Suscripción",
       "CN": "China (CN)",
       "Global": "Global",
@@ -18013,6 +18017,7 @@ var init_fr = __esm({
       "Get API key": "Obtenir une clé API",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
+      "Team plan": "Forfait Équipe",
       "Subscription": "Abonnement",
       "CN": "Chine (CN)",
       "Global": "International",
@@ -22439,6 +22444,7 @@ var init_de = __esm({
       "Get API key": "API-Schlüssel abrufen",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
+      "Team plan": "Team-Tarif",
       "Subscription": "Abo",
       "CN": "China (CN)",
       "Global": "Global",
@@ -77368,6 +77374,9 @@ function ChatGPTSettings({ actions, apply: apply2, provider }) {
   const live = (0, import_react83.useRef)(false);
   const generation = (0, import_react83.useRef)(0);
   const busy = (0, import_react83.useRef)(null);
+  const lastState = (0, import_react83.useRef)(null);
+  const applyRef = (0, import_react83.useRef)(apply2);
+  applyRef.current = apply2;
   (0, import_react83.useEffect)(() => {
     live.current = true;
     let disposed = false;
@@ -77377,8 +77386,17 @@ function ChatGPTSettings({ actions, apply: apply2, provider }) {
       try {
         const next = await actions.chatgpt();
         if (!disposed && version2 === generation.current) {
+          const prev = lastState.current;
+          const transition = prev !== null && (prev !== "connected" && next?.state === "connected" || prev === "connected" && next?.state !== "connected");
+          lastState.current = next?.state ?? null;
           setStatus(next);
           setPollError("");
+          if (transition) {
+            setError("");
+            void Promise.resolve(applyRef.current(actions.providers())).catch(() => {
+            });
+            void actions.refreshModels?.();
+          }
         }
       } catch {
         if (!disposed && version2 === generation.current) setPollError(t("Could not read the ChatGPT connection. Retry."));
@@ -77391,6 +77409,8 @@ function ChatGPTSettings({ actions, apply: apply2, provider }) {
       live.current = false;
       clearTimeout(timer3);
       generation.current++;
+      busy.current = null;
+      setPending(null);
     };
   }, [actions]);
   const operate = async (kind, body) => {
@@ -77411,7 +77431,10 @@ function ChatGPTSettings({ actions, apply: apply2, provider }) {
         retry: () => actions.chatgpt()
       }[kind]();
       if (live.current && version2 === generation.current) {
-        if (kind !== "models") setStatus(next);
+        if (kind !== "models") {
+          lastState.current = next?.state ?? null;
+          setStatus(next);
+        }
         if (kind === "models" && Array.isArray(next) && next.length === 0) setNotice(EMPTY_MODELS);
         if (kind === "sign-out" && next.remoteRevocationConfirmed === false) setNotice("Local credentials were cleared, but remote revocation was not confirmed.");
       }
@@ -77420,12 +77443,15 @@ function ChatGPTSettings({ actions, apply: apply2, provider }) {
     } finally {
       try {
         const next = await actions.chatgpt();
-        if (live.current && version2 === generation.current) setStatus(next);
+        if (live.current && version2 === generation.current) {
+          lastState.current = next?.state ?? null;
+          setStatus(next);
+        }
       } catch {
       }
       try {
         if (kind !== "retry" && kind !== "cancel") {
-          await apply2(actions.providers());
+          await applyRef.current(actions.providers());
           void actions.refreshModels?.();
         }
       } catch (failure) {
@@ -77438,7 +77464,7 @@ function ChatGPTSettings({ actions, apply: apply2, provider }) {
       }
     }
   };
-  return (0, import_react83.createElement)(ChatGPTControls, { status, pending, error: error || pollError, notice, models: provider?.models ?? [], showEmptyModels: provider !== void 0, operate });
+  return (0, import_react83.createElement)(ChatGPTControls, { status, pending, error: error || pollError, notice, models: provider?.models ?? [], operate });
 }
 function ChatGPTControls({ status, pending = null, error = "", notice = "", models: models2 = [], showEmptyModels = true, operate }) {
   const state = status?.state;
@@ -77466,11 +77492,11 @@ function ChatGPTControls({ status, pending = null, error = "", notice = "", mode
     "div",
     { className: "bt-xai-plan-account" },
     account.name ? (0, import_react83.createElement)("span", null, account.name) : null,
-    account.email ? (0, import_react83.createElement)("span", { className: "bt-set-hint" }, account.email) : null
+    account.email ? (0, import_react83.createElement)("span", { className: account.name ? "bt-set-hint" : void 0 }, account.email) : null
   ) : (0, import_react83.createElement)("span", null, t("ChatGPT Plan"));
   const hintText = t(STATE_TEXT[state] ?? "Checking ChatGPT connection…");
   const statusNode = state === "connected" ? (0, import_react83.createElement)("span", { className: "bt-pv-state", "data-state": "set", role: "status" }, t("Connected")) : state === "needs-sign-in" ? (0, import_react83.createElement)("span", { className: "bt-pv-state", "data-state": "missing", role: "status" }, hintText) : (0, import_react83.createElement)("span", { className: "bt-set-hint", role: "status" }, hintText);
-  const showEmptyNotice = state === "connected" && showEmptyModels && models2.length === 0 && notice !== EMPTY_MODELS;
+  const showEmptyNotice = state === "connected" && !working && showEmptyModels && models2.length === 0 && notice !== EMPTY_MODELS;
   return (0, import_react83.createElement)(
     "section",
     { className: "bt-set-section" },
@@ -77729,7 +77755,7 @@ function XaiPlanControls({ status, pending = null, error = "", notice = "", mode
     "div",
     { className: "bt-xai-plan-account" },
     account.name ? (0, import_react84.createElement)("span", null, account.name) : null,
-    account.email ? (0, import_react84.createElement)("span", { className: "bt-set-hint" }, account.email) : null
+    account.email ? (0, import_react84.createElement)("span", { className: account.name ? "bt-set-hint" : void 0 }, account.email) : null
   ) : (0, import_react84.createElement)("span", null, t("xAI Plan"));
   const statusNode = state === "connected" ? (0, import_react84.createElement)("span", { className: "bt-pv-state", "data-state": "set", role: "status" }, t("Connected")) : state === "needs-sign-in" ? (0, import_react84.createElement)("span", { className: "bt-pv-state", "data-state": "missing", role: "status" }, hintText) : (0, import_react84.createElement)("span", { className: "bt-set-hint", role: "status" }, hintText);
   return (0, import_react84.createElement)(
@@ -79379,7 +79405,7 @@ var PLAN_LABELS = {
   subscription: "Subscription",
   "token-plan": "Token Plan",
   "coding-plan": "Coding Plan",
-  team: "Team",
+  team: "Team plan",
   individual: "Individual"
 };
 function tileSubtitle(option) {
@@ -80015,13 +80041,17 @@ function ProviderEditor({ kind, id, actions, roster }) {
       busy.current = false;
     });
   };
-  const apply2 = (promise) => translated(promise).then(() => {
-    void load(false);
-    return true;
-  }, (failure) => {
-    setSaveError(failure.message);
-    return false;
-  });
+  const apply2 = (promise) => translated(promise).then(
+    () => {
+      void load(false);
+      return true;
+    },
+    (failure) => {
+      if (creating && isPlan) throw failure;
+      setSaveError(failure.message);
+      return false;
+    }
+  );
   const fields = detail.fields ?? [];
   const customFields = kind === "custom";
   const showConnection = customFields || detail.key !== null || fields.includes("baseURL") || fields.includes("displayName") || fields.includes("api");
@@ -80149,7 +80179,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
       ) : (0, import_react87.createElement)("button", { type: "button", className: "bt-pv-link bt-pv-danger", disabled: saving, onClick: () => setConfirmRemove(true) }, (0, import_react87.createElement)(TrashIcon), t("Remove provider"))
     ) : null,
     (0, import_react87.createElement)(SaveBar, {
-      shown: dirty || notice !== "" || saveError !== "",
+      shown: !(creating && isPlan) && (dirty || notice !== "" || saveError !== ""),
       creating,
       saving,
       ready,
