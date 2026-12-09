@@ -7,6 +7,7 @@ import { sameVersion } from '../dsh-offer.js'
 import { t } from '../i18n.js'
 import { lookOf } from '../mark.js'
 import { needsIdleSample } from '../polling.js'
+import { newSendRequestId, updateSendRequest } from '../send-request.js'
 import { FILE_TABS_MAX, closeFileTab, isFileApp, isSideApp, openFileTab, parseDescriptor, reopenBody, setTabMode, tabFromDescriptor } from '../side-apps.js'
 import { dropSession } from '../side-file-registry.js'
 import { countCards, createSource, heldCardKey } from '../sources.js'
@@ -359,6 +360,7 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
           newChatSection: null,
           exchange: null,
           inbox: false,
+          groupActivity: null,
           details: keepPanel ? state.details : null,
           ...(keepPanel || state.rightPanel === undefined ? {} : { rightPanel: null }),
         }
@@ -396,13 +398,21 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     saveProvider: body => after(call('provider-save', body)),
     removeProvider: provider => after(call('provider-remove', { provider })),
     // After a failed turn: the Bot answers the user's last unanswered message, which is never sent again.
-    resume: botId => after(call('resume', { botId })),
+    resume: (botId, target) => {
+      const sessionId = typeof target === 'string' ? target : target?.sessionId
+      return after(call('resume', { botId, ...(sessionId === undefined ? {} : { sessionId }), ...(target?.roomId === undefined ? {} : { roomId: target.roomId }) }))
+    },
     // Escape hatch when continuous context overflow prevents auto-switching, or manual `/new-part`.
     newPart: (botId, sessionId, options) => after(call('new-part', {
       botId,
       ...(sessionId ? { sessionId } : {}),
       ...(options?.manual ? { manual: true } : {}),
       ...(options?.clean ? { clean: true } : {}),
+    })),
+    // Manual `/new-part` in a group chat: clean-rotates idle target Bots (or all idle members).
+    groupNewPart: (roomId, options) => after(call('group-new-part', {
+      roomId,
+      ...(Array.isArray(options?.botIds) && options.botIds.length > 0 ? { botIds: options.botIds } : {}),
     })),
     folders: () => call('folders'),
     folderPick: () => call('folder-pick'),
@@ -431,13 +441,36 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     roomTodoCheck: (roomId, id, done) => after(call('room-todo', { roomId, id, done })),
     roomTodoRemove: (roomId, id) => after(call('room-todo', { roomId, id, action: 'remove' })),
     roomTodoClear: roomId => after(call('room-todo', { roomId, action: 'clear' })),
-    send: (sessionId, text, options = {}) => after(call('send', {
-      sessionId: partFor(sessionId),
-      text,
-      ...(options.mode === 'steer' || options.mode === 'queue' ? { mode: options.mode } : {}),
-      ...(options.images?.length ? { images: options.images } : {}),
-      ...(options.files?.length ? { files: options.files } : {}),
-    })),
+    send: (sessionId, text, options = {}) => {
+      const request = options.request ?? { requestId: options.requestId ?? newSendRequestId() }
+      const payload = {
+        sessionId: partFor(sessionId),
+        text,
+        requestId: request.requestId,
+        ...(options.mode === 'steer' || options.mode === 'queue' ? { mode: options.mode } : {}),
+        ...(options.images?.length ? { images: options.images } : {}),
+        ...(options.files?.length ? { files: options.files } : {}),
+      }
+      const dispatch = async body => {
+        const result = await call('send', body)
+        if (result !== true) throw new Error(t('Request failed'))
+        return result
+      }
+      const send = async () => {
+        try {
+          return await dispatch(payload)
+        } catch (error) {
+          if (!updateSendRequest(request, error) || options.requestId) throw error
+          try {
+            return await dispatch({ ...payload, requestId: request.requestId })
+          } catch (retryError) {
+            updateSendRequest(request, retryError)
+            throw retryError
+          }
+        }
+      }
+      return after(send())
+    },
     stageImage: (mediaType, data, name, signal) => call('stage-image', { mediaType, data, ...(name ? { name } : {}) }, signal),
     stageFile: (name, data, mediaType, signal) => call('stage-file', { name, data, ...(mediaType ? { mediaType } : {}) }, signal),
     stopChat: botId => after(call('stop-chat', { botId })),
@@ -529,6 +562,8 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     phonePair: () => after(call('phone-pair')),
     phonePairCancel: () => after(call('phone-pair-cancel')),
     phoneRemove: id => after(call('phone-remove', { id })),
+    phoneProbe: () => after(call('phone-probe')),
+    phoneTest: server => call('phone-test', server === undefined ? {} : { server }),
     cloudAuthStatus: (refresh = false) => call('cloud-auth-status', { refresh }),
     cloudAuthStart: provider => after(call('cloud-auth-start', { provider })),
     cloudAuthCancel: () => after(call('cloud-auth-cancel')),
@@ -606,8 +641,11 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
       ui.set(state => ({ ...state, toast: { text: error?.message ?? String(error), token: Date.now() } }))
     },
     // A message with no failure behind it (a review that expired, a window without the
-    // column): a toast, but not in the client-error log.
-    notice: text => ui.set(state => ({ ...state, toast: { text, token: Date.now() } })),
+    // column, or `/new-part` feedback): a toast, but not in the client-error log.
+    notice: (text, options) => ui.set(state => ({
+      ...state,
+      toast: { text, ...(options?.tone ? { tone: options.tone } : {}), token: Date.now() },
+    })),
     dismissToast: token => ui.set(state => (state.toast && (token === undefined || state.toast.token === token) ? { ...state, toast: null } : state)),
     noteTurnTime: (sessionId, turn, key, time) => {
       if (sessionId === undefined || !Number.isFinite(turn) || !Number.isFinite(time)) return
