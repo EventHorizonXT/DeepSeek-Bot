@@ -134,11 +134,16 @@ test('AST guard: §6.4 boundary cases (22)', () => {
   // 11. Hand-written mask on Dialog is a carrier escape.
   assert.deepEqual(checks.dialogCarrierEscapes(F, "h(Dialog, { maskClassName: 'x' })"), ['maskClassName'])
   assert.deepEqual(checks.dialogCarrierEscapes(F, "h(Dialog, { scrimClassName: 'x' })"), ['scrimClassName'])
-  // 12. The variant API on canonical Dialog is clean; fake/unimported Dialog is flagged.
+  // 12. The variant API on canonical Dialog is clean; fake/unimported/mixed Dialog is flagged.
   assert.deepEqual(checks.dialogCarrierEscapes(F, "import { Dialog } from './ui/dialog.js'\nh(Dialog, { variant: 'palette' })"), [])
   assert.deepEqual(checks.dialogs(F, "import { Dialog } from './ui/dialog.js'\nh(Dialog, { variant: 'inline', role: 'alertdialog' })"), [])
+  assert.deepEqual(checks.dialogs(F, "import { Dialog } from './ui/dialog.js'\nconst D = Dialog\nh(D, { variant: 'inline', role: 'dialog' })"), [])
   assert.deepEqual(checks.dialogs(F, "function Dialog() {}\nh(Dialog, { role: 'dialog' })"), ["role:'dialog'"])
   assert.deepEqual(checks.dialogs(F, "import { Dialog } from './fake-dialog.js'\nh(Dialog, { role: 'dialog' })"), ["role:'dialog'"])
+  assert.deepEqual(checks.dialogs(F, "import { Dialog } from './ui/dialog.js'\nconst D = x ? Dialog : EvilDlg\nh(D, { role: 'dialog' })"), ["role:'dialog'"])
+  assert.deepEqual(checks.dialogs(F, "import { Dialog } from './ui/dialog.js'\nconst D = Dialog || EvilDlg\nh(D, { role: 'dialog' })"), ["role:'dialog'"])
+  assert.deepEqual(checks.dialogs(F, "import { Dialog } from './ui/dialog.js'\nlet D = Dialog; D = EvilDlg\nh(D, { role: 'dialog' })"), ["role:'dialog'"])
+  assert.deepEqual(checks.dialogs(F, "import { Dialog } from './ui/dialog.js'\nconst D = x ? Dialog : getDlg()\nh(D, { role: 'dialog' })"), ["role:'dialog'"])
   // 13. Bare card frame class.
   assert.deepEqual(checks.cardFrames(F, "h('div', { className: 'bt-q' })"), ["className:'bt-q'"])
   // 14/15. Layer specks: numeric z-index flagged, token var() allowed.

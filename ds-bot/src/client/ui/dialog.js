@@ -145,7 +145,7 @@ export function Dialog({
   anchorRef.current = anchor
 
   useEscape(() => { onCloseRef.current?.() }, open && !leaving && escapeEnabled, { priority: escapePriorityEffective })
-  useCloseLayer(() => { onCloseRef.current?.() }, open && !leaving && hasMask && escapeEnabled, { priority: escapePriorityEffective })
+  useCloseLayer(() => { onCloseRef.current?.() }, open && !leaving && (hasMask || variant === 'sheet') && escapeEnabled, { priority: escapePriorityEffective })
   useModalFocusTrap(ref, open && !leaving && trapEffective, { initialFocusRef, isolateRootRef: maskRef })
 
   useEffect(() => {
@@ -194,7 +194,7 @@ export function Dialog({
   if (!hasMask && typeof effectiveLayer === 'number') nodeStyle.zIndex = effectiveLayer
 
   const dialogNode = h(as, {
-    ref: setBareRef,
+    ref: layerRef ? setBareRef : ref,
     tabIndex: -1,
     className: dialogClasses,
     role,

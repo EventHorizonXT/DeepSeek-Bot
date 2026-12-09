@@ -281,6 +281,8 @@ export function analyze(file, text) {
   const stringBindings = new Map() // name -> Set<string> | null
   const numberBindings = new Map() // name -> number
   const originBindings = new Map() // name -> Set<originalName>
+  const dialogBindings = new Map() // name -> Set<identifierName | '<unknown>'>
+  const reassignedIdents = new Set()
   const identifierNames = new Set()
   const stringLiterals = []
   const zIndexSpecks = []
@@ -337,6 +339,39 @@ export function analyze(file, text) {
             collectOrigin(e.left); collectOrigin(e.right)
           }
         }
+        const collectDialogRef = (targetName, n) => {
+          const e = unwrapExpr(n)
+          if (!dialogBindings.has(targetName)) dialogBindings.set(targetName, new Set())
+          const bucket = dialogBindings.get(targetName)
+          if (!e) { bucket.add('<unknown>'); return }
+          if (e.type === 'Identifier') { bucket.add(e.name); return }
+          if (e.type === 'MemberExpression' && memberName(e) === 'Dialog' && unwrapExpr(e.object)?.type === 'Identifier') {
+            const objImp = importByLocal.get(unwrapExpr(e.object).name)
+            if (objImp?.imported === '*' && /(?:^|\/)ui\/(?:dialog|index)(?:\.js)?$/.test(String(objImp.source ?? ''))) {
+              bucket.add('<canonical-ns-dialog>')
+              return
+            }
+          }
+          if (e.type === 'CallExpression' && memberName(e.callee) === 'bind') {
+            collectDialogRef(targetName, unwrapExpr(e.callee).object)
+            return
+          }
+          if (e.type === 'ConditionalExpression') {
+            collectDialogRef(targetName, e.consequent)
+            collectDialogRef(targetName, e.alternate)
+            return
+          }
+          if (e.type === 'LogicalExpression') {
+            if (e.operator === '&&') collectDialogRef(targetName, e.right)
+            else {
+              collectDialogRef(targetName, e.left)
+              collectDialogRef(targetName, e.right)
+            }
+            return
+          }
+          bucket.add('<unknown>')
+        }
+        collectDialogRef(name, node.init)
         collectOrigin(node.init)
         if (origins.size > 0) {
           const prev = originBindings.get(name)
@@ -344,6 +379,7 @@ export function analyze(file, text) {
         }
       } else if (node.type === 'AssignmentExpression' && node.left.type === 'Identifier') {
         const name = node.left.name
+        reassignedIdents.add(name)
         const strings = staticStrings(node.right, resolveIdentStrings)
         if (strings) {
           const prev = stringBindings.get(name)
@@ -351,6 +387,21 @@ export function analyze(file, text) {
         }
         const numVal = staticNumber(node.right, numberBindings)
         if (numVal !== null) numberBindings.set(name, numVal)
+        const addDialogAssign = (n) => {
+          const e = unwrapExpr(n)
+          if (!dialogBindings.has(name)) dialogBindings.set(name, new Set())
+          const bucket = dialogBindings.get(name)
+          if (!e) { bucket.add('<unknown>'); return }
+          if (e.type === 'Identifier') { bucket.add(e.name); return }
+          if (e.type === 'ConditionalExpression') { addDialogAssign(e.consequent); addDialogAssign(e.alternate); return }
+          if (e.type === 'LogicalExpression') {
+            if (e.operator === '&&') addDialogAssign(e.right)
+            else { addDialogAssign(e.left); addDialogAssign(e.right) }
+            return
+          }
+          bucket.add('<unknown>')
+        }
+        addDialogAssign(node.right)
         const right = unwrapExpr(node.right)
         if (right?.type === 'Identifier') {
           const imp = importByLocal.get(right.name)
@@ -382,21 +433,24 @@ export function analyze(file, text) {
     return []
   }
 
+  const isCanonicalDialogIdent = (identName, seen = new Set()) => {
+    if (!identName || identName === '<unknown>' || seen.has(identName)) return false
+    if (identName === '<canonical-ns-dialog>') return true
+    seen.add(identName)
+    const imp = importByLocal.get(identName)
+    if (isCanonicalDialogImport(imp, file) && !reassignedIdents.has(identName)) return true
+    const sources = dialogBindings.get(identName)
+    if (!sources || sources.size === 0) return false
+    for (const src of sources) {
+      if (!isCanonicalDialogIdent(src, new Set(seen))) return false
+    }
+    return true
+  }
+
   const isCanonicalDialogNode = (node) => {
     const n = unwrapExpr(node)
     if (!n) return false
-    if (n.type === 'Identifier') {
-      const imp = importByLocal.get(n.name)
-      if (isCanonicalDialogImport(imp, file)) return true
-      // Local alias `const D = Dialog` where Dialog itself is canonically imported.
-      const origins = originBindings.get(n.name)
-      if (origins) {
-        for (const o of origins) {
-          if (isCanonicalDialogImport(importByLocal.get(o), file)) return true
-        }
-      }
-      return false
-    }
+    if (n.type === 'Identifier') return isCanonicalDialogIdent(n.name)
     if (n.type === 'MemberExpression' && memberName(n) === 'Dialog') {
       const obj = unwrapExpr(n.object)
       if (obj?.type === 'Identifier') {

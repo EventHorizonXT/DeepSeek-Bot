@@ -42772,7 +42772,7 @@ function Dialog({
   }, open && !leaving && escapeEnabled, { priority: escapePriorityEffective });
   useCloseLayer(() => {
     onCloseRef.current?.();
-  }, open && !leaving && hasMask && escapeEnabled, { priority: escapePriorityEffective });
+  }, open && !leaving && (hasMask || variant === "sheet") && escapeEnabled, { priority: escapePriorityEffective });
   useModalFocusTrap(ref, open && !leaving && trapEffective, { initialFocusRef, isolateRootRef: maskRef });
   (0, import_react8.useEffect)(() => {
     if (!open || leaving || !autoFocusEffective || trapEffective) return;
@@ -42815,7 +42815,7 @@ function Dialog({
   const dialogNode = (0, import_react8.createElement)(
     as,
     {
-      ref: setBareRef,
+      ref: layerRef ? setBareRef : ref,
       tabIndex: -1,
       className: dialogClasses,
       role,

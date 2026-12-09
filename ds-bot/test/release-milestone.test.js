@@ -363,6 +363,56 @@ describe('release milestone gate', () => {
     })
     assert.equal(loweredDebtOk.ok, true)
 
+    // Symmetric style-debt baseline guard: raising counts blocks without ui-slot-approved; lowering passes freely.
+    const baseStyleDebt = { importants: { 'styles.js': { '!important': 65 } } }
+    const higherStyleDebt = { importants: { 'styles.js': { '!important': 66 } } }
+    const lowerStyleDebt = { importants: { 'styles.js': { '!important': 60 } } }
+    const blockedStyleDebt = evaluatePrMergeGuard({
+      baseRef: 'dev',
+      labels: [],
+      prMilestoneTitle: 'v0.4.2',
+      currentVersion: '0.4.1',
+      milestones: openMilestones,
+      uiGuard: {
+        changedFiles: ['ds-bot/test/style-debt.json'],
+        styleDebtTouched: true,
+        baseStyleDebt,
+        headStyleDebt: higherStyleDebt,
+      },
+    })
+    assert.equal(blockedStyleDebt.ok, false)
+    assert.equal(blockedStyleDebt.reasons[0].code, 'style-debt-increase')
+
+    const loweredStyleDebtOk = evaluatePrMergeGuard({
+      baseRef: 'dev',
+      labels: [],
+      prMilestoneTitle: 'v0.4.2',
+      currentVersion: '0.4.1',
+      milestones: openMilestones,
+      uiGuard: {
+        changedFiles: ['ds-bot/test/style-debt.json'],
+        styleDebtTouched: true,
+        baseStyleDebt,
+        headStyleDebt: lowerStyleDebt,
+      },
+    })
+    assert.equal(loweredStyleDebtOk.ok, true)
+
+    const approvedStyleDebtOk = evaluatePrMergeGuard({
+      baseRef: 'dev',
+      labels: ['ui-slot-approved'],
+      prMilestoneTitle: 'v0.4.2',
+      currentVersion: '0.4.1',
+      milestones: openMilestones,
+      uiGuard: {
+        changedFiles: ['ds-bot/test/style-debt.json'],
+        styleDebtTouched: true,
+        baseStyleDebt,
+        headStyleDebt: higherStyleDebt,
+      },
+    })
+    assert.equal(approvedStyleDebtOk.ok, true)
+
     // Standalone modification or rename of ANY enforcement file (including app mirror or workflow) requires ui-slot-approved.
     for (const fileEntry of [
       'ds-bot/scripts/composer-slot-guard.mjs',
