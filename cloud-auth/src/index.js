@@ -10,6 +10,7 @@ import {
   verifyAccessToken,
   verifyPkceS256,
 } from './crypto.js'
+import { htmlResponse, renderErrorPage, renderMobileHandoffPage } from './oauth-pages.js'
 import {
   handleOAuth2AuthorizeGet,
   handleOAuth2AuthorizePost,
@@ -450,6 +451,14 @@ async function handleOAuthStart(request, env, providerId, nowMs) {
   return redirectResponse(authorizeUrl)
 }
 
+function wantsHtml(request) {
+  return (request.headers.get('accept') ?? '').toLowerCase().includes('text/html')
+}
+
+function preferredLang(request) {
+  return /(?:^|,)\s*zh\b/i.test(request.headers.get('accept-language') ?? '') ? 'zh' : 'en'
+}
+
 async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
   const provider = getProvider(providerId)
   if (!provider || !provider.isConfigured(env)) {
@@ -462,19 +471,34 @@ async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
   const upstreamError = url.searchParams.get('error')
   const upstreamCode = url.searchParams.get('code') ?? ''
 
-  if (state === '') return jsonResponse({ error: 'invalid_state' }, { status: 400, request, env })
+  const invalidStateResponse = () => {
+    if (wantsHtml(request)) {
+      const lang = preferredLang(request)
+      return htmlResponse(renderErrorPage({
+        title: lang === 'zh' ? '登录链接已失效' : 'Sign-in link expired',
+        message: lang === 'zh'
+          ? '该登录回调已使用或已过期，请返回 DS Bot 重新发起登录。'
+          : 'This sign-in callback has already been used or expired. Return to DS Bot and try again.',
+        code: 'invalid_state',
+        lang,
+      }), { status: 400, extraHeaders: { 'referrer-policy': 'no-referrer' } })
+    }
+    return jsonResponse({ error: 'invalid_state' }, { status: 400, request, env })
+  }
+
+  if (state === '') return invalidStateResponse()
 
   const authReq = await env.DB.prepare(
     'SELECT state, provider, client_type, redirect_uri, client_state, code_challenge, expires_at FROM auth_requests WHERE state = ?',
   ).bind(state).first()
 
   if (!authReq || authReq.provider !== provider.id) {
-    return jsonResponse({ error: 'invalid_state' }, { status: 400, request, env })
+    return invalidStateResponse()
   }
 
   const consumed = await env.DB.prepare('DELETE FROM auth_requests WHERE state = ?').bind(state).run()
   if ((consumed?.meta?.changes ?? 0) !== 1) {
-    return jsonResponse({ error: 'invalid_state' }, { status: 400, request, env })
+    return invalidStateResponse()
   }
 
   if (authReq.client_type === 'oauth_idp') {
@@ -490,26 +514,43 @@ async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
     })
   }
 
+  const finishClientCallback = (params, { ok, errorCode = '' }) => {
+    const targetUrl = appendRedirectParams(authReq.redirect_uri, params)
+    if (authReq.client_type === 'mobile' && wantsHtml(request)) {
+      return htmlResponse(renderMobileHandoffPage({
+        ok,
+        targetUrl,
+        providerLabel: provider.label,
+        errorCode,
+        lang: preferredLang(request),
+      }), {
+        status: 200,
+        extraHeaders: { 'referrer-policy': 'no-referrer' },
+      })
+    }
+    return redirectResponse(targetUrl)
+  }
+
   if (authReq.expires_at < nowMs) {
-    return redirectResponse(appendRedirectParams(authReq.redirect_uri, {
+    return finishClientCallback({
       error: 'expired_state',
       state: authReq.client_state,
-    }))
+    }, { ok: false, errorCode: 'expired_state' })
   }
 
   if (upstreamError) {
     const safeError = upstreamError === 'access_denied' ? 'access_denied' : 'provider_error'
-    return redirectResponse(appendRedirectParams(authReq.redirect_uri, {
+    return finishClientCallback({
       error: safeError,
       state: authReq.client_state,
-    }))
+    }, { ok: false, errorCode: safeError })
   }
 
   if (upstreamCode === '') {
-    return redirectResponse(appendRedirectParams(authReq.redirect_uri, {
+    return finishClientCallback({
       error: 'provider_error',
       state: authReq.client_state,
-    }))
+    }, { ok: false, errorCode: 'provider_error' })
   }
 
   const issuer = resolveIssuer(request, env)
@@ -518,10 +559,10 @@ async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
   try {
     profile = await provider.exchangeAndFetchProfile(env, { code: upstreamCode, callbackUrl, fetchFn })
   } catch {
-    return redirectResponse(appendRedirectParams(authReq.redirect_uri, {
+    return finishClientCallback({
       error: 'provider_error',
       state: authReq.client_state,
-    }))
+    }, { ok: false, errorCode: 'provider_error' })
   }
 
   const nowIso = new Date(nowMs).toISOString()
@@ -546,16 +587,16 @@ async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
       nowIso,
     ).run()
   } catch {
-    return redirectResponse(appendRedirectParams(authReq.redirect_uri, {
+    return finishClientCallback({
       error: 'server_error',
       state: authReq.client_state,
-    }))
+    }, { ok: false, errorCode: 'server_error' })
   }
 
-  return redirectResponse(appendRedirectParams(authReq.redirect_uri, {
+  return finishClientCallback({
     code: oneTimeCode,
     state: authReq.client_state,
-  }))
+  }, { ok: true })
 }
 
 async function handleToken(request, env, nowMs) {

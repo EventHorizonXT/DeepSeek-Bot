@@ -44,9 +44,9 @@ export function htmlResponse(html, { status = 200, redirectOrigin = null, extraH
   return new Response(html, { status, headers })
 }
 
-function pageShell(title, bodyHtml) {
+function pageShell(title, bodyHtml, { lang = 'en' } = {}) {
   return `<!doctype html>
-<html lang="en">
+<html lang="${lang === 'zh' ? 'zh-CN' : 'en'}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -194,6 +194,45 @@ function pageShell(title, bodyHtml) {
       font-size: 12px;
       color: var(--danger);
     }
+    .status-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      margin: 0 0 14px;
+    }
+    .status-dot-ok { background: #00c972; }
+    .status-dot-err { background: var(--danger); }
+    .handoff-divider {
+      border: 0;
+      border-top: 1px solid var(--border);
+      margin: 20px 0 16px;
+    }
+    .callback-label {
+      margin: 0 0 6px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .callback-hint {
+      margin: 0 0 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .callback-box {
+      width: 100%;
+      resize: none;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--secondary-bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      word-break: break-all;
+      user-select: all;
+      -webkit-user-select: all;
+    }
   </style>
 </head>
 <body>
@@ -269,11 +308,74 @@ export function renderConsentPage({ client, redirectHost, scopes, user, txId, cs
   return pageShell(`Authorize ${client.name}`, body)
 }
 
-export function renderErrorPage({ title = 'Authorization error', message, code }) {
+export function renderErrorPage({ title = 'Authorization error', message, code, lang = 'en' }) {
   const body = `
     <h1>${escapeHtml(title)}</h1>
     <p class="sub">${escapeHtml(message)}</p>
     ${code ? `<span class="err-code">${escapeHtml(code)}</span>` : ''}
   `
-  return pageShell(title, body)
+  return pageShell(title, body, { lang })
+}
+
+function isSafeHandoffUrl(raw) {
+  if (typeof raw !== 'string' || raw.trim() === '') return false
+  try {
+    const parsed = new URL(raw)
+    const proto = parsed.protocol.toLowerCase()
+    return proto !== 'javascript:' && proto !== 'data:' && proto !== 'vbscript:'
+  } catch {
+    return false
+  }
+}
+
+export function renderMobileHandoffPage({ ok, targetUrl, providerLabel = '', errorCode = '', lang = 'en' }) {
+  const zh = lang === 'zh'
+  const safeTarget = isSafeHandoffUrl(targetUrl) ? escapeHtml(targetUrl) : ''
+  if (ok && safeTarget) {
+    const title = zh ? '登录已完成' : 'Sign-in complete'
+    const sub = zh
+      ? `${providerLabel ? `已通过 <strong>${escapeHtml(providerLabel)}</strong> 验证，` : ''}点下方按钮返回 DS Bot。`
+      : `${providerLabel ? `Signed in with <strong>${escapeHtml(providerLabel)}</strong>. ` : ''}Tap below to return to DS Bot.`
+    const openLabel = zh ? '打开 DS Bot' : 'Open DS Bot'
+    const fallbackTitle = zh ? '无法自动跳转？（如鸿蒙 / 卓易通）' : "Didn't open DS Bot?"
+    const fallbackHint = zh
+      ? '复制下方链接，切回 DS Bot 粘贴完成登录。'
+      : 'Copy the callback link below, switch back to DS Bot, and paste it to finish signing in.'
+    const copyAria = zh ? 'DS Bot 登录回调链接' : 'DS Bot sign-in callback link'
+    const footer = zh
+      ? '此链接一次性有效，2 分钟后过期，仅限发起本次登录的设备使用。'
+      : 'This one-time link expires in 2 minutes and only works on the device that started sign-in.'
+    const body = `
+      <div class="status-dot status-dot-ok" aria-hidden="true"></div>
+      <h1>${escapeHtml(title)}</h1>
+      <p class="sub">${sub}</p>
+      <a class="btn btn-primary" href="${safeTarget}">${escapeHtml(openLabel)}</a>
+      <hr class="handoff-divider">
+      <p class="callback-label">${escapeHtml(fallbackTitle)}</p>
+      <p class="callback-hint">${escapeHtml(fallbackHint)}</p>
+      <textarea class="callback-box" readonly rows="3" aria-label="${escapeHtml(copyAria)}">${safeTarget}</textarea>
+      <p class="footer-note">${escapeHtml(footer)}</p>
+    `
+    return pageShell(title, body, { lang })
+  }
+
+  const title = errorCode === 'access_denied'
+    ? (zh ? '已取消登录' : 'Sign-in cancelled')
+    : errorCode === 'expired_state'
+      ? (zh ? '登录已过期' : 'Sign-in expired')
+      : (zh ? '登录失败' : 'Sign-in failed')
+  const message = errorCode === 'access_denied'
+    ? (zh ? '你取消了本次授权，请返回 DS Bot 重试。' : 'You cancelled authorization. Return to DS Bot to try again.')
+    : errorCode === 'expired_state'
+      ? (zh ? '本次登录已过期，请返回 DS Bot 重新发起登录。' : 'This sign-in session expired. Return to DS Bot and try again.')
+      : (zh ? '未能完成登录，请返回 DS Bot 重试。' : 'Could not complete sign-in. Return to DS Bot and try again.')
+  const returnLabel = zh ? '返回 DS Bot' : 'Return to DS Bot'
+  const body = `
+    <div class="status-dot status-dot-err" aria-hidden="true"></div>
+    <h1>${escapeHtml(title)}</h1>
+    <p class="sub">${escapeHtml(message)}</p>
+    ${safeTarget ? `<a class="btn btn-secondary" href="${safeTarget}">${escapeHtml(returnLabel)}</a>` : ''}
+    ${errorCode ? `<span class="err-code">${escapeHtml(errorCode)}</span>` : ''}
+  `
+  return pageShell(title, body, { lang })
 }

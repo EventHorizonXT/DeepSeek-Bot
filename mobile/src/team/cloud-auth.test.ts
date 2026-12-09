@@ -82,6 +82,11 @@ test('takeWebAuthCallbackParams strips code/state from URL and parseMobileAuthCa
     parseMobileAuthCallbackUrl('dsbot://auth/callback?code=c1&state=s1'),
     { code: 'c1', error: undefined, state: 's1' },
   )
+  assert.deepEqual(
+    parseMobileAuthCallbackUrl('  DSBOT://AUTH/callback/?code=c2&state=s2\n'),
+    { code: 'c2', error: undefined, state: 's2' },
+  )
+  assert.equal(parseMobileAuthCallbackUrl('dsbot://user@auth/callback?code=c1&state=s1'), null)
   assert.equal(parseMobileAuthCallbackUrl('https://evil.example/callback?code=c1&state=s1'), null)
   assert.equal(isAccountAuthError({ code: 'ACCOUNT_AUTH_REQUIRED' }), true)
   assert.equal(isAccountAuthError({ code: 'HOST_OFFLINE' }), false)
@@ -408,4 +413,153 @@ test('resolveRelayTokenIssuer caches HTTP 404 responses until invalidated', asyn
   client.invalidateRelayAuthInfo('wss://relay.dsbot.app/v1/link')
   assert.equal(await client.resolveRelayTokenIssuer('wss://relay.dsbot.app/v1/link', { fetchFn: fetch404 }), ISSUER)
   assert.equal(hits, 2)
+})
+
+test('HarmonyOS mobile browser handoff HTML + manual callback paste completes sign-in and tolerates duplicate callbacks', async () => {
+  const db = createMemoryD1()
+  const jwk = await generateSigningJwk()
+  const env = {
+    DB: db,
+    AUTH_ISSUER: ISSUER,
+    AUTH_AUDIENCE: 'dsbot-cloud',
+    AUTH_JWT_PRIVATE_JWK: JSON.stringify(jwk),
+    ALLOWED_WEB_ORIGINS: 'https://relay.dsbot.app',
+    GITHUB_CLIENT_ID: 'gh-cid',
+    GITHUB_CLIENT_SECRET: 'gh-sec',
+  }
+  const upstreamFetch: typeof fetch = async (url) => {
+    const key = String(url)
+    if (key === 'https://github.com/login/oauth/access_token') {
+      return new Response(JSON.stringify({ access_token: 'gh-tok' }), { status: 200 })
+    }
+    if (key === 'https://api.github.com/user') {
+      return new Response(JSON.stringify({ id: 88, login: 'harmony', name: 'Harmony User' }), { status: 200 })
+    }
+    if (key === 'https://api.github.com/user/emails') {
+      return new Response(JSON.stringify([{ email: 'harmony@example.com', primary: true, verified: true }]), { status: 200 })
+    }
+    return new Response(null, { status: 404 })
+  }
+  const workerFetch: typeof fetch = async (input, init) => {
+    const req = input instanceof Request ? input : new Request(String(input), init)
+    return handleCloudAuth(req, env, { fetchFn: upstreamFetch })
+  }
+
+  const store = memoryStore()
+  const client = createCloudAuthClient({ store, fetchFn: workerFetch })
+
+  try {
+    const startUrl = await client.beginCloudSignIn({
+      provider: 'github',
+      issuer: ISSUER,
+      isWeb: false,
+      pendingOffer: 'dsbot://pair?server=wss%3A%2F%2Frelay.dsbot.app%2Fv1%2Flink',
+    })
+    const pending = await client.loadPendingCloudSignIn(false)
+    assert.ok(pending)
+    assert.equal(pending.provider, 'github')
+    assert.equal(pending.authUrl, startUrl)
+    assert.equal('codeVerifier' in pending, false)
+
+    const startRes = await workerFetch(startUrl)
+    assert.equal(startRes.status, 302)
+    const ghState = new URL(startRes.headers.get('location')!).searchParams.get('state')!
+
+    // Simulate Huawei / HarmonyOS browser callback with Accept: text/html
+    const cbRes = await workerFetch(new Request(
+      `${ISSUER}/oauth/github/callback?code=ghcode&state=${encodeURIComponent(ghState)}`,
+      { headers: { accept: 'text/html', 'accept-language': 'zh-CN' } },
+    ))
+    assert.equal(cbRes.status, 200)
+    const html = await cbRes.text()
+    const match = html.match(/<textarea[^>]*>(dsbot:\/\/auth\/callback\?[^<]+)<\/textarea>/)
+    assert.ok(match, 'handoff page must expose copyable callback URL')
+    const copiedCallback = match[1].replace(/&amp;/g, '&')
+
+    // Invalid pasted link must fail without clearing the pending flow
+    const badPaste = await client.completeCloudSignInFromUrl('https://not-a-callback.example/')
+    assert.equal(badPaste.ok, false)
+    assert.ok(await client.loadPendingCloudSignIn(false))
+
+    // Concurrent duplicate callback delivery (e.g. cold launch + Linking event) shares one exchange
+    const [r1, r2] = await Promise.all([
+      client.completeCloudSignInFromUrl(`  ${copiedCallback}  `),
+      client.completeCloudSignInFromUrl(copiedCallback),
+    ])
+    assert.equal(r1.ok, true)
+    assert.equal(r2.ok, true)
+    if (!r1.ok) return
+    assert.equal(r1.session.user?.displayName, 'Harmony User')
+    assert.equal(r1.pendingOffer, 'dsbot://pair?server=wss%3A%2F%2Frelay.dsbot.app%2Fv1%2Flink')
+    assert.equal(await client.loadPendingCloudSignIn(false), null)
+    assert.equal(client.getLastCloudAuthError(), null)
+
+    // Subsequent duplicate tap of the same callback link returns ok without error or re-opening Pair
+    const r3 = await client.completeCloudSignInFromUrl(copiedCallback)
+    assert.equal(r3.ok, true)
+    if (r3.ok) assert.equal(r3.pendingOffer, null)
+  } finally {
+    db.close()
+  }
+})
+
+test('transient network error during callback exchange preserves pending state and exposes error for retry', async () => {
+  let attempt = 0
+  const fetchFn: typeof fetch = async () => {
+    attempt += 1
+    if (attempt === 1) throw new Error('network down')
+    return new Response(JSON.stringify({
+      access_token: 'acc-1',
+      refresh_token: 'ref-1',
+      expires_in: 900,
+      user: { id: 'usr_1', displayName: 'Retry User' },
+    }), { status: 200 })
+  }
+  const client = createCloudAuthClient({ store: memoryStore(), fetchFn })
+  const startUrl = await client.beginCloudSignIn({ provider: 'github', issuer: ISSUER, isWeb: false })
+  const state = new URL(startUrl).searchParams.get('client_state')!
+
+  const first = await client.completeCloudSignIn({ code: 'one-time', state }, { isWeb: false })
+  assert.equal(first.ok, false)
+  assert.equal(client.getLastCloudAuthError(), 'Could not reach the sign-in server. Check your network and try again.')
+  assert.ok(await client.loadPendingCloudSignIn(false), 'pending flow must survive transient network error')
+
+  const second = await client.completeCloudSignIn({ code: 'one-time', state }, { isWeb: false })
+  assert.equal(second.ok, true)
+  assert.equal(client.getLastCloudAuthError(), null)
+  assert.equal(await client.loadPendingCloudSignIn(false), null)
+})
+
+test('cancelling sign-in while token exchange is in flight discards session and revokes issued refresh token', async () => {
+  const revoked: string[] = []
+  let resolveToken!: (res: Response) => void
+  const fetchFn: typeof fetch = async (input, init) => {
+    const path = new URL(String(input)).pathname
+    if (path === '/v1/logout') {
+      const body = JSON.parse(String(init?.body))
+      if (typeof body?.refresh_token === 'string') revoked.push(body.refresh_token)
+      return new Response('{}', { status: 200 })
+    }
+    return await new Promise<Response>(resolve => { resolveToken = resolve })
+  }
+  const client = createCloudAuthClient({ store: memoryStore(), fetchFn })
+  const startUrl = await client.beginCloudSignIn({ provider: 'github', issuer: ISSUER, isWeb: false })
+  const state = new URL(startUrl).searchParams.get('client_state')!
+
+  const completing = client.completeCloudSignIn({ code: 'c-cancel', state }, { isWeb: false })
+  for (let i = 0; i < 100 && !resolveToken; i++) await new Promise(r => setTimeout(r, 5))
+  assert.ok(resolveToken)
+
+  await client.cancelCloudSignIn(false)
+  resolveToken(new Response(JSON.stringify({
+    access_token: 'stale-acc',
+    refresh_token: 'stale-ref',
+    expires_in: 900,
+  }), { status: 200 }))
+
+  const res = await completing
+  assert.equal(res.ok, false)
+  assert.equal(await client.loadCloudSession(), null)
+  for (let i = 0; i < 50 && revoked.length === 0; i++) await new Promise(r => setTimeout(r, 5))
+  assert.deepEqual(revoked, ['stale-ref'])
 })
