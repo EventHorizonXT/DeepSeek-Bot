@@ -3,7 +3,7 @@ import { BotAvatar, BotMark, colorOf } from './mark.js'
 import { inkText } from './inks.js'
 import { CheckIcon, ChevronDownIcon } from './icons.js'
 import { SPRING_SHAPE, SPRING_TAP, spring } from './motion.js'
-import { DynamicIsland } from './ui/island.js'
+import { DynamicIsland, useIslandExit } from './ui/island.js'
 import { t } from './i18n.js'
 import { canSetGoal, goalEventText, goalView, hasGoalAdmin, isGoalRunning, isTaskReported } from './goal-model.js'
 export { canSetGoal, goalEventText, goalView, hasGoalAdmin }
@@ -178,11 +178,12 @@ function GoalCompose({ room, roster, actions }) {
 // Goal pod rendered inside DynamicIsland: either the compose form or the status bar + panel.
 export function GoalIslandPod({ room, goal, view, open, composing, roomWork, roster, actions }) {
   const working = new Set((roomWork ?? []).map(entry => entry.botId))
+  const panelSlot = useIslandExit(!composing && view !== null && open, view !== null ? h(GoalPanel, { goal, view, room, roster, actions, working }) : null)
   if (composing) return h(GoalCompose, { room, roster, actions })
   if (view === null) return null
   return h(Fragment, null,
     h(GoalBar, { view, open, room, actions }),
-    open ? h(GoalPanel, { goal, view, room, roster, actions, working }) : null)
+    panelSlot)
 }
 
 // Backward-compatible wrapper delegating to the single canonical `DynamicIsland` carrier.
@@ -230,13 +231,13 @@ export const GOAL_CSS = `
 /* One Liquid Glass surface: luminous frosted crystal glass with high text
    legibility over scrolling chat content, crisp specular top bevel, and soft
    atmospheric depth. Reshapes smoothly on SPRING_SHAPE. */
-.bt-island{position:relative;z-index:6;align-self:flex-start;display:flex;flex-direction:column;overflow:hidden;pointer-events:auto;width:min(380px,calc(100% - 120px));background:linear-gradient(168deg,color-mix(in srgb,var(--bt-card) 93%,transparent) 0%,color-mix(in srgb,var(--bt-main) 86%,transparent) 54%,color-mix(in srgb,var(--bt-card) 90%,transparent) 100%);-webkit-backdrop-filter:blur(40px) saturate(185%) brightness(1.02);backdrop-filter:blur(40px) saturate(185%) brightness(1.02);border:1px solid var(--bt-island-rim);border-radius:20px;box-shadow:var(--bt-island-shadow);color:var(--bt-ink);font-family:inherit;font-size:14px;line-height:20px;box-sizing:border-box;transition:${spring(SPRING_SHAPE, 'border-radius')}}
+.bt-island{position:relative;z-index:6;align-self:flex-start;display:flex;flex-direction:column;overflow:hidden;pointer-events:auto;width:min(380px,calc(100% - 120px));background:linear-gradient(168deg,color-mix(in srgb,var(--bt-card) 93%,transparent) 0%,color-mix(in srgb,var(--bt-main) 86%,transparent) 54%,color-mix(in srgb,var(--bt-card) 90%,transparent) 100%);-webkit-backdrop-filter:blur(40px) saturate(185%) brightness(1.02);backdrop-filter:blur(40px) saturate(185%) brightness(1.02);border:1px solid var(--bt-island-rim);border-radius:20px;box-shadow:var(--bt-island-shadow-rest,var(--bt-glass-shadow));color:var(--bt-ink);font-family:inherit;font-size:14px;line-height:20px;box-sizing:border-box;transition:${spring(SPRING_SHAPE, 'border-radius')},box-shadow .22s ease}
 .bt-island::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:var(--bt-island-sheen);z-index:0}
 .bt-island>*{position:relative;z-index:1}
 body[data-ds-dark-theme] .bt-island{background:linear-gradient(168deg,color-mix(in srgb,var(--bt-card) 86%,transparent) 0%,color-mix(in srgb,var(--bt-main) 80%,transparent) 54%,color-mix(in srgb,var(--bt-card) 84%,transparent) 100%);-webkit-backdrop-filter:blur(40px) saturate(185%) brightness(1.05);backdrop-filter:blur(40px) saturate(185%) brightness(1.05)}
 body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island{background:var(--bt-card);-webkit-backdrop-filter:none;backdrop-filter:none;border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-glass-shadow)}
 body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{display:none}
-.bt-island[data-open]{width:min(560px,calc(100% - 48px));border-radius:22px}
+.bt-island[data-open]{width:min(560px,calc(100% - 48px));border-radius:22px;box-shadow:var(--bt-island-shadow)}
 .bt-island[data-open][data-tasks-open]{width:min(450px,calc(100% - 48px))}
 .bt-island[data-compact]{width:auto;max-width:min(380px,calc(100% - 120px));border-radius:20px}
 .bt-island-top{flex:none;display:flex;align-items:center;min-width:0;height:40px;white-space:nowrap}
@@ -281,7 +282,7 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 .bt-apv-bar[aria-expanded=true] .bt-goal-chev svg{transform:rotate(180deg)}
 .bt-apv-panel{display:flex;flex-direction:column;gap:8px;padding:8px 10px 10px;max-height:min(62vh,520px);overflow-y:auto;overflow-x:hidden;border-radius:0 0 18px 18px;animation:bt-veil-in .22s ease-out backwards}
 .bt-island-sep{flex:none;height:.5px;margin:0 12px;background:var(--bt-line)}
-.bt-island:not([data-open]) .bt-goal-pod>*:last-child{border-radius:0 0 20px 20px}
+.bt-island:not([data-open]):not([data-morph]) .bt-goal-pod>*:last-child{border-radius:0 0 20px 20px}
 .bt-island[data-open] .bt-goal-pod>*:last-child{border-radius:0 0 18px 18px}
 .bt-goal-dot{flex:none;width:8px;height:8px;border-radius:50%;corner-shape:round;background:var(--bt-green)}
 .bt-island[data-goal=drafting] .bt-goal-dot{background:var(--bt-accent)}
