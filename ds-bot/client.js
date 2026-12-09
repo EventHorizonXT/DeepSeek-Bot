@@ -50,6 +50,7 @@ var init_zh = __esm({
   "src/client/locales/zh.js"() {
     ZH = {
       "Install Grok CLI": "安装 Grok CLI",
+      "Custom CLI path": "自定义 CLI 路径",
       "Grok CLI path": "Grok CLI 路径",
       "Search public X posts, profiles, and threads via Grok CLI": "通过 Grok CLI 搜索 X 公开推文、主页与话题串",
       "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "未安装 Grok CLI，请从 grok.com/product/build 安装后再试。",
@@ -4012,6 +4013,7 @@ var init_ja = __esm({
   "src/client/locales/ja.js"() {
     JA = {
       "Install Grok CLI": "Grok CLI をインストール",
+      "Custom CLI path": "CLI パスを指定",
       "Grok CLI path": "Grok CLI のパス",
       "Search public X posts, profiles, and threads via Grok CLI": "Grok CLI で X の公開ポスト・プロフィール・スレッドを検索",
       "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI がインストールされていません。grok.com/product/build からインストールして再試行してください。",
@@ -8411,6 +8413,7 @@ var init_ko = __esm({
   "src/client/locales/ko.js"() {
     KO = {
       "Install Grok CLI": "Grok CLI 설치",
+      "Custom CLI path": "CLI 경로 직접 지정",
       "Grok CLI path": "Grok CLI 경로",
       "Search public X posts, profiles, and threads via Grok CLI": "Grok CLI로 X 공개 게시물, 프로필 및 스레드 검색",
       "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI가 설치되어 있지 않습니다. grok.com/product/build에서 설치한 뒤 다시 시도하세요.",
@@ -12855,6 +12858,7 @@ var init_es = __esm({
   "src/client/locales/es.js"() {
     ES = {
       "Install Grok CLI": "Instalar Grok CLI",
+      "Custom CLI path": "Ruta de CLI personalizada",
       "Grok CLI path": "Ruta de Grok CLI",
       "Search public X posts, profiles, and threads via Grok CLI": "Busca publicaciones, perfiles e hilos públicos de X con Grok CLI",
       "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI no está instalado. Instálalo desde grok.com/product/build e inténtalo de nuevo.",
@@ -17299,6 +17303,7 @@ var init_fr = __esm({
   "src/client/locales/fr.js"() {
     FR = {
       "Install Grok CLI": "Installer Grok CLI",
+      "Custom CLI path": "Chemin CLI personnalisé",
       "Grok CLI path": "Chemin de Grok CLI",
       "Search public X posts, profiles, and threads via Grok CLI": "Rechercher des publications, profils et fils publics X via Grok CLI",
       "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI n’est pas installé. Installez-le depuis grok.com/product/build puis réessayez.",
@@ -21698,6 +21703,7 @@ var init_de = __esm({
   "src/client/locales/de.js"() {
     DE = {
       "Install Grok CLI": "Grok CLI installieren",
+      "Custom CLI path": "Benutzerdefinierter CLI-Pfad",
       "Grok CLI path": "Grok-CLI-Pfad",
       "Search public X posts, profiles, and threads via Grok CLI": "Öffentliche X-Beiträge, Profile und Threads über Grok CLI durchsuchen",
       "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI ist nicht installiert. Installiere es von grok.com/product/build und versuche es erneut.",
@@ -56798,25 +56804,30 @@ var openSignIn = (win, id, view) => {
 };
 function CliPanel({ connector, actions, run: run2, readOnly, busy = false }) {
   const cli = connector.cli ?? {};
-  const [model, setModel] = (0, import_react47.useState)(cli.model ?? "");
   const [command, setCommand] = (0, import_react47.useState)(cli.command ?? "");
+  const [showPath, setShowPath] = (0, import_react47.useState)(Boolean(cli.command));
   (0, import_react47.useEffect)(() => {
-    setModel(cli.model ?? "");
     setCommand(cli.command ?? "");
-  }, [cli.model, cli.command]);
-  const dirty = model.trim() !== (cli.model ?? "") || command.trim() !== (cli.command ?? "");
+    if (cli.command) setShowPath(true);
+  }, [cli.command]);
+  const dirty = command.trim() !== (cli.command ?? "");
   const installUrl = cli.installUrl ?? connector.auth?.installUrl;
   const loginCmd = "grok login";
   const copies = (0, import_react47.useSyncExternalStore)(watchCopies, () => codeCopies.get(loginCmd) ?? 0);
+  const needsInstall = cli.installed === false && Boolean(installUrl);
+  const needsLogin = cli.installed === true && cli.signedIn === false;
+  const canConfigurePath = !readOnly && (needsInstall || connector.state !== "off" || Boolean(cli.command));
+  if (!needsInstall && !needsLogin && !showPath && !canConfigurePath) return null;
   return (0, import_react47.createElement)(
     "div",
     { className: "bt-connector-form" },
-    cli.installed === false && installUrl ? (0, import_react47.createElement)(
+    needsInstall || canConfigurePath && !showPath ? (0, import_react47.createElement)(
       "div",
       { className: "bt-connector-form-row" },
-      (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(installUrl) }, t("Install Grok CLI"))
+      needsInstall ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(installUrl) }, t("Install Grok CLI")) : null,
+      canConfigurePath && !showPath ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => setShowPath(true) }, t("Custom CLI path")) : null
     ) : null,
-    cli.installed === true && cli.signedIn === false ? (0, import_react47.createElement)(
+    needsLogin ? (0, import_react47.createElement)(
       "div",
       { className: "bt-connector-setup-uri" },
       (0, import_react47.createElement)("code", { className: "bt-connector-uri" }, loginCmd),
@@ -56827,19 +56838,9 @@ function CliPanel({ connector, actions, run: run2, readOnly, busy = false }) {
         (0, import_react47.createElement)("span", { key: copies, className: "bt-connector-copied-text" }, (0, import_react47.createElement)(CheckIcon), t("Copied to clipboard"))
       ) : null
     ) : null,
-    (0, import_react47.createElement)(
+    showPath ? (0, import_react47.createElement)(
       "div",
       { className: "bt-connector-form-row" },
-      (0, import_react47.createElement)("input", {
-        className: "bt-input",
-        "aria-label": t("Model"),
-        placeholder: t("Default model"),
-        value: model,
-        spellCheck: false,
-        autoComplete: "off",
-        disabled: readOnly,
-        onChange: (e) => setModel(e.target.value)
-      }),
       (0, import_react47.createElement)("input", {
         className: "bt-input",
         "aria-label": t("Grok CLI path"),
@@ -56849,17 +56850,20 @@ function CliPanel({ connector, actions, run: run2, readOnly, busy = false }) {
         autoComplete: "off",
         disabled: readOnly,
         onChange: (e) => setCommand(e.target.value)
-      })
-    ),
-    dirty && !readOnly ? (0, import_react47.createElement)(
-      "div",
-      { className: "bt-secret-row-actions" },
-      (0, import_react47.createElement)("button", {
+      }),
+      dirty && !readOnly ? (0, import_react47.createElement)("button", {
         type: "button",
         className: "bt-soft bt-soft-sm",
         disabled: busy || readOnly,
-        onClick: () => void run2(actions.connectorSet(connector.id, { model: model.trim(), command: command.trim() }))
-      }, t("Save"))
+        onClick: () => void run2(actions.connectorSet(connector.id, { command: command.trim() }), () => {
+          if (!command.trim()) setShowPath(false);
+        })
+      }, t("Save")) : null,
+      !cli.command && !dirty ? (0, import_react47.createElement)("button", {
+        type: "button",
+        className: "bt-soft bt-soft-sm",
+        onClick: () => setShowPath(false)
+      }, t("Cancel")) : null
     ) : null
   );
 }
@@ -68885,11 +68889,12 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   const ready = app.state === "ready";
   const off = app.state === "off";
   const status = error ? hostText(error) : tileStatus(app);
-  const label = busy ? t("Connecting…") : ready ? t("Connected") : off ? t("Connect") : app.state === "error" ? t("Try again") : app.state === "needs-sign-in" ? app.auth?.kind === "cli" ? t("Try again") : t("Sign in again") : t("Open");
+  const canRetry = app.state === "error" || app.state === "needs-sign-in" && app.auth?.kind === "cli";
+  const label = busy ? t("Connecting…") : ready ? t("Connected") : off ? t("Connect") : canRetry ? t("Try again") : app.state === "needs-sign-in" ? t("Sign in again") : t("Open");
   const press = () => {
-    if (readOnly && (off || app.state === "error")) return void 0;
+    if (readOnly && (off || canRetry)) return void 0;
     if (off) return connect();
-    if (app.state === "error") return void run2(actions.connectorRetry(app.id));
+    if (canRetry) return void run2(actions.connectorRetry(app.id), void 0, (failure) => onOpen(failure?.message ?? String(failure)));
     return onOpen();
   };
   const signIn = showsSignIn ? app.pending?.kind : void 0;
@@ -68911,7 +68916,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     ),
     signIn ? null : (0, import_react69.createElement)(
       "button",
-      { type: "button", className: ready ? "bt-app-btn bt-app-btn-done" : "bt-app-btn", disabled: busy || readOnly && (off || app.state === "error"), onClick: press },
+      { type: "button", className: ready ? "bt-app-btn bt-app-btn-done" : "bt-app-btn", disabled: busy || readOnly && (off || canRetry), onClick: press },
       ready ? (0, import_react69.createElement)(CheckIcon) : null,
       label
     ),

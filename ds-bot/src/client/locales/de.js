@@ -2,6 +2,7 @@
 
 export const DE = {
   'Install Grok CLI': 'Grok CLI installieren',
+  'Custom CLI path': 'Benutzerdefinierter CLI-Pfad',
   'Grok CLI path': 'Grok-CLI-Pfad',
   'Search public X posts, profiles, and threads via Grok CLI': 'Öffentliche X-Beiträge, Profile und Threads über Grok CLI durchsuchen',
   'Grok CLI is not installed. Install it from grok.com/product/build and try again.': 'Grok CLI ist nicht installiert. Installiere es von grok.com/product/build und versuche es erneut.',

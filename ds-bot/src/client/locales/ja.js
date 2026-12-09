@@ -2,6 +2,7 @@
 
 export const JA = {
   'Install Grok CLI': 'Grok CLI をインストール',
+  'Custom CLI path': 'CLI パスを指定',
   'Grok CLI path': 'Grok CLI のパス',
   'Search public X posts, profiles, and threads via Grok CLI': 'Grok CLI で X の公開ポスト・プロフィール・スレッドを検索',
   'Grok CLI is not installed. Install it from grok.com/product/build and try again.': 'Grok CLI がインストールされていません。grok.com/product/build からインストールして再試行してください。',

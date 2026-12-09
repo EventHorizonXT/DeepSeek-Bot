@@ -71,11 +71,12 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   const ready = app.state === 'ready'
   const off = app.state === 'off'
   const status = error ? hostText(error) : tileStatus(app)
-  const label = busy ? t('Connecting…') : ready ? t('Connected') : off ? t('Connect') : app.state === 'error' ? t('Try again') : app.state === 'needs-sign-in' ? (app.auth?.kind === 'cli' ? t('Try again') : t('Sign in again')) : t('Open')
+  const canRetry = app.state === 'error' || (app.state === 'needs-sign-in' && app.auth?.kind === 'cli')
+  const label = busy ? t('Connecting…') : ready ? t('Connected') : off ? t('Connect') : canRetry ? t('Try again') : app.state === 'needs-sign-in' ? t('Sign in again') : t('Open')
   const press = () => {
-    if (readOnly && (off || app.state === 'error')) return undefined
+    if (readOnly && (off || canRetry)) return undefined
     if (off) return connect()
-    if (app.state === 'error') return void run(actions.connectorRetry(app.id))
+    if (canRetry) return void run(actions.connectorRetry(app.id), undefined, (failure) => onOpen(failure?.message ?? String(failure)))
     return onOpen()
   }
   const signIn = showsSignIn ? app.pending?.kind : undefined
@@ -87,7 +88,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
       h('span', { className: 'bt-app-text' },
         h('span', { className: 'bt-app-name' }, app.name, app.custom ? h('span', { className: 'bt-tag' }, t('Added')) : null),
         status ? h('span', { className: 'bt-app-status' }, status) : null)),
-    signIn ? null : h('button', { type: 'button', className: ready ? 'bt-app-btn bt-app-btn-done' : 'bt-app-btn', disabled: busy || (readOnly && (off || app.state === 'error')), onClick: press },
+    signIn ? null : h('button', { type: 'button', className: ready ? 'bt-app-btn bt-app-btn-done' : 'bt-app-btn', disabled: busy || (readOnly && (off || canRetry)), onClick: press },
       ready ? h(CheckIcon) : null, label),
     signIn ? h(SignInPanel, { connector: app, actions, run }) : null)
 }

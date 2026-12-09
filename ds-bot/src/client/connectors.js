@@ -160,35 +160,30 @@ export const openSignIn = (win, id, view) => {
 
 function CliPanel({ connector, actions, run, readOnly, busy = false }) {
   const cli = connector.cli ?? {}
-  const [model, setModel] = useState(cli.model ?? '')
   const [command, setCommand] = useState(cli.command ?? '')
+  const [showPath, setShowPath] = useState(Boolean(cli.command))
   useEffect(() => {
-    setModel(cli.model ?? '')
     setCommand(cli.command ?? '')
-  }, [cli.model, cli.command])
-  const dirty = model.trim() !== (cli.model ?? '') || command.trim() !== (cli.command ?? '')
+    if (cli.command) setShowPath(true)
+  }, [cli.command])
+  const dirty = command.trim() !== (cli.command ?? '')
   const installUrl = cli.installUrl ?? connector.auth?.installUrl
   const loginCmd = 'grok login'
   const copies = useSyncExternalStore(watchCopies, () => codeCopies.get(loginCmd) ?? 0)
+  const needsInstall = cli.installed === false && Boolean(installUrl)
+  const needsLogin = cli.installed === true && cli.signedIn === false
+  const canConfigurePath = !readOnly && (needsInstall || connector.state !== 'off' || Boolean(cli.command))
+  if (!needsInstall && !needsLogin && !showPath && !canConfigurePath) return null
   return h('div', { className: 'bt-connector-form' },
-    cli.installed === false && installUrl ? h('div', { className: 'bt-connector-form-row' },
-      h('button', { type: 'button', className: 'bt-connector-link', onClick: () => openPage(installUrl) }, t('Install Grok CLI'))) : null,
-    cli.installed === true && cli.signedIn === false ? h('div', { className: 'bt-connector-setup-uri' },
+    needsInstall || (canConfigurePath && !showPath) ? h('div', { className: 'bt-connector-form-row' },
+      needsInstall ? h('button', { type: 'button', className: 'bt-connector-link', onClick: () => openPage(installUrl) }, t('Install Grok CLI')) : null,
+      canConfigurePath && !showPath ? h('button', { type: 'button', className: 'bt-connector-link', onClick: () => setShowPath(true) }, t('Custom CLI path')) : null) : null,
+    needsLogin ? h('div', { className: 'bt-connector-setup-uri' },
       h('code', { className: 'bt-connector-uri' }, loginCmd),
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => void copyCode(loginCmd) }, t('Copy')),
       copies > 0 ? h('span', { className: 'bt-connector-copied', role: 'status' },
         h('span', { key: copies, className: 'bt-connector-copied-text' }, h(CheckIcon), t('Copied to clipboard'))) : null) : null,
-    h('div', { className: 'bt-connector-form-row' },
-      h('input', {
-        className: 'bt-input',
-        'aria-label': t('Model'),
-        placeholder: t('Default model'),
-        value: model,
-        spellCheck: false,
-        autoComplete: 'off',
-        disabled: readOnly,
-        onChange: e => setModel(e.target.value),
-      }),
+    showPath ? h('div', { className: 'bt-connector-form-row' },
       h('input', {
         className: 'bt-input',
         'aria-label': t('Grok CLI path'),
@@ -198,14 +193,18 @@ function CliPanel({ connector, actions, run, readOnly, busy = false }) {
         autoComplete: 'off',
         disabled: readOnly,
         onChange: e => setCommand(e.target.value),
-      })),
-    dirty && !readOnly ? h('div', { className: 'bt-secret-row-actions' },
-      h('button', {
+      }),
+      dirty && !readOnly ? h('button', {
         type: 'button',
         className: 'bt-soft bt-soft-sm',
         disabled: busy || readOnly,
-        onClick: () => void run(actions.connectorSet(connector.id, { model: model.trim(), command: command.trim() })),
-      }, t('Save'))) : null)
+        onClick: () => void run(actions.connectorSet(connector.id, { command: command.trim() }), () => { if (!command.trim()) setShowPath(false) }),
+      }, t('Save')) : null,
+      !cli.command && !dirty ? h('button', {
+        type: 'button',
+        className: 'bt-soft bt-soft-sm',
+        onClick: () => setShowPath(false),
+      }, t('Cancel')) : null) : null)
 }
 
 export function ConnectorRow({ connector, actions, readOnly = false, initialError = null }) {

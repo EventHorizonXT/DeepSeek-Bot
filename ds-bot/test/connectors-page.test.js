@@ -731,7 +731,7 @@ test('BotConnectors keeps native X connector interactive on local CLI routes alo
   assert.deepEqual(structuredClone(calls), [{ id: 'x', patch: { offFor: ['b1'] } }])
 })
 
-test('X connector row shows Grok CLI install/sign-in guidance and saves model override', async () => {
+test('X connector row shows Grok CLI sign-in guidance, hides model input, and reveals custom CLI path on demand', async () => {
   const saved = []
   const actions = {
     connectorConnect: () => Promise.resolve(),
@@ -755,10 +755,13 @@ test('X connector row shows Grok CLI install/sign-in guidance and saves model ov
   active = () => expand(ConnectorRow({ connector, actions }))
   rerender()
   assert.ok(collect(n => n.type === 'code' && flatten(n).join('') === 'grok login').length === 1)
-  fill('Model', 'grok-4.7')
+  assert.equal(collect(n => n.type === 'input' && n.props?.['aria-label'] === 'Model').length, 0, 'X connector must not show a model input')
+  assert.equal(collect(n => n.type === 'input' && n.props?.['aria-label'] === 'Grok CLI path').length, 0, 'CLI path input stays hidden until toggled')
+  click('Custom CLI path')
+  fill('Grok CLI path', '/usr/local/bin/grok')
   click('Save')
   await flush()
-  assert.deepEqual(structuredClone(saved), [{ id: 'x', patch: { model: 'grok-4.7', command: '' } }])
+  assert.deepEqual(structuredClone(saved), [{ id: 'x', patch: { command: '/usr/local/bin/grok' } }])
 })
 
 test('X connector tile opens detail view with error and Install Grok CLI guidance when Connect fails', async () => {

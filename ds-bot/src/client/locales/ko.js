@@ -2,6 +2,7 @@
 
 export const KO = {
   'Install Grok CLI': 'Grok CLI 설치',
+  'Custom CLI path': 'CLI 경로 직접 지정',
   'Grok CLI path': 'Grok CLI 경로',
   'Search public X posts, profiles, and threads via Grok CLI': 'Grok CLI로 X 공개 게시물, 프로필 및 스레드 검색',
   'Grok CLI is not installed. Install it from grok.com/product/build and try again.': 'Grok CLI가 설치되어 있지 않습니다. grok.com/product/build에서 설치한 뒤 다시 시도하세요.',

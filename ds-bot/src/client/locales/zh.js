@@ -2,6 +2,7 @@
 
 export const ZH = {
   'Install Grok CLI': '安装 Grok CLI',
+  'Custom CLI path': '自定义 CLI 路径',
   'Grok CLI path': 'Grok CLI 路径',
   'Search public X posts, profiles, and threads via Grok CLI': '通过 Grok CLI 搜索 X 公开推文、主页与话题串',
   'Grok CLI is not installed. Install it from grok.com/product/build and try again.': '未安装 Grok CLI，请从 grok.com/product/build 安装后再试。',

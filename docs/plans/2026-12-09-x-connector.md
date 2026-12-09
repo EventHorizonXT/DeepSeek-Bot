@@ -8,7 +8,7 @@ Direct X API v2 search tiers are costly for individual users, and direct xAI OAu
 
 ## Isolation and execution contract
 
-Every X connector query invokes the discovered `grok` binary directly (`execFile`/`spawn`, no shell interpolation) inside a freshly created empty temp directory removed in `finally`, with `cleanEnv()` (no leaked DS Bot or API keys) and `--disallowed-tools` blocking all local filesystem, shell, web, and subagent tools plus `--disable-web-search`, `--max-turns 1`, and `--no-wait-for-background`. Older Grok CLI versions that reject `--no-wait-for-background` or `--json-schema` automatically fall back once to the portable flag set and parse JSON from `text`.
+Every X connector query invokes the discovered `grok` binary directly (`execFile`/`spawn`, no shell interpolation) inside a freshly created empty temp directory removed in `finally`, with an isolated `GROK_HOME` (pointing `GROK_AUTH_PATH` at the user's real `auth.json`), `cleanEnv()` (no leaked DS Bot or API keys), `--permission-mode dontAsk`, `--no-subagents`, `--deny` rules, and `--disallowed-tools` blocking all local filesystem, shell, web, MCP, and subagent tools plus `--disable-web-search`, `--max-turns 4`, and `--no-wait-for-background`. Older Grok CLI versions that reject newer flags automatically fall back once to the portable flag set and parse JSON from `text`.
 
 Concurrency is capped at 3 parallel `grok` runs per host, and all active child processes abort cleanly on disconnect or plugin disposal.
 

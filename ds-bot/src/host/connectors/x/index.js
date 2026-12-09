@@ -38,7 +38,7 @@ function formatPosts(data, meta) {
       const handleRaw = stringOrEmpty(post.handle)
       const handle = handleRaw ? `@${handleRaw.replace(/^@+/, '')}` : ''
       const authorRaw = stringOrEmpty(post.author)
-      const author = authorRaw && authorRaw !== handle ? `${authorRaw} (${handle})` : (handle || authorRaw || 'Unknown')
+      const author = authorRaw && handle && authorRaw !== handle ? `${authorRaw} (${handle})` : (handle || authorRaw || 'Unknown')
       const head = [author, stringOrEmpty(post.date)].filter(Boolean).join(' · ')
       const body = String(post.text ?? '').replace(/\s+/g, ' ').trim()
       const tail = [stringOrEmpty(post.metrics), stringOrEmpty(post.url)].filter(Boolean).join(' | ')
@@ -104,7 +104,7 @@ function formatThread(data, meta) {
       const pHandleRaw = stringOrEmpty(post.handle)
       const handle = pHandleRaw ? `@${pHandleRaw.replace(/^@+/, '')}` : ''
       const pAuthor = stringOrEmpty(post.author)
-      const who = pAuthor && pAuthor !== handle ? `${pAuthor} (${handle})` : (handle || pAuthor || `#${index + 1}`)
+      const who = pAuthor && handle && pAuthor !== handle ? `${pAuthor} (${handle})` : (handle || pAuthor || `#${index + 1}`)
       const head = [who, stringOrEmpty(post.date)].filter(Boolean).join(' · ')
       const body = String(post.text ?? '').replace(/\s+/g, ' ').trim()
       const postUrl = stringOrEmpty(post.url)
@@ -227,6 +227,7 @@ export function install(rt, host) {
       if (!disposed && !signal.aborted && myLifecycle === lifecycleEpoch && myProbe === probeEpoch) {
         lastProbe = { ...applyRevokedAuthGuard(next), command: myCommand, checkedAt: Date.now() }
         syncTools()
+        rt.notifyLive?.()
       }
       return lastProbe
     })().finally(() => {
@@ -301,6 +302,7 @@ export function install(rt, host) {
         if (probe.authMtimeMs !== undefined) revokedAuthMtime = probe.authMtimeMs
         lastProbe = { ...probe, signedIn: false, error: error.message, checkedAt: Date.now() }
         syncTools()
+        rt.notifyLive?.()
       }
       throw new Error(host.reason(error))
     } finally {
