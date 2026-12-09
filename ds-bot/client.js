@@ -90448,7 +90448,7 @@ function resolvePayload(item, bot, roster, hooks) {
         return hold2 && String(hold2.id ?? item.botId) === String(item.ref) ? hold2 : null;
       }
       const hold = hooks.browserHolds[item.botId];
-      return hold && (hold.callId === void 0 || String(hold.callId) === String(item.ref)) ? hold : null;
+      return hold && hold.callId !== void 0 && String(hold.callId) === String(item.ref) ? hold : null;
     }
     case "paused":
       return hooks.paused.find((entry) => entry.id === item.ref) ?? null;
@@ -90502,12 +90502,20 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     return pending;
   };
   const open = () => openItem(item, actions);
-  const compact2 = (label, onClick, disabled = false) => (0, import_react112.createElement)(
-    "div",
-    { className: "bt-ib-compact" },
-    (0, import_react112.createElement)("span", { className: "bt-ib-compact-text" }, summary),
-    (0, import_react112.createElement)("button", { type: "button", className: "bt-send bt-ib-btn", disabled: disabled || locked, onClick }, t(label))
-  );
+  const compact2 = (label, onClick, { disabled = false, primary = true, dotTone = null } = {}) => (0, import_react112.createElement)(ViewCard, {
+    wrap: false,
+    as: "div",
+    className: "bt-ib-compact-card",
+    ariaLabel: summary,
+    header: (0, import_react112.createElement)(
+      "div",
+      { className: "bt-ib-compact" },
+      dotTone ? (0, import_react112.createElement)("span", { className: "bt-card-dot bt-ib-compact-dot", "data-tone": dotTone, "aria-hidden": true }) : null,
+      (0, import_react112.createElement)("span", { className: "bt-ib-compact-text" }, summary),
+      (0, import_react112.createElement)("button", { type: "button", className: primary ? "bt-q-submit bt-ib-btn" : "bt-q-btn bt-ib-btn", disabled: disabled || locked, onClick }, t(label))
+    )
+  });
+  const openFallback = () => compact2("Open in chat", open, { primary: false });
   const guardedActions = {
     ...actions,
     answerApproval: (id, choice) => run2(() => actions.answerApproval(id, choice), { rethrow: true, outcome: outcomeOf("approval", choice) }),
@@ -90528,38 +90536,38 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
   const readOnly = Boolean(roster?.readOnly);
   switch (item.kind) {
     case "approval":
-      return payload && bot ? (0, import_react112.createElement)(ApprovalCard, { approval: payload, bot, actions: guardedActions, readOnly }) : compact2("Open in chat", open);
+      return payload && bot ? (0, import_react112.createElement)(ApprovalCard, { approval: payload, bot, actions: guardedActions, readOnly }) : openFallback();
     case "computer":
-      return payload && bot ? (0, import_react112.createElement)(ComputerAppApprovalCard, { ask: payload, bot, actions: guardedActions, readOnly }) : compact2("Open in chat", open);
+      return payload && bot ? (0, import_react112.createElement)(ComputerAppApprovalCard, { ask: payload, bot, actions: guardedActions, readOnly }) : openFallback();
     case "question":
-      return payload ? (0, import_react112.createElement)(PendingQuestion, { sessionId: item.sessionId, question: payload, actions, inline: true, enterToSend: sendsOnEnter(roster.prefs) }) : compact2("Open in chat", open);
+      return payload ? (0, import_react112.createElement)(PendingQuestion, { sessionId: item.sessionId, question: payload, actions, inline: true, enterToSend: sendsOnEnter(roster.prefs) }) : openFallback();
     case "view":
-      return payload ? (0, import_react112.createElement)(PendingView, { sessionId: item.sessionId, view: payload, actions, inline: true }) : compact2("Open in chat", open);
+      return payload ? (0, import_react112.createElement)(PendingView, { sessionId: item.sessionId, view: payload, actions, inline: true }) : openFallback();
     case "secret":
-      return payload && bot ? (0, import_react112.createElement)(SecretCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : compact2("Open in chat", open);
+      return payload && bot ? (0, import_react112.createElement)(SecretCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback();
     case "connector":
-      return payload && bot ? (0, import_react112.createElement)(ConnectorCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : compact2("Open in chat", open);
+      return payload && bot ? (0, import_react112.createElement)(ConnectorCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback();
     case "mail":
-      return payload && bot ? (0, import_react112.createElement)(MailSendCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : compact2("Open in chat", open);
+      return payload && bot ? (0, import_react112.createElement)(MailSendCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback();
     case "handoff":
-      if (!bot || !payload) return compact2("Open in chat", open);
+      if (!bot || !payload) return openFallback();
       if (item.surface === "computer") {
         return (0, import_react112.createElement)(PendingComputerHandoff, { sessionId: item.sessionId ?? currentPart(bot), bot, hold: payload, actions: guardedActions, inline: true });
       }
       return (0, import_react112.createElement)(PendingHandoff, { sessionId: item.sessionId ?? currentPart(bot), bot, hold: payload, hooks: hooks.browser, actions: guardedActions, inline: true });
     case "paused":
-      return payload ? (0, import_react112.createElement)(WorkPauseCard, { work: payload, roster, actions, inline: true }) : compact2("Open in chat", open);
+      return payload ? (0, import_react112.createElement)(WorkPauseCard, { work: payload, roster, actions, inline: true }) : openFallback();
     case "room-paused":
-      return compact2("Continue", () => void run2(() => actions.resumeRoomPause(item.roomId)), busy);
+      return compact2("Continue", () => void run2(() => actions.resumeRoomPause(item.roomId)), { disabled: busy, dotTone: "warn" });
     // The chat's own failure card holds every fix (a key, a sign-in, another model).
     case "blocked":
-      return compact2("Retry", () => void run2(() => actions.resume(item.botId, { sessionId: item.sessionId, roomId: item.roomId })), busy);
+      return compact2("Retry", () => void run2(() => actions.resume(item.botId, { sessionId: item.sessionId, roomId: item.roomId })), { disabled: busy, dotTone: "danger" });
     case "learning":
       return payload ? (0, import_react112.createElement)(ProposalCard, { proposal: payload, actions, onFailure: () => {
       }, onResolved: () => {
-      } }) : compact2("Open in chat", open);
+      } }) : openFallback();
     default:
-      return compact2("Open in chat", open);
+      return openFallback();
   }
 }
 function TriageCard({ item, bot, room: room2, livePayload, generation, leavePhase, outcome, onOutcome, entering, roster, actions, hooks, itemRef }) {
@@ -90623,7 +90631,7 @@ function TriageCard({ item, bot, room: room2, livePayload, generation, leavePhas
           (0, import_react112.createElement)(
             "span",
             { className: "bt-ib-who" },
-            (0, import_react112.createElement)(ItemAvatar, { item, bot, room: room2, roster, size: 20 }),
+            (0, import_react112.createElement)(ItemAvatar, { item, bot, room: room2, roster, size: 18 }),
             who ? (0, import_react112.createElement)("span", { className: "bt-ib-name" }, who) : null,
             who ? (0, import_react112.createElement)("span", { className: "bt-ib-sep", "aria-hidden": true }, "·") : null,
             (0, import_react112.createElement)("span", { className: "bt-ib-kind", "data-group": item.group }, t(inboxTag(item))),
@@ -90654,7 +90662,14 @@ function TriageCard({ item, bot, room: room2, livePayload, generation, leavePhas
             onPointerDownCapture: captureHeight,
             onKeyDownCapture: captureHeight
           },
-          scrub ? (0, import_react112.createElement)("div", { className: "bt-ib-gone-summary" }, summary || who) : (0, import_react112.createElement)(ItemBody, { key: generation, item, bot, payload, locked, summary, roster, actions, hooks, onOutcome })
+          scrub ? (0, import_react112.createElement)(ViewCard, {
+            settled: true,
+            inline: false,
+            className: "bt-ib-scrub-card",
+            title: summary || who,
+            ariaLabel: summary || who,
+            dismissed: shownOutcome.tone === "reject"
+          }) : (0, import_react112.createElement)(ItemBody, { key: generation, item, bot, payload, locked, summary, roster, actions, hooks, onOutcome })
         )
       )
     )
@@ -90984,7 +90999,7 @@ function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, use
   };
   const count = items.length;
   const showPills = tab === "wait" && sources.length > 1;
-  (0, import_react112.useEffect)(() => {
+  (0, import_react112.useLayoutEffect)(() => {
     const node = pillsSlotRef.current;
     if (node && "inert" in node) node.inert = !showPills;
   }, [showPills]);
@@ -91199,67 +91214,73 @@ var INBOX_CSS = `
 .bt-ib-pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border:0;border-radius:999px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
 .bt-ib-pill:hover{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-ib-pill[aria-pressed=true]{background:var(--bt-active);color:var(--bt-ink)}
-.bt-ib-pill:focus-visible,.bt-ib-row:focus-visible,.bt-ib-link:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
-.bt-ib-scroll{flex:1;min-height:0;overflow-y:auto;overflow-anchor:none;padding:20px 28px 40px;display:flex;flex-direction:column;box-sizing:border-box}
+.bt-ib-pill:focus-visible,.bt-ib-reply-row:focus-visible,.bt-ib-link:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.bt-ib-scroll{flex:1;min-height:0;overflow-y:auto;overflow-anchor:none;padding:22px 28px 44px;display:flex;flex-direction:column;box-sizing:border-box}
 .bt-ib-stage{width:100%;max-width:680px;margin:0 auto;box-sizing:border-box;animation:bt-ib-fade .16s ease-out backwards}
-.bt-ib-sections{display:flex;flex-direction:column;margin-bottom:-24px}
-.bt-ib-sec-slot{padding-bottom:24px;transition:${spring(SPRING_TRAIL, "padding-bottom")}}
+.bt-ib-sections{display:flex;flex-direction:column;margin-bottom:-28px}
+.bt-ib-sec-slot{padding-bottom:28px;transition:${spring(SPRING_TRAIL, "padding-bottom")}}
 .bt-ib-sec-slot[data-exiting]{padding-bottom:0;pointer-events:none}
 .bt-ib-sec{display:flex;flex-direction:column}
 .bt-ib-sec-head-slot{display:grid;grid-template-rows:1fr;transition:${spring(SPRING_TRAIL, "grid-template-rows")},opacity .2s ease-out}
 .bt-ib-sec-head-slot[data-exiting]{grid-template-rows:0fr;opacity:0}
 .bt-ib-sec-head-in{min-height:0;overflow:hidden}
-.bt-ib-sec h3{display:flex;align-items:center;gap:7px;margin:0 0 10px;padding:0 2px;font-size:12px;line-height:16px;font-weight:600;color:var(--bt-ink-2)}
+.bt-ib-sec h3{display:flex;align-items:center;gap:7px;margin:0 0 12px;padding:0 4px;font-size:12px;line-height:16px;font-weight:600;color:var(--bt-ink-2)}
 .bt-ib-dot{width:6px;height:6px;border-radius:50%;corner-shape:round;flex:none;background:var(--bt-ink-3)}
 .bt-ib-dot[data-group=decide]{background:var(--bt-star)}
 .bt-ib-dot[data-group=fix]{background:var(--bt-danger)}
 .bt-ib-dot[data-group=suggest]{background:var(--bt-accent)}
 .bt-ib-sec-n{color:var(--bt-ink-3);font-weight:500;font-variant-numeric:tabular-nums}
-.bt-ib-list{display:flex;flex-direction:column;margin:-4px -4px -6px;transition:${spring(SPRING_TRAIL, "margin-top", "margin-bottom")}}
+.bt-ib-list{display:flex;flex-direction:column;margin:-4px -5px -14px;transition:${spring(SPRING_TRAIL, "margin-top", "margin-bottom")}}
 .bt-ib-sec[data-exiting]>.bt-ib-list{margin-top:0;margin-bottom:0}
 .bt-ib-slot{display:grid;grid-template-rows:1fr;transition:${spring(SPRING_TRAIL, "grid-template-rows")}}
 .bt-ib-slot[data-exiting]{grid-template-rows:0fr;pointer-events:none}
 .bt-ib-slot[data-entering]{animation:bt-ib-enter ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} backwards,bt-ib-fade .2s ease-out backwards}
 .bt-ib-slot-in{min-height:0;overflow:hidden}
-.bt-ib-slot-in>.bt-ib-row{margin:4px 4px 6px}
-.bt-ib-row{border-radius:12px;background:var(--bt-card);border:1px solid var(--bt-line);box-sizing:border-box;transform-origin:50% 0%;transition:border-color .18s ease,opacity .22s ease-out,${spring(SPRING_TRAIL, "translate", "scale")}}
-.bt-ib-row:hover:not([data-settled]){border-color:var(--bt-line-2)}
-.bt-ib-row[data-settled][data-tone=ok]{border-color:color-mix(in srgb,var(--bt-green) 36%,var(--bt-line))}
-.bt-ib-row[data-settled][data-tone=reject]{border-color:color-mix(in srgb,var(--bt-danger) 28%,var(--bt-line))}
+.bt-ib-slot-in>.bt-ib-row{margin:4px 5px 14px}
+.bt-ib-row{display:flex;flex-direction:column;gap:6px;box-sizing:border-box;transform-origin:50% 0%;transition:opacity .22s ease-out,${spring(SPRING_TRAIL, "translate", "scale")}}
+.bt-ib-row:focus{outline:none}
+.bt-ib-row:focus-visible>.bt-ib-detail .bt-q{outline:2px solid var(--bt-accent);outline-offset:2px}
 .bt-ib-row[data-exiting]{opacity:0;translate:0 -8px;scale:.986}
-.bt-ib-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:38px;padding:7px 12px 7px 14px;border-bottom:1px solid var(--bt-line);border-radius:12px 12px 0 0;box-sizing:border-box;transition:background-color .18s ease,border-color .18s ease}
-.bt-ib-row[data-settled][data-tone=ok]>.bt-ib-bar{background:color-mix(in srgb,var(--bt-green) 7%,transparent);border-bottom-color:color-mix(in srgb,var(--bt-green) 16%,var(--bt-line))}
-.bt-ib-row[data-settled][data-tone=reject]>.bt-ib-bar{background:color-mix(in srgb,var(--bt-danger) 6%,transparent);border-bottom-color:color-mix(in srgb,var(--bt-danger) 14%,var(--bt-line))}
-.bt-ib-who{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;line-height:16px;color:var(--bt-ink-2);transition:opacity .18s ease}
-.bt-ib-row[data-settled]>.bt-ib-bar .bt-ib-who{opacity:.72}
+.bt-ib-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:24px;padding:0 4px;box-sizing:border-box}
+.bt-ib-who{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;line-height:16px;color:var(--bt-ink-2);transition:opacity .2s ease}
+.bt-ib-row[data-settled]>.bt-ib-bar .bt-ib-who{opacity:.58}
 .bt-ib-noface{flex:none}
-.bt-ib-name{min-width:0;font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-ib-name{min-width:0;font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-ib-sep{flex:none;color:var(--bt-ink-3)}
-.bt-ib-kind{flex:none;font-weight:500;color:var(--bt-ink-2)}
+.bt-ib-kind{flex:none;font-weight:500;color:var(--bt-ink-3)}
 .bt-ib-kind[data-group=decide]{color:var(--bt-warn)}
 .bt-ib-kind[data-group=fix]{color:var(--bt-danger)}
 .bt-ib-kind[data-group=suggest]{color:var(--bt-accent)}
 .bt-ib-time{flex:none;font-size:11px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
-.bt-ib-ok{flex:none;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px 0 6px;border-radius:999px;background:color-mix(in srgb,var(--bt-green) 13%,transparent);font-size:12px;line-height:16px;color:color-mix(in srgb,var(--bt-green) 70%,var(--bt-ink));font-weight:500;white-space:nowrap;box-sizing:border-box;animation:bt-ib-ok-shift ${SPRING_TRAIL.duration}ms ${SPRING_TRAIL.easing} backwards,bt-ib-fade .18s ease-out backwards}
-body[data-ds-dark-theme] .bt-ib-ok:not([data-tone=reject]){color:var(--bt-green)}
-.bt-ib-ok[data-tone=reject]{background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger)}
-.bt-ib-ok svg{flex:none;width:14px;height:14px;animation:bt-check-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing} backwards}
-.bt-ib-link{flex:none;display:inline-flex;align-items:center;gap:2px;height:24px;padding:0 6px;border:0;border-radius:6px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
-.bt-ib-link:hover{background:var(--bt-hover);color:var(--bt-ink)}
-.bt-ib-detail{padding:14px 16px;box-sizing:border-box;transition:opacity .18s ease}
+.bt-ib-ok{flex:none;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px 0 7px;border-radius:999px;background:var(--bt-card);border:1px solid var(--bt-line-2);font-size:12px;line-height:16px;color:var(--bt-ink);font-weight:500;white-space:nowrap;box-sizing:border-box;animation:bt-ib-ok-shift ${SPRING_TRAIL.duration}ms ${SPRING_TRAIL.easing} backwards,bt-ib-fade .18s ease-out backwards}
+.bt-ib-ok svg{flex:none;width:13px;height:13px;color:color-mix(in srgb,var(--bt-green) 76%,var(--bt-ink));animation:bt-check-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing} backwards}
+body[data-ds-dark-theme] .bt-ib-ok:not([data-tone=reject]) svg{color:var(--bt-green)}
+.bt-ib-ok[data-tone=reject]{border-style:dotted;background:transparent;color:var(--bt-ink-2)}
+.bt-ib-ok[data-tone=reject] svg{color:color-mix(in srgb,var(--bt-danger) 72%,var(--bt-ink-2))}
+.bt-ib-link{flex:none;display:inline-flex;align-items:center;gap:2px;height:24px;padding:0 8px;border:0;border-radius:999px;background:transparent;color:var(--bt-ink-3);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
+.bt-ib-row:hover:not([data-settled]) .bt-ib-link{color:var(--bt-ink-2)}
+.bt-ib-link:hover{background:var(--bt-hover);color:var(--bt-ink)!important}
+.bt-ib-detail{box-sizing:border-box}
 .bt-ib-detail[data-locked]{pointer-events:none;user-select:none}
-.bt-ib-detail[data-scrubbed]{display:flex;align-items:center}
-.bt-ib-row[data-settled]>.bt-ib-detail{opacity:.42}
-.bt-ib-gone-summary{min-width:0;font-size:13px;line-height:18px;color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-ib-detail[data-scrubbed]{display:flex}
 .bt-ib-page .bt-ib-detail .bt-q-inline{margin:0;max-width:none;width:100%;order:0}
-.bt-ib-page .bt-ib-detail .bt-q{margin:0;max-width:none;width:100%;order:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;animation:none}
+.bt-ib-page .bt-ib-detail .bt-q{margin:0;max-width:none;width:100%;order:0;animation:none;transition:box-shadow .2s ease,background-color .2s ease}
+.bt-ib-page .bt-ib-row:hover:not([data-settled])>.bt-ib-detail .bt-q{--bt-q-edge:color-mix(in srgb,var(--bt-ink) 16%,transparent)}
+body[data-ds-dark-theme] .bt-ib-page .bt-ib-row:hover:not([data-settled])>.bt-ib-detail .bt-q{--bt-q-edge:color-mix(in srgb,var(--bt-ink) 22%,transparent)}
+.bt-ib-page .bt-ib-row[data-settled]>.bt-ib-detail .bt-q{background:color-mix(in srgb,var(--bt-card) 70%,var(--bt-main));box-shadow:inset 0 0 0 1px var(--bt-line)}
+.bt-ib-page .bt-ib-detail .bt-q>*{transition:opacity .2s ease}
+.bt-ib-page .bt-ib-row[data-settled]>.bt-ib-detail .bt-q>*{opacity:.42}
 .bt-ib-page .bt-ib-detail .bt-q-submit,.bt-ib-page .bt-ib-detail .dv-q-submit{animation:none}
-.bt-ib-compact{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.bt-ib-compact-text{min-width:0;font-size:14px;line-height:20px;font-weight:500;color:var(--bt-ink)}
-.bt-ib-btn{flex:none;height:30px;padding:0 14px;font-size:13px;font-weight:500}
+.bt-ib-scrub-card{min-height:inherit;justify-content:center}
+.bt-ib-scrub-card .bt-q-title{color:var(--bt-ink-2)}
+.bt-ib-compact{display:flex;align-items:center;gap:10px;min-width:0}
+.bt-ib-compact-dot{margin-top:0}
+.bt-ib-compact-text{flex:1;min-width:0;font-size:14px;line-height:20px;font-weight:500;color:var(--bt-ink);overflow-wrap:anywhere}
+.bt-ib-btn{flex:none}
 .bt-ib-replies{display:flex;flex-direction:column;gap:4px}
-.bt-ib-reply-row{width:100%;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:10px;background:transparent;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color .12s ease}
+.bt-ib-reply-row{width:100%;flex-direction:row;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:transparent;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color .12s ease}
 .bt-ib-reply-row:hover{background:var(--bt-hover)}
+.bt-ib-reply-row .bt-ib-name{font-size:14px;line-height:20px;color:var(--bt-ink)}
 .bt-ib-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .bt-ib-reply-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
 .bt-ib-reply-top{display:inline-flex;align-items:center;gap:7px;min-width:0;font-size:14px;line-height:20px;font-weight:500;color:var(--bt-ink)}
@@ -91274,7 +91295,7 @@ body[data-ds-dark-theme] .bt-ib-ok:not([data-tone=reject]){color:var(--bt-green)
 @keyframes bt-ib-fade{from{opacity:0}}
 @keyframes bt-ib-enter{from{translate:0 8px}}
 @keyframes bt-ib-ok-shift{from{translate:4px 0}}
-@media (prefers-reduced-motion:reduce){.bt-ib-page,.bt-ib-stage,.bt-ib-slot[data-entering],.bt-ib-ok,.bt-ib-ok svg,.bt-ib-empty[data-soft]{animation:none}.bt-ib-pills-slot,.bt-ib-pill,.bt-ib-sec-slot,.bt-ib-sec-head-slot,.bt-ib-list,.bt-ib-slot,.bt-ib-row,.bt-ib-bar,.bt-ib-who,.bt-ib-detail,.bt-ib-reply-row,.bt-ib-link,.bt-ib-go{transition:none}}
+@media (prefers-reduced-motion:reduce){.bt-ib-page,.bt-ib-stage,.bt-ib-slot[data-entering],.bt-ib-ok,.bt-ib-ok svg,.bt-ib-empty[data-soft]{animation:none}.bt-ib-pills-slot,.bt-ib-pill,.bt-ib-sec-slot,.bt-ib-sec-head-slot,.bt-ib-list,.bt-ib-slot,.bt-ib-row,.bt-ib-who,.bt-ib-page .bt-ib-detail .bt-q,.bt-ib-page .bt-ib-detail .bt-q>*,.bt-ib-reply-row,.bt-ib-link,.bt-ib-go{transition:none}}
 `;
 
 // src/client/exchange.js
