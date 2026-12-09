@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
 import { test } from 'node:test'
+import { Context } from '@deepseek-ai/cordis'
+import { LlmRuntime, createUserMessage } from '@deepseek-ai/dsh-llm'
+import * as PiAiPlugin from '@deepseek-ai/dsh-llm-pi-ai'
 import { Config as PiAiConfig } from '@deepseek-ai/dsh-llm-pi-ai'
 import { install as installModels } from '../src/host/models.js'
+import { builtinPresets } from '../src/host/provider-presets.js'
 import { checkKey, install, keyRefFor } from '../src/host/providers.js'
 
 // A DSH with the official DeepSeek route, an account route, and the pi-ai adapter: its
@@ -873,32 +878,38 @@ test('StepFun, MiniMax Token Plan, Z.AI API, and Qwen API presets split CN/Globa
   assert.ok(m31)
   assert.deepEqual(m31.reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' })
 
-  // Z.AI API and Qwen API apply provider-specific thinkingFormat and starter reasoningEfforts on official endpoints.
+  // Z.AI API and Qwen API apply provider-specific thinkingFormat, supportsReasoningEffort, and per-model compat on official endpoints.
   const zai = dsh()
   zai.rt.ctx.llm.discoverModels = async () => []
   await zai.rt.addProvider({ provider: 'zai-api-cn', key: 'zai-test-key' })
   assert.equal(zai.writes[0][1][0].value.baseURL, 'https://open.bigmodel.cn/api/paas/v4')
   assert.equal(zai.writes[0][1][0].value.compat?.thinkingFormat, 'zai')
+  assert.equal(zai.writes[0][1][0].value.compat?.supportsReasoningEffort, true)
   assert.deepEqual(zai.writes[0][1][0].value.models.find(m => m.id === 'glm-5.3')?.reasoningEfforts, { low: 'low', high: 'high', max: 'max' })
+  assert.deepEqual(zai.writes[0][1][0].value.models.find(m => m.id === 'glm-4.7')?.compat, { supportsReasoningEffort: false })
 
-  // Explicit reasoningEfforts: false overrides starter defaults, and unofficial baseURL omits vendor thinkingFormat.
+  // Explicit reasoningEfforts: false overrides starter defaults, and unofficial baseURL omits vendor thinkingFormat/model compat.
   const zaiProxy = dsh()
   await zaiProxy.rt.addProvider({
     provider: 'zai-api',
     key: 'proxy-key',
-    config: { baseURL: 'https://proxy.example/v1', models: [{ id: 'glm-5.3', reasoningEfforts: false }] },
+    config: { baseURL: 'https://proxy.example/v1', models: [{ id: 'glm-5.3', reasoningEfforts: false }, { id: 'glm-4.7' }] },
   })
   assert.equal(zaiProxy.writes[0][1][0].value.compat?.thinkingFormat, undefined)
+  assert.equal(zaiProxy.writes[0][1][0].value.compat?.supportsReasoningEffort, undefined)
   assert.equal(zaiProxy.writes[0][1][0].value.models[0].reasoningEfforts, false)
+  assert.equal(zaiProxy.writes[0][1][0].value.models[1].compat, undefined)
 
   const qwen = dsh()
   qwen.rt.ctx.llm.discoverModels = async () => []
   await qwen.rt.addProvider({ provider: 'qwen-cn', key: 'sk-qwen-cn' })
   assert.equal(qwen.writes[0][1][0].value.baseURL, 'https://dashscope.aliyuncs.com/compatible-mode/v1')
   assert.equal(qwen.writes[0][1][0].value.compat?.thinkingFormat, 'qwen')
+  assert.equal(qwen.writes[0][1][0].value.compat?.supportsReasoningEffort, true)
   const qwen4 = qwen.writes[0][1][0].value.models.find(m => m.id === 'qwen4-max-preview')
   assert.equal(qwen4?.maxTokens, 393216)
   assert.deepEqual(qwen4?.reasoningEfforts, { low: 'low', medium: 'medium', xhigh: 'xhigh' })
+  assert.deepEqual(qwen.writes[0][1][0].value.models.find(m => m.id === 'qwen3.7-plus')?.compat, { supportsReasoningEffort: false })
 
   // Unofficial custom route sharing a preset id is not branded as official and gets no official keyUrl.
   const customStep = dsh({
@@ -911,4 +922,153 @@ test('StepFun, MiniMax Token Plan, Z.AI API, and Qwen API presets split CN/Globa
   const customDetail = await customStep.rt.providerDetail('stepfun')
   assert.equal(customDetail.preset, undefined)
   assert.equal(customDetail.keyUrl, undefined)
+})
+
+test('built-in preset routes satisfy real dsh-llm-pi-ai resolution and emit expected wire reasoning payloads', async (t) => {
+  const captured = []
+  const server = createServer(async (req, res) => {
+    req.setEncoding('utf8')
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    captured.push({ url: req.url, body: JSON.parse(raw) })
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (req.url?.includes('/messages')) {
+      res.write(`event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'mock', content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } } })}\n\n`)
+      res.write(`event: content_block_start\ndata: ${JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } })}\n\n`)
+      res.write(`event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } })}\n\n`)
+      res.write(`event: content_block_stop\ndata: ${JSON.stringify({ type: 'content_block_stop', index: 0 })}\n\n`)
+      res.write(`event: message_delta\ndata: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } })}\n\n`)
+      res.end(`event: message_stop\ndata: ${JSON.stringify({ type: 'message_stop' })}\n\n`)
+    } else {
+      res.write(`data: ${JSON.stringify({ id: 'cmpl_1', object: 'chat.completion.chunk', created: 1, model: 'mock', choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] })}\n\n`)
+      res.end('data: [DONE]\n\n')
+    }
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const baseLoopback = `http://127.0.0.1:${server.address().port}`
+
+  // Build real profiles via addProvider for every curated preset with starter models.
+  const builtProfiles = {}
+  for (const preset of builtinPresets()) {
+    if (!Array.isArray(preset.models) || preset.models.length === 0) continue
+    const f = dsh()
+    f.rt.ctx.llm.discoverModels = async () => []
+    await f.rt.addProvider({ provider: preset.id, key: `key-${preset.id}` })
+    const written = f.writes[0][1][0].value
+    // Validate against real PiAiConfig schema with official URLs intact.
+    assert.doesNotThrow(() => PiAiConfig({ providers: { [preset.id]: written } }), `${preset.id} passes PiAiConfig`)
+    builtProfiles[preset.id] = {
+      ...written,
+      baseURL: written.api === 'anthropic-messages' ? `${baseLoopback}/${preset.id}` : `${baseLoopback}/${preset.id}/v1`,
+      apiKeyEnv: undefined,
+    }
+  }
+
+  // Also test protocol switching via saveProvider (Anthropic <-> OpenAI) drops incompatible per-model compat cleanly.
+  const switchedMm = dsh()
+  switchedMm.rt.ctx.llm.discoverModels = async () => []
+  await switchedMm.rt.addProvider({ provider: 'minimax-token-plan-cn', key: 'sk-cp-1' })
+  await switchedMm.rt.saveProvider({ provider: 'minimax-token-plan-cn', patch: { api: 'openai-completions', baseURL: 'https://api.minimaxi.com/v1' } })
+  const mmOpenAiProfile = (await switchedMm.rt.providerDetail('minimax-token-plan-cn'))
+  assert.equal(mmOpenAiProfile.models.user.find(m => m.id === 'MiniMax-M3.1-Flash')?.compat, undefined)
+  builtProfiles['minimax-switched'] = {
+    displayName: 'MiniMax Switched',
+    api: 'openai-completions',
+    baseURL: `${baseLoopback}/minimax-switched/v1`,
+    models: mmOpenAiProfile.models.user,
+  }
+
+  const switchedZai = dsh()
+  switchedZai.rt.ctx.llm.discoverModels = async () => []
+  await switchedZai.rt.addProvider({ provider: 'zai-api-cn', key: 'zai-1' })
+  await switchedZai.rt.saveProvider({ provider: 'zai-api-cn', patch: { api: 'anthropic-messages', baseURL: 'https://open.bigmodel.cn/api/anthropic' } })
+  const zaiAnthProfile = (await switchedZai.rt.providerDetail('zai-api-cn'))
+  assert.equal(zaiAnthProfile.models.user.find(m => m.id === 'glm-4.7')?.compat, undefined)
+  builtProfiles['zai-switched'] = {
+    displayName: 'Z.AI Switched',
+    api: 'anthropic-messages',
+    baseURL: `${baseLoopback}/zai-switched`,
+    models: zaiAnthProfile.models.user,
+  }
+
+  // Mount real dsh-llm + dsh-llm-pi-ai with every built profile and verify strict resolution + outbound wire payloads.
+  const root = new Context()
+  await root.plugin(LlmRuntime)
+  await root.plugin(PiAiPlugin, {
+    providers: Object.fromEntries(
+      Object.entries(builtProfiles).map(([id, profile]) => [id, { ...profile, apiKeyEnv: 'TEST_WIRE_KEY' }]),
+    ),
+  })
+  await new Promise(resolve => root.inject(['llm'], resolve))
+  t.after(() => root.fiber.dispose())
+
+  // Every route must resolve cleanly with zero modelErrors.
+  for (const entry of root.llm.listConfigurableProviders()) {
+    if (Object.hasOwn(builtProfiles, entry.provider)) {
+      assert.equal(entry.error, undefined, `${entry.provider} resolved cleanly without PiAiCatalogError`)
+    }
+  }
+
+  const runStream = async (provider, model, reasoningEffort) => {
+    const prevEnv = process.env.TEST_WIRE_KEY
+    process.env.TEST_WIRE_KEY = 'test-wire-secret'
+    try {
+      const before = captured.length
+      const events = []
+      const stream = root.llm.stream({
+        provider,
+        model,
+        system: 'Be brief.',
+        messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })],
+        ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
+      })
+      for await (const event of stream) events.push(event)
+      assert.equal(captured.length, before + 1, `${provider}/${model} issued one HTTP request; events=${JSON.stringify(events)}`)
+      return captured.at(-1).body
+    } finally {
+      if (prevEnv === undefined) delete process.env.TEST_WIRE_KEY
+      else process.env.TEST_WIRE_KEY = prevEnv
+    }
+  }
+
+  // 1. Z.AI glm-5.3 sends thinking + reasoning_effort (high / max); glm-4.7 sends thinking ONLY (no reasoning_effort).
+  const zai53High = await runStream('zai-api-cn', 'glm-5.3', 'high')
+  assert.deepEqual(zai53High.thinking, { type: 'enabled', clear_thinking: false })
+  assert.equal(zai53High.reasoning_effort, 'high')
+  const zai53Max = await runStream('zai-api-cn', 'glm-5.3', 'max')
+  assert.equal(zai53Max.reasoning_effort, 'max')
+  const zai47High = await runStream('zai-api-cn', 'glm-4.7', 'high')
+  assert.deepEqual(zai47High.thinking, { type: 'enabled', clear_thinking: false })
+  assert.equal(zai47High.reasoning_effort, undefined)
+  const zai47Off = await runStream('zai-api-cn', 'glm-4.7', 'off')
+  assert.deepEqual(zai47Off.thinking, { type: 'disabled' })
+  assert.equal(zai47Off.reasoning_effort, undefined)
+
+  // 2. Qwen qwen4-max-preview sends enable_thinking + reasoning_effort; qwen3.7-plus sends enable_thinking ONLY.
+  const qwen4Xhigh = await runStream('qwen-cn', 'qwen4-max-preview', 'xhigh')
+  assert.equal(qwen4Xhigh.enable_thinking, true)
+  assert.equal(qwen4Xhigh.reasoning_effort, 'xhigh')
+  const qwen37High = await runStream('qwen-cn', 'qwen3.7-plus', 'high')
+  assert.equal(qwen37High.enable_thinking, true)
+  assert.equal(qwen37High.reasoning_effort, undefined)
+  const qwen37Off = await runStream('qwen-cn', 'qwen3.7-plus', 'off')
+  assert.equal(qwen37Off.enable_thinking, false)
+  assert.equal(qwen37Off.reasoning_effort, undefined)
+
+  // 3. MiniMax Token Plan (Anthropic): M3.1-Flash sends adaptive thinking + output_config.effort; M3 uses budget thinking.
+  const mm31Xhigh = await runStream('minimax-token-plan-cn', 'MiniMax-M3.1-Flash', 'xhigh')
+  assert.equal(mm31Xhigh.thinking?.type, 'adaptive')
+  assert.deepEqual(mm31Xhigh.output_config, { effort: 'xhigh' })
+  const mm31Max = await runStream('minimax-token-plan-cn', 'MiniMax-M3.1-Flash', 'max')
+  assert.equal(mm31Max.thinking?.type, 'adaptive')
+  assert.deepEqual(mm31Max.output_config, { effort: 'max' })
+  const mm3High = await runStream('minimax-token-plan-cn', 'MiniMax-M3', 'high')
+  assert.equal(mm3High.thinking?.type, 'enabled')
+  assert.ok(mm3High.thinking?.budget_tokens > 0)
+  assert.equal(mm3High.output_config, undefined)
+
+  // 4. Kimi Code Global kimi-for-coding sends reasoning_effort: 'max'.
+  const kimiMax = await runStream('kimi-coding-global', 'kimi-for-coding', 'max')
+  assert.equal(kimiMax.reasoning_effort, 'max')
 })

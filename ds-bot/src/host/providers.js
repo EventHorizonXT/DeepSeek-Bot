@@ -14,8 +14,10 @@ import {
   isOfficialPresetRoute,
   presetBaseURL,
   presetCompat,
+  presetModelCompat,
   presetOf,
   providerMeta,
+  reconcileStarterCompat,
 } from './provider-presets.js'
 import { PROTOCOLS, protocolsOf, reasoningLevelsOf, retryShapeOf, schemaDefault } from './provider-schema.js'
 export { PROTOCOLS } from './provider-schema.js'
@@ -165,6 +167,7 @@ function modelEntry(model, known) {
       : match?.inputModalities
   const input = Array.isArray(rawInput) ? rawInput.filter(kind => typeof kind === 'string') : []
   const reasoningEfforts = normalizeReasoningEfforts(model?.reasoningEfforts)
+  const compat = isRecord(model?.compat) && Object.keys(model.compat).length > 0 ? { ...model.compat } : undefined
   return {
     id,
     ...(typeof model?.name === 'string' && model.name.trim() !== '' ? { name: model.name.trim() } : {}),
@@ -172,6 +175,7 @@ function modelEntry(model, known) {
     ...(maxTokens ? { maxTokens } : {}),
     ...(input.length > 0 ? { input } : {}),
     ...(reasoningEfforts !== undefined ? { reasoningEfforts } : {}),
+    ...(compat !== undefined ? { compat } : {}),
   }
 }
 
@@ -667,6 +671,7 @@ export function install(rt) {
     if (rawModels !== undefined && rawModels !== null && !Array.isArray(rawModels)) {
       throw invalid('The model list must be a list')
     }
+    const official = isOfficialPresetEndpoint(preset, baseURL)
     const starterModels = Array.isArray(preset.models) && preset.models.length > 0 ? preset.models : undefined
     const starterById = starterModels ? new Map(starterModels.map(model => [model.id.toLowerCase(), model])) : undefined
     let models
@@ -681,14 +686,17 @@ export function install(rt) {
         const refContext = whole(starter?.contextWindow) ?? whole(match?.contextWindow)
         const refMaxTokens = whole(starter?.maxTokens)
         const refEfforts = starter?.reasoningEfforts
+        const { compatByApi: _internalCompat, compat: rawCompat, ...rest } = model
+        const modelCompat = reconcileStarterCompat(rawCompat, starter, api, { official })
         return {
-          ...model,
-          ...(model.contextWindow === undefined && refContext ? { contextWindow: refContext } : {}),
-          ...(model.maxTokens === undefined && refMaxTokens ? { maxTokens: refMaxTokens } : {}),
-          ...(model.input === undefined && input.length > 0 ? { input } : {}),
-          ...(model.reasoningEfforts === undefined && refEfforts !== undefined
+          ...rest,
+          ...(rest.contextWindow === undefined && refContext ? { contextWindow: refContext } : {}),
+          ...(rest.maxTokens === undefined && refMaxTokens ? { maxTokens: refMaxTokens } : {}),
+          ...(rest.input === undefined && input.length > 0 ? { input } : {}),
+          ...(rest.reasoningEfforts === undefined && refEfforts !== undefined
             ? { reasoningEfforts: refEfforts === false ? false : { ...refEfforts } }
             : {}),
+          ...(modelCompat !== undefined ? { compat: modelCompat } : {}),
         }
       })
     } else {
@@ -714,6 +722,7 @@ export function install(rt) {
         const known = await knownCatalogModels()
         models = unique.map((model) => {
           const starter = starterById?.get(String(model.id ?? '').trim().toLowerCase())
+          const modelCompat = reconcileStarterCompat(model.compat, starter, api, { official })
           const enriched = starter
             ? {
                 ...starter,
@@ -723,12 +732,16 @@ export function install(rt) {
                 maxTokens: model.maxTokens ?? starter.maxTokens,
                 inputModalities: model.inputModalities ?? starter.input,
                 reasoningEfforts: model.reasoningEfforts !== undefined ? model.reasoningEfforts : starter.reasoningEfforts,
+                compat: modelCompat,
               }
             : model
           return modelEntry(enriched, known)
         })
       } else if (starterModels !== undefined) {
-        models = starterModels.map(model => modelEntry(model, undefined))
+        models = starterModels.map((model) => {
+          const modelCompat = reconcileStarterCompat(undefined, model, api, { official })
+          return modelEntry({ ...model, compat: modelCompat }, undefined)
+        })
       } else if (discoverError !== undefined) {
         if (key === undefined && keyConfigured) {
           throw invalid('Add at least one model, or paste the API key to fetch models')
@@ -742,7 +755,7 @@ export function install(rt) {
       ? undefined
       : cleanField('retryPolicy', extra.retryPolicy, { family: 'pi-ai', declared: true, protocols })
     const baseCompat = CUSTOM_COMPAT[api]
-    const extraCompat = isOfficialPresetEndpoint(preset, baseURL) ? presetCompat(preset, api) : undefined
+    const extraCompat = official ? presetCompat(preset, api) : undefined
     const compat = baseCompat || extraCompat ? { ...baseCompat, ...extraCompat } : undefined
     return {
       displayName,
@@ -904,13 +917,18 @@ export function install(rt) {
       ...(configured && typeof info?.masked === 'string' && info.masked !== '' ? { masked: info.masked } : {}),
     }
     const starterModels = Array.isArray(preset.models) && preset.models.length > 0
-      ? preset.models.map(model => ({
-          ...model,
-          ...(Array.isArray(model.input) ? { input: [...model.input] } : {}),
-          ...(model.reasoningEfforts !== undefined
-            ? { reasoningEfforts: model.reasoningEfforts === false ? false : { ...model.reasoningEfforts } }
-            : {}),
-        }))
+      ? preset.models.map((model) => {
+          const { compatByApi: _internalCompat, ...rest } = model
+          const modelCompat = presetModelCompat(model, preset.api)
+          return {
+            ...rest,
+            ...(Array.isArray(rest.input) ? { input: [...rest.input] } : {}),
+            ...(rest.reasoningEfforts !== undefined
+              ? { reasoningEfforts: rest.reasoningEfforts === false ? false : { ...rest.reasoningEfforts } }
+              : {}),
+            ...(modelCompat !== undefined ? { compat: { ...modelCompat } } : {}),
+          }
+        })
       : null
     return {
       id: preset.id,
@@ -1226,6 +1244,23 @@ export function install(rt) {
     if (body?.revision !== undefined && section !== undefined && body.revision !== section.revision) throw stale()
     const user = profileOf(entry, map, 'user') ?? {}
     const patch = body?.patch && typeof body.patch === 'object' ? body.patch : {}
+    const nextApi = typeof patch.api === 'string' ? patch.api : (profile?.api ?? 'openai-completions')
+    const nextBaseURL = typeof patch.baseURL === 'string' ? patch.baseURL : profile?.baseURL
+    const knownPreset = presetOf(provider)
+    const officialPreset = isOfficialPresetRoute(provider, { declared: entry.declared === true, baseURL: nextBaseURL })
+      ? knownPreset
+      : undefined
+    const starterById = Array.isArray(knownPreset?.models) && knownPreset.models.length > 0
+      ? new Map(knownPreset.models.map(model => [model.id.toLowerCase(), model]))
+      : undefined
+    const reconcileModelList = (list) => list.map((model) => {
+      if (!isRecord(model) || typeof model.id !== 'string') return model
+      const starter = starterById?.get(model.id.toLowerCase())
+      if (!starter) return model
+      const { compatByApi: _internalCompat, compat: rawCompat, ...rest } = model
+      const modelCompat = reconcileStarterCompat(rawCompat, starter, nextApi, { official: officialPreset !== undefined })
+      return modelCompat !== undefined ? { ...rest, compat: modelCompat } : rest
+    })
     const ops = []
     for (const [field, raw] of Object.entries(patch)) {
       if (!fields.includes(field)) throw invalid(`${provider} cannot change ${field} here`)
@@ -1241,6 +1276,9 @@ export function install(rt) {
           const efforts = fallbackXaiReasoningEfforts(model.id)
           return efforts === undefined ? model : { ...model, reasoningEfforts: efforts }
         })
+      }
+      if (field === 'models' && value !== undefined && starterById !== undefined) {
+        value = reconcileModelList(value)
       }
       if (value === undefined) {
         if (user[field] !== undefined) ops.push({ op: 'unset', path: sectionPath(entry, field) })
@@ -1260,20 +1298,22 @@ export function install(rt) {
     // A switch between the two OpenAI protocols keeps switches the user set by hand to
     // something other than the old defaults, where the new protocol has them too.
     if (typeof patch.api === 'string' && patch.api !== profile?.api) {
-      const nextBaseURL = typeof patch.baseURL === 'string' ? patch.baseURL : profile?.baseURL
-      const officialPreset = isOfficialPresetRoute(provider, { declared: entry.declared === true, baseURL: nextBaseURL })
-        ? presetOf(provider)
-        : undefined
       const baseCompat = CUSTOM_COMPAT[patch.api]
       const extraCompat = presetCompat(officialPreset, patch.api)
       const compat = baseCompat || extraCompat ? { ...baseCompat, ...extraCompat } : undefined
       const oldApi = profile?.api ?? 'openai-completions'
-      const oldDefaults = { ...CUSTOM_COMPAT[oldApi], ...presetCompat(officialPreset, oldApi) }
+      const oldDefaults = { ...CUSTOM_COMPAT[oldApi], ...presetCompat(knownPreset, oldApi) }
       const tuned = compat !== undefined && isRecord(user.compat)
         ? Object.fromEntries(Object.entries(user.compat).filter(([key, value]) => Object.hasOwn(compat, key) && !sameValue(value, oldDefaults[key])))
         : {}
       if (compat !== undefined) ops.push({ op: 'set', path: sectionPath(entry, 'compat'), value: { ...compat, ...tuned } })
       else if (user.compat !== undefined) ops.push({ op: 'unset', path: sectionPath(entry, 'compat') })
+      if (patch.models === undefined && starterById !== undefined && Array.isArray(user.models)) {
+        const reconciled = reconcileModelList(user.models)
+        if (!sameValue(user.models, reconciled)) {
+          ops.push({ op: 'set', path: sectionPath(entry, 'models'), value: reconciled })
+        }
+      }
     }
     let newKey
     let dropRef

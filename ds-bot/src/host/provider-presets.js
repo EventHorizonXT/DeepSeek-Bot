@@ -3,11 +3,18 @@
 // that DSH's llm-pi-ai catalog does not ship natively, written as standard declared routes
 // so DSH itself is never patched and configured users keep working even if a preset changes.
 
+const freezeCompatByApi = map => Object.freeze(
+  Object.fromEntries(Object.entries(map).map(([api, switches]) => [api, Object.freeze({ ...switches })])),
+)
+
 const freezeModels = list => Object.freeze(list.map(model => Object.freeze({
   ...model,
   ...(Array.isArray(model.input) ? { input: Object.freeze([...model.input]) } : {}),
   ...(model.reasoningEfforts && typeof model.reasoningEfforts === 'object'
     ? { reasoningEfforts: Object.freeze({ ...model.reasoningEfforts }) }
+    : {}),
+  ...(model.compatByApi && typeof model.compatByApi === 'object'
+    ? { compatByApi: freezeCompatByApi(model.compatByApi) }
     : {}),
 })))
 
@@ -17,6 +24,8 @@ const EFFORTS_GLM52 = Object.freeze({ off: 'none', high: 'high', max: 'max' })
 const EFFORTS_TOGGLE = Object.freeze({ off: null, high: 'high' })
 const EFFORTS_QWEN38 = Object.freeze({ low: 'low', medium: 'medium', xhigh: 'xhigh' })
 const EFFORTS_MINIMAX_M31 = Object.freeze({ low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' })
+const COMPAT_NO_EFFORT = freezeCompatByApi({ 'openai-completions': { supportsReasoningEffort: false } })
+const COMPAT_ANTHROPIC_ADAPTIVE = freezeCompatByApi({ 'anthropic-messages': { forceAdaptiveThinking: true } })
 
 const STEPFUN_MODELS = freezeModels([
   { id: 'step-5-preview', name: 'Step 5 Preview', contextWindow: 1000000, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
@@ -25,31 +34,31 @@ const STEPFUN_MODELS = freezeModels([
 ])
 
 const MINIMAX_PLAN_MODELS = freezeModels([
-  { id: 'MiniMax-M4', name: 'MiniMax M4', contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'MiniMax-M3.1-Flash', name: 'MiniMax M3.1 Flash', contextWindow: 1000000, maxTokens: 524288, input: ['text', 'image'], reasoningEfforts: EFFORTS_MINIMAX_M31, compatByApi: COMPAT_ANTHROPIC_ADAPTIVE },
   { id: 'MiniMax-M3', name: 'MiniMax M3', contextWindow: 1000000, maxTokens: 524288, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
-  { id: 'MiniMax-M3.1-Flash', name: 'MiniMax M3.1 Flash', contextWindow: 1000000, maxTokens: 524288, input: ['text', 'image'], reasoningEfforts: EFFORTS_MINIMAX_M31 },
   { id: 'MiniMax-M2.7', name: 'MiniMax M2.7', contextWindow: 204800, maxTokens: 131072, input: ['text'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'MiniMax-M2.7-highspeed', name: 'MiniMax M2.7 Highspeed', contextWindow: 204800, maxTokens: 131072, input: ['text'], reasoningEfforts: EFFORTS_STANDARD },
 ])
 
 const ZAI_API_MODELS = freezeModels([
   { id: 'glm-5.3', name: 'GLM-5.3', contextWindow: 1000000, maxTokens: 131072, input: ['text'], reasoningEfforts: EFFORTS_LOW_HIGH_MAX },
   { id: 'glm-5.3-flash', name: 'GLM-5.3 Flash', contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'], reasoningEfforts: EFFORTS_LOW_HIGH_MAX },
   { id: 'glm-5.2', name: 'GLM-5.2', contextWindow: 1000000, maxTokens: 131072, input: ['text'], reasoningEfforts: EFFORTS_GLM52 },
-  { id: 'glm-4.7', name: 'GLM-4.7', contextWindow: 204800, maxTokens: 131072, input: ['text'], reasoningEfforts: EFFORTS_TOGGLE },
+  { id: 'glm-4.7', name: 'GLM-4.7', contextWindow: 204800, maxTokens: 131072, input: ['text'], reasoningEfforts: EFFORTS_TOGGLE, compatByApi: COMPAT_NO_EFFORT },
 ])
 
 const KIMI_CODE_MODELS = freezeModels([
   { id: 'k3.1-pro', name: 'Kimi K3.1 Pro', contextWindow: 1048576, maxTokens: 1048576, input: ['text', 'image'], reasoningEfforts: EFFORTS_LOW_HIGH_MAX },
   { id: 'k3.1-pro-highspeed', name: 'Kimi K3.1 Pro Highspeed', contextWindow: 1048576, maxTokens: 1048576, input: ['text', 'image'], reasoningEfforts: EFFORTS_LOW_HIGH_MAX },
   { id: 'k3', name: 'Kimi K3', contextWindow: 1048576, maxTokens: 1048576, input: ['text', 'image'], reasoningEfforts: EFFORTS_LOW_HIGH_MAX },
-  { id: 'kimi-for-coding', name: 'Kimi For Coding', contextWindow: 1048576, maxTokens: 32768, input: ['text', 'image'], reasoningEfforts: EFFORTS_STANDARD },
+  { id: 'kimi-for-coding', name: 'Kimi For Coding', contextWindow: 1048576, maxTokens: 32768, input: ['text', 'image'], reasoningEfforts: EFFORTS_LOW_HIGH_MAX },
 ])
 
 const QWEN_API_MODELS = freezeModels([
   { id: 'qwen4-max-preview', name: 'Qwen4 Max Preview', contextWindow: 1000000, maxTokens: 393216, input: ['text', 'image'], reasoningEfforts: EFFORTS_QWEN38 },
   { id: 'qwen3.8-max', name: 'Qwen3.8 Max', contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'], reasoningEfforts: EFFORTS_QWEN38 },
   { id: 'qwen3.8-flash', name: 'Qwen3.8 Flash', contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'], reasoningEfforts: EFFORTS_QWEN38 },
-  { id: 'qwen3.7-plus', name: 'Qwen3.7 Plus', contextWindow: 1000000, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_TOGGLE },
+  { id: 'qwen3.7-plus', name: 'Qwen3.7 Plus', contextWindow: 1000000, maxTokens: 65536, input: ['text', 'image'], reasoningEfforts: EFFORTS_TOGGLE, compatByApi: COMPAT_NO_EFFORT },
 ])
 
 const VOLCENGINE_API_MODELS = freezeModels([
@@ -176,7 +185,7 @@ export const BUILTIN_PROVIDER_PRESETS = Object.freeze({
       'anthropic-messages': 'https://api.z.ai/api/anthropic',
     }),
     compat: Object.freeze({
-      'openai-completions': Object.freeze({ thinkingFormat: 'zai' }),
+      'openai-completions': Object.freeze({ thinkingFormat: 'zai', supportsReasoningEffort: true }),
     }),
     officialHosts: Object.freeze(['api.z.ai']),
     keyUrl: 'https://z.ai/manage-apikey/apikey-list',
@@ -192,7 +201,7 @@ export const BUILTIN_PROVIDER_PRESETS = Object.freeze({
       'anthropic-messages': 'https://open.bigmodel.cn/api/anthropic',
     }),
     compat: Object.freeze({
-      'openai-completions': Object.freeze({ thinkingFormat: 'zai' }),
+      'openai-completions': Object.freeze({ thinkingFormat: 'zai', supportsReasoningEffort: true }),
     }),
     officialHosts: Object.freeze(['open.bigmodel.cn']),
     keyUrl: 'https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys',
@@ -207,6 +216,9 @@ export const BUILTIN_PROVIDER_PRESETS = Object.freeze({
       'openai-completions': 'https://api.kimi.ai/coding/v1',
       'anthropic-messages': 'https://api.kimi.ai/coding',
     }),
+    compat: Object.freeze({
+      'openai-completions': Object.freeze({ supportsReasoningEffort: true }),
+    }),
     officialHosts: Object.freeze(['api.kimi.ai']),
     keyUrl: 'https://www.kimi.com/code/console',
     models: KIMI_CODE_MODELS,
@@ -220,7 +232,7 @@ export const BUILTIN_PROVIDER_PRESETS = Object.freeze({
       'openai-completions': 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
     }),
     compat: Object.freeze({
-      'openai-completions': Object.freeze({ thinkingFormat: 'qwen' }),
+      'openai-completions': Object.freeze({ thinkingFormat: 'qwen', supportsReasoningEffort: true }),
     }),
     officialHosts: Object.freeze(['dashscope-intl.aliyuncs.com']),
     keyUrl: 'https://modelstudio.console.alibabacloud.com/?tab=model#/api-key',
@@ -235,7 +247,7 @@ export const BUILTIN_PROVIDER_PRESETS = Object.freeze({
       'openai-completions': 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     }),
     compat: Object.freeze({
-      'openai-completions': Object.freeze({ thinkingFormat: 'qwen' }),
+      'openai-completions': Object.freeze({ thinkingFormat: 'qwen', supportsReasoningEffort: true }),
     }),
     officialHosts: Object.freeze(['dashscope.aliyuncs.com']),
     keyUrl: 'https://bailian.console.aliyun.com/?tab=model#/api-key',
@@ -545,6 +557,34 @@ export function presetBaseURL(preset, api) {
 export function presetCompat(preset, api) {
   if (!preset || typeof api !== 'string' || !preset.compat || !Object.hasOwn(preset.compat, api)) return undefined
   return preset.compat[api]
+}
+
+export function presetModelCompat(model, api) {
+  if (!model || typeof api !== 'string' || !model.compatByApi || !Object.hasOwn(model.compatByApi, api)) return undefined
+  return model.compatByApi[api]
+}
+
+// Reconcile a model's compat switches when projecting or switching a preset's protocol.
+// Drops starter-managed switches that belong to another protocol (which dsh-llm-pi-ai would
+// strictly reject), preserves any unrelated user overrides, and applies the target protocol's
+// official starter compat switches when `official` is true.
+export function reconcileStarterCompat(existingCompat, starter, api, { official = true } = {}) {
+  const managedKeys = new Set()
+  if (starter?.compatByApi && typeof starter.compatByApi === 'object') {
+    for (const switches of Object.values(starter.compatByApi)) {
+      for (const key of Object.keys(switches)) managedKeys.add(key)
+    }
+  }
+  const target = official ? presetModelCompat(starter, api) : undefined
+  const out = {}
+  if (target) Object.assign(out, target)
+  if (existingCompat && typeof existingCompat === 'object' && !Array.isArray(existingCompat)) {
+    for (const [key, value] of Object.entries(existingCompat)) {
+      if (managedKeys.has(key) && (!target || !Object.hasOwn(target, key))) continue
+      out[key] = value
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined
 }
 
 export function isOfficialPresetEndpoint(preset, baseURL) {
