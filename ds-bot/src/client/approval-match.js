@@ -74,8 +74,7 @@ export function approvalViewOf(entry) {
  */
 export function interactionApprovalOf(pendingInteraction) {
   if (!pendingInteraction || typeof pendingInteraction !== 'object') return null
-  const kind = pendingInteraction.kind
-  if (kind !== 'approval' && kind !== 'permission') return null
+  if (pendingInteraction.kind !== 'approval') return null
   const tool = nonEmptyString(pendingInteraction.tool) || nonEmptyString(pendingInteraction.toolName)
   const callId = nonEmptyString(pendingInteraction.callId ?? pendingInteraction.toolCallId)
   const id = nonEmptyString(pendingInteraction.id) || nonEmptyString(pendingInteraction.requestId) || callId || 'interaction-approval'

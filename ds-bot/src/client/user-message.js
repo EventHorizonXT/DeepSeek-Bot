@@ -9,7 +9,7 @@ import { useSessionMentions } from './session-mentions.js'
 import { detectSecrets, maskSecrets, projectSecretsToSlice } from '../shared/secret-mask.js'
 import { call } from './api.js'
 import { BotMark } from './mark.js'
-import { CheckIcon, CloseIcon, CopyIcon, DownloadIcon, EyeIcon, FileIcon, HideIcon, ImageIcon } from './icons.js'
+import { CheckIcon, CloseIcon, CopyIcon, EyeIcon, FileIcon, HideIcon, ImageIcon } from './icons.js'
 import { DeepViewFileRows } from './ui/deep-view.js'
 import { t } from './i18n.js'
 import { lruGet, lruSet } from './memo.js'
@@ -372,24 +372,11 @@ export function PresentedFiles({ files, openFile, actions }) {
       .catch(() => (canOpen && target !== null ? savePresentedFile(target) : Promise.reject(new Error())))
       .catch(() => { actions?.notice?.(t('Could not save this file')) })
   }
-  const rowActions = (item) => {
-    if (!canOpen || item.target === null) return []
-    return [{
-      key: 'download',
-      dataAction: 'download',
-      label: t('Download'),
-      icon: h(DownloadIcon),
-      onClick: () => {
-        void savePresentedFile(item.target).catch(() => { actions?.notice?.(t('Could not save this file')) })
-      },
-    }]
-  }
   return h(DeepViewFileRows, {
     className: 'bt-pfiles',
     files: items,
-    collapseAt: 4,
+    collapseAt: 0,
     onOpen: open,
-    actions: rowActions,
   })
 }
 

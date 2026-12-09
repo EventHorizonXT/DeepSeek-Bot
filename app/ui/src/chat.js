@@ -727,27 +727,40 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
     [pending],
   )
 
-  const hooksRef = useRef(hooks)
-  hooksRef.current = hooks
   const stableHooks = useMemo(() => {
-    const bind = (name, fallback) => s => (hooksRef.current[name] ? hooksRef.current[name](s) : s(fallback))
+    const bind = (fn, fallback) => (typeof fn === 'function' ? fn : s => s(fallback))
     return {
-      useRoster: s => hooksRef.current.useRoster(s),
-      useCards: bind('useCards', EMPTY_OBJ),
-      useHeldCards: bind('useHeldCards', EMPTY_OBJ),
-      useComputer: bind('useComputer', EMPTY_OBJ),
-      useBrowserHolds: bind('useBrowserHolds', EMPTY_OBJ),
-      useBrowserTabs: bind('useBrowserTabs', EMPTY_OBJ),
-      useBrowserPages: bind('useBrowserPages', EMPTY_OBJ),
-      useWork: bind('useWork', EMPTY_WORK),
-      useUserQuestions: bind('useUserQuestions', EMPTY_LIST),
-      useConnection: bind('useConnection', CONNECTED_STATE),
-      useUi: bind('useUi', EMPTY_OBJ),
-      useSessionStatus: bind('useSessionStatus', EMPTY_MAP),
-      useSessions: bind('useSessions', EMPTY_SESSIONS),
-      useSessionQueues: bind('useSessionQueues', EMPTY_OBJ),
+      useRoster: hooks.useRoster,
+      useCards: bind(hooks.useCards, EMPTY_OBJ),
+      useHeldCards: bind(hooks.useHeldCards, EMPTY_OBJ),
+      useComputer: bind(hooks.useComputer, EMPTY_OBJ),
+      useBrowserHolds: bind(hooks.useBrowserHolds, EMPTY_OBJ),
+      useBrowserTabs: bind(hooks.useBrowserTabs, EMPTY_OBJ),
+      useBrowserPages: bind(hooks.useBrowserPages, EMPTY_OBJ),
+      useWork: bind(hooks.useWork, EMPTY_WORK),
+      useUserQuestions: bind(hooks.useUserQuestions, EMPTY_LIST),
+      useConnection: bind(hooks.useConnection, CONNECTED_STATE),
+      useUi: bind(hooks.useUi, EMPTY_OBJ),
+      useSessionStatus: bind(hooks.useSessionStatus, EMPTY_MAP),
+      useSessions: bind(hooks.useSessions, EMPTY_SESSIONS),
+      useSessionQueues: bind(hooks.useSessionQueues, EMPTY_OBJ),
     }
-  }, [])
+  }, [
+    hooks.useRoster,
+    hooks.useCards,
+    hooks.useHeldCards,
+    hooks.useComputer,
+    hooks.useBrowserHolds,
+    hooks.useBrowserTabs,
+    hooks.useBrowserPages,
+    hooks.useWork,
+    hooks.useUserQuestions,
+    hooks.useConnection,
+    hooks.useUi,
+    hooks.useSessionStatus,
+    hooks.useSessions,
+    hooks.useSessionQueues,
+  ])
   const subagentSessionId = viewingSubagent?.sessionId ?? null
   const isViewingSubagent = Boolean(viewingSubagent)
   const tail = useMemo(() => h(ChatTail, {

@@ -88,7 +88,7 @@ test('DeepView renders one card anatomy for host cards, settled cards and show_v
   assert.equal(findAll(settled, n => String(n.props?.className ?? '').includes('bt-q-settled')).length, 1)
   assert.equal(findAll(settled, n => n.props?.className === 'bt-q-check').length, 1)
   // SettledFrame head uses <div role="button"> (never nested <button> / <p>) with headerAction as sibling.
-  const settledHead = findAll(settled, n => String(n.props?.className ?? '').includes('bt-q-head'))[0]
+  const settledHead = findAll(settled, n => /(^| )bt-q-head( |$)/.test(String(n.props?.className ?? '')))[0]
   assert.equal(settledHead.type, 'div')
   assert.equal(settledHead.props.role, 'button')
   assert.equal(findAll(settledHead, n => n.type === 'button').length, 0, 'no nested <button> inside settled head')

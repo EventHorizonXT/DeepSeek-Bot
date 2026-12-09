@@ -5,7 +5,7 @@
 // `deep-view`. Layout/placement is owned by the enclosing container (`.bt-q-inline` in
 // transcript and tail, or panel body inside DynamicIsland / Inbox / details), never by
 // frame props.
-import { createElement as h, Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createElement as h, Fragment, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, CloseIcon, CopyIcon, FileIcon } from '../icons.js'
 import { SPRING_POP, SPRING_SHAPE, SPRING_SLIDE, SPRING_TAP, spring } from '../motion.js'
@@ -32,7 +32,7 @@ export function renderActionButton(item, index) {
     key: item.key ?? index,
     type: item.type ?? 'button',
     className: cls,
-    disabled: item.disabled || item.busy || undefined,
+    disabled: Boolean(item.disabled || item.busy),
     'aria-busy': item.busy || undefined,
     'aria-label': item.ariaLabel,
     'aria-expanded': item.ariaExpanded,
@@ -325,13 +325,21 @@ export function DeepViewRow({
 
 // Single blueprint renderer slot, wired exclusively by `../deep-view-blueprint.js`.
 let blueprintRenderer = null
+const blueprintListeners = new Set()
+
+function subscribeBlueprintRenderer(listener) {
+  blueprintListeners.add(listener)
+  return () => { blueprintListeners.delete(listener) }
+}
 
 /**
  * Registers the `show_view` blueprint renderer. Must only be called by `../deep-view-blueprint.js`.
  * @param {((props: object) => any) | null} renderer
  */
 export function setBlueprintRenderer(renderer) {
+  if (blueprintRenderer === renderer) return
   blueprintRenderer = renderer
+  for (const listener of blueprintListeners) listener()
 }
 
 export function getBlueprintRenderer() {
@@ -339,9 +347,14 @@ export function getBlueprintRenderer() {
 }
 
 // Stable blueprint exit: falls back gracefully to a plain DeepView notice when the
-// lazy blueprint renderer is not mounted yet, never throwing.
+// lazy blueprint renderer is not mounted yet, and re-renders automatically once
+// `setBlueprintRenderer` registers a renderer.
 export function BlueprintSlot(props) {
-  const renderer = blueprintRenderer
+  const renderer = useSyncExternalStore(
+    subscribeBlueprintRenderer,
+    getBlueprintRenderer,
+    getBlueprintRenderer,
+  )
   if (renderer === null) {
     return h(DeepView, {
       title: props?.title ?? null,
@@ -547,14 +560,11 @@ export function DeepViewFileRows({
     : null)
 }
 
+const COLUMN_CENTER_SELECTOR = '[data-bt-center], .dsb-chat, [data-conversation-content], [class*="_centerCol"], .dshDesktopConversationSurface'
+
 function findColumnCenter(anchor) {
   if (!anchor || typeof anchor.closest !== 'function') return null
-  return anchor.closest('[data-bt-center]')
-    ?? anchor.closest('.dsb-chat')
-    ?? anchor.closest('[data-conversation-content]')
-    ?? anchor.closest('[class*="_centerCol"]')
-    ?? anchor.closest('.dshDesktopConversationSurface')
-    ?? null
+  return anchor.closest(COLUMN_CENTER_SELECTOR) ?? null
 }
 
 function findColumnFlow(center) {
@@ -570,10 +580,32 @@ function findComposerSeat(center, anchor) {
     ?? null
 }
 
+function movePreservingFocus(host, move) {
+  const doc = host?.ownerDocument ?? (typeof document !== 'undefined' ? document : null)
+  const active = doc?.activeElement ?? null
+  const inside = Boolean(active && typeof host.contains === 'function' && host.contains(active))
+  let selStart = null
+  let selEnd = null
+  let selDir = undefined
+  if (inside && typeof active.selectionStart === 'number' && typeof active.selectionEnd === 'number') {
+    selStart = active.selectionStart
+    selEnd = active.selectionEnd
+    selDir = active.selectionDirection
+  }
+  move()
+  if (inside && doc?.activeElement !== active && typeof active.focus === 'function') {
+    try { active.focus({ preventScroll: true }) } catch { active.focus() }
+    if (selStart !== null && selEnd !== null && typeof active.setSelectionRange === 'function') {
+      try { active.setSelectionRange(selStart, selEnd, selDir) } catch { /* non-selectable input */ }
+    }
+  }
+}
+
 /**
  * Persistent unmount-free portal host that projects its children into the current
  * column's transcript flow (`[data-bt-flow]` / `[data-chat-flow]`), or before
  * `[data-composer-seat]` when `blank` is true and no flow exists yet.
+ * Never inserts into the composer's own dock when no column center is found.
  */
 export function IntoTranscript({ blank = false, children }) {
   const anchorRef = useRef(null)
@@ -593,28 +625,26 @@ export function IntoTranscript({ blank = false, children }) {
     const place = () => {
       const center = findColumnCenter(anchor)
       if (center === null) {
-        if (blank === true && anchor.parentNode) {
-          host.classList.add('bt-tail-blank-mode')
-          if (host.parentNode !== anchor.parentNode || host.nextSibling !== anchor) {
-            anchor.parentNode.insertBefore(host, anchor)
-          }
-          return
-        }
+        // Never mount business cards into the composer's input dock when no
+        // conversation column center exists; detach host while keeping React mounted.
+        host.classList?.remove('bt-tail-blank-mode')
         if (host.parentNode !== null) host.remove?.()
         return
       }
       const flow = findColumnFlow(center)
       if (flow !== null) {
-        host.classList.remove('bt-tail-blank-mode')
-        if (host.parentNode !== flow) flow.append(host)
+        host.classList?.remove('bt-tail-blank-mode')
+        if (host.parentNode !== flow) {
+          movePreservingFocus(host, () => flow.append(host))
+        }
         return
       }
       if (blank === true) {
         const seat = findComposerSeat(center, anchor)
         if (seat?.parentNode) {
-          host.classList.add('bt-tail-blank-mode')
+          host.classList?.add('bt-tail-blank-mode')
           if (host.parentNode !== seat.parentNode || host.nextSibling !== seat) {
-            seat.parentNode.insertBefore(host, seat)
+            movePreservingFocus(host, () => seat.parentNode.insertBefore(host, seat))
           }
           return
         }
@@ -683,7 +713,7 @@ body[data-ds-dark-theme] .bt-q{--bt-q-edge:color-mix(in srgb,var(--bt-ink) 16%,t
 .bt-q-x svg{width:14px;height:14px}
 .bt-q-x:hover{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-q-x:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
-:where(.bt-q-error){margin:0;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger);font-size:12px;line-height:16px;overflow-wrap:anywhere}
+.bt-q-error{margin:0;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger);font-size:12px;line-height:16px;overflow-wrap:anywhere}
 :where(.bt-card-kbd){display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;margin-left:5px;border-radius:4px;background:color-mix(in srgb,currentColor 14%,transparent);font:500 10px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;opacity:.8}
 .bt-q-submit,.bt-q-btn{flex:none;height:36px;padding:0 14px;border:0;border-radius:999px;font:inherit;font-size:14px;font-weight:500;cursor:pointer;transition:opacity .12s ease,background-color .12s ease,${spring(SPRING_TAP, 'scale')}}
 .bt-q-submit{background:var(--bt-accent);color:var(--bt-accent-ink);animation:bt-q-submit-in ${SPRING_TAP.duration}ms ${SPRING_TAP.easing} backwards,bt-veil-in .16s ease-out backwards}
@@ -731,13 +761,64 @@ body[data-ds-dark-theme] .bt-q.bt-q-settled[data-expandable]:not([data-open]):ho
 .bt-tail{display:flex;flex-direction:column;gap:6px;width:100%;min-width:0}
 .bt-tail:empty{display:none}
 .bt-tail>.bt-q-inline{margin:0}
-[data-bt-flow] .bt-tail,[data-chat-flow] .bt-tail{order:9999}
+[data-chat-flow] .bt-tail{order:9999}
 .bt-tail-host{display:contents}
 .bt-tail-blank-mode>.bt-tail{margin:auto auto 0;width:100%;max-width:var(--bt-chat-w,748px)}
 .bt-tail [data-leaving]{pointer-events:none;animation:bt-dock-out .15s ease-out forwards}
 @keyframes bt-dock-out{to{opacity:0;transform:translateY(6px) scale(.98)}}
 .bt-card-error-boundary{width:100%}
 .bt-card-error-min{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:12px;background:var(--bt-card);box-shadow:inset 0 0 0 1px var(--bt-line);font-size:13px;color:var(--bt-ink-2)}
+.dsb-tool{max-width:calc(var(--bt-msg-w,.86) * 100%);margin:2px 0;border-radius:12px;background:var(--bt-card);box-shadow:inset 0 0 0 1px var(--bt-line);overflow:hidden;box-sizing:border-box}
+body[data-bt-layout=flat] .dsb-tool{max-width:calc(var(--bt-flat-w,1) * 100%)}
+.dsb-tool[data-error]{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bt-danger) 35%,transparent)}
+.dsb-tool-head-row{display:flex;align-items:center;gap:4px;min-width:0}
+.dsb-tool-head-row>.dsb-tool-head{flex:1 1 auto;min-width:0;width:auto}
+.dsb-tool-head-action{flex:none;display:inline-flex;align-items:center;padding-right:8px}
+.dsb-tool-action{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:28px;min-width:28px;padding:0 10px;border:0;border-radius:6px;background:var(--bt-hover);box-shadow:inset 0 0 0 1px var(--bt-line);color:var(--bt-ink);font:inherit;font-size:11.5px;line-height:16px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background-color .12s ease,color .12s ease}
+.dsb-tool-action:hover:not(:disabled){background:var(--bt-active);color:var(--bt-accent)}
+.dsb-tool-action:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.dsb-tool-head{display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:6px 10px;border:0;background:none;color:var(--bt-ink);font:inherit;font-size:13px;line-height:18px;text-align:left;cursor:pointer;box-sizing:border-box;transition:background-color .12s ease}
+.dsb-tool-head:hover:not(:disabled){background:var(--bt-hover)}
+.dsb-tool-head:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
+.dsb-tool-head:disabled{cursor:default}
+.dsb-tool-dot{flex:none;width:7px;height:7px;border-radius:50%;corner-shape:round;background:var(--bt-green)}
+.dsb-tool[data-phase=preparing] .dsb-tool-dot,.dsb-tool[data-phase=start] .dsb-tool-dot{background:var(--bt-accent);animation:dsb-tool-pulse 1.3s ease-in-out infinite}
+.dsb-tool[data-error] .dsb-tool-dot{background:var(--bt-danger);animation:none}
+@keyframes dsb-tool-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.dsb-tool-icon{flex:none;display:inline-flex;align-items:center;color:var(--bt-ink-2)}
+.dsb-tool-icon svg{width:14px;height:14px}
+.dsb-tool-name{flex:none;font-weight:500;color:var(--bt-ink);white-space:nowrap}
+.dsb-tool-summary{flex:1 1 auto;min-width:0;color:var(--bt-ink-2);font-family:var(--bt-mono);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dsb-tool-meta{flex:none;margin-left:auto;display:inline-flex;align-items:center;gap:6px}
+.dsb-tool-state,.dsb-tool-time{flex:none;margin-left:auto;font-size:11px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dsb-tool-summary+.dsb-tool-state,.dsb-tool-summary+.dsb-tool-time{margin-left:0}
+.dsb-tool[data-error] .dsb-tool-state{color:var(--bt-danger)}
+.dsb-tool-chev{flex:none;display:inline-flex;align-items:center;color:var(--bt-ink-3);transition:transform .16s ease}
+.dsb-tool-name+.dsb-tool-chev{margin-left:auto}
+.dsb-tool-chev svg{width:13px;height:13px}
+.dsb-tool[data-open] .dsb-tool-chev{transform:rotate(90deg)}
+.dsb-tool-body{display:flex;flex-direction:column;gap:8px;min-width:0;padding:8px 10px 10px;border-top:1px solid var(--bt-line)}
+.dsb-tool-sec{display:flex;flex-direction:column;gap:4px;min-width:0}
+.dsb-tool-sec-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dsb-tool-sec-label{font-size:11px;line-height:16px;font-weight:500;color:var(--bt-ink-3)}
+.dsb-tool-sec[data-error] .dsb-tool-sec-label{color:var(--bt-danger)}
+.dsb-tool-copy{flex:none;min-width:28px;min-height:28px;padding:0;display:inline-grid;place-items:center}
+.dsb-tool-copy svg{width:13px;height:13px}
+.dsb-tool-pre{margin:0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-ink) 4.5%,transparent);color:var(--bt-ink);font-family:var(--bt-mono);font-size:12px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto;box-sizing:border-box}
+.dsb-tool-sec[data-error] .dsb-tool-pre{background:var(--bt-danger-soft);color:var(--bt-ink)}
+.dsb-tool-fold{align-self:flex-start;min-height:28px;padding:4px 8px;border:0;border-radius:6px;background:none;color:var(--bt-accent);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
+.dsb-tool-fold:hover{background:var(--bt-hover)}
+.dsb-tool-fold:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
+.dsb-tool-pill{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:999px;background:var(--bt-tag-bg);color:var(--bt-tag-ink);font-size:11px;line-height:20px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dsb-tool-pill[data-tone=ok]{background:color-mix(in srgb,var(--bt-green) 13%,transparent);color:color-mix(in srgb,var(--bt-green) 72%,var(--bt-ink))}
+.dsb-tool-pill[data-tone=warn]{background:color-mix(in srgb,var(--bt-warn) 14%,transparent);color:var(--bt-warn)}
+.dsb-tool-pill[data-tone=danger]{background:var(--bt-danger-soft);color:var(--bt-danger)}
+.bt-fail-row{max-width:100%}
+.bt-fail-row .dsb-tool-head{flex-wrap:wrap;align-items:flex-start}
+.bt-fail-row .dsb-tool-dot{margin-top:6px}
+.bt-fail-row .dsb-tool-name{flex:1 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.bt-fail-row .dsb-tool-summary{flex:1 0 100%;white-space:normal;overflow:visible;text-overflow:clip;padding-left:15px}
+.bt-fail-row-reason{display:block;font-family:var(--bt-mono);font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
 @media (max-width:640px){.bt-q{--bt-q-py:12px;--bt-q-px:14px;width:100%;max-width:none}.bt-q-inline>.bt-q,.bt-q-hold>.bt-q{width:100%;max-width:100%}}
 @media (prefers-reduced-motion:reduce){.bt-q{animation:bt-fade .12s ease-out backwards}.bt-q-settled,.bt-q-submit,.bt-q-expand,.bt-q.bt-q-settled[data-folding]>.bt-q-summary,.bt-tail [data-leaving]{animation:none}.bt-q-chevron,:where(.bt-q-foot>button){transition:none}}
 `

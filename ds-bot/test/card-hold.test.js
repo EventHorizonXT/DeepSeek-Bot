@@ -79,7 +79,7 @@ runInNewContext(outputFiles[0].text, {
   URL,
 })
 const { useDockHold, PendingQuestion, SettledQuestion, SecretCard, PendingView, AnsweredReply, SettledView, AnsweredCell, HandoffCall, HandoffTail, PendingHandoff, SettledHandoff, CellEmpty, makeTailContext } = module.exports
-const UI_CARRIERS = new Set(['DeepView', 'PendingFrame', 'SettledFrame', 'BlueprintCard', 'DeepViewOptions', 'DeepViewFields', 'DeepViewActions'])
+const UI_CARRIERS = new Set(['DeepView', 'PendingFrame', 'SettledFrame', 'DeepViewOptions', 'DeepViewFields', 'DeepViewActions'])
 const expand = (node) => {
   if (Array.isArray(node)) return node.map(expand)
   if (!node || typeof node !== 'object') return node
@@ -550,8 +550,10 @@ test('a handoff call draws its card only while the browser is held for that call
     const hooks = { ...browser, useBrowserHolds: pick => pick({ b2: props.hold }) }
     return mount(HandoffCall, { sessionId: 'b2', callId: 'call-1', roster, actions, heldCards: {}, hooks, ...props }).render()
   }
-  assert.equal(draw({ hold: handoff() }).type, PendingHandoff)
-  assert.equal(draw({ hold: handoff() }).props.inline, true)
+  const inlineCard = draw({ hold: handoff() })
+  assert.equal(inlineCard.props.className, 'bt-q-inline')
+  assert.equal(childOf(inlineCard).type, PendingHandoff)
+  assert.equal(childOf(inlineCard).props.inline, true)
   // Answered, another call's hold, no hold, a chat without the Bot, or no answer path: nothing, and no gap.
   for (const gone of [draw({ hold: undefined }), draw({ hold: handoff({ callId: 'call-2' }) }), draw({ hold: handoff(), roster: { byId: {} } }), draw({ hold: handoff(), actions: {} })]) {
     assert.equal(gone.type, CellEmpty)
@@ -578,9 +580,10 @@ test('the tail draws a handoff the transcript does not, and keeps one the user s
     }),
   }).render()
   const card = dock()
-  assert.equal(card.type, PendingHandoff)
+  assert.equal(card.props.className, 'bt-q-inline')
+  assert.equal(childOf(card).type, PendingHandoff)
   assert.equal(dock({ drawn: 1 }), null)
-  assert.equal(dock({ drawn: 1, held: 1 }).type, PendingHandoff)
+  assert.equal(childOf(dock({ drawn: 1, held: 1 })).type, PendingHandoff)
   assert.equal(dock({ hold: undefined }), null)
   assert.equal(dock({ hold: { by: 'user', reason: 'takeover', note: 'The user is controlling this browser.' } }), null)
   assert.equal(dock({ actions: {} }), null)

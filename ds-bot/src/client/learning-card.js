@@ -138,8 +138,8 @@ export function ProposalCard({ proposal, initialError = '', onFailure, onResolve
     badge: h('span', { className: 'bt-q-badge bt-learning-status' }, h('span', { className: 'bt-learning-dot', 'aria-hidden': true }), t('Awaiting approval')),
     footer: h(DeepViewActions, {
       actions: [
-        { key: 'decline', label: t('Decline'), variant: 'secondary', disabled: busy, onClick: () => void runAnswer(false) },
-        { key: 'approve', label: t('Approve'), icon: h(CheckIcon), variant: 'primary', disabled: busy, onClick: () => void runAnswer(true) },
+        { key: 'decline', label: t('Decline'), variant: 'secondary', className: 'bt-learning-decline', disabled: busy, onClick: () => void runAnswer(false) },
+        { key: 'approve', label: t('Approve'), icon: h(CheckIcon), variant: 'primary', className: 'bt-learning-approve', disabled: busy, onClick: () => void runAnswer(true) },
       ],
     }),
   }, change)

@@ -1058,15 +1058,18 @@ test('a question or view card closed without an answer on it stays at its call, 
   const dismissed = show(call('ask_user', 'q-dismissed', { args: asked }), { roster })
   assert.equal(find(dismissed, node => node.props?.className === 'bt-q-gone'), undefined)
   assert.equal(text(find(dismissed, node => node.props?.className === 'bt-q-badge')), 'Dismissed')
-  // Compact while folded: the question and badge only, plus the fold button (no dismiss/option buttons).
+  // Compact while folded: the question and badge only, plus the fold toggle (no dismiss/option buttons).
   assert.equal(text(dismissed), 'Which draft?Dismissed')
-  const qButtons = findAll(dismissed, node => node.type === 'button')
-  assert.equal(qButtons.length, 1)
-  assert.equal(qButtons[0].props?.className, 'bt-q-head bt-q-fold')
-  assert.equal(qButtons[0].props?.['aria-expanded'], false)
+  const qToggles = findAll(dismissed, node => node.props?.role === 'button')
+  assert.equal(qToggles.length, 1)
+  assert.equal(qToggles[0].type, 'div')
+  assert.equal(qToggles[0].props?.tabIndex, 0)
+  assert.equal(qToggles[0].props?.className, 'bt-q-head bt-q-fold')
+  assert.equal(qToggles[0].props?.['aria-expanded'], false)
+  assert.equal(findAll(dismissed, node => node.type === 'button').length, 0)
   // Without detail or options, no fold toggle is rendered.
   const bare = show(call('ask_user', 'q-bare', { args: bareAsked }), { roster })
-  assert.equal(find(bare, node => node.type === 'button'), undefined)
+  assert.equal(find(bare, node => node.type === 'button' || node.props?.role === 'button'), undefined)
   const replied = show(call('ask_user', 'q-replied', { args: asked }), { roster })
   assert.equal(text(find(replied, node => node.props?.className === 'bt-q-badge')), 'Answered by message')
   // Answered on the card: the reply message carries the card, the call leaves no gap.
@@ -1074,10 +1077,13 @@ test('a question or view card closed without an answer on it stays at its call, 
   assert.ok(find(answered, node => node.props?.className === 'bt-q-gone') !== undefined)
   const view = show(call('show_view', 'v-dismissed', { args: pick }), { roster })
   assert.equal(text(view), 'Pick a laneDismissed')
-  const vButtons = findAll(view, node => node.type === 'button')
-  assert.equal(vButtons.length, 1)
-  assert.equal(vButtons[0].props?.className, 'bt-q-head bt-q-fold')
-  assert.equal(vButtons[0].props?.['aria-expanded'], false)
+  const vToggles = findAll(view, node => node.props?.role === 'button')
+  assert.equal(vToggles.length, 1)
+  assert.equal(vToggles[0].type, 'div')
+  assert.equal(vToggles[0].props?.tabIndex, 0)
+  assert.equal(vToggles[0].props?.className, 'bt-q-head bt-q-fold')
+  assert.equal(vToggles[0].props?.['aria-expanded'], false)
+  assert.equal(findAll(view, node => node.type === 'button').length, 0)
   assert.ok(find(show(call('show_view', 'v-answered', { args: pick }), { roster }), node => node.props?.className === 'bt-q-gone') !== undefined)
 })
 
@@ -1458,12 +1464,13 @@ test('a group reply shows presented file cards, preserves avatar on files-only m
     { botId: 'writer', text: '', presented: [{ path: windowsPath }, { path: '' }] },
   ]
   const out = show(call('group_relay', 'direct', { content: { replies } }), { sessionId: 'room', openFile: path => { opened.push(path); return Promise.resolve() } })
-  const cards = findAll(out, node => node.type === 'button' && String(node.props?.className).includes('bt-pfile'))
-  assert.deepEqual(cards.map(text), ['report.docxFinal report', 'notes.md'])
-  assert.deepEqual(cards.map(node => node.props.title), ['/work/report.docx', windowsPath])
+  const rows = findAll(out, node => String(node.props?.className).includes('dsb-deliverable') && !String(node.props?.className).includes('dsb-deliverables') && !String(node.props?.className).includes('dsb-deliverable-'))
+  const links = findAll(out, node => node.type === 'button' && String(node.props?.className).includes('dsb-deliverable-link'))
+  assert.deepEqual(rows.map(text), ['report.docxFinal report', 'notes.md'])
+  assert.deepEqual(links.map(node => node.props.title), ['/work/report.docx', windowsPath])
   assert.equal(findAll(out, node => node.props?.className === 'bt-group-msg').length, 1)
   assert.equal(count(text(out), 'The report is ready.'), 1)
-  for (const card of cards) card.props.onClick()
+  for (const link of links) link.props.onClick()
   await Promise.resolve()
   assert.deepEqual(opened, ['/work/report.docx', windowsPath])
 
@@ -1483,8 +1490,8 @@ test('a group reply shows presented file cards, preserves avatar on files-only m
   })
   assert.equal(findAll(out2, node => node.props?.className === 'bt-lead').length, 1, 'files-only message keeps avatar lead in bubble layout')
   assert.equal(findAll(out2, node => node.props?.className === 'bt-pfiles-row').length, 1)
-  const card2 = find(out2, node => node.type === 'button' && String(node.props?.className).includes('bt-pfile'))
-  card2.props.onClick()
+  const link2 = find(out2, node => node.type === 'button' && String(node.props?.className).includes('dsb-deliverable-link'))
+  link2.props.onClick()
   await Promise.resolve()
   assert.deepEqual(JSON.parse(JSON.stringify(desktopOpened)), [{ path: '/work/only.pdf', sessionId: 'member-s1' }])
 
@@ -1494,7 +1501,7 @@ test('a group reply shows presented file cards, preserves avatar on files-only m
     openFile: () => Promise.reject(new Error('not found')),
     actions: { notice: msg => notices.push(msg) },
   })
-  find(out3, node => node.type === 'button' && String(node.props?.className).includes('bt-pfile')).props.onClick()
+  find(out3, node => node.type === 'button' && String(node.props?.className).includes('dsb-deliverable-link')).props.onClick()
   await new Promise(resolve => setTimeout(resolve, 10))
   assert.equal(notices.length, 1)
 })
@@ -1531,9 +1538,9 @@ test('a group post trigger and ChatRows earlier part pass openFile through to pr
     useTurnClock: select => select({}), useUi: select => select({ visits: {}, reactions: {} }),
   }))
   effects = []
-  const cards = findAll(out, entry => entry.type === 'button' && String(entry.props?.className).includes('bt-pfile'))
-  assert.deepEqual(cards.map(text), ['plan.pdf'])
-  cards[0].props.onClick()
+  const links = findAll(out, entry => entry.type === 'button' && String(entry.props?.className).includes('dsb-deliverable-link'))
+  assert.deepEqual(links.map(text), ['plan.pdf'])
+  links[0].props.onClick()
   await Promise.resolve()
   assert.deepEqual(opened, ['/work/plan.pdf'])
 
@@ -1543,9 +1550,10 @@ test('a group post trigger and ChatRows earlier part pass openFile through to pr
     sessionId: 'room', roster: team(), actions: {}, openFile,
   }))
   effects = []
-  const earlierCards = findAll(rowsOut, entry => entry.type === 'button' && String(entry.props?.className).includes('bt-pfile'))
-  assert.deepEqual(earlierCards.map(text), ['old.pdfArchived'])
-  earlierCards[0].props.onClick()
+  const earlierRows = findAll(rowsOut, entry => String(entry.props?.className).includes('dsb-deliverable') && !String(entry.props?.className).includes('dsb-deliverables') && !String(entry.props?.className).includes('dsb-deliverable-'))
+  const earlierLinks = findAll(rowsOut, entry => entry.type === 'button' && String(entry.props?.className).includes('dsb-deliverable-link'))
+  assert.deepEqual(earlierRows.map(text), ['old.pdfArchived'])
+  earlierLinks[0].props.onClick()
   await Promise.resolve()
   assert.deepEqual(opened, ['/work/plan.pdf', '/work/old.pdf'])
 })

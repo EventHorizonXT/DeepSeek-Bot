@@ -142,9 +142,11 @@ test('IntoTranscript preserves component instance, textarea value, and selection
 
     const taBefore = document.getElementById('draft-box')
     assert.ok(taBefore)
+    taBefore.focus()
     taBefore.value = 'user typing draft'
     taBefore.selectionStart = 5
     taBefore.selectionEnd = 11
+    assert.equal(document.activeElement, taBefore, 'textarea focused before migration')
     assert.equal(mounts, 1)
     assert.equal(unmounts, 0)
 
@@ -161,6 +163,7 @@ test('IntoTranscript preserves component instance, textarea value, and selection
     assert.equal(unmounts, 0, 'child component must NOT unmount on blank -> flow migration')
     const taAfter = document.getElementById('draft-box')
     assert.equal(taAfter, taBefore, 'textarea DOM instance must stay identical')
+    assert.equal(document.activeElement, taAfter, 'focus must be preserved across blank -> flow reparenting')
     assert.equal(taAfter.value, 'user typing draft')
     assert.equal(taAfter.selectionStart, 5)
     assert.equal(taAfter.selectionEnd, 11)
@@ -212,6 +215,39 @@ test('IntoTranscript never leaks across sibling columns via global document.quer
 
     await act(async () => { root.unmount() })
     assert.equal(document.querySelectorAll('.bt-tail-host').length, 0)
+  } finally {
+    env.dispose()
+  }
+})
+
+test('IntoTranscript never mounts into anchor parent (input dock) when no column center exists', async () => {
+  const env = installDom(`<!doctype html><html><body>
+    <div id="input-dock" data-slot="conversation.input.dock">
+      <div id="dock-mount"></div>
+    </div>
+  </body></html>`)
+  try {
+    const { document, IntoTranscript } = env
+    let mounts = 0
+    let unmounts = 0
+    function StrayCard() {
+      useEffect(() => {
+        mounts += 1
+        return () => { unmounts += 1 }
+      }, [])
+      return h('div', { id: 'never-in-dock' }, 'Card')
+    }
+    const mountPoint = document.getElementById('dock-mount')
+    const root = createRoot(mountPoint)
+    await act(async () => {
+      root.render(h(IntoTranscript, { blank: true }, h(StrayCard)))
+    })
+    const dock = document.getElementById('input-dock')
+    assert.equal(dock.querySelector('#never-in-dock'), null, 'card must NEVER mount inside input dock')
+    assert.equal(dock.querySelector('.bt-tail-host'), null, 'host must stay detached when no column center exists')
+    assert.equal(mounts, 1, 'child stays mounted inside detached host until column appears')
+    assert.equal(unmounts, 0)
+    await act(async () => { root.unmount() })
   } finally {
     env.dispose()
   }

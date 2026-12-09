@@ -2022,9 +2022,14 @@ function GroupFailureEvent({ reply, bot }) {
   }
   return h(DeepViewRow, {
     className: 'bt-event bt-event-error bt-fail-row',
+    headClassName: facts.length > 0 ? 'bt-fail-row-toggle' : '',
     isError: true,
     label: t('{name} stopped: {reason}. {hint}', { name: bot.name, reason, hint }),
-    summary: detail && !open ? detail : null,
+    summary: detail && !open ? h('span', { className: 'bt-fail-row-reason', 'data-provider-reason': '' }, detail) : null,
+    summaryTitle: detail || undefined,
+    badges: facts.length > 0
+      ? [h('span', { key: 'toggle', className: 'bt-fail-row-toggle-label' }, open ? t('Hide details') : t('Details'))]
+      : null,
     hasBody: facts.length > 0,
     expanded: open,
     onToggle: facts.length > 0 ? () => setOpen(value => !value) : null,

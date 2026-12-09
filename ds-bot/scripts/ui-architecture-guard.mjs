@@ -19,10 +19,85 @@
 //
 // --write only lowers counts. Adding a new baseline entry must be done by hand so it shows in review.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const PLUGIN = resolve(import.meta.dirname, '..')
+
+function loadAcornOptional() {
+  const repoDir = resolve(PLUGIN, '..')
+  for (const anchor of [
+    join(PLUGIN, 'package.json'),
+    join(PLUGIN, 'dev', 'harness', 'package.json'),
+    join(repoDir, 'app', 'package.json'),
+  ]) {
+    try {
+      return createRequire(anchor)('acorn')
+    } catch {
+      // try next root
+    }
+  }
+  return null
+}
+
+const acorn = loadAcornOptional()
+
+function collectModuleSpecifiers(text) {
+  if (acorn) {
+    try {
+      const ast = acorn.parse(text, {
+        ecmaVersion: 'latest',
+        sourceType: 'module',
+        allowHashBang: true,
+      })
+      const specs = []
+      const walk = (node) => {
+        if (!node || typeof node !== 'object') return
+        if (
+          (node.type === 'ImportDeclaration'
+            || node.type === 'ExportNamedDeclaration'
+            || node.type === 'ExportAllDeclaration')
+          && node.source?.type === 'Literal'
+          && typeof node.source.value === 'string'
+        ) {
+          specs.push(node.source.value)
+        } else if (
+          node.type === 'ImportExpression'
+          && node.source?.type === 'Literal'
+          && typeof node.source.value === 'string'
+        ) {
+          specs.push(node.source.value)
+        } else if (
+          node.type === 'ImportExpression'
+          && node.source?.type === 'TemplateLiteral'
+          && node.source.expressions.length === 0
+          && node.source.quasis.length === 1
+        ) {
+          specs.push(node.source.quasis[0].value.cooked ?? node.source.quasis[0].value.raw ?? '')
+        }
+        for (const [k, v] of Object.entries(node)) {
+          if (k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue
+          if (Array.isArray(v)) {
+            for (const item of v) if (item && typeof item === 'object' && typeof item.type === 'string') walk(item)
+          } else if (v && typeof v === 'object' && typeof v.type === 'string') {
+            walk(v)
+          }
+        }
+      }
+      walk(ast)
+      return specs
+    } catch {
+      // Fall through to multiline regex on partial snippet inputs in unit tests.
+    }
+  }
+  const specs = []
+  for (const m of text.matchAll(FORBIDDEN_DEEP_VIEW_IMPORTS_RE)) {
+    const spec = m[1] ?? m[2] ?? m[3] ?? ''
+    if (spec) specs.push(spec)
+  }
+  return specs
+}
 const REPO = resolve(PLUGIN, '..')
 export const DEBT = join(PLUGIN, 'test', 'ui-architecture-debt.json')
 
@@ -103,7 +178,7 @@ const PURE_DEEP_VIEW_LAYER = new Set([
   'ds-bot/src/client/request-registry.js',
   'ds-bot/src/client/transcript-tail.js',
 ])
-const FORBIDDEN_DEEP_VIEW_IMPORTS_RE = /\b(?:import|export)\s+[^;\n]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g
+const FORBIDDEN_DEEP_VIEW_IMPORTS_RE = /\b(?:import|export)\s+[^;]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g
 const FORBIDDEN_SPECIFIER_RE = /^(?:deep-view(?:\/.*)?|(?:\.\.?\/)+(?:questions|secret-card|connectors|handoff-card|computer|model-menu|learning-card|btw|widget-cell|approval-card|deep-view-blueprint|plugin-tail)\.js)$/
 
 const SWITCH_RE = /\brole\s*:\s*['"]switch['"]|(?<!\[)\brole=["']switch["']/g
@@ -154,8 +229,7 @@ export const checks = {
   deepViewImports: (file, text) => {
     if (!file.endsWith('.js') || !PURE_DEEP_VIEW_LAYER.has(file)) return []
     const bad = []
-    for (const m of text.matchAll(FORBIDDEN_DEEP_VIEW_IMPORTS_RE)) {
-      const spec = m[1] ?? m[2] ?? ''
+    for (const spec of collectModuleSpecifiers(text)) {
       if (FORBIDDEN_SPECIFIER_RE.test(spec)) bad.push(`import:'${spec}'`)
     }
     return bad

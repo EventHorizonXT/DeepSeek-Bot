@@ -47,6 +47,8 @@ function dictationLimitMs(catalog) {
 export function useDictation(onText) {
   const [listening, setListening] = useState(false)
   const [note, setNote] = useState('')
+  const [noteSeq, setNoteSeq] = useState(0)
+  const showNote = (text) => { setNote(text); setNoteSeq(n => n + 1) }
   const recognition = useRef(null)
   const latest = useRef(onText)
   useEffect(() => { latest.current = onText }, [onText])
@@ -55,10 +57,10 @@ export function useDictation(onText) {
     if (!note) return undefined
     const timer = setTimeout(() => setNote(''), 2600)
     return () => clearTimeout(timer)
-  }, [note])
+  }, [note, noteSeq])
   const start = ({ continuous = true, onEnd, onError } = {}) => {
     const Api = speechApi()
-    if (!Api) { setNote(t('Dictation is not available in this browser')); return false }
+    if (!Api) { showNote(t('Dictation is not available in this browser')); return false }
     const engine = new Api()
     engine.lang = navigator.language || 'zh-CN'
     engine.interimResults = true
@@ -74,12 +76,12 @@ export function useDictation(onText) {
     }
     engine.onerror = (event) => {
       if (event.error === 'aborted' || event.error === 'no-speech') return
-      setNote(event.error === 'not-allowed' || event.error === 'service-not-allowed' ? t('Microphone access is blocked') : t("Couldn't hear that"))
+      showNote(event.error === 'not-allowed' || event.error === 'service-not-allowed' ? t('Microphone access is blocked') : t("Couldn't hear that"))
       onError?.(event.error)
     }
     engine.onend = () => { setListening(false); recognition.current = null; onEnd?.() }
     recognition.current = engine
-    try { engine.start(); setListening(true); return true } catch { setNote(t("Couldn't start dictation")); return false }
+    try { engine.start(); setListening(true); return true } catch { showNote(t("Couldn't start dictation")); return false }
   }
   const stop = () => recognition.current?.stop()
   const cancel = () => {
@@ -88,7 +90,7 @@ export function useDictation(onText) {
     setListening(false)
     try { engine?.abort?.() } catch { /* ignore */ }
   }
-  return { listening, note, start, stop, cancel }
+  return { listening, note, noteSeq, start, stop, cancel }
 }
 
 const WAVE_BARS = 5
@@ -159,7 +161,7 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
   }, [])
   useEffect(() => {
     if (dictation.note) actions.notice?.(dictation.note, { tone: 'warn' })
-  }, [dictation.note])
+  }, [dictation.note, dictation.noteSeq])
   const listening = dictation.listening || hostListening
   const cancelDictationRef = useRef(null)
   cancelDictationRef.current = () => {

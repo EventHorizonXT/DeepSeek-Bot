@@ -10,6 +10,7 @@ import { heldCardKey } from './sources.js'
 import { DEEP_VIEW_CSS } from 'deep-view/react'
 import { asText, checkShownView, choiceValue, inputDefault, resolve, viewInputs, viewScope } from 'deep-view/core'
 import { BlueprintCard, SettledViewBody, ViewMenuList, WidgetView } from './deep-view-blueprint.js'
+import { wrapCellBoundary } from './error-boundary.js'
 import { DeepView } from './ui/deep-view.js'
 import { keyLetter, useCardAction } from './ui/deep-view-blocks.js'
 
@@ -254,13 +255,19 @@ export function ViewTail({ ctx }) {
   }, [sessionId, view?.id, visible])
   if (!visible) {
     if (view === undefined && exiting) {
-      return h('div', { className: 'bt-q-inline', 'data-leaving': '' },
-        h(BlueprintCard, { key: exiting.id, title: exiting.title ?? '', view: exiting.view, busy: true }))
+      return wrapCellBoundary(
+        h('div', { className: 'bt-q-inline', 'data-leaving': '' },
+          h(BlueprintCard, { key: exiting.id, title: exiting.title ?? '', view: exiting.view, busy: true })),
+        { name: 'show_view', resetKey: `${sessionId}:${exiting.id}:leaving`, actions },
+      )
     }
     return null
   }
   const key = JSON.stringify([sessionId, view.id])
-  return h(PendingView, { key, sessionId, view, actions, inline: false })
+  return wrapCellBoundary(
+    h(PendingView, { key, sessionId, view, actions, inline: false }),
+    { name: 'show_view', resetKey: key, actions },
+  )
 }
 
 // An answered view rides on the reply message itself: the settled card, read-only.

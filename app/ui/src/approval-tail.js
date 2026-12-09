@@ -10,6 +10,7 @@ import { foregroundApprovalsOf, isApprovalDrawnInSession } from '../../../ds-bot
 export { alwaysAllowScopeLabel, cleanApprovalReason, foregroundApprovalsOf, matchApprovalShortcut, resolveApprovalReason }
 
 const EMPTY_APPROVALS = Object.freeze([])
+const EMPTY_BUCKET = Object.freeze({})
 
 /**
  * Renders pending foreground DM or Classic Agent tool approvals in the transcript tail,
@@ -18,11 +19,12 @@ const EMPTY_APPROVALS = Object.freeze([])
  */
 export function ApprovalTail({ ctx }) {
   const { botId, sessionId, subagentSessionId = null, actions, readOnly = false, use } = ctx
-  const approvals = use.work(work => work?.approvals) ?? EMPTY_APPROVALS
-  const cards = use.cards(state => state)
   const targetSessionId = subagentSessionId ?? sessionId
+  const approvals = use.work(work => work?.approvals) ?? EMPTY_APPROVALS
+  const sessionCards = use.cards(state => state?.[targetSessionId] ?? EMPTY_BUCKET)
+  const cardsForSession = sessionCards === EMPTY_BUCKET ? null : { [targetSessionId]: sessionCards }
   const pending = foregroundApprovalsOf(approvals, botId, sessionId, subagentSessionId)
-    .filter(entry => !isApprovalDrawnInSession(cards, targetSessionId, entry))
+    .filter(entry => !isApprovalDrawnInSession(cardsForSession, targetSessionId, entry))
   if (pending.length === 0) return null
   return pending.map(entry => h('div', { key: entry.id, className: 'bt-q-inline' },
     h(ToolApprovalCard, {

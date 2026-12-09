@@ -205,8 +205,10 @@ test('the guard draws nothing in the composer', () => {
     sessionId: 'bot-1', inputActions: inputActions(), actions: {},
     useUi: select => select({ paste: {} }), useInput: select => select({ attachmentIds: [] }),
   })
-  assert.equal(tree.type, 'span')
-  assert.equal(tree.props.className, 'bt-paste-guard')
+  const children = [tree.props?.children].flat(Infinity).filter(Boolean)
+  assert.equal(children.length, 1)
+  assert.equal(children[0].type, 'span')
+  assert.equal(children[0].props.className, 'bt-paste-guard')
 })
 
 // The shell's attachment rail, in id order: one titled file card per name.

@@ -17,6 +17,7 @@ import { ConnectorTail, MailTail } from './connectors.js'
 import { HandoffTail } from './handoff-card.js'
 import { LearningTail } from './learning-card.js'
 import { ModelChoiceTail } from './model-menu.js'
+import { blockingQuestionId } from './question-draft.js'
 import { QuestionCard, QuestionTail } from './questions.js'
 import {
   TAIL_ORDER,
@@ -40,6 +41,7 @@ export function InteractionTail({ ctx }) {
   const question = interactionQuestionOf(raw)
   if (question) {
     return h(QuestionCard, {
+      key: raw?.key ?? blockingQuestionId(question),
       sessionId: ctx.sessionId,
       matched: question,
       actions: ctx.actions,
