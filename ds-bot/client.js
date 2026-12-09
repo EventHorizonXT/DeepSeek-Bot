@@ -533,6 +533,11 @@ var init_zh = __esm({
       "Kind of provider": "服务商类型",
       "Known provider": "常用服务商",
       "Custom API": "自定义接口",
+      "Popular": "常用服务商",
+      "More providers": "更多服务商",
+      "Sponsored": "赞助",
+      "Get API key": "获取 API Key",
+      "Add at least one model, or paste the API key to fetch models": "请至少添加一个模型，或粘贴 API Key 以拉取模型",
       Provider: "服务商",
       "Choose a provider": "选择服务商",
       "Provider ID": "服务商 ID",
@@ -4634,6 +4639,11 @@ var init_ja = __esm({
       "Kind of provider": "プロバイダーの種類",
       "Known provider": "定番プロバイダー",
       "Custom API": "カスタム API",
+      "Popular": "よく使うプロバイダー",
+      "More providers": "その他のプロバイダー",
+      "Sponsored": "スポンサー",
+      "Get API key": "API キーを取得",
+      "Add at least one model, or paste the API key to fetch models": "モデルを少なくとも 1 つ追加するか、API キーを貼り付けてモデルを取得してください",
       "Provider": "プロバイダー",
       "Choose a provider": "プロバイダーを選択",
       "Provider ID": "プロバイダー ID",
@@ -9041,6 +9051,11 @@ var init_ko = __esm({
       "Kind of provider": "제공자 유형",
       "Known provider": "기본 제공자",
       "Custom API": "사용자 지정 API",
+      "Popular": "인기 제공자",
+      "More providers": "더 많은 제공자",
+      "Sponsored": "스폰서",
+      "Get API key": "API 키 발급",
+      "Add at least one model, or paste the API key to fetch models": "최소 1개의 모델을 추가하거나 API 키를 붙여 넣어 모델을 가져오세요",
       Provider: "제공자",
       "Choose a provider": "제공자 선택",
       "Provider ID": "제공자 ID",
@@ -13488,6 +13503,11 @@ var init_es = __esm({
       "Kind of provider": "Tipo de proveedor",
       "Known provider": "Proveedor conocido",
       "Custom API": "API personalizada",
+      "Popular": "Populares",
+      "More providers": "Más proveedores",
+      "Sponsored": "Patrocinado",
+      "Get API key": "Obtener clave API",
+      "Add at least one model, or paste the API key to fetch models": "Añade al menos un modelo o pega la clave de API para obtenerlos",
       Provider: "Proveedor",
       "Choose a provider": "Elige un proveedor",
       "Provider ID": "ID del proveedor",
@@ -17930,6 +17950,11 @@ var init_fr = __esm({
       "Kind of provider": "Type de fournisseur",
       "Known provider": "Fournisseur connu",
       "Custom API": "API personnalisée",
+      "Popular": "Populaires",
+      "More providers": "Plus de fournisseurs",
+      "Sponsored": "Sponsorisé",
+      "Get API key": "Obtenir une clé API",
+      "Add at least one model, or paste the API key to fetch models": "Ajoutez au moins un modèle ou collez la clé API pour récupérer les modèles",
       "Provider": "Fournisseur",
       "Choose a provider": "Choisir un fournisseur",
       "Provider ID": "ID du fournisseur",
@@ -22337,6 +22362,11 @@ var init_de = __esm({
       "Kind of provider": "Anbietertyp",
       "Known provider": "Bekannter Anbieter",
       "Custom API": "Benutzerdefinierte API",
+      "Popular": "Beliebt",
+      "More providers": "Weitere Anbieter",
+      "Sponsored": "Gesponsert",
+      "Get API key": "API-Schlüssel abrufen",
+      "Add at least one model, or paste the API key to fetch models": "Mindestens ein Modell hinzufügen oder den API-Schlüssel einfügen, um Modelle abzurufen",
       Provider: "Anbieter",
       "Choose a provider": "Anbieter wählen",
       "Provider ID": "Anbieter-ID",
@@ -41370,6 +41400,7 @@ function GripIcon() {
 }
 var RefreshIcon = lineIcon(["M15.5 8.5A5.75 5.75 0 0 0 5 6.6", "M4.5 3.75v3.5H8", "M4.5 11.5A5.75 5.75 0 0 0 15 13.4", "M15.5 16.25v-3.5H12"]);
 var MoveIcon = lineIcon(["M3.5 10h9.5", "M9.5 6l4 4-4 4", "M16.5 4.5v11"]);
+var ArrowUpRightIcon = lineIcon(["M6 14L14 6", "M8.5 6H14v5.5"]);
 var ArrowDownIcon = lineIcon(["M10 4v12", "M5 11l5 5 5-5"]);
 var DownloadIcon = lineIcon(["M10 3.5v9", "M6.5 9.5L10 13l3.5-3.5", "M4 16h12"]);
 var GaugeIcon = lineIcon(["M3.5 13.5a6.5 6.5 0 1 1 13 0", "M10 13.5l3-4", "M10 13.5h.01"]);
@@ -45077,7 +45108,7 @@ function CellEmpty({ className }) {
   return (0, import_react17.createElement)("span", { ref, className, hidden: true, "data-bt-empty": true });
 }
 
-// node_modules/deep-view/src/react/ui.js
+// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/react/ui.js
 var import_react18 = require("react");
 var FallbackMarkdown = ({ text }) => (0, import_react18.createElement)("span", null, String(text ?? ""));
 var ViewUi = (0, import_react18.createContext)({ t: (key) => key, Markdown: FallbackMarkdown });
@@ -45144,7 +45175,7 @@ function useOptionKeys(count, onPick, ownRef) {
   return count > 0 && listening2 <= 1;
 }
 
-// node_modules/deep-view/src/core/formula.js
+// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/core/formula.js
 var FUNCTIONS = {
   min: { args: [1, Infinity], run: (...values) => Math.min(...values.map(num)) },
   max: { args: [1, Infinity], run: (...values) => Math.max(...values.map(num)) },
@@ -45425,7 +45456,7 @@ function evaluate(tree, lookup) {
   }
 }
 
-// node_modules/deep-view/src/core/views.js
+// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/core/views.js
 var LAYOUT = ["stack", "row"];
 var DISPLAY = ["text", "metric", "table", "chart", "progress", "callout", "sources", "html"];
 var INPUT_TYPES = ["slider", "choice", "toggle", "number"];
@@ -46057,7 +46088,7 @@ function validateForm(node, values) {
   return { fields };
 }
 
-// node_modules/deep-view/src/react/chart.js
+// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/react/chart.js
 var import_react19 = require("react");
 var PALETTE = ["var(--dv-accent)", "var(--dv-ink-tangerine)", "var(--dv-ink-green)", "var(--dv-ink-violet)", "var(--dv-ink-sky)", "var(--dv-ink-rose)", "var(--dv-ink-yellow)", "var(--dv-ink-cyan)", "var(--dv-ink-magenta)"];
 var colorAt = (index) => PALETTE[index % PALETTE.length];
@@ -46496,7 +46527,7 @@ var CHART_CSS = `
 @media (prefers-reduced-motion:reduce){.dv-chart-mark,.dv-chart-dot{transition:none}.dv-chart-tip{animation:none}}
 `;
 
-// node_modules/deep-view/src/react/frame.js
+// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/react/frame.js
 var import_react20 = require("react");
 var THEME_VARS = [
   ["--view-ink", "--bt-ink", "--dv-ink"],
@@ -46578,7 +46609,7 @@ var HTML_CSS = `
 .dv-view-frame-stopped{margin:0;font-size:13px;line-height:18px;color:var(--dv-ink-2)}
 `;
 
-// node_modules/deep-view/src/react/card.js
+// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/react/card.js
 var import_react21 = require("react");
 var mdLabels2 = (ui) => ({ code: { copyLabel: ui.t("Copy"), copiedLabel: ui.t("Copied") }, footnotes: ui.t("Footnotes") });
 var TONES2 = ["good", "warn", "bad"];
@@ -47320,7 +47351,7 @@ ${CHART_CSS}
 ${HTML_CSS}
 `;
 
-// node_modules/deep-view/src/react/styles.js
+// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/react/styles.js
 var THEME_CSS = `
 body{
 --dv-ink:var(--dsw-alias-label-primary);
@@ -47418,7 +47449,7 @@ button.dv-q-opt:active{background:var(--dv-active)}
 @media (prefers-reduced-motion:reduce){.dv-q,.dv-view-bare,.dv-q-submit,.dv-menu,.dv-q-check{animation:none}}
 `;
 
-// node_modules/deep-view/src/react/index.js
+// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/react/index.js
 var DEEP_VIEW_CSS = THEME_CSS + QUESTION_CSS + WIDGET_CSS;
 
 // src/shared/im-platforms.js
@@ -49108,7 +49139,7 @@ var COMPUTER_CSS = `
 @media (max-width:768px){.bt-sel.bt-level-pick{width:100%;min-width:0;max-width:100%}}
 `;
 
-// node_modules/deep-view/src/core/reply.js
+// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/deep-view/src/core/reply.js
 var REPLY_KIND = "user-question-reply";
 var REPLY_SOURCE_KIND = "deep-view-reply";
 function viewCardText(args) {
@@ -50837,8 +50868,8 @@ function describeTarget(target, roster, agent) {
   const served = (roster?.models ?? []).find((model) => model.ref === target);
   const [provider, ...rest] = String(target).split("/");
   const name = served ? localModelLabel(served) : rest.join("/") === "default" && isLocalRoute(target) ? t("CLI default") : rest.join("/");
-  const providerLabel2 = agent?.name ?? served?.providerName ?? provider;
-  return { name, provider: providerLabel2 };
+  const providerLabel3 = agent?.name ?? served?.providerName ?? provider;
+  return { name, provider: providerLabel3 };
 }
 function EngineSwitchConfirm({ bot, roster, target, agent, busy = false, onConfirm, onCancel }) {
   if (!target) return null;
@@ -69843,7 +69874,7 @@ var GROUP_SETTINGS_CSS = `
 @media (prefers-reduced-motion:reduce){.bt-gs-pick{animation:none}}
 `;
 
-// node_modules/qrcode-generator/dist/qrcode.mjs
+// ../../.deps-cache/ds-bot/0e07161ae7efde20/node_modules/qrcode-generator/dist/qrcode.mjs
 var qrcode = function(typeNumber, errorCorrectionLevel) {
   const PAD0 = 236;
   const PAD1 = 17;
@@ -75615,10 +75646,11 @@ var MODEL_MATCHERS = [
 var PLATFORM_MATCHERS = [
   ["azure", /\bazure\b/i],
   ["github", /\bgithub\b|\bcopilot\b/i],
-  ["volcengine", /\bvolcengine\b|\bvolcano\b|\bark\b|火山|方舟/i],
+  ["volcengine", /\bvolcengine\b|\bvolcano\b|\bbyteplus\b|\bmodelark\b|\bark\b|火山|方舟/i],
   ["tencent", /\btencent\b|腾讯云/i],
   ["siliconflow", /\bsiliconflow\b|\bsiliconcloud\b|硅基流动/i],
   ["openrouter", /\bopenrouter\b/i],
+  ["modelgo", /\bmodelgo\b|\bmodel-go\b/i],
   ["ollama", /\bollama\b/i],
   ["lmstudio", /\blm[\s_-]?studio\b/i],
   ["groq", /\bgroq\b/i],
@@ -75949,6 +75981,136 @@ var RAW_MARKS = {
         {
           "d": "M795.893 0C915.776 0 1012.95 97.9963 1012.95 218.88C1012.95 339.764 915.776 437.76 795.893 437.76L1011.2 654.869C1038.55 682.447 1019.18 729.6 980.504 729.6H361.77C161.97 729.6 0 566.273 0 364.8C0 163.327 161.97 0 361.77 0L795.893 0ZM361.77 145.92C241.89 145.92 144.708 243.916 144.708 364.8C144.708 485.684 241.89 583.68 361.77 583.68C481.649 583.68 578.831 485.684 578.831 364.8C578.831 243.916 481.649 145.92 361.77 145.92Z",
           "fill": "currentColor"
+        }
+      ]
+    ]
+  },
+  "modelgo": {
+    "kind": "svg",
+    "viewBox": "-3.75 -9.2 60 60",
+    "nodes": [
+      [
+        "defs",
+        null,
+        [
+          "linearGradient",
+          {
+            "id": "mg_p0",
+            "x1": "21.7998",
+            "y1": "5.7482",
+            "x2": "2.47965",
+            "y2": "34.308",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          ["stop", { "stopColor": "#385AFF" }],
+          ["stop", { "offset": "0.2", "stopColor": "#577BFF" }],
+          ["stop", { "offset": "0.6", "stopColor": "#0410FF" }]
+        ],
+        [
+          "linearGradient",
+          {
+            "id": "mg_p1",
+            "x1": "25.5047",
+            "y1": "13.3531",
+            "x2": "43.8717",
+            "y2": "36.9938",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          ["stop", { "offset": "0.025898", "stopColor": "#004ACB" }],
+          ["stop", { "offset": "0.331731", "stopColor": "#21C497" }],
+          ["stop", { "offset": "1", "stopColor": "#7322A5" }]
+        ],
+        [
+          "linearGradient",
+          {
+            "id": "mg_p2",
+            "x1": "39.8159",
+            "y1": "16.7124",
+            "x2": "45.936",
+            "y2": "36.9926",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          ["stop", { "stopColor": "#24D880" }],
+          ["stop", { "offset": "0.286647", "stopColor": "#24D681" }],
+          ["stop", { "offset": "0.758498", "stopColor": "#0EC969" }],
+          ["stop", { "offset": "1", "stopColor": "#0CC265" }]
+        ],
+        [
+          "linearGradient",
+          {
+            "id": "mg_p3",
+            "x1": "38.7833",
+            "y1": "20.6591",
+            "x2": "19.9351",
+            "y2": "36.1293",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          ["stop", { "stopColor": "#24D97E" }],
+          ["stop", { "offset": "0.757282", "stopColor": "#188DDA" }],
+          ["stop", { "offset": "1", "stopColor": "#247DC6" }]
+        ],
+        [
+          "linearGradient",
+          {
+            "id": "mg_p4",
+            "x1": "28.1043",
+            "y1": "6.51327",
+            "x2": "44.1096",
+            "y2": "36.7542",
+            "gradientUnits": "userSpaceOnUse"
+          },
+          ["stop", { "offset": "0.025898", "stopColor": "#13DA74" }],
+          ["stop", { "offset": "0.612591", "stopColor": "#13DA74" }],
+          ["stop", { "offset": "1", "stopColor": "#0BC264" }]
+        ]
+      ],
+      [
+        "path",
+        {
+          "d": "M10.7927 8.61695C13.5902 4.60534 19.1102 3.62125 23.1218 6.41871C27.1331 9.21619 28.1173 14.7353 25.3201 18.7468L16.1199 31.9412C13.3224 35.9525 7.8023 36.9367 3.79078 34.1394C-0.220836 31.342 -1.20492 25.8219 1.59254 21.8103L10.7927 8.61695ZM22.238 12.4587C20.6573 9.15782 16.0948 8.80762 14.0291 11.8289L4.77906 25.3582C3.624 27.0479 4.04641 29.3534 5.72535 30.5242L6.00464 30.7185C7.68324 31.889 9.99186 31.4893 11.1785 29.822L22.5789 13.8015C22.6902 13.6451 22.7076 13.4405 22.6248 13.2673L22.238 12.4587Z",
+          "fill": "url(#mg_p0)"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M40.6717 8.62475C37.8742 4.61318 32.3542 3.62906 28.3426 6.42651C24.3312 9.22404 23.347 14.7441 26.1443 18.7556L36.2254 33.2107C39.0228 37.2222 44.5419 38.2063 48.5535 35.4089C52.565 32.6116 53.5498 27.0924 50.7527 23.0808L40.6717 8.62475ZM29.4656 12.948C31.0463 9.64691 35.6089 9.29679 37.6746 12.3181L46.9246 25.8474C48.0796 27.537 47.6579 29.8416 45.9793 31.0124L45.7 31.2078C44.0214 32.3784 41.7128 31.9777 40.5262 30.3103L29.1248 14.2898C29.0137 14.1334 28.996 13.9287 29.0789 13.7556L29.4656 12.948Z",
+          "fill": "url(#mg_p1)"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M36.0445 17.4938C40.0713 14.6642 45.63 15.635 48.4596 19.6617L50.7838 22.9703C53.6131 26.9971 52.6425 32.5549 48.6158 35.3844C44.5891 38.2138 39.0313 37.2431 36.2018 33.2164L33.8766 29.9088C31.0471 25.8821 32.0178 20.3233 36.0445 17.4938ZM44.567 23.6334C43.2026 21.6918 40.5224 21.2234 38.5807 22.5875L36.8658 23.7926C36.5405 24.0212 36.4616 24.4702 36.69 24.7955L40.6021 30.3619C41.7314 31.969 43.9492 32.3564 45.5562 31.2272C47.1633 30.0979 47.5506 27.8801 46.4215 26.2731L44.567 23.6334Z",
+          "fill": "url(#mg_p2)"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M26.3091 8.38397C29.1212 4.38259 34.6447 3.41857 38.6461 6.23058C40.5996 7.60355 41.8284 9.62267 42.248 11.7955L33.8996 10.3774L33.8367 10.7463C32.3558 10.6871 30.8415 11.3282 29.8734 12.73L20.54 26.2479C19.4499 27.8269 19.8364 29.9895 21.4062 31.0928C22.9759 32.1959 25.1422 31.8279 26.2588 30.2677L33.3746 20.4674C34.0033 19.3825 34.8684 18.4161 35.9503 17.6515L38.9749 20.2866L39.3116 20.3434L39.2095 20.4915L39.264 20.5386L38.5242 21.4929L30.6669 32.9859C27.8549 36.9872 22.3313 37.9512 18.3299 35.1393C14.3286 32.3273 13.3645 26.8037 16.1765 22.8023L26.3091 8.38397Z",
+          "fill": "url(#mg_p3)"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M26.736 19.5942L25.9199 18.4422L28.9681 14.0742L29.7361 15.1542L26.736 19.5942Z",
+          "fill": "#016084"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M34.1038 30.1517L33.3838 29.0715L36.5038 24.5117L37.2238 25.4715L34.1038 30.1517Z",
+          "fill": "#0DAA5C"
+        }
+      ],
+      [
+        "path",
+        {
+          "d": "M28.9443 5.94528C32.9198 3.45025 38.1963 4.49324 40.9102 8.38473L50.9902 22.8398C53.7131 26.7444 52.8523 32.0771 49.1055 34.9384L46.3418 30.9648C47.4995 29.7149 47.6832 27.7907 46.6826 26.3271L37.4326 12.7978C36.2298 11.0391 34.181 10.4245 32.3672 10.8681L28.9443 5.94528Z",
+          "fill": "url(#mg_p4)"
         }
       ]
     ]
@@ -79036,6 +79198,18 @@ var PROTOCOL_NAMES = {
   "anthropic-messages": "Anthropic Messages",
   "google-generative-ai": "Google Gemini"
 };
+var PROVIDER_LABELS2 = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  google: "Google",
+  xai: "xAI",
+  deepseek: "DeepSeek API",
+  openrouter: "OpenRouter",
+  opencode: "OpenCode",
+  "opencode-go": "OpenCode Go",
+  modelgo: "ModelGo"
+};
+var providerLabel2 = (id, name) => name && name !== id ? name : PROVIDER_LABELS2[id] ?? name ?? id;
 var ENDPOINT_HINTS = {
   "anthropic-messages": "https://gateway.example",
   "google-generative-ai": "https://generativelanguage.googleapis.com/v1beta"
@@ -79203,6 +79377,9 @@ function ProvidersPage({ actions, roster, Section: Section2 }) {
     view.providers.map((provider) => (0, import_react87.createElement)(ProviderRow, { key: provider.id, provider, roster, onOpen: () => open(provider.id) }))
   );
 }
+function SponsoredTag() {
+  return (0, import_react87.createElement)("span", { className: "bt-tag bt-pv-sponsored" }, t("Sponsored"));
+}
 function ProviderRow({ provider, roster, onOpen }) {
   const isPlan = provider.auth === "chatgpt" || provider.auth === "xai-plan";
   const state = isPlan ? null : keyState(provider.key);
@@ -79215,7 +79392,13 @@ function ProviderRow({ provider, roster, onOpen }) {
     (0, import_react87.createElement)(
       "span",
       { className: "bt-set-copy" },
-      (0, import_react87.createElement)("span", { className: "bt-pv-row-title" }, provider.name, provider.custom && provider.name !== provider.id ? (0, import_react87.createElement)("code", { className: "bt-pv-row-id" }, provider.id) : null),
+      (0, import_react87.createElement)(
+        "span",
+        { className: "bt-pv-row-title" },
+        (0, import_react87.createElement)("span", { className: "bt-pv-row-name" }, providerLabel2(provider.id, provider.name)),
+        provider.sponsored ? (0, import_react87.createElement)(SponsoredTag) : null,
+        provider.custom && !provider.preset && provider.name !== provider.id ? (0, import_react87.createElement)("code", { className: "bt-pv-row-id" }, provider.id) : null
+      ),
       hint ? (0, import_react87.createElement)("span", { className: "bt-set-hint", "data-error": provider.error ? "" : void 0 }, hint) : null
     ),
     (0, import_react87.createElement)(
@@ -79257,7 +79440,53 @@ function AddChooser({ actions }) {
   if (error) return (0, import_react87.createElement)("p", { className: "bt-set-hint", "data-error": "" }, error);
   if (view === null) return (0, import_react87.createElement)(Skeleton2, { rows: 4 });
   const needle = query.trim().toLowerCase();
-  const options = [...view.addable ?? []].sort((a, b2) => a.name.localeCompare(b2.name)).filter((option) => needle === "" || option.name.toLowerCase().includes(needle) || option.id.includes(needle));
+  const addable = view.addable ?? [];
+  const byPopularThenName = (a, b2) => {
+    const ra = typeof a.popular === "number" ? a.popular : Infinity;
+    const rb = typeof b2.popular === "number" ? b2.popular : Infinity;
+    if (ra !== rb) return ra - rb;
+    return providerLabel2(a.id, a.name).localeCompare(providerLabel2(b2.id, b2.name));
+  };
+  const tile = (option) => (0, import_react87.createElement)(
+    "button",
+    { key: option.id, type: "button", role: "listitem", className: "bt-pv-tile", onClick: () => actions.openSettings("models", `new:${option.id}`) },
+    (0, import_react87.createElement)(Logo, { id: option.id, name: option.name, size: 32 }),
+    (0, import_react87.createElement)(
+      "span",
+      { className: "bt-pv-tile-head" },
+      (0, import_react87.createElement)("span", { className: "bt-pv-tile-name" }, providerLabel2(option.id, option.name)),
+      option.sponsored ? (0, import_react87.createElement)(SponsoredTag) : null
+    )
+  );
+  const customTile = (0, import_react87.createElement)(
+    "button",
+    { type: "button", className: "bt-pv-tile bt-pv-tile-custom", onClick: () => actions.openSettings("models", "custom") },
+    (0, import_react87.createElement)("span", { className: "bt-pv-logo bt-pv-logo-plus", "data-size": 36, "aria-hidden": true }, (0, import_react87.createElement)(PlusIcon)),
+    (0, import_react87.createElement)(
+      "span",
+      { className: "bt-pv-tile-copy" },
+      (0, import_react87.createElement)("span", { className: "bt-pv-tile-name" }, t("Custom API")),
+      (0, import_react87.createElement)("span", { className: "bt-pv-tile-sub" }, (view.protocols ?? []).map((api) => PROTOCOL_NAMES[api]?.split(" ")[0] ?? api).filter((item, index, list) => list.indexOf(item) === index).join(" · "))
+    ),
+    (0, import_react87.createElement)("span", { className: "bt-pv-chevron", "aria-hidden": true }, (0, import_react87.createElement)(ChevronRightIcon))
+  );
+  if (needle !== "") {
+    const matched = [...addable].filter((option) => option.name.toLowerCase().includes(needle) || option.id.toLowerCase().includes(needle) || providerLabel2(option.id, option.name).toLowerCase().includes(needle)).sort(byPopularThenName);
+    return (0, import_react87.createElement)(
+      "div",
+      { className: "bt-pv-add-page" },
+      (0, import_react87.createElement)(
+        "label",
+        { className: "bt-pv-search bt-pv-search-lg" },
+        (0, import_react87.createElement)(SearchIcon),
+        (0, import_react87.createElement)("input", { autoFocus: true, value: query, placeholder: t("Search providers"), "aria-label": t("Search providers"), spellCheck: false, onChange: (event) => setQuery(event.target.value) })
+      ),
+      customTile,
+      matched.length > 0 ? (0, import_react87.createElement)("div", { className: "bt-pv-grid-tiles", role: "list" }, matched.map(tile)) : (0, import_react87.createElement)("div", { className: "bt-pv-empty" }, t("No provider matches"))
+    );
+  }
+  const popular = addable.filter((option) => typeof option.popular === "number").sort((a, b2) => a.popular - b2.popular);
+  const rest = addable.filter((option) => typeof option.popular !== "number").sort((a, b2) => providerLabel2(a.id, a.name).localeCompare(providerLabel2(b2.id, b2.name)));
   return (0, import_react87.createElement)(
     "div",
     { className: "bt-pv-add-page" },
@@ -79267,28 +79496,19 @@ function AddChooser({ actions }) {
       (0, import_react87.createElement)(SearchIcon),
       (0, import_react87.createElement)("input", { autoFocus: true, value: query, placeholder: t("Search providers"), "aria-label": t("Search providers"), spellCheck: false, onChange: (event) => setQuery(event.target.value) })
     ),
-    (0, import_react87.createElement)(
-      "button",
-      { type: "button", className: "bt-pv-tile bt-pv-tile-custom", onClick: () => actions.openSettings("models", "custom") },
-      (0, import_react87.createElement)("span", { className: "bt-pv-logo bt-pv-logo-plus", "data-size": 36, "aria-hidden": true }, (0, import_react87.createElement)(PlusIcon)),
-      (0, import_react87.createElement)(
-        "span",
-        { className: "bt-pv-tile-copy" },
-        (0, import_react87.createElement)("span", { className: "bt-pv-tile-name" }, t("Custom API")),
-        (0, import_react87.createElement)("span", { className: "bt-pv-tile-sub" }, (view.protocols ?? []).map((api) => PROTOCOL_NAMES[api]?.split(" ")[0] ?? api).filter((item, index, list) => list.indexOf(item) === index).join(" · "))
-      ),
-      (0, import_react87.createElement)("span", { className: "bt-pv-chevron", "aria-hidden": true }, (0, import_react87.createElement)(ChevronRightIcon))
-    ),
-    options.length > 0 ? (0, import_react87.createElement)(
-      "div",
-      { className: "bt-pv-grid-tiles", role: "list" },
-      options.map((option) => (0, import_react87.createElement)(
-        "button",
-        { key: option.id, type: "button", role: "listitem", className: "bt-pv-tile", onClick: () => actions.openSettings("models", `new:${option.id}`) },
-        (0, import_react87.createElement)(Logo, { id: option.id, name: option.name, size: 32 }),
-        (0, import_react87.createElement)("span", { className: "bt-pv-tile-name" }, option.name)
-      ))
-    ) : needle !== "" ? (0, import_react87.createElement)("div", { className: "bt-pv-empty" }, t("No provider matches")) : null
+    popular.length > 0 ? (0, import_react87.createElement)(
+      "section",
+      { className: "bt-pv-add-group" },
+      (0, import_react87.createElement)("h3", { className: "bt-pv-add-heading" }, t("Popular")),
+      (0, import_react87.createElement)("div", { className: "bt-pv-grid-tiles bt-pv-grid-popular", role: "list" }, popular.map(tile))
+    ) : null,
+    customTile,
+    rest.length > 0 ? (0, import_react87.createElement)(
+      "section",
+      { className: "bt-pv-add-group" },
+      popular.length > 0 ? (0, import_react87.createElement)("h3", { className: "bt-pv-add-heading" }, t("More providers")) : null,
+      (0, import_react87.createElement)("div", { className: "bt-pv-grid-tiles", role: "list" }, rest.map(tile))
+    ) : null
   );
 }
 var drafts = /* @__PURE__ */ new Map();
@@ -79300,7 +79520,7 @@ function initialDraft(detail, kind) {
     displayName: detail.displayName?.value ?? "",
     baseURL: detail.baseURL?.value ?? "",
     api: detail.api?.value || (kind === "custom" ? detail.api?.choices?.[0] ?? "" : ""),
-    models: kind === "custom" ? [] : Array.isArray(detail.models?.user) ? detail.models.user : void 0,
+    models: kind === "custom" || detail.preset ? [] : Array.isArray(detail.models?.user) ? detail.models.user : void 0,
     overrides: detail.models?.overrides ?? void 0,
     retry: detail.retry?.value ?? void 0
   };
@@ -79393,6 +79613,12 @@ function ProviderEditor({ kind, id, actions, roster }) {
     setNotice("");
     setDraftState((current2) => {
       const next = { ...current2, ...patch2 };
+      if (patch2.api && patch2.api !== current2.api && detail?.baseURL?.byApi && Object.hasOwn(detail.baseURL.byApi, patch2.api)) {
+        const knownUrls = Object.values(detail.baseURL.byApi);
+        if (current2.baseURL.trim() === "" || knownUrls.includes(current2.baseURL.trim())) {
+          next.baseURL = detail.baseURL.byApi[patch2.api];
+        }
+      }
       if (patch2.api === GEMINI && current2.api !== GEMINI) next.models = toGemini(next.models);
       if (detail) {
         const { key: _key, ...kept } = next;
@@ -79407,20 +79633,26 @@ function ProviderEditor({ kind, id, actions, roster }) {
   const isChatGPT = detail.auth === "chatgpt";
   const isXaiPlan = detail.auth === "xai-plan";
   const isPlan = isChatGPT || isXaiPlan;
+  const isPresetNew = kind === "new" && detail.preset === true;
   const api = draft.api || detail.api?.value || "";
   const patch = patchOf(detail, base, draft);
   const keyChange = draft.key === null || typeof draft.key === "string" && draft.key.trim() !== "";
   const dirty = creating && !isPlan || Object.keys(patch).length > 0 || keyChange;
   const impact = !creating && (patch.models !== void 0 || patch.modelOverrides !== void 0) ? impactOf(detail, draft, roster) : { switching: [], failed: [], local: [] };
   const missing = [];
+  const typedKeyNow = typeof draft.key === "string" && draft.key.trim() !== "";
   if (kind === "custom") {
     if (draft.id.trim() === "") missing.push(t("Provider ID"));
     if (draft.baseURL.trim() === "") missing.push(t("Endpoint"));
     if ((draft.models ?? []).length === 0) missing.push(t("At least one model"));
+  } else if (isPresetNew) {
+    if (draft.baseURL.trim() === "") missing.push(t("Endpoint"));
+    if (!typedKeyNow && !detail.key?.configured) {
+      missing.push(t("API key"));
+    }
   }
-  const typedKeyNow = typeof draft.key === "string" && draft.key.trim() !== "";
   const needsKey2 = api === GEMINI && (kind === "custom" || patch.api === GEMINI) && !typedKeyNow && !(detail.key?.configured && draft.key !== null);
-  if (needsKey2) missing.push(t("API key"));
+  if (needsKey2 && !missing.includes(t("API key"))) missing.push(t("API key"));
   const badId = kind === "custom" && draft.id.trim() !== "" && !ROUTE_ID.test(draft.id.trim());
   const ready = missing.length === 0 && !badId && !saving;
   const save = async () => {
@@ -79457,11 +79689,19 @@ function ProviderEditor({ kind, id, actions, roster }) {
         return;
       }
       if (kind === "new") {
-        const config = {};
-        if (patch.baseURL) config.baseURL = patch.baseURL;
-        if (patch.models) config.models = patch.models;
-        if (patch.modelOverrides) config.modelOverrides = patch.modelOverrides;
-        if (patch.retryPolicy) config.retryPolicy = patch.retryPolicy;
+        const config = detail.preset ? {
+          displayName: draft.displayName.trim() || detail.displayName?.placeholder || detail.name,
+          baseURL: draft.baseURL.trim(),
+          api: draft.api,
+          ...(draft.models ?? []).length > 0 ? { models: draft.models } : {},
+          ...draft.retry ? { retryPolicy: draft.retry } : {}
+        } : {};
+        if (!detail.preset) {
+          if (patch.baseURL) config.baseURL = patch.baseURL;
+          if (patch.models) config.models = patch.models;
+          if (patch.modelOverrides) config.modelOverrides = patch.modelOverrides;
+          if (patch.retryPolicy) config.retryPolicy = patch.retryPolicy;
+        }
         await translated(actions.addProvider({ provider: id, key: typedKey ?? "", ...Object.keys(config).length > 0 ? { config } : {} }));
         drafts.delete(memoryKey);
         if (live.current) actions.openSettings("models", `provider:${id}`);
@@ -79523,6 +79763,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
   const fields = detail.fields ?? [];
   const customFields = kind === "custom";
   const showConnection = customFields || detail.key !== null || fields.includes("baseURL") || fields.includes("displayName") || fields.includes("api");
+  const safeKeyUrl = typeof detail.keyUrl === "string" && /^https:\/\//i.test(detail.keyUrl) ? detail.keyUrl : "";
   const keyField = !isPlan && (detail.key !== null || customFields) ? (0, import_react87.createElement)(KeyField, {
     key: "key",
     info: detail.key,
@@ -79546,7 +79787,17 @@ function ProviderEditor({ kind, id, actions, roster }) {
     showConnection ? (0, import_react87.createElement)(
       "section",
       { className: "bt-set-section" },
-      (0, import_react87.createElement)("h3", null, t("Connection")),
+      (0, import_react87.createElement)(
+        "div",
+        { className: "bt-la-sec-head" },
+        (0, import_react87.createElement)("h3", null, t("Connection")),
+        safeKeyUrl ? (0, import_react87.createElement)("a", {
+          className: "bt-pv-link bt-pv-key-url",
+          href: safeKeyUrl,
+          target: "_blank",
+          rel: "noopener noreferrer"
+        }, t("Get API key"), (0, import_react87.createElement)(ArrowUpRightIcon)) : null
+      ),
       (0, import_react87.createElement)(
         "div",
         { className: "bt-set-card bt-pv-card bt-pv-fields" },
@@ -79555,12 +79806,13 @@ function ProviderEditor({ kind, id, actions, roster }) {
           { label: t("Provider ID"), error: badId ? t("Lowercase letters, digits and dashes, starting with a letter") : "" },
           (0, import_react87.createElement)("input", { className: "bt-input bt-pv-mono", value: draft.id, autoFocus: true, placeholder: "my-gateway", spellCheck: false, autoComplete: "off", "aria-label": t("Provider ID"), "aria-invalid": badId || void 0, onChange: (event) => setDraft({ id: event.target.value.toLowerCase() }) })
         ) : null,
+        isPresetNew ? keyField : null,
         customFields || fields.includes("displayName") ? (0, import_react87.createElement)(
           Field2,
           { label: t("Name") },
           (0, import_react87.createElement)("input", { className: "bt-input", value: draft.displayName, placeholder: customFields ? t("Optional") : detail.displayName?.placeholder, "aria-label": t("Name"), disabled: !writable, onChange: (event) => setDraft({ displayName: event.target.value }) })
         ) : null,
-        customFields ? null : keyField,
+        customFields || isPresetNew ? null : keyField,
         customFields || fields.includes("baseURL") ? (0, import_react87.createElement)(
           Field2,
           { label: t("Endpoint"), hint: !draft.baseURL && !detail.baseURL?.placeholder && detail.baseURL?.env?.length ? t("Set by {names} in the environment", { names: detail.baseURL.env.join(", ") }) : "" },
@@ -79598,7 +79850,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
           isCustom: customFields,
           models: {
             ...detail.models,
-            listable: customFields ? draft.baseURL.trim() !== "" : detail.models?.listable,
+            listable: customFields || isPresetNew ? draft.baseURL.trim() !== "" : detail.models?.listable,
             levelsOnly: isGemini,
             reasoningLevels: isGemini ? (detail.models?.reasoningLevels ?? []).filter((level) => GEMINI_LEVELS.includes(level)) : detail.models?.reasoningLevels
           }
@@ -79655,9 +79907,11 @@ function ProviderEditor({ kind, id, actions, roster }) {
   );
 }
 function Hero({ detail, draft, kind, roster }) {
-  const name = kind === "custom" ? draft.displayName.trim() || draft.id.trim() || t("Custom API") : detail.name;
+  const isPresetNew = kind === "new" && detail.preset === true;
+  const name = kind === "custom" ? draft.displayName.trim() || draft.id.trim() || t("Custom API") : isPresetNew ? draft.displayName.trim() || providerLabel2(detail.id, detail.name) : providerLabel2(detail.id, detail.name);
   const served = detail.models?.served ?? [];
-  const count = kind === "custom" ? (draft.models ?? []).length : modelRows(detail, draft).rows.length;
+  const count = kind === "custom" || isPresetNew ? (draft.models ?? []).length : modelRows(detail, draft).rows.length;
+  const showCount = !((isPresetNew || detail.isNew && (detail.auth === "xai-plan" || detail.auth === "chatgpt")) && count === 0);
   const state = detail.auth === "chatgpt" || detail.auth === "xai-plan" || kind !== "provider" ? null : keyState(detail.key);
   const bots = kind === "provider" ? usersOf({ models: served }, roster) : [];
   return (0, import_react87.createElement)(
@@ -79667,12 +79921,12 @@ function Hero({ detail, draft, kind, roster }) {
     (0, import_react87.createElement)(
       "div",
       { className: "bt-pv-hero-copy" },
-      (0, import_react87.createElement)("div", { className: "bt-pv-hero-name" }, name),
+      (0, import_react87.createElement)("div", { className: "bt-pv-hero-name" }, (0, import_react87.createElement)("span", { className: "bt-pv-hero-title" }, name), detail.sponsored ? (0, import_react87.createElement)(SponsoredTag) : null),
       (0, import_react87.createElement)(
         "div",
         { className: "bt-pv-hero-meta" },
         kind === "custom" ? null : (0, import_react87.createElement)("code", null, detail.id),
-        detail.isNew && detail.auth === "xai-plan" && count === 0 ? null : (0, import_react87.createElement)("span", null, t("{count} models", { count })),
+        showCount ? (0, import_react87.createElement)("span", null, t("{count} models", { count })) : null,
         state ? (0, import_react87.createElement)("span", { className: "bt-pv-state", "data-state": state[0] }, state[1]) : null,
         detail.error ? (0, import_react87.createElement)("span", { "data-error": "" }, detail.error) : null
       )
@@ -79826,7 +80080,8 @@ var PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 .bt-pv-row:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
 .bt-pv-row .bt-set-copy{min-width:0;flex:1}
 .bt-pv-row .bt-set-control{flex:none;display:flex;align-items:center;gap:10px}
-.bt-pv-row-title{display:flex;align-items:baseline;gap:8px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-pv-row-title{display:flex;align-items:center;gap:8px;min-width:0}
+.bt-pv-row-name{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt-pv-row-id{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--bt-ink-3)}
 .bt-pv-row .bt-set-hint[data-error]{color:var(--bt-danger)}
 .bt-pv-chevron{display:inline-flex;color:var(--bt-ink-3);transition:translate ${SPRING_TAP.duration}ms ${SPRING_TAP.easing}}
@@ -79846,7 +80101,9 @@ var PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 .bt-pv-page>.bt-set-section{margin:0}
 .bt-pv-hero{display:flex;align-items:center;gap:14px;padding:4px 2px 0}
 .bt-pv-hero-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
-.bt-pv-hero-name{font-size:17px;line-height:24px;font-weight:600;color:var(--bt-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-pv-hero-name{display:flex;align-items:center;gap:8px;min-width:0;font-size:17px;line-height:24px;font-weight:600;color:var(--bt-ink)}
+.bt-pv-hero-title{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-pv-sponsored{flex:none;font-size:11px;font-weight:500;line-height:16px;padding:1px 6px;border-radius:4px}
 .bt-pv-hero-meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;font-size:12px;line-height:16px;color:var(--bt-ink-2)}
 .bt-pv-hero-meta code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--bt-ink-3)}
 .bt-pv-hero-meta [data-error]{color:var(--bt-danger)}
@@ -79882,6 +80139,9 @@ var PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 .bt-pv-link:disabled{opacity:.5;cursor:default}
 .bt-pv-link:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
 .bt-pv-link svg{width:14px;height:14px}
+.bt-pv-key-url{color:var(--bt-accent);text-decoration:none}
+.bt-pv-key-url:hover:not(:disabled){background:color-mix(in srgb,var(--bt-accent) 10%,transparent);color:var(--bt-accent)}
+.bt-pv-key-url svg{width:13px;height:13px}
 .bt-pv-danger{color:var(--bt-danger)}
 .bt-pv-danger:hover:not(:disabled){color:var(--bt-danger);background:color-mix(in srgb,var(--bt-danger) 10%,transparent)}
 .bt-pv-danger-zone{display:flex;align-items:flex-start}
@@ -79908,10 +80168,14 @@ var PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 .bt-pv-tile:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 .bt-pv-tile-custom{padding:14px}
 .bt-pv-tile-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.bt-pv-tile-name{font-size:13px;line-height:18px;color:var(--bt-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.bt-pv-tile-head{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:3px 6px}
+.bt-pv-tile-name{font-size:13px;line-height:18px;color:var(--bt-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
 .bt-pv-tile-custom .bt-pv-tile-name{font-size:14px;font-weight:500}
 .bt-pv-tile-sub{font-size:12px;line-height:16px;color:var(--bt-ink-3)}
+.bt-pv-add-group{display:flex;flex-direction:column;gap:8px}
+.bt-pv-add-heading{margin:2px 0 0;font-size:12px;line-height:16px;font-weight:600;color:var(--bt-ink-2)}
 .bt-pv-grid-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:8px}
+.bt-pv-grid-popular{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
 ${MODEL_EDITOR_CSS}
 ${RETRY_EDITOR_CSS}
 @container (max-width:520px){.bt-pv-field{grid-template-columns:minmax(0,1fr);gap:6px}.bt-pv-field-top>.bt-pv-label{padding-top:0}.bt-pv-row .bt-used-by{display:none}}
