@@ -25,9 +25,17 @@ import { fenceQuotedText, inlineUntrusted } from '../shared/quoted-text-fence.js
 // The memory review reads at most this much of what is new, newest kept first.
 const REVIEW_DELAY_MS = 2_000
 const REVIEW_CATCHUP_DELAY_MS = 15_000
+const REVIEW_CATCHUP_SPACING_MS = 1_500
+const REVIEW_CATCHUP_GAP_MAX_MS = 500
+const REVIEW_CATCHUP_PROBE_PAUSE_MS = 25
 const REVIEW_RETRY_BACKOFF_MS = [30_000, 120_000, 600_000]
 const REVIEW_RETRY_MAX = 3
 const REVIEW_READ_MS = 15_000
+// Bounding backward scans prevents giant tool-heavy or relay-only Sessions from
+// timing out on REVIEW_READ_MS and looping forever, while still covering deep backlogs
+// (50 pages * 200 events = 10,000 events).
+const REVIEW_FIRST_SCAN_PAGES = 15
+const REVIEW_SCAN_PAGES_MAX = 50
 const REVIEW_FIRST_LINES = 6
 const REVIEW_CONTEXT_LINES = 4
 const REVIEW_TEXT_MAX = 16_000
@@ -54,6 +62,29 @@ export function installReview(rt, memory) {
   const clearTimer = typeof config.memoryReviewClearTimeout === 'function' ? config.memoryReviewClearTimeout : clearTimeout
   const writeCursors = typeof config.memoryReviewWriteText === 'function' ? config.memoryReviewWriteText : writeText
   const beforeWrite = typeof config.memoryReviewBeforeWrite === 'function' ? config.memoryReviewBeforeWrite : undefined
+  const positiveInt = (value, fallback) => (Number.isInteger(value) && value > 0 ? value : fallback)
+  const nonNegativeMs = (value, fallback) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : fallback)
+  const readTimeoutMs = positiveInt(config.memoryReviewReadTimeoutMs, REVIEW_READ_MS)
+  const maxScanPages = positiveInt(config.memoryReviewMaxPages, REVIEW_SCAN_PAGES_MAX)
+  const firstScanPages = Math.min(maxScanPages, positiveInt(config.memoryReviewFirstScanPages, REVIEW_FIRST_SCAN_PAGES))
+  const defaultCatchupPacing = config.memoryReviewCatchupDelayMs === undefined
+  const catchupSpacingMs = nonNegativeMs(config.memoryReviewCatchupSpacingMs, defaultCatchupPacing ? REVIEW_CATCHUP_SPACING_MS : 0)
+  const catchupProbePauseMs = nonNegativeMs(config.memoryReviewCatchupProbePauseMs, defaultCatchupPacing ? REVIEW_CATCHUP_PROBE_PAUSE_MS : 0)
+  const sleepTimer = (ms, signal) => {
+    if (ms <= 0 || signal?.aborted) return Promise.resolve()
+    return new Promise((resolve) => {
+      const onAbort = () => {
+        clearTimer(timer)
+        resolve()
+      }
+      const timer = setTimer(() => {
+        signal?.removeEventListener('abort', onAbort)
+        resolve()
+      }, ms)
+      timer.unref?.()
+      signal?.addEventListener('abort', onAbort, { once: true })
+    })
+  }
 
   const cursorsPath = join(root, 'reviewed.json')
   /** @type {Record<string, number> | undefined} */
@@ -147,11 +178,10 @@ export function installReview(rt, memory) {
   // reading it needs the raw events. The shaping — answers folded behind the
   // message they answer, bot-to-bot relays and scheduled reminders as bot lines,
   // question-card answers as user lines — is the same.
-  async function* transcriptLines(sessionId, signal) {
+  async function* transcriptLines(sessionId, signal, maxPages = maxScanPages, scan = {}) {
     let answers = []
     let pendingTail = []
     let pendingUsers = []
-    const scan = {}
     const markExternal = items => items.map(item => ({ ...item, trust: 'external' }))
     // Flush a turn cluster: consecutive user prompts together with both their direct
     // assistant replies AND any follow-up `who: 'bot'` relay/task-report turns and
@@ -177,7 +207,8 @@ export function installReview(rt, memory) {
       pendingTail = []
       pendingUsers = []
     }
-    for await (const event of rt.eventsBackwards(sessionId, signal, Infinity, scan)) {
+    for await (const event of rt.eventsBackwards(sessionId, signal, maxPages, scan)) {
+      if (scan.newestSeq === undefined && Number.isInteger(event?.seq)) scan.newestSeq = event.seq
       if (event.type === 'turn/end' && event.data?.reason?.kind === 'error'
         && normalizeFailureCode(event.data.reason.error ?? event.data.reason.failure) === INPUT_CONTENT_BLOCKED) {
         yield BLOCKED_TRANSCRIPT
@@ -216,23 +247,30 @@ export function installReview(rt, memory) {
       if (entry.text !== '') yield { text: entry.who === 'user' ? `User: ${entry.text}` : entry.text, time: event.time, seq: event.seq, who: entry.who, trust }
     }
     if (pendingUsers.length > 0) yield* flushCluster()
-    if (pendingTail.length > 0) yield* pendingTail
-    if (answers.length > 0 && scan.capped === true && scan.complete !== true) {
+    // When a bounded scan stops before seeing what initiated trailing bot relays,
+    // fail closed on trust so untrusted relays cannot enter an LLM review prompt
+    // while still exposing their newest seq so the cursor can advance past them.
+    const truncated = scan.capped === true && scan.complete !== true
+    if (pendingTail.length > 0) yield* (truncated ? markExternal(pendingTail) : pendingTail)
+    if (answers.length > 0 && truncated) {
       for (const item of answers) {
-        if (item.text !== `You: ${HANDOFF_ACK}`) yield item
+        if (item.text !== `You: ${HANDOFF_ACK}`) yield { ...item, trust: 'external' }
       }
     }
   }
 
   // What is new in a Bot's own chat, read newest first from the Session.
-  async function chatBatch(sessionId, bot, since, { taskId } = {}) {
+  async function chatBatch(sessionId, bot, since, { taskId, signal } = {}) {
     const fresh = []
     const earlier = []
     let through
     let size = 0
     let more = false
-    // A page cap could advance the cursor past unread user messages.
-    for await (const line of transcriptLines(sessionId, AbortSignal.timeout(REVIEW_READ_MS))) {
+    const scan = {}
+    const pageLimit = since === undefined ? firstScanPages : maxScanPages
+    const timeoutSignal = AbortSignal.timeout(readTimeoutMs)
+    const readSignal = signal !== undefined ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal
+    for await (const line of transcriptLines(sessionId, readSignal, pageLimit, scan)) {
       // A provider can reject any part of the input, not just its latest line.
       if (line === BLOCKED_TRANSCRIPT) return
       through ??= line.seq
@@ -254,6 +292,9 @@ export function installReview(rt, memory) {
         }
       }
       else if (earlier.push(line) >= REVIEW_CONTEXT_LINES) break
+    }
+    if (through === undefined && scan.capped === true && scan.complete !== true && scan.newestSeq !== undefined) {
+      through = scan.newestSeq
     }
     const parts = rt.partsOfThread(bot.id, sessionId)
     const at = parts.findIndex(part => part.sessionId === sessionId)
@@ -604,7 +645,7 @@ export function installReview(rt, memory) {
     if (!canReview()) return
     const since = (await cursorsAsync())[seen.key]
     attempt.since = since
-    const batch = await chatBatch(seen.sessionId, bot, since, { taskId: seen.taskId })
+    const batch = await chatBatch(seen.sessionId, bot, since, { taskId: seen.taskId, signal })
     if (batch === undefined || !canReview() || reviewBusy(seen)) return
     await reviewBatch({
       key: seen.key, since, batch, attempt,
@@ -834,6 +875,7 @@ export function installReview(rt, memory) {
   const queuedRuns = new Set()
   let reviewChain = Promise.resolve()
   let reviewsRunning = 0
+  let lastCatchupRan = false
   let reviewController = new AbortController()
   const memoryReviews = () => reviewTimers.size + reviewQueue.size + reviewsRunning
   const clearReviewTimer = (key) => {
@@ -853,6 +895,7 @@ export function installReview(rt, memory) {
     const prior = reviewQueue.get(seen.key)
     if (prior !== undefined) {
       if (seen.room !== undefined) reviewQueue.set(seen.key, { ...seen, room: joinLogs(prior.room, seen.room) })
+      else if (prior.catchup === true && seen.catchup !== true) reviewQueue.set(seen.key, seen)
       if (queuedRuns.has(seen.key)) return
     } else {
       reviewQueue.set(seen.key, seen)
@@ -877,6 +920,7 @@ export function installReview(rt, memory) {
       }
       reviewQueue.delete(seen.key)
       reviewsRunning += 1
+      let ranCatchup = false
       // One execution's failure metadata: `since` is the effective place the review
       // read from (a group's blocked lines included), set as soon as it is known;
       // `through` is set only once a batch has actually been read, so a failure
@@ -884,6 +928,17 @@ export function installReview(rt, memory) {
       // end a model failure recorded, which the cooldown probes key on.
       const attempt = {}
       try {
+        if (waited.catchup === true && lastCatchupRan && catchupSpacingMs > 0) {
+          await sleepTimer(Math.min(catchupSpacingMs, REVIEW_CATCHUP_GAP_MAX_MS), signal)
+          if (signal.aborted || !reviewOn()) return
+          if (reviewBusy(waited)) {
+            if (waited.roomId !== undefined && !groupMembersActive(waited.roomId)) {
+              pollGroupUntilIdle?.(waited)
+            }
+            return
+          }
+        }
+        ranCatchup = waited.catchup === true
         if (reviewOn() && rt.readOnly() === undefined) await (waited.roomId === undefined ? reviewChat(waited, signal, attempt) : reviewGroup(waited, signal, attempt))
       } catch (error) {
         if (signal.aborted || !reviewOn()) return
@@ -892,6 +947,7 @@ export function installReview(rt, memory) {
         noteFailure(waited.key, attempt, waited)
       } finally {
         reviewsRunning -= 1
+        lastCatchupRan = ranCatchup
       }
     })
   }
@@ -1035,14 +1091,25 @@ export function installReview(rt, memory) {
       await rt.load()
       if (signal.aborted || !reviewOn() || rt.readOnly() !== undefined) return
       const saved = await cursorsAsync()
+      let scheduledIndex = 0
+      const enqueueCatchup = (seen) => {
+        const entry = { ...seen, catchup: true }
+        if (catchupSpacingMs > 0) {
+          scheduleReview(entry, scheduledIndex * catchupSpacingMs)
+          scheduledIndex += 1
+        } else {
+          queueReview(entry)
+        }
+      }
       for (const room of Object.values(rt.state.rooms)) {
         if (signal.aborted || !reviewOn()) return
         if (typeof room.seq !== 'number' || room.seq <= 0) continue
         const key = `group:${room.id}`
-        if (reviewTimers.has(key) || reviewQueue.has(key)) continue
+        if (reviewTimers.has(key) || reviewQueue.has(key) || queuedRuns.has(key)) continue
         if ((saved[key] ?? 0) >= room.seq || groupBusy(room.id)) continue
-        queueReview({ key, roomId: room.id, room: roomCopy(room) })
+        enqueueCatchup({ key, roomId: room.id, room: roomCopy(room) })
       }
+      let probed = 0
       for (const bot of Object.values(rt.state.bots)) {
         if (signal.aborted || !reviewOn()) return
         const currentSid = rt.chatOf(bot.id)
@@ -1053,7 +1120,12 @@ export function installReview(rt, memory) {
           if (signal.aborted || !reviewOn()) return
           if (sid === undefined || activeSessions.has(sid)) continue
           const key = `chat:${sid}`
-          if (reviewTimers.has(key) || reviewQueue.has(key)) continue
+          if (reviewTimers.has(key) || reviewQueue.has(key) || queuedRuns.has(key)) continue
+          if (probed > 0 && catchupProbePauseMs > 0) {
+            await sleepTimer(catchupProbePauseMs, signal)
+            if (signal.aborted || !reviewOn()) return
+          }
+          probed += 1
           const seq = rt.readSessionSeq !== undefined
             ? await rt.readSessionSeq(sid).catch(() => undefined)
             : (rt.resolveAgent !== undefined
@@ -1063,7 +1135,8 @@ export function installReview(rt, memory) {
           const cursor = saved[key]
           if (cursor !== undefined && seq - 1 <= cursor) continue
           if (signal.aborted || !reviewOn()) return
-          queueReview({ key, sessionId: sid, botId: bot.id })
+          if (reviewTimers.has(key) || reviewQueue.has(key) || queuedRuns.has(key)) continue
+          enqueueCatchup({ key, sessionId: sid, botId: bot.id })
         }
       }
     }

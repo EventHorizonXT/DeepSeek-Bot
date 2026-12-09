@@ -542,6 +542,8 @@ export async function createProxyBridge({
   timeoutMs = CONNECT_TIMEOUT_MS,
   allowLoopbackTargets = false,
   log = console,
+  badGatewayLogWindowMs = 60_000,
+  now = Date.now,
 } = {}) {
   const secret = randomBytes(24).toString('hex')
   const expectedAuth = `Basic ${Buffer.from(`dsbot:${secret}`).toString('base64')}`
@@ -656,11 +658,45 @@ export async function createProxyBridge({
     return resolved
   }
 
+  const MAX_BAD_GATEWAY_LOG_WINDOW_MS = 5 * 60_000
+  const MAX_BAD_GATEWAY_LOG_KEYS = 256
+  const effectiveBadGatewayWindowMs = Number.isFinite(badGatewayLogWindowMs) && badGatewayLogWindowMs > 0
+    ? badGatewayLogWindowMs
+    : 0
+  const badGatewayLogState = new Map()
+
   const warnBadGateway = (method, host, port, error) => {
     const rawCode = typeof error?.code === 'string' ? error.code : ''
     const code = ALLOWED_BAD_GATEWAY_CODES.has(rawCode) ? rawCode : 'UPSTREAM_ERROR'
     const reason = safeBadGatewayReason(error)
-    log?.warn?.(`DS Bot: proxy bridge 502 for ${method} ${formatHost(host)}:${String(port)} (${code}: ${reason})`)
+    const summary = `${method} ${formatHost(host)}:${String(port)} (${code}: ${reason})`
+    if (effectiveBadGatewayWindowMs === 0) {
+      log?.warn?.(`DS Bot: proxy bridge 502 for ${summary}`)
+      return
+    }
+    const currentTime = now()
+    const entry = badGatewayLogState.get(summary)
+    if (entry !== undefined && currentTime - entry.lastLoggedAt < entry.windowMs) {
+      entry.suppressed += 1
+      return
+    }
+    const suppressed = entry ? entry.suppressed : 0
+    let nextWindowMs = effectiveBadGatewayWindowMs
+    if (entry !== undefined) {
+      if (suppressed > 0) {
+        nextWindowMs = Math.min(entry.windowMs * 2, MAX_BAD_GATEWAY_LOG_WINDOW_MS)
+      } else if (currentTime - entry.lastLoggedAt < MAX_BAD_GATEWAY_LOG_WINDOW_MS * 2) {
+        nextWindowMs = entry.windowMs
+      }
+    }
+    badGatewayLogState.delete(summary)
+    if (badGatewayLogState.size >= MAX_BAD_GATEWAY_LOG_KEYS) {
+      const oldestKey = badGatewayLogState.keys().next().value
+      if (oldestKey !== undefined) badGatewayLogState.delete(oldestKey)
+    }
+    badGatewayLogState.set(summary, { lastLoggedAt: currentTime, windowMs: nextWindowMs, suppressed: 0 })
+    const suffix = suppressed > 0 ? ` (suppressed ${String(suppressed)} similar warnings)` : ''
+    log?.warn?.(`DS Bot: proxy bridge 502 for ${summary}${suffix}`)
   }
 
   const handleHttpRequest = (req, res, { expectContinue = false } = {}) => {
@@ -1176,6 +1212,7 @@ export async function createProxyBridge({
     closed = true
     for (const socket of activeSockets) socket.destroy()
     activeSockets.clear()
+    badGatewayLogState.clear()
     for (const dispatcher of activeDispatchers) {
       try { await dispatcher.close() } catch { /* ignore close errors */ }
     }

@@ -1052,6 +1052,7 @@ export class StartWindow {
     // Leaves the taskbar only now, so the app's button never goes away.
     win.setSkipTaskbar(true)
     note(`team window shown (${how}) at ready + ${String(Date.now() - this.#readyAt)} ms`)
+    this.#o.onRevealed?.()
     this.#later('destroy', DESTROY_AFTER_MS, () => { this.#destroy() })
   }
 
@@ -1114,6 +1115,7 @@ export class StartWindow {
         if (!savedMaximized) this.#boundsReady = true
       }
       note(`team window shown (${how}) at ready + ${String(Date.now() - this.#readyAt)} ms`)
+      this.#o.onRevealed?.()
     }
     step()
   }
