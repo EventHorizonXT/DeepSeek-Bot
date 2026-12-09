@@ -129,7 +129,7 @@ test('desktop first-load eager bundle excludes non-English locales, xterm, and o
 
   // Verify all split lazy chunks were emitted in assets/.
   const allAssets = readdirSync(join(distDir, 'assets'))
-  for (const prefix of ['zh-', 'ja-', 'ko-', 'es-', 'fr-', 'de-', 'vendor-xterm-', 'workspace-terminal-', 'settings-', 'usage-page-', 'providers-page-', 'plugins-page-']) {
+  for (const prefix of ['zh-', 'ja-', 'ko-', 'es-', 'fr-', 'de-', 'vendor-xterm-', 'workspace-terminal-', 'settings-', 'usage-page-', 'providers-page-', 'plugins-page-', 'engine-settings-']) {
     assert.ok(allAssets.some(name => name.startsWith(prefix) && name.endsWith('.js')), `expected lazy chunk starting with ${prefix}`)
   }
   const zhChunk = allAssets.find(name => name.startsWith('zh-') && !name.startsWith('zh-tw-') && name.endsWith('.js'))

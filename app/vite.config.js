@@ -36,7 +36,9 @@ const appResolved = new Map([
 // cold-start eager files, while keeping direct imports inside lazy chunks and the DSH
 // plugin bundle (`ds-bot/client.js`) completely unchanged.
 // Note: `composer.js` and `composer-menus.js` now import pure `goal-model.js` instead of
-// `goal.js`, so they no longer need eager aliases (guarded by `first-load-bundle.test.mjs`).
+// `goal.js`, so they no longer need eager aliases; if either adds a lazy-aliased import
+// later, `first-load-bundle.test.mjs` and `frontend-perf-optimizations.test.mjs` catch any
+// chunk leak or eager-bundle budget regression.
 const EAGER_IMPORTERS = new Set([
   'ds-bot/src/client/mark.js',
   'ds-bot/src/client/cells.js',
