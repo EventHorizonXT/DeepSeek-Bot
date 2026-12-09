@@ -1883,8 +1883,10 @@ export const Composer = memo(function Composer({
   const hasErrorAttachment = attachments.some(item => item.status === 'error')
   const attachmentSendBlocked = hasUploadingAttachment || hasErrorAttachment
   const isSending = (key, value, items) => [...activeSends].some(draft => sameSendDraft(draft, key, value, items))
-  const canSend = !disabled && !isSending(chatKey, composeQuotedMessage(quotes, text.trim()), attachments)
-    && !attachmentSendBlocked && (text.trim() !== '' || quotes.length > 0 || attachments.length > 0)
+  const hasDraft = text.trim() !== '' || quotes.length > 0 || attachments.length > 0
+  const sendingCurrentDraft = hasDraft && isSending(chatKey, composeQuotedMessage(quotes, text.trim()), attachments)
+  const sendBlocked = attachmentSendBlocked || (disabled && hasDraft)
+  const canSend = !disabled && !sendingCurrentDraft && !attachmentSendBlocked && hasDraft
   const submit = async (options = {}) => {
     const rawValue = text.trim()
     const stagedQuotes = (quotesRef.current ?? []).slice()
@@ -2556,11 +2558,13 @@ export const Composer = memo(function Composer({
       type: 'button',
       className: 'dsb-send',
       disabled: !canSend,
-      'data-blocked': attachmentSendBlocked ? '' : undefined,
-      'aria-label': sendLabel,
-      title: sendLabel,
+      'aria-busy': sendingCurrentDraft || undefined,
+      'data-sending': sendingCurrentDraft ? '' : undefined,
+      'data-blocked': !sendingCurrentDraft && sendBlocked ? '' : undefined,
+      'aria-label': sendingCurrentDraft ? t('Sending…') : sendLabel,
+      title: sendingCurrentDraft ? t('Sending…') : sendLabel,
       onClick: () => { void submit({ mode: running ? runningEnter : undefined }) },
-    }, h(ArrowUpIcon)))
+    }, sendingCurrentDraft ? h('span', { className: 'dsb-send-spin', 'aria-hidden': true }) : h(ArrowUpIcon)))
 
   return h('div', { className: 'dsb-composer-wrap' },
     h(FailedSendBar, {
