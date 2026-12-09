@@ -190,12 +190,13 @@ test('parseGrokJsonOutput and classifyGrokError handle envelopes, nulls, plain J
 test('runGrokHeadless isolates temp cwd, GROK_HOME, GROK_AUTH_PATH, denies MCP/local tools, preserves launch options, and falls back on legacy flags', async () => {
   const seen = []
   let tempDirSeen = null
+  const fakeGrokHome = join(tmpdir(), 'grok-home-fixture')
   const result = await runGrokHeadless({
     executable: '/usr/local/bin/grok',
     prompt: 'search x',
     schema: { type: 'object' },
     model: 'grok-4.7',
-    env: { PATH: '/usr/bin', GROK_HOME: '/Users/alice/.grok', DEEPSEEK_API_KEY: 'secret-must-drop' },
+    env: { PATH: '/usr/bin', GROK_HOME: fakeGrokHome, DEEPSEEK_API_KEY: 'secret-must-drop' },
     launch: (file, args) => ({ file, args, options: { windowsVerbatimArguments: true } }),
     runCommand: async (file, args, opts) => {
       seen.push({ file, args, opts })
@@ -203,7 +204,7 @@ test('runGrokHeadless isolates temp cwd, GROK_HOME, GROK_AUTH_PATH, denies MCP/l
       assert.equal(existsSync(tempDirSeen), true, 'temp cwd exists during execution')
       assert.equal(opts.spawnOptions.windowsVerbatimArguments, true, 'preserves launch options')
       assert.equal(opts.env.GROK_HOME, join(tempDirSeen, '.grok-home'))
-      assert.equal(opts.env.GROK_AUTH_PATH, join('/Users/alice/.grok', 'auth.json'))
+      assert.equal(opts.env.GROK_AUTH_PATH, join(fakeGrokHome, 'auth.json'))
       assert.equal(opts.env.GROK_MEMORY, '0')
       assert.equal(opts.env.GROK_CLAUDE_MCPS_ENABLED, '0')
       assert.equal(opts.env.GROK_CURSOR_MCPS_ENABLED, '0')
