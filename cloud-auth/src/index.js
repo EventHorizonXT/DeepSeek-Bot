@@ -10,6 +10,7 @@ import {
   verifyAccessToken,
   verifyPkceS256,
 } from './crypto.js'
+import { htmlResponse, renderErrorPage, renderMobileHandoffPage } from './oauth-pages.js'
 import {
   DEVICE_GRANT_TYPE,
   handleDeviceOAuthCallback,
@@ -460,6 +461,41 @@ async function handleOAuthStart(request, env, providerId, nowMs) {
   return redirectResponse(authorizeUrl)
 }
 
+function wantsHtml(request) {
+  return (request.headers.get('accept') ?? '').toLowerCase().includes('text/html')
+}
+
+function preferredLang(request) {
+  const header = request.headers.get('accept-language') ?? ''
+  let bestLang = 'en'
+  let bestQ = -1
+  let bestIndex = Number.POSITIVE_INFINITY
+  const parts = header.split(',')
+  for (let i = 0; i < parts.length; i += 1) {
+    const raw = parts[i].trim()
+    if (!raw) continue
+    const [tagPart, ...params] = raw.split(';')
+    const tag = tagPart.trim().toLowerCase()
+    if (!tag) continue
+    let q = 1
+    for (const param of params) {
+      const m = /^q\s*=\s*([0-9.]+)$/i.exec(param.trim())
+      if (m) {
+        const parsed = Number(m[1])
+        q = Number.isFinite(parsed) ? parsed : 0
+      }
+    }
+    if (q <= 0) continue
+    const candidate = tag === 'zh' || tag.startsWith('zh-') ? 'zh' : tag === 'en' || tag.startsWith('en-') ? 'en' : null
+    if (candidate && (q > bestQ || (q === bestQ && i < bestIndex))) {
+      bestLang = candidate
+      bestQ = q
+      bestIndex = i
+    }
+  }
+  return bestLang
+}
+
 async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
   const provider = getProvider(providerId)
   if (!provider || !provider.isConfigured(env)) {
@@ -473,13 +509,16 @@ async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
   const upstreamCode = url.searchParams.get('code') ?? ''
 
   const invalidStateResponse = () => {
-    const accept = (request.headers.get('accept') ?? '').toLowerCase()
-    if (accept.includes('text/html')) {
+    if (wantsHtml(request)) {
+      const lang = preferredLang(request)
       return htmlResponse(renderErrorPage({
-        title: 'Sign-in link expired',
-        message: 'This sign-in callback has already been used or expired. Return to DS Bot and try again.',
+        title: lang === 'zh' ? '登录链接已失效' : 'Sign-in link expired',
+        message: lang === 'zh'
+          ? '该登录回调已使用或已过期，请返回 DS Bot 重新发起登录。'
+          : 'This sign-in callback has already been used or expired. Return to DS Bot and try again.',
         code: 'invalid_state',
-      }), { status: 400 })
+        lang,
+      }), { status: 400, extraHeaders: { 'referrer-policy': 'no-referrer' } })
     }
     return jsonResponse({ error: 'invalid_state' }, { status: 400, request, env })
   }
@@ -525,26 +564,47 @@ async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
     })
   }
 
+  const finishClientCallback = (params, { ok, errorCode = '' }) => {
+    const targetUrl = appendRedirectParams(authReq.redirect_uri, params)
+    if (authReq.client_type === 'mobile' && wantsHtml(request)) {
+      const scriptNonce = randomToken(16)
+      return htmlResponse(renderMobileHandoffPage({
+        ok,
+        targetUrl,
+        allowedRedirectUri: authReq.redirect_uri,
+        providerLabel: provider.label,
+        errorCode,
+        lang: preferredLang(request),
+        scriptNonce,
+      }), {
+        status: 200,
+        scriptNonce,
+        extraHeaders: { 'referrer-policy': 'no-referrer' },
+      })
+    }
+    return redirectResponse(targetUrl)
+  }
+
   if (authReq.expires_at < nowMs) {
-    return redirectResponse(appendRedirectParams(authReq.redirect_uri, {
+    return finishClientCallback({
       error: 'expired_state',
       state: authReq.client_state,
-    }))
+    }, { ok: false, errorCode: 'expired_state' })
   }
 
   if (upstreamError) {
     const safeError = upstreamError === 'access_denied' ? 'access_denied' : 'provider_error'
-    return redirectResponse(appendRedirectParams(authReq.redirect_uri, {
+    return finishClientCallback({
       error: safeError,
       state: authReq.client_state,
-    }))
+    }, { ok: false, errorCode: safeError })
   }
 
   if (upstreamCode === '') {
-    return redirectResponse(appendRedirectParams(authReq.redirect_uri, {
+    return finishClientCallback({
       error: 'provider_error',
       state: authReq.client_state,
-    }))
+    }, { ok: false, errorCode: 'provider_error' })
   }
 
   const issuer = resolveIssuer(request, env)
@@ -553,10 +613,10 @@ async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
   try {
     profile = await provider.exchangeAndFetchProfile(env, { code: upstreamCode, callbackUrl, fetchFn })
   } catch {
-    return redirectResponse(appendRedirectParams(authReq.redirect_uri, {
+    return finishClientCallback({
       error: 'provider_error',
       state: authReq.client_state,
-    }))
+    }, { ok: false, errorCode: 'provider_error' })
   }
 
   const nowIso = new Date(nowMs).toISOString()
@@ -581,16 +641,16 @@ async function handleOAuthCallback(request, env, providerId, nowMs, fetchFn) {
       nowIso,
     ).run()
   } catch {
-    return redirectResponse(appendRedirectParams(authReq.redirect_uri, {
+    return finishClientCallback({
       error: 'server_error',
       state: authReq.client_state,
-    }))
+    }, { ok: false, errorCode: 'server_error' })
   }
 
-  return redirectResponse(appendRedirectParams(authReq.redirect_uri, {
+  return finishClientCallback({
     code: oneTimeCode,
     state: authReq.client_state,
-  }))
+  }, { ok: true })
 }
 
 async function handleToken(request, env, nowMs) {
