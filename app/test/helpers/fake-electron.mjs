@@ -354,6 +354,10 @@ const makeSession = (partition = 'default') => Object.assign(new EventEmitter(),
     if (!state.partitionProxies.has(partition)) state.partitionProxies.set(partition, [])
     state.partitionProxies.get(partition).push(config)
   },
+  closeAllConnections: async () => {
+    state.closedConnections ??= new Map()
+    state.closedConnections.set(partition, (state.closedConnections.get(partition) ?? 0) + 1)
+  },
 })
 
 export const session = {

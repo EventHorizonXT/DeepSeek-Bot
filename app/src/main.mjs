@@ -231,7 +231,8 @@ async function applyProxyToAllSessions() {
   const updaterSession = session.fromPartition?.('electron-updater', { cache: false })
   await Promise.allSettled([
     Promise.resolve(session.defaultSession?.setProxy?.(config)),
-    Promise.resolve(updaterSession?.setProxy?.(updaterSessionProxy(config))),
+    Promise.resolve(updaterSession?.setProxy?.(updaterSessionProxy(config)))
+      .then(() => updaterSession?.closeAllConnections?.()),
     browserGuests ? browserGuests.applyProxy(ses => ses?.setProxy?.(config)) : Promise.resolve(),
   ])
 }
@@ -592,14 +593,17 @@ async function prepare() {
     ? (async () => {
         const proxyAt = Date.now()
         proxyPrefs = readProxyPrefs(proxyPrefsFile())
-        proxyBridge = await createProxyBridge({
-          getPrefs: () => currentProxyPrefs(),
-          resolveSystemProxy: url => session.defaultSession.resolveProxy(url),
-          getEnvProxy: getCachedEnvProxy,
-          log: console,
-        })
-        appFetch = proxyBridge.createFetch()
-        await applyProxyToAllSessions().catch((error) => { console.error('DS Bot: proxy session setup failed:', error) })
+        try {
+          proxyBridge = await createProxyBridge({
+            getPrefs: () => currentProxyPrefs(),
+            resolveSystemProxy: url => session.defaultSession.resolveProxy(url),
+            getEnvProxy: getCachedEnvProxy,
+            log: console,
+          })
+          appFetch = proxyBridge.createFetch()
+        } finally {
+          await applyProxyToAllSessions().catch((error) => { console.error('DS Bot: proxy session setup failed:', error) })
+        }
         startupStep('proxyBridge', proxyAt)
       })()
     : Promise.resolve()
@@ -2024,7 +2028,9 @@ function startUpdates() {
       updaterLoginBound = true
       // A challenge nobody answers is refused, so the check fails instead of waiting forever.
       electronUpdater.autoUpdater.on('login', (authInfo, callback) => {
-        const creds = proxyBridge?.answerLogin(authInfo) ?? resolveProxyLogin(undefined, authInfo)
+        const creds = proxyBridge?.sessionProxy()
+          ? proxyBridge.answerLogin(authInfo)
+          : resolveProxyLogin(undefined, authInfo)
         if (creds) callback(creds.username, creds.password)
         else callback()
       })

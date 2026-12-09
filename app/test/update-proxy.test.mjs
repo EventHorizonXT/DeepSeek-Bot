@@ -290,14 +290,21 @@ test('Electron sessions reach the bridge as a fixed proxy and answer only its ow
     assert.equal(JSON.parse(answer.body)[0].tag_name, 'v0.4.9')
     assert.ok(upstream.seen.some(line => line.includes(RELEASE_HOST)))
 
-    // Another proxy's challenge, a server's challenge and a bracketed loopback form that names
-    // another port get nothing from the bridge.
+    // Another proxy's challenge, a server's challenge, wrong scheme/realm, non-127.0.0.1 loopback
+    // spellings, and a bracketed loopback form on another port get nothing from the bridge.
     assert.equal(bridge.answerLogin({ ...authInfo, port: bridge.port + 1 }), null)
+    assert.equal(bridge.answerLogin({ ...authInfo, host: '[127.0.0.1]', port: bridge.port + 1 }), null)
+    assert.equal(bridge.answerLogin({ ...authInfo, host: 'localhost' }), null)
+    assert.equal(bridge.answerLogin({ ...authInfo, host: '[::1]' }), null)
     assert.equal(bridge.answerLogin({ ...authInfo, host: '10.0.0.8' }), null)
+    assert.equal(bridge.answerLogin({ ...authInfo, scheme: 'digest' }), null)
+    assert.equal(bridge.answerLogin({ ...authInfo, realm: 'Other' }), null)
     assert.equal(bridge.answerLogin({ ...authInfo, isProxy: false }), null)
     assert.equal(bridge.answerLogin(undefined), null)
   } finally {
     await bridge.close()
+    assert.equal(bridge.sessionProxy(), null)
+    assert.equal(bridge.answerLogin({ isProxy: true, scheme: 'basic', host: '127.0.0.1', port: bridge.port, realm: 'DS Bot' }), null)
     await upstream.close()
     await closeServer(api)
   }

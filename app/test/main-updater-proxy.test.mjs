@@ -95,24 +95,29 @@ test('the updater session goes through the bridge, answers its challenge, and fo
     assert.deepEqual(proxied, [`http://${FEED_HOST}/latest.yml`])
     assert.deepEqual(feedHits, ['/latest.yml'])
 
-    // A challenge from any other proxy is refused instead of left without an answer, which
-    // would hold the check forever.
+    // A challenge from any other proxy or from an origin server (isProxy: false) is refused
+    // instead of left without an answer, which would hold the check forever.
     const refused = []
     updater.emit('login', { isProxy: true, scheme: 'basic', host: '10.0.0.8', port: 3128, realm: 'corp' }, (...args) => refused.push(args))
-    assert.deepEqual(refused, [[]])
+    updater.emit('login', { isProxy: false, scheme: 'basic', host: '127.0.0.1', port: bridgePort, realm: 'DS Bot' }, (...args) => refused.push(args))
+    assert.deepEqual(refused, [[], []])
 
-    // `No proxy`: the default session goes direct, the updater stays on the bridge, and the
-    // bridge now goes direct as well, where the release host does not resolve.
+    // `No proxy`: the default session goes direct, the updater stays on the bridge, its
+    // pooled CONNECT tunnels are flushed via closeAllConnections(), and the bridge now goes
+    // direct as well, where the release host does not resolve.
+    const closesBeforeDirect = state.closedConnections?.get('electron-updater') ?? 0
     await state.ipc.get('ds-bot:proxy-set')(winEvent(win), { mode: 'direct', url: '', bypass: '' })
     assert.deepEqual(state.partitionProxies.get('default').at(-1), { mode: 'direct' })
     assert.deepEqual(state.partitionProxies.get('electron-updater').at(-1), bridgeConfig)
+    assert.equal(state.closedConnections?.get('electron-updater'), closesBeforeDirect + 1)
     const direct = await throughProxy(bridgePort, `http://${FEED_HOST}/latest.yml`, answers[0])
     assert.equal(direct.status, 502)
     assert.equal(proxied.length, 1, 'the OS proxy is no longer asked')
 
-    // Back to the system proxy: the same session reaches the release host again.
+    // Back to the system proxy: the connection pool is flushed again and the session reaches the feed.
     await state.ipc.get('ds-bot:proxy-set')(winEvent(win), { mode: 'system', url: '', bypass: '' })
     assert.deepEqual(state.partitionProxies.get('electron-updater').at(-1), bridgeConfig)
+    assert.equal(state.closedConnections?.get('electron-updater'), closesBeforeDirect + 2)
     const again = await throughProxy(bridgePort, `http://${FEED_HOST}/latest.yml`, answers[0])
     assert.equal(again.status, 200)
     assert.equal(proxied.length, 2)

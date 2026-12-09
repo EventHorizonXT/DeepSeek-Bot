@@ -1217,11 +1217,16 @@ export async function createProxyBridge({
   // Electron's own net stack (electron-updater on Windows and in an AppImage) cannot take an
   // undici dispatcher, so its session reaches the bridge as a fixed proxy instead and answers
   // the bridge's Basic challenge through the request's `login` event.
-  const sessionProxy = () => ({
-    mode: 'fixed_servers',
-    proxyRules: `http=127.0.0.1:${String(bridgePort)};https=127.0.0.1:${String(bridgePort)}`,
-  })
-  const answerLogin = authInfo => (authInfo?.isProxy === true
+  const sessionProxy = () => (closed
+    ? null
+    : {
+        mode: 'fixed_servers',
+        proxyRules: `http=127.0.0.1:${String(bridgePort)};https=127.0.0.1:${String(bridgePort)}`,
+      })
+  const answerLogin = authInfo => (!closed
+    && authInfo?.isProxy === true
+    && String(authInfo.scheme ?? '').toLowerCase() === 'basic'
+    && authInfo.realm === 'DS Bot'
     && stripBrackets(authInfo.host) === '127.0.0.1'
     && Number(authInfo.port) === bridgePort
     ? { username: 'dsbot', password: secret }
