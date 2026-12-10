@@ -204,7 +204,7 @@ export function useAutoOpenCliSignIn(connector, enabled = true) {
 const X_MODES = [['cli', 'Grok CLI'], ['api', 'X Platform API']]
 const X_CONSOLE_URL = 'https://console.x.com'
 
-function CliPanel({ connector, actions, run, readOnly, busy = false, xMode = 'cli', onModeChange }) {
+function CliPanel({ connector, actions, run, onCliConnect, readOnly, busy = false, xMode = 'cli', onModeChange }) {
   const cli = connector.cli ?? {}
   const [command, setCommand] = useState(cli.command ?? '')
   const [showPath, setShowPath] = useState(Boolean(cli.command))
@@ -218,73 +218,127 @@ function CliPanel({ connector, actions, run, readOnly, busy = false, xMode = 'cl
   if (settingUp || connector.pending) return null
 
   const ready = connector.state === 'ready'
-  const showModeSwitch = !readOnly && !ready
-  const showApiForm = !readOnly && !ready && xMode === 'api'
-  const showCliControls = xMode === 'cli' && !(ready && connector.mode === 'api')
-  const canInstallManaged = showCliControls && !readOnly && Boolean(cli.command) && cli.installed === false
-  const canConfigurePath = showCliControls && !readOnly && (connector.state !== 'off' || Boolean(cli.command) || cli.installed === false)
+  if (ready) {
+    if (readOnly || connector.mode === 'api') return null
+    return h('div', { className: 'bt-connector-form' },
+      !showPath ? h('div', { className: 'bt-connector-form-row' },
+        h('button', { type: 'button', className: 'bt-connector-link', onClick: () => setShowPath(true) }, t('Custom CLI path'))) : null,
+      showPath ? h('div', { className: 'bt-connector-form-row' },
+        h('input', {
+          className: 'bt-input',
+          'aria-label': t('Grok CLI path'),
+          placeholder: 'grok',
+          value: command,
+          spellCheck: false,
+          autoComplete: 'off',
+          onChange: e => setCommand(e.target.value),
+        }),
+        dirty ? h('button', {
+          type: 'button',
+          className: 'bt-soft bt-soft-sm',
+          disabled: busy,
+          onClick: () => void run(actions.connectorSet(connector.id, { command: command.trim() }), () => { if (!command.trim()) setShowPath(false) }),
+        }, t('Save')) : null,
+        !cli.command && !dirty ? h('button', {
+          type: 'button',
+          className: 'bt-soft bt-soft-sm',
+          onClick: () => setShowPath(false),
+        }, t('Cancel')) : null) : null)
+  }
+
+  if (readOnly) return null
+
+  const canInstallManaged = Boolean(cli.command) && cli.installed === false
   const consoleUrl = connector.consoleUrl || X_CONSOLE_URL
+  const cliSummary = t('Auto-installs Grok CLI and signs in with SpaceXSI')
+  const cliHint = t('Uses your SpaceXSI plan — no X API credits required')
+  const apiHint = t('console.x.com → Keys and tokens → Bearer Token')
+  const cliActionLabel = busy
+    ? t('Connecting…')
+    : connector.state === 'needs-sign-in'
+      ? t('Sign in again')
+      : connector.state === 'error'
+        ? t('Try again')
+        : t('Connect')
 
   const connectApi = () => {
-    if (readOnly || busy || bearerToken.trim() === '') return
+    if (busy || bearerToken.trim() === '') return
     void run(actions.connectorConnect(connector.id, { mode: 'api', bearerToken: bearerToken.trim() }), () => { setBearerToken('') })
   }
 
-  if (!showModeSwitch && !showApiForm && !canInstallManaged && !(showCliControls && showPath) && !canConfigurePath) return null
-
-  return h('div', { className: 'bt-connector-form' },
-    showModeSwitch ? h(Segmented, { label: t('Connection method'), value: xMode },
+  return h('div', { className: 'bt-connector-form bt-x-form' },
+    h(Segmented, { label: t('Connection method'), value: xMode, className: 'bt-x-seg' },
       X_MODES.map(([id, label]) => h('button', {
         key: id,
         type: 'button',
         'aria-pressed': xMode === id,
         disabled: busy,
         onClick: () => onModeChange?.(id),
-      }, t(label)))) : null,
-    showApiForm ? [
-      h('label', { key: 'token', className: 'bt-q-field bt-secret-field' },
-        h(MaskedInput, {
-          value: bearerToken,
-          onChange: setBearerToken,
-          onEnter: connectApi,
-          label: t('X API Bearer Token'),
-          disabled: busy,
-          autoFocus: true,
-        })),
-      h('div', { key: 'actions', className: 'bt-connector-form-row' },
-        h('button', { type: 'button', className: 'bt-connector-link', onClick: () => openPage(consoleUrl) }, t('Open X Developer Console')),
-        h('button', {
+      }, t(label)))),
+    h('div', { className: 'bt-x-body' },
+      xMode === 'api'
+        ? [
+          h('label', { key: 'token', className: 'bt-q-field bt-secret-field bt-x-field' },
+            h(MaskedInput, {
+              value: bearerToken,
+              onChange: setBearerToken,
+              onEnter: connectApi,
+              label: t('X API Bearer Token'),
+              disabled: busy,
+            })),
+          h('span', { key: 'hint', className: 'bt-x-hint', title: apiHint }, apiHint),
+        ]
+        : showPath
+          ? [
+            h('div', { key: 'path', className: 'bt-x-path-row' },
+              h('input', {
+                className: 'bt-input',
+                'aria-label': t('Grok CLI path'),
+                placeholder: 'grok',
+                value: command,
+                spellCheck: false,
+                autoComplete: 'off',
+                disabled: busy,
+                onChange: e => setCommand(e.target.value),
+              }),
+              dirty ? h('button', {
+                type: 'button',
+                className: 'bt-soft bt-soft-sm',
+                disabled: busy,
+                onClick: () => void run(actions.connectorSet(connector.id, { command: command.trim() }), () => { if (!command.trim()) setShowPath(false) }),
+              }, t('Save')) : null,
+              !cli.command && !dirty ? h('button', {
+                type: 'button',
+                className: 'bt-soft bt-soft-sm',
+                onClick: () => setShowPath(false),
+              }, t('Cancel')) : null),
+            h('span', { key: 'hint', className: 'bt-x-hint', title: cliHint }, cliHint),
+          ]
+          : [
+            h('span', { key: 'summary', className: 'bt-x-summary', title: cliSummary }, cliSummary),
+            h('span', { key: 'hint', className: 'bt-x-hint', title: cliHint }, cliHint),
+          ]),
+    h('div', { className: 'bt-connector-form-row bt-x-foot' },
+      h('span', { className: 'bt-x-links' },
+        xMode === 'api'
+          ? h('button', { type: 'button', className: 'bt-connector-link', onClick: () => openPage(consoleUrl) }, t('Open X Developer Console'))
+          : [
+            canInstallManaged ? h('button', { key: 'install', type: 'button', className: 'bt-connector-link', disabled: busy, onClick: () => void run(actions.connectorConnect(connector.id, { mode: 'cli', install: true })) }, t('Install Grok CLI')) : null,
+            !showPath ? h('button', { key: 'path', type: 'button', className: 'bt-connector-link', onClick: () => setShowPath(true) }, t('Custom CLI path')) : null,
+          ]),
+      xMode === 'api'
+        ? h('button', {
           type: 'button',
           className: 'bt-soft bt-soft-sm',
           disabled: busy || bearerToken.trim() === '',
           onClick: connectApi,
-        }, busy ? t('Connecting…') : t('Connect'))),
-    ] : null,
-    showCliControls && (canInstallManaged || (canConfigurePath && !showPath)) ? h('div', { className: 'bt-connector-form-row' },
-      canInstallManaged ? h('button', { type: 'button', className: 'bt-connector-link', disabled: busy, onClick: () => void run(actions.connectorConnect(connector.id, { mode: 'cli', install: true })) }, t('Install Grok CLI')) : null,
-      canConfigurePath && !showPath ? h('button', { type: 'button', className: 'bt-connector-link', onClick: () => setShowPath(true) }, t('Custom CLI path')) : null) : null,
-    showCliControls && showPath ? h('div', { className: 'bt-connector-form-row' },
-      h('input', {
-        className: 'bt-input',
-        'aria-label': t('Grok CLI path'),
-        placeholder: 'grok',
-        value: command,
-        spellCheck: false,
-        autoComplete: 'off',
-        disabled: readOnly,
-        onChange: e => setCommand(e.target.value),
-      }),
-      dirty && !readOnly ? h('button', {
-        type: 'button',
-        className: 'bt-soft bt-soft-sm',
-        disabled: busy || readOnly,
-        onClick: () => void run(actions.connectorSet(connector.id, { command: command.trim() }), () => { if (!command.trim()) setShowPath(false) }),
-      }, t('Save')) : null,
-      !cli.command && !dirty ? h('button', {
-        type: 'button',
-        className: 'bt-soft bt-soft-sm',
-        onClick: () => setShowPath(false),
-      }, t('Cancel')) : null) : null)
+        }, busy ? t('Connecting…') : t('Connect'))
+        : h('button', {
+          type: 'button',
+          className: 'bt-soft bt-soft-sm',
+          disabled: busy,
+          onClick: onCliConnect,
+        }, cliActionLabel)))
 }
 
 export function ConnectorRow({ connector, actions, readOnly = false, initialError = null }) {
@@ -309,10 +363,10 @@ export function ConnectorRow({ connector, actions, readOnly = false, initialErro
   const on = connector.state !== 'off' && connector.state !== 'needs-client'
   const pending = connector.pending
   const installingCli = connector.state === 'connecting' && Boolean(connector.cli?.setup) && !pending
-  const isApiFormActive = connector.auth?.kind === 'cli' && xMode === 'api' && connector.state !== 'ready' && !installingCli && !pending
+  const isDualSetup = connector.auth?.kind === 'cli' && !readOnly && connector.state !== 'ready' && !installingCli && !pending
   const locked = busy || readOnly
   const row = useRef(null)
-  useMorph(row, `${form}:${xMode}:${error !== null}:${connector.state}:${pending?.kind ?? ''}`)
+  useMorph(row, `${form}:${error !== null}:${connector.state}:${pending?.kind ?? ''}`)
   const signIn = () => {
     if (readOnly) return
     const win = reserveWindow()
@@ -330,7 +384,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, initialErro
   let actionsNode = null
   if (pending || form || connector.state === 'needs-client') actionsNode = null
   else if (installingCli) actionsNode = button(t('Cancel'), () => void run(actions.connectorCancel(connector.id)))
-  else if (isApiFormActive) actionsNode = on ? button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id))) : null
+  else if (isDualSetup) actionsNode = on ? button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id))) : null
   else if (connector.state === 'needs-sign-in') actionsNode = [button(t('Sign in again'), signIn), button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
   else if (connector.state === 'error') actionsNode = [button(t('Try again'), connector.auth?.kind === 'cli' ? signIn : () => void run(actions.connectorRetry(connector.id))), button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
   else if (on) actionsNode = button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))
@@ -354,7 +408,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, initialErro
     connector.readOnly !== undefined && on && connector.state === 'ready' ? h('div', { className: 'bt-connector-ro' },
       h(SwitchRow, { label: t('Read-only'), on: connector.readOnly === true, disabled: readOnly, onChange: checked => { if (!readOnly) void run(actions.connectorSet(connector.id, { readOnly: checked })) } })) : null,
     h(SignInPanel, { connector, actions, run, onUseToken: () => { if (!readOnly) setForm('token') } }),
-    connector.auth?.kind === 'cli' ? h(CliPanel, { connector, actions, run, readOnly, busy, xMode, onModeChange: (next) => { setXMode(next); setError(null) } }) : null,
+    connector.auth?.kind === 'cli' ? h(CliPanel, { connector, actions, run, onCliConnect: signIn, readOnly, busy, xMode, onModeChange: (next) => { setXMode(next); setError(null) } }) : null,
     !readOnly && connector.state === 'needs-client' && !pending?.kind ? h(ClientPanel, { connector, actions, run }) : null,
     !readOnly && form === 'token' ? h(TokenPanel, { connector, actions, run, onDone: () => { setForm(null); setError(null) } }) : null,
     error ? h('div', { className: 'bt-connector-error', role: 'alert' }, hostText(error)) : null)
@@ -866,6 +920,16 @@ export const CONNECTOR_CSS = `
 .bt-connector-copied-text svg{flex:none;width:13px;height:13px;color:var(--bt-green)}
 .bt-connector-code{font-family:ui-monospace,Menlo,monospace;font-size:16px;letter-spacing:.12em;padding:4px 10px;border-radius:8px;background:var(--bt-hover)}
 .bt-connector-bot .bt-set-copy{min-width:0}
+.bt-x-form{gap:10px}
+.bt-x-seg{align-self:flex-start}
+.bt-x-body{display:flex;flex-direction:column;justify-content:center;gap:6px;height:58px;min-width:0}
+.bt-x-field{flex:none;height:36px;align-items:center}
+.bt-x-path-row{display:flex;align-items:center;gap:6px;height:36px;min-width:0}
+.bt-x-path-row .bt-input{flex:1;min-width:0}
+.bt-x-summary{font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-x-hint{font-size:12px;line-height:16px;color:var(--bt-ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-x-links{display:inline-flex;align-items:center;gap:12px;min-width:0}
+.bt-x-foot{min-height:28px}
 .bt-mail-rule-wrap{position:relative;display:inline-flex;align-items:center}
 .bt-mail-rule-btn{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--bt-ink-2);font:inherit;font-size:13px;font-weight:500;cursor:pointer;transition:background-color .12s ease,color .12s ease}
 .bt-mail-rule-btn:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}

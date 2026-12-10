@@ -226,7 +226,7 @@ export function ConnectorsPage({ roster, actions }) {
   if (shown) {
     return h(Subview, { title: shown.name, onBack: back, rootRef },
       h('div', { className: 'bt-set-card bt-connectors-card bt-app-detail' }, h(ConnectorRow, { connector: shown, actions, readOnly, initialError: view.initialError ?? null })),
-      shown.about ? h('p', { className: 'bt-app-about' }, t(shown.about)) : null)
+      shown.about && shown.state !== 'off' ? h('p', { className: 'bt-app-about' }, t(shown.about)) : null)
   }
   if (view === 'connected') {
     const rows = connected.filter(app => app.id !== 'mail')

@@ -58,6 +58,9 @@ var init_zh = __esm({
       "X Platform API": "X 平台 API",
       "X API Bearer Token": "X API Bearer Token",
       "Open X Developer Console": "打开 X 开发者控制台",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "自动安装 Grok CLI 并登录 SpaceXSI 账号",
+      "Uses your SpaceXSI plan — no X API credits required": "使用 SpaceXSI 套餐额度，无需 X 平台 API 余额",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
       "Custom CLI path": "自定义 CLI 路径",
       "Grok CLI path": "Grok CLI 路径",
       "Search public X posts, profiles, and threads": "搜索 X 公开推文、主页与话题串",
@@ -4037,6 +4040,9 @@ var init_ja = __esm({
       "X Platform API": "X プラットフォーム API",
       "X API Bearer Token": "X API Bearer トークン",
       "Open X Developer Console": "X Developer Console を開く",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Grok CLI を自動インストールして SpaceXSI でサインイン",
+      "Uses your SpaceXSI plan — no X API credits required": "SpaceXSI プランを利用（X API クレジット不要）",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
       "Custom CLI path": "CLI パスを指定",
       "Grok CLI path": "Grok CLI のパス",
       "Search public X posts, profiles, and threads": "X の公開ポスト・プロフィール・スレッドを検索",
@@ -8453,6 +8459,9 @@ var init_ko = __esm({
       "X Platform API": "X 플랫폼 API",
       "X API Bearer Token": "X API Bearer 토큰",
       "Open X Developer Console": "X 개발자 콘솔 열기",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Grok CLI를 자동 설치하고 SpaceXSI 계정으로 로그인",
+      "Uses your SpaceXSI plan — no X API credits required": "SpaceXSI 플랜 사용 — X API 크레딧 불필요",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
       "Custom CLI path": "CLI 경로 직접 지정",
       "Grok CLI path": "Grok CLI 경로",
       "Search public X posts, profiles, and threads": "X 공개 게시물, 프로필 및 스레드 검색",
@@ -12914,6 +12923,9 @@ var init_es = __esm({
       "X Platform API": "API de X Platform",
       "X API Bearer Token": "Bearer Token de X API",
       "Open X Developer Console": "Abrir consola de desarrolladores de X",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Instala Grok CLI automáticamente e inicia sesión con SpaceXSI",
+      "Uses your SpaceXSI plan — no X API credits required": "Usa tu plan de SpaceXSI — sin créditos de X API",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
       "Custom CLI path": "Ruta de CLI personalizada",
       "Grok CLI path": "Ruta de Grok CLI",
       "Search public X posts, profiles, and threads": "Busca publicaciones, perfiles e hilos públicos de X",
@@ -17375,6 +17387,9 @@ var init_fr = __esm({
       "X Platform API": "API X Platform",
       "X API Bearer Token": "Jeton Bearer X API",
       "Open X Developer Console": "Ouvrir la console développeur X",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Installe Grok CLI automatiquement et se connecte avec SpaceXSI",
+      "Uses your SpaceXSI plan — no X API credits required": "Utilise votre forfait SpaceXSI — sans crédits X API",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
       "Custom CLI path": "Chemin CLI personnalisé",
       "Grok CLI path": "Chemin de Grok CLI",
       "Search public X posts, profiles, and threads": "Rechercher des publications, profils et fils publics X",
@@ -21791,6 +21806,9 @@ var init_de = __esm({
       "X Platform API": "X-Platform-API",
       "X API Bearer Token": "X-API-Bearer-Token",
       "Open X Developer Console": "X Developer Console öffnen",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Installiert Grok CLI automatisch und meldet sich bei SpaceXSI an",
+      "Uses your SpaceXSI plan — no X API credits required": "Nutzt deinen SpaceXSI-Tarif — ohne X-API-Guthaben",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
       "Custom CLI path": "Benutzerdefinierter CLI-Pfad",
       "Grok CLI path": "Grok-CLI-Pfad",
       "Search public X posts, profiles, and threads": "Öffentliche X-Beiträge, Profile und Threads durchsuchen",
@@ -56950,7 +56968,7 @@ function useAutoOpenCliSignIn(connector, enabled = true) {
 }
 var X_MODES = [["cli", "Grok CLI"], ["api", "X Platform API"]];
 var X_CONSOLE_URL = "https://console.x.com";
-function CliPanel({ connector, actions, run: run2, readOnly, busy = false, xMode = "cli", onModeChange }) {
+function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy = false, xMode = "cli", onModeChange }) {
   const cli = connector.cli ?? {};
   const [command, setCommand] = (0, import_react47.useState)(cli.command ?? "");
   const [showPath, setShowPath] = (0, import_react47.useState)(Boolean(cli.command));
@@ -56963,25 +56981,63 @@ function CliPanel({ connector, actions, run: run2, readOnly, busy = false, xMode
   const settingUp = connector.state === "connecting" && Boolean(cli.setup);
   if (settingUp || connector.pending) return null;
   const ready = connector.state === "ready";
-  const showModeSwitch = !readOnly && !ready;
-  const showApiForm = !readOnly && !ready && xMode === "api";
-  const showCliControls = xMode === "cli" && !(ready && connector.mode === "api");
-  const canInstallManaged = showCliControls && !readOnly && Boolean(cli.command) && cli.installed === false;
-  const canConfigurePath = showCliControls && !readOnly && (connector.state !== "off" || Boolean(cli.command) || cli.installed === false);
+  if (ready) {
+    if (readOnly || connector.mode === "api") return null;
+    return (0, import_react47.createElement)(
+      "div",
+      { className: "bt-connector-form" },
+      !showPath ? (0, import_react47.createElement)(
+        "div",
+        { className: "bt-connector-form-row" },
+        (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => setShowPath(true) }, t("Custom CLI path"))
+      ) : null,
+      showPath ? (0, import_react47.createElement)(
+        "div",
+        { className: "bt-connector-form-row" },
+        (0, import_react47.createElement)("input", {
+          className: "bt-input",
+          "aria-label": t("Grok CLI path"),
+          placeholder: "grok",
+          value: command,
+          spellCheck: false,
+          autoComplete: "off",
+          onChange: (e) => setCommand(e.target.value)
+        }),
+        dirty ? (0, import_react47.createElement)("button", {
+          type: "button",
+          className: "bt-soft bt-soft-sm",
+          disabled: busy,
+          onClick: () => void run2(actions.connectorSet(connector.id, { command: command.trim() }), () => {
+            if (!command.trim()) setShowPath(false);
+          })
+        }, t("Save")) : null,
+        !cli.command && !dirty ? (0, import_react47.createElement)("button", {
+          type: "button",
+          className: "bt-soft bt-soft-sm",
+          onClick: () => setShowPath(false)
+        }, t("Cancel")) : null
+      ) : null
+    );
+  }
+  if (readOnly) return null;
+  const canInstallManaged = Boolean(cli.command) && cli.installed === false;
   const consoleUrl = connector.consoleUrl || X_CONSOLE_URL;
+  const cliSummary = t("Auto-installs Grok CLI and signs in with SpaceXSI");
+  const cliHint = t("Uses your SpaceXSI plan — no X API credits required");
+  const apiHint = t("console.x.com → Keys and tokens → Bearer Token");
+  const cliActionLabel = busy ? t("Connecting…") : connector.state === "needs-sign-in" ? t("Sign in again") : connector.state === "error" ? t("Try again") : t("Connect");
   const connectApi = () => {
-    if (readOnly || busy || bearerToken.trim() === "") return;
+    if (busy || bearerToken.trim() === "") return;
     void run2(actions.connectorConnect(connector.id, { mode: "api", bearerToken: bearerToken.trim() }), () => {
       setBearerToken("");
     });
   };
-  if (!showModeSwitch && !showApiForm && !canInstallManaged && !(showCliControls && showPath) && !canConfigurePath) return null;
   return (0, import_react47.createElement)(
     "div",
-    { className: "bt-connector-form" },
-    showModeSwitch ? (0, import_react47.createElement)(
+    { className: "bt-connector-form bt-x-form" },
+    (0, import_react47.createElement)(
       Segmented,
-      { label: t("Connection method"), value: xMode },
+      { label: t("Connection method"), value: xMode, className: "bt-x-seg" },
       X_MODES.map(([id, label]) => (0, import_react47.createElement)("button", {
         key: id,
         type: "button",
@@ -56989,65 +57045,80 @@ function CliPanel({ connector, actions, run: run2, readOnly, busy = false, xMode
         disabled: busy,
         onClick: () => onModeChange?.(id)
       }, t(label)))
-    ) : null,
-    showApiForm ? [
+    ),
+    (0, import_react47.createElement)(
+      "div",
+      { className: "bt-x-body" },
+      xMode === "api" ? [
+        (0, import_react47.createElement)(
+          "label",
+          { key: "token", className: "bt-q-field bt-secret-field bt-x-field" },
+          (0, import_react47.createElement)(MaskedInput, {
+            value: bearerToken,
+            onChange: setBearerToken,
+            onEnter: connectApi,
+            label: t("X API Bearer Token"),
+            disabled: busy
+          })
+        ),
+        (0, import_react47.createElement)("span", { key: "hint", className: "bt-x-hint", title: apiHint }, apiHint)
+      ] : showPath ? [
+        (0, import_react47.createElement)(
+          "div",
+          { key: "path", className: "bt-x-path-row" },
+          (0, import_react47.createElement)("input", {
+            className: "bt-input",
+            "aria-label": t("Grok CLI path"),
+            placeholder: "grok",
+            value: command,
+            spellCheck: false,
+            autoComplete: "off",
+            disabled: busy,
+            onChange: (e) => setCommand(e.target.value)
+          }),
+          dirty ? (0, import_react47.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm",
+            disabled: busy,
+            onClick: () => void run2(actions.connectorSet(connector.id, { command: command.trim() }), () => {
+              if (!command.trim()) setShowPath(false);
+            })
+          }, t("Save")) : null,
+          !cli.command && !dirty ? (0, import_react47.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm",
+            onClick: () => setShowPath(false)
+          }, t("Cancel")) : null
+        ),
+        (0, import_react47.createElement)("span", { key: "hint", className: "bt-x-hint", title: cliHint }, cliHint)
+      ] : [
+        (0, import_react47.createElement)("span", { key: "summary", className: "bt-x-summary", title: cliSummary }, cliSummary),
+        (0, import_react47.createElement)("span", { key: "hint", className: "bt-x-hint", title: cliHint }, cliHint)
+      ]
+    ),
+    (0, import_react47.createElement)(
+      "div",
+      { className: "bt-connector-form-row bt-x-foot" },
       (0, import_react47.createElement)(
-        "label",
-        { key: "token", className: "bt-q-field bt-secret-field" },
-        (0, import_react47.createElement)(MaskedInput, {
-          value: bearerToken,
-          onChange: setBearerToken,
-          onEnter: connectApi,
-          label: t("X API Bearer Token"),
-          disabled: busy,
-          autoFocus: true
-        })
+        "span",
+        { className: "bt-x-links" },
+        xMode === "api" ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(consoleUrl) }, t("Open X Developer Console")) : [
+          canInstallManaged ? (0, import_react47.createElement)("button", { key: "install", type: "button", className: "bt-connector-link", disabled: busy, onClick: () => void run2(actions.connectorConnect(connector.id, { mode: "cli", install: true })) }, t("Install Grok CLI")) : null,
+          !showPath ? (0, import_react47.createElement)("button", { key: "path", type: "button", className: "bt-connector-link", onClick: () => setShowPath(true) }, t("Custom CLI path")) : null
+        ]
       ),
-      (0, import_react47.createElement)(
-        "div",
-        { key: "actions", className: "bt-connector-form-row" },
-        (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(consoleUrl) }, t("Open X Developer Console")),
-        (0, import_react47.createElement)("button", {
-          type: "button",
-          className: "bt-soft bt-soft-sm",
-          disabled: busy || bearerToken.trim() === "",
-          onClick: connectApi
-        }, busy ? t("Connecting…") : t("Connect"))
-      )
-    ] : null,
-    showCliControls && (canInstallManaged || canConfigurePath && !showPath) ? (0, import_react47.createElement)(
-      "div",
-      { className: "bt-connector-form-row" },
-      canInstallManaged ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", disabled: busy, onClick: () => void run2(actions.connectorConnect(connector.id, { mode: "cli", install: true })) }, t("Install Grok CLI")) : null,
-      canConfigurePath && !showPath ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => setShowPath(true) }, t("Custom CLI path")) : null
-    ) : null,
-    showCliControls && showPath ? (0, import_react47.createElement)(
-      "div",
-      { className: "bt-connector-form-row" },
-      (0, import_react47.createElement)("input", {
-        className: "bt-input",
-        "aria-label": t("Grok CLI path"),
-        placeholder: "grok",
-        value: command,
-        spellCheck: false,
-        autoComplete: "off",
-        disabled: readOnly,
-        onChange: (e) => setCommand(e.target.value)
-      }),
-      dirty && !readOnly ? (0, import_react47.createElement)("button", {
+      xMode === "api" ? (0, import_react47.createElement)("button", {
         type: "button",
         className: "bt-soft bt-soft-sm",
-        disabled: busy || readOnly,
-        onClick: () => void run2(actions.connectorSet(connector.id, { command: command.trim() }), () => {
-          if (!command.trim()) setShowPath(false);
-        })
-      }, t("Save")) : null,
-      !cli.command && !dirty ? (0, import_react47.createElement)("button", {
+        disabled: busy || bearerToken.trim() === "",
+        onClick: connectApi
+      }, busy ? t("Connecting…") : t("Connect")) : (0, import_react47.createElement)("button", {
         type: "button",
         className: "bt-soft bt-soft-sm",
-        onClick: () => setShowPath(false)
-      }, t("Cancel")) : null
-    ) : null
+        disabled: busy,
+        onClick: onCliConnect
+      }, cliActionLabel)
+    )
   );
 }
 function ConnectorRow({ connector, actions, readOnly = false, initialError = null }) {
@@ -57078,10 +57149,10 @@ function ConnectorRow({ connector, actions, readOnly = false, initialError = nul
   const on = connector.state !== "off" && connector.state !== "needs-client";
   const pending = connector.pending;
   const installingCli = connector.state === "connecting" && Boolean(connector.cli?.setup) && !pending;
-  const isApiFormActive = connector.auth?.kind === "cli" && xMode === "api" && connector.state !== "ready" && !installingCli && !pending;
+  const isDualSetup = connector.auth?.kind === "cli" && !readOnly && connector.state !== "ready" && !installingCli && !pending;
   const locked = busy || readOnly;
   const row = (0, import_react47.useRef)(null);
-  useMorph(row, `${form}:${xMode}:${error !== null}:${connector.state}:${pending?.kind ?? ""}`);
+  useMorph(row, `${form}:${error !== null}:${connector.state}:${pending?.kind ?? ""}`);
   const signIn = () => {
     if (readOnly) return;
     const win = reserveWindow();
@@ -57101,7 +57172,7 @@ function ConnectorRow({ connector, actions, readOnly = false, initialError = nul
   let actionsNode = null;
   if (pending || form || connector.state === "needs-client") actionsNode = null;
   else if (installingCli) actionsNode = button(t("Cancel"), () => void run2(actions.connectorCancel(connector.id)));
-  else if (isApiFormActive) actionsNode = on ? button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id))) : null;
+  else if (isDualSetup) actionsNode = on ? button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id))) : null;
   else if (connector.state === "needs-sign-in") actionsNode = [button(t("Sign in again"), signIn), button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
   else if (connector.state === "error") actionsNode = [button(t("Try again"), connector.auth?.kind === "cli" ? signIn : () => void run2(actions.connectorRetry(connector.id))), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
   else if (on) actionsNode = button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)));
@@ -57142,7 +57213,7 @@ function ConnectorRow({ connector, actions, readOnly = false, initialError = nul
     (0, import_react47.createElement)(SignInPanel, { connector, actions, run: run2, onUseToken: () => {
       if (!readOnly) setForm("token");
     } }),
-    connector.auth?.kind === "cli" ? (0, import_react47.createElement)(CliPanel, { connector, actions, run: run2, readOnly, busy, xMode, onModeChange: (next) => {
+    connector.auth?.kind === "cli" ? (0, import_react47.createElement)(CliPanel, { connector, actions, run: run2, onCliConnect: signIn, readOnly, busy, xMode, onModeChange: (next) => {
       setXMode(next);
       setError(null);
     } }) : null,
@@ -57759,6 +57830,16 @@ var CONNECTOR_CSS = `
 .bt-connector-copied-text svg{flex:none;width:13px;height:13px;color:var(--bt-green)}
 .bt-connector-code{font-family:ui-monospace,Menlo,monospace;font-size:16px;letter-spacing:.12em;padding:4px 10px;border-radius:8px;background:var(--bt-hover)}
 .bt-connector-bot .bt-set-copy{min-width:0}
+.bt-x-form{gap:10px}
+.bt-x-seg{align-self:flex-start}
+.bt-x-body{display:flex;flex-direction:column;justify-content:center;gap:6px;height:58px;min-width:0}
+.bt-x-field{flex:none;height:36px;align-items:center}
+.bt-x-path-row{display:flex;align-items:center;gap:6px;height:36px;min-width:0}
+.bt-x-path-row .bt-input{flex:1;min-width:0}
+.bt-x-summary{font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-x-hint{font-size:12px;line-height:16px;color:var(--bt-ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-x-links{display:inline-flex;align-items:center;gap:12px;min-width:0}
+.bt-x-foot{min-height:28px}
 .bt-mail-rule-wrap{position:relative;display:inline-flex;align-items:center}
 .bt-mail-rule-btn{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--bt-ink-2);font:inherit;font-size:13px;font-weight:500;cursor:pointer;transition:background-color .12s ease,color .12s ease}
 .bt-mail-rule-btn:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
@@ -69267,7 +69348,7 @@ function ConnectorsPage({ roster, actions }) {
       Subview,
       { title: shown.name, onBack: back, rootRef },
       (0, import_react69.createElement)("div", { className: "bt-set-card bt-connectors-card bt-app-detail" }, (0, import_react69.createElement)(ConnectorRow, { connector: shown, actions, readOnly, initialError: view.initialError ?? null })),
-      shown.about ? (0, import_react69.createElement)("p", { className: "bt-app-about" }, t(shown.about)) : null
+      shown.about && shown.state !== "off" ? (0, import_react69.createElement)("p", { className: "bt-app-about" }, t(shown.about)) : null
     );
   }
   if (view === "connected") {
