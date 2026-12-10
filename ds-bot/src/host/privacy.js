@@ -3916,7 +3916,7 @@ function isEnterableDirectory(dir) {
 function getShellContinuationState(text, dialect = 'posix') {
   const isCmd = dialect === 'cmd'
   const isPwsh = dialect === 'pwsh'
-  const allowHashComment = !isCmd
+  const allowHashComment = dialect === 'posix' || isPwsh
   let quote = null
   const frames = [] // { kind: '$(' | '`', outerQuote: '"' | null }
   let escaped = false
@@ -4482,19 +4482,24 @@ function listLocalVarNames(map) {
   return names
 }
 
-function mergeShellFlowEndStates(states, vars) {
+export function mergeShellFlowEndStates(states, vars) {
   const cwds = new Set()
   const prevCwds = new Set()
   let cwdUncertain = false
+  let prevCwdUncertain = false
   const allNames = new Set()
   for (const state of states) {
     if (state.cwdUncertain) cwdUncertain = true
+    if (state.prevCwdUncertain) prevCwdUncertain = true
     for (const dir of state.cwds) {
+      if (cwds.has(dir)) continue
       if (cwds.size < 16) cwds.add(dir)
       else cwdUncertain = true
     }
     for (const dir of state.prevCwds) {
+      if (prevCwds.has(dir)) continue
       if (prevCwds.size < 16) prevCwds.add(dir)
+      else prevCwdUncertain = true
     }
     for (const name of listLocalVarNames(state.localVars)) allNames.add(name)
   }
@@ -4526,7 +4531,7 @@ function mergeShellFlowEndStates(states, vars) {
     if (overflowed) addOverflowedVar(localVars, name)
     else if (merged.length > 0) recordLocalVar(localVars, name, merged, { conditional: false })
   }
-  return { cwds, prevCwds, localVars, cwdUncertain }
+  return { cwds, prevCwds, prevCwdUncertain, localVars, cwdUncertain }
 }
 
 function analyzeShellFlowSingle(rawText, initialBase, vars, {
@@ -4534,6 +4539,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
   initialPrevBases,
   initialLocalVars = new Map(),
   initialUncertain = false,
+  initialPrevUncertain = false,
   checkUncertainCwd = false,
   depth = 0,
   dialect = 'posix',
@@ -4561,13 +4567,16 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
   const branchStack = []
   let prevSep = ''
   let cwdUncertain = initialUncertain
+  let prevCwdUncertain = initialPrevUncertain
   let uncertainCwdBlocked = false
   let andFallback = null
 
   const restoreAndFallback = () => {
     if (andFallback === null) return
     for (const prevDir of andFallback.cwds) {
+      if (cwdSet.has(prevDir)) continue
       if (cwdSet.size < 16) cwdSet.add(prevDir)
+      else cwdUncertain = true
     }
     if (andFallback.cwdUncertain) cwdUncertain = true
     andFallback = null
@@ -4603,7 +4612,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
   for (let evIdx = 0; evIdx < events.length; evIdx += 1) {
     const event = events[evIdx]
     if (event.kind === 'push') {
-      cwdStack.push({ cwds: new Set(cwdSet), cwdUncertain, andFallback })
+      cwdStack.push({ cwds: new Set(cwdSet), prevCwds: new Set(prevCwdSet), cwdUncertain, prevCwdUncertain, andFallback })
       varStack.push(localVars)
       localVars = createLocalVarOverlay(localVars)
       branchStack.push({ branchDepth, loopDepth, braceDepth })
@@ -4616,7 +4625,9 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
       if (cwdStack.length > 0) {
         const saved = cwdStack.pop()
         cwdSet = saved.cwds
+        prevCwdSet = saved.prevCwds
         cwdUncertain = saved.cwdUncertain
+        prevCwdUncertain = saved.prevCwdUncertain
         andFallback = saved.andFallback
       }
       if (varStack.length > 0) localVars = varStack.pop()
@@ -4721,12 +4732,13 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     if (cdInfo !== null) {
       if (cdInfo.isDash) {
         if (!inPipeline) {
-          if (prevCwdSet.size === 0) {
+          if (prevCwdSet.size === 0 || prevCwdUncertain) {
             if (cwdStack.length === 0) cwdUncertain = true
-          } else {
-            for (const prev of prevCwdSet) {
-              if (cwdSet.size < 16) cwdSet.add(prev)
-            }
+          }
+          for (const prev of prevCwdSet) {
+            if (cwdSet.has(prev)) continue
+            if (cwdSet.size < 16) cwdSet.add(prev)
+            else if (cwdStack.length === 0) cwdUncertain = true
           }
         }
       } else {
@@ -4750,7 +4762,9 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
             } else {
               if (!isAbsolute(expanded)) allAbsolute = false
               for (const resolved of resolvePathVariants(expanded, baseDir)) {
+                if (nextCwds.has(resolved)) continue
                 if (nextCwds.size < 16) nextCwds.add(resolved)
+                else sawOpaqueTarget = true
               }
             }
           }
@@ -4760,6 +4774,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
         }
         if (nextCwds.size > 0 && !inPipeline) {
           prevCwdSet = new Set(cwdSet)
+          prevCwdUncertain = cwdUncertain
           const hasRedir = tokens.some(t => t.redir)
           const canCdReplace = !conditional && cwdStack.length === 0 && !sawOpaqueTarget
             && allAbsolute && !cdInfo.ambiguous && !hasRedir && nextCwds.size === 1
@@ -4781,7 +4796,9 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
             openedAndChainCd = true
           } else {
             for (const nextDir of nextCwds) {
+              if (cwdSet.has(nextDir)) continue
               if (cwdSet.size < 16) cwdSet.add(nextDir)
+              else if (cwdStack.length === 0) cwdUncertain = true
             }
           }
         }
@@ -4859,13 +4876,14 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     endState: {
       cwds: cwdSet,
       prevCwds: prevCwdSet,
+      prevCwdUncertain,
       localVars,
       cwdUncertain,
     },
   }
 }
 
-function analyzeShellFlow(rawText, initialBase, vars, options = {}) {
+export function analyzeShellFlow(rawText, initialBase, vars, options = {}) {
   const dialects = dialectsForFlow(rawText, options.dialect ?? 'posix')
   if (dialects.length === 1) {
     return analyzeShellFlowSingle(rawText, initialBase, vars, { ...options, dialect: dialects[0] })
@@ -5180,74 +5198,124 @@ export function install(rt) {
       : (liveCwd === undefined)
 
     const dialect = existing?.dialect ?? 'auto'
+    const framingDialects = dialect === 'auto' ? ['posix', 'auto-literal-hash'] : [dialect]
     const incomingText = shellExecutableText('terminal_send', args)
     const submit = args.submit !== false
-    const { checkText, submittedText, nextPendingInput, overflow } = processTerminalInput(
-      existing?.pendingInput ?? '',
-      incomingText,
-      submit,
-      dialect,
-    )
-    const effectiveCheckText = checkText !== '' ? checkText : incomingText
 
+    const nextBranches = {}
+    const checkRuns = []
+    let overflow = false
     let uncertainCwdBlocked = false
-    let nextFlow = {
-      cwds: new Set(activeCwds),
-      prevCwds: new Set(prevCwds),
-      localVars: cloneLocalVars(localVars),
-      cwdUncertain,
-    }
-    if (!overflow) {
-      if (effectiveCheckText !== '' && cwdUncertain) {
+
+    for (const d of framingDialects) {
+      const prevBranch = existing?.branches?.[d]
+      const bCwds = new Set()
+      if (liveCwd !== undefined) bCwds.add(liveCwd)
+      if (prevBranch !== undefined) {
+        for (const dir of prevBranch.cwds) bCwds.add(dir)
+      } else {
+        for (const dir of activeCwds) bCwds.add(dir)
+      }
+      const bPrevCwds = new Set(prevBranch?.prevCwds ?? (prevBranch !== undefined ? bCwds : prevCwds))
+      const bPrevUncertain = prevBranch !== undefined
+        ? Boolean(prevBranch.prevCwdUncertain)
+        : Boolean(existing?.prevCwdUncertain)
+      const bLocalVars = cloneLocalVars(prevBranch !== undefined ? prevBranch.localVars : localVars)
+      const bCwdUncertain = prevBranch !== undefined
+        ? (prevBranch.cwdUncertain && liveCwd === undefined)
+        : cwdUncertain
+      const bPending = prevBranch !== undefined ? prevBranch.pendingInput : (existing?.pendingInput ?? '')
+
+      const framed = processTerminalInput(bPending, incomingText, submit, d)
+      if (framed.overflow) overflow = true
+      const effectiveCheckText = framed.checkText !== '' ? framed.checkText : incomingText
+
+      let nextFlow = {
+        cwds: new Set(bCwds),
+        prevCwds: new Set(bPrevCwds),
+        prevCwdUncertain: bPrevUncertain,
+        localVars: cloneLocalVars(bLocalVars),
+        cwdUncertain: bCwdUncertain,
+      }
+      if (!framed.overflow && effectiveCheckText !== '') {
         const checkFlow = analyzeShellFlow(effectiveCheckText, undefined, vars, {
-          initialBases: activeCwds,
-          initialPrevBases: prevCwds,
-          initialLocalVars: localVars,
-          initialUncertain: cwdUncertain,
+          initialBases: bCwds,
+          initialPrevBases: bPrevCwds,
+          initialPrevUncertain: bPrevUncertain,
+          initialLocalVars: bLocalVars,
+          initialUncertain: bCwdUncertain,
           checkUncertainCwd: true,
-          dialect,
+          dialect: d,
         })
-        uncertainCwdBlocked = checkFlow.uncertainCwdBlocked
-        if (submittedText === effectiveCheckText) {
+        if (checkFlow.uncertainCwdBlocked) uncertainCwdBlocked = true
+        if (framed.submittedText === effectiveCheckText) {
           nextFlow = checkFlow.endState
-        } else if (submittedText !== '') {
-          nextFlow = analyzeShellFlow(submittedText, undefined, vars, {
-            initialBases: activeCwds,
-            initialPrevBases: prevCwds,
-            initialLocalVars: localVars,
-            initialUncertain: cwdUncertain,
-            dialect,
+        } else if (framed.submittedText !== '') {
+          nextFlow = analyzeShellFlow(framed.submittedText, undefined, vars, {
+            initialBases: bCwds,
+            initialPrevBases: bPrevCwds,
+            initialPrevUncertain: bPrevUncertain,
+            initialLocalVars: bLocalVars,
+            initialUncertain: bCwdUncertain,
+            dialect: d,
           }).endState
         }
-      } else if (submittedText !== '') {
-        nextFlow = analyzeShellFlow(submittedText, undefined, vars, {
-          initialBases: activeCwds,
-          initialPrevBases: prevCwds,
-          initialLocalVars: localVars,
-          initialUncertain: cwdUncertain,
-          dialect,
-        }).endState
+      }
+
+      nextBranches[d] = {
+        cwds: nextFlow.cwds,
+        prevCwds: nextFlow.prevCwds,
+        prevCwdUncertain: Boolean(nextFlow.prevCwdUncertain),
+        localVars: nextFlow.localVars,
+        cwdUncertain: nextFlow.cwdUncertain,
+        pendingInput: framed.nextPendingInput,
+      }
+      checkRuns.push({
+        text: effectiveCheckText,
+        dialect: d,
+        cwds: [...bCwds],
+        prevCwds: [...bPrevCwds],
+        prevCwdUncertain: bPrevUncertain,
+        localVars: bLocalVars,
+        cwdUncertain: bCwdUncertain,
+      })
+      if (dialect === 'auto' && d === 'posix' && effectiveCheckText.includes('<#')) {
+        checkRuns.push({
+          text: effectiveCheckText,
+          dialect: 'pwsh',
+          cwds: [...bCwds],
+          prevCwds: [...bPrevCwds],
+          prevCwdUncertain: bPrevUncertain,
+          localVars: bLocalVars,
+          cwdUncertain: bCwdUncertain,
+        })
       }
     }
 
+    const joinedNext = mergeShellFlowEndStates(Object.values(nextBranches), vars)
+    const primaryRun = checkRuns[0]
+
     return {
       key,
-      checkText: effectiveCheckText,
-      cwds: [...activeCwds],
-      prevCwds: [...prevCwds],
-      localVars,
-      cwdUncertain,
+      checkText: primaryRun.text,
+      checkRuns,
+      cwds: [...new Set(checkRuns.flatMap(r => r.cwds))],
+      prevCwds: [...new Set(checkRuns.flatMap(r => r.prevCwds))],
+      localVars: primaryRun.localVars,
+      cwdUncertain: checkRuns.some(r => r.cwdUncertain),
       dialect,
       overflow,
       uncertainCwdBlocked,
       nextState: {
-        cwds: nextFlow.cwds,
-        prevCwds: nextFlow.prevCwds,
-        localVars: nextFlow.localVars,
-        pendingInput: nextPendingInput,
-        cwdUncertain: nextFlow.cwdUncertain,
+        cwds: joinedNext.cwds,
+        prevCwds: joinedNext.prevCwds,
+        prevCwdUncertain: joinedNext.prevCwdUncertain,
+        localVars: joinedNext.localVars,
+        pendingInput: nextBranches[framingDialects[0]].pendingInput,
+        cwdUncertain: joinedNext.cwdUncertain,
         pid,
         dialect,
+        branches: nextBranches,
       },
     }
   }
@@ -5523,7 +5591,7 @@ export function install(rt) {
       return pending
     }
     const getShellCandidates = (rawText, effectiveBase, opts = {}) => {
-      const key = `${opts.dialect ?? 'posix'}\0${effectiveBase ?? ''}\0${keyBases(opts.initialBases)}\0${keyBases(opts.initialPrevBases)}\0${opts.initialLocalVars ? 1 : 0}\0${rawText}`
+      const key = `${opts.dialect ?? 'posix'}\0${effectiveBase ?? ''}\0${keyBases(opts.initialBases)}\0${keyBases(opts.initialPrevBases)}\0${opts.initialPrevUncertain ? 1 : 0}\0${opts.initialLocalVars ? 1 : 0}\0${rawText}`
       let res = shellCandidatesMap.get(key)
       if (res === undefined) {
         res = collectShellPathCandidates(rawText, effectiveBase, getVars(), opts)
@@ -6417,7 +6485,6 @@ export function install(rt) {
           : (base === undefined ? resolve(expandedDir) : resolve(base, expandedDir))
       }
       const isTerminalSend = name === 'terminal_send' && termCtx !== undefined
-      const text = isTerminalSend ? termCtx.checkText : shellExecutableText(name, args)
       const openParentOf = (dir, closedRoots) => {
         let cur = dirname(resolve(dir))
         while (closedRoots.some(root => within(cur, root))) {
@@ -6431,75 +6498,90 @@ export function install(rt) {
         ...dataRoots().map(dir => resolve(dir)),
         ...protectedBots().filter(b => b.id !== self && b.workDir).map(b => resolve(b.workDir)),
       ]
-      const initialBases = isTerminalSend
-        ? [...new Set([
-          ...termCtx.cwds,
-          ...(termCtx.cwdUncertain ? [
-            ...(vars.home && !closedForParents.some(root => within(resolve(vars.home), root)) ? [vars.home] : []),
-            ...closedForParents.map(dir => openParentOf(dir, closedForParents)),
-          ] : []),
-        ].filter(Boolean))]
-        : (effectiveBase !== undefined ? [effectiveBase] : [])
-      const initialLocalVars = isTerminalSend ? termCtx.localVars : undefined
-      const dialect = isTerminalSend ? termCtx.dialect : (name === 'terminal_open' ? inferTerminalDialect(args) : shellDialectForTool(name))
-      const flats = await cache.getExpandedShellTexts(text, effectiveBase, {
-        initialBases,
-        initialLocalVars,
-        isCode: name === 'run_code',
-        dialect,
-      })
-      const bot = await ownerInText(text, self, memo, {
-        base: effectiveBase,
-        bases: initialBases,
-        localVars: initialLocalVars,
-        vars,
-        isCode: name === 'run_code',
-        flats,
-      })
-      if (bot) refuse(bot)
-      if (name === 'run_code') {
-        for (const candidate of cache.getCodeCandidates(text, true)) {
-          for (const resolved of resolvePathVariants(candidate, effectiveBase)) {
-            const targetBot = await ownerOfPath(resolved, { self, base: effectiveBase, memo })
-            if (targetBot) refuse(targetBot)
+      const shellRuns = isTerminalSend
+        ? termCtx.checkRuns
+        : [{
+          text: shellExecutableText(name, args),
+          dialect: name === 'terminal_open' ? inferTerminalDialect(args) : shellDialectForTool(name),
+          cwds: effectiveBase !== undefined ? [effectiveBase] : [],
+          prevCwds: undefined,
+          prevCwdUncertain: false,
+          localVars: undefined,
+          cwdUncertain: false,
+        }]
+      for (const run of shellRuns) {
+        const text = run.text
+        const initialBases = isTerminalSend
+          ? [...new Set([
+            ...run.cwds,
+            ...(run.cwdUncertain ? [
+              ...(vars.home && !closedForParents.some(root => within(resolve(vars.home), root)) ? [vars.home] : []),
+              ...closedForParents.map(dir => openParentOf(dir, closedForParents)),
+            ] : []),
+          ].filter(Boolean))]
+          : run.cwds
+        const initialLocalVars = isTerminalSend ? run.localVars : undefined
+        const dialect = run.dialect
+        const flats = await cache.getExpandedShellTexts(text, effectiveBase, {
+          initialBases,
+          initialLocalVars,
+          isCode: name === 'run_code',
+          dialect,
+        })
+        const bot = await ownerInText(text, self, memo, {
+          base: effectiveBase,
+          bases: initialBases,
+          localVars: initialLocalVars,
+          vars,
+          isCode: name === 'run_code',
+          flats,
+        })
+        if (bot) refuse(bot)
+        if (name === 'run_code') {
+          for (const candidate of cache.getCodeCandidates(text, true)) {
+            for (const resolved of resolvePathVariants(candidate, effectiveBase)) {
+              const targetBot = await ownerOfPath(resolved, { self, base: effectiveBase, memo })
+              if (targetBot) refuse(targetBot)
+            }
           }
-        }
-        const otherPrivate = protectedBots().find(found => found.id !== self)
-        if (otherPrivate !== undefined && typeof args.code === 'string' && hasDirectHostModuleAccess(args.code)) {
-          throw new Error(`${otherPrivate.name} is a private Bot, and other Bots cannot import or invoke direct host filesystem or process modules in run_code. Use tools.* instead.`)
-        }
-        if (isPrivate(self)) {
-          const own = await spellings(rt.botOf(self).workDir, memo)
-          const policyMode = args.sandbox_permissions ?? ctx.get?.('sandboxPolicy')?.resolve?.({ session: exec.agent?.session })?.mode
-          const baseOutside = typeof base !== 'string' || !isAbsolute(base)
-            || !(await spellings(base, memo)).every(key => own.some(root => within(key, root)))
-          if (baseOutside || policyMode === 'danger-full-access') {
-            const botName = rt.botOf(self).name
-            const summary = typeof args.description === 'string' && args.description.trim() !== '' ? args.description.trim() : 'run_code'
-            await approve(exec, {
-              en: `Let ${botName} run code (${summary}) outside its own folder fence?`,
-              zh: `允许 ${botName} 在自己的文件夹围栏之外运行代码（${summary}）吗？`,
-            }, { cwd: base, ...(policyMode === undefined ? {} : { sandboxMode: policyMode }) })
+          const otherPrivate = protectedBots().find(found => found.id !== self)
+          if (otherPrivate !== undefined && typeof args.code === 'string' && hasDirectHostModuleAccess(args.code)) {
+            throw new Error(`${otherPrivate.name} is a private Bot, and other Bots cannot import or invoke direct host filesystem or process modules in run_code. Use tools.* instead.`)
           }
-        }
-        return
-      }
-      for (const cand of cache.getShellCandidates(text, effectiveBase, {
-        initialBases: initialBases.length > 0 ? initialBases : undefined,
-        initialPrevBases: isTerminalSend ? termCtx.prevCwds : undefined,
-        initialLocalVars,
-        dialect,
-      })) {
-        if (cand.isGlob) {
-          const targetBot = await ownerOfShellGlob(cand.raw, { self, base: cand.baseDir, search: cand.search, memo })
-          if (targetBot) {
-            if (cand.indeterminateReason !== undefined) cache.noteIndeterminate(cand.indeterminateReason)
-            else refuse(targetBot)
+          if (isPrivate(self)) {
+            const own = await spellings(rt.botOf(self).workDir, memo)
+            const policyMode = args.sandbox_permissions ?? ctx.get?.('sandboxPolicy')?.resolve?.({ session: exec.agent?.session })?.mode
+            const baseOutside = typeof base !== 'string' || !isAbsolute(base)
+              || !(await spellings(base, memo)).every(key => own.some(root => within(key, root)))
+            if (baseOutside || policyMode === 'danger-full-access') {
+              const botName = rt.botOf(self).name
+              const summary = typeof args.description === 'string' && args.description.trim() !== '' ? args.description.trim() : 'run_code'
+              await approve(exec, {
+                en: `Let ${botName} run code (${summary}) outside its own folder fence?`,
+                zh: `允许 ${botName} 在自己的文件夹围栏之外运行代码（${summary}）吗？`,
+              }, { cwd: base, ...(policyMode === undefined ? {} : { sandboxMode: policyMode }) })
+            }
           }
-        } else {
-          for (const resolved of resolvePathVariants(cand.raw, cand.baseDir)) {
-            const targetBot = await ownerOfPath(resolved, { self, search: cand.search, base: cand.baseDir, memo })
-            if (targetBot) refuse(targetBot)
+          return
+        }
+        for (const cand of cache.getShellCandidates(text, effectiveBase, {
+          initialBases: initialBases.length > 0 ? initialBases : undefined,
+          initialPrevBases: isTerminalSend ? run.prevCwds : undefined,
+          initialPrevUncertain: isTerminalSend ? run.prevCwdUncertain : false,
+          initialLocalVars,
+          dialect,
+        })) {
+          if (cand.isGlob) {
+            const targetBot = await ownerOfShellGlob(cand.raw, { self, base: cand.baseDir, search: cand.search, memo })
+            if (targetBot) {
+              if (cand.indeterminateReason !== undefined) cache.noteIndeterminate(cand.indeterminateReason)
+              else refuse(targetBot)
+            }
+          } else {
+            for (const resolved of resolvePathVariants(cand.raw, cand.baseDir)) {
+              const targetBot = await ownerOfPath(resolved, { self, search: cand.search, base: cand.baseDir, memo })
+              if (targetBot) refuse(targetBot)
+            }
           }
         }
       }
@@ -6755,67 +6837,81 @@ export function install(rt) {
           : (base === undefined ? resolve(expandedDir) : resolve(base, expandedDir))
       }
       const isTerminalSend = name === 'terminal_send' && termCtx !== undefined
-      const rawText = isTerminalSend ? termCtx.checkText : shellExecutableText(name, args)
-      const initialBases = isTerminalSend
-        ? [...new Set([
-          ...termCtx.cwds,
-          ...(termCtx.cwdUncertain ? [vars.home, rt.home, dirname(resolve(rt.home))] : []),
-        ].filter(Boolean))]
-        : (effectiveBase !== undefined ? [effectiveBase] : [])
-      const initialLocalVars = isTerminalSend ? termCtx.localVars : undefined
-      const dialect = isTerminalSend ? termCtx.dialect : (name === 'terminal_open' ? inferTerminalDialect(args) : shellDialectForTool(name))
-      const flats = await cache.getExpandedShellTexts(rawText, effectiveBase, {
-        initialBases,
-        initialLocalVars,
-        isCode: name === 'run_code',
-        dialect,
-      })
-      const scriptTexts = name === 'run_code'
-        ? [{ text: rawText, powerShell: false, comments: 'js' }]
-        : (name === 'pwsh' ? [{ text: rawText, powerShell: true, comments: 'pwsh' }] : cache.getInlineScripts(rawText, dialect))
-      const mentionsApiFile = flats.some(flat => referencesApiFile(flat, { powerShell: name === 'pwsh' }))
-        || scriptTexts.some(script => referencesApiFileInCode(script.text, { powerShell: script.powerShell, comments: script.comments }))
-      if (name !== 'run_code' && (mentionsApiFile || flats.some(flat => flat.includes('mcp.json') || flat.includes('coordination.sqlite')))) throw closedApi()
-      for (const file of [...protectedSet.files, ...protectedSet.filePrefixes, ...protectedSet.dirs]) {
-        const spelled = asShell(file)
-        if (flats.some(flat => spelled.some(s => flat.includes(s)))) throw closedApi()
-      }
-      if (name === 'run_code') {
-        for (const candidate of cache.getCodeCandidates(rawText, true)) {
-          for (const resolved of resolvePathVariants(candidate, effectiveBase)) {
-            const keys = await spellings(resolved, memo)
-            if (matchesProtectedSet(keys, protectedSet)) throw closedApi()
-          }
+      const shellRuns = isTerminalSend
+        ? termCtx.checkRuns
+        : [{
+          text: shellExecutableText(name, args),
+          dialect: name === 'terminal_open' ? inferTerminalDialect(args) : shellDialectForTool(name),
+          cwds: effectiveBase !== undefined ? [effectiveBase] : [],
+          prevCwds: undefined,
+          prevCwdUncertain: false,
+          localVars: undefined,
+          cwdUncertain: false,
+        }]
+      for (const run of shellRuns) {
+        const rawText = run.text
+        const initialBases = isTerminalSend
+          ? [...new Set([
+            ...run.cwds,
+            ...(run.cwdUncertain ? [vars.home, rt.home, dirname(resolve(rt.home))] : []),
+          ].filter(Boolean))]
+          : run.cwds
+        const initialLocalVars = isTerminalSend ? run.localVars : undefined
+        const dialect = run.dialect
+        const flats = await cache.getExpandedShellTexts(rawText, effectiveBase, {
+          initialBases,
+          initialLocalVars,
+          isCode: name === 'run_code',
+          dialect,
+        })
+        const scriptTexts = name === 'run_code'
+          ? [{ text: rawText, powerShell: false, comments: 'js' }]
+          : (name === 'pwsh' ? [{ text: rawText, powerShell: true, comments: 'pwsh' }] : cache.getInlineScripts(rawText, dialect))
+        const mentionsApiFile = flats.some(flat => referencesApiFile(flat, { powerShell: name === 'pwsh' }))
+          || scriptTexts.some(script => referencesApiFileInCode(script.text, { powerShell: script.powerShell, comments: script.comments }))
+        if (name !== 'run_code' && (mentionsApiFile || flats.some(flat => flat.includes('mcp.json') || flat.includes('coordination.sqlite')))) throw closedApi()
+        for (const file of [...protectedSet.files, ...protectedSet.filePrefixes, ...protectedSet.dirs]) {
+          const spelled = asShell(file)
+          if (flats.some(flat => spelled.some(s => flat.includes(s)))) throw closedApi()
         }
-        if (mentionsApiFile || flats.some(flat => flat.includes('mcp.json') || flat.includes('telemetry.json') || flat.includes('coordination.sqlite'))) {
+        if (name === 'run_code') {
+          for (const candidate of cache.getCodeCandidates(rawText, true)) {
+            for (const resolved of resolvePathVariants(candidate, effectiveBase)) {
+              const keys = await spellings(resolved, memo)
+              if (matchesProtectedSet(keys, protectedSet)) throw closedApi()
+            }
+          }
+          if (mentionsApiFile || flats.some(flat => flat.includes('mcp.json') || flat.includes('telemetry.json') || flat.includes('coordination.sqlite'))) {
+            const homeKeys = await spellings(rt.home, memo)
+            const baseKeys = effectiveBase === undefined ? [] : await spellings(effectiveBase, memo)
+            if (effectiveBase === undefined || baseKeys.some(k => homeKeys.some(h => k === h))) throw closedApi()
+          }
+          return
+        }
+        if (flats.some(flat => flat.includes('telemetry.json'))) {
           const homeKeys = await spellings(rt.home, memo)
-          const baseKeys = effectiveBase === undefined ? [] : await spellings(effectiveBase, memo)
-          if (effectiveBase === undefined || baseKeys.some(k => homeKeys.some(h => k === h))) throw closedApi()
+          const baseKeysList = initialBases.length === 0
+            ? []
+            : (await Promise.all(initialBases.map(b => spellings(b, memo)))).flat()
+          if (initialBases.length === 0 || baseKeysList.some(k => homeKeys.some(h => overlap(k, h)))) throw closedApi()
         }
-        return
-      }
-      if (flats.some(flat => flat.includes('telemetry.json'))) {
-        const homeKeys = await spellings(rt.home, memo)
-        const baseKeysList = initialBases.length === 0
-          ? []
-          : (await Promise.all(initialBases.map(b => spellings(b, memo)))).flat()
-        if (initialBases.length === 0 || baseKeysList.some(k => homeKeys.some(h => overlap(k, h)))) throw closedApi()
-      }
-      for (const cand of cache.getShellCandidates(rawText, effectiveBase, {
-        initialBases: initialBases.length > 0 ? initialBases : undefined,
-        initialPrevBases: isTerminalSend ? termCtx.prevCwds : undefined,
-        initialLocalVars,
-        dialect,
-      })) {
-        if (cand.isGlob) {
-          if (await matchesProtectedGlob(cand.raw, cand.baseDir, protectedSet, memo, { search: cand.search })) {
-            if (cand.indeterminateReason !== undefined) cache.noteIndeterminate(cand.indeterminateReason)
-            else throw closedApi()
-          }
-        } else {
-          for (const resolved of resolvePathVariants(cand.raw, cand.baseDir)) {
-            const keys = await spellings(resolved, memo)
-            if (matchesProtectedSet(keys, protectedSet, { search: cand.search })) throw closedApi()
+        for (const cand of cache.getShellCandidates(rawText, effectiveBase, {
+          initialBases: initialBases.length > 0 ? initialBases : undefined,
+          initialPrevBases: isTerminalSend ? run.prevCwds : undefined,
+          initialPrevUncertain: isTerminalSend ? run.prevCwdUncertain : false,
+          initialLocalVars,
+          dialect,
+        })) {
+          if (cand.isGlob) {
+            if (await matchesProtectedGlob(cand.raw, cand.baseDir, protectedSet, memo, { search: cand.search })) {
+              if (cand.indeterminateReason !== undefined) cache.noteIndeterminate(cand.indeterminateReason)
+              else throw closedApi()
+            }
+          } else {
+            for (const resolved of resolvePathVariants(cand.raw, cand.baseDir)) {
+              const keys = await spellings(resolved, memo)
+              if (matchesProtectedSet(keys, protectedSet, { search: cand.search })) throw closedApi()
+            }
           }
         }
       }
@@ -6956,82 +7052,96 @@ export function install(rt) {
           : (base === undefined ? resolve(expandedDir) : resolve(base, expandedDir))
       }
       const isTerminalSend = name === 'terminal_send' && termCtx !== undefined
-      const rawText = isTerminalSend ? termCtx.checkText : shellExecutableText(name, args)
       const containerRoots = [rt.home, ...dshRoots].filter(Boolean)
-      const initialBases = isTerminalSend
-        ? [...new Set([
-          ...termCtx.cwds,
-          ...(termCtx.cwdUncertain ? [
-            vars.home,
-            ...containerRoots,
-            ...containerRoots.map(dir => dirname(resolve(dir))),
-          ] : []),
-        ].filter(Boolean))]
-        : (effectiveBase !== undefined ? [effectiveBase] : [])
-      const initialLocalVars = isTerminalSend ? termCtx.localVars : undefined
-      const dialect = isTerminalSend ? termCtx.dialect : (name === 'terminal_open' ? inferTerminalDialect(args) : shellDialectForTool(name))
-      const flats = await cache.getExpandedShellTexts(rawText, effectiveBase, {
-        initialBases,
-        initialLocalVars,
-        isCode: name === 'run_code',
-        dialect,
-      })
+      const shellRuns = isTerminalSend
+        ? termCtx.checkRuns
+        : [{
+          text: shellExecutableText(name, args),
+          dialect: name === 'terminal_open' ? inferTerminalDialect(args) : shellDialectForTool(name),
+          cwds: effectiveBase !== undefined ? [effectiveBase] : [],
+          prevCwds: undefined,
+          prevCwdUncertain: false,
+          localVars: undefined,
+          cwdUncertain: false,
+        }]
       const spelledFiles = protectedSet.files.flatMap(asShell)
       const spelledDirs = protectedSet.dirs.flatMap(asShell)
-      for (const flat of flats) {
-        if (spelledFiles.some(spelled => hasFilePrefixMatch(flat, spelled))) throw closedHost()
-        if (spelledDirs.some(spelled => hasDirPathMatch(flat, spelled))) throw closedHost()
-      }
-      if (name === 'run_code') {
-        for (const candidate of cache.getCodeCandidates(rawText, true)) {
-          for (const resolved of resolvePathVariants(candidate, effectiveBase)) {
-            const keys = await spellings(resolved, memo)
-            if (matchesProtectedSet(keys, protectedSet)) throw closedHost()
+      for (const run of shellRuns) {
+        const rawText = run.text
+        const initialBases = isTerminalSend
+          ? [...new Set([
+            ...run.cwds,
+            ...(run.cwdUncertain ? [
+              vars.home,
+              ...containerRoots,
+              ...containerRoots.map(dir => dirname(resolve(dir))),
+            ] : []),
+          ].filter(Boolean))]
+          : run.cwds
+        const initialLocalVars = isTerminalSend ? run.localVars : undefined
+        const dialect = run.dialect
+        const flats = await cache.getExpandedShellTexts(rawText, effectiveBase, {
+          initialBases,
+          initialLocalVars,
+          isCode: name === 'run_code',
+          dialect,
+        })
+        for (const flat of flats) {
+          if (spelledFiles.some(spelled => hasFilePrefixMatch(flat, spelled))) throw closedHost()
+          if (spelledDirs.some(spelled => hasDirPathMatch(flat, spelled))) throw closedHost()
+        }
+        if (name === 'run_code') {
+          for (const candidate of cache.getCodeCandidates(rawText, true)) {
+            for (const resolved of resolvePathVariants(candidate, effectiveBase)) {
+              const keys = await spellings(resolved, memo)
+              if (matchesProtectedSet(keys, protectedSet)) throw closedHost()
+            }
+          }
+          if (detectInlineInterpreterHostAccess(rawText, vars, { homeRoot: rt.home, dshRoots, tokens: cache.getCodeTokens(rawText) })) {
+            throw closedHost()
+          }
+          // Only apply bare-filename substring fallback when cwd is the exact protected root
+          // itself (never an ancestor like `$HOME`), and never for generic `.env` prose strings.
+          const homeFileNames = PRIVACY_LISTS.hostRunCodeHomeFileNames
+          const dshFileNames = PRIVACY_LISTS.hostRunCodeDshFileNames
+          const mentionsHomeFile = flats.some(flat => homeFileNames.some(f => flat.includes(f)))
+          const mentionsDshFile = flats.some(flat => dshFileNames.some(f => flat.includes(f)))
+          if ((mentionsHomeFile || mentionsDshFile) && effectiveBase !== undefined) {
+            const baseKeys = await spellings(effectiveBase, memo)
+            if (mentionsHomeFile) {
+              const homeKeys = await spellings(rt.home, memo)
+              if (baseKeys.some(k => homeKeys.some(h => k === h))) throw closedHost()
+            }
+            if (mentionsDshFile && dshRoots.length > 0) {
+              const dshKeys = (await Promise.all(dshRoots.map(r => spellings(r, memo)))).flat()
+              if (baseKeys.some(k => dshKeys.some(d => k === d))) throw closedHost()
+            }
+          }
+          return
+        }
+        for (const script of cache.getInlineScripts(rawText, dialect)) {
+          if (detectInlineInterpreterHostAccess(script.text, vars, { homeRoot: rt.home, dshRoots })) {
+            throw closedHost()
           }
         }
-        if (detectInlineInterpreterHostAccess(rawText, vars, { homeRoot: rt.home, dshRoots, tokens: cache.getCodeTokens(rawText) })) {
-          throw closedHost()
-        }
-        // Only apply bare-filename substring fallback when cwd is the exact protected root
-        // itself (never an ancestor like `$HOME`), and never for generic `.env` prose strings.
-        const homeFileNames = PRIVACY_LISTS.hostRunCodeHomeFileNames
-        const dshFileNames = PRIVACY_LISTS.hostRunCodeDshFileNames
-        const mentionsHomeFile = flats.some(flat => homeFileNames.some(f => flat.includes(f)))
-        const mentionsDshFile = flats.some(flat => dshFileNames.some(f => flat.includes(f)))
-        if ((mentionsHomeFile || mentionsDshFile) && effectiveBase !== undefined) {
-          const baseKeys = await spellings(effectiveBase, memo)
-          if (mentionsHomeFile) {
-            const homeKeys = await spellings(rt.home, memo)
-            if (baseKeys.some(k => homeKeys.some(h => k === h))) throw closedHost()
-          }
-          if (mentionsDshFile && dshRoots.length > 0) {
-            const dshKeys = (await Promise.all(dshRoots.map(r => spellings(r, memo)))).flat()
-            if (baseKeys.some(k => dshKeys.some(d => k === d))) throw closedHost()
-          }
-        }
-        return
-      }
-      for (const script of cache.getInlineScripts(rawText, dialect)) {
-        if (detectInlineInterpreterHostAccess(script.text, vars, { homeRoot: rt.home, dshRoots })) {
-          throw closedHost()
-        }
-      }
-      for (const cand of cache.getShellCandidates(rawText, effectiveBase, {
-        initialBases: initialBases.length > 0 ? initialBases : undefined,
-        initialPrevBases: isTerminalSend ? termCtx.prevCwds : undefined,
-        initialLocalVars,
-        dialect,
-      })) {
-        if (cand.isGlob) {
-          if (await matchesProtectedGlob(cand.raw, cand.baseDir, protectedSet, memo, { search: cand.search })) {
-            if (cand.indeterminateReason !== undefined) cache.noteIndeterminate(cand.indeterminateReason)
-            else throw closedHost()
-          }
-        } else {
-          for (const resolved of resolvePathVariants(cand.raw, cand.baseDir)) {
-            const keys = await spellings(resolved, memo)
-            if (matchesProtectedSet(keys, protectedSet, { search: cand.search })) throw closedHost()
-            if (keys.some(key => protectedSet.containers.some(c => key === c))) throw closedHost()
+        for (const cand of cache.getShellCandidates(rawText, effectiveBase, {
+          initialBases: initialBases.length > 0 ? initialBases : undefined,
+          initialPrevBases: isTerminalSend ? run.prevCwds : undefined,
+          initialPrevUncertain: isTerminalSend ? run.prevCwdUncertain : false,
+          initialLocalVars,
+          dialect,
+        })) {
+          if (cand.isGlob) {
+            if (await matchesProtectedGlob(cand.raw, cand.baseDir, protectedSet, memo, { search: cand.search })) {
+              if (cand.indeterminateReason !== undefined) cache.noteIndeterminate(cand.indeterminateReason)
+              else throw closedHost()
+            }
+          } else {
+            for (const resolved of resolvePathVariants(cand.raw, cand.baseDir)) {
+              const keys = await spellings(resolved, memo)
+              if (matchesProtectedSet(keys, protectedSet, { search: cand.search })) throw closedHost()
+              if (keys.some(key => protectedSet.containers.some(c => key === c))) throw closedHost()
+            }
           }
         }
       }
@@ -7244,33 +7354,22 @@ export function install(rt) {
           if (!allInOwnSecretDir(effectiveKeys, ownDir)) cwdOverlapsProtected = true
         }
       }
-      const rawText = isTerminalSend ? termCtx.checkText : shellExecutableText(name, args)
       const effectiveBase = effectiveDir === undefined
         ? undefined
         : ((hasDotDotSegment(effectiveDir) || hasDotDotSegment(base))
           ? (walkRealPosixSync(effectiveDir, base) ?? (base === undefined ? resolve(effectiveDir) : resolve(base, effectiveDir)))
           : (base === undefined ? resolve(effectiveDir) : resolve(base, effectiveDir)))
-      const initialBases = isTerminalSend ? termCtx.cwds : (effectiveBase !== undefined ? [effectiveBase] : [])
-      const initialLocalVars = isTerminalSend ? termCtx.localVars : undefined
-      const dialect = isTerminalSend ? termCtx.dialect : (name === 'terminal_open' ? inferTerminalDialect(args) : shellDialectForTool(name))
-      const flats = await cache.getExpandedShellTexts(rawText, effectiveBase, {
-        initialBases,
-        initialLocalVars,
-        isCode: name === 'run_code',
-        dialect,
-      })
-      const flat = flats[0] ?? fold(normalizeSlashes(rawText))
-      for (const spelled of refsRoot.flatMap(asShell)) {
-        for (const textForm of flats) {
-          for (let at = textForm.indexOf(spelled); at !== -1; at = textForm.indexOf(spelled, at + 1)) {
-            if (hasRootBoundary(textForm, at, spelled.length)) throw closedSecret()
-          }
-        }
-      }
-      if (/dsh_secret_file_/i.test(flat)
-        && (/\bdirname\b/i.test(flat) || /(?:^|[/\\])\.\.(?:$|[/\\\s"'`;|&)])/.test(flat))) {
-        throw closedSecret()
-      }
+      const shellRuns = isTerminalSend
+        ? termCtx.checkRuns
+        : [{
+          text: shellExecutableText(name, args),
+          dialect: name === 'terminal_open' ? inferTerminalDialect(args) : shellDialectForTool(name),
+          cwds: effectiveBase !== undefined ? [effectiveBase] : [],
+          prevCwds: undefined,
+          prevCwdUncertain: false,
+          localVars: undefined,
+          cwdUncertain: false,
+        }]
       const isSafeSplitPathLeaf = (segment) => {
         // Allow only unambiguous filename-only `Split-Path -Leaf` / `-LeafBase` calls;
         // reject PowerShell line/block comments (`#`, `<# ... #>`), ignore redirection
@@ -7316,27 +7415,6 @@ export function install(rt) {
           throw closedSecret()
         }
       }
-      for (const spelled of filesRoot.flatMap(asShell)) {
-        for (const textForm of flats) {
-          for (let at = textForm.indexOf(spelled); at !== -1; at = textForm.indexOf(spelled, at + 1)) {
-            if (!hasRootBoundary(textForm, at, spelled.length)) continue
-            checkRestAfterFilesRoot(textForm.slice(at + spelled.length))
-          }
-        }
-      }
-      if (name === 'run_code') {
-        for (const candidate of cache.getCodeCandidates(rawText, true)) {
-          for (const resolved of resolvePathVariants(candidate, effectiveBase)) {
-            const keys = await spellings(resolved, memo)
-            if (inRefs(keys)) throw closedSecret()
-            if (inFiles(keys)) {
-              const ownDir = await getOwnDir()
-              if (!allOwnSecretFiles(keys, ownDir)) throw closedSecret()
-            }
-          }
-        }
-        return
-      }
       const markerFiles = 'secret-files'
       const isPlainSearchPattern = (tok, idx, exempt) => {
         if (cwdOverlapsProtected || tok.redir || !exempt.has(idx)) return false
@@ -7346,56 +7424,102 @@ export function install(rt) {
         else if (val.startsWith('-e') && val.length > 2 && !val.startsWith('--')) val = val.slice(2)
         return !/[/\\]|\.\.|[*?[]/.test(val)
       }
-      const segments = cache.getShellSegments(rawText, dialect)
-      if (/dsh_secret_file_/i.test(flat) && /\bsplit-path\b/i.test(flat)) {
-        for (const segment of segments) {
-          const hasSplitPath = segment.some(tok => !tok.redir && /\bsplit-path\b/i.test(tok.value))
-          if (hasSplitPath && !isSafeSplitPathLeaf(segment)) {
-            throw closedSecret()
-          }
-        }
-      }
-      for (const segment of segments) {
-        const exempt = searchPatternTokenIndices(segment)
-        for (let i = 0; i < segment.length; i += 1) {
-          const tok = segment[i]
-          if (isPlainSearchPattern(tok, i, exempt)) continue
-          const tokFlat = fold(normalizeSlashes(tok.value))
-          if (/(?:^|[^a-z0-9_.-])secret-refs(?:$|[^a-z0-9_.-])/i.test(tokFlat)) {
-            throw closedSecret()
-          }
-          for (let at = tokFlat.indexOf(markerFiles); at !== -1; at = tokFlat.indexOf(markerFiles, at + markerFiles.length)) {
-            const before = at === 0 ? '' : tokFlat[at - 1]
-            if (/[a-z0-9_.-]/i.test(before)) continue
-            const rest = tokFlat.slice(at + markerFiles.length)
-            const first = rest[0] ?? ''
-            if (first !== '' && /[a-z0-9_.-]/i.test(first)) continue
-            checkRestAfterFilesRoot(rest)
-          }
-        }
-      }
-      // Share the same path + glob matcher (with `search` / `matchAncestor`) so
-      // recursive globs and symlinked/relative traversals into secret dirs are blocked
-      // even when no Private Bots exist.
       const secretProtectedSet = { files: [], filePrefixes: [], dirs: [...refsRoot, ...filesRoot], containers: [] }
-      for (const cand of cache.getShellCandidates(rawText, effectiveBase, {
-        initialBases: initialBases.length > 0 ? initialBases : undefined,
-        initialPrevBases: isTerminalSend ? termCtx.prevCwds : undefined,
-        initialLocalVars,
-        dialect,
-      })) {
-        if (cand.isGlob) {
-          if (await matchesProtectedGlob(cand.raw, cand.baseDir, secretProtectedSet, memo, { search: cand.search })) {
-            if (cand.indeterminateReason !== undefined) cache.noteIndeterminate(cand.indeterminateReason)
-            else throw closedSecret()
+      for (const run of shellRuns) {
+        const rawText = run.text
+        const initialBases = run.cwds
+        const initialLocalVars = isTerminalSend ? run.localVars : undefined
+        const dialect = run.dialect
+        const flats = await cache.getExpandedShellTexts(rawText, effectiveBase, {
+          initialBases,
+          initialLocalVars,
+          isCode: name === 'run_code',
+          dialect,
+        })
+        const flat = flats[0] ?? fold(normalizeSlashes(rawText))
+        for (const spelled of refsRoot.flatMap(asShell)) {
+          for (const textForm of flats) {
+            for (let at = textForm.indexOf(spelled); at !== -1; at = textForm.indexOf(spelled, at + 1)) {
+              if (hasRootBoundary(textForm, at, spelled.length)) throw closedSecret()
+            }
           }
-        } else {
-          for (const resolved of resolvePathVariants(cand.raw, cand.baseDir)) {
-            const keys = await spellings(resolved, memo)
-            if (keys.some(key => refsRoot.some(dir => within(key, dir) || (cand.search && within(dir, key))))) throw closedSecret()
-            if (keys.some(key => filesRoot.some(dir => within(key, dir) || (cand.search && within(dir, key))))) {
-              const ownDir = await getOwnDir()
-              if (!allOwnSecretFiles(keys, ownDir)) throw closedSecret()
+        }
+        if (/dsh_secret_file_/i.test(flat)
+          && (/\bdirname\b/i.test(flat) || /(?:^|[/\\])\.\.(?:$|[/\\\s"'`;|&)])/.test(flat))) {
+          throw closedSecret()
+        }
+        for (const spelled of filesRoot.flatMap(asShell)) {
+          for (const textForm of flats) {
+            for (let at = textForm.indexOf(spelled); at !== -1; at = textForm.indexOf(spelled, at + 1)) {
+              if (!hasRootBoundary(textForm, at, spelled.length)) continue
+              checkRestAfterFilesRoot(textForm.slice(at + spelled.length))
+            }
+          }
+        }
+        if (name === 'run_code') {
+          for (const candidate of cache.getCodeCandidates(rawText, true)) {
+            for (const resolved of resolvePathVariants(candidate, effectiveBase)) {
+              const keys = await spellings(resolved, memo)
+              if (inRefs(keys)) throw closedSecret()
+              if (inFiles(keys)) {
+                const ownDir = await getOwnDir()
+                if (!allOwnSecretFiles(keys, ownDir)) throw closedSecret()
+              }
+            }
+          }
+          return
+        }
+        const segments = cache.getShellSegments(rawText, dialect)
+        if (/dsh_secret_file_/i.test(flat) && /\bsplit-path\b/i.test(flat)) {
+          for (const segment of segments) {
+            const hasSplitPath = segment.some(tok => !tok.redir && /\bsplit-path\b/i.test(tok.value))
+            if (hasSplitPath && !isSafeSplitPathLeaf(segment)) {
+              throw closedSecret()
+            }
+          }
+        }
+        for (const segment of segments) {
+          const exempt = searchPatternTokenIndices(segment)
+          for (let i = 0; i < segment.length; i += 1) {
+            const tok = segment[i]
+            if (isPlainSearchPattern(tok, i, exempt)) continue
+            const tokFlat = fold(normalizeSlashes(tok.value))
+            if (/(?:^|[^a-z0-9_.-])secret-refs(?:$|[^a-z0-9_.-])/i.test(tokFlat)) {
+              throw closedSecret()
+            }
+            for (let at = tokFlat.indexOf(markerFiles); at !== -1; at = tokFlat.indexOf(markerFiles, at + markerFiles.length)) {
+              const before = at === 0 ? '' : tokFlat[at - 1]
+              if (/[a-z0-9_.-]/i.test(before)) continue
+              const rest = tokFlat.slice(at + markerFiles.length)
+              const first = rest[0] ?? ''
+              if (first !== '' && /[a-z0-9_.-]/i.test(first)) continue
+              checkRestAfterFilesRoot(rest)
+            }
+          }
+        }
+        // Share the same path + glob matcher (with `search` / `matchAncestor`) so
+        // recursive globs and symlinked/relative traversals into secret dirs are blocked
+        // even when no Private Bots exist.
+        for (const cand of cache.getShellCandidates(rawText, effectiveBase, {
+          initialBases: initialBases.length > 0 ? initialBases : undefined,
+          initialPrevBases: isTerminalSend ? run.prevCwds : undefined,
+          initialPrevUncertain: isTerminalSend ? run.prevCwdUncertain : false,
+          initialLocalVars,
+          dialect,
+        })) {
+          if (cand.isGlob) {
+            if (await matchesProtectedGlob(cand.raw, cand.baseDir, secretProtectedSet, memo, { search: cand.search })) {
+              if (cand.indeterminateReason !== undefined) cache.noteIndeterminate(cand.indeterminateReason)
+              else throw closedSecret()
+            }
+          } else {
+            for (const resolved of resolvePathVariants(cand.raw, cand.baseDir)) {
+              const keys = await spellings(resolved, memo)
+              if (keys.some(key => refsRoot.some(dir => within(key, dir) || (cand.search && within(dir, key))))) throw closedSecret()
+              if (keys.some(key => filesRoot.some(dir => within(key, dir) || (cand.search && within(dir, key))))) {
+                const ownDir = await getOwnDir()
+                if (!allOwnSecretFiles(keys, ownDir)) throw closedSecret()
+              }
             }
           }
         }
@@ -7479,6 +7603,7 @@ export function install(rt) {
             setTerminalState(key, {
               cwds: new Set(cwds),
               prevCwds: new Set(cwds),
+              prevCwdUncertain: false,
               localVars: new Map(),
               pendingInput: '',
               cwdUncertain: cwds.size === 0,
@@ -7495,7 +7620,12 @@ export function install(rt) {
           const sid = terminalSessionIdOf(exec.arguments)
           if (sid !== undefined) {
             const entry = terminalStates.get(terminalStateKey(exec, self, sid))
-            if (entry !== undefined) entry.pendingInput = ''
+            if (entry !== undefined) {
+              entry.pendingInput = ''
+              if (entry.branches) {
+                for (const branch of Object.values(entry.branches)) branch.pendingInput = ''
+              }
+            }
           }
         }
       }

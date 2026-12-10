@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
-import { collectShellPathCandidates, parseShellFlow, referencesApiFile } from '../src/host/privacy.js'
+import { analyzeShellFlow, collectShellPathCandidates, mergeShellFlowEndStates, parseShellFlow, referencesApiFile } from '../src/host/privacy.js'
 import { manualDirectory } from '../src/host/manual-skills.js'
 import { fakeApproval, fakeContext } from './fake-ctx.js'
 
@@ -4289,6 +4289,35 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   )
   assert.ok(autoLiteralHashCands.some(c => c.raw === 'after_hash'), 'auto dialect must retain executable command after literal #')
 
+  // Bounded cwd/prevCwds joins must propagate uncertainty across `cd -` and refuse later relative lookups.
+  const prev16 = new Set(Array.from({ length: 16 }, (_, idx) => `/synthetic/prev_${idx}`))
+  const joinedPrevOverflow = mergeShellFlowEndStates([
+    { cwds: new Set(['/synthetic/cur_a']), prevCwds: prev16, prevCwdUncertain: false, localVars: new Map(), cwdUncertain: false },
+    { cwds: new Set(['/synthetic/cur_a']), prevCwds: new Set(['/synthetic/prev_16']), prevCwdUncertain: false, localVars: new Map(), cwdUncertain: false },
+  ], { home: '/synthetic/home' })
+  assert.equal(joinedPrevOverflow.cwdUncertain, false, 'active cwd did not overflow')
+  assert.equal(joinedPrevOverflow.prevCwdUncertain, true, 'truncated prevCwds join must record prevCwdUncertain')
+  const cdDashFromTruncPrev = analyzeShellFlow('cd -; cat relative.txt', undefined, { home: '/synthetic/home' }, {
+    initialBases: joinedPrevOverflow.cwds,
+    initialPrevBases: joinedPrevOverflow.prevCwds,
+    initialPrevUncertain: joinedPrevOverflow.prevCwdUncertain,
+    initialUncertain: joinedPrevOverflow.cwdUncertain,
+    checkUncertainCwd: true,
+  })
+  assert.equal(cdDashFromTruncPrev.endState.cwdUncertain, true, 'cd - must propagate prevCwdUncertain')
+  assert.equal(cdDashFromTruncPrev.uncertainCwdBlocked, true, 'relative lookup after uncertain cd - must be blocked')
+
+  const active16 = new Set(Array.from({ length: 16 }, (_, idx) => `/synthetic/active_${idx}`))
+  const cdDashTruncActive = analyzeShellFlow('cd -; cat relative.txt', undefined, { home: '/synthetic/home' }, {
+    initialBases: active16,
+    initialPrevBases: new Set(['/synthetic/prev_distinct']),
+    initialPrevUncertain: false,
+    initialUncertain: false,
+    checkUncertainCwd: true,
+  })
+  assert.equal(cdDashTruncActive.endState.cwdUncertain, true, 'cd - overflowing active cwdSet must mark cwdUncertain')
+  assert.equal(cdDashTruncActive.uncertainCwdBlocked, true, 'relative lookup after overflowing cd - must be blocked')
+
   const commentBodyCands = collectShellPathCandidates(
     'x=before; for x in after; do\n# ; for y in z; do\necho "$x"\ndone\nls "marker_${x}"',
     '/synthetic/work',
@@ -4359,6 +4388,8 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: "# don't hide\ncat ../example/bot/secrets.json" })).ran, false)
   assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: "# don't linger" })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'cat ../example/bot/secrets.json' })).ran, false)
+  // Clear pending PS2 continuation across all dialect branches via SIGINT before testing subsequent commands.
+  assert.equal((await run('terminal_signal', { sessionId: 'pty-3639', signal: 'SIGINT' })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'z=sec' })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: '# ; z=safe' })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'cat "../example/bot/${z}rets.json"' })).ran, false)
@@ -4374,6 +4405,27 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-3639-cd', text: 'type #tag & cd ..' })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-3639-cd', text: 'cat example/bot/secrets.json' })).ran, false)
+  // Per-interpretation terminal framing: when `#` + continuation is complete under comment mode
+  // but stays pending under literal-hash mode, both cross-submission outcomes are enforced.
+  assert.equal((await run('terminal_open', { type: 'shell', cwd: project }, {
+    result: { isError: false, value: { sessionId: 'pty-3639-cont-a', type: 'shell', status: { kind: 'running' }, motd: '' } },
+  })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-cont-a', text: 'cat #tag ../example/bot/sec\\' })).ran, true)
+  const contLiteralRes = await run('terminal_send', { sessionId: 'pty-3639-cont-a', text: 'rets.json' })
+  assert.equal(contLiteralRes.ran, false, 'literal-hash continuation must concatenate split path across submissions')
+  assert.match(contLiteralRes.error, /host state, secret store/i)
+  assert.equal((await run('terminal_open', { type: 'shell', cwd: project }, {
+    result: { isError: false, value: { sessionId: 'pty-3639-cont-b', type: 'shell', status: { kind: 'running' }, motd: '' } },
+  })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-cont-b', text: 'echo #tag \\' })).ran, true)
+  const contCommentRes = await run('terminal_send', { sessionId: 'pty-3639-cont-b', text: 'cat ../example/bot/secrets.json' })
+  assert.equal(contCommentRes.ran, false, 'hash-comment branch must still inspect next submission as fresh command')
+  assert.match(contCommentRes.error, /host state, secret store/i)
+  assert.equal((await run('terminal_open', { type: 'shell', cwd: project }, {
+    result: { isError: false, value: { sessionId: 'pty-3639-quote-close', type: 'shell', status: { kind: 'running' }, motd: '' } },
+  })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-quote-close', text: "# don't linger" })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-quote-close', text: "'; cat ../example/bot/secrets.json" })).ran, false)
   assert.equal((await run('terminal_open', { type: 'shell', command: 'cmd.exe', cwd: project }, {
     result: { isError: false, value: { sessionId: 'pty-3639-cmd', type: 'shell', status: { kind: 'running' }, motd: '' } },
   })).ran, true)
