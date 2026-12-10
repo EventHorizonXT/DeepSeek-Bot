@@ -32,7 +32,7 @@ export function sectionFoldWrites() {
 // source), requests to the host, and the notes the transcript keeps. The shell around the
 // views adds navigation and its own panels. `after` reads the team again once a request
 // is done; `partFor` maps a Bot id, or any part of its chat, to its current part.
-export function teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites }) {
+export function teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites, earlierMounted }) {
   // A memory is a Bot's or a group chat's; both are opened by id.
   const memoryOf = id => (roster.getSnapshot().roomsById[id] ? { roomId: id } : { botId: id })
   const subjectOf = (snap, id) => snap.byId?.[id]?.id ?? snap.roomsById?.[id]?.id ?? id
@@ -546,9 +546,9 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     secretEncrypt: passphrase => after(call('secret-encrypt', { passphrase })),
     secretDecrypt: passphrase => after(call('secret-decrypt', { passphrase })),
     secretRefreshExternal: (providerId, resolve = false) => after(call('secret-refresh-external', { ...(providerId ? { providerId } : {}), ...(resolve ? { resolve: true } : {}) })),
-    connectorConnect: (id, payload = {}) => after(call('connector-connect', { id, ...payload })),
+    connectorConnect: (id, payload = {}) => call('connector-connect', { id, ...payload }).then(value => after(Promise.resolve(value)), async (error) => { await after(Promise.resolve()).catch(() => {}); throw error }),
     connectorDisconnect: id => after(call('connector-disconnect', { id })),
-    connectorRetry: id => after(call('connector-retry', { id })),
+    connectorRetry: id => call('connector-retry', { id }).then(value => after(Promise.resolve(value)), async (error) => { await after(Promise.resolve()).catch(() => {}); throw error }),
     connectorSignInCode: (id, input) => after(call('connector-sign-in-code', { id, input })),
     connectorCancel: id => after(call('connector-cancel', { id })),
     connectorClient: (id, clientId, clientSecret) => after(call('connector-client', { id, clientId, clientSecret })),
@@ -577,7 +577,12 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     phoneProbe: () => after(call('phone-probe')),
     phoneTest: server => call('phone-test', server === undefined ? {} : { server }),
     cloudAuthStatus: (refresh = false) => call('cloud-auth-status', { refresh }),
-    cloudAuthStart: provider => after(call('cloud-auth-start', { provider })),
+    cloudAuthStart: (provider, opts) => after(call('cloud-auth-start', {
+      provider,
+      ...(opts?.remote ? { remote: true } : {}),
+      ...(opts?.mode ? { mode: opts.mode } : {}),
+    })),
+    cloudAuthComplete: callbackUrl => after(call('cloud-auth-complete', { callbackUrl })),
     cloudAuthCancel: () => after(call('cloud-auth-cancel')),
     cloudAuthSignOut: () => after(call('cloud-auth-signout')),
     apiSet: settings => after(call('api-set', settings)),
@@ -617,6 +622,8 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     scheduleCreate: task => call('schedule-create', task),
     scheduleDelete: (sessionId, id) => call('schedule-delete', { sessionId, id }),
     schedulePause: (sessionId, id, active) => call('schedule-pause', { sessionId, id, active }),
+    scheduleRun: (id, dryRun = false) => call('schedule-run', { id, dryRun }),
+    scheduleTest: draft => call('schedule-test', draft),
     exchange: (a, b) => call('exchange', { a, b }).catch(() => []),
     exchangeText: (id, a, b) => call('exchange-text', { id, ...(a !== undefined && b !== undefined ? { a, b } : {}) }).catch(() => undefined),
     fileText: file => call('file-text', { file }).catch(() => undefined),
@@ -663,6 +670,22 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
         token: Date.now(),
       },
     })),
+    // #3091: the earlier-parts surface reports how a steered jump walk ended ('done' |
+    // 'limited' | 'error'), for the jump driver's continuation channel; null clears it.
+    // The verdict carries the jump id it answers: one whose walk was superseded by a newer
+    // jump before its result arrived must not pollute the new jump's state.
+    finishEarlierJump: (status, id) => ui.set(state => (state.jumpEarlier === undefined || state.jumpEarlier === null
+      || (id !== undefined && state.jumpEarlier.id !== id)
+      ? state
+      : status === null ? { ...state, jumpEarlier: null } : { ...state, jumpEarlier: { ...state.jumpEarlier, status } })),
+    // #3091: track live EarlierParts mount count per sessionId so the plugin jump driver
+    // knows whether an earlier-parts surface is mounted to answer `jumpEarlier`.
+    noteEarlierMounted: (sessionId, mounted) => {
+      if (!earlierMounted || typeof sessionId !== 'string' || sessionId === '') return
+      const next = (earlierMounted.get(sessionId) ?? 0) + (mounted ? 1 : -1)
+      if (next > 0) earlierMounted.set(sessionId, next)
+      else earlierMounted.delete(sessionId)
+    },
     dismissToast: token => ui.set(state => (state.toast && (token === undefined || state.toast.token === token) ? { ...state, toast: null } : state)),
     noteTurnTime: (sessionId, turn, key, time) => {
       if (sessionId === undefined || !Number.isFinite(turn) || !Number.isFinite(time)) return

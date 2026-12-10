@@ -1119,10 +1119,14 @@ export const Transcript = memo(function Transcript({
       if (earlierCursorKey !== null) autoLoadRef.current.tried.add(earlierCursorKey)
       loadEarlierRef.current(false)
     } else if (step === 'found') {
+      setJumpPinned(true)
       let frame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(() => {
           keep.current = null
-          stopJumpCentering.current = watchMessageCenter(node, row, () => { stopJumpCentering.current = undefined })
+          stopJumpCentering.current = watchMessageCenter(node, row, () => {
+            stopJumpCentering.current = undefined
+            setJumpPinned(false)
+          })
           highlightMessage(row, stopJumpCentering.current)
           actions.finishMessageJump(messageJump)
         })
@@ -1356,6 +1360,8 @@ export const Transcript = memo(function Transcript({
     && !hasAgentMessages
   const heroCwd = dmChat.log?.header?.cwd || roster.workspace || ''
 
+  const [jumpPinned, setJumpPinned] = useState(false)
+  useEffect(() => { setJumpPinned(false) }, [viewedSessionId])
   useLayoutEffect(() => {
     if (isRoom) syncScrollAfterHydration()
   }, [isRoom, roomMounted, deferRoomHead, syncScrollAfterHydration])
@@ -1450,7 +1456,9 @@ export const Transcript = memo(function Transcript({
               hasMore: dmChat.hasMore,
               quietSeq: dmChat.quietSeq,
               reloadEpoch: dmChat.reloadEpoch,
-              forceFullMount: Boolean(messageJump) || !following,
+              forceFullMount: Boolean(messageJump) || jumpPinned,
+              scrollerRef,
+              following,
               onDeferState: onDmDeferState,
               onTailHydrated: syncScrollAfterHydration,
               registry,

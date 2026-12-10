@@ -948,12 +948,12 @@ async function checkRemountedAcknowledgment({ followUp = false, switchAway = fal
 
   const returned = mount(Chat, { sessionId: 'b1', team })
   try {
-    assert.equal(input(returned.render()).props.value, 'send only once')
+    assert.equal(input(returned.render()).props.value, '')
     assert.equal(button(returned.render()).props.disabled, true)
     if (followUp) {
       addFile(returned, 'follow-up.txt')
       await tick()
-      assert.equal(all(returned.render(), n => n.props?.className === 'dsb-attach-chip').length, 2)
+      assert.equal(all(returned.render(), n => n.props?.className === 'dsb-attach-chip').length, 1)
     }
     if (switchAway) returned.unmount()
     acknowledge(true)
@@ -1060,7 +1060,7 @@ test('a remounted net-zero attachment edit keeps the retry request ID after send
 
   const returned = mount(Chat, { sessionId: 'b1', team })
   try {
-    assert.equal(composerInput(returned.render()).props.value, 'retry me')
+    assert.equal(composerInput(returned.render()).props.value, '')
     addComposerFile(returned, 'extra.txt')
     await tick()
     attachRemove(returned.render())[0].props.onClick()
@@ -1068,6 +1068,7 @@ test('a remounted net-zero attachment edit keeps the retry request ID after send
     replies[0].reject(Object.assign(new Error('Not confirmed'), { code: 'bot/unavailable' }))
     await tick()
     await tick()
+    assert.equal(composerInput(returned.render()).props.value, 'retry me')
     composerSend(returned.render()).props.onClick()
     await tick()
     assert.equal(ids.length, 2)
@@ -1098,10 +1099,10 @@ test('editing text after remount strips in-flight attachments by content and fai
   try {
     returned.render()
     await tick()
-    assert.equal(attachChips(returned.render()).length, 1)
+    assert.equal(attachChips(returned.render()).length, 0, 'submitted attachment cleared immediately on send')
     composerInput(returned.render()).props.onChange({ target: { value: 'follow-up', selectionStart: 9 } })
     let tree = returned.render()
-    assert.equal(attachChips(tree).length, 0, 'rehydrated in-flight attachment must drop when the user edits the draft')
+    assert.equal(attachChips(tree).length, 0)
     replies[0].reject(new Error('network down'))
     await tick()
     await tick()
