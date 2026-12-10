@@ -75273,6 +75273,7 @@ function accountGroups(view, accountsView) {
           label: extra?.accountLabel ?? null,
           plan: extra?.plan ?? null,
           signIn: agent.signIn,
+          signInCheckable: agent.signInCheckable,
           signedIn: signedInOf(extra?.loginState ?? agent.signedIn),
           available: true,
           canLogin: hasLogin(extra),
@@ -75610,7 +75611,7 @@ function AccountRow({ account, readOnly = false, quotaAction = null, addAction =
   const present = account.available !== false;
   const guided = present && account.canLogin === true;
   const canCopy = present && !guided && Boolean(account.signIn) && account.signedIn !== true;
-  const status = !present ? t("Not installed") : account.signedIn === true ? t("Signed in") : account.signedIn === false ? t("Not signed in") : account.signedIn === "pending" ? t("Signing in…") : null;
+  const status = !present ? t("Not installed") : account.signedIn === true ? t("Signed in") : account.signedIn === false ? t("Not signed in") : account.signedIn === "pending" ? t("Signing in…") : account.signInCheckable === false ? t("Sign-in unknown") : null;
   const signLabel = account.signedIn === true ? t("Sign in again") : t("Sign in");
   const uses = usesOf(account.refs);
   const cliTag = named && account.name && account.title !== account.name ? account.name : null;
@@ -75785,6 +75786,7 @@ function AgentSignInRow({ agent, account = null, ...rest }) {
     version: agent.version,
     path: agent.path,
     signIn: agent.signIn,
+    signInCheckable: agent.signInCheckable,
     signedIn: signedInOf(agent.signedIn)
   };
   const paths = uniquePaths([resolved.path, resolved.configDir]);
