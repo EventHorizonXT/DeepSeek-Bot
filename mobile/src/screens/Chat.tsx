@@ -24,7 +24,7 @@ import { roomTitle, workPhrase } from '../ui/phrases.ts'
 import { ActionRow } from './chat/action-row.tsx'
 import { PendingTailCard } from './chat/pending-cards.tsx'
 import { buildChatRows, buildTailCards, emptyOf, focusSettled, resolveFocusTarget, tailScrollDecision, type ChatRow } from './chat/tail-model.ts'
-import { createStreamingStore } from './chat/streaming-store.ts'
+import { feedStreamingStores, streamingStoreFor } from './chat/streaming-store.ts'
 import { createSensitiveWipeRegistry, SensitiveWipeProvider } from './chat/sensitive-wipe.ts'
 import { DraftProvider, keepDrafts, type Drafts } from './chat/draft-state.ts'
 import { splitChatViews, viewFocusKey, viewReminderLabel } from './chat/inline-views.ts'
@@ -348,11 +348,10 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
 
   const sessionId = page?.sessionId ?? bot?.sessionId ?? room?.id ?? (agent !== undefined ? agent.sessions.at(-1) ?? '' : id)
 
-  // The streaming seam: one external store per session, fed from the team feed. Its
-  // active channel flips empty↔non-empty only, so a fast token stream never redraws
-  // the list; only the boolean seam placement depends on it here.
-  const streamStore = useMemo(() => createStreamingStore(sessionId), [sessionId])
-  useEffect(() => () => streamStore.clear(), [streamStore])
+  // The streaming seam: one shared external store per session, fed once from the
+  // team feed. It survives leaving the chat and coming back mid-turn; its active
+  // channel flips empty↔non-empty only, so a fast token stream never redraws the list.
+  const streamStore = useMemo(() => streamingStoreFor(sessionId), [sessionId])
   const streamActive = useSyncExternalStore(streamStore.subscribeActive, streamStore.getActive)
 
   // The in-memory draft store of this chat's interactive cards (questions and view
@@ -506,10 +505,10 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
   useEffect(() => {
     if (onFeed === undefined) return
     return onFeed((event, data) => {
-      streamStore.feed(event, data as { sessionId?: string; attemptId?: string; phase?: string; text?: string })
+      feedStreamingStores(event, data as { sessionId?: string; attemptId?: string; phase?: string; text?: string })
       if (event === 'hello') wipeRegistry.wipeAll()
     })
-  }, [onFeed, streamStore, wipeRegistry])
+  }, [onFeed, wipeRegistry])
   useEffect(() => {
     if (onFeed === undefined) return
     const gen = generation.current
@@ -1036,7 +1035,7 @@ function GoalBar({ goal, p }: { goal: Goal; p: ReturnType<typeof useTheme>['p'] 
 // push redraws this one bubble only; a row remounted after virtualization reads the
 // whole accumulated text back. It renders at the seam between the newest message
 // and the pending cards, so nothing jumps when the stream becomes the saved item.
-function StreamingRow({ store, p, flat, maxWidth, inRoom, sessionId }: { store: ReturnType<typeof createStreamingStore>; p: ReturnType<typeof useTheme>['p']; flat: boolean; maxWidth: number; inRoom: boolean; sessionId: string }) {
+function StreamingRow({ store, p, flat, maxWidth, inRoom, sessionId }: { store: ReturnType<typeof streamingStoreFor>; p: ReturnType<typeof useTheme>['p']; flat: boolean; maxWidth: number; inRoom: boolean; sessionId: string }) {
   const text = useSyncExternalStore(store.subscribeText, store.getSnapshot)
   if (text === '') return null
   return <Item item={{ kind: 'bot', text }} p={p} flat={flat} maxWidth={maxWidth} inRoom={inRoom} sessionId={sessionId} />
