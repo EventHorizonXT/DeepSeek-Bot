@@ -72,6 +72,7 @@ export function GripIcon() {
 // Two arrows chasing round: ask again for what is there now.
 export const RefreshIcon = lineIcon(['M15.5 8.5A5.75 5.75 0 0 0 5 6.6', 'M4.5 3.75v3.5H8', 'M4.5 11.5A5.75 5.75 0 0 0 15 13.4', 'M15.5 16.25v-3.5H12'])
 export const MoveIcon = lineIcon(['M3.5 10h9.5', 'M9.5 6l4 4-4 4', 'M16.5 4.5v11'])
+export const ArrowUpRightIcon = lineIcon(['M6 14L14 6', 'M8.5 6H14v5.5'])
 export const ArrowDownIcon = lineIcon(['M10 4v12', 'M5 11l5 5 5-5'])
 export const DownloadIcon = lineIcon(['M10 3.5v9', 'M6.5 9.5L10 13l3.5-3.5', 'M4 16h12'])
 export const GaugeIcon = lineIcon(['M3.5 13.5a6.5 6.5 0 1 1 13 0', 'M10 13.5l3-4', 'M10 13.5h.01'])
@@ -162,9 +163,20 @@ export const PuzzleIcon = lineIcon(['M8 3.5a1.5 1.5 0 0 1 3 0v1.25h3.5a1 1 0 0 1
 export const ResetIcon = lineIcon(['M4 8.2A6.2 6.2 0 1 1 5.4 14.3', 'M3.6 4.4v3.9h3.9'])
 export const LockIcon = lineIcon(['M6.5 9V7a3.5 3.5 0 0 1 7 0v2', 'M4.5 9h11a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z'])
 export const WarnIcon = lineIcon(['M10 3.5l7 12.5H3z', 'M10 8.5v3.5', 'M10 14.2h.01'])
+export const BoltIcon = lineIcon(['M11 2.75L4.75 11H10l-1 6.25L15.25 9H10l1-6.25z'])
 export const SETTINGS_ICONS = { guide: CompassIcon, general: GearIcon, appearance: PaletteIcon, bots: PeopleIcon, groups: ChatsIcon, im: SendIcon, usage: GaugeIcon }
 export function OverviewIcon() {
   return h('svg', { width: 16, height: 16, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
     h('rect', { x: 3, y: 3, width: 6, height: 6, rx: 1.8 }), h('rect', { x: 11, y: 3, width: 6, height: 6, rx: 1.8 }),
     h('rect', { x: 3, y: 11, width: 6, height: 6, rx: 1.8 }), h('rect', { x: 11, y: 11, width: 6, height: 6, rx: 1.8 }))
+}
+// Vertical timeline with a side branch that forks out and merges back: Thread map Side App.
+export function ThreadMapIcon() {
+  return h('svg', { width: 16, height: 16, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: 1.55, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+    h('circle', { cx: 6, cy: 4.5, r: 2 }),
+    h('circle', { cx: 6, cy: 15.5, r: 2 }),
+    h('circle', { cx: 14, cy: 10, r: 2 }),
+    h('path', { d: 'M6 6.5v7' }),
+    h('path', { d: 'M6 7c0 2.1 2.2 3 6 3' }),
+    h('path', { d: 'M12 10c-3.8 0-6 .9-6 3' }))
 }
