@@ -175,8 +175,17 @@ const currentProxyPrefs = () => (proxyPrefs ??= readProxyPrefs(proxyPrefsFile())
 const routedFetch = (...args) => (appFetch ?? globalThis.fetch)(...args)
 const routedUpdateFetch = (...args) => (updateFetch ?? appFetch ?? globalThis.fetch)(...args)
 
+const ENV_PROXY_STAT_TTL_MS = 10_000
 function getCachedEnvProxy() {
   const envFile = places?.dataDir ? join(places.dataDir, '.env') : undefined
+  const now = Date.now()
+  if (
+    cachedEnvProxy.value !== null
+    && cachedEnvProxy.envFile === envFile
+    && now - (cachedEnvProxy.checkedAt ?? 0) < ENV_PROXY_STAT_TTL_MS
+  ) {
+    return cachedEnvProxy.value
+  }
   let statKey = 'none'
   if (envFile) {
     try {
@@ -186,9 +195,13 @@ function getCachedEnvProxy() {
       statKey = `${envFile}:missing`
     }
   }
-  if (cachedEnvProxy.key === statKey && cachedEnvProxy.value !== null) return cachedEnvProxy.value
+  if (cachedEnvProxy.key === statKey && cachedEnvProxy.value !== null) {
+    cachedEnvProxy.checkedAt = now
+    cachedEnvProxy.envFile = envFile
+    return cachedEnvProxy.value
+  }
   const value = readEnvProxyConfig(process.env, envFile)
-  cachedEnvProxy = { key: statKey, value }
+  cachedEnvProxy = { key: statKey, value, checkedAt: now, envFile }
   return value
 }
 
@@ -231,7 +244,9 @@ async function applyProxyToAllSessions() {
   const { config, auth } = toChromiumProxyConfig(currentProxyPrefs())
   proxyChromiumAuth = auth
   proxyAuthTriedAt.clear()
-  const updaterSession = session.fromPartition?.('electron-updater', { cache: false })
+  // Only allocate the electron-updater Chromium partition on platforms that actually use electron-updater.
+  const usesElectronUpdater = process.platform === 'win32' || (process.platform === 'linux' && process.env.APPIMAGE !== undefined)
+  const updaterSession = usesElectronUpdater ? session.fromPartition?.('electron-updater', { cache: false }) : undefined
   await Promise.allSettled([
     Promise.resolve(session.defaultSession?.setProxy?.(config)),
     Promise.resolve(updaterSession?.setProxy?.(updaterSessionProxy(config)))
