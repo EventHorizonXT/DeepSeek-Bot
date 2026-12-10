@@ -42,6 +42,7 @@ const appResolved = new Map([
 const EAGER_IMPORTERS = new Set([
   'ds-bot/src/client/mark.js',
   'ds-bot/src/client/cells.js',
+  'ds-bot/src/client/composer.js',
   'ds-bot/src/client/header.js',
   'ds-bot/src/client/sidebar.js',
   'ds-bot/src/client/turn-error.js',
@@ -51,11 +52,13 @@ const EAGER_IMPORTERS = new Set([
   'app/ui/src/chat.js',
   'app/ui/src/chat-tail.js',
   'app/ui/src/composer-area.js',
+  'app/ui/src/deepseek-account.js',
   'app/ui/src/session-chat.js',
   'app/ui/src/chat-transcript.js',
   'app/ui/src/tool-card.js',
   'app/ui/src/delivered-image.js',
   'app/ui/src/markdown-image.js',
+  'app/ui/src/team.js',
 ])
 const SCOPED_LAZY_ALIASES = new Map([
   ['avatar/live.js', resolve(lazyClientDir, 'avatar-live-lazy.js')],
@@ -76,6 +79,10 @@ const SCOPED_LAZY_ALIASES = new Map([
   ['handoff-card.js', resolve(lazyClientDir, 'handoff-card-lazy.js')],
   ['changes-card.js', resolve(lazyClientDir, 'changes-card-lazy.js')],
   ['feedback.js', resolve(lazyClientDir, 'feedback-lazy.js')],
+  ['text-annotation.js', resolve(lazyClientDir, 'text-annotation-lazy.js')],
+  ['turn-error.js', resolve(lazyClientDir, 'turn-error-lazy.js')],
+  ['btw.js', resolve(lazyClientDir, 'btw-lazy.js')],
+  ['speech.js', resolve(lazyClientDir, 'speech-lazy.js')],
 ])
 const UI_LAZY_ALIASES = new Map([
   ['approval-tail.js', resolve(lazyClientDir, 'approval-tail-lazy.js')],
@@ -89,6 +96,8 @@ const UI_LAZY_ALIASES = new Map([
   ['subagent-job-tool-views.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['image-lightbox.js', resolve(lazyClientDir, 'image-lightbox-lazy.js')],
   ['queue-dock.js', resolve(lazyClientDir, 'queue-dock-lazy.js')],
+  ['tool-card.js', resolve(lazyClientDir, 'tool-card-lazy.js')],
+  ['deepseek-account-modal.js', resolve(lazyClientDir, 'deepseek-account-modal-lazy.js')],
 ])
 
 const isEagerImporter = (importer) => {
