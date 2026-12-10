@@ -119,6 +119,7 @@ const SCOPED_LAZY_ALIASES = new Map([
   ['paste-card.js', resolve(lazyClientDir, 'paste-card-lazy.js')],
   ['side-app-card.js', resolve(lazyClientDir, 'side-app-card-lazy.js')],
   ['reload-recovery.js', resolve(lazyClientDir, 'reload-recovery-lazy.js')],
+  ['approval-card.js', resolve(lazyClientDir, 'approval-tail-lazy.js')],
   ['speech.js', resolve(lazyClientDir, 'speech-lazy.js')],
   ['text-annotation.js', resolve(lazyClientDir, 'text-annotation-lazy.js')],
   ['todo-island.js', resolve(lazyClientDir, 'todo-island-lazy.js')],

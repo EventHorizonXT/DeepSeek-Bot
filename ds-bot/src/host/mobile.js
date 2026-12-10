@@ -454,6 +454,7 @@ export function roomItems(events, rowsOf = () => [], seedTurn, mentionRefsOf = (
           ...(file ? {
             whole: {
               length: source.length, file,
+              ...(Number.isFinite(source.displayLength) ? { displayLength: source.displayLength } : {}),
               ...(source.wholePostMentionRefs === undefined ? {} : { mentionRefs: source.wholePostMentionRefs }),
             },
           } : {}),

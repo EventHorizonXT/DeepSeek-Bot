@@ -4,7 +4,6 @@ import { call } from '../../../ds-bot/src/client/api.js'
 import { ComposerPlus, ComposerVoice } from '../../../ds-bot/src/client/composer.js'
 import {
   chatOfSession,
-  clearDraftIfContentMatches,
   clearDraftIfMatches,
   keepDraft,
   keepDraftFiles,
@@ -107,9 +106,9 @@ const MemoSubagentReadOnlyBar = memo(SubagentReadOnlyBar)
 export { clearFailedSends, pruneFailedSends }
 
 let failedSendSeq = 0
+const SUBMIT_STEER_GUARD_MS = 250
 const liveWithdrawByChat = new Map()
 const liveDraftsByChat = new Map()
-const activeSends = new Set()
 // Per-chat revision tracking ownership of the saved draft slot so a late unmounted send
 // failure never overwrites a newer draft written after switching chats. Values come from
 // one module-level sequence: evicting a chat's slot can never make a later revision reuse 1.
@@ -214,7 +213,6 @@ const applyConditionalDraftUpdate = ({
   }
   return updated
 }
-
 let lastDraftPersisted = true
 const writeDraft = (entry) => {
   if (entry.text.trim() === '' && !entry.quotes?.length && entry.files.length === 0) {
@@ -881,7 +879,6 @@ export const Composer = memo(function Composer({
   const [attachments, setAttachments] = useState([])
   const [zoomedAttachment, setZoomedAttachment] = useState(null)
   const [failedSends, setFailedSends] = useState(() => getFailedSends(chatKey))
-  const [, updateSending] = useState(0)
   const [localControls, setLocalControls] = useState(null)
   const hasExternalControls = typeof onExternalControlsChange === 'function'
   const classicControls = hasExternalControls ? (externalControls ?? null) : localControls
@@ -953,6 +950,7 @@ export const Composer = memo(function Composer({
   const skillsPromiseRef = useRef(null)
   const hydratedChatRef = useRef(null)
   const draftViewRef = useRef({})
+  const lastSubmitAtRef = useRef(0)
   const skipNextSaveRef = useRef(false)
   const ownedUrlsRef = useRef(undefined)
   if (ownedUrlsRef.current === undefined) ownedUrlsRef.current = new Set()
@@ -980,9 +978,6 @@ export const Composer = memo(function Composer({
   const noteTextEdit = useCallback(() => {
     draftEditSeqRef.current += 1
     textEditSeqRef.current += 1
-    for (const draft of activeSends) {
-      if (draft.chatKey === chatKeyRef.current) draft.textEdited = true
-    }
     const pending = draftSends.get(chatKeyRef.current)
     if (pending) pending.textEdited = true
   }, [])
@@ -2283,17 +2278,16 @@ export const Composer = memo(function Composer({
   const hasUploadingAttachment = attachments.some(item => item.status === 'uploading')
   const hasErrorAttachment = attachments.some(item => item.status === 'error')
   const attachmentSendBlocked = hasUploadingAttachment || hasErrorAttachment
-  const isSending = (key, value, items) => [...activeSends].some(draft => sameSendDraft(draft, key, value, items))
   const hasDraft = text.trim() !== '' || quotes.length > 0 || attachments.length > 0
-  const sendingCurrentDraft = hasDraft && isSending(chatKey, composeQuotedMessage(quotes, text.trim()), attachments)
   const sendBlocked = attachmentSendBlocked || (disabled && hasDraft)
-  const canSend = !disabled && !sendingCurrentDraft && !attachmentSendBlocked && hasDraft
+  const canSend = !disabled && !attachmentSendBlocked && hasDraft
   const submit = async (options = {}) => {
-    const rawValue = text.trim()
+    const rawText = textRef.current ?? ''
+    const rawValue = rawText.trim()
     const stagedQuotes = (quotesRef.current ?? []).slice()
     const value = composeQuotedMessage(stagedQuotes, rawValue)
-    const items = attachments.slice()
-    if ((value === '' && items.length === 0) || disabled || isSending(chatKey, value, items)) return
+    const items = (attachmentsRef.current ?? []).slice()
+    if ((value === '' && items.length === 0) || disabled) return
     if (items.some(item => item.status === 'uploading')) {
       setError(t('Still uploading…'))
       return
@@ -2508,7 +2502,7 @@ export const Composer = memo(function Composer({
       if (
         storedPending
         && !(storedPending.pendingSend.attachmentCount > 0)
-        && storedPending.text === text
+        && storedPending.text === rawText
         && sameDraftQuotesByContent(storedPending.quotes, stagedQuotes)
       ) {
         request = {
@@ -2527,65 +2521,65 @@ export const Composer = memo(function Composer({
       mode = options?.mode
     }
     const requestId = request.requestId
-    const editSeq = draftEditSeqRef.current
-    const draft = { chatKey: originChatKey, draftScopeId: originDraftId, part: originSessionId, view: draftViewRef.current, editSeq: textEditSeqRef.current, text: value, rawText: text, textEdited: false, files, request, mode, items, quotes: stagedQuotes }
+    const preSubmitDraftRev = originDraftId ? readDraftRev(originDraftId) : null
+    const preSubmitLocalEditId = originDraftId ? readDraftLocalEditId(originDraftId) : null
+    const draft = {
+      chatKey: originChatKey,
+      draftScopeId: originDraftId,
+      part: originSessionId,
+      view: draftViewRef.current,
+      editSeq: textEditSeqRef.current,
+      text: value,
+      rawText,
+      textEdited: false,
+      files,
+      request,
+      mode,
+      items,
+      quotes: stagedQuotes,
+      draftRev: preSubmitDraftRev,
+      localEditId: preSubmitLocalEditId,
+    }
     if (previous) draftSends.delete(originChatKey)
-    activeSends.add(draft)
-    updateSending(current => current + 1)
+    // Clear the composer immediately on submit so the sent text never lingers while
+    // waiting for host durability confirmation. On non-transport failure, the draft is
+    // restored into an empty composer (keeping its requestId for idempotent retry) or
+    // moved to FailedSendBar if the user already started typing or switched chats.
+    lastSubmitAtRef.current = Date.now()
+    textRef.current = ''
+    quotesRef.current = []
+    attachmentsRef.current = []
+    setText('')
+    setCaret(0)
+    setQuotes([])
+    setAttachments([])
     if (originDraftId) {
-      writeDraft({ chatId: originDraftId, part: originSessionId, text, quotes: stagedQuotes, files })
-      draft.persistedAtSubmit = lastDraftPersisted
-      draft.draftRev = readDraftRev(originDraftId)
-      draft.localEditId = readDraftLocalEditId(originDraftId)
-    }
-    const isLive = () => mountedRef.current && chatKeyRef.current === originChatKey
-    const liveRollover = () => {
-      if (!mountedRef.current || draft.textEdited || draftEditSeqRef.current !== editSeq || textRef.current !== '') return false
-      const active = rosterRef.current?.byId?.[sessionIdRef.current] ?? rosterRef.current?.roomsById?.[sessionIdRef.current]
-      return active?.parts?.includes(originSessionId) === true
-    }
-    const liveContentUnchanged = () => {
-      if (isLive()) {
-        return sameSubmittedComposer(
-          textRef.current,
-          draftFilesOf(attachmentsRef.current ?? []),
-          quotesRef.current ?? [],
-          draft,
-        )
-      }
-      return liveDraftsByChat.get(originChatKey)?.matches?.(draft) === true
-    }
-    const savedContentUnchanged = () => {
-      if (!originDraftId) return false
-      const saved = lruGet(draftRevisions, originDraftId)
-      if (!saved) return false
-      return sameSubmittedComposer(saved.text, saved.files ?? [], saved.quotes ?? [], draft)
-    }
-    const stripUnmountedDraft = (reqId, requireFiles = false) => {
-      if (!originDraftId) return
-      const saved = lruGet(draftRevisions, originDraftId)
-      if (!saved || (requireFiles && !saved.files)) return
-      const prevQuotes = saved.quotes ?? []
+      if (hydratedChatRef.current === originDraftId) skipNextSaveRef.current = true
       applyConditionalDraftUpdate({
         chatId: originDraftId,
         chatKey: originChatKey,
-        part: saved.part,
-        prevText: saved.text,
-        prevQuotes,
-        nextPart: saved.part,
-        nextText: !draft.textEdited && saved.text === text ? '' : saved.text,
-        nextQuotes: withoutSentParts(prevQuotes, draft.quotes, sameDraftQuote),
-        nextFiles: withoutSentParts(saved.files ?? [], files, sameDraftFile),
-        requestId: reqId,
-        expectedRev: saved.draftRev ?? draft.draftRev ?? null,
+        part: originSessionId,
+        prevText: rawText,
+        prevQuotes: stagedQuotes,
+        nextPart: originSessionId,
+        nextText: '',
+        nextQuotes: [],
+        nextFiles: [],
+        requestId,
+        expectedRev: preSubmitDraftRev,
+        expectedEditId: preSubmitLocalEditId,
+        byContentQuotes: true,
         fallbackDraft: draft,
         syncQuotes: syncSavedQuotes,
       })
+    } else {
+      syncSavedQuotes(originChatKey, [])
     }
-    const clearSubmittedDraft = () => {
-      const live = liveDraftsByChat.get(originChatKey)
-      if (live) live.acknowledge(draft)
-      else stripUnmountedDraft(draft.request?.requestId ?? null, true)
+    const isLive = () => mountedRef.current && chatKeyRef.current === originChatKey
+    const liveRollover = () => {
+      if (!mountedRef.current || textRef.current !== '' || (quotesRef.current?.length ?? 0) > 0 || (attachmentsRef.current?.length ?? 0) > 0) return false
+      const active = rosterRef.current?.byId?.[sessionIdRef.current] ?? rosterRef.current?.roomsById?.[sessionIdRef.current]
+      return active?.parts?.includes(originSessionId) === true || active?.ownParts?.includes(originSessionId) === true
     }
     trackInFlightUrls(items, true)
     trackInFlightSend(originChatKey, { requestId, text: value, items, time: sentAt })
@@ -2599,10 +2593,11 @@ export const Composer = memo(function Composer({
       await onSend(value, items, sendOptions)
       finishInFlightSend(originChatKey, requestId, { succeeded: true })
       retireFailedSendsByRequestId(originChatKey, requestId)
-      clearSubmittedDraft()
-      // Hand previewUrl cleanup to Chat's pending-message lifecycle on success.
+      // Hand previewUrl cleanup to Chat's pending-message lifecycle on success,
+      // and release cached upload results for the submitted attachments.
       for (const item of items) {
         if (item.previewUrl) ownedUrlsRef.current.delete(item.previewUrl)
+        uploadResultsRef.current.delete(item.id)
       }
     } catch (failure) {
       const effectiveRequestId = typeof failure?.details?.requestId === 'string' && failure.details.requestId.trim() !== ''
@@ -2615,8 +2610,7 @@ export const Composer = memo(function Composer({
       })
       if (confirmed) {
         // Durable session/room SSE receipt already confirmed delivery before the unary RPC
-        // dropped: clear the submitted draft without surfacing a failed-send row.
-        clearSubmittedDraft()
+        // dropped: composer is already cleared, just release unused attachment previews.
         for (const item of items) {
           if (!item.previewUrl) continue
           ownedUrlsRef.current.delete(item.previewUrl)
@@ -2634,65 +2628,111 @@ export const Composer = memo(function Composer({
         isTransport
         || (phase === DELIVERY_PHASE.DELIVERED_UNKNOWN && errCode !== 'bot/unavailable')
       )
-      const live = liveDraftsByChat.get(originChatKey)
-      const persistPendingDraftIdentity = (targetDraftId, targetPart) => {
-        if (!targetDraftId || phase !== DELIVERY_PHASE.DELIVERED_UNKNOWN) return
-        const persisted = setDraftPendingSend({
-          chatId: targetDraftId,
-          part: targetPart,
-          text,
-          quotes: stagedQuotes,
-          expectedRev: draft.draftRev ?? null,
-          pendingSend: {
+      const failedItems = items.map((item) => {
+        const settled = uploadResultsRef.current.get(item.id)
+        uploadResultsRef.current.delete(item.id)
+        if (settled) return { ...item, ...settled }
+        if (item.status === 'uploading') {
+          return { ...item, status: 'error', progress: 0, stagedId: null, uploadError: errMsg }
+        }
+        return { ...item }
+      })
+      const pendingSendMeta = phase === DELIVERY_PHASE.DELIVERED_UNKNOWN
+        ? {
             requestId: effectiveRequestId,
             phase: DELIVERY_PHASE.DELIVERED_UNKNOWN,
             ...(mode ? { mode } : {}),
             ...(files.length > 0 ? { attachmentCount: files.length } : {}),
-          },
-        })
-        if (persisted) {
-          const updatedRev = readDraftRev(targetDraftId)
-          draft.draftRev = updatedRev
-          const prevSaved = lruGet(draftRevisions, targetDraftId)
-          if (prevSaved) lruSet(draftRevisions, targetDraftId, { ...prevSaved, draftRev: updatedRev }, MAX_DRAFT_REVISIONS)
-        }
-      }
+          }
+        : null
+      const live = liveDraftsByChat.get(originChatKey)
       if (!keepInFailedBar) {
-        if (liveContentUnchanged()) {
-          lruSet(draftSends, originChatKey, draft, MAX_DRAFT_REVISIONS)
-          persistPendingDraftIdentity(originDraftId, originSessionId)
-          if (isLive()) setError(errMsg)
-          else live?.noteError?.(errMsg)
+        if (live?.isEmpty?.()) {
+          // Transfer previewUrl ownership from this submit's instance before restoring into
+          // `live` (which may be a remounted instance; same instance re-adds immediately).
+          for (const item of failedItems) {
+            if (item.previewUrl) ownedUrlsRef.current.delete(item.previewUrl)
+          }
+          live.restoreFailed({
+            text: rawText,
+            quotes: stagedQuotes,
+            items: failedItems,
+            draft: { ...draft, files: draftFilesOf(failedItems) },
+            errMsg,
+            pendingSend: pendingSendMeta,
+          })
           return
         }
-        if (!isLive() && liveRollover() && (quotesRef.current ?? []).length === 0 && (attachmentsRef.current ?? []).length === 0) {
-          for (const item of items) if (item.previewUrl) ownedUrlsRef.current.add(item.previewUrl)
-          textRef.current = text
+        if (!isLive() && liveRollover()) {
+          const rekeyedItems = failedItems.map(item => ({ ...item, id: `att-${++seqRef.current}` }))
+          const restoredFiles = draftFilesOf(rekeyedItems)
+          for (const item of rekeyedItems) if (item.previewUrl) ownedUrlsRef.current.add(item.previewUrl)
+          textRef.current = rawText
           quotesRef.current = stagedQuotes
-          attachmentsRef.current = items
-          setText(text)
-          setCaret(text.length)
+          attachmentsRef.current = rekeyedItems
+          setText(rawText)
+          setCaret(rawText.length)
           setQuotes(stagedQuotes)
-          setAttachments(items)
+          setAttachments(rekeyedItems)
           const nextChatKey = chatKeyRef.current
           const nextDraftId = draftScopeIdRef.current
-          if (nextDraftId && savedContentUnchanged()) {
-            writeDraft({ chatId: nextDraftId, part: sessionIdRef.current, text, quotes: stagedQuotes, files })
-            if (nextDraftId !== originDraftId) {
-              keepDraftFiles({ chatId: originDraftId, part: originSessionId, files: [] })
-              if (clearDraftIfContentMatches({
-                chatId: originDraftId,
-                part: originSessionId,
-                text,
-                quotes: stagedQuotes,
-                requestId: effectiveRequestId,
-              })) {
-                draftRevisions.delete(originDraftId)
-                draftQuotesByChat.delete(originChatKey)
+          let restoredRev = null
+          if (nextDraftId) {
+            if (hydratedChatRef.current === nextDraftId) skipNextSaveRef.current = true
+            writeDraft({
+              chatId: nextDraftId,
+              part: sessionIdRef.current,
+              text: rawText,
+              quotes: stagedQuotes,
+              files: restoredFiles,
+            })
+            if (lastDraftPersisted) {
+              restoredRev = readDraftRev(nextDraftId)
+              if (pendingSendMeta) {
+                let attached = setDraftPendingSend({
+                  chatId: nextDraftId,
+                  part: sessionIdRef.current,
+                  text: rawText,
+                  quotes: stagedQuotes,
+                  expectedRev: restoredRev,
+                  pendingSend: pendingSendMeta,
+                })
+                if (!attached) {
+                  const liveSnap = readDraftSnapshot(nextDraftId)
+                  if (
+                    liveSnap
+                    && liveSnap.rev
+                    && liveSnap.rev !== restoredRev
+                    && liveSnap.part === sessionIdRef.current
+                    && liveSnap.text === rawText
+                    && sameDraftQuotesByContent(liveSnap.quotes, stagedQuotes)
+                    && !liveSnap.pendingSend
+                  ) {
+                    attached = setDraftPendingSend({
+                      chatId: nextDraftId,
+                      part: sessionIdRef.current,
+                      text: rawText,
+                      quotes: stagedQuotes,
+                      expectedRev: liveSnap.rev,
+                      pendingSend: pendingSendMeta,
+                    })
+                  }
+                }
+                if (attached) restoredRev = readDraftRev(nextDraftId)
               }
+            } else if (pendingSendMeta) {
+              writeDraft({
+                chatId: nextDraftId,
+                part: sessionIdRef.current,
+                text: rawText,
+                quotes: stagedQuotes,
+                files: restoredFiles,
+                pendingSend: pendingSendMeta,
+              })
+              restoredRev = lastDraftPersisted ? readDraftRev(nextDraftId) : null
             }
           }
-          persistPendingDraftIdentity(nextDraftId, sessionIdRef.current)
+          syncSavedQuotes(nextChatKey, stagedQuotes, { forceMemory: !nextDraftId || !lastDraftPersisted })
           lruSet(draftSends, nextChatKey, {
             ...draft,
             chatKey: nextChatKey,
@@ -2700,40 +2740,19 @@ export const Composer = memo(function Composer({
             part: sessionIdRef.current,
             view: draftViewRef.current,
             editSeq: textEditSeqRef.current,
+            textEdited: false,
+            items: rekeyedItems,
+            files: restoredFiles,
+            draftRev: restoredRev,
             localEditId: nextDraftId ? readDraftLocalEditId(nextDraftId) : null,
           }, MAX_DRAFT_REVISIONS)
           setError(errMsg)
           return
         }
-        if (!isLive() && savedContentUnchanged()) {
-          lruSet(draftSends, originChatKey, draft, MAX_DRAFT_REVISIONS)
-          persistPendingDraftIdentity(originDraftId, originSessionId)
-          for (const item of items) {
-            if (item.previewUrl) {
-              ownedUrlsRef.current.delete(item.previewUrl)
-              if (!heldFailedUrls.has(item.previewUrl)) revokeUrl(item.previewUrl)
-            }
-          }
-          return
-        }
       }
-      const restored = items.map((item) => {
-        const settled = uploadResultsRef.current.get(item.id)
-        if (settled) return { ...item, ...settled }
-        if (item.status === 'uploading') {
-          return { ...item, status: 'error', progress: 0, stagedId: null, uploadError: errMsg }
-        }
-        return { ...item }
-      })
-      // Snapshots saved to FailedSendBar leave the live composer rail and are rekeyed on
-      // restore, so never persist an orphaned `uploading` status there.
-      const failedItems = restored.map(item => (
-        item.status === 'uploading'
-          ? { ...item, status: 'error', progress: 0, stagedId: null, uploadError: errMsg }
-          : item
-      ))
-      // Persist the failed-send recovery entry BEFORE clearing the submitted composer draft
-      // so there is never a window where neither storage slot holds the user's message.
+      for (const item of failedItems) {
+        if (item.previewUrl) ownedUrlsRef.current.delete(item.previewUrl)
+      }
       const failedEntry = {
         id: `fail-${++failedSendSeq}-${createSendRequestId().slice(0, 8)}`,
         request,
@@ -2751,87 +2770,121 @@ export const Composer = memo(function Composer({
       }
       const hasSerializableCopy = value.trim() !== '' || rawValue.trim() !== '' || stagedQuotes.length > 0
       const persistedFailed = pushFailedSend(originChatKey, failedEntry)
-      if (!persistedFailed && hasSerializableCopy) {
-        // Never retire the in-memory failed-send entry or reload guard when `ds-bot:failed-sends`
-        // failed to persist: the per-chat draft slot is mutable across windows and cannot serve
-        // as an independent recovery copy. Only keep the untouched live composer draft in place.
-        const persistedSnapshot = originDraftId && draft.persistedAtSubmit
-          ? readDraftSnapshot(originDraftId)
-          : null
-        const durableDraftExists = Boolean(
-          persistedSnapshot
-          && persistedSnapshot.part === originSessionId
-          && persistedSnapshot.text === text
-          && sameDraftQuotesByContent(persistedSnapshot.quotes, stagedQuotes)
-          && persistedSnapshot.rev === (draft.draftRev ?? null)
-          && (!persistedSnapshot.pendingSend || persistedSnapshot.pendingSend.requestId === effectiveRequestId),
-        )
-        if (durableDraftExists && isLive() && liveContentUnchanged()) {
-          lruSet(draftSends, originChatKey, draft, MAX_DRAFT_REVISIONS)
-          persistPendingDraftIdentity(originDraftId, originSessionId)
-          setError(errMsg)
-          return
+      if (!persistedFailed && hasSerializableCopy && live?.isEmpty?.()) {
+        // When `ds-bot:failed-sends` cannot persist, keep the in-memory failed entry & reload
+        // guard AND restore the draft into the empty composer only when no other window has
+        // saved a newer draft to `ds-bot:drafts`, so we never clobber another window's draft.
+        const diskDraft = originDraftId ? readDraftSnapshot(originDraftId) : null
+        if (!diskDraft) {
+          live.restoreFailed({
+            text: rawText,
+            quotes: stagedQuotes,
+            items: failedItems,
+            draft: { ...draft, files: draftFilesOf(failedItems) },
+            errMsg,
+            pendingSend: pendingSendMeta,
+          })
         }
       }
-      if (isLive()) removeSentDraftParts(draft, { clearText: true })
-      else if (live) live.strip(draft, { clearText: true })
-      else stripUnmountedDraft(effectiveRequestId)
     } finally {
-      activeSends.delete(draft)
       trackInFlightUrls(items, false)
-      if (mountedRef.current) updateSending(current => current + 1)
-      if (!isLive()) liveDraftsByChat.get(originChatKey)?.refresh()
     }
   }
-
-  const removeSentDraftParts = (submitted, { clearText = false } = {}) => {
-    const prevPart = sessionIdRef.current
-    const prevText = textRef.current
-    const prevQuotes = quotesRef.current ?? []
-    const current = attachmentsRef.current ?? []
-    const next = withoutSentParts(current, submitted.items, sameDraftFile)
-    const attachmentsChanged = next.length !== current.length
-    attachmentsRef.current = next
-    if (attachmentsChanged) setAttachments(next)
-    const nextQuotes = withoutSentParts(prevQuotes, submitted.quotes ?? [], sameDraftQuote)
-    const quotesChanged = nextQuotes.length !== prevQuotes.length
-    quotesRef.current = nextQuotes
-    if (quotesChanged) setQuotes(nextQuotes)
-    let textChanged = false
-    if (clearText && !submitted.textEdited && textRef.current === submitted.rawText && textRef.current !== '') {
-      textRef.current = ''
-      setText('')
-      setCaret(0)
-      textChanged = true
-    }
-    const stateChanged = textChanged || quotesChanged || attachmentsChanged
-    const scopeId = draftScopeIdRef.current
-    if (stateChanged && scopeId && hydratedChatRef.current === scopeId) skipNextSaveRef.current = true
-    if (scopeId) {
-      applyConditionalDraftUpdate({
-        chatId: scopeId,
-        chatKey: chatKeyRef.current,
-        part: prevPart,
-        prevText,
-        prevQuotes,
-        nextPart: prevPart,
-        nextText: textRef.current,
-        nextQuotes,
-        nextFiles: draftFilesOf(next),
-        requestId: submitted.request?.requestId ?? null,
-        fallbackDraft: submitted,
-        syncQuotes: syncSavedQuotes,
-      })
-    } else {
-      syncSavedQuotes(chatKeyRef.current, nextQuotes, { forceMemory: true })
-    }
-  }
-  const stripSentRef = useRef(removeSentDraftParts)
-  stripSentRef.current = removeSentDraftParts
 
   useEffect(() => {
     const live = {
       scopeId: () => draftScopeIdRef.current,
+      isEmpty: () => (textRef.current ?? '') === ''
+        && (quotesRef.current ?? []).length === 0
+        && (attachmentsRef.current ?? []).length === 0,
+      restoreFailed({ text: restoreText, quotes: restoreQuotes, items: restoreItems, draft: failedDraft, errMsg, pendingSend }) {
+        // Always assign fresh IDs from this mounted instance's `seqRef` so a send that
+        // started before a remount (A -> B -> A) never collides with newly added files.
+        const rekeyedItems = restoreItems.map(item => ({ ...item, id: `att-${++seqRef.current}` }))
+        for (const item of rekeyedItems) {
+          if (item.previewUrl) ownedUrlsRef.current.add(item.previewUrl)
+        }
+        textRef.current = restoreText
+        quotesRef.current = restoreQuotes
+        attachmentsRef.current = rekeyedItems
+        setText(restoreText)
+        setCaret(restoreText.length)
+        setQuotes(restoreQuotes)
+        setAttachments(rekeyedItems)
+        const scopeId = draftScopeIdRef.current
+        const restoredFiles = draftFilesOf(rekeyedItems)
+        let restoredRev = null
+        if (scopeId) {
+          if (hydratedChatRef.current === scopeId) skipNextSaveRef.current = true
+          writeDraft({
+            chatId: scopeId,
+            part: sessionIdRef.current,
+            text: restoreText,
+            quotes: restoreQuotes,
+            files: restoredFiles,
+          })
+          if (lastDraftPersisted) {
+            restoredRev = readDraftRev(scopeId)
+            if (pendingSend) {
+              let attached = setDraftPendingSend({
+                chatId: scopeId,
+                part: sessionIdRef.current,
+                text: restoreText,
+                quotes: restoreQuotes,
+                expectedRev: restoredRev,
+                pendingSend,
+              })
+              if (!attached) {
+                const liveSnap = readDraftSnapshot(scopeId)
+                if (
+                  liveSnap
+                  && liveSnap.rev
+                  && liveSnap.rev !== restoredRev
+                  && liveSnap.part === sessionIdRef.current
+                  && liveSnap.text === restoreText
+                  && sameDraftQuotesByContent(liveSnap.quotes, restoreQuotes)
+                  && !liveSnap.pendingSend
+                ) {
+                  attached = setDraftPendingSend({
+                    chatId: scopeId,
+                    part: sessionIdRef.current,
+                    text: restoreText,
+                    quotes: restoreQuotes,
+                    expectedRev: liveSnap.rev,
+                    pendingSend,
+                  })
+                }
+              }
+              if (attached) restoredRev = readDraftRev(scopeId)
+            }
+          } else if (pendingSend) {
+            writeDraft({
+              chatId: scopeId,
+              part: sessionIdRef.current,
+              text: restoreText,
+              quotes: restoreQuotes,
+              files: restoredFiles,
+              pendingSend,
+            })
+            restoredRev = lastDraftPersisted ? readDraftRev(scopeId) : null
+          }
+        }
+        syncSavedQuotes(chatKey, restoreQuotes, { forceMemory: !scopeId || !lastDraftPersisted })
+        lruSet(draftSends, chatKey, {
+          ...failedDraft,
+          chatKey,
+          draftScopeId: scopeId,
+          part: sessionIdRef.current,
+          view: draftViewRef.current,
+          editSeq: textEditSeqRef.current,
+          textEdited: false,
+          items: rekeyedItems,
+          files: restoredFiles,
+          draftRev: restoredRev,
+          localEditId: scopeId ? readDraftLocalEditId(scopeId) : null,
+        }, MAX_DRAFT_REVISIONS)
+        setError(errMsg)
+      },
       acknowledge(draft, { skipStorageWrite = false, byContentQuotes = false } = {}) {
         const sameView = draft.view === draftViewRef.current
         const prevPart = sessionIdRef.current
@@ -2867,8 +2920,6 @@ export const Composer = memo(function Composer({
         if (skipStorageWrite) {
           if (scopeId) keepDraftFiles({ chatId: scopeId, part: prevPart, files: draftFilesOf(next) })
         } else if (scopeId) {
-          // Conditionally clear or update shared storage ONLY when disk still holds this
-          // window's pre-acknowledge draft (never overwriting another window's newer draft).
           applyConditionalDraftUpdate({
             chatId: scopeId,
             chatKey,
@@ -2888,7 +2939,6 @@ export const Composer = memo(function Composer({
           syncSavedQuotes(chatKey, nextQuotes, { forceMemory: true })
         }
       },
-      strip: (submitted, options) => stripSentRef.current(submitted, options),
       matches: (submitted, options) => {
         const seqOk = submitted.view === draftViewRef.current && submitted.editSeq !== undefined
           ? textEditSeqRef.current === submitted.editSeq
@@ -2903,7 +2953,6 @@ export const Composer = memo(function Composer({
       },
       noteError: message => setError(message),
       syncFailed: () => setFailedSends(getFailedSends(chatKey)),
-      refresh: () => updateSending(current => current + 1),
     }
     liveDraftsByChat.set(chatKey, live)
     return () => {
@@ -3008,8 +3057,6 @@ export const Composer = memo(function Composer({
       'aria-label': effectivePlaceholder,
       'data-bt-composer-input': '',
       onChange: (event) => {
-        const draft = [...activeSends].find(item => sameSendDraft(item, chatKey, composeQuotedMessage(quotes, text.trim()), attachments))
-        if (draft && event.target.value !== text) removeSentDraftParts(draft)
         if (event.target.value.trim() === '' && quotesRef.current.length === 0 && attachmentsRef.current.length === 0) {
           draftSends.delete(chatKey)
         }
@@ -3089,7 +3136,7 @@ export const Composer = memo(function Composer({
           // On an empty composer while running with queued user messages, Enter steers them now.
           if (text.trim() === '' && (quotesRef.current?.length ?? 0) === 0 && attachments.length === 0 && running && userQueuedIds.length > 0 && typeof actions?.steerSessionQueue === 'function') {
             event.preventDefault()
-            if (steeringRef.current) return
+            if (event.repeat || steeringRef.current || Date.now() - lastSubmitAtRef.current < SUBMIT_STEER_GUARD_MS) return
             steeringRef.current = true
             void Promise.resolve(actions.steerSessionQueue(sessionId, userQueuedIds))
               .catch(err => actions?.reportError?.(err, 'queue'))
@@ -3160,13 +3207,11 @@ export const Composer = memo(function Composer({
       type: 'button',
       className: 'dsb-send',
       disabled: !canSend,
-      'aria-busy': sendingCurrentDraft || undefined,
-      'data-sending': sendingCurrentDraft ? '' : undefined,
-      'data-blocked': !sendingCurrentDraft && sendBlocked ? '' : undefined,
-      'aria-label': sendingCurrentDraft ? t('Sending…') : sendLabel,
-      title: sendingCurrentDraft ? t('Sending…') : sendLabel,
+      'data-blocked': sendBlocked ? '' : undefined,
+      'aria-label': sendLabel,
+      title: sendLabel,
       onClick: () => { void submit({ mode: running ? runningEnter : undefined }) },
-    }, sendingCurrentDraft ? h('span', { className: 'dsb-send-spin', 'aria-hidden': true }) : h(ArrowUpIcon)))
+    }, h(ArrowUpIcon)))
 
   return h('div', { className: 'dsb-composer-wrap' },
     h(FailedSendBar, {
