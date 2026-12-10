@@ -4,7 +4,7 @@
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
-import { cleanEnv, findEngineExecutableForLaunch, spawnAgent, terminateChild } from './discover.js'
+import { cleanEnv, findEngineExecutableForLaunch, spawnAgent, terminateChild, withLoopbackNoProxy } from './discover.js'
 import { isMetaToolCall } from './engines.js'
 import { lineSplitter } from './lines.js'
 
@@ -244,8 +244,13 @@ class ClaudeSession {
     this.cwd = resumeId === undefined ? cwd : undefined
     let child
     try {
+      const specEnv = cleanEnv(this.engine.engine.env ?? this.engine.env ?? {})
       child = this.child = spawnAgent(bin, args, {
-        env: cleanEnv(this.engine.engine.env ?? this.engine.env ?? {}),
+        // Team tools ride a loopback HTTP MCP server. Bun-backed claude.exe
+        // routes even 127.0.0.1 through HTTP_PROXY/HTTPS_PROXY unless loopback
+        // is excluded, so the dsbot server looks unreachable (ECONNREFUSED) and
+        // the tools stay dead for the process's life (#3347).
+        env: mcp !== undefined ? withLoopbackNoProxy(specEnv) : specEnv,
         cwd,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
@@ -373,6 +378,7 @@ class ClaudeSession {
           this.cliSessionId = event.session_id
           if (typeof event.cwd === 'string' && isAbsolute(event.cwd)) this.cwd = event.cwd
           this.model = event.model
+          this.checkTeamMcp(event)
           for (const resolve of this.idWaiters.splice(0)) resolve(this.cliSessionId)
         } else if (event.subtype === 'compact_boundary') {
           this.compacting = false
@@ -547,6 +553,9 @@ class ClaudeSession {
         }
         break
       }
+      case 'control_response':
+        this.checkMcpReconnectResponse(event)
+        break
       case 'rate_limit_event': {
         this.engine.onQuotaUpdate?.(this.engine.route, event.rate_limit_info ?? event)
         break
@@ -592,6 +601,73 @@ class ClaudeSession {
         break
       default: break
     }
+  }
+
+  // The init event says what became of the dsbot MCP server the CLI was
+  // launched with: `mcp_servers` is a list of `{ name, status }` with no error
+  // text. `connected` and `pending` (a cached tool list connects lazily on
+  // first use) are healthy; `failed` means the session would run its whole
+  // life without team tools, because the CLI never retries a startup failure
+  // on its own (#3347). So a `failed` dsbot server gets one `mcp_reconnect`
+  // control request — a server the CLI could not reach during the startup
+  // window is often reachable the moment init arrives — and the verdict waits
+  // for the matching `control_response` instead of warning before the outcome
+  // is known. Old CLIs that report no mcp_servers list give nothing to act on.
+  checkTeamMcp(event) {
+    if (this.hasMcp !== true) return
+    const servers = Array.isArray(event.mcp_servers) ? event.mcp_servers : undefined
+    if (servers === undefined) return
+    const dsbot = servers.find(server => server?.name === 'dsbot')
+    if (dsbot !== undefined && (dsbot.status === 'connected' || dsbot.status === 'pending')) return
+    if (dsbot?.status === 'failed') {
+      // One reconnect attempt per process: repeated init frames with `failed`
+      // (a CLI can re-report init) neither resend nor repeat their statuses.
+      if (this.mcpReconnectSent !== true) {
+        this.mcpReconnectSent = true
+        this.pendingMcpReconnectId = `dsb-mcp-reconnect-${this.dshSessionId}`
+        this.write({
+          type: 'control_request',
+          request_id: this.pendingMcpReconnectId,
+          request: { subtype: 'mcp_reconnect', serverName: 'dsbot' },
+        })
+        this.emit({ type: 'status', text: '… Team tools reconnecting: Claude Code is being asked to reconnect its dsbot MCP server' })
+      }
+      return
+    }
+    // While a reconnect control_request is still in flight, do not let an
+    // intermediate init frame without `dsbot` preemptively declare failure.
+    if (this.pendingMcpReconnectId !== undefined) return
+    // A dsbot entry absent from the list never loaded at all (a skipped or
+    // invalid config): a reconnect has nothing to reconnect, so this is the
+    // only kind of failure that warns before any reconnect attempt finishes.
+    if (this.mcpUnavailableWarned !== true) {
+      this.mcpUnavailableWarned = true
+      this.emit({ type: 'status', text: '⚠ Team tools unavailable: Claude Code did not connect its dsbot MCP server' })
+    }
+  }
+
+  // The CLI answers our `mcp_reconnect` control request with a
+  // `control_response` carrying the same request_id and a `success`/`error`
+  // subtype. Only then is the verdict in: success closes the loop quietly (the
+  // reconnecting status already showed), error produces the single visible
+  // diagnostic with the CLI's real error text (#3347).
+  checkMcpReconnectResponse(event) {
+    const response = event.response
+    if (response === null || typeof response !== 'object') return
+    if (response.request_id === undefined || response.request_id !== this.pendingMcpReconnectId) return
+    this.pendingMcpReconnectId = undefined
+    if (response.subtype === 'success') {
+      this.mcpReconnected = true
+      this.emit({ type: 'status', text: '✓ Team tools reconnected: Claude Code connected its dsbot MCP server' })
+      return
+    }
+    // Any non-success answer (documented: `error`) means the team tools stay dead.
+    if (this.mcpUnavailableWarned === true) return
+    this.mcpUnavailableWarned = true
+    const error = typeof response.error === 'string' && response.error.trim() !== ''
+      ? ` (${response.error.trim().split('\n')[0].slice(0, 120)})`
+      : ''
+    this.emit({ type: 'status', text: `⚠ Team tools unavailable: Claude Code did not connect its dsbot MCP server${error}` })
   }
 
   recordTurnUsage(usage) {

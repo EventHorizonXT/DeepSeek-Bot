@@ -64,6 +64,72 @@ export function cleanEnv(extra = {}) {
   return env
 }
 
+// Loopback entries every NO_PROXY merge carries: the IPv6 loopback goes in both
+// spellings because Node's undici matches the unbracketed form while curl and
+// older Bun builds only match the bracketed literal `[::1]`. Team tools reach a
+// CLI over a loopback MCP server; unlike Node's fetch, some CLIs route even
+// 127.0.0.1 through HTTP_PROXY/HTTPS_PROXY (Bun does, #3347) unless loopback is
+// excluded.
+const LOOPBACK_NO_PROXY = ['127.0.0.1', 'localhost', '::1', '[::1]']
+
+// Merges the loopback exclusions into the NO_PROXY/no_proxy of a copy of `env`.
+// Existing entries keep their order and survive; the loopback entries are
+// appended when missing (matching entries compare case-insensitively, as every
+// NO_PROXY reader does) — except when the user already bypasses everything with
+// a standalone `*` wildcard: curl and undici honor `*` only as the whole list,
+// so rewriting it to `*,127.0.0.1,...` would silently re-enable proxying for
+// hosts the user excluded. `*` alone already covers loopback, so it survives
+// untouched. Odd casings (Windows `No_Proxy`) fold into the two canonical keys
+// instead of becoming case duplicates on a case-insensitive process environment.
+// Both keys are always written: curl honors only lowercase no_proxy while other
+// readers honor only the uppercase form.
+export function withLoopbackNoProxy(env) {
+  const next = { ...env }
+  let upperRaw
+  let lowerRaw
+  let oddRaw
+  for (const key of Object.keys(next)) {
+    if (key.toUpperCase() !== 'NO_PROXY') continue
+    const value = next[key]
+    delete next[key]
+    if (key === 'NO_PROXY') upperRaw = value
+    else if (key === 'no_proxy') lowerRaw = value
+    else if (oddRaw === undefined) oddRaw = value
+  }
+  // Keep each canonical spelling's own non-empty exclusion list when both are
+  // set so an overridden uppercase `NO_PROXY=*` is never promoted into
+  // lowercase `no_proxy` (which curl prefers) and vice versa. Only the literal
+  // empty string `''` falls back to the other spelling, matching curl's own
+  // `no_proxy[0] == '\0'` check (whitespace-only `' '` still takes precedence).
+  const nonEmpty = value => (typeof value === 'string' && value !== '' ? value : undefined)
+  const upper = nonEmpty(upperRaw)
+  const lower = nonEmpty(lowerRaw)
+  const odd = nonEmpty(oddRaw)
+  const baseUpper = upper ?? lower ?? odd
+  const baseLower = lower ?? upper ?? odd
+  next.NO_PROXY = mergeLoopbackEntries(baseUpper)
+  next.no_proxy = mergeLoopbackEntries(baseLower)
+  return next
+}
+
+function mergeLoopbackEntries(rawValue) {
+  // Only the exact literal `*` (before trimming or splitting) means global
+  // bypass in curl; values like `' * '`, `'*,*'`, or `'*,'` are not global
+  // wildcards in curl and must not be normalized into bare `*`.
+  if (rawValue === '*') return '*'
+  const values = []
+  if (typeof rawValue === 'string') {
+    for (const entry of rawValue.split(',')) {
+      const trimmed = entry.trim()
+      if (trimmed !== '' && !values.some(seen => seen.toLowerCase() === trimmed.toLowerCase())) values.push(trimmed)
+    }
+  }
+  for (const entry of LOOPBACK_NO_PROXY) {
+    if (!values.some(seen => seen.toLowerCase() === entry)) values.push(entry)
+  }
+  return values.join(',')
+}
+
 // Background probes disable mise auto-install/network metadata fetches unless the
 // user explicitly configured a non-empty MISE_OFFLINE; live sessions keep plain cleanEnv().
 export function withProbeEnv(env = cleanEnv()) {
