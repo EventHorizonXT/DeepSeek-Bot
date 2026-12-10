@@ -12,7 +12,7 @@ import { pageBefore, writingBlocks } from '../../../ds-bot/src/client/session-lo
 import { mentionableBots } from '../../../ds-bot/src/client/user-message.js'
 import { AgentEmptyHero } from './classic-sidebar.js'
 import { SessionTranscript, UserAttachments, useSessionFollow } from './session-chat.js'
-import { isBareHandoffTurn } from './session-transcript.js'
+import { isBareHandoffTurn, resolvePendingInboxUsers } from './session-transcript.js'
 import { resolveSubagentCatalog } from './subagent-job-tool-views.js'
 import { SubagentLineageBar } from './subagent-viewer.js'
 import { UserMessageText } from './user-text.js'
@@ -1342,8 +1342,11 @@ export const Transcript = memo(function Transcript({
 
   const subagentReadOnly = Boolean(viewingSubagent && viewingSubagent.mode !== 'continuable')
 
-  const hasAgentMessages = !isRoom && Array.isArray(dmChat.log?.events)
-    && dmChat.log.events.some(ev => ev?.type === 'user/message' || ev?.type === 'assistant/message' || ev?.type === 'turn/start' || ev?.type === 'tool/call')
+  const hasAgentMessages = isAgent && !isRoom && (
+    (Array.isArray(dmChat.log?.events)
+      && dmChat.log.events.some(ev => ev?.type === 'user/message' || ev?.type === 'assistant/message' || ev?.type === 'turn/start' || ev?.type === 'tool/call'))
+    || resolvePendingInboxUsers(dmChat.log).length > 0
+  )
   const showAgentHero = isAgent
     && (!dmChat.loading || sessionBlank)
     && !dmChat.failed

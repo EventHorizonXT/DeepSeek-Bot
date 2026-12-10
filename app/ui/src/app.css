@@ -85,7 +85,13 @@ body[data-bt-bg] .dsb-head::before{background:none}
 .dsb-flow>:is(.bt-urow,.bt-umsg)+.bt-astack,.dsb-flow>:is(.bt-urow,.bt-umsg)+.bt-time-sep+.bt-astack{margin-top:10px}
 .dsb-pending{display:contents}
 .dsb-pending .bt-umsg,.dsb-pending .dsb-dsh-user{opacity:.72}
+/* Desktop `UserRow` renders an accessible localized `Not read yet` label inside its own
+   stack; suppress the plugin-mode pseudo-element and flex-wrap rule from `styles.js` so
+   unread steering rows never double-render or misalign in Bot DM or Classic mode. */
+.dsb-flow [data-pending-steering]{flex-wrap:nowrap}
+.dsb-flow [data-pending-steering]::after{content:none}
 .dsb-pending-meta{display:inline-flex;align-items:center;gap:5px;align-self:flex-end;margin-top:2px;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
+.dsb-steer-unread{margin-top:-4px;line-height:14px;font-variant-numeric:tabular-nums}
 .dsb-pending-meta[data-reconnecting]{color:var(--bt-warn)}
 .dsb-pending-dot{flex:none;width:6px;height:6px;border-radius:50%;corner-shape:round;background:currentColor;animation:dsb-tool-pulse 1.3s ease-in-out infinite}
 

@@ -39,7 +39,7 @@ import { ImageContextMenu, ImageLightbox, defaultImageFilename } from './image-l
 import { resolveSubagentCatalog } from './subagent-job-tool-views.js'
 import { getAppLocale } from './locale.js'
 import { MarkdownImageSession } from './markdown-image.js'
-import { buildSessionRowParts, extractTurnFacts, groupClassicTurnRows } from './session-transcript.js'
+import { buildSessionRowParts, extractTurnFacts, groupClassicTurnRows, resolvePendingInboxUsers } from './session-transcript.js'
 import { CHAT_NODE_SLOT, SlotOutlet, slots as defaultSlots } from './slots.js'
 import { UserMessageText, copyableUserText } from './user-text.js'
 
@@ -168,15 +168,19 @@ export function loadAttachmentImage(sessionId, attachmentId, { parent, mode, anc
   return promise
 }
 
-function userSummaryOf(event) {
-  const { text, attachments } = contentParts(event?.data?.content)
+function userMessageSummary(data) {
+  const { text, attachments } = contentParts(data?.content)
   let images = 0
   let files = 0
   for (const block of attachments) {
     if (block?.type === 'image') images += 1
     else if (block?.type === 'file') files += 1
   }
-  return { text, images, files, requestId: event?.data?.source?.rpcId }
+  return { text, images, files, requestId: data?.source?.rpcId }
+}
+
+function userSummaryOf(event) {
+  return userMessageSummary(event?.data)
 }
 
 function collectUserEvents(events) {
@@ -261,6 +265,7 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
   const openedRef = useRef(false)
   const resyncRef = useRef(false)
   const seenUserSeqsRef = useRef(new Set())
+  const seenInboxKeysRef = useRef(new Set())
   const readOnlyUpdatedAtRef = useRef(readOnlyUpdatedAt)
   const prevTargetRef = useRef({ ownerKey, sessionId })
   const holdingRolloverRef = useRef(false)
@@ -299,6 +304,7 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
     const initialThinkingAt = cached ? cached.thinkingAt : {}
     const initialQuietSeq = cached ? cached.quietSeq : -1
     seenUserSeqsRef.current = new Set()
+    seenInboxKeysRef.current = new Set()
     logRef.current = initialLog
     thinkingAtRef.current = initialThinkingAt
     quietSeqRef.current = initialQuietSeq
@@ -371,6 +377,20 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
     }
     if (!enabled || !sessionId) return undefined
 
+    const notifyPendingInbox = (nextLog, isInitial) => {
+      const entries = resolvePendingInboxUsers(nextLog)
+      for (let i = 0; i < entries.length; i += 1) {
+        const entry = entries[i]
+        const summary = userMessageSummary(entry.message)
+        const key = entry.message?.id ? `id:${entry.message.id}`
+          : (summary.requestId ? `rpc:${summary.requestId}` : `anon:${entry.origin}:${i}:${entry.time ?? ''}:${summary.text}`)
+        if (seenInboxKeysRef.current.has(key)) continue
+        seenInboxKeysRef.current.add(key)
+        const time = isInitial && !summary.requestId && !Number.isFinite(entry.time) ? 0 : entry.time
+        onUserRef.current?.(summary.text, time, isInitial, summary)
+      }
+    }
+
     const fillGap = async (myGapGen, prevLastSeq, openingFirstSeq, snapshotCursor, snapshotHasMore) => {
       const isCurrent = () => genRef.current === myGen && gapGenRef.current === myGapGen
       const fallbackToOpening = () => {
@@ -435,6 +455,7 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
         const tail = cur.events.filter(ev => ev.seq >= openingFirstSeq)
         const spliced = { ...cur, events: [...head, ...gapEvents, ...tail], revision: cur.revision + 1 }
         logRef.current = spliced
+        notifyPendingInbox(spliced, false)
         setState(current => ({ ...current, log: spliced, pageFailed: false, quietSeq: Math.max(current.quietSeq, openingFirstSeq - 1) }))
       } else {
         // The durable log genuinely no longer reaches the earlier prefix; fall back cleanly.
@@ -529,8 +550,8 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
           next = applyFrame(logRef.current, data)
         }
         logRef.current = next.log
-        // Notify new user messages so optimistic pending bubbles clear one-for-one without
-        // matching historical duplicates or dropping messages on a gap-reopen frame.
+        // Notify new user messages and host-authoritative pending inbox rows (steered / claimed)
+        // so optimistic "Sending…" bubbles hand off one-for-one without duplication or gaps.
         if (data?.type === 'snapshot') {
           anySnapshot = true
           const initial = !openedRef.current
@@ -542,12 +563,15 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
             const summary = userSummaryOf(userEv)
             onUserRef.current?.(summary.text, userEv.time, initial, summary)
           }
+          notifyPendingInbox(next.log, initial)
         } else if (!next.reopen && data?.type === 'event' && data.event?.type === 'user/message' && data.event.data?.source?.kind === 'user') {
           if (!seenUserSeqsRef.current.has(data.event.seq)) {
             seenUserSeqsRef.current.add(data.event.seq)
             const summary = userSummaryOf(data.event)
             onUserRef.current?.(summary.text, data.event.time, false, summary)
           }
+        } else if (!next.reopen && data?.type === 'event' && data.event?.type === 'agent/inbox/spliced') {
+          notifyPendingInbox(next.log, false)
         }
         if (reloaded) anyReloaded = true
         if (next.reopen) {
@@ -965,7 +989,7 @@ const UserRow = memo(function UserRow({ row, sessionId, parent, mode, ancestors,
   const body = h(UserMessageText, {
     text: shown,
     fullText: row.text ?? '',
-    time: row.time,
+    time: row.time ?? row.queuedAt,
     mentionRefs: shownMentionRefs,
     skillNames: row.skillNames,
     bots,
@@ -982,45 +1006,71 @@ const UserRow = memo(function UserRow({ row, sessionId, parent, mode, ancestors,
   const refLine = referenceLabels.length > 0
     ? h('div', { className: 'bt-urefs' }, t('Referenced {labels}', { labels: referenceLabels.join(t(', ')) }))
     : null
+  const pendingSteering = row.pendingSteering === true
+  const pendingClaimed = row.pendingClaimed === true
+  const steering = pendingSteering || (pendingClaimed && row.claimedFrom === 'next-step')
   const hasTime = Number.isFinite(row.time)
   const sentAt = hasTime ? messageClock(row.time) : undefined
-  const timeTitle = hasTime ? clockLabel(row.time) : undefined
+  const tooltipTime = hasTime ? row.time : (Number.isFinite(row.queuedAt) ? row.queuedAt : undefined)
+  const timeTitle = tooltipTime !== undefined ? clockLabel(tooltipTime) : undefined
+  const unreadLabel = pendingSteering ? t('Not read yet') : undefined
+  const metaText = unreadLabel ?? sentAt
+  const pendingAttrs = {
+    'data-steering': steering ? '' : undefined,
+    'data-pending-steering': pendingSteering ? '' : undefined,
+    'data-pending-claimed': pendingClaimed ? '' : undefined,
+  }
+  const attachNode = h(UserAttachments, { attachments: row.attachments, sessionId, parent, mode, ancestors })
+  const bubbleNode = (row.text !== '' || hasRest) ? h('div', {
+    className: classic ? 'dsb-dsh-user-bubble' : 'bt-ubody',
+    title: timeTitle,
+    'data-folded': folded || undefined,
+    'data-text-interaction-source': row.text !== '' ? '' : undefined,
+    onClick: tapTools,
+  },
+  row.text !== '' ? (control ? h('div', { className: 'bt-fold-body' }, body) : body) : null,
+  row.text !== '' ? control : null,
+  restBlocks) : null
   if (classic) {
     return h('div', {
       ref: container,
       className: 'dsb-dsh-user',
       'data-bt-flow-kind': 'user',
       'data-open': toolsOpen || undefined,
+      ...pendingAttrs,
     },
     h('div', { className: 'dsb-dsh-user-stack' },
-      h(UserAttachments, { attachments: row.attachments, sessionId, parent, mode, ancestors }),
-      (row.text !== '' || hasRest) ? h('div', {
-        className: 'dsb-dsh-user-bubble',
+      attachNode,
+      bubbleNode,
+      refLine,
+      pendingSteering ? h('div', {
+        className: 'dsb-pending-meta dsb-steer-unread',
+        'data-pending-steering-label': '',
         title: timeTitle,
-        'data-folded': folded || undefined,
-        'data-text-interaction-source': row.text !== '' ? '' : undefined,
-        onClick: tapTools,
-      },
-      row.text !== '' ? (control ? h('div', { className: 'bt-fold-body' }, body) : body) : null,
-      row.text !== '' ? control : null,
-      restBlocks) : null,
-      refLine),
+      }, unreadLabel) : null),
     (row.text !== '' || sentAt) ? h('div', { className: 'dsb-dsh-user-actions' },
       sentAt ? h('span', { className: 'dsb-dsh-msg-time', title: timeTitle }, sentAt) : null,
       row.text !== '' ? h(CopyTextButton, { text: copyText, className: 'dsb-dsh-act-btn' }) : null) : null)
   }
-  return h('div', { ref: container, className: 'bt-umsg', ...messageAnchor(sessionId, row.turn, 'prompt', sessionEventMessageId(row.seq)) },
-    h('div', { className: 'bt-ustack' },
-      h(UserAttachments, { attachments: row.attachments, sessionId, parent, mode, ancestors }),
-      (row.text !== '' || hasRest) ? h('div', { className: 'bt-ubody', title: timeTitle, 'data-folded': folded || undefined, 'data-text-interaction-source': row.text !== '' ? '' : undefined, onClick: tapTools },
-        row.text !== '' ? (control ? h('div', { className: 'bt-fold-body' }, body) : body) : null,
-        row.text !== '' ? control : null,
-        restBlocks) : null,
-      refLine,
-      (sentAt || row.via) ? h('div', { className: 'bt-utime', title: timeTitle },
-        row.via ? h(ViaTag, { via: row.via }) : null,
-        sentAt) : null),
-    row.text === '' ? null : h('div', { className: 'bt-utools', 'data-open': toolsOpen || undefined }, h(CopyTextButton, { text: copyText })))
+  const anchor = (pendingSteering || pendingClaimed) ? {} : messageAnchor(sessionId, row.turn, 'prompt', sessionEventMessageId(row.seq))
+  return h('div', {
+    ref: container,
+    className: 'bt-umsg',
+    ...pendingAttrs,
+    ...anchor,
+  },
+  h('div', { className: 'bt-ustack' },
+    attachNode,
+    bubbleNode,
+    refLine,
+    (metaText || row.via) ? h('div', {
+      className: 'bt-utime',
+      title: timeTitle,
+      'data-pending-steering-label': pendingSteering ? '' : undefined,
+    },
+    row.via ? h(ViaTag, { via: row.via }) : null,
+    metaText) : null),
+  row.text === '' ? null : h('div', { className: 'bt-utools', 'data-open': toolsOpen || undefined }, h(CopyTextButton, { text: copyText })))
 })
 
 const CompactionRow = memo(function CompactionRow({ row }) {
@@ -1765,11 +1815,10 @@ function wrapEarlierBotReply(reply, sessionId, key) {
 
 function renderTranscriptRows({
   rows, initialSpeakers = EMPTY_SPEAKERS, initialPrevTime = undefined, canLoadEarlierParts, firstUnreadKey = null, finalAssistantKeyByTurn = null,
-  sessionId, bot, roster, mentionBots, actions, toolActions, classic, useUi, useRoster, useTurnClock, useWork, useHeldCards,
-  useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer, thinkingAt, registry, lang,
+  sessionId, bot, roster, mentionBots, actions, toolActions, classic, useUi, useRoster, useTurnClock, thinkingAt, registry, lang,
   resolvedUseRoster, resolvedUseUi, resolvedUseWork, resolvedUseHeldCards,
   resolvedUseBrowserHolds, resolvedUseBrowserTabs, resolvedUseBrowserPages, resolvedUseComputer,
-  selfId, cwd, showThinking, flat,
+  selfId, cwd, showThinking,
   openSessionFile, revealSessionFolder, turnFileMentions, feedback, confirmedFeedbackId = null,
   onSelectFeedback, onRetractFeedback, renderEarlierUserText, renderEarlierUserAttachments, renderEarlierDeliverables,
   parent, mode, ancestors, safeRoster, loadImage, feed, readOnly, subagentCatalog, onOpenSubagent,
@@ -1959,6 +2008,27 @@ function splitClassicTrailingOpenTurn(committed, live) {
   return { settled: committed.slice(0, splitAt), trailing: committed.slice(splitAt) }
 }
 
+function scanRowMeta(rows, end, classic, showThinking) {
+  const speakers = new Set()
+  let prevTime
+  for (let i = 0; i < end; i += 1) {
+    const row = rows[i]
+    if (row.kind === 'part-start') { prevTime = undefined; continue }
+    if ((row.kind === 'compaction' || row.kind === 'context') && !classic) continue
+    let silent = false
+    if (row.kind === 'tool' && !classic && !hasBotToolInTree(row.block)) {
+      if (row.block?.kind === 'tool-result') continue
+      silent = true
+    }
+    if (row.kind === 'assistant') {
+      if (row.texts.length === 0 && (row.images?.length ?? 0) === 0 && !(showThinking && (row.activity.length > 0 || row.reasoning !== ''))) continue
+      speakers.add(row.turn ?? row.key)
+    }
+    if (!silent && Number.isFinite(row.time)) prevTime = row.time
+  }
+  return { speakers, prevTime }
+}
+
 const TAIL_MOUNT_SIZE = 16
 const TAIL_HYDRATE_BATCH = 16
 const TAIL_MOUNT_THRESHOLD = 24
@@ -2040,30 +2110,7 @@ export function SessionTranscript({
   const { visibleCommitted, sliceSpeakers, slicePrevTime } = useMemo(() => {
     if (!deferHead) return { visibleCommitted: rowParts.committed, sliceSpeakers: EMPTY_SPEAKERS, slicePrevTime: undefined }
     const start = Math.max(0, rowParts.committed.length - mountedCount)
-    const speakers = new Set()
-    let prevTime
-    const showThink = thinkingShown(roster?.prefs)
-    for (let i = 0; i < start; i += 1) {
-      const row = rowParts.committed[i]
-      if (row.kind === 'part-start') {
-        prevTime = undefined
-        continue
-      }
-      if ((row.kind === 'compaction' || row.kind === 'context') && !classic) continue
-      let silentTool = false
-      if (row.kind === 'tool' && !classic) {
-        if (!hasBotToolInTree(row.block)) {
-          if (row.block?.kind === 'tool-result') continue
-          silentTool = true
-        }
-      }
-      if (row.kind === 'assistant') {
-        const visible = row.texts.length > 0 || (row.images?.length ?? 0) > 0 || (showThink && (row.activity.length > 0 || row.reasoning !== ''))
-        if (!visible) continue
-        speakers.add(row.turn ?? row.key)
-      }
-      if (!silentTool && Number.isFinite(row.time)) prevTime = row.time
-    }
+    const { speakers, prevTime } = scanRowMeta(rowParts.committed, start, classic, thinkingShown(roster?.prefs))
     return {
       visibleCommitted: rowParts.committed.slice(start),
       sliceSpeakers: speakers,
@@ -2139,7 +2186,6 @@ export function SessionTranscript({
   const selfId = bot?.id ?? sessionId
   const cwd = log?.header?.cwd
   const showThinking = thinkingShown(roster.prefs)
-  const flat = layoutOf(roster.prefs) === 'flat'
   const canLoadEarlierParts = typeof actions?.earlier === 'function'
   const hasPartStart = useMemo(() => rowParts.committed.some(row => row.kind === 'part-start'), [rowParts.committed])
   const openSessionFile = useMemo(() => (typeof actions?.openFile === 'function'
@@ -2258,24 +2304,16 @@ export function SessionTranscript({
   const showTopEarlierParts = !deferHead && log?.header !== null && !hasMore && !hasPartStart && canLoadEarlierParts && (bot?.parts?.length ?? 0) > 0
   const visibleRowCount = useMemo(() => {
     let count = 0
-    for (const row of rowParts.committed) {
-      if (isVisibleSessionRow(row, { classic, showThinking })) count += 1
-    }
-    for (const row of rowParts.live) {
-      if (isVisibleSessionRow(row, { classic, showThinking })) count += 1
+    for (const list of [rowParts.committed, rowParts.live, rowParts.pendingInbox]) {
+      for (const row of list) if (isVisibleSessionRow(row, { classic, showThinking })) count += 1
     }
     return count
-  }, [rowParts.committed, rowParts.live, classic, showThinking])
+  }, [rowParts.committed, rowParts.live, rowParts.pendingInbox, classic, showThinking])
   if (typeof onDeferState === 'function') onDeferState(deferHead, mountedCount, visibleRowCount, showTopEarlierParts || hasPartStart)
-  const committedSpeakers = useMemo(() => {
-    const speakers = new Set()
-    for (const row of rowParts.committed) {
-      if (row.kind !== 'assistant') continue
-      if (row.texts.length === 0 && (row.images?.length ?? 0) === 0 && !(showThinking && (row.activity.length > 0 || row.reasoning !== ''))) continue
-      speakers.add(row.turn ?? row.key)
-    }
-    return speakers
-  }, [rowParts.committed, showThinking])
+  const { speakers: committedSpeakers, prevTime: committedLastTime } = useMemo(
+    () => scanRowMeta(rowParts.committed, rowParts.committed.length, classic, showThinking),
+    [rowParts.committed, classic, showThinking],
+  )
   const finalAssistantKeyByTurn = useMemo(() => {
     if (!classic) return null
     const map = new Map()
@@ -2352,11 +2390,10 @@ export function SessionTranscript({
   }, [classic, sessionId, log?.header, log?.cursor, quietSeq, reloadEpoch, rowParts.committed, actions])
 
   const rowProps = {
-    canLoadEarlierParts, firstUnreadKey, finalAssistantKeyByTurn, sessionId, bot, roster, mentionBots: earlierMentionBots, actions, toolActions, classic, useUi, useRoster, useTurnClock, useWork, useHeldCards,
-    useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer, thinkingAt, registry, lang,
+    canLoadEarlierParts, firstUnreadKey, finalAssistantKeyByTurn, sessionId, bot, roster, mentionBots: earlierMentionBots, actions, toolActions, classic, useUi, useRoster, useTurnClock, thinkingAt, registry, lang,
     resolvedUseRoster, resolvedUseUi, resolvedUseWork, resolvedUseHeldCards,
     resolvedUseBrowserHolds, resolvedUseBrowserTabs, resolvedUseBrowserPages, resolvedUseComputer,
-    selfId, cwd, showThinking, flat,
+    selfId, cwd, showThinking,
     openSessionFile, revealSessionFolder, turnFileMentions, feedback, confirmedFeedbackId,
     onSelectFeedback: handleSelectFeedback, onRetractFeedback: handleRetractFeedback, renderEarlierUserText, renderEarlierUserAttachments, renderEarlierDeliverables,
     parent, mode, ancestors, safeRoster, loadImage, feed, readOnly, subagentCatalog, onOpenSubagent,
@@ -2395,11 +2432,10 @@ export function SessionTranscript({
       initialPrevTime: slicePrevTime,
     })), [
     committedTargetRows, sliceSpeakers, slicePrevTime, canLoadEarlierParts, firstUnreadKey, finalAssistantKeyByTurn, sessionId, bot, roster, earlierMentionBots, actions, toolActions, classic,
-    useUi, useRoster, useTurnClock, useWork, useHeldCards,
-    useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer, registry, lang,
+    useUi, useRoster, useTurnClock, registry, lang,
     resolvedUseRoster, resolvedUseUi, resolvedUseWork, resolvedUseHeldCards,
     resolvedUseBrowserHolds, resolvedUseBrowserTabs, resolvedUseBrowserPages, resolvedUseComputer,
-    selfId, cwd, showThinking, flat,
+    selfId, cwd, showThinking,
     openSessionFile, revealSessionFolder, turnFileMentions, feedback, confirmedFeedbackId,
     handleSelectFeedback, handleRetractFeedback, renderEarlierUserText, renderEarlierUserAttachments, renderEarlierDeliverables,
     parent, mode, ancestors, safeRoster, loadImage, feed, readOnly, subagentCatalog, onOpenSubagent,
@@ -2415,7 +2451,22 @@ export function SessionTranscript({
     : (rowParts.live.length === 0
       ? []
       : renderTranscriptRows({ ...rowProps, rows: rowParts.live, initialSpeakers: committedSpeakers }))
-  const projected = [...committedElements, ...liveElements]
+  // Memoized independently of `rowParts.live` and `thinkingAt` so streaming chunks never
+  // repaint pending steered or claimed user rows sitting below the active reply.
+  const pendingInboxElements = useMemo(() => (rowParts.pendingInbox.length === 0
+    ? []
+    : renderTranscriptRows({
+      rows: rowParts.pendingInbox,
+      initialPrevTime: committedLastTime,
+      sessionId, parent, mode, ancestors, bot, roster, mentionBots: earlierMentionBots, actions, classic, useUi, registry, lang,
+      openSessionFile, revealSessionFolder,
+    })), [
+    rowParts.pendingInbox, committedLastTime, sessionId, parent, mode, ancestors, bot, roster, earlierMentionBots, actions, classic, useUi, registry, lang,
+    openSessionFile, revealSessionFolder,
+  ])
+  const projected = pendingInboxElements.length === 0
+    ? [...committedElements, ...liveElements]
+    : [...committedElements, ...liveElements, ...pendingInboxElements]
 
   const feedbackDialog = feedbackEnabled ? h(ClassicFeedbackDialog, {
     key: 'classic-feedback-dialog',

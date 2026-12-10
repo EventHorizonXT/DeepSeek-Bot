@@ -13,6 +13,7 @@ import { contentParts, viaOf } from '../../../ds-bot/src/client/user-message.js'
 const ACTIVITY_PREFIX = '▸ '
 const HIDDEN_BOT_ROLES = new Set(['kickoff', 'room', 'goal', 'task-handoff', 'handback', 'secret'])
 const INTERRUPTED_ERROR = Object.freeze({ name: 'Interrupted', code: 'interrupted' })
+const EMPTY_ARRAY = Object.freeze([])
 
 // Strips a leading `<signature>...</signature>` reasoning prefix meant for the model,
 // matching ds-bot/src/client/turn-reasoning.js.
@@ -1338,25 +1339,219 @@ function writingRows(log, committed, roster, sessionId, classic = false) {
   return { rows, suppressedCommittedKeys }
 }
 
+const strOf = value => (typeof value === 'string' && value !== '' ? value : null)
+
+function inboxMessageIdentity(message) {
+  if (!message || typeof message !== 'object') return null
+  const id = strOf(message.id)
+  if (id !== null) return `id:${id}`
+  const rpc = strOf(message.source?.rpcId)
+  return rpc !== null ? `rpc:${rpc}` : null
+}
+
+const attKey = blk => strOf(blk?.attachment?.attachmentId) ?? `${blk?.type ?? ''}:${blk?.attachment?.name ?? ''}`
+
+function matchesPendingMessage(entryMessage, target) {
+  if (!entryMessage || !target) return false
+  const aId = strOf(entryMessage.id)
+  const bId = strOf(target.id)
+  if (aId !== null && bId !== null) return aId === bId
+  const aRpc = strOf(entryMessage.source?.rpcId)
+  const bRpc = strOf(target.source?.rpcId)
+  if (aRpc !== null && bRpc !== null) return aRpc === bRpc
+  if (entryMessage.source?.kind !== target.source?.kind) return false
+  const a = contentParts(entryMessage.content)
+  const b = contentParts(target.content)
+  if (a.text !== b.text || a.attachments.length !== b.attachments.length) return false
+  return a.text !== '' || (a.attachments.length > 0 && a.attachments.every((blk, i) => attKey(blk) === attKey(b.attachments[i])))
+}
+
+function inboxBaselineSeq(log, events) {
+  if (Number.isSafeInteger(log?.projections?.asOfSeq)) return log.projections.asOfSeq
+  if (Number.isSafeInteger(log?.projectionsCursor)) return log.projectionsCursor
+  if (Number.isSafeInteger(log?.cursor) && log.cursor >= 0) return log.cursor
+  const last = events[events.length - 1]
+  return Number.isSafeInteger(last?.seq) ? last.seq : -1
+}
+
+/**
+ * Reconstructs human user messages currently waiting in `inbox['next-step']`
+ * (steered mid-turn, unread by the Bot) or claimed by the active step before their
+ * durable `user/message` lands, while keeping `inbox['next-turn']` in `DesktopQueueDock`.
+ */
+export function resolvePendingInboxUsers(log) {
+  const events = Array.isArray(log?.events) ? log.events : EMPTY_ARRAY
+  const proj = log?.projections?.values?.inbox
+  const hasProj = proj !== null && typeof proj === 'object'
+  if (!hasProj && events.length === 0) return EMPTY_ARRAY
+
+  const baselineSeq = inboxBaselineSeq(log, events)
+  const queues = { 'next-turn': [], 'next-step': [] }
+  const timeById = new Map()
+  const claimed = []
+  let synced = !hasProj
+
+  const dropClaimed = (msg) => {
+    const idx = claimed.findIndex(item => matchesPendingMessage(item.message, msg))
+    if (idx >= 0) claimed.splice(idx, 1)
+  }
+
+  const syncBaseline = () => {
+    if (synced) return
+    synced = true
+    queues['next-turn'] = Array.isArray(proj['next-turn']) ? proj['next-turn'].slice() : []
+    queues['next-step'] = Array.isArray(proj['next-step']) ? proj['next-step'].slice() : []
+    if (claimed.length > 0) {
+      for (const msg of queues['next-turn']) dropClaimed(msg)
+      for (const msg of queues['next-step']) dropClaimed(msg)
+    }
+  }
+
+  let prevSeq = null
+  for (const event of events) {
+    if (!event || typeof event !== 'object') continue
+    const hasSeq = Number.isSafeInteger(event.seq)
+    if (hasSeq) {
+      // A non-contiguous forward seq gap (e.g. during bot/stale resync before fillGap lands)
+      // invalidates prior replay state; clear pre-gap queues/claims so stale items never leak.
+      if (prevSeq !== null && event.seq > prevSeq + 1) {
+        queues['next-turn'].length = 0
+        queues['next-step'].length = 0
+        claimed.length = 0
+      }
+      prevSeq = event.seq
+      if (!synced && event.seq > baselineSeq) syncBaseline()
+    }
+    const { type, data } = event
+    if (type === 'agent/inbox/spliced' && data && (data.target === 'next-turn' || data.target === 'next-step')) {
+      const queue = queues[data.target]
+      const inserted = Array.isArray(data.inserted) ? data.inserted : EMPTY_ARRAY
+      const rawStart = Number.isInteger(data.start) && data.start >= 0 ? Math.min(data.start, 1024) : 0
+      while (queue.length < rawStart) queue.push(null)
+      const start = Math.min(rawStart, queue.length)
+      const del = Math.min(Number.isInteger(data.removedCount) && data.removedCount > 0 ? data.removedCount : 0, queue.length - start)
+      const removed = queue.splice(start, del, ...inserted)
+      for (const msg of inserted) {
+        const key = inboxMessageIdentity(msg)
+        if (key !== null && Number.isFinite(event.time) && !timeById.has(key)) timeById.set(key, event.time)
+        if (claimed.length > 0) dropClaimed(msg)
+      }
+      if (removed.length > 0 && inserted.length === 0 && data.outcome !== 'canceled' && data.outcome !== 'cancelled') {
+        for (const msg of removed) {
+          if (!msg || typeof msg !== 'object' || claimed.some(item => matchesPendingMessage(item.message, msg))) continue
+          const key = inboxMessageIdentity(msg)
+          const time = (key !== null ? timeById.get(key) : undefined) ?? (Number.isFinite(event.time) ? event.time : null)
+          claimed.push({ message: msg, origin: data.target, time })
+        }
+      }
+    } else if (type === 'user/message') {
+      if ((event.surfaceOp === undefined || event.surfaceOp === 'append') && claimed.length > 0 && data && typeof data === 'object') {
+        dropClaimed(data)
+      }
+    } else if (type === 'turn/start' || type === 'turn/end' || type === 'step/end' || type === 'assistant/message' || type === 'assistant/attempt') {
+      claimed.length = 0
+    }
+  }
+  syncBaseline()
+
+  if (claimed.length === 0 && queues['next-step'].length === 0) return EMPTY_ARRAY
+  const skip = new Set()
+  for (const msg of queues['next-turn']) {
+    const key = inboxMessageIdentity(msg)
+    if (key !== null) skip.add(key)
+  }
+  const out = []
+  const push = (message, status, origin, time) => {
+    if (message?.source?.kind !== 'user') return
+    const key = inboxMessageIdentity(message)
+    if (key !== null) {
+      if (skip.has(key)) return
+      skip.add(key)
+    }
+    const ts = Number.isFinite(time) ? time : (key !== null ? timeById.get(key) : null)
+    out.push({ message, status, origin, time: Number.isFinite(ts) ? ts : null })
+  }
+  for (const entry of claimed) push(entry.message, 'claimed', entry.origin, entry.time)
+  for (const msg of queues['next-step']) push(msg, 'steering', 'next-step', null)
+  return out.length === 0 ? EMPTY_ARRAY : out
+}
+
+const pendingInboxRowsCache = new WeakMap()
+
+function pendingInboxRowsOf(log, roster) {
+  const events = Array.isArray(log?.events) ? log.events : EMPTY_ARRAY
+  const proj = log?.projections?.values?.inbox ?? null
+  const baselineSeq = inboxBaselineSeq(log, events)
+  const tokenKey = apiTokensKey(roster?.api?.tokens)
+  let bucket = pendingInboxRowsCache.get(events)
+  if (bucket !== undefined) {
+    for (const hit of bucket) {
+      if (hit.proj === proj && hit.baselineSeq === baselineSeq && hit.tokenKey === tokenKey) return hit.rows
+    }
+  } else {
+    bucket = []
+    pendingInboxRowsCache.set(events, bucket)
+  }
+  const entries = resolvePendingInboxUsers(log)
+  const built = []
+  for (let i = 0; i < entries.length; i += 1) {
+    const { message, status, origin, time } = entries[i]
+    const source = message.source && typeof message.source === 'object' ? message.source : {}
+    const content = Array.isArray(message.content) ? message.content : EMPTY_ARRAY
+    const { text, attachments, rest } = contentParts(content)
+    if (text === '' && attachments.length === 0 && rest.length === 0) continue
+    const via = viaOf(source, roster)
+    const inboxId = strOf(message.id)
+    const requestId = strOf(source.rpcId)
+    const pendingSteering = status === 'steering'
+    const pendingClaimed = status === 'claimed'
+    const row = {
+      kind: 'user',
+      key: `inbox-user:${inboxId ?? requestId ?? `${origin}:${i}`}`,
+      seq: null,
+      time: pendingSteering ? null : (Number.isFinite(time) ? time : null),
+      turn: undefined,
+      text,
+      attachments,
+      rest,
+      content,
+      source,
+      pendingSteering,
+      pendingClaimed,
+    }
+    if (Number.isFinite(time)) row.queuedAt = time
+    if (via) row.via = via
+    if (pendingClaimed) row.claimedFrom = origin
+    if (inboxId !== null) row.inboxId = inboxId
+    if (requestId !== null) row.requestId = requestId
+    built.push(row)
+  }
+  const rows = built.length > 0 ? built : EMPTY_ARRAY
+  bucket.push({ proj, baselineSeq, tokenKey, rows })
+  if (bucket.length > 4) bucket.shift()
+  return rows
+}
+
 /**
  * Converts a SessionLog into ordered display rows for a DM chat.
  * @param {import('../../../ds-bot/src/client/session-log.js').SessionLog} log
  * @param {{ roster?: object, sessionId?: string, classic?: boolean }} [options]
- * @returns {{ committed: object[], live: object[] }}
+ * @returns {{ committed: object[], live: object[], pendingInbox: object[] }}
  */
 export function buildSessionRowParts(log, { roster, sessionId, classic = false } = {}) {
   const events = Array.isArray(log?.events) ? log.events : []
   const committed = committedRowsOf(events, roster, sessionId, classic)
   const { rows: live, suppressedCommittedKeys } = writingRows(log, committed, roster, sessionId, classic)
+  const pendingInbox = pendingInboxRowsOf(log, roster)
   if (suppressedCommittedKeys === null) {
-    return { committed: committed.rows, live }
+    return { committed: committed.rows, live, pendingInbox }
   }
   let sig = 'R:'
   for (const k of suppressedCommittedKeys.reasoning) sig += `${k}\0`
   sig += '|A:'
   for (const k of suppressedCommittedKeys.activity) sig += `${k}\0`
   if (committed._suppressedSig === sig && committed._suppressedRows !== undefined) {
-    return { committed: committed._suppressedRows, live }
+    return { committed: committed._suppressedRows, live, pendingInbox }
   }
   const adjusted = committed.rows.map((row) => {
     const clearReasoning = suppressedCommittedKeys.reasoning.has(row.key)
@@ -1370,12 +1565,15 @@ export function buildSessionRowParts(log, { roster, sessionId, classic = false }
   })
   committed._suppressedSig = sig
   committed._suppressedRows = adjusted
-  return { committed: adjusted, live }
+  return { committed: adjusted, live, pendingInbox }
 }
 
 export function buildSessionRows(log, { roster, sessionId, classic = false } = {}) {
-  const { committed, live } = buildSessionRowParts(log, { roster, sessionId, classic })
-  return live.length === 0 ? committed : [...committed, ...live]
+  const { committed, live, pendingInbox } = buildSessionRowParts(log, { roster, sessionId, classic })
+  if (live.length === 0 && pendingInbox.length === 0) return committed
+  if (pendingInbox.length === 0) return [...committed, ...live]
+  if (live.length === 0) return [...committed, ...pendingInbox]
+  return [...committed, ...live, ...pendingInbox]
 }
 
 const PROCESS_STEP_KINDS = new Set(['tool', 'assistant'])

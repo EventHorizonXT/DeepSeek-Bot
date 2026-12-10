@@ -189,3 +189,29 @@ test('a reply frame counted from 1 again (the Agent started again on this Sessio
   const next = { ...stray, frame: { ...stray.frame, attemptId: 'elsewhere', revision: log.streamRevision + 1 } }
   assert.equal(applyFrame(log, next).reopen, false)
 })
+
+test('snapshot records projectionsCursor (asOfSeq or cursor fallback) and keeps it stable across subsequent events and stream frames', () => {
+  assert.equal(emptyLog().projectionsCursor, null)
+  const { log: afterSnap } = run([LIVE[0]])
+  assert.equal(afterSnap.projectionsCursor, LIVE[0].projections.asOfSeq)
+  const { log: afterAll } = run(LIVE)
+  assert.equal(afterAll.projectionsCursor, LIVE[0].projections.asOfSeq)
+  const { log: noAsOf } = run([{
+    type: 'snapshot',
+    header: { id: 's-fallback' },
+    cursor: 12,
+    hasMore: false,
+    records: [],
+    projections: { values: { inbox: { 'next-turn': [], 'next-step': [] } } },
+  }])
+  assert.equal(noAsOf.projectionsCursor, 12)
+  const { log: emptySnap } = run([{
+    type: 'snapshot',
+    header: { id: 's-empty' },
+    cursor: -1,
+    hasMore: false,
+    records: [],
+    projections: { values: { inbox: { 'next-turn': [], 'next-step': [] } } },
+  }])
+  assert.equal(emptySnap.projectionsCursor, -1)
+})
