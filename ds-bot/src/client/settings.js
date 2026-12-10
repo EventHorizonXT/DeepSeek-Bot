@@ -9,6 +9,7 @@ import { settingsOwnsKeyboard } from './overlay-hooks.js'
 import { Dialog } from './ui/dialog.js'
 export { settingsOwnsKeyboard }
 import { Choice, Segmented, SelectMenu, SettingRow as SetRow, SettingSection as SetSection, Switch } from './ui/controls.js'
+import { useScrollFade } from './ui/scroll-fade.js'
 import { useGlide } from './motion.js'
 import { pageMove, pageTransition } from './page-transition.js'
 import { KeyIcon } from './secret-card.js'
@@ -778,6 +779,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
   const [spied, setSpied] = useState(null)
   const activePart = parts ? (partKeys.includes(spied) ? spied : shown) : tabbed ? shown : null
   const anchors = useGlide(activePart ?? '', { axis: 'x', selector: '[aria-selected="true"], [aria-current="location"]', syncKey: layoutSyncKey })
+  useScrollFade(anchors.box, { axis: 'x', active: Boolean(domainPages), syncKey: `${tabbed ? 't' : 'n'}:${partKeys.join(',')}` })
   // Phone width: the anchor/tab row scrolls sideways, so the current one stays in view.
   useEffect(() => {
     anchors.box.current?.querySelector?.('[aria-selected="true"], [aria-current=location]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -846,9 +848,10 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
   const diagOpenToken = isDiagRoute ? jump + 1 : 0
   useEffect(() => {
     if (shown !== 'plugins' || enginePlugins || !isDiagRoute) return undefined
+    userScrolled.current = false
     let stopped = false
     const scrollToDiag = () => {
-      if (stopped) return
+      if (stopped || userScrolled.current) return
       const box = dialogRef.current?.querySelector?.('.bt-settings-scroll')
       const target = (diagSubTarget ? box?.querySelector?.(`[data-diagnostic-item="${diagSubTarget}"]`) : null)
         ?? box?.querySelector?.('[data-engine-diagnostics]')
@@ -862,7 +865,10 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
     let stopObserve = 0
     const box = dialogRef.current?.querySelector?.('.bt-settings-scroll')
     if (box && typeof ResizeObserver === 'function') {
-      observer = new ResizeObserver(scrollToDiag)
+      observer = new ResizeObserver(() => {
+        if (stopped || userScrolled.current) { observer?.disconnect(); observer = null; return }
+        scrollToDiag()
+      })
       if (box.firstElementChild) observer.observe(box.firstElementChild)
       else observer.observe(box)
       stopObserve = setTimeout(() => { observer?.disconnect(); observer = null }, 2500)
@@ -1137,8 +1143,8 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
         onScroll: onPartsScroll,
         onWheel: takeOver,
         onTouchMove: takeOver,
-        onKeyDown: (event) => { if (SCROLL_KEYS.has(event.key)) takeOver() },
-        onPointerDown: (event) => { if (event.target === event.currentTarget) takeOver() },
+        onKeyDown: (event) => { if (SCROLL_KEYS.has(event.key) || event.key === 'Enter') takeOver() },
+        onPointerDownCapture: takeOver,
       },
       errorLine,
       parts.map(([key, partLabel], index) => {
@@ -1166,8 +1172,8 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
       'data-page': shown,
       onWheel: takeOver,
       onTouchMove: takeOver,
-      onKeyDown: (event) => { if (SCROLL_KEYS.has(event.key)) takeOver() },
-      onPointerDown: (event) => { if (event.target === event.currentTarget) takeOver() },
+      onKeyDown: (event) => { if (SCROLL_KEYS.has(event.key) || event.key === 'Enter') takeOver() },
+      onPointerDownCapture: takeOver,
     },
       errorLine,
       h(PageBoundary, null,
@@ -1246,26 +1252,27 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
               className: 'bt-soft bt-soft-sm bt-with-icon bt-tour-trigger',
               onClick: () => startTour(guideKey),
             }, h(CompassIcon), t('Guide')) : null)),
-        domainPages ? h(tabbed ? 'div' : 'nav', {
-          ref: anchors.box,
-          role: tabbed ? 'tablist' : undefined,
-          className: 'bt-settings-anchors',
-          'aria-label': tabbed ? t(activeGroup.label) : t('On this page'),
-          onKeyDown: onAnchorKeyDown,
-        },
-          h('span', { ref: anchors.thumb, className: 'bt-thumb', 'aria-hidden': true }),
-          domainPages.map(([key, partLabel]) => h('button', {
-            key,
-            id: `bt-anchor-${key}`,
-            type: 'button',
-            role: tabbed ? 'tab' : undefined,
-            tabIndex: tabbed ? (activePart === key ? 0 : -1) : undefined,
-            className: 'bt-anchor',
-            'aria-selected': tabbed ? activePart === key : undefined,
-            'aria-controls': tabbed && activePart === key ? `bt-tabpanel-${key}` : undefined,
-            'aria-current': !tabbed && activePart === key ? 'location' : undefined,
-            onClick: () => goPart(key),
-          }, t(partLabel), beta(key)))) : null,
+        domainPages ? h('div', { className: 'bt-settings-anchors-wrap' },
+          h(tabbed ? 'div' : 'nav', {
+            ref: anchors.box,
+            role: tabbed ? 'tablist' : undefined,
+            className: 'bt-settings-anchors',
+            'aria-label': tabbed ? t(activeGroup.label) : t('On this page'),
+            onKeyDown: onAnchorKeyDown,
+          },
+            h('span', { ref: anchors.thumb, className: 'bt-thumb', 'aria-hidden': true }),
+            domainPages.map(([key, partLabel]) => h('button', {
+              key,
+              id: `bt-anchor-${key}`,
+              type: 'button',
+              role: tabbed ? 'tab' : undefined,
+              tabIndex: tabbed ? (activePart === key ? 0 : -1) : undefined,
+              className: 'bt-anchor',
+              'aria-selected': tabbed ? activePart === key : undefined,
+              'aria-controls': tabbed && activePart === key ? `bt-tabpanel-${key}` : undefined,
+              'aria-current': !tabbed && activePart === key ? 'location' : undefined,
+              onClick: () => goPart(key),
+            }, t(partLabel), beta(key))))) : null,
         body(),
         usageOpened ? h('div', { key: 'usage', className: 'bt-settings-scroll bt-settings-usage', 'data-off': shown === 'usage' ? undefined : '', 'aria-hidden': shown === 'usage' ? undefined : true, inert: shown !== 'usage' },
           shown === 'usage' ? errorLine : null,

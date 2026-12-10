@@ -1649,6 +1649,7 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
   }
   try {
     let tree = view.render()
+    assert.equal(all(tree, n => n.props?.className === 'dsb-classic-subagents').length, 0, 'subagent picker stays hidden when session has no subagents')
     await tick()
     sse.get('agent-s1')?.push('frame', {
       type: 'snapshot',
@@ -1689,16 +1690,44 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
 
     assert.equal(new URL(sse.get('agent-s1').url, 'http://localhost').searchParams.get('stats'), '1')
     assert.equal(calls.some(([endpoint]) => endpoint === 'session-trace'), false, 'trace is loaded on demand')
+    const emptyStats = all(tree, n => n.type === 'footer' && n.props.className === 'dsb-classic-stats')[0]
+    assert.equal(all(emptyStats, n => n.props?.['data-classic-stat'] !== undefined).length, 0, 'empty stats dock renders no pills')
+
+    // Malformed ttftSteps without finite ttftMs must never produce a NaN or blank-label activity pill.
+    sse.get('agent-s1').push('classic-stats', { kind: 'snapshot', sessionId: 'agent-s1', asOfSeq: 3,
+      values: { sessionStats: { turns: 0, steps: 0, llmMs: 0, toolMs: 0, ttftSteps: 2 } } })
+    await tick()
+    tree = view.render()
+    assert.equal(all(tree, n => n.props?.['data-classic-stat'] !== undefined).length, 0, 'non-finite ttftMs yields no empty pill')
+
     sse.get('agent-s1').push('classic-stats', { kind: 'snapshot', sessionId: 'agent-s1', asOfSeq: 4,
       values: { tokenUsage: { outputTokens: 12 }, contextPressure: { percent: 32 } } })
     sse.get('agent-s1').push('classic-stats', { kind: 'delta', sessionId: 'agent-s1', asOfSeq: 5,
       values: { tokenUsage: { outputTokens: 25 } } })
     await tick()
     tree = view.render()
-    const stats = all(tree, n => n.type === 'footer' && n.props.className === 'dsb-classic-stats')[0]
-    assert.ok(all(stats, n => n.type === 'dd').some(n => n.props.children[0] === '25'))
-    assert.ok(all(stats, n => n.type === 'dd').some(n => n.props.children[0] === '32%'))
-    assert.doesNotMatch(JSON.stringify(stats), /cost|currency/i)
+    const stats = () => all(tree, n => n.type === 'footer' && n.props.className === 'dsb-classic-stats')[0]
+    const statPill = id => all(stats(), n => n.props?.['data-classic-stat'] === id)[0]
+    assert.ok(statPill('activity'), 'activity pill renders in composer dock')
+    assert.ok(statPill('usage'), 'usage pill renders in composer dock')
+    assert.equal(all(stats(), n => n.type === 'dd').length, 0, 'breakdown stays hidden until a pill is clicked')
+    assert.doesNotMatch(JSON.stringify(stats()), /cost|currency/i)
+    all(statPill('usage'), n => n.type === 'button')[0].props.onClick()
+    tree = view.render()
+    assert.ok(all(stats(), n => n.type === 'dd').some(n => n.props.children[0] === '25'))
+    assert.doesNotMatch(JSON.stringify(stats()), /cost|currency/i)
+    all(statPill('activity'), n => n.type === 'button')[0].props.onClick()
+    tree = view.render()
+    assert.ok(all(stats(), n => n.type === 'dd').some(n => n.props.children[0] === '32%'))
+    // Session stats with turns/steps/speed use official DSH activity format without duplicating context% in the pill label.
+    sse.get('agent-s1').push('classic-stats', { kind: 'delta', sessionId: 'agent-s1', asOfSeq: 6,
+      values: { sessionStats: { turns: 1, steps: 3, llmMs: 21800, toolMs: 5500, decodeMs: 2000, decodeTokens: 100 } } })
+    await tick()
+    tree = view.render()
+    assert.equal(all(statPill('activity'), n => n.props?.className === 'dsb-classic-stat-label')[0].props.children[0], '1 turn 3 steps · 50.0 tok/s')
+    all(statPill('activity'), n => n.type === 'button')[0].props.onClick()
+    tree = view.render()
+    assert.equal(all(stats(), n => n.type === 'dd').length, 0, 'clicking the active pill closes the popover')
 
     const conversation = () => all(tree, n => n.props?.className === 'dsb-classic-conversation')[0]
     const transcript = () => all(conversation(), n => n.props?.className === 'dsb-scroll')[0]
@@ -1766,6 +1795,19 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
       view.render()
       tree = view.render()
     }
+    // Leaving the Prompt trace tab disables the step menu, which closes its portal automatically.
+    assert.equal(stepSelector().props.disabled, false)
+    selectTab('Conversation')
+    view.render()
+    tree = view.render()
+    assert.equal(stepSelector().props.disabled, true, 'inactive trace step menu disables so its portal closes')
+    selectTab('Prompt trace')
+    view.render()
+    await tick()
+    tree = view.render()
+    assert.equal(stepSelector().props.disabled, false)
+
+    // Select explicit step 2:1 (the second option after the Latest step entry, which shares the label while on latest).
     stepSelector().props.onChange('2:1')
     view.render()
     await tick()
@@ -1829,7 +1871,7 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     assert.equal(option('201:1').length, 1)
     assert.equal(option('')[0].label, 'Latest step')
     assert.equal(hasModel('turn-1'), 1)
-    chooseStep('')
+    stepSelector().props.onChange('')
     tree = view.render()
     assert.equal(loadingTrace(), 1)
     assert.equal(hasModel('turn-1'), 0)
@@ -2372,5 +2414,146 @@ test('W4 part 3: group chat part rollover merges new part onto displayed history
     inst.unmount()
     sandbox.__testCall = origCall
     sandbox.IntersectionObserver = origIO
+  }
+})
+
+test('Transcript keeps clicked cards anchored on expand/collapse at tail and restores follow cleanly when collapsed back', async () => {
+  const origRO = sandbox.ResizeObserver
+  const origCSS = readFileSync(new URL('../ui/src/app.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(origCSS, /\.dsb-scroll\{[^}]*overflow-anchor:none/, 'preserve native scroll anchoring for content-visibility:auto upward scrollback')
+  assert.match(origCSS, /\.dsb-flow>:nth-last-child\(-n\+12\):not\(\.bt-earlier\)/)
+  assert.match(origCSS, /\.dsb-tool-wrap:has\(> \.bt-q-inline\[data-claimed\]\)/)
+
+  let roCb = null
+  const column = {}
+  let scrollHeight = 2000
+  let scrollTop = 1500
+  const clientHeight = 500
+  const scroller = {
+    get scrollHeight() { return scrollHeight },
+    get clientHeight() { return clientHeight },
+    get scrollTop() { return scrollTop },
+    set scrollTop(v) { scrollTop = Math.max(0, Math.min(v, Math.max(0, scrollHeight - clientHeight))) },
+    querySelector: sel => (sel === ':scope > .dsb-column' ? column : null),
+  }
+  sandbox.ResizeObserver = class {
+    constructor(cb) { this.cb = cb }
+    observe() { roCb = this.cb }
+    disconnect() { if (roCb === this.cb) roCb = null }
+  }
+  const roster = {
+    ready: true,
+    prefs: { enterToSend: true },
+    bots: [{ id: 'b1', sessionId: 'b1', name: 'Chief' }],
+    byId: { b1: { id: 'b1', sessionId: 'b1', name: 'Chief' } },
+    rooms: [],
+    roomsById: {},
+    questions: {},
+  }
+  const team = {
+    actions: { noteSent() {}, send: async () => {}, speech: () => undefined, openVoice() {}, clearQuote() {}, canReferenceChat: () => false },
+    hooks: {
+      useRoster: s => s(roster),
+      useUi: s => s({}),
+      useTurnClock: s => s({}),
+      useSessionStatus: s => s(new Map()),
+      useSessions: s => s({ ids: ['b1'], byId: { b1: { id: 'b1' } } }),
+    },
+    chat: { on: () => () => {} },
+  }
+  const inst = mount({ sessionId: 'b1', team })
+  try {
+    let tree = inst.render()
+    const scrollNode = () => all(tree, n => n.props?.className === 'dsb-scroll')[0]
+    const flowNode = () => all(tree, n => n.props?.className === 'dsb-flow')[0]
+    scrollNode().props.ref.current = scroller
+    tree = inst.render()
+    assert.ok(roCb, 'ResizeObserver attached to transcript')
+    assert.equal(scrollNode().props['data-bt-following-tail'], 'true')
+
+    // Click a settled card fold button inside .dsb-flow: expanding +60px must keep scrollTop at 1500 (0px jump).
+    const foldButton = { nodeType: 1, closest: sel => (sel.includes('.bt-q-fold') ? {} : null) }
+    flowNode().props.onPointerDownCapture({ target: foldButton })
+    scrollHeight = 2060
+    roCb([{ target: column }])
+    tree = inst.render()
+    assert.equal(scrollTop, 1500, 'expanding a card at bottom must not pinTail away from the clicked card')
+    assert.equal(scrollNode().props['data-bt-following-tail'], 'true', 'small expansion (< FOLLOW_PX) stays quiet without flickering to-bottom button')
+
+    // Expanding further (+120px total >= FOLLOW_PX) flips following=false without moving scrollTop.
+    scrollHeight = 2120
+    roCb([{ target: column }])
+    tree = inst.render()
+    assert.equal(scrollTop, 1500)
+    assert.equal(scrollNode().props['data-bt-following-tail'], 'false')
+
+    // Collapsing back to 2000 restores following=true without jumping scrollTop or leaving a ghost button.
+    flowNode().props.onPointerDownCapture({ target: foldButton })
+    scrollHeight = 2000
+    roCb([{ target: column }])
+    tree = inst.render()
+    assert.equal(scrollTop, 1500)
+    assert.equal(scrollNode().props['data-bt-following-tail'], 'true')
+
+    // Once the interaction window settles, a non-interactive column resize (e.g. streaming reply or image load) still pins the tail.
+    await new Promise(resolve => setTimeout(resolve, 650))
+    scrollHeight = 2090
+    roCb([{ target: column }])
+    assert.equal(scrollTop, 1590, 'non-local tail growth continues pinning to bottom')
+  } finally {
+    inst.unmount()
+    sandbox.ResizeObserver = origRO
+  }
+
+  // While streaming (`running === true`), non-disclosure buttons (e.g. Copy) and cancelled pointerdowns
+  // must NOT leave a ghost to-bottom button; only a committed disclosure click that grows the column breaks follow.
+  let roStream = null
+  scrollHeight = 2000
+  scrollTop = 1500
+  sandbox.ResizeObserver = class {
+    constructor(cb) { this.cb = cb }
+    observe() { roStream = this.cb }
+    disconnect() { if (roStream === this.cb) roStream = null }
+  }
+  const streamingTeam = {
+    ...team,
+    hooks: {
+      ...team.hooks,
+      useSessionStatus: s => s(new Map([['b1', { running: true }]])),
+    },
+  }
+  const instStream = mount({ sessionId: 'b1', team: streamingTeam })
+  try {
+    let tree = instStream.render()
+    const scrollNode = () => all(tree, n => n.props?.className === 'dsb-scroll')[0]
+    const flowNode = () => all(tree, n => n.props?.className === 'dsb-flow')[0]
+    scrollNode().props.ref.current = scroller
+    tree = instStream.render()
+    assert.equal(scrollNode().props['data-bt-following-tail'], 'true')
+
+    const copyBtn = { nodeType: 1, closest: sel => (sel.includes('button') && !sel.startsWith('.bt-q-fold') ? {} : sel.includes(',button,') ? {} : null) }
+    flowNode().props.onClickCapture({ target: copyBtn })
+    scrollHeight = 2100
+    roStream([{ target: column }])
+    tree = instStream.render()
+    assert.equal(scrollTop, 1600, 'clicking non-disclosure Copy while streaming still pins tail')
+    assert.equal(scrollNode().props['data-bt-following-tail'], 'true')
+
+    // Pointerdown dragged off a disclosure button (no click event, no resize) never shows a ghost to-bottom button.
+    const foldButton = { nodeType: 1, closest: sel => (sel.includes('.bt-q-fold') ? {} : null) }
+    flowNode().props.onPointerDownCapture({ target: foldButton })
+    tree = instStream.render()
+    assert.equal(scrollNode().props['data-bt-following-tail'], 'true')
+
+    // Committed click on a disclosure that actually grows the column breaks follow cleanly while keeping scrollTop anchored.
+    flowNode().props.onClickCapture({ target: foldButton })
+    scrollHeight = 2160
+    roStream([{ target: column }])
+    tree = instStream.render()
+    assert.equal(scrollTop, 1600, 'expanding a disclosure while streaming keeps the card anchored')
+    assert.equal(scrollNode().props['data-bt-following-tail'], 'false')
+  } finally {
+    instStream.unmount()
+    sandbox.ResizeObserver = origRO
   }
 })

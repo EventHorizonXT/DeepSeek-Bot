@@ -3,11 +3,13 @@
 //   1. Drop-in plugins under `<DSH_HOME>/ui-plugins/<folder>/` (manifest.json or package.json)
 //      — ESM code plugins fail closed behind content-hash, kill-list, and explicit user consent gates.
 //      — Pure data theme plugins are offline CSSOM-sanitized and still checked against the kill list.
-//   2. Enabled DSH/Bot profile bundles declaring `dsBot.ui` in their package.json
+//   2. Enabled DSH/Bot profile bundles declaring `dsBot.ui` or standard DSH Web `dsh.client`
+//   3. Enabled custom third-party profile plugins declaring `dsBot.ui` or `dsh.client`
 // All routes require the Host session cookie and strictly confine file reads to each plugin's real root.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, normalize, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   UiPluginGateError,
   hashUiPluginTree,
@@ -46,12 +48,118 @@ const ALLOWED_PLUGIN_MIME = {
   '.gif': 'image/gif',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
 }
 
 const CORE_PACKAGES = new Set(['ds-bot', '@deepseek-ai/ds-bot', 'dsbot-engine', '@deepseek-ai/dsh-base'])
+const OFFICIAL_DSH_PACKAGE_RE = /^@deepseek-ai\/(?:dsh-|cordis(?:$|[-/]))/i
+const BARE_PACKAGE_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i
+
+function isOfficialDshPackage(pkgName) {
+  const name = typeof pkgName === 'string' ? pkgName.trim() : ''
+  if (name === '') return true
+  return CORE_PACKAGES.has(name) || OFFICIAL_DSH_PACKAGE_RE.test(name) || name.startsWith('cordis:')
+}
+
+/**
+ * Extract standard DSH Web `dsh.client` bundle metadata from a parsed `package.json`.
+ * Mirrors `@deepseek-ai/dsh-client-modules`'s `parseDshClient` + `clientExportOf`.
+ */
+export function extractDshWebClient(pkg) {
+  if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) return null
+  const decl = pkg.dsh?.client
+  if (!decl || typeof decl !== 'object' || Array.isArray(decl)) return null
+  if (decl.platform !== 'web') return null
+  const exportsField = pkg.exports
+  if (!exportsField || typeof exportsField !== 'object' || Array.isArray(exportsField)) return null
+  const rawExport = exportsField['./client']
+  let entry = null
+  if (typeof rawExport === 'string' && rawExport.trim() !== '') {
+    entry = rawExport.trim()
+  } else if (rawExport && typeof rawExport === 'object' && !Array.isArray(rawExport)) {
+    const candidate = rawExport.browser ?? rawExport.default ?? rawExport.import
+    if (typeof candidate === 'string' && candidate.trim() !== '') entry = candidate.trim()
+  }
+  if (!entry) return null
+  return {
+    entry,
+    inject: cleanStringList(decl.inject),
+    external: cleanStringList(decl.external),
+    immediately: decl.immediately === true,
+  }
+}
+
+function findNearestPackageDir(targetPath, stopDir = '') {
+  if (!targetPath) return null
+  let dir
+  try {
+    dir = existsSync(targetPath) && statSync(targetPath).isDirectory() ? targetPath : dirname(targetPath)
+  } catch {
+    dir = dirname(targetPath)
+  }
+  const stop = stopDir ? resolve(stopDir) : ''
+  for (let depth = 0; depth < 6; depth += 1) {
+    if (existsSync(join(dir, 'package.json'))) return dir
+    if (stop && resolve(dir) === stop) break
+    const parent = dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return null
+}
+
+function resolveLocalModulePath(moduleName, baseDir = '') {
+  const raw = String(moduleName ?? '').trim()
+  if (raw === '' || raw.includes('\0')) return null
+  if (raw.startsWith('file://')) {
+    try { return fileURLToPath(raw) } catch { return null }
+  }
+  if (isAbsolute(raw)) return raw
+  if ((raw.startsWith('./') || raw.startsWith('../')) && baseDir) {
+    return resolve(baseDir, raw)
+  }
+  return null
+}
+
+async function resolvePackageDirForModule(moduleName, { bundleDir = null, profileDir = null, resolveBundleDir = null } = {}) {
+  const raw = typeof moduleName === 'string' ? moduleName.trim() : ''
+  if (raw === '' || raw.includes('\0') || raw.startsWith('cordis:')) return null
+  const localPath = resolveLocalModulePath(raw, profileDir ?? '')
+  if (localPath) return findNearestPackageDir(localPath, profileDir ?? '')
+
+  // Bare package or subpath (`@scope/pkg/subpath` -> `@scope/pkg`).
+  const parts = raw.split('/')
+  const pkgName = raw.startsWith('@')
+    ? (parts.length >= 2 ? `${parts[0]}/${parts[1]}` : '')
+    : parts[0]
+  if (!BARE_PACKAGE_RE.test(pkgName)) return null
+  const pkgSegments = pkgName.split('/')
+  const candidates = []
+  if (bundleDir) candidates.push(join(bundleDir, 'node_modules', ...pkgSegments))
+  if (profileDir) candidates.push(join(profileDir, 'node_modules', ...pkgSegments))
+  for (const candidate of candidates) {
+    if (existsSync(join(candidate, 'package.json'))) return candidate
+  }
+  if (typeof resolveBundleDir === 'function') {
+    try {
+      const resolved = await resolveBundleDir(pkgName)
+      if (typeof resolved === 'string' && resolved.trim() !== '' && existsSync(join(resolved, 'package.json'))) {
+        return resolved
+      }
+    } catch {
+      // Ignore unresolvable bundle lookup.
+    }
+  }
+  return null
+}
 
 function withSep(dir) {
   return dir.endsWith(sep) ? dir : dir + sep
+}
+
+function isInsideDir(targetPath, parentPath) {
+  if (!targetPath || !parentPath) return false
+  return targetPath === parentPath || targetPath.startsWith(withSep(parentPath))
 }
 
 function bytesBody(bytes) {
@@ -270,8 +378,43 @@ async function parseUiPluginSpec({ id, fallbackName, rootDir, spec, source, pack
   }
 }
 
+async function parseDshClientPluginSpec({ id, fallbackName, rootDir, pkg, dshClient, source, packageName }) {
+  const resolved = await resolveContainedFile(rootDir, dshClient.entry)
+  const ext = extname(resolved.normalized).toLowerCase()
+  if (ext !== '.js' && ext !== '.mjs') {
+    throw new Error('DSH client plugin entry must be a .js or .mjs bundle')
+  }
+  const url = pluginFilesUrl(id, resolved.normalized)
+  const assetsBase = `${UI_PLUGINS_FILES_PREFIX}${encodeURIComponent(id)}/`
+  const entryDir = dirname(resolved.normalized).replace(/\\/g, '/')
+  const clientDir = entryDir && entryDir !== '.' ? entryDir : ''
+  const resolvedPkgName = (typeof pkg?.name === 'string' && pkg.name.trim() !== '' ? pkg.name.trim() : '')
+    || (typeof packageName === 'string' && packageName.trim() !== '' ? packageName.trim() : '')
+    || fallbackName
+  const displayName = (typeof pkg?.displayName === 'string' && pkg.displayName.trim() !== '' ? pkg.displayName.trim() : '')
+    || resolvedPkgName
+  return {
+    descriptor: {
+      id,
+      name: displayName,
+      source,
+      kind: 'dsh-client',
+      url,
+      assetsBase,
+      ...(clientDir ? { clientDir } : {}),
+      packageName: resolvedPkgName,
+      dir: resolve(rootDir),
+      pages: [],
+      inject: [],
+      dshInject: dshClient.inject,
+      dshExternal: dshClient.external,
+    },
+    rootDir: resolved.realRoot,
+  }
+}
+
 /**
- * A bundle may publish desktop `dsBot.ui` code only when DSH actually accepts it:
+ * A bundle may publish desktop UI code only when DSH actually accepts it:
  * enabled in the profile, files present (`availability !== 'missing'`), and no
  * load/compatibility error (e.g. unexempted `incompatible-version` or `unsupported-platform`).
  */
@@ -283,12 +426,20 @@ export function isBundleEligibleForUi(bundle) {
   return true
 }
 
+function isCustomPluginEligibleForUi(plugin) {
+  if (!plugin || typeof plugin !== 'object') return false
+  if (plugin.enabled === false) return false
+  if (plugin.error) return false
+  if (plugin.fiberPhase === 'failed' || plugin.fiberState === 3) return false
+  return true
+}
+
 function killErrorMessage(match) {
   return match?.reason ? `Blocked by plugin kill list: ${match.reason}` : 'Blocked by plugin kill list.'
 }
 
 function stripExecutableFields(descriptor) {
-  const { url: _url, theme: _theme, ...rest } = descriptor
+  const { url: _url, theme: _theme, assetsBase: _assetsBase, ...rest } = descriptor
   return rest
 }
 
@@ -325,23 +476,166 @@ async function readLocalDropInCandidate(dir, fallbackSlug) {
 }
 
 /**
- * Scan `<DSH_HOME>/ui-plugins/` and enabled profile bundles for desktop UI / theme plugins.
- * Local drop-in ESM plugins are fail-closed behind content hashing, kill-list checks, and
- * explicit consent stored under `<botHome>/ui-plugin-consent.json`.
+ * Scan `<DSH_HOME>/ui-plugins/`, enabled profile bundles, and enabled custom profile plugins
+ * for desktop UI / theme plugins (both native `dsBot.ui` and standard DSH Web `dsh.client`).
+ * Local drop-in code plugins fail closed behind content hashing, kill-list checks, and explicit
+ * consent stored under `<botHome>/ui-plugin-consent.json`; bundle and custom profile plugins
+ * still enforce the kill list at discovery and file-serve time.
  */
 export async function discoverUiPlugins({
   uiPluginsDir = null,
   botHome = null,
   bundles = [],
+  plugins: profilePlugins = [],
+  profileDir = null,
   resolveBundleDir = null,
 } = {}) {
   const plugins = []
   const roots = new Map()
   const seenIds = new Set()
+  const seenPackages = new Set()
   const [killListEntries, consentStore] = await Promise.all([
     loadUiPluginKillList(botHome),
     readUiPluginConsentStore(botHome),
   ])
+  const uiPluginsDirReal = typeof uiPluginsDir === 'string' && uiPluginsDir.trim() !== '' && existsSync(uiPluginsDir)
+    ? await realpath(resolve(uiPluginsDir)).catch(() => resolve(uiPluginsDir))
+    : null
+
+  const registerPackageUi = async ({
+    pkgDir,
+    fallbackName,
+    fallbackVersion = null,
+    sourcePrefix,
+    dshPrefix,
+    source,
+    dshSource,
+  }) => {
+    if (!pkgDir) return
+    const realPkgDir = await realpath(resolve(pkgDir)).catch(() => resolve(pkgDir))
+    // Drop-in local plugins under `<DSH_HOME>/ui-plugins/` must never bypass Path 1's consent gate.
+    if (uiPluginsDirReal && isInsideDir(realPkgDir, uiPluginsDirReal)) return
+    const meta = inspectPackageUiMeta(pkgDir)
+    const canonicalPkgName = (typeof meta.pkg?.name === 'string' && meta.pkg.name.trim() !== '' ? meta.pkg.name.trim() : '') || fallbackName
+    if (!canonicalPkgName || isOfficialDshPackage(canonicalPkgName)) return
+    if (seenPackages.has(canonicalPkgName)) return
+    const pkgVersion = typeof meta.pkg?.version === 'string' && meta.pkg.version.trim() !== ''
+      ? meta.pkg.version.trim()
+      : (typeof fallbackVersion === 'string' && fallbackVersion.trim() !== '' ? fallbackVersion.trim() : null)
+    const fallbackKillId = typeof fallbackName === 'string'
+      && fallbackName.trim() !== ''
+      && fallbackName !== canonicalPkgName
+      && !isAbsolute(fallbackName)
+      && !fallbackName.startsWith('file://')
+      ? fallbackName.trim()
+      : null
+
+    if (meta.dsBotUi) {
+      const id = `${sourcePrefix}:${canonicalPkgName}`
+      if (seenIds.has(id)) return
+      try {
+        const parsed = await parseUiPluginSpec({
+          id,
+          fallbackName: canonicalPkgName,
+          rootDir: pkgDir,
+          spec: meta.dsBotUi,
+          source,
+          packageName: canonicalPkgName,
+        })
+        seenIds.add(id)
+        seenPackages.add(canonicalPkgName)
+        const killIds = [...new Set([id, canonicalPkgName, ...(fallbackKillId ? [fallbackKillId] : [])])]
+        const killed = matchUiPluginKillList(killListEntries, { ids: killIds, version: pkgVersion })
+        if (killed) {
+          plugins.push({
+            ...stripExecutableFields(parsed.descriptor),
+            gateStatus: 'killed',
+            killed: true,
+            error: killErrorMessage(killed),
+          })
+          return
+        }
+        plugins.push(parsed.descriptor)
+        if (parsed.descriptor.url) {
+          roots.set(id, {
+            rootDir: parsed.rootDir,
+            expectedHash: null,
+            gated: false,
+            botHome,
+            killIds,
+            version: pkgVersion,
+          })
+        }
+      } catch (error) {
+        seenIds.add(id)
+        seenPackages.add(canonicalPkgName)
+        plugins.push({
+          id,
+          name: canonicalPkgName,
+          source,
+          kind: 'esm',
+          packageName: canonicalPkgName,
+          dir: resolve(pkgDir),
+          pages: [],
+          inject: [],
+          error: error?.message ?? String(error),
+        })
+      }
+      return
+    }
+
+    const dshClient = extractDshWebClient(meta.pkg)
+    if (!dshClient) return
+    const id = `${dshPrefix}:${canonicalPkgName}`
+    if (seenIds.has(id)) return
+    try {
+      const parsed = await parseDshClientPluginSpec({
+        id,
+        fallbackName: canonicalPkgName,
+        rootDir: pkgDir,
+        pkg: meta.pkg,
+        dshClient,
+        source: dshSource,
+        packageName: canonicalPkgName,
+      })
+      seenIds.add(id)
+      seenPackages.add(canonicalPkgName)
+      const killIds = [...new Set([id, canonicalPkgName, ...(fallbackKillId ? [fallbackKillId] : [])])]
+      const killed = matchUiPluginKillList(killListEntries, { ids: killIds, version: pkgVersion })
+      if (killed) {
+        plugins.push({
+          ...stripExecutableFields(parsed.descriptor),
+          gateStatus: 'killed',
+          killed: true,
+          error: killErrorMessage(killed),
+        })
+        return
+      }
+      plugins.push(parsed.descriptor)
+      roots.set(id, {
+        rootDir: parsed.rootDir,
+        expectedHash: null,
+        gated: false,
+        botHome,
+        killIds,
+        version: pkgVersion,
+      })
+    } catch (error) {
+      seenIds.add(id)
+      seenPackages.add(canonicalPkgName)
+      plugins.push({
+        id,
+        name: canonicalPkgName,
+        source: dshSource,
+        kind: 'dsh-client',
+        packageName: canonicalPkgName,
+        dir: resolve(pkgDir),
+        pages: [],
+        inject: [],
+        error: error?.message ?? String(error),
+      })
+    }
+  }
 
   // 1. Local drop-in UI / theme plugins under `<DSH_HOME>/ui-plugins/<folder>/`.
   if (typeof uiPluginsDir === 'string' && uiPluginsDir.trim() !== '' && existsSync(uiPluginsDir)) {
@@ -378,7 +672,7 @@ export async function discoverUiPlugins({
         if (seenIds.has(id)) continue
 
         const killIds = [id, rawId, ...(packageName ? [packageName] : [])]
-        if (parsed.descriptor.kind === 'esm') {
+        if (parsed.descriptor.kind !== 'theme') {
           const { hash: contentHash } = await hashUiPluginTree(parsed.rootDir)
           const killed = matchUiPluginKillList(killListEntries, { ids: killIds, version, contentHash })
           if (killed) {
@@ -466,11 +760,21 @@ export async function discoverUiPlugins({
     }
   }
 
-  // 2. Enabled, eligible profile bundles declaring `dsBot.ui` in their package.json.
+  // 2. Enabled, eligible profile bundles declaring `dsBot.ui` or standard DSH Web `dsh.client`.
+  const bundleEntryIds = new Set()
+  const bundleRowIds = new Set()
+  if (Array.isArray(bundles)) {
+    for (const bundle of bundles) {
+      for (const row of bundle?.rows ?? []) {
+        if (row?.entryId) bundleEntryIds.add(String(row.entryId))
+        if (row?.rowId) bundleRowIds.add(String(row.rowId))
+      }
+    }
+  }
   if (Array.isArray(bundles) && typeof resolveBundleDir === 'function') {
     for (const bundle of bundles) {
       const pkgName = typeof bundle?.name === 'string' ? bundle.name.trim() : ''
-      if (!pkgName || CORE_PACKAGES.has(pkgName) || !isBundleEligibleForUi(bundle)) continue
+      if (!pkgName || isOfficialDshPackage(pkgName) || !isBundleEligibleForUi(bundle)) continue
       let pkgDir = null
       try {
         pkgDir = await resolveBundleDir(pkgName)
@@ -478,59 +782,60 @@ export async function discoverUiPlugins({
         pkgDir = null
       }
       if (!pkgDir) continue
-      const meta = inspectPackageUiMeta(pkgDir)
-      if (!meta.dsBotUi) continue
-      const id = `bundle:${pkgName}`
-      if (seenIds.has(id)) continue
-      try {
-        const parsed = await parseUiPluginSpec({
-          id,
-          fallbackName: meta.pkg?.name || pkgName,
-          rootDir: pkgDir,
-          spec: meta.dsBotUi,
+      await registerPackageUi({
+        pkgDir,
+        fallbackName: pkgName,
+        fallbackVersion: typeof bundle?.version === 'string' ? bundle.version : null,
+        sourcePrefix: 'bundle',
+        dshPrefix: 'dsh',
+        source: 'bundle',
+        dshSource: 'dsh-bundle',
+      })
+      // Also inspect any non-official sub-packages referenced by enabled rows of this bundle.
+      for (const row of bundle?.rows ?? []) {
+        if (row?.enabled === false || row?.error) continue
+        const mod = typeof row?.moduleName === 'string' ? row.moduleName.trim() : ''
+        if (!mod || isOfficialDshPackage(mod)) continue
+        const subDir = await resolvePackageDirForModule(mod, { bundleDir: pkgDir, profileDir, resolveBundleDir })
+        if (!subDir || resolve(subDir) === resolve(pkgDir)) continue
+        await registerPackageUi({
+          pkgDir: subDir,
+          fallbackName: mod,
+          fallbackVersion: typeof row?.version === 'string' ? row.version : null,
+          sourcePrefix: 'bundle',
+          dshPrefix: 'dsh',
           source: 'bundle',
-          packageName: pkgName,
-        })
-        seenIds.add(id)
-        const bundleVersion = typeof meta.pkg?.version === 'string' && meta.pkg.version.trim() !== ''
-          ? meta.pkg.version.trim()
-          : (typeof bundle?.version === 'string' && bundle.version.trim() !== '' ? bundle.version.trim() : null)
-        const bundleKillIds = [id, pkgName]
-        const killed = matchUiPluginKillList(killListEntries, { ids: bundleKillIds, version: bundleVersion })
-        if (killed) {
-          plugins.push({
-            ...stripExecutableFields(parsed.descriptor),
-            gateStatus: 'killed',
-            killed: true,
-            error: killErrorMessage(killed),
-          })
-          continue
-        }
-        plugins.push(parsed.descriptor)
-        if (parsed.descriptor.url) {
-          roots.set(id, {
-            rootDir: parsed.rootDir,
-            expectedHash: null,
-            gated: false,
-            botHome,
-            killIds: bundleKillIds,
-            version: bundleVersion,
-          })
-        }
-      } catch (error) {
-        seenIds.add(id)
-        plugins.push({
-          id,
-          name: meta.pkg?.name || pkgName,
-          source: 'bundle',
-          kind: 'esm',
-          packageName: pkgName,
-          dir: resolve(pkgDir),
-          pages: [],
-          inject: [],
-          error: error?.message ?? String(error),
+          dshSource: 'dsh-bundle',
         })
       }
+    }
+  }
+
+  // 3. Enabled custom (non-bundle) third-party profile plugins with `dsBot.ui` or `dsh.client`.
+  if (Array.isArray(profilePlugins) && profilePlugins.length > 0) {
+    for (const plugin of profilePlugins) {
+      if (!isCustomPluginEligibleForUi(plugin)) continue
+      const entryId = String(plugin.entryId ?? plugin.id ?? '')
+      const bareId = entryId.replace(/^include:/, '')
+      const patchId = plugin.patchId !== undefined ? String(plugin.patchId) : ''
+      const fromBundle = (entryId !== '' && bundleEntryIds.has(entryId))
+        || (bareId !== '' && bundleRowIds.has(bareId))
+        || (patchId !== '' && bundleRowIds.has(patchId))
+        || (entryId !== '' && bundleRowIds.has(entryId))
+      if (fromBundle) continue
+      const mod = typeof plugin.moduleName === 'string' ? plugin.moduleName.trim() : ''
+      if (!mod || isOfficialDshPackage(mod)) continue
+      const pkgDir = await resolvePackageDirForModule(mod, { profileDir, resolveBundleDir })
+      if (!pkgDir) continue
+      await registerPackageUi({
+        pkgDir,
+        fallbackName: mod,
+        fallbackVersion: typeof plugin?.version === 'string' ? plugin.version : null,
+        sourcePrefix: 'bundle',
+        dshPrefix: 'dsh-custom',
+        source: 'bundle',
+        dshSource: 'dsh-plugin',
+      })
     }
   }
 
@@ -583,7 +888,7 @@ export async function grantLocalUiPluginConsent({ uiPluginsDir, botHome, id, wri
   if (!matched) {
     throw new UiPluginGateError('not-found', `Local UI plugin "${targetId}" was not found.`, 404)
   }
-  if (matched.parsed.descriptor.kind !== 'esm') {
+  if (matched.parsed.descriptor.kind === 'theme') {
     return { ok: true, id: targetId, contentHash: null, fingerprint: null }
   }
 
