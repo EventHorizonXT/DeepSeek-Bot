@@ -40827,19 +40827,94 @@ function useFlip(list, key, selector, id = (node) => node.dataset.flip) {
     tops.current = next;
   }, [key]);
 }
-function useMorph(box, key, { width: morphWidth = false, curve = SPRING_SHAPE } = {}) {
-  const last = (0, import_react2.useRef)({ key, height: null, width: null, node: null, observer: null });
+var VERTICAL_SCROLL_OVERFLOW = /* @__PURE__ */ new Set(["auto", "scroll", "overlay"]);
+var scrollTrackers = /* @__PURE__ */ new WeakMap();
+function findScrollParent(node) {
+  let el = node?.parentElement ?? null;
+  let fallback = null;
+  while (el && el.nodeType === 1) {
+    const oy = typeof getComputedStyle === "function" ? getComputedStyle(el).overflowY : el.style?.overflowY;
+    if (VERTICAL_SCROLL_OVERFLOW.has(oy)) {
+      if ((el.scrollHeight ?? 0) > (el.clientHeight ?? 0) + 1 || (el.scrollTop ?? 0) > 0) return el;
+      if (fallback === null) fallback = el;
+    }
+    el = el.parentElement;
+  }
+  return fallback;
+}
+function retainScrollTracker(scroller) {
+  if (!scroller || typeof scroller.addEventListener !== "function") return () => {
+  };
+  let entry = scrollTrackers.get(scroller);
+  if (!entry) {
+    const record = () => {
+      entry.top = scroller.scrollTop ?? 0;
+    };
+    entry = { top: scroller.scrollTop ?? 0, refs: 0, record };
+    scroller.addEventListener("scroll", record, { passive: true });
+    scroller.addEventListener("pointerdown", record, { passive: true, capture: true });
+    scroller.addEventListener("keydown", record, { passive: true, capture: true });
+    scrollTrackers.set(scroller, entry);
+  }
+  entry.refs += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    entry.refs -= 1;
+    if (entry.refs <= 0) {
+      scroller.removeEventListener("scroll", entry.record);
+      scroller.removeEventListener("pointerdown", entry.record, true);
+      scroller.removeEventListener("keydown", entry.record, true);
+      scrollTrackers.delete(scroller);
+    }
+  };
+}
+function noteScrollTop(node) {
+  if (!node) return;
+  const direct = scrollTrackers.get(node);
+  if (direct) {
+    direct.top = node.scrollTop ?? 0;
+    return;
+  }
+  const scroller = findScrollParent(node);
+  const entry = scroller ? scrollTrackers.get(scroller) : null;
+  if (entry) entry.top = scroller.scrollTop ?? 0;
+}
+function restoreClampedScrollTop(scroller, savedTop, shrunkMax = null) {
+  if (!scroller || !Number.isFinite(savedTop)) return;
+  const current2 = scroller.scrollTop ?? 0;
+  const entry = scrollTrackers.get(scroller);
+  if (shrunkMax !== null && Number.isFinite(shrunkMax) && current2 < shrunkMax - 1.5) {
+    if (entry) entry.top = current2;
+    return;
+  }
+  if (savedTop <= current2 + 0.5) return;
+  const max = Math.max(0, (scroller.scrollHeight ?? 0) - (scroller.clientHeight ?? 0));
+  const next = Math.min(savedTop, max);
+  if (next > current2 + 0.5) {
+    scroller.scrollTop = next;
+    if (entry) entry.top = scroller.scrollTop ?? next;
+  }
+}
+function useMorph(box, key, { width: morphWidth = false, curve = morphWidth ? SPRING_SHAPE : SPRING_SLIDE } = {}) {
+  const last = (0, import_react2.useRef)({ key, height: null, width: null, node: null, observer: null, scroller: null, scrollerChecked: false, releaseScroll: null });
   (0, import_react2.useLayoutEffect)(() => {
     const node = box.current;
     const state = last.current;
     if (node !== state.node) {
       state.observer?.disconnect();
+      state.releaseScroll?.();
+      const scroller2 = node && !morphWidth ? findScrollParent(node) : null;
       Object.assign(state, {
         key,
         height: node ? node.offsetHeight : null,
         width: node ? node.offsetWidth : null,
         node,
-        observer: null
+        observer: null,
+        scroller: scroller2,
+        scrollerChecked: Boolean(node),
+        releaseScroll: scroller2 ? retainScrollTracker(scroller2) : null
       });
       if (!node || typeof ResizeObserver !== "function") return;
       state.observer = new ResizeObserver(([entry]) => {
@@ -40852,16 +40927,25 @@ function useMorph(box, key, { width: morphWidth = false, curve = SPRING_SHAPE } 
       return;
     }
     if (!node || key === state.key) return;
+    if (!morphWidth && (!state.scrollerChecked || state.scroller !== null && !state.scroller.isConnected)) {
+      state.releaseScroll?.();
+      state.scroller = findScrollParent(node);
+      state.scrollerChecked = true;
+      state.releaseScroll = state.scroller ? retainScrollTracker(state.scroller) : null;
+    }
+    const scroller = morphWidth ? null : state.scroller;
     const running = node.getAnimations().filter((animation2) => animation2.id === "bt-morph");
+    const savedTop = scroller ? running.length > 0 ? scroller.scrollTop ?? 0 : scrollTrackers.get(scroller)?.top ?? null : null;
     const fromH = running.length ? node.offsetHeight : state.height;
     const fromW = running.length ? node.offsetWidth : state.width;
     for (const animation2 of running) animation2.cancel();
     delete node.dataset.morph;
     const toH = node.offsetHeight;
     const toW = node.offsetWidth;
-    Object.assign(state, { key, height: toH, width: toW });
     const dh = fromH !== null && Math.abs(fromH - toH) >= 1;
     const dw = morphWidth && fromW !== null && Math.abs(fromW - toW) >= 1;
+    const shrunkMax = dh && toH < fromH && scroller ? Math.max(0, (scroller.scrollHeight ?? 0) - (scroller.clientHeight ?? 0)) : null;
+    Object.assign(state, { key, height: toH, width: toW });
     if (!dh && !dw || reducedEffects()) return;
     const start = {};
     const end = {};
@@ -40875,6 +40959,7 @@ function useMorph(box, key, { width: morphWidth = false, curve = SPRING_SHAPE } 
     }
     node.dataset.morph = "";
     const animation = node.animate([start, end], { duration: curve.duration, easing: curve.easing, id: "bt-morph" });
+    if (dh && toH < fromH && savedTop !== null) restoreClampedScrollTop(scroller, savedTop, shrunkMax);
     animation.onfinish = () => {
       delete node.dataset.morph;
     };
@@ -40882,7 +40967,16 @@ function useMorph(box, key, { width: morphWidth = false, curve = SPRING_SHAPE } 
       if (!node.getAnimations().some((other) => other.id === "bt-morph" && other !== animation)) delete node.dataset.morph;
     };
   });
-  (0, import_react2.useEffect)(() => () => last.current.observer?.disconnect(), []);
+  (0, import_react2.useEffect)(() => () => {
+    const state = last.current;
+    state.observer?.disconnect();
+    state.releaseScroll?.();
+    state.observer = null;
+    state.releaseScroll = null;
+    state.scroller = null;
+    state.scrollerChecked = false;
+    state.node = null;
+  }, []);
 }
 function useLinger(value, ms) {
   const [kept, setKept] = (0, import_react2.useState)(value);
@@ -41166,7 +41260,7 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-side-top .bt-round:hover{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-side-top .bt-round svg{width:16px;height:16px}
 @property --bt-sb-alpha{syntax:'<number>';inherits:true;initial-value:0}
-.bt-list{position:relative;display:flex;flex-direction:column;gap:3px;overflow-y:auto;overscroll-behavior:contain;padding-bottom:8px;min-height:0;flex:1 1 auto}
+.bt-list{position:relative;display:flex;flex-direction:column;gap:3px;overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;padding-bottom:8px;min-height:0;flex:1 1 auto}
 /* Chromium ignores ::-webkit-scrollbar when scrollbar-width or scrollbar-color (inherited) is non-auto. */
 .bt-side:not(.bt-rail)>.bt-list{margin-right:-12px;scrollbar-gutter:stable;scrollbar-width:auto;scrollbar-color:auto;--bt-sb-alpha:0;transition:--bt-sb-alpha .32s ease}
 .bt-side:not(.bt-rail)>.bt-list[data-scrolling]{--bt-sb-alpha:.22;transition-duration:.08s}
@@ -41487,7 +41581,7 @@ html[data-windows-titlebar] body[data-bt-os=macos] .bt-panel [data-window-drag] 
 .bt-tab[aria-selected=true]{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-tabs>.bt-thumb{border-radius:999px;background:var(--bt-hover)}
 .bt-tabs[data-glide] .bt-tab[aria-selected=true]{background:transparent}
-.bt-drawer-body{flex:1;overflow-y:auto;padding:20px 16px 16px;font-size:13px;line-height:18px;display:flex;flex-direction:column;gap:16px}
+.bt-drawer-body{flex:1;overflow-y:auto;overflow-anchor:none;padding:20px 16px 16px;font-size:13px;line-height:18px;display:flex;flex-direction:column;gap:16px}
 .bt-empty{text-align:center;color:var(--bt-ink-3);font-size:13px;line-height:18px;padding:8px 12px}
 .bt-section-title{font-size:12px;color:var(--bt-ink-2);margin-bottom:6px}
 .bt-muted{color:var(--bt-ink-2)}
@@ -41621,7 +41715,7 @@ body[data-ds-dark-theme] .bt-scrim{background:rgba(0,0,0,.5)}
 .bt-settings-head[data-parts]{padding-bottom:4px}
 .bt-settings-head>.bt-icon-btn{animation:bt-back-in ${SPRING_TAP.duration}ms ${SPRING_TAP.easing},bt-fade .12s ease-out}
 @keyframes bt-back-in{from{translate:6px 0;scale:.8}}
-.bt-settings-scroll{flex:1;min-height:0;overflow-x:clip;overflow-y:auto;box-sizing:border-box;padding:4px 28px 28px;display:flex;flex-direction:column;gap:24px;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--bt-ink) 18%,transparent) transparent}
+.bt-settings-scroll{flex:1;min-height:0;overflow-x:clip;overflow-y:auto;overflow-anchor:none;box-sizing:border-box;padding:4px 28px 28px;display:flex;flex-direction:column;gap:24px;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--bt-ink) 18%,transparent) transparent}
 @media (prefers-reduced-motion:no-preference){
   .bt-settings-page[data-move=in]>:not(.bt-us){animation:bt-page-in .16s ease-out backwards}
   .bt-settings-page[data-move=out]>:not(.bt-us){animation:bt-page-out .16s ease-out backwards}
@@ -42551,7 +42645,7 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
 .bt-mem-menu{position:absolute;top:52px;right:50px;min-width:220px;--bt-origin:top right}
 .bt-mem-menu button:disabled{opacity:.4;cursor:default;background:none}
 .bt-mem-move{min-width:200px;max-width:min(280px,calc(100vw - 24px));overflow-y:auto;overscroll-behavior:contain;--bt-origin:top right}
-.bt-mem-body{flex:1;overflow-y:auto;padding:22px 28px 24px;scrollbar-width:thin;display:flex;flex-direction:column;gap:12px}
+.bt-mem-body{flex:1;overflow-y:auto;overflow-anchor:none;padding:22px 28px 24px;scrollbar-width:thin;display:flex;flex-direction:column;gap:12px}
 .bt-mem-summary{transition:opacity .3s ease}
 .bt-mem-summary[data-stale]{opacity:.55}
 .bt-mem-summary h3{margin:20px 0 6px;font-size:17px;line-height:26px;font-weight:600}
@@ -42637,7 +42731,7 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
 
 .bt-thumb{position:absolute;left:0;top:0;z-index:0;pointer-events:none;transition:opacity .14s ease}
 .bt-thumb[data-hidden]{opacity:0}
-[data-morph]{overflow:hidden!important}
+[data-morph]{overflow:hidden!important;overflow-anchor:none}
 .bt-veil{animation:bt-veil-in .22s ease-out}
 .bt-with-icon{display:inline-flex;align-items:center;gap:4px}
 .bt-with-icon svg{width:14px;height:14px}
@@ -42774,7 +42868,7 @@ body[data-bt-effects=off] :is([class^="bt-"],[class*=" bt-"]):not(.bt-spin):not(
 .bt-rn-title{margin:0;font-size:15px;line-height:20px;font-weight:600;color:var(--bt-ink)}
 .bt-rn-sub{font-size:12px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
 .bt-rn-close{flex:none}
-.bt-rn-body{flex:1;min-height:0;overflow-y:auto;padding:2px 20px 18px;display:flex;flex-direction:column;gap:16px;scrollbar-width:thin;scrollbar-color:var(--bt-line-2) transparent}
+.bt-rn-body{flex:1;min-height:0;overflow-y:auto;overflow-anchor:none;padding:2px 20px 18px;display:flex;flex-direction:column;gap:16px;scrollbar-width:thin;scrollbar-color:var(--bt-line-2) transparent}
 .bt-rn-section{display:flex;flex-direction:column;gap:10px}
 .bt-rn-intro{margin:0;font-size:13px;line-height:20px;color:var(--bt-ink-2)}
 .bt-rn-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
@@ -42845,8 +42939,9 @@ body[data-bt-layout=flat] .bt-think{max-width:calc(var(--bt-flat-w) * 100%)}
 .bt-event-whole>span:first-child{margin-right:2px}
 /* One button cannot wrap like separate parts, so a long name is cut to fit the chat. */
 .bt-event-whole>.bt-event-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* Keep message tools outside paint containment. */
+/* Keep message tools outside paint containment; keep newest tail rows laid out at true height. */
 .bt-bubble,.bt-ububble{content-visibility:auto;contain-intrinsic-size:auto 160px}
+[data-bt-flow]>:nth-last-child(-n+12):not(.bt-earlier) :is(.bt-bubble,.bt-ububble){content-visibility:visible}
 .bt-time-sep{display:flex;justify-content:center;align-items:center;height:28px;margin:14px 0 8px;font-size:12px;line-height:16px;color:var(--bt-ink-2);white-space:nowrap}
 .bt-activity{display:flex;align-items:center;gap:10px;margin:8px 0 4px 2px;font-size:14px;color:var(--bt-ink-2)}
 .bt-group-replies{display:contents}
@@ -43977,6 +44072,8 @@ body[data-ds-dark-theme] .bt-q{--bt-q-edge:color-mix(in srgb,var(--bt-ink) 16%,t
 .bt-q-inline>.bt-q.bt-q-wide{max-width:var(--bt-chat-w,748px)}
 .bt-dialog-log .bt-q-inline{margin:8px 0 4px}
 .bt-q-hold{width:100%;display:flex}
+/* A pending card the settled reply already claimed hides in the same frame so the fold-in never shows two copies. */
+.bt-q-inline:has(>.bt-q-hold[data-claimed]),.bt-q-inline[data-claimed]{display:none}
 .bt-q-hold>.bt-q{margin:0;max-width:min(550px,86%)}
 .bt-q-hold>.bt-q.bt-q-wide{max-width:var(--bt-chat-w,748px)}
 .bt-q-settled{animation:none}
@@ -45231,7 +45328,7 @@ function DeepViewOptions({
     return out;
   }, [grouped3, groups, options]);
   const keyCount = keys && !busy ? flatOptions.length : 0;
-  const hints = useOptionKeys(
+  const liveHints = useOptionKeys(
     keyCount,
     (idx) => {
       const opt = flatOptions[idx];
@@ -45240,6 +45337,9 @@ function DeepViewOptions({
     },
     ownRef
   );
+  const prevHintsRef = (0, import_react8.useRef)(false);
+  if (!busy) prevHintsRef.current = liveHints;
+  const hints = busy ? prevHintsRef.current : liveHints;
   const ownLetter = flatOptions.length > 0 ? keyLetter(flatOptions.length) : void 0;
   const showPressed = multi || selectable;
   const ownMode = ownAnswer ? ownAnswer.row ?? (flatOptions.length > 0 ? "row" : "bare") : null;
@@ -45262,7 +45362,8 @@ function DeepViewOptions({
         "aria-label": option.ariaLabel,
         "aria-busy": option.busy || void 0,
         "aria-pressed": showPressed ? selected : void 0,
-        "aria-keyshortcuts": letter ? letter.toLowerCase() : void 0,
+        // The badge stays while busy, but the shortcut is unregistered meanwhile, so it must not be announced.
+        "aria-keyshortcuts": letter && liveHints ? letter.toLowerCase() : void 0,
         onClick: () => {
           if (!disabled) onPick?.(val, option);
         }
@@ -45307,7 +45408,7 @@ function DeepViewOptions({
     className: "bt-q-input",
     "aria-label": ownAnswer.label ?? t("Your own answer"),
     placeholder: ownAnswer.placeholder ?? t("Type your own answer"),
-    "aria-keyshortcuts": ownMode === "row" && hints && ownLetter ? ownLetter.toLowerCase() : void 0,
+    "aria-keyshortcuts": ownMode === "row" && liveHints && ownLetter ? ownLetter.toLowerCase() : void 0,
     onChange: (event) => {
       if (busy || ownAnswer.readOnly || ownAnswer.disabled) return;
       ownAnswer.onChange?.(event.target.value);
@@ -46717,7 +46818,7 @@ function useInlineMenu() {
   return { isOpen, root, button, menu, open: () => setOpen(true), close };
 }
 function Collapse({ open, children }) {
-  const [shown] = useLinger(open, SPRING_SHAPE.duration);
+  const [shown] = useLinger(open, SPRING_SLIDE.duration);
   const [expanded, setExpanded] = (0, import_react12.useState)(open);
   const box = (0, import_react12.useRef)(null);
   const last = (0, import_react12.useRef)(children);
@@ -48122,38 +48223,78 @@ var closedLabel = (closed) => t(closed === "replied" ? "Answered by message" : "
 var JUST_ANSWERED_TTL = 2e3;
 var justAnswered = /* @__PURE__ */ new Map();
 var answerKey = (kind, id) => `${kind}:${id}`;
-function noteJustAnswered(kind, id, height) {
+function pruneJustAnswered(now3) {
+  for (const [key, entry] of justAnswered) {
+    if (now3 - entry.at >= JUST_ANSWERED_TTL) {
+      if (entry.timer && typeof clearTimeout === "function") clearTimeout(entry.timer);
+      justAnswered.delete(key);
+    }
+  }
+}
+function noteJustAnswered(kind, id, height, onClaimed = null) {
   if (!id || typeof height !== "number" || height <= 0) return;
   const now3 = Date.now();
-  for (const [key, entry] of justAnswered) {
-    if (now3 - entry.at >= JUST_ANSWERED_TTL) justAnswered.delete(key);
+  pruneJustAnswered(now3);
+  const key = answerKey(kind, id);
+  const existing = justAnswered.get(key);
+  if (existing?.timer && typeof clearTimeout === "function") clearTimeout(existing.timer);
+  const entry = { height, at: now3, onClaimed: typeof onClaimed === "function" ? onClaimed : null, timer: null };
+  if (typeof setTimeout === "function") {
+    entry.timer = setTimeout(() => {
+      if (justAnswered.get(key) === entry && Date.now() - entry.at >= JUST_ANSWERED_TTL) {
+        justAnswered.delete(key);
+      }
+    }, JUST_ANSWERED_TTL);
+    entry.timer?.unref?.();
   }
-  justAnswered.set(answerKey(kind, id), { height, at: now3 });
+  justAnswered.set(key, entry);
 }
 function clearJustAnswered(kind, id) {
-  if (id) justAnswered.delete(answerKey(kind, id));
-}
-function takeJustAnswered(kind, id) {
-  if (!id) return void 0;
+  if (!id) return;
   const key = answerKey(kind, id);
   const entry = justAnswered.get(key);
+  if (entry?.timer) clearTimeout(entry.timer);
   justAnswered.delete(key);
-  if (!entry || Date.now() - entry.at >= JUST_ANSWERED_TTL) return void 0;
+}
+function sameCardContainer(pendingNode, settledNode) {
+  if (!pendingNode || !settledNode) return false;
+  const pendingFlow = pendingNode.closest?.("[data-bt-flow]") ?? null;
+  const settledFlow = settledNode.closest?.("[data-bt-flow]") ?? null;
+  if (pendingFlow || settledFlow) return pendingFlow !== null && pendingFlow === settledFlow;
+  const pendingScroll = findScrollParent(pendingNode);
+  const settledScroll = findScrollParent(settledNode);
+  return pendingScroll !== null && pendingScroll === settledScroll;
+}
+function takeJustAnswered(kind, id, settledNode = null) {
+  if (!id) return void 0;
+  const now3 = Date.now();
+  pruneJustAnswered(now3);
+  const key = answerKey(kind, id);
+  const entry = justAnswered.get(key);
+  if (!entry) return void 0;
+  if (entry.onClaimed && entry.onClaimed(settledNode) === false) return void 0;
+  if (entry.timer) clearTimeout(entry.timer);
+  justAnswered.delete(key);
   return entry.height;
 }
 function useAnswerMorph(cardRef, kind, id) {
   (0, import_react19.useLayoutEffect)(() => {
-    const from = takeJustAnswered(kind, id);
+    if (!id || !justAnswered.has(answerKey(kind, id))) return void 0;
     const node = cardRef.current;
+    const scroller = node ? findScrollParent(node) : null;
+    const savedTop = scroller ? scroller.scrollTop ?? 0 : null;
+    const from = takeJustAnswered(kind, id, node);
     if (from === void 0 || !node || reducedEffects() || typeof node.animate !== "function") return void 0;
     const to = node.offsetHeight;
+    const shrunkMax = to < from && scroller ? Math.max(0, (scroller.scrollHeight ?? 0) - (scroller.clientHeight ?? 0)) : null;
     if (Math.abs(from - to) < 1) return void 0;
     node.dataset.morph = "";
     const animation = node.animate([{ height: `${from}px` }, { height: `${to}px` }], {
-      duration: SPRING_SHAPE.duration,
-      easing: SPRING_SHAPE.easing,
+      duration: SPRING_SLIDE.duration,
+      easing: SPRING_SLIDE.easing,
       id: "bt-morph"
     });
+    if (to < from && savedTop !== null) restoreClampedScrollTop(scroller, savedTop, shrunkMax);
     const clear = () => {
       if (!node.getAnimations?.()?.some((other) => other.id === "bt-morph" && other !== animation)) delete node.dataset.morph;
     };
@@ -48181,6 +48322,7 @@ function useFoldCard(cardRef, bodyRef, hasDetail) {
   }, [open, leaving]);
   const toggle = () => {
     if (!hasDetail) return;
+    noteScrollTop(cardRef.current);
     if (open && bodyRef.current) foldTopRef.current = bodyRef.current.offsetTop;
     if (open && !reducedMotion() && typeof setTimeout === "function") setLeaving(true);
     else setLeaving(false);
@@ -48190,6 +48332,7 @@ function useFoldCard(cardRef, bodyRef, hasDetail) {
     if (open || !hasDetail) return;
     if (typeof window !== "undefined" && window.getSelection?.()?.toString()) return;
     if (event?.target?.closest?.("button, a, input, textarea, select, label")) return;
+    noteScrollTop(cardRef.current);
     setLeaving(false);
     setOpen(true);
   };
@@ -48216,8 +48359,8 @@ function SettledQuestion({ question, answer, closed }) {
   const hasDetail = detail !== "" || (answered ? options.some((option) => typeof option?.description === "string" && option.description.trim() !== "" || !selected.includes(option.label)) : options.length > 0);
   const cardRef = (0, import_react19.useRef)(null);
   const bodyRef = (0, import_react19.useRef)(null);
-  useAnswerMorph(cardRef, "question", question?.id);
   const fold = useFoldCard(cardRef, bodyRef, hasDetail);
+  useAnswerMorph(cardRef, "question", question?.id);
   const badge = answered ? null : (0, import_react19.createElement)("span", { className: "bt-q-badge" }, closedLabel(closed));
   return (0, import_react19.createElement)(
     DeepView,
@@ -48333,6 +48476,7 @@ function QuestionCard({ sessionId, matched, actions }) {
 }
 function PendingQuestion({ sessionId, question, actions, inline, enterToSend = true, bare: bare3 = false }) {
   const [answered, setAnswered] = (0, import_react19.useState)(null);
+  const claimedIdRef = (0, import_react19.useRef)(null);
   const boxRef = (0, import_react19.useRef)(null);
   const hold = useDockHold(sessionId, "question", question.id, actions, inline);
   const initialOwn = actions?.readQuestionDraft?.("ask_user", question.id) ?? "";
@@ -48344,6 +48488,10 @@ function PendingQuestion({ sessionId, question, actions, inline, enterToSend = t
       if (outcome) actions?.finishQuestionSettle?.("ask_user", question.id, true);
       if (settle) setAnswered(question.id);
     } catch (failure) {
+      if (claimedIdRef.current === question.id) {
+        if (outcome) actions?.finishQuestionSettle?.("ask_user", question.id, true);
+        return;
+      }
       if (outcome) actions?.finishQuestionSettle?.("ask_user", question.id, false);
       onFail?.();
       setAnswered(null);
@@ -48358,12 +48506,25 @@ function PendingQuestion({ sessionId, question, actions, inline, enterToSend = t
   const onAnswer = (answer) => {
     if (busy) return;
     const height = boxRef.current?.firstElementChild?.offsetHeight || boxRef.current?.offsetHeight;
-    if (inline) noteJustAnswered("question", question.id, height);
+    if (inline) {
+      noteJustAnswered("question", question.id, height, (settledNode) => {
+        const current2 = boxRef.current;
+        if (!current2) return true;
+        if (settledNode && !sameCardContainer(current2, settledNode)) return false;
+        claimedIdRef.current = question.id;
+        if (current2.dataset) current2.dataset.claimed = "";
+        setAnswered(question.id);
+        return true;
+      });
+    }
     void runAction({
       make: () => actions.answerQuestion(sessionId, question.id, { selected: answer.selected ?? [], custom: answer.custom ?? "" }),
       settle: true,
       outcome: "answered",
-      onFail: () => clearJustAnswered("question", question.id)
+      onFail: () => {
+        if (boxRef.current?.dataset) delete boxRef.current.dataset.claimed;
+        clearJustAnswered("question", question.id);
+      }
     });
   };
   const onDismiss = () => {
@@ -52296,8 +52457,8 @@ function SettledView({ id, title, view, answer = null, closed }) {
   const hasDetail = view !== null && typeof view === "object";
   const cardRef = (0, import_react30.useRef)(null);
   const bodyRef = (0, import_react30.useRef)(null);
-  useAnswerMorph(cardRef, "view", id);
   const fold = useFoldCard(cardRef, bodyRef, hasDetail);
+  useAnswerMorph(cardRef, "view", id);
   const badge = summary.badge ? (0, import_react30.createElement)("span", { className: "bt-q-badge", "data-accent": summary.badge.accent ? "" : void 0 }, summary.badge.text) : null;
   const hasSummary = summary.options.length > 0 || summary.kvRows.length > 0;
   return (0, import_react30.createElement)(DeepView, {
@@ -52337,6 +52498,7 @@ function SettledView({ id, title, view, answer = null, closed }) {
 }
 function PendingView({ sessionId, view, actions, inline, bare: bare3 = false }) {
   const [answered, setAnswered] = (0, import_react30.useState)(null);
+  const claimedIdRef = (0, import_react30.useRef)(null);
   const boxRef = (0, import_react30.useRef)(null);
   const hold = useDockHold(sessionId, "view", view.id, actions, inline);
   const { busy, run: runAction } = useCardAction(async ({ make, settle = false, onFail }) => {
@@ -52345,6 +52507,7 @@ function PendingView({ sessionId, view, actions, inline, bare: bare3 = false }) 
       await make();
       if (settle) setAnswered(view.id);
     } catch (failure) {
+      if (claimedIdRef.current === view.id) return;
       onFail?.();
       setAnswered(null);
       actions?.reportError?.(failure, "view");
@@ -52355,11 +52518,24 @@ function PendingView({ sessionId, view, actions, inline, bare: bare3 = false }) 
   const onSubmit = (action, values) => {
     if (busy) return;
     const height = boxRef.current?.firstElementChild?.offsetHeight || boxRef.current?.offsetHeight;
-    if (inline) noteJustAnswered("view", view.id, height);
+    if (inline) {
+      noteJustAnswered("view", view.id, height, (settledNode) => {
+        const current2 = boxRef.current;
+        if (!current2) return true;
+        if (settledNode && !sameCardContainer(current2, settledNode)) return false;
+        claimedIdRef.current = view.id;
+        if (current2.dataset) current2.dataset.claimed = "";
+        setAnswered(view.id);
+        return true;
+      });
+    }
     void runAction({
       make: () => actions.answerView(sessionId, view.id, action, values),
       settle: true,
-      onFail: () => clearJustAnswered("view", view.id)
+      onFail: () => {
+        if (boxRef.current?.dataset) delete boxRef.current.dataset.claimed;
+        clearJustAnswered("view", view.id);
+      }
     });
   };
   const onDismiss = () => {
@@ -54654,7 +54830,7 @@ var MODEL_CSS = `
 .bt-menu.bt-model-inline-menu{position:static;z-index:auto;min-width:0;margin-top:4px;background:var(--bt-card);-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:inset 0 0 0 1px var(--bt-line);animation:none}
 .bt-model-inline-menu .bt-model-scroll{max-height:min(280px,45vh)}
 .bt-model-confirm{padding-top:8px}
-.bt-collapse{display:grid;grid-template-rows:0fr;transition:${spring(SPRING_SHAPE, "grid-template-rows")}}
+.bt-collapse{display:grid;grid-template-rows:0fr;transition:${spring(SPRING_SLIDE, "grid-template-rows")}}
 .bt-collapse[data-open]{grid-template-rows:1fr}
 .bt-collapse:not([data-open]){pointer-events:none}
 .bt-collapse-in{min-height:0;overflow:hidden}
@@ -89490,9 +89666,10 @@ function SettingsDialog({ page, id, roster, actions: hostActions, useUpdate, lea
   const diagOpenToken = isDiagRoute ? jump + 1 : 0;
   (0, import_react94.useEffect)(() => {
     if (shown !== "plugins" || enginePlugins || !isDiagRoute) return void 0;
+    userScrolled.current = false;
     let stopped = false;
     const scrollToDiag = () => {
-      if (stopped) return;
+      if (stopped || userScrolled.current) return;
       const box3 = dialogRef.current?.querySelector?.(".bt-settings-scroll");
       const target = (diagSubTarget ? box3?.querySelector?.(`[data-diagnostic-item="${diagSubTarget}"]`) : null) ?? box3?.querySelector?.("[data-engine-diagnostics]");
       if (!box3 || !target) return;
@@ -89505,7 +89682,14 @@ function SettingsDialog({ page, id, roster, actions: hostActions, useUpdate, lea
     let stopObserve = 0;
     const box = dialogRef.current?.querySelector?.(".bt-settings-scroll");
     if (box && typeof ResizeObserver === "function") {
-      observer2 = new ResizeObserver(scrollToDiag);
+      observer2 = new ResizeObserver(() => {
+        if (stopped || userScrolled.current) {
+          observer2?.disconnect();
+          observer2 = null;
+          return;
+        }
+        scrollToDiag();
+      });
       if (box.firstElementChild) observer2.observe(box.firstElementChild);
       else observer2.observe(box);
       stopObserve = setTimeout(() => {
@@ -89816,11 +90000,9 @@ function SettingsDialog({ page, id, roster, actions: hostActions, useUpdate, lea
           onWheel: takeOver,
           onTouchMove: takeOver,
           onKeyDown: (event) => {
-            if (SCROLL_KEYS.has(event.key)) takeOver();
+            if (SCROLL_KEYS.has(event.key) || event.key === "Enter") takeOver();
           },
-          onPointerDown: (event) => {
-            if (event.target === event.currentTarget) takeOver();
-          }
+          onPointerDownCapture: takeOver
         },
         errorLine,
         parts.map(([key, partLabel2], index) => {
@@ -89855,11 +90037,9 @@ function SettingsDialog({ page, id, roster, actions: hostActions, useUpdate, lea
         onWheel: takeOver,
         onTouchMove: takeOver,
         onKeyDown: (event) => {
-          if (SCROLL_KEYS.has(event.key)) takeOver();
+          if (SCROLL_KEYS.has(event.key) || event.key === "Enter") takeOver();
         },
-        onPointerDown: (event) => {
-          if (event.target === event.currentTarget) takeOver();
-        }
+        onPointerDownCapture: takeOver
       },
       errorLine,
       (0, import_react94.createElement)(
