@@ -10,7 +10,7 @@ import { SPRING_POP, SPRING_SHAPE, SPRING_TRAIL, Segmented, reducedMotion, sprin
 import { Collapse } from './ui/popover.js'
 import { DeepView } from './ui/deep-view.js'
 import { useOptionKeys } from './ui/deep-view-blocks.js'
-import { useCloseLayer, useEscape } from './overlay-hooks.js'
+import { Dialog } from './ui/dialog.js'
 import { CheckIcon, ChevronRightIcon, CloseIcon } from './icons.js'
 import { Elapsed } from './cells.js'
 import { ApprovalCard, ComputerAppApprovalCard } from './member-status.js'
@@ -550,8 +550,6 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
   }, [tab, activeWho])
   const nameOf = id => roster.byId?.[id]?.name ?? roster.roomsById?.[id]?.name ?? ''
   useEffect(() => { if (who !== 'all' && !sources.includes(who)) setWho('all') }, [who, sourcesKey])
-  useEscape(() => actions.closeInbox?.())
-  useCloseLayer(() => actions.closeInbox?.())
 
   // Conversations with replies not read yet: a Bot's own chat, or a group chat. A Bot's
   // chat reads the window's completions (bot-completions.js leaves out exchanges the user
@@ -675,7 +673,7 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
 
   return h('div', { className: 'bt-pane bt-ib-pane', style: { left: paneLeft } },
     h(OptionKeyGuard),
-    h('div', { ref: paneRef, tabIndex: -1, className: 'bt-ib-page', role: 'dialog', 'aria-modal': modal || undefined, 'aria-label': t('Inbox'), onKeyDown: onKey, onFocusCapture },
+    h(Dialog, { variant: 'sheet', local: true, ariaModal: Boolean(modal), focusTrap: false, dialogRef: paneRef, label: t('Inbox'), onClose: () => actions.closeInbox?.(), className: 'bt-ib-page', dataAttrs: { onKeyDown: onKey, onFocusCapture } },
       h('div', { className: 'bt-ib-sr', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' }, announcement),
       h('header', { className: 'bt-ib-top', 'data-window-drag': true },
         h('div', { className: 'bt-ib-top-in' },

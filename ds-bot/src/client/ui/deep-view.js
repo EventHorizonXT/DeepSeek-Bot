@@ -448,7 +448,7 @@ export function DeepViewCode({
           className: 'dsb-tool-fold',
           'aria-expanded': expanded,
           onClick: () => setExpanded(value => !value),
-        }, expanded ? t('Show less') : t('Show all ({count} lines)', { count: clipped.lines }))
+        }, expanded ? t('Show less') : t('Show all {count} lines', { count: clipped.lines }))
       : null)
 }
 

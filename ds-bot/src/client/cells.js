@@ -1987,6 +1987,7 @@ function groupFailureHint(code) {
     case 'SERVER':
     case 'STREAM_CLOSED':
     case 'EMPTY_RESPONSE':
+    case 'INVALID_TOOL_ARGUMENTS':
     case 'MALFORMED_RESPONSE':
     case 'INTERRUPTED':
     case 'LOCAL_AGENT_EXIT':

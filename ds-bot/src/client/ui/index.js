@@ -14,6 +14,7 @@ import { DEEP_VIEW_BLOCKS_CSS } from './deep-view-blocks.js'
 import { CONTROLS_CSS } from './controls.js'
 import { DIALOG_CSS } from './dialog.js'
 import { ISLAND_CSS } from './island.js'
+import { LAYER_CSS } from './layers.js'
 import { SLIDER_CSS } from './slider.js'
 
 export { DynamicIsland, IslandNotice, IslandPager, IslandPanel, IslandPod, useIslandExit, ISLAND_CSS } from './island.js'
@@ -34,7 +35,8 @@ export {
   DEEP_VIEW_BLOCKS_CSS,
 } from './deep-view-blocks.js'
 export { Slider, SLIDER_CSS } from './slider.js'
-export { Dialog, DIALOG_CSS } from './dialog.js'
+export { Dialog, DIALOG_CSS, DIALOG_VARIANTS } from './dialog.js'
+export { LAYER, LAYER_CSS } from './layers.js'
 export { Collapse, MENU_EXIT_MS, PopoverMenu, useAnchoredMenu, useInlineMenu } from './popover.js'
 export { Choice, EmptyState, InlineText, SearchInput, Segmented, SelectMenu, SettingCard, SettingRow, SettingSection, StatusAlert, Switch, SwitchRow, CONTROLS_CSS } from './controls.js'
 export {
@@ -65,4 +67,4 @@ export {
   viewBottom,
 } from '../motion.js'
 
-export const UI_CSS = ISLAND_CSS + DEEP_VIEW_CSS + DEEP_VIEW_BLOCKS_CSS + SLIDER_CSS + DIALOG_CSS + CONTROLS_CSS
+export const UI_CSS = LAYER_CSS + ISLAND_CSS + DEEP_VIEW_CSS + DEEP_VIEW_BLOCKS_CSS + SLIDER_CSS + DIALOG_CSS + CONTROLS_CSS
