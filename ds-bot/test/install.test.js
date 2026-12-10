@@ -218,6 +218,7 @@ test('apply registers listeners and effects in a fixed order', (t) => {
     'effect ds-bot: inbox',
     'on llm/stream',
     'on llm-pi-ai/request-headers',
+    'effect ds-bot: xai-plan',
     'on llm/stream',
     'effect ds-bot: provider concurrency gate',
     'effect ds-bot: usage ledger',
@@ -270,6 +271,7 @@ test('apply registers listeners and effects in a fixed order', (t) => {
     'route GET,HEAD /api/bot/workspace-media',
     'route POST /api/bot',
     'effect ds-bot: load state',
+    'effect ds-bot: events',
     'effect ds-bot: local agents',
   ])
 })
