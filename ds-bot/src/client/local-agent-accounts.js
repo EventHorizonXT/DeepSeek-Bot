@@ -3,7 +3,6 @@
 // CLI's own login flow and hands back a cleaned challenge (link, code, expiry);
 // no token or raw callback ever reaches this page.
 import { createElement as h, useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { AgentLogo, shortVersion } from './agent-cards.js'
 import { TrashIcon } from './icons.js'
 import { call } from './api.js'
@@ -405,58 +404,22 @@ export function uniquePaths(list) {
   return out
 }
 
-// Lightweight hover tooltip portaled to document.body so .bt-set-card's
-// overflow:clip never cuts off path details on the first or last row.
-export function usePathTip(paths) {
-  const [place, setPlace] = useState(null)
-  const anchor = useRef(null)
-  const hasPaths = paths.length > 0
-  const hide = () => setPlace(null)
-  const show = () => {
-    if (!hasPaths) return
-    const rect = anchor.current?.getBoundingClientRect?.()
-    if (!rect || (rect.width === 0 && rect.height === 0)) {
-      setPlace({ left: 16, top: 16 })
-      return
-    }
-    const vw = typeof window === 'undefined' ? 1280 : window.innerWidth
-    const vh = typeof window === 'undefined' ? 800 : window.innerHeight
-    const left = Math.max(12, Math.min(rect.left, vw - 472))
-    const below = vh - rect.bottom
-    setPlace(below >= 84 || below >= rect.top
-      ? { left, top: rect.bottom + 6 }
-      : { left, bottom: vh - rect.top + 6 })
-  }
-  useEffect(() => {
-    if (place === null || typeof window === 'undefined') return undefined
-    window.addEventListener('scroll', hide, true)
-    return () => window.removeEventListener('scroll', hide, true)
-  }, [place !== null])
-  const tipNode = place !== null && hasPaths
-    ? h('div', {
-      className: 'bt-la-tip',
-      role: 'tooltip',
-      style: place,
-    }, paths.map((item, idx) => h('div', { key: idx, className: 'bt-la-tip-line' }, item)))
-    : null
-  const portal = tipNode === null
-    ? null
-    : (typeof document !== 'undefined' && document.body ? createPortal(tipNode, document.body) : tipNode)
-  const bind = hasPaths ? { ref: anchor, onMouseEnter: show, onMouseLeave: hide } : {}
-  return { bind, portal }
-}
-
 // One account's row: who it is, whether it is signed in, and what can be done with it.
 // A CLI with no guided sign-in keeps the copy-command button.
-export function AccountRow({ account, readOnly = false, quotaAction = null, addAction = null, armedRemove = false, armedLogout = false, onEdit, onRemove, onLogout, onBlurRemove, onChanged }) {
+export function AccountRow({ account, readOnly = false, quotaAction = null, addAction = null, armedRemove = false, armedLogout = false, onEdit, onRemove, onLogout, onBlurRemove, onChanged, onLoginOpenChange }) {
   const [open, setOpen] = useState(false)
   // Focus goes back to the Sign in button when the panel closes.
   const signButton = useRef(null)
   const wasOpen = useRef(false)
+  const onLoginOpenRef = useRef(onLoginOpenChange)
+  onLoginOpenRef.current = onLoginOpenChange
+  const effectiveOpen = open && !readOnly
   useEffect(() => {
-    if (wasOpen.current && !open) signButton.current?.focus()
-    wasOpen.current = open
-  }, [open])
+    if (wasOpen.current && !effectiveOpen && !readOnly) signButton.current?.focus()
+    if (wasOpen.current !== effectiveOpen) onLoginOpenRef.current?.(effectiveOpen)
+    wasOpen.current = effectiveOpen
+  }, [effectiveOpen, readOnly])
+  useEffect(() => () => { if (wasOpen.current) onLoginOpenRef.current?.(false) }, [])
   const { copy, message } = useCopySignIn(account.signIn)
   const version = shortVersion(account.version)
   const named = account.profile !== undefined
@@ -471,20 +434,17 @@ export function AccountRow({ account, readOnly = false, quotaAction = null, addA
   const uses = usesOf(account.refs)
   const cliTag = named && account.name && account.title !== account.name ? account.name : null
   const person = [cliTag, account.label, account.plan].filter(Boolean).join(' · ')
-  const paths = uniquePaths([account.path, account.configDir])
-  const { bind: tipBind, portal: pathTip } = usePathTip(paths)
   const busy = readOnly || open
   const row = h('div', { key: 'row', className: 'bt-set-row bt-la-row' },
     h(AgentLogo, { route: account.route, name: account.name, size: 32, className: 'bt-cli-logo bt-la-logo' }),
-    h('div', { className: 'bt-set-copy bt-la-copy', ...tipBind },
+    h('div', { className: 'bt-set-copy bt-la-copy' },
       h('span', { className: 'bt-la-head' },
         h('span', { className: 'bt-la-name' }, account.title),
-        version ? h('span', { className: 'bt-la-ver' }, version) : null),
+        version ? h('span', { className: 'bt-la-ver', title: version }, version) : null),
       person !== '' ? h('span', { className: 'bt-la-sub' }, person) : null,
       armedRemove && uses !== '' ? h('span', { className: 'bt-note bt-la-note bt-danger', role: 'alert' }, t('Still used by {uses}. They will need another account.', { uses })) : null,
       armedLogout && account.profile === undefined ? h('span', { className: 'bt-note bt-la-note bt-danger', role: 'alert' }, t('This also signs {agent} out in your terminal.', { agent: account.name })) : null,
       message),
-    pathTip,
     status !== null || guided || canCopy || named || quotaAction !== null || addAction !== null ? h('div', { className: 'bt-set-control bt-la-actions' },
       status !== null ? h('span', { className: 'bt-la-state', 'data-state': String(present ? account.signedIn : false) },
         h('i', { className: 'bt-cli-dot', 'aria-hidden': true }), status) : null,

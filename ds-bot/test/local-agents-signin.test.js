@@ -70,7 +70,7 @@ const module = { exports: {} }
 const nav = { clipboard: { writeText: async () => {} } }
 runInNewContext(outputFiles[0].text, {
   module, exports: module.exports,
-  btoa,
+  btoa, setTimeout, clearTimeout,
   document: dom.window.document,
   navigator: nav,
   window: { matchMedia: () => ({ matches: false }), dshDesktop: {}, open: () => null },
@@ -200,7 +200,7 @@ test('a browser without a clipboard shows the error instead of doing nothing', a
   assert.match(text(line), /cursor-agent login/)
 })
 
-test('an agent that is already signed in shows Signed in without a Sign in button', () => {
+test('an agent that is already signed in shows Signed in without a Sign in button', async () => {
   props = {
     agent: { route: 'local-devin-cli', name: 'Devin CLI', path: '/bench/bin/devin', version: 'devin 3000.12.28 (91c3aec41579)', signIn: 'devin auth login', signedIn: true },
     Row,
@@ -215,14 +215,15 @@ test('an agent that is already signed in shows Signed in without a Sign in butto
   const ver = collect(n => String(n.props?.className ?? '').includes('bt-la-ver'))[0]
   assert.equal(text(ver), '3000.12.28')
   assert.equal(collect(n => String(n.props?.className ?? '').includes('bt-la-path')).length, 0, 'path stays hidden until hover')
-  const copy = collect(n => String(n.props?.className ?? '').includes('bt-la-copy'))[0]
-  assert.ok(copy?.props?.onMouseEnter, 'hover handler reveals path tooltip')
-  copy.props.onMouseEnter()
-  const tip = collect(n => n.props?.role === 'tooltip')[0]
-  assert.ok(tip, 'tooltip renders on hover')
+  const hoverRow = collect(n => String(n.props?.className ?? '').includes('bt-la-item'))[0]
+  assert.ok(hoverRow?.props?.onMouseEnter, 'hover handler reveals unified detail popover')
+  hoverRow.props.onMouseEnter({ target: { closest: () => null } })
+  await new Promise(resolve => setTimeout(resolve, 180))
+  const tip = collect(n => String(n.props?.className ?? '').includes('bt-la-q-pop'))[0]
+  assert.ok(tip, 'unified detail popover renders on hover')
   assert.equal(text(tip), '/bench/bin/devin')
-  copy.props.onMouseLeave()
-  assert.equal(collect(n => n.props?.role === 'tooltip').length, 0, 'tooltip hides on leave')
+  collect(n => String(n.props?.className ?? '').includes('bt-la-item'))[0].props.onMouseLeave()
+  assert.equal(collect(n => String(n.props?.className ?? '').includes('bt-la-q-pop')).length, 0, 'path-only detail popover hides immediately on leave')
 })
 
 test('OpenCode reports a sign-in check and shows its Sign in button (#2918)', () => {

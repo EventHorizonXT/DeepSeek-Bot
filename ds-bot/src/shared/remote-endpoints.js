@@ -38,7 +38,7 @@ export const TEAM_ENDPOINTS = new Set([
   'memory-tidy-undo', 'memory-view', 'models', 'new-part',
   'notices', 'presets', 'private-release', 'provider-add',
   'provider-detail', 'provider-key', 'provider-models', 'provider-remove', 'provider-save',
-  'providers', 'push-register', 'push-unregister', 'remove-agent',
+  'providers', 'push-register', 'push-unregister', 'pin-order', 'remove-agent',
   'repo-stars', 'recover-session', 'resume', 'resume-room-pause', 'resume-work',
   'room-chat', 'room-progress', 'room-todo', 'run-stats',
   'schedule-create', 'schedule-delete', 'schedule-pause', 'schedules',
@@ -52,6 +52,7 @@ export const TEAM_ENDPOINTS = new Set([
   'stop-room-work', 'stop-subagent', 'task-cancel', 'task-note', 'team-workspace',
   'thinking', 'update-bot', 'update-check', 'update-install',
   'update-room', 'usage', 'usage-summary', 'view-reply',
+  'xai-plan', 'xai-plan-cancel', 'xai-plan-models', 'xai-plan-sign-out',
 ])
 
 // Exact endpoints that belong to the computer even though their names carry no prefix.
@@ -60,6 +61,9 @@ export const COMPUTER_ONLY_ENDPOINTS = new Set([
   'folder-pick',
   // Opens the computer's external browser for the ChatGPT sign-in flow.
   'chatgpt-sign-in',
+  // Starts xAI subscription OAuth sign-in or completes a pasted loopback callback code on this computer.
+  'xai-plan-sign-in',
+  'xai-plan-code',
   // The desktop window's side of the Bot browser bridge: a remote client must not
   // impersonate the computer that serves browser reads.
   'browser-wait',
@@ -92,6 +96,9 @@ export const COMPUTER_ONLY_ENDPOINTS = new Set([
   // Quota probing runs the CLI on this computer against its local credentials.
   'local-agent-quota',
   'local-agent-quotas',
+  // Proactive IM push opt-in configuration stays on the computer.
+  'im-proactive-list',
+  'im-proactive-set',
 ])
 
 // The only computer-prefixed endpoints a paired phone may use. Every other computer-*
@@ -118,6 +125,7 @@ export const COMPUTER_ONLY_PREFIXES = Object.freeze([
   'speech-',
   'telemetry-',
   'computer-',
+  'events-',
 ])
 
 export function isTeamEndpoint(endpoint) {
@@ -151,6 +159,8 @@ export function computerOnlyError(endpoint) {
   if (endpoint === 'local-agent-accounts' || endpoint.startsWith('local-agent-login-') || endpoint === 'local-agent-logout') return { code: 'bot/refused', message: 'Local agent accounts and sign-in are managed on the computer', details: {} }
   if (endpoint.startsWith('computer-')) return { code: 'bot/refused', message: 'Computer use is controlled on the computer', details: {} }
   if (endpoint === 'connector-import-scan' || endpoint === 'connector-import') return { code: 'bot/refused', message: 'Connector imports read apps on this computer', details: {} }
+  if (endpoint.startsWith('events-')) return { code: 'bot/refused', message: 'Event probes and subscriptions are managed on the computer', details: {} }
+  if (endpoint === 'im-proactive-list' || endpoint === 'im-proactive-set') return { code: 'bot/refused', message: 'Proactive IM push settings are managed on the computer', details: {} }
   return { code: 'bot/refused', message: 'This action is available in the window on the computer', details: {} }
 }
 
