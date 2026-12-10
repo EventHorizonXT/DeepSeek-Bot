@@ -14876,12 +14876,15 @@ test('PR #3128 R46 P1-2: goal park durability tracks unconfirmed state.json save
     assert.equal(liveRoom.goal.idle, undefined)
 
     const realWriteFile = fsPromises.writeFile
-    const isStateTmpWrite = (p) => typeof p === 'string' && p.startsWith(join(host.baseDir, 'bot-home') + sep) && p.includes('state.json')
+    const isStateTmpWrite = (p, data) => typeof p === 'string'
+      && p.startsWith(join(host.baseDir, 'bot-home') + sep)
+      && p.includes('state.json')
+      && /"idle"\s*:\s*true/.test(String(data ?? ''))
 
     if (mode === 'state-eio-retry' || mode === 'direct-member-eio-retry') {
       let eioCount = 0
       fsPromises.writeFile = async function (path, data, ...rest) {
-        if (eioCount === 0 && isStateTmpWrite(path)) {
+        if (eioCount === 0 && isStateTmpWrite(path, data)) {
           eioCount += 1
           throw Object.assign(new Error(`R46 P1-2 ${mode} single-shot state.json tmp EIO`), { code: 'EIO' })
         }
@@ -14913,7 +14916,7 @@ test('PR #3128 R46 P1-2: goal park durability tracks unconfirmed state.json save
       const releaseWrite = Promise.withResolvers()
       let writes = 0
       fsPromises.writeFile = async function (path, data, ...rest) {
-        if (isStateTmpWrite(path)) {
+        if (isStateTmpWrite(path, data)) {
           writes += 1
           if (writes === 1) {
             atWrite.resolve()
@@ -14966,7 +14969,7 @@ test('PR #3128 R46 P1-2: goal park durability tracks unconfirmed state.json save
       }
       let eioCount = 0
       fsPromises.writeFile = async function (path, data, ...rest) {
-        if (eioCount === 0 && isStateTmpWrite(path)) {
+        if (eioCount === 0 && isStateTmpWrite(path, data)) {
           eioCount += 1
           throw Object.assign(new Error('R46 P1-2 late-stop single-shot state.json tmp EIO'), { code: 'EIO' })
         }
