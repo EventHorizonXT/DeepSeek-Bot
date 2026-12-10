@@ -175,7 +175,7 @@ test('manager device login parses stderr/ANSI/chunked output, completes, verifie
   assert.equal(first.state === 'starting' || first.state === 'waiting', true)
   const challenge = await until(async () => {
     const status = flatChallenge(await manager.loginStatus(BASE.codex))
-    return status.state === 'waiting' && typeof status.url === 'string' ? status : null
+    return status.state === 'waiting' && typeof status.url === 'string' && typeof status.userCode === 'string' ? status : null
   }, 5000, 'device challenge')
   assert.equal(challenge.flow, 'device')
   assert.equal(new URL(challenge.url).protocol, 'https:')
