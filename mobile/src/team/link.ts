@@ -472,14 +472,20 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
           setAuthError(authFailed && typeof code === 'string' ? code : null)
         }
         if (rejected(failure)) {
+          // Terminal pairing errors are final: unpairing must stop every form of automatic
+          // reconnect, including one armed while this dial was still in flight (cloud account
+          // state change) or already waiting on a timer. Otherwise the finally block below
+          // would honor `reconnectAfterConnect` and dial again at once.
           pendingReconnect = false
+          reconnectAfterConnect = false
+          clearTimeout(timer)
           setTeam(null)
         } else if (!closedAlready && (appStatus !== 'background' || hooksRef.current?.keepAliveInBackground?.() === true)) {
           connecting = false
           pendingReconnect = false
           // A bounded attempt that gave up early is retried at once, now with the full budget,
           // so a dial that stalled on waking costs the wait of the bound and not of the whole timeout.
-          if (reconnectAfterConnect || (budget !== undefined && !authFailed && !rejected(failure))) {
+          if (reconnectAfterConnect || (budget !== undefined && !authFailed)) {
             reconnectAfterConnect = false
             failStreak = 0
             // Never re-enter connect() from inside this dial: the outer finally would reset

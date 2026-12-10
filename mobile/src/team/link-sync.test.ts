@@ -839,6 +839,41 @@ test('useTeamLink does not retry NOT_PAIRED even if foreground woke while the re
   assert.equal(opens, 1, 'revoked phone must NOT retry after NOT_PAIRED')
 })
 
+test('useTeamLink does not redial after NOT_PAIRED even when cloud auth changed mid-dial', async (t) => {
+  let opens = 0
+  let rejectFirst!: (err: Error) => void
+  let authListener: (() => void) | undefined
+  const h = mountUseTeamLink({
+    async onOpen(attempt) {
+      opens = attempt
+      if (attempt === 1) {
+        await new Promise<void>((_resolve, reject) => { rejectFirst = reject })
+      }
+    },
+    async onStateCall() {
+      return { revision: 1, liveKey: 'ok', bots: [], questions: {} }
+    },
+    linkHooks: {
+      subscribeCloudAuth: (fn: () => void) => {
+        authListener = fn
+        return () => { authListener = undefined }
+      },
+    },
+  })
+  t.after(h.cleanup)
+  h.render()
+  await new Promise(resolve => setTimeout(resolve, 15))
+  assert.equal(opens, 1)
+
+  // The cloud account state flips while attempt #1 is still dialing. That arms
+  // reconnectAfterConnect so the dial's outcome is followed by a fresh dial — unless the
+  // outcome is a terminal pairing error, which must stop every form of automatic reconnect.
+  authListener?.()
+  rejectFirst(Object.assign(new Error('not paired'), { code: 'NOT_PAIRED' }))
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal(opens, 1, 'an unpaired phone must not redial even when cloud auth changed mid-dial')
+})
+
 test('useTeamLink leaves the opening dial unbounded, bounds the dial after waking, and retries a stalled bounded dial at once', async (t) => {
   const scheduled: { id: number; ms: number; run: () => void }[] = []
   const origSetTimeout = globalThis.setTimeout
