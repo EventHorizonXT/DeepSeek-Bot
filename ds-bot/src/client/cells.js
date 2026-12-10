@@ -1009,7 +1009,7 @@ function earlierCursorKey(cursor) {
 // The earlier parts of a Bot's own chat, above its current part as one conversation.
 // Pages load from the host as the user scrolls up; a thin line marks where each
 // part begins, the last one where the current part begins.
-export function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }) {
+export function EarlierParts({ sessionId, roster, actions, openFile, useUi, scrollRoot = null, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }) {
   const closedEarlier = earlierClosedKey(roster.byId[sessionId]?.parts, sessionId, roster.closedCards)
   const ownerId = roster.byId[sessionId]?.id ?? roster.roomsById[sessionId]?.id ?? null
   const partIndexFor = (cursor) => {
@@ -1029,9 +1029,11 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
   const generation = useRef(0)
   const restore = useRef(null)
   const autoScan = useRef({ empty: 0, tried: new Set() })
-  const prevOwnerRef = useRef(ownerId)
+  const prevOwnerRef = useRef(null)
   const prevSessionRef = useRef(sessionId)
   const prevClosedRef = useRef(closedEarlier)
+  const hasPagesRef = useRef(false)
+  hasPagesRef.current = view.pages.length > 0
   const consumedPrimeKeyRef = useRef(initialPrimed.current ? `${sessionId}:${closedEarlier}` : '')
   // Synchronously adopt preloaded earlier pages when the same-Bot session rolls over
   // while EarlierParts stays mounted, preventing even a single frame of stale/missing history.
@@ -1100,7 +1102,7 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
       setView(viewFromPrimed(sessionId, primed, partIndexFor))
       return () => { generation.current += 1 }
     }
-    if (sameOwner) {
+    if (sameOwner && hasPagesRef.current) {
       // Keep the previous segment's rendered history on screen until the new segment's
       // earlier page arrives, so same-Bot part rollovers never flash blank or show a loader.
       load(undefined, { replace: true, silent: true })
@@ -1126,10 +1128,10 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
         autoScan.current.tried.add(key)
         load(view.cursor, { auto: true })
       }
-    }, { root: scrollParent(node), rootMargin: '600px 0px 0px 0px' })
+    }, { root: scrollParent(node) ?? scrollRoot, rootMargin: '600px 0px 0px 0px' })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [view.cursor, view.loading, view.failed])
+  }, [view.cursor, view.loading, view.failed, scrollRoot])
   const removeBtw = useCallback(cardId => setView(current => ({
     ...current,
     pages: current.pages.map(page => ({ ...page, btw: page.btw.filter(card => card?.id !== cardId) })),
