@@ -605,6 +605,7 @@ var init_zh = __esm({
       "More providers": "更多服务商",
       "Sponsored": "赞助",
       "Get API key": "获取 API Key",
+      "Learn more": "了解更多",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "团队版",
@@ -4048,8 +4049,8 @@ var init_zh_tw = __esm({
       ["配置文件", "設定檔"],
       ["折叠", "摺疊"]
     ];
-    HANS = "与专业东丢两个丰临为么义书于云产仅从仓们优会传体侧俩储儿关内册写冲决况减凑几凭击则刚创删别划办务动势区协单占历压参双发变叠号叹后吗听启员响唤团围国图圆场坏块垫声处备复够头夹学宝实审宽对导将尝尽层属师带帮干并广库应开异弃张弹强归当录征径忆态总恶悬愿户执扩扫护报拦择挂挤损换据数断无旧时显暂术机杀权杠条来极构标栏树样档检横欢残气汇没泄泼洁浅测浏渐溃滚满潜灯点热状独猫环现电画盖盘着码础确离种称稳笔筛签简类粤紧红约级纯纸线组细织终经绑结绕绘给络绝统继绪续维绿缀缓编缩网联脑脚节范荐获营蓝补装见观规视览触计订认让议记许论设访证评识诉诊词译试话询该详语误说请读谁调谢负责败账贴费资赖赞赠趋跃踪车轨转轮软载较辅辑输边达迁过运还这进远连迟迹适选递邮释鉴钉钟钥钮钴铁铺链销锁错键镜长闭问闲间闻阅阈队阶际陆险随隐隶静韩页顶项顺须预频题颜额风飞饰馈马验骤鱼鲸麦黄齐志里余";
-    HANT = "與專業東丟兩個豐臨為麼義書於雲產僅從倉們優會傳體側倆儲兒關內冊寫衝決況減湊幾憑擊則剛創刪別劃辦務動勢區協單佔歷壓參雙發變疊號嘆後嗎聽啟員響喚團圍國圖圓場壞塊墊聲處備複夠頭夾學寶實審寬對導將嘗盡層屬師帶幫幹並廣庫應開異棄張彈強歸當錄徵徑憶態總惡懸願戶執擴掃護報攔擇掛擠損換據數斷無舊時顯暫術機殺權槓條來極構標欄樹樣檔檢橫歡殘氣匯沒洩潑潔淺測瀏漸潰滾滿潛燈點熱狀獨貓環現電畫蓋盤著碼礎確離種稱穩筆篩簽簡類粵緊紅約級純紙線組細織終經綁結繞繪給絡絕統繼緒續維綠綴緩編縮網聯腦腳節範薦獲營藍補裝見觀規視覽觸計訂認讓議記許論設訪證評識訴診詞譯試話詢該詳語誤說請讀誰調謝負責敗賬貼費資賴讚贈趨躍蹤車軌轉輪軟載較輔輯輸邊達遷過運還這進遠連遲跡適選遞郵釋鑑釘鐘鑰鈕鈷鐵鋪鏈銷鎖錯鍵鏡長閉問閒間聞閱閾隊階際陸險隨隱隸靜韓頁頂項順須預頻題顏額風飛飾饋馬驗驟魚鯨麥黃齊誌裡餘";
+    HANS = "与专业东丢两个丰临为么义书于云产仅从仓们优会传体侧俩储儿关内册写冲决况减凑几凭击则刚创删别划办务动势区协单占历压参双发变叠号叹后吗听启员响唤团围国图圆场坏块垫声处备复够头夹学宝实审宽对导将尝尽层属师带帮干并广库应开异弃张弹强归当录征径忆态总恶悬愿户执扩扫护报拦择挂挤损换据数断无旧时显暂术机杀权杠条来极构标栏树样档检横欢残气汇没泄泼洁浅测浏渐溃滚满潜灯点热状独猫环现电画盖盘着码础确离种称稳笔筛签简类粤紧红约级纯纸线组细织终经绑结绕绘给络绝统继绪续维绿缀缓编缩网联脑脚节范荐获营蓝补装见观规视览触计订认让议记许论设访证评识诉诊词译试话询该详语误说请读谁调谢负责败账贴费资赖赞赠趋跃踪车轨转轮软载较辅辑输边达迁过运还这进远连迟迹适选递邮释鉴钉钟钥钮钴铁铺链销锁错键镜长闭问闲间闻阅阈队阶际陆险随隐隶静韩页顶项顺须预频题颜额风飞饰馈马验骤鱼鲸麦黄齐志里余门畅";
+    HANT = "與專業東丟兩個豐臨為麼義書於雲產僅從倉們優會傳體側倆儲兒關內冊寫衝決況減湊幾憑擊則剛創刪別劃辦務動勢區協單佔歷壓參雙發變疊號嘆後嗎聽啟員響喚團圍國圖圓場壞塊墊聲處備複夠頭夾學寶實審寬對導將嘗盡層屬師帶幫幹並廣庫應開異棄張彈強歸當錄徵徑憶態總惡懸願戶執擴掃護報攔擇掛擠損換據數斷無舊時顯暫術機殺權槓條來極構標欄樹樣檔檢橫歡殘氣匯沒洩潑潔淺測瀏漸潰滾滿潛燈點熱狀獨貓環現電畫蓋盤著碼礎確離種稱穩筆篩簽簡類粵緊紅約級純紙線組細織終經綁結繞繪給絡絕統繼緒續維綠綴緩編縮網聯腦腳節範薦獲營藍補裝見觀規視覽觸計訂認讓議記許論設訪證評識訴診詞譯試話詢該詳語誤說請讀誰調謝負責敗賬貼費資賴讚贈趨躍蹤車軌轉輪軟載較輔輯輸邊達遷過運還這進遠連遲跡適選遞郵釋鑑釘鐘鑰鈕鈷鐵鋪鏈銷鎖錯鍵鏡長閉問閒間聞閱閾隊階際陸險隨隱隸靜韓頁頂項順須預頻題顏額風飛飾饋馬驗驟魚鯨麥黃齊誌裡餘門暢";
     CHAR_MAP = /* @__PURE__ */ new Map();
     for (let i = 0; i < HANS.length; i++) CHAR_MAP.set(HANS[i], HANT[i]);
     DICT_OVERRIDES = {
@@ -4795,6 +4796,7 @@ var init_ja = __esm({
       "More providers": "その他のプロバイダー",
       "Sponsored": "スポンサー",
       "Get API key": "API キーを取得",
+      "Learn more": "詳しく見る",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "チームプラン",
@@ -9291,6 +9293,7 @@ var init_ko = __esm({
       "More providers": "더 많은 제공자",
       "Sponsored": "스폰서",
       "Get API key": "API 키 발급",
+      "Learn more": "자세히 보기",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "팀 플랜",
@@ -13827,6 +13830,7 @@ var init_es = __esm({
       "More providers": "Más proveedores",
       "Sponsored": "Patrocinado",
       "Get API key": "Obtener clave API",
+      "Learn more": "Más información",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "Plan de equipo",
@@ -18358,6 +18362,7 @@ var init_fr = __esm({
       "More providers": "Plus de fournisseurs",
       "Sponsored": "Sponsorisé",
       "Get API key": "Obtenir une clé API",
+      "Learn more": "En savoir plus",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "Forfait Équipe",
@@ -22854,6 +22859,7 @@ var init_de = __esm({
       "More providers": "Weitere Anbieter",
       "Sponsored": "Gesponsert",
       "Get API key": "API-Schlüssel abrufen",
+      "Learn more": "Mehr erfahren",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "Team-Tarif",
@@ -28492,14 +28498,14 @@ var svgUrl = (inner, size) => `url("data:image/svg+xml,${encodeURIComponent(`<sv
 var maskCache = /* @__PURE__ */ new Map();
 function maskOf(shape) {
   const resolved = shapeId(shape);
-  let mask = lruGet(maskCache, resolved);
-  if (mask === void 0) {
+  let mask2 = lruGet(maskCache, resolved);
+  if (mask2 === void 0) {
     const def = SHAPES[resolved];
     const body = `<g mask="url(#e)">${bodyOf(def, "#000", true)}</g>`;
-    mask = svgUrl(`<mask id="e" ${maskBox(def.size)}>${holes(def, def.eyes.map(eyeMarkup).join("").replaceAll('class="bt-eye"', 'fill="#000"'))}</mask>${def.wrap ? `<g transform="${def.wrap}">${body}</g>` : body}`, def.size);
-    lruSet(maskCache, resolved, mask, MAX_MASK_CACHE);
+    mask2 = svgUrl(`<mask id="e" ${maskBox(def.size)}>${holes(def, def.eyes.map(eyeMarkup).join("").replaceAll('class="bt-eye"', 'fill="#000"'))}</mask>${def.wrap ? `<g transform="${def.wrap}">${body}</g>` : body}`, def.size);
+    lruSet(maskCache, resolved, mask2, MAX_MASK_CACHE);
   }
-  return mask;
+  return mask2;
 }
 var shapeRev = 0;
 var shapeRevision = () => shapeRev;
@@ -30877,7 +30883,7 @@ var CLIPS = {
     });
   },
   hop(rng) {
-    return clip(0.84, hopTracks(jitter(rng, 11)), { face: [[0.12, "wide"], [0.7, null]] });
+    return clip(0.84, hopTracks(jitter(rng, 8.5)), { face: [[0.12, "wide"], [0.7, null]] });
   },
   sway(rng) {
     return mirror(clip(1.8, {
@@ -31042,14 +31048,14 @@ var CLIPS = {
   // until you answer.
   attention() {
     return clip(0.96, {
-      y: [[0, 0], [0.08, 0.6, "out"], [0.24, -10, "out"], [0.4, 0, "in"], [0.46, 0.4, "out"], [0.6, -7, "out"], [0.76, 0, "in"], [0.96, 0]],
+      y: [[0, 0], [0.08, 0.6, "out"], [0.24, -7, "out"], [0.4, 0, "in"], [0.46, 0.4, "out"], [0.6, -5, "out"], [0.76, 0, "in"], [0.96, 0]],
       sq: [[0, 0], [0.08, 0.07, "out"], [0.16, -0.08, "out"], [0.3, 0], [0.4, 0.1, "out"], [0.5, -0.06, "out"], [0.64, 0], [0.76, 0.08, "out"], [0.86, -0.02], [0.96, 0]],
       pupil: [[0, 0], [0.24, 0.08], [0.6, 0.06], [0.96, 0]]
     });
   },
   call() {
     return clip(0.9, {
-      y: [[0, 0], [0.07, 0.5, "out"], [0.22, -7, "out"], [0.38, 0, "in"], [0.44, 0.4, "out"], [0.58, -5, "out"], [0.74, 0, "in"], [0.9, 0]],
+      y: [[0, 0], [0.07, 0.5, "out"], [0.22, -5.5, "out"], [0.38, 0, "in"], [0.44, 0.4, "out"], [0.58, -4, "out"], [0.74, 0, "in"], [0.9, 0]],
       sq: [[0, 0], [0.07, 0.06, "out"], [0.15, -0.07, "out"], [0.3, 0], [0.38, 0.08, "out"], [0.47, -0.05, "out"], [0.6, 0], [0.74, 0.06, "out"], [0.82, -0.015], [0.9, 0]],
       scale: [[0, 0], [0.22, 0.04], [0.58, 0.03], [0.9, 0]],
       pupil: [[0, 0], [0.22, 0.06], [0.9, 0]]
@@ -31074,7 +31080,7 @@ var CLIPS = {
   // ---- Done: a small celebration, not the same one every time.
   celebrate() {
     return clip(1.15, {
-      ...hopTracks(14),
+      ...hopTracks(10),
       yaw: [[0, 0], [0.1, -12, "out"], [0.62, 360, "inOut"], [1.15, 360, "linear"]]
     }, { commit: true, face: [[0.14, "happy"]], accent: "sparkle" });
   },
@@ -31085,7 +31091,7 @@ var CLIPS = {
     }, { face: [[0.06, "happy"]], accent: "sparkle" });
   },
   hopHappy(rng) {
-    return clip(0.84, { ...hopTracks(jitter(rng, 10)), pupil: [[0, 0], [0.3, 0.06], [0.84, 0]] }, { face: [[0.08, "happy"]], accent: "sparkle" });
+    return clip(0.84, { ...hopTracks(jitter(rng, 8.5)), pupil: [[0, 0], [0.3, 0.06], [0.84, 0]] }, { face: [[0.08, "happy"]], accent: "sparkle" });
   },
   // ---- Asleep: now and then one eye opens a crack, looks to one side, then at you,
   // and shuts quickly, as if it was never awake.
@@ -38665,8 +38671,8 @@ function mountUserStylesheet(doc, css) {
 
 // src/client/appearance.js
 var DENSITY = {
-  compact: `.bt-row{min-height:44px;padding:5px 8px}
-.bt-rail .bt-row{width:48px;height:48px;min-height:48px}
+  compact: `.bt-row{min-height:44px;padding:5px 8px;--bt-q-top:1px;--bt-q-hop:-2px}
+.bt-rail .bt-row{width:48px;height:48px;min-height:48px;--bt-q-top:2px;--bt-q-hop:-2px}
 .bt-set-row{min-height:40px;padding:8px 16px}
 .bt-msg-line{gap:6px}`,
   roomy: `.bt-row{min-height:62px;padding:11px 10px}
@@ -39885,11 +39891,13 @@ ${Object.entries(INKS).map(([name, [, dark]]) => `body[data-ds-dark-theme]{--bt-
 /* Petting: the pointer on a sidebar avatar, or a ring around it a fifth of its size
    wide, wakes the mark up to it. */
 :is(.bt-row,.bt-tile)>:is(.bt-mark,.bt-cluster)::before,.bt-pet-zone::before{content:'';position:absolute;inset:-20%;border-radius:50%}
-/* Lively: a question badge rides on the head. */
-body[data-bt-motion=lively] .bt-badge-alert{right:auto;bottom:auto;left:50%;top:calc(var(--bt-size,36px) * -.14);translate:-50% 0;animation:bt-q-ride 1.3s cubic-bezier(.3,.7,.4,1) infinite}
+/* Lively: a question badge rides on the head, kept inside sidebar card highlights across its full bounce. */
+body[data-bt-motion=lively] .bt-badge-alert{right:auto;bottom:auto;left:var(--bt-q-x,50%);top:var(--bt-q-top,-2px);translate:-50% 0;animation:bt-q-ride 1.3s cubic-bezier(.3,.7,.4,1) infinite}
+body[data-bt-motion=lively] .bt-mark[data-shape=whale]+.bt-badge-alert{--bt-q-x:66%}
+body[data-bt-motion=lively] .bt-tile .bt-mark[data-shape=whale]+.bt-badge-alert{--bt-q-top:2px;--bt-q-hop:-4px}
 body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert{animation:none}
 @media (prefers-reduced-motion:reduce){body[data-bt-motion=lively] .bt-badge-alert{animation:none}}
-@keyframes bt-q-ride{0%,55%,100%{transform:translateY(0)}20%{transform:translateY(calc(var(--bt-size,36px) * -.14))}40%{transform:translateY(0)}}
+@keyframes bt-q-ride{0%,55%,100%{transform:translateY(0)}20%{transform:translateY(var(--bt-q-hop,-3px))}40%{transform:translateY(0)}}
 .bt-badge{position:absolute;right:0;bottom:0;width:12px;height:12px;border-radius:50%;corner-shape:round;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 1.5px var(--bt-sidebar)}
 .bt-badge-admin{background:color-mix(in srgb,var(--bt-star) 82%,var(--bt-sidebar))}
 .bt-badge-admin svg{width:7px;height:7px}
@@ -39924,8 +39932,8 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-track{background:transparent}
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb{border:4px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--bt-ink) 16%,transparent) padding-box}
 .bt-side:not(.bt-rail)>.bt-list:hover::-webkit-scrollbar-thumb{background-color:color-mix(in srgb,var(--bt-ink) 30%,transparent)}
-.bt-tile-wrap{display:flex;justify-content:center;padding:12px 0 14px}
-.bt-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;width:95px;padding:6px 8px 4px;border-radius:16px;border:0;background:transparent;color:var(--bt-ink);cursor:pointer;font-family:inherit;transition:background-color .12s ease}
+.bt-tile-wrap{display:flex;justify-content:center;padding:8px 0 14px}
+.bt-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;width:95px;padding:10px 8px 4px;border-radius:16px;border:0;background:transparent;color:var(--bt-ink);cursor:pointer;font-family:inherit;transition:background-color .12s ease}
 .bt-tile:hover{background:var(--bt-hover)}
 .bt-tile:active{background:var(--bt-active)}
 .bt-tile[aria-current=page]{background:var(--bt-active)}
@@ -39970,7 +39978,7 @@ html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-le
 .bt-leftcol>.bt-side{width:100%}
 .bt-leftcol-foot{display:flex;align-items:center;gap:9px;padding-top:8px;flex:none}
 .bt-rail{align-items:center;gap:6px;padding:0}
-.bt-rail .bt-row{justify-content:center;width:56px;height:56px;min-height:56px;padding:0;border-radius:16px}
+.bt-rail .bt-row{justify-content:center;width:56px;height:56px;min-height:56px;padding:0;border-radius:16px;--bt-q-top:1px}
 .bt-rail-top{display:flex;flex-direction:column;align-items:center;gap:8px;padding-bottom:8px}
 @media (max-width:600px) and (min-height:501px){
 .bt-rail-top .bt-round,.bt-leftcol-foot-rail>:is(.bt-round,.bt-account),.bt-leftcol-foot-rail .bt-you{width:56px;height:56px;flex:none}
@@ -40243,13 +40251,10 @@ html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-pa
    regions in layout-tree order rather than z-index, so layers with a full-bleed scrim/backdrop
    child place the top drag strip on that child's ::before (after the scrim, before the dialog)
    while scrim-less layers use their own ::before. Dialog cards stay after the strip as no-drag. */
-html[data-windows-titlebar]:not([data-fullscreen]) :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-opening){--bt-modal-drag-h:max(0px,calc(var(--bt-titlebar-h,0px) - var(--bt-chrome-top,0px)))}
-html[data-platform=darwin]:not([data-windows-titlebar]):not([data-fullscreen]) :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-opening){--bt-modal-drag-h:max(0px,calc(40px - var(--bt-chrome-top,0px)))}
-html[data-windows-titlebar]:not([data-fullscreen]) :is(.bt-rn-layer,.bt-priv-layer){--bt-modal-drag-h:var(--bt-titlebar-h,40px);padding-top:max(16px,var(--bt-modal-drag-h))}
-html[data-platform=darwin]:not([data-windows-titlebar]):not([data-fullscreen]) :is(.bt-rn-layer,.bt-priv-layer){--bt-modal-drag-h:40px;padding-top:max(16px,var(--bt-modal-drag-h))}
-:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-priv-layer)>:is(.bt-scrim,.bt-backdrop)::before,:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-opening::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-modal-drag-h,0px);z-index:1;-webkit-app-region:drag;app-region:drag}
-:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-priv-layer)[data-leaving]>:is(.bt-scrim,.bt-backdrop)::before,:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-opening[data-leaving]::before{-webkit-app-region:initial;app-region:initial}
-:is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-priv-layer)>:is([role=dialog],[role=alertdialog]){z-index:2;-webkit-app-region:no-drag;app-region:no-drag}
+html[data-windows-titlebar]:not([data-fullscreen]) :is(.bt-ui-dialog-mask,.bt-opening){--bt-modal-drag-h:max(0px,calc(var(--bt-titlebar-h,0px) - var(--bt-chrome-top,0px)))}
+html[data-platform=darwin]:not([data-windows-titlebar]):not([data-fullscreen]) :is(.bt-ui-dialog-mask,.bt-opening){--bt-modal-drag-h:max(0px,calc(40px - var(--bt-chrome-top,0px)))}
+:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-opening::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-modal-drag-h,0px);z-index:1;-webkit-app-region:drag;app-region:drag}
+:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-opening[data-leaving]::before{-webkit-app-region:initial;app-region:initial}
 .bt-tour-layer{-webkit-app-region:initial;app-region:initial}
 :is(.bt-set-palette,.bt-tour-card){z-index:2;-webkit-app-region:no-drag;app-region:no-drag}
 .bt-opening>.bt-opening-card{position:relative;z-index:2;-webkit-app-region:no-drag;app-region:no-drag}
@@ -40264,7 +40269,7 @@ html[data-platform=darwin] .bt-panel [data-window-drag] :is(.bt-ptabs-in,a,butto
 html[data-windows-titlebar] body[data-bt-os=macos] .bt-browser-layer{-webkit-app-region:initial}
 html[data-windows-titlebar] body[data-bt-os=macos] .bt-panel>[data-window-drag],html[data-windows-titlebar] body[data-bt-os=macos] .bt-panel>.bt-panel-view>[data-window-drag]{-webkit-app-region:drag;app-region:drag}
 html[data-windows-titlebar] body[data-bt-os=macos] .bt-panel [data-window-drag] :is(.bt-ptabs-in,a,button,input,textarea,select,[role=button],[role=tab],[role=menuitem],[role=menu],[contenteditable=true]){-webkit-app-region:no-drag;app-region:no-drag}
-.bt-pane{position:fixed;top:var(--bt-chrome-top,0px);right:0;bottom:0;z-index:45;pointer-events:auto;background:var(--bt-main);color:var(--bt-ink);display:flex;font-family:var(--bt-font)}
+.bt-pane{position:fixed;top:var(--bt-chrome-top,0px);right:0;bottom:0;z-index:var(--bt-z-pane);pointer-events:auto;background:var(--bt-main);color:var(--bt-ink);display:flex;font-family:var(--bt-font)}
 .bt-dialog{flex:1;display:flex;flex-direction:column;min-width:0}
 .bt-dialog .bt-head{height:62px}
 .bt-dialog-log{flex:1;overflow-y:auto;padding:8px 16px 20px;width:100%;max-width:var(--bt-chat-w,748px);margin:0 auto;box-sizing:border-box}
@@ -40311,7 +40316,7 @@ html[data-windows-titlebar] body[data-bt-os=macos] .bt-panel [data-window-drag] 
 [data-bt-center]{transition:margin-right ${SPRING_SLIDE.duration}ms ${SPRING_SLIDE.easing}}
 .bt-panel-grip{position:absolute;left:-5px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:3;touch-action:none}
 .bt-panel-grip:hover,.bt-panel[data-dragging] .bt-panel-grip{background:linear-gradient(to right,transparent 4px,var(--bt-line-2) 4px,var(--bt-line-2) 6px,transparent 6px)}
-.bt-drag-shield{position:fixed;inset:0;z-index:45;cursor:col-resize}
+.bt-drag-shield{position:fixed;inset:0;z-index:var(--bt-z-pane);cursor:col-resize}
 .bt-panel-view{flex:1;min-height:0;display:flex;flex-direction:column}
 .bt-drawer-top{display:flex;justify-content:flex-end;align-items:center;gap:4px;min-height:52px;box-sizing:border-box;padding:11px 12px}
 :is(.bt-drawer-top,.bt-subhead)[data-window-drag]{padding-top:11px}
@@ -40369,7 +40374,7 @@ html[data-windows-titlebar] body[data-bt-os=macos] .bt-panel [data-window-drag] 
 .bt-avatar-anchor{position:relative}
 .bt-avatar-trigger{position:relative;width:64px;height:64px;border:0;border-radius:50%;background:none;cursor:pointer;padding:0}
 .bt-avatar-pencil{position:absolute;right:-2px;bottom:-2px;width:22px;height:22px;border-radius:50%;background:var(--bt-main);border:1px solid var(--bt-line-2);color:var(--bt-ink-2);display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.12)}
-.bt-avedit{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);width:min(304px,calc(100vw - 32px));box-sizing:border-box;background:var(--bt-glass-bg);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border:.5px solid var(--bt-glass-rim);border-radius:16px;box-shadow:var(--bt-glass-shadow),0 16px 40px rgba(0,0,0,.16);padding:12px;z-index:70;display:flex;flex-direction:column;gap:12px;color:var(--bt-ink);transform-origin:top center;animation:bt-pop-drop ${SPRING_TAP.duration}ms ${SPRING_TAP.easing},bt-veil-in .16s ease-out}
+.bt-avedit{position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);width:min(304px,calc(100vw - 32px));box-sizing:border-box;background:var(--bt-glass-bg);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border:.5px solid var(--bt-glass-rim);border-radius:16px;box-shadow:var(--bt-glass-shadow),0 16px 40px rgba(0,0,0,.16);padding:12px;z-index:var(--bt-z-popover);display:flex;flex-direction:column;gap:12px;color:var(--bt-ink);transform-origin:top center;animation:bt-pop-drop ${SPRING_TAP.duration}ms ${SPRING_TAP.easing},bt-veil-in .16s ease-out}
 .bt-avedit[data-leaving]{animation:bt-pop-out .12s cubic-bezier(.4,0,1,1) forwards;pointer-events:none}
 .bt-bs .bt-avedit{transform-origin:32px 0}
 .bt-avedit-top{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
@@ -40412,13 +40417,10 @@ html[data-windows-titlebar] body[data-bt-os=macos] .bt-panel [data-window-drag] 
 .bt-kv span.bt-perm-danger{color:var(--bt-danger)}
 
 /* Settings dialog: a 212px searchable nav rail beside the page. */
-.bt-settings-layer{position:fixed;inset:var(--bt-chrome-top,0px) 0 0;z-index:60;display:flex;align-items:center;justify-content:center;font-family:var(--bt-font)}
 .bt-scrim{position:absolute;inset:0;background:rgba(0,0,0,.32);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:bt-fade .22s ease-out}
 body[data-ds-dark-theme] .bt-scrim{background:rgba(0,0,0,.5)}
-.bt-settings{--bt-set-nav-w:212px;--bt-set-w:min(1100px,calc(100vw - 48px));--bt-set-h:min(780px,calc(100vh - 2*max(32px,var(--bt-overlay-top,32px))));position:relative;width:var(--bt-set-w);height:var(--bt-set-h);background:var(--bt-main);border-radius:20px;border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-dialog-shadow);display:flex;overflow:hidden;color:var(--bt-ink);animation:bt-dialog-rise ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-veil-in .2s ease-out}
-:is(.bt-settings-layer,.bt-mem-layer)[data-leaving]{pointer-events:none}
-:is(.bt-settings-layer,.bt-mem-layer)[data-leaving] .bt-scrim{opacity:0;transition:opacity .16s ease-in}
-:is(.bt-settings-layer,.bt-mem-layer)[data-leaving]>[role=dialog]{animation:bt-dialog-sink .16s cubic-bezier(.4,0,1,1) forwards}
+.bt-settings{--bt-set-nav-w:212px;--bt-set-w:min(1100px,calc(100vw - 48px));--bt-set-h:min(780px,calc(100vh - 2*max(32px,var(--bt-overlay-top,32px))));position:relative;width:var(--bt-set-w);height:var(--bt-set-h);background:var(--bt-main);border-radius:20px;border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-dialog-shadow);display:flex;flex-direction:row;overflow:hidden;color:var(--bt-ink);animation:bt-dialog-rise ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-veil-in .2s ease-out}
+.bt-ui-dialog-mask[data-leaving]>.bt-ui-dialog{animation:bt-dialog-sink .16s ease forwards}
 @keyframes bt-dialog-rise{from{translate:0 12px;scale:.96}}
 @keyframes bt-dialog-sink{to{opacity:0;translate:0 6px;scale:.975;filter:var(--bt-fx-blur-3,blur(3px))}}
 @media (prefers-reduced-motion:reduce){.bt-settings,.bt-scrim{animation:bt-fade .12s ease-out!important}}
@@ -40597,8 +40599,6 @@ body[data-ds-dark-theme] .bt-main-pill[aria-pressed=true]{background:color-mix(i
 .bt-used-by-more{margin-left:4px;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
 .bt-set-control>.bt-used-by{margin-right:4px}
 /* Search over Settings. */
-.bt-set-palette-layer{position:absolute;inset:0;z-index:20;display:flex;justify-content:center;padding-top:84px;border-radius:inherit}
-.bt-set-palette-scrim{position:absolute;inset:0;background:var(--bt-palette-scrim);border-radius:inherit;animation:bt-fade .14s ease-out}
 .bt-set-palette{position:relative;align-self:flex-start;width:min(620px,calc(100% - 32px));max-height:min(520px,calc(100% - 120px));display:flex;flex-direction:column;border-radius:16px;border:.5px solid var(--bt-glass-rim);background:var(--bt-card);box-shadow:var(--bt-dialog-shadow);overflow:hidden;animation:bt-q-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-fade .14s ease-out}
 body[data-ds-dark-theme] .bt-set-palette{border-color:var(--bt-line-2)}
 .bt-set-palette-head{flex:none;display:flex;align-items:center;gap:12px;height:52px;padding:0 16px;border-bottom:.5px solid var(--bt-line);color:var(--bt-ink-3)}
@@ -40628,7 +40628,7 @@ body[data-ds-dark-theme] .bt-set-palette{border-color:var(--bt-line-2)}
 .bt-look-send svg{width:14px;height:14px}
 .bt-bm-offer{background:var(--bt-accent-soft)}
 /* Interactive step-by-step spotlight walkthrough inside Settings. */
-.bt-tour-layer{position:absolute;inset:0;z-index:30;pointer-events:none;border-radius:inherit;overflow:hidden}
+.bt-tour-layer{position:absolute;inset:0;z-index:var(--bt-z-coach);pointer-events:none;border-radius:inherit;overflow:hidden}
 .bt-tour-backdrop{position:absolute;inset:0;pointer-events:auto;background:transparent}
 .bt-tour-backdrop-dim{background:rgba(0,0,0,.36)}
 body[data-ds-dark-theme] .bt-tour-backdrop-dim{background:rgba(0,0,0,.56)}
@@ -40895,7 +40895,7 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-la-item:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px;border-radius:10px}
 .bt-la-hover-quota>.bt-la-row,.bt-la-hover-detail>.bt-la-row{cursor:pointer;transition:background-color .12s ease}
 .bt-la-hover-quota>.bt-la-row:hover,.bt-la-hover-detail>.bt-la-row:hover,.bt-la-item[data-pinned]>.bt-la-row{background:var(--bt-hover)}
-.bt-la-q-pop{position:fixed;z-index:65;width:min(360px,calc(100vw - 24px));max-height:min(340px,calc(100vh - 24px));overflow-y:auto;box-sizing:border-box;padding:10px 12px;border-radius:12px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:var(--bt-glass-shadow);animation:bt-veil-in .12s ease-out}
+.bt-la-q-pop{position:fixed;z-index:var(--bt-z-popover);width:min(360px,calc(100vw - 24px));max-height:min(340px,calc(100vh - 24px));overflow-y:auto;box-sizing:border-box;padding:10px 12px;border-radius:12px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:var(--bt-glass-shadow);animation:bt-veil-in .12s ease-out}
 .bt-la-q-pop[data-paths-only]{width:max-content;max-width:min(340px,calc(100vw - 24px));padding:8px 11px;pointer-events:none}
 .bt-la-q-pop[data-paths-only][data-pinned]{pointer-events:auto}
 .bt-la-pop-paths{display:flex;flex-direction:column;gap:2px;font-family:var(--bt-mono);font-size:11.5px;line-height:16px;color:var(--bt-ink-2);word-break:break-all;user-select:text}
@@ -41163,7 +41163,7 @@ body[data-bt-layout=flat] .bt-tools{top:100%;bottom:auto;right:0;left:auto;margi
 .bt-tool:hover,.bt-tool[aria-expanded=true]{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-tool:active{background:var(--bt-active)}
 .bt-tool:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
-.bt-react-strip{position:fixed;z-index:60;pointer-events:auto;display:flex;gap:2px;padding:4px;border-radius:999px;background:var(--bt-glass-bg);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-glass-shadow);transform:translate(-50%,-100%);transform-origin:bottom center;animation:bt-pop-lift ${SPRING_TAP.duration}ms ${SPRING_TAP.easing},bt-veil-in .14s ease-out}
+.bt-react-strip{position:fixed;z-index:var(--bt-z-float);pointer-events:auto;display:flex;gap:2px;padding:4px;border-radius:999px;background:var(--bt-glass-bg);-webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-glass-shadow);transform:translate(-50%,-100%);transform-origin:bottom center;animation:bt-pop-lift ${SPRING_TAP.duration}ms ${SPRING_TAP.easing},bt-veil-in .14s ease-out}
 .bt-react-strip button{width:32px;height:32px;border:0;border-radius:50%;background:none;font-size:18px;line-height:1;cursor:pointer;transition:background-color .12s ease,${spring(SPRING_POP, "transform")};animation:bt-check-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing} backwards}
 .bt-react-strip button:nth-child(2){animation-delay:20ms}
 .bt-react-strip button:nth-child(3){animation-delay:40ms}
@@ -41181,7 +41181,7 @@ body[data-bt-layout=flat] .bt-tools{top:100%;bottom:auto;right:0;left:auto;margi
 button:hover .bt-you{background:color-mix(in srgb,var(--bt-ink) 9%,var(--bt-sidebar))}
 .bt-you-wrap{display:inline-flex;padding:0}
 
-.bt-menu{position:fixed;pointer-events:auto;z-index:60;min-width:200px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;padding:6px;border-radius:12px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:var(--bt-glass-shadow),0 0 0 1px rgba(228,228,228,.04);display:flex;flex-direction:column;gap:2px;transform-origin:var(--bt-origin,top left);animation:bt-pop-drop ${SPRING_TAP.duration}ms ${SPRING_TAP.easing},bt-veil-in .14s ease-out;font-family:var(--bt-font);box-sizing:border-box}
+.bt-menu{position:fixed;pointer-events:auto;z-index:var(--bt-z-popover);min-width:200px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;padding:6px;border-radius:12px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:var(--bt-glass-shadow),0 0 0 1px rgba(228,228,228,.04);display:flex;flex-direction:column;gap:2px;transform-origin:var(--bt-origin,top left);animation:bt-pop-drop ${SPRING_TAP.duration}ms ${SPRING_TAP.easing},bt-veil-in .14s ease-out;font-family:var(--bt-font);box-sizing:border-box}
 body[data-ds-dark-theme] .bt-menu{background:color-mix(in srgb,var(--bt-card) 96%,var(--bt-ink) 4%)}
 .bt-menu button{display:flex;align-items:center;gap:4px;width:100%;min-height:30px;text-align:left;border:0;background:none;border-radius:6px;padding:6px 8px;font:inherit;font-size:13px;line-height:18px;color:var(--bt-ink);cursor:pointer;box-sizing:border-box}
 .bt-menu button:hover{background:var(--bt-hover)}
@@ -41194,20 +41194,17 @@ body[data-ds-dark-theme] .bt-menu{background:color-mix(in srgb,var(--bt-card) 96
 .bt-menu[data-leaving]{pointer-events:none;animation:bt-pop-out .12s cubic-bezier(.4,0,1,1) forwards}
 .bt-menu-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-menu-hint{flex:none;color:var(--bt-ink-3);font-size:12px;font-variant-numeric:tabular-nums}
-.bt-menu-sub{z-index:61;min-width:184px;max-width:260px;--bt-origin:top left}
+.bt-menu-sub{z-index:calc(var(--bt-z-popover) + 1);min-width:184px;max-width:260px;--bt-origin:top left}
 .bt-menu-sub[data-side=left]{--bt-origin:top right}
 .bt-menu button[data-sub-open]{background:var(--bt-hover)}
 .bt-menu-sub-chev{margin-left:auto;color:var(--bt-ink-3);display:inline-flex;align-items:center;flex:none}
 .bt-menu .bt-menu-sub-chev svg{width:14px;height:14px;margin:0}
 .bt-menu-sec-ico{display:inline-flex;align-items:center;flex:none}
-.bt-palette-layer{position:fixed;inset:var(--bt-chrome-top,0px) 0 0;z-index:70;pointer-events:auto;font-family:var(--bt-font)}
 .bt-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.18);animation:bt-fade .22s ease-out}
 body[data-ds-dark-theme] .bt-backdrop{background:rgba(0,0,0,.38)}
 .bt-palette{position:absolute;top:50%;left:50%;width:min(560px,92vw);transform:translate(-50%,-50%);display:flex;flex-direction:column;border-radius:16px;background:var(--bt-card);border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-dialog-shadow);overflow:hidden;color:var(--bt-ink);animation:bt-palette-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-veil-in .2s ease-out}
 body[data-ds-dark-theme] .bt-palette{background:color-mix(in srgb,var(--bt-card) 96%,var(--bt-ink) 4%);border-color:var(--bt-line-2)}
-.bt-palette-layer[data-leaving]{pointer-events:none}
-.bt-palette-layer[data-leaving] .bt-backdrop{opacity:0;transition:opacity .16s ease-in}
-.bt-palette-layer[data-leaving] .bt-palette{animation:bt-dialog-sink .16s cubic-bezier(.4,0,1,1) forwards}
+.bt-ui-dialog-mask[data-leaving]>.bt-palette{animation:bt-dialog-sink .16s ease forwards}
 @keyframes bt-palette-in{from{translate:0 -10px;scale:.96}}
 .bt-palette-head{display:flex;align-items:center;gap:4px;padding:14px 10px 14px 14px;border-bottom:.5px solid var(--bt-line-2)}
 .bt-palette-glyph{display:inline-flex;width:18px;height:18px;align-items:center;justify-content:center;color:var(--bt-ink-3);margin-right:4px}
@@ -41262,7 +41259,7 @@ body[data-ds-dark-theme] .bt-palette{background:color-mix(in srgb,var(--bt-card)
 .bt-gs mark{background:color-mix(in srgb,var(--bt-star) 32%,transparent);color:inherit;border-radius:4px;padding:0 1px}
 .bt-gs-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 14px 10px;font-size:12px;line-height:16px;color:var(--bt-ink-3)}
 .bt-gs-foot-side{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0}
-@media (prefers-reduced-motion:reduce){.bt-palette{animation:bt-fade .1s ease-out}.bt-palette-layer[data-leaving] .bt-palette{animation:bt-fade .1s ease-in reverse forwards}}
+@media (prefers-reduced-motion:reduce){.bt-palette{animation:bt-fade .1s ease-out}.bt-ui-dialog-mask[data-leaving]>.bt-palette{animation:bt-fade .1s ease-in reverse forwards}}
 .bt-account-menu{width:224px}
 .bt-account-menu .bt-menu-hint{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-account{flex:none;width:36px;height:36px;border:0;padding:0;background:none;border-radius:50%;cursor:pointer;display:inline-flex}
@@ -41292,7 +41289,7 @@ body[data-ds-dark-theme] .bt-palette{background:color-mix(in srgb,var(--bt-card)
 .bt-sel[data-variant=compact][aria-expanded=true]{background:var(--bt-active)}
 .bt-sel[data-variant=compact]:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px;box-shadow:none}
 .bt-sel[data-variant=compact] .bt-sel-caret svg{width:12px;height:12px}
-.bt-menu.bt-sel-menu{z-index:85;min-width:180px;max-height:min(320px,50vh);max-height:min(320px,50dvh);overflow:hidden;gap:0;background:var(--bt-card);border:.5px solid var(--bt-line-2);outline:none}
+.bt-menu.bt-sel-menu{z-index:var(--bt-z-select);min-width:180px;max-height:min(320px,50vh);max-height:min(320px,50dvh);overflow:hidden;gap:0;background:var(--bt-card);border:.5px solid var(--bt-line-2);outline:none}
 body[data-ds-dark-theme] .bt-menu.bt-sel-menu{background:color-mix(in srgb,var(--bt-card) 96%,var(--bt-ink) 4%)}
 .bt-menu.bt-sel-menu[data-compact]{min-width:112px}
 .bt-sel-menu:focus,.bt-sel-menu:focus-visible{outline:none}
@@ -41368,8 +41365,6 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
 .bt-mem-row>svg{flex:none;color:var(--bt-ink-2)}
 .bt-mem-row-copy{flex:1;text-align:left}
 .bt-mem-row-go{display:inline-flex;align-items:center;gap:2px;color:var(--bt-ink-3);font-size:12px;flex:none;white-space:nowrap}
-.bt-mem-layer{position:fixed;inset:var(--bt-chrome-top,0px) 0 0;z-index:61;display:flex;align-items:center;justify-content:center;font-family:var(--bt-font)}
-.bt-mem-scrim{animation:bt-fade .2s ease-out}
 .bt-mem{position:relative;width:min(680px,calc(100vw - 48px));height:min(760px,calc(100vh - 2*max(32px,var(--bt-overlay-top,32px))));background:var(--bt-main);border-radius:20px;border:.5px solid var(--bt-line-2);box-shadow:0 24px 80px rgba(0,0,0,.24);display:flex;flex-direction:column;overflow:hidden;color:var(--bt-ink);animation:bt-dialog-rise ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-veil-in .2s ease-out}
 .bt-mem-head{position:relative;display:flex;align-items:center;gap:8px;height:60px;flex:none;padding:0 14px 0 24px;border-bottom:.5px solid var(--bt-line);box-sizing:border-box}
 .bt-mem-head .bt-icon-btn{width:32px;height:32px;flex:none}
@@ -41462,8 +41457,8 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
    narrow viewports keep full-screen heights. */
 .bt-settings{--bt-set-h:min(780px,calc(100dvh - 2*max(32px,var(--bt-overlay-top,32px))))}
 .bt-mem{height:min(760px,calc(100dvh - 2*max(32px,var(--bt-overlay-top,32px))))}
-@media (max-width:640px){.bt-mem{width:100vw;height:100%;border-radius:0;border:0}:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-mem{padding-top:var(--bt-modal-drag-h,0px);box-sizing:border-box}:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-mem::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-modal-drag-h,0px);z-index:1;-webkit-app-region:drag;app-region:drag}:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-mem-layer[data-leaving] .bt-mem::before{-webkit-app-region:initial;app-region:initial}.bt-mem-body{padding:18px 18px 20px}.bt-mem-foot{padding:8px 12px 12px}}
-@media (prefers-reduced-motion:reduce){.bt-mem,.bt-mem-scrim,.bt-mem-summary>*,.bt-mem-empty,.bt-mem-reply,.bt-mem-skel-block span,.bt-mem-entries,.bt-mem-send>*,.bt-mem-changes li svg{animation:none}}
+@media (max-width:640px){.bt-mem{width:100vw;height:100%;border-radius:0;border:0}:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-mem{padding-top:var(--bt-modal-drag-h,0px);box-sizing:border-box}:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-mem::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-modal-drag-h,0px);z-index:1;-webkit-app-region:drag;app-region:drag}:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-variant="console"][data-leaving] .bt-mem::before{-webkit-app-region:initial;app-region:initial}.bt-mem-body{padding:18px 18px 20px}.bt-mem-foot{padding:8px 12px 12px}}
+@media (prefers-reduced-motion:reduce){.bt-mem,.bt-mem-summary>*,.bt-mem-empty,.bt-mem-reply,.bt-mem-skel-block span,.bt-mem-entries,.bt-mem-send>*,.bt-mem-changes li svg{animation:none}}
 
 .bt-thumb{position:absolute;left:0;top:0;z-index:0;pointer-events:none;transition:opacity .14s ease}
 .bt-thumb[data-hidden]{opacity:0}
@@ -41492,7 +41487,8 @@ body[data-ds-dark-theme] .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger):hover:no
 :is(.bt-soft,.bt-send,.bt-mini,.bt-tab,.bt-avedit-tab,.bt-q-submit,.bt-q-btn):active:not(:disabled){scale:.96}
 @media (prefers-reduced-motion:reduce){.bt-thumb,.bt-tour-spot,.bt-tour-card{transition:none}.bt-panel-view>[data-move],.bt-drawer-name-input,.bt-veil,.bt-pop-in,.bt-token,.bt-drop,.bt-newchat,.bt-option-hint,.bt-connector-form,.bt-settings-head>*,.bt-tour-spot,.bt-tour-card,.bt-main-pill[data-confirm],.bt-main-pill[aria-pressed=true] .bt-main-pill-mark{animation:none}}
 /* Safe-area padding where full-screen layers and bottom regions meet the device's own bars. */
-.bt-settings-layer,.bt-mem-layer,.bt-palette-layer{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+.bt-ui-dialog-mask{padding-left:max(24px,env(safe-area-inset-left,0px));padding-right:max(24px,env(safe-area-inset-right,0px))}
+.bt-ui-dialog-mask[data-variant="console"]{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
 .bt-panel{padding-bottom:env(safe-area-inset-bottom,0px)}
 .bt-settings-scroll{padding-bottom:calc(28px + env(safe-area-inset-bottom,0px))}
 .bt-voice-bar{padding-bottom:calc(32px + env(safe-area-inset-bottom,0px))}
@@ -41528,18 +41524,16 @@ body[data-ds-dark-theme] .bt-cli-logo{background:var(--bt-cli-tile);filter:brigh
   .bt-look-side{display:none}
 }
 @media (max-width:768px){
-  .bt-settings-layer{align-items:stretch;justify-content:stretch}
+  .bt-ui-dialog-mask[data-variant="console"]{align-items:stretch;justify-content:stretch}
   .bt-settings{--bt-set-w:100vw;--bt-set-h:100vh;width:100vw;height:100vh;height:100dvh;border-radius:0;border-width:0;flex-direction:column}
-  :root[data-dsh-app-layout="drawer"] .bt-settings-layer{top:max(var(--bt-chrome-top,0px),var(--dsh-app-inset-top,0px),env(safe-area-inset-top,0px));bottom:max(var(--dsh-app-inset-bottom,0px),env(safe-area-inset-bottom,0px))}
+  :root[data-dsh-app-layout="drawer"] .bt-ui-dialog-mask[data-variant="console"]{top:max(var(--bt-chrome-top,0px),var(--dsh-app-inset-top,0px),env(safe-area-inset-top,0px));bottom:max(var(--dsh-app-inset-bottom,0px),env(safe-area-inset-bottom,0px))}
   :root[data-dsh-app-layout="drawer"] .bt-settings{width:100%;height:100%}
   :root[data-dsh-app-layout="drawer"] .bt-ov-search{flex-shrink:0}
   :is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-settings{padding-top:var(--bt-modal-drag-h,0px);box-sizing:border-box}
   :is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-settings::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-modal-drag-h,0px);z-index:1;-webkit-app-region:drag;app-region:drag}
-  :is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-settings-layer[data-leaving] .bt-settings::before{-webkit-app-region:initial;app-region:initial}
+  :is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-variant="console"][data-leaving] .bt-settings::before{-webkit-app-region:initial;app-region:initial}
   :is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-settings-close{top:calc(14px + var(--bt-modal-drag-h,0px))}
-  :is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-set-palette-layer{padding-top:calc(12px + var(--bt-modal-drag-h,0px))}
-  :is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-set-palette-scrim::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-modal-drag-h,0px);z-index:1;-webkit-app-region:drag;app-region:drag}
-  :is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-settings-layer[data-leaving] .bt-set-palette-scrim::before{-webkit-app-region:initial;app-region:initial}
+  :is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-variant="palette"][data-local]{padding-top:calc(12px + var(--bt-modal-drag-h,0px))}
   .bt-settings-rail{display:none}
   .bt-ov-search{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border:0;border-radius:10px;background:var(--bt-hover);color:var(--bt-ink-3);font:inherit;font-size:15px;text-align:left;cursor:pointer}
   .bt-ov-search svg{width:16px;height:16px}
@@ -41553,7 +41547,7 @@ body[data-ds-dark-theme] .bt-cli-logo{background:var(--bt-cli-tile);filter:brigh
   .bt-settings-page[data-page=overview]{gap:16px}
   .bt-settings-anchors{padding:0 10px}
   .bt-look-side{display:none}
-  .bt-set-palette-layer{padding-top:12px}
+  .bt-ui-dialog-mask[data-variant="palette"][data-local]{padding-top:12px}
   .bt-settings-close{top:14px;right:14px}
   .bt-settings-main{width:100%;flex:1;min-height:0;height:auto}
   .bt-settings-head{padding:14px 56px 8px 16px}
@@ -41574,7 +41568,7 @@ body[data-ds-dark-theme] .bt-cli-logo{background:var(--bt-cli-tile);filter:brigh
   .bt-la-row>.bt-set-copy{width:auto;flex:1 1 160px;min-width:120px}
   .bt-la-row>.bt-set-control{margin-left:auto;justify-content:flex-end}
   .bt-set-model .bt-set-control{max-width:none}
-  .bt-settings-layer .bt-model-trigger[data-wide]{width:100%;min-width:0;max-width:100%;flex-shrink:1}
+  .bt-ui-dialog-mask[data-variant="console"] .bt-model-trigger[data-wide]{width:100%;min-width:0;max-width:100%;flex-shrink:1}
   .bt-avedit{width:min(300px,calc(100vw - 32px))}
   .bt-shapes{grid-template-columns:repeat(4,1fr)}
 }
@@ -41597,9 +41591,7 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) :is(.bt-mem-skel-block 
 body[data-bt-effects=reduced] :is(.bt-badge-alert,.bt-voice-ring,.bt-us-note::before,.bt-im-dot[data-state=connecting],.bt-agent-ava.bt-run,.bt-mic[aria-pressed=true]){animation:none!important}
 body[data-bt-effects=off] [data-bt-center]{transition:none!important}
 body[data-bt-effects=off] :is([class^="bt-"],[class*=" bt-"]):not(.bt-spin):not(.bt-model-spin):not(.bt-mem-spin):not(.bt-loading-spin),body[data-bt-effects=off] :is([class^="bt-"],[class*=" bt-"]) *:not(.bt-spin):not(.bt-model-spin):not(.bt-mem-spin):not(.bt-loading-spin),body[data-bt-effects=off] :is([class^="bt-"],[class*=" bt-"])::before,body[data-bt-effects=off] :is([class^="bt-"],[class*=" bt-"])::after,body[data-bt-effects=off] :is([class^="bt-"],[class*=" bt-"]) *::before,body[data-bt-effects=off] :is([class^="bt-"],[class*=" bt-"]) *::after{animation:none!important;transition:none!important}
-.bt-rn-layer{position:fixed;inset:0;z-index:66;display:flex;align-items:center;justify-content:center;padding:16px}
-.bt-rn-layer[data-leaving] .bt-scrim{opacity:0;transition:opacity .16s ease-out}
-.bt-rn-layer[data-leaving] .bt-rn-dialog{animation:bt-dialog-sink .16s ease-in forwards}
+.bt-ui-dialog-mask[data-leaving]>.bt-rn-dialog{animation:bt-dialog-sink .16s ease forwards}
 .bt-rn-dialog{position:relative;z-index:1;width:min(460px,100%);max-height:min(580px,calc(100vh - 48px));background:var(--bt-main);color:var(--bt-ink);border:.5px solid var(--bt-line-2);border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,.24);display:flex;flex-direction:column;overflow:hidden;font-family:var(--bt-font);outline:none;animation:bt-dialog-rise ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing}}
 .bt-rn-head{flex:none;display:flex;align-items:center;gap:12px;padding:18px 16px 14px 20px}
 .bt-rn-mark{flex:none;display:inline-flex;align-items:center;justify-content:center}
@@ -41615,14 +41607,36 @@ body[data-bt-effects=off] :is([class^="bt-"],[class*=" bt-"]):not(.bt-spin):not(
 .bt-rn-dot{flex:none;width:6px;height:6px;margin-top:8px;border-radius:50%;corner-shape:round;background:var(--bt-accent)}
 .bt-rn-text{flex:1;min-width:0;overflow-wrap:anywhere}
 .bt-rn-outro{margin:2px 0 0;font-size:12px;line-height:18px;color:var(--bt-ink-3)}
+.bt-rn-sponsor{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:12px;background:var(--bt-sidebar);border:.5px solid var(--bt-line-2)}
+.bt-rn-sponsor-head{display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-width:0}
+.bt-rn-sponsor-logo{flex:none;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center}
+.bt-rn-sponsor-logo .bt-pv-logo-img{display:block;object-fit:contain;flex:none}
+.bt-rn-sponsor-logo .bt-pv-logo-rounded{border-radius:4px}
+.bt-rn-sponsor-logo .bt-pv-logo-dual{display:inline-flex;align-items:center;justify-content:center;flex:none}
+.bt-rn-sponsor-logo .bt-pv-only-dark{display:none}
+body[data-ds-dark-theme] .bt-rn-sponsor-logo .bt-pv-only-light{display:none}
+body[data-ds-dark-theme] .bt-rn-sponsor-logo .bt-pv-only-dark{display:block}
+body[data-ds-dark-theme] .bt-rn-sponsor-logo .bt-pv-invert-dark{filter:invert(1)}
+.bt-rn-sponsor-title{font-size:13px;line-height:18px;font-weight:600;color:var(--bt-ink)}
+.bt-rn-sponsor-tag{flex:none;font-size:11px;font-weight:500;line-height:16px;padding:1px 6px;border-radius:4px}
+.bt-rn-sponsor-body{margin:0;font-size:12.5px;line-height:18px;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-rn-sponsor-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:4px}
+.bt-rn-sponsor-setup{border-radius:8px;border:.5px solid var(--bt-line-2);background:var(--bt-card);box-shadow:var(--bt-btn-shadow);padding:0 11px}
+.bt-rn-sponsor-setup:hover:not(:disabled){background:var(--bt-hover);border-color:color-mix(in srgb,var(--bt-ink) 22%,transparent)}
+body[data-ds-dark-theme] .bt-rn-sponsor-setup{background:color-mix(in srgb,var(--bt-ink) 6%,var(--bt-card))}
+body[data-ds-dark-theme] .bt-rn-sponsor-setup:hover:not(:disabled){background:color-mix(in srgb,var(--bt-ink) 11%,var(--bt-card))}
+.bt-rn-sponsor-link{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 8px;border-radius:6px;font-size:12px;line-height:16px;font-weight:500;color:var(--bt-accent);text-decoration:none;transition:background-color .12s ease,color .12s ease}
+.bt-rn-sponsor-link:hover{background:color-mix(in srgb,var(--bt-accent) 10%,transparent);color:var(--bt-accent)}
+.bt-rn-sponsor-link:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.bt-rn-sponsor-link svg{width:13px;height:13px;flex:none}
 .bt-rn-empty{margin:4px 0;font-size:13px;line-height:20px;color:var(--bt-ink-2)}
 .bt-rn-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px 16px;border-top:1px solid var(--bt-line)}
 .bt-rn-link{font-size:12px;line-height:16px;color:var(--bt-ink-2);text-decoration:none;transition:color .12s ease}
 .bt-rn-link:hover{color:var(--bt-accent);text-decoration:underline}
 .bt-rn-link:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px;border-radius:4px}
 .bt-rn-ok{flex:none;white-space:nowrap;height:36px;padding:0 20px;font-size:14px;line-height:20px;font-weight:500}
-@media (prefers-reduced-motion:reduce){.bt-rn-dialog,.bt-rn-layer[data-leaving] .bt-rn-dialog{animation:none}}
-body[data-bt-effects=off] :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us):not(.bt-spin):not(.bt-model-spin):not(.bt-mem-spin):not(.bt-loading-spin),body[data-bt-effects=off] :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *:not(.bt-spin):not(.bt-model-spin):not(.bt-mem-spin):not(.bt-loading-spin),body[data-bt-effects=off] :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us)::before,body[data-bt-effects=off] :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us)::after,body[data-bt-effects=off] :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *::before,body[data-bt-effects=off] :is(.bt-settings-layer,.bt-mem-layer,.bt-palette-layer,.bt-rn-layer,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *::after{animation:none!important;transition:none!important}
+@media (prefers-reduced-motion:reduce){.bt-rn-dialog,.bt-ui-dialog-mask[data-leaving]>.bt-rn-dialog{animation:none}}
+body[data-bt-effects=off] :is(.bt-ui-dialog-mask,.bt-ui-dialog,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us):not(.bt-spin):not(.bt-model-spin):not(.bt-mem-spin):not(.bt-loading-spin),body[data-bt-effects=off] :is(.bt-ui-dialog-mask,.bt-ui-dialog,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *:not(.bt-spin):not(.bt-model-spin):not(.bt-mem-spin):not(.bt-loading-spin),body[data-bt-effects=off] :is(.bt-ui-dialog-mask,.bt-ui-dialog,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us)::before,body[data-bt-effects=off] :is(.bt-ui-dialog-mask,.bt-ui-dialog,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us)::after,body[data-bt-effects=off] :is(.bt-ui-dialog-mask,.bt-ui-dialog,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *::before,body[data-bt-effects=off] :is(.bt-ui-dialog-mask,.bt-ui-dialog,.bt-panel,.bt-dialog,.bt-scrim,.bt-menu,.bt-drop,.bt-toast,.bt-avedit,.bt-react-strip,.bt-app,.bt-us) *::after{animation:none!important;transition:none!important}
 body[data-bt-effects=off] :is(.bt-spin,.bt-model-spin,.bt-mem-spin,.bt-loading-spin){animation-timing-function:steps(8)!important;transition:none!important}
 `;
 var CONVERSATION_CSS = `
@@ -42563,26 +42577,47 @@ function hasHigherModalThan(container, doc) {
   return false;
 }
 function useModalFocusTrap(containerRef, active = true, { initialFocusRef, isolateRootRef } = {}) {
+  const trapActiveRef = (0, import_react5.useRef)(false);
   useSafeLayoutEffect(() => {
     if (!active) return void 0;
     const container = containerRef?.current ?? null;
     const doc = container?.ownerDocument ?? (typeof document === "undefined" ? null : document);
     if (!doc) return void 0;
+    trapActiveRef.current = true;
     const returnFocus = doc.activeElement;
     const restorePreviousFocus = () => {
       const activeEl = doc.activeElement;
       const insideClosing = Boolean(container && typeof container.contains === "function" && container.contains(activeEl));
       const shouldRestore = !activeEl || activeEl === doc.body || activeEl === doc.documentElement || insideClosing;
-      if (!shouldRestore || !returnFocus || returnFocus.isConnected === false || typeof returnFocus.focus !== "function") return;
-      if (returnFocus.closest?.("[inert]")) return;
+      if (!shouldRestore) return;
       const remainingModals = activeModalsIn(doc).filter((m) => m !== container && !(container && typeof container.contains === "function" && container.contains(m)));
-      if (remainingModals.length === 0 || remainingModals.some((m) => typeof m.contains === "function" && m.contains(returnFocus))) {
-        returnFocus.focus({ preventScroll: true });
+      if (returnFocus && returnFocus.isConnected !== false && typeof returnFocus.focus === "function" && !returnFocus.closest?.("[inert]")) {
+        if (remainingModals.length === 0 || remainingModals.some((m) => typeof m.contains === "function" && m.contains(returnFocus))) {
+          returnFocus.focus({ preventScroll: true });
+          return;
+        }
+      }
+      const fallbackModal = remainingModals.at(-1);
+      if (fallbackModal && !fallbackModal.closest?.("[inert]")) {
+        const controls = collectFocusableControls([fallbackModal], doc);
+        (controls[0] ?? fallbackModal).focus?.({ preventScroll: true });
+      }
+    };
+    const restoreAfterCommit = () => {
+      restorePreviousFocus();
+      if (container?.isConnected) {
+        queueMicrotask(() => {
+          if (trapActiveRef.current || doc.defaultView === null) return;
+          restorePreviousFocus();
+        });
       }
     };
     if (!container || !doc.body || typeof doc.addEventListener !== "function") {
       initialFocusRef?.current?.focus?.({ preventScroll: true });
-      return restorePreviousFocus;
+      return () => {
+        trapActiveRef.current = false;
+        restoreAfterCommit();
+      };
     }
     const held = /* @__PURE__ */ new Set();
     let allowedRoots = [container];
@@ -42674,12 +42709,13 @@ function useModalFocusTrap(containerRef, active = true, { initialFocusRef, isola
     win?.addEventListener("keydown", onWinKeyDown, true);
     return () => {
       disposed = true;
+      trapActiveRef.current = false;
       observer2?.disconnect();
       doc.removeEventListener("focusin", onFocusIn, true);
       doc.removeEventListener("keydown", onKeyDown, true);
       win?.removeEventListener("keydown", onWinKeyDown, true);
       releaseAll();
-      restorePreviousFocus();
+      restoreAfterCommit();
     };
   }, [active, containerRef, initialFocusRef, isolateRootRef]);
 }
@@ -42991,7 +43027,8 @@ function SelectMenu({
   label,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledby,
-  "data-tour": dataTour
+  "data-tour": dataTour,
+  onFocus
 }) {
   const resolvedAriaLabel = ariaLabel ?? label;
   const listboxId = (0, import_react6.useId)();
@@ -43202,6 +43239,7 @@ function SelectMenu({
         "aria-labelledby": ariaLabelledby,
         title: title ?? (typeof displayLabel === "string" && displayLabel !== "" ? displayLabel : void 0),
         disabled: isDisabled,
+        onFocus,
         onClick: (event) => {
           if (isOpen) {
             close();
@@ -43440,6 +43478,36 @@ var CONTROLS_CSS = `
 var import_react8 = require("react");
 var import_react_dom2 = require("react-dom");
 init_i18n();
+var mask = (layer, scrim, escapePriority) => ({ layer, scrim, frame: "card", mask: true, trap: false, ariaModal: true, autoFocus: true, escapePriority, dismiss: "escape+backdrop" });
+var bare2 = (layer, escapePriority, dismiss, extra = {}) => ({ layer, scrim: "none", frame: "none", mask: false, trap: false, ariaModal: false, autoFocus: false, escapePriority, dismiss, ...extra });
+var DIALOG_VARIANTS = Object.freeze({
+  modal: mask("MODAL", "dim", ESCAPE_PRIORITY.DIALOG),
+  console: mask("CONSOLE", "blur", ESCAPE_PRIORITY.DIALOG),
+  palette: mask("PALETTE", "dim", ESCAPE_PRIORITY.PALETTE),
+  sheet: bare2(null, ESCAPE_PRIORITY.DIALOG, "none"),
+  lightbox: { ...mask("LIGHTBOX", "dark", ESCAPE_PRIORITY.LIGHTBOX), frame: "none" },
+  anchored: bare2("POPOVER", ESCAPE_PRIORITY.INLINE_ACTION, "escape+outside", { frame: "card" }),
+  inline: bare2(null, null, "none"),
+  coach: bare2("COACH", ESCAPE_PRIORITY.TOUR, "none"),
+  stage: bare2(null, ESCAPE_PRIORITY.DIALOG, "none")
+});
+function resolvePortalTarget(portalTarget, portal) {
+  if (typeof document === "undefined") return null;
+  const body = document.body ?? null;
+  if (portalTarget === void 0 || portalTarget === null) return portal ? body : null;
+  if (portalTarget === "body" || portalTarget === "popup") return body;
+  if (typeof portalTarget === "object" && portalTarget.nodeType === 1) return portalTarget;
+  return body;
+}
+function anchorStyle(anchor) {
+  const rect = anchor?.rect;
+  if (!rect || typeof rect !== "object") return null;
+  const style = {};
+  for (const key of ["left", "top", "right", "bottom"]) {
+    if (rect[key] !== void 0) style[key] = rect[key];
+  }
+  return Object.keys(style).length > 0 ? style : null;
+}
 function Dialog({
   open = true,
   leaving = false,
@@ -43451,7 +43519,7 @@ function Dialog({
   onClose = null,
   onSubmit = void 0,
   closeOnBackdrop = true,
-  escapePriority = ESCAPE_PRIORITY.DIALOG,
+  escapePriority = void 0,
   className = "",
   maskClassName = "",
   scrimClassName = "",
@@ -43459,117 +43527,236 @@ function Dialog({
   onKeyDownCapture = void 0,
   dialogRef: externalRef = null,
   layerRef = null,
-  ariaModal = true,
-  autoFocus = true,
-  focusTrap = false,
+  ariaModal = void 0,
+  autoFocus = void 0,
+  focusTrap = void 0,
   initialFocusRef = null,
   portal = false,
   header = null,
   footer = null,
   dataAttrs = null,
+  variant = "modal",
+  role = "dialog",
+  layer = void 0,
+  local = false,
+  anchor = null,
+  portalTarget = void 0,
+  width = void 0,
+  height = void 0,
+  maxHeight = void 0,
+  frame: frame3 = void 0,
+  dismiss = void 0,
+  scrim = void 0,
+  busy = false,
+  onBackdrop = void 0,
+  registerEscape = void 0,
+  style = void 0,
   children = null
 }) {
+  const cfg = DIALOG_VARIANTS[variant] ?? DIALOG_VARIANTS.modal;
+  const effectiveLayer = layer === void 0 ? cfg.layer : layer;
+  const effectiveScrim = scrim ?? cfg.scrim;
+  const effectiveFrame = frame3 ?? cfg.frame;
+  const dismissMode = dismiss ?? cfg.dismiss;
+  const ariaModalEffective = ariaModal ?? cfg.ariaModal;
+  const autoFocusEffective = autoFocus ?? cfg.autoFocus;
+  const trapEffective = focusTrap ?? cfg.trap;
+  const escapePriorityEffective = escapePriority ?? cfg.escapePriority ?? ESCAPE_PRIORITY.DIALOG;
+  const hasMask = cfg.mask;
+  const backdropEnabled = dismiss !== void 0 ? dismiss.includes("backdrop") : closeOnBackdrop;
+  const outsideEnabled = dismissMode.includes("outside");
+  const escapeEnabled = cfg.escapePriority !== null && (registerEscape ?? true) && typeof onClose === "function";
   const internalRef = (0, import_react8.useRef)(null);
   const ref = externalRef ?? internalRef;
   const maskRef = (0, import_react8.useRef)(null);
+  const downOnMask = (0, import_react8.useRef)(false);
+  const downInside = (0, import_react8.useRef)(false);
   const setMaskRef = (node2) => {
     maskRef.current = node2;
     if (typeof layerRef === "function") layerRef(node2);
     else if (layerRef && typeof layerRef === "object") layerRef.current = node2;
   };
+  const setBareRef = (node2) => {
+    if (typeof ref === "function") ref(node2);
+    else if (ref && typeof ref === "object") ref.current = node2;
+    if (!hasMask) {
+      if (typeof layerRef === "function") layerRef(node2);
+      else if (layerRef && typeof layerRef === "object") layerRef.current = node2;
+    }
+  };
+  const onCloseRef = (0, import_react8.useRef)(onClose);
+  onCloseRef.current = onClose;
+  const anchorRef = (0, import_react8.useRef)(anchor);
+  anchorRef.current = anchor;
   useEscape(() => {
-    onClose?.();
-  }, open && !leaving && typeof onClose === "function", { priority: escapePriority });
+    onCloseRef.current?.();
+  }, open && !leaving && escapeEnabled, { priority: escapePriorityEffective });
   useCloseLayer(() => {
-    onClose?.();
-  }, open && !leaving && typeof onClose === "function", { priority: escapePriority });
-  useModalFocusTrap(ref, open && !leaving && focusTrap, { initialFocusRef, isolateRootRef: maskRef });
+    onCloseRef.current?.();
+  }, open && !leaving && (hasMask || variant === "sheet") && escapeEnabled, { priority: escapePriorityEffective });
+  useModalFocusTrap(ref, open && !leaving && trapEffective, { initialFocusRef, isolateRootRef: maskRef });
   (0, import_react8.useEffect)(() => {
-    if (!open || leaving || !autoFocus || focusTrap) return;
+    if (!open || leaving || !autoFocusEffective || trapEffective) return;
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    if (active && active !== document.body && ref.current?.contains?.(active)) return;
     ref.current?.focus?.({ preventScroll: true });
-  }, [open, leaving, autoFocus, focusTrap, ref]);
+  }, [open, leaving, autoFocusEffective, trapEffective, ref]);
+  (0, import_react8.useEffect)(() => {
+    if (!open || leaving || !outsideEnabled || typeof document === "undefined") return void 0;
+    const onDown = (event) => {
+      if (typeof onCloseRef.current !== "function") return;
+      const node2 = ref.current;
+      if (!node2 || event.target instanceof Node === false) return;
+      if (node2.contains(event.target)) return;
+      if (ownedPopups([node2]).some((popup) => popup.contains?.(event.target))) return;
+      for (const within of anchorRef.current?.within ?? []) {
+        const el = within && typeof within === "object" && "current" in within ? within.current : within;
+        if (el?.contains?.(event.target)) return;
+      }
+      onCloseRef.current();
+    };
+    document.addEventListener("mousedown", onDown, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown, true);
+    };
+  }, [open, leaving, outsideEnabled, ref]);
   if (!open && !leaving) return null;
-  const sizeClass = size === "sm" ? "bt-ui-dialog-sm" : size === "lg" ? "bt-ui-dialog-lg" : "";
+  const sizeClass = size === "sm" ? "bt-ui-dialog-sm" : size === "lg" ? "bt-ui-dialog-lg" : size === "xl" ? "bt-ui-dialog-xl" : "";
   const dialogClasses = ["bt-ui-dialog", sizeClass, className].filter(Boolean).join(" ");
   const maskClasses = ["bt-ui-dialog-mask", maskClassName].filter(Boolean).join(" ");
   const handleBackdrop = () => {
-    if (closeOnBackdrop && !leaving) onClose?.();
+    if (backdropEnabled && !leaving) (onBackdrop ?? onClose)?.();
   };
-  const node = (0, import_react8.createElement)(
+  const dims = {};
+  if (width !== void 0) dims.width = width;
+  if (height !== void 0) dims.height = height;
+  if (maxHeight !== void 0) dims.maxHeight = maxHeight;
+  const nodeStyle = { ...dataAttrs?.style ?? {}, ...anchorStyle(anchor) ?? {}, ...style ?? {}, ...dims };
+  if (!hasMask && typeof effectiveLayer === "number") nodeStyle.zIndex = effectiveLayer;
+  const dialogNode = (0, import_react8.createElement)(
+    as,
+    {
+      ref: layerRef ? setBareRef : ref,
+      tabIndex: -1,
+      className: dialogClasses,
+      role,
+      "aria-modal": ariaModalEffective ? true : void 0,
+      "aria-label": label,
+      "aria-labelledby": ariaLabelledBy,
+      "data-variant": variant,
+      "data-frame": effectiveFrame,
+      "data-layer": !hasMask && typeof effectiveLayer === "string" ? effectiveLayer : void 0,
+      "data-leaving": leaving ? "" : void 0,
+      "aria-busy": busy || void 0,
+      "data-busy": busy ? "" : void 0,
+      ...dataAttrs,
+      onSubmit,
+      onMouseDown: (event) => {
+        downInside.current = true;
+        dataAttrs?.onMouseDown?.(event);
+      },
+      onKeyDownCapture: hasMask ? void 0 : onKeyDownCapture ?? dataAttrs?.onKeyDownCapture,
+      style: Object.keys(nodeStyle).length > 0 ? nodeStyle : void 0
+    },
+    header !== null ? header : title !== null ? (0, import_react8.createElement)(
+      "div",
+      { className: "bt-ui-dialog-head" },
+      (0, import_react8.createElement)("h2", { className: "bt-ui-dialog-title" }, title),
+      onClose ? (0, import_react8.createElement)("button", {
+        type: "button",
+        className: "bt-icon-btn bt-ui-dialog-close",
+        "aria-label": t("Close"),
+        title: t("Close"),
+        onClick: onClose
+      }, (0, import_react8.createElement)(CloseIcon)) : null
+    ) : null,
+    children,
+    footer ? (0, import_react8.createElement)("div", { className: "bt-ui-dialog-foot" }, footer) : null
+  );
+  const node = hasMask ? (0, import_react8.createElement)(
     "div",
     {
       ref: setMaskRef,
       className: maskClasses,
+      style: scrimStyle,
       "data-bt-dialog-mask": "",
+      "data-variant": variant,
+      "data-scrim": effectiveScrim,
+      "data-layer": typeof effectiveLayer === "string" ? effectiveLayer : void 0,
+      "data-local": local ? "" : void 0,
       "data-has-scrim": scrimClassName ? "" : void 0,
       "data-leaving": leaving ? "" : void 0,
       onKeyDownCapture,
       onMouseDown: !scrimClassName ? (event) => {
-        if (event.button === 0 && event.target === event.currentTarget) handleBackdrop();
+        if (event.button === 0 && event.target === event.currentTarget) {
+          downOnMask.current = true;
+          downInside.current = false;
+          handleBackdrop();
+        }
       } : void 0,
       onClick: !scrimClassName ? (event) => {
-        if (event.target === event.currentTarget && event.detail === 0) handleBackdrop();
+        const fromMask = downOnMask.current;
+        const fromInside = downInside.current;
+        downOnMask.current = false;
+        downInside.current = false;
+        if (!fromMask && !fromInside && event.target === event.currentTarget) handleBackdrop();
       } : void 0
     },
     scrimClassName ? (0, import_react8.createElement)("div", {
       className: scrimClassName,
-      style: scrimStyle,
       "data-bt-dialog-scrim": "",
       "aria-hidden": true,
       onClick: handleBackdrop
     }) : null,
-    (0, import_react8.createElement)(
-      as,
-      {
-        ref,
-        tabIndex: -1,
-        className: dialogClasses,
-        role: "dialog",
-        "aria-modal": ariaModal ? true : void 0,
-        "aria-label": label,
-        "aria-labelledby": ariaLabelledBy,
-        "data-leaving": leaving ? "" : void 0,
-        onSubmit,
-        ...dataAttrs
-      },
-      header !== null ? header : title !== null ? (0, import_react8.createElement)(
-        "div",
-        { className: "bt-ui-dialog-head" },
-        (0, import_react8.createElement)("h2", { className: "bt-ui-dialog-title" }, title),
-        onClose ? (0, import_react8.createElement)("button", {
-          type: "button",
-          className: "bt-icon-btn bt-ui-dialog-close",
-          "aria-label": t("Close"),
-          title: t("Close"),
-          onClick: onClose
-        }, (0, import_react8.createElement)(CloseIcon)) : null
-      ) : null,
-      children,
-      footer ? (0, import_react8.createElement)("div", { className: "bt-ui-dialog-foot" }, footer) : null
-    )
-  );
-  if (portal) {
-    const target = typeof document !== "undefined" && document?.body ? document.body : null;
-    return target ? (0, import_react_dom2.createPortal)(node, target) : node;
-  }
-  return node;
+    dialogNode
+  ) : dialogNode;
+  const target = resolvePortalTarget(portalTarget, portal);
+  return target ? (0, import_react_dom2.createPortal)(node, target) : node;
 }
 var DIALOG_CSS = `
-:where(.bt-ui-dialog-mask){position:fixed;inset:0;z-index:65;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.32);box-sizing:border-box;animation:bt-veil-in .18s ease-out backwards}
+:where(.bt-ui-dialog-mask){position:fixed;inset:0;z-index:var(--bt-z-modal);display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;animation:bt-veil-in .18s ease-out backwards}
+:where(.bt-ui-dialog-mask[data-layer="CONSOLE"]){z-index:var(--bt-z-console)}
+:where(.bt-ui-dialog-mask[data-layer="CONSOLE_CHILD"]){z-index:var(--bt-z-console-child)}
+:where(.bt-ui-dialog-mask[data-layer="PALETTE"]){z-index:var(--bt-z-palette)}
+:where(.bt-ui-dialog-mask[data-layer="MODAL"]){z-index:var(--bt-z-modal)}
+:where(.bt-ui-dialog-mask[data-layer="ALERT"]){z-index:var(--bt-z-alert)}
+:where(.bt-ui-dialog-mask[data-layer="LIGHTBOX"]){z-index:var(--bt-z-lightbox)}
+:where(.bt-ui-dialog-mask[data-scrim="dim"]){background:rgba(0,0,0,.32)}
+:where(.bt-ui-dialog-mask[data-scrim="dark"]){background:rgba(0,0,0,.46)}
+:where(.bt-ui-dialog-mask[data-scrim="blur"]){background:var(--bt-palette-scrim,rgba(0,0,0,.28));-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+:where(.bt-ui-dialog-mask[data-scrim="none"]){background:transparent}
+:where(.bt-ui-dialog-mask[data-variant="console"]){inset:var(--bt-chrome-top,0px) 0 0;padding:0;font-family:var(--bt-font)}
+:where(.bt-ui-dialog-mask[data-variant="console"][data-scrim="blur"]){background:rgba(0,0,0,.32)}
+:where(body[data-ds-dark-theme] .bt-ui-dialog-mask[data-variant="console"][data-scrim="blur"]){background:rgba(0,0,0,.5)}
+:where(.bt-ui-dialog-mask[data-variant="palette"]){inset:var(--bt-chrome-top,0px) 0 0;align-items:flex-start;padding-top:12vh}
+:where(.bt-ui-dialog-mask[data-variant="palette"][data-scrim="dim"]){background:rgba(0,0,0,.18)}
+:where(body[data-ds-dark-theme] .bt-ui-dialog-mask[data-variant="palette"][data-scrim="dim"]){background:rgba(0,0,0,.38)}
+:where(.bt-ui-dialog-mask[data-variant="palette"][data-local]){position:absolute;inset:0;z-index:20;padding-top:84px;border-radius:inherit;background:var(--bt-palette-scrim)}
+:where(.bt-ui-dialog-mask[data-variant="lightbox"]){display:grid;place-items:center;background:rgba(0,0,0,.72)}
 :where(.bt-ui-dialog-mask[data-has-scrim]){background:transparent}
 :where(.bt-ui-dialog-mask[data-leaving]){opacity:0;pointer-events:none;transition:opacity .16s ease}
-:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask){padding-top:max(20px,var(--bt-titlebar-h,var(--dsb-band,40px)))}
-:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask:not([data-has-scrim]))::before,:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-has-scrim]>[data-bt-dialog-scrim])::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-titlebar-h,var(--dsb-band,40px));-webkit-app-region:drag;app-region:drag;z-index:1}
+:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask:not([data-variant="console"]):not([data-variant="palette"]):not([data-variant="lightbox"]):not([data-local])){padding-top:max(20px,var(--bt-titlebar-h,var(--dsb-band,40px)))}
+:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask:not([data-has-scrim]))::before,:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-has-scrim]>[data-bt-dialog-scrim])::before{content:"";position:absolute;inset:0 0 auto;height:var(--bt-modal-drag-h,var(--bt-titlebar-h,var(--dsb-band,40px)));-webkit-app-region:drag;app-region:drag;z-index:1}
 :where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-leaving]:not([data-has-scrim]))::before,:where(:is(html[data-windows-titlebar],html[data-platform=darwin]):not([data-fullscreen]) .bt-ui-dialog-mask[data-leaving][data-has-scrim]>[data-bt-dialog-scrim])::before{-webkit-app-region:initial;app-region:initial}
-:where(.bt-ui-dialog){position:relative;z-index:2;display:flex;flex-direction:column;width:min(520px,100%);max-height:min(760px,calc(100% - 16px));border-radius:16px;background:var(--bt-main);border:.5px solid var(--bt-line-2);box-shadow:0 24px 80px rgba(0,0,0,.24);color:var(--bt-ink);outline:none;overflow:hidden;-webkit-app-region:no-drag;app-region:no-drag;animation:bt-dialog-rise ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} backwards}
+:where(.bt-ui-dialog){position:relative;z-index:2;width:min(520px,100%);max-height:min(760px,calc(100% - 16px));border-radius:16px;background:var(--bt-main);border:.5px solid var(--bt-line-2);box-shadow:0 24px 80px rgba(0,0,0,.24);color:var(--bt-ink);outline:none;overflow:hidden;-webkit-app-region:no-drag;app-region:no-drag;animation:bt-dialog-rise ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} backwards}
+:where(.bt-ui-dialog:not([data-frame="none"]):not([data-variant="console"]):not([data-variant="anchored"])){display:flex;flex-direction:column}
 :where(.bt-ui-dialog-sm){width:min(420px,100%)}
 :where(.bt-ui-dialog-lg){width:min(680px,100%)}
+:where(.bt-ui-dialog-xl){width:min(1100px,100%);height:min(780px,calc(100% - 16px))}
+:where(.bt-ui-dialog[data-variant="console"]){max-height:none}
+:where(.bt-ui-dialog[data-variant="palette"]){width:min(560px,100%)}
+:where(.bt-ui-dialog[data-variant="anchored"]){width:auto;max-height:none;overflow:visible;border-radius:12px}
+:where(.bt-ui-dialog[data-variant="sheet"],.bt-ui-dialog[data-variant="stage"]){z-index:2}
+:where(.bt-ui-dialog[data-frame="none"]){width:auto;max-height:none;background:transparent;border:0;border-radius:0;box-shadow:none;overflow:visible;animation:none}
+:where(.bt-ui-dialog[data-layer="POPOVER"]){z-index:var(--bt-z-popover)}
+:where(.bt-ui-dialog[data-layer="COACH"]){z-index:var(--bt-z-coach)}
 :where(.bt-ui-dialog-mask[data-leaving]>.bt-ui-dialog){animation:bt-dialog-sink .16s ease forwards}
+:where(.bt-ui-dialog[data-frame="none"][data-leaving]){animation:none}
 :where(.bt-ui-dialog-head){display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 16px 0}
 :where(.bt-ui-dialog-title){margin:0;font-size:15px;line-height:20px;font-weight:600;color:var(--bt-ink)}
 :where(.bt-ui-dialog-close){flex:none}
 :where(.bt-ui-dialog-foot){display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 16px 16px}
-:where(.bt-ui-dialog-mask button){transition:background-color .12s ease,color .12s ease,${spring(SPRING_SHAPE, "transform")}}
+:where(.bt-ui-dialog-mask button){transition:background-color .12s ease,color .12s ease,${/* @__PURE__ */ spring(SPRING_SHAPE, "transform")}}
 @media (prefers-reduced-motion:reduce){:where(.bt-ui-dialog-mask,.bt-ui-dialog,.bt-ui-dialog-mask[data-leaving]>.bt-ui-dialog){animation:none;transition:none}}
 `;
 
@@ -43838,6 +44025,24 @@ var ISLAND_CSS = `
 :where(.bt-cgoal-island-btn svg){width:13px;height:13px}
 @media (prefers-reduced-motion:reduce){:where(.bt-island-panel){animation:none}:where(.bt-island-page-btn,.bt-island-page-dot){transition:none}}
 `;
+
+// src/client/ui/layers.js
+var LAYER = Object.freeze({
+  PANE: 45,
+  FLOAT: 50,
+  CONSOLE: 60,
+  CONSOLE_CHILD: 61,
+  POPOVER: 65,
+  PALETTE: 70,
+  MODAL: 75,
+  ALERT: 82,
+  SELECT: 85,
+  LIGHTBOX: 90,
+  COACH: 95,
+  TOAST: 1e3,
+  DRAG: 2147483647
+});
+var LAYER_CSS = `:root{--bt-z-pane:${LAYER.PANE};--bt-z-float:${LAYER.FLOAT};--bt-z-console:${LAYER.CONSOLE};--bt-z-console-child:${LAYER.CONSOLE_CHILD};--bt-z-popover:${LAYER.POPOVER};--bt-z-palette:${LAYER.PALETTE};--bt-z-modal:${LAYER.MODAL};--bt-z-alert:${LAYER.ALERT};--bt-z-select:${LAYER.SELECT};--bt-z-lightbox:${LAYER.LIGHTBOX};--bt-z-coach:${LAYER.COACH};--bt-z-toast:${LAYER.TOAST};--bt-z-drag:${LAYER.DRAG}}`;
 
 // src/client/ui/slider.js
 var import_react10 = require("react");
@@ -44214,7 +44419,7 @@ function PopoverMenu({
 }
 
 // src/client/ui/index.js
-var UI_CSS = ISLAND_CSS + CARD_CSS + SLIDER_CSS + DIALOG_CSS + CONTROLS_CSS;
+var UI_CSS = LAYER_CSS + ISLAND_CSS + CARD_CSS + SLIDER_CSS + DIALOG_CSS + CONTROLS_CSS;
 
 // src/client/styles-dsh.js
 var SHELL_FRAME = ':is([class*="_frame"],.dshDesktopFrame)';
@@ -48434,7 +48639,7 @@ function QuestionCard({ sessionId, matched, actions }) {
   const onDismiss = () => runSettle("dismissed", () => pending.dismiss());
   return (0, import_react25.createElement)(QuestionView, { key: `${requestId}:${index}`, question, initialOwn, onOwnChange, onAnswer, onDismiss, busy, ownAnswer: true, raised: true });
 }
-function PendingQuestion({ sessionId, question, actions, inline, enterToSend = true, bare: bare2 = false }) {
+function PendingQuestion({ sessionId, question, actions, inline, enterToSend = true, bare: bare3 = false }) {
   const [answered, setAnswered] = (0, import_react25.useState)(null);
   const [busy, setBusy] = (0, import_react25.useState)(false);
   const busyRef = (0, import_react25.useRef)(false);
@@ -48477,7 +48682,7 @@ function PendingQuestion({ sessionId, question, actions, inline, enterToSend = t
   const onDismiss = () => run2(() => actions.dismissQuestion(sessionId), { outcome: "dismissed" });
   return (0, import_react25.createElement)(
     "div",
-    { ref: boxRef, className: bare2 ? "bt-q-hold" : inline ? "bt-q-inline" : "bt-q-dock" },
+    { ref: boxRef, className: bare3 ? "bt-q-hold" : inline ? "bt-q-inline" : "bt-q-dock" },
     (0, import_react25.createElement)(QuestionView, { key: question.id, question, initialOwn, onOwnChange, onAnswer, onDismiss, onInteract: hold, busy, ownAnswer: question.allowCustom === true, raised: !inline, enterToSend })
   );
 }
@@ -49362,7 +49567,7 @@ var COMPUTER_CSS = `
 .bt-cview-step{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--bt-ink-2)}
 .bt-cview-step[data-ok=no]{color:var(--bt-danger)}
 .bt-cview-step-err{font-size:11px}
-.bt-cbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:8px;max-width:min(760px,calc(100vw - 32px));padding:6px 12px;border-radius:999px;background:var(--bt-glass-bg);border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-glass-shadow);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font-size:12.5px}
+.bt-cbar{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:var(--bt-z-float);display:flex;align-items:center;gap:8px;max-width:min(760px,calc(100vw - 32px));padding:6px 12px;border-radius:999px;background:var(--bt-glass-bg);border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-glass-shadow);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font-size:12.5px}
 .bt-cbar-live{flex:none;width:7px;height:7px;border-radius:50%;corner-shape:round;background:var(--bt-danger);box-shadow:0 0 0 3px var(--bt-danger-glow)}
 .bt-cbar-sep{flex:none;width:1px;height:14px;background:var(--bt-line);opacity:.7}
 .bt-cbar-entry{display:flex;align-items:center;gap:6px;min-width:0}
@@ -49649,7 +49854,7 @@ function SettledView({ id, title, view, answer = null, closed }) {
     ) : null
   }, (0, import_react30.createElement)(SettledViewBody, { view, answer }));
 }
-function PendingView({ sessionId, view, actions, inline, bare: bare2 = false }) {
+function PendingView({ sessionId, view, actions, inline, bare: bare3 = false }) {
   const [answered, setAnswered] = (0, import_react30.useState)(null);
   const [busy, setBusy] = (0, import_react30.useState)(false);
   const busyRef = (0, import_react30.useRef)(false);
@@ -49684,7 +49889,7 @@ function PendingView({ sessionId, view, actions, inline, bare: bare2 = false }) 
   const onDismiss = () => run2(() => actions.dismissView(sessionId));
   return (0, import_react30.createElement)(
     "div",
-    { ref: boxRef, className: bare2 ? "bt-q-hold" : inline ? "bt-q-inline" : "bt-q-dock", onFocusCapture: hold, onPointerDownCapture: hold },
+    { ref: boxRef, className: bare3 ? "bt-q-hold" : inline ? "bt-q-inline" : "bt-q-dock", onFocusCapture: hold, onPointerDownCapture: hold },
     (0, import_react30.createElement)(Card, { key: view.id, title: view.title ?? "", view: view.view, onSubmit, onDismiss, busy, raised: !inline })
   );
 }
@@ -54770,8 +54975,6 @@ function MemoryDialog({ owner, actions, leaving = false }) {
   const inputRef = (0, import_react40.useRef)(null);
   const now3 = useNow(3e4);
   const close = (0, import_react40.useCallback)(() => actions.closeMemory(), []);
-  useEscape(close, !leaving);
-  useCloseLayer(close, !leaving);
   useMenuDismiss(menu, menuRef, dotsRef, () => setMenu(false));
   useMenuDismiss(moveOpen, moveRef, moveAnchor, () => setMoveOpen(false));
   (0, import_react40.useEffect)(() => {
@@ -54883,12 +55086,19 @@ function MemoryDialog({ owner, actions, leaving = false }) {
   const status = view === null ? "" : page === "entries" ? count === 1 ? t("1 entry") : t("{count} entries", { count }) : view.summarizing && view.summary ? t("Updating…") : view.summary && view.fresh ? when3 ? t("Updated {time}", { time: when3 }) : t("Updated just now") : "";
   const busy = answer?.pending === true;
   return (0, import_react40.createElement)(
-    "div",
-    { className: "bt-mem-layer", "data-leaving": leaving || void 0 },
-    (0, import_react40.createElement)("div", { className: "bt-scrim bt-mem-scrim", onMouseDown: close }),
+    import_react40.Fragment,
+    null,
     (0, import_react40.createElement)(
-      "div",
-      { className: "bt-mem", role: "dialog", "aria-modal": true, "aria-label": t("{name}'s memory", { name: owner.name }) },
+      Dialog,
+      {
+        variant: "console",
+        layer: "CONSOLE_CHILD",
+        size: "lg",
+        leaving,
+        label: t("{name}'s memory", { name: owner.name }),
+        onClose: close,
+        className: "bt-mem"
+      },
       (0, import_react40.createElement)(
         "div",
         { className: "bt-mem-head" },
@@ -56388,8 +56598,8 @@ function AvatarEditor({ bot, room: room2, actions, run: run2, onClose, leaving =
   const hasPhoto = Boolean(look.image);
   const glide2 = useGlide(tab, { syncKey: `${t("Bot")}:${t("Upload")}:${t("Library")}` });
   return (0, import_react44.createElement)(
-    "div",
-    { ref, className: "bt-avedit", role: "dialog", "aria-label": t("Avatar editor"), "data-leaving": leaving || void 0 },
+    Dialog,
+    { variant: "anchored", dismiss: "none", dialogRef: ref, leaving, label: t("Avatar editor"), className: "bt-avedit" },
     (0, import_react44.createElement)(
       "div",
       { className: "bt-avedit-top" },
@@ -59767,7 +59977,6 @@ async function* fileChunks(call2, target) {
 
 // src/client/user-message.js
 var import_react52 = require("react");
-var import_react_dom9 = require("react-dom");
 init_mentions();
 init_i18n();
 init_text();
@@ -59930,9 +60139,6 @@ function EarlierImageLightbox({ popupRoot, previewSrc, sessionId, attachmentId, 
   const open = popupRoot !== null;
   const dialog = (0, import_react52.useRef)(null);
   const closeButton = (0, import_react52.useRef)(null);
-  useModalFocusTrap(dialog, open && popupRoot !== popupRoot.ownerDocument.body, { initialFocusRef: closeButton });
-  useEscape(onClose, open, { priority: ESCAPE_PRIORITY.LIGHTBOX });
-  useCloseLayer(onClose, open, { priority: ESCAPE_PRIORITY.LIGHTBOX });
   (0, import_react52.useEffect)(() => {
     if (!open || !sessionId || !attachmentId) {
       setFullSrc(null);
@@ -59948,17 +60154,17 @@ function EarlierImageLightbox({ popupRoot, previewSrc, sessionId, attachmentId, 
   }, [open, sessionId, attachmentId]);
   if (!open || !popupRoot) return null;
   const shown = fullSrc || previewSrc;
-  return (0, import_react_dom9.createPortal)((0, import_react52.createElement)(
-    "div",
+  return (0, import_react52.createElement)(
+    Dialog,
     {
-      ref: dialog,
-      className: "bt-lightbox",
-      role: "dialog",
-      "aria-modal": true,
-      "aria-label": alt,
-      onClick: (event) => {
-        if (event.target === event.currentTarget) onClose();
-      }
+      variant: "lightbox",
+      portalTarget: popupRoot,
+      dialogRef: dialog,
+      label: alt,
+      onClose,
+      focusTrap: popupRoot !== popupRoot.ownerDocument.body,
+      initialFocusRef: closeButton,
+      className: "bt-lightbox"
     },
     (0, import_react52.createElement)("button", {
       ref: closeButton,
@@ -59974,7 +60180,7 @@ function EarlierImageLightbox({ popupRoot, previewSrc, sessionId, attachmentId, 
       (0, import_react52.createElement)("img", { className: "bt-lightbox-img", src: shown, alt }),
       alt ? (0, import_react52.createElement)("figcaption", { className: "bt-lightbox-cap" }, alt) : null
     )
-  ), popupRoot);
+  );
 }
 function EarlierUserImage({ sessionId, attachment }) {
   const name = attachment?.name || t("Image");
@@ -60282,7 +60488,7 @@ var USER_MESSAGE_CSS = `
 .bt-uimg-btn{padding:0;border:.5px solid var(--bt-line-2);border-radius:12px;overflow:hidden;background:var(--bt-card);cursor:zoom-in;display:block;max-width:240px;max-height:220px;line-height:0}
 .bt-uimg-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 .bt-uimg{display:block;max-width:240px;max-height:220px;width:auto;height:auto;object-fit:cover}
-.bt-lightbox{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:24px;background:rgba(0,0,0,.72)}
+.bt-lightbox{display:grid;place-items:center}
 .bt-lightbox-close{position:fixed;top:16px;right:16px;width:36px;height:36px;padding:0;border:0;border-radius:50%;display:inline-grid;place-items:center;background:var(--bt-card);color:var(--bt-ink);cursor:pointer;box-shadow:var(--bt-glass-shadow)}
 .bt-lightbox-close:hover{background:var(--bt-hover)}
 .bt-lightbox-close:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
@@ -60314,7 +60520,7 @@ body:not([data-bt-layout=flat]) .bt-group-msg>.bt-pfiles{margin-left:30px}
 
 // src/client/cells.js
 var import_react53 = require("react");
-var import_react_dom10 = require("react-dom");
+var import_react_dom9 = require("react-dom");
 init_text();
 init_i18n();
 var useNullUi = () => null;
@@ -60565,7 +60771,7 @@ function MessageTools({ text, name, sessionId, react, actions, open: tapped }) {
     react ? (0, import_react53.createElement)("button", { type: "button", className: "bt-tool", "aria-label": t("Add reaction"), title: t("Add reaction"), "aria-expanded": panel?.kind === "react", onClick: (event) => open("react", event) }, (0, import_react53.createElement)(SmileIcon)) : null,
     sessionId ? (0, import_react53.createElement)("button", { type: "button", className: "bt-tool", "aria-label": t("Reply"), title: t("Reply"), onClick: () => actions.quote(sessionId, text) }, (0, import_react53.createElement)(ReplyIcon)) : null,
     (0, import_react53.createElement)("button", { type: "button", className: "bt-tool", "aria-label": t("More message actions"), title: t("More"), "aria-haspopup": "menu", "aria-expanded": panel?.kind === "more", onClick: (event) => open("more", event) }, copied ? (0, import_react53.createElement)(CheckIcon) : (0, import_react53.createElement)(DotsIcon)),
-    panel?.kind === "react" ? (0, import_react_dom10.createPortal)((0, import_react53.createElement)(
+    panel?.kind === "react" ? (0, import_react_dom9.createPortal)((0, import_react53.createElement)(
       "div",
       { ref: pop, className: "bt-react-strip", role: "menu", "aria-label": t("Reactions"), style: place, onKeyDown: onMenuKeyDown },
       REACTIONS.map((emoji) => (0, import_react53.createElement)("button", { key: emoji, type: "button", role: "menuitem", "aria-label": emoji, onClick: () => {
@@ -60573,7 +60779,7 @@ function MessageTools({ text, name, sessionId, react, actions, open: tapped }) {
         react(emoji);
       } }, emoji))
     ), popupRoot) : null,
-    panel?.kind === "more" ? (0, import_react_dom10.createPortal)((0, import_react53.createElement)(
+    panel?.kind === "more" ? (0, import_react_dom9.createPortal)((0, import_react53.createElement)(
       "div",
       { ref: pop, className: "bt-menu", role: "menu", "aria-label": t("Message actions"), style: place, onKeyDown: onMenuKeyDown },
       item(t("Copy"), CopyIcon, copy2),
@@ -62655,7 +62861,7 @@ function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHel
 
 // src/client/activity-row.js
 var import_react54 = require("react");
-var import_react_dom11 = require("react-dom");
+var import_react_dom10 = require("react-dom");
 init_i18n();
 var PHRASE_HOLD_MS = 800;
 var STREAM_PAUSE_MS = 3e3;
@@ -62910,7 +63116,7 @@ function ActivityIndicator({ sessionId, away = false, useRoster, useSessionStatu
     (0, import_react54.createElement)("span", { key: `${shown.key}:${shown.at}`, className: "bt-typing-label" }, (0, import_react54.createElement)(Shimmer, null, `${shown.text}…`)),
     elapsedAt > 0 ? (0, import_react54.createElement)(Elapsed, { key: "time", at: elapsedAt, className: "bt-typing-time" }) : null
   ];
-  return (0, import_react_dom11.createPortal)((0, import_react54.createElement)(
+  return (0, import_react_dom10.createPortal)((0, import_react54.createElement)(
     "div",
     {
       className: "bt-typing",
@@ -63049,7 +63255,7 @@ function statusFacts(bot, work, roster, { running = false } = {}) {
 
 // src/client/sidebar.js
 var import_react57 = require("react");
-var import_react_dom12 = require("react-dom");
+var import_react_dom11 = require("react-dom");
 init_text();
 init_i18n();
 var MAX_COLLAPSE_RETRIES = 3;
@@ -63764,7 +63970,7 @@ function useListGlide(listRef, layout, key) {
   }, [layout, key]);
 }
 function LeftColumn({ columnRef, mode, width, onGrip, leaving, children }) {
-  return (0, import_react_dom12.createPortal)((0, import_react57.createElement)(
+  return (0, import_react_dom11.createPortal)((0, import_react57.createElement)(
     "div",
     { ref: columnRef, className: "bt-leftcol", "data-left": mode, "data-leaving": leaving || void 0, "aria-hidden": leaving || void 0, style: { width: `${width}px` } },
     children,
@@ -63776,7 +63982,7 @@ function TitleToggle({ hidden, mode, onToggle }) {
   const titlebar = document.documentElement.hasAttribute("data-windows-titlebar");
   if (!titlebar && !hidden) return null;
   const label = t(hidden ? "Expand sidebar" : "Collapse sidebar");
-  return (0, import_react_dom12.createPortal)((0, import_react57.createElement)("button", {
+  return (0, import_react_dom11.createPortal)((0, import_react57.createElement)("button", {
     type: "button",
     className: titlebar ? "bt-title-toggle" : "bt-round bt-title-toggle",
     "data-left": mode,
@@ -64591,9 +64797,9 @@ function UpdateButton({ useUpdate, actions }) {
       "aria-expanded": open,
       onClick: toggle
     }, (0, import_react57.createElement)(CloudDownloadIcon, { done: phase === "installed" || phase === "updated" }), phase === "failed" || dshPhase === "failed" ? (0, import_react57.createElement)("span", { className: "bt-update-dot", "aria-hidden": true }) : null),
-    shown && box ? (0, import_react_dom12.createPortal)((0, import_react57.createElement)(
-      "div",
-      { className: "bt-update-pop", role: "dialog", "aria-label": update?.available || phase !== "idle" ? t("DS Bot update") : t("DSH update"), style: box, "data-leaving": leaving || void 0 },
+    shown && box ? (0, import_react57.createElement)(
+      Dialog,
+      { variant: "anchored", dismiss: "none", portal: true, leaving, label: update?.available || phase !== "idle" ? t("DS Bot update") : t("DSH update"), style: box, className: "bt-update-pop" },
       update?.available || phase !== "idle" ? (0, import_react57.createElement)(
         import_react57.Fragment,
         null,
@@ -64630,7 +64836,7 @@ function UpdateButton({ useUpdate, actions }) {
           }, dshPhase === "installing" ? t("Updating…") : dshPhase === "failed" ? t("Try again") : t("Update"))
         )
       ) : null
-    ), document.body) : null
+    ) : null
   );
 }
 function YouAvatar() {
@@ -64794,12 +65000,12 @@ function AccountLauncher({ seat = true, settingsOpen, openSettings: seatOpenSett
       { ref: button, type: "button", className: "bt-account", "aria-label": t("Account"), "aria-haspopup": "menu", "aria-expanded": open, onClick: toggle },
       (0, import_react57.createElement)("span", { className: "bt-you", "aria-hidden": true }, (0, import_react57.createElement)(GearIcon))
     ),
-    open && box ? (0, import_react_dom12.createPortal)((0, import_react57.createElement)(
+    open && box ? (0, import_react_dom11.createPortal)((0, import_react57.createElement)(
       "div",
       { ref: menuRef, className: "bt-menu bt-menu-up bt-account-menu", role: "menu", "aria-label": t("Account"), style: box },
       confirm !== null ? (0, import_react57.createElement)(
-        "div",
-        { className: "bt-confirm", role: "alertdialog", "aria-label": confirmLabel },
+        Dialog,
+        { variant: "inline", role: "alertdialog", label: confirmLabel, className: "bt-confirm", dismiss: "none" },
         (0, import_react57.createElement)("p", { className: "bt-confirm-text" }, confirmText),
         signOutError !== "" ? (0, import_react57.createElement)("p", { className: "bt-confirm-error", role: "alert" }, signOutError) : null,
         (0, import_react57.createElement)(
@@ -64892,7 +65098,7 @@ function glideOnto(mark2, from) {
   const inner = document.createElement("div");
   const copy2 = mark2.cloneNode(true);
   copy2.removeAttribute("data-live");
-  Object.assign(outer.style, { position: "fixed", left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`, zIndex: "2147483647", pointerEvents: "none" });
+  Object.assign(outer.style, { position: "fixed", left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px`, zIndex: String(LAYER.DRAG), pointerEvents: "none" });
   Object.assign(inner.style, { width: "100%", height: "100%", transformOrigin: "0 0" });
   Object.assign(copy2.style, { width: "100%", height: "100%" });
   copy2.style.setProperty("--bt-ink-deepseek", getComputedStyle(mark2).getPropertyValue("--bt-ink-deepseek"));
@@ -65046,7 +65252,7 @@ var SIDEBAR_CSS = `
 .bt-update[data-phase=installing] .bt-cloud-arrow{animation:bt-cloud-drop 1.1s cubic-bezier(.45,0,.55,1) infinite}
 @keyframes bt-cloud-drop{0%{transform:translateY(-3px);opacity:0}35%{opacity:1}70%{transform:translateY(1px);opacity:1}100%{transform:translateY(2px);opacity:0}}
 .bt-update-dot{position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:#E5484D;box-shadow:0 0 0 1.5px var(--bt-sidebar)}
-.bt-update-pop{position:fixed;z-index:60;width:280px;padding:14px 14px 12px;border-radius:16px;background:var(--bt-glass-bg);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-glass-shadow);color:var(--bt-ink);box-sizing:border-box;transform-origin:top left;font-family:var(--bt-font);animation:bt-update-pop ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing}}
+.bt-update-pop{position:fixed;z-index:var(--bt-z-popover);width:280px;padding:14px 14px 12px;border-radius:16px;background:var(--bt-glass-bg);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-glass-shadow);color:var(--bt-ink);box-sizing:border-box;transform-origin:top left;font-family:var(--bt-font);animation:bt-update-pop ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing}}
 .bt-update-pop[data-leaving]{animation:bt-pop-out .12s cubic-bezier(.4,0,1,1) forwards;pointer-events:none}
 @keyframes bt-update-pop{from{opacity:0;transform:scale(.96);filter:var(--bt-fx-blur-4,blur(4px))}}
 .bt-update-title{font-size:14px;line-height:20px;font-weight:600}
@@ -65580,7 +65786,7 @@ var FEEDBACK_CSS = `
 .bt-fb-text{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
 .bt-fb-code{flex:none;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
 .bt-event-error{color:var(--bt-danger,#e02135)}
-.bt-toast{position:fixed;left:50%;bottom:74px;z-index:1000;display:flex;align-items:center;gap:8px;max-width:min(560px,calc(100vw - 32px));padding:8px 8px 8px 14px;border-radius:12px;background:var(--bt-card,#fff);color:var(--bt-ink,#141414);border:1px solid var(--bt-line-2,rgba(0,0,0,.15));box-shadow:0 8px 28px rgba(0,0,0,.14);font-size:13px;line-height:18px;transform:translateX(-50%);animation:bt-toast-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-veil-in .2s ease-out}
+.bt-toast{position:fixed;left:50%;bottom:74px;z-index:var(--bt-z-toast);display:flex;align-items:center;gap:8px;max-width:min(560px,calc(100vw - 32px));padding:8px 8px 8px 14px;border-radius:12px;background:var(--bt-card,#fff);color:var(--bt-ink,#141414);border:1px solid var(--bt-line-2,rgba(0,0,0,.15));box-shadow:0 8px 28px rgba(0,0,0,.14);font-size:13px;line-height:18px;transform:translateX(-50%);animation:bt-toast-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-veil-in .2s ease-out}
 .bt-toast{bottom:calc(74px + env(safe-area-inset-bottom,0px))}
 .bt-toast[data-leaving]{opacity:0;transform:translate(-50%,6px) scale(.98);filter:blur(3px);transition:opacity .18s ease-in,transform .18s ease-in,filter .18s ease-in}
 .bt-toast-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
@@ -65837,7 +66043,6 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, 
     if (!active) return;
     setStepState((prev2) => ({ key: tourKey, index: Math.max(0, (prev2.key === tourKey ? prev2.index : 0) - 1) }));
   }, [active, tourKey]);
-  useEscape(dismiss, active, { priority: ESCAPE_PRIORITY.TOUR });
   (0, import_react60.useLayoutEffect)(() => {
     if (!active) return void 0;
     const dialog = dialogRef?.current ?? layerRef.current?.closest?.(".bt-settings");
@@ -66016,15 +66221,18 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, 
     clipPath: `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${activeSpot.left}px ${activeSpot.top}px, ${activeSpot.left}px ${activeSpot.top + activeSpot.height}px, ${activeSpot.left + activeSpot.width}px ${activeSpot.top + activeSpot.height}px, ${activeSpot.left + activeSpot.width}px ${activeSpot.top}px, ${activeSpot.left}px ${activeSpot.top}px, 0 0)`
   } : void 0;
   return (0, import_react60.createElement)(
-    "div",
+    Dialog,
     {
-      ref: layerRef,
+      variant: "coach",
+      local: true,
+      ariaModal: false,
+      dismiss: "none",
+      escapePriority: ESCAPE_PRIORITY.TOUR,
+      dialogRef: layerRef,
+      label: t(shownStep.title),
+      onClose: dismiss,
       className: "bt-tour-layer",
-      role: "dialog",
-      "aria-modal": false,
-      "aria-label": t(shownStep.title),
-      "data-tour-mode": tour.mode,
-      "data-tour-step": shownStep.target
+      dataAttrs: { "data-tour-mode": tour.mode, "data-tour-step": shownStep.target }
     },
     (0, import_react60.createElement)("div", {
       className: activeSpot ? "bt-tour-backdrop" : "bt-tour-backdrop bt-tour-backdrop-dim",
@@ -66074,7 +66282,7 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, 
 
 // src/client/settings-preferences.js
 var import_react61 = require("react");
-var import_react_dom13 = require("react-dom");
+var import_react_dom12 = require("react-dom");
 init_i18n();
 var PREFERENCE_ITEMS = /* @__PURE__ */ new Set(["language", "transcript-view", "link-opening", "composer-enter", "performance-usage", "permission"]);
 var CHAT_CHOICES = {
@@ -66140,13 +66348,13 @@ function PreferenceSelect({ label, value, options, disabled, pick: pick2 }) {
         }
       }
     }, selected?.label ?? (options.length === 0 ? t("Loading…") : value ?? "")),
-    menu.shownPlace ? (0, import_react_dom13.createPortal)((0, import_react61.createElement)("div", {
+    menu.shownPlace ? (0, import_react_dom12.createPortal)((0, import_react61.createElement)("div", {
       ref: menu.menu,
       role: "menu",
       "aria-label": label,
       className: "bt-menu",
       "data-leaving": menu.leaving ? "" : void 0,
-      style: { ...menu.shownPlace, overflowY: "auto", zIndex: 1100 },
+      style: { ...menu.shownPlace, overflowY: "auto", zIndex: LAYER.SELECT },
       onKeyDown: (event) => {
         if (event.key === "Tab") menu.close();
       }
@@ -67091,7 +67299,7 @@ function visibleClassicSessions(roster, sessionsById = {}) {
 
 // src/client/quota-strip.js
 var import_react62 = require("react");
-var import_react_dom14 = require("react-dom");
+var import_react_dom13 = require("react-dom");
 init_i18n();
 var AUTO_REFRESH_MS = 12e4;
 var RETURN_REFETCH_MS = 6e4;
@@ -67812,7 +68020,7 @@ function QuotaHoverRow({
       paths.map((item, idx) => (0, import_react62.createElement)("div", { key: idx, className: "bt-la-pop-path" }, item))
     ) : null
   ) : null;
-  const portal = popNode === null ? null : typeof document !== "undefined" && document.body ? (0, import_react_dom14.createPortal)(popNode, document.body) : popNode;
+  const portal = popNode === null ? null : typeof document !== "undefined" && document.body ? (0, import_react_dom13.createPortal)(popNode, document.body) : popNode;
   return (0, import_react62.createElement)("div", {
     ref: anchorRef,
     className: supportsQuota ? "bt-la-item bt-la-hover-quota" : "bt-la-item bt-la-hover-detail",
@@ -71017,8 +71225,8 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
   );
   if (inline) return (0, import_react70.createElement)("div", { className: "bt-create-inline", role: "group", "aria-label": t("Create Bot") }, card);
   return (0, import_react70.createElement)(
-    "div",
-    { ref: dialogRef, className: "bt-create", role: "dialog", "aria-modal": true, "aria-label": t("Create Bot") },
+    Dialog,
+    { variant: "sheet", ariaModal: true, dismiss: "none", dialogRef, label: t("Create Bot"), className: "bt-create" },
     (0, import_react70.createElement)(
       "div",
       { className: "bt-create-head" },
@@ -71032,7 +71240,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
 
 // src/client/permission-picker.js
 var import_react71 = require("react");
-var import_react_dom15 = require("react-dom");
+var import_react_dom14 = require("react-dom");
 init_i18n();
 var LABELS2 = {
   "read-only": "Read only",
@@ -71178,7 +71386,7 @@ function PermissionPicker({ catalog, saved, onPick, repick = false, wide = false
       ),
       (0, import_react71.createElement)(Caret)
     ),
-    shownPlace && portalTarget ? (0, import_react_dom15.createPortal)((0, import_react71.createElement)("div", {
+    shownPlace && portalTarget ? (0, import_react_dom14.createPortal)((0, import_react71.createElement)("div", {
       ref: menu,
       className: `bt-menu bt-model-menu bt-perm-menu${shownPlace.bottom !== void 0 ? " bt-menu-up" : ""}`,
       role: "menu",
@@ -71711,8 +71919,8 @@ var qrcode = function(typeNumber, errorCorrectionLevel) {
             if (byteIndex < data.length) {
               dark = (data[byteIndex] >>> bitIndex & 1) == 1;
             }
-            const mask = maskFunc(row, col - c);
-            if (mask) {
+            const mask2 = maskFunc(row, col - c);
+            if (mask2) {
               dark = !dark;
             }
             _modules[row][col - c] = dark;
@@ -73198,7 +73406,7 @@ var stringToBytes = qrcode.stringToBytes;
 
 // src/client/im-page.js
 var import_react73 = require("react");
-var import_react_dom16 = require("react-dom");
+var import_react_dom15 = require("react-dom");
 init_i18n();
 var BRAND = { telegram: "telegram", weixin: "wechat", qq: "qq", discord: "discord", slack: "slack" };
 var MONO = { feishu: "飞", dingtalk: "钉", wecom: "企" };
@@ -73311,7 +73519,7 @@ function TargetMenu({ value, roster, rooms = false, label, onPick, disabled = fa
       (0, import_react73.createElement)("span", { className: "bt-model-name" }, bot?.name ?? room2?.name ?? t("Not bound")),
       (0, import_react73.createElement)(Caret)
     ),
-    shownPlace ? (0, import_react_dom16.createPortal)((0, import_react73.createElement)(
+    shownPlace ? (0, import_react_dom15.createPortal)((0, import_react73.createElement)(
       "div",
       { ref: menu, className: `bt-menu bt-model-menu bt-im-menu${shownPlace.bottom !== void 0 ? " bt-menu-up" : ""}`, role: "menu", "aria-label": label, style: shownPlace, "data-leaving": leaving || void 0 },
       searchable ? (0, import_react73.createElement)("div", { className: "bt-model-search", role: "presentation" }, (0, import_react73.createElement)("input", {
@@ -77177,8 +77385,8 @@ function TelemetryNotice({ actions, leaving = false, onDone }) {
       onClose: () => {
         if (!leaving) finish(false, false);
       },
-      maskClassName: "bt-priv-layer",
-      scrimClassName: "bt-scrim",
+      variant: "modal",
+      scrim: "blur",
       className: "bt-priv-dialog"
     },
     (0, import_react81.createElement)(
@@ -77243,9 +77451,7 @@ function TelemetryNotice({ actions, leaving = false, onDone }) {
 }
 var PRIVACY_CSS = `
 .bt-priv-banner{margin:0 4px 12px;color:var(--bt-warn)}
-.bt-priv-layer{position:fixed;inset:0;z-index:65;display:flex;align-items:center;justify-content:center;padding:16px}
-.bt-priv-layer[data-leaving] .bt-scrim{opacity:0;transition:opacity .16s ease-out}
-.bt-priv-layer[data-leaving] .bt-priv-dialog{animation:bt-dialog-sink .16s ease-in forwards}
+.bt-ui-dialog-mask[data-leaving]>.bt-priv-dialog{animation:bt-dialog-sink .16s ease forwards}
 .bt-priv-dialog{position:relative;z-index:1;width:min(460px,100%);background:var(--bt-main);color:var(--bt-ink);border:.5px solid var(--bt-line-2);border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,.24);padding:20px;display:flex;flex-direction:column;gap:14px;animation:bt-dialog-rise ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing}}
 .bt-priv-head{display:flex;align-items:flex-start;gap:12px}
 .bt-priv-icon{flex:none;width:36px;height:36px;border-radius:10px;background:var(--bt-hover);color:var(--bt-accent);display:inline-flex;align-items:center;justify-content:center}
@@ -81427,7 +81633,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
     const current2 = () => live.current && ticket === loads.current;
     return translated(actions.providerDetail(id, kind === "custom" ? { custom: true } : void 0)).then((next) => {
       if (!current2()) return;
-      if (kind === "new" && (next?.auth === "xai-plan" || next?.auth === "chatgpt") && !next?.isNew) {
+      if (kind === "new" && next && !next.isNew) {
         actions.openSettings("models", `provider:${id}`);
         return;
       }
@@ -81712,8 +81918,8 @@ function ProviderEditor({ kind, id, actions, roster }) {
       "section",
       { className: "bt-set-section bt-pv-danger-zone" },
       confirmRemove ? (0, import_react87.createElement)(
-        "div",
-        { className: "bt-pv-confirm", role: "alertdialog", "aria-label": t("Remove provider") },
+        Dialog,
+        { variant: "inline", role: "alertdialog", label: t("Remove provider"), className: "bt-pv-confirm" },
         (0, import_react87.createElement)("span", null, t("Remove {name}? Bots on its models need another model.", { name: detail.name })),
         (0, import_react87.createElement)(
           "div",
@@ -82977,68 +83183,67 @@ function SettingsPalette({ roster, extra, dsh, icons, pageAvailable, hasSurface,
       hit.meta && hit.meta !== hit.title ? (0, import_react90.createElement)("span", { className: "bt-set-search-meta" }, hit.meta) : null
     ));
   });
-  useEscape(onClose, true, { priority: ESCAPE_PRIORITY.PALETTE });
-  useCloseLayer(onClose, true, { priority: ESCAPE_PRIORITY.PALETTE });
   return (0, import_react90.createElement)(
-    "div",
-    { className: "bt-set-palette-layer" },
-    (0, import_react90.createElement)("div", { className: "bt-set-palette-scrim", onMouseDown: onClose }),
+    Dialog,
+    {
+      variant: "palette",
+      local: true,
+      label: t("Search settings"),
+      onClose,
+      className: "bt-set-palette"
+    },
     (0, import_react90.createElement)(
       "div",
-      { className: "bt-set-palette", role: "dialog", "aria-label": t("Search settings") },
-      (0, import_react90.createElement)(
-        "div",
-        { className: "bt-set-palette-head" },
-        (0, import_react90.createElement)(SearchIcon),
-        (0, import_react90.createElement)("input", {
-          ref: inputRef,
-          type: "text",
-          className: "bt-set-search-input",
-          value: query,
-          placeholder: t("Search settings"),
-          "aria-label": t("Search settings"),
-          role: "combobox",
-          "aria-expanded": hits.length > 0,
-          "aria-controls": "bt-set-hits",
-          "aria-activedescendant": hits.length > 0 ? `bt-set-hit-${index}` : void 0,
-          autoComplete: "off",
-          spellCheck: false,
-          onChange: (event) => setQuery(event.target.value),
-          onKeyDown: (event) => {
-            if (isImeComposing(event)) return;
-            if (event.key === "Tab") {
-              event.preventDefault();
-              return;
-            }
-            if (event.key === "Escape") {
-              if (topEscapePriority() > ESCAPE_PRIORITY.PALETTE) return;
-              event.preventDefault();
-              event.stopPropagation();
-              event.nativeEvent?.stopPropagation?.();
-              onClose();
-              return;
-            }
-            if (hits.length === 0) return;
-            if (event.key === "ArrowDown") {
-              event.preventDefault();
-              setIndex((at2) => (at2 + 1) % hits.length);
-            } else if (event.key === "ArrowUp") {
-              event.preventDefault();
-              setIndex((at2) => (at2 - 1 + hits.length) % hits.length);
-            } else if (event.key === "Enter") {
-              event.preventDefault();
-              pick2(hits[index] ?? hits[0]);
-            }
+      { className: "bt-set-palette-head" },
+      (0, import_react90.createElement)(SearchIcon),
+      (0, import_react90.createElement)("input", {
+        ref: inputRef,
+        type: "text",
+        className: "bt-set-search-input",
+        value: query,
+        placeholder: t("Search settings"),
+        "aria-label": t("Search settings"),
+        role: "combobox",
+        "aria-expanded": hits.length > 0,
+        "aria-controls": "bt-set-hits",
+        "aria-activedescendant": hits.length > 0 ? `bt-set-hit-${index}` : void 0,
+        autoComplete: "off",
+        spellCheck: false,
+        onChange: (event) => setQuery(event.target.value),
+        onKeyDown: (event) => {
+          if (isImeComposing(event)) return;
+          if (event.key === "Tab") {
+            event.preventDefault();
+            return;
           }
-        }),
-        (0, import_react90.createElement)("kbd", { className: "bt-set-kbd" }, "Esc")
-      ),
-      hits.length > 0 || !empty ? (0, import_react90.createElement)(
-        "div",
-        { ref: listRef, id: "bt-set-hits", className: "bt-set-search-list", role: "listbox", "aria-label": t("Search settings") },
-        hits.length === 0 ? (0, import_react90.createElement)("div", { className: "bt-set-search-empty" }, t("No matching settings")) : rows2
-      ) : null
-    )
+          if (event.key === "Escape") {
+            if (topEscapePriority() > ESCAPE_PRIORITY.PALETTE) return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.nativeEvent?.stopPropagation?.();
+            onClose();
+            return;
+          }
+          if (hits.length === 0) return;
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            setIndex((at2) => (at2 + 1) % hits.length);
+          } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            setIndex((at2) => (at2 - 1 + hits.length) % hits.length);
+          } else if (event.key === "Enter") {
+            event.preventDefault();
+            pick2(hits[index] ?? hits[0]);
+          }
+        }
+      }),
+      (0, import_react90.createElement)("kbd", { className: "bt-set-kbd" }, "Esc")
+    ),
+    hits.length > 0 || !empty ? (0, import_react90.createElement)(
+      "div",
+      { ref: listRef, id: "bt-set-hits", className: "bt-set-search-list", role: "listbox", "aria-label": t("Search settings") },
+      hits.length === 0 ? (0, import_react90.createElement)("div", { className: "bt-set-search-empty" }, t("No matching settings")) : rows2
+    ) : null
   );
 }
 var isMac = () => typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform ?? navigator.userAgent ?? "");
@@ -83932,8 +84137,8 @@ function SpanPicker({ span, today, oldest, active, near, onPick, onClose }) {
   ];
   const count = low === null ? 0 : Math.round((hourMs(high) - hourMs(low)) / DAY_MS) + 1;
   return (0, import_react92.createElement)(
-    "div",
-    { ref: box, className: "bt-us-pick", role: "dialog", "aria-label": t("Custom range") },
+    Dialog,
+    { variant: "anchored", local: true, dismiss: "none", dialogRef: box, label: t("Custom range"), className: "bt-us-pick" },
     (0, import_react92.createElement)(
       "div",
       { className: "bt-us-pick-quick" },
@@ -84682,7 +84887,7 @@ var hasSection = (dsh, id) => (dsh?.sections ?? []).some((row) => row.id === id)
 var dshItem = (dsh, id) => (0, import_react93.createElement)(
   "div",
   { key: id, className: "bt-dsh-item", "data-item": id },
-  dsh.preferences && PREFERENCE_ITEMS.has(id) ? (0, import_react93.createElement)(SettingsPreferences, { id, preferences: dsh.preferences }) : dsh.renderSlot("settings.general.item", {}, { only: id })
+  dsh.preferences && PREFERENCE_ITEMS.has(id) ? (0, import_react93.createElement)(SettingsPreferences, { id, preferences: dsh.preferences }) : dsh.renderSlot("settings.general.item", { SelectMenu }, { only: id })
 );
 var PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, account: PersonIcon, shortcuts: KeyboardIcon, appearance: PaletteIcon, models: SlidersIcon, "bot-models": LayersIcon, "local-agents": TerminalIcon, connectors: ConnectorIcon, im: SendIcon, phone: PhoneIcon, api: ApiIcon, capabilities: BlocksIcon, "deepseek-services": WaveIcon, browser: GlobeIcon, "web-search": SearchIcon, plugins: PuzzleIcon, computer: MonitorIcon, schedules: ClockIcon, secrets: KeyIcon, privacy: ShieldIcon, feedback: FeedbackIcon, about: InfoIcon };
 var MEMORY_SIZES = [
@@ -85267,8 +85472,6 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
     }
     close();
   }, [palette, close]);
-  useEscape(onEscape, !leaving);
-  useCloseLayer(onEscape, !leaving);
   const paletteRef = (0, import_react93.useRef)(palette);
   paletteRef.current = palette;
   const startTour = (0, import_react93.useCallback)((mode) => {
@@ -85852,124 +86055,163 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
     );
   };
   return (0, import_react93.createElement)(
-    "div",
-    { className: "bt-settings-layer", "data-leaving": leaving || void 0 },
-    (0, import_react93.createElement)("div", { className: "bt-scrim", onMouseDown: close }),
+    Dialog,
+    {
+      variant: "console",
+      size: "xl",
+      leaving,
+      dialogRef,
+      label: t("Settings"),
+      onClose: onEscape,
+      onBackdrop: close,
+      className: "bt-settings",
+      dataAttrs: { "data-shortcut-modal": "settings", "data-home": atHome || void 0 }
+    },
     (0, import_react93.createElement)(
       "div",
-      { ref: dialogRef, className: "bt-settings", role: "dialog", "aria-modal": true, "aria-label": t("Settings"), "data-shortcut-modal": "settings", "data-home": atHome || void 0 },
+      { className: "bt-settings-rail" },
+      (0, import_react93.createElement)(
+        "button",
+        { type: "button", className: "bt-set-search", "data-tour": "search", "aria-haspopup": "dialog", "aria-keyshortcuts": isMac2() ? "Meta+K" : "Control+K", onClick: openPalette },
+        (0, import_react93.createElement)(SearchIcon),
+        (0, import_react93.createElement)("span", { className: "bt-set-search-label" }, t("Search")),
+        (0, import_react93.createElement)("kbd", { className: "bt-set-kbd" }, isMac2() ? "⌘K" : "Ctrl K")
+      ),
+      (0, import_react93.createElement)(
+        "nav",
+        { ref: nav.box, className: "bt-settings-nav", "aria-label": t("Settings pages") },
+        (0, import_react93.createElement)("span", { ref: nav.thumb, className: "bt-thumb", "aria-hidden": true }),
+        topGroups.map(groupButton),
+        (0, import_react93.createElement)("span", { className: "bt-settings-gap", "aria-hidden": true }),
+        mainGroups.map(groupButton),
+        extra.length > 0 ? (0, import_react93.createElement)("span", { className: "bt-settings-heading" }, t("Engine")) : null,
+        extra.map((row) => (0, import_react93.createElement)("button", {
+          key: `dsh:${row.id}`,
+          type: "button",
+          className: "bt-settings-item",
+          "aria-current": section?.id === row.id ? "page" : void 0,
+          onClick: () => goUser("dsh", row.id)
+        }, (0, import_react93.createElement)("span", { className: "bt-settings-icon", "aria-hidden": true }, dshIcon(row, 16, section?.id === row.id)), (0, import_react93.createElement)("span", { className: "bt-settings-label" }, row.label))),
+        (0, import_react93.createElement)("span", { className: "bt-settings-fill", "aria-hidden": true }),
+        lastGroups.map(groupButton)
+      )
+    ),
+    (0, import_react93.createElement)(
+      "div",
+      { className: "bt-settings-main" },
       (0, import_react93.createElement)(
         "div",
-        { className: "bt-settings-rail" },
+        { className: "bt-settings-head", "data-parts": domainPages ? "" : void 0 },
+        back ? (0, import_react93.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": back, title: back, onClick: goBack }, (0, import_react93.createElement)(ChevronLeftIcon)) : null,
+        (0, import_react93.createElement)("h2", { key: bot?.id ?? (creatingBot ? "new" : null) ?? room2?.id ?? section?.id ?? providerRoute ?? (enginePlugins ? "dsh" : activeGroup.id) }, bot?.name ?? room2?.name ?? label),
         (0, import_react93.createElement)(
-          "button",
-          { type: "button", className: "bt-set-search", "data-tour": "search", "aria-haspopup": "dialog", "aria-keyshortcuts": isMac2() ? "Meta+K" : "Control+K", onClick: openPalette },
-          (0, import_react93.createElement)(SearchIcon),
-          (0, import_react93.createElement)("span", { className: "bt-set-search-label" }, t("Search")),
-          (0, import_react93.createElement)("kbd", { className: "bt-set-kbd" }, isMac2() ? "⌘K" : "Ctrl K")
-        ),
-        (0, import_react93.createElement)(
-          "nav",
-          { ref: nav.box, className: "bt-settings-nav", "aria-label": t("Settings pages") },
-          (0, import_react93.createElement)("span", { ref: nav.thumb, className: "bt-thumb", "aria-hidden": true }),
-          topGroups.map(groupButton),
-          (0, import_react93.createElement)("span", { className: "bt-settings-gap", "aria-hidden": true }),
-          mainGroups.map(groupButton),
-          extra.length > 0 ? (0, import_react93.createElement)("span", { className: "bt-settings-heading" }, t("Engine")) : null,
-          extra.map((row) => (0, import_react93.createElement)("button", {
-            key: `dsh:${row.id}`,
+          "div",
+          { className: "bt-settings-head-end" },
+          dsh ? (0, import_react93.createElement)("div", { className: "bt-settings-actions" }, dsh.renderSlot("settings.action", {})) : null,
+          showSectionGuide ? (0, import_react93.createElement)("button", {
             type: "button",
-            className: "bt-settings-item",
-            "aria-current": section?.id === row.id ? "page" : void 0,
-            onClick: () => goUser("dsh", row.id)
-          }, (0, import_react93.createElement)("span", { className: "bt-settings-icon", "aria-hidden": true }, dshIcon(row, 16, section?.id === row.id)), (0, import_react93.createElement)("span", { className: "bt-settings-label" }, row.label))),
-          (0, import_react93.createElement)("span", { className: "bt-settings-fill", "aria-hidden": true }),
-          lastGroups.map(groupButton)
+            className: "bt-soft bt-soft-sm bt-with-icon bt-tour-trigger",
+            onClick: () => startTour(guideKey)
+          }, (0, import_react93.createElement)(CompassIcon), t("Guide")) : null
         )
       ),
-      (0, import_react93.createElement)(
+      domainPages ? (0, import_react93.createElement)(
+        tabbed ? "div" : "nav",
+        {
+          ref: anchors.box,
+          role: tabbed ? "tablist" : void 0,
+          className: "bt-settings-anchors",
+          "aria-label": tabbed ? t(activeGroup.label) : t("On this page"),
+          onKeyDown: onAnchorKeyDown
+        },
+        (0, import_react93.createElement)("span", { ref: anchors.thumb, className: "bt-thumb", "aria-hidden": true }),
+        domainPages.map(([key, partLabel2]) => (0, import_react93.createElement)("button", {
+          key,
+          id: `bt-anchor-${key}`,
+          type: "button",
+          role: tabbed ? "tab" : void 0,
+          tabIndex: tabbed ? activePart === key ? 0 : -1 : void 0,
+          className: "bt-anchor",
+          "aria-selected": tabbed ? activePart === key : void 0,
+          "aria-controls": tabbed && activePart === key ? `bt-tabpanel-${key}` : void 0,
+          "aria-current": !tabbed && activePart === key ? "location" : void 0,
+          onClick: () => goPart(key)
+        }, t(partLabel2), beta(key)))
+      ) : null,
+      body(),
+      usageOpened ? (0, import_react93.createElement)(
         "div",
-        { className: "bt-settings-main" },
-        (0, import_react93.createElement)(
-          "div",
-          { className: "bt-settings-head", "data-parts": domainPages ? "" : void 0 },
-          back ? (0, import_react93.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": back, title: back, onClick: goBack }, (0, import_react93.createElement)(ChevronLeftIcon)) : null,
-          (0, import_react93.createElement)("h2", { key: bot?.id ?? (creatingBot ? "new" : null) ?? room2?.id ?? section?.id ?? providerRoute ?? (enginePlugins ? "dsh" : activeGroup.id) }, bot?.name ?? room2?.name ?? label),
-          (0, import_react93.createElement)(
-            "div",
-            { className: "bt-settings-head-end" },
-            dsh ? (0, import_react93.createElement)("div", { className: "bt-settings-actions" }, dsh.renderSlot("settings.action", {})) : null,
-            showSectionGuide ? (0, import_react93.createElement)("button", {
-              type: "button",
-              className: "bt-soft bt-soft-sm bt-with-icon bt-tour-trigger",
-              onClick: () => startTour(guideKey)
-            }, (0, import_react93.createElement)(CompassIcon), t("Guide")) : null
-          )
-        ),
-        domainPages ? (0, import_react93.createElement)(
-          tabbed ? "div" : "nav",
-          {
-            ref: anchors.box,
-            role: tabbed ? "tablist" : void 0,
-            className: "bt-settings-anchors",
-            "aria-label": tabbed ? t(activeGroup.label) : t("On this page"),
-            onKeyDown: onAnchorKeyDown
-          },
-          (0, import_react93.createElement)("span", { ref: anchors.thumb, className: "bt-thumb", "aria-hidden": true }),
-          domainPages.map(([key, partLabel2]) => (0, import_react93.createElement)("button", {
-            key,
-            id: `bt-anchor-${key}`,
-            type: "button",
-            role: tabbed ? "tab" : void 0,
-            tabIndex: tabbed ? activePart === key ? 0 : -1 : void 0,
-            className: "bt-anchor",
-            "aria-selected": tabbed ? activePart === key : void 0,
-            "aria-controls": tabbed && activePart === key ? `bt-tabpanel-${key}` : void 0,
-            "aria-current": !tabbed && activePart === key ? "location" : void 0,
-            onClick: () => goPart(key)
-          }, t(partLabel2), beta(key)))
-        ) : null,
-        body(),
-        usageOpened ? (0, import_react93.createElement)(
-          "div",
-          { key: "usage", className: "bt-settings-scroll bt-settings-usage", "data-off": shown === "usage" ? void 0 : "", "aria-hidden": shown === "usage" ? void 0 : true, inert: shown !== "usage" },
-          shown === "usage" ? errorLine : null,
-          (0, import_react93.createElement)(PageBoundary, { reset: shown }, (0, import_react93.createElement)(UsagePage, { roster, actions, focusId: usageFocus }))
-        ) : null
-      ),
-      (0, import_react93.createElement)("button", { type: "button", className: "bt-settings-close", "aria-label": t("Close settings"), onClick: close }, (0, import_react93.createElement)(CloseIcon)),
-      palette && !leaving ? (0, import_react93.createElement)(PaletteBoundary, {
-        onError: () => {
-          SettingsPalette.reset?.();
-          setPalette(false);
-          setPaletteFailures((count) => count + 1);
-          setError(t("This page could not be shown."));
-        }
-      }, (0, import_react93.createElement)(SettingsPalette, {
-        roster,
-        extra,
-        dsh,
-        icons: PAGE_ICONS,
-        pageAvailable,
-        hasSurface,
-        onPick: pickHit,
-        onClose: () => setPalette(false),
-        returnFocus: true
-      })) : null,
-      leaving ? null : (0, import_react93.createElement)(SettingsTour, {
-        tour,
-        currentPage: activePart ?? shown,
-        dialogRef,
-        hasProviders,
-        onNavigate: navigateForTour,
-        onDismiss: dismissTour
-      })
-    )
+        { key: "usage", className: "bt-settings-scroll bt-settings-usage", "data-off": shown === "usage" ? void 0 : "", "aria-hidden": shown === "usage" ? void 0 : true, inert: shown !== "usage" },
+        shown === "usage" ? errorLine : null,
+        (0, import_react93.createElement)(PageBoundary, { reset: shown }, (0, import_react93.createElement)(UsagePage, { roster, actions, focusId: usageFocus }))
+      ) : null
+    ),
+    (0, import_react93.createElement)("button", { type: "button", className: "bt-settings-close", "aria-label": t("Close settings"), onClick: close }, (0, import_react93.createElement)(CloseIcon)),
+    palette && !leaving ? (0, import_react93.createElement)(PaletteBoundary, {
+      onError: () => {
+        SettingsPalette.reset?.();
+        setPalette(false);
+        setPaletteFailures((count) => count + 1);
+        setError(t("This page could not be shown."));
+      }
+    }, (0, import_react93.createElement)(SettingsPalette, {
+      roster,
+      extra,
+      dsh,
+      icons: PAGE_ICONS,
+      pageAvailable,
+      hasSurface,
+      onPick: pickHit,
+      onClose: () => setPalette(false),
+      returnFocus: true
+    })) : null,
+    leaving ? null : (0, import_react93.createElement)(SettingsTour, {
+      tour,
+      currentPage: activePart ?? shown,
+      dialogRef,
+      hasProviders,
+      onNavigate: navigateForTour,
+      onDismiss: dismissTour
+    })
   );
 }
 
 // src/shared/release-notes-generated.js
 var RELEASE_NOTES = [
+  {
+    "version": "0.4.10",
+    "date": "2026-12-11",
+    "notes": {
+      "zh": {
+        "items": [
+          "设置 → 模型新增多款热门服务商预设，填 Key 即可快速接入",
+          "侧边栏置顶 Bot 与群聊支持拖拽排序，常用对话一目了然",
+          "优化列表悬停与聊天区渲染性能，打字和切聊更流畅"
+        ],
+        "intro": "新增多款主流模型服务商预设，侧栏支持拖拽排序，切聊更顺滑。",
+        "sponsor": {
+          "title": "ModelGo 已内置",
+          "body": "一个 API Key 畅用主流顶尖模型，首充最高赠 $25。",
+          "provider": "modelgo",
+          "url": "https://modelgo.ai/?utm_source=dsbot&utm_medium=sponsorship&utm_content=release_notes&campaign_id=dsbot&ad_group_id=release_notes"
+        }
+      },
+      "en": {
+        "items": [
+          "Settings → Models now includes popular provider presets so you can connect with just an API key",
+          "Drag to reorder pinned Bots and groups in the sidebar",
+          "Smoother hover and typing performance across the sidebar and chat view"
+        ],
+        "intro": "Built-in popular model provider presets, drag-to-reorder pinned chats, and smoother rendering.",
+        "sponsor": {
+          "title": "ModelGo built in",
+          "body": "One API key for leading models. Up to $25 bonus on first top-up.",
+          "provider": "modelgo",
+          "url": "https://modelgo.ai/?utm_source=dsbot&utm_medium=sponsorship&utm_content=release_notes&campaign_id=dsbot&ad_group_id=release_notes"
+        }
+      }
+    }
+  },
   {
     "version": "0.4.9",
     "date": "2026-12-09",
@@ -86755,6 +86997,137 @@ function isNewerRelease(candidate, current2) {
 }
 
 // src/shared/release-notes.js
+var SPONSOR_PROVIDER_ID = /^(?=.{1,64}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+function hasControlChar(text) {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code <= 31 || code === 127) return true;
+  }
+  return false;
+}
+function isValidIpv4(host) {
+  const parts = host.split(".");
+  if (parts.length !== 4) return false;
+  for (const part of parts) {
+    if (!/^(?:0|[1-9]\d{0,2})$/u.test(part)) return false;
+    if (Number(part) > 255) return false;
+  }
+  return true;
+}
+function isValidIpv6(inner) {
+  if (!inner) return false;
+  const halves = inner.split("::");
+  if (halves.length > 2) return false;
+  const parseSide = (side2, allowIpv4Tail) => {
+    if (side2 === "") return [];
+    const segs = side2.split(":");
+    const out = [];
+    for (let i = 0; i < segs.length; i += 1) {
+      const seg = segs[i];
+      if (allowIpv4Tail && i === segs.length - 1 && seg.includes(".")) {
+        if (!isValidIpv4(seg)) return null;
+        out.push("0", "0");
+      } else {
+        if (!/^[0-9A-Fa-f]{1,4}$/.test(seg)) return null;
+        out.push(seg);
+      }
+    }
+    return out;
+  };
+  const left = parseSide(halves[0], halves.length === 1);
+  if (left === null) return false;
+  const right = halves.length === 2 ? parseSide(halves[1], true) : [];
+  if (right === null) return false;
+  const total = left.length + right.length;
+  return halves.length === 2 ? total < 8 : total === 8;
+}
+function isValidHostname(host) {
+  if (!host || host.startsWith(".") || host.includes("..")) return false;
+  const raw = host.endsWith(".") ? host.slice(0, -1) : host;
+  if (raw === "" || raw.length > 253) return false;
+  const labels2 = raw.split(".");
+  const last = labels2[labels2.length - 1];
+  if (/^(?:0[Xx][0-9A-Fa-f]+|[0-9]+)$/.test(last)) return isValidIpv4(raw);
+  for (const label of labels2) {
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label)) return false;
+  }
+  return true;
+}
+function parseAuthority(authority) {
+  if (!authority || authority.includes("@")) return null;
+  if (authority.startsWith("[")) {
+    const match = /^\[([^\]]+)\](?::(\d{1,5}))?$/u.exec(authority);
+    if (!match || !isValidIpv6(match[1])) return null;
+    if (match[2] !== void 0) {
+      const port = Number(match[2]);
+      if (port < 1 || port > 65535) return null;
+    }
+    return authority;
+  }
+  if (authority.includes("[") || authority.includes("]")) return null;
+  const colonIdx = authority.indexOf(":");
+  const host = colonIdx < 0 ? authority : authority.slice(0, colonIdx);
+  if (!isValidHostname(host)) return null;
+  if (colonIdx >= 0) {
+    const portStr = authority.slice(colonIdx + 1);
+    if (!/^\d{1,5}$/u.test(portStr)) return null;
+    const port = Number(portStr);
+    if (port < 1 || port > 65535) return null;
+  }
+  return authority;
+}
+function safeHttpsUrl(value) {
+  if (typeof value !== "string" || hasControlChar(value)) return void 0;
+  const trimmed2 = value.trim();
+  if (trimmed2.includes("\\") || /\s/u.test(trimmed2)) return void 0;
+  const match = /^[Hh][Tt][Tt][Pp][Ss]:\/\/([^/?#]+)([/?#].*)?$/.exec(trimmed2);
+  if (!match) return void 0;
+  const authority = parseAuthority(match[1]);
+  if (authority === null) return void 0;
+  const rest = match[2] ?? "";
+  const suffix = rest === "" ? "/" : rest.startsWith("/") ? rest : `/${rest}`;
+  const hashIdx = suffix.indexOf("#");
+  const beforeHash = hashIdx >= 0 ? suffix.slice(0, hashIdx) : suffix;
+  const expectedHash = hashIdx >= 0 ? suffix.slice(hashIdx) : "";
+  const queryIdx = beforeHash.indexOf("?");
+  const expectedSearch = queryIdx >= 0 ? beforeHash.slice(queryIdx) : "";
+  let originUrl;
+  try {
+    originUrl = new URL(`https://${authority}/`);
+  } catch {
+    return void 0;
+  }
+  if (originUrl.protocol !== "https:" || originUrl.hostname === "") return void 0;
+  if ((originUrl.username ?? "") !== "" || (originUrl.password ?? "") !== "") return void 0;
+  const base = originUrl.href.endsWith("/") ? originUrl.href.slice(0, -1) : originUrl.href;
+  const canonical = `${base}${suffix}`;
+  try {
+    const parsed = new URL(canonical);
+    if (parsed.protocol === "https:" && parsed.hostname === originUrl.hostname && (parsed.username ?? "") === "" && (parsed.password ?? "") === "" && (parsed.search ?? "") === expectedSearch && (parsed.hash ?? "") === expectedHash && !(queryIdx >= 0 && !beforeHash.endsWith("/") && parsed.href.includes("/#"))) {
+      return parsed.href;
+    }
+  } catch {
+  }
+  return canonical;
+}
+function normalizeSponsorValue(raw) {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return void 0;
+  const title = typeof raw.title === "string" && raw.title.trim() !== "" ? raw.title.trim() : void 0;
+  const body = typeof raw.body === "string" && raw.body.trim() !== "" ? raw.body.trim() : void 0;
+  if (!title || !body) return void 0;
+  const provider = typeof raw.provider === "string" && SPONSOR_PROVIDER_ID.test(raw.provider.trim()) ? raw.provider.trim() : void 0;
+  const url = safeHttpsUrl(raw.url);
+  const ctaLabel = typeof raw.ctaLabel === "string" && raw.ctaLabel.trim() !== "" ? raw.ctaLabel.trim() : void 0;
+  const setupLabel = typeof raw.setupLabel === "string" && raw.setupLabel.trim() !== "" ? raw.setupLabel.trim() : void 0;
+  return {
+    title,
+    body,
+    ...provider ? { provider } : {},
+    ...url ? { url } : {},
+    ...ctaLabel ? { ctaLabel } : {},
+    ...setupLabel ? { setupLabel } : {}
+  };
+}
 function getReleaseEntry(version2, releases = RELEASE_NOTES) {
   const clean = cleanSemver(version2);
   if (clean === null || !Array.isArray(releases)) return null;
@@ -86778,7 +87151,13 @@ function normalizeNoteValue(value) {
     if (items.length === 0) return null;
     const intro = typeof value.intro === "string" && value.intro.trim() !== "" ? value.intro.trim() : void 0;
     const outro = typeof value.outro === "string" && value.outro.trim() !== "" ? value.outro.trim() : void 0;
-    return { ...intro ? { intro } : {}, items, ...outro ? { outro } : {} };
+    const sponsor = normalizeSponsorValue(value.sponsor);
+    return {
+      ...intro ? { intro } : {},
+      items,
+      ...outro ? { outro } : {},
+      ...sponsor ? { sponsor } : {}
+    };
   }
   return null;
 }
@@ -86821,6 +87200,16 @@ var import_react94 = require("react");
 init_i18n();
 init_zh_tw();
 var DEFAULT_RELEASES_URL = "https://github.com/Fei-Craft/DS-Bot/releases";
+function localizeSponsor(sponsor) {
+  if (!sponsor) return void 0;
+  return {
+    ...sponsor,
+    title: toTraditional(sponsor.title),
+    body: toTraditional(sponsor.body),
+    ...sponsor.ctaLabel ? { ctaLabel: toTraditional(sponsor.ctaLabel) } : {},
+    ...sponsor.setupLabel ? { setupLabel: toTraditional(sponsor.setupLabel) } : {}
+  };
+}
 function localizeBlock(entry, loc) {
   const picked = selectReleaseNotes(entry, loc);
   if (picked === null) return null;
@@ -86830,7 +87219,8 @@ function localizeBlock(entry, loc) {
       ...picked,
       ...picked.intro ? { intro: toTraditional(picked.intro) } : {},
       items: picked.items.map(toTraditional),
-      ...picked.outro ? { outro: toTraditional(picked.outro) } : {}
+      ...picked.outro ? { outro: toTraditional(picked.outro) } : {},
+      ...picked.sponsor ? { sponsor: localizeSponsor(picked.sponsor) } : {}
     };
   }
   return picked;
@@ -86840,7 +87230,10 @@ function ReleaseNotesDialog({
   notesUrl = null,
   releases = RELEASE_NOTES,
   leaving = false,
-  onClose
+  readOnly = false,
+  actions = null,
+  onClose,
+  onSetupProvider
 }) {
   const titleId = (0, import_react94.useId)();
   const dialogRef = (0, import_react94.useRef)(null);
@@ -86856,7 +87249,48 @@ function ReleaseNotesDialog({
   );
   const titleText = cleanCurrent ? t("What's new in v{version}", { version: cleanCurrent }) : t("Release notes");
   const subtitle = entry?.date || "";
-  const changelogHref = typeof notesUrl === "string" && notesUrl.startsWith("https://") ? notesUrl : DEFAULT_RELEASES_URL;
+  const changelogHref = safeHttpsUrl(notesUrl) ?? DEFAULT_RELEASES_URL;
+  const sponsor = block?.sponsor ?? null;
+  const sponsorProvider = sponsor?.provider ?? null;
+  const sponsorHref = sponsor ? safeHttpsUrl(sponsor.url) : void 0;
+  const canProbeProvider = !readOnly && Boolean(sponsorProvider) && typeof onSetupProvider !== "function" && typeof actions?.openSettings === "function" && typeof actions?.providers === "function" && typeof actions?.providerDetail === "function";
+  const [verifiedSetup, setVerifiedSetup] = (0, import_react94.useState)(null);
+  (0, import_react94.useEffect)(() => {
+    if (!canProbeProvider) return void 0;
+    let live = true;
+    void Promise.resolve(actions.providerDetail(sponsorProvider)).then((detail) => {
+      if (!live) return;
+      if (detail?.preset === true) {
+        setVerifiedSetup({
+          provider: sponsorProvider,
+          actions,
+          route: `${detail.isNew === true ? "new" : "provider"}:${sponsorProvider}`
+        });
+      } else {
+        setVerifiedSetup(null);
+      }
+    }).catch(() => {
+      if (live) setVerifiedSetup(null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [canProbeProvider, sponsorProvider, actions]);
+  const hasVerifiedRoute = canProbeProvider && verifiedSetup !== null && verifiedSetup.provider === sponsorProvider && verifiedSetup.actions === actions;
+  const canSetupSponsor = !readOnly && Boolean(sponsorProvider) && (typeof onSetupProvider === "function" || hasVerifiedRoute);
+  const handleSetupSponsor = () => {
+    if (leaving || readOnly || !sponsorProvider) return;
+    if (typeof onSetupProvider === "function") {
+      onSetupProvider(sponsorProvider);
+      return;
+    }
+    if (!hasVerifiedRoute) return;
+    onClose?.();
+    actions?.openSettings?.("models", verifiedSetup.route);
+  };
+  const sponsorLinkLabel = sponsor?.ctaLabel || (sponsorProvider ? t("Get API key") : t("Learn more"));
+  const hasSponsorLogo = Boolean(sponsorProvider && matchProviderId({ provider: sponsorProvider }) !== null);
+  const sponsorLogo = hasSponsorLogo ? (0, import_react94.createElement)(ProviderLogo, { provider: sponsorProvider, size: 20 }) : null;
   return (0, import_react94.createElement)(
     Dialog,
     {
@@ -86867,8 +87301,8 @@ function ReleaseNotesDialog({
       ariaLabelledBy: titleId,
       escapePriority: 20,
       focusTrap: true,
-      maskClassName: "bt-rn-layer",
-      scrimClassName: "bt-scrim",
+      variant: "modal",
+      scrim: "blur",
       className: "bt-rn-dialog",
       onClose,
       header: (0, import_react94.createElement)(
@@ -86913,7 +87347,34 @@ function ReleaseNotesDialog({
           ))
         ),
         block.outro ? (0, import_react94.createElement)("p", { className: "bt-rn-outro" }, block.outro) : null
-      ) : (0, import_react94.createElement)("p", { className: "bt-rn-empty" }, t("No release notes for this version yet."))
+      ) : (0, import_react94.createElement)("p", { className: "bt-rn-empty" }, t("No release notes for this version yet.")),
+      entry && sponsor ? (0, import_react94.createElement)(
+        "aside",
+        { className: "bt-rn-sponsor", "aria-label": t("Sponsored") },
+        (0, import_react94.createElement)(
+          "div",
+          { className: "bt-rn-sponsor-head" },
+          sponsorLogo ? (0, import_react94.createElement)("span", { className: "bt-rn-sponsor-logo", "aria-hidden": true }, sponsorLogo) : null,
+          (0, import_react94.createElement)("span", { className: "bt-rn-sponsor-title" }, sponsor.title),
+          (0, import_react94.createElement)("span", { className: "bt-tag bt-rn-sponsor-tag" }, t("Sponsored"))
+        ),
+        (0, import_react94.createElement)("p", { className: "bt-rn-sponsor-body" }, sponsor.body),
+        canSetupSponsor || sponsorHref ? (0, import_react94.createElement)(
+          "div",
+          { className: "bt-rn-sponsor-actions" },
+          canSetupSponsor ? (0, import_react94.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm bt-rn-sponsor-setup",
+            onClick: handleSetupSponsor
+          }, sponsor.setupLabel || t("Configure")) : null,
+          sponsorHref ? (0, import_react94.createElement)("a", {
+            className: "bt-rn-sponsor-link",
+            href: sponsorHref,
+            target: "_blank",
+            rel: "noopener noreferrer"
+          }, sponsorLinkLabel, (0, import_react94.createElement)(ArrowUpRightIcon)) : null
+        ) : null
+      ) : null
     ),
     (0, import_react94.createElement)(
       "div",
@@ -87735,7 +88196,7 @@ function createSessionStatusSource(ctx) {
 
 // src/client/settings-shell.js
 var import_react98 = require("react");
-var import_react_dom17 = require("react-dom");
+var import_react_dom16 = require("react-dom");
 init_i18n();
 var SETTINGS_ROW_CLASS = "bt-settings-row bt-host-triggerRow";
 var SETTINGS_CHILDREN = {
@@ -88017,7 +88478,7 @@ function SettingsShell(props) {
       reset: `${kept.page}:${kept.id ?? ""}`,
       onDismiss: () => actions.closeSettings?.(),
       actions
-    }, (0, import_react_dom17.createPortal)((0, import_react98.createElement)(SettingsDialog, {
+    }, (0, import_react_dom16.createPortal)((0, import_react98.createElement)(SettingsDialog, {
       page: kept.page,
       id: kept.id,
       roster,
@@ -88033,11 +88494,13 @@ function SettingsShell(props) {
       reset: `${rnKept.mode ?? "manual"}:${rnKept.current ?? roster.releaseNotes?.current ?? ""}`,
       onDismiss: () => actions.closeReleaseNotes?.(),
       actions
-    }, (0, import_react_dom17.createPortal)((0, import_react98.createElement)(ReleaseNotesDialog, {
+    }, (0, import_react_dom16.createPortal)((0, import_react98.createElement)(ReleaseNotesDialog, {
       mode: rnKept.mode ?? "manual",
       current: rnKept.current ?? roster.releaseNotes?.current ?? null,
       notesUrl: rnKept.notesUrl ?? updateNotesUrl,
       leaving: rnLeaving,
+      readOnly: Boolean(roster.readOnly),
+      actions,
       onClose: () => actions.closeReleaseNotes?.()
     }), document.body)) : null,
     step !== void 0 ? renderSlot("settings.onboarding", {
@@ -90011,7 +90474,7 @@ function TodoIslandPod({ todos, open = false, onToggle }) {
 
 // src/client/header.js
 var import_react105 = require("react");
-var import_react_dom18 = require("react-dom");
+var import_react_dom17 = require("react-dom");
 init_text();
 init_i18n();
 var GoArrow = () => (0, import_react105.createElement)("svg", { width: 14, height: 14, viewBox: "-12 -12 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, (0, import_react105.createElement)("path", { d: "M-7 0H7M2 -5L7 0L2 5" }));
@@ -90496,7 +90959,7 @@ function NewMessagePills({ sessionId, headRef, useSessions, useUi, useTurnClock 
     const scroller = document.querySelector("[data-bt-scroll]");
     if (scroller) newDividerIn(scroller)?.scrollIntoView({ block: "center", behavior: "smooth" });
   };
-  return (0, import_react_dom18.createPortal)(
+  return (0, import_react_dom17.createPortal)(
     (0, import_react105.createElement)(
       import_react105.Fragment,
       null,
@@ -90727,7 +91190,7 @@ function turnDetector({ loud = 0.12, quiet = 0.06, quietMs = 1200 } = {}) {
 
 // src/client/composer.js
 var import_react106 = require("react");
-var import_react_dom19 = require("react-dom");
+var import_react_dom18 = require("react-dom");
 init_i18n();
 var speechApi = () => window.SpeechRecognition ?? window.webkitSpeechRecognition;
 var desktopShell = () => {
@@ -91308,7 +91771,7 @@ function ComposerPlus({ sessionId, inputActions, useInput, useRoster, actions })
       onMouseDown: keepComposerFocus,
       onClick: toggle
     }, (0, import_react106.createElement)(PlusIcon)),
-    shown ? (0, import_react_dom19.createPortal)((0, import_react106.createElement)(
+    shown ? (0, import_react_dom18.createPortal)((0, import_react106.createElement)(
       "div",
       {
         ref: menu,
@@ -92128,9 +92591,9 @@ var SIDE_APP_CSS = `
 .bt-sapp-menu button[data-depth="1"]{padding-left:22px}
 .bt-sapp-menu button[data-depth="2"]{padding-left:34px}
 .bt-sapp-menu button[aria-current]{color:var(--bt-accent);font-weight:500}
-.bt-sapp-pill{position:fixed;z-index:60;height:28px;padding:0 12px;border:.5px solid var(--bt-line-2);border-radius:999px;background:var(--bt-main);color:var(--bt-ink);font:inherit;font-size:12px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.12);animation:bt-pop-drop ${SPRING_TAP.duration}ms ${SPRING_TAP.easing}}
+.bt-sapp-pill{position:fixed;z-index:var(--bt-z-float);height:28px;padding:0 12px;border:.5px solid var(--bt-line-2);border-radius:999px;background:var(--bt-main);color:var(--bt-ink);font:inherit;font-size:12px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.12);animation:bt-pop-drop ${SPRING_TAP.duration}ms ${SPRING_TAP.easing}}
 .bt-sapp-pill:hover{background:var(--bt-hover)}
-.bt-sapp-ask{position:fixed;z-index:60;width:min(320px,calc(100vw - 16px));display:flex;flex-direction:column;gap:8px;padding:10px;border:.5px solid var(--bt-line-2);border-radius:12px;background:var(--bt-main);color:var(--bt-ink);box-shadow:0 8px 28px rgba(0,0,0,.18);animation:bt-pop-drop ${SPRING_TAP.duration}ms ${SPRING_TAP.easing}}
+.bt-sapp-ask{position:fixed;z-index:var(--bt-z-float);width:min(320px,calc(100vw - 16px));display:flex;flex-direction:column;gap:8px;padding:10px;border:.5px solid var(--bt-line-2);border-radius:12px;background:var(--bt-main);color:var(--bt-ink);box-shadow:0 8px 28px rgba(0,0,0,.18);animation:bt-pop-drop ${SPRING_TAP.duration}ms ${SPRING_TAP.easing}}
 .bt-sapp-ask[data-leaving]{opacity:0;transition:opacity .12s ease}
 .bt-sapp-ask-quote{margin:0;padding:2px 0 2px 8px;border-left:2px solid var(--bt-line-2);color:var(--bt-ink-2);font-size:12px;line-height:17px;max-height:72px;overflow:auto}
 .bt-sapp-ask-input{box-sizing:border-box;width:100%;resize:none;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-card);color:var(--bt-ink);font:inherit;font-size:13px;line-height:19px;padding:6px 8px}
@@ -92310,8 +92773,6 @@ function CommandPalette({ start, token, roster, actions, useSessions }) {
     setLeaving(true);
     setTimeout(() => actions.closePalette(token), PALETTE_EXIT_MS);
   };
-  useEscape(close, true, { priority: ESCAPE_PRIORITY.PALETTE });
-  useCloseLayer(close, true, { priority: ESCAPE_PRIORITY.PALETTE });
   const rooms = new Map(roster.rooms.map((room2) => [currentPart(room2), room2]));
   const ids = [...roster.bots.map(currentPart), ...rooms.keys()];
   const found = useSessions((list) => {
@@ -92470,91 +92931,92 @@ ${shown}`, { axis: "y", ...QUICK_EDGES });
   };
   let index = -1;
   return (0, import_react109.createElement)(
-    "div",
-    { className: "bt-palette-layer", "data-leaving": leaving || void 0 },
-    (0, import_react109.createElement)("div", { className: "bt-backdrop", onMouseDown: close }),
+    Dialog,
+    {
+      variant: "palette",
+      leaving,
+      label: t("Search"),
+      onClose: close,
+      className: "bt-palette"
+    },
     (0, import_react109.createElement)(
       "div",
-      { className: "bt-palette", role: "dialog", "aria-label": t("Search"), "aria-modal": true },
-      (0, import_react109.createElement)(
-        "div",
-        { className: "bt-palette-head" },
-        (0, import_react109.createElement)("span", { className: "bt-palette-glyph", "aria-hidden": true }, (0, import_react109.createElement)(SearchIcon)),
-        (0, import_react109.createElement)("input", {
-          autoFocus: true,
-          value: query,
-          placeholder: t("Search Bots, chats and messages"),
-          "aria-label": t("Search"),
-          role: "combobox",
-          "aria-expanded": true,
-          "aria-controls": "bt-palette-list",
-          onChange: (event) => {
-            setQuery(event.target.value);
-            setCursor(0);
-          },
-          onKeyDown: (event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === "ArrowDown") {
-              event.preventDefault();
-              setCursor(Math.min(active + 1, rows2.length - 1));
-            } else if (event.key === "ArrowUp") {
-              event.preventDefault();
-              setCursor(Math.max(active - 1, 0));
-            } else if (event.key === "Enter") {
-              event.preventDefault();
-              choose(rows2[active]);
-            }
-          }
-        }),
-        query ? (0, import_react109.createElement)("button", { type: "button", className: "bt-palette-clear", "aria-label": t("Clear search"), onClick: () => {
-          setQuery("");
+      { className: "bt-palette-head" },
+      (0, import_react109.createElement)("span", { className: "bt-palette-glyph", "aria-hidden": true }, (0, import_react109.createElement)(SearchIcon)),
+      (0, import_react109.createElement)("input", {
+        autoFocus: true,
+        value: query,
+        placeholder: t("Search Bots, chats and messages"),
+        "aria-label": t("Search"),
+        role: "combobox",
+        "aria-expanded": true,
+        "aria-controls": "bt-palette-list",
+        onChange: (event) => {
+          setQuery(event.target.value);
           setCursor(0);
-        } }, (0, import_react109.createElement)(CloseIcon)) : null
-      ),
-      (0, import_react109.createElement)(
+        },
+        onKeyDown: (event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            setCursor(Math.min(active + 1, rows2.length - 1));
+          } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            setCursor(Math.max(active - 1, 0));
+          } else if (event.key === "Enter") {
+            event.preventDefault();
+            choose(rows2[active]);
+          }
+        }
+      }),
+      query ? (0, import_react109.createElement)("button", { type: "button", className: "bt-palette-clear", "aria-label": t("Clear search"), onClick: () => {
+        setQuery("");
+        setCursor(0);
+      } }, (0, import_react109.createElement)(CloseIcon)) : null
+    ),
+    (0, import_react109.createElement)(
+      "div",
+      { ref: listRef, id: "bt-palette-list", className: "bt-palette-list", role: "listbox", "aria-label": t("Results") },
+      (0, import_react109.createElement)("span", { ref: glide2.thumb, className: "bt-thumb", "aria-hidden": true }),
+      rows2.length === 0 ? (0, import_react109.createElement)(
         "div",
-        { ref: listRef, id: "bt-palette-list", className: "bt-palette-list", role: "listbox", "aria-label": t("Results") },
-        (0, import_react109.createElement)("span", { ref: glide2.thumb, className: "bt-thumb", "aria-hidden": true }),
-        rows2.length === 0 ? (0, import_react109.createElement)(
-          "div",
-          { className: "bt-palette-empty" },
-          (0, import_react109.createElement)("span", { className: "bt-palette-empty-icon", "aria-hidden": true }, (0, import_react109.createElement)(SearchIcon)),
-          (0, import_react109.createElement)("span", { className: "bt-palette-empty-label" }, t("No results")),
-          (0, import_react109.createElement)("span", { className: "bt-palette-empty-hint" }, t("Try a Bot name or words from a message"))
-        ) : sections.map(([title, items]) => (0, import_react109.createElement)(
-          import_react109.Fragment,
-          { key: title },
-          (0, import_react109.createElement)("div", { className: "bt-palette-section", role: "presentation", "data-flip": `section:${title}` }, title),
-          items.map((row) => {
-            index += 1;
-            const at2 = index;
-            return (0, import_react109.createElement)(
-              "button",
-              {
-                key: row.key,
-                type: "button",
-                role: "option",
-                className: "bt-palette-row",
-                "aria-selected": at2 === active,
-                "data-flip": row.key,
-                onMouseMove: () => {
-                  if (cursor !== at2) setCursor(at2);
-                },
-                onClick: () => choose(row)
+        { className: "bt-palette-empty" },
+        (0, import_react109.createElement)("span", { className: "bt-palette-empty-icon", "aria-hidden": true }, (0, import_react109.createElement)(SearchIcon)),
+        (0, import_react109.createElement)("span", { className: "bt-palette-empty-label" }, t("No results")),
+        (0, import_react109.createElement)("span", { className: "bt-palette-empty-hint" }, t("Try a Bot name or words from a message"))
+      ) : sections.map(([title, items]) => (0, import_react109.createElement)(
+        import_react109.Fragment,
+        { key: title },
+        (0, import_react109.createElement)("div", { className: "bt-palette-section", role: "presentation", "data-flip": `section:${title}` }, title),
+        items.map((row) => {
+          index += 1;
+          const at2 = index;
+          return (0, import_react109.createElement)(
+            "button",
+            {
+              key: row.key,
+              type: "button",
+              role: "option",
+              className: "bt-palette-row",
+              "aria-selected": at2 === active,
+              "data-flip": row.key,
+              onMouseMove: () => {
+                if (cursor !== at2) setCursor(at2);
               },
-              (0, import_react109.createElement)("span", { className: "bt-palette-lead" }, row.avatar ?? (0, import_react109.createElement)("span", { className: "bt-palette-cmd" }, row.icon)),
-              (0, import_react109.createElement)(
-                "span",
-                { className: "bt-palette-text" },
-                (0, import_react109.createElement)("span", { className: "bt-palette-title" }, row.title),
-                row.subtitle ? (0, import_react109.createElement)("span", { className: "bt-palette-sub" }, row.subtitle) : null
-              ),
-              row.badge ? (0, import_react109.createElement)("span", { className: "bt-palette-badge" }, row.badge) : null,
-              row.shortcut ? (0, import_react109.createElement)(KeyCaps, { caps: capsFor(row.shortcut), className: "bt-palette-kbd" }) : null
-            );
-          })
-        ))
-      )
+              onClick: () => choose(row)
+            },
+            (0, import_react109.createElement)("span", { className: "bt-palette-lead" }, row.avatar ?? (0, import_react109.createElement)("span", { className: "bt-palette-cmd" }, row.icon)),
+            (0, import_react109.createElement)(
+              "span",
+              { className: "bt-palette-text" },
+              (0, import_react109.createElement)("span", { className: "bt-palette-title" }, row.title),
+              row.subtitle ? (0, import_react109.createElement)("span", { className: "bt-palette-sub" }, row.subtitle) : null
+            ),
+            row.badge ? (0, import_react109.createElement)("span", { className: "bt-palette-badge" }, row.badge) : null,
+            row.shortcut ? (0, import_react109.createElement)(KeyCaps, { caps: capsFor(row.shortcut), className: "bt-palette-kbd" }) : null
+          );
+        })
+      ))
     )
   );
 }
@@ -92642,8 +93104,6 @@ function GroupSearch({ room: room2, roster, token, actions }) {
     setLeaving(true);
     setTimeout(() => actions.closeGroupSearch(token), EXIT_MS);
   };
-  useEscape(close);
-  useCloseLayer(close, true, { priority: ESCAPE_PRIORITY.PALETTE });
   const terms = termsOf(query);
   const text = query.trim();
   (0, import_react110.useEffect)(() => {
@@ -92752,33 +93212,34 @@ function GroupSearch({ room: room2, roster, token, actions }) {
     ) : null
   ) : null;
   return (0, import_react110.createElement)(
-    "div",
-    { className: "bt-palette-layer", "data-leaving": leaving || void 0 },
-    (0, import_react110.createElement)("div", { className: "bt-backdrop", onMouseDown: close }),
+    Dialog,
+    {
+      variant: "palette",
+      leaving,
+      label: t("Search this group"),
+      onClose: close,
+      className: "bt-palette bt-gs"
+    },
     (0, import_react110.createElement)(
       "div",
-      { className: "bt-palette bt-gs", role: "dialog", "aria-modal": true, "aria-label": t("Search this group") },
-      (0, import_react110.createElement)(
-        "div",
-        { className: "bt-palette-head" },
-        (0, import_react110.createElement)("span", { className: "bt-palette-glyph", "aria-hidden": true }, (0, import_react110.createElement)(SearchIcon)),
-        (0, import_react110.createElement)("input", {
-          ref: input,
-          autoFocus: true,
-          value: query,
-          "aria-label": t("Search this group"),
-          placeholder: t("Search messages in {name}", { name: room2.name }),
-          onChange: (event) => setQuery(event.target.value)
-        }),
-        query !== "" ? (0, import_react110.createElement)("button", { type: "button", className: "bt-palette-clear", "aria-label": t("Clear search"), onClick: () => {
-          setQuery("");
-          setPicked(null);
-          input.current?.focus();
-        } }, (0, import_react110.createElement)(CloseIcon)) : (0, import_react110.createElement)("button", { type: "button", className: "bt-palette-clear", "aria-label": t("Close"), onClick: close }, (0, import_react110.createElement)(CloseIcon))
-      ),
-      (0, import_react110.createElement)("div", { className: "bt-gs-body", "aria-live": "polite" }, body),
-      footer
-    )
+      { className: "bt-palette-head" },
+      (0, import_react110.createElement)("span", { className: "bt-palette-glyph", "aria-hidden": true }, (0, import_react110.createElement)(SearchIcon)),
+      (0, import_react110.createElement)("input", {
+        ref: input,
+        autoFocus: true,
+        value: query,
+        "aria-label": t("Search this group"),
+        placeholder: t("Search messages in {name}", { name: room2.name }),
+        onChange: (event) => setQuery(event.target.value)
+      }),
+      query !== "" ? (0, import_react110.createElement)("button", { type: "button", className: "bt-palette-clear", "aria-label": t("Clear search"), onClick: () => {
+        setQuery("");
+        setPicked(null);
+        input.current?.focus();
+      } }, (0, import_react110.createElement)(CloseIcon)) : (0, import_react110.createElement)("button", { type: "button", className: "bt-palette-clear", "aria-label": t("Close"), onClick: close }, (0, import_react110.createElement)(CloseIcon))
+    ),
+    (0, import_react110.createElement)("div", { className: "bt-gs-body", "aria-live": "polite" }, body),
+    footer
   );
 }
 
@@ -93017,8 +93478,6 @@ function NewChat({ mode, sectionId = null, paneLeft, roster, actions }) {
   };
   const draftText = () => `${message}${pasted?.text ?? ""}`;
   const close = () => actions.closeOverlay();
-  useEscape(close);
-  useCloseLayer(close);
   const wanted = query.trim().toLowerCase();
   const matches3 = roster.bots.filter((bot) => !picked.includes(bot.id) && bot.id !== admin && (wanted === "" || bot.name.toLowerCase().includes(wanted) || (bot.role ?? "").toLowerCase().includes(wanted)));
   const choosingAdmin = group && admin === null;
@@ -93168,8 +93627,8 @@ ${listed}`, { axis: "y", ...QUICK_EDGES });
     "div",
     { className: "bt-pane", style: { left: paneLeft } },
     (0, import_react113.createElement)(
-      "div",
-      { className: "bt-newchat", role: "dialog", "aria-modal": true, "aria-label": mode === "search" ? t("Search") : t("New chat") },
+      Dialog,
+      { variant: "sheet", ariaModal: true, label: mode === "search" ? t("Search") : t("New chat"), onClose: close, className: "bt-newchat" },
       (0, import_react113.createElement)(
         "div",
         { className: "bt-to-wrap" },
@@ -93879,8 +94338,6 @@ function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, use
   (0, import_react114.useEffect)(() => {
     if (who !== "all" && !sources.includes(who)) setWho("all");
   }, [who, sourcesKey]);
-  useEscape(() => actions.closeInbox?.());
-  useCloseLayer(() => actions.closeInbox?.());
   const completedBots = (useBotCompletions ?? useNothing)((map) => Object.keys(map ?? {}).filter((id) => map[id] === true).sort().join("|"));
   const statusBots = (useSessionStatus ?? useNothing)((map) => (roster.bots ?? []).map((bot) => currentPart(bot)).filter((id) => map?.get?.(id)?.completionUnread === true).join("|"));
   const botUnread = (useBotCompletions ? completedBots : statusBots) ?? "";
@@ -93989,8 +94446,8 @@ function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, use
     { className: "bt-pane bt-ib-pane", style: { left: paneLeft } },
     (0, import_react114.createElement)(OptionKeyGuard),
     (0, import_react114.createElement)(
-      "div",
-      { ref: paneRef, tabIndex: -1, className: "bt-ib-page", role: "dialog", "aria-modal": modal || void 0, "aria-label": t("Inbox"), onKeyDown: onKey, onFocusCapture },
+      Dialog,
+      { variant: "sheet", local: true, ariaModal: Boolean(modal), focusTrap: false, dialogRef: paneRef, label: t("Inbox"), onClose: () => actions.closeInbox?.(), className: "bt-ib-page", dataAttrs: { onKeyDown: onKey, onFocusCapture } },
       (0, import_react114.createElement)("div", { className: "bt-ib-sr", role: "status", "aria-live": "polite", "aria-atomic": "true" }, announcement),
       (0, import_react114.createElement)(
         "header",
@@ -94305,8 +94762,6 @@ function ExchangeDialog({ pair, paneLeft, roster, actions }) {
     setLeaving(true);
     setTimeout(() => actions.closeOverlay(), SHEET_EXIT_MS);
   };
-  useEscape(close);
-  useCloseLayer(close);
   (0, import_react116.useEffect)(() => {
     let stop = false;
     let timer3;
@@ -94337,8 +94792,8 @@ function ExchangeDialog({ pair, paneLeft, roster, actions }) {
     "div",
     { className: "bt-pane bt-exchange", style: { left: paneLeft }, "data-leaving": leaving || void 0 },
     (0, import_react116.createElement)(
-      "div",
-      { className: "bt-dialog", role: "dialog", "aria-label": t("Bot exchange") },
+      Dialog,
+      { variant: "sheet", label: t("Bot exchange"), onClose: close, className: "bt-dialog" },
       (0, import_react116.createElement)("div", { className: "bt-head" }, (0, import_react116.createElement)(
         "span",
         { className: "bt-pill", style: { cursor: "default" } },
@@ -94974,8 +95429,8 @@ function VoiceMode({ sessionId, paneLeft, roster, actions, useSessions, useSessi
     "div",
     { className: "bt-pane bt-voice-pane", style: { left: paneLeft } },
     (0, import_react117.createElement)(
-      "div",
-      { className: "bt-voice-stage", role: "dialog", "aria-label": t("Voice chat with {name}", { name }), "data-phase": phase === "transcribing" ? "thinking" : phase },
+      Dialog,
+      { variant: "stage", label: t("Voice chat with {name}", { name }), onClose: close, registerEscape: false, dismiss: "none", className: "bt-voice-stage", dataAttrs: { "data-phase": phase === "transcribing" ? "thinking" : phase } },
       (0, import_react117.createElement)(
         "div",
         { ref: orbRef, className: "bt-voice-orb" },
@@ -97201,8 +97656,8 @@ function fenceMark(line) {
   const open = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
   if (open === null) return null;
   if (open[1][0] === "`" && open[2].includes("`")) return null;
-  const bare2 = /^\s*$/.test(open[2]);
-  return { closes: (fence) => fence.ch === open[1][0] && open[1].length >= fence.len && bare2, ch: open[1][0], len: open[1].length };
+  const bare3 = /^\s*$/.test(open[2]);
+  return { closes: (fence) => fence.ch === open[1][0] && open[1].length >= fence.len && bare3, ch: open[1][0], len: open[1].length };
 }
 var BLOCK_BREAK = /^ {0,3}(?:#{1,6}(?:\s|$)|>|(?:[-+*]|1[.)])\s|(?:[-*_] *){3,}$|(?:=+|-+)\s*$|\[\^[^\]\s]+\]:|\$\$)|^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/;
 function sanitizePlain(segment) {
@@ -97366,7 +97821,7 @@ function siblingPath(displayPath, href) {
 
 // src/client/reader-app.js
 var import_react125 = require("react");
-var import_react_dom20 = require("react-dom");
+var import_react_dom19 = require("react-dom");
 init_i18n();
 var WIDE_OUTLINE = 640;
 var READ_LINE = 24;
@@ -97549,8 +98004,8 @@ function ReadingBody({ tab, text, revision, scroller, headings, onHeadings, open
     "div",
     { className: "bt-sapp-article", ref: article, onMouseUp: () => setTimeout(measure, 0), onKeyUp: measure, onClick: click },
     parts.map((part, index) => part.kind === "image" ? (0, import_react125.createElement)(ReaderImage, { key: `${tab.key}:${index}:${part.path}`, tab, path: part.path, alt: part.alt, version: revision }) : (0, import_react125.createElement)(import_dsh_client_ui_primitives.MarkdownText, { key: `${index}:text`, text: part.text, labels: mdLabels() })),
-    pick2 && !asking ? (0, import_react_dom20.createPortal)((0, import_react125.createElement)(AskPill, { pick: pick2, onOpen: () => setAsking(true) }), document.body) : null,
-    pick2 && asking ? (0, import_react_dom20.createPortal)((0, import_react125.createElement)(AskCard, {
+    pick2 && !asking ? (0, import_react_dom19.createPortal)((0, import_react125.createElement)(AskPill, { pick: pick2, onOpen: () => setAsking(true) }), document.body) : null,
+    pick2 && asking ? (0, import_react_dom19.createPortal)((0, import_react125.createElement)(AskCard, {
       pick: pick2,
       onClose: () => {
         setAsking(false);
@@ -97710,7 +98165,7 @@ function rectsOverlap(a, b2) {
 
 // src/client/browser-pane.js
 var import_react126 = require("react");
-var import_react_dom21 = require("react-dom");
+var import_react_dom20 = require("react-dom");
 init_i18n();
 attachSideAppView("canvas", {
   icon: CanvasIcon,
@@ -98206,7 +98661,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
         }, (0, import_react126.createElement)("span", { className: "bt-menu-label" }, t("Close to Right")))
       );
       const portalTarget = typeof document !== "undefined" && document?.body ? document.body : null;
-      return portalTarget ? (0, import_react_dom21.createPortal)(menuNode, portalTarget) : menuNode;
+      return portalTarget ? (0, import_react_dom20.createPortal)(menuNode, portalTarget) : menuNode;
     })() : null,
     // `+` sits right after the tabs (and pins before Close on overflow); Close stays right-aligned.
     items.length > 0 ? (0, import_react126.createElement)(PanelMenu, { items, className: "bt-ptab-new", "aria-label": t("New tab") }) : null,
@@ -98804,7 +99259,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     leaving || overlay ? null : (0, import_react126.createElement)("div", { className: "bt-panel-grip", role: "separator", "aria-orientation": "vertical", "aria-label": t("Resize panel"), onPointerDown: startResize }),
     // Over the whole window while dragging: the cursor stays a resize cursor and the
     // pages underneath (the chat, the guest) see no pointer.
-    dragging ? (0, import_react_dom21.createPortal)((0, import_react126.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
+    dragging ? (0, import_react_dom20.createPortal)((0, import_react126.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
     hasStrip ? (0, import_react126.createElement)(PanelStrip, {
       bot,
       roomSubject,
@@ -99303,7 +99758,7 @@ function SideAppOpens({ useRoster, useSessions, actions }) {
 
 // src/client/overlays.js
 var import_react129 = require("react");
-var import_react_dom22 = require("react-dom");
+var import_react_dom21 = require("react-dom");
 var DIALOG_EXIT_MS2 = 160;
 var MENU_EXIT_MS4 = 120;
 var useDefaultFrame = () => ({ viewport: typeof window === "undefined" ? 0 : window.innerWidth, sidebarWidth: FALLBACK_SIDEBAR_WIDTH, collapsedWidth: 0 });
@@ -99480,7 +99935,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
     opening ? (0, import_react129.createElement)(
       OverlayBoundary,
       { name: "opening", reset: opening.id, notify: false },
-      (0, import_react_dom22.createPortal)((0, import_react129.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
+      (0, import_react_dom21.createPortal)((0, import_react129.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
     ) : null,
     pane ? (0, import_react129.createElement)(OverlayBoundary, {
       name: "panel",
@@ -99489,49 +99944,49 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: `${roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id}:${pane.view}:${pane.tab ?? ""}:${pane.side ?? ""}:${pane.task?.botId ?? ""}:${pane.task?.taskId ?? ""}:${pane.fileTab ?? ""}:${workspace?.active ?? ""}`,
       onDismiss: () => actions.closePanel?.(),
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react129.createElement)(BotPanel, { pane, leaving: shown === null, covered: coversConversation(ui), room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace, fileTabs: ui.fileTabs?.[roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id] ?? NO_TABS }), document.body)) : null,
+    }, (0, import_react_dom21.createPortal)((0, import_react129.createElement)(BotPanel, { pane, leaving: shown === null, covered: coversConversation(ui), room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace, fileTabs: ui.fileTabs?.[roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id] ?? NO_TABS }), document.body)) : null,
     ui.newChat ? (0, import_react129.createElement)(OverlayBoundary, {
       name: "new-chat",
       reset: `${ui.newChat}:${ui.newChatSection ?? ""}`,
       onDismiss: () => (actions.closeNewChat ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react129.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
+    }, (0, import_react_dom21.createPortal)((0, import_react129.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
     ui.inbox === true && !ui.newChat ? (0, import_react129.createElement)(OverlayBoundary, {
       name: "inbox",
       reset: "inbox",
       onDismiss: () => actions.closeInbox?.(),
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react129.createElement)(InboxPane, { paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
+    }, (0, import_react_dom21.createPortal)((0, import_react129.createElement)(InboxPane, { paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
     ui.palette ? (0, import_react129.createElement)(OverlayBoundary, {
       name: "palette",
       reset: paletteToken,
       onDismiss: () => actions.closePalette?.(paletteToken),
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react129.createElement)(CommandPalette, { key: ui.palette.token, start: ui.palette.query, token: ui.palette.token, roster, actions, useSessions }), document.body)) : null,
+    }, (0, import_react_dom21.createPortal)((0, import_react129.createElement)(CommandPalette, { key: ui.palette.token, start: ui.palette.query, token: ui.palette.token, roster, actions, useSessions }), document.body)) : null,
     ui.groupSearch && roster.roomsById[ui.groupSearch.roomId] ? (0, import_react129.createElement)(OverlayBoundary, {
       name: "group-search",
       reset: groupSearchToken,
       onDismiss: () => actions.closeGroupSearch?.(groupSearchToken),
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react129.createElement)(GroupSearch, { key: ui.groupSearch.token, room: roster.roomsById[ui.groupSearch.roomId], roster, token: ui.groupSearch.token, actions }), document.body)) : null,
+    }, (0, import_react_dom21.createPortal)((0, import_react129.createElement)(GroupSearch, { key: ui.groupSearch.token, room: roster.roomsById[ui.groupSearch.roomId], roster, token: ui.groupSearch.token, actions }), document.body)) : null,
     ui.exchange ? (0, import_react129.createElement)(OverlayBoundary, {
       name: "exchange",
       reset: Array.isArray(ui.exchange) ? ui.exchange.join(":") : String(ui.exchange),
       onDismiss: () => (actions.closeExchange ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react129.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions }), document.body)) : null,
+    }, (0, import_react_dom21.createPortal)((0, import_react129.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions }), document.body)) : null,
     activityBot && activityRoom?.members.includes(activityBot.id) ? (0, import_react129.createElement)(OverlayBoundary, {
       name: "group-activity",
       reset: groupActivity,
       onDismiss: actions.closeGroupActivity,
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react129.createElement)(GroupActivityDialog, { selection: groupActivity, room: activityRoom, bot: activityBot, actions, useWork, useComputer, readOnly: Boolean(roster.readOnly) }), document.body)) : null,
+    }, (0, import_react_dom21.createPortal)((0, import_react129.createElement)(GroupActivityDialog, { selection: groupActivity, room: activityRoom, bot: activityBot, actions, useWork, useComputer, readOnly: Boolean(roster.readOnly) }), document.body)) : null,
     ui.voice ? (0, import_react129.createElement)(OverlayBoundary, {
       name: "voice",
       reset: ui.voice,
       onDismiss: () => actions.closeVoice?.(),
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react129.createElement)(VoiceMode, { key: ui.voice, sessionId: ui.voice, paneLeft: layout.column, roster, actions, useSessions, useSessionStatus }), document.body)) : null,
+    }, (0, import_react_dom21.createPortal)((0, import_react129.createElement)(VoiceMode, { key: ui.voice, sessionId: ui.voice, paneLeft: layout.column, roster, actions, useSessions, useSessionStatus }), document.body)) : null,
     menu ? (0, import_react129.createElement)(OverlayBoundary, {
       name: "menu",
       active: !menuLeaving,
@@ -99539,7 +99994,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`,
       onDismiss: () => actions.closeMenu?.(),
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react129.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
+    }, (0, import_react_dom21.createPortal)((0, import_react129.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
     settings ? (0, import_react129.createElement)(OverlayBoundary, {
       name: "settings",
       active: !settingsLeaving,
@@ -99547,7 +100002,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: `${settings.page}:${settings.id ?? ""}`,
       onDismiss: () => actions.closeSettings?.(),
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react129.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, useUpdate, dsh, leaving: settingsLeaving }), document.body)) : null,
+    }, (0, import_react_dom21.createPortal)((0, import_react129.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, useUpdate, dsh, leaving: settingsLeaving }), document.body)) : null,
     owner ? (0, import_react129.createElement)(OverlayBoundary, {
       name: "memory",
       active: !memoryLeaving,
@@ -99555,14 +100010,14 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: owner.id,
       onDismiss: () => actions.closeMemory?.(),
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react129.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving }), document.body)) : null,
+    }, (0, import_react_dom21.createPortal)((0, import_react129.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving }), document.body)) : null,
     noticeOpen ? (0, import_react129.createElement)(OverlayBoundary, {
       name: "telemetry-notice",
       active: !noticeLeaving,
       notify: false,
       onDismiss: () => setNoticeDismissed(true),
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react129.createElement)(TelemetryNotice, { actions, leaving: noticeLeaving, onDone: () => setNoticeDismissed(true) }), document.body)) : null,
+    }, (0, import_react_dom21.createPortal)((0, import_react129.createElement)(TelemetryNotice, { actions, leaving: noticeLeaving, onDone: () => setNoticeDismissed(true) }), document.body)) : null,
     releaseNotesOpen ? (0, import_react129.createElement)(OverlayBoundary, {
       name: "release-notes",
       active: !releaseNotesLeaving,
@@ -99570,11 +100025,13 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: `${releaseNotesOpen.mode ?? "manual"}:${releaseNotesOpen.current ?? rnCurrent ?? ""}`,
       onDismiss: closeReleaseNotes,
       actions
-    }, (0, import_react_dom22.createPortal)((0, import_react129.createElement)(ReleaseNotesDialog, {
+    }, (0, import_react_dom21.createPortal)((0, import_react129.createElement)(ReleaseNotesDialog, {
       mode: releaseNotesOpen.mode ?? "manual",
       current: releaseNotesOpen.current ?? rnCurrent,
       notesUrl: releaseNotesOpen.notesUrl ?? updateNotesUrl,
       leaving: releaseNotesLeaving,
+      readOnly: Boolean(roster.readOnly),
+      actions,
       onClose: closeReleaseNotes
     }), document.body)) : null
   );

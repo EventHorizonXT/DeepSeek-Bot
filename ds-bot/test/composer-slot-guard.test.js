@@ -5,6 +5,7 @@ import {
   extractChatSlots,
   extractComposerAreaSlots,
   extractDshDocks,
+  findComponentInternalViolations,
   pruneLegacy,
   readAllowlist,
   scanComposerSlots,
@@ -56,7 +57,7 @@ function withDsh(baseline, extracted) {
 test('all composer-adjacent mount surfaces stay within the closed allowlist with zero legacy debt', () => {
   const allowlist = readAllowlist()
   assert.deepEqual(allowlist.forbiddenLegacy, {}, 'dev has zero remaining composer legacy debt')
-  const scanned = scanComposerSlots()
+  const scanned = scanComposerSlots(undefined, { allowlist })
   const violations = evaluateComposerSlots(allowlist, scanned)
   assert.deepEqual(
     violations,
@@ -295,4 +296,82 @@ test('evaluateComposerSlots fails closed on missing surfaces/anchors and pruneLe
   // Re-introducing TodoDock after pruning fails immediately.
   const reintroduced = evaluateComposerSlots(pruned, withLegacyScan)
   assert.equal(reintroduced.length, 2)
+})
+
+test('hardening: props.children, destructured children, let-reassignment, .bind, import/namespace aliases resolve to slot identities', () => {
+  const allowlist = readAllowlist()
+  const baseline = scanComposerSlots()
+
+  const composerAreaWith = (body, header = '', setup = '') => `
+    ${header}
+    export const Composer = memo(function Composer() {
+      return h('div', { className: 'dsb-composer-wrap' }, h('div', { className: 'dsb-composer' }))
+    })
+    export const ComposerArea = memo(function ComposerArea(props) {
+      const dock = (n, el) => h(CardErrorBoundary, { name: n }, el)
+      ${setup}
+      return h('div', { className: 'dsb-composer-root' },
+        h(CardDock, null, dock('approval', h(MemoApprovalDock, {}))),
+        ${body},
+        h(Composer, {}))
+    })
+  `
+
+  // props.children passthrough is its own (unapproved) slot identity.
+  for (const body of ['props.children', 'this.props.children']) {
+    const extracted = extractComposerAreaSlots(composerAreaWith(body))
+    assert.ok(extracted.desktopComposerRoot['props-children'] >= 1, `${body} should surface as props-children: ${JSON.stringify(extracted.desktopComposerRoot)}`)
+  }
+
+  // Destructured children from props.
+  const destructured = extractComposerAreaSlots(`
+    export const Composer = memo(function Composer() {
+      return h('div', { className: 'dsb-composer-wrap' }, h('div', { className: 'dsb-composer' }))
+    })
+    export const ComposerArea = memo(function ComposerArea({ children }) {
+      const dock = (n, el) => h(CardErrorBoundary, { name: n }, el)
+      return h('div', { className: 'dsb-composer-root' },
+        h(CardDock, null, dock('approval', h(MemoApprovalDock, {}))),
+        children,
+        h(Composer, {}))
+    })
+  `)
+  assert.ok(destructured.desktopComposerRoot['props-children'] >= 1, `destructured children should surface as props-children: ${JSON.stringify(destructured.desktopComposerRoot)}`)
+
+  // Aliases (import, namespace, .bind, let-reassignment, conditional, logical) fail closed on ALL branches.
+  const aliasCases = [
+    ["import { EvilDock as ED } from './evil.js'", '', 'h(ED, {})', 'component:EvilDock'],
+    ["import * as UI from './evil.js'", '', 'h(UI.EvilDock, {})', 'component:EvilDock'],
+    ["import { EvilDock } from './evil.js'", 'const D = EvilDock.bind(null)', 'h(D, {})', 'component:EvilDock'],
+    ["import { EvilDock, SafeDock } from './evil.js'", 'let D = SafeDock; D = EvilDock', 'h(D, {})', 'component:EvilDock'],
+    ["import { EvilDock, CardDock } from './evil.js'", 'let D = EvilDock; if (x) D = CardDock', 'h(D, {})', 'component:EvilDock'],
+    ["import { EvilDock, CardDock } from './evil.js'", 'const D = flag ? CardDock : EvilDock', 'h(D, {})', 'component:EvilDock'],
+    ["import { EvilDock, CardDock } from './evil.js'", 'const D = CardDock || EvilDock', 'h(D, {})', 'component:EvilDock'],
+  ]
+  for (const [header, setup, body, expected] of aliasCases) {
+    const extracted = extractComposerAreaSlots(composerAreaWith(body, header, setup))
+    const violations = evaluateComposerSlots(allowlist, withComposerArea(baseline, extracted))
+    assert.ok(violations.some(v => v.includes(expected)), `expected resolved ${expected} for header "${header}", got: ${violations.join(' | ')}`)
+  }
+})
+
+test('hardening: allowlisted dock internals cannot carry their own dialog, card frame, or nested dock', () => {
+  const dirty = `
+    export const MemoFooDock = memo(function FooDock() {
+      return h('div', { role: 'dialog' },
+        h('div', { className: 'bt-q bt-q-dock' }),
+        h(MemoBarDock, {}))
+    })
+  `
+  const violations = findComponentInternalViolations(dirty, ['MemoFooDock'])
+  assert.ok(violations.some(v => v.includes('role="dialog"')), violations.join(' | '))
+  assert.ok(violations.some(v => v.includes('bt-q-dock')), violations.join(' | '))
+  assert.ok(violations.some(v => v.includes('nests dock component MemoBarDock')), violations.join(' | '))
+
+  const clean = `
+    export const MemoFooDock = memo(function FooDock() {
+      return h(ViewCard, { title: 'ok' }, h('span', null, 'hi'))
+    })
+  `
+  assert.deepEqual(findComponentInternalViolations(clean, ['MemoFooDock']), [])
 })

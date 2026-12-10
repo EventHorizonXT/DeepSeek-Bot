@@ -1,5 +1,4 @@
 import { createElement as h, Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import * as ui from './dsh-primitives.js'
 import { fileChunks } from '../shared/file-chunks.js'
 import { presentedFileName } from '../shared/group-replies.js'
@@ -13,7 +12,7 @@ import { CheckIcon, CloseIcon, CopyIcon, EyeIcon, FileIcon, HideIcon, ImageIcon 
 import { t } from './i18n.js'
 import { lruGet, lruSet } from './memo.js'
 import { noHover } from './motion.js'
-import { ESCAPE_PRIORITY, useCloseLayer, useEscape, useModalFocusTrap } from './overlay-hooks.js'
+import { Dialog } from './ui/dialog.js'
 import { messagePopupRoot } from './popup-ownership.js'
 import { clockLabel, clockTime, messageClock } from './text.js'
 import { messageAnchor } from './message-jump.js'
@@ -209,9 +208,6 @@ function EarlierImageLightbox({ popupRoot, previewSrc, sessionId, attachmentId, 
   const open = popupRoot !== null
   const dialog = useRef(null)
   const closeButton = useRef(null)
-  useModalFocusTrap(dialog, open && popupRoot !== popupRoot.ownerDocument.body, { initialFocusRef: closeButton })
-  useEscape(onClose, open, { priority: ESCAPE_PRIORITY.LIGHTBOX })
-  useCloseLayer(onClose, open, { priority: ESCAPE_PRIORITY.LIGHTBOX })
   useEffect(() => {
     if (!open || !sessionId || !attachmentId) {
       setFullSrc(null)
@@ -225,13 +221,15 @@ function EarlierImageLightbox({ popupRoot, previewSrc, sessionId, attachmentId, 
   }, [open, sessionId, attachmentId])
   if (!open || !popupRoot) return null
   const shown = fullSrc || previewSrc
-  return createPortal(h('div', {
-    ref: dialog,
+  return h(Dialog, {
+    variant: 'lightbox',
+    portalTarget: popupRoot,
+    dialogRef: dialog,
+    label: alt,
+    onClose,
+    focusTrap: popupRoot !== popupRoot.ownerDocument.body,
+    initialFocusRef: closeButton,
     className: 'bt-lightbox',
-    role: 'dialog',
-    'aria-modal': true,
-    'aria-label': alt,
-    onClick: (event) => { if (event.target === event.currentTarget) onClose() },
   },
   h('button', {
     ref: closeButton,
@@ -243,7 +241,7 @@ function EarlierImageLightbox({ popupRoot, previewSrc, sessionId, attachmentId, 
   }, h(CloseIcon)),
   h('figure', { className: 'bt-lightbox-fig' },
     h('img', { className: 'bt-lightbox-img', src: shown, alt }),
-    alt ? h('figcaption', { className: 'bt-lightbox-cap' }, alt) : null)), popupRoot)
+    alt ? h('figcaption', { className: 'bt-lightbox-cap' }, alt) : null))
 }
 
 function EarlierUserImage({ sessionId, attachment }) {
@@ -541,7 +539,7 @@ export const USER_MESSAGE_CSS = `
 .bt-uimg-btn{padding:0;border:.5px solid var(--bt-line-2);border-radius:12px;overflow:hidden;background:var(--bt-card);cursor:zoom-in;display:block;max-width:240px;max-height:220px;line-height:0}
 .bt-uimg-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 .bt-uimg{display:block;max-width:240px;max-height:220px;width:auto;height:auto;object-fit:cover}
-.bt-lightbox{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:24px;background:rgba(0,0,0,.72)}
+.bt-lightbox{display:grid;place-items:center}
 .bt-lightbox-close{position:fixed;top:16px;right:16px;width:36px;height:36px;padding:0;border:0;border-radius:50%;display:inline-grid;place-items:center;background:var(--bt-card);color:var(--bt-ink);cursor:pointer;box-shadow:var(--bt-glass-shadow)}
 .bt-lightbox-close:hover{background:var(--bt-hover)}
 .bt-lightbox-close:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
