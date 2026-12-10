@@ -3688,6 +3688,13 @@ var init_zh = __esm({
       "Recent steps": "最近的操作",
       "failed": "失败",
       "Allow {name} to use {app}?": "允许 {name} 使用 {app} 吗？",
+      "Allow {name} to run this command?": "允许 {name} 运行这条命令吗？",
+      "Allow running this command?": "允许运行这条命令吗？",
+      "Allow {name} to edit this file?": "允许 {name} 修改这个文件吗？",
+      "Allow editing this file?": "允许修改这个文件吗？",
+      "Allow {name} to use {tool}?": "允许 {name} 使用 {tool} 吗？",
+      "Allow using {tool}?": "允许使用 {tool} 吗？",
+      "Allow {name} to continue?": "允许 {name} 继续吗？",
       "Allow {name} to use all apps without asking": "允许 {name} 使用所有应用，不再逐个询问",
       "This time": "这一次",
       "Always": "一直允许",
@@ -6725,6 +6732,13 @@ var init_ja = __esm({
       "Recent steps": "最近の操作",
       "failed": "失敗",
       "Allow {name} to use {app}?": "{name} に {app} の使用を許可しますか？",
+      "Allow {name} to run this command?": "{name} にこのコマンドの実行を許可しますか？",
+      "Allow running this command?": "このコマンドの実行を許可しますか？",
+      "Allow {name} to edit this file?": "{name} にこのファイルの編集を許可しますか？",
+      "Allow editing this file?": "このファイルの編集を許可しますか？",
+      "Allow {name} to use {tool}?": "{name} に {tool} の使用を許可しますか？",
+      "Allow using {tool}?": "{tool} の使用を許可しますか？",
+      "Allow {name} to continue?": "{name} の続行を許可しますか？",
       "Allow {name} to use all apps without asking": "{name} にすべてのアプリの使用を確認なしで許可",
       "This time": "今回のみ",
       "Always": "常に許可",
@@ -11360,6 +11374,13 @@ var init_ko = __esm({
       "Recent steps": "최근 조작",
       "failed": "실패",
       "Allow {name} to use {app}?": "{name}이(가) {app}을(를) 사용하도록 허용하시겠습니까?",
+      "Allow {name} to run this command?": "{name}이(가) 이 명령을 실행하도록 허용하시겠습니까?",
+      "Allow running this command?": "이 명령을 실행하도록 허용하시겠습니까?",
+      "Allow {name} to edit this file?": "{name}이(가) 이 파일을 수정하도록 허용하시겠습니까?",
+      "Allow editing this file?": "이 파일을 수정하도록 허용하시겠습니까?",
+      "Allow {name} to use {tool}?": "{name}이(가) {tool}을(를) 사용하도록 허용하시겠습니까?",
+      "Allow using {tool}?": "{tool}을(를) 사용하도록 허용하시겠습니까?",
+      "Allow {name} to continue?": "{name}이(가) 계속하도록 허용하시겠습니까?",
       "Allow {name} to use all apps without asking": "{name}이(가) 묻지 않고 모든 앱을 사용하도록 허용",
       "This time": "이번에만",
       "Always": "항상 허용",
@@ -15996,6 +16017,13 @@ var init_es = __esm({
       "Recent steps": "Pasos recientes",
       "failed": "falló",
       "Allow {name} to use {app}?": "¿Permitir que {name} use {app}?",
+      "Allow {name} to run this command?": "¿Permitir que {name} ejecute este comando?",
+      "Allow running this command?": "¿Permitir ejecutar este comando?",
+      "Allow {name} to edit this file?": "¿Permitir que {name} edite este archivo?",
+      "Allow editing this file?": "¿Permitir editar este archivo?",
+      "Allow {name} to use {tool}?": "¿Permitir que {name} use {tool}?",
+      "Allow using {tool}?": "¿Permitir usar {tool}?",
+      "Allow {name} to continue?": "¿Permitir que {name} continúe?",
       "Allow {name} to use all apps without asking": "Permitir que {name} use todas las aplicaciones sin preguntar",
       "This time": "Esta vez",
       "Always": "Siempre",
@@ -20588,6 +20616,13 @@ var init_fr = __esm({
       "Recent steps": "Actions récentes",
       "failed": "échec",
       "Allow {name} to use {app}?": "Autoriser {name} à utiliser {app} ?",
+      "Allow {name} to run this command?": "Autoriser {name} à exécuter cette commande ?",
+      "Allow running this command?": "Autoriser l'exécution de cette commande ?",
+      "Allow {name} to edit this file?": "Autoriser {name} à modifier ce fichier ?",
+      "Allow editing this file?": "Autoriser la modification de ce fichier ?",
+      "Allow {name} to use {tool}?": "Autoriser {name} à utiliser {tool} ?",
+      "Allow using {tool}?": "Autoriser l'utilisation de {tool} ?",
+      "Allow {name} to continue?": "Autoriser {name} à continuer ?",
       "Allow {name} to use all apps without asking": "Autoriser {name} à utiliser toutes les applications sans demander",
       "This time": "Cette fois-ci",
       "Always": "Toujours",
@@ -25223,6 +25258,13 @@ var init_de = __esm({
       "Recent steps": "Letzte Schritte",
       "failed": "fehlgeschlagen",
       "Allow {name} to use {app}?": "{name} die Nutzung von {app} erlauben?",
+      "Allow {name} to run this command?": "{name} erlauben, diesen Befehl auszuführen?",
+      "Allow running this command?": "Ausführen dieses Befehls erlauben?",
+      "Allow {name} to edit this file?": "{name} erlauben, diese Datei zu bearbeiten?",
+      "Allow editing this file?": "Bearbeiten dieser Datei erlauben?",
+      "Allow {name} to use {tool}?": "{name} die Nutzung von {tool} erlauben?",
+      "Allow using {tool}?": "Nutzung von {tool} erlauben?",
+      "Allow {name} to continue?": "{name} erlauben fortzufahren?",
       "Allow {name} to use all apps without asking": "{name} erlauben, alle Apps ohne Rückfrage zu nutzen",
       "This time": "Diesmal",
       "Always": "Immer erlauben",
@@ -48777,11 +48819,25 @@ function isApprovalDrawnInSession(cardsState, sessionId, entry) {
   if (!cardsState || !sessionId || !entry) return false;
   const bucket = cardsState[sessionId];
   if (!bucket) return false;
-  const byCall = approvalCallKey(entry.callId ?? entry.toolCallId);
-  if (byCall && bucket[byCall] > 0) return true;
   const byId = approvalCardKey(entry.id);
   if (byId && bucket[byId] > 0) return true;
+  const entrySession = nonEmptyString(entry.sessionId);
+  if (entrySession && entrySession !== sessionId) return false;
+  const byCall = approvalCallKey(entry.callId ?? entry.toolCallId);
+  if (byCall && bucket[byCall] > 0) return true;
   return false;
+}
+function matchCallApprovals(approvals, { sessionId = null, botId = null, callId = null, turn = void 0 } = {}) {
+  if (!Array.isArray(approvals) || approvals.length === 0 || !callId || !sessionId) return EMPTY_APPROVALS;
+  return approvals.filter((entry) => {
+    if (!entry || entry.answerable === false || entry.roomId || entry.taskId) return false;
+    if (entry.callId !== callId) return false;
+    if (entry.sessionId !== sessionId) return false;
+    const belongs = botId ? entry.botId === botId : !entry.botId;
+    if (!belongs) return false;
+    if (typeof entry.callTurn === "number" && typeof turn === "number" && entry.callTurn !== turn) return false;
+    return true;
+  });
 }
 function isApprovalDrawnInAny(cardsState, sessionIds, entry) {
   if (!cardsState || !entry || !Array.isArray(sessionIds)) return false;
@@ -48804,6 +48860,8 @@ function foregroundApprovalsOf(approvals, botId, sessionId = null, subagentSessi
 // src/client/approval-card.js
 var import_react23 = require("react");
 init_i18n();
+var SHELL_TOOLS = /* @__PURE__ */ new Set(["bash", "pwsh", "vault_shell", "shell"]);
+var FILE_EDIT_TOOLS = /* @__PURE__ */ new Set(["write", "edit", "apply_patch"]);
 function isEditableElement(node) {
   if (!node || typeof node !== "object") return false;
   if (node.isContentEditable === true) return true;
@@ -48851,8 +48909,23 @@ function matchApprovalShortcut(event, {
   return null;
 }
 var textOf = (value) => typeof value === "string" && value.trim() !== "" ? value : "";
+function approvalQuestionTitle(approval, botName = "") {
+  const tool = textOf(approval?.tool) || textOf(approval?.toolName);
+  const name = textOf(botName);
+  if (SHELL_TOOLS.has(tool)) {
+    return name ? t("Allow {name} to run this command?", { name }) : t("Allow running this command?");
+  }
+  if (FILE_EDIT_TOOLS.has(tool)) {
+    return name ? t("Allow {name} to edit this file?", { name }) : t("Allow editing this file?");
+  }
+  if (tool) {
+    return name ? t("Allow {name} to use {tool}?", { name, tool }) : t("Allow using {tool}?", { tool });
+  }
+  return name ? t("Allow {name} to continue?", { name }) : t("Waiting for approval");
+}
 function ToolApprovalCard({
   approval: rawApproval,
+  botName = "",
   actions,
   onAnswer = null,
   readOnly = false,
@@ -48871,6 +48944,7 @@ function ToolApprovalCard({
   const compositionEndedRef = (0, import_react23.useRef)(false);
   const canAlways = Boolean(approval.alwaysAllow) && !readOnly;
   const answerable = approval.answerable !== false;
+  const allowShortcuts = Boolean(shortcuts) && !readOnly && answerable;
   const send = (0, import_react23.useCallback)((choice) => {
     if (choice === "always" && !canAlways) return void 0;
     if (typeof onAnswer === "function") return onAnswer(choice);
@@ -48878,7 +48952,7 @@ function ToolApprovalCard({
   }, [onAnswer, actions, approval.id, canAlways]);
   const { busy, error, run: answer } = useCardAction(send, { readOnly, keepBusyOnSuccess: true });
   const onKeyDown = (0, import_react23.useCallback)((event) => {
-    if (!shortcuts || busy || readOnly || !answerable) return;
+    if (!allowShortcuts || busy) return;
     const choice = matchApprovalShortcut(event, {
       cardEl: cardRef.current ?? event.currentTarget,
       composing: composingRef.current,
@@ -48888,31 +48962,31 @@ function ToolApprovalCard({
     event.preventDefault();
     event.stopPropagation();
     void answer(choice);
-  }, [shortcuts, busy, readOnly, answerable, answer]);
+  }, [allowShortcuts, busy, answer]);
   const code = textOf(approval.detail?.code);
   const detailText = textOf(approval.detail?.text);
   const reason = cleanApprovalReason(approval, detailText);
   const scopeText = canAlways ? alwaysAllowScopeLabel(approval.alwaysAllow) : "";
   const reviewNote = approval.review ? approval.review.status === "reviewing" ? t("Reviewing this action…") : approval.review.reason || "" : "";
-  const tool = approval.taskTitle && approval.tool ? `${approval.taskTitle} · ${approval.tool}` : approval.tool || approval.taskTitle || "";
-  const shownTitle = title ?? t("Waiting for approval");
-  const keys = shortcuts && !readOnly;
+  const shownTitle = title ?? approvalQuestionTitle(approval, icon4 || headMeta ? "" : botName);
+  const shownDetail = detailText && (typeof shownTitle !== "string" || detailText.trim() !== shownTitle.trim()) ? detailText : null;
+  const taskBadge = textOf(approval.taskTitle);
   const off = busy || readOnly;
   return (0, import_react23.createElement)(
     DeepView,
     {
       as: "div",
       cardRef,
-      className: ["bt-approval", shortcuts ? "bt-approval-focus" : "", className].filter(Boolean).join(" "),
+      className: ["bt-approval", className].filter(Boolean).join(" "),
       dataAttrs: { "data-approval-card": "" },
-      role: shortcuts ? "region" : "group",
-      tabIndex: shortcuts && !readOnly ? 0 : void 0,
-      dotTone: icon4 ? null : "star",
+      role: allowShortcuts ? "region" : "group",
+      tabIndex: allowShortcuts ? 0 : void 0,
       icon: icon4,
       title: shownTitle,
+      detail: shownDetail,
       ariaLabel: ariaLabel ?? void 0,
       headMeta,
-      badge: tool ? (0, import_react23.createElement)("span", { className: "bt-approval-tool", title: tool }, tool) : null,
+      badge: taskBadge ? (0, import_react23.createElement)("span", { className: "bt-q-badge", title: taskBadge }, taskBadge) : null,
       busy,
       error,
       onKeyDown,
@@ -48928,10 +49002,10 @@ function ToolApprovalCard({
         compositionEndedRef.current = true;
       },
       buttons: answerable ? [
-        { key: "reject", label: t("Reject"), variant: "secondary", kbd: keys ? "Esc" : void 0, disabled: off, onClick: () => {
+        { key: "reject", label: t("Reject"), variant: "secondary", kbd: allowShortcuts ? "Esc" : void 0, disabled: off, onClick: () => {
           void answer("reject");
         } },
-        { key: "allow", label: t("Allow once"), variant: "primary", kbd: keys ? "↵" : void 0, disabled: off, onClick: () => {
+        { key: "allow", label: t("Allow once"), variant: "primary", kbd: allowShortcuts ? "↵" : void 0, disabled: off, onClick: () => {
           void answer("allow");
         } },
         canAlways ? { key: "always", label: t("Always allow"), variant: "secondary", disabled: off, onClick: () => {
@@ -48940,11 +49014,41 @@ function ToolApprovalCard({
       ] : onOpenChat ? [{ key: "open", label: openChatLabel || t("Open chat"), variant: "secondary", onClick: onOpenChat }] : null
     },
     code ? (0, import_react23.createElement)(DeepViewCode, { label: null, text: code, copyable: false }) : null,
-    detailText && (typeof shownTitle !== "string" || detailText.trim() !== shownTitle.trim()) ? (0, import_react23.createElement)("p", { className: "bt-approval-text" }, detailText) : null,
     reason ? (0, import_react23.createElement)("p", { className: "bt-approval-reason" }, reason) : null,
     reviewNote ? (0, import_react23.createElement)("p", { className: "bt-approval-review", role: "status" }, reviewNote) : null,
     scopeText ? (0, import_react23.createElement)("p", { className: "bt-approval-scope" }, scopeText) : null
   );
+}
+function InlineToolApprovals({
+  approvals,
+  sessionId,
+  botName = "",
+  actions,
+  readOnly = false
+}) {
+  const list = Array.isArray(approvals) ? approvals : [];
+  const noteKeysKey = [...new Set(list.flatMap(approvalNoteKeys))].join("\0");
+  (0, import_react23.useLayoutEffect)(() => {
+    if (!sessionId || !noteKeysKey || typeof actions?.noteCards !== "function") return void 0;
+    const keys = noteKeysKey.split("\0").filter(Boolean);
+    if (keys.length === 0) return void 0;
+    actions.noteCards(sessionId, keys, 1);
+    return () => {
+      actions.noteCards(sessionId, keys, -1);
+    };
+  }, [actions, sessionId, noteKeysKey]);
+  if (list.length === 0) return null;
+  return list.map((entry) => (0, import_react23.createElement)(
+    "div",
+    { key: entry.id, className: "bt-q-inline" },
+    (0, import_react23.createElement)(ToolApprovalCard, {
+      approval: entry,
+      botName,
+      actions,
+      readOnly,
+      shortcuts: !readOnly
+    })
+  ));
 }
 function AppAccessCard({ ask, botName, actions, readOnly = false, onAnswer = null, icon: icon4 = null, headMeta = null, className = "", ...frame3 }) {
   const name = botName ?? ask.botName ?? t("a Bot");
@@ -48955,7 +49059,6 @@ function AppAccessCard({ ask, botName, actions, readOnly = false, onAnswer = nul
     ...frame3,
     className: ["bt-approval", className].filter(Boolean).join(" "),
     icon: icon4,
-    dotTone: icon4 ? null : "star",
     headMeta,
     busy,
     error,
@@ -48984,20 +49087,15 @@ function AppAccessCard({ ask, botName, actions, readOnly = false, onAnswer = nul
   });
 }
 var APPROVAL_CARD_CSS = `
-.bt-q.bt-approval{gap:8px}
-.bt-q.bt-approval>.bt-q-foot{margin-top:4px}
+.bt-q.bt-approval{gap:10px}
+.bt-q.bt-approval>.bt-q-foot{margin-top:2px}
 .bt-q.bt-approval-fill{width:100%;max-width:none;margin:0;box-sizing:border-box}
 /* Inside a panel that already frames it (the background task deck), the card drops its own frame. */
 .bt-q.bt-approval-flat{padding:0;border:0;border-radius:0;background:none;box-shadow:none}
-.bt-q.bt-approval-flat .bt-card-dot{display:none}
-.bt-q.bt-approval-focus{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bt-star) 35%,var(--bt-line)),0 2px 8px -1px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04)}
-.bt-q.bt-approval-focus:focus-within{box-shadow:inset 0 0 0 1.5px var(--bt-accent),0 2px 8px -1px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04)}
 .bt-q.bt-approval:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
-.bt-approval-tool{margin-left:auto;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 8px;border-radius:999px;background:var(--bt-hover);font-family:var(--bt-mono);font-size:11px;line-height:16px;color:var(--bt-ink-2)}
-.bt-approval-code{margin:0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-ink) 4%,var(--bt-main));font-family:var(--bt-mono);font-size:12px;line-height:18px;color:var(--bt-ink);max-height:160px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
-.bt-approval-text,.bt-approval-reason{margin:0;font-size:13px;line-height:18px;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-approval-reason{margin:0;font-size:13px;line-height:18px;color:var(--bt-ink-2);overflow-wrap:anywhere}
 .bt-approval-review{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink-3);overflow-wrap:anywhere}
-.bt-approval-scope{margin:0;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-accent) 8%,transparent);font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-approval-scope{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
 .bt-approval .bt-card-kbd{display:none}
 .bt-approval:focus-within .bt-card-kbd{display:inline-flex}
 .bt-approval .bt-q-btn:disabled,.bt-approval .bt-q-submit:disabled{opacity:.5;cursor:default}
@@ -61725,6 +61823,300 @@ function metaToolTextName(text) {
   return metaToolName(first);
 }
 
+// src/shared/text-count.js
+var FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
+var FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+var HORIZONTAL_RULE = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+var TABLE_SEP = /^ {0,3}\|?(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*$/;
+var AUTOLINK = /<((?:https?:\/\/|mailto:)[^<>\s]+)>/gi;
+var WORD_CHAR2 = /[\p{L}\p{N}]/u;
+var ESCAPABLE_CHARS = new Set("\\`*_{}[]()#+-.!~|<>");
+function closesFence(line, marker) {
+  const match = FENCE_CLOSE.exec(line)?.[1];
+  return match !== void 0 && match[0] === marker[0] && match.length >= marker.length;
+}
+var isSpace = (ch) => ch === " " || ch === "	" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v";
+function isWordAt(text, index, backward) {
+  if (index < 0 || index >= text.length) return false;
+  const code = text.charCodeAt(index);
+  if (backward && code >= 56320 && code <= 57343 && index > 0) {
+    const hi = text.charCodeAt(index - 1);
+    if (hi >= 55296 && hi <= 56319) return WORD_CHAR2.test(text.slice(index - 1, index + 1));
+  }
+  if (!backward && code >= 55296 && code <= 56319 && index + 1 < text.length) {
+    const lo = text.charCodeAt(index + 1);
+    if (lo >= 56320 && lo <= 57343) return WORD_CHAR2.test(text.slice(index, index + 2));
+  }
+  return WORD_CHAR2.test(text[index]);
+}
+function maskInlineCodeAndEscapes(line) {
+  const hasTick = line.includes("`");
+  const hasSlash = line.includes("\\");
+  if (!hasTick && !hasSlash) return { masked: line, spans: null, open: "", close: "" };
+  let open = "";
+  while (line.includes(open)) open += "";
+  let close = "";
+  while (line.includes(close)) close += "";
+  const runsByLen = /* @__PURE__ */ new Map();
+  if (hasTick) {
+    let i2 = 0;
+    while (i2 < line.length) {
+      if (line[i2] === "`") {
+        let run2 = 1;
+        while (i2 + run2 < line.length && line[i2 + run2] === "`") run2 += 1;
+        let list = runsByLen.get(run2);
+        if (list === void 0) {
+          list = [];
+          runsByLen.set(run2, list);
+        }
+        list.push(i2);
+        i2 += run2;
+        continue;
+      }
+      i2 += 1;
+    }
+  }
+  const cursorByLen = /* @__PURE__ */ new Map();
+  const spans = [];
+  const chunks = [];
+  let chunkStart = 0;
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === "\\" && i + 1 < line.length && ESCAPABLE_CHARS.has(line[i + 1])) {
+      if (i > chunkStart) chunks.push(line.slice(chunkStart, i));
+      const idx = spans.length;
+      spans.push(line[i + 1]);
+      chunks.push(`${open}${idx}${close}`);
+      i += 2;
+      chunkStart = i;
+      continue;
+    }
+    if (line[i] === "`") {
+      let run2 = 1;
+      while (i + run2 < line.length && line[i + run2] === "`") run2 += 1;
+      const list = runsByLen.get(run2);
+      let cur = cursorByLen.get(run2) ?? 0;
+      while (list !== void 0 && cur < list.length && list[cur] <= i) cur += 1;
+      if (list !== void 0 && cur < list.length) {
+        const end = list[cur];
+        cursorByLen.set(run2, cur + 1);
+        let code = line.slice(i + run2, end);
+        if (code.length >= 2 && code[0] === " " && code[code.length - 1] === " " && /[^ ]/.test(code)) {
+          code = code.slice(1, -1);
+        }
+        if (i > chunkStart) chunks.push(line.slice(chunkStart, i));
+        const idx = spans.length;
+        spans.push(code);
+        chunks.push(`${open}${idx}${close}`);
+        i = end + run2;
+        chunkStart = i;
+        continue;
+      }
+      cursorByLen.set(run2, cur);
+      i += run2;
+      continue;
+    }
+    i += 1;
+  }
+  if (spans.length === 0) return { masked: line, spans: null, open: "", close: "" };
+  if (chunkStart < line.length) chunks.push(line.slice(chunkStart));
+  return { masked: chunks.join(""), spans, open, close };
+}
+function unmaskSpans(text, spans, open, close) {
+  if (spans === null) return text;
+  const chunks = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf(open, cursor);
+    if (start === -1) {
+      chunks.push(text.slice(cursor));
+      break;
+    }
+    const end = text.indexOf(close, start + open.length);
+    if (end === -1) {
+      chunks.push(text.slice(cursor));
+      break;
+    }
+    if (start > cursor) chunks.push(text.slice(cursor, start));
+    const idx = Number(text.slice(start + open.length, end));
+    chunks.push(Number.isInteger(idx) && idx >= 0 && idx < spans.length ? spans[idx] : text.slice(start, end + close.length));
+    cursor = end + close.length;
+  }
+  return chunks.join("");
+}
+function stripLinksAndImages(segment) {
+  if (!segment.includes("[")) return segment;
+  const bracketMatch = /* @__PURE__ */ new Map();
+  const parenMatch = /* @__PURE__ */ new Map();
+  const bStack = [];
+  const pStack = [];
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i];
+    if (ch === "[") bStack.push(i);
+    else if (ch === "]" && bStack.length > 0) bracketMatch.set(bStack.pop(), i);
+    else if (ch === "(") pStack.push(i);
+    else if (ch === ")" && pStack.length > 0) parenMatch.set(pStack.pop(), i);
+  }
+  if (bracketMatch.size === 0) return segment;
+  const chunks = [];
+  const stack = [{ start: 0, end: segment.length }];
+  while (stack.length > 0) {
+    const { start, end } = stack.pop();
+    let chunkStart = start;
+    let i = start;
+    while (i < end) {
+      const isImage = segment[i] === "!" && i + 1 < end && segment[i + 1] === "[";
+      const isLink = segment[i] === "[";
+      if (!isImage && !isLink) {
+        i += 1;
+        continue;
+      }
+      const openBracket = isImage ? i + 1 : i;
+      const labelEnd = bracketMatch.get(openBracket);
+      if (labelEnd !== void 0 && labelEnd < end) {
+        const afterLabel = labelEnd + 1;
+        let closeEnd = -1;
+        if (afterLabel < end && segment[afterLabel] === "(") {
+          const closeParen = parenMatch.get(afterLabel);
+          if (closeParen !== void 0 && closeParen < end) closeEnd = closeParen + 1;
+        } else if (afterLabel < end && segment[afterLabel] === "[") {
+          const refEnd = bracketMatch.get(afterLabel);
+          if (refEnd !== void 0 && refEnd < end) closeEnd = refEnd + 1;
+        }
+        if (closeEnd !== -1) {
+          if (i > chunkStart) chunks.push(segment.slice(chunkStart, i));
+          const labelStart = openBracket + 1;
+          if (isImage) {
+            chunks.push(segment.slice(labelStart, labelEnd));
+            i = closeEnd;
+            chunkStart = i;
+            continue;
+          }
+          if (closeEnd < end) stack.push({ start: closeEnd, end });
+          if (labelStart < labelEnd) stack.push({ start: labelStart, end: labelEnd });
+          chunkStart = end;
+          break;
+        }
+      }
+      i += 1;
+    }
+    if (chunkStart < end) chunks.push(segment.slice(chunkStart, end));
+  }
+  return chunks.join("");
+}
+function stripDelim(text, delim, checkWordBoundary) {
+  if (!text.includes(delim)) return text;
+  const ch = delim[0];
+  const d = delim.length;
+  const chunks = [];
+  let emitFrom = 0;
+  let openPos = -1;
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] !== ch) {
+      i += 1;
+      continue;
+    }
+    let run2 = 1;
+    while (i + run2 < text.length && text[i + run2] === ch) run2 += 1;
+    if (run2 === d) {
+      const before = i > 0 ? text[i - 1] : "";
+      const after = i + d < text.length ? text[i + d] : "";
+      const canClose = openPos !== -1 && i > openPos + d && before !== "" && !isSpace(before) && (!checkWordBoundary || !isWordAt(text, i + d, false));
+      if (canClose) {
+        if (openPos > emitFrom) chunks.push(text.slice(emitFrom, openPos));
+        chunks.push(text.slice(openPos + d, i));
+        emitFrom = i + d;
+        openPos = -1;
+      } else if (openPos === -1) {
+        const canOpen = after !== "" && !isSpace(after) && (!checkWordBoundary || !isWordAt(text, i - 1, true));
+        if (canOpen) openPos = i;
+      }
+    }
+    i += run2;
+  }
+  if (emitFrom === 0) return text;
+  if (emitFrom < text.length) chunks.push(text.slice(emitFrom));
+  return chunks.join("");
+}
+function stripEmphasis(segment) {
+  let text = segment.includes("<") ? segment.replace(AUTOLINK, "$1") : segment;
+  text = stripDelim(text, "~~", false);
+  text = stripDelim(text, "***", false);
+  text = stripDelim(text, "**", false);
+  text = stripDelim(text, "*", false);
+  text = stripDelim(text, "___", true);
+  text = stripDelim(text, "__", true);
+  text = stripDelim(text, "_", true);
+  return text;
+}
+function stripTablePipes(line) {
+  const trimmed2 = line.trim();
+  if (!trimmed2.includes("|")) return line;
+  if (!trimmed2.startsWith("|") && !trimmed2.endsWith("|")) return line;
+  const inner = trimmed2.replace(/^\|/, "").replace(/\|$/, "");
+  return inner.split("|").map((cell) => cell.trim()).join(" ");
+}
+function plainMarkdownText(raw) {
+  if (typeof raw !== "string" || raw === "") return "";
+  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  const kept = [];
+  let openFence = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (openFence !== null) {
+      if (closesFence(line, openFence)) {
+        openFence = null;
+        continue;
+      }
+      kept.push(line);
+      continue;
+    }
+    const fence = FENCE_OPEN.exec(line)?.[1];
+    if (fence !== void 0) {
+      openFence = fence;
+      continue;
+    }
+    if (HORIZONTAL_RULE.test(line) || TABLE_SEP.test(line)) continue;
+    let body = line.replace(/^(?:[ \t]*>[ \t]?)+/, "");
+    if (/^ {0,3}#{1,6}[ \t]+/.test(body)) {
+      body = body.replace(/^ {0,3}#{1,6}[ \t]+/, "").replace(/[ \t]+#+[ \t]*$/, "");
+    } else if (/^[ \t]*[-+*][ \t]+\[[ xX]\][ \t]+/.test(body)) {
+      body = body.replace(/^[ \t]*[-+*][ \t]+\[[ xX]\][ \t]+/, "");
+    } else if (/^[ \t]*[-+*][ \t]+/.test(body)) {
+      body = body.replace(/^[ \t]*[-+*][ \t]+/, "");
+    } else if (/^[ \t]*\d+[.)][ \t]+/.test(body)) {
+      body = body.replace(/^[ \t]*\d+[.)][ \t]+/, "");
+    }
+    const { masked, spans, open, close } = maskInlineCodeAndEscapes(body);
+    const stripped = stripEmphasis(stripLinksAndImages(stripTablePipes(masked)));
+    kept.push(unmaskSpans(stripped, spans, open, close));
+  }
+  return kept.join("\n");
+}
+function codePointCount(text) {
+  if (typeof text !== "string" || text === "") return 0;
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 55296 && code <= 56319 && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 56320 && next <= 57343) i += 1;
+    }
+    count += 1;
+  }
+  return count;
+}
+function visibleCharCount(text, { markdown = false } = {}) {
+  if (typeof text !== "string" || text === "") return 0;
+  try {
+    const normalized2 = markdown ? plainMarkdownText(text) : text.replace(/\r\n?/g, "\n");
+    return codePointCount(normalized2);
+  } catch {
+    return codePointCount(text.replace(/\r\n?/g, "\n"));
+  }
+}
+
 // src/client/fold.js
 var import_react51 = require("react");
 init_i18n();
@@ -61812,6 +62204,16 @@ function useFold(text, { limit = FOLD_AT, whole: whole2, live = false, markdown 
   const [read, setRead] = (0, import_react51.useState)();
   const cut = whole2 !== void 0 && whole2.length > text.length;
   const view = (0, import_react51.useMemo)(() => live ? null : foldView(text, cut ? ALWAYS : limit, markdown), [text, live, limit, markdown, cut]);
+  const visibleCount = (0, import_react51.useMemo)(() => {
+    if (view === null) return 0;
+    if (cut) return Number.isFinite(whole2?.displayLength) ? whole2.displayLength : whole2.length;
+    return visibleCharCount(text, { markdown });
+  }, [view, cut, whole2?.displayLength, whole2?.length, text, markdown]);
+  const loaded = typeof read?.text === "string" ? read : void 0;
+  const loadedCount = (0, import_react51.useMemo)(
+    () => loaded !== void 0 && !loaded.whole && loaded.text.length > text.length ? visibleCharCount(loaded.text, { markdown }) : null,
+    [loaded, text.length, markdown]
+  );
   if (view === null) return { shown: text, control: null, shownMentionRefs: mentionRefs };
   const readWhole = async () => {
     if (typeof read?.text === "string") return read;
@@ -61827,7 +62229,7 @@ function useFold(text, { limit = FOLD_AT, whole: whole2, live = false, markdown 
     return full2;
   };
   const shown = code === void 0 ? view.head : view.prose;
-  const count = (cut ? whole2.length : text.length).toLocaleString();
+  const count = visibleCount.toLocaleString();
   if (!open) {
     const show2 = async () => {
       setOpen(true);
@@ -61842,8 +62244,7 @@ function useFold(text, { limit = FOLD_AT, whole: whole2, live = false, markdown 
       control: (0, import_react51.createElement)("span", { className: "bt-fold" }, (0, import_react51.createElement)("button", { type: "button", className: "bt-more", onClick: show2 }, t("Show all · {count} characters", { count })))
     };
   }
-  const loaded = typeof read?.text === "string" ? read : void 0;
-  const note = !cut || read === void 0 || read === "loading" || loaded?.whole ? null : loaded !== void 0 && loaded.text.length > text.length ? t("Showing the first {count} characters", { count: loaded.text.length.toLocaleString() }) : t("Only the start of this message is kept here");
+  const note = !cut || read === void 0 || read === "loading" || loaded?.whole ? null : loadedCount !== null ? t("Showing the first {count} characters", { count: loadedCount.toLocaleString() }) : t("Only the start of this message is kept here");
   return {
     shown: loaded?.text ?? text,
     shownMentionRefs: loaded === void 0 ? mentionRefs : whole2?.mentionRefs ?? mentionRefs,
@@ -63266,7 +63667,7 @@ var useNullUi = () => null;
 var EMPTY_PICKED = [];
 var ASSISTANT_ROSTER_FIELDS = ["bots", "byId", "roomsById", "exchangeTurns", "prefs"];
 var TRIGGER_ROSTER_FIELDS = ["bots", "byId", "roomsById", "exchangeTurns", "prefs", "closedCards"];
-var TOOL_ROSTER_FIELDS = ["bots", "byId", "rooms", "roomsById", "exchangeTurns", "prefs", "closedCards", "questions", "views", "secrets", "secretRequests", "connectors", "connectorRequests", "mailRequests", "browser", "computer"];
+var TOOL_ROSTER_FIELDS = ["bots", "byId", "rooms", "roomsById", "exchangeTurns", "prefs", "readOnly", "closedCards", "questions", "views", "secrets", "secretRequests", "connectors", "connectorRequests", "mailRequests", "browser", "computer"];
 var sameStringList = (a, b2) => a === b2 || Array.isArray(a) && Array.isArray(b2) && a.length === b2.length && a.every((item, i) => item === b2[i]);
 var sameLegacyEntry = (a, b2) => {
   if (a === b2) return true;
@@ -64447,12 +64848,18 @@ function stableFallbackBot(row, id, name, color) {
 function stableWhole(row, actions) {
   if (!row.file) return void 0;
   let cached = wholeLoaderCache.get(row);
-  if (!cached || cached.file !== row.file || cached.length !== row.length || cached.actions !== actions) {
+  if (!cached || cached.file !== row.file || cached.length !== row.length || cached.displayLength !== row.displayLength || cached.actions !== actions) {
     cached = {
       file: row.file,
       length: row.length,
+      displayLength: row.displayLength,
       actions,
-      value: { length: row.length, load: () => actions.fileText(row.file), mentionRefs: row.wholePostMentionRefs }
+      value: {
+        length: row.length,
+        ...Number.isFinite(row.displayLength) ? { displayLength: row.displayLength } : {},
+        load: () => actions.fileText(row.file),
+        mentionRefs: row.wholePostMentionRefs
+      }
     };
     wholeLoaderCache.set(row, cached);
   }
@@ -64797,7 +65204,12 @@ function TriggerCell({ node, sessionId, openFile, useRoster, useSessions, useTur
           messageId: postMessageId,
           changes: source.changes,
           mentionRefs: source.postMentionRefs ?? legacyPostMentions?.post,
-          whole: file ? { length: source.length, load: () => actions.fileText(file), mentionRefs: source.wholePostMentionRefs ?? legacyPostMentions?.wholePost } : void 0
+          whole: file ? {
+            length: source.length,
+            ...Number.isFinite(source.displayLength) ? { displayLength: source.displayLength } : {},
+            load: () => actions.fileText(file),
+            mentionRefs: source.wholePostMentionRefs ?? legacyPostMentions?.wholePost
+          } : void 0
         });
       }
       if (source.role === "report") {
@@ -65662,21 +66074,51 @@ function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHel
   const safeRoot = root && typeof root === "object" ? root : null;
   const turn = node?.location?.turn?.turn ?? safeRoot?.turn;
   const hidden = isHiddenTurn(roster, sessionId, turn);
-  const findBot = (nameOrId) => roster?.byId?.[nameOrId] ?? (Array.isArray(roster?.bots) ? roster.bots.find((bot) => typeof bot?.name === "string" && bot.name.toLowerCase() === String(nameOrId ?? "").toLowerCase()) : void 0);
+  const findBot = (nameOrId) => roster?.byId?.[nameOrId] ?? (Array.isArray(roster?.bots) ? roster.bots.find((bot2) => typeof bot2?.name === "string" && bot2.name.toLowerCase() === String(nameOrId ?? "").toLowerCase()) : void 0);
   const closed = roster?.closedCards?.[sessionId];
   const calls = !safeRoot ? [] : hidden ? callTree(safeRoot).filter((call2) => (toolName(call2) === "ask_user" || toolName(call2) === "show_view") && call2.callId && closed?.[call2.callId] !== void 0) : callTree(safeRoot);
   const drawn = calls.filter((call2) => DRAWN.has(toolName(call2)) || isComputerCall(toolName(call2)));
+  const bot = roster?.byId?.[sessionId];
+  const readOnly = Boolean(roster?.readOnly);
+  const isSettledCall = (call2) => call2?.kind === "tool-result" || call2?.phase === "result";
+  const liveCallIds = !hidden ? calls.filter((call2) => !isSettledCall(call2) && call2.callId).map((call2) => call2.callId) : [];
+  const callIdsKey = liveCallIds.join("\0");
+  const inlineApprovalsKey = useWork?.((work) => {
+    if (hidden || !bot || !callIdsKey || !Array.isArray(work?.approvals) || work.approvals.length === 0) return "";
+    const matched = [];
+    for (const cid of callIdsKey.split("\0")) {
+      for (const entry of matchCallApprovals(work.approvals, { sessionId, botId: bot.id, callId: cid, turn })) {
+        matched.push(entry);
+      }
+    }
+    return matched.length > 0 ? JSON.stringify(matched) : "";
+  }) ?? "";
+  const inlineApprovals = (0, import_react56.useMemo)(() => inlineApprovalsKey ? JSON.parse(inlineApprovalsKey) : [], [inlineApprovalsKey]);
   const running = !safeRoot || safeRoot.kind === "tool-result" ? void 0 : calls.findLast((call2) => call2.kind !== "tool-result");
-  const note = running ? toolActivity(toolName(running), toolArgs(running).text, findBot, roster?.byId?.[sessionId]) : null;
+  const note = running ? toolActivity(toolName(running), toolArgs(running).text, findBot, bot) : null;
   useLiveNote(actions, sessionId, `tool:${safeRoot?.callId ?? node?.key ?? ""}`, note);
   useShownCards(actions, sessionId, drawn.filter((call2) => (CARDS.has(toolName(call2)) || isComputerCall(toolName(call2))) && call2.callId).map((call2) => call2.callId));
-  if (drawn.length === 0) return (0, import_react56.createElement)(CellEmpty);
+  const visibleCalls = inlineApprovals.length === 0 ? drawn : calls.filter((call2) => DRAWN.has(toolName(call2)) || isComputerCall(toolName(call2)) || !isSettledCall(call2) && matchCallApprovals(inlineApprovals, { sessionId, botId: bot?.id, callId: call2.callId, turn }).length > 0);
+  if (visibleCalls.length === 0) return (0, import_react56.createElement)(CellEmpty);
   const env = { sessionId, roster, actions, useRoster, useUi, useWork, findBot, heldCards, openFile, hooks: { useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer } };
-  return (0, import_react56.createElement)(import_react56.Fragment, null, drawn.map((call2, index) => {
+  return (0, import_react56.createElement)(import_react56.Fragment, null, visibleCalls.map((call2, index) => {
     const key = call2.callId ?? index;
     const name = toolName(call2) || "tool";
+    const isDrawn = DRAWN.has(name) || isComputerCall(name);
+    const callApprovals = inlineApprovals.length > 0 && !isSettledCall(call2) ? matchCallApprovals(inlineApprovals, { sessionId, botId: bot?.id, callId: call2.callId, turn }) : [];
     return safeRenderCard(
-      () => (0, import_react56.createElement)(import_react56.Fragment, { key }, renderCall(call2, env)),
+      () => (0, import_react56.createElement)(
+        import_react56.Fragment,
+        { key },
+        isDrawn ? renderCall(call2, env) : null,
+        callApprovals.length > 0 ? (0, import_react56.createElement)(InlineToolApprovals, {
+          approvals: callApprovals,
+          sessionId,
+          botName: bot?.name ?? "",
+          actions,
+          readOnly
+        }) : null
+      ),
       { key, name, resetKey: `${sessionId ?? ""}:${key}:${call2.kind ?? call2.phase ?? ""}`, actions }
     );
   }));
@@ -93875,7 +94317,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
       const drawnMap = drawnApprovalKeys ? { [sessionId]: Object.fromEntries(drawnApprovalKeys.split("\n").map((k) => [k, 1])) } : null;
       const tailApv = pendingApprovalKey ? JSON.parse(pendingApprovalKey) : null;
       return JSON.parse(workApprovalsKey).filter((entry) => {
-        if (drawnMap && isApprovalDrawnInAny(drawnMap, [sessionId], entry)) return false;
+        if (!entry.taskId && drawnMap && isApprovalDrawnInAny(drawnMap, [sessionId], entry)) return false;
         if (tailApv && !entry.taskId) {
           if (tailApv.callId && entry.callId && entry.callId === tailApv.callId) return false;
           if (tailApv.id && entry.id && entry.id === tailApv.id) return false;
@@ -96324,6 +96766,7 @@ function InteractionTail({ ctx }) {
   const raw = ctx.use.sessionStatus((map) => map?.get?.(ctx.sessionId)?.pendingInteraction) ?? ctx.pendingInteraction;
   const apv = interactionApprovalOf(raw);
   const drawn = ctx.use.cards((state) => apv ? isApprovalDrawnInSession(state, ctx.sessionId, apv) : false);
+  const botName = ctx.use.roster((r) => ctx.botId ? r?.byId?.[ctx.botId]?.name ?? r?.byId?.[ctx.sessionId]?.name ?? "" : "");
   const question = interactionQuestionOf(raw);
   if (question) {
     return (0, import_react112.createElement)(QuestionCard, {
@@ -96340,6 +96783,7 @@ function InteractionTail({ ctx }) {
       (0, import_react112.createElement)(ToolApprovalCard, {
         key: apv.key,
         approval: apv.approval,
+        botName,
         onAnswer: apv.answer ?? void 0,
         actions: ctx.actions,
         readOnly: ctx.readOnly,
@@ -97287,7 +97731,7 @@ function PasteCard2({ text, onPutBack, onRemove }) {
     "div",
     { className: "bt-paste-card" },
     (0, import_react117.createElement)("span", { className: "bt-paste-icon", "aria-hidden": true }, (0, import_react117.createElement)(TextIcon)),
-    (0, import_react117.createElement)("span", { className: "bt-paste-label" }, t("Pasted text · {count} characters", { count: text.length.toLocaleString() })),
+    (0, import_react117.createElement)("span", { className: "bt-paste-label" }, t("Pasted text · {count} characters", { count: visibleCharCount(text).toLocaleString() })),
     onPutBack === void 0 ? null : (0, import_react117.createElement)("button", {
       type: "button",
       className: "bt-paste-put",
@@ -98694,7 +99138,11 @@ function ExchangeDialog({ pair, paneLeft, roster, actions }) {
               (0, import_react121.createElement)("div", { className: "bt-event" }, label)
             );
           }
-          const whole2 = entry.length === void 0 ? void 0 : { length: entry.length, load: () => actions.exchangeText(entry.id, entry.from, entry.to) };
+          const whole2 = entry.length === void 0 ? void 0 : {
+            length: entry.length,
+            ...Number.isFinite(entry.displayLength) ? { displayLength: entry.displayLength } : {},
+            load: () => actions.exchangeText(entry.id, entry.from, entry.to)
+          };
           const lead = (0, import_react121.createElement)("span", { className: "bt-lead" }, (0, import_react121.createElement)(BotMark, { bot, size: 22 }));
           const tag = roleTagOf(entry.role);
           const knownBot = roster.byId[entry.from];

@@ -355,7 +355,7 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
       const tailApv = pendingApprovalKey ? JSON.parse(pendingApprovalKey) : null
       return JSON.parse(workApprovalsKey)
         .filter((entry) => {
-          if (drawnMap && isApprovalDrawnInAny(drawnMap, [sessionId], entry)) return false
+          if (!entry.taskId && drawnMap && isApprovalDrawnInAny(drawnMap, [sessionId], entry)) return false
           if (tailApv && !entry.taskId) {
             if (tailApv.callId && entry.callId && entry.callId === tailApv.callId) return false
             if (tailApv.id && entry.id && entry.id === tailApv.id) return false
