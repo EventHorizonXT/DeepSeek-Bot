@@ -2283,12 +2283,16 @@ export function install(rt) {
     flush,
     // Rejects when the last record of the book did not reach the disk — or when any
     // owed repair, file fsync, drop error, or directory barrier cannot be confirmed.
+    // Callers may hold the returned promise across an `await` (e.g. `cancelWrites`)
+    // before awaiting it, so attach a no-op observer to prevent spurious
+    // `unhandledRejection` while keeping the rejection intact for consumers.
     written: (book) => {
       const tail = lastWrite.get(book)
-      if (tail === undefined) {
-        return enqueueBookDurability(book)
-      }
-      return tail.then(() => enqueueBookDurability(book))
+      const done = tail === undefined
+        ? enqueueBookDurability(book)
+        : tail.then(() => enqueueBookDurability(book))
+      done.catch(() => {})
+      return done
     },
     // True only when `record` is present in `book` and confirmed persisted on disk.
     isPersisted: (book, record) => {

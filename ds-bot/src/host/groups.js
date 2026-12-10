@@ -9770,7 +9770,10 @@ export function install(rt) {
       const meta = seqMeta.get(seq)
       markRoomLedgerDispatched(room, seq, { all: true, cancelled: true, ...meta })
       const w = rt.ledger.written?.(book)
-      if (w !== undefined) cancelWrites?.push({ write: w, seq, ...(meta?.inboxId !== undefined ? { inboxId: meta.inboxId } : {}), ...(meta?.rpcId !== undefined ? { rpcId: meta.rpcId } : {}) })
+      if (w !== undefined) {
+        w.catch(() => {})
+        cancelWrites?.push({ write: w, seq, ...(meta?.inboxId !== undefined ? { inboxId: meta.inboxId } : {}), ...(meta?.rpcId !== undefined ? { rpcId: meta.rpcId } : {}) })
+      }
       cancelled += 1
     }
     if (toCancelIdentities.size > 0 && typeof rt.ledger?.append === 'function') {
@@ -9784,7 +9787,10 @@ export function install(rt) {
           time: Date.now(),
         })
         const w = rt.ledger.written?.(book)
-        if (w !== undefined) cancelWrites?.push({ write: w, inboxId, rpcId })
+        if (w !== undefined) {
+          w.catch(() => {})
+          cancelWrites?.push({ write: w, inboxId, rpcId })
+        }
         cancelled += 1
       }
     }
@@ -10005,7 +10011,10 @@ export function install(rt) {
             ...(entry.rpcId !== undefined ? { rpcId: entry.rpcId } : {}),
           })
           const w = rt.ledger.written?.(book)
-          if (w !== undefined) retryWrites.push({ write: w, seq: entry.seq, inboxId: entry.inboxId, rpcId: entry.rpcId })
+          if (w !== undefined) {
+            w.catch(() => {})
+            retryWrites.push({ write: w, seq: entry.seq, inboxId: entry.inboxId, rpcId: entry.rpcId })
+          }
           cancelledDispatches += 1
         } else if ((entry.inboxId !== undefined || entry.rpcId !== undefined) && typeof rt.ledger?.append === 'function') {
           rt.ledger.append(book, {
@@ -10017,7 +10026,10 @@ export function install(rt) {
             time: Date.now(),
           })
           const w = rt.ledger.written?.(book)
-          if (w !== undefined) retryWrites.push({ write: w, inboxId: entry.inboxId, rpcId: entry.rpcId })
+          if (w !== undefined) {
+            w.catch(() => {})
+            retryWrites.push({ write: w, inboxId: entry.inboxId, rpcId: entry.rpcId })
+          }
           cancelledDispatches += 1
         }
       }

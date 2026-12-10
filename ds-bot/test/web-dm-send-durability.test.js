@@ -2559,6 +2559,43 @@ function interceptRoomLedgerWrite(rt, roomId, targetRpcId) {
   }
 }
 
+// Helper that intercepts real `ledger.js` single-FileHandle appends (`openFile('r+'|'wx+')` -> `fh.write`)
+// while leaving all non-ledger `fsPromises.open` calls untouched. `handler(path, data, proceed)`
+// preserves the `(path, data)` interception contract used before #3489 migrated ledger appends off `appendFile`.
+function installLedgerAppendHook(initialHandler) {
+  const realOpen = fsPromises.open
+  let handler = initialHandler
+  fsPromises.open = async function (path, flags, ...rest) {
+    const fh = await realOpen.call(this, path, flags, ...rest)
+    if ((flags === 'r+' || flags === 'wx+') && typeof path === 'string' && path.endsWith('.jsonl')) {
+      const realWrite = fh.write.bind(fh)
+      fh.write = async function (buffer, offset = 0, length = buffer.length, position) {
+        const text = Buffer.isBuffer(buffer)
+          ? buffer.subarray(offset, offset + length).toString('utf8')
+          : String(buffer)
+        const active = handler
+        if (typeof active === 'function') {
+          return await active(path, text, () => realWrite(buffer, offset, length, position))
+        }
+        return await realWrite(buffer, offset, length, position)
+      }
+    }
+    return fh
+  }
+  syncBuiltinESMExports()
+  let restored = false
+  return {
+    set(nextHandler) { handler = nextHandler },
+    restore() {
+      if (restored) return
+      restored = true
+      handler = undefined
+      fsPromises.open = realOpen
+      syncBuiltinESMExports()
+    },
+  }
+}
+
 test('PR #3128 R4 P1: group drainRoomInbox persists ledger before removing inbox and never marks unpersisted ledger rows durable from prior inbox ack', async (t) => {
   clearFailedSends()
   t.after(() => clearFailedSends())
@@ -3297,7 +3334,11 @@ test('PR #3128 R6 P1-2: crash after ledger write before callIn preserves targete
   )
   const { agent: recovered } = await restarted.root.sessionController.resolveAgent(sid)
   await recovered.whenIdle()
-  await settle(() => !restarted.rt.roomActive(room.id), 5000, 'retry should dispatch and settle recovered round')
+  await settle(
+    () => restarted.rt.roomOf(room.id).sessions?.[writer.id] !== undefined && !restarted.rt.roomActive(room.id),
+    5000,
+    'retry should dispatch and settle recovered round',
+  )
 
   const newRid = randomUUID()
   const newText = `UNRELATED-R6-${randomUUID()}`
@@ -3306,7 +3347,11 @@ test('PR #3128 R6 P1-2: crash after ledger write before callIn preserves targete
     { ok: true, value: true },
   )
   await recovered.whenIdle()
-  await settle(() => !restarted.rt.roomActive(room.id), 5000, 'new round should settle')
+  await settle(
+    () => resumedStreams.some(s => s.text.includes(newText)) && !restarted.rt.roomActive(room.id),
+    5000,
+    'new round should settle',
+  )
 
   const countSessionPromptsWith = async (targetHost, targetSid, needle) => {
     const { agent: memberAgent } = await targetHost.root.sessionController.resolveAgent(targetSid)
@@ -3348,12 +3393,21 @@ test('PR #3128 R6 P1-2: crash after ledger write before callIn preserves targete
   assert.equal(reconstructedDiskInbox(directState.events).some(m => m.id === message.id), true, 'snapshot B must contain the unconsumed inbox item')
   const { agent: directAgent } = await direct.root.sessionController.resolveAgent(sid)
   assert.equal([...directAgent.inbox.nextStep, ...directAgent.inbox.nextTurn].some(m => m.id === message.id), false, 'agent/created prunes the original snapshot item')
-  await settle(() => !direct.rt.roomActive(room.id), 5000, 'recovered direct wake dispatch should settle')
+  await settle(
+    () => direct.rt.roomOf(room.id).sessions?.[writer.id] !== undefined && !direct.rt.roomActive(room.id),
+    5000,
+    'recovered direct wake dispatch should settle',
+  )
 
   const directRid = randomUUID()
-  directAgent.followup(createUserMessage({ content: [{ type: 'text', text: `DIRECT-R6-${randomUUID()}` }], source: { kind: 'user', rpcId: directRid } }))
+  const directText = `DIRECT-R6-${randomUUID()}`
+  directAgent.followup(createUserMessage({ content: [{ type: 'text', text: directText }], source: { kind: 'user', rpcId: directRid } }))
   await directAgent.whenIdle()
-  await settle(() => !direct.rt.roomActive(room.id), 5000, 'direct wake round should settle')
+  await settle(
+    () => directStreams.some(s => s.text.includes(directText)) && !direct.rt.roomActive(room.id),
+    5000,
+    'direct wake round should settle',
+  )
 
   assert.equal(countNativeUser(directAgent, rid), 0)
   assert.equal(countNativeUser(directAgent, directRid), 1)
@@ -5506,11 +5560,11 @@ test('PR #3128 R14 P1-1: native joinRound arms before delayed real appendFile co
   const useRealEacces = process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() !== 0
 
   // Delay only the real fsPromises.appendFile call for this pending ledger row (no ledger API mocking).
-  const realAppendFile = fsPromises.appendFile
+  const realAppendFile = installLedgerAppendHook()
   const appendEntered = Promise.withResolvers()
   const releaseAppend = Promise.withResolvers()
   let intercepted = false
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  realAppendFile.set(async (path, data, proceed) => {
     if (
       !intercepted
       && typeof path === 'string'
@@ -5523,9 +5577,8 @@ test('PR #3128 R14 P1-1: native joinRound arms before delayed real appendFile co
       appendEntered.resolve()
       await releaseAppend.promise
     }
-    return realAppendFile.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
 
   const maintenance = Promise.withResolvers()
   const enteredMaintenance = Promise.withResolvers()
@@ -5576,8 +5629,7 @@ test('PR #3128 R14 P1-1: native joinRound arms before delayed real appendFile co
   }
   t.after(() => {
     releaseAppend.resolve()
-    fsPromises.appendFile = realAppendFile
-    syncBuiltinESMExports()
+    realAppendFile.restore()
     unblock()
     denyRoomFlush = false
     host.root.sessions.flush = origFlush
@@ -5933,11 +5985,11 @@ test('PR #3128 R15 P1: native room turn failing before group_relay hands orphane
     const text = `@${writer.name} ${marker}`
     const book = `group-${room.id}`
 
-    const realAppendFile = fsPromises.appendFile
+    const realAppendFile = installLedgerAppendHook()
     const appendEntered = Promise.withResolvers()
     const releaseAppend = Promise.withResolvers()
     let intercepted = false
-    fsPromises.appendFile = async function (path, data, ...rest) {
+    realAppendFile.set(async (path, data, proceed) => {
       if (
         !intercepted
         && typeof path === 'string'
@@ -5950,9 +6002,8 @@ test('PR #3128 R15 P1: native room turn failing before group_relay hands orphane
         appendEntered.resolve()
         await releaseAppend.promise
       }
-      return realAppendFile.call(this, path, data, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
 
     const maintenance = Promise.withResolvers()
     const enteredMaintenance = Promise.withResolvers()
@@ -5982,8 +6033,7 @@ test('PR #3128 R15 P1: native room turn failing before group_relay hands orphane
     }
     t.after(() => {
       releaseAppend.resolve()
-      fsPromises.appendFile = realAppendFile
-      syncBuiltinESMExports()
+      realAppendFile.restore()
       offStream()
       host.rt.deliver = origDeliver
       maintenance.resolve()
@@ -6086,11 +6136,11 @@ test('PR #3128 R15 P2: native startRound opening save failure recovers once with
   const text = `@${writer.name} ${marker}`
   const book = `group-${room.id}`
 
-  const realAppendFile = fsPromises.appendFile
+  const realAppendFile = installLedgerAppendHook()
   const appendEntered = Promise.withResolvers()
   const releaseAppend = Promise.withResolvers()
   let intercepted = false
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  realAppendFile.set(async (path, data, proceed) => {
     if (
       !intercepted
       && typeof path === 'string'
@@ -6103,9 +6153,8 @@ test('PR #3128 R15 P2: native startRound opening save failure recovers once with
       appendEntered.resolve()
       await releaseAppend.promise
     }
-    return realAppendFile.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
 
   const maintenance = Promise.withResolvers()
   const enteredMaintenance = Promise.withResolvers()
@@ -6137,8 +6186,7 @@ test('PR #3128 R15 P2: native startRound opening save failure recovers once with
   let saveFailed = 0
   t.after(() => {
     releaseAppend.resolve()
-    fsPromises.appendFile = realAppendFile
-    syncBuiltinESMExports()
+    realAppendFile.restore()
     offStream()
     host.rt.deliver = origDeliver
     host.rt.save = origSave
@@ -6223,11 +6271,11 @@ test('PR #3128 R16 P1-1 & P2: two consecutive native turns (with/without idle an
     const markerB = `r16second${randomUUID().replaceAll('-', '')}`
     const textB = `@${writer.name} ${markerB}`
 
-    const realAppendFile = fsPromises.appendFile
+    const realAppendFile = installLedgerAppendHook()
     const appendAEntered = Promise.withResolvers()
     const releaseAppendA = Promise.withResolvers()
     let interceptedA = false
-    fsPromises.appendFile = async function (path, data, ...rest) {
+    realAppendFile.set(async (path, data, proceed) => {
       if (
         !interceptedA
         && typeof path === 'string'
@@ -6240,9 +6288,8 @@ test('PR #3128 R16 P1-1 & P2: two consecutive native turns (with/without idle an
         appendAEntered.resolve()
         await releaseAppendA.promise
       }
-      return realAppendFile.call(this, path, data, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
 
     const enteredMaint = Promise.withResolvers()
     const releaseMaint = Promise.withResolvers()
@@ -6277,8 +6324,7 @@ test('PR #3128 R16 P1-1 & P2: two consecutive native turns (with/without idle an
       return releaseMaint.promise
     })
     t.after(() => {
-      fsPromises.appendFile = realAppendFile
-      syncBuiltinESMExports()
+      realAppendFile.restore()
       offStream()
       releaseMaint.resolve()
       endA.resolve()
@@ -6359,11 +6405,11 @@ test('PR #3128 R16 P1-2: failed pre-relay turn followed by pending ledger append
   const markerB = `r16eiosecond${randomUUID().replaceAll('-', '')}`
   const textB = `@${writer.name} ${markerB}`
 
-  const realAppendFile = fsPromises.appendFile
+  const realAppendFile = installLedgerAppendHook()
   const appendAEntered = Promise.withResolvers()
   const releaseAppendA = Promise.withResolvers()
   let eioCount = 0
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  realAppendFile.set(async (path, data, proceed) => {
     if (
       typeof path === 'string'
       && path.startsWith(host.baseDir + sep)
@@ -6378,9 +6424,8 @@ test('PR #3128 R16 P1-2: failed pre-relay turn followed by pending ledger append
         throw Object.assign(new Error('R16 P1-2 one-shot ledger appendFile EIO'), { code: 'EIO' })
       }
     }
-    return realAppendFile.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
 
   const enteredMaint = Promise.withResolvers()
   const releaseMaint = Promise.withResolvers()
@@ -6405,8 +6450,7 @@ test('PR #3128 R16 P1-2: failed pre-relay turn followed by pending ledger append
     return releaseMaint.promise
   })
   t.after(() => {
-    fsPromises.appendFile = realAppendFile
-    syncBuiltinESMExports()
+    realAppendFile.restore()
     offStream()
     releaseMaint.resolve()
     failA.resolve()
@@ -6468,11 +6512,11 @@ test('PR #3128 R17 P1-1: solitary pre-relay failure with ledger EIO before or af
     const marker = `r17eio${randomUUID().replaceAll('-', '')}`
     const text = `@${writer.name} ${marker}`
 
-    const realAppendFile = fsPromises.appendFile
+    const realAppendFile = installLedgerAppendHook()
     const appendEntered = Promise.withResolvers()
     const releaseAppend = Promise.withResolvers()
     let eioCount = 0
-    fsPromises.appendFile = async function (path, data, ...rest) {
+    realAppendFile.set(async (path, data, proceed) => {
       if (
         typeof path === 'string'
         && path.startsWith(host.baseDir + sep)
@@ -6487,9 +6531,8 @@ test('PR #3128 R17 P1-1: solitary pre-relay failure with ledger EIO before or af
           throw Object.assign(new Error('R17 P1-1 one-shot ledger appendFile EIO'), { code: 'EIO' })
         }
       }
-      return realAppendFile.call(this, path, data, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
 
     const enteredMaint = Promise.withResolvers()
     const releaseMaint = Promise.withResolvers()
@@ -6514,8 +6557,7 @@ test('PR #3128 R17 P1-1: solitary pre-relay failure with ledger EIO before or af
       return releaseMaint.promise
     })
     t.after(() => {
-      fsPromises.appendFile = realAppendFile
-      syncBuiltinESMExports()
+      realAppendFile.restore()
       offStream()
       releaseMaint.resolve()
       failA.resolve()
@@ -6609,11 +6651,11 @@ test('PR #3128 R17 P1-2: stop-room-work after EIO rollback while native owner ru
   const marker = `r17stop${randomUUID().replaceAll('-', '')}`
   const text = `@${writer.name} ${marker}`
 
-  const realAppendFile = fsPromises.appendFile
+  const realAppendFile = installLedgerAppendHook()
   const appendEntered = Promise.withResolvers()
   const releaseAppend = Promise.withResolvers()
   let eioCount = 0
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  realAppendFile.set(async (path, data, proceed) => {
     if (
       typeof path === 'string'
       && path.startsWith(host.baseDir + sep)
@@ -6628,9 +6670,8 @@ test('PR #3128 R17 P1-2: stop-room-work after EIO rollback while native owner ru
         throw Object.assign(new Error('R17 P1-2 one-shot ledger appendFile EIO'), { code: 'EIO' })
       }
     }
-    return realAppendFile.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
 
   const enteredMaint = Promise.withResolvers()
   const releaseMaint = Promise.withResolvers()
@@ -6655,8 +6696,7 @@ test('PR #3128 R17 P1-2: stop-room-work after EIO rollback while native owner ru
     return releaseMaint.promise
   })
   t.after(() => {
-    fsPromises.appendFile = realAppendFile
-    syncBuiltinESMExports()
+    realAppendFile.restore()
     offStream()
     releaseMaint.resolve()
     failA.resolve()
@@ -6736,13 +6776,13 @@ test('PR #3128 R18 P1-1: cold restart after EIO rollback and native turn exit BE
   const marker = `r18coldreconstruct${randomUUID().replaceAll('-', '')}`
   const text = `@${writer.name} ${marker}`
 
-  const realAppendFile = fsPromises.appendFile
+  const realAppendFile = installLedgerAppendHook()
   const firstAppendEntered = Promise.withResolvers()
   const releaseFirstAppend = Promise.withResolvers()
   const reconstructAppendEntered = Promise.withResolvers()
   const releaseReconstructAppend = Promise.withResolvers()
   let pendingAppendCount = 0
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  realAppendFile.set(async (path, data, proceed) => {
     if (
       typeof path === 'string'
       && path.startsWith(host.baseDir + sep)
@@ -6761,9 +6801,8 @@ test('PR #3128 R18 P1-1: cold restart after EIO rollback and native turn exit BE
         await releaseReconstructAppend.promise
       }
     }
-    return realAppendFile.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
 
   const enteredMaint = Promise.withResolvers()
   const releaseMaint = Promise.withResolvers()
@@ -6790,8 +6829,7 @@ test('PR #3128 R18 P1-1: cold restart after EIO rollback and native turn exit BE
   t.after(() => {
     releaseFirstAppend.resolve()
     releaseReconstructAppend.resolve()
-    fsPromises.appendFile = realAppendFile
-    syncBuiltinESMExports()
+    realAppendFile.restore()
     offStream()
     releaseMaint.resolve()
     failA.resolve()
@@ -6864,11 +6902,11 @@ test('PR #3128 R18 P1-2: stop-room-work while native claim is paused carries sel
     const marker = `r18stopclaim${randomUUID().replaceAll('-', '')}`
     const text = `@${writer.name} ${marker}`
 
-    const realAppendFile = fsPromises.appendFile
+    const realAppendFile = installLedgerAppendHook()
     const appendEntered = Promise.withResolvers()
     const releaseAppend = Promise.withResolvers()
     let eioCount = 0
-    fsPromises.appendFile = async function (path, data, ...rest) {
+    realAppendFile.set(async (path, data, proceed) => {
       if (
         typeof path === 'string'
         && path.startsWith(host.baseDir + sep)
@@ -6884,9 +6922,8 @@ test('PR #3128 R18 P1-2: stop-room-work while native claim is paused carries sel
           throw Object.assign(new Error('R18 P1-2 one-shot source ledger EIO'), { code: 'EIO' })
         }
       }
-      return realAppendFile.call(this, path, data, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
 
     const enteredMaint = Promise.withResolvers()
     const releaseMaint = Promise.withResolvers()
@@ -6909,8 +6946,7 @@ test('PR #3128 R18 P1-2: stop-room-work while native claim is paused carries sel
       releaseMaint.resolve()
       host.holdGate.resolve()
       offReq()
-      fsPromises.appendFile = realAppendFile
-      syncBuiltinESMExports()
+      realAppendFile.restore()
     })
 
     await Promise.race([enteredMaint.promise, delay(5000).then(() => assert.fail('maintenance not entered'))])
@@ -6986,11 +7022,11 @@ test('PR #3128 R19 P1-1: cold crash after assistant relay request (TOOL_NOT_STAR
     const marker = `r19notstarted${randomUUID().replaceAll('-', '')}`
     const text = `@${writer.name} ${marker}`
 
-    const realAppendFile = fsPromises.appendFile
+    const realAppendFile = installLedgerAppendHook()
     const atAppend = Promise.withResolvers()
     const releaseAppend = Promise.withResolvers()
     let writesFailed = 0
-    fsPromises.appendFile = async function (path, line, ...rest) {
+    realAppendFile.set(async (path, line, proceed) => {
       if (
         typeof path === 'string'
         && path.startsWith(host.baseDir + sep)
@@ -7004,9 +7040,8 @@ test('PR #3128 R19 P1-1: cold crash after assistant relay request (TOOL_NOT_STAR
         writesFailed += 1
         throw Object.assign(new Error('R19 P1-1a one-shot EIO'), { code: 'EIO' })
       }
-      return realAppendFile.call(this, path, line, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
 
     const realExecute = host.root.tools.execute
     const atExecute = Promise.withResolvers()
@@ -7030,8 +7065,7 @@ test('PR #3128 R19 P1-1: cold crash after assistant relay request (TOOL_NOT_STAR
       releaseAppend.resolve()
       releaseExecute.resolve()
       host.holdGate.resolve()
-      fsPromises.appendFile = realAppendFile
-      syncBuiltinESMExports()
+      realAppendFile.restore()
       host.root.tools.execute = realExecute
     })
 
@@ -7083,11 +7117,11 @@ test('PR #3128 R19 P1-1: cold crash after assistant relay request (TOOL_NOT_STAR
     const marker = `r19unknownunreceived${randomUUID().replaceAll('-', '')}`
     const text = `@${writer.name} ${marker}`
 
-    const realAppendFile = fsPromises.appendFile
+    const realAppendFile = installLedgerAppendHook()
     const atAppend = Promise.withResolvers()
     const releaseAppend = Promise.withResolvers()
     let writesFailed = 0
-    fsPromises.appendFile = async function (path, line, ...rest) {
+    realAppendFile.set(async (path, line, proceed) => {
       if (
         typeof path === 'string'
         && path.startsWith(host.baseDir + sep)
@@ -7101,9 +7135,8 @@ test('PR #3128 R19 P1-1: cold crash after assistant relay request (TOOL_NOT_STAR
         writesFailed += 1
         throw Object.assign(new Error('R19 P1-1b1 one-shot EIO'), { code: 'EIO' })
       }
-      return realAppendFile.call(this, path, line, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
 
     const realLoad = host.rt.load
     const inRelayLoad = Promise.withResolvers()
@@ -7135,8 +7168,7 @@ test('PR #3128 R19 P1-1: cold crash after assistant relay request (TOOL_NOT_STAR
       releaseRelayLoad.resolve()
       host.holdGate.resolve()
       host.rt.load = realLoad
-      fsPromises.appendFile = realAppendFile
-      syncBuiltinESMExports()
+      realAppendFile.restore()
     })
 
     await Promise.race([enteredMaint.promise, delay(5000).then(() => assert.fail('maint not entered'))])
@@ -7187,11 +7219,11 @@ test('PR #3128 R19 P1-1: cold crash after assistant relay request (TOOL_NOT_STAR
     const marker = `r19outcomeunknown${randomUUID().replaceAll('-', '')}`
     const text = `@${writer.name} ${marker}`
 
-    const realAppendFile = fsPromises.appendFile
+    const realAppendFile = installLedgerAppendHook()
     const atAppend = Promise.withResolvers()
     const releaseAppend = Promise.withResolvers()
     let writesFailed = 0
-    fsPromises.appendFile = async function (path, line, ...rest) {
+    realAppendFile.set(async (path, line, proceed) => {
       if (
         typeof path === 'string'
         && path.startsWith(host.baseDir + sep)
@@ -7205,9 +7237,8 @@ test('PR #3128 R19 P1-1: cold crash after assistant relay request (TOOL_NOT_STAR
         writesFailed += 1
         throw Object.assign(new Error('R19 P1-1b2 one-shot EIO'), { code: 'EIO' })
       }
-      return realAppendFile.call(this, path, line, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
 
     const realLoad = host.rt.load
     const inRelayLoad = Promise.withResolvers()
@@ -7239,8 +7270,7 @@ test('PR #3128 R19 P1-1: cold crash after assistant relay request (TOOL_NOT_STAR
       releaseRelayLoad.resolve()
       host.holdGate.resolve()
       host.rt.load = realLoad
-      fsPromises.appendFile = realAppendFile
-      syncBuiltinESMExports()
+      realAppendFile.restore()
     })
 
     await Promise.race([enteredMaint.promise, delay(5000).then(() => assert.fail('maint not entered'))])
@@ -7328,7 +7358,7 @@ test('PR #3128 R19 P1-2: transient EIO during cold orphan reconstruction retains
   const marker = `r19coldretry${randomUUID().replaceAll('-', '')}`
   const text = `@${writer.name} ${marker}`
 
-  const realAppendFile = fsPromises.appendFile
+  const realAppendFile = installLedgerAppendHook()
   const firstAppendEntered = Promise.withResolvers()
   const releaseFirstAppend = Promise.withResolvers()
   const warmReconstructEntered = Promise.withResolvers()
@@ -7339,7 +7369,7 @@ test('PR #3128 R19 P1-2: transient EIO during cold orphan reconstruction retains
   let coldAttempts = 0
   let coldFailures = 0
 
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  realAppendFile.set(async (path, data, proceed) => {
     if (typeof path === 'string' && typeof data === 'string' && data.includes(rid) && data.includes('"dispatch":"pending"')) {
       if (path.startsWith(host.baseDir + sep)) {
         warmPendingCount += 1
@@ -7360,9 +7390,8 @@ test('PR #3128 R19 P1-2: transient EIO during cold orphan reconstruction retains
         }
       }
     }
-    return realAppendFile.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
 
   const enteredMaint = Promise.withResolvers()
   const releaseMaint = Promise.withResolvers()
@@ -7393,8 +7422,7 @@ test('PR #3128 R19 P1-2: transient EIO during cold orphan reconstruction retains
     failA.resolve()
     host.holdGate.resolve()
     offStream()
-    fsPromises.appendFile = realAppendFile
-    syncBuiltinESMExports()
+    realAppendFile.restore()
   })
 
   await Promise.race([enteredMaint.promise, delay(5000).then(() => assert.fail('maint not entered'))])
@@ -7461,14 +7489,14 @@ test('PR #3128 R20 P1: cold restart after async group_relay succeeded with rolle
     const marker = `r20aftersuccess${randomUUID().replaceAll('-', '')}`
     const text = `${partial ? `@${chief.name} ` : ''}@${writer.name} ${marker}`
 
-    const realAppendFile = fsPromises.appendFile
+    const realAppendFile = installLedgerAppendHook()
     const realDeliver = host.rt.deliver
     const atAppend = Promise.withResolvers()
     const releaseAppend = Promise.withResolvers()
     const atWriterDeliver = Promise.withResolvers()
     const releaseWriterDeliver = Promise.withResolvers()
     let writesFailed = 0
-    fsPromises.appendFile = async function (path, line, ...rest) {
+    realAppendFile.set(async (path, line, proceed) => {
       if (
         typeof path === 'string'
         && path.startsWith(host.baseDir + sep)
@@ -7482,9 +7510,8 @@ test('PR #3128 R20 P1: cold restart after async group_relay succeeded with rolle
         writesFailed += 1
         throw Object.assign(new Error('R20 P1 one-shot write-ahead EIO'), { code: 'EIO' })
       }
-      return realAppendFile.call(this, path, line, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
     host.rt.deliver = async function (args) {
       if (args.roomId === room.id && args.toId === writer.id && args.text.includes(marker)) {
         atWriterDeliver.resolve()
@@ -7505,8 +7532,7 @@ test('PR #3128 R20 P1: cold restart after async group_relay succeeded with rolle
       releaseWriterDeliver.resolve()
       host.holdGate.resolve()
       host.rt.deliver = realDeliver
-      fsPromises.appendFile = realAppendFile
-      syncBuiltinESMExports()
+      realAppendFile.restore()
     })
 
     await Promise.race([enteredMaint.promise, delay(5000).then(() => assert.fail('maint not entered'))])
@@ -7634,14 +7660,14 @@ test('PR #3128 R21 P1-1: sibling pending ledger dispatch never suppresses orphan
     const textB = `@${writer.name} ${markerB}`
     const textC = `@${chief.name} ${markerC}`
 
-    const realAppendFile = fsPromises.appendFile
+    const realAppendFile = installLedgerAppendHook()
     const realDeliver = host.rt.deliver
     const atAppendB = Promise.withResolvers()
     const releaseAppendB = Promise.withResolvers()
     const atWriterDeliverB = Promise.withResolvers()
     const releaseWriterDeliverB = Promise.withResolvers()
     let bWritesFailed = 0
-    fsPromises.appendFile = async function (path, line, ...rest) {
+    realAppendFile.set(async (path, line, proceed) => {
       if (
         typeof path === 'string'
         && path.startsWith(host.baseDir + sep)
@@ -7655,9 +7681,8 @@ test('PR #3128 R21 P1-1: sibling pending ledger dispatch never suppresses orphan
         bWritesFailed += 1
         throw Object.assign(new Error('R21 P1-1 one-shot B write-ahead EIO'), { code: 'EIO' })
       }
-      return realAppendFile.call(this, path, line, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
     host.rt.deliver = async function (args) {
       if (args.roomId === room.id && args.toId === writer.id && args.text.includes(markerB)) {
         atWriterDeliverB.resolve()
@@ -7678,8 +7703,7 @@ test('PR #3128 R21 P1-1: sibling pending ledger dispatch never suppresses orphan
       releaseWriterDeliverB.resolve()
       host.holdGate.resolve()
       host.rt.deliver = realDeliver
-      fsPromises.appendFile = realAppendFile
-      syncBuiltinESMExports()
+      realAppendFile.restore()
     })
 
     await Promise.race([enteredMaint.promise, delay(5000).then(() => assert.fail('maint not entered'))])
@@ -7832,7 +7856,7 @@ test('PR #3128 R21 P1-2: IM-prefixed room messages preserve cold recovery across
     const marker = `r21im${mode.replaceAll('-', '')}${randomUUID().replaceAll('-', '')}`
     const text = `@${writer.name} ${marker}`
 
-    const realAppendFile = fsPromises.appendFile
+    const realAppendFile = installLedgerAppendHook()
     const realLoad = host.rt.load
     const realDeliver = host.rt.deliver
     const atAppend = Promise.withResolvers()
@@ -7845,7 +7869,7 @@ test('PR #3128 R21 P1-2: IM-prefixed room messages preserve cold recovery across
     let armedLoad = false
     let caughtLoad = false
 
-    fsPromises.appendFile = async function (path, line, ...rest) {
+    realAppendFile.set(async (path, line, proceed) => {
       if (
         typeof path === 'string'
         && path.startsWith(host.baseDir + sep)
@@ -7859,9 +7883,8 @@ test('PR #3128 R21 P1-2: IM-prefixed room messages preserve cold recovery across
         writesFailed += 1
         throw Object.assign(new Error('R21 P1-2 one-shot IM EIO'), { code: 'EIO' })
       }
-      return realAppendFile.call(this, path, line, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
     host.rt.load = async function (...args) {
       if (armedLoad && !caughtLoad) {
         const evs = agent.session.snapshotEvents()
@@ -7896,8 +7919,7 @@ test('PR #3128 R21 P1-2: IM-prefixed room messages preserve cold recovery across
       host.holdGate.resolve()
       host.rt.load = realLoad
       host.rt.deliver = realDeliver
-      fsPromises.appendFile = realAppendFile
-      syncBuiltinESMExports()
+      realAppendFile.restore()
     })
 
     await Promise.race([enteredMaint.promise, delay(5000).then(() => assert.fail('maint not entered'))])
@@ -9294,7 +9316,7 @@ test('PR #3128 R29 P1-1: temporarily unready head D (appendFile EIO or timed col
     const realGoalDrive = host.rt.goalDrive
     const realSave = host.rt.save
     const realWriteFile = fsPromises.writeFile
-    const realAppendFile = fsPromises.appendFile
+    const realAppendFile = installLedgerAppendHook()
     const realReadEvidence = host.rt.readSessionEvidence
     const realQueryStatus = host.rt.queryDeliveryStatus
     const atChiefB = Promise.withResolvers()
@@ -9361,7 +9383,7 @@ test('PR #3128 R29 P1-1: temporarily unready head D (appendFile EIO or timed col
       return realWriteFile.call(this, path, data, ...rest)
     }
     if (mode === 'd-append-eio') {
-      fsPromises.appendFile = async function (path, data, ...rest) {
+      realAppendFile.set(async (path, data, proceed) => {
         if (
           pEioCount === 1
           && dAppendEioCount === 0
@@ -9375,8 +9397,8 @@ test('PR #3128 R29 P1-1: temporarily unready head D (appendFile EIO or timed col
           dAppendEioCount += 1
           throw Object.assign(new Error('R29 D pending reconstruction appendFile EIO'), { code: 'EIO' })
         }
-        return realAppendFile.call(this, path, data, ...rest)
-      }
+        return proceed()
+      })
     } else {
       const ioErr = Object.assign(new Error('R29 transient cold writer receipt EIO'), { code: 'EIO' })
       host.rt.readSessionEvidence = async (targetSid, ...rest) => {
@@ -9405,7 +9427,7 @@ test('PR #3128 R29 P1-1: temporarily unready head D (appendFile EIO or timed col
       host.rt.readSessionEvidence = realReadEvidence
       host.rt.queryDeliveryStatus = realQueryStatus
       fsPromises.writeFile = realWriteFile
-      fsPromises.appendFile = realAppendFile
+      realAppendFile.restore()
       syncBuiltinESMExports()
     })
 
@@ -10764,23 +10786,21 @@ test('PR #3128 R32 P1-2: stop-room-work retries transient cancel EIO, reports pe
       }
       return realSave.apply(this, args)
     }
-    const origAppendFile = fsPromises.appendFile
+    const origAppendFile = installLedgerAppendHook()
     let failF1 = false
     let f1EioHits = 0
-    fsPromises.appendFile = async function (path, data, ...rest) {
+    origAppendFile.set(async (path, data, proceed) => {
       if (failF1 && String(path).endsWith(`/${book}.jsonl`) && String(data).includes(ridF1) && String(data).includes('"cancelled":true')) {
         f1EioHits += 1
         if (mode === 'transient-first-eio') failF1 = false
         throw Object.assign(new Error(`r32 cancel EIO ${mode}`), { code: 'EIO' })
       }
-      return origAppendFile.call(this, path, data, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
     t.after(() => {
       goOld.resolve()
       host.rt.save = realSave
-      fsPromises.appendFile = origAppendFile
-      syncBuiltinESMExports()
+      origAppendFile.restore()
     })
 
     assert.deepEqual((await host.postBot('send', { sessionId: room.id, requestId: ridOld, text: `@${writer.name} old-r32p2` })).body, { ok: true, value: true })
@@ -11157,19 +11177,18 @@ test('PR #3128 R33 P1-2: claimed pre-step stripped while cancel tombstone write 
   const preGo = Promise.withResolvers()
   const writeAt = Promise.withResolvers()
   const writeGo = Promise.withResolvers()
-  const origAppendFile = fsPromises.appendFile
+  const origAppendFile = installLedgerAppendHook()
   let failEnabled = true
   let eioHits = 0
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  origAppendFile.set(async (path, data, proceed) => {
     if (failEnabled && String(path).endsWith(`/${book}.jsonl`) && String(data).includes(ridF) && String(data).includes('"cancelled":true')) {
       eioHits += 1
       writeAt.resolve()
       await writeGo.promise
       throw Object.assign(new Error('r33 persistent claimed cancel EIO'), { code: 'EIO' })
     }
-    return origAppendFile.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
   const offPre = host.root.on('agent/pre-step', async (payload, next) => {
     if (payload.agent?.id === sid && payload.messages?.some(m => m?.source?.rpcId === ridF)) {
       preAt.resolve()
@@ -11182,8 +11201,7 @@ test('PR #3128 R33 P1-2: claimed pre-step stripped while cancel tombstone write 
     preGo.resolve()
     writeGo.resolve()
     offPre()
-    fsPromises.appendFile = origAppendFile
-    syncBuiltinESMExports()
+    origAppendFile.restore()
   })
 
   await Promise.race([maintAt.promise, delay(5000).then(() => assert.fail('maintenance did not start'))])
@@ -11479,16 +11497,15 @@ test('PR #3128 R34 P1-2b: cold unreadable or non-persisted room session blocks n
     const maintGo = Promise.withResolvers()
     const relayAt = Promise.withResolvers()
     const relayGo = Promise.withResolvers()
-    const origAppend = fsPromises.appendFile
+    const origAppend = installLedgerAppendHook()
     let failedPendingAppend = false
-    fsPromises.appendFile = async function (path, data, ...rest) {
+    origAppend.set(async (path, data, proceed) => {
       if (!failedPendingAppend && String(path).startsWith(first.baseDir + sep) && String(data).includes(ridD) && String(data).includes('"dispatch":"pending"')) {
         failedPendingAppend = true
         throw Object.assign(new Error('R34 original write-ahead EIO'), { code: 'EIO' })
       }
-      return origAppend.call(this, path, data, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
     const origLoad = first.rt.load
     first.rt.load = async function (...args) {
       if (agent.session.snapshotEvents().some(e => e.type === 'tool/call' && e.data?.name === 'group_relay')
@@ -11501,8 +11518,7 @@ test('PR #3128 R34 P1-2b: cold unreadable or non-persisted room session blocks n
     t.after(() => {
       maintGo.resolve()
       relayGo.resolve()
-      fsPromises.appendFile = origAppend
-      syncBuiltinESMExports()
+      origAppend.restore()
       first.rt.load = origLoad
     })
 
@@ -11515,8 +11531,7 @@ test('PR #3128 R34 P1-2b: cold unreadable or non-persisted room session blocks n
     assert.equal(await first.root.sessions.flush(agent.session), true)
     await first.rt.ledger.flush()
     const diskCut = first.snapshotCrashDisk()
-    fsPromises.appendFile = origAppend
-    syncBuiltinESMExports()
+    origAppend.restore()
     first.rt.load = origLoad
     relayGo.resolve()
 
@@ -11757,16 +11772,15 @@ test('PR #3128 R35 P1-2: cold room read success with rebuild ledger append EIO b
   const maintGo = Promise.withResolvers()
   const relayAt = Promise.withResolvers()
   const relayGo = Promise.withResolvers()
-  const origAppend = fsPromises.appendFile
+  const origAppend = installLedgerAppendHook()
   let failedOriginalAppend = false
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  origAppend.set(async (path, data, proceed) => {
     if (!failedOriginalAppend && String(path).startsWith(first.baseDir + sep) && String(data).includes(ridD) && String(data).includes('"dispatch":"pending"')) {
       failedOriginalAppend = true
       throw Object.assign(new Error('R35 original write-ahead EIO'), { code: 'EIO' })
     }
-    return origAppend.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
   const origLoad = first.rt.load
   first.rt.load = async function (...args) {
     if (agent.session.snapshotEvents().some(e => e.type === 'tool/call' && e.data?.name === 'group_relay')
@@ -11779,8 +11793,7 @@ test('PR #3128 R35 P1-2: cold room read success with rebuild ledger append EIO b
   t.after(() => {
     maintGo.resolve()
     relayGo.resolve()
-    fsPromises.appendFile = origAppend
-    syncBuiltinESMExports()
+    origAppend.restore()
     first.rt.load = origLoad
   })
 
@@ -11804,14 +11817,13 @@ test('PR #3128 R35 P1-2: cold room read success with rebuild ledger append EIO b
   const order = []
   const ridQ = randomUUID()
   const markerQ = `r35rebuildQ-${randomUUID()}`
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  origAppend.set(async (path, data, proceed) => {
     if (rebuildBroken && String(path).startsWith(cold.baseDir + sep) && String(path).endsWith(`${book}.jsonl`) && String(data).includes(ridD) && String(data).includes('"dispatch":"pending"')) {
       rebuildAttempts += 1
       throw Object.assign(new Error('R35 cold rebuild ledger EIO'), { code: 'EIO' })
     }
-    return origAppend.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
   const origDeliver = cold.rt.deliver
   cold.rt.deliver = async function (args) {
     if (args.roomId === room.id) {
@@ -11902,15 +11914,14 @@ test('PR #3128 R35 P1-3: mixed cancel EIO (A) and durable cancel (B) in one clai
       }
       return origDeliver.call(this, args)
     }
-    const origAppend = fsPromises.appendFile
+    const origAppend = installLedgerAppendHook()
     t.after(() => {
       release.resolve()
       maintGo.resolve()
       offReq()
       offStream()
       llmProto.prepareCall = origPrepare
-      fsPromises.appendFile = origAppend
-      syncBuiltinESMExports()
+      origAppend.restore()
       host.rt.deliver = origDeliver
     })
 
@@ -11924,20 +11935,18 @@ test('PR #3128 R35 P1-3: mixed cancel EIO (A) and durable cancel (B) in one clai
     await Promise.race([paused.promise, delay(6000).then(() => assert.fail(`${windowName} gate not reached`))])
 
     let failA = 0
-    fsPromises.appendFile = async function (path, data, ...rest) {
+    origAppend.set(async (path, data, proceed) => {
       if (String(path).endsWith(`${book}.jsonl`) && String(data).includes(ridA) && String(data).includes('"cancelled":true')) {
         failA += 1
         throw Object.assign(new Error('R35 isolated cancel EIO for A only'), { code: 'EIO' })
       }
-      return origAppend.call(this, path, data, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
 
     const stopRes = await host.postBot('stop-room-work', { roomId: room.id })
     assert.equal(stopRes.body.ok, false, `${windowName}: stop must report persistent EIO for A`)
     assert.ok(failA >= 2)
-    fsPromises.appendFile = origAppend
-    syncBuiltinESMExports()
+    origAppend.restore()
 
     // Post-stop new send C arrives before the paused aborted turn releases.
     assert.deepEqual((await host.postBot('send', { sessionId: room.id, requestId: ridC, text: `@${writer.name} ${markerC}` })).body, { ok: true, value: true })
@@ -11992,16 +12001,15 @@ test('PR #3128 R36 P1-1: concurrent cold recovery while first native D rebuild a
   const maintGo = Promise.withResolvers()
   const relayAt = Promise.withResolvers()
   const relayGo = Promise.withResolvers()
-  const origAppend = fsPromises.appendFile
+  const origAppend = installLedgerAppendHook()
   let failedOriginal = false
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  origAppend.set(async (path, data, proceed) => {
     if (!failedOriginal && String(path).startsWith(first.baseDir + sep) && String(data).includes(ridD) && String(data).includes('"dispatch":"pending"')) {
       failedOriginal = true
       throw Object.assign(new Error('R36 original write-ahead EIO'), { code: 'EIO' })
     }
-    return origAppend.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
   const origLoad = first.rt.load
   first.rt.load = async function (...args) {
     if (agent.session.snapshotEvents().some(e => e.type === 'tool/call' && e.data?.name === 'group_relay')
@@ -12014,8 +12022,7 @@ test('PR #3128 R36 P1-1: concurrent cold recovery while first native D rebuild a
   t.after(() => {
     maintGo.resolve()
     relayGo.resolve()
-    fsPromises.appendFile = origAppend
-    syncBuiltinESMExports()
+    origAppend.restore()
     first.rt.load = origLoad
   })
 
@@ -12048,7 +12055,7 @@ test('PR #3128 R36 P1-1: concurrent cold recovery while first native D rebuild a
     if (b === book && rec?.event === 'supersede' && rec.targetSeq === blockedSeq) phantomSupersedes += 1
     return origLedgerAppend.call(this, b, rec)
   }
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  origAppend.set(async (path, data, proceed) => {
     if (broken && String(path).startsWith(cold.baseDir + sep) && String(path).endsWith(`${book}.jsonl`) && String(data).includes(ridD) && String(data).includes('"dispatch":"pending"')) {
       rebuildWrites += 1
       if (rebuildWrites === 1) {
@@ -12058,9 +12065,8 @@ test('PR #3128 R36 P1-1: concurrent cold recovery while first native D rebuild a
       }
       throw Object.assign(new Error('R36 concurrent rebuild EIO'), { code: 'EIO' })
     }
-    return origAppend.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
   const origDeliver = cold.rt.deliver
   cold.rt.deliver = async function (args) {
     if (args.roomId === room.id) {
@@ -12158,7 +12164,7 @@ test('PR #3128 R36 P1-2: mixed cancel aborts old turn before restore flush so B 
       if (opts.sessionId === sid && opts.messages?.some(m => textOf(m).includes(markerB))) requestsWithB.push(true)
       return next()
     }, true)
-    const origAppend = fsPromises.appendFile
+    const origAppend = installLedgerAppendHook()
     const origFlush = host.root.sessions.flush
     t.after(() => {
       release.resolve()
@@ -12167,8 +12173,7 @@ test('PR #3128 R36 P1-2: mixed cancel aborts old turn before restore flush so B 
       offReq()
       offStream()
       llmProto.prepareCall = origPrepare
-      fsPromises.appendFile = origAppend
-      syncBuiltinESMExports()
+      origAppend.restore()
       host.root.sessions.flush = origFlush
     })
 
@@ -12181,13 +12186,12 @@ test('PR #3128 R36 P1-2: mixed cancel aborts old turn before restore flush so B 
     await maint
     await Promise.race([paused.promise, delay(6000).then(() => assert.fail(`${windowName} gate not reached`))])
 
-    fsPromises.appendFile = async function (path, data, ...rest) {
+    origAppend.set(async (path, data, proceed) => {
       if (String(path).endsWith(`${book}.jsonl`) && String(data).includes(ridA) && String(data).includes('"cancelled":true')) {
         throw Object.assign(new Error('R36 isolated cancel EIO for A only'), { code: 'EIO' })
       }
-      return origAppend.call(this, path, data, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
 
     let interceptedFlush = false
     host.root.sessions.flush = async function (s, ...args) {
@@ -12213,8 +12217,7 @@ test('PR #3128 R36 P1-2: mixed cancel aborts old turn before restore flush so B 
     restoreFlushGo.resolve()
     const stopRes = await Promise.race([stopping, delay(6000).then(() => assert.fail('stop did not return'))])
     assert.equal(stopRes.body.ok, false)
-    fsPromises.appendFile = origAppend
-    syncBuiltinESMExports()
+    origAppend.restore()
     host.root.sessions.flush = origFlush
 
     await settle(() => agent.status === 'idle' && !host.rt.roomActive(room.id) && usersNow(ridA) === 1, 8000, `${windowName}/${flushReturnsFalse}: restored A did not finish`)
@@ -12266,16 +12269,15 @@ test('PR #3128 R37 P1-1: fresh Web send Q during cold native D rebuild append st
   const maintGo = Promise.withResolvers()
   const relayAt = Promise.withResolvers()
   const relayGo = Promise.withResolvers()
-  const origAppend = fsPromises.appendFile
+  const origAppend = installLedgerAppendHook()
   let failedOriginal = false
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  origAppend.set(async (path, data, proceed) => {
     if (!failedOriginal && String(path).startsWith(first.baseDir + sep) && String(data).includes(ridD) && String(data).includes('"dispatch":"pending"')) {
       failedOriginal = true
       throw Object.assign(new Error('R37 original write-ahead EIO'), { code: 'EIO' })
     }
-    return origAppend.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
   const origLoad = first.rt.load
   first.rt.load = async function (...args) {
     if (agent.session.snapshotEvents().some(e => e.type === 'tool/call' && e.data?.name === 'group_relay')
@@ -12288,8 +12290,7 @@ test('PR #3128 R37 P1-1: fresh Web send Q during cold native D rebuild append st
   t.after(() => {
     maintGo.resolve()
     relayGo.resolve()
-    fsPromises.appendFile = origAppend
-    syncBuiltinESMExports()
+    origAppend.restore()
     first.rt.load = origLoad
   })
 
@@ -12314,7 +12315,7 @@ test('PR #3128 R37 P1-1: fresh Web send Q during cold native D rebuild append st
   let writes = 0
   const atD = Promise.withResolvers()
   const releaseD = Promise.withResolvers()
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  origAppend.set(async (path, data, proceed) => {
     if (broken && String(path).startsWith(cold.baseDir + sep) && String(path).endsWith(`${book}.jsonl`) && String(data).includes(ridD) && String(data).includes('"dispatch":"pending"')) {
       writes += 1
       if (writes === 1) {
@@ -12323,9 +12324,8 @@ test('PR #3128 R37 P1-1: fresh Web send Q during cold native D rebuild append st
       }
       throw Object.assign(new Error('R37 cold rebuild EIO'), { code: 'EIO' })
     }
-    return origAppend.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
   const origDeliver = cold.rt.deliver
   cold.rt.deliver = async function (args) {
     if (args.roomId === room.id) {
@@ -12408,7 +12408,7 @@ test('PR #3128 R37 P1-2: mixed cancel aborts old turn before cancel-write retry 
       if (opts.sessionId === sid && opts.messages?.some(m => textOf(m).includes(markerB))) requestsWithB.push(true)
       return next()
     }, true)
-    const origAppend = fsPromises.appendFile
+    const origAppend = installLedgerAppendHook()
     t.after(() => {
       release.resolve()
       maintGo.resolve()
@@ -12416,8 +12416,7 @@ test('PR #3128 R37 P1-2: mixed cancel aborts old turn before cancel-write retry 
       offReq()
       offStream()
       llmProto.prepareCall = origPrepare
-      fsPromises.appendFile = origAppend
-      syncBuiltinESMExports()
+      origAppend.restore()
     })
 
     const maint = agent.runMaintenance(() => { maintAt.resolve(); return maintGo.promise })
@@ -12430,7 +12429,7 @@ test('PR #3128 R37 P1-2: mixed cancel aborts old turn before cancel-write retry 
     await Promise.race([paused.promise, delay(6000).then(() => assert.fail(`${windowName} gate not reached`))])
 
     let failA = 0
-    fsPromises.appendFile = async function (path, data, ...rest) {
+    origAppend.set(async (path, data, proceed) => {
       if (String(path).endsWith(`${book}.jsonl`) && String(data).includes(ridA) && String(data).includes('"cancelled":true')) {
         failA += 1
         if (failA === 2) {
@@ -12439,9 +12438,8 @@ test('PR #3128 R37 P1-2: mixed cancel aborts old turn before cancel-write retry 
         }
         throw Object.assign(new Error('R37 isolated cancel EIO for A only'), { code: 'EIO' })
       }
-      return origAppend.call(this, path, data, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
 
     const stopping = host.postBot('stop-room-work', { roomId: room.id })
     await Promise.race([retryAt.promise, delay(6000).then(() => assert.fail('A cancel retry gate not reached'))])
@@ -12457,8 +12455,7 @@ test('PR #3128 R37 P1-2: mixed cancel aborts old turn before cancel-write retry 
     retryGo.resolve()
     const stopRes = await Promise.race([stopping, delay(6000).then(() => assert.fail('stop did not return'))])
     assert.equal(stopRes.body.ok, false)
-    fsPromises.appendFile = origAppend
-    syncBuiltinESMExports()
+    origAppend.restore()
 
     await settle(() => agent.status === 'idle' && !host.rt.roomActive(room.id) && usersNow(ridA) === 1, 8000, `${windowName}: restored A did not finish`)
     assert.equal(await host.root.sessions.flush(agent.session), true)
@@ -12513,16 +12510,15 @@ test('PR #3128 R38 P1-1: fresh Web send Q and external Bot post cannot join or o
   const maintGo = Promise.withResolvers()
   const relayAt = Promise.withResolvers()
   const relayGo = Promise.withResolvers()
-  const origSeedAppend = fsPromises.appendFile
+  const origSeedAppend = installLedgerAppendHook()
   let failedSeedOriginal = false
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  origSeedAppend.set(async (path, data, proceed) => {
     if (!failedSeedOriginal && String(path).startsWith(seed.baseDir + sep) && String(data).includes(ridD) && String(data).includes('"dispatch":"pending"')) {
       failedSeedOriginal = true
       throw Object.assign(new Error('R38 original write-ahead EIO'), { code: 'EIO' })
     }
-    return origSeedAppend.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
   const origSeedLoad = seed.rt.load
   seed.rt.load = async function (...args) {
     if (seedAgent.session.snapshotEvents().some(e => e.type === 'tool/call' && e.data?.name === 'group_relay')
@@ -12535,8 +12531,7 @@ test('PR #3128 R38 P1-1: fresh Web send Q and external Bot post cannot join or o
   t.after(() => {
     maintGo.resolve()
     relayGo.resolve()
-    fsPromises.appendFile = origSeedAppend
-    syncBuiltinESMExports()
+    origSeedAppend.restore()
     seed.rt.load = origSeedLoad
   })
 
@@ -12550,8 +12545,7 @@ test('PR #3128 R38 P1-1: fresh Web send Q and external Bot post cannot join or o
   await seed.rt.ledger.flush()
   const disk = seed.snapshotCrashDisk()
   seed.rt.load = origSeedLoad
-  fsPromises.appendFile = origSeedAppend
-  syncBuiltinESMExports()
+  origSeedAppend.restore()
   relayGo.resolve()
 
   const host = await createRealDshWebHost(t, { baseDir: disk })
@@ -12669,7 +12663,7 @@ test('PR #3128 R38 P1-2: cold restart after pre-stop abort while cancel write is
       return next()
     }, true)
 
-    const origAppend = fsPromises.appendFile
+    const origAppend = installLedgerAppendHook()
     let aAttempts = 0
     const retryHit = Promise.withResolvers()
     const retryGo = Promise.withResolvers()
@@ -12678,8 +12672,7 @@ test('PR #3128 R38 P1-2: cold restart after pre-stop abort while cancel write is
       release.resolve()
       retryGo.resolve()
       offReq()
-      fsPromises.appendFile = origAppend
-      syncBuiltinESMExports()
+      origAppend.restore()
     })
 
     const maint = agent.runMaintenance(() => { maintAt.resolve(); return maintGo.promise })
@@ -12693,7 +12686,7 @@ test('PR #3128 R38 P1-2: cold restart after pre-stop abort while cancel write is
     await maint
     await Promise.race([paused.promise, delay(6000).then(() => assert.fail(`${mode}: turn did not pause at agent/request`))])
 
-    fsPromises.appendFile = async function (path, data, ...rest) {
+    origAppend.set(async (path, data, proceed) => {
       if (String(path).endsWith(`${book}.jsonl`) && String(data).includes(ridA) && String(data).includes('"cancelled":true')) {
         aAttempts += 1
         if (aAttempts === 2) {
@@ -12702,9 +12695,8 @@ test('PR #3128 R38 P1-2: cold restart after pre-stop abort while cancel write is
         }
         throw Object.assign(new Error('R38 isolated cancel EIO for A'), { code: 'EIO' })
       }
-      return origAppend.call(this, path, data, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
 
     const stopping = host.postBot('stop-room-work', { roomId: room.id })
     await Promise.race([retryHit.promise, delay(6000).then(() => assert.fail(`${mode}: A cancel retry did not pause`))])
@@ -12728,8 +12720,7 @@ test('PR #3128 R38 P1-2: cold restart after pre-stop abort while cancel write is
     retryGo.resolve()
     const stopRes = await Promise.race([stopping, delay(6000).then(() => assert.fail('stop did not return'))])
     assert.equal(stopRes.body.ok, false)
-    fsPromises.appendFile = origAppend
-    syncBuiltinESMExports()
+    origAppend.restore()
 
     // Cold Host 1: same-ID retry of A confirms ok:true (never bot/unavailable) AND startup recovery runs A once (B=0).
     const cold1 = await createRealDshWebHost(t, { baseDir: crashDisk1, withSessionReferences: true })
@@ -12809,7 +12800,7 @@ test('PR #3128 R38 P2: fresh post-stop message C arriving during full-cancel-fai
     return next()
   }, true)
 
-  const origAppend = fsPromises.appendFile
+  const origAppend = installLedgerAppendHook()
   let aAttempts = 0
   const retryHit = Promise.withResolvers()
   const retryGo = Promise.withResolvers()
@@ -12819,8 +12810,7 @@ test('PR #3128 R38 P2: fresh post-stop message C arriving during full-cancel-fai
     releaseC.resolve()
     retryGo.resolve()
     offReq()
-    fsPromises.appendFile = origAppend
-    syncBuiltinESMExports()
+    origAppend.restore()
   })
 
   const maint = agent.runMaintenance(() => { maintAt.resolve(); return maintGo.promise })
@@ -12831,7 +12821,7 @@ test('PR #3128 R38 P2: fresh post-stop message C arriving during full-cancel-fai
   await maint
   await Promise.race([pausedA.promise, delay(6000).then(() => assert.fail('A did not pause at agent/request'))])
 
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  origAppend.set(async (path, data, proceed) => {
     if (String(path).endsWith(`${book}.jsonl`) && String(data).includes(ridA) && String(data).includes('"cancelled":true')) {
       aAttempts += 1
       if (aAttempts === 2) {
@@ -12840,9 +12830,8 @@ test('PR #3128 R38 P2: fresh post-stop message C arriving during full-cancel-fai
       }
       throw Object.assign(new Error('R38 P2 cancel EIO for A'), { code: 'EIO' })
     }
-    return origAppend.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
 
   const stopping = host.postBot('stop-room-work', { roomId: room.id })
   await Promise.race([retryHit.promise, delay(6000).then(() => assert.fail('A cancel retry did not pause'))])
@@ -12858,8 +12847,7 @@ test('PR #3128 R38 P2: fresh post-stop message C arriving during full-cancel-fai
   retryGo.resolve()
   const stopRes = await Promise.race([stopping, delay(6000).then(() => assert.fail('stop did not finish'))])
   assert.equal(stopRes.body.ok, false)
-  fsPromises.appendFile = origAppend
-  syncBuiltinESMExports()
+  origAppend.restore()
   releaseC.resolve()
 
   const sendCRes = await Promise.race([sendC, delay(6000).then(() => assert.fail('send C did not finish'))])
@@ -12917,7 +12905,7 @@ test('PR #3128 R39 P1-1: fresh Web or native prompt C arriving during cancelRoom
       return next()
     }, true)
 
-    const origAppend = fsPromises.appendFile
+    const origAppend = installLedgerAppendHook()
     const origResolveAgent = host.rt.resolveAgent
     let holdCancelQueuesResolve = false
     let heldOnce = false
@@ -12936,8 +12924,7 @@ test('PR #3128 R39 P1-1: fresh Web or native prompt C arriving during cancelRoom
       resolvePauseGo.resolve()
       offReq()
       host.rt.resolveAgent = origResolveAgent
-      fsPromises.appendFile = origAppend
-      syncBuiltinESMExports()
+      origAppend.restore()
     })
 
     const maint = agent.runMaintenance(() => { maintAt.resolve(); return maintGo.promise })
@@ -12949,13 +12936,12 @@ test('PR #3128 R39 P1-1: fresh Web or native prompt C arriving during cancelRoom
     await Promise.race([pausedA.promise, delay(6000).then(() => assert.fail(`${mode}: A did not pause at agent/request`))])
 
     // Fail A's cancel writes (both pass 1 and retry) while allowing any other record to persist.
-    fsPromises.appendFile = async function (path, data, ...rest) {
+    origAppend.set(async (path, data, proceed) => {
       if (String(path).endsWith(`${book}.jsonl`) && String(data).includes(ridA) && String(data).includes('"cancelled":true')) {
         throw Object.assign(new Error('R39 isolated cancel EIO for A'), { code: 'EIO' })
       }
-      return origAppend.call(this, path, data, ...rest)
-    }
-    syncBuiltinESMExports()
+      return proceed()
+    })
 
     holdCancelQueuesResolve = true
     const stopping = host.postBot('stop-room-work', { roomId: room.id })
@@ -13003,8 +12989,7 @@ test('PR #3128 R39 P1-1: fresh Web or native prompt C arriving during cancelRoom
     resolvePauseGo.resolve()
     const stopRes = await Promise.race([stopping, delay(6000).then(() => assert.fail(`${mode}: stop did not return`))])
     assert.equal(stopRes.body.ok, false)
-    fsPromises.appendFile = origAppend
-    syncBuiltinESMExports()
+    origAppend.restore()
 
     if (mode.endsWith('-queued')) {
       maintCGo.resolve()
@@ -13057,7 +13042,7 @@ test('PR #3128 R39 P1-2: if restored A fails on second claim before user/message
     return next()
   }, true)
 
-  const origAppend = fsPromises.appendFile
+  const origAppend = installLedgerAppendHook()
   let aAttempts = 0
   const retryHit = Promise.withResolvers()
   const retryGo = Promise.withResolvers()
@@ -13066,8 +13051,7 @@ test('PR #3128 R39 P1-2: if restored A fails on second claim before user/message
     release.resolve()
     retryGo.resolve()
     offReq()
-    fsPromises.appendFile = origAppend
-    syncBuiltinESMExports()
+    origAppend.restore()
   })
 
   const maint = agent.runMaintenance(() => { maintAt.resolve(); return maintGo.promise })
@@ -13078,7 +13062,7 @@ test('PR #3128 R39 P1-2: if restored A fails on second claim before user/message
   await maint
   await Promise.race([paused.promise, delay(6000).then(() => assert.fail('A did not pause at agent/request'))])
 
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  origAppend.set(async (path, data, proceed) => {
     if (String(path).endsWith(`${book}.jsonl`) && String(data).includes(ridA) && String(data).includes('"cancelled":true')) {
       aAttempts += 1
       if (aAttempts === 2) {
@@ -13087,9 +13071,8 @@ test('PR #3128 R39 P1-2: if restored A fails on second claim before user/message
       }
       throw Object.assign(new Error('R39 P1-2 cancel EIO for A'), { code: 'EIO' })
     }
-    return origAppend.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
 
   const stopping = host.postBot('stop-room-work', { roomId: room.id })
   await Promise.race([retryHit.promise, delay(6000).then(() => assert.fail('A cancel retry did not pause'))])
@@ -13100,8 +13083,7 @@ test('PR #3128 R39 P1-2: if restored A fails on second claim before user/message
 
   retryGo.resolve()
   assert.equal((await Promise.race([stopping, delay(6000).then(() => assert.fail('stop did not return'))])).body.ok, false)
-  fsPromises.appendFile = origAppend
-  syncBuiltinESMExports()
+  origAppend.restore()
 
   // Cold Host 1: auto-restores A, then fails A's second claim in agent/pre-step before user/message.
   const cold1 = await createRealDshWebHost(t, { baseDir: crashDisk1 })
@@ -13665,23 +13647,21 @@ test('PR #3128 R42 P1-1: cold cancel failing twice consecutively fails stop expl
     return origReadEvidence.call(this, requested, ...args)
   }
 
-  const origAppend = fsPromises.appendFile
+  const origAppend = installLedgerAppendHook()
   let aCancelAttempts = 0
-  fsPromises.appendFile = async function (path, data, ...rest) {
+  origAppend.set(async (path, data, proceed) => {
     if (String(path).endsWith(`${book}.jsonl`) && String(data).includes(ridA) && String(data).includes('"cancelled":true')) {
       aCancelAttempts += 1
       if (aCancelAttempts <= 2) {
         throw Object.assign(new Error(`R42 cold cancel EIO #${aCancelAttempts}`), { code: 'EIO' })
       }
     }
-    return origAppend.call(this, path, data, ...rest)
-  }
-  syncBuiltinESMExports()
+    return proceed()
+  })
   t.after(() => {
     resumeEvidence.resolve()
     cold.rt.readSessionEvidence = origReadEvidence
-    fsPromises.appendFile = origAppend
-    syncBuiltinESMExports()
+    origAppend.restore()
   })
 
   const stopPromise = cold.postBot('stop-room-work', { roomId: room.id })
