@@ -561,6 +561,7 @@ var init_zh = __esm({
       "More providers": "更多服务商",
       "Sponsored": "赞助",
       "Get API key": "获取 API Key",
+      "Learn more": "了解更多",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "团队版",
@@ -4001,8 +4002,8 @@ var init_zh_tw = __esm({
       ["配置文件", "設定檔"],
       ["折叠", "摺疊"]
     ];
-    HANS = "与专业东丢两个丰临为么义书于云产仅从仓们优会传体侧俩储儿关内册写冲决况减凑几凭击则刚创删别划办务动势区协单占历压参双发变叠号叹后吗听启员响唤团围国图圆场坏块垫声处备复够头夹学宝实审宽对导将尝尽层属师带帮干并广库应开异弃张弹强归当录征径忆态总恶悬愿户执扩扫护报拦择挂挤损换据数断无旧时显暂术机杀权杠条来极构标栏树样档检横欢残气汇没泄泼洁浅测浏渐溃滚满潜灯点热状独猫环现电画盖盘着码础确离种称稳笔筛签简类粤紧红约级纯纸线组细织终经绑结绕绘给络绝统继绪续维绿缀缓编缩网联脑脚节范荐获营蓝补装见观规视览触计订认让议记许论设访证评识诉诊词译试话询该详语误说请读谁调谢负责败账贴费资赖赞赠趋跃踪车轨转轮软载较辅辑输边达迁过运还这进远连迟迹适选递邮释鉴钉钟钥钮钴铁铺链销锁错键镜长闭问闲间闻阅阈队阶际陆险随隐隶静韩页顶项顺须预频题颜额风飞饰馈马验骤鱼鲸麦黄齐志里余";
-    HANT = "與專業東丟兩個豐臨為麼義書於雲產僅從倉們優會傳體側倆儲兒關內冊寫衝決況減湊幾憑擊則剛創刪別劃辦務動勢區協單佔歷壓參雙發變疊號嘆後嗎聽啟員響喚團圍國圖圓場壞塊墊聲處備複夠頭夾學寶實審寬對導將嘗盡層屬師帶幫幹並廣庫應開異棄張彈強歸當錄徵徑憶態總惡懸願戶執擴掃護報攔擇掛擠損換據數斷無舊時顯暫術機殺權槓條來極構標欄樹樣檔檢橫歡殘氣匯沒洩潑潔淺測瀏漸潰滾滿潛燈點熱狀獨貓環現電畫蓋盤著碼礎確離種稱穩筆篩簽簡類粵緊紅約級純紙線組細織終經綁結繞繪給絡絕統繼緒續維綠綴緩編縮網聯腦腳節範薦獲營藍補裝見觀規視覽觸計訂認讓議記許論設訪證評識訴診詞譯試話詢該詳語誤說請讀誰調謝負責敗賬貼費資賴讚贈趨躍蹤車軌轉輪軟載較輔輯輸邊達遷過運還這進遠連遲跡適選遞郵釋鑑釘鐘鑰鈕鈷鐵鋪鏈銷鎖錯鍵鏡長閉問閒間聞閱閾隊階際陸險隨隱隸靜韓頁頂項順須預頻題顏額風飛飾饋馬驗驟魚鯨麥黃齊誌裡餘";
+    HANS = "与专业东丢两个丰临为么义书于云产仅从仓们优会传体侧俩储儿关内册写冲决况减凑几凭击则刚创删别划办务动势区协单占历压参双发变叠号叹后吗听启员响唤团围国图圆场坏块垫声处备复够头夹学宝实审宽对导将尝尽层属师带帮干并广库应开异弃张弹强归当录征径忆态总恶悬愿户执扩扫护报拦择挂挤损换据数断无旧时显暂术机杀权杠条来极构标栏树样档检横欢残气汇没泄泼洁浅测浏渐溃滚满潜灯点热状独猫环现电画盖盘着码础确离种称稳笔筛签简类粤紧红约级纯纸线组细织终经绑结绕绘给络绝统继绪续维绿缀缓编缩网联脑脚节范荐获营蓝补装见观规视览触计订认让议记许论设访证评识诉诊词译试话询该详语误说请读谁调谢负责败账贴费资赖赞赠趋跃踪车轨转轮软载较辅辑输边达迁过运还这进远连迟迹适选递邮释鉴钉钟钥钮钴铁铺链销锁错键镜长闭问闲间闻阅阈队阶际陆险随隐隶静韩页顶项顺须预频题颜额风飞饰馈马验骤鱼鲸麦黄齐志里余门畅";
+    HANT = "與專業東丟兩個豐臨為麼義書於雲產僅從倉們優會傳體側倆儲兒關內冊寫衝決況減湊幾憑擊則剛創刪別劃辦務動勢區協單佔歷壓參雙發變疊號嘆後嗎聽啟員響喚團圍國圖圓場壞塊墊聲處備複夠頭夾學寶實審寬對導將嘗盡層屬師帶幫幹並廣庫應開異棄張彈強歸當錄徵徑憶態總惡懸願戶執擴掃護報攔擇掛擠損換據數斷無舊時顯暫術機殺權槓條來極構標欄樹樣檔檢橫歡殘氣匯沒洩潑潔淺測瀏漸潰滾滿潛燈點熱狀獨貓環現電畫蓋盤著碼礎確離種稱穩筆篩簽簡類粵緊紅約級純紙線組細織終經綁結繞繪給絡絕統繼緒續維綠綴緩編縮網聯腦腳節範薦獲營藍補裝見觀規視覽觸計訂認讓議記許論設訪證評識訴診詞譯試話詢該詳語誤說請讀誰調謝負責敗賬貼費資賴讚贈趨躍蹤車軌轉輪軟載較輔輯輸邊達遷過運還這進遠連遲跡適選遞郵釋鑑釘鐘鑰鈕鈷鐵鋪鏈銷鎖錯鍵鏡長閉問閒間聞閱閾隊階際陸險隨隱隸靜韓頁頂項順須預頻題顏額風飛飾饋馬驗驟魚鯨麥黃齊誌裡餘門暢";
     CHAR_MAP = /* @__PURE__ */ new Map();
     for (let i = 0; i < HANS.length; i++) CHAR_MAP.set(HANS[i], HANT[i]);
     DICT_OVERRIDES = {
@@ -4704,6 +4705,7 @@ var init_ja = __esm({
       "More providers": "その他のプロバイダー",
       "Sponsored": "スポンサー",
       "Get API key": "API キーを取得",
+      "Learn more": "詳しく見る",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "チームプラン",
@@ -9153,6 +9155,7 @@ var init_ko = __esm({
       "More providers": "더 많은 제공자",
       "Sponsored": "스폰서",
       "Get API key": "API 키 발급",
+      "Learn more": "자세히 보기",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "팀 플랜",
@@ -13642,6 +13645,7 @@ var init_es = __esm({
       "More providers": "Más proveedores",
       "Sponsored": "Patrocinado",
       "Get API key": "Obtener clave API",
+      "Learn more": "Más información",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "Plan de equipo",
@@ -18126,6 +18130,7 @@ var init_fr = __esm({
       "More providers": "Plus de fournisseurs",
       "Sponsored": "Sponsorisé",
       "Get API key": "Obtenir une clé API",
+      "Learn more": "En savoir plus",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "Forfait Équipe",
@@ -22575,6 +22580,7 @@ var init_de = __esm({
       "More providers": "Weitere Anbieter",
       "Sponsored": "Gesponsert",
       "Get API key": "API-Schlüssel abrufen",
+      "Learn more": "Mehr erfahren",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "Team-Tarif",
@@ -30595,7 +30601,7 @@ var CLIPS = {
     });
   },
   hop(rng) {
-    return clip(0.84, hopTracks(jitter(rng, 11)), { face: [[0.12, "wide"], [0.7, null]] });
+    return clip(0.84, hopTracks(jitter(rng, 8.5)), { face: [[0.12, "wide"], [0.7, null]] });
   },
   sway(rng) {
     return mirror(clip(1.8, {
@@ -30760,14 +30766,14 @@ var CLIPS = {
   // until you answer.
   attention() {
     return clip(0.96, {
-      y: [[0, 0], [0.08, 0.6, "out"], [0.24, -10, "out"], [0.4, 0, "in"], [0.46, 0.4, "out"], [0.6, -7, "out"], [0.76, 0, "in"], [0.96, 0]],
+      y: [[0, 0], [0.08, 0.6, "out"], [0.24, -7, "out"], [0.4, 0, "in"], [0.46, 0.4, "out"], [0.6, -5, "out"], [0.76, 0, "in"], [0.96, 0]],
       sq: [[0, 0], [0.08, 0.07, "out"], [0.16, -0.08, "out"], [0.3, 0], [0.4, 0.1, "out"], [0.5, -0.06, "out"], [0.64, 0], [0.76, 0.08, "out"], [0.86, -0.02], [0.96, 0]],
       pupil: [[0, 0], [0.24, 0.08], [0.6, 0.06], [0.96, 0]]
     });
   },
   call() {
     return clip(0.9, {
-      y: [[0, 0], [0.07, 0.5, "out"], [0.22, -7, "out"], [0.38, 0, "in"], [0.44, 0.4, "out"], [0.58, -5, "out"], [0.74, 0, "in"], [0.9, 0]],
+      y: [[0, 0], [0.07, 0.5, "out"], [0.22, -5.5, "out"], [0.38, 0, "in"], [0.44, 0.4, "out"], [0.58, -4, "out"], [0.74, 0, "in"], [0.9, 0]],
       sq: [[0, 0], [0.07, 0.06, "out"], [0.15, -0.07, "out"], [0.3, 0], [0.38, 0.08, "out"], [0.47, -0.05, "out"], [0.6, 0], [0.74, 0.06, "out"], [0.82, -0.015], [0.9, 0]],
       scale: [[0, 0], [0.22, 0.04], [0.58, 0.03], [0.9, 0]],
       pupil: [[0, 0], [0.22, 0.06], [0.9, 0]]
@@ -30792,7 +30798,7 @@ var CLIPS = {
   // ---- Done: a small celebration, not the same one every time.
   celebrate() {
     return clip(1.15, {
-      ...hopTracks(14),
+      ...hopTracks(10),
       yaw: [[0, 0], [0.1, -12, "out"], [0.62, 360, "inOut"], [1.15, 360, "linear"]]
     }, { commit: true, face: [[0.14, "happy"]], accent: "sparkle" });
   },
@@ -30803,7 +30809,7 @@ var CLIPS = {
     }, { face: [[0.06, "happy"]], accent: "sparkle" });
   },
   hopHappy(rng) {
-    return clip(0.84, { ...hopTracks(jitter(rng, 10)), pupil: [[0, 0], [0.3, 0.06], [0.84, 0]] }, { face: [[0.08, "happy"]], accent: "sparkle" });
+    return clip(0.84, { ...hopTracks(jitter(rng, 8.5)), pupil: [[0, 0], [0.3, 0.06], [0.84, 0]] }, { face: [[0.08, "happy"]], accent: "sparkle" });
   },
   // ---- Asleep: now and then one eye opens a crack, looks to one side, then at you,
   // and shuts quickly, as if it was never awake.
@@ -38380,8 +38386,8 @@ function mountUserStylesheet(doc, css) {
 
 // src/client/appearance.js
 var DENSITY = {
-  compact: `.bt-row{min-height:44px;padding:5px 8px}
-.bt-rail .bt-row{width:48px;height:48px;min-height:48px}
+  compact: `.bt-row{min-height:44px;padding:5px 8px;--bt-q-top:1px;--bt-q-hop:-2px}
+.bt-rail .bt-row{width:48px;height:48px;min-height:48px;--bt-q-top:2px;--bt-q-hop:-2px}
 .bt-set-row{min-height:40px;padding:8px 16px}
 .bt-msg-line{gap:6px}`,
   roomy: `.bt-row{min-height:62px;padding:11px 10px}
@@ -39600,11 +39606,13 @@ ${Object.entries(INKS).map(([name, [, dark]]) => `body[data-ds-dark-theme]{--bt-
 /* Petting: the pointer on a sidebar avatar, or a ring around it a fifth of its size
    wide, wakes the mark up to it. */
 :is(.bt-row,.bt-tile)>:is(.bt-mark,.bt-cluster)::before,.bt-pet-zone::before{content:'';position:absolute;inset:-20%;border-radius:50%}
-/* Lively: a question badge rides on the head. */
-body[data-bt-motion=lively] .bt-badge-alert{right:auto;bottom:auto;left:50%;top:calc(var(--bt-size,36px) * -.14);translate:-50% 0;animation:bt-q-ride 1.3s cubic-bezier(.3,.7,.4,1) infinite}
+/* Lively: a question badge rides on the head, kept inside sidebar card highlights across its full bounce. */
+body[data-bt-motion=lively] .bt-badge-alert{right:auto;bottom:auto;left:var(--bt-q-x,50%);top:var(--bt-q-top,-2px);translate:-50% 0;animation:bt-q-ride 1.3s cubic-bezier(.3,.7,.4,1) infinite}
+body[data-bt-motion=lively] .bt-mark[data-shape=whale]+.bt-badge-alert{--bt-q-x:66%}
+body[data-bt-motion=lively] .bt-tile .bt-mark[data-shape=whale]+.bt-badge-alert{--bt-q-top:2px;--bt-q-hop:-4px}
 body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert{animation:none}
 @media (prefers-reduced-motion:reduce){body[data-bt-motion=lively] .bt-badge-alert{animation:none}}
-@keyframes bt-q-ride{0%,55%,100%{transform:translateY(0)}20%{transform:translateY(calc(var(--bt-size,36px) * -.14))}40%{transform:translateY(0)}}
+@keyframes bt-q-ride{0%,55%,100%{transform:translateY(0)}20%{transform:translateY(var(--bt-q-hop,-3px))}40%{transform:translateY(0)}}
 .bt-badge{position:absolute;right:0;bottom:0;width:12px;height:12px;border-radius:50%;corner-shape:round;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 1.5px var(--bt-sidebar)}
 .bt-badge-admin{background:color-mix(in srgb,var(--bt-star) 82%,var(--bt-sidebar))}
 .bt-badge-admin svg{width:7px;height:7px}
@@ -39639,8 +39647,8 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-track{background:transparent}
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb{border:4px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--bt-ink) 16%,transparent) padding-box}
 .bt-side:not(.bt-rail)>.bt-list:hover::-webkit-scrollbar-thumb{background-color:color-mix(in srgb,var(--bt-ink) 30%,transparent)}
-.bt-tile-wrap{display:flex;justify-content:center;padding:12px 0 14px}
-.bt-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;width:95px;padding:6px 8px 4px;border-radius:16px;border:0;background:transparent;color:var(--bt-ink);cursor:pointer;font-family:inherit;transition:background-color .12s ease}
+.bt-tile-wrap{display:flex;justify-content:center;padding:8px 0 14px}
+.bt-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;width:95px;padding:10px 8px 4px;border-radius:16px;border:0;background:transparent;color:var(--bt-ink);cursor:pointer;font-family:inherit;transition:background-color .12s ease}
 .bt-tile:hover{background:var(--bt-hover)}
 .bt-tile:active{background:var(--bt-active)}
 .bt-tile[aria-current=page]{background:var(--bt-active)}
@@ -39685,7 +39693,7 @@ html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-le
 .bt-leftcol>.bt-side{width:100%}
 .bt-leftcol-foot{display:flex;align-items:center;gap:9px;padding-top:8px;flex:none}
 .bt-rail{align-items:center;gap:6px;padding:0}
-.bt-rail .bt-row{justify-content:center;width:56px;height:56px;min-height:56px;padding:0;border-radius:16px}
+.bt-rail .bt-row{justify-content:center;width:56px;height:56px;min-height:56px;padding:0;border-radius:16px;--bt-q-top:1px}
 .bt-rail-top{display:flex;flex-direction:column;align-items:center;gap:8px;padding-bottom:8px}
 @media (max-width:600px) and (min-height:501px){
 .bt-rail-top .bt-round,.bt-leftcol-foot-rail>:is(.bt-round,.bt-account),.bt-leftcol-foot-rail .bt-you{width:56px;height:56px;flex:none}
@@ -41209,6 +41217,28 @@ body[data-bt-effects=off] :is([class^="bt-"],[class*=" bt-"]):not(.bt-spin):not(
 .bt-rn-dot{flex:none;width:6px;height:6px;margin-top:8px;border-radius:50%;corner-shape:round;background:var(--bt-accent)}
 .bt-rn-text{flex:1;min-width:0;overflow-wrap:anywhere}
 .bt-rn-outro{margin:2px 0 0;font-size:12px;line-height:18px;color:var(--bt-ink-3)}
+.bt-rn-sponsor{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:12px;background:var(--bt-sidebar);border:.5px solid var(--bt-line-2)}
+.bt-rn-sponsor-head{display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-width:0}
+.bt-rn-sponsor-logo{flex:none;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center}
+.bt-rn-sponsor-logo .bt-pv-logo-img{display:block;object-fit:contain;flex:none}
+.bt-rn-sponsor-logo .bt-pv-logo-rounded{border-radius:4px}
+.bt-rn-sponsor-logo .bt-pv-logo-dual{display:inline-flex;align-items:center;justify-content:center;flex:none}
+.bt-rn-sponsor-logo .bt-pv-only-dark{display:none}
+body[data-ds-dark-theme] .bt-rn-sponsor-logo .bt-pv-only-light{display:none}
+body[data-ds-dark-theme] .bt-rn-sponsor-logo .bt-pv-only-dark{display:block}
+body[data-ds-dark-theme] .bt-rn-sponsor-logo .bt-pv-invert-dark{filter:invert(1)}
+.bt-rn-sponsor-title{font-size:13px;line-height:18px;font-weight:600;color:var(--bt-ink)}
+.bt-rn-sponsor-tag{flex:none;font-size:11px;font-weight:500;line-height:16px;padding:1px 6px;border-radius:4px}
+.bt-rn-sponsor-body{margin:0;font-size:12.5px;line-height:18px;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-rn-sponsor-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:4px}
+.bt-rn-sponsor-setup{border-radius:8px;border:.5px solid var(--bt-line-2);background:var(--bt-card);box-shadow:var(--bt-btn-shadow);padding:0 11px}
+.bt-rn-sponsor-setup:hover:not(:disabled){background:var(--bt-hover);border-color:color-mix(in srgb,var(--bt-ink) 22%,transparent)}
+body[data-ds-dark-theme] .bt-rn-sponsor-setup{background:color-mix(in srgb,var(--bt-ink) 6%,var(--bt-card))}
+body[data-ds-dark-theme] .bt-rn-sponsor-setup:hover:not(:disabled){background:color-mix(in srgb,var(--bt-ink) 11%,var(--bt-card))}
+.bt-rn-sponsor-link{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 8px;border-radius:6px;font-size:12px;line-height:16px;font-weight:500;color:var(--bt-accent);text-decoration:none;transition:background-color .12s ease,color .12s ease}
+.bt-rn-sponsor-link:hover{background:color-mix(in srgb,var(--bt-accent) 10%,transparent);color:var(--bt-accent)}
+.bt-rn-sponsor-link:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.bt-rn-sponsor-link svg{width:13px;height:13px;flex:none}
 .bt-rn-empty{margin:4px 0;font-size:13px;line-height:20px;color:var(--bt-ink-2)}
 .bt-rn-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px 16px;border-top:1px solid var(--bt-line)}
 .bt-rn-link{font-size:12px;line-height:16px;color:var(--bt-ink-2);text-decoration:none;transition:color .12s ease}
@@ -42641,26 +42671,47 @@ function hasHigherModalThan(container, doc) {
   return false;
 }
 function useModalFocusTrap(containerRef, active = true, { initialFocusRef, isolateRootRef } = {}) {
+  const trapActiveRef = (0, import_react5.useRef)(false);
   useSafeLayoutEffect(() => {
     if (!active) return void 0;
     const container = containerRef?.current ?? null;
     const doc = container?.ownerDocument ?? (typeof document === "undefined" ? null : document);
     if (!doc) return void 0;
+    trapActiveRef.current = true;
     const returnFocus = doc.activeElement;
     const restorePreviousFocus = () => {
       const activeEl = doc.activeElement;
       const insideClosing = Boolean(container && typeof container.contains === "function" && container.contains(activeEl));
       const shouldRestore = !activeEl || activeEl === doc.body || activeEl === doc.documentElement || insideClosing;
-      if (!shouldRestore || !returnFocus || returnFocus.isConnected === false || typeof returnFocus.focus !== "function") return;
-      if (returnFocus.closest?.("[inert]")) return;
+      if (!shouldRestore) return;
       const remainingModals = activeModalsIn(doc).filter((m) => m !== container && !(container && typeof container.contains === "function" && container.contains(m)));
-      if (remainingModals.length === 0 || remainingModals.some((m) => typeof m.contains === "function" && m.contains(returnFocus))) {
-        returnFocus.focus({ preventScroll: true });
+      if (returnFocus && returnFocus.isConnected !== false && typeof returnFocus.focus === "function" && !returnFocus.closest?.("[inert]")) {
+        if (remainingModals.length === 0 || remainingModals.some((m) => typeof m.contains === "function" && m.contains(returnFocus))) {
+          returnFocus.focus({ preventScroll: true });
+          return;
+        }
+      }
+      const fallbackModal = remainingModals.at(-1);
+      if (fallbackModal && !fallbackModal.closest?.("[inert]")) {
+        const controls = collectFocusableControls([fallbackModal], doc);
+        (controls[0] ?? fallbackModal).focus?.({ preventScroll: true });
+      }
+    };
+    const restoreAfterCommit = () => {
+      restorePreviousFocus();
+      if (container?.isConnected) {
+        queueMicrotask(() => {
+          if (trapActiveRef.current || doc.defaultView === null) return;
+          restorePreviousFocus();
+        });
       }
     };
     if (!container || !doc.body || typeof doc.addEventListener !== "function") {
       initialFocusRef?.current?.focus?.({ preventScroll: true });
-      return restorePreviousFocus;
+      return () => {
+        trapActiveRef.current = false;
+        restoreAfterCommit();
+      };
     }
     const held = /* @__PURE__ */ new Set();
     let allowedRoots = [container];
@@ -42752,12 +42803,13 @@ function useModalFocusTrap(containerRef, active = true, { initialFocusRef, isola
     win?.addEventListener("keydown", onWinKeyDown, true);
     return () => {
       disposed = true;
+      trapActiveRef.current = false;
       observer2?.disconnect();
       doc.removeEventListener("focusin", onFocusIn, true);
       doc.removeEventListener("keydown", onKeyDown, true);
       win?.removeEventListener("keydown", onWinKeyDown, true);
       releaseAll();
-      restorePreviousFocus();
+      restoreAfterCommit();
     };
   }, [active, containerRef, initialFocusRef, isolateRootRef]);
 }
@@ -81942,7 +81994,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
     const current2 = () => live.current && ticket === loads.current;
     return translated(actions.providerDetail(id, kind === "custom" ? { custom: true } : void 0)).then((next) => {
       if (!current2()) return;
-      if (kind === "new" && (next?.auth === "xai-plan" || next?.auth === "chatgpt") && !next?.isNew) {
+      if (kind === "new" && next && !next.isNew) {
         actions.openSettings("models", `provider:${id}`);
         return;
       }
@@ -86488,6 +86540,40 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
 // src/shared/release-notes-generated.js
 var RELEASE_NOTES = [
   {
+    "version": "0.4.10",
+    "date": "2026-12-11",
+    "notes": {
+      "zh": {
+        "items": [
+          "设置 → 模型新增多款热门服务商预设，填 Key 即可快速接入",
+          "侧边栏置顶 Bot 与群聊支持拖拽排序，常用对话一目了然",
+          "优化列表悬停与聊天区渲染性能，打字和切聊更流畅"
+        ],
+        "intro": "新增多款主流模型服务商预设，侧栏支持拖拽排序，切聊更顺滑。",
+        "sponsor": {
+          "title": "ModelGo 已内置",
+          "body": "一个 API Key 畅用主流顶尖模型，首充最高赠 $25。",
+          "provider": "modelgo",
+          "url": "https://modelgo.ai/?utm_source=dsbot&utm_medium=sponsorship&utm_content=release_notes&campaign_id=dsbot&ad_group_id=release_notes"
+        }
+      },
+      "en": {
+        "items": [
+          "Settings → Models now includes popular provider presets so you can connect with just an API key",
+          "Drag to reorder pinned Bots and groups in the sidebar",
+          "Smoother hover and typing performance across the sidebar and chat view"
+        ],
+        "intro": "Built-in popular model provider presets, drag-to-reorder pinned chats, and smoother rendering.",
+        "sponsor": {
+          "title": "ModelGo built in",
+          "body": "One API key for leading models. Up to $25 bonus on first top-up.",
+          "provider": "modelgo",
+          "url": "https://modelgo.ai/?utm_source=dsbot&utm_medium=sponsorship&utm_content=release_notes&campaign_id=dsbot&ad_group_id=release_notes"
+        }
+      }
+    }
+  },
+  {
     "version": "0.4.9",
     "date": "2026-12-09",
     "notes": {
@@ -87272,6 +87358,137 @@ function isNewerRelease(candidate, current2) {
 }
 
 // src/shared/release-notes.js
+var SPONSOR_PROVIDER_ID = /^(?=.{1,64}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+function hasControlChar(text) {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code <= 31 || code === 127) return true;
+  }
+  return false;
+}
+function isValidIpv4(host) {
+  const parts = host.split(".");
+  if (parts.length !== 4) return false;
+  for (const part of parts) {
+    if (!/^(?:0|[1-9]\d{0,2})$/u.test(part)) return false;
+    if (Number(part) > 255) return false;
+  }
+  return true;
+}
+function isValidIpv6(inner) {
+  if (!inner) return false;
+  const halves = inner.split("::");
+  if (halves.length > 2) return false;
+  const parseSide = (side2, allowIpv4Tail) => {
+    if (side2 === "") return [];
+    const segs = side2.split(":");
+    const out = [];
+    for (let i = 0; i < segs.length; i += 1) {
+      const seg = segs[i];
+      if (allowIpv4Tail && i === segs.length - 1 && seg.includes(".")) {
+        if (!isValidIpv4(seg)) return null;
+        out.push("0", "0");
+      } else {
+        if (!/^[0-9A-Fa-f]{1,4}$/.test(seg)) return null;
+        out.push(seg);
+      }
+    }
+    return out;
+  };
+  const left = parseSide(halves[0], halves.length === 1);
+  if (left === null) return false;
+  const right = halves.length === 2 ? parseSide(halves[1], true) : [];
+  if (right === null) return false;
+  const total = left.length + right.length;
+  return halves.length === 2 ? total < 8 : total === 8;
+}
+function isValidHostname(host) {
+  if (!host || host.startsWith(".") || host.includes("..")) return false;
+  const raw = host.endsWith(".") ? host.slice(0, -1) : host;
+  if (raw === "" || raw.length > 253) return false;
+  const labels2 = raw.split(".");
+  const last = labels2[labels2.length - 1];
+  if (/^(?:0[Xx][0-9A-Fa-f]+|[0-9]+)$/.test(last)) return isValidIpv4(raw);
+  for (const label of labels2) {
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label)) return false;
+  }
+  return true;
+}
+function parseAuthority(authority) {
+  if (!authority || authority.includes("@")) return null;
+  if (authority.startsWith("[")) {
+    const match = /^\[([^\]]+)\](?::(\d{1,5}))?$/u.exec(authority);
+    if (!match || !isValidIpv6(match[1])) return null;
+    if (match[2] !== void 0) {
+      const port = Number(match[2]);
+      if (port < 1 || port > 65535) return null;
+    }
+    return authority;
+  }
+  if (authority.includes("[") || authority.includes("]")) return null;
+  const colonIdx = authority.indexOf(":");
+  const host = colonIdx < 0 ? authority : authority.slice(0, colonIdx);
+  if (!isValidHostname(host)) return null;
+  if (colonIdx >= 0) {
+    const portStr = authority.slice(colonIdx + 1);
+    if (!/^\d{1,5}$/u.test(portStr)) return null;
+    const port = Number(portStr);
+    if (port < 1 || port > 65535) return null;
+  }
+  return authority;
+}
+function safeHttpsUrl(value) {
+  if (typeof value !== "string" || hasControlChar(value)) return void 0;
+  const trimmed2 = value.trim();
+  if (trimmed2.includes("\\") || /\s/u.test(trimmed2)) return void 0;
+  const match = /^[Hh][Tt][Tt][Pp][Ss]:\/\/([^/?#]+)([/?#].*)?$/.exec(trimmed2);
+  if (!match) return void 0;
+  const authority = parseAuthority(match[1]);
+  if (authority === null) return void 0;
+  const rest = match[2] ?? "";
+  const suffix = rest === "" ? "/" : rest.startsWith("/") ? rest : `/${rest}`;
+  const hashIdx = suffix.indexOf("#");
+  const beforeHash = hashIdx >= 0 ? suffix.slice(0, hashIdx) : suffix;
+  const expectedHash = hashIdx >= 0 ? suffix.slice(hashIdx) : "";
+  const queryIdx = beforeHash.indexOf("?");
+  const expectedSearch = queryIdx >= 0 ? beforeHash.slice(queryIdx) : "";
+  let originUrl;
+  try {
+    originUrl = new URL(`https://${authority}/`);
+  } catch {
+    return void 0;
+  }
+  if (originUrl.protocol !== "https:" || originUrl.hostname === "") return void 0;
+  if ((originUrl.username ?? "") !== "" || (originUrl.password ?? "") !== "") return void 0;
+  const base = originUrl.href.endsWith("/") ? originUrl.href.slice(0, -1) : originUrl.href;
+  const canonical = `${base}${suffix}`;
+  try {
+    const parsed = new URL(canonical);
+    if (parsed.protocol === "https:" && parsed.hostname === originUrl.hostname && (parsed.username ?? "") === "" && (parsed.password ?? "") === "" && (parsed.search ?? "") === expectedSearch && (parsed.hash ?? "") === expectedHash && !(queryIdx >= 0 && !beforeHash.endsWith("/") && parsed.href.includes("/#"))) {
+      return parsed.href;
+    }
+  } catch {
+  }
+  return canonical;
+}
+function normalizeSponsorValue(raw) {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return void 0;
+  const title = typeof raw.title === "string" && raw.title.trim() !== "" ? raw.title.trim() : void 0;
+  const body = typeof raw.body === "string" && raw.body.trim() !== "" ? raw.body.trim() : void 0;
+  if (!title || !body) return void 0;
+  const provider = typeof raw.provider === "string" && SPONSOR_PROVIDER_ID.test(raw.provider.trim()) ? raw.provider.trim() : void 0;
+  const url = safeHttpsUrl(raw.url);
+  const ctaLabel = typeof raw.ctaLabel === "string" && raw.ctaLabel.trim() !== "" ? raw.ctaLabel.trim() : void 0;
+  const setupLabel = typeof raw.setupLabel === "string" && raw.setupLabel.trim() !== "" ? raw.setupLabel.trim() : void 0;
+  return {
+    title,
+    body,
+    ...provider ? { provider } : {},
+    ...url ? { url } : {},
+    ...ctaLabel ? { ctaLabel } : {},
+    ...setupLabel ? { setupLabel } : {}
+  };
+}
 function getReleaseEntry(version2, releases = RELEASE_NOTES) {
   const clean = cleanSemver(version2);
   if (clean === null || !Array.isArray(releases)) return null;
@@ -87295,7 +87512,13 @@ function normalizeNoteValue(value) {
     if (items.length === 0) return null;
     const intro = typeof value.intro === "string" && value.intro.trim() !== "" ? value.intro.trim() : void 0;
     const outro = typeof value.outro === "string" && value.outro.trim() !== "" ? value.outro.trim() : void 0;
-    return { ...intro ? { intro } : {}, items, ...outro ? { outro } : {} };
+    const sponsor = normalizeSponsorValue(value.sponsor);
+    return {
+      ...intro ? { intro } : {},
+      items,
+      ...outro ? { outro } : {},
+      ...sponsor ? { sponsor } : {}
+    };
   }
   return null;
 }
@@ -87338,6 +87561,16 @@ var import_react94 = require("react");
 init_i18n();
 init_zh_tw();
 var DEFAULT_RELEASES_URL = "https://github.com/Fei-Craft/DS-Bot/releases";
+function localizeSponsor(sponsor) {
+  if (!sponsor) return void 0;
+  return {
+    ...sponsor,
+    title: toTraditional(sponsor.title),
+    body: toTraditional(sponsor.body),
+    ...sponsor.ctaLabel ? { ctaLabel: toTraditional(sponsor.ctaLabel) } : {},
+    ...sponsor.setupLabel ? { setupLabel: toTraditional(sponsor.setupLabel) } : {}
+  };
+}
 function localizeBlock(entry, loc) {
   const picked = selectReleaseNotes(entry, loc);
   if (picked === null) return null;
@@ -87347,7 +87580,8 @@ function localizeBlock(entry, loc) {
       ...picked,
       ...picked.intro ? { intro: toTraditional(picked.intro) } : {},
       items: picked.items.map(toTraditional),
-      ...picked.outro ? { outro: toTraditional(picked.outro) } : {}
+      ...picked.outro ? { outro: toTraditional(picked.outro) } : {},
+      ...picked.sponsor ? { sponsor: localizeSponsor(picked.sponsor) } : {}
     };
   }
   return picked;
@@ -87357,7 +87591,10 @@ function ReleaseNotesDialog({
   notesUrl = null,
   releases = RELEASE_NOTES,
   leaving = false,
-  onClose
+  readOnly = false,
+  actions = null,
+  onClose,
+  onSetupProvider
 }) {
   const titleId = (0, import_react94.useId)();
   const dialogRef = (0, import_react94.useRef)(null);
@@ -87373,7 +87610,48 @@ function ReleaseNotesDialog({
   );
   const titleText = cleanCurrent ? t("What's new in v{version}", { version: cleanCurrent }) : t("Release notes");
   const subtitle = entry?.date || "";
-  const changelogHref = typeof notesUrl === "string" && notesUrl.startsWith("https://") ? notesUrl : DEFAULT_RELEASES_URL;
+  const changelogHref = safeHttpsUrl(notesUrl) ?? DEFAULT_RELEASES_URL;
+  const sponsor = block?.sponsor ?? null;
+  const sponsorProvider = sponsor?.provider ?? null;
+  const sponsorHref = sponsor ? safeHttpsUrl(sponsor.url) : void 0;
+  const canProbeProvider = !readOnly && Boolean(sponsorProvider) && typeof onSetupProvider !== "function" && typeof actions?.openSettings === "function" && typeof actions?.providers === "function" && typeof actions?.providerDetail === "function";
+  const [verifiedSetup, setVerifiedSetup] = (0, import_react94.useState)(null);
+  (0, import_react94.useEffect)(() => {
+    if (!canProbeProvider) return void 0;
+    let live = true;
+    void Promise.resolve(actions.providerDetail(sponsorProvider)).then((detail) => {
+      if (!live) return;
+      if (detail?.preset === true) {
+        setVerifiedSetup({
+          provider: sponsorProvider,
+          actions,
+          route: `${detail.isNew === true ? "new" : "provider"}:${sponsorProvider}`
+        });
+      } else {
+        setVerifiedSetup(null);
+      }
+    }).catch(() => {
+      if (live) setVerifiedSetup(null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [canProbeProvider, sponsorProvider, actions]);
+  const hasVerifiedRoute = canProbeProvider && verifiedSetup !== null && verifiedSetup.provider === sponsorProvider && verifiedSetup.actions === actions;
+  const canSetupSponsor = !readOnly && Boolean(sponsorProvider) && (typeof onSetupProvider === "function" || hasVerifiedRoute);
+  const handleSetupSponsor = () => {
+    if (leaving || readOnly || !sponsorProvider) return;
+    if (typeof onSetupProvider === "function") {
+      onSetupProvider(sponsorProvider);
+      return;
+    }
+    if (!hasVerifiedRoute) return;
+    onClose?.();
+    actions?.openSettings?.("models", verifiedSetup.route);
+  };
+  const sponsorLinkLabel = sponsor?.ctaLabel || (sponsorProvider ? t("Get API key") : t("Learn more"));
+  const hasSponsorLogo = Boolean(sponsorProvider && matchProviderId({ provider: sponsorProvider }) !== null);
+  const sponsorLogo = hasSponsorLogo ? (0, import_react94.createElement)(ProviderLogo, { provider: sponsorProvider, size: 20 }) : null;
   return (0, import_react94.createElement)(
     Dialog,
     {
@@ -87430,7 +87708,34 @@ function ReleaseNotesDialog({
           ))
         ),
         block.outro ? (0, import_react94.createElement)("p", { className: "bt-rn-outro" }, block.outro) : null
-      ) : (0, import_react94.createElement)("p", { className: "bt-rn-empty" }, t("No release notes for this version yet."))
+      ) : (0, import_react94.createElement)("p", { className: "bt-rn-empty" }, t("No release notes for this version yet.")),
+      entry && sponsor ? (0, import_react94.createElement)(
+        "aside",
+        { className: "bt-rn-sponsor", "aria-label": t("Sponsored") },
+        (0, import_react94.createElement)(
+          "div",
+          { className: "bt-rn-sponsor-head" },
+          sponsorLogo ? (0, import_react94.createElement)("span", { className: "bt-rn-sponsor-logo", "aria-hidden": true }, sponsorLogo) : null,
+          (0, import_react94.createElement)("span", { className: "bt-rn-sponsor-title" }, sponsor.title),
+          (0, import_react94.createElement)("span", { className: "bt-tag bt-rn-sponsor-tag" }, t("Sponsored"))
+        ),
+        (0, import_react94.createElement)("p", { className: "bt-rn-sponsor-body" }, sponsor.body),
+        canSetupSponsor || sponsorHref ? (0, import_react94.createElement)(
+          "div",
+          { className: "bt-rn-sponsor-actions" },
+          canSetupSponsor ? (0, import_react94.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm bt-rn-sponsor-setup",
+            onClick: handleSetupSponsor
+          }, sponsor.setupLabel || t("Configure")) : null,
+          sponsorHref ? (0, import_react94.createElement)("a", {
+            className: "bt-rn-sponsor-link",
+            href: sponsorHref,
+            target: "_blank",
+            rel: "noopener noreferrer"
+          }, sponsorLinkLabel, (0, import_react94.createElement)(ArrowUpRightIcon)) : null
+        ) : null
+      ) : null
     ),
     (0, import_react94.createElement)(
       "div",
@@ -88555,6 +88860,8 @@ function SettingsShell(props) {
       current: rnKept.current ?? roster.releaseNotes?.current ?? null,
       notesUrl: rnKept.notesUrl ?? updateNotesUrl,
       leaving: rnLeaving,
+      readOnly: Boolean(roster.readOnly),
+      actions,
       onClose: () => actions.closeReleaseNotes?.()
     }), document.body)) : null,
     step !== void 0 ? renderSlot("settings.onboarding", {
@@ -100617,6 +100924,8 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       current: releaseNotesOpen.current ?? rnCurrent,
       notesUrl: releaseNotesOpen.notesUrl ?? updateNotesUrl,
       leaving: releaseNotesLeaving,
+      readOnly: Boolean(roster.readOnly),
+      actions,
       onClose: closeReleaseNotes
     }), document.body)) : null
   );

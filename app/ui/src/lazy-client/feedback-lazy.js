@@ -1,5 +1,5 @@
-// Desktop-only lazy wrapper for feedback.js (shared with Settings → FeedbackPage).
-// ErrorToast renders null until a toast appears, keeping FeedbackPage out of eager JS.
+// Desktop-only lazy wrapper for feedback.js (~13 KB): keeps FeedbackPage and ErrorToast
+// out of the cold-start eager bundle until a toast actually appears (or Settings → Feedback opens).
 import { createElement as h, Suspense, useRef } from 'react'
 import { createChunkLoader, createRetryableLazy } from '../retryable-lazy.js'
 
