@@ -4767,6 +4767,63 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
       `${query} must not resurrect older aliases after persisted-state cloning`,
     )
   }
+  // Joining layered parent/child states when a newer spelling is assigned in a child overlay
+  // must keep the newer case-insensitive value while still preserving exact case-sensitive keys
+  // and retaining both feasible values when separate interpretations diverge.
+  const ciEarlierState = analyzeShellFlow('set Foo=earlier.marker', '/synthetic/root', { home: '/synthetic/home' }, { dialect: 'cmd' }).endState
+  const ciLaterLayered = analyzeShellFlow('set FOO=later.marker', '/synthetic/root', { home: '/synthetic/home' }, {
+    initialLocalVars: ciEarlierState.localVars,
+    dialect: 'cmd',
+  }).endState
+  const ciJoinedLayered = mergeShellFlowEndStates([ciLaterLayered], { home: '/synthetic/home' })
+  for (const query of ['type %Foo%', 'type %FOO%', 'type %foo%']) {
+    const res = analyzeShellFlow(query, '/synthetic/root', { home: '/synthetic/home' }, {
+      initialLocalVars: ciJoinedLayered.localVars,
+      dialect: 'cmd',
+    })
+    assert.ok(res.candidates.some(c => c.raw === 'later.marker'), `${query} must resolve to later.marker after layered join`)
+    assert.ok(!res.candidates.some(c => c.raw === 'earlier.marker'), `${query} must not restore earlier parent alias after layered join`)
+  }
+  const ciExactPosix = analyzeShellFlow('cat "$Foo" "$FOO"', '/synthetic/root', { home: '/synthetic/home' }, {
+    initialLocalVars: ciJoinedLayered.localVars,
+    dialect: 'posix',
+  })
+  assert.ok(
+    ciExactPosix.candidates.some(c => c.raw === 'earlier.marker')
+      && ciExactPosix.candidates.some(c => c.raw === 'later.marker'),
+    'exact POSIX lookup still distinguishes Foo and FOO after layered join',
+  )
+  const ciAutoBothReassign = analyzeShellFlow('set FOO=later.marker # trailing comment', '/synthetic/root', { home: '/synthetic/home' }, {
+    initialLocalVars: ciEarlierState.localVars,
+    dialect: 'auto',
+  }).endState
+  for (const query of ['type %Foo%', 'type %FOO%', 'type %foo%']) {
+    const res = analyzeShellFlow(query, '/synthetic/root', { home: '/synthetic/home' }, {
+      initialLocalVars: ciAutoBothReassign.localVars,
+      dialect: 'cmd',
+    })
+    assert.ok(res.candidates.some(c => c.raw === 'later.marker'), `${query} must keep later.marker across dual-dialect join`)
+    assert.ok(!res.candidates.some(c => c.raw === 'earlier.marker'), `${query} must not restore earlier.marker across dual-dialect join`)
+  }
+  const ciAutoDivergent = analyzeShellFlow('# ; set FOO=later.marker', '/synthetic/root', { home: '/synthetic/home' }, {
+    initialLocalVars: ciEarlierState.localVars,
+    dialect: 'auto',
+  }).endState
+  // Verify both feasible values survive both the initial join AND a subsequent dual-dialect clone.
+  const ciAutoDivergentAfterClone = analyzeShellFlow('echo ok # clone joined lowerMap', '/synthetic/root', { home: '/synthetic/home' }, {
+    initialLocalVars: ciAutoDivergent.localVars,
+    dialect: 'auto',
+  }).endState
+  for (const query of ['type %Foo%', 'type %FOO%', 'type %foo%']) {
+    const res = analyzeShellFlow(query, '/synthetic/root', { home: '/synthetic/home' }, {
+      initialLocalVars: ciAutoDivergentAfterClone.localVars,
+      dialect: 'cmd',
+    })
+    assert.ok(
+      res.candidates.some(c => c.raw === 'earlier.marker') && res.candidates.some(c => c.raw === 'later.marker'),
+      `${query} must retain both feasible values from divergent interpretations`,
+    )
+  }
 
   // Saturated overlays (`overflowedAll`) must treat exact and case-insensitive Windows spellings
   // identically (using a prepopulated state so lookup results are distinct from assignment operands)

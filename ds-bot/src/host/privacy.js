@@ -4166,6 +4166,12 @@ function cloneLocalVars(map) {
     for (const [k, v] of layer) {
       setLocalVarEntry(copy, k, [...v])
     }
+    if (layer.lowerMap && layer.lowerMap.size > 0) {
+      copy.lowerMap ??= new Map()
+      for (const [lower, v] of layer.lowerMap) {
+        if (v.length > 0) copy.lowerMap.set(lower, [...v])
+      }
+    }
     if (layer.overflowedAll) {
       copy.overflowedAll = true
       copy.overflowedVars?.clear()
@@ -4644,7 +4650,10 @@ function isCommandSafeUnderUncertainCwd(tokens, exempt, recursiveInfo, cdInfo, v
 
 function listLocalVarNames(map) {
   const names = new Set()
-  for (let cur = map; cur !== undefined; cur = cur.parent) {
+  const chain = []
+  for (let cur = map; cur !== undefined; cur = cur.parent) chain.push(cur)
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    const cur = chain[i]
     for (const key of cur.keys()) names.add(key)
     if (cur.overflowedVars) {
       for (const key of cur.overflowedVars) names.add(key)
@@ -4656,6 +4665,20 @@ function listLocalVarNames(map) {
   return names
 }
 
+function listLocalVarLowerKeys(map) {
+  const lowers = new Set()
+  const chain = []
+  for (let cur = map; cur !== undefined; cur = cur.parent) chain.push(cur)
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    const cur = chain[i]
+    if (cur.lowerMap) {
+      for (const lower of cur.lowerMap.keys()) lowers.add(lower)
+    }
+    for (const key of cur.keys()) lowers.add(key.toLowerCase())
+  }
+  return lowers
+}
+
 export function mergeShellFlowEndStates(states, vars) {
   const cwds = new Set()
   const prevCwds = new Set()
@@ -4663,6 +4686,7 @@ export function mergeShellFlowEndStates(states, vars) {
   let prevCwdUncertain = false
   let anyOverflowedAll = false
   const allNames = new Set()
+  const allLowers = new Set()
   for (const state of states) {
     if (state.cwdUncertain) cwdUncertain = true
     if (state.prevCwdUncertain) prevCwdUncertain = true
@@ -4678,6 +4702,7 @@ export function mergeShellFlowEndStates(states, vars) {
       else prevCwdUncertain = true
     }
     for (const name of listLocalVarNames(state.localVars)) allNames.add(name)
+    for (const lower of listLocalVarLowerKeys(state.localVars)) allLowers.add(lower)
   }
   const localVars = new Map()
   for (const name of allNames) {
@@ -4712,6 +4737,45 @@ export function mergeShellFlowEndStates(states, vars) {
       }
     } else if (merged.length > 0) {
       recordLocalVar(localVars, name, merged, { conditional: false })
+    }
+  }
+  // Merge the effective case-insensitive value for each folded key across input states
+  // so layered parent/child alias reassignments and multi-interpretation joins preserve
+  // every feasible case-insensitive value instead of depending on exact-key iteration order.
+  for (const lower of allLowers) {
+    const mergedCI = []
+    let overflowedCI = false
+    for (const state of states) {
+      const entry = getLocalVarEntryCI(state.localVars, lower)
+      if (entry !== undefined && entry.length > 0) {
+        mergedCI.push(...entry)
+        continue
+      }
+      if (hasOverflowedVar(state.localVars, lower, { caseInsensitive: true })) {
+        overflowedCI = true
+        continue
+      }
+      const stateBases = state.cwds.size > 0 ? [...state.cwds] : [undefined]
+      const ambient = []
+      if (vars) {
+        for (const baseDir of stateBases) {
+          const def = lookupShellVar(lower.toUpperCase(), vars, baseDir)
+          if (def !== undefined) ambient.push(def)
+        }
+      }
+      if (ambient.length > 0) mergedCI.push(...ambient)
+      else mergedCI.push(SHELL_VAR_UNSET)
+    }
+    if (mergedCI.length > 0) {
+      const packedCI = packShellVarValues(mergedCI, overflowedCI ? 'opaque' : undefined)
+      if (localVars.lowerMap?.has(lower) || (localVars.lowerMap?.size ?? 0) < 64) {
+        localVars.lowerMap ??= new Map()
+        localVars.lowerMap.set(lower, packedCI)
+      } else {
+        addOverflowedVar(localVars, lower)
+      }
+    } else if (overflowedCI) {
+      addOverflowedVar(localVars, lower)
     }
   }
   if (anyOverflowedAll) {
