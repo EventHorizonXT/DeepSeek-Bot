@@ -3201,6 +3201,7 @@ var init_zh = __esm({
       "Hand-off paused": "派活已暂停",
       "Paused after {count} relays": "接力 {count} 次后已暂停",
       "Open in chat": "在聊天中查看",
+      "Dismiss all": "全部关闭",
       "Handled": "已处理",
       "Nothing waits for you": "没有等你处理的事",
       "No new replies": "没有新回复",
@@ -7676,6 +7677,7 @@ var init_ja = __esm({
       "Hand-off paused": "依頼を一時停止しました",
       "Paused after {count} relays": "{count} 回のリレー後に一時停止しました",
       "Open in chat": "チャットで表示",
+      "Dismiss all": "すべて閉じる",
       "Handled": "対応済み",
       "Nothing waits for you": "対応待ちはありません",
       "No new replies": "新しい返信はありません",
@@ -12358,6 +12360,7 @@ var init_ko = __esm({
       "Hand-off paused": "맡긴 작업이 일시 중지됨",
       "Paused after {count} relays": "{count}회 릴레이 후 일시 중지됨",
       "Open in chat": "채팅에서 보기",
+      "Dismiss all": "모두 닫기",
       "Handled": "처리됨",
       "Nothing waits for you": "확인할 항목이 없습니다",
       "No new replies": "새 답장이 없습니다",
@@ -17041,6 +17044,7 @@ var init_es = __esm({
       "Hand-off paused": "Encargo en pausa",
       "Paused after {count} relays": "En pausa tras {count} relevos",
       "Open in chat": "Ver en el chat",
+      "Dismiss all": "Descartar todo",
       "Handled": "Resuelto",
       "Nothing waits for you": "No hay nada pendiente",
       "No new replies": "No hay respuestas nuevas",
@@ -21680,6 +21684,7 @@ var init_fr = __esm({
       "Hand-off paused": "Travail confié en pause",
       "Paused after {count} relays": "En pause après {count} relais",
       "Open in chat": "Voir dans la discussion",
+      "Dismiss all": "Tout fermer",
       "Handled": "Traité",
       "Nothing waits for you": "Rien ne vous attend",
       "No new replies": "Aucune nouvelle réponse",
@@ -26362,6 +26367,7 @@ var init_de = __esm({
       "Hand-off paused": "Übergabe pausiert",
       "Paused after {count} relays": "Nach {count} Weitergaben pausiert",
       "Open in chat": "Im Chat ansehen",
+      "Dismiss all": "Alle schließen",
       "Handled": "Erledigt",
       "Nothing waits for you": "Nichts wartet auf dich",
       "No new replies": "Keine neuen Antworten",
@@ -40020,6 +40026,8 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
       const sessionId = typeof target === "string" ? target : target?.sessionId;
       return after(call2("resume", { botId, ...sessionId === void 0 ? {} : { sessionId }, ...target?.roomId === void 0 ? {} : { roomId: target.roomId } }));
     },
+    // Dismiss one blocked-Bot failure notice (`botId`, optional `at`) or a batch (`[{ botId, at }]`).
+    dismissBlocked: (botIdOrItems, at2) => after(call2("dismiss-blocked", Array.isArray(botIdOrItems) ? { items: botIdOrItems } : { botId: botIdOrItems, ...typeof at2 === "number" && Number.isFinite(at2) ? { at: at2 } : {} })),
     // Escape hatch when continuous context overflow prevents auto-switching, or manual `/new-part`.
     newPart: (botId, sessionId, options) => after(call2("new-part", {
       botId,
@@ -101619,7 +101627,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     return pending;
   };
   const open = () => openItem(item, actions);
-  const compact2 = (label, onClick, { disabled = false, primary = true, dotTone = null } = {}) => (0, import_react120.createElement)(DeepView, {
+  const compact2 = (label, onClick, { disabled = false, primary = true, dotTone = null, secondary = null } = {}) => (0, import_react120.createElement)(DeepView, {
     as: "div",
     className: "bt-ib-compact-card",
     ariaLabel: summary || void 0,
@@ -101628,7 +101636,12 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
       { className: "bt-ib-compact" },
       dotTone ? (0, import_react120.createElement)("span", { className: "bt-card-dot bt-ib-compact-dot", "data-tone": dotTone, "aria-hidden": true }) : null,
       (0, import_react120.createElement)("span", { className: "bt-ib-compact-text" }, summary),
-      (0, import_react120.createElement)("button", { type: "button", className: primary ? "bt-q-submit bt-ib-btn" : "bt-q-btn bt-ib-btn", disabled: disabled || locked, onClick }, t(label))
+      secondary ? (0, import_react120.createElement)(
+        "span",
+        { className: "bt-ib-actions" },
+        (0, import_react120.createElement)("button", { type: "button", className: "bt-q-btn bt-ib-btn", disabled: (secondary.disabled ?? disabled) || locked, onClick: secondary.onClick }, t(secondary.label)),
+        (0, import_react120.createElement)("button", { type: "button", className: primary ? "bt-q-submit bt-ib-btn" : "bt-q-btn bt-ib-btn", disabled: disabled || locked, onClick }, t(label))
+      ) : (0, import_react120.createElement)("button", { type: "button", className: primary ? "bt-q-submit bt-ib-btn" : "bt-q-btn bt-ib-btn", disabled: disabled || locked, onClick }, t(label))
     )
   });
   const openFallback = () => compact2("Open in chat", open, { primary: false });
@@ -101672,10 +101685,29 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
       }
       return (0, import_react120.createElement)(PendingHandoff, { sessionId: item.sessionId ?? currentPart(bot), bot, hold: payload, hooks: hooks.browser, actions: guardedActions, inline: true });
     case "room-paused":
-      return compact2("Continue", () => void run2(() => actions.resumeRoomPause(item.roomId)), { disabled: busy, dotTone: "warn" });
+      return compact2("Continue", () => {
+        if (!readOnly) void run2(() => actions.resumeRoomPause(item.roomId));
+      }, { disabled: busy || readOnly, dotTone: "warn" });
     // The chat's own failure card holds every fix (a key, a sign-in, another model).
+    // Dismiss clears the notice for one the user chooses not to retry.
     case "blocked":
-      return compact2("Retry", () => void run2(() => actions.resume(item.botId, { sessionId: item.sessionId, roomId: item.roomId })), { disabled: busy, dotTone: "danger" });
+      return compact2(
+        "Retry",
+        () => {
+          if (!readOnly) void run2(() => actions.resume(item.botId, { sessionId: item.sessionId, roomId: item.roomId }));
+        },
+        {
+          disabled: busy || readOnly,
+          dotTone: "danger",
+          secondary: typeof actions.dismissBlocked === "function" ? {
+            label: "Dismiss",
+            disabled: busy || readOnly,
+            onClick: () => {
+              if (!readOnly) void run2(() => actions.dismissBlocked(item.botId, item.at));
+            }
+          } : null
+        }
+      );
     case "learning":
       return payload ? (0, import_react120.createElement)(ProposalCard, { proposal: payload, actions, onFailure: () => {
       }, onResolved: () => {
@@ -101905,10 +101937,13 @@ function Empty({ text, soft = false }) {
 function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }) {
   const [tab, setTab] = (0, import_react120.useState)("wait");
   const [who, setWho] = (0, import_react120.useState)("all");
+  const [dismissingAll, setDismissingAll] = (0, import_react120.useState)(false);
+  const dismissingAllRef = (0, import_react120.useRef)(false);
   const paneRef = (0, import_react120.useRef)(null);
   const stageRef = (0, import_react120.useRef)(null);
   const pillsSlotRef = (0, import_react120.useRef)(null);
   const refs = (0, import_react120.useRef)(/* @__PURE__ */ new Map());
+  const readOnly = Boolean(roster?.readOnly);
   const lastFocusedIdRef = (0, import_react120.useRef)(null);
   const hadPayloadRef = (0, import_react120.useRef)(/* @__PURE__ */ new Set());
   const outcomesRef = (0, import_react120.useRef)(/* @__PURE__ */ new Map());
@@ -102108,6 +102143,15 @@ function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, use
     target?.scrollIntoView?.({ block: "nearest" });
   };
   const count = items.length;
+  const dismissAllBlocked = (targets) => {
+    if (readOnly || dismissingAllRef.current || targets.length === 0 || typeof actions.dismissBlocked !== "function") return;
+    dismissingAllRef.current = true;
+    setDismissingAll(true);
+    void Promise.resolve().then(() => actions.dismissBlocked(targets.map((item) => ({ botId: item.botId, at: item.at })))).catch((error) => actions.reportError?.(error, "inbox")).finally(() => {
+      dismissingAllRef.current = false;
+      setDismissingAll(false);
+    });
+  };
   const showPills = tab === "wait" && sources.length > 1;
   (0, import_react120.useLayoutEffect)(() => {
     const node = pillsSlotRef.current;
@@ -102211,6 +102255,8 @@ function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, use
           tab === "wait" ? shown.length === 0 ? (0, import_react120.createElement)(Empty, { text: t("Nothing waits for you"), soft: softEmpty }) : (0, import_react120.createElement)("div", { className: "bt-ib-sections" }, sections.map(({ group, title, rows: rows2 }) => {
             const left = rows2.filter((item) => !gone.has(item.id)).length;
             const sectionExiting = rows2.length > 0 && rows2.every((item) => gone.get(item.id)?.phase === "exiting");
+            const dismissible = group === "fix" ? rows2.filter((item) => !gone.has(item.id) && item.kind === "blocked") : NONE4;
+            const showDismissAll = dismissible.length >= 2 && typeof actions.dismissBlocked === "function";
             return (0, import_react120.createElement)(
               "div",
               { key: group, className: "bt-ib-sec-slot", "data-exiting": sectionExiting || void 0 },
@@ -102224,11 +102270,21 @@ function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWork, use
                     "div",
                     { className: "bt-ib-sec-head-in" },
                     (0, import_react120.createElement)(
-                      "h3",
-                      null,
-                      (0, import_react120.createElement)("span", { className: "bt-ib-dot", "data-group": group, "aria-hidden": true }),
-                      t(title),
-                      left > 0 ? (0, import_react120.createElement)("span", { className: "bt-ib-sec-n" }, String(left)) : null
+                      "div",
+                      { className: "bt-ib-sec-head" },
+                      (0, import_react120.createElement)(
+                        "h3",
+                        null,
+                        (0, import_react120.createElement)("span", { className: "bt-ib-dot", "data-group": group, "aria-hidden": true }),
+                        t(title),
+                        left > 0 ? (0, import_react120.createElement)("span", { className: "bt-ib-sec-n" }, String(left)) : null
+                      ),
+                      showDismissAll ? (0, import_react120.createElement)("button", {
+                        type: "button",
+                        className: "bt-ib-sec-act",
+                        disabled: dismissingAll || readOnly,
+                        onClick: () => dismissAllBlocked(dismissible)
+                      }, t("Dismiss all")) : null
                     )
                   )
                 ),
@@ -102325,7 +102381,7 @@ body[data-ds-dark-theme] .bt-ib-page{--bt-ib-settled-bg:color-mix(in srgb,var(--
 .bt-ib-pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border:0;border-radius:999px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
 .bt-ib-pill:hover{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-ib-pill[aria-pressed=true]{background:var(--bt-active);color:var(--bt-ink)}
-.bt-ib-pill:focus-visible,.bt-ib-link:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.bt-ib-pill:focus-visible,.bt-ib-link:focus-visible,.bt-ib-sec-act:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
 .bt-ib-scroll{flex:1;min-height:0;overflow-y:auto;overflow-anchor:none;padding:22px 28px 44px;display:flex;flex-direction:column;box-sizing:border-box}
 .bt-ib-stage{width:100%;max-width:680px;margin:0 auto;box-sizing:border-box;animation:bt-ib-fade .16s ease-out backwards}
 .bt-ib-sections{display:flex;flex-direction:column;margin-bottom:-28px}
@@ -102335,7 +102391,11 @@ body[data-ds-dark-theme] .bt-ib-page{--bt-ib-settled-bg:color-mix(in srgb,var(--
 .bt-ib-sec-head-slot{display:grid;grid-template-rows:1fr;transition:${spring(SPRING_TRAIL, "grid-template-rows")},opacity .2s ease-out}
 .bt-ib-sec-head-slot[data-exiting]{grid-template-rows:0fr;opacity:0}
 .bt-ib-sec-head-in{min-height:0;overflow:hidden}
-.bt-ib-sec h3{display:flex;align-items:center;gap:7px;margin:0 0 12px;padding:0 4px;font-size:12px;line-height:16px;font-weight:600;color:var(--bt-ink-2)}
+.bt-ib-sec-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px;padding:0 4px}
+.bt-ib-sec-head h3{display:flex;align-items:center;gap:7px;margin:0;padding:0;font-size:12px;line-height:16px;font-weight:600;color:var(--bt-ink-2)}
+.bt-ib-sec-act{flex:none;display:inline-flex;align-items:center;height:24px;padding:0 8px;margin:-4px -4px -4px 0;border:0;border-radius:6px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
+.bt-ib-sec-act:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
+.bt-ib-sec-act:disabled{opacity:.45;cursor:default}
 .bt-ib-dot{width:6px;height:6px;border-radius:50%;corner-shape:round;flex:none;background:var(--bt-ink-3)}
 .bt-ib-dot[data-group=decide]{background:var(--bt-star)}
 .bt-ib-dot[data-group=fix]{background:var(--bt-danger)}
@@ -102387,9 +102447,10 @@ body[data-ds-dark-theme] .bt-ib-page .bt-ib-row:hover:not([data-settled])>.bt-ib
 .bt-ib-page .bt-ib-detail .bt-q-submit,.bt-ib-page .bt-ib-detail .dv-q-submit{animation:none}
 .bt-ib-scrub-card{min-height:inherit;justify-content:center}
 .bt-ib-scrub-card .bt-q-title{color:var(--bt-ink-2)}
-.bt-ib-compact{display:flex;align-items:center;gap:10px;min-width:0}
+.bt-ib-compact{display:flex;align-items:center;flex-wrap:wrap;gap:10px;min-width:0}
 .bt-ib-compact-dot{margin-top:0}
 .bt-ib-compact-text{flex:1;min-width:0;font-size:14px;line-height:20px;font-weight:500;color:var(--bt-ink);overflow-wrap:anywhere}
+.bt-ib-actions{flex:none;display:inline-flex;align-items:center;gap:8px}
 .bt-ib-btn{flex:none}
 .bt-ib-replies{display:flex;flex-direction:column;gap:4px}
 .bt-ib-row.bt-ib-reply-row{width:100%;display:flex;flex-direction:row;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:transparent;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background-color .12s ease}
@@ -102412,7 +102473,7 @@ body[data-ds-dark-theme] .bt-ib-page .bt-ib-row:hover:not([data-settled])>.bt-ib
 @keyframes bt-ib-ok-shift{from{translate:4px 0}}
 @keyframes bt-ib-gleam{0%{translate:-62% 0;opacity:0}8%{opacity:1}86%{opacity:1}100%{translate:62% 0;opacity:0}}
 @keyframes bt-ib-gleam-rim{0%,100%{opacity:0}28%{opacity:1}}
-@media (prefers-reduced-motion:reduce){.bt-ib-page,.bt-ib-stage,.bt-ib-slot[data-entering],.bt-ib-ok,.bt-ib-ok svg,.bt-ib-empty[data-soft]{animation:none}.bt-ib-page .bt-ib-row[data-settled][data-tone=ok]>.bt-ib-detail .bt-q::before,.bt-ib-page .bt-ib-row[data-settled][data-tone=ok]>.bt-ib-detail .bt-q::after{animation:none;display:none}.bt-ib-pills-slot,.bt-ib-pill,.bt-ib-sec-slot,.bt-ib-sec-head-slot,.bt-ib-list,.bt-ib-slot,.bt-ib-row,.bt-ib-who,.bt-ib-page .bt-ib-detail .bt-q,.bt-ib-page .bt-ib-detail .bt-q-inline .bt-q,.bt-ib-page .bt-ib-detail .bt-q>*,.bt-ib-page .bt-ib-row[data-settled][data-tone=ok]>.bt-ib-detail .bt-q>*,.bt-ib-btn,.bt-ib-row.bt-ib-reply-row,.bt-ib-link,.bt-ib-go{transition:none}}
+@media (prefers-reduced-motion:reduce){.bt-ib-page,.bt-ib-stage,.bt-ib-slot[data-entering],.bt-ib-ok,.bt-ib-ok svg,.bt-ib-empty[data-soft]{animation:none}.bt-ib-page .bt-ib-row[data-settled][data-tone=ok]>.bt-ib-detail .bt-q::before,.bt-ib-page .bt-ib-row[data-settled][data-tone=ok]>.bt-ib-detail .bt-q::after{animation:none;display:none}.bt-ib-pills-slot,.bt-ib-pill,.bt-ib-sec-slot,.bt-ib-sec-head-slot,.bt-ib-list,.bt-ib-slot,.bt-ib-row,.bt-ib-who,.bt-ib-page .bt-ib-detail .bt-q,.bt-ib-page .bt-ib-detail .bt-q-inline .bt-q,.bt-ib-page .bt-ib-detail .bt-q>*,.bt-ib-page .bt-ib-row[data-settled][data-tone=ok]>.bt-ib-detail .bt-q>*,.bt-ib-btn,.bt-ib-row.bt-ib-reply-row,.bt-ib-link,.bt-ib-sec-act,.bt-ib-go{transition:none}}
 `;
 
 // src/client/exchange.js
