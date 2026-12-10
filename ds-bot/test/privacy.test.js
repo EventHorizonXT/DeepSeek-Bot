@@ -4507,8 +4507,135 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   assert.ok(!singleIterRelCd.candidates.some(c => c.indeterminateReason === 'cwd'))
   assert.ok(singleIterRelCd.endState.cwds.has('/synthetic/root') && singleIterRelCd.endState.cwds.has('/synthetic/root/sub'))
 
+  // Explicitly empty `for` headers (`for x in; do ...; done`) never execute their body,
+  // leaving incoming cwd and variable bindings intact while still checking redirections on `done`.
+  const emptyForFlow = analyzeShellFlow(
+    'x=before; for x in; do cd sub; x=after; done; cat relative.txt "post_${x}"',
+    '/synthetic/root',
+    { home: '/synthetic/home' },
+    { checkUncertainCwd: true },
+  )
+  assert.equal(emptyForFlow.uncertainCwdBlocked, false)
+  assert.equal(emptyForFlow.endState.cwdUncertain, false)
+  assert.deepEqual([...emptyForFlow.endState.cwds], ['/synthetic/root'])
+  assert.deepEqual(emptyForFlow.endState.localVars.get('x'), ['before'])
+  assert.ok(
+    emptyForFlow.candidates.some(c => c.raw === 'relative.txt' && c.baseDir === '/synthetic/root')
+      && !emptyForFlow.candidates.some(c => c.raw === 'relative.txt' && c.baseDir !== '/synthetic/root'),
+    'explicitly empty for loop must not mutate cwd',
+  )
+  assert.ok(
+    emptyForFlow.candidates.some(c => c.raw === 'post_before')
+      && !emptyForFlow.candidates.some(c => c.raw === 'post_after'),
+    'explicitly empty for loop must preserve incoming variable bindings',
+  )
+
+  // Possibly failed `cd` retains both incoming previous directory and success-path previous directory,
+  // and `&&` fallback restores both current and previous directory states after the chain ends.
+  const failedCdPrevRetain = analyzeShellFlow(
+    'cd sub; cd -; cat relative.txt',
+    undefined,
+    { home: '/synthetic/home' },
+    {
+      initialBases: new Set(['/synthetic/cur']),
+      initialPrevBases: new Set(['/synthetic/prev_in']),
+      initialPrevUncertain: false,
+      checkUncertainCwd: true,
+    },
+  )
+  assert.equal(failedCdPrevRetain.uncertainCwdBlocked, false)
+  assert.ok(
+    failedCdPrevRetain.endState.prevCwds.has('/synthetic/prev_in')
+      && failedCdPrevRetain.endState.prevCwds.has('/synthetic/cur'),
+    'possibly failed cd must retain both incoming prevCwd and success-path prevCwd',
+  )
+  assert.ok(
+    failedCdPrevRetain.candidates.some(c => c.raw === 'relative.txt' && c.baseDir === '/synthetic/prev_in')
+      && failedCdPrevRetain.candidates.some(c => c.raw === 'relative.txt' && c.baseDir === '/synthetic/cur'),
+    'cd - after possibly failed cd must check operands against both incoming and success-path prevCwds',
+  )
+  const failedCdUncertainPrev = analyzeShellFlow(
+    'cd sub; cd -; cat relative.txt',
+    undefined,
+    { home: '/synthetic/home' },
+    {
+      initialBases: new Set(['/synthetic/cur']),
+      initialPrevBases: new Set(['/synthetic/prev_in']),
+      initialPrevUncertain: true,
+      checkUncertainCwd: true,
+    },
+  )
+  assert.equal(failedCdUncertainPrev.uncertainCwdBlocked, true, 'possibly failed cd must not clear incoming prevCwdUncertain')
+  assert.equal(failedCdUncertainPrev.endState.cwdUncertain, true)
+  const andChainPrevFallback = analyzeShellFlow(
+    'cd /tmp && cat in_and.txt; cd -; cat after_and.txt',
+    undefined,
+    { home: '/synthetic/home' },
+    {
+      initialBases: new Set(['/synthetic/cur']),
+      initialPrevBases: new Set(['/synthetic/prev_in']),
+      initialPrevUncertain: false,
+      checkUncertainCwd: true,
+    },
+  )
+  assert.ok(
+    andChainPrevFallback.candidates.some(c => c.raw === 'in_and.txt' && c.baseDir === '/tmp')
+      && !andChainPrevFallback.candidates.some(c => c.raw === 'in_and.txt' && c.baseDir === '/synthetic/cur'),
+    'cd /abs && continuation narrows cwd to success target',
+  )
+  assert.ok(
+    andChainPrevFallback.candidates.some(c => c.raw === 'after_and.txt' && c.baseDir === '/synthetic/prev_in')
+      && andChainPrevFallback.candidates.some(c => c.raw === 'after_and.txt' && c.baseDir === '/synthetic/cur'),
+    'after && chain ends, cd - must retain both incoming prevCwd and success-path prevCwd',
+  )
+
+  // Saturated overlays (`overflowedAll`) must retain concrete tracked exact and case-insensitive
+  // candidates as well as concrete values joined with a saturated sibling state.
+  const satCmdScript = `set Foo=tracked_mixed_marker & ${Array.from({ length: 135 }, (_, idx) => `set v${idx}=1`).join(' & ')} & type %Foo% %FOO%`
+  const satCmdFlow = analyzeShellFlow(satCmdScript, '/synthetic/root', { home: '/synthetic/home' }, { dialect: 'cmd' })
+  assert.equal(satCmdFlow.endState.localVars.overflowedAll, true, '135 distinct bindings must trigger overflowedAll saturation')
+  assert.ok(
+    satCmdFlow.candidates.some(c => c.raw === 'tracked_mixed_marker'),
+    'exact and case-insensitive lookup must retain tracked concrete binding under saturation',
+  )
+  const satCmdOnlyCI = analyzeShellFlow(
+    `set Foo=ci_only_marker & ${Array.from({ length: 135 }, (_, idx) => `set v${idx}=1`).join(' & ')} & type %FOO%`,
+    '/synthetic/root',
+    { home: '/synthetic/home' },
+    { dialect: 'cmd' },
+  )
+  assert.ok(
+    satCmdOnlyCI.candidates.some(c => c.raw === 'ci_only_marker'),
+    'case-insensitive cmd lookup must find tracked mixed-case alias before falling back to saturation',
+  )
+  const knownBranchState = analyzeShellFlow('x=concrete_join_marker', '/synthetic/root', { home: '/synthetic/home' }).endState
+  const satBranchState = analyzeShellFlow(
+    Array.from({ length: 135 }, (_, idx) => `u${idx}=1`).join('; '),
+    '/synthetic/root',
+    { home: '/synthetic/home' },
+  ).endState
+  assert.equal(satBranchState.localVars.overflowedAll, true)
+  const joinedKnownAndSat = mergeShellFlowEndStates([knownBranchState, satBranchState], { home: '/synthetic/home' })
+  const joinedLookup = analyzeShellFlow('cat "$x"', '/synthetic/root', { home: '/synthetic/home' }, {
+    initialLocalVars: joinedKnownAndSat.localVars,
+  })
+  assert.ok(
+    joinedLookup.candidates.some(c => c.raw === 'concrete_join_marker'),
+    'joining a known binding with a saturated state must retain the concrete candidate',
+  )
+  assert.ok(
+    joinedLookup.candidates.some(c => c.indeterminateReason === 'opaque'),
+    'joining a known binding with a saturated state must also retain the opaque alternative',
+  )
+  // Concrete secret match via mixed-case cmd alias under saturation still beats deferred opaque error.
+  const satCmdConcreteSecret = await run('bash', {
+    command: `cmd /c "set Foo=../example/bot/secrets.json & ${Array.from({ length: 135 }, (_, idx) => `set v${idx}=1`).join(' & ')} & type %FOO%"`,
+  })
+  assert.equal(satCmdConcreteSecret.ran, false)
+  assert.match(satCmdConcreteSecret.error, /host state, secret store/i)
+
   // Direct shell (`bash`) and inline shell (`sh -c`) guards propagate deferred cwd uncertainty,
-  // while known-cwd / single-iteration loops stay allowed and concrete protected-path hits still take precedence.
+  // while known-cwd / single-iteration / empty loops stay allowed and concrete protected-path hits still take precedence.
   const CWD_RE = /working directory could not be statically resolved/i
   for (const [label, cmd] of [
     ['direct bash subshell loop cd', '(for i in 1 2 3 4 5; do cd sub; done; cat relative.txt)'],
@@ -4526,12 +4653,18 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     assert.match(res.error, CWD_RE, label)
     assert.doesNotMatch(res.error, /API token|private Bot/i, label)
   }
-  // Known-cwd and provable single-iteration relative-cd loops remain allowed.
+  // Known-cwd, provable single-iteration, and explicitly empty loops remain allowed.
   assert.equal((await run('bash', { command: 'for outer in a b; do (for inner in 1 2 3 4 5; do cd /tmp; done; cat relative.txt); done' })).ran, true)
   assert.equal((await run('bash', { command: "sh -c 'for i in 1 2 3 4 5; do cd /tmp; done; cat relative.txt'" })).ran, true)
   assert.equal((await run('bash', { command: 'for i in only_one; do cd sub; cat relative.txt; done' })).ran, true)
   assert.equal((await run('bash', { command: 'for i in "only one"; do cd sub; cat relative.txt; done' })).ran, true)
   assert.equal((await run('bash', { command: 'for i in only_one; do cat relative.txt; popd; done' })).ran, true)
+  assert.equal((await run('bash', { command: 'for i in; do cd sub; done; cat relative.txt' })).ran, true)
+  assert.equal((await run('bash', { command: 'for outer in 1 2; do for inner in; do cd sub; done; cat relative.txt; done' })).ran, true)
+  // Redirection on `done` of an explicitly empty loop is still enforced.
+  const emptyLoopDoneRedir = await run('bash', { command: 'for i in; do echo ok; done > ../example/bot/secrets.json' })
+  assert.equal(emptyLoopDoneRedir.ran, false)
+  assert.match(emptyLoopDoneRedir.error, /host state, secret store/i)
   // Back-edge absolute `cd` to an open parent must expose iteration-2 secret reads.
   const backEdgeAbsSecret = await run('bash', {
     command: 'for i in 1 2; do cat bot/secrets.json; cd ../example; done',

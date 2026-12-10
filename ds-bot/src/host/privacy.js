@@ -930,18 +930,19 @@ function resolveShellVarValues(name, vars, pwd, localVars, { caseInsensitive = f
   if (localVars) {
     const direct = getLocalVarEntry(localVars, name)
     if (direct !== undefined && direct.length > 0) return direct
-    if (hasOverflowedVar(localVars, name)) {
-      const builtin = lookupShellVar(name, vars, pwd)
-      return builtin !== undefined ? [builtin, SHELL_VAR_INDETERMINATE_OPAQUE] : [SHELL_VAR_INDETERMINATE_OPAQUE]
-    }
     if (caseInsensitive) {
       const lower = name.toLowerCase()
       const mapped = getLocalVarEntryCI(localVars, lower)
-      if (mapped !== undefined && mapped.length > 0) return mapped
-      if (hasOverflowedVar(localVars, name, { caseInsensitive: true })) {
-        const builtin = lookupShellVar(name, vars, pwd)
-        return builtin !== undefined ? [builtin, SHELL_VAR_INDETERMINATE_OPAQUE] : [SHELL_VAR_INDETERMINATE_OPAQUE]
+      if (mapped !== undefined && mapped.length > 0) {
+        if (hasOverflowedVar(localVars, name, { caseInsensitive: true })) {
+          return packShellVarValues([...mapped, SHELL_VAR_INDETERMINATE_OPAQUE])
+        }
+        return mapped
       }
+    }
+    if (hasOverflowedVar(localVars, name, { caseInsensitive })) {
+      const builtin = lookupShellVar(name, vars, pwd)
+      return builtin !== undefined ? [builtin, SHELL_VAR_INDETERMINATE_OPAQUE] : [SHELL_VAR_INDETERMINATE_OPAQUE]
     }
   }
   const builtin = lookupShellVar(name, vars, pwd)
@@ -1022,6 +1023,14 @@ function hasProvablySingleForIteration(forHeader) {
   const tok = forHeader.wordTokens[0]
   if (tok.hasZeroFieldExpansion || tok.hasLiveExpansion || tok.hasUnquotedMeta || tok.value.includes('%')) return false
   return tok.quoted || tok.value !== ''
+}
+
+function hasProvablyEmptyForLoop(forHeader, nextSep, rawTokens, stripped, loopEndIdx, hasUncertainComment) {
+  if (forHeader === null || forHeader.fragmented || forHeader.hasComment || hasUncertainComment) return false
+  if (stripped.openedLoopCount !== 1 || loopEndIdx === -1) return false
+  if (forHeader.wordTokens.length !== 0) return false
+  if (nextSep !== ';' && nextSep !== '\n' && nextSep !== '\r') return false
+  return !rawTokens.some(t => t.redir)
 }
 
 function expandForHeaderWords(header, vars, bases, sourceVars) {
@@ -4298,7 +4307,7 @@ function buildSubshellEndMap(events) {
 // `subshellEndMap` because child frames cannot mutate the enclosing frame's vars or cwd and
 // widen their own loops independently; combined with bounded-depth variable overlays, total
 // event traversal and variable lookup stay O(N).
-function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initialForBinding = null, subshellEndMap = null, cwdContext = null, { widenVars = true, widenCwd = true } = {}) {
+function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initialForBinding = null, subshellEndMap = null, cwdContext = null, { widenVars = true, widenCwd = true, loopEndMap = null } = {}) {
   const simVars = createLocalVarOverlay(localVars)
   const simCwds = new Set(cwdSet)
   const simPrevCwds = new Set(cwdContext?.prevCwdSet ?? cwdSet)
@@ -4341,6 +4350,12 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initia
       const simInPipeline = simPrevSep === '|' || ev.nextSep === '|'
       const bases = simCwds.size > 0 ? [...simCwds] : [undefined]
       const forHeader = parseForHeader(rawTokens, ev.nextSep)
+      const emptyEndIdx = forHeader !== null && loopEndMap !== null ? (loopEndMap.get(j) ?? -1) : -1
+      if (hasProvablyEmptyForLoop(forHeader, ev.nextSep, rawTokens, stripped, emptyEndIdx, Boolean(events.hasUncertainComment)) && emptyEndIdx <= endIdx) {
+        j = emptyEndIdx - 1
+        simPrevSep = ''
+        continue
+      }
       if (forHeader !== null) {
         if (j === startIdx && initialForBinding !== null) {
           // The word list is evaluated once, and the shell rebinds the iterator from that list
@@ -4395,10 +4410,12 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initia
                 }
               }
             }
+            const oldCwds = [...simCwds]
+            const oldCwdUncertain = simCwdUncertain || simCwdTruncated
             if (sawOpaqueTarget) simCwdUncertain = true
-            if (nextCwds.size > 0) {
-              for (const cur of simCwds) addSimPrevCwd(cur)
-              if (simCwdUncertain || simCwdTruncated) simPrevCwdUncertain = true
+            if (nextCwds.size > 0 || sawOpaqueTarget) {
+              for (const cur of oldCwds) addSimPrevCwd(cur)
+              if (oldCwdUncertain) simPrevCwdUncertain = true
               for (const nextDir of nextCwds) addSimCwd(nextDir)
             }
           }
@@ -4664,8 +4681,15 @@ export function mergeShellFlowEndStates(states, vars) {
       if (ambient.length > 0) merged.push(...ambient)
       else merged.push(SHELL_VAR_UNSET)
     }
-    if (overflowed) addOverflowedVar(localVars, name)
-    else if (merged.length > 0) recordLocalVar(localVars, name, merged, { conditional: false })
+    if (overflowed) {
+      if (merged.length > 0) {
+        recordLocalVar(localVars, name, [...merged, SHELL_VAR_INDETERMINATE_OPAQUE], { conditional: false })
+      } else {
+        addOverflowedVar(localVars, name)
+      }
+    } else if (merged.length > 0) {
+      recordLocalVar(localVars, name, merged, { conditional: false })
+    }
   }
   if (anyOverflowedAll) {
     localVars.overflowedAll = true
@@ -4722,6 +4746,12 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
       else cwdUncertain = true
     }
     if (andFallback.cwdUncertain) cwdUncertain = true
+    for (const prevDir of andFallback.prevCwds) {
+      if (prevCwdSet.has(prevDir)) continue
+      if (prevCwdSet.size < 16) prevCwdSet.add(prevDir)
+      else prevCwdUncertain = true
+    }
+    if (andFallback.prevCwdUncertain) prevCwdUncertain = true
     andFallback = null
   }
 
@@ -4753,6 +4783,48 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
   const loopEndMap = buildLoopEndMap(events)
   const subshellEndMap = buildSubshellEndMap(events)
   const forRestores = createForRestoreIndex()
+  const emptyLoopRestores = new Map()
+  let emptyLoopDepth = 0
+  const addEmptyLoopRestore = (stackDepth, loopEndIdx, saved) => {
+    let depthMap = emptyLoopRestores.get(stackDepth)
+    if (depthMap === undefined) {
+      depthMap = new Map()
+      emptyLoopRestores.set(stackDepth, depthMap)
+    }
+    let list = depthMap.get(loopEndIdx)
+    if (list === undefined) {
+      list = []
+      depthMap.set(loopEndIdx, list)
+    }
+    list.push(saved)
+    emptyLoopDepth += 1
+  }
+  const flushEmptyLoopAt = (stackDepth, loopEndIdx) => {
+    const depthMap = emptyLoopRestores.get(stackDepth)
+    if (depthMap === undefined) return
+    const list = depthMap.get(loopEndIdx)
+    if (list === undefined) return
+    depthMap.delete(loopEndIdx)
+    if (depthMap.size === 0) emptyLoopRestores.delete(stackDepth)
+    emptyLoopDepth = Math.max(0, emptyLoopDepth - list.length)
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const saved = list[i]
+      cwdSet = saved.cwds
+      prevCwdSet = saved.prevCwds
+      cwdUncertain = saved.cwdUncertain
+      prevCwdUncertain = saved.prevCwdUncertain
+      localVars = saved.localVars
+      andFallback = saved.andFallback
+    }
+  }
+  const dropEmptyLoopsAtDepth = (stackDepth) => {
+    const depthMap = emptyLoopRestores.get(stackDepth)
+    if (depthMap === undefined) return
+    for (const list of depthMap.values()) {
+      emptyLoopDepth = Math.max(0, emptyLoopDepth - list.length)
+    }
+    emptyLoopRestores.delete(stackDepth)
+  }
   for (let evIdx = 0; evIdx < events.length; evIdx += 1) {
     const event = events[evIdx]
     if (event.kind === 'push') {
@@ -4770,6 +4842,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     }
     if (event.kind === 'pop') {
       forRestores.flushDepth(varStack.length, localVars)
+      dropEmptyLoopsAtDepth(varStack.length)
       if (cwdStack.length > 0) {
         const saved = cwdStack.pop()
         cwdSet = saved.cwds
@@ -4790,8 +4863,10 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
       prevSep = ''
       continue
     }
-    // Restore pre-loop bindings on entering a matching `done` event so redirections on `done`
-    // and all subsequent parent-shell commands conservatively retain prior loop-variable values.
+    // Restore pre-loop bindings (and incoming cwd/vars for explicitly empty `for` loops) on
+    // entering a matching `done` event so redirections on `done` and subsequent commands see
+    // the exact post-loop state.
+    flushEmptyLoopAt(varStack.length, evIdx)
     forRestores.flushAt(varStack.length, evIdx, localVars)
 
     const { tokens: rawTokens, nextSep } = event
@@ -4810,8 +4885,24 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     // Evaluate `for VAR in W1 W2 ...` words once against pre-loop vars.
     const forHeader = parseForHeader(rawTokens, nextSep)
     const isForHeader = forHeader !== null
-    const forExpandedWords = forHeader !== null ? expandForHeaderWords(forHeader, vars, bases, localVars) : null
     const forLoopEndIdx = forHeader !== null && !events.hasUncertainComment ? (loopEndMap.get(evIdx) ?? -1) : -1
+    const isEmptyForLoop = hasProvablyEmptyForLoop(forHeader, nextSep, rawTokens, stripped, forLoopEndIdx, Boolean(events.hasUncertainComment))
+    if (isEmptyForLoop) {
+      // An explicit empty word list (`for x in; do ...; done`) never runs its body;
+      // keep scanning body commands for defense-in-depth, but isolate mutations in a
+      // temporary state and restore the incoming cwd/vars at `done`.
+      addEmptyLoopRestore(varStack.length, forLoopEndIdx, {
+        cwds: new Set(cwdSet),
+        prevCwds: new Set(prevCwdSet),
+        cwdUncertain,
+        prevCwdUncertain,
+        localVars,
+        andFallback,
+      })
+      localVars = createLocalVarOverlay(localVars)
+      andFallback = null
+    }
+    const forExpandedWords = forHeader !== null ? expandForHeaderWords(forHeader, vars, bases, localVars) : null
     const preLoopSnap = forHeader !== null ? snapshotLocalVar(localVars, forHeader.loopVar, vars, bases) : null
 
     // On entering an outermost loop (`for`/`while`/`until`/`select`) in the current frame,
@@ -4819,9 +4910,10 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     // loop-carried cwd changes are reflected before checking earlier body commands.
     // For provable single-iteration `for` headers, skip cwd back-edge widening (retaining
     // normal single-pass `cd` failure semantics) while still letting any nested repeating
-    // loop inside that body widen its own cwd independently.
+    // loop inside that body widen its own cwd independently. Explicitly empty `for` headers
+    // skip widening altogether so their dead bodies cannot pollute cwd or var state.
     let widenedVars = null
-    if (stripped.openedLoop) {
+    if (stripped.openedLoop && emptyLoopDepth === 0) {
       const isSingleIterationFor = stripped.openedLoopCount === 1 && hasProvablySingleForIteration(forHeader)
       const doVarWiden = evIdx > varWideningEndIdx
       const doCwdWiden = evIdx > cwdWideningEndIdx && !isSingleIterationFor
@@ -4838,7 +4930,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
           initialForBinding,
           subshellEndMap,
           doCwdWiden ? { prevCwdSet, cwdUncertain, prevCwdUncertain } : null,
-          { widenVars: doVarWiden, widenCwd: doCwdWiden },
+          { widenVars: doVarWiden, widenCwd: doCwdWiden, loopEndMap },
         )
         if (doCwdWiden) {
           if (widened.cwdWidened) cwdUncertain = true
@@ -4888,7 +4980,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     const recursiveInfo = analyzeRecursiveCommand(tokens, exempt)
     const cdInfo = extractCdTarget(tokens)
 
-    if (cwdUncertain && !isForHeader) {
+    if (cwdUncertain && !isForHeader && emptyLoopDepth === 0) {
       if (!isCommandSafeUnderUncertainCwd(tokens, exempt, recursiveInfo, cdInfo, vars, cmdVars)) {
         if (checkUncertainCwd) uncertainCwdBlocked = true
         addCandidate('/**', bases[0], true, false, false, 'cwd')
@@ -4907,6 +4999,8 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     if (cdInfo !== null) {
       if (cdInfo.isDash) {
         if (!inPipeline) {
+          const oldCwds = [...cwdSet]
+          const oldCwdUncertain = cwdUncertain
           if (prevCwdSet.size === 0 || prevCwdUncertain) {
             cwdUncertain = true
           }
@@ -4915,6 +5009,12 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
             if (cwdSet.size < 16) cwdSet.add(prev)
             else cwdUncertain = true
           }
+          for (const curDir of oldCwds) {
+            if (prevCwdSet.has(curDir)) continue
+            if (prevCwdSet.size < 16) prevCwdSet.add(curDir)
+            else prevCwdUncertain = true
+          }
+          if (oldCwdUncertain) prevCwdUncertain = true
         }
       } else {
         const nextCwds = new Set()
@@ -4944,12 +5044,12 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
             }
           }
         }
+        const oldCwds = [...cwdSet]
+        const oldCwdUncertain = cwdUncertain
         if (sawOpaqueTarget && !inPipeline) {
           cwdUncertain = true
         }
         if (nextCwds.size > 0 && !inPipeline) {
-          prevCwdSet = new Set(cwdSet)
-          prevCwdUncertain = cwdUncertain
           const hasRedir = tokens.some(t => t.redir)
           const canCdReplace = !conditional && cwdStack.length === 0 && !sawOpaqueTarget
             && allAbsolute && !cdInfo.ambiguous && !hasRedir && nextCwds.size === 1
@@ -4957,25 +5057,42 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
             && (prevSep === '' || prevSep === '\n')
             && (nextSep === '' || nextSep === '\n')
           if (isStandaloneTopLevel && [...nextCwds].every(isEnterableDirectory)) {
+            prevCwdSet = new Set(oldCwds)
+            prevCwdUncertain = oldCwdUncertain
             cwdSet = nextCwds
             deleteLocalVarEntry(localVars, 'PWD')
             cwdUncertain = false
           } else if (canCdReplace && nextSep === '&&') {
-            // `cd /abs && cmd`: `cmd` only executes if `cd` succeeded, so narrow cwd
-            // for the immediate `&&` chain while keeping a fallback to restore
-            // `cwdUncertain` and prior cwds once the `&&` chain ends.
-            andFallback ??= { cwds: new Set(cwdSet), cwdUncertain }
+            // `cd /abs && cmd`: `cmd` only executes if `cd` succeeded, so narrow cwd and
+            // prevCwd for the immediate `&&` chain while keeping a fallback to restore
+            // both sets once the `&&` chain ends.
+            andFallback ??= { cwds: new Set(oldCwds), cwdUncertain: oldCwdUncertain, prevCwds: new Set(prevCwdSet), prevCwdUncertain }
+            prevCwdSet = new Set(oldCwds)
+            prevCwdUncertain = oldCwdUncertain
             cwdSet = nextCwds
             deleteLocalVarEntry(localVars, 'PWD')
             cwdUncertain = false
             openedAndChainCd = true
           } else {
+            for (const curDir of oldCwds) {
+              if (prevCwdSet.has(curDir)) continue
+              if (prevCwdSet.size < 16) prevCwdSet.add(curDir)
+              else prevCwdUncertain = true
+            }
+            if (oldCwdUncertain) prevCwdUncertain = true
             for (const nextDir of nextCwds) {
               if (cwdSet.has(nextDir)) continue
               if (cwdSet.size < 16) cwdSet.add(nextDir)
               else cwdUncertain = true
             }
           }
+        } else if (sawOpaqueTarget && !inPipeline) {
+          for (const curDir of oldCwds) {
+            if (prevCwdSet.has(curDir)) continue
+            if (prevCwdSet.size < 16) prevCwdSet.add(curDir)
+            else prevCwdUncertain = true
+          }
+          if (oldCwdUncertain) prevCwdUncertain = true
         }
       }
     }
@@ -5610,6 +5727,7 @@ export function install(rt) {
         const loopEndMap = buildLoopEndMap(events)
         const subshellEndMap = buildSubshellEndMap(events)
         const forRestores = createForRestoreIndex()
+        const emptyLoopVarRestores = new Map()
         for (let evIdx = 0; evIdx < events.length; evIdx += 1) {
           const event = events[evIdx]
           if (event.kind === 'push') {
@@ -5624,6 +5742,7 @@ export function install(rt) {
           }
           if (event.kind === 'pop') {
             forRestores.flushDepth(varStack.length, localVars)
+            emptyLoopVarRestores.delete(varStack.length)
             if (varStack.length > 0) localVars = varStack.pop()
             if (branchStack.length > 0) {
               const saved = branchStack.pop()
@@ -5635,6 +5754,13 @@ export function install(rt) {
             prevSep = ''
             continue
           }
+          const emptyAtDepth = emptyLoopVarRestores.get(varStack.length)
+          if (emptyAtDepth !== undefined && emptyAtDepth.has(evIdx)) {
+            const list = emptyAtDepth.get(evIdx)
+            emptyAtDepth.delete(evIdx)
+            if (emptyAtDepth.size === 0) emptyLoopVarRestores.delete(varStack.length)
+            localVars = list[0]
+          }
           forRestores.flushAt(varStack.length, evIdx, localVars)
           const { tokens: rawTokens, nextSep } = event
           const prevBranchDepth = branchDepth
@@ -5645,14 +5771,29 @@ export function install(rt) {
           loopDepth = stripped.loopDepth
           braceDepth = stripped.braceDepth
           const forHeader = parseForHeader(rawTokens, nextSep)
-          const forExpandedWords = forHeader !== null ? expandForHeaderWords(forHeader, activeVars, baseList, localVars) : null
           const forLoopEndIdx = forHeader !== null && !events.hasUncertainComment ? (loopEndMap.get(evIdx) ?? -1) : -1
+          const isEmptyForLoop = hasProvablyEmptyForLoop(forHeader, nextSep, rawTokens, stripped, forLoopEndIdx, Boolean(events.hasUncertainComment))
+          if (isEmptyForLoop) {
+            let depthMap = emptyLoopVarRestores.get(varStack.length)
+            if (depthMap === undefined) {
+              depthMap = new Map()
+              emptyLoopVarRestores.set(varStack.length, depthMap)
+            }
+            let list = depthMap.get(forLoopEndIdx)
+            if (list === undefined) {
+              list = []
+              depthMap.set(forLoopEndIdx, list)
+            }
+            list.push(localVars)
+            localVars = createLocalVarOverlay(localVars)
+          }
+          const forExpandedWords = forHeader !== null ? expandForHeaderWords(forHeader, activeVars, baseList, localVars) : null
           const preLoopSnap = forHeader !== null ? snapshotLocalVar(localVars, forHeader.loopVar, activeVars, baseList) : null
           let widenedVars = null
-          if (evIdx > wideningLoopEndIdx && stripped.openedLoop) {
+          if (!isEmptyForLoop && evIdx > wideningLoopEndIdx && stripped.openedLoop) {
             const loopEndIdx = forLoopEndIdx !== -1 ? forLoopEndIdx : (loopEndMap.get(evIdx) ?? (events.length - 1))
             const initialForBinding = forHeader !== null ? { loopVar: forHeader.loopVar, expandedWords: forExpandedWords } : null
-            const widened = widenLoopBody(events, evIdx, loopEndIdx, activeVars, localVars, new Set(baseList.filter(Boolean)), initialForBinding, subshellEndMap, null, { widenVars: true, widenCwd: false })
+            const widened = widenLoopBody(events, evIdx, loopEndIdx, activeVars, localVars, new Set(baseList.filter(Boolean)), initialForBinding, subshellEndMap, null, { widenVars: true, widenCwd: false, loopEndMap })
             widenedVars = widened.widenedVars
             wideningLoopEndIdx = loopEndIdx
           }
