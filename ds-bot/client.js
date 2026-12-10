@@ -35802,7 +35802,7 @@ function sectionFoldWrites() {
     }
   };
 }
-function teamActions({ call: call2, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites }) {
+function teamActions({ call: call2, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites, earlierMounted }) {
   const memoryOf = (id) => roster.getSnapshot().roomsById[id] ? { roomId: id } : { botId: id };
   const subjectOf = (snap, id) => snap.byId?.[id]?.id ?? snap.roomsById?.[id]?.id ?? id;
   let pastes = 0;
@@ -36445,6 +36445,14 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     // #3091: the earlier-parts surface reports how a steered jump walk ended ('done' |
     // 'limited' | 'error'), for the jump driver's continuation channel; null clears it.
     finishEarlierJump: (status) => ui.set((state) => state.jumpEarlier === void 0 || state.jumpEarlier === null ? state : status === null ? { ...state, jumpEarlier: null } : { ...state, jumpEarlier: { ...state.jumpEarlier, status } }),
+    // #3091: track live EarlierParts mount count per sessionId so the plugin jump driver
+    // knows whether an earlier-parts surface is mounted to answer `jumpEarlier`.
+    noteEarlierMounted: (sessionId, mounted2) => {
+      if (!earlierMounted || typeof sessionId !== "string" || sessionId === "") return;
+      const next = (earlierMounted.get(sessionId) ?? 0) + (mounted2 ? 1 : -1);
+      if (next > 0) earlierMounted.set(sessionId, next);
+      else earlierMounted.delete(sessionId);
+    },
     dismissToast: (token) => ui.set((state) => state.toast && (token === void 0 || state.toast.token === token) ? { ...state, toast: null } : state),
     noteTurnTime: (sessionId, turn, key, time) => {
       if (sessionId === void 0 || !Number.isFinite(turn) || !Number.isFinite(time)) return;
@@ -98642,12 +98650,6 @@ ${rules.join("\n")}` : rules.join("\n");
   });
   const clearEarlierJump = () => ui.set((state) => state.jumpEarlier === void 0 || state.jumpEarlier === null ? state : { ...state, jumpEarlier: null });
   const earlierMounted = /* @__PURE__ */ new Map();
-  const noteEarlierMounted = (sessionId, mounted2) => {
-    if (typeof sessionId !== "string" || sessionId === "") return;
-    const next = (earlierMounted.get(sessionId) ?? 0) + (mounted2 ? 1 : -1);
-    if (next > 0) earlierMounted.set(sessionId, next);
-    else earlierMounted.delete(sessionId);
-  };
   let cancelMessageJump = null;
   ctx.effect(() => () => {
     cancelMessageJump?.();
@@ -98787,12 +98789,11 @@ ${rules.join("\n")}` : rules.join("\n");
     isMounted: (id) => (earlierMounted.get(id) ?? 0) > 0
   });
   const actions = {
-    ...teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites }),
+    ...teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites, earlierMounted }),
     ...createStoreActions({ store, clearPanelYieldOnToggle: true }),
     ...nav.actions,
     ...updateCtrl.actions,
     ...browserCtrl.actions,
-    noteEarlierMounted,
     openGroupActivity: (roomId, botId, since, switching) => {
       if (!roster.getSnapshot().roomsById[roomId]?.members.includes(botId)) return;
       ui.set((state) => ({ ...state, groupActivity: { roomId, botId, since, switching } }));

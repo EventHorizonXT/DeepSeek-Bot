@@ -705,12 +705,7 @@ test('P1 #1 + #3 linkage: EarlierParts ignores stale previous-session view on sw
 
   const ui = makeUiStore({})
   const mountedCounts = new Map()
-  const noteEarlierMounted = (sid, mounted) => {
-    const next = (mountedCounts.get(sid) ?? 0) + (mounted ? 1 : -1)
-    if (next > 0) mountedCounts.set(sid, next)
-    else mountedCounts.delete(sid)
-  }
-  const { finishEarlierJump } = teamActions({ call: async () => {}, after: p => p, partFor: id => id, roster: { getSnapshot: () => roster }, ui })
+  const { finishEarlierJump, noteEarlierMounted } = teamActions({ call: async () => {}, after: p => p, partFor: id => id, roster: { getSnapshot: () => roster }, ui, earlierMounted: mountedCounts })
   const finishedCalls = []
 
   // Helper to collect rendered [data-bt-message-id] nodes from the virtual tree for jumpToMessageThroughHistory
@@ -835,14 +830,10 @@ test('P1 #1 + #3 linkage: EarlierParts ignores stale previous-session view on sw
   const uiCap = makeUiStore({})
   const mountedCap = new Map()
   const capFinished = []
-  const { finishEarlierJump: finishCap } = teamActions({ call: async () => {}, after: p => p, partFor: id => id, roster: { getSnapshot: () => roster }, ui: uiCap })
+  const { finishEarlierJump: finishCap, noteEarlierMounted: noteCapMounted } = teamActions({ call: async () => {}, after: p => p, partFor: id => id, roster: { getSnapshot: () => roster }, ui: uiCap, earlierMounted: mountedCap })
   let capPageNum = 0
   const capActions = {
-    noteEarlierMounted: (sid, mounted) => {
-      const next = (mountedCap.get(sid) ?? 0) + (mounted ? 1 : -1)
-      if (next > 0) mountedCap.set(sid, next)
-      else mountedCap.delete(sid)
-    },
+    noteEarlierMounted: noteCapMounted,
     finishEarlierJump: (status) => { capFinished.push(status); finishCap(status) },
     earlier: async () => {
       capPageNum += 1

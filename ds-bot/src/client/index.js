@@ -523,12 +523,6 @@ export function apply(ctx) {
   // cancels the older timer, and plugin disposal leaves neither one running.
   const clearEarlierJump = () => ui.set(state => (state.jumpEarlier === undefined || state.jumpEarlier === null ? state : { ...state, jumpEarlier: null }))
   const earlierMounted = new Map()
-  const noteEarlierMounted = (sessionId, mounted) => {
-    if (typeof sessionId !== 'string' || sessionId === '') return
-    const next = (earlierMounted.get(sessionId) ?? 0) + (mounted ? 1 : -1)
-    if (next > 0) earlierMounted.set(sessionId, next)
-    else earlierMounted.delete(sessionId)
-  }
   let cancelMessageJump = null
   ctx.effect(() => () => {
     cancelMessageJump?.()
@@ -688,12 +682,11 @@ export function apply(ctx) {
     isMounted: id => (earlierMounted.get(id) ?? 0) > 0,
   })
   const actions = {
-    ...teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites }),
+    ...teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites, earlierMounted }),
     ...createStoreActions({ store, clearPanelYieldOnToggle: true }),
     ...nav.actions,
     ...updateCtrl.actions,
     ...browserCtrl.actions,
-    noteEarlierMounted,
     openGroupActivity: (roomId, botId, since, switching) => {
       if (!roster.getSnapshot().roomsById[roomId]?.members.includes(botId)) return
       ui.set(state => ({ ...state, groupActivity: { roomId, botId, since, switching } }))
