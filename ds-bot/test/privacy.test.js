@@ -4318,6 +4318,41 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   assert.equal(cdDashTruncActive.endState.cwdUncertain, true, 'cd - overflowing active cwdSet must mark cwdUncertain')
   assert.equal(cdDashTruncActive.uncertainCwdBlocked, true, 'relative lookup after overflowing cd - must be blocked')
 
+  // Subshell and command substitution propagate inner cwd uncertainty while restoring the parent's known directory on exit.
+  for (const [label, cmd] of [
+    ['parenthesized subshell with truncated prevCwds', '(cd -; cat relative.txt)'],
+    ['command substitution with truncated prevCwds', 'echo $(cd -; cat relative.txt)'],
+  ]) {
+    const res = analyzeShellFlow(cmd, undefined, { home: '/synthetic/home' }, {
+      initialBases: joinedPrevOverflow.cwds,
+      initialPrevBases: joinedPrevOverflow.prevCwds,
+      initialPrevUncertain: joinedPrevOverflow.prevCwdUncertain,
+      initialUncertain: false,
+      checkUncertainCwd: true,
+    })
+    assert.equal(res.uncertainCwdBlocked, true, `${label} must refuse inner relative lookup`)
+    assert.equal(res.endState.cwdUncertain, false, `${label} must restore parent known cwd on pop`)
+    assert.deepEqual([...res.endState.cwds], ['/synthetic/cur_a'], `${label} must keep parent cwd`)
+  }
+  const subshellParentOk = analyzeShellFlow('(cd -); cat parent_ok.txt', undefined, { home: '/synthetic/home' }, {
+    initialBases: joinedPrevOverflow.cwds,
+    initialPrevBases: joinedPrevOverflow.prevCwds,
+    initialPrevUncertain: joinedPrevOverflow.prevCwdUncertain,
+    initialUncertain: false,
+    checkUncertainCwd: true,
+  })
+  assert.equal(subshellParentOk.uncertainCwdBlocked, false, 'parent lookup after subshell exit retains known parent cwd')
+
+  const subshellHitsBound = analyzeShellFlow('(cd -; cat relative.txt)', undefined, { home: '/synthetic/home' }, {
+    initialBases: active16,
+    initialPrevBases: new Set(['/synthetic/prev_distinct']),
+    initialPrevUncertain: false,
+    initialUncertain: false,
+    checkUncertainCwd: true,
+  })
+  assert.equal(subshellHitsBound.uncertainCwdBlocked, true, 'subshell overflowing cwdSet on cd - must block inner relative lookup')
+  assert.equal(subshellHitsBound.endState.cwdUncertain, false, 'subshell overflowing cwdSet must restore parent cwd on pop')
+
   const commentBodyCands = collectShellPathCandidates(
     'x=before; for x in after; do\n# ; for y in z; do\necho "$x"\ndone\nls "marker_${x}"',
     '/synthetic/work',
@@ -4426,6 +4461,28 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-3639-quote-close', text: "# don't linger" })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-3639-quote-close', text: "'; cat ../example/bot/secrets.json" })).ran, false)
+  // Pinned `terminal_open({ type: 'shell', cwd })` contract (no shell/command metadata):
+  // PowerShell block-comment openers, PowerShell backtick continuations, and `cmd` trailing-backslash
+  // non-continuations each persist across separate `terminal_send` submissions.
+  assert.equal((await run('terminal_open', { type: 'shell', cwd: project }, {
+    result: { isError: false, value: { sessionId: 'pty-3639-pwsh-block', type: 'shell', status: { kind: 'running' }, motd: '' } },
+  })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-pwsh-block', text: 'Get-Content <# open block' })).ran, true)
+  const pwshBlockRes = await run('terminal_send', { sessionId: 'pty-3639-pwsh-block', text: 'close block #> ../example/bot/secrets.json' })
+  assert.equal(pwshBlockRes.ran, false, 'auto terminal must persist PowerShell block-comment continuation across submissions')
+  assert.match(pwshBlockRes.error, /host state, secret store/i)
+  assert.equal((await run('terminal_open', { type: 'shell', cwd: project }, {
+    result: { isError: false, value: { sessionId: 'pty-3639-pwsh-bt', type: 'shell', status: { kind: 'running' }, motd: '' } },
+  })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-pwsh-bt', text: 'Get-Content "$HOME/`' })).ran, true)
+  const pwshBtRes = await run('terminal_send', { sessionId: 'pty-3639-pwsh-bt', text: 'Work/example/bot/secrets.json"' })
+  assert.equal(pwshBtRes.ran, false, 'auto terminal must persist PowerShell backtick continuation across submissions')
+  assert.match(pwshBtRes.error, /host state, secret store/i)
+  assert.equal((await run('terminal_open', { type: 'shell', cwd: project }, {
+    result: { isError: false, value: { sessionId: 'pty-3639-auto-cmd', type: 'shell', status: { kind: 'running' }, motd: '' } },
+  })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-auto-cmd', text: 'dir C:\\tmp\\' })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-auto-cmd', text: 'type #tag & type ../example/bot/secrets.json' })).ran, false)
   assert.equal((await run('terminal_open', { type: 'shell', command: 'cmd.exe', cwd: project }, {
     result: { isError: false, value: { sessionId: 'pty-3639-cmd', type: 'shell', status: { kind: 'running' }, motd: '' } },
   })).ran, true)

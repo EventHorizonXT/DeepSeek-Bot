@@ -2846,7 +2846,7 @@ function shellDialectForTool(toolName) {
 }
 
 function inferTerminalDialect(args, opened) {
-  const candidates = [args?.shell, args?.command, args?.cmd, opened?.shell, opened?.command]
+  const candidates = [args?.type, args?.shell, args?.command, args?.cmd, opened?.type, opened?.shell, opened?.command]
   for (const raw of candidates) {
     if (typeof raw !== 'string' || raw.trim() === '') continue
     const first = raw.trim().split(/\s+/)[0].replace(/^["']|["']$/g, '')
@@ -4724,7 +4724,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     const cmdIdx = skipCommandWrappers(tokens)
     const cmdName = cmdIdx !== -1 ? normalizeCommandName(tokens[cmdIdx].value) : ''
     const isNonFileCmd = cmdName !== '' && NON_FILE_SHELL_COMMANDS.has(cmdName)
-    if (cmdIdx !== -1 && cwdStack.length === 0 && !inPipeline) {
+    if (cmdIdx !== -1 && !inPipeline) {
       if (OPAQUE_CWD_COMMANDS.has(cmdName)) cwdUncertain = true
     }
 
@@ -4733,12 +4733,12 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
       if (cdInfo.isDash) {
         if (!inPipeline) {
           if (prevCwdSet.size === 0 || prevCwdUncertain) {
-            if (cwdStack.length === 0) cwdUncertain = true
+            cwdUncertain = true
           }
           for (const prev of prevCwdSet) {
             if (cwdSet.has(prev)) continue
             if (cwdSet.size < 16) cwdSet.add(prev)
-            else if (cwdStack.length === 0) cwdUncertain = true
+            else cwdUncertain = true
           }
         }
       } else {
@@ -4769,7 +4769,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
             }
           }
         }
-        if (sawOpaqueTarget && cwdStack.length === 0 && !inPipeline) {
+        if (sawOpaqueTarget && !inPipeline) {
           cwdUncertain = true
         }
         if (nextCwds.size > 0 && !inPipeline) {
@@ -4798,7 +4798,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
             for (const nextDir of nextCwds) {
               if (cwdSet.has(nextDir)) continue
               if (cwdSet.size < 16) cwdSet.add(nextDir)
-              else if (cwdStack.length === 0) cwdUncertain = true
+              else cwdUncertain = true
             }
           }
         }
@@ -5128,6 +5128,7 @@ export function install(rt) {
       return {
         sessionId: val.sessionId,
         pid: typeof val.pid === 'number' ? val.pid : undefined,
+        type: typeof val.type === 'string' ? val.type : undefined,
         shell: typeof val.shell === 'string' ? val.shell : undefined,
         command: typeof val.command === 'string' ? val.command : undefined,
       }
@@ -5136,6 +5137,7 @@ export function install(rt) {
       return {
         sessionId: result.sessionId,
         pid: typeof result.pid === 'number' ? result.pid : undefined,
+        type: typeof result.type === 'string' ? result.type : undefined,
         shell: typeof result.shell === 'string' ? result.shell : undefined,
         command: typeof result.command === 'string' ? result.command : undefined,
       }
@@ -5198,7 +5200,7 @@ export function install(rt) {
       : (liveCwd === undefined)
 
     const dialect = existing?.dialect ?? 'auto'
-    const framingDialects = dialect === 'auto' ? ['posix', 'auto-literal-hash'] : [dialect]
+    const framingDialects = dialect === 'auto' ? ['posix', 'auto-literal-hash', 'pwsh', 'cmd'] : [dialect]
     const incomingText = shellExecutableText('terminal_send', args)
     const submit = args.submit !== false
 
@@ -5279,17 +5281,6 @@ export function install(rt) {
         localVars: bLocalVars,
         cwdUncertain: bCwdUncertain,
       })
-      if (dialect === 'auto' && d === 'posix' && effectiveCheckText.includes('<#')) {
-        checkRuns.push({
-          text: effectiveCheckText,
-          dialect: 'pwsh',
-          cwds: [...bCwds],
-          prevCwds: [...bPrevCwds],
-          prevCwdUncertain: bPrevUncertain,
-          localVars: bLocalVars,
-          cwdUncertain: bCwdUncertain,
-        })
-      }
     }
 
     const joinedNext = mergeShellFlowEndStates(Object.values(nextBranches), vars)
