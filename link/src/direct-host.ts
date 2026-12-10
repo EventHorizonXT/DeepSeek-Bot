@@ -34,6 +34,7 @@ import { decodeHandshakeHello, encodeHandshakeHello, type HandshakeHello } from 
 import type { DeviceIdentity } from './secure-transport.ts'
 import { waitForRelayCapacity } from './transport.ts'
 import { closeSocketWithHardDeadline } from './socket-close.ts'
+import { createUpgradeRejector, type UpgradeRejector } from './upgrade-reject.ts'
 
 export interface DirectHostLinkOptions {
   /** Interface IP to bind to (e.g. '127.0.0.1' for SSH/Tailscale Serve, or Tailscale IP '100.x.y.z'). */
@@ -55,6 +56,8 @@ export interface DirectHostLinkOptions {
   maxSocketsPerAddress?: number
   handshakeTimeoutMs?: number
   connectTimeoutMs?: number
+  /** Grace period before a rejected upgrade socket is destroyed when the peer never finishes the close handshake (default 1000 ms). */
+  upgradeRejectTimeoutMs?: number
   onStatus?: (status: HostLinkStatus) => void
   onReadyCount?: (count: number) => void
 }
@@ -131,6 +134,7 @@ class DirectError extends Error {
  */
 export class DirectHostLink {
   private readonly options: DirectHostLinkOptions
+  private readonly upgradeRejector: UpgradeRejector
   private server?: Server
   private wss?: WebSocketServer
   private heartbeat?: ReturnType<typeof setInterval>
@@ -156,6 +160,7 @@ export class DirectHostLink {
       throw new Error('The computer\'s device id does not match its identity key.')
     }
     this.options = { ...options, host: options.host.trim() }
+    this.upgradeRejector = createUpgradeRejector(options.upgradeRejectTimeoutMs)
   }
 
   get status(): HostLinkStatus { return this.currentStatus }
@@ -220,6 +225,8 @@ export class DirectHostLink {
       this.closePeer(peer)
     }
     this.peers.clear()
+    this.upgradeRejector.destroyAll()
+    this.destroyPhysicalSockets()
     const wss = this.wss
     this.wss = undefined
     wss?.close()
@@ -236,12 +243,20 @@ export class DirectHostLink {
       })
     }
     if (pending !== undefined) await pending.catch(() => {})
+    this.upgradeRejector.destroyAll()
+    this.destroyPhysicalSockets()
     this.boundHost = undefined
     this.boundPort = undefined
     this.setStatus('stopped')
   }
 
   private cleanupServerOnFailure(): void {
+    for (const peer of [...this.peers]) {
+      this.closePeer(peer)
+    }
+    this.peers.clear()
+    this.upgradeRejector.destroyAll()
+    this.destroyPhysicalSockets()
     const wss = this.wss
     this.wss = undefined
     try { wss?.close() } catch {}
@@ -253,6 +268,16 @@ export class DirectHostLink {
     }
     this.boundHost = undefined
     this.boundPort = undefined
+  }
+
+  private destroyPhysicalSockets(): void {
+    for (const record of [...this.physicalSockets]) {
+      this.releasePhysicalSocket(record)
+      if (!record.socket.destroyed) {
+        if (record.socket.listenerCount('error') === 0) record.socket.on('error', () => {})
+        try { record.socket.destroy() } catch {}
+      }
+    }
   }
 
   connectedDevices(): string[] {
@@ -423,29 +448,36 @@ export class DirectHostLink {
       res.writeHead(404).end()
     })
     server.on('upgrade', (req, socket, head) => {
+      if (socket.destroyed || socket.closed) return
+      if (!this.running || this.server !== server) {
+        socket.on('error', () => {})
+        try { socket.destroy() } catch {}
+        return
+      }
       let pathname = ''
       try {
         pathname = new URL(req.url ?? '/', 'http://local').pathname
       } catch {
-        socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
+        this.upgradeRejector.reject(socket, 'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
         return
       }
       if (pathname !== LINK_PATH) {
-        socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
+        this.upgradeRejector.reject(socket, 'HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
         return
       }
       // DirectHostLink serves no /web/ page, so any browser-supplied Origin is refused
       // to prevent DNS-rebinding or cross-origin pages from probing the local listener.
       if (req.headers.origin !== undefined) {
-        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+        this.upgradeRejector.reject(socket, 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
         return
       }
       const address = req.socket.remoteAddress ?? 'unknown'
       if (!this.admitPhysicalSocket(address)) {
         const status = this.physicalSockets.size >= this.maxPhysicalSockets() ? '503 Service Unavailable' : '429 Too Many Requests'
-        socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`)
+        this.upgradeRejector.reject(socket, `HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`)
         return
       }
+      if (socket.destroyed || socket.closed) return
       const record: PhysicalSocket = { socket, address, openedAt: Date.now(), admissionOverdraft: false }
       this.physicalSockets.add(record)
       this.socketsByAddr.set(address, (this.socketsByAddr.get(address) ?? 0) + 1)
