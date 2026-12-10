@@ -413,11 +413,12 @@ export function AccountRow({ account, readOnly = false, quotaAction = null, addA
   const wasOpen = useRef(false)
   const onLoginOpenRef = useRef(onLoginOpenChange)
   onLoginOpenRef.current = onLoginOpenChange
+  const effectiveOpen = open && !readOnly
   useEffect(() => {
-    if (wasOpen.current && !open) signButton.current?.focus()
-    if (wasOpen.current !== open) onLoginOpenRef.current?.(open)
-    wasOpen.current = open
-  }, [open])
+    if (wasOpen.current && !effectiveOpen && !readOnly) signButton.current?.focus()
+    if (wasOpen.current !== effectiveOpen) onLoginOpenRef.current?.(effectiveOpen)
+    wasOpen.current = effectiveOpen
+  }, [effectiveOpen, readOnly])
   useEffect(() => () => { if (wasOpen.current) onLoginOpenRef.current?.(false) }, [])
   const { copy, message } = useCopySignIn(account.signIn)
   const version = shortVersion(account.version)

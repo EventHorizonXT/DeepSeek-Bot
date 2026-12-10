@@ -177,7 +177,247 @@ test('LocalAgentsPage prefetches quotas on mount and shows one right-aligned flo
   assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop') && node.props['data-pinned'] === 'true').length, 1, 'pinned card stays open despite mouse leave or passing over sibling rows')
   findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))[0].props.onClick({ target: { closest: () => null } })
   tree = draw()
-  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 0, 'clicking the pinned row again closes it')
+  // Keyboard Enter/Space pins and unpins the row when focused directly.
+  const kbRow = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))[0]
+  assert.equal(kbRow.props.tabIndex, 0, 'quota row is keyboard focusable')
+  let prevented = false
+  kbRow.props.onKeyDown({ key: 'Enter', target: null, preventDefault: () => { prevented = true } })
+  tree = draw()
+  assert.equal(prevented, true)
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop') && node.props['data-pinned'] === 'true').length, 1, 'Enter pins the detail popover')
+  findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))[0]
+    .props.onKeyDown({ key: ' ', target: null, preventDefault: () => {} })
+  tree = draw()
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 0, 'Space closes the pinned popover')
+  harness.unmount()
+})
+
+test('forced Refresh supersedes in-flight prefetch, readOnly disables Refresh, and profile/logout mutations invalidate client quota cache', async () => {
+  const code = await loadClientBundle("export { LocalAgentsPage } from './src/client/local-agents-page.js'")
+  const harness = makeStatefulReact()
+  const module = { exports: {} }
+  const requests = []
+  const resolvers = new Map()
+  let profileDir = '/tmp/codex-old'
+  const ok = value => ({ ok: true, json: async () => ({ ok: true, value }) })
+  runInNewContext(code, {
+    module, exports: module.exports, btoa, setTimeout, clearTimeout,
+    require: name => (name === 'react' ? harness.React : name === 'react-dom' ? { createPortal: node => node } : {}),
+    fetch: async (_url, init) => {
+      const request = JSON.parse(init.body)
+      requests.push(request)
+      if (request.endpoint === 'local-agents' || request.endpoint === 'local-agent-refresh') {
+        return ok({
+          detected: [
+            { route: 'local-codex-cli', name: 'Codex CLI', path: '/usr/local/bin/codex', signedIn: false, supportsQuota: true },
+          ],
+          profiles: [
+            { route: 'local-codex-cli@work', baseRoute: 'local-codex-cli', id: 'work', name: 'Work', displayName: 'Codex CLI (Work)', configDir: profileDir, available: true, signedIn: true, supportsQuota: true },
+          ],
+          custom: [],
+        })
+      }
+      if (request.endpoint === 'local-agent-accounts') {
+        return { ok: false, status: 404, json: async () => ({ ok: false, error: { code: 'bot/not-found', message: 'Not found' } }) }
+      }
+      if (request.endpoint === 'local-agent-profile-update') {
+        profileDir = request.payload.configDir ?? profileDir
+        return ok({ ok: true })
+      }
+      return new Promise(resolve => {
+        const list = resolvers.get(request.payload.route) ?? []
+        list.push({ payload: request.payload, resolve: result => resolve(ok(result)) })
+        resolvers.set(request.payload.route, list)
+      })
+    },
+  })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const run = promise => Promise.resolve(promise).then(() => true, () => false)
+  let readOnly = false
+  const draw = () => harness.render(harness.React.createElement(module.exports.LocalAgentsPage, { run, readOnly }))
+
+  draw()
+  await settle()
+  draw()
+  await settle()
+  let tree = draw()
+
+  // Initial background prefetch is in-flight (not yet resolved).
+  const initialFlight = resolvers.get('local-codex-cli@work')?.shift()
+  assert.ok(initialFlight)
+  assert.equal(initialFlight.payload.refresh, undefined)
+
+  // Clicking Refresh while prefetch is in-flight MUST send a new forced request,
+  // and the stale prefetch resolving later must NOT overwrite the forced result.
+  const refreshBtn = findAll(tree, node => node.type === 'button' && text(node) === 'Refresh')[0]
+  assert.ok(refreshBtn)
+  assert.equal(refreshBtn.props.disabled, false)
+  await refreshBtn.props.onClick()
+  await settle()
+  const forcedFlight = resolvers.get('local-codex-cli@work')?.shift()
+  assert.ok(forcedFlight, 'Refresh starts a fresh forced quota request despite in-flight prefetch')
+  assert.equal(forcedFlight.payload.refresh, true)
+
+  const now = Date.now()
+  forcedFlight.resolve({
+    status: 'ok',
+    fetchedAt: now + 1000,
+    groups: [{ label: null, description: null, windows: [{ window: '5h', remainingFraction: 0.42, resetAt: null, disabled: false }] }],
+  })
+  await settle()
+  initialFlight.resolve({
+    status: 'ok',
+    fetchedAt: now,
+    groups: [{ label: null, description: null, windows: [{ window: '5h', remainingFraction: 0.99, resetAt: null, disabled: false }] }],
+  })
+  await settle()
+  tree = draw()
+
+  const row = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))[0]
+  row.props.onClick({ target: { closest: () => null } })
+  tree = draw()
+  assert.ok(findAll(tree, node => text(node) === '42%').length > 0, 'forced refresh result wins')
+  assert.equal(findAll(tree, node => text(node) === '99%').length, 0, 'superseded prefetch cannot backfill cache')
+
+  // Updating profile configDir invalidates client quota cache and forces a fresh probe for the new folder.
+  const editBtn = findAll(tree, node => node.type === 'button' && text(node) === 'Edit')[0]
+  assert.ok(editBtn)
+  editBtn.props.onClick()
+  tree = draw()
+  const form = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-set-form'))[0]
+  assert.ok(form)
+  const inputs = findAll(form, node => node.type === 'input')
+  inputs[2].props.onChange({ target: { value: '/tmp/codex-new' } })
+  tree = draw()
+  const saveBtn = findAll(tree, node => node.type === 'button' && text(node) === 'Save')[0]
+  assert.ok(saveBtn)
+  saveBtn.props.onClick()
+  await settle()
+  await settle()
+  const afterEditFlight = resolvers.get('local-codex-cli@work')?.shift()
+  assert.ok(afterEditFlight, 'profile configDir update triggers a fresh quota probe')
+  assert.equal(afterEditFlight.payload.refresh, true)
+  afterEditFlight.resolve({
+    status: 'ok',
+    fetchedAt: now + 2000,
+    groups: [{ label: null, description: null, windows: [{ window: '5h', remainingFraction: 0.15, resetAt: null, disabled: false }] }],
+  })
+  await settle()
+  tree = draw()
+  findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))[0]
+    .props.onClick({ target: { closest: () => null } })
+  tree = draw()
+  assert.ok(findAll(tree, node => text(node) === '15%').length > 0, 'updated profile shows fresh quota')
+  assert.equal(findAll(tree, node => text(node) === '42%').length, 0, 'old profile quota never leaks into updated profile')
+
+  // In readOnly windows, Refresh is disabled and invoking it emits no refresh or forced quota requests.
+  readOnly = true
+  tree = draw()
+  const roRefresh = findAll(tree, node => node.type === 'button' && text(node) === 'Refresh')[0]
+  assert.equal(roRefresh.props.disabled, true)
+  const beforeRo = requests.length
+  await roRefresh.props.onClick()
+  assert.equal(requests.length, beforeRo)
+  harness.unmount()
+})
+
+test('QuotaHoverRow pinned Escape yields to higher-priority SelectMenu and avoids ghost-pinning unsupported rows', async () => {
+  const code = await loadClientBundle("export { QuotaHoverRow } from './src/client/quota-strip.js'; export { ESCAPE_PRIORITY, useEscape } from './src/client/overlay-hooks.js'")
+  const harness = makeStatefulReact()
+  const module = { exports: {} }
+  const docListeners = new Map()
+  const winListeners = new Map()
+  const add = map => (type, fn, capture = false) => {
+    const key = `${type}:${Boolean(capture)}`
+    const list = map.get(key) ?? []
+    list.push(fn)
+    map.set(key, list)
+  }
+  const remove = map => (type, fn, capture = false) => {
+    const key = `${type}:${Boolean(capture)}`
+    map.set(key, (map.get(key) ?? []).filter(item => item !== fn))
+  }
+  const fakeDoc = { addEventListener: add(docListeners), removeEventListener: remove(docListeners), body: null }
+  const fakeWin = { innerWidth: 1280, innerHeight: 800, addEventListener: add(winListeners), removeEventListener: remove(winListeners) }
+  const dispatchEscape = (extra = {}) => {
+    let defaultPrevented = false
+    let stopped = false
+    const event = {
+      key: 'Escape',
+      isComposing: false,
+      keyCode: 27,
+      ...extra,
+      get defaultPrevented() { return defaultPrevented },
+      preventDefault() { defaultPrevented = true },
+      stopPropagation() { stopped = true },
+    }
+    // Browser order: window capture -> document capture -> document bubble -> window bubble
+    for (const [map, cap] of [[winListeners, true], [docListeners, true], [docListeners, false], [winListeners, false]]) {
+      if (stopped) break
+      for (const fn of [...(map.get(`keydown:${cap}`) ?? [])]) {
+        fn(event)
+        if (stopped) break
+      }
+    }
+    return { defaultPrevented, stopped }
+  }
+  runInNewContext(code, {
+    module, exports: module.exports, setTimeout, clearTimeout,
+    document: fakeDoc, window: fakeWin,
+    require: name => (name === 'react' ? harness.React : name === 'react-dom' ? { createPortal: node => node } : {}),
+  })
+  const { QuotaHoverRow, useEscape, ESCAPE_PRIORITY } = module.exports
+  let menuOpen = true
+  let dialogClosed = 0
+  let menuClosed = 0
+  function Harness({ quota }) {
+    useEscape(() => { dialogClosed += 1 }, true, { priority: ESCAPE_PRIORITY.DIALOG })
+    useEscape(() => { menuClosed += 1; menuOpen = false }, menuOpen, { priority: ESCAPE_PRIORITY.SELECT_MENU })
+    return harness.React.createElement(QuotaHoverRow, {
+      route: 'local-codex-cli',
+      supportsQuota: true,
+      quota,
+      loading: false,
+      paths: quota?.status === 'unsupported' ? [] : ['/usr/local/bin/codex'],
+    }, harness.React.createElement('div', { className: 'bt-la-row' }, 'Codex CLI'))
+  }
+
+  const okQuota = { status: 'ok', fetchedAt: Date.now(), groups: [{ label: null, description: null, windows: [{ window: '5h', remainingFraction: 0.5, resetAt: null, disabled: false }] }] }
+  let tree = harness.render(harness.React.createElement(Harness, { quota: okQuota }))
+  // Pin the popover.
+  tree.props.onClick({ target: { closest: () => null } })
+  tree = harness.render(harness.React.createElement(Harness, { quota: okQuota }))
+  assert.equal(findAll(tree, node => node.props['data-pinned'] === 'true').length, 2, 'row and popover marked pinned')
+
+  // IME composing Escape must be ignored.
+  dispatchEscape({ isComposing: true })
+  assert.equal(menuClosed, 0)
+  assert.equal(dialogClosed, 0)
+
+  // First Escape closes the higher-priority SelectMenu, NOT the pinned popover or SettingsDialog.
+  dispatchEscape()
+  tree = harness.render(harness.React.createElement(Harness, { quota: okQuota }))
+  assert.equal(menuClosed, 1, 'SelectMenu receives Escape first')
+  assert.equal(dialogClosed, 0)
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 1, 'pinned popover stays open while SelectMenu consumed Escape')
+
+  // Second Escape closes the pinned popover, NOT SettingsDialog.
+  dispatchEscape()
+  tree = harness.render(harness.React.createElement(Harness, { quota: okQuota }))
+  assert.equal(dialogClosed, 0, 'SettingsDialog stays open when Escape closes pinned popover')
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 0)
+
+  // Third Escape reaches SettingsDialog.
+  dispatchEscape()
+  assert.equal(dialogClosed, 1)
+
+  // Unsupported quota with no paths must NEVER enter a ghost-pinned state.
+  const unsupportedQuota = { status: 'unsupported', unsupportedReason: 'api-key', fetchedAt: Date.now(), groups: [] }
+  tree = harness.render(harness.React.createElement(Harness, { quota: unsupportedQuota }))
+  tree.props.onClick({ target: { closest: () => null } })
+  tree = harness.render(harness.React.createElement(Harness, { quota: unsupportedQuota }))
+  assert.equal(tree.props['data-pinned'], undefined, 'unsupported row with no paths cannot be ghost-pinned')
+  harness.unmount()
 })
 
 test('UsageQuotasCard auto-loads quotas, supports multi-account labels, and stays hidden when empty', async () => {

@@ -23,7 +23,7 @@ import { runningEnterMode } from './enter-key.js'
 import { PREFERENCE_ITEMS, SettingsPreferences } from './settings-preferences.js'
 import { isShortcutRecording } from './shortcuts-model.js'
 import { isImeComposing } from './enter-key.js'
-import { call } from './api.js'
+import { closeActiveQuotaPopover, warmClientQuotas } from './quota-strip.js'
 import {
   AboutPage,
   ApiPage,
@@ -556,20 +556,17 @@ const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.
 // Level-2 typography so no duplicate outer heading ever stacks above it).
 const OWN_HEAD_PARTS = new Set(['groups', 'schedules', 'capabilities', 'feedback'])
 
-const QUOTA_WARM_DEBOUNCE_MS = 45_000
-let lastQuotaWarmAt = 0
-
 // While `leaving`, the dialog plays its exit and takes no input.
 export function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false, dsh }) {
-  // Warm host-side local-agent quota cache as soon as Settings opens so Models → Local
-  // agents and Usage show readings with zero wait.
+  // Warm host and client local-agent quota caches as soon as Settings opens so Models →
+  // Local agents and Usage show readings with zero wait.
   useEffect(() => {
-    if (leaving || typeof fetch !== 'function') return
-    const now = Date.now()
-    if (now - lastQuotaWarmAt < QUOTA_WARM_DEBOUNCE_MS) return
-    lastQuotaWarmAt = now
-    void call('local-agent-quotas').catch(() => {})
-  }, [leaving])
+    if (leaving) {
+      closeActiveQuotaPopover()
+      return
+    }
+    if (actions.providers !== undefined) warmClientQuotas()
+  }, [leaving, actions.providers])
   const [error, setError] = useState('')
   const [palette, setPalette] = useState(false)
   const [paletteFailures, setPaletteFailures] = useState(0)
@@ -597,6 +594,7 @@ export function SettingsDialog({ page, id, roster, actions, useUpdate, leaving =
   const paletteRef = useRef(palette)
   paletteRef.current = palette
   const startTour = useCallback((mode) => {
+    closeActiveQuotaPopover()
     setPalette(false)
     tourNonceRef.current += 1
     setTour({ mode, nonce: tourNonceRef.current })
@@ -606,6 +604,7 @@ export function SettingsDialog({ page, id, roster, actions, useUpdate, leaving =
     setTour(null)
   }, [])
   const openPalette = useCallback(() => {
+    closeActiveQuotaPopover()
     if (tourRef.current) dismissTour()
     setPalette(true)
   }, [dismissTour])

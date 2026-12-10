@@ -125,12 +125,29 @@ function CustomAgentRow({ agent, readOnly, armed, onEdit, onRemove, onBlurRemove
   return h(QuotaHoverRow, { supportsQuota: false, paths: uniquePaths([command]) }, row)
 }
 
+function quotaEligibleRoutesOf(viewData) {
+  if (!viewData || viewData.available === false) return []
+  const routes = []
+  const detectedByRoute = new Map()
+  for (const agent of (viewData.detected ?? [])) {
+    if (!agent?.route) continue
+    detectedByRoute.set(agent.route, agent)
+    if (agent.supportsQuota === true && agent.signedIn !== false) routes.push(agent.route)
+  }
+  for (const profile of (viewData.profiles ?? [])) {
+    if (!profile?.route || profile.supportsQuota !== true || profile.signedIn === false) continue
+    if (profile.baseRoute && !detectedByRoute.has(profile.baseRoute)) continue
+    routes.push(profile.route)
+  }
+  return routes
+}
+
 export function LocalAgentsPage({ run, readOnly = false }) {
   const [view, setView] = useState(null)
   const [editing, setEditing] = useState(null) // 'new' | 'profile:new' | custom.id | 'profile:' + route
   const [armedRemove, setArmedRemove] = useState(null) // custom.id | 'profile:' + route | 'logout:' + route
   const [failed, setFailed] = useState(false)
-  const [loginOpenRoute, setLoginOpenRoute] = useState(null)
+  const [loginOpenRoutes, setLoginOpenRoutes] = useState(() => new Set())
   const [accounts, setAccounts] = useState(null)
   const [accountsError, setAccountsError] = useState(false)
   const accountsSeq = useRef(0)
@@ -152,12 +169,14 @@ export function LocalAgentsPage({ run, readOnly = false }) {
   }
   const load = (endpoint) => {
     setFailed(false)
+    let loaded = null
     return run(call(endpoint).then((next) => {
+      loaded = next
       setView(next)
       setFailed(false)
       void loadAccounts()
       return next
-    }, (err) => { setFailed(true); throw err }))
+    }, (err) => { setFailed(true); throw err })).then(ok => (ok ? loaded : null))
   }
   useEffect(() => { void load('local-agents') }, [])
 
@@ -187,12 +206,25 @@ export function LocalAgentsPage({ run, readOnly = false }) {
     return { quotaRoutes: routes, initialQuotas: initial }
   }, [groups])
 
-  const { quotas, loadingByRoute, refreshOne, refreshAll } = useAutoQuotas(quotaRoutes, initialQuotas)
+  const { quotas, loadingByRoute, refreshOne, refreshRoutes } = useAutoQuotas(quotaRoutes, initialQuotas)
 
   const refresh = () => {
-    invalidateClientQuotas(quotaRoutes)
+    if (readOnly) return Promise.resolve(null)
     return load('local-agent-refresh').then((next) => {
-      refreshAll(true)
+      if (next === null) return null
+      const freshRoutes = quotaEligibleRoutesOf(next)
+      invalidateClientQuotas([...new Set([...quotaRoutes, ...freshRoutes])])
+      refreshRoutes(freshRoutes, true)
+      return next
+    })
+  }
+
+  const reloadAfterAccountChange = (route, { refetch = true } = {}) => {
+    invalidateClientQuotas([route])
+    return load('local-agents').then((next) => {
+      if (next !== null && refetch && quotaEligibleRoutesOf(next).includes(route)) {
+        refreshRoutes([route], true)
+      }
       return next
     })
   }
@@ -209,7 +241,6 @@ export function LocalAgentsPage({ run, readOnly = false }) {
               h('span', { className: 'bt-set-hint', role: 'status' }, t('Checking local agents…')))))
   }
   if (view.available === false) return h('p', { className: 'bt-set-hint' }, t('This DSH cannot register local agent routes.'))
-  const reload = () => { void load('local-agents') }
   // The first click arms, the second acts; leaving the button disarms.
   const confirmed = (key) => {
     if (readOnly) return false
@@ -227,7 +258,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
         initial: profile,
         detected: [group.agent],
         close: () => setEditing(null),
-        submit: payload => call('local-agent-profile-update', payload).then(() => load('local-agents')),
+        submit: payload => call('local-agent-profile-update', payload).then(() => reloadAfterAccountChange(account.route)),
       })
     }
     const logoutKey = `logout:${account.route}`
@@ -238,11 +269,18 @@ export function LocalAgentsPage({ run, readOnly = false }) {
       armedRemove: key !== null && armedRemove === key,
       armedLogout: armedRemove === logoutKey,
       onEdit: () => { if (!readOnly) { setArmedRemove(null); setEditing(key) } },
-      onRemove: () => { if (confirmed(key)) void run(call('local-agent-profile-remove', { route: account.route })).then(reload) },
-      onLogout: () => { if (confirmed(logoutKey)) void run(call('local-agent-logout', { route: account.route })).then(reload) },
+      onRemove: () => { if (confirmed(key)) void run(call('local-agent-profile-remove', { route: account.route })).then((ok) => { if (ok) void reloadAfterAccountChange(account.route, { refetch: false }) }) },
+      onLogout: () => { if (confirmed(logoutKey)) void run(call('local-agent-logout', { route: account.route })).then((ok) => { if (ok) void reloadAfterAccountChange(account.route, { refetch: false }) }) },
       onBlurRemove: () => { disarm(key); disarm(logoutKey) },
-      onChanged: reload,
-      onLoginOpenChange: (isOpen) => setLoginOpenRoute(prev => (isOpen ? account.route : (prev === account.route ? null : prev))),
+      onChanged: () => { void reloadAfterAccountChange(account.route) },
+      onLoginOpenChange: (isOpen) => setLoginOpenRoutes((prev) => {
+        const has = prev.has(account.route)
+        if (isOpen === has) return prev
+        const next = new Set(prev)
+        if (isOpen) next.add(account.route)
+        else next.delete(account.route)
+        return next
+      }),
     })
     const supportsQuota = (account.isGlobal
       ? group.agent.supportsQuota === true
@@ -258,7 +296,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
       loading: supportsQuota ? loadingByRoute[account.route] === true : false,
       onRefresh: supportsQuota ? () => refreshOne(account.route) : undefined,
       paths,
-      disabled: loginOpenRoute === account.route,
+      disabled: loginOpenRoutes.has(account.route),
     }, row)
   }
   return [
@@ -275,7 +313,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
               onClick: () => { if (!readOnly) { setArmedRemove(null); setEditing('profile:new') } },
             }, h(PlusIcon), t('Add account'))
             : null,
-          h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: refresh }, t('Refresh')))),
+          h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: refresh }, t('Refresh')))),
       h('div', { className: 'bt-set-card' },
         accountsError ? h('div', { className: 'bt-set-row' },
           h('span', { className: 'bt-set-hint bt-danger', role: 'alert' }, t('Could not load account details.')),
