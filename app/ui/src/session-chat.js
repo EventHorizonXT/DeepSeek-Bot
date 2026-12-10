@@ -8,12 +8,14 @@ import { createElement as h, Fragment, memo, startTransition, useCallback, useEf
 import { call } from '../../../ds-bot/src/client/api.js'
 import { BtwTurnTail } from '../../../ds-bot/src/client/btw.js'
 import { AgentActivityRow, Bubbles, EarlierParts, NewDivider, PartLine, ThinkingRow, ToolCell, isBotTool, unseenSince } from '../../../ds-bot/src/client/cells.js'
+import { primeEarlierPages } from '../../../ds-bot/src/client/earlier-cache.js'
 import { ChangesCard } from '../../../ds-bot/src/client/changes-card.js'
 import { MarkdownText, fileExtension, fileSizeText, writeClipboard } from '../../../ds-bot/src/client/dsh-primitives.js'
 import { JsonBlock } from './json-block.js'
 import { SaveFileAction } from '../../../ds-bot/src/client/file-save.js'
 import { FOLD_HUGE, useFold } from '../../../ds-bot/src/client/fold.js'
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, CopyIcon, FileIcon, FolderIcon, ImageIcon } from '../../../ds-bot/src/client/icons.js'
+import { CheckIcon, ChevronRightIcon, CopyIcon, FileIcon, FolderIcon, ImageIcon } from '../../../ds-bot/src/client/icons.js'
+import { DeepView, DeepViewFileRows } from '../../../ds-bot/src/client/ui/deep-view.js'
 import { t } from '../../../ds-bot/src/client/i18n.js'
 import { LearningTurnTail } from '../../../ds-bot/src/client/learning-card.js'
 import { BotMark, RoomAvatar } from '../../../ds-bot/src/client/mark.js'
@@ -212,7 +214,9 @@ function reasoningStartFrom(log, existing, now) {
  * Follows one Bot's current Session via `api/bot/session` and pages older records
  * via `session-page`, keeping `SessionLog` in sync across reconnects and read-only updates.
  */
-export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readOnly, readOnlyUpdatedAt, onUserMessage, onClassicStats, keep, openFollow = openSessionFollow }) {
+const ROLLOVER_PRELOAD_TIMEOUT_MS = 1500
+
+export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readOnly, readOnlyUpdatedAt, onUserMessage, onClassicStats, keep, openFollow = openSessionFollow, ownerKey = null, preloadEarlier = null }) {
   const localCacheRef = useRef(null)
   const cacheKey = enabled && sessionId ? `${sessionId}\0${parent ?? ''}\0${mode ?? ''}` : ''
   const [state, setState] = useState(() => {
@@ -220,6 +224,7 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
     if (cached) {
       return {
         log: cached.log,
+        displaySessionId: sessionId,
         thinkingAt: cached.thinkingAt,
         loading: false,
         paging: false,
@@ -233,6 +238,7 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
     }
     return {
       log: emptyLog(),
+      displaySessionId: sessionId,
       thinkingAt: {},
       loading: enabled,
       paging: false,
@@ -257,12 +263,16 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
   const resyncRef = useRef(false)
   const seenUserSeqsRef = useRef(new Set())
   const readOnlyUpdatedAtRef = useRef(readOnlyUpdatedAt)
+  const prevTargetRef = useRef({ ownerKey, sessionId })
+  const holdingRolloverRef = useRef(false)
   const onUserRef = useRef(onUserMessage)
   onUserRef.current = onUserMessage
   const openFollowRef = useRef(openFollow)
   openFollowRef.current = openFollow
   const feedRef = useRef(feed)
   feedRef.current = feed
+  const preloadEarlierRef = useRef(preloadEarlier)
+  preloadEarlierRef.current = preloadEarlier
 
   useEffect(() => {
     const myGen = ++genRef.current
@@ -274,6 +284,18 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
     const cache = getSessionLogCache(feedRef.current, localCacheRef)
     const key = enabled && sessionId ? `${sessionId}\0${parent ?? ''}\0${mode ?? ''}` : ''
     const cached = key ? readCachedSessionLog(cache, key) : null
+    const prevTarget = prevTargetRef.current
+    const sameOwnerRollover = Boolean(
+      enabled
+      && sessionId
+      && ownerKey
+      && prevTarget.ownerKey === ownerKey
+      && prevTarget.sessionId
+      && prevTarget.sessionId !== sessionId
+      && !cached,
+    )
+    prevTargetRef.current = { ownerKey, sessionId }
+    holdingRolloverRef.current = sameOwnerRollover
     const initialLog = cached ? cached.log : emptyLog()
     const initialThinkingAt = cached ? cached.thinkingAt : {}
     const initialQuietSeq = cached ? cached.quietSeq : -1
@@ -283,31 +305,71 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
     quietSeqRef.current = initialQuietSeq
     flushFramesRef.current = null
     reopenFollowRef.current = null
-    setState(current => (
-      current.log === initialLog
-      && current.thinkingAt === initialThinkingAt
-      && current.loading === (cached ? false : enabled)
-      && !current.paging
-      && !current.failed
-      && !current.pageFailed
-      && current.terminalError === null
-      && !current.historyReloaded
-      && current.quietSeq === initialQuietSeq
-      && current.reloadEpoch === 0
-        ? current
-        : {
-          log: initialLog,
-          thinkingAt: initialThinkingAt,
-          loading: cached ? false : enabled,
-          paging: false,
-          failed: false,
-          pageFailed: false,
-          terminalError: null,
-          historyReloaded: false,
-          quietSeq: initialQuietSeq,
-          reloadEpoch: 0,
+    let rolloverPreloadDone = !sameOwnerRollover
+    let rolloverPreloadPromise = null
+    let rolloverTimer = null
+    const clearRolloverTimer = () => {
+      if (rolloverTimer !== null) {
+        clearTimeout(rolloverTimer)
+        rolloverTimer = null
+      }
+    }
+    if (sameOwnerRollover && typeof preloadEarlierRef.current === 'function') {
+      const preload = preloadEarlierRef.current
+      const preloadPages = async () => {
+        const entries = []
+        let cursor
+        let itemCount = 0
+        for (let i = 0; i < 3; i += 1) {
+          if (genRef.current !== myGen) return
+          const page = await Promise.resolve(preload(sessionId, cursor, true))
+          if (genRef.current !== myGen || !page) break
+          entries.push({ page, cursorUsed: cursor })
+          itemCount += Array.isArray(page.items) ? page.items.length : 0
+          cursor = page.cursor
+          if (!cursor || itemCount >= 12) break
         }
-    ))
+        if (genRef.current === myGen && entries.length > 0) primeEarlierPages(sessionId, entries)
+      }
+      rolloverPreloadPromise = Promise.race([
+        preloadPages().catch(() => {}),
+        new Promise((resolve) => { rolloverTimer = setTimeout(resolve, ROLLOVER_PRELOAD_TIMEOUT_MS) }),
+      ]).finally(() => {
+        clearRolloverTimer()
+        rolloverPreloadDone = true
+      })
+    } else {
+      rolloverPreloadDone = true
+    }
+    if (!sameOwnerRollover) {
+      setState(current => (
+        current.log === initialLog
+        && current.displaySessionId === sessionId
+        && current.thinkingAt === initialThinkingAt
+        && current.loading === (cached ? false : enabled)
+        && !current.paging
+        && !current.failed
+        && !current.pageFailed
+        && current.terminalError === null
+        && !current.historyReloaded
+        && current.quietSeq === initialQuietSeq
+        && current.reloadEpoch === 0
+          ? current
+          : {
+            log: initialLog,
+            displaySessionId: sessionId,
+            thinkingAt: initialThinkingAt,
+            loading: cached ? false : enabled,
+            paging: false,
+            failed: false,
+            pageFailed: false,
+            terminalError: null,
+            historyReloaded: false,
+            quietSeq: initialQuietSeq,
+            reloadEpoch: 0,
+          }
+      ))
+    }
     if (!enabled || !sessionId) return undefined
 
     const fillGap = async (myGapGen, prevLastSeq, openingFirstSeq, snapshotCursor, snapshotHasMore) => {
@@ -494,40 +556,68 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
           break
         }
       }
-      const committedLog = logRef.current
-      const now = Date.now()
-      const nextCursor = Number.isFinite(committedLog.cursor) ? committedLog.cursor : -1
-      setState((current) => {
-        const nextThinkingAt = reasoningStartFrom(committedLog, current.thinkingAt, now)
-        const nextHistoryReloaded = current.historyReloaded || anyReloaded
-        const nextReloadEpoch = anyReloaded ? current.reloadEpoch + 1 : current.reloadEpoch
-        const nextQuietSeq = anyReloaded
-          ? Math.max(0, nextCursor)
-          : (anySnapshot ? Math.max(current.quietSeq, nextCursor) : current.quietSeq)
-        thinkingAtRef.current = nextThinkingAt
-        quietSeqRef.current = nextQuietSeq
-        if (
-          current.log === committedLog
-          && current.thinkingAt === nextThinkingAt
-          && !current.loading
-          && !current.failed
-          && current.terminalError === null
-          && current.historyReloaded === nextHistoryReloaded
-          && current.reloadEpoch === nextReloadEpoch
-          && current.quietSeq === nextQuietSeq
-        ) return current
-        return {
-          ...current,
-          log: committedLog,
-          thinkingAt: nextThinkingAt,
-          loading: false,
-          failed: false,
-          terminalError: null,
-          historyReloaded: nextHistoryReloaded,
-          reloadEpoch: nextReloadEpoch,
-          quietSeq: nextQuietSeq,
+      const commitLogState = () => {
+        const committedLog = logRef.current
+        const now = Date.now()
+        const nextCursor = Number.isFinite(committedLog.cursor) ? committedLog.cursor : -1
+        setState((current) => {
+          const rolled = current.displaySessionId !== sessionId
+          const nextThinkingAt = reasoningStartFrom(committedLog, rolled ? {} : current.thinkingAt, now)
+          const nextPaging = rolled ? false : current.paging
+          const nextPageFailed = rolled ? false : current.pageFailed
+          const nextHistoryReloaded = rolled ? anyReloaded : (current.historyReloaded || anyReloaded)
+          const nextReloadEpoch = rolled ? (anyReloaded ? 1 : 0) : (anyReloaded ? current.reloadEpoch + 1 : current.reloadEpoch)
+          const nextQuietSeq = (rolled || anyReloaded)
+            ? Math.max(0, nextCursor)
+            : (anySnapshot ? Math.max(current.quietSeq, nextCursor) : current.quietSeq)
+          thinkingAtRef.current = nextThinkingAt
+          quietSeqRef.current = nextQuietSeq
+          if (
+            current.log === committedLog
+            && current.displaySessionId === sessionId
+            && current.thinkingAt === nextThinkingAt
+            && !current.loading
+            && current.paging === nextPaging
+            && !current.failed
+            && current.pageFailed === nextPageFailed
+            && current.terminalError === null
+            && current.historyReloaded === nextHistoryReloaded
+            && current.reloadEpoch === nextReloadEpoch
+            && current.quietSeq === nextQuietSeq
+          ) return current
+          return {
+            ...current,
+            log: committedLog,
+            displaySessionId: sessionId,
+            thinkingAt: nextThinkingAt,
+            loading: false,
+            paging: nextPaging,
+            failed: false,
+            pageFailed: nextPageFailed,
+            terminalError: null,
+            historyReloaded: nextHistoryReloaded,
+            reloadEpoch: nextReloadEpoch,
+            quietSeq: nextQuietSeq,
+          }
+        })
+      }
+      if (holdingRolloverRef.current) {
+        if (!openedRef.current) {
+          if (needReopen) reopenFollow()
+          return
         }
-      })
+        if (!rolloverPreloadDone && rolloverPreloadPromise) {
+          void rolloverPreloadPromise.then(() => {
+            if (genRef.current !== myGen || !holdingRolloverRef.current) return
+            holdingRolloverRef.current = false
+            commitLogState()
+          })
+          if (needReopen) reopenFollow()
+          return
+        }
+        holdingRolloverRef.current = false
+      }
+      commitLogState()
       if (needReopen) reopenFollow()
     }
     flushFramesRef.current = flushFrames
@@ -601,15 +691,18 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
           || data?.code === 'bot/invalid'
           || data?.code === 'bot/stale'
           || data?.code === 'bot/stream-overflow'
+        holdingRolloverRef.current = false
         setState(current => ({
           ...current,
+          displaySessionId: sessionId,
           loading: false,
           failed: !terminal && !openedRef.current,
           terminalError: terminal ? data : current.terminalError,
         }))
       } else if (event === 'lost') {
         if (pendingFrames.length > 0) flushFrames()
-        setState(current => (openedRef.current ? current : { ...current, failed: true, loading: false }))
+        holdingRolloverRef.current = false
+        setState(current => (openedRef.current ? current : { ...current, displaySessionId: sessionId, failed: true, loading: false }))
       }
     }
     const prefetched = openFollowRef.current === openSessionFollow && !onClassicStats
@@ -639,6 +732,7 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
       }
       if (genRef.current === myGen) genRef.current += 1
       gapGenRef.current += 1
+      clearRolloverTimer()
       clearPending()
       if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
         document.removeEventListener('visibilitychange', onVisibilityChange)
@@ -649,7 +743,7 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
       if (!parent) onClassicStats?.(null)
       if (followRef.current === handle) followRef.current = null
     }
-  }, [sessionId, parent, mode, enabled, onClassicStats])
+  }, [sessionId, parent, mode, enabled, onClassicStats, ownerKey])
 
   // Read-only windows only receive the opening snapshot from DSH (host/session-follow.js):
   // reopen when the team live feed reports a revision/unresumed reconnect, or when the
@@ -687,13 +781,20 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
       })
       if (genRef.current !== myGen) return
       flushFramesRef.current?.()
-      const next = addPage(logRef.current, page)
+      const currentFirst = pageBefore(logRef.current)
+      const records = Array.isArray(page?.records) ? page.records : []
+      let next = addPage(logRef.current, page)
       if (next !== logRef.current) {
-        for (const userEv of collectUserEvents(page?.records?.map(record => record.event))) {
+        for (const userEv of collectUserEvents(records.map(record => record.event))) {
           seenUserSeqsRef.current.add(userEv.seq)
         }
         // Only anchor scroll when the page actually prepended onto the active log.
         if (scroller && keep) keep.current = scroller.scrollHeight - scroller.scrollTop
+        logRef.current = next
+      } else if (currentFirst === beforeSeq && records.length === 0 && page?.hasMore === false) {
+        // Exhausted current segment with zero older records: clear `hasMore` so `Load earlier`
+        // does not stay stuck and `EarlierParts` can mount for previous parts.
+        next = { ...logRef.current, hasMore: false, revision: logRef.current.revision + 1 }
         logRef.current = next
       }
       setState(current => ({ ...current, log: next, paging: false, pageFailed: false }))
@@ -712,6 +813,7 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
 
   return {
     log: state.log,
+    displaySessionId: state.displaySessionId,
     loading: state.loading,
     paging: state.paging,
     failed: state.failed,
@@ -940,7 +1042,10 @@ const CompactionRow = memo(function CompactionRow({ row }) {
         h('span', null, label),
         h('span', { className: 'dsb-compaction-chev', 'aria-hidden': true }, h(ChevronRightIcon)))
         : h('span', { className: 'dsb-compaction-pill', 'data-static': '' }, label)),
-    open && hasSummary ? h('div', { className: 'dsb-compaction-summary' }, row.summary) : null)
+    open && hasSummary
+      ? h(DeepView, { settled: true, className: 'dsb-compaction-summary', ariaLabel: label },
+          h('div', { className: 'dsb-compaction-summary-text' }, row.summary))
+      : null)
 })
 
 const SessionEventRow = memo(function SessionEventRow({ row, selfId, roster, actions }) {
@@ -1478,11 +1583,8 @@ const OpenExternalDeliverableIcon = () => h('svg', {
 }, h('path', { d: 'M11 4h5v5' }), h('path', { d: 'M16 4l-7 7' }), h('path', { d: 'M15 11.5V15a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 15V6.5A1.5 1.5 0 0 1 5.5 5H9' }))
 
 const DeliverablesRow = memo(function DeliverablesRow({ row, sessionId, cwd, onOpenFile, onRevealFolder, actions }) {
-  const [expanded, setExpanded] = useState(false)
   const files = Array.isArray(row.files) ? row.files : []
   if (files.length === 0) return null
-  const collapsible = files.length > COLLAPSED_DELIVERABLES
-  const visibleFiles = collapsible && !expanded ? files.slice(0, COLLAPSED_DELIVERABLES) : files
 
   const openExternal = (filePath) => {
     if (!sessionId || !filePath) return
@@ -1511,56 +1613,60 @@ const DeliverablesRow = memo(function DeliverablesRow({ row, sessionId, cwd, onO
     onRevealFolder?.(filePath)
   }
 
-  return h('div', { className: 'dsb-deliverables', role: 'region', 'aria-label': t('Delivered files') },
-    visibleFiles.map((file, index) => {
-      const fileIndex = Number.isInteger(file.index) ? file.index : index
-      const name = String(file.path ?? '').split(/[\\/]/).filter(Boolean).at(-1) || file.path
-      const actionUrl = sessionId && Number.isInteger(row.seq)
-        ? `present://file?sessionId=${encodeURIComponent(sessionId)}&seq=${row.seq}&index=${fileIndex}`
-        : ''
-      const key = `${sessionId}:${row.seq}:${fileIndex}:${file.path}`
-      const card = h('div', { key, className: 'dsb-deliverable' },
-        h('span', { className: 'dsb-deliverable-icon', 'aria-hidden': true }, h(FileIcon)),
-        h('span', { className: 'dsb-deliverable-text' },
-          typeof onOpenFile === 'function'
-            ? h('button', {
-              type: 'button',
-              className: 'dsb-deliverable-link',
-              title: file.path,
-              onClick: () => onOpenFile(file.path),
-            }, name)
-            : h('span', { className: 'dsb-deliverable-name', title: file.path }, name),
-          file.description ? h('span', { className: 'dsb-deliverable-desc' }, file.description) : null),
-        h('div', { className: 'dsb-deliverable-actions' },
-          (sessionId || typeof onRevealFolder === 'function') ? h('button', {
-            type: 'button',
-            className: 'bt-icon-btn dsb-deliverable-act',
-            'data-deliverable-action': 'reveal',
-            'aria-label': t('Reveal in folder'),
-            title: t('Reveal in folder'),
-            onClick: () => revealInFolder(file.path),
-          }, h(FolderIcon)) : null,
-          sessionId ? h('button', {
-            type: 'button',
-            className: 'bt-icon-btn dsb-deliverable-act',
-            'data-deliverable-action': 'open-external',
-            'aria-label': t('Open externally'),
-            title: t('Open externally'),
-            onClick: () => openExternal(file.path),
-          }, h(OpenExternalDeliverableIcon)) : null,
-          actionUrl ? h(SaveFileAction, { actionUrl }) : null))
-      return actionUrl && /\.(?:png|jpe?g|gif|webp)$/i.test(name)
-        ? h(DeliveredImage, { key, card, actionUrl, name, description: file.description })
-        : card
+  const items = files.map((file, index) => {
+    const fileIndex = Number.isInteger(file.index) ? file.index : index
+    const name = String(file.path ?? '').split(/[\\/]/).filter(Boolean).at(-1) || file.path
+    const actionUrl = sessionId && Number.isInteger(row.seq)
+      ? `present://file?sessionId=${encodeURIComponent(sessionId)}&seq=${row.seq}&index=${fileIndex}`
+      : ''
+    return {
+      key: `${sessionId}:${row.seq}:${fileIndex}:${file.path}`,
+      name,
+      path: file.path,
+      description: file.description || '',
+      actionUrl,
+      image: Boolean(actionUrl && /\.(?:png|jpe?g|gif|webp)$/i.test(name)),
+    }
+  })
+
+  const rowActions = (item) => [
+    (sessionId || typeof onRevealFolder === 'function')
+      ? {
+          key: 'reveal',
+          dataAction: 'reveal',
+          label: t('Reveal in folder'),
+          icon: h(FolderIcon),
+          onClick: () => revealInFolder(item.path),
+        }
+      : null,
+    sessionId
+      ? {
+          key: 'open-external',
+          dataAction: 'open-external',
+          label: t('Open externally'),
+          icon: h(OpenExternalDeliverableIcon),
+          onClick: () => openExternal(item.path),
+        }
+      : null,
+    item.actionUrl
+      ? { key: 'save', render: () => h(SaveFileAction, { actionUrl: item.actionUrl }) }
+      : null,
+  ]
+
+  return h(DeepViewFileRows, {
+    files: items,
+    collapseAt: COLLAPSED_DELIVERABLES,
+    ariaLabel: t('Delivered files'),
+    onOpen: typeof onOpenFile === 'function' ? item => onOpenFile(item.path) : null,
+    actions: rowActions,
+    renderImage: (item, card) => h(DeliveredImage, {
+      key: item.key,
+      card,
+      actionUrl: item.actionUrl,
+      name: item.name,
+      description: item.description,
     }),
-    collapsible ? h('button', {
-      type: 'button',
-      className: 'dsb-deliverables-toggle',
-      'aria-expanded': expanded,
-      onClick: () => setExpanded(value => !value),
-    },
-    h('span', null, expanded ? t('Show fewer files') : t('Show all {count} files', { count: files.length })),
-    expanded ? h(ChevronUpIcon) : h(ChevronDownIcon)) : null)
+  })
 })
 
 function turnFactsSignature(facts) {
@@ -1675,13 +1781,17 @@ function renderTranscriptRows({
 }) {
   const seenTurnSpeaker = new Set(initialSpeakers)
   let prevTime = initialPrevTime
+  let usedStableEarlierKey = false
 
   return rows.flatMap((row) => {
     if (row.kind === 'part-start') {
       prevTime = undefined
+      const earlierKey = !usedStableEarlierKey
+        ? (usedStableEarlierKey = true, `earlier-parts:${bot?.id ?? sessionId}`)
+        : row.key
       return [canLoadEarlierParts
         ? h(EarlierParts, {
-          key: row.key,
+          key: earlierKey,
           sessionId,
           roster,
           actions,
@@ -1858,6 +1968,18 @@ const TAIL_MOUNT_SIZE = 16
 const TAIL_HYDRATE_BATCH = 16
 const TAIL_MOUNT_THRESHOLD = 24
 
+function isVisibleSessionRow(row, { classic, showThinking }) {
+  if (!row || row.kind === 'part-start' || row.kind === 'turn-tail') return false
+  if (!classic && (row.kind === 'compaction' || row.kind === 'context')) return false
+  if (!classic && row.kind === 'tool' && !hasBotToolInTree(row.block)) return false
+  if (row.kind === 'assistant') {
+    return row.texts.length > 0
+      || (row.images?.length ?? 0) > 0
+      || (showThinking && (row.activity.length > 0 || row.reasoning !== ''))
+  }
+  return true
+}
+
 export function SessionTranscript({
   log, sessionId, parent, mode, ancestors, bot, roster, actions, classic = false, feed, readOnly = false, onOpenSubagent,
   useUi, useRoster, useWork, useTurnClock, useHeldCards,
@@ -1881,7 +2003,6 @@ export function SessionTranscript({
     && mountedCount < totalCommitted
     && typeof requestAnimationFrame === 'function'
     && globalThis.IS_REACT_ACT_ENVIRONMENT !== true
-  if (typeof onDeferState === 'function') onDeferState(deferHead, mountedCount)
   useLayoutEffect(() => {
     if (typeof onTailHydrated === 'function') onTailHydrated()
   }, [mountedCount, deferHead, onTailHydrated])
@@ -2140,6 +2261,17 @@ export function SessionTranscript({
   // Wait until the opening snapshot lands (`log.header !== null`) before mounting EarlierParts
   // so we never issue wasted RPCs while loading or duplicate a snapshot's `part-start`.
   const showTopEarlierParts = !deferHead && log?.header !== null && !hasMore && !hasPartStart && canLoadEarlierParts && (bot?.parts?.length ?? 0) > 0
+  const visibleRowCount = useMemo(() => {
+    let count = 0
+    for (const row of rowParts.committed) {
+      if (isVisibleSessionRow(row, { classic, showThinking })) count += 1
+    }
+    for (const row of rowParts.live) {
+      if (isVisibleSessionRow(row, { classic, showThinking })) count += 1
+    }
+    return count
+  }, [rowParts.committed, rowParts.live, classic, showThinking])
+  if (typeof onDeferState === 'function') onDeferState(deferHead, mountedCount, visibleRowCount, showTopEarlierParts || hasPartStart)
   const committedSpeakers = useMemo(() => {
     const speakers = new Set()
     for (const row of rowParts.committed) {
@@ -2302,7 +2434,7 @@ export function SessionTranscript({
 
   return [
     ...(showTopEarlierParts ? [h(EarlierParts, {
-      key: `earlier-parts:${sessionId}`,
+      key: `earlier-parts:${bot?.id ?? sessionId}`,
       sessionId,
       roster,
       actions,

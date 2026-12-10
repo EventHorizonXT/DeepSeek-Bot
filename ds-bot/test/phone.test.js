@@ -9,7 +9,7 @@ import { RelayTransport, RpcClient, SecureTransport, deviceIdFor, generateKeyPai
 import { startRelayServer } from '../../link/server/server.ts'
 import { fakeContext } from './fake-ctx.js'
 import { makeFakeTailscale, rejectServeWrites } from './fake-tailscale.js'
-import { BROWSER_ALLOWED, DEFAULT_SERVER, install as installPhone, remoteAccessError } from '../src/host/phone.js'
+import { BROWSER_ALLOWED, DEFAULT_SERVER, install as installPhone, remoteAccessError, resolveRelayCloudIssuer } from '../src/host/phone.js'
 import { COMPUTER_ONLY_ENDPOINTS, COMPUTER_ONLY_PREFIXES, TEAM_COMPUTER_PREFIX_EXCEPTIONS, TEAM_ENDPOINTS, isClassifiedEndpoint, isComputerOnlyEndpoint, isTeamEndpoint } from '../src/shared/remote-endpoints.js'
 
 const TEAM = {
@@ -23,7 +23,9 @@ const TEAM = {
   questions: {},
 }
 
-const server = await startRelayServer()
+// Every test pairs fresh devices off one shared loopback Server; the per-address
+// registration cap exists for the public relay, not for a test file's own pairings.
+const server = await startRelayServer({ maxNewDevicesPerHour: 1000 })
 after(() => server.close())
 
 function open(home) {
@@ -89,6 +91,8 @@ test('a phone pairs with the QR code and calls the same endpoints as the window'
   assert.equal(refused.error.code, 'bot/refused')
   const quota = await link.client.rpc('bot', { endpoint: 'local-agent-quota', payload: { route: 'local-antigravity' } })
   assert.equal(quota.error.code, 'bot/refused')
+  const quotas = await link.client.rpc('bot', { endpoint: 'local-agent-quotas', payload: {} })
+  assert.equal(quotas.error.code, 'bot/refused')
   // Migrated domain routes stay subject to the same remote boundary over the live link.
   const diag = await link.client.rpc('bot', { endpoint: 'diagnostics', payload: {} })
   assert.equal(diag.ok, true)
@@ -129,6 +133,9 @@ test('local agent quota is readable in a read-only computer window', async t => 
   const quota = await call('local-agent-quota', { route: 'local-claude-code', refresh: true })
   assert.equal(quota.ok, true)
   assert.equal(quota.value.status, 'unsupported')
+  const quotas = await call('local-agent-quotas', { cachedOnly: true })
+  assert.equal(quotas.ok, true)
+  assert.equal(typeof quotas.value.quotas, 'object')
 })
 
 test('a browser pairs with its own code and is listed by authenticated kind', async (t) => {
@@ -263,7 +270,7 @@ test('the host enforces a default-deny browser allowlist across every channel ro
     'secret-encrypt', 'secret-decrypt', 'secret-unlock', 'secret-store',
     'provider-models', 'provider-save', 'provider-detail', 'provider-add', 'provider-key', 'provider-remove',
     'im-add', 'im-update', 'im-remove', 'im-pair', 'im-unpair', 'im-chat', 'im-retry', 'im-login-start', 'im-login-wait',
-    'local-agents', 'local-agent-models', 'local-agent-quota', 'local-agent-refresh', 'local-agent-add', 'local-agent-update', 'local-agent-remove',
+    'local-agents', 'local-agent-models', 'local-agent-quota', 'local-agent-quotas', 'local-agent-refresh', 'local-agent-add', 'local-agent-update', 'local-agent-remove',
     'mail-account-add', 'mail-account-remove', 'mail-rule-set', 'mail-send-answer', 'mail-sign-in-code',
     ...computerRoutes,
     'future-unlisted-endpoint',
@@ -624,6 +631,67 @@ test('paired phones and browsers cannot opt into IM-only Antigravity artifacts (
   }
 })
 
+test('a phone reconnecting mid-stream replays the in-flight reply baseline', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-stream-replay-'))
+  const ctx = fakeContext()
+  let tap
+  let replay
+  const rt = {
+    home,
+    ctx,
+    state: { revision: 0 },
+    load: async () => {},
+    readOnly: () => undefined,
+    feedTap: listener => { tap = listener; return () => { tap = undefined } },
+    replayFeed: listener => { replay = listener },
+  }
+  installPhone(rt)
+  rt.phoneServe(async () => ({ ok: true, value: { revision: 0 } }))
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  await rt.phoneEndpoint('phone-set', { server: server.url, on: true })
+  await until(async () => rt.phoneView(), view => view.status === 'online')
+
+  const paired = await rt.phoneEndpoint('phone-pair', {})
+  const offer = parsePairingUri(paired.pairing.uri)
+  const first = phone(offer, { pairingCode: offer.code, name: 'Pixel' })
+  await first.client.connect()
+  await until(async () => tap, callback => typeof callback === 'function')
+
+  // The turn starts while the phone is connected: it sees the live frames.
+  const firstEvents = []
+  const offFirst = first.client.onEvent(event => firstEvents.push(event))
+  tap('stream', { botId: 'm1', sessionId: 'm1c', attemptId: 'a1', phase: 'start' })
+  tap('stream', { botId: 'm1', sessionId: 'm1c', attemptId: 'a1', text: 'Hel' })
+  await until(async () => firstEvents.length >= 2, Boolean)
+  offFirst()
+  await first.client.close()
+
+  // The link drops mid-reply: everything streamed meanwhile is invisible to the phone.
+  tap('stream', { botId: 'm1', sessionId: 'm1c', attemptId: 'a1', text: 'lo, ' })
+
+  // Reconnecting replays the accumulated reply, so the phone sees the whole text so far.
+  const second = phone(offer, { name: 'Pixel' }, first.keys, first.token)
+  const events = []
+  const offSecond = second.client.onEvent(event => events.push(event))
+  await second.client.connect()
+  const replayed = []
+  if (typeof replay === 'function') {
+    replay('hello', { revision: 0 })
+    replay('stream', { botId: 'm1', sessionId: 'm1c', attemptId: 'a1', phase: 'start' })
+    replay('stream', { botId: 'm1', sessionId: 'm1c', attemptId: 'a1', text: 'Hel' })
+    replay('stream', { botId: 'm1', sessionId: 'm1c', attemptId: 'a1', text: 'lo, ' })
+    replayed.push('done')
+  }
+  assert.equal(replayed.length, 1, 'the link must invite a feed replay when a device connects')
+  await until(async () => events.filter(entry => entry.event === 'stream').length >= 3, Boolean)
+  const streams = events.filter(entry => entry.event === 'stream')
+  assert.deepEqual(streams[0].data, { botId: 'm1', sessionId: 'm1c', attemptId: 'a1', phase: 'start' })
+  assert.deepEqual(streams[1].data.text, 'Hel')
+  assert.deepEqual(streams[2].data.text, 'lo, ')
+  offSecond()
+  await second.client.close()
+})
+
 // Minimal harness around install() for Tailscale Serve persistence tests: the phone
 // module runs against a stateful fake `tailscale` CLI and a real loopback DirectHostLink.
 function tailscaleHarness(t, home, execFileFn) {
@@ -832,4 +900,51 @@ test('switching serve ports after an unclean exit preserves the old port ownersh
   const targetBack = `http://127.0.0.1:${viewBack.listening.port}`
   assert.deepEqual(fake.state.config.Web['desk.tail99.ts.net:8443'].Handlers['/'], { Proxy: targetBack })
   assert.deepEqual(phoneJson(home).tailscaleServeOwned, { byPort: { '8443': [targetBack] } })
+})
+
+test('phone link coalesces rapid stream text deltas and flushes strictly before phase end', async (t) => {
+  const localServer = await startRelayServer()
+  t.after(() => localServer.close())
+  const home = mkdtempSync(join(tmpdir(), 'dsb-phone-stream-'))
+  writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
+  const desk = open(home)
+  t.after(async () => { await desk.ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  await desk.call('phone-set', { on: true, server: localServer.url })
+  await until(() => desk.call('state', {}), state => state.value.phone.status === 'online')
+  const offered = await desk.call('phone-pair', {})
+  const offer = parsePairingUri(offered.value.pairing.uri)
+  const peer = phone(offer, { pairingCode: offer.code, name: 'Android' })
+  await peer.client.connect()
+
+  const received = []
+  peer.client.onEvent(({ event, data }) => {
+    if (event === 'stream') received.push(data)
+  })
+
+  desk.rt.publishFeed('stream', { botId: 'm1', sessionId: 'm1', attemptId: 'att-1', phase: 'start' })
+  for (let i = 0; i < 80; i += 1) {
+    desk.rt.publishFeed('stream', { botId: 'm1', sessionId: 'm1', attemptId: 'att-1', text: 'x' })
+  }
+  desk.rt.publishFeed('stream', { botId: 'm1', sessionId: 'm1', attemptId: 'att-1', phase: 'end' })
+
+  await until(() => received, list => list.some(ev => ev.phase === 'end'))
+  assert.equal(received[0].phase, 'start')
+  assert.equal(received.at(-1).phase, 'end')
+  const deltas = received.filter(ev => ev.phase === undefined)
+  assert.ok(deltas.length < 10, `expected coalesced deltas, got ${deltas.length}`)
+  assert.equal(deltas.map(ev => ev.text).join(''), 'x'.repeat(80), 'all text preserved in exact order before end')
+})
+
+test('resolveRelayCloudIssuer caches HTTP 404 responses for /v1/auth-info', async () => {
+  const cache = new Map()
+  let hits = 0
+  const fetch404 = async () => {
+    hits += 1
+    return new Response(null, { status: 404 })
+  }
+  const first = await resolveRelayCloudIssuer('wss://relay.dsbot.app/v1/link', { fetchFn: fetch404, cache })
+  const second = await resolveRelayCloudIssuer('wss://relay.dsbot.app/v1/link', { fetchFn: fetch404, cache })
+  assert.equal(first, 'https://auth.dsbot.app')
+  assert.equal(second, 'https://auth.dsbot.app')
+  assert.equal(hits, 1, '404 auth-info response should be cached across reconnects')
 })
