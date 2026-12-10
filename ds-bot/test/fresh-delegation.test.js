@@ -41,19 +41,20 @@ function makeSeed(overrides = {}) {
   }
 }
 
-async function startHost(seed = makeSeed()) {
-  const home = mkdtempSync(join(tmpdir(), 'ds-bot-fresh-delegation-'))
-  writeFileSync(join(home, 'state.json'), JSON.stringify(seed))
+async function startHost(seed = makeSeed(), options = {}) {
+  const reuseHome = options.reuseHome === true && typeof options.home === 'string' && options.home !== ''
+  const home = reuseHome ? options.home : mkdtempSync(join(tmpdir(), 'ds-bot-fresh-delegation-'))
+  if (!reuseHome) writeFileSync(join(home, 'state.json'), JSON.stringify(seed))
   const ctx = fakeContext()
   // Honor Cordis `{ prepend: true }` ordering so pre-step middleware tests match production.
   const origOn = ctx.on
-  ctx.on = (name, listener, options) => {
-    if (options?.prepend === true) {
+  ctx.on = (name, listener, onOptions) => {
+    if (onOptions?.prepend === true) {
       ctx.calls.push(`on ${name} (prepend)`)
       ctx.listeners.set(name, [listener, ...(ctx.listeners.get(name) ?? [])])
       return () => {}
     }
-    return origOn(name, listener, options)
+    return origOn(name, listener, onOptions)
   }
   const agents = new Map()
   const createdSessions = []
@@ -63,7 +64,8 @@ async function startHost(seed = makeSeed()) {
   const permissionWrites = []
   const closedLocalAgents = []
   const forgottenLocalAgents = []
-  let nextCreated = 0
+  const persistedSessions = options.persistedSessions ?? new Map()
+  let nextCreated = options.nextCreatedStart ?? persistedSessions.size
 
   const agentOf = (sessionId) => {
     if (!agents.has(sessionId)) {
@@ -114,7 +116,7 @@ async function startHost(seed = makeSeed()) {
     return agents.get(sessionId)
   }
 
-  const archivedSet = new Set()
+  const archivedSet = options.archivedSet ?? new Set()
   const permissionPresets = {
     catalog: () => ({
       defaultPreset: 'workspace-write',
@@ -148,22 +150,45 @@ async function startHost(seed = makeSeed()) {
       create: async (opts) => {
         const sessionId = `fresh-s${++nextCreated}`
         createdSessions.push({ sessionId, opts })
+        persistedSessions.set(sessionId, { sessionId, title: '', updatedAt: Date.now() })
         return { sessionId }
       },
+      list: async () => ({
+        items: [...persistedSessions.values()]
+          .filter(item => !archivedSet.has(item.sessionId))
+          .map(item => ({
+            sessionId: item.sessionId,
+            updatedAt: item.updatedAt,
+            running: false,
+            blank: false,
+            projections: { values: { title: item.title } },
+          })),
+      }),
       resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
       selectModel: async (req) => { selectedModels.push(req) },
       page: async () => ({ records: [], hasMore: false }),
     },
-    sessionTitle: { rename: async () => {} },
+    sessionTitle: {
+      rename: async (session, title) => {
+        const entry = persistedSessions.get(session?.id) ?? { sessionId: session?.id, updatedAt: Date.now() }
+        entry.title = String(title ?? '')
+        entry.updatedAt = Date.now()
+        if (session?.id) persistedSessions.set(session.id, entry)
+      },
+      get: (session) => {
+        const entry = persistedSessions.get(session?.id)
+        return entry?.title ? { title: entry.title } : undefined
+      },
+    },
     sessions: { flush: async () => {}, messageProjections: [], get: id => agentOf(id).session },
   })
   ctx.get = key => (key === 'agents' ? agents : key === 'permissionPresets' ? permissionPresets : undefined)
 
   let route
   const register = ctx.connection.fetch.register
-  ctx.connection.fetch.register = (options) => {
-    route = options
-    return register(options)
+  ctx.connection.fetch.register = (fetchOptions) => {
+    route = fetchOptions
+    return register(fetchOptions)
   }
 
   const rt = createRuntime(ctx, { home })
@@ -201,15 +226,15 @@ async function startHost(seed = makeSeed()) {
     }
     return undefined
   }
-  const stop = async () => {
+  const stop = async ({ keepHome = false } = {}) => {
     await ctx.dispose()
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+    if (!keepHome) rmSync(home, { recursive: true, force: true, maxRetries: 5 })
   }
 
   return {
     rt, ctx, home, agents, agentOf, emit, tool, call, guardCheck, stop,
     createdSessions, archivedSessions, unarchivedSessions, selectedModels, permissionWrites,
-    closedLocalAgents, forgottenLocalAgents, archivedSet,
+    closedLocalAgents, forgottenLocalAgents, archivedSet, persistedSessions, permissionPresets,
   }
 }
 
@@ -601,4 +626,179 @@ test('fresh: true supports nested sub-delegation returning to the fresh session 
   assert.match(stopMsg, /stopped and archived/)
   assert.ok(await waitFor(() => host.archivedSessions.some(item => item.sid === freshSid)))
   assert.equal(host.agentOf('b').calls.length, 0, 'stop_bot on only-fresh work must leave main chat untouched')
+})
+
+test('fresh: true fails closed when applyPermission throws: rolls back session and CLI handle without binding or executing work', async (t) => {
+  const host = await startHost()
+  t.after(host.stop)
+
+  const origSet = host.permissionPresets.set
+  host.permissionPresets.set = (session, preset) => {
+    if (session?.id?.startsWith('fresh-s')) {
+      throw new Error('permission preset write failed')
+    }
+    return origSet(session, preset)
+  }
+
+  await assert.rejects(
+    () => host.tool('delegate_work', { to: 'Reviewer', goal: 'Audit requiring strict workspace-write sandbox', fresh: true }, 'a'),
+    /permission preset write failed/,
+  )
+
+  assert.equal(host.createdSessions.length, 1, 'session was created before applyPermission failed')
+  const rolledBackSid = host.createdSessions[0].sessionId
+
+  // Fail-closed: ownership was not kept, session & local CLI handle were rolled back.
+  assert.equal(host.rt.isFreshDelegationSession(rolledBackSid), false)
+  assert.equal(host.rt.chatOwners.has(rolledBackSid), false)
+  assert.equal(host.rt.taskOwners.has(rolledBackSid), false)
+  assert.ok(
+    host.archivedSessions.some(item => item.sid === rolledBackSid && item.opts?.stopActivity === true),
+    'fresh session must be archived with stopActivity on applyPermission failure',
+  )
+  assert.ok(
+    host.closedLocalAgents.some(item => item.sid === rolledBackSid && item.reason === 'fresh-delegation-rollback'),
+    'local CLI handle must be closed on applyPermission rollback',
+  )
+  assert.ok(
+    host.forgottenLocalAgents.includes(rolledBackSid),
+    'local CLI handle must be forgotten on applyPermission rollback',
+  )
+
+  // Work was never bound to the rolled-back session and never delivered/executed anywhere.
+  const allReviewerTasks = host.rt.coordDb.listWorks({ botId: 'b', limit: 50 }).filter(w => w.kind === 'task')
+  assert.equal(allReviewerTasks.length, 1)
+  assert.equal(allReviewerTasks[0].status, 'stopped', 'work must be stopped on fail-closed rollback')
+  assert.equal(allReviewerTasks[0].sessionId ?? null, null, 'work must not remain bound to rolled-back session')
+  assert.equal(host.rt.coordDb.listWorks({ botId: 'b', activeOnly: true }).filter(w => w.kind === 'task').length, 0)
+  assert.equal(host.agentOf(rolledBackSid).calls.length, 0, 'rolled-back session must never receive delegated prompt')
+  assert.equal(host.agentOf('b').calls.length, 0, 'target main chat must never receive failed fresh delegation')
+})
+
+test('fresh: true crash after session creation before bind is cleaned up idempotently on restart without harming bound fresh works', async (t) => {
+  const persistedSessions = new Map()
+  const archivedSet = new Set()
+  const host1 = await startHost(makeSeed(), { persistedSessions, archivedSet })
+  const sharedHome = host1.home
+  let host2
+  t.after(async () => {
+    if (host2) await host2.stop({ keepHome: true }).catch(() => {})
+    await host1.stop({ keepHome: true }).catch(() => {})
+    rmSync(sharedHome, { recursive: true, force: true, maxRetries: 5 })
+  })
+
+  // 1. Create a normal active bound fresh delegation on Helper that must survive restart untouched.
+  await host1.tool('delegate_work', { to: 'Helper', goal: 'Normal bound fresh work surviving restart', fresh: true }, 'a')
+  const normalSid = host1.createdSessions[0].sessionId
+  const normalWork = host1.rt.coordDb.listWorks({ botId: 'c', activeOnly: true }).find(w => w.kind === 'task')
+  assert.ok(normalWork && normalWork.sessionId === normalSid)
+  assert.equal(normalWork.meta?.freshPendingBind, undefined, 'bound fresh work must clear freshPendingBind')
+
+  // 2. Simulate a hard host crash right after creating the fresh session & flushing its title,
+  //    BEFORE coordDb.rebindSession commits and WITHOUT running any in-memory catch/rollback.
+  let enteredCrashWindow
+  const crashWindowReached = new Promise(resolve => { enteredCrashWindow = resolve })
+  const origApplyPermission = host1.rt.applyPermission
+  host1.rt.applyPermission = async (bot, sessionId, room) => {
+    if (bot?.id === 'b' && sessionId?.startsWith('fresh-s')) {
+      enteredCrashWindow()
+      return await new Promise(() => {})
+    }
+    return origApplyPermission(bot, sessionId, room)
+  }
+
+  void host1.tool('delegate_work', { to: 'Reviewer', goal: 'Audit interrupted by crash before bind', fresh: true }, 'a')
+  await crashWindowReached
+
+  assert.equal(host1.createdSessions.length, 2)
+  const crashedSid = host1.createdSessions[1].sessionId
+  const crashedWorkBefore = host1.rt.coordDb.listWorks({ botId: 'b', activeOnly: true }).find(w => w.kind === 'task')
+  assert.ok(crashedWorkBefore, 'unbound pending fresh work must be persisted before session creation')
+  assert.equal(crashedWorkBefore.meta?.fresh, true)
+  assert.equal(crashedWorkBefore.meta?.freshPendingBind, true, 'creation intent must be persisted before creating session')
+  assert.equal(crashedWorkBefore.sessionId ?? null, null, 'crashed work has no bound sessionId yet')
+  assert.match(
+    persistedSessions.get(crashedSid)?.title ?? '',
+    new RegExp(`^\\[ds-bot:fresh-work:${crashedWorkBefore.workId}\\]`),
+    'created session persisted metadata must carry work ownership marker for restart recovery',
+  )
+  assert.equal(archivedSet.has(crashedSid), false, 'orphan session is not archived before crash')
+
+  // Hard process exit: dispose runtime without resolving the hung call or deleting home.
+  await host1.stop({ keepHome: true })
+
+  // 3. Boot a fresh host instance over the same home directory + persisted session store.
+  host2 = await startHost(makeSeed(), { home: sharedHome, reuseHome: true, persistedSessions, archivedSet })
+
+  // Startup adoptLiveWork must NEVER rebind crashed fresh works onto Reviewer's continuous main chat.
+  await host2.rt.adoptLiveWork?.()
+  assert.equal(host2.agentOf('b').calls.length, 0, 'startup recovery must never rebind crashed fresh work onto main chat')
+
+  // Also inject a second still-idle unbound crash work (post-load) to verify reconcileFreshDelegations
+  // directly converges still-idle unbound works even if hydrate did not pre-fence them.
+  const idleCrashWorkId = 'w-idle-unbound-crash'
+  const idleCrashSid = 'fresh-orphan-idle'
+  persistedSessions.set(idleCrashSid, {
+    sessionId: idleCrashSid,
+    title: `[ds-bot:fresh-work:${idleCrashWorkId}] Reviewer · Crashed idle`,
+    updatedAt: Date.now(),
+  })
+  host2.rt.coordDb.createWork({
+    workId: idleCrashWorkId,
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: `task:${idleCrashWorkId}`,
+    status: 'idle',
+    meta: { fresh: true, freshPendingBind: true, pendingSessionBind: true },
+  })
+
+  // First reconcile cleans both orphan sessions, closes CLI handles, and converges both unbound works.
+  await host2.rt.reconcileFreshDelegations()
+
+  assert.equal(archivedSet.has(crashedSid), true, 'crashed orphan session must be archived on restart reconcile')
+  assert.equal(archivedSet.has(idleCrashSid), true, 'still-idle crashed orphan session must be archived on reconcile')
+  assert.equal(host2.archivedSessions.filter(item => item.sid === crashedSid && item.opts?.stopActivity === true).length, 1)
+  assert.equal(host2.archivedSessions.filter(item => item.sid === idleCrashSid && item.opts?.stopActivity === true).length, 1)
+  assert.ok(host2.closedLocalAgents.some(item => item.sid === crashedSid && item.reason === 'fresh-delegation-reconcile'), 'crashed orphan CLI handle must be closed')
+  assert.ok(host2.closedLocalAgents.some(item => item.sid === idleCrashSid && item.reason === 'fresh-delegation-reconcile'), 'idle orphan CLI handle must be closed')
+  assert.ok(host2.forgottenLocalAgents.includes(crashedSid), 'crashed orphan CLI handle must be forgotten')
+  assert.ok(host2.forgottenLocalAgents.includes(idleCrashSid), 'idle orphan CLI handle must be forgotten')
+  const crashedCliClosesAfterFirst = host2.closedLocalAgents.filter(item => item.sid === crashedSid).length
+  const idleCliClosesAfterFirst = host2.closedLocalAgents.filter(item => item.sid === idleCrashSid).length
+  const crashedCliForgetsAfterFirst = host2.forgottenLocalAgents.filter(sid => sid === crashedSid).length
+  const idleCliForgetsAfterFirst = host2.forgottenLocalAgents.filter(sid => sid === idleCrashSid).length
+
+  const crashedWorkAfter = host2.rt.coordDb.getWork(crashedWorkBefore.workId)
+  assert.equal(crashedWorkAfter.status, 'stopped', 'unbound crashed work must converge to stopped')
+  assert.equal(crashedWorkAfter.sessionId ?? null, null, 'unbound crashed work must never bind to main chat')
+  assert.equal(crashedWorkAfter.meta?.freshPendingBind, undefined)
+  assert.equal(crashedWorkAfter.meta?.pendingSessionBind, undefined)
+  assert.equal(crashedWorkAfter.meta?.freshReconciled, true)
+
+  const idleWorkAfter = host2.rt.coordDb.getWork(idleCrashWorkId)
+  assert.equal(idleWorkAfter.status, 'stopped', 'still-idle unbound crashed work must converge to stopped')
+  assert.equal(idleWorkAfter.meta?.freshPendingBind, undefined)
+  assert.equal(idleWorkAfter.meta?.pendingSessionBind, undefined)
+  assert.equal(idleWorkAfter.meta?.freshReconciled, true)
+
+  // Normal active bound fresh work on Helper must remain intact and active.
+  const normalWorkAfter = host2.rt.coordDb.getWork(normalWork.workId)
+  assert.ok(!['done', 'failed', 'stopped'].includes(normalWorkAfter.status), 'normal bound fresh work must stay active')
+  assert.equal(normalWorkAfter.sessionId, normalSid)
+  assert.equal(archivedSet.has(normalSid), false, 'normal bound fresh session must not be archived')
+  assert.equal(host2.rt.isFreshDelegationSession(normalSid), true, 'normal bound fresh ownership must stay restored')
+  assert.equal(archivedSet.has('b'), false, 'Reviewer main chat must never be archived')
+  assert.equal(host2.agentOf('b').calls.length, 0, 'Reviewer main chat must stay clean')
+
+  // 4. Second reconcile must be strictly idempotent (zero duplicate archive/CLI cleanup calls).
+  await host2.rt.reconcileFreshDelegations()
+  assert.equal(host2.archivedSessions.filter(item => item.sid === crashedSid).length, 1, 'second reconcile must not re-archive crashedSid')
+  assert.equal(host2.archivedSessions.filter(item => item.sid === idleCrashSid).length, 1, 'second reconcile must not re-archive idleCrashSid')
+  assert.equal(host2.closedLocalAgents.filter(item => item.sid === crashedSid).length, crashedCliClosesAfterFirst, 'second reconcile must not re-close crashedSid CLI')
+  assert.equal(host2.closedLocalAgents.filter(item => item.sid === idleCrashSid).length, idleCliClosesAfterFirst, 'second reconcile must not re-close idleCrashSid CLI')
+  assert.equal(host2.forgottenLocalAgents.filter(sid => sid === crashedSid).length, crashedCliForgetsAfterFirst, 'second reconcile must not re-forget crashedSid CLI')
+  assert.equal(host2.forgottenLocalAgents.filter(sid => sid === idleCrashSid).length, idleCliForgetsAfterFirst, 'second reconcile must not re-forget idleCrashSid CLI')
+  assert.equal(host2.rt.coordDb.getWork(crashedWorkBefore.workId).status, 'stopped')
+  assert.equal(host2.rt.coordDb.getWork(idleCrashWorkId).status, 'stopped')
+  assert.equal(archivedSet.has(normalSid), false)
 })

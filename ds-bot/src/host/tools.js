@@ -766,7 +766,7 @@ export function install(rt) {
               pairExchange: { id: exchangeId, from: sender.id, to: target.id, work: exchangeId },
             },
           },
-          meta: { ...(fromPart ? { fromPart } : {}), when, ...(fresh ? { fresh: true } : {}) },
+          meta: { ...(fromPart ? { fromPart } : {}), when, ...(fresh ? { fresh: true, freshPendingBind: true } : {}) },
         })
       } catch (error) {
         if (error?.code === 'coordination/wait_cycle') {
@@ -788,6 +788,19 @@ export function install(rt) {
         freshSessionId = undefined
         await rt.closeFreshDelegationSession?.(sid, { botId: target.id, reason: 'fresh-delegation-rollback', immediate: true }).catch(() => {})
       }
+      const dropFreshWorkIntent = () => {
+        if (fresh && typeof rt.coordDb?.updateWorkMeta === 'function') {
+          try {
+            rt.coordDb.updateWorkMeta(created.workId, (meta) => {
+              const next = { ...meta }
+              delete next.freshPendingBind
+              delete next.pendingSessionBind
+              return next
+            })
+          } catch {}
+        }
+        rt.dropWork?.(created.workId)
+      }
       if (fresh) {
         try {
           if (typeof rt.openFreshDelegationSession !== 'function') {
@@ -801,7 +814,11 @@ export function install(rt) {
             if (!currentWork || currentWork.status === 'done' || currentWork.status === 'failed' || currentWork.status === 'stopped') {
               throw new Error('Delegated work ended before its fresh isolated session finished opening.')
             }
-            rt.coordDb.updateWorkMeta?.(created.workId, { fresh: true, freshSessionId })
+            rt.coordDb.updateWorkMeta?.(created.workId, (meta) => {
+              const next = { ...meta, fresh: true, freshSessionId }
+              delete next.freshPendingBind
+              return next
+            })
             rt.coordDb.rebindSession(created.workId, freshSessionId, {
               enqueue: true,
               clearPendingBind: true,
@@ -810,7 +827,7 @@ export function install(rt) {
           })
         } catch (error) {
           await rollbackFreshSession()
-          rt.dropWork?.(created.workId)
+          dropFreshWorkIntent()
           throw markUnsent(error)
         }
       }

@@ -2984,18 +2984,66 @@ export function install(rt) {
   // interactive user cards) never treat them as the Bot's continuous main chat.
   const freshDelegations = new Map()
   const closingFreshDelegations = new Map()
+  const openingFreshWorks = new Set()
+  const reconciledOrphanSessions = new Set()
   const hydratedFreshDbs = new WeakSet()
   const FRESH_CLOSE_WAIT_MS = 5_000
+  const FRESH_WORK_TITLE_PREFIX = '[ds-bot:fresh-work:'
+  let reconcileFreshChain = Promise.resolve()
   const isFreshDelegationSession = sessionId => typeof sessionId === 'string' && sessionId !== '' && freshDelegations.has(sessionId)
   const freshDelegationSessionsOf = botId => (typeof botId !== 'string' || botId === ''
     ? []
     : [...freshDelegations.values()].filter(entry => entry.botId === botId && entry.retiring !== true).map(entry => entry.sessionId))
+  const isFreshWorkInFlight = (workId) => {
+    if (typeof workId !== 'string' || workId === '') return false
+    if (openingFreshWorks.has(workId)) return true
+    for (const entry of freshDelegations.values()) {
+      if (entry.workId === workId && entry.retiring !== true) return true
+    }
+    return false
+  }
+  const formatFreshSessionTitle = (botName, title, workId) => {
+    const rawTitle = typeof title === 'string' ? title.trim().replace(/\s+/g, ' ') : ''
+    const cleanTitle = rawTitle === '' ? 'fresh' : (rawTitle.length > 48 ? `${rawTitle.slice(0, 48)}…` : rawTitle)
+    const safeWorkId = typeof workId === 'string' ? workId.trim().replace(/[\]\s]/g, '') : ''
+    if (safeWorkId !== '') return `${FRESH_WORK_TITLE_PREFIX}${safeWorkId}] ${botName} · ${cleanTitle}`
+    return `${botName} · ${cleanTitle}`
+  }
+  const parseFreshWorkIdFromTitle = (title) => {
+    if (typeof title !== 'string' || !title.startsWith(FRESH_WORK_TITLE_PREFIX)) return undefined
+    const end = title.indexOf(']', FRESH_WORK_TITLE_PREFIX.length)
+    if (end <= FRESH_WORK_TITLE_PREFIX.length) return undefined
+    return title.slice(FRESH_WORK_TITLE_PREFIX.length, end) || undefined
+  }
+  const titleFromSessionItem = (item) => {
+    const projected = item?.projections?.values?.title
+    if (typeof projected === 'string') return projected
+    if (typeof projected?.title === 'string') return projected.title
+    if (typeof item?.displayTitle === 'string') return item.displayTitle
+    if (typeof item?.title === 'string') return item.title
+    return ''
+  }
+  const freshWorkIdFromSessionItem = (item) => {
+    if (typeof item?.meta?.freshWorkId === 'string' && item.meta.freshWorkId !== '') return item.meta.freshWorkId
+    if (typeof item?.header?.meta?.freshWorkId === 'string' && item.header.meta.freshWorkId !== '') return item.header.meta.freshWorkId
+    return parseFreshWorkIdFromTitle(titleFromSessionItem(item))
+      ?? parseFreshWorkIdFromTitle(item?.header?.title)
+  }
   const isPersistentTeamSession = (sessionId) => {
     if (rt.groupOwners.has(sessionId) || rt.roomOwners.has(sessionId)) return true
     for (const bot of Object.values(state.bots ?? {})) {
       if (rt.chatOf(bot.id) === sessionId) return true
     }
     return false
+  }
+  const boundFreshSessionIdOf = (work) => {
+    if (typeof work?.sessionId === 'string' && work.sessionId !== '' && !isPersistentTeamSession(work.sessionId)) {
+      return work.sessionId
+    }
+    if (typeof work?.meta?.freshSessionId === 'string' && work.meta.freshSessionId !== '' && !isPersistentTeamSession(work.meta.freshSessionId)) {
+      return work.meta.freshSessionId
+    }
+    return undefined
   }
   const attachFreshDelegationOwner = (sid, botId) => {
     rt.chatOwners.set(sid, botId)
@@ -3007,6 +3055,50 @@ export function install(rt) {
       rt.taskOwners?.delete(sid)
     }
   }
+  const markFreshWorkReconciled = (coordDb, workId) => {
+    if (!coordDb || coordDb.isClosed?.() || coordDb.readonly || !workId) return
+    try {
+      coordDb.updateWorkMeta?.(workId, (meta) => {
+        const next = { ...meta, freshReconciled: true }
+        delete next.freshPendingBind
+        delete next.pendingSessionBind
+        return next
+      })
+    } catch {}
+  }
+  const settleUnboundFreshWork = (coordDb, work, { reason = 'Interrupted before isolated fresh session binding completed.', markReconciled = false } = {}) => {
+    if (!coordDb || coordDb.isClosed?.() || coordDb.readonly || !work?.workId) return false
+    try {
+      return coordDb.transaction(() => {
+        const current = coordDb.getWork(work.workId)
+        if (!current) return false
+        const terminal = current.status === 'done' || current.status === 'failed' || current.status === 'stopped'
+        const needsMetaUpdate = current.meta?.freshPendingBind === true
+          || current.meta?.pendingSessionBind === true
+          || (markReconciled && current.meta?.freshReconciled !== true)
+        if (needsMetaUpdate) {
+          coordDb.updateWorkMeta?.(current.workId, (meta) => {
+            const next = { ...meta }
+            delete next.freshPendingBind
+            delete next.pendingSessionBind
+            if (markReconciled) next.freshReconciled = true
+            return next
+          })
+        }
+        if (terminal) return false
+        const res = coordDb.stopWork(current.workId, {
+          reason,
+          by: 'system',
+          cascadeChildren: true,
+          notifyParents: false,
+        })
+        return res?.settled === true
+      })
+    } catch (error) {
+      rt.warn('ds-bot: closing unbound fresh delegation %s failed: %s', work.workId, error)
+      return false
+    }
+  }
   const hydrateActiveFreshDelegations = () => {
     const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
     if (!coordDb || coordDb.isClosed?.() || hydratedFreshDbs.has(coordDb)) return
@@ -3016,13 +3108,22 @@ export function install(rt) {
     } catch {
       return
     }
-    hydratedFreshDbs.add(coordDb)
+    if (!readOnly() && !coordDb.readonly) hydratedFreshDbs.add(coordDb)
     for (const work of works) {
       if (work?.meta?.fresh !== true) continue
       const terminal = work.status === 'done' || work.status === 'failed' || work.status === 'stopped'
       if (terminal || rt.botOf(work.botId) === undefined) continue
-      const sid = work.sessionId ?? work.meta?.freshSessionId
-      if (typeof sid !== 'string' || sid === '' || isPersistentTeamSession(sid) || freshDelegations.has(sid)) continue
+      const sid = boundFreshSessionIdOf(work)
+      if (work.meta?.freshPendingBind === true || sid === undefined) {
+        // Fence crashed pending-bind fresh works on boot before startup recovery can
+        // rebind them onto the target Bot's continuous main chat; leave `freshReconciled`
+        // unset so `reconcileFreshDelegations()` still discovers and archives any orphan session.
+        if (!readOnly() && !coordDb.readonly && !isFreshWorkInFlight(work.workId)) {
+          settleUnboundFreshWork(coordDb, work, { markReconciled: false })
+        }
+        continue
+      }
+      if (freshDelegations.has(sid)) continue
       freshDelegations.set(sid, {
         sessionId: sid,
         botId: work.botId,
@@ -3045,27 +3146,41 @@ export function install(rt) {
     }
   }
   async function openFreshDelegationSession(bot, { workId, title, workDir } = {}) {
-    await rt.load()
-    if (readOnly()) throw Object.assign(new Error('DS Bot is read-only in this window'), { code: 'bot/read-only' })
-    if (bot === undefined || rt.botOf(bot.id) !== bot) {
-      throw Object.assign(new Error('Unknown Bot'), { code: 'bot/not-found' })
-    }
-    const dir = workDir !== undefined ? (workDir ?? undefined) : rt.workDirOf({ botId: bot.id })
-    const rawTitle = typeof title === 'string' ? title.trim().replace(/\s+/g, ' ') : ''
-    const cleanTitle = rawTitle === '' ? 'fresh' : (rawTitle.length > 48 ? `${rawTitle.slice(0, 48)}…` : rawTitle)
-    const sessionId = await rt.createSession(`${bot.name} · ${cleanTitle}`, { dir, bot })
+    const trackWorkId = typeof workId === 'string' && workId !== '' ? workId : undefined
+    if (trackWorkId !== undefined) openingFreshWorks.add(trackWorkId)
+    let sessionId
     try {
+      await rt.load()
+      if (readOnly()) throw Object.assign(new Error('DS Bot is read-only in this window'), { code: 'bot/read-only' })
+      if (bot === undefined || rt.botOf(bot.id) !== bot) {
+        throw Object.assign(new Error('Unknown Bot'), { code: 'bot/not-found' })
+      }
+      const dir = workDir !== undefined ? (workDir ?? undefined) : rt.workDirOf({ botId: bot.id })
+      const sessionTitle = formatFreshSessionTitle(bot.name, title, trackWorkId)
+      sessionId = await rt.createSession(sessionTitle, { dir, bot })
+      const createdSession = ctx.get?.('agents')?.get?.(sessionId)?.session ?? ctx.sessions?.get?.(sessionId)
+      if (createdSession !== undefined && typeof ctx.sessions?.flush === 'function') {
+        await ctx.sessions.flush(createdSession).catch(() => {})
+      }
       const picked = await freshRoute(bot, undefined, sessionId, dir)
       if (picked !== undefined) await selectRoute({ name: bot.name }, sessionId, picked)
-      await rt.applyPermission(bot, sessionId, undefined)
-        .catch(error => rt.warn('ds-bot: permission for fresh delegation of %s not applied: %s', bot.name, error))
+      try {
+        if (typeof rt.applyPermission === 'function') {
+          await rt.applyPermission(bot, sessionId, undefined)
+        } else if (bot.permission) {
+          throw new Error('Permissions service is unavailable for fresh delegation')
+        }
+      } catch (error) {
+        rt.warn('ds-bot: permission for fresh delegation of %s not applied; aborting fresh delegation: %s', bot.name, error)
+        throw error
+      }
       if (readOnly() || rt.botOf(bot.id) !== bot) {
         throw Object.assign(new Error(readOnly() ? 'DS Bot is read-only in this window' : 'Bot no longer exists'), { code: readOnly() ? 'bot/read-only' : 'bot/not-found' })
       }
       freshDelegations.set(sessionId, {
         sessionId,
         botId: bot.id,
-        ...(typeof workId === 'string' && workId !== '' ? { workId } : {}),
+        ...(trackWorkId !== undefined ? { workId: trackWorkId } : {}),
         createdAt: Date.now(),
         retiring: false,
       })
@@ -3080,12 +3195,13 @@ export function install(rt) {
       rt.syncScopedSession?.(sessionId)
       return { sessionId }
     } catch (error) {
-      freshDelegations.delete(sessionId)
-      detachFreshDelegationOwner(sessionId)
-      rt.syncScopedSession?.(sessionId)
-      await ctx.workspaceRegistry?.archiveSession?.(sessionId, { stopActivity: true })
-        .catch(archiveError => rt.warn('ds-bot: unused fresh delegation of %s not archived: %s', bot.name, archiveError))
+      if (sessionId !== undefined) {
+        await closeFreshDelegationSession(sessionId, { botId: bot?.id, reason: 'fresh-delegation-rollback', immediate: true })
+          .catch(rollbackError => rt.warn('ds-bot: unused fresh delegation of %s not cleaned up: %s', bot?.name ?? sessionId, rollbackError))
+      }
       throw error
+    } finally {
+      if (trackWorkId !== undefined) openingFreshWorks.delete(trackWorkId)
     }
   }
   async function closeFreshDelegationSession(sessionId, { botId, reason = 'fresh-delegation-settled', immediate = false } = {}) {
@@ -3141,20 +3257,113 @@ export function install(rt) {
       rt.forgetSessionTurn?.(sessionId)
       rt.forgetSessionModel?.(sessionId)
       rt.forgetSessionChanges?.(sessionId)
+      let archivedOk = true
       try {
         await ctx.workspaceRegistry?.archiveSession?.(sessionId, { stopActivity: true })
       } catch (error) {
         if (!isSessionArchiveTerminal(sessionId, error)) {
+          archivedOk = false
           rt.warn('ds-bot: fresh delegation %s could not be archived: %s', sessionId, error)
         }
       }
+      if (archivedOk) reconciledOrphanSessions.add(sessionId)
       rt.releaseSession?.(sessionId, { reason })
-      return true
+      return archivedOk
     })().finally(() => {
       if (closingFreshDelegations.get(sessionId) === run) closingFreshDelegations.delete(sessionId)
     })
     closingFreshDelegations.set(sessionId, run)
     return run
+  }
+  async function discoverFreshWorkSessions(archivedSet, { scanUnownedPages = false } = {}) {
+    const found = new Map() // sessionId -> workId
+    let reliable = true
+    const record = (sid, workId) => {
+      if (typeof sid !== 'string' || sid === '' || typeof workId !== 'string' || workId === '') return
+      if (isPersistentTeamSession(sid) || archivedSet?.has(sid) || reconciledOrphanSessions.has(sid)) return
+      if (!found.has(sid)) found.set(sid, workId)
+    }
+    const scanPageForFreshTitle = async (sid) => {
+      if (!scanUnownedPages || typeof ctx.sessionController?.page !== 'function' || rt.isTeamSession?.(sid)) return
+      try {
+        const page = await ctx.sessionController.page({ address: { kind: 'session', sessionId: sid }, maxMessages: 20 }, AbortSignal.timeout(4_000))
+        const records = Array.isArray(page?.records) ? page.records : []
+        for (let i = records.length - 1; i >= 0; i -= 1) {
+          const ev = records[i]?.event
+          if (ev?.type !== 'session/title') continue
+          const pageWorkId = parseFreshWorkIdFromTitle(ev.data?.title)
+          if (pageWorkId !== undefined) record(sid, pageWorkId)
+          break
+        }
+      } catch {
+        reliable = false
+      }
+    }
+    const liveAgents = ctx.get?.('agents')
+    if (liveAgents !== undefined && typeof liveAgents.values === 'function') {
+      for (const agent of liveAgents.values()) {
+        const sid = agent?.id ?? agent?.session?.id
+        const session = agent?.session
+        if (typeof sid !== 'string' || sid === '' || session === undefined) continue
+        const title = ctx.sessionTitle?.get?.(session)?.title
+          ?? (typeof session.title === 'string' ? session.title : undefined)
+          ?? (typeof session.header?.title === 'string' ? session.header.title : undefined)
+        const workId = (typeof session.meta?.freshWorkId === 'string' && session.meta.freshWorkId !== '' ? session.meta.freshWorkId : undefined)
+          ?? parseFreshWorkIdFromTitle(title)
+        if (workId !== undefined) record(sid, workId)
+      }
+    }
+    let usedControllerList = false
+    if (typeof ctx.sessionController?.list === 'function') {
+      try {
+        const listed = await ctx.sessionController.list({}, AbortSignal.timeout(10_000))
+        const items = Array.isArray(listed?.items) ? listed.items : (Array.isArray(listed) ? listed : [])
+        usedControllerList = true
+        for (const item of items) {
+          const sid = item?.sessionId ?? item?.id
+          if (typeof sid !== 'string' || sid === '' || found.has(sid) || isPersistentTeamSession(sid) || archivedSet?.has(sid) || reconciledOrphanSessions.has(sid)) continue
+          const workId = freshWorkIdFromSessionItem(item)
+          if (workId !== undefined) {
+            record(sid, workId)
+          } else if (titleFromSessionItem(item) === '') {
+            await scanPageForFreshTitle(sid)
+          }
+        }
+      } catch {
+        reliable = false
+      }
+    }
+    if (!usedControllerList) {
+      const query = ctx.get?.('sessionQuery')
+      const persistence = ctx.get?.('sessionPersistence')
+      const rawSnaps = []
+      if (typeof query?.listSessions === 'function') {
+        try {
+          const list = await query.listSessions()
+          if (Array.isArray(list)) rawSnaps.push(...list)
+        } catch {
+          reliable = false
+        }
+      } else if (typeof persistence?.list === 'function') {
+        try {
+          const list = await persistence.list({ signal: AbortSignal.timeout(10_000) })
+          if (Array.isArray(list)) rawSnaps.push(...list)
+        } catch {
+          reliable = false
+        }
+      }
+      for (const snap of rawSnaps) {
+        const sid = snap?.sessionId ?? snap?.id ?? snap?.header?.id
+        if (typeof sid !== 'string' || sid === '' || found.has(sid) || isPersistentTeamSession(sid) || archivedSet?.has(sid) || reconciledOrphanSessions.has(sid)) continue
+        const directWorkId = freshWorkIdFromSessionItem(snap)
+        if (directWorkId !== undefined) {
+          record(sid, directWorkId)
+          continue
+        }
+        await scanPageForFreshTitle(sid)
+      }
+    }
+    return { found, reliable }
   }
   function handleFreshDelegationSettled(payload) {
     const works = []
@@ -3182,7 +3391,7 @@ export function install(rt) {
       })
     }
   }
-  async function reconcileFreshDelegations() {
+  async function runReconcileFreshDelegations() {
     await rt.load()
     if (readOnly()) return
     const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
@@ -3198,36 +3407,114 @@ export function install(rt) {
     } catch {
       return
     }
-    const works = [...byId.values()]
     let archivedSet
     try {
       const ids = ctx.workspaceRegistry?.archivedSessionIds
       if (ids !== undefined) archivedSet = new Set(ids)
     } catch {}
-    for (const work of works) {
-      if (work?.meta?.fresh !== true) continue
-      const sid = work.sessionId ?? work.meta?.freshSessionId
-      if (typeof sid !== 'string' || sid === '' || isPersistentTeamSession(sid)) continue
+    const freshWorks = [...byId.values()].filter(work => work?.meta?.fresh === true)
+    if (freshWorks.length === 0) return
+    const needsDiscovery = freshWorks.some((work) => {
+      if (work.meta?.freshReconciled === true) return false
+      if (isFreshWorkInFlight(work.workId)) return false
       const terminal = work.status === 'done' || work.status === 'failed' || work.status === 'stopped'
+      const boundSid = boundFreshSessionIdOf(work)
+      if (!terminal && (work.meta?.freshPendingBind === true || boundSid === undefined)) return true
+      if ((terminal || rt.botOf(work.botId) === undefined) && boundSid === undefined) return true
+      return false
+    })
+    const sessionsByWorkId = new Map()
+    let discoveryReliable = true
+    if (needsDiscovery) {
+      const { found: discovered, reliable } = await discoverFreshWorkSessions(archivedSet, { scanUnownedPages: true })
+      discoveryReliable = reliable
+      for (const [sid, workId] of discovered.entries()) {
+        if (!byId.has(workId)) {
+          try {
+            const loaded = coordDb.getWork(workId)
+            if (loaded?.meta?.fresh === true) {
+              byId.set(workId, loaded)
+              freshWorks.push(loaded)
+            }
+          } catch {}
+        }
+        let set = sessionsByWorkId.get(workId)
+        if (set === undefined) sessionsByWorkId.set(workId, set = new Set())
+        set.add(sid)
+      }
+    }
+    const archiveOrphanSession = async (sid, work) => {
+      if (typeof sid !== 'string' || sid === '' || isPersistentTeamSession(sid)) return true
+      if (archivedSet?.has(sid) || reconciledOrphanSessions.has(sid)) return true
+      try {
+        const ok = await closeFreshDelegationSession(sid, { botId: work.botId, workId: work.workId, reason: 'fresh-delegation-reconcile', immediate: true })
+        if (ok) archivedSet?.add(sid)
+        return ok
+      } catch (error) {
+        rt.warn('ds-bot: reconciling fresh delegation %s failed: %s', sid, error)
+        return false
+      }
+    }
+    for (const work of freshWorks) {
+      const terminal = work.status === 'done' || work.status === 'failed' || work.status === 'stopped'
+      const boundSid = boundFreshSessionIdOf(work)
+      const discoveredSids = sessionsByWorkId.get(work.workId)
+      const unboundPending = !terminal && (work.meta?.freshPendingBind === true || boundSid === undefined)
+      if (unboundPending) {
+        if (isFreshWorkInFlight(work.workId)) continue
+        const candidates = new Set()
+        if (boundSid !== undefined) candidates.add(boundSid)
+        if (discoveredSids !== undefined) {
+          for (const sid of discoveredSids) candidates.add(sid)
+        }
+        let allArchived = discoveryReliable
+        for (const sid of candidates) {
+          if (!await archiveOrphanSession(sid, work)) allArchived = false
+        }
+        settleUnboundFreshWork(coordDb, work, { markReconciled: allArchived })
+        continue
+      }
       if (terminal || rt.botOf(work.botId) === undefined) {
-        if (archivedSet === undefined || !archivedSet.has(sid)) {
-          await closeFreshDelegationSession(sid, { botId: work.botId, workId: work.workId, reason: 'fresh-delegation-reconcile', immediate: true })
-            .catch(error => rt.warn('ds-bot: reconciling fresh delegation %s failed: %s', sid, error))
+        if (terminal && work.meta?.freshReconciled === true && (boundSid === undefined || archivedSet?.has(boundSid) || reconciledOrphanSessions.has(boundSid))) {
+          continue
+        }
+        const candidates = new Set()
+        if (boundSid !== undefined) candidates.add(boundSid)
+        if (discoveredSids !== undefined) {
+          for (const sid of discoveredSids) candidates.add(sid)
+        }
+        let allArchived = boundSid !== undefined || discoveryReliable
+        for (const sid of candidates) {
+          if (!await archiveOrphanSession(sid, work)) allArchived = false
+        }
+        if (terminal && allArchived && work.meta?.freshReconciled !== true) {
+          markFreshWorkReconciled(coordDb, work.workId)
         }
         continue
       }
-      if (!freshDelegations.has(sid)) {
-        freshDelegations.set(sid, {
-          sessionId: sid,
+      // Active, properly bound fresh work: preserve it and restore ownership.
+      if (discoveredSids !== undefined) {
+        for (const sid of discoveredSids) {
+          if (sid !== boundSid) await archiveOrphanSession(sid, work)
+        }
+      }
+      if (!freshDelegations.has(boundSid)) {
+        freshDelegations.set(boundSid, {
+          sessionId: boundSid,
           botId: work.botId,
           workId: work.workId,
           createdAt: work.createdAt ?? Date.now(),
           retiring: false,
         })
-        attachFreshDelegationOwner(sid, work.botId)
-        rt.syncScopedSession?.(sid)
+        attachFreshDelegationOwner(boundSid, work.botId)
+        rt.syncScopedSession?.(boundSid)
       }
     }
+  }
+  function reconcileFreshDelegations() {
+    const next = reconcileFreshChain.catch(() => {}).then(() => runReconcileFreshDelegations())
+    reconcileFreshChain = next
+    return next
   }
 
   const placeOf = (sessionId) => {
@@ -6511,6 +6798,8 @@ export function install(rt) {
       heldRetryTimer = undefined
       freshDelegations.clear()
       closingFreshDelegations.clear()
+      openingFreshWorks.clear()
+      reconciledOrphanSessions.clear()
       taskRotationCooldowns.clear()
     }
   }, 'ds-bot: hand on input kept in earlier parts')
