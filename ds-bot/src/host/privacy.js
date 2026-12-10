@@ -2846,7 +2846,7 @@ function shellDialectForTool(toolName) {
 }
 
 function inferTerminalDialect(args, opened) {
-  const candidates = [args?.type, args?.shell, args?.command, args?.cmd, opened?.type, opened?.shell, opened?.command]
+  const candidates = [args?.shell, args?.command, args?.cmd, opened?.shell, opened?.command]
   for (const raw of candidates) {
     if (typeof raw !== 'string' || raw.trim() === '') continue
     const first = raw.trim().split(/\s+/)[0].replace(/^["']|["']$/g, '')
@@ -2996,7 +2996,7 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
       while (i + 1 < text.length && text[i + 1] !== '\n' && text[i + 1] !== '\r') i += 1
       continue
     }
-    if (ch === "'" || ch === '"') {
+    if (ch === '"' || (!isCmd && ch === "'")) {
       startToken()
       tokenQuoted = true
       quote = ch
@@ -4234,9 +4234,10 @@ function isSynchronousGuaranteedFor(forHeader, forLoopEndIdx, events, { prevBran
 // `P="$P/sub"`, or cyclic assignments), widen it to `SHELL_VAR_INDETERMINATE` so
 // subsequent path checks fail closed instead of keeping only single-iteration values.
 // Uses copy-on-write overlays so N overflowed vars + N sequential loops stay strictly O(N).
-function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, cwdStackDepth, initialForBinding = null) {
+function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initialForBinding = null) {
   const simVars = createLocalVarOverlay(localVars)
   const simCwds = new Set(cwdSet)
+  let simCwdTruncated = false
   const runPass = () => {
     const subStack = []
     let curVars = simVars
@@ -4286,7 +4287,9 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, cwdSta
           for (const expanded of meta.values) {
             if (SHELL_GLOB_RE.test(expanded)) continue
             for (const resolved of resolvePathVariants(expanded, baseDir)) {
+              if (curCwds.has(resolved)) continue
               if (curCwds.size < 16) curCwds.add(resolved)
+              else if (subStack.length === 0) simCwdTruncated = true
             }
           }
         }
@@ -4311,12 +4314,14 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, cwdSta
   if (simVars.overflowedVars) {
     for (const k of simVars.overflowedVars) addOverflowedVar(localVars, k)
   }
-  let cwdWidened = false
-  if (simCwds.size !== cwdsAfter1.size || [...simCwds].some(d => !cwdsAfter1.has(d))) {
+  let cwdWidened = simCwdTruncated
+  if (simCwdTruncated || simCwds.size !== cwdsAfter1.size || [...simCwds].some(d => !cwdsAfter1.has(d))) {
     for (const d of simCwds) {
+      if (cwdSet.has(d)) continue
       if (cwdSet.size < 16) cwdSet.add(d)
+      else cwdWidened = true
     }
-    if (cwdStackDepth === 0) cwdWidened = true
+    cwdWidened = true
   }
   return { cwdWidened, widenedVars }
 }
@@ -4673,7 +4678,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     if (prevLoopDepth === 0 && stripped.openedLoop) {
       const loopEndIdx = forLoopEndIdx !== -1 ? forLoopEndIdx : (loopEndMap.get(evIdx) ?? (events.length - 1))
       const initialForBinding = forHeader !== null ? { loopVar: forHeader.loopVar, expandedWords: forExpandedWords } : null
-      const widened = widenLoopBody(events, evIdx, loopEndIdx, vars, localVars, cwdSet, cwdStack.length, initialForBinding)
+      const widened = widenLoopBody(events, evIdx, loopEndIdx, vars, localVars, cwdSet, initialForBinding)
       if (widened.cwdWidened) cwdUncertain = true
       widenedVars = widened.widenedVars
     }
@@ -5471,7 +5476,7 @@ export function install(rt) {
           if (prevLoopDepth === 0 && stripped.openedLoop) {
             const loopEndIdx = forLoopEndIdx !== -1 ? forLoopEndIdx : (loopEndMap.get(evIdx) ?? (events.length - 1))
             const initialForBinding = forHeader !== null ? { loopVar: forHeader.loopVar, expandedWords: forExpandedWords } : null
-            const widened = widenLoopBody(events, evIdx, loopEndIdx, activeVars, localVars, new Set(baseList.filter(Boolean)), varStack.length, initialForBinding)
+            const widened = widenLoopBody(events, evIdx, loopEndIdx, activeVars, localVars, new Set(baseList.filter(Boolean)), initialForBinding)
             widenedVars = widened.widenedVars
           }
           const conditional = prevSep === '&&' || prevSep === '||' || prevSep === '|' || branchDepth > 0

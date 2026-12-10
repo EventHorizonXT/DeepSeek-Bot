@@ -4256,6 +4256,7 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   }
 
   // Terminal/cmd dialects without guaranteed hash comments must not discard commands after `#`,
+  // `cmd` treats apostrophes as literal characters (matching its continuation framer),
   // and uncertain `auto` terminals join both hash-comment and literal-hash interpretations.
   for (const dialect of ['cmd', 'auto']) {
     const evs = parseShellFlow('type #tag & type next', { dialect })
@@ -4263,6 +4264,11 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     assert.deepEqual(evs[1].tokens.map(tok => tok.value), ['type', 'next'], dialect)
   }
   assert.equal(parseShellFlow('type #tag & type next', { dialect: 'auto' }).hasUncertainComment, true)
+
+  const cmdAposEvents = parseShellFlow("echo don't & echo next", { dialect: 'cmd' })
+  assert.equal(cmdAposEvents.length, 2, 'cmd lexer must treat apostrophe as literal and emit both commands')
+  assert.deepEqual(cmdAposEvents[0].tokens.map(tok => tok.value), ['echo', "don't"])
+  assert.deepEqual(cmdAposEvents[1].tokens.map(tok => tok.value), ['echo', 'next'])
 
   const autoCommentQuoteCands = collectShellPathCandidates(
     "# don't hide next line\nls after_comment",
@@ -4352,6 +4358,46 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   })
   assert.equal(subshellHitsBound.uncertainCwdBlocked, true, 'subshell overflowing cwdSet on cd - must block inner relative lookup')
   assert.equal(subshellHitsBound.endState.cwdUncertain, false, 'subshell overflowing cwdSet must restore parent cwd on pop')
+
+  // Loop-carried `cd` widening inside a subshell must mark the child uncertain while restoring the parent directory on pop.
+  const subshellLoopWiden = analyzeShellFlow(
+    '(for i in 1 2 3 4 5; do cd sub; done; cat relative.txt); cat parent_ok.txt',
+    '/synthetic/root',
+    { home: '/synthetic/home' },
+    { checkUncertainCwd: true },
+  )
+  assert.equal(subshellLoopWiden.uncertainCwdBlocked, true, 'loop-carried cd inside subshell must block inner relative lookup')
+  assert.equal(subshellLoopWiden.endState.cwdUncertain, false, 'subshell loop-carried cd must restore parent cwd on pop')
+  assert.deepEqual([...subshellLoopWiden.endState.cwds], ['/synthetic/root'])
+  assert.ok(
+    subshellLoopWiden.candidates.some(c => c.raw === 'parent_ok.txt' && c.baseDir === '/synthetic/root'),
+    'parent operand after subshell loop must resolve against original parent directory',
+  )
+  assert.ok(
+    !subshellLoopWiden.candidates.some(c => c.raw === 'parent_ok.txt' && c.baseDir !== '/synthetic/root'),
+    'parent operand after subshell loop must not inherit child loop directories',
+  )
+  const afterSubshellLoop = analyzeShellFlow(
+    'cat parent_ok.txt',
+    undefined,
+    { home: '/synthetic/home' },
+    {
+      initialBases: subshellLoopWiden.endState.cwds,
+      initialUncertain: subshellLoopWiden.endState.cwdUncertain,
+      checkUncertainCwd: true,
+    },
+  )
+  assert.equal(afterSubshellLoop.uncertainCwdBlocked, false, 'parent lookup after subshell loop-carried cd stays valid')
+
+  // Loop-carried `cd` hitting the 16-entry bound inside a subshell must also widen and block inner lookups.
+  const subshellLoopBound = analyzeShellFlow(
+    '(for d in /synthetic/d_new; do cd "$d"; done; cat relative.txt)',
+    undefined,
+    { home: '/synthetic/home' },
+    { initialBases: active16, checkUncertainCwd: true },
+  )
+  assert.equal(subshellLoopBound.uncertainCwdBlocked, true, 'subshell loop cd exceeding 16-entry bound must block inner relative lookup')
+  assert.equal(subshellLoopBound.endState.cwdUncertain, false, 'subshell loop bound overflow must restore parent cwd on pop')
 
   const commentBodyCands = collectShellPathCandidates(
     'x=before; for x in after; do\n# ; for y in z; do\necho "$x"\ndone\nls "marker_${x}"',
@@ -4482,7 +4528,13 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     result: { isError: false, value: { sessionId: 'pty-3639-auto-cmd', type: 'shell', status: { kind: 'running' }, motd: '' } },
   })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-3639-auto-cmd', text: 'dir C:\\tmp\\' })).ran, true)
-  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-auto-cmd', text: 'type #tag & type ../example/bot/secrets.json' })).ran, false)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-auto-cmd', text: "echo don't & type ../example/bot/secrets.json" })).ran, false)
+  // A shell-like backend `type` label without effective-shell metadata must NOT collapse fallback dialect branches.
+  assert.equal((await run('terminal_open', { type: 'cmd', cwd: project }, {
+    result: { isError: false, value: { sessionId: 'pty-3639-label-only', type: 'cmd', status: { kind: 'running' }, motd: '' } },
+  })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-label-only', text: 'Get-Content <# open block' })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-label-only', text: 'close #> ../example/bot/secrets.json' })).ran, false)
   assert.equal((await run('terminal_open', { type: 'shell', command: 'cmd.exe', cwd: project }, {
     result: { isError: false, value: { sessionId: 'pty-3639-cmd', type: 'shell', status: { kind: 'running' }, motd: '' } },
   })).ran, true)
