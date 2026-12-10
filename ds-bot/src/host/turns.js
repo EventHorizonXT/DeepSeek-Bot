@@ -1397,9 +1397,20 @@ export function install(rt) {
     return bots
   }
 
-  const turnsView = () => Object.fromEntries([...live]
-    .filter(([, entry]) => entry.turn !== undefined && entry.since !== undefined && !isQuietHandoff(entry))
-    .map(([id, entry]) => [id, entry.since]))
+  const turnsView = () => {
+    const turns = Object.fromEntries([...live]
+      .filter(([, entry]) => entry.turn !== undefined && entry.since !== undefined && !isQuietHandoff(entry))
+      .map(([id, entry]) => [id, entry.since]))
+    for (const round of roomProgress.values()) {
+      if (!Number.isFinite(round?.startedAt) || round.startedAt <= 0) continue
+      const room = rt.roomOf?.(round.roomId)
+      const roomSessionId = room ? (rt.sessionOfRoom?.(room) ?? room.id) : round.roomId
+      if (roomSessionId && (turns[roomSessionId] === undefined || round.startedAt < turns[roomSessionId])) {
+        turns[roomSessionId] = round.startedAt
+      }
+    }
+    return turns
+  }
 
   const steeredView = () => Object.fromEntries([...live]
     .filter(([, entry]) => entry.turn !== undefined && entry.steeredAt !== undefined)

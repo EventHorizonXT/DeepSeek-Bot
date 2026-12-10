@@ -1754,6 +1754,8 @@ export interface HostRuntime {
   terminalDispose: any
   /** @owner src/host/workspace-panel.js */
   terminalEndpoint: any
+  /** @owner src/host/providers.js */
+  testProvider: any
   /** @owner src/host/thinking.js */
   thinkingOf: any
   /** @owner src/host/memory.js */
