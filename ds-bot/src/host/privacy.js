@@ -492,6 +492,7 @@ const asShell = (path) => {
 
 const SHELL_GLOB_RE = /[*?[{`$]/
 const SHELL_VAR_UNSET = Symbol('shell-var-unset')
+const SHELL_VAR_AMBIENT_PWD = Symbol('shell-var-ambient-pwd')
 const SHELL_VAR_INDETERMINATE_LIMIT = Symbol('shell-var-indeterminate-limit')
 const SHELL_VAR_INDETERMINATE_TILDE = Symbol('shell-var-indeterminate-tilde')
 const SHELL_VAR_INDETERMINATE_OPAQUE = Symbol('shell-var-indeterminate-opaque')
@@ -752,10 +753,12 @@ function lookupShellVar(name, vars, pwd) {
 
 function packShellVarValues(items, indeterminateReason = undefined) {
   let hasUnset = false
+  let hasAmbientPwd = false
   let reason = indeterminateReason === true ? 'opaque' : (indeterminateReason || undefined)
   const strs = []
   for (const v of items) {
     if (v === SHELL_VAR_UNSET) hasUnset = true
+    else if (v === SHELL_VAR_AMBIENT_PWD) hasAmbientPwd = true
     else if (reasonOfSentinel(v) !== undefined) reason = mergeIndeterminateReason(reason, reasonOfSentinel(v))
     else if (typeof v === 'string') {
       if (v.length <= 4096) strs.push(v)
@@ -766,8 +769,23 @@ function packShellVarValues(items, indeterminateReason = undefined) {
   if (unique.length > MAX_EXPAND_VARIANTS) reason = mergeIndeterminateReason(reason, 'limit')
   const out = unique.slice(0, MAX_EXPAND_VARIANTS)
   if (hasUnset) out.push(SHELL_VAR_UNSET)
+  if (hasAmbientPwd) out.push(SHELL_VAR_AMBIENT_PWD)
   if (reason !== undefined) out.push(sentinelForReason(reason))
   return out
+}
+
+function materializeAmbientPwd(values, pwd) {
+  if (!values || !values.includes(SHELL_VAR_AMBIENT_PWD)) return values
+  const out = []
+  for (const v of values) {
+    if (v === SHELL_VAR_AMBIENT_PWD) {
+      if (pwd !== undefined) out.push(pwd)
+    } else {
+      out.push(v)
+    }
+  }
+  const packed = packShellVarValues(out)
+  return packed.length > 0 ? packed : undefined
 }
 
 const MAX_LOCAL_VAR_OVERLAY_DEPTH = 8
@@ -946,7 +964,10 @@ function resolveShellVarValues(name, vars, pwd, localVars, { caseInsensitive = f
       const mapped = getLocalVarEntryCI(localVars, lower)
       const overflowed = hasOverflowedVar(localVars, name, { caseInsensitive: true })
       if (mapped !== undefined && mapped.length > 0) {
-        return overflowed ? packShellVarValues([...mapped, SHELL_VAR_INDETERMINATE_OPAQUE]) : mapped
+        const resolved = materializeAmbientPwd(mapped, pwd)
+        if (resolved !== undefined && resolved.length > 0) {
+          return overflowed ? packShellVarValues([...resolved, SHELL_VAR_INDETERMINATE_OPAQUE]) : resolved
+        }
       }
       if (overflowed) {
         const builtin = lookupShellVar(name, vars, pwd)
@@ -954,7 +975,10 @@ function resolveShellVarValues(name, vars, pwd, localVars, { caseInsensitive = f
       }
     } else {
       const direct = getLocalVarEntry(localVars, name)
-      if (direct !== undefined && direct.length > 0) return direct
+      if (direct !== undefined && direct.length > 0) {
+        const resolved = materializeAmbientPwd(direct, pwd)
+        if (resolved !== undefined && resolved.length > 0) return resolved
+      }
       if (hasOverflowedVar(localVars, name)) {
         const builtin = lookupShellVar(name, vars, pwd)
         return builtin !== undefined ? [builtin, SHELL_VAR_INDETERMINATE_OPAQUE] : [SHELL_VAR_INDETERMINATE_OPAQUE]
@@ -3302,6 +3326,7 @@ function recordLocalVar(map, name, values, { append = false, conditional = false
   }
   let incomingReason
   let incomingUnset = false
+  let incomingAmbientPwd = false
   const clean = []
   for (const v of values) {
     const sentinelReason = reasonOfSentinel(v)
@@ -3309,18 +3334,20 @@ function recordLocalVar(map, name, values, { append = false, conditional = false
       incomingReason = mergeIndeterminateReason(incomingReason, sentinelReason)
     } else if (v === SHELL_VAR_UNSET) {
       incomingUnset = true
+    } else if (v === SHELL_VAR_AMBIENT_PWD) {
+      incomingAmbientPwd = true
     } else if (typeof v === 'string') {
       if (v.length <= 4096) clean.push(v)
       else incomingReason = mergeIndeterminateReason(incomingReason, 'opaque')
     }
   }
-  if (clean.length === 0 && incomingReason === undefined && !incomingUnset) return
+  if (clean.length === 0 && incomingReason === undefined && !incomingUnset && !incomingAmbientPwd) return
 
   let prev
   if (existing !== undefined) {
     prev = existing
   } else if (defaultValues !== undefined && defaultValues.length > 0) {
-    prev = defaultValues.filter(v => v === SHELL_VAR_UNSET || reasonOfSentinel(v) !== undefined || (typeof v === 'string' && v.length <= 4096))
+    prev = defaultValues.filter(v => v === SHELL_VAR_UNSET || v === SHELL_VAR_AMBIENT_PWD || reasonOfSentinel(v) !== undefined || (typeof v === 'string' && v.length <= 4096))
   } else if (conditional) {
     prev = [SHELL_VAR_UNSET]
   } else {
@@ -3328,16 +3355,19 @@ function recordLocalVar(map, name, values, { append = false, conditional = false
   }
 
   let hasUnset = incomingUnset
+  let hasAmbientPwd = incomingAmbientPwd
   let indetReason = incomingReason
   const prevStrs = []
   for (const p of prev) {
     if (p === SHELL_VAR_UNSET) hasUnset = true
+    else if (p === SHELL_VAR_AMBIENT_PWD) hasAmbientPwd = true
     else if (reasonOfSentinel(p) !== undefined) indetReason = mergeIndeterminateReason(indetReason, reasonOfSentinel(p))
     else if (typeof p === 'string') prevStrs.push(p)
   }
 
   let nextStrs
   if (append) {
+    if (hasAmbientPwd) indetReason = mergeIndeterminateReason(indetReason, 'opaque')
     const base = prevStrs.length > 0 ? prevStrs : ['']
     if (hasUnset && !base.includes('')) base.push('')
     nextStrs = []
@@ -3348,12 +3378,13 @@ function recordLocalVar(map, name, values, { append = false, conditional = false
       }
     }
     if (conditional) nextStrs = [...prevStrs, ...nextStrs]
-    else hasUnset = false
+    else { hasUnset = false; hasAmbientPwd = false }
   } else if (conditional) {
     nextStrs = [...prevStrs, ...clean]
   } else {
     nextStrs = clean
     hasUnset = incomingUnset
+    hasAmbientPwd = incomingAmbientPwd
     indetReason = incomingReason
   }
 
@@ -3361,6 +3392,7 @@ function recordLocalVar(map, name, values, { append = false, conditional = false
   if (uniqueStrs.length > MAX_EXPAND_VARIANTS) indetReason = mergeIndeterminateReason(indetReason, 'limit')
   const packed = uniqueStrs.slice(0, MAX_EXPAND_VARIANTS)
   if (hasUnset) packed.push(SHELL_VAR_UNSET)
+  if (hasAmbientPwd) packed.push(SHELL_VAR_AMBIENT_PWD)
   if (indetReason !== undefined) packed.push(sentinelForReason(indetReason))
   setLocalVarEntry(map, name, packed)
 }
@@ -4726,6 +4758,10 @@ export function mergeShellFlowEndStates(states, vars) {
         overflowed = true
         continue
       }
+      if (name.toUpperCase() === 'PWD') {
+        merged.push(SHELL_VAR_AMBIENT_PWD)
+        continue
+      }
       const stateBases = state.cwds.size > 0 ? [...state.cwds] : [undefined]
       const ambient = []
       if (vars) {
@@ -4761,6 +4797,10 @@ export function mergeShellFlowEndStates(states, vars) {
       }
       if (hasOverflowedVar(state.localVars, lower, { caseInsensitive: true })) {
         overflowedCI = true
+        continue
+      }
+      if (lower === 'pwd') {
+        mergedCI.push(SHELL_VAR_AMBIENT_PWD)
         continue
       }
       const stateBases = state.cwds.size > 0 ? [...state.cwds] : [undefined]

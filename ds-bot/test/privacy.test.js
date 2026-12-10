@@ -4859,6 +4859,42 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   assert.ok(ciPwdCleared.candidates.some(c => c.raw === 'pwd_/tmp'), 'refreshed PWD resolves to new cwd /tmp')
   assert.ok(!ciPwdCleared.candidates.some(c => c.raw === 'pwd_/synthetic/old_pwd'), 'refreshed PWD drops stale parent PWD')
 
+  // Joining a state with ambient (or uppercase) PWD and a sibling state with an explicit lowercase `pwd`
+  // alias must keep the ambient alternative symbolic so a verified `cd /tmp` resolves to BOTH `/tmp`
+  // and the surviving lowercase alias (matching every value obtained by refreshing each state separately),
+  // without retaining the former cwd.
+  for (const [label, state1Script] of [
+    ['ambient PWD vs explicit lowercase pwd', 'echo ok'],
+    ['explicit uppercase PWD vs explicit lowercase pwd', 'set PWD=/synthetic/explicit_old_pwd'],
+  ]) {
+    const s1 = analyzeShellFlow(state1Script, '/synthetic/old_cwd', { home: '/synthetic/home' }, { dialect: 'cmd' }).endState
+    const s2 = analyzeShellFlow('set pwd=explicit_lower_pwd', '/synthetic/old_cwd', { home: '/synthetic/home' }, { dialect: 'cmd' }).endState
+    const joinedPwd = mergeShellFlowEndStates([s1, s2], { home: '/synthetic/home' })
+    const r1 = analyzeShellFlow('cd /tmp\ntype p_%PWD%', undefined, { home: '/synthetic/home' }, {
+      initialBases: s1.cwds,
+      initialLocalVars: s1.localVars,
+      dialect: 'cmd',
+    })
+    const r2 = analyzeShellFlow('cd /tmp\ntype p_%PWD%', undefined, { home: '/synthetic/home' }, {
+      initialBases: s2.cwds,
+      initialLocalVars: s2.localVars,
+      dialect: 'cmd',
+    })
+    const rJoined = analyzeShellFlow('cd /tmp\ntype p_%PWD%', undefined, { home: '/synthetic/home' }, {
+      initialBases: joinedPwd.cwds,
+      initialLocalVars: joinedPwd.localVars,
+      dialect: 'cmd',
+    })
+    const separateMarkers = new Set([...r1.candidates, ...r2.candidates].map(c => c.raw).filter(r => r.startsWith('p_')))
+    const joinedMarkers = new Set(rJoined.candidates.map(c => c.raw).filter(r => r.startsWith('p_')))
+    assert.ok(separateMarkers.has('p_/tmp') && separateMarkers.has('p_explicit_lower_pwd'), `${label}: separate refresh baseline`)
+    for (const expected of separateMarkers) {
+      assert.ok(joinedMarkers.has(expected), `${label}: joined refresh must retain ${expected}`)
+    }
+    assert.ok(!joinedMarkers.has('p_/synthetic/old_cwd'), `${label}: joined refresh must not retain former ambient cwd`)
+    assert.ok(!joinedMarkers.has('p_/synthetic/explicit_old_pwd'), `${label}: joined refresh must not retain stale uppercase PWD`)
+  }
+
   // Saturated overlays (`overflowedAll`) must treat exact and case-insensitive Windows spellings
   // identically (using a prepopulated state so lookup results are distinct from assignment operands)
   // and retain concrete values joined with a saturated sibling state.
