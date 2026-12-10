@@ -36,6 +36,18 @@ export interface UploadedStage {
   size: number
 }
 
+// Client-side filename cleaning mirrors the host's stage sanitization exactly so
+// the echo row's name matches what the optimistic row shows and the outbox can retire.
+const MAX_FILENAME_LENGTH = 255
+
+export function sanitizeAttachmentName(raw: string): string {
+  const base = (raw.split(/[\\/]/).pop() ?? '').replace(/[\x00-\x1f\x7f]/g, '').trim()
+  const dot = base.lastIndexOf('.')
+  const extension = dot > 0 && base.length - dot < MAX_FILENAME_LENGTH ? base.slice(dot) : ''
+  return base === '' || base === '.' || base === '..' ? 'upload.bin'
+    : base.length <= MAX_FILENAME_LENGTH ? base : base.slice(0, MAX_FILENAME_LENGTH - extension.length) + extension
+}
+
 export function bytesToBase64(bytes: Uint8Array): string {
   if (typeof Buffer !== 'undefined') {
     return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64')

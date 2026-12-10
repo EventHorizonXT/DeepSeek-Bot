@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { pickFiles, pickImages, prepareWebFiles } from '../../team/attachment-picker'
 import { useTeam } from '../../team/context.tsx'
@@ -10,6 +10,7 @@ import { t } from '../../ui/i18n.ts'
 import { ArrowUpIcon, CloseIcon, FileIcon, ImageIcon, PlusIcon, StopIcon } from '../../ui/icons.tsx'
 import { radius, shadow, type as typeScale, type Palette } from '../../ui/tokens.ts'
 import { enterHandler, submitProps } from './composer.enter'
+import { checkDocumentCount } from './documents.ts'
 import { draftTextOf, keepDraftText } from './draft-text.ts'
 
 export interface DraftAttachmentHandle {
@@ -170,12 +171,23 @@ export function Composer({
     }
     const accepted: DraftAttachment[] = []
     let firstError: string | null = null
+    // The host only keeps 20 staged files per device at once; a larger pick fails as a batch.
+    try {
+      checkDocumentCount(attachmentsRef.current.filter(entry => entry.item.kind === 'file').length
+        + items.filter(item => item.kind === 'file').length)
+    } catch (failure) {
+      firstError = t(failure instanceof Error ? failure.message : String(failure))
+    }
     for (const item of items) {
       if (item.kind === 'image' && !canAttachImages) {
         item.cleanup?.()
         continue
       }
       if (item.kind === 'file' && !canAttachFiles) {
+        item.cleanup?.()
+        continue
+      }
+      if (firstError !== null && item.kind === 'file') {
         item.cleanup?.()
         continue
       }
@@ -222,7 +234,7 @@ export function Composer({
       setPickError(null)
       setPreparing(true)
       void prepareWebFiles(files, canAttachFiles ? 'auto' : 'image')
-        .then(enqueueItems, err => { if (mountedRef.current) setPickError(err instanceof Error ? err.message : String(err)) })
+        .then(enqueueItems, err => { if (mountedRef.current) setPickError(t(err instanceof Error ? err.message : String(err))) })
         .finally(() => { if (mountedRef.current) setPreparing(false) })
     }
 
@@ -253,7 +265,7 @@ export function Composer({
       setPickError(null)
       setPreparing(true)
       void prepareWebFiles(files, canAttachFiles ? 'auto' : 'image')
-        .then(enqueueItems, err => { if (mountedRef.current) setPickError(err instanceof Error ? err.message : String(err)) })
+        .then(enqueueItems, err => { if (mountedRef.current) setPickError(t(err instanceof Error ? err.message : String(err))) })
         .finally(() => { if (mountedRef.current) setPreparing(false) })
     }
 
@@ -316,7 +328,7 @@ export function Composer({
       const items = kind === 'images' ? await pickImages() : await pickFiles()
       enqueueItems(items)
     } catch (failure) {
-      if (mountedRef.current) setPickError(failure instanceof Error ? failure.message : String(failure))
+      if (mountedRef.current) setPickError(t(failure instanceof Error ? failure.message : String(failure)))
     } finally {
       if (mountedRef.current) setPreparing(false)
     }
@@ -324,6 +336,15 @@ export function Composer({
 
   const onPressAttach = () => {
     if (canAttachImages && canAttachFiles) {
+      // Android documents arrive over the system picker dialog; web & iOS use the inline menu.
+      if (Platform.OS === 'android') {
+        Alert.alert(t('Add attachments'), undefined, [
+          { text: t('Cancel'), style: 'cancel' },
+          { text: t('Photos'), onPress: () => void runPick('images') },
+          { text: t('Files'), onPress: () => void runPick('files') },
+        ], { cancelable: true })
+        return
+      }
       setMenuOpen(open => !open)
     } else if (canAttachImages) {
       void runPick('images')
@@ -425,7 +446,8 @@ export function Composer({
           {canAttach ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={canAttachFiles ? t('Add photos or files') : t('Add photos')}
+              accessibilityLabel={canAttachFiles ? t('Add attachments') : t('Add photos')}
+              disabled={preparing}
               onPress={onPressAttach}
               hitSlop={6}
               style={styles.attach}

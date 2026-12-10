@@ -4,7 +4,7 @@ import { ActivityIndicator, Dimensions, Image, Modal, Pressable, ScrollView, Sty
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { t, clockLabel, messageClock } from '../../ui/i18n.ts'
-import { CheckIcon, FileIcon } from '../../ui/icons.tsx'
+import { CheckIcon } from '../../ui/icons.tsx'
 import { Avatar } from '../../ui/marks.tsx'
 import type { Bot, ShownView } from '../../connection.ts'
 import { imPlatform } from '../../../../ds-bot/src/shared/im-platforms.js'
@@ -62,9 +62,9 @@ export interface ChatItem {
   ms?: number
   live?: boolean
   texts?: string[]
-  // Photos and files picked on this device, shown until the computer echoes them back.
+  // Photos picked on this device, shown until the computer echoes them back.
+  // Picked files show as inert fileRefs chips until the echo carries their attachment ids.
   localImages?: string[]
-  localFiles?: { name: string; bytes?: number }[]
   // A message the phone sent that the computer has not shown back yet.
   local?: 'sending' | 'failed'
   localId?: string
@@ -78,11 +78,7 @@ export const Item = memo(function Item({ item, rowKey, p, flat, maxWidth, inRoom
   const rowSessionId = item.sessionId ?? sessionId
   const authorBotId = item.botId ?? author?.id
   const wholeFile = item.file?.attachmentId !== undefined ? item.file : item.whole?.file?.attachmentId !== undefined ? item.whole.file : undefined
-  const allFiles: FileRef[] = [
-    ...(item.files ?? []),
-    ...(item.fileRefs ?? []),
-  ]
-  const chips = allFiles.map(file => {
+  const chips = [...(item.fileRefs ?? []), ...(item.files ?? [])].map((file, index) => {
     const extMeta = [(file.name.split('.').pop() ?? '').toUpperCase(), file.bytes !== undefined ? formatBytes(file.bytes) : ''].filter(Boolean).join(' · ')
     const subMeta = file.description && file.description !== '' ? file.description : extMeta
     const canAct = file.attachmentId !== undefined || file.seq !== undefined
@@ -94,7 +90,7 @@ export const Item = memo(function Item({ item, rowKey, p, flat, maxWidth, inRoom
       </>
     )
     return (
-      <View key={file.attachmentId ?? `${file.seq ?? 'legacy'}:${file.index ?? 0}:${file.name}`}
+      <View key={file.attachmentId ?? `${file.seq ?? 'legacy'}:${file.index ?? index}:${file.name}`}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line2, backgroundColor: p.card }}>
         {canAct ? (
           <Pressable accessibilityRole="button" onPress={() => onOpenFile?.(target)}
@@ -260,29 +256,16 @@ export const Item = memo(function Item({ item, rowKey, p, flat, maxWidth, inRoom
     )
   }
   if (item.kind === 'user') {
-    // A user message with a code block or table takes the full width, as a Bot's does:
-    // a bubble sized to its content cannot hold a block that scrolls sideways.
-    const wide = hasBlockContent(item.text ?? '')
-    const localFileChips = (item.localFiles ?? []).map((file, idx) => (
-      <View key={`local-file-${idx}-${file.name}`} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line2, backgroundColor: p.card }}>
-        <View style={{ flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8 }}>
-          <FileIcon size={16} color={p.ink2} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[type.small, { color: p.ink, fontWeight: '500' }]} numberOfLines={1}>{file.name}</Text>
-            {file.bytes !== undefined ? <Text style={[type.caption, { color: p.ink3 }]} numberOfLines={1}>{formatBytes(file.bytes)}</Text> : null}
-          </View>
-        </View>
-      </View>
-    ))
+    // File chips and horizontally scrolling blocks need a width to lay out their contents.
+    const wide = chips.length > 0 || hasBlockContent(item.text ?? '')
     // Photos with no text show as photos, without a bubble around them.
-    const photosOnly = (item.text ?? '') === '' && chips.length === 0 && localFileChips.length === 0 && ((item.imageRefs?.length ?? 0) > 0 || (item.localImages?.length ?? 0) > 0)
+    const photosOnly = (item.text ?? '') === '' && chips.length === 0 && ((item.imageRefs?.length ?? 0) > 0 || (item.localImages?.length ?? 0) > 0)
     const bubble = (
       <Pressable onLongPress={longPress} onPress={item.local === 'failed' && item.localId !== undefined ? () => onRetry?.(item.localId!) : undefined}
         style={[styles.bubble, styles.userBubble, { backgroundColor: p.user, maxWidth, width: wide ? maxWidth : undefined, opacity: item.local === 'sending' ? 0.7 : 1 },
           photosOnly ? { backgroundColor: 'transparent', paddingHorizontal: 0, paddingVertical: 0 } : null]}>
         {item.text ? <Markdown text={item.text} p={p} textColor={p.userInk} bg={p.user} sessionId={rowSessionId} botId={authorBotId} /> : null}
         {chips}
-        {localFileChips}
         {item.localImages !== undefined && item.localImages.length > 0
           ? <LocalImages uris={item.localImages} />
           : item.imageRefs !== undefined && item.imageRefs.length > 0 && rowSessionId !== undefined

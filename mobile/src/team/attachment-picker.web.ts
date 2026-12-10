@@ -1,6 +1,6 @@
 // Web remote attachment picker & hardware-accelerated Canvas image compressor.
 // Reads slices lazily via Blob.slice().arrayBuffer() so large files keep O(1) JS heap.
-import type { PickedAttachment } from './upload.ts'
+import { sanitizeAttachmentName, type PickedAttachment } from './upload.ts'
 
 const LONG_SIDE = 2048
 const JPEG_QUALITY = 0.82
@@ -118,7 +118,7 @@ export async function prepareWebFiles(
       const compressed = await compressWebImage(file)
       out.push(makeBlobAttachment('image', compressed.blob, compressed.name, compressed.mediaType))
     } else {
-      out.push(makeBlobAttachment('file', file, file.name || 'file', mime || 'application/octet-stream'))
+      out.push(makeBlobAttachment('file', file, sanitizeAttachmentName(file.name || 'file'), mime || 'application/octet-stream'))
     }
   }
   return out

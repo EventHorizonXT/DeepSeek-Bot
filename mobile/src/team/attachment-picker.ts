@@ -3,7 +3,7 @@
 import { File, FileMode } from 'expo-file-system'
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator'
 import * as ImagePicker from 'expo-image-picker'
-import type { PickedAttachment } from './upload.ts'
+import { sanitizeAttachmentName, type PickedAttachment } from './upload.ts'
 
 const LONG_SIDE = 2048
 let nextLocalSeq = 1
@@ -96,7 +96,7 @@ export async function pickFiles(): Promise<PickedAttachment[]> {
     out.push({
       id: makeId(),
       kind: 'file',
-      name: asset.name || 'file',
+      name: sanitizeAttachmentName(asset.name || 'file'),
       mediaType: asset.mimeType || 'application/octet-stream',
       size,
       readSlice: (offset, length) => readNativeSlice(uri, offset, length),

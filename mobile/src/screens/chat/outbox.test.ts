@@ -17,6 +17,17 @@ test('a new host echo replaces the local send even while its acknowledgment is p
   assert.deepEqual(reconcileOutbox(pending, [echo(1), echo(2)], latest), [])
 })
 
+test('a document-only send waits for the host echo carrying that document', () => {
+  const entry = outgoing('document', [])
+  entry.item.text = ''
+  entry.item.fileRefs = [{ name: 'Quarterly report.pdf' }]
+  const pending = [entry]
+  const other: ChatItem = { kind: 'user', seq: 1, fileRefs: [{ name: 'Budget.xlsx' }] }
+  assert.equal(reconcileOutbox(pending, [other], latest), pending)
+  const report: ChatItem = { kind: 'user', seq: 2, fileRefs: [{ name: 'Quarterly report.pdf', attachmentId: 'attachment' }] }
+  assert.deepEqual(reconcileOutbox(pending, [other, report], latest), [])
+})
+
 test('two identical sends consume distinct host rows across repeated polls', () => {
   const pending = [outgoing('first', []), outgoing('second', [])]
   const remaining = reconcileOutbox(pending, [echo(1)], latest)
@@ -240,12 +251,13 @@ test('history recovery retries a missed read, advances one page per refresh, and
   assert.deepEqual(cursors, [tip, tip, older, moved])
 })
 
-test('outbox reconciliation requires matching file attachment counts', () => {
+test('outbox reconciliation requires matching file attachment names', () => {
   const withFile: Outgoing = {
     ...outgoing('file-send', []),
-    item: { kind: 'user', text: 'checking', localId: 'file-send', local: 'sending', localFiles: [{ name: 'spec.pdf', bytes: 128 }] },
+    item: { kind: 'user', text: 'checking', localId: 'file-send', local: 'sending', fileRefs: [{ name: 'spec.pdf', bytes: 128 }] },
   }
   const pending = [withFile]
   assert.equal(reconcileOutbox(pending, [echo(1)], latest), pending)
+  assert.equal(reconcileOutbox(pending, [{ ...echo(2), fileRefs: [{ attachmentId: 'att-1', name: 'other.pdf', bytes: 128 }] }], latest), pending)
   assert.deepEqual(reconcileOutbox(pending, [{ ...echo(2), fileRefs: [{ attachmentId: 'att-1', name: 'spec.pdf', bytes: 128 }] }], latest), [])
 })
