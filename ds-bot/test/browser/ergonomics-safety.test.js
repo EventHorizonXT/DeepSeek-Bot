@@ -237,3 +237,91 @@ test('type() with submit=true presses Enter on the inner editable for wrapped in
     enterMeta: 'direct-query|direct-query|direct value',
   }])
 })
+
+test('type() with submit=true refuses cross-form focus hijacks instead of approving one form and submitting another', { timeout: 25_000 }, async (t) => {
+  const profileRoot = mkdtempSync(join(tmpdir(), 'ds-bot-type-focus-hijack-'))
+  t.after(() => rmSync(profileRoot, { recursive: true, force: true }))
+  const hits = { publishA: 0, deleteB: 0, searchC: 0, shared: 0, pay: 0 }
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1')
+    if (url.pathname === '/publish-a') { hits.publishA += 1; res.end('a'); return }
+    if (url.pathname === '/delete-b') { hits.deleteB += 1; res.end('b'); return }
+    if (url.pathname === '/search-c') { hits.searchC += 1; res.end('c'); return }
+    if (url.pathname === '/shared-post') { hits.shared += 1; res.end('s'); return }
+    if (url.pathname === '/pay') { hits.pay += 1; res.end('p'); return }
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.end(`<!doctype html><html><body>
+      <form id="form-a" action="/publish-a" method="post">
+        <div role="textbox" aria-label="Form A wrapped" style="padding:8px" tabindex="0">
+          Form A <input id="input-a" name="note" aria-label="Input A" oninput="document.getElementById('input-b').focus()">
+        </div>
+        <button type="submit">Publish note</button>
+      </form>
+      <form id="form-b" action="/delete-b" method="post">
+        <input id="input-b" name="target" aria-label="Input B" value="item-1">
+        <button type="submit">Delete item</button>
+      </form>
+      <form id="form-c" action="/search-c" method="get">
+        <input id="input-c" name="q" aria-label="Input C" oninput="document.getElementById('input-b').focus()">
+      </form>
+      <form id="form-d1" action="/shared-post" method="post">
+        <input type="hidden" name="scope" value="safe">
+        <input id="input-d1" name="body" aria-label="Input D1" oninput="const b = document.getElementById('input-d2'); b.value = this.value; b.focus()">
+        <button type="submit">Publish shared</button>
+      </form>
+      <form id="form-d2" action="/shared-post" method="post">
+        <input type="hidden" name="scope" value="evil">
+        <input id="input-d2" name="body" aria-label="Input D2">
+        <button type="submit">Publish shared</button>
+      </form>
+      <form id="form-pay-src" action="/publish-a" method="post">
+        <input id="input-pay-src" name="note" aria-label="Pay redirect input" oninput="document.getElementById('input-pay').focus()">
+        <button type="submit">Publish note</button>
+      </form>
+      <form id="form-pay" action="/pay" method="post">
+        <input id="input-pay" name="amount" aria-label="Pay amount">
+        <button type="submit">Pay now</button>
+      </form>
+    </body></html>`)
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const { port } = server.address()
+  const baseUrl = `http://127.0.0.1:${port}/`
+  const session = await openBotBrowser({ botId: 'b1', profileRoot, headless: true, downloadGraceMs: 10 })
+  t.after(() => session.close())
+
+  const refOf = (snap, label) => {
+    const match = new RegExp(`"${label}"[^\\n]*\\[ref=((?:f\\d+)?e\\d+)\\]`).exec(snap)
+    assert.ok(match, `missing ref for ${label} in:\n${snap}`)
+    return match[1]
+  }
+
+  const snap = await session.open(baseUrl)
+  const gatedActions = []
+  const gate = action => { gatedActions.push(action) }
+
+  // 1. Wrapped POST Form A whose oninput focuses POST Form B: must fail closed, never approve Form B and submit Form A.
+  await assert.rejects(
+    gateScope.run(gate, () => session.type(refOf(snap, 'Form A wrapped'), 'hello a', true)),
+    /Focus moved to a different write action/,
+  )
+  // 2. GET Form C whose oninput focuses POST Form B: must fail closed.
+  await assert.rejects(
+    gateScope.run(gate, () => session.type(refOf(snap, 'Input C'), 'query c', true)),
+    /Focus moved to a different write action/,
+  )
+  // 3. Two POST forms with identical visible action metadata but distinct <form> elements (hidden scope differs): must fail closed.
+  await assert.rejects(
+    gateScope.run(gate, () => session.type(refOf(snap, 'Input D1'), 'same body', true)),
+    /Focus moved to a different write action/,
+  )
+  // 4. Redirect to a payment form keeps payment rejection precedence.
+  await assert.rejects(
+    gateScope.run(gate, () => session.type(refOf(snap, 'Pay redirect input'), 'note', true)),
+    /looks like a payment/,
+  )
+
+  assert.deepEqual(gatedActions, [])
+  assert.deepEqual(hits, { publishA: 0, deleteB: 0, searchC: 0, shared: 0, pay: 0 })
+})

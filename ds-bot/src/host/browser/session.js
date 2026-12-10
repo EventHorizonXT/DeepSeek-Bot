@@ -1641,13 +1641,23 @@ export function createSession({ context, browser, page, botId, userDataDir, cook
         }
         if (submit) {
           const inspectSubmit = async () => {
-            const [direct, focused] = await Promise.all([
+            const [direct, focused, differentSubmitForm] = await Promise.all([
               bounded(inputLocator.evaluate(inspectWriteTarget, { url: target.url(), mode: 'submit' })),
               focusedAction(target),
+              bounded(inputLocator.evaluate(el => {
+                const active = el?.ownerDocument?.activeElement
+                if (!active || active === el) return false
+                const formOf = node => node?.form ?? node?.closest?.('form') ?? null
+                const activeForm = formOf(active)
+                return Boolean(activeForm && activeForm !== formOf(el))
+              })),
             ])
             if (direct?.kind === 'payment') return direct
             if (focused?.kind === 'payment') return focused
-            return focused ?? direct
+            if (focused && (differentSubmitForm || JSON.stringify(focused) !== JSON.stringify(direct))) {
+              throw new Error('Focus moved to a different write action while typing. Inspect the page before submitting. Nothing was submitted.')
+            }
+            return direct
           }
           const action = await inspectSubmit()
           const pressEnter = async () => {
