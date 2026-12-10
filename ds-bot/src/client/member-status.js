@@ -5,9 +5,11 @@ import { ChevronDownIcon, ChevronRightIcon } from './icons.js'
 import { Elapsed, Shimmer, workPhrase } from './cells.js'
 import { SPRING_TAP, spring } from './motion.js'
 import { AppAccessCard, ToolApprovalCard } from './approval-card.js'
-import { IslandPanel, IslandPod } from './ui/island.js'
+import { IslandPanel, IslandPod, useIslandExit } from './ui/island.js'
 import { t } from './i18n.js'
 import { OPEN, STATUS_KEY, taskUrgency } from './task-board.js'
+import { memberWorkCount, roomApprovals } from './member-model.js'
+export { memberWorkCount, roomApprovals }
 
 // -------------------------------------------------------------------------
 // What a group's members are doing: inside the top Dynamic Island, one pod for
@@ -18,21 +20,6 @@ import { OPEN, STATUS_KEY, taskUrgency } from './task-board.js'
 const NO_WORK = { bots: {}, rooms: {}, approvals: [] }
 const NO_COMPUTER = { asks: {} }
 const FACES_MAX = 3
-
-// Pending approvals belonging to this group alone: DSH tool approvals and computer
-// app-access consents raised from members' hidden group Sessions, oldest first.
-export function roomApprovals(room, work = NO_WORK, computer = NO_COMPUTER, roster = { byId: {} }) {
-  if (!room) return []
-  const byId = roster?.byId ?? {}
-  const members = new Set(room.members ?? [])
-  const tools = (work?.approvals ?? [])
-    .filter(entry => entry.roomId === room.id && entry.answerable && byId[entry.botId] && members.has(entry.botId))
-    .map(entry => ({ kind: 'tool', id: entry.id, botId: entry.botId, bot: byId[entry.botId], at: entry.at ?? 0, approval: entry }))
-  const apps = Object.values(computer?.asks ?? {})
-    .filter(ask => ask.roomId === room.id && byId[ask.botId] && members.has(ask.botId))
-    .map(ask => ({ kind: 'computer-app', id: ask.id, botId: ask.botId, bot: byId[ask.botId], at: ask.at ?? 0, ask }))
-  return [...tools, ...apps].sort((a, b) => a.at - b.at)
-}
 
 // Only work in this group counts here; work elsewhere shows on the Bot's own chat
 // (its 'in {group}' island pod and sidebar group tag), not in every group it is in (#473).
@@ -99,32 +86,6 @@ function roomIslandEntries(room, work, roster, computer) {
     if (entry.state !== 'ask') return true
     return entry.approvals.some(item => !item.answerable)
   })
-}
-
-// Fast count matching `memberWorkIslandModel` so HeaderPill decides whether to
-// mount the lazy MemberWorkIslandPod without pulling this chunk in while idle.
-export function memberWorkCount({ room, bot, roomWork = [], roomApprovalsRaw = [], roomComputerAsksRaw = [], botAwayWork = [], roster = { byId: {} } }) {
-  if (room) {
-    const byId = roster?.byId ?? {}
-    const seen = new Set()
-    let count = 0
-    for (const id of room.members ?? []) {
-      if (seen.has(id)) continue
-      seen.add(id)
-      if (!byId[id]) continue
-      const approvals = roomApprovalsRaw.filter(entry => entry.botId === id && entry.roomId === room.id)
-      const computerAsks = roomComputerAsksRaw.filter(ask => ask.botId === id && ask.roomId === room.id)
-      if (approvals.length > 0 || computerAsks.length > 0) {
-        if (approvals.some(item => !item.answerable)) count += 1
-        continue
-      }
-      const local = roomWork.find(entry => entry.botId === id)
-      if (local && local.speaking !== true) count += 1
-    }
-    return count
-  }
-  if (bot) return botAwayWork.length
-  return 0
 }
 
 // Pure data model for MemberWorkIslandPod (both group chats and a Bot's own DM).
@@ -335,7 +296,6 @@ export function ComputerAppApprovalCard({ ask, bot, actions, showBot = false, re
     botName: bot.name,
     actions,
     readOnly,
-    wrap: false,
     as: 'div',
     className: 'bt-approval-fill',
     icon: showBot ? h(BotMark, { bot, size: 18, state: 'alert' }) : null,
@@ -432,7 +392,14 @@ function approvalSummary(approvals) {
 // The approval row and expandable cards rendered inside the top header island
 // (for a group chat or a Bot with background-task approvals).
 export function ApprovalIslandPod({ approvals, open, room, targetId = room?.id, actions, readOnly = false }) {
-  if (!approvals || approvals.length === 0) return null
+  const hasApprovals = Boolean(approvals && approvals.length > 0)
+  const panelSlot = useIslandExit(hasApprovals && open, hasApprovals
+    ? h('div', { className: 'bt-apv-panel', role: 'region', 'aria-label': t('Waiting for your approval') },
+        approvals.map(item => (item.kind === 'computer-app'
+          ? h(ComputerAppApprovalCard, { key: `c:${item.id}`, ask: item.ask, bot: item.bot, actions, showBot: true, readOnly })
+          : h(ApprovalCard, { key: `t:${item.id}`, approval: item.approval, bot: item.bot, actions, showBot: true, readOnly }))))
+    : null)
+  if (!hasApprovals) return null
   const { bots, label } = approvalSummary(approvals)
   return h(Fragment, null,
     h('button', {
@@ -447,10 +414,7 @@ export function ApprovalIslandPod({ approvals, open, room, targetId = room?.id, 
         h(BotMark, { bot, size: 18, state: 'alert' }))),
       bots.length > FACES_MAX ? h('span', { className: 'bt-goal-more' }, `+${bots.length - FACES_MAX}`) : null) : null,
     h('span', { className: 'bt-goal-chev', 'aria-hidden': true }, h(ChevronDownIcon))),
-    open ? h('div', { className: 'bt-apv-panel', role: 'region', 'aria-label': t('Waiting for your approval') },
-      approvals.map(item => (item.kind === 'computer-app'
-        ? h(ComputerAppApprovalCard, { key: `c:${item.id}`, ask: item.ask, bot: item.bot, actions, showBot: true, readOnly })
-        : h(ApprovalCard, { key: `t:${item.id}`, approval: item.approval, bot: item.bot, actions, showBot: true, readOnly })))) : null)
+    panelSlot)
 }
 
 export function useMemberWork(room, useWork, useComputer) {
