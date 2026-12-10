@@ -15,11 +15,12 @@ import { DetailsDrawer } from './details-drawer.js'
 import { SideChatView } from './side-chat.js'
 import { panelHasStrip, sideChatsOf, stripMenuKeys } from './side-model.js'
 import { FileIcon, FolderIcon, SideIcon, TerminalIcon, CheckIcon } from './icons.js'
-import { CanvasIcon, ReaderIcon } from './side-app-icons.js'
+import { CanvasIcon, LivePreviewIcon, ReaderIcon } from './side-app-icons.js'
 import { ImportCard, ImportMenu, PreviewCard, RemoteDebugCard, SafariPermissionCard, orderImportSources, siteMatchesHost, useCookieImportFlow } from './cookie-import-ui.js'
 import { attachSideAppView, defaultWidthOf, getSideApp, isFileApp, menuSideApps, sideAppsVersion, subscribeSideApps, tabLabels, widthRangeOf } from './side-apps.js'
 import { focusTargetOnClose, openerBeforeOpen } from './panel-focus.js'
 import { CanvasView } from './canvas-app.js'
+import { LivePreviewView } from './live-preview-app.js'
 import { ReaderView } from './reader-app.js'
 import { t } from './i18n.js'
 import { rectsOverlap } from './browser-overlap.js'
@@ -37,6 +38,11 @@ attachSideAppView('reader', {
   icon: ReaderIcon,
   label: ({ tab }) => t('Reader: {path}', { path: tab.displayPath }),
   render: ({ tab, mode, onMode, visible, actions, openFile }) => h(ReaderView, { key: `reader:${tab.key}`, tab, mode, onMode, visible, actions, openFile }),
+})
+attachSideAppView('live-preview', {
+  icon: LivePreviewIcon,
+  label: ({ tab }) => t('Live Preview: {target}', { target: tab.title || tab.displayPath }),
+  render: ({ tab, visible, actions }) => h(LivePreviewView, { key: `live-preview:${tab.key}`, tab, visible, actions }),
 })
 
 export { ImportCard, ImportMenu, PreviewCard, RemoteDebugCard, SafariPermissionCard, orderImportSources, siteMatchesHost }
@@ -172,6 +178,17 @@ export function sideAppMenuItems(subject, actions, onView, extraItems = []) {
     if (!item) continue
     if (item.key) seen.add(item.key)
     out.push(item)
+  }
+  if (typeof actions?.openLivePreview === 'function' && !seen.has('side-app:live-preview')) {
+    seen.add('side-app:live-preview')
+    out.push({
+      key: 'side-app:live-preview',
+      icon: LivePreviewIcon,
+      label: t('Live Preview'),
+      onPick: () => {
+        void Promise.resolve(actions.openLivePreview(subject)).catch(error => actions.reportError?.(error, 'live-preview-open'))
+      },
+    })
   }
   for (const app of menuSideApps()) {
     const key = `side-app:${app.id}`
