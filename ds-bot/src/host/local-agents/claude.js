@@ -20,6 +20,11 @@ const TERMINAL_STOP_REASONS = new Set(['end_turn', 'stop_sequence', 'refusal', '
 const DEFAULT_RESULT_GRACE_MS = 30_000
 // Fallback quiet window when neither `stream_event` nor `stop_reason` is available.
 const DEFAULT_RESULT_FALLBACK_MS = 60_000
+// Upper bound on waiting for the CLI's `control_response` to an `mcp_reconnect`
+// request (#3347): an older CLI that cannot answer control requests never
+// responds, and without a deadline team tools would look "reconnecting" for the
+// rest of the session.
+const DEFAULT_MCP_RECONNECT_TIMEOUT_MS = 10_000
 // On Windows, CreateProcessW caps total command-line length at 32K chars (and .cmd shims at 8K);
 // pass long appended system prompts via `--append-system-prompt-file` to stay well below OS limits.
 const DEFAULT_SYSTEM_FILE_THRESHOLD = process.platform === 'win32' ? 4_000 : 64_000
@@ -31,6 +36,7 @@ export class ClaudeEngine {
     systemFileThreshold = DEFAULT_SYSTEM_FILE_THRESHOLD,
     resultGraceMs = DEFAULT_RESULT_GRACE_MS,
     resultFallbackMs = DEFAULT_RESULT_FALLBACK_MS,
+    mcpReconnectTimeoutMs = DEFAULT_MCP_RECONNECT_TIMEOUT_MS,
   } = {}) {
     this.route = route
     this.engine = engine
@@ -39,6 +45,7 @@ export class ClaudeEngine {
     this.systemFileThreshold = systemFileThreshold
     this.resultGraceMs = resultGraceMs
     this.resultFallbackMs = resultFallbackMs
+    this.mcpReconnectTimeoutMs = mcpReconnectTimeoutMs
     this.noPromptFile = false
     this.noPartialMessages = false
     this.noHookEvents = false
@@ -312,6 +319,7 @@ class ClaudeSession {
       if (this.retired) return
       detectStderrFlags()
       this.cancelResultTimer()
+      this.clearMcpReconnect()
       this.dead = true
       const failure = fail(`${this.engine.engine.name} stopped reading input: ${error.message}`)
       this.rejectStart?.(failure)
@@ -321,6 +329,7 @@ class ClaudeSession {
     child.on('error', (error) => {
       if (this.retired) return
       this.cancelResultTimer()
+      this.clearMcpReconnect()
       this.dead = true
       this.cleanupSystemFile()
       const failure = fail(`${this.engine.engine.name} could not start: ${error.message}`)
@@ -331,6 +340,7 @@ class ClaudeSession {
     child.on('exit', () => {
       detectStderrFlags()
       this.cancelResultTimer()
+      this.clearMcpReconnect()
       this.dead = true
     })
     // Wait for `close` (after stdout/stderr drain) before deciding whether to
@@ -338,6 +348,7 @@ class ClaudeSession {
     child.on('close', (code, signal) => {
       detectStderrFlags()
       this.cancelResultTimer()
+      this.clearMcpReconnect()
       this.dead = true
       this.cleanupSystemFile()
       if (this.retired || (this.pendingPrompts === 0 && this.settledTurn)) {
@@ -630,6 +641,19 @@ class ClaudeSession {
           request_id: this.pendingMcpReconnectId,
           request: { subtype: 'mcp_reconnect', serverName: 'dsbot' },
         })
+        // Old CLIs never answer control requests at all: bound the wait so
+        // "reconnecting" cannot hang forever, and unref the timer so a pending
+        // verdict alone never keeps the host process alive.
+        const timeout = this.engine.mcpReconnectTimeoutMs
+        if (Number.isFinite(timeout) && timeout > 0) {
+          this.mcpReconnectTimer = setTimeout(() => {
+            this.mcpReconnectTimer = undefined
+            if (this.pendingMcpReconnectId === undefined) return
+            this.pendingMcpReconnectId = undefined
+            this.warnMcpUnavailable('the CLI never answered the reconnect request')
+          }, timeout)
+          this.mcpReconnectTimer.unref?.()
+        }
         this.emit({ type: 'status', text: '… Team tools reconnecting: Claude Code is being asked to reconnect its dsbot MCP server' })
       }
       return
@@ -650,24 +674,43 @@ class ClaudeSession {
   // `control_response` carrying the same request_id and a `success`/`error`
   // subtype. Only then is the verdict in: success closes the loop quietly (the
   // reconnecting status already showed), error produces the single visible
-  // diagnostic with the CLI's real error text (#3347).
+  // diagnostic with the CLI's real error text (#3347). A response for any
+  // other request (a permission answer, another control flow) must not consume
+  // the pending reconnect.
   checkMcpReconnectResponse(event) {
     const response = event.response
     if (response === null || typeof response !== 'object') return
     if (response.request_id === undefined || response.request_id !== this.pendingMcpReconnectId) return
-    this.pendingMcpReconnectId = undefined
+    this.clearMcpReconnect()
     if (response.subtype === 'success') {
-      this.mcpReconnected = true
       this.emit({ type: 'status', text: '✓ Team tools reconnected: Claude Code connected its dsbot MCP server' })
       return
     }
     // Any non-success answer (documented: `error`) means the team tools stay dead.
+    const error = typeof response.error === 'string' && response.error.trim() !== ''
+      ? response.error.trim().split('\n')[0].slice(0, 120)
+      : undefined
+    this.warnMcpUnavailable(error)
+  }
+
+  // One visible diagnostic per process, whichever way the failure was learned:
+  // the CLI's own error text goes in parentheses when there is one.
+  warnMcpUnavailable(reason) {
     if (this.mcpUnavailableWarned === true) return
     this.mcpUnavailableWarned = true
-    const error = typeof response.error === 'string' && response.error.trim() !== ''
-      ? ` (${response.error.trim().split('\n')[0].slice(0, 120)})`
-      : ''
-    this.emit({ type: 'status', text: `⚠ Team tools unavailable: Claude Code did not connect its dsbot MCP server${error}` })
+    const detail = typeof reason === 'string' && reason !== '' ? ` (${reason})` : ''
+    this.emit({ type: 'status', text: `⚠ Team tools unavailable: Claude Code did not connect its dsbot MCP server${detail}` })
+  }
+
+  // The reconnect wait ends on its verdict, its timeout, or the end of the
+  // process (exit/close/error/kill/retire): whichever comes first clears both
+  // the correlation id and the deadline timer.
+  clearMcpReconnect() {
+    this.pendingMcpReconnectId = undefined
+    if (this.mcpReconnectTimer !== undefined) {
+      clearTimeout(this.mcpReconnectTimer)
+      this.mcpReconnectTimer = undefined
+    }
   }
 
   recordTurnUsage(usage) {
@@ -757,6 +800,7 @@ class ClaudeSession {
   // streamed and retire the wedged child so the next turn resumes cleanly.
   finishWithoutResult({ retireChild }) {
     if (this.pendingPrompts === 0) return
+    if (retireChild) this.clearMcpReconnect()
     this.pendingPrompts = 0
     this.settledTurn = true
     const observedCalls = this.turnCalls.size
@@ -832,6 +876,7 @@ class ClaudeSession {
 
   kill() {
     this.cancelResultTimer()
+    this.clearMcpReconnect()
     this.dead = true
     this.cleanupSystemFile()
     const child = this.child

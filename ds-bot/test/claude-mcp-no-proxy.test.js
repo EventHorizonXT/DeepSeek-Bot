@@ -27,7 +27,7 @@ const LOOPBACK_LIST = LOOPBACK_ENTRIES.join(',')
 // way a CLI's own runtime would. It is ds-bot's dependency, so its entry file
 // is handed to the fixture (spawned in a temp dir with no resolution context)
 // as an absolute file URL.
-const UNDICI_URL = new URL('../node_modules/undici/index.js', import.meta.url).href
+const UNDICI_URL = import.meta.resolve('undici')
 
 // cleanEnv() merges process.env, so proxy variables the developer's shell or CI
 // runner sets (NO_PROXY included) leak into every spawned child. On Windows the
@@ -111,6 +111,16 @@ async function proxyCheck() {
   })
 }
 
+// FIXTURE_NON_LOOPBACK_URL probes a host that matches nothing in the no_proxy
+// list: the rejecting test proxy answers 502 when traffic reaches it, so a 502
+// (or a proxy CONNECT failure) proves non-exempt traffic still uses the proxy.
+async function nonLoopbackCheck() {
+  const url = process.env.FIXTURE_NON_LOOPBACK_URL
+  if (!url) return
+  const probe = await postJson(url, '', { probe: true })
+  writeLog({ marker: 'non_loopback_check', status: probe.status, error: probe.error ?? null, hitProxy: probe.status === 502 })
+}
+
 const initServers = process.env.FIXTURE_INIT_MCP_SERVERS
 const initPayload = { type: 'system', subtype: 'init', session_id: 'claude-mcp-test' }
 if (initServers !== undefined) initPayload.mcp_servers = JSON.parse(initServers)
@@ -135,14 +145,24 @@ process.stdin.on('data', (chunk) => {
       if (msg.request?.subtype === 'mcp_reconnect') {
         // The real CLI answers a control_request with a control_response that
         // echoes the request_id: success once the server reconnects, error with
-        // the failure text. FIXTURE_RECONNECT_RESULT picks which.
+        // the failure text. FIXTURE_RECONNECT_RESULT picks which, NONE stands
+        // in for an old CLI that never answers control requests, WRONG_ID sends
+        // a mismatched echo ahead of the real answer, and
+        // FIXTURE_RECONNECT_DELAY_MS postpones the answer past the turn.
         const reconnectError = process.env.FIXTURE_RECONNECT_RESULT === 'error'
-        send({
-          type: 'control_response',
-          response: reconnectError
-            ? { subtype: 'error', request_id: msg.request_id, error: 'Error: connect ECONNREFUSED 127.0.0.1' }
-            : { subtype: 'success', request_id: msg.request_id },
-        })
+        const answer = reconnectError
+          ? { subtype: 'error', request_id: msg.request_id, error: 'Error: connect ECONNREFUSED 127.0.0.1' }
+          : { subtype: 'success', request_id: msg.request_id }
+        // A response for a DIFFERENT request id (permissions and other control
+        // flows answer the same way) must never satisfy the reconnect wait.
+        if (process.env.FIXTURE_RECONNECT_WRONG_ID === '1') {
+          send({ type: 'control_response', response: { subtype: 'success', request_id: 'not-the-reconnect-id' } })
+        }
+        if (process.env.FIXTURE_RECONNECT_RESULT !== 'NONE') {
+          const delay = Number.parseInt(process.env.FIXTURE_RECONNECT_DELAY_MS ?? '0', 10) || 0
+          if (delay > 0) setTimeout(() => send({ type: 'control_response', response: answer }), delay).unref()
+          else send({ type: 'control_response', response: answer })
+        }
       }
       continue
     }
@@ -151,13 +171,14 @@ process.stdin.on('data', (chunk) => {
     send({ type: 'assistant', message: { content: [{ type: 'text', text: 'ok: ' + text }] } })
     send({ type: 'result', subtype: 'success', session_id: 'claude-mcp-test', result: 'ok: ' + text, usage: { input_tokens: 1, output_tokens: 1 } })
     void proxyCheck()
+    void nonLoopbackCheck()
   }
 })
 `)
   return path
 }
 
-async function openFixture(t, { env = {}, engineEnv, mcp } = {}) {
+async function openFixture(t, { env = {}, engineEnv, mcp, mcpReconnectTimeoutMs } = {}) {
   isolateProxyEnv(t)
   const dir = mkdtempSync(join(tmpdir(), 'dsb-claude-mcp-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -167,7 +188,7 @@ async function openFixture(t, { env = {}, engineEnv, mcp } = {}) {
     name: 'Claude Code', kind: 'claude', command: process.execPath,
     args: [fixture],
     env: { ...engineEnv, FIXTURE_LOG: log, ...env },
-  }, { findExecutable: path => path })
+  }, { findExecutable: path => path, ...(mcpReconnectTimeoutMs === undefined ? {} : { mcpReconnectTimeoutMs }) })
   t.after(() => engine.close())
   const session = await engine.open('s-mcp', { cwd: dir, mcp })
   return { engine, session, log, dir }
@@ -323,6 +344,34 @@ test('withLoopbackNoProxy preserves only the exact literal * wildcard and curl e
   assert.equal(whitespaceLower.no_proxy, LOOPBACK_LIST, 'whitespace-only no_proxy must not fall back to uppercase *')
 })
 
+test('withLoopbackNoProxy on win32 emits exactly one key and picks the narrow exemption over a conflicting wildcard', () => {
+  // The Windows environment block is case-insensitive: several case variants
+  // would merge unpredictably in the child (sorting decides which value wins),
+  // so a narrow exemption could silently turn into a global bypass or the other
+  // way round. On win32 the merge must collapse everything into ONE key whose
+  // value follows the POSIX lowercase-first preference.
+  const conflict = withLoopbackNoProxy({ NO_PROXY: '*', no_proxy: 'corp.example' }, { platform: 'win32' })
+  const keys = Object.keys(conflict)
+  assert.deepEqual(keys, ['NO_PROXY'], 'exactly one key survives, no case duplicates')
+  assert.equal(conflict.NO_PROXY, 'corp.example,127.0.0.1,localhost,::1,[::1]', 'the narrow lowercase exemption wins over the uppercase wildcard and is never promoted into *')
+  // The reverse conflict keeps the wildcard: lowercase is the effective reader.
+  const wildcard = withLoopbackNoProxy({ NO_PROXY: 'corp.example', no_proxy: '*' }, { platform: 'win32' })
+  assert.deepEqual(Object.keys(wildcard), ['NO_PROXY'])
+  assert.equal(wildcard.NO_PROXY, '*')
+  // An empty odd-cased duplicate must not shadow a real value.
+  const odd = withLoopbackNoProxy({ No_Proxy: '', no_Proxy: 'corp.example' }, { platform: 'win32' })
+  assert.equal(odd.NO_PROXY, 'corp.example,127.0.0.1,localhost,::1,[::1]', 'the first NON-EMPTY odd casing counts')
+  // Only an odd casing at all still merges fine.
+  const onlyOdd = withLoopbackNoProxy({ No_Proxy: 'corp.example' }, { platform: 'win32' })
+  assert.deepEqual(Object.keys(onlyOdd), ['NO_PROXY'])
+  assert.equal(onlyOdd.NO_PROXY, 'corp.example,127.0.0.1,localhost,::1,[::1]')
+  // POSIX keeps the two-spelling behavior untouched.
+  const posix = withLoopbackNoProxy({ NO_PROXY: '*', no_proxy: 'corp.example' }, { platform: 'darwin' })
+  assert.deepEqual(Object.keys(posix).sort(), ['NO_PROXY', 'no_proxy'])
+  assert.equal(posix.NO_PROXY, '*')
+  assert.equal(posix.no_proxy, 'corp.example,127.0.0.1,localhost,::1,[::1]')
+})
+
 test('claude spawn env carries loopback NO_PROXY merged with the existing entries when MCP is configured (#3347)', async (t) => {
   const { session, log } = await openFixture(t, {
     mcp: MCP,
@@ -333,9 +382,10 @@ test('claude spawn env carries loopback NO_PROXY merged with the existing entrie
   const [env] = await waitForEntries(log, 1)
   assert.ok(env, 'the fixture logged its environment')
   if (process.platform === 'win32') {
-    // Windows environment blocks are case-insensitive: the two keys the engine
-    // writes carry one value, and the child may report either or both spellings.
-    assert.ok(env.noProxyKeys.length >= 1 && env.noProxyKeys.every(key => key === 'NO_PROXY' || key === 'no_proxy'), `no odd case duplicates reach the child: ${env.noProxyKeys}`)
+    // Windows environment blocks are case-insensitive: the engine deliberately
+    // writes exactly one NO_PROXY key so variants cannot merge unpredictably,
+    // and a lowercase lookup answers with that same single value.
+    assert.deepEqual(env.noProxyKeys, ['NO_PROXY'], `exactly one no_proxy key reaches the child: ${env.noProxyKeys}`)
   } else {
     assert.deepEqual(env.noProxyKeys.sort(), ['NO_PROXY', 'no_proxy'], 'exactly the two canonical keys reach the child, no case duplicates')
   }
@@ -357,7 +407,13 @@ test('claude spawn env also carries loopback NO_PROXY when only lowercase no_pro
   await drainTurn(session)
   const [env] = await waitForEntries(log, 1)
   assert.equal(env.NO_PROXY, 'lan.example,127.0.0.1,localhost,::1,[::1]')
-  assert.equal(env.no_proxy, env.NO_PROXY)
+  if (process.platform === 'win32') {
+    // One merged key only: the lowercase lookup answers with the same value.
+    assert.deepEqual(env.noProxyKeys, ['NO_PROXY'])
+    assert.equal(env.no_proxy, env.NO_PROXY)
+  } else {
+    assert.equal(env.no_proxy, env.NO_PROXY)
+  }
 })
 
 test('claude spawn env is untouched when no MCP server is configured', async (t) => {
@@ -486,13 +542,17 @@ test('system/init with a failed dsbot server emits one mcp_reconnect, then warns
   assert.ok(reconnects[0].request_id, 'the reconnect request carries its correlation id')
   // The control_response verdict can land on either side of the turn's result;
   // what matters is the single warning it produces, with the CLI's real error.
+  // Statuses are counted after the full verdict collection: `reconnecting` is
+  // a strict prefix of `reconnected`, so a loose regex would count the success
+  // or failure verdict twice and flake with event timing.
   const all = await collectThroughVerdict(session, events, isUnavailableWarning)
+  const reconnectingCount = all.filter(event => event.type === 'status' && /reconnecting/i.test(event.text)).length
   const warnings = all.filter(isUnavailableWarning)
+  assert.equal(reconnectingCount, 1, `exactly one reconnecting status, got ${JSON.stringify(all.filter(event => event.type === 'status'))}`)
   assert.equal(warnings.length, 1, `the failed reconnect produces exactly one visible warning, got ${JSON.stringify(all.filter(event => event.type === 'status'))}`)
   assert.match(warnings[0].text, /ECONNREFUSED/, 'the diagnostic carries the CLI\'s connection error')
-  assert.ok(all.some(event => event.type === 'status' && /reconnecting/i.test(event.text)), 'a neutral reconnecting status is visible while the verdict is pending')
   // And nothing repeats after the verdict.
-  assert.equal(await nextEvent(session, 400), undefined, 'no duplicate warnings follow')
+  assert.equal(await nextEvent(session, 150), undefined, 'no duplicate warnings follow')
   assert.equal(events.at(-1).type, 'done', 'the turn itself is not disturbed')
 })
 
@@ -504,11 +564,16 @@ test('system/init with a failed dsbot server that reconnects cleanly never warns
   await session.prompt([{ type: 'text', text: 'hello' }])
   const events = await drainTurn(session)
   const isReconnected = event => event?.type === 'status' && /reconnected/.test(event.text)
+  // Count every status only after the verdict is fully collected: the success
+  // line `reconnected` shares the `reconnect` prefix, so counts must compare
+  // the reconnecting wait and the reconnected verdict separately.
   const all = await collectThroughVerdict(session, events, isReconnected)
   const reconnects = logEntries(log).filter(entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect')
   assert.equal(reconnects.length, 1)
-  assert.ok(all.some(isReconnected), 'the successful reconnect closes the loop')
-  assert.equal(all.some(isUnavailableWarning), false, 'a recovered server never shows the unavailable warning')
+  assert.equal(all.filter(event => event.type === 'status' && /reconnecting/i.test(event.text)).length, 1, 'exactly one reconnecting status while the verdict was pending')
+  assert.equal(all.filter(isReconnected).length, 1, 'exactly one reconnected verdict closes the loop')
+  assert.equal(all.filter(isUnavailableWarning).length, 0, 'a recovered server never shows the unavailable warning')
+  assert.equal(await nextEvent(session, 150), undefined, 'no duplicate statuses follow the verdict')
   assert.equal(events.at(-1).type, 'done', 'the turn itself is not disturbed')
 })
 
@@ -586,4 +651,121 @@ test('system/init MCP handling stays silent when no MCP server was ever configur
   await new Promise(resolve => setTimeout(resolve, 150))
   assert.equal(logEntries(log).filter(entry => entry.marker === 'control_request').length, 0)
   assert.equal(events.filter(event => event.type === 'status').length, 0)
+})
+
+// The narrow exemptions must stay narrow: a target that is NOT loopback keeps
+// routing through the proxy — otherwise the merge accidentally granted a global
+// bypass, the exact regression a case-variant collapse on Windows could cause.
+test('a non-loopback target still routes through the proxy when NO_PROXY carries only narrow exemptions', async (t) => {
+  isolateProxyEnv(t)
+  const dir = mkdtempSync(join(tmpdir(), 'dsb-claude-mcp-narrow-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const fixture = writeFixture(dir)
+  const log = join(dir, 'fixture.log')
+  const proxy = await startRejectingProxy(t)
+  const mcp = await openLoopbackMcp(t)
+  // `nonexistent.invalid` matches nothing in the merged no_proxy list, so the
+  // probe can only even reach the network THROUGH the proxy: a 502 (or the
+  // proxy refusing its CONNECT) proves non-exempt traffic is still proxied,
+  // while the loopback MCP check in the same child bypasses the same proxy.
+  const child = spawn(process.execPath, [fixture], {
+    env: {
+      ...process.env,
+      HTTP_PROXY: proxy.url,
+      HTTPS_PROXY: proxy.url,
+      NO_PROXY: withLoopbackNoProxy({ NO_PROXY: 'corp.example' }).NO_PROXY,
+      FIXTURE_LOG: log,
+      FIXTURE_MCP_URL: mcp.url,
+      FIXTURE_MCP_TOKEN: mcp.token,
+      FIXTURE_NON_LOOPBACK_URL: 'http://nonexistent.invalid/never-reachable',
+    },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  t.after(() => child.kill())
+  child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'hi' }] } }) + '\n')
+  const entry = await waitForEntry(log, item => item.marker === 'non_loopback_check')
+  assert.ok(entry, 'the child probed the non-exempt host')
+  assert.equal(entry.hitProxy, true, 'non-exempt traffic was routed through the proxy (502), the exemptions stayed narrow')
+  const mcpEntry = await waitForEntry(log, item => item.marker === 'proxy_check')
+  assert.ok(mcpEntry, 'the child performed its loopback MCP check')
+  assert.equal(mcpEntry.initOk, true, 'loopback MCP still bypasses the proxy with 200 initialize')
+  assert.equal(proxy.hits() > 0, true, 'the proxy genuinely saw traffic, so the bypass above is not vacuous')
+})
+
+// An old CLI never answers control requests: the reconnect wait is bounded, the
+// pending id and timer are cleaned up, and the verdict surfaces once.
+test('an old CLI that never answers the reconnect produces one bounded timeout warning and cleans up', async (t) => {
+  const { session, log } = await openFixture(t, {
+    mcp: MCP,
+    mcpReconnectTimeoutMs: 300,
+    env: {
+      FIXTURE_INIT_MCP_SERVERS: JSON.stringify([{ name: 'dsbot', status: 'failed' }]),
+      FIXTURE_RECONNECT_RESULT: 'NONE',
+    },
+  })
+  await session.prompt([{ type: 'text', text: 'hello' }])
+  const events = await drainTurn(session)
+  const reconnects = logEntries(log).filter(entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect')
+  assert.equal(reconnects.length, 1, 'the reconnect request was sent once')
+  // The timeout verdict can land after the turn's result; collect through it.
+  const all = await collectThroughVerdict(session, events, isUnavailableWarning)
+  const reconnectingCount = all.filter(event => event.type === 'status' && /reconnecting/i.test(event.text)).length
+  const warnings = all.filter(isUnavailableWarning)
+  assert.equal(reconnectingCount, 1, `exactly one reconnecting status, got ${JSON.stringify(all.filter(event => event.type === 'status'))}`)
+  assert.equal(warnings.length, 1, 'the unanswered reconnect warns exactly once instead of hanging forever')
+  assert.match(warnings[0].text, /never answered/, 'the diagnostic says the CLI never answered, distinguishing it from a refusal')
+  assert.equal(session.pendingMcpReconnectId, undefined, 'the pending correlation id is cleaned up after the timeout')
+  assert.equal(session.mcpReconnectTimer, undefined, 'the timeout timer fired and is gone')
+  assert.equal(await nextEvent(session, 150), undefined, 'nothing repeats after the timeout verdict')
+})
+
+// Permission answers and other control flows respond through the same
+// control_response envelope: only the reconnect's own correlation id may
+// consume the pending wait.
+test('a control_response with a mismatched request_id never consumes the pending reconnect', async (t) => {
+  const { session, log } = await openFixture(t, {
+    mcp: MCP,
+    mcpReconnectTimeoutMs: 5_000,
+    env: {
+      FIXTURE_INIT_MCP_SERVERS: JSON.stringify([{ name: 'dsbot', status: 'failed' }]),
+      FIXTURE_RECONNECT_WRONG_ID: '1',
+      FIXTURE_RECONNECT_RESULT: 'error',
+    },
+  })
+  await session.prompt([{ type: 'text', text: 'hello' }])
+  const events = await drainTurn(session)
+  const all = await collectThroughVerdict(session, events, isUnavailableWarning)
+  const reconnects = logEntries(log).filter(entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect')
+  assert.equal(reconnects.length, 1)
+  // The wrong-id `success` answer arrived first: if it had consumed the wait,
+  // the session would show a false `reconnected` and swallow the real error.
+  assert.equal(all.filter(event => event.type === 'status' && /reconnected/.test(event.text)).length, 0, 'the mismatched response was ignored, no false success verdict')
+  const warnings = all.filter(isUnavailableWarning)
+  assert.equal(warnings.length, 1, 'the real error answer still produced its verdict')
+  assert.match(warnings[0].text, /ECONNREFUSED/)
+  assert.equal(session.pendingMcpReconnectId, undefined, 'the matching verdict still cleaned the pending id')
+  assert.equal(await nextEvent(session, 150), undefined)
+})
+
+// A child that exits while its reconnect is still unanswered must not leak the
+// pending id or the timeout timer into the host (the wait can never resolve).
+test('a child exiting mid-reconnect clears the pending wait and timer without a spurious warning', async (t) => {
+  const { session, log } = await openFixture(t, {
+    mcp: MCP,
+    mcpReconnectTimeoutMs: 10_000,
+    env: {
+      FIXTURE_INIT_MCP_SERVERS: JSON.stringify([{ name: 'dsbot', status: 'failed' }]),
+      FIXTURE_RECONNECT_RESULT: 'NONE',
+    },
+  })
+  await session.prompt([{ type: 'text', text: 'hello' }])
+  await drainTurn(session)
+  const reconnectEntry = await waitForEntry(log, entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect')
+  assert.ok(reconnectEntry, 'the reconnect request reached the CLI')
+  assert.ok(session.pendingMcpReconnectId !== undefined, 'the wait is pending when the child is still alive')
+  session.kill()
+  assert.equal(session.pendingMcpReconnectId, undefined, 'killing the child clears the pending correlation id')
+  assert.equal(session.mcpReconnectTimer, undefined, 'killing the child clears the deadline timer')
+  // And no late verdict or warning can appear for a dead child.
+  assert.equal(await nextEvent(session, 150), undefined, 'no events follow the kill')
 })

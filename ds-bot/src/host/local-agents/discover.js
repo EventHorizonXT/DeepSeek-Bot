@@ -91,10 +91,23 @@ const LOOPBACK_NO_PROXY = ['127.0.0.1', 'localhost', '::1', '[::1]']
 // hosts the user excluded. `*` alone already covers loopback, so it survives
 // untouched. Odd casings (Windows `No_Proxy`) fold into the two canonical keys
 // instead of becoming case duplicates on a case-insensitive process environment.
-// Both keys are always written: curl honors only lowercase no_proxy while other
-// readers honor only the uppercase form.
-export function withLoopbackNoProxy(env) {
+//
+// POSIX children get both canonical spellings (curl honors only lowercase
+// no_proxy while other readers honor only the uppercase form), each keeping its
+// own exclusion list. Windows is different: the environment block is
+// case-insensitive, so a child receives exactly one effective value even when
+// the block carries several case variants — and which one wins is the
+// unpredictable result of sorting and merging. If a narrow `no_proxy` and a
+// global `NO_PROXY=*` both reached the block, the `*` could silently swallow
+// the narrow exemptions, or vice versa. So on win32 this merges every variant
+// into a deterministic pick (the same preference order POSIX lowercase readers
+// use: lowercase, then uppercase, then odd casings) and writes exactly one
+// `NO_PROXY` key.
+export function withLoopbackNoProxy(env, { platform = process.platform } = {}) {
   const next = { ...env }
+  // Only the literal empty string `''` counts as unset, matching curl's own
+  // `no_proxy[0] == '\0'` check (whitespace-only `' '` still takes precedence).
+  const nonEmpty = value => (typeof value === 'string' && value !== '' ? value : undefined)
   let upperRaw
   let lowerRaw
   let oddRaw
@@ -104,17 +117,21 @@ export function withLoopbackNoProxy(env) {
     delete next[key]
     if (key === 'NO_PROXY') upperRaw = value
     else if (key === 'no_proxy') lowerRaw = value
-    else if (oddRaw === undefined) oddRaw = value
+    // An empty odd-cased duplicate must not shadow a real value the way a raw
+    // undefined check would: only the first NON-EMPTY odd casing counts.
+    else if (oddRaw === undefined && nonEmpty(value) !== undefined) oddRaw = value
   }
-  // Keep each canonical spelling's own non-empty exclusion list when both are
-  // set so an overridden uppercase `NO_PROXY=*` is never promoted into
-  // lowercase `no_proxy` (which curl prefers) and vice versa. Only the literal
-  // empty string `''` falls back to the other spelling, matching curl's own
-  // `no_proxy[0] == '\0'` check (whitespace-only `' '` still takes precedence).
-  const nonEmpty = value => (typeof value === 'string' && value !== '' ? value : undefined)
   const upper = nonEmpty(upperRaw)
   const lower = nonEmpty(lowerRaw)
   const odd = nonEmpty(oddRaw)
+  if (platform === 'win32') {
+    const base = lower ?? upper ?? odd
+    next.NO_PROXY = mergeLoopbackEntries(base)
+    return next
+  }
+  // Keep each canonical spelling's own non-empty exclusion list when both are
+  // set so an overridden uppercase `NO_PROXY=*` is never promoted into
+  // lowercase `no_proxy` (which curl prefers) and vice versa.
   const baseUpper = upper ?? lower ?? odd
   const baseLower = lower ?? upper ?? odd
   next.NO_PROXY = mergeLoopbackEntries(baseUpper)
