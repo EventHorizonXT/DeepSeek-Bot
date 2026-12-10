@@ -4894,6 +4894,49 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     assert.ok(!joinedMarkers.has('p_/synthetic/old_cwd'), `${label}: joined refresh must not retain former ambient cwd`)
     assert.ok(!joinedMarkers.has('p_/synthetic/explicit_old_pwd'), `${label}: joined refresh must not retain stale uppercase PWD`)
   }
+  // A mixed binding (explicit absolute PWD + symbolic ambient PWD) under an uncertain cwd must
+  // retain uncertainty during `isAbsoluteAfterExpansion` (keeping the deferred cwd refusal),
+  // while the same binding after a verified `cd /tmp` resolves both concrete alternatives cleanly.
+  {
+    const sAmbient = analyzeShellFlow('echo ok', '/synthetic/old_cwd', { home: '/synthetic/home' }, { dialect: 'posix' }).endState
+    const sExplicitAbs = analyzeShellFlow('PWD=/synthetic/explicit_abs', '/synthetic/old_cwd', { home: '/synthetic/home' }, { dialect: 'posix' }).endState
+    const mixedPwdJoined = mergeShellFlowEndStates([sAmbient, sExplicitAbs], { home: '/synthetic/home' })
+    const underUncertainCwd = analyzeShellFlow('cat "$PWD/file.txt"', undefined, { home: '/synthetic/home' }, {
+      initialBases: mixedPwdJoined.cwds,
+      initialLocalVars: mixedPwdJoined.localVars,
+      initialUncertain: true,
+      checkUncertainCwd: true,
+      dialect: 'posix',
+    })
+    assert.equal(underUncertainCwd.uncertainCwdBlocked, true, 'mixed explicit+ambient PWD under uncertain cwd must remain blocked')
+    assert.ok(underUncertainCwd.candidates.some(c => c.indeterminateReason === 'cwd'), 'mixed explicit+ambient PWD under uncertain cwd must emit deferred cwd marker')
+    const sAmbientCmd = analyzeShellFlow('echo ok', '/synthetic/old_cwd', { home: '/synthetic/home' }, { dialect: 'cmd' }).endState
+    const sLowerAbsCmd = analyzeShellFlow('set pwd=/synthetic/explicit_abs', '/synthetic/old_cwd', { home: '/synthetic/home' }, { dialect: 'cmd' }).endState
+    const mixedCmdPwd = mergeShellFlowEndStates([sAmbientCmd, sLowerAbsCmd], { home: '/synthetic/home' })
+    const cmdUncertain = analyzeShellFlow('cat "%PWD%/file.txt"', undefined, { home: '/synthetic/home' }, {
+      initialBases: mixedCmdPwd.cwds,
+      initialLocalVars: mixedCmdPwd.localVars,
+      initialUncertain: true,
+      checkUncertainCwd: true,
+      dialect: 'cmd',
+    })
+    assert.equal(cmdUncertain.uncertainCwdBlocked, true, 'mixed cmd lower+ambient PWD under uncertain cwd must remain blocked')
+    assert.ok(cmdUncertain.candidates.some(c => c.indeterminateReason === 'cwd'))
+    const cmdVerified = analyzeShellFlow('cd /tmp\ncat "%PWD%/file.txt"', undefined, { home: '/synthetic/home' }, {
+      initialBases: mixedCmdPwd.cwds,
+      initialLocalVars: mixedCmdPwd.localVars,
+      initialUncertain: true,
+      checkUncertainCwd: true,
+      dialect: 'cmd',
+    })
+    assert.equal(cmdVerified.uncertainCwdBlocked, false, 'verified cd /tmp clears uncertainty for mixed cmd PWD binding')
+    assert.ok(
+      cmdVerified.candidates.some(c => c.raw === '/tmp/file.txt')
+        && cmdVerified.candidates.some(c => c.raw === '/synthetic/explicit_abs/file.txt'),
+      'verified cd /tmp resolves both concrete alternatives of mixed PWD binding',
+    )
+    assert.ok(!cmdVerified.candidates.some(c => c.indeterminateReason !== undefined))
+  }
 
   // Saturated overlays (`overflowedAll`) must treat exact and case-insensitive Windows spellings
   // identically (using a prepopulated state so lookup results are distinct from assignment operands)

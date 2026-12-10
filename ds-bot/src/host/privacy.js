@@ -780,12 +780,12 @@ function materializeAmbientPwd(values, pwd) {
   for (const v of values) {
     if (v === SHELL_VAR_AMBIENT_PWD) {
       if (pwd !== undefined) out.push(pwd)
+      else out.push(SHELL_VAR_INDETERMINATE_OPAQUE)
     } else {
       out.push(v)
     }
   }
-  const packed = packShellVarValues(out)
-  return packed.length > 0 ? packed : undefined
+  return packShellVarValues(out)
 }
 
 const MAX_LOCAL_VAR_OVERLAY_DEPTH = 8
