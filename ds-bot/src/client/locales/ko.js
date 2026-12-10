@@ -2144,6 +2144,7 @@ export const KO = {
   'Finish sign-in': '로그인 완료',
   'Open {host}': '{host} 열기',
   'Client ID': 'Client ID',
+  'Client secret (optional)': 'Client secret (선택사항)',
   'Optional client secret': '선택적 Client Secret',
   'Client secret': 'Client Secret',
   'In OAuth & Permissions at {app}, add this redirect URL:': '{app}의 OAuth & Permissions에서 이 리디렉션 URL을 추가하세요:',

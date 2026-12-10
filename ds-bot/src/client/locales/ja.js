@@ -2113,6 +2113,7 @@ export const JA = {
   "Finish sign-in": "サインインを完了",
   "Open {host}": "{host} を開く",
   "Client ID": "Client ID",
+  "Client secret (optional)": "Client Secret（任意）",
   "Optional client secret": "任意の Client Secret",
   "Client secret": "Client Secret",
   "In OAuth & Permissions at {app}, add this redirect URL:": "{app} の OAuth & Permissions に、このリダイレクト URL を追加してください：",

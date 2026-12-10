@@ -2113,6 +2113,7 @@ export const FR = {
   "Finish sign-in": "Terminer la connexion",
   "Open {host}": "Ouvrir {host}",
   "Client ID": "Client ID",
+  "Client secret (optional)": "Client secret (facultatif)",
   "Optional client secret": "Client Secret facultatif",
   "Client secret": "Client Secret",
   "In OAuth & Permissions at {app}, add this redirect URL:": "Dans OAuth & Permissions de {app}, ajoutez cette URL de redirection :",

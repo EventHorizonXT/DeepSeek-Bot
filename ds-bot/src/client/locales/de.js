@@ -2144,6 +2144,7 @@ export const DE = {
   'Finish sign-in': 'Anmeldung abschließen',
   'Open {host}': '{host} öffnen',
   'Client ID': 'Client ID',
+  'Client secret (optional)': 'Client Secret (optional)',
   'Optional client secret': 'Optionales Client Secret',
   'Client secret': 'Client Secret',
   'In OAuth & Permissions at {app}, add this redirect URL:': 'Füge in OAuth & Permissions von {app} diese Redirect-URL hinzu:',

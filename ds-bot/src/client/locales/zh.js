@@ -2218,6 +2218,7 @@ export const ZH = {
   'Finish sign-in': '完成登录',
   'Open {host}': '打开 {host}',
   'Client ID': 'Client ID',
+  'Client secret (optional)': 'Client secret(可选)',
   'Optional client secret': '可选 Client Secret',
   'Client secret': 'Client Secret',
   'In OAuth & Permissions at {app}, add this redirect URL:': '在 {app} 的 OAuth & Permissions 里添加这个重定向地址：',
