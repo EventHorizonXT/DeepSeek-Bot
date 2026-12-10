@@ -93253,6 +93253,8 @@ function useSectionSubmenu({ menu, menuRef, enabled, leaving, tick }) {
   const focusOnOpenRef = (0, import_react116.useRef)(false);
   const openRef = (0, import_react116.useRef)(false);
   openRef.current = open;
+  const placedRef = (0, import_react116.useRef)(false);
+  placedRef.current = place !== null;
   const sideRef = (0, import_react116.useRef)("right");
   sideRef.current = place?.side === "left" ? "left" : "right";
   const menuKey = `${menu.kind ?? ""}:${menu.id ?? ""}:${menu.x}:${menu.y}`;
@@ -93283,15 +93285,21 @@ function useSectionSubmenu({ menu, menuRef, enabled, leaving, tick }) {
       setPlace(null);
     }, delay);
   };
+  const focusFirstSubItem = () => {
+    if (placedRef.current) {
+      focusOnOpenRef.current = false;
+      subRef.current?.querySelector?.('button[role^="menuitem"]:not(:disabled)')?.focus?.();
+    } else {
+      focusOnOpenRef.current = true;
+    }
+  };
   const activate = (fromKeyboard = false) => {
     clearTimer();
     if (!openRef.current) {
       openNow(fromKeyboard);
       return;
     }
-    if (fromKeyboard) {
-      subRef.current?.querySelector?.('button[role^="menuitem"]:not(:disabled)')?.focus?.();
-    }
+    if (fromKeyboard) focusFirstSubItem();
   };
   useEscape(() => closeNow(true), enabled && open && !leaving, { priority: ESCAPE_PRIORITY.MENU + 1 });
   (0, import_react116.useEffect)(() => {
@@ -93328,15 +93336,17 @@ function useSectionSubmenu({ menu, menuRef, enabled, leaving, tick }) {
       setPlace((prev) => prev && prev.left === left && prev.top === top && prev.side === side2 ? prev : { left, top, side: side2 });
     };
     position();
-    if (focusOnOpenRef.current) {
-      focusOnOpenRef.current = false;
-      subRef.current?.querySelector?.('button[role^="menuitem"]:not(:disabled)')?.focus?.();
-    }
     const mainEl = menuRef.current;
     if (!mainEl?.addEventListener) return void 0;
     mainEl.addEventListener("scroll", position, { passive: true });
     return () => mainEl.removeEventListener("scroll", position);
   }, [enabled, open, menuKey, tick]);
+  const hasPlace = place !== null;
+  (0, import_react116.useLayoutEffect)(() => {
+    if (!enabled || !open || !hasPlace || !focusOnOpenRef.current) return;
+    focusOnOpenRef.current = false;
+    subRef.current?.querySelector?.('button[role^="menuitem"]:not(:disabled)')?.focus?.();
+  }, [enabled, open, hasPlace]);
   const handleKey = (event) => {
     const triggerEl = triggerRef.current;
     if (!triggerEl) return false;
@@ -93357,7 +93367,7 @@ function useSectionSubmenu({ menu, menuRef, enabled, leaving, tick }) {
     if (active === triggerEl && event.key === openKey) {
       event.preventDefault();
       event.stopPropagation();
-      if (openRef.current) subRef.current?.querySelector?.('button[role^="menuitem"]:not(:disabled)')?.focus?.();
+      if (openRef.current) focusFirstSubItem();
       else openNow(true);
       return true;
     }

@@ -933,33 +933,51 @@ test('ContextMenu collapses section moves into a secondary Move to section subme
       let triggerFocused = false
       const fakeTriggerEl = {
         getBoundingClientRect: () => ({ left: 120, right: 312, top: 150, bottom: 180, width: 192, height: 30 }),
-        focus: () => { triggerFocused = true },
+        focus: () => { triggerFocused = true; leftDoc.activeElement = fakeTriggerEl },
       }
       lMenus[0].props.ref.current = { getBoundingClientRect: () => ({ left: 112, right: 312, top: 120, bottom: 320, width: 200, height: 200 }) }
       lTrigger.props.ref.current = fakeTriggerEl
-      lTrigger.props.onMouseEnter()
-      lTree = leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
-      const lMenusOpen = walk(lTree, n => n.type === 'div' && n.props?.role === 'menu')
-      const fakeSubItem = {}
-      const fakeSubEl = {
-        getBoundingClientRect: () => ({ left: 0, right: 184, top: 0, bottom: 140, width: 184, height: 140 }),
-        contains: el => el === fakeSubItem,
-        querySelector: () => fakeSubItem,
-      }
-      lMenusOpen[1].props.ref.current = fakeSubEl
-      // Trigger visualViewport resize so useLayoutEffect re-measures with populated refs and commits place state
-      for (const fn of [...(leftVpListeners.get('resize') ?? [])]) fn()
-      leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
-      lTree = leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
-      const lMenusPos = walk(lTree, n => n.type === 'div' && n.props?.role === 'menu')
-      assert.equal(lMenusPos[1].props['data-side'], 'left', 'narrow right-edge viewport flips submenu to left side')
-      // Simulate focus inside left-flipped submenu: ArrowRight closes submenu back to trigger
-      leftDoc.activeElement = fakeSubItem
       const sendKey = (key) => {
         const ev = { key, defaultPrevented: false, preventDefault() { this.defaultPrevented = true }, stopPropagation() {} }
         for (const fn of [...(leftWinListeners.get('keydown') ?? [])]) fn(ev)
         return ev
       }
+
+      // Open via keyboard from the trigger: focus must wait until placement commits and submenu is visible
+      leftDoc.activeElement = fakeTriggerEl
+      let subFocusCount = 0
+      const fakeSubItem = {
+        focus: () => { subFocusCount += 1; leftDoc.activeElement = fakeSubItem },
+      }
+      const fakeSubEl = {
+        getBoundingClientRect: () => ({ left: 0, right: 184, top: 0, bottom: 140, width: 184, height: 140 }),
+        contains: el => el === fakeSubItem,
+        querySelector: () => fakeSubItem,
+      }
+      sendKey('ArrowRight')
+      lTree = leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
+      const lMenusOpen = walk(lTree, n => n.type === 'div' && n.props?.role === 'menu')
+      assert.equal(lMenusOpen.length, 2)
+      assert.equal(lMenusOpen[1].props.style.visibility, 'hidden', 'initial unplaced submenu starts hidden before measurement')
+      assert.equal(subFocusCount, 0, 'must not focus submenu item while submenu is visibility: hidden')
+      lMenusOpen[1].props.ref.current = fakeSubEl
+      // Trigger visualViewport resize so useLayoutEffect measures populated refs and commits place state
+      for (const fn of [...(leftVpListeners.get('resize') ?? [])]) fn()
+      leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
+      lTree = leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
+      const lMenusPos = walk(lTree, n => n.type === 'div' && n.props?.role === 'menu')
+      assert.equal(lMenusPos[1].props['data-side'], 'left', 'narrow right-edge viewport flips submenu to left side')
+      assert.equal(lMenusPos[1].props.style.visibility, undefined, 'placed submenu is visible')
+      assert.equal(subFocusCount, 1, 'keyboard open focuses first submenu item after placement makes it visible')
+      assert.equal(leftDoc.activeElement, fakeSubItem)
+
+      // From trigger while left-flipped submenu is open, ArrowLeft re-enters submenu
+      leftDoc.activeElement = fakeTriggerEl
+      sendKey('ArrowLeft')
+      assert.equal(subFocusCount, 2, 'ArrowLeft from trigger enters already-open left-flipped submenu')
+      assert.equal(leftDoc.activeElement, fakeSubItem)
+
+      // Inside left-flipped submenu: ArrowLeft does not close; ArrowRight closes back to trigger
       sendKey('ArrowLeft')
       lTree = leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
       assert.equal(walk(lTree, n => n.type === 'div' && n.props?.role === 'menu').length, 2, 'ArrowLeft must not close left-flipped submenu')
@@ -967,6 +985,7 @@ test('ContextMenu collapses section moves into a secondary Move to section subme
       lTree = leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
       assert.equal(walk(lTree, n => n.type === 'div' && n.props?.role === 'menu').length, 1, 'ArrowRight closes left-flipped submenu')
       assert.equal(triggerFocused, true, 'closing left-flipped submenu restores focus to trigger')
+      assert.equal(leftDoc.activeElement, fakeTriggerEl)
     } finally {
       leftStateful.unmount()
     }
