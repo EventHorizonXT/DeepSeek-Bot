@@ -44,7 +44,6 @@ import { QuestionCard, QuestionDock } from './questions.js'
 import { AnsweredReply, WidgetDock, WIDGET_CSS } from './widget-cell.js'
 import { CHANGES_CSS } from './changes-card.js'
 import { HandoffDock, HANDOFF_CSS } from './handoff-card.js'
-import { WorkPauseDock } from './work-pause-card.js'
 import { AppAccessDock, ComputerHandoffDock, ComputerIndicator, COMPUTER_CSS } from './computer.js'
 import { installHeaderNavigation } from './header-navigation.js'
 import { AssistantCell, TriggerCell, ProfileUpdateCell, TurnProcessCell, Nothing, CellEmpty, TurnTailCell, ToolCell } from './cells.js'
@@ -72,6 +71,14 @@ import { SCHEDULE_CSS } from './schedules.js'
 import { APPEARANCE_PAGE_CSS } from './appearance-page.js'
 import { SHORTCUTS_PAGE_CSS } from './shortcuts-page.js'
 import { registerPluginShortcuts } from './plugin-shortcuts.js'
+import { resolveMouseShortcutEvent } from './shortcuts-model.js'
+import {
+  attachMouseNavigation,
+  canonicalNavigationTarget,
+  createSessionHistory,
+  isNavigationTargetReachable,
+  isSessionNavigationBlocked,
+} from './session-history.js'
 import { STORAGE } from './storage.js'
 import { freePriority, groupsFor, surfaceGroups, writeMode } from './surface.js'
 import './locales/all.js'
@@ -79,6 +86,7 @@ import { installLocale, t } from './i18n.js'
 import { noteClientError, quietly } from './diagnostics.js'
 import { steerQueued } from './enter-steer.js'
 import { installCommandActions } from './command-actions.js'
+import { newPartSource } from './new-part-source.js'
 import { RIGHTBAR_ATTRIBUTES, columnOpened, createSwitchWindow, drawerOpened, rightColumnOpen } from './right-panel.js'
 import { ErrorToast, FEEDBACK_CSS } from './feedback.js'
 import { PRIVACY_CSS } from './privacy-page.js'
@@ -88,6 +96,7 @@ import { MEMBER_CSS, MemberDock } from './member-status.js'
 import { APPROVAL_CARD_CSS } from './approval-card.js'
 import { TASK_CSS } from './task-board.js'
 import { DELEGATIONS_CSS } from './group-delegations.js'
+import { GROUP_ACTIVITY_CSS } from './group-activity.js'
 import { IM_CSS } from './im-page.js'
 import { GOAL_CSS } from './goal.js'
 import { BotMention, USER_MESSAGE_CSS, UserMessageCell, canDrawUserMessages, installUserBubble } from './user-message.js'
@@ -647,6 +656,11 @@ export function apply(ctx) {
     ...nav.actions,
     ...updateCtrl.actions,
     ...browserCtrl.actions,
+    openGroupActivity: (roomId, botId, since, switching) => {
+      if (!roster.getSnapshot().roomsById[roomId]?.members.includes(botId)) return
+      ui.set(state => ({ ...state, groupActivity: { roomId, botId, since, switching } }))
+    },
+    closeGroupActivity: () => ui.set(state => (state.groupActivity ? { ...state, groupActivity: null } : state)),
     // The files a group row names open DSH's own review tab for that turn. The tab reads
     // the changes of the Session the shell shows, so that Session is opened first; the same
     // call then retries until its right column is mounted. This jump is the one place a
@@ -671,8 +685,8 @@ export function apply(ctx) {
       nav.bumpNavSeq()
       const target = partFor(id)
       const fromInbox = ui.getSnapshot().inbox === true
-      ui.set(state => (state.newChat || state.exchange || state.menu || state.palette || state.groupSearch || state.inbox || state.inboxTarget
-        ? { ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, inbox: false, inboxTarget: fromInbox ? target : null }
+      ui.set(state => (state.newChat || state.exchange || state.menu || state.palette || state.groupSearch || state.groupActivity || state.inbox || state.inboxTarget
+        ? { ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, groupActivity: null, inbox: false, inboxTarget: fromInbox ? target : null }
         : state))
       setPlain(false)
       show(target)
@@ -690,7 +704,7 @@ export function apply(ctx) {
       cancelMessageJump?.()
       cancelMessageJump = null
       const fromInbox = ui.getSnapshot().inbox === true
-      ui.set(state => ({ ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, inbox: false, inboxTarget: fromInbox ? sessionId : null, details: null, view: 'details', renaming: false, tab: null, task: null, taskDeck: null }))
+      ui.set(state => ({ ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, groupActivity: null, inbox: false, inboxTarget: fromInbox ? sessionId : null, details: null, view: 'details', renaming: false, tab: null, task: null, taskDeck: null }))
       setPlain(true)
       show(sessionId)
     },
@@ -1092,6 +1106,7 @@ export function apply(ctx) {
         const offs = [
           ...atSources({ roster, sessions: ctx.sessions, launched, iconFor: menuIcons(roster) }).map(source => triggers.registerSource(source)),
           triggers.registerSource(sideSource({ roster, actions })),
+          triggers.registerSource(newPartSource({ roster, actions })),
         ]
         atMenu = { controllerOf }
         return () => {
@@ -1158,6 +1173,7 @@ export function apply(ctx) {
     [APPROVAL_CARD_CSS, 'approvals'],
     [TASK_CSS, 'tasks'],
     [DELEGATIONS_CSS, 'delegations'],
+    [GROUP_ACTIVITY_CSS, 'group-activity'],
     [PASTE_CSS + DSH_PASTE_CSS, 'paste'],
     [OPENING_CSS, 'opening'],
     [IM_CSS, 'im'],
@@ -1298,7 +1314,6 @@ export function apply(ctx) {
     () => shadow('conversation.input.dock', { id: 'bot-secret', order: -90, inject: face }, SecretDock),
     () => shadow('conversation.input.dock', { id: 'bot-connector', order: -89, inject: face }, ConnectorDock),
     () => shadow('conversation.input.dock', { id: 'bot-mail', order: -88, inject: face }, MailDock),
-    () => shadow('conversation.input.dock', { id: 'bot-work-pause', order: -86, inject: face }, WorkPauseDock),
     () => shadow('conversation.input.dock', { id: 'bot-handoff', order: -85, inject: face }, HandoffDock),
     () => shadow('conversation.input.dock', { id: 'bot-computer-handoff', order: -84, inject: face }, ComputerHandoffDock),
     () => shadow('conversation.input.dock', { id: 'bot-computer-app', order: -83, inject: face }, AppAccessDock),
@@ -1425,6 +1440,76 @@ export function apply(ctx) {
   ctx.effect(() => watchBotCompletions({
     roster, sessions: ctx.sessions.list, statuses: sessionStatus.source, unread: botCompletions, ui,
   }), 'ds-bot: sidebar completions')
+
+  ctx.effect(() => {
+    const history = createSessionHistory()
+    const syncHistory = () => {
+      if (surface.getSnapshot().mode !== 'bot') return
+      const entry = canonicalNavigationTarget({
+        shownId: mainView(),
+        roster: roster.getSnapshot(),
+        ui: ui.getSnapshot(),
+        surfaceMode: 'bot',
+        isAgentSession: isAgentSessionId,
+      })
+      if (entry) history.sync(entry)
+    }
+    const isReachable = entry => isNavigationTargetReachable(entry, {
+      roster: roster.getSnapshot(),
+      isAgentSession: isAgentSessionId,
+      canOpenInbox: typeof actions.openInbox === 'function',
+    })
+    const offList = ctx.sessions.list.subscribe(syncHistory)
+    const offRoster = roster.subscribe(syncHistory)
+    const offUi = ui.subscribe(syncHistory)
+    const offSurface = surface.subscribe(syncHistory)
+    syncHistory()
+    const offMouse = attachMouseNavigation({
+      target: typeof window === 'undefined' ? null : window,
+      isActive: () => surface.getSnapshot().mode === 'bot',
+      resolveEvent: (event) => {
+        const uiSnap = ui.getSnapshot()
+        const blocked = isSessionNavigationBlocked({
+          ui: uiSnap,
+          doc: typeof document === 'undefined' ? null : document,
+        })
+        const res = resolveMouseShortcutEvent(event, {
+          settingsOpen: Boolean(uiSnap.settings),
+          modal: blocked ? 'dialog' : (uiSnap.inbox ? 'inbox' : null),
+          capabilities: {
+            hasSurface: typeof actions.setSurface === 'function',
+            hasBrowser: roster.getSnapshot().browser !== false,
+            hasInbox: typeof actions.openInbox === 'function',
+          },
+        })
+        // Plugin mode delegates keyboard shortcuts to DSH's ShortcutRegistry and hides the
+        // desktop ShortcutsPage, so only history navigation runs here. If another command
+        // happens to be bound to a mouse side button in shared storage, keep `bound: true`
+        // so `preventDefault()` still stops native browser history navigation.
+        if (res.matchedId !== 'history-back' && res.matchedId !== 'history-forward') {
+          return { id: null, matchedId: res.matchedId, bound: res.bound, binding: res.binding }
+        }
+        return res
+      },
+      onCommand: (id) => {
+        const direction = id === 'history-back' ? 'back' : id === 'history-forward' ? 'forward' : null
+        if (!direction) return
+        syncHistory()
+        const target = history.step(direction, isReachable)
+        if (!target) return
+        if (target.kind === 'inbox') actions.openInbox?.()
+        else if (isAgentSessionId(target.id)) actions.openAgentSession(target.id)
+        else actions.openSession(target.id)
+      },
+    })
+    return () => {
+      offMouse()
+      offList()
+      offRoster()
+      offUi()
+      offSurface()
+    }
+  }, 'ds-bot: mouse navigation history')
 
   ctx.effect(() => {
     const groups = surfaceGroups({ shell: installShell, conversation: installConversation }, {

@@ -7,6 +7,8 @@ import { SPRING_SHAPE, SPRING_TAP, spring, useLinger } from './motion.js'
 import { AppAccessCard, ToolApprovalCard } from './approval-card.js'
 import { t } from './i18n.js'
 import { OPEN, STATUS_KEY, taskUrgency } from './task-board.js'
+import { roomApprovals } from './member-model.js'
+export { roomApprovals }
 
 // -------------------------------------------------------------------------
 // What a group's members are doing: above the group's composer, one capsule for the
@@ -18,21 +20,6 @@ const NO_WORK = { bots: {}, rooms: {}, approvals: [] }
 const NO_COMPUTER = { asks: {} }
 const FACES_MAX = 3
 const DOCK_EXIT_MS = 160
-
-// Pending approvals belonging to this group alone: DSH tool approvals and computer
-// app-access consents raised from members' hidden group Sessions, oldest first.
-export function roomApprovals(room, work = NO_WORK, computer = NO_COMPUTER, roster = { byId: {} }) {
-  if (!room) return []
-  const byId = roster?.byId ?? {}
-  const members = new Set(room.members ?? [])
-  const tools = (work?.approvals ?? [])
-    .filter(entry => entry.roomId === room.id && entry.answerable && byId[entry.botId] && members.has(entry.botId))
-    .map(entry => ({ kind: 'tool', id: entry.id, botId: entry.botId, bot: byId[entry.botId], at: entry.at ?? 0, approval: entry }))
-  const apps = Object.values(computer?.asks ?? {})
-    .filter(ask => ask.roomId === room.id && byId[ask.botId] && members.has(ask.botId))
-    .map(ask => ({ kind: 'computer-app', id: ask.id, botId: ask.botId, bot: byId[ask.botId], at: ask.at ?? 0, ask }))
-  return [...tools, ...apps].sort((a, b) => a.at - b.at)
-}
 
 // Only work in this group counts here; work elsewhere shows on the Bot's own chat
 // (its 'in {group}' capsule and sidebar group tag), not in every group it is in (#473).
@@ -93,6 +80,8 @@ function dockModel(sessionId, roster, work, computer) {
     const hasRoomApproval = roomApprovals(room, work, computer, roster).length > 0
     return {
       open: hasRoomApproval ? { approval: room.id, details: room.id } : { details: room.id },
+      activity: !hasRoomApproval && busy.length === 1 && busy[0].here
+        ? { roomId: room.id, botId: busy[0].bot.id, since: busy[0].doing?.since, switching: busy[0].doing?.switching === true } : undefined,
       faces: busy.slice(0, FACES_MAX).map(entry => ({ id: entry.id, ask: entry.state === 'ask', state: workState(entry.doing) })),
       waiting, doing,
     }
@@ -124,9 +113,7 @@ function useFitWidth(inner, key) {
   return width
 }
 
-// Above the composer, one capsule for everything at work: it opens the group's details
-// (or the header approval island when an approval waits here), or from a Bot's own chat
-// the group it is at work in.
+// Above the composer, a capsule for work and approvals.
 export function MemberDock({ sessionId, useRoster, useWork, useComputer, actions }) {
   const roster = useRoster(value => value)
   const work = useWork(value => value)
@@ -140,9 +127,10 @@ export function MemberDock({ sessionId, useRoster, useWork, useComputer, actions
   const faces = model.faces.map(face => ({ ...face, bot: roster.byId[face.id] })).filter(face => face.bot)
   const label = [model.waiting, model.doing].filter(Boolean).join(' · ')
   const open = () => (
-    model.open.approval && typeof actions.openApproval === 'function' ? actions.openApproval(model.open.approval)
-      : model.open.details ? actions.showDetails(model.open.details)
-        : actions.openSession(model.open.session)
+    model.activity && actions.openGroupActivity ? actions.openGroupActivity(model.activity.roomId, model.activity.botId, model.activity.since, model.activity.switching)
+      : model.open.approval && typeof actions.openApproval === 'function' ? actions.openApproval(model.open.approval)
+        : model.open.details ? actions.showDetails(model.open.details)
+          : actions.openSession(model.open.session)
   )
   return h('div', { className: 'bt-mw-dock', 'data-leaving': leaving || undefined },
     h('button', { type: 'button', className: 'bt-mw-pill', 'aria-label': label, onClick: open, disabled: leaving, style: width ? { width } : undefined },

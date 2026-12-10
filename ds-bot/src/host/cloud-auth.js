@@ -4,10 +4,11 @@
 // cloud-auth.json holds only non-sensitive profile metadata and issuer URL.
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
+import { replaceFileSync, syncDirSync, writeFileFlushedSync } from './files.js'
 import { DEFAULT_CLOUD_AUTH_ISSUER, normalizeStrictIssuer } from '../shared/cloud-auth-issuer.js'
 
 export { DEFAULT_CLOUD_AUTH_ISSUER, normalizeStrictIssuer }
@@ -73,6 +74,9 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
   let accessIssuer = null
   let accessExpiresAt = 0
   let refreshInFlight = null
+  // Bumped whenever the session is replaced (signed in or out): a refresh already on
+  // the wire carries the old session, and its answer must not overwrite the new one.
+  let sessionGen = 0
   let pending = null
   let lastError = null
   let sessionExpired = false
@@ -93,9 +97,32 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
 
   const write = () => {
     mkdirSync(rt.home, { recursive: true })
-    const temp = `${path}.${process.pid}.tmp`
-    writeFileSync(temp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 })
-    renameSync(temp, path)
+    // Unique random suffix: a leftover temp from a dead process is never
+    // truncated/reused, so the 0600 create-mode always applies to a freshly
+    // created file.
+    const temp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
+    try {
+      // Flushed before the rename publishes it: after a crash or power loss, a
+      // renamed cloud-auth.json whose bytes never reached the disk can come back
+      // empty (#2238). The temp write carries mode 0o600, and rename(2) preserves
+      // it, so the published file keeps its private permissions.
+      writeFileFlushedSync(temp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 })
+      chmodSync(temp, 0o600)
+      replaceFileSync(temp, path)
+    } catch (error) {
+      try { rmSync(temp, { force: true }) } catch {}
+      throw error
+    }
+    // The rename is already published atomically, so a directory-fsync failure
+    // cannot un-publish it and the sign-in/out must still report success: it only
+    // means the change may roll back after a power loss before the next write
+    // flushes the directory. Warn instead of failing an operation that already
+    // landed as the truth on disk.
+    try {
+      syncDirSync(rt.home)
+    } catch (error) {
+      rt.warn?.('ds-bot: cloud-auth.json is written but its directory could not be flushed, so a power loss before the next write may lose this change: %s', error)
+    }
   }
 
   const readRefreshToken = async () => {
@@ -129,10 +156,14 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
     try { current.listener.close() } catch { /* already closed */ }
   }
 
+  // The phone link reconnects only when the session itself changes (signed in, signed
+  // out, expired): a reconnect drops every phone on the Relay. A sign-in that is
+  // started, cancelled or fails changes only what the settings page shows.
   const notifyChanged = () => {
     rt.phoneOnCloudAuthChanged?.()
     rt.notifyLive?.()
   }
+  const notifyView = () => rt.notifyLive?.()
 
   const fetchProviders = async (force = false) => {
     const base = issuer()
@@ -165,6 +196,7 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
   const refreshAccessToken = async () => {
     if (refreshInFlight !== null) return refreshInFlight
     refreshInFlight = (async () => {
+      const gen = sessionGen
       const refreshToken = await readRefreshToken()
       if (!refreshToken) return undefined
       const base = issuer()
@@ -174,6 +206,7 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
         body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: refreshToken }),
       })
       const json = await res.json().catch(() => null)
+      if (gen !== sessionGen) return undefined
       if (!res.ok) {
         if (res.status === 400 || res.status === 401) {
           accessToken = null
@@ -199,6 +232,7 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
       sessionExpired = false
       lastError = null
       await writeRefreshToken(json.refresh_token)
+      if (gen !== sessionGen) return undefined
       if (json.user && typeof json.user === 'object') {
         read()
         data.issuer = base
@@ -292,7 +326,7 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
 
         if (returnedError) {
           lastError = returnedError === 'access_denied' ? 'Sign-in was cancelled.' : 'Sign-in failed. Please try again.'
-          notifyChanged()
+          notifyView()
           res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
             .end(callbackHtml({ ok: false, title: 'Sign-in not completed', body: 'You can close this tab and return to DS Bot.' }))
           return
@@ -300,12 +334,13 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
 
         if (!returnedCode) {
           lastError = 'Missing authorization code.'
-          notifyChanged()
+          notifyView()
           res.writeHead(400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
             .end(callbackHtml({ ok: false, title: 'Sign-in failed', body: 'You can close this tab and return to DS Bot.' }))
           return
         }
 
+        let sessionTouched = false
         try {
           const tokenRes = await request(`${base}/v1/token`, {
             method: 'POST',
@@ -322,7 +357,9 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
           if (!tokenRes.ok || typeof json?.access_token !== 'string' || typeof json?.refresh_token !== 'string') {
             throw new Error('Token exchange failed')
           }
+          sessionTouched = true
           accessToken = json.access_token
+          sessionGen += 1
           accessIssuer = base
           const ttlSec = typeof json.expires_in === 'number' && Number.isFinite(json.expires_in) ? json.expires_in : 900
           accessExpiresAt = Date.now() + ttlSec * 1000
@@ -339,7 +376,8 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
             .end(callbackHtml({ ok: true, title: 'Signed in to DS Bot', body: 'You can close this tab and return to DS Bot.' }))
         } catch {
           lastError = 'Could not finish signing in. Check your network and try again.'
-          notifyChanged()
+          if (sessionTouched) notifyChanged()
+          else notifyView()
           res.writeHead(500, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
             .end(callbackHtml({ ok: false, title: 'Sign-in failed', body: 'Return to DS Bot and try again.' }))
         }
@@ -366,7 +404,7 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
       if (pending?.listener === listener) {
         closePending()
         lastError = 'Sign-in timed out. Try again.'
-        notifyChanged()
+        notifyView()
       }
     }, SIGNIN_TIMEOUT_MS)
     timer.unref?.()
@@ -379,11 +417,12 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
       startedAt: Date.now(),
       timer,
     }
-    notifyChanged()
+    notifyView()
     return { ...rt.cloudAuthView(), authorizeUrl: pending.authorizeUrl }
   }
 
   const signOut = async () => {
+    sessionGen += 1
     closePending()
     const refreshToken = await readRefreshToken().catch(() => undefined)
     const base = issuer()
@@ -418,7 +457,7 @@ export function install(rt, { env = process.env, fetchFn } = {}) {
       case 'cloud-auth-cancel':
         closePending()
         lastError = null
-        notifyChanged()
+        notifyView()
         return rt.cloudAuthView()
       case 'cloud-auth-signout':
         return signOut()
