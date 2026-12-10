@@ -4588,26 +4588,100 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
       && andChainPrevFallback.candidates.some(c => c.raw === 'after_and.txt' && c.baseDir === '/synthetic/cur'),
     'after && chain ends, cd - must retain both incoming prevCwd and success-path prevCwd',
   )
-
-  // Saturated overlays (`overflowedAll`) must retain concrete tracked exact and case-insensitive
-  // candidates as well as concrete values joined with a saturated sibling state.
-  const satCmdScript = `set Foo=tracked_mixed_marker & ${Array.from({ length: 135 }, (_, idx) => `set v${idx}=1`).join(' & ')} & type %Foo% %FOO%`
-  const satCmdFlow = analyzeShellFlow(satCmdScript, '/synthetic/root', { home: '/synthetic/home' }, { dialect: 'cmd' })
-  assert.equal(satCmdFlow.endState.localVars.overflowedAll, true, '135 distinct bindings must trigger overflowedAll saturation')
-  assert.ok(
-    satCmdFlow.candidates.some(c => c.raw === 'tracked_mixed_marker'),
-    'exact and case-insensitive lookup must retain tracked concrete binding under saturation',
+  // Parenthesized `&&` continuation must join both cwd and prevCwd fallback before the first
+  // unconditional command after `)`, while preserving narrowing when `&&` continues past `)`.
+  const parenAndFallbackCwd = analyzeShellFlow(
+    'cd /tmp && (echo ok); cat first_after_paren.txt',
+    undefined,
+    { home: '/synthetic/home' },
+    {
+      initialBases: new Set(['/synthetic/cur']),
+      initialPrevBases: new Set(['/synthetic/prev_in']),
+      initialPrevUncertain: false,
+      checkUncertainCwd: true,
+    },
   )
-  const satCmdOnlyCI = analyzeShellFlow(
-    `set Foo=ci_only_marker & ${Array.from({ length: 135 }, (_, idx) => `set v${idx}=1`).join(' & ')} & type %FOO%`,
+  assert.ok(
+    parenAndFallbackCwd.candidates.some(c => c.raw === 'first_after_paren.txt' && c.baseDir === '/tmp')
+      && parenAndFallbackCwd.candidates.some(c => c.raw === 'first_after_paren.txt' && c.baseDir === '/synthetic/cur'),
+    'first unconditional command after parenthesized && continuation must see both /tmp and incoming cwd',
+  )
+  const parenAndFallbackPrev = analyzeShellFlow(
+    'cd /tmp && (echo ok); cd -; cat after_paren_dash.txt',
+    undefined,
+    { home: '/synthetic/home' },
+    {
+      initialBases: new Set(['/synthetic/cur']),
+      initialPrevBases: new Set(['/synthetic/prev_in']),
+      initialPrevUncertain: false,
+      checkUncertainCwd: true,
+    },
+  )
+  assert.ok(
+    parenAndFallbackPrev.candidates.some(c => c.raw === 'after_paren_dash.txt' && c.baseDir === '/synthetic/prev_in')
+      && parenAndFallbackPrev.candidates.some(c => c.raw === 'after_paren_dash.txt' && c.baseDir === '/synthetic/cur'),
+    'cd - immediately after parenthesized && continuation must retain both incoming and success-path prevCwd',
+  )
+  const parenAndContinuing = analyzeShellFlow(
+    'cd /tmp && (echo ok) && cat still_in_and.txt; cat after_continued_and.txt',
+    undefined,
+    { home: '/synthetic/home' },
+    {
+      initialBases: new Set(['/synthetic/cur']),
+      initialPrevBases: new Set(['/synthetic/prev_in']),
+      initialPrevUncertain: false,
+      checkUncertainCwd: true,
+    },
+  )
+  assert.ok(
+    parenAndContinuing.candidates.some(c => c.raw === 'still_in_and.txt' && c.baseDir === '/tmp')
+      && !parenAndContinuing.candidates.some(c => c.raw === 'still_in_and.txt' && c.baseDir === '/synthetic/cur'),
+    'continuing && chain after parenthesized subshell must stay narrowed to /tmp',
+  )
+  assert.ok(
+    parenAndContinuing.candidates.some(c => c.raw === 'after_continued_and.txt' && c.baseDir === '/tmp')
+      && parenAndContinuing.candidates.some(c => c.raw === 'after_continued_and.txt' && c.baseDir === '/synthetic/cur'),
+    'unconditional command after continued && chain must restore incoming cwd',
+  )
+
+  // Saturated overlays (`overflowedAll`) must treat exact and case-insensitive Windows spellings
+  // identically (using a prepopulated state so lookup results are distinct from assignment operands)
+  // and retain concrete values joined with a saturated sibling state.
+  const satCmdState = analyzeShellFlow(
+    `set Foo=tracked_mixed_marker & ${Array.from({ length: 135 }, (_, idx) => `set v${idx}=1`).join(' & ')}`,
     '/synthetic/root',
     { home: '/synthetic/home' },
     { dialect: 'cmd' },
+  ).endState
+  assert.equal(satCmdState.localVars.overflowedAll, true, '135 distinct bindings must trigger overflowedAll saturation')
+  const satExactLookup = analyzeShellFlow('type %Foo%', '/synthetic/root', { home: '/synthetic/home' }, {
+    initialLocalVars: satCmdState.localVars,
+    dialect: 'cmd',
+  })
+  const satCiLookup = analyzeShellFlow('type %FOO%', '/synthetic/root', { home: '/synthetic/home' }, {
+    initialLocalVars: satCmdState.localVars,
+    dialect: 'cmd',
+  })
+  const satUnknownLookup = analyzeShellFlow('type %UNKNOWN_ALIAS%', '/synthetic/root', { home: '/synthetic/home' }, {
+    initialLocalVars: satCmdState.localVars,
+    dialect: 'cmd',
+  })
+  assert.ok(satExactLookup.candidates.some(c => c.raw === 'tracked_mixed_marker'), 'exact spelling under saturation retains concrete tracked marker')
+  assert.ok(satCiLookup.candidates.some(c => c.raw === 'tracked_mixed_marker'), 'case-insensitive spelling under saturation retains concrete tracked marker')
+  assert.equal(
+    satExactLookup.candidates.some(c => c.indeterminateReason === 'opaque'),
+    satCiLookup.candidates.some(c => c.indeterminateReason === 'opaque'),
+    'exact and mixed-case cmd lookups must follow the same uncertainty rule under saturation',
   )
-  assert.ok(
-    satCmdOnlyCI.candidates.some(c => c.raw === 'ci_only_marker'),
-    'case-insensitive cmd lookup must find tracked mixed-case alias before falling back to saturation',
-  )
+  assert.equal(satExactLookup.candidates.some(c => c.indeterminateReason === 'opaque'), true)
+  assert.ok(!satUnknownLookup.candidates.some(c => c.raw === 'tracked_mixed_marker'))
+  assert.equal(satUnknownLookup.candidates.some(c => c.indeterminateReason === 'opaque'), true, 'unknown alias under saturation remains opaque')
+  const nonSatCmdState = analyzeShellFlow('set Foo=non_sat_marker & set v0=1', '/synthetic/root', { home: '/synthetic/home' }, { dialect: 'cmd' }).endState
+  for (const query of ['type %Foo%', 'type %FOO%']) {
+    const res = analyzeShellFlow(query, '/synthetic/root', { home: '/synthetic/home' }, { initialLocalVars: nonSatCmdState.localVars, dialect: 'cmd' })
+    assert.ok(res.candidates.some(c => c.raw === 'non_sat_marker'), `${query} resolves tracked marker when unsaturated`)
+    assert.equal(res.candidates.some(c => c.indeterminateReason !== undefined), false, `${query} emits no opaque candidate when unsaturated`)
+  }
   const knownBranchState = analyzeShellFlow('x=concrete_join_marker', '/synthetic/root', { home: '/synthetic/home' }).endState
   const satBranchState = analyzeShellFlow(
     Array.from({ length: 135 }, (_, idx) => `u${idx}=1`).join('; '),
@@ -4633,6 +4707,19 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   })
   assert.equal(satCmdConcreteSecret.ran, false)
   assert.match(satCmdConcreteSecret.error, /host state, secret store/i)
+
+  // Inline shell inside an explicitly empty `for` loop must not import deferred cwd markers,
+  // while still enforcing concrete protected-path checks and `done` redirections.
+  const emptyInlineFlow = analyzeShellFlow(
+    "for i in; do sh -c 'for j in 1 2; do cd sub; done; cat relative.txt'; done; cat after_empty.txt",
+    '/synthetic/root',
+    { home: '/synthetic/home' },
+    { checkUncertainCwd: true },
+  )
+  assert.equal(emptyInlineFlow.uncertainCwdBlocked, false)
+  assert.equal(emptyInlineFlow.endState.cwdUncertain, false)
+  assert.ok(!emptyInlineFlow.candidates.some(c => c.indeterminateReason === 'cwd'), 'inline shell inside explicitly empty loop must not emit deferred cwd marker')
+  assert.deepEqual([...emptyInlineFlow.endState.cwds], ['/synthetic/root'])
 
   // Direct shell (`bash`) and inline shell (`sh -c`) guards propagate deferred cwd uncertainty,
   // while known-cwd / single-iteration / empty loops stay allowed and concrete protected-path hits still take precedence.
@@ -4661,7 +4748,11 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   assert.equal((await run('bash', { command: 'for i in only_one; do cat relative.txt; popd; done' })).ran, true)
   assert.equal((await run('bash', { command: 'for i in; do cd sub; done; cat relative.txt' })).ran, true)
   assert.equal((await run('bash', { command: 'for outer in 1 2; do for inner in; do cd sub; done; cat relative.txt; done' })).ran, true)
-  // Redirection on `done` of an explicitly empty loop is still enforced.
+  assert.equal((await run('bash', { command: "for i in; do sh -c 'for j in 1 2; do cd sub; done; cat relative.txt'; done" })).ran, true)
+  // Concrete protected-path checks inside an inline shell in an empty loop and `done` redirections remain enforced.
+  const emptyLoopInlineSecret = await run('bash', { command: "for i in; do sh -c 'cat ../example/bot/secrets.json'; done" })
+  assert.equal(emptyLoopInlineSecret.ran, false)
+  assert.match(emptyLoopInlineSecret.error, /host state, secret store/i)
   const emptyLoopDoneRedir = await run('bash', { command: 'for i in; do echo ok; done > ../example/bot/secrets.json' })
   assert.equal(emptyLoopDoneRedir.ran, false)
   assert.match(emptyLoopDoneRedir.error, /host state, secret store/i)

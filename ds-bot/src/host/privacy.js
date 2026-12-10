@@ -876,10 +876,10 @@ function deleteOverflowedVar(map, name) {
 function hasOverflowedVar(map, name, { caseInsensitive = false } = {}) {
   const lower = caseInsensitive ? name.toLowerCase() : ''
   for (let cur = map; cur !== undefined; cur = cur.parent) {
-    if (cur.has(name)) return false
+    if (!caseInsensitive && cur.has(name)) return false
     if (cur.overflowedAll) return true
     if (!cur.overflowedVars || cur.overflowedVars.size === 0) continue
-    if (cur.overflowedVars.has(name)) return true
+    if (!caseInsensitive && cur.overflowedVars.has(name)) return true
     if (caseInsensitive) {
       if (cur.overflowedVarsLower) {
         if (cur.overflowedVarsLower.has(lower)) return true
@@ -928,21 +928,24 @@ function deleteLocalVarEntry(map, name) {
 
 function resolveShellVarValues(name, vars, pwd, localVars, { caseInsensitive = false } = {}) {
   if (localVars) {
-    const direct = getLocalVarEntry(localVars, name)
-    if (direct !== undefined && direct.length > 0) return direct
     if (caseInsensitive) {
       const lower = name.toLowerCase()
       const mapped = getLocalVarEntryCI(localVars, lower)
+      const overflowed = hasOverflowedVar(localVars, name, { caseInsensitive: true })
       if (mapped !== undefined && mapped.length > 0) {
-        if (hasOverflowedVar(localVars, name, { caseInsensitive: true })) {
-          return packShellVarValues([...mapped, SHELL_VAR_INDETERMINATE_OPAQUE])
-        }
-        return mapped
+        return overflowed ? packShellVarValues([...mapped, SHELL_VAR_INDETERMINATE_OPAQUE]) : mapped
       }
-    }
-    if (hasOverflowedVar(localVars, name, { caseInsensitive })) {
-      const builtin = lookupShellVar(name, vars, pwd)
-      return builtin !== undefined ? [builtin, SHELL_VAR_INDETERMINATE_OPAQUE] : [SHELL_VAR_INDETERMINATE_OPAQUE]
+      if (overflowed) {
+        const builtin = lookupShellVar(name, vars, pwd)
+        return builtin !== undefined ? [builtin, SHELL_VAR_INDETERMINATE_OPAQUE] : [SHELL_VAR_INDETERMINATE_OPAQUE]
+      }
+    } else {
+      const direct = getLocalVarEntry(localVars, name)
+      if (direct !== undefined && direct.length > 0) return direct
+      if (hasOverflowedVar(localVars, name)) {
+        const builtin = lookupShellVar(name, vars, pwd)
+        return builtin !== undefined ? [builtin, SHELL_VAR_INDETERMINATE_OPAQUE] : [SHELL_VAR_INDETERMINATE_OPAQUE]
+      }
     }
   }
   const builtin = lookupShellVar(name, vars, pwd)
@@ -2969,6 +2972,8 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
     if (current.length > 0) {
       events.push({ kind: 'cmd', tokens: current, nextSep })
       current = []
+    } else if (nextSep !== '' && events.length > 0 && events[events.length - 1].kind === 'pop' && events[events.length - 1].nextSep === undefined) {
+      events[events.length - 1].nextSep = nextSep
     }
     nextRedir = false
   }
@@ -4333,15 +4338,16 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initia
       const ev = events[j]
       if (ev.kind === 'push') {
         const popIdx = subshellEndMap?.get(j)
-        simPrevSep = ''
         if (popIdx !== undefined && popIdx <= endIdx) {
+          simPrevSep = events[popIdx].nextSep ?? ''
           j = popIdx
           continue
         }
+        simPrevSep = ''
         break
       }
       if (ev.kind === 'pop') {
-        simPrevSep = ''
+        simPrevSep = ev.nextSep ?? ''
         continue
       }
       const rawTokens = ev.tokens
@@ -4860,7 +4866,9 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
         varWideningEndIdx = savedBranch.varWideningEndIdx
         cwdWideningEndIdx = savedBranch.cwdWideningEndIdx
       }
-      prevSep = ''
+      const popSep = event.nextSep ?? ''
+      if (popSep !== '&&') restoreAndFallback()
+      prevSep = popSep
       continue
     }
     // Restore pre-loop bindings (and incoming cwd/vars for explicitly empty `for` loops) on
@@ -5108,10 +5116,11 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
         for (const baseDir of bases) {
           for (const nested of collectShellPathCandidates(nestedShell.script, baseDir, vars, {
             initialLocalVars: cmdVars,
-            initialUncertain: cwdUncertain,
+            initialUncertain: emptyLoopDepth > 0 ? false : cwdUncertain,
             depth: depth + 1,
             dialect: nestedShell.dialect,
           })) {
+            if (emptyLoopDepth > 0 && nested.indeterminateReason === 'cwd') continue
             addCandidate(nested.raw, nested.baseDir, nested.isGlob, nested.isCdTarget, nested.search, nested.indeterminateReason)
           }
         }
@@ -5751,7 +5760,7 @@ export function install(rt) {
               braceDepth = saved.braceDepth
               wideningLoopEndIdx = saved.wideningLoopEndIdx
             }
-            prevSep = ''
+            prevSep = event.nextSep ?? ''
             continue
           }
           const emptyAtDepth = emptyLoopVarRestores.get(varStack.length)
