@@ -1302,6 +1302,61 @@ function expandBracedShellParam(inner, vars, pwd, localVars, depth) {
     if (hasUnset) items.push(SHELL_VAR_UNSET)
     return packShellVarValues(items, mergeIndeterminateReason(baseIndetReason, extraReason))
   }
+  const replaceBounded = (str, pat, rep, isGlobal, maxLen = 4096) => {
+    if (!pat) return { value: str, overflow: false }
+    if (!isGlobal) {
+      const at = str.indexOf(pat)
+      if (at === -1) return { value: str, overflow: false }
+      if (str.length - pat.length + rep.length > maxLen) return { value: undefined, overflow: true }
+      return { value: str.slice(0, at) + rep + str.slice(at + pat.length), overflow: false }
+    }
+    let cursor = 0
+    let outLen = 0
+    const parts = []
+    for (;;) {
+      const at = str.indexOf(pat, cursor)
+      if (at === -1) {
+        const tailLen = str.length - cursor
+        if (outLen + tailLen > maxLen) return { value: undefined, overflow: true }
+        if (cursor < str.length) parts.push(str.slice(cursor))
+        return { value: parts.join(''), overflow: false }
+      }
+      const chunkLen = at - cursor
+      if (outLen + chunkLen + rep.length > maxLen) return { value: undefined, overflow: true }
+      if (chunkLen > 0) parts.push(str.slice(cursor, at))
+      if (rep.length > 0) parts.push(rep)
+      outLen += chunkLen + rep.length
+      cursor = at + pat.length
+    }
+  }
+  const collectBounded = (initialReason) => {
+    const out = []
+    const seen = new Set()
+    let reason = initialReason
+    let truncated = false
+    const add = (value) => {
+      if (value === undefined) return false
+      if (value.length > 4096) {
+        reason = mergeIndeterminateReason(reason, 'opaque')
+        return false
+      }
+      if (seen.has(value)) return false
+      if (out.length >= MAX_EXPAND_VARIANTS) {
+        reason = mergeIndeterminateReason(reason, 'limit')
+        truncated = true
+        return true
+      }
+      seen.add(value)
+      out.push(value)
+      return false
+    }
+    const noteReason = (r) => { reason = mergeIndeterminateReason(reason, r) }
+    const truncate = (r) => {
+      if (r !== undefined) reason = mergeIndeterminateReason(reason, r)
+      truncated = true
+    }
+    return { out, add, noteReason, truncate, getReason: () => reason, isTruncated: () => truncated }
+  }
 
   const prefixMatch = /^(##?)(.*)$/s.exec(rest)
   if (prefixMatch !== null) {
@@ -1309,11 +1364,14 @@ function expandBracedShellParam(inner, vars, pwd, localVars, depth) {
     const patMeta = expandWord(prefixMatch[2])
     const patReason = patMeta.indeterminate ? (patMeta.indeterminateReason ?? 'opaque') : undefined
     const pats = patMeta.values.length > 0 ? patMeta.values : (patMeta.indeterminate ? [] : [prefixMatch[2]])
-    const out = []
+    const acc = collectBounded(patReason)
     for (const v of strVals) {
-      for (const pat of pats) out.push(stripShellPrefix(v, pat, isLongest))
+      for (const pat of pats) {
+        if (acc.add(stripShellPrefix(v, pat, isLongest))) break
+      }
+      if (acc.isTruncated()) break
     }
-    return wrapResult(out, patReason)
+    return wrapResult(acc.out, acc.getReason())
   }
   const suffixMatch = /^(%%?)(.*)$/s.exec(rest)
   if (suffixMatch !== null) {
@@ -1321,11 +1379,14 @@ function expandBracedShellParam(inner, vars, pwd, localVars, depth) {
     const patMeta = expandWord(suffixMatch[2])
     const patReason = patMeta.indeterminate ? (patMeta.indeterminateReason ?? 'opaque') : undefined
     const pats = patMeta.values.length > 0 ? patMeta.values : (patMeta.indeterminate ? [] : [suffixMatch[2]])
-    const out = []
+    const acc = collectBounded(patReason)
     for (const v of strVals) {
-      for (const pat of pats) out.push(stripShellSuffix(v, pat, isLongest))
+      for (const pat of pats) {
+        if (acc.add(stripShellSuffix(v, pat, isLongest))) break
+      }
+      if (acc.isTruncated()) break
     }
-    return wrapResult(out, patReason)
+    return wrapResult(acc.out, acc.getReason())
   }
   const replaceMatch = /^(\/\/?)([^/]*)(?:\/(.*))?$/s.exec(rest)
   if (replaceMatch !== null) {
@@ -1339,26 +1400,43 @@ function expandBracedShellParam(inner, vars, pwd, localVars, depth) {
     )
     const pats = patMeta.values.length > 0 ? patMeta.values : (patMeta.indeterminate ? [] : [replaceMatch[2]])
     const reps = repMeta.values.length > 0 ? repMeta.values : (repMeta.indeterminate ? [] : [repRaw])
-    const out = []
+    const acc = collectBounded(extraReason)
+    let steps = 0
     for (const v of strVals) {
       for (const pat of pats) {
         for (const rep of reps) {
-          if (!pat) { out.push(v); continue }
+          if (steps >= 64) {
+            acc.truncate('limit')
+            break
+          }
+          steps += 1
+          if (!pat) {
+            if (acc.add(v)) break
+            continue
+          }
           if (pat.startsWith('#')) {
             const p = pat.slice(1)
-            out.push(p && !/[*?[]/.test(p) && v.startsWith(p) ? rep + v.slice(p.length) : v)
+            if (p && !/[*?[]/.test(p) && v.startsWith(p)) {
+              if (v.length - p.length + rep.length > 4096) acc.noteReason('opaque')
+              else if (acc.add(rep + v.slice(p.length))) break
+            } else if (acc.add(v)) break
           } else if (pat.startsWith('%')) {
             const p = pat.slice(1)
-            out.push(p && !/[*?[]/.test(p) && v.endsWith(p) ? v.slice(0, v.length - p.length) + rep : v)
+            if (p && !/[*?[]/.test(p) && v.endsWith(p)) {
+              if (v.length - p.length + rep.length > 4096) acc.noteReason('opaque')
+              else if (acc.add(v.slice(0, v.length - p.length) + rep)) break
+            } else if (acc.add(v)) break
           } else if (!/[*?[]/.test(pat)) {
-            out.push(isGlobal ? v.replaceAll(pat, rep) : v.replace(pat, rep))
-          } else {
-            out.push(v)
-          }
+            const res = replaceBounded(v, pat, rep, isGlobal, 4096)
+            if (res.overflow) acc.noteReason('opaque')
+            else if (acc.add(res.value)) break
+          } else if (acc.add(v)) break
         }
+        if (acc.isTruncated()) break
       }
+      if (acc.isTruncated()) break
     }
-    return wrapResult(out, extraReason)
+    return wrapResult(acc.out, acc.getReason())
   }
   const sliceMatch = /^:\s*(-?\d+)(?:\s*:\s*(-?\d+))?$/.exec(rest)
   if (sliceMatch !== null) {

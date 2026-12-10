@@ -5054,6 +5054,49 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     assert.deepEqual(verifiedTrimControl.endState.localVars.get('X'), ['file.txt'])
     assert.ok(verifiedTrimControl.candidates.some(c => c.raw === '/safe/file.txt'))
     assert.ok(!verifiedTrimControl.candidates.some(c => c.indeterminateReason !== undefined))
+
+    // Parameter replacement must enforce output-length, variant-count, and step budgets during
+    // generation while preserving concrete alternatives within the existing limit.
+    const oversizedReplace = analyzeShellFlow(
+      `A=${'a'.repeat(500)}; B=${'b'.repeat(50)}; X="\${A//a/$B}"; cat "/safe/$X"`,
+      '/synthetic/root',
+      { home: '/synthetic/home' },
+      { dialect: 'posix' },
+    )
+    const oversizedEntry = oversizedReplace.endState.localVars.get('X')
+    assert.ok(oversizedEntry?.every(v => typeof v !== 'string' || v.length <= 4096), 'oversized global replacement must not retain strings over 4096 chars')
+    assert.ok(oversizedEntry?.some(v => typeof v === 'symbol'), 'oversized global replacement must mark uncertainty')
+    assert.ok(oversizedReplace.candidates.some(c => c.indeterminateReason === 'opaque'))
+
+    const variantCapReplace = analyzeShellFlow(
+      'SRC=a1; for s in a2 a3 a4; do SRC=$s; done; REP=r1; for r in r2 r3 r4; do REP=$r; done; X="${SRC//a/$REP}"; cat "/safe/$X"',
+      '/synthetic/root',
+      { home: '/synthetic/home' },
+      { dialect: 'posix' },
+    )
+    const variantCapStrings = (variantCapReplace.endState.localVars.get('X') ?? []).filter(v => typeof v === 'string')
+    assert.equal(variantCapStrings.length, 8, 'replacement variant cap retains up to 8 distinct values')
+    assert.ok(variantCapReplace.candidates.some(c => c.indeterminateReason === 'limit'), 'replacement exceeding 8 distinct variants reports limit')
+
+    const stepCapReplace = analyzeShellFlow(
+      'SRC=z1; for s in z2 z3 z4 z5; do SRC=$s; done; PAT=p1; for p in p2 p3 p4 p5; do PAT=$p; done; REP=r1; for r in r2 r3; do REP=$r; done; X="${SRC//$PAT/$REP}"; cat "/safe/$X"',
+      '/synthetic/root',
+      { home: '/synthetic/home' },
+      { dialect: 'posix' },
+    )
+    const stepCapStrings = (stepCapReplace.endState.localVars.get('X') ?? []).filter(v => typeof v === 'string')
+    assert.ok(stepCapStrings.length <= 5, 'deduplicated outputs stay within distinct count')
+    assert.ok(stepCapReplace.candidates.some(c => c.indeterminateReason === 'limit'), 'replacement exceeding 64 evaluation steps reports limit even when deduplicated outputs fit')
+
+    const boundedControlReplace = analyzeShellFlow(
+      'SRC=a1; true && SRC=a2; REP=x; true && REP=y; X="${SRC//a/$REP}"; cat "/safe/$X"',
+      '/synthetic/root',
+      { home: '/synthetic/home' },
+      { dialect: 'posix' },
+    )
+    const controlStrings = (boundedControlReplace.endState.localVars.get('X') ?? []).filter(v => typeof v === 'string').sort()
+    assert.deepEqual(controlStrings, ['x1', 'x2', 'y1', 'y2'], 'concrete replacement alternatives within limit are all preserved')
+    assert.ok(!boundedControlReplace.candidates.some(c => c.indeterminateReason !== undefined), 'concrete replacement within limit emits no indeterminate candidate')
   }
 
   // Saturated overlays (`overflowedAll`) must treat exact and case-insensitive Windows spellings
