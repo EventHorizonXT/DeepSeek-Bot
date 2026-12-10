@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join, relative, win32 as win32Path } from 'node:path'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
-import { analyzeShellFlow, collectShellPathCandidates, mergeShellFlowEndStates, parseShellFlow, referencesApiFile } from '../src/host/privacy.js'
+import { analyzeShellFlow, collectShellPathCandidates, install as installPrivacy, mergeShellFlowEndStates, parseShellFlow, referencesApiFile } from '../src/host/privacy.js'
 import { manualDirectory } from '../src/host/manual-skills.js'
 import { fakeApproval, fakeContext } from './fake-ctx.js'
 
@@ -4389,16 +4389,33 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   )
   assert.equal(afterSubshellLoop.uncertainCwdBlocked, false, 'parent lookup after subshell loop-carried cd stays valid')
 
-  // Loop-carried `cd` hitting the 16-entry bound during widening (starting from 10 dirs < 16)
-  // inside a subshell must mark the child uncertain and restore the parent directory on pop.
-  const active10 = new Set(Array.from({ length: 10 }, (_, idx) => `/synthetic/d_${idx}`))
+  // Loop-carried `cd` hitting the 16-entry bound ONLY during widening:
+  // starting from 8 distinct bases, a single `cd sub` reaches 16 (still known),
+  // whereas a repeating loop exceeds 16 on widening pass 2 and restores the parent on pop.
+  const active8 = new Set(Array.from({ length: 8 }, (_, idx) => `/synthetic/d_${idx}`))
+  const singleStepBound = analyzeShellFlow(
+    '(cd sub; cat relative.txt)',
+    undefined,
+    { home: '/synthetic/home' },
+    { initialBases: active8, checkUncertainCwd: true },
+  )
+  assert.equal(singleStepBound.uncertainCwdBlocked, false, 'single cd from 8 bases fills 16-entry cap without exceeding it')
+  assert.equal(singleStepBound.endState.cwdUncertain, false)
+  const singleIterLoopBound = analyzeShellFlow(
+    '(for k in only_one; do cd sub; done; cat relative.txt)',
+    undefined,
+    { home: '/synthetic/home' },
+    { initialBases: active8, checkUncertainCwd: true },
+  )
+  assert.equal(singleIterLoopBound.uncertainCwdBlocked, false, 'single-iteration for loop from 8 bases stays within 16-entry cap')
   const subshellLoopBound = analyzeShellFlow(
     '(for k in 1 2; do cd sub; done; cat relative.txt)',
     undefined,
     { home: '/synthetic/home' },
-    { initialBases: active10, checkUncertainCwd: true },
+    { initialBases: active8, checkUncertainCwd: true },
   )
   assert.equal(subshellLoopBound.uncertainCwdBlocked, true, 'subshell loop cd exceeding 16-entry bound during widening must block inner relative lookup')
+  assert.ok(subshellLoopBound.candidates.some(c => c.indeterminateReason === 'cwd'))
   assert.equal(subshellLoopBound.endState.cwdUncertain, false, 'subshell loop bound overflow must restore parent cwd on pop')
 
   // Enclosing loop must NOT suppress widening in a nested child subshell frame, while keeping total work O(N).
@@ -4421,33 +4438,198 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     'parent operand must not inherit enclosed child loop directories',
   )
 
-  const deepLoopSubshell = `${Array.from({ length: 60 }, (_, idx) => `for o${idx % 4} in a; do (`).join(' ')} echo ok ${'); done'.repeat(60)}`
-  const deepStart = performance.now()
-  analyzeShellFlow(deepLoopSubshell, '/synthetic/root', { home: '/synthetic/home' })
-  assert.ok(performance.now() - deepStart < 250, 'deeply nested loop+subshell frames must stay O(N)')
+  // Variable-depth scaling check across distinct iterator names (>64 tracked + >128 overflowedAll)
+  // verifies bounded overlay lookup keeps end-to-end work linear and preserves tracked/overflow semantics.
+  const makeNestedDistinctLoops = (depth) => {
+    const open = Array.from({ length: depth }, (_, idx) => `for k${idx} in a b; do (`).join(' ')
+    const probe = depth > 150 ? 'cat "$k0" "$k150"' : `cat "$k0" "$k${depth - 1}"`
+    return `${open} ${probe} ${'); done'.repeat(depth)}`
+  }
+  const nested40 = makeNestedDistinctLoops(40)
+  const nested160 = makeNestedDistinctLoops(160)
+  analyzeShellFlow(nested40, '/synthetic/root', { home: '/synthetic/home' })
+  const measureMedianMs = (script) => {
+    const times = []
+    for (let runIdx = 0; runIdx < 3; runIdx += 1) {
+      const t0 = performance.now()
+      analyzeShellFlow(script, '/synthetic/root', { home: '/synthetic/home' })
+      times.push(performance.now() - t0)
+    }
+    times.sort((a, b) => a - b)
+    return times[1]
+  }
+  const ms40 = measureMedianMs(nested40)
+  const ms160 = measureMedianMs(nested160)
+  assert.ok(ms160 < 500, `160-level distinct nested loops took ${ms160.toFixed(1)}ms`)
+  assert.ok(ms160 <= Math.max(ms40 * 10, 50), `expected linear scaling across distinct overflowing overlays (40=${ms40.toFixed(1)}ms, 160=${ms160.toFixed(1)}ms)`)
+  const nested160Res = analyzeShellFlow(nested160, '/synthetic/root', { home: '/synthetic/home' })
+  assert.ok(nested160Res.candidates.some(c => c.raw === 'a') && nested160Res.candidates.some(c => c.raw === 'b'), 'tracked var k0 must still resolve concretely inside 160 nested overlays')
+  assert.ok(nested160Res.candidates.some(c => c.indeterminateReason === 'opaque'), 'overflowed var k150 must fail closed as opaque')
+  assert.equal(nested160Res.endState.localVars.size, 1, 'only outermost parent loop var k0 should remain after popping all nested overlays')
+  assert.ok(nested160Res.endState.localVars.has('k0') && !nested160Res.endState.localVars.has('k1'))
+
+  // Loop back-edge abstract cwd propagation: opaque cwd mutations, uncertain `cd -`,
+  // and indeterminate `cd` targets placed AFTER an earlier relative operand in a repeating body
+  // must propagate across the back edge so earlier operands receive the deferred cwd result.
+  for (const [label, script, opts] of [
+    ['back-edge popd', 'for i in 1 2; do cat relative.txt; popd; done', {}],
+    ['back-edge glob cd', 'for i in 1 2; do cat relative.txt; cd *; done', {}],
+    ['back-edge dynamic cd', 'for i in 1 2; do cat relative.txt; cd "$DYNAMIC_DIR"; done', {}],
+    ['back-edge unresolved tilde cd', 'for i in 1 2; do cat relative.txt; cd ~otheruser_nonexistent_3639; done', {}],
+    ['back-edge uncertain cd -', 'for i in 1 2; do cat relative.txt; cd -; done', { initialPrevUncertain: true }],
+  ]) {
+    const flow = analyzeShellFlow(script, '/synthetic/root', { home: '/synthetic/home' }, { ...opts, checkUncertainCwd: true })
+    assert.equal(flow.uncertainCwdBlocked, true, `${label} must block earlier relative operand on iteration 2`)
+    assert.ok(flow.candidates.some(c => c.indeterminateReason === 'cwd'), `${label} must emit deferred cwd candidate`)
+  }
+  const backEdgeKnownDash = analyzeShellFlow(
+    'for i in 1 2; do cat relative.txt; cd -; done',
+    '/synthetic/root',
+    { home: '/synthetic/home' },
+    { initialPrevBases: new Set(['/synthetic/prev_dir']), initialPrevUncertain: false, checkUncertainCwd: true },
+  )
+  assert.equal(backEdgeKnownDash.uncertainCwdBlocked, false, 'known cd - back edge stays bounded and known')
+  assert.ok(
+    backEdgeKnownDash.candidates.some(c => c.raw === 'relative.txt' && c.baseDir === '/synthetic/root')
+      && backEdgeKnownDash.candidates.some(c => c.raw === 'relative.txt' && c.baseDir === '/synthetic/prev_dir'),
+    'known cd - back edge must check earlier relative operand against both current and previous dirs',
+  )
+
+  // Provable single-iteration `for` loop keeps normal single-`cd` semantics (both incoming and target dirs kept, cwd known).
+  const singleIterRelCd = analyzeShellFlow(
+    'for i in only_one; do cd sub; cat relative.txt; done',
+    '/synthetic/root',
+    { home: '/synthetic/home' },
+    { checkUncertainCwd: true },
+  )
+  assert.equal(singleIterRelCd.uncertainCwdBlocked, false)
+  assert.equal(singleIterRelCd.endState.cwdUncertain, false)
+  assert.ok(!singleIterRelCd.candidates.some(c => c.indeterminateReason === 'cwd'))
+  assert.ok(singleIterRelCd.endState.cwds.has('/synthetic/root') && singleIterRelCd.endState.cwds.has('/synthetic/root/sub'))
 
   // Direct shell (`bash`) and inline shell (`sh -c`) guards propagate deferred cwd uncertainty,
-  // while known-cwd loops stay allowed and concrete protected-path hits still take precedence.
+  // while known-cwd / single-iteration loops stay allowed and concrete protected-path hits still take precedence.
   const CWD_RE = /working directory could not be statically resolved/i
   for (const [label, cmd] of [
     ['direct bash subshell loop cd', '(for i in 1 2 3 4 5; do cd sub; done; cat relative.txt)'],
     ['direct bash enclosed child loop cd', 'for outer in a b; do (for inner in 1 2 3 4 5; do cd sub; done; cat relative.txt); done'],
     ['inline sh -c loop cd', "sh -c 'for i in 1 2 3 4 5; do cd sub; done; cat relative.txt'"],
+    ['direct bash back-edge popd', 'for i in 1 2; do cat relative.txt; popd; done'],
+    ['direct bash back-edge glob cd', 'for i in 1 2; do cat relative.txt; cd *; done'],
+    ['direct bash glob for header relative cd', 'for i in *; do cd sub; cat relative.txt; done'],
+    ['direct bash brace-expanded for header relative cd', 'for i in {1..2}; do cd sub; cat relative.txt; done'],
+    ['direct bash repeating inner loop inside single-iter outer', 'for o in only_one; do for i in 1 2; do cd sub; done; cat relative.txt; done'],
+    ['direct bash single-iter popd before relative operand', 'for i in only_one; do popd; cat relative.txt; done'],
   ]) {
     const res = await run('bash', { command: cmd })
     assert.equal(res.ran, false, `expected cwd uncertainty refusal (${label})`)
     assert.match(res.error, CWD_RE, label)
     assert.doesNotMatch(res.error, /API token|private Bot/i, label)
   }
-  // Known-cwd loops in direct bash and inline sh -c remain allowed.
+  // Known-cwd and provable single-iteration relative-cd loops remain allowed.
   assert.equal((await run('bash', { command: 'for outer in a b; do (for inner in 1 2 3 4 5; do cd /tmp; done; cat relative.txt); done' })).ran, true)
   assert.equal((await run('bash', { command: "sh -c 'for i in 1 2 3 4 5; do cd /tmp; done; cat relative.txt'" })).ran, true)
+  assert.equal((await run('bash', { command: 'for i in only_one; do cd sub; cat relative.txt; done' })).ran, true)
+  assert.equal((await run('bash', { command: 'for i in "only one"; do cd sub; cat relative.txt; done' })).ran, true)
+  assert.equal((await run('bash', { command: 'for i in only_one; do cat relative.txt; popd; done' })).ran, true)
+  // Back-edge absolute `cd` to an open parent must expose iteration-2 secret reads.
+  const backEdgeAbsSecret = await run('bash', {
+    command: 'for i in 1 2; do cat bot/secrets.json; cd ../example; done',
+  })
+  assert.equal(backEdgeAbsSecret.ran, false)
+  assert.match(backEdgeAbsSecret.error, /host state, secret store/i)
   // Concrete protected-path match still takes precedence over deferred cwd uncertainty.
   const cwdConcretePrecedence = await run('bash', {
     command: '(for i in 1 2 3 4 5; do cd sub; done; cat relative.txt); cat ../example/bot/secrets.json',
   })
   assert.equal(cwdConcretePrecedence.ran, false)
   assert.match(cwdConcretePrecedence.error, /host state, secret store/i)
+
+  // Synthetic two-volume layout (C:\ caller cwd vs D:\ protected roots):
+  // deferred cwd refusal must not depend on resolving `/**` against the caller's drive,
+  // while concrete protected-path hits on D:\ still take precedence over deferred cwd.
+  assert.equal(win32Path.resolve('C:\\work', '/'), 'C:\\', 'sanity: win32 root resolution scopes /** to caller drive')
+  {
+    const twoVolResolved = []
+    const twoVolCtx = fakeContext()
+    const twoVolDiaryId = 'd1a40000-2222-4222-8333-444444444444'
+    const twoVolState = {
+      version: 1,
+      mainBotIds: ['a'],
+      privateArchives: [],
+      workspaceId: 'w-tv',
+      bots: {
+        a: { id: 'a', name: 'Chief', role: 'Boss', sessionId: 'a', createdAt: 1 },
+        b: { id: 'b', name: 'Writer', role: 'Write', sessionId: 'b', createdAt: 2 },
+        [twoVolDiaryId]: { id: twoVolDiaryId, name: 'Diary', role: 'Notes', sessionId: twoVolDiaryId, createdAt: 3, workDir: 'D:\\diary', private: true },
+      },
+      rooms: {},
+    }
+    const twoVolRt = {
+      ctx: twoVolCtx,
+      state: twoVolState,
+      home: 'D:\\dsh\\bot',
+      dshHome: 'D:\\dsh',
+      statePath: 'D:\\dsh\\bot\\state.json',
+      botOf: id => twoVolState.bots[id],
+      chatOf: id => id,
+      groupSessionsOf: () => [],
+      workDirOf: ({ botId }) => twoVolState.bots[botId]?.workDir,
+      defaultTeamFolder: () => 'D:\\dsh\\bot\\workspace',
+      teamFolder: () => 'D:\\dsh\\bot\\workspace',
+      sessionFolder: session => session?.header?.cwd ?? 'C:\\work',
+      selfOf: sessionId => (twoVolState.bots[sessionId] ? sessionId : undefined),
+      readSessionHeader: async () => undefined,
+      groupOwners: new Map(),
+      taskOwners: new Map(),
+      realBeyond: async (p) => {
+        twoVolResolved.push(p)
+        const norm = p.replace(/\\/g, '/')
+        const idx = norm.search(/[A-Za-z]:\/[^:]*$/)
+        return idx !== -1 ? norm.slice(idx) : norm
+      },
+      inData: async () => false,
+    }
+    installPrivacy(twoVolRt)
+    const twoVolGuard = twoVolCtx.listeners.get('tools/execute')[0]
+    const runTwoVol = async (command, sessionId = 'b') => {
+      twoVolResolved.length = 0
+      let ran = false
+      const agent = { id: sessionId, session: { id: sessionId, header: { cwd: 'C:\\work' } } }
+      try {
+        await twoVolGuard({ name: 'bash', arguments: { command }, agent, callId: 'tv1', signal: AbortSignal.timeout(60_000) }, async () => { ran = true })
+        return { ran }
+      } catch (error) {
+        return { ran, error: error.message }
+      }
+    }
+    const tvCwd = await runTwoVol('(for i in 1 2 3 4 5; do cd sub; done; cat relative.txt)', 'b')
+    assert.equal(tvCwd.ran, false, 'two-volume deferred cwd must block even when protected roots live on D:\\')
+    assert.match(tvCwd.error, CWD_RE)
+    assert.ok(
+      !twoVolResolved.some(p => p === '/' || /^[a-z]:[\\/]?$/i.test(p)),
+      'deferred cwd recording must not resolve volume root /**',
+    )
+    // Non-Bot caller with a private Bot on D:\ still receives deferred cwd refusal from guardFiles.
+    const tvNonBot = await runTwoVol('(for i in 1 2 3 4 5; do cd sub; done; cat relative.txt)', 'external-session')
+    assert.equal(tvNonBot.ran, false)
+    assert.match(tvNonBot.error, CWD_RE)
+    assert.ok(!twoVolResolved.some(p => p === '/' || /^[a-z]:[\\/]?$/i.test(p)))
+    // Concrete private-Bot hit on D:\ takes precedence over deferred cwd.
+    const tvConcreteBot = await runTwoVol("(for i in 1 2 3 4 5; do cd sub; done; cat relative.txt); cat 'D:\\diary\\notes.txt'", 'b')
+    assert.equal(tvConcreteBot.ran, false)
+    assert.match(tvConcreteBot.error, /Diary is a private Bot/i)
+    // With no private Bots, Bot caller still gets deferred cwd from API/host/secret guards on D:\,
+    // and concrete host-store hits on D:\ still take precedence over deferred cwd.
+    twoVolState.bots[twoVolDiaryId].private = false
+    const tvHostOnly = await runTwoVol('(for i in 1 2 3 4 5; do cd sub; done; cat relative.txt)', 'b')
+    assert.equal(tvHostOnly.ran, false)
+    assert.match(tvHostOnly.error, CWD_RE)
+    assert.ok(!twoVolResolved.some(p => p === '/' || /^[a-z]:[\\/]?$/i.test(p)))
+    const tvConcreteHost = await runTwoVol("(for i in 1 2 3 4 5; do cd sub; done; cat relative.txt); cat 'D:\\dsh\\bot\\secrets.json'", 'b')
+    assert.equal(tvConcreteHost.ran, false)
+    assert.match(tvConcreteHost.error, /host state, secret store/i)
+  }
 
   const commentBodyCands = collectShellPathCandidates(
     'x=before; for x in after; do\n# ; for y in z; do\necho "$x"\ndone\nls "marker_${x}"',
