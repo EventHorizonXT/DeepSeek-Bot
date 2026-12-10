@@ -195,25 +195,25 @@ test('the mail send card is an editable show_view form card with the approval ru
       openConnectors: () => { opened = true },
     },
   })
-  const card = collect(n => String(n.props?.className ?? '').split(' ').includes('dv-view'))[0]
-  assert.ok(card, 'view card root')
-  assert.ok(card.props.className.split(' ').includes('dv-q'), 'framed like the show_view answer cards')
-  assert.equal( flatten(collect(n => n.props?.className === 'dv-view-title')[0]).join(''), 'Mail')
-  assert.ok(collect(n => n.props?.className === 'dv-view-icon')[0], 'mail icon in header')
+  const card = collect(n => String(n.props?.className ?? '').split(' ').includes('bt-mail-card'))[0]
+  assert.ok(card, 'mail card root')
+  assert.ok(card.props.className.split(' ').includes('bt-q'), 'framed like every other request card')
+  assert.equal(flatten(collect(n => n.props?.className === 'bt-q-title')[0]).join(''), 'Mail')
+  assert.ok(collect(n => n.props?.className === 'bt-card-icon')[0], 'mail icon in header')
   // Prefilled fields: subject, readOnly from, editable to, editable cc, multiline body.
   const subjectInput = collect(n => n.type === 'input' && n.props?.['aria-label'] === 'Subject')[0]
   const fromInput = collect(n => n.type === 'input' && n.props?.['aria-label'] === 'From')[0]
   const toInput = collect(n => n.type === 'input' && n.props?.['aria-label'] === 'To')[0]
   const ccInput = collect(n => n.type === 'input' && n.props?.['aria-label'] === 'Cc')[0]
-  const bodyArea = collect(n => n.type === 'textarea' && n.props?.['aria-label'] === 'Write a message…')[0]
+  const bodyArea = collect(n => n.type === 'textarea' && n.props?.['aria-label'] === 'Message')[0]
   assert.equal(subjectInput.props.value, 'Weekly_1')
   assert.equal(fromInput.props.value, sender)
   assert.equal(fromInput.props.readOnly, true)
   assert.equal(toInput.props.value, 'team@corp.dev')
   assert.equal(ccInput.props.value, '')
   assert.equal(bodyArea.props.value, body, 'body stays literal in textarea')
-  const texts = collect(n => typeof n.props?.text === 'string' && n.props?.variant === 'compact').map(n => n.props.text)
-  assert.ok(texts.some(text => text.includes('report\\.pdf \\(2 KB\\)')), 'attachments')
+  const attachmentsNode = collect(n => n.props?.className === 'bt-mail-attachments')[0]
+  assert.ok(attachmentsNode && flatten(attachmentsNode).join('').includes('report.pdf (2 KB)'), 'attachments')
   // Approval menu defaults to Needs approval.
   const ruleBtn = collect(n => n.type === 'button' && n.props?.className === 'bt-mail-rule-btn')[0]
   assert.equal(flatten(ruleBtn).join(''), 'Needs approval')
@@ -229,12 +229,11 @@ test('the mail send card is an editable show_view form card with the approval ru
   assert.equal(opened, true)
   // Edit recipient and body in the card, then press Send.
   toInput.props.onChange({ target: { value: 'edited@corp.dev' } })
-  collect(n => n.type === 'textarea' && n.props?.['aria-label'] === 'Write a message…')[0].props.onChange({ target: { value: 'Edited body' } })
-  const send = collect(n => n.type === 'button' && n.props?.className === 'dv-q-submit')[0]
+  collect(n => n.type === 'textarea' && n.props?.['aria-label'] === 'Message')[0].props.onChange({ target: { value: 'Edited body' } })
+  const send = collect(n => n.type === 'button' && n.props?.className === 'bt-q-submit')[0]
   assert.equal(flatten(send).join(''), 'Send')
-  assert.equal(flatten(collect(n => n.type === 'button' && n.props?.className === 'dv-q-btn')[0]).join(''), 'Discard')
-  const formNode = collect(n => n.type === 'form' && n.props?.className === 'dv-widget-form')[0]
-  formNode.props.onSubmit({ preventDefault() {} })
+  assert.equal(flatten(collect(n => n.type === 'button' && n.props?.className === 'bt-q-btn')[0]).join(''), 'Discard')
+  send.props.onClick()
   await flush()
   assert.equal(answers.length, 1)
   assert.equal(answers[0][0], 'r1')
@@ -641,4 +640,54 @@ test('ConnectorsPage disables ConnectorRow actions in detail and connected views
   const roSwitch = collect(n => n.props?.role === 'switch')[0]
   assert.equal(disconnectBtn?.props.disabled, true, 'Disconnect disabled in read-only mode')
   assert.equal(roSwitch?.props.disabled, true, 'Read-only switch disabled in read-only mode')
+})
+
+test('BotConnectors drawer shows MCP connectors disabled and off with a note for local CLI routes (#3087)', () => {
+  const calls = []
+  const actions = { connectorSet: (id, patch) => { calls.push({ id, patch }); return Promise.resolve() } }
+  const run = promise => promise
+  const connectors = {
+    connectors: [{ id: 'github', name: 'GitHub', state: 'ready', offFor: [] }],
+    mail: { accounts: [{ id: 'a1', address: 'me@example.com' }], offFor: [] },
+  }
+  const draw = (bot, data = connectors) => {
+    slots.length = 0
+    active = () => expand(BotConnectors({ bot, roster: { connectors: data }, actions, run }))
+    rerender()
+  }
+
+  // Local CLI route in DetailsDrawer (no Card): GitHub is off & disabled with a .bt-note; Mailbox stays on & interactive.
+  draw({ id: 'b1', model: 'local-codex-cli/default', engine: 'local-codex-cli' })
+  const switches = collect(node => node.props?.role === 'switch')
+  assert.deepEqual(
+    switches.map(node => [node.props['aria-label'], node.props['aria-checked'], node.props.disabled]),
+    [['Mailbox', true, false], ['GitHub', false, true]],
+  )
+  const note = collect(node => node.props?.className === 'bt-note')[0]
+  assert.equal(flatten(note).join(''), 'MCP connectors do not reach local agents. Local agents use their own integrations.')
+  switches[1].props.onClick()
+  assert.deepEqual(calls, [], 'clicking disabled MCP switch on a local CLI route does not call connectorSet')
+  switches[0].props.onClick()
+  assert.deepEqual(structuredClone(calls), [{ id: 'mail', patch: { offFor: ['b1'] } }])
+
+  // Custom ACP route without Mailbox still renders the note and disabled-off switch.
+  calls.length = 0
+  draw({ id: 'b2', model: 'local-acp-agent-1/default' }, { connectors: connectors.connectors, mail: { accounts: [] } })
+  const acpSwitches = collect(node => node.props?.role === 'switch')
+  assert.deepEqual(
+    acpSwitches.map(node => [node.props['aria-label'], node.props['aria-checked'], node.props.disabled]),
+    [['GitHub', false, true]],
+  )
+  assert.equal(collect(node => node.props?.className === 'bt-note').length, 1)
+
+  // Non-local model route (including explicit engine: 'dsh') keeps MCP switches interactive with no note.
+  draw({ id: 'b1', model: 'deepseek/deepseek-chat', engine: 'dsh' })
+  const dshSwitches = collect(node => node.props?.role === 'switch')
+  assert.deepEqual(
+    dshSwitches.map(node => [node.props['aria-label'], node.props['aria-checked'], node.props.disabled]),
+    [['GitHub', true, false], ['Mailbox', true, false]],
+  )
+  assert.equal(collect(node => node.props?.className === 'bt-note').length, 0)
+  dshSwitches[0].props.onClick()
+  assert.deepEqual(structuredClone(calls), [{ id: 'github', patch: { offFor: ['b1'] } }])
 })

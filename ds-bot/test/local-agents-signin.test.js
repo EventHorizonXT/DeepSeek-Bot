@@ -70,7 +70,7 @@ const module = { exports: {} }
 const nav = { clipboard: { writeText: async () => {} } }
 runInNewContext(outputFiles[0].text, {
   module, exports: module.exports,
-  btoa,
+  btoa, setTimeout, clearTimeout,
   document: dom.window.document,
   navigator: nav,
   window: { matchMedia: () => ({ matches: false }), dshDesktop: {}, open: () => null },
@@ -200,7 +200,7 @@ test('a browser without a clipboard shows the error instead of doing nothing', a
   assert.match(text(line), /cursor-agent login/)
 })
 
-test('an agent that is already signed in shows Signed in without a Sign in button', () => {
+test('an agent that is already signed in shows Signed in without a Sign in button', async () => {
   props = {
     agent: { route: 'local-devin-cli', name: 'Devin CLI', path: '/bench/bin/devin', version: 'devin 3000.12.28 (91c3aec41579)', signIn: 'devin auth login', signedIn: true },
     Row,
@@ -213,20 +213,29 @@ test('an agent that is already signed in shows Signed in without a Sign in butto
   const logo = collect(n => n.type === 'img' && String(n.props?.className ?? '').includes('bt-cli-logo'))[0]
   assert.ok(logo, 'renders the agent logo')
   const ver = collect(n => String(n.props?.className ?? '').includes('bt-la-ver'))[0]
-  const path = collect(n => String(n.props?.className ?? '').includes('bt-la-path'))[0]
   assert.equal(text(ver), '3000.12.28')
-  assert.equal(text(path), '/bench/bin/devin')
+  assert.equal(collect(n => String(n.props?.className ?? '').includes('bt-la-path')).length, 0, 'path stays hidden until hover')
+  const hoverRow = collect(n => String(n.props?.className ?? '').includes('bt-la-item'))[0]
+  assert.ok(hoverRow?.props?.onMouseEnter, 'hover handler reveals unified detail popover')
+  hoverRow.props.onMouseEnter({ target: { closest: () => null } })
+  await new Promise(resolve => setTimeout(resolve, 180))
+  const tip = collect(n => String(n.props?.className ?? '').includes('bt-la-q-pop'))[0]
+  assert.ok(tip, 'unified detail popover renders on hover')
+  assert.equal(text(tip), '/bench/bin/devin')
+  collect(n => String(n.props?.className ?? '').includes('bt-la-item'))[0].props.onMouseLeave()
+  assert.equal(collect(n => String(n.props?.className ?? '').includes('bt-la-q-pop')).length, 0, 'path-only detail popover hides immediately on leave')
 })
 
-test('OpenCode has no sign-in check or Sign in button', () => {
-  assert.equal(ENGINES['local-opencode'].signedIn, undefined)
+test('OpenCode reports a sign-in check and shows its Sign in button (#2918)', () => {
+  assert.notEqual(ENGINES['local-opencode'].signedIn, undefined)
+  // A probe answers true or null; "not signed in" is null, which shows Sign in and no state.
   props = {
-    agent: { route: 'local-opencode', name: 'OpenCode', path: '/opt/homebrew/bin/opencode', version: 'opencode v2.2.5', signIn: undefined, signedIn: null },
+    agent: { route: 'local-opencode', name: 'OpenCode', path: '/opt/homebrew/bin/opencode', version: 'opencode v2.2.5', signIn: 'opencode auth login', signedIn: null },
     Row,
   }
   render()
-  assert.equal(collect(n => n.type === 'button' && flatten(n).join('') === 'Sign in').length, 0, 'no Sign in button for OpenCode')
-  assert.equal(collect(n => String(n.props?.className ?? '').includes('bt-la-state')).length, 0, 'no Found tag or sign-in state for OpenCode')
+  assert.equal(collect(n => n.type === 'button' && flatten(n).join('') === 'Sign in').length, 1, 'shows Sign in when signed out')
+  assert.equal(collect(n => String(n.props?.className ?? '').includes('bt-la-state')).length, 0, 'no state label when signedIn is null')
   assert.equal(shortVersion('opencode v2.2.5'), 'v2.2.5')
   assert.equal(shortVersion('codex-cli 0.166.0'), '0.166.0')
   assert.equal(shortVersion('1.5.9'), '1.5.9')
@@ -250,6 +259,28 @@ test('Antigravity with unknown sign-in renders its logo, Sign in button, no stat
   click('Sign in')
   await flush()
   assert.deepEqual(written, ['agy acp --login'])
+})
+
+test('a CLI with no sign-in check shows Sign-in unknown instead of looking signed out (#2648)', () => {
+  props = {
+    agent: { route: 'local-copilot-cli', name: 'GitHub Copilot', path: '/opt/homebrew/bin/copilot', version: '1.0.0', signIn: 'copilot', signedIn: null, signInCheckable: false },
+    Row,
+  }
+  render()
+  const state = collect(n => String(n.props?.className ?? '').includes('bt-la-state'))[0]
+  assert.ok(state, 'shows a sign-in state')
+  assert.equal(text(state), 'Sign-in unknown')
+  assert.equal(collect(n => n.type === 'button' && flatten(n).join('') === 'Sign in').length, 1, 'keeps the Sign in action')
+})
+
+test('a CLI whose sign-in check answered null still reads as signed out, not unknown (#2648)', () => {
+  props = {
+    agent: { route: 'local-opencode', name: 'OpenCode', path: '/opt/homebrew/bin/opencode', version: 'v2.2.5', signIn: 'opencode auth login', signedIn: null, signInCheckable: true },
+    Row,
+  }
+  render()
+  assert.equal(collect(n => String(n.props?.className ?? '').includes('bt-la-state')).length, 0, 'a check that answered null is not labelled unknown')
+  assert.equal(collect(n => n.type === 'button' && flatten(n).join('') === 'Sign in').length, 1, 'shows Sign in when signed out')
 })
 
 test('Antigravity detects sign-in via macOS Keychain, Windows Credential Manager, or file fallbacks (#2479, #2684)', async (t) => {
@@ -443,7 +474,10 @@ test('Grok CLI uses the selected auth file before GROK_HOME or the default home 
   assert.equal(await probe({ GROK_AUTH_PATH: 'relative.json' }), null)
   assert.equal(await probe({ GROK_AUTH_PATH: ' ' }), null)
   assert.equal(await probe(env, { isolated: true }), null)
-  assert.equal(await probe({}, { isolated: true, extraEnv: { GROK_AUTH_PATH: selected } }), true)
+  // An isolated profile must never honor GROK_AUTH_PATH: the single-file escape
+  // hatch would let two named accounts share one auth store. PR 1a blocks the
+  // override in profile env (BLOCKED_PROFILE_ENV) and isolated probes ignore it.
+  assert.equal(await probe({}, { isolated: true, extraEnv: { GROK_AUTH_PATH: selected } }), null)
 })
 
 test('CodeBuddy Code is signed in while its session file holds a login and it has not logged out (#1835)', async (t) => {
@@ -743,7 +777,7 @@ test('probeSignIns retries inconclusive null after 20s, skips probe-less CLIs, d
   const saved = { ...ENGINES }
   for (const route of Object.keys(ENGINES)) delete ENGINES[route]
   ENGINES['local-devin-cli'] = { ...saved['local-devin-cli'], command: process.execPath, commands: [process.execPath], version: ['-v'] }
-  ENGINES['local-opencode'] = { ...saved['local-opencode'], command: process.execPath, commands: [process.execPath], version: ['-v'] }
+  ENGINES['local-minimax-code'] = { ...saved['local-minimax-code'], command: process.execPath, commands: [process.execPath], version: ['-v'] }
   t.after(() => {
     for (const route of Object.keys(ENGINES)) delete ENGINES[route]
     Object.assign(ENGINES, saved)
@@ -763,18 +797,18 @@ test('probeSignIns retries inconclusive null after 20s, skips probe-less CLIs, d
     now: () => clock,
     probeSignIn: async () => {
       calls++
-      if (gates.length > 0) return gates.shift()
+      if (gates.length > 0) return gates.shift()()
       return nextResult
     },
   })
 
   const devinOf = res => res.detected.find(entry => entry.route === 'local-devin-cli').signedIn
-  const opencodeOf = res => res.detected.find(entry => entry.route === 'local-opencode').signedIn
+  const probeLessOf = res => res.detected.find(entry => entry.route === 'local-minimax-code').signedIn
 
-  // Initial inconclusive null is cached for 20s (not 60s), and probe-less CLIs (OpenCode) never invoke probeSignIn.
+  // Initial inconclusive null is cached for 20s (not 60s), and probe-less CLIs (MiniMax Code) never invoke probeSignIn.
   let list = await rt.localAgentsEndpoint('local-agents', {})
   assert.equal(devinOf(list), null)
-  assert.equal(opencodeOf(list), null)
+  assert.equal(probeLessOf(list), null)
   assert.equal(calls, 1)
 
   clock += 19_000
@@ -797,44 +831,74 @@ test('probeSignIns retries inconclusive null after 20s, skips probe-less CLIs, d
 
   // Concurrent local-agents calls share one in-flight probe; refresh superseding it never causes earlier callers to return null.
   clock += 35_000
-  let releaseFirst
-  let releaseRefresh
-  gates.push(new Promise((resolve) => { releaseFirst = resolve }))
-  gates.push(new Promise((resolve) => { releaseRefresh = resolve }))
+  const holdProbe = () => {
+    const started = Promise.withResolvers()
+    const result = Promise.withResolvers()
+    gates.push(() => { started.resolve(); return result.promise })
+    return { started: started.promise, release: result.resolve }
+  }
+  const first = holdProbe()
+  const refresh = holdProbe()
   const p1 = rt.localAgentsEndpoint('local-agents', {})
   const p2 = rt.localAgentsEndpoint('local-agents', {})
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await first.started
   assert.equal(calls, 3, 'concurrent callers reuse the single in-flight probe')
 
   const refreshPromise = rt.localAgentsEndpoint('local-agent-refresh', {})
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await refresh.started
   assert.equal(calls, 4, 'refresh starts a superseding probe')
 
   // First probe settles BEFORE refresh completes: p1/p2 must wait for the superseding refresh rather than returning null.
-  releaseFirst(false)
+  first.release(false)
   await new Promise(resolve => setTimeout(resolve, 20))
-  releaseRefresh(true)
+  refresh.release(true)
   const [r1, r2, refreshed] = await Promise.all([p1, p2, refreshPromise])
   assert.equal(devinOf(refreshed), true)
   assert.equal(devinOf(r1), true, 'superseded caller waits for refresh result instead of returning null')
   assert.equal(devinOf(r2), true)
 
   // Stale pre-refresh probe resolving AFTER refresh still cannot clobber refreshed state.
-  let releaseSlow
-  gates.push(new Promise((resolve) => { releaseSlow = resolve }))
+  const slow = holdProbe()
   clock += 65_000
   const staleCall = rt.localAgentsEndpoint('local-agents', {})
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await slow.started
   nextResult = true
   const fastRefresh = await rt.localAgentsEndpoint('local-agent-refresh', {})
   assert.equal(devinOf(fastRefresh), true)
-  releaseSlow(false)
+  slow.release(false)
   await staleCall
   const after = await rt.localAgentsEndpoint('local-agents', {})
   assert.equal(devinOf(after), true, 'late pre-refresh probe cannot overwrite refreshed state')
 
   // A probe rejection degrades that entry to null instead of failing the endpoint.
-  gates.push(Promise.reject(new Error('probe crashed')))
+  gates.push(() => { throw new Error('probe crashed') })
   const degraded = await rt.localAgentsEndpoint('local-agent-refresh', {})
   assert.equal(devinOf(degraded), null)
+})
+
+test('a detected CLI without a sign-in check reports signInCheckable=false so the page can say unknown (#2648)', async (t) => {
+  await refreshSearchDirs()
+  const saved = { ...ENGINES }
+  for (const route of Object.keys(ENGINES)) delete ENGINES[route]
+  ENGINES['local-devin-cli'] = { ...saved['local-devin-cli'], command: process.execPath, commands: [process.execPath], version: ['-v'] }
+  ENGINES['local-minimax-code'] = { ...saved['local-minimax-code'], command: process.execPath, commands: [process.execPath], version: ['-v'] }
+  t.after(() => {
+    for (const route of Object.keys(ENGINES)) delete ENGINES[route]
+    Object.assign(ENGINES, saved)
+  })
+
+  const owner = new Context()
+  const llm = new LlmRuntime(owner)
+  const ctx = fakeContext({ services: { llm } })
+  const rt = { ctx, state: { bots: {}, localAgents: { custom: [], sessions: {} } }, save: async () => {} }
+  t.after(async () => { await ctx.dispose(); await owner.fiber.dispose() })
+  installLocalAgents(rt, { probeSignIn: async () => null })
+
+  const list = await rt.localAgentsEndpoint('local-agents', {})
+  const entryOf = route => list.detected.find(entry => entry.route === route)
+  assert.equal(entryOf('local-devin-cli').signedIn, null)
+  assert.equal(entryOf('local-devin-cli').signInCheckable, true, 'a CLI with a check is checkable')
+  assert.equal(entryOf('local-minimax-code').signedIn, null)
+  assert.equal(entryOf('local-minimax-code').signInCheckable, false, 'a CLI with no check is not checkable')
+  assert.equal(ENGINES['local-minimax-code'].signedIn, undefined, 'the fixture really has no sign-in check')
 })

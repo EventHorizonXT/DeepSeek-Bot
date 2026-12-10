@@ -1,10 +1,10 @@
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg"><img src="docs/images/logo.svg" alt="DS Bot" width="260"></picture></p>
+<p align="center"><a href="https://dsbot.app"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg"><img src="docs/images/logo.svg" alt="DS Bot" width="260"></picture></a></p>
 
 # DS Bot
 
-English | [中文](README.zh.md) · [Docs](docs/README.md) · [Vision](docs/vision.md) · [Known issues](docs/known-issues.md) · [Contributing](CONTRIBUTING.md)
+**Website: [dsbot.app](https://dsbot.app)** · English | [中文](README.zh.md) · [Docs](docs/README.md) · [Vision](docs/vision.md) · [Known issues](docs/known-issues.md) · [Contributing](CONTRIBUTING.md)
 
-![version](https://img.shields.io/badge/version-v0.4.3-blue) ![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.5-4D6BFE) ![license](https://img.shields.io/badge/license-Apache_2.0-green)
+![version](https://img.shields.io/badge/version-v0.4.9-blue) ![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.5-4D6BFE) ![license](https://img.shields.io/badge/license-Apache_2.0-green)
 
 DS Bot is an open-source project built on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH), available as a standalone desktop app or as a DSH plugin. It turns DSH into a team of long-lived bots that you create, talk to and work with.
 
@@ -13,7 +13,7 @@ DS Bot is an open-source project built on [DeepSeek Harness](https://github.com/
 <table>
 <tr>
 <td width="180" align="center"><a href="https://modelgo.ai/?utm_source=dsbot&utm_medium=sponsorship&utm_content=readme&campaign_id=dsbot&ad_group_id=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/sponsors/modelgo-dark.svg"><img src="docs/images/sponsors/modelgo.svg" alt="ModelGo" width="150"></picture></a></td>
-<td>ModelGo is a reliable, high-performance, enterprise-grade AI API aggregation platform. Access leading AI models—including Claude, OpenAI, Gemini, and DeepSeek—with a single API key. Sign up now and get 40% off DeepSeek V4.1 Flash.<br>Exclusive perks for DS-Bot users: get $0.50 in credits when you sign up, earn another $2 after your first API call, and receive up to $10 in bonus credits when you top up! Try it now: <a href="https://modelgo.ai/?utm_source=dsbot&utm_medium=sponsorship&utm_content=readme&campaign_id=dsbot&ad_group_id=readme">ModelGo Official Website</a></td>
+<td>ModelGo is an all-in-one AI model platform for developers, teams, and enterprises. Access popular models like Claude, GPT, Gemini, and DeepSeek, along with the latest image, audio, and video models. Sign up to get 47% off DeepSeek V4.1 Flash, plus a bonus of up to $25 on your first top-up. Sign up now: <a href="https://modelgo.ai/?utm_source=dsbot&utm_medium=sponsorship&utm_content=readme&campaign_id=dsbot&ad_group_id=readme">ModelGo website</a></td>
 </tr>
 </table>
 
@@ -25,7 +25,7 @@ DS Bot is an open-source project built on [DeepSeek Harness](https://github.com/
 
 **Desktop app (Windows, macOS, Linux)**
 
-The desktop app bundles a pinned DSH, so you do not need to install DSH first. Download the package for your system from [Releases](https://github.com/Fei-Craft/DS-Bot/releases/latest), open it, and configure a model in Settings (it can also copy your existing bot team from DSH).
+The desktop app bundles a pinned DSH, so you do not need to install DSH first. Download the package for your system from [dsbot.app](https://dsbot.app) or [Releases](https://github.com/Fei-Craft/DS-Bot/releases/latest), open it, and configure a model in Settings (it can also copy your existing bot team from DSH).
 
 If your OS warns about an unsigned app: on Windows select **More info** → **Run anyway**; on macOS open **System Settings** → **Privacy & Security** and select **Open Anyway**.
 
@@ -84,7 +84,9 @@ The same local gateway serves versioned `/v1/*` REST + SSE endpoints, Streamable
 
 Each bot is a long-lived identity with one continuous conversation—no session lists or manual session switching. When context fills up, DS Bot condenses or moves to a fresh part automatically while earlier history stays readable and searchable. Each bot keeps its own saved profile (model, thinking level, instructions, working folder and permission preset), separate from the host's DSH installation profile.
 
-Each bot can have its own working folder and permission preset — just tell the bot when you want to switch folders. A bot that looks after several projects can also get extra folders and work in all of them at once. Your foreground chat stays responsive while a bot works: slow shell commands move to background jobs automatically, and a bot can launch background tasks or hand an in-flight turn to the background when you send a new message. Track progress, answer approvals, send follow-ups or stop tasks from the header island, inspect task transcripts in the details **Tasks** tab, manage them on mobile, or type `/side` to ask a side question. Bots also maintain long-term memory, render interactive charts/tables/forms in replies, run scheduled tasks, and can be organized into collapsible sidebar sections.
+To give a bot a clean start yourself, for example before an unrelated task, type `/new-part` in its own chat once it is idle. In a group chat, type `/new-part` to start a clean part for every idle member (skipping busy ones), or `/new-part @Bot` to target specific members; the group's chat log, notice, shared to-dos and each bot's long-term memory stay intact. The new part opens without a handoff note or earlier messages; the bot keeps its profile, instructions and long-term memory, its scheduled tasks move along, and earlier parts stay readable and searchable. Everything else that reaches a bot continues its current conversation: your messages, its scheduled tasks, IM private chats, local API calls to the bot and other bots' messages from outside a group go into its own chat, and anything sent to a group, from any of these, goes into its conversation in that group. There is no setting that opens a new part for every call: give independent jobs to separate bots or groups, or type `/new-part` before each one. `/new-part` is not offered in IM or the mobile app.
+
+Each bot can have its own working folder and permission preset — just tell the bot when you want to switch folders. A bot that looks after several projects can also get extra folders and work in all of them at once. Slow shell commands move to native background jobs automatically, new messages queue or steer cleanly while a bot is busy, and you can delegate parallel work across multiple bots or type `/side` to ask a side question. Bots also maintain long-term memory, render interactive charts/tables/forms in replies, run scheduled tasks (`/scheduled-task` opens a chat's tasks), and can be organized into collapsible sidebar sections.
 
 ![Bot details: model, memory, usage](docs/images/details.png)
 
@@ -96,11 +98,13 @@ You can rename Chief or change its avatar in **Settings → Team → Bots** with
 
 ### Group chats
 
-Every group chat has an admin that answers your messages by default and delegates to members with `@Name`, keeping multi-bot costs under control. You can also `@` any member directly, or use **+ → Reference a chat** to attach another chat as context.
+Every group chat has an admin that answers your messages by default. Type `@Name` in your message to call a member directly, or use **+ → Reference a chat** to attach another chat as context.
+
+Since v0.4.3, `@Name` in a Bot's group reply is display-only. Bots use `delegate_work` to assign tasks within the current group. If your v0.4.2 group rules tell Bots to assign work by writing `@Name`, update them to use `delegate_work`. From another chat, a Bot can call `post_to_group` with `intent: "request"` and use `@Name` in the tool's message to choose who should respond.
 
 Select a group in **Settings → Team → Group chats** to set or remove its avatar. Without a photo, the group shows its members’ avatars.
 
-Members mentioned together run in parallel, report progress, and share a group memory, working folder, shared task board (`group_task`), and shared todo list (`group_todo`). For larger projects, a group can run a **Goal** (`/goal`): the admin aligns with you on completion criteria, splits the work into stages, and verifies evidence before moving on.
+When you mention several members in one message, they run in parallel and report progress. Members share a group memory, working folder, task board (`group_task`), and to-do list (`group_todo`). For larger projects, a group can run a **Goal** (`/goal`): the admin aligns with you on completion criteria, splits the work into stages, and verifies evidence before moving on.
 
 ![Group chat: the admin, Chief, hands the work to Writer and Coder](docs/images/group.png)
 
@@ -108,7 +112,7 @@ Members mentioned together run in parallel, report progress, and share a group m
 
 Each Bot has a separate conversation in each group, apart from its own chat with you. If the same Bots work in Project A and Project B, each group's messages and in-group handoffs are recorded in that group's own history.
 
-A private note (`note_bot`) goes to the recipient's own chat context rather than being posted to a group. Notes about both projects can land in that same chat; they're not separated by project or by sender. A note doesn't wake the recipient or require a reply. A Bot can't send one directly from a group conversation, but a background task started in a group can. Private task assignments made outside a group can also run in the recipient's own chat; they aren't routed by project.
+A private note (`note_bot`) goes to the recipient's own chat context rather than being posted to a group. Notes about both projects can land in that same chat; they're not separated by project or by sender. A note doesn't wake the recipient or require a reply. A Bot can't send one directly from a group conversation. Private task assignments made outside a group can also run in the recipient's own chat; they aren't routed by project.
 
 Separate group histories don't mean fully separate context. A Bot's first turn in a new group conversation includes a brief from its own chat. If a recent private note about Project A is in that brief, the Bot can see it in Project B without the note appearing in Project B's group history.
 

@@ -9,6 +9,8 @@ const { withAndroidManifest, withDangerousMod, withMainApplication } = require('
 const SYSTEM_PKG = 'io.github.fei2411.dsbot.system'
 const PACKAGE_IMPORT = `import ${SYSTEM_PKG}.DsBotAndroidPackage`
 const PACKAGE_ADD = '          add(DsBotAndroidPackage())'
+const RELAY_IMPORT = `import ${SYSTEM_PKG}.DsBotRelaySockets`
+const RELAY_INSTALL = '    DsBotRelaySockets.install()'
 
 const KOTLIN_FILES = [
   'ApkFileProvider.kt',
@@ -18,6 +20,7 @@ const KOTLIN_FILES = [
   'DsBotHeadlessRunner.kt',
   'DsBotNotificationsModule.kt',
   'DsBotNotifyHelper.kt',
+  'DsBotRelaySockets.kt',
   'DsBotSyncJobService.kt',
   'DsBotUnifiedPushReceiver.kt',
   'DsBotUpdaterModule.kt',
@@ -34,15 +37,21 @@ const REQUIRED_PERMISSIONS = [
 
 function patchMainApplication(contents) {
   let next = contents
-  if (!next.includes(PACKAGE_IMPORT)) {
+  const imports = [PACKAGE_IMPORT, RELAY_IMPORT].filter(line => !next.includes(line))
+  if (imports.length > 0) {
     const pkgMatch = /^package\s+[^\r\n]+\r?\n/u.exec(next)
     if (!pkgMatch) throw new Error('android-native: MainApplication.kt has no package declaration')
-    next = `${pkgMatch[0]}\n${PACKAGE_IMPORT}\n${next.slice(pkgMatch[0].length)}`
+    next = `${pkgMatch[0]}\n${imports.join('\n')}\n${next.slice(pkgMatch[0].length)}`
   }
   if (!next.includes('add(DsBotAndroidPackage())')) {
     const anchor = /(PackageList\(this\)\.packages\.apply\s*\{)/u
     if (!anchor.test(next)) throw new Error('android-native: MainApplication.kt has an unexpected PackageList layout')
     next = next.replace(anchor, `$1\n${PACKAGE_ADD}`)
+  }
+  if (!next.includes(RELAY_INSTALL)) {
+    const anchor = /(^[ \t]*loadReactNative\(this\)[ \t]*$)/mu
+    if (!anchor.test(next)) throw new Error('android-native: MainApplication.kt has no loadReactNative call')
+    next = next.replace(anchor, `${RELAY_INSTALL}\n$1`)
   }
   return next
 }
@@ -68,13 +77,29 @@ function patchManifest(manifest) {
     }
   }
 
-  // Package visibility for discovering UnifiedPush distributors on Android 11+.
+  // Package visibility for discovering UnifiedPush distributors and external
+  // browsers (OAuth sign-in via Linking.openURL) on Android 11+ / HarmonyOS.
   const queries = ensureList(root, 'queries')
   const queryBlock = queries[0] ?? (queries.push({}) && queries[0])
   const queryIntents = ensureList(queryBlock, 'intent')
   const upAction = 'org.unifiedpush.android.distributor.REGISTER'
   if (!queryIntents.some(intent => Array.isArray(intent?.action) && intent.action.some(a => a?.$?.['android:name'] === upAction))) {
     queryIntents.push({ action: [{ $: { 'android:name': upAction } }] })
+  }
+  for (const scheme of ['https', 'http']) {
+    const hasScheme = queryIntents.some(intent =>
+      Array.isArray(intent?.action)
+      && intent.action.some(a => a?.$?.['android:name'] === 'android.intent.action.VIEW')
+      && Array.isArray(intent?.data)
+      && intent.data.some(d => d?.$?.['android:scheme'] === scheme && !d?.$?.['android:host'] && !d?.$?.['android:mimeType']),
+    )
+    if (!hasScheme) {
+      queryIntents.push({
+        action: [{ $: { 'android:name': 'android.intent.action.VIEW' } }],
+        category: [{ $: { 'android:name': 'android.intent.category.BROWSABLE' } }],
+        data: [{ $: { 'android:scheme': scheme } }],
+      })
+    }
   }
 
   const app = root.application?.[0]

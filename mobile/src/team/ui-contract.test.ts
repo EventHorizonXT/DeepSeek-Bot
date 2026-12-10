@@ -79,9 +79,51 @@ test('stripLongNote preserves leading indentation and relayReplyText decodes arc
   assert.equal(roundEventText('Beacon', 'stopped'), '你停下了 Beacon 的工作')
   // Archived group-chat parts in ds-bot/src/host/parts.js emit { kind: 'relay', reply: { kind, ... } }
   assert.equal(relayReplyText({ kind: 'failed', name: 'Beacon', text: '额度用尽' }), 'Beacon 无法回答：额度用尽')
-  assert.equal(relayReplyText({ kind: 'admin-passed', name: 'Beacon' }), 'Beacon 没有回答，也没有叫谁；用 @名字 叫一个成员来回答')
+  assert.equal(relayReplyText({ kind: 'admin-passed', name: 'Beacon' }), 'Beacon 没有回答，也没有给其他成员分配任务。用户可以用 @名字 指定由哪位成员回答。')
   assert.equal(relayReplyText({ kind: 'paused', idle: true, name: 'Beacon', names: ['Coder'], count: 6 }), 'Beacon、Coder 来回 6 次没有进展，先停下了。你发言后继续')
   assert.equal(cleanPreview('[Browser handoff] verification — 完成 GitHub 两步验证\nAnswer: done'), '需要验证 · 完成 GitHub 两步验证')
   assert.equal(cleanPreview('[Answer to question card] 从哪里开始?\nAnswer: 读 AGENTS.md'), '读 AGENTS.md')
+
+  setLang('en')
+  assert.equal(roundEventText('Beacon', 'admin-passed'), 'Beacon did not answer or delegate to anyone. The user can address a member with @Name.')
   setLang('system')
+})
+
+test('the web build hides what the endpoints refuse: computer-stop, secret answers, mail-send, learning-answer', async () => {
+  const { canCallEndpoint } = await import('../../../ds-bot/src/shared/browser-endpoints.js')
+  // Native answers everything; the browser only what the allowlist carries.
+  assert.equal(canCallEndpoint('computer-stop', 'ios'), true)
+  assert.equal(canCallEndpoint('computer-stop', 'web'), false)
+  assert.equal(canCallEndpoint('secret-allow', 'web'), false)
+  assert.equal(canCallEndpoint('secret-set', 'web'), false)
+  assert.equal(canCallEndpoint('secret-cancel', 'web'), true)
+  assert.equal(canCallEndpoint('mail-send-answer', 'web'), false)
+  assert.equal(canCallEndpoint('learning-answer', 'web'), false)
+  assert.equal(canCallEndpoint('computer-app-answer', 'web'), false)
+  assert.equal(canCallEndpoint('computer-hold-answer', 'web'), false)
+})
+
+test('ComputerControl in the header clears stale errors, never double-fires, and hides Stop on the web', async () => {
+  const fs = await import('node:fs')
+  const shell = fs.readFileSync(new URL('../nav/ShellB.tsx', import.meta.url), 'utf8')
+  // Mounted per host and bot: switching computers rebuilds the control instead of
+  // dragging the old machine's error along.
+  assert.match(shell, /<ComputerControl key=\{`\$\{computer\?\.hostDeviceId \?\? ''\}:\$\{bot\.id\}`\}/)
+  // A state that goes idle clears busy, while app switches clear error without unlocking an in-flight stop.
+  assert.match(shell, /setError\(''\)\s*\n\s*if \(!active\) \{\s*\n\s*busyRef\.current = false\s*\n\s*setBusy\(false\)/)
+  // No double-fire and no write after unmount.
+  assert.match(shell, /if \(busyRef\.current\) return/)
+  assert.match(shell, /aliveRef\.current = false/)
+  // The web build hides Stop where computer-stop cannot be called.
+  assert.match(shell, /canCallEndpoint\('computer-stop', Platform\.OS\)/)
+})
+
+test('every secret card shows the name chip and fail-closed allow, in English and Chinese', async () => {
+  const fs = await import('node:fs')
+  const cards = fs.readFileSync(new URL('../screens/chat/pending-cards.tsx', import.meta.url), 'utf8')
+  assert.match(cards, /trimmedName !== '' \? <DeepViewMetaChip label=\{trimmedName\}/)
+  assert.match(cards, /disabled=\{busy \|\| trimmedName === ''\}/)
+  assert.match(cards, /t\('Let \{bot\} use \{name\}\?'/)
+  const i18n = fs.readFileSync(new URL('../ui/i18n.ts', import.meta.url), 'utf8')
+  assert.match(i18n, /'Allow a secret': '允许使用密钥'/)
 })
