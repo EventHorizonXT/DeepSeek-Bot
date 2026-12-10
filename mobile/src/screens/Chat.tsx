@@ -4,8 +4,9 @@ import { useIsFocused, useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Haptics from 'expo-haptics'
 import { downloadFile } from '../team/file-download'
-import { PreviewError, fileTarget, previewFormat, readFilePreview, type FilePreview, type FileRef } from '../team/file-preview.ts'
+import { PreviewError, attachmentOpenMode, fileTarget, readFilePreview, type FilePreview, type FileRef } from '../team/file-preview.ts'
 import { shareFile } from '../team/share-file'
+import { acquireTransferHold } from '../team/transfer-hold.ts'
 import type { Agent, Approval, Bot, Room } from '../connection.ts'
 import { canCarryBackfilledRoomHistory, createChatCache, createChatHistory, refreshChatHistory, roomHeadPart } from '../team/chat-cache.ts'
 import { connectorCanConnectOnMobile } from '../team/connectors.ts'
@@ -29,6 +30,8 @@ import { DraftProvider, keepDrafts, type Drafts } from './chat/draft-state.ts'
 import { splitChatViews, viewFocusKey, viewReminderLabel } from './chat/inline-views.ts'
 import { learningForChat } from './chat/learning.ts'
 import { Composer, type Photo } from './chat/composer.tsx'
+import { stageDocuments, type DocumentAttachment } from './chat/documents.ts'
+import { queueStagedSend } from './chat/staged-send.ts'
 import { createOutboxHistory, keysOf, outboxWindow, reconcileOutbox, sendBaseline, type Outgoing } from './chat/rows.ts'
 import { DocumentView } from './chat/document-view'
 import { Actions, Item, PhotoViewer, PhotoViewerCtx, type ChatItem, type ImageRef } from './chat/items.tsx'
@@ -450,11 +453,9 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
     }, (failure: { code?: string; message?: string }) => setFileError(failure?.message ?? t('This file cannot be read here')))
   }, [call])
   const openFile = useCallback((file: FileRef) => {
-    if (Platform.OS !== 'android' || previewFormat(file.name) === undefined) {
-      if (file.attachmentId === undefined) saveFile(file)
-      else readLongMessage(file)
-      return
-    }
+    const mode = attachmentOpenMode(file, Platform.OS === 'android')
+    if (mode === 'save') { saveFile(file); return }
+    if (mode === 'text') { readLongMessage(file); return }
     previewRequest.current?.abort()
     const request = new AbortController()
     previewRequest.current = request
@@ -543,16 +544,17 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
   const botMax = chatWidth === 0 ? 0 : Math.round(Math.min(botSpan * (narrow ? 0.93 : width / 100), botSpan - (narrow ? 8 : 40)))
   const userMax = Math.round(chatWidth * (narrow ? 0.86 : width / 100))
 
-  // Sending: the message shows at once and the composer clears; photos travel one
+  // Sending: the message shows at once and the composer clears; attachments travel one
   // by one, then the message names them. It stays until the chat shows it back.
   const pending = useSyncExternalStore(subscribeOutbox, () => outboxOf(chatKey))
   const deliver = useCallback(async (key: string, entry: Outgoing) => {
     const localId = entry.item.localId!
     const mark = (local: ChatItem['local']) => setOutbox(key, list => list.map(o => o.item.localId === localId ? { ...o, item: { ...o.item, local } } : o))
     mark('sending')
-    try {
+    const sendMessage = async () => {
       const images: string[] = []
       for (const photo of entry.photos) images.push(((await call('stage-image', { mediaType: photo.mediaType, data: photo.data })) as { id: string }).id)
+      const files = await stageDocuments(call, entry.documents ?? [])
       const target = entry.sessionId !== '' || entry.agentId === undefined ? entry.sessionId : await agentSession(call, entry.agentId)
       // A poll can show the host's copy before send returns. Keep the first
       // attempt's baseline across retries, including a lost acknowledgment.
@@ -561,21 +563,39 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
         const attempt = sendBaseline(before.items, pageWindow(kind, before))
         setOutbox(key, list => list.map(o => o.item.localId === localId ? { ...o, attempt } : o))
       }
-      const saved = await call('send', { sessionId: target, text: entry.item.text ?? '', requestId: localId, ...(images.length > 0 ? { images } : {}) })
+      const saved = await call('send', { sessionId: target, text: entry.item.text ?? '', requestId: localId, ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) })
       if (saved === true) setOutbox(key, list => list.map(o => o.item.localId === localId ? { ...o, confirmedAfter: lastRead } : o))
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
       if (key === latestKey.current) void latest.current(generation.current)
+    }
+    try {
+      if (entry.photos.length > 0 || (entry.documents?.length ?? 0) > 0) {
+        await queueStagedSend(hostId, async () => {
+          if (!outboxOf(key).some(o => o.item.localId === localId)) return
+          const release = acquireTransferHold()
+          try { await sendMessage() } finally { release() }
+        })
+      } else {
+        await sendMessage()
+      }
     } catch (failure) {
       if (!outboxOf(key).some(o => o.item.localId === localId)) return
       mark('failed')
       if (key === latestKey.current) setLoadError(failure instanceof Error ? failure.message : String(failure))
     }
-  }, [call, kind, id])
+  }, [call, hostId, kind, id])
   const latestKey = useRef(chatKey)
   latestKey.current = chatKey
-  const send = async (text: string, photos: Photo[]) => {
+  const send = async (text: string, photos: Photo[], documents: DocumentAttachment[]) => {
     const localId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
-    const entry: Outgoing = { item: { kind: 'user', text, local: 'sending', localId, time: Date.now(), ...(photos.length > 0 ? { localImages: photos.map(photo => photo.uri) } : {}) }, photos, sessionId, ...(agent !== undefined ? { agentId: agent.id } : {}) }
+    const entry: Outgoing = {
+      item: {
+        kind: 'user', text, local: 'sending', localId, time: Date.now(),
+        ...(photos.length > 0 ? { localImages: photos.map(photo => photo.uri) } : {}),
+        ...(documents.length > 0 ? { fileRefs: documents.map(({ name, bytes }) => ({ name, bytes })) } : {}),
+      },
+      photos, documents, sessionId, ...(agent !== undefined ? { agentId: agent.id } : {}),
+    }
     setOutbox(chatKey, list => [...list, entry])
     // Once the new row is laid out, bring the latest messages into view.
     setTimeout(() => list.current?.scrollToOffset({ offset: 0, animated: true }), 60)
@@ -906,7 +926,9 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
         ) : null}
       </View>
       {running && doingBot ? <ActionRow bot={doingBot} doing={doingText} state={workMarkState(doing ?? roomWork[0])} p={p} dark={dark} /> : null}
-      <Composer key={chatKey} chatKey={chatKey} name={bot?.name ?? (room && roomTitle(room)) ?? agent?.name ?? ''} running={running} canStop={canStop} canAttach={hello?.capabilities?.includes('send-images') === true} sends={sends} onSend={send} onStop={stop} p={p} />
+      <Composer key={chatKey} chatKey={chatKey} name={bot?.name ?? (room && roomTitle(room)) ?? agent?.name ?? ''} running={running} canStop={canStop}
+        canPickPhotos={hello?.capabilities?.includes('send-images') === true} canStageDocuments={hello?.capabilities?.includes('stage-file') === true}
+        sends={sends} onSend={send} onStop={stop} p={p} />
       <Actions visible={menuText !== null} text={menuText ?? ''} p={p}
         onClose={() => setMenuText(null)}
         onSelect={() => { setReaderTitle(null); setReaderText(menuText); setMenuText(null) }} />
