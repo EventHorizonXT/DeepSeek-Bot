@@ -38,7 +38,7 @@ export const TEAM_ENDPOINTS = new Set([
   'memory-tidy-undo', 'memory-view', 'models', 'new-part',
   'notices', 'presets', 'private-release', 'provider-add',
   'provider-detail', 'provider-key', 'provider-models', 'provider-remove', 'provider-save',
-  'providers', 'push-register', 'push-unregister', 'remove-agent',
+  'providers', 'push-register', 'push-unregister', 'pin-order', 'remove-agent',
   'repo-stars', 'recover-session', 'resume', 'resume-room-pause', 'resume-work',
   'room-chat', 'room-progress', 'room-todo', 'run-stats',
   'schedule-create', 'schedule-delete', 'schedule-pause', 'schedules',
@@ -52,6 +52,7 @@ export const TEAM_ENDPOINTS = new Set([
   'stop-room-work', 'stop-subagent', 'task-cancel', 'task-note', 'team-workspace',
   'thinking', 'update-bot', 'update-check', 'update-install',
   'update-room', 'usage', 'usage-summary', 'view-reply',
+  'xai-plan', 'xai-plan-cancel', 'xai-plan-models', 'xai-plan-sign-out',
 ])
 
 // Exact endpoints that belong to the computer even though their names carry no prefix.
@@ -60,6 +61,9 @@ export const COMPUTER_ONLY_ENDPOINTS = new Set([
   'folder-pick',
   // Opens the computer's external browser for the ChatGPT sign-in flow.
   'chatgpt-sign-in',
+  // Starts xAI subscription OAuth sign-in or completes a pasted loopback callback code on this computer.
+  'xai-plan-sign-in',
+  'xai-plan-code',
   // The desktop window's side of the Bot browser bridge: a remote client must not
   // impersonate the computer that serves browser reads.
   'browser-wait',
