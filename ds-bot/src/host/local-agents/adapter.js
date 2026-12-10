@@ -1726,12 +1726,13 @@ export class LocalAgentAdapter extends LlmAdapter {
     const requestedRoute = options.provider
     const triedRoutes = options[FAILOVER_TRIED] ?? new Set()
     let effectiveRoute = options[FAILOVER_ROUTE] ?? requestedRoute
+    let resolution
     if (options[FAILOVER_ROUTE] === undefined && typeof this.deps.resolveQuotaRoute === 'function') {
       const existingLive = this.live.get(String(sessionId))
       const warmRoute = existingLive !== undefined && !existingLive.dead && existingLive.engineSession !== undefined
         ? existingLive.route
         : undefined
-      const resolution = this.deps.resolveQuotaRoute(requestedRoute, {
+      resolution = this.deps.resolveQuotaRoute(requestedRoute, {
         sessionId: String(sessionId),
         exclude: triedRoutes,
         warmRoute,
@@ -1749,6 +1750,15 @@ export class LocalAgentAdapter extends LlmAdapter {
           })
         }
       }
+    }
+    // Fail fast when every signed-in account of the same-engine pool is cooling down:
+    // there is nothing healthy to run on, so starting a CLI against the very account
+    // that just proved rate-limited only burns quota telemetry and delays the answer.
+    // The error names the earliest known recovery moment. A route outside any
+    // multi-account pool (custom/ACP/unknown) never reaches this branch: its
+    // resolution is not `route: null` but its own name or nothing at all.
+    if (resolution?.route == null && resolution?.allExhausted === true) {
+      throw new LlmError(this.allExhaustedMessage(requestedRoute, resolution, triedRoutes), 'LOCAL_AGENT_QUOTA')
     }
     const effectiveOptions = effectiveRoute === options.provider ? options : { ...options, provider: effectiveRoute }
     // The cooldown generation of the route this attempt runs on, noted before any CLI
@@ -3385,15 +3395,34 @@ export class LocalAgentAdapter extends LlmAdapter {
   // team tools and read-only access, which is let go of after: the context steward's
   // call, and the memory review's. `route` and `model` name the CLI when the
   // request serves a Bot rather than one of its conversations.
+  // The fail-fast error for a same-engine pool whose signed-in accounts all sit in
+  // cooldown: names the pool members that are actually usable (signed in), carries
+  // the earliest known recovery moment, and falls back to the generic quota wording
+  // when the pool data is thin.
+  allExhaustedMessage(requestedRoute, resolution, triedRoutes = new Set()) {
+    if (typeof this.deps.formatQuotaExhausted === 'function') {
+      const poolTried = resolution.signedInPool !== undefined && resolution.signedInPool.length > 0
+        ? new Set(resolution.signedInPool)
+        : triedRoutes
+      const enriched = this.deps.formatQuotaExhausted(requestedRoute, { triedRoutes: poolTried })
+      if (typeof enriched === 'string' && enriched !== '') return enriched
+    }
+    return 'The local agent is out of quota'
+  }
+
   async ask(sessionId, { system, prompt, signal, route: named, model: namedModel, kind, retryCliFlags = 2, [FAILOVER_TRIED]: triedRoutes, [FAILOVER_ROUTE]: pinnedRoute } = {}) {
     if (this.disposed) throw new LlmError('the local agents adapter is disposed', 'NO_ADAPTER')
     const record = named !== undefined ? { route: named, model: namedModel } : this.live.get(String(sessionId)) ?? this.deps.record(sessionId)
     const requestedRoute = record?.route
     const tried = triedRoutes ?? new Set()
     let route = pinnedRoute ?? requestedRoute
+    let resolution
     if (pinnedRoute === undefined && route !== undefined && typeof this.deps.resolveQuotaRoute === 'function') {
-      const resolution = this.deps.resolveQuotaRoute(requestedRoute, { sessionId: String(sessionId), exclude: tried })
+      resolution = this.deps.resolveQuotaRoute(requestedRoute, { sessionId: String(sessionId), exclude: tried })
       if (resolution?.route) route = resolution.route
+    }
+    if (resolution?.route == null && resolution?.allExhausted === true) {
+      throw new LlmError(this.allExhaustedMessage(requestedRoute, resolution, tried), 'LOCAL_AGENT_QUOTA')
     }
     const spec = route === undefined ? undefined : this.specOf(route)
     if (spec === undefined) throw new LlmError('this conversation has no local agent', 'LOCAL_AGENT_MISSING')

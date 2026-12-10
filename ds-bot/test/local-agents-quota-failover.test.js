@@ -714,3 +714,212 @@ test('a late healthy auxiliary ask does not erase a fresher cooldown written by 
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+// Regression: when every signed-in account of the same-engine pool sits in cooldown,
+// the adapter must fail fast BEFORE spawning a CLI or sending a prompt — re-hitting
+// the rate-limited accounts only burns them further and delays the error the user
+// needs. The error names the earliest known recovery moment.
+function allCoolingHarness(home) {
+  const records = new Map()
+  const pool = new QuotaFailoverPool({ now: () => Date.parse('2026-12-10T06:00:00.000Z') })
+  const routes = ['local-antigravity', 'local-antigravity@agy2']
+  const engines = new Map()
+  const adapter = new LocalAgentAdapter({
+    home,
+    rt: { warn() {}, noteLocalAgentEvent() {} },
+    profiles: () => [{ id: 'agy2', baseRoute: 'local-antigravity', name: 'AGY 2' }],
+    customAgents: () => [],
+    findExecutable: () => '/usr/bin/agy',
+    spawnEngine: (_kind, route) => {
+      const eng = fakeEngine(route, async (session) => {
+        session.push({ type: 'text', text: 'should never run' })
+        session.push({ type: 'done' })
+      })
+      engines.set(route, eng)
+      return eng
+    },
+    resolveQuotaRoute: (requestedRoute, opts) => pool.selectRoute(requestedRoute, {
+      ...opts,
+      candidates: routes,
+      signInState: () => true,
+    }),
+    quotaEpochOf: route => pool.generationOf(route),
+    onQuotaExhausted: (route, { error } = {}) => { pool.markExhausted(route, { error }) },
+    onQuotaHealthy: (route, { generation } = {}) => pool.markHealthy(route, { generation }),
+    onQuotaFailover: () => {},
+    formatQuotaExhausted: (requestedRoute, { triedRoutes } = {}) => {
+      let earliestResetAt = null
+      for (const route of routes) {
+        const active = pool.cooldownOf(route)
+        if (active && (earliestResetAt === null || active.cooldownUntil < earliestResetAt)) earliestResetAt = active.cooldownUntil
+      }
+      return pool.formatAllExhaustedMessage({
+        engineName: 'Antigravity',
+        triedNames: [...(triedRoutes ?? [])],
+        earliestResetAt,
+        lastMessage: '',
+      })
+    },
+    record: sid => records.get(sid),
+    saveRecord: (sid, rec) => records.set(sid, rec),
+    presetFor: () => 'workspace-write',
+    cwdFor: async () => home,
+    probeCwd: () => mkdtempSync(join(tmpdir(), 'dsb-probe-')),
+    toolsFor: () => [],
+  })
+  const spawnCounts = () => ({
+    opens: [...engines.values()].reduce((n, e) => n + e.opens.length, 0),
+    prompts: [...engines.values()].reduce((n, e) => n + e.prompts.length, 0),
+  })
+  return { adapter, pool, engines, spawnCounts }
+}
+
+test('a fully cooling pool fails a stream fast without spawning any CLI, naming the recovery window', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-failfast-stream-'))
+  const { adapter, pool, engines, spawnCounts } = allCoolingHarness(home)
+  try {
+    // Both pool members have just proven rate-limited.
+    pool.markExhausted('local-antigravity', { error: { message: 'Resets in 20m' } })
+    pool.markExhausted('local-antigravity@agy2', { error: { message: 'Resets in 35m' } })
+    assert.equal(pool.isCoolingDown('local-antigravity'), true)
+    assert.equal(pool.isCoolingDown('local-antigravity@agy2'), true)
+
+    await assert.rejects(
+      () => collectStream(adapter.stream({
+        sessionId: 'sess-fast',
+        provider: 'local-antigravity',
+        model: 'gemini-4-neon',
+        messages: [{ id: 'f1', role: 'user', content: [{ type: 'text', text: 'hello' }] }],
+      })),
+      (error) => {
+        assert.equal(error.code, 'LOCAL_AGENT_QUOTA')
+        assert.match(error.message, /out of quota/i)
+        assert.match(error.message, /earliest cooldown ends in/i)
+        return true
+      },
+    )
+    const counts = spawnCounts()
+    assert.equal(counts.opens, 0, `no CLI may start while the whole pool cools, got ${counts.opens} opens`)
+    assert.equal(counts.prompts, 0, `no prompt may go out while the whole pool cools, got ${counts.prompts} prompts`)
+    void engines
+  } finally {
+    await adapter.dispose()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('a fully cooling pool fails an auxiliary ask fast without spawning any CLI, naming the recovery window', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-failfast-ask-'))
+  const { adapter, pool, spawnCounts } = allCoolingHarness(home)
+  try {
+    pool.markExhausted('local-antigravity', { error: { message: 'Resets in 20m' } })
+    pool.markExhausted('local-antigravity@agy2', { error: { message: 'Resets in 35m' } })
+
+    await assert.rejects(
+      () => adapter.ask('sess-side-fast', {
+        route: 'local-antigravity', model: 'gemini-4-neon', system: 'sys', prompt: 'decide',
+      }),
+      (error) => {
+        assert.equal(error.code, 'LOCAL_AGENT_QUOTA')
+        assert.match(error.message, /out of quota/i)
+        assert.match(error.message, /earliest cooldown ends in/i)
+        return true
+      },
+    )
+    const counts = spawnCounts()
+    assert.equal(counts.opens, 0, `no CLI may start while the whole pool cools, got ${counts.opens} opens`)
+    assert.equal(counts.prompts, 0, `no prompt may go out while the whole pool cools, got ${counts.prompts} prompts`)
+  } finally {
+    await adapter.dispose()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('a lone signed-in account in cooldown fails fast consistently, while a healthy one is never blocked', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-failfast-single-'))
+  const records = new Map()
+  const pool = new QuotaFailoverPool({ now: () => Date.parse('2026-12-10T06:00:00.000Z') })
+  const routes = ['local-antigravity']
+  const engines = new Map()
+  const adapter = new LocalAgentAdapter({
+    home,
+    rt: { warn() {}, noteLocalAgentEvent() {} },
+    profiles: () => [],
+    customAgents: () => [],
+    findExecutable: () => '/usr/bin/agy',
+    spawnEngine: (_kind, route) => {
+      const eng = fakeEngine(route, async (session) => {
+        session.push({ type: 'text', text: 'lone reply' })
+        session.push({ type: 'done' })
+      })
+      engines.set(route, eng)
+      return eng
+    },
+    resolveQuotaRoute: (requestedRoute, opts) => pool.selectRoute(requestedRoute, {
+      ...opts,
+      candidates: routes,
+      signInState: () => true,
+    }),
+    quotaEpochOf: route => pool.generationOf(route),
+    onQuotaExhausted: (route, { error } = {}) => { pool.markExhausted(route, { error }) },
+    onQuotaHealthy: (route, { generation } = {}) => pool.markHealthy(route, { generation }),
+    onQuotaFailover: () => {},
+    formatQuotaExhausted: (requestedRoute, { triedRoutes } = {}) => {
+      let earliestResetAt = null
+      for (const route of routes) {
+        const active = pool.cooldownOf(route)
+        if (active && (earliestResetAt === null || active.cooldownUntil < earliestResetAt)) earliestResetAt = active.cooldownUntil
+      }
+      return pool.formatAllExhaustedMessage({
+        engineName: 'Antigravity',
+        triedNames: [...(triedRoutes ?? [])],
+        earliestResetAt,
+        lastMessage: '',
+      })
+    },
+    record: sid => records.get(sid),
+    saveRecord: (sid, rec) => records.set(sid, rec),
+    presetFor: () => 'workspace-write',
+    cwdFor: async () => home,
+    probeCwd: () => mkdtempSync(join(tmpdir(), 'dsb-probe-')),
+    toolsFor: () => [],
+  })
+  const counts = () => ({
+    opens: [...engines.values()].reduce((n, e) => n + e.opens.length, 0),
+    prompts: [...engines.values()].reduce((n, e) => n + e.prompts.length, 0),
+  })
+  try {
+    // Healthy single account: no blocking, the turn just runs.
+    const chunks = await collectStream(adapter.stream({
+      sessionId: 'sess-lone',
+      provider: 'local-antigravity',
+      model: 'gemini-4-neon',
+      messages: [{ id: 'l1', role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+    }))
+    assert.equal(chunks.filter(c => c.type === 'text-delta').map(c => c.text).join(''), 'lone reply')
+    assert.equal(counts().opens > 0, true, 'a healthy single account must keep serving')
+
+    // The same account freshly cooling: the policy is uniform — fail fast instead of
+    // hammering the proven-limited account again, with the recovery window in the error.
+    pool.markExhausted('local-antigravity', { error: { message: 'Resets in 20m' } })
+    const before = counts()
+    await assert.rejects(
+      () => collectStream(adapter.stream({
+        sessionId: 'sess-lone-2',
+        provider: 'local-antigravity',
+        model: 'gemini-4-neon',
+        messages: [{ id: 'l2', role: 'user', content: [{ type: 'text', text: 'hi again' }] }],
+      })),
+      (error) => {
+        assert.equal(error.code, 'LOCAL_AGENT_QUOTA')
+        assert.match(error.message, /out of quota/i)
+        return true
+      },
+    )
+    assert.equal(counts().opens, before.opens, 'no extra CLI spawn for the cooling single account')
+    assert.equal(counts().prompts, before.prompts, 'no extra prompt for the cooling single account')
+  } finally {
+    await adapter.dispose()
+    rmSync(home, { recursive: true, force: true })
+  }
+})

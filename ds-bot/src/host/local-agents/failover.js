@@ -385,11 +385,16 @@ export class QuotaFailoverPool {
           }
         }
       }
+      // Signed-in members of the same-engine pool only: an account that was never
+      // signed in is not a usable pool member and must not inflate the pool count
+      // in the error the caller shows.
+      const signedInPool = poolEntries.filter(entry => entry.signedIn !== false).map(entry => entry.route)
       return {
         route: null,
         switched: false,
         allExhausted: true,
         poolSize: unique.length,
+        signedInPool,
         earliestResetAt,
         fromCooldown: requestedEntry?.cooldown ?? null,
       }
