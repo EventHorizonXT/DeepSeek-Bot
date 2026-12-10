@@ -703,6 +703,7 @@ test('a late healthy auxiliary ask does not erase a fresher cooldown written by 
     })
     // B hit quota on the primary and failed over to the backup account.
     const replyB = await askB
+    assert.equal(replyB, 'backup-decision', 'B failed over to the backup account')
     assert.equal(pool.isCoolingDown('local-antigravity'), true, 'B wrote the cooldown')
     releaseA()
     const replyA = await askA
