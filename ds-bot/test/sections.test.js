@@ -641,7 +641,7 @@ test('TeamSidebar drags section headers to reorder sections and pinned rows to r
 })
 
 test('concurrent pin-order/set-flags and section-order/section-delete never revert sibling moves or resurrect deleted sections, and first-time pin-order honors client activity baseOrder', async (t) => {
-  const { call, stop, home } = start(baseTeam())
+  const { call, stop, home, rt } = start(baseTeam())
   t.after(stop)
 
   const sec1 = (await call('section-save', { name: 'Left' })).value
@@ -726,26 +726,26 @@ test('concurrent pin-order/set-flags and section-order/section-delete never reve
 
   // 6) Deleting room in deletingRooms must be ignored by pin-order (both as moveId and targetId)
   await call('set-flags', { id: 'r1', pinned: true, sectionId: sec1.id })
-  await call('set-flags', { id: 'writer', pinned: true, sectionId: sec2.id })
+  await call('set-flags', { id: 'writer', pinned: true, sectionId: sec3.id })
   const prevRoomSection = rt.state.rooms.r1.sectionId
   const prevRoomPinOrder = rt.state.rooms.r1.pinOrder
   rt.deletingRooms.add('r1')
   try {
-    const moveDeletingRes = await call('pin-order', { moveId: 'r1', targetId: 'writer', position: 'before', sectionId: sec2.id })
+    const moveDeletingRes = await call('pin-order', { moveId: 'r1', targetId: 'writer', position: 'before', sectionId: sec3.id })
     assert.equal(moveDeletingRes.ok, true)
     assert.equal(rt.state.rooms.r1.sectionId, prevRoomSection, 'pin-order must not mutate sectionId of a deleting room')
     assert.equal(rt.state.rooms.r1.pinOrder, prevRoomPinOrder, 'pin-order must not mutate pinOrder of a deleting room')
 
     const targetDeletingRes = await call('pin-order', { moveId: 'writer', targetId: 'r1', position: 'after', sectionId: sec1.id })
     assert.equal(targetDeletingRes.ok, true)
-    assert.equal(rt.state.bots.writer.sectionId, sec2.id, 'pin-order targeting a deleting room must be a no-op')
+    assert.equal(rt.state.bots.writer.sectionId, sec3.id, 'pin-order targeting a deleting room must be a no-op')
   } finally {
     rt.deletingRooms.delete('r1')
   }
   disk = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
   assert.equal(disk.rooms.r1.sectionId, prevRoomSection)
   assert.equal(disk.rooms.r1.pinOrder, prevRoomPinOrder)
-  assert.equal(disk.bots.writer.sectionId, sec2.id)
+  assert.equal(disk.bots.writer.sectionId, sec3.id)
 })
 
 test('ContextMenu collapses section moves into a secondary Move to section submenu for Bots, Rooms, and DSH Agents', async () => {
@@ -904,6 +904,7 @@ test('ContextMenu collapses section moves into a secondary Move to section subme
     stateful.unmount()
     const leftWinListeners = new Map()
     const leftDocListeners = new Map()
+    const leftVpListeners = new Map()
     const leftDoc = { activeElement: null, body: {}, documentElement: { hasAttribute: () => false }, addEventListener: addL(leftDocListeners), removeEventListener: remL(leftDocListeners) }
     const leftMod = { exports: {} }
     const leftStateful = makeStatefulReact()
@@ -912,7 +913,13 @@ test('ContextMenu collapses section moves into a secondary Move to section subme
       module: leftMod,
       exports: leftMod.exports,
       require: name => (name === 'react' ? leftStateful.React : name === 'react-dom' ? { createPortal: node => node } : {}),
-      window: { innerWidth: 320, innerHeight: 800, addEventListener: addL(leftWinListeners), removeEventListener: remL(leftWinListeners) },
+      window: {
+        innerWidth: 320,
+        innerHeight: 800,
+        visualViewport: { height: 800, offsetTop: 0, addEventListener: addL(leftVpListeners), removeEventListener: remL(leftVpListeners) },
+        addEventListener: addL(leftWinListeners),
+        removeEventListener: remL(leftWinListeners),
+      },
       document: leftDoc,
       setTimeout,
       clearTimeout,
@@ -940,7 +947,9 @@ test('ContextMenu collapses section moves into a secondary Move to section subme
         querySelector: () => fakeSubItem,
       }
       lMenusOpen[1].props.ref.current = fakeSubEl
-      // Re-render to trigger useLayoutEffect positioning with populated refs
+      // Trigger visualViewport resize so useLayoutEffect re-measures with populated refs and commits place state
+      for (const fn of [...(leftVpListeners.get('resize') ?? [])]) fn()
+      leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
       lTree = leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
       const lMenusPos = walk(lTree, n => n.type === 'div' && n.props?.role === 'menu')
       assert.equal(lMenusPos[1].props['data-side'], 'left', 'narrow right-edge viewport flips submenu to left side')
