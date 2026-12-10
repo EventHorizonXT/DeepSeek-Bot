@@ -5001,6 +5001,59 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
       'cmd assignment after verified cd /tmp captures both concrete alternatives',
     )
     assert.ok(!assignAfterVerifyCmd.candidates.some(c => c.indeterminateReason !== undefined))
+
+    // Absolute-path and `cd` recovery certainty checks must treat plain ambient `$PWD` as
+    // uncertain under `cwdUncertain === true`, while literal absolute paths remain allowed.
+    const absPrefixAmbientPwd = analyzeShellFlow('cat "/safe/$PWD/file.txt"', '/synthetic/old_cwd', { home: '/synthetic/home' }, {
+      initialUncertain: true,
+      checkUncertainCwd: true,
+      dialect: 'posix',
+    })
+    assert.equal(absPrefixAmbientPwd.uncertainCwdBlocked, true, 'absolute prefix + plain ambient PWD under uncertain cwd must block')
+    assert.ok(absPrefixAmbientPwd.candidates.some(c => c.indeterminateReason === 'cwd'))
+    const cdAmbientDefault = analyzeShellFlow('cd "${PWD:-/tmp}"', '/synthetic/old_cwd', { home: '/synthetic/home' }, {
+      initialUncertain: true,
+      checkUncertainCwd: true,
+      dialect: 'posix',
+    })
+    assert.equal(cdAmbientDefault.uncertainCwdBlocked, true, 'cd using ambient PWD default under uncertain cwd must block')
+    assert.equal(cdAmbientDefault.endState.cwdUncertain, true, 'cd using ambient PWD default must not clear cwdUncertain')
+    const literalAbsControl = analyzeShellFlow('cat /synthetic/literal/file.txt', '/synthetic/old_cwd', { home: '/synthetic/home' }, {
+      initialUncertain: true,
+      checkUncertainCwd: true,
+      dialect: 'posix',
+    })
+    assert.equal(literalAbsControl.uncertainCwdBlocked, false, 'fully literal absolute path under uncertain cwd stays allowed')
+    assert.ok(!literalAbsControl.candidates.some(c => c.indeterminateReason === 'cwd'))
+
+    // Nested parameter patterns (`#`, `%`, `/`) referencing an unverified ambient `PWD` must
+    // propagate uncertainty into assigned variables, while a verified cwd captures the concrete trim.
+    for (const [label, script] of [
+      ['prefix trim pattern', 'SRC=/synthetic/old_cwd/file.txt; X="${SRC#$PWD/}"'],
+      ['suffix trim pattern', 'SRC=prefix_/synthetic/old_cwd; X="${SRC%$PWD}"'],
+      ['replace pattern', 'SRC=/synthetic/old_cwd/file.txt; X="${SRC/$PWD/rep}"'],
+      ['replace replacement', 'SRC=old/file.txt; X="${SRC/old/$PWD}"'],
+    ]) {
+      const flow = analyzeShellFlow(`${script}; cat "/safe/$X"`, '/synthetic/old_cwd', { home: '/synthetic/home' }, {
+        initialUncertain: true,
+        checkUncertainCwd: true,
+        dialect: 'posix',
+      })
+      const entry = flow.endState.localVars.get('X')
+      assert.ok(entry?.some(v => typeof v === 'symbol'), `${label}: assignment under uncertain cwd must retain uncertainty sentinel`)
+      assert.equal(flow.uncertainCwdBlocked, true, `${label}: operand using trimmed variable under uncertain cwd must block`)
+      assert.ok(flow.candidates.some(c => c.indeterminateReason === 'cwd'))
+    }
+    const verifiedTrimControl = analyzeShellFlow(
+      'cd /tmp\nSRC=/tmp/file.txt\nX="${SRC#$PWD/}"\ncat "/safe/$X"',
+      '/synthetic/old_cwd',
+      { home: '/synthetic/home' },
+      { initialUncertain: true, checkUncertainCwd: true, dialect: 'posix' },
+    )
+    assert.equal(verifiedTrimControl.uncertainCwdBlocked, false)
+    assert.deepEqual(verifiedTrimControl.endState.localVars.get('X'), ['file.txt'])
+    assert.ok(verifiedTrimControl.candidates.some(c => c.raw === '/safe/file.txt'))
+    assert.ok(!verifiedTrimControl.candidates.some(c => c.indeterminateReason !== undefined))
   }
 
   // Saturated overlays (`overflowedAll`) must treat exact and case-insensitive Windows spellings

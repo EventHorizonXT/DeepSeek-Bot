@@ -1297,42 +1297,68 @@ function expandBracedShellParam(inner, vars, pwd, localVars, depth) {
   }
   if (vals === undefined) return undefined
 
-  const wrapResult = mapped => {
+  const wrapResult = (mapped, extraReason) => {
     const items = [...mapped]
     if (hasUnset) items.push(SHELL_VAR_UNSET)
-    return packShellVarValues(items, baseIndetReason)
+    return packShellVarValues(items, mergeIndeterminateReason(baseIndetReason, extraReason))
   }
 
   const prefixMatch = /^(##?)(.*)$/s.exec(rest)
   if (prefixMatch !== null) {
     const isLongest = prefixMatch[1] === '##'
-    const pat = expandWord(prefixMatch[2]).values[0] ?? prefixMatch[2]
-    return wrapResult(strVals.map(v => stripShellPrefix(v, pat, isLongest)))
+    const patMeta = expandWord(prefixMatch[2])
+    const patReason = patMeta.indeterminate ? (patMeta.indeterminateReason ?? 'opaque') : undefined
+    const pats = patMeta.values.length > 0 ? patMeta.values : (patMeta.indeterminate ? [] : [prefixMatch[2]])
+    const out = []
+    for (const v of strVals) {
+      for (const pat of pats) out.push(stripShellPrefix(v, pat, isLongest))
+    }
+    return wrapResult(out, patReason)
   }
   const suffixMatch = /^(%%?)(.*)$/s.exec(rest)
   if (suffixMatch !== null) {
     const isLongest = suffixMatch[1] === '%%'
-    const pat = expandWord(suffixMatch[2]).values[0] ?? suffixMatch[2]
-    return wrapResult(strVals.map(v => stripShellSuffix(v, pat, isLongest)))
+    const patMeta = expandWord(suffixMatch[2])
+    const patReason = patMeta.indeterminate ? (patMeta.indeterminateReason ?? 'opaque') : undefined
+    const pats = patMeta.values.length > 0 ? patMeta.values : (patMeta.indeterminate ? [] : [suffixMatch[2]])
+    const out = []
+    for (const v of strVals) {
+      for (const pat of pats) out.push(stripShellSuffix(v, pat, isLongest))
+    }
+    return wrapResult(out, patReason)
   }
   const replaceMatch = /^(\/\/?)([^/]*)(?:\/(.*))?$/s.exec(rest)
   if (replaceMatch !== null) {
     const isGlobal = replaceMatch[1] === '//'
-    const pat = expandWord(replaceMatch[2]).values[0] ?? replaceMatch[2]
-    const rep = expandWord(replaceMatch[3] ?? '').values[0] ?? (replaceMatch[3] ?? '')
-    return wrapResult(strVals.map((v) => {
-      if (!pat) return v
-      if (pat.startsWith('#')) {
-        const p = pat.slice(1)
-        return p && !/[*?[]/.test(p) && v.startsWith(p) ? rep + v.slice(p.length) : v
+    const patMeta = expandWord(replaceMatch[2])
+    const repRaw = replaceMatch[3] ?? ''
+    const repMeta = expandWord(repRaw)
+    const extraReason = mergeIndeterminateReason(
+      patMeta.indeterminate ? (patMeta.indeterminateReason ?? 'opaque') : undefined,
+      repMeta.indeterminate ? (repMeta.indeterminateReason ?? 'opaque') : undefined,
+    )
+    const pats = patMeta.values.length > 0 ? patMeta.values : (patMeta.indeterminate ? [] : [replaceMatch[2]])
+    const reps = repMeta.values.length > 0 ? repMeta.values : (repMeta.indeterminate ? [] : [repRaw])
+    const out = []
+    for (const v of strVals) {
+      for (const pat of pats) {
+        for (const rep of reps) {
+          if (!pat) { out.push(v); continue }
+          if (pat.startsWith('#')) {
+            const p = pat.slice(1)
+            out.push(p && !/[*?[]/.test(p) && v.startsWith(p) ? rep + v.slice(p.length) : v)
+          } else if (pat.startsWith('%')) {
+            const p = pat.slice(1)
+            out.push(p && !/[*?[]/.test(p) && v.endsWith(p) ? v.slice(0, v.length - p.length) + rep : v)
+          } else if (!/[*?[]/.test(pat)) {
+            out.push(isGlobal ? v.replaceAll(pat, rep) : v.replace(pat, rep))
+          } else {
+            out.push(v)
+          }
+        }
       }
-      if (pat.startsWith('%')) {
-        const p = pat.slice(1)
-        return p && !/[*?[]/.test(p) && v.endsWith(p) ? v.slice(0, v.length - p.length) + rep : v
-      }
-      if (!/[*?[]/.test(pat)) return isGlobal ? v.replaceAll(pat, rep) : v.replace(pat, rep)
-      return v
-    }))
+    }
+    return wrapResult(out, extraReason)
   }
   const sliceMatch = /^:\s*(-?\d+)(?:\s*:\s*(-?\d+))?$/.exec(rest)
   if (sliceMatch !== null) {
@@ -4563,7 +4589,7 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initia
 
 function isAbsoluteAfterExpansion(raw, vars, cmdVars) {
   if (typeof raw !== 'string' || raw === '') return false
-  const meta = expandShellTokenVariantsWithMeta(raw, vars, undefined, cmdVars)
+  const meta = expandShellTokenVariantsWithMeta(raw, vars, SHELL_PWD_UNCERTAIN, cmdVars)
   if (meta.indeterminate || meta.values.length === 0) return false
   return meta.values.every(v => typeof v === 'string' && v !== '' && (isAbsolute(v) || /^[a-z]:[\\/]/i.test(v) || v.startsWith('\\\\')))
 }
@@ -4581,7 +4607,7 @@ function isCommandSafeUnderUncertainCwd(tokens, exempt, recursiveInfo, cdInfo, v
   if (cdInfo !== null) {
     if (cdInfo.isDash) return false
     const targetRaw = cdInfo.target === undefined ? '$HOME' : cdInfo.target
-    const meta = expandShellTokenVariantsWithMeta(targetRaw, vars, undefined, cmdVars)
+    const meta = expandShellTokenVariantsWithMeta(targetRaw, vars, SHELL_PWD_UNCERTAIN, cmdVars)
     if (meta.indeterminate || meta.values.length === 0) return false
     return meta.values.every(v => typeof v === 'string' && v !== '' && !SHELL_GLOB_RE.test(v)
       && (isAbsolute(v) || /^[a-z]:[\\/]/i.test(v) || v.startsWith('\\\\')))
@@ -5207,6 +5233,13 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
         }
         const oldCwds = [...cwdSet]
         const oldCwdUncertain = cwdUncertain
+        if (cwdUncertain) {
+          const targetRaw = cdInfo.target === undefined ? '$HOME' : cdInfo.target
+          if (targetRaw) {
+            const uncertainMeta = expandShellTokenVariantsWithMeta(targetRaw, vars, SHELL_PWD_UNCERTAIN, cmdVars)
+            if (uncertainMeta.indeterminate) sawOpaqueTarget = true
+          }
+        }
         if (sawOpaqueTarget && !hasPipeOut) {
           cwdUncertain = true
         }
