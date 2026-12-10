@@ -15,7 +15,7 @@ All tokens and client secrets (`CONNECTOR_X_ACCESS_TOKEN`, `CONNECTOR_X_REFRESH_
 
 ## Why headless Grok CLI
 
-Direct X API v2 search tiers are costly for individual users, and direct xAI OAuth bearer requests against `api.x.ai/v1/responses` can silently degrade `x_search` into unsourced text without citations. Grok Build CLI (`grok -p`) executes xAI's backend `x_search` toolset (`x_keyword_search`, `x_semantic_search`, `x_user_search`, `x_thread_fetch`) through Grok Build's own proxy using the user's existing Grok CLI sign-in, with built-in OAuth refresh and `--output-format json` / `--json-schema` structured output.
+Direct X API v2 search tiers are costly for individual users, and direct xAI OAuth bearer requests against `api.x.ai/v1/responses` can silently degrade `x_search` into unsourced text without citations. Grok Build CLI (`grok -p`) executes xAI's backend `x_search` toolset (`x_keyword_search`, `x_semantic_search`, `x_user_search`, `x_thread_fetch`) through Grok Build's own proxy using the connector's own isolated device sign-in (never the user's personal CLI credentials), with built-in OAuth refresh and `--output-format json` / `--json-schema` structured output.
 
 ## Connector-owned Grok credential namespace
 

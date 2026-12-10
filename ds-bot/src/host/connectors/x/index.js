@@ -100,6 +100,14 @@ function callbackPage(title, message, ok = true) {
   return `<!doctype html><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:14px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;max-width:460px;margin:14vh auto;padding:0 24px;color:#141414}h1{font-size:18px;margin:0 0 8px}p{margin:0;color:#555}.ok{color:#0a7d44}.err{color:#c92a2a}</style><h1 class="${ok ? 'ok' : 'err'}">${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`
 }
 
+// Single wording for every socket-isolation failure, shared by connect(),
+// currentState(), the sign-in completion probes, and query execution, so the
+// Settings row and errors always name the same actionable update path.
+function socketIsolationErrorMessage(version) {
+  const found = typeof version === 'string' && version.trim() !== '' ? ` (found ${version.trim()})` : ''
+  return `The X connector needs Grok CLI ${MIN_GROK_SOCKET_VERSION} or newer${found} to keep its sign-in session isolated from the shared leader socket. Update or reinstall Grok CLI, then connect again.`
+}
+
 function timingSafeTextEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false
   const bufA = Buffer.from(a, 'utf8')
@@ -529,6 +537,16 @@ export function install(rt, host) {
         error: lastProbe.error || 'Grok CLI is not installed.',
       }
     }
+    // Fail closed on downgrade or connector-set pointing at an old/unknown
+    // binary: signing in through the shared leader socket would interleave
+    // connector and personal CLI sessions, so X stays in error with no tools
+    // mounted and no waiting requests settled, whatever auth.json holds.
+    if (lastProbe.socketIsolated === false) {
+      return {
+        state: 'error',
+        error: socketIsolationErrorMessage(lastProbe.version),
+      }
+    }
     if (!lastProbe.signedIn) {
       return {
         state: 'needs-sign-in',
@@ -746,7 +764,10 @@ export function install(rt, host) {
     }
 
     const currentCommand = commandOf()
-    const probe = (lastProbe?.installed && lastProbe?.signedIn && lastProbe.command === currentCommand)
+    // A cached probe with socketIsolated: false is never reused: an in-place
+    // CLI upgrade must be re-probed instead of staying stuck on the stale
+    // isolation failure, and a stale downgrade must never reach the runner.
+    const probe = (lastProbe?.installed && lastProbe?.signedIn && lastProbe.socketIsolated !== false && lastProbe.command === currentCommand)
       ? lastProbe
       : await refreshProbe({ force: true })
     if (disposed || combined.aborted) {
@@ -1657,11 +1678,15 @@ export function install(rt, host) {
       const fresh = applyRevokedAuthGuard(await track(probeFn({ command: nextCommand, grokHome, signal: combined })))
       if (disposed || combined.aborted || myLifecycle !== lifecycleEpoch || activeSetup?.id !== setupId) return
       activeSetup = null
-      if (fresh.installed && fresh.signedIn) {
+      if (fresh.installed && fresh.signedIn && fresh.socketIsolated !== false) {
         await finishConnected({ probe: fresh, settings, nextCommand, myLifecycle })
       } else {
         lastProbe = { ...fresh, command: nextCommand, checkedAt: Date.now() }
-        setupError = fresh.error || 'Grok CLI sign-in did not complete. Try again.'
+        // Fail closed on a downgraded or mis-pointed CLI even mid-sign-in:
+        // the credentials exist but the shared leader socket can never be used.
+        setupError = fresh.socketIsolated === false
+          ? socketIsolationErrorMessage(fresh.version)
+          : (fresh.error || 'Grok CLI sign-in did not complete. Try again.')
         syncTools()
         rt.notifyLive?.()
       }
@@ -1716,11 +1741,15 @@ export function install(rt, host) {
       }
       if (disposed || myLifecycle !== lifecycleEpoch || activeSetup?.id !== setupId) return
       activeSetup = null
-      if (postProbe.installed && postProbe.signedIn) {
+      if (postProbe.installed && postProbe.signedIn && postProbe.socketIsolated !== false) {
         await finishConnected({ probe: postProbe, settings, nextCommand, myLifecycle })
       } else {
         lastProbe = { ...postProbe, command: nextCommand, checkedAt: Date.now() }
-        setupError = postProbe.error || 'Grok CLI sign-in did not complete. Try again.'
+        // Fail closed on a downgraded or mis-pointed CLI even mid-sign-in:
+        // the credentials exist but the shared leader socket can never be used.
+        setupError = postProbe.socketIsolated === false
+          ? socketIsolationErrorMessage(postProbe.version)
+          : (postProbe.error || 'Grok CLI sign-in did not complete. Try again.')
         syncTools()
         rt.notifyLive?.()
       }
@@ -1841,8 +1870,7 @@ export function install(rt, host) {
         syncTools()
         rt.notifyLive?.()
       }
-      const found = typeof probe.version === 'string' && probe.version.trim() !== '' ? ` (found ${probe.version.trim()})` : ''
-      throw new Error(`The X connector needs Grok CLI ${MIN_GROK_SOCKET_VERSION} or newer${found} to keep its sign-in session isolated from the shared leader socket. Update or reinstall Grok CLI, then connect again.`)
+      throw new Error(socketIsolationErrorMessage(probe.version))
     }
 
     if (probe.installed && probe.signedIn) {
@@ -1933,6 +1961,16 @@ export function install(rt, host) {
         if (!postProbe.installed) {
           activeSetup = null
           setupError = postProbe.error || 'Grok CLI installed, but could not be verified.'
+          syncTools()
+          rt.notifyLive?.()
+          return
+        }
+        // Fail closed when the freshly installed or discovered CLI cannot
+        // isolate its leader socket: never connect through the shared leader,
+        // and never start a device sign-in the runner would reject anyway.
+        if (postProbe.socketIsolated === false) {
+          activeSetup = null
+          setupError = socketIsolationErrorMessage(postProbe.version ?? installed?.version)
           syncTools()
           rt.notifyLive?.()
           return

@@ -689,7 +689,11 @@ export function buildGrokArgs({ prompt, schema, model, leaderSocket, legacy = fa
 }
 
 const UNKNOWN_FLAG_RE = /unexpected argument|unrecognized option|unknown option|unknown flag/i
-const MODERN_FLAG_NAME_RE = /--(?:no-wait-for-background|json-schema|no-subagents|no-plan|no-auto-update|no-memory|permission-mode|deny|leader-socket)\b/i
+// `--leader-socket` stays out of the legacy-drop candidates on purpose: the
+// legacy retry still passes it, so a binary too old to parse the flag only
+// runs the same failing invocation twice. Such a binary cannot isolate the
+// connector session anyway and is rejected by the version gate instead.
+const MODERN_FLAG_NAME_RE = /--(?:no-wait-for-background|json-schema|no-subagents|no-plan|no-auto-update|no-memory|permission-mode|deny)\b/i
 
 function isUnknownFlagFailure(result) {
   const text = String(result?.stderr ?? '').trim() || String(result?.stdout ?? '').trim()

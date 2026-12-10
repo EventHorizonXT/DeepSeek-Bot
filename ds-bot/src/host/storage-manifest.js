@@ -682,8 +682,14 @@ export const STORAGE_MANIFEST = Object.freeze([
     rebuildable: false,
     hideFromBots: true,
     moveWithData: true,
+    // Generic name anchored against the bot home (like credentials under DSH
+    // home): inline-interpreter and run_code dynamic path construction must
+    // combine HOME/DS_BOT_HOME with the bot-home relative segments before the
+    // guard fires, so workspace <project>/connectors directories stay open.
+    privacyClass: 'home-generic',
     privacyTier: 'host',
     privacyShared: true,
+    bareKnownHostDir: true,
   }),
   entry({
     name: 'btw',
@@ -1008,9 +1014,13 @@ export function derivePrivacyLists() {
       .filter(item => item.scope === 'dsh-home' && item.kind === 'dir' && item.privacyTier === 'host')
       .map(item => item.name),
   )
+  // Unlike files-only hostProtectedBotHomeFiles, the bare-name fallback in
+  // run_code covers host-owned directories too (mirroring dsh-home's
+  // credentials dir): a bare "connectors" mention with cwd inside the bot
+  // home targets the credential store just as much as bare "secrets.json".
   const hostRunCodeHomeFileNames = uniqueFrozen(
     STORAGE_MANIFEST
-      .filter(item => item.scope === 'bot-home' && item.kind === 'file' && item.privacyTier === 'host' && item.excludeRunCodeBareName !== true)
+      .filter(item => item.scope === 'bot-home' && item.privacyTier === 'host' && item.excludeRunCodeBareName !== true)
       .map(item => item.name),
   )
   const hostRunCodeDshFileNames = uniqueFrozen(

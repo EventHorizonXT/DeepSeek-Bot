@@ -1628,3 +1628,223 @@ test('X OAuth shared token refresh is bound to the connector lifecycle, not the 
   assert.equal(typeof first === 'object' && first.abortedError !== undefined, true, 'first caller aborts independently')
   assert.equal(refreshCalls, 1, 'exactly one refresh ran for both callers')
 })
+
+test('X connector state machine fails closed on socketIsolated:false — currentState, downgrade via connector-set, and no request settlement', async (t) => {
+  let probeState = { installed: true, executable: '/usr/local/bin/grok', version: '1.0.106', signedIn: true, socketIsolated: true }
+  const deliveries = []
+  const { ctx, home, rt } = setup({ probe: async () => probeState })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const origDeliver = rt.deliver
+  rt.deliver = async (msg) => { deliveries.push(msg); return origDeliver?.(msg) }
+  const toolOf = name => rt.teamTools.find(d => d.name === name)
+
+  // 1. Connect ready with an isolated modern CLI.
+  const connected = await call(ctx, 'connector-connect', { id: 'x' })
+  assert.equal(connected.ok, true)
+  assert.equal(connected.value.connectors.find(c => c.id === 'x').state, 'ready')
+  assert.ok(toolOf('x_search_posts') && toolOf('x_get_user') && toolOf('x_get_thread'), 'all 3 tools mounted while isolated')
+
+  // 2. The CLI is downgraded in place below 1.0.97 and connector-set re-probes:
+  //    state must flip to error, tools must unmount, and no request may settle.
+  rt.chatOwners.set('m1', 'm1')
+  await toolOf('request_connector').execute({ id: 'x', purpose: 'Watch for downgrade' }, { agent: { id: 'm1' }, callId: 'c-downgrade' })
+  const settledBefore = deliveries.filter(d => /x_search_posts/.test(d.text)).length
+  probeState = { installed: true, executable: '/usr/local/bin/grok', version: '1.0.96', signedIn: true, socketIsolated: false }
+  const setRes = await call(ctx, 'connector-set', { id: 'x', command: '/usr/local/bin/grok' })
+  assert.equal(setRes.ok, true)
+  const row = setRes.value.connectors.find(c => c.id === 'x')
+  assert.equal(row.state, 'error', 'downgraded CLI must fail closed instead of reporting ready')
+  assert.match(row.error ?? '', /1\.0\.97 or newer/)
+  assert.equal(row.tools, 0, 'no tools may be mounted on a non-isolated CLI')
+  assert.equal(toolOf('x_search_posts'), undefined, 'x_search_posts unmounted')
+  assert.equal(toolOf('x_get_user'), undefined, 'x_get_user unmounted')
+  assert.equal(toolOf('x_get_thread'), undefined, 'x_get_thread unmounted')
+  assert.equal(deliveries.filter(d => /x_search_posts/.test(d.text)).length, settledBefore, 'request_connector must never settle on a non-isolated CLI')
+
+  // 3. retry() and sync() re-probe and stay fail-closed.
+  await call(ctx, 'connector-retry', { id: 'x' }).catch(() => {})
+  const afterRetry = await call(ctx, 'state')
+  assert.equal(afterRetry.value.connectors.connectors.find(c => c.id === 'x').state, 'error')
+  assert.equal(toolOf('x_search_posts'), undefined)
+
+  // 4. Even when the probe claims signedIn with credentials on disk, the state
+  //    machine never reports ready for socketIsolated:false.
+  probeState = { installed: true, executable: '/usr/local/bin/grok', version: null, signedIn: true, socketIsolated: false, authMtimeMs: 42 }
+  await call(ctx, 'connector-retry', { id: 'x' }).catch(() => {})
+  const unknownRow = (await call(ctx, 'state')).value.connectors.connectors.find(c => c.id === 'x')
+  assert.equal(unknownRow.state, 'error', 'unknown-version CLI with valid auth.json must still fail closed')
+  assert.match(unknownRow.error ?? '', /1\.0\.97 or newer/)
+
+  // 5. Upgrading back in place recovers through the same probe paths.
+  probeState = { installed: true, executable: '/usr/local/bin/grok', version: '1.0.106', signedIn: true, socketIsolated: true }
+  await call(ctx, 'connector-retry', { id: 'x' }).catch(() => {})
+  const recovered = (await call(ctx, 'state')).value.connectors.connectors.find(c => c.id === 'x')
+  assert.equal(recovered.state, 'ready')
+  assert.ok(toolOf('x_search_posts'))
+})
+
+test('X connector executeQuery re-probes a cached socketIsolated:false failure instead of staying stuck after an in-place upgrade', async (t) => {
+  let probeCalls = 0
+  let probeState = { installed: true, executable: '/usr/local/bin/grok', version: '1.0.106', signedIn: true, socketIsolated: true }
+  let ranQuery = false
+  const { ctx, home, rt } = setup({
+    probe: async () => { probeCalls += 1; return probeState },
+    run: async () => {
+      ranQuery = true
+      return { data: { summary: 'Post-upgrade result', posts: [], citations: [] }, text: '', citations: [], structured: true }
+    },
+  })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+
+  await call(ctx, 'connector-connect', { id: 'x' })
+  const tool = rt.teamTools.find(d => d.name === 'x_search_posts')
+  const first = await tool.execute({ query: 'first' }, { agent: { id: 'm1' } })
+  assert.match(first, /Post-upgrade result/)
+  const probesAfterFirst = probeCalls
+
+  // A stale cached probe with socketIsolated:false must never be reused: even
+  // though installed+signedIn+command all match, the query re-probes and picks
+  // up the in-place upgrade instead of reporting the stale isolation failure.
+  probeState = { installed: true, executable: '/usr/local/bin/grok', version: '1.0.96', signedIn: true, socketIsolated: false }
+  await call(ctx, 'connector-retry', { id: 'x' }).catch(() => {})
+  ranQuery = false
+  const downgraded = await tool.execute({ query: 'downgraded' }, { agent: { id: 'm1' } })
+  assert.match(downgraded, /1\.0\.97 or newer/)
+  assert.equal(ranQuery, false, 'the runner never executes through a non-isolated CLI')
+
+  probeState = { installed: true, executable: '/usr/local/bin/grok', version: '1.0.106', signedIn: true, socketIsolated: true }
+  const upgraded = await tool.execute({ query: 'upgraded' }, { agent: { id: 'm1' } })
+  assert.match(upgraded, /Post-upgrade result/, 'in-place upgrade is picked up by re-probing instead of reusing the stale isolated:false cache')
+  assert.equal(ranQuery, true)
+  assert.ok(probeCalls > probesAfterFirst, 'queries re-probe instead of reusing stale cached probes')
+})
+
+test('X connector auto-install and device sign-in completion fail closed when the post-install probe reports socketIsolated:false', async (t) => {
+  // 1. Auto-install path: the freshly installed CLI probes signed-in but cannot
+  //    isolate its socket — connect must never finish and never mount tools.
+  let installed = false
+  let loginStarted = false
+  const { ctx, home, rt } = setup({
+    probe: async () => (installed
+      ? { installed: true, executable: '/opt/mock/.grok/bin/grok', version: '1.0.96', signedIn: true, socketIsolated: false }
+      : { installed: false, executable: null, version: null, signedIn: false, error: 'Grok CLI (grok) was not found on PATH.' }),
+    install: async () => {
+      installed = true
+      return { executable: '/opt/mock/.grok/bin/grok', version: '1.0.96' }
+    },
+    login: async () => { loginStarted = true; throw new Error('device login must never start for a non-isolated CLI') },
+  })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+
+  rt.chatOwners.set('m1', 'm1')
+  await rt.teamTools.find(d => d.name === 'request_connector').execute({ id: 'x', purpose: 'Auto-install watch' }, { agent: { id: 'm1' }, callId: 'c-autoiso' })
+  const started = await call(ctx, 'connector-connect', { id: 'x' })
+  assert.equal(started.ok, true, 'connect itself starts the install flow')
+  const deadline = Date.now() + 2000
+  let row
+  while (Date.now() < deadline) {
+    row = (await call(ctx, 'state')).value.connectors.connectors.find(c => c.id === 'x')
+    if (row.state !== 'connecting') break
+    await new Promise(r => setTimeout(r, 15))
+  }
+  assert.equal(row.state, 'error', 'auto-install fails closed instead of connecting through the shared leader')
+  assert.match(row.error ?? '', /1\.0\.97 or newer/)
+  assert.equal(row.tools, 0)
+  assert.equal(rt.teamTools.find(d => d.name === 'x_search_posts'), undefined, 'no X tools mounted')
+  assert.equal(loginStarted, false, 'device sign-in never starts on a non-isolated CLI')
+
+  // 2. Device sign-in completion path: sign-in itself succeeded, but the
+  //    verification probe reports socketIsolated:false — fail closed instead
+  //    of finishConnected.
+  let probeCount = 0
+  let resolveLoginDone
+  const { ctx: loginCtx, home: loginHome, rt: loginRt } = setup({
+    probe: async () => {
+      probeCount += 1
+      return probeCount === 1
+        ? { installed: true, executable: '/usr/local/bin/grok', version: '1.0.106', signedIn: false, socketIsolated: true }
+        : { installed: true, executable: '/usr/local/bin/grok', version: '1.0.96', signedIn: true, socketIsolated: false }
+    },
+    login: async () => ({
+      verificationUri: 'https://accounts.x.ai/oauth2/device',
+      verificationUriComplete: 'https://accounts.x.ai/oauth2/device?user_code=ISO1-LATE',
+      userCode: 'ISO1-LATE',
+      cancel: () => { resolveLoginDone?.({ ok: false, canceled: true, code: null, stderr: '' }) },
+      done: new Promise((resolve) => { resolveLoginDone = resolve }),
+    }),
+  })
+  t.after(async () => { await loginCtx.dispose(); rmSync(loginHome, { recursive: true, force: true, maxRetries: 5 }) })
+
+  const pending = await call(loginCtx, 'connector-connect', { id: 'x' })
+  assert.equal(pending.ok, true)
+  assert.equal(pending.value.connectors.find(c => c.id === 'x').pending?.kind, 'device', 'device sign-in starts on the initially isolated CLI')
+
+  resolveLoginDone({ ok: true, canceled: false, code: 0, stderr: '' })
+  const loginDeadline = Date.now() + 2000
+  let loginRow
+  while (Date.now() < loginDeadline) {
+    loginRow = (await call(loginCtx, 'state')).value.connectors.connectors.find(c => c.id === 'x')
+    if (loginRow.state !== 'connecting') break
+    await new Promise(r => setTimeout(r, 15))
+  }
+  assert.equal(loginRow.state, 'error', 'sign-in completion fails closed when the verification probe reports socketIsolated:false')
+  assert.match(loginRow.error ?? '', /1\.0\.97 or newer/)
+  assert.equal(loginRow.tools, 0)
+  assert.equal(loginRt.teamTools.find(d => d.name === 'x_search_posts'), undefined, 'no X tools mounted after failed isolation verification')
+
+  // 3. alreadySignedIn short-circuit: the initial probe passes isolation, but
+  //    the fresh probe after login reports socketIsolated:false (downgraded
+  //    between probe and sign-in) — finishConnected must never run.
+  let alreadyProbes = 0
+  const { ctx: alreadyCtx, home: alreadyHome, rt: alreadyRt } = setup({
+    probe: async () => {
+      alreadyProbes += 1
+      return alreadyProbes === 1
+        ? { installed: true, executable: '/usr/local/bin/grok', version: '1.0.106', signedIn: false, socketIsolated: true }
+        : { installed: true, executable: '/usr/local/bin/grok', version: '1.0.96', signedIn: true, socketIsolated: false }
+    },
+    login: async () => ({
+      alreadySignedIn: true,
+      verificationUri: 'https://accounts.x.ai/oauth2/device',
+      verificationUriComplete: 'https://accounts.x.ai/oauth2/device?user_code=ISO2-ALRD',
+      userCode: 'ISO2-ALRD',
+      cancel: () => {},
+      done: Promise.resolve({ ok: true, canceled: false, code: 0, stderr: '' }),
+    }),
+  })
+  t.after(async () => { await alreadyCtx.dispose(); rmSync(alreadyHome, { recursive: true, force: true, maxRetries: 5 }) })
+  const alreadyConnect = await call(alreadyCtx, 'connector-connect', { id: 'x' })
+  assert.equal(alreadyConnect.ok, true, 'connect starts sign-in on the initially isolated CLI')
+  const alreadyDeadline = Date.now() + 2000
+  let alreadyRow
+  while (Date.now() < alreadyDeadline) {
+    alreadyRow = (await call(alreadyCtx, 'state')).value.connectors.connectors.find(c => c.id === 'x')
+    if (alreadyRow.state !== 'connecting') break
+    await new Promise(r => setTimeout(r, 15))
+  }
+  assert.equal(alreadyRow.state, 'error', 'alreadySignedIn verification fails closed on socketIsolated:false')
+  assert.match(alreadyRow.error ?? '', /1\.0\.97 or newer/)
+  assert.equal(alreadyRow.tools, 0)
+  assert.equal(alreadyRt.teamTools.find(d => d.name === 'x_search_posts'), undefined)
+})
+
+test('runGrokHeadless does not double-execute the legacy retry when a binary rejects --leader-socket', async () => {
+  const connectorGrokHome = mkdtempSync(join(tmpdir(), 'dsb-x-connector-home-'))
+  let spawns = 0
+  await assert.rejects(
+    () => runGrokHeadless({
+      executable: '/usr/local/bin/grok',
+      version: '1.0.106',
+      prompt: 'search x',
+      grokHome: connectorGrokHome,
+      launch: (file, args) => ({ file, args }),
+      runCommand: async () => {
+        spawns += 1
+        return { ok: false, aborted: false, timedOut: false, stdout: '', stderr: "error: unexpected argument '--leader-socket'", code: 2 }
+      },
+    }),
+    /leader-socket/,
+  )
+  assert.equal(spawns, 1, 'a --leader-socket rejection fails once instead of pointlessly re-running the same flags')
+  rmSync(connectorGrokHome, { recursive: true, force: true, maxRetries: 5 })
+})

@@ -194,12 +194,18 @@ test('privacy.js derives host protection lists from storage-manifest.js and prot
     assert.ok(lists.hostProtectedBotHomeFiles.includes(file), `hostProtectedBotHomeFiles missing ${file}`)
   }
   assert.equal(manifestEntry('connectors')?.privacyTier, 'host', 'connector credential stores are host-owned in every team')
+  assert.equal(manifestEntry('connectors')?.privacyClass, 'home-generic', 'connectors must be a home-generic name so inline-interpreter dynamic paths are anchored')
+  assert.equal(manifestEntry('connectors')?.bareKnownHostDir, true, 'connectors must be a bare-known host dir like credentials')
   assert.ok(lists.hostProtectedBotHomeDirs.includes('connectors'), 'hostProtectedBotHomeDirs missing connectors')
   assert.ok(lists.sharedBotHomeDirs.includes('connectors'), 'sharedBotHomeDirs keeps connectors fenced in private teams')
+  assert.ok(lists.homeGenericFiles.includes('connectors'), 'homeGenericFiles missing connectors')
+  assert.ok(lists.hostGenericFiles.includes('connectors'), 'hostGenericFiles missing connectors')
   assert.equal(lists.hostRunCodeHomeFileNames.includes('.env'), false, '.env stays excluded from bare run_code fallback')
   assert.ok(lists.hostRunCodeHomeFileNames.includes('phone.json'))
   assert.ok(lists.hostRunCodeHomeFileNames.includes('plugin-kill-list.json'))
-  for (const dir of ['credentials', 'secret-refs', 'secret-files', 'api-uploads']) {
+  assert.ok(lists.hostRunCodeHomeFileNames.includes('connectors'), 'hostRunCodeHomeFileNames covers host-owned dirs, mirroring hostRunCodeDshFileNames')
+  assert.ok(lists.hostRunCodeDshFileNames.includes('credentials'), 'hostRunCodeDshFileNames covers the credentials dir')
+  for (const dir of ['credentials', 'secret-refs', 'secret-files', 'api-uploads', 'connectors']) {
     assert.ok(lists.bareKnownHostDirs.includes(dir), `bareKnownHostDirs missing ${dir}`)
   }
   for (const dir of ['api-uploads', 'task-reports', 'reports', 'transfer-wal', 'im', 'group-lines', 'group-logs', 'handoff-results', 'segment-notes', 'ledger', 'logs']) {
