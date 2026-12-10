@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { createServer } from 'node:http'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { gzipSync } from 'node:zlib'
 import { createRuntime } from '../index.js'
-import { checkProbeUrlSyntax, fetchSafeProbe, isPrivateIp } from '../src/host/events/ssrf.js'
+import { checkProbeUrlSyntax, fetchSafeProbe, isPrivateIp, readBoundedText } from '../src/host/events/ssrf.js'
 import { isQuietNow } from '../src/host/events/router.js'
 import { fakeAttachments, fakeContext } from './fake-ctx.js'
 
@@ -439,14 +442,101 @@ test('HTTP pull probe supports 304 zero-wake, SHA-256 unchanged suppression, hea
   assert.ok(hits >= 7)
 })
 
-test('HTTP probe SSRF guard blocks private/loopback/metadata/NAT64 IPs, DNS rebinding, redirects, and strips cross-origin Authorization', async (t) => {
+// Simulates Node's http.request / https.request socket lifecycle, invoking `opts.lookup`
+// directly just as `net.Socket.connect` does, and recording the exact dialed IP, Host,
+// TLS servername, and headers for offline HTTPS SSRF & DNS-rebinding verification.
+function makePinnedRequestSpy(handler, { repeatLookup = 1, bypassLookup = false, overrideRemoteAddress } = {}) {
+  const dialed = []
+  const requestImpl = (opts) => {
+    const req = new EventEmitter()
+    req.destroyed = false
+    req.destroy = (err) => {
+      if (req.destroyed) return req
+      req.destroyed = true
+      if (err) process.nextTick(() => req.emit('error', err))
+      return req
+    }
+    req.end = () => {
+      const proceed = (resolvedList) => {
+        if (req.destroyed) return
+        const remoteAddress = overrideRemoteAddress ?? resolvedList?.[0]?.address ?? ''
+        const socket = Object.assign(new EventEmitter(), { remoteAddress })
+        req.socket = socket
+        req.emit('socket', socket)
+        if (req.destroyed) return
+        socket.emit('connect')
+        if (req.destroyed) return
+        if (opts.protocol === 'https:') socket.emit('secureConnect')
+        if (req.destroyed) return
+
+        const entry = {
+          protocol: opts.protocol,
+          hostname: opts.hostname,
+          port: opts.port,
+          path: opts.path,
+          method: opts.method,
+          servername: opts.servername,
+          agent: opts.agent,
+          headers: opts.headers,
+          dialedIps: (resolvedList ?? []).map(r => r.address),
+          remoteAddress,
+        }
+        dialed.push(entry)
+        Promise.resolve(handler(entry)).then((reply) => {
+          if (req.destroyed) return
+          const bodyBuf = Buffer.from(reply.body ?? '')
+          const incoming = Readable.from(bodyBuf.length > 0 ? [bodyBuf] : [])
+          incoming.statusCode = reply.status ?? 200
+          incoming.statusMessage = reply.statusText ?? 'OK'
+          incoming.headers = {}
+          for (const [k, v] of Object.entries(reply.headers ?? {})) {
+            incoming.headers[k.toLowerCase()] = v
+          }
+          incoming.socket = socket
+          req.emit('response', incoming)
+        }).catch(err => req.destroy(err))
+      }
+
+      if (bypassLookup || typeof opts.lookup !== 'function') {
+        process.nextTick(() => proceed([]))
+        return
+      }
+
+      const invokeOnce = () => new Promise((resolve, reject) => {
+        opts.lookup(opts.hostname, { all: true }, (err, list) => {
+          if (err) reject(err)
+          else resolve(Array.isArray(list) ? list : [{ address: list }])
+        })
+      })
+
+      ;(async () => {
+        const collected = []
+        for (let i = 0; i < repeatLookup; i += 1) {
+          const list = await invokeOnce()
+          collected.push(...list)
+        }
+        proceed(collected)
+      })().catch(err => req.destroy(err))
+    }
+    return req
+  }
+  return { requestImpl, dialed }
+}
+
+test('HTTP probe SSRF guard blocks private/loopback/metadata/NAT64 IPs, redirects, and strips cross-origin credentials', async (t) => {
   assert.equal(isPrivateIp('127.0.0.1'), true)
   assert.equal(isPrivateIp('169.254.169.254'), true)
   assert.equal(isPrivateIp('10.1.2.3'), true)
   assert.equal(isPrivateIp('100.64.0.1'), true)
+  assert.equal(isPrivateIp('192.0.2.1'), true)
+  assert.equal(isPrivateIp('203.0.113.10'), true)
   assert.equal(isPrivateIp('::1'), true)
   assert.equal(isPrivateIp('::ffff:127.0.0.1'), true)
+  assert.equal(isPrivateIp('::ffff:0:127.0.0.1'), true)
   assert.equal(isPrivateIp('64:ff9b::10.0.0.1'), true)
+  assert.equal(isPrivateIp('2002:7f00:0001::1'), true)
+  assert.equal(isPrivateIp('fe80::1%en0'), true)
+  assert.equal(isPrivateIp('93.184.216.34'), false)
   assert.equal(isPrivateIp('8.8.8.8'), false)
 
   for (const bad of [
@@ -471,31 +561,271 @@ test('HTTP probe SSRF guard blocks private/loopback/metadata/NAT64 IPs, DNS rebi
   assert.equal(badSave.ok, false)
   assert.equal(badSave.error.code, 'bot/invalid')
 
-  // Redirect to loopback must be blocked, and cross-origin redirect must strip Authorization
-  const seenHeaders = []
+  // Redirect to literal loopback and HTTP scheme downgrade must be blocked pre-connect
+  const blockedSpy = makePinnedRequestSpy(() => ({
+    status: 302,
+    headers: { Location: 'https://127.0.0.1/admin' },
+  }))
   await assert.rejects(
     () => fetchSafeProbe('https://public.example/start', {
-      lookup: async () => [{ address: '203.0.113.10' }],
-      fetchImpl: async () => new Response('', { status: 302, headers: { Location: 'https://127.0.0.1/admin' } }),
+      lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      requestImpl: blockedSpy.requestImpl,
     }),
     /cannot target loopback or private network addresses/,
   )
+  assert.equal(blockedSpy.dialed.length, 1)
 
+  const downgradeSpy = makePinnedRequestSpy(() => ({
+    status: 302,
+    headers: { Location: 'http://public.example/downgrade' },
+  }))
+  await assert.rejects(
+    () => fetchSafeProbe('https://public.example/start', {
+      lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      requestImpl: downgradeSpy.requestImpl,
+    }),
+    /only allow https:\/\//,
+  )
+  assert.equal(downgradeSpy.dialed.length, 1)
+
+  // Cross-origin redirect must strip Authorization, Cookie, Proxy-Authorization, and caller Host
+  const redirectSpy = makePinnedRequestSpy((entry) => {
+    if (entry.hostname === 'origin-a.example') {
+      return { status: 302, headers: { Location: 'https://origin-b.example/final' } }
+    }
+    return { status: 200, body: 'ok' }
+  })
   const okRedirect = await fetchSafeProbe('https://origin-a.example/start', {
-    headers: { Authorization: 'Bearer fake-test-token-value', 'X-Custom': 'keep' },
-    lookup: async () => [{ address: '203.0.113.10' }],
-    fetchImpl: async (url, opts) => {
-      seenHeaders.push({ url, headers: opts.headers })
-      if (url === 'https://origin-a.example/start') {
-        return new Response('', { status: 302, headers: { Location: 'https://origin-b.example/final' } })
-      }
-      return new Response('ok', { status: 200 })
+    headers: {
+      Host: 'spoofed.example',
+      Authorization: 'Bearer fake-test-token-value',
+      Cookie: 'sid=abc',
+      'Proxy-Authorization': 'Basic ZmFrZQ==',
+      'X-Custom': 'keep',
     },
+    lookup: async host => [{ address: host === 'origin-a.example' ? '93.184.216.34' : '93.184.216.35', family: 4 }],
+    requestImpl: redirectSpy.requestImpl,
   })
   assert.equal(okRedirect.finalUrl, 'https://origin-b.example/final')
-  assert.equal(seenHeaders[0].headers.Authorization, 'Bearer fake-test-token-value')
-  assert.equal(seenHeaders[1].headers.Authorization, undefined)
-  assert.equal(seenHeaders[1].headers['X-Custom'], 'keep')
+  assert.equal(await readBoundedText(okRedirect.response), 'ok')
+  assert.equal(redirectSpy.dialed[0].headers.Host, undefined)
+  assert.equal(redirectSpy.dialed[0].headers.Authorization, 'Bearer fake-test-token-value')
+  assert.equal(redirectSpy.dialed[0].servername, 'origin-a.example')
+  assert.deepEqual(redirectSpy.dialed[0].dialedIps, ['93.184.216.34'])
+  assert.equal(redirectSpy.dialed[1].headers.Authorization, undefined)
+  assert.equal(redirectSpy.dialed[1].headers.Cookie, undefined)
+  assert.equal(redirectSpy.dialed[1].headers['Proxy-Authorization'], undefined)
+  assert.equal(redirectSpy.dialed[1].headers['X-Custom'], 'keep')
+  assert.equal(redirectSpy.dialed[1].servername, 'origin-b.example')
+  assert.deepEqual(redirectSpy.dialed[1].dialedIps, ['93.184.216.35'])
+})
+
+test('SSRF TOCTOU DNS rebinding guard pins connection-level IP across initial request and redirects and fails closed when unpinned', async (t) => {
+  // 1. Same hostname returns public IP on 1st lookup, then flips to 127.0.0.1 on 2nd lookup:
+  //    connection lookup MUST stay pinned to the 1st validated public IP and preserve Host + TLS SNI.
+  let rebindLookupCalls = 0
+  const rebindingLookup = async () => {
+    rebindLookupCalls += 1
+    return rebindLookupCalls === 1
+      ? [{ address: '93.184.216.34', family: 4 }]
+      : [{ address: '127.0.0.1', family: 4 }]
+  }
+  const pinnedSpy = makePinnedRequestSpy(
+    () => ({ status: 200, body: 'pinned-public-ok' }),
+    { repeatLookup: 2 },
+  )
+  const pinnedRes = await fetchSafeProbe('https://rebind.example/data', {
+    lookup: rebindingLookup,
+    requestImpl: pinnedSpy.requestImpl,
+  })
+  assert.equal(rebindLookupCalls, 1, 'DNS must be resolved once per hop and pinned into socket lookup')
+  assert.equal(await readBoundedText(pinnedRes.response), 'pinned-public-ok')
+  assert.equal(pinnedSpy.dialed.length, 1)
+  assert.equal(pinnedSpy.dialed[0].hostname, 'rebind.example')
+  assert.equal(pinnedSpy.dialed[0].servername, 'rebind.example')
+  assert.equal(pinnedSpy.dialed[0].agent, false)
+  assert.deepEqual(pinnedSpy.dialed[0].dialedIps, ['93.184.216.34', '93.184.216.34'])
+
+  // 2. Redirect hop TOCTOU: hop 1 gets public IP, redirects to same host whose 2nd lookup
+  //    now rebinds to 127.0.0.1 -> hop 2 MUST be blocked before connect.
+  let hopRebindCalls = 0
+  const hopRebindLookup = async () => {
+    hopRebindCalls += 1
+    return hopRebindCalls === 1
+      ? [{ address: '93.184.216.34', family: 4 }]
+      : [{ address: '127.0.0.1', family: 4 }]
+  }
+  const hopRebindSpy = makePinnedRequestSpy((entry) => {
+    if (entry.path === '/start') {
+      return { status: 302, headers: { Location: 'https://rebind-hop.example/internal' } }
+    }
+    return { status: 200, body: 'MUST_NEVER_BE_REACHED' }
+  })
+  await assert.rejects(
+    () => fetchSafeProbe('https://rebind-hop.example/start', {
+      lookup: hopRebindLookup,
+      requestImpl: hopRebindSpy.requestImpl,
+    }),
+    err => err?.code === 'bot/invalid' && /cannot target loopback or private network addresses/.test(err.message),
+  )
+  assert.equal(hopRebindCalls, 2)
+  assert.equal(hopRebindSpy.dialed.length, 1, 'rebound redirect hop must never connect')
+
+  // 3. Cross-origin redirect hop 2 pins its own validated public IP and rejects mixed public+private DNS.
+  let crossHopCalls = 0
+  const crossHopLookup = async (host) => {
+    crossHopCalls += 1
+    if (host === 'hop-a.example') return [{ address: '93.184.216.34', family: 4 }]
+    if (host === 'hop-b.example') {
+      return crossHopCalls === 2
+        ? [{ address: '93.184.216.35', family: 4 }]
+        : [{ address: '169.254.169.254', family: 4 }]
+    }
+    return [{ address: '93.184.216.36', family: 4 }, { address: '10.0.0.5', family: 4 }]
+  }
+  const crossHopSpy = makePinnedRequestSpy((entry) => {
+    if (entry.hostname === 'hop-a.example') {
+      return { status: 302, headers: { Location: 'https://hop-b.example/next' } }
+    }
+    return { status: 200, body: 'hop-b-pinned' }
+  }, { repeatLookup: 2 })
+  const crossRes = await fetchSafeProbe('https://hop-a.example/start', {
+    lookup: crossHopLookup,
+    requestImpl: crossHopSpy.requestImpl,
+  })
+  assert.equal(await readBoundedText(crossRes.response), 'hop-b-pinned')
+  assert.equal(crossHopCalls, 2)
+  assert.deepEqual(crossHopSpy.dialed[0].dialedIps, ['93.184.216.34', '93.184.216.34'])
+  assert.deepEqual(crossHopSpy.dialed[1].dialedIps, ['93.184.216.35', '93.184.216.35'])
+
+  const mixedHopSpy = makePinnedRequestSpy(() => ({
+    status: 302,
+    headers: { Location: 'https://mixed.example/secret' },
+  }))
+  await assert.rejects(
+    () => fetchSafeProbe('https://hop-a.example/start', {
+      lookup: crossHopLookup,
+      requestImpl: mixedHopSpy.requestImpl,
+    }),
+    err => err?.code === 'bot/invalid',
+  )
+  assert.equal(mixedHopSpy.dialed.length, 1, 'mixed public+private DNS redirect hop must never connect')
+
+  // 4. Real local TCP server (zero mocked transport):
+  //    a) `localhost` resolves once to 127.0.0.1 and pins TCP socket even if 2nd lookup flips to 169.254.169.254;
+  //       gzip response decoding also works over pinned node:http transport.
+  //    b) Redirect to `localhost` when 2nd lookup flips to 169.254.169.254 is blocked before connect.
+  //    c) Passing an unpinned custom `fetchImpl` that would re-resolve to the real trap server fails closed.
+  let seenHostHeader = ''
+  let secretHits = 0
+  let trapHits = 0
+  const localSrv = await startHttpServer(t, (req, res) => {
+    seenHostHeader = req.headers.host ?? ''
+    if (req.url === '/pinned-gzip') {
+      const gz = gzipSync(Buffer.from('real-tcp-pinned-ok', 'utf8'))
+      res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Encoding': 'gzip' })
+      res.end(gz)
+      return
+    }
+    if (req.url === '/redir-rebind') {
+      res.writeHead(302, { Location: `http://localhost:${localSrv.port}/secret` })
+      res.end()
+      return
+    }
+    if (req.url === '/secret') {
+      secretHits += 1
+      res.writeHead(200)
+      res.end('INTERNAL_SECRET')
+      return
+    }
+    trapHits += 1
+    res.writeHead(200)
+    res.end('TRAP_REACHED')
+  })
+
+  let realTcpLookupCalls = 0
+  const realTcpLookup = async () => {
+    realTcpLookupCalls += 1
+    return realTcpLookupCalls === 1
+      ? [{ address: '127.0.0.1', family: 4 }]
+      : [{ address: '169.254.169.254', family: 4 }]
+  }
+  const realTcpRes = await fetchSafeProbe(`http://localhost:${localSrv.port}/pinned-gzip`, {
+    allowLoopbackHttp: true,
+    lookup: realTcpLookup,
+  })
+  assert.equal(realTcpLookupCalls, 1)
+  assert.equal(seenHostHeader, `localhost:${localSrv.port}`)
+  assert.equal(await readBoundedText(realTcpRes.response), 'real-tcp-pinned-ok')
+
+  let realRedirLookupCalls = 0
+  const realRedirLookup = async () => {
+    realRedirLookupCalls += 1
+    return realRedirLookupCalls === 1
+      ? [{ address: '127.0.0.1', family: 4 }]
+      : [{ address: '169.254.169.254', family: 4 }]
+  }
+  await assert.rejects(
+    () => fetchSafeProbe(`http://localhost:${localSrv.port}/redir-rebind`, {
+      allowLoopbackHttp: true,
+      lookup: realRedirLookup,
+    }),
+    err => err?.code === 'bot/invalid' && /cannot target loopback or private network addresses/.test(err.message),
+  )
+  assert.equal(secretHits, 0, 'rebound redirect must never hit local TCP endpoint')
+
+  // Unpinned custom fetchImpl MUST fail closed before invoking the function (zero trap hits)
+  let unpinnedLookupCalls = 0
+  await assert.rejects(
+    () => fetchSafeProbe('https://rebind.example/trap', {
+      lookup: async () => {
+        unpinnedLookupCalls += 1
+        return unpinnedLookupCalls === 1
+          ? [{ address: '93.184.216.34', family: 4 }]
+          : [{ address: '127.0.0.1', family: 4 }]
+      },
+      fetchImpl: async () => {
+        // Simulates an unpinned HTTP client re-resolving DNS to 127.0.0.1 and hitting internal trap
+        return await globalThis.fetch(`http://127.0.0.1:${localSrv.port}/trap`)
+      },
+    }),
+    err => err?.code === 'bot/invalid' && /DNS IP pinning/.test(err.message),
+  )
+  assert.equal(trapHits, 0, 'fail-closed guard must reject unpinned fetchImpl before any connection')
+
+  // 5. Fail-closed defense-in-depth when transport ignores custom lookup or connects to a non-pinned private IP
+  const ignoredLookupSpy = makePinnedRequestSpy(
+    () => ({ status: 200, body: 'should-not-pass' }),
+    { bypassLookup: true, overrideRemoteAddress: '93.184.216.34' },
+  )
+  await assert.rejects(
+    () => fetchSafeProbe('https://rebind.example/data', {
+      lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      requestImpl: ignoredLookupSpy.requestImpl,
+    }),
+    err => err?.code === 'bot/invalid' && /DNS IP pinning was not enforced/.test(err.message),
+  )
+
+  const mismatchedRemoteSpy = makePinnedRequestSpy(
+    () => ({ status: 200, body: 'should-not-pass' }),
+    { overrideRemoteAddress: '127.0.0.1' },
+  )
+  await assert.rejects(
+    () => fetchSafeProbe('https://rebind.example/data', {
+      lookup: async () => [{ address: '93.184.216.34', family: 4 }],
+      requestImpl: mismatchedRemoteSpy.requestImpl,
+    }),
+    err => err?.code === 'bot/invalid' && /cannot target loopback or private network addresses/.test(err.message),
+  )
+
+  // Even when allowLoopbackHttp=true (test mode), a non-loopback hostname resolving to 127.0.0.1 is rejected.
+  await assert.rejects(
+    () => fetchSafeProbe('https://evil-non-loopback.example/admin', {
+      allowLoopbackHttp: true,
+      lookup: async () => [{ address: '127.0.0.1', family: 4 }],
+    }),
+    err => err?.code === 'bot/invalid' && /cannot target loopback or private network addresses/.test(err.message),
+  )
 })
 
 test('Fast Path guards: concurrent dedupe race, coalescing, quiet hours, circuit breaker + DLQ replay, private isolation, and read-only', async (t) => {

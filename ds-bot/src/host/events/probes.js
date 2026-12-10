@@ -189,7 +189,8 @@ export function createEventProbes(rt, { onEvent, onAlert, onResume } = {}) {
 
   const writes = () => rt.readOnly?.() === undefined
   const eventsCfg = () => rt.config?.events ?? {}
-  const fetchImpl = () => eventsCfg().fetch ?? globalThis.fetch
+  const fetchImpl = () => eventsCfg().fetch
+  const requestImpl = () => eventsCfg().request
   const lookupImpl = () => eventsCfg().lookup
   const allowLoopbackHttp = () => eventsCfg().allowLoopbackHttp === true
   const fetchTimeoutMs = () => {
@@ -277,7 +278,6 @@ export function createEventProbes(rt, { onEvent, onAlert, onResume } = {}) {
         await assertSafeProbeUrl(rawBase, {
           lookup: lookupImpl(),
           allowLoopbackHttp: allowLoopbackHttp(),
-          skipDns: eventsCfg().fetch !== undefined && eventsCfg().lookup === undefined,
         })
       } catch (error) {
         if (error?.code === 'bot/invalid') throw error
@@ -307,7 +307,6 @@ export function createEventProbes(rt, { onEvent, onAlert, onResume } = {}) {
         await assertSafeProbeUrl(url, {
           lookup: lookupImpl(),
           allowLoopbackHttp: allowLoopbackHttp(),
-          skipDns: eventsCfg().fetch !== undefined && eventsCfg().lookup === undefined,
         })
       } catch (error) {
         if (error?.code === 'bot/invalid') throw error
@@ -446,14 +445,13 @@ export function createEventProbes(rt, { onEvent, onAlert, onResume } = {}) {
   async function githubGetJson(url, { headers, etag, nowMs }) {
     const reqHeaders = { ...headers }
     if (typeof etag === 'string' && etag !== '') reqHeaders['If-None-Match'] = etag
-    const skipDns = eventsCfg().fetch !== undefined && eventsCfg().lookup === undefined
     const { response: res } = await fetchSafeProbe(url, {
       method: 'GET',
       headers: reqHeaders,
       fetchImpl: fetchImpl(),
+      requestImpl: requestImpl(),
       lookup: lookupImpl(),
       allowLoopbackHttp: allowLoopbackHttp(),
-      skipDns,
       timeoutMs: fetchTimeoutMs(),
     })
     if (res.status === 304) {
@@ -847,7 +845,6 @@ export function createEventProbes(rt, { onEvent, onAlert, onResume } = {}) {
 
     const tracksHealth = cfg.mode === 'health' || cfg.mode === 'both'
     const tracksChange = cfg.method !== 'HEAD' && (cfg.mode === 'change' || cfg.mode === 'both')
-    const skipDns = eventsCfg().fetch !== undefined && eventsCfg().lookup === undefined
 
     let res
     try {
@@ -855,9 +852,9 @@ export function createEventProbes(rt, { onEvent, onAlert, onResume } = {}) {
         method: cfg.method,
         headers,
         fetchImpl: fetchImpl(),
+        requestImpl: requestImpl(),
         lookup: lookupImpl(),
         allowLoopbackHttp: allowLoopbackHttp(),
-        skipDns,
         timeoutMs: fetchTimeoutMs(),
       })
       res = fetched.response
