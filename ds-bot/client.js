@@ -40273,21 +40273,27 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-chevron{color:var(--bt-ink-3);display:inline-flex;flex:none;transition:transform .16s ease,color .16s ease}
 .bt-la-sec-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px}
 .bt-la-sec-head>h3{margin:0}
-.bt-la-row{padding:12px 16px;flex-wrap:wrap;gap:8px 14px}
+.bt-la-sec-actions{display:inline-flex;align-items:center;gap:6px}
+.bt-la-row{padding:12px 16px;flex-wrap:wrap;gap:8px 12px}
 .bt-la-logo{flex:none;width:32px;height:32px;border-radius:8px}
-.bt-la-copy{flex:1 1 180px;min-width:140px;gap:3px;overflow:hidden}
+.bt-la-copy{flex:1 1 130px;min-width:110px;gap:3px;overflow:hidden}
 .bt-la-head{display:flex;align-items:baseline;gap:8px;min-width:0;overflow:hidden}
-.bt-la-name{flex:0 1 auto;min-width:0;font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-la-ver{flex:0 99 auto;min-width:0;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
+.bt-la-name{flex:0 0 auto;max-width:100%;font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-la-ver{flex:0 1 auto;min-width:0;max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
 .bt-la-path{font-size:12px;line-height:16px;font-family:var(--bt-mono);color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-la-note{margin-top:2px}
 .bt-la-actions{flex:0 1 auto;margin-left:auto;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .bt-la-state{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--bt-ink-2);white-space:nowrap}
 .bt-la-state[data-state=true] .bt-cli-dot{background:var(--bt-green)}
 .bt-la-item{display:flex;flex-direction:column}
-.bt-la-hover-quota>.bt-la-row{transition:background-color .12s ease}
-.bt-la-hover-quota>.bt-la-row:hover{background:var(--bt-hover)}
-.bt-la-q-pop{position:fixed;z-index:95;width:min(360px,calc(100vw - 24px));max-height:min(320px,calc(100vh - 24px));overflow-y:auto;box-sizing:border-box;padding:10px 12px;border-radius:12px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:var(--bt-glass-shadow);animation:bt-veil-in .12s ease-out}
+.bt-la-hover-quota>.bt-la-row,.bt-la-hover-detail>.bt-la-row{cursor:pointer;transition:background-color .12s ease}
+.bt-la-hover-quota>.bt-la-row:hover,.bt-la-hover-detail>.bt-la-row:hover,.bt-la-item[data-pinned]>.bt-la-row{background:var(--bt-hover)}
+.bt-la-q-pop{position:fixed;z-index:95;width:min(360px,calc(100vw - 24px));max-height:min(340px,calc(100vh - 24px));overflow-y:auto;box-sizing:border-box;padding:10px 12px;border-radius:12px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:var(--bt-glass-shadow);animation:bt-veil-in .12s ease-out}
+.bt-la-q-pop[data-paths-only]{width:max-content;max-width:min(340px,calc(100vw - 24px));padding:8px 11px;pointer-events:none}
+.bt-la-q-pop[data-paths-only][data-pinned]{pointer-events:auto}
+.bt-la-pop-paths{display:flex;flex-direction:column;gap:2px;font-family:var(--bt-mono);font-size:11.5px;line-height:16px;color:var(--bt-ink-2);word-break:break-all;user-select:text}
+.bt-la-pop-paths-sep{margin-top:8px;padding-top:8px;border-top:.5px solid var(--bt-line)}
+.bt-la-pop-path:first-child{color:var(--bt-ink)}
 .bt-la-quota{padding:10px 16px 12px 60px;border-top:.5px solid var(--bt-line)}
 .bt-la-quota-compact{padding:0;border-top:0}
 .bt-la-q-inline{display:flex;align-items:center;gap:10px;min-width:0}
@@ -40334,12 +40340,9 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-set-form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .bt-set-field{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2)}
 .bt-set-field>.bt-input{background:var(--bt-main)}
+.bt-set-field>.bt-sel{width:100%;height:36px;background:var(--bt-main)}
 .bt-la-code-input{font-family:var(--bt-mono)}
 .bt-la-sub{font-size:12px;line-height:16px;color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-la-tip{position:fixed;z-index:90;pointer-events:none;max-width:min(460px,calc(100vw - 24px));display:flex;flex-direction:column;gap:3px;padding:7px 10px;border-radius:10px;background:var(--bt-card);border:.5px solid var(--bt-line-2);box-shadow:0 8px 24px rgba(0,0,0,.12),0 1px 3px rgba(0,0,0,.06);font-family:var(--bt-mono);font-size:11.5px;line-height:16px;color:var(--bt-ink);word-break:break-all;animation:bt-veil-in .12s ease-out}
-body[data-ds-dark-theme] .bt-la-tip{box-shadow:0 10px 28px rgba(0,0,0,.45),0 1px 3px rgba(0,0,0,.25)}
-.bt-la-tip-line{color:var(--bt-ink-2)}
-.bt-la-tip-line:first-child{color:var(--bt-ink)}
 .bt-set-card .bt-la-login{display:flex;flex-direction:column;gap:10px;padding:12px 16px 14px;border-top:.5px solid var(--bt-line);background:var(--bt-hover)}
 .bt-la-login>.bt-error{padding:0}
 .bt-la-login:focus{outline:none}
@@ -40860,8 +40863,6 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
 body[data-ds-dark-theme] .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger){background:color-mix(in srgb,var(--bt-ink) 6%,var(--bt-card))}
 body[data-ds-dark-theme] .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger):hover:not(:disabled){background:color-mix(in srgb,var(--bt-ink) 11%,var(--bt-card))}
 .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger) svg{width:12px;height:12px;opacity:.75;flex:none}
-.bt-la-actions .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger){border-radius:999px;border:0;background:var(--bt-hover);box-shadow:none;padding:0 12px 0 10px;gap:4px;font-size:12px}
-.bt-la-actions .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger):hover:not(:disabled){background:var(--bt-active)}
 .bt-tag-admin{display:inline-flex;align-items:center;gap:4px}
 .bt-create-inline{padding:20px;border:.5px solid var(--bt-glass-rim);border-radius:12px;background:var(--bt-card);box-shadow:var(--bt-card-shadow)}
 .bt-create-inline .bt-create-card{max-width:none;animation:none}
@@ -72195,7 +72196,6 @@ function KeptPrivateSection({ roster, actions, run: run2, Section: Section2, Row
 
 // src/client/local-agent-accounts.js
 var import_react75 = require("react");
-var import_react_dom16 = require("react-dom");
 init_i18n();
 var LOOPBACK = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]"]);
 function safeAuthUrl(value) {
@@ -72592,46 +72592,20 @@ function uniquePaths(list) {
   }
   return out;
 }
-function usePathTip(paths) {
-  const [place, setPlace] = (0, import_react75.useState)(null);
-  const anchor = (0, import_react75.useRef)(null);
-  const hasPaths = paths.length > 0;
-  const hide = () => setPlace(null);
-  const show2 = () => {
-    if (!hasPaths) return;
-    const rect = anchor.current?.getBoundingClientRect?.();
-    if (!rect || rect.width === 0 && rect.height === 0) {
-      setPlace({ left: 16, top: 16 });
-      return;
-    }
-    const vw = typeof window === "undefined" ? 1280 : window.innerWidth;
-    const vh = typeof window === "undefined" ? 800 : window.innerHeight;
-    const left = Math.max(12, Math.min(rect.left, vw - 472));
-    const below = vh - rect.bottom;
-    setPlace(below >= 84 || below >= rect.top ? { left, top: rect.bottom + 6 } : { left, bottom: vh - rect.top + 6 });
-  };
-  (0, import_react75.useEffect)(() => {
-    if (place === null || typeof window === "undefined") return void 0;
-    window.addEventListener("scroll", hide, true);
-    return () => window.removeEventListener("scroll", hide, true);
-  }, [place !== null]);
-  const tipNode = place !== null && hasPaths ? (0, import_react75.createElement)("div", {
-    className: "bt-la-tip",
-    role: "tooltip",
-    style: place
-  }, paths.map((item, idx) => (0, import_react75.createElement)("div", { key: idx, className: "bt-la-tip-line" }, item))) : null;
-  const portal = tipNode === null ? null : typeof document !== "undefined" && document.body ? (0, import_react_dom16.createPortal)(tipNode, document.body) : tipNode;
-  const bind = hasPaths ? { ref: anchor, onMouseEnter: show2, onMouseLeave: hide } : {};
-  return { bind, portal };
-}
-function AccountRow({ account, readOnly = false, quotaAction = null, addAction = null, armedRemove = false, armedLogout = false, onEdit, onRemove, onLogout, onBlurRemove, onChanged }) {
+function AccountRow({ account, readOnly = false, quotaAction = null, addAction = null, armedRemove = false, armedLogout = false, onEdit, onRemove, onLogout, onBlurRemove, onChanged, onLoginOpenChange }) {
   const [open, setOpen] = (0, import_react75.useState)(false);
   const signButton = (0, import_react75.useRef)(null);
   const wasOpen = (0, import_react75.useRef)(false);
+  const onLoginOpenRef = (0, import_react75.useRef)(onLoginOpenChange);
+  onLoginOpenRef.current = onLoginOpenChange;
   (0, import_react75.useEffect)(() => {
     if (wasOpen.current && !open) signButton.current?.focus();
+    if (wasOpen.current !== open) onLoginOpenRef.current?.(open);
     wasOpen.current = open;
   }, [open]);
+  (0, import_react75.useEffect)(() => () => {
+    if (wasOpen.current) onLoginOpenRef.current?.(false);
+  }, []);
   const { copy: copy2, message } = useCopySignIn(account.signIn);
   const version2 = shortVersion(account.version);
   const named = account.profile !== void 0;
@@ -72643,8 +72617,6 @@ function AccountRow({ account, readOnly = false, quotaAction = null, addAction =
   const uses = usesOf(account.refs);
   const cliTag = named && account.name && account.title !== account.name ? account.name : null;
   const person = [cliTag, account.label, account.plan].filter(Boolean).join(" · ");
-  const paths = uniquePaths([account.path, account.configDir]);
-  const { bind: tipBind, portal: pathTip } = usePathTip(paths);
   const busy = readOnly || open;
   const row = (0, import_react75.createElement)(
     "div",
@@ -72652,19 +72624,18 @@ function AccountRow({ account, readOnly = false, quotaAction = null, addAction =
     (0, import_react75.createElement)(AgentLogo, { route: account.route, name: account.name, size: 32, className: "bt-cli-logo bt-la-logo" }),
     (0, import_react75.createElement)(
       "div",
-      { className: "bt-set-copy bt-la-copy", ...tipBind },
+      { className: "bt-set-copy bt-la-copy" },
       (0, import_react75.createElement)(
         "span",
         { className: "bt-la-head" },
         (0, import_react75.createElement)("span", { className: "bt-la-name" }, account.title),
-        version2 ? (0, import_react75.createElement)("span", { className: "bt-la-ver" }, version2) : null
+        version2 ? (0, import_react75.createElement)("span", { className: "bt-la-ver", title: version2 }, version2) : null
       ),
       person !== "" ? (0, import_react75.createElement)("span", { className: "bt-la-sub" }, person) : null,
       armedRemove && uses !== "" ? (0, import_react75.createElement)("span", { className: "bt-note bt-la-note bt-danger", role: "alert" }, t("Still used by {uses}. They will need another account.", { uses })) : null,
       armedLogout && account.profile === void 0 ? (0, import_react75.createElement)("span", { className: "bt-note bt-la-note bt-danger", role: "alert" }, t("This also signs {agent} out in your terminal.", { agent: account.name })) : null,
       message
     ),
-    pathTip,
     status !== null || guided || canCopy || named || quotaAction !== null || addAction !== null ? (0, import_react75.createElement)(
       "div",
       { className: "bt-set-control bt-la-actions" },
@@ -72711,12 +72682,60 @@ function AccountRow({ account, readOnly = false, quotaAction = null, addAction =
 
 // src/client/quota-strip.js
 var import_react76 = require("react");
-var import_react_dom17 = require("react-dom");
+var import_react_dom16 = require("react-dom");
 init_i18n();
 var AUTO_REFRESH_MS = 12e4;
 var RETURN_REFETCH_MS = 6e4;
 var CLOCK_TICK_MS = 3e4;
+var CLIENT_CACHE_TTL_MS = 55e3;
 var isVisiblePage = () => typeof document === "undefined" ? true : document.visibilityState !== "hidden";
+var quotaCache = /* @__PURE__ */ new Map();
+var quotaInFlight = /* @__PURE__ */ new Map();
+var quotaListeners = /* @__PURE__ */ new Set();
+var notifyQuotaListeners = () => {
+  for (const listener of [...quotaListeners]) listener();
+};
+function seedQuotaEntry(route, value) {
+  if (!route || value === null || value === void 0) return false;
+  const existing = quotaCache.get(route)?.result;
+  if (existing === void 0 || existing === null || (value.fetchedAt ?? 0) > (existing.fetchedAt ?? 0)) {
+    quotaCache.set(route, { result: value, updatedAt: value.fetchedAt ?? Date.now() });
+    return true;
+  }
+  return false;
+}
+function readSharedQuota(route, { refresh = false } = {}) {
+  if (!route) return Promise.resolve(null);
+  const existingFlight = quotaInFlight.get(route);
+  if (existingFlight !== void 0) return existingFlight;
+  const cached = quotaCache.get(route);
+  if (!refresh && cached !== void 0 && Date.now() - cached.updatedAt < CLIENT_CACHE_TTL_MS) {
+    return Promise.resolve(cached.result);
+  }
+  const promise = call("local-agent-quota", { route, ...refresh ? { refresh: true } : {} }).then((result) => {
+    quotaCache.set(route, { result, updatedAt: Date.now() });
+    return result;
+  }, () => {
+    const prev = quotaCache.get(route)?.result;
+    const next = prev?.status === "ok" ? { ...prev, stale: true, staleError: "probe-failed" } : { status: "error", fetchedAt: null, groups: [], unsupportedReason: null, error: "probe-failed" };
+    quotaCache.set(route, { result: next, updatedAt: Date.now() });
+    return next;
+  }).finally(() => {
+    if (quotaInFlight.get(route) === promise) quotaInFlight.delete(route);
+    notifyQuotaListeners();
+  });
+  quotaInFlight.set(route, promise);
+  notifyQuotaListeners();
+  return promise;
+}
+function invalidateClientQuotas(routes = null) {
+  if (routes === null) {
+    quotaCache.clear();
+  } else {
+    for (const route of routes) quotaCache.delete(route);
+  }
+  notifyQuotaListeners();
+}
 function formatResetCountdown(resetAt, now3 = Date.now()) {
   if (typeof resetAt !== "number" || !Number.isFinite(resetAt)) return null;
   const diff = resetAt - now3;
@@ -72753,76 +72772,31 @@ function formatPlanBadge(planType) {
   return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 function useAutoQuotas(routes, initialByRoute = {}) {
-  const [quotas, setQuotas] = (0, import_react76.useState)(() => ({ ...initialByRoute }));
-  const [loadingByRoute, setLoadingByRoute] = (0, import_react76.useState)({});
+  const [, bump] = (0, import_react76.useState)(0);
   const mounted2 = (0, import_react76.useRef)(true);
-  const inFlight = (0, import_react76.useRef)(/* @__PURE__ */ new Set());
   const lastFetchedAt = (0, import_react76.useRef)(0);
   const routeKey = (0, import_react76.useMemo)(() => routes.join("\0"), [routes]);
   const routesRef = (0, import_react76.useRef)(routes);
   routesRef.current = routes;
+  for (const [route, value] of Object.entries(initialByRoute)) {
+    seedQuotaEntry(route, value);
+  }
   (0, import_react76.useEffect)(() => {
     mounted2.current = true;
+    const onChange = () => {
+      if (mounted2.current) bump((n) => n + 1);
+    };
+    quotaListeners.add(onChange);
     return () => {
       mounted2.current = false;
+      quotaListeners.delete(onChange);
     };
   }, []);
-  (0, import_react76.useEffect)(() => {
-    const entries2 = Object.entries(initialByRoute);
-    if (entries2.length === 0) return;
-    setQuotas((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      for (const [route, value] of entries2) {
-        if (value === null || value === void 0) continue;
-        const existing = next[route];
-        if (existing === void 0 || existing === null || (value.fetchedAt ?? 0) > (existing.fetchedAt ?? 0)) {
-          next[route] = value;
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [initialByRoute]);
   const fetchRoutes = (0, import_react76.useCallback)(async (targetRoutes, { refresh = false } = {}) => {
-    const pending = targetRoutes.filter((route) => route && !inFlight.current.has(route));
-    if (pending.length === 0) return;
-    for (const route of pending) inFlight.current.add(route);
-    setLoadingByRoute((prev) => {
-      const next = { ...prev };
-      for (const route of pending) next[route] = true;
-      return next;
-    });
-    try {
-      await Promise.all(pending.map(async (route) => {
-        try {
-          const result = await call("local-agent-quota", { route, ...refresh ? { refresh: true } : {} });
-          if (!mounted2.current) return;
-          setQuotas((prev) => ({ ...prev, [route]: result }));
-        } catch {
-          if (!mounted2.current) return;
-          setQuotas((prev) => {
-            const existing = prev[route];
-            if (existing?.status === "ok") {
-              return { ...prev, [route]: { ...existing, stale: true, staleError: "probe-failed" } };
-            }
-            return { ...prev, [route]: { status: "error", fetchedAt: null, groups: [], unsupportedReason: null, error: "probe-failed" } };
-          });
-        } finally {
-          inFlight.current.delete(route);
-          if (mounted2.current) {
-            setLoadingByRoute((prev) => {
-              if (!prev[route]) return prev;
-              const next = { ...prev };
-              delete next[route];
-              return next;
-            });
-          }
-        }
-      }));
-      lastFetchedAt.current = Date.now();
-    } catch {
-    }
+    const unique = [...new Set(targetRoutes.filter(Boolean))];
+    if (unique.length === 0) return;
+    await Promise.all(unique.map((route) => readSharedQuota(route, { refresh })));
+    lastFetchedAt.current = Date.now();
   }, []);
   const refreshOne = (0, import_react76.useCallback)((route) => {
     void fetchRoutes([route], { refresh: true });
@@ -72853,6 +72827,13 @@ function useAutoQuotas(routes, initialByRoute = {}) {
       }
     };
   }, [routeKey, fetchRoutes]);
+  const quotas = {};
+  const loadingByRoute = {};
+  for (const route of routes) {
+    const cached = quotaCache.get(route);
+    if (cached !== void 0) quotas[route] = cached.result;
+    if (quotaInFlight.has(route)) loadingByRoute[route] = true;
+  }
   return { quotas, loadingByRoute, refreshOne, refreshAll };
 }
 function MeterRow({ entry, now: now3, datetime, percent: percent3, reserveReset = false }) {
@@ -73057,32 +73038,69 @@ function collectQuotaTargets(view, accountsView = null) {
   for (const profile of profiles) pushProfile(profile);
   return items;
 }
-var HOVER_OPEN_MS = 150;
-var HOVER_CLOSE_MS = 160;
+var HOVER_OPEN_MS = 140;
+var HOVER_CLOSE_MS = 120;
 var POPOVER_MAX_WIDTH = 360;
-function computePopoverPlace(rect) {
+var activeHover = null;
+function claimHoverSlot(closeFn, pinned = false) {
+  if (activeHover && activeHover.close !== closeFn) activeHover.close();
+  activeHover = { close: closeFn, pinned };
+}
+function releaseHoverSlot(closeFn) {
+  if (activeHover?.close === closeFn) activeHover = null;
+}
+function otherPinned(closeFn) {
+  return Boolean(activeHover?.pinned && activeHover.close !== closeFn);
+}
+function quotaVisible(result, loading) {
+  if (loading) return true;
+  if (result === null || result === void 0) return false;
+  if (result.status === "unsupported" && (result.unsupportedReason === "not-signed-in" || result.unsupportedReason === "api-key")) {
+    return false;
+  }
+  return true;
+}
+function computePopoverPlace(rect, pathsOnly = false) {
   if (!rect || rect.width === 0 && rect.height === 0) return { right: 16, top: 16 };
   const vw = typeof window === "undefined" ? 1280 : window.innerWidth;
   const vh = typeof window === "undefined" ? 800 : window.innerHeight;
-  const width = Math.max(0, Math.min(POPOVER_MAX_WIDTH, vw - 24));
+  const width = Math.max(0, Math.min(pathsOnly ? 320 : POPOVER_MAX_WIDTH, vw - 24));
   const desiredLeft = rect.right - width - 16;
   const left = Math.max(12, Math.min(desiredLeft, Math.max(12, vw - width - 12)));
   const below = vh - rect.bottom;
-  return below >= 132 || below >= rect.top ? { left, top: rect.bottom + 6 } : { left, bottom: vh - rect.top + 6 };
+  const needed = pathsOnly ? 68 : 132;
+  return below >= needed || below >= rect.top ? { left, top: rect.bottom + 4 } : { left, bottom: vh - rect.top + 4 };
 }
-function QuotaHoverRow({ route, initialQuota = null, children }) {
+function QuotaHoverRow({
+  route = null,
+  supportsQuota = true,
+  initialQuota = null,
+  quota = void 0,
+  loading: controlledLoading = void 0,
+  onRefresh = void 0,
+  paths = [],
+  disabled = false,
+  children
+}) {
   const popId = (0, import_react76.useId)();
   const anchorRef = (0, import_react76.useRef)(null);
   const popRef = (0, import_react76.useRef)(null);
   const openTimer = (0, import_react76.useRef)(null);
   const closeTimer = (0, import_react76.useRef)(null);
-  const pending = (0, import_react76.useRef)(false);
   const mounted2 = (0, import_react76.useRef)(true);
   const [place, setPlace] = (0, import_react76.useState)(null);
-  const [result, setResult] = (0, import_react76.useState)(initialQuota);
-  const [loading, setLoading] = (0, import_react76.useState)(false);
-  const open = place !== null;
-  const clearTimers = () => {
+  const [pinned, setPinned] = (0, import_react76.useState)(false);
+  const [, bump] = (0, import_react76.useState)(0);
+  const managed = quota !== void 0 || controlledLoading !== void 0 || onRefresh !== void 0;
+  const open = !disabled && place !== null;
+  const openRef = (0, import_react76.useRef)(open);
+  openRef.current = open;
+  const pinnedRef = (0, import_react76.useRef)(pinned);
+  pinnedRef.current = pinned;
+  if (supportsQuota && route && initialQuota !== null && initialQuota !== void 0) {
+    seedQuotaEntry(route, initialQuota);
+  }
+  const clearTimers = (0, import_react76.useCallback)(() => {
     if (openTimer.current !== null) {
       clearTimeout(openTimer.current);
       openTimer.current = null;
@@ -73091,57 +73109,72 @@ function QuotaHoverRow({ route, initialQuota = null, children }) {
       clearTimeout(closeTimer.current);
       closeTimer.current = null;
     }
-  };
+  }, []);
+  const closeNow = (0, import_react76.useCallback)(() => {
+    clearTimers();
+    releaseHoverSlot(closeNow);
+    if (mounted2.current) {
+      setPinned(false);
+      setPlace(null);
+    }
+  }, [clearTimers]);
   (0, import_react76.useEffect)(() => {
     mounted2.current = true;
+    const onChange = () => {
+      if (mounted2.current && !managed) bump((n) => n + 1);
+    };
+    quotaListeners.add(onChange);
     return () => {
       mounted2.current = false;
+      quotaListeners.delete(onChange);
       clearTimers();
+      releaseHoverSlot(closeNow);
     };
-  }, []);
+  }, [managed, clearTimers, closeNow]);
   (0, import_react76.useEffect)(() => {
-    if (initialQuota === null || initialQuota === void 0) return;
-    setResult((prev) => prev === null || prev === void 0 || (initialQuota.fetchedAt ?? 0) > (prev.fetchedAt ?? 0) ? initialQuota : prev);
-  }, [initialQuota]);
-  const check = (0, import_react76.useCallback)(async (refresh = false) => {
-    if (pending.current) return;
-    pending.current = true;
-    setLoading(true);
-    try {
-      const next = await call("local-agent-quota", { route, ...refresh ? { refresh: true } : {} });
-      if (mounted2.current) setResult(next);
-    } catch {
-      if (mounted2.current) {
-        setResult((prev) => prev?.status === "ok" ? { ...prev, stale: true, staleError: "probe-failed" } : { status: "error", fetchedAt: null, groups: [], unsupportedReason: null, error: "probe-failed" });
-      }
-    } finally {
-      pending.current = false;
-      if (mounted2.current) setLoading(false);
+    if (disabled) closeNow();
+  }, [disabled, closeNow]);
+  const result = !supportsQuota ? null : managed ? quota : quotaCache.get(route)?.result ?? initialQuota ?? null;
+  const loading = !supportsQuota ? false : managed ? controlledLoading === true : quotaInFlight.has(route);
+  const hasQuota = supportsQuota && quotaVisible(result, loading);
+  const hasPaths = Array.isArray(paths) && paths.length > 0;
+  const hasAny = supportsQuota || hasPaths;
+  const check = (0, import_react76.useCallback)((refresh = false) => {
+    if (!supportsQuota || !route) return;
+    if (refresh && onRefresh) {
+      onRefresh();
+      return;
     }
-  }, [route]);
-  const openNow = (0, import_react76.useCallback)(() => {
+    void readSharedQuota(route, { refresh });
+  }, [supportsQuota, route, onRefresh]);
+  const openNow = (0, import_react76.useCallback)((pin = false) => {
+    if (disabled || !hasAny) return;
     clearTimers();
+    claimHoverSlot(closeNow, pin);
     const rect = anchorRef.current?.getBoundingClientRect?.();
-    setPlace(computePopoverPlace(rect));
-    void check(false);
-  }, [check]);
-  const isRowButton = (event) => {
+    setPlace(computePopoverPlace(rect, !supportsQuota));
+    if (pin) setPinned(true);
+    if (supportsQuota && route) check(false);
+  }, [disabled, hasAny, clearTimers, closeNow, supportsQuota, route, check]);
+  const isRowInteractive = (event) => {
     const target = event?.target;
     if (!target || typeof target.closest !== "function") return false;
     if (popRef.current && typeof popRef.current.contains === "function" && popRef.current.contains(target)) return false;
-    return Boolean(target.closest("button"));
+    return Boolean(target.closest("button, a, input, select, textarea, .bt-la-login"));
   };
   const scheduleOpen = (event) => {
-    if (isRowButton(event)) return;
+    if (disabled || !hasAny || isRowInteractive(event)) return;
+    if (pinnedRef.current || otherPinned(closeNow)) return;
     if (closeTimer.current !== null) {
       clearTimeout(closeTimer.current);
       closeTimer.current = null;
     }
-    if (open) return;
+    if (activeHover && activeHover.close !== closeNow) activeHover.close();
+    if (openRef.current) return;
     if (openTimer.current !== null) return;
     openTimer.current = setTimeout(() => {
       openTimer.current = null;
-      if (mounted2.current) openNow();
+      if (mounted2.current && !otherPinned(closeNow)) openNow(false);
     }, HOVER_OPEN_MS);
   };
   const scheduleClose = () => {
@@ -73149,10 +73182,14 @@ function QuotaHoverRow({ route, initialQuota = null, children }) {
       clearTimeout(openTimer.current);
       openTimer.current = null;
     }
-    if (!open || closeTimer.current !== null) return;
+    if (pinnedRef.current || !openRef.current || closeTimer.current !== null) return;
+    if (!hasQuota) {
+      closeNow();
+      return;
+    }
     closeTimer.current = setTimeout(() => {
       closeTimer.current = null;
-      if (mounted2.current) setPlace(null);
+      if (!pinnedRef.current) closeNow();
     }, HOVER_CLOSE_MS);
   };
   const cancelClose = () => {
@@ -73161,62 +73198,105 @@ function QuotaHoverRow({ route, initialQuota = null, children }) {
       closeTimer.current = null;
     }
   };
+  const onRowClick = (event) => {
+    if (disabled || !hasAny || isRowInteractive(event)) return;
+    const target = event?.target;
+    if (popRef.current && typeof popRef.current.contains === "function" && target && popRef.current.contains(target)) return;
+    const sel = typeof window !== "undefined" ? window.getSelection?.() : null;
+    if (sel && String(sel).trim() !== "") return;
+    if (pinnedRef.current) {
+      closeNow();
+    } else {
+      openNow(true);
+    }
+  };
   (0, import_react76.useEffect)(() => {
     if (!open || typeof window === "undefined") return void 0;
     const onScroll = (event) => {
       if (popRef.current && typeof Node !== "undefined" && event.target instanceof Node && popRef.current.contains(event.target)) return;
-      clearTimers();
-      setPlace(null);
+      closeNow();
     };
     const onKeyDown = (event) => {
-      if (event.key === "Escape") {
-        clearTimers();
-        setPlace(null);
+      if (event.key !== "Escape") return;
+      if (pinnedRef.current) {
+        event.preventDefault?.();
+        event.stopPropagation?.();
       }
+      closeNow();
+    };
+    const onPointerDown = (event) => {
+      if (!pinnedRef.current) return;
+      const target = event?.target;
+      if (typeof Node !== "undefined" && target instanceof Node) {
+        if (popRef.current?.contains?.(target) || anchorRef.current?.contains?.(target)) return;
+      }
+      closeNow();
     };
     window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("mousedown", onPointerDown, true);
     return () => {
       window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("mousedown", onPointerDown, true);
     };
-  }, [open]);
-  const popNode = open ? (0, import_react76.createElement)("div", {
-    ref: popRef,
-    id: popId,
-    className: "bt-la-q-pop",
-    role: "region",
-    "aria-label": t("Quotas"),
-    style: place,
-    onMouseEnter: (event) => {
-      event?.stopPropagation?.();
-      cancelClose();
+  }, [open, closeNow]);
+  if (!hasAny) return children;
+  const showPopover = open && (hasQuota || hasPaths);
+  const pathsOnly = !hasQuota && hasPaths;
+  const passThrough = pathsOnly && !pinned;
+  const popNode = showPopover ? (0, import_react76.createElement)(
+    "div",
+    {
+      ref: popRef,
+      id: popId,
+      className: "bt-la-q-pop",
+      "data-paths-only": pathsOnly ? "true" : void 0,
+      "data-pinned": pinned ? "true" : void 0,
+      role: hasQuota || pinned ? "region" : "tooltip",
+      "aria-label": hasQuota ? t("Quotas") : void 0,
+      style: place,
+      ...passThrough ? {} : {
+        onMouseEnter: (event) => {
+          event?.stopPropagation?.();
+          cancelClose();
+        },
+        onMouseMove: (event) => {
+          event?.stopPropagation?.();
+        },
+        onMouseLeave: (event) => {
+          event?.stopPropagation?.();
+          scheduleClose();
+        }
+      }
     },
-    onMouseMove: (event) => {
-      event?.stopPropagation?.();
-    },
-    onMouseLeave: (event) => {
-      event?.stopPropagation?.();
-      scheduleClose();
-    }
-  }, (0, import_react76.createElement)(QuotaStrip, { result, loading, onRefresh: () => void check(true), compact: true })) : null;
-  const portal = popNode === null ? null : typeof document !== "undefined" && document.body ? (0, import_react_dom17.createPortal)(popNode, document.body) : popNode;
+    hasQuota ? (0, import_react76.createElement)(QuotaStrip, { result, loading, onRefresh: () => check(true), compact: true }) : null,
+    hasPaths ? (0, import_react76.createElement)(
+      "div",
+      { className: hasQuota ? "bt-la-pop-paths bt-la-pop-paths-sep" : "bt-la-pop-paths" },
+      paths.map((item, idx) => (0, import_react76.createElement)("div", { key: idx, className: "bt-la-pop-path" }, item))
+    ) : null
+  ) : null;
+  const portal = popNode === null ? null : typeof document !== "undefined" && document.body ? (0, import_react_dom16.createPortal)(popNode, document.body) : popNode;
   return (0, import_react76.createElement)("div", {
     ref: anchorRef,
-    className: "bt-la-item bt-la-hover-quota",
-    "aria-describedby": open ? popId : void 0,
+    className: supportsQuota ? "bt-la-item bt-la-hover-quota" : "bt-la-item bt-la-hover-detail",
+    "data-pinned": pinned ? "true" : void 0,
+    "aria-describedby": showPopover ? popId : void 0,
+    onClick: onRowClick,
     onMouseEnter: scheduleOpen,
     onMouseMove: (event) => {
-      if (isRowButton(event)) {
+      if (pinnedRef.current || otherPinned(closeNow)) return;
+      if (isRowInteractive(event)) {
         if (openTimer.current !== null) {
           clearTimeout(openTimer.current);
           openTimer.current = null;
         }
-        if (open) scheduleClose();
+        if (openRef.current) scheduleClose();
         return;
       }
       cancelClose();
-      if (!open && openTimer.current === null) scheduleOpen(event);
+      if (!openRef.current && openTimer.current === null) scheduleOpen(event);
     },
     onMouseLeave: scheduleClose
   }, children, portal);
@@ -73399,33 +73479,31 @@ function ProfileForm({ initial, detected, submit, close }) {
   );
 }
 function AgentSignInRow({ agent, account = null, ...rest }) {
-  return (0, import_react77.createElement)(AccountRow, {
-    ...rest,
-    account: account ?? {
-      route: agent.route,
-      isGlobal: true,
-      title: agent.name,
-      name: agent.name,
-      version: agent.version,
-      path: agent.path,
-      signIn: agent.signIn,
-      signedIn: signedInOf(agent.signedIn)
-    }
-  });
+  const resolved = account ?? {
+    route: agent.route,
+    isGlobal: true,
+    title: agent.name,
+    name: agent.name,
+    version: agent.version,
+    path: agent.path,
+    signIn: agent.signIn,
+    signedIn: signedInOf(agent.signedIn)
+  };
+  const paths = uniquePaths([resolved.path, resolved.configDir]);
+  const row = (0, import_react77.createElement)(AccountRow, { ...rest, account: resolved });
+  return paths.length > 0 ? (0, import_react77.createElement)(QuotaHoverRow, { supportsQuota: false, paths }, row) : row;
 }
 function CustomAgentRow({ agent, readOnly, armed, onEdit, onRemove, onBlurRemove }) {
   const command = [agent.command, ...agent.args ?? []].join(" ").trim();
-  const { bind: tipBind, portal: pathTip } = usePathTip(uniquePaths([command]));
-  return (0, import_react77.createElement)(
+  const row = (0, import_react77.createElement)(
     "div",
     { className: "bt-set-row bt-la-row" },
     (0, import_react77.createElement)(AgentLogo, { route: agent.route, name: agent.name, size: 32, className: "bt-cli-logo bt-la-logo" }),
     (0, import_react77.createElement)(
       "div",
-      { className: "bt-set-copy bt-la-copy", ...tipBind },
+      { className: "bt-set-copy bt-la-copy" },
       (0, import_react77.createElement)("span", { className: "bt-la-head" }, (0, import_react77.createElement)("span", { className: "bt-la-name" }, agent.name))
     ),
-    pathTip,
     (0, import_react77.createElement)(
       "div",
       { className: "bt-set-control bt-la-actions" },
@@ -73440,12 +73518,14 @@ function CustomAgentRow({ agent, readOnly, armed, onEdit, onRemove, onBlurRemove
       }, armed ? t("Remove?") : (0, import_react77.createElement)(TrashIcon))
     )
   );
+  return (0, import_react77.createElement)(QuotaHoverRow, { supportsQuota: false, paths: uniquePaths([command]) }, row);
 }
 function LocalAgentsPage({ run: run2, readOnly = false }) {
   const [view, setView] = (0, import_react77.useState)(null);
   const [editing, setEditing] = (0, import_react77.useState)(null);
   const [armedRemove, setArmedRemove] = (0, import_react77.useState)(null);
   const [failed, setFailed] = (0, import_react77.useState)(false);
+  const [loginOpenRoute, setLoginOpenRoute] = (0, import_react77.useState)(null);
   const [accounts, setAccounts] = (0, import_react77.useState)(null);
   const [accountsError, setAccountsError] = (0, import_react77.useState)(false);
   const accountsSeq = (0, import_react77.useRef)(0);
@@ -73473,10 +73553,37 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
       throw err;
     }));
   };
-  const refresh = () => load("local-agent-refresh");
   (0, import_react77.useEffect)(() => {
     void load("local-agents");
   }, []);
+  const groups = (0, import_react77.useMemo)(() => view && view.available !== false ? accountGroups(view, accounts) : [], [view, accounts]);
+  const addableAgents = (0, import_react77.useMemo)(
+    () => groups.filter((group) => group.installed && group.canAdd).map((group) => group.agent),
+    [groups]
+  );
+  const { quotaRoutes, initialQuotas } = (0, import_react77.useMemo)(() => {
+    const routes = [];
+    const initial = {};
+    for (const group of groups) {
+      for (const account of group.accounts) {
+        const profile = account.profile;
+        const supportsQuota = account.isGlobal ? group.agent.supportsQuota === true : account.available !== false && profile?.supportsQuota === true;
+        if (!supportsQuota || account.signedIn === false) continue;
+        routes.push(account.route);
+        const snap = account.isGlobal ? group.agent.quota ?? null : profile?.quota ?? null;
+        if (snap !== null) initial[account.route] = snap;
+      }
+    }
+    return { quotaRoutes: routes, initialQuotas: initial };
+  }, [groups]);
+  const { quotas, loadingByRoute, refreshOne, refreshAll } = useAutoQuotas(quotaRoutes, initialQuotas);
+  const refresh = () => {
+    invalidateClientQuotas(quotaRoutes);
+    return load("local-agent-refresh").then((next) => {
+      refreshAll(true);
+      return next;
+    });
+  };
   if (view === null) {
     return (0, import_react77.createElement)(
       "section",
@@ -73499,7 +73606,6 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
     );
   }
   if (view.available === false) return (0, import_react77.createElement)("p", { className: "bt-set-hint" }, t("This DSH cannot register local agent routes."));
-  const groups = accountGroups(view, accounts);
   const reload = () => {
     void load("local-agents");
   };
@@ -73515,7 +73621,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
   const disarm = (key) => {
     if (armedRemove === key) setArmedRemove(null);
   };
-  const accountRows = (group, account) => {
+  const renderAccountRow = (group, account) => {
     const profile = account.profile;
     const key = profile === void 0 ? null : `profile:${account.route}`;
     if (key !== null && editing === key && !readOnly) {
@@ -73528,24 +73634,10 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
       });
     }
     const logoutKey = `logout:${account.route}`;
-    const addKey = `profile:new:${group.agent.route}`;
-    const addAction = account.isGlobal && group.canAdd && editing !== addKey ? (0, import_react77.createElement)("button", {
-      type: "button",
-      className: "bt-soft bt-soft-sm bt-with-icon",
-      disabled: readOnly,
-      "aria-label": t("Add account"),
-      onClick: () => {
-        if (!readOnly) {
-          setArmedRemove(null);
-          setEditing(addKey);
-        }
-      }
-    }, (0, import_react77.createElement)(PlusIcon), t("Add account")) : null;
     const row = (0, import_react77.createElement)(AccountRow, {
       key: account.route,
       account,
       readOnly,
-      addAction,
       armedRemove: key !== null && armedRemove === key,
       armedLogout: armedRemove === logoutKey,
       onEdit: () => {
@@ -73564,24 +73656,23 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
         disarm(key);
         disarm(logoutKey);
       },
-      onChanged: reload
+      onChanged: reload,
+      onLoginOpenChange: (isOpen) => setLoginOpenRoute((prev) => isOpen ? account.route : prev === account.route ? null : prev)
     });
-    const supportsQuota = account.isGlobal ? group.agent.supportsQuota === true : account.available !== false && profile?.supportsQuota === true;
-    const initialQuota = account.isGlobal ? group.agent.quota ?? null : profile?.quota ?? null;
-    return supportsQuota && account.signedIn !== false ? (0, import_react77.createElement)(QuotaHoverRow, { key: account.route, route: account.route, initialQuota }, row) : row;
-  };
-  const renderGroup = (group) => {
-    const { agent } = group;
-    const addKey = `profile:new:${agent.route}`;
-    return [
-      ...group.accounts.map((account) => accountRows(group, account)),
-      editing === addKey && !readOnly ? (0, import_react77.createElement)(ProfileForm, {
-        key: addKey,
-        detected: [agent],
-        close: () => setEditing(null),
-        submit: (payload) => call("local-agent-profile-add", payload).then(() => load("local-agents"))
-      }) : null
-    ];
+    const supportsQuota = (account.isGlobal ? group.agent.supportsQuota === true : account.available !== false && profile?.supportsQuota === true) && account.signedIn !== false;
+    const paths = uniquePaths([account.path, account.configDir]);
+    if (!supportsQuota && paths.length === 0) return row;
+    return (0, import_react77.createElement)(QuotaHoverRow, {
+      key: account.route,
+      route: account.route,
+      supportsQuota,
+      initialQuota: account.isGlobal ? group.agent.quota ?? null : profile?.quota ?? null,
+      quota: supportsQuota ? quotas[account.route] ?? null : null,
+      loading: supportsQuota ? loadingByRoute[account.route] === true : false,
+      onRefresh: supportsQuota ? () => refreshOne(account.route) : void 0,
+      paths,
+      disabled: loginOpenRoute === account.route
+    }, row);
   };
   return [
     (0, import_react77.createElement)(
@@ -73591,7 +73682,23 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
         "div",
         { className: "bt-la-sec-head" },
         (0, import_react77.createElement)("h3", null, t("Detected agents")),
-        (0, import_react77.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: refresh }, t("Refresh"))
+        (0, import_react77.createElement)(
+          "div",
+          { className: "bt-la-sec-actions" },
+          addableAgents.length > 0 && editing !== "profile:new" ? (0, import_react77.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm bt-with-icon",
+            disabled: readOnly,
+            "aria-label": t("Add account"),
+            onClick: () => {
+              if (!readOnly) {
+                setArmedRemove(null);
+                setEditing("profile:new");
+              }
+            }
+          }, (0, import_react77.createElement)(PlusIcon), t("Add account")) : null,
+          (0, import_react77.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: refresh }, t("Refresh"))
+        )
       ),
       (0, import_react77.createElement)(
         "div",
@@ -73602,8 +73709,14 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
           (0, import_react77.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert" }, t("Could not load account details.")),
           (0, import_react77.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void loadAccounts() }, t("Try again"))
         ) : null,
-        groups.length === 0 ? (0, import_react77.createElement)("div", { className: "bt-set-row" }, (0, import_react77.createElement)("span", { className: "bt-set-hint" }, t("No agent CLIs found"))) : null,
-        groups.map(renderGroup)
+        groups.length === 0 && editing !== "profile:new" ? (0, import_react77.createElement)("div", { className: "bt-set-row" }, (0, import_react77.createElement)("span", { className: "bt-set-hint" }, t("No agent CLIs found"))) : null,
+        groups.map((group) => group.accounts.map((account) => renderAccountRow(group, account))),
+        editing === "profile:new" && !readOnly && addableAgents.length > 0 ? (0, import_react77.createElement)(ProfileForm, {
+          key: "profile:new",
+          detected: addableAgents,
+          close: () => setEditing(null),
+          submit: (payload) => call("local-agent-profile-add", payload).then(() => load("local-agents"))
+        }) : null
       )
     ),
     (0, import_react77.createElement)(
@@ -83389,7 +83502,17 @@ function partAt(box) {
 var SCROLL_KEYS = /* @__PURE__ */ new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 var reducedMotion2 = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 var OWN_HEAD_PARTS = /* @__PURE__ */ new Set(["groups", "schedules", "capabilities", "feedback"]);
+var QUOTA_WARM_DEBOUNCE_MS = 45e3;
+var lastQuotaWarmAt = 0;
 function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false, dsh }) {
+  (0, import_react93.useEffect)(() => {
+    if (leaving || typeof fetch !== "function") return;
+    const now3 = Date.now();
+    if (now3 - lastQuotaWarmAt < QUOTA_WARM_DEBOUNCE_MS) return;
+    lastQuotaWarmAt = now3;
+    void call("local-agent-quotas").catch(() => {
+    });
+  }, [leaving]);
   const [error, setError] = (0, import_react93.useState)("");
   const [palette, setPalette] = (0, import_react93.useState)(false);
   const [paletteFailures, setPaletteFailures] = (0, import_react93.useState)(0);
@@ -85879,7 +86002,7 @@ function createSessionStatusSource(ctx) {
 
 // src/client/settings-shell.js
 var import_react98 = require("react");
-var import_react_dom18 = require("react-dom");
+var import_react_dom17 = require("react-dom");
 init_i18n();
 var SETTINGS_CHILDREN = {
   "settings.launcher": { kind: "single", scope: "root" },
@@ -86160,7 +86283,7 @@ function SettingsShell(props) {
       reset: `${kept.page}:${kept.id ?? ""}`,
       onDismiss: () => actions.closeSettings?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react98.createElement)(SettingsDialog, {
+    }, (0, import_react_dom17.createPortal)((0, import_react98.createElement)(SettingsDialog, {
       page: kept.page,
       id: kept.id,
       roster,
@@ -86176,7 +86299,7 @@ function SettingsShell(props) {
       reset: `${rnKept.mode ?? "manual"}:${rnKept.current ?? roster.releaseNotes?.current ?? ""}`,
       onDismiss: () => actions.closeReleaseNotes?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react98.createElement)(ReleaseNotesDialog, {
+    }, (0, import_react_dom17.createPortal)((0, import_react98.createElement)(ReleaseNotesDialog, {
       mode: rnKept.mode ?? "manual",
       current: rnKept.current ?? roster.releaseNotes?.current ?? null,
       notesUrl: rnKept.notesUrl ?? updateNotesUrl,
@@ -87730,7 +87853,7 @@ function TodoIslandPod({ todos, open = false, onToggle }) {
 
 // src/client/header.js
 var import_react103 = require("react");
-var import_react_dom19 = require("react-dom");
+var import_react_dom18 = require("react-dom");
 init_text();
 init_i18n();
 var GoArrow = () => (0, import_react103.createElement)("svg", { width: 14, height: 14, viewBox: "-12 -12 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, (0, import_react103.createElement)("path", { d: "M-7 0H7M2 -5L7 0L2 5" }));
@@ -88215,7 +88338,7 @@ function NewMessagePills({ sessionId, headRef, useSessions, useUi, useTurnClock 
     const scroller = document.querySelector("[data-bt-scroll]");
     if (scroller) newDividerIn(scroller)?.scrollIntoView({ block: "center", behavior: "smooth" });
   };
-  return (0, import_react_dom19.createPortal)(
+  return (0, import_react_dom18.createPortal)(
     (0, import_react103.createElement)(
       import_react103.Fragment,
       null,
@@ -88446,7 +88569,7 @@ function turnDetector({ loud = 0.12, quiet = 0.06, quietMs = 1200 } = {}) {
 
 // src/client/composer.js
 var import_react104 = require("react");
-var import_react_dom20 = require("react-dom");
+var import_react_dom19 = require("react-dom");
 init_i18n();
 var speechApi = () => window.SpeechRecognition ?? window.webkitSpeechRecognition;
 var keepComposerFocus = (event) => event.preventDefault();
@@ -89015,7 +89138,7 @@ function ComposerPlus({ sessionId, inputActions, useInput, useRoster, actions })
       onMouseDown: keepComposerFocus,
       onClick: toggle
     }, (0, import_react104.createElement)(PlusIcon)),
-    shown ? (0, import_react_dom20.createPortal)((0, import_react104.createElement)(
+    shown ? (0, import_react_dom19.createPortal)((0, import_react104.createElement)(
       "div",
       {
         ref: menu,
@@ -94700,7 +94823,7 @@ function siblingPath(displayPath, href) {
 
 // src/client/reader-app.js
 var import_react122 = require("react");
-var import_react_dom21 = require("react-dom");
+var import_react_dom20 = require("react-dom");
 init_i18n();
 var WIDE_OUTLINE = 640;
 var READ_LINE = 24;
@@ -94883,8 +95006,8 @@ function ReadingBody({ tab, text, revision, scroller, headings, onHeadings, open
     "div",
     { className: "bt-sapp-article", ref: article, onMouseUp: () => setTimeout(measure, 0), onKeyUp: measure, onClick: click },
     parts.map((part, index) => part.kind === "image" ? (0, import_react122.createElement)(ReaderImage, { key: `${tab.key}:${index}:${part.path}`, tab, path: part.path, alt: part.alt, version: revision }) : (0, import_react122.createElement)(import_dsh_client_ui_primitives.MarkdownText, { key: `${index}:text`, text: part.text, labels: mdLabels() })),
-    pick2 && !asking ? (0, import_react_dom21.createPortal)((0, import_react122.createElement)(AskPill, { pick: pick2, onOpen: () => setAsking(true) }), document.body) : null,
-    pick2 && asking ? (0, import_react_dom21.createPortal)((0, import_react122.createElement)(AskCard, {
+    pick2 && !asking ? (0, import_react_dom20.createPortal)((0, import_react122.createElement)(AskPill, { pick: pick2, onOpen: () => setAsking(true) }), document.body) : null,
+    pick2 && asking ? (0, import_react_dom20.createPortal)((0, import_react122.createElement)(AskCard, {
       pick: pick2,
       onClose: () => {
         setAsking(false);
@@ -95044,7 +95167,7 @@ function rectsOverlap(a, b2) {
 
 // src/client/browser-pane.js
 var import_react123 = require("react");
-var import_react_dom22 = require("react-dom");
+var import_react_dom21 = require("react-dom");
 init_i18n();
 attachSideAppView("canvas", {
   icon: CanvasIcon,
@@ -95669,7 +95792,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
         }, (0, import_react123.createElement)("span", { className: "bt-menu-label" }, t("Close to Right")))
       );
       const portalTarget = typeof document !== "undefined" && document?.body ? document.body : null;
-      return portalTarget ? (0, import_react_dom22.createPortal)(menuNode, portalTarget) : menuNode;
+      return portalTarget ? (0, import_react_dom21.createPortal)(menuNode, portalTarget) : menuNode;
     })() : null,
     // `+` sits right after the tabs (and pins before Close on overflow); Close stays right-aligned.
     items.length > 0 ? (0, import_react123.createElement)(PanelMenu, { items, className: "bt-ptab-new", "aria-label": t("New tab") }) : null,
@@ -96267,7 +96390,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     leaving || overlay ? null : (0, import_react123.createElement)("div", { className: "bt-panel-grip", role: "separator", "aria-orientation": "vertical", "aria-label": t("Resize panel"), onPointerDown: startResize }),
     // Over the whole window while dragging: the cursor stays a resize cursor and the
     // pages underneath (the chat, the guest) see no pointer.
-    dragging ? (0, import_react_dom22.createPortal)((0, import_react123.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
+    dragging ? (0, import_react_dom21.createPortal)((0, import_react123.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
     hasStrip ? (0, import_react123.createElement)(PanelStrip, {
       bot,
       roomSubject,
@@ -96766,7 +96889,7 @@ function SideAppOpens({ useRoster, useSessions, actions }) {
 
 // src/client/overlays.js
 var import_react126 = require("react");
-var import_react_dom23 = require("react-dom");
+var import_react_dom22 = require("react-dom");
 var DIALOG_EXIT_MS2 = 160;
 var MENU_EXIT_MS4 = 120;
 var useDefaultFrame = () => ({ viewport: typeof window === "undefined" ? 0 : window.innerWidth, sidebarWidth: FALLBACK_SIDEBAR_WIDTH, collapsedWidth: 0 });
@@ -96943,7 +97066,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
     opening ? (0, import_react126.createElement)(
       OverlayBoundary,
       { name: "opening", reset: opening.id, notify: false },
-      (0, import_react_dom23.createPortal)((0, import_react126.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
+      (0, import_react_dom22.createPortal)((0, import_react126.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
     ) : null,
     pane ? (0, import_react126.createElement)(OverlayBoundary, {
       name: "panel",
@@ -96952,49 +97075,49 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: `${roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id}:${pane.view}:${pane.tab ?? ""}:${pane.side ?? ""}:${pane.task?.botId ?? ""}:${pane.task?.taskId ?? ""}:${pane.fileTab ?? ""}:${workspace?.active ?? ""}`,
       onDismiss: () => actions.closePanel?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react126.createElement)(BotPanel, { pane, leaving: shown === null, covered: coversConversation(ui), room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace, fileTabs: ui.fileTabs?.[roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id] ?? NO_TABS }), document.body)) : null,
+    }, (0, import_react_dom22.createPortal)((0, import_react126.createElement)(BotPanel, { pane, leaving: shown === null, covered: coversConversation(ui), room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace, fileTabs: ui.fileTabs?.[roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id] ?? NO_TABS }), document.body)) : null,
     ui.newChat ? (0, import_react126.createElement)(OverlayBoundary, {
       name: "new-chat",
       reset: `${ui.newChat}:${ui.newChatSection ?? ""}`,
       onDismiss: () => (actions.closeNewChat ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react126.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
+    }, (0, import_react_dom22.createPortal)((0, import_react126.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
     ui.inbox === true && !ui.newChat ? (0, import_react126.createElement)(OverlayBoundary, {
       name: "inbox",
       reset: "inbox",
       onDismiss: () => actions.closeInbox?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react126.createElement)(InboxPane, { paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
+    }, (0, import_react_dom22.createPortal)((0, import_react126.createElement)(InboxPane, { paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
     ui.palette ? (0, import_react126.createElement)(OverlayBoundary, {
       name: "palette",
       reset: paletteToken,
       onDismiss: () => actions.closePalette?.(paletteToken),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react126.createElement)(CommandPalette, { key: ui.palette.token, start: ui.palette.query, token: ui.palette.token, roster, actions, useSessions }), document.body)) : null,
+    }, (0, import_react_dom22.createPortal)((0, import_react126.createElement)(CommandPalette, { key: ui.palette.token, start: ui.palette.query, token: ui.palette.token, roster, actions, useSessions }), document.body)) : null,
     ui.groupSearch && roster.roomsById[ui.groupSearch.roomId] ? (0, import_react126.createElement)(OverlayBoundary, {
       name: "group-search",
       reset: groupSearchToken,
       onDismiss: () => actions.closeGroupSearch?.(groupSearchToken),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react126.createElement)(GroupSearch, { key: ui.groupSearch.token, room: roster.roomsById[ui.groupSearch.roomId], roster, token: ui.groupSearch.token, actions }), document.body)) : null,
+    }, (0, import_react_dom22.createPortal)((0, import_react126.createElement)(GroupSearch, { key: ui.groupSearch.token, room: roster.roomsById[ui.groupSearch.roomId], roster, token: ui.groupSearch.token, actions }), document.body)) : null,
     ui.exchange ? (0, import_react126.createElement)(OverlayBoundary, {
       name: "exchange",
       reset: Array.isArray(ui.exchange) ? ui.exchange.join(":") : String(ui.exchange),
       onDismiss: () => (actions.closeExchange ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react126.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions }), document.body)) : null,
+    }, (0, import_react_dom22.createPortal)((0, import_react126.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions }), document.body)) : null,
     activityBot && activityRoom?.members.includes(activityBot.id) ? (0, import_react126.createElement)(OverlayBoundary, {
       name: "group-activity",
       reset: groupActivity,
       onDismiss: actions.closeGroupActivity,
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react126.createElement)(GroupActivityDialog, { selection: groupActivity, room: activityRoom, bot: activityBot, actions, useWork, useComputer, readOnly: Boolean(roster.readOnly) }), document.body)) : null,
+    }, (0, import_react_dom22.createPortal)((0, import_react126.createElement)(GroupActivityDialog, { selection: groupActivity, room: activityRoom, bot: activityBot, actions, useWork, useComputer, readOnly: Boolean(roster.readOnly) }), document.body)) : null,
     ui.voice ? (0, import_react126.createElement)(OverlayBoundary, {
       name: "voice",
       reset: ui.voice,
       onDismiss: () => actions.closeVoice?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react126.createElement)(VoiceMode, { key: ui.voice, sessionId: ui.voice, paneLeft: layout.column, roster, actions, useSessions, useSessionStatus }), document.body)) : null,
+    }, (0, import_react_dom22.createPortal)((0, import_react126.createElement)(VoiceMode, { key: ui.voice, sessionId: ui.voice, paneLeft: layout.column, roster, actions, useSessions, useSessionStatus }), document.body)) : null,
     menu ? (0, import_react126.createElement)(OverlayBoundary, {
       name: "menu",
       active: !menuLeaving,
@@ -97002,7 +97125,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`,
       onDismiss: () => actions.closeMenu?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react126.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
+    }, (0, import_react_dom22.createPortal)((0, import_react126.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
     settings ? (0, import_react126.createElement)(OverlayBoundary, {
       name: "settings",
       active: !settingsLeaving,
@@ -97010,7 +97133,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: `${settings.page}:${settings.id ?? ""}`,
       onDismiss: () => actions.closeSettings?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react126.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, useUpdate, dsh, leaving: settingsLeaving }), document.body)) : null,
+    }, (0, import_react_dom22.createPortal)((0, import_react126.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, useUpdate, dsh, leaving: settingsLeaving }), document.body)) : null,
     owner ? (0, import_react126.createElement)(OverlayBoundary, {
       name: "memory",
       active: !memoryLeaving,
@@ -97018,14 +97141,14 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: owner.id,
       onDismiss: () => actions.closeMemory?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react126.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving }), document.body)) : null,
+    }, (0, import_react_dom22.createPortal)((0, import_react126.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving }), document.body)) : null,
     noticeOpen ? (0, import_react126.createElement)(OverlayBoundary, {
       name: "telemetry-notice",
       active: !noticeLeaving,
       notify: false,
       onDismiss: () => setNoticeDismissed(true),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react126.createElement)(TelemetryNotice, { actions, leaving: noticeLeaving, onDone: () => setNoticeDismissed(true) }), document.body)) : null,
+    }, (0, import_react_dom22.createPortal)((0, import_react126.createElement)(TelemetryNotice, { actions, leaving: noticeLeaving, onDone: () => setNoticeDismissed(true) }), document.body)) : null,
     releaseNotesOpen ? (0, import_react126.createElement)(OverlayBoundary, {
       name: "release-notes",
       active: !releaseNotesLeaving,
@@ -97033,7 +97156,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: `${releaseNotesOpen.mode ?? "manual"}:${releaseNotesOpen.current ?? rnCurrent ?? ""}`,
       onDismiss: closeReleaseNotes,
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react126.createElement)(ReleaseNotesDialog, {
+    }, (0, import_react_dom22.createPortal)((0, import_react126.createElement)(ReleaseNotesDialog, {
       mode: releaseNotesOpen.mode ?? "manual",
       current: releaseNotesOpen.current ?? rnCurrent,
       notesUrl: releaseNotesOpen.notesUrl ?? updateNotesUrl,

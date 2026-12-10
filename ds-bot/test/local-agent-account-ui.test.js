@@ -920,7 +920,7 @@ test('opening LoginPanel disables Sign out, Edit and Remove on the same row', as
   harness.unmount()
 })
 
-test('Local agents page renders each account as a peer provider row with its custom name', async (t) => {
+test('Local agents page renders flat peer account rows with a single header Add account button, untouched Custom agents, and one unified hover card', async (t) => {
   const { harness, LocalAgentsPage } = await loadPage()
   installControllableFetch(t, async (endpoint) => {
     if (endpoint === 'local-agents') {
@@ -950,26 +950,38 @@ test('Local agents page renders each account as a peer provider row with its cus
   await flush(8)
   tree = render()
   const pageText = textOf(tree)
+  assert.match(pageText, /Detected agents/)
+  assert.match(pageText, /Custom agents/)
   assert.match(pageText, /Codex CLI/)
   assert.match(pageText, /Work laptop/)
   assert.equal(pageText.includes('Global'), false, 'the nested Global row name is gone')
   assert.equal(find(tree, node => String(node.props?.className ?? '').includes('bt-la-account')), undefined, 'no indented nested account row')
-  assert.ok(buttonByText(tree, 'Add account'), 'Add account stays on the default account row')
+  const addAccountBtns = findAll(tree, node => node.type === 'button' && node.props?.['aria-label'] === 'Add account')
+  assert.equal(addAccountBtns.length, 1, 'a single Add account button sits in the section header rather than repeating on every row')
   const names = findAll(tree, node => node.props?.className === 'bt-la-name').map(textOf)
   assert.deepEqual(names, ['Codex CLI', 'Work laptop'])
   const logos = findAll(tree, node => node.type === 'img' && String(node.props?.className ?? '').includes('bt-la-logo'))
   assert.equal(logos.length, 2, 'each account is a full peer row with its own logo')
   assert.equal(pageText.includes('C:\\codex.cmd'), false, 'binary path is hidden by default for a clean layout')
   assert.equal(pageText.includes('work-dir'), false, 'config folder is hidden by default for a clean layout')
-  const copies = findAll(tree, node => String(node.props?.className ?? '').includes('bt-la-copy'))
-  assert.equal(copies.length, 2)
-  copies[1].props.onMouseEnter()
+
+  // Hovering an account row opens ONE unified detail popover showing its path, and leaving closes immediately for path-only cards.
+  const hoverRows = findAll(tree, node => String(node.props?.className ?? '').includes('bt-la-item'))
+  assert.equal(hoverRows.length, 2)
+  hoverRows[1].props.onMouseEnter({ target: { closest: () => null } })
+  await new Promise(resolve => setTimeout(resolve, 180))
   tree = render()
-  const tip = find(tree, node => node.props?.role === 'tooltip')
-  assert.ok(tip, 'hovering the account row shows the path tooltip')
-  assert.match(textOf(tip), /work-dir/)
-  copies[1].props.onMouseLeave()
+  const pops = findAll(tree, node => String(node.props?.className ?? '').includes('bt-la-q-pop'))
+  assert.equal(pops.length, 1, 'exactly one unified hover card opens')
+  assert.match(textOf(pops[0]), /work-dir/)
+  const openRows = findAll(tree, node => String(node.props?.className ?? '').includes('bt-la-item'))
+  openRows[1].props.onMouseLeave()
   tree = render()
-  assert.equal(find(tree, node => node.props?.role === 'tooltip'), undefined, 'leaving hides the path tooltip')
+  assert.equal(findAll(tree, node => String(node.props?.className ?? '').includes('bt-la-q-pop')).length, 0, 'leaving immediately hides a path-only hover card')
+
+  // Custom agents "+ Add agent" stays dedicated to custom ACP agents.
+  buttonByText(tree, 'Add agent').props.onClick()
+  tree = render()
+  assert.match(textOf(tree), /Command/, 'Add agent directly opens the Custom agents command form')
   harness.unmount()
 })

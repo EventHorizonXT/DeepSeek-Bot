@@ -10,7 +10,7 @@ function findAll(nodes, match) {
   return [...(match(nodes) ? [nodes] : []), ...findAll(nodes.children, match)]
 }
 
-test('LocalAgentsPage never adds a View quota button and shows a floating quota popover on hover', async () => {
+test('LocalAgentsPage prefetches quotas on mount and shows one right-aligned floating popover on hover', async () => {
   const code = await loadClientBundle("export { LocalAgentsPage } from './src/client/local-agents-page.js'")
   const harness = makeStatefulReact()
   const module = { exports: {} }
@@ -26,15 +26,18 @@ test('LocalAgentsPage never adds a View quota button and shows a floating quota 
       if (request.endpoint === 'local-agents' || request.endpoint === 'local-agent-refresh') {
         return ok({
           detected: [
-            { route: 'local-antigravity', name: 'Antigravity', signedIn: true, supportsQuota: true },
-            { route: 'local-codex-cli', name: 'Codex CLI', signedIn: false, supportsQuota: true },
-            { route: 'local-goose', name: 'Goose', signedIn: null, supportsQuota: false },
+            { route: 'local-antigravity', name: 'Antigravity', path: '/usr/local/bin/agy', signedIn: true, supportsQuota: true },
+            { route: 'local-codex-cli', name: 'Codex CLI', path: '/usr/local/bin/codex', signedIn: false, supportsQuota: true },
+            { route: 'local-goose', name: 'Goose', path: '/usr/local/bin/goose', signedIn: null, supportsQuota: false },
           ],
           profiles: [
-            { route: 'local-codex-cli@work', baseRoute: 'local-codex-cli', id: 'work', name: 'Work', displayName: 'Codex CLI (Work)', available: true, signedIn: true, supportsQuota: true },
+            { route: 'local-codex-cli@work', baseRoute: 'local-codex-cli', id: 'work', name: 'Work', displayName: 'Codex CLI (Work)', configDir: '/tmp/codex-work', available: true, signedIn: true, supportsQuota: true },
           ],
           custom: [],
         })
+      }
+      if (request.endpoint === 'local-agent-accounts') {
+        return { ok: false, status: 404, json: async () => ({ ok: false, error: { code: 'bot/not-found', message: 'Not found' } }) }
       }
       return new Promise(resolve => {
         const list = resolvers.get(request.payload.route) ?? []
@@ -59,28 +62,10 @@ test('LocalAgentsPage never adds a View quota button and shows a floating quota 
   await settle()
   tree = draw()
 
-  // Zero View quota buttons (Edit slot untouched), zero automatic quota fetches on mount.
-  assert.equal(quotaCalls().length, 0)
+  // Zero View quota buttons; eligible signed-in routes prefetch immediately on mount.
   assert.equal(findAll(tree, node => node.type === 'button' && text(node) === 'View quota').length, 0)
   assert.equal(findAll(tree, node => node.props.role === 'progressbar').length, 0)
-
-  const hoverRows = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))
-  assert.equal(hoverRows.length, 2)
-
-  // Hovering directly on an action button (e.g. Edit) must NOT open the quota popover.
-  hoverRows[1].props.onMouseEnter({ target: { closest: sel => sel === 'button' } })
-  await settle(200)
-  tree = draw()
-  assert.equal(quotaCalls().length, 0)
-
-  // Hovering the row body opens the floating popover and fetches quota on demand.
-  hoverRows[0].props.onMouseEnter({ target: { closest: () => null } })
-  hoverRows[1].props.onMouseEnter({ target: { closest: () => null } })
-  await settle(200)
-  tree = draw()
-
   assert.deepEqual(quotaCalls().map(c => c.route).sort(), ['local-antigravity', 'local-codex-cli@work'])
-  assert.ok(hasText(tree, 'Checking quota…'))
 
   const now = Date.now()
   const resetAt = now + (3 * 60 + 20) * 60_000
@@ -118,19 +103,34 @@ test('LocalAgentsPage never adds a View quota button and shows a floating quota 
   await settle()
   tree = draw()
 
-  const bars = findAll(tree, node => node.props.role === 'progressbar')
-  assert.equal(bars.length, 4)
+  const hoverRows = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))
+  assert.equal(hoverRows.length, 2)
+  const callsAfterPrefetch = quotaCalls().length
+
+  // Hovering directly on an action button (e.g. Edit) must NOT open the floating popover.
+  hoverRows[1].props.onMouseEnter({ target: { closest: sel => sel.includes('button') } })
+  await settle(200)
+  tree = draw()
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 0)
+
+  // Hovering the first row opens ONE unified popover containing both prefetched quota meters and path.
+  hoverRows[0].props.onMouseEnter({ target: { closest: () => null } })
+  await settle(180)
+  tree = draw()
+  assert.equal(quotaCalls().length, callsAfterPrefetch, 'hover reuses warm prefetched quotas without waiting')
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 1)
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-tip')).length, 0)
+  assert.equal(findAll(tree, node => node.props.role === 'progressbar').length, 3)
   assert.ok(hasText(tree, 'Gemini Models'))
   assert.ok(hasText(tree, '84%'))
   assert.ok(hasText(tree, '0%'))
   assert.ok(hasText(tree, 'Paused'))
-  assert.ok(hasText(tree, 'Team'))
-  assert.ok(hasText(tree, '72%'))
+  assert.ok(hasText(tree, '/usr/local/bin/agy'))
 
   // Refreshing inside the floating popover keeps last good bars visible if stale.
-  const refreshBtns = findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Refresh quota')
-  assert.equal(refreshBtns.length, 2)
-  refreshBtns[0].props.onClick()
+  const refreshBtn = findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Refresh quota')[0]
+  assert.ok(refreshBtn)
+  refreshBtn.props.onClick()
   await settle()
   answer('local-antigravity', {
     status: 'ok',
@@ -144,28 +144,40 @@ test('LocalAgentsPage never adds a View quota button and shows a floating quota 
   assert.ok(hasText(tree, 'Cached'))
   assert.ok(hasText(tree, '84%'))
 
-  // Moving from the popover or a row button back onto the row body cancels any pending close timer
-  // so the popover stays open without flickering or re-fetching.
-  const callsBeforeMove = quotaCalls().length
-  const openPopovers = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop'))
-  assert.equal(openPopovers.length, 2)
+  // Moving to another row IMMEDIATELY closes the previous row's popover so lower rows are never blocked.
   const activeRows = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))
-  openPopovers[0].props.onMouseLeave({ stopPropagation() {} })
-  activeRows[0].props.onMouseMove({ target: { closest: () => null } })
-  activeRows[1].props.onMouseMove({ target: { closest: sel => sel === 'button' } })
-  activeRows[1].props.onMouseMove({ target: { closest: () => null } })
-  await settle(210)
+  activeRows[1].props.onMouseEnter({ target: { closest: () => null } })
   tree = draw()
-  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 2)
-  assert.equal(quotaCalls().length, callsBeforeMove)
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 0, 'prior popover closes immediately when entering a sibling row')
+  await settle(180)
+  tree = draw()
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 1)
+  assert.ok(hasText(tree, 'Team'))
+  assert.ok(hasText(tree, '72%'))
+  assert.ok(hasText(tree, '/tmp/codex-work'))
 
-  // Leaving the rows closes the floating popovers cleanly.
-  const openHoverRows = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))
-  openHoverRows[0].props.onMouseLeave()
-  openHoverRows[1].props.onMouseLeave()
-  await settle(210)
+  // Leaving closes cleanly while unpinned.
+  const openRows = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))
+  openRows[1].props.onMouseLeave()
+  await settle(180)
   tree = draw()
   assert.equal(findAll(tree, node => node.props.role === 'progressbar').length, 0)
+
+  // Clicking a row pins its card immediately: leaving the row or hovering a sibling row keeps
+  // the pinned card open so the user can inspect or copy freely until clicking again.
+  const clickRows = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))
+  clickRows[0].props.onClick({ target: { closest: () => null } })
+  tree = draw()
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop') && node.props['data-pinned'] === 'true').length, 1)
+  const pinnedRows = findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))
+  pinnedRows[0].props.onMouseLeave()
+  pinnedRows[1].props.onMouseEnter({ target: { closest: () => null } })
+  await settle(200)
+  tree = draw()
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop') && node.props['data-pinned'] === 'true').length, 1, 'pinned card stays open despite mouse leave or passing over sibling rows')
+  findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-hover-quota'))[0].props.onClick({ target: { closest: () => null } })
+  tree = draw()
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 0, 'clicking the pinned row again closes it')
 })
 
 test('UsageQuotasCard auto-loads quotas, supports multi-account labels, and stays hidden when empty', async () => {
