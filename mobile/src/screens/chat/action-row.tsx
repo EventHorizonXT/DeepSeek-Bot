@@ -10,7 +10,7 @@ import { initialShimmerOpacity, startShimmerLoop } from './shimmer.ts'
 // motion). A status line, not a card — it is the one element allowed between the
 // message list and the composer besides the queued-messages row.
 export function ActionRow({ bot, doing, state = 'thinking', p, dark, active = true, opacity: containerOpacity }: {
-  bot?: Bot
+  bot: Bot
   doing: string
   state?: string
   p: Palette
@@ -19,29 +19,28 @@ export function ActionRow({ bot, doing, state = 'thinking', p, dark, active = tr
   opacity?: Animated.Value
 }) {
   const reduced = useReducedMotion()
-  const running = active && bot !== undefined
   const opacityRef = useRef<Animated.Value | null>(null)
   if (opacityRef.current === null) {
-    opacityRef.current = new Animated.Value(initialShimmerOpacity(reduced, running))
+    opacityRef.current = new Animated.Value(initialShimmerOpacity(reduced, active))
   }
   const opacity = opacityRef.current
   useEffect(() => startShimmerLoop(opacity, {
     reduced,
-    active: running,
+    active,
     useNativeDriver: Platform.OS !== 'web',
     animated: Animated,
-  }), [opacity, reduced, running])
+  }), [opacity, reduced, active])
   if (containerOpacity !== undefined) {
     return (
       <Animated.View pointerEvents={active ? 'box-none' : 'none'} style={[styles.action, { opacity: containerOpacity }]}>
-        {bot !== undefined ? <Avatar bot={bot} dark={dark} size={28} ring={p.main} badge={false} state={state} live pokeable /> : null}
-        {bot !== undefined ? <Animated.Text style={[type.rowPreview, { color: p.ink2, marginLeft: 8, flex: 1, opacity }]} numberOfLines={1}>{doing}…</Animated.Text> : null}
+        <Avatar bot={bot} dark={dark} size={28} ring={p.main} badge={false} state={state} live pokeable />
+        <Animated.Text style={[type.rowPreview, { color: p.ink2, marginLeft: 8, flex: 1, opacity }]} numberOfLines={1}>{doing}…</Animated.Text>
       </Animated.View>
     )
   }
   return (
     <View style={styles.action}>
-      {bot !== undefined ? <Avatar bot={bot} dark={dark} size={28} ring={p.main} badge={false} state={state} live pokeable /> : null}
+      <Avatar bot={bot} dark={dark} size={28} ring={p.main} badge={false} state={state} live pokeable />
       <Animated.Text style={[type.rowPreview, { color: p.ink2, marginLeft: 8, flex: 1, opacity }]} numberOfLines={1}>{doing}…</Animated.Text>
     </View>
   )
