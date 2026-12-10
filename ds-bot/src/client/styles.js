@@ -70,13 +70,16 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-side-top .bt-round{width:30px;height:30px;border:0;background:transparent;color:var(--bt-ink-2)}
 .bt-side-top .bt-round:hover{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-side-top .bt-round svg{width:16px;height:16px}
+@property --bt-sb-alpha{syntax:'<number>';inherits:true;initial-value:0}
 .bt-list{position:relative;display:flex;flex-direction:column;gap:3px;overflow-y:auto;overscroll-behavior:contain;padding-bottom:8px;min-height:0;flex:1 1 auto}
 /* Chromium ignores ::-webkit-scrollbar when scrollbar-width or scrollbar-color (inherited) is non-auto. */
-.bt-side:not(.bt-rail)>.bt-list{margin-right:-12px;scrollbar-gutter:stable;scrollbar-width:auto;scrollbar-color:auto}
+.bt-side:not(.bt-rail)>.bt-list{margin-right:-12px;scrollbar-gutter:stable;scrollbar-width:auto;scrollbar-color:auto;--bt-sb-alpha:0;transition:--bt-sb-alpha .32s ease}
+.bt-side:not(.bt-rail)>.bt-list[data-scrolling]{--bt-sb-alpha:.22;transition-duration:.08s}
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar{width:12px}
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-track{background:transparent}
-.bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb{border:4px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--bt-ink) 16%,transparent) padding-box}
-.bt-side:not(.bt-rail)>.bt-list:hover::-webkit-scrollbar-thumb{background-color:color-mix(in srgb,var(--bt-ink) 30%,transparent)}
+.bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb{border:4px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--bt-ink) calc(var(--bt-sb-alpha) * 100%),transparent) padding-box}
+.bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb:hover,.bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb:active{background:color-mix(in srgb,var(--bt-ink) 32%,transparent) padding-box}
+@media (prefers-reduced-motion:reduce){.bt-side:not(.bt-rail)>.bt-list{transition:none}}
 .bt-tile-wrap{display:flex;justify-content:center;padding:8px 0 14px}
 .bt-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:95px;max-width:100%;box-sizing:border-box;padding:10px 10px 4px;border-radius:16px;border:0;background:transparent;color:var(--bt-ink);cursor:pointer;font-family:inherit;transition:background-color .12s ease}
 .bt-tile:hover{background:var(--bt-hover)}
@@ -134,7 +137,8 @@ html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-le
 .bt-rail .bt-agent-ava{width:44px;height:44px}
 /* Icon rows breathe the way the open column's rows do: 8px of gap puts ~20px
    between avatar edges, the open list's 19px (8px padding + 3px gap + 8px). */
-.bt-rail .bt-list{align-self:stretch;align-items:center;gap:8px}
+.bt-rail .bt-list{align-self:stretch;align-items:center;gap:8px;scrollbar-width:none}
+.bt-rail .bt-list::-webkit-scrollbar{display:none}
 /* The rail's list spans the whole column: the badges and dots that sit on a row's
    edge need room beside the 56px rows, or the list scrolls sideways. */
 .bt-leftcol[data-left=rail]{padding:calc(var(--bt-lc-clear) + 8px) 0 8px}
@@ -313,7 +317,7 @@ html[data-windows-titlebar] body[data-bt-os=macos] .bt-panel [data-window-drag] 
 .bt-dialog{flex:1;display:flex;flex-direction:column;min-width:0}
 .bt-dialog .bt-head{height:62px}
 .bt-dialog-log{flex:1;overflow-y:auto;padding:8px 16px 20px;width:100%;max-width:var(--bt-chat-w,748px);margin:0 auto;box-sizing:border-box}
-.bt-clean-history .bt-dialog-log{max-height:55vh}
+.bt-clean-earlier{display:flex;flex-direction:column;width:100%;max-width:var(--bt-chat-w,748px);margin:0 auto;box-sizing:border-box}
 .bt-dialog-foot{display:flex;justify-content:center;padding:10px 10px 16px}
 .bt-exchange{animation:bt-sheet-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} both,bt-veil-in .24s ease-out both}
 .bt-exchange[data-leaving]{animation:bt-sheet-out .22s cubic-bezier(.4,0,1,1) forwards;pointer-events:none}
@@ -529,6 +533,37 @@ body[data-ds-dark-theme] .bt-scrim{background:rgba(0,0,0,.5)}
 }
 @keyframes bt-page-in{from{transform:translateX(12px)}}
 @keyframes bt-page-out{from{transform:translateX(-12px)}}
+/* A page change as a view transition (page-transition.js): only the title, the back button,
+   the head actions and guide, the tab row and the page are captured, while the rail, the dialog and
+   everything behind it stay live. The old page holds the screen until the new one renders.
+   Boxes move on the shape spring; the pictures only fade, and the page shifts the way it went. */
+:root.bt-page-move{view-transition-name:none}
+:root.bt-page-move::view-transition{pointer-events:none}
+:root.bt-page-move .bt-settings-head h2{view-transition-name:bt-set-title}
+:root.bt-page-move .bt-settings-head>.bt-icon-btn{view-transition-name:bt-set-back}
+:root.bt-page-move .bt-settings-head .bt-settings-actions{view-transition-name:bt-set-actions}
+:root.bt-page-move .bt-settings-head .bt-tour-trigger{view-transition-name:bt-set-guide}
+:root.bt-page-move .bt-settings-anchors{view-transition-name:bt-set-tabs}
+:root.bt-page-move :is(.bt-settings-main>.bt-settings-page,.bt-settings-usage:not([data-off])){view-transition-name:bt-set-page}
+:root.bt-page-move::view-transition-group(*){animation-duration:${SPRING_SHAPE.duration}ms;animation-timing-function:${SPRING_SHAPE.easing}}
+:root.bt-page-move::view-transition-group(bt-set-page){overflow:clip}
+:root.bt-page-move::view-transition-old(bt-set-title),:root.bt-page-move::view-transition-new(bt-set-title),:root.bt-page-move::view-transition-old(bt-set-actions),:root.bt-page-move::view-transition-new(bt-set-actions){width:auto;height:100%;object-fit:none}
+:root.bt-page-move::view-transition-old(bt-set-actions),:root.bt-page-move::view-transition-new(bt-set-actions){left:auto;right:0}
+:root.bt-page-move::view-transition-old(*),:root.bt-page-move::view-transition-new(*){mix-blend-mode:plus-lighter;animation-duration:.2s;animation-timing-function:ease;animation-fill-mode:both}
+:root.bt-page-move::view-transition-old(*){animation-name:bt-vt-out}
+:root.bt-page-move::view-transition-new(*){animation-name:bt-fade}
+:root.bt-page-move::view-transition-old(bt-set-page){animation:bt-vt-out .14s ease-out both}
+:root.bt-page-move::view-transition-new(bt-set-page){animation:bt-fade .22s ease-out both,bt-vt-from ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} both}
+:root.bt-page-move:is([data-bt-page-move=in],[data-bt-page-move=out])::view-transition-old(bt-set-page){animation:bt-vt-out .16s ease-out both,bt-vt-to ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} both}
+:root.bt-page-move[data-bt-page-move=in]::view-transition-image-pair(bt-set-page){--bt-vt-from:24px 0;--bt-vt-to:-24px 0}
+:root.bt-page-move[data-bt-page-move=out]::view-transition-image-pair(bt-set-page){--bt-vt-from:-24px 0;--bt-vt-to:24px 0}
+:root.bt-page-move[data-bt-page-move=down]::view-transition-image-pair(bt-set-page){--bt-vt-from:0 10px}
+:root.bt-page-move[data-bt-page-move=up]::view-transition-image-pair(bt-set-page){--bt-vt-from:0 -10px}
+:root.bt-page-move[data-bt-page-move=right]::view-transition-image-pair(bt-set-page){--bt-vt-from:16px 0}
+:root.bt-page-move[data-bt-page-move=left]::view-transition-image-pair(bt-set-page){--bt-vt-from:-16px 0}
+@keyframes bt-vt-out{to{opacity:0}}
+@keyframes bt-vt-from{from{translate:var(--bt-vt-from,0 0)}}
+@keyframes bt-vt-to{to{translate:var(--bt-vt-to,0 0)}}
 .bt-settings-close{position:absolute;top:20px;right:20px;width:32px;height:32px;border-radius:50%;border:0;background:var(--bt-hover);color:var(--bt-ink-2);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 .bt-settings-close:hover{background:var(--bt-active);color:var(--bt-ink)}
 .bt-settings-form{display:flex;flex-direction:column;gap:20px}

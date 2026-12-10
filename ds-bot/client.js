@@ -49,6 +49,50 @@ var ZH, HOST_ERRORS, HOST_ZH;
 var init_zh = __esm({
   "src/client/locales/zh.js"() {
     ZH = {
+      "Install Grok CLI": "安装 Grok CLI",
+      "Downloading Grok CLI…": "正在下载 Grok CLI…",
+      "Downloading Grok CLI… {percent}%": "正在下载 Grok CLI… {percent}%",
+      "Setting up Grok CLI…": "正在配置 Grok CLI…",
+      "Connection method": "连接方式",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "X 平台 API",
+      "X API Bearer Token": "X API Bearer Token",
+      "Open X Developer Console": "打开 X 开发者控制台",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "自动安装 Grok CLI 并登录 SpaceXSI 账号",
+      "Uses your SpaceXSI plan — no X API credits required": "使用 SpaceXSI 套餐额度，无需 X 平台 API 余额",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "回调地址",
+      "Client secret (saved)": "Client Secret（已保存）",
+      "Direct messages": "私信权限",
+      "Use Bearer Token instead": "改用 Bearer Token",
+      "Use OAuth 2.0 instead": "改用 OAuth 2.0",
+      "Sign in with X": "使用 X 登录",
+      "Search, read, and post on X": "在 X 搜索、阅读与发帖互动",
+      "Enter your X OAuth 2.0 Client ID.": "请输入 X OAuth 2.0 Client ID。",
+      "Invalid X OAuth 2.0 Client ID.": "无效的 X OAuth 2.0 Client ID。",
+      "Invalid X OAuth 2.0 Client Secret.": "无效的 X OAuth 2.0 Client Secret。",
+      "X sign-in timed out. Try again.": "X 登录已超时，请重试。",
+      "Start X OAuth sign-in first.": "请先开始 X OAuth 登录。",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "X 平台 API 拒绝了当前凭证，请重新登录或更新令牌。",
+      "Custom CLI path": "自定义 CLI 路径",
+      "Grok CLI path": "Grok CLI 路径",
+      "Search public X posts, profiles, and threads": "搜索 X 公开推文、主页与话题串",
+      "Paste your X Platform API Bearer Token first.": "请先粘贴 X 平台 API Bearer Token。",
+      "Invalid X Platform API Bearer Token.": "无效的 X 平台 API Bearer Token。",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "X 平台 API 拒绝了该 Bearer Token，请更新后重新连接。",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "缺少 X 平台 API Bearer Token，请重新连接 X。",
+      "X Platform API request timed out.": "X 平台 API 请求超时。",
+      "Grok CLI is not installed.": "尚未安装 Grok CLI。",
+      "Grok CLI is not signed in.": "Grok CLI 尚未登录。",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Grok CLI 登录已过期或未登录，请重新登录以连接 X。",
+      "Could not install Grok CLI.": "无法安装 Grok CLI。",
+      "Grok CLI sign-in failed. Try again.": "Grok CLI 登录失败，请重试。",
+      "Grok CLI sign-in did not complete. Try again.": "Grok CLI 登录未完成，请重试。",
+      "Invalid Grok model name.": "无效的 Grok 模型名称。",
+      "Invalid Grok CLI path.": "无效的 Grok CLI 路径。",
+      "X query was canceled.": "已取消 X 查询。",
+      "X query timed out while waiting for Grok CLI.": "等待 Grok CLI 响应超时。",
+      "X query output exceeded the maximum size limit.": "X 查询返回内容超出大小上限。",
       "Code mode": "代码模式",
       "Code mode: {mode}": "代码模式：{mode}",
       "Follow the profile setting (off unless enabled).": "跟随配置默认设置（未启用时关闭）。",
@@ -85,6 +129,7 @@ var init_zh = __esm({
       "Message not found in history": "历史记录中未找到该消息",
       "Recent Bots": "最近的 Bot",
       "Open DS Bot": "打开 DS Bot",
+      "Reload team view": "重新载入团队界面",
       "Settings…": "设置…",
       "Quit DS Bot": "退出 DS Bot",
       "Session views": "会话视图",
@@ -228,16 +273,16 @@ var init_zh = __esm({
       "ChatGPT is temporarily unavailable. Retry without signing out.": "ChatGPT 暂时不可用，请重试，无需退出登录。",
       "Could not read the ChatGPT connection. Retry.": "无法读取 ChatGPT 连接状态，请重试。",
       "Checking ChatGPT connection…": "正在检查 ChatGPT 连接…",
-      "xAI plan": "xAI 套餐",
-      "Sign in with xAI": "使用 xAI 登录",
+      "SpaceXSI plan": "SpaceXSI 套餐",
+      "Sign in with SpaceXSI": "使用 SpaceXSI 登录",
       "Browser sign-in": "浏览器登录",
       "Use a device code instead": "改用设备码登录",
-      "Sign in to use your xAI plan": "登录以使用你的 xAI 套餐",
-      "Your xAI session expired or was revoked. Sign in again.": "你的 xAI 会话已过期或被撤销，请重新登录。",
-      "xAI is temporarily unavailable. Retry without signing out.": "xAI 暂时不可用，请重试，无需退出登录。",
-      "Could not read the xAI plan connection. Retry.": "无法读取 xAI 套餐连接状态，请重试。",
-      "Checking xAI plan connection…": "正在检查 xAI 套餐连接…",
-      "No models are available for this xAI account.": "此 xAI 账户暂无可用模型。",
+      "Sign in to use your SpaceXSI plan": "登录以使用你的 SpaceXSI 套餐",
+      "Your SpaceXSI session expired or was revoked. Sign in again.": "你的 SpaceXSI 会话已过期或被撤销，请重新登录。",
+      "SpaceXSI is temporarily unavailable. Retry without signing out.": "SpaceXSI 暂时不可用，请重试，无需退出登录。",
+      "Could not read the SpaceXSI plan connection. Retry.": "无法读取 SpaceXSI 套餐连接状态，请重试。",
+      "Checking SpaceXSI plan connection…": "正在检查 SpaceXSI 套餐连接…",
+      "No models are available for this SpaceXSI account.": "此 SpaceXSI 账户暂无可用模型。",
       "Enable plan usage": "启用套餐用量",
       "Sign out": "退出登录",
       "Plan usage enabled": "套餐用量已启用",
@@ -593,7 +638,7 @@ var init_zh = __esm({
       "Plan type": "计费方式",
       "Region": "地区",
       "ChatGPT Plan": "ChatGPT Plan",
-      "xAI Plan": "xAI Plan",
+      "SpaceXSI Plan": "SpaceXSI Plan",
       "Add at least one model, or paste the API key to fetch models": "请至少添加一个模型，或粘贴 API Key 以拉取模型",
       Provider: "服务商",
       "Choose a provider": "选择服务商",
@@ -1953,18 +1998,18 @@ var init_zh = __esm({
       "Opened a new GitHub issue. The diagnostics are long, so they are on the clipboard: paste them into the issue.": "已打开新的 GitHub issue。诊断信息太长，已复制到剪贴板，请粘贴到 issue 里。",
       "Opened a new GitHub issue. Copy the diagnostics below into it.": "已打开新的 GitHub issue。请把下面的诊断信息复制进去。",
       "Downloaded the log. Keys, tokens, and your home folder are hidden in it.": "已下载日志。里面的密钥、令牌和用户目录都已隐藏。",
-      "DS Bot telemetry": "DS Bot 遥测",
+      "DS Bot data": "DS Bot 数据",
       "Anonymous usage statistics": "匿名使用统计",
-      "Daily active count, versions, OS, and built-in feature overview. Sent at most once per day.": "日活统计、版本、系统及内置功能概览，每天最多发送一次。",
+      "Daily active count, versions, OS, built-in features, and rough token totals.": "日活、版本、系统、内置功能和大致用量。",
       "Anonymous error reports": "匿名错误报告",
       "Error codes and DS Bot source frames only. No messages, file paths, or chats.": "仅包含错误码与 DS Bot 源码位置，不含报错原文、文件路径和聊天内容。",
       "Anonymous ID": "匿名 ID",
       "Rotates monthly on {month}": "按月自动轮换，当前 {month}",
       "Recently sent data": "最近发送的数据",
       "Inspect the exact JSON sent from this computer (last 20 entries).": "查看本机实际发出的完整 JSON 原文（保留最近 20 条）。",
-      "No telemetry data has been sent yet.": "尚未发送过任何遥测数据。",
+      "No data has been sent yet.": "尚未发送过任何数据。",
       "Privacy policy": "隐私政策",
-      "Telemetry is disabled by {env}.": "遥测已由环境变量 {env} 关闭。",
+      "Data sharing is disabled by {env}.": "已由环境变量 {env} 关闭。",
       "DeepSeek Harness": "DeepSeek Harness",
       "Upload Session Log to DeepSeek API": "使用 DeepSeek 官方 API 时上传 Session Log",
       "Sends incremental session logs to DeepSeek when using the official DeepSeek API. Private Bots are always excluded.": "调用 DeepSeek 官方模型 API 时向 DeepSeek 上传增量会话日志。隐私 Bot 始终排除在外。",
@@ -1976,7 +2021,7 @@ var init_zh = __esm({
       "Chats, memories, secrets, file paths, Bot names, private Bots, and IP addresses are never sent.": "对话、记忆、密钥、文件路径、Bot 名称、隐私 Bot 及 IP 地址绝不会发送。",
       "Change anytime in Settings → About DS Bot → Privacy.": "随时可在「设置 → 关于 DS Bot → 隐私」中修改或关闭。",
       "Turn all off": "全部关闭",
-      "Daily active count, versions, OS, and built-in feature toggles. Random ID rotates monthly.": "日活、版本、系统与内置功能使用概览，随机 ID 每月自动轮换。",
+      "Daily active count, versions, OS, built-in features, and rough token totals. Random ID rotates monthly.": "日活、版本、系统、内置功能和大致用量，随机 ID 每月自动轮换。",
       "Error codes and DS Bot source line frames only — no messages, paths, or chats.": "仅错误码与 DS Bot 源码行号，不含报错文本、路径和聊天内容。",
       "Cleared the error log.": "已清空错误日志。",
       "Recent errors": "最近的错误",
@@ -2288,6 +2333,7 @@ var init_zh = __esm({
       "Finish sign-in": "完成登录",
       "Open {host}": "打开 {host}",
       "Client ID": "Client ID",
+      "Client secret (optional)": "Client secret(可选)",
       "Optional client secret": "可选 Client Secret",
       "Client secret": "Client Secret",
       "In OAuth & Permissions at {app}, add this redirect URL:": "在 {app} 的 OAuth & Permissions 里添加这个重定向地址：",
@@ -3184,6 +3230,26 @@ var init_zh = __esm({
       "Reasoning": "推理",
       "Reasoning levels": "推理档位",
       "Remove model": "移除模型",
+      "OK": "正常",
+      "No key": "未设密钥",
+      "Enter the endpoint first": "请先填写接口地址",
+      "Choose built-in models": "选择内置模型",
+      "Connected · {latency}": "已连通 · {latency}",
+      "Test {name}": "测试 {name}",
+      "Test model": "测试模型",
+      "Keep at least one model": "至少保留一个模型",
+      "Connection failed": "连接失败",
+      "Connected · {count} models": "已连通 · {count} 个模型",
+      "Connected · {count} models · {latency}": "已连通 · {count} 个模型 · {latency}",
+      "Connected · {model} · {latency}": "已连通 · {model} · {latency}",
+      "Connection timed out": "连接超时",
+      "Save changes first to test this model": "请先保存更改再测试此模型",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "请先保存新的接口地址，或粘贴 API Key 后再获取模型",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "请先保存新的接口地址，或粘贴 API Key 后再测试",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "接口返回了 HTML 页面而非 API 响应，请检查接口地址",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "接口未返回有效的 JSON API 响应，请检查接口地址",
+      "The endpoint redirected the request; enter the final URL directly": "接口发生了重定向，请直接填写最终地址",
+      "The model returned an empty response": "模型返回了空响应",
       "Reorder {name}": "调整 {name} 的顺序",
       "Restore default models": "恢复默认模型",
       "Restore the built-in model list": "恢复内置模型列表",
@@ -3246,12 +3312,12 @@ var init_zh = __esm({
       "Jitter must be between 0 and 1": "抖动必须在 0 到 1 之间",
       "Model customizations must be an object": "模型自定义格式不对",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "这个连接请用 ChatGPT 登录和退出来管理，不用 API 密钥。",
-      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "这个连接请用 xAI 套餐登录和退出来管理，不用 API 密钥。",
-      "Use xAI plan sign-in to add this connection.": "请使用 xAI 套餐登录添加此连接。",
-      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "请使用 xAI 套餐退出断开此连接，其模型路由会被保留。",
-      "xAI sign-in code expired. Try again.": "xAI 登录验证码已过期，请重试。",
-      "xAI sign-in timed out. Try again.": "xAI 登录已超时，请重试。",
-      "xAI sign-in was canceled.": "已取消 xAI 登录。",
+      "Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.": "这个连接请用 SpaceXSI 套餐登录和退出来管理，不用 API 密钥。",
+      "Use SpaceXSI plan sign-in to add this connection.": "请使用 SpaceXSI 套餐登录添加此连接。",
+      "Use SpaceXSI plan sign-out to disconnect this connection; its model route is retained.": "请使用 SpaceXSI 套餐退出断开此连接，其模型路由会被保留。",
+      "SpaceXSI sign-in code expired. Try again.": "SpaceXSI 登录验证码已过期，请重试。",
+      "SpaceXSI sign-in timed out. Try again.": "SpaceXSI 登录已超时，请重试。",
+      "SpaceXSI sign-in was canceled.": "已取消 SpaceXSI 登录。",
       "Click a provider to set its API key, endpoint, and models.": "点击服务商，设置它的 API 密钥、接口和模型。",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "点这里添加常用服务商，或自定义 OpenAI、Anthropic、Gemini 接口。",
       "Fix the highlighted fields": "请先改正标红的输入",
@@ -3377,6 +3443,8 @@ var init_zh = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "$1 里的 Bot 团队已在另一个 dsh 中打开（$2）。这个窗口只能查看，不能修改；关掉另一个后刷新。"],
       [/^HTTP (\d+)$/, "请求失败（HTTP $1）"],
       [/^GitHub answered (\d+)$/, "GitHub 返回了 $1"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "在 PATH 中找不到 Grok CLI（$1）。"],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "无法运行 Grok CLI（$1）。"],
       [/^Keep the name under (\d+) characters$/, "名字不能超过 $1 个字"],
       [/^Give the full path of the folder, not (.+)$/, "请填写文件夹的完整路径，而不是 $1"],
       [/^The avatar library holds at most (\d+) photos\.$/, "头像库最多放 $1 张照片"],
@@ -3640,6 +3708,13 @@ var init_zh = __esm({
       "Recent steps": "最近的操作",
       "failed": "失败",
       "Allow {name} to use {app}?": "允许 {name} 使用 {app} 吗？",
+      "Allow {name} to run this command?": "允许 {name} 运行这条命令吗？",
+      "Allow running this command?": "允许运行这条命令吗？",
+      "Allow {name} to edit this file?": "允许 {name} 修改这个文件吗？",
+      "Allow editing this file?": "允许修改这个文件吗？",
+      "Allow {name} to use {tool}?": "允许 {name} 使用 {tool} 吗？",
+      "Allow using {tool}?": "允许使用 {tool} 吗？",
+      "Allow {name} to continue?": "允许 {name} 继续吗？",
       "Allow {name} to use all apps without asking": "允许 {name} 使用所有应用，不再逐个询问",
       "This time": "这一次",
       "Always": "一直允许",
@@ -3944,7 +4019,64 @@ var init_zh = __esm({
       "SSH target": "SSH 目标主机",
       "Remote port": "远端端口",
       "SSH port": "SSH 端口",
-      "Identity file": "私钥路径"
+      "Identity file": "私钥路径",
+      "Thread map": "对话脉络",
+      "Toggle Thread map": "打开/关闭对话脉络",
+      "Thread map view": "对话脉络视图",
+      "Flow": "流程图",
+      "To-dos": "待办",
+      "All parts": "全部段",
+      "This part": "当前段",
+      "Showing all parts ({count})": "显示全部 {count} 段",
+      "Showing current part only": "仅显示当前段",
+      "Re-analyze with AI": "用 AI 重新梳理",
+      "Update map with AI": "用 AI 更新脉络",
+      "Analyze branches and to-dos with AI": "用 AI 识别分支与遗留待办",
+      "Analyze": "AI 梳理",
+      "Analyzing branches and follow-ups…": "正在梳理分支与遗留事项…",
+      "1 new turn since last analysis": "上次梳理后新增 1 轮对话",
+      "{count} new turns since last analysis": "上次梳理后新增 {count} 轮对话",
+      "Quick outline": "快速脉络",
+      "{turns} turns": "{turns} 轮",
+      "No timeline yet": "还没有对话脉络",
+      "Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos.": "发送消息后，这里会自动记录初始目标、话题分叉收拢与遗留待办。",
+      "Jump to opening message": "跳回开头消息",
+      "Started with": "最初想解决",
+      "Detoured on {label}": "当前分支：{label}",
+      "Branches": "分支",
+      "Conversation timeline": "对话时间轴",
+      "Jump to {turn}": "跳转到 {turn}",
+      "Jump to message": "跳转到消息",
+      "Hide node details": "收起节点详情",
+      "Show node details": "展开节点详情",
+      "Part {n}": "第 {n} 段",
+      "Merged {label}": "已收拢：{label}",
+      "Open branch": "未收拢分支",
+      "+{count} hidden": "展开其余 {count} 步",
+      "Fold {count}": "折叠 {count} 步",
+      "1 to-do": "1 条待办",
+      "{count} to-dos": "{count} 条待办",
+      "This node is in an earlier part. Scroll up in the chat to load earlier messages.": "该节点位于更早的段中，请在对话区向上滚动加载更早消息。",
+      "Jump to chat": "跳到对话",
+      "Save as to-do": "加入待办",
+      'Follow up on "{title}": ': "跟进「{title}」：",
+      "1 open to-do": "1 条遗留待办",
+      "{count} open to-dos": "{count} 条遗留待办",
+      "Add a follow-up to-do…": "添加遗留待办…",
+      "Add a follow-up to-do": "添加遗留待办",
+      "Add to-do": "添加待办",
+      "Filtered by {title}": "已按节点筛选：{title}",
+      "No leftover to-dos": "暂无遗留待办",
+      "Run AI analysis to catch open items buried in replies, or add one above.": "点右上角「AI 梳理」自动提取遗留事项，或在上方手动添加。",
+      "Open questions and follow-up tasks from this chat appear here.": "对话中未解决的问题与后续事项会整理在这里。",
+      "Clear done": "清除已完成",
+      "Shared": "已同步群待办",
+      "Manual": "手动",
+      "Add to group to-dos": "同步到群待办",
+      "Remove to-do": "删除待办",
+      "Mark incomplete: {text}": "标为未完成：{text}",
+      "Mark complete: {text}": "标为已完成：{text}",
+      "Follow up on: {text}": "继续处理这项待办：{text}"
     };
     Object.assign(ZH, HOST_ZH);
   }
@@ -4098,6 +4230,50 @@ var JA, HOST_ERRORS_JA, DSH_JA;
 var init_ja = __esm({
   "src/client/locales/ja.js"() {
     JA = {
+      "Install Grok CLI": "Grok CLI をインストール",
+      "Downloading Grok CLI…": "Grok CLI をダウンロード中…",
+      "Downloading Grok CLI… {percent}%": "Grok CLI をダウンロード中… {percent}%",
+      "Setting up Grok CLI…": "Grok CLI を設定中…",
+      "Connection method": "接続方法",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "X プラットフォーム API",
+      "X API Bearer Token": "X API Bearer トークン",
+      "Open X Developer Console": "X Developer Console を開く",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Grok CLI を自動インストールして SpaceXSI でサインイン",
+      "Uses your SpaceXSI plan — no X API credits required": "SpaceXSI プランを利用（X API クレジット不要）",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "コールバック URL",
+      "Client secret (saved)": "クライアントシークレット（保存済み）",
+      "Direct messages": "ダイレクトメッセージ",
+      "Use Bearer Token instead": "代わりに Bearer トークンを使う",
+      "Use OAuth 2.0 instead": "代わりに OAuth 2.0 を使う",
+      "Sign in with X": "X でサインイン",
+      "Search, read, and post on X": "X の検索・閲覧・投稿を行う",
+      "Enter your X OAuth 2.0 Client ID.": "X OAuth 2.0 クライアント ID を入力してください。",
+      "Invalid X OAuth 2.0 Client ID.": "無効な X OAuth 2.0 クライアント ID です。",
+      "Invalid X OAuth 2.0 Client Secret.": "無効な X OAuth 2.0 クライアントシークレットです。",
+      "X sign-in timed out. Try again.": "X のサインインがタイムアウトしました。もう一度お試しください。",
+      "Start X OAuth sign-in first.": "先に X OAuth サインインを開始してください。",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "X プラットフォーム API が認証情報を拒否しました。再サインインまたはトークンを更新してください。",
+      "Custom CLI path": "CLI パスを指定",
+      "Grok CLI path": "Grok CLI のパス",
+      "Search public X posts, profiles, and threads": "X の公開ポスト・プロフィール・スレッドを検索",
+      "Paste your X Platform API Bearer Token first.": "まず X プラットフォーム API の Bearer トークンを貼り付けてください。",
+      "Invalid X Platform API Bearer Token.": "無効な X プラットフォーム API の Bearer トークンです。",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "X プラットフォーム API が Bearer トークンを拒否しました。トークンを更新して再接続してください。",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "X プラットフォーム API の Bearer トークンがありません。続行するには X を再接続してください。",
+      "X Platform API request timed out.": "X プラットフォーム API のリクエストがタイムアウトしました。",
+      "Grok CLI is not installed.": "Grok CLI がインストールされていません。",
+      "Grok CLI is not signed in.": "Grok CLI にサインインしていません。",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Grok CLI のセッションが期限切れか未サインインです。再度サインインして X に接続してください。",
+      "Could not install Grok CLI.": "Grok CLI をインストールできませんでした。",
+      "Grok CLI sign-in failed. Try again.": "Grok CLI のサインインに失敗しました。もう一度お試しください。",
+      "Grok CLI sign-in did not complete. Try again.": "Grok CLI のサインインが完了しませんでした。もう一度お試しください。",
+      "Invalid Grok model name.": "無効な Grok モデル名です。",
+      "Invalid Grok CLI path.": "無効な Grok CLI のパスです。",
+      "X query was canceled.": "X の検索がキャンセルされました。",
+      "X query timed out while waiting for Grok CLI.": "Grok CLI の応答待ちがタイムアウトしました。",
+      "X query output exceeded the maximum size limit.": "X の検索結果が最大サイズを超えました。",
       "Code mode": "コードモード",
       "Code mode: {mode}": "コードモード：{mode}",
       "Follow the profile setting (off unless enabled).": "プロファイル設定に従います（有効化されない限りオフ）。",
@@ -4134,6 +4310,7 @@ var init_ja = __esm({
       "Message not found in history": "履歴にこのメッセージが見つかりませんでした",
       "Recent Bots": "最近の Bot",
       "Open DS Bot": "DS Bot を開く",
+      "Reload team view": "チーム画面を再読み込み",
       "Settings…": "設定…",
       "Quit DS Bot": "DS Bot を終了",
       "Session views": "セッション表示",
@@ -4312,16 +4489,16 @@ var init_ja = __esm({
       "ChatGPT is temporarily unavailable. Retry without signing out.": "ChatGPT は一時的に利用できません。サインアウトせずに再試行してください。",
       "Could not read the ChatGPT connection. Retry.": "ChatGPT の接続状態を取得できませんでした。再試行してください。",
       "Checking ChatGPT connection…": "ChatGPT の接続を確認中…",
-      "xAI plan": "xAI プラン",
-      "Sign in with xAI": "xAI でサインイン",
+      "SpaceXSI plan": "SpaceXSI プラン",
+      "Sign in with SpaceXSI": "SpaceXSI でサインイン",
       "Browser sign-in": "ブラウザーでサインイン",
       "Use a device code instead": "デバイスコードでサインイン",
-      "Sign in to use your xAI plan": "xAI プランを使うにはサインインしてください",
-      "Your xAI session expired or was revoked. Sign in again.": "xAI セッションが期限切れか取り消されました。再度サインインしてください。",
-      "xAI is temporarily unavailable. Retry without signing out.": "xAI は一時的に利用できません。サインアウトせずに再試行してください。",
-      "Could not read the xAI plan connection. Retry.": "xAI プランの接続状態を取得できませんでした。再試行してください。",
-      "Checking xAI plan connection…": "xAI プランの接続を確認中…",
-      "No models are available for this xAI account.": "この xAI アカウントで利用できるモデルはありません。",
+      "Sign in to use your SpaceXSI plan": "SpaceXSI プランを使うにはサインインしてください",
+      "Your SpaceXSI session expired or was revoked. Sign in again.": "SpaceXSI セッションが期限切れか取り消されました。再度サインインしてください。",
+      "SpaceXSI is temporarily unavailable. Retry without signing out.": "SpaceXSI は一時的に利用できません。サインアウトせずに再試行してください。",
+      "Could not read the SpaceXSI plan connection. Retry.": "SpaceXSI プランの接続状態を取得できませんでした。再試行してください。",
+      "Checking SpaceXSI plan connection…": "SpaceXSI プランの接続を確認中…",
+      "No models are available for this SpaceXSI account.": "この SpaceXSI アカウントで利用できるモデルはありません。",
       "Enable plan usage": "プランの利用を有効にする",
       "Sign out": "サインアウト",
       "Plan usage enabled": "プランの利用は有効です",
@@ -4778,7 +4955,7 @@ var init_ja = __esm({
       "Plan type": "プラン種別",
       "Region": "地域",
       "ChatGPT Plan": "ChatGPT Plan",
-      "xAI Plan": "xAI Plan",
+      "SpaceXSI Plan": "SpaceXSI Plan",
       "Add at least one model, or paste the API key to fetch models": "モデルを少なくとも 1 つ追加するか、API キーを貼り付けてモデルを取得してください",
       "Provider": "プロバイダー",
       "Choose a provider": "プロバイダーを選択",
@@ -5898,18 +6075,18 @@ var init_ja = __esm({
       "Opened a new GitHub issue. The diagnostics are long, so they are on the clipboard: paste them into the issue.": "GitHub Issue を開きました。診断情報が長いためクリップボードにコピーしました。Issue に貼り付けてください。",
       "Opened a new GitHub issue. Copy the diagnostics below into it.": "GitHub Issue を開きました。下の診断情報をコピーして貼り付けてください。",
       "Downloaded the log. Keys, tokens, and your home folder are hidden in it.": "ログをダウンロードしました。シークレット、トークン、ホームフォルダのパスは伏せられています。",
-      "DS Bot telemetry": "DS Bot テレメトリ",
+      "DS Bot data": "DS Bot データ",
       "Anonymous usage statistics": "匿名の利用統計",
-      "Daily active count, versions, OS, and built-in feature overview. Sent at most once per day.": "日次アクティブ数、バージョン、OS、組み込み機能の概要。1日最大1回送信されます。",
+      "Daily active count, versions, OS, built-in features, and rough token totals.": "日次アクティブ数、バージョン、OS、組み込み機能、概算トークン量。",
       "Anonymous error reports": "匿名のエラーレポート",
       "Error codes and DS Bot source frames only. No messages, file paths, or chats.": "エラーコードと DS Bot のソース行情報のみ。メッセージ、ファイルパス、チャットは含みません。",
       "Anonymous ID": "匿名 ID",
       "Rotates monthly on {month}": "毎月自動更新、現在 {month}",
       "Recently sent data": "最近送信されたデータ",
       "Inspect the exact JSON sent from this computer (last 20 entries).": "このコンピュータから実際に送信された JSON を確認できます（直近 20 件）。",
-      "No telemetry data has been sent yet.": "まだテレメトリデータは送信されていません。",
+      "No data has been sent yet.": "まだデータは送信されていません。",
       "Privacy policy": "プライバシーポリシー",
-      "Telemetry is disabled by {env}.": "テレメトリは {env} により無効化されています。",
+      "Data sharing is disabled by {env}.": "データ送信は {env} により無効化されています。",
       "DeepSeek Harness": "DeepSeek Harness",
       "Upload Session Log to DeepSeek API": "DeepSeek 公式 API 利用時にセッションログを送信",
       "Sends incremental session logs to DeepSeek when using the official DeepSeek API. Private Bots are always excluded.": "DeepSeek 公式 API の利用時に差分セッションログを DeepSeek へ送信します。プライベート Bot は常に除外されます。",
@@ -5921,7 +6098,7 @@ var init_ja = __esm({
       "Chats, memories, secrets, file paths, Bot names, private Bots, and IP addresses are never sent.": "チャット、メモリ、シークレット、ファイルパス、Bot 名、プライベート Bot、IP アドレスは一切送信されません。",
       "Change anytime in Settings → About DS Bot → Privacy.": "設定 → DS Bot について → プライバシー でいつでも変更できます。",
       "Turn all off": "すべてオフ",
-      "Daily active count, versions, OS, and built-in feature toggles. Random ID rotates monthly.": "日次アクティブ数、バージョン、OS、組み込み機能の利用状況。ランダム ID は毎月更新されます。",
+      "Daily active count, versions, OS, built-in features, and rough token totals. Random ID rotates monthly.": "日次アクティブ数、バージョン、OS、組み込み機能、概算トークン量。ランダム ID は毎月更新されます。",
       "Error codes and DS Bot source line frames only — no messages, paths, or chats.": "エラーコードと DS Bot ソース行のみ。メッセージ・パス・チャットは送信しません。",
       "Cleared the error log.": "エラーログを消去しました。",
       "Recent errors": "最近のエラー",
@@ -6224,6 +6401,7 @@ var init_ja = __esm({
       "Finish sign-in": "サインインを完了",
       "Open {host}": "{host} を開く",
       "Client ID": "Client ID",
+      "Client secret (optional)": "Client Secret（任意）",
       "Optional client secret": "任意の Client Secret",
       "Client secret": "Client Secret",
       "In OAuth & Permissions at {app}, add this redirect URL:": "{app} の OAuth & Permissions に、このリダイレクト URL を追加してください：",
@@ -6574,6 +6752,13 @@ var init_ja = __esm({
       "Recent steps": "最近の操作",
       "failed": "失敗",
       "Allow {name} to use {app}?": "{name} に {app} の使用を許可しますか？",
+      "Allow {name} to run this command?": "{name} にこのコマンドの実行を許可しますか？",
+      "Allow running this command?": "このコマンドの実行を許可しますか？",
+      "Allow {name} to edit this file?": "{name} にこのファイルの編集を許可しますか？",
+      "Allow editing this file?": "このファイルの編集を許可しますか？",
+      "Allow {name} to use {tool}?": "{name} に {tool} の使用を許可しますか？",
+      "Allow using {tool}?": "{tool} の使用を許可しますか？",
+      "Allow {name} to continue?": "{name} の続行を許可しますか？",
       "Allow {name} to use all apps without asking": "{name} にすべてのアプリの使用を確認なしで許可",
       "This time": "今回のみ",
       "Always": "常に許可",
@@ -7476,6 +7661,26 @@ var init_ja = __esm({
       "Reasoning": "推論",
       "Reasoning levels": "推論レベル",
       "Remove model": "モデルを削除",
+      "OK": "OK",
+      "No key": "キーなし",
+      "Enter the endpoint first": "先にエンドポイントを入力してください",
+      "Choose built-in models": "内蔵モデルから選択",
+      "Connected · {latency}": "接続済み · {latency}",
+      "Test {name}": "{name} をテスト",
+      "Test model": "モデルをテスト",
+      "Keep at least one model": "少なくとも 1 つのモデルを残してください",
+      "Connection failed": "接続に失敗しました",
+      "Connected · {count} models": "接続済み · {count} 件のモデル",
+      "Connected · {count} models · {latency}": "接続済み · {count} 件のモデル · {latency}",
+      "Connected · {model} · {latency}": "接続済み · {model} · {latency}",
+      "Connection timed out": "接続がタイムアウトしました",
+      "Save changes first to test this model": "このモデルをテストするには先に変更を保存してください",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "先にエンドポイントの変更を保存するか、API キーを貼り付けてから取得してください",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "先にエンドポイントの変更を保存するか、API キーを貼り付けてからテストしてください",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "API 応答ではなく HTML が返されました。エンドポイント URL を確認してください",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "有効な JSON API 応答が返されませんでした。エンドポイント URL を確認してください",
+      "The endpoint redirected the request; enter the final URL directly": "リクエストがリダイレクトされました。最終 URL を直接入力してください",
+      "The model returned an empty response": "モデルから空の応答が返されました",
       "Reorder {name}": "{name} を並べ替え",
       "Restore default models": "デフォルトのモデルに戻す",
       "Restore the built-in model list": "組み込みのモデル一覧に戻す",
@@ -7538,12 +7743,12 @@ var init_ja = __esm({
       "Jitter must be between 0 and 1": "ジッターは 0 から 1 の間にしてください",
       "Model customizations must be an object": "モデルのカスタマイズの形式が正しくありません",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "この接続は API キーではなく、ChatGPT のサインインとサインアウトで管理してください。",
-      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "この接続は API キーではなく、xAI プランのサインインとサインアウトで管理してください。",
-      "Use xAI plan sign-in to add this connection.": "この接続を追加するには xAI プランでサインインしてください。",
-      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "この接続を解除するには xAI プランからサインアウトしてください。モデルルートは保持されます。",
-      "xAI sign-in code expired. Try again.": "xAI サインインコードの有効期限が切れました。もう一度お試しください。",
-      "xAI sign-in timed out. Try again.": "xAI へのサインインがタイムアウトしました。もう一度お試しください。",
-      "xAI sign-in was canceled.": "xAI へのサインインはキャンセルされました。",
+      "Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.": "この接続は API キーではなく、SpaceXSI プランのサインインとサインアウトで管理してください。",
+      "Use SpaceXSI plan sign-in to add this connection.": "この接続を追加するには SpaceXSI プランでサインインしてください。",
+      "Use SpaceXSI plan sign-out to disconnect this connection; its model route is retained.": "この接続を解除するには SpaceXSI プランからサインアウトしてください。モデルルートは保持されます。",
+      "SpaceXSI sign-in code expired. Try again.": "SpaceXSI サインインコードの有効期限が切れました。もう一度お試しください。",
+      "SpaceXSI sign-in timed out. Try again.": "SpaceXSI へのサインインがタイムアウトしました。もう一度お試しください。",
+      "SpaceXSI sign-in was canceled.": "SpaceXSI へのサインインはキャンセルされました。",
       "Click a provider to set its API key, endpoint, and models.": "プロバイダーをクリックして、API キー・エンドポイント・モデルを設定します。",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "ここをクリックして、既知のプロバイダーか、カスタムの OpenAI・Anthropic・Gemini エンドポイントを追加します。",
       "Fix the highlighted fields": "強調表示された項目を直してください",
@@ -7831,7 +8036,64 @@ var init_ja = __esm({
       "Task": "タスク",
       "Title": "タイトル",
       "Owner": "担当",
-      "Plugin": "プラグイン"
+      "Plugin": "プラグイン",
+      "Thread map": "会話マップ",
+      "Toggle Thread map": "会話マップを切り替え",
+      "Thread map view": "会話マップ表示",
+      "Flow": "フロー",
+      "To-dos": "To-Do",
+      "All parts": "全パート",
+      "This part": "現在のパート",
+      "Showing all parts ({count})": "全 {count} パートを表示",
+      "Showing current part only": "現在のパートのみ表示",
+      "Re-analyze with AI": "AIで再分析",
+      "Update map with AI": "AIでマップを更新",
+      "Analyze branches and to-dos with AI": "AIで分岐と未完了タスクを抽出",
+      "Analyze": "AI分析",
+      "Analyzing branches and follow-ups…": "分岐と残課題を分析中…",
+      "1 new turn since last analysis": "前回の分析から 1 ターン追加",
+      "{count} new turns since last analysis": "前回の分析から {count} ターン追加",
+      "Quick outline": "簡易アウトライン",
+      "{turns} turns": "{turns} ターン",
+      "No timeline yet": "まだタイムラインがありません",
+      "Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos.": "メッセージを送ると、最初の課題・分岐と合流・残ったTo-Doをここで追跡します。",
+      "Jump to opening message": "最初のメッセージへ移動",
+      "Started with": "最初の課題",
+      "Detoured on {label}": "分岐中：{label}",
+      "Branches": "分岐",
+      "Conversation timeline": "会話タイムライン",
+      "Jump to {turn}": "{turn} へ移動",
+      "Jump to message": "メッセージへ移動",
+      "Hide node details": "ノード詳細を隠す",
+      "Show node details": "ノード詳細を表示",
+      "Part {n}": "パート {n}",
+      "Merged {label}": "合流：{label}",
+      "Open branch": "未合流の分岐",
+      "+{count} hidden": "他 {count} 件を展開",
+      "Fold {count}": "{count} 件を折りたたむ",
+      "1 to-do": "To-Do 1件",
+      "{count} to-dos": "To-Do {count}件",
+      "This node is in an earlier part. Scroll up in the chat to load earlier messages.": "このノードは以前のパートにあります。チャットを上にスクロールして読み込んでください。",
+      "Jump to chat": "チャットへ移動",
+      "Save as to-do": "To-Doに保存",
+      'Follow up on "{title}": ': "「{title}」のフォローアップ：",
+      "1 open to-do": "未完了のTo-Do 1件",
+      "{count} open to-dos": "未完了のTo-Do {count}件",
+      "Add a follow-up to-do…": "残課題のTo-Doを追加…",
+      "Add a follow-up to-do": "残課題のTo-Doを追加",
+      "Add to-do": "To-Doを追加",
+      "Filtered by {title}": "絞り込み：{title}",
+      "No leftover to-dos": "残っているTo-Doはありません",
+      "Run AI analysis to catch open items buried in replies, or add one above.": "AI分析で返信内の残課題を抽出するか、上から手動で追加できます。",
+      "Open questions and follow-up tasks from this chat appear here.": "この会話の未解決事項やフォローアップが表示されます。",
+      "Clear done": "完了済みを消去",
+      "Shared": "共有済み",
+      "Manual": "手動",
+      "Add to group to-dos": "グループTo-Doに追加",
+      "Remove to-do": "To-Doを削除",
+      "Mark incomplete: {text}": "未完了にする：{text}",
+      "Mark complete: {text}": "完了にする：{text}",
+      "Follow up on: {text}": "次のTo-Doをフォローアップ：{text}"
     };
     HOST_ERRORS_JA = [
       [/^These appearance fields can only be changed on this computer: (.+)$/, "これらの外観設定はこのコンピューターでのみ変更できます: $1"],
@@ -7879,6 +8141,8 @@ var init_ja = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "$1 の Bot チームは別の dsh（$2）で開かれています。このウィンドウは閲覧専用で変更できません。もう一方を閉じてから再読み込みしてください。"],
       [/^HTTP (\d+)$/, "リクエストに失敗しました（HTTP $1）"],
       [/^GitHub answered (\d+)$/, "GitHub がステータス $1 を返しました"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "PATH 上で Grok CLI（$1）が見つかりませんでした。"],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "Grok CLI（$1）を実行できませんでした。"],
       [/^Keep the name under (\d+) characters$/, "名前は $1 文字以内で入力してください"],
       [/^Give the full path of the folder, not (.+)$/, "$1 ではなく、フォルダのフルパスを指定してください"],
       [/^The avatar library holds at most (\d+) photos\.$/, "アバターライブラリには最大 $1 枚まで写真を保存できます。"],
@@ -8584,6 +8848,50 @@ var KO, HOST_ERRORS_KO, DSH_KO;
 var init_ko = __esm({
   "src/client/locales/ko.js"() {
     KO = {
+      "Install Grok CLI": "Grok CLI 설치",
+      "Downloading Grok CLI…": "Grok CLI 다운로드 중…",
+      "Downloading Grok CLI… {percent}%": "Grok CLI 다운로드 중… {percent}%",
+      "Setting up Grok CLI…": "Grok CLI 설정 중…",
+      "Connection method": "연결 방식",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "X 플랫폼 API",
+      "X API Bearer Token": "X API Bearer 토큰",
+      "Open X Developer Console": "X 개발자 콘솔 열기",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Grok CLI를 자동 설치하고 SpaceXSI 계정으로 로그인",
+      "Uses your SpaceXSI plan — no X API credits required": "SpaceXSI 플랜 사용 — X API 크레딧 불필요",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "콜백 URL",
+      "Client secret (saved)": "클라이언트 시크릿(저장됨)",
+      "Direct messages": "쪽지(DM)",
+      "Use Bearer Token instead": "대신 Bearer 토큰 사용",
+      "Use OAuth 2.0 instead": "대신 OAuth 2.0 사용",
+      "Sign in with X": "X로 로그인",
+      "Search, read, and post on X": "X 검색, 읽기 및 게시",
+      "Enter your X OAuth 2.0 Client ID.": "X OAuth 2.0 클라이언트 ID를 입력하세요.",
+      "Invalid X OAuth 2.0 Client ID.": "잘못된 X OAuth 2.0 클라이언트 ID입니다.",
+      "Invalid X OAuth 2.0 Client Secret.": "잘못된 X OAuth 2.0 클라이언트 시크릿입니다.",
+      "X sign-in timed out. Try again.": "X 로그인 시간이 초과되었습니다. 다시 시도하세요.",
+      "Start X OAuth sign-in first.": "먼저 X OAuth 로그인을 시작하세요.",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "X 플랫폼 API가 자격 증명을 거부했습니다. 다시 로그인하거나 토큰을 업데이트하세요.",
+      "Custom CLI path": "CLI 경로 직접 지정",
+      "Grok CLI path": "Grok CLI 경로",
+      "Search public X posts, profiles, and threads": "X 공개 게시물, 프로필 및 스레드 검색",
+      "Paste your X Platform API Bearer Token first.": "먼저 X 플랫폼 API Bearer 토큰을 붙여넣으세요.",
+      "Invalid X Platform API Bearer Token.": "잘못된 X 플랫폼 API Bearer 토큰입니다.",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "X 플랫폼 API가 Bearer 토큰을 거부했습니다. 토큰을 업데이트한 뒤 다시 연결하세요.",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "X 플랫폼 API Bearer 토큰이 없습니다. 계속하려면 X를 다시 연결하세요.",
+      "X Platform API request timed out.": "X 플랫폼 API 요청 시간이 초과되었습니다.",
+      "Grok CLI is not installed.": "Grok CLI가 설치되어 있지 않습니다.",
+      "Grok CLI is not signed in.": "Grok CLI에 로그인되어 있지 않습니다.",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Grok CLI 세션이 만료되었거나 로그인되어 있지 않습니다. 다시 로그인하여 X를 연결하세요.",
+      "Could not install Grok CLI.": "Grok CLI를 설치할 수 없습니다.",
+      "Grok CLI sign-in failed. Try again.": "Grok CLI 로그인에 실패했습니다. 다시 시도하세요.",
+      "Grok CLI sign-in did not complete. Try again.": "Grok CLI 로그인이 완료되지 않았습니다. 다시 시도하세요.",
+      "Invalid Grok model name.": "잘못된 Grok 모델 이름입니다.",
+      "Invalid Grok CLI path.": "잘못된 Grok CLI 경로입니다.",
+      "X query was canceled.": "X 검색이 취소되었습니다.",
+      "X query timed out while waiting for Grok CLI.": "Grok CLI 응답을 기다리는 중 시간이 초과되었습니다.",
+      "X query output exceeded the maximum size limit.": "X 검색 결과가 최대 크기 제한을 초과했습니다.",
       "Code mode": "코드 모드",
       "Code mode: {mode}": "코드 모드: {mode}",
       "Follow the profile setting (off unless enabled).": "프로필 설정을 따릅니다(활성화하지 않으면 끔).",
@@ -8620,6 +8928,7 @@ var init_ko = __esm({
       "Message not found in history": "기록에서 메시지를 찾을 수 없습니다",
       "Recent Bots": "최근 Bot",
       "Open DS Bot": "DS Bot 열기",
+      "Reload team view": "팀 화면 다시 불러오기",
       "Settings…": "설정…",
       "Quit DS Bot": "DS Bot 종료",
       "Session views": "세션 보기",
@@ -8798,16 +9107,16 @@ var init_ko = __esm({
       "ChatGPT is temporarily unavailable. Retry without signing out.": "ChatGPT를 일시적으로 사용할 수 없습니다. 로그아웃하지 않고 다시 시도하세요.",
       "Could not read the ChatGPT connection. Retry.": "ChatGPT 연결 상태를 읽을 수 없습니다. 다시 시도하세요.",
       "Checking ChatGPT connection…": "ChatGPT 연결 확인 중…",
-      "xAI plan": "xAI 요금제",
-      "Sign in with xAI": "xAI로 로그인",
+      "SpaceXSI plan": "SpaceXSI 요금제",
+      "Sign in with SpaceXSI": "SpaceXSI로 로그인",
       "Browser sign-in": "브라우저 로그인",
       "Use a device code instead": "대신 기기 코드 사용",
-      "Sign in to use your xAI plan": "xAI 요금제를 사용하려면 로그인하세요",
-      "Your xAI session expired or was revoked. Sign in again.": "xAI 세션이 만료되었거나 취소되었습니다. 다시 로그인하세요.",
-      "xAI is temporarily unavailable. Retry without signing out.": "xAI를 일시적으로 사용할 수 없습니다. 로그아웃하지 않고 다시 시도하세요.",
-      "Could not read the xAI plan connection. Retry.": "xAI 요금제 연결 상태를 읽을 수 없습니다. 다시 시도하세요.",
-      "Checking xAI plan connection…": "xAI 요금제 연결 확인 중…",
-      "No models are available for this xAI account.": "이 xAI 계정에서 사용할 수 있는 모델이 없습니다.",
+      "Sign in to use your SpaceXSI plan": "SpaceXSI 요금제를 사용하려면 로그인하세요",
+      "Your SpaceXSI session expired or was revoked. Sign in again.": "SpaceXSI 세션이 만료되었거나 취소되었습니다. 다시 로그인하세요.",
+      "SpaceXSI is temporarily unavailable. Retry without signing out.": "SpaceXSI를 일시적으로 사용할 수 없습니다. 로그아웃하지 않고 다시 시도하세요.",
+      "Could not read the SpaceXSI plan connection. Retry.": "SpaceXSI 요금제 연결 상태를 읽을 수 없습니다. 다시 시도하세요.",
+      "Checking SpaceXSI plan connection…": "SpaceXSI 요금제 연결 확인 중…",
+      "No models are available for this SpaceXSI account.": "이 SpaceXSI 계정에서 사용할 수 있는 모델이 없습니다.",
       "Enable plan usage": "요금제 사용 활성화",
       "Sign out": "로그아웃",
       "Plan usage enabled": "요금제 사용 활성화됨",
@@ -9269,7 +9578,7 @@ var init_ko = __esm({
       "Plan type": "요금 유형",
       "Region": "지역",
       "ChatGPT Plan": "ChatGPT Plan",
-      "xAI Plan": "xAI Plan",
+      "SpaceXSI Plan": "SpaceXSI Plan",
       "Add at least one model, or paste the API key to fetch models": "최소 1개의 모델을 추가하거나 API 키를 붙여 넣어 모델을 가져오세요",
       Provider: "제공자",
       "Choose a provider": "제공자 선택",
@@ -10423,18 +10732,18 @@ var init_ko = __esm({
       "Opened a new GitHub issue. The diagnostics are long, so they are on the clipboard: paste them into the issue.": "새 GitHub 이슈를 열었습니다. 진단 정보가 길어 클립보드에 복사했으니 이슈에 붙여넣으세요.",
       "Opened a new GitHub issue. Copy the diagnostics below into it.": "새 GitHub 이슈를 열었습니다. 아래 진단 정보를 복사해 붙여넣으세요.",
       "Downloaded the log. Keys, tokens, and your home folder are hidden in it.": "로그를 다운로드했습니다. 키, 토큰, 홈 폴더 경로는 가려져 있습니다.",
-      "DS Bot telemetry": "DS Bot 원격 측정",
+      "DS Bot data": "DS Bot 데이터",
       "Anonymous usage statistics": "익명 사용 통계",
-      "Daily active count, versions, OS, and built-in feature overview. Sent at most once per day.": "일간 활성 수, 버전, OS 및 기본 기능 개요입니다. 하루 최대 1회 전송됩니다.",
+      "Daily active count, versions, OS, built-in features, and rough token totals.": "일간 활성 수, 버전, OS, 기본 기능 및 대략적인 토큰 사용량입니다.",
       "Anonymous error reports": "익명 오류 보고서",
       "Error codes and DS Bot source frames only. No messages, file paths, or chats.": "오류 코드와 DS Bot 소스 프레임만 포함됩니다. 메시지, 파일 경로, 채팅은 포함되지 않습니다.",
       "Anonymous ID": "익명 ID",
       "Rotates monthly on {month}": "매월 자동 교체, 현재 {month}",
       "Recently sent data": "최근 전송된 데이터",
       "Inspect the exact JSON sent from this computer (last 20 entries).": "이 컴퓨터에서 실제로 전송된 JSON 원문을 확인합니다(최근 20건).",
-      "No telemetry data has been sent yet.": "아직 전송된 원격 측정 데이터가 없습니다.",
+      "No data has been sent yet.": "아직 전송된 데이터가 없습니다.",
       "Privacy policy": "개인정보 처리방침",
-      "Telemetry is disabled by {env}.": "{env} 환경 변수에 의해 원격 측정이 비활성화되었습니다.",
+      "Data sharing is disabled by {env}.": "{env} 환경 변수에 의해 데이터 전송이 비활성화되었습니다.",
       "DeepSeek Harness": "DeepSeek Harness",
       "Upload Session Log to DeepSeek API": "DeepSeek 공식 API 사용 시 세션 로그 업로드",
       "Sends incremental session logs to DeepSeek when using the official DeepSeek API. Private Bots are always excluded.": "DeepSeek 공식 API 사용 시 증분 세션 로그를 DeepSeek에 전송합니다. 비공개 Bot은 항상 제외됩니다.",
@@ -10446,7 +10755,7 @@ var init_ko = __esm({
       "Chats, memories, secrets, file paths, Bot names, private Bots, and IP addresses are never sent.": "채팅, 메모리, 시크릿, 파일 경로, Bot 이름, 비공개 Bot 및 IP 주소는 절대 전송되지 않습니다.",
       "Change anytime in Settings → About DS Bot → Privacy.": "설정 → DS Bot 정보 → 개인정보 보호에서 언제든 변경할 수 있습니다.",
       "Turn all off": "모두 끄기",
-      "Daily active count, versions, OS, and built-in feature toggles. Random ID rotates monthly.": "일간 활성 수, 버전, OS 및 기본 기능 사용 현황입니다. 무작위 ID는 매월 교체됩니다.",
+      "Daily active count, versions, OS, built-in features, and rough token totals. Random ID rotates monthly.": "일간 활성 수, 버전, OS, 기본 기능 및 대략적인 토큰 사용량입니다. 무작위 ID는 매월 교체됩니다.",
       "Error codes and DS Bot source line frames only — no messages, paths, or chats.": "오류 코드와 DS Bot 소스 줄 정보만 전송하며 메시지, 경로, 채팅은 포함하지 않습니다.",
       "Cleared the error log.": "오류 로그를 비웠습니다.",
       "Recent errors": "최근 오류",
@@ -10752,6 +11061,7 @@ var init_ko = __esm({
       "Finish sign-in": "로그인 완료",
       "Open {host}": "{host} 열기",
       "Client ID": "Client ID",
+      "Client secret (optional)": "Client secret (선택사항)",
       "Optional client secret": "선택적 Client Secret",
       "Client secret": "Client Secret",
       "In OAuth & Permissions at {app}, add this redirect URL:": "{app}의 OAuth & Permissions에서 이 리디렉션 URL을 추가하세요:",
@@ -11104,6 +11414,13 @@ var init_ko = __esm({
       "Recent steps": "최근 조작",
       "failed": "실패",
       "Allow {name} to use {app}?": "{name}이(가) {app}을(를) 사용하도록 허용하시겠습니까?",
+      "Allow {name} to run this command?": "{name}이(가) 이 명령을 실행하도록 허용하시겠습니까?",
+      "Allow running this command?": "이 명령을 실행하도록 허용하시겠습니까?",
+      "Allow {name} to edit this file?": "{name}이(가) 이 파일을 수정하도록 허용하시겠습니까?",
+      "Allow editing this file?": "이 파일을 수정하도록 허용하시겠습니까?",
+      "Allow {name} to use {tool}?": "{name}이(가) {tool}을(를) 사용하도록 허용하시겠습니까?",
+      "Allow using {tool}?": "{tool}을(를) 사용하도록 허용하시겠습니까?",
+      "Allow {name} to continue?": "{name}이(가) 계속하도록 허용하시겠습니까?",
       "Allow {name} to use all apps without asking": "{name}이(가) 묻지 않고 모든 앱을 사용하도록 허용",
       "This time": "이번에만",
       "Always": "항상 허용",
@@ -12006,6 +12323,26 @@ var init_ko = __esm({
       "Reasoning": "추론",
       "Reasoning levels": "추론 수준",
       "Remove model": "모델 제거",
+      "OK": "정상",
+      "No key": "키 없음",
+      "Enter the endpoint first": "먼저 엔드포인트를 입력하세요",
+      "Choose built-in models": "기본 모델에서 선택",
+      "Connected · {latency}": "연결됨 · {latency}",
+      "Test {name}": "{name} 테스트",
+      "Test model": "모델 테스트",
+      "Keep at least one model": "최소 1개의 모델을 유지하세요",
+      "Connection failed": "연결 실패",
+      "Connected · {count} models": "연결됨 · 모델 {count}개",
+      "Connected · {count} models · {latency}": "연결됨 · 모델 {count}개 · {latency}",
+      "Connected · {model} · {latency}": "연결됨 · {model} · {latency}",
+      "Connection timed out": "연결 시간이 초과되었습니다",
+      "Save changes first to test this model": "이 모델을 테스트하려면 먼저 변경 사항을 저장하세요",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "먼저 엔드포인트 변경 사항을 저장하거나 API 키를 붙여넣은 뒤 모델을 가져오세요",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "먼저 엔드포인트 변경 사항을 저장하거나 API 키를 붙여넣은 뒤 테스트하세요",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "API 응답 대신 HTML이 반환되었습니다. 엔드포인트 URL을 확인하세요",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "유효한 JSON API 응답이 반환되지 않았습니다. 엔드포인트 URL을 확인하세요",
+      "The endpoint redirected the request; enter the final URL directly": "요청이 리디렉션되었습니다. 최종 URL을 직접 입력하세요",
+      "The model returned an empty response": "모델이 빈 응답을 반환했습니다",
       "Reorder {name}": "{name} 순서 변경",
       "Restore default models": "기본 모델로 복원",
       "Restore the built-in model list": "기본 제공 모델 목록으로 복원",
@@ -12068,12 +12405,12 @@ var init_ko = __esm({
       "Jitter must be between 0 and 1": "지터는 0과 1 사이여야 합니다",
       "Model customizations must be an object": "모델 사용자 지정 형식이 올바르지 않습니다",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "이 연결은 API 키가 아니라 ChatGPT 로그인과 로그아웃으로 관리하세요.",
-      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "이 연결은 API 키가 아니라 xAI 요금제 로그인과 로그아웃으로 관리하세요.",
-      "Use xAI plan sign-in to add this connection.": "이 연결을 추가하려면 xAI 요금제로 로그인하세요.",
-      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "이 연결을 해제하려면 xAI 요금제에서 로그아웃하세요. 모델 경로는 유지됩니다.",
-      "xAI sign-in code expired. Try again.": "xAI 로그인 코드가 만료되었습니다. 다시 시도하세요.",
-      "xAI sign-in timed out. Try again.": "xAI 로그인 시간이 초과되었습니다. 다시 시도하세요.",
-      "xAI sign-in was canceled.": "xAI 로그인이 취소되었습니다.",
+      "Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.": "이 연결은 API 키가 아니라 SpaceXSI 요금제 로그인과 로그아웃으로 관리하세요.",
+      "Use SpaceXSI plan sign-in to add this connection.": "이 연결을 추가하려면 SpaceXSI 요금제로 로그인하세요.",
+      "Use SpaceXSI plan sign-out to disconnect this connection; its model route is retained.": "이 연결을 해제하려면 SpaceXSI 요금제에서 로그아웃하세요. 모델 경로는 유지됩니다.",
+      "SpaceXSI sign-in code expired. Try again.": "SpaceXSI 로그인 코드가 만료되었습니다. 다시 시도하세요.",
+      "SpaceXSI sign-in timed out. Try again.": "SpaceXSI 로그인 시간이 초과되었습니다. 다시 시도하세요.",
+      "SpaceXSI sign-in was canceled.": "SpaceXSI 로그인이 취소되었습니다.",
       "Click a provider to set its API key, endpoint, and models.": "제공자를 클릭해 API 키, 엔드포인트, 모델을 설정하세요.",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "여기를 클릭해 알려진 제공자나 사용자 지정 OpenAI, Anthropic, Gemini 엔드포인트를 추가하세요.",
       "Fix the highlighted fields": "표시된 항목을 먼저 고치세요",
@@ -12361,7 +12698,64 @@ var init_ko = __esm({
       "Task": "작업",
       "Title": "제목",
       "Owner": "담당자",
-      "Plugin": "플러그인"
+      "Plugin": "플러그인",
+      "Thread map": "대화 맵",
+      "Toggle Thread map": "대화 맵 열기/닫기",
+      "Thread map view": "대화 맵 보기",
+      "Flow": "흐름도",
+      "To-dos": "할 일",
+      "All parts": "전체 파트",
+      "This part": "현재 파트",
+      "Showing all parts ({count})": "전체 {count}개 파트 표시",
+      "Showing current part only": "현재 파트만 표시",
+      "Re-analyze with AI": "AI로 다시 분석",
+      "Update map with AI": "AI로 맵 업데이트",
+      "Analyze branches and to-dos with AI": "AI로 분기와 남은 할 일 분석",
+      "Analyze": "AI 분석",
+      "Analyzing branches and follow-ups…": "분기와 후속 항목을 분석 중…",
+      "1 new turn since last analysis": "마지막 분석 이후 새 턴 1개",
+      "{count} new turns since last analysis": "마지막 분석 이후 새 턴 {count}개",
+      "Quick outline": "빠른 개요",
+      "{turns} turns": "{turns}턴",
+      "No timeline yet": "아직 타임라인이 없습니다",
+      "Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos.": "메시지를 보내면 초기 목표, 주제 분기·병합, 남은 할 일을 추적합니다.",
+      "Jump to opening message": "첫 메시지로 이동",
+      "Started with": "시작 목표",
+      "Detoured on {label}": "분기 중: {label}",
+      "Branches": "분기",
+      "Conversation timeline": "대화 타임라인",
+      "Jump to {turn}": "{turn}로 이동",
+      "Jump to message": "메시지로 이동",
+      "Hide node details": "노드 세부정보 숨기기",
+      "Show node details": "노드 세부정보 보기",
+      "Part {n}": "파트 {n}",
+      "Merged {label}": "병합됨: {label}",
+      "Open branch": "열린 분기",
+      "+{count} hidden": "+{count}개 펼치기",
+      "Fold {count}": "{count}개 접기",
+      "1 to-do": "할 일 1개",
+      "{count} to-dos": "할 일 {count}개",
+      "This node is in an earlier part. Scroll up in the chat to load earlier messages.": "이 노드는 이전 파트에 있습니다. 채팅에서 위로 스크롤해 이전 메시지를 불러오세요.",
+      "Jump to chat": "채팅으로 이동",
+      "Save as to-do": "할 일로 저장",
+      'Follow up on "{title}": ': '"{title}" 후속 확인: ',
+      "1 open to-do": "남은 할 일 1개",
+      "{count} open to-dos": "남은 할 일 {count}개",
+      "Add a follow-up to-do…": "후속 할 일 추가…",
+      "Add a follow-up to-do": "후속 할 일 추가",
+      "Add to-do": "할 일 추가",
+      "Filtered by {title}": "필터: {title}",
+      "No leftover to-dos": "남은 할 일이 없습니다",
+      "Run AI analysis to catch open items buried in replies, or add one above.": "AI 분석으로 대화 속 남은 항목을 찾거나 위에서 직접 추가하세요.",
+      "Open questions and follow-up tasks from this chat appear here.": "이 대화의 미해결 질문과 후속 작업이 여기에 표시됩니다.",
+      "Clear done": "완료 항목 지우기",
+      "Shared": "공유됨",
+      "Manual": "직접 추가",
+      "Add to group to-dos": "그룹 할 일에 추가",
+      "Remove to-do": "할 일 삭제",
+      "Mark incomplete: {text}": "미완료로 표시: {text}",
+      "Mark complete: {text}": "완료로 표시: {text}",
+      "Follow up on: {text}": "다음 할 일 이어서 진행: {text}"
     };
     HOST_ERRORS_KO = [
       [/^These appearance fields can only be changed on this computer: (.+)$/, "이러한 모양 설정은 이 컴퓨터에서만 변경할 수 있습니다: $1"],
@@ -12409,6 +12803,8 @@ var init_ko = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "$1의 Bot 팀이 다른 dsh($2)에서 열려 있습니다. 이 창에서는 보기만 가능하며 수정할 수 없습니다. 다른 창을 닫고 새로고침하세요."],
       [/^HTTP (\d+)$/, "요청 실패 (HTTP $1)"],
       [/^GitHub answered (\d+)$/, "GitHub에서 $1 응답을 반환했습니다"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "PATH에서 Grok CLI($1)를 찾을 수 없습니다."],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "Grok CLI($1)를 실행할 수 없습니다."],
       [/^Keep the name under (\d+) characters$/, "이름은 $1자 이내로 입력하세요"],
       [/^Give the full path of the folder, not (.+)$/, "$1 대신 폴더의 전체 경로를 입력하세요"],
       [/^The avatar library holds at most (\d+) photos\.$/, "아바타 라이브러리에는 최대 $1장까지 보관할 수 있습니다."],
@@ -13115,6 +13511,50 @@ var ES, HOST_ERRORS_ES, DSH_ES;
 var init_es = __esm({
   "src/client/locales/es.js"() {
     ES = {
+      "Install Grok CLI": "Instalar Grok CLI",
+      "Downloading Grok CLI…": "Descargando Grok CLI…",
+      "Downloading Grok CLI… {percent}%": "Descargando Grok CLI… {percent}%",
+      "Setting up Grok CLI…": "Configurando Grok CLI…",
+      "Connection method": "Método de conexión",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "API de X Platform",
+      "X API Bearer Token": "Bearer Token de X API",
+      "Open X Developer Console": "Abrir consola de desarrolladores de X",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Instala Grok CLI automáticamente e inicia sesión con SpaceXSI",
+      "Uses your SpaceXSI plan — no X API credits required": "Usa tu plan de SpaceXSI — sin créditos de X API",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "URL de callback",
+      "Client secret (saved)": "Client secret (guardado)",
+      "Direct messages": "Mensajes directos",
+      "Use Bearer Token instead": "Usar Bearer Token en su lugar",
+      "Use OAuth 2.0 instead": "Usar OAuth 2.0 en su lugar",
+      "Sign in with X": "Iniciar sesión con X",
+      "Search, read, and post on X": "Busca, lee y publica en X",
+      "Enter your X OAuth 2.0 Client ID.": "Introduce tu Client ID de X OAuth 2.0.",
+      "Invalid X OAuth 2.0 Client ID.": "Client ID de X OAuth 2.0 no válido.",
+      "Invalid X OAuth 2.0 Client Secret.": "Client Secret de X OAuth 2.0 no válido.",
+      "X sign-in timed out. Try again.": "El inicio de sesión en X expiró. Inténtalo de nuevo.",
+      "Start X OAuth sign-in first.": "Inicia primero el inicio de sesión de X OAuth.",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "La API de X Platform rechazó las credenciales. Inicia sesión de nuevo o actualiza tu token.",
+      "Custom CLI path": "Ruta de CLI personalizada",
+      "Grok CLI path": "Ruta de Grok CLI",
+      "Search public X posts, profiles, and threads": "Busca publicaciones, perfiles e hilos públicos de X",
+      "Paste your X Platform API Bearer Token first.": "Pega primero tu Bearer Token de la API de X Platform.",
+      "Invalid X Platform API Bearer Token.": "Bearer Token de la API de X Platform no válido.",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "La API de X Platform rechazó el Bearer Token. Actualiza tu token y vuelve a conectar.",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "Falta el Bearer Token de la API de X Platform. Vuelve a conectar X para continuar.",
+      "X Platform API request timed out.": "Se agotó el tiempo de espera de la solicitud a la API de X Platform.",
+      "Grok CLI is not installed.": "Grok CLI no está instalado.",
+      "Grok CLI is not signed in.": "Grok CLI no ha iniciado sesión.",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "La sesión de Grok CLI expiró o no está iniciada. Inicia sesión de nuevo para reconectar X.",
+      "Could not install Grok CLI.": "No se pudo instalar Grok CLI.",
+      "Grok CLI sign-in failed. Try again.": "Error al iniciar sesión en Grok CLI. Inténtalo de nuevo.",
+      "Grok CLI sign-in did not complete. Try again.": "No se completó el inicio de sesión en Grok CLI. Inténtalo de nuevo.",
+      "Invalid Grok model name.": "Nombre de modelo de Grok no válido.",
+      "Invalid Grok CLI path.": "Ruta de Grok CLI no válida.",
+      "X query was canceled.": "La consulta de X fue cancelada.",
+      "X query timed out while waiting for Grok CLI.": "Se agotó el tiempo de espera de Grok CLI para la consulta de X.",
+      "X query output exceeded the maximum size limit.": "La salida de la consulta de X superó el límite máximo de tamaño.",
       "Code mode": "Modo código",
       "Code mode: {mode}": "Modo código: {mode}",
       "Follow the profile setting (off unless enabled).": "Sigue la configuración del perfil (desactivado salvo que se active).",
@@ -13151,6 +13591,7 @@ var init_es = __esm({
       "Message not found in history": "No se encontró el mensaje en el historial",
       "Recent Bots": "Bots recientes",
       "Open DS Bot": "Abrir DS Bot",
+      "Reload team view": "Recargar la vista del equipo",
       "Settings…": "Ajustes…",
       "Quit DS Bot": "Salir de DS Bot",
       "Session views": "Vistas de sesión",
@@ -13329,16 +13770,16 @@ var init_es = __esm({
       "ChatGPT is temporarily unavailable. Retry without signing out.": "ChatGPT no está disponible temporalmente. Reintenta sin cerrar sesión.",
       "Could not read the ChatGPT connection. Retry.": "No se pudo consultar la conexión de ChatGPT. Reintenta.",
       "Checking ChatGPT connection…": "Comprobando la conexión de ChatGPT…",
-      "xAI plan": "Plan de xAI",
-      "Sign in with xAI": "Iniciar sesión con xAI",
+      "SpaceXSI plan": "Plan de SpaceXSI",
+      "Sign in with SpaceXSI": "Iniciar sesión con SpaceXSI",
       "Browser sign-in": "Inicio de sesión en navegador",
       "Use a device code instead": "Usar un código de dispositivo",
-      "Sign in to use your xAI plan": "Inicia sesión para usar tu plan de xAI",
-      "Your xAI session expired or was revoked. Sign in again.": "Tu sesión de xAI ha caducado o se ha revocado. Vuelve a iniciar sesión.",
-      "xAI is temporarily unavailable. Retry without signing out.": "xAI no está disponible temporalmente. Reintenta sin cerrar sesión.",
-      "Could not read the xAI plan connection. Retry.": "No se pudo consultar la conexión del plan de xAI. Reintenta.",
-      "Checking xAI plan connection…": "Comprobando la conexión del plan de xAI…",
-      "No models are available for this xAI account.": "No hay modelos disponibles para esta cuenta de xAI.",
+      "Sign in to use your SpaceXSI plan": "Inicia sesión para usar tu plan de SpaceXSI",
+      "Your SpaceXSI session expired or was revoked. Sign in again.": "Tu sesión de SpaceXSI ha caducado o se ha revocado. Vuelve a iniciar sesión.",
+      "SpaceXSI is temporarily unavailable. Retry without signing out.": "SpaceXSI no está disponible temporalmente. Reintenta sin cerrar sesión.",
+      "Could not read the SpaceXSI plan connection. Retry.": "No se pudo consultar la conexión del plan de SpaceXSI. Reintenta.",
+      "Checking SpaceXSI plan connection…": "Comprobando la conexión del plan de SpaceXSI…",
+      "No models are available for this SpaceXSI account.": "No hay modelos disponibles para esta cuenta de SpaceXSI.",
       "Enable plan usage": "Activar uso del plan",
       "Sign out": "Cerrar sesión",
       "Plan usage enabled": "Uso del plan activado",
@@ -13800,7 +14241,7 @@ var init_es = __esm({
       "Plan type": "Tipo de plan",
       "Region": "Región",
       "ChatGPT Plan": "ChatGPT Plan",
-      "xAI Plan": "xAI Plan",
+      "SpaceXSI Plan": "SpaceXSI Plan",
       "Add at least one model, or paste the API key to fetch models": "Añade al menos un modelo o pega la clave de API para obtenerlos",
       Provider: "Proveedor",
       "Choose a provider": "Elige un proveedor",
@@ -14954,18 +15395,18 @@ var init_es = __esm({
       "Opened a new GitHub issue. The diagnostics are long, so they are on the clipboard: paste them into the issue.": "Se abrió un nuevo issue en GitHub. El diagnóstico es largo, por lo que está en el portapapeles: pégalo en el issue.",
       "Opened a new GitHub issue. Copy the diagnostics below into it.": "Se abrió un nuevo issue en GitHub. Copia en él el diagnóstico de abajo.",
       "Downloaded the log. Keys, tokens, and your home folder are hidden in it.": "Registro descargado. Las claves, tokens y tu carpeta personal están ocultos en él.",
-      "DS Bot telemetry": "Telemetría de DS Bot",
+      "DS Bot data": "Datos de DS Bot",
       "Anonymous usage statistics": "Estadísticas de uso anónimas",
-      "Daily active count, versions, OS, and built-in feature overview. Sent at most once per day.": "Recuento diario activo, versiones, SO y resumen de funciones integradas. Se envía como máximo una vez al día.",
+      "Daily active count, versions, OS, built-in features, and rough token totals.": "Actividad diaria, versiones, SO, funciones integradas y uso aproximado de tokens.",
       "Anonymous error reports": "Informes de errores anónimos",
       "Error codes and DS Bot source frames only. No messages, file paths, or chats.": "Solo códigos de error y marcos de origen de DS Bot. Sin mensajes, rutas de archivos ni chats.",
       "Anonymous ID": "ID anónimo",
       "Rotates monthly on {month}": "Se renueva mensualmente en {month}",
       "Recently sent data": "Datos enviados recientemente",
       "Inspect the exact JSON sent from this computer (last 20 entries).": "Inspecciona el JSON exacto enviado desde este equipo (últimas 20 entradas).",
-      "No telemetry data has been sent yet.": "Aún no se han enviado datos de telemetría.",
+      "No data has been sent yet.": "Aún no se han enviado datos.",
       "Privacy policy": "Política de privacidad",
-      "Telemetry is disabled by {env}.": "La telemetría está desactivada por {env}.",
+      "Data sharing is disabled by {env}.": "El envío de datos está desactivado por {env}.",
       "DeepSeek Harness": "DeepSeek Harness",
       "Upload Session Log to DeepSeek API": "Subir registro de sesión a la API de DeepSeek",
       "Sends incremental session logs to DeepSeek when using the official DeepSeek API. Private Bots are always excluded.": "Envía registros de sesión incrementales a DeepSeek al usar la API oficial de DeepSeek. Los Bots privados siempre se excluyen.",
@@ -14977,7 +15418,7 @@ var init_es = __esm({
       "Chats, memories, secrets, file paths, Bot names, private Bots, and IP addresses are never sent.": "Nunca se envían chats, memorias, secretos, rutas de archivos, nombres de Bots, Bots privados ni direcciones IP.",
       "Change anytime in Settings → About DS Bot → Privacy.": "Cámbialo cuando quieras en Ajustes → Acerca de DS Bot → Privacidad.",
       "Turn all off": "Desactivar todo",
-      "Daily active count, versions, OS, and built-in feature toggles. Random ID rotates monthly.": "Actividad diaria, versiones, SO y funciones integradas activas. El ID aleatorio rota cada mes.",
+      "Daily active count, versions, OS, built-in features, and rough token totals. Random ID rotates monthly.": "Actividad diaria, versiones, SO, funciones integradas y uso aproximado de tokens. El ID aleatorio rota cada mes.",
       "Error codes and DS Bot source line frames only — no messages, paths, or chats.": "Solo códigos de error y líneas de origen de DS Bot — sin mensajes, rutas ni chats.",
       "Cleared the error log.": "Registro de errores borrado.",
       "Recent errors": "Errores recientes",
@@ -15283,6 +15724,7 @@ var init_es = __esm({
       "Finish sign-in": "Finalizar inicio de sesión",
       "Open {host}": "Abrir {host}",
       "Client ID": "Client ID",
+      "Client secret (optional)": "Client secret (opcional)",
       "Optional client secret": "Client Secret opcional",
       "Client secret": "Client Secret",
       "In OAuth & Permissions at {app}, add this redirect URL:": "En OAuth & Permissions de {app}, añade esta URL de redirección:",
@@ -15635,6 +16077,13 @@ var init_es = __esm({
       "Recent steps": "Pasos recientes",
       "failed": "falló",
       "Allow {name} to use {app}?": "¿Permitir que {name} use {app}?",
+      "Allow {name} to run this command?": "¿Permitir que {name} ejecute este comando?",
+      "Allow running this command?": "¿Permitir ejecutar este comando?",
+      "Allow {name} to edit this file?": "¿Permitir que {name} edite este archivo?",
+      "Allow editing this file?": "¿Permitir editar este archivo?",
+      "Allow {name} to use {tool}?": "¿Permitir que {name} use {tool}?",
+      "Allow using {tool}?": "¿Permitir usar {tool}?",
+      "Allow {name} to continue?": "¿Permitir que {name} continúe?",
       "Allow {name} to use all apps without asking": "Permitir que {name} use todas las aplicaciones sin preguntar",
       "This time": "Esta vez",
       "Always": "Siempre",
@@ -16537,6 +16986,26 @@ var init_es = __esm({
       "Reasoning": "Razonamiento",
       "Reasoning levels": "Niveles de razonamiento",
       "Remove model": "Quitar modelo",
+      "OK": "OK",
+      "No key": "Sin clave",
+      "Enter the endpoint first": "Introduce primero el endpoint",
+      "Choose built-in models": "Elegir modelos integrados",
+      "Connected · {latency}": "Conectado · {latency}",
+      "Test {name}": "Probar {name}",
+      "Test model": "Probar modelo",
+      "Keep at least one model": "Conserva al menos un modelo",
+      "Connection failed": "Error de conexión",
+      "Connected · {count} models": "Conectado · {count} modelos",
+      "Connected · {count} models · {latency}": "Conectado · {count} modelos · {latency}",
+      "Connected · {model} · {latency}": "Conectado · {model} · {latency}",
+      "Connection timed out": "La conexión agotó el tiempo de espera",
+      "Save changes first to test this model": "Guarda los cambios primero para probar este modelo",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Guarda primero los cambios del endpoint o pega la clave API para obtener modelos",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "Guarda primero los cambios del endpoint o pega la clave API para probar",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "El endpoint devolvió HTML en lugar de una respuesta API; revisa la URL",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "El endpoint no devolvió una respuesta API JSON válida; revisa la URL",
+      "The endpoint redirected the request; enter the final URL directly": "El endpoint redirigió la solicitud; introduce la URL final directamente",
+      "The model returned an empty response": "El modelo devolvió una respuesta vacía",
       "Reorder {name}": "Reordenar {name}",
       "Restore default models": "Restaurar modelos predeterminados",
       "Restore the built-in model list": "Restaurar la lista de modelos integrada",
@@ -16599,12 +17068,12 @@ var init_es = __esm({
       "Jitter must be between 0 and 1": "La variación debe estar entre 0 y 1",
       "Model customizations must be an object": "Las personalizaciones del modelo no tienen el formato correcto",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "Gestiona esta conexión iniciando y cerrando sesión en ChatGPT, no con una clave de API.",
-      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "Gestiona esta conexión iniciando y cerrando sesión con tu plan de xAI, no con una clave de API.",
-      "Use xAI plan sign-in to add this connection.": "Inicia sesión con tu plan de xAI para añadir esta conexión.",
-      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "Cierra sesión en tu plan de xAI para desconectar esta conexión; se conservará su ruta de modelos.",
-      "xAI sign-in code expired. Try again.": "El código de inicio de sesión de xAI ha caducado. Inténtalo de nuevo.",
-      "xAI sign-in timed out. Try again.": "El inicio de sesión de xAI agotó el tiempo de espera. Inténtalo de nuevo.",
-      "xAI sign-in was canceled.": "Se canceló el inicio de sesión en xAI.",
+      "Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.": "Gestiona esta conexión iniciando y cerrando sesión con tu plan de SpaceXSI, no con una clave de API.",
+      "Use SpaceXSI plan sign-in to add this connection.": "Inicia sesión con tu plan de SpaceXSI para añadir esta conexión.",
+      "Use SpaceXSI plan sign-out to disconnect this connection; its model route is retained.": "Cierra sesión en tu plan de SpaceXSI para desconectar esta conexión; se conservará su ruta de modelos.",
+      "SpaceXSI sign-in code expired. Try again.": "El código de inicio de sesión de SpaceXSI ha caducado. Inténtalo de nuevo.",
+      "SpaceXSI sign-in timed out. Try again.": "El inicio de sesión de SpaceXSI agotó el tiempo de espera. Inténtalo de nuevo.",
+      "SpaceXSI sign-in was canceled.": "Se canceló el inicio de sesión en SpaceXSI.",
       "Click a provider to set its API key, endpoint, and models.": "Haz clic en un proveedor para configurar su clave de API, su endpoint y sus modelos.",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "Haz clic aquí para añadir un proveedor conocido o un endpoint personalizado de OpenAI, Anthropic o Gemini.",
       "Fix the highlighted fields": "Corrige los campos marcados",
@@ -16892,7 +17361,64 @@ var init_es = __esm({
       "Task": "Tarea",
       "Title": "Título",
       "Owner": "Responsable",
-      "Plugin": "Plugin"
+      "Plugin": "Plugin",
+      "Thread map": "Mapa del hilo",
+      "Toggle Thread map": "Mostrar/ocultar mapa del hilo",
+      "Thread map view": "Vista del mapa del hilo",
+      "Flow": "Flujo",
+      "To-dos": "Pendientes",
+      "All parts": "Todas las partes",
+      "This part": "Esta parte",
+      "Showing all parts ({count})": "Mostrando todas las partes ({count})",
+      "Showing current part only": "Mostrando solo la parte actual",
+      "Re-analyze with AI": "Reanalizar con IA",
+      "Update map with AI": "Actualizar mapa con IA",
+      "Analyze branches and to-dos with AI": "Analizar ramas y pendientes con IA",
+      "Analyze": "Analizar",
+      "Analyzing branches and follow-ups…": "Analizando ramas y pendientes…",
+      "1 new turn since last analysis": "1 turno nuevo desde el último análisis",
+      "{count} new turns since last analysis": "{count} turnos nuevos desde el último análisis",
+      "Quick outline": "Esquema rápido",
+      "{turns} turns": "{turns} turnos",
+      "No timeline yet": "Aún no hay línea de tiempo",
+      "Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos.": "Envía un mensaje y el mapa del hilo seguirá el objetivo inicial, las ramas y los pendientes.",
+      "Jump to opening message": "Ir al mensaje inicial",
+      "Started with": "Objetivo inicial",
+      "Detoured on {label}": "Desviado en {label}",
+      "Branches": "Ramas",
+      "Conversation timeline": "Línea de tiempo de la conversación",
+      "Jump to {turn}": "Ir a {turn}",
+      "Jump to message": "Ir al mensaje",
+      "Hide node details": "Ocultar detalles del nodo",
+      "Show node details": "Mostrar detalles del nodo",
+      "Part {n}": "Parte {n}",
+      "Merged {label}": "Unida: {label}",
+      "Open branch": "Rama abierta",
+      "+{count} hidden": "+{count} ocultos",
+      "Fold {count}": "Plegar {count}",
+      "1 to-do": "1 pendiente",
+      "{count} to-dos": "{count} pendientes",
+      "This node is in an earlier part. Scroll up in the chat to load earlier messages.": "Este nodo está en una parte anterior. Desplázate hacia arriba en el chat para cargarla.",
+      "Jump to chat": "Ir al chat",
+      "Save as to-do": "Guardar como pendiente",
+      'Follow up on "{title}": ': 'Retomar "{title}": ',
+      "1 open to-do": "1 pendiente abierto",
+      "{count} open to-dos": "{count} pendientes abiertos",
+      "Add a follow-up to-do…": "Añadir un pendiente…",
+      "Add a follow-up to-do": "Añadir un pendiente",
+      "Add to-do": "Añadir pendiente",
+      "Filtered by {title}": "Filtrado por {title}",
+      "No leftover to-dos": "No quedan pendientes",
+      "Run AI analysis to catch open items buried in replies, or add one above.": "Ejecuta el análisis con IA para detectar temas abiertos o añade uno arriba.",
+      "Open questions and follow-up tasks from this chat appear here.": "Las preguntas abiertas y tareas pendientes de este chat aparecen aquí.",
+      "Clear done": "Limpiar completados",
+      "Shared": "Compartido",
+      "Manual": "Manual",
+      "Add to group to-dos": "Añadir a pendientes del grupo",
+      "Remove to-do": "Eliminar pendiente",
+      "Mark incomplete: {text}": "Marcar como incompleto: {text}",
+      "Mark complete: {text}": "Marcar como completado: {text}",
+      "Follow up on: {text}": "Retomar pendiente: {text}"
     };
     HOST_ERRORS_ES = [
       [/^These appearance fields can only be changed on this computer: (.+)$/, "Estos ajustes de apariencia solo se pueden cambiar en este ordenador: $1"],
@@ -16940,6 +17466,8 @@ var init_es = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "El equipo de Bots en $1 está abierto en otro dsh ($2). Esta ventana muestra el equipo pero no puede modificarlo; cierra la otra y recarga."],
       [/^HTTP (\d+)$/, "Error de solicitud (HTTP $1)"],
       [/^GitHub answered (\d+)$/, "GitHub respondió $1"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "No se encontró Grok CLI ($1) en PATH."],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "No se pudo ejecutar Grok CLI ($1)."],
       [/^Keep the name under (\d+) characters$/, "Mantén el nombre por debajo de $1 caracteres"],
       [/^Give the full path of the folder, not (.+)$/, "Indica la ruta completa de la carpeta, no $1"],
       [/^The avatar library holds at most (\d+) photos\.$/, "La biblioteca de avatares admite como máximo $1 fotos."],
@@ -17646,6 +18174,50 @@ var FR, HOST_ERRORS_FR, DSH_FR;
 var init_fr = __esm({
   "src/client/locales/fr.js"() {
     FR = {
+      "Install Grok CLI": "Installer Grok CLI",
+      "Downloading Grok CLI…": "Téléchargement de Grok CLI…",
+      "Downloading Grok CLI… {percent}%": "Téléchargement de Grok CLI… {percent}%",
+      "Setting up Grok CLI…": "Configuration de Grok CLI…",
+      "Connection method": "Méthode de connexion",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "API X Platform",
+      "X API Bearer Token": "Jeton Bearer X API",
+      "Open X Developer Console": "Ouvrir la console développeur X",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Installe Grok CLI automatiquement et se connecte avec SpaceXSI",
+      "Uses your SpaceXSI plan — no X API credits required": "Utilise votre forfait SpaceXSI — sans crédits X API",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "URL de rappel",
+      "Client secret (saved)": "Secret client (enregistré)",
+      "Direct messages": "Messages privés",
+      "Use Bearer Token instead": "Utiliser un jeton Bearer",
+      "Use OAuth 2.0 instead": "Utiliser OAuth 2.0",
+      "Sign in with X": "Se connecter avec X",
+      "Search, read, and post on X": "Rechercher, lire et publier sur X",
+      "Enter your X OAuth 2.0 Client ID.": "Saisissez votre Client ID X OAuth 2.0.",
+      "Invalid X OAuth 2.0 Client ID.": "Client ID X OAuth 2.0 invalide.",
+      "Invalid X OAuth 2.0 Client Secret.": "Client Secret X OAuth 2.0 invalide.",
+      "X sign-in timed out. Try again.": "La connexion à X a expiré. Réessayez.",
+      "Start X OAuth sign-in first.": "Démarrez d’abord la connexion X OAuth.",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "L’API X Platform a rejeté les identifiants. Reconnectez-vous ou mettez à jour votre jeton.",
+      "Custom CLI path": "Chemin CLI personnalisé",
+      "Grok CLI path": "Chemin de Grok CLI",
+      "Search public X posts, profiles, and threads": "Rechercher des publications, profils et fils publics X",
+      "Paste your X Platform API Bearer Token first.": "Collez d’abord votre jeton Bearer X Platform API.",
+      "Invalid X Platform API Bearer Token.": "Jeton Bearer X Platform API invalide.",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "L’API X Platform a rejeté le jeton Bearer. Mettez à jour votre jeton puis reconnectez-vous.",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "Le jeton Bearer X Platform API est manquant. Reconnectez X pour continuer.",
+      "X Platform API request timed out.": "La requête vers l’API X Platform a expiré.",
+      "Grok CLI is not installed.": "Grok CLI n’est pas installé.",
+      "Grok CLI is not signed in.": "Grok CLI n’est pas connecté.",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "La session Grok CLI a expiré ou n’est pas connectée. Reconnectez-vous pour rétablir X.",
+      "Could not install Grok CLI.": "Impossible d’installer Grok CLI.",
+      "Grok CLI sign-in failed. Try again.": "La connexion à Grok CLI a échoué. Réessayez.",
+      "Grok CLI sign-in did not complete. Try again.": "La connexion à Grok CLI ne s’est pas terminée. Réessayez.",
+      "Invalid Grok model name.": "Nom de modèle Grok invalide.",
+      "Invalid Grok CLI path.": "Chemin Grok CLI invalide.",
+      "X query was canceled.": "La requête X a été annulée.",
+      "X query timed out while waiting for Grok CLI.": "Délai dépassé en attendant Grok CLI pour la requête X.",
+      "X query output exceeded the maximum size limit.": "La réponse de la requête X a dépassé la taille maximale autorisée.",
       "Code mode": "Mode code",
       "Code mode: {mode}": "Mode code : {mode}",
       "Follow the profile setting (off unless enabled).": "Suit le réglage du profil (désactivé sauf activation).",
@@ -17682,6 +18254,7 @@ var init_fr = __esm({
       "Message not found in history": "Message introuvable dans l’historique",
       "Recent Bots": "Bots récents",
       "Open DS Bot": "Ouvrir DS Bot",
+      "Reload team view": "Recharger la vue d’équipe",
       "Settings…": "Réglages…",
       "Quit DS Bot": "Quitter DS Bot",
       "Session views": "Vues de la session",
@@ -17860,16 +18433,16 @@ var init_fr = __esm({
       "ChatGPT is temporarily unavailable. Retry without signing out.": "ChatGPT est temporairement indisponible. Réessayez sans vous déconnecter.",
       "Could not read the ChatGPT connection. Retry.": "Impossible de consulter la connexion ChatGPT. Réessayez.",
       "Checking ChatGPT connection…": "Vérification de la connexion ChatGPT…",
-      "xAI plan": "Forfait xAI",
-      "Sign in with xAI": "Se connecter avec xAI",
+      "SpaceXSI plan": "Forfait SpaceXSI",
+      "Sign in with SpaceXSI": "Se connecter avec SpaceXSI",
       "Browser sign-in": "Connexion via navigateur",
       "Use a device code instead": "Utiliser plutôt un code d’appareil",
-      "Sign in to use your xAI plan": "Connectez-vous pour utiliser votre forfait xAI",
-      "Your xAI session expired or was revoked. Sign in again.": "Votre session xAI a expiré ou a été révoquée. Reconnectez-vous.",
-      "xAI is temporarily unavailable. Retry without signing out.": "xAI est temporairement indisponible. Réessayez sans vous déconnecter.",
-      "Could not read the xAI plan connection. Retry.": "Impossible de consulter la connexion au forfait xAI. Réessayez.",
-      "Checking xAI plan connection…": "Vérification de la connexion au forfait xAI…",
-      "No models are available for this xAI account.": "Aucun modèle n’est disponible pour ce compte xAI.",
+      "Sign in to use your SpaceXSI plan": "Connectez-vous pour utiliser votre forfait SpaceXSI",
+      "Your SpaceXSI session expired or was revoked. Sign in again.": "Votre session SpaceXSI a expiré ou a été révoquée. Reconnectez-vous.",
+      "SpaceXSI is temporarily unavailable. Retry without signing out.": "SpaceXSI est temporairement indisponible. Réessayez sans vous déconnecter.",
+      "Could not read the SpaceXSI plan connection. Retry.": "Impossible de consulter la connexion au forfait SpaceXSI. Réessayez.",
+      "Checking SpaceXSI plan connection…": "Vérification de la connexion au forfait SpaceXSI…",
+      "No models are available for this SpaceXSI account.": "Aucun modèle n’est disponible pour ce compte SpaceXSI.",
       "Enable plan usage": "Activer l’utilisation du forfait",
       "Sign out": "Se déconnecter",
       "Plan usage enabled": "Utilisation du forfait activée",
@@ -18326,7 +18899,7 @@ var init_fr = __esm({
       "Plan type": "Type d'offre",
       "Region": "Région",
       "ChatGPT Plan": "ChatGPT Plan",
-      "xAI Plan": "xAI Plan",
+      "SpaceXSI Plan": "SpaceXSI Plan",
       "Add at least one model, or paste the API key to fetch models": "Ajoutez au moins un modèle ou collez la clé API pour récupérer les modèles",
       "Provider": "Fournisseur",
       "Choose a provider": "Choisir un fournisseur",
@@ -19446,18 +20019,18 @@ var init_fr = __esm({
       "Opened a new GitHub issue. The diagnostics are long, so they are on the clipboard: paste them into the issue.": "Un nouveau ticket GitHub a été ouvert. Les diagnostics étant longs, ils ont été copiés dans le presse-papiers : collez-les dans le ticket.",
       "Opened a new GitHub issue. Copy the diagnostics below into it.": "Un nouveau ticket GitHub a été ouvert. Copiez-y les diagnostics ci-dessous.",
       "Downloaded the log. Keys, tokens, and your home folder are hidden in it.": "Journal téléchargé. Les clés, jetons et votre dossier personnel y sont masqués.",
-      "DS Bot telemetry": "Télémétrie DS Bot",
+      "DS Bot data": "Données DS Bot",
       "Anonymous usage statistics": "Statistiques d’utilisation anonymes",
-      "Daily active count, versions, OS, and built-in feature overview. Sent at most once per day.": "Activité quotidienne, versions, OS et aperçu des fonctions intégrées. Envoyé au plus une fois par jour.",
+      "Daily active count, versions, OS, built-in features, and rough token totals.": "Activité quotidienne, versions, OS, fonctions intégrées et volume approximatif de jetons.",
       "Anonymous error reports": "Rapports d’erreurs anonymes",
       "Error codes and DS Bot source frames only. No messages, file paths, or chats.": "Codes d’erreur et pile de code DS Bot uniquement. Aucun message, chemin de fichier ou discussion.",
       "Anonymous ID": "ID anonyme",
       "Rotates monthly on {month}": "Renouvelé chaque mois en {month}",
       "Recently sent data": "Données récemment envoyées",
       "Inspect the exact JSON sent from this computer (last 20 entries).": "Consultez le JSON exact envoyé depuis cet ordinateur (20 dernières entrées).",
-      "No telemetry data has been sent yet.": "Aucune donnée de télémétrie n’a encore été envoyée.",
+      "No data has been sent yet.": "Aucune donnée n’a encore été envoyée.",
       "Privacy policy": "Politique de confidentialité",
-      "Telemetry is disabled by {env}.": "La télémétrie est désactivée par {env}.",
+      "Data sharing is disabled by {env}.": "L’envoi de données est désactivé par {env}.",
       "DeepSeek Harness": "DeepSeek Harness",
       "Upload Session Log to DeepSeek API": "Envoyer le journal de session à l’API DeepSeek",
       "Sends incremental session logs to DeepSeek when using the official DeepSeek API. Private Bots are always excluded.": "Envoie les journaux de session incrémentaux à DeepSeek lors de l’utilisation de l’API officielle. Les Bots privés sont toujours exclus.",
@@ -19469,7 +20042,7 @@ var init_fr = __esm({
       "Chats, memories, secrets, file paths, Bot names, private Bots, and IP addresses are never sent.": "Les discussions, mémoires, secrets, chemins de fichiers, noms de Bots, Bots privés et adresses IP ne sont jamais envoyés.",
       "Change anytime in Settings → About DS Bot → Privacy.": "Modifiable à tout moment dans Paramètres → À propos de DS Bot → Confidentialité.",
       "Turn all off": "Tout désactiver",
-      "Daily active count, versions, OS, and built-in feature toggles. Random ID rotates monthly.": "Activité quotidienne, versions, OS et fonctions intégrées actives. L’ID aléatoire change chaque mois.",
+      "Daily active count, versions, OS, built-in features, and rough token totals. Random ID rotates monthly.": "Activité quotidienne, versions, OS, fonctions intégrées et volume approximatif de jetons. L’ID aléatoire change chaque mois.",
       "Error codes and DS Bot source line frames only — no messages, paths, or chats.": "Codes d’erreur et lignes de code DS Bot uniquement — aucun message, chemin ou discussion.",
       "Cleared the error log.": "Journal d’erreurs effacé.",
       "Recent errors": "Erreurs récentes",
@@ -19772,6 +20345,7 @@ var init_fr = __esm({
       "Finish sign-in": "Terminer la connexion",
       "Open {host}": "Ouvrir {host}",
       "Client ID": "Client ID",
+      "Client secret (optional)": "Client secret (facultatif)",
       "Optional client secret": "Client Secret facultatif",
       "Client secret": "Client Secret",
       "In OAuth & Permissions at {app}, add this redirect URL:": "Dans OAuth & Permissions de {app}, ajoutez cette URL de redirection :",
@@ -20122,6 +20696,13 @@ var init_fr = __esm({
       "Recent steps": "Actions récentes",
       "failed": "échec",
       "Allow {name} to use {app}?": "Autoriser {name} à utiliser {app} ?",
+      "Allow {name} to run this command?": "Autoriser {name} à exécuter cette commande ?",
+      "Allow running this command?": "Autoriser l'exécution de cette commande ?",
+      "Allow {name} to edit this file?": "Autoriser {name} à modifier ce fichier ?",
+      "Allow editing this file?": "Autoriser la modification de ce fichier ?",
+      "Allow {name} to use {tool}?": "Autoriser {name} à utiliser {tool} ?",
+      "Allow using {tool}?": "Autoriser l'utilisation de {tool} ?",
+      "Allow {name} to continue?": "Autoriser {name} à continuer ?",
       "Allow {name} to use all apps without asking": "Autoriser {name} à utiliser toutes les applications sans demander",
       "This time": "Cette fois-ci",
       "Always": "Toujours",
@@ -21024,6 +21605,26 @@ var init_fr = __esm({
       "Reasoning": "Raisonnement",
       "Reasoning levels": "Niveaux de raisonnement",
       "Remove model": "Retirer le modèle",
+      "OK": "OK",
+      "No key": "Aucune clé",
+      "Enter the endpoint first": "Saisissez d'abord le point de terminaison",
+      "Choose built-in models": "Choisir des modèles intégrés",
+      "Connected · {latency}": "Connecté · {latency}",
+      "Test {name}": "Tester {name}",
+      "Test model": "Tester le modèle",
+      "Keep at least one model": "Conservez au moins un modèle",
+      "Connection failed": "Échec de la connexion",
+      "Connected · {count} models": "Connecté · {count} modèles",
+      "Connected · {count} models · {latency}": "Connecté · {count} modèles · {latency}",
+      "Connected · {model} · {latency}": "Connecté · {model} · {latency}",
+      "Connection timed out": "Délai de connexion dépassé",
+      "Save changes first to test this model": "Enregistrez d'abord les modifications pour tester ce modèle",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Enregistrez d'abord le point de terminaison ou collez la clé API pour récupérer les modèles",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "Enregistrez d'abord le point de terminaison ou collez la clé API pour tester",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "Le point de terminaison a renvoyé du HTML au lieu d'une réponse API ; vérifiez l'URL",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "Le point de terminaison n'a pas renvoyé une réponse API JSON valide ; vérifiez l'URL",
+      "The endpoint redirected the request; enter the final URL directly": "Le point de terminaison a redirigé la requête ; saisissez directement l'URL finale",
+      "The model returned an empty response": "Le modèle a renvoyé une réponse vide",
       "Reorder {name}": "Réordonner {name}",
       "Restore default models": "Rétablir les modèles par défaut",
       "Restore the built-in model list": "Rétablir la liste de modèles intégrée",
@@ -21086,12 +21687,12 @@ var init_fr = __esm({
       "Jitter must be between 0 and 1": "La gigue doit être comprise entre 0 et 1",
       "Model customizations must be an object": "Les personnalisations du modèle n’ont pas le bon format",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "Gérez cette connexion via la connexion et la déconnexion ChatGPT, pas avec une clé API.",
-      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "Gérez cette connexion via la connexion et la déconnexion du forfait xAI, pas avec une clé API.",
-      "Use xAI plan sign-in to add this connection.": "Utilisez la connexion au forfait xAI pour ajouter cette connexion.",
-      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "Déconnectez-vous du forfait xAI pour fermer cette connexion ; sa route de modèles est conservée.",
-      "xAI sign-in code expired. Try again.": "Le code de connexion xAI a expiré. Réessayez.",
-      "xAI sign-in timed out. Try again.": "La connexion à xAI a expiré. Réessayez.",
-      "xAI sign-in was canceled.": "La connexion à xAI a été annulée.",
+      "Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.": "Gérez cette connexion via la connexion et la déconnexion du forfait SpaceXSI, pas avec une clé API.",
+      "Use SpaceXSI plan sign-in to add this connection.": "Utilisez la connexion au forfait SpaceXSI pour ajouter cette connexion.",
+      "Use SpaceXSI plan sign-out to disconnect this connection; its model route is retained.": "Déconnectez-vous du forfait SpaceXSI pour fermer cette connexion ; sa route de modèles est conservée.",
+      "SpaceXSI sign-in code expired. Try again.": "Le code de connexion SpaceXSI a expiré. Réessayez.",
+      "SpaceXSI sign-in timed out. Try again.": "La connexion à SpaceXSI a expiré. Réessayez.",
+      "SpaceXSI sign-in was canceled.": "La connexion à SpaceXSI a été annulée.",
       "Click a provider to set its API key, endpoint, and models.": "Cliquez sur un fournisseur pour définir sa clé API, son point de terminaison et ses modèles.",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "Cliquez ici pour ajouter un fournisseur connu ou un point de terminaison OpenAI, Anthropic ou Gemini personnalisé.",
       "Fix the highlighted fields": "Corrigez les champs signalés",
@@ -21379,7 +21980,64 @@ var init_fr = __esm({
       "Task": "Tâche",
       "Title": "Titre",
       "Owner": "Responsable",
-      "Plugin": "Plugin"
+      "Plugin": "Plugin",
+      "Thread map": "Carte du fil",
+      "Toggle Thread map": "Afficher/masquer la carte du fil",
+      "Thread map view": "Vue de la carte du fil",
+      "Flow": "Flux",
+      "To-dos": "À faire",
+      "All parts": "Toutes les parties",
+      "This part": "Cette partie",
+      "Showing all parts ({count})": "Affichage de toutes les parties ({count})",
+      "Showing current part only": "Affichage de la partie actuelle uniquement",
+      "Re-analyze with AI": "Réanalyser avec l’IA",
+      "Update map with AI": "Mettre à jour la carte avec l’IA",
+      "Analyze branches and to-dos with AI": "Analyser les branches et tâches avec l’IA",
+      "Analyze": "Analyser",
+      "Analyzing branches and follow-ups…": "Analyse des branches et suivis…",
+      "1 new turn since last analysis": "1 nouveau tour depuis la dernière analyse",
+      "{count} new turns since last analysis": "{count} nouveaux tours depuis la dernière analyse",
+      "Quick outline": "Aperçu rapide",
+      "{turns} turns": "{turns} tours",
+      "No timeline yet": "Pas encore de chronologie",
+      "Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos.": "Envoyez un message et la carte suivra l’objectif initial, les branches et les tâches restantes.",
+      "Jump to opening message": "Aller au premier message",
+      "Started with": "Objectif initial",
+      "Detoured on {label}": "Sur la branche : {label}",
+      "Branches": "Branches",
+      "Conversation timeline": "Chronologie de la conversation",
+      "Jump to {turn}": "Aller à {turn}",
+      "Jump to message": "Aller au message",
+      "Hide node details": "Masquer les détails du nœud",
+      "Show node details": "Afficher les détails du nœud",
+      "Part {n}": "Partie {n}",
+      "Merged {label}": "Fusionné : {label}",
+      "Open branch": "Branche ouverte",
+      "+{count} hidden": "+{count} masqués",
+      "Fold {count}": "Replier {count}",
+      "1 to-do": "1 tâche",
+      "{count} to-dos": "{count} tâches",
+      "This node is in an earlier part. Scroll up in the chat to load earlier messages.": "Ce nœud figure dans une partie précédente. Remontez dans le chat pour la charger.",
+      "Jump to chat": "Aller au chat",
+      "Save as to-do": "Ajouter aux tâches",
+      'Follow up on "{title}": ': "Suivi sur « {title} » : ",
+      "1 open to-do": "1 tâche ouverte",
+      "{count} open to-dos": "{count} tâches ouvertes",
+      "Add a follow-up to-do…": "Ajouter une tâche de suivi…",
+      "Add a follow-up to-do": "Ajouter une tâche de suivi",
+      "Add to-do": "Ajouter une tâche",
+      "Filtered by {title}": "Filtré par {title}",
+      "No leftover to-dos": "Aucune tâche en suspens",
+      "Run AI analysis to catch open items buried in replies, or add one above.": "Lancez l’analyse IA pour repérer les points ouverts ou ajoutez-en un ci-dessus.",
+      "Open questions and follow-up tasks from this chat appear here.": "Les questions ouvertes et tâches de suivi de ce chat apparaissent ici.",
+      "Clear done": "Effacer terminées",
+      "Shared": "Partagée",
+      "Manual": "Manuelle",
+      "Add to group to-dos": "Ajouter aux tâches du groupe",
+      "Remove to-do": "Supprimer la tâche",
+      "Mark incomplete: {text}": "Marquer non terminée : {text}",
+      "Mark complete: {text}": "Marquer terminée : {text}",
+      "Follow up on: {text}": "Poursuivre : {text}"
     };
     HOST_ERRORS_FR = [
       [/^These appearance fields can only be changed on this computer: (.+)$/, "Ces réglages d’apparence ne peuvent être modifiés que sur cet ordinateur : $1"],
@@ -21427,6 +22085,8 @@ var init_fr = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "L’équipe de Bots dans $1 est déjà ouverte dans une autre instance de dsh ($2). Cette fenêtre affiche l’équipe en lecture seule ; fermez l’autre instance puis rechargez."],
       [/^HTTP (\d+)$/, "Échec de la requête (HTTP $1)"],
       [/^GitHub answered (\d+)$/, "GitHub a répondu $1"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "Grok CLI ($1) est introuvable dans PATH."],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "Impossible d’exécuter Grok CLI ($1)."],
       [/^Keep the name under (\d+) characters$/, "Le nom ne doit pas dépasser $1 caractères"],
       [/^Give the full path of the folder, not (.+)$/, "Indiquez le chemin complet du dossier, et non $1"],
       [/^The avatar library holds at most (\d+) photos\.$/, "La bibliothèque d’avatars peut contenir au maximum $1 photos."],
@@ -22132,6 +22792,50 @@ var DE, HOST_ERRORS_DE, DSH_DE;
 var init_de = __esm({
   "src/client/locales/de.js"() {
     DE = {
+      "Install Grok CLI": "Grok CLI installieren",
+      "Downloading Grok CLI…": "Grok CLI wird heruntergeladen…",
+      "Downloading Grok CLI… {percent}%": "Grok CLI wird heruntergeladen… {percent}%",
+      "Setting up Grok CLI…": "Grok CLI wird eingerichtet…",
+      "Connection method": "Verbindungsmethode",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "X-Platform-API",
+      "X API Bearer Token": "Bearer-Token der X API",
+      "Open X Developer Console": "X Developer Console öffnen",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Installiert Grok CLI automatisch und meldet sich bei SpaceXSI an",
+      "Uses your SpaceXSI plan — no X API credits required": "Nutzt deinen SpaceXSI-Tarif — ohne X-API-Guthaben",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "Callback-URL",
+      "Client secret (saved)": "Client-Secret (gespeichert)",
+      "Direct messages": "Direktnachrichten",
+      "Use Bearer Token instead": "Stattdessen Bearer-Token verwenden",
+      "Use OAuth 2.0 instead": "Stattdessen OAuth 2.0 verwenden",
+      "Sign in with X": "Mit X anmelden",
+      "Search, read, and post on X": "Auf X suchen, lesen und posten",
+      "Enter your X OAuth 2.0 Client ID.": "Gib deine X-OAuth-2.0-Client-ID ein.",
+      "Invalid X OAuth 2.0 Client ID.": "Ungültige X-OAuth-2.0-Client-ID.",
+      "Invalid X OAuth 2.0 Client Secret.": "Ungültiges X-OAuth-2.0-Client-Secret.",
+      "X sign-in timed out. Try again.": "Zeitüberschreitung bei der X-Anmeldung. Versuche es erneut.",
+      "Start X OAuth sign-in first.": "Starte zuerst die X-OAuth-Anmeldung.",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "Die X-Platform-API hat die Zugangsdaten abgelehnt. Melde dich erneut an oder aktualisiere dein Token.",
+      "Custom CLI path": "Benutzerdefinierter CLI-Pfad",
+      "Grok CLI path": "Grok-CLI-Pfad",
+      "Search public X posts, profiles, and threads": "Öffentliche X-Beiträge, Profile und Threads durchsuchen",
+      "Paste your X Platform API Bearer Token first.": "Füge zuerst dein X-Platform-API-Bearer-Token ein.",
+      "Invalid X Platform API Bearer Token.": "Ungültiges X-Platform-API-Bearer-Token.",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "Die X-Platform-API hat das Bearer-Token abgelehnt. Aktualisiere dein Token und verbinde erneut.",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "Das X-Platform-API-Bearer-Token fehlt. Verbinde X erneut, um fortzufahren.",
+      "X Platform API request timed out.": "Zeitüberschreitung bei der Anfrage an die X-Platform-API.",
+      "Grok CLI is not installed.": "Grok CLI ist nicht installiert.",
+      "Grok CLI is not signed in.": "Grok CLI ist nicht angemeldet.",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Die Grok-CLI-Sitzung ist abgelaufen oder nicht angemeldet. Melde dich erneut an, um X wieder zu verbinden.",
+      "Could not install Grok CLI.": "Grok CLI konnte nicht installiert werden.",
+      "Grok CLI sign-in failed. Try again.": "Grok-CLI-Anmeldung fehlgeschlagen. Versuche es erneut.",
+      "Grok CLI sign-in did not complete. Try again.": "Grok-CLI-Anmeldung wurde nicht abgeschlossen. Versuche es erneut.",
+      "Invalid Grok model name.": "Ungültiger Grok-Modellname.",
+      "Invalid Grok CLI path.": "Ungültiger Grok-CLI-Pfad.",
+      "X query was canceled.": "X-Abfrage wurde abgebrochen.",
+      "X query timed out while waiting for Grok CLI.": "Zeitüberschreitung beim Warten auf Grok CLI.",
+      "X query output exceeded the maximum size limit.": "Die Ausgabe der X-Abfrage hat das Größenlimit überschritten.",
       "Code mode": "Code-Modus",
       "Code mode: {mode}": "Code-Modus: {mode}",
       "Follow the profile setting (off unless enabled).": "Folgt der Profileinstellung (aus, sofern nicht aktiviert).",
@@ -22168,6 +22872,7 @@ var init_de = __esm({
       "Message not found in history": "Nachricht im Verlauf nicht gefunden",
       "Recent Bots": "Letzte Bots",
       "Open DS Bot": "DS Bot öffnen",
+      "Reload team view": "Teamansicht neu laden",
       "Settings…": "Einstellungen…",
       "Quit DS Bot": "DS Bot beenden",
       "Session views": "Sitzungsansichten",
@@ -22346,16 +23051,16 @@ var init_de = __esm({
       "ChatGPT is temporarily unavailable. Retry without signing out.": "ChatGPT ist vorübergehend nicht verfügbar. Versuche es erneut, ohne dich abzumelden.",
       "Could not read the ChatGPT connection. Retry.": "Die ChatGPT-Verbindung konnte nicht abgefragt werden. Versuche es erneut.",
       "Checking ChatGPT connection…": "ChatGPT-Verbindung wird geprüft…",
-      "xAI plan": "xAI-Abo",
-      "Sign in with xAI": "Mit xAI anmelden",
+      "SpaceXSI plan": "SpaceXSI-Abo",
+      "Sign in with SpaceXSI": "Mit SpaceXSI anmelden",
       "Browser sign-in": "Browser-Anmeldung",
       "Use a device code instead": "Stattdessen Gerätecode verwenden",
-      "Sign in to use your xAI plan": "Melde dich an, um dein xAI-Abo zu nutzen",
-      "Your xAI session expired or was revoked. Sign in again.": "Deine xAI-Sitzung ist abgelaufen oder wurde widerrufen. Melde dich erneut an.",
-      "xAI is temporarily unavailable. Retry without signing out.": "xAI ist vorübergehend nicht verfügbar. Versuche es erneut, ohne dich abzumelden.",
-      "Could not read the xAI plan connection. Retry.": "Die xAI-Abo-Verbindung konnte nicht abgefragt werden. Versuche es erneut.",
-      "Checking xAI plan connection…": "xAI-Abo-Verbindung wird geprüft…",
-      "No models are available for this xAI account.": "Für dieses xAI-Konto sind keine Modelle verfügbar.",
+      "Sign in to use your SpaceXSI plan": "Melde dich an, um dein SpaceXSI-Abo zu nutzen",
+      "Your SpaceXSI session expired or was revoked. Sign in again.": "Deine SpaceXSI-Sitzung ist abgelaufen oder wurde widerrufen. Melde dich erneut an.",
+      "SpaceXSI is temporarily unavailable. Retry without signing out.": "SpaceXSI ist vorübergehend nicht verfügbar. Versuche es erneut, ohne dich abzumelden.",
+      "Could not read the SpaceXSI plan connection. Retry.": "Die SpaceXSI-Abo-Verbindung konnte nicht abgefragt werden. Versuche es erneut.",
+      "Checking SpaceXSI plan connection…": "SpaceXSI-Abo-Verbindung wird geprüft…",
+      "No models are available for this SpaceXSI account.": "Für dieses SpaceXSI-Konto sind keine Modelle verfügbar.",
       "Enable plan usage": "Abo-Nutzung aktivieren",
       "Sign out": "Abmelden",
       "Plan usage enabled": "Abo-Nutzung aktiviert",
@@ -22817,7 +23522,7 @@ var init_de = __esm({
       "Plan type": "Tarifart",
       "Region": "Region",
       "ChatGPT Plan": "ChatGPT Plan",
-      "xAI Plan": "xAI Plan",
+      "SpaceXSI Plan": "SpaceXSI Plan",
       "Add at least one model, or paste the API key to fetch models": "Mindestens ein Modell hinzufügen oder den API-Schlüssel einfügen, um Modelle abzurufen",
       Provider: "Anbieter",
       "Choose a provider": "Anbieter wählen",
@@ -23971,18 +24676,18 @@ var init_de = __esm({
       "Opened a new GitHub issue. The diagnostics are long, so they are on the clipboard: paste them into the issue.": "Ein neues GitHub-Issue wurde geöffnet. Da die Diagnosedaten lang sind, wurden sie in die Zwischenablage kopiert: Füge sie bitte in das Issue ein.",
       "Opened a new GitHub issue. Copy the diagnostics below into it.": "Ein neues GitHub-Issue wurde geöffnet. Kopiere bitte die untenstehenden Diagnosedaten hinein.",
       "Downloaded the log. Keys, tokens, and your home folder are hidden in it.": "Protokoll heruntergeladen. Schlüssel, Tokens und dein Benutzerordner sind darin ausgeblendet.",
-      "DS Bot telemetry": "DS Bot Telemetrie",
+      "DS Bot data": "DS Bot-Daten",
       "Anonymous usage statistics": "Anonyme Nutzungsstatistiken",
-      "Daily active count, versions, OS, and built-in feature overview. Sent at most once per day.": "Tägliche Aktivität, Versionen, Betriebssystem und Übersicht integrierter Funktionen. Maximal einmal täglich.",
+      "Daily active count, versions, OS, built-in features, and rough token totals.": "Tägliche Aktivität, Versionen, OS, integrierte Funktionen und grobe Token-Summen.",
       "Anonymous error reports": "Anonyme Fehlerberichte",
       "Error codes and DS Bot source frames only. No messages, file paths, or chats.": "Nur Fehlercodes und DS-Bot-Quellcodezeilen. Keine Meldungen, Dateipfade oder Chats.",
       "Anonymous ID": "Anonyme ID",
       "Rotates monthly on {month}": "Wechselt monatlich am {month}",
       "Recently sent data": "Zuletzt gesendete Daten",
       "Inspect the exact JSON sent from this computer (last 20 entries).": "Zeigt das exakt von diesem Computer gesendete JSON an (letzte 20 Einträge).",
-      "No telemetry data has been sent yet.": "Es wurden noch keine Telemetriedaten gesendet.",
+      "No data has been sent yet.": "Es wurden noch keine Daten gesendet.",
       "Privacy policy": "Datenschutzerklärung",
-      "Telemetry is disabled by {env}.": "Telemetrie wurde durch {env} deaktiviert.",
+      "Data sharing is disabled by {env}.": "Die Datenübertragung wurde durch {env} deaktiviert.",
       "DeepSeek Harness": "DeepSeek Harness",
       "Upload Session Log to DeepSeek API": "Sitzungsprotokoll an DeepSeek-API senden",
       "Sends incremental session logs to DeepSeek when using the official DeepSeek API. Private Bots are always excluded.": "Sendet inkrementelle Sitzungsprotokolle bei Nutzung der offiziellen DeepSeek-API. Private Bots sind immer ausgeschlossen.",
@@ -23994,7 +24699,7 @@ var init_de = __esm({
       "Chats, memories, secrets, file paths, Bot names, private Bots, and IP addresses are never sent.": "Chats, Erinnerungen, Secrets, Dateipfade, Bot-Namen, private Bots und IP-Adressen werden niemals gesendet.",
       "Change anytime in Settings → About DS Bot → Privacy.": "Jederzeit änderbar unter Einstellungen → Über DS Bot → Datenschutz.",
       "Turn all off": "Alle deaktivieren",
-      "Daily active count, versions, OS, and built-in feature toggles. Random ID rotates monthly.": "Tägliche Aktivität, Versionen, OS und integrierte Funktionen. Zufällige ID wechselt monatlich.",
+      "Daily active count, versions, OS, built-in features, and rough token totals. Random ID rotates monthly.": "Tägliche Aktivität, Versionen, OS, integrierte Funktionen und grobe Token-Summen. Zufällige ID wechselt monatlich.",
       "Error codes and DS Bot source line frames only — no messages, paths, or chats.": "Nur Fehlercodes und DS-Bot-Quellcodezeilen — keine Meldungen, Pfade oder Chats.",
       "Cleared the error log.": "Fehlerprotokoll geleert.",
       "Recent errors": "Letzte Fehler",
@@ -24300,6 +25005,7 @@ var init_de = __esm({
       "Finish sign-in": "Anmeldung abschließen",
       "Open {host}": "{host} öffnen",
       "Client ID": "Client ID",
+      "Client secret (optional)": "Client Secret (optional)",
       "Optional client secret": "Optionales Client Secret",
       "Client secret": "Client Secret",
       "In OAuth & Permissions at {app}, add this redirect URL:": "Füge in OAuth & Permissions von {app} diese Redirect-URL hinzu:",
@@ -24652,6 +25358,13 @@ var init_de = __esm({
       "Recent steps": "Letzte Schritte",
       "failed": "fehlgeschlagen",
       "Allow {name} to use {app}?": "{name} die Nutzung von {app} erlauben?",
+      "Allow {name} to run this command?": "{name} erlauben, diesen Befehl auszuführen?",
+      "Allow running this command?": "Ausführen dieses Befehls erlauben?",
+      "Allow {name} to edit this file?": "{name} erlauben, diese Datei zu bearbeiten?",
+      "Allow editing this file?": "Bearbeiten dieser Datei erlauben?",
+      "Allow {name} to use {tool}?": "{name} die Nutzung von {tool} erlauben?",
+      "Allow using {tool}?": "Nutzung von {tool} erlauben?",
+      "Allow {name} to continue?": "{name} erlauben fortzufahren?",
       "Allow {name} to use all apps without asking": "{name} erlauben, alle Apps ohne Rückfrage zu nutzen",
       "This time": "Diesmal",
       "Always": "Immer erlauben",
@@ -25554,6 +26267,26 @@ var init_de = __esm({
       "Reasoning": "Reasoning",
       "Reasoning levels": "Reasoning-Stufen",
       "Remove model": "Modell entfernen",
+      "OK": "OK",
+      "No key": "Kein Schlüssel",
+      "Enter the endpoint first": "Gib zuerst den Endpunkt ein",
+      "Choose built-in models": "Integrierte Modelle wählen",
+      "Connected · {latency}": "Verbunden · {latency}",
+      "Test {name}": "{name} testen",
+      "Test model": "Modell testen",
+      "Keep at least one model": "Mindestens ein Modell behalten",
+      "Connection failed": "Verbindung fehlgeschlagen",
+      "Connected · {count} models": "Verbunden · {count} Modelle",
+      "Connected · {count} models · {latency}": "Verbunden · {count} Modelle · {latency}",
+      "Connected · {model} · {latency}": "Verbunden · {model} · {latency}",
+      "Connection timed out": "Zeitüberschreitung bei der Verbindung",
+      "Save changes first to test this model": "Speichere zuerst die Änderungen, um dieses Modell zu testen",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Speichere zuerst den Endpunkt oder füge den API-Schlüssel ein, um Modelle abzurufen",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "Speichere zuerst den Endpunkt oder füge den API-Schlüssel ein, um zu testen",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "Der Endpunkt hat HTML statt einer API-Antwort geliefert; prüfe die URL",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "Der Endpunkt hat keine gültige JSON-API-Antwort geliefert; prüfe die URL",
+      "The endpoint redirected the request; enter the final URL directly": "Der Endpunkt hat die Anfrage umgeleitet; gib die endgültige URL direkt ein",
+      "The model returned an empty response": "Das Modell hat eine leere Antwort zurückgegeben",
       "Reorder {name}": "{name} verschieben",
       "Restore default models": "Standardmodelle wiederherstellen",
       "Restore the built-in model list": "Integrierte Modellliste wiederherstellen",
@@ -25616,12 +26349,12 @@ var init_de = __esm({
       "Jitter must be between 0 and 1": "Jitter muss zwischen 0 und 1 liegen",
       "Model customizations must be an object": "Die Modellanpassungen haben nicht das richtige Format",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "Verwalte diese Verbindung über die ChatGPT-Anmeldung und -Abmeldung, nicht über einen API-Schlüssel.",
-      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "Verwalte diese Verbindung über die xAI-Tarif-Anmeldung und -Abmeldung, nicht über einen API-Schlüssel.",
-      "Use xAI plan sign-in to add this connection.": "Melde dich mit deinem xAI-Tarif an, um diese Verbindung hinzuzufügen.",
-      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "Melde dich vom xAI-Tarif ab, um diese Verbindung zu trennen; die Modellroute bleibt erhalten.",
-      "xAI sign-in code expired. Try again.": "Der xAI-Anmeldecode ist abgelaufen. Versuche es erneut.",
-      "xAI sign-in timed out. Try again.": "Zeitüberschreitung bei der xAI-Anmeldung. Versuche es erneut.",
-      "xAI sign-in was canceled.": "Die xAI-Anmeldung wurde abgebrochen.",
+      "Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.": "Verwalte diese Verbindung über die SpaceXSI-Tarif-Anmeldung und -Abmeldung, nicht über einen API-Schlüssel.",
+      "Use SpaceXSI plan sign-in to add this connection.": "Melde dich mit deinem SpaceXSI-Tarif an, um diese Verbindung hinzuzufügen.",
+      "Use SpaceXSI plan sign-out to disconnect this connection; its model route is retained.": "Melde dich vom SpaceXSI-Tarif ab, um diese Verbindung zu trennen; die Modellroute bleibt erhalten.",
+      "SpaceXSI sign-in code expired. Try again.": "Der SpaceXSI-Anmeldecode ist abgelaufen. Versuche es erneut.",
+      "SpaceXSI sign-in timed out. Try again.": "Zeitüberschreitung bei der SpaceXSI-Anmeldung. Versuche es erneut.",
+      "SpaceXSI sign-in was canceled.": "Die SpaceXSI-Anmeldung wurde abgebrochen.",
       "Click a provider to set its API key, endpoint, and models.": "Klicke auf einen Anbieter, um API-Schlüssel, Endpunkt und Modelle festzulegen.",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "Klicke hier, um einen bekannten Anbieter oder einen eigenen OpenAI-, Anthropic- oder Gemini-Endpunkt hinzuzufügen.",
       "Fix the highlighted fields": "Korrigiere die markierten Felder",
@@ -25909,7 +26642,64 @@ var init_de = __esm({
       "Task": "Aufgabe",
       "Title": "Titel",
       "Owner": "Zuständig",
-      "Plugin": "Plugin"
+      "Plugin": "Plugin",
+      "Thread map": "Verlaufskarte",
+      "Toggle Thread map": "Verlaufskarte ein-/ausblenden",
+      "Thread map view": "Ansicht der Verlaufskarte",
+      "Flow": "Ablauf",
+      "To-dos": "Aufgaben",
+      "All parts": "Alle Teile",
+      "This part": "Dieser Teil",
+      "Showing all parts ({count})": "Alle {count} Teile angezeigt",
+      "Showing current part only": "Nur aktueller Teil angezeigt",
+      "Re-analyze with AI": "Mit KI neu analysieren",
+      "Update map with AI": "Karte mit KI aktualisieren",
+      "Analyze branches and to-dos with AI": "Abzweigungen und offene Aufgaben mit KI erkennen",
+      "Analyze": "Analysieren",
+      "Analyzing branches and follow-ups…": "Abzweigungen und offene Punkte werden analysiert…",
+      "1 new turn since last analysis": "1 neuer Zug seit der letzten Analyse",
+      "{count} new turns since last analysis": "{count} neue Züge seit der letzten Analyse",
+      "Quick outline": "Kurzübersicht",
+      "{turns} turns": "{turns} Züge",
+      "No timeline yet": "Noch kein Verlauf",
+      "Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos.": "Sende eine Nachricht, damit die Karte Ausgangsziel, Abzweigungen und offene Aufgaben festhält.",
+      "Jump to opening message": "Zur ersten Nachricht springen",
+      "Started with": "Ausgangsziel",
+      "Detoured on {label}": "Auf Zweig: {label}",
+      "Branches": "Zweige",
+      "Conversation timeline": "Gesprächsverlauf",
+      "Jump to {turn}": "Zu {turn} springen",
+      "Jump to message": "Zur Nachricht springen",
+      "Hide node details": "Knotendetails ausblenden",
+      "Show node details": "Knotendetails anzeigen",
+      "Part {n}": "Teil {n}",
+      "Merged {label}": "Zusammengeführt: {label}",
+      "Open branch": "Offener Zweig",
+      "+{count} hidden": "+{count} ausgeblendet",
+      "Fold {count}": "{count} einklappen",
+      "1 to-do": "1 Aufgabe",
+      "{count} to-dos": "{count} Aufgaben",
+      "This node is in an earlier part. Scroll up in the chat to load earlier messages.": "Dieser Knoten liegt in einem früheren Teil. Scrolle im Chat nach oben, um ihn zu laden.",
+      "Jump to chat": "Zum Chat springen",
+      "Save as to-do": "Als Aufgabe speichern",
+      'Follow up on "{title}": ': "Nachfassen zu „{title}“: ",
+      "1 open to-do": "1 offene Aufgabe",
+      "{count} open to-dos": "{count} offene Aufgaben",
+      "Add a follow-up to-do…": "Offene Aufgabe hinzufügen…",
+      "Add a follow-up to-do": "Offene Aufgabe hinzufügen",
+      "Add to-do": "Aufgabe hinzufügen",
+      "Filtered by {title}": "Gefiltert nach {title}",
+      "No leftover to-dos": "Keine offenen Aufgaben",
+      "Run AI analysis to catch open items buried in replies, or add one above.": "Starte die KI-Analyse für offene Punkte oder füge oben eine Aufgabe hinzu.",
+      "Open questions and follow-up tasks from this chat appear here.": "Offene Fragen und Folgeaufgaben aus diesem Chat erscheinen hier.",
+      "Clear done": "Erledigte entfernen",
+      "Shared": "Geteilt",
+      "Manual": "Manuell",
+      "Add to group to-dos": "Zu Gruppenaufgaben hinzufügen",
+      "Remove to-do": "Aufgabe entfernen",
+      "Mark incomplete: {text}": "Als offen markieren: {text}",
+      "Mark complete: {text}": "Als erledigt markieren: {text}",
+      "Follow up on: {text}": "Nachfassen: {text}"
     };
     HOST_ERRORS_DE = [
       [/^These appearance fields can only be changed on this computer: (.+)$/, "Diese Darstellungseinstellungen können nur auf diesem Computer geändert werden: $1"],
@@ -25957,6 +26747,8 @@ var init_de = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "Das Bot-Team in $1 ist bereits in einem anderen dsh ($2) geöffnet. Dieses Fenster kann das Team nur anzeigen, aber nicht ändern; schließe das andere Fenster und lade neu."],
       [/^HTTP (\d+)$/, "Anfrage fehlgeschlagen (HTTP $1)"],
       [/^GitHub answered (\d+)$/, "GitHub hat mit Status $1 geantwortet"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "Grok CLI ($1) wurde nicht im PATH gefunden."],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "Grok CLI ($1) konnte nicht ausgeführt werden."],
       [/^Keep the name under (\d+) characters$/, "Der Name darf höchstens $1 Zeichen lang sein"],
       [/^Give the full path of the folder, not (.+)$/, "Gib bitte den vollständigen Pfad des Ordners an, nicht $1"],
       [/^The avatar library holds at most (\d+) photos\.$/, "Die Mediathek kann höchstens $1 Fotos speichern."],
@@ -27274,7 +28066,7 @@ function skipOptionalTitleAndClose(text, from) {
   return -1;
 }
 function normalizeFileLinks(text) {
-  if (typeof text !== "string" || !text.includes("](") || !text.includes("\\")) return text;
+  if (typeof text !== "string" || !text.includes("](") || !WINDOWS_DRIVE_LINK_RE.test(text)) return text;
   let out = "";
   let cursor = 0;
   let i = 0;
@@ -27597,7 +28389,7 @@ function runStatsOf(values) {
   }
   return shown;
 }
-var MENTION_ORIGIN, DRIVE_BACKSLASH_PATH, isEscaped, lineEnd, isBlankLine, MAX_DATE_MS, dateFormatters, clock, midnight, daysBefore, contentText, HEADER, currentPart, stripHeader, toolName, RELAY_ROLES, isRelayContext, stepShows, stepHasReasoning, relayPart, formatTokens;
+var MENTION_ORIGIN, DRIVE_BACKSLASH_PATH, isEscaped, lineEnd, isBlankLine, WINDOWS_DRIVE_LINK_RE, MAX_DATE_MS, dateFormatters, clock, midnight, daysBefore, contentText, HEADER, currentPart, stripHeader, toolName, RELAY_ROLES, isRelayContext, stepShows, stepHasReasoning, relayPart, formatTokens;
 var init_text = __esm({
   "src/client/text.js"() {
     init_i18n();
@@ -27615,6 +28407,7 @@ var init_text = __esm({
       return nl === -1 ? text.length : nl + 1;
     };
     isBlankLine = (text, start, end) => /^[ \t]*\r?\n?$/.test(text.slice(start, end));
+    WINDOWS_DRIVE_LINK_RE = /[A-Za-z]:\\/;
     MAX_DATE_MS = 864e13;
     dateFormatters = /* @__PURE__ */ new Map();
     clock = clockTime;
@@ -28435,7 +29228,7 @@ function bodyOf(def, paint, flat = false) {
     return "";
   }
 }
-var eyeMarkup = ([cx, cy, w, h124, tilt]) => `<g transform="translate(${cx} ${cy}) rotate(${tilt})"><rect class="bt-eye" x="${-w / 2}" y="${-h124 / 2}" width="${w}" height="${h124}" rx="${w / 2}"/></g>`;
+var eyeMarkup = ([cx, cy, w, h125, tilt]) => `<g transform="translate(${cx} ${cy}) rotate(${tilt})"><rect class="bt-eye" x="${-w / 2}" y="${-h125 / 2}" width="${w}" height="${h125}" rx="${w / 2}"/></g>`;
 var maskBox = (size) => `maskUnits="userSpaceOnUse" x="${-size}" y="${-size}" width="${size * 3}" height="${size * 3}"`;
 var holes = (def, eyes) => `<rect x="${-def.size}" y="${-def.size}" width="${def.size * 3}" height="${def.size * 3}" fill="#fff"/>${eyes}`;
 var MASK_ID = "%MASK%";
@@ -28789,7 +29582,8 @@ var registry = new Map([
   builtin("side", 2, 320, 320, 520),
   builtin("workspace", 3, 360, 440, null),
   builtin("canvas", 4, 400, 520, null, { title: "Canvas", files: true, extensions: [".html", ".htm"] }),
-  builtin("reader", 5, 360, 520, 720, { title: "Reader", files: true, extensions: [".md", ".markdown", ".mdx"] })
+  builtin("reader", 5, 360, 520, 720, { title: "Reader", files: true, extensions: [".md", ".markdown", ".mdx"] }),
+  builtin("chat-map", 6, 340, 420, 640, { title: "Thread map", menu: true, teamOnly: true })
 ]);
 var normWidth = (w) => {
   const min = Number.isFinite(w?.min) && w.min >= 240 ? Math.round(w.min) : 360;
@@ -28871,7 +29665,8 @@ var getSideApp = (id) => typeof id === "string" ? registry.get(id) : void 0;
 var listSideApps = () => [...registry.values()].sort((a, b2) => a.order - b2.order || a.id.localeCompare(b2.id));
 var isSideApp = (id) => typeof id === "string" && registry.has(id);
 var isFileApp = (id) => getSideApp(id)?.files === true;
-var menuSideApps = () => listSideApps().filter((app) => app.source === "plugin" && !app.files && typeof app.render === "function");
+var isSideAppAvailable = (app, { hasSubjectDetails = true } = {}) => Boolean(app && (!app.teamOnly || hasSubjectDetails));
+var menuSideApps = (options) => listSideApps().filter((app) => (app.source === "plugin" || app.menu === true) && !app.files && typeof app.render === "function" && isSideAppAvailable(app, options));
 function fileAppForPath(filePath) {
   const ext = /[^./\\](\.[^./\\]+)$/.exec(String(filePath ?? "").trim().toLowerCase())?.[1];
   return ext ? listSideApps().find((app) => app.files && app.extensions?.includes(ext)) : void 0;
@@ -28980,6 +29775,7 @@ var SIDEBAR_MIN = 264;
 var SIDEBAR_MAX = 420;
 var FALLBACK_SIDEBAR_WIDTH = 280;
 var RAIL_SNAP = (RAIL_WIDTH + SIDEBAR_MIN) / 2;
+var measuredLeftInset = (panelRight, columnLeft, currentInset = 0) => currentInset + Math.max(0, panelRight - columnLeft);
 var nextCollapsedWidth = ({ measured, collapsed, animating = false, last }) => {
   if (animating) return last;
   if (collapsed === null) return 0;
@@ -30796,9 +31592,9 @@ var mirror = (made, s) => {
 };
 var at = (keys, k) => keys.map(([t2, v, e]) => [t2 * k, v, e]);
 var HOP = 0.84;
-function hopTracks(h124, pace = 1) {
+function hopTracks(h125, pace = 1) {
   return {
-    y: at([[0, 0], [0.1, 0.8, "out"], [0.3, -h124, "out"], [0.36, -h124, "linear"], [0.54, 0, "in"], [0.84, 0, "linear"]], pace),
+    y: at([[0, 0], [0.1, 0.8, "out"], [0.3, -h125, "out"], [0.36, -h125, "linear"], [0.54, 0, "in"], [0.84, 0, "linear"]], pace),
     sq: at([[0, 0], [0.1, 0.09, "out"], [0.2, -0.09, "out"], [0.36, 0, "inOut"], [0.54, 0, "linear"], [0.6, 0.12, "out"], [0.72, -0.035, "inOut"], [0.84, 0, "inOut"]], pace),
     pitch: at([[0, 0], [0.1, 3], [0.3, -4], [0.56, 2.5], [0.76, 0]], pace)
   };
@@ -31191,13 +31987,13 @@ function capsule(W, H) {
 }
 var LID_ROUND = 0.6;
 var EYE_POINTS = 56;
-function liddedEye(w, h124, top, bottom) {
+function liddedEye(w, h125, top, bottom) {
   const r = w / 2;
-  const a = Math.max(0, h124 / 2 - r);
-  const ry2 = Math.min(r, h124 / 2);
+  const a = Math.max(0, h125 / 2 - r);
+  const ry2 = Math.min(r, h125 / 2);
   const deepest = (lid) => [-r, 0, r].map((x) => lid.at(x));
-  const kTop = top ? Math.min(LID_ROUND * w, Math.max(0, Math.max(...deepest(top)) + h124 / 2)) : 0;
-  const kBottom = bottom ? Math.min(LID_ROUND * w, Math.max(0, h124 / 2 - Math.min(...deepest(bottom)))) : 0;
+  const kTop = top ? Math.min(LID_ROUND * w, Math.max(0, Math.max(...deepest(top)) + h125 / 2)) : 0;
+  const kBottom = bottom ? Math.min(LID_ROUND * w, Math.max(0, h125 / 2 - Math.min(...deepest(bottom)))) : 0;
   const body = (x, y) => a > 0 ? Math.hypot(x, Math.max(Math.abs(y) - a, 0)) - r : (Math.hypot(x / r, y / ry2) - 1) * ry2;
   const inside = (x, y) => {
     let d = body(x, y);
@@ -31205,10 +32001,10 @@ function liddedEye(w, h124, top, bottom) {
     if (bottom) d = smoothMax(d, bottom.distance(x, y, -1), kBottom);
     return d;
   };
-  const upper = top ? Math.max(-h124 / 2, top.at(0)) : -h124 / 2;
-  const lower = bottom ? Math.min(h124 / 2, bottom.at(0)) : h124 / 2;
+  const upper = top ? Math.max(-h125 / 2, top.at(0)) : -h125 / 2;
+  const lower = bottom ? Math.min(h125 / 2, bottom.at(0)) : h125 / 2;
   const cy = (upper + lower) / 2;
-  const reach = Math.hypot(w, h124);
+  const reach = Math.hypot(w, h125);
   const points = [];
   for (let i = 0; i < EYE_POINTS; i += 1) {
     const angle = Math.PI + 2 * Math.PI * i / EYE_POINTS;
@@ -31256,8 +32052,8 @@ function lidOf(y0, slope, bow, width) {
 }
 function smoothMax(a, b2, k) {
   if (k <= 0) return Math.max(a, b2);
-  const h124 = Math.max(k - Math.abs(a - b2), 0) / k;
-  return Math.max(a, b2) + h124 * h124 * k / 4;
+  const h125 = Math.max(k - Math.abs(a - b2), 0) / k;
+  return Math.max(a, b2) + h125 * h125 * k / 4;
 }
 function stroke(centerline, width, out) {
   const n = centerline.length / 2;
@@ -31304,11 +32100,11 @@ function eyePolygons(shape, W, H, side2, closed = 0) {
   const out = [];
   if (shape.kind === "capsule") {
     const w = W * shape.w;
-    const h124 = H * shape.h;
+    const h125 = H * shape.h;
     const inner = -side2;
-    const top = shape.top > 0 ? lidOf(-h124 / 2 + shape.top * h124, Math.tan(shape.topTilt * Math.PI / 180) * -inner, 0, w) : null;
-    const bottom = shape.bottom > 0 ? lidOf(h124 / 2 - shape.bottom * h124, Math.tan(shape.bottomTilt * Math.PI / 180) * -inner, shape.bottomCurve * h124, w) : null;
-    const points = top || bottom ? liddedEye(w, h124, top, bottom) : capsule(w, h124);
+    const top = shape.top > 0 ? lidOf(-h125 / 2 + shape.top * h125, Math.tan(shape.topTilt * Math.PI / 180) * -inner, 0, w) : null;
+    const bottom = shape.bottom > 0 ? lidOf(h125 / 2 - shape.bottom * h125, Math.tan(shape.bottomTilt * Math.PI / 180) * -inner, shape.bottomCurve * h125, w) : null;
+    const points = top || bottom ? liddedEye(w, h125, top, bottom) : capsule(w, h125);
     for (let i = 0; i < points.length; i += 2) {
       points[i] += shape.dx * W;
       points[i + 1] += shape.dy * H;
@@ -31667,11 +32463,11 @@ var Avatar = class {
       const w = w0 * settle;
       let rest = dt;
       while (rest > 0) {
-        const h124 = Math.min(rest, 1 / 240);
+        const h125 = Math.min(rest, 1 / 240);
         const a = w * w * (spring2.target - spring2.x) - 2 * zeta * w * spring2.v;
-        spring2.v += a * h124;
-        spring2.x += spring2.v * h124;
-        rest -= h124;
+        spring2.v += a * h125;
+        spring2.x += spring2.v * h125;
+        rest -= h125;
       }
       if (Math.abs(spring2.target - spring2.x) > 1e-3 || Math.abs(spring2.v) > 1e-3) moving = true;
       else {
@@ -32009,8 +32805,8 @@ function capsule2(a, b2, r) {
   const ba = sub(b2, a);
   return (p) => {
     const pa = sub(p, a);
-    const h124 = Math.max(0, Math.min(1, dot(pa, ba) / dot(ba, ba)));
-    return len(sub(pa, ba.map((v) => v * h124))) - r;
+    const h125 = Math.max(0, Math.min(1, dot(pa, ba) / dot(ba, ba)));
+    return len(sub(pa, ba.map((v) => v * h125))) - r;
   };
 }
 function roundCone(a, b2, r1, r2) {
@@ -32050,8 +32846,8 @@ var box2 = (cx, cy, hx, hy) => (x, y) => {
 };
 var circle2 = (cx, cy, r) => (x, y) => Math.hypot(x - cx, y - cy) - r;
 var smin = (k, ...parts) => (p) => parts.map((f) => f(p)).reduce((a, b2) => {
-  const h124 = Math.max(k - Math.abs(a - b2), 0) / k;
-  return Math.min(a, b2) - h124 * h124 * k / 4;
+  const h125 = Math.max(k - Math.abs(a - b2), 0) / k;
+  return Math.min(a, b2) - h125 * h125 * k / 4;
 });
 var clipBelow = (f, y) => (p) => Math.max(f(p), y - p[1]);
 function flatten(d) {
@@ -32192,8 +32988,8 @@ function polygonDistance(loops, x, y) {
       const [x2, y2] = loop2[a];
       const dx = x2 - x1;
       const dy = y2 - y1;
-      const h124 = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)));
-      best = Math.min(best, Math.hypot(x - x1 - dx * h124, y - y1 - dy * h124));
+      const h125 = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, Math.hypot(x - x1 - dx * h125, y - y1 - dy * h125));
       if (y1 > y !== y2 > y && x < x1 + (y - y1) * dx / dy) inside = !inside;
     }
   }
@@ -32318,8 +33114,8 @@ function createModels({ grid = 260 } = {}) {
         const outer = circle2(0.06, 0, 0.88)(x, y);
         const inner = circle2(-0.52, 0.24, 0.69)(x, y);
         const k = 0.14;
-        const h124 = Math.max(k - Math.abs(outer + inner), 0) / k;
-        return Math.max(outer, -inner) + h124 * h124 * k / 4;
+        const h125 = Math.max(k - Math.abs(outer + inner), 0) / k;
+        return Math.max(outer, -inner) + h125 * h125 * k / 4;
       }, 0.14, 0.22),
       eyes: [[0.14, -0.1], [0.48, -0.1]],
       eye: 0.82
@@ -33351,6 +34147,7 @@ var effectsTier = () => {
 var systemReducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 var reducedMotion = () => effectsTier() === "off" || systemReducedMotion();
 var reducedEffects = () => effectsTier() !== "full" || systemReducedMotion();
+var PAGE_LOADING = "data-page-loading";
 
 // src/shared/motion-rest.js
 var REST_MS = 3e4;
@@ -33402,6 +34199,10 @@ function installMotionRest({ doc = document, win = window, restMs = REST_MS, now
         continue;
       }
       if (record.type === "childList") {
+        const target = record.target;
+        if (target?.nodeType === 1 && typeof target.closest === "function" && target.closest("[data-bt-flow],[data-bt-scroll]") !== null) {
+          continue;
+        }
         for (const node of record.addedNodes ?? []) if (isCoverNode(node)) return true;
         for (const node of record.removedNodes ?? []) if (isCoverNode(node)) return true;
       }
@@ -34536,6 +35337,7 @@ function createSessionStore({
     }
     return active;
   };
+  const MAX_CLOSING_REPLIES_PER_SESSION = 64;
   const recordClosingReply = (sessionId, turn, text, seq = null) => {
     if (!sessionId || !Number.isInteger(turn) || turn < 0 || typeof text !== "string" || text === "") return;
     let map = closingRepliesBySession.get(sessionId);
@@ -34545,11 +35347,18 @@ function createSessionStore({
     }
     const prev = map.get(turn);
     if (prev && seq !== null && prev.seq === seq) {
+      map.delete(turn);
       map.set(turn, { text: `${prev.text}
 
 ${text}`, seq });
     } else {
+      if (map.has(turn)) map.delete(turn);
       map.set(turn, { text, seq });
+    }
+    while (map.size > MAX_CLOSING_REPLIES_PER_SESSION) {
+      const oldest = map.keys().next().value;
+      if (oldest === void 0) break;
+      map.delete(oldest);
     }
     notifyTurnWatchers(sessionId);
   };
@@ -35212,7 +36021,7 @@ function performReload(reloadFn) {
   if (typeof reloadFn === "function") reloadFn();
   else globalThis.location?.reload?.();
 }
-function requestWindowReload({ reload, onBlocked } = {}) {
+function requestWindowReload({ reload, onBlocked, onCancel } = {}) {
   if (!hasUnsentReloadRisk()) {
     performReload(reload);
     return "reloaded";
@@ -35220,7 +36029,10 @@ function requestWindowReload({ reload, onBlocked } = {}) {
   const activeHost = Array.from(hostListeners).at(-1);
   if (activeHost) {
     activeHost({
-      confirm: () => performReload(reload)
+      confirm: () => performReload(reload),
+      cancel: () => {
+        onCancel?.();
+      }
     });
     return "confirming";
   }
@@ -36431,7 +37243,7 @@ function sectionFoldWrites() {
     }
   };
 }
-function teamActions({ call: call2, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites }) {
+function teamActions({ call: call2, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites, earlierMounted }) {
   const memoryOf = (id) => roster.getSnapshot().roomsById[id] ? { roomId: id } : { botId: id };
   const subjectOf = (snap, id) => snap.byId?.[id]?.id ?? snap.roomsById?.[id]?.id ?? id;
   let pastes = 0;
@@ -36559,7 +37371,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
           if (state.rightPanel !== void 0) return { ...state, details: null, view: "details", task: null, renaming: false, tab: null, side: null };
         }
         if (subjectOf(snap, state.details) === subjectOf(snap, id)) return { ...state, details: id };
-        const view = state.view === "workspace" ? state.rightPanel !== void 0 && !hasWorkspace ? "details" : "workspace" : state.view === "browser" && snap.byId[id] === void 0 ? "details" : state.view === "side" && !(snap.sideChats?.[snap.byId[id]?.id] ?? []).some((chat) => chat?.id === state.side) ? "details" : state.view === "task" ? "details" : isFileApp(state.view) && !(state.fileTabs?.[subjectOf(snap, id)] ?? []).some((tab) => tab.key === state.fileTab) ? "details" : state.view;
+        const view = state.view === "workspace" ? state.rightPanel !== void 0 && !hasWorkspace ? "details" : "workspace" : state.view === "browser" && snap.byId[id] === void 0 ? "details" : state.view === "side" && !(snap.sideChats?.[snap.byId[id]?.id] ?? []).some((chat) => chat?.id === state.side) ? "details" : state.view === "task" ? "details" : isFileApp(state.view) && !(state.fileTabs?.[subjectOf(snap, id)] ?? []).some((tab) => tab.key === state.fileTab) ? "details" : !hasSubject && getSideApp(state.view)?.teamOnly === true ? "details" : state.view;
         return { ...state, details: id, view, task: null, renaming: false, tab: null };
       });
     },
@@ -36602,6 +37414,18 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     setPanelView: (view) => {
       if (!isSideApp(view) && view !== "workspace") return;
       ui.set((state) => state.details && state.view !== view ? { ...state, view, ...view === "details" ? { tab: null } : {}, panelYield: yieldTo(state, view) } : state);
+    },
+    toggleThreadMap: (id, force = false) => {
+      if (!id) return;
+      ui.set((state) => {
+        const snap = roster.getSnapshot();
+        const sameSubject = state.details !== null && subjectOf(snap, state.details) === subjectOf(snap, id);
+        const closing = !force && sameSubject && state.view === "chat-map" && panelFolded?.("chat-map") !== true;
+        if (closing) {
+          return { ...state, details: null, view: "details", renaming: false, tab: null, panelYield: false, ...state.rightPanel !== void 0 ? { rightPanel: null } : {} };
+        }
+        return { ...state, inbox: false, details: id, view: "chat-map", renaming: false, tab: null, panelYield: yieldTo(state, "chat-map") };
+      });
     },
     // The Canvas and Reader tabs of a subject. A descriptor from a card, a tool result or
     // an unconsumed open names the file; the host proves it again on every read. `auto`
@@ -36825,6 +37649,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     setProviderKey: (provider, value) => after(call2("provider-key", { provider, value })),
     addProvider: (body) => after(call2("provider-add", body)),
     providerModels: (body) => call2("provider-models", body),
+    testProvider: (body) => call2("provider-test", body),
     providerDetail: (provider, options) => call2("provider-detail", { provider, ...options }),
     saveProvider: (body) => after(call2("provider-save", body)),
     removeProvider: (provider) => after(call2("provider-remove", { provider })),
@@ -36872,6 +37697,11 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     roomTodoCheck: (roomId, id, done) => after(call2("room-todo", { roomId, id, done })),
     roomTodoRemove: (roomId, id) => after(call2("room-todo", { roomId, id, action: "remove" })),
     roomTodoClear: (roomId) => after(call2("room-todo", { roomId, action: "clear" })),
+    chatMapTodo: (payload) => {
+      const req = call2("chat-map-todo", payload);
+      const touchesRoom = payload?.action === "sync-room" || payload?.action === "clear-done" || Boolean(payload?.syncedRoomTodoId) || payload?.source === "room";
+      return touchesRoom ? after(req) : req;
+    },
     send: (sessionId, text, options = {}) => {
       const request2 = options.request ?? { requestId: options.requestId ?? newSendRequestId() };
       const payload = {
@@ -36969,9 +37799,17 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     secretEncrypt: (passphrase) => after(call2("secret-encrypt", { passphrase })),
     secretDecrypt: (passphrase) => after(call2("secret-decrypt", { passphrase })),
     secretRefreshExternal: (providerId, resolve2 = false) => after(call2("secret-refresh-external", { ...providerId ? { providerId } : {}, ...resolve2 ? { resolve: true } : {} })),
-    connectorConnect: (id, payload = {}) => after(call2("connector-connect", { id, ...payload })),
+    connectorConnect: (id, payload = {}) => call2("connector-connect", { id, ...payload }).then((value) => after(Promise.resolve(value)), async (error) => {
+      await after(Promise.resolve()).catch(() => {
+      });
+      throw error;
+    }),
     connectorDisconnect: (id) => after(call2("connector-disconnect", { id })),
-    connectorRetry: (id) => after(call2("connector-retry", { id })),
+    connectorRetry: (id) => call2("connector-retry", { id }).then((value) => after(Promise.resolve(value)), async (error) => {
+      await after(Promise.resolve()).catch(() => {
+      });
+      throw error;
+    }),
     connectorSignInCode: (id, input) => after(call2("connector-sign-in-code", { id, input })),
     connectorCancel: (id) => after(call2("connector-cancel", { id })),
     connectorClient: (id, clientId, clientSecret) => after(call2("connector-client", { id, clientId, clientSecret })),
@@ -37094,6 +37932,19 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
         token: Date.now()
       }
     })),
+    // #3091: the earlier-parts surface reports how a steered jump walk ended ('done' |
+    // 'limited' | 'error'), for the jump driver's continuation channel; null clears it.
+    // The verdict carries the jump id it answers: one whose walk was superseded by a newer
+    // jump before its result arrived must not pollute the new jump's state.
+    finishEarlierJump: (status, id) => ui.set((state) => state.jumpEarlier === void 0 || state.jumpEarlier === null || id !== void 0 && state.jumpEarlier.id !== id ? state : status === null ? { ...state, jumpEarlier: null } : { ...state, jumpEarlier: { ...state.jumpEarlier, status } }),
+    // #3091: track live EarlierParts mount count per sessionId so the plugin jump driver
+    // knows whether an earlier-parts surface is mounted to answer `jumpEarlier`.
+    noteEarlierMounted: (sessionId, mounted2) => {
+      if (!earlierMounted || typeof sessionId !== "string" || sessionId === "") return;
+      const next = (earlierMounted.get(sessionId) ?? 0) + (mounted2 ? 1 : -1);
+      if (next > 0) earlierMounted.set(sessionId, next);
+      else earlierMounted.delete(sessionId);
+    },
     dismissToast: (token) => ui.set((state) => state.toast && (token === void 0 || state.toast.token === token) ? { ...state, toast: null } : state),
     noteTurnTime: (sessionId, turn, key, time) => {
       if (sessionId === void 0 || !Number.isFinite(turn) || !Number.isFinite(time)) return;
@@ -38119,14 +38970,14 @@ var hslOf = (hex) => {
   if (hi === lo) return [0, 0, l];
   const d = hi - lo;
   const s = d / (1 - Math.abs(2 * l - 1));
-  const h124 = hi === r ? 60 * ((g - b2) / d % 6) : hi === g ? 60 * ((b2 - r) / d + 2) : 60 * ((r - g) / d + 4);
-  return [h124 < 0 ? h124 + 360 : h124, s, l];
+  const h125 = hi === r ? 60 * ((g - b2) / d % 6) : hi === g ? 60 * ((b2 - r) / d + 2) : 60 * ((r - g) / d + 4);
+  return [h125 < 0 ? h125 + 360 : h125, s, l];
 };
-var hexOfHsl = (h124, s, l) => {
+var hexOfHsl = (h125, s, l) => {
   const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(h124 / 60 % 2 - 1));
+  const x = c * (1 - Math.abs(h125 / 60 % 2 - 1));
   const m = l - c / 2;
-  const rgb = h124 < 60 ? [c, x, 0] : h124 < 120 ? [x, c, 0] : h124 < 180 ? [0, c, x] : h124 < 240 ? [0, x, c] : h124 < 300 ? [x, 0, c] : [c, 0, x];
+  const rgb = h125 < 60 ? [c, x, 0] : h125 < 120 ? [x, c, 0] : h125 < 180 ? [0, c, x] : h125 < 240 ? [0, x, c] : h125 < 300 ? [x, 0, c] : [c, 0, x];
   return toHex(rgb.map((value) => (value + m) * 255));
 };
 var toward = (from, to, ratio) => toHex(channels(from).map((value, index) => value + (channels(to)[index] - value) * ratio));
@@ -39167,6 +40018,207 @@ function jumpToMountedMessage(root, target, currentSession, isCurrent) {
   timer3 = setTimeout(find, 0);
   return cancel;
 }
+var PAGE_GAP_MS = 150;
+var earlierContinuationSeq = 0;
+var sessionSnapshot = (session) => typeof session?.getSnapshot === "function" ? session.getSnapshot() : session;
+var sessionHistoryPaging = (sessionOrGetter) => {
+  if (sessionOrGetter === void 0 || sessionOrGetter === null) return null;
+  const resolve2 = typeof sessionOrGetter === "function" ? sessionOrGetter : () => sessionOrGetter;
+  return {
+    ready: () => sessionSnapshot(resolve2())?.openState === "open",
+    hasMore: () => sessionSnapshot(resolve2())?.hasMore === true,
+    loading: () => sessionSnapshot(resolve2())?.loadingOlder === true,
+    failed: () => sessionSnapshot(resolve2())?.historyLoadStatus === "error",
+    loadOlder: () => {
+      const session = resolve2();
+      if (session && typeof session.loadOlder === "function") void session.loadOlder();
+    }
+  };
+};
+function hasInlineEarlierParts(room2, sessionId) {
+  const ownParts = Array.isArray(room2?.ownParts) ? room2.ownParts : [];
+  if (ownParts.length === 0) return false;
+  const currentId = room2?.sessionId ?? room2?.id;
+  const index = sessionId === currentId ? ownParts.length : ownParts.indexOf(sessionId);
+  if (index <= 0) return false;
+  const cleanParts = Array.isArray(room2?.cleanParts) ? room2.cleanParts : [];
+  return !cleanParts.includes(ownParts[index - 1]);
+}
+function createEarlierContinuation({ sessionId, messageId, room: room2, ui, isMounted }) {
+  if (typeof messageId !== "string" || !messageId.startsWith("line:")) return void 0;
+  if (!hasInlineEarlierParts(room2, sessionId)) return void 0;
+  const id = ++earlierContinuationSeq;
+  const own = () => {
+    const current2 = ui.getSnapshot()?.jumpEarlier;
+    return current2?.id === id ? current2 : null;
+  };
+  return {
+    start: () => ui.set((state) => ({ ...state, jumpEarlier: { id, sessionId, messageId, status: "loading" } })),
+    ...typeof isMounted === "function" ? { mounted: () => isMounted(sessionId) === true } : {},
+    done: () => own()?.status === "done",
+    limited: () => own()?.status === "limited",
+    failed: () => own()?.status === "error",
+    cancel: () => ui.set((state) => state?.jumpEarlier?.id === id ? { ...state, jumpEarlier: null } : state)
+  };
+}
+function jumpToMessageThroughHistory(root, target, currentSession, isCurrent, paging, {
+  settleMs = 2e3,
+  maxPages = 20,
+  maxDurationMs = 45e3,
+  notReadyTimeoutMs = 5e3,
+  continuationMountTimeoutMs = 1500,
+  continuation,
+  onFinished
+} = {}) {
+  if (root !== null && typeof root === "object") cancelJumpToMountedMessage(root);
+  const started = Date.now();
+  let timer3 = 0;
+  let cancelled = false;
+  let finished = false;
+  let outcome = null;
+  let pages = 0;
+  let lastPageAt = 0;
+  let pageFailures = 0;
+  let notReadySince = null;
+  let awaitingPage = false;
+  let continuationStarted = false;
+  let continuationStartedAt = 0;
+  let continuationStopped = false;
+  const stopContinuation = () => {
+    if (!continuationStarted || continuationStopped) return;
+    continuationStopped = true;
+    try {
+      continuation?.cancel?.();
+    } catch {
+    }
+  };
+  const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
+    clearTimeout(timer3);
+    if (root !== null && typeof root === "object" && jumps.get(root) === cancel) jumps.delete(root);
+    stopContinuation();
+  };
+  const finish = (result) => {
+    if (finished || cancelled) return;
+    finished = true;
+    outcome = outcome ?? result ?? "unavailable";
+    clearTimeout(timer3);
+    if (root !== null && typeof root === "object" && jumps.get(root) === cancel) jumps.delete(root);
+    stopContinuation();
+    if (isCurrent()) onFinished?.(outcome);
+  };
+  const tick = () => {
+    if (cancelled || finished) return;
+    if (!isCurrent()) {
+      finish();
+      return;
+    }
+    if (currentSession() === target.sessionId) {
+      const row = findMessageRow(root, target);
+      if (row) {
+        highlightMessage(row);
+        outcome = "found";
+        finish();
+        return;
+      }
+    }
+    const now3 = Date.now();
+    if (now3 - started < settleMs) {
+      timer3 = setTimeout(tick, 50);
+      return;
+    }
+    if (paging == null) {
+      if (now3 - started >= settleMs) finish("unavailable");
+      else timer3 = setTimeout(tick, 50);
+      return;
+    }
+    if (now3 - started >= maxDurationMs) {
+      finish(continuation ? "limited" : "exhausted");
+      return;
+    }
+    if (paging.loading?.() === true) {
+      awaitingPage = true;
+      timer3 = setTimeout(tick, 50);
+      return;
+    }
+    if (awaitingPage) {
+      awaitingPage = false;
+      if (paging.failed?.() === true) {
+        pageFailures += 1;
+        if (pageFailures >= 2) {
+          finish("unavailable");
+          return;
+        }
+      } else {
+        pageFailures = 0;
+      }
+    }
+    if (paging.ready?.() !== true) {
+      notReadySince = notReadySince ?? now3;
+      if (now3 - notReadySince >= notReadyTimeoutMs) {
+        finish("unavailable");
+        return;
+      }
+      timer3 = setTimeout(tick, 100);
+      return;
+    }
+    notReadySince = null;
+    if (paging.hasMore?.() !== true) {
+      if (continuation) {
+        if (!continuationStarted) {
+          continuationStarted = true;
+          continuationStartedAt = now3;
+          try {
+            continuation.start?.();
+          } catch {
+          }
+        }
+        if (continuation.failed?.() === true) {
+          finish("unavailable");
+          return;
+        }
+        if (continuation.limited?.() === true) {
+          finish("limited");
+          return;
+        }
+        if (continuation.done?.() === true) {
+          finish("exhausted");
+          return;
+        }
+        if (typeof continuation.mounted === "function" && continuation.mounted() !== true && now3 - continuationStartedAt >= continuationMountTimeoutMs) {
+          finish("unavailable");
+          return;
+        }
+        timer3 = setTimeout(tick, 100);
+        return;
+      }
+      finish("exhausted");
+      return;
+    }
+    if (pages >= maxPages) {
+      finish("limited");
+      return;
+    }
+    if (now3 - lastPageAt < PAGE_GAP_MS) {
+      timer3 = setTimeout(tick, lastPageAt + PAGE_GAP_MS - now3 + 10);
+      return;
+    }
+    pages += 1;
+    lastPageAt = now3;
+    awaitingPage = true;
+    try {
+      paging.loadOlder();
+    } catch {
+      finish("unavailable");
+      return;
+    }
+    timer3 = setTimeout(tick, 50);
+  };
+  if (root !== null && typeof root === "object") jumps.set(root, cancel);
+  timer3 = setTimeout(tick, 0);
+  return cancel;
+}
 function messageJumpStep({ row, waiting, failed, cursor }, triedCursors) {
   if (row) return "found";
   if (waiting) return "wait";
@@ -39256,12 +40308,12 @@ function liveSprings(apply2) {
     fresh = false;
     last = stamp;
     const steps = Math.ceil(dt * 240);
-    const h124 = dt / steps;
+    const h125 = dt / steps;
     let moving = false;
     for (const [key, value] of values) {
       for (let index = 0; index < steps; index += 1) {
-        value.v += (-value.k * (value.x - value.to) - value.c * value.v) * h124;
-        value.x += value.v * h124;
+        value.v += (-value.k * (value.x - value.to) - value.c * value.v) * h125;
+        value.x += value.v * h125;
       }
       if (Math.abs(value.x - value.to) < 0.05 && Math.abs(value.v) < 1) {
         value.x = value.to;
@@ -39663,6 +40715,44 @@ function useLinger(value, ms) {
   }, [value]);
   return [value || kept, !value && Boolean(kept)];
 }
+function useAutoHideScrollbar(delayMs = 900) {
+  const stateRef = (0, import_react2.useRef)({ node: null, top: 0, left: 0, timer: 0 });
+  (0, import_react2.useEffect)(() => () => {
+    const state = stateRef.current;
+    clearTimeout(state.timer);
+    state.timer = 0;
+    if (state.node?.dataset) delete state.node.dataset.scrolling;
+    state.node = null;
+  }, []);
+  return (0, import_react2.useCallback)((event) => {
+    const el = event?.currentTarget;
+    if (!el || !el.dataset) return;
+    const state = stateRef.current;
+    const top = el.scrollTop || 0;
+    const left = el.scrollLeft || 0;
+    const overflows = (el.scrollHeight || 0) > (el.clientHeight || 0) || (el.scrollWidth || 0) > (el.clientWidth || 0);
+    if (state.node !== el) {
+      clearTimeout(state.timer);
+      state.timer = 0;
+      if (state.node?.dataset) delete state.node.dataset.scrolling;
+      state.node = el;
+      state.top = top;
+      state.left = left;
+      if (!overflows || top === 0 && left === 0) return;
+    } else {
+      if (top === state.top && left === state.left) return;
+      state.top = top;
+      state.left = left;
+      if (!overflows) return;
+    }
+    el.dataset.scrolling = "";
+    clearTimeout(state.timer);
+    state.timer = setTimeout(() => {
+      state.timer = 0;
+      if (state.node === el && el.dataset) delete el.dataset.scrolling;
+    }, delayMs);
+  }, [delayMs]);
+}
 function stepMenuFocus(menu, event, trigger) {
   if (!menu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return false;
   const items = Array.from(menu.querySelectorAll('button[role^="menuitem"]:not(:disabled), a[role^="menuitem"]:not([aria-disabled="true"]), button[role="switch"]:not(:disabled)'));
@@ -39894,13 +40984,16 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-side-top .bt-round{width:30px;height:30px;border:0;background:transparent;color:var(--bt-ink-2)}
 .bt-side-top .bt-round:hover{background:var(--bt-hover);color:var(--bt-ink)}
 .bt-side-top .bt-round svg{width:16px;height:16px}
+@property --bt-sb-alpha{syntax:'<number>';inherits:true;initial-value:0}
 .bt-list{position:relative;display:flex;flex-direction:column;gap:3px;overflow-y:auto;overscroll-behavior:contain;padding-bottom:8px;min-height:0;flex:1 1 auto}
 /* Chromium ignores ::-webkit-scrollbar when scrollbar-width or scrollbar-color (inherited) is non-auto. */
-.bt-side:not(.bt-rail)>.bt-list{margin-right:-12px;scrollbar-gutter:stable;scrollbar-width:auto;scrollbar-color:auto}
+.bt-side:not(.bt-rail)>.bt-list{margin-right:-12px;scrollbar-gutter:stable;scrollbar-width:auto;scrollbar-color:auto;--bt-sb-alpha:0;transition:--bt-sb-alpha .32s ease}
+.bt-side:not(.bt-rail)>.bt-list[data-scrolling]{--bt-sb-alpha:.22;transition-duration:.08s}
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar{width:12px}
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-track{background:transparent}
-.bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb{border:4px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--bt-ink) 16%,transparent) padding-box}
-.bt-side:not(.bt-rail)>.bt-list:hover::-webkit-scrollbar-thumb{background-color:color-mix(in srgb,var(--bt-ink) 30%,transparent)}
+.bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb{border:4px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--bt-ink) calc(var(--bt-sb-alpha) * 100%),transparent) padding-box}
+.bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb:hover,.bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb:active{background:color-mix(in srgb,var(--bt-ink) 32%,transparent) padding-box}
+@media (prefers-reduced-motion:reduce){.bt-side:not(.bt-rail)>.bt-list{transition:none}}
 .bt-tile-wrap{display:flex;justify-content:center;padding:8px 0 14px}
 .bt-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:95px;max-width:100%;box-sizing:border-box;padding:10px 10px 4px;border-radius:16px;border:0;background:transparent;color:var(--bt-ink);cursor:pointer;font-family:inherit;transition:background-color .12s ease}
 .bt-tile:hover{background:var(--bt-hover)}
@@ -39958,7 +41051,8 @@ html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-le
 .bt-rail .bt-agent-ava{width:44px;height:44px}
 /* Icon rows breathe the way the open column's rows do: 8px of gap puts ~20px
    between avatar edges, the open list's 19px (8px padding + 3px gap + 8px). */
-.bt-rail .bt-list{align-self:stretch;align-items:center;gap:8px}
+.bt-rail .bt-list{align-self:stretch;align-items:center;gap:8px;scrollbar-width:none}
+.bt-rail .bt-list::-webkit-scrollbar{display:none}
 /* The rail's list spans the whole column: the badges and dots that sit on a row's
    edge need room beside the 56px rows, or the list scrolls sideways. */
 .bt-leftcol[data-left=rail]{padding:calc(var(--bt-lc-clear) + 8px) 0 8px}
@@ -40137,7 +41231,7 @@ html[data-windows-titlebar] body[data-bt-os=macos] .bt-panel [data-window-drag] 
 .bt-dialog{flex:1;display:flex;flex-direction:column;min-width:0}
 .bt-dialog .bt-head{height:62px}
 .bt-dialog-log{flex:1;overflow-y:auto;padding:8px 16px 20px;width:100%;max-width:var(--bt-chat-w,748px);margin:0 auto;box-sizing:border-box}
-.bt-clean-history .bt-dialog-log{max-height:55vh}
+.bt-clean-earlier{display:flex;flex-direction:column;width:100%;max-width:var(--bt-chat-w,748px);margin:0 auto;box-sizing:border-box}
 .bt-dialog-foot{display:flex;justify-content:center;padding:10px 10px 16px}
 .bt-exchange{animation:bt-sheet-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} both,bt-veil-in .24s ease-out both}
 .bt-exchange[data-leaving]{animation:bt-sheet-out .22s cubic-bezier(.4,0,1,1) forwards;pointer-events:none}
@@ -40353,6 +41447,37 @@ body[data-ds-dark-theme] .bt-scrim{background:rgba(0,0,0,.5)}
 }
 @keyframes bt-page-in{from{transform:translateX(12px)}}
 @keyframes bt-page-out{from{transform:translateX(-12px)}}
+/* A page change as a view transition (page-transition.js): only the title, the back button,
+   the head actions and guide, the tab row and the page are captured, while the rail, the dialog and
+   everything behind it stay live. The old page holds the screen until the new one renders.
+   Boxes move on the shape spring; the pictures only fade, and the page shifts the way it went. */
+:root.bt-page-move{view-transition-name:none}
+:root.bt-page-move::view-transition{pointer-events:none}
+:root.bt-page-move .bt-settings-head h2{view-transition-name:bt-set-title}
+:root.bt-page-move .bt-settings-head>.bt-icon-btn{view-transition-name:bt-set-back}
+:root.bt-page-move .bt-settings-head .bt-settings-actions{view-transition-name:bt-set-actions}
+:root.bt-page-move .bt-settings-head .bt-tour-trigger{view-transition-name:bt-set-guide}
+:root.bt-page-move .bt-settings-anchors{view-transition-name:bt-set-tabs}
+:root.bt-page-move :is(.bt-settings-main>.bt-settings-page,.bt-settings-usage:not([data-off])){view-transition-name:bt-set-page}
+:root.bt-page-move::view-transition-group(*){animation-duration:${SPRING_SHAPE.duration}ms;animation-timing-function:${SPRING_SHAPE.easing}}
+:root.bt-page-move::view-transition-group(bt-set-page){overflow:clip}
+:root.bt-page-move::view-transition-old(bt-set-title),:root.bt-page-move::view-transition-new(bt-set-title),:root.bt-page-move::view-transition-old(bt-set-actions),:root.bt-page-move::view-transition-new(bt-set-actions){width:auto;height:100%;object-fit:none}
+:root.bt-page-move::view-transition-old(bt-set-actions),:root.bt-page-move::view-transition-new(bt-set-actions){left:auto;right:0}
+:root.bt-page-move::view-transition-old(*),:root.bt-page-move::view-transition-new(*){mix-blend-mode:plus-lighter;animation-duration:.2s;animation-timing-function:ease;animation-fill-mode:both}
+:root.bt-page-move::view-transition-old(*){animation-name:bt-vt-out}
+:root.bt-page-move::view-transition-new(*){animation-name:bt-fade}
+:root.bt-page-move::view-transition-old(bt-set-page){animation:bt-vt-out .14s ease-out both}
+:root.bt-page-move::view-transition-new(bt-set-page){animation:bt-fade .22s ease-out both,bt-vt-from ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} both}
+:root.bt-page-move:is([data-bt-page-move=in],[data-bt-page-move=out])::view-transition-old(bt-set-page){animation:bt-vt-out .16s ease-out both,bt-vt-to ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} both}
+:root.bt-page-move[data-bt-page-move=in]::view-transition-image-pair(bt-set-page){--bt-vt-from:24px 0;--bt-vt-to:-24px 0}
+:root.bt-page-move[data-bt-page-move=out]::view-transition-image-pair(bt-set-page){--bt-vt-from:-24px 0;--bt-vt-to:24px 0}
+:root.bt-page-move[data-bt-page-move=down]::view-transition-image-pair(bt-set-page){--bt-vt-from:0 10px}
+:root.bt-page-move[data-bt-page-move=up]::view-transition-image-pair(bt-set-page){--bt-vt-from:0 -10px}
+:root.bt-page-move[data-bt-page-move=right]::view-transition-image-pair(bt-set-page){--bt-vt-from:16px 0}
+:root.bt-page-move[data-bt-page-move=left]::view-transition-image-pair(bt-set-page){--bt-vt-from:-16px 0}
+@keyframes bt-vt-out{to{opacity:0}}
+@keyframes bt-vt-from{from{translate:var(--bt-vt-from,0 0)}}
+@keyframes bt-vt-to{to{translate:var(--bt-vt-to,0 0)}}
 .bt-settings-close{position:absolute;top:20px;right:20px;width:32px;height:32px;border-radius:50%;border:0;background:var(--bt-hover);color:var(--bt-ink-2);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 .bt-settings-close:hover{background:var(--bt-active);color:var(--bt-ink)}
 .bt-settings-form{display:flex;flex-direction:column;gap:20px}
@@ -41994,6 +43119,7 @@ var PuzzleIcon = lineIcon(["M8 3.5a1.5 1.5 0 0 1 3 0v1.25h3.5a1 1 0 0 1 1 1v3.5h
 var ResetIcon = lineIcon(["M4 8.2A6.2 6.2 0 1 1 5.4 14.3", "M3.6 4.4v3.9h3.9"]);
 var LockIcon = lineIcon(["M6.5 9V7a3.5 3.5 0 0 1 7 0v2", "M4.5 9h11a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z"]);
 var WarnIcon = lineIcon(["M10 3.5l7 12.5H3z", "M10 8.5v3.5", "M10 14.2h.01"]);
+var BoltIcon = lineIcon(["M11 2.75L4.75 11H10l-1 6.25L15.25 9H10l1-6.25z"]);
 var SETTINGS_ICONS = { guide: CompassIcon, general: GearIcon, appearance: PaletteIcon, bots: PeopleIcon, groups: ChatsIcon, im: SendIcon, usage: GaugeIcon };
 function OverviewIcon() {
   return (0, import_react3.createElement)(
@@ -42003,6 +43129,18 @@ function OverviewIcon() {
     (0, import_react3.createElement)("rect", { x: 11, y: 3, width: 6, height: 6, rx: 1.8 }),
     (0, import_react3.createElement)("rect", { x: 3, y: 11, width: 6, height: 6, rx: 1.8 }),
     (0, import_react3.createElement)("rect", { x: 11, y: 11, width: 6, height: 6, rx: 1.8 })
+  );
+}
+function ThreadMapIcon() {
+  return (0, import_react3.createElement)(
+    "svg",
+    { width: 16, height: 16, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.55, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+    (0, import_react3.createElement)("circle", { cx: 6, cy: 4.5, r: 2 }),
+    (0, import_react3.createElement)("circle", { cx: 6, cy: 15.5, r: 2 }),
+    (0, import_react3.createElement)("circle", { cx: 14, cy: 10, r: 2 }),
+    (0, import_react3.createElement)("path", { d: "M6 6.5v7" }),
+    (0, import_react3.createElement)("path", { d: "M6 7c0 2.1 2.2 3 6 3" }),
+    (0, import_react3.createElement)("path", { d: "M12 10c-3.8 0-6 .9-6 3" })
   );
 }
 
@@ -45448,7 +46586,7 @@ var SHELL_CENTER = ':is([class*="_centerCol"],.dshDesktopConversationSurface)';
 var COLLAPSED_SHELL = `${SHELL_FRAME}[data-sidebar-collapsed][data-rightbar-collapsed]`;
 var COLLAPSED_BOT_SHELL = `${COLLAPSED_SHELL}:has(>${SHELL_CENTER} .bt-head)`;
 var DSH_SHELL_CSS = `
-:root{--bt-chrome-top:var(--dsh-frame-chrome-top,0px);--bt-top-clearance:var(--dsh-frame-top-clearance,var(--dsh-windows-titlebar-height,0px));--bt-overlay-top:var(--dsh-frame-overlay-top,32px);--bt-titlebar-h:var(--dsh-windows-titlebar-height,0px);--bt-reply-font-default:var(--dsh-font-family-text-default,sans-serif)}
+:root{--bt-left-inset:0px;--bt-chrome-top:var(--dsh-frame-chrome-top,0px);--bt-top-clearance:var(--dsh-frame-top-clearance,var(--dsh-windows-titlebar-height,0px));--bt-overlay-top:var(--dsh-frame-overlay-top,32px);--bt-titlebar-h:var(--dsh-windows-titlebar-height,0px);--bt-reply-font-default:var(--dsh-font-family-text-default,sans-serif)}
 html body{--bt-content-fs:var(--dsh-content-font-size,14px);--bt-reply-font:var(--dsh-font-family-text);--bt-mono:var(--dsh-font-family-code,var(--dsh-font-mono,ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace))}
 [class*="_body"],[class*="_embeddedBody"]{--bt-chat-w:var(--dsh-chat-content-width,748px);--bt-composer-max-w:var(--dsh-composer-card-max-width,748px);--bt-composer-side:var(--dsh-composer-side-clearance,0px);--bt-composer-dock-inset:var(--dsh-composer-dock-inset,8px)}
 [class*="_composerStack"]{--bt-composer-gap:var(--dsh-composer-stack-gap,8px)}
@@ -45468,6 +46606,7 @@ ${COLLAPSED_BOT_SHELL}>.dshDesktopSidebarSurface{border-right-width:0}
 ${COLLAPSED_BOT_SHELL}>.dshDesktopSidebarSurface>${DESKTOP_SIDEBAR_ANCHOR}{width:0!important;margin:0!important}
 }
 html[data-bt-collapsing] ${SHELL_FRAME}${SHELL_SIDEBAR}{transition:none!important}
+[data-shell-bottom]{padding-left:var(--bt-left-inset,0px)}
 .bt-bubble [class*="_markdown"]>*+*{margin-top:10px}
 .bt-bubble [class*="_markdown"]{color:inherit!important;font-size:inherit!important;line-height:inherit!important}
 .bt-bubble [class*="_markdown"] li+li{margin-top:6px}
@@ -45684,6 +46823,11 @@ var chatRoom = {
   setLeft(width) {
     margin("left", width, roomRule().style);
   },
+  /** The width full-width host rows must leave clear for our docked left column. */
+  setLeftInset(width) {
+    if (typeof document === "undefined") return;
+    document.documentElement?.style?.setProperty("--bt-left-inset", `${Math.max(0, Math.round(width))}px`);
+  },
   setColumnLeft(column, width) {
     writeMargin("left", width, column.style);
   },
@@ -45714,9 +46858,11 @@ var MIRROR_ATTRS = [
 ];
 var MIRROR_BY_SOURCE = new Map(MIRROR_ATTRS);
 var CENTER_SELECTORS = ['[class*="_centerCol"]', ".dshDesktopConversationSurface"];
+var COLUMN_SELECTORS = ['[data-conversation-scroll] [class*="_column"]', '[data-conversation-scroll] [class*="_scrollBody"]'];
 var FLAG_RULES = [
   ["data-bt-center", CENTER_SELECTORS],
   ["data-bt-scroll", ["[data-conversation-scroll]"]],
+  ["data-bt-column", COLUMN_SELECTORS],
   ["data-bt-to-bottom", ['[class*="_toBottomSlot"] > button']],
   ["data-bt-flow", ["[data-chat-flow]"]],
   ["data-bt-running", ["[data-chat-running]"]],
@@ -45842,6 +46988,7 @@ function installDshAdapter(doc = document, subscribeCovered) {
         if (name === "class") {
           const cls = typeof target2.className === "string" ? target2.className : "";
           syncFlag(target2, "data-bt-center", CENTER_SELECTORS);
+          syncFlag(target2, "data-bt-column", COLUMN_SELECTORS);
           const isSlot = cls.includes("_toBottomSlot");
           const hadSlotBtn = !isSlot && target2.querySelector?.(":scope > button[data-bt-to-bottom]") !== null;
           if (isSlot || hadSlotBtn) {
@@ -45868,7 +47015,12 @@ function installDshAdapter(doc = document, subscribeCovered) {
         if (flag) {
           if (target2.hasAttribute(name)) setAttrIfChanged(target2, flag, "");
           else removeAttrIfPresent(target2, flag);
-          if (name === "data-conversation-scroll") syncTailState(target2);
+          if (name === "data-conversation-scroll") {
+            syncTailState(target2);
+            for (const col of target2.querySelectorAll?.('[class*="_column"], [class*="_scrollBody"], [data-bt-column]') ?? []) {
+              syncFlag(col, "data-bt-column", COLUMN_SELECTORS);
+            }
+          }
           if (name === "data-composer-card") {
             for (const tb of target2.querySelectorAll?.('[role="textbox"][contenteditable="true"], [data-bt-composer-input]') ?? []) {
               syncFlag(tb, "data-bt-composer-input", COMPOSER_INPUT_SELS);
@@ -47363,11 +48515,25 @@ function isApprovalDrawnInSession(cardsState, sessionId, entry) {
   if (!cardsState || !sessionId || !entry) return false;
   const bucket = cardsState[sessionId];
   if (!bucket) return false;
-  const byCall = approvalCallKey(entry.callId ?? entry.toolCallId);
-  if (byCall && bucket[byCall] > 0) return true;
   const byId = approvalCardKey(entry.id);
   if (byId && bucket[byId] > 0) return true;
+  const entrySession = nonEmptyString(entry.sessionId);
+  if (entrySession && entrySession !== sessionId) return false;
+  const byCall = approvalCallKey(entry.callId ?? entry.toolCallId);
+  if (byCall && bucket[byCall] > 0) return true;
   return false;
+}
+function matchCallApprovals(approvals, { sessionId = null, botId = null, callId = null, turn = void 0 } = {}) {
+  if (!Array.isArray(approvals) || approvals.length === 0 || !callId || !sessionId) return EMPTY_APPROVALS;
+  return approvals.filter((entry) => {
+    if (!entry || entry.answerable === false || entry.roomId || entry.taskId) return false;
+    if (entry.callId !== callId) return false;
+    if (entry.sessionId !== sessionId) return false;
+    const belongs = botId ? entry.botId === botId : !entry.botId;
+    if (!belongs) return false;
+    if (typeof entry.callTurn === "number" && typeof turn === "number" && entry.callTurn !== turn) return false;
+    return true;
+  });
 }
 function isApprovalDrawnInAny(cardsState, sessionIds, entry) {
   if (!cardsState || !entry || !Array.isArray(sessionIds)) return false;
@@ -47390,6 +48556,8 @@ function foregroundApprovalsOf(approvals, botId, sessionId = null, subagentSessi
 // src/client/approval-card.js
 var import_react21 = require("react");
 init_i18n();
+var SHELL_TOOLS = /* @__PURE__ */ new Set(["bash", "pwsh", "vault_shell", "shell"]);
+var FILE_EDIT_TOOLS = /* @__PURE__ */ new Set(["write", "edit", "apply_patch"]);
 function isEditableElement(node) {
   if (!node || typeof node !== "object") return false;
   if (node.isContentEditable === true) return true;
@@ -47437,8 +48605,23 @@ function matchApprovalShortcut(event, {
   return null;
 }
 var textOf = (value) => typeof value === "string" && value.trim() !== "" ? value : "";
+function approvalQuestionTitle(approval, botName = "") {
+  const tool = textOf(approval?.tool) || textOf(approval?.toolName);
+  const name = textOf(botName);
+  if (SHELL_TOOLS.has(tool)) {
+    return name ? t("Allow {name} to run this command?", { name }) : t("Allow running this command?");
+  }
+  if (FILE_EDIT_TOOLS.has(tool)) {
+    return name ? t("Allow {name} to edit this file?", { name }) : t("Allow editing this file?");
+  }
+  if (tool) {
+    return name ? t("Allow {name} to use {tool}?", { name, tool }) : t("Allow using {tool}?", { tool });
+  }
+  return name ? t("Allow {name} to continue?", { name }) : t("Waiting for approval");
+}
 function ToolApprovalCard({
   approval: rawApproval,
+  botName = "",
   actions,
   onAnswer = null,
   readOnly = false,
@@ -47457,6 +48640,7 @@ function ToolApprovalCard({
   const compositionEndedRef = (0, import_react21.useRef)(false);
   const canAlways = Boolean(approval.alwaysAllow) && !readOnly;
   const answerable = approval.answerable !== false;
+  const allowShortcuts = Boolean(shortcuts) && !readOnly && answerable;
   const send = (0, import_react21.useCallback)((choice) => {
     if (choice === "always" && !canAlways) return void 0;
     if (typeof onAnswer === "function") return onAnswer(choice);
@@ -47464,7 +48648,7 @@ function ToolApprovalCard({
   }, [onAnswer, actions, approval.id, canAlways]);
   const { busy, error, run: answer } = useCardAction(send, { readOnly, keepBusyOnSuccess: true });
   const onKeyDown = (0, import_react21.useCallback)((event) => {
-    if (!shortcuts || busy || readOnly || !answerable) return;
+    if (!allowShortcuts || busy) return;
     const choice = matchApprovalShortcut(event, {
       cardEl: cardRef.current ?? event.currentTarget,
       composing: composingRef.current,
@@ -47474,31 +48658,31 @@ function ToolApprovalCard({
     event.preventDefault();
     event.stopPropagation();
     void answer(choice);
-  }, [shortcuts, busy, readOnly, answerable, answer]);
+  }, [allowShortcuts, busy, answer]);
   const code = textOf(approval.detail?.code);
   const detailText = textOf(approval.detail?.text);
   const reason = cleanApprovalReason(approval, detailText);
   const scopeText = canAlways ? alwaysAllowScopeLabel(approval.alwaysAllow) : "";
   const reviewNote = approval.review ? approval.review.status === "reviewing" ? t("Reviewing this action…") : approval.review.reason || "" : "";
-  const tool = approval.taskTitle && approval.tool ? `${approval.taskTitle} · ${approval.tool}` : approval.tool || approval.taskTitle || "";
-  const shownTitle = title ?? t("Waiting for approval");
-  const keys = shortcuts && !readOnly;
+  const shownTitle = title ?? approvalQuestionTitle(approval, icon4 || headMeta ? "" : botName);
+  const shownDetail = detailText && (typeof shownTitle !== "string" || detailText.trim() !== shownTitle.trim()) ? detailText : null;
+  const taskBadge = textOf(approval.taskTitle);
   const off = busy || readOnly;
   return (0, import_react21.createElement)(
     DeepView,
     {
       as: "div",
       cardRef,
-      className: ["bt-approval", shortcuts ? "bt-approval-focus" : "", className].filter(Boolean).join(" "),
+      className: ["bt-approval", className].filter(Boolean).join(" "),
       dataAttrs: { "data-approval-card": "" },
-      role: shortcuts ? "region" : "group",
-      tabIndex: shortcuts && !readOnly ? 0 : void 0,
-      dotTone: icon4 ? null : "star",
+      role: allowShortcuts ? "region" : "group",
+      tabIndex: allowShortcuts ? 0 : void 0,
       icon: icon4,
       title: shownTitle,
+      detail: shownDetail,
       ariaLabel: ariaLabel ?? void 0,
       headMeta,
-      badge: tool ? (0, import_react21.createElement)("span", { className: "bt-approval-tool", title: tool }, tool) : null,
+      badge: taskBadge ? (0, import_react21.createElement)("span", { className: "bt-q-badge", title: taskBadge }, taskBadge) : null,
       busy,
       error,
       onKeyDown,
@@ -47514,10 +48698,10 @@ function ToolApprovalCard({
         compositionEndedRef.current = true;
       },
       buttons: answerable ? [
-        { key: "reject", label: t("Reject"), variant: "secondary", kbd: keys ? "Esc" : void 0, disabled: off, onClick: () => {
+        { key: "reject", label: t("Reject"), variant: "secondary", kbd: allowShortcuts ? "Esc" : void 0, disabled: off, onClick: () => {
           void answer("reject");
         } },
-        { key: "allow", label: t("Allow once"), variant: "primary", kbd: keys ? "↵" : void 0, disabled: off, onClick: () => {
+        { key: "allow", label: t("Allow once"), variant: "primary", kbd: allowShortcuts ? "↵" : void 0, disabled: off, onClick: () => {
           void answer("allow");
         } },
         canAlways ? { key: "always", label: t("Always allow"), variant: "secondary", disabled: off, onClick: () => {
@@ -47526,11 +48710,41 @@ function ToolApprovalCard({
       ] : onOpenChat ? [{ key: "open", label: openChatLabel || t("Open chat"), variant: "secondary", onClick: onOpenChat }] : null
     },
     code ? (0, import_react21.createElement)(DeepViewCode, { label: null, text: code, copyable: false }) : null,
-    detailText && (typeof shownTitle !== "string" || detailText.trim() !== shownTitle.trim()) ? (0, import_react21.createElement)("p", { className: "bt-approval-text" }, detailText) : null,
     reason ? (0, import_react21.createElement)("p", { className: "bt-approval-reason" }, reason) : null,
     reviewNote ? (0, import_react21.createElement)("p", { className: "bt-approval-review", role: "status" }, reviewNote) : null,
     scopeText ? (0, import_react21.createElement)("p", { className: "bt-approval-scope" }, scopeText) : null
   );
+}
+function InlineToolApprovals({
+  approvals,
+  sessionId,
+  botName = "",
+  actions,
+  readOnly = false
+}) {
+  const list = Array.isArray(approvals) ? approvals : [];
+  const noteKeysKey = [...new Set(list.flatMap(approvalNoteKeys))].join("\0");
+  (0, import_react21.useLayoutEffect)(() => {
+    if (!sessionId || !noteKeysKey || typeof actions?.noteCards !== "function") return void 0;
+    const keys = noteKeysKey.split("\0").filter(Boolean);
+    if (keys.length === 0) return void 0;
+    actions.noteCards(sessionId, keys, 1);
+    return () => {
+      actions.noteCards(sessionId, keys, -1);
+    };
+  }, [actions, sessionId, noteKeysKey]);
+  if (list.length === 0) return null;
+  return list.map((entry) => (0, import_react21.createElement)(
+    "div",
+    { key: entry.id, className: "bt-q-inline" },
+    (0, import_react21.createElement)(ToolApprovalCard, {
+      approval: entry,
+      botName,
+      actions,
+      readOnly,
+      shortcuts: !readOnly
+    })
+  ));
 }
 function AppAccessCard({ ask, botName, actions, readOnly = false, onAnswer = null, icon: icon4 = null, headMeta = null, className = "", ...frame3 }) {
   const name = botName ?? ask.botName ?? t("a Bot");
@@ -47541,7 +48755,6 @@ function AppAccessCard({ ask, botName, actions, readOnly = false, onAnswer = nul
     ...frame3,
     className: ["bt-approval", className].filter(Boolean).join(" "),
     icon: icon4,
-    dotTone: icon4 ? null : "star",
     headMeta,
     busy,
     error,
@@ -47570,20 +48783,15 @@ function AppAccessCard({ ask, botName, actions, readOnly = false, onAnswer = nul
   });
 }
 var APPROVAL_CARD_CSS = `
-.bt-q.bt-approval{gap:8px}
-.bt-q.bt-approval>.bt-q-foot{margin-top:4px}
+.bt-q.bt-approval{gap:10px}
+.bt-q.bt-approval>.bt-q-foot{margin-top:2px}
 .bt-q.bt-approval-fill{width:100%;max-width:none;margin:0;box-sizing:border-box}
 /* Inside a panel that already frames it (the background task deck), the card drops its own frame. */
 .bt-q.bt-approval-flat{padding:0;border:0;border-radius:0;background:none;box-shadow:none}
-.bt-q.bt-approval-flat .bt-card-dot{display:none}
-.bt-q.bt-approval-focus{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bt-star) 35%,var(--bt-line)),0 2px 8px -1px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04)}
-.bt-q.bt-approval-focus:focus-within{box-shadow:inset 0 0 0 1.5px var(--bt-accent),0 2px 8px -1px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04)}
 .bt-q.bt-approval:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
-.bt-approval-tool{margin-left:auto;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 8px;border-radius:999px;background:var(--bt-hover);font-family:var(--bt-mono);font-size:11px;line-height:16px;color:var(--bt-ink-2)}
-.bt-approval-code{margin:0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-ink) 4%,var(--bt-main));font-family:var(--bt-mono);font-size:12px;line-height:18px;color:var(--bt-ink);max-height:160px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
-.bt-approval-text,.bt-approval-reason{margin:0;font-size:13px;line-height:18px;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-approval-reason{margin:0;font-size:13px;line-height:18px;color:var(--bt-ink-2);overflow-wrap:anywhere}
 .bt-approval-review{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink-3);overflow-wrap:anywhere}
-.bt-approval-scope{margin:0;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-accent) 8%,transparent);font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-approval-scope{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
 .bt-approval .bt-card-kbd{display:none}
 .bt-approval:focus-within .bt-card-kbd{display:inline-flex}
 .bt-approval .bt-q-btn:disabled,.bt-approval .bt-q-submit:disabled{opacity:.5;cursor:default}
@@ -56500,14 +57708,14 @@ var hslOf2 = (hex) => {
   if (hi === lo) return [0, 0, l];
   const d = hi - lo;
   const s = d / (1 - Math.abs(2 * l - 1));
-  const h124 = hi === r ? 60 * ((g - b2) / d % 6) : hi === g ? 60 * ((b2 - r) / d + 2) : 60 * ((r - g) / d + 4);
-  return [h124 < 0 ? h124 + 360 : h124, s, l];
+  const h125 = hi === r ? 60 * ((g - b2) / d % 6) : hi === g ? 60 * ((b2 - r) / d + 2) : 60 * ((r - g) / d + 4);
+  return [h125 < 0 ? h125 + 360 : h125, s, l];
 };
-var hexOfHsl2 = (h124, s, l) => {
+var hexOfHsl2 = (h125, s, l) => {
   const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(h124 / 60 % 2 - 1));
+  const x = c * (1 - Math.abs(h125 / 60 % 2 - 1));
   const m = l - c / 2;
-  const rgb = h124 < 60 ? [c, x, 0] : h124 < 120 ? [x, c, 0] : h124 < 180 ? [0, c, x] : h124 < 240 ? [0, x, c] : h124 < 300 ? [x, 0, c] : [c, 0, x];
+  const rgb = h125 < 60 ? [c, x, 0] : h125 < 120 ? [x, c, 0] : h125 < 180 ? [0, c, x] : h125 < 240 ? [0, x, c] : h125 < 300 ? [x, 0, c] : [c, 0, x];
   return toHex2(rgb.map((value) => (value + m) * 255));
 };
 var MAP = {
@@ -56588,8 +57796,8 @@ function parseVscodeTheme(text, fallbackLabel = "VS Code theme") {
     else if (textReplaced && contrast(mode.text, mode[key]) < READABLE) mode[key] = canvas;
   }
   const flipped = hexOfHsl2(...(() => {
-    const [h124, s, l] = hslOf2(canvas);
-    return [h124, s, 1 - l];
+    const [h125, s, l] = hslOf2(canvas);
+    return [h125, s, 1 - l];
   })());
   const other = deriveThemeMode(flipped, mode.accent, dark ? "light" : "dark");
   const label = typeof parsed.name === "string" && parsed.name.trim() !== "" ? parsed.name.trim() : fallbackLabel;
@@ -57687,12 +58895,14 @@ function BotConnectors({ bot, roster, actions, run: run2, Card, disabled = false
       }
     });
   };
-  const localNote = local && list.length > 0 ? t("MCP connectors do not reach local agents. Local agents use their own integrations.") : null;
+  const bridged = list.filter((c) => c.bridged === true || c.id === "x");
+  const mcpOnly = list.filter((c) => c.bridged !== true && c.id !== "x");
+  const localNote = local && mcpOnly.length > 0 ? t("MCP connectors do not reach local agents. Local agents use their own integrations.") : null;
   const note = localNote ? Card ? (0, import_react44.createElement)("div", { key: "local-note", className: "bt-set-row" }, (0, import_react44.createElement)("span", { className: "bt-set-hint" }, localNote)) : (0, import_react44.createElement)("div", { key: "local-note", className: "bt-note" }, localNote) : null;
   const content = local ? [
-    ...mailRow.map((connector) => switchFor(connector)),
+    ...[...mailRow, ...bridged].map((connector) => switchFor(connector)),
     ...note ? [note] : [],
-    ...list.map((connector) => switchFor(connector, { blocked: true }))
+    ...mcpOnly.map((connector) => switchFor(connector, { blocked: true }))
   ] : [...list, ...mailRow].map((connector) => switchFor(connector));
   if (Card) return (0, import_react44.createElement)(Card, { title: t("Connectors") }, content);
   return (0, import_react44.createElement)(
@@ -58227,26 +59437,37 @@ label.bt-bs-row{cursor:text}
 `;
 
 // src/client/open-window.js
+var isDesktopBridge = () => window.dshDesktop !== void 0 || window.dsBotApp !== void 0;
 function reserveWindow() {
-  if (window.dshDesktop !== void 0) return { go: (url) => {
-    window.open(url, "_blank");
-    return true;
-  }, close: () => {
-  } };
+  if (isDesktopBridge()) {
+    return { go: (url) => {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return true;
+    }, close: () => {
+    } };
+  }
   const reserved = window.open("", "_blank");
-  if (reserved !== null) reserved.opener = null;
+  if (reserved) reserved.opener = null;
   return {
     go: (url) => {
-      if (reserved === null) return false;
-      reserved.location.href = url;
-      return true;
+      if (reserved) {
+        reserved.location.href = url;
+        return true;
+      }
+      return Boolean(window.open(url, "_blank", "noopener,noreferrer"));
     },
     close: () => {
       reserved?.close();
     }
   };
 }
-var openPage = (url) => reserveWindow().go(url);
+function openPage(url) {
+  if (isDesktopBridge()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return true;
+  }
+  return Boolean(window.open(url, "_blank", "noopener,noreferrer"));
+}
 
 // src/client/connector-marks.js
 var import_react46 = require("react");
@@ -58290,7 +59511,8 @@ var SI = {
   telegram: ["M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z", "#26A5E4"],
   wechat: ["M8.691 2.188C3.891 2.188 0 5.476 0 9.53c0 2.212 1.17 4.203 3.002 5.55a.59.59 0 0 1 .213.665l-.39 1.48c-.019.07-.048.141-.048.213 0 .163.13.295.29.295a.326.326 0 0 0 .167-.054l1.903-1.114a.864.864 0 0 1 .717-.098 10.16 10.16 0 0 0 2.837.403c.276 0 .543-.027.811-.05-.857-2.578.157-4.972 1.932-6.446 1.703-1.415 3.882-1.98 5.853-1.838-.576-3.583-4.196-6.348-8.596-6.348zM5.785 5.991c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178A1.17 1.17 0 0 1 4.623 7.17c0-.651.52-1.18 1.162-1.18zm5.813 0c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178 1.17 1.17 0 0 1-1.162-1.178c0-.651.52-1.18 1.162-1.18zm5.34 2.867c-1.797-.052-3.746.512-5.28 1.786-1.72 1.428-2.687 3.72-1.78 6.22.942 2.453 3.666 4.229 6.884 4.229.826 0 1.622-.12 2.361-.336a.722.722 0 0 1 .598.082l1.584.926a.272.272 0 0 0 .14.047c.134 0 .24-.111.24-.247 0-.06-.023-.12-.038-.177l-.327-1.233a.582.582 0 0 1-.023-.156.49.49 0 0 1 .201-.398C23.024 18.48 24 16.82 24 14.98c0-3.21-2.931-5.837-6.656-6.088V8.89c-.135-.01-.27-.027-.407-.03zm-2.53 3.274c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.97-.982zm4.844 0c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.969-.982z", "#07C160"],
   discord: ["M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z", "#5865F2"],
-  qq: ["M21.395 15.035a40 40 0 0 0-.803-2.264l-1.079-2.695c.001-.032.014-.562.014-.836C19.526 4.632 17.351 0 12 0S4.474 4.632 4.474 9.241c0 .274.013.804.014.836l-1.08 2.695a39 39 0 0 0-.802 2.264c-1.021 3.283-.69 4.643-.438 4.673.54.065 2.103-2.472 2.103-2.472 0 1.469.756 3.387 2.394 4.771-.612.188-1.363.479-1.845.835-.434.32-.379.646-.301.778.343.578 5.883.369 7.482.189 1.6.18 7.14.389 7.483-.189.078-.132.132-.458-.301-.778-.483-.356-1.233-.646-1.846-.836 1.637-1.384 2.393-3.302 2.393-4.771 0 0 1.563 2.537 2.103 2.472.251-.03.581-1.39-.438-4.673", "#1EBAFC"]
+  qq: ["M21.395 15.035a40 40 0 0 0-.803-2.264l-1.079-2.695c.001-.032.014-.562.014-.836C19.526 4.632 17.351 0 12 0S4.474 4.632 4.474 9.241c0 .274.013.804.014.836l-1.08 2.695a39 39 0 0 0-.802 2.264c-1.021 3.283-.69 4.643-.438 4.673.54.065 2.103-2.472 2.103-2.472 0 1.469.756 3.387 2.394 4.771-.612.188-1.363.479-1.845.835-.434.32-.379.646-.301.778.343.578 5.883.369 7.482.189 1.6.18 7.14.389 7.483-.189.078-.132.132-.458-.301-.778-.483-.356-1.233-.646-1.846-.836 1.637-1.384 2.393-3.302 2.393-4.771 0 0 1.563 2.537 2.103 2.472.251-.03.581-1.39-.438-4.673", "#1EBAFC"],
+  x: ["M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z", "var(--bt-mark-ink)"]
 };
 var siMarks = Object.fromEntries(Object.entries(SI).map(([id, [d, fill2]]) => [id, mark(path(d, fill2))]));
 var AtlassianMark = mark(
@@ -58428,11 +59650,22 @@ function ConnectorMark({ connector }) {
   for (const ch of String(connector.id)) hash = hash * 31 + ch.charCodeAt(0) >>> 0;
   return (0, import_react47.createElement)("span", { className: "bt-connector-mono", style: { "--bt-hue": hash % 360 }, "aria-hidden": true }, (connector.name ?? "?").slice(0, 1).toUpperCase());
 }
+function cliSetupText(setup) {
+  if (!setup) return null;
+  if (setup.phase === "downloading") {
+    return typeof setup.progress === "number" ? t("Downloading Grok CLI… {percent}%", { percent: setup.progress }) : t("Downloading Grok CLI…");
+  }
+  if (setup.phase === "verifying") return t("Setting up Grok CLI…");
+  return null;
+}
 function statusText2(connector) {
-  if (connector.state === "connecting") return connector.pending ? t("Waiting for sign-in…") : t("Connecting…");
+  if (connector.state === "connecting") {
+    if (connector.pending) return t("Waiting for sign-in…");
+    return cliSetupText(connector.cli?.setup) ?? t("Connecting…");
+  }
   if (connector.state === "needs-sign-in") return t("Sign in again");
   if (connector.state === "needs-client") return t("This service needs an app client ID");
-  if (connector.state === "error") return t("Could not connect: {error}", { error: connector.error ?? "" });
+  if (connector.state === "error") return t("Could not connect: {error}", { error: hostText(connector.error ?? "") });
   if (connector.state === "ready") {
     const who = connector.account ? t("Connected as {account}", { account: connector.account }) : t("Connected");
     return connector.tools > 0 ? `${who} · ${t("{count} tools", { count: connector.tools })}` : who;
@@ -58473,7 +59706,9 @@ var watchCopies = (watcher) => {
   return () => copyWatchers.delete(watcher);
 };
 function DevicePanel({ connector, actions, run: run2, onUseToken }) {
-  const { userCode, verificationUri } = connector.pending;
+  const { userCode, verificationUri, verificationUriComplete } = connector.pending;
+  const openUrl = verificationUriComplete || verificationUri;
+  const hostLabel = verificationUri.replace(/^https?:\/\//, "").split("?")[0];
   const copies = (0, import_react47.useSyncExternalStore)(watchCopies, () => codeCopies.get(userCode) ?? 0);
   return (0, import_react47.createElement)(
     "div",
@@ -58492,8 +59727,8 @@ function DevicePanel({ connector, actions, run: run2, onUseToken }) {
     (0, import_react47.createElement)(
       "div",
       { className: "bt-connector-form-row" },
-      (0, import_react47.createElement)("span", { className: "bt-connector-wait" }, t("Paste the code on {host} and authorize.", { host: verificationUri.replace(/^https?:\/\//, "") })),
-      (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(verificationUri) }, t("Open again")),
+      (0, import_react47.createElement)("span", { className: "bt-connector-wait" }, t("Paste the code on {host} and authorize.", { host: hostLabel })),
+      (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(openUrl) }, t("Open again")),
       connector.auth?.token === true && onUseToken ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => void run2(actions.connectorCancel(connector.id), onUseToken) }, t("Use a token instead")) : null,
       (0, import_react47.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void run2(actions.connectorCancel(connector.id)) }, t("Cancel"))
     )
@@ -58581,14 +59816,306 @@ var openSignIn = (win, id, view) => {
   const pending = view?.connectors?.find((entry) => entry.id === id)?.pending;
   if (pending?.kind === "browser") return void win.go(pending.url);
   if (pending?.kind === "device") {
-    return void Promise.resolve(copyCode(pending.userCode)).then(() => win.go(pending.verificationUri));
+    const target = pending.verificationUriComplete || pending.verificationUri;
+    return void Promise.resolve(copyCode(pending.userCode)).then(() => win.go(target));
   }
   win.close();
 };
-function ConnectorRow({ connector, actions, readOnly = false }) {
+function useAutoOpenCliSignIn(connector, enabled = true) {
+  const sawInstall = (0, import_react47.useRef)(false);
+  const openedCode = (0, import_react47.useRef)("");
+  const phase = connector?.cli?.setup?.phase;
+  const pending = connector?.pending;
+  (0, import_react47.useEffect)(() => {
+    if (!enabled) return;
+    if (phase === "downloading" || phase === "verifying") {
+      sawInstall.current = true;
+      return;
+    }
+    if (sawInstall.current && pending?.kind === "device" && pending.userCode && openedCode.current !== pending.userCode) {
+      sawInstall.current = false;
+      openedCode.current = pending.userCode;
+      const target = pending.verificationUriComplete || pending.verificationUri;
+      void Promise.resolve(copyCode(pending.userCode)).then(() => {
+        if (target) openPage(target);
+      });
+      return;
+    }
+    if (!pending && connector?.state !== "connecting") {
+      sawInstall.current = false;
+    }
+  }, [enabled, phase, pending?.kind, pending?.userCode, pending?.verificationUri, pending?.verificationUriComplete, connector?.state]);
+}
+var X_MODES = [["cli", "Grok CLI"], ["api", "X Platform API"]];
+var X_CONSOLE_URL = "https://console.x.com";
+var X_DEFAULT_REDIRECT_URI = "http://127.0.0.1:56122/callback";
+function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy = false, xMode = "cli", onModeChange }) {
+  const cli = connector.cli ?? {};
+  const redirectUri = connector.redirectUri || X_DEFAULT_REDIRECT_URI;
+  const [command, setCommand] = (0, import_react47.useState)(cli.command ?? "");
+  const [showPath, setShowPath] = (0, import_react47.useState)(Boolean(cli.command));
+  const [apiAuth, setApiAuth] = (0, import_react47.useState)(connector.mode === "api" ? "bearer" : "oauth");
+  const [bearerToken, setBearerToken] = (0, import_react47.useState)("");
+  const [clientId, setClientId] = (0, import_react47.useState)(connector.clientId ?? "");
+  const [clientSecret, setClientSecret] = (0, import_react47.useState)("");
+  const [includeDms, setIncludeDms] = (0, import_react47.useState)(connector.includeDms === true);
+  const uriCopies = (0, import_react47.useSyncExternalStore)(watchCopies, () => codeCopies.get(redirectUri) ?? 0);
+  (0, import_react47.useEffect)(() => {
+    setCommand(cli.command ?? "");
+    if (cli.command) setShowPath(true);
+  }, [cli.command]);
+  (0, import_react47.useEffect)(() => {
+    if (connector.mode === "api") setApiAuth("bearer");
+    else if (connector.mode === "oauth") setApiAuth("oauth");
+  }, [connector.mode]);
+  (0, import_react47.useEffect)(() => {
+    if (connector.clientId) setClientId(connector.clientId);
+  }, [connector.clientId]);
+  (0, import_react47.useEffect)(() => {
+    setIncludeDms(connector.includeDms === true);
+  }, [connector.includeDms]);
+  const dirty = command.trim() !== (cli.command ?? "");
+  const settingUp = connector.state === "connecting" && Boolean(cli.setup);
+  if (settingUp || connector.pending) return null;
+  const ready = connector.state === "ready";
+  if (ready) {
+    if (readOnly || connector.mode === "api" || connector.mode === "oauth") return null;
+    return (0, import_react47.createElement)(
+      "div",
+      { className: "bt-connector-form" },
+      !showPath ? (0, import_react47.createElement)(
+        "div",
+        { className: "bt-connector-form-row" },
+        (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => setShowPath(true) }, t("Custom CLI path"))
+      ) : null,
+      showPath ? (0, import_react47.createElement)(
+        "div",
+        { className: "bt-connector-form-row" },
+        (0, import_react47.createElement)("input", {
+          className: "bt-input",
+          "aria-label": t("Grok CLI path"),
+          placeholder: "grok",
+          value: command,
+          spellCheck: false,
+          autoComplete: "off",
+          onChange: (e) => setCommand(e.target.value)
+        }),
+        dirty ? (0, import_react47.createElement)("button", {
+          type: "button",
+          className: "bt-soft bt-soft-sm",
+          disabled: busy,
+          onClick: () => void run2(actions.connectorSet(connector.id, { command: command.trim() }), () => {
+            if (!command.trim()) setShowPath(false);
+          })
+        }, t("Save")) : null,
+        !cli.command && !dirty ? (0, import_react47.createElement)("button", {
+          type: "button",
+          className: "bt-soft bt-soft-sm",
+          onClick: () => setShowPath(false)
+        }, t("Cancel")) : null
+      ) : null
+    );
+  }
+  if (readOnly) return null;
+  const canInstallManaged = Boolean(cli.command) && cli.installed === false;
+  const consoleUrl = connector.consoleUrl || X_CONSOLE_URL;
+  const cliSummary = t("Auto-installs Grok CLI and signs in with SpaceXSI");
+  const cliHint = t("Uses your SpaceXSI plan — no X API credits required");
+  const apiHint = t("console.x.com → Keys and tokens → Bearer Token");
+  const cliActionLabel = busy ? t("Connecting…") : connector.state === "needs-sign-in" ? t("Sign in again") : connector.state === "error" ? t("Try again") : t("Connect");
+  const oauthReady = clientId.trim() !== "";
+  const secretPlaceholder = connector.hasClientSecret && clientId.trim() === (connector.clientId ?? "") ? t("Client secret (saved)") : t("Client secret (optional)");
+  const connectApi = () => {
+    if (busy || bearerToken.trim() === "") return;
+    void run2(actions.connectorConnect(connector.id, { mode: "api", bearerToken: bearerToken.trim() }), () => {
+      setBearerToken("");
+    });
+  };
+  const connectOAuth = () => {
+    if (busy || !oauthReady) return;
+    const win = reserveWindow();
+    const payload = {
+      mode: "oauth",
+      clientId: clientId.trim(),
+      includeDms,
+      ...clientSecret.trim() !== "" ? { clientSecret: clientSecret.trim() } : {}
+    };
+    void run2(
+      actions.connectorConnect(connector.id, payload),
+      (view) => {
+        setClientSecret("");
+        openSignIn(win, connector.id, view);
+      },
+      () => win.close()
+    );
+  };
+  return (0, import_react47.createElement)(
+    "div",
+    { className: "bt-connector-form bt-x-form" },
+    (0, import_react47.createElement)(
+      Segmented,
+      { label: t("Connection method"), value: xMode, className: "bt-x-seg" },
+      X_MODES.map(([id, label]) => (0, import_react47.createElement)("button", {
+        key: id,
+        type: "button",
+        "aria-pressed": xMode === id,
+        disabled: busy,
+        onClick: () => onModeChange?.(id)
+      }, t(label)))
+    ),
+    (0, import_react47.createElement)(
+      "div",
+      { className: "bt-x-body" },
+      xMode === "api" ? apiAuth === "oauth" ? [
+        (0, import_react47.createElement)(
+          "div",
+          { key: "uri", className: "bt-x-uri-row" },
+          (0, import_react47.createElement)("span", { className: "bt-x-uri-label" }, t("Callback URL")),
+          (0, import_react47.createElement)("code", { className: "bt-connector-uri bt-x-uri" }, redirectUri),
+          (0, import_react47.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void copyCode(redirectUri) }, t("Copy")),
+          (0, import_react47.createElement)(
+            "span",
+            { className: "bt-connector-copied", role: "status" },
+            uriCopies > 0 ? (0, import_react47.createElement)("span", { key: uriCopies, className: "bt-connector-copied-text" }, (0, import_react47.createElement)(CheckIcon), t("Copied")) : null
+          )
+        ),
+        (0, import_react47.createElement)(
+          "div",
+          { key: "creds", className: "bt-provider-pair" },
+          (0, import_react47.createElement)("input", {
+            className: "bt-input",
+            "aria-label": t("Client ID"),
+            placeholder: t("Client ID"),
+            value: clientId,
+            spellCheck: false,
+            autoComplete: "off",
+            disabled: busy,
+            onChange: (e) => setClientId(e.target.value),
+            onKeyDown: (e) => {
+              if (e.key === "Enter" && oauthReady) connectOAuth();
+            }
+          }),
+          (0, import_react47.createElement)(
+            "label",
+            { className: "bt-q-field bt-secret-field bt-x-field" },
+            (0, import_react47.createElement)(MaskedInput, {
+              value: clientSecret,
+              onChange: setClientSecret,
+              onEnter: connectOAuth,
+              label: secretPlaceholder,
+              disabled: busy
+            })
+          )
+        ),
+        (0, import_react47.createElement)(
+          "div",
+          { key: "opts", className: "bt-x-subrow" },
+          (0, import_react47.createElement)(
+            "span",
+            { className: "bt-x-dm-toggle" },
+            (0, import_react47.createElement)(Switch, { label: t("Direct messages"), on: includeDms, disabled: busy, onChange: setIncludeDms }),
+            (0, import_react47.createElement)("span", { className: "bt-x-hint" }, t("Direct messages"))
+          ),
+          (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", disabled: busy, onClick: () => setApiAuth("bearer") }, t("Use Bearer Token instead"))
+        )
+      ] : [
+        (0, import_react47.createElement)(
+          "label",
+          { key: "token", className: "bt-q-field bt-secret-field bt-x-field" },
+          (0, import_react47.createElement)(MaskedInput, {
+            value: bearerToken,
+            onChange: setBearerToken,
+            onEnter: connectApi,
+            label: t("X API Bearer Token"),
+            disabled: busy
+          })
+        ),
+        (0, import_react47.createElement)(
+          "div",
+          { key: "hint", className: "bt-x-subrow" },
+          (0, import_react47.createElement)("span", { className: "bt-x-hint", title: apiHint }, apiHint),
+          (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", disabled: busy, onClick: () => setApiAuth("oauth") }, t("Use OAuth 2.0 instead"))
+        )
+      ] : showPath ? [
+        (0, import_react47.createElement)(
+          "div",
+          { key: "path", className: "bt-x-path-row" },
+          (0, import_react47.createElement)("input", {
+            className: "bt-input",
+            "aria-label": t("Grok CLI path"),
+            placeholder: "grok",
+            value: command,
+            spellCheck: false,
+            autoComplete: "off",
+            disabled: busy,
+            onChange: (e) => setCommand(e.target.value)
+          }),
+          dirty ? (0, import_react47.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm",
+            disabled: busy,
+            onClick: () => void run2(actions.connectorSet(connector.id, { command: command.trim() }), () => {
+              if (!command.trim()) setShowPath(false);
+            })
+          }, t("Save")) : null,
+          !cli.command && !dirty ? (0, import_react47.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm",
+            onClick: () => setShowPath(false)
+          }, t("Cancel")) : null
+        ),
+        (0, import_react47.createElement)("span", { key: "hint", className: "bt-x-hint", title: cliHint }, cliHint)
+      ] : [
+        (0, import_react47.createElement)("span", { key: "summary", className: "bt-x-summary", title: cliSummary }, cliSummary),
+        (0, import_react47.createElement)("span", { key: "hint", className: "bt-x-hint", title: cliHint }, cliHint)
+      ]
+    ),
+    (0, import_react47.createElement)(
+      "div",
+      { className: "bt-connector-form-row bt-x-foot" },
+      (0, import_react47.createElement)(
+        "span",
+        { className: "bt-x-links" },
+        xMode === "api" ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(consoleUrl) }, t("Open X Developer Console")) : [
+          canInstallManaged ? (0, import_react47.createElement)("button", { key: "install", type: "button", className: "bt-connector-link", disabled: busy, onClick: () => void run2(actions.connectorConnect(connector.id, { mode: "cli", install: true })) }, t("Install Grok CLI")) : null,
+          !showPath ? (0, import_react47.createElement)("button", { key: "path", type: "button", className: "bt-connector-link", onClick: () => setShowPath(true) }, t("Custom CLI path")) : null
+        ]
+      ),
+      xMode === "api" ? apiAuth === "oauth" ? (0, import_react47.createElement)("button", {
+        type: "button",
+        className: "bt-soft bt-soft-sm",
+        disabled: busy || !oauthReady,
+        onClick: connectOAuth
+      }, busy ? t("Connecting…") : t("Sign in with X")) : (0, import_react47.createElement)("button", {
+        type: "button",
+        className: "bt-soft bt-soft-sm",
+        disabled: busy || bearerToken.trim() === "",
+        onClick: connectApi
+      }, busy ? t("Connecting…") : t("Connect")) : (0, import_react47.createElement)("button", {
+        type: "button",
+        className: "bt-soft bt-soft-sm",
+        disabled: busy,
+        onClick: onCliConnect
+      }, cliActionLabel)
+    )
+  );
+}
+function ConnectorRow({ connector, actions, readOnly = false, initialError = null }) {
   const [form, setForm] = (0, import_react47.useState)(null);
   const [busy, setBusy] = (0, import_react47.useState)(false);
-  const [error, setError] = (0, import_react47.useState)(null);
+  const [error, setError] = (0, import_react47.useState)(initialError);
+  const [xMode, setXMode] = (0, import_react47.useState)(connector.mode === "api" || connector.mode === "oauth" ? "api" : "cli");
+  (0, import_react47.useEffect)(() => {
+    if (initialError) setError(initialError);
+  }, [initialError]);
+  (0, import_react47.useEffect)(() => {
+    if (connector.state === "ready") setError(null);
+  }, [connector.state]);
+  (0, import_react47.useEffect)(() => {
+    if (connector.mode === "api" || connector.mode === "oauth") setXMode("api");
+    else if (connector.mode === "cli") setXMode("cli");
+  }, [connector.mode]);
+  useAutoOpenCliSignIn(connector, connector.auth?.kind === "cli");
   const run2 = (task, after, failed) => {
     setBusy(true);
     setError(null);
@@ -58601,17 +60128,20 @@ function ConnectorRow({ connector, actions, readOnly = false }) {
   };
   const on = connector.state !== "off" && connector.state !== "needs-client";
   const pending = connector.pending;
+  const installingCli = connector.state === "connecting" && Boolean(connector.cli?.setup) && !pending;
+  const isDualSetup = connector.auth?.kind === "cli" && !readOnly && connector.state !== "ready" && !installingCli && !pending;
   const locked = busy || readOnly;
   const row = (0, import_react47.useRef)(null);
   useMorph(row, `${form}:${error !== null}:${connector.state}:${pending?.kind ?? ""}`);
   const signIn = () => {
     if (readOnly) return;
     const win = reserveWindow();
-    void run2(actions.connectorConnect(connector.id, {}), (view) => openSignIn(win, connector.id, view), () => win.close());
+    void run2(actions.connectorConnect(connector.id, connector.auth?.kind === "cli" ? { mode: "cli" } : {}), (view) => openSignIn(win, connector.id, view), () => win.close());
   };
   const connect = () => {
     if (readOnly) return void 0;
     if (connector.auth?.kind === "none") return void run2(actions.connectorConnect(connector.id, {}));
+    if (connector.auth?.kind === "cli") return signIn();
     if (connector.auth?.kind === "key") return setForm("token");
     if (connector.auth?.kind === "oauth") return connector.auth.client?.id || !connector.auth.token ? signIn() : setForm("token");
     return void 0;
@@ -58621,8 +60151,10 @@ function ConnectorRow({ connector, actions, readOnly = false }) {
   } }, label);
   let actionsNode = null;
   if (pending || form || connector.state === "needs-client") actionsNode = null;
+  else if (installingCli) actionsNode = button(t("Cancel"), () => void run2(actions.connectorCancel(connector.id)));
+  else if (isDualSetup) actionsNode = on ? button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id))) : null;
   else if (connector.state === "needs-sign-in") actionsNode = [button(t("Sign in again"), signIn), button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
-  else if (connector.state === "error") actionsNode = [button(t("Try again"), () => void run2(actions.connectorRetry(connector.id))), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
+  else if (connector.state === "error") actionsNode = [button(t("Try again"), connector.auth?.kind === "cli" ? signIn : () => void run2(actions.connectorRetry(connector.id))), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
   else if (on) actionsNode = button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)));
   else {
     actionsNode = [
@@ -58661,6 +60193,10 @@ function ConnectorRow({ connector, actions, readOnly = false }) {
     (0, import_react47.createElement)(SignInPanel, { connector, actions, run: run2, onUseToken: () => {
       if (!readOnly) setForm("token");
     } }),
+    connector.auth?.kind === "cli" ? (0, import_react47.createElement)(CliPanel, { connector, actions, run: run2, onCliConnect: signIn, readOnly, busy, xMode, onModeChange: (next) => {
+      setXMode(next);
+      setError(null);
+    } }) : null,
     !readOnly && connector.state === "needs-client" && !pending?.kind ? (0, import_react47.createElement)(ClientPanel, { connector, actions, run: run2 }) : null,
     !readOnly && form === "token" ? (0, import_react47.createElement)(TokenPanel, { connector, actions, run: run2, onDone: () => {
       setForm(null);
@@ -59288,6 +60824,21 @@ var CONNECTOR_CSS = `
 .bt-connector-copied-text svg{flex:none;width:13px;height:13px;color:var(--bt-green)}
 .bt-connector-code{font-family:ui-monospace,Menlo,monospace;font-size:16px;letter-spacing:.12em;padding:4px 10px;border-radius:8px;background:var(--bt-hover)}
 .bt-connector-bot .bt-set-copy{min-width:0}
+.bt-x-form{gap:10px}
+.bt-x-seg{align-self:flex-start}
+.bt-x-body{display:flex;flex-direction:column;justify-content:center;gap:8px;height:108px;min-width:0}
+.bt-x-field{flex:none;height:36px;align-items:center}
+.bt-x-uri-row{display:flex;align-items:center;gap:8px;height:28px;min-width:0}
+.bt-x-uri-label{flex:none;font-size:12px;line-height:16px;color:var(--bt-ink-2)}
+.bt-x-uri{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;word-break:normal}
+.bt-x-subrow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:22px;min-width:0}
+.bt-x-dm-toggle{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.bt-x-path-row{display:flex;align-items:center;gap:6px;height:36px;min-width:0}
+.bt-x-path-row .bt-input{flex:1;min-width:0}
+.bt-x-summary{font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-x-hint{font-size:12px;line-height:16px;color:var(--bt-ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-x-links{display:inline-flex;align-items:center;gap:12px;min-width:0}
+.bt-x-foot{min-height:28px}
 .bt-mail-rule-wrap{position:relative;display:inline-flex;align-items:center}
 .bt-mail-rule-btn{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--bt-ink-2);font:inherit;font-size:13px;font-weight:500;cursor:pointer;transition:background-color .12s ease,color .12s ease}
 .bt-mail-rule-btn:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
@@ -59943,6 +61494,300 @@ function metaToolTextName(text) {
   return metaToolName(first);
 }
 
+// src/shared/text-count.js
+var FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
+var FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+var HORIZONTAL_RULE = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+var TABLE_SEP = /^ {0,3}\|?(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*$/;
+var AUTOLINK = /<((?:https?:\/\/|mailto:)[^<>\s]+)>/gi;
+var WORD_CHAR2 = /[\p{L}\p{N}]/u;
+var ESCAPABLE_CHARS = new Set("\\`*_{}[]()#+-.!~|<>");
+function closesFence(line, marker) {
+  const match = FENCE_CLOSE.exec(line)?.[1];
+  return match !== void 0 && match[0] === marker[0] && match.length >= marker.length;
+}
+var isSpace = (ch) => ch === " " || ch === "	" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v";
+function isWordAt(text, index, backward) {
+  if (index < 0 || index >= text.length) return false;
+  const code = text.charCodeAt(index);
+  if (backward && code >= 56320 && code <= 57343 && index > 0) {
+    const hi = text.charCodeAt(index - 1);
+    if (hi >= 55296 && hi <= 56319) return WORD_CHAR2.test(text.slice(index - 1, index + 1));
+  }
+  if (!backward && code >= 55296 && code <= 56319 && index + 1 < text.length) {
+    const lo = text.charCodeAt(index + 1);
+    if (lo >= 56320 && lo <= 57343) return WORD_CHAR2.test(text.slice(index, index + 2));
+  }
+  return WORD_CHAR2.test(text[index]);
+}
+function maskInlineCodeAndEscapes(line) {
+  const hasTick = line.includes("`");
+  const hasSlash = line.includes("\\");
+  if (!hasTick && !hasSlash) return { masked: line, spans: null, open: "", close: "" };
+  let open = "";
+  while (line.includes(open)) open += "";
+  let close = "";
+  while (line.includes(close)) close += "";
+  const runsByLen = /* @__PURE__ */ new Map();
+  if (hasTick) {
+    let i2 = 0;
+    while (i2 < line.length) {
+      if (line[i2] === "`") {
+        let run2 = 1;
+        while (i2 + run2 < line.length && line[i2 + run2] === "`") run2 += 1;
+        let list = runsByLen.get(run2);
+        if (list === void 0) {
+          list = [];
+          runsByLen.set(run2, list);
+        }
+        list.push(i2);
+        i2 += run2;
+        continue;
+      }
+      i2 += 1;
+    }
+  }
+  const cursorByLen = /* @__PURE__ */ new Map();
+  const spans = [];
+  const chunks = [];
+  let chunkStart = 0;
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === "\\" && i + 1 < line.length && ESCAPABLE_CHARS.has(line[i + 1])) {
+      if (i > chunkStart) chunks.push(line.slice(chunkStart, i));
+      const idx = spans.length;
+      spans.push(line[i + 1]);
+      chunks.push(`${open}${idx}${close}`);
+      i += 2;
+      chunkStart = i;
+      continue;
+    }
+    if (line[i] === "`") {
+      let run2 = 1;
+      while (i + run2 < line.length && line[i + run2] === "`") run2 += 1;
+      const list = runsByLen.get(run2);
+      let cur = cursorByLen.get(run2) ?? 0;
+      while (list !== void 0 && cur < list.length && list[cur] <= i) cur += 1;
+      if (list !== void 0 && cur < list.length) {
+        const end = list[cur];
+        cursorByLen.set(run2, cur + 1);
+        let code = line.slice(i + run2, end);
+        if (code.length >= 2 && code[0] === " " && code[code.length - 1] === " " && /[^ ]/.test(code)) {
+          code = code.slice(1, -1);
+        }
+        if (i > chunkStart) chunks.push(line.slice(chunkStart, i));
+        const idx = spans.length;
+        spans.push(code);
+        chunks.push(`${open}${idx}${close}`);
+        i = end + run2;
+        chunkStart = i;
+        continue;
+      }
+      cursorByLen.set(run2, cur);
+      i += run2;
+      continue;
+    }
+    i += 1;
+  }
+  if (spans.length === 0) return { masked: line, spans: null, open: "", close: "" };
+  if (chunkStart < line.length) chunks.push(line.slice(chunkStart));
+  return { masked: chunks.join(""), spans, open, close };
+}
+function unmaskSpans(text, spans, open, close) {
+  if (spans === null) return text;
+  const chunks = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf(open, cursor);
+    if (start === -1) {
+      chunks.push(text.slice(cursor));
+      break;
+    }
+    const end = text.indexOf(close, start + open.length);
+    if (end === -1) {
+      chunks.push(text.slice(cursor));
+      break;
+    }
+    if (start > cursor) chunks.push(text.slice(cursor, start));
+    const idx = Number(text.slice(start + open.length, end));
+    chunks.push(Number.isInteger(idx) && idx >= 0 && idx < spans.length ? spans[idx] : text.slice(start, end + close.length));
+    cursor = end + close.length;
+  }
+  return chunks.join("");
+}
+function stripLinksAndImages(segment) {
+  if (!segment.includes("[")) return segment;
+  const bracketMatch = /* @__PURE__ */ new Map();
+  const parenMatch = /* @__PURE__ */ new Map();
+  const bStack = [];
+  const pStack = [];
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i];
+    if (ch === "[") bStack.push(i);
+    else if (ch === "]" && bStack.length > 0) bracketMatch.set(bStack.pop(), i);
+    else if (ch === "(") pStack.push(i);
+    else if (ch === ")" && pStack.length > 0) parenMatch.set(pStack.pop(), i);
+  }
+  if (bracketMatch.size === 0) return segment;
+  const chunks = [];
+  const stack = [{ start: 0, end: segment.length }];
+  while (stack.length > 0) {
+    const { start, end } = stack.pop();
+    let chunkStart = start;
+    let i = start;
+    while (i < end) {
+      const isImage = segment[i] === "!" && i + 1 < end && segment[i + 1] === "[";
+      const isLink = segment[i] === "[";
+      if (!isImage && !isLink) {
+        i += 1;
+        continue;
+      }
+      const openBracket = isImage ? i + 1 : i;
+      const labelEnd = bracketMatch.get(openBracket);
+      if (labelEnd !== void 0 && labelEnd < end) {
+        const afterLabel = labelEnd + 1;
+        let closeEnd = -1;
+        if (afterLabel < end && segment[afterLabel] === "(") {
+          const closeParen = parenMatch.get(afterLabel);
+          if (closeParen !== void 0 && closeParen < end) closeEnd = closeParen + 1;
+        } else if (afterLabel < end && segment[afterLabel] === "[") {
+          const refEnd = bracketMatch.get(afterLabel);
+          if (refEnd !== void 0 && refEnd < end) closeEnd = refEnd + 1;
+        }
+        if (closeEnd !== -1) {
+          if (i > chunkStart) chunks.push(segment.slice(chunkStart, i));
+          const labelStart = openBracket + 1;
+          if (isImage) {
+            chunks.push(segment.slice(labelStart, labelEnd));
+            i = closeEnd;
+            chunkStart = i;
+            continue;
+          }
+          if (closeEnd < end) stack.push({ start: closeEnd, end });
+          if (labelStart < labelEnd) stack.push({ start: labelStart, end: labelEnd });
+          chunkStart = end;
+          break;
+        }
+      }
+      i += 1;
+    }
+    if (chunkStart < end) chunks.push(segment.slice(chunkStart, end));
+  }
+  return chunks.join("");
+}
+function stripDelim(text, delim, checkWordBoundary) {
+  if (!text.includes(delim)) return text;
+  const ch = delim[0];
+  const d = delim.length;
+  const chunks = [];
+  let emitFrom = 0;
+  let openPos = -1;
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] !== ch) {
+      i += 1;
+      continue;
+    }
+    let run2 = 1;
+    while (i + run2 < text.length && text[i + run2] === ch) run2 += 1;
+    if (run2 === d) {
+      const before = i > 0 ? text[i - 1] : "";
+      const after = i + d < text.length ? text[i + d] : "";
+      const canClose = openPos !== -1 && i > openPos + d && before !== "" && !isSpace(before) && (!checkWordBoundary || !isWordAt(text, i + d, false));
+      if (canClose) {
+        if (openPos > emitFrom) chunks.push(text.slice(emitFrom, openPos));
+        chunks.push(text.slice(openPos + d, i));
+        emitFrom = i + d;
+        openPos = -1;
+      } else if (openPos === -1) {
+        const canOpen = after !== "" && !isSpace(after) && (!checkWordBoundary || !isWordAt(text, i - 1, true));
+        if (canOpen) openPos = i;
+      }
+    }
+    i += run2;
+  }
+  if (emitFrom === 0) return text;
+  if (emitFrom < text.length) chunks.push(text.slice(emitFrom));
+  return chunks.join("");
+}
+function stripEmphasis(segment) {
+  let text = segment.includes("<") ? segment.replace(AUTOLINK, "$1") : segment;
+  text = stripDelim(text, "~~", false);
+  text = stripDelim(text, "***", false);
+  text = stripDelim(text, "**", false);
+  text = stripDelim(text, "*", false);
+  text = stripDelim(text, "___", true);
+  text = stripDelim(text, "__", true);
+  text = stripDelim(text, "_", true);
+  return text;
+}
+function stripTablePipes(line) {
+  const trimmed2 = line.trim();
+  if (!trimmed2.includes("|")) return line;
+  if (!trimmed2.startsWith("|") && !trimmed2.endsWith("|")) return line;
+  const inner = trimmed2.replace(/^\|/, "").replace(/\|$/, "");
+  return inner.split("|").map((cell) => cell.trim()).join(" ");
+}
+function plainMarkdownText(raw) {
+  if (typeof raw !== "string" || raw === "") return "";
+  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  const kept = [];
+  let openFence = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (openFence !== null) {
+      if (closesFence(line, openFence)) {
+        openFence = null;
+        continue;
+      }
+      kept.push(line);
+      continue;
+    }
+    const fence = FENCE_OPEN.exec(line)?.[1];
+    if (fence !== void 0) {
+      openFence = fence;
+      continue;
+    }
+    if (HORIZONTAL_RULE.test(line) || TABLE_SEP.test(line)) continue;
+    let body = line.replace(/^(?:[ \t]*>[ \t]?)+/, "");
+    if (/^ {0,3}#{1,6}[ \t]+/.test(body)) {
+      body = body.replace(/^ {0,3}#{1,6}[ \t]+/, "").replace(/[ \t]+#+[ \t]*$/, "");
+    } else if (/^[ \t]*[-+*][ \t]+\[[ xX]\][ \t]+/.test(body)) {
+      body = body.replace(/^[ \t]*[-+*][ \t]+\[[ xX]\][ \t]+/, "");
+    } else if (/^[ \t]*[-+*][ \t]+/.test(body)) {
+      body = body.replace(/^[ \t]*[-+*][ \t]+/, "");
+    } else if (/^[ \t]*\d+[.)][ \t]+/.test(body)) {
+      body = body.replace(/^[ \t]*\d+[.)][ \t]+/, "");
+    }
+    const { masked, spans, open, close } = maskInlineCodeAndEscapes(body);
+    const stripped = stripEmphasis(stripLinksAndImages(stripTablePipes(masked)));
+    kept.push(unmaskSpans(stripped, spans, open, close));
+  }
+  return kept.join("\n");
+}
+function codePointCount(text) {
+  if (typeof text !== "string" || text === "") return 0;
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 55296 && code <= 56319 && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 56320 && next <= 57343) i += 1;
+    }
+    count += 1;
+  }
+  return count;
+}
+function visibleCharCount(text, { markdown = false } = {}) {
+  if (typeof text !== "string" || text === "") return 0;
+  try {
+    const normalized2 = markdown ? plainMarkdownText(text) : text.replace(/\r\n?/g, "\n");
+    return codePointCount(normalized2);
+  } catch {
+    return codePointCount(text.replace(/\r\n?/g, "\n"));
+  }
+}
+
 // src/client/fold.js
 var import_react49 = require("react");
 init_i18n();
@@ -60030,6 +61875,16 @@ function useFold(text, { limit = FOLD_AT, whole: whole2, live = false, markdown 
   const [read, setRead] = (0, import_react49.useState)();
   const cut = whole2 !== void 0 && whole2.length > text.length;
   const view = (0, import_react49.useMemo)(() => live ? null : foldView(text, cut ? ALWAYS : limit, markdown), [text, live, limit, markdown, cut]);
+  const visibleCount = (0, import_react49.useMemo)(() => {
+    if (view === null) return 0;
+    if (cut) return Number.isFinite(whole2?.displayLength) ? whole2.displayLength : whole2.length;
+    return visibleCharCount(text, { markdown });
+  }, [view, cut, whole2?.displayLength, whole2?.length, text, markdown]);
+  const loaded = typeof read?.text === "string" ? read : void 0;
+  const loadedCount = (0, import_react49.useMemo)(
+    () => loaded !== void 0 && !loaded.whole && loaded.text.length > text.length ? visibleCharCount(loaded.text, { markdown }) : null,
+    [loaded, text.length, markdown]
+  );
   if (view === null) return { shown: text, control: null, shownMentionRefs: mentionRefs };
   const readWhole = async () => {
     if (typeof read?.text === "string") return read;
@@ -60045,7 +61900,7 @@ function useFold(text, { limit = FOLD_AT, whole: whole2, live = false, markdown 
     return full2;
   };
   const shown = code === void 0 ? view.head : view.prose;
-  const count = (cut ? whole2.length : text.length).toLocaleString();
+  const count = visibleCount.toLocaleString();
   if (!open) {
     const show2 = async () => {
       setOpen(true);
@@ -60060,8 +61915,7 @@ function useFold(text, { limit = FOLD_AT, whole: whole2, live = false, markdown 
       control: (0, import_react49.createElement)("span", { className: "bt-fold" }, (0, import_react49.createElement)("button", { type: "button", className: "bt-more", onClick: show2 }, t("Show all · {count} characters", { count })))
     };
   }
-  const loaded = typeof read?.text === "string" ? read : void 0;
-  const note = !cut || read === void 0 || read === "loading" || loaded?.whole ? null : loaded !== void 0 && loaded.text.length > text.length ? t("Showing the first {count} characters", { count: loaded.text.length.toLocaleString() }) : t("Only the start of this message is kept here");
+  const note = !cut || read === void 0 || read === "loading" || loaded?.whole ? null : loadedCount !== null ? t("Showing the first {count} characters", { count: loadedCount.toLocaleString() }) : t("Only the start of this message is kept here");
   return {
     shown: loaded?.text ?? text,
     shownMentionRefs: loaded === void 0 ? mentionRefs : whole2?.mentionRefs ?? mentionRefs,
@@ -61406,7 +63260,7 @@ function UserMessageCell({ node, sessionId, useRoster, actions, renderMessageIma
   const fold = { data, text, shown, folded, control, onClick: tapTools };
   return (0, import_react53.createElement)(
     "div",
-    { ref: row, className: "bt-umsg", "data-steering": steering || void 0, ...messageAnchor(sessionId, node.location?.turn?.turn ?? data.turn, "prompt") },
+    { ref: row, className: "bt-umsg", "data-steering": steering || void 0, ...messageAnchor(sessionId, node.location?.turn?.turn ?? data.turn, "prompt", sessionEventMessageId(data.seq)) },
     (0, import_react53.createElement)(
       "div",
       { className: "bt-ustack" },
@@ -61479,7 +63333,7 @@ var useNullUi = () => null;
 var EMPTY_PICKED = [];
 var ASSISTANT_ROSTER_FIELDS = ["bots", "byId", "roomsById", "exchangeTurns", "prefs"];
 var TRIGGER_ROSTER_FIELDS = ["bots", "byId", "roomsById", "exchangeTurns", "prefs", "closedCards"];
-var TOOL_ROSTER_FIELDS = ["bots", "byId", "rooms", "roomsById", "exchangeTurns", "prefs", "closedCards", "questions", "views", "secrets", "secretRequests", "connectors", "connectorRequests", "mailRequests", "browser", "computer"];
+var TOOL_ROSTER_FIELDS = ["bots", "byId", "rooms", "roomsById", "exchangeTurns", "prefs", "readOnly", "closedCards", "questions", "views", "secrets", "secretRequests", "connectors", "connectorRequests", "mailRequests", "browser", "computer"];
 var sameStringList = (a, b2) => a === b2 || Array.isArray(a) && Array.isArray(b2) && a.length === b2.length && a.every((item, i) => item === b2[i]);
 var sameLegacyEntry = (a, b2) => {
   if (a === b2) return true;
@@ -61491,7 +63345,18 @@ var sameLegacyEntry = (a, b2) => {
 };
 var sameLegacyList = (a, b2) => a === b2 || Array.isArray(a) && Array.isArray(b2) && a.length === b2.length && a.every((item, i) => sameLegacyEntry(item, b2[i]));
 var countBubbleTexts = (texts2) => texts2.map(stripToolCallTags).filter((text) => text.trim() !== "").length;
-var sameBubbles = (a, b2) => sameStringList(a.texts, b2.texts) && a.selfId === b2.selfId && a.actions === b2.actions && a.streaming === b2.streaming && a.lang === b2.lang && a.sessionId === b2.sessionId && a.anchorSessionId === b2.anchorSessionId && a.anchor === b2.anchor && a.turn === b2.turn && a.messageId === b2.messageId && a.msgKey === b2.msgKey && sameLegacyList(a.legacyMsgKeys, b2.legacyMsgKeys) && a.useUi === b2.useUi && a.lead === b2.lead && a.mentions === b2.mentions && a.fold === b2.fold && a.whole === b2.whole && a.time === b2.time && a.mentionTime === b2.mentionTime && sameStringList(a.mentionTimesByText, b2.mentionTimesByText) && a.mentionRefsByText === b2.mentionRefsByText && a.textInteractionSource === b2.textInteractionSource && a.roster?.bots === b2.roster?.bots && a.roster?.byId?.[a.selfId]?.name === b2.roster?.byId?.[b2.selfId]?.name;
+var sameMentionBots = (a, b2) => {
+  if (a === b2) return true;
+  if (!Array.isArray(a) || !Array.isArray(b2) || a.length !== b2.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i];
+    const y = b2[i];
+    if (x === y) continue;
+    if (!x || !y || x.id !== y.id || x.name !== y.name || x.sessionId !== y.sessionId || x.createdAt !== y.createdAt || x.mentionNames !== y.mentionNames) return false;
+  }
+  return true;
+};
+var sameBubbles = (a, b2) => sameStringList(a.texts, b2.texts) && a.selfId === b2.selfId && a.actions === b2.actions && a.streaming === b2.streaming && a.lang === b2.lang && a.sessionId === b2.sessionId && a.anchorSessionId === b2.anchorSessionId && a.anchor === b2.anchor && a.turn === b2.turn && a.messageId === b2.messageId && a.msgKey === b2.msgKey && sameLegacyList(a.legacyMsgKeys, b2.legacyMsgKeys) && a.useUi === b2.useUi && a.lead === b2.lead && a.mentions === b2.mentions && a.fold === b2.fold && a.whole === b2.whole && a.time === b2.time && a.mentionTime === b2.mentionTime && sameStringList(a.mentionTimesByText, b2.mentionTimesByText) && a.mentionRefsByText === b2.mentionRefsByText && a.textInteractionSource === b2.textInteractionSource && sameMentionBots(a.roster?.bots, b2.roster?.bots) && a.roster?.byId?.[a.selfId]?.name === b2.roster?.byId?.[b2.selfId]?.name;
 var Bubbles = memo(function Bubbles2({ texts: texts2, roster, selfId, actions, streaming, sessionId, anchorSessionId, anchor = true, turn, messageId, msgKey, legacyMsgKeys, useUi, lead, mentions, lang, fold = FOLD_AT, whole: whole2, time, mentionTime = time, mentionTimesByText, mentionRefsByText, textInteractionSource }) {
   const onClick = (event) => {
     const target = mentionTarget(event);
@@ -61572,7 +63437,7 @@ var foldArea = (body, code, codeHead, actions) => code === void 0 ? body : (0, i
   (0, import_react54.createElement)("pre", { className: "bt-fold-pre" }, (0, import_react54.createElement)("code", null, codeHead)),
   (0, import_react54.createElement)(FoldCodeCopy, { code, actions })
 );
-var sameBubble = (a, b2) => a.text === b2.text && a.index === b2.index && a.first === b2.first && a.last === b2.last && a.selfId === b2.selfId && a.lang === b2.lang && a.actions === b2.actions && a.sessionId === b2.sessionId && a.imageSessionId === b2.imageSessionId && a.msgKey === b2.msgKey && sameLegacyList(a.legacyMsgKeys, b2.legacyMsgKeys) && a.mentions === b2.mentions && a.mentionTime === b2.mentionTime && a.mentionRefs === b2.mentionRefs && a.fold === b2.fold && sameStringList(a.picked, b2.picked) && a.live === b2.live && a.lead === b2.lead && a.whole === b2.whole && a.textInteractionSource === b2.textInteractionSource && a.roster?.bots === b2.roster?.bots && a.roster?.byId?.[a.selfId]?.name === b2.roster?.byId?.[b2.selfId]?.name;
+var sameBubble = (a, b2) => a.text === b2.text && a.index === b2.index && a.first === b2.first && a.last === b2.last && a.selfId === b2.selfId && a.lang === b2.lang && a.actions === b2.actions && a.sessionId === b2.sessionId && a.imageSessionId === b2.imageSessionId && a.msgKey === b2.msgKey && sameLegacyList(a.legacyMsgKeys, b2.legacyMsgKeys) && a.mentions === b2.mentions && a.mentionTime === b2.mentionTime && a.mentionRefs === b2.mentionRefs && a.fold === b2.fold && sameStringList(a.picked, b2.picked) && a.live === b2.live && a.lead === b2.lead && a.whole === b2.whole && a.textInteractionSource === b2.textInteractionSource && sameMentionBots(a.roster?.bots, b2.roster?.bots) && a.roster?.byId?.[a.selfId]?.name === b2.roster?.byId?.[b2.selfId]?.name;
 var Bubble = memo(function Bubble2({ text, index, first = true, last = true, roster, selfId, actions, sessionId, imageSessionId, msgKey, legacyMsgKeys, mentions, fold, picked, live, lead, whole: whole2, mentionTime, mentionRefs, textInteractionSource }) {
   const { shown, folded, control, code, codeHead, shownMentionRefs } = useFold(text, { limit: fold, whole: whole2, live, mentionRefs });
   const key = msgKey ? `${msgKey}:${index}` : void 0;
@@ -61766,11 +63631,24 @@ function useThinkingMs({ sessionId, turn, settledSteps, skip }) {
   return ms;
 }
 function thinkingPreviewLine(text) {
-  if (typeof text !== "string" || text.trim() === "") return "";
-  const paragraphs = text.split(/\r?\n[ \t]*\r?\n/).map((part) => part.trim()).filter(Boolean);
-  const latest = paragraphs.at(-1) ?? "";
-  const firstLine = latest.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? "";
-  return firstLine.replace(/^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, "").replace(/\*\*|__|~~|`/g, "").replace(/\s+/g, " ").trim();
+  if (typeof text !== "string" || text.length === 0) return "";
+  let end = text.length;
+  let candidate = "";
+  while (end > 0) {
+    const nl = text.lastIndexOf("\n", end - 1);
+    const rawLine = text.slice(nl + 1, end);
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    const isBlankSep = /^[ \t]*$/.test(line);
+    if (isBlankSep) {
+      if (candidate !== "") break;
+    } else {
+      const trimmed2 = line.trim();
+      if (trimmed2 !== "") candidate = trimmed2;
+    }
+    end = nl;
+  }
+  if (candidate === "") return "";
+  return candidate.replace(/^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, "").replace(/\*\*|__|~~|`/g, "").replace(/\s+/g, " ").trim();
 }
 var MAX_ROW_VIEWS = 200;
 var rowViews = /* @__PURE__ */ new Map();
@@ -61889,7 +63767,14 @@ function useFileMentions({ node, openFile, fileMentions, useTurnData }) {
     return tail?.closing?.finalNode.seq === seq ? fileMentions({ turn, seq, openFile }) : void 0;
   }, [fileMentions, openFile, seq, tail, turn]);
 }
-function AssistantCell({ node, groupPart, sessionId, openFile, fileMentions, useTurnData, useRoster, useUi, useTurnSteps, useTurnContext, actions }) {
+function liveThinkingAt({ thinking, ms, turnAt }) {
+  if (thinking === void 0) return void 0;
+  if (typeof thinking.time === "number" && Number.isFinite(thinking.time) && thinking.time > 0) {
+    return thinking.time - (ms ?? 0);
+  }
+  return typeof turnAt === "number" && Number.isFinite(turnAt) && turnAt > 0 ? turnAt : void 0;
+}
+function AssistantCell({ node, groupPart, sessionId, openFile, fileMentions, useTurnData, useRoster, useUi, useWork, useTurnSteps, useTurnContext, actions }) {
   const roster = useRosterPick(useRoster, ASSISTANT_ROSTER_FIELDS);
   const data = node.data;
   const steps = useTurnSteps(String(data.turn));
@@ -61907,6 +63792,7 @@ function AssistantCell({ node, groupPart, sessionId, openFile, fileMentions, use
   const liveActivity = groupPart === "response" || !running ? void 0 : stepLiveActivity(data);
   const thinking = groupPart === "response" || !shown ? void 0 : thinkingStep(members);
   const ms = useThinkingMs({ sessionId, turn: data.turn, settledSteps: members.filter((step) => step.status !== "running").length, skip: hidden || reasoning === "" });
+  const serverTurnAt = useWork?.((work) => thinking !== void 0 ? work?.turns?.[sessionId] : void 0);
   const hasSubagent = running && data.blocks.some((block) => block.kind === "reasoning" && String(block.text ?? "").includes("▸ Subagent"));
   const textLen = hasSubagent ? texts2.reduce((sum, text) => sum + text.length, 0) : 0;
   useLiveNote(actions, sessionId, `text:${node.key ?? data.seq}`, !hidden && running && texts2.length > 0 ? hasSubagent ? { text: true, len: textLen } : { text: true } : null);
@@ -61943,7 +63829,7 @@ function AssistantCell({ node, groupPart, sessionId, openFile, fileMentions, use
       textInteractionSource,
       // The live clock counts the settled steps too: backing `at` by the settled
       // time makes one Elapsed show settled + running.
-      ...thinking !== void 0 ? { at: typeof thinking.time === "number" ? thinking.time - (ms ?? 0) : void 0 } : { ms }
+      ...thinking !== void 0 ? { at: liveThinkingAt({ thinking, ms, turnAt: serverTurnAt }) } : { ms }
     }) : null,
     texts2.length ? (() => {
       const eventSeq = data.finalNode?.seq ?? data.seq;
@@ -62066,7 +63952,7 @@ function claimLines(claims) {
   for (const path2 of claims.missingFiles ?? []) lines.push({ kind: "file", text: t("File not found: {path}", { path: path2 }) });
   return lines;
 }
-function GroupMessage({ bot, text, texts: texts2 = [text], files = [], openFile, room: room2, sessionId, roster, actions, msgKey, legacyMsgKeys, useUi, whole: whole2, time, duration, claims, changes, anchorSessionId, turn, messageId, messageIds, mentionRefs, mentionRefsByText, mentionTimesByText }) {
+function GroupMessage({ bot, text, texts: texts2 = [text], files = [], openFile, room: room2, sessionId, roster, actions, msgKey, legacyMsgKeys, useUi, whole: whole2, time, duration, claims, changes, locale, anchorSessionId, turn, messageId, messageIds, mentionRefs, mentionRefsByText, mentionTimesByText }) {
   const safeBot = bot && typeof bot === "object" ? bot : { id: "", name: t("a Bot"), color: "gray" };
   const ref = (0, import_react54.useRef)(null);
   (0, import_react54.useLayoutEffect)(() => {
@@ -62078,10 +63964,13 @@ function GroupMessage({ bot, text, texts: texts2 = [text], files = [], openFile,
     scheduleGroupChains(flow);
     return () => scheduleGroupChains(flow);
   }, [safeBot.id]);
-  const lead = (0, import_react54.createElement)(
-    "button",
-    { type: "button", className: "bt-lead", "aria-label": t("Open {name}'s chat", { name: safeBot.name }), onClick: () => safeBot.id && actions.openSession(safeBot.id) },
-    (0, import_react54.createElement)(BotMark, { bot: safeBot, size: 22 })
+  const lead = (0, import_react54.useMemo)(
+    () => (0, import_react54.createElement)(
+      "button",
+      { type: "button", className: "bt-lead", "aria-label": t("Open {name}'s chat", { name: safeBot.name }), onClick: () => safeBot.id && actions.openSession(safeBot.id) },
+      (0, import_react54.createElement)(BotMark, { bot: safeBot, size: 22 })
+    ),
+    [safeBot.id, safeBot.name, safeBot.color, safeBot.avatar?.shape, safeBot.avatar?.color, safeBot.avatar?.image, actions, locale]
   );
   const flat = layoutOf(roster?.prefs) === "flat";
   const took = Number.isFinite(duration) && duration >= 1e3 ? elapsedLabel(duration) : void 0;
@@ -62286,7 +64175,7 @@ function EarlierUser({ row, sessionId, roster, actions, renderUserAttachments, r
   const hasMeta = row.via !== void 0 || showTime && Number.isFinite(row.time);
   return (0, import_react54.createElement)(
     "div",
-    { className: "bt-urow", ...messageAnchor(row.sessionId, row.turn, "prompt") },
+    { className: "bt-urow", ...messageAnchor(row.sessionId ?? sessionId, row.turn, "prompt", sessionEventMessageId(row.seq)) },
     attachments,
     showBubble ? (0, import_react54.createElement)(
       "div",
@@ -62329,6 +64218,19 @@ function earlierItems(pages, { cursor, loading } = {}) {
   }
   return { items, hasContent: items.some((item) => item.kind !== "divider") };
 }
+function earlierJumpHit(items, messageId) {
+  if (typeof messageId !== "string" || messageId === "") return false;
+  return (items ?? []).some((item) => item?.kind === "post" && (item.messageId === messageId || Array.isArray(item.messageIds) && item.messageIds.includes(messageId)));
+}
+var EARLIER_JUMP_MAX_PAGES = 20;
+function earlierJumpStep(view, { messageId, pages, retried }) {
+  if (view.loading === true) return "wait";
+  if (view.pages.some((page) => earlierJumpHit(page.items, messageId))) return "hit";
+  if (view.failed === true) return retried ? "error" : "retry";
+  if (view.cursor == null) return "done";
+  if (pages >= EARLIER_JUMP_MAX_PAGES) return "capped";
+  return "page";
+}
 function viewFromPrimed(sessionId, entries2, partIndexFor) {
   let pages = [];
   let startedAt = null;
@@ -62355,7 +64257,7 @@ function earlierCursorKey(cursor) {
     return null;
   }
 }
-function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }) {
+function EarlierParts({ sessionId, roster, actions, openFile, useUi, scrollRoot = null, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }) {
   const closedEarlier = earlierClosedKey(roster.byId[sessionId]?.parts, sessionId, roster.closedCards);
   const ownerId = roster.byId[sessionId]?.id ?? roster.roomsById[sessionId]?.id ?? null;
   const partIndexFor = (cursor) => {
@@ -62375,9 +64277,11 @@ function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserA
   const generation = (0, import_react54.useRef)(0);
   const restore = (0, import_react54.useRef)(null);
   const autoScan = (0, import_react54.useRef)({ empty: 0, tried: /* @__PURE__ */ new Set() });
-  const prevOwnerRef = (0, import_react54.useRef)(ownerId);
+  const prevOwnerRef = (0, import_react54.useRef)(null);
   const prevSessionRef = (0, import_react54.useRef)(sessionId);
   const prevClosedRef = (0, import_react54.useRef)(closedEarlier);
+  const hasPagesRef = (0, import_react54.useRef)(false);
+  hasPagesRef.current = view.pages.length > 0;
   const consumedPrimeKeyRef = (0, import_react54.useRef)(initialPrimed.current ? `${sessionId}:${closedEarlier}` : "");
   if (view.sessionId !== sessionId) {
     const primed = peekEarlierPages(sessionId);
@@ -62417,6 +64321,17 @@ function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserA
       setView((current2) => ({ ...current2, sessionId, loading: false, failed: true }));
     });
   };
+  const jumpState = useUi?.((state) => state?.jumpEarlier?.sessionId === sessionId && state?.jumpEarlier?.status === "loading" ? state.jumpEarlier : null) ?? null;
+  const jumpFor = (0, import_react54.useRef)(null);
+  const jumpPages = (0, import_react54.useRef)(0);
+  const jumpRetried = (0, import_react54.useRef)(false);
+  const jumpDoneFor = (0, import_react54.useRef)(null);
+  const noteMountedRef = (0, import_react54.useRef)(actions?.noteEarlierMounted);
+  noteMountedRef.current = actions?.noteEarlierMounted;
+  (0, import_react54.useEffect)(() => {
+    noteMountedRef.current?.(sessionId, true);
+    return () => noteMountedRef.current?.(sessionId, false);
+  }, [sessionId]);
   (0, import_react54.useEffect)(() => {
     const key = `${sessionId}:${closedEarlier}`;
     const sameOwner = ownerId !== null && prevOwnerRef.current === ownerId;
@@ -62443,7 +64358,7 @@ function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserA
         generation.current += 1;
       };
     }
-    if (sameOwner) {
+    if (sameOwner && hasPagesRef.current) {
       load(void 0, { replace: true, silent: true });
       return () => {
         generation.current += 1;
@@ -62455,6 +64370,32 @@ function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserA
       generation.current += 1;
     };
   }, [sessionId, closedEarlier]);
+  (0, import_react54.useEffect)(() => {
+    if (jumpState === null || jumpDoneFor.current === jumpState) return void 0;
+    if (view.sessionId !== sessionId || busy.current) return void 0;
+    if (jumpFor.current !== jumpState) {
+      jumpFor.current = jumpState;
+      jumpPages.current = 0;
+      jumpRetried.current = false;
+    }
+    const step = earlierJumpStep(view, { messageId: jumpState.messageId, pages: jumpPages.current, retried: jumpRetried.current });
+    if (step === "page") {
+      jumpPages.current += 1;
+      load(view.cursor);
+    } else if (step === "retry") {
+      jumpRetried.current = true;
+      jumpPages.current += 1;
+      const retryCursor = view.cursor;
+      const timer3 = setTimeout(() => load(retryCursor), 1e3);
+      return () => clearTimeout(timer3);
+    } else if (step === "hit") {
+      jumpDoneFor.current = jumpState;
+    } else if (step === "done" || step === "error" || step === "capped") {
+      jumpDoneFor.current = jumpState;
+      actions.finishEarlierJump?.(step === "error" ? "error" : step === "capped" ? "limited" : "done", jumpState.id);
+    }
+    return void 0;
+  }, [jumpState, view, sessionId]);
   (0, import_react54.useLayoutEffect)(() => {
     const pending = restore.current;
     restore.current = null;
@@ -62471,10 +64412,10 @@ function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserA
         autoScan.current.tried.add(key);
         load(view.cursor, { auto: true });
       }
-    }, { root: scrollParent(node), rootMargin: "600px 0px 0px 0px" });
+    }, { root: scrollParent(node) ?? scrollRoot, rootMargin: "600px 0px 0px 0px" });
     observer2.observe(node);
     return () => observer2.disconnect();
-  }, [view.cursor, view.loading, view.failed]);
+  }, [view.cursor, view.loading, view.failed, scrollRoot]);
   const removeBtw = (0, import_react54.useCallback)((cardId) => setView((current2) => ({
     ...current2,
     pages: current2.pages.map((page) => ({ ...page, btw: page.btw.filter((card) => card?.id !== cardId) }))
@@ -62526,8 +64467,15 @@ function stableChatRowBaseKey(row) {
       return `${seg}${kind}:${safeKeyPart(row.seq) || safeKeyPart(row.time)}`;
   }
 }
+var sameLegacyKeyList = (a, b2) => {
+  if (a === b2) return true;
+  if (!Array.isArray(a) || !Array.isArray(b2) || a.length !== b2.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b2[i]) return false;
+  return true;
+};
+var sameGroupMessageProps = (a, b2) => a.bot === b2.bot && a.text === b2.text && a.texts === b2.texts && a.files === b2.files && a.openFile === b2.openFile && a.room === b2.room && a.sessionId === b2.sessionId && a.actions === b2.actions && a.msgKey === b2.msgKey && sameLegacyKeyList(a.legacyMsgKeys, b2.legacyMsgKeys) && a.time === b2.time && a.duration === b2.duration && a.claims === b2.claims && a.changes === b2.changes && a.useUi === b2.useUi && a.whole === b2.whole && a.locale === b2.locale && a.anchorSessionId === b2.anchorSessionId && a.turn === b2.turn && a.messageId === b2.messageId && a.messageIds === b2.messageIds && a.mentionRefs === b2.mentionRefs && a.mentionRefsByText === b2.mentionRefsByText && a.mentionTimesByText === b2.mentionTimesByText && layoutOf(a.roster?.prefs) === layoutOf(b2.roster?.prefs) && sameMentionBots(a.roster?.bots, b2.roster?.bots);
 var MemoEarlierUser = memo(EarlierUser, void 0, "EarlierUser");
-var MemoGroupMessage = memo(GroupMessage, void 0, "GroupMessage");
+var MemoGroupMessage = memo(GroupMessage, sameGroupMessageProps, "GroupMessage");
 var MemoGroupPostRow = memo(function GroupPostRow({ row, sessionId, roster, actions, useUi, hasUi, claimedPostKeys, openFile, locale }) {
   const partSessionId = row.sessionId ?? sessionId;
   const poster = roster?.byId?.[row.botId] ?? stableFallbackBot(row, row.botId, row.name ?? t("a Bot"), row.color ?? "gray");
@@ -62589,12 +64537,18 @@ function stableFallbackBot(row, id, name, color) {
 function stableWhole(row, actions) {
   if (!row.file) return void 0;
   let cached = wholeLoaderCache.get(row);
-  if (!cached || cached.file !== row.file || cached.length !== row.length || cached.actions !== actions) {
+  if (!cached || cached.file !== row.file || cached.length !== row.length || cached.displayLength !== row.displayLength || cached.actions !== actions) {
     cached = {
       file: row.file,
       length: row.length,
+      displayLength: row.displayLength,
       actions,
-      value: { length: row.length, load: () => actions.fileText(row.file), mentionRefs: row.wholePostMentionRefs }
+      value: {
+        length: row.length,
+        ...Number.isFinite(row.displayLength) ? { displayLength: row.displayLength } : {},
+        load: () => actions.fileText(row.file),
+        mentionRefs: row.wholePostMentionRefs
+      }
     };
     wholeLoaderCache.set(row, cached);
   }
@@ -62849,7 +64803,8 @@ function ChatRows({ items, sessionId, roster, actions, useUi = NOOP_UI, clock: c
     if (Number.isFinite(row.end ?? row.time)) before = row.end ?? row.time;
     const showSpeaker = row.kind !== "bot" || pause || prevBotRun === null || (row.sessionId ?? null) !== prevBotRun.sessionId || row.turn !== void 0 && prevBotRun.turn !== void 0 && row.turn !== prevBotRun.turn;
     prevBotRun = row.kind === "bot" ? { sessionId: row.sessionId ?? null, turn: row.turn } : null;
-    const shown = chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, claimedPostKeys, showSpeaker, openFile, onBtwDelete, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply, locale });
+    const rowClaimedKeys = row.sessionId !== void 0 && row.sessionId !== sessionId ? claimedPostKeys : void 0;
+    const shown = chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, claimedPostKeys: rowClaimedKeys, showSpeaker, openFile, onBtwDelete, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply, locale });
     const showNew = clock6 && !newShown && unseenSince(visit, row.time);
     if (showNew) newShown = true;
     const out = [];
@@ -62938,7 +64893,12 @@ function TriggerCell({ node, sessionId, openFile, useRoster, useSessions, useTur
           messageId: postMessageId,
           changes: source.changes,
           mentionRefs: source.postMentionRefs ?? legacyPostMentions?.post,
-          whole: file ? { length: source.length, load: () => actions.fileText(file), mentionRefs: source.wholePostMentionRefs ?? legacyPostMentions?.wholePost } : void 0
+          whole: file ? {
+            length: source.length,
+            ...Number.isFinite(source.displayLength) ? { displayLength: source.displayLength } : {},
+            load: () => actions.fileText(file),
+            mentionRefs: source.wholePostMentionRefs ?? legacyPostMentions?.wholePost
+          } : void 0
         });
       }
       if (source.role === "report") {
@@ -63491,9 +65451,9 @@ function GroupReplies({ sessionId, callId, done, content, roster, actions, useRo
   }, [sessionId, preview]);
   const rowsKey = range === void 0 ? void 0 : `${sessionId}:${range.from}:${range.to ?? ""}:${range.anchor ?? ""}`;
   const [view, setView] = (0, import_react54.useState)(() => rowsKey === void 0 ? null : lruGet(settledRows, rowsKey) ?? null);
-  const quiet = view?.open === true && view.active !== true;
-  const quietRevision = useRoster?.((value) => quiet ? value.revision : void 0);
-  const quietKey = quiet ? quietRevision ?? roster.revision : void 0;
+  const quiet2 = view?.open === true && view.active !== true;
+  const quietRevision = useRoster?.((value) => quiet2 ? value.revision : void 0);
+  const quietKey = quiet2 ? quietRevision ?? roster.revision : void 0;
   (0, import_react54.useEffect)(() => {
     if (rowsKey === void 0) return void 0;
     const known = lruGet(settledRows, rowsKey);
@@ -63803,21 +65763,51 @@ function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHel
   const safeRoot = root && typeof root === "object" ? root : null;
   const turn = node?.location?.turn?.turn ?? safeRoot?.turn;
   const hidden = isHiddenTurn(roster, sessionId, turn);
-  const findBot = (nameOrId) => roster?.byId?.[nameOrId] ?? (Array.isArray(roster?.bots) ? roster.bots.find((bot) => typeof bot?.name === "string" && bot.name.toLowerCase() === String(nameOrId ?? "").toLowerCase()) : void 0);
+  const findBot = (nameOrId) => roster?.byId?.[nameOrId] ?? (Array.isArray(roster?.bots) ? roster.bots.find((bot2) => typeof bot2?.name === "string" && bot2.name.toLowerCase() === String(nameOrId ?? "").toLowerCase()) : void 0);
   const closed = roster?.closedCards?.[sessionId];
   const calls = !safeRoot ? [] : hidden ? callTree(safeRoot).filter((call2) => (toolName(call2) === "ask_user" || toolName(call2) === "show_view") && call2.callId && closed?.[call2.callId] !== void 0) : callTree(safeRoot);
   const drawn = calls.filter((call2) => DRAWN.has(toolName(call2)) || isComputerCall(toolName(call2)));
+  const bot = roster?.byId?.[sessionId];
+  const readOnly = Boolean(roster?.readOnly);
+  const isSettledCall = (call2) => call2?.kind === "tool-result" || call2?.phase === "result";
+  const liveCallIds = !hidden ? calls.filter((call2) => !isSettledCall(call2) && call2.callId).map((call2) => call2.callId) : [];
+  const callIdsKey = liveCallIds.join("\0");
+  const inlineApprovalsKey = useWork?.((work) => {
+    if (hidden || !bot || !callIdsKey || !Array.isArray(work?.approvals) || work.approvals.length === 0) return "";
+    const matched = [];
+    for (const cid of callIdsKey.split("\0")) {
+      for (const entry of matchCallApprovals(work.approvals, { sessionId, botId: bot.id, callId: cid, turn })) {
+        matched.push(entry);
+      }
+    }
+    return matched.length > 0 ? JSON.stringify(matched) : "";
+  }) ?? "";
+  const inlineApprovals = (0, import_react54.useMemo)(() => inlineApprovalsKey ? JSON.parse(inlineApprovalsKey) : [], [inlineApprovalsKey]);
   const running = !safeRoot || safeRoot.kind === "tool-result" ? void 0 : calls.findLast((call2) => call2.kind !== "tool-result");
-  const note = running ? toolActivity(toolName(running), toolArgs(running).text, findBot, roster?.byId?.[sessionId]) : null;
+  const note = running ? toolActivity(toolName(running), toolArgs(running).text, findBot, bot) : null;
   useLiveNote(actions, sessionId, `tool:${safeRoot?.callId ?? node?.key ?? ""}`, note);
   useShownCards(actions, sessionId, drawn.filter((call2) => (CARDS.has(toolName(call2)) || isComputerCall(toolName(call2))) && call2.callId).map((call2) => call2.callId));
-  if (drawn.length === 0) return (0, import_react54.createElement)(CellEmpty);
+  const visibleCalls = inlineApprovals.length === 0 ? drawn : calls.filter((call2) => DRAWN.has(toolName(call2)) || isComputerCall(toolName(call2)) || !isSettledCall(call2) && matchCallApprovals(inlineApprovals, { sessionId, botId: bot?.id, callId: call2.callId, turn }).length > 0);
+  if (visibleCalls.length === 0) return (0, import_react54.createElement)(CellEmpty);
   const env = { sessionId, roster, actions, useRoster, useUi, useWork, findBot, heldCards, openFile, hooks: { useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer } };
-  return (0, import_react54.createElement)(import_react54.Fragment, null, drawn.map((call2, index) => {
+  return (0, import_react54.createElement)(import_react54.Fragment, null, visibleCalls.map((call2, index) => {
     const key = call2.callId ?? index;
     const name = toolName(call2) || "tool";
+    const isDrawn = DRAWN.has(name) || isComputerCall(name);
+    const callApprovals = inlineApprovals.length > 0 && !isSettledCall(call2) ? matchCallApprovals(inlineApprovals, { sessionId, botId: bot?.id, callId: call2.callId, turn }) : [];
     return safeRenderCard(
-      () => (0, import_react54.createElement)(import_react54.Fragment, { key }, renderCall(call2, env)),
+      () => (0, import_react54.createElement)(
+        import_react54.Fragment,
+        { key },
+        isDrawn ? renderCall(call2, env) : null,
+        callApprovals.length > 0 ? (0, import_react54.createElement)(InlineToolApprovals, {
+          approvals: callApprovals,
+          sessionId,
+          botName: bot?.name ?? "",
+          actions,
+          readOnly
+        }) : null
+      ),
       { key, name, resetKey: `${sessionId ?? ""}:${key}:${call2.kind ?? call2.phase ?? ""}`, actions }
     );
   }));
@@ -63826,6 +65816,7 @@ function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHel
 // src/client/activity-row.js
 var import_react55 = require("react");
 var import_react_dom12 = require("react-dom");
+init_text();
 init_i18n();
 var PHRASE_HOLD_MS = 800;
 var STREAM_PAUSE_MS = 3e3;
@@ -63873,18 +65864,36 @@ function useRunningHost(active) {
     let frame3 = 0;
     let currentHost = null;
     let currentSlot = null;
+    let narrowMode = false;
+    const attachSubtree = () => {
+      narrowMode = false;
+      observer2.disconnect();
+      observer2.observe(document.querySelector("[data-bt-scroll]") ?? document.body, { childList: true, subtree: true });
+    };
+    const attachNarrow = (node) => {
+      narrowMode = true;
+      observer2.disconnect();
+      observer2.observe(node, { childList: true });
+      if (node.parentElement) observer2.observe(node.parentElement, { childList: true });
+    };
     const find = () => {
       frame3 = 0;
       const node = findHost();
       currentHost = node;
       currentSlot = node && runningSlot?.host === node ? runningSlot.slot : null;
+      if (currentHost?.isConnected && currentSlot?.isConnected && currentSlot.hasAttribute("data-bt-running") && currentHost.contains(currentSlot)) {
+        if (!narrowMode) attachNarrow(currentHost);
+      } else if (narrowMode) {
+        attachSubtree();
+      }
       setHost((prev) => prev === node ? prev : node);
     };
     const observer2 = new MutationObserver(() => {
       if (currentHost?.isConnected && currentSlot?.isConnected && currentSlot.hasAttribute("data-bt-running") && currentHost.contains(currentSlot)) return;
+      if (narrowMode) attachSubtree();
       if (!frame3) frame3 = requestAnimationFrame(find);
     });
-    observer2.observe(document.querySelector("[data-bt-scroll]") ?? document.body, { childList: true, subtree: true });
+    attachSubtree();
     find();
     return () => {
       cancelAnimationFrame(frame3);
@@ -63966,18 +65975,47 @@ function useRowEntrances(replacing) {
     };
   }, []);
 }
+function serverTurnStart({ sessionId, bot, room: room2, agentId, work }) {
+  const validTime = (value) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : void 0;
+  const direct = validTime(work?.turns?.[sessionId]);
+  if (direct !== void 0) return direct;
+  if (room2 !== void 0) {
+    const part = currentPart(room2);
+    const roomTurn = validTime(work?.turns?.[part]) ?? validTime(work?.turns?.[room2.id]);
+    if (roomTurn !== void 0) return roomTurn;
+    const entries2 = (work?.rooms?.[room2.id] ?? []).filter((item) => item?.switching !== true && validTime(item?.since) !== void 0);
+    const active = entries2.filter((item) => item.tool !== "task");
+    const pool = active.length > 0 ? active : entries2;
+    if (pool.length > 0) return Math.min(...pool.map((item) => item.since));
+  }
+  if (bot !== void 0) {
+    const part = currentPart(bot);
+    const botTurn = validTime(work?.turns?.[part]) ?? validTime(work?.turns?.[bot.id]);
+    if (botTurn !== void 0) return botTurn;
+    const entry = work?.bots?.[bot.id];
+    if (entry && entry.roomId === void 0 && entry.switching !== true) {
+      const since = validTime(entry.since);
+      if (since !== void 0) return since;
+    }
+  }
+  if (agentId !== void 0) {
+    const since = validTime(work?.agents?.[agentId]?.since);
+    if (since !== void 0) return since;
+  }
+  return void 0;
+}
 function ActivityIndicator({ sessionId, away = false, useRoster, useSessionStatus, useLive: useLive2, useSession, useWork, actions }) {
   const roster = useRoster((value) => value);
+  const bot = roster.byId[sessionId];
+  const room2 = roster.roomsById[sessionId];
+  const agentId = !bot && !room2 ? roster.agentOf?.[sessionId] : void 0;
   const running = useSessionStatus((map) => map.get(sessionId)?.running === true);
-  const turnAt = useWork?.((work) => work.turns?.[sessionId]);
+  const turnAt = useWork?.((work) => serverTurnStart({ sessionId, bot, room: room2, agentId, work }));
   const runAt = (0, import_react55.useRef)(0);
   if (!running) runAt.current = 0;
   else if (runAt.current === 0) runAt.current = Date.now();
-  const liveKey = useLive2((state) => JSON.stringify(state[sessionId] ?? {}));
   const steeredAt = useWork?.((work) => work.steered?.[sessionId]);
   const pendingInput = useSession((snapshot) => freshInputAt(snapshot?.pendingSubmissions, steeredAt));
-  const bot = roster.byId[sessionId];
-  const room2 = roster.roomsById[sessionId];
   const moveAt = useWork?.((work) => {
     const entry = bot !== void 0 ? work.bots?.[bot.id] : room2 !== void 0 ? work.rooms?.[room2.id]?.find((item) => item.self === true) : void 0;
     return entry?.switching === true && entry.folder === true && entry.roomId === void 0 ? entry.since : 0;
@@ -63998,11 +66036,22 @@ function ActivityIndicator({ sessionId, away = false, useRoster, useSessionStatu
     const parsed = JSON.parse(localWorkKey);
     return localActivityNote(parsed.note, parsed.tool);
   }, [localWorkKey]);
+  const waitingLocal = localNote?.waiting === true;
+  const liveKey = useLive2((state) => {
+    const bucket = state[sessionId];
+    if (!bucket) return "{}";
+    if (waitingLocal) return JSON.stringify(bucket);
+    const compact2 = {};
+    for (const key of Object.keys(bucket)) {
+      const entry = bucket[key];
+      compact2[key] = entry?.text ? { text: true } : entry;
+    }
+    return JSON.stringify(compact2);
+  });
   const entries2 = (0, import_react55.useMemo)(() => Object.values(JSON.parse(liveKey)), [liveKey]);
   const textEntries = entries2.filter((entry) => entry.text);
   const streaming = textEntries.length > 0;
   const textProgressKey = textEntries.map((entry) => `${entry.at ?? 0}:${entry.len ?? 0}`).join("|");
-  const waitingLocal = localNote?.waiting === true;
   const [pausedKey, setPausedKey] = (0, import_react55.useState)(null);
   const waitKey = running && streaming && waitingLocal ? `${sessionId}:${textProgressKey}` : null;
   const streamPaused = waitKey !== null && pausedKey === waitKey;
@@ -64598,12 +66647,27 @@ function pileFaces(bots, roster, parsedStatuses) {
     return face(bot, 3);
   }).sort((a, b2) => a.rank - b2.rank).slice(0, 3);
 }
-function SectionBlock({ section, entries: entries2, rowProps, markedUnread, renaming, dropTarget, dragging, canDragSection, rowDrag, onDragStartSec, onDragOverSec, onDropSec, onKeyDownSec }) {
+var EMPTY_SECTION_ENTRIES = Object.freeze([]);
+var SectionBlock = memo(function SectionBlock2({ section, entries: entries2, rowProps, markedUnread, renaming, dropTarget, dragging, canDragSection, rowDrag, onDragStartSec, onDragOverSec, onDropSec, onKeyDownSec }) {
   const { roster, actions, useSessions, useBotCompletions, useSessionStatus, useWork, wide } = rowProps;
   const input = (0, import_react58.useRef)(null);
   const head = (0, import_react58.useRef)(null);
   const renameDone = (0, import_react58.useRef)(false);
   const restoreHeadFocus = (0, import_react58.useRef)(false);
+  const canLazyUnmount = typeof document !== "undefined" && typeof requestAnimationFrame === "function" && globalThis.IS_REACT_ACT_ENVIRONMENT !== true;
+  const [bodyMounted, setBodyMounted] = (0, import_react58.useState)(!section.collapsed || !canLazyUnmount);
+  (0, import_react58.useEffect)(() => {
+    if (!canLazyUnmount) return void 0;
+    if (!section.collapsed) {
+      setBodyMounted(true);
+      return void 0;
+    }
+    if (!bodyMounted) return void 0;
+    const delay = reducedMotion() ? 0 : SPRING_SLIDE.duration + 40;
+    const id = setTimeout(() => setBodyMounted(false), delay);
+    return () => clearTimeout(id);
+  }, [canLazyUnmount, section.collapsed, bodyMounted]);
+  const shouldRenderBody = !canLazyUnmount || !section.collapsed || bodyMounted;
   (0, import_react58.useLayoutEffect)(() => {
     renameDone.current = false;
     if (renaming) {
@@ -64834,16 +66898,21 @@ function SectionBlock({ section, entries: entries2, rowProps, markedUnread, rena
       {
         className: "bt-sec-body",
         inert: section.collapsed ? true : void 0,
-        "aria-hidden": section.collapsed ? true : void 0
+        "aria-hidden": section.collapsed ? true : void 0,
+        onTransitionEnd: (event) => {
+          if (section.collapsed && event.target === event.currentTarget && event.propertyName === "grid-template-rows") {
+            setBodyMounted(false);
+          }
+        }
       },
       (0, import_react58.createElement)(
         "div",
         { className: "bt-sec-body-in" },
-        entries2.map((entry) => renderSidebarEntry(entry, rowProps, markedUnread, rowDrag))
+        shouldRenderBody ? entries2.map((entry) => renderSidebarEntry(entry, rowProps, markedUnread, rowDrag)) : null
       )
     )
   );
-}
+});
 function topInList(row, list) {
   let top = 0;
   let node = row;
@@ -64970,6 +67039,7 @@ function BootFailed({ actions }) {
 function TeamSidebar(props) {
   const { wide, useRoster, useUi, useSessions, actions } = props;
   const listRef = (0, import_react58.useRef)(null);
+  const onListScroll = useAutoHideScrollbar();
   const roster = useRoster((value) => value);
   const markedUnread = useUi((value) => value.unread);
   const leftDrawer = useUi((value) => value.leftDrawer === true);
@@ -65021,6 +67091,20 @@ function TeamSidebar(props) {
     () => order.filter((entry) => !entry.item.sectionId || !sectionSet.has(entry.item.sectionId)),
     [order, sectionSet]
   );
+  const entriesBySection = (0, import_react58.useMemo)(() => {
+    const map = /* @__PURE__ */ new Map();
+    for (const entry of order) {
+      const secId = entry.item.sectionId;
+      if (!secId || !sectionSet.has(secId)) continue;
+      let list = map.get(secId);
+      if (!list) {
+        list = [];
+        map.set(secId, list);
+      }
+      list.push(entry);
+    }
+    return map;
+  }, [order, sectionSet]);
   const main = roster.byId[roster.mainBotId];
   const glideKey = (0, import_react58.useMemo)(
     () => `${sections.map((s) => wideContent ? s.id : `${s.id}:${s.collapsed ? 1 : 0}`).join(",")}|${order.map((entry) => `${entry.item.id}:${entry.item.sectionId ?? ""}`).join(",")}`,
@@ -65211,6 +67295,19 @@ function TeamSidebar(props) {
   collapsedWidthRef.current = collapsedWidth;
   const modeRef = (0, import_react58.useRef)(mode);
   modeRef.current = mode;
+  const correctRoom = () => {
+    const m = modeRef.current;
+    const state = slideRef.current;
+    if (typeof document === "undefined" || m !== "open" && m !== "rail" || activeDrag.current || state?.springs?.isRunning()) return;
+    const panel = document.querySelector?.(".bt-leftcol");
+    const column = document.querySelector?.("[data-bt-center]");
+    if (!panel || !column) return;
+    const current2 = parseFloat(document.defaultView?.getComputedStyle(column).marginLeft) || 0;
+    const next = measuredLeftInset(panel.getBoundingClientRect().right, column.getBoundingClientRect().left, current2);
+    if (next - current2 < 0.5) return;
+    if (state) state.finalMargin = next;
+    chatRoom.setLeft(next);
+  };
   const slideRef = (0, import_react58.useRef)(null);
   if (slideRef.current === null) {
     const snapPx2 = (value) => {
@@ -65289,6 +67386,7 @@ function TeamSidebar(props) {
         delete col.dataset.sliding;
         col.style.transform = modeRef.current === "hidden" ? `translate3d(${-width}px,0,0)` : "";
       }
+      correctRoom();
       if (modeRef.current === "hidden") setHeldMode(null);
     });
     slideRef.current = state;
@@ -65304,6 +67402,7 @@ function TeamSidebar(props) {
     }
     if (mode !== "hidden") setHeldMode(mode);
     const docked = shown !== "drawer";
+    chatRoom.setLeftInset(mode === "hidden" ? 0 : pushed);
     if (activeDrag.current !== null) {
       state.springs.seed({ slide: targetSlide, margin: targetMargin, pane: pushed });
       state.docked = docked;
@@ -65368,10 +67467,24 @@ function TeamSidebar(props) {
     }
     state.springs.set({ slide: targetSlide, margin: targetMargin, pane: pushed }, curves, false);
   }, [mode, shown, ourWidth, pushed, targetMargin, targetSlide, collapsedWidth, frameSnap.viewport]);
+  (0, import_react58.useEffect)(() => {
+    if (typeof document === "undefined" || mode !== "open" && mode !== "rail") return;
+    correctRoom();
+    const observer2 = typeof ResizeObserver === "function" ? new ResizeObserver(correctRoom) : null;
+    if (observer2) for (const el of document.querySelectorAll(".bt-leftcol,[data-bt-center]")) observer2.observe(el);
+    const timer3 = setTimeout(correctRoom, 500);
+    return () => {
+      observer2?.disconnect();
+      clearTimeout(timer3);
+    };
+  }, [mode, shown, pushed, ourWidth, frameSnap.viewport]);
   (0, import_react58.useEffect)(() => () => {
     activeDrag.current?.cancel(false);
     slideRef.current?.stop(true);
-    if (typeof document !== "undefined") chatRoom.setLeft(null);
+    if (typeof document !== "undefined") {
+      chatRoom.setLeft(null);
+      chatRoom.setLeftInset(0);
+    }
   }, []);
   const startDrag = (event) => {
     if (event.button !== 0) return;
@@ -65506,11 +67619,11 @@ function TeamSidebar(props) {
     window.addEventListener("resize", onResize2);
     return () => window.removeEventListener("resize", onResize2);
   }, []);
-  const quiet = (on) => {
+  const quiet2 = (on) => {
     if (on) document.documentElement.setAttribute("data-bt-collapsing", "");
     else document.documentElement.removeAttribute("data-bt-collapsing");
   };
-  (0, import_react58.useEffect)(() => () => quiet(false), []);
+  (0, import_react58.useEffect)(() => () => quiet2(false), []);
   (0, import_react58.useLayoutEffect)(() => {
     if (typeof document === "undefined" || typeof actions.toggleSidebar !== "function") return void 0;
     const scope = retryScope.current;
@@ -65532,18 +67645,18 @@ function TeamSidebar(props) {
       clearTimeout(requestLapse.current);
       requested.current = false;
       collapseRetries.current = 0;
-      quiet(false);
+      quiet2(false);
       return void 0;
     }
     if (requested.current || collapseRetries.current >= MAX_COLLAPSE_RETRIES) return void 0;
     collapseRetries.current += 1;
     requested.current = true;
-    quiet(true);
+    quiet2(true);
     actions.toggleSidebar();
     clearTimeout(requestLapse.current);
     requestLapse.current = setTimeout(() => {
       requested.current = false;
-      quiet(false);
+      quiet2(false);
       setLapsed((value) => value + 1);
     }, 300);
     return void 0;
@@ -65581,7 +67694,11 @@ function TeamSidebar(props) {
       }
     };
   }, [actions]);
-  const rowProps = { roster, actions: rowActions, useSessions, useUi, useBotCompletions: props.useBotCompletions ?? useFalse2, useSessionStatus: props.useSessionStatus, useSessionRetainInfo: props.useSessionRetainInfo, useActivity: props.useActivity, useWork: props.useWork, wide: wideContent };
+  const useBotCompletions = props.useBotCompletions ?? useFalse2;
+  const rowProps = (0, import_react58.useMemo)(
+    () => ({ roster, actions: rowActions, useSessions, useUi, useBotCompletions, useSessionStatus: props.useSessionStatus, useSessionRetainInfo: props.useSessionRetainInfo, useActivity: props.useActivity, useWork: props.useWork, wide: wideContent }),
+    [roster, rowActions, useSessions, useUi, useBotCompletions, props.useSessionStatus, props.useSessionRetainInfo, props.useActivity, props.useWork, wideContent]
+  );
   const typeToSearch = (event) => {
     if (event.defaultPrevented || event.key.length !== 1 || event.key === " " || event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return;
     if (event.target instanceof Element && event.target.closest("input,textarea,[contenteditable]")) return;
@@ -65629,16 +67746,22 @@ function TeamSidebar(props) {
     (0, import_react58.createElement)(PluginsButton, { actions }),
     props.renderFooterActions?.(wideContent)
   );
-  const ungroupedPinnedCount = ungrouped.filter((entry) => entry.item.pinned === true && !entry.item.hidden).length;
-  const rowDrag = wideContent && !roster.readOnly ? {
-    canDrag: (entry) => sections.length > 0 || entry.item.pinned === true && ungroupedPinnedCount >= 2,
-    dragId: dragItem?.kind === "entry" ? dragItem.id : null,
-    dropRow: dropTarget?.kind === "row-line" ? dropTarget : null,
+  const hasSections = sections.length > 0;
+  const ungroupedPinnedCount = (0, import_react58.useMemo)(
+    () => ungrouped.filter((entry) => entry.item.pinned === true && !entry.item.hidden).length,
+    [ungrouped]
+  );
+  const entryDragId = dragItem?.kind === "entry" ? dragItem.id : null;
+  const rowDropTarget = dropTarget?.kind === "row-line" ? dropTarget : null;
+  const rowDrag = (0, import_react58.useMemo)(() => wideContent && !roster.readOnly ? {
+    canDrag: (entry) => hasSections || entry.item.pinned === true && ungroupedPinnedCount >= 2,
+    dragId: entryDragId,
+    dropRow: rowDropTarget,
     onDragStart,
     onDragOverRow,
     onDropRow,
     onKeyDownRow
-  } : null;
+  } : null, [wideContent, roster.readOnly, hasSections, ungroupedPinnedCount, entryDragId, rowDropTarget, onDragStart, onDragOverRow, onDropRow, onKeyDownRow]);
   const canDragSection = wideContent && !roster.readOnly && sections.length > 1;
   const content = (0, import_react58.createElement)(
     "div",
@@ -65652,6 +67775,7 @@ function TeamSidebar(props) {
         className: "bt-list",
         role: "region",
         "aria-label": t("Bot list"),
+        onScroll: onListScroll,
         onDragOver: () => {
           if (dragItemRef.current) updateDrop(null);
         },
@@ -65675,11 +67799,11 @@ function TeamSidebar(props) {
       sections.map((section) => (0, import_react58.createElement)(SectionBlock, {
         key: section.id,
         section,
-        entries: order.filter((entry) => entry.item.sectionId === section.id),
+        entries: entriesBySection.get(section.id) ?? EMPTY_SECTION_ENTRIES,
         rowProps,
         markedUnread,
         renaming: renameSection === section.id,
-        dropTarget,
+        dropTarget: (dropTarget?.kind === "section-box" || dropTarget?.kind === "section-line") && dropTarget.id === section.id ? dropTarget : null,
         dragging: dragItem?.kind === "section" && dragItem.id === section.id,
         canDragSection,
         rowDrag,
@@ -66548,6 +68672,105 @@ var BOT_MODELS_CSS = `
 .bt-bm-out[data-state=failed]{color:var(--bt-danger)}
 .bt-bm-summary .bt-set-copy>span{font-size:12px;line-height:16px;color:var(--bt-ink-2)}
 `;
+
+// src/client/page-transition.js
+var PAGE_MOVING = "bt-page-move";
+var PAGE_MOVE = "data-bt-page-move";
+var LAND_MS = 300;
+var quiet = (promise) => {
+  promise?.catch?.(() => {
+  });
+};
+function pageMove(from, to) {
+  if (!from || !to || from.key === to.key) return null;
+  if (from.nav !== to.nav) return to.navIndex >= from.navIndex ? "down" : "up";
+  if (to.depth !== from.depth) return to.depth > from.depth ? "in" : "out";
+  if (from.tab >= 0 && to.tab >= 0 && from.tab !== to.tab) return to.tab > from.tab ? "right" : "left";
+  return "swap";
+}
+function pageTransition(doc = globalThis.document) {
+  let current2 = null;
+  const root = () => doc.documentElement;
+  const settle = (entry, move) => {
+    if (!entry?.resolve) return;
+    clearTimeout(entry.timer);
+    entry.watch?.disconnect();
+    const resolve2 = entry.resolve;
+    entry.resolve = null;
+    if (move && current2 === entry) root().setAttribute(PAGE_MOVE, move);
+    else entry.transition?.skipTransition?.();
+    resolve2();
+  };
+  const start = (update) => {
+    if (typeof doc?.startViewTransition !== "function" || reducedMotion()) {
+      update();
+      return;
+    }
+    settle(current2, null);
+    const entry = { transition: null, resolve: null, timer: 0, move: null, watch: null };
+    current2 = entry;
+    root().classList.add(PAGE_MOVING);
+    root().removeAttribute(PAGE_MOVE);
+    try {
+      entry.transition = doc.startViewTransition(() => new Promise((resolve2) => {
+        if (current2 !== entry) {
+          resolve2();
+          return;
+        }
+        entry.resolve = resolve2;
+        entry.timer = setTimeout(() => settle(entry, entry.move), LAND_MS);
+        update();
+      }));
+    } catch {
+      current2 = null;
+      root().classList.remove(PAGE_MOVING);
+      update();
+      return;
+    }
+    quiet(entry.transition.ready);
+    quiet(entry.transition.updateCallbackDone);
+    const done = () => {
+      if (current2 !== entry) return;
+      current2 = null;
+      root().classList.remove(PAGE_MOVING);
+      root().removeAttribute(PAGE_MOVE);
+    };
+    entry.transition.finished.then(done, done);
+  };
+  const land = (move, box) => {
+    const entry = current2;
+    if (!entry?.resolve) return;
+    const loading = () => box?.querySelector?.(`[${PAGE_LOADING}]`) != null;
+    if (!move || !loading() || typeof MutationObserver !== "function") {
+      settle(entry, move);
+      return;
+    }
+    entry.move = move;
+    entry.watch?.disconnect();
+    entry.watch = new MutationObserver(() => {
+      if (!loading()) settle(entry, move);
+    });
+    entry.watch.observe(box, { childList: true, subtree: true });
+  };
+  const cancel = () => {
+    const entry = current2;
+    if (!entry) return;
+    current2 = null;
+    settle(entry, null);
+    entry.transition?.skipTransition?.();
+    root().classList.remove(PAGE_MOVING);
+    root().removeAttribute(PAGE_MOVE);
+  };
+  return {
+    start,
+    land,
+    cancel,
+    // Whether a change is waiting for its page to render.
+    pending: () => Boolean(current2?.resolve),
+    // Whether a change has started and not yet finished.
+    busy: () => current2 !== null
+  };
+}
 
 // src/client/feedback.js
 var import_react60 = require("react");
@@ -70086,11 +72309,11 @@ var FileIcon2 = icon(["M6 3.5h5.2a1 1 0 0 1 .7.3l2.3 2.3a1 1 0 0 1 .3.7V15a1.5 1
 var PasteIcon = icon(["M7.5 3.75h5a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1z", "M6.5 5.25H6A1.5 1.5 0 0 0 4.5 6.75v8A1.5 1.5 0 0 0 6 16.25h8a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 14 5.25h-.5"]);
 function siteMatchesHost(site, host) {
   const s = String(site ?? "").replace(/^\.+/, "").toLowerCase();
-  const h124 = String(host ?? "").replace(/^\.+/, "").toLowerCase();
-  if (!s || !h124) return false;
-  if (s === h124) return true;
-  if (s.includes(".") && h124.endsWith(`.${s}`)) return true;
-  if (h124.includes(".") && s.endsWith(`.${h124}`)) return true;
+  const h125 = String(host ?? "").replace(/^\.+/, "").toLowerCase();
+  if (!s || !h125) return false;
+  if (s === h125) return true;
+  if (s.includes(".") && h125.endsWith(`.${s}`)) return true;
+  if (h125.includes(".") && s.endsWith(`.${h125}`)) return true;
   return false;
 }
 var hostOfUrl = (url) => {
@@ -71743,7 +73966,10 @@ function AppIcon({ app, size = 36 }) {
 }
 function tileStatus(app) {
   if (app.state === "ready") return app.account ?? null;
-  if (app.state === "connecting") return app.pending ? t("Waiting for sign-in…") : t("Connecting…");
+  if (app.state === "connecting") {
+    if (app.pending) return t("Waiting for sign-in…");
+    return cliSetupText(app.cli?.setup) ?? t("Connecting…");
+  }
   if (app.state === "needs-sign-in") return t("Sign in again");
   if (app.state === "needs-client") return t("This service needs an app client ID");
   if (app.state === "error") return t("Could not connect: {error}", { error: hostText(app.error ?? "") });
@@ -71753,11 +73979,12 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   const [busy, setBusy] = (0, import_react70.useState)(false);
   const [error, setError] = (0, import_react70.useState)(null);
   const fresh = useJustConnected(app.state);
+  useAutoOpenCliSignIn(app, app.auth?.kind === "cli" && showsSignIn);
   const run2 = (task, after, failed) => {
     setBusy(true);
     setError(null);
     return Promise.resolve(task).then((value) => after?.(value), (failure) => {
-      failed?.();
+      failed?.(failure);
       setError(failure?.message ?? String(failure));
     }).finally(() => setBusy(false));
   };
@@ -71765,6 +73992,15 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     if (readOnly) return void 0;
     const auth = app.auth ?? {};
     if (app.id === "mail" || auth.kind === "key" || auth.kind === "oauth" && auth.token && !auth.client?.id) return onOpen();
+    if (auth.kind === "cli") {
+      if (app.state === "off" || app.mode === "api" || app.mode === "oauth") return onOpen();
+      onSignIn();
+      const win = reserveWindow();
+      return void run2(actions.connectorConnect(app.id, { mode: "cli" }), (view) => openSignIn(win, app.id, view), (failure) => {
+        win.close();
+        onOpen(failure?.message ?? String(failure));
+      });
+    }
     if (auth.kind === "oauth") {
       onSignIn();
       const win = reserveWindow();
@@ -71774,12 +74010,20 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   };
   const ready = app.state === "ready";
   const off = app.state === "off";
+  const installingCli = app.state === "connecting" && Boolean(app.cli?.setup) && !app.pending;
   const status = error ? hostText(error) : tileStatus(app);
-  const label = busy ? t("Connecting…") : ready ? t("Connected") : off ? t("Connect") : app.state === "error" ? t("Try again") : app.state === "needs-sign-in" ? t("Sign in again") : t("Open");
+  const canRetry = app.state === "error";
+  const canCliSignIn = app.state === "needs-sign-in" && app.auth?.kind === "cli";
+  const label = busy ? t("Connecting…") : ready ? t("Connected") : off ? t("Connect") : installingCli ? t("Cancel") : canRetry ? t("Try again") : app.state === "needs-sign-in" ? t("Sign in again") : t("Open");
+  const actionDisabled = busy || readOnly && (off || canRetry || canCliSignIn || installingCli);
   const press = () => {
-    if (readOnly && (off || app.state === "error")) return void 0;
-    if (off) return connect();
-    if (app.state === "error") return void run2(actions.connectorRetry(app.id));
+    if (actionDisabled) return void 0;
+    if (off || canCliSignIn) return connect();
+    if (installingCli) return void run2(actions.connectorCancel(app.id));
+    if (canRetry) {
+      if (app.auth?.kind === "cli") return connect();
+      return void run2(actions.connectorRetry(app.id), void 0, (failure) => onOpen(failure?.message ?? String(failure)));
+    }
     return onOpen();
   };
   const signIn = showsSignIn ? app.pending?.kind : void 0;
@@ -71790,7 +74034,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     { ref: tile, className: "bt-app", "data-state": app.state, "data-fresh": fresh ? "" : void 0, "data-error": error ? "" : void 0, "data-signing": signIn ? "" : void 0 },
     (0, import_react70.createElement)(
       "button",
-      { type: "button", className: "bt-app-main", onClick: onOpen },
+      { type: "button", className: "bt-app-main", onClick: () => onOpen() },
       (0, import_react70.createElement)(AppIcon, { app }),
       (0, import_react70.createElement)(
         "span",
@@ -71801,7 +74045,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     ),
     signIn ? null : (0, import_react70.createElement)(
       "button",
-      { type: "button", className: ready ? "bt-app-btn bt-app-btn-done" : "bt-app-btn", disabled: busy || readOnly && (off || app.state === "error"), onClick: press },
+      { type: "button", className: ready ? "bt-app-btn bt-app-btn-done" : "bt-app-btn", disabled: actionDisabled, onClick: press },
       ready ? (0, import_react70.createElement)(CheckIcon) : null,
       label
     ),
@@ -71815,7 +74059,7 @@ function Grid({ apps, actions, open, place = null, signInPlaces, readOnly = fals
     app,
     actions,
     readOnly,
-    onOpen: () => open(app.id),
+    onOpen: (initialError = null) => open(app.id, initialError),
     showsSignIn: place === null || place === (signInPlaces.current[app.id] ?? homePlace(app)),
     onSignIn: () => {
       signInPlaces.current[app.id] = place;
@@ -71836,10 +74080,10 @@ function Section({ title, apps, actions, open, onAll, place, signInPlaces, readO
     (0, import_react70.createElement)(Grid, { apps: onAll ? apps.slice(0, PREVIEW) : apps, actions, open, place, signInPlaces, readOnly })
   );
 }
-function Subview({ title, onBack, children }) {
+function Subview({ title, onBack, rootRef, children }) {
   return (0, import_react70.createElement)(
     "div",
-    { className: "bt-app-sub" },
+    { ref: rootRef, className: "bt-app-sub" },
     (0, import_react70.createElement)(
       "div",
       { className: "bt-app-sub-head" },
@@ -71866,6 +74110,31 @@ function ConnectorsPage({ roster, actions }) {
   const [view, setView] = (0, import_react70.useState)(null);
   const [error, setError] = (0, import_react70.useState)(null);
   const signInPlaces = (0, import_react70.useRef)({});
+  const rootRef = (0, import_react70.useRef)(null);
+  const savedScroll = (0, import_react70.useRef)(null);
+  const scrollIntent = (0, import_react70.useRef)(null);
+  const scrollBox = () => rootRef.current?.closest?.(".bt-settings-scroll") ?? null;
+  (0, import_react70.useLayoutEffect)(() => {
+    const intent = scrollIntent.current;
+    if (!intent) return;
+    scrollIntent.current = null;
+    const box = scrollBox();
+    if (!box) return;
+    const part = rootRef.current?.closest?.("[data-part]");
+    const top = intent.kind === "restore" && typeof intent.top === "number" ? intent.top : !part || part.previousElementSibling === null ? 0 : part.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    const clamped = Math.max(0, top);
+    if (typeof box.scrollTo === "function") box.scrollTo({ top: clamped, behavior: "auto" });
+    else box.scrollTop = clamped;
+  }, [view, category]);
+  const enterView = (next) => {
+    if (view === null) savedScroll.current = scrollBox()?.scrollTop ?? null;
+    scrollIntent.current = { kind: "top" };
+    setView(next);
+  };
+  const selectCategory = (next) => {
+    if (next !== category) scrollIntent.current = { kind: "top" };
+    setCategory(next);
+  };
   const run2 = (task, onDone) => Promise.resolve(task).then((value) => {
     setError(null);
     onDone?.(value);
@@ -71885,13 +74154,17 @@ function ConnectorsPage({ roster, actions }) {
   const connected = apps.filter((app) => app.state !== "off" || app.pending);
   const marks2 = [...accounts.map((account) => ({ id: `mail-${account.provider}`, name: account.address })), ...connected.filter((app) => app.id !== "mail")];
   const count = accounts.length + connected.filter((app) => app.id !== "mail").length;
-  const open = (id) => setView({ app: id });
-  const back = () => setView(null);
+  const open = (id, initialError = null) => enterView({ app: id, ...typeof initialError === "string" && initialError !== "" ? { initialError } : {} });
+  const back = () => {
+    scrollIntent.current = { kind: "restore", top: savedScroll.current };
+    savedScroll.current = null;
+    setView(null);
+  };
   const banner = error ? (0, import_react70.createElement)("div", { className: "bt-connector-error bt-connector-banner", role: "alert" }, hostText(error)) : null;
   if (view?.app === "mail") {
     return (0, import_react70.createElement)(
       Subview,
-      { title: t("Mailbox"), onBack: back },
+      { title: t("Mailbox"), onBack: back, rootRef },
       banner,
       (0, import_react70.createElement)(
         "div",
@@ -71907,16 +74180,16 @@ function ConnectorsPage({ roster, actions }) {
   if (shown) {
     return (0, import_react70.createElement)(
       Subview,
-      { title: shown.name, onBack: back },
-      (0, import_react70.createElement)("div", { className: "bt-set-card bt-connectors-card bt-app-detail" }, (0, import_react70.createElement)(ConnectorRow, { connector: shown, actions, readOnly })),
-      shown.about ? (0, import_react70.createElement)("p", { className: "bt-app-about" }, t(shown.about)) : null
+      { title: shown.name, onBack: back, rootRef },
+      (0, import_react70.createElement)("div", { className: "bt-set-card bt-connectors-card bt-app-detail" }, (0, import_react70.createElement)(ConnectorRow, { connector: shown, actions, readOnly, initialError: view.initialError ?? null })),
+      shown.about && shown.state !== "off" ? (0, import_react70.createElement)("p", { className: "bt-app-about" }, t(shown.about)) : null
     );
   }
   if (view === "connected") {
     const rows2 = connected.filter((app) => app.id !== "mail");
     return (0, import_react70.createElement)(
       Subview,
-      { title: t("Connected"), onBack: back },
+      { title: t("Connected"), onBack: back, rootRef },
       banner,
       (0, import_react70.createElement)(
         "div",
@@ -71932,7 +74205,7 @@ function ConnectorsPage({ roster, actions }) {
   if (view === "custom") {
     return (0, import_react70.createElement)(
       Subview,
-      { title: t("Other MCP server"), onBack: back },
+      { title: t("Other MCP server"), onBack: back, rootRef },
       banner,
       (0, import_react70.createElement)("div", { className: "bt-set-card bt-connectors-card" }, (0, import_react70.createElement)(AddMenu, { actions, run: run2, initialKind: "url", onCancel: back, readOnly }))
     );
@@ -71947,16 +74220,16 @@ function ConnectorsPage({ roster, actions }) {
     const featured = FEATURED.map((id) => apps.find((app) => app.id === id)).filter(Boolean);
     body = [
       (0, import_react70.createElement)(Section, { key: "featured", place: "featured", signInPlaces, readOnly, title: t("Recommended"), apps: featured, actions, open, tour: "conn-grid" }),
-      ...CATEGORIES.map(([id, label]) => (0, import_react70.createElement)(Section, { key: id, place: id, signInPlaces, readOnly, title: t(label), apps: inCategory(id), actions, open, onAll: () => setCategory(id) })),
+      ...CATEGORIES.map(([id, label]) => (0, import_react70.createElement)(Section, { key: id, place: id, signInPlaces, readOnly, title: t(label), apps: inCategory(id), actions, open, onAll: () => selectCategory(id) })),
       // An added server has no catalog category. Without its own section a new OAuth
       // entry, which stays off until its sign-in finishes, would be on neither the
       // default page nor Connected, leaving Connect and Remove reachable by search only.
-      (0, import_react70.createElement)(Section, { key: "custom", place: "custom", signInPlaces, readOnly, title: t("Other MCP server"), apps: inCategory("custom"), actions, open, onAll: () => setCategory("custom") })
+      (0, import_react70.createElement)(Section, { key: "custom", place: "custom", signInPlaces, readOnly, title: t("Other MCP server"), apps: inCategory("custom"), actions, open, onAll: () => selectCategory("custom") })
     ];
   }
   return (0, import_react70.createElement)(
     "div",
-    { className: "bt-apps" },
+    { ref: rootRef, className: "bt-apps" },
     banner,
     (0, import_react70.createElement)(
       "div",
@@ -71968,14 +74241,14 @@ function ConnectorsPage({ roster, actions }) {
         (0, import_react70.createElement)("input", { type: "search", "aria-label": t("Search connectors"), placeholder: t("Search connectors"), value: query, onChange: (e) => setQuery(e.target.value) })
       ),
       (0, import_react70.createElement)("button", { type: "button", className: "bt-app-pill", disabled: readOnly, onClick: () => {
-        if (!readOnly) setView("custom");
+        if (!readOnly) enterView("custom");
       } }, (0, import_react70.createElement)(PlusIcon), t("Custom")),
-      (0, import_react70.createElement)(ConnectedSummary, { apps: marks2, count, onClick: () => setView("connected") })
+      (0, import_react70.createElement)(ConnectedSummary, { apps: marks2, count, onClick: () => enterView("connected") })
     ),
     (0, import_react70.createElement)(
       "div",
       { className: "bt-app-chips", role: "group", "aria-label": t("Category") },
-      [["", "All"], ...CATEGORIES].map(([id, label]) => (0, import_react70.createElement)("button", { key: id || "all", type: "button", "aria-pressed": category === id, onClick: () => setCategory(id) }, t(label)))
+      [["", "All"], ...CATEGORIES].map(([id, label]) => (0, import_react70.createElement)("button", { key: id || "all", type: "button", "aria-pressed": category === id, onClick: () => selectCategory(id) }, t(label)))
     ),
     body
   );
@@ -75153,6 +77426,7 @@ function accountGroups(view, accountsView) {
           label: extra?.accountLabel ?? null,
           plan: extra?.plan ?? null,
           signIn: agent.signIn,
+          signInCheckable: agent.signInCheckable,
           signedIn: signedInOf(extra?.loginState ?? agent.signedIn),
           available: true,
           canLogin: hasLogin(extra),
@@ -75490,7 +77764,7 @@ function AccountRow({ account, readOnly = false, quotaAction = null, addAction =
   const present = account.available !== false;
   const guided = present && account.canLogin === true;
   const canCopy = present && !guided && Boolean(account.signIn) && account.signedIn !== true;
-  const status = !present ? t("Not installed") : account.signedIn === true ? t("Signed in") : account.signedIn === false ? t("Not signed in") : account.signedIn === "pending" ? t("Signing in…") : null;
+  const status = !present ? t("Not installed") : account.signedIn === true ? t("Signed in") : account.signedIn === false ? t("Not signed in") : account.signedIn === "pending" ? t("Signing in…") : account.signInCheckable === false ? t("Sign-in unknown") : null;
   const signLabel = account.signedIn === true ? t("Sign in again") : t("Sign in");
   const uses = usesOf(account.refs);
   const cliTag = named && account.name && account.title !== account.name ? account.name : null;
@@ -75665,6 +77939,7 @@ function AgentSignInRow({ agent, account = null, ...rest }) {
     version: agent.version,
     path: agent.path,
     signIn: agent.signIn,
+    signInCheckable: agent.signInCheckable,
     signedIn: signedInOf(agent.signedIn)
   };
   const paths = uniquePaths([resolved.path, resolved.configDir]);
@@ -78304,19 +80579,19 @@ function PrivacyPage({ actions, run: run2, Section: Section2, Row: Row4, readOnl
   };
   const disabled = state?.envDisabled === true;
   const recent = state?.recentSent ?? [];
-  const logText = recent.length === 0 ? t("No telemetry data has been sent yet.") : JSON.stringify(recent, null, 2);
+  const logText = recent.length === 0 ? t("No data has been sent yet.") : JSON.stringify(recent, null, 2);
   return [
     disabled ? (0, import_react82.createElement)(
       "div",
       { key: "env", className: "bt-note bt-priv-banner", role: "status" },
-      t("Telemetry is disabled by {env}.", { env: state.envReason })
+      t("Data sharing is disabled by {env}.", { env: state.envReason })
     ) : null,
     (0, import_react82.createElement)(
       Section2,
-      { key: "dsbot", title: t("DS Bot telemetry") },
+      { key: "dsbot", title: t("DS Bot data") },
       (0, import_react82.createElement)(Row4, {
         label: t("Anonymous usage statistics"),
-        hint: t("Daily active count, versions, OS, and built-in feature overview. Sent at most once per day.")
+        hint: t("Daily active count, versions, OS, built-in features, and rough token totals.")
       }, (0, import_react82.createElement)(Switch, {
         label: t("Anonymous usage statistics"),
         on: !disabled && state?.usage === true && state?.noticeAccepted === true,
@@ -78436,7 +80711,7 @@ function TelemetryNotice({ actions, leaving = false, onDone }) {
           "div",
           { className: "bt-set-copy" },
           (0, import_react82.createElement)("span", null, t("Anonymous usage statistics")),
-          (0, import_react82.createElement)("span", { className: "bt-set-hint" }, t("Daily active count, versions, OS, and built-in feature toggles. Random ID rotates monthly."))
+          (0, import_react82.createElement)("span", { className: "bt-set-hint" }, t("Daily active count, versions, OS, built-in features, and rough token totals. Random ID rotates monthly."))
         ),
         (0, import_react82.createElement)(
           "div",
@@ -78500,7 +80775,7 @@ var MODEL_MATCHERS = [
   ["anthropic", /(?<![a-z0-9])(?:anthropic|claude|(?:sonnet|opus|haiku)[-_.\s]?\d)/i],
   ["openai", /(?<![a-z0-9])(?:openai|chatgpt|codex)(?![a-z0-9])|(^|[/:\s_-])(gpt|o1|o3|o4)([-\d.\s/:]|$)/i],
   ["google", /(?<![a-z0-9])(?:google|gemini|vertex|gemma)/i],
-  ["xai", /(?<![a-z0-9])(?:xai|x[.-]ai|grok(?:\d|(?![a-z]))|spacexai)/i],
+  ["xai", /(?<![a-z0-9])(?:xai|x[.-]ai|grok(?:\d|(?![a-z]))|spacex[as]i)/i],
   ["qwen", /(^|[/:\s_-])(?:qwen|qwq|qvq)|(?<![a-z0-9])(?:dashscope|alibaba|aliyun|bailian|tongyi)(?![a-z0-9])|阿里云|百炼|通义/i],
   ["kimi", /(?<![a-z0-9])(?:moonshot(?:ai)?|kimi(?:\d|(?![a-z])))|月之暗面/i],
   ["zhipu", /(?<![a-z0-9])(?:zhipu|bigmodel|chatglm|z\.ai|zai(?![a-z0-9]))|(^|[/:\s_-])glm([-\d.\s/:]|$)|智谱/i],
@@ -80328,13 +82603,13 @@ function ChatGPTControls({ status, pending = null, error = "", notice = "", mode
 var import_react85 = require("react");
 init_i18n();
 var STATE_TEXT2 = {
-  "signed-out": "Sign in to use your xAI plan",
+  "signed-out": "Sign in to use your SpaceXSI plan",
   "signing-in": "Complete sign-in in your browser",
   connected: "Connected",
-  "needs-sign-in": "Your xAI session expired or was revoked. Sign in again.",
-  "temporarily-unavailable": "xAI is temporarily unavailable. Retry without signing out."
+  "needs-sign-in": "Your SpaceXSI session expired or was revoked. Sign in again.",
+  "temporarily-unavailable": "SpaceXSI is temporarily unavailable. Retry without signing out."
 };
-var EMPTY_MODELS2 = "No models are available for this xAI account.";
+var EMPTY_MODELS2 = "No models are available for this SpaceXSI account.";
 function XaiPlanSettings({ actions, apply: apply2, provider }) {
   const [status, setStatus] = (0, import_react85.useState)(null);
   const [pending, setPending] = (0, import_react85.useState)(null);
@@ -80372,7 +82647,7 @@ function XaiPlanSettings({ actions, apply: apply2, provider }) {
           }
         }
       } catch {
-        if (!disposed && version2 === generation.current) setPollError(t("Could not read the xAI plan connection. Retry."));
+        if (!disposed && version2 === generation.current) setPollError(t("Could not read the SpaceXSI plan connection. Retry."));
       }
       if (!disposed) timer3 = setTimeout(poll, 1500);
     };
@@ -80525,7 +82800,7 @@ function XaiPlanControls({ status, pending = null, error = "", notice = "", mode
     controls.push(button("Cancel", "cancel", void 0, working && pending !== "sign-in"));
   } else {
     if (state === "signed-out" || state === "needs-sign-in") {
-      controls.push(button("Sign in with xAI", "sign-in", { method: "browser" }, working, "bt-send bt-soft-sm"));
+      controls.push(button("Sign in with SpaceXSI", "sign-in", { method: "browser" }, working, "bt-send bt-soft-sm"));
     }
     if (state === "temporarily-unavailable") controls.push(button("Retry", "models"));
     if (state === "connected") controls.push(button("Refresh models", "models"));
@@ -80533,14 +82808,14 @@ function XaiPlanControls({ status, pending = null, error = "", notice = "", mode
   }
   const hostError = !error && status?.error ? hostText(status.error) : "";
   const shownError = error || hostError;
-  const hintText = state === "signing-in" && flow?.kind === "device" && flow.verificationUri ? t("Paste the code on {host} and authorize.", { host: flow.verificationUri.replace(/^https?:\/\//, "") }) : t(STATE_TEXT2[state] ?? "Checking xAI plan connection…");
+  const hintText = state === "signing-in" && flow?.kind === "device" && flow.verificationUri ? t("Paste the code on {host} and authorize.", { host: flow.verificationUri.replace(/^https?:\/\//, "") }) : t(STATE_TEXT2[state] ?? "Checking SpaceXSI plan connection…");
   const showEmptyNotice = state === "connected" && showEmptyModels && models2.length === 0 && notice !== EMPTY_MODELS2;
   const titleNode = account?.name || account?.email ? (0, import_react85.createElement)(
     "div",
     { className: "bt-xai-plan-account" },
     account.name ? (0, import_react85.createElement)("span", null, account.name) : null,
     account.email ? (0, import_react85.createElement)("span", { className: account.name ? "bt-set-hint" : void 0 }, account.email) : null
-  ) : (0, import_react85.createElement)("span", null, t("xAI Plan"));
+  ) : (0, import_react85.createElement)("span", null, t("SpaceXSI Plan"));
   const statusNode = state === "connected" ? (0, import_react85.createElement)("span", { className: "bt-pv-state", "data-state": "set", role: "status" }, t("Connected")) : state === "needs-sign-in" ? (0, import_react85.createElement)("span", { className: "bt-pv-state", "data-state": "missing", role: "status" }, hintText) : (0, import_react85.createElement)("span", { className: "bt-set-hint", role: "status" }, hintText);
   return (0, import_react85.createElement)(
     "section",
@@ -81036,7 +83311,34 @@ function parseModelIds(raw) {
   }
   return out;
 }
-function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onExpanded }) {
+function formatLatency(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const rounded = Math.round(ms);
+  if (rounded < 1e3) return `${rounded} ms`;
+  return `${(rounded / 1e3).toFixed(rounded >= 1e4 ? 0 : 1)} s`;
+}
+function testBadgeText(entry) {
+  if (!entry) return "";
+  if (entry.status === "ok") return formatLatency(entry.latencyMs) || t("OK");
+  if (Number.isInteger(entry.statusCode) && entry.statusCode >= 400) return String(entry.statusCode);
+  if (entry.code === "TIMEOUT") return t("Timeout");
+  if (entry.code === "MISSING_CREDENTIAL") return t("No key");
+  return t("Failed");
+}
+function ModelsEditor({
+  detail,
+  draft,
+  update,
+  disabled,
+  discover,
+  discoverCatalog,
+  onTestModel,
+  modelTests,
+  onDismissTest,
+  onNeedEndpoint,
+  expandId,
+  onExpanded
+}) {
   const view = modelRows(detail, draft);
   const editable = view.mode !== "readonly" && !disabled;
   const [open, setOpen] = (0, import_react86.useState)(null);
@@ -81044,6 +83346,7 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
   const [picker, setPicker] = (0, import_react86.useState)(null);
   const [asking, setAsking] = (0, import_react86.useState)(false);
   const [askError, setAskError] = (0, import_react86.useState)("");
+  const [askSource, setAskSource] = (0, import_react86.useState)(null);
   const [addError, setAddError] = (0, import_react86.useState)("");
   const [filter, setFilter] = (0, import_react86.useState)("");
   const [showAll, setShowAll] = (0, import_react86.useState)(false);
@@ -81057,6 +83360,11 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
       mounted2.current = false;
     };
   }, []);
+  (0, import_react86.useEffect)(() => {
+    setAskError("");
+    setAskSource(null);
+    setPicker(null);
+  }, [draft.baseURL, draft.api, draft.key]);
   const order = view.rows.map((row) => row.id).join("\0");
   useFlip(list, order, "[data-flip]:not([data-dragging])");
   useMorph(box, picker === null ? "list" : "picker");
@@ -81082,13 +83390,18 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
     const before = models2[index]?.id;
     models2[index] = next;
     setList(models2);
-    if (open === before && next.id !== before) setOpen(next.id);
+    if (before !== void 0 && next.id !== before) {
+      if (open === before) setOpen(next.id);
+      onDismissTest?.(before);
+    }
   };
   const removeRow = (index) => {
     const models2 = materialize(detail, draft, view.rows);
+    const removedId = models2[index]?.id;
     models2.splice(index, 1);
     setList(models2);
-    setOpen(null);
+    if (open === removedId) setOpen(null);
+    if (removedId !== void 0) onDismissTest?.(removedId);
   };
   const moveRow = (from, to) => {
     if (to < 0 || to >= view.rows.length || from === to) return;
@@ -81122,11 +83435,22 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
     setOpen(ids.length === 1 ? added[0] : null);
     return true;
   };
-  const ask = () => {
+  const canFetchRemote = Boolean(detail.models?.listable);
+  const hasCatalog = detail.models?.hasCatalog !== void 0 ? Boolean(detail.models.hasCatalog) : view.mode === "catalog" || detail.family === "pi-ai" && !detail.declared && (detail.models?.installed?.length ?? 0) > 0;
+  const showAsk = canFetchRemote || hasCatalog || view.mode === "catalog" || detail.family === "pi-ai" && !detail.declared;
+  const ask = (source = canFetchRemote ? "remote" : "catalog") => {
     if (asking) return;
+    if (source === "remote" && (detail.isCustom || detail.declared && !detail.baseURL?.placeholder) && String(draft.baseURL ?? "").trim() === "") {
+      setAskError(t("Enter the endpoint first"));
+      setAskSource("validation");
+      onNeedEndpoint?.();
+      return;
+    }
     setAsking(true);
     setAskError("");
-    void Promise.resolve(discover()).then((candidates) => {
+    setAskSource(source);
+    const runDiscover = source === "catalog" && typeof discoverCatalog === "function" ? discoverCatalog : discover;
+    void Promise.resolve(runDiscover()).then((candidates) => {
       if (!mounted2.current) return;
       const seen = /* @__PURE__ */ new Set();
       const found = (Array.isArray(candidates) ? candidates : []).filter((model) => {
@@ -81138,6 +83462,7 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
         setAskError(t("The endpoint lists no models. Add them by id."));
         return;
       }
+      setAskSource(null);
       setPicker(found);
     }).catch((error) => {
       if (mounted2.current) setAskError(error?.message ?? String(error));
@@ -81166,7 +83491,7 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
   const matched = needle === "" ? indexed : indexed.filter((row) => row.id.toLowerCase().includes(needle) || String(row.model.name ?? row.info?.name ?? "").toLowerCase().includes(needle));
   const shownRows = long && needle === "" && !showAll ? matched.slice(0, SHORT_LIST).concat(open !== null && matched.findIndex((row) => row.id === open) >= SHORT_LIST ? [matched.find((row) => row.id === open)] : []) : matched;
   const hidden = needle === "" ? view.rows.length - shownRows.length : 0;
-  const fetchLabel = detail.declared || detail.isCustom ? t("Fetch models") : t("Choose models");
+  const fetchLabel = canFetchRemote ? t("Fetch models") : t("Choose models");
   const head = (0, import_react86.createElement)(
     "div",
     { className: "bt-la-sec-head" },
@@ -81174,15 +83499,16 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
     editable && picker === null ? (0, import_react86.createElement)(
       "div",
       { className: "bt-pv-sec-actions" },
-      detail.models?.listable || (view.mode === "catalog" || detail.family === "pi-ai" && !detail.declared) ? (0, import_react86.createElement)(
+      showAsk ? (0, import_react86.createElement)(
         "button",
-        { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", disabled: asking, "aria-busy": asking || void 0, onClick: ask },
+        { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", disabled: asking, "aria-busy": asking || void 0, onClick: () => ask(canFetchRemote ? "remote" : "catalog") },
         (0, import_react86.createElement)("span", { className: "bt-pv-spin", "data-on": asking || void 0 }, (0, import_react86.createElement)(RefreshIcon)),
         asking ? t("Asking…") : fetchLabel
       ) : null,
       (0, import_react86.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "aria-expanded": adding, onClick: () => setAdding((value) => !value) }, (0, import_react86.createElement)(PlusIcon), t("Add"))
     ) : null
   );
+  const canDelete = view.rows.length > 1;
   const body = picker !== null ? (0, import_react86.createElement)(ModelPicker, { key: "picker", candidates: picker, rows: view.rows, catalogMode: view.mode === "catalog" && !overridden, keepUnlisted, error: askError, onClearError: () => {
     if (askError) setAskError("");
   }, onCancel: () => {
@@ -81197,6 +83523,12 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
       setAdding(false);
       setAddError("");
     }, error: addError }) : null,
+    askError ? (0, import_react86.createElement)(
+      "div",
+      { className: "bt-pv-row-note bt-pv-note-bar bt-pv-note-top", "data-error": "", role: "alert" },
+      (0, import_react86.createElement)("span", { className: "bt-pv-note-text" }, askError),
+      askSource === "remote" && hasCatalog && typeof discoverCatalog === "function" ? (0, import_react86.createElement)("button", { type: "button", className: "bt-pv-link", disabled: asking, onClick: () => ask("catalog") }, t("Choose built-in models")) : null
+    ) : null,
     long ? (0, import_react86.createElement)(
       "div",
       { className: "bt-pv-filter" },
@@ -81215,7 +83547,12 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
       detail,
       onToggle: (id) => setOpen((current2) => current2 === id ? null : id),
       onMove: moveRow,
+      onRemove: removeRow,
+      canDelete,
       editable,
+      onTestModel,
+      modelTests,
+      onDismissTest,
       onContext: (row, value) => {
         if (value === CUSTOM_CONTEXT) {
           setOpen(row.id);
@@ -81234,7 +83571,9 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
         focusContext: focusContext === row.id,
         onFocused: () => setFocusContext(null),
         taken: new Set(view.rows.filter((other) => other.id !== row.id).map((other) => other.id)),
-        canDelete: view.rows.length > 1,
+        canDelete,
+        onTest: onTestModel ? () => onTestModel(row.id) : void 0,
+        testing: modelTests?.[row.id]?.status === "running",
         onChange: (next) => editRow(index, next),
         onDelete: () => removeRow(index)
       })
@@ -81245,7 +83584,6 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
       { className: "bt-pv-list-foot bt-pv-more" },
       (0, import_react86.createElement)("button", { type: "button", className: "bt-pv-link", onClick: () => setShowAll(true) }, t("Show all {count} models", { count: view.rows.length }))
     ) : null,
-    askError ? (0, import_react86.createElement)("div", { className: "bt-pv-row-note", "data-error": "", role: "alert" }, askError) : null,
     canReset ? (0, import_react86.createElement)(
       "div",
       { className: "bt-pv-list-foot" },
@@ -81319,7 +83657,23 @@ function AddModel({ onAdd, onEdit, onClose, error = "" }) {
     error ? (0, import_react86.createElement)("div", { className: "bt-pv-row-note", "data-error": "", role: "alert" }, error) : null
   );
 }
-function DragList({ listRef, rows: rows2, open, draggable, detail, editable, onToggle, onMove, onContext, renderEditor }) {
+function DragList({
+  listRef,
+  rows: rows2,
+  open,
+  draggable,
+  detail,
+  editable,
+  canDelete,
+  onToggle,
+  onMove,
+  onRemove,
+  onContext,
+  onTestModel,
+  modelTests,
+  onDismissTest,
+  renderEditor
+}) {
   const drag = (0, import_react86.useRef)(null);
   const [dragging, setDragging] = (0, import_react86.useState)(null);
   const positionDragged = () => {
@@ -81376,6 +83730,9 @@ function DragList({ listRef, rows: rows2, open, draggable, detail, editable, onT
       const shownContext = context ?? fallbackContext;
       const name = row.model.name || row.info?.name || row.id;
       const expanded = open === row.id;
+      const rowTest = modelTests?.[row.id];
+      const testing = rowTest?.status === "running";
+      const badge = rowTest && rowTest.status !== "running" ? testBadgeText(rowTest) : "";
       return (0, import_react86.createElement)(
         "div",
         {
@@ -81414,6 +83771,13 @@ function DragList({ listRef, rows: rows2, open, draggable, detail, editable, onT
             { type: "button", className: "bt-pv-model-main", "aria-expanded": expanded, onClick: () => onToggle(row.id) },
             (0, import_react86.createElement)("span", { className: "bt-pv-model-name" }, (0, import_react86.createElement)("span", { className: "bt-pv-model-title" }, name), name !== row.id ? (0, import_react86.createElement)("code", { className: "bt-pv-model-id" }, row.id) : null)
           ),
+          badge ? (0, import_react86.createElement)("span", {
+            className: "bt-pv-test-badge",
+            "data-state": rowTest.status,
+            role: rowTest.status === "ok" ? "status" : void 0,
+            "aria-hidden": rowTest.status === "error" && rowTest.message ? true : void 0,
+            title: rowTest.status === "error" ? rowTest.message || badge : t("Connected · {latency}", { latency: badge })
+          }, rowTest.status === "ok" ? (0, import_react86.createElement)(CheckIcon) : null, badge) : null,
           (0, import_react86.createElement)(
             "span",
             { className: "bt-pv-facts" },
@@ -81431,11 +83795,51 @@ function DragList({ listRef, rows: rows2, open, draggable, detail, editable, onT
             reasoning ? (0, import_react86.createElement)("span", { className: "bt-pv-fact", title: t("Reasoning") }, t("Reasoning")) : null
           ),
           (0, import_react86.createElement)(
-            "button",
-            { type: "button", className: "bt-pv-model-toggle", tabIndex: -1, "aria-hidden": true, onClick: () => onToggle(row.id) },
-            (0, import_react86.createElement)("span", { className: "bt-chevron bt-collapse-chevron", "data-open": expanded || void 0 }, (0, import_react86.createElement)(ChevronDownIcon))
+            "span",
+            { className: "bt-pv-row-actions" },
+            onTestModel ? (0, import_react86.createElement)("button", {
+              type: "button",
+              className: "bt-icon-btn bt-pv-row-btn",
+              "data-testing": testing || void 0,
+              disabled: testing,
+              "aria-busy": testing || void 0,
+              "aria-label": t("Test {name}", { name }),
+              title: testing ? t("Testing…") : t("Test model"),
+              onClick: (event) => {
+                event.stopPropagation();
+                onTestModel(row.id);
+              }
+            }, testing ? (0, import_react86.createElement)("span", { className: "bt-pv-spin", "data-on": "" }, (0, import_react86.createElement)(SpinnerIcon)) : (0, import_react86.createElement)(BoltIcon)) : null,
+            editable ? (0, import_react86.createElement)("button", {
+              type: "button",
+              className: "bt-icon-btn bt-pv-row-btn bt-pv-row-del",
+              disabled: !canDelete,
+              "aria-label": t("Remove {name}", { name }),
+              title: canDelete ? t("Remove model") : t("Keep at least one model"),
+              onClick: (event) => {
+                event.stopPropagation();
+                if (canDelete) onRemove(index);
+              }
+            }, (0, import_react86.createElement)(TrashIcon)) : null,
+            (0, import_react86.createElement)(
+              "button",
+              { type: "button", className: "bt-pv-model-toggle", tabIndex: -1, "aria-hidden": true, onClick: () => onToggle(row.id) },
+              (0, import_react86.createElement)("span", { className: "bt-chevron bt-collapse-chevron", "data-open": expanded || void 0 }, (0, import_react86.createElement)(ChevronDownIcon))
+            )
           )
         ),
+        rowTest?.status === "error" && rowTest.message ? (0, import_react86.createElement)(
+          "div",
+          { className: "bt-pv-model-err", role: "alert" },
+          (0, import_react86.createElement)("span", { className: "bt-pv-model-err-text" }, rowTest.message),
+          onDismissTest ? (0, import_react86.createElement)("button", {
+            type: "button",
+            className: "bt-icon-btn bt-pv-err-close",
+            "aria-label": t("Dismiss"),
+            title: t("Dismiss"),
+            onClick: () => onDismissTest(row.id)
+          }, (0, import_react86.createElement)(CloseIcon)) : null
+        ) : null,
         expanded ? renderEditor(row, index) : null
       );
     })
@@ -81535,7 +83939,7 @@ function IdField({ id, disabled, taken, onChange }) {
     })
   );
 }
-function ModelForm({ row, detail, mode, disabled, canDelete, taken, focusContext, onFocused, onChange, onDelete }) {
+function ModelForm({ row, detail, mode, disabled, canDelete, taken, focusContext, onFocused, onTest, testing = false, onChange, onDelete }) {
   const model = row.model;
   const info = row.info ?? {};
   const family = detail.family;
@@ -81614,10 +84018,16 @@ function ModelForm({ row, detail, mode, disabled, canDelete, taken, focusContext
       disabled,
       onChange: (value) => set("reasoningEfforts", value)
     }) : null,
-    canDelete ? (0, import_react86.createElement)(
+    canDelete || onTest ? (0, import_react86.createElement)(
       "div",
       { className: "bt-pv-form-foot" },
-      (0, import_react86.createElement)("button", { type: "button", className: "bt-pv-link bt-pv-danger", disabled, onClick: onDelete }, (0, import_react86.createElement)(TrashIcon), t("Remove model"))
+      onTest ? (0, import_react86.createElement)(
+        "button",
+        { type: "button", className: "bt-pv-link", disabled: testing, "aria-busy": testing || void 0, onClick: onTest },
+        testing ? (0, import_react86.createElement)("span", { className: "bt-pv-spin", "data-on": "" }, (0, import_react86.createElement)(SpinnerIcon)) : (0, import_react86.createElement)(BoltIcon),
+        testing ? t("Testing…") : t("Test model")
+      ) : null,
+      canDelete ? (0, import_react86.createElement)("button", { type: "button", className: "bt-pv-link bt-pv-danger", disabled, onClick: onDelete }, (0, import_react86.createElement)(TrashIcon), t("Remove model")) : null
     ) : null
   );
 }
@@ -81832,7 +84242,27 @@ var MODEL_EDITOR_CSS = `
 .bt-pv-facts .bt-sel.bt-pv-fact-sel:hover:not(:disabled),.bt-pv-facts .bt-sel.bt-pv-fact-sel[aria-expanded=true]{background:var(--bt-hover);border:0}
 .bt-pv-facts .bt-sel.bt-pv-fact-sel .bt-sel-caret svg{width:10px;height:10px}
 .bt-pv-facts .bt-sel.bt-pv-fact-inherited .bt-sel-label{color:var(--bt-ink-3)}
-.bt-pv-model-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-left:4px;padding:0;border:0;border-radius:8px;background:none;color:inherit;cursor:pointer}
+.bt-pv-row-actions{flex:none;display:inline-flex;align-items:center;gap:2px;margin-left:6px}
+.bt-pv-row-btn{flex:none;width:28px;height:28px;border-radius:6px;color:var(--bt-ink-3);transition:background .12s ease,color .12s ease,opacity .12s ease}
+.bt-pv-row-btn svg{width:14px;height:14px}
+.bt-pv-model:hover .bt-pv-row-btn:not(:disabled){color:var(--bt-ink-2)}
+.bt-pv-row-btn:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
+.bt-pv-row-btn[data-testing]{color:var(--bt-accent);opacity:1}
+.bt-pv-row-del:hover:not(:disabled),.bt-pv-row-del:focus-visible:not(:disabled){color:var(--bt-danger);background:color-mix(in srgb,var(--bt-danger) 10%,transparent)}
+.bt-pv-row-btn:disabled:not([data-testing]){opacity:.28;cursor:default}
+.bt-pv-row-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-1px}
+.bt-pv-test-badge{flex:none;display:inline-flex;align-items:center;gap:3px;height:20px;margin-right:6px;padding:0 6px;border-radius:4px;font-size:11px;line-height:16px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bt-pv-test-badge svg{width:11px;height:11px}
+.bt-pv-test-badge[data-state=ok]{background:color-mix(in srgb,var(--bt-green) 12%,transparent);color:var(--bt-green)}
+.bt-pv-test-badge[data-state=error]{background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger)}
+.bt-pv-model-err{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:-6px;padding:0 8px 8px 40px;font-size:12px;line-height:16px;color:var(--bt-danger);animation:bt-veil-in .22s ease-out backwards}
+.bt-pv-model-line:not(:has(.bt-pv-grip))+.bt-pv-model-err{padding-left:16px}
+.bt-pv-model-err-text{min-width:0;overflow-wrap:anywhere}
+.bt-pv-err-close{flex:none;width:28px;height:28px;border-radius:6px;color:var(--bt-ink-3)}
+.bt-pv-err-close svg{width:12px;height:12px}
+.bt-pv-err-close:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-pv-model-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:none;color:inherit;cursor:pointer;transition:background .12s ease}
+.bt-pv-model-toggle:hover{background:var(--bt-hover)}
 .bt-pv-capacity{position:relative;display:flex;align-items:center;min-width:0}
 .bt-pv-capacity .bt-input{flex:1;padding-right:34px}
 .bt-pv-capacity .bt-sel.bt-pv-preset{position:absolute;right:2px;top:2px;min-width:0;width:28px;height:28px;padding:0;justify-content:center;border:0;border-radius:6px;background:none}
@@ -81866,7 +84296,7 @@ var MODEL_EDITOR_CSS = `
 .bt-pv-wire{display:flex;align-items:center;gap:6px;min-width:0}
 .bt-pv-wire>span{flex:none;font-size:12px;color:var(--bt-ink-3);min-width:44px}
 .bt-pv-wire .bt-input{height:30px;flex:1;min-width:0}
-.bt-pv-form-foot{display:flex;justify-content:flex-end}
+.bt-pv-form-foot{display:flex;justify-content:flex-end;gap:8px}
 .bt-pv-add{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--bt-line);animation:bt-veil-in .22s ease-out backwards}
 .bt-pv-add .bt-input{flex:1;min-width:0;height:32px}
 .bt-pv-filter{padding:8px 10px;border-bottom:1px solid var(--bt-line)}
@@ -81876,6 +84306,14 @@ var MODEL_EDITOR_CSS = `
 .bt-pv-list-foot{display:flex;justify-content:flex-start;padding:8px 12px;border-top:1px solid var(--bt-line)}
 .bt-pv-row-note{padding:8px 16px;font-size:12px;line-height:16px;color:var(--bt-ink-2);border-top:1px solid var(--bt-line)}
 .bt-pv-row-note[data-error]{color:var(--bt-danger)}
+.bt-pv-note-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 14px}
+.bt-pv-note-top{border-top:0;border-bottom:1px solid var(--bt-line);animation:bt-veil-in .22s ease-out backwards}
+.bt-pv-note-text{min-width:0;overflow-wrap:anywhere}
+.bt-pv-conn-status{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 14px;border-top:1px solid var(--bt-line);font-size:12px;line-height:16px;color:var(--bt-ink-2);animation:bt-veil-in .22s ease-out backwards}
+.bt-pv-conn-status-copy{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.bt-pv-conn-status[data-state=ok] .bt-pv-conn-status-copy{color:var(--bt-green)}
+.bt-pv-conn-status[data-state=ok] .bt-pv-conn-status-copy svg{flex:none;width:13px;height:13px}
+.bt-pv-conn-status[data-state=error] .bt-pv-conn-status-copy{color:var(--bt-danger)}
 .bt-pv-spin{display:inline-flex}
 .bt-pv-spin[data-on]{animation:bt-pv-turn .9s linear infinite}
 @keyframes bt-pv-turn{to{rotate:360deg}}
@@ -81897,9 +84335,9 @@ var MODEL_EDITOR_CSS = `
 .bt-pv-picker-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-top:1px solid var(--bt-line)}
 .bt-pv-picker-foot .bt-set-hint{margin:0;font-variant-numeric:tabular-nums}
 .bt-pv-picker-actions{display:flex;gap:8px}
-@container (max-width:520px){.bt-pv-grid{grid-template-columns:minmax(0,1fr)}.bt-pv-form{padding-left:16px}.bt-pv-levels{padding-left:0}.bt-pv-facts{display:none}}
-@media (max-width:768px){.bt-pv-grid{grid-template-columns:minmax(0,1fr)}.bt-pv-form{padding-left:16px}.bt-pv-levels{padding-left:0}.bt-pv-grip{opacity:1}}
-@media (prefers-reduced-motion:reduce){.bt-pv-form,.bt-pv-add,.bt-pv-picker{animation:none}.bt-pv-spin[data-on]{animation:none}}
+@container (max-width:520px){.bt-pv-grid{grid-template-columns:minmax(0,1fr)}.bt-pv-form{padding-left:16px}.bt-pv-model-err,.bt-pv-model-line:not(:has(.bt-pv-grip))+.bt-pv-model-err{padding-left:16px}.bt-pv-levels{padding-left:0}.bt-pv-facts{display:none}}
+@media (max-width:768px){.bt-pv-grid{grid-template-columns:minmax(0,1fr)}.bt-pv-form{padding-left:16px}.bt-pv-model-err,.bt-pv-model-line:not(:has(.bt-pv-grip))+.bt-pv-model-err{padding-left:16px}.bt-pv-levels{padding-left:0}.bt-pv-grip{opacity:1}}
+@media (prefers-reduced-motion:reduce){.bt-pv-form,.bt-pv-add,.bt-pv-picker,.bt-pv-model-err,.bt-pv-conn-status,.bt-pv-note-top{animation:none}.bt-pv-spin[data-on]{animation:none}}
 `;
 
 // src/client/retry-editor.js
@@ -82126,8 +84564,8 @@ var PROVIDER_LABELS2 = {
   "openai-chatgpt": "ChatGPT Plan",
   anthropic: "Anthropic",
   google: "Google",
-  xai: "xAI",
-  "xai-plan": "xAI Plan",
+  xai: "SpaceXSI",
+  "xai-plan": "SpaceXSI Plan",
   deepseek: "DeepSeek API",
   openrouter: "OpenRouter",
   opencode: "OpenCode Zen",
@@ -82628,10 +85066,23 @@ function ProviderEditor({ kind, id, actions, roster }) {
   const [confirmImpact, setConfirmImpact] = (0, import_react88.useState)(false);
   const [confirmRemove, setConfirmRemove] = (0, import_react88.useState)(false);
   const [epoch, setEpoch] = (0, import_react88.useState)(0);
+  const [connTest, setConnTest] = (0, import_react88.useState)(null);
+  const [modelTests, setModelTests] = (0, import_react88.useState)({});
   const live = (0, import_react88.useRef)(true);
   const busy = (0, import_react88.useRef)(false);
   const loads = (0, import_react88.useRef)(0);
   const page = (0, import_react88.useRef)(null);
+  const endpointInput = (0, import_react88.useRef)(null);
+  const testEpoch = (0, import_react88.useRef)(0);
+  const inFlightConn = (0, import_react88.useRef)(false);
+  const inFlightModels = (0, import_react88.useRef)(/* @__PURE__ */ new Set());
+  const clearTests = () => {
+    testEpoch.current += 1;
+    inFlightConn.current = false;
+    inFlightModels.current.clear();
+    setConnTest(null);
+    setModelTests({});
+  };
   (0, import_react88.useEffect)(() => {
     live.current = true;
     return () => {
@@ -82676,6 +85127,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
     setSaveError("");
     setConfirmImpact(false);
     setNotice("");
+    if ("key" in patch2 || "baseURL" in patch2 || "api" in patch2) clearTests();
     setDraftState((current2) => {
       const next = { ...current2, ...patch2 };
       if (patch2.api && patch2.api !== current2.api && detail?.baseURL?.byApi && Object.hasOwn(detail.baseURL.byApi, patch2.api)) {
@@ -82797,10 +85249,100 @@ function ProviderEditor({ kind, id, actions, roster }) {
     setEpoch((value) => value + 1);
     setSaveError("");
     setConfirmImpact(false);
+    clearTests();
+  };
+  const fields = detail.fields ?? [];
+  const customFields = kind === "custom";
+  const effectiveListable = customFields ? true : Boolean(detail.models?.listable) || draft.baseURL.trim() !== "" && detail.family === "pi-ai" && !isPlan;
+  const probePayload = (extra = {}) => {
+    const keyPayload = draft.key === null ? { key: null } : typeof draft.key === "string" && draft.key.trim() !== "" ? { key: draft.key } : {};
+    if (customFields) {
+      return { baseURL: draft.baseURL, api: draft.api, key: typeof draft.key === "string" ? draft.key : "", ...extra };
+    }
+    return {
+      provider: id,
+      ...draft.baseURL.trim() !== "" ? { baseURL: draft.baseURL } : {},
+      ...draft.api ? { api: draft.api } : {},
+      ...keyPayload,
+      ...extra
+    };
   };
   const discover = () => translated(actions.providerModels(
-    kind === "custom" ? { baseURL: draft.baseURL, api: draft.api, key: typeof draft.key === "string" ? draft.key : "" } : { provider: id, ...draft.baseURL.trim() !== "" ? { baseURL: draft.baseURL } : {}, ...draft.api ? { api: draft.api } : {}, ...typeof draft.key === "string" && draft.key.trim() !== "" ? { key: draft.key } : {} }
+    probePayload(!customFields && !detail.declared && effectiveListable ? { source: "remote" } : {})
   ));
+  const discoverCatalog = () => translated(actions.providerModels({ provider: id, source: "catalog" }));
+  const canTest = typeof actions.testProvider === "function";
+  const dismissModelTest = (modelId) => {
+    setModelTests((current2) => {
+      if (!Object.hasOwn(current2, modelId)) return current2;
+      const next = { ...current2 };
+      delete next[modelId];
+      return next;
+    });
+  };
+  const runTest = async (modelId, { asConnection = false } = {}) => {
+    if (!canTest) return;
+    const targetModel = typeof modelId === "string" ? modelId.trim() : "";
+    const missingUrl = (customFields || detail.declared && !detail.baseURL?.placeholder) && draft.baseURL.trim() === "";
+    if (missingUrl) {
+      const err = { status: "error", mode: targetModel ? "model" : "models", model: targetModel || void 0, message: t("Enter the endpoint first") };
+      if (asConnection) setConnTest(err);
+      if (targetModel) setModelTests((current2) => ({ ...current2, [targetModel]: err }));
+      endpointInput.current?.focus?.();
+      return;
+    }
+    if (asConnection && inFlightConn.current) return;
+    if (targetModel && inFlightModels.current.has(targetModel)) return;
+    const ticket = testEpoch.current;
+    if (asConnection) {
+      inFlightConn.current = true;
+      setConnTest({ status: "running", mode: targetModel ? "model" : "models", model: targetModel || void 0 });
+    }
+    if (targetModel) {
+      inFlightModels.current.add(targetModel);
+      setModelTests((current2) => ({ ...current2, [targetModel]: { status: "running" } }));
+    }
+    try {
+      const result = await translated(actions.testProvider(probePayload(targetModel ? { model: targetModel } : {})));
+      if (!live.current || ticket !== testEpoch.current) return;
+      const entry = result?.ok ? {
+        status: "ok",
+        mode: result.mode ?? (targetModel ? "model" : "models"),
+        model: result.model ?? (targetModel || void 0),
+        count: result.count,
+        latencyMs: result.latencyMs
+      } : {
+        status: "error",
+        mode: result?.mode ?? (targetModel ? "model" : "models"),
+        model: result?.model ?? (targetModel || void 0),
+        latencyMs: result?.latencyMs,
+        statusCode: result?.status,
+        code: result?.code,
+        message: hostText(result?.error || t("Connection failed"))
+      };
+      if (asConnection) setConnTest(entry);
+      if (targetModel) setModelTests((current2) => ({ ...current2, [targetModel]: entry }));
+    } catch (failure) {
+      if (!live.current || ticket !== testEpoch.current) return;
+      const entry = {
+        status: "error",
+        mode: targetModel ? "model" : "models",
+        model: targetModel || void 0,
+        message: failure?.message ?? String(failure)
+      };
+      if (asConnection) setConnTest(entry);
+      if (targetModel) setModelTests((current2) => ({ ...current2, [targetModel]: entry }));
+    } finally {
+      if (ticket === testEpoch.current) {
+        if (asConnection) inFlightConn.current = false;
+        if (targetModel) inFlightModels.current.delete(targetModel);
+      }
+    }
+  };
+  const testConnection = () => {
+    const firstModel = modelRows(detail, draft).rows[0]?.id ?? "";
+    void runTest(firstModel, { asConnection: true });
+  };
   const remove = () => {
     if (busy.current) return;
     busy.current = true;
@@ -82829,9 +85371,9 @@ function ProviderEditor({ kind, id, actions, roster }) {
       return false;
     }
   );
-  const fields = detail.fields ?? [];
-  const customFields = kind === "custom";
   const showConnection = customFields || detail.key !== null || fields.includes("baseURL") || fields.includes("displayName") || fields.includes("api");
+  const connLatency = connTest?.status === "ok" ? formatLatency(connTest.latencyMs) : "";
+  const connText = connTest?.status === "ok" ? connTest.mode === "models" ? connLatency ? t("Connected · {count} models · {latency}", { count: connTest.count ?? 0, latency: connLatency }) : t("Connected · {count} models", { count: connTest.count ?? 0 }) : connTest.model && connLatency ? t("Connected · {model} · {latency}", { model: connTest.model, latency: connLatency }) : connLatency ? t("Connected · {latency}", { latency: connLatency }) : t("Connected") : connTest?.status === "error" ? connTest.model ? `${connTest.model} · ${connTest.message}` : connTest.message : "";
   const safeKeyUrl = typeof detail.keyUrl === "string" && /^https:\/\//i.test(detail.keyUrl) ? detail.keyUrl : "";
   const keyField = !isPlan && (detail.key !== null || customFields) ? (0, import_react88.createElement)(KeyField, {
     key: "key",
@@ -82860,12 +85402,28 @@ function ProviderEditor({ kind, id, actions, roster }) {
         "div",
         { className: "bt-la-sec-head" },
         (0, import_react88.createElement)("h3", null, t("Connection")),
-        safeKeyUrl ? (0, import_react88.createElement)("a", {
-          className: "bt-pv-link bt-pv-key-url",
-          href: safeKeyUrl,
-          target: "_blank",
-          rel: "noopener noreferrer"
-        }, t("Get API key"), (0, import_react88.createElement)(ArrowUpRightIcon)) : null
+        canTest || safeKeyUrl !== "" ? (0, import_react88.createElement)(
+          "div",
+          { className: "bt-pv-sec-actions" },
+          safeKeyUrl !== "" ? (0, import_react88.createElement)("a", {
+            className: "bt-pv-link bt-pv-key-url",
+            href: safeKeyUrl,
+            target: "_blank",
+            rel: "noopener noreferrer"
+          }, t("Get API key"), (0, import_react88.createElement)(ArrowUpRightIcon)) : null,
+          canTest ? (0, import_react88.createElement)(
+            "button",
+            {
+              type: "button",
+              className: "bt-soft bt-soft-sm bt-with-icon",
+              disabled: connTest?.status === "running",
+              "aria-busy": connTest?.status === "running" || void 0,
+              onClick: testConnection
+            },
+            connTest?.status === "running" ? (0, import_react88.createElement)("span", { className: "bt-pv-spin", "data-on": "" }, (0, import_react88.createElement)(SpinnerIcon)) : (0, import_react88.createElement)(BoltIcon),
+            connTest?.status === "running" ? t("Testing…") : t("Test")
+          ) : null
+        ) : null
       ),
       (0, import_react88.createElement)(
         "div",
@@ -82886,6 +85444,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
           Field2,
           { label: t("Endpoint"), hint: !draft.baseURL && !detail.baseURL?.placeholder && detail.baseURL?.env?.length ? t("Set by {names} in the environment", { names: detail.baseURL.env.join(", ") }) : "" },
           (0, import_react88.createElement)("input", {
+            ref: endpointInput,
             className: "bt-input bt-pv-mono",
             value: draft.baseURL,
             spellCheck: false,
@@ -82907,7 +85466,28 @@ function ProviderEditor({ kind, id, actions, roster }) {
             onChange: (value) => setDraft({ api: value })
           })
         ) : null,
-        customFields ? keyField : null
+        customFields ? keyField : null,
+        connTest && connTest.status !== "running" ? (0, import_react88.createElement)(
+          "div",
+          {
+            className: "bt-pv-conn-status",
+            "data-state": connTest.status,
+            role: connTest.status === "error" ? "alert" : "status"
+          },
+          (0, import_react88.createElement)(
+            "span",
+            { className: "bt-pv-conn-status-copy" },
+            connTest.status === "ok" ? (0, import_react88.createElement)(CheckIcon) : null,
+            connText
+          ),
+          (0, import_react88.createElement)("button", {
+            type: "button",
+            className: "bt-icon-btn bt-pv-err-close",
+            "aria-label": t("Dismiss"),
+            title: t("Dismiss"),
+            onClick: () => setConnTest(null)
+          }, (0, import_react88.createElement)(CloseIcon))
+        ) : null
       )
     ) : null,
     detail.family !== void 0 ? (() => {
@@ -82919,7 +85499,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
           isCustom: customFields,
           models: {
             ...detail.models,
-            listable: customFields || isPresetNew ? draft.baseURL.trim() !== "" : detail.models?.listable,
+            listable: effectiveListable,
             levelsOnly: isGemini,
             reasoningLevels: isGemini ? (detail.models?.reasoningLevels ?? []).filter((level) => GEMINI_LEVELS.includes(level)) : detail.models?.reasoningLevels
           }
@@ -82927,7 +85507,14 @@ function ProviderEditor({ kind, id, actions, roster }) {
         draft,
         update: setDraft,
         disabled: !writable && !customFields,
-        discover
+        discover,
+        discoverCatalog,
+        onTestModel: canTest ? ((modelId) => {
+          void runTest(modelId);
+        }) : void 0,
+        modelTests,
+        onDismissTest: dismissModelTest,
+        onNeedEndpoint: () => endpointInput.current?.focus?.()
       });
     })() : null,
     detail.retry ? (0, import_react88.createElement)(
@@ -86467,14 +89054,14 @@ function partAt(box) {
 var SCROLL_KEYS = /* @__PURE__ */ new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 var reducedMotion2 = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 var OWN_HEAD_PARTS = /* @__PURE__ */ new Set(["groups", "schedules", "capabilities", "feedback"]);
-function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false, dsh }) {
+function SettingsDialog({ page, id, roster, actions: hostActions, useUpdate, leaving = false, dsh }) {
   (0, import_react94.useEffect)(() => {
     if (leaving) {
       closeActiveQuotaPopover();
       return;
     }
-    if (actions.providers !== void 0) warmClientQuotas();
-  }, [leaving, actions.providers]);
+    if (hostActions.providers !== void 0) warmClientQuotas();
+  }, [leaving, hostActions.providers]);
   const [error, setError] = (0, import_react94.useState)("");
   const [palette, setPalette] = (0, import_react94.useState)(false);
   const [paletteFailures, setPaletteFailures] = (0, import_react94.useState)(0);
@@ -86486,11 +89073,40 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
   const tourNonceRef = (0, import_react94.useRef)(1);
   const tourRef = (0, import_react94.useRef)(tour);
   tourRef.current = tour;
+  const transition = (0, import_react94.useMemo)(() => pageTransition(), []);
+  const routeRef = (0, import_react94.useRef)({ page, id });
+  routeRef.current = { page, id };
+  const askedRef = (0, import_react94.useRef)(null);
+  const [jump, setJump] = (0, import_react94.useState)(0);
+  const navigate = (0, import_react94.useMemo)(() => (route2, counted) => {
+    const [nextPage = "general", nextId = null] = route2;
+    const apply2 = () => {
+      if (counted) setJump((count) => count + 1);
+      return hostActions.openSettings(...route2);
+    };
+    const same2 = (asked) => asked?.page === nextPage && (asked.id ?? null) === nextId;
+    if (tourRef.current || same2(routeRef.current)) {
+      if (transition.busy() && !same2(askedRef.current)) transition.cancel();
+      return apply2();
+    }
+    if (transition.busy() && same2(askedRef.current)) return void 0;
+    askedRef.current = { page: nextPage, id: nextId };
+    transition.start(apply2);
+    return void 0;
+  }, [hostActions, transition]);
+  const actions = (0, import_react94.useMemo)(
+    () => new Proxy(hostActions, { get: (target, key) => key === "openSettings" ? (...route2) => navigate(route2, false) : target[key] }),
+    [hostActions, navigate]
+  );
+  (0, import_react94.useLayoutEffect)(() => {
+    if (leaving) transition.cancel();
+  }, [leaving, transition]);
   const update = useUpdate?.((value) => value) ?? {};
   const close = (0, import_react94.useCallback)(() => {
     if (tourRef.current?.mode === "full") markTourSeen();
+    transition.cancel();
     actions.closeSettings();
-  }, [actions]);
+  }, [actions, transition]);
   const onEscape = (0, import_react94.useCallback)(() => {
     if (palette) {
       setPalette(false);
@@ -86531,12 +89147,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [leaving, openPalette]);
-  const [jump, setJump] = (0, import_react94.useState)(0);
-  const go = (0, import_react94.useCallback)((nextPage, nextId) => {
-    setJump((count) => count + 1);
-    if (nextId === void 0) actions.openSettings(nextPage);
-    else actions.openSettings(nextPage, nextId);
-  }, [actions]);
+  const go = (0, import_react94.useCallback)((nextPage, nextId) => navigate(nextId === void 0 ? [nextPage] : [nextPage, nextId], true), [navigate]);
   const navigateForTour = (0, import_react94.useCallback)((nextPage) => {
     setPalette(false);
     go(nextPage);
@@ -86833,7 +89444,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
     scrollToPart(key, true);
     if (key !== shown) {
       anchored.current = key;
-      actions.openSettings(key);
+      hostActions.openSettings(key);
     }
   };
   const onAnchorKeyDown = (event) => {
@@ -86851,10 +89462,24 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
     goPart(nextKey);
     anchors.box.current?.querySelector?.(`#bt-anchor-${nextKey}`)?.focus?.({ preventScroll: true });
   };
-  const depthRef = (0, import_react94.useRef)({ key: pageKey, depth, move: "up" });
-  if (depthRef.current.key !== pageKey) {
-    depthRef.current = { key: pageKey, depth, move: depth > depthRef.current.depth ? "in" : depth < depthRef.current.depth ? "out" : "up" };
+  const railOrder = [
+    ...groups.filter((group) => group.section !== "last").map((group) => group.id),
+    ...extra.map((row) => `dsh:${row.id}`),
+    ...groups.filter((group) => group.section === "last").map((group) => group.id)
+  ];
+  const place = { key: pageKey, nav: navKey, navIndex: railOrder.indexOf(navKey), depth, tab: tabbed ? partKeys.indexOf(shown) : -1 };
+  const moveRef = (0, import_react94.useRef)({ place, move: null, held: false });
+  if (moveRef.current.place.key !== pageKey) {
+    moveRef.current = { place, move: pageMove(moveRef.current.place, place), held: transition.pending() };
   }
+  const dataMove = moveRef.current.held ? void 0 : moveRef.current.move ?? void 0;
+  const landed = (0, import_react94.useRef)(pageKey);
+  (0, import_react94.useLayoutEffect)(() => {
+    const moved = landed.current !== pageKey;
+    landed.current = pageKey;
+    transition.land(moved ? moveRef.current.move ?? "swap" : null, dialogRef.current?.querySelector(".bt-settings-main>.bt-settings-page, .bt-settings-usage:not([data-off])"));
+  }, [page, id, pageKey, transition]);
+  (0, import_react94.useEffect)(() => () => transition.cancel(), [transition]);
   const [usageOpened, setUsageOpened] = (0, import_react94.useState)(shown === "usage");
   if (shown === "usage" && !usageOpened) setUsageOpened(true);
   const errorLine = error ? (0, import_react94.createElement)(
@@ -86985,7 +89610,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
           key: pageKey,
           ref: scrollRef,
           className: "bt-settings-scroll bt-settings-page bt-settings-parts",
-          "data-move": depthRef.current.move,
+          "data-move": dataMove,
           "data-page": shown,
           onScroll: onPartsScroll,
           onWheel: takeOver,
@@ -87025,7 +89650,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
         id: tabbed ? `bt-tabpanel-${shown}` : void 0,
         "aria-labelledby": tabbed ? `bt-anchor-${shown}` : void 0,
         className: tabbed ? "bt-settings-scroll bt-settings-page bt-settings-parts" : "bt-settings-scroll bt-settings-page",
-        "data-move": depthRef.current.move,
+        "data-move": dataMove,
         "data-page": shown,
         onWheel: takeOver,
         onTouchMove: takeOver,
@@ -88766,10 +91391,10 @@ function rasterizeToPng(img, { circular = false, side: side2 = 32, inset = 2 } =
     ctx.closePath();
     ctx.clip();
     const w = img.naturalWidth || img.width || side2;
-    const h124 = img.naturalHeight || img.height || side2;
-    const crop = Math.min(w, h124);
+    const h125 = img.naturalHeight || img.height || side2;
+    const crop = Math.min(w, h125);
     const draw = side2 - inset * 2;
-    ctx.drawImage(img, (w - crop) / 2, (h124 - crop) / 2, crop, crop, inset, inset, draw, draw);
+    ctx.drawImage(img, (w - crop) / 2, (h125 - crop) / 2, crop, crop, inset, inset, draw, draw);
     ctx.restore();
   } else {
     const draw = side2 - inset * 2;
@@ -88809,6 +91434,7 @@ function trayLabels() {
     waiting: t("Waiting for you"),
     unread: t("Unread activity"),
     open: t("Open DS Bot"),
+    reloadTeam: t("Reload team view"),
     settings: t("Settings…"),
     quit: t("Quit DS Bot"),
     stopAll: t("Stop all")
@@ -88954,7 +91580,7 @@ function NotificationWatcher({ useSessions, useSessionStatus, useRoster, useWork
       recencyRank
     });
     const labels2 = trayLabels();
-    const labelsSig = `${labels2.recentBots}\0${labels2.working}\0${labels2.waiting}\0${labels2.unread}\0${labels2.open}\0${labels2.settings}\0${labels2.quit}\0${labels2.stopAll}`;
+    const labelsSig = `${labels2.recentBots}\0${labels2.working}\0${labels2.waiting}\0${labels2.unread}\0${labels2.open}\0${labels2.reloadTeam}\0${labels2.settings}\0${labels2.quit}\0${labels2.stopAll}`;
     const iconKeys = selected.map((entry) => trayIconKey(entry.look, { dark: systemDark }));
     const send = (icons) => {
       const sigParts = [labelsSig];
@@ -91597,43 +94223,116 @@ function ConnectionIslandPod({ status, onReconnect }) {
     action: isError && typeof onReconnect === "function" ? (0, import_react106.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-island-conn-btn", onClick: onReconnect }, t("Reconnect")) : null
   });
 }
-function CleanPartHistory({ sessionId, roster, actions, useUi }) {
-  const [open, setOpen] = (0, import_react106.useState)(false);
-  const close = () => setOpen(false);
-  const label = t("Earlier messages");
-  return (0, import_react106.createElement)(
-    import_react106.Fragment,
-    null,
-    (0, import_react106.createElement)("button", {
-      type: "button",
-      className: "bt-soft bt-soft-sm bt-head-search",
-      "aria-haspopup": "dialog",
-      onClick: () => setOpen(true)
-    }, label),
-    (0, import_react106.createElement)(
-      OverlayBoundary,
-      { name: "earlier messages", reset: open, onDismiss: close, actions },
-      (0, import_react106.createElement)(
-        import_dsh_client_ui_primitives.Modal,
-        { open, title: label, closeLabel: t("Close"), onClose: close, className: "bt-clean-history" },
-        (0, import_react106.createElement)(
-          "div",
-          { "data-bt-history": "" },
-          (0, import_react106.createElement)(
-            "div",
-            { className: "bt-dialog-log" },
-            (0, import_react106.createElement)(EarlierParts, {
-              sessionId,
-              roster,
-              actions,
-              useUi,
-              renderUserAttachments: (row) => (0, import_react106.createElement)(EarlierUserAttachments, { row, sessionId })
-            })
-          ),
-          (0, import_react106.createElement)("div", { "data-bt-history-popups": "" })
-        )
-      )
-    )
+function findCleanHistoryAnchor(scope, ownHost) {
+  const hasForeignEarlier = (root) => {
+    for (const node of root.querySelectorAll(".bt-earlier")) {
+      if (!ownHost || !ownHost.contains(node)) return true;
+    }
+    return false;
+  };
+  const flow = scope.querySelector("[data-bt-flow]");
+  if (flow) {
+    if (hasForeignEarlier(flow)) return null;
+    return flow.parentElement ? { parent: flow.parentElement, before: flow } : null;
+  }
+  const scroller = scope.querySelector("[data-bt-scroll]");
+  if (!scroller) return null;
+  const column = scroller.querySelector("[data-bt-column]");
+  if (!column || hasForeignEarlier(column)) return null;
+  return { parent: column, before: column.firstChild };
+}
+function InlineCleanHistory({ sessionId, headRef, roster, actions, useUi, onMountedChange }) {
+  const [portal, setPortal] = (0, import_react106.useState)(null);
+  const mountedRef = (0, import_react106.useRef)(onMountedChange);
+  mountedRef.current = onMountedChange;
+  (0, import_react106.useEffect)(() => {
+    let lastMounted = null;
+    const report = (mounted2) => {
+      if (mounted2 === lastMounted) return;
+      lastMounted = mounted2;
+      mountedRef.current?.(mounted2);
+    };
+    if (typeof document === "undefined" || document.documentElement?.hasAttribute?.("data-dsb-desktop")) {
+      setPortal(null);
+      report(false);
+      return void 0;
+    }
+    const host = document.createElement("div");
+    host.className = "bt-clean-earlier";
+    host.setAttribute("data-bt-clean-earlier", "");
+    let frame3 = 0;
+    let scheduled = false;
+    let active = true;
+    const scopeOf = () => {
+      if (headRef) {
+        const head = headRef.current;
+        if (!head?.isConnected) return null;
+        syncHostAncestors(head);
+        return head.closest?.("[data-bt-center]") ?? null;
+      }
+      return document.querySelector("[data-bt-center]") ?? null;
+    };
+    const sync2 = () => {
+      scheduled = false;
+      frame3 = 0;
+      if (!active) return;
+      const scope = scopeOf();
+      const target = scope ? findCleanHistoryAnchor(scope, host) : null;
+      if (!target) {
+        if (host.isConnected) host.remove();
+        setPortal(null);
+        report(false);
+        return;
+      }
+      const { parent, before } = target;
+      if (before !== host && (host.parentElement !== parent || host.nextSibling !== before)) {
+        parent.insertBefore(host, before);
+      }
+      const scroller = scope.querySelector("[data-bt-scroll]") ?? parent;
+      setPortal((prev) => prev?.host === host && prev?.scroller === scroller ? prev : { host, scroller });
+      report(true);
+    };
+    const schedule = () => {
+      if (scheduled) return;
+      scheduled = true;
+      const id = typeof requestAnimationFrame === "function" ? requestAnimationFrame(sync2) : setTimeout(sync2, 0);
+      if (scheduled) frame3 = id;
+    };
+    const root = document.body ?? document.documentElement;
+    const observer2 = typeof MutationObserver === "function" && root ? new MutationObserver((records) => {
+      if (records.every((record) => host.contains(record.target))) return;
+      const scope = host.isConnected ? scopeOf() : null;
+      if (scope && scope.contains(host)) {
+        const touchesScope = records.some((record) => record.target === scope || scope.contains(record.target) || Boolean(record.target?.contains?.(scope)));
+        if (!touchesScope) return;
+      }
+      schedule();
+    }) : null;
+    observer2?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-bt-center", "data-bt-flow", "data-bt-scroll", "data-bt-column"] });
+    sync2();
+    return () => {
+      active = false;
+      if (frame3) {
+        if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame3);
+        else clearTimeout(frame3);
+      }
+      observer2?.disconnect();
+      host.remove();
+      setPortal(null);
+      report(false);
+    };
+  }, [sessionId, headRef]);
+  if (!portal) return null;
+  return (0, import_react_dom19.createPortal)(
+    (0, import_react106.createElement)(EarlierParts, {
+      sessionId,
+      roster,
+      actions,
+      useUi,
+      scrollRoot: portal.scroller,
+      renderUserAttachments: (row) => (0, import_react106.createElement)(EarlierUserAttachments, { row, sessionId })
+    }),
+    portal.host
   );
 }
 function followsCleanPart(owner, parts, sessionId) {
@@ -91641,7 +94340,7 @@ function followsCleanPart(owner, parts, sessionId) {
   const index = sessionId === owner.sessionId ? parts.length : parts.indexOf(sessionId);
   return index > 0 && owner.cleanParts.includes(parts[index - 1]);
 }
-function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSession, useActivity, useMemoryNews, useTurnClock, useUi, useLive: useLive2, useWork, useCards, useBrowserHolds, useComputer, useStore, useConversationViews, useConnection, onReconnect, selectView, actions, PendingLearning: PendingLearning2, todos, dockOwnsForegroundApprovals = false, showCleanHistory = false }) {
+function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSession, useActivity, useMemoryNews, useTurnClock, useUi, useLive: useLive2, useWork, useCards, useBrowserHolds, useComputer, useStore, useConversationViews, useConnection, onReconnect, selectView, actions, PendingLearning: PendingLearning2, todos, dockOwnsForegroundApprovals = false, inlineCleanHistory = false }) {
   const roster = useRoster((value) => value);
   const selectedView = useStore?.((state) => state.view);
   const away = useConversationViews?.((views) => views.some((view2) => view2.id === selectedView && view2.id !== "chat")) === true && typeof selectView === "function";
@@ -91652,13 +94351,21 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
   });
   const hiddenTurns = roster.exchangeTurns?.[sessionId];
   const visit = useUi((state) => state.visits?.[sessionId]);
+  const bot = roster.byId[sessionId];
+  const room2 = roster.roomsById[sessionId];
+  const cleanHistory = inlineCleanHistory && !away && typeof actions.earlier === "function" && (followsCleanPart(bot, bot?.parts, sessionId) || followsCleanPart(room2, room2?.ownParts, sessionId));
+  const [cleanHistoryMounted, setCleanHistoryMounted] = (0, import_react106.useState)(false);
+  (0, import_react106.useEffect)(() => {
+    if (!cleanHistory) setCleanHistoryMounted(false);
+  }, [cleanHistory]);
   const opening = useTurnClock((state) => {
     const first = openingTurn(state[sessionId], firstTurns, hiddenTurns);
     return first && !unseenSince(visit, first.start) ? clockLabel(first.start) : "";
   });
+  const suppressOpeningSep = cleanHistory && cleanHistoryMounted;
   (0, import_react106.useEffect)(() => {
     if (typeof document === "undefined" || document.documentElement?.hasAttribute?.("data-dsb-desktop")) return void 0;
-    const next = opening ? JSON.stringify(opening) : "";
+    const next = !suppressOpeningSep && opening ? JSON.stringify(opening) : "";
     const style = document.body?.style;
     if (!style) return void 0;
     const cur = style.getPropertyValue?.("--bt-first-sep");
@@ -91671,11 +94378,10 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
       const nowVal = style.getPropertyValue?.("--bt-first-sep");
       if (next && (nowVal === void 0 || nowVal === next)) style.removeProperty("--bt-first-sep");
     };
-  }, [opening]);
+  }, [opening, suppressOpeningSep]);
   const running = useSessionStatus((map) => map.get(sessionId)?.running === true);
   const owner = roster.byId[sessionId]?.id ?? sessionId;
   const doing = useActivity((map) => map[owner]);
-  const bot = roster.byId[sessionId];
   const failed = lastTurnFailed(bot, useSessions((list) => bot ? latestTurnOf(list, currentPart(bot)) : void 0));
   const { fgApproval, bgApproval } = useBotApprovals(bot?.id, useWork, useComputer);
   const handoff = useBotHandoff(bot?.id, useBrowserHolds, useComputer);
@@ -91690,8 +94396,6 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     handoff,
     pending: botPendingOf(roster, bot)
   }) : "idle";
-  const room2 = roster.roomsById[sessionId];
-  const cleanHistory = showCleanHistory && !away && typeof actions.earlier === "function" && (followsCleanPart(bot, bot?.parts, sessionId) || followsCleanPart(room2, room2?.ownParts, sessionId));
   const goal = room2?.goal;
   const goalCompose = useUi((state) => room2 !== void 0 && state.goalCompose === room2.id);
   const goalOpen = useUi((state) => room2 !== void 0 && state.goalOpen === room2.id);
@@ -91778,7 +94482,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
       const drawnMap = drawnApprovalKeys ? { [sessionId]: Object.fromEntries(drawnApprovalKeys.split("\n").map((k) => [k, 1])) } : null;
       const tailApv = pendingApprovalKey ? JSON.parse(pendingApprovalKey) : null;
       return JSON.parse(workApprovalsKey).filter((entry) => {
-        if (drawnMap && isApprovalDrawnInAny(drawnMap, [sessionId], entry)) return false;
+        if (!entry.taskId && drawnMap && isApprovalDrawnInAny(drawnMap, [sessionId], entry)) return false;
         if (tailApv && !entry.taskId) {
           if (tailApv.callId && entry.callId && entry.callId === tailApv.callId) return false;
           if (tailApv.id && entry.id && entry.id === tailApv.id) return false;
@@ -91792,6 +94496,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
   const goalShown = room2 !== void 0 && !away && goal !== void 0;
   const subjectId = bot?.id ?? room2?.id ?? sessionId;
   const detailsOpen = useUi((state) => Boolean(state.details) && (state.details === sessionId || (roster.byId[state.details]?.id ?? roster.roomsById[state.details]?.id ?? state.details) === subjectId));
+  const mapOpen = useUi((state) => Boolean(state.details) && state.view === "chat-map" && (state.details === sessionId || (roster.byId[state.details]?.id ?? roster.roomsById[state.details]?.id ?? state.details) === subjectId));
   const name = bot?.name ?? room2?.name ?? "";
   const useNews = useMemoryNews ?? noNews;
   const memoryIds = bot ? [bot.id] : room2 ? [room2.id, ...room2.members] : [];
@@ -91969,8 +94674,17 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     "div",
     { ref: headRef, className: "bt-head" },
     showIsland ? (0, import_react106.createElement)(GoalIsland, { room: room2, goal, view, open: goalOpen, composing: goalCompose, approvalPod, approvalOpen, approvalsCount: approvals.length, extraPods, extraOpen, onCloseExtra: () => setOpenExtraPod(null), roomWork, roster, actions, pill }) : pill,
-    cleanHistory ? (0, import_react106.createElement)(CleanPartHistory, { key: sessionId, sessionId, roster, actions, useUi }) : null,
+    cleanHistory ? (0, import_react106.createElement)(InlineCleanHistory, { key: `clean-history:${sessionId}`, sessionId, headRef, roster, actions, useUi, onMountedChange: setCleanHistoryMounted }) : null,
     (0, import_react106.createElement)("span", { className: "bt-sr", role: "status" }, memoryNotice ? t("Memory updated") : ""),
+    (bot !== void 0 || room2 !== void 0) && !away && typeof actions?.toggleThreadMap === "function" ? (0, import_react106.createElement)("button", {
+      type: "button",
+      className: "bt-icon-btn bt-head-search bt-head-map",
+      "aria-label": t("Thread map"),
+      "aria-pressed": mapOpen,
+      "data-thread-map-toggle": "",
+      title: t("Thread map"),
+      onClick: () => actions.toggleThreadMap(sessionId)
+    }, (0, import_react106.createElement)(ThreadMapIcon)) : null,
     room2 !== void 0 && !away ? (0, import_react106.createElement)("button", {
       type: "button",
       className: "bt-icon-btn bt-head-search",
@@ -92349,7 +95063,7 @@ function closingReplyText(chat, turn) {
   if (closing === null) return "";
   return (closing.blocks ?? []).filter((block) => block.kind === "text" && block.text.trim() !== "").map((block) => block.text).join("\n\n");
 }
-function turnDetector({ loud = 0.12, quiet = 0.06, quietMs = 1200 } = {}) {
+function turnDetector({ loud = 0.12, quiet: quiet2 = 0.06, quietMs = 1200 } = {}) {
   let spokeAt = 0;
   let quietSince = 0;
   return (level, now3) => {
@@ -92359,7 +95073,7 @@ function turnDetector({ loud = 0.12, quiet = 0.06, quietMs = 1200 } = {}) {
       return "speech";
     }
     if (!spokeAt) return "waiting";
-    if (level < quiet) quietSince ||= now3;
+    if (level < quiet2) quietSince ||= now3;
     return quietSince && now3 - quietSince >= quietMs ? "done" : "speech";
   };
 }
@@ -93767,6 +96481,205 @@ var SIDE_APP_CSS = `
 .bt-sapp-card[data-failed] .dsb-tool-summary{color:var(--bt-danger)}
 @media (hover:none){.bt-sapp-device,.bt-sapp-live{height:34px}.bt-sapp-bar{height:52px}}
 @media (prefers-reduced-motion:reduce){.bt-sapp-frame,.bt-sapp-frame[data-fade],.bt-sapp-pill,.bt-sapp-ask{animation:none;transition:none}}
+
+/* Thread Map Side App */
+.bt-cmap{background:var(--bt-main);color:var(--bt-ink);min-height:0;overflow:hidden}
+.bt-cmap-bar{padding:6px 10px;gap:6px;row-gap:4px}
+.bt-cmap-bar-end{margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:none}
+.bt-cmap-scope{height:26px;padding:0 8px;border:.5px solid var(--bt-line-2);border-radius:999px;background:none;color:var(--bt-ink-2);font:inherit;font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap;flex:none;transition:background-color .12s ease,color .12s ease,border-color .12s ease}
+.bt-cmap-scope:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-cmap-scope[aria-pressed=true]{background:var(--bt-accent-soft);border-color:color-mix(in srgb,var(--bt-accent) 32%,transparent);color:var(--bt-accent)}
+.bt-cmap-scope:focus-visible,.bt-cmap-ai-btn:focus-visible,.bt-cmap-origin:focus-visible,.bt-cmap-detour:focus-visible,.bt-cmap-bchip:focus-visible,.bt-cmap-row-hit:focus-visible,.bt-cmap-expand-btn:focus-visible,.bt-cmap-tag-btn:focus-visible,.bt-cmap-foot:focus-visible,.bt-cmap-add-btn:focus-visible,.bt-cmap-act:focus-visible,.bt-cmap-clear-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-1px}
+.bt-cmap-ai-btn{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border:.5px solid var(--bt-line-2);border-radius:999px;background:var(--bt-card);color:var(--bt-ink);font:inherit;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,border-color .12s ease,color .12s ease,${spring(SPRING_TAP, "scale")}}
+.bt-cmap-ai-btn:hover{background:var(--bt-hover)}
+.bt-cmap-ai-btn:active{scale:.96}
+.bt-cmap-ai-btn.is-accent{background:var(--bt-accent-soft);border-color:color-mix(in srgb,var(--bt-accent) 28%,transparent);color:var(--bt-accent)}
+.bt-cmap-ai-btn.is-accent:hover{background:color-mix(in srgb,var(--bt-accent) 18%,transparent)}
+.bt-cmap-ai-btn.is-busy{color:var(--bt-ink-2)}
+.bt-cmap-ai-badge{min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--bt-accent);color:var(--bt-accent-ink);font-size:10px;line-height:16px;text-align:center;font-variant-numeric:tabular-nums}
+.bt-cmap-spin{width:11px;height:11px;border-radius:50%;corner-shape:round;border:1.5px solid var(--bt-line-2);border-top-color:var(--bt-accent);box-sizing:border-box;animation:bt-cmap-spin .85s linear infinite}
+@keyframes bt-cmap-spin{to{transform:rotate(360deg)}}
+.bt-cmap-status{min-height:26px;height:auto;padding:4px 12px}
+.bt-cmap-status-msg{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-cmap-status[data-status=error] .bt-cmap-status-msg{color:var(--bt-danger);white-space:normal}
+
+/* Lane colors resolved strictly from theme tokens */
+.bt-cmap-lane-0{--bt-lane:var(--bt-accent)}
+.bt-cmap-lane-1{--bt-lane:var(--bt-warn)}
+.bt-cmap-lane-2{--bt-lane:var(--bt-green)}
+
+/* Pinned origin problem anchor */
+.bt-cmap-origin-wrap{flex:none;padding:10px 12px 8px;display:flex;flex-direction:column;gap:6px;border-bottom:.5px solid var(--bt-line);background:var(--bt-main)}
+.bt-cmap-origin{position:relative;display:flex;flex-direction:column;gap:3px;width:100%;padding:9px 11px 9px 15px;border:1px solid var(--bt-line);border-radius:10px;background:color-mix(in srgb,var(--bt-card) 82%,var(--bt-sidebar));color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer;box-sizing:border-box;overflow:hidden;transition:background-color .12s ease,border-color .12s ease,${spring(SPRING_TAP, "scale")}}
+.bt-cmap-origin::before{content:"";position:absolute;left:4px;top:9px;bottom:9px;width:2.5px;border-radius:999px;background:var(--bt-accent)}
+.bt-cmap-origin:hover{background:var(--bt-hover);border-color:var(--bt-line-2)}
+.bt-cmap-origin:active{scale:.992}
+.bt-cmap-origin:hover .bt-cmap-jump-ico,.bt-cmap-origin:focus-visible .bt-cmap-jump-ico{opacity:1;transform:translateX(0)}
+.bt-cmap-origin-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.bt-cmap-origin-label{display:inline-flex;align-items:center;gap:5px;font-size:11px;line-height:16px;font-weight:500;color:var(--bt-accent)}
+.bt-cmap-origin-label svg{flex:none;width:13px;height:13px}
+.bt-cmap-origin-title{font-size:13px;line-height:19px;font-weight:600;color:var(--bt-ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.bt-cmap-origin-sum{font-size:12px;line-height:17px;color:var(--bt-ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+
+/* Active detour alert strip */
+.bt-cmap-detour{display:flex;align-items:center;gap:6px;width:100%;min-height:28px;padding:4px 9px;border:0;border-radius:8px;background:color-mix(in srgb,var(--bt-lane) 11%,transparent);color:var(--bt-ink);font:inherit;font-size:12px;line-height:16px;text-align:left;cursor:pointer;box-sizing:border-box;transition:background-color .12s ease}
+.bt-cmap-detour:hover{background:color-mix(in srgb,var(--bt-lane) 18%,transparent)}
+.bt-cmap-detour-dot{flex:none;width:6px;height:6px;border-radius:50%;corner-shape:round;background:var(--bt-lane)}
+.bt-cmap-detour-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--bt-ink-2);font-weight:500}
+.bt-cmap-detour-go{flex:none;display:inline-flex;color:var(--bt-lane)}
+
+/* Branch legend chips */
+.bt-cmap-legend{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;padding:1px 0}
+.bt-cmap-legend::-webkit-scrollbar{display:none}
+.bt-cmap-bchip{display:inline-flex;align-items:center;gap:5px;flex:none;max-width:168px;height:24px;padding:0 8px;border:.5px solid var(--bt-line);border-radius:999px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:11px;line-height:16px;font-weight:500;cursor:pointer;transition:background-color .12s ease,border-color .12s ease,color .12s ease}
+.bt-cmap-bchip:hover,.bt-cmap-bchip.is-hover{background:color-mix(in srgb,var(--bt-lane) 12%,transparent);border-color:color-mix(in srgb,var(--bt-lane) 35%,transparent);color:var(--bt-ink)}
+.bt-cmap-bchip-dot{flex:none;width:6px;height:6px;border-radius:50%;corner-shape:round;background:var(--bt-lane)}
+.bt-cmap-bchip[data-status=open] .bt-cmap-bchip-dot{background:transparent;border:1.5px solid var(--bt-lane);box-sizing:border-box}
+.bt-cmap-bchip-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-cmap-bchip-mark{flex:none;display:inline-flex;color:var(--bt-green)}
+.bt-cmap-bchip-mark svg{width:10px;height:10px}
+
+/* Scrollable flowchart + precision SVG Bézier rail */
+.bt-cmap-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 20px;box-sizing:border-box}
+.bt-cmap-flow{position:relative;min-height:48px;--bt-cmap-rail-w:28px}
+.bt-cmap-rail{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.bt-cmap-edge{fill:none;stroke-linecap:round;stroke-linejoin:round;transition:opacity .15s ease,stroke-width .15s ease}
+.bt-cmap-edge-main{stroke:color-mix(in srgb,var(--bt-ink) 20%,transparent);stroke-width:1.75}
+.bt-cmap-edge-main.is-lit{stroke:var(--bt-accent);stroke-width:2}
+.bt-cmap-edge-fork,.bt-cmap-edge-branch{stroke:color-mix(in srgb,var(--bt-lane) 72%,transparent);stroke-width:1.75}
+.bt-cmap-edge-merge{stroke:color-mix(in srgb,var(--bt-lane) 68%,transparent);stroke-width:1.75}
+.bt-cmap-edge.is-lit:not(.bt-cmap-edge-main){stroke:var(--bt-lane);stroke-width:2.1}
+.bt-cmap-edge.is-dim,.bt-cmap-stub.is-dim,.bt-cmap-pt.is-dim{opacity:.24}
+.bt-cmap-stub{stroke:color-mix(in srgb,var(--bt-lane) 65%,transparent);stroke-width:1.5;stroke-dasharray:2.5 3;stroke-linecap:round;transition:opacity .15s ease}
+
+.bt-cmap-pt{transition:opacity .15s ease}
+.bt-cmap-pt-halo{fill:var(--bt-accent-soft)}
+.bt-cmap-pt-fill{fill:var(--bt-lane);stroke:var(--bt-main);stroke-width:1.8}
+.bt-cmap-pt-core{fill:var(--bt-main)}
+.bt-cmap-pt-merge-outer{fill:var(--bt-main);stroke:var(--bt-green);stroke-width:1.9}
+.bt-cmap-pt-merge-inner{fill:var(--bt-green)}
+.bt-cmap-pt-open{fill:var(--bt-main);stroke:var(--bt-lane);stroke-width:1.9}
+.bt-cmap-pt-ring{fill:none;stroke:color-mix(in srgb,var(--bt-lane) 34%,transparent);stroke-width:2}
+
+/* Editorial borderless timeline rows */
+.bt-cmap-list{display:flex;flex-direction:column;gap:2px;padding-left:var(--bt-cmap-rail-w,28px);min-width:0}
+.bt-cmap-row{position:relative;border-radius:8px;transition:background-color .12s ease,opacity .15s ease;min-width:0}
+.bt-cmap-row:hover{background:var(--bt-hover)}
+.bt-cmap-row.is-now{background:color-mix(in srgb,var(--bt-accent) 7%,transparent)}
+.bt-cmap-row.is-selected{background:var(--bt-accent-soft)}
+.bt-cmap-row.is-side:hover{background:color-mix(in srgb,var(--bt-lane) 8%,transparent)}
+.bt-cmap-row.is-dim{opacity:.42}
+.bt-cmap-row-main{display:flex;align-items:flex-start;min-width:0}
+.bt-cmap-row-hit{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:7px 4px 7px 8px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.bt-cmap-row-head{position:relative;display:flex;align-items:baseline;gap:6px;min-width:0}
+.bt-cmap-dot-anchor{position:absolute;left:0;top:9px;width:1px;height:1px;pointer-events:none}
+.bt-cmap-row-title{flex:1;min-width:0;font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.bt-cmap-row.is-side .bt-cmap-row-title{color:color-mix(in srgb,var(--bt-ink) 92%,var(--bt-lane))}
+.bt-cmap-row-sum{font-size:12px;line-height:17px;color:var(--bt-ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.bt-cmap-turn{flex:none;display:inline-flex;align-items:center;gap:2px;font-size:11px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;transition:color .12s ease}
+.bt-cmap-row:hover .bt-cmap-turn,.bt-cmap-row.is-selected .bt-cmap-turn,.bt-cmap-origin:hover .bt-cmap-turn{color:var(--bt-accent)}
+.bt-cmap-jump-ico{display:inline-flex;opacity:0;transform:translateX(-3px);transition:opacity .12s ease,${spring(SPRING_SHAPE, "transform")}}
+.bt-cmap-row:hover .bt-cmap-jump-ico,.bt-cmap-row:focus-within .bt-cmap-jump-ico{opacity:1;transform:translateX(0)}
+.bt-cmap-expand-btn{flex:none;width:28px;height:28px;margin:2px 2px 0 0;padding:0;border:0;border-radius:6px;background:none;color:var(--bt-ink-3);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transition:opacity .12s ease,background-color .12s ease,color .12s ease}
+.bt-cmap-row:hover .bt-cmap-expand-btn,.bt-cmap-row:focus-within .bt-cmap-expand-btn,.bt-cmap-expand-btn[aria-expanded=true]{opacity:1}
+.bt-cmap-expand-btn:hover{background:var(--bt-active);color:var(--bt-ink)}
+
+/* Row micro tags */
+.bt-cmap-row-tags{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:0 8px 6px}
+.bt-cmap-tag{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:4px;background:var(--bt-tag-bg);color:var(--bt-tag-ink);font-size:11px;line-height:16px;font-weight:500;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-cmap-tag-merge{background:color-mix(in srgb,var(--bt-green) 13%,transparent);color:color-mix(in srgb,var(--bt-green) 78%,var(--bt-ink))}
+.bt-cmap-tag-branch,.bt-cmap-tag-open{background:color-mix(in srgb,var(--bt-lane) 13%,transparent);color:color-mix(in srgb,var(--bt-lane) 80%,var(--bt-ink))}
+.bt-cmap-tag-btn{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 6px;border:.5px solid var(--bt-line-2);border-radius:4px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:11px;line-height:16px;font-weight:500;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .12s ease,color .12s ease,border-color .12s ease}
+.bt-cmap-tag-btn:hover{background:var(--bt-active);color:var(--bt-ink)}
+.bt-cmap-tag-btn svg{width:11px;height:11px;flex:none}
+.bt-cmap-tag-todo{color:var(--bt-accent);border-color:color-mix(in srgb,var(--bt-accent) 28%,transparent);background:var(--bt-accent-soft)}
+.bt-cmap-tag-todo:hover{background:color-mix(in srgb,var(--bt-accent) 18%,transparent);color:var(--bt-accent)}
+
+/* Expanded inline node detail */
+.bt-cmap-detail{margin:0 8px 8px;padding:8px 10px;border:.5px solid var(--bt-line);border-radius:8px;background:var(--bt-card);display:flex;flex-direction:column;gap:8px;animation:bt-cmap-in ${SPRING_TAP.duration}ms ${SPRING_TAP.easing}}
+@keyframes bt-cmap-in{from{opacity:0;transform:translateY(-3px)}}
+.bt-cmap-snippet{margin:0;padding:2px 0 2px 8px;border-left:2px solid var(--bt-line-2);color:var(--bt-ink-2);font-size:12px;line-height:17px;overflow-wrap:anywhere}
+.bt-cmap-earlier-note{margin:0;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
+.bt-cmap-detail-todos{display:flex;flex-direction:column;gap:4px}
+.bt-cmap-mini-todo{display:flex;align-items:flex-start;gap:7px;font-size:12px;line-height:17px;color:var(--bt-ink);cursor:pointer;user-select:none}
+.bt-cmap-mini-todo[data-checked] .bt-cmap-mini-todo-text{text-decoration:line-through;color:var(--bt-ink-3)}
+.bt-cmap-detail-actions{display:flex;flex-wrap:wrap;gap:6px}
+
+/* Sticky bottom follow-up teaser */
+.bt-cmap-foot{flex:none;display:flex;align-items:center;gap:8px;width:100%;height:38px;padding:0 12px;border:0;border-top:.5px solid var(--bt-line);background:color-mix(in srgb,var(--bt-sidebar) 65%,var(--bt-main));color:var(--bt-ink);font:inherit;font-size:12px;text-align:left;cursor:pointer;box-sizing:border-box;transition:background-color .12s ease}
+.bt-cmap-foot:hover{background:var(--bt-hover)}
+.bt-cmap-foot-ico{flex:none;display:inline-flex;color:var(--bt-accent)}
+.bt-cmap-foot-ico svg{width:14px;height:14px}
+.bt-cmap-foot-count{flex:none;font-weight:600;color:var(--bt-ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bt-cmap-foot-preview{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--bt-ink-3)}
+.bt-cmap-foot-go{flex:none;display:inline-flex;color:var(--bt-ink-3)}
+
+/* To-dos tab */
+.bt-cmap-todos-wrap{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.bt-cmap-add{flex:none;display:flex;align-items:center;gap:6px;padding:10px 12px 8px;border-bottom:.5px solid var(--bt-line)}
+.bt-cmap-add-in{flex:1;min-width:0;height:32px;padding:0 10px;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-card);color:var(--bt-ink);font:inherit;font-size:13px;line-height:18px;outline:none;box-sizing:border-box;transition:border-color .12s ease,box-shadow .12s ease}
+.bt-cmap-add-in:focus{border-color:var(--bt-accent);box-shadow:0 0 0 2px var(--bt-accent-soft)}
+.bt-cmap-add-in::placeholder{color:var(--bt-ink-3)}
+.bt-cmap-add-btn{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:var(--bt-accent);color:var(--bt-accent-ink);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:opacity .12s ease,${spring(SPRING_TAP, "scale")}}
+.bt-cmap-add-btn svg{width:15px;height:15px}
+.bt-cmap-add-btn:active:not(:disabled){scale:.94}
+.bt-cmap-add-btn:disabled{opacity:.35;cursor:default}
+.bt-cmap-filter-bar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-bottom:.5px solid var(--bt-line);background:var(--bt-accent-soft);font-size:11px;color:var(--bt-ink-2)}
+.bt-cmap-filter-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-cmap-todo-scroll{padding:8px 8px 20px}
+.bt-cmap-todo-sec{display:flex;flex-direction:column;gap:2px}
+.bt-cmap-todo-sec.is-done-sec{margin-top:14px;padding-top:10px;border-top:.5px solid var(--bt-line)}
+.bt-cmap-todo-head{display:flex;align-items:center;gap:6px;padding:2px 8px 6px;font-size:12px;line-height:16px;font-weight:600;color:var(--bt-ink-2)}
+.bt-cmap-todo-num{font-weight:500;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
+.bt-cmap-clear-btn{margin-left:auto;border:0;background:none;padding:2px 6px;border-radius:6px;color:var(--bt-ink-3);font:inherit;font-size:11px;font-weight:500;cursor:pointer}
+.bt-cmap-clear-btn:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-cmap-todo-list{display:flex;flex-direction:column;gap:2px}
+.bt-cmap-todo{display:flex;align-items:flex-start;gap:8px;padding:8px;border-radius:8px;transition:background-color .12s ease;min-width:0}
+.bt-cmap-todo:hover{background:var(--bt-hover)}
+.bt-cmap-todo.is-highlight{background:var(--bt-accent-soft)}
+.bt-cmap-todo-check{position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-top:0;cursor:pointer}
+.bt-cmap-cb-in{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.bt-cmap-cb{flex:none;width:16px;height:16px;border-radius:4px;border:1.5px solid var(--bt-line-2);background:transparent;color:var(--bt-accent-ink);display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;margin-top:1px;transition:background-color .12s ease,border-color .12s ease}
+.bt-cmap-cb svg{width:11px;height:11px;stroke-width:2.2;animation:bt-cmap-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
+@keyframes bt-cmap-pop{from{scale:.5;opacity:0}}
+.bt-cmap-todo-check[data-checked] .bt-cmap-cb,.bt-cmap-mini-todo[data-checked] .bt-cmap-cb{border-color:var(--bt-accent);background:var(--bt-accent)}
+.bt-cmap-todo-check:has(.bt-cmap-cb-in:focus-visible) .bt-cmap-cb,.bt-cmap-mini-todo:has(.bt-cmap-cb-in:focus-visible) .bt-cmap-cb{outline:2px solid var(--bt-accent);outline-offset:2px}
+.bt-cmap-todo-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.bt-cmap-todo-text{font-size:13px;line-height:18px;color:var(--bt-ink);overflow-wrap:anywhere}
+.bt-cmap-todo.is-done .bt-cmap-todo-text{text-decoration:line-through;color:var(--bt-ink-3)}
+.bt-cmap-todo-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.bt-cmap-todo-meta:empty{display:none}
+.bt-cmap-todo-acts{flex:none;display:inline-flex;align-items:center;gap:1px;opacity:0;transition:opacity .12s ease}
+.bt-cmap-todo:hover .bt-cmap-todo-acts,.bt-cmap-todo:focus-within .bt-cmap-todo-acts{opacity:1}
+.bt-cmap-act{width:26px;height:26px;padding:0;border:0;border-radius:6px;background:none;color:var(--bt-ink-3);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .12s ease,color .12s ease}
+.bt-cmap-act svg{width:13px;height:13px}
+.bt-cmap-act:hover{background:var(--bt-active);color:var(--bt-ink)}
+.bt-cmap-act-del:hover{color:var(--bt-danger)}
+
+/* Empty & skeleton states */
+.bt-cmap-empty-mark{width:44px;height:44px;border-radius:12px;background:var(--bt-hover);color:var(--bt-ink-2);display:inline-flex;align-items:center;justify-content:center;margin-bottom:4px}
+.bt-cmap-empty-mark svg{width:22px;height:22px}
+.bt-cmap-skel{padding:12px;display:flex;flex-direction:column;gap:12px}
+.bt-cmap-skel-card{height:68px;border-radius:10px;background:var(--bt-hover);animation:bt-cmap-pulse 1.4s ease-in-out infinite}
+.bt-cmap-skel-row{display:flex;align-items:center;gap:12px;padding:4px 6px}
+.bt-cmap-skel-dot{width:8px;height:8px;border-radius:50%;corner-shape:round;background:var(--bt-hover);animation:bt-cmap-pulse 1.4s ease-in-out infinite}
+.bt-cmap-skel-lines{flex:1;display:flex;flex-direction:column;gap:6px}
+.bt-cmap-skel-bar{height:10px;border-radius:4px;background:var(--bt-hover);animation:bt-cmap-pulse 1.4s ease-in-out infinite}
+.bt-cmap-skel-bar.is-sub{height:8px;opacity:.7}
+@keyframes bt-cmap-pulse{0%,100%{opacity:.45}50%{opacity:.9}}
+
+/* Header toggle active highlight */
+.bt-head-map[aria-pressed=true]{background:var(--bt-accent-soft);color:var(--bt-accent)}
+
+@media (hover:none){
+  .bt-cmap-expand-btn,.bt-cmap-todo-acts{opacity:1}
+  .bt-cmap-act{width:34px;height:34px}
+  .bt-cmap-ai-btn,.bt-cmap-scope{height:34px}
+}
+@media (prefers-reduced-motion:reduce){
+  .bt-cmap-spin,.bt-cmap-detail,.bt-cmap-cb svg,.bt-cmap-skel-card,.bt-cmap-skel-dot,.bt-cmap-skel-bar{animation:none}
+  .bt-cmap-ai-btn,.bt-cmap-origin,.bt-cmap-row,.bt-cmap-edge,.bt-cmap-pt,.bt-cmap-jump-ico{transition:none}
+}
 `;
 
 // src/client/request-registry.js
@@ -94018,6 +96931,7 @@ function InteractionTail({ ctx }) {
   const raw = ctx.use.sessionStatus((map) => map?.get?.(ctx.sessionId)?.pendingInteraction) ?? ctx.pendingInteraction;
   const apv = interactionApprovalOf(raw);
   const drawn = ctx.use.cards((state) => apv ? isApprovalDrawnInSession(state, ctx.sessionId, apv) : false);
+  const botName = ctx.use.roster((r) => ctx.botId ? r?.byId?.[ctx.botId]?.name ?? r?.byId?.[ctx.sessionId]?.name ?? "" : "");
   const question = interactionQuestionOf(raw);
   if (question) {
     return (0, import_react110.createElement)(QuestionCard, {
@@ -94034,6 +96948,7 @@ function InteractionTail({ ctx }) {
       (0, import_react110.createElement)(ToolApprovalCard, {
         key: apv.key,
         approval: apv.approval,
+        botName,
         onAnswer: apv.answer ?? void 0,
         actions: ctx.actions,
         readOnly: ctx.readOnly,
@@ -94463,6 +97378,12 @@ function CommandPalette({ start, token, roster, actions, useSessions }) {
       title: t("Toggle Bot browser"),
       shortcut: "browser",
       run: () => typeof actions.toggleBrowser === "function" ? actions.toggleBrowser(browserTargetId) : actions.openBrowser(browserTargetId)
+    } : null,
+    !inAgentMode && typeof actions.toggleThreadMap === "function" && (activeSessionId && (roster.byId?.[activeSessionId] || roster.roomsById?.[activeSessionId]) ? activeSessionId : activeBotId) ? {
+      key: "cmd:chat-map",
+      icon: (0, import_react112.createElement)(ThreadMapIcon),
+      title: t("Toggle Thread map"),
+      run: () => actions.toggleThreadMap(activeSessionId && (roster.byId?.[activeSessionId] || roster.roomsById?.[activeSessionId]) ? activeSessionId : activeBotId)
     } : null,
     typeof actions.saveSection === "function" ? { key: "cmd:section", icon: (0, import_react112.createElement)(FolderIcon), title: t("New section"), run: () => Promise.resolve(actions.saveSection({})).then((sec) => {
       if (sec?.id) actions.beginSectionRename?.(sec.id);
@@ -94975,7 +97896,7 @@ function PasteCard2({ text, onPutBack, onRemove }) {
     "div",
     { className: "bt-paste-card" },
     (0, import_react115.createElement)("span", { className: "bt-paste-icon", "aria-hidden": true }, (0, import_react115.createElement)(TextIcon)),
-    (0, import_react115.createElement)("span", { className: "bt-paste-label" }, t("Pasted text · {count} characters", { count: text.length.toLocaleString() })),
+    (0, import_react115.createElement)("span", { className: "bt-paste-label" }, t("Pasted text · {count} characters", { count: visibleCharCount(text).toLocaleString() })),
     onPutBack === void 0 ? null : (0, import_react115.createElement)("button", {
       type: "button",
       className: "bt-paste-put",
@@ -95733,8 +98654,8 @@ function useLeaving(items, { onSettled, onRestored, onRemoved }) {
     for (const id of restored) callbacksRef.current.onRestored?.(id);
     if (entries2.length === 0) return;
     callbacksRef.current.onSettled?.(entries2.map((entry) => entry.item));
-    const quiet = reducedMotion();
-    const settleDelay = quiet ? REDUCED_SETTLE_MS : SETTLE_MS;
+    const quiet2 = reducedMotion();
+    const settleDelay = quiet2 ? REDUCED_SETTLE_MS : SETTLE_MS;
     const remove = (entry) => {
       if (activeTokens.current.get(entry.item.id) !== entry.token) return;
       activeTokens.current.delete(entry.item.id);
@@ -95751,7 +98672,7 @@ function useLeaving(items, { onSettled, onRestored, onRemoved }) {
     for (const entry of entries2) {
       const timer3 = setTimeout(() => {
         if (activeTokens.current.get(entry.item.id) !== entry.token) return;
-        if (quiet || reducedMotion()) {
+        if (quiet2 || reducedMotion()) {
           remove(entry);
           return;
         }
@@ -96382,7 +99303,11 @@ function ExchangeDialog({ pair, paneLeft, roster, actions }) {
               (0, import_react119.createElement)("div", { className: "bt-event" }, label)
             );
           }
-          const whole2 = entry.length === void 0 ? void 0 : { length: entry.length, load: () => actions.exchangeText(entry.id, entry.from, entry.to) };
+          const whole2 = entry.length === void 0 ? void 0 : {
+            length: entry.length,
+            ...Number.isFinite(entry.displayLength) ? { displayLength: entry.displayLength } : {},
+            load: () => actions.exchangeText(entry.id, entry.from, entry.to)
+          };
           const lead = (0, import_react119.createElement)("span", { className: "bt-lead" }, (0, import_react119.createElement)(BotMark, { bot, size: 22 }));
           const tag = roleTagOf(entry.role);
           const knownBot = roster.byId[entry.from];
@@ -97833,7 +100758,7 @@ function menuItemFor(key, actions, subject) {
       return { sep: true };
   }
 }
-function sideAppMenuItems(subject, actions, onView, extraItems = []) {
+function sideAppMenuItems(subject, actions, onView, extraItems = [], options = void 0) {
   const seen = /* @__PURE__ */ new Set();
   const out = [];
   for (const item of Array.isArray(extraItems) ? extraItems : []) {
@@ -97841,7 +100766,7 @@ function sideAppMenuItems(subject, actions, onView, extraItems = []) {
     if (item.key) seen.add(item.key);
     out.push(item);
   }
-  for (const app of menuSideApps()) {
+  for (const app of menuSideApps(options)) {
     const key = `side-app:${app.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -99717,24 +102642,2560 @@ function ReaderView({ tab, mode, onMode, visible, actions, openFile }) {
   );
 }
 
+// src/shared/chat-map.js
+var CHAT_MAP_VERSION = 1;
+var CHAT_MAP_MARKER = "ds-bot/chat-map";
+var MAX_LANES = 3;
+var MAX_NODES2 = 60;
+var MAX_TODOS = 80;
+var MAX_DISMISSED = 120;
+var VALID_KINDS = /* @__PURE__ */ new Set(["origin", "step", "branch", "merge", "decision", "open"]);
+var VALID_STATUSES = /* @__PURE__ */ new Set(["done", "active", "open", "parked"]);
+var VALID_BRANCH_STATUSES = /* @__PURE__ */ new Set(["active", "merged", "open", "parked"]);
+var VALID_TODO_SOURCES = /* @__PURE__ */ new Set(["ai", "heuristic", "session", "room", "user"]);
+var STOP_WORDS = /* @__PURE__ */ new Set([
+  "the",
+  "and",
+  "for",
+  "that",
+  "this",
+  "with",
+  "from",
+  "have",
+  "will",
+  "would",
+  "could",
+  "should",
+  "about",
+  "what",
+  "when",
+  "where",
+  "which",
+  "their",
+  "there",
+  "then",
+  "than",
+  "into",
+  "just",
+  "like",
+  "also",
+  "some",
+  "more",
+  "very",
+  "here",
+  "been",
+  "were",
+  "they",
+  "them",
+  "your",
+  "please",
+  "help",
+  "make",
+  "need",
+  "want",
+  "does",
+  "dont",
+  "cant",
+  "wont",
+  "lets",
+  "okay",
+  "sure",
+  "thanks",
+  "thank"
+]);
+var CJK_STOP_CHAR = /[的了是在我你他她它这那有和与也就都还把被让给对从到吧呢啊吗呀哦嘛个下上中里]/u;
+var CONTINUATION_RE = /^(?:ok(?:ay)?|yes|yep|yeah|no|nope|sure|thanks|thank you|go ahead|continue|proceed|looks good|lgtm|nice|great|done|next|try again|retry|好的|好|行|可以|嗯|谢谢|感谢|继续|接着|再试试|重试|明白了|收到|没问题|就这样|对|是的|不是)[!！。.,，?？\s]*$/iu;
+var BRANCH_START_RE = /^(?:btw\b|by the way\b|side note\b|quick question\b|off[- ]?topic\b|separately\b|unrelated\b|tangent\b|before we forget\b|one more thing\b|also[,]?\s+(?:can|could|quick|unrelated)|顺便|对了|另外(?:问|看|有|说)?|题外话|插一句|插个话|先问(?:一?个|下)|先看(?:一?下)|换个话题|岔开(?:一下|说)?|稍微偏一下|暂停一下|顺带)/iu;
+var MERGE_BACK_RE = /^(?:back to\b|anyway[s]?\b|returning to\b|resuming\b|resume\b|ok(?:ay)?[,]?\s+back\b|now back\b|getting back\b|回到|说回|回到刚才|回到之前|继续刚才|继续之前|接着刚才|拉回来|回归(?:正题|主线)|收回来|主线继续|回到正题|切回)/iu;
+var DECISION_RE = /(?:decided\s+to|let'?s\s+go\s+with|settled\s+on|final\s+decision|conclusion:|agreed\s+to|we'?ll\s+use|拍板|定下来|就按这个|结论[：:]|确定(?:采用|使用|方案)|最终方案|决定(?:采用|改用|先做))/iu;
+var TODO_CUE_RE = /^(?:(?:todo|fixme|action|follow[- ]?up|next step|remaining|leftover|reminder)\s*[:：-]\s*|待办\s*[:：]\s*|遗留(?:事项|问题)?\s*[:：]\s*|后续(?:需要|再|记得|待)?\s*[:：]?\s*|稍后(?:需要|再|记得)?\s*|别忘了\s*|记得(?:之后|后面|回头|再)?\s*|回头(?:再|把)?\s*|还需要\s*|尚未\s*|remember to\s+|don'?t forget to\s+|still need to\s+|need to later\s+|follow up on\s+|we should also\s+)/iu;
+var CHECKBOX_OPEN_RE = /^\s*(?:[-*+]|\d+\.)\s+\[\s\]\s+(.+)$/;
+var CHECKBOX_DONE_RE = /^\s*(?:[-*+]|\d+\.)\s+\[[xX]\]\s+(.+)$/;
+var QUESTION_DEFERRED_RE = /(?:later|afterwards|follow[- ]?up|pending|unresolved|todo|稍后|回头|待定|待确认|以后再|后续再|先记着|先放着|还没修|还没测|未解决|未完成)/iu;
+var INLINE_TODO_RE = /(?:^|[。！？.!?\n]\s*)(?:(?:TODO|FIXME)\s*[:：]\s*|(?:待办|遗留(?:事项|问题)?|后续待办)\s*[:：]\s*)(.+?)(?=(?:[。！？\n]|[.!?](?:\s|$)|$))/giu;
+function toOptionalInt(value) {
+  if (Number.isInteger(value)) return value;
+  if (typeof value === "string") {
+    const trimmed2 = value.trim();
+    if (/^-?\d+$/.test(trimmed2)) {
+      const parsed = Number.parseInt(trimmed2, 10);
+      if (Number.isSafeInteger(parsed)) return parsed;
+    }
+  }
+  return null;
+}
+function latestTurnOf2(ordered) {
+  const current2 = ordered.filter((item) => item.isCurrentPart !== false);
+  const pool = current2.length > 0 ? current2 : ordered;
+  return pool.reduce((best, item) => Number.isInteger(item.turn) && (best === null || item.turn > best) ? item.turn : best, null);
+}
+function clipText(raw, max = 120) {
+  const clean = String(raw ?? "").replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
+}
+function cleanSentence(raw, max = 96) {
+  const text = String(raw ?? "").replace(/```[\s\S]*?```/g, " ").replace(/`([^`]+)`/g, "$1").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/^[#>*\-\d.\s]+/, "").replace(/\s+/g, " ").trim();
+  if (text === "") return "";
+  const firstBreak = text.search(/[。！？\n]|(?:\.\s)/);
+  const base = firstBreak > 8 && firstBreak <= max ? text.slice(0, firstBreak).trim() : text;
+  return clipText(base, max);
+}
+function normalizeFingerprint(text) {
+  return String(text ?? "").toLowerCase().replace(/[`*_~[\]()#>*.,!?;:'"“”‘’。，！？；：、\-\s]+/g, "").trim();
+}
+function fingerprintHash(text) {
+  const fp = normalizeFingerprint(text);
+  if (!fp) return "";
+  let h1 = 2166136261;
+  let h210 = 1818371886;
+  for (let i = 0; i < fp.length; i += 1) {
+    const code = fp.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 16777619) >>> 0;
+    h210 ^= code ^ i & 255;
+    h210 = Math.imul(h210, 2654435761) >>> 0;
+  }
+  return `h_${h1.toString(16).padStart(8, "0")}${h210.toString(16).padStart(8, "0")}`;
+}
+function tokenize2(text) {
+  const source = String(text ?? "").replace(/```[\s\S]*?```/g, " ").replace(/https?:\/\/\S+/g, " ").toLowerCase();
+  const tokens = /* @__PURE__ */ new Set();
+  for (const match of source.matchAll(/[a-z0-9_/-]{2,}/g)) {
+    const word = match[0].replace(/^[_/-]+|[_/-]+$/g, "");
+    if (word.length >= 2 && !STOP_WORDS.has(word) && !/^\d+$/.test(word)) {
+      tokens.add(word);
+    }
+  }
+  for (const match of source.matchAll(/\p{Script=Han}+/gu)) {
+    const chars = [...match[0]].filter((ch) => !CJK_STOP_CHAR.test(ch));
+    if (chars.length === 1) continue;
+    for (let i = 0; i < chars.length - 1; i += 1) {
+      tokens.add(chars[i] + chars[i + 1]);
+    }
+  }
+  return tokens;
+}
+function similarity(a, b2) {
+  if (!a || !b2 || a.size === 0 || b2.size === 0) return 0;
+  let common = 0;
+  const smaller = a.size <= b2.size ? a : b2;
+  const larger = a.size <= b2.size ? b2 : a;
+  for (const tok of smaller) {
+    if (larger.has(tok)) common += 1;
+  }
+  if (common === 0) return 0;
+  const jaccard = common / (a.size + b2.size - common);
+  const overlap = common / Math.min(a.size, b2.size);
+  return jaccard * 0.45 + overlap * 0.55;
+}
+function addTokens(target, source, limit = 140) {
+  if (!source) return;
+  for (const tok of source) {
+    if (target.size >= limit) break;
+    target.add(tok);
+  }
+}
+function stripPivotPrefix(text) {
+  return String(text ?? "").replace(BRANCH_START_RE, "").replace(MERGE_BACK_RE, "").replace(/^(?:的|那个|这个|一下|下|[,，:：、\s-])+/, "").trim();
+}
+function makeTitleFromTurn(turn, fallbackIndex) {
+  const prompt = cleanSentence(stripPivotPrefix(turn?.prompt ?? "") || turn?.prompt || "", 54);
+  if (prompt) return prompt;
+  const response = cleanSentence(turn?.response ?? "", 54);
+  if (response) return response;
+  return `Turn ${Number.isInteger(turn?.turn) ? turn.turn : fallbackIndex + 1}`;
+}
+function makeSummaryFromTurn(turn, title) {
+  const response = cleanSentence(turn?.response ?? "", 116);
+  if (response && normalizeFingerprint(response) !== normalizeFingerprint(title)) return response;
+  const prompt = cleanSentence(turn?.prompt ?? "", 116);
+  if (prompt && normalizeFingerprint(prompt) !== normalizeFingerprint(title)) return prompt;
+  return "";
+}
+function extractTurnTodoCandidates(turn) {
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const push = (raw, done = false) => {
+    const text = clipText(
+      String(raw ?? "").replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/^\s*[-*+•]\s+/, "").replace(/\s+/g, " ").trim(),
+      140
+    );
+    const fp = normalizeFingerprint(text);
+    if (fp.length < 4 || seen.has(fp)) return;
+    seen.add(fp);
+    out.push({ text, done });
+  };
+  const chunks = [turn?.prompt ?? "", turn?.response ?? ""];
+  for (const chunk of chunks) {
+    let inFence = false;
+    for (const rawLine of String(chunk).split(/\r?\n/)) {
+      const trimmed2 = rawLine.trim();
+      if (trimmed2.startsWith("```")) {
+        inFence = !inFence;
+        continue;
+      }
+      if (inFence || trimmed2 === "") continue;
+      const openBox = CHECKBOX_OPEN_RE.exec(rawLine);
+      if (openBox) {
+        push(openBox[1], false);
+        continue;
+      }
+      const doneBox = CHECKBOX_DONE_RE.exec(rawLine);
+      if (doneBox) {
+        push(doneBox[1], true);
+        continue;
+      }
+      const lineBody = trimmed2.replace(/^(?:[-*+•]|\d+\.)\s+/, "");
+      if (lineBody.length >= 6 && lineBody.length <= 180 && TODO_CUE_RE.test(lineBody)) {
+        const cleaned = lineBody.replace(/^(?:todo|fixme|action|follow[- ]?up|next step|remaining|leftover|reminder|待办|遗留(?:事项|问题)?)\s*[:：-]\s*/iu, "").trim();
+        if (cleaned.length >= 4) {
+          push(cleaned, false);
+          continue;
+        }
+      }
+      for (const match of lineBody.matchAll(INLINE_TODO_RE)) {
+        const body = String(match[1] ?? "").trim();
+        if (body.length >= 4) push(body, false);
+      }
+    }
+  }
+  return out;
+}
+function makeTodoId(prefix, fp, index) {
+  let hash = 2166136261;
+  const input = `${prefix}:${fp || index}`;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${prefix}_${(hash >>> 0).toString(36)}`;
+}
+function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [], now: now3 = Date.now() } = {}) {
+  const prevList = Array.isArray(existingTodos) ? existingTodos : [];
+  const dismissedByHash = /* @__PURE__ */ new Map();
+  const prevByFp = /* @__PURE__ */ new Map();
+  const prevByRoomId = /* @__PURE__ */ new Map();
+  const userItems = [];
+  for (const item of prevList) {
+    if (!item || typeof item !== "object") continue;
+    if (item.dismissed === true) {
+      const fpHash = typeof item.fpHash === "string" && item.fpHash ? item.fpHash : fingerprintHash(clipText(item.text ?? "", 180));
+      if (fpHash) {
+        dismissedByHash.set(fpHash, {
+          id: typeof item.id === "string" && item.id ? item.id : `dm_${fpHash.slice(2, 12)}`,
+          fpHash,
+          dismissed: true,
+          updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : now3
+        });
+      }
+      continue;
+    }
+    const text = clipText(item.text, 180);
+    const fp = normalizeFingerprint(text);
+    if (!text) continue;
+    const normalized2 = {
+      id: typeof item.id === "string" && item.id ? item.id : makeTodoId("td", fp, prevByFp.size),
+      text,
+      done: item.done === true,
+      source: VALID_TODO_SOURCES.has(item.source) ? item.source : "heuristic",
+      nodeId: typeof item.nodeId === "string" && item.nodeId ? item.nodeId : null,
+      turn: Number.isInteger(item.turn) ? item.turn : null,
+      sessionId: typeof item.sessionId === "string" && item.sessionId ? item.sessionId : null,
+      messageId: typeof item.messageId === "string" && item.messageId ? item.messageId : null,
+      snippet: clipText(item.snippet ?? "", 120),
+      syncedRoomTodoId: typeof item.syncedRoomTodoId === "string" && item.syncedRoomTodoId ? item.syncedRoomTodoId : null,
+      createdAt: Number.isFinite(item.createdAt) ? item.createdAt : now3,
+      updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : now3
+    };
+    if (normalized2.syncedRoomTodoId) prevByRoomId.set(normalized2.syncedRoomTodoId, normalized2);
+    if (normalized2.source === "user") userItems.push(normalized2);
+    if (fp && !prevByFp.has(fp)) prevByFp.set(fp, normalized2);
+  }
+  const out = [];
+  const seenFp = /* @__PURE__ */ new Set();
+  const addEntry = (entry) => {
+    const text = clipText(entry?.text, 180);
+    const fp = normalizeFingerprint(text);
+    if (!fp || seenFp.has(fp)) return;
+    if (entry.source !== "user" && entry.source !== "room" && dismissedByHash.has(fingerprintHash(text))) return;
+    const prev = (entry.syncedRoomTodoId ? prevByRoomId.get(entry.syncedRoomTodoId) : void 0) ?? prevByFp.get(fp);
+    seenFp.add(fp);
+    out.push({
+      id: prev?.id ?? (typeof entry.id === "string" && entry.id ? entry.id : makeTodoId(entry.source === "room" ? "rt" : "td", fp, out.length)),
+      text: prev?.source === "user" ? prev.text : text,
+      done: entry.source === "room" ? entry.done === true : prev ? prev.done : entry.done === true,
+      source: prev?.source === "user" ? "user" : VALID_TODO_SOURCES.has(entry.source) ? entry.source : "heuristic",
+      nodeId: entry.nodeId ?? prev?.nodeId ?? null,
+      turn: Number.isInteger(entry.turn) ? entry.turn : prev?.turn ?? null,
+      sessionId: entry.sessionId ?? prev?.sessionId ?? null,
+      messageId: entry.messageId ?? prev?.messageId ?? null,
+      snippet: clipText(entry.snippet || prev?.snippet || "", 120),
+      syncedRoomTodoId: entry.syncedRoomTodoId ?? prev?.syncedRoomTodoId ?? null,
+      createdAt: prev?.createdAt ?? now3,
+      updatedAt: prev?.updatedAt ?? now3
+    });
+  };
+  for (const item of userItems) addEntry(item);
+  for (const rtItem of Array.isArray(roomTodos) ? roomTodos : []) {
+    if (!rtItem || typeof rtItem !== "object" || typeof rtItem.text !== "string") continue;
+    const fpHash = fingerprintHash(clipText(rtItem.text, 180));
+    if (fpHash && dismissedByHash.has(fpHash) && rtItem.done === true) continue;
+    addEntry({
+      text: rtItem.text,
+      done: rtItem.done === true,
+      source: "room",
+      syncedRoomTodoId: typeof rtItem.id === "string" ? rtItem.id : null,
+      createdAt: Number.isFinite(rtItem.createdAt) ? rtItem.createdAt : now3
+    });
+  }
+  for (const item of Array.isArray(extracted) ? extracted : []) {
+    if (out.length >= MAX_TODOS) break;
+    addEntry(item);
+  }
+  for (const prev of prevList) {
+    if (out.length >= MAX_TODOS) break;
+    if (!prev || prev.dismissed === true || prev.source === "user" || prev.source === "room") continue;
+    if (prev.done !== true) continue;
+    const fp = normalizeFingerprint(prev.text);
+    if (!fp || seenFp.has(fp)) continue;
+    const normalized2 = prevByFp.get(fp);
+    if (!normalized2) continue;
+    seenFp.add(fp);
+    out.push(normalized2);
+  }
+  const tombstones = [...dismissedByHash.values()].slice(-MAX_DISMISSED);
+  return {
+    visible: out.slice(0, MAX_TODOS),
+    stored: [...out.slice(0, MAX_TODOS), ...tombstones]
+  };
+}
+function visibleTodosOf(todos) {
+  if (!Array.isArray(todos)) return [];
+  return todos.filter((item) => item && typeof item === "object" && item.dismissed !== true && typeof item.text === "string" && item.text.trim() !== "");
+}
+function fingerprintTurns(turns2) {
+  if (!Array.isArray(turns2) || turns2.length === 0) return "empty";
+  let hash = 2166136261;
+  const mix = (str) => {
+    for (let i = 0; i < str.length; i += 1) {
+      hash ^= str.charCodeAt(i);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+  };
+  for (const item of turns2) {
+    mix(`${item?.sessionId ?? ""}|${item?.partIndex ?? 0}|${item?.turn ?? ""}|${item?.messageId ?? ""}|${(item?.prompt ?? "").length}|${(item?.response ?? "").length}
+`);
+  }
+  const last = turns2.at(-1);
+  const first = turns2[0];
+  return `${turns2.length}:${first?.sessionId ?? ""}:${first?.turn ?? ""}:${last?.sessionId ?? ""}:${last?.turn ?? ""}:${hash.toString(16)}`;
+}
+function chooseSideLane(openBranches) {
+  const used = new Set(openBranches.map((b2) => b2.lane));
+  for (let lane = 1; lane < MAX_LANES; lane += 1) {
+    if (!used.has(lane)) return lane;
+  }
+  return 1;
+}
+function assignBranchLanes(branches, nodes) {
+  const indexByNode = new Map(nodes.map((node, index) => [node.id, index]));
+  const intervals = [];
+  for (const branch of branches) {
+    if (branch.id === "main") {
+      branch.lane = 0;
+      continue;
+    }
+    const members = nodes.filter((node) => node.branchId === branch.id);
+    if (members.length === 0) {
+      branch.lane = 1;
+      continue;
+    }
+    const start = Math.min(...members.map((node) => indexByNode.get(node.id) ?? 0));
+    const mergeIdx = branch.mergeIntoNodeId ? indexByNode.get(branch.mergeIntoNodeId) : void 0;
+    const end = mergeIdx !== void 0 ? mergeIdx : Math.max(...members.map((node) => indexByNode.get(node.id) ?? start));
+    intervals.push({ branch, start, end });
+  }
+  intervals.sort((a, b2) => a.start - b2.start || a.end - b2.end);
+  const laneEnds = Array.from({ length: MAX_LANES }, () => -1);
+  for (const item of intervals) {
+    let picked = 1;
+    let foundFree = false;
+    for (let lane = 1; lane < MAX_LANES; lane += 1) {
+      if (laneEnds[lane] < item.start) {
+        picked = lane;
+        foundFree = true;
+        break;
+      }
+    }
+    if (!foundFree) {
+      let earliest = 1;
+      for (let lane = 2; lane < MAX_LANES; lane += 1) {
+        if (laneEnds[lane] < laneEnds[earliest]) earliest = lane;
+      }
+      picked = earliest;
+    }
+    item.branch.lane = picked;
+    laneEnds[picked] = Math.max(laneEnds[picked], item.end);
+  }
+  const laneByBranch = new Map(branches.map((b2) => [b2.id, b2.lane]));
+  for (const node of nodes) {
+    node.lane = node.branchId === "main" ? 0 : laneByBranch.get(node.branchId) ?? 1;
+  }
+}
+function compactLongNodes(inputNodes, branches) {
+  const idRemap = /* @__PURE__ */ new Map();
+  const resolveId = (id) => {
+    let cur = id;
+    const seen = /* @__PURE__ */ new Set();
+    while (cur && idRemap.has(cur) && !seen.has(cur)) {
+      seen.add(cur);
+      cur = idRemap.get(cur);
+    }
+    return cur;
+  };
+  let current2 = inputNodes.map((node) => ({ ...node }));
+  const target = 20;
+  if (current2.length > target) {
+    const referenced = /* @__PURE__ */ new Set();
+    for (const node of current2) {
+      if (node.mergeFromNodeId) referenced.add(node.mergeFromNodeId);
+      for (const mid of node.mergeFromNodeIds ?? []) referenced.add(mid);
+    }
+    for (const branch of branches) {
+      if (branch.forkFromNodeId) referenced.add(branch.forkFromNodeId);
+      if (branch.mergeIntoNodeId) referenced.add(branch.mergeIntoNodeId);
+    }
+    while (current2.length > target) {
+      const result = [];
+      let foldedAny = false;
+      let i = 0;
+      while (i < current2.length) {
+        const cur = current2[i];
+        const next = current2[i + 1];
+        const canFold = next !== void 0 && result.length + (current2.length - i) > target && cur.kind === "step" && next.kind === "step" && cur.branchId === next.branchId && cur.partIndex === next.partIndex && !referenced.has(cur.id) && !referenced.has(next.id) && i + 1 < current2.length - 1;
+        if (canFold) {
+          const merged = {
+            ...cur,
+            endTurn: next.endTurn ?? next.turn ?? cur.endTurn ?? cur.turn,
+            summary: next.summary || cur.summary,
+            time: cur.time ?? next.time
+          };
+          idRemap.set(next.id, merged.id);
+          for (let j = i + 2; j < current2.length; j += 1) {
+            if (current2[j].parentId === next.id) current2[j] = { ...current2[j], parentId: merged.id };
+          }
+          result.push(merged);
+          foldedAny = true;
+          i += 2;
+        } else {
+          result.push(cur);
+          i += 1;
+        }
+      }
+      current2 = result;
+      if (!foldedAny) break;
+    }
+  }
+  if (current2.length > MAX_NODES2) {
+    current2 = [current2[0], ...current2.slice(-(MAX_NODES2 - 1))];
+    const kept = new Set(current2.map((node) => node.id));
+    const byId = new Map(current2.map((node) => [node.id, node]));
+    const lastSeen = /* @__PURE__ */ new Map();
+    for (let i = 0; i < current2.length; i += 1) {
+      const node = { ...current2[i] };
+      if (i === 0) {
+        node.parentId = null;
+        node.mergeFromNodeId = null;
+        node.mergeFromBranchId = null;
+        delete node.mergeFromNodeIds;
+        delete node.mergeFromBranchIds;
+      } else {
+        if (!node.parentId || !kept.has(node.parentId)) {
+          node.parentId = lastSeen.get(node.branchId) ?? lastSeen.get("main") ?? current2[0].id;
+        }
+        const rawMerges = Array.isArray(node.mergeFromNodeIds) ? node.mergeFromNodeIds : node.mergeFromNodeId ? [node.mergeFromNodeId] : [];
+        const validMerges = rawMerges.filter((mid) => kept.has(mid) && mid !== node.parentId);
+        node.mergeFromNodeId = validMerges[0] ?? null;
+        if (validMerges.length > 0) {
+          node.mergeFromNodeIds = validMerges;
+          const validBranches = [...new Set(validMerges.map((mid) => byId.get(mid)?.branchId).filter((b2) => b2 && b2 !== node.branchId))];
+          node.mergeFromBranchId = validBranches[0] ?? null;
+          if (validBranches.length > 0) node.mergeFromBranchIds = validBranches;
+          else delete node.mergeFromBranchIds;
+        } else {
+          delete node.mergeFromNodeIds;
+          node.mergeFromBranchId = null;
+          delete node.mergeFromBranchIds;
+        }
+      }
+      lastSeen.set(node.branchId, node.id);
+      current2[i] = node;
+    }
+    for (const branch of branches) {
+      if (branch.forkFromNodeId && !kept.has(branch.forkFromNodeId)) branch.forkFromNodeId = null;
+      if (branch.mergeIntoNodeId && !kept.has(branch.mergeIntoNodeId)) branch.mergeIntoNodeId = null;
+    }
+  }
+  return { nodes: current2, resolveId };
+}
+function buildHeuristicMap({
+  scopeId,
+  scopeKind = "bot",
+  sessionId,
+  range = "current",
+  turns: turns2 = [],
+  existingTodos = [],
+  roomTodos = [],
+  hasEarlierParts = false,
+  now: now3 = Date.now()
+}) {
+  const ordered = Array.isArray(turns2) ? turns2.filter(Boolean) : [];
+  const latestTurn = latestTurnOf2(ordered);
+  const latestFingerprint = fingerprintTurns(ordered);
+  if (ordered.length === 0) {
+    const mergedTodos2 = mergeTodos(existingTodos, [], { roomTodos, now: now3 });
+    return {
+      version: CHAT_MAP_VERSION,
+      scopeId: String(scopeId ?? ""),
+      scopeKind: scopeKind === "room" ? "room" : "bot",
+      sessionId: String(sessionId ?? ""),
+      mode: "heuristic",
+      scopeRange: range === "all" ? "all" : "current",
+      analyzedAt: now3,
+      sourceTurnCount: 0,
+      latestTurn: null,
+      latestFingerprint,
+      hasEarlierParts: Boolean(hasEarlierParts),
+      origin: null,
+      branches: [],
+      nodes: [],
+      todos: mergedTodos2.visible,
+      _storedTodos: mergedTodos2.stored,
+      model: null
+    };
+  }
+  const mainBranch = {
+    id: "main",
+    label: "Main thread",
+    lane: 0,
+    status: "active",
+    forkFromNodeId: null,
+    mergeIntoNodeId: null,
+    tokens: /* @__PURE__ */ new Set(),
+    tailNodeId: null
+  };
+  const branches = [mainBranch];
+  const nodes = [];
+  const extractedTodos = [];
+  let activeBranch = mainBranch;
+  let mainNodeCount = 0;
+  let branchSeq = 0;
+  for (let i = 0; i < ordered.length; i += 1) {
+    const item = ordered[i];
+    const nodeId = `n${i + 1}`;
+    const promptText = String(item.prompt ?? "").trim();
+    const responseText = String(item.response ?? "").trim();
+    const promptTokens = tokenize2(promptText);
+    const turnTokens = tokenize2(`${promptText}
+${responseText}`);
+    const isLast = i === ordered.length - 1;
+    const title = makeTitleFromTurn(item, i);
+    const summary = makeSummaryFromTurn(item, title);
+    const isContinuation = promptText !== "" && CONTINUATION_RE.test(promptText);
+    const explicitBranch = i > 0 && BRANCH_START_RE.test(promptText);
+    const explicitMerge = i > 0 && activeBranch.id !== "main" && MERGE_BACK_RE.test(promptText);
+    const isDecision = i > 0 && (DECISION_RE.test(promptText) || DECISION_RE.test(responseText));
+    let kind = i === 0 ? "origin" : "step";
+    let parentId = null;
+    let mergeFromBranchId = null;
+    let mergeFromNodeId = null;
+    let mergeFromBranchIds = [];
+    let mergeFromNodeIds = [];
+    if (i === 0) {
+      addTokens(mainBranch.tokens, turnTokens);
+      mainNodeCount = 1;
+      mainBranch.tailNodeId = nodeId;
+      activeBranch = mainBranch;
+    } else if (activeBranch.id === "main") {
+      const simMain = similarity(promptTokens, mainBranch.tokens);
+      const openSides = branches.filter((b2) => b2.id !== "main" && b2.status === "open");
+      let bestOpen = null;
+      let bestOpenSim = 0;
+      for (const side2 of openSides) {
+        const s = similarity(promptTokens, side2.tokens);
+        if (s > bestOpenSim) {
+          bestOpenSim = s;
+          bestOpen = side2;
+        }
+      }
+      const lexicalFork = !isContinuation && mainNodeCount >= 2 && promptTokens.size >= 6 && mainBranch.tokens.size >= 10 && simMain < 0.03 && !(bestOpen && bestOpenSim >= 0.22);
+      if (bestOpen && !explicitBranch && bestOpenSim >= 0.24 && bestOpenSim > simMain + 0.1) {
+        activeBranch = bestOpen;
+        parentId = bestOpen.tailNodeId ?? mainBranch.tailNodeId;
+        kind = "branch";
+        bestOpen.tailNodeId = nodeId;
+        addTokens(bestOpen.tokens, turnTokens);
+      } else if (explicitBranch || lexicalFork) {
+        branchSeq += 1;
+        const lane = chooseSideLane(openSides);
+        const nextBranch = {
+          id: `b${branchSeq}`,
+          label: clipText(title, 34),
+          lane,
+          status: "open",
+          forkFromNodeId: mainBranch.tailNodeId,
+          mergeIntoNodeId: null,
+          tokens: /* @__PURE__ */ new Set(),
+          tailNodeId: nodeId
+        };
+        addTokens(nextBranch.tokens, turnTokens);
+        branches.push(nextBranch);
+        parentId = mainBranch.tailNodeId;
+        kind = "branch";
+        activeBranch = nextBranch;
+      } else {
+        parentId = mainBranch.tailNodeId;
+        kind = isDecision ? "decision" : "step";
+        mainBranch.tailNodeId = nodeId;
+        mainNodeCount += 1;
+        addTokens(mainBranch.tokens, turnTokens);
+      }
+    } else {
+      const simMain = similarity(promptTokens, mainBranch.tokens);
+      const simBranch = similarity(promptTokens, activeBranch.tokens);
+      const lexicalReturn = !isContinuation && !explicitBranch && promptTokens.size >= 3 && simMain >= 0.16 && simMain > simBranch + 0.06;
+      if (explicitMerge || lexicalReturn) {
+        const closing = activeBranch;
+        closing.status = "merged";
+        closing.mergeIntoNodeId = nodeId;
+        mergeFromBranchId = closing.id;
+        mergeFromNodeId = closing.tailNodeId;
+        mergeFromBranchIds = [closing.id];
+        mergeFromNodeIds = closing.tailNodeId ? [closing.tailNodeId] : [];
+        parentId = mainBranch.tailNodeId;
+        kind = "merge";
+        activeBranch = mainBranch;
+        mainBranch.tailNodeId = nodeId;
+        mainNodeCount += 1;
+        addTokens(mainBranch.tokens, turnTokens);
+      } else if (explicitBranch && simBranch < 0.14) {
+        const openSides = branches.filter((b2) => b2.id !== "main" && b2.status === "open");
+        branchSeq += 1;
+        const lane = chooseSideLane(openSides);
+        const nextBranch = {
+          id: `b${branchSeq}`,
+          label: clipText(title, 34),
+          lane,
+          status: "open",
+          forkFromNodeId: mainBranch.tailNodeId,
+          mergeIntoNodeId: null,
+          tokens: /* @__PURE__ */ new Set(),
+          tailNodeId: nodeId
+        };
+        addTokens(nextBranch.tokens, turnTokens);
+        branches.push(nextBranch);
+        parentId = mainBranch.tailNodeId;
+        kind = "branch";
+        activeBranch = nextBranch;
+      } else {
+        parentId = activeBranch.tailNodeId;
+        kind = isDecision ? "decision" : "branch";
+        activeBranch.tailNodeId = nodeId;
+        addTokens(activeBranch.tokens, turnTokens);
+      }
+    }
+    const node = {
+      id: nodeId,
+      title,
+      summary,
+      kind,
+      status: isLast ? "active" : "done",
+      branchId: activeBranch.id,
+      lane: activeBranch.lane,
+      parentId,
+      mergeFromBranchId,
+      mergeFromNodeId,
+      ...mergeFromBranchIds.length > 0 ? { mergeFromBranchIds } : {},
+      ...mergeFromNodeIds.length > 0 ? { mergeFromNodeIds } : {},
+      turn: Number.isInteger(item.turn) ? item.turn : null,
+      endTurn: null,
+      sessionId: typeof item.sessionId === "string" ? item.sessionId : String(sessionId ?? ""),
+      messageId: typeof item.messageId === "string" && item.messageId ? item.messageId : null,
+      role: item.role === "response" ? "response" : "prompt",
+      snippet: clipText(item.snippet || promptText || responseText, 120),
+      speaker: typeof item.speaker === "string" && item.speaker ? item.speaker : null,
+      partIndex: Number.isInteger(item.partIndex) ? item.partIndex : 0,
+      isCurrentPart: item.isCurrentPart !== false,
+      time: Number.isFinite(item.time) ? item.time : null
+    };
+    nodes.push(node);
+    for (const candidate of extractTurnTodoCandidates(item)) {
+      extractedTodos.push({
+        text: candidate.text,
+        done: candidate.done,
+        source: "heuristic",
+        nodeId,
+        turn: node.turn,
+        sessionId: node.sessionId,
+        messageId: node.messageId,
+        snippet: node.snippet
+      });
+    }
+  }
+  for (const branch of branches) {
+    if (branch.id === "main" || branch.status !== "open") continue;
+    const tail = nodes.find((node) => node.id === branch.tailNodeId);
+    if (tail && tail.status !== "active") {
+      tail.status = "open";
+      if (tail.kind === "branch" && QUESTION_DEFERRED_RE.test(`${tail.title} ${tail.summary}`)) {
+        tail.kind = "open";
+      }
+    }
+  }
+  const cleanBranches = branches.map(({ tokens: _tokens, tailNodeId: _tail, ...rest }) => rest);
+  const { nodes: compacted, resolveId } = compactLongNodes(nodes, cleanBranches);
+  const usedBranches = /* @__PURE__ */ new Set(["main", ...compacted.map((node) => node.branchId)]);
+  const finalBranches = cleanBranches.filter((branch) => usedBranches.has(branch.id));
+  assignBranchLanes(finalBranches, compacted);
+  const first = compacted[0];
+  const firstTurn = ordered[0];
+  const origin = first ? {
+    title: first.title,
+    summary: clipText(cleanSentence(firstTurn?.prompt || firstTurn?.response || first.summary || first.title, 200), 200),
+    nodeId: first.id,
+    turn: first.turn,
+    sessionId: first.sessionId,
+    messageId: first.messageId,
+    snippet: first.snippet
+  } : null;
+  const validNodeIds = new Set(compacted.map((n) => n.id));
+  const mappedTodos = extractedTodos.map((item) => {
+    const resolved = item.nodeId ? resolveId(item.nodeId) : null;
+    return resolved && validNodeIds.has(resolved) ? { ...item, nodeId: resolved } : { ...item, nodeId: null };
+  });
+  const mergedTodos = mergeTodos(existingTodos, mappedTodos, { roomTodos, now: now3 });
+  return {
+    version: CHAT_MAP_VERSION,
+    scopeId: String(scopeId ?? ""),
+    scopeKind: scopeKind === "room" ? "room" : "bot",
+    sessionId: String(sessionId ?? ""),
+    mode: "heuristic",
+    scopeRange: range === "all" ? "all" : "current",
+    analyzedAt: now3,
+    sourceTurnCount: ordered.length,
+    latestTurn,
+    latestFingerprint,
+    hasEarlierParts: Boolean(hasEarlierParts),
+    origin,
+    branches: finalBranches,
+    nodes: compacted,
+    todos: mergedTodos.visible,
+    _storedTodos: mergedTodos.stored,
+    model: null
+  };
+}
+function extractJsonObject(rawText) {
+  const raw = String(rawText ?? "").trim();
+  if (!raw) return null;
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
+  const candidates = fenced ? [fenced[1].trim(), raw] : [raw];
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    } catch {
+    }
+  }
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    try {
+      const parsed = JSON.parse(raw.slice(start, end + 1));
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    } catch {
+    }
+  }
+  return null;
+}
+function matchRealTurn(turns2, rawTurn, rawPartIndex) {
+  if (!Array.isArray(turns2) || turns2.length === 0) return null;
+  if (Number.isInteger(rawTurn)) {
+    if (Number.isInteger(rawPartIndex)) {
+      const exactPart = turns2.find((item) => item.turn === rawTurn && item.partIndex === rawPartIndex);
+      if (exactPart) return exactPart;
+    }
+    const exactCurrent = turns2.find((item) => item.turn === rawTurn && item.isCurrentPart !== false);
+    if (exactCurrent) return exactCurrent;
+    const exactAny = turns2.find((item) => item.turn === rawTurn);
+    if (exactAny) return exactAny;
+    let best = turns2[0];
+    let bestDiff = Infinity;
+    for (const item of turns2) {
+      if (!Number.isInteger(item.turn)) continue;
+      const diff = Math.abs(item.turn - rawTurn);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = item;
+      }
+    }
+    return best;
+  }
+  return null;
+}
+function parseAiChatMap(rawText, {
+  scopeId,
+  scopeKind = "bot",
+  sessionId,
+  range = "current",
+  turns: turns2 = [],
+  existingTodos = [],
+  roomTodos = [],
+  hasEarlierParts = false,
+  model = null,
+  now: now3 = Date.now()
+}) {
+  const ordered = Array.isArray(turns2) ? turns2.filter(Boolean) : [];
+  if (ordered.length === 0) return null;
+  const parsed = extractJsonObject(rawText);
+  if (!parsed || !Array.isArray(parsed.nodes) || parsed.nodes.length === 0) return null;
+  const rawBranches = Array.isArray(parsed.branches) ? parsed.branches : [];
+  const branchMap = /* @__PURE__ */ new Map();
+  branchMap.set("main", {
+    id: "main",
+    label: "Main thread",
+    lane: 0,
+    status: "active",
+    forkFromNodeId: null,
+    mergeIntoNodeId: null
+  });
+  for (const b2 of rawBranches) {
+    if (!b2 || typeof b2 !== "object") continue;
+    const id = typeof b2.id === "string" && b2.id.trim() ? b2.id.trim().slice(0, 32) : "";
+    if (!id) continue;
+    const label = clipText(b2.label || (id === "main" ? "Main thread" : id), 38);
+    if (id === "main") {
+      branchMap.set("main", {
+        id: "main",
+        label,
+        lane: 0,
+        status: "active",
+        forkFromNodeId: null,
+        mergeIntoNodeId: null
+      });
+      continue;
+    }
+    const status = VALID_BRANCH_STATUSES.has(b2.status) ? b2.status : "open";
+    branchMap.set(id, {
+      id,
+      label,
+      lane: 1,
+      status,
+      forkFromNodeId: typeof b2.forkFromNodeId === "string" ? b2.forkFromNodeId.trim() || null : null,
+      mergeIntoNodeId: typeof b2.mergeIntoNodeId === "string" ? b2.mergeIntoNodeId.trim() || null : null
+    });
+  }
+  const maxTurnByPart = /* @__PURE__ */ new Map();
+  let maxRealTurn = null;
+  for (const item of ordered) {
+    if (!Number.isInteger(item.turn)) continue;
+    if (maxRealTurn === null || item.turn > maxRealTurn) maxRealTurn = item.turn;
+    const partKey = Number.isInteger(item.partIndex) ? item.partIndex : 0;
+    const prevMax = maxTurnByPart.get(partKey);
+    if (prevMax === void 0 || item.turn > prevMax) maxTurnByPart.set(partKey, item.turn);
+  }
+  const seenNodeIds = /* @__PURE__ */ new Set();
+  const rawNodes = parsed.nodes.slice(0, MAX_NODES2);
+  const nodes = [];
+  for (let i = 0; i < rawNodes.length; i += 1) {
+    const raw = rawNodes[i];
+    if (!raw || typeof raw !== "object") continue;
+    const isFirst = nodes.length === 0;
+    const baseId = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim().slice(0, 32) : `n${nodes.length + 1}`;
+    let id = baseId;
+    if (seenNodeIds.has(id)) {
+      let suffix = i + 1;
+      while (seenNodeIds.has(`${baseId}_${suffix}`)) suffix += 1;
+      id = `${baseId}_${suffix}`;
+    }
+    seenNodeIds.add(id);
+    const turnNum = toOptionalInt(raw.turn);
+    const partIdx = toOptionalInt(raw.partIndex);
+    const matched = matchRealTurn(ordered, turnNum, partIdx) ?? ordered[Math.min(nodes.length, ordered.length - 1)];
+    const rawEnd = toOptionalInt(raw.endTurn);
+    const partMaxTurn = maxTurnByPart.get(Number.isInteger(matched.partIndex) ? matched.partIndex : 0) ?? maxRealTurn;
+    const endTurn = rawEnd !== null && Number.isInteger(matched.turn) && rawEnd > matched.turn && (partMaxTurn === null || rawEnd <= partMaxTurn) ? rawEnd : null;
+    const rawBranchId = typeof raw.branchId === "string" && raw.branchId.trim() ? raw.branchId.trim().slice(0, 32) : "main";
+    const branchId = isFirst ? "main" : rawBranchId;
+    if (!branchMap.has(branchId)) {
+      branchMap.set(branchId, {
+        id: branchId,
+        label: clipText(raw.branchLabel || raw.title || branchId, 38),
+        lane: 1,
+        status: "open",
+        forkFromNodeId: null,
+        mergeIntoNodeId: null
+      });
+    }
+    const rawKind = VALID_KINDS.has(raw.kind) ? raw.kind : isFirst ? "origin" : branchId === "main" ? "step" : "branch";
+    const kind = isFirst ? "origin" : rawKind;
+    const title = clipText(raw.title || makeTitleFromTurn(matched, nodes.length), 72);
+    const summary = clipText(raw.summary ?? "", 160);
+    const status = VALID_STATUSES.has(raw.status) ? raw.status : i === rawNodes.length - 1 ? "active" : "done";
+    const mergeFromList = [];
+    if (Array.isArray(raw.mergeFromNodeIds)) {
+      for (const mid of raw.mergeFromNodeIds) {
+        if (typeof mid === "string" && mid.trim()) mergeFromList.push(mid.trim());
+      }
+    }
+    if (typeof raw.mergeFromNodeId === "string" && raw.mergeFromNodeId.trim() && !mergeFromList.includes(raw.mergeFromNodeId.trim())) {
+      mergeFromList.unshift(raw.mergeFromNodeId.trim());
+    }
+    const mergeBranchList = [];
+    if (Array.isArray(raw.mergeFromBranchIds)) {
+      for (const mb of raw.mergeFromBranchIds) {
+        if (typeof mb === "string" && mb.trim()) mergeBranchList.push(mb.trim());
+      }
+    }
+    if (typeof raw.mergeFromBranchId === "string" && raw.mergeFromBranchId.trim() && !mergeBranchList.includes(raw.mergeFromBranchId.trim())) {
+      mergeBranchList.unshift(raw.mergeFromBranchId.trim());
+    }
+    nodes.push({
+      id,
+      title,
+      summary,
+      kind,
+      status,
+      branchId,
+      lane: 0,
+      parentId: typeof raw.parentId === "string" && raw.parentId.trim() ? raw.parentId.trim() : null,
+      mergeFromBranchId: mergeBranchList[0] ?? null,
+      mergeFromNodeId: mergeFromList[0] ?? null,
+      ...mergeBranchList.length > 0 ? { mergeFromBranchIds: mergeBranchList } : {},
+      ...mergeFromList.length > 0 ? { mergeFromNodeIds: mergeFromList } : {},
+      turn: Number.isInteger(matched.turn) ? matched.turn : null,
+      endTurn,
+      sessionId: typeof matched.sessionId === "string" ? matched.sessionId : String(sessionId ?? ""),
+      messageId: typeof matched.messageId === "string" && matched.messageId ? matched.messageId : null,
+      role: matched.role === "response" ? "response" : "prompt",
+      snippet: clipText(matched.snippet || matched.prompt || matched.response || "", 120),
+      speaker: typeof matched.speaker === "string" && matched.speaker ? matched.speaker : null,
+      partIndex: Number.isInteger(matched.partIndex) ? matched.partIndex : 0,
+      isCurrentPart: matched.isCurrentPart !== false,
+      time: Number.isFinite(matched.time) ? matched.time : null
+    });
+  }
+  if (nodes.length === 0) return null;
+  const priorIds = /* @__PURE__ */ new Set();
+  const lastInBranch = /* @__PURE__ */ new Map();
+  const nodeById = /* @__PURE__ */ new Map();
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i];
+    if (i === 0) {
+      node.parentId = null;
+      node.mergeFromNodeId = null;
+      node.mergeFromBranchId = null;
+      delete node.mergeFromNodeIds;
+      delete node.mergeFromBranchIds;
+    } else {
+      if (!node.parentId || !priorIds.has(node.parentId)) {
+        node.parentId = lastInBranch.get(node.branchId) ?? lastInBranch.get("main") ?? nodes[i - 1].id;
+      }
+      const validMergeNodes = [];
+      for (const mid of node.mergeFromNodeIds ?? (node.mergeFromNodeId ? [node.mergeFromNodeId] : [])) {
+        if (priorIds.has(mid) && mid !== node.parentId && !validMergeNodes.includes(mid)) {
+          validMergeNodes.push(mid);
+        }
+      }
+      for (const mb of node.mergeFromBranchIds ?? (node.mergeFromBranchId ? [node.mergeFromBranchId] : [])) {
+        const tailId = lastInBranch.get(mb);
+        if (mb !== "main" && tailId && tailId !== node.parentId && priorIds.has(tailId) && !validMergeNodes.includes(tailId)) {
+          validMergeNodes.push(tailId);
+        }
+      }
+      const validMergeBranches = [...new Set(validMergeNodes.map((mid) => nodeById.get(mid)?.branchId).filter((b3) => b3 && b3 !== node.branchId))];
+      node.mergeFromNodeId = validMergeNodes[0] ?? null;
+      node.mergeFromBranchId = validMergeBranches[0] ?? null;
+      if (validMergeNodes.length > 0) {
+        node.mergeFromNodeIds = validMergeNodes;
+        node.mergeFromBranchIds = validMergeBranches;
+        if (node.kind === "step") node.kind = "merge";
+        for (const mb of validMergeBranches) {
+          const b3 = branchMap.get(mb);
+          if (b3) {
+            b3.status = "merged";
+            b3.mergeIntoNodeId = node.id;
+          }
+        }
+      } else {
+        delete node.mergeFromNodeIds;
+        delete node.mergeFromBranchIds;
+      }
+    }
+    const b2 = branchMap.get(node.branchId);
+    if (b2 && node.branchId !== "main" && !b2.forkFromNodeId) {
+      b2.forkFromNodeId = node.parentId;
+    }
+    priorIds.add(node.id);
+    lastInBranch.set(node.branchId, node.id);
+    nodeById.set(node.id, node);
+  }
+  const usedBranches = /* @__PURE__ */ new Set(["main", ...nodes.map((n) => n.branchId)]);
+  const branches = [...branchMap.values()].filter((b2) => usedBranches.has(b2.id));
+  for (const branch of branches) {
+    if (branch.forkFromNodeId && !nodeById.has(branch.forkFromNodeId)) branch.forkFromNodeId = null;
+    if (branch.mergeIntoNodeId && !nodeById.has(branch.mergeIntoNodeId)) branch.mergeIntoNodeId = null;
+  }
+  assignBranchLanes(branches, nodes);
+  const first = nodes[0];
+  const rawOrigin = parsed.origin && typeof parsed.origin === "object" ? parsed.origin : {};
+  const parsedOriginTurn = toOptionalInt(rawOrigin.turn);
+  const originTurn = matchRealTurn(ordered, parsedOriginTurn ?? first.turn, null) ?? ordered[0];
+  const origin = {
+    title: clipText(rawOrigin.title || first.title, 96),
+    summary: clipText(rawOrigin.summary || first.summary || cleanSentence(originTurn?.prompt || "", 200) || first.title, 220),
+    nodeId: typeof rawOrigin.nodeId === "string" && nodeById.has(rawOrigin.nodeId) ? rawOrigin.nodeId : first.id,
+    turn: Number.isInteger(originTurn?.turn) ? originTurn.turn : first.turn,
+    sessionId: typeof originTurn?.sessionId === "string" ? originTurn.sessionId : first.sessionId,
+    messageId: typeof originTurn?.messageId === "string" && originTurn.messageId ? originTurn.messageId : first.messageId,
+    snippet: clipText(originTurn?.snippet || first.snippet || "", 120)
+  };
+  const aiTodos = [];
+  for (const rawTodo of Array.isArray(parsed.todos) ? parsed.todos : []) {
+    if (!rawTodo || typeof rawTodo !== "object") continue;
+    const text = clipText(rawTodo.text ?? rawTodo.title ?? "", 160);
+    if (!text) continue;
+    const linkedNode = typeof rawTodo.nodeId === "string" && nodeById.has(rawTodo.nodeId) ? nodeById.get(rawTodo.nodeId) : null;
+    const rawTurn = toOptionalInt(rawTodo.turn) ?? linkedNode?.turn ?? null;
+    const matched = rawTurn !== null ? matchRealTurn(ordered, rawTurn, linkedNode?.partIndex ?? null) : null;
+    aiTodos.push({
+      text,
+      done: rawTodo.done === true,
+      source: "ai",
+      nodeId: linkedNode?.id ?? null,
+      turn: Number.isInteger(matched?.turn) ? matched.turn : linkedNode?.turn ?? null,
+      sessionId: matched?.sessionId ?? linkedNode?.sessionId ?? null,
+      messageId: matched?.messageId ?? linkedNode?.messageId ?? null,
+      snippet: clipText(matched?.snippet || linkedNode?.snippet || "", 120)
+    });
+  }
+  const mergedTodos = mergeTodos(existingTodos, aiTodos, { roomTodos, now: now3 });
+  const latestTurn = latestTurnOf2(ordered);
+  return {
+    version: CHAT_MAP_VERSION,
+    scopeId: String(scopeId ?? ""),
+    scopeKind: scopeKind === "room" ? "room" : "bot",
+    sessionId: String(sessionId ?? ""),
+    mode: "ai",
+    scopeRange: range === "all" ? "all" : "current",
+    analyzedAt: now3,
+    sourceTurnCount: ordered.length,
+    latestTurn,
+    latestFingerprint: fingerprintTurns(ordered),
+    hasEarlierParts: Boolean(hasEarlierParts),
+    origin,
+    branches,
+    nodes,
+    todos: mergedTodos.visible,
+    _storedTodos: mergedTodos.stored,
+    model: model && typeof model.provider === "string" && typeof model.model === "string" ? { provider: model.provider, model: model.model } : null
+  };
+}
+function curveBetween(x1, y1, x2, y2) {
+  if (Math.abs(x1 - x2) < 0.5) return `M ${x1} ${y1} L ${x2} ${y2}`;
+  const dy = y2 - y1;
+  const bend = Math.min(Math.max(Math.abs(dy) * 0.52, 14), 34);
+  if (dy > 64) {
+    if (x2 > x1) {
+      const shoulder = y1 + 28;
+      return `M ${x1} ${y1} C ${x1} ${y1 + 16}, ${x2} ${shoulder - 16}, ${x2} ${shoulder} L ${x2} ${y2}`;
+    }
+    const approach = y2 - 28;
+    return `M ${x1} ${y1} L ${x1} ${approach} C ${x1} ${approach + 16}, ${x2} ${y2 - 16}, ${x2} ${y2}`;
+  }
+  return `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`;
+}
+function computeFlowGraph(visibleNodes = [], rowCenters = {}, {
+  padLeft = 14,
+  laneGap = 18,
+  defaultRowHeight = 56,
+  openBranches = null
+} = {}) {
+  const list = Array.isArray(visibleNodes) ? visibleNodes : [];
+  const maxLane = list.reduce((best, node) => Math.max(best, Math.min(MAX_LANES - 1, Math.max(0, node?.lane ?? 0))), 0);
+  const railWidth = padLeft * 2 + maxLane * laneGap;
+  const laneX = (lane) => padLeft + Math.min(MAX_LANES - 1, Math.max(0, lane ?? 0)) * laneGap;
+  const hasCenters = rowCenters !== null && typeof rowCenters === "object";
+  const yOf = (node, index) => {
+    const measured = hasCenters && Object.hasOwn(rowCenters, node.id) ? rowCenters[node.id] : void 0;
+    return Number.isFinite(measured) ? measured : Math.round(index * defaultRowHeight + 22);
+  };
+  const pos = /* @__PURE__ */ new Map();
+  const points = [];
+  let maxY = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    const node = list[i];
+    const x = laneX(node.lane);
+    const y = yOf(node, i);
+    pos.set(node.id, { x, y, node, index: i });
+    points.push({ id: node.id, x, y, lane: node.lane ?? 0, kind: node.kind, status: node.status, branchId: node.branchId });
+    if (y > maxY) maxY = y;
+  }
+  const edges = [];
+  const seenEdge = /* @__PURE__ */ new Set();
+  const pushEdge = (fromId, toId, kind, lane, branchId) => {
+    const a = pos.get(fromId);
+    const b2 = pos.get(toId);
+    if (!a || !b2 || a.index >= b2.index) return;
+    const key = `${fromId}->${toId}:${kind}`;
+    if (seenEdge.has(key)) return;
+    seenEdge.add(key);
+    edges.push({
+      id: key,
+      fromId,
+      toId,
+      kind,
+      lane,
+      branchId,
+      d: curveBetween(a.x, a.y, b2.x, b2.y)
+    });
+  };
+  let prevMain = null;
+  for (const node of list) {
+    if ((node.lane ?? 0) === 0) {
+      if (prevMain !== null) pushEdge(prevMain.id, node.id, "main", 0, "main");
+      prevMain = node;
+    }
+  }
+  const lastVisibleInBranch = /* @__PURE__ */ new Map();
+  for (const node of list) {
+    if (node.branchId && node.branchId !== "main") {
+      const prevInBranch = lastVisibleInBranch.get(node.branchId);
+      if (prevInBranch) {
+        pushEdge(prevInBranch.id, node.id, "branch", node.lane, node.branchId);
+      } else if (node.parentId && pos.has(node.parentId)) {
+        pushEdge(node.parentId, node.id, "fork", node.lane, node.branchId);
+      } else {
+        const lastMain = lastVisibleInBranch.get("main");
+        if (lastMain && pos.get(lastMain.id)?.index < pos.get(node.id)?.index) {
+          pushEdge(lastMain.id, node.id, "fork", node.lane, node.branchId);
+        }
+      }
+      lastVisibleInBranch.set(node.branchId, node);
+    } else if (node.branchId === "main") {
+      lastVisibleInBranch.set("main", node);
+    }
+  }
+  for (const node of list) {
+    const mergeNodes = Array.isArray(node.mergeFromNodeIds) && node.mergeFromNodeIds.length > 0 ? node.mergeFromNodeIds : node.mergeFromNodeId ? [node.mergeFromNodeId] : [];
+    for (const mid of mergeNodes) {
+      if (pos.has(mid)) {
+        const src = pos.get(mid).node;
+        pushEdge(mid, node.id, "merge", src.lane || 1, src.branchId || "main");
+      }
+    }
+    const mergeBranches = Array.isArray(node.mergeFromBranchIds) && node.mergeFromBranchIds.length > 0 ? node.mergeFromBranchIds : node.mergeFromBranchId ? [node.mergeFromBranchId] : [];
+    for (const mb of mergeBranches) {
+      const fallback = lastVisibleInBranch.get(mb);
+      if (fallback && pos.get(fallback.id)?.index < pos.get(node.id)?.index) {
+        const alreadyHasBranchMerge = edges.some((e) => e.kind === "merge" && e.toId === node.id && e.branchId === mb);
+        if (!alreadyHasBranchMerge) {
+          pushEdge(fallback.id, node.id, "merge", fallback.lane || 1, mb);
+        }
+      }
+    }
+  }
+  const openSet = openBranches instanceof Set ? openBranches : null;
+  const stubs = [];
+  for (const [branchId, tail] of lastVisibleInBranch.entries()) {
+    if (branchId === "main") continue;
+    const hasMerge = edges.some((e) => e.kind === "merge" && e.branchId === branchId);
+    if (hasMerge) continue;
+    if (openSet && !openSet.has(branchId)) continue;
+    const p = pos.get(tail.id);
+    if (!p) continue;
+    stubs.push({
+      id: `stub:${branchId}`,
+      nodeId: tail.id,
+      branchId,
+      lane: tail.lane || 1,
+      x: p.x,
+      y1: p.y + 5,
+      y2: p.y + 22
+    });
+    if (p.y + 24 > maxY) maxY = p.y + 24;
+  }
+  return {
+    railWidth,
+    height: Math.max(0, maxY + 20),
+    maxLane,
+    points,
+    edges,
+    stubs
+  };
+}
+function lineageOf(nodes = [], edges = [], focusNodeId) {
+  if (!focusNodeId) return null;
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const start = nodeById.get(focusNodeId);
+  if (!start) return null;
+  const nodeIds = /* @__PURE__ */ new Set([start.id]);
+  const focusBranch = start.branchId;
+  if (focusBranch && focusBranch !== "main") {
+    for (const n of nodes) {
+      if (n.branchId === focusBranch) nodeIds.add(n.id);
+    }
+  }
+  const queue2 = [...nodeIds];
+  while (queue2.length > 0) {
+    const id = queue2.shift();
+    const cur = nodeById.get(id);
+    if (!cur) continue;
+    if (cur.parentId && nodeById.has(cur.parentId) && !nodeIds.has(cur.parentId)) {
+      nodeIds.add(cur.parentId);
+      queue2.push(cur.parentId);
+    }
+  }
+  if (focusBranch && focusBranch !== "main") {
+    for (const e of edges) {
+      if (e.kind === "merge" && e.branchId === focusBranch) nodeIds.add(e.toId);
+    }
+  }
+  const mergeBranches = Array.isArray(start.mergeFromBranchIds) ? start.mergeFromBranchIds : start.mergeFromBranchId ? [start.mergeFromBranchId] : [];
+  for (const mb of mergeBranches) {
+    for (const n of nodes) {
+      if (n.branchId === mb) nodeIds.add(n.id);
+    }
+  }
+  const edgeIds = /* @__PURE__ */ new Set();
+  for (const e of edges) {
+    if (nodeIds.has(e.fromId) && nodeIds.has(e.toId)) edgeIds.add(e.id);
+  }
+  return { nodeIds, edgeIds };
+}
+function applyBranchCollapse(nodes = [], collapsedBranches = /* @__PURE__ */ new Set()) {
+  if (!collapsedBranches || collapsedBranches.size === 0) {
+    return { visibleNodes: nodes, hiddenCountByHead: /* @__PURE__ */ new Map(), branchSizes: countBranchSizes(nodes) };
+  }
+  const branchSizes = countBranchSizes(nodes);
+  const seenHead = /* @__PURE__ */ new Map();
+  const hiddenCountByHead = /* @__PURE__ */ new Map();
+  const visibleNodes = [];
+  for (const node of nodes) {
+    const collapsible = node.branchId !== "main" && (branchSizes.get(node.branchId) ?? 0) > 1;
+    if (collapsible && collapsedBranches.has(node.branchId)) {
+      const headId = seenHead.get(node.branchId);
+      if (!headId) {
+        seenHead.set(node.branchId, node.id);
+        hiddenCountByHead.set(node.id, 0);
+        visibleNodes.push(node);
+      } else {
+        hiddenCountByHead.set(headId, (hiddenCountByHead.get(headId) ?? 0) + 1);
+      }
+      continue;
+    }
+    visibleNodes.push(node);
+  }
+  return { visibleNodes, hiddenCountByHead, branchSizes };
+}
+function countBranchSizes(nodes = []) {
+  const counts2 = /* @__PURE__ */ new Map();
+  for (const node of nodes) {
+    if (!node?.branchId || node.branchId === "main") continue;
+    counts2.set(node.branchId, (counts2.get(node.branchId) ?? 0) + 1);
+  }
+  return counts2;
+}
+
+// src/client/chat-map-app.js
+var import_react129 = require("react");
+init_i18n();
+init_text();
+var SparkIcon = () => (0, import_react129.createElement)(
+  "svg",
+  { width: 13, height: 13, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+  (0, import_react129.createElement)("path", { d: "M10 2.5l1.6 4.7 4.7 1.6-4.7 1.6L10 15.1l-1.6-4.7-4.7-1.6 4.7-1.6z" }),
+  (0, import_react129.createElement)("path", { d: "M15.8 13.5l.6 1.8 1.8.6-1.8.6-.6 1.8-.6-1.8-1.8-.6 1.8-.6z" })
+);
+var RefreshIcon2 = () => (0, import_react129.createElement)(
+  "svg",
+  { width: 14, height: 14, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.55, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+  (0, import_react129.createElement)("path", { d: "M15.5 10a5.5 5.5 0 1 1-1.55-3.82" }),
+  (0, import_react129.createElement)("path", { d: "M15.5 3.6v3.4h-3.4" })
+);
+var JumpArrowIcon = () => (0, import_react129.createElement)(
+  "svg",
+  { width: 12, height: 12, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+  (0, import_react129.createElement)("path", { d: "M5.5 10h9M10.5 6l4 4-4 4" })
+);
+var OriginMarkIcon = () => (0, import_react129.createElement)(
+  "svg",
+  { width: 14, height: 14, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.6, "aria-hidden": true },
+  (0, import_react129.createElement)("circle", { cx: 10, cy: 10, r: 6.5 }),
+  (0, import_react129.createElement)("circle", { cx: 10, cy: 10, r: 2.2, fill: "currentColor", stroke: "none" })
+);
+var SendDraftIcon = () => (0, import_react129.createElement)(
+  "svg",
+  { width: 12, height: 12, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.65, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+  (0, import_react129.createElement)("path", { d: "M4 10h11M11 6l4 4-4 4" })
+);
+var ShareGroupIcon = () => (0, import_react129.createElement)(
+  "svg",
+  { width: 12, height: 12, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.55, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
+  (0, import_react129.createElement)("circle", { cx: 7.5, cy: 7.5, r: 2.6 }),
+  (0, import_react129.createElement)("path", { d: "M3 15.8c.5-2.3 2.2-3.7 4.5-3.7s4 1.4 4.5 3.7" }),
+  (0, import_react129.createElement)("path", { d: "M13 6.2a2.4 2.4 0 0 1 0 4.3M14.5 12.6c1.2.5 2 1.6 2.3 3.2" })
+);
+function formatTurnLabel(turn, endTurn) {
+  if (!Number.isInteger(turn)) return "";
+  if (Number.isInteger(endTurn) && endTurn > turn) return `T${turn}–${endTurn}`;
+  return `T${turn}`;
+}
+function samePrefix(a, b2) {
+  const norm3 = (s) => String(s ?? "").replace(/…+$/, "").replace(/\s+/g, "").trim().toLowerCase();
+  const na = norm3(a);
+  const nb = norm3(b2);
+  if (!na || !nb) return false;
+  return na === nb || na.startsWith(nb) || nb.startsWith(na);
+}
+function formatShortTime(ms) {
+  if (!Number.isFinite(ms)) return "";
+  try {
+    const d = new Date(ms);
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm2 = String(d.getMinutes()).padStart(2, "0");
+    return `${hh}:${mm2}`;
+  } catch {
+    return "";
+  }
+}
+function useActiveTranscriptTurn(sessionId, enabled) {
+  const [activeTurn, setActiveTurn] = (0, import_react129.useState)(null);
+  (0, import_react129.useEffect)(() => {
+    if (!enabled || !sessionId || typeof document === "undefined") {
+      setActiveTurn(null);
+      return void 0;
+    }
+    let frame3 = 0;
+    const measure = () => {
+      frame3 = 0;
+      const scroller = document.querySelector("[data-bt-scroll]");
+      if (!scroller) return;
+      const box = scroller.getBoundingClientRect();
+      const focusY = box.top + Math.min(box.height * 0.36, 260);
+      const rows2 = scroller.querySelectorAll("[data-bt-message-turn]");
+      let bestTurn = null;
+      let bestDist = Infinity;
+      for (const row of rows2) {
+        const turnAttr = row.getAttribute("data-bt-message-turn");
+        const turn = Number(turnAttr);
+        if (!Number.isInteger(turn)) continue;
+        const r = row.getBoundingClientRect();
+        if (r.bottom < box.top || r.top > box.bottom) continue;
+        const dist = Math.abs(r.top - focusY);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestTurn = turn;
+        }
+      }
+      if (bestTurn !== null) {
+        setActiveTurn((prev) => prev === bestTurn ? prev : bestTurn);
+      }
+    };
+    const schedule = () => {
+      if (!frame3 && typeof requestAnimationFrame === "function") frame3 = requestAnimationFrame(measure);
+    };
+    const onScroll = (event) => {
+      if (event?.target instanceof Element && !event.target.hasAttribute("data-bt-scroll")) return;
+      schedule();
+    };
+    document.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", schedule);
+    schedule();
+    return () => {
+      if (frame3 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame3);
+      document.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [sessionId, enabled]);
+  return activeTurn;
+}
+function laneToneClass(lane) {
+  if (lane === 1) return "bt-cmap-lane-1";
+  if (lane >= 2) return "bt-cmap-lane-2";
+  return "bt-cmap-lane-0";
+}
+function FlowRailSvg({ graph, lineage, activeNodeId, inViewNodeId, selectedNodeId }) {
+  if (graph.points.length === 0) return null;
+  const dimming = lineage !== null;
+  return (0, import_react129.createElement)(
+    "svg",
+    {
+      className: "bt-cmap-rail",
+      width: graph.railWidth,
+      height: graph.height,
+      viewBox: `0 0 ${graph.railWidth} ${graph.height}`,
+      "aria-hidden": true
+    },
+    graph.edges.map((edge) => {
+      const lit = !dimming || lineage.edgeIds.has(edge.id);
+      const cls = [
+        "bt-cmap-edge",
+        `bt-cmap-edge-${edge.kind}`,
+        laneToneClass(edge.lane),
+        dimming ? lit ? "is-lit" : "is-dim" : ""
+      ].filter(Boolean).join(" ");
+      return (0, import_react129.createElement)("path", { key: edge.id, d: edge.d, className: cls });
+    }),
+    graph.stubs.map((stub) => {
+      const lit = !dimming || lineage.nodeIds.has(stub.nodeId);
+      const cls = [
+        "bt-cmap-stub",
+        laneToneClass(stub.lane),
+        dimming ? lit ? "is-lit" : "is-dim" : ""
+      ].filter(Boolean).join(" ");
+      return (0, import_react129.createElement)("line", { key: stub.id, x1: stub.x, y1: stub.y1, x2: stub.x, y2: stub.y2, className: cls });
+    }),
+    graph.points.map((pt) => {
+      const lit = !dimming || lineage.nodeIds.has(pt.id);
+      const isNow = pt.id === inViewNodeId;
+      const isSelected = pt.id === selectedNodeId || pt.id === activeNodeId;
+      const groupCls = [
+        "bt-cmap-pt",
+        `bt-cmap-pt-${pt.kind}`,
+        laneToneClass(pt.lane),
+        dimming ? lit ? "is-lit" : "is-dim" : "",
+        isNow ? "is-now" : "",
+        isSelected ? "is-selected" : ""
+      ].filter(Boolean).join(" ");
+      if (pt.kind === "origin") {
+        return (0, import_react129.createElement)(
+          "g",
+          { key: pt.id, className: groupCls },
+          (0, import_react129.createElement)("circle", { cx: pt.x, cy: pt.y, r: 8, className: "bt-cmap-pt-halo" }),
+          (0, import_react129.createElement)("circle", { cx: pt.x, cy: pt.y, r: 4.5, className: "bt-cmap-pt-fill" }),
+          (0, import_react129.createElement)("circle", { cx: pt.x, cy: pt.y, r: 1.6, className: "bt-cmap-pt-core" })
+        );
+      }
+      if (pt.kind === "merge") {
+        return (0, import_react129.createElement)(
+          "g",
+          { key: pt.id, className: groupCls },
+          isNow || isSelected ? (0, import_react129.createElement)("circle", { cx: pt.x, cy: pt.y, r: 8.5, className: "bt-cmap-pt-ring" }) : null,
+          (0, import_react129.createElement)("circle", { cx: pt.x, cy: pt.y, r: 5, className: "bt-cmap-pt-merge-outer" }),
+          (0, import_react129.createElement)("circle", { cx: pt.x, cy: pt.y, r: 2, className: "bt-cmap-pt-merge-inner" })
+        );
+      }
+      if (pt.kind === "decision") {
+        return (0, import_react129.createElement)(
+          "g",
+          { key: pt.id, className: groupCls },
+          isNow || isSelected ? (0, import_react129.createElement)("circle", { cx: pt.x, cy: pt.y, r: 8.5, className: "bt-cmap-pt-ring" }) : null,
+          (0, import_react129.createElement)("rect", {
+            x: pt.x - 3.6,
+            y: pt.y - 3.6,
+            width: 7.2,
+            height: 7.2,
+            rx: 1.2,
+            transform: `rotate(45 ${pt.x} ${pt.y})`,
+            className: "bt-cmap-pt-fill"
+          })
+        );
+      }
+      if (pt.kind === "open" || pt.status === "open") {
+        return (0, import_react129.createElement)(
+          "g",
+          { key: pt.id, className: groupCls },
+          isNow || isSelected ? (0, import_react129.createElement)("circle", { cx: pt.x, cy: pt.y, r: 8.5, className: "bt-cmap-pt-ring" }) : null,
+          (0, import_react129.createElement)("circle", { cx: pt.x, cy: pt.y, r: 4.1, className: "bt-cmap-pt-open" })
+        );
+      }
+      return (0, import_react129.createElement)(
+        "g",
+        { key: pt.id, className: groupCls },
+        isNow || isSelected ? (0, import_react129.createElement)("circle", { cx: pt.x, cy: pt.y, r: 8, className: "bt-cmap-pt-ring" }) : null,
+        (0, import_react129.createElement)("circle", { cx: pt.x, cy: pt.y, r: pt.status === "active" ? 4.1 : 3.5, className: "bt-cmap-pt-fill" })
+      );
+    })
+  );
+}
+function FlowNodeRow({
+  node,
+  branch,
+  mergedBranchLabels,
+  isBranchHead,
+  branchSize,
+  hiddenCount,
+  isCollapsed,
+  linkedTodos,
+  showPartTag,
+  dimmed,
+  isSelected,
+  isInView,
+  isExpanded,
+  earlierHint,
+  readOnly,
+  todoBusy,
+  onHover,
+  onJump,
+  onToggleExpand,
+  onToggleCollapse,
+  onOpenTodosForNode,
+  onToggleTodo,
+  onAskNode,
+  onAddTodoFromNode,
+  registerAnchor
+}) {
+  const openLinked = linkedTodos.filter((item) => !item.done);
+  const turnLabel = formatTurnLabel(node.turn, node.endTurn);
+  const timeLabel = formatShortTime(node.time);
+  const isSide = (node.lane ?? 0) > 0;
+  const showBranchTag = Boolean(isSide && isBranchHead && branch?.label && !samePrefix(node.title, branch.label));
+  const showCollapseBtn = isBranchHead && branchSize > 1;
+  const rowCls = [
+    "bt-cmap-row",
+    laneToneClass(node.lane),
+    isSide ? "is-side" : "is-main",
+    node.kind === "merge" ? "is-merge" : "",
+    dimmed ? "is-dim" : "",
+    isSelected ? "is-selected" : "",
+    isInView ? "is-now" : ""
+  ].filter(Boolean).join(" ");
+  return (0, import_react129.createElement)(
+    "div",
+    {
+      role: "listitem",
+      className: rowCls,
+      "data-node-id": node.id,
+      "data-kind": node.kind,
+      "data-lane": node.lane ?? 0,
+      onMouseEnter: () => onHover(node.id),
+      onMouseLeave: () => onHover(null)
+    },
+    (0, import_react129.createElement)(
+      "div",
+      { className: "bt-cmap-row-main" },
+      (0, import_react129.createElement)(
+        "button",
+        {
+          type: "button",
+          className: "bt-cmap-row-hit",
+          "aria-current": isSelected || isInView ? "location" : void 0,
+          title: turnLabel ? t("Jump to {turn}", { turn: turnLabel }) : t("Jump to message"),
+          onClick: () => onJump(node)
+        },
+        (0, import_react129.createElement)(
+          "span",
+          { className: "bt-cmap-row-head" },
+          (0, import_react129.createElement)("span", { className: "bt-cmap-dot-anchor", ref: (el) => registerAnchor(node.id, el), "aria-hidden": true }),
+          (0, import_react129.createElement)("span", { className: "bt-cmap-row-title" }, node.title),
+          turnLabel ? (0, import_react129.createElement)(
+            "span",
+            { className: "bt-cmap-turn", title: timeLabel || void 0 },
+            turnLabel,
+            (0, import_react129.createElement)("span", { className: "bt-cmap-jump-ico", "aria-hidden": true }, (0, import_react129.createElement)(JumpArrowIcon))
+          ) : null
+        ),
+        node.summary ? (0, import_react129.createElement)("span", { className: "bt-cmap-row-sum" }, node.summary) : null
+      ),
+      (0, import_react129.createElement)("button", {
+        type: "button",
+        className: "bt-cmap-expand-btn",
+        "aria-expanded": isExpanded,
+        "aria-label": isExpanded ? t("Hide node details") : t("Show node details"),
+        title: isExpanded ? t("Hide details") : t("Details"),
+        onClick: (event) => {
+          event.stopPropagation();
+          onToggleExpand(node.id);
+        }
+      }, (0, import_react129.createElement)(isExpanded ? ChevronDownIcon : ChevronRightIcon))
+    ),
+    showPartTag || node.speaker || mergedBranchLabels.length > 0 || showBranchTag || isSide && node.status === "open" || openLinked.length > 0 || showCollapseBtn ? (0, import_react129.createElement)(
+      "div",
+      { className: "bt-cmap-row-tags" },
+      showPartTag ? (0, import_react129.createElement)("span", { className: "bt-cmap-tag" }, t("Part {n}", { n: (node.partIndex ?? 0) + 1 })) : null,
+      node.speaker ? (0, import_react129.createElement)("span", { className: "bt-cmap-tag" }, node.speaker) : null,
+      mergedBranchLabels.length > 0 ? (0, import_react129.createElement)(
+        "span",
+        { className: "bt-cmap-tag bt-cmap-tag-merge" },
+        t("Merged {label}", { label: mergedBranchLabels.join(", ") })
+      ) : null,
+      showBranchTag ? (0, import_react129.createElement)("span", { className: `bt-cmap-tag bt-cmap-tag-branch ${laneToneClass(node.lane)}` }, branch.label) : null,
+      isSide && node.status === "open" ? (0, import_react129.createElement)("span", { className: `bt-cmap-tag bt-cmap-tag-open ${laneToneClass(node.lane)}` }, t("Open branch")) : null,
+      showCollapseBtn ? (0, import_react129.createElement)("button", {
+        type: "button",
+        className: "bt-cmap-tag-btn",
+        onClick: (event) => {
+          event.stopPropagation();
+          onToggleCollapse(node.branchId);
+        }
+      }, isCollapsed ? t("+{count} hidden", { count: hiddenCount }) : t("Fold {count}", { count: branchSize })) : null,
+      openLinked.length > 0 ? (0, import_react129.createElement)("button", {
+        type: "button",
+        className: "bt-cmap-tag-btn bt-cmap-tag-todo",
+        onClick: (event) => {
+          event.stopPropagation();
+          onOpenTodosForNode(node.id);
+        }
+      }, (0, import_react129.createElement)(ListCheckIcon), openLinked.length === 1 ? t("1 to-do") : t("{count} to-dos", { count: openLinked.length })) : null
+    ) : null,
+    isExpanded ? (0, import_react129.createElement)(
+      "div",
+      { className: "bt-cmap-detail" },
+      node.snippet ? (0, import_react129.createElement)("blockquote", { className: "bt-cmap-snippet" }, node.snippet) : null,
+      earlierHint ? (0, import_react129.createElement)("p", { className: "bt-cmap-earlier-note" }, t("This node is in an earlier part. Scroll up in the chat to load earlier messages.")) : null,
+      linkedTodos.length > 0 ? (0, import_react129.createElement)(
+        "div",
+        { className: "bt-cmap-detail-todos" },
+        linkedTodos.map((item) => (0, import_react129.createElement)(
+          "label",
+          {
+            key: item.id,
+            className: "bt-cmap-mini-todo",
+            "data-checked": item.done || void 0
+          },
+          (0, import_react129.createElement)("input", {
+            type: "checkbox",
+            className: "bt-cmap-cb-in",
+            checked: item.done === true,
+            disabled: readOnly || todoBusy,
+            onChange: () => onToggleTodo(item)
+          }),
+          (0, import_react129.createElement)("span", { className: "bt-cmap-cb", "aria-hidden": true }, item.done ? (0, import_react129.createElement)(CheckIcon) : null),
+          (0, import_react129.createElement)("span", { className: "bt-cmap-mini-todo-text" }, item.text)
+        ))
+      ) : null,
+      (0, import_react129.createElement)(
+        "div",
+        { className: "bt-cmap-detail-actions" },
+        (0, import_react129.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => onJump(node) }, t("Jump to chat")),
+        !readOnly ? (0, import_react129.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => onAskNode(node) }, t("Add to chat")) : null,
+        !readOnly ? (0, import_react129.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: todoBusy, onClick: () => onAddTodoFromNode(node) }, t("Save as to-do")) : null
+      )
+    ) : null
+  );
+}
+function TodoRow({ item, isGroup: isGroup2, readOnly, busy, highlighted, onToggle, onRemove, onJump, onAsk, onSyncRoom }) {
+  const turnLabel = Number.isInteger(item.turn) ? `T${item.turn}` : "";
+  const isShared = item.source === "room" || Boolean(item.syncedRoomTodoId);
+  return (0, import_react129.createElement)(
+    "div",
+    {
+      role: "listitem",
+      className: ["bt-cmap-todo", item.done ? "is-done" : "", highlighted ? "is-highlight" : ""].filter(Boolean).join(" "),
+      "data-todo-id": item.id
+    },
+    (0, import_react129.createElement)(
+      "label",
+      { className: "bt-cmap-todo-check", "data-checked": item.done || void 0 },
+      (0, import_react129.createElement)("input", {
+        type: "checkbox",
+        className: "bt-cmap-cb-in",
+        checked: item.done === true,
+        disabled: readOnly || busy,
+        "aria-label": item.done ? t("Mark incomplete: {text}", { text: item.text }) : t("Mark complete: {text}", { text: item.text }),
+        onChange: () => onToggle(item)
+      }),
+      (0, import_react129.createElement)("span", { className: "bt-cmap-cb", "aria-hidden": true }, item.done ? (0, import_react129.createElement)(CheckIcon) : null)
+    ),
+    (0, import_react129.createElement)(
+      "div",
+      { className: "bt-cmap-todo-body" },
+      (0, import_react129.createElement)("span", { className: "bt-cmap-todo-text" }, item.text),
+      (0, import_react129.createElement)(
+        "div",
+        { className: "bt-cmap-todo-meta" },
+        turnLabel ? (0, import_react129.createElement)("button", {
+          type: "button",
+          className: "bt-cmap-tag-btn",
+          title: t("Jump to {turn}", { turn: turnLabel }),
+          onClick: () => onJump(item)
+        }, turnLabel) : null,
+        isShared ? (0, import_react129.createElement)("span", { className: "bt-cmap-tag bt-cmap-tag-merge" }, t("Shared")) : null,
+        item.source === "user" ? (0, import_react129.createElement)("span", { className: "bt-cmap-tag" }, t("Manual")) : null
+      )
+    ),
+    (0, import_react129.createElement)(
+      "div",
+      { className: "bt-cmap-todo-acts" },
+      !readOnly && !item.done ? (0, import_react129.createElement)("button", {
+        type: "button",
+        className: "bt-cmap-act",
+        title: t("Add to chat"),
+        "aria-label": t("Add to chat"),
+        onClick: () => onAsk(item)
+      }, (0, import_react129.createElement)(SendDraftIcon)) : null,
+      !readOnly && isGroup2 && !isShared ? (0, import_react129.createElement)("button", {
+        type: "button",
+        className: "bt-cmap-act",
+        disabled: busy,
+        title: t("Add to group to-dos"),
+        "aria-label": t("Add to group to-dos"),
+        onClick: () => onSyncRoom(item)
+      }, (0, import_react129.createElement)(ShareGroupIcon)) : null,
+      !readOnly ? (0, import_react129.createElement)("button", {
+        type: "button",
+        className: "bt-cmap-act bt-cmap-act-del",
+        disabled: busy,
+        title: t("Remove to-do"),
+        "aria-label": t("Remove to-do"),
+        onClick: () => onRemove(item)
+      }, (0, import_react129.createElement)(CloseIcon)) : null
+    )
+  );
+}
+var noSessions = () => "";
+var noStatus = () => false;
+function ChatMapView({ subject, roster, actions, visible = true, useSessions = noSessions, useSessionStatus = noStatus }) {
+  const bot = roster?.byId?.[subject];
+  const room2 = roster?.roomsById?.[subject];
+  const isGroup2 = room2 !== void 0;
+  const scopeId = bot?.id ?? room2?.id ?? subject;
+  const activeSessionId = bot ? currentPart(bot) : room2 ? room2.sessionId ?? room2.id : subject;
+  const readOnly = Boolean(roster?.readOnly);
+  const turnSignal = useSessions((list) => {
+    const outline2 = list ? turnOutlineOf(list, activeSessionId) : null;
+    const count = Array.isArray(outline2) ? outline2.length : 0;
+    const replies = Array.isArray(outline2) ? outline2.reduce((sum, entry) => sum + (entry?.response ? 1 : 0), 0) : 0;
+    return `${count}:${replies}`;
+  });
+  const running = useSessionStatus((map2) => map2?.get?.(activeSessionId)?.running === true);
+  const roomSeq = room2?.seq ?? 0;
+  const roomTodoSig = isGroup2 ? (room2?.todos ?? []).map((item) => `${item.id}:${item.done ? 1 : 0}`).join(",") : "";
+  const [tab, setTab] = (0, import_react129.useState)("flow");
+  const [range, setRange] = (0, import_react129.useState)("current");
+  const [state, setState] = (0, import_react129.useState)({
+    loading: true,
+    analyzing: false,
+    map: null,
+    staleCount: 0,
+    hasEarlierParts: false,
+    partCount: 1,
+    error: null
+  });
+  const [hoveredNodeId, setHoveredNodeId] = (0, import_react129.useState)(null);
+  const [hoveredBranchId, setHoveredBranchId] = (0, import_react129.useState)(null);
+  const [selectedNodeId, setSelectedNodeId] = (0, import_react129.useState)(null);
+  const [expandedNodeId, setExpandedNodeId] = (0, import_react129.useState)(null);
+  const [earlierHintNodeId, setEarlierHintNodeId] = (0, import_react129.useState)(null);
+  const [collapsedBranches, setCollapsedBranches] = (0, import_react129.useState)(() => /* @__PURE__ */ new Set());
+  const [todoDraft, setTodoDraft] = (0, import_react129.useState)("");
+  const [todoFilterNodeId, setTodoFilterNodeId] = (0, import_react129.useState)(null);
+  const [todoPending, setTodoPending] = (0, import_react129.useState)(0);
+  const todoBusy = todoPending > 0;
+  const listRef = (0, import_react129.useRef)(null);
+  const anchorRefs = (0, import_react129.useRef)(/* @__PURE__ */ new Map());
+  const [rowCenters, setRowCenters] = (0, import_react129.useState)(() => /* @__PURE__ */ Object.create(null));
+  const mountedRef = (0, import_react129.useRef)(true);
+  const reqGenRef = (0, import_react129.useRef)(0);
+  const analyzeGenRef = (0, import_react129.useRef)(0);
+  const todoGenRef = (0, import_react129.useRef)(0);
+  const loadAbortRef = (0, import_react129.useRef)(null);
+  const activeKey = `${scopeId ?? ""}\0${activeSessionId ?? ""}\0${range}`;
+  const activeKeyRef = (0, import_react129.useRef)(activeKey);
+  activeKeyRef.current = activeKey;
+  (0, import_react129.useEffect)(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadAbortRef.current?.abort();
+    };
+  }, []);
+  (0, import_react129.useEffect)(() => {
+    setHoveredNodeId(null);
+    setHoveredBranchId(null);
+    setSelectedNodeId(null);
+    setExpandedNodeId(null);
+    setEarlierHintNodeId(null);
+    setCollapsedBranches(/* @__PURE__ */ new Set());
+    setTodoDraft("");
+    setTodoFilterNodeId(null);
+    analyzeGenRef.current += 1;
+    setRange("current");
+    setState((prev) => ({ ...prev, loading: true, analyzing: false, error: null }));
+  }, [scopeId]);
+  const loadMap = (0, import_react129.useCallback)(async (targetRange = range, { silent = false } = {}) => {
+    if (!scopeId) return;
+    const targetKey = `${scopeId}\0${activeSessionId ?? ""}\0${targetRange}`;
+    const gen = ++reqGenRef.current;
+    loadAbortRef.current?.abort();
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    loadAbortRef.current = controller;
+    if (!silent) setState((prev) => ({ ...prev, loading: prev.map === null || prev.map.scopeId !== scopeId, error: null }));
+    try {
+      const res = await call("chat-map-read", { sessionId: activeSessionId, range: targetRange }, controller?.signal);
+      if (!mountedRef.current || gen !== reqGenRef.current || activeKeyRef.current !== targetKey) return;
+      setState({
+        loading: false,
+        analyzing: res?.analyzing === true,
+        map: res?.map ?? null,
+        staleCount: Number.isFinite(res?.staleCount) ? res.staleCount : 0,
+        hasEarlierParts: res?.hasEarlierParts === true,
+        partCount: Number.isInteger(res?.partCount) ? res.partCount : 1,
+        error: typeof res?.lastError === "string" && res.lastError ? res.lastError : null
+      });
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      if (!mountedRef.current || gen !== reqGenRef.current || activeKeyRef.current !== targetKey) return;
+      setState((prev) => ({ ...prev, loading: false, error: hostText(error?.message ?? String(error)) }));
+    }
+  }, [scopeId, activeSessionId, range]);
+  const lastImmediateKeyRef = (0, import_react129.useRef)("");
+  (0, import_react129.useEffect)(() => {
+    if (!visible) return void 0;
+    const silent = state.map !== null && state.map.scopeId === scopeId && state.map.scopeRange === range && lastImmediateKeyRef.current === activeKey;
+    lastImmediateKeyRef.current = activeKey;
+    if (!silent) {
+      void loadMap(range, { silent: false });
+      return () => {
+        loadAbortRef.current?.abort();
+      };
+    }
+    const timer3 = setTimeout(() => {
+      void loadMap(range, { silent: true });
+    }, 120);
+    return () => {
+      clearTimeout(timer3);
+      loadAbortRef.current?.abort();
+    };
+  }, [visible, activeKey, scopeId, activeSessionId, range, turnSignal, running, roomSeq, roomTodoSig, loadMap]);
+  const runAnalyze = (0, import_react129.useCallback)(async () => {
+    if (readOnly || !activeSessionId) return;
+    const targetKey = activeKeyRef.current;
+    const gen = ++reqGenRef.current;
+    const analyzeGen = ++analyzeGenRef.current;
+    loadAbortRef.current?.abort();
+    setState((prev) => ({ ...prev, analyzing: true, error: null }));
+    try {
+      const res = await call("chat-map-analyze", { sessionId: activeSessionId, range, lang: language() });
+      if (!mountedRef.current || activeKeyRef.current !== targetKey || analyzeGen !== analyzeGenRef.current) return;
+      if (res?.cancelled) {
+        setState((prev) => ({ ...prev, analyzing: false }));
+        return;
+      }
+      reqGenRef.current = Math.max(reqGenRef.current, gen) + 1;
+      setState({
+        loading: false,
+        analyzing: false,
+        map: res?.map ?? null,
+        staleCount: Number.isFinite(res?.staleCount) ? res.staleCount : 0,
+        hasEarlierParts: res?.hasEarlierParts === true,
+        partCount: Number.isInteger(res?.partCount) ? res.partCount : 1,
+        error: null
+      });
+    } catch (error) {
+      if (!mountedRef.current || activeKeyRef.current !== targetKey || analyzeGen !== analyzeGenRef.current) return;
+      setState((prev) => ({ ...prev, analyzing: false, error: hostText(error?.message ?? String(error)) }));
+    }
+  }, [readOnly, activeSessionId, range]);
+  const cancelAnalyze = (0, import_react129.useCallback)(async () => {
+    const targetKey = activeKeyRef.current;
+    const cancelGen = ++analyzeGenRef.current;
+    try {
+      await call("chat-map-cancel", { sessionId: activeSessionId, range });
+    } catch {
+    }
+    if (mountedRef.current && activeKeyRef.current === targetKey && cancelGen === analyzeGenRef.current) {
+      setState((prev) => ({ ...prev, analyzing: false }));
+    }
+  }, [activeSessionId, range]);
+  const mutateTodo = (0, import_react129.useCallback)(async (payload) => {
+    if (readOnly || !activeSessionId) return false;
+    const targetKey = activeKeyRef.current;
+    const todoGen = ++todoGenRef.current;
+    setTodoPending((count) => count + 1);
+    try {
+      const req = { sessionId: activeSessionId, range, ...payload };
+      const res = typeof actions?.chatMapTodo === "function" ? await actions.chatMapTodo(req) : await call("chat-map-todo", req);
+      if (!mountedRef.current || activeKeyRef.current !== targetKey) return true;
+      if (todoGen === todoGenRef.current && Array.isArray(res?.todos)) {
+        reqGenRef.current += 1;
+        loadAbortRef.current?.abort();
+        setState((prev) => prev.map ? { ...prev, error: null, map: { ...prev.map, todos: res.todos } } : prev);
+      }
+      return true;
+    } catch (error) {
+      if (mountedRef.current && activeKeyRef.current === targetKey) {
+        setState((prev) => ({ ...prev, error: hostText(error?.message ?? String(error)) }));
+      }
+      return false;
+    } finally {
+      if (mountedRef.current) setTodoPending((count) => Math.max(0, count - 1));
+    }
+  }, [readOnly, activeSessionId, range, actions]);
+  const map = state.map;
+  const allNodes = Array.isArray(map?.nodes) ? map.nodes : [];
+  const allBranches = Array.isArray(map?.branches) ? map.branches : [];
+  const branchById = (0, import_react129.useMemo)(() => new Map(allBranches.map((b2) => [b2.id, b2])), [allBranches]);
+  const allTodos = Array.isArray(map?.todos) ? map.todos : [];
+  const openTodos = (0, import_react129.useMemo)(() => allTodos.filter((item) => !item.done), [allTodos]);
+  const doneTodos = (0, import_react129.useMemo)(() => allTodos.filter((item) => item.done), [allTodos]);
+  const todosByNode = (0, import_react129.useMemo)(() => {
+    const grouped3 = /* @__PURE__ */ new Map();
+    for (const item of allTodos) {
+      if (!item.nodeId) continue;
+      const bucket = grouped3.get(item.nodeId) ?? [];
+      bucket.push(item);
+      grouped3.set(item.nodeId, bucket);
+    }
+    return grouped3;
+  }, [allTodos]);
+  const { visibleNodes, hiddenCountByHead, branchSizes } = (0, import_react129.useMemo)(
+    () => applyBranchCollapse(allNodes, collapsedBranches),
+    [allNodes, collapsedBranches]
+  );
+  const branchHeadId = (0, import_react129.useMemo)(() => {
+    const heads = /* @__PURE__ */ new Map();
+    for (const node of visibleNodes) {
+      if (node.branchId && node.branchId !== "main" && !heads.has(node.branchId)) {
+        heads.set(node.branchId, node.id);
+      }
+    }
+    return heads;
+  }, [visibleNodes]);
+  const openBranchSet = (0, import_react129.useMemo)(() => new Set(
+    allBranches.filter((b2) => b2.id !== "main" && b2.status === "open").map((b2) => b2.id)
+  ), [allBranches]);
+  const activeTurn = useActiveTranscriptTurn(activeSessionId, visible && tab === "flow" && allNodes.length > 0);
+  const inViewNodeId = (0, import_react129.useMemo)(() => {
+    if (!Number.isInteger(activeTurn) || visibleNodes.length === 0) return null;
+    const exact = visibleNodes.find((node) => node.isCurrentPart !== false && Number.isInteger(node.turn) && (node.turn === activeTurn || Number.isInteger(node.endTurn) && activeTurn >= node.turn && activeTurn <= node.endTurn));
+    if (exact) return exact.id;
+    let closest = null;
+    for (const node of visibleNodes) {
+      if (node.isCurrentPart !== false && Number.isInteger(node.turn) && node.turn <= activeTurn) {
+        closest = node.id;
+      }
+    }
+    return closest;
+  }, [activeTurn, visibleNodes]);
+  const registerAnchor = (0, import_react129.useCallback)((id, el) => {
+    if (el) anchorRefs.current.set(id, el);
+    else anchorRefs.current.delete(id);
+  }, []);
+  const measureCenters = (0, import_react129.useCallback)(() => {
+    const container = listRef.current;
+    if (!container) return;
+    const containerRect = container.getBoundingClientRect?.();
+    if (!containerRect) return;
+    const next = /* @__PURE__ */ Object.create(null);
+    let changed = false;
+    for (const node of visibleNodes) {
+      const el = anchorRefs.current.get(node.id);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      const y = Math.round((r.top + r.height / 2 - containerRect.top) * 2) / 2;
+      next[node.id] = y;
+    }
+    setRowCenters((prev) => {
+      const prevKeys = Object.keys(prev);
+      const nextKeys = Object.keys(next);
+      if (prevKeys.length !== nextKeys.length) changed = true;
+      else {
+        for (const k of nextKeys) {
+          if (Math.abs((prev[k] ?? -999) - next[k]) >= 0.5) {
+            changed = true;
+            break;
+          }
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [visibleNodes]);
+  (0, import_react129.useLayoutEffect)(() => {
+    if (tab !== "flow" || !visible) return void 0;
+    measureCenters();
+    const container = listRef.current;
+    if (!container || typeof ResizeObserver !== "function") return void 0;
+    const ro = new ResizeObserver(() => measureCenters());
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [tab, visible, measureCenters, expandedNodeId, earlierHintNodeId, collapsedBranches]);
+  const graph = (0, import_react129.useMemo)(
+    () => computeFlowGraph(visibleNodes, rowCenters, { openBranches: openBranchSet }),
+    [visibleNodes, rowCenters, openBranchSet]
+  );
+  const focusNodeId = (0, import_react129.useMemo)(() => {
+    if (hoveredNodeId) return hoveredNodeId;
+    if (hoveredBranchId) {
+      if (hoveredBranchId === "main") return visibleNodes.filter((n) => n.branchId === "main").at(-1)?.id ?? null;
+      return visibleNodes.filter((n) => n.branchId === hoveredBranchId).at(-1)?.id ?? null;
+    }
+    return null;
+  }, [hoveredNodeId, hoveredBranchId, visibleNodes]);
+  const lineage = (0, import_react129.useMemo)(
+    () => focusNodeId ? lineageOf(visibleNodes, graph.edges, focusNodeId) : null,
+    [visibleNodes, graph.edges, focusNodeId]
+  );
+  const latestNode = allNodes.at(-1) ?? null;
+  const activeDetourBranch = latestNode && latestNode.branchId !== "main" ? branchById.get(latestNode.branchId) ?? null : null;
+  const jumpToAnchor = (0, import_react129.useCallback)((anchor, nodeId = null) => {
+    if (!anchor) return;
+    if (nodeId) setSelectedNodeId(nodeId);
+    const targetSession = anchor.sessionId || activeSessionId;
+    const isCurrent = targetSession === activeSessionId;
+    const groupSessionIds = isGroup2 ? [...new Set([room2?.sessionId, room2?.id, ...room2?.ownParts ?? []].filter(Boolean))] : void 0;
+    const jumpSpec = {
+      sessionId: targetSession,
+      ...Number.isInteger(anchor.turn) ? { turn: anchor.turn } : {},
+      ...anchor.messageId ? { messageId: anchor.messageId } : {},
+      snippet: anchor.snippet ?? "",
+      role: anchor.role === "response" ? "response" : "prompt",
+      ...isGroup2 ? { group: true, sessionIds: groupSessionIds } : {}
+    };
+    if (!isCurrent && typeof document !== "undefined") {
+      const mountedRow = findMessageRow(document, jumpSpec);
+      if (mountedRow) {
+        highlightMessage(mountedRow);
+        setEarlierHintNodeId(null);
+        return;
+      }
+      const resolvedNodeId = nodeId ?? allNodes.find((n) => n.sessionId === targetSession && Number.isInteger(anchor.turn) && n.turn === anchor.turn)?.id ?? null;
+      if (resolvedNodeId) {
+        setTab("flow");
+        setTodoFilterNodeId(null);
+        setExpandedNodeId(resolvedNodeId);
+        setEarlierHintNodeId(resolvedNodeId);
+      } else {
+        setState((prev) => ({ ...prev, error: t("This node is in an earlier part. Scroll up in the chat to load earlier messages.") }));
+      }
+      return;
+    }
+    setEarlierHintNodeId(null);
+    if (typeof actions?.openSession === "function") {
+      actions.openSession(activeSessionId, {
+        ...Number.isInteger(anchor.turn) ? { turn: anchor.turn } : {},
+        ...anchor.messageId ? { messageId: anchor.messageId } : {},
+        snippet: anchor.snippet ?? "",
+        role: anchor.role === "response" ? "response" : "prompt",
+        ...isGroup2 ? { group: true, sessionIds: groupSessionIds } : {}
+      });
+    }
+    if (typeof document !== "undefined" && document.querySelector(".bt-panel[data-overlay]")) {
+      actions?.closeOverlay?.();
+    }
+  }, [activeSessionId, isGroup2, room2, actions, allNodes]);
+  const insertDraft = (0, import_react129.useCallback)((text) => {
+    if (!text) return;
+    actions?.draftInsert?.(activeSessionId, text);
+    if (typeof document !== "undefined" && document.querySelector(".bt-panel[data-overlay]")) {
+      actions?.closeOverlay?.();
+    }
+  }, [actions, activeSessionId]);
+  const handleAddTodoSubmit = async (event) => {
+    event?.preventDefault?.();
+    const text = todoDraft.trim();
+    if (!text || todoBusy || readOnly) return;
+    const ok = await mutateTodo({ action: "add", text });
+    if (ok && mountedRef.current) {
+      setTodoDraft((prev) => prev.trim() === text ? "" : prev);
+    }
+  };
+  const toggleCollapseBranch = (branchId) => {
+    setCollapsedBranches((prev) => {
+      const next = new Set(prev);
+      if (next.has(branchId)) next.delete(branchId);
+      else next.add(branchId);
+      return next;
+    });
+  };
+  const sideBranches = allBranches.filter((b2) => b2.id !== "main");
+  const showLegend = sideBranches.length > 0;
+  const hasNodes = allNodes.length > 0;
+  const isAi = map?.mode === "ai";
+  const showOriginSummary = Boolean(
+    map?.origin?.summary && map.origin.summary.trim() !== "" && !samePrefix(map.origin.title, map.origin.summary)
+  );
+  const filteredOpenTodos = todoFilterNodeId ? openTodos.filter((item) => item.nodeId === todoFilterNodeId) : openTodos;
+  const filteredDoneTodos = todoFilterNodeId ? doneTodos.filter((item) => item.nodeId === todoFilterNodeId) : doneTodos;
+  const filterNode = todoFilterNodeId ? allNodes.find((n) => n.id === todoFilterNodeId) : null;
+  return (0, import_react129.createElement)(
+    "div",
+    { className: "bt-sapp bt-cmap", "data-mode": map?.mode ?? "empty" },
+    // Toolbar reusing canonical Segmented control and Side App bar rhythm.
+    (0, import_react129.createElement)(
+      "div",
+      { className: "bt-sapp-bar bt-cmap-bar" },
+      (0, import_react129.createElement)(
+        Segmented,
+        {
+          className: "bt-sapp-seg",
+          label: t("Thread map view"),
+          value: tab
+        },
+        (0, import_react129.createElement)("button", {
+          key: "flow",
+          type: "button",
+          "aria-pressed": tab === "flow",
+          onClick: () => {
+            setTab("flow");
+            setTodoFilterNodeId(null);
+          }
+        }, t("Flow")),
+        (0, import_react129.createElement)("button", {
+          key: "todos",
+          type: "button",
+          "aria-pressed": tab === "todos",
+          onClick: () => setTab("todos")
+        }, t("To-dos"), openTodos.length > 0 ? (0, import_react129.createElement)("span", { className: "bt-sapp-count" }, openTodos.length) : null)
+      ),
+      state.hasEarlierParts ? (0, import_react129.createElement)("button", {
+        type: "button",
+        className: "bt-cmap-scope",
+        "aria-pressed": range === "all",
+        title: range === "all" ? t("Showing all parts ({count})", { count: state.partCount }) : t("Showing current part only"),
+        onClick: () => setRange((prev) => prev === "all" ? "current" : "all")
+      }, range === "all" ? t("All parts") : t("This part")) : null,
+      (0, import_react129.createElement)(
+        "div",
+        { className: "bt-cmap-bar-end" },
+        state.analyzing ? (0, import_react129.createElement)("button", {
+          type: "button",
+          className: "bt-cmap-ai-btn is-busy",
+          onClick: cancelAnalyze
+        }, (0, import_react129.createElement)("span", { className: "bt-cmap-spin", "aria-hidden": true }), t("Cancel")) : !readOnly && hasNodes ? isAi && state.staleCount === 0 ? (0, import_react129.createElement)("button", {
+          type: "button",
+          className: "bt-icon-btn",
+          title: t("Re-analyze with AI"),
+          "aria-label": t("Re-analyze with AI"),
+          onClick: runAnalyze
+        }, (0, import_react129.createElement)(RefreshIcon2)) : (0, import_react129.createElement)(
+          "button",
+          {
+            type: "button",
+            className: "bt-cmap-ai-btn is-accent",
+            title: isAi ? t("Update map with AI") : t("Analyze branches and to-dos with AI"),
+            onClick: runAnalyze
+          },
+          (0, import_react129.createElement)(SparkIcon),
+          isAi ? t("Update") : t("Analyze"),
+          isAi && state.staleCount > 0 ? (0, import_react129.createElement)("span", { className: "bt-cmap-ai-badge" }, state.staleCount) : null
+        ) : null
+      )
+    ),
+    // Quiet single-line status bar when informative.
+    state.error ? (0, import_react129.createElement)(
+      "div",
+      { className: "bt-sapp-status bt-cmap-status", "data-status": "error", role: "alert" },
+      (0, import_react129.createElement)("span", { className: "bt-cmap-status-msg" }, state.error),
+      !readOnly && hasNodes ? (0, import_react129.createElement)("button", { type: "button", className: "bt-sapp-retry", onClick: runAnalyze }, t("Retry")) : null
+    ) : state.analyzing ? (0, import_react129.createElement)(
+      "div",
+      { className: "bt-sapp-status bt-cmap-status", role: "status" },
+      (0, import_react129.createElement)("span", { className: "bt-shimmer bt-cmap-status-msg" }, t("Analyzing branches and follow-ups…"))
+    ) : hasNodes && isAi && state.staleCount > 0 ? (0, import_react129.createElement)(
+      "div",
+      { className: "bt-sapp-status bt-cmap-status" },
+      (0, import_react129.createElement)(
+        "span",
+        { className: "bt-cmap-status-msg" },
+        state.staleCount === 1 ? t("1 new turn since last analysis") : t("{count} new turns since last analysis", { count: state.staleCount })
+      ),
+      !readOnly ? (0, import_react129.createElement)("button", { type: "button", className: "bt-sapp-retry", onClick: runAnalyze }, t("Update")) : null
+    ) : hasNodes && !isAi ? (0, import_react129.createElement)(
+      "div",
+      { className: "bt-sapp-status bt-cmap-status" },
+      (0, import_react129.createElement)("span", { className: "bt-cmap-status-msg" }, t("Quick outline")),
+      (0, import_react129.createElement)(
+        "span",
+        { className: "bt-sapp-status-note" },
+        t("{turns} turns", { turns: map?.sourceTurnCount ?? allNodes.length })
+      )
+    ) : null,
+    // Main body
+    state.loading && !map ? (0, import_react129.createElement)(
+      "div",
+      { className: "bt-cmap-skel", "aria-busy": true },
+      (0, import_react129.createElement)("div", { className: "bt-cmap-skel-card" }),
+      [0, 1, 2, 3].map((idx) => (0, import_react129.createElement)(
+        "div",
+        { key: idx, className: "bt-cmap-skel-row" },
+        (0, import_react129.createElement)("span", { className: "bt-cmap-skel-dot" }),
+        (0, import_react129.createElement)(
+          "span",
+          { className: "bt-cmap-skel-lines" },
+          (0, import_react129.createElement)("span", { className: "bt-cmap-skel-bar", style: { width: `${68 - idx * 7}%` } }),
+          (0, import_react129.createElement)("span", { className: "bt-cmap-skel-bar is-sub", style: { width: `${46 + idx % 2 * 18}%` } })
+        )
+      ))
+    ) : tab === "flow" ? !hasNodes ? (0, import_react129.createElement)(
+      "div",
+      { className: "bt-sapp-empty bt-cmap-empty" },
+      (0, import_react129.createElement)("span", { className: "bt-cmap-empty-mark", "aria-hidden": true }, (0, import_react129.createElement)(ThreadMapIcon)),
+      (0, import_react129.createElement)("div", { className: "bt-sapp-empty-title" }, t("No timeline yet")),
+      (0, import_react129.createElement)("div", { className: "bt-sapp-empty-note" }, t("Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos."))
+    ) : (0, import_react129.createElement)(
+      import_react129.Fragment,
+      null,
+      // Pinned original problem anchor so long chats never lose sight of where they started.
+      map?.origin ? (0, import_react129.createElement)(
+        "div",
+        { className: "bt-cmap-origin-wrap" },
+        (0, import_react129.createElement)(
+          "button",
+          {
+            type: "button",
+            className: "bt-cmap-origin",
+            title: t("Jump to opening message"),
+            onClick: () => jumpToAnchor(map.origin, map.origin.nodeId)
+          },
+          (0, import_react129.createElement)(
+            "div",
+            { className: "bt-cmap-origin-top" },
+            (0, import_react129.createElement)("span", { className: "bt-cmap-origin-label" }, (0, import_react129.createElement)(OriginMarkIcon), t("Started with")),
+            Number.isInteger(map.origin.turn) ? (0, import_react129.createElement)("span", { className: "bt-cmap-turn" }, `T${map.origin.turn}`, (0, import_react129.createElement)("span", { className: "bt-cmap-jump-ico", "aria-hidden": true }, (0, import_react129.createElement)(JumpArrowIcon))) : null
+          ),
+          (0, import_react129.createElement)("div", { className: "bt-cmap-origin-title" }, map.origin.title),
+          showOriginSummary ? (0, import_react129.createElement)("div", { className: "bt-cmap-origin-sum" }, map.origin.summary) : null
+        ),
+        activeDetourBranch ? (0, import_react129.createElement)(
+          "button",
+          {
+            type: "button",
+            className: `bt-cmap-detour ${laneToneClass(activeDetourBranch.lane)}`,
+            onClick: () => jumpToAnchor(latestNode, latestNode.id)
+          },
+          (0, import_react129.createElement)("span", { className: "bt-cmap-detour-dot", "aria-hidden": true }),
+          (0, import_react129.createElement)(
+            "span",
+            { className: "bt-cmap-detour-text" },
+            t("Detoured on {label}", { label: activeDetourBranch.label })
+          ),
+          (0, import_react129.createElement)("span", { className: "bt-cmap-detour-go", "aria-hidden": true }, (0, import_react129.createElement)(JumpArrowIcon))
+        ) : null,
+        showLegend ? (0, import_react129.createElement)(
+          "div",
+          { className: "bt-cmap-legend", role: "group", "aria-label": t("Branches") },
+          allBranches.map((branch) => {
+            const headId = branch.id === "main" ? allNodes[0]?.id : branchHeadId.get(branch.id);
+            const headNode = allNodes.find((n) => n.id === headId);
+            return (0, import_react129.createElement)(
+              "button",
+              {
+                key: branch.id,
+                type: "button",
+                className: [
+                  "bt-cmap-bchip",
+                  laneToneClass(branch.lane),
+                  hoveredBranchId === branch.id ? "is-hover" : ""
+                ].filter(Boolean).join(" "),
+                "data-status": branch.status,
+                onMouseEnter: () => setHoveredBranchId(branch.id),
+                onMouseLeave: () => setHoveredBranchId(null),
+                onClick: () => {
+                  if (headNode) jumpToAnchor(headNode, headNode.id);
+                }
+              },
+              (0, import_react129.createElement)("span", { className: "bt-cmap-bchip-dot", "aria-hidden": true }),
+              (0, import_react129.createElement)("span", { className: "bt-cmap-bchip-label" }, branch.id === "main" ? t("Main") : branch.label),
+              branch.status === "merged" ? (0, import_react129.createElement)("span", { className: "bt-cmap-bchip-mark", "aria-hidden": true }, (0, import_react129.createElement)(CheckIcon)) : null
+            );
+          })
+        ) : null
+      ) : null,
+      // Scrollable flowchart area
+      (0, import_react129.createElement)(
+        "div",
+        { className: "bt-cmap-scroll" },
+        (0, import_react129.createElement)(
+          "div",
+          {
+            ref: listRef,
+            className: "bt-cmap-flow",
+            style: { "--bt-cmap-rail-w": `${graph.railWidth}px` }
+          },
+          (0, import_react129.createElement)(FlowRailSvg, {
+            graph,
+            lineage,
+            activeNodeId: hoveredNodeId,
+            inViewNodeId,
+            selectedNodeId
+          }),
+          (0, import_react129.createElement)(
+            "div",
+            { className: "bt-cmap-list", role: "list", "aria-label": t("Conversation timeline") },
+            visibleNodes.map((node) => {
+              const mergeIds = Array.isArray(node.mergeFromBranchIds) && node.mergeFromBranchIds.length > 0 ? node.mergeFromBranchIds : node.mergeFromBranchId ? [node.mergeFromBranchId] : [];
+              const mergedLabels = mergeIds.map((bid) => branchById.get(bid)?.label).filter(Boolean);
+              const isHead = node.branchId !== "main" && branchHeadId.get(node.branchId) === node.id;
+              const bSize = branchSizes.get(node.branchId) ?? 1;
+              const hiddenCount = hiddenCountByHead.get(node.id) ?? 0;
+              const dimmed = lineage !== null && !lineage.nodeIds.has(node.id);
+              return (0, import_react129.createElement)(FlowNodeRow, {
+                key: node.id,
+                node,
+                branch: branchById.get(node.branchId) ?? null,
+                mergedBranchLabels: mergedLabels,
+                isBranchHead: isHead,
+                branchSize: bSize,
+                hiddenCount,
+                isCollapsed: collapsedBranches.has(node.branchId),
+                linkedTodos: todosByNode.get(node.id) ?? [],
+                showPartTag: range === "all" && state.hasEarlierParts && node.isCurrentPart === false,
+                dimmed,
+                isSelected: selectedNodeId === node.id,
+                isInView: inViewNodeId === node.id,
+                isExpanded: expandedNodeId === node.id,
+                earlierHint: earlierHintNodeId === node.id,
+                readOnly,
+                todoBusy,
+                onHover: setHoveredNodeId,
+                onJump: (target) => jumpToAnchor(target, target.id),
+                onToggleExpand: (id) => {
+                  setEarlierHintNodeId(null);
+                  setExpandedNodeId((prev) => prev === id ? null : id);
+                },
+                onToggleCollapse: toggleCollapseBranch,
+                onOpenTodosForNode: (id) => {
+                  setTodoFilterNodeId(id);
+                  setTab("todos");
+                },
+                onToggleTodo: (item) => void mutateTodo({
+                  action: "toggle",
+                  id: item.id,
+                  text: item.text,
+                  source: item.source,
+                  nodeId: item.nodeId,
+                  turn: item.turn,
+                  anchorSessionId: item.sessionId,
+                  messageId: item.messageId,
+                  snippet: item.snippet,
+                  syncedRoomTodoId: item.syncedRoomTodoId
+                }),
+                onAskNode: (target) => insertDraft(t('Follow up on "{title}": ', { title: target.title })),
+                onAddTodoFromNode: (target) => void mutateTodo({
+                  action: "add",
+                  text: target.title,
+                  nodeId: target.id,
+                  turn: target.turn,
+                  anchorSessionId: target.sessionId,
+                  messageId: target.messageId,
+                  snippet: target.snippet
+                }),
+                registerAnchor
+              });
+            })
+          )
+        )
+      ),
+      // Compact sticky footer teaser for unresolved to-dos.
+      openTodos.length > 0 ? (0, import_react129.createElement)(
+        "button",
+        {
+          type: "button",
+          className: "bt-cmap-foot",
+          onClick: () => {
+            setTodoFilterNodeId(null);
+            setTab("todos");
+          }
+        },
+        (0, import_react129.createElement)("span", { className: "bt-cmap-foot-ico", "aria-hidden": true }, (0, import_react129.createElement)(ListCheckIcon)),
+        (0, import_react129.createElement)(
+          "span",
+          { className: "bt-cmap-foot-count" },
+          openTodos.length === 1 ? t("1 open to-do") : t("{count} open to-dos", { count: openTodos.length })
+        ),
+        (0, import_react129.createElement)("span", { className: "bt-cmap-foot-preview" }, openTodos[0].text),
+        (0, import_react129.createElement)("span", { className: "bt-cmap-foot-go", "aria-hidden": true }, (0, import_react129.createElement)(ChevronRightIcon))
+      ) : null
+    ) : (
+      // To-dos tab
+      (0, import_react129.createElement)(
+        "div",
+        { className: "bt-cmap-todos-wrap" },
+        !readOnly ? (0, import_react129.createElement)(
+          "form",
+          { className: "bt-cmap-add", onSubmit: handleAddTodoSubmit },
+          (0, import_react129.createElement)("input", {
+            type: "text",
+            className: "bt-cmap-add-in",
+            value: todoDraft,
+            maxLength: 180,
+            placeholder: t("Add a follow-up to-do…"),
+            "aria-label": t("Add a follow-up to-do"),
+            onChange: (event) => setTodoDraft(event.target.value)
+          }),
+          (0, import_react129.createElement)("button", {
+            type: "submit",
+            className: "bt-cmap-add-btn",
+            disabled: todoBusy || todoDraft.trim() === "",
+            "aria-label": t("Add to-do")
+          }, (0, import_react129.createElement)(PlusIcon))
+        ) : null,
+        filterNode ? (0, import_react129.createElement)(
+          "div",
+          { className: "bt-cmap-filter-bar" },
+          (0, import_react129.createElement)("span", { className: "bt-cmap-filter-label" }, t("Filtered by {title}", { title: filterNode.title })),
+          (0, import_react129.createElement)("button", {
+            type: "button",
+            className: "bt-sapp-retry",
+            onClick: () => setTodoFilterNodeId(null)
+          }, t("Show all"))
+        ) : null,
+        (0, import_react129.createElement)(
+          "div",
+          { className: "bt-cmap-scroll bt-cmap-todo-scroll" },
+          filteredOpenTodos.length === 0 && filteredDoneTodos.length === 0 ? (0, import_react129.createElement)(
+            "div",
+            { className: "bt-sapp-empty bt-cmap-empty" },
+            (0, import_react129.createElement)("span", { className: "bt-cmap-empty-mark", "aria-hidden": true }, (0, import_react129.createElement)(ListCheckIcon)),
+            (0, import_react129.createElement)("div", { className: "bt-sapp-empty-title" }, t("No leftover to-dos")),
+            (0, import_react129.createElement)("div", { className: "bt-sapp-empty-note" }, !isAi && hasNodes ? t("Run AI analysis to catch open items buried in replies, or add one above.") : t("Open questions and follow-up tasks from this chat appear here."))
+          ) : (0, import_react129.createElement)(
+            import_react129.Fragment,
+            null,
+            filteredOpenTodos.length > 0 ? (0, import_react129.createElement)(
+              "div",
+              { className: "bt-cmap-todo-sec" },
+              (0, import_react129.createElement)(
+                "div",
+                { className: "bt-cmap-todo-head" },
+                (0, import_react129.createElement)("span", null, t("Open")),
+                (0, import_react129.createElement)("span", { className: "bt-cmap-todo-num" }, filteredOpenTodos.length)
+              ),
+              (0, import_react129.createElement)(
+                "div",
+                { className: "bt-cmap-todo-list", role: "list" },
+                filteredOpenTodos.map((item) => (0, import_react129.createElement)(TodoRow, {
+                  key: item.id,
+                  item,
+                  isGroup: isGroup2,
+                  readOnly,
+                  busy: todoBusy,
+                  highlighted: todoFilterNodeId !== null && item.nodeId === todoFilterNodeId,
+                  onToggle: (entry) => void mutateTodo({
+                    action: "toggle",
+                    id: entry.id,
+                    text: entry.text,
+                    source: entry.source,
+                    nodeId: entry.nodeId,
+                    turn: entry.turn,
+                    anchorSessionId: entry.sessionId,
+                    messageId: entry.messageId,
+                    snippet: entry.snippet,
+                    syncedRoomTodoId: entry.syncedRoomTodoId
+                  }),
+                  onRemove: (entry) => void mutateTodo({
+                    action: "remove",
+                    id: entry.id,
+                    text: entry.text,
+                    source: entry.source,
+                    syncedRoomTodoId: entry.syncedRoomTodoId
+                  }),
+                  onJump: (entry) => jumpToAnchor(entry, entry.nodeId),
+                  onAsk: (entry) => insertDraft(t("Follow up on: {text}", { text: entry.text })),
+                  onSyncRoom: (entry) => void mutateTodo({
+                    action: "sync-room",
+                    id: entry.id,
+                    text: entry.text,
+                    done: entry.done,
+                    nodeId: entry.nodeId,
+                    turn: entry.turn,
+                    anchorSessionId: entry.sessionId,
+                    messageId: entry.messageId,
+                    snippet: entry.snippet
+                  })
+                }))
+              )
+            ) : null,
+            filteredDoneTodos.length > 0 ? (0, import_react129.createElement)(
+              "div",
+              { className: "bt-cmap-todo-sec is-done-sec" },
+              (0, import_react129.createElement)(
+                "div",
+                { className: "bt-cmap-todo-head" },
+                (0, import_react129.createElement)("span", null, t("Done")),
+                (0, import_react129.createElement)("span", { className: "bt-cmap-todo-num" }, filteredDoneTodos.length),
+                !readOnly && !todoFilterNodeId ? (0, import_react129.createElement)("button", {
+                  type: "button",
+                  className: "bt-cmap-clear-btn",
+                  disabled: todoBusy,
+                  onClick: () => void mutateTodo({ action: "clear-done" })
+                }, t("Clear done")) : null
+              ),
+              (0, import_react129.createElement)(
+                "div",
+                { className: "bt-cmap-todo-list", role: "list" },
+                filteredDoneTodos.map((item) => (0, import_react129.createElement)(TodoRow, {
+                  key: item.id,
+                  item,
+                  isGroup: isGroup2,
+                  readOnly,
+                  busy: todoBusy,
+                  highlighted: false,
+                  onToggle: (entry) => void mutateTodo({
+                    action: "toggle",
+                    id: entry.id,
+                    text: entry.text,
+                    source: entry.source,
+                    nodeId: entry.nodeId,
+                    turn: entry.turn,
+                    anchorSessionId: entry.sessionId,
+                    messageId: entry.messageId,
+                    snippet: entry.snippet,
+                    syncedRoomTodoId: entry.syncedRoomTodoId
+                  }),
+                  onRemove: (entry) => void mutateTodo({
+                    action: "remove",
+                    id: entry.id,
+                    text: entry.text,
+                    source: entry.source,
+                    syncedRoomTodoId: entry.syncedRoomTodoId
+                  }),
+                  onJump: (entry) => jumpToAnchor(entry, entry.nodeId),
+                  onAsk: (entry) => insertDraft(t("Follow up on: {text}", { text: entry.text })),
+                  onSyncRoom: (entry) => void mutateTodo({
+                    action: "sync-room",
+                    id: entry.id,
+                    text: entry.text,
+                    done: entry.done,
+                    nodeId: entry.nodeId,
+                    turn: entry.turn,
+                    anchorSessionId: entry.sessionId,
+                    messageId: entry.messageId,
+                    snippet: entry.snippet
+                  })
+                }))
+              )
+            ) : null
+          )
+        )
+      )
+    )
+  );
+}
+
 // src/client/browser-overlap.js
 function rectsOverlap(a, b2) {
   return a.width > 0 && a.height > 0 && b2.width > 0 && b2.height > 0 && a.left < b2.right && a.right > b2.left && a.top < b2.bottom && a.bottom > b2.top;
 }
 
 // src/client/browser-pane.js
-var import_react129 = require("react");
+var import_react130 = require("react");
 var import_react_dom22 = require("react-dom");
 init_i18n();
 attachSideAppView("canvas", {
   icon: CanvasIcon,
   label: ({ tab }) => t("Canvas: {path}", { path: tab.displayPath }),
-  render: ({ tab, mode, onMode, visible, actions }) => (0, import_react129.createElement)(CanvasView, { key: `canvas:${tab.key}`, tab, mode, onMode, visible, actions })
+  render: ({ tab, mode, onMode, visible, actions }) => (0, import_react130.createElement)(CanvasView, { key: `canvas:${tab.key}`, tab, mode, onMode, visible, actions })
 });
 attachSideAppView("reader", {
   icon: ReaderIcon,
   label: ({ tab }) => t("Reader: {path}", { path: tab.displayPath }),
-  render: ({ tab, mode, onMode, visible, actions, openFile }) => (0, import_react129.createElement)(ReaderView, { key: `reader:${tab.key}`, tab, mode, onMode, visible, actions, openFile })
+  render: ({ tab, mode, onMode, visible, actions, openFile }) => (0, import_react130.createElement)(ReaderView, { key: `reader:${tab.key}`, tab, mode, onMode, visible, actions, openFile })
+});
+attachSideAppView("chat-map", {
+  icon: ThreadMapIcon,
+  label: () => t("Thread map"),
+  render: ({ subject, roster, actions, visible, useSessions, useSessionStatus }) => (0, import_react130.createElement)(ChatMapView, {
+    key: `chat-map:${roster?.byId?.[subject]?.id ?? roster?.roomsById?.[subject]?.id ?? subject}`,
+    subject,
+    roster,
+    actions,
+    visible,
+    useSessions,
+    useSessionStatus
+  })
 });
 var PANEL_LINGER_MS = 300;
 var WIDTH_KEY = STORAGE.browserWidth;
@@ -99743,10 +105204,10 @@ var READ_FLASH_MS = 2400;
 var EMPTY_PAGE = { url: "", title: "", favicon: null, loading: false, canGoBack: false, canGoForward: false, error: null, excerpt: "" };
 var EMPTY_TABS2 = { ids: [], active: null };
 var icon3 = (paths, strokeWidth = 1.5) => function BrowserIcon() {
-  return (0, import_react129.createElement)(
+  return (0, import_react130.createElement)(
     "svg",
     { width: 16, height: 16, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-    paths.map((d, index) => (0, import_react129.createElement)("path", { key: index, d }))
+    paths.map((d, index) => (0, import_react130.createElement)("path", { key: index, d }))
   );
 };
 var BackIcon = icon3(["M12.5 4.5L7 10l5.5 5.5"]);
@@ -99786,24 +105247,24 @@ var measureTabSpot = (box, node, isStickyBot) => {
   const left = isStickyBot ? 0 : node.offsetLeft;
   return { left, right: box.offsetWidth - left - node.offsetWidth, boxWidth: box.offsetWidth };
 };
-function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active, sides, side: side2, workspace, files = [], fileKey = null, customApp = void 0, hasSubjectDetails = true, canBrowse, reading, onView, actions, useBrowserPages }) {
+function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active, sides, side: side2, workspace, files = [], fileKey = null, customApp = void 0, pinnedApps = [], onCloseSideApp = null, hasSubjectDetails = true, canBrowse, reading, onView, actions, useBrowserPages }) {
   const browserId = browserOwner ?? bot?.id ?? subject;
-  (0, import_react129.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
+  (0, import_react130.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
   const pages = useBrowserPages((map) => map);
   const labels2 = tabLabels(files);
   const wsTabs = workspace?.tabs ?? [];
   const wsActive = workspace?.active ?? null;
-  const [tabMenu, setTabMenu] = (0, import_react129.useState)(null);
-  const tabMenuRef = (0, import_react129.useRef)(null);
-  const wrap2 = (0, import_react129.useRef)(null);
-  const ind = (0, import_react129.useRef)(null);
-  const spot = (0, import_react129.useRef)(null);
-  const under = (0, import_react129.useRef)(null);
-  const isStickyBot = (0, import_react129.useRef)(false);
-  const watcher = (0, import_react129.useRef)(null);
-  const observed = (0, import_react129.useRef)(/* @__PURE__ */ new Set());
+  const [tabMenu, setTabMenu] = (0, import_react130.useState)(null);
+  const tabMenuRef = (0, import_react130.useRef)(null);
+  const wrap2 = (0, import_react130.useRef)(null);
+  const ind = (0, import_react130.useRef)(null);
+  const spot = (0, import_react130.useRef)(null);
+  const under = (0, import_react130.useRef)(null);
+  const isStickyBot = (0, import_react130.useRef)(false);
+  const watcher = (0, import_react130.useRef)(null);
+  const observed = (0, import_react130.useRef)(/* @__PURE__ */ new Set());
   useEscape(() => setTabMenu(null), Boolean(tabMenu), { priority: ESCAPE_PRIORITY.MENU });
-  (0, import_react129.useEffect)(() => {
+  (0, import_react130.useEffect)(() => {
     if (!tabMenu) return void 0;
     const onDown = (event) => {
       if (tabMenuRef.current?.contains?.(event.target)) return;
@@ -99825,7 +105286,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
     sides.map((chat) => `${chat.id}:${sideTitle(chat)}`).join("\0"),
     wsTabs.map((tab) => `${tab.id}:${tab.label}`).join("\0"),
     files.map((file) => `${file.key}:${file.displayPath}`).join("\0"),
-    customApp?.id ?? ""
+    [.../* @__PURE__ */ new Set([...pinnedApps.map((app) => app.id), ...customApp ? [customApp.id] : []])].join("\0")
   ].join("");
   const syncObserved = () => {
     const observer2 = watcher.current;
@@ -99845,7 +105306,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       }
     }
   };
-  (0, import_react129.useLayoutEffect)(() => {
+  (0, import_react130.useLayoutEffect)(() => {
     const box = wrap2.current;
     const capsule3 = ind.current;
     if (!box || !capsule3) return void 0;
@@ -99880,7 +105341,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       trail.cancel();
     };
   }, [view, active, side2, wsActive, fileKey, stripKey]);
-  (0, import_react129.useEffect)(() => {
+  (0, import_react130.useEffect)(() => {
     const box = wrap2.current;
     if (!box) return void 0;
     const observer2 = new ResizeObserver(() => {
@@ -99928,15 +105389,15 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
     canTerminal: actions.canOpenTerminal?.() === true,
     canFiles: actions.canOpenFiles?.() === true
   }).map((key) => menuItemFor(key, actions, key === "browser" || key === "new-tab" ? browserId : subject));
-  const extraItems = sideAppMenuItems(subject, actions, onView, workspace?.menuItems);
+  const extraItems = sideAppMenuItems(subject, actions, onView, workspace?.menuItems, { hasSubjectDetails });
   const items = extraItems.length > 0 ? baseItems.length > 0 ? [...baseItems, { sep: true }, ...extraItems] : extraItems : baseItems;
-  return (0, import_react129.createElement)(
+  return (0, import_react130.createElement)(
     "div",
     { className: "bt-ptabs", role: "tablist", "data-window-drag": true, "aria-label": t("Panel tabs") },
-    (0, import_react129.createElement)(
+    (0, import_react130.createElement)(
       "div",
       { className: "bt-ptabs-in", ref: wrap2 },
-      hasSubjectDetails ? (0, import_react129.createElement)(
+      hasSubjectDetails ? (0, import_react130.createElement)(
         "button",
         {
           type: "button",
@@ -99946,13 +105407,13 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           title: bot?.name ?? roomSubject?.name ?? t("Details"),
           onClick: () => onView("details")
         },
-        bot ? (0, import_react129.createElement)(BotMark, { bot, size: 20, state: reading ? "searching" : "idle" }) : null,
-        view === "details" || !bot ? (0, import_react129.createElement)("span", { className: "bt-ptab-name" }, bot?.name ?? roomSubject?.name ?? t("Details")) : null
+        bot ? (0, import_react130.createElement)(BotMark, { bot, size: 20, state: reading ? "searching" : "idle" }) : null,
+        view === "details" || !bot ? (0, import_react130.createElement)("span", { className: "bt-ptab-name" }, bot?.name ?? roomSubject?.name ?? t("Details")) : null
       ) : null,
       ids.map((tabId) => {
         const page = pages[tabId] ?? EMPTY_PAGE;
         const on = view === "browser" && tabId === active;
-        return (0, import_react129.createElement)(
+        return (0, import_react130.createElement)(
           "div",
           {
             key: tabId,
@@ -99961,7 +105422,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on || void 0,
             className: "bt-ptab-wrap"
           },
-          (0, import_react129.createElement)(
+          (0, import_react130.createElement)(
             "button",
             {
               type: "button",
@@ -99980,10 +105441,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 }
               }
             },
-            (0, import_react129.createElement)(Favicon, { src: page.favicon, className: "bt-ptab-fav" }),
-            (0, import_react129.createElement)("span", { className: "bt-ptab-title" }, tabLabel(page))
+            (0, import_react130.createElement)(Favicon, { src: page.favicon, className: "bt-ptab-fav" }),
+            (0, import_react130.createElement)("span", { className: "bt-ptab-title" }, tabLabel(page))
           ),
-          (0, import_react129.createElement)("button", {
+          (0, import_react130.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close tab"),
@@ -99996,7 +105457,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       }),
       sides.map((chat) => {
         const on = view === "side" && chat.id === side2;
-        return (0, import_react129.createElement)(
+        return (0, import_react130.createElement)(
           "div",
           {
             key: chat.id,
@@ -100005,7 +105466,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on || void 0,
             className: "bt-ptab-wrap bt-ptab-side"
           },
-          (0, import_react129.createElement)(
+          (0, import_react130.createElement)(
             "button",
             {
               type: "button",
@@ -100021,10 +105482,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 }
               }
             },
-            (0, import_react129.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react129.createElement)(SideIcon)),
-            (0, import_react129.createElement)("span", { className: "bt-ptab-title" }, sideTitle(chat))
+            (0, import_react130.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react130.createElement)(SideIcon)),
+            (0, import_react130.createElement)("span", { className: "bt-ptab-title" }, sideTitle(chat))
           ),
-          (0, import_react129.createElement)("button", {
+          (0, import_react130.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close side chat"),
@@ -100038,7 +105499,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       wsTabs.map((tab, tabIndex) => {
         const on = view === "workspace" && tab.id === wsActive;
         const closable = tab.closable !== false;
-        return (0, import_react129.createElement)(
+        return (0, import_react130.createElement)(
           "div",
           {
             key: `ws:${tab.id}`,
@@ -100047,7 +105508,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on || void 0,
             className: closable ? "bt-ptab-wrap bt-ptab-ws" : "bt-ptab-wrap bt-ptab-ws bt-ptab-fixed"
           },
-          (0, import_react129.createElement)(
+          (0, import_react130.createElement)(
             "button",
             {
               type: "button",
@@ -100071,10 +105532,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 setTabMenu({ tabId: tab.id, index: tabIndex, closable, x: event.clientX, y: event.clientY });
               }
             },
-            tab.icon ? (0, import_react129.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react129.createElement)(tab.icon)) : null,
-            (0, import_react129.createElement)("span", { className: "bt-ptab-title" }, tab.label)
+            tab.icon ? (0, import_react130.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react130.createElement)(tab.icon)) : null,
+            (0, import_react130.createElement)("span", { className: "bt-ptab-title" }, tab.label)
           ),
-          closable ? (0, import_react129.createElement)("button", {
+          closable ? (0, import_react130.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close tab"),
@@ -100089,7 +105550,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
         const on = isFileApp(view) && file.key === fileKey;
         const Icon = getSideApp(file.app)?.icon ?? FileIcon;
         const label = labels2.get(file.key) ?? file.displayPath;
-        return (0, import_react129.createElement)(
+        return (0, import_react130.createElement)(
           "div",
           {
             key: file.key,
@@ -100098,7 +105559,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on || void 0,
             className: "bt-ptab-wrap bt-ptab-side"
           },
-          (0, import_react129.createElement)(
+          (0, import_react130.createElement)(
             "button",
             {
               type: "button",
@@ -100114,10 +105575,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 }
               }
             },
-            (0, import_react129.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react129.createElement)(Icon)),
-            (0, import_react129.createElement)("span", { className: "bt-ptab-title" }, label)
+            (0, import_react130.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react130.createElement)(Icon)),
+            (0, import_react130.createElement)("span", { className: "bt-ptab-title" }, label)
           ),
-          (0, import_react129.createElement)("button", {
+          (0, import_react130.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close file tab"),
@@ -100128,44 +105589,63 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           }, "×")
         );
       }),
-      customApp ? (() => {
-        const Icon = typeof customApp.icon === "function" ? customApp.icon : FileIcon;
-        const label = typeof customApp.label === "function" ? customApp.label({ subject }) : customApp.title ?? customApp.label ?? customApp.id;
-        return (0, import_react129.createElement)(
-          "div",
-          {
-            key: `side-app:${customApp.id}`,
-            role: "presentation",
-            "data-side-app": customApp.id,
-            "data-selected": view === customApp.id || void 0,
-            className: "bt-ptab-wrap bt-ptab-side"
-          },
-          (0, import_react129.createElement)(
-            "button",
+      (() => {
+        const shownApps = [];
+        const seenIds = /* @__PURE__ */ new Set();
+        for (const app of pinnedApps) {
+          if (!app || seenIds.has(app.id)) continue;
+          seenIds.add(app.id);
+          shownApps.push(app);
+        }
+        if (customApp && !seenIds.has(customApp.id)) shownApps.push(customApp);
+        return shownApps.map((app) => {
+          const Icon = typeof app.icon === "function" ? app.icon : FileIcon;
+          const label = typeof app.label === "function" ? app.label({ subject }) : app.title ?? app.label ?? app.id;
+          const on = view === app.id;
+          return (0, import_react130.createElement)(
+            "div",
             {
-              type: "button",
-              role: "tab",
-              "aria-selected": view === customApp.id,
-              className: "bt-ptab bt-ptab-btn",
-              title: label,
-              onClick: () => onView(customApp.id)
+              key: `side-app:${app.id}`,
+              role: "presentation",
+              "data-side-app": app.id,
+              "data-selected": on || void 0,
+              className: "bt-ptab-wrap bt-ptab-side"
             },
-            (0, import_react129.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react129.createElement)(Icon)),
-            (0, import_react129.createElement)("span", { className: "bt-ptab-title" }, label)
-          ),
-          (0, import_react129.createElement)("button", {
-            type: "button",
-            className: "bt-ptab-x",
-            "aria-label": t("Close tab"),
-            title: t("Close tab"),
-            onClick: () => {
-              if (hasSubjectDetails) onView("details");
-              else actions.closePanel?.();
-            }
-          }, "×")
-        );
-      })() : null,
-      (0, import_react129.createElement)("span", { ref: ind, className: "bt-ptab-ind", "aria-hidden": true })
+            (0, import_react130.createElement)(
+              "button",
+              {
+                type: "button",
+                role: "tab",
+                "aria-selected": on,
+                className: "bt-ptab bt-ptab-btn",
+                title: label,
+                onClick: () => onView(app.id),
+                onAuxClick: (event) => {
+                  if (event.button !== 1) return;
+                  event.preventDefault();
+                  if (onCloseSideApp) onCloseSideApp(app.id);
+                  else if (hasSubjectDetails) onView("details");
+                  else actions.closePanel?.();
+                }
+              },
+              (0, import_react130.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react130.createElement)(Icon)),
+              (0, import_react130.createElement)("span", { className: "bt-ptab-title" }, label)
+            ),
+            (0, import_react130.createElement)("button", {
+              type: "button",
+              className: "bt-ptab-x",
+              "aria-label": t("Close tab"),
+              title: t("Close tab"),
+              onClick: () => {
+                if (onCloseSideApp) onCloseSideApp(app.id);
+                else if (hasSubjectDetails) onView("details");
+                else actions.closePanel?.();
+              }
+            }, "×")
+          );
+        });
+      })(),
+      (0, import_react130.createElement)("span", { ref: ind, className: "bt-ptab-ind", "aria-hidden": true })
     ),
     tabMenu ? (() => {
       const otherClosable = wsTabs.filter((item) => item.id !== tabMenu.tabId && item.closable !== false);
@@ -100182,7 +105662,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       };
       const left = typeof window !== "undefined" ? Math.max(8, Math.min(tabMenu.x, window.innerWidth - 180)) : tabMenu.x;
       const top = typeof window !== "undefined" ? Math.max(8, Math.min(tabMenu.y, window.innerHeight - 130)) : tabMenu.y;
-      const menuNode = (0, import_react129.createElement)(
+      const menuNode = (0, import_react130.createElement)(
         "div",
         {
           ref: tabMenuRef,
@@ -100191,7 +105671,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           "aria-label": t("Tab actions"),
           style: { left, top }
         },
-        (0, import_react129.createElement)("button", {
+        (0, import_react130.createElement)("button", {
           type: "button",
           role: "menuitem",
           className: "bt-menu-item",
@@ -100201,30 +105681,30 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             setTabMenu(null);
             workspace?.onCloseTab?.(tabMenu.tabId);
           }
-        }, (0, import_react129.createElement)("span", { className: "bt-menu-label" }, t("Close"))),
-        (0, import_react129.createElement)("button", {
+        }, (0, import_react130.createElement)("span", { className: "bt-menu-label" }, t("Close"))),
+        (0, import_react130.createElement)("button", {
           type: "button",
           role: "menuitem",
           className: "bt-menu-item",
           "data-tab-action": "close-others",
           disabled: otherClosable.length === 0,
           onClick: closeOthers
-        }, (0, import_react129.createElement)("span", { className: "bt-menu-label" }, t("Close Others"))),
-        (0, import_react129.createElement)("button", {
+        }, (0, import_react130.createElement)("span", { className: "bt-menu-label" }, t("Close Others"))),
+        (0, import_react130.createElement)("button", {
           type: "button",
           role: "menuitem",
           className: "bt-menu-item",
           "data-tab-action": "close-right",
           disabled: rightClosable.length === 0,
           onClick: closeToRight
-        }, (0, import_react129.createElement)("span", { className: "bt-menu-label" }, t("Close to Right")))
+        }, (0, import_react130.createElement)("span", { className: "bt-menu-label" }, t("Close to Right")))
       );
       const portalTarget = typeof document !== "undefined" && document?.body ? document.body : null;
       return portalTarget ? (0, import_react_dom22.createPortal)(menuNode, portalTarget) : menuNode;
     })() : null,
     // `+` sits right after the tabs (and pins before Close on overflow); Close stays right-aligned.
-    items.length > 0 ? (0, import_react129.createElement)(PanelMenu, { items, className: "bt-ptab-new", "aria-label": t("New tab") }) : null,
-    (0, import_react129.createElement)("button", { type: "button", className: "bt-icon-btn bt-ptab-close", "aria-label": t("Close panel"), title: t("Close panel"), onClick: () => actions.closePanel() }, (0, import_react129.createElement)(CloseIcon3))
+    items.length > 0 ? (0, import_react130.createElement)(PanelMenu, { items, className: "bt-ptab-new", "aria-label": t("New tab") }) : null,
+    (0, import_react130.createElement)("button", { type: "button", className: "bt-icon-btn bt-ptab-close", "aria-label": t("Close panel"), title: t("Close panel"), onClick: () => actions.closePanel() }, (0, import_react130.createElement)(CloseIcon3))
   );
 }
 var OVERLAY_SELECTOR = '[role="dialog"],[role="menu"],[role="listbox"]';
@@ -100254,11 +105734,11 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
   const browserId = ownerId ?? bot?.id ?? "";
   const page = useBrowserPages((pages) => pages[tabId ?? ""]) ?? EMPTY_PAGE;
   const pageUrl = visibleUrl(page.url);
-  const frame3 = (0, import_react129.useRef)(null);
-  const input = (0, import_react129.useRef)(null);
-  const importBoxRef = (0, import_react129.useRef)(null);
-  const [draft, setDraft] = (0, import_react129.useState)(null);
-  const [covered, setCovered] = (0, import_react129.useState)(false);
+  const frame3 = (0, import_react130.useRef)(null);
+  const input = (0, import_react130.useRef)(null);
+  const importBoxRef = (0, import_react130.useRef)(null);
+  const [draft, setDraft] = (0, import_react130.useState)(null);
+  const [covered, setCovered] = (0, import_react130.useState)(false);
   const imports = bot ? actions.browserImport : void 0;
   const {
     flow,
@@ -100290,7 +105770,7 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
   const importStageKey = flow === null ? null : flow === "menu" ? "menu" : flow.stage;
   useMorph(importBoxRef, importStageKey);
   const showGuest = landed && !leaving && !covered && Boolean(pageUrl) && !page.error && flow === null;
-  (0, import_react129.useEffect)(() => {
+  (0, import_react130.useEffect)(() => {
     let raf = 0;
     const update = () => {
       raf = 0;
@@ -100313,7 +105793,7 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
       window.removeEventListener("resize", schedule);
     };
   }, []);
-  (0, import_react129.useLayoutEffect)(() => {
+  (0, import_react130.useLayoutEffect)(() => {
     const element = frame3.current;
     if (!element || leaving || !tabId) {
       void actions.browserShow(null);
@@ -100339,7 +105819,7 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
       window.removeEventListener("resize", schedule);
     };
   }, [tabId, showGuest, leaving]);
-  (0, import_react129.useEffect)(() => {
+  (0, import_react130.useEffect)(() => {
     setDraft(null);
     if (landed && !pageUrl) input.current?.focus();
   }, [tabId, landed]);
@@ -100361,43 +105841,43 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
   const secure = /^https:/i.test(pageUrl);
   const paneMode = browserPaneMode(browserSlot, hold);
   const viewLabel = bot ? t("{name}'s browser", { name: bot.name }) : t("Browser");
-  return (0, import_react129.createElement)(
+  return (0, import_react130.createElement)(
     "div",
     { className: "bt-panel-view bt-panel-browser", "aria-label": viewLabel },
-    bot && actions.browserTakeover && paneMode.showTakeover ? (0, import_react129.createElement)(
+    bot && actions.browserTakeover && paneMode.showTakeover ? (0, import_react130.createElement)(
       "div",
       { className: "bt-browser-takeover", "data-held": hold?.by === "user" || void 0 },
-      (0, import_react129.createElement)("span", null, hold?.by === "user" ? t("You control this browser") : hold?.by === "bot" ? t("The Bot handed this browser to you: {reason}", { reason: hold.reason }) : t("The Bot controls this browser")),
-      hold?.by ? (0, import_react129.createElement)("button", { type: "button", onClick: () => void actions.browserGiveBack(bot.id) }, t("Give back")) : (0, import_react129.createElement)(
+      (0, import_react130.createElement)("span", null, hold?.by === "user" ? t("You control this browser") : hold?.by === "bot" ? t("The Bot handed this browser to you: {reason}", { reason: hold.reason }) : t("The Bot controls this browser")),
+      hold?.by ? (0, import_react130.createElement)("button", { type: "button", onClick: () => void actions.browserGiveBack(bot.id) }, t("Give back")) : (0, import_react130.createElement)(
         "span",
         { className: "bt-browser-takeover-actions" },
-        (0, import_react129.createElement)("button", { type: "button", onClick: () => void actions.browserTakeover(bot.id) }, t("Take over")),
-        (0, import_react129.createElement)("button", { type: "button", onClick: () => void actions.browserStop(bot.id) }, t("Stop"))
+        (0, import_react130.createElement)("button", { type: "button", onClick: () => void actions.browserTakeover(bot.id) }, t("Take over")),
+        (0, import_react130.createElement)("button", { type: "button", onClick: () => void actions.browserStop(bot.id) }, t("Stop"))
       )
-    ) : bot && paneMode.isExternal ? (0, import_react129.createElement)(
+    ) : bot && paneMode.isExternal ? (0, import_react130.createElement)(
       "div",
       { className: "bt-browser-takeover", "data-external": "" },
-      (0, import_react129.createElement)("span", null, t("{name} opens in an external window, not this sidebar", { name: paneMode.activeLabel })),
-      actions.openSettings ? (0, import_react129.createElement)("button", { type: "button", onClick: () => actions.openSettings("plugins", "browser") }, t("Switch")) : null
+      (0, import_react130.createElement)("span", null, t("{name} opens in an external window, not this sidebar", { name: paneMode.activeLabel })),
+      actions.openSettings ? (0, import_react130.createElement)("button", { type: "button", onClick: () => actions.openSettings("plugins", "browser") }, t("Switch")) : null
     ) : null,
-    (0, import_react129.createElement)(
+    (0, import_react130.createElement)(
       "div",
       { className: "bt-browser-bar" },
-      (0, import_react129.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Back"), title: t("Back"), disabled: !page.canGoBack, onClick: () => actions.browserCommand(tabId, "back") }, (0, import_react129.createElement)(BackIcon)),
-      (0, import_react129.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Forward"), title: t("Forward"), disabled: !page.canGoForward, onClick: () => actions.browserCommand(tabId, "forward") }, (0, import_react129.createElement)(ForwardIcon)),
-      (0, import_react129.createElement)("button", {
+      (0, import_react130.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Back"), title: t("Back"), disabled: !page.canGoBack, onClick: () => actions.browserCommand(tabId, "back") }, (0, import_react130.createElement)(BackIcon)),
+      (0, import_react130.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Forward"), title: t("Forward"), disabled: !page.canGoForward, onClick: () => actions.browserCommand(tabId, "forward") }, (0, import_react130.createElement)(ForwardIcon)),
+      (0, import_react130.createElement)("button", {
         type: "button",
         className: "bt-icon-btn",
         disabled: !pageUrl,
         "aria-label": page.loading ? t("Stop") : t("Reload"),
         title: page.loading ? t("Stop") : t("Reload"),
         onClick: () => actions.browserCommand(tabId, page.loading ? "stop" : "reload")
-      }, (0, import_react129.createElement)(page.loading ? StopIcon2 : ReloadIcon)),
-      (0, import_react129.createElement)(
+      }, (0, import_react130.createElement)(page.loading ? StopIcon2 : ReloadIcon)),
+      (0, import_react130.createElement)(
         "form",
         { className: "bt-browser-address", onSubmit: go, "data-editing": editing || void 0 },
-        (0, import_react129.createElement)("span", { className: "bt-browser-scheme", "aria-hidden": true }, (0, import_react129.createElement)(secure && !editing ? LockIcon2 : GlobeIcon2)),
-        (0, import_react129.createElement)("input", {
+        (0, import_react130.createElement)("span", { className: "bt-browser-scheme", "aria-hidden": true }, (0, import_react130.createElement)(secure && !editing ? LockIcon2 : GlobeIcon2)),
+        (0, import_react130.createElement)("input", {
           ref: input,
           type: "text",
           spellCheck: false,
@@ -100424,7 +105904,7 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
           }
         })
       ),
-      (0, import_react129.createElement)("button", {
+      (0, import_react130.createElement)("button", {
         type: "button",
         className: "bt-icon-btn",
         "aria-label": t("Open in system browser"),
@@ -100440,15 +105920,15 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
             window.open(pageUrl, "_blank", "noopener,noreferrer");
           }
         }
-      }, (0, import_react129.createElement)(OpenExternalIcon)),
-      (0, import_react129.createElement)("button", {
+      }, (0, import_react130.createElement)(OpenExternalIcon)),
+      (0, import_react130.createElement)("button", {
         type: "button",
         className: "bt-icon-btn",
         "aria-label": t("New browser tab"),
         title: t("New browser tab"),
         onClick: () => actions.browserNewTab(browserId)
-      }, (0, import_react129.createElement)(PlusTabIcon)),
-      imports ? (0, import_react129.createElement)("button", {
+      }, (0, import_react130.createElement)(PlusTabIcon)),
+      imports ? (0, import_react130.createElement)("button", {
         type: "button",
         className: "bt-icon-btn bt-import-btn",
         "aria-label": t("Import cookies"),
@@ -100460,13 +105940,13 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
           if (flow !== null) cancelImport();
           else openImport();
         }
-      }, (0, import_react129.createElement)(ImportIcon)) : null,
-      page.loading ? (0, import_react129.createElement)("span", { className: "bt-browser-progress", "aria-hidden": true }) : null
+      }, (0, import_react130.createElement)(ImportIcon)) : null,
+      page.loading ? (0, import_react130.createElement)("span", { className: "bt-browser-progress", "aria-hidden": true }) : null
     ),
-    (0, import_react129.createElement)(
+    (0, import_react130.createElement)(
       "div",
       { ref: frame3, className: "bt-browser-frame", "data-guest": showGuest || void 0 },
-      flow !== null ? (0, import_react129.createElement)(
+      flow !== null ? (0, import_react130.createElement)(
         "div",
         {
           className: "bt-import-card",
@@ -100476,10 +105956,10 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
             else cancelImport();
           }
         },
-        (0, import_react129.createElement)(
+        (0, import_react130.createElement)(
           "div",
           { ref: importBoxRef, className: "bt-import-box", "data-stage": importStageKey },
-          flow === "menu" ? (0, import_react129.createElement)(ImportMenu, {
+          flow === "menu" ? (0, import_react130.createElement)(ImportMenu, {
             sources,
             lastSourceId,
             loading: loadingSources,
@@ -100489,7 +105969,7 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
             onPaste: openPaste,
             onSource: pickSource,
             onClose: cancelImport
-          }) : (0, import_react129.createElement)(ImportCard, {
+          }) : (0, import_react130.createElement)(ImportCard, {
             flow,
             page,
             busy,
@@ -100508,27 +105988,27 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
           })
         )
       ) : null,
-      flow === null && page.error ? (0, import_react129.createElement)(
+      flow === null && page.error ? (0, import_react130.createElement)(
         "div",
         { className: "bt-browser-empty" },
-        (0, import_react129.createElement)("div", { className: "bt-browser-empty-title" }, t("This page didn’t load")),
-        (0, import_react129.createElement)("div", { className: "bt-browser-empty-text" }, t(page.error)),
-        pageUrl ? (0, import_react129.createElement)("button", { type: "button", className: "bt-browser-retry", onClick: () => {
+        (0, import_react130.createElement)("div", { className: "bt-browser-empty-title" }, t("This page didn’t load")),
+        (0, import_react130.createElement)("div", { className: "bt-browser-empty-text" }, t(page.error)),
+        pageUrl ? (0, import_react130.createElement)("button", { type: "button", className: "bt-browser-retry", onClick: () => {
           void actions.browserNavigate(tabId, pageUrl);
         } }, t("Try again")) : null
-      ) : flow === null && !pageUrl ? (0, import_react129.createElement)(
+      ) : flow === null && !pageUrl ? (0, import_react130.createElement)(
         "div",
         { className: "bt-browser-empty" },
-        bot ? (0, import_react129.createElement)(BotMark, { bot, size: 48, state: "idle", live: true }) : (0, import_react129.createElement)("span", { className: "bt-browser-empty-icon", "aria-hidden": true }, (0, import_react129.createElement)(GlobeIcon2)),
-        (0, import_react129.createElement)("div", { className: "bt-browser-empty-title" }, bot ? t("{name}'s browser", { name: bot.name }) : t("Browser")),
-        (0, import_react129.createElement)("div", { className: "bt-browser-empty-text" }, bot ? paneMode.isExternal ? t("{plugin} runs in an external window, so {name} does not use pages opened here. Switch to a built-in browser plugin to browse in this sidebar.", { plugin: paneMode.activeLabel, name: bot.name }) : t("Open a page here and {name} can read it with you. Logins and cookies stay with {name}; other Bots never see them.", { name: bot.name }) : t("Open a page beside your session. Enter an address above to get started.")),
-        bot && paneMode.isExternal ? actions.openSettings ? (0, import_react129.createElement)("button", { type: "button", className: "bt-browser-retry", onClick: () => actions.openSettings("plugins", "browser") }, t("Switch browser plugin")) : null : bot && imports ? (0, import_react129.createElement)("button", { type: "button", className: "bt-browser-retry", onClick: openImport }, t("Import cookies")) : null
+        bot ? (0, import_react130.createElement)(BotMark, { bot, size: 48, state: "idle", live: true }) : (0, import_react130.createElement)("span", { className: "bt-browser-empty-icon", "aria-hidden": true }, (0, import_react130.createElement)(GlobeIcon2)),
+        (0, import_react130.createElement)("div", { className: "bt-browser-empty-title" }, bot ? t("{name}'s browser", { name: bot.name }) : t("Browser")),
+        (0, import_react130.createElement)("div", { className: "bt-browser-empty-text" }, bot ? paneMode.isExternal ? t("{plugin} runs in an external window, so {name} does not use pages opened here. Switch to a built-in browser plugin to browse in this sidebar.", { plugin: paneMode.activeLabel, name: bot.name }) : t("Open a page here and {name} can read it with you. Logins and cookies stay with {name}; other Bots never see them.", { name: bot.name }) : t("Open a page beside your session. Enter an address above to get started.")),
+        bot && paneMode.isExternal ? actions.openSettings ? (0, import_react130.createElement)("button", { type: "button", className: "bt-browser-retry", onClick: () => actions.openSettings("plugins", "browser") }, t("Switch browser plugin")) : null : bot && imports ? (0, import_react130.createElement)("button", { type: "button", className: "bt-browser-retry", onClick: openImport }, t("Import cookies")) : null
       ) : null
     )
   );
 }
 function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserTabs, useBrowserPages, useBrowserHolds, useComputer, workspace, fileTabs = [] }) {
-  (0, import_react129.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
+  (0, import_react130.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
   const bot = roster.byId[pane.id];
   const roomSubject = roster.roomsById?.[pane.id];
   const subjectId = bot?.id ?? roomSubject?.id ?? pane.id;
@@ -100542,63 +106022,77 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const sideChat = sideChats.find((chat) => chat?.id === pane.side);
   const fileTab = isFileApp(pane.view) ? fileTabs.find((tab) => tab.key === pane.fileTab && tab.app === pane.view) : void 0;
   const registeredView = getSideApp(pane.view);
-  const customSideApp = registeredView?.source === "plugin" && !registeredView.files && typeof registeredView.render === "function" ? registeredView : void 0;
+  const customSideApp = registeredView && (registeredView.source === "plugin" || registeredView.menu === true) && !registeredView.files && typeof registeredView.render === "function" && isSideAppAvailable(registeredView, { hasSubjectDetails }) ? registeredView : void 0;
+  const [openAppIds, setOpenAppIds] = (0, import_react130.useState)(() => customSideApp ? [customSideApp.id] : []);
+  (0, import_react130.useEffect)(() => {
+    if (!customSideApp) return;
+    setOpenAppIds((prev) => prev.includes(customSideApp.id) ? prev : [...prev, customSideApp.id]);
+  }, [customSideApp?.id]);
+  const pinnedApps = openAppIds.map((id) => getSideApp(id)).filter((app) => app && (app.source === "plugin" || app.menu === true) && !app.files && typeof app.render === "function" && isSideAppAvailable(app, { hasSubjectDetails }));
+  const closeSideApp = (appId) => {
+    setOpenAppIds((prev) => prev.filter((id) => id !== appId));
+    if (view === appId) {
+      if (hasSubjectDetails) switchView("details");
+      else if (hasWs) switchView("workspace");
+      else actions.closePanel?.();
+    }
+  };
   const view = pane.view === "browser" && canBrowse ? "browser" : pane.view === "side" && sideChat !== void 0 ? "side" : fileTab !== void 0 ? fileTab.app : customSideApp !== void 0 ? customSideApp.id : pane.view === "workspace" && (hasWs || leaving) ? "workspace" : hasSubjectDetails ? "details" : hasWs ? "workspace" : "details";
   const tabState = useBrowserTabs((map) => browserOwner ? map[browserOwner] ?? EMPTY_TABS2 : EMPTY_TABS2);
   const active = tabState.active;
   const page = useBrowserPages((pages) => (active ? pages[active] : null) ?? EMPTY_PAGE);
   const hold = useBrowserHolds?.((map) => bot ? map[bot.id] ?? null : null) ?? null;
-  const root = (0, import_react129.useRef)(null);
+  const root = (0, import_react130.useRef)(null);
   useInert(root, covered);
-  const [flight] = (0, import_react129.useState)(() => createFlight({ shape: SPRING_SHAPE }));
-  const intent = (0, import_react129.useRef)(null);
-  const [landed, setLanded] = (0, import_react129.useState)(false);
-  const [settling, setSettling] = (0, import_react129.useState)(false);
-  const [width, setWidth] = (0, import_react129.useState)(savedWidth);
-  const [dragging, setDragging] = (0, import_react129.useState)(false);
-  const [resizing, setResizing] = (0, import_react129.useState)(false);
+  const [flight] = (0, import_react130.useState)(() => createFlight({ shape: SPRING_SHAPE }));
+  const intent = (0, import_react130.useRef)(null);
+  const [landed, setLanded] = (0, import_react130.useState)(false);
+  const [settling, setSettling] = (0, import_react130.useState)(false);
+  const [width, setWidth] = (0, import_react130.useState)(savedWidth);
+  const [dragging, setDragging] = (0, import_react130.useState)(false);
+  const [resizing, setResizing] = (0, import_react130.useState)(false);
   const instant = dragging || resizing;
-  const [reading, setReading] = (0, import_react129.useState)(false);
+  const [reading, setReading] = (0, import_react130.useState)(false);
   const defaultWidth = defaultWidthOf(view);
   const panelWidth = fitWidth(width ?? defaultWidth, widthRange(view, room2));
-  (0, import_react129.useLayoutEffect)(() => {
+  (0, import_react130.useLayoutEffect)(() => {
     if (width !== null) return;
     if (view !== "details" && view !== "side") setWidth(defaultWidthOf(view));
   }, [view, width]);
-  (0, import_react129.useLayoutEffect)(() => {
+  (0, import_react130.useLayoutEffect)(() => {
     chatRoom.hold(instant);
   }, [instant]);
-  const [last, setLast] = (0, import_react129.useState)({ view, width: panelWidth });
+  const [last, setLast] = (0, import_react130.useState)({ view, width: panelWidth });
   if (last.view !== view || last.width !== panelWidth) {
     setLast({ view, width: panelWidth });
     if (last.view !== view) setSettling(last.width !== panelWidth && !instant && !overlay);
   }
-  const shownView = (0, import_react129.useRef)(view);
-  (0, import_react129.useLayoutEffect)(() => {
+  const shownView = (0, import_react130.useRef)(view);
+  (0, import_react130.useLayoutEffect)(() => {
     const switched = settling && shownView.current !== view;
     shownView.current = view;
     if (switched) chatRoom.hold(true);
     chatRoom.setRight(leaving || overlay ? null : panelWidth);
     if (switched) chatRoom.hold(false);
   }, [view, panelWidth, leaving, overlay]);
-  const dragCleanup = (0, import_react129.useRef)(null);
+  const dragCleanup = (0, import_react130.useRef)(null);
   useEscape(() => actions.closeOverlay(), !leaving, { priority: ESCAPE_PRIORITY.PANEL });
-  const opener2 = (0, import_react129.useRef)(null);
-  (0, import_react129.useLayoutEffect)(() => {
+  const opener2 = (0, import_react130.useRef)(null);
+  (0, import_react130.useLayoutEffect)(() => {
     opener2.current = openerBeforeOpen({ panel: root.current, active: typeof document === "undefined" ? null : document.activeElement });
   }, []);
-  (0, import_react129.useLayoutEffect)(() => {
+  (0, import_react130.useLayoutEffect)(() => {
     if (!leaving || typeof document === "undefined") return;
     const target = focusTargetOnClose({ panel: root.current, active: document.activeElement, opener: opener2.current, find: (selector) => document.querySelector(selector) });
     target?.focus?.({ preventScroll: true });
   }, [leaving]);
-  (0, import_react129.useEffect)(() => () => {
+  (0, import_react130.useEffect)(() => () => {
     dragCleanup.current?.();
     chatRoom.setRight(null);
     chatRoom.hold(false);
   }, []);
-  const mounted2 = (0, import_react129.useRef)(false);
-  (0, import_react129.useEffect)(() => {
+  const mounted2 = (0, import_react130.useRef)(false);
+  (0, import_react130.useEffect)(() => {
     if (!mounted2.current) {
       mounted2.current = true;
       return void 0;
@@ -100607,32 +106101,32 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     const timer3 = setTimeout(() => setResizing(false), 160);
     return () => clearTimeout(timer3);
   }, [room2]);
-  (0, import_react129.useEffect)(() => {
+  (0, import_react130.useEffect)(() => {
     if (!settling) return void 0;
     const timer3 = setTimeout(() => setSettling(false), SPRING_SHAPE.duration + 40);
     return () => clearTimeout(timer3);
   }, [settling, view]);
-  (0, import_react129.useEffect)(() => {
+  (0, import_react130.useEffect)(() => {
     const timer3 = setTimeout(() => setLanded(true), 360);
     return () => clearTimeout(timer3);
   }, []);
-  (0, import_react129.useEffect)(() => {
+  (0, import_react130.useEffect)(() => {
     if (canBrowse && browserOwner) actions.browserEnsure(browserOwner);
   }, [browserOwner, canBrowse]);
-  (0, import_react129.useEffect)(() => {
+  (0, import_react130.useEffect)(() => {
     if (view === "browser" && (active === null || !tabState.ids.includes(active))) {
       if (workspace !== void 0 && hasWs) actions.setPanelView("workspace");
       else if (hasSubjectDetails) actions.setPanelView("details");
       else actions.closePanel?.();
     }
   }, [view, active, tabState.ids.length, workspace, hasWs, hasSubjectDetails]);
-  (0, import_react129.useEffect)(() => {
+  (0, import_react130.useEffect)(() => {
     if (pane.view === "side" && sideChat === void 0) actions.setPanelView("details");
   }, [pane.view, sideChat]);
-  (0, import_react129.useEffect)(() => {
+  (0, import_react130.useEffect)(() => {
     if (isFileApp(pane.view) && fileTab === void 0) actions.setPanelView("details");
   }, [pane.view, fileTab]);
-  (0, import_react129.useEffect)(() => {
+  (0, import_react130.useEffect)(() => {
     if (leaving) return;
     const hasBrowser = canBrowse && (pane.view === "browser" || tabState.ids.length > 0);
     if (workspace !== void 0 && !hasSubjectDetails && !hasWs && !hasBrowser && customSideApp === void 0) {
@@ -100644,13 +106138,13 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     else if (hasSubjectDetails) actions.setPanelView("details");
     else actions.closePanel?.();
   }, [leaving, workspace, pane.view, hasWs, hasSubjectDetails, canBrowse, tabState.ids.length, customSideApp]);
-  (0, import_react129.useEffect)(() => {
+  (0, import_react130.useEffect)(() => {
     if (view !== "browser" || leaving) void actions.browserShow?.(null);
   }, [view, leaving]);
-  (0, import_react129.useEffect)(() => () => {
+  (0, import_react130.useEffect)(() => () => {
     void actions.browserShow?.(null);
   }, []);
-  (0, import_react129.useEffect)(() => {
+  (0, import_react130.useEffect)(() => {
     if (!page.readAt || Date.now() - page.readAt > READ_FLASH_MS) return void 0;
     setReading(true);
     const timer3 = setTimeout(() => setReading(false), READ_FLASH_MS);
@@ -100697,11 +106191,11 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     beginSwitch(next);
     actions.setPanelView(next);
   };
-  const viewRef = (0, import_react129.useRef)(view);
+  const viewRef = (0, import_react130.useRef)(view);
   viewRef.current = view;
-  const beginSwitchRef = (0, import_react129.useRef)(beginSwitch);
+  const beginSwitchRef = (0, import_react130.useRef)(beginSwitch);
   beginSwitchRef.current = beginSwitch;
-  const panelActions = (0, import_react129.useMemo)(() => {
+  const panelActions = (0, import_react130.useMemo)(() => {
     const next = { ...actions };
     for (const name of ["openBrowser", "browserNewTab", "browserPick"]) {
       if (actions[name]) next[name] = (...args) => {
@@ -100723,7 +106217,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     }
     return next;
   }, [actions]);
-  (0, import_react129.useLayoutEffect)(() => {
+  (0, import_react130.useLayoutEffect)(() => {
     const note = intent.current;
     intent.current = null;
     const current2 = note !== null && note.next === view && note.id === subjectId && performance.now() - note.at < INTENT_MS && !instant && !leaving && !reducedMotion();
@@ -100738,10 +106232,10 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     }
     flight.begin({ panel: root.current, end: note.end, node: note.node, from: note.from });
   }, [view, subjectId]);
-  (0, import_react129.useLayoutEffect)(() => {
+  (0, import_react130.useLayoutEffect)(() => {
     if (instant || leaving) flight.finish();
   }, [instant, leaving]);
-  (0, import_react129.useEffect)(() => flight.finish, []);
+  (0, import_react130.useEffect)(() => flight.finish, []);
   const startResize = (event) => {
     if (event.button !== 0 || leaving || overlay) return;
     event.preventDefault();
@@ -100790,14 +106284,14 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     grip.addEventListener("pointermove", onMove);
     for (const name of ends) grip.addEventListener(name, onEnd);
   };
-  const hasStrip = panelHasStrip(canBrowse, tabState.ids.length, sideChats.length, false, fileTabs.length, wsTabs.length) || customSideApp !== void 0 || workspace !== void 0 && (!hasSubjectDetails || leaving && (pane.view === "workspace" || pane.view === "browser"));
+  const hasStrip = panelHasStrip(canBrowse, tabState.ids.length, sideChats.length, false, fileTabs.length, wsTabs.length) || customSideApp !== void 0 || pinnedApps.length > 0 || workspace !== void 0 && (!hasSubjectDetails || leaving && (pane.view === "workspace" || pane.view === "browser"));
   const activeFileApp = fileTab ? getSideApp(fileTab.app) : void 0;
   const activeFileLabel = activeFileApp && typeof activeFileApp.label === "function" ? activeFileApp.label({ tab: fileTab }) : activeFileApp?.label ?? fileTab?.displayPath;
   const customAppLabel = customSideApp ? typeof customSideApp.label === "function" ? customSideApp.label({ subject: pane.id, roster }) : customSideApp.label ?? customSideApp.id : null;
   const viewLabel = view === "browser" ? bot ? t("{name}'s browser", { name: bot.name }) : t("Browser") : view === "side" ? t("Side chat") : fileTab ? activeFileLabel : customSideApp ? customAppLabel : view === "workspace" ? activeWsTab?.label || t("Workspace") : t("Conversation details");
   const setMode = (mode) => actions.setSideAppMode(pane.id, fileTab.key, mode);
   const openFile = (path2) => actions.openSideApp(pane.id, { v: 1, app: "reader", workspaceTag: fileTab.workspaceTag, displayPath: path2, sessionId: fileTab.sessionId });
-  return (0, import_react129.createElement)(
+  return (0, import_react130.createElement)(
     "aside",
     {
       ref: root,
@@ -100815,11 +106309,11 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
         if (event.target === event.currentTarget) setLanded(true);
       }
     },
-    leaving || overlay ? null : (0, import_react129.createElement)("div", { className: "bt-panel-grip", role: "separator", "aria-orientation": "vertical", "aria-label": t("Resize panel"), onPointerDown: startResize }),
+    leaving || overlay ? null : (0, import_react130.createElement)("div", { className: "bt-panel-grip", role: "separator", "aria-orientation": "vertical", "aria-label": t("Resize panel"), onPointerDown: startResize }),
     // Over the whole window while dragging: the cursor stays a resize cursor and the
     // pages underneath (the chat, the guest) see no pointer.
-    dragging ? (0, import_react_dom22.createPortal)((0, import_react129.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
-    hasStrip ? (0, import_react129.createElement)(PanelStrip, {
+    dragging ? (0, import_react_dom22.createPortal)((0, import_react130.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
+    hasStrip ? (0, import_react130.createElement)(PanelStrip, {
       bot,
       roomSubject,
       subject: pane.id,
@@ -100833,6 +106327,8 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
       files: fileTabs,
       fileKey: fileTab?.key ?? null,
       customApp: customSideApp,
+      pinnedApps,
+      onCloseSideApp: closeSideApp,
       hasSubjectDetails: hasSubjectDetails || workspace === void 0,
       canBrowse,
       reading,
@@ -100840,15 +106336,15 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
       actions: panelActions,
       useBrowserPages
     }) : null,
-    hasWs ? (0, import_react129.createElement)(
+    hasWs ? (0, import_react130.createElement)(
       "div",
       { key: "workspace", className: "bt-panel-view bt-panel-workspace", hidden: view !== "workspace" },
       workspace.render(workspace.active, view === "workspace")
     ) : null,
-    view === "workspace" ? !hasWs ? (0, import_react129.createElement)("div", { key: "workspace-empty", className: "bt-panel-view bt-panel-workspace" }) : null : view === "browser" && browserOwner ? (0, import_react129.createElement)(BrowserView, { key: `browser:${active}`, bot, ownerId: browserOwner, tabId: active, leaving, landed: landed && !settling, actions, useBrowserPages, hold, browserSlot: roster.plugins?.slots?.browser }) : fileTab && typeof activeFileApp?.render === "function" ? activeFileApp.render({ tab: fileTab, mode: fileTab.mode, onMode: setMode, visible: !leaving, actions: panelActions, openFile, roster, subject: pane.id }) : customSideApp ? (0, import_react129.createElement)("div", { key: `side-app:${customSideApp.id}`, className: "bt-panel-view" }, customSideApp.render({ subject: pane.id, roster, actions: panelActions, visible: !leaving })) : view === "side" && sideChat ? (0, import_react129.createElement)("div", { key: `side:${sideChat.id}`, className: "bt-panel-view" }, (0, import_react129.createElement)(SideChatView, { subject: pane.id, chat: sideChat, roster, actions: panelActions })) : hasSubjectDetails || workspace === void 0 ? (0, import_react129.createElement)(
+    view === "workspace" ? !hasWs ? (0, import_react130.createElement)("div", { key: "workspace-empty", className: "bt-panel-view bt-panel-workspace" }) : null : view === "browser" && browserOwner ? (0, import_react130.createElement)(BrowserView, { key: `browser:${active}`, bot, ownerId: browserOwner, tabId: active, leaving, landed: landed && !settling, actions, useBrowserPages, hold, browserSlot: roster.plugins?.slots?.browser }) : fileTab && typeof activeFileApp?.render === "function" ? activeFileApp.render({ tab: fileTab, mode: fileTab.mode, onMode: setMode, visible: !leaving, actions: panelActions, openFile, roster, subject: pane.id }) : customSideApp ? (0, import_react130.createElement)("div", { key: `side-app:${customSideApp.id}`, className: "bt-panel-view" }, customSideApp.render({ subject: pane.id, roster, actions: panelActions, visible: !leaving, useSessions, useSessionStatus })) : view === "side" && sideChat ? (0, import_react130.createElement)("div", { key: `side:${sideChat.id}`, className: "bt-panel-view" }, (0, import_react130.createElement)(SideChatView, { subject: pane.id, chat: sideChat, roster, actions: panelActions })) : hasSubjectDetails || workspace === void 0 ? (0, import_react130.createElement)(
       "div",
       { key: `details:${subjectId}:${pane.renaming ? "rename" : ""}:${pane.tab ?? ""}`, className: "bt-panel-view" },
-      (0, import_react129.createElement)(DetailsDrawer, {
+      (0, import_react130.createElement)(DetailsDrawer, {
         sessionId: pane.id,
         startRenaming: pane.renaming,
         startTab: pane.tab,
@@ -101141,7 +106637,7 @@ function openingModel({ pending, current: current2, roster }) {
 }
 
 // src/client/opening.js
-var import_react130 = require("react");
+var import_react131 = require("react");
 init_i18n();
 var OPENING_WAIT_MS = 5e3;
 function openingPastWait(pending, target) {
@@ -101195,7 +106691,7 @@ function OpeningCover({ model, column, onNewSession, onRetry, actions }) {
   const timedOut = model.failed && model.reason === "timeout";
   const buttons = [];
   if (timedOut && retry) {
-    buttons.push((0, import_react130.createElement)("button", {
+    buttons.push((0, import_react131.createElement)("button", {
       key: "retry",
       type: "button",
       className: "bt-soft bt-soft-sm bt-opening-retry",
@@ -101203,16 +106699,16 @@ function OpeningCover({ model, column, onNewSession, onRetry, actions }) {
     }, t("Try again")));
   }
   if (model.failed && model.bot !== void 0) {
-    buttons.push((0, import_react130.createElement)("button", {
+    buttons.push((0, import_react131.createElement)("button", {
       key: "new",
       type: "button",
       className: "bt-soft bt-soft-sm bt-opening-new",
       onClick: () => recover?.(model.bot.id)
     }, t("New session")));
   }
-  const controls = buttons.length === 0 ? null : buttons.length === 1 ? buttons[0] : (0, import_react130.createElement)("div", { className: "bt-opening-actions" }, buttons);
+  const controls = buttons.length === 0 ? null : buttons.length === 1 ? buttons[0] : (0, import_react131.createElement)("div", { className: "bt-opening-actions" }, buttons);
   const note = timedOut ? "This session is not available yet." : model.failed ? "This session is no longer available." : model.slow ? "Still opening…" : "Opening…";
-  return (0, import_react130.createElement)(
+  return (0, import_react131.createElement)(
     "div",
     {
       className: "bt-opening",
@@ -101220,12 +106716,12 @@ function OpeningCover({ model, column, onNewSession, onRetry, actions }) {
       role: "status",
       "aria-live": "polite"
     },
-    (0, import_react130.createElement)(
+    (0, import_react131.createElement)(
       "div",
       { className: "bt-opening-card" },
-      (0, import_react130.createElement)("span", { className: "bt-opening-mark" }, model.bot ? (0, import_react130.createElement)(BotMark, { bot: model.bot, size: 44 }) : (0, import_react130.createElement)(PeopleIcon)),
-      model.name ? (0, import_react130.createElement)("span", { className: "bt-opening-name" }, model.name) : null,
-      (0, import_react130.createElement)("span", { className: "bt-opening-note" }, t(note)),
+      (0, import_react131.createElement)("span", { className: "bt-opening-mark" }, model.bot ? (0, import_react131.createElement)(BotMark, { bot: model.bot, size: 44 }) : (0, import_react131.createElement)(PeopleIcon)),
+      model.name ? (0, import_react131.createElement)("span", { className: "bt-opening-name" }, model.name) : null,
+      (0, import_react131.createElement)("span", { className: "bt-opening-note" }, t(note)),
       controls
     )
   );
@@ -101243,7 +106739,7 @@ var OPENING_CSS = `
 `;
 
 // src/client/side-app-opens.js
-var import_react131 = require("react");
+var import_react132 = require("react");
 function opensToClaim({ opens, current: current2, hidden, claimed }) {
   if (hidden || current2 === null || opens === null || typeof opens !== "object") return [];
   const entry = opens[current2];
@@ -101256,13 +106752,13 @@ var WINDOW_CLAIMANT = `w-${Math.random().toString(36).slice(2)}-${Date.now().toS
 function SideAppOpens({ useRoster, useSessions, actions }) {
   const opens = useRoster((state) => state.sideAppOpens ?? null);
   const current2 = useSessions((list) => Object.values(list.byId).find((session) => (session?.retainedBy?.mainView ?? 0) > 0)?.id ?? null);
-  const [visibleTick, setVisibleTick] = (0, import_react131.useState)(0);
-  const claimed = (0, import_react131.useRef)(/* @__PURE__ */ new Set());
-  const retryTimers = (0, import_react131.useRef)(/* @__PURE__ */ new Map());
-  const mounted2 = (0, import_react131.useRef)(true);
-  const front = (0, import_react131.useRef)(current2);
+  const [visibleTick, setVisibleTick] = (0, import_react132.useState)(0);
+  const claimed = (0, import_react132.useRef)(/* @__PURE__ */ new Set());
+  const retryTimers = (0, import_react132.useRef)(/* @__PURE__ */ new Map());
+  const mounted2 = (0, import_react132.useRef)(true);
+  const front = (0, import_react132.useRef)(current2);
   front.current = current2;
-  (0, import_react131.useEffect)(() => {
+  (0, import_react132.useEffect)(() => {
     mounted2.current = true;
     return () => {
       mounted2.current = false;
@@ -101270,7 +106766,7 @@ function SideAppOpens({ useRoster, useSessions, actions }) {
       retryTimers.current.clear();
     };
   }, []);
-  (0, import_react131.useEffect)(() => {
+  (0, import_react132.useEffect)(() => {
     if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
     const onVis = () => {
       if (!document.hidden) setVisibleTick((n) => n + 1);
@@ -101278,7 +106774,7 @@ function SideAppOpens({ useRoster, useSessions, actions }) {
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
-  (0, import_react131.useEffect)(() => {
+  (0, import_react132.useEffect)(() => {
     const hidden = typeof document !== "undefined" && document.hidden === true;
     const attemptClaim = (open, attempt) => {
       void call("side-app-opened", { openId: open.openId, claimant: WINDOW_CLAIMANT }).then(
@@ -101316,7 +106812,7 @@ function SideAppOpens({ useRoster, useSessions, actions }) {
 }
 
 // src/client/overlays.js
-var import_react132 = require("react");
+var import_react133 = require("react");
 var import_react_dom23 = require("react-dom");
 var DIALOG_EXIT_MS2 = 160;
 var MENU_EXIT_MS4 = 120;
@@ -101341,8 +106837,8 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
   const pref = useReadSidebarPref((value) => value);
   const updateNotesUrl = useReadUpdate((value) => value?.notesUrl ?? null);
   const current2 = useSessions((list) => Object.values(list.byId).find((session) => (session?.retainedBy?.mainView ?? 0) > 0)?.id ?? null);
-  const previous = (0, import_react132.useRef)(current2);
-  (0, import_react132.useEffect)(() => {
+  const previous = (0, import_react133.useRef)(current2);
+  (0, import_react133.useEffect)(() => {
     if (previous.current === current2) return;
     previous.current = current2;
     if (current2) actions.followPanel?.(current2);
@@ -101356,8 +106852,8 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
     panel: open ? { view: open.view, yielded: ui.panelYield === true } : null
   });
   const shown = open !== null && layout.panel !== "folded" ? open : null;
-  const [kept, setKept] = (0, import_react132.useState)(shown);
-  (0, import_react132.useEffect)(() => {
+  const [kept, setKept] = (0, import_react133.useState)(shown);
+  (0, import_react133.useEffect)(() => {
     if (shown) {
       setKept(shown);
       return void 0;
@@ -101377,19 +106873,19 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
   const [memory, memoryLeaving] = useLinger(ui.memory && memoryOwner(ui.memory) ? ui.memory : null, DIALOG_EXIT_MS2);
   const owner = memory ? memoryOwner(memory) : null;
   const [menu, menuLeaving] = useLinger(ui.menu, MENU_EXIT_MS4);
-  const [pageVisible, setPageVisible] = (0, import_react132.useState)(() => typeof document === "undefined" ? true : !document.hidden);
-  (0, import_react132.useEffect)(() => {
+  const [pageVisible, setPageVisible] = (0, import_react133.useState)(() => typeof document === "undefined" ? true : !document.hidden);
+  (0, import_react133.useEffect)(() => {
     if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
     const sync2 = () => setPageVisible(!document.hidden);
     document.addEventListener("visibilitychange", sync2);
     return () => document.removeEventListener("visibilitychange", sync2);
   }, []);
   const opening = openingModel({ pending: ui.pendingOpen ?? null, current: current2, roster });
-  const [autoReleaseNotes, setAutoReleaseNotes] = (0, import_react132.useState)(null);
-  const [settledClaimVersion, setSettledClaimVersion] = (0, import_react132.useState)(null);
-  const claimedVersionRef = (0, import_react132.useRef)(null);
-  const mountedRef = (0, import_react132.useRef)(true);
-  (0, import_react132.useEffect)(() => {
+  const [autoReleaseNotes, setAutoReleaseNotes] = (0, import_react133.useState)(null);
+  const [settledClaimVersion, setSettledClaimVersion] = (0, import_react133.useState)(null);
+  const claimedVersionRef = (0, import_react133.useRef)(null);
+  const mountedRef = (0, import_react133.useRef)(true);
+  (0, import_react133.useEffect)(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
@@ -101405,12 +106901,12 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
     if (manualReleaseNotes) actions.closeReleaseNotes?.();
     else setAutoReleaseNotes(null);
   };
-  const [noticeDismissed, setNoticeDismissed] = (0, import_react132.useState)(false);
+  const [noticeDismissed, setNoticeDismissed] = (0, import_react133.useState)(false);
   const releaseNotesPendingHere = roster.ready === true && !roster.readOnly && rnCurrent !== null && rnPending.length > 0 && settledClaimVersion !== rnCurrent && typeof actions.claimReleaseNotes === "function";
   const showNotice = roster.ready === true && roster.telemetryPrompt === true && !noticeDismissed && !settings && !ui.settings && !ui.signIn && !owner && !ui.newChat && !ui.palette && !ui.inbox && !ui.voice && !ui.exchange && !ui.groupSearch && !ui.shortcuts && !opening && !ui.releaseNotes && !releaseNotesOpen && !releaseNotesTarget && !releaseNotesPendingHere;
   const [noticeOpen, noticeLeaving] = useLinger(showNotice ? "notice" : null, DIALOG_EXIT_MS2);
   const canAutoRelease = roster.ready === true && !roster.readOnly && pageVisible && rnCurrent !== null && rnPending.length > 0 && !settings && !ui.settings && !ui.signIn && !owner && !ui.newChat && !ui.inbox && !ui.palette && !ui.groupSearch && !ui.exchange && !ui.voice && !ui.shortcuts && !opening && !noticeOpen && !ui.releaseNotes && autoReleaseNotes === null && claimedVersionRef.current !== rnCurrent && typeof actions.claimReleaseNotes === "function";
-  (0, import_react132.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     if (!canAutoRelease) return void 0;
     const version2 = rnCurrent;
     const delayMs = globalThis.dsBotApp ? 650 : 0;
@@ -101478,113 +106974,113 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
   }, [canAutoRelease, rnCurrent, actions]);
   const paletteToken = ui.palette?.token;
   const groupSearchToken = ui.groupSearch?.token;
-  return (0, import_react132.createElement)(
-    import_react132.Fragment,
+  return (0, import_react133.createElement)(
+    import_react133.Fragment,
     null,
-    (0, import_react132.createElement)(
+    (0, import_react133.createElement)(
       OverlayBoundary,
       { key: "ds-bot:notifications", name: "notifications", notify: false },
-      (0, import_react132.createElement)(NotificationWatcher, { useSessions, useSessionStatus, useRoster, useWork, useBotCompletions, useRegistry, actions })
+      (0, import_react133.createElement)(NotificationWatcher, { useSessions, useSessionStatus, useRoster, useWork, useBotCompletions, useRegistry, actions })
     ),
-    (0, import_react132.createElement)(
+    (0, import_react133.createElement)(
       OverlayBoundary,
       { key: "ds-bot:side-app-opens", name: "side-app-opens", notify: false },
-      (0, import_react132.createElement)(SideAppOpens, { useRoster, useSessions, actions })
+      (0, import_react133.createElement)(SideAppOpens, { useRoster, useSessions, actions })
     ),
-    opening ? (0, import_react132.createElement)(
+    opening ? (0, import_react133.createElement)(
       OverlayBoundary,
       { name: "opening", reset: opening.id, notify: false },
-      (0, import_react_dom23.createPortal)((0, import_react132.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
+      (0, import_react_dom23.createPortal)((0, import_react133.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
     ) : null,
-    pane ? (0, import_react132.createElement)(OverlayBoundary, {
+    pane ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "panel",
       active: shown !== null,
       notify: shown !== null,
       reset: `${roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id}:${pane.view}:${pane.tab ?? ""}:${pane.side ?? ""}:${pane.task?.botId ?? ""}:${pane.task?.taskId ?? ""}:${pane.fileTab ?? ""}:${workspace?.active ?? ""}`,
       onDismiss: () => actions.closePanel?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react132.createElement)(BotPanel, { pane, leaving: shown === null, covered: coversConversation(ui), room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace, fileTabs: ui.fileTabs?.[roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id] ?? NO_TABS }), document.body)) : null,
-    ui.newChat ? (0, import_react132.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(BotPanel, { pane, leaving: shown === null, covered: coversConversation(ui), room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace, fileTabs: ui.fileTabs?.[roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id] ?? NO_TABS }), document.body)) : null,
+    ui.newChat ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "new-chat",
       reset: `${ui.newChat}:${ui.newChatSection ?? ""}`,
       onDismiss: () => (actions.closeNewChat ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react132.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
-    ui.inbox === true && !ui.newChat ? (0, import_react132.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
+    ui.inbox === true && !ui.newChat ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "inbox",
       reset: "inbox",
       onDismiss: () => actions.closeInbox?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react132.createElement)(InboxPane, { paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
-    ui.palette ? (0, import_react132.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(InboxPane, { paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
+    ui.palette ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "palette",
       reset: paletteToken,
       onDismiss: () => actions.closePalette?.(paletteToken),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react132.createElement)(CommandPalette, { key: ui.palette.token, start: ui.palette.query, token: ui.palette.token, roster, actions, useSessions }), document.body)) : null,
-    ui.groupSearch && roster.roomsById[ui.groupSearch.roomId] ? (0, import_react132.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(CommandPalette, { key: ui.palette.token, start: ui.palette.query, token: ui.palette.token, roster, actions, useSessions }), document.body)) : null,
+    ui.groupSearch && roster.roomsById[ui.groupSearch.roomId] ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "group-search",
       reset: groupSearchToken,
       onDismiss: () => actions.closeGroupSearch?.(groupSearchToken),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react132.createElement)(GroupSearch, { key: ui.groupSearch.token, room: roster.roomsById[ui.groupSearch.roomId], roster, token: ui.groupSearch.token, actions }), document.body)) : null,
-    ui.exchange ? (0, import_react132.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(GroupSearch, { key: ui.groupSearch.token, room: roster.roomsById[ui.groupSearch.roomId], roster, token: ui.groupSearch.token, actions }), document.body)) : null,
+    ui.exchange ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "exchange",
       reset: Array.isArray(ui.exchange) ? ui.exchange.join(":") : String(ui.exchange),
       onDismiss: () => (actions.closeExchange ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react132.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions }), document.body)) : null,
-    activityBot && activityRoom?.members.includes(activityBot.id) ? (0, import_react132.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions }), document.body)) : null,
+    activityBot && activityRoom?.members.includes(activityBot.id) ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "group-activity",
       reset: groupActivity,
       onDismiss: actions.closeGroupActivity,
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react132.createElement)(GroupActivityDialog, { selection: groupActivity, room: activityRoom, bot: activityBot, actions, useWork, useComputer, readOnly: Boolean(roster.readOnly) }), document.body)) : null,
-    ui.voice ? (0, import_react132.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(GroupActivityDialog, { selection: groupActivity, room: activityRoom, bot: activityBot, actions, useWork, useComputer, readOnly: Boolean(roster.readOnly) }), document.body)) : null,
+    ui.voice ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "voice",
       reset: ui.voice,
       onDismiss: () => actions.closeVoice?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react132.createElement)(VoiceMode, { key: ui.voice, sessionId: ui.voice, paneLeft: layout.column, roster, actions, useSessions, useSessionStatus }), document.body)) : null,
-    menu ? (0, import_react132.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(VoiceMode, { key: ui.voice, sessionId: ui.voice, paneLeft: layout.column, roster, actions, useSessions, useSessionStatus }), document.body)) : null,
+    menu ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "menu",
       active: !menuLeaving,
       notify: !menuLeaving,
       reset: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`,
       onDismiss: () => actions.closeMenu?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react132.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
-    settings ? (0, import_react132.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
+    settings ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "settings",
       active: !settingsLeaving,
       notify: !settingsLeaving,
       reset: `${settings.page}:${settings.id ?? ""}`,
       onDismiss: () => actions.closeSettings?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react132.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, useUpdate, dsh, leaving: settingsLeaving }), document.body)) : null,
-    owner ? (0, import_react132.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, useUpdate, dsh, leaving: settingsLeaving }), document.body)) : null,
+    owner ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "memory",
       active: !memoryLeaving,
       notify: !memoryLeaving,
       reset: owner.id,
       onDismiss: () => actions.closeMemory?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react132.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving }), document.body)) : null,
-    noticeOpen ? (0, import_react132.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving }), document.body)) : null,
+    noticeOpen ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "telemetry-notice",
       active: !noticeLeaving,
       notify: false,
       onDismiss: () => setNoticeDismissed(true),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react132.createElement)(TelemetryNotice, { actions, leaving: noticeLeaving, onDone: () => setNoticeDismissed(true) }), document.body)) : null,
-    releaseNotesOpen ? (0, import_react132.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(TelemetryNotice, { actions, leaving: noticeLeaving, onDone: () => setNoticeDismissed(true) }), document.body)) : null,
+    releaseNotesOpen ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "release-notes",
       active: !releaseNotesLeaving,
       notify: !releaseNotesLeaving,
       reset: `${releaseNotesOpen.mode ?? "manual"}:${releaseNotesOpen.current ?? rnCurrent ?? ""}`,
       onDismiss: closeReleaseNotes,
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react132.createElement)(ReleaseNotesDialog, {
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(ReleaseNotesDialog, {
       mode: releaseNotesOpen.mode ?? "manual",
       current: releaseNotesOpen.current ?? rnCurrent,
       notesUrl: releaseNotesOpen.notesUrl ?? updateNotesUrl,
@@ -102444,7 +107940,7 @@ function installBotMentionRule(userText, roster) {
 }
 
 // src/client/queue-dock.js
-var import_react133 = require("react");
+var import_react134 = require("react");
 init_i18n();
 var OWN_QUEUE_KINDS = /* @__PURE__ */ new Set(["user", "schedule", "user-question-reply"]);
 var EMPTY_QUEUE = [];
@@ -102462,26 +107958,26 @@ function queueAttachments(content) {
 }
 var fileSizeText2 = (bytes) => typeof bytes !== "number" || !Number.isFinite(bytes) ? "" : bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
 function WithdrawIcon() {
-  return (0, import_react133.createElement)(
+  return (0, import_react134.createElement)(
     "svg",
     { width: 15, height: 15, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-    (0, import_react133.createElement)("path", { d: "M7.5 6.5L4 10l3.5 3.5" }),
-    (0, import_react133.createElement)("path", { d: "M4.5 10h7a4 4 0 0 1 0 8H9" })
+    (0, import_react134.createElement)("path", { d: "M7.5 6.5L4 10l3.5 3.5" }),
+    (0, import_react134.createElement)("path", { d: "M4.5 10h7a4 4 0 0 1 0 8H9" })
   );
 }
 function QueueFile({ attachment, label }) {
   const size = fileSizeText2(attachment.bytes);
-  return (0, import_react133.createElement)(
+  return (0, import_react134.createElement)(
     "span",
     { className: "bt-queue-file", "aria-label": label, title: attachment.name },
-    (0, import_react133.createElement)("span", { className: "bt-queue-fileicon", "aria-hidden": true }, (0, import_react133.createElement)(PaperclipIcon)),
-    (0, import_react133.createElement)("span", { className: "bt-queue-filename" }, attachment.name),
-    size !== "" ? (0, import_react133.createElement)("span", { className: "bt-queue-filesize" }, size) : null
+    (0, import_react134.createElement)("span", { className: "bt-queue-fileicon", "aria-hidden": true }, (0, import_react134.createElement)(PaperclipIcon)),
+    (0, import_react134.createElement)("span", { className: "bt-queue-filename" }, attachment.name),
+    size !== "" ? (0, import_react134.createElement)("span", { className: "bt-queue-filesize" }, size) : null
   );
 }
 function QueueThumb({ attachment, loadImage: loadImage2, label }) {
-  const [url, setUrl] = (0, import_react133.useState)(null);
-  (0, import_react133.useEffect)(() => {
+  const [url, setUrl] = (0, import_react134.useState)(null);
+  (0, import_react134.useEffect)(() => {
     if (typeof loadImage2 !== "function") return void 0;
     let alive = true;
     Promise.resolve(loadImage2(attachment)).then((resolved) => {
@@ -102492,23 +107988,23 @@ function QueueThumb({ attachment, loadImage: loadImage2, label }) {
       alive = false;
     };
   }, [attachment, loadImage2]);
-  return url === null ? (0, import_react133.createElement)("span", { className: "bt-queue-thumb", "aria-hidden": true }) : (0, import_react133.createElement)("img", { className: "bt-queue-thumb", src: url, alt: label });
+  return url === null ? (0, import_react134.createElement)("span", { className: "bt-queue-thumb", "aria-hidden": true }) : (0, import_react134.createElement)("img", { className: "bt-queue-thumb", src: url, alt: label });
 }
 function Preview({ text, renderFactorySlot }) {
   const rendered = renderFactorySlot?.("conversation.user.text", { text, facts: QUEUE_TEXT_FACTS, interactive: false, ellipsis: true });
-  return (0, import_react133.createElement)("span", { className: "bt-queue-preview", title: rendered ? void 0 : maskSecrets(text) || void 0 }, rendered ?? maskSecrets(text));
+  return (0, import_react134.createElement)("span", { className: "bt-queue-preview", title: rendered ? void 0 : maskSecrets(text) || void 0 }, rendered ?? maskSecrets(text));
 }
 function EditField({ text, onChange, onSave, onCancel }) {
-  const field = (0, import_react133.useRef)(null);
+  const field = (0, import_react134.useRef)(null);
   useEscape(onCancel, true, { priority: 20 });
-  (0, import_react133.useEffect)(() => {
+  (0, import_react134.useEffect)(() => {
     const node = field.current;
     if (node === null) return;
     node.focus();
     node.style.height = "auto";
     node.style.height = `${node.scrollHeight}px`;
   }, [text]);
-  return (0, import_react133.createElement)("textarea", {
+  return (0, import_react134.createElement)("textarea", {
     ref: field,
     className: "bt-queue-edit",
     value: text,
@@ -102525,7 +108021,7 @@ function EditField({ text, onChange, onSave, onCancel }) {
   });
 }
 function RowButton({ label, title, disabled, onClick, children }) {
-  return (0, import_react133.createElement)("button", { type: "button", className: "bt-queue-action", "aria-label": label, title: title ?? label, disabled, onClick }, children);
+  return (0, import_react134.createElement)("button", { type: "button", className: "bt-queue-action", "aria-label": label, title: title ?? label, disabled, onClick }, children);
 }
 function QueueDockPresenter({
   queue: queue2,
@@ -102541,11 +108037,11 @@ function QueueDockPresenter({
   actionsClassName = "bt-queue-actions"
 }) {
   const rowCount = queue2.length + pendingQueue.length;
-  const [editing, setEditing] = (0, import_react133.useState)(null);
-  const [busy, setBusy] = (0, import_react133.useState)(null);
-  const [collapsed, setCollapsed] = (0, import_react133.useState)(true);
-  const listId = (0, import_react133.useId)();
-  (0, import_react133.useEffect)(() => {
+  const [editing, setEditing] = (0, import_react134.useState)(null);
+  const [busy, setBusy] = (0, import_react134.useState)(null);
+  const [collapsed, setCollapsed] = (0, import_react134.useState)(true);
+  const listId = (0, import_react134.useId)();
+  (0, import_react134.useEffect)(() => {
     if (rowCount === 0 && !collapsed) setCollapsed(true);
     if (editing !== null && (!queueMutable || !queue2.some((row) => row.id === editing.id))) setEditing(null);
   }, [collapsed, editing, queue2, queueMutable, rowCount]);
@@ -102581,21 +108077,21 @@ function QueueDockPresenter({
     const outcome = await applyAction(editing.id, { kind: "edit", content: [{ type: "text", text: editing.text }] }, t("Couldn’t edit the queued message — it may have started already."));
     if (outcome.settled) setEditing(null);
   };
-  return (0, import_react133.createElement)(
+  return (0, import_react134.createElement)(
     "div",
     { className, "data-queue-dock": "" },
-    (0, import_react133.createElement)(
+    (0, import_react134.createElement)(
       "div",
       { className: "bt-queue-panel" },
-      rowCount > 1 && (0, import_react133.createElement)(
+      rowCount > 1 && (0, import_react134.createElement)(
         "button",
         { type: "button", className: "bt-queue-head", "aria-controls": listId, "aria-expanded": expanded, disabled: interactionActive, onClick: () => setCollapsed((value) => !value) },
-        (0, import_react133.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react133.createElement)(QueueIcon)),
-        (0, import_react133.createElement)("span", { className: "bt-queue-count" }, t("{n} queued messages", { n: rowCount })),
-        !listVisible && pendingQueue.length > 0 && (0, import_react133.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
-        (0, import_react133.createElement)("span", { className: "bt-queue-chev", "aria-hidden": true }, expanded ? (0, import_react133.createElement)(ChevronDownIcon) : (0, import_react133.createElement)(ChevronUpIcon))
+        (0, import_react134.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react134.createElement)(QueueIcon)),
+        (0, import_react134.createElement)("span", { className: "bt-queue-count" }, t("{n} queued messages", { n: rowCount })),
+        !listVisible && pendingQueue.length > 0 && (0, import_react134.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
+        (0, import_react134.createElement)("span", { className: "bt-queue-chev", "aria-hidden": true }, expanded ? (0, import_react134.createElement)(ChevronDownIcon) : (0, import_react134.createElement)(ChevronUpIcon))
       ),
-      (0, import_react133.createElement)(
+      (0, import_react134.createElement)(
         "ul",
         { id: listId, className: "bt-queue-list", hidden: !listVisible },
         listVisible && queue2.map((row) => {
@@ -102603,65 +108099,65 @@ function QueueDockPresenter({
           const text = textOf2(row.content);
           const plain = queueRowText(row.content);
           const canWithdraw = plain.trim() !== "" && attachments.length === 0;
-          return (0, import_react133.createElement)(
+          return (0, import_react134.createElement)(
             "li",
             { key: row.id, className: "bt-queue-row", "data-queue-id": row.id },
-            rowCount === 1 && (0, import_react133.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react133.createElement)(QueueIcon)),
-            editing?.id === row.id ? (0, import_react133.createElement)(EditField, { text: editing.text, onChange: (next) => setEditing({ id: row.id, text: next }), onSave: saveEdit, onCancel: () => setEditing(null) }) : (0, import_react133.createElement)(
-              import_react133.Fragment,
+            rowCount === 1 && (0, import_react134.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react134.createElement)(QueueIcon)),
+            editing?.id === row.id ? (0, import_react134.createElement)(EditField, { text: editing.text, onChange: (next) => setEditing({ id: row.id, text: next }), onSave: saveEdit, onCancel: () => setEditing(null) }) : (0, import_react134.createElement)(
+              import_react134.Fragment,
               null,
-              attachments.length > 0 && (0, import_react133.createElement)(
+              attachments.length > 0 && (0, import_react134.createElement)(
                 "span",
                 { className: "bt-queue-attachments" },
-                attachments.map((item, index) => item.type === "image" ? (0, import_react133.createElement)(QueueThumb, { key: `${item.attachment.attachmentId ?? index}:${index}`, attachment: item.attachment, loadImage: loadImage2, label: t("Queued image") }) : (0, import_react133.createElement)(QueueFile, { key: `${item.attachment.attachmentId ?? item.attachment.name}:${item.attachment.name}:${index}`, attachment: item.attachment, label: t("Queued file {name}", { name: item.attachment.name }) }))
+                attachments.map((item, index) => item.type === "image" ? (0, import_react134.createElement)(QueueThumb, { key: `${item.attachment.attachmentId ?? index}:${index}`, attachment: item.attachment, loadImage: loadImage2, label: t("Queued image") }) : (0, import_react134.createElement)(QueueFile, { key: `${item.attachment.attachmentId ?? item.attachment.name}:${item.attachment.name}:${index}`, attachment: item.attachment, label: t("Queued file {name}", { name: item.attachment.name }) }))
               ),
-              (0, import_react133.createElement)(Preview, { text: plain, renderFactorySlot })
+              (0, import_react134.createElement)(Preview, { text: plain, renderFactorySlot })
             ),
-            queueMutable && (0, import_react133.createElement)(
+            queueMutable && (0, import_react134.createElement)(
               "div",
               { className: actionsClassName },
-              editing?.id === row.id ? (0, import_react133.createElement)(
-                import_react133.Fragment,
+              editing?.id === row.id ? (0, import_react134.createElement)(
+                import_react134.Fragment,
                 null,
-                (0, import_react133.createElement)(RowButton, { label: t("Save queued message"), disabled: busy !== null || editing.text.trim() === "", onClick: saveEdit }, (0, import_react133.createElement)(CheckIcon)),
-                (0, import_react133.createElement)(RowButton, { label: t("Cancel editing"), disabled: busy !== null, onClick: () => setEditing(null) }, (0, import_react133.createElement)(CloseIcon))
-              ) : (0, import_react133.createElement)(
-                import_react133.Fragment,
+                (0, import_react134.createElement)(RowButton, { label: t("Save queued message"), disabled: busy !== null || editing.text.trim() === "", onClick: saveEdit }, (0, import_react134.createElement)(CheckIcon)),
+                (0, import_react134.createElement)(RowButton, { label: t("Cancel editing"), disabled: busy !== null, onClick: () => setEditing(null) }, (0, import_react134.createElement)(CloseIcon))
+              ) : (0, import_react134.createElement)(
+                import_react134.Fragment,
                 null,
-                typeof onWithdraw === "function" && (0, import_react133.createElement)(RowButton, { label: t("Withdraw to input"), title: canWithdraw ? t("Withdraw to input") : t("Contains non-text content"), disabled: busy !== null || !canWithdraw, onClick: () => {
+                typeof onWithdraw === "function" && (0, import_react134.createElement)(RowButton, { label: t("Withdraw to input"), title: canWithdraw ? t("Withdraw to input") : t("Contains non-text content"), disabled: busy !== null || !canWithdraw, onClick: () => {
                   void withdrawRow(row);
-                } }, (0, import_react133.createElement)(WithdrawIcon)),
-                (0, import_react133.createElement)(RowButton, { label: t("Edit queued message"), title: text === null ? t("Contains non-text content, so editing is not supported yet") : void 0, disabled: busy !== null || text === null, onClick: () => {
+                } }, (0, import_react134.createElement)(WithdrawIcon)),
+                (0, import_react134.createElement)(RowButton, { label: t("Edit queued message"), title: text === null ? t("Contains non-text content, so editing is not supported yet") : void 0, disabled: busy !== null || text === null, onClick: () => {
                   if (text !== null) setEditing({ id: row.id, text });
-                } }, (0, import_react133.createElement)(PencilIcon)),
-                (0, import_react133.createElement)(RowButton, { label: t("Delete queued message"), disabled: busy !== null, onClick: () => {
+                } }, (0, import_react134.createElement)(PencilIcon)),
+                (0, import_react134.createElement)(RowButton, { label: t("Delete queued message"), disabled: busy !== null, onClick: () => {
                   void applyAction(row.id, { kind: "remove" }, t("Couldn’t delete the queued message — it may have started already."));
-                } }, (0, import_react133.createElement)(TrashIcon)),
-                (0, import_react133.createElement)(RowButton, { label: t("Steer queued message"), title: running ? void 0 : t("Only while a turn is running"), disabled: busy !== null || !running, onClick: () => {
+                } }, (0, import_react134.createElement)(TrashIcon)),
+                (0, import_react134.createElement)(RowButton, { label: t("Steer queued message"), title: running ? void 0 : t("Only while a turn is running"), disabled: busy !== null || !running, onClick: () => {
                   void applyAction(row.id, { kind: "steer" }, t("Couldn’t steer the queued message. Try again."));
-                } }, (0, import_react133.createElement)(ArrowUpIcon))
+                } }, (0, import_react134.createElement)(ArrowUpIcon))
               )
             )
           );
         }),
-        listVisible && pendingQueue.map((submission) => (0, import_react133.createElement)(
+        listVisible && pendingQueue.map((submission) => (0, import_react134.createElement)(
           "li",
           { key: submission.requestId, className: "bt-queue-row bt-queue-pending" },
-          rowCount === 1 && (0, import_react133.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react133.createElement)(QueueIcon)),
-          submission.attachments.length > 0 && (0, import_react133.createElement)(
+          rowCount === 1 && (0, import_react134.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react134.createElement)(QueueIcon)),
+          submission.attachments.length > 0 && (0, import_react134.createElement)(
             "span",
             { className: "bt-queue-attachments" },
-            submission.attachments.map((attachment, index) => attachment.type === "image" ? (0, import_react133.createElement)("img", { key: `${attachment.value.previewUrl}:${index}`, className: "bt-queue-thumb", src: attachment.value.previewUrl, alt: t("Queued image") }) : (0, import_react133.createElement)(QueueFile, { key: `${attachment.value.attachmentId ?? attachment.value.name}:${attachment.value.name}:${index}`, attachment: attachment.value, label: t("Queued file {name}", { name: attachment.value.name }) }))
+            submission.attachments.map((attachment, index) => attachment.type === "image" ? (0, import_react134.createElement)("img", { key: `${attachment.value.previewUrl}:${index}`, className: "bt-queue-thumb", src: attachment.value.previewUrl, alt: t("Queued image") }) : (0, import_react134.createElement)(QueueFile, { key: `${attachment.value.attachmentId ?? attachment.value.name}:${attachment.value.name}:${index}`, attachment: attachment.value, label: t("Queued file {name}", { name: attachment.value.name }) }))
           ),
-          (0, import_react133.createElement)(Preview, { text: submission.text, renderFactorySlot }),
-          (0, import_react133.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
-          queueMutable && (0, import_react133.createElement)(
+          (0, import_react134.createElement)(Preview, { text: submission.text, renderFactorySlot }),
+          (0, import_react134.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
+          queueMutable && (0, import_react134.createElement)(
             "div",
             { className: actionsClassName },
-            typeof onWithdraw === "function" && (0, import_react133.createElement)(RowButton, { label: t("Withdraw to input"), title: t("Sending…"), disabled: true }, (0, import_react133.createElement)(WithdrawIcon)),
-            (0, import_react133.createElement)(RowButton, { label: t("Edit queued message"), title: t("Sending…"), disabled: true }, (0, import_react133.createElement)(PencilIcon)),
-            (0, import_react133.createElement)(RowButton, { label: t("Delete queued message"), title: t("Sending…"), disabled: true }, (0, import_react133.createElement)(TrashIcon)),
-            (0, import_react133.createElement)(RowButton, { label: t("Steer queued message"), title: t("Sending…"), disabled: true }, (0, import_react133.createElement)(ArrowUpIcon))
+            typeof onWithdraw === "function" && (0, import_react134.createElement)(RowButton, { label: t("Withdraw to input"), title: t("Sending…"), disabled: true }, (0, import_react134.createElement)(WithdrawIcon)),
+            (0, import_react134.createElement)(RowButton, { label: t("Edit queued message"), title: t("Sending…"), disabled: true }, (0, import_react134.createElement)(PencilIcon)),
+            (0, import_react134.createElement)(RowButton, { label: t("Delete queued message"), title: t("Sending…"), disabled: true }, (0, import_react134.createElement)(TrashIcon)),
+            (0, import_react134.createElement)(RowButton, { label: t("Steer queued message"), title: t("Sending…"), disabled: true }, (0, import_react134.createElement)(ArrowUpIcon))
           )
         ))
       )
@@ -102671,19 +108167,19 @@ function QueueDockPresenter({
 function QueueDock({ useSession, useProjection, updateQueue, loadImage: loadImage2, renderFactorySlot, actions }) {
   const inbox = useProjection?.("inbox");
   const pendingSubmissions = useSession?.((s) => s.pendingSubmissions) ?? EMPTY_QUEUE;
-  const queue2 = (0, import_react133.useMemo)(() => {
+  const queue2 = (0, import_react134.useMemo)(() => {
     const rows2 = (inbox?.["next-turn"] ?? EMPTY_QUEUE).filter((row) => OWN_QUEUE_KINDS.has(row.source?.kind));
     const inChat = new Set(pendingSubmissions.filter((item) => item.placement === "transcript").map((item) => item.requestId));
     return inChat.size === 0 ? rows2 : rows2.filter(({ source }) => source === null || typeof source !== "object" || !("rpcId" in source) || !inChat.has(source.rpcId));
   }, [inbox, pendingSubmissions]);
-  const pendingQueue = (0, import_react133.useMemo)(() => {
+  const pendingQueue = (0, import_react134.useMemo)(() => {
     const admitted = new Set(queue2.flatMap(({ source }) => source !== null && typeof source === "object" && "rpcId" in source ? [source.rpcId] : []));
     return pendingSubmissions.filter((submission) => submission.placement === "queued" && !admitted.has(submission.requestId));
   }, [pendingSubmissions, queue2]);
   const running = useSession?.((s) => s.running) === true;
   const queueMutable = useSession?.((s) => s.subagent === null || s.subagent === void 0 || s.subagent.address?.mode === "continuable") ?? true;
   if (queue2.length + pendingQueue.length === 0) return null;
-  return (0, import_react133.createElement)(QueueDockPresenter, {
+  return (0, import_react134.createElement)(QueueDockPresenter, {
     queue: queue2,
     pendingQueue,
     running,
@@ -102708,9 +108204,9 @@ function SessionQueueDock(props) {
   const queue2 = useSessionQueues((queues) => queues?.[sessionId]) ?? EMPTY_QUEUE;
   const running = useSession((s) => s.running) === true;
   const queueMutable = useSession((s) => s.subagent == null || s.subagent.address?.mode === "continuable");
-  if (privateQueue) return (0, import_react133.createElement)(QueueDock, props);
+  if (privateQueue) return (0, import_react134.createElement)(QueueDock, props);
   if (queue2.length === 0) return null;
-  return (0, import_react133.createElement)(QueueDockPresenter, { queue: queue2, running, queueMutable, updateQueue, loadImage: loadImage2, renderFactorySlot, actions });
+  return (0, import_react134.createElement)(QueueDockPresenter, { queue: queue2, running, queueMutable, updateQueue, loadImage: loadImage2, renderFactorySlot, actions });
 }
 var QUEUE_CSS = `
 .bt-queue-dock{box-sizing:border-box;width:calc(100% - var(--bt-composer-side,0px) - var(--bt-composer-side,0px) - var(--bt-composer-dock-inset,0px) - var(--bt-composer-dock-inset,0px));max-width:calc(var(--bt-composer-max-w,748px) - var(--bt-composer-dock-inset,0px) - var(--bt-composer-dock-inset,0px));margin:0 auto calc(0px - var(--bt-composer-gap,8px) - 3px);padding:0 var(--bt-composer-dock-inset,0px);flex:none}
@@ -102744,7 +108240,7 @@ var QUEUE_CSS = `
 `;
 
 // src/client/paste-card-dsh.js
-var import_react134 = require("react");
+var import_react135 = require("react");
 var import_react_dom24 = require("react-dom");
 var NO_BLOCKS = [];
 var NO_IDS2 = [];
@@ -102780,8 +108276,8 @@ var isEditableOnly = (records) => records.length > 0 && records.every((record) =
   return typeof el?.closest === "function" && el.closest("[contenteditable=true]") !== null;
 });
 function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
-  const anchor = (0, import_react134.useRef)(null);
-  const hostRef = (0, import_react134.useRef)(null);
+  const anchor = (0, import_react135.useRef)(null);
+  const hostRef = (0, import_react135.useRef)(null);
   if (hostRef.current === null && typeof document !== "undefined") {
     const node = document.createElement("div");
     node.className = "bt-paste-host";
@@ -102789,21 +108285,21 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     hostRef.current = node;
   }
   const blocks2 = useUi((state) => state.paste?.[sessionId]) ?? NO_BLOCKS;
-  const idsRef = (0, import_react134.useRef)(NO_IDS2);
+  const idsRef = (0, import_react135.useRef)(NO_IDS2);
   const idsKey = useInput?.((state) => {
     const list2 = state.attachmentIds ?? NO_IDS2;
     idsRef.current = list2;
     return list2.length === 0 ? "" : list2.join("\0");
   }) ?? "";
   const ids = idsRef.current;
-  const draftRef = (0, import_react134.useRef)("");
+  const draftRef = (0, import_react135.useRef)("");
   useInput?.((state) => {
     draftRef.current = state.draft ?? "";
     return null;
   });
-  const latest = (0, import_react134.useRef)({ blocks: blocks2, ids });
+  const latest = (0, import_react135.useRef)({ blocks: blocks2, ids });
   latest.current = { blocks: blocks2, ids };
-  (0, import_react134.useLayoutEffect)(() => {
+  (0, import_react135.useLayoutEffect)(() => {
     const host = hostRef.current;
     if (!host) return void 0;
     const card = anchor.current?.closest?.("[data-composer-card]");
@@ -102817,7 +108313,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
       host.remove?.();
     };
   }, [sessionId]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react135.useEffect)(() => {
     if (!blocks2.some((block) => block.attachmentId === null)) return void 0;
     const card = anchor.current?.closest("[data-composer-card]");
     if (card === null || card === void 0) return void 0;
@@ -102833,18 +108329,18 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     observer2.observe(card, { childList: true, subtree: true });
     return () => observer2.disconnect();
   }, [idsKey, blocks2]);
-  const shown = (0, import_react134.useRef)(/* @__PURE__ */ new Set());
-  (0, import_react134.useEffect)(() => {
+  const shown = (0, import_react135.useRef)(/* @__PURE__ */ new Set());
+  (0, import_react135.useEffect)(() => {
     const stale = latest.current.blocks.filter((block) => block.attachmentId !== null && !latest.current.ids.includes(block.attachmentId));
     if (stale.length > 0) actions.unlinkPastes(sessionId, stale.map((block) => block.id));
   }, [sessionId]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react135.useEffect)(() => {
     const nowIds = latest.current.ids;
     const gone = latest.current.blocks.filter((block) => !blockLives(block, nowIds) && shown.current.has(block.attachmentId));
     for (const id of nowIds) shown.current.add(id);
     if (gone.length > 0) actions.removePaste(sessionId, gone.map((block) => block.id));
   }, [idsKey]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react135.useEffect)(() => {
     const waiting = blocks2.filter((block) => block.attachmentId === null);
     if (waiting.length === 0) return void 0;
     const timer3 = setTimeout(() => {
@@ -102858,7 +108354,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     }, ORPHAN_MS);
     return () => clearTimeout(timer3);
   }, [blocks2]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react135.useEffect)(() => {
     const names = /* @__PURE__ */ new Set();
     for (const block of blocks2) {
       if (block.attachmentId !== null && block.name) names.add(block.name);
@@ -102880,7 +108376,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     observer2.observe(card, { childList: true, subtree: true });
     return () => observer2.disconnect();
   }, [blocks2, idsKey]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react135.useEffect)(() => {
     const card = anchor.current?.closest("[data-composer-card]");
     if (card === null || card === void 0) return void 0;
     const onPaste = (event) => {
@@ -102894,7 +108390,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     actions.removePaste(sessionId, [block.id]);
   };
   const list = blocks2.length > 0 && hostRef.current ? (0, import_react_dom24.createPortal)(
-    (0, import_react134.createElement)("div", { className: "bt-paste-list" }, blocks2.map((block) => (0, import_react134.createElement)(PasteCard2, {
+    (0, import_react135.createElement)("div", { className: "bt-paste-list" }, blocks2.map((block) => (0, import_react135.createElement)(PasteCard2, {
       key: block.id,
       text: block.text,
       onPutBack: () => {
@@ -102904,10 +108400,10 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     }))),
     hostRef.current
   ) : null;
-  return (0, import_react134.createElement)(
-    import_react134.Fragment,
+  return (0, import_react135.createElement)(
+    import_react135.Fragment,
     null,
-    (0, import_react134.createElement)("span", { ref: anchor, className: "bt-paste-guard", "aria-hidden": true }),
+    (0, import_react135.createElement)("span", { ref: anchor, className: "bt-paste-guard", "aria-hidden": true }),
     list
   );
 }
@@ -103061,7 +108557,7 @@ function singleFlight(map, key, run2) {
 }
 
 // src/client/text-annotation.js
-var import_react135 = require("react");
+var import_react136 = require("react");
 init_i18n();
 var quoteMarkdown = (text) => text.replace(/\r\n?/gu, "\n").split("\n").map((line) => `> ${line}`).join("\n");
 var annotatedMessage = (text, annotation) => [quoteMarkdown(text), annotation.trim()].filter(Boolean).join("\n\n");
@@ -103118,26 +108614,26 @@ function TextSelectionAction({
   const team = useRoster((state) => state.byId[sessionId] !== void 0 || state.roomsById[sessionId] !== void 0);
   const allowQuote = Boolean(canQuote && sessionEnabled);
   const allowAnnotate = Boolean(allowQuote && team);
-  const [editing, setEditing] = (0, import_react135.useState)(false);
-  const [excerpt, setExcerpt] = (0, import_react135.useState)(null);
-  const [annotation, setAnnotation] = (0, import_react135.useState)("");
-  const [sending, setSending] = (0, import_react135.useState)(false);
-  const [closing, setClosing] = (0, import_react135.useState)(false);
-  const [copied, setCopied] = (0, import_react135.useState)(false);
-  const field = (0, import_react135.useRef)(null);
-  const pending = (0, import_react135.useRef)(false);
-  const pendingSend = (0, import_react135.useRef)(null);
-  const closeTimer = (0, import_react135.useRef)(null);
-  const mountedRef = (0, import_react135.useRef)(true);
-  (0, import_react135.useEffect)(() => {
+  const [editing, setEditing] = (0, import_react136.useState)(false);
+  const [excerpt, setExcerpt] = (0, import_react136.useState)(null);
+  const [annotation, setAnnotation] = (0, import_react136.useState)("");
+  const [sending, setSending] = (0, import_react136.useState)(false);
+  const [closing, setClosing] = (0, import_react136.useState)(false);
+  const [copied, setCopied] = (0, import_react136.useState)(false);
+  const field = (0, import_react136.useRef)(null);
+  const pending = (0, import_react136.useRef)(false);
+  const pendingSend = (0, import_react136.useRef)(null);
+  const closeTimer = (0, import_react136.useRef)(null);
+  const mountedRef = (0, import_react136.useRef)(true);
+  (0, import_react136.useEffect)(() => {
     if (!sessionEnabled && !onCopy) dismiss();
   }, [sessionEnabled, onCopy, dismiss]);
-  (0, import_react135.useEffect)(() => {
+  (0, import_react136.useEffect)(() => {
     if (!allowAnnotate || !editing) return;
     field.current?.focus();
     if (typeof window !== "undefined") window.dispatchEvent(new Event("resize"));
   }, [allowAnnotate, editing]);
-  (0, import_react135.useEffect)(() => {
+  (0, import_react136.useEffect)(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
@@ -103244,10 +108740,10 @@ function TextSelectionAction({
     else void send();
   };
   if (!editing || !allowAnnotate) {
-    return (0, import_react135.createElement)(
+    return (0, import_react136.createElement)(
       "div",
       { className: "bt-selection-actions", role: "toolbar", "aria-label": allowQuote ? t("Quote") : t("Copy") },
-      (0, import_react135.createElement)("button", {
+      (0, import_react136.createElement)("button", {
         type: "button",
         className: "bt-selection-action bt-selection-copy",
         "aria-label": copied ? t("Copied") : t("Copy"),
@@ -103256,24 +108752,24 @@ function TextSelectionAction({
         onClick: () => {
           void copyOnly();
         }
-      }, copied ? (0, import_react135.createElement)(CheckIcon) : (0, import_react135.createElement)(CopyIcon), (0, import_react135.createElement)("span", null, copied ? t("Copied") : t("Copy"))),
-      allowQuote ? (0, import_react135.createElement)("button", {
+      }, copied ? (0, import_react136.createElement)(CheckIcon) : (0, import_react136.createElement)(CopyIcon), (0, import_react136.createElement)("span", null, copied ? t("Copied") : t("Copy"))),
+      allowQuote ? (0, import_react136.createElement)("button", {
         type: "button",
         className: "bt-selection-action bt-selection-quote",
         "aria-label": hostT("quote.add"),
         onPointerDown: (event) => event.preventDefault(),
         onClick: quoteOnly
-      }, (0, import_react135.createElement)(QuoteIcon), (0, import_react135.createElement)("span", null, hostT("quote.add"))) : null,
-      allowAnnotate ? (0, import_react135.createElement)("button", {
+      }, (0, import_react136.createElement)(QuoteIcon), (0, import_react136.createElement)("span", null, hostT("quote.add"))) : null,
+      allowAnnotate ? (0, import_react136.createElement)("button", {
         type: "button",
         className: "bt-selection-action bt-quote-annotate",
         "aria-label": t("Annotate"),
         onPointerDown: (event) => event.preventDefault(),
         onClick: startAnnotate
-      }, (0, import_react135.createElement)(PencilIcon), (0, import_react135.createElement)("span", null, t("Annotate"))) : null
+      }, (0, import_react136.createElement)(PencilIcon), (0, import_react136.createElement)("span", null, t("Annotate"))) : null
     );
   }
-  return (0, import_react135.createElement)(
+  return (0, import_react136.createElement)(
     "section",
     {
       className: "bt-annotation",
@@ -103288,13 +108784,13 @@ function TextSelectionAction({
         }
       }
     },
-    (0, import_react135.createElement)(
+    (0, import_react136.createElement)(
       "blockquote",
       { className: "bt-annotation-quote" },
-      (0, import_react135.createElement)("span", { className: "bt-annotation-mark", "aria-hidden": true }, "“"),
-      (0, import_react135.createElement)("span", { className: "bt-annotation-quote-text" }, quoteText())
+      (0, import_react136.createElement)("span", { className: "bt-annotation-mark", "aria-hidden": true }, "“"),
+      (0, import_react136.createElement)("span", { className: "bt-annotation-quote-text" }, quoteText())
     ),
-    (0, import_react135.createElement)("textarea", {
+    (0, import_react136.createElement)("textarea", {
       id: "bt-annotation-field",
       ref: field,
       value: annotation,
@@ -103305,11 +108801,11 @@ function TextSelectionAction({
       onChange: (event) => setAnnotation(event.target.value),
       onKeyDown
     }),
-    (0, import_react135.createElement)(
+    (0, import_react136.createElement)(
       "div",
       { className: "bt-annotation-actions" },
-      (0, import_react135.createElement)("button", { type: "button", className: "bt-annotation-add", disabled: sending || closing, onClick: add, title: t("Add quote and annotation to the composer · Enter") }, t("Add")),
-      (0, import_react135.createElement)("button", { type: "button", className: "bt-annotation-send", disabled: sending || closing, onClick: () => void send(), title: (() => {
+      (0, import_react136.createElement)("button", { type: "button", className: "bt-annotation-add", disabled: sending || closing, onClick: add, title: t("Add quote and annotation to the composer · Enter") }, t("Add")),
+      (0, import_react136.createElement)("button", { type: "button", className: "bt-annotation-send", disabled: sending || closing, onClick: () => void send(), title: (() => {
         const label = t("Send quote and annotation · Ctrl+Enter");
         return typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "") ? label.replace("Ctrl+Enter", "⌘↵") : label;
       })() }, sending ? t("Sending…") : t("Send"))
@@ -103586,12 +109082,12 @@ function watchBotCompletions({ roster, sessions: sessions2, statuses, unread, ui
 }
 
 // src/client/index.js
-var import_react136 = require("react");
+var import_react137 = require("react");
 init_text();
 init_i18n();
 var inject = ["sessions", "uiWorkspace", "uiConversation", "uiSession", "slots", "theme", "layout"];
 var WINDOWS = globalThis.navigator?.userAgentData?.platform === "Windows" || String(globalThis.navigator?.platform ?? "").startsWith("Win");
-var SuppressTakeover = () => (0, import_react136.createElement)("span", { "data-bt-suppress-takeover": "", hidden: true });
+var SuppressTakeover = () => (0, import_react137.createElement)("span", { "data-bt-suppress-takeover": "", hidden: true });
 function apply(ctx) {
   ctx.effect(() => installTitle(document), "ds-bot: window title");
   ctx.effect(() => {
@@ -103965,10 +109461,14 @@ ${rules.join("\n")}` : rules.join("\n");
       openReview = void 0;
     }, "ds-bot: change review opener");
   });
+  const clearEarlierJump = () => ui.set((state) => state.jumpEarlier === void 0 || state.jumpEarlier === null ? state : { ...state, jumpEarlier: null });
+  const earlierMounted = /* @__PURE__ */ new Map();
   let cancelMessageJump = null;
   ctx.effect(() => () => {
     cancelMessageJump?.();
     cancelMessageJump = null;
+    clearEarlierJump();
+    earlierMounted.clear();
   }, "ds-bot: message jump");
   let changesReviewTimer = 0;
   const cancelChangesReview = () => {
@@ -104084,8 +109584,25 @@ ${rules.join("\n")}` : rules.join("\n");
       });
     }
   };
+  const historyPaging = (sessionId) => {
+    if (typeof ctx.sessions?.binding !== "function") return null;
+    return sessionHistoryPaging(() => {
+      try {
+        return ctx.sessions.binding(sessionId)?.session;
+      } catch {
+        return void 0;
+      }
+    });
+  };
+  const earlierContinuation = (sessionId, messageId) => createEarlierContinuation({
+    sessionId,
+    messageId,
+    room: roster.getSnapshot().roomsById[sessionId],
+    ui,
+    isMounted: (id) => (earlierMounted.get(id) ?? 0) > 0
+  });
   const actions = {
-    ...teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites }),
+    ...teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites, earlierMounted }),
     ...createStoreActions({ store, clearPanelYieldOnToggle: true }),
     ...nav.actions,
     ...updateCtrl.actions,
@@ -104133,7 +109650,16 @@ ${rules.join("\n")}` : rules.join("\n");
       const jump = messageJumpTarget(id, message);
       const seq = nav.actions.navSeq();
       cancelMessageJump?.();
-      cancelMessageJump = jump && target === id ? jumpToMountedMessage(document, jump, mainView, () => seq === nav.actions.navSeq()) : null;
+      clearEarlierJump();
+      cancelMessageJump = jump && target === id ? jumpToMessageThroughHistory(document, jump, mainView, () => seq === nav.actions.navSeq(), historyPaging(target), {
+        continuation: jump.group === true ? earlierContinuation(target, jump.messageId) : void 0,
+        onFinished: (outcome) => {
+          clearEarlierJump();
+          if (outcome === "exhausted") actions.notice(t("Message not found in history"));
+          else if (outcome === "limited") actions.notice(t("Message is further back; scroll up to load more"));
+          else if (outcome === "unavailable") actions.notice(t("Could not load earlier messages"));
+        }
+      }) : null;
     },
     // The conversation replacements withdraw for a plain Session; set the surface
     // before the navigation so the Bot skin never flashes.
@@ -104141,6 +109667,7 @@ ${rules.join("\n")}` : rules.join("\n");
       nav.bumpNavSeq();
       cancelMessageJump?.();
       cancelMessageJump = null;
+      clearEarlierJump();
       const fromInbox = ui.getSnapshot().inbox === true;
       ui.set((state) => ({ ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, groupActivity: null, inbox: false, inboxTarget: fromInbox ? sessionId : null, details: null, view: "details", renaming: false, tab: null, task: null, taskDeck: null }));
       setPlain(true);
@@ -104471,7 +109998,7 @@ ${rules.join("\n")}` : rules.join("\n");
   const pinActions = (Comp) => {
     let Bound = pinnedComponents.get(Comp);
     if (Bound === void 0) {
-      Bound = (props) => (0, import_react136.createElement)(Comp, { ...props, actions });
+      Bound = (props) => (0, import_react137.createElement)(Comp, { ...props, actions });
       Bound.displayName = `DsBot(${Comp.displayName || Comp.name || "Slot"})`;
       pinnedComponents.set(Comp, Bound);
     }
@@ -104479,13 +110006,13 @@ ${rules.join("\n")}` : rules.join("\n");
   };
   let sidebarMounts = 0;
   const SidebarSeat = (props) => {
-    (0, import_react136.useLayoutEffect)(() => {
+    (0, import_react137.useLayoutEffect)(() => {
       sidebarMounts += 1;
       return () => {
         sidebarMounts -= 1;
       };
     }, []);
-    return (0, import_react136.createElement)(TeamSidebar, { ...props, actions });
+    return (0, import_react137.createElement)(TeamSidebar, { ...props, actions });
   };
   SidebarSeat.displayName = "DsBot(TeamSidebar)";
   pinnedComponents.set(SidebarSeat, SidebarSeat);
@@ -104495,7 +110022,7 @@ ${rules.join("\n")}` : rules.join("\n");
     ...options,
     ...options.priority === void 0 ? {} : { priority: freePriority(ctx.slots.entries(name), options) }
   }, options.inject === void 0 ? component : pinActions(component)));
-  const installHeader = () => ctx.slots.inject("conversation.session.header", () => installHeaderNavigation(ctx.slots, () => ({ ...face(), PendingLearning, showCleanHistory: true }), pinActions(HeaderPill), BOT_PRIORITY));
+  const installHeader = () => ctx.slots.inject("conversation.session.header", () => installHeaderNavigation(ctx.slots, () => ({ ...face(), PendingLearning, inlineCleanHistory: true }), pinActions(HeaderPill), BOT_PRIORITY));
   let atMenu = null;
   const installAtMenu = () => {
     const fiber = ctx.inject(["inputTriggers"], (scope) => {

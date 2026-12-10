@@ -271,6 +271,7 @@ Bot 形象色定义在 `inks.js`（均含浅色、深色双值）：
 
 - 共用原语：`useGlide`、`Segmented`、`useFlip`、`useMorph`、`useLinger`、`stepMenuFocus`、`bt-veil-in`。
 - 入退场：`bt-pop-drop` / `bt-pop-lift` → `bt-pop-out`（菜单与下拉）；`bt-dialog-rise` → `bt-dialog-sink`（对话框）。关键帧仅操作独立 `translate` / `scale`，不覆盖 `transform`。
+- 设置页切换（`page-transition.js`）：换页走 View Transition，旧页留在屏上直到新页渲染完（含懒加载代码块，最多等 300ms），不出现空白或「Loading…」占位。标题、返回键、页头操作、标签栏、页面各自从旧位置变形到新位置（弹簧 `SPRING_SHAPE`），画面只做透明度交叉淡化；页面按去向位移：进下一级从右推入、返回从左，沿侧栏上下 10px，沿标签左右 16px。只命名这几个元素，侧栏与对话框保持实时；减少动态效果时直接切换。
 
 ### 9.4 性能与减少动态效果
 
@@ -290,7 +291,7 @@ Bot 形象色定义在 `inks.js`（均含浅色、深色双值）：
 | **所有卡片与行卡（请求 / 审批 / 确认 / 表单 / 发送失败 / 完成态 / 工具行）** | `ui/deep-view.js`（`deep-view-blueprint.js` 装配 `show_view` 蓝图） | **`DeepView`**、**`DeepViewRow`**、**`BlueprintSlot`**：全产品唯一卡片与行卡骨架，零业务依赖、零 `deep-view` 静态依赖。提问、审批、密钥、连接器、交接、应用授权、模型选择、学习提案、经典计划/提问、发送失败恢复、旁白（`/btw`）、压缩摘要都走 `DeepView`；通用工具行、变更卡、经典计划行、侧边应用卡、群失败事件都走 `DeepViewRow`。全部待处理卡留在对话流尾部（`RequestTail` + 无卸载稳定宿主 `IntoTranscript`），输入框上方只留排队消息 |
 | **声明式卡片块原语** | `ui/deep-view-blocks.js` | `DeepViewOptions`（平铺/分组/多选/自填 + 单卡字母快捷键 `useOptionKeys`）、`DeepViewFields`（含 `MaskedInput` 密码管理器防护）、`DeepViewCode`、`DeepViewDiff`、`DeepViewActions`（含异步锁 `useCardAction`）、`DeepViewFileRows`（统一群聊交付文件、DM 交付文件与变更文件列表） |
 | **统一请求注册表与尾宿主** | `request-registry.js` / `transcript-tail.js` | `defineRequestKinds`、`visibleKinds`、`makeTailContext`、`RequestTail`（每类独立错误边界）、`IntoTranscript`（单一持久 `display:contents` 宿主节点，blank→flow 迁移不卸载状态、不跨列全局查找、无 `.bt-tail-blank` 孤儿）。DSH 侧 `plugin-tail.js` 与桌面端 `chat-tail.js` 各自薄装配 |
-| **工具审批 / 应用授权** | `approval-card.js` / `approval-match.js` | `ToolApprovalCard`、`AppAccessCard`（基于 `DeepView` + `DeepViewCode` + `useCardAction`）；`approvalViewOf` / `interactionApprovalOf` 单点适配 `tool`/`toolName` 与双 key（`callId`/`id`）防双渲染（缺 `callId` 时 fail-open 画出） |
+| **工具审批 / 应用授权** | `approval-card.js` / `approval-match.js` | `ToolApprovalCard`、`InlineToolApprovals`、`AppAccessCard`（基于 `DeepView` + `DeepViewCode` + `useCardAction`，统一风格与按钮条）；默认按 `callId`/`callTurn`/`sessionId` 精确内嵌在发起审批的工具调用下，通过 `approvalNoteKeys` 与 `RequestTail` / `HeaderPill` 去重（缺 `callId` 时 fail-open 画出） |
 | **连续与分档滑块** | `ui/slider.js` | `Slider`（内置弹簧轨迹、键盘、拖拽与重置） |
 | **居中模态对话框** | `ui/dialog.js` | `Dialog`（内置无边框顶栏拖拽带、Escape 栈、焦点陷阱与弹簧升降） |
 | **锚定菜单与折叠** | `ui/popover.js` | `PopoverMenu`、`useAnchoredMenu`、`useInlineMenu`、`Collapse` |
