@@ -2177,6 +2177,20 @@ var init_zh = __esm({
       "Scheduled tasks are locked by your configuration.": "定时任务已被当前配置锁定。",
       "Could not turn on scheduled tasks.": "无法开启定时任务。",
       "New task": "新建任务",
+      "Check script": "检查脚本",
+      "No action needed · 0 tokens": "无需处理 · 0 Token",
+      "Would wake Bot": "将唤醒 Bot",
+      "Woke Bot": "已唤醒 Bot",
+      "Check is already running": "检查正在运行",
+      "Checked {checked} · Woke {triggered}": "已检 {checked} 次 · 唤醒 {triggered} 次",
+      "Paused after repeated errors": "连续出错已暂停",
+      "Last check": "上次检查",
+      "Last error": "上次报错",
+      "Run check now": "立即检查",
+      "Check CI status": "检查 CI 状态",
+      "Fallback prompt": "默认提示词",
+      "Optional, used if script returns true": "可选，脚本返回 true 时发送",
+      "Test check": "测试脚本",
       "No scheduled tasks yet.": "还没有定时任务。",
       "No scheduled tasks yet. Add one": "还没有定时任务，去添加",
       "Automation tasks are off in DSH": "DSH 的「自动化任务」没有打开",
@@ -6072,6 +6086,20 @@ var init_ja = __esm({
       "Scheduled tasks are locked by your configuration.": "定期タスクは設定によってロックされています。",
       "Could not turn on scheduled tasks.": "定期タスクをオンにできませんでした。",
       "New task": "新しいタスク",
+      "Check script": "チェックスクリプト",
+      "No action needed · 0 tokens": "対応不要 · 0 トークン",
+      "Would wake Bot": "Bot を起動します",
+      "Woke Bot": "Bot を起動しました",
+      "Check is already running": "チェックは実行中です",
+      "Checked {checked} · Woke {triggered}": "確認 {checked} 回 · 起動 {triggered} 回",
+      "Paused after repeated errors": "連続エラーで一時停止",
+      "Last check": "前回チェック",
+      "Last error": "前回エラー",
+      "Run check now": "今すぐチェック",
+      "Check CI status": "CI の状態を確認",
+      "Fallback prompt": "代替プロンプト",
+      "Optional, used if script returns true": "任意（スクリプトが true を返した時に使用）",
+      "Test check": "テスト実行",
       "No scheduled tasks yet.": "定期タスクはまだありません。",
       "No scheduled tasks yet. Add one": "定期タスクはまだありません。追加する",
       "Automation tasks are off in DSH": "DSH の「自動化タスク」がオフになっています",
@@ -10559,6 +10587,20 @@ var init_ko = __esm({
       "Scheduled tasks are locked by your configuration.": "예약 작업이 설정으로 잠겨 있습니다.",
       "Could not turn on scheduled tasks.": "예약 작업을 켤 수 없습니다.",
       "New task": "새 작업",
+      "Check script": "검사 스크립트",
+      "No action needed · 0 tokens": "조치 필요 없음 · 0 토큰",
+      "Would wake Bot": "Bot을 깨웁니다",
+      "Woke Bot": "Bot을 깨웠습니다",
+      "Check is already running": "검사가 이미 실행 중입니다",
+      "Checked {checked} · Woke {triggered}": "검사 {checked}회 · 깨움 {triggered}회",
+      "Paused after repeated errors": "반복 오류로 일시 중지됨",
+      "Last check": "마지막 검사",
+      "Last error": "마지막 오류",
+      "Run check now": "지금 검사 실행",
+      "Check CI status": "CI 상태 확인",
+      "Fallback prompt": "기본 프롬프트",
+      "Optional, used if script returns true": "선택 사항, 스크립트가 true를 반환할 때 사용",
+      "Test check": "테스트 실행",
       "No scheduled tasks yet.": "아직 예약 작업이 없습니다.",
       "No scheduled tasks yet. Add one": "아직 예약 작업이 없습니다. 추가하기",
       "Automation tasks are off in DSH": 'DSH에서 "자동화 작업"이 꺼져 있습니다',
@@ -15049,6 +15091,20 @@ var init_es = __esm({
       "Scheduled tasks are locked by your configuration.": "Las tareas programadas están bloqueadas por tu configuración.",
       "Could not turn on scheduled tasks.": "No se pudieron activar las tareas programadas.",
       "New task": "Nueva tarea",
+      "Check script": "Script de comprobación",
+      "No action needed · 0 tokens": "Sin cambios · 0 tokens",
+      "Would wake Bot": "Despertaría al Bot",
+      "Woke Bot": "Bot activado",
+      "Check is already running": "La comprobación ya está en curso",
+      "Checked {checked} · Woke {triggered}": "Comprobado {checked} · Activado {triggered}",
+      "Paused after repeated errors": "Pausado por errores repetidos",
+      "Last check": "Última comprobación",
+      "Last error": "Último error",
+      "Run check now": "Comprobar ahora",
+      "Check CI status": "Comprobar estado de CI",
+      "Fallback prompt": "Indicación de respaldo",
+      "Optional, used if script returns true": "Opcional, se usa si el script devuelve true",
+      "Test check": "Probar script",
       "No scheduled tasks yet.": "Aún no hay tareas programadas.",
       "No scheduled tasks yet. Add one": "Aún no hay tareas programadas. Añade una",
       "Automation tasks are off in DSH": "Las tareas de automatización están desactivadas en DSH",
@@ -19497,6 +19553,20 @@ var init_fr = __esm({
       "Scheduled tasks are locked by your configuration.": "Les tâches planifiées sont verrouillées par votre configuration.",
       "Could not turn on scheduled tasks.": "Impossible d’activer les tâches planifiées.",
       "New task": "Nouvelle tâche",
+      "Check script": "Script de contrôle",
+      "No action needed · 0 tokens": "Aucune action · 0 token",
+      "Would wake Bot": "Réveillerait le Bot",
+      "Woke Bot": "Bot réveillé",
+      "Check is already running": "Le contrôle est déjà en cours",
+      "Checked {checked} · Woke {triggered}": "Vérifié {checked} · Réveillé {triggered}",
+      "Paused after repeated errors": "En pause après erreurs répétées",
+      "Last check": "Dernier contrôle",
+      "Last error": "Dernière erreur",
+      "Run check now": "Lancer le contrôle",
+      "Check CI status": "Vérifier le statut CI",
+      "Fallback prompt": "Prompt de secours",
+      "Optional, used if script returns true": "Optionnel, utilisé si le script renvoie true",
+      "Test check": "Tester le script",
       "No scheduled tasks yet.": "Aucune tâche planifiée pour le moment.",
       "No scheduled tasks yet. Add one": "Aucune tâche planifiée. En ajouter une",
       "Automation tasks are off in DSH": "Les « Tâches d’automatisation » sont désactivées dans DSH",
@@ -23984,6 +24054,20 @@ var init_de = __esm({
       "Scheduled tasks are locked by your configuration.": "Geplante Aufgaben sind durch deine Konfiguration gesperrt.",
       "Could not turn on scheduled tasks.": "Geplante Aufgaben konnten nicht aktiviert werden.",
       "New task": "Neue Aufgabe",
+      "Check script": "Prüfskript",
+      "No action needed · 0 tokens": "Keine Aktion nötig · 0 Token",
+      "Would wake Bot": "Würde Bot wecken",
+      "Woke Bot": "Bot geweckt",
+      "Check is already running": "Prüfung läuft bereits",
+      "Checked {checked} · Woke {triggered}": "Geprüft {checked} · Geweckt {triggered}",
+      "Paused after repeated errors": "Nach wiederholten Fehlern pausiert",
+      "Last check": "Letzte Prüfung",
+      "Last error": "Letzter Fehler",
+      "Run check now": "Jetzt prüfen",
+      "Check CI status": "CI-Status prüfen",
+      "Fallback prompt": "Standard-Prompt",
+      "Optional, used if script returns true": "Optional, falls das Skript true zurückgibt",
+      "Test check": "Skript testen",
       "No scheduled tasks yet.": "Noch keine geplanten Aufgaben.",
       "No scheduled tasks yet. Add one": "Noch keine geplanten Aufgaben. Jetzt hinzufügen",
       "Automation tasks are off in DSH": "„Automatisierungsaufgaben“ ist in DSH deaktiviert",
@@ -36793,6 +36877,8 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     scheduleCreate: (task) => call2("schedule-create", task),
     scheduleDelete: (sessionId, id) => call2("schedule-delete", { sessionId, id }),
     schedulePause: (sessionId, id, active) => call2("schedule-pause", { sessionId, id, active }),
+    scheduleRun: (id, dryRun = false) => call2("schedule-run", { id, dryRun }),
+    scheduleTest: (draft) => call2("schedule-test", draft),
     exchange: (a, b2) => call2("exchange", { a, b: b2 }).catch(() => []),
     exchangeText: (id, a, b2) => call2("exchange-text", { id, ...a !== void 0 && b2 !== void 0 ? { a, b: b2 } : {} }).catch(() => void 0),
     fileText: (file) => call2("file-text", { file }).catch(() => void 0),
@@ -54353,11 +54439,39 @@ var nextText = (task) => {
 };
 var lateOnce = (task) => (task.kind === "at" || task.kind === "after") && Date.parse(task.scheduledAt) <= Date.now();
 var canPauseTask = (task) => (task.status === "active" || task.status === "paused") && !lateOnce(task);
+function formatCheckOutcome(result) {
+  if (!result) return "";
+  const ms = Number.isFinite(result.durationMs) ? ` · ${result.durationMs} ms` : "";
+  if (result.outcome === "noop") {
+    return `${t("No action needed · 0 tokens")}${result.summary ? ` · ${result.summary}` : ""}${ms}`;
+  }
+  if (result.outcome === "triggered") {
+    const label = result.dryRun ? t("Would wake Bot") : t("Woke Bot");
+    return `${label}${result.summary ? `: ${result.summary}` : ""}${ms}`;
+  }
+  if (result.outcome === "busy") return t("Check is already running");
+  if (result.error) return hostText(result.error);
+  return "";
+}
+function scriptHintParts(task) {
+  if (task.mode !== "script") return [];
+  const parts = [];
+  if ((task.checkCount ?? 0) > 0) {
+    parts.push(t("Checked {checked} · Woke {triggered}", { checked: task.checkCount, triggered: task.triggerCount ?? 0 }));
+  }
+  if (task.pausedReason === "error_limit") {
+    parts.push(t("Paused after repeated errors"));
+  }
+  return parts;
+}
 function TaskRow({ task, actions, onView, showBot, roster, canPause }) {
   const readOnly = Boolean(roster?.readOnly);
+  const isScript = task.mode === "script";
   const [confirming, setConfirming] = (0, import_react37.useState)(false);
   const [expanded, setExpanded] = (0, import_react37.useState)(false);
   const [busy, setBusy] = (0, import_react37.useState)(false);
+  const [running, setRunning] = (0, import_react37.useState)(false);
+  const [runNote, setRunNote] = (0, import_react37.useState)(null);
   (0, import_react37.useEffect)(() => {
     if (!confirming) return void 0;
     const timer3 = setTimeout(() => setConfirming(false), 3e3);
@@ -54387,8 +54501,28 @@ function TaskRow({ task, actions, onView, showBot, roster, canPause }) {
       });
     });
   };
-  const pausable = canPause && canPauseTask(task);
+  const runNow = () => {
+    if (readOnly || !isScript || running || typeof actions.scheduleRun !== "function") return;
+    setRunning(true);
+    setFailed("");
+    setRunNote(null);
+    void actions.scheduleRun(task.id, false).then((payload) => {
+      setRunning(false);
+      if (payload?.view !== void 0) onView(payload.view);
+      const outcome = payload?.result;
+      if (outcome?.outcome === "error") {
+        setFailed(formatCheckOutcome(outcome));
+      } else if (outcome) {
+        setRunNote({ kind: outcome.outcome, text: formatCheckOutcome(outcome) });
+      }
+    }, (failure) => {
+      setRunning(false);
+      setFailed(hostText(failure?.message ?? String(failure)));
+    });
+  };
+  const pausable = (canPause || isScript) && canPauseTask(task);
   const room2 = task.roomId ? roster.roomsById[task.roomId] : void 0;
+  const hintLine = [timingText(task), room2 ? t("in {name}", { name: room2.name }) : "", ...scriptHintParts(task)].filter(Boolean).join(" · ");
   return (0, import_react37.createElement)(
     import_react37.Fragment,
     null,
@@ -54399,11 +54533,24 @@ function TaskRow({ task, actions, onView, showBot, roster, canPause }) {
       (0, import_react37.createElement)(
         "button",
         { type: "button", className: "bt-set-copy bt-task-copy", "aria-expanded": expanded || void 0, onClick: () => setExpanded((open) => !open) },
-        (0, import_react37.createElement)("span", { className: "bt-task-title" }, task.title),
-        (0, import_react37.createElement)("span", { className: "bt-set-hint" }, [timingText(task), room2 ? t("in {name}", { name: room2.name }) : ""].filter(Boolean).join(" · ")),
-        task.prompt && task.prompt !== task.title ? (0, import_react37.createElement)("span", { className: "bt-task-prompt", "data-open": expanded || void 0 }, task.prompt) : null
+        (0, import_react37.createElement)(
+          "span",
+          { className: "bt-task-title-line" },
+          (0, import_react37.createElement)("span", { className: "bt-task-title" }, task.title),
+          isScript ? (0, import_react37.createElement)("span", { className: "bt-task-badge" }, (0, import_react37.createElement)(CodeIcon), t("Check script")) : null
+        ),
+        (0, import_react37.createElement)("span", { className: "bt-set-hint" }, hintLine),
+        isScript ? !expanded ? task.lastError ? (0, import_react37.createElement)("span", { className: "bt-danger bt-task-prompt" }, task.lastError.split(/\r?\n/, 1)[0]) : task.lastSummary ? (0, import_react37.createElement)("span", { className: "bt-task-prompt" }, task.lastSummary) : null : null : task.prompt && task.prompt !== task.title ? (0, import_react37.createElement)("span", { className: "bt-task-prompt", "data-open": expanded || void 0 }, task.prompt) : null
       ),
-      (0, import_react37.createElement)("span", { className: "bt-task-next", "data-state": task.state === "overdue" ? "overdue" : void 0 }, nextText(task)),
+      (0, import_react37.createElement)("span", { className: "bt-task-next", "data-state": task.state === "overdue" || task.pausedReason === "error_limit" ? "overdue" : void 0 }, nextText(task)),
+      isScript && typeof actions.scheduleRun === "function" ? (0, import_react37.createElement)("button", {
+        type: "button",
+        className: "bt-mini bt-task-remove bt-task-run",
+        disabled: busy || running || readOnly,
+        "aria-label": t("Run check now"),
+        title: t("Run check now"),
+        onClick: runNow
+      }, (0, import_react37.createElement)(RefreshIcon)) : null,
       pausable ? (0, import_react37.createElement)("button", {
         type: "button",
         className: "bt-mini bt-task-remove bt-task-pause",
@@ -54422,6 +54569,14 @@ function TaskRow({ task, actions, onView, showBot, roster, canPause }) {
         onClick: remove
       }, confirming ? t("Delete") : (0, import_react37.createElement)(TrashIcon))
     ),
+    isScript && expanded ? (0, import_react37.createElement)(
+      "div",
+      { className: "bt-set-row bt-task-script-detail" },
+      task.lastSummary ? (0, import_react37.createElement)("span", { className: "bt-set-hint" }, `${t("Last check")}: ${task.lastSummary}`) : null,
+      task.lastError ? (0, import_react37.createElement)("span", { className: "bt-danger bt-set-hint" }, `${t("Last error")}: ${task.lastError}`) : null,
+      task.script ? (0, import_react37.createElement)("pre", { className: "bt-task-code-preview" }, task.script) : null
+    ) : null,
+    runNote ? (0, import_react37.createElement)("div", { className: "bt-set-row bt-task-outcome", "data-kind": runNote.kind }, (0, import_react37.createElement)("span", { className: "bt-set-hint" }, runNote.text)) : null,
     failed ? (0, import_react37.createElement)("div", { className: "bt-set-row bt-task-failed", role: "alert" }, (0, import_react37.createElement)("span", { className: "bt-danger bt-set-hint" }, failed)) : null
   );
 }
@@ -54433,25 +54588,46 @@ function inAnHour() {
 }
 var KINDS = [["at", "Once"], ["daily", "Every day"], ["weekly", "Every week"], ["every", "Repeat"]];
 var UNITS = [["minutes", 1, "minutes"], ["hours", 60, "hours"], ["days", 1440, "days"]];
-function TaskForm({ roster, actions, start, onDone, onCancel }) {
+var SCRIPT_PLACEHOLDER = 'const res = await tools.web_fetch({ url: "https://example.com/status" });\nif (!res.body.content.includes("ERROR")) return null;\nreturn "Service check failed — inspect latest status.";';
+function TaskForm({ roster, actions, start, canPrompt = true, canScript = false, onDone, onCancel }) {
+  const [mode, setMode] = (0, import_react37.useState)(() => !canPrompt && canScript ? "script" : "prompt");
   const [target, setTarget] = (0, import_react37.useState)(start ?? roster.bots[0]?.id ?? "");
   const [title, setTitle] = (0, import_react37.useState)("");
   const [prompt, setPrompt] = (0, import_react37.useState)("");
-  const [kind, setKind] = (0, import_react37.useState)("daily");
+  const [script, setScript] = (0, import_react37.useState)("");
+  const [kind, setKind] = (0, import_react37.useState)(() => !canPrompt && canScript ? "every" : "daily");
+  const [kindTouched, setKindTouched] = (0, import_react37.useState)(false);
   const [at2, setAt] = (0, import_react37.useState)(inAnHour);
   const [time, setTime] = (0, import_react37.useState)("09:00");
   const [weekdays, setWeekdays] = (0, import_react37.useState)([1, 2, 3, 4, 5]);
-  const [count, setCount] = (0, import_react37.useState)(1);
-  const [unit, setUnit] = (0, import_react37.useState)("hours");
+  const [count, setCount] = (0, import_react37.useState)(() => !canPrompt && canScript ? 5 : 1);
+  const [unit, setUnit] = (0, import_react37.useState)(() => !canPrompt && canScript ? "minutes" : "hours");
   const [busy, setBusy] = (0, import_react37.useState)(false);
+  const [testing, setTesting] = (0, import_react37.useState)(false);
+  const [testResult, setTestResult] = (0, import_react37.useState)(null);
   const [error, setError] = (0, import_react37.useState)("");
   const formRef = (0, import_react37.useRef)(null);
   (0, import_react37.useEffect)(() => {
     formRef.current?.scrollIntoView?.({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
   }, []);
+  const switchMode = (nextMode) => {
+    setMode(nextMode);
+    setError("");
+    setTestResult(null);
+    if (!kindTouched) {
+      if (nextMode === "script") {
+        setKind("every");
+        setCount(5);
+        setUnit("minutes");
+      } else {
+        setKind("daily");
+      }
+    }
+  };
   const validAt = kind !== "at" || at2 !== "" && Number.isFinite(Date.parse(at2));
   const validDays = kind !== "weekly" || weekdays.length > 0;
   const validEvery = kind !== "every" || Number.isFinite(Number(count)) && Number(count) >= 1;
+  const validBody = mode === "script" ? script.trim() !== "" : prompt.trim() !== "";
   const timing = () => {
     if (kind === "at") {
       const parsed = new Date(at2);
@@ -54466,6 +54642,25 @@ function TaskForm({ roster, actions, start, onDone, onCancel }) {
     if (kind === "weekly" && weekdays.length === 0) throw new Error("pick a day");
     return { kind, time, timeZone: localZone(), ...kind === "weekly" ? { weekdays } : {} };
   };
+  const testScript = () => {
+    if (testing || !target || script.trim() === "" || typeof actions.scheduleTest !== "function") return;
+    setTesting(true);
+    setError("");
+    setTestResult(null);
+    void actions.scheduleTest({ target, title: title.trim() || "Check draft", script, prompt }).then((payload) => {
+      setTesting(false);
+      const outcome = payload?.result;
+      if (!outcome) return;
+      if (outcome.outcome === "error") {
+        setError(formatCheckOutcome(outcome));
+      } else {
+        setTestResult({ kind: outcome.outcome, text: formatCheckOutcome({ ...outcome, dryRun: true }) });
+      }
+    }, (failure) => {
+      setTesting(false);
+      setError(hostText(failure?.message ?? String(failure)));
+    });
+  };
   const submit = (event) => {
     event.preventDefault();
     if (busy) return;
@@ -54479,7 +54674,8 @@ function TaskForm({ roster, actions, start, onDone, onCancel }) {
       setBusy(false);
       return;
     }
-    void actions.scheduleCreate({ target, title, prompt, when: when3 }).then(onDone, (failure) => {
+    const payload = mode === "script" ? { mode: "script", target, title, script, prompt, when: when3 } : { target, title, prompt, when: when3 };
+    void actions.scheduleCreate(payload).then(onDone, (failure) => {
       setError(hostText(failure?.message ?? String(failure)));
       setBusy(false);
     });
@@ -54488,6 +54684,15 @@ function TaskForm({ roster, actions, start, onDone, onCancel }) {
   return (0, import_react37.createElement)(
     "form",
     { ref: formRef, className: "bt-set-card bt-task-form", onSubmit: submit },
+    canPrompt && canScript ? (0, import_react37.createElement)(
+      "div",
+      { className: "bt-set-row bt-bs-row" },
+      (0, import_react37.createElement)("span", { className: "bt-set-copy" }, (0, import_react37.createElement)("span", { className: "bt-bs-label" }, t("Mode"))),
+      (0, import_react37.createElement)(Segmented, { label: t("Mode"), value: mode }, [
+        (0, import_react37.createElement)("button", { key: "prompt", type: "button", "aria-pressed": mode === "prompt", onClick: () => switchMode("prompt") }, t("Prompt")),
+        (0, import_react37.createElement)("button", { key: "script", type: "button", "aria-pressed": mode === "script", onClick: () => switchMode("script") }, t("Check script"))
+      ])
+    ) : null,
     (0, import_react37.createElement)(
       "div",
       { className: "bt-set-row bt-bs-row" },
@@ -54507,9 +54712,31 @@ function TaskForm({ roster, actions, start, onDone, onCancel }) {
       "label",
       { className: "bt-set-row bt-bs-row" },
       (0, import_react37.createElement)("span", { className: "bt-set-copy" }, (0, import_react37.createElement)("span", { className: "bt-bs-label" }, t("Name"))),
-      (0, import_react37.createElement)("input", { className: "bt-bs-input", value: title, maxLength: 120, placeholder: t("Morning briefing"), autoFocus: true, onChange: (event) => setTitle(event.target.value) })
+      (0, import_react37.createElement)("input", { className: "bt-bs-input", value: title, maxLength: 120, placeholder: mode === "script" ? t("Check CI status") : t("Morning briefing"), autoFocus: true, onChange: (event) => setTitle(event.target.value) })
     ),
-    (0, import_react37.createElement)(
+    mode === "script" ? (0, import_react37.createElement)(
+      import_react37.Fragment,
+      null,
+      (0, import_react37.createElement)(
+        "label",
+        { className: "bt-set-row bt-bs-row bt-bs-stack" },
+        (0, import_react37.createElement)("span", { className: "bt-set-copy" }, (0, import_react37.createElement)("span", { className: "bt-bs-label" }, t("Check script"))),
+        (0, import_react37.createElement)("textarea", {
+          className: "bt-bs-input bt-bs-area bt-task-code",
+          value: script,
+          rows: 5,
+          spellCheck: false,
+          placeholder: SCRIPT_PLACEHOLDER,
+          onChange: (event) => setScript(event.target.value)
+        })
+      ),
+      (0, import_react37.createElement)(
+        "label",
+        { className: "bt-set-row bt-bs-row" },
+        (0, import_react37.createElement)("span", { className: "bt-set-copy" }, (0, import_react37.createElement)("span", { className: "bt-bs-label" }, t("Fallback prompt"))),
+        (0, import_react37.createElement)("input", { className: "bt-bs-input", value: prompt, placeholder: t("Optional, used if script returns true"), onChange: (event) => setPrompt(event.target.value) })
+      )
+    ) : (0, import_react37.createElement)(
       "label",
       { className: "bt-set-row bt-bs-row bt-bs-stack" },
       (0, import_react37.createElement)("span", { className: "bt-set-copy" }, (0, import_react37.createElement)("span", { className: "bt-bs-label" }, t("What to do"))),
@@ -54519,7 +54746,10 @@ function TaskForm({ roster, actions, start, onDone, onCancel }) {
       "div",
       { className: "bt-set-row bt-bs-row bt-bs-stack" },
       (0, import_react37.createElement)("span", { className: "bt-set-copy" }, (0, import_react37.createElement)("span", { className: "bt-bs-label" }, t("When"))),
-      (0, import_react37.createElement)(Segmented, { label: t("When"), value: kind }, KINDS.map(([id, label]) => (0, import_react37.createElement)("button", { key: id, type: "button", "aria-pressed": kind === id, onClick: () => setKind(id) }, t(label)))),
+      (0, import_react37.createElement)(Segmented, { label: t("When"), value: kind }, KINDS.map(([id, label]) => (0, import_react37.createElement)("button", { key: id, type: "button", "aria-pressed": kind === id, onClick: () => {
+        setKindTouched(true);
+        setKind(id);
+      } }, t(label)))),
       (0, import_react37.createElement)(
         "div",
         { key: kind, className: "bt-task-when bt-veil" },
@@ -54547,12 +54777,14 @@ function TaskForm({ roster, actions, start, onDone, onCancel }) {
         ) : null
       )
     ),
+    testResult ? (0, import_react37.createElement)("div", { className: "bt-set-row bt-task-outcome", "data-kind": testResult.kind }, (0, import_react37.createElement)("span", { className: "bt-set-hint" }, testResult.text)) : null,
     error ? (0, import_react37.createElement)("div", { className: "bt-set-row" }, (0, import_react37.createElement)("span", { className: "bt-danger bt-set-hint" }, error)) : null,
     (0, import_react37.createElement)(
       "div",
       { className: "bt-set-row bt-task-foot" },
+      mode === "script" && typeof actions.scheduleTest === "function" ? (0, import_react37.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy || testing || !target || script.trim() === "", onClick: testScript }, testing ? t("Testing…") : t("Test check")) : null,
       (0, import_react37.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: onCancel }, t("Cancel")),
-      (0, import_react37.createElement)("button", { type: "submit", className: "bt-send bt-soft-sm", disabled: busy || !target || title.trim() === "" || prompt.trim() === "" || !validAt || !validDays || !validEvery }, busy ? t("Creating…") : t("Create task"))
+      (0, import_react37.createElement)("button", { type: "submit", className: "bt-send bt-soft-sm", disabled: busy || !target || title.trim() === "" || !validBody || !validAt || !validDays || !validEvery }, busy ? t("Creating…") : t("Create task"))
     )
   );
 }
@@ -54643,7 +54875,8 @@ function SchedulesPage({ roster, actions, start }) {
     }
     return (0, import_react37.createElement)("div", { className: "bt-set-hint" }, t("Loading…"));
   }
-  if (!view.available) {
+  const hasAnyService = view.available === true || view.scriptAvailable === true || (view.tasks?.length ?? 0) > 0;
+  if (!hasAnyService) {
     if (view.pending === true) return (0, import_react37.createElement)("div", { className: "bt-set-hint" }, t("Starting scheduled tasks…"));
     return (0, import_react37.createElement)(AutomationOff, { view, actions, readOnly, onEnabled: publish, onRetry: retry });
   }
@@ -54655,16 +54888,27 @@ function SchedulesPage({ roster, actions, start }) {
     ...roster.bots.map((bot) => [bot.id, (0, import_react37.createElement)(BotAvatar, { bot, size: 18, badge: false, live: false }), bot.name, view.tasks.filter((task) => task.botId === bot.id)]),
     ...roster.rooms.map((room2) => [room2.id, (0, import_react37.createElement)(RoomAvatar, { room: room2, roster, size: 18 }), room2.name, view.tasks.filter((task) => task.botId === void 0 && task.roomId === room2.id)])
   ].filter(([id, , , tasks]) => tasks.length > 0 && (owner === null || id === owner));
+  const canCreate = view.available === true || view.scriptAvailable === true;
   const addBar = adding ? null : (0, import_react37.createElement)(
     "div",
     { className: "bt-actions" },
-    (0, import_react37.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-task", disabled: readOnly, onClick: () => {
+    canCreate ? (0, import_react37.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-task", disabled: readOnly, onClick: () => {
       if (!readOnly) setAdding(true);
-    } }, (0, import_react37.createElement)(PlusIcon), t("New task")),
+    } }, (0, import_react37.createElement)(PlusIcon), t("New task")) : null,
     owner !== null ? (0, import_react37.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => setOwner(null) }, t("Show all")) : null
   );
   return [
-    adding && !readOnly ? (0, import_react37.createElement)(TaskForm, { key: "form", roster, actions, start: owner ?? (filter ? void 0 : start), onDone: shown, onCancel: () => setAdding(false) }) : null,
+    !view.available && !adding ? (0, import_react37.createElement)(AutomationOff, { key: "off", view, actions, readOnly, onEnabled: publish, onRetry: retry }) : null,
+    adding && canCreate && !readOnly ? (0, import_react37.createElement)(TaskForm, {
+      key: "form",
+      roster,
+      actions,
+      start: owner ?? (filter ? void 0 : start),
+      canPrompt: view.available === true,
+      canScript: view.scriptAvailable === true,
+      onDone: shown,
+      onCancel: () => setAdding(false)
+    }) : null,
     byChat.length === 0 ? !adding ? (0, import_react37.createElement)(
       "section",
       { key: "none", className: "bt-set-section" },
@@ -54683,12 +54927,13 @@ function BotSchedules({ bot, roster, actions }) {
   const [enabling, setEnabling] = (0, import_react37.useState)(false);
   const [enableError, setEnableError] = (0, import_react37.useState)("");
   if (view === null) return null;
-  const tasks = view.available ? view.tasks.filter((task) => task.botId === bot.id) : [];
+  const hasAnyService = view.available === true || view.scriptAvailable === true || (view.tasks?.length ?? 0) > 0;
+  const tasks = hasAnyService ? view.tasks.filter((task) => task.botId === bot.id) : [];
   const readOnly = Boolean(roster?.readOnly);
-  const restartRequired = !view.available && view.restartRequired === true;
-  const pending = !view.available && view.pending === true;
-  const canEnable = !view.available && !restartRequired && !pending && view.canEnable === true && typeof actions.scheduleEnable === "function";
-  const lockedDisabled = !view.available && !restartRequired && !pending && !canEnable && view.reason === "disabled";
+  const restartRequired = !hasAnyService && view.restartRequired === true;
+  const pending = !hasAnyService && view.pending === true;
+  const canEnable = !hasAnyService && !restartRequired && !pending && view.canEnable === true && typeof actions.scheduleEnable === "function";
+  const lockedDisabled = !hasAnyService && !restartRequired && !pending && !canEnable && view.reason === "disabled";
   const enable = () => {
     if (enabling || !canEnable || readOnly) return;
     setEnabling(true);
@@ -54709,7 +54954,7 @@ function BotSchedules({ bot, roster, actions }) {
     (0, import_react37.createElement)(
       "div",
       { className: "bt-set-card" },
-      !view.available ? [
+      !hasAnyService ? [
         (0, import_react37.createElement)(
           "div",
           { key: "off", className: "bt-set-row bt-bs-row" },
@@ -54732,16 +54977,17 @@ function BotSchedules({ bot, roster, actions }) {
 }
 function ScheduleSummary({ bot, actions }) {
   const view = useSchedules(actions);
-  const tasks = view?.available ? view.tasks.filter((task) => task.botId === bot.id && task.status === "active") : [];
+  const hasAnyService = view?.available === true || view?.scriptAvailable === true || (view?.tasks?.length ?? 0) > 0;
+  const tasks = hasAnyService ? view.tasks.filter((task) => task.botId === bot.id && task.status === "active") : [];
   const offLabel = view?.pending ? t("Starting scheduled tasks…") : view?.restartRequired ? t("Restart DS Bot for scheduled tasks to take effect.") : view?.canEnable || view?.reason === "disabled" ? t("Scheduled tasks are off") : view?.reason === "error" ? t("Scheduled tasks failed to start") : t("Switch on Automation tasks on the Plugins page in Settings.");
   return (0, import_react37.createElement)(
     "div",
     null,
     (0, import_react37.createElement)("div", { className: "bt-section-title" }, tasks.length === 0 ? t("Scheduled tasks") : t("Scheduled tasks · {count}", { count: tasks.length })),
-    tasks.length === 0 ? (0, import_react37.createElement)("button", { type: "button", className: "bt-more", onClick: () => actions.openSettings("schedules", bot.id) }, view?.available === false ? offLabel : t("No scheduled tasks yet. Add one")) : (0, import_react37.createElement)("div", { className: "bt-task-list" }, tasks.slice(0, 3).map((task) => (0, import_react37.createElement)(
+    tasks.length === 0 ? (0, import_react37.createElement)("button", { type: "button", className: "bt-more", onClick: () => actions.openSettings("schedules", bot.id) }, view !== null && !hasAnyService ? offLabel : t("No scheduled tasks yet. Add one")) : (0, import_react37.createElement)("div", { className: "bt-task-list" }, tasks.slice(0, 3).map((task) => (0, import_react37.createElement)(
       "button",
       { key: task.id, type: "button", className: "bt-task-line", onClick: () => actions.openSettings("schedules", `bot:${bot.id}`) },
-      (0, import_react37.createElement)(ClockIcon),
+      task.mode === "script" ? (0, import_react37.createElement)(CodeIcon) : (0, import_react37.createElement)(ClockIcon),
       (0, import_react37.createElement)("span", { className: "bt-task-line-title" }, task.title),
       (0, import_react37.createElement)("span", { className: "bt-task-line-when" }, timingText(task))
     )))
@@ -54751,7 +54997,15 @@ var SCHEDULE_CSS = `
 .bt-task{gap:10px}
 .bt-task[data-done]{opacity:.6}
 .bt-task[data-busy]{opacity:.4}
+.bt-task-title-line{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .bt-task-title{font-size:13px;line-height:18px;font-weight:500;overflow-wrap:anywhere}
+.bt-task-badge{display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:999px;border:.5px solid var(--bt-line-2);background:var(--bt-hover);color:var(--bt-ink-2);font-size:11px;line-height:15px;font-weight:500;white-space:nowrap}
+.bt-task-badge svg{width:11px;height:11px;flex:none}
+.bt-task-code{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px;line-height:17px}
+.bt-task-script-detail{flex-direction:column;align-items:stretch;gap:6px;padding-top:6px;padding-bottom:10px}
+.bt-task-code-preview{margin:0;padding:8px 10px;border-radius:8px;border:.5px solid var(--bt-line);background:var(--bt-hover);color:var(--bt-ink);font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:11.5px;line-height:16px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;user-select:text}
+.bt-task-outcome{padding-top:6px;padding-bottom:8px}
+.bt-task-outcome[data-kind=triggered] .bt-set-hint{color:var(--bt-ink)}
 .bt-task-prompt{font-size:12px;line-height:16px;color:var(--bt-ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .bt-task-prompt[data-open]{display:block;-webkit-line-clamp:unset;overflow:visible;overflow-wrap:anywhere;white-space:pre-wrap}
 .bt-task-copy{padding:0;border:0;background:none;font:inherit;text-align:left;cursor:pointer}
