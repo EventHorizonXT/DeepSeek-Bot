@@ -81,7 +81,7 @@ export const AGENT_SESSION_TITLE_MAX = 80
 // served to one session can be shorter.
 export const TEAM_TOOLS = [
   'list_bots', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'list_bot_models',
-  'create_group', 'update_group', 'delete_group', 'group_todo', 'post_to_group', 'ask_user', 'show_view', 'prepare_ds_bot_issue',
+  'create_group', 'update_group', 'delete_group', 'group_todo', 'post_to_group', 'group_schedule_create', 'schedule_script', 'ask_user', 'show_view', 'prepare_ds_bot_issue',
   'request_secret', 'list_secrets', VAULT_SHELL_TOOL, 'group_relay', 'read_own_chat',
   'read_group_chat', 'bot_remember', 'bot_forget', 'bot_recall', 'read_browser', 'read_document',
   'list_capabilities', 'save_capability', 'delete_capability',
@@ -163,7 +163,7 @@ export const TASK_FORK_MAX_EVENTS = 600
 // Tools that only operate on group chats: hidden from non-Main Bots in zero groups,
 // and from Main Bots when the team has no groups yet (create_group stays available).
 export const GROUP_ONLY_TOOLS = [
-  'read_group_chat', 'post_to_group', 'group_todo', 'group_goal', 'group_task', 'update_group',
+  'read_group_chat', 'post_to_group', 'group_todo', 'group_goal', 'group_task', 'update_group', 'group_schedule_create',
 ]
 
 // Catalog feature-pack tools: hidden when a Bot has no catalog packs attached and no
@@ -215,6 +215,37 @@ export const HISTORY_SCAN_PAGES = 10
 export const ASIDE_LIMIT = 'Answer cut off at the output limit.'
 
 export const STEER_CUT = 'ds-bot/steer'
+
+// How long a send waits for proof that its message is saved while the Bot is still
+// moving it: a step that claimed it but has not logged it yet (compaction, a part
+// switch deciding), or a part switch handing it to the next part. Past this the send
+// answers bot/unavailable with its requestId, so the same message can be retried.
+export const SEND_CONFIRM_WAIT_MS = 45_000
+// The same wait for a send from the phone. It stays below the phone link's 30 s call
+// timeout, so the phone gets the bot/unavailable answer with its requestId instead
+// of a timeout that keeps the call open on the computer.
+export const SEND_CONFIRM_REMOTE_WAIT_MS = 22_000
+// The same wait for IM redeliveries, which retry on their own and must not hold
+// up the rest of their chat.
+export const SEND_CONFIRM_CLAIM_WAIT_MS = 5_000
+
+// Fixed allowlist for diagnostic error labels emitted by send durability checks.
+// Unknown error codes or names from dependencies collapse to 'Error' so arbitrary
+// runtime strings are never written into diagnostics.
+const SAFE_SEND_CONFIRM_ERROR_CODES = new Set([
+  'EIO', 'ENOSPC', 'EACCES', 'EPERM', 'EBUSY', 'ENOENT', 'ENOTDIR', 'EISDIR',
+  'EMFILE', 'ENFILE', 'EROFS', 'ETIMEDOUT', 'ECONNRESET', 'EPIPE', 'ERR_FS_FILE_TOO_LARGE',
+  'AbortError', 'TimeoutError', 'TypeError', 'RangeError', 'SyntaxError', 'Error', 'INACTIVE_EFFECT',
+  'bot/unavailable', 'bot/stale', 'bot/invalid', 'bot/refused',
+])
+export const safeSendConfirmErrorCode = (errorOrCode) => {
+  const raw = typeof errorOrCode === 'string'
+    ? errorOrCode
+    : (typeof errorOrCode?.code === 'string' && errorOrCode.code !== ''
+      ? errorOrCode.code
+      : typeof errorOrCode?.name === 'string' && errorOrCode.name !== '' ? errorOrCode.name : '')
+  return SAFE_SEND_CONFIRM_ERROR_CODES.has(raw) ? raw : 'Error'
+}
 
 // Inactive Bot, group, task, and DSH Agent Sessions unload from V8 memory after
 // this idle grace period and resume transparently from disk on next use.

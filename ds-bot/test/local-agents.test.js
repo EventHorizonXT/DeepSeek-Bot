@@ -293,6 +293,110 @@ test('the MCP bridge suspends the turn and the next stream answers it', async (t
   assert.match(second.text, /tool said: Kai says hi back/)
 })
 
+// #1170: the real Claude CLI never reads stdin while it waits for a tool result,
+// so input the adapter steers or prompts into that window vanishes (observed on
+// ask_user answers: the conclusion tool result and the user's answer ride the
+// same step, so stdin is written microseconds before the CLI even receives the
+// HTTP response that unblocks it). Input that arrives in that window must queue
+// and go out once the turn closes. The fixture runs in drop mode — a faithful
+// model of the observed CLI — so the answer only survives if the adapter never
+// writes it during the wait.
+test('claude: input arriving while the CLI waits on a bridged tool result is queued, not dropped (#1170)', async (t) => {
+  const adapter = makeAdapter({ claudeArgs: ['--drop-mid-tool-input'] })
+  t.after(() => adapter.dispose())
+  const claudeOptions = (messages) => options('s1170', messages, { provider: 'local-claude-code' })
+  const first = await collect(adapter.stream(claudeOptions([user('m1', 'please call-tool now')])))
+  assert.equal(first.finish.kind, 'tool-calls')
+  assert.equal(first.calls[0]?.name, 'message_bot')
+  // The conclusion tool result and the user's answer land in one step — the
+  // exact shape ask_user produces once the card is answered.
+  const second = await collect(adapter.stream(claudeOptions([
+    user('m1', 'please call-tool now'),
+    toolResult('m2', first.calls[0].id, 'The card is on screen. The turn ended; the answer arrives as a new message'),
+    user('m3', 'blue'),
+  ])))
+  assert.equal(second.finish.kind, 'stop')
+  assert.match(second.text, /tool said: The card is on screen/)
+  assert.match(second.text, /ok: blue/, 'the answer that arrived during the wait must survive: queued and delivered after the turn closes')
+})
+
+// #1170 companion: with a CLI that consumes mid-turn input the queue path must
+// behave identically — the answer lands as the next prompt in the same step,
+// per the steering design ("when it supports it, else as the next prompt").
+test('claude: queued input is delivered as the next prompt inside the same step (#1170)', async (t) => {
+  const adapter = makeAdapter()
+  t.after(() => adapter.dispose())
+  const claudeOptions = (messages) => options('s1170b', messages, { provider: 'local-claude-code' })
+  const first = await collect(adapter.stream(claudeOptions([user('m1', 'please call-tool now')])))
+  assert.equal(first.finish.kind, 'tool-calls')
+  const second = await collect(adapter.stream(claudeOptions([
+    user('m1', 'please call-tool now'),
+    toolResult('m2', first.calls[0].id, 'done hanging'),
+    user('m3', 'blue'),
+  ])))
+  assert.equal(second.finish.kind, 'stop')
+  assert.match(second.text, /tool said: done hanging/)
+  assert.match(second.text, /ok: blue/)
+})
+
+// #1170 settled/queue interleaving: when the answer rides the open bridged
+// call (no conclusion tool result in the step) and further input arrives in
+// the same step, the answer must reach the CLI exactly once — as that call's
+// tool result — and the input exactly once, after it, as the next prompt. The
+// settled continuation must not fire a second copy: the CLI produces output
+// for the answered call, so the drain's continuation path (index === 0) never
+// triggers and is discarded instead.
+test('claude: a settled answer and simultaneous input during the wait each arrive exactly once, in order (#1170)', async (t) => {
+  const adapter = makeAdapter({ claudeArgs: ['--drop-mid-tool-input'] })
+  t.after(() => adapter.dispose())
+  const claudeOptions = (messages) => options('s1170d', messages, { provider: 'local-claude-code' })
+  const first = await collect(adapter.stream(claudeOptions([user('m1', 'please call-tool now')])))
+  assert.equal(first.finish.kind, 'tool-calls')
+  assert.equal(first.calls[0]?.name, 'message_bot')
+  // No tool result in this step: the user's answer is consumed as the open
+  // bridged call's answer (settled), and the extra input must queue.
+  const second = await collect(adapter.stream(claudeOptions([
+    user('m1', 'please call-tool now'),
+    user('m2', 'blue'),
+    user('m3', 'and then green'),
+  ])))
+  assert.equal(second.finish.kind, 'stop')
+  // The answer reaches the CLI once, as the tool result it was waiting on.
+  assert.equal(second.text.split('tool said: blue').length - 1, 1, `answer must arrive exactly once: ${second.text}`)
+  // The extra input reaches it once, as the next prompt after the turn closes.
+  assert.equal(second.text.split('ok: and then green').length - 1, 1, `input must arrive exactly once: ${second.text}`)
+  // In order: the tool result continuation first, the queued input after.
+  assert.ok(
+    second.text.indexOf('tool said: blue') < second.text.indexOf('ok: and then green'),
+    `order must be answer-then-input: ${second.text}`,
+  )
+  // The settled continuation text never reaches the CLI as a duplicate copy.
+  assert.ok(!second.text.includes('The calls that were waiting on the user are settled'), `continuation must not duplicate the answer: ${second.text}`)
+})
+
+// #1170 normal path must not regress: input after the turn settled goes out
+// straight away, no queue involved.
+test('claude: input after the bridged turn ended starts its own turn (#1170)', async (t) => {
+  const adapter = makeAdapter()
+  t.after(() => adapter.dispose())
+  const claudeOptions = (messages) => options('s1170c', messages, { provider: 'local-claude-code' })
+  const first = await collect(adapter.stream(claudeOptions([user('m1', 'please call-tool now')])))
+  assert.equal(first.finish.kind, 'tool-calls')
+  const second = await collect(adapter.stream(claudeOptions([
+    user('m1', 'please call-tool now'),
+    toolResult('m2', first.calls[0].id, 'done'),
+  ])))
+  assert.equal(second.finish.kind, 'stop')
+  assert.match(second.text, /tool said: done/)
+  const third = await collect(adapter.stream(claudeOptions([
+    user('m1', 'please call-tool now'),
+    toolResult('m2', first.calls[0].id, 'done'),
+    user('m3', 'plain follow-up'),
+  ])))
+  assert.equal(third.finish.kind, 'stop')
+  assert.match(third.text, /ok: plain follow-up/)
+})
+
 test('Devin idle resume reconnects team tools without interrupting a session in the same workspace', async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'dsb-devin-resume-'))
   const records = {}
@@ -2345,7 +2449,7 @@ test('claude: the retry replays the input the dead CLI never read', async (t) =>
   // The same full history comes back, as DS Bot resends the conversation.
   const out = await collect(adapter.stream(options('s1', history, { provider: 'local-claude-code', signal: AbortSignal.timeout(15_000) })))
   assert.equal(out.finish.kind, 'stop')
-  assert.match(readFileSync(`${runs}.prompts`, 'utf8'), /fix the login/)
+  assert.match(readFileSync(`${runs}.prompts`, 'utf8'), /User: fix the login\n\n\[Current input\]/)
 })
 
 // The repair card's Retry adds a `continue` message; the new CLI must still see
@@ -3719,7 +3823,7 @@ test('the loopback bridge carries the DSH schedule tools alongside the team tool
   const rt = {
     ctx,
     state: { bots: {}, localAgents: { custom: [{ id: 'x', name: 'X', command: process.execPath, args: [] }], sessions: {} } },
-    teamTools: [{ name: 'message_bot' }, { name: 'bot_remember' }],
+    teamTools: [{ name: 'message_bot' }, { name: 'bot_remember' }, { name: 'group_schedule_create' }],
     warn() {},
     save: async () => {},
   }
@@ -3727,7 +3831,7 @@ test('the loopback bridge carries the DSH schedule tools alongside the team tool
   t.after(() => ctx.dispose())
   const adapter = ctx.adapters?.[0]?.adapter
   assert.ok(adapter !== undefined, 'the local-agent adapter registered')
-  const given = ['message_bot', 'schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit', 'bash', 'read_file', 'delegate_work']
+  const given = ['message_bot', 'group_schedule_create', 'schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit', 'bash', 'read_file', 'delegate_work']
     .map(name => ({ name, description: name, parameters: { type: 'object', properties: {} } }))
   const bridged = adapter.deps.toolsFor({ tools: given }).map(tool => tool.name)
   // DSH's schedule tools cross: without them the CLI only has its native scheduler.
@@ -3735,6 +3839,9 @@ test('the loopback bridge carries the DSH schedule tools alongside the team tool
     assert.ok(bridged.includes(name), `${name} bridged`)
   }
   assert.ok(bridged.includes('message_bot'), 'team tools cross')
+  assert.ok(bridged.includes('group_schedule_create'), 'the scoped group schedule tool crosses as a team tool')
+  assert.ok(!adapter.deps.toolsFor({ tools: given.filter(tool => tool.name !== 'group_schedule_create') })
+    .some(tool => tool.name === 'group_schedule_create'), 'a CLI outside the group does not get the tool')
   // The harness's own tools and unlisted Bot-side tools stay out.
   for (const name of ['bash', 'read_file', 'delegate_work']) {
     assert.ok(!bridged.includes(name), `${name} stays out`)
@@ -4109,6 +4216,7 @@ test('replay drops images outside the replay window without reading their attach
   const msgs = [
     imageMsg('m0', 'ancient image', oldRef),
     ...Array.from({ length: 13 }, (_, i) => user(`m${i + 1}`, `turn ${i + 1}`)),
+    { id: 'answered', role: 'assistant', content: [{ type: 'text', text: 'Earlier requests completed.' }] },
     imageMsg('m14', 'latest image', recentRef),
   ]
   const out = await collect(adapter.stream(options('s1', msgs, { provider: 'local-codex-cli', model: 'gpt-5.1-codex' })))
@@ -4426,8 +4534,51 @@ test('Codex reports a local agent exit when closed during executable discovery',
   assert.equal(engine.peer, undefined)
 })
 
+for (const [label, detail, code, status] of [
+  ['policy enum', { message: 'Request declined', codexErrorInfo: 'usagePolicyViolation' }, 'INPUT_CONTENT_BLOCKED'],
+  ['tagged policy enum', { message: 'Request declined', codexErrorInfo: { usagePolicyViolation: {} } }, 'INPUT_CONTENT_BLOCKED'],
+  ['documented policy enum', { message: 'Request declined', codexErrorInfo: 'misalignmentPolicyViolation' }, 'INPUT_CONTENT_BLOCKED'],
+  ['non-refusal policy enum', { message: 'Request declined', codexErrorInfo: 'policyCapacityUnavailable' }, 'LOCAL_AGENT_ERROR'],
+  ['nested code', { message: 'Request declined', error: { code: 'usage_policy_violation' } }, 'INPUT_CONTENT_BLOCKED'],
+  ['additional details', { message: 'Request declined', additionalDetails: 'Your prompt was rejected due to our content policy.' }, 'INPUT_CONTENT_BLOCKED'],
+  ['nested 403', { message: 'Your prompt was rejected due to our content policy.', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 403 } } }, 'LOCAL_AGENT_ERROR', 403],
+  ['direct 500', { message: 'Your prompt was rejected due to our content policy.', httpStatusCode: 500 }, 'LOCAL_AGENT_ERROR', 500],
+]) {
+  test(`Codex completed failure preserves ${label}`, async (t) => {
+    const adapter = makeAdapter({ codexArgs: ['--turn-error', JSON.stringify(detail)] })
+    t.after(() => adapter.dispose())
+    const stream = adapter.stream(options('s1', [user('m1', 'hello')], { provider: 'local-codex-cli' }))
+    await assert.rejects(collect(stream), error => {
+      assert.equal(error.code, code)
+      assert.equal(error.failure?.status, status)
+      return true
+    })
+  })
+}
+
+test('ACP classifies a definite input policy block at the source', async (t) => {
+  const text = 'Your prompt was rejected due to our content policy.'
+  for (const [detail, code] of [
+    [{ message: text }, 'INPUT_CONTENT_BLOCKED'],
+    [{ message: text, code: 'invalid_request_error', status: 400 }, 'INPUT_CONTENT_BLOCKED'],
+    [{ error: { type: 'usage_policy_violation', message: 'Request refused' } }, 'INPUT_CONTENT_BLOCKED'],
+    [{ code: 'content_filter', message: 'Request refused', status: 400 }, 'INPUT_CONTENT_BLOCKED'],
+    [{ code: 'content_filter', message: text, status: 403 }, 'content_filter'],
+    [{ code: 'invalid_request_error', message: 'Unsupported parameter content_filter', status: 400 }, 'invalid_request_error'],
+  ]) {
+    const adapter = makeAdapter()
+    t.after(() => adapter.dispose())
+    const peer = new JsonRpcPeer(request => peer.handleLine(JSON.stringify({
+      jsonrpc: '2.0', id: request.id, error: { code: -32603, message: 'Internal error', data: detail },
+    })))
+    adapter.engine('local-acp-fake').prompt = () => peer.request('session/prompt', {})
+    await assert.rejects(collect(adapter.stream(options('s1', [user('m1', 'hello')]))), { code })
+  }
+})
+
 test('ACP upstream error data preserves code, detail and status (#1806)', async (t) => {
   const detail = "This request was blocked by Factory's usage policy check."
+  const generic = 'The worker could not finish this request.'
   const cases = [
     { data: { status: 403, code: 'content_policy_rejected', detail }, code: 'content_policy_rejected', text: detail, status: 403 },
     { data: { status: 403, error: { code: 'content_policy_rejected', message: detail } }, code: 'content_policy_rejected', text: detail, status: 403 },
@@ -4465,9 +4616,9 @@ test('ACP upstream error data preserves code, detail and status (#1806)', async 
       ['Rate limit reached', 'LOCAL_AGENT_QUOTA'],
       ['Prompt is too long', 'CONTEXT_WINDOW_EXCEEDED'],
     ].map(([message, code]) => ({ message, data: { detail }, code, text: detail })),
-    { data: { code: '', detail }, code: 'LOCAL_AGENT_ERROR', text: detail },
-    { data: { code: 403, detail }, code: 'LOCAL_AGENT_ERROR', text: detail },
-    { data: { code: '  ', detail, status: 999 }, code: 'LOCAL_AGENT_ERROR', text: detail },
+    { data: { code: '', detail: generic }, code: 'LOCAL_AGENT_ERROR', text: generic },
+    { data: { code: 403, detail: generic }, code: 'LOCAL_AGENT_ERROR', text: generic },
+    { data: { code: '  ', detail: generic, status: 999 }, code: 'LOCAL_AGENT_ERROR', text: generic },
     { data: null, code: 'LOCAL_AGENT_ERROR', text: 'Internal error (JSON-RPC -32603)' },
     { data: {}, code: 'LOCAL_AGENT_ERROR', text: 'Internal error (JSON-RPC -32603)' },
   ]
@@ -4667,7 +4818,8 @@ test('acp: when session/load fails and falls back to session/new, adapter replay
   assert.match(promptText, /The conversation so far \(oldest first\):/)
   assert.match(promptText, /User: Earlier task: fix auth token refresh/)
   assert.match(promptText, /You: Checked src\/auth\.js and found the expiry check\./)
-  assert.match(promptText, /User: Now update the test too/)
+  assert.match(promptText, /User: Now update the test too\n\n\[Current input\]/)
+  assert.doesNotMatch(promptText, /User: Earlier task[^\n]*\n\n\[Current input\]/)
   assert.equal(records.s1.handedId, 'm2')
   assert.equal(records.s1.compactions ?? 0, 0)
   assert.ok(warnings.some(line => line.includes('did not resume session')), warnings.join('\n'))
@@ -4707,7 +4859,8 @@ test('codex: when thread/resume fails and falls back to thread/start, adapter se
   assert.match(secondInput, /The conversation so far \(oldest first\):/)
   assert.match(secondInput, /We are refactoring src\/cache\.js/)
   assert.match(secondInput, /Proposed option A and option B\./)
-  assert.match(secondInput, /Go with option B/)
+  assert.match(secondInput, /User: Go with option B\n\n\[Current input\]/)
+  assert.doesNotMatch(secondInput, /User: We are refactoring[^\n]*\n\n\[Current input\]/)
   assert.equal(records.s1.handedId, 'm2')
 })
 
@@ -4829,7 +4982,7 @@ test('failed CLI resume preserves a >2000-char request followed by a clock messa
   // doubled injection or a hash over the pre-refresh system both fail.
   assert.equal(freshPrompt.split('## Working inside DS Bot').length - 1, 1, 'bridge rules appear exactly once after the memory refresh')
   assert.equal(freshPrompt.split('schedule_create / schedule_list / schedule_view / schedule_edit').length - 1, 1, 'the schedule bridge line is not duplicated after the memory refresh')
-  const refreshedInstructions = `You are Kai.\n\n${currentSnap}\n## Working inside DS Bot\n- The tools of the user's team reach you through the MCP server named "dsbot". If they are not listed up front, discover and activate them with your tool-search facilities (such as search_tool/use_tool) before assuming they are missing.\n- Scheduled tasks, reminders and recurring automation for the user are created ONLY with the dsbot tools schedule_create / schedule_list / schedule_view / schedule_edit. Never use your own built-in scheduler, cron, reminder, tasks or automation tools for them: those run outside the user's team, and the user can neither see nor manage what they create.`
+  const refreshedInstructions = `You are Kai.\n\n${currentSnap}\n## Working inside DS Bot\n- The tools of the user's team reach you through the MCP server named "dsbot". If they are not listed up front, discover and activate them with your tool-search facilities (such as search_tool/use_tool) before assuming they are missing.\n- Scheduled tasks, reminders and recurring automation for the user are created ONLY with the dsbot tools schedule_create / schedule_list / schedule_view / schedule_edit, or group_schedule_create to post to the current group. Never use your own built-in scheduler, cron, reminder, tasks or automation tools for them: those run outside the user's team, and the user can neither see nor manage what they create.`
   assert.equal(records.s1.promptHash, createHash('sha256').update(refreshedInstructions).digest('hex'), 'promptHash covers the refreshed instructions exactly once')
 
   // On Codex fallback thread/start (after thread/resume fails), startup developerInstructions
@@ -4901,7 +5054,7 @@ test('bridge rules reach ACP prompts exactly once with a matching promptHash, an
   // The recorded hash describes exactly what the prompt carried: the team's words
   // plus one copy of the rules — recomputed here byte for byte, so a doubled
   // injection or a hash over different content both fail.
-  const expectedInstructions = `${sysText}\n## Working inside DS Bot\n- The tools of the user's team reach you through the MCP server named "dsbot". If they are not listed up front, discover and activate them with your tool-search facilities (such as search_tool/use_tool) before assuming they are missing.\n- Scheduled tasks, reminders and recurring automation for the user are created ONLY with the dsbot tools schedule_create / schedule_list / schedule_view / schedule_edit. Never use your own built-in scheduler, cron, reminder, tasks or automation tools for them: those run outside the user's team, and the user can neither see nor manage what they create.`
+  const expectedInstructions = `${sysText}\n## Working inside DS Bot\n- The tools of the user's team reach you through the MCP server named "dsbot". If they are not listed up front, discover and activate them with your tool-search facilities (such as search_tool/use_tool) before assuming they are missing.\n- Scheduled tasks, reminders and recurring automation for the user are created ONLY with the dsbot tools schedule_create / schedule_list / schedule_view / schedule_edit, or group_schedule_create to post to the current group. Never use your own built-in scheduler, cron, reminder, tasks or automation tools for them: those run outside the user's team, and the user can neither see nor manage what they create.`
   assert.equal(records.s1.promptHash, createHash('sha256').update(expectedInstructions).digest('hex'), 'promptHash covers the instructions exactly once')
 
   // Codex and Claude native channels stay verbatim after the same instructions.

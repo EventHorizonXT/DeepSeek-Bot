@@ -311,7 +311,7 @@ test('New Bots settings save, reset, and show refusals for the team Agent preset
     refusal = ''
     await reset()
     assert.equal(saves.at(-1).defaultBotPreset, null)
-    assert.match(presetButton(draw()).props['aria-label'], /^Agent preset: Default/)
+    assert.match(presetButton(draw()).props['aria-label'], /^Agent preset: DSH default/)
     harness.unmount()
   })
 })
@@ -817,7 +817,7 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
 
     // First open: full walkthrough starts automatically with a top-right Close (×) button.
     let tree = draw()
-    let tourLayer = findAll(tree, n => n.props?.className === 'bt-tour-layer')[0]
+    let tourLayer = findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0]
     assert.ok(tourLayer, 'full walkthrough should auto-start on first open')
     assert.equal(tourLayer.props['data-tour-mode'], 'full')
     assert.equal(tourLayer.props['data-tour-step'], 'search')
@@ -831,7 +831,7 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     tree = draw()
     assert.equal(currentPage, 'models')
     tree = draw()
-    tourLayer = findAll(tree, n => n.props?.className === 'bt-tour-layer')[0]
+    tourLayer = findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0]
     assert.equal(tourLayer.props['data-tour-step'], 'provider-list')
 
     // Pressing Escape dismisses the walkthrough (priority 1) WITHOUT closing Settings and marks seen.
@@ -839,20 +839,20 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     assert.equal(closed, 0, 'Escape while tour is active must not close Settings')
     assert.equal(store.get(TOUR_SEEN_KEY), '1', 'dismissing full tour persists seen flag')
     tree = draw()
-    assert.equal(findAll(tree, n => n.props?.className === 'bt-tour-layer').length, 0)
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer')).length, 0)
 
     // Re-mounting Settings on General does NOT auto-start a second time.
     harness.unmount()
     currentPage = 'general'
     tree = draw()
-    assert.equal(findAll(tree, n => n.props?.className === 'bt-tour-layer').length, 0)
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer')).length, 0)
 
     // Per-section header Guide button launches that section's focused walkthrough.
     const headerGuide = findAll(tree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger'))[0]
     assert.ok(headerGuide, 'General page should have header Guide button')
     headerGuide.props.onClick()
     tree = draw()
-    tourLayer = findAll(tree, n => n.props?.className === 'bt-tour-layer')[0]
+    tourLayer = findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0]
     assert.ok(tourLayer)
     assert.equal(tourLayer.props['data-tour-mode'], 'general')
     assert.equal(tourLayer.props['data-tour-step'], 'default-model')
@@ -867,7 +867,7 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     tree = draw()
     assert.equal(currentPage, 'overview')
     tree = draw()
-    tourLayer = findAll(tree, n => n.props?.className === 'bt-tour-layer')[0]
+    tourLayer = findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0]
     assert.ok(tourLayer)
     assert.equal(tourLayer.props['data-tour-mode'], 'full')
 
@@ -936,7 +936,7 @@ test('SettingsTour replays from step 0 without unmounting, ends when search open
 
     // First-run full tour starts on step 0 (search).
     let tree = draw()
-    assert.equal(findAll(tree, n => n.props?.className === 'bt-tour-layer')[0].props['data-tour-step'], 'search')
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'search')
 
     // The search step's target opens the search palette; the walkthrough ends there (and is
     // marked seen) so the field takes the keyboard.
@@ -944,7 +944,7 @@ test('SettingsTour replays from step 0 without unmounting, ends when search open
     assert.ok(searchButton, '[data-tour="search"] must be the rail search button')
     searchButton.props.onClick()
     tree = draw()
-    assert.equal(findAll(tree, n => n.props?.className === 'bt-tour-layer').length, 0, 'opening search ends the walkthrough')
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer')).length, 0, 'opening search ends the walkthrough')
     assert.equal(store.get(TOUR_SEEN_KEY), '1', 'opening search during the full walkthrough marks it seen')
     const searchInput = () => findAll(tree, n => n.type === 'input' && n.props?.className === 'bt-set-search-input')[0]
     searchInput().props.onChange({ target: { value: '微信' } })
@@ -963,16 +963,16 @@ test('SettingsTour replays from step 0 without unmounting, ends when search open
     const guideBtn = () => findAll(tree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-trigger'))[0]
     guideBtn().props.onClick()
     tree = draw()
-    assert.equal(findAll(tree, n => n.props?.className === 'bt-tour-layer')[0].props['data-tour-step'], 'default-model')
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'default-model')
     findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-send bt-soft-sm')[0].props.onClick()
     tree = draw()
-    assert.equal(findAll(tree, n => n.props?.className === 'bt-tour-layer')[0].props['data-tour-step'], 'locations')
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'locations')
     findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-tour-skip')[0].props.onClick()
     tree = draw()
-    assert.equal(findAll(tree, n => n.props?.className === 'bt-tour-layer').length, 0)
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer')).length, 0)
     guideBtn().props.onClick()
     tree = draw()
-    assert.equal(findAll(tree, n => n.props?.className === 'bt-tour-layer')[0].props['data-tour-step'], 'default-model', 'replaying dismissed section guide must start at step 0')
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'default-model', 'replaying dismissed section guide must start at step 0')
 
     // Replay full guide from About without unmounting: advance to Models, skip, start again → must start at step 0 (search).
     currentPage = 'about'
@@ -982,11 +982,11 @@ test('SettingsTour replays from step 0 without unmounting, ends when search open
     tree = draw()
     tree = draw()
     assert.equal(currentPage, 'overview')
-    assert.equal(findAll(tree, n => n.props?.className === 'bt-tour-layer')[0].props['data-tour-step'], 'search')
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'search')
     findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-send bt-soft-sm')[0].props.onClick()
     tree = draw()
     tree = draw()
-    assert.equal(findAll(tree, n => n.props?.className === 'bt-tour-layer')[0].props['data-tour-step'], 'provider-list')
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'provider-list')
     findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-tour-skip')[0].props.onClick()
     tree = draw()
     currentPage = 'about'
@@ -995,7 +995,7 @@ test('SettingsTour replays from step 0 without unmounting, ends when search open
     tree = draw()
     tree = draw()
     assert.equal(currentPage, 'overview')
-    assert.equal(findAll(tree, n => n.props?.className === 'bt-tour-layer')[0].props['data-tour-step'], 'search', 'replaying dismissed full guide must start at step 0')
+    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'search', 'replaying dismissed full guide must start at step 0')
     harness.unmount()
 
     // Standalone SettingsTour: changing currentPage externally must not snap back; schedules tour falls back to open-plugins when new-task is absent.
@@ -1030,7 +1030,7 @@ test('SettingsTour replays from step 0 without unmounting, ends when search open
     standalonePage = 'schedules'
     drawStandalone({ mode: 'schedules', nonce: 2 })
     const fallbackTree = drawStandalone({ mode: 'schedules', nonce: 2 })
-    const schedLayer = findAll(fallbackTree, n => n.props?.className === 'bt-tour-layer')[0]
+    const schedLayer = findAll(fallbackTree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0]
     assert.equal(schedLayer.props['data-tour-step'], 'open-plugins')
     assert.equal(schedLayer.props['aria-label'], 'Turn on scheduled tasks')
     assert.equal(findAll(fallbackTree, n => n.props?.className === 'bt-tour-spot').length, 1)
@@ -1110,11 +1110,11 @@ test('SettingsTour scrolls off-screen targets into view before clipping, tracks 
       for (const fn of Array.from(listeners)) fn({ key: 'ArrowRight', ctrlKey: true, preventDefault() {} })
       for (const fn of Array.from(listeners)) fn({ key: 'ArrowRight', target: { tagName: 'INPUT' }, preventDefault() {} })
       tree = renderTour()
-      assert.equal(findAll(tree, n => n.props?.className === 'bt-tour-layer')[0].props['data-tour-step'], 'default-model')
+      assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'default-model')
 
       for (const fn of Array.from(listeners)) fn({ key: 'ArrowRight', preventDefault() {} })
       tree = renderTour()
-      assert.equal(findAll(tree, n => n.props?.className === 'bt-tour-layer')[0].props['data-tour-step'], 'locations')
+      assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'locations')
       harness.unmount()
     } finally {
       globalThis.MutationObserver = prevMO
@@ -1123,7 +1123,7 @@ test('SettingsTour scrolls off-screen targets into view before clipping, tracks 
   })
 })
 
-test('PhonePage offers one-click Turn on & pair and collapses custom relay server editor by default', async () => {
+test('PhonePage supports 4 connection modes, one-click Turn on & pair, and relay/Tailscale/SSH controls', async () => {
   const code = await loadBundle("export { PhonePage } from './src/client/phone-page.js'")
   await withGlobals(async () => {
     const harness = makeStatefulReact()
@@ -1142,23 +1142,41 @@ test('PhonePage offers one-click Turn on & pair and collapses custom relay serve
       phonePair: () => { calls.push(['pair']); return Promise.resolve() },
       phonePairCancel: () => Promise.resolve(),
       phoneRemove: () => Promise.resolve(),
+      phoneProbe: () => { calls.push(['probe']); return Promise.resolve() },
+      phoneTest: url => { calls.push(['test', url]); return Promise.resolve({ ok: true, latencyMs: 24, authMode: 'off' }) },
     }
 
-    let phone = { on: false, status: 'off', server: '', phones: [], pairing: null }
+    let phone = { mode: 'official', on: false, status: 'off', server: 'wss://relay.dsbot.app/v1/link', customServer: '', phones: [], pairing: null }
     const draw = () => harness.render(harness.React.createElement(PhonePage, {
       roster: { phone }, actions, Section, Row,
     }))
 
     let tree = draw()
-    // Server input is collapsed by default.
     assert.equal(findAll(tree, n => n.type === 'a' && textOf(n) === 'Download').length, 1)
+    // Official mode keeps custom relay input hidden.
     assert.equal(findAll(tree, n => n.type === 'input' && n.props?.['aria-label'] === 'Server').length, 0)
-    // Click Edit to reveal Server input.
-    const editBtn = findAll(tree, n => n.type === 'button' && textOf(n) === 'Edit')[0]
-    assert.ok(editBtn)
-    editBtn.props.onClick()
+
+    // Switch to Custom relay via Segmented mode picker.
+    const customBtn = findAll(tree, n => n.type === 'button' && textOf(n) === 'Custom relay')[0]
+    assert.ok(customBtn)
+    customBtn.props.onClick()
+    assert.deepEqual(calls, [['set', { mode: 'custom-relay' }]])
+    calls.length = 0
+
+    phone = { ...phone, mode: 'custom-relay' }
     tree = draw()
-    assert.equal(findAll(tree, n => n.type === 'input' && n.props?.['aria-label'] === 'Server').length, 1)
+    const serverInput = findAll(tree, n => n.type === 'input' && n.props?.['aria-label'] === 'Server')[0]
+    assert.ok(serverInput)
+    serverInput.props.onChange({ target: { value: 'wss://my-relay.example/v1/link' } })
+    tree = draw()
+    const testBtn = findAll(tree, n => n.type === 'button' && textOf(n) === 'Test')[0]
+    assert.ok(testBtn)
+    testBtn.props.onClick()
+    await new Promise(resolve => setImmediate(resolve))
+    tree = draw()
+    assert.deepEqual(calls, [['test', 'wss://my-relay.example/v1/link']])
+    assert.match(textOf(tree), /Reachable \(24 ms\)/)
+    calls.length = 0
 
     // Click Turn on & pair while phone access is off.
     const pairBtn = findAll(tree, n => n.type === 'button' && textOf(n) === 'Turn on & pair')[0]
@@ -1174,8 +1192,46 @@ test('PhonePage offers one-click Turn on & pair and collapses custom relay serve
     // Relay online with 0 connected phones reads Ready, not Phone online.
     assert.match(textOf(tree), /Ready/)
     assert.doesNotMatch(textOf(tree), /Phone online/)
+    calls.length = 0
 
-    // Failed phoneSet clears wantPair and keeps server editor open.
+    // Tailscale mode triggers probe automatically when probe is missing and renders HTTPS toggle.
+    phone = {
+      ...phone,
+      mode: 'tailscale',
+      tailscale: { useServe: true, servePort: 8443, localPort: 8789, publicUrl: '' },
+      server: 'wss://mac.tail123.ts.net:8443/v1/link',
+      webSupported: false,
+    }
+    tree = draw()
+    assert.deepEqual(calls, [['probe']])
+    assert.match(textOf(tree), /Tailscale HTTPS/)
+    assert.match(textOf(tree), /wss:\/\/mac\.tail123\.ts\.net:8443\/v1\/link/)
+
+    // SSH mode displays copyable ssh command and reverse tunnel toggle.
+    phone = {
+      ...phone,
+      mode: 'ssh',
+      ssh: {
+        managed: true,
+        target: 'alice@vps.example',
+        sshPort: 22,
+        identityFile: '',
+        remoteBind: '127.0.0.1',
+        remotePort: 8787,
+        localPort: 8789,
+        publicUrl: 'wss://bot.example/v1/link',
+        commands: {
+          localForward: 'ssh -N -L 8789:127.0.0.1:8789 desk',
+          reverseForward: 'ssh -N -R 127.0.0.1:8787:127.0.0.1:8789 alice@vps.example',
+        },
+      },
+      probe: { tailscale: { running: false }, ssh: { available: true } },
+    }
+    tree = draw()
+    assert.match(textOf(tree), /Reverse tunnel/)
+    assert.match(textOf(tree), /ssh -N -R 127\.0\.0\.1:8787:127\.0\.0\.1:8789 alice@vps\.example/)
+
+    // Failed phoneSet clears wantPair and keeps error visible.
     harness.unmount()
     const failingActions = {
       phoneSet: () => Promise.reject(new Error('host locked')),
@@ -1183,31 +1239,33 @@ test('PhonePage offers one-click Turn on & pair and collapses custom relay serve
       phonePairCancel: () => Promise.resolve(),
       phoneRemove: () => Promise.resolve(),
     }
-    phone = { on: false, status: 'off', server: '', phones: [], pairing: null }
+    phone = { mode: 'custom-relay', on: false, status: 'off', server: '', customServer: '', phones: [], pairing: null }
     const drawFail = () => harness.render(harness.React.createElement(PhonePage, {
       roster: { phone }, actions: failingActions, Section, Row,
     }))
     let failTree = drawFail()
-    findAll(failTree, n => n.type === 'button' && textOf(n) === 'Edit')[0].props.onClick()
-    failTree = drawFail()
     findAll(failTree, n => n.type === 'input' && n.props?.['aria-label'] === 'Server')[0].props.onChange({ target: { value: 'wss://bad.example' } })
     failTree = drawFail()
     findAll(failTree, n => n.type === 'button' && textOf(n) === 'Save')[0].props.onClick()
     await new Promise(resolve => setImmediate(resolve))
     failTree = drawFail()
-    assert.equal(findAll(failTree, n => n.type === 'input' && n.props?.['aria-label'] === 'Server').length, 1, 'failed save must keep server editor open')
+    assert.equal(findAll(failTree, n => n.type === 'input' && n.props?.['aria-label'] === 'Server').length, 1, 'failed save must keep server input visible')
+    assert.match(textOf(failTree), /host locked/)
 
     findAll(failTree, n => n.type === 'button' && textOf(n) === 'Turn on & pair')[0].props.onClick()
     await new Promise(resolve => setImmediate(resolve))
     failTree = drawFail()
     assert.ok(findAll(failTree, n => n.type === 'button' && textOf(n) === 'Turn on & pair').length === 1, 'failed phoneSet must clear wantPair')
 
-    // Browser pairing retains relay trust warning.
+    // Browser pairing retains relay trust warning in relay mode.
     harness.unmount()
     phone = {
+      mode: 'custom-relay',
       on: true,
       status: 'online',
       server: 'wss://relay.example/v1/link',
+      customServer: 'wss://relay.example/v1/link',
+      webSupported: true,
       phones: [{ id: 'p1', name: 'Pixel', connected: true, pairedAt: Date.now() }],
       pairing: { uri: 'dsbot://pair?t=1', browserUri: '#pair=1', expiresAt: Date.now() + 60_000 },
     }
@@ -2100,7 +2158,7 @@ test('⌘K Advanced jump stays anchored when ResizeObserver fires past 450 ms an
         }))
         const scroller = findAll(tree, n => typeof n.props?.className === 'string' && n.props.className.includes('bt-settings-scroll'))[0]
         if (scroller?.props?.ref) scroller.props.ref.current = box
-        const dialog = findAll(tree, n => n.props?.className === 'bt-settings')[0]
+        const dialog = findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-settings'))[0]
         if (dialog?.props?.ref) dialog.props.ref.current = { querySelector: sel => (sel === '.bt-settings-scroll' ? box : null) }
         return tree
       }
@@ -2139,7 +2197,7 @@ test('⌘K Advanced jump stays anchored when ResizeObserver fires past 450 ms an
         }))
         const scroller2 = findAll(t2, n => typeof n.props?.className === 'string' && n.props.className.includes('bt-settings-scroll'))[0]
         if (scroller2?.props?.ref) scroller2.props.ref.current = box
-        const dialog2 = findAll(t2, n => n.props?.className === 'bt-settings')[0]
+        const dialog2 = findAll(t2, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-settings'))[0]
         if (dialog2?.props?.ref) dialog2.props.ref.current = { querySelector: sel => (sel === '.bt-settings-scroll' ? box : null) }
         return t2
       }

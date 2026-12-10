@@ -100,6 +100,7 @@ export class CodeModeExecutor {
     this.ctx = ctx
     this.config = Config(config)
     this.filterTools = typeof options.filterTools === 'function' ? options.filterTools : undefined
+    this.filterConnectorTools = options.filterConnectorTools
     if (ctx.ptcRuntime.language !== 'typescript') throw new Error('DS Bot code-mode requires a TypeScript PTC runtime')
     this.native = new NativeToolExecutor(ctx)
     this.program = new PtcExecutor(ctx)
@@ -123,7 +124,7 @@ export class CodeModeExecutor {
     }))
     const programNames = program.knownNames ?? programSchemas.map(schema => schema.name)
     if (this.config.mode === 'code-only') return { schemas: programSchemas, knownNames: programNames }
-    const native = this.native.describe(tools)
+    const native = this.native.describe(this.filterConnectorTools?.(tools) ?? tools)
     return {
       schemas: [...native.schemas, ...programSchemas],
       ...(native.knownNames === undefined ? {} : { knownNames: [...new Set([...native.knownNames, ...programNames])] }),
@@ -137,8 +138,20 @@ export class CodeModeExecutor {
       dispose() {},
       view(scope) {
         if (scope !== input.agent) return new Map()
-        const admitted = input.toolSet?.view(scope) ?? new Map(tools.definitions(scope)
-          .filter(tool => tools.executable(tool.name, scope) === tool).map(tool => [tool.name, tool]))
+        let admitted = input.toolSet?.view(scope)
+        if (admitted === undefined) {
+          // DSH 0.2.2 fallback when `input.toolSet` is omitted. DSH 0.2.3 replaces
+          // `definitions`/`executable`/`toolSet` with composable roots and `toolStep`,
+          // where `tools.getAll(scope)` returns only the selected root's model-facing
+          // entries (e.g. `run_code`), not program bindings. Fail closed rather than
+          // approximating bindings from `getAll()` until code-mode migrates to 0.2.3 roots.
+          if (typeof tools?.definitions !== 'function' || typeof tools?.executable !== 'function') {
+            return new Map()
+          }
+          admitted = new Map(tools.definitions(scope)
+            .filter(tool => tools.executable(tool.name, scope) === tool)
+            .map(tool => [tool.name, tool]))
+        }
         let entries = [...admitted]
         if (hybrid) entries = entries.filter(([, tool]) => isProgramTool(tool))
         if (filterTools !== undefined) {

@@ -17,6 +17,28 @@ import { fileURLToPath } from 'node:url'
 export const DEFAULT_REPO = 'Fei-Craft/DS-Bot'
 export const DEFAULT_API_BASE = 'https://api.github.com'
 export const PRODUCT_OK_LABEL = 'needs-product-ok'
+export const UI_SLOT_APPROVED_LABEL = 'ui-slot-approved'
+export const COMPOSER_SLOT_ALLOWLIST_FILE = 'ds-bot/test/composer-slot-allowlist.json'
+export const UI_ARCH_DEBT_FILE = 'ds-bot/test/ui-architecture-debt.json'
+export const STYLE_DEBT_FILE = 'ds-bot/test/style-debt.json'
+export const UI_GUARD_ENFORCEMENT_FILES = Object.freeze([
+  // Guard scripts, shared AST parser/facts, guard tests, and merge-guard
+  // workflow. Debt/allowlist JSONs already have dedicated increase-only
+  // checks (`composer-slot-allowlist-expansion` / `ui-debt-increase`), so
+  // shrinking debt or allowlists stays frictionless while weakening any
+  // guard still requires maintainer `ui-slot-approved`.
+  'ds-bot/scripts/ui-architecture-guard.mjs',
+  'ds-bot/scripts/composer-slot-guard.mjs',
+  'ds-bot/scripts/style-debt.mjs',
+  'ds-bot/scripts/lib/acorn.mjs',
+  'ds-bot/scripts/lib/ast-facts.mjs',
+  'ds-bot/test/ui-architecture-guard.test.js',
+  'ds-bot/test/composer-slot-guard.test.js',
+  'ds-bot/test/style-debt.test.js',
+  'app/test/composer-slot-guard.test.mjs',
+  'scripts/check-release-milestone.mjs',
+  '.github/workflows/pr-merge-guard.yml',
+])
 export const RELEASE_BLOCKER_LABEL = 'release-blocker'
 export const P0_LABEL = 'p0'
 
@@ -654,10 +676,260 @@ export function resolveActiveDevMilestone(currentVersion, milestones = []) {
   return candidates[0] ?? null
 }
 
+function normalizeAllowedCounts(entry, { allowArray = false } = {}) {
+  if (Array.isArray(entry)) {
+    if (!allowArray) return { map: {}, invalid: true }
+    const map = {}
+    for (const slot of entry) map[String(slot)] = 1
+    return { map, invalid: false }
+  }
+  if (entry && typeof entry === 'object') return { map: entry, invalid: false }
+  return { map: {}, invalid: entry !== undefined }
+}
+
+function isNonNegativeInt(value) {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
+/**
+ * Extract normalized touched paths from PR file records, capturing both `filename`
+ * and `previous_filename` so renames of protected guard files cannot hide.
+ */
+export function collectPrTouchedPaths(prFiles = []) {
+  const paths = new Set()
+  for (const entry of prFiles ?? []) {
+    if (typeof entry === 'string') {
+      if (entry) paths.add(entry.replaceAll('\\', '/'))
+      continue
+    }
+    if (entry?.filename) paths.add(String(entry.filename).replaceAll('\\', '/'))
+    if (entry?.previous_filename) paths.add(String(entry.previous_filename).replaceAll('\\', '/'))
+  }
+  return [...paths]
+}
+
+/**
+ * Evaluate whether a PR expands the closed composer-slot allowlist, increases UI architecture debt,
+ * or modifies/deletes/renames any UI-guard enforcement file.
+ *
+ * Shrinking allowlists / lowering debt is always allowed. Any expansion, read error, truncated
+ * PR file list (>3000 files), or modification to enforcement files fails closed unless the PR
+ * explicitly carries the maintainer `ui-slot-approved` label (and read/truncation errors fail
+ * closed regardless of label).
+ */
+export function evaluateUiGuardChanges({
+  changedFiles = [],
+  truncatedFileList = false,
+  baseAllowlist = null,
+  baseAllowlistError = false,
+  headAllowlist = null,
+  allowlistTouched = false,
+  baseDebt = null,
+  baseDebtError = false,
+  headDebt = null,
+  debtTouched = false,
+  baseStyleDebt = null,
+  baseStyleDebtError = false,
+  headStyleDebt = null,
+  styleDebtTouched = false,
+  uiSlotApprovedVerified = null,
+  labels = [],
+} = {}) {
+  const normalizedLabels = labels.map(l => (typeof l === 'string' ? l : String(l?.name ?? ''))).filter(Boolean)
+  const hasUiSlotLabel = normalizedLabels.some(name => name.toLowerCase() === UI_SLOT_APPROVED_LABEL)
+  // When the workflow verifies label actor permissions (`uiSlotApprovedVerified` is boolean),
+  // only an admin/maintain/owner actor can satisfy `ui-slot-approved`.
+  const hasUiSlotApproved = hasUiSlotLabel && uiSlotApprovedVerified !== false
+  const files = new Set(collectPrTouchedPaths(changedFiles))
+  const reasons = []
+  const expandedSlots = []
+  const increasedDebt = []
+  const increasedStyleDebt = []
+
+  if (truncatedFileList) {
+    reasons.push({
+      code: 'ui-guard-file-list-truncated',
+      message: 'PR file list was truncated by the GitHub API (>= 3000 files); split the PR so UI guard paths can be verified completely.',
+    })
+  }
+
+  if (allowlistTouched) {
+    if (baseAllowlistError) {
+      reasons.push({
+        code: 'ui-guard-read-error',
+        message: `Failed to read base ${COMPOSER_SLOT_ALLOWLIST_FILE}; refusing fail-open merge.`,
+      })
+    } else if (
+      !headAllowlist
+      || typeof headAllowlist !== 'object'
+      || Array.isArray(headAllowlist)
+      || !headAllowlist.allowed
+      || typeof headAllowlist.allowed !== 'object'
+      || Array.isArray(headAllowlist.allowed)
+    ) {
+      reasons.push({
+        code: 'ui-slot-allowlist-expansion',
+        message: `${COMPOSER_SLOT_ALLOWLIST_FILE} was deleted or has an invalid schema; restore a valid allowlist.`,
+      })
+    } else {
+      const baseAllowed = baseAllowlist?.allowed ?? {}
+      const headAllowed = headAllowlist.allowed
+      let invalidCount = false
+      for (const [surface, headEntry] of Object.entries(headAllowed)) {
+        const baseNorm = normalizeAllowedCounts(baseAllowed[surface], { allowArray: true })
+        const headNorm = normalizeAllowedCounts(headEntry, { allowArray: false })
+        if (headNorm.invalid) {
+          invalidCount = true
+          expandedSlots.push(`${surface}:<invalid-schema>`)
+          continue
+        }
+        for (const [slot, count] of Object.entries(headNorm.map)) {
+          const prev = Number(baseNorm.map[slot] ?? 0)
+          if (!isNonNegativeInt(count)) {
+            invalidCount = true
+            expandedSlots.push(`${surface}:${slot} (<invalid:${String(count)}>)`)
+          } else if (count > prev) {
+            expandedSlots.push(`${surface}:${slot} (${prev}->${count})`)
+          }
+        }
+      }
+      const baseLegacy = baseAllowlist?.forbiddenLegacy ?? {}
+      const headLegacy = headAllowlist.forbiddenLegacy ?? {}
+      if (headLegacy !== null && (typeof headLegacy !== 'object' || Array.isArray(headLegacy))) {
+        invalidCount = true
+        expandedSlots.push('forbiddenLegacy:<invalid-schema>')
+      } else {
+        for (const [surface, headMap] of Object.entries(headLegacy ?? {})) {
+          if (!headMap || typeof headMap !== 'object' || Array.isArray(headMap)) {
+            invalidCount = true
+            expandedSlots.push(`forbiddenLegacy:${surface}:<invalid-schema>`)
+            continue
+          }
+          const baseMap = baseLegacy[surface] ?? {}
+          for (const [slot, count] of Object.entries(headMap)) {
+            const prev = Number(baseMap[slot] ?? 0)
+            if (!isNonNegativeInt(count)) {
+              invalidCount = true
+              expandedSlots.push(`forbiddenLegacy:${surface}:${slot} (<invalid:${String(count)}>)`)
+            } else if (count > prev) {
+              expandedSlots.push(`forbiddenLegacy:${surface}:${slot} (${prev}->${count})`)
+            }
+          }
+        }
+      }
+      if (invalidCount) {
+        reasons.push({
+          code: 'ui-slot-allowlist-expansion',
+          message: `${COMPOSER_SLOT_ALLOWLIST_FILE} contains non-integer or invalid counts (${expandedSlots.join(', ')}); fix the schema before merging.`,
+        })
+      } else if (expandedSlots.length > 0 && !hasUiSlotApproved) {
+        reasons.push({
+          code: 'ui-slot-allowlist-expansion',
+          message: `PR expands composer-slot allowlist (${expandedSlots.join(', ')}). Persistent status belongs in DynamicIsland; adding a composer-adjacent slot requires maintainer-verified "${UI_SLOT_APPROVED_LABEL}" label.`,
+        })
+      }
+    }
+  }
+
+  const checkDebtBaseline = ({ touched, baseErr, baseObj, headObj, filePath, code, label, bucket }) => {
+    if (!touched) return
+    if (baseErr) {
+      reasons.push({
+        code: 'ui-guard-read-error',
+        message: `Failed to read base ${filePath}; refusing fail-open merge.`,
+      })
+    } else if (!headObj || typeof headObj !== 'object' || Array.isArray(headObj)) {
+      reasons.push({
+        code,
+        message: `${filePath} was deleted or is invalid JSON; restore a valid debt baseline.`,
+      })
+    } else {
+      let invalidCount = false
+      for (const [kind, headFiles] of Object.entries(headObj)) {
+        if (!headFiles || typeof headFiles !== 'object' || Array.isArray(headFiles)) {
+          invalidCount = true
+          bucket.push(`${kind}:<invalid-schema>`)
+          continue
+        }
+        const baseFiles = baseObj?.[kind] ?? {}
+        for (const [file, headValues] of Object.entries(headFiles)) {
+          if (!headValues || typeof headValues !== 'object' || Array.isArray(headValues)) {
+            invalidCount = true
+            bucket.push(`${kind}:${file}:<invalid-schema>`)
+            continue
+          }
+          const baseValues = baseFiles[file] ?? {}
+          for (const [value, count] of Object.entries(headValues)) {
+            const prev = Number(baseValues[value] ?? 0)
+            if (!isNonNegativeInt(count)) {
+              invalidCount = true
+              bucket.push(`${kind}:${file}:${value} (<invalid:${String(count)}>)`)
+            } else if (count > prev) {
+              bucket.push(`${kind}:${file}:${value} (${prev}->${count})`)
+            }
+          }
+        }
+      }
+      if (invalidCount) {
+        reasons.push({
+          code,
+          message: `${filePath} contains non-integer or invalid counts (${bucket.join(', ')}); fix the schema before merging.`,
+        })
+      } else if (bucket.length > 0 && !hasUiSlotApproved) {
+        reasons.push({
+          code,
+          message: `PR increases ${label} (${bucket.join(', ')}). Use canonical tokens/carriers instead of raising ${filePath} (requires maintainer-verified "${UI_SLOT_APPROVED_LABEL}" if intentional).`,
+        })
+      }
+    }
+  }
+
+  checkDebtBaseline({
+    touched: debtTouched,
+    baseErr: baseDebtError,
+    baseObj: baseDebt,
+    headObj: headDebt,
+    filePath: UI_ARCH_DEBT_FILE,
+    code: 'ui-debt-increase',
+    label: 'UI architecture debt',
+    bucket: increasedDebt,
+  })
+  checkDebtBaseline({
+    touched: styleDebtTouched || files.has(STYLE_DEBT_FILE),
+    baseErr: baseStyleDebtError,
+    baseObj: baseStyleDebt,
+    headObj: headStyleDebt,
+    filePath: STYLE_DEBT_FILE,
+    code: 'style-debt-increase',
+    label: 'style debt',
+    bucket: increasedStyleDebt,
+  })
+
+  const touchedEnforcement = UI_GUARD_ENFORCEMENT_FILES.filter(f => files.has(f))
+  if (touchedEnforcement.length > 0 && !hasUiSlotApproved) {
+    reasons.push({
+      code: 'ui-guard-enforcement-modified',
+      message: `PR modifies UI guard enforcement files (${touchedEnforcement.join(', ')}) and requires maintainer-verified "${UI_SLOT_APPROVED_LABEL}" label.`,
+    })
+  }
+
+  return {
+    ok: reasons.length === 0,
+    hasUiSlotApproved,
+    expandedSlots,
+    increasedDebt,
+    increasedStyleDebt,
+    touchedEnforcement,
+    reasons,
+  }
+}
+
 /**
  * Pure PR merge-guard evaluation:
  *   1. Blocks any PR carrying the `needs-product-ok` label.
  *   2. Blocks any PR targeting `dev` whose Milestone is ahead of the active `dev` release Milestone.
+ *   3. Blocks any PR expanding the composer-slot allowlist, raising UI architecture debt,
+ *      or editing composer-slot-guard alongside composer mount files without `ui-slot-approved`.
  */
 export function evaluatePrMergeGuard({
   baseRef,
@@ -665,6 +937,7 @@ export function evaluatePrMergeGuard({
   prMilestoneTitle = null,
   currentVersion,
   milestones = [],
+  uiGuard = null,
 }) {
   const normalizedLabels = labels.map(l => (typeof l === 'string' ? l : String(l?.name ?? ''))).filter(Boolean)
   const reasons = []
@@ -675,6 +948,11 @@ export function evaluatePrMergeGuard({
       code: 'needs-product-ok',
       message: `PR has the "${PRODUCT_OK_LABEL}" label and requires maintainer product sign-off before merging.`,
     })
+  }
+
+  const uiGuardVerdict = uiGuard ? evaluateUiGuardChanges({ ...uiGuard, labels: normalizedLabels }) : null
+  if (uiGuardVerdict && !uiGuardVerdict.ok) {
+    reasons.push(...uiGuardVerdict.reasons)
   }
 
   let activeMilestone = null
@@ -709,6 +987,8 @@ export function evaluatePrMergeGuard({
       ok: false,
       blockedByProductOk: hasNeedsProductOk,
       blockedByFutureMilestone: reasons.some(r => r.code === 'future-milestone'),
+      blockedByUiGuard: Boolean(uiGuardVerdict && !uiGuardVerdict.ok),
+      uiGuard: uiGuardVerdict,
       activeMilestone,
       prMilestone: prMilestoneParsed?.tag ?? prMilestoneTitle ?? null,
       reasons,
@@ -720,6 +1000,8 @@ export function evaluatePrMergeGuard({
     ok: true,
     blockedByProductOk: false,
     blockedByFutureMilestone: false,
+    blockedByUiGuard: false,
+    uiGuard: uiGuardVerdict,
     activeMilestone,
     prMilestone: prMilestoneParsed?.tag ?? prMilestoneTitle ?? null,
     reasons: [],
@@ -981,6 +1263,21 @@ export async function runReleaseMilestoneCheck({
   }
 }
 
+async function fetchRepoJsonContent({ base, repoSlug, filePath, ref, token, allowedOrigin, fetchImpl }) {
+  try {
+    const encodedPath = filePath.split('/').map(encodeURIComponent).join('/')
+    const { data } = await fetchJson(
+      `${base}/repos/${repoSlug}/contents/${encodedPath}?ref=${encodeURIComponent(ref)}`,
+      { token, allowedOrigin, fetchImpl },
+    )
+    if (!data || Array.isArray(data) || !data.content) return { value: null, error: false }
+    return { value: JSON.parse(Buffer.from(data.content, 'base64').toString('utf8')), error: false }
+  } catch (err) {
+    if (err instanceof GitHubApiError && err.status === 404) return { value: null, error: false }
+    return { value: null, error: true }
+  }
+}
+
 export async function runPrMergeGuard({
   prNumber,
   currentVersion,
@@ -993,10 +1290,59 @@ export async function runPrMergeGuard({
   const base = apiBase.replace(/\/+$/u, '')
   const allowedOrigin = new URL(base).origin
   try {
-    const [{ data: pr }, milestones] = await Promise.all([
+    const [{ data: pr }, milestones, prFiles] = await Promise.all([
       fetchJson(`${base}/repos/${repo}/pulls/${String(prNumber)}`, { token, allowedOrigin, fetchImpl }),
       paginateGitHub(`${base}/repos/${repo}/milestones?state=open&per_page=100`, { token, fetchImpl }),
+      paginateGitHub(`${base}/repos/${repo}/pulls/${String(prNumber)}/files?per_page=100`, { token, fetchImpl }),
     ])
+    const changedFiles = collectPrTouchedPaths(prFiles)
+    const truncatedFileList = Number.isInteger(pr?.changed_files) && prFiles.length < pr.changed_files
+    const allowlistTouched = changedFiles.includes(COMPOSER_SLOT_ALLOWLIST_FILE)
+    const debtTouched = changedFiles.includes(UI_ARCH_DEBT_FILE)
+    const styleDebtTouched = changedFiles.includes(STYLE_DEBT_FILE)
+    const enforcementTouched = UI_GUARD_ENFORCEMENT_FILES.some(f => changedFiles.includes(f))
+
+    let uiGuard = null
+    if (truncatedFileList || allowlistTouched || debtTouched || styleDebtTouched || enforcementTouched) {
+      const baseRef = String(pr?.base?.sha || pr?.base?.ref || 'dev')
+      const headRepoSlug = pr?.head?.repo?.full_name || repo
+      const headRef = String(pr?.head?.sha || '')
+      const baseAllow = allowlistTouched
+        ? await fetchRepoJsonContent({ base, repoSlug: repo, filePath: COMPOSER_SLOT_ALLOWLIST_FILE, ref: baseRef, token, allowedOrigin, fetchImpl })
+        : { value: null, error: false }
+      const headAllow = allowlistTouched && headRef
+        ? await fetchRepoJsonContent({ base, repoSlug: headRepoSlug, filePath: COMPOSER_SLOT_ALLOWLIST_FILE, ref: headRef, token, allowedOrigin, fetchImpl })
+        : { value: null, error: false }
+      const baseD = debtTouched
+        ? await fetchRepoJsonContent({ base, repoSlug: repo, filePath: UI_ARCH_DEBT_FILE, ref: baseRef, token, allowedOrigin, fetchImpl })
+        : { value: null, error: false }
+      const headD = debtTouched && headRef
+        ? await fetchRepoJsonContent({ base, repoSlug: headRepoSlug, filePath: UI_ARCH_DEBT_FILE, ref: headRef, token, allowedOrigin, fetchImpl })
+        : { value: null, error: false }
+      const baseSD = styleDebtTouched
+        ? await fetchRepoJsonContent({ base, repoSlug: repo, filePath: STYLE_DEBT_FILE, ref: baseRef, token, allowedOrigin, fetchImpl })
+        : { value: null, error: false }
+      const headSD = styleDebtTouched && headRef
+        ? await fetchRepoJsonContent({ base, repoSlug: headRepoSlug, filePath: STYLE_DEBT_FILE, ref: headRef, token, allowedOrigin, fetchImpl })
+        : { value: null, error: false }
+      uiGuard = {
+        changedFiles,
+        truncatedFileList,
+        allowlistTouched,
+        baseAllowlist: baseAllow.value,
+        baseAllowlistError: baseAllow.error,
+        headAllowlist: headAllow.error ? null : headAllow.value,
+        debtTouched,
+        baseDebt: baseD.value,
+        baseDebtError: baseD.error,
+        headDebt: headD.error ? null : headD.value,
+        styleDebtTouched,
+        baseStyleDebt: baseSD.value,
+        baseStyleDebtError: baseSD.error,
+        headStyleDebt: headSD.error ? null : headSD.value,
+      }
+    }
+
     return {
       ...evaluatePrMergeGuard({
         baseRef: String(pr?.base?.ref || ''),
@@ -1004,6 +1350,7 @@ export async function runPrMergeGuard({
         prMilestoneTitle: pr?.milestone?.title ?? null,
         currentVersion,
         milestones,
+        uiGuard,
       }),
       headSha: String(pr?.head?.sha || ''),
       baseRef: String(pr?.base?.ref || ''),
