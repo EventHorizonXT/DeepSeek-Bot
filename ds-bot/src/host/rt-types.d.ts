@@ -460,6 +460,8 @@ export interface HostRuntime {
   discardGroupSchedule: any
   /** @owner src/host/providers.js */
   discoverModels: any
+  /** @owner src/host/turns.js */
+  dismissBlocked: any
   /** @owner src/host/dsh-adapter.js */
   dispatchNote: any
   /** @owner src/host/parts.js */

@@ -27,6 +27,7 @@ import { chatMapRoutes } from './chat-map.js'
 import { localAgentAccountRoutes } from './local-agents/index.js'
 import { xaiPlanRoutes } from './xai-plan.js'
 import { scheduleScriptRoutes } from './script-schedules.js'
+import { inboxRoutes } from './inbox.js'
 
 // Remaining inline `switch (endpoint)` cases in `handle()` below. Kept in exact parity with
 // the AST of `switch (endpoint)` (guarded by `test/channel-registry.test.js`) and ratcheted
@@ -806,6 +807,7 @@ export function install(rt) {
   registerChannelRoutes('providers', providerRoutes(rt))
   registerChannelRoutes('parts', partsRoutes(rt))
   registerChannelRoutes('script-schedules', scheduleScriptRoutes(rt))
+  registerChannelRoutes('inbox', inboxRoutes(rt))
 
   const modelRequests = { approvalModel: 0, defaultBotModel: 0, memoryReviewModel: 0 }
 
@@ -1304,17 +1306,6 @@ export function install(rt) {
             roomId: typeof body.roomId === 'string' ? body.roomId : undefined,
           })
           return ok(true)
-        }
-        // Dismiss one or more blocked-Bot failure notices from Inbox without retrying.
-        case 'dismiss-blocked': {
-          await rt.load()
-          const targets = Array.isArray(body.items)
-            ? body.items.slice(0, 200)
-            : typeof body.botId === 'string' && body.botId.trim() !== ''
-              ? [{ botId: body.botId.trim(), ...(typeof body.at === 'number' && Number.isFinite(body.at) ? { at: body.at } : {}) }]
-              : null
-          if (targets === null) return fail('Choose a Bot first', 'bot/invalid')
-          return ok(await rt.dismissBlocked(targets))
         }
         // Start a fresh part: recovery after overflow/block/repeated failures, or manual `/new-part`.
         case 'new-part': {
