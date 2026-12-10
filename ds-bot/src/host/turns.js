@@ -3216,7 +3216,7 @@ export function install(rt) {
           if (groupOwner !== undefined) rt.blockTasks?.(groupOwner.roomId, groupOwner.botId, { cause: 'failed', code: failure.code, ...(failure.status ? { status: failure.status } : {}) })
         } else if (!suppressed && (reason?.kind === 'completed' || reason?.kind === 'yielded')) {
           clearRunawayGuard(id)
-          rt.clearAutoSwitchChain?.(id)
+          rt.clearAutoSwitchChain?.(id, { turn, respectHandoffTurn: true })
           rt.clearToolHistoryRecovery?.(id, { turn, respectHandoffTurn: true })
           forgetFailure(id)
           unblockBot(rt.botOf(rt.selfOf(id)), id, (groupOwner ?? rt.pastOwners?.get(id))?.roomId)
