@@ -32,6 +32,10 @@ const loadClassicSessionUi = createChunkLoader(
   () => import('../classic-session-ui.js'),
   /\/classic-session-ui(?:-[^/?#]+)?\.js(?:$|[?#])/i,
 )
+const loadSubagentViewer = createChunkLoader(
+  () => import('../subagent-viewer.js'),
+  /\/subagent-viewer(?:-[^/?#]+)?\.js(?:$|[?#])/i,
+)
 
 const LazyClassicSidebar = createRetryableLazy(loadClassicSidebar, m => m.ClassicSidebar)
 const LazyClassicHeader = createRetryableLazy(loadClassicSidebar, m => m.ClassicHeader)
@@ -48,6 +52,8 @@ const LazyClassicSessionFeedbackDialog = createRetryableLazy(loadClassicFeedback
 const LazyClassicSessionBar = createRetryableLazy(loadClassicSessionUi, m => m.ClassicSessionBar)
 const LazyClassicPromptTrace = createRetryableLazy(loadClassicSessionUi, m => m.ClassicPromptTrace)
 const LazyClassicStatsFooter = createRetryableLazy(loadClassicSessionUi, m => m.ClassicStatsFooter)
+const LazySubagentLineageBar = createRetryableLazy(loadSubagentViewer, m => m.SubagentLineageBar)
+const LazySubagentReadOnlyBar = createRetryableLazy(loadSubagentViewer, m => m.SubagentReadOnlyBar)
 
 export const isComputerToolName = name => name === 'cua' || name === 'computer_handoff' || String(name ?? '').startsWith('cua_driver_native__')
 
@@ -166,4 +172,11 @@ export function ClassicPromptTrace(props) {
 }
 export function ClassicStatsFooter(props) {
   return h(Suspense, { fallback: null }, h(LazyClassicStatsFooter, props))
+}
+export function SubagentLineageBar(props) {
+  if (!Array.isArray(props?.stack) || props.stack.length === 0) return null
+  return h(Suspense, { fallback: null }, h(LazySubagentLineageBar, props))
+}
+export function SubagentReadOnlyBar(props) {
+  return h(Suspense, { fallback: null }, h(LazySubagentReadOnlyBar, props))
 }

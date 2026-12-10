@@ -316,24 +316,31 @@ test('ReleaseNotesModal renders only current version, never earlier versions, an
     assert.match(sponsorText, /Sponsored/)
     assert.match(sponsorText, /One API key for leading models\./)
     assert.match(sponsorText, /Get API key/)
-    const sponsorLinks = findLinks(captured)
-    assert.equal(sponsorLinks.length, 1, 'renders one clickable sponsor link')
-    sponsorLinks[0].onPress?.()
-    assert.deepEqual(openedUrls, [expectedUrl])
+    const links = findLinks(captured)
+    assert.equal(links.length, 2, 'renders sponsor link and Full changelog link')
+    links[0].onPress?.()
+    links[1].onPress?.()
+    assert.deepEqual(openedUrls, [expectedUrl, 'https://github.com/Fei-Craft/DS-Bot/releases'])
 
-    // Rejection from Linking.openURL is caught cleanly without unhandled rejection.
+    // Rejection from Linking.openURL is caught cleanly without unhandled rejection for both links.
     g.__rnReleaseNotesOpenUrl = async () => { throw new Error('cannot open url') }
-    sponsorLinks[0].onPress?.()
+    links[0].onPress?.()
+    links[1].onPress?.()
     await Promise.resolve()
 
-    // Authority-less https:modelgo.ai must be rejected and render no link.
+    // Authority-less https:modelgo.ai must be rejected and omit the sponsor link (leaving only Full changelog).
+    openedUrls.length = 0
+    g.__rnReleaseNotesOpenUrl = async (url: string) => { openedUrls.push(url) }
     mod.openMobileReleaseNotes({ mode: 'manual', current: '0.4.11' })
     function CaptureUnsafe() {
       captured = modalMod.ReleaseNotesModal({ releases: sponsoredReleases })
       return null
     }
     renderToStaticMarkup(React.createElement(CaptureUnsafe))
-    assert.equal(findLinks(captured).length, 0, 'unsafe sponsor url renders no clickable link')
+    const unsafeLinks = findLinks(captured)
+    assert.equal(unsafeLinks.length, 1, 'unsafe sponsor url renders no clickable sponsor link')
+    unsafeLinks[0].onPress?.()
+    assert.deepEqual(openedUrls, ['https://github.com/Fei-Craft/DS-Bot/releases'])
   } finally {
     if (origOpenURL === undefined) delete g.__rnReleaseNotesOpenUrl
     else g.__rnReleaseNotesOpenUrl = origOpenURL

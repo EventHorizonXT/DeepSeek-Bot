@@ -28,9 +28,9 @@ function hasControlChar(text) {
  * @returns {string | undefined}
  */
 export function safeHttpsUrl(value) {
-  if (typeof value !== 'string') return undefined
+  if (typeof value !== 'string' || hasControlChar(value)) return undefined
   const trimmed = value.trim()
-  if (hasControlChar(trimmed) || !/^https:\/\/[^\\]/iu.test(trimmed)) return undefined
+  if (trimmed.includes('\\') || !/^https:\/\/[^/?#]/iu.test(trimmed)) return undefined
   try {
     const parsed = new URL(trimmed)
     if (parsed.protocol !== 'https:' || parsed.hostname === '' || parsed.username !== '' || parsed.password !== '') {

@@ -143,7 +143,7 @@ export function ReleaseNotesModal({
           </ScrollView>
 
           <View style={[styles.footer, { borderTopColor: p.line }]}>
-            <Pressable onPress={() => openExternal(RELEASES_URL)} style={styles.linkBtn}>
+            <Pressable accessibilityRole="link" onPress={() => openExternal(RELEASES_URL)} style={styles.linkBtn}>
               <Text style={[type.caption, { color: p.ink2 }]}>{t('Full changelog')}</Text>
             </Pressable>
             <Pressable

@@ -86165,9 +86165,9 @@ function hasControlChar(text) {
   return false;
 }
 function safeHttpsUrl(value) {
-  if (typeof value !== "string") return void 0;
+  if (typeof value !== "string" || hasControlChar(value)) return void 0;
   const trimmed2 = value.trim();
-  if (hasControlChar(trimmed2) || !/^https:\/\/[^\\]/iu.test(trimmed2)) return void 0;
+  if (trimmed2.includes("\\") || !/^https:\/\/[^/?#]/iu.test(trimmed2)) return void 0;
   try {
     const parsed = new URL(trimmed2);
     if (parsed.protocol !== "https:" || parsed.hostname === "" || parsed.username !== "" || parsed.password !== "") {

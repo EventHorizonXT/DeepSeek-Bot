@@ -1008,15 +1008,19 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
   assert.throws(() => validateReleaseNotes([
     { version: '0.4.10', date: '2026-12-11', notes: { en: { items: ['a'], sponsor: { title: 'A', body: 'B', url: 'javascript:alert(1)' } } } },
   ]), /https:\/\//)
-  assert.throws(() => validateReleaseNotes([
-    { version: '0.4.10', date: '2026-12-11', notes: { en: { items: ['a'], sponsor: { title: 'A', body: 'B', url: 'https:modelgo.ai' } } } },
-  ]), /https:\/\//)
-  assert.throws(() => validateReleaseNotes([
-    { version: '0.4.10', date: '2026-12-11', notes: { en: { items: ['a'], sponsor: { title: 'A', body: 'B', url: 'https://user:pass@modelgo.ai/' } } } },
-  ]), /https:\/\//)
-  assert.throws(() => validateReleaseNotes([
-    { version: '0.4.10', date: '2026-12-11', notes: { en: { items: ['a'], sponsor: { title: 'A', body: 'B', url: 'https://modelgo.ai/\r\nx' } } } },
-  ]), /https:\/\//)
+  for (const rejectedUrl of [
+    'https:modelgo.ai',
+    'https:///modelgo.ai',
+    'https://user:pass@modelgo.ai/',
+    'https://modelgo.ai/a\\b',
+    'https://modelgo.ai/\r\nx',
+    'https://modelgo.ai/\r\n',
+    '\nhttps://modelgo.ai/',
+  ]) {
+    assert.throws(() => validateReleaseNotes([
+      { version: '0.4.10', date: '2026-12-11', notes: { en: { items: ['a'], sponsor: { title: 'A', body: 'B', url: rejectedUrl } } } },
+    ]), /https:\/\//, `validateReleaseNotes must reject ${JSON.stringify(rejectedUrl)}`)
+  }
   assert.throws(() => validateReleaseNotes([
     { version: '0.4.10', date: '2026-12-11', notes: { en: { items: ['a'], sponsor: { title: 'A', body: 'B', provider: '../bad' } } } },
   ]), /provider/)
@@ -1042,7 +1046,17 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
   }, 'en')
   assert.equal(canonical.sponsor.url, 'https://modelgo.ai/')
 
-  for (const badUrl of ['http://insecure.example', 'https:modelgo.ai', 'https://user:pass@modelgo.ai/', 'https://\\modelgo.ai', 'https://modelgo.ai/\nfoo']) {
+  for (const badUrl of [
+    'http://insecure.example',
+    'https:modelgo.ai',
+    'https:///modelgo.ai',
+    'https://user:pass@modelgo.ai/',
+    'https://\\modelgo.ai',
+    'https://modelgo.ai/a\\b',
+    'https://modelgo.ai/\nfoo',
+    'https://modelgo.ai/\r\n',
+    '\nhttps://modelgo.ai/',
+  ]) {
     const picked = selectReleaseNotes({
       version: '0.4.10',
       notes: {
