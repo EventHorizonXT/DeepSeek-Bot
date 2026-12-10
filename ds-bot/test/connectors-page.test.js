@@ -810,4 +810,7 @@ test('X connector tile opens detail view with error and Install Grok CLI guidanc
   await flush()
   assert.ok(collect(n => n.type === 'button' && flatten(n).join('') === 'Install Grok CLI').length === 1)
   assert.ok(collect(n => n.props?.role === 'alert' && /not found on PATH/.test(flatten(n).join(''))).length === 1)
+  opened.length = 0
+  click('Install Grok CLI')
+  assert.deepEqual(opened, ['https://grok.com/product/build'])
 })
