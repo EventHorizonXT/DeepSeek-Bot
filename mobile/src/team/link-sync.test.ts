@@ -37,7 +37,10 @@ before(async () => {
         return {
           format: 'module',
           shortCircuit: true,
-          source: `export const AppState = { addEventListener: (_ev, fn) => { globalThis.__syncTestHooks.setAppStateListener(fn); return { remove() {} } } }`,
+          source: `
+            export const AppState = { addEventListener: (_ev, fn) => { globalThis.__syncTestHooks.setAppStateListener(fn); return { remove() {} } } }
+            export const Platform = { get OS() { return globalThis.__syncTestHooks.platform } }
+          `,
         }
       }
       if (url === 'mock:../connection.ts') {
@@ -76,6 +79,7 @@ after(() => {
 })
 
 function mountUseTeamLink(options: {
+  platform?: string
   onStateCall: (payload: { since?: number; live?: string }) => Promise<TeamState>
   onCallBotState?: (endpoint: string, payload: unknown, state: unknown) => Promise<{ value: unknown; state?: TeamState }>
   onHelloCall?: () => Promise<{ api: number | null; capabilities: string[]; boot: string; seq: number }>
@@ -102,6 +106,7 @@ function mountUseTeamLink(options: {
   const openArgs: unknown[][] = []
 
   ;(globalThis as any).__syncTestHooks = {
+    platform: options.platform ?? 'ios',
     setAppStateListener(fn: (status: string) => void) { appStateListener = fn },
     useState(init: unknown) {
       const idx = cursor++
@@ -195,6 +200,27 @@ test('useTeamLink forwards hello and replay events to chat feed listeners in ord
   link.emit('stream', { phase: 'start', sessionId: 's1', attemptId: 'a1' })
   link.emit('stream', { text: 'Replay', sessionId: 's1', attemptId: 'a1' })
   assert.deepEqual(events, ['hello', 'stream', 'stream'])
+})
+
+test('Android discovers file staging on a legacy host without blocking the handshake', async (t) => {
+  let refuseProbe!: (failure: Error) => void
+  const link = mountUseTeamLink({
+    platform: 'android',
+    onStateCall: async () => ({ revision: 1, bots: [], rooms: [] }) as TeamState,
+    onRawCallBot: async (endpoint, payload) => {
+      assert.equal(endpoint, 'stage-file')
+      assert.deepEqual(payload, {})
+      return new Promise((_resolve, reject) => { refuseProbe = reject })
+    },
+  })
+  t.after(link.cleanup)
+  link.render()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(link.render().online, true)
+  assert.deepEqual(link.render().hello?.capabilities, [])
+  refuseProbe(Object.assign(new Error('Missing filename'), { code: 'bot/invalid' }))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(link.render().hello?.capabilities, ['stage-file'])
 })
 
 test('useTeamLink continues polling after a transient state error and reconciles settled pending items', async (t) => {
@@ -589,7 +615,7 @@ test('useTeamLink distinguishes transient hello RPC failure from outdated deskto
   assert.deepEqual(stateCalls, [])
 })
 
-test('useTeamLink holds background disconnect until an active file-download finishes and clears pending disconnect on return', async (t) => {
+for (const transferEndpoint of ['file-download', 'stage-file', 'stage-image']) test(`useTeamLink holds background disconnect until an active ${transferEndpoint} finishes`, async (t) => {
   const scheduled: { id: number; ms: number; run: () => void }[] = []
   const origSetTimeout = globalThis.setTimeout
   const origClearTimeout = globalThis.clearTimeout
@@ -622,7 +648,7 @@ test('useTeamLink holds background disconnect until an active file-download fini
       return { revision: 1, liveKey: 'ok', bots: [], questions: {} }
     },
     async onCallBotState(endpoint) {
-      if (endpoint === 'file-download') {
+      if (endpoint === transferEndpoint) {
         return new Promise(resolve => { resolveDownload = resolve })
       }
       return { value: true }
@@ -634,18 +660,18 @@ test('useTeamLink holds background disconnect until an active file-download fini
   await new Promise(resolve => origSetTimeout(resolve, 20))
   assert.equal(h.render().online, true)
 
-  // Start a chunked file download, then background the app past the 4s grace timer.
-  const dlPromise = h.render().call('file-download', { sessionId: 's1', offset: 0 })
+  // Start a transfer, then background the app past the 4s grace timer.
+  const dlPromise = h.render().call(transferEndpoint, {})
   await new Promise(resolve => origSetTimeout(resolve, 10))
   h.appState('background')
   const bgEntry = scheduled.find(entry => entry.ms === bgDisconnectMs && !timers.get(entry.id)?.cleared)
   assert.ok(bgEntry, 'expected background grace timer')
   bgEntry.run()
-  // Socket must stay open while the download chunk is in flight.
+  // Socket must stay open while the transfer is in flight.
   assert.equal(closes, 0)
   assert.equal(h.render().online, true)
 
-  // Once the download finishes while still backgrounded, the deferred disconnect applies immediately.
+  // Once the transfer finishes while still backgrounded, the deferred disconnect applies immediately.
   resolveDownload({ value: { bytes: '', done: true } })
   await dlPromise
   assert.equal(closes, 1)

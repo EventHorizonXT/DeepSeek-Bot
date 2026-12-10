@@ -56,10 +56,8 @@
 .dsb-plan-chip-x svg{width:12px;height:12px}
 
 /* Risk confirmation modal for elevated permission presets (dark-safe scrim + standard rise/sink motion). */
-.dsb-risk-layer{position:fixed;inset:0;z-index:82;display:grid;place-items:center;padding:20px;background:rgba(0,0,0,.44);animation:bt-veil-in .18s ease-out}
-.dsb-risk-layer[data-leaving]{opacity:0;transition:opacity .16s ease-in;pointer-events:none}
 .dsb-risk-dialog{width:min(420px,100%);display:flex;flex-direction:column;gap:12px;padding:18px 20px;border-radius:16px;border:.5px solid var(--bt-line-2);background:var(--bt-card);box-shadow:var(--bt-dialog-shadow);color:var(--bt-ink);box-sizing:border-box;animation:bt-dialog-rise .24s ease-out,bt-veil-in .2s ease-out}
-.dsb-risk-layer[data-leaving] .dsb-risk-dialog{animation:bt-dialog-sink .16s ease-in forwards}
+.bt-ui-dialog-mask[data-leaving]>.dsb-risk-dialog{animation:bt-dialog-sink .16s ease forwards}
 .dsb-risk-head{display:flex;align-items:center;gap:10px}
 .dsb-risk-ico{flex:none;width:30px;height:30px;border-radius:10px;display:inline-grid;place-items:center;background:color-mix(in srgb,var(--bt-accent) 12%,transparent);color:var(--bt-accent)}
 .dsb-risk-dialog[data-danger] .dsb-risk-ico{background:var(--bt-danger-soft);color:var(--bt-danger)}
@@ -223,7 +221,7 @@
   .dsb-failed-acts{margin-left:auto}
 }
 
-body[data-bt-effects=off] :is(.dsb-ctl-btn,.dsb-perm-row,.dsb-plan-chip-x,.dsb-cq-nav-btn,.dsb-plan-card-head,.dsb-plan-card-tool,.dsb-failed-btn,.dsb-failed-x,.dsb-composer-notice-x,.dsb-risk-layer,.dsb-risk-dialog){transition:none;animation:none}
+body[data-bt-effects=off] :is(.dsb-ctl-btn,.dsb-perm-row,.dsb-plan-chip-x,.dsb-cq-nav-btn,.dsb-plan-card-head,.dsb-plan-card-tool,.dsb-failed-btn,.dsb-failed-x,.dsb-composer-notice-x,.dsb-risk-dialog){transition:none;animation:none}
 @media (prefers-reduced-motion:reduce){
-  .dsb-ctl-btn,.dsb-perm-row,.dsb-plan-chip-x,.dsb-cq-nav-btn,.dsb-plan-card-head,.dsb-plan-card-tool,.dsb-failed-btn,.dsb-failed-x,.dsb-composer-notice-x,.dsb-risk-layer,.dsb-risk-dialog{transition:none;animation:none}
+  .dsb-ctl-btn,.dsb-perm-row,.dsb-plan-chip-x,.dsb-cq-nav-btn,.dsb-plan-card-head,.dsb-plan-card-tool,.dsb-failed-btn,.dsb-failed-x,.dsb-composer-notice-x,.dsb-risk-dialog{transition:none;animation:none}
 }

@@ -40,6 +40,7 @@ export interface ChatItem {
   // The IM platform a user message came in over (parts.js viaOf).
   via?: string
   imageRefs?: ImageRef[]
+  fileRefs?: FileRef[]
   files?: FileRef[]
   file?: FileRef
   whole?: { file?: FileRef; length?: number }
@@ -81,7 +82,7 @@ export const Item = memo(function Item({ item, rowKey, p, flat, maxWidth, inRoom
   const rowSessionId = item.sessionId ?? sessionId
   const authorBotId = item.botId ?? author?.id
   const wholeFile = item.file?.attachmentId !== undefined ? item.file : item.whole?.file?.attachmentId !== undefined ? item.whole.file : undefined
-  const chips = (item.files ?? []).map(file => {
+  const chips = [...(item.fileRefs ?? []), ...(item.files ?? [])].map((file, index) => {
     const extMeta = [(file.name.split('.').pop() ?? '').toUpperCase(), file.bytes !== undefined ? `${Math.max(1, Math.round(file.bytes / 1024))} KB` : ''].filter(Boolean).join(' · ')
     const subMeta = file.description && file.description !== '' ? file.description : extMeta
     const canAct = file.attachmentId !== undefined || file.seq !== undefined
@@ -93,7 +94,7 @@ export const Item = memo(function Item({ item, rowKey, p, flat, maxWidth, inRoom
       </>
     )
     return (
-      <View key={file.attachmentId ?? `${file.seq ?? 'legacy'}:${file.index ?? 0}:${file.name}`}
+      <View key={file.attachmentId ?? `${file.seq ?? 'legacy'}:${file.index ?? index}:${file.name}`}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: p.line2, backgroundColor: p.card }}>
         {canAct ? (
           <Pressable accessibilityRole="button" onPress={() => onOpenFile?.(target)}
@@ -259,9 +260,8 @@ export const Item = memo(function Item({ item, rowKey, p, flat, maxWidth, inRoom
     )
   }
   if (item.kind === 'user') {
-    // A user message with a code block or table takes the full width, as a Bot's does:
-    // a bubble sized to its content cannot hold a block that scrolls sideways.
-    const wide = hasBlockContent(item.text ?? '')
+    // File chips and horizontally scrolling blocks need a width to lay out their contents.
+    const wide = chips.length > 0 || hasBlockContent(item.text ?? '')
     // Photos with no text show as photos, without a bubble around them.
     const photosOnly = (item.text ?? '') === '' && chips.length === 0 && ((item.imageRefs?.length ?? 0) > 0 || (item.localImages?.length ?? 0) > 0)
     const bubble = (
