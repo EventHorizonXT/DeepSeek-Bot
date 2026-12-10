@@ -22,6 +22,18 @@ const TAINT_SENTINEL = '\u0000__DS_TAINT__\u0000'
 const DEFAULT_DRY_RUN_TIMEOUT_MS = 500
 const DEFAULT_DRY_RUN_HEAP_BYTES = 32 * 1024 * 1024
 const DEFAULT_DRY_RUN_MAX_CALLS = 128
+const MEM_USED_RE = /^memory used\s+\d+\s+(\d+)/m
+const MEM_CHECK_INTERVAL_MS = 10
+
+function readMemoryUsedBytes(rt) {
+  try {
+    const dump = rt.dumpMemoryUsage()
+    const m = MEM_USED_RE.exec(dump)
+    return m ? Number(m[1]) : 0
+  } catch {
+    return 0
+  }
+}
 
 function writeFrame(header, buffers = []) {
   const parts = encodeFrame(header, buffers)
@@ -366,7 +378,9 @@ const DRY_RUN_BOOTSTRAP_SOURCE = `(function bootstrapDryRun(bridge, config) {
     try { delete globalThis[name] } catch {}
   }
 
-  const TAINT_SENTINEL = String(config.taintSentinel || '')
+  const TAINT_SENTINEL = typeof config.taintSentinelJson === 'string'
+    ? JSON.parse(config.taintSentinelJson)
+    : String(config.taintSentinel || '')
   const TAINT_SENTINEL_LOWER = TAINT_SENTINEL.toLowerCase()
   const taintedProxies = new WeakSet()
 
@@ -495,9 +509,20 @@ const DRY_RUN_BOOTSTRAP_SOURCE = `(function bootstrapDryRun(bridge, config) {
         return true
       },
       ownKeys() {
-        return []
+        return ['prototype', TAINT_SENTINEL]
       },
-      getOwnPropertyDescriptor() {
+      getOwnPropertyDescriptor(target, prop) {
+        if (prop === 'prototype') {
+          return Reflect.getOwnPropertyDescriptor(target, 'prototype')
+        }
+        if (prop === TAINT_SENTINEL) {
+          return {
+            configurable: true,
+            enumerable: true,
+            writable: true,
+            value: makeTainted(),
+          }
+        }
         return undefined
       },
     })
@@ -766,35 +791,125 @@ const DRY_RUN_BOOTSTRAP_SOURCE = `(function bootstrapDryRun(bridge, config) {
   }
 })`
 
-function toGuestHandle(ctx, value) {
+function toGuestHandle(ctx, value, budget = null) {
   if (value === null) return ctx.null
   if (value === undefined) return ctx.undefined
   const t = typeof value
   if (t === 'boolean') return value ? ctx.true : ctx.false
-  if (t === 'number') return ctx.newNumber(value)
-  if (t === 'string') return ctx.newString(value)
+  if (t === 'number') {
+    const h = ctx.newNumber(value)
+    if (ctx.typeof(h) !== 'number') {
+      h.dispose()
+      throw new RangeError('out of memory')
+    }
+    return h
+  }
+  if (t === 'string') {
+    if (budget !== null) {
+      budget.remaining -= value.length + 32
+      if (budget.remaining < 0) throw new RangeError('out of memory')
+    }
+    const h = ctx.newString(value)
+    if (ctx.typeof(h) !== 'string') {
+      h.dispose()
+      throw new RangeError('out of memory')
+    }
+    return h
+  }
 
   if (Array.isArray(value)) {
-    const arr = ctx.newArray()
-    for (let i = 0; i < value.length; i++) {
-      const child = toGuestHandle(ctx, value[i])
-      ctx.setProp(arr, i, child)
-      child.dispose()
+    if (budget !== null) {
+      budget.remaining -= 48 + value.length * 8
+      if (budget.remaining < 0) throw new RangeError('out of memory')
     }
-    return arr
+    const arr = ctx.newArray()
+    if (ctx.typeof(arr) !== 'object') {
+      arr.dispose()
+      throw new RangeError('out of memory')
+    }
+    const assertArrayLen = expected => {
+      const lenH = ctx.getProp(arr, 'length')
+      let ok = false
+      try {
+        ok = ctx.typeof(lenH) === 'number' && ctx.getNumber(lenH) === expected
+      } finally {
+        lenH.dispose()
+      }
+      if (!ok) throw new RangeError('out of memory')
+    }
+    try {
+      for (let i = 0; i < value.length; i++) {
+        const child = toGuestHandle(ctx, value[i], budget)
+        try {
+          ctx.setProp(arr, i, child)
+        } finally {
+          child.dispose()
+        }
+        if (((i + 1) & 2047) === 0) assertArrayLen(i + 1)
+      }
+      if (value.length > 0) assertArrayLen(value.length)
+      return arr
+    } catch (err) {
+      arr.dispose()
+      throw err
+    }
   }
 
   if (t === 'object') {
-    const obj = ctx.newObject()
     const keys = Object.keys(value)
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i]
-      if (value[k] === undefined) continue
-      const child = toGuestHandle(ctx, value[k])
-      ctx.setProp(obj, k, child)
-      child.dispose()
+    if (budget !== null) {
+      budget.remaining -= 48 + keys.length * 32
+      if (budget.remaining < 0) throw new RangeError('out of memory')
     }
-    return obj
+    const obj = ctx.newObject()
+    if (ctx.typeof(obj) !== 'object') {
+      obj.dispose()
+      throw new RangeError('out of memory')
+    }
+    const assertPropStored = propKey => {
+      const checkH = ctx.getProp(obj, propKey)
+      let ok = false
+      try {
+        const kt = ctx.typeof(checkH)
+        ok = kt !== 'undefined' && kt !== 'unknown'
+      } finally {
+        checkH.dispose()
+      }
+      if (!ok) throw new RangeError('out of memory')
+    }
+    try {
+      let stored = 0
+      let lastKey = null
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i]
+        if (value[k] === undefined) continue
+        if (budget !== null) {
+          budget.remaining -= k.length
+          if (budget.remaining < 0) throw new RangeError('out of memory')
+        }
+        const keyH = ctx.newString(k)
+        if (ctx.typeof(keyH) !== 'string') {
+          keyH.dispose()
+          throw new RangeError('out of memory')
+        }
+        let child
+        try {
+          child = toGuestHandle(ctx, value[k], budget)
+          ctx.setProp(obj, keyH, child)
+        } finally {
+          child?.dispose()
+          keyH.dispose()
+        }
+        stored += 1
+        lastKey = k
+        if ((stored & 1023) === 0) assertPropStored(lastKey)
+      }
+      if (lastKey !== null) assertPropStored(lastKey)
+      return obj
+    } catch (err) {
+      obj.dispose()
+      throw err
+    }
   }
 
   return ctx.undefined
@@ -817,7 +932,7 @@ function runEvaluation(quickjs, frame, onDone) {
   const maxInflightInputBytes = Number.isFinite(limits.maxInflightInputBytes) && limits.maxInflightInputBytes > 0
     ? limits.maxInflightInputBytes
     : MAX_INFLIGHT_INPUT_BYTES
-  const cpuDeadline = Number.isFinite(limits.cpuMs) && limits.cpuMs > 0 ? Date.now() + limits.cpuMs : 0
+  const stepCpuMs = Number.isFinite(limits.cpuMs) && limits.cpuMs > 0 ? limits.cpuMs : 0
 
   const rt = quickjs.newRuntime()
   rt.setMemoryLimit(heapBytes)
@@ -825,10 +940,11 @@ function runEvaluation(quickjs, frame, onDone) {
   const ctx = rt.newContext()
 
   let interrupted = false
+  let cpuTimedOut = false
+  let cpuDeadline = 0
   let oomTriggered = false
   let exited = false
   let ended = false
-  let interruptTicks = 0
   let callSeq = 0
   let settledCount = 0
   let lastSettled = null
@@ -948,18 +1064,26 @@ function runEvaluation(quickjs, frame, onDone) {
 
       if (helpers && callBoolHelper(helpers.isError, handle)) {
         const nameH = ctx.getProp(handle, 'name')
-        const msgH = ctx.getProp(handle, 'message')
-        const name = ctx.typeof(nameH) === 'string' ? ctx.getString(nameH) : 'Error'
-        const message = ctx.typeof(msgH) === 'string' ? ctx.getString(msgH) : String(ctx.dump(msgH) ?? '')
-        nameH.dispose()
-        msgH.dispose()
-        return { name, message }
+        let msgH
+        try {
+          msgH = ctx.getProp(handle, 'message')
+          const name = ctx.typeof(nameH) === 'string' ? ctx.getString(nameH) : 'Error'
+          const message = ctx.typeof(msgH) === 'string' ? ctx.getString(msgH) : String(ctx.dump(msgH) ?? '')
+          return { name, message }
+        } finally {
+          msgH?.dispose()
+          nameH.dispose()
+        }
       }
 
       if (helpers && callBoolHelper(helpers.isArray, handle)) {
         const lenH = ctx.getProp(handle, 'length')
-        const len = ctx.typeof(lenH) === 'number' ? ctx.getNumber(lenH) : 0
-        lenH.dispose()
+        let len = 0
+        try {
+          len = ctx.typeof(lenH) === 'number' ? ctx.getNumber(lenH) : 0
+        } finally {
+          lenH.dispose()
+        }
         const out = []
         for (let i = 0; i < len; i++) {
           const itemH = ctx.getProp(handle, i)
@@ -1060,7 +1184,9 @@ function runEvaluation(quickjs, frame, onDone) {
     if (origin === 'memory') {
       message = 'out of memory'
     } else if (origin === 'interrupted') {
-      message = rawMessage || 'Execution interrupted'
+      message = cpuTimedOut
+        ? `Script CPU step limit exceeded (${stepCpuMs} ms)`
+        : (rawMessage || 'Execution interrupted')
     } else if (name && name !== 'Error' && name !== 'InternalError' && !rawMessage.startsWith(`${name}:`)) {
       message = rawMessage ? `${name}: ${rawMessage}` : name
     }
@@ -1075,12 +1201,21 @@ function runEvaluation(quickjs, frame, onDone) {
   }
 
   function finishWithError(errHandle) {
-    if (ended) return
+    if (ended) {
+      if (errHandle?.alive) errHandle.dispose()
+      return
+    }
     if (exited) {
+      if (errHandle?.alive) errHandle.dispose()
       disposeEval()
       return
     }
-    const error = extractErrorInfo(errHandle)
+    let error
+    try {
+      error = extractErrorInfo(errHandle)
+    } finally {
+      if (errHandle?.alive) errHandle.dispose()
+    }
     writeFrame({ type: 'error', error })
     disposeEval()
   }
@@ -1094,6 +1229,15 @@ function runEvaluation(quickjs, frame, onDone) {
     disposeEval()
   }
 
+  function withStepCpuBudget(fn) {
+    if (stepCpuMs > 0) cpuDeadline = Date.now() + stepCpuMs
+    try {
+      return fn()
+    } finally {
+      cpuDeadline = 0
+    }
+  }
+
   function checkMainPromise() {
     if (ended || !mainPromiseHandle) return
     if (exited) {
@@ -1105,6 +1249,8 @@ function runEvaluation(quickjs, frame, onDone) {
     if (state.type === 'pending') {
       if (oomTriggered) {
         finishWithHostError('memory', 'out of memory')
+      } else if (cpuTimedOut) {
+        finishWithHostError('interrupted', `Script CPU step limit exceeded (${stepCpuMs} ms)`)
       } else if (interrupted) {
         finishWithHostError('interrupted', 'Execution cancelled')
       }
@@ -1116,7 +1262,7 @@ function runEvaluation(quickjs, frame, onDone) {
       try {
         finishWithError(errH)
       } finally {
-        errH.dispose()
+        if (errH.alive) errH.dispose()
       }
       return
     }
@@ -1153,37 +1299,39 @@ function runEvaluation(quickjs, frame, onDone) {
 
   function pumpJobs() {
     if (ended) return
-    const jobRes = rt.executePendingJobs()
+    if (cpuTimedOut) {
+      finishWithHostError('interrupted', `Script CPU step limit exceeded (${stepCpuMs} ms)`)
+      return
+    }
+    const jobRes = withStepCpuBudget(() => rt.executePendingJobs())
     if (jobRes.error) {
       const errH = jobRes.error
       try {
         finishWithError(errH)
       } finally {
-        errH.dispose()
+        if (errH.alive) errH.dispose()
       }
       return
     }
     checkMainPromise()
   }
 
+  let nextMemCheckAt = Date.now() + MEM_CHECK_INTERVAL_MS
+
+  // QuickJS-ng WASM lacks malloc_usable_size, so rt.setMemoryLimit() only caps single
+  // allocations; time-throttled dumpMemoryUsage() enforces cumulative heapBytes with
+  // zero QuickJSHandle allocations inside the interrupt handler.
   rt.setInterruptHandler(() => {
     if (interrupted || exited) return true
-    if (cpuDeadline > 0 && Date.now() >= cpuDeadline) {
+    const now = Date.now()
+    if (cpuDeadline > 0 && now >= cpuDeadline) {
+      cpuTimedOut = true
       interrupted = true
       return true
     }
-    if ((++interruptTicks & 3) === 0 && heapBytes > 0) {
-      try {
-        const usageH = rt.computeMemoryUsage()
-        const usedH = ctx.getProp(usageH, 'memory_used_size')
-        const used = ctx.getNumber(usedH)
-        usedH.dispose()
-        usageH.dispose()
-        if (used > heapBytes) {
-          oomTriggered = true
-          return true
-        }
-      } catch {
+    if (heapBytes > 0 && now >= nextMemCheckAt) {
+      nextMemCheckAt = now + MEM_CHECK_INTERVAL_MS
+      if (readMemoryUsedBytes(rt) > heapBytes) {
         oomTriggered = true
         return true
       }
@@ -1368,7 +1516,7 @@ function runEvaluation(quickjs, frame, onDone) {
       if (!isInterval) {
         activeTimers.delete(id)
       }
-      const callRes = ctx.callFunction(invokeFn, ctx.undefined)
+      const callRes = withStepCpuBudget(() => ctx.callFunction(invokeFn, ctx.undefined))
       if (!ended && invokeFn.alive) invokeFn.dispose()
       if (callRes.error) {
         const errH = callRes.error
@@ -1404,13 +1552,37 @@ function runEvaluation(quickjs, frame, onDone) {
   ctx.setProp(bridgeObj, 'clearTimer', clearTimerFn)
   clearTimerFn.dispose()
 
-  const configHandle = toGuestHandle(ctx, {
-    bindings: Array.isArray(frame.bindings) ? frame.bindings : [],
-    inputs: frame.inputs && typeof frame.inputs === 'object' ? frame.inputs : {},
-    maxTimerDelayMs: MAX_TIMER_DELAY_MS,
-  })
+  let configHandle
+  try {
+    const remaining = heapBytes > 0 ? Math.max(0, heapBytes - readMemoryUsedBytes(rt)) : Infinity
+    configHandle = toGuestHandle(ctx, {
+      bindings: Array.isArray(frame.bindings) ? frame.bindings : [],
+      inputs: frame.inputs && typeof frame.inputs === 'object' ? frame.inputs : {},
+      maxTimerDelayMs: MAX_TIMER_DELAY_MS,
+    }, Number.isFinite(remaining) ? { remaining } : null)
+    if (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes) {
+      configHandle.dispose()
+      throw new RangeError('out of memory')
+    }
+  } catch (err) {
+    bridgeObj.dispose()
+    const msg = err?.message || 'Failed to transfer script config'
+    const isOom = /out of memory/i.test(msg)
+    finishWithHostError(isOom ? 'memory' : 'runtime', isOom ? 'out of memory' : msg)
+    return null
+  }
 
-  const bootEval = ctx.evalCode(BOOTSTRAP_SOURCE, '<sandbox-bootstrap>')
+  let bootEval
+  try {
+    bootEval = ctx.evalCode(BOOTSTRAP_SOURCE, '<sandbox-bootstrap>')
+  } catch (err) {
+    bridgeObj.dispose()
+    configHandle.dispose()
+    const msg = err?.message || 'Failed to evaluate sandbox bootstrap'
+    const isOom = /out of memory/i.test(msg)
+    finishWithHostError(isOom ? 'memory' : 'runtime', isOom ? 'out of memory' : msg)
+    return null
+  }
   if (bootEval.error) {
     const errH = bootEval.error
     bridgeObj.dispose()
@@ -1418,12 +1590,23 @@ function runEvaluation(quickjs, frame, onDone) {
     try {
       finishWithError(errH)
     } finally {
-      errH.dispose()
+      if (errH.alive) errH.dispose()
     }
     return null
   }
   const bootFn = bootEval.value
-  const bootCall = ctx.callFunction(bootFn, ctx.undefined, bridgeObj, configHandle)
+  let bootCall
+  try {
+    bootCall = ctx.callFunction(bootFn, ctx.undefined, bridgeObj, configHandle)
+  } catch (err) {
+    bootFn.dispose()
+    bridgeObj.dispose()
+    configHandle.dispose()
+    const msg = err?.message || 'Failed to initialize sandbox bootstrap'
+    const isOom = /out of memory/i.test(msg)
+    finishWithHostError(isOom ? 'memory' : 'runtime', isOom ? 'out of memory' : msg)
+    return null
+  }
   bootFn.dispose()
   bridgeObj.dispose()
   configHandle.dispose()
@@ -1433,7 +1616,7 @@ function runEvaluation(quickjs, frame, onDone) {
     try {
       finishWithError(errH)
     } finally {
-      errH.dispose()
+      if (errH.alive) errH.dispose()
     }
     return null
   }
@@ -1459,13 +1642,13 @@ function runEvaluation(quickjs, frame, onDone) {
       return
     }
     const wrapped = `(async () => {\n${String(frame.code ?? '')}\n})()`
-    const evalRes = ctx.evalCode(wrapped, scriptOrigin)
+    const evalRes = withStepCpuBudget(() => ctx.evalCode(wrapped, scriptOrigin))
     if (evalRes.error) {
       const errH = evalRes.error
       try {
         finishWithError(errH)
       } finally {
-        errH.dispose()
+        if (errH.alive) errH.dispose()
       }
       return
     }
@@ -1496,44 +1679,83 @@ function runEvaluation(quickjs, frame, onDone) {
           errText = msg.value !== undefined ? JSON.stringify(msg.value) : 'Tool call failed'
         }
         const fullMsg = `${entry.label}: ${errText}`
-        const kindH = ctx.newString('Error')
-        const msgH = ctx.newString(fullMsg)
-        const stackH = ctx.newString(entry.callSiteStack || '')
-        const idH = ctx.newString(msg.id)
-        const errRes = ctx.callFunction(helpers.makeError, ctx.undefined, kindH, msgH, stackH, idH)
-        kindH.dispose()
-        msgH.dispose()
-        stackH.dispose()
-        idH.dispose()
-
-        if (errRes.error) {
-          const fallbackErr = ctx.newError(fullMsg)
-          errRes.error.dispose()
-          entry.deferred.reject(fallbackErr)
-          fallbackErr.dispose()
-        } else {
-          entry.deferred.reject(errRes.value)
-          errRes.value.dispose()
+        let kindH
+        let msgH
+        let stackH
+        let idH
+        let transferErr = null
+        try {
+          kindH = ctx.newString('Error')
+          msgH = ctx.newString(fullMsg)
+          stackH = ctx.newString(entry.callSiteStack || '')
+          idH = ctx.newString(msg.id)
+          const errRes = ctx.callFunction(helpers.makeError, ctx.undefined, kindH, msgH, stackH, idH)
+          if (errRes.error) {
+            errRes.error.dispose()
+            const fallbackErr = ctx.newError(fullMsg)
+            try {
+              entry.deferred.reject(fallbackErr)
+            } finally {
+              fallbackErr.dispose()
+            }
+          } else {
+            try {
+              entry.deferred.reject(errRes.value)
+            } finally {
+              errRes.value.dispose()
+            }
+          }
+        } catch (err) {
+          transferErr = err
+        } finally {
+          kindH?.dispose()
+          msgH?.dispose()
+          stackH?.dispose()
+          idH?.dispose()
+          entry.deferred.dispose()
         }
-        entry.deferred.dispose()
+        if (transferErr) {
+          const errMsg = transferErr?.message || 'Failed to transfer tool error'
+          const isOom = /out of memory/i.test(errMsg)
+          finishWithHostError(isOom ? 'memory' : 'runtime', isOom ? 'out of memory' : errMsg)
+          return
+        }
       } else {
         let valH
         try {
-          valH = toGuestHandle(ctx, msg.value)
+          const remaining = heapBytes > 0 ? Math.max(0, heapBytes - readMemoryUsedBytes(rt)) : Infinity
+          valH = toGuestHandle(ctx, msg.value, Number.isFinite(remaining) ? { remaining } : null)
+          if (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes) {
+            valH.dispose()
+            throw new RangeError('out of memory')
+          }
         } catch (err) {
           entry.deferred.dispose()
-          const isOom = /out of memory/i.test(err?.message || '')
-          finishWithHostError(isOom ? 'memory' : 'runtime', err?.message || 'Failed to transfer tool result')
+          const errMsg = err?.message || 'Failed to transfer tool result'
+          const isOom = /out of memory/i.test(errMsg)
+          finishWithHostError(isOom ? 'memory' : 'runtime', isOom ? 'out of memory' : errMsg)
           return
         }
-        if (msg.isExecuteResult && msg.value !== null && typeof msg.value === 'object') {
-          const regRes = ctx.callFunction(helpers.registerExecuteResult, ctx.undefined, valH)
-          if (regRes.error) regRes.error.dispose()
-          else regRes.value.dispose()
+        let resolveErr = null
+        try {
+          if (msg.isExecuteResult && msg.value !== null && typeof msg.value === 'object') {
+            const regRes = ctx.callFunction(helpers.registerExecuteResult, ctx.undefined, valH)
+            if (regRes.error) regRes.error.dispose()
+            else regRes.value.dispose()
+          }
+          entry.deferred.resolve(valH)
+        } catch (err) {
+          resolveErr = err
+        } finally {
+          valH.dispose()
+          entry.deferred.dispose()
         }
-        entry.deferred.resolve(valH)
-        valH.dispose()
-        entry.deferred.dispose()
+        if (resolveErr) {
+          const errMsg = resolveErr?.message || 'Failed to resolve tool result'
+          const isOom = /out of memory/i.test(errMsg)
+          finishWithHostError(isOom ? 'memory' : 'runtime', isOom ? 'out of memory' : errMsg)
+          return
+        }
       }
 
       pumpJobs()
@@ -1581,7 +1803,6 @@ function runDryRunEvaluation(quickjs, frame, onDone) {
   let interrupted = false
   let timedOut = false
   let oomTriggered = false
-  let interruptTicks = 0
   let deadline = Date.now() + timeoutMs
   let mainPromiseHandle = null
 
@@ -1640,24 +1861,18 @@ function runDryRunEvaluation(quickjs, frame, onDone) {
     return out
   }
 
+  let nextMemCheckAt = Date.now() + MEM_CHECK_INTERVAL_MS
+
   rt.setInterruptHandler(() => {
     if (interrupted || exited) return true
-    if (Date.now() >= deadline) {
+    const now = Date.now()
+    if (now >= deadline) {
       timedOut = true
       return true
     }
-    if ((++interruptTicks & 3) === 0 && heapBytes > 0) {
-      try {
-        const usageH = rt.computeMemoryUsage()
-        const usedH = ctx.getProp(usageH, 'memory_used_size')
-        const used = ctx.getNumber(usedH)
-        usedH.dispose()
-        usageH.dispose()
-        if (used > heapBytes) {
-          oomTriggered = true
-          return true
-        }
-      } catch {
+    if (heapBytes > 0 && now >= nextMemCheckAt) {
+      nextMemCheckAt = now + MEM_CHECK_INTERVAL_MS
+      if (readMemoryUsedBytes(rt) > heapBytes) {
         oomTriggered = true
         return true
       }
@@ -1741,24 +1956,74 @@ function runDryRunEvaluation(quickjs, frame, onDone) {
   ctx.setProp(bridgeObj, 'emitExit', emitExitFn)
   emitExitFn.dispose()
 
-  const configHandle = toGuestHandle(ctx, {
-    bindings: Array.isArray(frame.bindings) ? frame.bindings : [],
-    inputs: frame.inputs && typeof frame.inputs === 'object' ? frame.inputs : {},
-    taintSentinel: TAINT_SENTINEL,
-  })
+  let configHandle
+  try {
+    const remaining = heapBytes > 0 ? Math.max(0, heapBytes - readMemoryUsedBytes(rt)) : Infinity
+    configHandle = toGuestHandle(ctx, {
+      bindings: Array.isArray(frame.bindings) ? frame.bindings : [],
+      inputs: frame.inputs && typeof frame.inputs === 'object' ? frame.inputs : {},
+      taintSentinelJson: JSON.stringify(TAINT_SENTINEL),
+    }, Number.isFinite(remaining) ? { remaining } : null)
+    if (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes) {
+      configHandle.dispose()
+      throw new RangeError('out of memory')
+    }
+  } catch (err) {
+    bridgeObj.dispose()
+    const msg = err?.message || 'Failed to transfer dry-run config'
+    const isOom = /out of memory/i.test(msg)
+    sendDryResult({
+      ok: false,
+      truncated: true,
+      reason: isOom ? 'memory' : 'error',
+      ...(isOom ? {} : { error: msg }),
+    })
+    return null
+  }
 
-  const bootEval = ctx.evalCode(DRY_RUN_BOOTSTRAP_SOURCE, '<dry-run-bootstrap>')
+  let bootEval
+  try {
+    bootEval = ctx.evalCode(DRY_RUN_BOOTSTRAP_SOURCE, '<dry-run-bootstrap>')
+  } catch (err) {
+    bridgeObj.dispose()
+    configHandle.dispose()
+    const msg = err?.message || 'Failed to evaluate dry-run bootstrap'
+    const isOom = /out of memory/i.test(msg)
+    sendDryResult({
+      ok: false,
+      truncated: true,
+      reason: isOom ? 'memory' : 'error',
+      ...(isOom ? {} : { error: msg }),
+    })
+    return null
+  }
   if (bootEval.error) {
     const errH = bootEval.error
     bridgeObj.dispose()
     configHandle.dispose()
     const msg = readDryErrorMessage(errH)
     errH.dispose()
-    sendDryResult({ ok: false, truncated: true, reason: 'error', error: msg })
+    sendDryResult({ ok: false, truncated: true, reason: /out of memory/i.test(msg) ? 'memory' : 'error', error: msg })
     return null
   }
   const bootFn = bootEval.value
-  const bootCall = ctx.callFunction(bootFn, ctx.undefined, bridgeObj, configHandle)
+  let bootCall
+  try {
+    bootCall = ctx.callFunction(bootFn, ctx.undefined, bridgeObj, configHandle)
+  } catch (err) {
+    bootFn.dispose()
+    bridgeObj.dispose()
+    configHandle.dispose()
+    const msg = err?.message || 'Failed to initialize dry-run bootstrap'
+    const isOom = /out of memory/i.test(msg)
+    sendDryResult({
+      ok: false,
+      truncated: true,
+      reason: isOom ? 'memory' : 'error',
+      ...(isOom ? {} : { error: msg }),
+    })
+    return null
+  }
   bootFn.dispose()
   bridgeObj.dispose()
   configHandle.dispose()
@@ -1767,7 +2032,7 @@ function runDryRunEvaluation(quickjs, frame, onDone) {
     const errH = bootCall.error
     const msg = readDryErrorMessage(errH)
     errH.dispose()
-    sendDryResult({ ok: false, truncated: true, reason: 'error', error: msg })
+    sendDryResult({ ok: false, truncated: true, reason: /out of memory/i.test(msg) ? 'memory' : 'error', error: msg })
     return null
   }
   bootCall.value.dispose()

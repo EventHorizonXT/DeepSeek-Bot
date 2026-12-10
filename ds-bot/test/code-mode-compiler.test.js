@@ -499,7 +499,7 @@ describe('code-mode sdk-gen.js', () => {
     assert.ok(scriptSdk.includes('startInBackground'))
     assert.ok(scriptSdk.includes('wait_for_script'))
     assert.ok(scriptSdk.includes('64 KiB'))
-    assert.ok(scriptSdk.includes(`read(input: { path: string; limit?: number; offset?: number }): Promise<${ADAPTED_RETURN_TYPES.read}>;`))
+    assert.ok(scriptSdk.includes(`read(input: { path: string; limit?: number; lineNumbers?: boolean; offset?: number }): Promise<${ADAPTED_RETURN_TYPES.read}>;`))
     assert.ok(scriptSdk.includes(`apply_patch(input: string | { input: string }): Promise<${ADAPTED_RETURN_TYPES.apply_patch}>;`))
     assert.ok(scriptSdk.includes(`glob(input: { pattern: string }): Promise<${ADAPTED_RETURN_TYPES.glob}>;`))
     assert.ok(scriptSdk.includes('list_issues(input: { repo: string; state?: "open" | "closed" }): Promise<unknown>;'))
@@ -728,5 +728,23 @@ describe('code-mode preflight.js', () => {
     assert.equal(pre.ok, false)
     assert.equal(pre.diagnostics[0].line, 6)
     assert.equal(parsed.statementAt(pre.diagnostics[0].line), 'await tools["read"]({ path: 999 })')
+  })
+
+  test('exempts read lineNumbers?: boolean even under additionalProperties: false while validating its type', () => {
+    const okRes = preflightScript({
+      code: 'await tools.read({ path: "README.md", lineNumbers: true })',
+      bindings,
+      toolSchemas: SAMPLE_TOOLS,
+    })
+    assert.equal(okRes.ok, true, okRes.message)
+    assert.equal(okRes.calls.length, 1)
+
+    const badRes = preflightScript({
+      code: 'await tools.read({ path: "README.md", lineNumbers: "yes" })',
+      bindings,
+      toolSchemas: SAMPLE_TOOLS,
+    })
+    assert.equal(badRes.ok, false)
+    assert.match(badRes.diagnostics[0].message, /property "lineNumbers" expects boolean, got string/)
   })
 })

@@ -161,7 +161,6 @@ export class ScriptOutputLedger {
     this.unfilteredEchoBytes = 0
     this.totalOutputItems = 0
     this.totalOutputBytes = 0
-    this.entries = []
     this.buffered = []
   }
 
@@ -332,7 +331,6 @@ export class ScriptOutputLedger {
     this.totalOutputItems += 1
     this.totalOutputBytes += renderedBytes
     const entry = { type: 'text', text: rendered }
-    this.entries.push(entry)
     this.buffered.push(entry)
     return { delivered: true, entry }
   }
@@ -354,7 +352,6 @@ export class ScriptOutputLedger {
     }
     this.totalOutputItems += 1
     this.totalOutputBytes += estimatedBytes
-    this.entries.push(entry)
     this.buffered.push(entry)
     return { delivered: true, entry }
   }
@@ -368,7 +365,6 @@ export class ScriptOutputLedger {
     const entry = { type: 'notify', text }
     this.totalOutputItems += 1
     this.totalOutputBytes += bytes
-    this.entries.push(entry)
     this.buffered.push(entry)
     return { delivered: true, entry }
   }
@@ -469,6 +465,7 @@ export class ScriptOutputLedger {
 
   close() {
     this.closed = true
+    this.echoIndex.clear()
     this.evictSessionLogs()
   }
 }

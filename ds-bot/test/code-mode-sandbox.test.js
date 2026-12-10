@@ -679,5 +679,122 @@ describe('code-mode sandbox host and worker', () => {
     assert.equal(waitRes.status, 'cancelled')
     assert.equal(hostToolAborted, true)
   })
+
+  it('disposes partial QuickJS handles cleanly on OOM in configHandle, toGuestHandle, and dry-run without crashing', async () => {
+    // 1. Oversized inputs exceeding heapBytes during configHandle construction
+    const inputsOom = await pool.run({
+      code: `return inputs.big.length`,
+      inputs: { big: 'x'.repeat(4 * 1024 * 1024) },
+      limits: { heapBytes: 2 * 1024 * 1024 },
+    }).result
+    assert.equal(inputsOom.status, 'failed')
+    assert.equal(inputsOom.error.origin, 'memory')
+    assert.doesNotMatch(inputsOom.error.message, /crashed/i)
+
+    // 2. Oversized nested array tool_result exceeding heapBytes during toGuestHandle
+    const arrayOom = await pool.run({
+      code: `const res = await tools.big(); return res.length`,
+      bindings: [{ path: ['big'], toolName: 'big' }],
+      limits: { heapBytes: 2 * 1024 * 1024 },
+      onToolCall: async () => ({
+        value: Array.from({ length: 80 }, (_, i) => `${i}:${'y'.repeat(64 * 1024)}`),
+        isExecuteResult: false,
+      }),
+    }).result
+    assert.equal(arrayOom.status, 'failed')
+    assert.equal(arrayOom.error.origin, 'memory')
+    assert.doesNotMatch(arrayOom.error.message, /crashed/i)
+
+    // 3. Oversized object tool_result exceeding heapBytes during toGuestHandle
+    const bigObj = {}
+    for (let i = 0; i < 40_000; i++) bigObj[`key_${i}`] = `val_${i}`
+    const objOom = await pool.run({
+      code: `const res = await tools.bigObj(); return Object.keys(res).length`,
+      bindings: [{ path: ['bigObj'], toolName: 'bigObj' }],
+      limits: { heapBytes: 1024 * 1024 },
+      onToolCall: async () => ({ value: bigObj, isExecuteResult: false }),
+    }).result
+    assert.equal(objOom.status, 'failed')
+    assert.equal(objOom.error.origin, 'memory')
+    assert.doesNotMatch(objOom.error.message, /crashed/i)
+
+    // 4. Dry-run oversized inputs returns clean reason: 'memory' instead of crashing worker
+    const dryOom = await pool.runDryRun({
+      code: `await tools.big({ x: inputs.big })`,
+      inputs: { big: 'z'.repeat(4 * 1024 * 1024) },
+      bindings: [{ path: ['big'], toolName: 'big' }],
+      limits: { heapBytes: 2 * 1024 * 1024 },
+    })
+    assert.equal(dryOom.ok, false)
+    assert.equal(dryOom.truncated, true)
+    assert.equal(dryOom.reason, 'memory')
+
+    // 5. Pool remains healthy after all OOM runs
+    const healthy = await pool.run({ code: `return 'still-healthy'` }).result
+    assert.equal(healthy.status, 'completed')
+    assert.equal(healthy.returnValue, 'still-healthy')
+  })
+
+  it('enforces bounded per-step cpuMs on sync and microtask loops without killing long async tool I/O', async () => {
+    // 1. Synchronous infinite loop terminates cleanly at cpuMs
+    const syncSpin = await pool.run({
+      code: `while (true) {}`,
+      limits: { cpuMs: 120 },
+    }).result
+    assert.equal(syncSpin.status, 'failed')
+    assert.equal(syncSpin.error.origin, 'interrupted')
+    assert.match(syncSpin.error.message, /CPU step limit exceeded/i)
+
+    // 2. Microtask infinite loop terminates cleanly at cpuMs
+    const microSpin = await pool.run({
+      code: `while (true) { await Promise.resolve() }`,
+      limits: { cpuMs: 120 },
+    }).result
+    assert.equal(microSpin.status, 'failed')
+    assert.equal(microSpin.error.origin, 'interrupted')
+    assert.match(microSpin.error.message, /CPU step limit exceeded/i)
+
+    // 3. Multiple async tool waits longer than cpuMs succeed because deadline resets per step
+    const asyncIo = await pool.run({
+      code: `
+        const a = await tools.slow({ n: 10 })
+        const b = await tools.slow({ n: 32 })
+        return a + b
+      `,
+      bindings: [{ path: ['slow'], toolName: 'slow' }],
+      limits: { cpuMs: 100 },
+      onToolCall: async ({ input }) => {
+        await new Promise(resolve => setTimeout(resolve, 160))
+        return { value: input.n, isExecuteResult: false }
+      },
+    }).result
+    assert.equal(asyncIo.status, 'completed')
+    assert.equal(asyncIo.returnValue, 42)
+  })
+
+  it('aborts the worker and fails the run when onText, onImage, or onNotify throws', async () => {
+    const sampleBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+
+    const textFail = await pool.run({
+      code: `text('boom'); await new Promise(() => {})`,
+      onText: () => { throw new Error('text callback cap hit') },
+    }).result
+    assert.equal(textFail.status, 'failed')
+    assert.match(textFail.error.message, /text callback cap hit/)
+
+    const imageFail = await pool.run({
+      code: `image('data:image/png;base64,${sampleBase64}'); await new Promise(() => {})`,
+      onImage: () => { throw new Error('image callback cap hit') },
+    }).result
+    assert.equal(imageFail.status, 'failed')
+    assert.match(imageFail.error.message, /image callback cap hit/)
+
+    const notifyFail = await pool.run({
+      code: `notify('ping'); await new Promise(() => {})`,
+      onNotify: () => { throw new Error('notify callback cap hit') },
+    }).result
+    assert.equal(notifyFail.status, 'failed')
+    assert.match(notifyFail.error.message, /notify callback cap hit/)
+  })
 })
 

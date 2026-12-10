@@ -18,7 +18,7 @@ import {
 import { preflightScript } from './code-mode/preflight.js'
 import { dryRunScript } from './code-mode/dry-run.js'
 import { ScriptWorkerPool } from './code-mode/sandbox-host.js'
-import { DEFAULT_HEAP_BYTES, DEFAULT_STACK_BYTES } from './code-mode/protocol.js'
+import { DEFAULT_CPU_MS, DEFAULT_HEAP_BYTES, DEFAULT_STACK_BYTES } from './code-mode/protocol.js'
 import { NestedToolDispatcher, MAX_CONCURRENT_DISPATCH } from './code-mode/dispatcher.js'
 import {
   DEFAULT_SHARED_TEXT_BUDGET,
@@ -42,6 +42,7 @@ export const Config = z.object({
   dryRunTimeoutMs: z.natural().min(50).default(500),
   strictScriptDirectCalls: z.boolean().default(false),
   heapBytes: z.natural().min(8 * 1024 * 1024).default(DEFAULT_HEAP_BYTES),
+  cpuMs: z.natural().min(50).default(DEFAULT_CPU_MS),
   maxConcurrentTools: z.natural().min(1).default(MAX_CONCURRENT_DISPATCH),
 })
 
@@ -484,6 +485,7 @@ export class CodeModeExecutor {
                 limits: {
                   heapBytes: self.config.heapBytes,
                   stackBytes: DEFAULT_STACK_BYTES,
+                  cpuMs: self.config.cpuMs,
                 },
                 signal: runSignal,
                 scriptOrigin: 'script.js',
@@ -504,19 +506,21 @@ export class CodeModeExecutor {
                 },
                 onText: ({ value, render }) => {
                   const admitted = ledger.admitText({ value, render })
-                  if (!admitted.delivered && admitted.reason === 'output_limit') {
+                  if (!admitted.delivered && admitted.reason === 'output-cap') {
                     throw new Error('Script output exceeded aggregate item or byte limit')
                   }
                 },
-                onImage: ({ value }) => {
-                  const admitted = ledger.admitImage(value)
-                  if (!admitted.delivered && admitted.reason === 'output_limit') {
+                onImage: (imageBlock) => {
+                  const admitted = ledger.admitImage(imageBlock)
+                  if (!admitted.delivered && admitted.reason === 'output-cap') {
                     throw new Error('Script image output exceeded aggregate limit')
                   }
                 },
-                onNotify: ({ message }) => {
-                  ledger.admitNotify(message)
-                  notify(message)
+                onNotify: (message) => {
+                  const admitted = notify(message)
+                  if (admitted && !admitted.delivered && admitted.reason === 'output-cap') {
+                    throw new Error('Script notify output exceeded aggregate limit')
+                  }
                 },
               })
 

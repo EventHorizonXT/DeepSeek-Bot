@@ -1,5 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { join, resolve } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { dirname, join, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   PROTOCOL_VERSION,
   createFrameReader,
@@ -9,6 +11,29 @@ import {
 
 const DS_BOT_ROOT = resolve(import.meta.dirname, '..', '..', '..')
 const WORKER_SCRIPT = join(import.meta.dirname, 'sandbox-worker.mjs')
+
+function enclosingNodeModules(filePath) {
+  let dir = dirname(filePath)
+  const marker = `${sep}node_modules`
+  const idx = dir.lastIndexOf(marker)
+  if (idx !== -1) return dir.slice(0, idx + marker.length)
+  return dir
+}
+
+function workerReadAllowArgs() {
+  const dirs = new Set([DS_BOT_ROOT])
+  try {
+    dirs.add(realpathSync(DS_BOT_ROOT))
+  } catch {}
+  for (const specifier of ['quickjs-emscripten-core', '@jitl/quickjs-ng-wasmfile-release-sync']) {
+    try {
+      const resolved = fileURLToPath(import.meta.resolve(specifier))
+      dirs.add(enclosingNodeModules(resolved))
+      dirs.add(enclosingNodeModules(realpathSync(resolved)))
+    } catch {}
+  }
+  return [...dirs].map(dir => `--allow-fs-read=${dir}`)
+}
 
 export const DEFAULT_GLOBAL_HELD_BYTES = 512 * 1024 * 1024
 const DEFAULT_DRY_RUN_TIMEOUT_MS = 500
@@ -45,7 +70,7 @@ export function probePermissionFlag() {
   try {
     const res = spawnSync(
       process.execPath,
-      ['--permission', `--allow-fs-read=${DS_BOT_ROOT}`, '-e', ''],
+      ['--permission', ...workerReadAllowArgs(), '-e', ''],
       {
         env: minimalWorkerEnv(),
         stdio: 'ignore',
@@ -207,7 +232,7 @@ class WorkerHandle {
 
 function spawnWorker(readyTimeoutMs = 15_000) {
   const args = probePermissionFlag()
-    ? ['--permission', `--allow-fs-read=${DS_BOT_ROOT}`, WORKER_SCRIPT]
+    ? ['--permission', ...workerReadAllowArgs(), WORKER_SCRIPT]
     : [WORKER_SCRIPT]
 
   const child = spawn(process.execPath, args, {
@@ -465,24 +490,41 @@ export class ScriptWorkerPool {
             return
           }
 
+          const failFromCallback = err => {
+            finish({
+              status: 'failed',
+              error: {
+                origin: 'runtime',
+                message: err instanceof Error ? err.message : String(err ?? 'Output callback failed'),
+              },
+              inFlightCount: inFlight.size,
+            }, false)
+          }
+
           if (frame.type === 'text') {
             try {
               onText?.({ value: frame.value, ...(frame.render ? { render: frame.render } : {}) })
-            } catch {}
+            } catch (err) {
+              failFromCallback(err)
+            }
             return
           }
 
           if (frame.type === 'image') {
             try {
               onImage?.(frame.value)
-            } catch {}
+            } catch (err) {
+              failFromCallback(err)
+            }
             return
           }
 
           if (frame.type === 'notify') {
             try {
               onNotify?.(frame.message)
-            } catch {}
+            } catch (err) {
+              failFromCallback(err)
+            }
             return
           }
 

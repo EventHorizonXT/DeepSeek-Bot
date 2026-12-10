@@ -384,6 +384,74 @@ describe('code-mode dynamic taint-tracking dry-run oracle', () => {
     assert.equal(followUpRes.returnValue, 'pool-healthy')
     assert.equal(pool._idle?.worker?.child?.pid, warmPidBefore, 'Real run reuses the same warm pooled worker')
   })
+
+  it('preserves taint across object spread, Object.assign, and Object.entries, and accepts read({ lineNumbers: true })', async () => {
+    // 1. Spread and Object.assign of tainted tool results must preserve TAINT_SENTINEL key so
+    // required properties coming from the tainted object are not falsely flagged as missing.
+    const spreadOk = await dryRunScript({
+      workerPool: pool,
+      code: `
+        const prev = await tools.read({ file_path: 'spec.json' })
+        const parsed = JSON.parse(prev)
+        await tools.write({ ...parsed, mode: 'overwrite' })
+        await tools.write(Object.assign({}, parsed, { mode: 'overwrite' }))
+      `,
+      bindings: SAMPLE_BINDINGS,
+      toolSchemas: SAMPLE_SCHEMAS,
+    })
+    assert.equal(spreadOk.ok, true, spreadOk.message)
+
+    // 2. Untainted sibling properties next to a tainted spread are still validated strictly.
+    const spreadBadSibling = await dryRunScript({
+      workerPool: pool,
+      code: `
+        const prev = await tools.read({ file_path: 'spec.json' })
+        const parsed = JSON.parse(prev)
+        await tools.write({ ...parsed, mode: 'append' })
+      `,
+      bindings: SAMPLE_BINDINGS,
+      toolSchemas: SAMPLE_SCHEMAS,
+    })
+    assert.equal(spreadBadSibling.ok, false)
+    assert.match(spreadBadSibling.message, /tools\.write property "mode" must equal "overwrite", got "append"/)
+
+    // 3. Object.entries(tainted) yields 1 iteration so invalid calls inside the loop are caught.
+    const entriesLoopBad = await dryRunScript({
+      workerPool: pool,
+      code: `
+        const prev = await tools.read({ file_path: 'spec.json' })
+        const parsed = JSON.parse(prev)
+        for (const [k, v] of Object.entries(parsed)) {
+          await tools.read({ file_path: 42 })
+        }
+      `,
+      bindings: SAMPLE_BINDINGS,
+      toolSchemas: SAMPLE_SCHEMAS,
+    })
+    assert.equal(entriesLoopBad.ok, false)
+    assert.match(entriesLoopBad.message, /tools\.read property "file_path" expects string, got integer/)
+
+    // 4. tools.read({ lineNumbers: true }) passes strict additionalProperties: false, while non-boolean fails.
+    const lineNumOk = await dryRunScript({
+      workerPool: pool,
+      code: `await tools.read({ file_path: 'notes.md', lineNumbers: true })`,
+      bindings: SAMPLE_BINDINGS,
+      toolSchemas: SAMPLE_SCHEMAS,
+    })
+    assert.equal(lineNumOk.ok, true, lineNumOk.message)
+
+    const lineNumBad = await dryRunScript({
+      workerPool: pool,
+      code: `
+        const badFlag = 123
+        await tools.read({ file_path: 'notes.md', lineNumbers: badFlag })
+      `,
+      bindings: SAMPLE_BINDINGS,
+      toolSchemas: SAMPLE_SCHEMAS,
+    })
+    assert.equal(lineNumBad.ok, false)
+    assert.match(lineNumBad.message, /tools\.read property "lineNumbers" expects boolean, got integer/)
+  })
 })
 
 describe('code-mode cross-worker global memory accounting', () => {

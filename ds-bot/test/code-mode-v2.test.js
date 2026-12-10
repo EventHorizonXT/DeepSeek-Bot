@@ -425,3 +425,235 @@ test('per-Bot live bot.codeMode switching works via installBotCodeMode without e
   // Keep writeFileSync referenced cleanly for fixture verification.
   writeFileSync(join(dir, 'ok.txt'), 'ok')
 })
+
+test('CodeModeExecutor delivers image() blocks, single-logs notify() without undefined, and aborts worker on output-cap', async t => {
+  const sampleBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  const bgNotices = []
+  let releaseBg
+  const bgGate = new Promise(resolve => { releaseBg = resolve })
+
+  const { register, run } = await bootV2(t, {
+    mode: 'script',
+    foregroundWaitMs: 5000,
+    cpuMs: 5000,
+  }, {
+    onNotify: evt => bgNotices.push(evt),
+  })
+
+  register('mcp__test__wait_gate', {
+    execute: async () => {
+      await bgGate
+      return 'released'
+    },
+  })
+
+  // 1. Foreground image() (both object and data URI) + notify() deliver real payloads without double-logging.
+  const fg = await run([call('run_code', {
+    code: [
+      `image({ type: 'image', source: { type: 'base64', mediaType: 'image/png', data: '${sampleBase64}' } })`,
+      `image('data:image/png;base64,${sampleBase64}')`,
+      `notify('step 1 ready')`,
+    ].join('\n'),
+  }, 'img-notify-fg')])
+  assert.equal(fg.results[0].result.isError, false, textOf(fg))
+  const fgContent = fg.results[0].result.content
+  const images = fgContent.filter(b => b.type === 'image')
+  assert.equal(images.length, 2, 'both image() calls must be delivered in tool result content')
+  assert.equal(images[0].source.mediaType, 'image/png')
+  assert.equal(images[0].source.data, sampleBase64)
+  assert.equal(images[1].source.data, sampleBase64)
+  const fgText = textOf(fg)
+  const notifyOccurrences = fgText.match(/step 1 ready/g) ?? []
+  assert.equal(notifyOccurrences.length, 1, 'foreground notify() must be logged exactly once without duplication')
+  assert.equal(fgText.includes('undefined'), false, 'notify() must never emit undefined')
+  assert.equal(bgNotices.length, 0, 'foreground notify() must not emit background onNotify')
+
+  // 2. Background notify() emits real message to onNotify without undefined.
+  const bg = await run([call('run_code', {
+    code: [
+      '// @script: {"startInBackground": true}',
+      'await tools.mcp.test.wait_gate({})',
+      'notify("halfway there")',
+      'text("done")',
+    ].join('\n'),
+  }, 'img-notify-bg')])
+  assert.equal(bg.results[0].result.isError, false, textOf(bg))
+  assert.match(textOf(bg), /"status":"running"/)
+
+  releaseBg()
+  const waited = await run([call('wait_for_script', { toolCallId: 'img-notify-bg', action: 'wait' }, 'wait-bg-notify')])
+  assert.equal(waited.results[0].result.isError, false)
+  const waitedText = textOf(waited)
+  assert.equal((waitedText.match(/halfway there/g) ?? []).length, 1)
+  assert.equal(waitedText.includes('undefined'), false)
+
+  // Verify background onNotify fires with real string when detached (no active waiter).
+  let releaseDetached
+  const detachedGate = new Promise(resolve => { releaseDetached = resolve })
+  register('mcp__test__wait_detached', {
+    execute: async () => {
+      await detachedGate
+      return 'ok'
+    },
+  })
+  await run([call('run_code', {
+    code: [
+      '// @script: {"startInBackground": true}',
+      'await tools.mcp.test.wait_detached({})',
+      'notify("detached progress 50%")',
+    ].join('\n'),
+  }, 'img-notify-detached')])
+  releaseDetached()
+  for (let i = 0; i < 40 && bgNotices.length === 0; i++) {
+    await new Promise(resolve => setTimeout(resolve, 25))
+  }
+  assert.equal(bgNotices.length, 1)
+  assert.deepEqual(bgNotices[0], {
+    sessionId: 'bot-session-v2',
+    toolCallId: 'img-notify-detached',
+    message: 'detached progress 50%',
+  })
+
+  // 3. Exceeding aggregate output item cap aborts the worker cleanly and fails run_code.
+  const capRes = await run([call('run_code', {
+    code: 'for (let i = 0; i < 1100; i++) text("x")',
+  }, 'output-cap-1')])
+  assert.equal(capRes.results[0].result.isError, true)
+  assert.match(textOf(capRes), /exceeded aggregate item or byte limit/i)
+})
+
+test('CodeModeExecutor supports tools.read({ lineNumbers: true }) under strict schema and bounds sync infinite loops via cpuMs', async t => {
+  const { register, run } = await bootV2(t, { mode: 'script', cpuMs: 150 })
+  register('read', {
+    parameters: {
+      path: { type: 'string', required: true },
+    },
+    output: { schema: { type: 'object', additionalProperties: true }, render: () => [{ type: 'text', text: 'read' }] },
+    execute: async ({ path }) => ({
+      path,
+      offset: 1,
+      totalLines: 2,
+      lines: [{ number: 1, text: 'alpha' }, { number: 2, text: 'beta' }],
+    }),
+  })
+
+  // 1. tools.read({ path, lineNumbers: true }) passes preflight + dry-run + adapter formatting.
+  const numbered = await run([call('run_code', {
+    code: 'const body = await tools.read({ path: "notes.txt", lineNumbers: true })\ntext(body)',
+  }, 'read-ln-1')])
+  assert.equal(numbered.results[0].result.isError, false, textOf(numbered))
+  assert.match(textOf(numbered), /1: alpha\n2: beta/)
+
+  // 2. Sync infinite loop terminates cleanly via configured cpuMs instead of hanging.
+  const spin = await run([call('run_code', {
+    code: 'while (true) {}',
+  }, 'cpu-spin-1')])
+  assert.equal(spin.results[0].result.isError, true)
+  assert.match(textOf(spin), /CPU step limit exceeded/i)
+})
+
+test('hot-switching between non-off code modes preserves active background script runs via shared session ScriptRunManager', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ds-bot-cm-hotswitch-'))
+  const ctx = new Context()
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  await mountAgentLoopTestDependencies(ctx)
+  await provideWorkingDirectoryFixture(ctx, { cwd: dir })
+
+  let releaseSlow
+  const slowGate = new Promise(resolve => { releaseSlow = resolve })
+  ctx.tools.register(defineTool({
+    name: 'mcp__test__slow_task',
+    description: 'Slow background task',
+    parameters: {},
+    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+    execute: async () => {
+      await slowGate
+      return 'background-survived'
+    },
+  }))
+
+  const savedListeners = new Set()
+  const bot = { id: 'bot-hs', name: 'HotSwitch', codeMode: 'script', capabilities: [], packs: [] }
+  const agent = {
+    id: 'bot-hs',
+    status: 'idle',
+    session: { id: 'bot-hs', header: { cwd: dir }, append: () => ({ seq: 0 }) },
+    followup() {},
+    inject() {},
+  }
+  const agentScope = createScope(ctx, agent)
+  agent.ctx = agentScope.ctx
+  t.after(() => agentScope.dispose())
+
+  let rt
+  const fiber = ctx.plugin({
+    name: 'test-hotswitch-cm',
+    inject: codeMode.inject,
+    apply(child) {
+      rt = {
+        ctx: child,
+        home: dir,
+        state: { bots: { 'bot-hs': bot }, capabilities: { items: {} } },
+        isBotSession: id => id === 'bot-hs',
+        selfOf: id => id,
+        botOf: id => (id === 'bot-hs' ? bot : undefined),
+        onSaved: fn => { savedListeners.add(fn); return () => savedListeners.delete(fn) },
+        warn: () => {},
+      }
+      installBotCodeMode(rt, { ctx: child, plugin: codeMode, config: codeMode.Config({}), defaultEnabled: false })
+    },
+  })
+  await fiber
+  t.after(() => fiber.dispose())
+
+  rt.scopeCodeMode(agent)
+  const exec1 = ctx.tools.selectExecutor(agent)
+  assert.ok(exec1 instanceof CodeModeExecutor)
+  assert.equal(exec1.config.mode, 'script')
+
+  // Launch background script under `script` mode.
+  const started = await exec1.execute({
+    calls: [call('run_code', {
+      code: [
+        '// @script: {"startInBackground": true}',
+        'const out = await tools.mcp.test.slow_task({})',
+        'text(out)',
+      ].join('\n'),
+    }, 'hs-bg-1')],
+    agent,
+    log: { turn: 1, step: 1 },
+    signal: new AbortController().signal,
+  })
+  assert.equal(started.results[0].result.isError, false, textOf(started))
+  assert.match(textOf(started), /"status":"running"/)
+
+  // Hot-switch live Bot from `script` -> `hybrid` -> `code-only`: active run must survive!
+  bot.codeMode = 'hybrid'
+  rt.scopeCodeMode(agent)
+  const exec2 = ctx.tools.selectExecutor(agent)
+  assert.ok(exec2 instanceof CodeModeExecutor)
+  assert.notStrictEqual(exec2, exec1)
+  assert.strictEqual(exec2.manager, exec1.manager)
+  assert.equal(exec2.manager.hasRunning('bot-hs'), true)
+
+  bot.codeMode = 'code-only'
+  rt.scopeCodeMode(agent)
+  const exec3 = ctx.tools.selectExecutor(agent)
+  assert.ok(exec3 instanceof CodeModeExecutor)
+  assert.strictEqual(exec3.manager, exec1.manager)
+
+  // wait_for_script on the newly mounted `code-only` executor collects the surviving run cleanly!
+  releaseSlow()
+  const finished = await exec3.execute({
+    calls: [call('wait_for_script', { toolCallId: 'hs-bg-1', action: 'wait' }, 'hs-wait-1')],
+    agent,
+    log: { turn: 1, step: 2 },
+    signal: new AbortController().signal,
+  })
+  assert.equal(finished.results[0].result.isError, false, textOf(finished))
+  assert.match(textOf(finished), /background-survived/)
+  assert.match(textOf(finished), /\[Script completed/)
+})

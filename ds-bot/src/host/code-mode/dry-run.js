@@ -1,4 +1,4 @@
-import { TOP_LEVEL_ONLY_TOOLS, safeIdent } from './sdk-gen.js'
+import { TOP_LEVEL_ONLY_TOOLS, adaptToolInputSchema, safeIdent } from './sdk-gen.js'
 
 export const TAINT_SENTINEL = '\u0000__DS_TAINT__\u0000'
 
@@ -411,8 +411,9 @@ function validateRecordedCall(call, schemaMap, errors) {
   const rawSchema = schemaMap.get(call.toolName)
   if (!rawSchema || typeof rawSchema !== 'object') return
 
-  const schema = effectiveObjectSchema(rawSchema, rawSchema)
-  if (!schema) return
+  const baseSchema = effectiveObjectSchema(rawSchema, rawSchema)
+  if (!baseSchema) return
+  const schema = adaptToolInputSchema(call.toolName, baseSchema)
 
   const input = call.input && typeof call.input === 'object'
     ? call.input

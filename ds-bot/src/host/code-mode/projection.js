@@ -220,7 +220,7 @@ function extractMessagesFromEvents(events) {
   return nodes.map(node => node.message)
 }
 
-function hasScriptToolCalls(messages) {
+export function hasScriptToolCalls(messages) {
   for (const message of messages) {
     if (message?.role !== 'assistant' || !Array.isArray(message.content)) continue
     for (const block of message.content) {

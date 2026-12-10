@@ -6,6 +6,7 @@ export const MAX_INFLIGHT_CALLS = 128
 export const MAX_INFLIGHT_INPUT_BYTES = 1024 * 1024
 export const DEFAULT_HEAP_BYTES = 128 * 1024 * 1024
 export const DEFAULT_STACK_BYTES = 1024 * 1024
+export const DEFAULT_CPU_MS = 30_000
 export const MAX_TIMER_DELAY_MS = 86_400_000
 export const MAX_TIMERS = 256
 export const IMAGE_DATA_PLACEHOLDER = '[image data omitted; pass this image block to image() to view it]'

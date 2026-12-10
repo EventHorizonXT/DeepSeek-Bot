@@ -454,10 +454,34 @@ function buildBindingTree(bindings, toolMap) {
   return root
 }
 
+const READ_LINE_NUMBERS_PROP = { type: 'boolean' }
+
+export function adaptToolInputSchema(toolName, schema) {
+  if (toolName !== 'read' || !schema || typeof schema !== 'object') return schema
+  const hasProps = schema.properties && typeof schema.properties === 'object'
+  const hasAllOf = Array.isArray(schema.allOf) && schema.allOf.length > 0
+  if (!hasProps && !hasAllOf && schema.type !== 'object') return schema
+  if (hasAllOf && !hasProps) {
+    return {
+      ...schema,
+      allOf: [...schema.allOf, { type: 'object', properties: { lineNumbers: READ_LINE_NUMBERS_PROP } }],
+    }
+  }
+  const props = hasProps ? schema.properties : {}
+  if (Object.hasOwn(props, 'lineNumbers')) return schema
+  return {
+    ...schema,
+    properties: {
+      ...props,
+      lineNumbers: READ_LINE_NUMBERS_PROP,
+    },
+  }
+}
+
 function renderMethodLines(leafName, tool, { indent, includeParamDocs, fingerprint }) {
   const lines = []
   const toolName = toolNameOf(tool)
-  const params = tool?.parameters
+  const params = adaptToolInputSchema(toolName, tool?.parameters)
   const returnType = ADAPTED_RETURN_TYPES[toolName] ?? 'unknown'
 
   if (includeParamDocs) {

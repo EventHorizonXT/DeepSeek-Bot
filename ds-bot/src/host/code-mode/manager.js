@@ -1,4 +1,5 @@
 export const DEFAULT_FOREGROUND_WAIT_MS = 250_000
+export const DEFAULT_MAX_COMPLETED_RUNS = 64
 
 const KILL_GRACE_MS = 5_000
 
@@ -105,10 +106,14 @@ function waitWithApprovalPause(run, waitMs, signal) {
 export class ScriptRunManager {
   constructor({
     foregroundWaitMs = DEFAULT_FOREGROUND_WAIT_MS,
+    maxCompletedRuns = DEFAULT_MAX_COMPLETED_RUNS,
     onBackgroundComplete,
     onNotify,
   } = {}) {
     this.foregroundWaitMs = Math.max(0, Math.floor(foregroundWaitMs))
+    this.maxCompletedRuns = Number.isFinite(maxCompletedRuns) && maxCompletedRuns >= 0
+      ? Math.floor(maxCompletedRuns)
+      : DEFAULT_MAX_COMPLETED_RUNS
     this.onBackgroundComplete = onBackgroundComplete
     this.onNotify = onNotify
     this.runs = new Map()
@@ -118,16 +123,52 @@ export class ScriptRunManager {
     return `${sessionId}:${toolCallId}`
   }
 
+  touchRun(run) {
+    if (!run || this.runs.get(run.key) !== run) return
+    this.runs.delete(run.key)
+    this.runs.set(run.key, run)
+  }
+
+  pruneCompletedRuns() {
+    let completedCount = 0
+    for (const run of this.runs.values()) {
+      if (run.status !== 'running' && run.consumed) completedCount += 1
+    }
+    if (completedCount <= this.maxCompletedRuns) return
+    let toEvict = completedCount - this.maxCompletedRuns
+    for (const [key, run] of this.runs.entries()) {
+      if (toEvict <= 0) break
+      if (run.status === 'running' || !run.consumed) continue
+      run.ledger?.close?.()
+      if (run.ledger) run.ledger.buffered = []
+      this.runs.delete(key)
+      toEvict -= 1
+    }
+  }
+
+  markRunConsumed(run) {
+    if (!run) return
+    run.consumed = true
+    this.touchRun(run)
+    this.pruneCompletedRuns()
+  }
+
   resolveRun(sessionId, toolCallId) {
     const exact = this.runs.get(this.runKey(sessionId, toolCallId))
-    if (exact) return exact
+    if (exact) {
+      this.touchRun(exact)
+      return exact
+    }
     const matches = []
     for (const run of this.runs.values()) {
       if (run.sessionId === sessionId && run.toolCallId.startsWith(toolCallId)) {
         matches.push(run)
       }
     }
-    if (matches.length === 1) return matches[0]
+    if (matches.length === 1) {
+      this.touchRun(matches[0])
+      return matches[0]
+    }
     if (matches.length > 1) {
       throw new Error(`Ambiguous script ID prefix "${toolCallId}" matches ${matches.map(r => r.toolCallId).join(', ')}`)
     }
@@ -234,6 +275,7 @@ export class ScriptRunManager {
       resolveDone,
       pauseListeners: new Set(),
       notifiedBackgroundComplete: false,
+      consumed: false,
       disposed: false,
       killRequested: false,
       getProgressStats: typeof getProgressStats === 'function' ? getProgressStats : null,
@@ -259,7 +301,10 @@ export class ScriptRunManager {
     }
 
     const notify = message => {
-      run.ledger?.admitNotify?.(message)
+      const admitted = run.ledger?.admitNotify?.(message)
+      if (admitted && !admitted.delivered && admitted.reason === 'output-cap') {
+        return admitted
+      }
       if (run.activeWaiters === 0 && !run.disposed) {
         try {
           this.onNotify?.({ sessionId, toolCallId, message })
@@ -267,6 +312,7 @@ export class ScriptRunManager {
           // Isolate notification callback errors from script execution.
         }
       }
+      return admitted
     }
     run.notify = notify
 
@@ -311,12 +357,12 @@ export class ScriptRunManager {
         inFlightCalls: summary?.inFlightCalls,
       })
 
-      if (run.activeWaiters === 0 && !run.notifiedBackgroundComplete && !run.disposed) {
+      if (run.activeWaiters === 0 && !run.notifiedBackgroundComplete && !run.disposed && typeof this.onBackgroundComplete === 'function') {
         run.notifiedBackgroundComplete = true
         const blocks = run.ledger ? run.ledger.drainBufferedBlocks() : []
         const logPath = run.ledger?.hasLog ? run.ledger.logPath : null
         try {
-          this.onBackgroundComplete?.({
+          this.onBackgroundComplete({
             sessionId,
             toolCallId,
             status: run.status,
@@ -328,6 +374,7 @@ export class ScriptRunManager {
         } catch {
           // Isolate completion callback errors.
         }
+        this.markRunConsumed(run)
       }
     }
 
@@ -365,14 +412,16 @@ export class ScriptRunManager {
 
     if (run.status !== 'running') {
       run.notifiedBackgroundComplete = true
-      return this.snapshotTerminal(run)
+      const snapshot = this.snapshotTerminal(run)
+      this.markRunConsumed(run)
+      return snapshot
     }
     return this.snapshotRunning(run)
   }
 
   notify(sessionId, toolCallId, message) {
     const run = this.resolveRun(sessionId, toolCallId)
-    run.notify?.(message)
+    return run.notify?.(message)
   }
 
   async waitForScript({
@@ -385,7 +434,11 @@ export class ScriptRunManager {
     const run = this.resolveRun(sessionId, toolCallId)
 
     if (action === 'status') {
-      return run.status === 'running' ? this.snapshotRunning(run) : this.snapshotTerminal(run)
+      if (run.status === 'running') return this.snapshotRunning(run)
+      run.notifiedBackgroundComplete = true
+      const snapshot = this.snapshotTerminal(run)
+      this.markRunConsumed(run)
+      return snapshot
     }
 
     if (action === 'wait') {
@@ -399,7 +452,9 @@ export class ScriptRunManager {
       }
       if (run.status !== 'running') {
         run.notifiedBackgroundComplete = true
-        return this.snapshotTerminal(run)
+        const snapshot = this.snapshotTerminal(run)
+        this.markRunConsumed(run)
+        return snapshot
       }
       return this.snapshotRunning(run)
     }
@@ -419,7 +474,9 @@ export class ScriptRunManager {
         }
       }
       run.notifiedBackgroundComplete = true
-      return this.snapshotTerminal(run)
+      const snapshot = this.snapshotTerminal(run)
+      this.markRunConsumed(run)
+      return snapshot
     }
 
     throw new Error(`Unsupported wait_for_script action "${action}"`)

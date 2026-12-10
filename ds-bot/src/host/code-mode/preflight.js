@@ -1,5 +1,5 @@
 import * as acorn from 'acorn'
-import { TOP_LEVEL_ONLY_TOOLS, safeIdent } from './sdk-gen.js'
+import { TOP_LEVEL_ONLY_TOOLS, adaptToolInputSchema, safeIdent } from './sdk-gen.js'
 
 const MAX_DIAGNOSTICS = 8
 const CLOSING_LINE = 'The script did not run; no tool was called.'
@@ -392,8 +392,9 @@ export function preflightScript({
     const rawSchema = schemaMap.get(binding.toolName)
     if (!rawSchema || typeof rawSchema !== 'object') return
 
-    const schema = effectiveObjectSchema(rawSchema, rawSchema)
-    if (!schema) return
+    const baseSchema = effectiveObjectSchema(rawSchema, rawSchema)
+    if (!baseSchema) return
+    const schema = adaptToolInputSchema(binding.toolName, baseSchema)
 
     const required = Array.isArray(schema.required) ? schema.required : []
     const props = schema.properties && typeof schema.properties === 'object' ? schema.properties : {}

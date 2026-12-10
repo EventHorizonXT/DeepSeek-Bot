@@ -452,3 +452,103 @@ test('session with no run_code or wait_for_script events returns messages unchan
   assert.deepEqual(fromEvents, messages)
   assertValidLlmHistory(fromEvents)
 })
+
+test('installBotCodeMode wires rt.projectCodeModeHistory into llm/stream when a Bot switches back to off mode', async t => {
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+
+  const seenRequests = []
+  const llmService = {
+    stream(options) {
+      return ctx.waterfall(llmService, 'llm/stream', options, () => {
+        seenRequests.push(options)
+        return (async function* () {
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        })()
+      })
+    },
+  }
+  ctx.provide('llm')
+  ctx.set('llm', llmService)
+
+  const userMsg = makeUser('Inspect README.md')
+  const scriptAssistant = makeAssistant([
+    { type: 'text', text: 'Reading via script.' },
+    { type: 'tool-call', id: 'rc-off-1', name: 'run_code', arguments: '{"code":"await tools.read({path:\\"README.md\\"})"}' },
+  ])
+  const scriptResult = makeToolResult('rc-off-1', '[Script completed · 0.2 s · 1 call]')
+  const waitAssistant = makeAssistant([
+    { type: 'tool-call', id: 'wait-off-1', name: 'wait_for_script', arguments: '{"toolCallId":"rc-off-1"}' },
+  ])
+  const waitResult = makeToolResult('wait-off-1', '[Script completed · 0.2 s · 1 call]')
+  const followUpUser = makeUser('Now summarize it')
+  const history = [userMsg, scriptAssistant, scriptResult, waitAssistant, waitResult, followUpUser]
+
+  const sessionEvents = [
+    { seq: 0, type: 'tool/ptc-dispatch-start', data: { rootCallId: 'rc-off-1', parentCallId: 'rc-off-1', subCallId: 'rc-off-1:ptc:1', name: 'read', arguments: { path: 'README.md' } } },
+    { seq: 1, type: 'tool/ptc-dispatch', data: { rootCallId: 'rc-off-1', parentCallId: 'rc-off-1', subCallId: 'rc-off-1:ptc:1', name: 'read', arguments: { path: 'README.md' }, isError: false, content: [{ type: 'text', text: '# DS Bot' }] } },
+  ]
+  const session = {
+    id: 'bot-off-proj',
+    seq: sessionEvents.length,
+    eventAt: seq => sessionEvents[seq],
+  }
+  ctx.provide('sessions')
+  ctx.set('sessions', { get: id => (id === 'bot-off-proj' ? session : undefined) })
+
+  const bot = { id: 'bot-off-proj', codeMode: 'script' }
+  const fakePlugin = {
+    apply() {
+      return { disposeSync() {} }
+    },
+  }
+
+  let rt
+  const fiber = ctx.plugin({
+    name: 'test-off-mode-projection',
+    apply(child) {
+      rt = {
+        ctx: child,
+        isBotSession: id => id === 'bot-off-proj',
+        selfOf: id => id,
+        botOf: id => (id === 'bot-off-proj' ? bot : undefined),
+        onSaved: () => () => {},
+        warn: () => {},
+      }
+      installBotCodeMode(rt, { ctx: child, plugin: fakePlugin, config: { mode: 'script' }, defaultEnabled: false })
+    },
+  })
+  await fiber
+
+  const drainStream = async options => {
+    const chunks = []
+    for await (const chunk of llmService.stream(options)) chunks.push(chunk)
+    assert.ok(chunks.length > 0)
+  }
+
+  // 1. In `script` mode, history with run_code is NOT rewritten.
+  await drainStream({ sessionId: 'bot-off-proj', messages: history, tools: [{ name: 'run_code' }] })
+  assert.equal(seenRequests.length, 1)
+  assert.strictEqual(seenRequests[0].messages, history)
+
+  // 2. After switching to `off` mode, llm/stream projects run_code/wait_for_script via rt.projectCodeModeHistory.
+  bot.codeMode = 'off'
+  await drainStream({ sessionId: 'bot-off-proj', messages: history, tools: [{ name: 'read' }] })
+  assert.equal(seenRequests.length, 2)
+  const projected = seenRequests[1].messages
+  assert.notStrictEqual(projected, history)
+  assertValidLlmHistory(projected)
+  const readCall = projected[1].content.find(b => b.type === 'tool-call')
+  assert.deepEqual(readCall, { type: 'tool-call', id: 'rc-off-1:ptc:1', name: 'read', arguments: '{"path":"README.md"}' })
+  assert.equal(projected[2].role, 'tool')
+  assert.equal(projected[2].toolCallId, 'rc-off-1:ptc:1')
+  assert.equal(projected[2].content[0].text, '# DS Bot')
+
+  // 3. Plain non-script history in `off` mode passes through untouched with zero copy.
+  const plainHistory = [userMsg, makeAssistant([{ type: 'text', text: 'Hi' }])]
+  await drainStream({ sessionId: 'bot-off-proj', messages: plainHistory, tools: [{ name: 'read' }] })
+  assert.equal(seenRequests.length, 3)
+  assert.strictEqual(seenRequests[2].messages, plainHistory)
+
+  await fiber.dispose()
+})

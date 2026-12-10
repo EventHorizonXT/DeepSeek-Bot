@@ -714,3 +714,77 @@ test('manager: foreground timeout -> background completion wakeup, approval paus
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('memory hygiene: ScriptOutputLedger omits entries, clears echoIndex on close, and ScriptRunManager prunes completed runs LRU', async () => {
+  const dir = makeTempDir('ds-bot-mem-')
+  const completedEvents = []
+  const manager = new ScriptRunManager({
+    foregroundWaitMs: 500,
+    maxCompletedRuns: 2,
+    onBackgroundComplete: evt => completedEvents.push(evt),
+  })
+  try {
+    // 1) ScriptOutputLedger omits unused entries array and clears echoIndex on close()
+    const ledger = new ScriptOutputLedger({ logDir: dir, sessionId: 'm1', callId: 'c1' })
+    assert.equal('entries' in ledger, false)
+    ledger.recordNestedResult({ handle: 'r1', toolName: 'bash', label: 'big', value: 'A'.repeat(2048) })
+    assert.ok(ledger.echoIndex.size > 0)
+    ledger.admitText({ value: 'hello' })
+    assert.equal('entries' in ledger, false)
+    ledger.close()
+    assert.equal(ledger.echoIndex.size, 0)
+
+    // 2) Running scripts are never pruned while completed/consumed runs obey LRU capacity
+    let releaseActive
+    const activeGate = new Promise(resolve => { releaseActive = resolve })
+    await manager.startRun({
+      sessionId: 'm1',
+      toolCallId: 'run-active',
+      startInBackground: true,
+      ledger: new ScriptOutputLedger({ logDir: dir, sessionId: 'm1', callId: 'run-active' }),
+      async executeFn() {
+        await activeGate
+        return { status: 'completed' }
+      },
+    })
+
+    for (const id of ['run-1', 'run-2']) {
+      const res = await manager.startRun({
+        sessionId: 'm1',
+        toolCallId: id,
+        ledger: new ScriptOutputLedger({ logDir: dir, sessionId: 'm1', callId: id }),
+        async executeFn() { return { status: 'completed' } },
+      })
+      assert.equal(res.status, 'completed')
+    }
+
+    // Touch run-1 so run-2 becomes least-recently-used
+    const touched = await manager.waitForScript({ sessionId: 'm1', toolCallId: 'run-1', action: 'status' })
+    assert.equal(touched.status, 'completed')
+
+    // Adding run-3 evicts run-2 while retaining run-active, run-1, and run-3
+    await manager.startRun({
+      sessionId: 'm1',
+      toolCallId: 'run-3',
+      ledger: new ScriptOutputLedger({ logDir: dir, sessionId: 'm1', callId: 'run-3' }),
+      async executeFn() { return { status: 'completed' } },
+    })
+
+    const remainingIds = manager.listRuns('m1').map(r => r.toolCallId)
+    assert.ok(remainingIds.includes('run-active'), 'running script must never be evicted')
+    assert.ok(remainingIds.includes('run-1'), 'recently touched run-1 must survive LRU eviction')
+    assert.ok(remainingIds.includes('run-3'), 'newest run-3 must remain')
+    assert.equal(remainingIds.includes('run-2'), false, 'least-recently-used run-2 must be evicted')
+
+    releaseActive()
+    await delay(20)
+    assert.equal(completedEvents.length, 1)
+    assert.equal(completedEvents[0].toolCallId, 'run-active')
+    // Active run completed and was consumed via onBackgroundComplete -> total completed runs capped at 2
+    const finalCompleted = manager.listRuns('m1').filter(r => r.status !== 'running')
+    assert.equal(finalCompleted.length, 2)
+  } finally {
+    manager.disposeAll()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
