@@ -86189,7 +86189,7 @@ function isValidIpv6(inner) {
         if (!isValidIpv4(seg)) return null;
         out.push("0", "0");
       } else {
-        if (!/^[0-9a-f]{1,4}$/iu.test(seg)) return null;
+        if (!/^[0-9A-Fa-f]{1,4}$/.test(seg)) return null;
         out.push(seg);
       }
     }
@@ -86208,9 +86208,9 @@ function isValidHostname(host) {
   if (raw === "" || raw.length > 253) return false;
   const labels2 = raw.split(".");
   const last = labels2[labels2.length - 1];
-  if (/^(?:0x[0-9a-f]+|\d+)$/iu.test(last)) return isValidIpv4(raw);
+  if (/^(?:0[Xx][0-9A-Fa-f]+|[0-9]+)$/.test(last)) return isValidIpv4(raw);
   for (const label of labels2) {
-    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu.test(label)) return false;
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label)) return false;
   }
   return true;
 }
@@ -86241,7 +86241,7 @@ function safeHttpsUrl(value) {
   if (typeof value !== "string" || hasControlChar(value)) return void 0;
   const trimmed2 = value.trim();
   if (trimmed2.includes("\\") || /\s/u.test(trimmed2)) return void 0;
-  const match = /^https:\/\/([^/?#]+)([/?#].*)?$/iu.exec(trimmed2);
+  const match = /^[Hh][Tt][Tt][Pp][Ss]:\/\/([^/?#]+)([/?#].*)?$/.exec(trimmed2);
   if (!match) return void 0;
   const authority = parseAuthority(match[1]);
   if (authority === null) return void 0;

@@ -44,7 +44,7 @@ function isValidIpv6(inner) {
         if (!isValidIpv4(seg)) return null
         out.push('0', '0')
       } else {
-        if (!/^[0-9a-f]{1,4}$/iu.test(seg)) return null
+        if (!/^[0-9A-Fa-f]{1,4}$/.test(seg)) return null
         out.push(seg)
       }
     }
@@ -65,11 +65,11 @@ function isValidHostname(host) {
   const labels = raw.split('.')
   const last = labels[labels.length - 1]
   // Per WHATWG URL §3.5.3, a host ending in a numeric label is parsed strictly as IPv4.
-  if (/^(?:0x[0-9a-f]+|\d+)$/iu.test(last)) return isValidIpv4(raw)
-  // Restrict hostnames to ASCII LDH labels (including punycode `xn--...`) so Node,
-  // browsers, and React Native 0.88 (which lacks UTS#46 IDNA checks) agree identically.
+  if (/^(?:0[Xx][0-9A-Fa-f]+|[0-9]+)$/.test(last)) return isValidIpv4(raw)
+  // Restrict hostnames to explicit ASCII LDH labels (no `/iu` Unicode case folding, which
+  // would admit U+212A `K` / U+017F `ſ`) so Node, browsers, and React Native 0.88 agree identically.
   for (const label of labels) {
-    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu.test(label)) return false
+    if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label)) return false
   }
   return true
 }
@@ -110,7 +110,7 @@ export function safeHttpsUrl(value) {
   if (typeof value !== 'string' || hasControlChar(value)) return undefined
   const trimmed = value.trim()
   if (trimmed.includes('\\') || /\s/u.test(trimmed)) return undefined
-  const match = /^https:\/\/([^/?#]+)([/?#].*)?$/iu.exec(trimmed)
+  const match = /^[Hh][Tt][Tt][Pp][Ss]:\/\/([^/?#]+)([/?#].*)?$/.exec(trimmed)
   if (!match) return undefined
   const authority = parseAuthority(match[1])
   if (authority === null) return undefined

@@ -1019,6 +1019,9 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
     'https://[:::]',
     'https://999.999.999.999/',
     'https://\u0301example.com/',
+    'https://\u212a.example/',
+    'https://\u017f.example/',
+    'http\u017f://modelgo.ai/',
     'https://modelgo.ai/a\\b',
     'https://modelgo.ai/\r\nx',
     'https://modelgo.ai/\r\n',
@@ -1065,6 +1068,9 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
     'https://[:::]',
     'https://999.999.999.999/',
     'https://\u0301example.com/',
+    'https://\u212a.example/',
+    'https://\u017f.example/',
+    'http\u017f://modelgo.ai/',
     'https://\\modelgo.ai',
     'https://modelgo.ai/a\\b',
     'https://modelgo.ai/\nfoo',
@@ -1123,11 +1129,11 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
         this.password = ''
         this.hostname = m[2].split(':')[0]
       }
-      // Mirror React Native 0.88 URL.js quirk: injects `/` before `#` only when there is no `/` after `://` before `#`.
+      // Mirror React Native 0.88 URL.js quirk: replaces `#` with `/#` when there is no `/` after `://` before `#`.
       const afterScheme = input.slice(m[1].length + 3)
       const rawHashIdx = afterScheme.indexOf('#')
       const mangled = rawHashIdx >= 0 && !afterScheme.slice(0, rawHashIdx).includes('/')
-        ? `${input.slice(0, m[1].length + 3 + rawHashIdx)}/${afterScheme.slice(rawHashIdx)}`
+        ? `${input.slice(0, m[1].length + 3)}${afterScheme.replaceAll('#', '/#')}`
         : input
       const hIdx = mangled.indexOf('#')
       const beforeH = hIdx >= 0 ? mangled.slice(0, hIdx) : mangled
@@ -1148,7 +1154,7 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
       notes: { en: { items: ['Highlight'], sponsor: { title: 'ModelGo', body: 'One key.', url: 'https://modelgo.ai?ref=dsbot#pricing' } } },
     }, 'en')
     assert.equal(rnQueryHash.sponsor.url, 'https://modelgo.ai/?ref=dsbot#pricing', 'RN URL shim must not corrupt ?ref=dsbot#pricing into ?ref=dsbot/#pricing')
-    for (const invalidOnRn of ['https://modelgo.ai:broken/', 'https://[:::]', 'https://999.999.999.999/', 'https://\u0301example.com/']) {
+    for (const invalidOnRn of ['https://modelgo.ai:broken/', 'https://[:::]', 'https://999.999.999.999/', 'https://\u0301example.com/', 'https://\u212a.example/', 'https://\u017f.example/', 'http\u017f://modelgo.ai/']) {
       const rnBad = selectReleaseNotes({
         version: '0.4.10',
         notes: { en: { items: ['Highlight'], sponsor: { title: 'ModelGo', body: 'One key.', url: invalidOnRn } } },
