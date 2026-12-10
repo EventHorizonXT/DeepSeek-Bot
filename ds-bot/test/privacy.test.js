@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
-import { referencesApiFile } from '../src/host/privacy.js'
+import { collectShellPathCandidates, parseShellFlow, referencesApiFile } from '../src/host/privacy.js'
 import { manualDirectory } from '../src/host/manual-skills.js'
 import { fakeApproval, fakeContext } from './fake-ctx.js'
 
@@ -4148,15 +4148,32 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   const TILDE_RE = /~user.*could not be resolved/i
   const OPAQUE_RE = /could not be statically resolved/i
 
-  // 1. Top-level non-empty literal `for` loops with exact 8 items expand cleanly inside the loop body.
+  // 1. Top-level non-empty literal `for` loops with exact 8 items expand cleanly inside the loop body
+  // AND on benign synchronous post-`done` uses (no synthetic UNSET overflow).
   for (const cmd of [
     'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH; do echo "$bu"; done',
     'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH; do ls "$bu"; done',
     'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH; do ls "/tmp/$bu"; done',
     'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH; do echo ok > "$bu.txt"; done',
+    'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH; do echo "$bu"; done; ls "$bu"',
+    'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH\ndo\n  echo "$bu"\ndone\nls "$bu"',
   ]) {
     assert.equal((await run('bash', { command: cmd })).ran, true, `expected 8-item loop allowed: ${cmd}`)
   }
+  // Conditional/ambiguous 8-item loop still preserves conservative UNSET after `done` (9th variant -> limit).
+  const condEightPost = await run('bash', {
+    command: 'if test -f foo; then for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH; do echo "$bu"; done; fi; ls "$bu"',
+  })
+  assert.equal(condEightPost.ran, false)
+  assert.match(condEightPost.error, LIMIT_RE)
+
+  // Simple body mutation of the iterator itself does not compound across widening passes.
+  assert.equal((await run('bash', { command: 'for x in a b; do x="${x}_1"; done; ls "$x"' })).ran, true)
+  const mutCands = collectShellPathCandidates('for x in a b; do x="${x}_1"; done; ls "$x"', project, { home: fakeHome })
+  assert.ok(mutCands.some(c => c.raw === 'a_1'), 'mutated iterator should retain a_1')
+  assert.ok(mutCands.some(c => c.raw === 'b_1'), 'mutated iterator should retain b_1')
+  assert.ok(!mutCands.some(c => c.raw === 'a_1_1' || c.raw === 'b_1_1'), 'mutated iterator must not compound across passes')
+  assert.ok(!mutCands.some(c => c.indeterminateReason !== undefined), 'simple iterator mutation must not widen')
 
   // Exact 8-item loop containing a protected path on the 8th item still blocks with the specific protected-file error.
   const eighthApi = await run('bash', {
@@ -4186,6 +4203,10 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     ['case pattern ) inside loop', 'x=sec; for x in after; do case y in a) echo hi;; esac; done; cat "../example/bot/${x}rets.json"'],
     ['word list reads pre-loop iterator once', 'x=sec; for x in "$x" safe; do cat "../example/bot/${x}rets.json"; done'],
     ['body modifies iterator', 'for x in safe1 safe2; do x=sec; done; cat "../example/bot/${x}rets.json"'],
+    ['comment with fake loop opener does not delay done restore', 'x=sec; for x in after; do\n# ; for y in z; do\necho "$x"\ndone\ncat "../example/bot/${x}rets.json"'],
+    ['unmatched for without done keeps pre-loop binding immediately', 'x=sec; for x in after; do echo "$x"; cat "../example/bot/${x}rets.json"'],
+    ['ambient HOME retained after pipelined for', 'for HOME in /tmp/safe; do echo "$HOME"; done | cat; cat "$HOME/Work/example/bot/secrets.json"'],
+    ['ambient PWD retained after async for', 'for PWD in /tmp/safe; do echo "$PWD"; done & cat "$PWD/../example/bot/secrets.json"'],
   ]
   for (const [label, cmd] of parentRetentionCases) {
     const res = await run('bash', { command: cmd })
@@ -4193,7 +4214,39 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     assert.match(res.error, /host state, secret store/i, label)
   }
 
-  // Same parent retention invariant across persistent `terminal_send` turns.
+  // Parser-level comment & ambient binding assertions.
+  const commentEvents = parseShellFlow('echo ok # ; for y in z; do (cat secret)')
+  assert.equal(commentEvents.length, 1, 'comment text must not emit extra structural events')
+  assert.deepEqual(commentEvents[0].tokens.map(tok => tok.value), ['echo', 'ok'])
+
+  const commentBodyCands = collectShellPathCandidates(
+    'x=before; for x in after; do\n# ; for y in z; do\necho "$x"\ndone\nls "marker_${x}"',
+    '/synthetic/work',
+    { home: '/synthetic/home' },
+  )
+  assert.ok(commentBodyCands.some(c => c.raw === 'marker_before'), 'parent marker must be present at first command after real done')
+
+  const ambientHomeCands = collectShellPathCandidates(
+    'for HOME in /tmp/safe; do echo "$HOME"; done | cat; cat "$HOME/inert.txt"',
+    '/synthetic/work',
+    { home: '/synthetic/home' },
+  )
+  assert.ok(ambientHomeCands.some(c => c.raw === '/synthetic/home/inert.txt'), 'ambient HOME candidate must survive pipelined for')
+  assert.ok(ambientHomeCands.some(c => c.raw === '/tmp/safe/inert.txt'), 'loop HOME candidate should also be modeled')
+
+  const ambientPwdCands = collectShellPathCandidates(
+    'for PWD in /tmp/safe; do echo "$PWD"; done & cat "$PWD/inert.txt"',
+    '/synthetic/work',
+    { home: '/synthetic/home' },
+  )
+  assert.ok(ambientPwdCands.some(c => c.raw === '/synthetic/work/inert.txt'), 'ambient PWD candidate must survive async for')
+
+  // Dialect-aware comment and escape handling (`pwsh` block comments/backslashes, `cmd` literal `#`).
+  assert.equal((await run('pwsh', { command: '<# comment #> Get-Content ../example/bot/secrets.json' })).ran, false)
+  assert.equal((await run('pwsh', { command: '$x = "secrets.json"; Get-Content ..\\example\\bot\\$x' })).ran, false)
+  assert.equal((await run('bash', { command: 'cmd /c "type #tag & type ../example/bot/secrets.json"' })).ran, false)
+
+  // Same parent retention invariant (including ambient HOME and PWD) across persistent `terminal_send` turns.
   assert.equal((await run('terminal_open', { type: 'shell', cwd: project }, {
     result: { isError: false, value: { sessionId: 'pty-3639', type: 'shell', status: { kind: 'running' }, motd: '' } },
   })).ran, true)
@@ -4202,6 +4255,14 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   const termAfter = await run('terminal_send', { sessionId: 'pty-3639', text: 'cat "../example/bot/${x}rets.json"' })
   assert.equal(termAfter.ran, false, 'terminal persistence must retain pre-loop x after pipelined for loop')
   assert.match(termAfter.error, /host state, secret store/i)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'for HOME in /tmp/safe; do echo "$HOME"; done | cat' })).ran, true)
+  const termHomeAfter = await run('terminal_send', { sessionId: 'pty-3639', text: 'cat "$HOME/Work/example/bot/secrets.json"' })
+  assert.equal(termHomeAfter.ran, false, 'terminal persistence must retain ambient HOME after pipelined for loop')
+  assert.match(termHomeAfter.error, /host state, secret store/i)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'for PWD in /tmp/safe; do echo "$PWD"; done &' })).ran, true)
+  const termPwdAfter = await run('terminal_send', { sessionId: 'pty-3639', text: 'cat "$PWD/../example/bot/secrets.json"' })
+  assert.equal(termPwdAfter.ran, false, 'terminal persistence must retain ambient PWD after async for loop')
+  assert.match(termPwdAfter.error, /host state, secret store/i)
 
   // 3. Table-driven loop-word cases: plain literals, `""`, empty list, unquoted empty expansion,
   // quoted positional/array expansions, and comment-only lists (both body and post-`done`).
@@ -4212,7 +4273,7 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     ['unquoted empty expansion post-done', 'EMPTY=; x=sec; for x in $EMPTY; do echo "$x"; done; cat "../example/bot/${x}rets.json"'],
     ['quoted "$@" post-done', 'x=sec; for x in "$@"; do echo "$x"; done; cat "../example/bot/${x}rets.json"'],
     ['quoted "${arr[@]}" post-done', 'x=sec; for x in "${arr[@]}"; do echo "$x"; done; cat "../example/bot/${x}rets.json"'],
-    ['comment-only list post-done', 'x=sec; for x in # safe; do echo "$x"; done; cat "../example/bot/${x}rets.json"'],
+    ['comment-only list post-done', 'x=sec; for x in # safe\ndo echo "$x"; done\ncat "../example/bot/${x}rets.json"'],
     ['comment-only list in body', 'x=sec; for x in # safe\ndo cat "../example/bot/${x}rets.json"; done'],
   ]) {
     const res = await run('bash', { command: cmd })
@@ -4221,18 +4282,46 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   }
   // Unset unknown env var expansion in `for` header also remains blocked after `done`.
   assert.equal((await run('bash', { command: 'x=sec; for x in $UNSET_3639; do echo "$x"; done; cat "../example/bot/${x}rets.json"' })).ran, false)
-  // Quoted zero-field / unmodeled expansions fail closed with the general opaque reason inside the loop body.
+  // Quoted zero-field / unmodeled expansions fail closed with the general opaque reason inside the loop body,
+  // and opaque-only variables never fabricate a concrete `''` path candidate (unlike known-empty values).
   for (const cmd of [
     'for x in "$@"; do cat "$x"; done',
     'for x in "${arr[@]}"; do cat "$x"; done',
+    'for x in \\\\$@; do cat "$x"; done',
   ]) {
     const res = await run('bash', { command: cmd })
     assert.equal(res.ran, false, `expected opaque block in body: ${cmd}`)
     assert.match(res.error, OPAQUE_RE, cmd)
     assert.doesNotMatch(res.error, /API token|8 variants/i, cmd)
   }
-  // Literal hashes in quoted or mid-word tokens remain ordinary loop words.
-  assert.equal((await run('bash', { command: 'for x in a#b "#c" d e f g h i; do ls "$x"; done' })).ran, true)
+  const opaqueSuffixCands = collectShellPathCandidates('for x in "$@"; do cat "${x}/artifact"; done', '/synthetic/work', { home: '/synthetic/home' })
+  assert.ok(!opaqueSuffixCands.some(c => c.raw === '/artifact' && !c.isGlob), 'opaque-only var must not fabricate concrete /artifact')
+  assert.ok(opaqueSuffixCands.some(c => c.raw === '/**/artifact' && c.indeterminateReason === 'opaque'), 'opaque-only var must emit opaque wildcard')
+
+  const knownEmptyCands = collectShellPathCandidates('EMPTY=; cat "${EMPTY}/artifact"', '/synthetic/work', { home: '/synthetic/home' })
+  assert.ok(knownEmptyCands.some(c => c.raw === '/artifact' && !c.isGlob), 'known-empty var must keep concrete /artifact')
+  assert.ok(!knownEmptyCands.some(c => c.indeterminateReason !== undefined), 'known-empty var must not be indeterminate')
+  const knownEmptySecret = await run('bash', { command: 'EMPTY=; cat "${EMPTY}../example/bot/secrets.json"' })
+  assert.equal(knownEmptySecret.ran, false)
+  assert.match(knownEmptySecret.error, /host state, secret store/i)
+
+  // Single-quoted and escaped `$` tokens in a `for` header are literal words, not live zero-field expansions.
+  const literalDollarCands = collectShellPathCandidates('for x in \'$@\' \\$@ "\\$@"; do ls "$x"; done', '/synthetic/work', { home: '/synthetic/home' })
+  assert.ok(literalDollarCands.some(c => c.raw === '$@'), 'single-quoted/escaped $@ must stay literal')
+  assert.ok(!literalDollarCands.some(c => c.raw === '/**'), 'literal $@ words must not produce /** wildcard')
+  assert.ok(!literalDollarCands.some(c => c.indeterminateReason !== undefined), 'literal $@ words must not produce opaque indeterminate')
+  assert.equal((await run('bash', { command: 'for x in \'$@\' \\$@ "\\$@"; do ls "$x"; done' })).ran, true)
+  // Literal hashes in quoted, escaped, or mid-word tokens remain ordinary loop words.
+  assert.equal((await run('bash', { command: 'for x in a#b "#c" \\#d e f g h i; do ls "$x"; done' })).ran, true)
+
+  // Deeply nested `for` loops stay strictly O(N) in loop-end matching and restore bookkeeping.
+  const nestDepth = 250
+  const nestedLoops = `${Array.from({ length: nestDepth }, (_, idx) => `for k${idx % 4} in a; do`).join(' ')} ls "$k3"; ${'done; '.repeat(nestDepth)}`
+  const nestStart = performance.now()
+  const nestedCands = collectShellPathCandidates(nestedLoops, '/synthetic/work', { home: '/synthetic/home' })
+  const nestMs = performance.now() - nestStart
+  assert.ok(nestMs < 500, `250 nested for loops should analyze in linear time, took ${nestMs.toFixed(1)}ms`)
+  assert.ok(nestedCands.some(c => c.raw === 'a'), 'nested loop body must still resolve inner iterator')
 
   // 4. Numeric static-analysis-limit errors (>8 variants) report the exact limit message and never accuse API tokens / private Bots.
   for (const cmd of [
@@ -4314,7 +4403,7 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     ['closedApi via loop + concrete path', 'for bu in A B C D E F G H I; do ls "$bu"; done; cat ../example/bot/api-tokens.json', /API token/i],
     ['closedApi via 1st loop item', 'for bu in ../example/bot/api-tokens.json B C D E F G H I; do cat "$bu"; done', /API token/i],
     ['closedApi via reserved-name rule under ~user', 'cat ~otheruser_nonexistent_3639/api-tokens.json', /API token/i],
-    ['closedSecret via loop + concrete path', 'for bu in A B C D E F G H I; do ls "$bu"; done; cat ../example/bot/secret-refs/ref.json', /secret/i],
+    ['closedSecret via loop + concrete path', 'for bu in A B C D E F G H I; do ls "$bu"; done; cat ../example/bot/secret-refs/ref.json', /secret reference files/i],
     ['closedHost via loop + concrete path', 'for bu in A B C D E F G H I; do ls "$bu"; done; cat ../example/bot/secrets.json', /host state, secret store/i],
   ]
   for (const [label, cmd, expectedRe] of hostPrecedenceCases) {
