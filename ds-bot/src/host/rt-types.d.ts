@@ -340,6 +340,8 @@ export interface HostRuntime {
   closeComputerWaiters: any
   /** @owner src/host/handoffs.js */
   closedWorkOf: any
+  /** @owner src/host/parts.js */
+  closeFreshDelegationSession: any
   /** @owner src/host/local-agents/index.js */
   closeLocalAgentSession: any
   /** @owner src/host/handoffs.js */
@@ -604,6 +606,8 @@ export interface HostRuntime {
   forkLocalAgentSession: any
   /** @owner src/host/session-pool.js */
   forkManagedSession: any
+  /** @owner src/host/parts.js */
+  freshDelegationSessionsOf: any
   /** @owner src/host/memory.js */
   freshMemoryView: any
   /** @owner src/host/goals.js */
@@ -790,6 +794,8 @@ export interface HostRuntime {
   isDurableProofStillValid: any
   /** @owner src/host/folders.js */
   isFolder: any
+  /** @owner src/host/parts.js */
+  isFreshDelegationSession: any
   /** @owner src/host/parts.js */
   isGroupNewPartActive: any
   /** @owner src/host/bot-tasks.js */
@@ -1078,6 +1084,8 @@ export interface HostRuntime {
   onWorkSettled: any
   /** @owner src/host/handoffs.js */
   openCall: any
+  /** @owner src/host/parts.js */
+  openFreshDelegationSession: any
   /** @owner src/host/groups.js */
   openRoomCall: any
   /** @owner src/host/room-reports.js */
@@ -1242,6 +1250,8 @@ export interface HostRuntime {
   reconcileCapabilities: any
   /** @owner src/host/bot-tasks.js */
   reconcileEndedTask: any
+  /** @owner src/host/parts.js */
+  reconcileFreshDelegations: any
   /** @owner src/host/handoffs.js */
   reconcileLostWorks: any
   /** @owner src/host/plugins/index.js */
@@ -1360,6 +1370,8 @@ export interface HostRuntime {
   resolveWorkspaceRoots: any
   /** @owner src/host/workspace-panel.js */
   resolveWorkspaceTarget: any
+  /** @owner src/host/parts.js */
+  restoreFreshDelegationOwners: any
   /** @owner src/host/parts.js */
   restoreStepInput: any
   /** @owner src/host/turns.js */
