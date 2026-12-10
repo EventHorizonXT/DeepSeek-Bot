@@ -648,7 +648,10 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     })),
     // #3091: the earlier-parts surface reports how a steered jump walk ended ('done' |
     // 'limited' | 'error'), for the jump driver's continuation channel; null clears it.
-    finishEarlierJump: status => ui.set(state => (state.jumpEarlier === undefined || state.jumpEarlier === null
+    // The verdict carries the jump id it answers: one whose walk was superseded by a newer
+    // jump before its result arrived must not pollute the new jump's state.
+    finishEarlierJump: (status, id) => ui.set(state => (state.jumpEarlier === undefined || state.jumpEarlier === null
+      || (id !== undefined && state.jumpEarlier.id !== id)
       ? state
       : status === null ? { ...state, jumpEarlier: null } : { ...state, jumpEarlier: { ...state.jumpEarlier, status } })),
     // #3091: track live EarlierParts mount count per sessionId so the plugin jump driver

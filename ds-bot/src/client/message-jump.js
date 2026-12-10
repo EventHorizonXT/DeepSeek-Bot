@@ -313,7 +313,11 @@ export function jumpToMessageThroughHistory(root, target, currentSession, isCurr
         if (typeof continuation.mounted === 'function'
           && continuation.mounted() !== true
           && now - continuationStartedAt >= continuationMountTimeoutMs) {
-          finish('exhausted')
+          // No earlier-parts surface ever answered start(): the walk in the collapsed
+          // parts never ran, so nothing was searched there — this is a plain load
+          // failure, not "the conversation ran out". Only an explicit done() verdict
+          // earns 'exhausted'.
+          finish('unavailable')
           return
         }
         timer = setTimeout(tick, 100)

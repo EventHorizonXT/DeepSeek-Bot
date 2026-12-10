@@ -417,7 +417,7 @@ function makeUiStore(initial = {}) {
   }
 }
 
-test('P1 #1: single-part and clean-part groups skip earlierContinuation, unmounted handoff ends exhausted quickly, and capped reports limited immediately', async () => {
+test('P1 #1: single-part and clean-part groups skip earlierContinuation, unmounted handoff ends unavailable quickly, and capped reports limited immediately', async () => {
   const ui = makeUiStore({})
   const singlePartRoom = { id: 'r1', sessionId: 'r1', ownParts: [] }
   const cleanPartRoom = { id: 'r2', sessionId: 'r2-p2', ownParts: ['r2'], cleanParts: ['r2'] }
@@ -446,7 +446,9 @@ test('P1 #1: single-part and clean-part groups skip earlierContinuation, unmount
   assert.deepEqual(singleOutcomes, ['exhausted'])
   assert.equal(ui.getSnapshot().jumpEarlier, undefined)
 
-  // Handoff group whose EarlierParts never mounts exits 'exhausted' after mount grace timeout (not 45s 'limited')
+  // Handoff group whose EarlierParts never mounts exits 'unavailable' after mount grace
+  // timeout: nothing was searched in the collapsed parts, so 'exhausted' would be a lie —
+  // only an explicit done() verdict earns 'exhausted'.
   const unmountedOutcomes = []
   const unmountedCont = createEarlierContinuation({
     sessionId: 'r3-p2',
@@ -463,7 +465,7 @@ test('P1 #1: single-part and clean-part groups skip earlierContinuation, unmount
     onFinished: outcome => unmountedOutcomes.push(outcome),
   })
   await new Promise(resolve => setTimeout(resolve, 350))
-  assert.deepEqual(unmountedOutcomes, ['exhausted'])
+  assert.deepEqual(unmountedOutcomes, ['unavailable'])
   assert.equal(ui.getSnapshot().jumpEarlier, null, 'unmounted fallback cleans up ui.jumpEarlier')
 
   // Explicit 'limited' status from EarlierParts (20-page cap) resolves 'limited' immediately instead of waiting 45s
@@ -484,10 +486,61 @@ test('P1 #1: single-part and clean-part groups skip earlierContinuation, unmount
   await new Promise(resolve => setTimeout(resolve, 80))
   assert.equal(ui.getSnapshot().jumpEarlier?.status, 'loading')
   const { finishEarlierJump } = teamActions({ call: async () => {}, after: p => p, partFor: id => id, roster: { getSnapshot: () => ({}) }, ui })
-  finishEarlierJump('limited')
+  finishEarlierJump('limited', ui.getSnapshot().jumpEarlier.id)
   await new Promise(resolve => setTimeout(resolve, 200))
   assert.deepEqual(cappedOutcomes, ['limited'])
   assert.equal(ui.getSnapshot().jumpEarlier, null)
+})
+
+test('P2: a delayed-mount earlier-parts surface is not falsely reported unavailable', async () => {
+  const ui = makeUiStore({})
+  const room = { id: 'r3', sessionId: 'r3-p2', ownParts: ['r3'], cleanParts: [] }
+  const pagingDone = { ready: () => true, hasMore: () => false, loading: () => false, loadOlder: () => {} }
+  let mounted = false
+  // The surface mounts 100ms after start — delayed (React render latency) but inside the
+  // 200ms grace. The mount check must not fire before the deadline: the walk proceeds and
+  // its explicit 'done' verdict earns 'exhausted'.
+  const delayedCont = createEarlierContinuation({
+    sessionId: 'r3-p2',
+    messageId: 'line:9',
+    room,
+    ui,
+    isMounted: () => mounted,
+  })
+  const outcomes = []
+  const { finishEarlierJump } = teamActions({ call: async () => {}, after: p => p, partFor: id => id, roster: { getSnapshot: () => ({}) }, ui })
+  jumpToMessageThroughHistory({ querySelectorAll: () => [] }, messageJumpTarget('r3-p2', { group: true, role: 'response', messageId: 'line:9' }), () => 'r3-p2', () => true, pagingDone, {
+    settleMs: 0,
+    maxDurationMs: 45_000,
+    continuationMountTimeoutMs: 200,
+    continuation: delayedCont,
+    onFinished: outcome => outcomes.push(outcome),
+  })
+  setTimeout(() => { mounted = true }, 100)
+  setTimeout(() => finishEarlierJump('done', ui.getSnapshot().jumpEarlier?.id), 350)
+  await new Promise(resolve => setTimeout(resolve, 150))
+  assert.deepEqual(outcomes, [], 'no verdict while the surface is still mounting within the grace window')
+  assert.equal(ui.getSnapshot().jumpEarlier?.status, 'loading')
+  await new Promise(resolve => setTimeout(resolve, 450))
+  assert.deepEqual(outcomes, ['exhausted'], 'grace-mounted walk that completes reports exhausted, not unavailable')
+})
+
+test('P2: finishEarlierJump with a stale id must not pollute a newer jump', async () => {
+  const ui = makeUiStore({})
+  const { finishEarlierJump } = teamActions({ call: async () => {}, after: p => p, partFor: id => id, roster: { getSnapshot: () => ({}) }, ui })
+  // A stale verdict for jump 1 arrives after jump 2 already owns ui.jumpEarlier: ignored.
+  ui.set(state => ({ ...state, jumpEarlier: { id: 2, sessionId: 'r1-p2', messageId: 'line:5', status: 'loading' } }))
+  finishEarlierJump('done', 1)
+  assert.deepEqual(ui.getSnapshot().jumpEarlier, { id: 2, sessionId: 'r1-p2', messageId: 'line:5', status: 'loading' }, 'stale id must not overwrite the newer jump')
+  finishEarlierJump(null, 1)
+  assert.deepEqual(ui.getSnapshot().jumpEarlier, { id: 2, sessionId: 'r1-p2', messageId: 'line:5', status: 'loading' }, 'stale id must not clear the newer jump')
+  // The matching id lands its verdict.
+  finishEarlierJump('done', 2)
+  assert.equal(ui.getSnapshot().jumpEarlier?.status, 'done')
+  // Without an id (legacy callers) the verdict still applies.
+  ui.set(state => ({ ...state, jumpEarlier: { id: 3, sessionId: 'r1-p2', messageId: 'line:6', status: 'loading' } }))
+  finishEarlierJump('limited')
+  assert.equal(ui.getSnapshot().jumpEarlier?.status, 'limited')
 })
 
 test('P1 #2: cancel(), !isCurrent(), openAgentSession, and plugin dispose never leave ui.jumpEarlier stuck on loading', async () => {

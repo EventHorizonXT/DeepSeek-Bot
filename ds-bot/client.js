@@ -36444,7 +36444,9 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     })),
     // #3091: the earlier-parts surface reports how a steered jump walk ended ('done' |
     // 'limited' | 'error'), for the jump driver's continuation channel; null clears it.
-    finishEarlierJump: (status) => ui.set((state) => state.jumpEarlier === void 0 || state.jumpEarlier === null ? state : status === null ? { ...state, jumpEarlier: null } : { ...state, jumpEarlier: { ...state.jumpEarlier, status } }),
+    // The verdict carries the jump id it answers: one whose walk was superseded by a newer
+    // jump before its result arrived must not pollute the new jump's state.
+    finishEarlierJump: (status, id) => ui.set((state) => state.jumpEarlier === void 0 || state.jumpEarlier === null || id !== void 0 && state.jumpEarlier.id !== id ? state : status === null ? { ...state, jumpEarlier: null } : { ...state, jumpEarlier: { ...state.jumpEarlier, status } }),
     // #3091: track live EarlierParts mount count per sessionId so the plugin jump driver
     // knows whether an earlier-parts surface is mounted to answer `jumpEarlier`.
     noteEarlierMounted: (sessionId, mounted2) => {
@@ -38661,7 +38663,7 @@ function jumpToMessageThroughHistory(root, target, currentSession, isCurrent, pa
           return;
         }
         if (typeof continuation.mounted === "function" && continuation.mounted() !== true && now3 - continuationStartedAt >= continuationMountTimeoutMs) {
-          finish("exhausted");
+          finish("unavailable");
           return;
         }
         timer3 = setTimeout(tick, 100);
@@ -60859,7 +60861,7 @@ function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserA
       jumpDoneFor.current = jumpState;
     } else if (step === "done" || step === "error" || step === "capped") {
       jumpDoneFor.current = jumpState;
-      actions.finishEarlierJump?.(step === "error" ? "error" : step === "capped" ? "limited" : "done");
+      actions.finishEarlierJump?.(step === "error" ? "error" : step === "capped" ? "limited" : "done", jumpState.id);
     }
     return void 0;
   }, [jumpState, view, sessionId]);

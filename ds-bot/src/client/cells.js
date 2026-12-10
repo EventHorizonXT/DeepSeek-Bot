@@ -1138,7 +1138,7 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
       jumpDoneFor.current = jumpState
     } else if (step === 'done' || step === 'error' || step === 'capped') {
       jumpDoneFor.current = jumpState
-      actions.finishEarlierJump?.(step === 'error' ? 'error' : step === 'capped' ? 'limited' : 'done')
+      actions.finishEarlierJump?.(step === 'error' ? 'error' : step === 'capped' ? 'limited' : 'done', jumpState.id)
     }
     // 'hit' stops steering silently: the row mounts with the loaded page and the DOM
     // driver highlights it. 'capped' explicitly signals 'limited' so the driver reports
