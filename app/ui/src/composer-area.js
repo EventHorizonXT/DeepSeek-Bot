@@ -32,7 +32,7 @@ import { parseNewPartLine } from '../../../ds-bot/src/client/new-part-syntax.js'
 import { composeQuotedMessage } from '../../../ds-bot/src/client/text-annotation.js'
 import { ClassicControls, ContextMeter } from './classic-controls.js'
 import { ClassicSessionFeedbackDialog } from './classic-feedback.js'
-import { ComposerMenu, activeComposerTrigger, applyTriggerText, buildComposerMenuItems, buildSlashCommands, resolveClassicCommand } from './composer-menus.js'
+import { ComposerMenu, activeComposerTrigger, applyTriggerText, loadComposerMenus, resolveClassicCommand, useComposerMenusModule } from './composer-menus.js'
 import { AgentComposerPlus, ComposerAttachments, ComposerQuotes } from './composer-rails.js'
 import { ImageLightbox } from './image-lightbox.js'
 import {
@@ -1875,8 +1875,9 @@ export const Composer = memo(function Composer({
     planActive,
   }), [isAgentChat, classicCommands, classicSkills, classicFiles, planActive])
 
-  const menuItems = useMemo(() => (trigger
-    ? buildComposerMenuItems({
+  const composerMenus = useComposerMenusModule(Boolean(trigger))
+  const menuItems = useMemo(() => (trigger && composerMenus
+    ? composerMenus.buildComposerMenuItems({
       mode: trigger.kind,
       query: trigger.query,
       quoted: trigger.quoted === true,
@@ -1891,7 +1892,7 @@ export const Composer = memo(function Composer({
       onOpenPermission: isAgentChat ? openPermissionPicker : null,
       onOpenFeedback: isAgentChat ? openSessionFeedback : null,
     })
-    : []), [trigger, roster, sessions, sessionId, actions, classicCatalog, runClassicCommand, isAgentChat, openModelPicker, openFilePicker, openPermissionPicker, openSessionFeedback])
+    : []), [trigger, composerMenus, roster, sessions, sessionId, actions, classicCatalog, runClassicCommand, isAgentChat, openModelPicker, openFilePicker, openPermissionPicker, openSessionFeedback])
   const clampedMenuIndex = menuItems.length > 0 ? Math.max(0, Math.min(menuIndex, menuItems.length - 1)) : 0
   const menuOpenRef = useRef(false)
   menuOpenRef.current = menuItems.length > 0
@@ -2098,11 +2099,14 @@ export const Composer = memo(function Composer({
     // instead of sending the literal slash text to the Bot.
     if (!isAgentChat && stagedQuotes.length === 0 && items.length === 0 && /^\/[^\s]+$/u.test(rawValue)) {
       const bare = rawValue.toLowerCase()
-      const matched = buildSlashCommands({ roster: rosterRef.current, sessionId: originSessionId, actions })
-        .find(cmd => cmd.kind !== 'insert'
-          && typeof cmd.run === 'function'
-          && (cmd.name.toLowerCase() === bare
-            || (Array.isArray(cmd.aliases) && cmd.aliases.some(alias => `/${alias}`.toLowerCase() === bare))))
+      const menusMod = await loadComposerMenus().catch(() => null)
+      const matched = menusMod
+        ? menusMod.buildSlashCommands({ roster: rosterRef.current, sessionId: originSessionId, actions })
+          .find(cmd => cmd.kind !== 'insert'
+            && typeof cmd.run === 'function'
+            && (cmd.name.toLowerCase() === bare
+              || (Array.isArray(cmd.aliases) && cmd.aliases.some(alias => `/${alias}`.toLowerCase() === bare))))
+        : null
       if (matched) {
         textRef.current = ''
         setText('')

@@ -137,6 +137,7 @@ const UI_LAZY_ALIASES = new Map([
   ['subagent-job-tool-views.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['subagent-viewer.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['delivered-image.js', resolve(lazyClientDir, 'delivered-image-lazy.js')],
+  ['composer-menus.js', resolve(lazyClientDir, 'composer-menus-lazy.js')],
   ['composer-rails.js', resolve(lazyClientDir, 'composer-rails-lazy.js')],
   ['failed-send-bar.js', resolve(lazyClientDir, 'failed-send-bar-lazy.js')],
   ['image-lightbox.js', resolve(lazyClientDir, 'image-lightbox-lazy.js')],
