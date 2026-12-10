@@ -787,11 +787,17 @@ export function install(rt) {
         rt.warn?.('ds-bot: models of %s not listed: %s', provider.id, error)
         continue
       }
+      const rawProviderName = typeof provider.name === 'string' ? provider.name.trim() : ''
+      const providerName = provider.id === 'xai-plan' && (rawProviderName === '' || /^xai(?:\s*\(plan\))?$/i.test(rawProviderName) || rawProviderName === 'xai-plan')
+        ? 'SpaceXSI (plan)'
+        : provider.id === 'xai' && (rawProviderName === '' || /^xai$/i.test(rawProviderName))
+          ? 'SpaceXSI'
+          : (rawProviderName || provider.id)
       for (const model of models) {
         entries.push({
           ref: `${provider.id}/${model.id}`,
           provider: provider.id,
-          providerName: provider.name ?? provider.id,
+          providerName,
           id: model.id,
           name: model.name ?? model.id,
           ...(model.inputModalities ? { input: [...model.inputModalities] } : {}),

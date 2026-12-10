@@ -100,11 +100,11 @@ function bench(overrides = {}, { withWindow = false, denyBlankWindow = false } =
 
 test('all xAI plan states render exact controls without exposing credentials', () => {
   const cases = [
-    [{ state: 'signed-out' }, ['Sign in with xAI']],
+    [{ state: 'signed-out' }, ['Sign in with SpaceXSI']],
     [{ state: 'signing-in', pending: { kind: 'device', userCode: 'WXYZ-9876', verificationUri: 'https://auth.x.ai/device' } }, ['Open again', 'Cancel', 'Copy']],
     [{ state: 'signing-in', pending: { kind: 'browser', url: 'https://auth.x.ai/oauth2/authorize' } }, ['Open again', 'Cancel', 'Use a device code instead', 'Did not come back here?']],
     [{ state: 'connected', account: { name: 'Ada', email: 'ada@xai.example' } }, ['Refresh models', 'Sign out']],
-    [{ state: 'needs-sign-in', account: { email: 'ada@xai.example' } }, ['Sign in with xAI', 'Sign out']],
+    [{ state: 'needs-sign-in', account: { email: 'ada@xai.example' } }, ['Sign in with SpaceXSI', 'Sign out']],
     [{ state: 'temporarily-unavailable', error: 'HTTP 403 tier limit' }, ['Retry', 'Sign out']],
   ]
   for (const [status, labels] of cases) {
@@ -121,7 +121,7 @@ test('primary sign-in uses browser flow and signing-in offers switching to devic
   const b = bench()
   const sent = []
   const signedOut = b.controls({ status: { state: 'signed-out' }, operate: (...args) => sent.push(args) })
-  buttons(signedOut).find(node => textOf(node) === 'Sign in with xAI').props.onClick()
+  buttons(signedOut).find(node => textOf(node) === 'Sign in with SpaceXSI').props.onClick()
   const browserPending = b.controls({
     status: { state: 'signing-in', pending: { kind: 'browser', url: 'https://auth.x.ai/oauth2/authorize' } },
     operate: (...args) => sent.push(args),
@@ -213,14 +213,14 @@ test('cancel closes reserved window and prevents late navigation; sign-out surfa
   }, { withWindow: true })
   b.render()
   await settle()
-  const start = b.click('Sign in with xAI')
+  const start = b.click('Sign in with SpaceXSI')
   assert.equal(b.openedWindows.length, 1)
   await b.click('Cancel')
   assert.equal(b.openedWindows[0].closed, true)
   signing.resolve({ state: 'signing-in', pending: { kind: 'device', userCode: 'LATE-1', verificationUri: 'https://auth.x.ai/device' } })
   await start
   assert.deepEqual(b.openedWindows[0].navigated, [], 'canceled sign-in must never navigate reserved window')
-  assert.match(textOf(b.render()), /Sign in to use your xAI plan/)
+  assert.match(textOf(b.render()), /Sign in to use your SpaceXSI plan/)
 
   const b2 = bench({
     xaiPlan: async () => ({ state: 'connected' }),
@@ -244,7 +244,7 @@ test('embedded webview denying about:blank still opens sign-in URL and Open agai
   }, { denyBlankWindow: true })
   b.render()
   await settle()
-  await b.click('Sign in with xAI')
+  await b.click('Sign in with SpaceXSI')
   assert.deepEqual(b.openedUrls, ['', 'https://accounts.x.ai/oauth2/authorize?state=s1'])
   b.openedUrls.length = 0
   b.click('Open again')

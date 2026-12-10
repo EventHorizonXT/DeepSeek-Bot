@@ -37,6 +37,13 @@ const CUSTOM_COMPAT = {
   },
 }
 const RESPONSES_PROVIDERS = new Set(['openai', 'xai', 'meta'])
+
+function providerDisplayName(providerId, rawName) {
+  const trimmed = typeof rawName === 'string' ? rawName.trim() : ''
+  if (providerId === XAI_PLAN_PROVIDER && (trimmed === '' || /^xai(?:\s*\(plan\))?$/i.test(trimmed) || trimmed === XAI_PLAN_PROVIDER)) return 'SpaceXSI (plan)'
+  if (providerId === 'xai' && (trimmed === '' || /^xai$/i.test(trimmed))) return 'SpaceXSI'
+  return trimmed || providerId
+}
 const COMPLETIONS_PROVIDERS = new Set([
   'ant-ling', 'baseten', 'cerebras', 'cloudflare-ai-gateway', 'cloudflare-workers-ai',
   'deepseek', 'fireworks', 'github-copilot', 'groq', 'huggingface', 'kimi-coding',
@@ -439,7 +446,7 @@ export function install(rt) {
     for (const entry of ctx.llm.listConfigurableProviders()) {
       const profile = profileOf(entry, map)
       if (entry.settingsNs === PI_AI && profile === undefined) {
-        if (entry.declared !== true) addable.push({ id: entry.provider, name: entry.displayName })
+        if (entry.declared !== true) addable.push({ id: entry.provider, name: providerDisplayName(entry.provider, entry.displayName) })
         continue
       }
       const ref = refOf(profile)
@@ -462,7 +469,7 @@ export function install(rt) {
       providers.push({
         id: entry.provider,
         ...(entry.provider === CHATGPT_PROVIDER ? { auth: 'chatgpt' } : entry.provider === XAI_PLAN_PROVIDER ? { auth: 'xai-plan' } : {}),
-        name: entry.displayName,
+        name: providerDisplayName(entry.provider, entry.displayName),
         models,
         declaredModels: declared,
         refreshable,
@@ -478,14 +485,14 @@ export function install(rt) {
     if (typeof rt.xaiPlanEndpoint === 'function' && map.has(PI_AI)
       && !providers.some(item => item.id === XAI_PLAN_PROVIDER)
       && !addable.some(item => item.id === XAI_PLAN_PROVIDER)) {
-      addable.push({ id: XAI_PLAN_PROVIDER, name: 'xAI (plan)', auth: 'xai-plan' })
+      addable.push({ id: XAI_PLAN_PROVIDER, name: 'SpaceXSI (plan)', auth: 'xai-plan' })
     }
     return { available: true, providers, addable, protocols: protocolsOf(map.get(PI_AI)), revision: map.get(PI_AI)?.revision }
   }
 
   async function writableRef(provider) {
     if (provider === CHATGPT_PROVIDER) throw invalid('Use ChatGPT sign-in and sign-out to manage this connection, not an API key.')
-    if (provider === XAI_PLAN_PROVIDER) throw invalid('Use xAI plan sign-in and sign-out to manage this connection, not an API key.')
+    if (provider === XAI_PLAN_PROVIDER) throw invalid('Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.')
     const ref = keyRefs().get(provider)
     if (ref === undefined) throw invalid(`${provider} takes no API key here`)
     if ((await usable().credentials.describe(ref)).writable === false) throw invalid(`The API key for ${provider} is set outside DS Bot and cannot be changed here`)
@@ -495,7 +502,7 @@ export function install(rt) {
   // A key is only ever written; nothing here reads one back.
   async function setProviderKey(provider, value) {
     if (provider === CHATGPT_PROVIDER) throw invalid('Use ChatGPT sign-in and sign-out to manage this connection, not an API key.')
-    if (provider === XAI_PLAN_PROVIDER) throw invalid('Use xAI plan sign-in and sign-out to manage this connection, not an API key.')
+    if (provider === XAI_PLAN_PROVIDER) throw invalid('Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.')
     const key = checkKey(value)
     await usable().credentials.set(await writableRef(provider), key)
     rt.dropCatalog()
@@ -514,7 +521,7 @@ export function install(rt) {
     const { settings, credentials } = usable()
     const provider = String(body.provider ?? '').trim()
     if (provider === CHATGPT_PROVIDER) throw invalid('Use ChatGPT sign-in to add this connection.')
-    if (provider === XAI_PLAN_PROVIDER) throw invalid('Use xAI plan sign-in to add this connection.')
+    if (provider === XAI_PLAN_PROVIDER) throw invalid('Use SpaceXSI plan sign-in to add this connection.')
     const custom = body.custom === true
     const known = custom ? await knownCatalogModels() : undefined
     const map = sections(settings)
@@ -675,7 +682,7 @@ export function install(rt) {
       if (providerId === XAI_PLAN_PROVIDER && typeof rt.xaiPlanEndpoint === 'function' && map.has(PI_AI)) {
         return {
           id: XAI_PLAN_PROVIDER,
-          name: 'xAI (plan)',
+          name: 'SpaceXSI (plan)',
           auth: 'xai-plan',
           isNew: true,
           custom: false,
@@ -843,7 +850,7 @@ export function install(rt) {
     }
     return {
       id: entry.provider,
-      name: entry.displayName,
+      name: providerDisplayName(entry.provider, entry.displayName),
       family: family ?? null,
       declared,
       ...(isNew ? { isNew: true } : {}),
@@ -855,7 +862,7 @@ export function install(rt) {
       key,
       env,
       fields,
-      displayName: { value: typeof user.displayName === 'string' ? user.displayName : '', placeholder: typeof base.displayName === 'string' ? base.displayName : entry.provider },
+      displayName: { value: typeof user.displayName === 'string' ? user.displayName : '', placeholder: providerDisplayName(entry.provider, typeof base.displayName === 'string' ? base.displayName : entry.provider) },
       baseURL: {
         value: typeof user.baseURL === 'string' ? user.baseURL : '',
         placeholder: (typeof base.baseURL === 'string' && base.baseURL) || entry.defaultBaseURL || (family === 'deepseek' ? DEEPSEEK_ENDPOINT : ''),
@@ -976,7 +983,7 @@ export function install(rt) {
     let dropRef
     if (body?.key !== undefined) {
       if (provider === CHATGPT_PROVIDER) throw invalid('Use ChatGPT sign-in and sign-out to manage this connection, not an API key.')
-      if (provider === XAI_PLAN_PROVIDER) throw invalid('Use xAI plan sign-in and sign-out to manage this connection, not an API key.')
+      if (provider === XAI_PLAN_PROVIDER) throw invalid('Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.')
       const named = refOf(profile)
       if (body.key === null) {
         if (named === undefined) throw invalid(`${provider} has no stored API key`)
@@ -1095,7 +1102,7 @@ export function install(rt) {
   // derives and no other provider names it.
   async function removeProvider(provider) {
     if (provider === CHATGPT_PROVIDER) throw invalid('Use ChatGPT sign-out to disconnect this connection; its model route is retained.')
-    if (provider === XAI_PLAN_PROVIDER) throw invalid('Use xAI plan sign-out to disconnect this connection; its model route is retained.')
+    if (provider === XAI_PLAN_PROVIDER) throw invalid('Use SpaceXSI plan sign-out to disconnect this connection; its model route is retained.')
     await repairing
     const { settings, credentials } = usable()
     const map = sections(settings)
