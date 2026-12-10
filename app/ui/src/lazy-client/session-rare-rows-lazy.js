@@ -13,6 +13,9 @@ const LazyTurnTriggerRow = createRetryableLazy(loadRareRows, m => m.TurnTriggerR
 const LazyContextInjectionRow = createRetryableLazy(loadRareRows, m => m.ContextInjectionRow)
 const LazyTurnStatusRow = createRetryableLazy(loadRareRows, m => m.TurnStatusRow)
 const LazyModelRetryRow = createRetryableLazy(loadRareRows, m => m.ModelRetryRow)
+const LazyTurnErrorRow = createRetryableLazy(loadRareRows, m => m.TurnErrorRow)
+const LazyDeliverablesRow = createRetryableLazy(loadRareRows, m => m.DeliverablesRow)
+const LazySessionChangesRow = createRetryableLazy(loadRareRows, m => m.SessionChangesRow)
 
 export function CompactionRow(props) {
   return h(Suspense, { fallback: null }, h(LazyCompactionRow, props))
@@ -31,4 +34,13 @@ export function TurnStatusRow(props) {
 }
 export function ModelRetryRow(props) {
   return h(Suspense, { fallback: null }, h(LazyModelRetryRow, props))
+}
+export function TurnErrorRow(props) {
+  return h(Suspense, { fallback: null }, h(LazyTurnErrorRow, props))
+}
+export function DeliverablesRow(props) {
+  return h(Suspense, { fallback: null }, h(LazyDeliverablesRow, props))
+}
+export function SessionChangesRow(props) {
+  return h(Suspense, { fallback: null }, h(LazySessionChangesRow, props))
 }

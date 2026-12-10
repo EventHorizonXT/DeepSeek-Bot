@@ -1,9 +1,117 @@
 // Desktop-only lazy wrappers for Classic Agent UI modules so Bot-mode cold start never
 // downloads or parses classic-sidebar, classic-controls, classic-questions, or tool views.
-import { createElement as h, Suspense, useId, useRef, useState } from 'react'
+import { createElement as h, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { probeClassicPlan, probeClassicQuestion } from '../../../../ds-bot/src/client/request-registry.js'
 import { createChunkLoader, createRetryableLazy } from '../retryable-lazy.js'
-export { FEEDBACK_CATEGORIES, feedbackErrorMessage, useSessionFeedback } from '../classic-feedback-state.js'
+
+const loadClassicFeedbackStateChunk = createChunkLoader(
+  () => import('../classic-feedback-state.js'),
+  /\/classic-feedback-state(?:-[^/?#]+)?\.js(?:$|[?#])/i,
+)
+let cachedFeedbackState = null
+let inflightFeedbackState = null
+function loadClassicFeedbackState() {
+  if (cachedFeedbackState) return Promise.resolve(cachedFeedbackState)
+  if (!inflightFeedbackState) {
+    inflightFeedbackState = loadClassicFeedbackStateChunk(0)
+      .catch(() => loadClassicFeedbackStateChunk(1))
+      .then((mod) => { cachedFeedbackState = mod; return mod })
+      .finally(() => { inflightFeedbackState = null })
+  }
+  return inflightFeedbackState
+}
+
+export function useSessionFeedback(sessionId, enabled) {
+  const [available, setAvailable] = useState(false)
+  const [items, setItems] = useState(() => new Map())
+  const [pendingIds, setPendingIds] = useState(() => new Set())
+  const itemsRef = useRef(items)
+  itemsRef.current = items
+  const queuesRef = useRef(new Map())
+  const sessionRef = useRef(sessionId)
+  sessionRef.current = sessionId
+
+  useEffect(() => {
+    setItems(new Map())
+    setPendingIds(new Set())
+    queuesRef.current.clear()
+    if (!enabled || !sessionId) {
+      setAvailable(false)
+      return undefined
+    }
+    let alive = true
+    void loadClassicFeedbackState()
+      .then(mod => mod.listSessionFeedbackRpc(sessionId))
+      .then((res) => {
+        if (!alive) return
+        setAvailable(res.available)
+        setItems(res.items)
+      })
+      .catch(() => { if (alive) setAvailable(false) })
+    return () => { alive = false }
+  }, [sessionId, enabled])
+
+  const enqueue = useCallback((messageId, fn) => {
+    const prev = queuesRef.current.get(messageId) ?? Promise.resolve()
+    const run = prev.catch(() => {}).then(async () => {
+      setPendingIds(set => new Set(set).add(messageId))
+      try {
+        return await fn()
+      } finally {
+        if (sessionRef.current === sessionId) {
+          setPendingIds((set) => {
+            const next = new Set(set)
+            next.delete(messageId)
+            return next
+          })
+        }
+      }
+    })
+    queuesRef.current.set(messageId, run)
+    return run
+  }, [sessionId])
+
+  const submit = useCallback((messageId, payload) => enqueue(messageId, async () => {
+    const mod = await loadClassicFeedbackState()
+    const current = itemsRef.current.get(messageId) ?? null
+    const outcome = await mod.submitSessionFeedbackRpc(sessionId, messageId, payload, current)
+    if (sessionRef.current !== sessionId) return { ok: false, stale: true }
+    if (outcome.ok && outcome.item) {
+      setItems((prev) => { const next = new Map(prev); next.set(messageId, outcome.item); return next })
+    } else if (outcome.code === 'version-conflict') {
+      setItems((prev) => {
+        const next = new Map(prev)
+        if (outcome.current) next.set(messageId, outcome.current)
+        else next.delete(messageId)
+        return next
+      })
+    }
+    return outcome
+  }), [sessionId, enqueue])
+
+  const retract = useCallback((messageId) => enqueue(messageId, async () => {
+    const mod = await loadClassicFeedbackState()
+    const current = itemsRef.current.get(messageId) ?? null
+    const outcome = await mod.retractSessionFeedbackRpc(sessionId, messageId, current)
+    if (sessionRef.current !== sessionId) return { ok: false, stale: true }
+    if (outcome.ok && outcome.absent) {
+      setItems((prev) => { const next = new Map(prev); next.delete(messageId); return next })
+    } else if (outcome.code === 'version-conflict') {
+      setItems((prev) => {
+        const next = new Map(prev)
+        if (outcome.current) next.set(messageId, outcome.current)
+        else next.delete(messageId)
+        return next
+      })
+    }
+    return outcome
+  }), [sessionId, enqueue])
+
+  return useMemo(
+    () => ({ available, items, pendingIds, submit, retract }),
+    [available, items, pendingIds, submit, retract],
+  )
+}
 
 const loadClassicSidebar = createChunkLoader(
   () => import('../classic-sidebar.js'),

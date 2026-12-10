@@ -2,11 +2,17 @@
 // cold start only pays for user/assistant rows and loads compaction, trigger, event,
 // context-injection, status, and model-retry rows on demand.
 import { createElement as h, memo, useEffect, useMemo, useState } from 'react'
+import { call } from '../../../ds-bot/src/client/api.js'
+import { ChangesCard } from '../../../ds-bot/src/client/changes-card.js'
+import { isAuthLikeFailure } from '../../../ds-bot/src/client/diagnostics.js'
+import { SaveFileAction } from '../../../ds-bot/src/client/file-save.js'
 import { t } from '../../../ds-bot/src/client/i18n.js'
-import { ChevronRightIcon, LayersIcon } from '../../../ds-bot/src/client/icons.js'
+import { ChevronRightIcon, FolderIcon, LayersIcon } from '../../../ds-bot/src/client/icons.js'
 import { BotMark, RoomAvatar } from '../../../ds-bot/src/client/mark.js'
 import { clockLabel, messageClock } from '../../../ds-bot/src/client/text.js'
-import { DeepView } from '../../../ds-bot/src/client/ui/deep-view.js'
+import { FailureCell, failureText } from '../../../ds-bot/src/client/turn-error.js'
+import { DeepView, DeepViewFileRows } from '../../../ds-bot/src/client/ui/deep-view.js'
+import { DeliveredImage } from './delivered-image.js'
 
 export const CompactionRow = memo(function CompactionRow({ row }) {
   const [open, setOpen] = useState(false)
@@ -210,4 +216,183 @@ export const ModelRetryRow = memo(function ModelRetryRow({ row }) {
     failureDetail ? h('div', { className: 'dsb-retry-detail' },
       h('span', { className: 'dsb-retry-label' }, t('Reason')),
       h('span', null, failureDetail)) : null))
+})
+
+export const TurnErrorRow = memo(function TurnErrorRow({ row, bot, sessionId, useRoster, useTurnClock, actions }) {
+  if (typeof useRoster === 'function' && typeof useTurnClock === 'function') {
+    return h(FailureCell, {
+      node: { data: { ...row.error, turn: row.turn } },
+      sessionId,
+      useRoster,
+      useTurnClock,
+      actions,
+    })
+  }
+  const code = row.error?.code ?? ''
+  const text = failureText(code, { name: bot?.name ?? t('This Bot'), provider: t('The model service'), status: row.error?.status })
+  const title = isAuthLikeFailure(code, row.error?.status) ? code : (row.error?.message || code || undefined)
+  return h('div', { className: 'bt-fail', 'data-settled': '', role: 'status', title },
+    h('div', { className: 'bt-fail-head' }, h('span', { className: 'bt-fail-dot', 'aria-hidden': true }), h('span', { className: 'bt-fail-text' }, text)))
+})
+
+const COLLAPSED_DELIVERABLES = 4
+
+const OpenExternalDeliverableIcon = () => h('svg', {
+  width: 14, height: 14, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor',
+  strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+}, h('path', { d: 'M11 4h5v5' }), h('path', { d: 'M16 4l-7 7' }), h('path', { d: 'M15 11.5V15a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 15V6.5A1.5 1.5 0 0 1 5.5 5H9' }))
+
+export const DeliverablesRow = memo(function DeliverablesRow({ row, sessionId, cwd, onOpenFile, onRevealFolder, actions }) {
+  const files = Array.isArray(row.files) ? row.files : []
+  if (files.length === 0) return null
+
+  const openExternal = (filePath) => {
+    if (!sessionId || !filePath) return
+    void call('workspace-open', {
+      sessionId,
+      path: filePath,
+      action: 'open',
+      ...(cwd ? { expectedRoot: cwd } : {}),
+    }).catch(() => { actions?.notice?.(t('Could not open this file')) })
+  }
+
+  const revealInFolder = (filePath) => {
+    if (!filePath) return
+    if (sessionId) {
+      void call('workspace-open', {
+        sessionId,
+        path: filePath,
+        action: 'reveal',
+        ...(cwd ? { expectedRoot: cwd } : {}),
+      }).catch(() => {
+        if (typeof onRevealFolder === 'function') onRevealFolder(filePath)
+        else actions?.notice?.(t('Could not reveal this file'))
+      })
+      return
+    }
+    onRevealFolder?.(filePath)
+  }
+
+  const items = files.map((file, index) => {
+    const fileIndex = Number.isInteger(file.index) ? file.index : index
+    const name = String(file.path ?? '').split(/[\\/]/).filter(Boolean).at(-1) || file.path
+    const actionUrl = sessionId && Number.isInteger(row.seq)
+      ? `present://file?sessionId=${encodeURIComponent(sessionId)}&seq=${row.seq}&index=${fileIndex}`
+      : ''
+    return {
+      key: `${sessionId}:${row.seq}:${fileIndex}:${file.path}`,
+      name,
+      path: file.path,
+      description: file.description || '',
+      actionUrl,
+      image: Boolean(actionUrl && /\.(?:png|jpe?g|gif|webp)$/i.test(name)),
+    }
+  })
+
+  const rowActions = (item) => [
+    (sessionId || typeof onRevealFolder === 'function')
+      ? {
+          key: 'reveal',
+          dataAction: 'reveal',
+          label: t('Reveal in folder'),
+          icon: h(FolderIcon),
+          onClick: () => revealInFolder(item.path),
+        }
+      : null,
+    sessionId
+      ? {
+          key: 'open-external',
+          dataAction: 'open-external',
+          label: t('Open externally'),
+          icon: h(OpenExternalDeliverableIcon),
+          onClick: () => openExternal(item.path),
+        }
+      : null,
+    item.actionUrl
+      ? { key: 'save', render: () => h(SaveFileAction, { actionUrl: item.actionUrl }) }
+      : null,
+  ]
+
+  return h(DeepViewFileRows, {
+    files: items,
+    collapseAt: COLLAPSED_DELIVERABLES,
+    ariaLabel: t('Delivered files'),
+    onOpen: typeof onOpenFile === 'function' ? item => onOpenFile(item.path) : null,
+    actions: rowActions,
+    renderImage: (item, card) => h(DeliveredImage, {
+      key: item.key,
+      card,
+      actionUrl: item.actionUrl,
+      name: item.name,
+      description: item.description,
+    }),
+  })
+})
+
+const SESSION_CHANGES_CACHE_MAX = 128
+const sessionChangesCache = new Map()
+const sessionChangesInflight = new Map()
+
+function readCachedSessionChanges(key) {
+  if (!sessionChangesCache.has(key)) return undefined
+  const value = sessionChangesCache.get(key)
+  sessionChangesCache.delete(key)
+  sessionChangesCache.set(key, value)
+  return value
+}
+
+function writeCachedSessionChanges(key, value) {
+  if (sessionChangesCache.has(key)) sessionChangesCache.delete(key)
+  sessionChangesCache.set(key, value)
+  if (sessionChangesCache.size > SESSION_CHANGES_CACHE_MAX) {
+    const oldest = sessionChangesCache.keys().next().value
+    if (oldest !== undefined) sessionChangesCache.delete(oldest)
+  }
+}
+
+export const SessionChangesRow = memo(function SessionChangesRow({ row, sessionId, actions }) {
+  const cacheKey = sessionId && Number.isInteger(row.seq) ? `${sessionId}:${row.seq}` : ''
+  const [changes, setChanges] = useState(() => (cacheKey ? (readCachedSessionChanges(cacheKey) ?? null) : null))
+  useEffect(() => {
+    if (!cacheKey) return undefined
+    const cached = readCachedSessionChanges(cacheKey)
+    if (cached !== undefined) {
+      setChanges(cached)
+      return undefined
+    }
+    let alive = true
+    let pending = sessionChangesInflight.get(cacheKey)
+    if (!pending) {
+      pending = Promise.resolve(call('workspace-changes', { sessionId, seq: row.seq }))
+        .then((res) => {
+          if (!Array.isArray(res?.files) || res.files.length === 0) return null
+          return {
+            sessionId,
+            seq: row.seq,
+            turn: res.turn,
+            total: res.total,
+            added: res.added,
+            deleted: res.deleted,
+            files: res.files.map((file, idx) => ({
+              index: Number.isInteger(file.index) ? file.index : idx,
+              path: file.display ?? file.path,
+              rawPath: file.path,
+              added: file.added,
+              deleted: file.deleted,
+              ...(file.binary === true ? { binary: true } : {}),
+              ...(file.oversized === true ? { oversized: true } : {}),
+            })),
+          }
+        })
+        .catch(() => null)
+        .finally(() => { sessionChangesInflight.delete(cacheKey) })
+      sessionChangesInflight.set(cacheKey, pending)
+    }
+    void pending.then((next) => {
+      if (next !== null) writeCachedSessionChanges(cacheKey, next)
+      if (alive && next !== null) setChanges(next)
+    })
+    return () => { alive = false }
+  }, [cacheKey, sessionId, row.seq])
+  return changes ? h(ChangesCard, { changes, actions }) : null
 })

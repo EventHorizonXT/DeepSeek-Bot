@@ -9,13 +9,10 @@ import { call } from '../../../ds-bot/src/client/api.js'
 import { BtwTurnTail } from '../../../ds-bot/src/client/btw.js'
 import { AgentActivityRow, Bubbles, EarlierParts, NewDivider, PartLine, ThinkingRow, ToolCell, isBotTool, unseenSince } from '../../../ds-bot/src/client/cells.js'
 import { primeEarlierPages } from '../../../ds-bot/src/client/earlier-cache.js'
-import { ChangesCard } from '../../../ds-bot/src/client/changes-card.js'
 import { MarkdownText, fileExtension, fileSizeText, writeClipboard } from '../../../ds-bot/src/client/dsh-primitives.js'
 import { JsonBlock } from './json-block.js'
-import { SaveFileAction } from '../../../ds-bot/src/client/file-save.js'
 import { FOLD_HUGE, useFold } from '../../../ds-bot/src/client/fold.js'
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, FileIcon, FolderIcon, ImageIcon } from '../../../ds-bot/src/client/icons.js'
-import { DeepViewFileRows } from '../../../ds-bot/src/client/ui/deep-view.js'
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, FileIcon, ImageIcon } from '../../../ds-bot/src/client/icons.js'
 import { t } from '../../../ds-bot/src/client/i18n.js'
 import { LearningTurnTail } from '../../../ds-bot/src/client/learning-card.js'
 import { BotMark } from '../../../ds-bot/src/client/mark.js'
@@ -27,20 +24,17 @@ import { messageAnchor, sessionEventMessageId } from '../../../ds-bot/src/client
 import { deepEqual } from '../../../ds-bot/src/client/sources.js'
 import { clockLabel, elapsedLabel, messageClock, normalizeFileLinks } from '../../../ds-bot/src/client/text.js'
 import { layoutOf, thinkingShown } from '../../../ds-bot/src/client/themes.js'
-import { FailureCell, failureText } from '../../../ds-bot/src/client/turn-error.js'
-import { isAuthLikeFailure } from '../../../ds-bot/src/client/diagnostics.js'
 import { ViaTag, contentParts, mentionableBots } from '../../../ds-bot/src/client/user-message.js'
 import { AnsweredReply } from '../../../ds-bot/src/client/widget-cell.js'
 import { openSessionFollow } from './api.js'
 import { claimPrefetchedSessionFollow } from './boot-prefetch.js'
 import { ComputerToolView, isComputerToolName } from './browser-computer-tool-views.js'
 import { ClassicFeedbackActions, ClassicFeedbackDialog, useSessionFeedback } from './classic-feedback.js'
-import { DeliveredImage } from './delivered-image.js'
 import { ImageContextMenu, ImageLightbox, defaultImageFilename } from './image-lightbox.js'
 import { resolveSubagentCatalog } from './subagent-job-tool-views.js'
 import { getAppLocale } from './locale.js'
 import { MarkdownImageSession } from './markdown-image.js'
-import { CompactionRow, ContextInjectionRow, ModelRetryRow, SessionEventRow, TurnStatusRow, TurnTriggerRow } from './session-rare-rows.js'
+import { CompactionRow, ContextInjectionRow, DeliverablesRow, ModelRetryRow, SessionChangesRow, SessionEventRow, TurnErrorRow, TurnStatusRow, TurnTriggerRow } from './session-rare-rows.js'
 import { buildSessionRowParts, extractTurnFacts, groupClassicTurnRows } from './session-transcript.js'
 import { CHAT_NODE_SLOT, SlotErrorBoundary, SlotOutlet, slots as defaultSlots, useSlotEntries } from './slots.js'
 import { UserMessageText, copyableUserText } from './user-text.js'
@@ -71,16 +65,12 @@ const PAGE_SIZE = 40
 const MAX_SESSION_LOG_CACHE = 6
 const MAX_CACHED_SESSION_EVENTS = 250
 const MAX_SESSION_LOG_CACHE_BYTES = 16 * 1024 * 1024
-const SESSION_CHANGES_CACHE_MAX = 128
 const SEPARATOR_GAP_MS = 30 * 60 * 1000
 const EMPTY_OBJ = {}
 const EMPTY_WORK = { bots: {}, approvals: [] }
 const NO_OBJECT_HOOK = selector => selector(EMPTY_OBJ)
 const NO_WORK_HOOK = selector => selector(EMPTY_WORK)
 const NO_HELD_CARDS_HOOK = () => undefined
-
-const sessionChangesCache = new Map()
-const sessionChangesInflight = new Map()
 
 function estimateValueBytes(value, depth = 0) {
   if (value === null || value === undefined) return 8
@@ -1374,23 +1364,6 @@ const AssistantRow = memo(function AssistantRow({
         : null) : null)
 })
 
-const TurnErrorRow = memo(function TurnErrorRow({ row, bot, sessionId, useRoster, useTurnClock, actions }) {
-  if (typeof useRoster === 'function' && typeof useTurnClock === 'function') {
-    return h(FailureCell, {
-      node: { data: { ...row.error, turn: row.turn } },
-      sessionId,
-      useRoster,
-      useTurnClock,
-      actions,
-    })
-  }
-  const code = row.error?.code ?? ''
-  const text = failureText(code, { name: bot?.name ?? t('This Bot'), provider: t('The model service'), status: row.error?.status })
-  const title = isAuthLikeFailure(code, row.error?.status) ? code : (row.error?.message || code || undefined)
-  return h('div', { className: 'bt-fail', 'data-settled': '', role: 'status', title },
-    h('div', { className: 'bt-fail-head' }, h('span', { className: 'bt-fail-dot', 'aria-hidden': true }), h('span', { className: 'bt-fail-text' }, text)))
-})
-
 // Returns true if the tool call tree (root or any nested PTC sub-call) contains a
 // Bot-level tool rendered by DS Bot's `ToolCell`.
 function hasBotToolInTree(block) {
@@ -1505,100 +1478,6 @@ const SessionToolRow = memo(function SessionToolRow({
  * tool call cards via `tool.call.toolview` / DS Bot `ToolCell` / `GenericToolCard`,
  * compaction checkpoints, Bot/schedule events, and failed turns).
  */
-const COLLAPSED_DELIVERABLES = 4
-
-const OpenExternalDeliverableIcon = () => h('svg', {
-  width: 14, height: 14, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor',
-  strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
-}, h('path', { d: 'M11 4h5v5' }), h('path', { d: 'M16 4l-7 7' }), h('path', { d: 'M15 11.5V15a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 15V6.5A1.5 1.5 0 0 1 5.5 5H9' }))
-
-const DeliverablesRow = memo(function DeliverablesRow({ row, sessionId, cwd, onOpenFile, onRevealFolder, actions }) {
-  const files = Array.isArray(row.files) ? row.files : []
-  if (files.length === 0) return null
-
-  const openExternal = (filePath) => {
-    if (!sessionId || !filePath) return
-    void call('workspace-open', {
-      sessionId,
-      path: filePath,
-      action: 'open',
-      ...(cwd ? { expectedRoot: cwd } : {}),
-    }).catch(() => { actions?.notice?.(t('Could not open this file')) })
-  }
-
-  const revealInFolder = (filePath) => {
-    if (!filePath) return
-    if (sessionId) {
-      void call('workspace-open', {
-        sessionId,
-        path: filePath,
-        action: 'reveal',
-        ...(cwd ? { expectedRoot: cwd } : {}),
-      }).catch(() => {
-        if (typeof onRevealFolder === 'function') onRevealFolder(filePath)
-        else actions?.notice?.(t('Could not reveal this file'))
-      })
-      return
-    }
-    onRevealFolder?.(filePath)
-  }
-
-  const items = files.map((file, index) => {
-    const fileIndex = Number.isInteger(file.index) ? file.index : index
-    const name = String(file.path ?? '').split(/[\\/]/).filter(Boolean).at(-1) || file.path
-    const actionUrl = sessionId && Number.isInteger(row.seq)
-      ? `present://file?sessionId=${encodeURIComponent(sessionId)}&seq=${row.seq}&index=${fileIndex}`
-      : ''
-    return {
-      key: `${sessionId}:${row.seq}:${fileIndex}:${file.path}`,
-      name,
-      path: file.path,
-      description: file.description || '',
-      actionUrl,
-      image: Boolean(actionUrl && /\.(?:png|jpe?g|gif|webp)$/i.test(name)),
-    }
-  })
-
-  const rowActions = (item) => [
-    (sessionId || typeof onRevealFolder === 'function')
-      ? {
-          key: 'reveal',
-          dataAction: 'reveal',
-          label: t('Reveal in folder'),
-          icon: h(FolderIcon),
-          onClick: () => revealInFolder(item.path),
-        }
-      : null,
-    sessionId
-      ? {
-          key: 'open-external',
-          dataAction: 'open-external',
-          label: t('Open externally'),
-          icon: h(OpenExternalDeliverableIcon),
-          onClick: () => openExternal(item.path),
-        }
-      : null,
-    item.actionUrl
-      ? { key: 'save', render: () => h(SaveFileAction, { actionUrl: item.actionUrl }) }
-      : null,
-  ]
-
-  return h(DeepViewFileRows, {
-    files: items,
-    collapseAt: COLLAPSED_DELIVERABLES,
-    ariaLabel: t('Delivered files'),
-    onOpen: typeof onOpenFile === 'function' ? item => onOpenFile(item.path) : null,
-    actions: rowActions,
-    renderImage: (item, card) => h(DeliveredImage, {
-      key: item.key,
-      card,
-      actionUrl: item.actionUrl,
-      name: item.name,
-      description: item.description,
-    }),
-  })
-})
-
 function turnFactsSignature(facts) {
   if (!facts?.turns && !Array.isArray(facts?.userMessages)) return ''
   const parts = [`open:${facts.openTurn ?? ''}`]
@@ -1613,70 +1492,6 @@ function turnFactsSignature(facts) {
   }
   return parts.join('|')
 }
-
-function readCachedSessionChanges(key) {
-  if (!sessionChangesCache.has(key)) return undefined
-  const value = sessionChangesCache.get(key)
-  sessionChangesCache.delete(key)
-  sessionChangesCache.set(key, value)
-  return value
-}
-
-function writeCachedSessionChanges(key, value) {
-  if (sessionChangesCache.has(key)) sessionChangesCache.delete(key)
-  sessionChangesCache.set(key, value)
-  if (sessionChangesCache.size > SESSION_CHANGES_CACHE_MAX) {
-    const oldest = sessionChangesCache.keys().next().value
-    if (oldest !== undefined) sessionChangesCache.delete(oldest)
-  }
-}
-
-const SessionChangesRow = memo(function SessionChangesRow({ row, sessionId, actions }) {
-  const cacheKey = sessionId && Number.isInteger(row.seq) ? `${sessionId}:${row.seq}` : ''
-  const [changes, setChanges] = useState(() => (cacheKey ? (readCachedSessionChanges(cacheKey) ?? null) : null))
-  useEffect(() => {
-    if (!cacheKey) return undefined
-    const cached = readCachedSessionChanges(cacheKey)
-    if (cached !== undefined) {
-      setChanges(cached)
-      return undefined
-    }
-    let alive = true
-    let pending = sessionChangesInflight.get(cacheKey)
-    if (!pending) {
-      pending = Promise.resolve(call('workspace-changes', { sessionId, seq: row.seq }))
-        .then((res) => {
-          if (!Array.isArray(res?.files) || res.files.length === 0) return null
-          return {
-            sessionId,
-            seq: row.seq,
-            turn: res.turn,
-            total: res.total,
-            added: res.added,
-            deleted: res.deleted,
-            files: res.files.map((file, idx) => ({
-              index: Number.isInteger(file.index) ? file.index : idx,
-              path: file.display ?? file.path,
-              rawPath: file.path,
-              added: file.added,
-              deleted: file.deleted,
-              ...(file.binary === true ? { binary: true } : {}),
-              ...(file.oversized === true ? { oversized: true } : {}),
-            })),
-          }
-        })
-        .catch(() => null)
-        .finally(() => { sessionChangesInflight.delete(cacheKey) })
-      sessionChangesInflight.set(cacheKey, pending)
-    }
-    void pending.then((next) => {
-      if (next !== null) writeCachedSessionChanges(cacheKey, next)
-      if (alive && next !== null) setChanges(next)
-    })
-    return () => { alive = false }
-  }, [cacheKey, sessionId, row.seq])
-  return changes ? h(ChangesCard, { changes, actions }) : null
-})
 
 const TurnTailRow = memo(function TurnTailRow({ row, sessionId, useRoster, actions }) {
   if (typeof actions?.turnFacts !== 'function' || typeof actions?.watchTurns !== 'function') return null
