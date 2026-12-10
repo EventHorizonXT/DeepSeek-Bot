@@ -3452,6 +3452,7 @@ export const DE = {
   "Hand-off paused": "Übergabe pausiert",
   "Paused after {count} relays": "Nach {count} Weitergaben pausiert",
   "Open in chat": "Im Chat ansehen",
+  "Dismiss all": "Alle schließen",
   "Handled": "Erledigt",
   "Nothing waits for you": "Nichts wartet auf dich",
   "No new replies": "Keine neuen Antworten",
