@@ -354,6 +354,10 @@ export interface HostRuntime {
   cloudAuthToken: any
   /** @owner src/host/cloud-auth.js */
   cloudAuthView: any
+  /** @owner src/host/bot-code-mode.js */
+  codeModeDeltaFor: any
+  /** @owner src/host/bot-code-mode.js */
+  codeModeFor: any
   /** @owner src/host/computer/index.js */
   computerEndpoint: any
   /** @owner src/host/computer/index.js */
@@ -920,6 +924,8 @@ export interface HostRuntime {
   liveRoomActivityJobTurn: any
   /** @owner src/host/btw.js, src/host/side.js, src/host/store.js (legacy overwrite) */
   load: any
+  /** @owner src/host/capabilities.js */
+  loadedPacksOf: any
   /** @owner src/host/secrets.js */
   loadSecrets: any
   /** @owner src/host/local-agents/index.js */
@@ -1192,6 +1198,8 @@ export interface HostRuntime {
   privateClash: any
   /** @owner src/host/privacy.js */
   privateOwnerOf: any
+  /** @owner src/host/bot-code-mode.js */
+  projectCodeModeHistory: any
   /** @owner src/host/secrets.js */
   projectGroupFile: any
   /** @owner src/host/memory.js */
