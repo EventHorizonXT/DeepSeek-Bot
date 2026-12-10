@@ -61,14 +61,15 @@ function isValidIpv6(inner) {
 function isValidHostname(host) {
   if (!host || host.startsWith('.') || host.includes('..')) return false
   const raw = host.endsWith('.') ? host.slice(0, -1) : host
-  if (raw === '') return false
+  if (raw === '' || raw.length > 253) return false
   const labels = raw.split('.')
   const last = labels[labels.length - 1]
   // Per WHATWG URL §3.5.3, a host ending in a numeric label is parsed strictly as IPv4.
   if (/^(?:0x[0-9a-f]+|\d+)$/iu.test(last)) return isValidIpv4(raw)
+  // Restrict hostnames to ASCII LDH labels (including punycode `xn--...`) so Node,
+  // browsers, and React Native 0.88 (which lacks UTS#46 IDNA checks) agree identically.
   for (const label of labels) {
-    if (label.length === 0 || label.length > 63) return false
-    if (!/^[\p{L}\p{N}\p{M}](?:[\p{L}\p{N}\p{M}-]*[\p{L}\p{N}\p{M}])?$/u.test(label)) return false
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu.test(label)) return false
   }
   return true
 }

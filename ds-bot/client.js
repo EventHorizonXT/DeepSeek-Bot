@@ -86205,13 +86205,12 @@ function isValidIpv6(inner) {
 function isValidHostname(host) {
   if (!host || host.startsWith(".") || host.includes("..")) return false;
   const raw = host.endsWith(".") ? host.slice(0, -1) : host;
-  if (raw === "") return false;
+  if (raw === "" || raw.length > 253) return false;
   const labels2 = raw.split(".");
   const last = labels2[labels2.length - 1];
   if (/^(?:0x[0-9a-f]+|\d+)$/iu.test(last)) return isValidIpv4(raw);
   for (const label of labels2) {
-    if (label.length === 0 || label.length > 63) return false;
-    if (!/^[\p{L}\p{N}\p{M}](?:[\p{L}\p{N}\p{M}-]*[\p{L}\p{N}\p{M}])?$/u.test(label)) return false;
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu.test(label)) return false;
   }
   return true;
 }
