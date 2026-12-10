@@ -4936,6 +4936,71 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
       'verified cd /tmp resolves both concrete alternatives of mixed PWD binding',
     )
     assert.ok(!cmdVerified.candidates.some(c => c.indeterminateReason !== undefined))
+
+    // Assignment BEFORE directory verification must carry uncertainty from an ambient PWD
+    // onto the destination variable alongside known candidate strings, while an assignment
+    // AFTER a verified `cd /tmp` captures its concrete value(s) with no uncertainty.
+    const assignBeforeVerifyPosix = analyzeShellFlow('X="$PWD"', undefined, { home: '/synthetic/home' }, {
+      initialBases: mixedPwdJoined.cwds,
+      initialLocalVars: mixedPwdJoined.localVars,
+      initialUncertain: true,
+      checkUncertainCwd: true,
+      dialect: 'posix',
+    })
+    const xBeforeEntry = assignBeforeVerifyPosix.endState.localVars.get('X')
+    assert.ok(
+      xBeforeEntry?.includes('/synthetic/explicit_abs') && xBeforeEntry?.includes('/synthetic/old_cwd'),
+      'assignment under uncertain cwd retains known candidate strings',
+    )
+    assert.ok(
+      xBeforeEntry?.some(v => typeof v === 'symbol'),
+      'assignment under uncertain cwd retains uncertainty sentinel on destination variable',
+    )
+    const useAssignedBeforeVerify = analyzeShellFlow('X="$PWD"; cat "$X/file.txt"', undefined, { home: '/synthetic/home' }, {
+      initialBases: mixedPwdJoined.cwds,
+      initialLocalVars: mixedPwdJoined.localVars,
+      initialUncertain: true,
+      checkUncertainCwd: true,
+      dialect: 'posix',
+    })
+    assert.equal(useAssignedBeforeVerify.uncertainCwdBlocked, true, 'using variable assigned from unverified mixed PWD stays blocked')
+    assert.ok(useAssignedBeforeVerify.candidates.some(c => c.indeterminateReason === 'cwd'))
+    const pureAmbientAssignBeforeVerify = analyzeShellFlow('X="$PWD"; cat "$X/file.txt"', '/synthetic/old_cwd', { home: '/synthetic/home' }, {
+      initialUncertain: true,
+      checkUncertainCwd: true,
+      dialect: 'posix',
+    })
+    assert.equal(pureAmbientAssignBeforeVerify.uncertainCwdBlocked, true, 'using variable assigned from unverified ambient PWD stays blocked')
+    assert.ok(pureAmbientAssignBeforeVerify.candidates.some(c => c.indeterminateReason === 'cwd'))
+    const unrelatedAssignUnderUncertain = analyzeShellFlow('Y=/synthetic/safe_abs; cat "$Y/file.txt"', '/synthetic/old_cwd', { home: '/synthetic/home' }, {
+      initialUncertain: true,
+      checkUncertainCwd: true,
+      dialect: 'posix',
+    })
+    assert.equal(unrelatedAssignUnderUncertain.uncertainCwdBlocked, false, 'unrelated absolute assignment under uncertain cwd stays allowed')
+    const assignAfterVerifyPosix = analyzeShellFlow('cd /tmp\nX="$PWD"\ncd /synthetic/later\ncat "$X/file.txt"', '/synthetic/old_cwd', { home: '/synthetic/home' }, {
+      initialUncertain: true,
+      checkUncertainCwd: true,
+      dialect: 'posix',
+    })
+    assert.equal(assignAfterVerifyPosix.uncertainCwdBlocked, false)
+    assert.ok(assignAfterVerifyPosix.candidates.some(c => c.raw === '/tmp/file.txt'), 'assignment after verified cd /tmp captures /tmp')
+    assert.ok(!assignAfterVerifyPosix.candidates.some(c => c.raw === '/synthetic/later/file.txt'), 'captured value stays bound to assignment-time cwd')
+    assert.ok(!assignAfterVerifyPosix.candidates.some(c => c.indeterminateReason !== undefined))
+    const assignAfterVerifyCmd = analyzeShellFlow('cd /tmp\nset X=%PWD%\ncat "%X%/file.txt"', undefined, { home: '/synthetic/home' }, {
+      initialBases: mixedCmdPwd.cwds,
+      initialLocalVars: mixedCmdPwd.localVars,
+      initialUncertain: true,
+      checkUncertainCwd: true,
+      dialect: 'cmd',
+    })
+    assert.equal(assignAfterVerifyCmd.uncertainCwdBlocked, false)
+    assert.ok(
+      assignAfterVerifyCmd.candidates.some(c => c.raw === '/tmp/file.txt')
+        && assignAfterVerifyCmd.candidates.some(c => c.raw === '/synthetic/explicit_abs/file.txt'),
+      'cmd assignment after verified cd /tmp captures both concrete alternatives',
+    )
+    assert.ok(!assignAfterVerifyCmd.candidates.some(c => c.indeterminateReason !== undefined))
   }
 
   // Saturated overlays (`overflowedAll`) must treat exact and case-insensitive Windows spellings

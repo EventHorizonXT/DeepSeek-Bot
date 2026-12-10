@@ -493,6 +493,7 @@ const asShell = (path) => {
 const SHELL_GLOB_RE = /[*?[{`$]/
 const SHELL_VAR_UNSET = Symbol('shell-var-unset')
 const SHELL_VAR_AMBIENT_PWD = Symbol('shell-var-ambient-pwd')
+const SHELL_PWD_UNCERTAIN = Symbol('shell-pwd-uncertain')
 const SHELL_VAR_INDETERMINATE_LIMIT = Symbol('shell-var-indeterminate-limit')
 const SHELL_VAR_INDETERMINATE_TILDE = Symbol('shell-var-indeterminate-tilde')
 const SHELL_VAR_INDETERMINATE_OPAQUE = Symbol('shell-var-indeterminate-opaque')
@@ -744,7 +745,7 @@ function lookupShellVar(name, vars, pwd) {
     case 'DSH_HOME': return vars.dshHome
     case 'DS_BOT_HOME': return vars.botHome
     case 'DS_BOT_USER_DSH_HOME': return vars.userDshHome
-    case 'PWD': return pwd
+    case 'PWD': return pwd === SHELL_PWD_UNCERTAIN ? SHELL_VAR_INDETERMINATE_OPAQUE : pwd
     case 'USER':
     case 'USERNAME': return vars.username || undefined
     default: return undefined
@@ -779,7 +780,7 @@ function materializeAmbientPwd(values, pwd) {
   const out = []
   for (const v of values) {
     if (v === SHELL_VAR_AMBIENT_PWD) {
-      if (pwd !== undefined) out.push(pwd)
+      if (pwd !== undefined && pwd !== SHELL_PWD_UNCERTAIN) out.push(pwd)
       else out.push(SHELL_VAR_INDETERMINATE_OPAQUE)
     } else {
       out.push(v)
@@ -971,7 +972,9 @@ function resolveShellVarValues(name, vars, pwd, localVars, { caseInsensitive = f
       }
       if (overflowed) {
         const builtin = lookupShellVar(name, vars, pwd)
-        return builtin !== undefined ? [builtin, SHELL_VAR_INDETERMINATE_OPAQUE] : [SHELL_VAR_INDETERMINATE_OPAQUE]
+        return builtin !== undefined && builtin !== SHELL_VAR_INDETERMINATE_OPAQUE
+          ? [builtin, SHELL_VAR_INDETERMINATE_OPAQUE]
+          : [SHELL_VAR_INDETERMINATE_OPAQUE]
       }
     } else {
       const direct = getLocalVarEntry(localVars, name)
@@ -981,7 +984,9 @@ function resolveShellVarValues(name, vars, pwd, localVars, { caseInsensitive = f
       }
       if (hasOverflowedVar(localVars, name)) {
         const builtin = lookupShellVar(name, vars, pwd)
-        return builtin !== undefined ? [builtin, SHELL_VAR_INDETERMINATE_OPAQUE] : [SHELL_VAR_INDETERMINATE_OPAQUE]
+        return builtin !== undefined && builtin !== SHELL_VAR_INDETERMINATE_OPAQUE
+          ? [builtin, SHELL_VAR_INDETERMINATE_OPAQUE]
+          : [SHELL_VAR_INDETERMINATE_OPAQUE]
       }
     }
   }
@@ -1073,9 +1078,10 @@ function hasProvablyEmptyForLoop(forHeader, nextSep, rawTokens, stripped, loopEn
   return !rawTokens.some(t => t.redir)
 }
 
-function expandForHeaderWords(header, vars, bases, sourceVars) {
+function expandForHeaderWords(header, vars, bases, sourceVars, { cwdUncertain = false } = {}) {
   const expandedWords = []
   let hasOpaque = header.fragmented
+  const evalBases = cwdUncertain ? [...bases, SHELL_PWD_UNCERTAIN] : bases
   for (const tok of header.wordTokens) {
     if (tok.hasZeroFieldExpansion) {
       hasOpaque = true
@@ -1087,7 +1093,7 @@ function expandForHeaderWords(header, vars, bases, sourceVars) {
       expandedWords.push(tok.value)
       continue
     }
-    for (const baseDir of bases) {
+    for (const baseDir of evalBases) {
       const meta = expandShellTokenVariantsWithMeta(tok.value, vars, baseDir, sourceVars)
       expandedWords.push(...meta.values)
       if (meta.indeterminate) {
@@ -1099,7 +1105,7 @@ function expandForHeaderWords(header, vars, bases, sourceVars) {
   return expandedWords
 }
 
-function snapshotLocalVar(map, name, vars, bases) {
+function snapshotLocalVar(map, name, vars, bases, { cwdUncertain = false } = {}) {
   const entry = getLocalVarEntry(map, name)
   if (entry !== undefined) {
     return {
@@ -1116,6 +1122,7 @@ function snapshotLocalVar(map, name, vars, bases) {
       const def = lookupShellVar(name, vars, baseDir)
       if (def !== undefined) ambient.push(def)
     }
+    if (cwdUncertain && name.toUpperCase() === 'PWD') ambient.push(SHELL_VAR_INDETERMINATE_OPAQUE)
     const uniqueAmbient = [...new Set(ambient)]
     if (uniqueAmbient.length > 0) {
       return { values: uniqueAmbient, overflowed: false }
@@ -3456,7 +3463,7 @@ function stripShellCompoundKeywords(tokens, branchDepth, loopDepth = 0, braceDep
   }
 }
 
-function applyShellAssignments(tokens, vars, bases, localVars, { conditional = false } = {}) {
+function applyShellAssignments(tokens, vars, bases, localVars, { conditional = false, cwdUncertain = false } = {}) {
   const expandRhs = (raw, sourceVars = localVars) => {
     const out = []
     let indeterminateReason
@@ -3467,6 +3474,12 @@ function applyShellAssignments(tokens, vars, bases, localVars, { conditional = f
         indeterminateReason = mergeIndeterminateReason(indeterminateReason, meta.indeterminateReason ?? 'opaque')
       }
     }
+    if (cwdUncertain) {
+      const uncertainMeta = expandShellTokenVariantsWithMeta(raw, vars, SHELL_PWD_UNCERTAIN, sourceVars)
+      if (uncertainMeta.indeterminate) {
+        indeterminateReason = mergeIndeterminateReason(indeterminateReason, uncertainMeta.indeterminateReason ?? 'opaque')
+      }
+    }
     return packShellVarValues(out, indeterminateReason)
   }
   const defaultsFor = (name) => {
@@ -3475,6 +3488,7 @@ function applyShellAssignments(tokens, vars, bases, localVars, { conditional = f
       const def = lookupShellVar(name, vars, baseDir)
       if (def !== undefined) out.push(def)
     }
+    if (cwdUncertain && name.toUpperCase() === 'PWD') out.push(SHELL_VAR_INDETERMINATE_OPAQUE)
     return out.length > 0 ? [...new Set(out)] : undefined
   }
 
@@ -3535,6 +3549,12 @@ function applyShellAssignments(tokens, vars, bases, localVars, { conditional = f
         out.push(...meta.values)
         if (meta.indeterminate) {
           indeterminateReason = mergeIndeterminateReason(indeterminateReason, meta.indeterminateReason ?? 'opaque')
+        }
+      }
+      if (cwdUncertain) {
+        const uncertainMeta = expandShellTokenVariantsWithMeta(assign.raw, vars, SHELL_PWD_UNCERTAIN, targetMap)
+        if (uncertainMeta.indeterminate) {
+          indeterminateReason = mergeIndeterminateReason(indeterminateReason, uncertainMeta.indeterminateReason ?? 'opaque')
         }
       }
       leadingMetas.set(li, { raw: assign.raw, perBase })
@@ -4434,13 +4454,13 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initia
             recordLocalVar(simVars, initialForBinding.loopVar, initialForBinding.expandedWords, { conditional: false })
           }
         } else {
-          const expandedWords = expandForHeaderWords(forHeader, vars, bases, simVars)
+          const expandedWords = expandForHeaderWords(forHeader, vars, bases, simVars, { cwdUncertain: simCwdUncertain })
           if (expandedWords.length > 0) {
             recordLocalVar(simVars, forHeader.loopVar, expandedWords, { conditional: true })
           }
         }
       }
-      const { cmdVars } = applyShellAssignments(tokens, vars, bases, simVars, { conditional: true })
+      const { cmdVars } = applyShellAssignments(tokens, vars, bases, simVars, { conditional: true, cwdUncertain: simCwdUncertain })
       if (widenCwd) {
         const cmdIdx = skipCommandWrappers(tokens)
         const cmdName = cmdIdx !== -1 ? normalizeCommandName(tokens[cmdIdx].value) : ''
@@ -5039,8 +5059,8 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
       localVars = createLocalVarOverlay(localVars)
       andFallback = null
     }
-    const forExpandedWords = forHeader !== null ? expandForHeaderWords(forHeader, vars, bases, localVars) : null
-    const preLoopSnap = forHeader !== null ? snapshotLocalVar(localVars, forHeader.loopVar, vars, bases) : null
+    const forExpandedWords = forHeader !== null ? expandForHeaderWords(forHeader, vars, bases, localVars, { cwdUncertain }) : null
+    const preLoopSnap = forHeader !== null ? snapshotLocalVar(localVars, forHeader.loopVar, vars, bases, { cwdUncertain }) : null
 
     // On entering an outermost loop (`for`/`while`/`until`/`select`) in the current frame,
     // run two-pass widening over the loop body so variables mutated across iterations and
@@ -5112,7 +5132,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
       }
     }
 
-    const { cmdVars, leadingMetas } = applyShellAssignments(tokens, vars, bases, localVars, { conditional })
+    const { cmdVars, leadingMetas } = applyShellAssignments(tokens, vars, bases, localVars, { conditional, cwdUncertain })
     const exempt = searchPatternTokenIndices(tokens)
     const recursiveInfo = analyzeRecursiveCommand(tokens, exempt)
     const cdInfo = extractCdTarget(tokens)
