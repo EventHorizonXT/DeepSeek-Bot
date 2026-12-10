@@ -6262,6 +6262,12 @@ export function install(rt) {
   // opened before or during room estimation are never interrupted below hard.
   async function tryIdleContextSwitch(agent, { tokens, lines, overflow = false, local = false, recordRoomFailure = true }) {
     if (switches.has(agent.id) || !isAgentIdle(agent)) return false
+    if (overflow && (autoSwitchChains.get(agent.id)?.resumeSwitches ?? 0) >= AUTO_SWITCH_RESUME_LIMIT) {
+      autoSwitchChains.delete(agent.id)
+      if (recordRoomFailure) recordNoRoom(agent, tokens, { hard: true })
+      rt.warn('ds-bot: pausing idle overflow auto-switches for %s after %d consecutive switches', agent.id, AUTO_SWITCH_RESUME_LIMIT)
+      return false
+    }
     const evaluateGuard = () => {
       const currentTokens = local ? sizeOf(agent.session) : tokensOf(agent.session)
       const effectiveHard = (currentTokens ?? tokens ?? 0) >= lines.hard || overflow

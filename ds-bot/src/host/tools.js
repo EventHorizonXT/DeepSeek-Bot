@@ -998,7 +998,7 @@ export function install(rt) {
       },
       fresh: {
         type: 'boolean',
-        description: 'Applies to work delegated from a Bot chat that returns to you. When true, runs in a clean, isolated one-shot context on the target Bot instead of its continuous main chat (inheriting its workspace, model, permissions, privacy, and memory) and auto-archives when settled. Defaults to false.',
+        description: 'Run in a clean one-shot context instead of the target Bot\'s chat; auto-archives when settled (default false).',
       },
       request_id: {
         type: 'string',
