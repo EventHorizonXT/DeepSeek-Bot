@@ -86164,19 +86164,58 @@ function hasControlChar(text) {
   }
   return false;
 }
+function parseAuthority(authority) {
+  if (!authority || authority.includes("@")) return null;
+  if (authority.startsWith("[")) {
+    const match = /^\[([0-9a-f:.]+)\](?::(\d{1,5}))?$/iu.exec(authority);
+    if (!match) return null;
+    if (match[2] !== void 0) {
+      const port = Number(match[2]);
+      if (port < 1 || port > 65535) return null;
+    }
+    return authority;
+  }
+  if (authority.includes("[") || authority.includes("]")) return null;
+  const colonIdx = authority.indexOf(":");
+  const host = colonIdx < 0 ? authority : authority.slice(0, colonIdx);
+  if (host === "" || host.startsWith(".") || host.includes("..") || !/^[\p{L}\p{N}\p{M}.-]+$/u.test(host)) {
+    return null;
+  }
+  if (colonIdx >= 0) {
+    const portStr = authority.slice(colonIdx + 1);
+    if (!/^\d{1,5}$/u.test(portStr)) return null;
+    const port = Number(portStr);
+    if (port < 1 || port > 65535) return null;
+  }
+  return authority;
+}
 function safeHttpsUrl(value) {
   if (typeof value !== "string" || hasControlChar(value)) return void 0;
   const trimmed2 = value.trim();
-  if (trimmed2.includes("\\") || !/^https:\/\/[^/?#]/iu.test(trimmed2)) return void 0;
+  if (trimmed2.includes("\\") || /\s/u.test(trimmed2)) return void 0;
+  const match = /^https:\/\/([^/?#]+)([/?#].*)?$/iu.exec(trimmed2);
+  if (!match) return void 0;
+  const authority = parseAuthority(match[1]);
+  if (authority === null) return void 0;
+  const rest = match[2] ?? "";
+  let originUrl;
   try {
-    const parsed = new URL(trimmed2);
-    if (parsed.protocol !== "https:" || parsed.hostname === "" || parsed.username !== "" || parsed.password !== "") {
-      return void 0;
-    }
-    return parsed.href;
+    originUrl = new URL(`https://${authority}/`);
   } catch {
     return void 0;
   }
+  if (originUrl.protocol !== "https:" || originUrl.hostname === "") return void 0;
+  if ((originUrl.username ?? "") !== "" || (originUrl.password ?? "") !== "") return void 0;
+  try {
+    const parsed = new URL(trimmed2);
+    if (parsed.protocol === "https:" && parsed.hostname === originUrl.hostname && (parsed.username ?? "") === "" && (parsed.password ?? "") === "") {
+      return parsed.href;
+    }
+  } catch {
+  }
+  const base = originUrl.href.endsWith("/") ? originUrl.href.slice(0, -1) : originUrl.href;
+  const suffix = rest === "" ? "/" : rest.startsWith("/") ? rest : `/${rest}`;
+  return `${base}${suffix}`;
 }
 function normalizeSponsorValue(raw) {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return void 0;

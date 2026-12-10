@@ -20,26 +20,80 @@ function hasControlChar(text) {
   return false
 }
 
+function parseAuthority(authority) {
+  if (!authority || authority.includes('@')) return null
+  if (authority.startsWith('[')) {
+    const match = /^\[([0-9a-f:.]+)\](?::(\d{1,5}))?$/iu.exec(authority)
+    if (!match) return null
+    if (match[2] !== undefined) {
+      const port = Number(match[2])
+      if (port < 1 || port > 65535) return null
+    }
+    return authority
+  }
+  if (authority.includes('[') || authority.includes(']')) return null
+  const colonIdx = authority.indexOf(':')
+  const host = colonIdx < 0 ? authority : authority.slice(0, colonIdx)
+  if (
+    host === ''
+    || host.startsWith('.')
+    || host.includes('..')
+    || !/^[\p{L}\p{N}\p{M}.-]+$/u.test(host)
+  ) {
+    return null
+  }
+  if (colonIdx >= 0) {
+    const portStr = authority.slice(colonIdx + 1)
+    if (!/^\d{1,5}$/u.test(portStr)) return null
+    const port = Number(portStr)
+    if (port < 1 || port > 65535) return null
+  }
+  return authority
+}
+
 /**
  * Validate an external https:// URL; rejects non-HTTPS schemes, authority-less forms
- * like `https:example.com`, embedded credentials, control chars, and malformed URLs,
- * returning the canonical absolute URL.
+ * like `https:example.com`, embedded credentials, invalid ports, backslashes, control
+ * chars, and malformed URLs, returning a canonical absolute URL consistently across
+ * Node, browsers, and React Native's URL implementation.
  * @param {unknown} value
  * @returns {string | undefined}
  */
 export function safeHttpsUrl(value) {
   if (typeof value !== 'string' || hasControlChar(value)) return undefined
   const trimmed = value.trim()
-  if (trimmed.includes('\\') || !/^https:\/\/[^/?#]/iu.test(trimmed)) return undefined
+  if (trimmed.includes('\\') || /\s/u.test(trimmed)) return undefined
+  const match = /^https:\/\/([^/?#]+)([/?#].*)?$/iu.exec(trimmed)
+  if (!match) return undefined
+  const authority = parseAuthority(match[1])
+  if (authority === null) return undefined
+  const rest = match[2] ?? ''
+  let originUrl
   try {
-    const parsed = new URL(trimmed)
-    if (parsed.protocol !== 'https:' || parsed.hostname === '' || parsed.username !== '' || parsed.password !== '') {
-      return undefined
-    }
-    return parsed.href
+    // Validate the authority alone first so shims like React Native's URL cannot misparse
+    // an `@` in the path/query (e.g. `https://modelgo.ai/a@b`) as embedded credentials.
+    originUrl = new URL(`https://${authority}/`)
   } catch {
     return undefined
   }
+  if (originUrl.protocol !== 'https:' || originUrl.hostname === '') return undefined
+  if ((originUrl.username ?? '') !== '' || (originUrl.password ?? '') !== '') return undefined
+  try {
+    const parsed = new URL(trimmed)
+    if (
+      parsed.protocol === 'https:'
+      && parsed.hostname === originUrl.hostname
+      && (parsed.username ?? '') === ''
+      && (parsed.password ?? '') === ''
+    ) {
+      return parsed.href
+    }
+  } catch {
+    // Fall through to authority-validated reconstruction for shims that reject `@` in path.
+  }
+  const base = originUrl.href.endsWith('/') ? originUrl.href.slice(0, -1) : originUrl.href
+  const suffix = rest === '' ? '/' : rest.startsWith('/') ? rest : `/${rest}`
+  return `${base}${suffix}`
 }
 
 function normalizeSponsorValue(raw) {

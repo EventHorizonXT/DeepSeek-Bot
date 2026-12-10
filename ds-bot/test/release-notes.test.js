@@ -1012,6 +1012,10 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
     'https:modelgo.ai',
     'https:///modelgo.ai',
     'https://user:pass@modelgo.ai/',
+    'https://modelgo.ai:broken/',
+    'https://modelgo.ai:99999/',
+    'https://modelgo.ai:0/',
+    'https://modelgo.ai:/',
     'https://modelgo.ai/a\\b',
     'https://modelgo.ai/\r\nx',
     'https://modelgo.ai/\r\n',
@@ -1051,6 +1055,10 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
     'https:modelgo.ai',
     'https:///modelgo.ai',
     'https://user:pass@modelgo.ai/',
+    'https://modelgo.ai:broken/',
+    'https://modelgo.ai:99999/',
+    'https://modelgo.ai:0/',
+    'https://modelgo.ai:/',
     'https://\\modelgo.ai',
     'https://modelgo.ai/a\\b',
     'https://modelgo.ai/\nfoo',
@@ -1068,6 +1076,52 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
     }, 'en')
     assert.equal(picked.sponsor.title, 'ModelGo')
     assert.equal(picked.sponsor.url, undefined, `expected ${JSON.stringify(badUrl)} to be rejected`)
+  }
+
+  // Parity with React Native 0.88 URL shim: path `@` must stay accepted and invalid ports rejected.
+  const atInPath = selectReleaseNotes({
+    version: '0.4.10',
+    notes: {
+      en: {
+        items: ['Highlight'],
+        sponsor: { provider: 'modelgo', title: 'ModelGo', body: 'One key.', url: 'https://modelgo.ai/a@b' },
+      },
+    },
+  }, 'en')
+  assert.equal(atInPath.sponsor.url, 'https://modelgo.ai/a@b')
+
+  const RealURL = globalThis.URL
+  globalThis.URL = class RnLikeURL {
+    constructor(input) {
+      const m = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)(.*)$/i.exec(input)
+      if (!m) throw new TypeError('invalid url')
+      this.protocol = `${m[1].toLowerCase()}:`
+      const atIdx = input.indexOf('@')
+      if (atIdx >= 0) {
+        this.username = input.slice(m[1].length + 3, atIdx)
+        this.password = ''
+        this.hostname = input.slice(atIdx + 1)
+      } else {
+        this.username = ''
+        this.password = ''
+        this.hostname = m[2].split(':')[0]
+      }
+      this.href = input
+    }
+  }
+  try {
+    const rnAt = selectReleaseNotes({
+      version: '0.4.10',
+      notes: { en: { items: ['Highlight'], sponsor: { title: 'ModelGo', body: 'One key.', url: 'https://modelgo.ai/a@b' } } },
+    }, 'en')
+    assert.equal(rnAt.sponsor.url, 'https://modelgo.ai/a@b', 'RN URL shim must not misclassify @ in path as credentials')
+    const rnBadPort = selectReleaseNotes({
+      version: '0.4.10',
+      notes: { en: { items: ['Highlight'], sponsor: { title: 'ModelGo', body: 'One key.', url: 'https://modelgo.ai:broken/' } } },
+    }, 'en')
+    assert.equal(rnBadPort.sponsor.url, undefined, 'RN URL shim must still reject invalid ports')
+  } finally {
+    globalThis.URL = RealURL
   }
 })
 

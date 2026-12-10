@@ -49,9 +49,13 @@ export function ReleaseNotesModal({
 
   const openExternal = (url: string) => {
     setLinkError('')
-    void Promise.resolve(Linking.openURL(url)).catch(() => {
+    try {
+      void Promise.resolve(Linking.openURL(url)).catch(() => {
+        setLinkError(t('Could not open this link.'))
+      })
+    } catch {
       setLinkError(t('Could not open this link.'))
-    })
+    }
   }
 
   const entry = useMemo(
