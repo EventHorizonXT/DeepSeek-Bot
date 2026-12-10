@@ -1,7 +1,7 @@
 // Desktop-only lazy wrapper for member-status.js (~23 KB + approval-helpers/zh-tw).
-// Keeps pure `roomApprovals` synchronous while loading MemberDock / ApprovalIslandPod
-// only when a group has active member work or pending approvals.
-import { createElement as h, Suspense, useRef } from 'react'
+// Keeps pure `roomApprovals` and `memberWorkCount` synchronous while loading
+// `ApprovalIslandPod` and `MemberWorkIslandPod` only when active work or approvals exist.
+import { createElement as h, Suspense } from 'react'
 import { createChunkLoader, createRetryableLazy } from '../retryable-lazy.js'
 
 const NO_WORK = { bots: {}, rooms: {}, approvals: [] }
@@ -20,49 +20,42 @@ export function roomApprovals(room, work = NO_WORK, computer = NO_COMPUTER, rost
   return [...tools, ...apps].sort((a, b) => a.at - b.at)
 }
 
+export function memberWorkCount({ room, bot, roomWork = [], roomApprovalsRaw = [], roomComputerAsksRaw = [], botAwayWork = [], roster = { byId: {} } }) {
+  if (room) {
+    const byId = roster?.byId ?? {}
+    const seen = new Set()
+    let count = 0
+    for (const id of room.members ?? []) {
+      if (seen.has(id)) continue
+      seen.add(id)
+      if (!byId[id]) continue
+      const approvals = roomApprovalsRaw.filter(entry => entry.botId === id && entry.roomId === room.id)
+      const computerAsks = roomComputerAsksRaw.filter(ask => ask.botId === id && ask.roomId === room.id)
+      if (approvals.length > 0 || computerAsks.length > 0) {
+        if (approvals.some(item => !item.answerable)) count += 1
+        continue
+      }
+      const local = roomWork.find(entry => entry.botId === id)
+      if (local && local.speaking !== true) count += 1
+    }
+    return count
+  }
+  if (bot) return botAwayWork.length
+  return 0
+}
+
 const loadMod = createChunkLoader(
   () => import('../../../../ds-bot/src/client/member-status.js'),
   /\/member-status(?:-[^/?#]+)?\.js(?:$|[?#])/i,
 )
 
-const LazyMemberDock = createRetryableLazy(loadMod, m => m.MemberDock)
 const LazyApprovalIslandPod = createRetryableLazy(loadMod, m => m.ApprovalIslandPod)
-
-const NO_USE = () => undefined
+const LazyMemberWorkIslandPod = createRetryableLazy(loadMod, m => m.MemberWorkIslandPod)
 
 export function ApprovalIslandPod(props) {
   return h(Suspense, { fallback: null }, h(LazyApprovalIslandPod, props))
 }
 
-export function MemberDock(props) {
-  const everActiveRef = useRef(false)
-  const { sessionId, useRoster, useWork, useComputer } = props
-  const subjectKind = useRoster((value) => {
-    if (value.roomsById?.[sessionId]) return `room:${value.roomsById[sessionId].id}`
-    if (value.byId?.[sessionId]) return `bot:${value.byId[sessionId].id}`
-    return ''
-  })
-  const useReadWork = useWork ?? NO_USE
-  const useReadComp = useComputer ?? NO_USE
-  const hasWork = useReadWork((work) => {
-    if (!work || !subjectKind) return false
-    if (subjectKind.startsWith('room:')) {
-      const roomId = subjectKind.slice(5)
-      if ((work.rooms?.[roomId]?.length ?? 0) > 0) return true
-      return (work.approvals ?? []).some(entry => entry.roomId === roomId)
-    }
-    const botId = subjectKind.slice(4)
-    for (const entries of Object.values(work.rooms ?? {})) {
-      if (Array.isArray(entries) && entries.some(entry => entry.botId === botId)) return true
-    }
-    return false
-  })
-  const hasCompAsk = useReadComp((comp) => {
-    if (!comp || !subjectKind.startsWith('room:')) return false
-    const roomId = subjectKind.slice(5)
-    return Object.values(comp.asks ?? {}).some(ask => ask.roomId === roomId)
-  })
-  if (hasWork || hasCompAsk) everActiveRef.current = true
-  if (!everActiveRef.current) return null
-  return h(Suspense, { fallback: null }, h(LazyMemberDock, props))
+export function MemberWorkIslandPod(props) {
+  return h(Suspense, { fallback: null }, h(LazyMemberWorkIslandPod, props))
 }
