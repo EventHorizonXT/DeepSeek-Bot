@@ -3237,23 +3237,50 @@ test('resolvePendingInboxUsers & useSessionFollow handle forward seq gaps (bot/s
   }
   assert.deepEqual(plain(resolvePendingInboxUsers(crashedLog)), [], 'turn/start clears orphaned claim from an interrupted prior turn')
 
-  // 4. STEER_CUT sequence: next-step canceled -> next-turn prepend -> next-turn claim -> user/message.
+  // 4. STEER_CUT sequence: next-step canceled -> next-turn insert (and optional reposition to index 0
+  // ahead of another queued row) -> turn/end -> turn/start -> next-turn claim -> user/message.
+  // Must stay visible across the entire handoff with zero blink, and share a stable domKey.
   let cutLog = applyFrame(emptyLog(), {
     type: 'snapshot',
     header: { id: 's-cut' },
     cursor: 0,
     hasMore: false,
-    projections: { asOfSeq: 0, values: { inbox: { 'next-turn': [], 'next-step': [] } } },
+    projections: { asOfSeq: 0, values: { inbox: { 'next-turn': [m2], 'next-step': [] } } },
     records: [],
   }).log
   cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 1, time: 100, data: { target: 'next-step', start: 0, inserted: [m1] } } }).log
   assert.deepEqual(plain(resolvePendingInboxUsers(cutLog).map(e => [e.message.id, e.status])), [['m1', 'steering']])
+  const steerKey = buildSessionRowParts(cutLog, { sessionId: 's-cut' }).pendingInbox[0].domKey
+  assert.equal(steerKey, 'u:id:m1')
   cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 2, time: 101, data: { target: 'next-step', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' } } }).log
-  cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 3, time: 102, data: { target: 'next-turn', start: 0, inserted: [m1] } } }).log
-  assert.deepEqual(plain(resolvePendingInboxUsers(cutLog)), [], 'during brief STEER_CUT wind-down in next-turn, QueueDock owns m1')
-  cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'turn/start', seq: 4, time: 103, data: { turn: 2 } } }).log
-  cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 5, time: 104, data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] } } }).log
+  // steer.js:159-162 appends m1 to next-turn (index 1 behind m2), then removes and prepends m1 to index 0.
+  cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 3, time: 102, data: { target: 'next-turn', start: 1, inserted: [m1] } } }).log
+  assert.deepEqual(plain(resolvePendingInboxUsers(cutLog).map(e => [e.message.id, e.status])), [['m1', 'claimed']], 'STEER_CUT keeps m1 visible in transcript while m2 remains queued in QueueDock')
+  cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 4, time: 102, data: { target: 'next-turn', start: 1, removedCount: 1, inserted: [], outcome: 'canceled' } } }).log
+  cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 5, time: 102, data: { target: 'next-turn', start: 0, inserted: [m1] } } }).log
+  assert.deepEqual(plain(resolvePendingInboxUsers(cutLog).map(e => [e.message.id, e.status])), [['m1', 'claimed']], 'STEER_CUT next-turn reposition to index 0 preserves m1 in transcript')
+  cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'turn/end', seq: 6, time: 103, data: { turn: 1, reason: { kind: 'aborted' } } } }).log
+  cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'turn/start', seq: 7, time: 103, data: { turn: 2 } } }).log
+  assert.deepEqual(plain(resolvePendingInboxUsers(cutLog).map(e => [e.message.id, e.status])), [['m1', 'claimed']], 'STEER_CUT m1 survives turn/end -> turn/start transition with zero blink')
+  cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 8, time: 104, data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] } } }).log
   assert.deepEqual(plain(resolvePendingInboxUsers(cutLog).map(e => [e.message.id, e.status])), [['m1', 'claimed']])
+  const claimedKey = buildSessionRowParts(cutLog, { sessionId: 's-cut' }).pendingInbox[0].domKey
+  assert.equal(claimedKey, steerKey, 'pendingClaimed shares the exact React domKey with pendingSteering')
+  cutLog = applyFrame(cutLog, { type: 'event', event: { type: 'user/message', seq: 9, time: 105, surfaceOp: 'append', data: m1 } }).log
+  assert.deepEqual(plain(resolvePendingInboxUsers(cutLog)), [])
+  const committedUser = buildSessionRowParts(cutLog, { sessionId: 's-cut' }).committed.find(r => r.kind === 'user')
+  assert.equal(committedUser.domKey, steerKey, 'committed user/message shares the exact React domKey so UserRow reconciles in place')
+  // Real cancel of a STEER_CUT row (e.g. user clicked Stop) clears it cleanly.
+  let stopCutLog = applyFrame(emptyLog(), {
+    type: 'snapshot', header: { id: 's-stop' }, cursor: 0, hasMore: false,
+    projections: { asOfSeq: 0, values: { inbox: { 'next-turn': [], 'next-step': [] } } }, records: [],
+  }).log
+  stopCutLog = applyFrame(stopCutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 1, time: 10, data: { target: 'next-step', start: 0, inserted: [m1] } } }).log
+  stopCutLog = applyFrame(stopCutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 2, time: 11, data: { target: 'next-step', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' } } }).log
+  stopCutLog = applyFrame(stopCutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 3, time: 12, data: { target: 'next-turn', start: 0, inserted: [m1] } } }).log
+  stopCutLog = applyFrame(stopCutLog, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 4, time: 13, data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' } } }).log
+  stopCutLog = applyFrame(stopCutLog, { type: 'event', event: { type: 'turn/end', seq: 5, time: 14, data: { turn: 1, reason: { kind: 'aborted' } } } }).log
+  assert.deepEqual(plain(resolvePendingInboxUsers(stopCutLog)), [], 'canceled STEER_CUT clears cleanly without leaving a ghost bubble')
 
   // 5. Attachment-only anonymous messages: two different image-only messages do NOT falsely match each other,
   // and attachment-only pending steering still renders UserAttachments + Not read yet.
@@ -3340,5 +3367,89 @@ test('resolvePendingInboxUsers & useSessionFollow handle forward seq gaps (bot/s
   } finally {
     gapInst.unmount()
     sandbox.__testCall = origCall
+  }
+})
+
+test('Chat hides stale QueueDock rows on the exact frame session-follow steers or claims them', async () => {
+  fetchCtrl.reset()
+  const bot = { id: 'bot-q', name: 'Chief', sessionId: 'bot-q', parts: [] }
+  const roster = {
+    ready: true,
+    readOnly: null,
+    bots: [bot],
+    byId: { 'bot-q': bot },
+    rooms: [],
+    roomsById: {},
+    agentOf: {},
+    prefs: { enterToSend: true },
+    questions: {},
+    views: {},
+    exchangeTurns: {},
+  }
+  const queuedMsg = { id: 'qm-1', role: 'user', source: { kind: 'user', rpcId: 'rpc-q1' }, content: [{ type: 'text', text: 'steered row' }] }
+  const keptMsg = { id: 'qm-2', role: 'user', source: { kind: 'user', rpcId: 'rpc-q2' }, content: [{ type: 'text', text: 'still queued' }] }
+  const currentQueues = { 'bot-q': [queuedMsg, keptMsg] }
+  const statusMap = new Map([['bot-q', { running: true }]])
+  const team = {
+    actions: {
+      send: async () => {},
+      noteSent: () => () => {},
+      updateSessionQueue: async () => ({ accepted: true }),
+      steerSessionQueue: async () => ({ accepted: true }),
+      stopChat() {},
+      clearQuote() {},
+      speech: () => undefined,
+      openVoice() {},
+      canReferenceChat: () => false,
+    },
+    hooks: {
+      useRoster: sel => sel(roster),
+      useSessions: sel => sel({ list: [], byId: {} }),
+      useSessionStatus: sel => sel(statusMap),
+      useSessionQueues: sel => sel(currentQueues),
+      useWork: sel => sel({ bots: { 'bot-q': { running: true } }, approvals: [] }),
+      useUi: sel => sel({ visits: {} }),
+      useConnection: sel => sel({ status: 'connected' }),
+      useTurnClock: sel => sel({}),
+    },
+    chat: { on: () => () => {}, emit: () => {} },
+  }
+  const inst = mount(Chat, { sessionId: 'bot-q', team })
+  try {
+    inst.render()
+    await tick()
+    fetchCtrl.latest().push('frame', {
+      type: 'snapshot',
+      header: { id: 'bot-q' },
+      cursor: 1,
+      hasMore: false,
+      projections: { asOfSeq: 1, values: { inbox: { 'next-turn': [queuedMsg, keptMsg], 'next-step': [] } } },
+      records: [{ type: 'event', event: { type: 'turn/start', seq: 1, time: 1000, data: { turn: 1 } } }],
+    })
+    await tick()
+    await tick()
+    let tree = inst.render()
+    const queueRowIds = t => all(t, n => n.type === 'li' && typeof n.props?.['data-queue-id'] === 'string').map(n => n.props['data-queue-id'])
+    const queueCountText = t => all(t, n => n.props?.className === 'bt-queue-count').map(textOf).join('')
+    assert.match(queueCountText(tree), /2/, 'both queued rows start collapsed with count 2 in DesktopQueueDock')
+
+    // Session follow immediately reports qm-1 steered into next-step BEFORE /api/bot/feed updates currentQueues.
+    fetchCtrl.latest().push('frame', {
+      type: 'event',
+      event: { type: 'agent/inbox/spliced', seq: 2, time: 1010, data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' } },
+    })
+    fetchCtrl.latest().push('frame', {
+      type: 'event',
+      event: { type: 'agent/inbox/spliced', seq: 3, time: 1011, data: { target: 'next-step', start: 0, inserted: [queuedMsg] } },
+    })
+    await tick()
+    await tick()
+    tree = inst.render()
+    assert.equal(queueCountText(tree), '', 'collapsed 2-row header disappears immediately once qm-1 moves to transcript')
+    assert.deepEqual(queueRowIds(tree), ['qm-2'], 'qm-1 leaves DesktopQueueDock immediately while unsteered qm-2 expands as the sole queued row')
+    const steerRows = all(tree, n => n.props?.['data-pending-steering'] === '')
+    assert.equal(steerRows.length, 1, 'qm-1 appears in SessionTranscript on the exact same commit without duplication')
+  } finally {
+    inst.unmount()
   }
 })

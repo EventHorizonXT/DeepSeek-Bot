@@ -201,9 +201,11 @@ function classifyUserMessage(event, { turn, roster, sessionId, classic = false }
     const skillNames = Array.isArray(data.skillNames)
       ? data.skillNames.filter(name => typeof name === 'string' && name.trim() !== '')
       : []
+    const domIdent = inboxMessageIdentity(data)
     return {
       kind: 'user',
       key: `user:${event.seq}`,
+      ...(domIdent !== null ? { domKey: `u:${domIdent}` } : {}),
       seq: event.seq,
       time: event.time,
       turn,
@@ -583,6 +585,7 @@ function buildCommittedRows(events, roster, sessionId, classic = false) {
   const turnReasoningTotals = new Map()
   const turnAssistantSteps = new Map()
   const userRowsBySeq = new Map()
+  const seenUserDomKeys = new Set()
   let lastUserRow = null
   const startsAtZero = events[0]?.seq === 0
   let minSeenTurn
@@ -946,6 +949,10 @@ function buildCommittedRows(events, roster, sessionId, classic = false) {
       const row = classifyUserMessage(item, { turn, roster, sessionId, classic })
       if (row !== null) {
         if (row.kind === 'user') {
+          if (row.domKey !== undefined) {
+            if (seenUserDomKeys.has(row.domKey)) delete row.domKey
+            else seenUserDomKeys.add(row.domKey)
+          }
           userRowsBySeq.set(item.seq, row)
           lastUserRow = row
         }
@@ -1389,6 +1396,8 @@ export function resolvePendingInboxUsers(log) {
   const queues = { 'next-turn': [], 'next-step': [] }
   const timeById = new Map()
   const claimed = []
+  const steerCut = new Map()
+  let justCanceledStep = null
   let synced = !hasProj
 
   const dropClaimed = (msg) => {
@@ -1407,46 +1416,73 @@ export function resolvePendingInboxUsers(log) {
     }
   }
 
+  const reset = () => {
+    queues['next-turn'].length = 0
+    queues['next-step'].length = 0
+    claimed.length = 0
+    steerCut.clear()
+    justCanceledStep = null
+  }
+  const timeOf = (key, evTime) => (key !== null ? timeById.get(key) : undefined) ?? (Number.isFinite(evTime) ? evTime : null)
+
   let prevSeq = null
   for (const event of events) {
     if (!event || typeof event !== 'object') continue
-    const hasSeq = Number.isSafeInteger(event.seq)
-    if (hasSeq) {
+    if (Number.isSafeInteger(event.seq)) {
       // A non-contiguous forward seq gap (e.g. during bot/stale resync before fillGap lands)
       // invalidates prior replay state; clear pre-gap queues/claims so stale items never leak.
-      if (prevSeq !== null && event.seq > prevSeq + 1) {
-        queues['next-turn'].length = 0
-        queues['next-step'].length = 0
-        claimed.length = 0
-      }
+      if (prevSeq !== null && event.seq > prevSeq + 1) reset()
       prevSeq = event.seq
       if (!synced && event.seq > baselineSeq) syncBaseline()
     }
     const { type, data } = event
     if (type === 'agent/inbox/spliced' && data && (data.target === 'next-turn' || data.target === 'next-step')) {
-      const queue = queues[data.target]
+      const target = data.target
+      const queue = queues[target]
       const inserted = Array.isArray(data.inserted) ? data.inserted : EMPTY_ARRAY
       const rawStart = Number.isInteger(data.start) && data.start >= 0 ? Math.min(data.start, 1024) : 0
       while (queue.length < rawStart) queue.push(null)
       const start = Math.min(rawStart, queue.length)
       const del = Math.min(Number.isInteger(data.removedCount) && data.removedCount > 0 ? data.removedCount : 0, queue.length - start)
       const removed = queue.splice(start, del, ...inserted)
-      for (const msg of inserted) {
+      const isCanceled = data.outcome === 'canceled' || data.outcome === 'cancelled'
+      const nextCanceled = isCanceled && removed.length > 0 && inserted.length === 0 ? new Map() : null
+      for (const msg of removed) {
         const key = inboxMessageIdentity(msg)
-        if (key !== null && Number.isFinite(event.time) && !timeById.has(key)) timeById.set(key, event.time)
-        if (claimed.length > 0) dropClaimed(msg)
-      }
-      if (removed.length > 0 && inserted.length === 0 && data.outcome !== 'canceled' && data.outcome !== 'cancelled') {
-        for (const msg of removed) {
-          if (!msg || typeof msg !== 'object' || claimed.some(item => matchesPendingMessage(item.message, msg))) continue
-          const key = inboxMessageIdentity(msg)
-          const time = (key !== null ? timeById.get(key) : undefined) ?? (Number.isFinite(event.time) ? event.time : null)
-          claimed.push({ message: msg, origin: data.target, time })
+        if (key === null) continue
+        if (target === 'next-turn' && steerCut.has(key)) {
+          if (nextCanceled) nextCanceled.set(key, steerCut.get(key))
+          steerCut.delete(key)
+        } else if (target === 'next-step' && nextCanceled) {
+          nextCanceled.set(key, timeOf(key, event.time))
         }
       }
-    } else if (type === 'user/message') {
-      if ((event.surfaceOp === undefined || event.surfaceOp === 'append') && claimed.length > 0 && data && typeof data === 'object') {
-        dropClaimed(data)
+      for (const msg of inserted) {
+        const key = inboxMessageIdentity(msg)
+        if (key !== null) {
+          if (Number.isFinite(event.time) && !timeById.has(key)) timeById.set(key, event.time)
+          if (target === 'next-turn' && justCanceledStep?.has(key)) {
+            steerCut.set(key, justCanceledStep.get(key))
+            justCanceledStep.delete(key)
+          }
+        }
+        if (claimed.length > 0) dropClaimed(msg)
+      }
+      justCanceledStep = nextCanceled?.size > 0 ? nextCanceled : null
+      if (removed.length > 0 && inserted.length === 0 && !isCanceled) {
+        for (const msg of removed) {
+          if (!msg || typeof msg !== 'object' || claimed.some(item => matchesPendingMessage(item.message, msg))) continue
+          claimed.push({ message: msg, origin: target, time: timeOf(inboxMessageIdentity(msg), event.time) })
+        }
+      }
+      continue
+    }
+    justCanceledStep = null
+    if (type === 'user/message') {
+      if ((event.surfaceOp === undefined || event.surfaceOp === 'append') && data && typeof data === 'object') {
+        const key = inboxMessageIdentity(data)
+        if (key !== null) steerCut.delete(key)
+        if (claimed.length > 0) dropClaimed(data)
       }
     } else if (type === 'turn/start' || type === 'turn/end' || type === 'step/end' || type === 'assistant/message' || type === 'assistant/attempt') {
       claimed.length = 0
@@ -1454,12 +1490,14 @@ export function resolvePendingInboxUsers(log) {
   }
   syncBaseline()
 
-  if (claimed.length === 0 && queues['next-step'].length === 0) return EMPTY_ARRAY
   const skip = new Set()
+  const cutPending = []
   for (const msg of queues['next-turn']) {
     const key = inboxMessageIdentity(msg)
-    if (key !== null) skip.add(key)
+    if (key !== null && steerCut.has(key)) cutPending.push({ message: msg, time: steerCut.get(key) })
+    else if (key !== null) skip.add(key)
   }
+  if (claimed.length === 0 && cutPending.length === 0 && queues['next-step'].length === 0) return EMPTY_ARRAY
   const out = []
   const push = (message, status, origin, time) => {
     if (message?.source?.kind !== 'user') return
@@ -1472,6 +1510,7 @@ export function resolvePendingInboxUsers(log) {
     out.push({ message, status, origin, time: Number.isFinite(ts) ? ts : null })
   }
   for (const entry of claimed) push(entry.message, 'claimed', entry.origin, entry.time)
+  for (const entry of cutPending) push(entry.message, 'claimed', 'next-step', entry.time)
   for (const msg of queues['next-step']) push(msg, 'steering', 'next-step', null)
   return out.length === 0 ? EMPTY_ARRAY : out
 }
@@ -1503,11 +1542,13 @@ function pendingInboxRowsOf(log, roster) {
     const via = viaOf(source, roster)
     const inboxId = strOf(message.id)
     const requestId = strOf(source.rpcId)
+    const domIdent = inboxMessageIdentity(message)
     const pendingSteering = status === 'steering'
     const pendingClaimed = status === 'claimed'
     const row = {
       kind: 'user',
       key: `inbox-user:${inboxId ?? requestId ?? `${origin}:${i}`}`,
+      ...(domIdent !== null ? { domKey: `u:${domIdent}` } : {}),
       seq: null,
       time: pendingSteering ? null : (Number.isFinite(time) ? time : null),
       turn: undefined,
@@ -1518,12 +1559,12 @@ function pendingInboxRowsOf(log, roster) {
       source,
       pendingSteering,
       pendingClaimed,
+      ...(Number.isFinite(time) ? { queuedAt: time } : {}),
+      ...(via ? { via } : {}),
+      ...(pendingClaimed ? { claimedFrom: origin } : {}),
+      ...(inboxId !== null ? { inboxId } : {}),
+      ...(requestId !== null ? { requestId } : {}),
     }
-    if (Number.isFinite(time)) row.queuedAt = time
-    if (via) row.via = via
-    if (pendingClaimed) row.claimedFrom = origin
-    if (inboxId !== null) row.inboxId = inboxId
-    if (requestId !== null) row.requestId = requestId
     built.push(row)
   }
   const rows = built.length > 0 ? built : EMPTY_ARRAY

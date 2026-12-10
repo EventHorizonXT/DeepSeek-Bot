@@ -176,7 +176,7 @@ function userMessageSummary(data) {
     if (block?.type === 'image') images += 1
     else if (block?.type === 'file') files += 1
   }
-  return { text, images, files, requestId: data?.source?.rpcId }
+  return { text, images, files, id: data?.id, requestId: data?.source?.rpcId }
 }
 
 function userSummaryOf(event) {
@@ -218,41 +218,40 @@ function reasoningStartFrom(log, existing, now) {
  * via `session-page`, keeping `SessionLog` in sync across reconnects and read-only updates.
  */
 const ROLLOVER_PRELOAD_TIMEOUT_MS = 1500
+const fnOr = (fn, fallback) => (typeof fn === 'function' ? fn : fallback)
+const sameFollowState = (a, b) => a.log === b.log
+  && a.displaySessionId === b.displaySessionId
+  && a.thinkingAt === b.thinkingAt
+  && a.loading === b.loading
+  && a.paging === b.paging
+  && a.failed === b.failed
+  && a.pageFailed === b.pageFailed
+  && a.terminalError === b.terminalError
+  && a.historyReloaded === b.historyReloaded
+  && a.quietSeq === b.quietSeq
+  && a.reloadEpoch === b.reloadEpoch
+const makeFollowState = (sessionId, cached, enabled) => ({
+  log: cached ? cached.log : emptyLog(),
+  displaySessionId: sessionId,
+  thinkingAt: cached ? cached.thinkingAt : {},
+  loading: cached ? false : enabled,
+  paging: false,
+  failed: false,
+  pageFailed: false,
+  terminalError: null,
+  historyReloaded: false,
+  quietSeq: cached ? cached.quietSeq : -1,
+  reloadEpoch: 0,
+})
 
 export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readOnly, readOnlyUpdatedAt, onUserMessage, onClassicStats, keep, openFollow = openSessionFollow, ownerKey = null, preloadEarlier = null }) {
   const localCacheRef = useRef(null)
   const cacheKey = enabled && sessionId ? `${sessionId}\0${parent ?? ''}\0${mode ?? ''}` : ''
-  const [state, setState] = useState(() => {
-    const cached = cacheKey ? readCachedSessionLog(getSessionLogCache(feed, localCacheRef), cacheKey) : null
-    if (cached) {
-      return {
-        log: cached.log,
-        displaySessionId: sessionId,
-        thinkingAt: cached.thinkingAt,
-        loading: false,
-        paging: false,
-        failed: false,
-        pageFailed: false,
-        terminalError: null,
-        historyReloaded: false,
-        quietSeq: cached.quietSeq,
-        reloadEpoch: 0,
-      }
-    }
-    return {
-      log: emptyLog(),
-      displaySessionId: sessionId,
-      thinkingAt: {},
-      loading: enabled,
-      paging: false,
-      failed: false,
-      pageFailed: false,
-      terminalError: null,
-      historyReloaded: false,
-      quietSeq: -1,
-      reloadEpoch: 0,
-    }
-  })
+  const [state, setState] = useState(() => makeFollowState(
+    sessionId,
+    cacheKey ? readCachedSessionLog(getSessionLogCache(feed, localCacheRef), cacheKey) : null,
+    enabled,
+  ))
   const logRef = useRef(state.log)
   const thinkingAtRef = useRef(state.thinkingAt)
   const quietSeqRef = useRef(state.quietSeq)
@@ -347,35 +346,22 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
       rolloverPreloadDone = true
     }
     if (!sameOwnerRollover) {
-      setState(current => (
-        current.log === initialLog
-        && current.displaySessionId === sessionId
-        && current.thinkingAt === initialThinkingAt
-        && current.loading === (cached ? false : enabled)
-        && !current.paging
-        && !current.failed
-        && !current.pageFailed
-        && current.terminalError === null
-        && !current.historyReloaded
-        && current.quietSeq === initialQuietSeq
-        && current.reloadEpoch === 0
-          ? current
-          : {
-            log: initialLog,
-            displaySessionId: sessionId,
-            thinkingAt: initialThinkingAt,
-            loading: cached ? false : enabled,
-            paging: false,
-            failed: false,
-            pageFailed: false,
-            terminalError: null,
-            historyReloaded: false,
-            quietSeq: initialQuietSeq,
-            reloadEpoch: 0,
-          }
-      ))
+      const nextState = makeFollowState(sessionId, cached, enabled)
+      nextState.log = initialLog
+      nextState.thinkingAt = initialThinkingAt
+      nextState.quietSeq = initialQuietSeq
+      setState(current => (sameFollowState(current, nextState) ? current : nextState))
     }
     if (!enabled || !sessionId) return undefined
+
+    const notifyUserEvents = (events, isInitial) => {
+      for (const userEv of collectUserEvents(events)) {
+        if (seenUserSeqsRef.current.has(userEv.seq)) continue
+        seenUserSeqsRef.current.add(userEv.seq)
+        const summary = userSummaryOf(userEv)
+        onUserRef.current?.(summary.text, userEv.time, isInitial, summary)
+      }
+    }
 
     const notifyPendingInbox = (nextLog, isInitial) => {
       const entries = resolvePendingInboxUsers(nextLog)
@@ -445,12 +431,7 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
         flushFramesRef.current?.()
         const cur = logRef.current
         const gapEvents = pages.flat().filter(ev => ev.seq > prevLastSeq && ev.seq < openingFirstSeq)
-        for (const userEv of collectUserEvents(gapEvents)) {
-          if (seenUserSeqsRef.current.has(userEv.seq)) continue
-          seenUserSeqsRef.current.add(userEv.seq)
-          const summary = userSummaryOf(userEv)
-          onUserRef.current?.(summary.text, userEv.time, false, summary)
-        }
+        notifyUserEvents(gapEvents, false)
         const head = cur.events.filter(ev => ev.seq <= prevLastSeq)
         const tail = cur.events.filter(ev => ev.seq >= openingFirstSeq)
         const spliced = { ...cur, events: [...head, ...gapEvents, ...tail], revision: cur.revision + 1 }
@@ -556,20 +537,10 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
           anySnapshot = true
           const initial = !openedRef.current
           openedRef.current = true
-          const users = collectUserEvents(data.records?.map(record => record.event))
-          for (const userEv of users) {
-            if (seenUserSeqsRef.current.has(userEv.seq)) continue
-            seenUserSeqsRef.current.add(userEv.seq)
-            const summary = userSummaryOf(userEv)
-            onUserRef.current?.(summary.text, userEv.time, initial, summary)
-          }
+          notifyUserEvents(data.records?.map(record => record.event), initial)
           notifyPendingInbox(next.log, initial)
-        } else if (!next.reopen && data?.type === 'event' && data.event?.type === 'user/message' && data.event.data?.source?.kind === 'user') {
-          if (!seenUserSeqsRef.current.has(data.event.seq)) {
-            seenUserSeqsRef.current.add(data.event.seq)
-            const summary = userSummaryOf(data.event)
-            onUserRef.current?.(summary.text, data.event.time, false, summary)
-          }
+        } else if (!next.reopen && data?.type === 'event' && data.event?.type === 'user/message') {
+          notifyUserEvents([data.event], false)
         } else if (!next.reopen && data?.type === 'event' && data.event?.type === 'agent/inbox/spliced') {
           notifyPendingInbox(next.log, false)
         }
@@ -586,42 +557,26 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
         setState((current) => {
           const rolled = current.displaySessionId !== sessionId
           const nextThinkingAt = reasoningStartFrom(committedLog, rolled ? {} : current.thinkingAt, now)
-          const nextPaging = rolled ? false : current.paging
-          const nextPageFailed = rolled ? false : current.pageFailed
-          const nextHistoryReloaded = rolled ? anyReloaded : (current.historyReloaded || anyReloaded)
-          const nextReloadEpoch = rolled ? (anyReloaded ? 1 : 0) : (anyReloaded ? current.reloadEpoch + 1 : current.reloadEpoch)
           const nextQuietSeq = (rolled || anyReloaded)
             ? Math.max(0, nextCursor)
             : (anySnapshot ? Math.max(current.quietSeq, nextCursor) : current.quietSeq)
           thinkingAtRef.current = nextThinkingAt
           quietSeqRef.current = nextQuietSeq
-          if (
-            current.log === committedLog
-            && current.displaySessionId === sessionId
-            && current.thinkingAt === nextThinkingAt
-            && !current.loading
-            && current.paging === nextPaging
-            && !current.failed
-            && current.pageFailed === nextPageFailed
-            && current.terminalError === null
-            && current.historyReloaded === nextHistoryReloaded
-            && current.reloadEpoch === nextReloadEpoch
-            && current.quietSeq === nextQuietSeq
-          ) return current
-          return {
+          const nextState = {
             ...current,
             log: committedLog,
             displaySessionId: sessionId,
             thinkingAt: nextThinkingAt,
             loading: false,
-            paging: nextPaging,
+            paging: rolled ? false : current.paging,
             failed: false,
-            pageFailed: nextPageFailed,
+            pageFailed: rolled ? false : current.pageFailed,
             terminalError: null,
-            historyReloaded: nextHistoryReloaded,
-            reloadEpoch: nextReloadEpoch,
+            historyReloaded: rolled ? anyReloaded : (current.historyReloaded || anyReloaded),
+            reloadEpoch: rolled ? (anyReloaded ? 1 : 0) : (anyReloaded ? current.reloadEpoch + 1 : current.reloadEpoch),
             quietSeq: nextQuietSeq,
           }
+          return sameFollowState(current, nextState) ? current : nextState
         })
       }
       if (holdingRolloverRef.current) {
@@ -1922,12 +1877,13 @@ function renderTranscriptRows({
       }
     }
 
+    const rk = row.domKey ?? row.key
     const node = h(SlotOutlet, {
-      key: row.key,
+      key: rk,
       registry,
       name: CHAT_NODE_SLOT,
       slotKey: row.kind,
-      resetKey: row.key,
+      resetKey: rk,
       props: { row, sessionId, bot, roster, actions, useUi },
       fallback: renderDefault,
     })
@@ -1935,8 +1891,8 @@ function renderTranscriptRows({
     const showNew = firstUnreadKey !== null && row.key === firstUnreadKey
     if (!pause && !showNew) return [node]
     const out = []
-    if (showNew) out.push(h(NewDivider, { key: `${row.key}:new` }))
-    if (pause) out.push(h('div', { key: `${row.key}:clock`, className: 'bt-time-sep', role: 'separator' }, clockLabel(row.time)))
+    if (showNew) out.push(h(NewDivider, { key: `${rk}:new` }))
+    if (pause) out.push(h('div', { key: `${rk}:clock`, className: 'bt-time-sep', role: 'separator' }, clockLabel(row.time)))
     out.push(node)
     return out
   })
@@ -2137,14 +2093,14 @@ export function SessionTranscript({
     bots: [], rooms: [], byId: {}, roomsById: {}, exchangeTurns: {}, ...roster,
   }), [roster])
   const fallbackUseRoster = useCallback(selector => selector(safeRoster), [safeRoster])
-  const resolvedUseRoster = typeof useRoster === 'function' ? useRoster : fallbackUseRoster
-  const resolvedUseUi = typeof useUi === 'function' ? useUi : NO_OBJECT_HOOK
-  const resolvedUseWork = typeof useWork === 'function' ? useWork : NO_WORK_HOOK
-  const resolvedUseHeldCards = typeof useHeldCards === 'function' ? useHeldCards : NO_HELD_CARDS_HOOK
-  const resolvedUseBrowserHolds = typeof useBrowserHolds === 'function' ? useBrowserHolds : NO_OBJECT_HOOK
-  const resolvedUseBrowserTabs = typeof useBrowserTabs === 'function' ? useBrowserTabs : NO_OBJECT_HOOK
-  const resolvedUseBrowserPages = typeof useBrowserPages === 'function' ? useBrowserPages : NO_OBJECT_HOOK
-  const resolvedUseComputer = typeof useComputer === 'function' ? useComputer : NO_OBJECT_HOOK
+  const resolvedUseRoster = fnOr(useRoster, fallbackUseRoster)
+  const resolvedUseUi = fnOr(useUi, NO_OBJECT_HOOK)
+  const resolvedUseWork = fnOr(useWork, NO_WORK_HOOK)
+  const resolvedUseHeldCards = fnOr(useHeldCards, NO_HELD_CARDS_HOOK)
+  const resolvedUseBrowserHolds = fnOr(useBrowserHolds, NO_OBJECT_HOOK)
+  const resolvedUseBrowserTabs = fnOr(useBrowserTabs, NO_OBJECT_HOOK)
+  const resolvedUseBrowserPages = fnOr(useBrowserPages, NO_OBJECT_HOOK)
+  const resolvedUseComputer = fnOr(useComputer, NO_OBJECT_HOOK)
   // Sync turn facts (`{ turns, openTurn }`) only when turn boundaries actually change so
   // non-turn streaming events do not fan out re-renders across every turn tail.
   useEffect(() => {
@@ -2188,18 +2144,16 @@ export function SessionTranscript({
   const showThinking = thinkingShown(roster.prefs)
   const canLoadEarlierParts = typeof actions?.earlier === 'function'
   const hasPartStart = useMemo(() => rowParts.committed.some(row => row.kind === 'part-start'), [rowParts.committed])
-  const openSessionFile = useMemo(() => (typeof actions?.openFile === 'function'
-    ? target => actions.openFile(typeof target === 'string'
-      ? { path: target, sessionId }
-      : { ...target, sessionId: target?.sessionId ?? sessionId })
-    : undefined), [actions, sessionId])
+  const scopeTarget = (target, extra) => (typeof target === 'string'
+    ? { path: target, sessionId, ...extra }
+    : { ...target, sessionId: target?.sessionId ?? sessionId, ...extra })
+  const openSessionFile = useMemo(
+    () => (typeof actions?.openFile === 'function' ? target => actions.openFile(scopeTarget(target)) : undefined),
+    [actions, sessionId],
+  )
   const revealSessionFolder = useMemo(() => (typeof actions?.revealFolder === 'function'
-    ? target => actions.revealFolder(typeof target === 'string'
-      ? { path: target, sessionId }
-      : { ...target, sessionId: target?.sessionId ?? sessionId })
-    : openSessionFile
-      ? target => openSessionFile(typeof target === 'string' ? { path: target, isDir: true } : { ...target, isDir: true })
-      : undefined), [actions, sessionId, openSessionFile])
+    ? target => actions.revealFolder(scopeTarget(target))
+    : openSessionFile ? target => openSessionFile(scopeTarget(target, { isDir: true })) : undefined), [actions, sessionId, openSessionFile])
 
   // Build per-turn delivered file maps from committed `log.events` (not `rows`) so stream
   // chunks keep identical Map references and never invalidate memoized committed rows.
@@ -2389,15 +2343,24 @@ export function SessionTranscript({
     if (added > 0) actions.noteReplyArrival(sessionId, added)
   }, [classic, sessionId, log?.header, log?.cursor, quietSeq, reloadEpoch, rowParts.committed, actions])
 
-  const rowProps = {
-    canLoadEarlierParts, firstUnreadKey, finalAssistantKeyByTurn, sessionId, bot, roster, mentionBots: earlierMentionBots, actions, toolActions, classic, useUi, useRoster, useTurnClock, thinkingAt, registry, lang,
+  const baseRowProps = useMemo(() => ({
+    canLoadEarlierParts, firstUnreadKey, finalAssistantKeyByTurn, sessionId, bot, roster, mentionBots: earlierMentionBots, actions, toolActions, classic, useUi, useRoster, useTurnClock, registry, lang,
     resolvedUseRoster, resolvedUseUi, resolvedUseWork, resolvedUseHeldCards,
     resolvedUseBrowserHolds, resolvedUseBrowserTabs, resolvedUseBrowserPages, resolvedUseComputer,
     selfId, cwd, showThinking,
     openSessionFile, revealSessionFolder, turnFileMentions, feedback, confirmedFeedbackId,
     onSelectFeedback: handleSelectFeedback, onRetractFeedback: handleRetractFeedback, renderEarlierUserText, renderEarlierUserAttachments, renderEarlierDeliverables,
     parent, mode, ancestors, safeRoster, loadImage, feed, readOnly, subagentCatalog, onOpenSubagent,
-  }
+  }), [
+    canLoadEarlierParts, firstUnreadKey, finalAssistantKeyByTurn, sessionId, bot, roster, earlierMentionBots, actions, toolActions, classic, useUi, useRoster, useTurnClock, registry, lang,
+    resolvedUseRoster, resolvedUseUi, resolvedUseWork, resolvedUseHeldCards,
+    resolvedUseBrowserHolds, resolvedUseBrowserTabs, resolvedUseBrowserPages, resolvedUseComputer,
+    selfId, cwd, showThinking,
+    openSessionFile, revealSessionFolder, turnFileMentions, feedback, confirmedFeedbackId,
+    handleSelectFeedback, handleRetractFeedback, renderEarlierUserText, renderEarlierUserAttachments, renderEarlierDeliverables,
+    parent, mode, ancestors, safeRoster, loadImage, feed, readOnly, subagentCatalog, onOpenSubagent,
+  ])
+  const rowProps = { ...baseRowProps, thinkingAt }
 
   const classicSettledCacheRef = useRef({ source: null, len: -1, settled: null })
   const classicSplit = useMemo(() => {
@@ -2416,30 +2379,13 @@ export function SessionTranscript({
   // commits keeps the same component instance instead of unmounting into another subtree.
   // The committed elements are memoized without `thinkingAt`, so stream chunks and
   // reasoning clocks never repaint finished history.
-  const committedElements = useMemo(() => (classic
-    ? renderClassicGroupedRows({
-      ...rowProps,
-      thinkingAt: undefined,
-      rows: committedTargetRows,
-      initialSpeakers: sliceSpeakers,
-      initialPrevTime: slicePrevTime,
-    })
-    : renderTranscriptRows({
-      ...rowProps,
-      thinkingAt: undefined,
-      rows: committedTargetRows,
-      initialSpeakers: sliceSpeakers,
-      initialPrevTime: slicePrevTime,
-    })), [
-    committedTargetRows, sliceSpeakers, slicePrevTime, canLoadEarlierParts, firstUnreadKey, finalAssistantKeyByTurn, sessionId, bot, roster, earlierMentionBots, actions, toolActions, classic,
-    useUi, useRoster, useTurnClock, registry, lang,
-    resolvedUseRoster, resolvedUseUi, resolvedUseWork, resolvedUseHeldCards,
-    resolvedUseBrowserHolds, resolvedUseBrowserTabs, resolvedUseBrowserPages, resolvedUseComputer,
-    selfId, cwd, showThinking,
-    openSessionFile, revealSessionFolder, turnFileMentions, feedback, confirmedFeedbackId,
-    handleSelectFeedback, handleRetractFeedback, renderEarlierUserText, renderEarlierUserAttachments, renderEarlierDeliverables,
-    parent, mode, ancestors, safeRoster, loadImage, feed, readOnly, subagentCatalog, onOpenSubagent,
-  ])
+  const committedElements = useMemo(() => (classic ? renderClassicGroupedRows : renderTranscriptRows)({
+    ...baseRowProps,
+    thinkingAt: undefined,
+    rows: committedTargetRows,
+    initialSpeakers: sliceSpeakers,
+    initialPrevTime: slicePrevTime,
+  }), [baseRowProps, classic, committedTargetRows, sliceSpeakers, slicePrevTime])
   const liveElements = classic
     ? (classicSplit.trailing.length === 0 && rowParts.live.length === 0
       ? []
@@ -2456,14 +2402,11 @@ export function SessionTranscript({
   const pendingInboxElements = useMemo(() => (rowParts.pendingInbox.length === 0
     ? []
     : renderTranscriptRows({
+      ...baseRowProps,
+      thinkingAt: undefined,
       rows: rowParts.pendingInbox,
       initialPrevTime: committedLastTime,
-      sessionId, parent, mode, ancestors, bot, roster, mentionBots: earlierMentionBots, actions, classic, useUi, registry, lang,
-      openSessionFile, revealSessionFolder,
-    })), [
-    rowParts.pendingInbox, committedLastTime, sessionId, parent, mode, ancestors, bot, roster, earlierMentionBots, actions, classic, useUi, registry, lang,
-    openSessionFile, revealSessionFolder,
-  ])
+    })), [baseRowProps, rowParts.pendingInbox, committedLastTime])
   const projected = pendingInboxElements.length === 0
     ? [...committedElements, ...liveElements]
     : [...committedElements, ...liveElements, ...pendingInboxElements]

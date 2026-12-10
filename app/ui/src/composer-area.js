@@ -698,6 +698,7 @@ export const Composer = memo(function Composer({
   useWork,
   useSessions,
   useSessionQueues,
+  hiddenQueueIds = null,
   useRescuedDrafts,
 }) {
   const roster = useRoster(value => value)
@@ -2377,8 +2378,11 @@ export const Composer = memo(function Composer({
       : isAgentChat ? t('Workspace files') : t('Mention a Bot')
 
   const userQueuedIds = useMemo(
-    () => (Array.isArray(sessionQueue) ? sessionQueue.filter(item => item?.source?.kind === 'user').map(item => item.id) : EMPTY_LIST),
-    [sessionQueue],
+    () => (Array.isArray(sessionQueue)
+      ? sessionQueue.filter(item => item?.source?.kind === 'user'
+        && !(hiddenQueueIds && (hiddenQueueIds.has(item.id) || (item.source?.rpcId && hiddenQueueIds.has(item.source.rpcId))))).map(item => item.id)
+      : EMPTY_LIST),
+    [sessionQueue, hiddenQueueIds],
   )
   const canSteerQueuedEmpty = !disabled
     && text === ''
@@ -2670,6 +2674,7 @@ export const ComposerArea = memo(function ComposerArea({
   viewingSubagent,
   dmWriting,
   pendingQueue,
+  hiddenQueueIds = null,
   composerRootRef,
   addFilesRef,
   withdrawRef,
@@ -2776,6 +2781,7 @@ export const ComposerArea = memo(function ComposerArea({
       readOnly,
       useSessionQueues,
       pendingQueue,
+      hiddenQueueIds,
       actions,
       classic: isClassic,
       onWithdraw,
@@ -2805,6 +2811,7 @@ export const ComposerArea = memo(function ComposerArea({
         useWork,
         useSessions: hooks.useSessions,
         useSessionQueues,
+        hiddenQueueIds,
         useRescuedDrafts: hooks.useRescuedDrafts,
       }))
 })

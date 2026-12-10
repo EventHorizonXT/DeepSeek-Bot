@@ -593,21 +593,16 @@ function useRoomChat(roomId, part, feed, keep, onUserMatch) {
 
 const PendingUserRows = memo(function PendingUserRows({ items, sessionId, classic = false, reconnecting = false }) {
   if (!items || items.length === 0) return null
-  const statusLabel = reconnecting ? t('Waiting to confirm…') : t('Sending…')
   const meta = h('div', { className: 'dsb-pending-meta', 'data-reconnecting': reconnecting || undefined },
     h('span', { className: 'dsb-pending-dot', 'aria-hidden': true }),
-    h('span', null, statusLabel))
-  if (classic) {
-    return h('div', { className: 'dsb-pending' }, items.map((entry, index) => h('div', { key: `${entry.time}:${index}`, className: 'dsb-dsh-user' },
-      h('div', { className: 'dsb-dsh-user-stack' },
-        entry.attachments?.length ? h(UserAttachments, { attachments: entry.attachments, sessionId }) : null,
-        entry.text !== '' ? h('div', { className: 'dsb-dsh-user-bubble' }, h(UserMessageText, { text: entry.text, interactive: false })) : null,
-        meta))))
-  }
-  return h('div', { className: 'dsb-pending' }, items.map((entry, index) => h('div', { key: `${entry.time}:${index}`, className: 'bt-umsg' },
-    h('div', { className: 'bt-ustack' },
+    h('span', null, reconnecting ? t('Waiting to confirm…') : t('Sending…')))
+  const rowCls = classic ? 'dsb-dsh-user' : 'bt-umsg'
+  const stackCls = classic ? 'dsb-dsh-user-stack' : 'bt-ustack'
+  const bodyCls = classic ? 'dsb-dsh-user-bubble' : 'bt-ubody'
+  return h('div', { className: 'dsb-pending' }, items.map((entry, index) => h('div', { key: `${entry.time}:${index}`, className: rowCls },
+    h('div', { className: stackCls },
       entry.attachments?.length ? h(UserAttachments, { attachments: entry.attachments, sessionId }) : null,
-      entry.text !== '' ? h('div', { className: 'bt-ubody' }, h(UserMessageText, { text: entry.text, interactive: false })) : null,
+      entry.text !== '' ? h('div', { className: bodyCls }, h(UserMessageText, { text: entry.text, interactive: false })) : null,
       meta))))
 })
 
@@ -1294,18 +1289,16 @@ export const Transcript = memo(function Transcript({
     return h(UserAttachments, { attachments: blocks, sessionId: row.sessionId ?? activeSessionId })
   }, [activeSessionId])
 
-  const openRoomFile = useMemo(() => (typeof actions?.openFile === 'function'
-    ? target => actions.openFile(typeof target === 'string'
-      ? { path: target, sessionId: activeSessionId }
-      : { ...target, sessionId: target?.sessionId ?? activeSessionId })
-    : undefined), [actions, activeSessionId])
+  const scopeRoomTarget = (target, extra) => (typeof target === 'string'
+    ? { path: target, sessionId: activeSessionId, ...extra }
+    : { ...target, sessionId: target?.sessionId ?? activeSessionId, ...extra })
+  const openRoomFile = useMemo(
+    () => (typeof actions?.openFile === 'function' ? target => actions.openFile(scopeRoomTarget(target)) : undefined),
+    [actions, activeSessionId],
+  )
   const revealRoomFolder = useMemo(() => (typeof actions?.revealFolder === 'function'
-    ? target => actions.revealFolder(typeof target === 'string'
-      ? { path: target, sessionId: activeSessionId }
-      : { ...target, sessionId: target?.sessionId ?? activeSessionId })
-    : openRoomFile
-      ? target => openRoomFile(typeof target === 'string' ? { path: target, isDir: true } : { ...target, isDir: true })
-      : undefined), [actions, activeSessionId, openRoomFile])
+    ? target => actions.revealFolder(scopeRoomTarget(target))
+    : openRoomFile ? target => openRoomFile(scopeRoomTarget(target, { isDir: true })) : undefined), [actions, activeSessionId, openRoomFile])
   const roomMentionBots = useMemo(
     () => (Array.isArray(roster?.bots) ? mentionableBots(roster, activeSessionId) : []),
     [roster, activeSessionId],

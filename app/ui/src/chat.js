@@ -32,6 +32,9 @@ const NO_OBJ_HOOK = selector => selector(EMPTY_OBJ)
 const MAX_CONFIRMED_SENDS = 256
 const hasRequestId = id => typeof id === 'string' && id !== ''
 const matchesRequest = (entry, id) => entry.requestId === id || entry.request.requestId === id
+const isRowInSet = (row, set) => Boolean(
+  set && row && ((typeof row.id === 'string' && set.has(row.id)) || (hasRequestId(row.source?.rpcId) && set.has(row.source.rpcId))),
+)
 
 export {
   ComposerArea,
@@ -75,6 +78,14 @@ function parseWorkspaceFilePayload(raw) {
   }
   const isDir = text.endsWith('/') && text !== '/'
   return { path: text, kind: isDir ? 'directory' : 'file' }
+}
+
+function clearPendingEntries(list) {
+  for (const entry of list) {
+    entry.removed = true
+    revokeEntryUrls(entry)
+  }
+  return []
 }
 
 function revokeEntryUrls(entry) {
@@ -303,6 +314,7 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
   const [subagentStack, setSubagentStack] = useState([])
   const [dmWriting, setDmWriting] = useState(false)
   const [retryableFailure, setRetryableFailure] = useState(null)
+  const [hiddenQueueRev, setHiddenQueueRev] = useState(0)
   const sendGen = useRef(0)
   const dragDepth = useRef(0)
   const addFilesRef = useRef(undefined)
@@ -320,6 +332,8 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
   const scroller = useRef(null)
   const seenQueuedIdsRef = useRef(new Set())
   const confirmedSendsRef = useRef(new Map())
+  const transcriptIdsRef = useRef(new Map())
+  const queuedRowsRef = useRef(EMPTY_LIST)
 
   useEffect(() => {
     sendGen.current += 1
@@ -327,21 +341,11 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
     setDmWriting(false)
     setRetryableFailure(null)
     seenQueuedIdsRef.current = new Set()
-    setPending((list) => {
-      for (const entry of list) {
-        entry.removed = true
-        revokeEntryUrls(entry)
-      }
-      return []
-    })
+    transcriptIdsRef.current = new Map()
+    setPending(clearPendingEntries)
   }, [activeSessionId])
 
-  useEffect(() => () => {
-    for (const entry of pendingRef.current ?? []) {
-      entry.removed = true
-      revokeEntryUrls(entry)
-    }
-  }, [])
+  useEffect(() => () => { clearPendingEntries(pendingRef.current ?? []) }, [])
 
   const onWritingChange = useCallback((next) => {
     const flag = Boolean(next)
@@ -376,6 +380,13 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
   }, [])
 
   const onSessionUser = useCallback((text, time, initial, summary) => {
+    const id = typeof summary?.id === 'string' && summary.id !== '' ? summary.id : ''
+    const rpcId = hasRequestId(summary?.requestId) ? summary.requestId : ''
+    if (id !== '') lruSet(transcriptIdsRef.current, id, true, MAX_CONFIRMED_SENDS)
+    if (rpcId !== '') lruSet(transcriptIdsRef.current, rpcId, true, MAX_CONFIRMED_SENDS)
+    if ((id !== '' || rpcId !== '') && queuedRowsRef.current.some(row => isRowInSet(row, transcriptIdsRef.current))) {
+      setHiddenQueueRev(rev => rev + 1)
+    }
     clearPendingUsers([{
       text,
       time,
@@ -418,13 +429,8 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
     sendGen.current += 1
     setDmWriting(false)
     seenQueuedIdsRef.current = new Set()
-    setPending((list) => {
-      for (const entry of list) {
-        entry.removed = true
-        revokeEntryUrls(entry)
-      }
-      return []
-    })
+    transcriptIdsRef.current = new Map()
+    setPending(clearPendingEntries)
   }, [viewedSessionId, activeSessionId])
   const popSubagent = useCallback(() => {
     transcriptRef.current?.resetFollow?.()
@@ -583,6 +589,18 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
   // from the transcript so queued messages are never shown twice. Track seen queue item IDs
   // so an already-queued identical message never clears a second in-flight send early.
   const queuedRows = useSessionQueues(map => map?.[composerSessionId] ?? EMPTY_LIST)
+  queuedRowsRef.current = queuedRows
+  const hiddenQueueIds = useMemo(() => {
+    const seen = transcriptIdsRef.current
+    if (!Array.isArray(queuedRows) || queuedRows.length === 0 || seen.size === 0) return null
+    let set = null
+    for (const row of queuedRows) {
+      const hit = (typeof row?.id === 'string' && seen.has(row.id) && row.id)
+        || (hasRequestId(row?.source?.rpcId) && seen.has(row.source.rpcId) && row.source.rpcId)
+      if (hit) (set ??= new Set()).add(hit)
+    }
+    return set
+  }, [queuedRows, hiddenQueueRev])
   useEffect(() => {
     if (!Array.isArray(queuedRows) || queuedRows.length === 0) return
     const seen = seenQueuedIdsRef.current
@@ -639,25 +657,7 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       ? event.dataTransfer.getData(WORKSPACE_FILE_MIME)
       : ''
     const internalWsDrag = consumeActiveWorkspaceDrag()
-    if (wsRaw) {
-      event.preventDefault()
-      const wsPayload = parseWorkspaceFilePayload(wsRaw)
-      if (wsPayload) {
-        const mention = formatClassicFileMention(wsPayload, false, { closeDirectory: true })
-        if (mention && typeof insertTextRef.current === 'function') {
-          insertTextRef.current(mention.endsWith(' ') ? mention : `${mention} `)
-        } else if (typeof actions.mentionWorkspaceFile === 'function') {
-          actions.mentionWorkspaceFile(activeSessionId, wsPayload.path)
-        } else if (mention) {
-          feed?.emit?.('insert-file-mention', { sessionId: activeSessionId, path: wsPayload.path, text: mention.endsWith(' ') ? mention : `${mention} ` })
-        }
-      }
-      return
-    }
-    const { files, skippedDirs } = extractDroppedFiles(event.dataTransfer)
-    if (matchesWorkspaceDragDrop(internalWsDrag, files, skippedDirs)) {
-      event.preventDefault()
-      const wsPayload = { path: internalWsDrag.path, kind: internalWsDrag.kind === 'dir' ? 'directory' : 'file' }
+    const insertWsPayload = (wsPayload) => {
       const mention = formatClassicFileMention(wsPayload, false, { closeDirectory: true })
       if (mention && typeof insertTextRef.current === 'function') {
         insertTextRef.current(mention.endsWith(' ') ? mention : `${mention} `)
@@ -666,6 +666,17 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       } else if (mention) {
         feed?.emit?.('insert-file-mention', { sessionId: activeSessionId, path: wsPayload.path, text: mention.endsWith(' ') ? mention : `${mention} ` })
       }
+    }
+    if (wsRaw) {
+      event.preventDefault()
+      const wsPayload = parseWorkspaceFilePayload(wsRaw)
+      if (wsPayload) insertWsPayload(wsPayload)
+      return
+    }
+    const { files, skippedDirs } = extractDroppedFiles(event.dataTransfer)
+    if (matchesWorkspaceDragDrop(internalWsDrag, files, skippedDirs)) {
+      event.preventDefault()
+      insertWsPayload({ path: internalWsDrag.path, kind: internalWsDrag.kind === 'dir' ? 'directory' : 'file' })
       return
     }
     if (files.length === 0 && skippedDirs === 0) return
@@ -745,6 +756,7 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       viewingSubagent,
       dmWriting,
       pendingQueue,
+      hiddenQueueIds,
       composerRootRef: setComposerRootEl,
       addFilesRef,
       withdrawRef,
