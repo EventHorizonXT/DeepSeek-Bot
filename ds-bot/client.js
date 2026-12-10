@@ -3189,7 +3189,10 @@ var init_zh = __esm({
       "Extra high": "超高",
       "Max": "最大",
       "Empty response": "空回复",
+      "Invalid tool arguments": "工具参数无效",
       "Malformed response": "回复格式错误",
+      "Enter worktree": "进入工作树",
+      "Exit worktree": "离开工作树",
       "Quota exceeded": "额度用尽",
       "Rate limited": "请求过快",
       "Server error": "服务器错误",
@@ -7436,7 +7439,10 @@ var init_ja = __esm({
       "Extra high": "最高",
       "Max": "最大",
       "Empty response": "空の応答",
+      "Invalid tool arguments": "無効なツール引数",
       "Malformed response": "不正な応答",
+      "Enter worktree": "ワークツリーに入る",
+      "Exit worktree": "ワークツリーを出る",
       "Quota exceeded": "クォータ超過",
       "Rate limited": "レート制限",
       "Server error": "サーバーエラー",
@@ -11921,7 +11927,10 @@ var init_ko = __esm({
       "Extra high": "매우 높음",
       "Max": "최대",
       "Empty response": "빈 응답",
+      "Invalid tool arguments": "잘못된 도구 인수",
       "Malformed response": "잘못된 응답",
+      "Enter worktree": "워크트리 진입",
+      "Exit worktree": "워크트리 나가기",
       "Quota exceeded": "할당량 초과",
       "Rate limited": "속도 제한",
       "Server error": "서버 오류",
@@ -16407,7 +16416,10 @@ var init_es = __esm({
       "Extra high": "Muy alto",
       "Max": "Máximo",
       "Empty response": "Respuesta vacía",
+      "Invalid tool arguments": "Argumentos de herramienta no válidos",
       "Malformed response": "Respuesta mal formada",
+      "Enter worktree": "Entrar en worktree",
+      "Exit worktree": "Salir de worktree",
       "Quota exceeded": "Cuota agotada",
       "Rate limited": "Límite de frecuencia",
       "Server error": "Error del servidor",
@@ -20849,7 +20861,10 @@ var init_fr = __esm({
       "Extra high": "Très élevé",
       "Max": "Max",
       "Empty response": "Réponse vide",
+      "Invalid tool arguments": "Arguments d’outil invalides",
       "Malformed response": "Réponse mal formée",
+      "Enter worktree": "Entrer dans le worktree",
+      "Exit worktree": "Quitter le worktree",
       "Quota exceeded": "Quota dépassé",
       "Rate limited": "Limite de débit",
       "Server error": "Erreur serveur",
@@ -25334,7 +25349,10 @@ var init_de = __esm({
       "Extra high": "Sehr hoch",
       "Max": "Max",
       "Empty response": "Leere Antwort",
+      "Invalid tool arguments": "Ungültige Tool-Argumente",
       "Malformed response": "Fehlerhafte Antwort",
+      "Enter worktree": "Worktree betreten",
+      "Exit worktree": "Worktree verlassen",
       "Quota exceeded": "Kontingent überschritten",
       "Rate limited": "Ratenbegrenzt",
       "Server error": "Serverfehler",
@@ -27830,6 +27848,7 @@ var FAILURES = {
   UNSUPPORTED_REASONING_EFFORT: "This model does not support the chosen thinking level",
   EMPTY_RESPONSE: "The model returned an empty reply",
   STREAM_CLOSED: "The connection closed before the model finished",
+  INVALID_TOOL_ARGUMENTS: "The model returned an unreadable reply",
   MALFORMED_RESPONSE: "The model returned an unreadable reply",
   INVALID_REPLAY_STATE: "The conversation history could not be replayed",
   INVALID_CONFIG: "The model configuration is invalid",
@@ -57745,6 +57764,7 @@ function failureText(code, { name, provider, status }) {
       return t("The model returned an empty reply. Try again.");
     case "STREAM_CLOSED":
       return t("The connection closed before the model finished. Try again.");
+    case "INVALID_TOOL_ARGUMENTS":
     case "MALFORMED_RESPONSE":
       return t("The model returned an unreadable reply. Try again.");
     case "INVALID_CONFIG":
@@ -61654,6 +61674,7 @@ function groupFailureHint(code) {
     case "SERVER":
     case "STREAM_CLOSED":
     case "EMPTY_RESPONSE":
+    case "INVALID_TOOL_ARGUMENTS":
     case "MALFORMED_RESPONSE":
     case "INTERRUPTED":
     case "LOCAL_AGENT_EXIT":
@@ -80125,6 +80146,7 @@ var import_react86 = require("react");
 init_i18n();
 var CODE_NAMES = {
   EMPTY_RESPONSE: "Empty response",
+  INVALID_TOOL_ARGUMENTS: "Invalid tool arguments",
   MALFORMED_RESPONSE: "Malformed response",
   QUOTA: "Quota exceeded",
   RATE_LIMIT: "Rate limited",
@@ -87188,6 +87210,7 @@ function createSessionStatusSource(ctx) {
 var import_react98 = require("react");
 var import_react_dom16 = require("react-dom");
 init_i18n();
+var SETTINGS_ROW_CLASS = "bt-settings-row bt-host-triggerRow";
 var SETTINGS_CHILDREN = {
   "settings.launcher": { kind: "single", scope: "root" },
   "settings.trigger": { kind: "single", scope: "root" },
@@ -87427,7 +87450,7 @@ function SettingsShell(props) {
     null,
     (0, import_react98.createElement)(
       "div",
-      { className: "bt-settings-row", "data-rail": wide ? void 0 : "" },
+      { className: SETTINGS_ROW_CLASS, "data-rail": wide ? void 0 : "" },
       renderSlot("settings.launcher", {
         wide,
         settingsOpen: open,
@@ -90180,6 +90203,11 @@ var import_react106 = require("react");
 var import_react_dom18 = require("react-dom");
 init_i18n();
 var speechApi = () => window.SpeechRecognition ?? window.webkitSpeechRecognition;
+var desktopShell = () => {
+  const scope = typeof window === "undefined" ? globalThis : window;
+  return Boolean(scope?.dsBotApp ?? scope?.dshDesktop ?? globalThis.dsBotApp ?? globalThis.dshDesktop);
+};
+var browserDictationUsable = () => speechApi() !== void 0 && !desktopShell();
 var keepComposerFocus = (event) => event.preventDefault();
 var WORD_EDGE = /[\p{L}\p{N}]/u;
 var NON_SPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
@@ -90233,7 +90261,8 @@ function useDictation(onText) {
     };
     engine.onerror = (event) => {
       if (event.error === "aborted" || event.error === "no-speech") return;
-      setNote(event.error === "not-allowed" || event.error === "service-not-allowed" ? t("Microphone access is blocked") : t("Couldn't hear that"));
+      const unreachable = event.error === "network" || event.error === "language-not-supported";
+      setNote(event.error === "not-allowed" || event.error === "service-not-allowed" ? t("Microphone access is blocked") : unreachable ? t("Dictation is not available in this browser") : t("Couldn't hear that"));
       onError?.(event.error);
     };
     engine.onend = () => {
@@ -90410,6 +90439,8 @@ function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voi
         const beforeChar = at2 && at2.start > 0 ? value[at2.start - 1] ?? "" : "";
         const afterChar = at2 && at2.end < value.length ? value[at2.end] ?? "" : "";
         inputActions.insertText(spacedDictation(text, beforeChar, afterChar), at2);
+      } else if (!text && !limitReached && mounted2.current && !ctl.signal.aborted) {
+        setHostNote(t("Couldn't hear that"));
       }
       if (limitReached && mounted2.current) setHostNote(t("That was too long to recognize"));
     }).catch((error) => {
@@ -90434,7 +90465,11 @@ function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voi
     }
     const speech = actions.speech?.();
     if (!speech) {
-      dictation.start();
+      if (browserDictationUsable()) {
+        dictation.start();
+        return;
+      }
+      setMissingModel(true);
       return;
     }
     const gen = ++hostGen.current;
@@ -90442,7 +90477,7 @@ function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voi
     void speechCatalog(speech).then(async ({ catalog, usable }) => {
       if (!mounted2.current || hostGen.current !== gen) return;
       if (!usable) {
-        if (speechApi()) {
+        if (browserDictationUsable()) {
           dictation.start();
           return;
         }
