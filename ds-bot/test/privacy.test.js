@@ -4053,3 +4053,164 @@ test('R5 hardening: streaming walkGlobSymlinks truncation, terminal lock cancel 
     assert.equal((await run(toolName, args)).ran, true, `expected anti-FP preserved: ${toolName} ${JSON.stringify(args)}`)
   }
 })
+
+test('shell loop expansion handles exact 8 items and reports actionable static-limit errors on overflow (#3639)', async (t) => {
+  const prevHome = process.env.HOME
+  const prevUserProfile = process.env.USERPROFILE
+  const prevDshHome = process.env.DSH_HOME
+  const prevBotHome = process.env.DS_BOT_HOME
+  const fakeHome = mkdtempSync(join(tmpdir(), 'ds-bot-3639-'))
+  const workRoot = join(fakeHome, 'Work')
+  const dsh = join(workRoot, 'example')
+  const home = join(dsh, 'bot')
+  const team = join(home, 'workspace')
+  const project = join(workRoot, 'myproj')
+  const diary = join(fakeHome, 'Agent', 'diary')
+  for (const dir of [dsh, home, team, project, diary, join(home, 'api-uploads')]) {
+    mkdirSync(dir, { recursive: true })
+  }
+  writeFileSync(join(home, 'state.json'), JSON.stringify(seed({ diary, privateBot: false })))
+  writeFileSync(join(home, 'secrets.json'), JSON.stringify({ version: 1, secrets: [] }))
+  writeFileSync(join(home, 'api-tokens.json'), JSON.stringify({ tokens: [] }))
+  writeFileSync(join(diary, 'notes.md'), 'private diary\n')
+
+  process.env.HOME = fakeHome
+  process.env.USERPROFILE = fakeHome
+  process.env.DSH_HOME = dsh
+  process.env.DS_BOT_HOME = home
+
+  const ctx = fakeContext()
+  const agents = new Map()
+  const agentOf = (sessionId) => {
+    if (!agents.has(sessionId)) {
+      const botCwd = sessionId === P ? diary : project
+      agents.set(sessionId, {
+        id: sessionId,
+        ctx: { on: () => () => {} },
+        session: { id: sessionId, header: { cwd: botCwd } },
+        activeTurn: undefined,
+        async whenIdle() {},
+        async runMaintenance(fn) { return fn(AbortSignal.timeout(60_000)) },
+        inbox: { nextStep: [], nextTurn: [], remove() {} },
+      })
+    }
+    return agents.get(sessionId)
+  }
+  const registry = new Map([['w1', { id: 'w1', path: team, title: 'DS Bot' }]])
+  Object.assign(ctx, {
+    llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
+    workspaceRegistry: {
+      get: id => registry.get(id),
+      list: () => [...registry.values()],
+      resolveByPath: async path => [...registry.values()].find(w => w.path === path),
+      create: async path => ({ id: 'w2', path, title: 'DS Bot' }),
+      archiveSession: async () => {},
+    },
+    sessionController: {
+      create: async () => ({ sessionId: '00000099-1111-4222-8333-444444444444' }),
+      resolveAgent: async sessionId => ({ agent: agentOf(sessionId) }),
+      selectModel: async () => {},
+      page: async () => ({ records: [], hasMore: false }),
+    },
+    sessionTitle: { rename: async () => {} },
+    sessions: { flush: async () => {} },
+  })
+  const runtime = createRuntime(ctx, { home, github: false, diagnosticsFile: false })
+  const guard = ctx.listeners.get('tools/execute')[0]
+  const run = async (name, args, { sessionId = 'b' } = {}) => {
+    let ran = false
+    try {
+      const returned = await guard(
+        { name, arguments: args, agent: agentOf(sessionId), callId: 'c1', signal: AbortSignal.timeout(60_000) },
+        async () => { ran = true; return { ok: true } },
+      )
+      return { ran, returned }
+    } catch (error) {
+      return { ran, error: error.message }
+    }
+  }
+  t.after(async () => {
+    await ctx.dispose()
+    if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome
+    if (prevUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevUserProfile
+    if (prevDshHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevDshHome
+    if (prevBotHome === undefined) delete process.env.DS_BOT_HOME; else process.env.DS_BOT_HOME = prevBotHome
+    rmSync(fakeHome, { recursive: true, force: true, maxRetries: 5 })
+  })
+  await runtime.teamTools.find(d => d.name === 'list_bots').execute({}, { agent: agentOf('a'), name: 'list_bots', callId: 'c1' })
+
+  // Top-level non-empty literal `for` loops with exact 8 items expand cleanly without spurious UNSET overflow.
+  for (const cmd of [
+    'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH; do echo "$bu"; done',
+    'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH; do ls "$bu"; done',
+    'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH; do ls "/tmp/$bu"; done',
+    'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH; do echo ok > "$bu.txt"; done',
+  ]) {
+    assert.equal((await run('bash', { command: cmd })).ran, true, `expected 8-item loop allowed: ${cmd}`)
+  }
+
+  // Exact 8-item loop containing a protected path on the 8th item still blocks with the specific protected-file error.
+  const eighthApi = await run('bash', {
+    command: 'for bu in A B C D E F G ../example/bot/api-tokens.json; do cat "$bu"; done',
+  })
+  assert.equal(eighthApi.ran, false)
+  assert.match(eighthApi.error, /API token/i)
+
+  const eighthHost = await run('bash', {
+    command: 'for bu in A B C D E F G ../example/bot/secrets.json; do cat "$bu"; done',
+  })
+  assert.equal(eighthHost.ran, false)
+  assert.match(eighthHost.error, /host state, secret store/i)
+
+  // Conditional `for` loop still preserves prior variable values for code after the branch.
+  const conditionalFor = await run('bash', {
+    command: 'bu=../example/bot/secrets.json; if false; then for bu in A B; do echo "$bu"; done; fi; cat "$bu"',
+  })
+  assert.equal(conditionalFor.ran, false)
+  assert.match(conditionalFor.error, /host state, secret store/i)
+
+  // Loops or branch sets exceeding 8 variants stay fail-closed, but report an actionable static-analysis-limit error
+  // rather than the misleading API token / private Bot message.
+  for (const cmd of [
+    'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH BU9; do ls "$bu"; done',
+    'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH BU9; do sqlite3 "$bu.db" "select 1"; done',
+    'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH BU9; do echo ok > "$bu.txt"; done',
+    'if c1; then X=1; fi; if c2; then X=2; fi; if c3; then X=3; fi; if c4; then X=4; fi; if c5; then X=5; fi; if c6; then X=6; fi; if c7; then X=7; fi; if c8; then X=8; fi; if c9; then X=9; fi; ls "$X"',
+  ]) {
+    const res = await run('bash', { command: cmd })
+    assert.equal(res.ran, false, `expected >8 expansion fail-closed: ${cmd}`)
+    assert.match(res.error, /static analysis limit/i, cmd)
+    assert.match(res.error, /split the loop|script file/i, cmd)
+    assert.doesNotMatch(res.error, /API token|telemetry consent/i, cmd)
+  }
+
+  // With a Private Bot active, >8 expansion overflow also reports the static-analysis-limit error instead of accusing a private Bot.
+  runtime.state.bots[P].private = true
+  const overflowWithPrivate = await run('bash', {
+    command: 'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH BU9; do ls "$bu"; done',
+  })
+  assert.equal(overflowWithPrivate.ran, false)
+  assert.match(overflowWithPrivate.error, /static analysis limit/i)
+  assert.doesNotMatch(overflowWithPrivate.error, /Diary is a private Bot|API token/i)
+  runtime.state.bots[P].private = false
+
+  // Concrete protected-path hits still take precedence over indeterminate expansion errors.
+  for (const cmd of [
+    'for bu in ../example/bot/api-tokens.json B C D E F G H I; do cat "$bu"; done',
+    'for bu in A B C D E F G H I; do ls "$bu"; done; cat ../example/bot/api-tokens.json',
+  ]) {
+    const res = await run('bash', { command: cmd })
+    assert.equal(res.ran, false, `expected concrete API block: ${cmd}`)
+    assert.match(res.error, /API token/i, cmd)
+  }
+
+  // Unresolved `~user/` reports a tilde resolution message while concrete protected paths under `~user/` keep their specific error.
+  const unresolvedTilde = await run('bash', { command: 'cat ~otheruser_nonexistent_3639/' })
+  assert.equal(unresolvedTilde.ran, false)
+  assert.match(unresolvedTilde.error, /~user.*could not be resolved/i)
+  assert.doesNotMatch(unresolvedTilde.error, /API token/i)
+
+  const tildeApi = await run('bash', { command: 'cat ~otheruser_nonexistent_3639/api-tokens.json' })
+  assert.equal(tildeApi.ran, false)
+  assert.match(tildeApi.error, /API token/i)
+})
