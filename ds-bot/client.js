@@ -536,6 +536,7 @@ var init_zh = __esm({
       "More providers": "更多服务商",
       "Sponsored": "赞助",
       "Get API key": "获取 API Key",
+      "Learn more": "了解更多",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "团队版",
@@ -4651,6 +4652,7 @@ var init_ja = __esm({
       "More providers": "その他のプロバイダー",
       "Sponsored": "スポンサー",
       "Get API key": "API キーを取得",
+      "Learn more": "詳しく見る",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "チームプラン",
@@ -9072,6 +9074,7 @@ var init_ko = __esm({
       "More providers": "더 많은 제공자",
       "Sponsored": "스폰서",
       "Get API key": "API 키 발급",
+      "Learn more": "자세히 보기",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "팀 플랜",
@@ -13533,6 +13536,7 @@ var init_es = __esm({
       "More providers": "Más proveedores",
       "Sponsored": "Patrocinado",
       "Get API key": "Obtener clave API",
+      "Learn more": "Más información",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "Plan de equipo",
@@ -17989,6 +17993,7 @@ var init_fr = __esm({
       "More providers": "Plus de fournisseurs",
       "Sponsored": "Sponsorisé",
       "Get API key": "Obtenir une clé API",
+      "Learn more": "En savoir plus",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "Forfait Équipe",
@@ -22410,6 +22415,7 @@ var init_de = __esm({
       "More providers": "Weitere Anbieter",
       "Sponsored": "Gesponsert",
       "Get API key": "API-Schlüssel abrufen",
+      "Learn more": "Mehr erfahren",
       "Token Plan": "Token Plan",
       "Coding Plan": "Coding Plan",
       "Team plan": "Team-Tarif",
@@ -41056,6 +41062,28 @@ body[data-bt-effects=off] :is([class^="bt-"],[class*=" bt-"]):not(.bt-spin):not(
 .bt-rn-dot{flex:none;width:6px;height:6px;margin-top:8px;border-radius:50%;corner-shape:round;background:var(--bt-accent)}
 .bt-rn-text{flex:1;min-width:0;overflow-wrap:anywhere}
 .bt-rn-outro{margin:2px 0 0;font-size:12px;line-height:18px;color:var(--bt-ink-3)}
+.bt-rn-sponsor{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:12px;background:var(--bt-sidebar);border:.5px solid var(--bt-line-2)}
+.bt-rn-sponsor-head{display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-width:0}
+.bt-rn-sponsor-logo{flex:none;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center}
+.bt-rn-sponsor-logo .bt-pv-logo-img{display:block;object-fit:contain;flex:none}
+.bt-rn-sponsor-logo .bt-pv-logo-rounded{border-radius:4px}
+.bt-rn-sponsor-logo .bt-pv-logo-dual{display:inline-flex;align-items:center;justify-content:center;flex:none}
+.bt-rn-sponsor-logo .bt-pv-only-dark{display:none}
+body[data-ds-dark-theme] .bt-rn-sponsor-logo .bt-pv-only-light{display:none}
+body[data-ds-dark-theme] .bt-rn-sponsor-logo .bt-pv-only-dark{display:block}
+body[data-ds-dark-theme] .bt-rn-sponsor-logo .bt-pv-invert-dark{filter:invert(1)}
+.bt-rn-sponsor-title{font-size:13px;line-height:18px;font-weight:600;color:var(--bt-ink)}
+.bt-rn-sponsor-tag{flex:none;font-size:11px;font-weight:500;line-height:16px;padding:1px 6px;border-radius:4px}
+.bt-rn-sponsor-body{margin:0;font-size:12.5px;line-height:18px;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-rn-sponsor-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:4px}
+.bt-rn-sponsor-setup{border-radius:8px;border:.5px solid var(--bt-line-2);background:var(--bt-card);box-shadow:var(--bt-btn-shadow);padding:0 11px}
+.bt-rn-sponsor-setup:hover:not(:disabled){background:var(--bt-hover);border-color:color-mix(in srgb,var(--bt-ink) 22%,transparent)}
+body[data-ds-dark-theme] .bt-rn-sponsor-setup{background:color-mix(in srgb,var(--bt-ink) 6%,var(--bt-card))}
+body[data-ds-dark-theme] .bt-rn-sponsor-setup:hover:not(:disabled){background:color-mix(in srgb,var(--bt-ink) 11%,var(--bt-card))}
+.bt-rn-sponsor-link{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 8px;border-radius:6px;font-size:12px;line-height:16px;font-weight:500;color:var(--bt-accent);text-decoration:none;transition:background-color .12s ease,color .12s ease}
+.bt-rn-sponsor-link:hover{background:color-mix(in srgb,var(--bt-accent) 10%,transparent);color:var(--bt-accent)}
+.bt-rn-sponsor-link:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.bt-rn-sponsor-link svg{width:13px;height:13px;flex:none}
 .bt-rn-empty{margin:4px 0;font-size:13px;line-height:20px;color:var(--bt-ink-2)}
 .bt-rn-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px 16px;border-top:1px solid var(--bt-line)}
 .bt-rn-link{font-size:12px;line-height:16px;color:var(--bt-ink-2);text-decoration:none;transition:color .12s ease}
@@ -80098,7 +80126,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
     const current2 = () => live.current && ticket === loads.current;
     return translated(actions.providerDetail(id, kind === "custom" ? { custom: true } : void 0)).then((next) => {
       if (!current2()) return;
-      if (kind === "new" && (next?.auth === "xai-plan" || next?.auth === "chatgpt") && !next?.isNew) {
+      if (kind === "new" && (next?.auth === "xai-plan" || next?.auth === "chatgpt" || next?.preset === true) && !next?.isNew) {
         actions.openSettings("models", `provider:${id}`);
         return;
       }
@@ -84633,6 +84661,40 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
 // src/shared/release-notes-generated.js
 var RELEASE_NOTES = [
   {
+    "version": "0.4.10",
+    "date": "2026-12-11",
+    "notes": {
+      "zh": {
+        "items": [
+          "设置 → 模型新增多款热门服务商预设，填 Key 即可快速接入",
+          "侧边栏置顶 Bot 与群聊支持拖拽排序，常用对话一目了然",
+          "优化列表悬停与聊天区渲染性能，打字和切聊更流畅"
+        ],
+        "intro": "新增多款主流模型服务商预设，侧栏支持拖拽排序，切聊更顺滑。",
+        "sponsor": {
+          "title": "ModelGo 已内置",
+          "body": "一个 API Key 畅用主流顶尖模型，首充最高赠 $25。",
+          "provider": "modelgo",
+          "url": "https://modelgo.ai/?utm_source=dsbot&utm_medium=sponsorship&utm_content=release_notes&campaign_id=dsbot&ad_group_id=release_notes"
+        }
+      },
+      "en": {
+        "items": [
+          "Settings → Models now includes popular provider presets so you can connect with just an API key",
+          "Drag to reorder pinned Bots and groups in the sidebar",
+          "Smoother hover and typing performance across the sidebar and chat view"
+        ],
+        "intro": "Built-in popular model provider presets, drag-to-reorder pinned chats, and smoother rendering.",
+        "sponsor": {
+          "title": "ModelGo built in",
+          "body": "One API key for leading models. Up to $25 bonus on first top-up.",
+          "provider": "modelgo",
+          "url": "https://modelgo.ai/?utm_source=dsbot&utm_medium=sponsorship&utm_content=release_notes&campaign_id=dsbot&ad_group_id=release_notes"
+        }
+      }
+    }
+  },
+  {
     "version": "0.4.9",
     "date": "2026-12-09",
     "notes": {
@@ -85417,6 +85479,36 @@ function isNewerRelease(candidate, current2) {
 }
 
 // src/shared/release-notes.js
+var SPONSOR_PROVIDER_ID = /^[a-z][a-z0-9-]{0,63}$/u;
+function safeHttpsUrl(value) {
+  if (typeof value !== "string") return void 0;
+  const trimmed2 = value.trim();
+  if (trimmed2 === "") return void 0;
+  try {
+    const parsed = new URL(trimmed2);
+    return parsed.protocol === "https:" ? trimmed2 : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function normalizeSponsorValue(raw) {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return void 0;
+  const title = typeof raw.title === "string" && raw.title.trim() !== "" ? raw.title.trim() : void 0;
+  const body = typeof raw.body === "string" && raw.body.trim() !== "" ? raw.body.trim() : void 0;
+  if (!title || !body) return void 0;
+  const provider = typeof raw.provider === "string" && SPONSOR_PROVIDER_ID.test(raw.provider.trim()) ? raw.provider.trim() : void 0;
+  const url = safeHttpsUrl(raw.url);
+  const ctaLabel = typeof raw.ctaLabel === "string" && raw.ctaLabel.trim() !== "" ? raw.ctaLabel.trim() : void 0;
+  const setupLabel = typeof raw.setupLabel === "string" && raw.setupLabel.trim() !== "" ? raw.setupLabel.trim() : void 0;
+  return {
+    title,
+    body,
+    ...provider ? { provider } : {},
+    ...url ? { url } : {},
+    ...ctaLabel ? { ctaLabel } : {},
+    ...setupLabel ? { setupLabel } : {}
+  };
+}
 function getReleaseEntry(version2, releases = RELEASE_NOTES) {
   const clean = cleanSemver(version2);
   if (clean === null || !Array.isArray(releases)) return null;
@@ -85440,7 +85532,13 @@ function normalizeNoteValue(value) {
     if (items.length === 0) return null;
     const intro = typeof value.intro === "string" && value.intro.trim() !== "" ? value.intro.trim() : void 0;
     const outro = typeof value.outro === "string" && value.outro.trim() !== "" ? value.outro.trim() : void 0;
-    return { ...intro ? { intro } : {}, items, ...outro ? { outro } : {} };
+    const sponsor = normalizeSponsorValue(value.sponsor);
+    return {
+      ...intro ? { intro } : {},
+      items,
+      ...outro ? { outro } : {},
+      ...sponsor ? { sponsor } : {}
+    };
   }
   return null;
 }
@@ -85483,6 +85581,16 @@ var import_react94 = require("react");
 init_i18n();
 init_zh_tw();
 var DEFAULT_RELEASES_URL = "https://github.com/Fei-Craft/DS-Bot/releases";
+function localizeSponsor(sponsor) {
+  if (!sponsor) return void 0;
+  return {
+    ...sponsor,
+    title: toTraditional(sponsor.title),
+    body: toTraditional(sponsor.body),
+    ...sponsor.ctaLabel ? { ctaLabel: toTraditional(sponsor.ctaLabel) } : {},
+    ...sponsor.setupLabel ? { setupLabel: toTraditional(sponsor.setupLabel) } : {}
+  };
+}
 function localizeBlock(entry, loc) {
   const picked = selectReleaseNotes(entry, loc);
   if (picked === null) return null;
@@ -85492,7 +85600,8 @@ function localizeBlock(entry, loc) {
       ...picked,
       ...picked.intro ? { intro: toTraditional(picked.intro) } : {},
       items: picked.items.map(toTraditional),
-      ...picked.outro ? { outro: toTraditional(picked.outro) } : {}
+      ...picked.outro ? { outro: toTraditional(picked.outro) } : {},
+      ...picked.sponsor ? { sponsor: localizeSponsor(picked.sponsor) } : {}
     };
   }
   return picked;
@@ -85502,7 +85611,8 @@ function ReleaseNotesDialog({
   notesUrl = null,
   releases = RELEASE_NOTES,
   leaving = false,
-  onClose
+  onClose,
+  onSetupProvider
 }) {
   const titleId = (0, import_react94.useId)();
   const dialogRef = (0, import_react94.useRef)(null);
@@ -85518,7 +85628,13 @@ function ReleaseNotesDialog({
   );
   const titleText = cleanCurrent ? t("What's new in v{version}", { version: cleanCurrent }) : t("Release notes");
   const subtitle = entry?.date || "";
-  const changelogHref = typeof notesUrl === "string" && notesUrl.startsWith("https://") ? notesUrl : DEFAULT_RELEASES_URL;
+  const changelogHref = safeHttpsUrl(notesUrl) ?? DEFAULT_RELEASES_URL;
+  const sponsor = block?.sponsor ?? null;
+  const sponsorHref = sponsor ? safeHttpsUrl(sponsor.url) : void 0;
+  const canSetupSponsor = Boolean(sponsor?.provider && typeof onSetupProvider === "function");
+  const sponsorLinkLabel = sponsor?.ctaLabel || (sponsor?.provider ? t("Get API key") : t("Learn more"));
+  const hasSponsorLogo = Boolean(sponsor?.provider && matchProviderId({ provider: sponsor.provider }) !== null);
+  const sponsorLogo = hasSponsorLogo ? (0, import_react94.createElement)(ProviderLogo, { provider: sponsor.provider, size: 20 }) : null;
   return (0, import_react94.createElement)(
     Dialog,
     {
@@ -85575,7 +85691,36 @@ function ReleaseNotesDialog({
           ))
         ),
         block.outro ? (0, import_react94.createElement)("p", { className: "bt-rn-outro" }, block.outro) : null
-      ) : (0, import_react94.createElement)("p", { className: "bt-rn-empty" }, t("No release notes for this version yet."))
+      ) : (0, import_react94.createElement)("p", { className: "bt-rn-empty" }, t("No release notes for this version yet.")),
+      entry && sponsor ? (0, import_react94.createElement)(
+        "aside",
+        { className: "bt-rn-sponsor", "aria-label": t("Sponsored") },
+        (0, import_react94.createElement)(
+          "div",
+          { className: "bt-rn-sponsor-head" },
+          sponsorLogo ? (0, import_react94.createElement)("span", { className: "bt-rn-sponsor-logo", "aria-hidden": true }, sponsorLogo) : null,
+          (0, import_react94.createElement)("span", { className: "bt-rn-sponsor-title" }, sponsor.title),
+          (0, import_react94.createElement)("span", { className: "bt-tag bt-rn-sponsor-tag" }, t("Sponsored"))
+        ),
+        (0, import_react94.createElement)("p", { className: "bt-rn-sponsor-body" }, sponsor.body),
+        canSetupSponsor || sponsorHref ? (0, import_react94.createElement)(
+          "div",
+          { className: "bt-rn-sponsor-actions" },
+          canSetupSponsor ? (0, import_react94.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm bt-rn-sponsor-setup",
+            onClick: () => {
+              if (!leaving) onSetupProvider(sponsor.provider);
+            }
+          }, sponsor.setupLabel || t("Configure")) : null,
+          sponsorHref ? (0, import_react94.createElement)("a", {
+            className: "bt-rn-sponsor-link",
+            href: sponsorHref,
+            target: "_blank",
+            rel: "noopener noreferrer"
+          }, sponsorLinkLabel, (0, import_react94.createElement)(ArrowUpRightIcon)) : null
+        ) : null
+      ) : null
     ),
     (0, import_react94.createElement)(
       "div",
@@ -86699,7 +86844,12 @@ function SettingsShell(props) {
       current: rnKept.current ?? roster.releaseNotes?.current ?? null,
       notesUrl: rnKept.notesUrl ?? updateNotesUrl,
       leaving: rnLeaving,
-      onClose: () => actions.closeReleaseNotes?.()
+      onClose: () => actions.closeReleaseNotes?.(),
+      onSetupProvider: typeof actions?.openSettings === "function" ? (providerId) => {
+        const configured = Array.isArray(roster.models) && roster.models.some((model) => model?.provider === providerId);
+        actions.closeReleaseNotes?.();
+        actions.openSettings("models", `${configured ? "provider" : "new"}:${providerId}`);
+      } : void 0
     }), document.body)) : null,
     step !== void 0 ? renderSlot("settings.onboarding", {
       stepId: step.id,
@@ -97605,6 +97755,11 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
     if (manualReleaseNotes) actions.closeReleaseNotes?.();
     else setAutoReleaseNotes(null);
   };
+  const openSponsorProvider = typeof actions?.openSettings === "function" ? (providerId) => {
+    const configured = Array.isArray(roster.models) && roster.models.some((model) => model?.provider === providerId);
+    closeReleaseNotes();
+    actions.openSettings("models", `${configured ? "provider" : "new"}:${providerId}`);
+  } : void 0;
   const [noticeDismissed, setNoticeDismissed] = (0, import_react126.useState)(false);
   const releaseNotesPendingHere = roster.ready === true && !roster.readOnly && rnCurrent !== null && rnPending.length > 0 && settledClaimVersion !== rnCurrent && typeof actions.claimReleaseNotes === "function";
   const showNotice = roster.ready === true && roster.telemetryPrompt === true && !noticeDismissed && !settings && !ui.settings && !ui.signIn && !owner && !ui.newChat && !ui.palette && !ui.inbox && !ui.voice && !ui.exchange && !ui.groupSearch && !ui.shortcuts && !opening && !ui.releaseNotes && !releaseNotesOpen && !releaseNotesTarget && !releaseNotesPendingHere;
@@ -97789,7 +97944,8 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       current: releaseNotesOpen.current ?? rnCurrent,
       notesUrl: releaseNotesOpen.notesUrl ?? updateNotesUrl,
       leaving: releaseNotesLeaving,
-      onClose: closeReleaseNotes
+      onClose: closeReleaseNotes,
+      onSetupProvider: openSponsorProvider
     }), document.body)) : null
   );
 }

@@ -489,6 +489,7 @@ export const ZH = {
   'More providers': '更多服务商',
   'Sponsored': '赞助',
   'Get API key': '获取 API Key',
+  'Learn more': '了解更多',
   'Token Plan': 'Token Plan',
   'Coding Plan': 'Coding Plan',
   'Team plan': '团队版',

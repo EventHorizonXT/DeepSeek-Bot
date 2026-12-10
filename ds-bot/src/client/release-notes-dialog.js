@@ -5,18 +5,31 @@
 import { createElement as h, useId, useMemo, useRef } from 'react'
 import { MAIN_LOOK } from './characters.js'
 import { language, t } from './i18n.js'
-import { CloseIcon } from './icons.js'
+import { ArrowUpRightIcon, CloseIcon } from './icons.js'
 import { toTraditional } from './locales/zh-tw.js'
 import { BotMark } from './mark.js'
+import { matchProviderId, ProviderLogo } from './provider-logos.js'
 import { Dialog } from './ui/dialog.js'
 import {
   cleanSemver,
   getReleaseEntry,
   RELEASE_NOTES,
+  safeHttpsUrl,
   selectReleaseNotes,
 } from '../shared/release-notes.js'
 
 const DEFAULT_RELEASES_URL = 'https://github.com/Fei-Craft/DS-Bot/releases'
+
+function localizeSponsor(sponsor) {
+  if (!sponsor) return undefined
+  return {
+    ...sponsor,
+    title: toTraditional(sponsor.title),
+    body: toTraditional(sponsor.body),
+    ...(sponsor.ctaLabel ? { ctaLabel: toTraditional(sponsor.ctaLabel) } : {}),
+    ...(sponsor.setupLabel ? { setupLabel: toTraditional(sponsor.setupLabel) } : {}),
+  }
+}
 
 function localizeBlock(entry, loc) {
   const picked = selectReleaseNotes(entry, loc)
@@ -28,6 +41,7 @@ function localizeBlock(entry, loc) {
       ...(picked.intro ? { intro: toTraditional(picked.intro) } : {}),
       items: picked.items.map(toTraditional),
       ...(picked.outro ? { outro: toTraditional(picked.outro) } : {}),
+      ...(picked.sponsor ? { sponsor: localizeSponsor(picked.sponsor) } : {}),
     }
   }
   return picked
@@ -39,6 +53,7 @@ export function ReleaseNotesDialog({
   releases = RELEASE_NOTES,
   leaving = false,
   onClose,
+  onSetupProvider,
 }) {
   const titleId = useId()
   const dialogRef = useRef(null)
@@ -59,9 +74,13 @@ export function ReleaseNotesDialog({
     : t('Release notes')
   const subtitle = entry?.date || ''
 
-  const changelogHref = typeof notesUrl === 'string' && notesUrl.startsWith('https://')
-    ? notesUrl
-    : DEFAULT_RELEASES_URL
+  const changelogHref = safeHttpsUrl(notesUrl) ?? DEFAULT_RELEASES_URL
+  const sponsor = block?.sponsor ?? null
+  const sponsorHref = sponsor ? safeHttpsUrl(sponsor.url) : undefined
+  const canSetupSponsor = Boolean(sponsor?.provider && typeof onSetupProvider === 'function')
+  const sponsorLinkLabel = sponsor?.ctaLabel || (sponsor?.provider ? t('Get API key') : t('Learn more'))
+  const hasSponsorLogo = Boolean(sponsor?.provider && matchProviderId({ provider: sponsor.provider }) !== null)
+  const sponsorLogo = hasSponsorLogo ? h(ProviderLogo, { provider: sponsor.provider, size: 20 }) : null
 
   return h(Dialog, {
     open: true,
@@ -97,7 +116,33 @@ export function ReleaseNotesDialog({
               h('span', { className: 'bt-rn-dot', 'aria-hidden': true }),
               h('span', { className: 'bt-rn-text' }, item)))),
           block.outro ? h('p', { className: 'bt-rn-outro' }, block.outro) : null)
-      : h('p', { className: 'bt-rn-empty' }, t('No release notes for this version yet.'))),
+      : h('p', { className: 'bt-rn-empty' }, t('No release notes for this version yet.')),
+    entry && sponsor
+      ? h('aside', { className: 'bt-rn-sponsor', 'aria-label': t('Sponsored') },
+          h('div', { className: 'bt-rn-sponsor-head' },
+            sponsorLogo ? h('span', { className: 'bt-rn-sponsor-logo', 'aria-hidden': true }, sponsorLogo) : null,
+            h('span', { className: 'bt-rn-sponsor-title' }, sponsor.title),
+            h('span', { className: 'bt-tag bt-rn-sponsor-tag' }, t('Sponsored'))),
+          h('p', { className: 'bt-rn-sponsor-body' }, sponsor.body),
+          canSetupSponsor || sponsorHref
+            ? h('div', { className: 'bt-rn-sponsor-actions' },
+                canSetupSponsor
+                  ? h('button', {
+                      type: 'button',
+                      className: 'bt-soft bt-soft-sm bt-rn-sponsor-setup',
+                      onClick: () => { if (!leaving) onSetupProvider(sponsor.provider) },
+                    }, sponsor.setupLabel || t('Configure'))
+                  : null,
+                sponsorHref
+                  ? h('a', {
+                      className: 'bt-rn-sponsor-link',
+                      href: sponsorHref,
+                      target: '_blank',
+                      rel: 'noopener noreferrer',
+                    }, sponsorLinkLabel, h(ArrowUpRightIcon))
+                  : null)
+            : null)
+      : null),
   h('div', { className: 'bt-rn-foot' },
     h('a', {
       className: 'bt-rn-link',

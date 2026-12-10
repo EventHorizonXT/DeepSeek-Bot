@@ -258,5 +258,35 @@ test('ReleaseNotesModal renders only current version, never earlier versions, an
   assert.doesNotMatch(missingText, /\bten\b|\bnine\b|2026-11-22/)
   assert.match(missingText, /Full changelog/)
 
+  // Case 3: version with optional sponsor block renders title, badge, body, and safe https link.
+  const sponsoredReleases: MobileReleaseNotesEntry[] = [
+    {
+      version: '0.4.10',
+      date: '2026-12-11',
+      notes: {
+        en: {
+          items: ['Built-in presets'],
+          sponsor: {
+            provider: 'modelgo',
+            title: 'ModelGo built in',
+            body: 'One API key for leading models.',
+            url: 'https://modelgo.ai/?utm_source=dsbot&utm_content=release_notes',
+          },
+        },
+      },
+    },
+  ]
+  mod.openMobileReleaseNotes({ mode: 'manual', current: '0.4.10' })
+  function CaptureSponsor() {
+    captured = modalMod.ReleaseNotesModal({ releases: sponsoredReleases })
+    return null
+  }
+  renderToStaticMarkup(React.createElement(CaptureSponsor))
+  const sponsorText = collectText(captured).join(' ')
+  assert.match(sponsorText, /ModelGo built in/)
+  assert.match(sponsorText, /Sponsored/)
+  assert.match(sponsorText, /One API key for leading models\./)
+  assert.match(sponsorText, /Get API key/)
+
   mod.closeMobileReleaseNotes()
 })

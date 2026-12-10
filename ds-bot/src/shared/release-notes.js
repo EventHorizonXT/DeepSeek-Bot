@@ -5,9 +5,50 @@ import { cleanSemver, compareSemver, isNewerRelease, parseSemver } from './semve
 export { cleanSemver, compareSemver, isNewerRelease, parseSemver, RELEASE_NOTES }
 
 /**
- * @typedef {{ intro?: string, items: string[], outro?: string } | string[]} ReleaseLocaleNotes
+ * @typedef {{ title: string, body: string, provider?: string, url?: string, ctaLabel?: string, setupLabel?: string }} ReleaseSponsorNote
+ * @typedef {{ intro?: string, items: string[], outro?: string, sponsor?: ReleaseSponsorNote } | string[]} ReleaseLocaleNotes
  * @typedef {{ version: string, date?: string, notes: Record<string, ReleaseLocaleNotes | undefined> }} ReleaseNotesEntry
  */
+
+const SPONSOR_PROVIDER_ID = /^[a-z][a-z0-9-]{0,63}$/u
+
+/**
+ * Validate an external https:// URL; rejects non-HTTPS schemes and malformed URLs.
+ * @param {unknown} value
+ * @returns {string | undefined}
+ */
+export function safeHttpsUrl(value) {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (trimmed === '') return undefined
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'https:' ? trimmed : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function normalizeSponsorValue(raw) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const title = typeof raw.title === 'string' && raw.title.trim() !== '' ? raw.title.trim() : undefined
+  const body = typeof raw.body === 'string' && raw.body.trim() !== '' ? raw.body.trim() : undefined
+  if (!title || !body) return undefined
+  const provider = typeof raw.provider === 'string' && SPONSOR_PROVIDER_ID.test(raw.provider.trim())
+    ? raw.provider.trim()
+    : undefined
+  const url = safeHttpsUrl(raw.url)
+  const ctaLabel = typeof raw.ctaLabel === 'string' && raw.ctaLabel.trim() !== '' ? raw.ctaLabel.trim() : undefined
+  const setupLabel = typeof raw.setupLabel === 'string' && raw.setupLabel.trim() !== '' ? raw.setupLabel.trim() : undefined
+  return {
+    title,
+    body,
+    ...(provider ? { provider } : {}),
+    ...(url ? { url } : {}),
+    ...(ctaLabel ? { ctaLabel } : {}),
+    ...(setupLabel ? { setupLabel } : {}),
+  }
+}
 
 /**
  * Look up one release entry by normalized SemVer.
@@ -54,7 +95,13 @@ function normalizeNoteValue(value) {
     if (items.length === 0) return null
     const intro = typeof value.intro === 'string' && value.intro.trim() !== '' ? value.intro.trim() : undefined
     const outro = typeof value.outro === 'string' && value.outro.trim() !== '' ? value.outro.trim() : undefined
-    return { ...(intro ? { intro } : {}), items, ...(outro ? { outro } : {}) }
+    const sponsor = normalizeSponsorValue(value.sponsor)
+    return {
+      ...(intro ? { intro } : {}),
+      items,
+      ...(outro ? { outro } : {}),
+      ...(sponsor ? { sponsor } : {}),
+    }
   }
   return null
 }

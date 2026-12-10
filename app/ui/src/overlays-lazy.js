@@ -268,6 +268,13 @@ export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useA
     if (manualReleaseNotes) actions.closeReleaseNotes?.()
     else setAutoReleaseNotes(null)
   }
+  const openSponsorProvider = typeof actions?.openSettings === 'function'
+    ? (providerId) => {
+        const configured = Array.isArray(roster.models) && roster.models.some(model => model?.provider === providerId)
+        closeReleaseNotes()
+        actions.openSettings('models', `${configured ? 'provider' : 'new'}:${providerId}`)
+      }
+    : undefined
 
   const [noticeDismissed, setNoticeDismissed] = useState(false)
   const releaseNotesPendingHere = roster.ready === true
@@ -435,5 +442,6 @@ export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useA
       notesUrl: releaseNotesOpen.notesUrl ?? updateNotesUrl,
       leaving: releaseNotesLeaving,
       onClose: closeReleaseNotes,
+      onSetupProvider: openSponsorProvider,
     })), document.body)) : null)
 }

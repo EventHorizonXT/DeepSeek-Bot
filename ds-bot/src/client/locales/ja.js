@@ -624,6 +624,7 @@ export const JA = {
   "More providers": "その他のプロバイダー",
   "Sponsored": "スポンサー",
   "Get API key": "API キーを取得",
+  "Learn more": "詳しく見る",
   "Token Plan": "Token Plan",
   "Coding Plan": "Coding Plan",
   "Team plan": "チームプラン",

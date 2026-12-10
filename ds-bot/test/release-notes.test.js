@@ -968,3 +968,202 @@ test('SettingsShell renders manual ReleaseNotesDialog in Classic Agent mode (wit
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
   assert.equal(lookReleases, 1, 'holdSettingsLook releases once both Settings and ReleaseNotesDialog close')
 }))
+
+test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional sponsor blocks', () => {
+  const valid = validateReleaseNotes([
+    {
+      version: '0.4.10',
+      date: '2026-12-11',
+      notes: {
+        zh: {
+          intro: '新增热门服务商预设。',
+          items: ['设置 → 模型新增热门服务商预设'],
+          sponsor: {
+            provider: 'modelgo',
+            title: 'ModelGo 已内置',
+            body: '一个 API Key 畅用主流顶尖模型，首充最高赠 $25。',
+            url: 'https://modelgo.ai/?utm_source=dsbot&utm_content=release_notes',
+          },
+        },
+        en: {
+          intro: 'Built-in popular provider presets.',
+          items: ['Settings → Models now includes popular provider presets'],
+          sponsor: {
+            provider: 'modelgo',
+            title: 'ModelGo built in',
+            body: 'One API key for leading models. Up to $25 bonus on first top-up.',
+            url: 'https://modelgo.ai/?utm_source=dsbot&utm_content=release_notes',
+          },
+        },
+      },
+    },
+  ])
+  assert.equal(valid[0].notes.zh.sponsor.provider, 'modelgo')
+  assert.equal(valid[0].notes.en.sponsor.title, 'ModelGo built in')
+
+  // Reject invalid sponsor structures at build validation time.
+  assert.throws(() => validateReleaseNotes([
+    { version: '0.4.10', date: '2026-12-11', notes: { en: { items: ['a'], sponsor: { title: 'Only title' } } } },
+  ]), /sponsor\.body/)
+  assert.throws(() => validateReleaseNotes([
+    { version: '0.4.10', date: '2026-12-11', notes: { en: { items: ['a'], sponsor: { title: 'A', body: 'B', url: 'javascript:alert(1)' } } } },
+  ]), /https:\/\//)
+  assert.throws(() => validateReleaseNotes([
+    { version: '0.4.10', date: '2026-12-11', notes: { en: { items: ['a'], sponsor: { title: 'A', body: 'B', provider: '../bad' } } } },
+  ]), /provider/)
+  assert.throws(() => validateReleaseNotes([
+    { version: '0.4.10', date: '2026-12-11', notes: { en: { items: ['a'], sponsor: { title: 'A', body: 'B', extra: 'nope' } } } },
+  ]), /unknown field/)
+  assert.throws(() => validateReleaseNotes([
+    { version: '0.4.10', date: '2026-12-11', notes: { zh: { items: ['短句'], sponsor: { title: 'A', body: '含分号；以及 SQLite' } } } },
+  ]), /semicolons/)
+
+  // Runtime selectReleaseNotes drops non-HTTPS sponsor URLs fail-closed.
+  const picked = selectReleaseNotes({
+    version: '0.4.10',
+    notes: {
+      en: {
+        items: ['Highlight'],
+        sponsor: { provider: 'modelgo', title: 'ModelGo', body: 'One key.', url: 'http://insecure.example' },
+      },
+    },
+  }, 'en')
+  assert.equal(picked.sponsor.title, 'ModelGo')
+  assert.equal(picked.sponsor.url, undefined)
+})
+
+test('ReleaseNotesDialog renders embedded sponsor block with logo, Sponsored badge, Configure route, and safe https link', withDom(async ({ dom, root }) => {
+  const { ReleaseNotesDialog } = loadWithRealReact(await getUiBundleCode())
+  const sampleReleases = [
+    {
+      version: '0.4.10',
+      date: '2026-12-11',
+      notes: {
+        en: {
+          intro: 'Built-in provider presets.',
+          items: ['Highlight A'],
+          sponsor: {
+            provider: 'modelgo',
+            title: 'ModelGo built in',
+            body: 'One API key for leading models. Up to $25 bonus on first top-up.',
+            url: 'https://modelgo.ai/?utm_source=dsbot&utm_content=release_notes',
+          },
+        },
+      },
+    },
+    {
+      version: '0.4.9',
+      date: '2026-12-09',
+      notes: { en: { items: ['Hotfix only'] } },
+    },
+  ]
+
+  const setupCalls = []
+  await act(async () => {
+    root.render(React.createElement(ReleaseNotesDialog, {
+      current: '0.4.10',
+      releases: sampleReleases,
+      onClose: () => {},
+      onSetupProvider: id => setupCalls.push(id),
+    }))
+  })
+
+  const sponsor = dom.window.document.querySelector('.bt-rn-sponsor')
+  assert.ok(sponsor, 'renders sponsor block when configured on the current version')
+  assert.ok(sponsor.querySelector('.bt-rn-sponsor-logo svg'), 'renders built-in ModelGo vector logo')
+  assert.match(sponsor.querySelector('.bt-rn-sponsor-tag').textContent, /Sponsored/)
+  assert.match(sponsor.textContent, /ModelGo built in/)
+  assert.match(sponsor.textContent, /Up to \$25 bonus/)
+
+  const setupBtn = sponsor.querySelector('.bt-rn-sponsor-setup')
+  assert.ok(setupBtn, 'renders Configure button when provider and onSetupProvider are present')
+  await act(async () => { setupBtn.click() })
+  assert.deepEqual(setupCalls, ['modelgo'])
+
+  const extLink = sponsor.querySelector('a.bt-rn-sponsor-link')
+  assert.ok(extLink, 'renders external https link')
+  assert.equal(extLink.getAttribute('href'), 'https://modelgo.ai/?utm_source=dsbot&utm_content=release_notes')
+  assert.equal(extLink.getAttribute('rel'), 'noopener noreferrer')
+  assert.match(extLink.textContent, /Get API key/)
+
+  // Version without sponsor omits the sponsor block entirely.
+  await act(async () => {
+    root.render(React.createElement(ReleaseNotesDialog, {
+      current: '0.4.9',
+      releases: sampleReleases,
+      onClose: () => {},
+      onSetupProvider: id => setupCalls.push(id),
+    }))
+  })
+  assert.equal(dom.window.document.querySelector('.bt-rn-sponsor'), null, 'omits sponsor block on versions without sponsor')
+}))
+
+test('Overlays sponsor Configure closes release notes and opens models settings to new:modelgo or provider:modelgo', withDom(async ({ dom, root }) => {
+  const { Overlays } = loadWithRealReact(await getUiBundleCode())
+  const makeHarness = (models) => {
+    const opened = []
+    const rosterStore = makeStore({
+      ready: true,
+      readOnly: false,
+      telemetryPrompt: false,
+      releaseNotes: { current: '0.4.10', lastSeenVersion: '0.4.10', pending: [] },
+      bots: [],
+      rooms: [],
+      models,
+      byId: {},
+      roomsById: {},
+      prefs: {},
+    })
+    const uiStore = makeStore({ releaseNotes: { mode: 'manual', current: '0.4.10', notesUrl: null }, settings: null, memory: null, menu: null })
+    const emptyStore = makeStore({})
+    const sessionsStore = makeStore({ byId: {} })
+    const statusStore = makeStore(new Map())
+    const updateStore = makeStore({})
+    const shellHeldStore = makeStore(false)
+    const actions = {
+      closeReleaseNotes: () => uiStore.set(s => ({ ...s, releaseNotes: null })),
+      openSettings: (page, id) => { opened.push([page, id]); uiStore.set(s => ({ ...s, settings: { page, id } })) },
+      claimReleaseNotes: async () => ({ claimed: false }),
+    }
+    return {
+      opened,
+      uiStore,
+      props: {
+        useRoster: rosterStore.use,
+        useUi: uiStore.use,
+        useSessions: sessionsStore.use,
+        useSessionStatus: statusStore.use,
+        useActivity: emptyStore.use,
+        useWork: emptyStore.use,
+        useComputer: emptyStore.use,
+        useRegistry: emptyStore.use,
+        useBrowserPages: emptyStore.use,
+        useBrowserTabs: emptyStore.use,
+        useBrowserHolds: emptyStore.use,
+        useBotCompletions: emptyStore.use,
+        useUpdate: updateStore.use,
+        useSettingsShellHeld: shellHeldStore.use,
+        actions,
+      },
+    }
+  }
+
+  // Unconfigured -> opens models / new:modelgo.
+  const fresh = makeHarness([])
+  await act(async () => { root.render(React.createElement(Overlays, fresh.props)) })
+  const btnFresh = dom.window.document.querySelector('.bt-rn-sponsor-setup')
+  assert.ok(btnFresh, 'Configure button renders for 0.4.10 ModelGo sponsor')
+  await act(async () => { btnFresh.click() })
+  assert.deepEqual(fresh.opened, [['models', 'new:modelgo']])
+  assert.equal(fresh.uiStore.getSnapshot().releaseNotes, null)
+
+  // Already configured -> opens models / provider:modelgo.
+  await act(async () => { root.render(null) })
+  const existing = makeHarness([{ provider: 'modelgo', ref: 'modelgo/claude-sonnet-4-5', id: 'claude-sonnet-4-5' }])
+  await act(async () => { root.render(React.createElement(Overlays, existing.props)) })
+  const btnExisting = dom.window.document.querySelector('.bt-rn-sponsor-setup')
+  assert.ok(btnExisting)
+  await act(async () => { btnExisting.click() })
+  assert.deepEqual(existing.opened, [['models', 'provider:modelgo']])
+  assert.equal(existing.uiStore.getSnapshot().releaseNotes, null)
+}))

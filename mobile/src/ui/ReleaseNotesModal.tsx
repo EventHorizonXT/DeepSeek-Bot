@@ -4,10 +4,11 @@ import {
   cleanSemver,
   getReleaseEntry,
   RELEASE_NOTES,
+  safeHttpsUrl,
   selectReleaseNotes,
 } from '../../../ds-bot/src/shared/release-notes.js'
 import { currentAppVersion } from '../team/app-version.ts'
-import { closeMobileReleaseNotes, useMobileReleaseNotes, type MobileReleaseNotesEntry } from '../team/release-notes.ts'
+import { closeMobileReleaseNotes, useMobileReleaseNotes, type MobileReleaseNotesEntry, type MobileReleaseSponsorNote } from '../team/release-notes.ts'
 import { getLang, t } from './i18n.ts'
 import { radius, shadow, type, useTheme } from './tokens.ts'
 
@@ -46,7 +47,7 @@ export function ReleaseNotesModal({
     [current, releases],
   )
   const block = useMemo(
-    () => (entry ? (selectReleaseNotes(entry, locale) as { intro?: string; items: string[]; outro?: string } | null) : null),
+    () => (entry ? (selectReleaseNotes(entry, locale) as { intro?: string; items: string[]; outro?: string; sponsor?: MobileReleaseSponsorNote } | null) : null),
     [entry, locale],
   )
 
@@ -56,6 +57,9 @@ export function ReleaseNotesModal({
     ? t("What's new in v{version}", { version: current })
     : t('Release notes')
   const subtitle = entry?.date || ''
+  const sponsor = block?.sponsor ?? null
+  const sponsorHref = sponsor ? safeHttpsUrl(sponsor.url) : undefined
+  const sponsorLinkLabel = sponsor?.ctaLabel || (sponsor?.provider ? t('Get API key') : t('Learn more'))
 
   return (
     <Modal
@@ -102,6 +106,26 @@ export function ReleaseNotesModal({
             ) : (
               <Text style={[type.small, { color: p.ink2 }]}>{t('No release notes for this version yet.')}</Text>
             )}
+            {entry && sponsor ? (
+              <View style={[styles.sponsor, { backgroundColor: p.sidebar, borderColor: p.line2 }]}>
+                <View style={styles.sponsorHead}>
+                  <Text style={[styles.sponsorTitle, { color: p.ink }]}>{sponsor.title}</Text>
+                  <View style={[styles.sponsorTag, { backgroundColor: p.tagBg }]}>
+                    <Text style={[styles.sponsorTagText, { color: p.tagInk }]}>{t('Sponsored')}</Text>
+                  </View>
+                </View>
+                <Text style={[styles.sponsorBody, { color: p.ink2 }]}>{sponsor.body}</Text>
+                {sponsorHref ? (
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={() => void Linking.openURL(sponsorHref)}
+                    style={({ pressed }) => [styles.sponsorLink, pressed && { opacity: 0.7 }]}
+                  >
+                    <Text style={[styles.sponsorLinkText, { color: p.accent }]}>{`${sponsorLinkLabel} ↗`}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
           </ScrollView>
 
           <View style={[styles.footer, { borderTopColor: p.line }]}>
@@ -186,6 +210,48 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     lineHeight: 22,
+  },
+  sponsor: {
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 6,
+  },
+  sponsorHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  sponsorTitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  sponsorTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  sponsorTagText: {
+    fontSize: 11,
+    lineHeight: 16,
+    fontWeight: '500',
+  },
+  sponsorBody: {
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  sponsorLink: {
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
+    marginTop: 2,
+  },
+  sponsorLinkText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
   },
   footer: {
     flexDirection: 'row',

@@ -630,6 +630,7 @@ export const DE = {
   'More providers': 'Weitere Anbieter',
   'Sponsored': 'Gesponsert',
   'Get API key': 'API-Schlüssel abrufen',
+  'Learn more': 'Mehr erfahren',
   'Token Plan': 'Token Plan',
   'Coding Plan': 'Coding Plan',
   'Team plan': 'Team-Tarif',
