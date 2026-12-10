@@ -11,7 +11,7 @@ description: 按 DS Bot UI 设计标准对前端界面做工程化交互巡检�
 
 **硬边界**：
 - 先诊断、列清单，再按确认范围在**现有共享载体与 token** 上就地修复；原本放得下、没问题的区域保持原样。
-- 只复用 `ds-bot/src/client/ui/` 唯一交互载体（`DynamicIsland`、`ViewCard`、`Slider`、`Dialog`、`PopoverMenu` / `HoverTip`、`controls.js`），严禁新造平行卡片、私有外壳、输入框上方挂载点或新增第三方 UI 依赖。
+- 只复用 `ds-bot/src/client/ui/` 唯一交互载体（`DynamicIsland`、`DeepView` / `DeepViewRow`、`Slider`、`Dialog`、`PopoverMenu` / `HoverTip`、`controls.js`），严禁新造平行卡片、私有外壳、输入框上方挂载点或新增第三方 UI 依赖。
 - 严禁调高 `style-debt.json` 或 `ui-architecture-debt.json`。
 
 ## 1. 先读代码再诊断

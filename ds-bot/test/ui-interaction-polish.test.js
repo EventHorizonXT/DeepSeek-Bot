@@ -8,6 +8,7 @@ const code = await loadClientBundle(`
   export { SHELL_CSS } from './src/client/styles.js'
   export { ESCAPE_PRIORITY, useEscape } from './src/client/overlay-hooks.js'
   export { AboutPage } from './src/client/about.js'
+  export { ChangesCard } from './src/client/changes-card.js'
   export { SecretToolCell } from './src/client/secret-card.js'
 `)
 
@@ -543,8 +544,8 @@ test('AboutPage and SecretCard wire useStableBusyWidth and MiddleEllipsis cleanl
       },
     },
     actions: {
-      grantSecret: () => new Promise(resolve => { resolveGrant = resolve }),
-      cancelSecret: async () => {},
+      secretAllow: () => new Promise(resolve => { resolveGrant = resolve }),
+      secretCancel: async () => {},
     },
   }
   let secretTree = render(mod.SecretToolCell, secretProps)
@@ -559,6 +560,15 @@ test('AboutPage and SecretCard wire useStableBusyWidth and MiddleEllipsis cleanl
   assert.equal(allowingBtn.props.style?.minWidth, '84px')
   resolveGrant?.()
   await wait(0)
+
+  // 3. Unified ChangesCard (DeepViewRow + DeepViewFileRows) uses MiddleEllipsis on long paths.
+  const longPath = 'ds-bot/src/client/ui/deep-view-blocks.js'
+  const changesTree = render(mod.ChangesCard, {
+    changes: { total: 1, added: 4, deleted: 2, files: [{ path: longPath, index: 0 }] },
+    actions: { openChanges() {} },
+  })
+  assert.equal(findAll(changesTree, n => n.props?.className === 'bt-mid-ellipsis').length, 1, 'ChangesCard renders MiddleEllipsis inside DeepViewFileRows')
+  assert.ok(textOf(changesTree).includes(longPath))
 })
 
 test('SHELL_CSS and icons enforce PopoverMenu specificity, unmasked anchor divider, rounded quota body, exact hover bridge, code exemption, and gated icon motion', () => {
@@ -568,7 +578,7 @@ test('SHELL_CSS and icons enforce PopoverMenu specificity, unmasked anchor divid
   assert.match(mod.SHELL_CSS, /(?:^|\n)\.bt-menu:has\(>\.bt-menu-scroll\)\{padding:0;overflow:hidden\}/)
   assert.doesNotMatch(mod.SHELL_CSS, /:where\(\.bt-menu:has\(>\.bt-menu-scroll\)\)/)
   assert.match(mod.SHELL_CSS, /\.bt-menu-scroll\{/)
-  assert.match(mod.SHELL_CSS, /\.bt-hover-tip\{/)
+  assert.match(mod.SHELL_CSS, /\.bt-hover-tip\{[^}]*z-index:var\(--bt-z-palette\)/)
   assert.match(mod.SHELL_CSS, /\.bt-mid-ellipsis\{/)
 
   // Anchor strip divider sits on outer wrap so inner horizontal mask never fades the hairline, and scroll padding clears the 22px fade band.

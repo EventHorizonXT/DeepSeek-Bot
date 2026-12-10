@@ -4,9 +4,9 @@
 import { Suspense, createElement as h, useEffect, useMemo, useRef, useState } from 'react'
 import { call } from '../../../ds-bot/src/client/api.js'
 import { t } from '../../../ds-bot/src/client/i18n.js'
-import { bustImportUrl } from './import-url.js'
+import { LANGUAGE_OPTIONS, getAppLocale } from './locale.js'
 import { pluginRuntime, usePlugins } from './plugin-runtime.js'
-import { createRetryableLazy } from './retryable-lazy.js'
+import { createChunkLoader, createRetryableLazy } from './retryable-lazy.js'
 export { createRetryableLazy }
 import {
   SETTINGS_GENERAL_ITEM_SLOT,
@@ -19,39 +19,18 @@ import {
 export const SETTINGS_SECTION_ICON_SLOT = 'settings.section.icon'
 export const SETTINGS_ACTION_SLOT = 'settings.action'
 
-let lastFailedEngineChunkUrl = null
-
-function findEngineChunkUrl(error) {
-  const fromMessage = /https?:\/\/[^\s'")]+\/engine-settings[^?\s'")#]*\.js/i.exec(String(error?.message ?? error ?? ''))?.[0]
-  if (fromMessage) return fromMessage
-  try {
-    const entries = globalThis.performance?.getEntriesByType?.('resource') ?? []
-    for (let i = entries.length - 1; i >= 0; i -= 1) {
-      const name = String(entries[i]?.name ?? '')
-      if (/\/engine-settings(?:-[^/?#]+)?\.js(?:$|[?#])/i.test(name)) return name
-    }
-  } catch {
-    // Ignore restricted performance API environments.
-  }
-  return null
-}
-
-function defaultLoadEngineSettings(attempt = 0) {
-  if (attempt > 0) {
-    const chunkUrl = lastFailedEngineChunkUrl || findEngineChunkUrl(null)
-    if (chunkUrl) {
-      const busted = bustImportUrl(chunkUrl, attempt)
-      return import(/* @vite-ignore */ busted).catch((err) => {
-        lastFailedEngineChunkUrl = findEngineChunkUrl(err) || chunkUrl
-        throw err
-      })
-    }
-  }
-  return import('./engine-settings.js').catch((err) => {
-    lastFailedEngineChunkUrl = findEngineChunkUrl(err) || lastFailedEngineChunkUrl
-    throw err
-  })
-}
+const ENGINE_SETTINGS_CHUNK_RE = /\/engine-settings(?:-[^/?#]+)?\.js(?:$|[?#])/i
+const defaultLoadEngineSettings = createChunkLoader(
+  () => import('./engine-settings.js'),
+  ENGINE_SETTINGS_CHUNK_RE,
+)
+const LazySelectMenu = createRetryableLazy(
+  createChunkLoader(
+    () => import('../../../ds-bot/src/client/select-menu.js'),
+    /\/select-menu(?:-[^/?#]+)?\.js(?:$|[?#])/i,
+  ),
+  mod => mod.SelectMenu,
+)
 
 const LazyFallback = () => h('div', { className: 'dsb-engine-loading', role: 'status' }, t('Loading…'))
 
@@ -82,6 +61,30 @@ function sectionLabel(entry) {
   } catch {
     return entry.id
   }
+}
+
+/**
+ * Synchronous Language switcher rendered inside `Settings → General → Basics`.
+ */
+export function LanguageGeneralItem({ SelectMenu } = {}) {
+  const service = getAppLocale()
+  const [preference, setPreference] = useState(() => service?.getLocale?.().preference ?? 'auto')
+  useEffect(() => {
+    if (!service?.subscribe) return undefined
+    setPreference(service.getLocale().preference)
+    return service.subscribe(next => setPreference(next.preference))
+  }, [service])
+  if (!service) return null
+  const menuProps = {
+    'aria-label': t('Language'),
+    value: preference,
+    options: LANGUAGE_OPTIONS.map(([id, nativeLabel]) => ({ value: id, label: nativeLabel ?? t('System default') })),
+    onChange: next => { service.setLocale(next) },
+  }
+  return h('div', { className: 'bt-set-row' },
+    h('div', { className: 'bt-set-copy' }, h('span', null, t('Language'))),
+    h('div', { className: 'bt-set-control' },
+      SelectMenu ? h(SelectMenu, menuProps) : h(Suspense, { fallback: null }, h(LazySelectMenu, menuProps))))
 }
 
 function isLoopbackPage() {
@@ -169,7 +172,6 @@ export function registerEngineSettingsPlugin(runtime, { pages, loadEngineSetting
     const LazyAgentPresetsSection = createRetryableLazy(loadWithRetry, mod => mod.AgentPresetsSettingsPage)
     const LazyArchivedSessionsSection = createRetryableLazy(loadWithRetry, mod => mod.ArchivedSessionsPage)
     const LazyDefaultPermissionItem = createRetryableLazy(loadWithRetry, mod => mod.DefaultPermissionPresetItem)
-    const LazyLanguageItem = createRetryableLazy(loadWithRetry, mod => mod.LanguageGeneralItem)
     const LazyNotificationsItem = createRetryableLazy(loadWithRetry, mod => mod.NotificationsRow)
 
     ctx.slot({ name: SETTINGS_SECTION_SLOT, id: 'account', priority: 10, meta: { labelKey: 'Account' } }, LazyAccountSection)
@@ -178,7 +180,7 @@ export function registerEngineSettingsPlugin(runtime, { pages, loadEngineSetting
     ctx.slot({ name: SETTINGS_SECTION_SLOT, id: 'engine-diagnostics', priority: 25, meta: { labelKey: 'Engine diagnostics' } }, LazyEngineDiagnosticsSection)
     ctx.slot({ name: SETTINGS_SECTION_SLOT, id: 'agent-presets', priority: 30, meta: { labelKey: 'Agent presets' } }, LazyAgentPresetsSection)
     ctx.slot({ name: SETTINGS_SECTION_SLOT, id: 'archived-sessions', priority: 40, meta: { labelKey: 'Archived sessions', surface: 'agent' } }, LazyArchivedSessionsSection)
-    ctx.slot({ name: SETTINGS_GENERAL_ITEM_SLOT, id: 'language', priority: 1 }, LazyLanguageItem)
+    ctx.slot({ name: SETTINGS_GENERAL_ITEM_SLOT, id: 'language', priority: 1, meta: { sync: true } }, LanguageGeneralItem)
     ctx.slot({ name: SETTINGS_GENERAL_ITEM_SLOT, id: 'notifications', priority: 5 }, LazyNotificationsItem)
     ctx.slot({ name: SETTINGS_GENERAL_ITEM_SLOT, id: 'permission', priority: 10 }, LazyDefaultPermissionItem)
     ctx.slot({ name: SETTINGS_ACTION_SLOT, id: 'open-document', priority: 0, meta: { sync: true } }, OpenDocumentAction)
