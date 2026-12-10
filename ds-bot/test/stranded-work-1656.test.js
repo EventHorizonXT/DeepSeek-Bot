@@ -231,12 +231,22 @@ test('#1656: statusOf reports interrupted delegated work as needing verification
   assert.match(status, /interrupt|verification|verify/i, 'status must say interrupted / awaiting verification')
 
   // A foreground (user-facing) held work keeps the generic cancel-oriented wording:
-  // it is the user's own work, so no caller-needs-to-decide hint applies.
+  // it is the user's own work, so no caller-needs-to-decide hint applies. Assert per line,
+  // because the same Bot still owns the interrupted delegation from above.
   const fg = rig.rt.coordDb.ensureForegroundWork({ botId: 'b', sessionId: 'dm-b' }).work
   rig.rt.coordDb.pauseWork(fg.workId, { status: 'needs_verification', reason: 'delivery_history_truncated' })
   const fgStatus = rig.rt.statusOf('b')
-  assert.match(fgStatus, /cancel_work/, 'foreground held work keeps the user-facing cancel hint')
-  assert.doesNotMatch(fgStatus, /its caller was notified/i, 'foreground held work must not read as interrupted delegation')
+  const fgRef = String(fg.workRef ?? fg.workId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  assert.match(
+    fgStatus,
+    new RegExp(`paused work ${fgRef} \\([^)]*cancel_work`),
+    'foreground held work keeps the user-facing cancel hint',
+  )
+  assert.doesNotMatch(
+    fgStatus,
+    new RegExp(`interrupted work ${fgRef}`),
+    'foreground held work must not read as interrupted delegation',
+  )
 })
 
 test('#1656: normal long turns and clean completions are never flagged as interrupted', async (t) => {
