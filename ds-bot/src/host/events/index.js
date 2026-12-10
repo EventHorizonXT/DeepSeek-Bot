@@ -41,25 +41,51 @@ export function install(rt) {
     },
   })
 
+  const accessError = (target) => {
+    if (target?.kind === 'room') {
+      return Object.assign(new Error('Token is not authorized for this group'), { status: 403, code: 'api/target-forbidden' })
+    }
+    const isPriv = target?.kind === 'bot' && rt.botOf(target.botId)?.private === true
+    if (isPriv) {
+      return Object.assign(new Error('Bot not found'), { status: 404, code: 'bot/not-found' })
+    }
+    return Object.assign(new Error('Token is not authorized for this Bot'), { status: 403, code: 'api/target-forbidden' })
+  }
+
   async function acceptEvent(eventInput, { probe, directTarget, canAccessTarget, privateBotId, dryRun = false, nowMs = Date.now() } = {}) {
+    // Enforce target authorization fail-closed BEFORE any dedupe check, ledger write,
+    // private shard selection, or direct delivery.
+    let effectivePrivateBotId = privateBotId
+    if (directTarget?.kind === 'bot' && rt.botOf(directTarget.botId)?.private === true) {
+      effectivePrivateBotId = directTarget.botId
+    }
+    if (typeof canAccessTarget === 'function') {
+      if (effectivePrivateBotId && canAccessTarget({ kind: 'bot', botId: effectivePrivateBotId }) !== true) {
+        throw Object.assign(new Error('Bot not found'), { status: 404, code: 'bot/not-found' })
+      }
+      if (directTarget && canAccessTarget(directTarget) !== true) {
+        throw accessError(directTarget)
+      }
+    }
+
     const dedupeKey = typeof eventInput.dedupeKey === 'string' ? eventInput.dedupeKey : ''
-    return await ledger.withDedupeGuard(dedupeKey, { privateBotId, nowMs }, async () => {
+    return await ledger.withDedupeGuard(dedupeKey, { privateBotId: effectivePrivateBotId, nowMs }, async () => {
       const stored = await ledger.recordEvent({
         ...eventInput,
         ...(dryRun ? { dryRun: true } : {}),
-      }, { privateBotId, nowMs })
+      }, { privateBotId: effectivePrivateBotId, nowMs })
 
       if (dryRun) {
         await ledger.recordDecision({
           eventId: stored.id,
           outcome: 'dry_run',
           reason: 'dryRun=true',
-        }, { privateBotId, nowMs })
+        }, { privateBotId: effectivePrivateBotId, nowMs })
         return { deduplicated: false, eventId: stored.id, event: stored, deliveries: [], matchedSubscriptions: [] }
       }
 
       const routed = await router.routeEvent(stored, {
-        privateBotId,
+        privateBotId: effectivePrivateBotId,
         canAccessTarget,
         nowMs,
       })
@@ -67,6 +93,11 @@ export function install(rt) {
       const matchedSubscriptions = routed.results.map(r => r.subId)
 
       if (directTarget) {
+        // Re-check target access on the direct-delivery branch as defense-in-depth
+        // (e.g., if Bot privacy or token access changed while awaiting subscription routing).
+        if (typeof canAccessTarget === 'function' && canAccessTarget(directTarget) !== true) {
+          throw accessError(directTarget)
+        }
         const directKey = router.targetKey(directTarget)
         if (!routed.handledTargets.has(directKey)) {
           const tempSub = {
@@ -79,14 +110,15 @@ export function install(rt) {
             fastPath: { maxPerHour: 30, coalesceMs: 0 },
             mandate: { scope: '', createdBy: 'api' },
           }
-          const res = await router.deliverToVirtual(stored, tempSub, { privateBotId, nowMs })
+          const res = await router.deliverToVirtual(stored, tempSub, { privateBotId: effectivePrivateBotId, nowMs })
           deliveries.push({ subId: tempSub.id, ...res })
         }
       } else if (probe?.target) {
         // Only suppress the probe's default target when an explicit subscription
         // actually matched the event for that same target.
+        const probeAllowed = typeof canAccessTarget !== 'function' || canAccessTarget(probe.target) === true
         const probeTargetKey = router.targetKey(probe.target)
-        if (!routed.handledTargets.has(probeTargetKey)) {
+        if (probeAllowed && !routed.handledTargets.has(probeTargetKey)) {
           const tempSub = {
             id: `auto_${probe.id}`,
             name: probe.name ?? stored.source?.name ?? 'Probe',
@@ -97,7 +129,7 @@ export function install(rt) {
             fastPath: { maxPerHour: 30, coalesceMs: 0 },
             mandate: { scope: '', createdBy: probe.createdBy ?? 'user' },
           }
-          const res = await router.deliverToVirtual(stored, tempSub, { privateBotId, nowMs })
+          const res = await router.deliverToVirtual(stored, tempSub, { privateBotId: effectivePrivateBotId, nowMs })
           deliveries.push({ subId: tempSub.id, ...res })
         }
       }
@@ -107,7 +139,7 @@ export function install(rt) {
           eventId: stored.id,
           outcome: 'filtered',
           reason: 'no matching subscription',
-        }, { privateBotId, nowMs })
+        }, { privateBotId: effectivePrivateBotId, nowMs })
       }
 
       return {
@@ -144,6 +176,9 @@ export function install(rt) {
 
   // External Unified API `POST /v1/events` integration hook (`src/host/api/routes.js`).
   async function eventsIngest(input, meta = {}) {
+    if (!input || typeof input !== 'object') {
+      throw Object.assign(new Error('Event input must be an object'), { status: 400, code: 'api/invalid' })
+    }
     const keyId = String(meta.keyId ?? 'api')
     const principal = meta.principal
     const sourceId = String(input.sourceId ?? input.source ?? `api:${keyId}`).trim().slice(0, 80)
@@ -155,26 +190,116 @@ export function install(rt) {
     const threadKey = String(input.threadKey ?? '').trim().slice(0, 160)
     const dryRun = input.dryRun === true
 
+    // Strictly parse explicit target fields and reject multiple/conflicting target specifiers.
+    const requestedTargets = []
+    if (input.target !== undefined && input.target !== null) {
+      const rawTarget = input.target
+      if (typeof rawTarget !== 'object' || Array.isArray(rawTarget)) {
+        throw Object.assign(new Error('Event target must be an object with kind and id'), { status: 400, code: 'api/invalid' })
+      }
+      const rawKind = typeof rawTarget.kind === 'string' ? rawTarget.kind.trim() : ''
+      const rawId = typeof rawTarget.id === 'string' ? rawTarget.id.trim() : ''
+      if ((rawKind !== 'bot' && rawKind !== 'group' && rawKind !== 'room') || rawId === '') {
+        throw Object.assign(new Error('Event target requires kind and a non-empty id'), { status: 400, code: 'api/invalid' })
+      }
+      requestedTargets.push({ kind: rawKind === 'bot' ? 'bot' : 'room', id: rawId })
+    }
+    if (input.botId !== undefined && input.botId !== null) {
+      if (typeof input.botId !== 'string') {
+        throw Object.assign(new Error('botId must be a string'), { status: 400, code: 'api/invalid' })
+      }
+      const id = input.botId.trim()
+      if (id !== '') requestedTargets.push({ kind: 'bot', id })
+    }
+    if (input.roomId !== undefined && input.roomId !== null) {
+      if (typeof input.roomId !== 'string') {
+        throw Object.assign(new Error('roomId must be a string'), { status: 400, code: 'api/invalid' })
+      }
+      const id = input.roomId.trim()
+      if (id !== '') requestedTargets.push({ kind: 'room', id })
+    }
+    if (input.groupId !== undefined && input.groupId !== null) {
+      if (typeof input.groupId !== 'string') {
+        throw Object.assign(new Error('groupId must be a string'), { status: 400, code: 'api/invalid' })
+      }
+      const id = input.groupId.trim()
+      if (id !== '') requestedTargets.push({ kind: 'room', id })
+    }
+    if (requestedTargets.length > 1) {
+      throw Object.assign(new Error('Event cannot specify multiple target fields'), { status: 400, code: 'api/invalid' })
+    }
+
+    const principalCanAccess = principal
+      ? (target) => {
+          if (target?.kind === 'room') {
+            if (typeof principal.canAccessRoom === 'function') return principal.canAccessRoom(target.roomId) === true
+            if (typeof principal.canAccessGroup === 'function') return principal.canAccessGroup(target.roomId) === true
+            return false
+          }
+          if (target?.kind === 'bot') {
+            return typeof principal.canAccessBot === 'function' && principal.canAccessBot(target.botId) === true
+          }
+          return false
+        }
+      : undefined
+    const canAccessTarget = typeof meta.canAccessTarget === 'function' && principalCanAccess
+      ? target => meta.canAccessTarget(target) === true && principalCanAccess(target)
+      : (typeof meta.canAccessTarget === 'function' ? meta.canAccessTarget : principalCanAccess)
+
     let directTarget = null
     let privateBotId
-    if (typeof input.botId === 'string' && input.botId !== '') {
-      const bot = rt.botOf(input.botId)
-      if (bot) {
-        if (bot.private === true) privateBotId = bot.id
-        directTarget = { kind: 'bot', botId: bot.id }
+    if (requestedTargets.length === 1) {
+      const requested = requestedTargets[0]
+      if (requested.kind === 'bot') {
+        if (typeof principal?.assertBotAccess === 'function') {
+          const access = principal.assertBotAccess(requested.id)
+          if (!access?.ok) {
+            throw Object.assign(new Error(access?.message ?? 'Bot not found'), {
+              status: access?.status ?? 403,
+              code: access?.code ?? 'api/target-forbidden',
+            })
+          }
+        }
+        const bot = rt.botOf(requested.id)
+        if (!bot) {
+          if (canAccessTarget !== undefined) {
+            throw Object.assign(new Error('Bot not found'), { status: 404, code: 'bot/not-found' })
+          }
+        } else {
+          const candidate = { kind: 'bot', botId: bot.id }
+          if (typeof canAccessTarget === 'function' && canAccessTarget(candidate) !== true) {
+            throw accessError(candidate)
+          }
+          if (bot.private === true) privateBotId = bot.id
+          directTarget = candidate
+        }
+      } else {
+        if (typeof principal?.assertRoomAccess === 'function') {
+          const access = principal.assertRoomAccess(requested.id)
+          if (!access?.ok) {
+            throw Object.assign(new Error(access?.message ?? 'Group not found'), {
+              status: access?.status ?? 403,
+              code: access?.code ?? 'api/target-forbidden',
+            })
+          }
+        }
+        const room = rt.roomOf(requested.id)
+        if (!room) {
+          if (canAccessTarget !== undefined) {
+            throw Object.assign(new Error('Group not found'), { status: 404, code: 'room/not-found' })
+          }
+        } else {
+          const candidate = { kind: 'room', roomId: room.id }
+          if (typeof canAccessTarget === 'function' && canAccessTarget(candidate) !== true) {
+            throw accessError(candidate)
+          }
+          directTarget = candidate
+        }
       }
-    } else if (typeof input.roomId === 'string' && input.roomId !== '') {
-      const room = rt.roomOf(input.roomId)
-      if (room) directTarget = { kind: 'room', roomId: room.id }
     }
 
     const scopeKey = privateBotId ? `priv:${privateBotId}` : 'shared'
     const dedupeKey = eventId !== '' ? JSON.stringify([keyId, scopeKey, sourceId, eventId]) : ''
-    const canAccessTarget = principal
-      ? (target) => (target.kind === 'room'
-          ? principal.canAccessGroup?.(target.roomId) === true
-          : principal.canAccessBot?.(target.botId) === true)
-      : undefined
 
     const bodyText = typeof input.body === 'string'
       ? input.body

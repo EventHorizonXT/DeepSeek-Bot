@@ -940,3 +940,77 @@ test('Fast Path guards: concurrent dedupe race, coalescing, quiet hours, circuit
   assert.equal(roWrite.ok, false)
   assert.equal(roWrite.error.code, 'bot/read-only')
 })
+
+test('eventsIngest and acceptEvent enforce target authorization fail-closed before ledger writes and direct delivery', async (t) => {
+  const h = createHost(t)
+  await h.rt.load()
+
+  const roomOnlyPrincipal = {
+    canAccessBot: () => false,
+    canAccessRoom: id => id === 'r1',
+  }
+
+  // 1. Conflicting targets passed directly to eventsIngest are rejected before any ledger write or delivery.
+  for (const input of [
+    { sourceId: 'api', eventType: 'ev', summary: 'conflict-1', target: { kind: 'group', id: 'r1' }, botId: 'priv1' },
+    { sourceId: 'api', eventType: 'ev', summary: 'conflict-2', roomId: 'r1', botId: 'b2' },
+    { sourceId: 'api', eventType: 'ev', summary: 'conflict-3', groupId: 'r1', botId: 'priv1' },
+  ]) {
+    await assert.rejects(
+      () => h.rt.eventsIngest(input, { keyId: 'k-r1', principal: roomOnlyPrincipal }),
+      err => err?.status === 400 && err?.code === 'api/invalid',
+    )
+  }
+
+  // 2. Direct unauthorized botId (private & public, including dryRun) fails closed with zero ledger writes and zero deliveries.
+  await assert.rejects(
+    () => h.rt.eventsIngest(
+      { sourceId: 'api', eventType: 'ev', summary: 'priv-denied', botId: 'priv1' },
+      { keyId: 'k-r1', principal: roomOnlyPrincipal },
+    ),
+    err => err?.status === 404 && err?.code === 'bot/not-found',
+  )
+  await assert.rejects(
+    () => h.rt.eventsIngest(
+      { sourceId: 'api', eventType: 'ev', summary: 'priv-denied-dry', botId: 'priv1', dryRun: true },
+      { keyId: 'k-r1', principal: roomOnlyPrincipal },
+    ),
+    err => err?.status === 404 && err?.code === 'bot/not-found',
+  )
+  await assert.rejects(
+    () => h.rt.eventsIngest(
+      { sourceId: 'api', eventType: 'ev', summary: 'pub-denied', botId: 'b2' },
+      { keyId: 'k-r1', principal: roomOnlyPrincipal },
+    ),
+    err => err?.status === 403 && err?.code === 'api/target-forbidden',
+  )
+
+  // 3. Direct acceptEvent calls with canAccessTarget predicate fail closed before private shard / ledger write / direct delivery.
+  await assert.rejects(
+    () => h.rt.events.acceptEvent(
+      { source: { kind: 'api', id: 'api', name: 'API' }, eventType: 'ev', summary: 'accept-priv-denied' },
+      { directTarget: { kind: 'bot', botId: 'priv1' }, privateBotId: 'priv1', canAccessTarget: () => false },
+    ),
+    err => err?.status === 404 && err?.code === 'bot/not-found',
+  )
+  await assert.rejects(
+    () => h.rt.events.acceptEvent(
+      { source: { kind: 'api', id: 'api', name: 'API' }, eventType: 'ev', summary: 'accept-pub-denied' },
+      { directTarget: { kind: 'bot', botId: 'b2' }, canAccessTarget: target => target.kind === 'room' && target.roomId === 'r1' },
+    ),
+    err => err?.status === 403 && err?.code === 'api/target-forbidden',
+  )
+
+  assert.equal(h.followups.length, 0)
+  assert.equal((await h.call('events-list', { includeShared: true })).value.length, 0)
+  assert.equal((await h.call('events-list', { privateBotId: 'priv1', includeShared: false })).value.length, 0)
+
+  // 4. Authorized room target via eventsIngest succeeds and delivers only to r1.
+  const okRoom = await h.rt.eventsIngest(
+    { sourceId: 'api', eventType: 'ev', summary: 'room-ok', roomId: 'r1' },
+    { keyId: 'k-r1', principal: roomOnlyPrincipal },
+  )
+  assert.equal(okRoom.status, 'accepted')
+  assert.equal(h.followups.length, 1)
+  assert.equal(h.followups[0].sessionId, 'r1')
+})
