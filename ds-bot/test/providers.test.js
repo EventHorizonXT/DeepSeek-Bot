@@ -805,7 +805,11 @@ test('openai-codex is replaced by ChatGPT Plan in addable while preserving alrea
   assert.equal(chatgpt?.name, 'ChatGPT Plan')
   assert.equal(chatgpt?.auth, 'chatgpt')
   assert.equal(chatgpt?.billing, 'subscription')
-  assert.equal(typeof chatgpt?.popular, 'number')
+  assert.equal(chatgpt?.popular, undefined)
+  assert.deepEqual(
+    view.addable.filter(entry => typeof entry.popular === 'number').sort((a, b) => a.popular - b.popular).map(entry => entry.id),
+    ['modelgo'],
+  )
 
   // Opening ChatGPT Plan before sign-in yields a clean subscription setup template.
   const detail = await rt.providerDetail('openai-chatgpt')

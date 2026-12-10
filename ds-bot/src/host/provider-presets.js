@@ -336,12 +336,9 @@ export const HIDDEN_ADDABLE_PROVIDERS = new Set(['openai-codex'])
 // every entry stays optional and is only shown in the Popular grid while unconfigured.
 export const POPULAR_PROVIDER_IDS = Object.freeze([
   'openai',
-  'openai-chatgpt',
-  'anthropic',
-  'google',
-  'deepseek',
   'openrouter',
-  'xai-plan',
+  'deepseek',
+  'google',
   'opencode-go',
   'modelgo',
 ])
