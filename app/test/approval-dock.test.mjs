@@ -8,11 +8,10 @@ const { outputFiles } = await build({
   stdin: {
     contents: `
       export * from './ui/src/approval-dock.js'
-      export { ShortcutsDialog } from './ui/src/shortcuts.js'
+      export { ShortcutsDialog } from './ui/src/shortcuts-dialog.js'
       export { ShortcutsPage } from '../ds-bot/src/client/shortcuts-page.js'
       export { createShortcutStore } from '../ds-bot/src/client/shortcuts-model.js'
       export { ApprovalCard as MemberApprovalCard, ApprovalIslandPod } from '../ds-bot/src/client/member-status.js'
-      export { TaskIslandPanel } from '../ds-bot/src/client/bot-tasks.js'
     `,
     resolveDir: fileURLToPath(new URL('..', import.meta.url)),
     loader: 'js',
@@ -83,6 +82,7 @@ function loadHarness() {
       return active.s[i].val
     },
     useCallback: fn => fn,
+    useId: () => 'approval-id',
     useEffect(fn, deps) {
       const i = active.i++
       const prev = active.s[i]
@@ -290,7 +290,7 @@ test('ApprovalDock keeps Allow once primary, scopes shortcuts to card focus with
     assert.equal((winListeners.get('keydown')?.size ?? 0), 0)
 
     // Card itself has tabIndex=0 and handles card-focused Enter/Esc, ignoring Shift+Enter.
-    const cardNode = all(tree, n => n.props?.className === 'dsb-approval')[0]
+    const cardNode = all(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-approval'))[0]
     assert.equal(cardNode.props.tabIndex, 0)
     const fakeCardDom = { tagName: 'DIV', contains: node => node === fakeCardDom }
 
@@ -332,8 +332,8 @@ test('ApprovalDock keeps Allow once primary, scopes shortcuts to card focus with
   const store = createShortcutStore()
   const dialog = mount(ShortcutsDialog, { open: true, store, onClose() {} })
   const dialogText = textOf(dialog.render())
-  assert.match(dialogText, /Allow approval \(card focused\)/)
-  assert.match(dialogText, /Reject approval \(card focused\)/)
+  assert.match(dialogText, /Approve focused card/)
+  assert.match(dialogText, /Reject focused card/)
   assert.doesNotMatch(dialogText, /Always allow approval/)
   dialog.unmount()
 
@@ -341,14 +341,14 @@ test('ApprovalDock keeps Allow once primary, scopes shortcuts to card focus with
   const Row = ({ label, children }) => ({ type: 'row', props: { children: [label, children] } })
   const page = mount(ShortcutsPage, { roster: { prefs: {} }, actions: {}, Section, Row, store })
   const pageText = textOf(page.render())
-  assert.match(pageText, /Allow approval \(card focused\)/)
-  assert.match(pageText, /Reject approval \(card focused\)/)
+  assert.match(pageText, /Approve focused card/)
+  assert.match(pageText, /Reject focused card/)
   assert.doesNotMatch(pageText, /Always allow approval/)
   page.unmount()
 })
 
-test('group ApprovalCard and background TaskIslandPanel disclose group/bot scope, localize displayReason, and hide Always allow in read-only mode', () => {
-  const { exports: { MemberApprovalCard, TaskIslandPanel }, mount, all, textOf } = loadHarness()
+test('group ApprovalCard discloses group/bot scope, localizes displayReason, and hides Always allow in read-only mode', () => {
+  const { exports: { MemberApprovalCard }, mount, all, textOf } = loadHarness()
   const bot = { id: 'b1', name: 'Helper', color: 'blue', tasks: [] }
   const groupApproval = {
     id: 'ap-grp',
@@ -380,33 +380,6 @@ test('group ApprovalCard and background TaskIslandPanel disclose group/bot scope
   assert.doesNotMatch(textOf(roTree), /Always allow/)
   assert.equal(all(roTree, n => n.type === 'button').every(b => b.props.disabled === true), true)
   roCard.unmount()
-
-  // Background TaskIslandPanel also discloses scope, keeps Allow once primary, and hides Always allow in readOnly.
-  const taskApprovals = [{ kind: 'tool', id: 'ap-grp', botId: 'b1', bot, at: 1000, approval: groupApproval }]
-  const panel = mount(TaskIslandPanel, {
-    bot,
-    roster: { byId: { b1: bot }, roomsById: {}, prefs: {}, readOnly: null },
-    approvals: taskApprovals,
-    targetId: 'b1',
-    actions: { answerApproval() {} },
-  })
-  const panelTree = panel.render()
-  assert.match(textOf(panelTree), /Always allow this group to edit files in \/tmp\/design/)
-  const allowBtn = all(panelTree, n => n.type === 'button' && textOf(n).trim() === 'Allow once')[0]
-  const alwaysBtn = all(panelTree, n => n.type === 'button' && textOf(n).trim() === 'Always allow')[0]
-  assert.equal(allowBtn.props.className, 'bt-btask-btn is-primary')
-  assert.equal(alwaysBtn.props.className, 'bt-btask-btn')
-  panel.unmount()
-
-  const roPanel = mount(TaskIslandPanel, {
-    bot,
-    roster: { byId: { b1: bot }, roomsById: {}, prefs: {}, readOnly: 'Read-only' },
-    approvals: taskApprovals,
-    targetId: 'b1',
-    actions: { answerApproval() {} },
-  })
-  assert.doesNotMatch(textOf(roPanel.render()), /Always allow/)
-  roPanel.unmount()
 })
 
 test('foregroundApprovalsOf and ApprovalDock surface and answer Classic Agent subagent approvals via ownerSessionId', async () => {

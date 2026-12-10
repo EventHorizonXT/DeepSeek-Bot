@@ -25,6 +25,12 @@ import { settingsPreferences } from './settings-preferences.js'
 import { callServiceMethod, readServiceMember } from './host-service.js'
 
 // The child slots of the seat, as ui-settings declares their types.
+// The row that holds the settings trigger. `bt-host-triggerRow` is an external anchor,
+// not styling: third-party sidebar entries find DSH's settings trigger row by
+// `[class*="settingsArea"] [class*="triggerRow"]` (the class DSH's ui-settings-general
+// used). This shell replaces that row, so without the marker those entries silently
+// fall back (#1238). DS Bot's own CSS keys off `bt-settings-row` only.
+export const SETTINGS_ROW_CLASS = 'bt-settings-row bt-host-triggerRow'
 export const SETTINGS_CHILDREN = {
   'settings.launcher': { kind: 'single', scope: 'root' },
   'settings.trigger': { kind: 'single', scope: 'root' },
@@ -228,7 +234,7 @@ export function SettingsShell(props) {
   useEffect(() => {
     const appeared = seen.current === undefined && step !== undefined
     seen.current = step
-    if (appeared && settings) actions.closeSettings()
+    if (appeared && settings) actions?.closeSettings?.()
   }, [step, settings])
   const complete = (id) => {
     finishOnboarding()
@@ -243,9 +249,9 @@ export function SettingsShell(props) {
   // A layout effect, so the Settings dialog changes hands before the next paint.
   useLayoutEffect(() => holdSeat?.(), [])
   const open = settings !== null && settings !== undefined
-  const openSettings = () => actions.openSettings('overview')
+  const openSettings = () => actions?.openSettings?.('overview')
   return h(Fragment, null,
-    h('div', { className: 'bt-settings-row', 'data-rail': wide ? undefined : '' },
+    h('div', { className: SETTINGS_ROW_CLASS, 'data-rail': wide ? undefined : '' },
       renderSlot('settings.launcher', {
         wide, settingsOpen: open, openSettings, openOnboarding,
         ...(shortcut?.keys?.length ? { settingsShortcut: { keys: shortcut.keys, aria: shortcut.aria } } : {}),
@@ -287,7 +293,7 @@ export function SettingsShell(props) {
     }), document.body)) : null,
     step !== undefined ? renderSlot('settings.onboarding', {
       stepId: step.id, explicit: requested !== undefined, complete: () => complete(step.id),
-      openSection: (id) => { finishOnboarding(); actions.openSettings(...settingsPlace(id)) },
+      openSection: (id) => { finishOnboarding(); actions?.openSettings?.(...settingsPlace(id)) },
     }, { only: step.id }) : null)
 }
 
@@ -557,10 +563,17 @@ export function installSettingsShell(ctx, { face, actions, ui, held }) {
   const items = ledgerSource(slots, locale, 'settings.general.item', itemRows)
   const steps = ledgerSource(slots, locale, 'settings.onboarding', stepRows)
   const seat = seatHold(held)
+  const resolveActions = (incoming) => {
+    const faceActions = face()?.actions
+    if (typeof faceActions?.openSettings === 'function') return faceActions
+    if (typeof actions?.openSettings === 'function') return actions
+    return incoming ?? faceActions ?? actions
+  }
   const shellFace = () => {
     const base = face()
     return {
       ...base,
+      actions: resolveActions(base?.actions),
       preferences: settingsPreferences(ctx),
       reconnect: () => callServiceMethod(ctx, 'connection', 'reconnect'),
       openDesktopUpdate: () => update.open(),
@@ -574,6 +587,11 @@ export function installSettingsShell(ctx, { face, actions, ui, held }) {
       },
     }
   }
+  // Pin DS Bot's action bag on the seat wrapper: `sidebar.settings` also publishes
+  // DSH's mirror `store` whose `actions` ({ open, close, select, openSection }) uses
+  // the same prop name, and outer slot wrappers can pass an `actions` prop too (#2278).
+  const BoundSettingsShell = props => h(SettingsShell, { ...props, actions: resolveActions(props.actions) })
+  BoundSettingsShell.displayName = 'DsBot(SettingsShell)'
   const disposers = [
     () => update.dispose(),
     // A profile that turned DSH's shell back on keeps it: the seat's child slots are then
@@ -589,7 +607,7 @@ export function installSettingsShell(ctx, { face, actions, ui, held }) {
         off = slots.register({
           name: 'sidebar.settings', inject: shellFace, children: SETTINGS_CHILDREN,
           store: { create: () => mirror },
-        }, SettingsShell)
+        }, BoundSettingsShell)
       } catch (error) {
         mirror.dispose()
         console.warn('[ds-bot] DSH settings shell is on; DS Bot settings show its own pages only', error)
