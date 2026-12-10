@@ -2179,6 +2179,7 @@ export function install(rt) {
     workRef,
     follows,
     length,
+    displayLength,
     files,
     replyTo,
     audience,
@@ -2202,7 +2203,13 @@ export function install(rt) {
       time: now,
       ...(workRef ? { workRef } : {}),
       ...(follows ? { follows } : {}),
-      ...(length !== undefined ? { length, ...(Array.isArray(files) ? { files } : {}) } : {}),
+      ...(length !== undefined
+        ? {
+            length,
+            ...(Number.isFinite(displayLength) ? { displayLength } : {}),
+            ...(Array.isArray(files) ? { files } : {}),
+          }
+        : {}),
       ...(replyTo ? { replyTo } : {}),
       ...(audience === 'user' ? { audience } : {}),
       ...(roomId ? { roomId } : {}),
