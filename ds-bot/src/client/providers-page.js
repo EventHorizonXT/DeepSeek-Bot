@@ -517,7 +517,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
     return translated(actions.providerDetail(id, kind === 'custom' ? { custom: true } : undefined))
       .then((next) => {
         if (!current()) return
-        if (kind === 'new' && (next?.auth === 'xai-plan' || next?.auth === 'chatgpt') && !next?.isNew) {
+        if (kind === 'new' && next && !next.isNew) {
           actions.openSettings('models', `provider:${id}`)
           return
         }
