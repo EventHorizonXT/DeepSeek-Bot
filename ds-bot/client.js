@@ -61242,6 +61242,300 @@ function metaToolTextName(text) {
   return metaToolName(first);
 }
 
+// src/shared/text-count.js
+var FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
+var FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+var HORIZONTAL_RULE = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+var TABLE_SEP = /^ {0,3}\|?(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*$/;
+var AUTOLINK = /<((?:https?:\/\/|mailto:)[^<>\s]+)>/gi;
+var WORD_CHAR2 = /[\p{L}\p{N}]/u;
+var ESCAPABLE_CHARS = new Set("\\`*_{}[]()#+-.!~|<>");
+function closesFence(line, marker) {
+  const match = FENCE_CLOSE.exec(line)?.[1];
+  return match !== void 0 && match[0] === marker[0] && match.length >= marker.length;
+}
+var isSpace = (ch) => ch === " " || ch === "	" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v";
+function isWordAt(text, index, backward) {
+  if (index < 0 || index >= text.length) return false;
+  const code = text.charCodeAt(index);
+  if (backward && code >= 56320 && code <= 57343 && index > 0) {
+    const hi = text.charCodeAt(index - 1);
+    if (hi >= 55296 && hi <= 56319) return WORD_CHAR2.test(text.slice(index - 1, index + 1));
+  }
+  if (!backward && code >= 55296 && code <= 56319 && index + 1 < text.length) {
+    const lo = text.charCodeAt(index + 1);
+    if (lo >= 56320 && lo <= 57343) return WORD_CHAR2.test(text.slice(index, index + 2));
+  }
+  return WORD_CHAR2.test(text[index]);
+}
+function maskInlineCodeAndEscapes(line) {
+  const hasTick = line.includes("`");
+  const hasSlash = line.includes("\\");
+  if (!hasTick && !hasSlash) return { masked: line, spans: null, open: "", close: "" };
+  let open = "";
+  while (line.includes(open)) open += "";
+  let close = "";
+  while (line.includes(close)) close += "";
+  const runsByLen = /* @__PURE__ */ new Map();
+  if (hasTick) {
+    let i2 = 0;
+    while (i2 < line.length) {
+      if (line[i2] === "`") {
+        let run2 = 1;
+        while (i2 + run2 < line.length && line[i2 + run2] === "`") run2 += 1;
+        let list = runsByLen.get(run2);
+        if (list === void 0) {
+          list = [];
+          runsByLen.set(run2, list);
+        }
+        list.push(i2);
+        i2 += run2;
+        continue;
+      }
+      i2 += 1;
+    }
+  }
+  const cursorByLen = /* @__PURE__ */ new Map();
+  const spans = [];
+  const chunks = [];
+  let chunkStart = 0;
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === "\\" && i + 1 < line.length && ESCAPABLE_CHARS.has(line[i + 1])) {
+      if (i > chunkStart) chunks.push(line.slice(chunkStart, i));
+      const idx = spans.length;
+      spans.push(line[i + 1]);
+      chunks.push(`${open}${idx}${close}`);
+      i += 2;
+      chunkStart = i;
+      continue;
+    }
+    if (line[i] === "`") {
+      let run2 = 1;
+      while (i + run2 < line.length && line[i + run2] === "`") run2 += 1;
+      const list = runsByLen.get(run2);
+      let cur = cursorByLen.get(run2) ?? 0;
+      while (list !== void 0 && cur < list.length && list[cur] <= i) cur += 1;
+      if (list !== void 0 && cur < list.length) {
+        const end = list[cur];
+        cursorByLen.set(run2, cur + 1);
+        let code = line.slice(i + run2, end);
+        if (code.length >= 2 && code[0] === " " && code[code.length - 1] === " " && /[^ ]/.test(code)) {
+          code = code.slice(1, -1);
+        }
+        if (i > chunkStart) chunks.push(line.slice(chunkStart, i));
+        const idx = spans.length;
+        spans.push(code);
+        chunks.push(`${open}${idx}${close}`);
+        i = end + run2;
+        chunkStart = i;
+        continue;
+      }
+      cursorByLen.set(run2, cur);
+      i += run2;
+      continue;
+    }
+    i += 1;
+  }
+  if (spans.length === 0) return { masked: line, spans: null, open: "", close: "" };
+  if (chunkStart < line.length) chunks.push(line.slice(chunkStart));
+  return { masked: chunks.join(""), spans, open, close };
+}
+function unmaskSpans(text, spans, open, close) {
+  if (spans === null) return text;
+  const chunks = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf(open, cursor);
+    if (start === -1) {
+      chunks.push(text.slice(cursor));
+      break;
+    }
+    const end = text.indexOf(close, start + open.length);
+    if (end === -1) {
+      chunks.push(text.slice(cursor));
+      break;
+    }
+    if (start > cursor) chunks.push(text.slice(cursor, start));
+    const idx = Number(text.slice(start + open.length, end));
+    chunks.push(Number.isInteger(idx) && idx >= 0 && idx < spans.length ? spans[idx] : text.slice(start, end + close.length));
+    cursor = end + close.length;
+  }
+  return chunks.join("");
+}
+function stripLinksAndImages(segment) {
+  if (!segment.includes("[")) return segment;
+  const bracketMatch = /* @__PURE__ */ new Map();
+  const parenMatch = /* @__PURE__ */ new Map();
+  const bStack = [];
+  const pStack = [];
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i];
+    if (ch === "[") bStack.push(i);
+    else if (ch === "]" && bStack.length > 0) bracketMatch.set(bStack.pop(), i);
+    else if (ch === "(") pStack.push(i);
+    else if (ch === ")" && pStack.length > 0) parenMatch.set(pStack.pop(), i);
+  }
+  if (bracketMatch.size === 0) return segment;
+  const chunks = [];
+  const stack = [{ start: 0, end: segment.length }];
+  while (stack.length > 0) {
+    const { start, end } = stack.pop();
+    let chunkStart = start;
+    let i = start;
+    while (i < end) {
+      const isImage = segment[i] === "!" && i + 1 < end && segment[i + 1] === "[";
+      const isLink = segment[i] === "[";
+      if (!isImage && !isLink) {
+        i += 1;
+        continue;
+      }
+      const openBracket = isImage ? i + 1 : i;
+      const labelEnd = bracketMatch.get(openBracket);
+      if (labelEnd !== void 0 && labelEnd < end) {
+        const afterLabel = labelEnd + 1;
+        let closeEnd = -1;
+        if (afterLabel < end && segment[afterLabel] === "(") {
+          const closeParen = parenMatch.get(afterLabel);
+          if (closeParen !== void 0 && closeParen < end) closeEnd = closeParen + 1;
+        } else if (afterLabel < end && segment[afterLabel] === "[") {
+          const refEnd = bracketMatch.get(afterLabel);
+          if (refEnd !== void 0 && refEnd < end) closeEnd = refEnd + 1;
+        }
+        if (closeEnd !== -1) {
+          if (i > chunkStart) chunks.push(segment.slice(chunkStart, i));
+          const labelStart = openBracket + 1;
+          if (isImage) {
+            chunks.push(segment.slice(labelStart, labelEnd));
+            i = closeEnd;
+            chunkStart = i;
+            continue;
+          }
+          if (closeEnd < end) stack.push({ start: closeEnd, end });
+          if (labelStart < labelEnd) stack.push({ start: labelStart, end: labelEnd });
+          chunkStart = end;
+          break;
+        }
+      }
+      i += 1;
+    }
+    if (chunkStart < end) chunks.push(segment.slice(chunkStart, end));
+  }
+  return chunks.join("");
+}
+function stripDelim(text, delim, checkWordBoundary) {
+  if (!text.includes(delim)) return text;
+  const ch = delim[0];
+  const d = delim.length;
+  const chunks = [];
+  let emitFrom = 0;
+  let openPos = -1;
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] !== ch) {
+      i += 1;
+      continue;
+    }
+    let run2 = 1;
+    while (i + run2 < text.length && text[i + run2] === ch) run2 += 1;
+    if (run2 === d) {
+      const before = i > 0 ? text[i - 1] : "";
+      const after = i + d < text.length ? text[i + d] : "";
+      const canClose = openPos !== -1 && i > openPos + d && before !== "" && !isSpace(before) && (!checkWordBoundary || !isWordAt(text, i + d, false));
+      if (canClose) {
+        if (openPos > emitFrom) chunks.push(text.slice(emitFrom, openPos));
+        chunks.push(text.slice(openPos + d, i));
+        emitFrom = i + d;
+        openPos = -1;
+      } else if (openPos === -1) {
+        const canOpen = after !== "" && !isSpace(after) && (!checkWordBoundary || !isWordAt(text, i - 1, true));
+        if (canOpen) openPos = i;
+      }
+    }
+    i += run2;
+  }
+  if (emitFrom === 0) return text;
+  if (emitFrom < text.length) chunks.push(text.slice(emitFrom));
+  return chunks.join("");
+}
+function stripEmphasis(segment) {
+  let text = segment.includes("<") ? segment.replace(AUTOLINK, "$1") : segment;
+  text = stripDelim(text, "~~", false);
+  text = stripDelim(text, "***", false);
+  text = stripDelim(text, "**", false);
+  text = stripDelim(text, "*", false);
+  text = stripDelim(text, "___", true);
+  text = stripDelim(text, "__", true);
+  text = stripDelim(text, "_", true);
+  return text;
+}
+function stripTablePipes(line) {
+  const trimmed2 = line.trim();
+  if (!trimmed2.includes("|")) return line;
+  if (!trimmed2.startsWith("|") && !trimmed2.endsWith("|")) return line;
+  const inner = trimmed2.replace(/^\|/, "").replace(/\|$/, "");
+  return inner.split("|").map((cell) => cell.trim()).join(" ");
+}
+function plainMarkdownText(raw) {
+  if (typeof raw !== "string" || raw === "") return "";
+  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  const kept = [];
+  let openFence = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (openFence !== null) {
+      if (closesFence(line, openFence)) {
+        openFence = null;
+        continue;
+      }
+      kept.push(line);
+      continue;
+    }
+    const fence = FENCE_OPEN.exec(line)?.[1];
+    if (fence !== void 0) {
+      openFence = fence;
+      continue;
+    }
+    if (HORIZONTAL_RULE.test(line) || TABLE_SEP.test(line)) continue;
+    let body = line.replace(/^(?:[ \t]*>[ \t]?)+/, "");
+    if (/^ {0,3}#{1,6}[ \t]+/.test(body)) {
+      body = body.replace(/^ {0,3}#{1,6}[ \t]+/, "").replace(/[ \t]+#+[ \t]*$/, "");
+    } else if (/^[ \t]*[-+*][ \t]+\[[ xX]\][ \t]+/.test(body)) {
+      body = body.replace(/^[ \t]*[-+*][ \t]+\[[ xX]\][ \t]+/, "");
+    } else if (/^[ \t]*[-+*][ \t]+/.test(body)) {
+      body = body.replace(/^[ \t]*[-+*][ \t]+/, "");
+    } else if (/^[ \t]*\d+[.)][ \t]+/.test(body)) {
+      body = body.replace(/^[ \t]*\d+[.)][ \t]+/, "");
+    }
+    const { masked, spans, open, close } = maskInlineCodeAndEscapes(body);
+    const stripped = stripEmphasis(stripLinksAndImages(stripTablePipes(masked)));
+    kept.push(unmaskSpans(stripped, spans, open, close));
+  }
+  return kept.join("\n");
+}
+function codePointCount(text) {
+  if (typeof text !== "string" || text === "") return 0;
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 55296 && code <= 56319 && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 56320 && next <= 57343) i += 1;
+    }
+    count += 1;
+  }
+  return count;
+}
+function visibleCharCount(text, { markdown = false } = {}) {
+  if (typeof text !== "string" || text === "") return 0;
+  try {
+    const normalized2 = markdown ? plainMarkdownText(text) : text.replace(/\r\n?/g, "\n");
+    return codePointCount(normalized2);
+  } catch {
+    return codePointCount(text.replace(/\r\n?/g, "\n"));
+  }
+}
+
 // src/client/fold.js
 var import_react49 = require("react");
 init_i18n();
@@ -61329,6 +61623,16 @@ function useFold(text, { limit = FOLD_AT, whole: whole2, live = false, markdown 
   const [read, setRead] = (0, import_react49.useState)();
   const cut = whole2 !== void 0 && whole2.length > text.length;
   const view = (0, import_react49.useMemo)(() => live ? null : foldView(text, cut ? ALWAYS : limit, markdown), [text, live, limit, markdown, cut]);
+  const visibleCount = (0, import_react49.useMemo)(() => {
+    if (view === null) return 0;
+    if (cut) return Number.isFinite(whole2?.displayLength) ? whole2.displayLength : whole2.length;
+    return visibleCharCount(text, { markdown });
+  }, [view, cut, whole2?.displayLength, whole2?.length, text, markdown]);
+  const loaded = typeof read?.text === "string" ? read : void 0;
+  const loadedCount = (0, import_react49.useMemo)(
+    () => loaded !== void 0 && !loaded.whole && loaded.text.length > text.length ? visibleCharCount(loaded.text, { markdown }) : null,
+    [loaded, text.length, markdown]
+  );
   if (view === null) return { shown: text, control: null, shownMentionRefs: mentionRefs };
   const readWhole = async () => {
     if (typeof read?.text === "string") return read;
@@ -61344,7 +61648,7 @@ function useFold(text, { limit = FOLD_AT, whole: whole2, live = false, markdown 
     return full2;
   };
   const shown = code === void 0 ? view.head : view.prose;
-  const count = (cut ? whole2.length : text.length).toLocaleString();
+  const count = visibleCount.toLocaleString();
   if (!open) {
     const show2 = async () => {
       setOpen(true);
@@ -61359,8 +61663,7 @@ function useFold(text, { limit = FOLD_AT, whole: whole2, live = false, markdown 
       control: (0, import_react49.createElement)("span", { className: "bt-fold" }, (0, import_react49.createElement)("button", { type: "button", className: "bt-more", onClick: show2 }, t("Show all · {count} characters", { count })))
     };
   }
-  const loaded = typeof read?.text === "string" ? read : void 0;
-  const note = !cut || read === void 0 || read === "loading" || loaded?.whole ? null : loaded !== void 0 && loaded.text.length > text.length ? t("Showing the first {count} characters", { count: loaded.text.length.toLocaleString() }) : t("Only the start of this message is kept here");
+  const note = !cut || read === void 0 || read === "loading" || loaded?.whole ? null : loadedCount !== null ? t("Showing the first {count} characters", { count: loadedCount.toLocaleString() }) : t("Only the start of this message is kept here");
   return {
     shown: loaded?.text ?? text,
     shownMentionRefs: loaded === void 0 ? mentionRefs : whole2?.mentionRefs ?? mentionRefs,
@@ -63974,12 +64277,18 @@ function stableFallbackBot(row, id, name, color) {
 function stableWhole(row, actions) {
   if (!row.file) return void 0;
   let cached = wholeLoaderCache.get(row);
-  if (!cached || cached.file !== row.file || cached.length !== row.length || cached.actions !== actions) {
+  if (!cached || cached.file !== row.file || cached.length !== row.length || cached.displayLength !== row.displayLength || cached.actions !== actions) {
     cached = {
       file: row.file,
       length: row.length,
+      displayLength: row.displayLength,
       actions,
-      value: { length: row.length, load: () => actions.fileText(row.file), mentionRefs: row.wholePostMentionRefs }
+      value: {
+        length: row.length,
+        ...Number.isFinite(row.displayLength) ? { displayLength: row.displayLength } : {},
+        load: () => actions.fileText(row.file),
+        mentionRefs: row.wholePostMentionRefs
+      }
     };
     wholeLoaderCache.set(row, cached);
   }
@@ -64324,7 +64633,12 @@ function TriggerCell({ node, sessionId, openFile, useRoster, useSessions, useTur
           messageId: postMessageId,
           changes: source.changes,
           mentionRefs: source.postMentionRefs ?? legacyPostMentions?.post,
-          whole: file ? { length: source.length, load: () => actions.fileText(file), mentionRefs: source.wholePostMentionRefs ?? legacyPostMentions?.wholePost } : void 0
+          whole: file ? {
+            length: source.length,
+            ...Number.isFinite(source.displayLength) ? { displayLength: source.displayLength } : {},
+            load: () => actions.fileText(file),
+            mentionRefs: source.wholePostMentionRefs ?? legacyPostMentions?.wholePost
+          } : void 0
         });
       }
       if (source.role === "report") {
@@ -96810,7 +97124,7 @@ function PasteCard2({ text, onPutBack, onRemove }) {
     "div",
     { className: "bt-paste-card" },
     (0, import_react115.createElement)("span", { className: "bt-paste-icon", "aria-hidden": true }, (0, import_react115.createElement)(TextIcon)),
-    (0, import_react115.createElement)("span", { className: "bt-paste-label" }, t("Pasted text · {count} characters", { count: text.length.toLocaleString() })),
+    (0, import_react115.createElement)("span", { className: "bt-paste-label" }, t("Pasted text · {count} characters", { count: visibleCharCount(text).toLocaleString() })),
     onPutBack === void 0 ? null : (0, import_react115.createElement)("button", {
       type: "button",
       className: "bt-paste-put",
@@ -98217,7 +98531,11 @@ function ExchangeDialog({ pair, paneLeft, roster, actions }) {
               (0, import_react119.createElement)("div", { className: "bt-event" }, label)
             );
           }
-          const whole2 = entry.length === void 0 ? void 0 : { length: entry.length, load: () => actions.exchangeText(entry.id, entry.from, entry.to) };
+          const whole2 = entry.length === void 0 ? void 0 : {
+            length: entry.length,
+            ...Number.isFinite(entry.displayLength) ? { displayLength: entry.displayLength } : {},
+            load: () => actions.exchangeText(entry.id, entry.from, entry.to)
+          };
           const lead = (0, import_react119.createElement)("span", { className: "bt-lead" }, (0, import_react119.createElement)(BotMark, { bot, size: 22 }));
           const tag = roleTagOf(entry.role);
           const knownBot = roster.byId[entry.from];
