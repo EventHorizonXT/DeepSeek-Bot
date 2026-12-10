@@ -8,7 +8,7 @@ import { t } from '../i18n.js'
 import { lookOf } from '../mark.js'
 import { needsIdleSample } from '../polling.js'
 import { newSendRequestId, updateSendRequest } from '../send-request.js'
-import { FILE_TABS_MAX, closeFileTab, isFileApp, isSideApp, openFileTab, parseDescriptor, reopenBody, setTabMode, tabFromDescriptor } from '../side-apps.js'
+import { FILE_TABS_MAX, closeFileTab, getSideApp, isFileApp, isSideApp, openFileTab, parseDescriptor, reopenBody, setTabMode, tabFromDescriptor } from '../side-apps.js'
 import { dropSession } from '../side-file-registry.js'
 import { countCards, createSource, heldCardKey } from '../sources.js'
 import { currentPart } from '../text.js'
@@ -153,7 +153,8 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
             : state.view === 'side' && !(snap.sideChats?.[snap.byId[id]?.id] ?? []).some(chat => chat?.id === state.side) ? 'details'
               : state.view === 'task' ? 'details'
                 : isFileApp(state.view) && !(state.fileTabs?.[subjectOf(snap, id)] ?? []).some(tab => tab.key === state.fileTab) ? 'details'
-                  : state.view
+                  : !hasSubject && getSideApp(state.view)?.teamOnly === true ? 'details'
+                    : state.view
         return { ...state, details: id, view, task: null, renaming: false, tab: null }
       })
     },
@@ -180,6 +181,18 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     setPanelView: (view) => {
       if (!isSideApp(view) && view !== 'workspace') return
       ui.set(state => (state.details && state.view !== view ? { ...state, view, ...(view === 'details' ? { tab: null } : {}), panelYield: yieldTo(state, view) } : state))
+    },
+    toggleThreadMap: (id, force = false) => {
+      if (!id) return
+      ui.set((state) => {
+        const snap = roster.getSnapshot()
+        const sameSubject = state.details !== null && subjectOf(snap, state.details) === subjectOf(snap, id)
+        const closing = !force && sameSubject && state.view === 'chat-map' && panelFolded?.('chat-map') !== true
+        if (closing) {
+          return { ...state, details: null, view: 'details', renaming: false, tab: null, panelYield: false, ...(state.rightPanel !== undefined ? { rightPanel: null } : {}) }
+        }
+        return { ...state, inbox: false, details: id, view: 'chat-map', renaming: false, tab: null, panelYield: yieldTo(state, 'chat-map') }
+      })
     },
     // The Canvas and Reader tabs of a subject. A descriptor from a card, a tool result or
     // an unconsumed open names the file; the host proves it again on every read. `auto`
@@ -448,6 +461,14 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     roomTodoCheck: (roomId, id, done) => after(call('room-todo', { roomId, id, done })),
     roomTodoRemove: (roomId, id) => after(call('room-todo', { roomId, id, action: 'remove' })),
     roomTodoClear: roomId => after(call('room-todo', { roomId, action: 'clear' })),
+    chatMapTodo: (payload) => {
+      const req = call('chat-map-todo', payload)
+      const touchesRoom = payload?.action === 'sync-room'
+        || payload?.action === 'clear-done'
+        || Boolean(payload?.syncedRoomTodoId)
+        || payload?.source === 'room'
+      return touchesRoom ? after(req) : req
+    },
     send: (sessionId, text, options = {}) => {
       const request = options.request ?? { requestId: options.requestId ?? newSendRequestId() }
       const payload = {
