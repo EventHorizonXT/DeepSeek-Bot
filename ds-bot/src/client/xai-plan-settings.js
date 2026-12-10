@@ -230,8 +230,8 @@ export function XaiPlanControls({ status, pending = null, error = '', notice = '
   const titleNode = account?.name || account?.email
     ? h('div', { className: 'bt-xai-plan-account' },
       account.name ? h('span', null, account.name) : null,
-      account.email ? h('span', { className: 'bt-set-hint' }, account.email) : null)
-    : h('span', null, t('SpaceXSI plan'))
+      account.email ? h('span', { className: account.name ? 'bt-set-hint' : undefined }, account.email) : null)
+    : h('span', null, t('SpaceXSI Plan'))
 
   const statusNode = state === 'connected'
     ? h('span', { className: 'bt-pv-state', 'data-state': 'set', role: 'status' }, t('Connected'))

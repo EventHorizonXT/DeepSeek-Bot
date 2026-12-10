@@ -687,7 +687,7 @@ export function install(rt, { env = process.env, fetchFn, sleepFn } = {}) {
         const { displayName: _n, api: _a, baseURL: _u, apiKeyEnv: _k, models: _m, compat: _c, ...kept } = stored && typeof stored === 'object' ? stored : {}
         const profile = {
           ...kept,
-          displayName: 'SpaceXSI (plan)',
+          displayName: 'SpaceXSI Plan',
           api: 'openai-responses',
           baseURL: route.baseURL,
           apiKeyEnv: XAI_PLAN_KEY_REF,

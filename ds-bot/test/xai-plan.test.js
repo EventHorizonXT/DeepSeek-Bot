@@ -410,7 +410,7 @@ test('device code sign-in polls pending/slow_down, persists encrypted tokens, cr
   }
 
   // Distinct `xai-plan` route created; existing `xai` API-key route untouched.
-  assert.equal(f.routes[XAI_PLAN_PROVIDER].displayName, 'SpaceXSI (plan)')
+  assert.equal(f.routes[XAI_PLAN_PROVIDER].displayName, 'SpaceXSI Plan')
   assert.equal(f.routes[XAI_PLAN_PROVIDER].api, 'openai-responses')
   assert.equal(f.routes[XAI_PLAN_PROVIDER].apiKeyEnv, XAI_PLAN_KEY_REF)
   assert.match(f.routes[XAI_PLAN_PROVIDER].baseURL, /^http:\/\/127\.0\.0\.1:\d+\/v1$/)
@@ -884,7 +884,7 @@ test('relay maps non-state token errors to 503, deduplicates concurrent 401 refr
   assert.equal(cleared, 1)
 })
 
-test('providersView lists xAI (plan) in addable before sign-in and providerDetail returns a clean subscription setup view', async (t) => {
+test('providersView lists SpaceXSI Plan in addable before sign-in and providerDetail returns a clean subscription setup view', async (t) => {
   const f = createFixture(t, {
     fetchImpl: async (url) => {
       if (url.endsWith('/oauth2/token')) {
@@ -902,12 +902,12 @@ test('providersView lists xAI (plan) in addable before sign-in and providerDetai
   })
 
   const before = await f.rt.providersView()
-  assert.ok(before.addable.some(item => item.id === 'xai-plan' && item.name === 'SpaceXSI (plan)' && item.auth === 'xai-plan'))
+  assert.ok(before.addable.some(item => item.id === 'xai-plan' && item.name === 'SpaceXSI Plan' && item.auth === 'xai-plan'))
   assert.equal(before.providers.some(item => item.id === 'xai-plan'), false)
 
   const draftDetail = await f.rt.providerDetail('xai-plan')
   assert.equal(draftDetail.id, 'xai-plan')
-  assert.equal(draftDetail.name, 'SpaceXSI (plan)')
+  assert.equal(draftDetail.name, 'SpaceXSI Plan')
   assert.equal(draftDetail.auth, 'xai-plan')
   assert.equal(draftDetail.isNew, true)
   assert.equal(draftDetail.key, null)
