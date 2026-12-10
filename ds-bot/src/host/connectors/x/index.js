@@ -5,6 +5,8 @@
 //      token refresh, native Read-only toggle, and up to 14 read/write/timeline/DM tools.
 import { createServer } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { output } from '../../tools.js'
 import { refreshSearchDirs } from '../../local-agents/discover.js'
@@ -237,6 +239,14 @@ function resolveCallbackPort(config) {
 export function install(rt, host) {
   const { state } = rt
   const config = rt.config?.xConnector ?? {}
+  // The connector's own dedicated Grok CLI namespace: persistent, owned
+  // exclusively by this connector, and isolated from the user's personal
+  // ~/.grok. auth.json inside it is written only by the connector's device
+  // sign-in flow; personal CLI credentials are never probed, read, copied,
+  // or executed with.
+  const grokHome = typeof rt.home === 'string' && rt.home !== ''
+    ? join(rt.home, 'connectors', 'x', 'grok')
+    : undefined
   const probeFn = config.probe ?? probeGrokCli
   const runFn = config.run ?? runGrokHeadless
   const installFn = config.install ?? installGrokCli
@@ -448,7 +458,7 @@ export function install(rt, host) {
     const task = (async () => {
       let next
       try {
-        next = await track(probeFn({ command: myCommand, signal }))
+        next = await track(probeFn({ command: myCommand, grokHome, signal }))
       } catch (error) {
         if (error?.code === 'x/aborted' || signal.aborted || disposed) return lastProbe
         throw error
@@ -756,6 +766,7 @@ export function install(rt, host) {
         schema: built.schema,
         model: modelOf(),
         timeoutMs,
+        grokHome,
         signal: combined,
       }))
       return formatter(result.data, built.meta)
@@ -1615,7 +1626,7 @@ export function install(rt, host) {
 
     let login
     try {
-      login = await track(loginFn({ executable, signal: combined }))
+      login = await track(loginFn({ executable, grokHome, signal: combined }))
     } catch (error) {
       if (activeSetup?.id === setupId) activeSetup = null
       rt.notifyLive?.()
@@ -1628,7 +1639,7 @@ export function install(rt, host) {
     }
 
     if (login.alreadySignedIn === true) {
-      const fresh = applyRevokedAuthGuard(await track(probeFn({ command: nextCommand, signal: combined })))
+      const fresh = applyRevokedAuthGuard(await track(probeFn({ command: nextCommand, grokHome, signal: combined })))
       if (disposed || combined.aborted || myLifecycle !== lifecycleEpoch || activeSetup?.id !== setupId) return
       activeSetup = null
       if (fresh.installed && fresh.signedIn) {
@@ -1679,7 +1690,7 @@ export function install(rt, host) {
       revokedAuthMtime = null
       let postProbe
       try {
-        postProbe = applyRevokedAuthGuard(await probeFn({ command: nextCommand, signal: disposeController.signal }))
+        postProbe = applyRevokedAuthGuard(await probeFn({ command: nextCommand, grokHome, signal: disposeController.signal }))
       } catch (error) {
         if (activeSetup?.id === setupId) activeSetup = null
         if (!disposed && myLifecycle === lifecycleEpoch) {
@@ -1798,7 +1809,7 @@ export function install(rt, host) {
     const nextCommand = Object.hasOwn(settings, 'command') ? settings.command : prevCommand
     const myLifecycle = lifecycleEpoch
     const signal = disposeController.signal
-    const rawProbe = await track(probeFn({ command: nextCommand, signal }))
+    const rawProbe = await track(probeFn({ command: nextCommand, grokHome, signal }))
     if (disposed || signal.aborted || myLifecycle !== lifecycleEpoch) {
       throw Object.assign(new Error('X connector connect was canceled.'), { code: 'x/aborted' })
     }
@@ -1883,9 +1894,9 @@ export function install(rt, host) {
         if (probeFn === probeGrokCli) {
           await refreshSearchDirs({ force: true }).catch(() => {})
         }
-        let postRaw = await probeFn({ command: undefined, signal: combined })
+        let postRaw = await probeFn({ command: undefined, grokHome, signal: combined })
         if (!postRaw?.installed && installed?.executable) {
-          postRaw = await probeFn({ command: installed.executable, signal: combined })
+          postRaw = await probeFn({ command: installed.executable, grokHome, signal: combined })
         }
         if (disposed || combined.aborted || myLifecycle !== lifecycleEpoch || activeSetup?.id !== setupId) return
         const postProbe = applyRevokedAuthGuard(postRaw)
@@ -1951,6 +1962,14 @@ export function install(rt, host) {
     const priorClientId = clientIdOf()
 
     await deleteSecrets([X_BEARER_SECRET, X_ACCESS_SECRET, X_REFRESH_SECRET, X_CLIENT_SECRET])
+
+    // The connector-owned Grok credential namespace is wiped on disconnect,
+    // the same way the API/OAuth modes wipe their tokens: reconnecting
+    // requires an explicit sign-in again and never quietly reuses stale
+    // credentials.
+    if (grokHome !== undefined) {
+      await rm(grokHome, { recursive: true, force: true }).catch(() => {})
+    }
 
     if (state.connectors?.x !== undefined) {
       const kept = {}

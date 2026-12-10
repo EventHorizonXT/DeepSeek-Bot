@@ -35,6 +35,7 @@ import {
   buildGetThreadQuery,
   buildGetUserQuery,
   buildGrokArgs,
+  buildHeadlessGrokEnv,
   buildSearchPostsQuery,
   classifyGrokError,
   extractXUrls,
@@ -219,24 +220,30 @@ test('parseGrokJsonOutput and classifyGrokError handle envelopes, nulls, plain J
   assert.equal(classifyGrokError({ timedOut: true }).code, 'x/timeout')
 })
 
-test('runGrokHeadless isolates temp cwd, GROK_HOME, GROK_AUTH_PATH, denies MCP/local tools, preserves launch options, and falls back on legacy flags', async () => {
+test('runGrokHeadless isolates temp cwd, pins GROK_HOME/GROK_AUTH_PATH inside the connector namespace, denies MCP/local tools, preserves launch options, and falls back on legacy flags', async () => {
   const seen = []
   let tempDirSeen = null
-  const fakeGrokHome = join(tmpdir(), 'grok-home-fixture')
+  const personalGrokHome = join(tmpdir(), 'personal-grok-home-fixture')
+  const connectorGrokHome = mkdtempSync(join(tmpdir(), 'dsb-x-connector-home-'))
   const result = await runGrokHeadless({
     executable: '/usr/local/bin/grok',
     prompt: 'search x',
     schema: { type: 'object' },
     model: 'grok-4.7',
-    env: { PATH: '/usr/bin', GROK_HOME: fakeGrokHome, DEEPSEEK_API_KEY: 'secret-must-drop' },
+    grokHome: connectorGrokHome,
+    // Even if the ambient env carries the personal CLI credential locations,
+    // they must never reach the child.
+    env: { PATH: '/usr/bin', GROK_HOME: personalGrokHome, GROK_AUTH_PATH: join(personalGrokHome, 'auth.json'), DEEPSEEK_API_KEY: 'secret-must-drop' },
     launch: (file, args) => ({ file, args, options: { windowsVerbatimArguments: true } }),
     runCommand: async (file, args, opts) => {
       seen.push({ file, args, opts })
       tempDirSeen = opts.spawnOptions.cwd
       assert.equal(existsSync(tempDirSeen), true, 'temp cwd exists during execution')
       assert.equal(opts.spawnOptions.windowsVerbatimArguments, true, 'preserves launch options')
-      assert.equal(opts.env.GROK_HOME, join(tempDirSeen, '.grok-home'))
-      assert.equal(opts.env.GROK_AUTH_PATH, join(fakeGrokHome, 'auth.json'))
+      assert.equal(opts.env.GROK_HOME, connectorGrokHome, 'GROK_HOME is pinned to the connector namespace')
+      assert.equal(opts.env.GROK_AUTH_PATH, join(connectorGrokHome, 'auth.json'), 'GROK_AUTH_PATH is the connector-owned credential file')
+      assert.notEqual(opts.env.GROK_HOME, personalGrokHome)
+      assert.notEqual(opts.env.GROK_AUTH_PATH, join(personalGrokHome, 'auth.json'))
       assert.equal(opts.env.GROK_MEMORY, '0')
       assert.equal(opts.env.GROK_CLAUDE_MCPS_ENABLED, '0')
       assert.equal(opts.env.GROK_CURSOR_MCPS_ENABLED, '0')
@@ -284,6 +291,7 @@ test('runGrokHeadless isolates temp cwd, GROK_HOME, GROK_AUTH_PATH, denies MCP/l
     () => runGrokHeadless({
       executable: '/usr/local/bin/grok',
       prompt: 'search x',
+      grokHome: connectorGrokHome,
       launch: (file, args) => ({ file, args }),
       runCommand: async () => {
         unrelatedCalls += 1
@@ -293,7 +301,20 @@ test('runGrokHeadless isolates temp cwd, GROK_HOME, GROK_AUTH_PATH, denies MCP/l
     /unknown flag --something-else/,
   )
   assert.equal(unrelatedCalls, 1)
+
+  // Without a connector-owned GROK_HOME the runner refuses to start instead
+  // of falling back to personal credentials.
+  await assert.rejects(
+    () => runGrokHeadless({
+      executable: '/usr/local/bin/grok',
+      prompt: 'search x',
+      launch: (file, args) => ({ file, args }),
+      runCommand: async () => { throw new Error('must never execute without a connector GROK_HOME') },
+    }),
+    /dedicated GROK_HOME/,
+  )
   assert.equal(buildGrokArgs({ prompt: 'p', legacy: true }).includes('--json-schema'), false)
+  rmSync(connectorGrokHome, { recursive: true, force: true, maxRetries: 5 })
 })
 
 test('probeGrokCli unpacks real probeVersion { ok, version } contract, rejects non-executable ok:false, and forwards custom env', async () => {
@@ -312,23 +333,32 @@ test('probeGrokCli unpacks real probeVersion { ok, version } contract, rejects n
   assert.match(broken.error, /could not be executed/)
 
   let envSeen = null
+  const connectorHome = mkdtempSync(join(tmpdir(), 'dsb-x-probe-home-'))
+  let signInOptsSeen = null
   const signedOut = await probeGrokCli({
     env: { PATH: '/custom/bin', GROK_HOME: '/custom/grok', DEEPSEEK_SECRET: 'drop-me' },
+    grokHome: connectorHome,
     find: () => '/custom/bin/grok',
     versionProbe: async (_exe, _args, childEnv) => {
       envSeen = childEnv
       return { ok: true, version: '0.2.39' }
     },
-    signInProbe: async () => false,
+    signInProbe: async (_exe, _check, opts) => {
+      signInOptsSeen = opts
+      return false
+    },
   })
   assert.equal(signedOut.installed, true)
   assert.equal(signedOut.version, '0.2.39')
   assert.equal(signedOut.signedIn, false)
   assert.equal(envSeen.GROK_HOME, '/custom/grok')
   assert.equal(envSeen.DEEPSEEK_SECRET, undefined)
+  assert.equal(signInOptsSeen.extraEnv.GROK_HOME, connectorHome)
+  assert.equal(signInOptsSeen.extraEnv.GROK_AUTH_PATH, join(connectorHome, 'auth.json'))
 
   const ready = await probeGrokCli({
     find: () => '/bin/grok',
+    grokHome: connectorHome,
     versionProbe: async () => ({ ok: true, version: '0.2.40' }),
     signInProbe: async () => true,
   })
@@ -336,6 +366,103 @@ test('probeGrokCli unpacks real probeVersion { ok, version } contract, rejects n
   assert.equal(ready.version, '0.2.40')
   assert.equal(ready.signedIn, true)
   assert.equal(ready.error, undefined)
+
+  // Without a connector-owned GROK_HOME the sign-in probe is skipped
+  // entirely instead of falling back to personal credentials.
+  let probeRan = false
+  const noHome = await probeGrokCli({
+    find: () => '/bin/grok',
+    versionProbe: async () => ({ ok: true, version: '0.2.40' }),
+    signInProbe: async () => { probeRan = true; return true },
+  })
+  assert.equal(probeRan, false)
+  assert.equal(noHome.installed, true)
+  assert.equal(noHome.signedIn, false)
+  assert.equal(noHome.authMtimeMs, undefined)
+  rmSync(connectorHome, { recursive: true, force: true, maxRetries: 5 })
+})
+
+test('X connector never borrows personal Grok CLI credentials: real sign-in probe contract on disk', async (t) => {
+  // Real contract regression (no probe mocks): personal ~/.grok-style
+  // credentials exist in the shape the genuine Grok CLI writes, but the
+  // connector must report signed-out and never read that personal store —
+  // it signs in only from its own dedicated namespace.
+  const personalHome = mkdtempSync(join(tmpdir(), 'dsb-x-personal-grok-'))
+  const connectorHome = mkdtempSync(join(tmpdir(), 'dsb-x-connector-grok-'))
+  t.after(() => {
+    rmSync(personalHome, { recursive: true, force: true, maxRetries: 5 })
+    rmSync(connectorHome, { recursive: true, force: true, maxRetries: 5 })
+  })
+  const validSession = {
+    grok: {
+      auth_mode: 'oidc',
+      key: 'personal-live-session-key',
+      refresh_token: 'refresh-token',
+      oidc_issuer: 'https://accounts.x.ai',
+      oidc_client_id: 'grok-cli',
+    },
+  }
+  writeFileSync(join(personalHome, 'auth.json'), JSON.stringify(validSession), { mode: 0o600 })
+
+  const realSignInProbe = async (executable, check, opts) => {
+    const { probeSignIn } = await import('../src/host/local-agents/discover.js')
+    return probeSignIn(executable, check, opts)
+  }
+
+  // 1. Only personal CLI credentials exist, in a location the ambient env
+  //    even points at directly. The probe must still report signed-out and
+  //    must not stat/read the personal credential file.
+  const signedOut = await probeGrokCli({
+    env: {
+      PATH: '/custom/bin',
+      GROK_HOME: personalHome,
+      GROK_AUTH_PATH: join(personalHome, 'auth.json'),
+    },
+    grokHome: connectorHome,
+    find: () => '/custom/bin/grok',
+    versionProbe: async () => ({ ok: true, version: '0.2.40' }),
+    signInProbe: realSignInProbe,
+  })
+  assert.equal(signedOut.installed, true)
+  assert.equal(signedOut.signedIn, false, 'personal credentials must not count as a connector sign-in')
+  assert.equal(signedOut.authMtimeMs, undefined, 'no connector credential file exists yet')
+
+  // 2. Write the same session shape into the connector-owned namespace:
+  //    only now does the connector report signed-in, with the connector
+  //    file mtime tracked.
+  writeFileSync(join(connectorHome, 'auth.json'), JSON.stringify(validSession), { mode: 0o600 })
+  const signedIn = await probeGrokCli({
+    env: { PATH: '/custom/bin', GROK_HOME: personalHome, GROK_AUTH_PATH: join(personalHome, 'auth.json') },
+    grokHome: connectorHome,
+    find: () => '/custom/bin/grok',
+    versionProbe: async () => ({ ok: true, version: '0.2.40' }),
+    signInProbe: realSignInProbe,
+  })
+  assert.equal(signedIn.signedIn, true)
+  assert.equal(typeof signedIn.authMtimeMs, 'number')
+  assert.equal(signedIn.error, undefined)
+
+  // 3. Removing the connector credential file while the personal one is
+  //    still valid flips the connector back to signed-out.
+  rmSync(join(connectorHome, 'auth.json'))
+  const revoked = await probeGrokCli({
+    env: { PATH: '/custom/bin', GROK_HOME: personalHome, GROK_AUTH_PATH: join(personalHome, 'auth.json') },
+    grokHome: connectorHome,
+    find: () => '/custom/bin/grok',
+    versionProbe: async () => ({ ok: true, version: '0.2.40' }),
+    signInProbe: realSignInProbe,
+  })
+  assert.equal(revoked.signedIn, false, 'must not fall back to the personal credential file')
+  assert.equal(revoked.authMtimeMs, undefined)
+
+  // 4. buildHeadlessGrokEnv pins both variables inside the connector
+  //    namespace even when the base env carries personal overrides.
+  const childEnv = buildHeadlessGrokEnv(
+    { PATH: '/usr/bin', GROK_HOME: personalHome, GROK_AUTH_PATH: join(personalHome, 'auth.json') },
+    connectorHome,
+  )
+  assert.equal(childEnv.GROK_HOME, connectorHome)
+  assert.equal(childEnv.GROK_AUTH_PATH, join(connectorHome, 'auth.json'))
 })
 
 test('X connector lifecycle: connect, request_connector settle hint, query tools, exact offFor gating, preserved settings on disconnect', async (t) => {
@@ -714,7 +841,10 @@ test('installGrokCli downloads, falls back CDN + gzip, verifies binary, installs
   )
 })
 
-test('startGrokLogin parses device code output, completes on exit 0, and supports cancel', async () => {
+test('startGrokLogin parses device code output, completes on exit 0, supports cancel, and pins the login to the connector credential namespace', async (t) => {
+  const loginHome = mkdtempSync(join(tmpdir(), 'dsb-x-login-home-'))
+  const personalGrok = join(tmpdir(), 'personal-grok-never-touched')
+  t.after(() => rmSync(loginHome, { recursive: true, force: true, maxRetries: 5 }))
   const fakeChild = Object.assign(new EventEmitter(), {
     pid: 0,
     exitCode: null,
@@ -724,21 +854,49 @@ test('startGrokLogin parses device code output, completes on exit 0, and support
     killed: false,
     kill() { this.killed = true; this.exitCode = 1; this.emit('close', 1) },
   })
+  let spawnEnv = null
   const loginPromise = startGrokLogin({
     executable: '/usr/local/bin/grok',
+    grokHome: loginHome,
+    // Even when the ambient env carries personal Grok CLI locations, the
+    // login child must never inherit them.
+    env: { GROK_HOME: personalGrok, GROK_AUTH_PATH: join(personalGrok, 'auth.json') },
     launch: (file, args) => ({ file, args, options: {} }),
-    spawnImpl: () => fakeChild,
+    spawnImpl: (file, args, opts) => {
+      spawnEnv = opts.env
+      return fakeChild
+    },
   })
   fakeChild.stderr.push('To sign in, open this URL in your browser:\n\n  https://accounts.x.ai/oauth2/device?user_code=M1N2-P3Q4\n')
   const login = await loginPromise
   assert.equal(login.userCode, 'M1N2-P3Q4')
   assert.equal(login.verificationUri, 'https://accounts.x.ai/oauth2/device')
   assert.equal(login.verificationUriComplete, 'https://accounts.x.ai/oauth2/device?user_code=M1N2-P3Q4')
+  assert.equal(spawnEnv.GROK_HOME, loginHome, 'the login writes into the connector-owned GROK_HOME')
+  if (spawnEnv.GROK_AUTH_PATH !== undefined) {
+    // cleanEnv strips the single-file override when GROK_HOME is set; when
+    // present it must still point inside the connector namespace.
+    assert.equal(spawnEnv.GROK_AUTH_PATH, join(loginHome, 'auth.json'))
+  }
+  assert.notEqual(spawnEnv.GROK_HOME, personalGrok)
   fakeChild.exitCode = 0
   fakeChild.emit('close', 0)
   const outcome = await login.done
   assert.equal(outcome.ok, true)
   assert.equal(outcome.canceled, false)
+
+  // A login without a connector-owned GROK_HOME is refused before any child
+  // ever spawns.
+  let spawned = false
+  await assert.rejects(
+    () => startGrokLogin({
+      executable: '/usr/local/bin/grok',
+      launch: (file, args) => ({ file, args, options: {} }),
+      spawnImpl: () => { spawned = true; return fakeChild },
+    }),
+    /dedicated GROK_HOME/,
+  )
+  assert.equal(spawned, false)
 })
 
 test('X connector auto-installs Grok CLI on Connect, streams progress, transitions into device sign-in, and finishes ready', async (t) => {

@@ -5,7 +5,7 @@
 // `grok login --device-auth` with strict URL origin checks.
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { createWriteStream } from 'node:fs'
+import { createWriteStream, mkdirSync } from 'node:fs'
 import { chmod, copyFile, mkdir, rename, rm, stat, symlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -442,6 +442,7 @@ export function startGrokLogin({
   executable,
   platform = process.platform,
   env = process.env,
+  grokHome,
   signal,
   spawnImpl = spawn,
   launch = launchOf,
@@ -450,6 +451,10 @@ export function startGrokLogin({
 } = {}) {
   if (!executable) {
     return Promise.reject(new Error('Grok CLI is not installed.'))
+  }
+  if (typeof grokHome !== 'string' || grokHome.trim() === '') {
+    // Refuse loudly rather than silently sign the personal ~/.grok in.
+    return Promise.reject(new Error('The X connector requires its own dedicated GROK_HOME.'))
   }
   if (signal?.aborted) {
     return Promise.reject(Object.assign(new Error('Grok CLI sign-in was canceled.'), { code: 'x/aborted' }))
@@ -505,6 +510,13 @@ export function startGrokLogin({
         if (typeof env[key] === 'string' && env[key].trim() !== '') extraEnv[key] = env[key]
       }
     }
+    // Connector sign-in must write into the connector's own dedicated
+    // GROK_HOME only — never into the user's personal ~/.grok. Both the
+    // home and the single-file override point inside the same namespace so
+    // no resolution order can leak the login to personal CLI credentials.
+    mkdirSync(grokHome, { recursive: true, mode: 0o700 })
+    extraEnv.GROK_HOME = grokHome
+    extraEnv.GROK_AUTH_PATH = join(grokHome, 'auth.json')
     const childEnv = cleanEnv(extraEnv)
 
     try {

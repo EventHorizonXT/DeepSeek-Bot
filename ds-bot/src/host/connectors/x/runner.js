@@ -1,11 +1,15 @@
 // Headless Grok Build CLI runner for the built-in X connector.
-// Runs bounded `grok -p` queries in an isolated empty temp directory with an
-// isolated GROK_HOME (pointing GROK_AUTH_PATH at the user's existing auth.json)
-// and local/MCP/subagent tools disabled so only xAI's backend `x_search` runs
-// and no local workspace files, user MCP servers, or ~/.grok sessions are touched.
+// Runs bounded `grok -p` queries in an isolated empty temp directory with
+// GROK_HOME pinned to the connector's own dedicated namespace (never the
+// user's personal ~/.grok) and local/MCP/subagent tools disabled so only
+// xAI's backend `x_search` runs and no local workspace files, user MCP
+// servers, or personal CLI sessions are touched. The connector owns its
+// credential file inside `grokHome` exclusively: it is written by the
+// connector's own device sign-in flow and never falls back to the personal
+// Grok CLI credentials at ~/.grok/auth.json.
 import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
-import { isAbsolute, join, posix, win32 } from 'node:path'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   cleanEnv,
   findExecutable,
@@ -185,16 +189,6 @@ function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function getEnvValue(env, name, platform = process.platform) {
-  if (!env || typeof env !== 'object') return ''
-  if (platform === 'win32') {
-    const upper = name.toUpperCase()
-    const key = Object.keys(env).find(k => k.toUpperCase() === upper && env[k] !== undefined)
-    return key ? String(env[key]) : ''
-  }
-  return env[name] === undefined ? '' : String(env[name])
-}
-
 function setEnvValue(env, name, value) {
   const upper = name.toUpperCase()
   for (const existing of Object.keys(env)) {
@@ -203,26 +197,18 @@ function setEnvValue(env, name, value) {
   env[name] = value
 }
 
-function isAbsoluteFor(value, platform = process.platform) {
-  return platform === 'win32'
-    ? win32.isAbsolute(value)
-    : (posix.isAbsolute(value) || isAbsolute(value))
+// The connector's credential file lives exactly here, inside the connector-
+// owned GROK_HOME. Nothing in this module ever resolves a credential path
+// from inherited process env, so the personal CLI credential store at
+// ~/.grok/auth.json can never be probed, read, or executed with.
+export function connectorAuthPath(grokHome) {
+  return join(grokHome, 'auth.json')
 }
 
-export function resolveGrokAuthPath(env = process.env, platform = process.platform) {
-  const explicit = getEnvValue(env, 'GROK_AUTH_PATH', platform).trim()
-  if (explicit !== '' && isAbsoluteFor(explicit, platform)) return explicit
-  const configuredHome = getEnvValue(env, 'GROK_HOME', platform).trim()
-  const root = configuredHome !== '' && isAbsoluteFor(configuredHome, platform)
-    ? configuredHome
-    : join(homedir(), '.grok')
-  return join(root, 'auth.json')
-}
-
-function readAuthMtimeMs(env = process.env, platform = process.platform) {
+function readAuthMtimeMs(grokHome) {
+  if (typeof grokHome !== 'string' || grokHome.trim() === '') return null
   try {
-    const authPath = resolveGrokAuthPath(env, platform)
-    const st = statSync(authPath)
+    const st = statSync(connectorAuthPath(grokHome))
     return st.isFile() ? st.mtimeMs : null
   } catch {
     return null
@@ -239,11 +225,13 @@ function sanitizeEnvForChild(env) {
   return out
 }
 
-export function buildHeadlessGrokEnv(baseEnv = cleanEnv(), isolatedGrokHome, platform = process.platform) {
+export function buildHeadlessGrokEnv(baseEnv = cleanEnv(), grokHome) {
+  if (typeof grokHome !== 'string' || grokHome.trim() === '') {
+    throw new Error('The X connector requires its own dedicated GROK_HOME.')
+  }
   const next = sanitizeEnvForChild(baseEnv)
-  const authPath = resolveGrokAuthPath(baseEnv, platform)
-  setEnvValue(next, 'GROK_HOME', isolatedGrokHome)
-  setEnvValue(next, 'GROK_AUTH_PATH', authPath)
+  setEnvValue(next, 'GROK_HOME', grokHome)
+  setEnvValue(next, 'GROK_AUTH_PATH', connectorAuthPath(grokHome))
   setEnvValue(next, 'GROK_MEMORY', '0')
   setEnvValue(next, 'GROK_BACKEND_SEARCH', '1')
   setEnvValue(next, 'GROK_CLAUDE_MCPS_ENABLED', '0')
@@ -698,6 +686,7 @@ export function classifyGrokError(result) {
 export async function probeGrokCli({
   command,
   env = process.env,
+  grokHome,
   platform = process.platform,
   signal,
   find = findExecutable,
@@ -726,9 +715,20 @@ export async function probeGrokCli({
     }
   }
   const childEnv = sanitizeEnvForChild(env)
+  const connectorHome = typeof grokHome === 'string' && grokHome.trim() !== '' ? grokHome : null
   const [versionRes, signedIn] = await Promise.all([
     versionProbe(executable, ['--version'], childEnv, { signal }).catch(() => ({ ok: false, version: undefined })),
-    signInProbe(executable, { grokAuth: true }, { platform, env, signal }).catch(() => null),
+    // Without a connector-owned GROK_HOME there is no connector credential
+    // store at all — skip the probe entirely and report signed out instead
+    // of falling back to the personal ~/.grok/auth.json.
+    connectorHome === null
+      ? null
+      : signInProbe(executable, { grokAuth: true }, {
+        platform,
+        env,
+        extraEnv: { GROK_HOME: connectorHome, GROK_AUTH_PATH: connectorAuthPath(connectorHome) },
+        signal,
+      }).catch(() => null),
   ])
   if (signal?.aborted) {
     throw Object.assign(new Error('X probe was canceled.'), { code: 'x/aborted' })
@@ -747,7 +747,7 @@ export async function probeGrokCli({
     : (isPlainObject(versionRes) && typeof versionRes.version === 'string' && versionRes.version.trim() !== ''
         ? versionRes.version.trim()
         : null)
-  const authMtimeMs = readAuthMtimeMs(env, platform)
+  const authMtimeMs = readAuthMtimeMs(connectorHome)
   return {
     installed: true,
     executable,
@@ -766,6 +766,7 @@ export async function runGrokHeadless({
   timeoutMs = DEFAULT_QUERY_TIMEOUT_MS,
   signal,
   env = cleanEnv(),
+  grokHome,
   platform = process.platform,
   runCommand = runProbeCommand,
   launch = launchOf,
@@ -773,11 +774,13 @@ export async function runGrokHeadless({
   if (!executable) {
     throw Object.assign(new Error('Grok CLI is not installed.'), { code: 'x/not-installed' })
   }
+  if (typeof grokHome !== 'string' || grokHome.trim() === '') {
+    throw new Error('The X connector requires its own dedicated GROK_HOME.')
+  }
   const cwd = mkdtempSync(join(tmpdir(), 'dsb-x-'))
-  const isolatedGrokHome = join(cwd, '.grok-home')
   try {
-    mkdirSync(isolatedGrokHome, { recursive: true, mode: 0o700 })
-    const childEnv = buildHeadlessGrokEnv(env, isolatedGrokHome, platform)
+    mkdirSync(grokHome, { recursive: true, mode: 0o700 })
+    const childEnv = buildHeadlessGrokEnv(env, grokHome)
     const startedAt = Date.now()
     const execOnce = async (legacy, budgetMs) => {
       const args = buildGrokArgs({ prompt, schema, model, legacy })
