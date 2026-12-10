@@ -467,11 +467,15 @@ test('finding 3: a login cancelled while its exit-0 probe is in flight never bac
   // this pin needs.
   await until(() => probeEntered, 5000, 'the verification probe in flight')
   const cancelP = cancelWithRetry(manager, BASE.codex)
+  // Keep ref'd while awaited by cancelP (Node 22 exits the event loop early if only
+  // unref'd timers remain after the login child closes); cleared in finally.
   const releaser = setTimeout(() => probeRelease(), 150)
-  releaser.unref?.()
-  await cancelP
-  clearTimeout(releaser)
-  probeRelease() // idempotent safety: never leave the chain parked if the timer lost a race
+  try {
+    await cancelP
+  } finally {
+    clearTimeout(releaser)
+    probeRelease() // idempotent safety: never leave the chain parked if the timer lost a race
+  }
   await delay(500)
   const backfilled = invalidated.filter(entry => entry.outcome?.signedIn === true)
   assert.equal(backfilled.length, 0, `a cancelled login generation must never invalidate the route with signedIn:true (saw ${JSON.stringify(backfilled)})`)

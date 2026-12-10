@@ -178,18 +178,36 @@ process.stdin.on('data', (chunk) => {
   return path
 }
 
+async function stopChildAndRemoveDir(child, dir) {
+  if (child && child.exitCode === null && child.signalCode === null) {
+    const closed = new Promise((resolve) => {
+      const timer = setTimeout(resolve, 2_000)
+      child.once('close', () => {
+        clearTimeout(timer)
+        resolve()
+      })
+    })
+    try { child.kill() } catch {}
+    await closed
+  }
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+}
+
 async function openFixture(t, { env = {}, engineEnv, mcp, mcpReconnectTimeoutMs } = {}) {
   isolateProxyEnv(t)
   const dir = mkdtempSync(join(tmpdir(), 'dsb-claude-mcp-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  let engine
+  t.after(async () => {
+    await engine?.close()
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+  })
   const fixture = writeFixture(dir)
   const log = join(dir, 'fixture.log')
-  const engine = new ClaudeEngine('local-claude-code', {
+  engine = new ClaudeEngine('local-claude-code', {
     name: 'Claude Code', kind: 'claude', command: process.execPath,
     args: [fixture],
     env: { ...engineEnv, FIXTURE_LOG: log, ...env },
   }, { findExecutable: path => path, ...(mcpReconnectTimeoutMs === undefined ? {} : { mcpReconnectTimeoutMs }) })
-  t.after(() => engine.close())
   const session = await engine.open('s-mcp', { cwd: dir, mcp })
   return { engine, session, log, dir }
 }
@@ -469,12 +487,13 @@ test('claude --mcp-config stays HTTP and the loopback server answers the configu
 test('control: without loopback NO_PROXY the child process routes even 127.0.0.1 through the proxy', async (t) => {
   isolateProxyEnv(t)
   const dir = mkdtempSync(join(tmpdir(), 'dsb-claude-mcp-control-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  let child
+  t.after(() => stopChildAndRemoveDir(child, dir))
   const fixture = writeFixture(dir)
   const log = join(dir, 'fixture.log')
   const proxy = await startRejectingProxy(t)
   const mcp = await openLoopbackMcp(t)
-  const child = spawn(process.execPath, [fixture], {
+  child = spawn(process.execPath, [fixture], {
     env: {
       ...process.env,
       HTTP_PROXY: proxy.url,
@@ -485,7 +504,6 @@ test('control: without loopback NO_PROXY the child process routes even 127.0.0.1
     },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
-  t.after(() => child.kill())
   // The fixture performs its proxy-aware MCP check after the first user
   // message, exactly as in the engine-driven tests.
   child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'hi' }] } }) + '\n')
@@ -667,7 +685,8 @@ test('system/init MCP handling stays silent when no MCP server was ever configur
 test('a non-loopback target still routes through the proxy when NO_PROXY carries only narrow exemptions', async (t) => {
   isolateProxyEnv(t)
   const dir = mkdtempSync(join(tmpdir(), 'dsb-claude-mcp-narrow-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  let child
+  t.after(() => stopChildAndRemoveDir(child, dir))
   const fixture = writeFixture(dir)
   const log = join(dir, 'fixture.log')
   const proxy = await startRejectingProxy(t)
@@ -676,7 +695,7 @@ test('a non-loopback target still routes through the proxy when NO_PROXY carries
   // probe can only even reach the network THROUGH the proxy: a 502 (or the
   // proxy refusing its CONNECT) proves non-exempt traffic is still proxied,
   // while the loopback MCP check in the same child bypasses the same proxy.
-  const child = spawn(process.execPath, [fixture], {
+  child = spawn(process.execPath, [fixture], {
     env: {
       ...process.env,
       HTTP_PROXY: proxy.url,
@@ -689,7 +708,6 @@ test('a non-loopback target still routes through the proxy when NO_PROXY carries
     },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
-  t.after(() => child.kill())
   child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'hi' }] } }) + '\n')
   const entry = await waitForEntry(log, item => item.marker === 'non_loopback_check')
   assert.ok(entry, 'the child probed the non-exempt host')
