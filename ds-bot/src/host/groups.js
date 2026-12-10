@@ -474,12 +474,29 @@ export function install(rt) {
     }
     room.seen ??= {}
     if (!reconciled.has(room)) {
-      reconciled.add(room)
       const ahead = rt.ledger.after(bookOf(room.id), room.seq)
       if (ahead.length > 0) {
-        room.seq = Math.max(room.seq, ...ahead.map(record => record.seq))
-        room.log = [...room.log, ...ahead.filter(memberLine).map(record => cutLine(record))].slice(-ROOM_LOG_MAX)
+        // #3481: one pass over the recovered rows — spreading every seq into Math.max
+        // blows V8's argument limit on a large ledger, and keeping only the tail
+        // window avoids copying the whole book into the member-visible log. The room
+        // is marked reconciled only after both fields moved: a recovery that threw
+        // partway must run again, or the retry would append at a sequence the ledger
+        // already carries.
+        let max = room.seq
+        // At most ROOM_LOG_MAX + 1 rows ever wait here: any plain chat line or
+        // shown-only row (a final `working` still counts toward the sequence without
+        // entering the member-visible cache) shifts an older one out.
+        const tail = []
+        for (const record of ahead) {
+          if (Number.isInteger(record.seq) && record.seq > max) max = record.seq
+          if (!memberLine(record)) continue
+          tail.push(cutLine(record))
+          if (tail.length > ROOM_LOG_MAX) tail.shift()
+        }
+        room.seq = max
+        room.log = [...room.log, ...tail].slice(-ROOM_LOG_MAX)
       }
+      reconciled.add(room)
     }
   }
   rt.ensureRoomLog = ensureRoomLog
@@ -3305,7 +3322,22 @@ export function install(rt) {
       nextMeta = { hash: metaHash, epoch, full: true, hasCallRules: hasCallRules || overrideInstructions === undefined, ...metaPayload }
     }
 
-    const goal = rt.goalBlock?.(room, member, { nudge: round.goalNudge === true, resume: round.goalResume === true }) ?? ''
+    const goalForced = round.goalNudge === true || round.goalResume === true
+    const fullGoal = rt.goalBlock?.(room, member, { nudge: round.goalNudge === true, resume: round.goalResume === true }) ?? ''
+    const baseGoal = goalForced ? (rt.goalBlock?.(room, member) ?? '') : fullGoal
+    const goalHash = baseGoal === '' ? '' : createHash('sha256').update(baseGoal).digest('hex').slice(0, 16)
+    let goal = fullGoal
+    if (fullGoal !== '' && hasSnapshot && !goalForced && room.goal?.status !== 'drafting' && prevMeta?.goalHash === goalHash) {
+      const g = room.goal
+      const stageInfo = g?.stages?.length ? `stage ${Math.min((g.current ?? 0) + 1, g.stages.length)}/${g.stages.length}` : ''
+      const label = g?.title ? `Goal "${g.title}"` : 'The group goal'
+      goal = `<group_goal status="${g?.status ?? 'active'}" unchanged="true">${label}${stageInfo ? ` (${stageInfo})` : ''} is unchanged from earlier in this conversation.</group_goal>`
+    }
+    if (sessionId !== undefined && goalHash !== (prevMeta?.goalHash ?? '')) {
+      nextMeta = { ...(nextMeta ?? prevMeta ?? { hash: metaHash, epoch, full: true, hasCallRules: hasCallRules || overrideInstructions === undefined, ...metaPayload }), goalHash }
+    } else if (nextMeta !== undefined) {
+      nextMeta = { ...nextMeta, goalHash }
+    }
     const answering = new Set(round.slots.filter(other => other.status === 'speaking').map(other => other.id))
     const working = workingIn(room).filter(item => item.bot.id !== member.id && !answering.has(item.bot.id))
       .map(item => ({ ...item, unread: unreadCount(room, item.bot.id) }))

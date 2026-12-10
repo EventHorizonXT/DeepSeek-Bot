@@ -145,6 +145,7 @@ export function ClassicQuestionDock(props) {
   if (!hasQuestion) return null
   return h(Suspense, { fallback: null }, h(LazyClassicQuestionDock, props))
 }
+
 export function useClassicTab() {
   const id = useId()
   const [tab, setTab] = useState('conversation')

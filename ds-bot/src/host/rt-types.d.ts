@@ -1319,6 +1319,8 @@ export interface HostRuntime {
   /** @owner src/host/memory.js */
   renewMemory: any
   /** @owner src/host/roster.js */
+  reorderPinned: any
+  /** @owner src/host/roster.js */
   reorderSections: any
   /** @owner src/host/update.js */
   repoStars: any
@@ -1826,6 +1828,12 @@ export interface HostRuntime {
   workView: any
   /** @owner src/host/store.js */
   writeSegmentNote: any
+  /** @owner src/host/xai-plan.js */
+  xaiPlanEndpoint: any
+  /** @owner src/host/xai-plan.js */
+  xaiPlanInternals: any
+  /** @owner src/host/xai-plan.js */
+  xaiPlanStatus: any
   /** @owner src/host/groups.js */
   yieldRoomTurn: any
   /** @owner src/host/dsh-adapter.js */
@@ -1880,6 +1888,8 @@ export interface HostRuntime {
   schedulerRetryInitialMs?: any
   /** @externalHook test timing override in dsh-adapter.js */
   schedulerRetryMaxMs?: any
+  /** @externalHook test timing override in channel.js */
+  sendConfirmWaitMs?: any
   /** @externalHook test shell detection override in workspace-panel.js */
   shellDetectOptions?: any
   /** @externalHook test platform override in workspace-panel.js */

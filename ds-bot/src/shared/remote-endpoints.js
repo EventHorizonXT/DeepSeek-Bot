@@ -38,7 +38,7 @@ export const TEAM_ENDPOINTS = new Set([
   'memory-tidy-undo', 'memory-view', 'models', 'new-part',
   'notices', 'presets', 'private-release', 'provider-add',
   'provider-detail', 'provider-key', 'provider-models', 'provider-remove', 'provider-save',
-  'providers', 'push-register', 'push-unregister', 'remove-agent',
+  'providers', 'push-register', 'push-unregister', 'pin-order', 'remove-agent',
   'repo-stars', 'recover-session', 'resume', 'resume-room-pause', 'resume-work',
   'room-chat', 'room-progress', 'room-todo', 'run-stats',
   'schedule-create', 'schedule-delete', 'schedule-pause', 'schedules',
@@ -52,6 +52,7 @@ export const TEAM_ENDPOINTS = new Set([
   'stop-room-work', 'stop-subagent', 'task-cancel', 'task-note', 'team-workspace',
   'thinking', 'update-bot', 'update-check', 'update-install',
   'update-room', 'usage', 'usage-summary', 'view-reply',
+  'xai-plan', 'xai-plan-cancel', 'xai-plan-models', 'xai-plan-sign-out',
 ])
 
 // Exact endpoints that belong to the computer even though their names carry no prefix.
@@ -60,6 +61,9 @@ export const COMPUTER_ONLY_ENDPOINTS = new Set([
   'folder-pick',
   // Opens the computer's external browser for the ChatGPT sign-in flow.
   'chatgpt-sign-in',
+  // Starts xAI subscription OAuth sign-in or completes a pasted loopback callback code on this computer.
+  'xai-plan-sign-in',
+  'xai-plan-code',
   // The desktop window's side of the Bot browser bridge: a remote client must not
   // impersonate the computer that serves browser reads.
   'browser-wait',
@@ -81,6 +85,15 @@ export const COMPUTER_ONLY_ENDPOINTS = new Set([
   'side-app-bytes',
   // Enables the host's DSH schedule plugin via pluginManager; engine plugin changes stay on this computer.
   'schedule-enable',
+  // The CLI account center exposes this computer's config directories and runs
+  // the official CLIs' login flows; neither may leak to a paired device.
+  'local-agent-accounts',
+  'local-agent-login-begin',
+  'local-agent-login-status',
+  'local-agent-login-submit',
+  'local-agent-login-cancel',
+  'local-agent-logout',
+  // Quota probing runs the CLI on this computer against its local credentials.
   'local-agent-quota',
   'local-agent-quotas',
 ])
@@ -139,6 +152,7 @@ export function computerOnlyError(endpoint) {
   if (endpoint.startsWith('speech-')) return { code: 'bot/refused', message: 'Voice input settings and transcription are available on the computer', details: {} }
   if (endpoint.startsWith('telemetry-')) return { code: 'bot/refused', message: 'Privacy and telemetry settings are managed on the computer', details: {} }
   if (endpoint === 'folder-pick') return { code: 'bot/refused', message: 'Folders are chosen in a window on the computer', details: {} }
+  if (endpoint === 'local-agent-accounts' || endpoint.startsWith('local-agent-login-') || endpoint === 'local-agent-logout') return { code: 'bot/refused', message: 'Local agent accounts and sign-in are managed on the computer', details: {} }
   if (endpoint.startsWith('computer-')) return { code: 'bot/refused', message: 'Computer use is controlled on the computer', details: {} }
   if (endpoint === 'connector-import-scan' || endpoint === 'connector-import') return { code: 'bot/refused', message: 'Connector imports read apps on this computer', details: {} }
   return { code: 'bot/refused', message: 'This action is available in the window on the computer', details: {} }
