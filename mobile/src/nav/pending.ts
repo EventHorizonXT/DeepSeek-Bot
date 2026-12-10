@@ -17,7 +17,7 @@ export interface PendingItem {
   roomId?: string
   sessionId?: string
   taskId?: string
-  surface?: 'browser' | 'computer'
+  surface?: string
   inboxOnly?: boolean
   summary: string
 }
@@ -39,7 +39,7 @@ export function secretRequestOf(team: TeamState | null, item: Pick<PendingItem, 
 }
 
 // Group-origin secret requests (#2925) are handled solely in the owner's private Inbox,
-// never routed to or rendered inside the group or the member's private chat dock.
+// never routed to or rendered inside the group or the member's private chat tail.
 export function isInboxOnlySecret(team: TeamState | null, item: Pick<PendingItem, 'kind' | 'botId' | 'ref' | 'inboxOnly'>): boolean {
   if (item.kind !== 'secret') return false
   return item.inboxOnly === true || secretRequestOf(team, item)?.roomId !== undefined
@@ -72,7 +72,7 @@ function fromInbox(team: TeamState, items: InboxItem[]): PendingItem[] {
         ...(item.roomId !== undefined ? { roomId: item.roomId } : {}),
         ...(item.sessionId !== undefined ? { sessionId: item.sessionId } : {}),
         ...(item.taskId !== undefined ? { taskId: item.taskId } : {}),
-        ...(item.surface === 'browser' || item.surface === 'computer' ? { surface: item.surface } : {}),
+        ...(item.surface !== undefined ? { surface: item.surface } : {}),
         ...(inboxOnly ? { inboxOnly: true } : {}),
         summary: inboxSummary(item, t, (id: string) => names.get(id)),
       }
@@ -294,26 +294,37 @@ export function roomHasPending(team: TeamState | null, room: Room): boolean {
   return pendingItemsOf(team).some(item => item.roomId === room.id)
 }
 
-export function dockFocusKeyOf(item: Pick<PendingItem, 'kind' | 'ref' | 'sessionId'>): string | undefined {
+// Where a Needs-you row lands inside its chat: the focus key of the matching tail
+// or inline card. Question and view keys carry the session so two members of one
+// group never share a focus; a host without session ids in its inbox degrades to
+// `question::ref`, which the chat's resolver still matches by suffix.
+export function chatFocusKeyOf(item: Pick<PendingItem, 'kind' | 'ref' | 'sessionId'> & { surface?: string }): string | undefined {
   const ref = item.ref
   switch (item.kind) {
-    case 'question': return ref ? `question-${ref}` : (item.sessionId ? `question-${item.sessionId}` : undefined)
-    case 'view': return ref ? `view-${ref}` : (item.sessionId ? `view-${item.sessionId}` : undefined)
-    case 'approval': return ref ? `approval-${ref}` : undefined
-    case 'secret': return ref ? `secret-${ref}` : undefined
-    case 'connector': return ref ? `connector-${ref}` : undefined
-    case 'mail': return ref ? `mail-${ref}` : undefined
-    case 'learning': return ref ? `learning-${ref}` : undefined
-    case 'handoff': return 'handoff'
+    case 'question': return item.sessionId !== undefined ? `question:${item.sessionId}:${ref ?? ''}` : (ref ? `question::${ref}` : undefined)
+    case 'view': return item.sessionId !== undefined ? `view:${item.sessionId}:${ref ?? ''}` : (ref ? `view::${ref}` : undefined)
+    case 'approval': return ref ? `approval:${ref}` : undefined
+    case 'secret': return ref ? `secret:${ref}` : undefined
+    case 'connector': return ref ? `connector:${ref}` : undefined
+    case 'mail': return ref ? `mail:${ref}` : undefined
+    case 'learning': return ref ? `learning:${ref}` : undefined
+    case 'computer': return ref ? `computer-ask:${ref}` : undefined
+    case 'blocked': return 'blocked'
+    case 'handoff': return item.surface === 'computer' ? 'handoff:computer' : 'handoff:browser'
     default: return undefined
   }
 }
 
-export function chatTargetOf(row: PendingItem): { kind: 'bot' | 'room'; id: string; focus?: string } | null {
+// The pre-PR-4 name, kept for any caller of the old key format.
+export function dockFocusKeyOf(item: Pick<PendingItem, 'kind' | 'ref' | 'sessionId'> & { surface?: string }): string | undefined {
+  return chatFocusKeyOf(item)
+}
+
+export function chatTargetOf(row: Omit<PendingItem, 'at'> & { at?: number }): { kind: 'bot' | 'room'; id: string; focus?: string } | null {
   if (row.inboxOnly === true) return null
   const base = row.roomId ? { kind: 'room' as const, id: row.roomId } : row.botId ? { kind: 'bot' as const, id: row.botId } : null
   if (base === null) return null
-  const focus = dockFocusKeyOf(row)
+  const focus = chatFocusKeyOf(row)
   return focus !== undefined ? { ...base, focus } : base
 }
 

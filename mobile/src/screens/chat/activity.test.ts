@@ -185,6 +185,7 @@ function mountHeaderHarness(teamState: { team: unknown; online: boolean; authErr
     SidebarIcon: 'SidebarIcon',
     SideIcon: 'SideIcon',
     Pill: 'Pill',
+    ComputerControl: 'ComputerControl',
     shadow: () => ({}),
     typeScale: { headerTitle: {}, caption: {} },
     t: (s: string) => s,
@@ -306,15 +307,15 @@ test('ShellB Header keeps interactive authError Sign in button inside Header lay
   )
 })
 
-test('SecretCard and ComputerAskCard guard against same-frame double-taps with synchronous busyRef', async () => {
-  const src = readFileSync(new URL('./dock.tsx', import.meta.url), 'utf8')
-  const secretStart = src.indexOf('export function SecretCard(')
-  const secretEnd = src.indexOf('\nexport function ConnectorRequestCard(', secretStart)
-  const askStart = src.indexOf('export function ComputerAskCard(')
-  const askEnd = src.indexOf('\nexport function ActionRow(', askStart)
-  assert.ok(secretStart !== -1 && secretEnd > secretStart && askStart !== -1 && askEnd > askStart, 'cards located in dock.tsx')
+test('SecretBody and ComputerAskBody guard against same-frame double-taps with synchronous busyRef', async () => {
+  const src = readFileSync(new URL('./pending-cards.tsx', import.meta.url), 'utf8')
+  const secretStart = src.indexOf('export function SecretBody(')
+  const secretEnd = src.indexOf('\n// The title of a secret card', secretStart)
+  const askStart = src.indexOf('export function ComputerAskBody(')
+  const askEnd = src.indexOf('\nexport function ComputerHoldBody(', askStart)
+  assert.ok(secretStart !== -1 && secretEnd > secretStart && askStart !== -1 && askEnd > askStart, 'bodies located in pending-cards.tsx')
 
-  const snippet = `${src.slice(secretStart, secretEnd).replace('export function SecretCard', 'function SecretCard')}\n${src.slice(askStart, askEnd).replace('export function ComputerAskCard', 'function ComputerAskCard')}`
+  const snippet = `${src.slice(secretStart, secretEnd).replace('export function SecretBody', 'function SecretBody')}\n${src.slice(askStart, askEnd).replace('export function ComputerAskBody', 'function ComputerAskBody')}`
   const js = ts.transpileModule(snippet, {
     compilerOptions: {
       target: ts.ScriptTarget.ES2022,
@@ -329,16 +330,20 @@ test('SecretCard and ComputerAskCard guard against same-frame double-taps with s
     let sc = 0
     let rc = 0
     const palette = { card: '#fff', line: '#ddd', ink: '#111', ink2: '#444', ink3: '#888', hover: '#eee', accent: '#06f', accentInk: '#fff', danger: '#e02135' }
-    const cards = runInNewContext(`(() => {\n${js}\nreturn { SecretCard, ComputerAskCard };\n})()`, {
+    const cards = runInNewContext(`(() => {\n${js}\nreturn { SecretBody, ComputerAskBody };\n})()`, {
       React: { createElement: createVNode },
       Platform: { OS: 'android' },
       Haptics: { notificationAsync: async () => {}, NotificationFeedbackType: { Success: 's', Warning: 'w' } },
+      canCallEndpoint: () => true,
+      useSensitiveWipe: () => {},
+      DeepViewMetaChip: 'DeepViewMetaChip',
+      DeepViewButton: 'DeepViewButton',
       View: 'View',
       Text: 'Text',
       TextInput: 'TextInput',
       Pressable: 'Pressable',
-      styles: { card: {}, secretInput: {}, answerRow: {}, choice: {} },
-      type: { settingsRow: {}, small: {} },
+      styles: { secretInput: {}, answerRow: {}, answerRowNoMargin: {} },
+      type: { settingsRow: {}, small: {}, caption: {} },
       t: (s: string) => s,
       useState(init: unknown) {
         const idx = sc++
@@ -352,15 +357,15 @@ test('SecretCard and ComputerAskCard guard against same-frame double-taps with s
         if (refs.length <= idx) refs.push({ current: init })
         return refs[idx]
       },
-    }) as { SecretCard: (p: Record<string, unknown>) => VNode; ComputerAskCard: (p: Record<string, unknown>) => VNode }
+    }) as { SecretBody: (p: Record<string, unknown>) => VNode; ComputerAskBody: (p: Record<string, unknown>) => VNode }
     return { cards, palette, resetCursors: () => { sc = 0; rc = 0 } }
   }
 
-  // SecretCard: rapid double-tap before React re-renders sends only once.
+  // SecretBody: rapid double-tap before React re-renders sends only once.
   const secretCalls: unknown[] = []
   let releaseSecret!: () => void
   const secretEnv = makeEnv()
-  const secretTree = secretEnv.cards.SecretCard({
+  const secretTree = secretEnv.cards.SecretBody({
     secret: { id: 'sec-1', name: 'API_KEY', kind: 'allow' },
     call: (ep: string, payload: unknown) => {
       secretCalls.push([ep, payload])
@@ -368,29 +373,29 @@ test('SecretCard and ComputerAskCard guard against same-frame double-taps with s
     },
     p: secretEnv.palette,
   })
-  const allowBtn = findNodes(secretTree, v => v.type === 'Pressable' && textOf(v) === 'Allow')[0].node
+  const allowBtn = findNodes(secretTree, v => v.type === 'DeepViewButton' && v.props.label === 'Allow')[0].node
   ;(allowBtn.props.onPress as () => void)()
   ;(allowBtn.props.onPress as () => void)()
-  assert.equal(secretCalls.length, 1, 'same-frame double-tap on SecretCard must fire only one RPC')
+  assert.equal(secretCalls.length, 1, 'same-frame double-tap on SecretBody must fire only one RPC')
   releaseSecret()
   await Promise.resolve()
 
-  // ComputerAskCard: rapid double-tap before React re-renders sends only once.
+  // ComputerAskBody: rapid double-tap before React re-renders sends only once.
   const askCalls: unknown[] = []
   let releaseAsk!: () => void
   const askEnv = makeEnv()
-  const askTree = askEnv.cards.ComputerAskCard({
-    ask: { id: 'ask-1', botName: 'Chief', appName: 'Safari' },
+  const askTree = askEnv.cards.ComputerAskBody({
+    ask: { id: 'ask-1', botId: 'b1', botName: 'Chief', appName: 'Safari' },
     call: (ep: string, payload: unknown) => {
       askCalls.push([ep, payload])
       return new Promise<void>(resolve => { releaseAsk = resolve })
     },
     p: askEnv.palette,
   })
-  const alwaysBtn = findNodes(askTree, v => v.type === 'Pressable' && textOf(v) === 'Always')[0].node
+  const alwaysBtn = findNodes(askTree, v => v.type === 'DeepViewButton' && v.props.label === 'Always')[0].node
   ;(alwaysBtn.props.onPress as () => void)()
   ;(alwaysBtn.props.onPress as () => void)()
-  assert.equal(askCalls.length, 1, 'same-frame double-tap on ComputerAskCard must fire only one RPC')
+  assert.equal(askCalls.length, 1, 'same-frame double-tap on ComputerAskBody must fire only one RPC')
   releaseAsk()
   await Promise.resolve()
 })

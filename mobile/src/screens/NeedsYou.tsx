@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native'
+import { AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, SectionList, StyleSheet, Text, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { canCallEndpoint } from '../../../ds-bot/src/shared/browser-endpoints.js'
 import { INBOX_SECTIONS, inboxTag } from '../../../ds-bot/src/shared/inbox-text.js'
 import { isComputerHandoff } from '../../../ds-bot/src/shared/mark-states.js'
 import type { Bot, Room, TeamState } from '../connection.ts'
@@ -26,17 +27,21 @@ import { roomTitle } from '../ui/phrases.ts'
 import { radius, type as typeScale, useTheme, type Palette } from '../ui/tokens.ts'
 import type { ChatTarget } from './TeamList.tsx'
 import {
-  ApprovalCard,
-  ComputerAskCard,
-  ConnectorRequestCard,
-  HandoffCard,
-  LearningCard,
-  MailRequestCard,
-  QuestionCard,
-  SecretCard,
-} from './chat/dock.tsx'
+  ApprovalBody,
+  ComputerAskBody,
+  ConnectorBody,
+  HandoffBody,
+  LearningBody,
+  MailBody,
+  QuestionBody,
+  SecretBody,
+  learningTitle,
+  secretTitle,
+} from './chat/pending-cards.tsx'
+import { DraftProvider, keepDrafts, type Drafts } from './chat/draft-state.ts'
+import { createSensitiveWipeRegistry, SensitiveWipeProvider } from './chat/sensitive-wipe.ts'
 import { cleanPreview } from './chat/settled.ts'
-import { ViewCard } from './chat/view.tsx'
+import { ViewBlueprintBody } from './chat/view.tsx'
 
 type Tab = 'wait' | 'replies'
 type Call = (endpoint: string, payload?: unknown) => Promise<unknown>
@@ -139,7 +144,7 @@ function hasOwnAction(item: PendingItem, bot: Bot | undefined, team: TeamState |
     case 'room-paused':
       return Boolean(item.roomId)
     case 'blocked':
-      return Boolean(item.botId && Platform.OS !== 'web')
+      return Boolean(item.botId && canCallEndpoint('resume', Platform.OS))
     case 'learning':
       return Boolean(item.botId && (team.learning?.[item.botId] ?? []).some(entry => entry.id === item.ref))
     default:
@@ -237,14 +242,22 @@ function ItemBody({ row, bot, team, call, onOpen, onOpenConnector, onSettled, p 
       return (
         <View style={styles.bodyStack}>
           <Text style={[styles.cardTitle, { color: p.ink }]}>{approval.tool || t('Approval')}</Text>
-          <ApprovalCard approval={approval} call={call} p={p} bare />
+          {approval.taskTitle ? <Text style={[typeScale.caption, { color: p.ink2 }]} numberOfLines={1}>{approval.taskTitle}</Text> : null}
+          <ApprovalBody approval={approval} call={call} p={p} />
         </View>
       )
     }
     case 'computer': {
       const ask = row.ref ? team.computerLive?.asks?.[row.ref] : undefined
       if (!ask || !bot) return fallback
-      return <ComputerAskCard ask={{ ...ask, botName: bot.name }} call={call} p={p} bare />
+      return (
+        <View style={styles.bodyStack}>
+          <Text style={[styles.cardTitle, { color: p.ink }]}>
+            {t('Allow {name} to use {app}?', { name: bot.name, app: ask.appName ?? '' })}
+          </Text>
+          <ComputerAskBody ask={{ ...ask, botName: bot.name }} call={call} p={p} />
+        </View>
+      )
     }
     case 'question': {
       const question = row.sessionId ? team.questions?.[row.sessionId] : undefined
@@ -252,7 +265,7 @@ function ItemBody({ row, bot, team, call, onOpen, onOpenConnector, onSettled, p 
       return (
         <View style={styles.bodyStack}>
           <Text style={[styles.cardTitle, { color: p.ink }]}>{question.question}</Text>
-          <QuestionCard question={question} sessionId={row.sessionId} call={call} p={p} bare />
+          <QuestionBody question={question} sessionId={row.sessionId} call={call} p={p} />
         </View>
       )
     }
@@ -262,14 +275,19 @@ function ItemBody({ row, bot, team, call, onOpen, onOpenConnector, onSettled, p 
       return (
         <View style={styles.bodyStack}>
           {view.title ? <Text style={[styles.cardTitle, { color: p.ink }]}>{view.title}</Text> : null}
-          <ViewCard sessionId={row.sessionId} id={view.id} title={view.title} root={view.view} p={p} bare onSettled={onSettled} />
+          <ViewBlueprintBody sessionId={row.sessionId} id={view.id} root={view.view} p={p} onSettled={onSettled} />
         </View>
       )
     }
     case 'secret': {
       const request = secretRequestOf(team, row)
       if (!request || !bot) return fallback
-      return <SecretCard secret={request} call={call} p={p} bare botName={bot.name} showTitle />
+      return (
+        <View style={styles.bodyStack}>
+          <Text style={[styles.cardTitle, { color: p.ink }]}>{secretTitle(request, bot.name)}</Text>
+          <SecretBody secret={request} botName={bot.name} call={call} p={p} />
+        </View>
+      )
     }
     case 'connector': {
       const request = row.botId ? (team.connectorRequests?.[row.botId] ?? []).find(entry => entry.id === row.ref) : undefined
@@ -279,7 +297,7 @@ function ItemBody({ row, bot, team, call, onOpen, onOpenConnector, onSettled, p 
           <Text style={[styles.cardTitle, { color: p.ink }]}>
             {t('{bot} needs {name}', { bot: bot.name, name: request.name || request.connectorId })}
           </Text>
-          <ConnectorRequestCard request={request} onConnect={onOpenConnector} call={call} p={p} bare />
+          <ConnectorBody request={request} onConnect={onOpenConnector} call={call} p={p} />
         </View>
       )
     }
@@ -289,7 +307,7 @@ function ItemBody({ row, bot, team, call, onOpen, onOpenConnector, onSettled, p 
       return (
         <View style={styles.bodyStack}>
           <Text selectable style={[styles.cardTitle, { color: p.ink }]}>{request.subject || t('Send email')}</Text>
-          <MailRequestCard request={request} call={call} p={p} bare />
+          <MailBody request={request} call={call} p={p} />
         </View>
       )
     }
@@ -312,7 +330,7 @@ function ItemBody({ row, bot, team, call, onOpen, onOpenConnector, onSettled, p 
       return (
         <View style={styles.bodyStack}>
           <Text style={[styles.cardTitle, { color: p.ink }]}>{t('Browser handoff')}</Text>
-          <HandoffCard handoff={{ callId: hold.callId, reason: hold.reason, note: hold.note }} botId={row.botId} call={call} p={p} bare />
+          <HandoffBody handoff={{ callId: hold.callId, reason: hold.reason, note: hold.note }} botId={row.botId} call={call} p={p} />
         </View>
       )
     }
@@ -331,7 +349,7 @@ function ItemBody({ row, bot, team, call, onOpen, onOpenConnector, onSettled, p 
       )
     }
     case 'blocked': {
-      if (!row.botId || Platform.OS === 'web') return fallback
+      if (!row.botId || !canCallEndpoint('resume', Platform.OS)) return fallback
       const botId = row.botId
       return (
         <CompactAction
@@ -351,13 +369,10 @@ function ItemBody({ row, bot, team, call, onOpen, onOpenConnector, onSettled, p 
     case 'learning': {
       const proposal = row.botId ? (team.learning?.[row.botId] ?? []).find(entry => entry.id === row.ref) : undefined
       if (!proposal) return fallback
-      const title = proposal.kind === 'agents'
-        ? t('AGENTS.md update')
-        : `${t(proposal.action === 'update' ? 'Skill update' : 'New skill')} · ${proposal.name}`
       return (
         <View style={styles.bodyStack}>
-          <Text style={[styles.cardTitle, { color: p.ink }]}>{title}</Text>
-          <LearningCard proposal={proposal} call={call} p={p} />
+          <Text style={[styles.cardTitle, { color: p.ink }]}>{learningTitle(proposal)}</Text>
+          <LearningBody proposal={proposal} call={call} p={p} />
         </View>
       )
     }
@@ -384,7 +399,7 @@ export function NeedsYou({ onOpen, onOpenConnector }: {
   onOpen: (target: ChatTarget) => void
   onOpenConnector?: (connectorId: string) => void
 }) {
-  const { team, call, refresh, computer } = useTeam()
+  const { team, call, refresh, computer, online, onFeed } = useTeam()
   const { p, dark } = useTheme()
   const insets = useSafeAreaInsets()
   const hostId = computer?.hostDeviceId ?? ''
@@ -393,12 +408,44 @@ export function NeedsYou({ onOpen, onOpenConnector }: {
   const seenVer = useSyncExternalStore(subscribeSeen, seenVersion)
   useEffect(() => { refresh?.() }, [refresh])
 
+  // Draft store for virtualized inbox cards and fail-closed wipe registry for secret inputs.
+  const drafts = useMemo<Drafts>(() => new Map(), [hostId])
+  const wipeRegistry = useMemo(createSensitiveWipeRegistry, [hostId])
+  useEffect(() => () => wipeRegistry.wipeAll(), [wipeRegistry])
+  useEffect(() => {
+    if (!online) wipeRegistry.wipeAll()
+  }, [online, wipeRegistry])
+  useEffect(() => {
+    if (onFeed === undefined) return
+    return onFeed(event => { if (event === 'hello') wipeRegistry.wipeAll() })
+  }, [onFeed, wipeRegistry])
+  useEffect(() => {
+    const appSub = AppState.addEventListener('change', state => { if (state !== 'active') wipeRegistry.wipeAll() })
+    const doc = Platform.OS === 'web' && typeof document !== 'undefined' ? document : undefined
+    const win = Platform.OS === 'web' && typeof window !== 'undefined' ? window : undefined
+    const onVisibility = () => { if (doc?.hidden) wipeRegistry.wipeAll() }
+    const onPageHide = () => wipeRegistry.wipeAll()
+    doc?.addEventListener('visibilitychange', onVisibility)
+    win?.addEventListener('pagehide', onPageHide)
+    return () => {
+      appSub.remove()
+      doc?.removeEventListener('visibilitychange', onVisibility)
+      win?.removeEventListener('pagehide', onPageHide)
+    }
+  }, [wipeRegistry])
+
   const bots = Array.isArray(team?.bots) ? team.bots : []
   const rooms = Array.isArray(team?.rooms) ? team.rooms : []
   const botById = useMemo(() => new Map(bots.map(bot => [bot.id, bot])), [bots])
   const roomById = useMemo(() => new Map(rooms.map(room => [room.id, room])), [rooms])
 
   const items = useMemo(() => pendingItemsOf(team), [team])
+  const questionDraftSig = Object.entries(team?.questions ?? {}).map(([sid, q]) => `${sid}:${q.id}`).join()
+  const viewDraftSig = Object.entries(team?.views ?? {}).map(([sid, v]) => `${sid}:${v.id ?? ''}`).join()
+  useEffect(() => {
+    keepDrafts(drafts, 'question:', Object.entries(team?.questions ?? {}).map(([sid, q]) => `question:${sid}:${q.id}`))
+    keepDrafts(drafts, 'view:', Object.entries(team?.views ?? {}).map(([sid, v]) => `view:${sid}:${v.id ?? ''}`))
+  }, [drafts, questionDraftSig, viewDraftSig])
   const gone = useLeaving(items)
   const visible = useMemo(() => {
     const seenKeys = new Set<string>()
@@ -446,6 +493,8 @@ export function NeedsYou({ onOpen, onOpenConnector }: {
   const count = items.length
 
   return (
+    <DraftProvider value={drafts}>
+    <SensitiveWipeProvider value={wipeRegistry}>
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       style={[styles.root, { backgroundColor: p.main }]}
@@ -649,6 +698,8 @@ export function NeedsYou({ onOpen, onOpenConnector }: {
         </ScrollView>
       )}
     </KeyboardAvoidingView>
+    </SensitiveWipeProvider>
+    </DraftProvider>
   )
 }
 
