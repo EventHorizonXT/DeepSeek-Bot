@@ -19,7 +19,8 @@ const registry = new Map([
   builtin('workspace', 3, 360, 440, null),
   builtin('canvas', 4, 400, 520, null, { title: 'Canvas', files: true, extensions: ['.html', '.htm'] }),
   builtin('reader', 5, 360, 520, 720, { title: 'Reader', files: true, extensions: ['.md', '.markdown', '.mdx'] }),
-  builtin('live-preview', 6, 400, 560, null, { title: 'Live Preview', files: true }),
+  builtin('chat-map', 6, 340, 420, 640, { title: 'Thread map', menu: true, teamOnly: true }),
+  builtin('live-preview', 7, 400, 560, null, { title: 'Live Preview', files: true }),
 ])
 
 const normWidth = (w) => {
@@ -91,7 +92,8 @@ export const getSideApp = id => (typeof id === 'string' ? registry.get(id) : und
 export const listSideApps = () => [...registry.values()].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
 export const isSideApp = id => typeof id === 'string' && registry.has(id)
 export const isFileApp = id => getSideApp(id)?.files === true
-export const menuSideApps = () => listSideApps().filter(app => app.source === 'plugin' && !app.files && typeof app.render === 'function')
+export const isSideAppAvailable = (app, { hasSubjectDetails = true } = {}) => Boolean(app && (!app.teamOnly || hasSubjectDetails))
+export const menuSideApps = (options) => listSideApps().filter(app => (app.source === 'plugin' || app.menu === true) && !app.files && typeof app.render === 'function' && isSideAppAvailable(app, options))
 export function fileAppForPath(filePath) {
   const ext = /[^./\\](\.[^./\\]+)$/.exec(String(filePath ?? '').trim().toLowerCase())?.[1]
   return ext ? listSideApps().find(app => app.files && app.extensions?.includes(ext)) : undefined

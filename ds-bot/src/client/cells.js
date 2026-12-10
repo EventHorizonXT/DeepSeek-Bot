@@ -69,6 +69,20 @@ const sameLegacyEntry = (a, b) => {
 const sameLegacyList = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => sameLegacyEntry(item, b[i])))
 const countBubbleTexts = texts => texts.map(stripToolCallTags).filter(text => text.trim() !== '').length
 
+// Compare only the bot identity fields `linkMentions` reads so an unrelated bot's status,
+// tail, task, or unread update never invalidates every Bubble in an open transcript.
+const sameMentionBots = (a, b) => {
+  if (a === b) return true
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i]
+    const y = b[i]
+    if (x === y) continue
+    if (!x || !y || x.id !== y.id || x.name !== y.name || x.sessionId !== y.sessionId || x.createdAt !== y.createdAt || x.mentionNames !== y.mentionNames) return false
+  }
+  return true
+}
+
 const sameBubbles = (a, b) => sameStringList(a.texts, b.texts)
   && a.selfId === b.selfId
   && a.actions === b.actions
@@ -91,7 +105,7 @@ const sameBubbles = (a, b) => sameStringList(a.texts, b.texts)
   && sameStringList(a.mentionTimesByText, b.mentionTimesByText)
   && a.mentionRefsByText === b.mentionRefsByText
   && a.textInteractionSource === b.textInteractionSource
-  && a.roster?.bots === b.roster?.bots
+  && sameMentionBots(a.roster?.bots, b.roster?.bots)
   && a.roster?.byId?.[a.selfId]?.name === b.roster?.byId?.[b.selfId]?.name
 
 // `lead` (a sender avatar in group chats) sits beside the last bubble, in the same
@@ -189,7 +203,7 @@ const sameBubble = (a, b) => a.text === b.text
   && a.lead === b.lead
   && a.whole === b.whole
   && a.textInteractionSource === b.textInteractionSource
-  && a.roster?.bots === b.roster?.bots
+  && sameMentionBots(a.roster?.bots, b.roster?.bots)
   && a.roster?.byId?.[a.selfId]?.name === b.roster?.byId?.[b.selfId]?.name
 
 // `lang` is compared in `sameBubble` to invalidate memoization on language switches;
@@ -378,13 +392,27 @@ function useThinkingMs({ sessionId, turn, settledSteps, skip }) {
 // the settled steps too); settled, it shows the turn's exact thinking time if known.
 // A live turn's row moves to the step that reasons now, so whether the reader opened it
 // and where they scrolled is kept per turn (`viewKey`), not per row.
-// Extracts the first visible line of the latest reasoning paragraph for the collapsed summary preview.
+// Extracts the first visible line of the latest reasoning paragraph in O(|last paragraph|)
+// by scanning lines backwards instead of splitting the entire chain-of-thought on every token.
 export function thinkingPreviewLine(text) {
-  if (typeof text !== 'string' || text.trim() === '') return ''
-  const paragraphs = text.split(/\r?\n[ \t]*\r?\n/).map(part => part.trim()).filter(Boolean)
-  const latest = paragraphs.at(-1) ?? ''
-  const firstLine = latest.split(/\r?\n/).map(line => line.trim()).find(Boolean) ?? ''
-  return firstLine
+  if (typeof text !== 'string' || text.length === 0) return ''
+  let end = text.length
+  let candidate = ''
+  while (end > 0) {
+    const nl = text.lastIndexOf('\n', end - 1)
+    const rawLine = text.slice(nl + 1, end)
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    const isBlankSep = /^[ \t]*$/.test(line)
+    if (isBlankSep) {
+      if (candidate !== '') break
+    } else {
+      const trimmed = line.trim()
+      if (trimmed !== '') candidate = trimmed
+    }
+    end = nl
+  }
+  if (candidate === '') return ''
+  return candidate
     .replace(/^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '')
     .replace(/\*\*|__|~~|`/g, '')
     .replace(/\s+/g, ' ')
@@ -679,7 +707,7 @@ export function claimLines(claims) {
   return lines
 }
 
-export function GroupMessage({ bot, text, texts = [text], files = [], openFile, room, sessionId, roster, actions, msgKey, legacyMsgKeys, useUi, whole, time, duration, claims, changes, anchorSessionId, turn, messageId, messageIds, mentionRefs, mentionRefsByText, mentionTimesByText }) {
+export function GroupMessage({ bot, text, texts = [text], files = [], openFile, room, sessionId, roster, actions, msgKey, legacyMsgKeys, useUi, whole, time, duration, claims, changes, locale, anchorSessionId, turn, messageId, messageIds, mentionRefs, mentionRefsByText, mentionTimesByText }) {
   const safeBot = bot && typeof bot === 'object' ? bot : { id: '', name: t('a Bot'), color: 'gray' }
   const ref = useRef(null)
   useLayoutEffect(() => {
@@ -691,8 +719,11 @@ export function GroupMessage({ bot, text, texts = [text], files = [], openFile, 
     scheduleGroupChains(flow)
     return () => scheduleGroupChains(flow)
   }, [safeBot.id])
-  const lead = h('button', { type: 'button', className: 'bt-lead', 'aria-label': t("Open {name}'s chat", { name: safeBot.name }), onClick: () => safeBot.id && actions.openSession(safeBot.id) },
-    h(BotMark, { bot: safeBot, size: 22 }))
+  const lead = useMemo(
+    () => h('button', { type: 'button', className: 'bt-lead', 'aria-label': t("Open {name}'s chat", { name: safeBot.name }), onClick: () => safeBot.id && actions.openSession(safeBot.id) },
+      h(BotMark, { bot: safeBot, size: 22 })),
+    [safeBot.id, safeBot.name, safeBot.color, safeBot.avatar?.shape, safeBot.avatar?.color, safeBot.avatar?.image, actions, locale],
+  )
   const flat = layoutOf(roster?.prefs) === 'flat'
   const took = Number.isFinite(duration) && duration >= 1000 ? elapsedLabel(duration) : undefined
   // The Reply tool quotes into the composer of the chat on screen: a group that has split
@@ -902,7 +933,7 @@ function EarlierUser({ row, sessionId, roster, actions, renderUserAttachments, r
     : ''
   const showBubble = Boolean(body || code !== undefined || (!hasRich && (row.images || fileNames)))
   const hasMeta = row.via !== undefined || (showTime && Number.isFinite(row.time))
-  return h('div', { className: 'bt-urow', ...messageAnchor(row.sessionId, row.turn, 'prompt') },
+  return h('div', { className: 'bt-urow', ...messageAnchor(row.sessionId ?? sessionId, row.turn, 'prompt', sessionEventMessageId(row.seq)) },
     attachments,
     showBubble ? h('div', { className: 'bt-ububble', 'data-folded': folded || undefined, 'data-text-interaction-source': body || code !== undefined ? '' : undefined },
       control ? h('div', { className: 'bt-fold-body' }, area) : area,
@@ -948,6 +979,25 @@ export function earlierItems(pages, { cursor, loading } = {}) {
   return { items, hasContent: items.some(item => item.kind !== 'divider') }
 }
 
+// Pure helpers for a jump steering earlier-part paging: does one page hold the target,
+// and what should the steering effect do with the state it sees.
+export function earlierJumpHit(items, messageId) {
+  if (typeof messageId !== 'string' || messageId === '') return false
+  return (items ?? []).some(item => item?.kind === 'post'
+    && (item.messageId === messageId || (Array.isArray(item.messageIds) && item.messageIds.includes(messageId))))
+}
+
+const EARLIER_JUMP_MAX_PAGES = 20
+
+export function earlierJumpStep(view, { messageId, pages, retried }) {
+  if (view.loading === true) return 'wait'
+  if (view.pages.some(page => earlierJumpHit(page.items, messageId))) return 'hit'
+  if (view.failed === true) return retried ? 'error' : 'retry'
+  if (view.cursor == null) return 'done'
+  if (pages >= EARLIER_JUMP_MAX_PAGES) return 'capped'
+  return 'page'
+}
+
 export { peekEarlierPage, peekEarlierPages, primeEarlierPage, primeEarlierPages }
 
 function viewFromPrimed(sessionId, entries, partIndexFor) {
@@ -978,7 +1028,7 @@ function earlierCursorKey(cursor) {
 // The earlier parts of a Bot's own chat, above its current part as one conversation.
 // Pages load from the host as the user scrolls up; a thin line marks where each
 // part begins, the last one where the current part begins.
-export function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }) {
+export function EarlierParts({ sessionId, roster, actions, openFile, useUi, scrollRoot = null, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }) {
   const closedEarlier = earlierClosedKey(roster.byId[sessionId]?.parts, sessionId, roster.closedCards)
   const ownerId = roster.byId[sessionId]?.id ?? roster.roomsById[sessionId]?.id ?? null
   const partIndexFor = (cursor) => {
@@ -998,9 +1048,11 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
   const generation = useRef(0)
   const restore = useRef(null)
   const autoScan = useRef({ empty: 0, tried: new Set() })
-  const prevOwnerRef = useRef(ownerId)
+  const prevOwnerRef = useRef(null)
   const prevSessionRef = useRef(sessionId)
   const prevClosedRef = useRef(closedEarlier)
+  const hasPagesRef = useRef(false)
+  hasPagesRef.current = view.pages.length > 0
   const consumedPrimeKeyRef = useRef(initialPrimed.current ? `${sessionId}:${closedEarlier}` : '')
   // Synchronously adopt preloaded earlier pages when the same-Bot session rolls over
   // while EarlierParts stays mounted, preventing even a single frame of stale/missing history.
@@ -1047,6 +1099,21 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
       setView(current => ({ ...current, sessionId, loading: false, failed: true }))
     })
   }
+  // #3091: a jump into the collapsed earlier parts steers this surface's own paging —
+  // the cursor state lives here, so the walk can only happen here. The ui store's
+  // `jumpEarlier` names the target line; every terminal verdict goes back through
+  // `finishEarlierJump` for the driver's continuation.
+  const jumpState = useUi?.(state => state?.jumpEarlier?.sessionId === sessionId && state?.jumpEarlier?.status === 'loading' ? state.jumpEarlier : null) ?? null
+  const jumpFor = useRef(null)
+  const jumpPages = useRef(0)
+  const jumpRetried = useRef(false)
+  const jumpDoneFor = useRef(null)
+  const noteMountedRef = useRef(actions?.noteEarlierMounted)
+  noteMountedRef.current = actions?.noteEarlierMounted
+  useEffect(() => {
+    noteMountedRef.current?.(sessionId, true)
+    return () => noteMountedRef.current?.(sessionId, false)
+  }, [sessionId])
   useEffect(() => {
     const key = `${sessionId}:${closedEarlier}`
     const sameOwner = ownerId !== null && prevOwnerRef.current === ownerId
@@ -1069,7 +1136,7 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
       setView(viewFromPrimed(sessionId, primed, partIndexFor))
       return () => { generation.current += 1 }
     }
-    if (sameOwner) {
+    if (sameOwner && hasPagesRef.current) {
       // Keep the previous segment's rendered history on screen until the new segment's
       // earlier page arrives, so same-Bot part rollovers never flash blank or show a loader.
       load(undefined, { replace: true, silent: true })
@@ -1079,6 +1146,39 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
     load(undefined)
     return () => { generation.current += 1 }
   }, [sessionId, closedEarlier])
+  // Runs AFTER the [sessionId, closedEarlier] reset effect and gates on both
+  // `view.sessionId === sessionId` and `!busy.current` so switching chats or silently
+  // rolling over to a new part never lets stale previous-session `view` trigger a false
+  // 'done' verdict before the new session's first page loads.
+  useEffect(() => {
+    if (jumpState === null || jumpDoneFor.current === jumpState) return undefined
+    if (view.sessionId !== sessionId || busy.current) return undefined
+    if (jumpFor.current !== jumpState) {
+      jumpFor.current = jumpState
+      jumpPages.current = 0
+      jumpRetried.current = false
+    }
+    const step = earlierJumpStep(view, { messageId: jumpState.messageId, pages: jumpPages.current, retried: jumpRetried.current })
+    if (step === 'page') {
+      jumpPages.current += 1
+      load(view.cursor)
+    } else if (step === 'retry') {
+      jumpRetried.current = true
+      jumpPages.current += 1
+      const retryCursor = view.cursor
+      const timer = setTimeout(() => load(retryCursor), 1000)
+      return () => clearTimeout(timer)
+    } else if (step === 'hit') {
+      jumpDoneFor.current = jumpState
+    } else if (step === 'done' || step === 'error' || step === 'capped') {
+      jumpDoneFor.current = jumpState
+      actions.finishEarlierJump?.(step === 'error' ? 'error' : step === 'capped' ? 'limited' : 'done', jumpState.id)
+    }
+    // 'hit' stops steering silently: the row mounts with the loaded page and the DOM
+    // driver highlights it. 'capped' explicitly signals 'limited' so the driver reports
+    // the "further back" hint immediately instead of waiting for maxDurationMs.
+    return undefined
+  }, [jumpState, view, sessionId])
   useLayoutEffect(() => {
     const pending = restore.current
     restore.current = null
@@ -1095,10 +1195,10 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
         autoScan.current.tried.add(key)
         load(view.cursor, { auto: true })
       }
-    }, { root: scrollParent(node), rootMargin: '600px 0px 0px 0px' })
+    }, { root: scrollParent(node) ?? scrollRoot, rootMargin: '600px 0px 0px 0px' })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [view.cursor, view.loading, view.failed])
+  }, [view.cursor, view.loading, view.failed, scrollRoot])
   const removeBtw = useCallback(cardId => setView(current => ({
     ...current,
     pages: current.pages.map(page => ({ ...page, btw: page.btw.filter(card => card?.id !== cardId) })),
@@ -1144,8 +1244,40 @@ function stableChatRowBaseKey(row) {
   }
 }
 
+const sameLegacyKeyList = (a, b) => {
+  if (a === b) return true
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false
+  return true
+}
+const sameGroupMessageProps = (a, b) => a.bot === b.bot
+  && a.text === b.text
+  && a.texts === b.texts
+  && a.files === b.files
+  && a.openFile === b.openFile
+  && a.room === b.room
+  && a.sessionId === b.sessionId
+  && a.actions === b.actions
+  && a.msgKey === b.msgKey
+  && sameLegacyKeyList(a.legacyMsgKeys, b.legacyMsgKeys)
+  && a.time === b.time
+  && a.duration === b.duration
+  && a.claims === b.claims
+  && a.changes === b.changes
+  && a.useUi === b.useUi
+  && a.whole === b.whole
+  && a.locale === b.locale
+  && a.anchorSessionId === b.anchorSessionId
+  && a.turn === b.turn
+  && a.messageId === b.messageId
+  && a.messageIds === b.messageIds
+  && a.mentionRefs === b.mentionRefs
+  && a.mentionRefsByText === b.mentionRefsByText
+  && a.mentionTimesByText === b.mentionTimesByText
+  && layoutOf(a.roster?.prefs) === layoutOf(b.roster?.prefs)
+  && sameMentionBots(a.roster?.bots, b.roster?.bots)
 const MemoEarlierUser = memo(EarlierUser, undefined, 'EarlierUser')
-const MemoGroupMessage = memo(GroupMessage, undefined, 'GroupMessage')
+const MemoGroupMessage = memo(GroupMessage, sameGroupMessageProps, 'GroupMessage')
 const MemoGroupPostRow = memo(function GroupPostRow({ row, sessionId, roster, actions, useUi, hasUi, claimedPostKeys, openFile, locale }) {
   const partSessionId = row.sessionId ?? sessionId
   const poster = roster?.byId?.[row.botId] ?? stableFallbackBot(row, row.botId, row.name ?? t('a Bot'), row.color ?? 'gray')
@@ -1504,7 +1636,10 @@ export function ChatRows({ items, sessionId, roster, actions, useUi = NOOP_UI, c
       || (row.sessionId ?? null) !== prevBotRun.sessionId
       || (row.turn !== undefined && prevBotRun.turn !== undefined && row.turn !== prevBotRun.turn)
     prevBotRun = row.kind === 'bot' ? { sessionId: row.sessionId ?? null, turn: row.turn } : null
-    const shown = chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, claimedPostKeys, showSpeaker, openFile, onBtwDelete, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply, locale })
+    // `claimedPostKeys` is only consulted for earlier-part rows (see reaction-key.js);
+    // omitting it on current-part rows preserves `MemoGroupPostRow` memoization on appends.
+    const rowClaimedKeys = row.sessionId !== undefined && row.sessionId !== sessionId ? claimedPostKeys : undefined
+    const shown = chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, claimedPostKeys: rowClaimedKeys, showSpeaker, openFile, onBtwDelete, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply, locale })
     const showNew = clock && !newShown && unseenSince(visit, row.time)
     if (showNew) newShown = true
     const out = []
