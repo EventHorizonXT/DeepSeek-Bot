@@ -80989,7 +80989,7 @@ function InstalledSummary({ plugins, count, onClick }) {
     (0, import_react83.createElement)(ChevronRightIcon)
   );
 }
-function PluginsPage({ roster, actions, Section: Section2, Row: Row4, initialFilter = null, openEnginePlugins = null, engineDiagnostics = null, ownWindow = Boolean(globalThis.dsBotApp), viewCache }) {
+function PluginsPage({ roster, actions, Section: Section2, Row: Row4, initialFilter = null, openEnginePlugins = null, windowPlugins = null, engineDiagnostics = null, ownWindow = Boolean(globalThis.dsBotApp), viewCache }) {
   const [view, setView] = (0, import_react83.useState)(() => viewCache?.current ?? null);
   const [loading, setLoading] = (0, import_react83.useState)(view === null);
   const [error, setError] = (0, import_react83.useState)("");
@@ -81393,6 +81393,7 @@ function PluginsPage({ roster, actions, Section: Section2, Row: Row4, initialFil
         onClick: openEnginePlugins
       }, t("Engine plugins"), (0, import_react83.createElement)(ChevronRightIcon)) : null
     ),
+    !searching && category === "all" ? windowPlugins : null,
     loading && !view ? (0, import_react83.createElement)(DelayedLoading, null, (0, import_react83.createElement)("p", { className: "bt-plg-empty" }, t("Loading…"))) : [
       showBrowserSection ? (0, import_react83.createElement)(
         "section",
@@ -90684,6 +90685,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, useUpdate, lea
           initialFilter: id === "browser" ? "browser" : null,
           ownWindow: dsh?.ownWindow,
           openEnginePlugins: hasSection(dsh, "plugins") ? () => actions.openSettings("plugins", "dsh") : null,
+          windowPlugins: dsh?.ownWindow === true && hasSection(dsh, "plugins") ? dsh.renderSlot("settings.section", { close, onlyWindowPlugins: true }, { only: "plugins" }) : null,
           engineDiagnostics: hasEngineDiagnostics ? dsh.renderSlot("settings.section", { close, subTarget: diagSubTarget, openToken: diagOpenToken }, { only: "engine-diagnostics" }) : null
         }) : null,
         enginePlugins ? (0, import_react96.createElement)("div", { className: "bt-dsh-section" }, dsh.renderSlot("settings.section", { close, subTarget, jump }, { only: "plugins" })) : null,
