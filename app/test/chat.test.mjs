@@ -15,8 +15,8 @@ const utilValues = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-util-valu
 const deepViewReact = fileURLToPath(import.meta.resolve('deep-view/react'))
 const stubs = {
   'cells.js': 'export const Bubbles = ({ texts }) => ({ type: "bubbles", props: { texts, children: texts } })\nexport const ThinkingRow = ({ text, live }) => ({ type: "thinking", props: { text, live, children: [text] } })\nexport const AgentActivityRow = ({ items, live }) => ({ type: "agent-activity", props: { items, live, children: items ?? [] } })\nexport const EarlierParts = () => null\nexport const PartLine = () => null\nexport const NewDivider = () => ({ type: "new-divider", props: { className: "bt-new-sep", children: [] } })\nexport const unseenSince = (visit, time) => typeof visit?.seen === "number" && Number.isFinite(time) && time > visit.seen && time <= visit.entered\nexport const ChatRows = (props) => ({ type: "chat-rows", props: { ...props, children: [] } })\nexport const Shimmer = () => null\nexport const Elapsed = () => null\nexport const workPhrase = () => ""\nexport const ToolCell = (props) => ({ type: "tool-cell", props: { ...props, children: [] } })\nexport const isBotTool = name => ["show_view", "ask_user", "request_secret", "message_bot", "computer_handoff"].includes(name)\n',
-  'widget-cell.js': 'export const WidgetCell = () => null\nexport const WidgetDock = () => null\nexport const AnsweredReply = () => null\nexport const ViewCard = () => null\n',
-  'model-menu.js': 'export const ModelChoiceDock = () => null\nexport const ModelKeyCard = () => null\nexport const ModelMenu = () => null\nexport const Caret = () => null\nexport const useAnchoredMenu = () => ({ open: false, setOpen() {}, triggerRef: { current: null }, menuRef: { current: null }, style: {} })\nexport const modelOf = () => null\nexport const manageModels = () => undefined\n',
+  'widget-cell.js': 'export const WidgetCell = () => null\nexport const ViewTail = () => null\nexport const AnsweredReply = () => null\n',
+  'model-menu.js': 'export const ModelChoiceTail = () => null\nexport const ModelKeyCard = () => null\nexport const ModelMenu = () => null\nexport const Caret = () => null\nexport const useAnchoredMenu = () => ({ open: false, setOpen() {}, triggerRef: { current: null }, menuRef: { current: null }, style: {} })\nexport const modelOf = () => null\nexport const manageModels = () => undefined\n',
   'api.js': 'export const call = (...args) => globalThis.__testCall(...args)\n',
   'primitives.js': 'export const FishLogo = ({ size, className }) => ({ type: "fish-logo", props: { size, className, children: [] } })\nexport const MarkdownText = ({ text }) => ({ type: "markdown", props: { text, children: [text] } })\nexport const JsonBlock = ({ value }) => ({ type: "json-block", props: { value, children: [] } })\nexport const writeClipboard = async () => true\nexport const fileExtension = name => /\\.([^./\\\\]+)$/.exec(String(name ?? ""))?.[1] ?? ""\nexport const fileSizeText = bytes => (Number.isFinite(bytes) ? `${bytes} B` : "")\n',
 }
@@ -71,6 +71,16 @@ const MEMO_TYPE = Symbol.for('react.memo')
 const react = {
   Component: TestComponent,
   Fragment: 'fragment',
+  Suspense: ({ children }) => children,
+  lazy(loader) {
+    let resolved = null
+    let pending = null
+    return function Lazy(props) {
+      if (resolved) return react.createElement(resolved, props)
+      if (!pending) pending = Promise.resolve().then(loader).then((mod) => { resolved = mod?.default ?? mod })
+      return null
+    }
+  },
   memo: fn => ({ $$typeof: MEMO_TYPE, type: fn }),
   createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
   useState: (initial) => {
@@ -166,6 +176,10 @@ const expand = (node, path = 'root') => {
   if (Array.isArray(node)) return node.map((child, idx) => expand(child, `${path}[${child?.props?.key ?? idx}]`))
   if (!node || typeof node !== 'object') return node
   const fn = resolveType(node.type)
+  // SelectMenu stays unexpanded so tests can drive it by its props
+  // (value/options/onChange) instead of simulating portal menus; its own
+  // rendering is covered by select-menu.test.js.
+  if (typeof fn === 'function' && fn.name === 'SelectMenu') return node
   if (typeof fn === 'function') {
     const id = `${path}/${fn.name || 'fn'}:${node.props?.key ?? ''}`
     let bucket = current.fibers.get(id)
@@ -303,32 +317,54 @@ test('with Enter sending on, a plain Enter sends the draft and clears it', async
   assert.equal(textarea(tree()).props.value, '')
 })
 
-test('the draft remains visible and cannot be submitted twice while awaiting the Web send acknowledgment', async () => {
+test('pressing Enter clears the draft immediately without double-submitting while awaiting host confirmation', async () => {
   let acknowledge
   const waitForSend = () => new Promise(resolve => { acknowledge = resolve })
   const { sent, tree, unmount } = view({ enterToSend: true }, true, undefined, { waitForSend })
   try {
     textarea(tree()).props.onKeyDown(enter())
     await tick()
-    assert.equal(textarea(tree()).props.value, 'hi')
-    const sendingBtn = sendButton(tree())
-    assert.equal(sendingBtn.props.disabled, true)
-    assert.equal(sendingBtn.props['data-sending'], '')
-    assert.equal(sendingBtn.props['aria-busy'], true)
-    assert.equal(sendingBtn.props['data-blocked'], undefined)
-    assert.equal(sendingBtn.props['aria-label'], 'Sending…')
-    assert.equal(all(sendingBtn, n => n.props?.className === 'dsb-send-spin').length, 1)
+    assert.equal(textarea(tree()).props.value, '')
+    const emptyBtn = sendButton(tree())
+    assert.equal(emptyBtn.props.disabled, true)
+    assert.equal(emptyBtn.props['data-blocked'], undefined)
+    // Pressing Enter again immediately while the send is in flight must not submit twice.
     textarea(tree()).props.onKeyDown(enter())
     await tick()
     assert.deepEqual(plain(sent), [['b1', 'hi']])
     acknowledge(true)
     await tick()
     assert.equal(textarea(tree()).props.value, '')
-    const emptyBtn = sendButton(tree())
-    assert.equal(emptyBtn.props.disabled, true)
-    assert.equal(emptyBtn.props['data-sending'], undefined)
-    assert.equal(emptyBtn.props['aria-busy'], undefined)
-    assert.equal(emptyBtn.props['data-blocked'], undefined)
+  } finally {
+    unmount()
+  }
+})
+
+test('a failed send restores into an empty composer with the same requestId for idempotent retry', async () => {
+  const ids = []
+  let rejectFirst
+  const waitForSend = ({ requestId }) => {
+    ids.push(requestId)
+    if (ids.length === 1) return new Promise((_, reject) => { rejectFirst = reject })
+    if (ids.length === 2) throw Object.assign(new Error('offline'), { code: 'bot/unavailable', details: { requestId } })
+    return true
+  }
+  const { tree, unmount } = view({ enterToSend: true }, true, undefined, { waitForSend })
+  try {
+    textarea(tree()).props.onKeyDown(enter())
+    await tick()
+    assert.equal(textarea(tree()).props.value, '')
+    rejectFirst(Object.assign(new Error('offline'), { code: 'bot/unavailable', details: { requestId: ids[0] } }))
+    await tick()
+    await tick()
+    assert.equal(textarea(tree()).props.value, 'hi')
+    assert.ok(all(tree(), n => n.type === 'p' && n.props?.className === 'dsb-composer-error').length === 1)
+    textarea(tree()).props.onKeyDown(enter())
+    await tick()
+    assert.equal(textarea(tree()).props.value, '')
+    assert.equal(ids.length, 3)
+    assert.equal(ids[1], ids[0])
+    assert.equal(ids[2], ids[0])
   } finally {
     unmount()
   }
@@ -520,11 +556,12 @@ test('acknowledging sent text leaves a follow-up attachment without the sent tex
   try {
     sendButton(tree()).props.onClick()
     await tick()
+    assert.equal(textarea(tree()).props.value, '')
     const file = { name: 'follow-up.txt', type: 'text/plain', size: 1, arrayBuffer: async () => new Uint8Array([1]).buffer }
     const picker = all(tree(), n => n.type === 'input' && n.props?.type === 'file')[0]
     picker.props.onChange({ target: { files: [file], value: '' } })
     await tick()
-    assert.equal(textarea(tree()).props.value, 'hi')
+    assert.equal(textarea(tree()).props.value, '')
     acknowledge(true)
     await tick()
     assert.equal(textarea(tree()).props.value, '')
@@ -1711,10 +1748,10 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     assert.ok(all(tree, n => n.type === 'p' && /omitted/.test(n.props.children[0])).length)
 
     const tracePanel = () => all(tree, n => n.props?.className === 'dsb-classic-trace')[0]
-    const stepSelector = () => all(tracePanel(), n => n.type === 'select')[0]
+    const stepSelector = () => all(tracePanel(), n => n.type?.name === 'SelectMenu')[0]
     const loadingTrace = () => all(tracePanel(), n => n.props.role === 'status' && n.props.children[0] === 'Loading…').length
     const hasModel = model => all(tracePanel(), n => n.type === 'pre' && n.props.children[0] === JSON.stringify({ model }, null, 2)).length
-    const chooseStep = value => stepSelector().props.onChange({ target: { value } })
+    const chooseStep = value => stepSelector().props.onChange(value)
     const updateTranscript = async cursor => {
       sse.get('agent-s1').push('frame', {
         type: 'snapshot', header: { id: 'agent-s1', cwd: '/tmp/project-alpha' },
@@ -1729,7 +1766,7 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
       view.render()
       tree = view.render()
     }
-    stepSelector().props.onChange({ target: { value: '2:1' } })
+    stepSelector().props.onChange('2:1')
     view.render()
     await tick()
     tree = view.render()
@@ -1750,7 +1787,7 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     view.render()
     await tick()
     tree = view.render()
-    stepSelector().props.onChange({ target: { value: '1:1' } })
+    stepSelector().props.onChange('1:1')
     tree = view.render()
     assert.equal(stepSelector().props.value, '1:1')
     assert.equal(loadingTrace(), 1)
@@ -1771,7 +1808,7 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     await updateTranscript(200)
     await tick()
     tree = view.render()
-    assert.equal(all(stepSelector(), n => n.type === 'option').length, 201)
+    assert.equal(stepSelector().props.options.flatMap(entry => entry.options ?? [entry]).length, 201)
     newestTurn = 201
     holdTrace = () => true
     const disconnected = sse.get('agent-s1')
@@ -1784,12 +1821,13 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     finishTraceReload()
     await tick()
     tree = view.render()
-    const option = value => all(stepSelector(), n => n.type === 'option' && n.props.value === value)
+    const flatOptions = el => el.props.options.flatMap(entry => entry.options ?? [entry])
+    const option = value => flatOptions(stepSelector()).filter(o => o.value === value)
     assert.equal(stepSelector().props.value, '1:1')
     assert.equal(option('1:1').length, 1)
-    assert.equal(option('1:1')[0].props.children[0], 'Turn 1 · Step 1')
+    assert.equal(option('1:1')[0].label, 'Turn 1 · Step 1')
     assert.equal(option('201:1').length, 1)
-    assert.equal(option('')[0].props.children[0], 'Latest step')
+    assert.equal(option('')[0].label, 'Latest step')
     assert.equal(hasModel('turn-1'), 1)
     chooseStep('')
     tree = view.render()
@@ -1824,9 +1862,9 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     assert.deepEqual(calls.at(-1), ['session-trace', { sessionId: 'agent-s1' }])
     const rootSignal = traceSignal
     const finishRoot = finishTraceReload
-    assert.equal(all(tree, n => n.type === 'option' && n.props.value === 'external')[0].props.disabled, true)
+    assert.equal(all(tree, n => n.type?.name === 'SelectMenu').flatMap(el => el.props.options.flatMap(o => o.options ?? [o])).find(o => o.value === 'external').disabled, true)
     const bar = all(tree, n => n.props.className === 'dsb-classic-session-bar')[0]
-    all(bar, n => n.type === 'select')[0].props.onChange({ target: { value: 'nested' } })
+    all(bar, n => n.type?.name === 'SelectMenu')[0].props.onChange('nested')
     tree = view.render()
     assert.equal(tracePanel().props.hidden, true)
     assert.equal(rootSignal.aborted, true, 'opening a child cancels the visible root trace read')
@@ -1860,6 +1898,8 @@ test('adaptRoomItem preserves presented files on group Bot messages for ChatRows
   assert.equal(adapted.messageId, 'line:1')
   assert.equal(adapted.kind, 'post')
   assert.deepEqual(adapted.presented, [file])
+  assert.equal(adaptRoomItem({ id: '42', kind: 'user', text: 'Hello', time: 101 }).seq, 42)
+  assert.equal(adaptRoomItem({ id: 'call-1:0', kind: 'user', text: 'Steered', time: 102 }).seq, undefined)
 })
 
 test('composer stays editable when bot.waiting has a model, focuses on card click, and respects IME composition end', async () => {

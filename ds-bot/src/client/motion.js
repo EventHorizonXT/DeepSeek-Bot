@@ -1,5 +1,6 @@
-import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createElement as h, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { effectsTier, reducedEffects, reducedMotion } from './effects.js'
+import { SPRINGS } from '../shared/motion-springs.js'
 
 export { effectsTier, reducedEffects, reducedMotion }
 
@@ -47,26 +48,26 @@ export function springEasing(stiffness, damping) {
   return { duration, easing: `linear(${points.join(',')})`, stiffness, damping, progress }
 }
 
-// The capsule's two springs: a gentle one (ω=20, ζ=0.78) reshapes surfaces, a
-// tighter one (ω=30, ζ=0.8) answers the press.
-export const SPRING_SHAPE = springEasing(400, 31.2)
-export const SPRING_TAP = springEasing(900, 48)
+// The spring physics themselves are shared with the phone in shared/motion-springs.js;
+// these are the same numbers sampled into CSS easings.
+export const SPRING_SHAPE = springEasing(SPRINGS.shape.stiffness, SPRINGS.shape.damping)
+export const SPRING_TAP = springEasing(SPRINGS.tap.stiffness, SPRINGS.tap.damping)
 // Rows of a list move to new places on ω=22, ζ=0.8.
-export const SPRING_LIST = springEasing(484, 35.2)
+export const SPRING_LIST = springEasing(SPRINGS.list.stiffness, SPRINGS.list.damping)
 // A looser spring (ω≈18, ζ≈0.56) that overshoots a little, for a surface that stretches
 // open, and a quicker one for a mark that pops in.
-export const SPRING_STRETCH = springEasing(320, 20)
-export const SPRING_POP = springEasing(500, 22)
+export const SPRING_STRETCH = springEasing(SPRINGS.stretch.stiffness, SPRINGS.stretch.damping)
+export const SPRING_POP = springEasing(SPRINGS.pop.stiffness, SPRINGS.pop.damping)
 // A thumb's two edges: the one in front runs the fast spring (ω=28), the one behind
 // the slower one (ω=17), so the thumb stretches into the move and settles behind it
 // within about a quarter second.
-export const SPRING_LEAD = springEasing(784, 48.2)
-export const SPRING_TRAIL = springEasing(289, 29.2)
+export const SPRING_LEAD = springEasing(SPRINGS.lead.stiffness, SPRINGS.lead.damping)
+export const SPRING_TRAIL = springEasing(SPRINGS.trail.stiffness, SPRINGS.trail.damping)
 // Critically damped layout glide (ω≈31.6, ζ=1) for sidebar row reordering.
-export const SPRING_GLIDE = springEasing(1000, 63)
+export const SPRING_GLIDE = springEasing(SPRINGS.glide.stiffness, SPRINGS.glide.damping)
 // Critically damped pane slide (ω=28, ζ=1, zero overshoot) for bounded edge surfaces
 // like the left sidebar and conversation margins (#2412).
-export const SPRING_SLIDE = springEasing(784, 56)
+export const SPRING_SLIDE = springEasing(SPRINGS.slide.stiffness, SPRINGS.slide.damping)
 // A highlight that follows the keyboard and pointer down a list shares SPRING_SLIDE
 // (ω=28, ζ=1): critically damped so equal-height rows glide without stretching or
 // layout height writes, and paced so multi-row moves stay under one row per 60Hz frame
@@ -583,6 +584,48 @@ export function useLinger(value, ms) {
     return () => clearTimeout(timer)
   }, [value])
   return [value || kept, !value && Boolean(kept)]
+}
+
+// Marks a scrollable container with `data-scrolling` only while it is actively scrolling,
+// then clears the attribute after `delayMs` of rest so custom scrollbars auto-hide
+// cleanly across platforms without triggering React re-renders.
+export function useAutoHideScrollbar(delayMs = 900) {
+  const stateRef = useRef({ node: null, top: 0, left: 0, timer: 0 })
+  useEffect(() => () => {
+    const state = stateRef.current
+    clearTimeout(state.timer)
+    state.timer = 0
+    if (state.node?.dataset) delete state.node.dataset.scrolling
+    state.node = null
+  }, [])
+  return useCallback((event) => {
+    const el = event?.currentTarget
+    if (!el || !el.dataset) return
+    const state = stateRef.current
+    const top = el.scrollTop || 0
+    const left = el.scrollLeft || 0
+    const overflows = (el.scrollHeight || 0) > (el.clientHeight || 0) || (el.scrollWidth || 0) > (el.clientWidth || 0)
+    if (state.node !== el) {
+      clearTimeout(state.timer)
+      state.timer = 0
+      if (state.node?.dataset) delete state.node.dataset.scrolling
+      state.node = el
+      state.top = top
+      state.left = left
+      if (!overflows || (top === 0 && left === 0)) return
+    } else {
+      if (top === state.top && left === state.left) return
+      state.top = top
+      state.left = left
+      if (!overflows) return
+    }
+    el.dataset.scrolling = ''
+    clearTimeout(state.timer)
+    state.timer = setTimeout(() => {
+      state.timer = 0
+      if (state.node === el && el.dataset) delete el.dataset.scrolling
+    }, delayMs)
+  }, [delayMs])
 }
 
 // Moves keyboard focus through enabled menu items on ArrowDown, ArrowUp, Home and End.
