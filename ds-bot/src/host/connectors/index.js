@@ -985,7 +985,11 @@ export function install(rt) {
     if (!Object.hasOwn(requests, botId) && rt.botOf(botId) === undefined) return []
     return (requests[botId] ??= [])
   }
-  const toolHint = id => (id === 'mail' ? 'mail_*' : id === 'x' ? X_TOOL_NAMES.join(', ') : `mcp__${id}__*`)
+  const toolHint = id => (id === 'mail'
+    ? 'mail_*'
+    : id === 'x'
+      ? (xApi?.activeToolNames?.().join(', ') || X_TOOL_NAMES.join(', '))
+      : `mcp__${id}__*`)
   const settleRequests = async (id) => {
     const notes = []
     for (const [botId, list] of Object.entries(state.connectorRequests ?? {})) {
@@ -1120,7 +1124,7 @@ export function install(rt) {
       const agentId = exec.agent?.id
       const bot = rt.botOf(rt.selfOf(agentId))
       if (bot === undefined) return 'Only Bots on the team can use request_connector.'
-      if (id === 'x' && xApi.currentState().state === 'connecting') {
+      if (id === 'x' && xApi.currentState().state === 'connecting' && state.connectors?.x?.mode !== 'api' && state.connectors?.x?.mode !== 'oauth') {
         await xApi.refreshProbe({ force: false }).catch(() => {})
       }
       const connected = id === 'mail' ? mailHasAccounts() : id === 'x' ? xApi.isReady() : hasCredential(id)
@@ -1279,9 +1283,10 @@ export function install(rt) {
       const entry = known(body.id)
       if (entry.id === 'github' && options === null) throw new Error('No such connector')
       if (entry.id === 'x') {
-        const refInput = typeof body.secretRef === 'string' ? body.secretRef.trim() : typeof body.tokenRef === 'string' ? body.tokenRef.trim() : ''
+        const refInput = typeof body.secretRef === 'string' ? body.secretRef.trim() : typeof body.tokenRef === 'string' ? body.tokenRef.trim() : typeof body.clientSecretRef === 'string' ? body.clientSecretRef.trim() : ''
         const rawBearer = typeof body.bearerToken === 'string' ? body.bearerToken : typeof body.token === 'string' ? body.token : ''
-        if (refInput !== '' || matchSecretRefs(rawBearer).length > 0) throw new Error(HTTP_SECRET_REF_ERROR)
+        const rawClientSecret = typeof body.clientSecret === 'string' ? body.clientSecret : ''
+        if (refInput !== '' || matchSecretRefs(rawBearer).length > 0 || matchSecretRefs(rawClientSecret).length > 0) throw new Error(HTTP_SECRET_REF_ERROR)
         await xApi.connect(body)
         return connectorsView()
       }
@@ -1383,6 +1388,10 @@ export function install(rt) {
     },
     async 'connector-sign-in-code'(body) {
       const entry = known(body.id)
+      if (entry.id === 'x') {
+        await xApi.completeOAuthCode(body.input ?? body.code)
+        return connectorsView()
+      }
       const pending = pendings.get(entry.id)
       if (pending === undefined || pending.kind !== 'browser') throw new Error('No sign-in is waiting')
       const input = String(body.input ?? body.code ?? '').trim()

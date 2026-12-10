@@ -851,10 +851,21 @@ test('X connector tile opens dual-mode detail view supporting both Grok CLI mana
   assert.deepEqual(opened, [], 'Install Grok CLI must install in DS Bot instead of opening grok.com')
   assert.deepEqual(structuredClone(connectCalls.at(-1)), { id: 'x', body: { mode: 'cli', install: true } })
 
-  // Switch to X Platform API mode -> shows Bearer Token field + console link + Connect.
+  // Switch to X Platform API mode -> defaults to full OAuth 2.0 (Client ID, secret, DM toggle, Sign in with X).
   click('X Platform API')
   click('Open X Developer Console')
   assert.deepEqual(opened, ['https://console.x.com'])
+  fill('Client ID', 'x-oauth-client-1')
+  fill('Client secret (optional)', 'x-oauth-secret-1')
+  click('Sign in with X')
+  await flush()
+  assert.deepEqual(structuredClone(connectCalls.at(-1)), {
+    id: 'x',
+    body: { mode: 'oauth', clientId: 'x-oauth-client-1', includeDms: false, clientSecret: 'x-oauth-secret-1' },
+  })
+
+  // Can also switch cleanly to App-Only Bearer Token quick read-only mode.
+  click('Use Bearer Token instead')
   fill('X API Bearer Token', 'AAAA-DEMO-TOKEN')
   click('Connect')
   await flush()

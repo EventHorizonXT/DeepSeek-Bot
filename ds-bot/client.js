@@ -61,6 +61,19 @@ var init_zh = __esm({
       "Auto-installs Grok CLI and signs in with SpaceXSI": "自动安装 Grok CLI 并登录 SpaceXSI 账号",
       "Uses your SpaceXSI plan — no X API credits required": "使用 SpaceXSI 套餐额度，无需 X 平台 API 余额",
       "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "回调地址",
+      "Client secret (saved)": "Client Secret（已保存）",
+      "Direct messages": "私信权限",
+      "Use Bearer Token instead": "改用 Bearer Token",
+      "Use OAuth 2.0 instead": "改用 OAuth 2.0",
+      "Sign in with X": "使用 X 登录",
+      "Search, read, and post on X": "在 X 搜索、阅读与发帖互动",
+      "Enter your X OAuth 2.0 Client ID.": "请输入 X OAuth 2.0 Client ID。",
+      "Invalid X OAuth 2.0 Client ID.": "无效的 X OAuth 2.0 Client ID。",
+      "Invalid X OAuth 2.0 Client Secret.": "无效的 X OAuth 2.0 Client Secret。",
+      "X sign-in timed out. Try again.": "X 登录已超时，请重试。",
+      "Start X OAuth sign-in first.": "请先开始 X OAuth 登录。",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "X 平台 API 拒绝了当前凭证，请重新登录或更新令牌。",
       "Custom CLI path": "自定义 CLI 路径",
       "Grok CLI path": "Grok CLI 路径",
       "Search public X posts, profiles, and threads": "搜索 X 公开推文、主页与话题串",
@@ -4043,6 +4056,19 @@ var init_ja = __esm({
       "Auto-installs Grok CLI and signs in with SpaceXSI": "Grok CLI を自動インストールして SpaceXSI でサインイン",
       "Uses your SpaceXSI plan — no X API credits required": "SpaceXSI プランを利用（X API クレジット不要）",
       "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "コールバック URL",
+      "Client secret (saved)": "クライアントシークレット（保存済み）",
+      "Direct messages": "ダイレクトメッセージ",
+      "Use Bearer Token instead": "代わりに Bearer トークンを使う",
+      "Use OAuth 2.0 instead": "代わりに OAuth 2.0 を使う",
+      "Sign in with X": "X でサインイン",
+      "Search, read, and post on X": "X の検索・閲覧・投稿を行う",
+      "Enter your X OAuth 2.0 Client ID.": "X OAuth 2.0 クライアント ID を入力してください。",
+      "Invalid X OAuth 2.0 Client ID.": "無効な X OAuth 2.0 クライアント ID です。",
+      "Invalid X OAuth 2.0 Client Secret.": "無効な X OAuth 2.0 クライアントシークレットです。",
+      "X sign-in timed out. Try again.": "X のサインインがタイムアウトしました。もう一度お試しください。",
+      "Start X OAuth sign-in first.": "先に X OAuth サインインを開始してください。",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "X プラットフォーム API が認証情報を拒否しました。再サインインまたはトークンを更新してください。",
       "Custom CLI path": "CLI パスを指定",
       "Grok CLI path": "Grok CLI のパス",
       "Search public X posts, profiles, and threads": "X の公開ポスト・プロフィール・スレッドを検索",
@@ -8462,6 +8488,19 @@ var init_ko = __esm({
       "Auto-installs Grok CLI and signs in with SpaceXSI": "Grok CLI를 자동 설치하고 SpaceXSI 계정으로 로그인",
       "Uses your SpaceXSI plan — no X API credits required": "SpaceXSI 플랜 사용 — X API 크레딧 불필요",
       "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "콜백 URL",
+      "Client secret (saved)": "클라이언트 시크릿(저장됨)",
+      "Direct messages": "쪽지(DM)",
+      "Use Bearer Token instead": "대신 Bearer 토큰 사용",
+      "Use OAuth 2.0 instead": "대신 OAuth 2.0 사용",
+      "Sign in with X": "X로 로그인",
+      "Search, read, and post on X": "X 검색, 읽기 및 게시",
+      "Enter your X OAuth 2.0 Client ID.": "X OAuth 2.0 클라이언트 ID를 입력하세요.",
+      "Invalid X OAuth 2.0 Client ID.": "잘못된 X OAuth 2.0 클라이언트 ID입니다.",
+      "Invalid X OAuth 2.0 Client Secret.": "잘못된 X OAuth 2.0 클라이언트 시크릿입니다.",
+      "X sign-in timed out. Try again.": "X 로그인 시간이 초과되었습니다. 다시 시도하세요.",
+      "Start X OAuth sign-in first.": "먼저 X OAuth 로그인을 시작하세요.",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "X 플랫폼 API가 자격 증명을 거부했습니다. 다시 로그인하거나 토큰을 업데이트하세요.",
       "Custom CLI path": "CLI 경로 직접 지정",
       "Grok CLI path": "Grok CLI 경로",
       "Search public X posts, profiles, and threads": "X 공개 게시물, 프로필 및 스레드 검색",
@@ -12926,6 +12965,19 @@ var init_es = __esm({
       "Auto-installs Grok CLI and signs in with SpaceXSI": "Instala Grok CLI automáticamente e inicia sesión con SpaceXSI",
       "Uses your SpaceXSI plan — no X API credits required": "Usa tu plan de SpaceXSI — sin créditos de X API",
       "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "URL de callback",
+      "Client secret (saved)": "Client secret (guardado)",
+      "Direct messages": "Mensajes directos",
+      "Use Bearer Token instead": "Usar Bearer Token en su lugar",
+      "Use OAuth 2.0 instead": "Usar OAuth 2.0 en su lugar",
+      "Sign in with X": "Iniciar sesión con X",
+      "Search, read, and post on X": "Busca, lee y publica en X",
+      "Enter your X OAuth 2.0 Client ID.": "Introduce tu Client ID de X OAuth 2.0.",
+      "Invalid X OAuth 2.0 Client ID.": "Client ID de X OAuth 2.0 no válido.",
+      "Invalid X OAuth 2.0 Client Secret.": "Client Secret de X OAuth 2.0 no válido.",
+      "X sign-in timed out. Try again.": "El inicio de sesión en X expiró. Inténtalo de nuevo.",
+      "Start X OAuth sign-in first.": "Inicia primero el inicio de sesión de X OAuth.",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "La API de X Platform rechazó las credenciales. Inicia sesión de nuevo o actualiza tu token.",
       "Custom CLI path": "Ruta de CLI personalizada",
       "Grok CLI path": "Ruta de Grok CLI",
       "Search public X posts, profiles, and threads": "Busca publicaciones, perfiles e hilos públicos de X",
@@ -17390,6 +17442,19 @@ var init_fr = __esm({
       "Auto-installs Grok CLI and signs in with SpaceXSI": "Installe Grok CLI automatiquement et se connecte avec SpaceXSI",
       "Uses your SpaceXSI plan — no X API credits required": "Utilise votre forfait SpaceXSI — sans crédits X API",
       "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "URL de rappel",
+      "Client secret (saved)": "Secret client (enregistré)",
+      "Direct messages": "Messages privés",
+      "Use Bearer Token instead": "Utiliser un jeton Bearer",
+      "Use OAuth 2.0 instead": "Utiliser OAuth 2.0",
+      "Sign in with X": "Se connecter avec X",
+      "Search, read, and post on X": "Rechercher, lire et publier sur X",
+      "Enter your X OAuth 2.0 Client ID.": "Saisissez votre Client ID X OAuth 2.0.",
+      "Invalid X OAuth 2.0 Client ID.": "Client ID X OAuth 2.0 invalide.",
+      "Invalid X OAuth 2.0 Client Secret.": "Client Secret X OAuth 2.0 invalide.",
+      "X sign-in timed out. Try again.": "La connexion à X a expiré. Réessayez.",
+      "Start X OAuth sign-in first.": "Démarrez d’abord la connexion X OAuth.",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "L’API X Platform a rejeté les identifiants. Reconnectez-vous ou mettez à jour votre jeton.",
       "Custom CLI path": "Chemin CLI personnalisé",
       "Grok CLI path": "Chemin de Grok CLI",
       "Search public X posts, profiles, and threads": "Rechercher des publications, profils et fils publics X",
@@ -21809,6 +21874,19 @@ var init_de = __esm({
       "Auto-installs Grok CLI and signs in with SpaceXSI": "Installiert Grok CLI automatisch und meldet sich bei SpaceXSI an",
       "Uses your SpaceXSI plan — no X API credits required": "Nutzt deinen SpaceXSI-Tarif — ohne X-API-Guthaben",
       "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "Callback-URL",
+      "Client secret (saved)": "Client-Secret (gespeichert)",
+      "Direct messages": "Direktnachrichten",
+      "Use Bearer Token instead": "Stattdessen Bearer-Token verwenden",
+      "Use OAuth 2.0 instead": "Stattdessen OAuth 2.0 verwenden",
+      "Sign in with X": "Mit X anmelden",
+      "Search, read, and post on X": "Auf X suchen, lesen und posten",
+      "Enter your X OAuth 2.0 Client ID.": "Gib deine X-OAuth-2.0-Client-ID ein.",
+      "Invalid X OAuth 2.0 Client ID.": "Ungültige X-OAuth-2.0-Client-ID.",
+      "Invalid X OAuth 2.0 Client Secret.": "Ungültiges X-OAuth-2.0-Client-Secret.",
+      "X sign-in timed out. Try again.": "Zeitüberschreitung bei der X-Anmeldung. Versuche es erneut.",
+      "Start X OAuth sign-in first.": "Starte zuerst die X-OAuth-Anmeldung.",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "Die X-Platform-API hat die Zugangsdaten abgelehnt. Melde dich erneut an oder aktualisiere dein Token.",
       "Custom CLI path": "Benutzerdefinierter CLI-Pfad",
       "Grok CLI path": "Grok-CLI-Pfad",
       "Search public X posts, profiles, and threads": "Öffentliche X-Beiträge, Profile und Threads durchsuchen",
@@ -56968,21 +57046,38 @@ function useAutoOpenCliSignIn(connector, enabled = true) {
 }
 var X_MODES = [["cli", "Grok CLI"], ["api", "X Platform API"]];
 var X_CONSOLE_URL = "https://console.x.com";
+var X_DEFAULT_REDIRECT_URI = "http://127.0.0.1:56122/callback";
 function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy = false, xMode = "cli", onModeChange }) {
   const cli = connector.cli ?? {};
+  const redirectUri = connector.redirectUri || X_DEFAULT_REDIRECT_URI;
   const [command, setCommand] = (0, import_react47.useState)(cli.command ?? "");
   const [showPath, setShowPath] = (0, import_react47.useState)(Boolean(cli.command));
+  const [apiAuth, setApiAuth] = (0, import_react47.useState)(connector.mode === "api" ? "bearer" : "oauth");
   const [bearerToken, setBearerToken] = (0, import_react47.useState)("");
+  const [clientId, setClientId] = (0, import_react47.useState)(connector.clientId ?? "");
+  const [clientSecret, setClientSecret] = (0, import_react47.useState)("");
+  const [includeDms, setIncludeDms] = (0, import_react47.useState)(connector.includeDms === true);
+  const uriCopies = (0, import_react47.useSyncExternalStore)(watchCopies, () => codeCopies.get(redirectUri) ?? 0);
   (0, import_react47.useEffect)(() => {
     setCommand(cli.command ?? "");
     if (cli.command) setShowPath(true);
   }, [cli.command]);
+  (0, import_react47.useEffect)(() => {
+    if (connector.mode === "api") setApiAuth("bearer");
+    else if (connector.mode === "oauth") setApiAuth("oauth");
+  }, [connector.mode]);
+  (0, import_react47.useEffect)(() => {
+    if (connector.clientId) setClientId(connector.clientId);
+  }, [connector.clientId]);
+  (0, import_react47.useEffect)(() => {
+    setIncludeDms(connector.includeDms === true);
+  }, [connector.includeDms]);
   const dirty = command.trim() !== (cli.command ?? "");
   const settingUp = connector.state === "connecting" && Boolean(cli.setup);
   if (settingUp || connector.pending) return null;
   const ready = connector.state === "ready";
   if (ready) {
-    if (readOnly || connector.mode === "api") return null;
+    if (readOnly || connector.mode === "api" || connector.mode === "oauth") return null;
     return (0, import_react47.createElement)(
       "div",
       { className: "bt-connector-form" },
@@ -57026,11 +57121,31 @@ function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy 
   const cliHint = t("Uses your SpaceXSI plan — no X API credits required");
   const apiHint = t("console.x.com → Keys and tokens → Bearer Token");
   const cliActionLabel = busy ? t("Connecting…") : connector.state === "needs-sign-in" ? t("Sign in again") : connector.state === "error" ? t("Try again") : t("Connect");
+  const oauthReady = clientId.trim() !== "";
+  const secretPlaceholder = connector.hasClientSecret && clientId.trim() === (connector.clientId ?? "") ? t("Client secret (saved)") : t("Client secret (optional)");
   const connectApi = () => {
     if (busy || bearerToken.trim() === "") return;
     void run2(actions.connectorConnect(connector.id, { mode: "api", bearerToken: bearerToken.trim() }), () => {
       setBearerToken("");
     });
+  };
+  const connectOAuth = () => {
+    if (busy || !oauthReady) return;
+    const win = reserveWindow();
+    const payload = {
+      mode: "oauth",
+      clientId: clientId.trim(),
+      includeDms,
+      ...clientSecret.trim() !== "" ? { clientSecret: clientSecret.trim() } : {}
+    };
+    void run2(
+      actions.connectorConnect(connector.id, payload),
+      (view) => {
+        setClientSecret("");
+        openSignIn(win, connector.id, view);
+      },
+      () => win.close()
+    );
   };
   return (0, import_react47.createElement)(
     "div",
@@ -57049,7 +57164,59 @@ function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy 
     (0, import_react47.createElement)(
       "div",
       { className: "bt-x-body" },
-      xMode === "api" ? [
+      xMode === "api" ? apiAuth === "oauth" ? [
+        (0, import_react47.createElement)(
+          "div",
+          { key: "uri", className: "bt-x-uri-row" },
+          (0, import_react47.createElement)("span", { className: "bt-x-uri-label" }, t("Callback URL")),
+          (0, import_react47.createElement)("code", { className: "bt-connector-uri bt-x-uri" }, redirectUri),
+          (0, import_react47.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void copyCode(redirectUri) }, t("Copy")),
+          (0, import_react47.createElement)(
+            "span",
+            { className: "bt-connector-copied", role: "status" },
+            uriCopies > 0 ? (0, import_react47.createElement)("span", { key: uriCopies, className: "bt-connector-copied-text" }, (0, import_react47.createElement)(CheckIcon), t("Copied")) : null
+          )
+        ),
+        (0, import_react47.createElement)(
+          "div",
+          { key: "creds", className: "bt-provider-pair" },
+          (0, import_react47.createElement)("input", {
+            className: "bt-input",
+            "aria-label": t("Client ID"),
+            placeholder: t("Client ID"),
+            value: clientId,
+            spellCheck: false,
+            autoComplete: "off",
+            disabled: busy,
+            onChange: (e) => setClientId(e.target.value),
+            onKeyDown: (e) => {
+              if (e.key === "Enter" && oauthReady) connectOAuth();
+            }
+          }),
+          (0, import_react47.createElement)(
+            "label",
+            { className: "bt-q-field bt-secret-field bt-x-field" },
+            (0, import_react47.createElement)(MaskedInput, {
+              value: clientSecret,
+              onChange: setClientSecret,
+              onEnter: connectOAuth,
+              label: secretPlaceholder,
+              disabled: busy
+            })
+          )
+        ),
+        (0, import_react47.createElement)(
+          "div",
+          { key: "opts", className: "bt-x-subrow" },
+          (0, import_react47.createElement)(
+            "span",
+            { className: "bt-x-dm-toggle" },
+            (0, import_react47.createElement)(Switch, { label: t("Direct messages"), on: includeDms, disabled: busy, onChange: setIncludeDms }),
+            (0, import_react47.createElement)("span", { className: "bt-x-hint" }, t("Direct messages"))
+          ),
+          (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", disabled: busy, onClick: () => setApiAuth("bearer") }, t("Use Bearer Token instead"))
+        )
+      ] : [
         (0, import_react47.createElement)(
           "label",
           { key: "token", className: "bt-q-field bt-secret-field bt-x-field" },
@@ -57061,7 +57228,12 @@ function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy 
             disabled: busy
           })
         ),
-        (0, import_react47.createElement)("span", { key: "hint", className: "bt-x-hint", title: apiHint }, apiHint)
+        (0, import_react47.createElement)(
+          "div",
+          { key: "hint", className: "bt-x-subrow" },
+          (0, import_react47.createElement)("span", { className: "bt-x-hint", title: apiHint }, apiHint),
+          (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", disabled: busy, onClick: () => setApiAuth("oauth") }, t("Use OAuth 2.0 instead"))
+        )
       ] : showPath ? [
         (0, import_react47.createElement)(
           "div",
@@ -57107,7 +57279,12 @@ function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy 
           !showPath ? (0, import_react47.createElement)("button", { key: "path", type: "button", className: "bt-connector-link", onClick: () => setShowPath(true) }, t("Custom CLI path")) : null
         ]
       ),
-      xMode === "api" ? (0, import_react47.createElement)("button", {
+      xMode === "api" ? apiAuth === "oauth" ? (0, import_react47.createElement)("button", {
+        type: "button",
+        className: "bt-soft bt-soft-sm",
+        disabled: busy || !oauthReady,
+        onClick: connectOAuth
+      }, busy ? t("Connecting…") : t("Sign in with X")) : (0, import_react47.createElement)("button", {
         type: "button",
         className: "bt-soft bt-soft-sm",
         disabled: busy || bearerToken.trim() === "",
@@ -57125,7 +57302,7 @@ function ConnectorRow({ connector, actions, readOnly = false, initialError = nul
   const [form, setForm] = (0, import_react47.useState)(null);
   const [busy, setBusy] = (0, import_react47.useState)(false);
   const [error, setError] = (0, import_react47.useState)(initialError);
-  const [xMode, setXMode] = (0, import_react47.useState)(connector.mode === "api" ? "api" : "cli");
+  const [xMode, setXMode] = (0, import_react47.useState)(connector.mode === "api" || connector.mode === "oauth" ? "api" : "cli");
   (0, import_react47.useEffect)(() => {
     if (initialError) setError(initialError);
   }, [initialError]);
@@ -57133,7 +57310,8 @@ function ConnectorRow({ connector, actions, readOnly = false, initialError = nul
     if (connector.state === "ready") setError(null);
   }, [connector.state]);
   (0, import_react47.useEffect)(() => {
-    if (connector.mode === "api" || connector.mode === "cli") setXMode(connector.mode);
+    if (connector.mode === "api" || connector.mode === "oauth") setXMode("api");
+    else if (connector.mode === "cli") setXMode("cli");
   }, [connector.mode]);
   useAutoOpenCliSignIn(connector, connector.auth?.kind === "cli");
   const run2 = (task, after, failed) => {
@@ -57832,8 +58010,13 @@ var CONNECTOR_CSS = `
 .bt-connector-bot .bt-set-copy{min-width:0}
 .bt-x-form{gap:10px}
 .bt-x-seg{align-self:flex-start}
-.bt-x-body{display:flex;flex-direction:column;justify-content:center;gap:6px;height:58px;min-width:0}
+.bt-x-body{display:flex;flex-direction:column;justify-content:center;gap:8px;height:108px;min-width:0}
 .bt-x-field{flex:none;height:36px;align-items:center}
+.bt-x-uri-row{display:flex;align-items:center;gap:8px;height:28px;min-width:0}
+.bt-x-uri-label{flex:none;font-size:12px;line-height:16px;color:var(--bt-ink-2)}
+.bt-x-uri{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;word-break:normal}
+.bt-x-subrow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:22px;min-width:0}
+.bt-x-dm-toggle{display:inline-flex;align-items:center;gap:8px;min-width:0}
 .bt-x-path-row{display:flex;align-items:center;gap:6px;height:36px;min-width:0}
 .bt-x-path-row .bt-input{flex:1;min-width:0}
 .bt-x-summary{font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -69159,7 +69342,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     const auth = app.auth ?? {};
     if (app.id === "mail" || auth.kind === "key" || auth.kind === "oauth" && auth.token && !auth.client?.id) return onOpen();
     if (auth.kind === "cli") {
-      if (app.state === "off" || app.mode === "api") return onOpen();
+      if (app.state === "off" || app.mode === "api" || app.mode === "oauth") return onOpen();
       onSignIn();
       const win = reserveWindow();
       return void run2(actions.connectorConnect(app.id, { mode: "cli" }), (view) => openSignIn(win, app.id, view), (failure) => {

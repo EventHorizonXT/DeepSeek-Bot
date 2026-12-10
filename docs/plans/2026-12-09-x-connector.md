@@ -2,12 +2,16 @@
 
 Date: 2026-12-09. Code: `ds-bot/src/host/connectors/x/` (`runner.js`, `installer.js`, `api.js`, `index.js`), wired through `ds-bot/src/host/connectors/catalog.js` and `index.js`, surfaced in `ds-bot/src/client/connectors.js`, `connectors-page.js`, and `bot-connectors.js`.
 
-## Two connection modes
+## Connection modes
 
-The X connector exposes the same three read-only Bot team tools (`x_search_posts`, `x_get_user`, `x_get_thread`) over two selectable connection modes:
+The X connector supports two top-level connection methods in Settings → Connectors → X:
 
-1. **Grok CLI (`mode: 'cli'`)**: uses headless Grok Build (`grok -p`) with xAI's backend `x_search` toolset. Clicking **Connect** automatically downloads and verifies the official release binary into `~/.grok/bin/grok` (no website detour or shell rc edits) and runs built-in `grok login --device-auth` via the standard Connectors `DevicePanel`.
-2. **X Platform API (`mode: 'api'`)**: connects directly to the official X Developer Platform API v2 (`https://api.x.com/2`) using a Bearer Token from `console.x.com` stored exclusively in DS Bot's encrypted Secrets vault (`CONNECTOR_X_BEARER_TOKEN`, `scope: []`), pinned to `api.x.com` / `api.twitter.com` with redirects disabled.
+1. **Grok CLI (`mode: 'cli'`)**: uses headless Grok Build (`grok -p`) with xAI/SpaceXSI's backend `x_search` toolset. Clicking **Connect** automatically downloads and verifies the official release binary into `~/.grok/bin/grok` (no website detour or shell rc edits) and runs built-in `grok login --device-auth` via the standard Connectors `DevicePanel`. Exposes 3 public read-only tools (`x_search_posts`, `x_get_user`, `x_get_thread`).
+2. **X Platform API (`mode: 'oauth'` / `mode: 'api'`)**: connects directly to official X Developer Platform API v2 (`https://api.x.com/2`), pinned to `api.x.com` / `api.twitter.com` with redirects disabled:
+   - **OAuth 2.0 PKCE (default, full read/write)**: local loopback callback (`http://127.0.0.1:56122/callback`), automatic 2-hour token refresh (`offline.access`), native `Read-only` toggle, and up to 14 tools (`x_search_posts`, `x_get_user`, `x_get_thread`, `x_get_me`, `x_get_home_timeline`, `x_get_mentions`, `x_get_bookmarks`, `x_get_dms`, `x_post_tweet`, `x_delete_tweet`, `x_like_post`, `x_repost`, `x_bookmark_post`, `x_send_dm`) dynamically mounted by granted scopes and `readOnly`.
+   - **App-Only Bearer Token (`mode: 'api'`, quick read-only)**: single Bearer Token from `console.x.com` for the 3 public read-only tools.
+
+All tokens and client secrets (`CONNECTOR_X_ACCESS_TOKEN`, `CONNECTOR_X_REFRESH_TOKEN`, `CONNECTOR_X_CLIENT_SECRET`, `CONNECTOR_X_BEARER_TOKEN`) stay strictly inside DS Bot's encrypted Secrets vault (`scope: []`), never in `state.json`.
 
 ## Why headless Grok CLI
 

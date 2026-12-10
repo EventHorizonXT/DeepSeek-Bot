@@ -65,7 +65,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     const auth = app.auth ?? {}
     if (app.id === 'mail' || auth.kind === 'key' || (auth.kind === 'oauth' && auth.token && !auth.client?.id)) return onOpen()
     if (auth.kind === 'cli') {
-      if (app.state === 'off' || app.mode === 'api') return onOpen()
+      if (app.state === 'off' || app.mode === 'api' || app.mode === 'oauth') return onOpen()
       onSignIn()
       const win = reserveWindow()
       return void run(actions.connectorConnect(app.id, { mode: 'cli' }), view => openSignIn(win, app.id, view), (failure) => { win.close(); onOpen(failure?.message ?? String(failure)) })

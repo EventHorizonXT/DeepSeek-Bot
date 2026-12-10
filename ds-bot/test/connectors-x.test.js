@@ -7,8 +7,12 @@ import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { gzipSync } from 'node:zlib'
 import { createRuntime } from '../index.js'
+import { X_TOOL_NAMES } from '../src/host/connectors/x/index.js'
 import {
+  X_ACCESS_SECRET,
   X_BEARER_SECRET,
+  X_CLIENT_SECRET,
+  X_REFRESH_SECRET,
   getThreadViaApi,
   getUserViaApi,
   isPinnedXApiBase,
@@ -59,7 +63,7 @@ const TEAM = {
   questions: {},
 }
 
-function setup({ probe, run, install, login, verifyApi, apiSearch, apiUser, apiThread, fetch: fetchImpl, maxConcurrent } = {}) {
+function setup({ probe, run, install, login, verifyApi, apiSearch, apiUser, apiThread, fetch: fetchImpl, maxConcurrent, oauthCallbackPort } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-x-conn-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
   const ctx = fakeContext()
@@ -88,6 +92,7 @@ function setup({ probe, run, install, login, verifyApi, apiSearch, apiUser, apiT
       ...(apiThread !== undefined ? { apiThread } : {}),
       ...(fetchImpl !== undefined ? { fetch: fetchImpl } : {}),
       ...(maxConcurrent !== undefined ? { maxConcurrent } : {}),
+      ...(oauthCallbackPort !== undefined ? { oauthCallbackPort } : {}),
     },
   })
   return { ctx, home, rt }
@@ -461,7 +466,7 @@ test('X connector lifecycle: connect, request_connector settle hint, query tools
   assert.equal(updated.ok, true)
   assert.equal(updated.value.connectors.find(c => c.id === 'x').cli.model, 'grok-4.7')
   assert.deepEqual(updated.value.connectors.find(c => c.id === 'x').offFor, ['b2'])
-  assert.deepEqual(rt.connectorOffFor('b2'), ['x_search_posts', 'x_get_user', 'x_get_thread'])
+  assert.deepEqual(rt.connectorOffFor('b2'), X_TOOL_NAMES)
   assert.deepEqual(rt.connectorOffFor('m1'), [])
 
   // 6. Authorized bot (m1) executes x_search_posts, x_get_user, and x_get_thread.
@@ -927,7 +932,7 @@ test('X connector X Platform API mode stores Bearer Token in Secrets vault, runs
 
   // Runtime 401 moves X to needs-sign-in and unmounts tools.
   rejectQueries = true
-  await assert.rejects(() => toolOf('x_search_posts').execute({ query: 'again' }, { agent: { id: 'm1' } }), /rejected the Bearer Token/)
+  await assert.rejects(() => toolOf('x_search_posts').execute({ query: 'again' }, { agent: { id: 'm1' } }), /rejected the credentials/)
   const after401 = await call(ctx, 'state')
   assert.equal(after401.value.connectors.connectors.find(c => c.id === 'x').state, 'needs-sign-in')
   assert.equal(toolOf('x_search_posts'), undefined)
@@ -950,4 +955,198 @@ test('X connector X Platform API mode stores Bearer Token in Secrets vault, runs
   assert.equal(cliRow.mode, 'cli')
   assert.equal(cliRow.state, 'ready')
   assert.equal(rt.secretValue(X_BEARER_SECRET), undefined)
+})
+
+test('X connector OAuth 2.0 PKCE completes callback, mounts all 14 tools, enforces Read-only, auto-refreshes on 401, and revokes on disconnect', async (t) => {
+  let tokenVersion = 1
+  const revokedTokens = []
+  const fakeFetch = async (url, init = {}) => {
+    const method = (init.method ?? 'GET').toUpperCase()
+    const auth = init.headers?.authorization ?? ''
+    if (url.endsWith('/oauth2/token')) {
+      const form = new URLSearchParams(String(init.body ?? ''))
+      const grant = form.get('grant_type')
+      if (grant === 'authorization_code') {
+        assert.equal(form.get('code'), 'auth-code-123')
+        assert.ok(form.get('code_verifier'))
+        assert.ok(auth.startsWith('Basic '), 'confidential client sends Basic Auth header')
+        return new Response(JSON.stringify({
+          token_type: 'bearer',
+          expires_in: 7200,
+          access_token: 'x-access-v1',
+          refresh_token: 'x-refresh-v1',
+          scope: 'tweet.read tweet.write users.read like.read like.write bookmark.read bookmark.write follows.read dm.read dm.write offline.access',
+        }), { status: 200 })
+      }
+      if (grant === 'refresh_token') {
+        assert.equal(form.get('refresh_token'), 'x-refresh-v1')
+        tokenVersion = 2
+        return new Response(JSON.stringify({
+          token_type: 'bearer',
+          expires_in: 7200,
+          access_token: 'x-access-v2',
+          refresh_token: 'x-refresh-v2',
+          scope: 'tweet.read tweet.write users.read like.read like.write bookmark.read bookmark.write follows.read dm.read dm.write offline.access',
+        }), { status: 200 })
+      }
+    }
+    if (url.endsWith('/oauth2/revoke')) {
+      const form = new URLSearchParams(String(init.body ?? ''))
+      revokedTokens.push(form.get('token'))
+      return new Response(JSON.stringify({ revoked: true }), { status: 200 })
+    }
+    if (url.includes('/users/me')) {
+      return new Response(JSON.stringify({
+        data: { id: '42', username: 'Fei2411', name: 'FeiZ', description: 'Builder', public_metrics: { followers_count: 100, following_count: 50, tweet_count: 20 } },
+      }), { status: 200 })
+    }
+    if (url.includes('/users/42/timelines/reverse_chronological')) {
+      if (tokenVersion === 1 && auth === 'Bearer x-access-v1') {
+        return new Response(JSON.stringify({ title: 'Unauthorized' }), { status: 401 })
+      }
+      assert.equal(auth, 'Bearer x-access-v2')
+      return new Response(JSON.stringify({
+        data: [{ id: '501', author_id: '7', text: 'Timeline post after refresh', created_at: '2026-12-10T01:00:00Z' }],
+        includes: { users: [{ id: '7', name: 'Alice', username: 'alice' }] },
+      }), { status: 200 })
+    }
+    if (url.includes('/users/42/mentions')) {
+      return new Response(JSON.stringify({
+        data: [{ id: '502', author_id: '7', text: '@Fei2411 hello!', created_at: '2026-12-10T02:00:00Z' }],
+        includes: { users: [{ id: '7', name: 'Alice', username: 'alice' }] },
+      }), { status: 200 })
+    }
+    if (url.includes('/users/42/bookmarks') && method === 'GET') {
+      return new Response(JSON.stringify({
+        data: [{ id: '503', author_id: '7', text: 'Saved bookmark', created_at: '2026-12-10T03:00:00Z' }],
+        includes: { users: [{ id: '7', name: 'Alice', username: 'alice' }] },
+      }), { status: 200 })
+    }
+    if (url.includes('/dm_events') && method === 'GET') {
+      return new Response(JSON.stringify({
+        data: [{ id: 'dm1', dm_conversation_id: 'conv1', sender_id: '7', text: 'Hey in DM', created_at: '2026-12-10T04:00:00Z' }],
+        includes: { users: [{ id: '7', name: 'Alice', username: 'alice' }] },
+      }), { status: 200 })
+    }
+    if (url.endsWith('/tweets') && method === 'POST') {
+      const body = JSON.parse(init.body)
+      return new Response(JSON.stringify({ data: { id: '777000123', text: body.text } }), { status: 201 })
+    }
+    if (url.endsWith('/tweets/777000123') && method === 'DELETE') {
+      return new Response(JSON.stringify({ data: { deleted: true } }), { status: 200 })
+    }
+    if (url.endsWith('/users/42/likes') && method === 'POST') {
+      return new Response(JSON.stringify({ data: { liked: true } }), { status: 200 })
+    }
+    if (url.endsWith('/users/42/retweets') && method === 'POST') {
+      return new Response(JSON.stringify({ data: { retweeted: true } }), { status: 200 })
+    }
+    if (url.endsWith('/users/42/bookmarks') && method === 'POST') {
+      return new Response(JSON.stringify({ data: { bookmarked: true } }), { status: 200 })
+    }
+    if (url.includes('/users/by/username/alice')) {
+      return new Response(JSON.stringify({ data: { id: '7', username: 'alice', name: 'Alice' } }), { status: 200 })
+    }
+    if (url.includes('/dm_conversations/with/7/messages') && method === 'POST') {
+      return new Response(JSON.stringify({ data: { dm_event_id: 'dm99', dm_conversation_id: 'conv1' } }), { status: 201 })
+    }
+    return new Response(JSON.stringify({ data: null }), { status: 200 })
+  }
+
+  const { ctx, home, rt } = setup({ fetch: fakeFetch, oauthCallbackPort: 0 })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const toolOf = name => rt.teamTools.find(d => d.name === name)
+
+  // Rejects secret-ref in clientSecret over HTTP.
+  const badSecretRef = await call(ctx, 'connector-connect', {
+    id: 'x',
+    mode: 'oauth',
+    clientId: 'cid-1',
+    clientSecret: 'secret-ref:0123456789abcdef0123456789abcdef',
+  })
+  assert.equal(badSecretRef.ok, false)
+
+  // Start OAuth 2.0 browser flow (ephemeral loopback port).
+  const started = await call(ctx, 'connector-connect', {
+    id: 'x',
+    mode: 'oauth',
+    clientId: 'cid-1',
+    clientSecret: 'csec-1',
+    includeDms: true,
+  })
+  assert.equal(started.ok, true)
+  const pendingRow = started.value.connectors.find(c => c.id === 'x')
+  assert.equal(pendingRow.state, 'connecting')
+  assert.equal(pendingRow.pending?.kind, 'browser')
+  const authUrl = new URL(pendingRow.pending.url)
+  assert.equal(authUrl.origin, 'https://x.com')
+  assert.equal(authUrl.pathname, '/i/oauth2/authorize')
+  assert.equal(authUrl.searchParams.get('client_id'), 'cid-1')
+  assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256')
+  assert.ok(authUrl.searchParams.get('scope').includes('dm.write'))
+  const redirectUri = authUrl.searchParams.get('redirect_uri')
+  const stateParam = authUrl.searchParams.get('state')
+
+  // Bad CSRF state is rejected on loopback callback.
+  const badCb = await fetch(`${redirectUri}?state=wrong&code=auth-code-123`)
+  assert.equal(badCb.status, 400)
+
+  // Valid loopback callback finishes PKCE exchange and mounts all 14 tools.
+  const goodCb = await fetch(`${redirectUri}?state=${encodeURIComponent(stateParam)}&code=auth-code-123`)
+  assert.equal(goodCb.status, 200)
+
+  const stateRes = await call(ctx, 'state')
+  const readyRow = stateRes.value.connectors.connectors.find(c => c.id === 'x')
+  assert.equal(readyRow.state, 'ready')
+  assert.equal(readyRow.mode, 'oauth')
+  assert.equal(readyRow.account, '@Fei2411')
+  assert.equal(readyRow.tools, 14)
+  assert.equal(readyRow.readOnly, false)
+  assert.equal(rt.secretValue(X_ACCESS_SECRET), 'x-access-v1')
+  assert.equal(rt.secretValue(X_REFRESH_SECRET), 'x-refresh-v1')
+  assert.equal(rt.secretValue(X_CLIENT_SECRET), 'csec-1')
+  const disk = readFileSync(join(home, 'state.json'), 'utf8')
+  assert.equal(disk.includes('x-access-v1'), false)
+  assert.equal(disk.includes('x-refresh-v1'), false)
+  assert.equal(disk.includes('csec-1'), false)
+
+  // Auto-refreshes transparently on HTTP 401 and rotates refresh token!
+  const timeline = await toolOf('x_get_home_timeline').execute({ limit: 5 }, { agent: { id: 'm1' } })
+  assert.match(timeline, /Timeline post after refresh/)
+  assert.equal(rt.secretValue(X_ACCESS_SECRET), 'x-access-v2')
+  assert.equal(rt.secretValue(X_REFRESH_SECRET), 'x-refresh-v2')
+
+  // Personal read & write tools execute cleanly.
+  assert.match(await toolOf('x_get_me').execute({}, { agent: { id: 'm1' } }), /@Fei2411/)
+  assert.match(await toolOf('x_get_mentions').execute({}, { agent: { id: 'm1' } }), /@Fei2411 hello!/)
+  assert.match(await toolOf('x_get_bookmarks').execute({}, { agent: { id: 'm1' } }), /Saved bookmark/)
+  assert.match(await toolOf('x_get_dms').execute({}, { agent: { id: 'm1' } }), /Hey in DM/)
+  assert.match(await toolOf('x_post_tweet').execute({ text: 'Shipped full X connector!' }, { agent: { id: 'm1' } }), /Published X post \(777000123\)/)
+  assert.match(await toolOf('x_like_post').execute({ url_or_id: '777000123' }, { agent: { id: 'm1' } }), /Liked X post 777000123/)
+  assert.match(await toolOf('x_repost').execute({ url_or_id: '777000123' }, { agent: { id: 'm1' } }), /Reposted X post 777000123/)
+  assert.match(await toolOf('x_bookmark_post').execute({ url_or_id: '777000123' }, { agent: { id: 'm1' } }), /Bookmarked X post 777000123/)
+  assert.match(await toolOf('x_send_dm').execute({ recipient: '@alice', text: 'Hi Alice' }, { agent: { id: 'm1' } }), /Sent X DM to @alice/)
+  assert.match(await toolOf('x_delete_tweet').execute({ url_or_id: '777000123' }, { agent: { id: 'm1' } }), /Deleted X post 777000123/)
+
+  // Enabling Read-only unmounts all 6 write tools immediately while keeping 8 read tools mounted.
+  const roRes = await call(ctx, 'connector-set', { id: 'x', readOnly: true })
+  assert.equal(roRes.ok, true)
+  const roRow = roRes.value.connectors.find(c => c.id === 'x')
+  assert.equal(roRow.readOnly, true)
+  assert.equal(roRow.tools, 8)
+  assert.equal(toolOf('x_post_tweet'), undefined)
+  assert.equal(toolOf('x_send_dm'), undefined)
+  assert.ok(toolOf('x_get_home_timeline'))
+
+  // Disconnect revokes tokens best-effort and wipes all OAuth secrets from vault.
+  const disc = await call(ctx, 'connector-disconnect', { id: 'x' })
+  assert.equal(disc.ok, true)
+  assert.equal(disc.value.connectors.find(c => c.id === 'x').state, 'off')
+  assert.equal(disc.value.connectors.find(c => c.id === 'x').mode, 'oauth')
+  assert.equal(rt.secretValue(X_ACCESS_SECRET), undefined)
+  assert.equal(rt.secretValue(X_REFRESH_SECRET), undefined)
+  assert.equal(rt.secretValue(X_CLIENT_SECRET), undefined)
+  await new Promise(r => setTimeout(r, 20))
+  assert.ok(revokedTokens.includes('x-refresh-v2'))
+  assert.ok(revokedTokens.includes('x-access-v2'))
 })

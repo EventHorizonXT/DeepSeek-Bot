@@ -73,7 +73,7 @@ export const CATALOG = [
   },
   {
     id: 'x', name: 'X', category: 'search',
-    about: 'Search public X posts, profiles, and threads',
+    about: 'Search, read, and post on X',
     auth: { kind: 'cli', cli: 'grok' },
   },
   { id: 'mail', name: 'Mailbox', category: 'mail', about: 'Read and send email over IMAP and SMTP', auth: { kind: 'none' } },

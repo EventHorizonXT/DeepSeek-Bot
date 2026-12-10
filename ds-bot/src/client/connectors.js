@@ -203,23 +203,41 @@ export function useAutoOpenCliSignIn(connector, enabled = true) {
 
 const X_MODES = [['cli', 'Grok CLI'], ['api', 'X Platform API']]
 const X_CONSOLE_URL = 'https://console.x.com'
+const X_DEFAULT_REDIRECT_URI = 'http://127.0.0.1:56122/callback'
 
 function CliPanel({ connector, actions, run, onCliConnect, readOnly, busy = false, xMode = 'cli', onModeChange }) {
   const cli = connector.cli ?? {}
+  const redirectUri = connector.redirectUri || X_DEFAULT_REDIRECT_URI
   const [command, setCommand] = useState(cli.command ?? '')
   const [showPath, setShowPath] = useState(Boolean(cli.command))
+  const [apiAuth, setApiAuth] = useState(connector.mode === 'api' ? 'bearer' : 'oauth')
   const [bearerToken, setBearerToken] = useState('')
+  const [clientId, setClientId] = useState(connector.clientId ?? '')
+  const [clientSecret, setClientSecret] = useState('')
+  const [includeDms, setIncludeDms] = useState(connector.includeDms === true)
+  const uriCopies = useSyncExternalStore(watchCopies, () => codeCopies.get(redirectUri) ?? 0)
   useEffect(() => {
     setCommand(cli.command ?? '')
     if (cli.command) setShowPath(true)
   }, [cli.command])
+  useEffect(() => {
+    if (connector.mode === 'api') setApiAuth('bearer')
+    else if (connector.mode === 'oauth') setApiAuth('oauth')
+  }, [connector.mode])
+  useEffect(() => {
+    if (connector.clientId) setClientId(connector.clientId)
+  }, [connector.clientId])
+  useEffect(() => {
+    setIncludeDms(connector.includeDms === true)
+  }, [connector.includeDms])
+
   const dirty = command.trim() !== (cli.command ?? '')
   const settingUp = connector.state === 'connecting' && Boolean(cli.setup)
   if (settingUp || connector.pending) return null
 
   const ready = connector.state === 'ready'
   if (ready) {
-    if (readOnly || connector.mode === 'api') return null
+    if (readOnly || connector.mode === 'api' || connector.mode === 'oauth') return null
     return h('div', { className: 'bt-connector-form' },
       !showPath ? h('div', { className: 'bt-connector-form-row' },
         h('button', { type: 'button', className: 'bt-connector-link', onClick: () => setShowPath(true) }, t('Custom CLI path'))) : null,
@@ -260,10 +278,30 @@ function CliPanel({ connector, actions, run, onCliConnect, readOnly, busy = fals
       : connector.state === 'error'
         ? t('Try again')
         : t('Connect')
+  const oauthReady = clientId.trim() !== ''
+  const secretPlaceholder = connector.hasClientSecret && clientId.trim() === (connector.clientId ?? '')
+    ? t('Client secret (saved)')
+    : t('Client secret (optional)')
 
   const connectApi = () => {
     if (busy || bearerToken.trim() === '') return
     void run(actions.connectorConnect(connector.id, { mode: 'api', bearerToken: bearerToken.trim() }), () => { setBearerToken('') })
+  }
+
+  const connectOAuth = () => {
+    if (busy || !oauthReady) return
+    const win = reserveWindow()
+    const payload = {
+      mode: 'oauth',
+      clientId: clientId.trim(),
+      includeDms,
+      ...(clientSecret.trim() !== '' ? { clientSecret: clientSecret.trim() } : {}),
+    }
+    void run(
+      actions.connectorConnect(connector.id, payload),
+      (view) => { setClientSecret(''); openSignIn(win, connector.id, view) },
+      () => win.close(),
+    )
   }
 
   return h('div', { className: 'bt-connector-form bt-x-form' },
@@ -277,17 +315,53 @@ function CliPanel({ connector, actions, run, onCliConnect, readOnly, busy = fals
       }, t(label)))),
     h('div', { className: 'bt-x-body' },
       xMode === 'api'
-        ? [
-          h('label', { key: 'token', className: 'bt-q-field bt-secret-field bt-x-field' },
-            h(MaskedInput, {
-              value: bearerToken,
-              onChange: setBearerToken,
-              onEnter: connectApi,
-              label: t('X API Bearer Token'),
-              disabled: busy,
-            })),
-          h('span', { key: 'hint', className: 'bt-x-hint', title: apiHint }, apiHint),
-        ]
+        ? (apiAuth === 'oauth'
+          ? [
+            h('div', { key: 'uri', className: 'bt-x-uri-row' },
+              h('span', { className: 'bt-x-uri-label' }, t('Callback URL')),
+              h('code', { className: 'bt-connector-uri bt-x-uri' }, redirectUri),
+              h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => void copyCode(redirectUri) }, t('Copy')),
+              h('span', { className: 'bt-connector-copied', role: 'status' },
+                uriCopies > 0 ? h('span', { key: uriCopies, className: 'bt-connector-copied-text' }, h(CheckIcon), t('Copied')) : null)),
+            h('div', { key: 'creds', className: 'bt-provider-pair' },
+              h('input', {
+                className: 'bt-input',
+                'aria-label': t('Client ID'),
+                placeholder: t('Client ID'),
+                value: clientId,
+                spellCheck: false,
+                autoComplete: 'off',
+                disabled: busy,
+                onChange: e => setClientId(e.target.value),
+                onKeyDown: e => { if (e.key === 'Enter' && oauthReady) connectOAuth() },
+              }),
+              h('label', { className: 'bt-q-field bt-secret-field bt-x-field' },
+                h(MaskedInput, {
+                  value: clientSecret,
+                  onChange: setClientSecret,
+                  onEnter: connectOAuth,
+                  label: secretPlaceholder,
+                  disabled: busy,
+                }))),
+            h('div', { key: 'opts', className: 'bt-x-subrow' },
+              h('span', { className: 'bt-x-dm-toggle' },
+                h(Switch, { label: t('Direct messages'), on: includeDms, disabled: busy, onChange: setIncludeDms }),
+                h('span', { className: 'bt-x-hint' }, t('Direct messages'))),
+              h('button', { type: 'button', className: 'bt-connector-link', disabled: busy, onClick: () => setApiAuth('bearer') }, t('Use Bearer Token instead'))),
+          ]
+          : [
+            h('label', { key: 'token', className: 'bt-q-field bt-secret-field bt-x-field' },
+              h(MaskedInput, {
+                value: bearerToken,
+                onChange: setBearerToken,
+                onEnter: connectApi,
+                label: t('X API Bearer Token'),
+                disabled: busy,
+              })),
+            h('div', { key: 'hint', className: 'bt-x-subrow' },
+              h('span', { className: 'bt-x-hint', title: apiHint }, apiHint),
+              h('button', { type: 'button', className: 'bt-connector-link', disabled: busy, onClick: () => setApiAuth('oauth') }, t('Use OAuth 2.0 instead'))),
+          ])
         : showPath
           ? [
             h('div', { key: 'path', className: 'bt-x-path-row' },
@@ -327,12 +401,19 @@ function CliPanel({ connector, actions, run, onCliConnect, readOnly, busy = fals
             !showPath ? h('button', { key: 'path', type: 'button', className: 'bt-connector-link', onClick: () => setShowPath(true) }, t('Custom CLI path')) : null,
           ]),
       xMode === 'api'
-        ? h('button', {
-          type: 'button',
-          className: 'bt-soft bt-soft-sm',
-          disabled: busy || bearerToken.trim() === '',
-          onClick: connectApi,
-        }, busy ? t('Connecting…') : t('Connect'))
+        ? (apiAuth === 'oauth'
+          ? h('button', {
+            type: 'button',
+            className: 'bt-soft bt-soft-sm',
+            disabled: busy || !oauthReady,
+            onClick: connectOAuth,
+          }, busy ? t('Connecting…') : t('Sign in with X'))
+          : h('button', {
+            type: 'button',
+            className: 'bt-soft bt-soft-sm',
+            disabled: busy || bearerToken.trim() === '',
+            onClick: connectApi,
+          }, busy ? t('Connecting…') : t('Connect')))
         : h('button', {
           type: 'button',
           className: 'bt-soft bt-soft-sm',
@@ -345,7 +426,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, initialErro
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(initialError)
-  const [xMode, setXMode] = useState(connector.mode === 'api' ? 'api' : 'cli')
+  const [xMode, setXMode] = useState(connector.mode === 'api' || connector.mode === 'oauth' ? 'api' : 'cli')
   useEffect(() => {
     if (initialError) setError(initialError)
   }, [initialError])
@@ -353,7 +434,8 @@ export function ConnectorRow({ connector, actions, readOnly = false, initialErro
     if (connector.state === 'ready') setError(null)
   }, [connector.state])
   useEffect(() => {
-    if (connector.mode === 'api' || connector.mode === 'cli') setXMode(connector.mode)
+    if (connector.mode === 'api' || connector.mode === 'oauth') setXMode('api')
+    else if (connector.mode === 'cli') setXMode('cli')
   }, [connector.mode])
   useAutoOpenCliSignIn(connector, connector.auth?.kind === 'cli')
   const run = (task, after, failed) => {
@@ -922,8 +1004,13 @@ export const CONNECTOR_CSS = `
 .bt-connector-bot .bt-set-copy{min-width:0}
 .bt-x-form{gap:10px}
 .bt-x-seg{align-self:flex-start}
-.bt-x-body{display:flex;flex-direction:column;justify-content:center;gap:6px;height:58px;min-width:0}
+.bt-x-body{display:flex;flex-direction:column;justify-content:center;gap:8px;height:108px;min-width:0}
 .bt-x-field{flex:none;height:36px;align-items:center}
+.bt-x-uri-row{display:flex;align-items:center;gap:8px;height:28px;min-width:0}
+.bt-x-uri-label{flex:none;font-size:12px;line-height:16px;color:var(--bt-ink-2)}
+.bt-x-uri{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;word-break:normal}
+.bt-x-subrow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:22px;min-width:0}
+.bt-x-dm-toggle{display:inline-flex;align-items:center;gap:8px;min-width:0}
 .bt-x-path-row{display:flex;align-items:center;gap:6px;height:36px;min-width:0}
 .bt-x-path-row .bt-input{flex:1;min-width:0}
 .bt-x-summary{font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

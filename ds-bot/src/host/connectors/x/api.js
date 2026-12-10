@@ -1,8 +1,11 @@
-// Official X Platform API v2 client (`https://api.x.com/2`) for the built-in X
-// connector. Uses a user-provided Bearer Token stored in DS Bot's encrypted
-// Secrets vault (`scope: []`), pins all requests strictly to `api.x.com` /
-// `api.twitter.com` with redirects disabled so credentials never leak, and
-// returns the exact normalized shapes consumed by X connector formatters.
+// Official X Platform API v2 client (`https://api.x.com/2`) and OAuth 2.0 PKCE
+// helper for the built-in X connector. Supports both App-Only Bearer Tokens
+// (read-only public data) and User OAuth 2.0 PKCE with `offline.access` auto-
+// refresh (full read/write timelines, bookmarks, posting, engagement, and DMs).
+// All credentials stay strictly in DS Bot's encrypted Secrets vault (`scope: []`),
+// every request is pinned to `api.x.com` / `api.twitter.com`, and redirects are
+// refused so credentials never leak.
+import { createHash, randomBytes } from 'node:crypto'
 import {
   DEFAULT_LIMIT,
   MAX_QUERY_LENGTH,
@@ -14,14 +17,38 @@ import {
 } from './runner.js'
 
 export const DEFAULT_X_API_BASE = 'https://api.x.com/2'
+export const X_AUTHORIZE_URL = 'https://x.com/i/oauth2/authorize'
 export const X_CONSOLE_URL = 'https://console.x.com'
+export const X_OAUTH_CALLBACK_PORT = 56122
+
 export const X_BEARER_SECRET = 'CONNECTOR_X_BEARER_TOKEN'
+export const X_ACCESS_SECRET = 'CONNECTOR_X_ACCESS_TOKEN'
+export const X_REFRESH_SECRET = 'CONNECTOR_X_REFRESH_TOKEN'
+export const X_CLIENT_SECRET = 'CONNECTOR_X_CLIENT_SECRET'
+
+export const X_CORE_SCOPES = [
+  'tweet.read',
+  'tweet.write',
+  'users.read',
+  'like.read',
+  'like.write',
+  'bookmark.read',
+  'bookmark.write',
+  'follows.read',
+  'offline.access',
+]
+export const X_DM_SCOPES = ['dm.read', 'dm.write']
 
 const ALLOWED_API_HOSTS = new Set(['api.x.com', 'api.twitter.com'])
 const API_TIMEOUT_MS = 20_000
+const REVOKE_TIMEOUT_MS = 5_000
 const MAX_API_BODY_BYTES = 2 * 1024 * 1024
 const MAX_TOKEN_LENGTH = 4096
+const MAX_TWEET_TEXT_LENGTH = 25_000
+const MAX_DM_TEXT_LENGTH = 10_000
 const PRINTABLE_ASCII_RE = /^[\x21-\x7E]+$/
+const NUMERIC_ID_RE = /^\d{1,30}$/
+const TERMINAL_OAUTH_ERRORS = new Set(['invalid_grant', 'invalid_token', 'access_denied', 'invalid_client', 'unauthorized_client'])
 
 export function isPinnedXApiBase(raw) {
   if (typeof raw !== 'string' || raw.includes('\\')) return false
@@ -46,6 +73,59 @@ export function validateBearerToken(raw) {
   return token
 }
 
+export function validateClientId(raw) {
+  const id = typeof raw === 'string' ? raw.trim() : ''
+  if (id === '') throw new Error('Enter your X OAuth 2.0 Client ID.')
+  if (id.length > 512 || !PRINTABLE_ASCII_RE.test(id)) {
+    throw new Error('Invalid X OAuth 2.0 Client ID.')
+  }
+  return id
+}
+
+export function validateClientSecret(raw) {
+  if (raw === undefined || raw === null) return undefined
+  const secret = String(raw).trim()
+  if (secret === '') return undefined
+  if (secret.length > MAX_TOKEN_LENGTH || !PRINTABLE_ASCII_RE.test(secret)) {
+    throw new Error('Invalid X OAuth 2.0 Client Secret.')
+  }
+  return secret
+}
+
+export function parseScopeList(raw) {
+  if (Array.isArray(raw)) {
+    return [...new Set(raw.map(s => String(s ?? '').trim()).filter(Boolean))]
+  }
+  if (typeof raw === 'string') {
+    return [...new Set(raw.trim().split(/\s+/).filter(Boolean))]
+  }
+  return []
+}
+
+export function scopesForOAuth(includeDms = false) {
+  return includeDms ? [...X_CORE_SCOPES, ...X_DM_SCOPES] : [...X_CORE_SCOPES]
+}
+
+export function createPkcePair() {
+  const verifier = randomBytes(32).toString('base64url')
+  const challenge = createHash('sha256').update(verifier).digest('base64url')
+  return { verifier, challenge }
+}
+
+export function buildXAuthorizeUrl({ clientId, redirectUri, state, codeChallenge, includeDms = false, authorizeUrl = X_AUTHORIZE_URL } = {}) {
+  const safeClientId = validateClientId(clientId)
+  const params = new URLSearchParams({
+    response_type: 'code',
+    client_id: safeClientId,
+    redirect_uri: String(redirectUri),
+    scope: scopesForOAuth(includeDms).join(' '),
+    state: String(state),
+    code_challenge: String(codeChallenge),
+    code_challenge_method: 'S256',
+  })
+  return `${authorizeUrl}?${params.toString()}`
+}
+
 function resolveApiBase(override) {
   if (typeof override === 'string' && override.trim() !== '') {
     const trimmed = override.trim().replace(/\/+$/, '')
@@ -59,6 +139,9 @@ function resolveApiBase(override) {
 
 function extractApiErrorDetail(payload, fallbackText = '') {
   if (payload && typeof payload === 'object') {
+    if (typeof payload.error_description === 'string' && payload.error_description.trim() !== '') {
+      return payload.error_description.trim()
+    }
     if (typeof payload.detail === 'string' && payload.detail.trim() !== '') return payload.detail.trim()
     if (Array.isArray(payload.errors)) {
       for (const entry of payload.errors) {
@@ -72,11 +155,18 @@ function extractApiErrorDetail(payload, fallbackText = '') {
   return String(fallbackText ?? '').trim().slice(0, 240)
 }
 
-function classifyXApiHttpError(status, payload, rawText) {
+function classifyXApiHttpError(status, payload, rawText, { oauthTokenFlow = false } = {}) {
   const detail = extractApiErrorDetail(payload, rawText).slice(0, 240)
+  const oauthError = typeof payload?.error === 'string' ? payload.error.trim().toLowerCase() : ''
+  if (oauthTokenFlow && (status === 401 || TERMINAL_OAUTH_ERRORS.has(oauthError))) {
+    return Object.assign(
+      new Error(`X sign-in session expired or was revoked${detail ? `: ${detail}` : '. Sign in again.'}`),
+      { code: 'x/needs-sign-in', status, oauthError },
+    )
+  }
   if (status === 401) {
     return Object.assign(
-      new Error('X Platform API rejected the Bearer Token. Update your token and reconnect.'),
+      new Error('X Platform API rejected the credentials. Sign in or update your token and reconnect.'),
       { code: 'x/needs-sign-in', status },
     )
   }
@@ -89,7 +179,7 @@ function classifyXApiHttpError(status, payload, rawText) {
   if (status === 403) {
     return Object.assign(
       new Error(`X Platform API refused the request${detail ? `: ${detail}` : '.'}`),
-      { code: 'x/quota', status },
+      { code: 'x/forbidden', status },
     )
   }
   if (status === 429) {
@@ -137,32 +227,50 @@ async function readBoundedText(response, maxBytes = MAX_API_BODY_BYTES) {
   return Buffer.concat(chunks).toString('utf8')
 }
 
-async function xApiGet(pathAndQuery, {
+async function xApiRequest(pathAndQuery, {
+  method = 'GET',
   token,
+  headers: extraHeaders,
+  jsonBody,
+  formBody,
   apiBase,
   fetchImpl = fetch,
   signal,
   timeoutMs = API_TIMEOUT_MS,
   allowStatus = null,
+  oauthTokenFlow = false,
 } = {}) {
-  const safeToken = validateBearerToken(token)
   const base = resolveApiBase(apiBase)
   const url = `${base}${pathAndQuery.startsWith('/') ? pathAndQuery : `/${pathAndQuery}`}`
   if (!isPinnedXApiBase(url)) {
     throw new Error('X Platform API URL must stay on api.x.com.')
+  }
+  const headers = {
+    accept: 'application/json',
+    'user-agent': 'ds-bot-x-connector/1.0',
+    ...extraHeaders,
+  }
+  if (token !== undefined) {
+    const safeToken = validateBearerToken(token)
+    headers.authorization = `Bearer ${safeToken}`
+  }
+  let body
+  if (jsonBody !== undefined) {
+    headers['content-type'] = 'application/json'
+    body = JSON.stringify(jsonBody)
+  } else if (formBody !== undefined) {
+    headers['content-type'] = 'application/x-www-form-urlencoded'
+    body = formBody instanceof URLSearchParams ? formBody.toString() : String(formBody)
   }
   const timer = AbortSignal.timeout(timeoutMs)
   const reqSignal = signal ? AbortSignal.any([signal, timer]) : timer
   let response
   try {
     response = await fetchImpl(url, {
-      method: 'GET',
+      method,
       redirect: 'manual',
-      headers: {
-        authorization: `Bearer ${safeToken}`,
-        accept: 'application/json',
-        'user-agent': 'ds-bot-x-connector/1.0',
-      },
+      headers,
+      ...(body !== undefined ? { body } : {}),
       signal: reqSignal,
     })
   } catch (error) {
@@ -190,9 +298,123 @@ async function xApiGet(pathAndQuery, {
     return { status: response.status, ok: response.ok, payload, rawText }
   }
   if (!response.ok) {
-    throw classifyXApiHttpError(response.status, payload, rawText)
+    throw classifyXApiHttpError(response.status, payload, rawText, { oauthTokenFlow })
   }
   return { status: response.status, ok: true, payload: payload ?? {}, rawText }
+}
+
+function basicAuthHeader(clientId, clientSecret) {
+  const encoded = Buffer.from(`${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`, 'utf8').toString('base64')
+  return `Basic ${encoded}`
+}
+
+function normalizeOAuthTokenPayload(payload) {
+  const accessToken = typeof payload?.access_token === 'string' ? payload.access_token.trim() : ''
+  if (accessToken === '') {
+    throw Object.assign(new Error('X OAuth token response did not include an access token.'), { code: 'x/failed' })
+  }
+  const refreshToken = typeof payload?.refresh_token === 'string' && payload.refresh_token.trim() !== ''
+    ? payload.refresh_token.trim()
+    : undefined
+  const expiresIn = Number(payload?.expires_in)
+  const expiresAt = Number.isFinite(expiresIn) && expiresIn > 0
+    ? Date.now() + expiresIn * 1000
+    : Date.now() + 7200 * 1000
+  const scopes = parseScopeList(payload?.scope)
+  return { accessToken, refreshToken, expiresAt, scopes }
+}
+
+export async function exchangeXAuthCode({
+  code,
+  codeVerifier,
+  clientId,
+  clientSecret,
+  redirectUri,
+  apiBase,
+  fetchImpl = fetch,
+  signal,
+} = {}) {
+  const safeClientId = validateClientId(clientId)
+  const safeSecret = validateClientSecret(clientSecret)
+  const form = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code: String(code ?? '').trim(),
+    redirect_uri: String(redirectUri ?? ''),
+    code_verifier: String(codeVerifier ?? ''),
+    client_id: safeClientId,
+  })
+  const headers = safeSecret ? { authorization: basicAuthHeader(safeClientId, safeSecret) } : undefined
+  const res = await xApiRequest('/oauth2/token', {
+    method: 'POST',
+    headers,
+    formBody: form,
+    apiBase,
+    fetchImpl,
+    signal,
+    oauthTokenFlow: true,
+  })
+  return normalizeOAuthTokenPayload(res.payload)
+}
+
+export async function refreshXAccessToken({
+  refreshToken,
+  clientId,
+  clientSecret,
+  apiBase,
+  fetchImpl = fetch,
+  signal,
+} = {}) {
+  const safeClientId = validateClientId(clientId)
+  const safeSecret = validateClientSecret(clientSecret)
+  const safeRefresh = validateBearerToken(refreshToken)
+  const form = new URLSearchParams({
+    grant_type: 'refresh_token',
+    refresh_token: safeRefresh,
+    client_id: safeClientId,
+  })
+  const headers = safeSecret ? { authorization: basicAuthHeader(safeClientId, safeSecret) } : undefined
+  const res = await xApiRequest('/oauth2/token', {
+    method: 'POST',
+    headers,
+    formBody: form,
+    apiBase,
+    fetchImpl,
+    signal,
+    oauthTokenFlow: true,
+  })
+  return normalizeOAuthTokenPayload(res.payload)
+}
+
+export async function revokeXOAuthToken({
+  token,
+  tokenTypeHint,
+  clientId,
+  clientSecret,
+  apiBase,
+  fetchImpl = fetch,
+} = {}) {
+  if (!token || !clientId) return false
+  try {
+    const safeClientId = validateClientId(clientId)
+    const safeSecret = validateClientSecret(clientSecret)
+    const form = new URLSearchParams({
+      token: String(token),
+      client_id: safeClientId,
+      ...(tokenTypeHint ? { token_type_hint: String(tokenTypeHint) } : {}),
+    })
+    const headers = safeSecret ? { authorization: basicAuthHeader(safeClientId, safeSecret) } : undefined
+    await xApiRequest('/oauth2/revoke', {
+      method: 'POST',
+      headers,
+      formBody: form,
+      apiBase,
+      fetchImpl,
+      timeoutMs: REVOKE_TIMEOUT_MS,
+    })
+    return true
+  } catch {
+    return false
+  }
 }
 
 function formatMetrics(metrics) {
@@ -229,6 +451,7 @@ function mapTweet(tweet, usersMap, fallbackHandle = '') {
   const id = String(tweet?.id ?? '').trim()
   const url = id ? (handle ? `https://x.com/${handle}/status/${id}` : `https://x.com/i/web/status/${id}`) : ''
   return {
+    id,
     author,
     handle,
     text: String(tweet?.text ?? '').trim(),
@@ -238,11 +461,23 @@ function mapTweet(tweet, usersMap, fallbackHandle = '') {
   }
 }
 
+function normalizeUserId(raw) {
+  const id = String(raw ?? '').trim()
+  if (!NUMERIC_ID_RE.test(id)) throw new Error('A valid numeric X user ID is required.')
+  return id
+}
+
+function normalizeTweetIdInput(raw, fieldName = 'post') {
+  const target = normalizePostTarget(raw)
+  if (!NUMERIC_ID_RE.test(target.id)) throw new Error(`Invalid ${fieldName} ID.`)
+  return target
+}
+
 export async function verifyXApiToken({ token, apiBase, fetchImpl = fetch, signal } = {}) {
   const safeToken = validateBearerToken(token)
-  // Try /users/me first (succeeds for OAuth 2.0 user tokens and identifies @username;
+  // Try /users/me first (succeeds for OAuth 2.0 user tokens and identifies @username + userId;
   // App-Only Bearer Tokens receive HTTP 403 and fall through to /users/by/username/X).
-  const me = await xApiGet('/users/me?user.fields=username,name', {
+  const me = await xApiRequest('/users/me?user.fields=username,name', {
     token: safeToken,
     apiBase,
     fetchImpl,
@@ -250,9 +485,14 @@ export async function verifyXApiToken({ token, apiBase, fetchImpl = fetch, signa
     allowStatus: new Set([403]),
   })
   if (me.ok && typeof me.payload?.data?.username === 'string' && me.payload.data.username.trim() !== '') {
-    return { ok: true, account: `@${me.payload.data.username.trim()}`, authType: 'oauth2-user' }
+    return {
+      ok: true,
+      account: `@${me.payload.data.username.trim()}`,
+      userId: typeof me.payload.data.id === 'string' ? me.payload.data.id : undefined,
+      authType: 'oauth2-user',
+    }
   }
-  const appCheck = await xApiGet('/users/by/username/X?user.fields=username', {
+  const appCheck = await xApiRequest('/users/by/username/X?user.fields=username', {
     token: safeToken,
     apiBase,
     fetchImpl,
@@ -262,6 +502,35 @@ export async function verifyXApiToken({ token, apiBase, fetchImpl = fetch, signa
     throw Object.assign(new Error('X Platform API verification returned an unexpected response.'), { code: 'x/failed' })
   }
   return { ok: true, account: 'X Platform API', authType: 'app-bearer' }
+}
+
+export async function getMeViaApi({ token, apiBase, fetchImpl = fetch, signal } = {}) {
+  const params = new URLSearchParams({
+    'user.fields': 'name,username,description,public_metrics,verified,created_at',
+  })
+  const res = await xApiRequest(`/users/me?${params.toString()}`, { token, apiBase, fetchImpl, signal })
+  const user = res.payload?.data
+  if (!user || typeof user.id !== 'string') {
+    throw Object.assign(new Error('X Platform API did not return the authenticated user profile.'), { code: 'x/failed' })
+  }
+  const handle = String(user.username ?? '').trim()
+  const profileUrl = handle ? `https://x.com/${handle}` : 'https://x.com'
+  return {
+    data: {
+      id: user.id,
+      handle,
+      name: String(user.name ?? ''),
+      bio: String(user.description ?? ''),
+      followers: formatCount(user.public_metrics?.followers_count),
+      following: formatCount(user.public_metrics?.following_count),
+      postsCount: formatCount(user.public_metrics?.tweet_count),
+      verified: user.verified === true,
+      url: profileUrl,
+      recent_posts: [],
+      citations: [profileUrl],
+    },
+    meta: { userId: user.id, handle },
+  }
 }
 
 export async function searchPostsViaApi({
@@ -310,7 +579,7 @@ export async function searchPostsViaApi({
   if (dates.from) params.set('start_time', `${dates.from}T00:00:00Z`)
   if (dates.to) params.set('end_time', `${dates.to}T23:59:59Z`)
 
-  const res = await xApiGet(`/tweets/search/recent?${params.toString()}`, { token, apiBase, fetchImpl, signal })
+  const res = await xApiRequest(`/tweets/search/recent?${params.toString()}`, { token, apiBase, fetchImpl, signal })
   const usersMap = usersById(res.payload?.includes)
   const rawTweets = Array.isArray(res.payload?.data) ? res.payload.data.slice(0, safeLimit) : []
   const posts = rawTweets.map(tweet => mapTweet(tweet, usersMap))
@@ -338,7 +607,7 @@ export async function getUserViaApi({
   const userParams = new URLSearchParams({
     'user.fields': 'name,username,description,public_metrics,verified,created_at',
   })
-  const userRes = await xApiGet(`/users/by/username/${encodeURIComponent(cleanHandle)}?${userParams.toString()}`, {
+  const userRes = await xApiRequest(`/users/by/username/${encodeURIComponent(cleanHandle)}?${userParams.toString()}`, {
     token,
     apiBase,
     fetchImpl,
@@ -365,7 +634,7 @@ export async function getUserViaApi({
       max_results: String(Math.max(5, Math.min(30, safeLimit))),
       'tweet.fields': 'created_at,public_metrics',
     })
-    const tweetsRes = await xApiGet(`/users/${encodeURIComponent(user.id)}/tweets?${tweetParams.toString()}`, {
+    const tweetsRes = await xApiRequest(`/users/${encodeURIComponent(user.id)}/tweets?${tweetParams.toString()}`, {
       token,
       apiBase,
       fetchImpl,
@@ -382,6 +651,7 @@ export async function getUserViaApi({
   const citations = [profileUrl, ...recentPosts.map(p => p.url).filter(Boolean)]
   return {
     data: {
+      id: user.id,
       handle: user.username || cleanHandle,
       name: String(user.name ?? ''),
       bio: String(user.description ?? ''),
@@ -405,14 +675,14 @@ export async function getThreadViaApi({
   fetchImpl = fetch,
   signal,
 } = {}) {
-  const target = normalizePostTarget(urlOrId)
+  const target = normalizeTweetIdInput(urlOrId, 'post')
   const safeMax = clampLimit(maxReplies, 15)
   const postParams = new URLSearchParams({
     'tweet.fields': 'created_at,public_metrics,author_id,conversation_id',
     expansions: 'author_id',
     'user.fields': 'name,username,verified',
   })
-  const rootRes = await xApiGet(`/tweets/${encodeURIComponent(target.id)}?${postParams.toString()}`, {
+  const rootRes = await xApiRequest(`/tweets/${encodeURIComponent(target.id)}?${postParams.toString()}`, {
     token,
     apiBase,
     fetchImpl,
@@ -447,7 +717,7 @@ export async function getThreadViaApi({
       expansions: 'author_id',
       'user.fields': 'name,username',
     })
-    const repliesRes = await xApiGet(`/tweets/search/recent?${replyParams.toString()}`, {
+    const repliesRes = await xApiRequest(`/tweets/search/recent?${replyParams.toString()}`, {
       token,
       apiBase,
       fetchImpl,
@@ -479,5 +749,274 @@ export async function getThreadViaApi({
       citations,
     },
     meta: target,
+  }
+}
+
+async function fetchUserTimeline({
+  path,
+  token,
+  limit = DEFAULT_LIMIT,
+  minResults = 5,
+  emptyLabel,
+  foundLabel,
+  apiBase,
+  fetchImpl = fetch,
+  signal,
+}) {
+  const safeLimit = clampLimit(limit, DEFAULT_LIMIT)
+  const params = new URLSearchParams({
+    max_results: String(Math.max(minResults, Math.min(30, safeLimit))),
+    'tweet.fields': 'created_at,public_metrics,author_id,conversation_id',
+    expansions: 'author_id',
+    'user.fields': 'name,username,verified',
+  })
+  const res = await xApiRequest(`${path}?${params.toString()}`, { token, apiBase, fetchImpl, signal })
+  const usersMap = usersById(res.payload?.includes)
+  const rawTweets = Array.isArray(res.payload?.data) ? res.payload.data.slice(0, safeLimit) : []
+  const posts = rawTweets.map(tweet => mapTweet(tweet, usersMap))
+  const citations = posts.map(p => p.url).filter(Boolean)
+  const summary = posts.length > 0
+    ? `${foundLabel} (${posts.length} post${posts.length === 1 ? '' : 's'}).`
+    : emptyLabel
+  return { data: { summary, posts, citations }, meta: { limit: safeLimit } }
+}
+
+export async function getHomeTimelineViaApi({ token, userId, limit = DEFAULT_LIMIT, apiBase, fetchImpl = fetch, signal } = {}) {
+  const safeId = normalizeUserId(userId)
+  return fetchUserTimeline({
+    path: `/users/${encodeURIComponent(safeId)}/timelines/reverse_chronological`,
+    token,
+    limit,
+    minResults: 5,
+    foundLabel: 'Home timeline',
+    emptyLabel: 'No recent posts in your home timeline.',
+    apiBase,
+    fetchImpl,
+    signal,
+  })
+}
+
+export async function getMentionsViaApi({ token, userId, limit = DEFAULT_LIMIT, apiBase, fetchImpl = fetch, signal } = {}) {
+  const safeId = normalizeUserId(userId)
+  return fetchUserTimeline({
+    path: `/users/${encodeURIComponent(safeId)}/mentions`,
+    token,
+    limit,
+    minResults: 5,
+    foundLabel: 'Recent mentions',
+    emptyLabel: 'No recent mentions found.',
+    apiBase,
+    fetchImpl,
+    signal,
+  })
+}
+
+export async function getBookmarksViaApi({ token, userId, limit = DEFAULT_LIMIT, apiBase, fetchImpl = fetch, signal } = {}) {
+  const safeId = normalizeUserId(userId)
+  return fetchUserTimeline({
+    path: `/users/${encodeURIComponent(safeId)}/bookmarks`,
+    token,
+    limit,
+    minResults: 5,
+    foundLabel: 'Bookmarked posts',
+    emptyLabel: 'No bookmarks found.',
+    apiBase,
+    fetchImpl,
+    signal,
+  })
+}
+
+export async function getDmsViaApi({ token, limit = 15, apiBase, fetchImpl = fetch, signal } = {}) {
+  const safeLimit = clampLimit(limit, 15)
+  const params = new URLSearchParams({
+    max_results: String(Math.max(1, Math.min(30, safeLimit))),
+    'dm_event.fields': 'id,text,sender_id,created_at,dm_conversation_id,event_type',
+    expansions: 'sender_id',
+    'user.fields': 'name,username',
+  })
+  const res = await xApiRequest(`/dm_events?${params.toString()}`, { token, apiBase, fetchImpl, signal })
+  const usersMap = usersById(res.payload?.includes)
+  const events = Array.isArray(res.payload?.data) ? res.payload.data.slice(0, safeLimit) : []
+  const messages = events.map((ev) => {
+    const sender = ev?.sender_id ? usersMap.get(ev.sender_id) : null
+    return {
+      id: String(ev?.id ?? ''),
+      conversationId: String(ev?.dm_conversation_id ?? ''),
+      senderHandle: String(sender?.username ?? '').replace(/^@+/, ''),
+      senderName: String(sender?.name ?? ''),
+      senderId: String(ev?.sender_id ?? ''),
+      text: String(ev?.text ?? '').trim(),
+      date: formatIsoDate(ev?.created_at),
+    }
+  })
+  const summary = messages.length > 0
+    ? `Fetched ${messages.length} direct message${messages.length === 1 ? '' : 's'}.`
+    : 'No recent direct messages found.'
+  return { data: { summary, messages }, meta: { limit: safeLimit } }
+}
+
+export async function postTweetViaApi({
+  token,
+  text,
+  replyToId,
+  quoteTweetId,
+  handle = '',
+  apiBase,
+  fetchImpl = fetch,
+  signal,
+} = {}) {
+  const cleanText = String(text ?? '').trim()
+  if (cleanText === '') throw new Error('Post text cannot be empty.')
+  if (cleanText.length > MAX_TWEET_TEXT_LENGTH) {
+    throw new Error(`Post text exceeds maximum length of ${MAX_TWEET_TEXT_LENGTH} characters.`)
+  }
+  const body = { text: cleanText }
+  if (replyToId !== undefined && String(replyToId).trim() !== '') {
+    const replyTarget = normalizeTweetIdInput(replyToId, 'reply_to_id')
+    body.reply = { in_reply_to_tweet_id: replyTarget.id }
+  }
+  if (quoteTweetId !== undefined && String(quoteTweetId).trim() !== '') {
+    const quoteTarget = normalizeTweetIdInput(quoteTweetId, 'quote_tweet_id')
+    body.quote_tweet_id = quoteTarget.id
+  }
+  const res = await xApiRequest('/tweets', { method: 'POST', token, jsonBody: body, apiBase, fetchImpl, signal })
+  const id = String(res.payload?.data?.id ?? '').trim()
+  if (!id) throw Object.assign(new Error('X Platform API did not return a created post ID.'), { code: 'x/failed' })
+  const cleanHandle = String(handle ?? '').replace(/^@+/, '').trim()
+  const url = cleanHandle ? `https://x.com/${cleanHandle}/status/${id}` : `https://x.com/i/web/status/${id}`
+  return {
+    data: { id, text: String(res.payload?.data?.text ?? cleanText), url },
+    meta: { id },
+  }
+}
+
+export async function deleteTweetViaApi({ token, urlOrId, apiBase, fetchImpl = fetch, signal } = {}) {
+  const target = normalizeTweetIdInput(urlOrId, 'post')
+  const res = await xApiRequest(`/tweets/${encodeURIComponent(target.id)}`, {
+    method: 'DELETE',
+    token,
+    apiBase,
+    fetchImpl,
+    signal,
+  })
+  return {
+    data: { id: target.id, deleted: res.payload?.data?.deleted !== false },
+    meta: target,
+  }
+}
+
+export async function likePostViaApi({ token, userId, urlOrId, unlike = false, apiBase, fetchImpl = fetch, signal } = {}) {
+  const safeId = normalizeUserId(userId)
+  const target = normalizeTweetIdInput(urlOrId, 'post')
+  if (unlike) {
+    const res = await xApiRequest(`/users/${encodeURIComponent(safeId)}/likes/${encodeURIComponent(target.id)}`, {
+      method: 'DELETE',
+      token,
+      apiBase,
+      fetchImpl,
+      signal,
+    })
+    return { data: { id: target.id, url: target.url, liked: res.payload?.data?.liked === true }, meta: target }
+  }
+  const res = await xApiRequest(`/users/${encodeURIComponent(safeId)}/likes`, {
+    method: 'POST',
+    token,
+    jsonBody: { tweet_id: target.id },
+    apiBase,
+    fetchImpl,
+    signal,
+  })
+  return { data: { id: target.id, url: target.url, liked: res.payload?.data?.liked !== false }, meta: target }
+}
+
+export async function repostViaApi({ token, userId, urlOrId, undo = false, apiBase, fetchImpl = fetch, signal } = {}) {
+  const safeId = normalizeUserId(userId)
+  const target = normalizeTweetIdInput(urlOrId, 'post')
+  if (undo) {
+    const res = await xApiRequest(`/users/${encodeURIComponent(safeId)}/retweets/${encodeURIComponent(target.id)}`, {
+      method: 'DELETE',
+      token,
+      apiBase,
+      fetchImpl,
+      signal,
+    })
+    return { data: { id: target.id, url: target.url, reposted: res.payload?.data?.retweeted === true }, meta: target }
+  }
+  const res = await xApiRequest(`/users/${encodeURIComponent(safeId)}/retweets`, {
+    method: 'POST',
+    token,
+    jsonBody: { tweet_id: target.id },
+    apiBase,
+    fetchImpl,
+    signal,
+  })
+  return { data: { id: target.id, url: target.url, reposted: res.payload?.data?.retweeted !== false }, meta: target }
+}
+
+export async function bookmarkPostViaApi({ token, userId, urlOrId, remove = false, apiBase, fetchImpl = fetch, signal } = {}) {
+  const safeId = normalizeUserId(userId)
+  const target = normalizeTweetIdInput(urlOrId, 'post')
+  if (remove) {
+    const res = await xApiRequest(`/users/${encodeURIComponent(safeId)}/bookmarks/${encodeURIComponent(target.id)}`, {
+      method: 'DELETE',
+      token,
+      apiBase,
+      fetchImpl,
+      signal,
+    })
+    return { data: { id: target.id, url: target.url, bookmarked: res.payload?.data?.bookmarked === true }, meta: target }
+  }
+  const res = await xApiRequest(`/users/${encodeURIComponent(safeId)}/bookmarks`, {
+    method: 'POST',
+    token,
+    jsonBody: { tweet_id: target.id },
+    apiBase,
+    fetchImpl,
+    signal,
+  })
+  return { data: { id: target.id, url: target.url, bookmarked: res.payload?.data?.bookmarked !== false }, meta: target }
+}
+
+export async function sendDmViaApi({ token, recipient, text, apiBase, fetchImpl = fetch, signal } = {}) {
+  const rawRecipient = String(recipient ?? '').trim()
+  if (rawRecipient === '') throw new Error('Specify a recipient X handle or numeric user ID.')
+  const cleanText = String(text ?? '').trim()
+  if (cleanText === '') throw new Error('Direct message text cannot be empty.')
+  if (cleanText.length > MAX_DM_TEXT_LENGTH) {
+    throw new Error(`Direct message exceeds maximum length of ${MAX_DM_TEXT_LENGTH} characters.`)
+  }
+  let participantId = rawRecipient
+  let recipientLabel = rawRecipient
+  if (!NUMERIC_ID_RE.test(rawRecipient)) {
+    const handle = normalizeHandle(rawRecipient)
+    const userRes = await xApiRequest(`/users/by/username/${encodeURIComponent(handle)}?user.fields=username`, {
+      token,
+      apiBase,
+      fetchImpl,
+      signal,
+    })
+    const resolvedId = userRes.payload?.data?.id
+    if (typeof resolvedId !== 'string' || !NUMERIC_ID_RE.test(resolvedId)) {
+      throw new Error(`Could not find X user @${handle}.`)
+    }
+    participantId = resolvedId
+    recipientLabel = `@${userRes.payload.data.username || handle}`
+  }
+  const res = await xApiRequest(`/dm_conversations/with/${encodeURIComponent(participantId)}/messages`, {
+    method: 'POST',
+    token,
+    jsonBody: { text: cleanText },
+    apiBase,
+    fetchImpl,
+    signal,
+  })
+  const dmEventId = String(res.payload?.data?.dm_event_id ?? '').trim()
+  const dmConversationId = String(res.payload?.data?.dm_conversation_id ?? '').trim()
+  if (!dmEventId) {
+    throw Object.assign(new Error('X Platform API did not return a direct message ID.'), { code: 'x/failed' })
+  }
+  return {
+    data: { dmEventId, dmConversationId, recipient: recipientLabel, text: cleanText },
+    meta: { participantId, recipient: recipientLabel },
   }
 }

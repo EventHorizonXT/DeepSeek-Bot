@@ -1,16 +1,45 @@
-// Built-in X connector backed by headless Grok Build CLI (`grok -p`).
-// Exposes read-only Bot team tools (x_search_posts, x_get_user, x_get_thread)
-// only while connected and ready, with per-Bot offFor gating and bounded concurrency.
+// Built-in X connector supporting:
+//   1. Headless Grok CLI (`mode: 'cli'`) — auto-installed, SpaceXSI sign-in, 3 public read tools.
+//   2. X Platform API Bearer Token (`mode: 'api'`) — 1-token read-only public API v2, 3 tools.
+//   3. X Platform OAuth 2.0 PKCE (`mode: 'oauth'`) — full user-context API v2 with automatic
+//      token refresh, native Read-only toggle, and up to 14 read/write/timeline/DM tools.
+import { createServer } from 'node:http'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { output } from '../../tools.js'
 import { refreshSearchDirs } from '../../local-agents/discover.js'
 import {
+  X_ACCESS_SECRET,
+  X_AUTHORIZE_URL,
   X_BEARER_SECRET,
+  X_CLIENT_SECRET,
   X_CONSOLE_URL,
+  X_CORE_SCOPES,
+  X_OAUTH_CALLBACK_PORT,
+  X_REFRESH_SECRET,
+  bookmarkPostViaApi,
+  buildXAuthorizeUrl,
+  createPkcePair,
+  deleteTweetViaApi,
+  exchangeXAuthCode,
+  getBookmarksViaApi,
+  getDmsViaApi,
+  getHomeTimelineViaApi,
+  getMeViaApi,
+  getMentionsViaApi,
   getThreadViaApi,
   getUserViaApi,
+  likePostViaApi,
+  postTweetViaApi,
+  refreshXAccessToken,
+  repostViaApi,
+  revokeXOAuthToken,
+  scopesForOAuth,
   searchPostsViaApi,
+  sendDmViaApi,
   validateBearerToken,
+  validateClientId,
+  validateClientSecret,
   verifyXApiToken,
 } from './api.js'
 import { installGrokCli, startGrokLogin } from './installer.js'
@@ -26,7 +55,26 @@ import {
 } from './runner.js'
 
 const MAX_CONCURRENT_QUERIES = 3
-export const X_TOOL_NAMES = ['x_search_posts', 'x_get_user', 'x_get_thread']
+const OAUTH_PENDING_TIMEOUT_MS = 10 * 60_000
+const REFRESH_SKEW_MS = 60_000
+
+export const X_PUBLIC_TOOL_NAMES = ['x_search_posts', 'x_get_user', 'x_get_thread']
+export const X_TOOL_NAMES = [
+  'x_search_posts',
+  'x_get_user',
+  'x_get_thread',
+  'x_get_me',
+  'x_get_home_timeline',
+  'x_get_mentions',
+  'x_get_bookmarks',
+  'x_get_dms',
+  'x_post_tweet',
+  'x_delete_tweet',
+  'x_like_post',
+  'x_repost',
+  'x_bookmark_post',
+  'x_send_dm',
+]
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -34,6 +82,27 @@ function isObject(value) {
 
 function stringOrEmpty(value) {
   return typeof value === 'string' ? value.trim() : ''
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function callbackPage(title, message, ok = true) {
+  return `<!doctype html><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:14px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;max-width:460px;margin:14vh auto;padding:0 24px;color:#141414}h1{font-size:18px;margin:0 0 8px}p{margin:0;color:#555}.ok{color:#0a7d44}.err{color:#c92a2a}</style><h1 class="${ok ? 'ok' : 'err'}">${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`
+}
+
+function timingSafeTextEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false
+  const bufA = Buffer.from(a, 'utf8')
+  const bufB = Buffer.from(b, 'utf8')
+  if (bufA.length !== bufB.length) return false
+  return timingSafeEqual(bufA, bufB)
 }
 
 function formatPosts(data, meta) {
@@ -55,7 +124,7 @@ function formatPosts(data, meta) {
       lines.push(`- ${head}: ${body}${tail ? `\n  ${tail}` : ''}`)
     }
   } else if (!summary) {
-    lines.push(`No matching public X posts found for "${meta.query || meta.handles.join(', ')}".`)
+    lines.push(`No matching public X posts found for "${meta?.query || meta?.handles?.join(', ') || ''}".`)
   }
   const citations = Array.isArray(safe.citations) ? safe.citations.map(stringOrEmpty).filter(Boolean) : []
   if (citations.length > 0 && posts.length === 0) {
@@ -66,10 +135,12 @@ function formatPosts(data, meta) {
 
 function formatUser(data, meta) {
   const safe = isObject(data) ? data : {}
-  const handle = `@${(stringOrEmpty(safe.handle) || meta.handle).replace(/^@+/, '')}`
+  const handle = `@${(stringOrEmpty(safe.handle) || meta?.handle || '').replace(/^@+/, '')}`
   const name = stringOrEmpty(safe.name)
   const title = name ? `${name} (${handle})` : handle
   const lines = [title]
+  const id = stringOrEmpty(safe.id)
+  if (id) lines.push(`ID: ${id}`)
   const url = stringOrEmpty(safe.url)
   if (url) lines.push(`URL: ${url}`)
   const bio = stringOrEmpty(safe.bio)
@@ -77,6 +148,7 @@ function formatUser(data, meta) {
   const stats = [
     stringOrEmpty(safe.followers) ? `Followers: ${stringOrEmpty(safe.followers)}` : '',
     stringOrEmpty(safe.following) ? `Following: ${stringOrEmpty(safe.following)}` : '',
+    stringOrEmpty(safe.postsCount) ? `Posts: ${stringOrEmpty(safe.postsCount)}` : '',
     safe.verified === true ? 'Verified' : '',
   ].filter(Boolean)
   if (stats.length > 0) lines.push(stats.join(' · '))
@@ -104,7 +176,7 @@ function formatThread(data, meta) {
   const handleRaw = stringOrEmpty(safe.handle)
   const author = stringOrEmpty(safe.author) || (handleRaw ? `@${handleRaw.replace(/^@+/, '')}` : '')
   if (author) lines.push(`Thread by ${author}`)
-  lines.push(`URL: ${stringOrEmpty(safe.url) || meta.url}`)
+  lines.push(`URL: ${stringOrEmpty(safe.url) || meta?.url || ''}`)
   const summary = stringOrEmpty(safe.summary)
   if (summary) lines.push('', summary)
   const posts = Array.isArray(safe.posts) ? safe.posts.filter(isObject) : []
@@ -128,6 +200,40 @@ function formatThread(data, meta) {
   return lines.join('\n').trim()
 }
 
+function formatDms(data) {
+  const safe = isObject(data) ? data : {}
+  const lines = []
+  const summary = stringOrEmpty(safe.summary)
+  if (summary) lines.push(summary)
+  const messages = Array.isArray(safe.messages) ? safe.messages.filter(isObject) : []
+  if (messages.length > 0) {
+    lines.push('')
+    for (const msg of messages) {
+      const handle = stringOrEmpty(msg.senderHandle) ? `@${stringOrEmpty(msg.senderHandle)}` : ''
+      const who = stringOrEmpty(msg.senderName) && handle
+        ? `${stringOrEmpty(msg.senderName)} (${handle})`
+        : (handle || stringOrEmpty(msg.senderName) || msg.senderId || 'Unknown')
+      const head = [who, stringOrEmpty(msg.date)].filter(Boolean).join(' · ')
+      const body = String(msg.text ?? '').replace(/\s+/g, ' ').trim()
+      const conv = stringOrEmpty(msg.conversationId) ? ` [conversation ${stringOrEmpty(msg.conversationId)}]` : ''
+      lines.push(`- ${head}${conv}: ${body}`)
+    }
+  }
+  return lines.join('\n').trim()
+}
+
+function resolveCallbackPort(config) {
+  if (Number.isInteger(config?.oauthCallbackPort) && config.oauthCallbackPort >= 0 && config.oauthCallbackPort <= 65535) {
+    return config.oauthCallbackPort
+  }
+  const rawEnv = process.env.DS_BOT_X_OAUTH_CALLBACK_PORT
+  if (rawEnv !== undefined && /^\d+$/.test(rawEnv.trim())) {
+    const parsed = Number(rawEnv.trim())
+    if (parsed >= 0 && parsed <= 65535) return parsed
+  }
+  return X_OAUTH_CALLBACK_PORT
+}
+
 export function install(rt, host) {
   const { state } = rt
   const config = rt.config?.xConnector ?? {}
@@ -139,6 +245,22 @@ export function install(rt, host) {
   const apiSearchFn = config.apiSearch ?? searchPostsViaApi
   const apiUserFn = config.apiUser ?? getUserViaApi
   const apiThreadFn = config.apiThread ?? getThreadViaApi
+  const apiMeFn = config.apiMe ?? getMeViaApi
+  const apiHomeFn = config.apiHome ?? getHomeTimelineViaApi
+  const apiMentionsFn = config.apiMentions ?? getMentionsViaApi
+  const apiBookmarksFn = config.apiBookmarks ?? getBookmarksViaApi
+  const apiDmsFn = config.apiDms ?? getDmsViaApi
+  const apiPostFn = config.apiPost ?? postTweetViaApi
+  const apiDeleteFn = config.apiDelete ?? deleteTweetViaApi
+  const apiLikeFn = config.apiLike ?? likePostViaApi
+  const apiRepostFn = config.apiRepost ?? repostViaApi
+  const apiBookmarkFn = config.apiBookmark ?? bookmarkPostViaApi
+  const apiSendDmFn = config.apiSendDm ?? sendDmViaApi
+  const exchangeOAuthFn = config.exchangeOAuth ?? exchangeXAuthCode
+  const refreshOAuthFn = config.refreshOAuth ?? refreshXAccessToken
+  const revokeOAuthFn = config.revokeOAuth ?? revokeXOAuthToken
+  const authorizeUrl = config.authorizeUrl ?? X_AUTHORIZE_URL
+  const callbackPortConfig = resolveCallbackPort(config)
   const apiBase = config.apiBase
   const apiFetch = config.fetch
   const timeoutMs = Number.isFinite(config.timeoutMs) && config.timeoutMs > 0
@@ -160,19 +282,103 @@ export function install(rt, host) {
   let apiTokenFailed = false
   let apiAuthError = null
   let failedApiTokenValue = null
+  let oauthTokenFailed = false
+  let oauthAuthError = null
+  let refreshInFlight = null
+  let refreshInFlightEpoch = -1
   let revokedAuthMtime = null
   let activeQueries = 0
   const waiters = []
   const activeRuns = new Set()
-  let toolsOn = false
+  const closingServers = new Map()
+  const mountedTools = new Set()
 
-  const abortSetup = () => {
+  const readSecret = (name) => {
+    const val = host.secrets?.value?.(name)
+    return typeof val === 'string' && val.trim() !== '' ? val.trim() : null
+  }
+
+  const saved = () => state.connectors?.x
+  const isEnabled = () => saved()?.enabled === true
+  const modeOf = () => {
+    const raw = saved()?.mode
+    if (raw === 'api' || raw === 'oauth') return raw
+    return 'cli'
+  }
+  const readApiToken = () => readSecret(X_BEARER_SECRET)
+  const readOAuthAccessToken = () => readSecret(X_ACCESS_SECRET)
+  const readOAuthRefreshToken = () => readSecret(X_REFRESH_SECRET)
+  const readOAuthClientSecret = () => readSecret(X_CLIENT_SECRET)
+  const isReadOnlyMode = () => saved()?.readOnly === true
+  const envClientId = () => {
+    const raw = config.oauthClientId ?? process.env.DS_BOT_X_OAUTH_CLIENT_ID
+    return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : ''
+  }
+  const clientIdOf = () => {
+    const raw = saved()?.clientId
+    if (typeof raw === 'string' && raw.trim() !== '') return raw.trim()
+    return envClientId()
+  }
+  const scopesOf = () => {
+    const raw = saved()?.scopes
+    if (Array.isArray(raw) && raw.length > 0) return raw
+    return X_CORE_SCOPES
+  }
+  const modelOf = () => {
+    const raw = saved()?.model
+    return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined
+  }
+  const commandOf = () => {
+    const raw = saved()?.command
+    return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined
+  }
+  const redirectUriOf = (port = callbackPortConfig || X_OAUTH_CALLBACK_PORT) => `http://127.0.0.1:${port}/callback`
+
+  const closeServerSafe = (server, { force = false } = {}) => {
+    if (!server) return Promise.resolve()
+    const existing = closingServers.get(server)
+    if (existing) {
+      if (force) {
+        try { server.closeIdleConnections?.() } catch {}
+        try { server.closeAllConnections?.() } catch {}
+      }
+      return existing
+    }
+    const p = new Promise((resolve) => {
+      try {
+        server.close(() => resolve())
+        try { server.closeIdleConnections?.() } catch {}
+        if (force) {
+          try { server.closeAllConnections?.() } catch {}
+        }
+      } catch {
+        resolve()
+      }
+    }).finally(() => { closingServers.delete(server) })
+    closingServers.set(server, p)
+    return p
+  }
+
+  const drainClosingServers = async ({ force = false } = {}) => {
+    if (closingServers.size === 0) return
+    if (force) {
+      for (const server of closingServers.keys()) {
+        try { server.closeIdleConnections?.() } catch {}
+        try { server.closeAllConnections?.() } catch {}
+      }
+    }
+    await Promise.allSettled([...closingServers.values()])
+  }
+
+  const abortSetup = ({ force = false } = {}) => {
     setupEpoch += 1
     const current = activeSetup
     activeSetup = null
     if (current) {
+      if (current.timer) clearTimeout(current.timer)
       try { current.cancelLogin?.() } catch {}
       try { current.controller?.abort(new Error('X connector setup was canceled.')) } catch {}
+      if (current.server) void closeServerSafe(current.server, { force })
     }
   }
 
@@ -182,22 +388,6 @@ export function install(rt, host) {
     const done = () => activeRuns.delete(p)
     p.then(done, done)
     return p
-  }
-
-  const saved = () => state.connectors?.x
-  const isEnabled = () => saved()?.enabled === true
-  const modeOf = () => (saved()?.mode === 'api' ? 'api' : 'cli')
-  const readApiToken = () => {
-    const val = host.secrets?.value?.(X_BEARER_SECRET)
-    return typeof val === 'string' && val.trim() !== '' ? val.trim() : null
-  }
-  const modelOf = () => {
-    const raw = saved()?.model
-    return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined
-  }
-  const commandOf = () => {
-    const raw = saved()?.command
-    return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined
   }
 
   async function acquireSlot(signal) {
@@ -282,7 +472,25 @@ export function install(rt, host) {
       if (setupError !== null) return { state: 'error', error: setupError }
       return { state: 'off' }
     }
-    if (modeOf() === 'api') {
+    const mode = modeOf()
+    if (mode === 'oauth') {
+      const access = readOAuthAccessToken()
+      const refresh = readOAuthRefreshToken()
+      if (!access && !refresh) {
+        return {
+          state: 'needs-sign-in',
+          error: oauthAuthError || 'X sign-in session expired or is missing. Sign in again to reconnect X.',
+        }
+      }
+      if (oauthTokenFailed) {
+        return {
+          state: 'needs-sign-in',
+          error: oauthAuthError || 'X sign-in session expired or was revoked. Sign in again.',
+        }
+      }
+      return { state: 'ready' }
+    }
+    if (mode === 'api') {
       const token = readApiToken()
       if (!token) {
         return {
@@ -321,19 +529,177 @@ export function install(rt, host) {
 
   const isReady = () => currentState().state === 'ready'
 
-  async function executeQuery(exec, { buildCliQuery, runApiQuery }, formatter) {
+  async function savePatch(patch) {
+    if (rt.readOnly() !== undefined) throw new Error(rt.readOnly())
+    const next = { ...state.connectors?.x, ...patch }
+    for (const [k, v] of Object.entries(next)) {
+      if (v === undefined) delete next[k]
+    }
+    state.connectors = { ...state.connectors, x: next }
+    await rt.save()
+  }
+
+  async function deleteSecrets(names) {
+    for (const name of names) {
+      if (host.secrets?.value?.(name) !== undefined || modeOf() === 'api' || modeOf() === 'oauth') {
+        await host.secrets?.deleteSecret?.(name).catch(() => {})
+      }
+    }
+  }
+
+  async function resolveOAuthAccessToken({ forceRefresh = false, signal } = {}) {
+    await host.secrets?.load?.()
+    const myLifecycle = lifecycleEpoch
+    const access = readOAuthAccessToken()
+    const refresh = readOAuthRefreshToken()
+    const expiresAt = Number(saved()?.tokenExpiresAt ?? 0)
+    const needsRefresh = forceRefresh || !access || (Number.isFinite(expiresAt) && expiresAt > 0 && expiresAt - Date.now() <= REFRESH_SKEW_MS)
+
+    if (!needsRefresh && access) return access
+    if (!refresh) {
+      if (!forceRefresh && access) return access
+      if (!disposed && myLifecycle === lifecycleEpoch && isEnabled() && modeOf() === 'oauth') {
+        oauthTokenFailed = true
+        oauthAuthError = 'X sign-in session expired. Sign in again.'
+        syncTools()
+        rt.notifyLive?.()
+      }
+      throw Object.assign(new Error('X sign-in session expired. Sign in again.'), { code: 'x/needs-sign-in' })
+    }
+    if (rt.readOnly() !== undefined) {
+      if (!forceRefresh && access) return access
+      throw Object.assign(new Error('X access token expired in a read-only window; open the main window to refresh.'), { code: 'x/failed' })
+    }
+    if (refreshInFlight && refreshInFlightEpoch === myLifecycle) {
+      return refreshInFlight
+    }
+    const clientId = clientIdOf()
+    if (!clientId) {
+      throw Object.assign(new Error('X OAuth Client ID is missing. Sign in again.'), { code: 'x/needs-sign-in' })
+    }
+    const clientSecret = readOAuthClientSecret() ?? undefined
+    const task = (async () => {
+      try {
+        const refreshed = await track(refreshOAuthFn({
+          refreshToken: refresh,
+          clientId,
+          clientSecret,
+          apiBase,
+          fetchImpl: apiFetch,
+          signal,
+        }))
+        if (disposed || myLifecycle !== lifecycleEpoch || !isEnabled() || modeOf() !== 'oauth') {
+          throw Object.assign(new Error('X connector session changed during token refresh.'), { code: 'x/aborted' })
+        }
+        await host.secrets.writeSecret(X_ACCESS_SECRET, refreshed.accessToken, 'X OAuth access token')
+        if (refreshed.refreshToken) {
+          await host.secrets.writeSecret(X_REFRESH_SECRET, refreshed.refreshToken, 'X OAuth refresh token')
+        }
+        const nextScopes = refreshed.scopes.length > 0 ? refreshed.scopes : saved()?.scopes
+        await savePatch({
+          tokenExpiresAt: refreshed.expiresAt,
+          ...(nextScopes ? { scopes: nextScopes } : {}),
+        })
+        oauthTokenFailed = false
+        oauthAuthError = null
+        syncTools()
+        rt.notifyLive?.()
+        return refreshed.accessToken
+      } catch (error) {
+        if (error?.code === 'x/needs-sign-in' && !disposed && myLifecycle === lifecycleEpoch && isEnabled() && modeOf() === 'oauth') {
+          oauthTokenFailed = true
+          oauthAuthError = error.message
+          syncTools()
+          rt.notifyLive?.()
+        }
+        throw error
+      }
+    })().finally(() => {
+      if (refreshInFlight === task) {
+        refreshInFlight = null
+        refreshInFlightEpoch = -1
+      }
+    })
+    refreshInFlight = task
+    refreshInFlightEpoch = myLifecycle
+    return task
+  }
+
+  async function resolveAuthenticatedUserId(token, signal) {
+    const existing = stringOrEmpty(saved()?.userId)
+    if (existing) return existing
+    const me = await track(apiMeFn({ token, apiBase, fetchImpl: apiFetch, signal }))
+    const userId = stringOrEmpty(me?.data?.id)
+    if (!userId) throw new Error('Could not determine the signed-in X user ID.')
+    if (!disposed && rt.readOnly() === undefined && isEnabled() && modeOf() === 'oauth') {
+      await savePatch({
+        userId,
+        ...(me?.data?.handle ? { account: `@${me.data.handle}` } : {}),
+      }).catch(() => {})
+    }
+    return userId
+  }
+
+  async function executeWithOAuthRetry(runWithToken, combined, { write = false } = {}) {
+    if (write && isReadOnlyMode()) {
+      throw new Error('X is set to read-only. Turn off Read-only in Settings → Connectors → X to allow posting or engagement.')
+    }
+    const token = await resolveOAuthAccessToken({ signal: combined })
+    try {
+      return await track(runWithToken(token, combined))
+    } catch (error) {
+      if (error?.code === 'x/needs-sign-in' && readOAuthRefreshToken() && rt.readOnly() === undefined) {
+        const refreshed = await resolveOAuthAccessToken({ forceRefresh: true, signal: combined })
+        return await track(runWithToken(refreshed, combined))
+      }
+      if (error?.code === 'x/needs-sign-in' && !disposed && isEnabled() && modeOf() === 'oauth') {
+        oauthTokenFailed = true
+        oauthAuthError = error.message
+        syncTools()
+        rt.notifyLive?.()
+      }
+      throw error
+    }
+  }
+
+  async function executeQuery(exec, { buildCliQuery, runApiQuery, oauthOnly = false, write = false }, formatter) {
     await rt.load()
     const self = rt.selfOf(exec.agent?.id)
     const bot = rt.botOf(self)
     if (!bot) return 'Only Bots on the team can use X connector tools.'
     if (disposed || !isEnabled()) return 'The X connector is not connected. Ask the user to connect X in Settings → Connectors.'
     if (host.offFor('x').includes(bot.id)) return 'X is turned off for you. The user can turn it on in your Bot details.'
+    if (write && isReadOnlyMode()) {
+      return 'X is set to read-only. Ask the user to turn off Read-only in Settings → Connectors → X.'
+    }
+
+    const mode = modeOf()
+    if (oauthOnly && mode !== 'oauth') {
+      return 'This X tool requires an X Platform OAuth 2.0 connection. Ask the user to connect X with OAuth 2.0 in Settings → Connectors.'
+    }
 
     const combined = exec.signal
       ? AbortSignal.any([disposeController.signal, exec.signal])
       : disposeController.signal
 
-    if (modeOf() === 'api') {
+    if (mode === 'oauth') {
+      await acquireSlot(combined)
+      try {
+        if (disposed || combined.aborted) {
+          throw Object.assign(new Error('X query was canceled.'), { code: 'x/aborted' })
+        }
+        if (!isEnabled() || modeOf() !== 'oauth') return 'The X connector is not connected. Ask the user to connect X in Settings → Connectors.'
+        if (host.offFor('x').includes(bot.id)) return 'X is turned off for you. The user can turn it on in your Bot details.'
+        const result = await executeWithOAuthRetry(runApiQuery, combined, { write })
+        return formatter(result.data, result.meta)
+      } catch (error) {
+        throw new Error(host.reason(error))
+      } finally {
+        releaseSlot()
+      }
+    }
+
+    if (mode === 'api') {
       await host.secrets?.load?.()
       const token = readApiToken()
       if (!token) {
@@ -410,121 +776,472 @@ export function install(rt, host) {
     }
   }
 
-  const tools = [
-    defineTool({
+  const toolEntries = [
+    {
       name: 'x_search_posts',
-      description: 'Search public X (Twitter) posts via headless Grok CLI. Supports keyword/topic queries, target handles, excluded handles, and YYYY-MM-DD date filters. Read-only.',
-      parameters: {
-        query: { type: 'string', description: 'Keywords or topic to search on X' },
-        handles: { type: 'array', items: { type: 'string' }, description: 'Only include posts from these X handles (without @, max 20)' },
-        excluded_handles: { type: 'array', items: { type: 'string' }, description: 'Exclude posts from these X handles (mutually exclusive with handles, max 20)' },
-        from_date: { type: 'string', description: 'Start date (inclusive), YYYY-MM-DD' },
-        to_date: { type: 'string', description: 'End date (inclusive), YYYY-MM-DD' },
-        limit: { type: 'number', description: 'Max posts to return (1-30, default 10)' },
-        sort: { type: 'string', enum: ['latest', 'top'], description: 'Sort order: "latest" (default) or "top"' },
-      },
-      output,
-      async execute(args, exec) {
-        return executeQuery(
-          exec,
-          {
-            buildCliQuery: () => buildSearchPostsQuery({
-              query: args.query,
-              handles: args.handles,
-              excludedHandles: args.excluded_handles,
-              fromDate: args.from_date,
-              toDate: args.to_date,
-              limit: args.limit,
-              sort: args.sort,
-            }),
-            runApiQuery: (token, signal) => apiSearchFn({
-              token,
-              query: args.query,
-              handles: args.handles,
-              excludedHandles: args.excluded_handles,
-              fromDate: args.from_date,
-              toDate: args.to_date,
-              limit: args.limit,
-              sort: args.sort,
-              apiBase,
-              fetchImpl: apiFetch,
-              signal,
-            }),
-          },
-          formatPosts,
-        )
-      },
-    }),
-    defineTool({
+      publicRead: true,
+      requiredScope: 'tweet.read',
+      write: false,
+      tool: defineTool({
+        name: 'x_search_posts',
+        description: 'Search public X (Twitter) posts. Supports keyword/topic queries, target handles, excluded handles, and YYYY-MM-DD date filters.',
+        parameters: {
+          query: { type: 'string', description: 'Keywords or topic to search on X' },
+          handles: { type: 'array', items: { type: 'string' }, description: 'Only include posts from these X handles (without @, max 20)' },
+          excluded_handles: { type: 'array', items: { type: 'string' }, description: 'Exclude posts from these X handles (mutually exclusive with handles, max 20)' },
+          from_date: { type: 'string', description: 'Start date (inclusive), YYYY-MM-DD' },
+          to_date: { type: 'string', description: 'End date (inclusive), YYYY-MM-DD' },
+          limit: { type: 'number', description: 'Max posts to return (1-30, default 10)' },
+          sort: { type: 'string', enum: ['latest', 'top'], description: 'Sort order: "latest" (default) or "top"' },
+        },
+        output,
+        async execute(args, exec) {
+          return executeQuery(
+            exec,
+            {
+              buildCliQuery: () => buildSearchPostsQuery({
+                query: args.query,
+                handles: args.handles,
+                excludedHandles: args.excluded_handles,
+                fromDate: args.from_date,
+                toDate: args.to_date,
+                limit: args.limit,
+                sort: args.sort,
+              }),
+              runApiQuery: (token, signal) => apiSearchFn({
+                token,
+                query: args.query,
+                handles: args.handles,
+                excludedHandles: args.excluded_handles,
+                fromDate: args.from_date,
+                toDate: args.to_date,
+                limit: args.limit,
+                sort: args.sort,
+                apiBase,
+                fetchImpl: apiFetch,
+                signal,
+              }),
+            },
+            formatPosts,
+          )
+        },
+      }),
+    },
+    {
       name: 'x_get_user',
-      description: 'Look up a public X (Twitter) profile and optionally their recent public posts via Grok CLI or X Platform API. Read-only.',
-      parameters: {
-        handle: { type: 'string', required: true, description: 'X username (with or without leading @)' },
-        include_recent_posts: { type: 'boolean', description: 'Include recent public posts (default true)' },
-        limit: { type: 'number', description: 'Number of recent posts to include (1-30, default 5)' },
-      },
-      output,
-      async execute(args, exec) {
-        return executeQuery(
-          exec,
-          {
-            buildCliQuery: () => buildGetUserQuery({
-              handle: args.handle,
-              includeRecentPosts: args.include_recent_posts !== false,
-              limit: args.limit,
-            }),
-            runApiQuery: (token, signal) => apiUserFn({
-              token,
-              handle: args.handle,
-              includeRecentPosts: args.include_recent_posts !== false,
-              limit: args.limit,
-              apiBase,
-              fetchImpl: apiFetch,
-              signal,
-            }),
-          },
-          formatUser,
-        )
-      },
-    }),
-    defineTool({
+      publicRead: true,
+      requiredScope: 'users.read',
+      write: false,
+      tool: defineTool({
+        name: 'x_get_user',
+        description: 'Look up a public X (Twitter) profile and optionally their recent public posts.',
+        parameters: {
+          handle: { type: 'string', required: true, description: 'X username (with or without leading @)' },
+          include_recent_posts: { type: 'boolean', description: 'Include recent public posts (default true)' },
+          limit: { type: 'number', description: 'Number of recent posts to include (1-30, default 5)' },
+        },
+        output,
+        async execute(args, exec) {
+          return executeQuery(
+            exec,
+            {
+              buildCliQuery: () => buildGetUserQuery({
+                handle: args.handle,
+                includeRecentPosts: args.include_recent_posts !== false,
+                limit: args.limit,
+              }),
+              runApiQuery: (token, signal) => apiUserFn({
+                token,
+                handle: args.handle,
+                includeRecentPosts: args.include_recent_posts !== false,
+                limit: args.limit,
+                apiBase,
+                fetchImpl: apiFetch,
+                signal,
+              }),
+            },
+            formatUser,
+          )
+        },
+      }),
+    },
+    {
       name: 'x_get_thread',
-      description: 'Fetch and summarize a public X (Twitter) post and its thread/replies by URL or status ID via Grok CLI or X Platform API. Read-only.',
-      parameters: {
-        url_or_id: { type: 'string', required: true, description: 'x.com status URL or numeric post ID' },
-        max_replies: { type: 'number', description: 'Max thread posts or replies to return (1-30, default 15)' },
-      },
-      output,
-      async execute(args, exec) {
-        return executeQuery(
-          exec,
-          {
-            buildCliQuery: () => buildGetThreadQuery({
-              urlOrId: args.url_or_id,
-              maxReplies: args.max_replies,
-            }),
-            runApiQuery: (token, signal) => apiThreadFn({
-              token,
-              urlOrId: args.url_or_id,
-              maxReplies: args.max_replies,
-              apiBase,
-              fetchImpl: apiFetch,
-              signal,
-            }),
-          },
-          formatThread,
-        )
-      },
-    }),
+      publicRead: true,
+      requiredScope: 'tweet.read',
+      write: false,
+      tool: defineTool({
+        name: 'x_get_thread',
+        description: 'Fetch a public X (Twitter) post and its thread/replies by URL or status ID.',
+        parameters: {
+          url_or_id: { type: 'string', required: true, description: 'x.com status URL or numeric post ID' },
+          max_replies: { type: 'number', description: 'Max thread posts or replies to return (1-30, default 15)' },
+        },
+        output,
+        async execute(args, exec) {
+          return executeQuery(
+            exec,
+            {
+              buildCliQuery: () => buildGetThreadQuery({
+                urlOrId: args.url_or_id,
+                maxReplies: args.max_replies,
+              }),
+              runApiQuery: (token, signal) => apiThreadFn({
+                token,
+                urlOrId: args.url_or_id,
+                maxReplies: args.max_replies,
+                apiBase,
+                fetchImpl: apiFetch,
+                signal,
+              }),
+            },
+            formatThread,
+          )
+        },
+      }),
+    },
+    {
+      name: 'x_get_me',
+      publicRead: false,
+      requiredScope: 'users.read',
+      write: false,
+      tool: defineTool({
+        name: 'x_get_me',
+        description: 'Get the profile details of the currently signed-in X account.',
+        parameters: {},
+        output,
+        async execute(_args, exec) {
+          return executeQuery(
+            exec,
+            {
+              oauthOnly: true,
+              runApiQuery: (token, signal) => apiMeFn({ token, apiBase, fetchImpl: apiFetch, signal }),
+            },
+            formatUser,
+          )
+        },
+      }),
+    },
+    {
+      name: 'x_get_home_timeline',
+      publicRead: false,
+      requiredScope: 'tweet.read',
+      write: false,
+      tool: defineTool({
+        name: 'x_get_home_timeline',
+        description: 'Read recent posts from the signed-in X account home timeline (accounts you follow).',
+        parameters: {
+          limit: { type: 'number', description: 'Max posts to return (1-30, default 10)' },
+        },
+        output,
+        async execute(args, exec) {
+          return executeQuery(
+            exec,
+            {
+              oauthOnly: true,
+              runApiQuery: async (token, signal) => {
+                const userId = await resolveAuthenticatedUserId(token, signal)
+                return apiHomeFn({ token, userId, limit: args.limit, apiBase, fetchImpl: apiFetch, signal })
+              },
+            },
+            formatPosts,
+          )
+        },
+      }),
+    },
+    {
+      name: 'x_get_mentions',
+      publicRead: false,
+      requiredScope: 'tweet.read',
+      write: false,
+      tool: defineTool({
+        name: 'x_get_mentions',
+        description: 'Read recent X posts that mention the signed-in account.',
+        parameters: {
+          limit: { type: 'number', description: 'Max mentions to return (1-30, default 10)' },
+        },
+        output,
+        async execute(args, exec) {
+          return executeQuery(
+            exec,
+            {
+              oauthOnly: true,
+              runApiQuery: async (token, signal) => {
+                const userId = await resolveAuthenticatedUserId(token, signal)
+                return apiMentionsFn({ token, userId, limit: args.limit, apiBase, fetchImpl: apiFetch, signal })
+              },
+            },
+            formatPosts,
+          )
+        },
+      }),
+    },
+    {
+      name: 'x_get_bookmarks',
+      publicRead: false,
+      requiredScope: 'bookmark.read',
+      write: false,
+      tool: defineTool({
+        name: 'x_get_bookmarks',
+        description: 'Read bookmarked X posts for the signed-in account.',
+        parameters: {
+          limit: { type: 'number', description: 'Max bookmarks to return (1-30, default 10)' },
+        },
+        output,
+        async execute(args, exec) {
+          return executeQuery(
+            exec,
+            {
+              oauthOnly: true,
+              runApiQuery: async (token, signal) => {
+                const userId = await resolveAuthenticatedUserId(token, signal)
+                return apiBookmarksFn({ token, userId, limit: args.limit, apiBase, fetchImpl: apiFetch, signal })
+              },
+            },
+            formatPosts,
+          )
+        },
+      }),
+    },
+    {
+      name: 'x_get_dms',
+      publicRead: false,
+      requiredScope: 'dm.read',
+      write: false,
+      tool: defineTool({
+        name: 'x_get_dms',
+        description: 'Read recent X direct messages for the signed-in account.',
+        parameters: {
+          limit: { type: 'number', description: 'Max messages to return (1-30, default 15)' },
+        },
+        output,
+        async execute(args, exec) {
+          return executeQuery(
+            exec,
+            {
+              oauthOnly: true,
+              runApiQuery: (token, signal) => apiDmsFn({ token, limit: args.limit, apiBase, fetchImpl: apiFetch, signal }),
+            },
+            formatDms,
+          )
+        },
+      }),
+    },
+    {
+      name: 'x_post_tweet',
+      publicRead: false,
+      requiredScope: 'tweet.write',
+      write: true,
+      tool: defineTool({
+        name: 'x_post_tweet',
+        description: 'Publish a new X post, reply to an existing post, or quote a post as the signed-in account.',
+        parameters: {
+          text: { type: 'string', required: true, description: 'Post text content' },
+          reply_to_id: { type: 'string', description: 'Optional post URL or status ID to reply to' },
+          quote_tweet_id: { type: 'string', description: 'Optional post URL or status ID to quote' },
+        },
+        output,
+        async execute(args, exec) {
+          return executeQuery(
+            exec,
+            {
+              oauthOnly: true,
+              write: true,
+              runApiQuery: (token, signal) => apiPostFn({
+                token,
+                text: args.text,
+                replyToId: args.reply_to_id,
+                quoteTweetId: args.quote_tweet_id,
+                handle: saved()?.account ?? '',
+                apiBase,
+                fetchImpl: apiFetch,
+                signal,
+              }),
+            },
+            (data) => `Published X post (${data.id}): ${data.url}\n${data.text}`,
+          )
+        },
+      }),
+    },
+    {
+      name: 'x_delete_tweet',
+      publicRead: false,
+      requiredScope: 'tweet.write',
+      write: true,
+      tool: defineTool({
+        name: 'x_delete_tweet',
+        description: 'Delete a post authored by the signed-in X account by URL or status ID.',
+        parameters: {
+          url_or_id: { type: 'string', required: true, description: 'x.com status URL or numeric post ID' },
+        },
+        output,
+        async execute(args, exec) {
+          return executeQuery(
+            exec,
+            {
+              oauthOnly: true,
+              write: true,
+              runApiQuery: (token, signal) => apiDeleteFn({
+                token,
+                urlOrId: args.url_or_id,
+                apiBase,
+                fetchImpl: apiFetch,
+                signal,
+              }),
+            },
+            (data) => (data.deleted ? `Deleted X post ${data.id}.` : `X post ${data.id} was not deleted.`),
+          )
+        },
+      }),
+    },
+    {
+      name: 'x_like_post',
+      publicRead: false,
+      requiredScope: 'like.write',
+      write: true,
+      tool: defineTool({
+        name: 'x_like_post',
+        description: 'Like or unlike an X post by URL or status ID.',
+        parameters: {
+          url_or_id: { type: 'string', required: true, description: 'x.com status URL or numeric post ID' },
+          unlike: { type: 'boolean', description: 'Set true to remove the like (default false)' },
+        },
+        output,
+        async execute(args, exec) {
+          return executeQuery(
+            exec,
+            {
+              oauthOnly: true,
+              write: true,
+              runApiQuery: async (token, signal) => {
+                const userId = await resolveAuthenticatedUserId(token, signal)
+                return apiLikeFn({ token, userId, urlOrId: args.url_or_id, unlike: args.unlike === true, apiBase, fetchImpl: apiFetch, signal })
+              },
+            },
+            (data) => (data.liked ? `Liked X post ${data.id} (${data.url}).` : `Removed like on X post ${data.id}.`),
+          )
+        },
+      }),
+    },
+    {
+      name: 'x_repost',
+      publicRead: false,
+      requiredScope: 'tweet.write',
+      write: true,
+      tool: defineTool({
+        name: 'x_repost',
+        description: 'Repost (retweet) or undo a repost of an X post by URL or status ID.',
+        parameters: {
+          url_or_id: { type: 'string', required: true, description: 'x.com status URL or numeric post ID' },
+          undo: { type: 'boolean', description: 'Set true to undo the repost (default false)' },
+        },
+        output,
+        async execute(args, exec) {
+          return executeQuery(
+            exec,
+            {
+              oauthOnly: true,
+              write: true,
+              runApiQuery: async (token, signal) => {
+                const userId = await resolveAuthenticatedUserId(token, signal)
+                return apiRepostFn({ token, userId, urlOrId: args.url_or_id, undo: args.undo === true, apiBase, fetchImpl: apiFetch, signal })
+              },
+            },
+            (data) => (data.reposted ? `Reposted X post ${data.id} (${data.url}).` : `Undid repost of X post ${data.id}.`),
+          )
+        },
+      }),
+    },
+    {
+      name: 'x_bookmark_post',
+      publicRead: false,
+      requiredScope: 'bookmark.write',
+      write: true,
+      tool: defineTool({
+        name: 'x_bookmark_post',
+        description: 'Bookmark or remove a bookmark on an X post by URL or status ID.',
+        parameters: {
+          url_or_id: { type: 'string', required: true, description: 'x.com status URL or numeric post ID' },
+          remove: { type: 'boolean', description: 'Set true to remove the bookmark (default false)' },
+        },
+        output,
+        async execute(args, exec) {
+          return executeQuery(
+            exec,
+            {
+              oauthOnly: true,
+              write: true,
+              runApiQuery: async (token, signal) => {
+                const userId = await resolveAuthenticatedUserId(token, signal)
+                return apiBookmarkFn({ token, userId, urlOrId: args.url_or_id, remove: args.remove === true, apiBase, fetchImpl: apiFetch, signal })
+              },
+            },
+            (data) => (data.bookmarked ? `Bookmarked X post ${data.id} (${data.url}).` : `Removed bookmark for X post ${data.id}.`),
+          )
+        },
+      }),
+    },
+    {
+      name: 'x_send_dm',
+      publicRead: false,
+      requiredScope: 'dm.write',
+      write: true,
+      tool: defineTool({
+        name: 'x_send_dm',
+        description: 'Send a direct message on X to a user by @handle or numeric user ID.',
+        parameters: {
+          recipient: { type: 'string', required: true, description: 'Recipient X @handle or numeric user ID' },
+          text: { type: 'string', required: true, description: 'Direct message text' },
+        },
+        output,
+        async execute(args, exec) {
+          return executeQuery(
+            exec,
+            {
+              oauthOnly: true,
+              write: true,
+              runApiQuery: (token, signal) => apiSendDmFn({
+                token,
+                recipient: args.recipient,
+                text: args.text,
+                apiBase,
+                fetchImpl: apiFetch,
+                signal,
+              }),
+            },
+            (data) => `Sent X DM to ${data.recipient} (event ${data.dmEventId}, conversation ${data.dmConversationId}).`,
+          )
+        },
+      }),
+    },
   ]
 
+  const toolByName = new Map(toolEntries.map(entry => [entry.name, entry]))
+
+  function activeToolNames() {
+    if (disposed || !isReady()) return []
+    const mode = modeOf()
+    if (mode !== 'oauth') return [...X_PUBLIC_TOOL_NAMES]
+    const granted = new Set(scopesOf())
+    const readOnly = isReadOnlyMode()
+    return toolEntries
+      .filter(entry => (!entry.write || !readOnly) && granted.has(entry.requiredScope))
+      .map(entry => entry.name)
+  }
+
   function syncTools() {
-    const want = !disposed && isReady()
-    if (want === toolsOn) return
-    toolsOn = want
-    for (const tool of tools) {
-      if (want) rt.addTeamTool?.(tool)
-      else rt.removeTeamTool?.(tool.name)
+    const desired = new Set(activeToolNames())
+    for (const name of [...mountedTools]) {
+      if (!desired.has(name)) {
+        mountedTools.delete(name)
+        rt.removeTeamTool?.(name)
+      }
+    }
+    for (const name of desired) {
+      if (!mountedTools.has(name)) {
+        mountedTools.add(name)
+        rt.addTeamTool?.(toolByName.get(name).tool)
+      }
     }
   }
 
@@ -536,9 +1253,12 @@ export function install(rt, host) {
       : { installed: lastProbe.installed, version: lastProbe.version, signedIn: lastProbe.signedIn }
     const account = s !== 'ready'
       ? null
-      : mode === 'api'
-        ? (saved()?.account || 'X Platform API')
-        : (cli.version ? `Grok CLI ${cli.version.replace(/^grok\s+/i, '')}` : 'Grok CLI')
+      : mode === 'oauth'
+        ? (saved()?.account || 'X Account')
+        : mode === 'api'
+          ? (saved()?.account || 'X Platform API')
+          : (cli.version ? `Grok CLI ${cli.version.replace(/^grok\s+/i, '')}` : 'Grok CLI')
+    const liveTools = s === 'ready' ? activeToolNames().length : 0
     return {
       id: entry.id,
       name: entry.name,
@@ -547,18 +1267,24 @@ export function install(rt, host) {
       auth: entry.auth,
       mode,
       consoleUrl: X_CONSOLE_URL,
+      redirectUri: activeSetup?.redirectUri || redirectUriOf(),
+      clientId: clientIdOf(),
+      hasClientSecret: Boolean(readOAuthClientSecret()),
+      includeDms: saved()?.includeDms === true,
+      scopes: mode === 'oauth' ? scopesOf() : [],
+      ...(mode === 'oauth' && s === 'ready' ? { readOnly: isReadOnlyMode() } : {}),
       bridged: true,
       state: s,
       ...(error !== undefined ? { error } : {}),
       ...(activeSetup?.pending ? { pending: activeSetup.pending } : {}),
       account,
       offFor: saved()?.offFor ?? [],
-      tools: s === 'ready' ? X_TOOL_NAMES.length : 0,
+      tools: liveTools,
       cli: {
         ...cli,
         model: modelOf() ?? '',
         command: commandOf() ?? '',
-        ...(activeSetup ? {
+        ...(activeSetup?.kind === 'installing' || activeSetup?.kind === 'signing-in' ? {
           setup: {
             phase: activeSetup.phase,
             ...(activeSetup.version ? { version: activeSetup.version } : {}),
@@ -571,16 +1297,6 @@ export function install(rt, host) {
     }
   }
 
-  async function savePatch(patch) {
-    if (rt.readOnly() !== undefined) throw new Error(rt.readOnly())
-    const next = { ...state.connectors?.x, ...patch }
-    for (const [k, v] of Object.entries(next)) {
-      if (v === undefined) delete next[k]
-    }
-    state.connectors = { ...state.connectors, x: next }
-    await rt.save()
-  }
-
   function validateSettings(body) {
     const patch = {}
     if (body.model !== undefined) {
@@ -588,6 +1304,9 @@ export function install(rt, host) {
     }
     if (body.command !== undefined) {
       patch.command = validateCommandPath(body.command)
+    }
+    if (body.readOnly !== undefined) {
+      patch.readOnly = body.readOnly === true
     }
     if (Array.isArray(body.offFor)) {
       patch.offFor = [...new Set(body.offFor.filter(id => rt.botOf(id) !== undefined))]
@@ -601,10 +1320,19 @@ export function install(rt, host) {
     apiTokenFailed = false
     apiAuthError = null
     failedApiTokenValue = null
-    if (modeOf() === 'api' || host.secrets?.value?.(X_BEARER_SECRET) !== undefined) {
-      await host.secrets?.deleteSecret?.(X_BEARER_SECRET).catch(() => {})
-    }
-    await savePatch({ ...settings, mode: 'cli', account: undefined, enabled: true, connectedAt: Date.now() })
+    oauthTokenFailed = false
+    oauthAuthError = null
+    await deleteSecrets([X_BEARER_SECRET, X_ACCESS_SECRET, X_REFRESH_SECRET, X_CLIENT_SECRET])
+    await savePatch({
+      ...settings,
+      mode: 'cli',
+      account: undefined,
+      userId: undefined,
+      scopes: undefined,
+      tokenExpiresAt: undefined,
+      enabled: true,
+      connectedAt: Date.now(),
+    })
     if (disposed || myLifecycle !== lifecycleEpoch) return
     lastProbe = { ...probe, command: nextCommand, checkedAt: Date.now() }
     syncTools()
@@ -612,6 +1340,261 @@ export function install(rt, host) {
     if (!disposed && isReady() && rt.readOnly?.() === undefined) {
       await host.settleRequests?.('x')
     }
+  }
+
+  async function completeOAuthExchange(pending, code) {
+    if (pending.exchanging) throw new Error('X sign-in is already completing.')
+    pending.exchanging = true
+    const myLifecycle = pending.myLifecycle
+    const mySetupId = pending.id
+    try {
+      const tokens = await track(exchangeOAuthFn({
+        code,
+        codeVerifier: pending.verifier,
+        clientId: pending.clientId,
+        clientSecret: pending.clientSecret,
+        redirectUri: pending.redirectUri,
+        apiBase,
+        fetchImpl: apiFetch,
+        signal: disposeController.signal,
+      }))
+      if (disposed || myLifecycle !== lifecycleEpoch || activeSetup?.id !== mySetupId) {
+        throw Object.assign(new Error('X sign-in was canceled.'), { code: 'x/aborted' })
+      }
+      const verified = await track(verifyApiFn({
+        token: tokens.accessToken,
+        apiBase,
+        fetchImpl: apiFetch,
+        signal: disposeController.signal,
+      }))
+      if (disposed || myLifecycle !== lifecycleEpoch || activeSetup?.id !== mySetupId) {
+        throw Object.assign(new Error('X sign-in was canceled.'), { code: 'x/aborted' })
+      }
+      if (!host.secrets?.writeSecret) throw new Error('Secret storage is unavailable.')
+      await host.secrets.writeSecret(X_ACCESS_SECRET, tokens.accessToken, 'X OAuth access token')
+      if (tokens.refreshToken) {
+        await host.secrets.writeSecret(X_REFRESH_SECRET, tokens.refreshToken, 'X OAuth refresh token')
+      } else {
+        await host.secrets.deleteSecret?.(X_REFRESH_SECRET).catch(() => {})
+      }
+      if (pending.clientSecret) {
+        await host.secrets.writeSecret(X_CLIENT_SECRET, pending.clientSecret, 'X OAuth client secret')
+      } else if (pending.clearClientSecret) {
+        await host.secrets.deleteSecret?.(X_CLIENT_SECRET).catch(() => {})
+      }
+      if (host.secrets?.value?.(X_BEARER_SECRET) !== undefined) {
+        await host.secrets.deleteSecret?.(X_BEARER_SECRET).catch(() => {})
+      }
+      if (disposed || myLifecycle !== lifecycleEpoch) {
+        if (!disposed && !isEnabled()) {
+          await deleteSecrets([X_ACCESS_SECRET, X_REFRESH_SECRET, X_CLIENT_SECRET])
+        }
+        return
+      }
+      const grantedScopes = tokens.scopes.length > 0 ? tokens.scopes : scopesForOAuth(pending.includeDms)
+      abortSetup({ force: false })
+      setupError = null
+      apiTokenFailed = false
+      apiAuthError = null
+      failedApiTokenValue = null
+      oauthTokenFailed = false
+      oauthAuthError = null
+      revokedAuthMtime = null
+      lastProbe = null
+      await savePatch({
+        ...pending.settings,
+        mode: 'oauth',
+        clientId: pending.clientId,
+        includeDms: pending.includeDms === true,
+        account: verified.account || 'X Account',
+        userId: verified.userId,
+        scopes: grantedScopes,
+        tokenExpiresAt: tokens.expiresAt,
+        readOnly: pending.settings?.readOnly ?? saved()?.readOnly === true,
+        enabled: true,
+        connectedAt: Date.now(),
+      })
+      if (disposed || myLifecycle !== lifecycleEpoch) return
+      syncTools()
+      rt.notifyLive?.()
+      if (!disposed && isReady() && rt.readOnly?.() === undefined) {
+        await host.settleRequests?.('x')
+      }
+    } catch (error) {
+      pending.exchanging = false
+      throw error
+    }
+  }
+
+  async function startOAuthBrowserFlow({ clientId, clientSecret, clearClientSecret = false, includeDms = false, settings, myLifecycle }) {
+    abortSetup({ force: true })
+    await drainClosingServers({ force: true })
+    setupError = null
+    probeEpoch += 1
+    probeInFlight = null
+    const setupId = ++setupEpoch
+    const stateParam = randomBytes(24).toString('base64url')
+    const { verifier, challenge } = createPkcePair()
+
+    let boundPort = callbackPortConfig
+    const server = createServer((req, res) => {
+      const reply = (statusCode, title, body, ok) => {
+        res.writeHead(statusCode, {
+          'content-type': 'text/html; charset=utf-8',
+          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+          'x-frame-options': 'DENY',
+          'cache-control': 'no-store',
+        })
+        res.end(callbackPage(title, body, ok))
+      }
+      if (req.method !== 'GET') {
+        reply(405, 'Method not allowed', 'Only GET callbacks are accepted.', false)
+        return
+      }
+      const hostHeader = String(req.headers?.host ?? '').toLowerCase()
+      const expectedHosts = new Set([`127.0.0.1:${boundPort}`, `localhost:${boundPort}`])
+      if (!expectedHosts.has(hostHeader)) {
+        reply(403, 'Invalid host', 'Unexpected callback host.', false)
+        return
+      }
+      let parsed
+      try {
+        parsed = new URL(req.url ?? '/', `http://127.0.0.1:${boundPort}`)
+      } catch {
+        reply(400, 'Invalid request', 'Could not parse callback URL.', false)
+        return
+      }
+      if (parsed.pathname !== '/callback') {
+        reply(404, 'Not found', 'Return to DS Bot.', false)
+        return
+      }
+      const current = activeSetup
+      if (!current || current.id !== setupId || current.kind !== 'oauth') {
+        reply(410, 'Sign-in expired', 'Start X sign-in again in DS Bot.', false)
+        return
+      }
+      const returnedError = parsed.searchParams.get('error')
+      if (returnedError) {
+        const desc = parsed.searchParams.get('error_description') || returnedError
+        abortSetup({ force: false })
+        setupError = `X sign-in failed: ${desc}`
+        rt.notifyLive?.()
+        reply(400, 'X sign-in canceled', desc, false)
+        return
+      }
+      const returnedState = parsed.searchParams.get('state') ?? ''
+      if (!timingSafeTextEqual(returnedState, current.stateParam)) {
+        reply(400, 'State mismatch', 'This sign-in response does not match the active session. Try again in DS Bot.', false)
+        return
+      }
+      const code = (parsed.searchParams.get('code') ?? '').trim()
+      if (!code) {
+        reply(400, 'Missing authorization code', 'No authorization code was returned by X.', false)
+        return
+      }
+      void completeOAuthExchange(current, code).then(
+        () => {
+          reply(200, 'Connected to X', 'You can close this tab and return to DS Bot.', true)
+        },
+        (error) => {
+          if (activeSetup?.id === setupId) {
+            abortSetup({ force: false })
+            setupError = error?.message || 'Could not finish X OAuth sign-in.'
+            rt.notifyLive?.()
+          }
+          reply(500, 'X sign-in failed', error?.message || 'Could not complete sign-in. Return to DS Bot and try again.', false)
+        },
+      )
+    })
+
+    await new Promise((resolve, reject) => {
+      const onError = (err) => {
+        server.off('listening', onListening)
+        reject(new Error(`Could not listen on local X OAuth callback port ${callbackPortConfig}: ${err?.message ?? String(err)}`))
+      }
+      const onListening = () => {
+        server.off('error', onError)
+        const addr = server.address()
+        if (addr && typeof addr === 'object') boundPort = addr.port
+        resolve()
+      }
+      server.once('error', onError)
+      server.once('listening', onListening)
+      server.listen(callbackPortConfig, '127.0.0.1')
+    })
+
+    if (disposed || myLifecycle !== lifecycleEpoch) {
+      await closeServerSafe(server, { force: true })
+      throw Object.assign(new Error('X connector connect was canceled.'), { code: 'x/aborted' })
+    }
+
+    const redirectUri = redirectUriOf(boundPort)
+    const url = buildXAuthorizeUrl({
+      clientId,
+      redirectUri,
+      state: stateParam,
+      codeChallenge: challenge,
+      includeDms,
+      authorizeUrl,
+    })
+
+    const timer = setTimeout(() => {
+      if (activeSetup?.id === setupId) {
+        abortSetup({ force: true })
+        setupError = 'X sign-in timed out. Try again.'
+        rt.notifyLive?.()
+      }
+    }, OAUTH_PENDING_TIMEOUT_MS)
+    timer.unref?.()
+
+    activeSetup = {
+      id: setupId,
+      kind: 'oauth',
+      myLifecycle,
+      clientId,
+      clientSecret,
+      clearClientSecret,
+      includeDms,
+      settings,
+      stateParam,
+      verifier,
+      redirectUri,
+      server,
+      timer,
+      exchanging: false,
+      pending: { kind: 'browser', url },
+    }
+    rt.notifyLive?.()
+  }
+
+  async function completeOAuthCode(rawInput) {
+    if (rt.readOnly() !== undefined) throw new Error(rt.readOnly())
+    const current = activeSetup
+    if (!current || current.kind !== 'oauth') {
+      throw new Error('Start X OAuth sign-in first.')
+    }
+    const input = String(rawInput ?? '').trim()
+    if (!input) throw new Error('Paste the address you landed on.')
+    let code = input
+    if (/^https?:\/\//i.test(input)) {
+      let parsed
+      try { parsed = new URL(input) } catch { throw new Error('Paste the full callback address from your browser.') }
+      const returnedError = parsed.searchParams.get('error')
+      if (returnedError) {
+        const desc = parsed.searchParams.get('error_description') || returnedError
+        abortSetup({ force: true })
+        setupError = `X sign-in failed: ${desc}`
+        rt.notifyLive?.()
+        throw new Error(setupError)
+      }
+      const stateParam = parsed.searchParams.get('state') ?? ''
+      if (!timingSafeTextEqual(stateParam, current.stateParam)) {
+        throw new Error('This address is not from this sign-in attempt (state mismatch). Copy the whole address again.')
+      }
+      code = (parsed.searchParams.get('code') ?? '').trim()
+    }
+    if (!code) throw new Error('The address has no code')
+    await completeOAuthExchange(current, code)
   }
 
   async function beginDeviceLogin({ executable, version, settings, nextCommand, setupId, controller, myLifecycle }) {
@@ -726,12 +1709,37 @@ export function install(rt, host) {
 
   async function connect(body = {}) {
     if (rt.readOnly() !== undefined) throw new Error(rt.readOnly())
-    const requestedMode = body.mode === 'api' || typeof body.bearerToken === 'string' || typeof body.token === 'string' ? 'api' : 'cli'
+    const requestedMode = body.mode === 'oauth' || (typeof body.clientId === 'string' && body.clientId.trim() !== '')
+      ? 'oauth'
+      : body.mode === 'api' || typeof body.bearerToken === 'string' || typeof body.token === 'string'
+        ? 'api'
+        : 'cli'
     const settings = validateSettings(body)
+
+    if (requestedMode === 'oauth') {
+      await host.secrets?.load?.()
+      const clientId = validateClientId(body.clientId ?? clientIdOf())
+      const hasSecretInput = body.clientSecret !== undefined
+      const providedSecret = validateClientSecret(body.clientSecret)
+      const keepStoredSecret = !hasSecretInput && clientId === saved()?.clientId
+      const clientSecret = providedSecret ?? (keepStoredSecret ? (readOAuthClientSecret() ?? undefined) : undefined)
+      const clearClientSecret = (hasSecretInput && providedSecret === undefined) || (!keepStoredSecret && providedSecret === undefined)
+      const includeDms = body.includeDms !== undefined ? body.includeDms === true : saved()?.includeDms === true
+      const myLifecycle = lifecycleEpoch
+      await startOAuthBrowserFlow({
+        clientId,
+        clientSecret,
+        clearClientSecret,
+        includeDms,
+        settings,
+        myLifecycle,
+      })
+      return
+    }
 
     if (requestedMode === 'api') {
       const token = validateBearerToken(body.bearerToken ?? body.token)
-      abortSetup()
+      abortSetup({ force: true })
       setupError = null
       probeEpoch += 1
       probeInFlight = null
@@ -751,12 +1759,24 @@ export function install(rt, host) {
         }
         return
       }
+      await deleteSecrets([X_ACCESS_SECRET, X_REFRESH_SECRET, X_CLIENT_SECRET])
       apiTokenFailed = false
       apiAuthError = null
       failedApiTokenValue = null
+      oauthTokenFailed = false
+      oauthAuthError = null
       revokedAuthMtime = null
       lastProbe = null
-      await savePatch({ ...settings, mode: 'api', account: verified.account || 'X Platform API', enabled: true, connectedAt: Date.now() })
+      await savePatch({
+        ...settings,
+        mode: 'api',
+        account: verified.account || 'X Platform API',
+        userId: verified.userId,
+        scopes: undefined,
+        tokenExpiresAt: undefined,
+        enabled: true,
+        connectedAt: Date.now(),
+      })
       if (disposed || myLifecycle !== lifecycleEpoch) return
       syncTools()
       rt.notifyLive?.()
@@ -768,7 +1788,8 @@ export function install(rt, host) {
 
     const wantsManagedInstall = body.install === true
     if (wantsManagedInstall) settings.command = undefined
-    if (activeSetup !== null) return
+    if (activeSetup !== null && activeSetup.kind !== 'oauth') return
+    if (activeSetup?.kind === 'oauth') abortSetup({ force: true })
     setupError = null
     probeEpoch += 1
     probeInFlight = null
@@ -808,8 +1829,6 @@ export function install(rt, host) {
       return
     }
 
-    // Custom CLI path was explicitly configured and missing: report the path error
-    // instead of silently ignoring it, unless the user explicitly asked to install.
     if (nextCommand !== undefined && !wantsManagedInstall) {
       if (shouldWriteProbeOnFailure) {
         lastProbe = { ...probe, command: nextCommand, checkedAt: Date.now() }
@@ -903,7 +1922,7 @@ export function install(rt, host) {
   }
 
   async function cancel() {
-    abortSetup()
+    abortSetup({ force: true })
     setupError = null
     rt.notifyLive?.()
   }
@@ -912,24 +1931,35 @@ export function install(rt, host) {
     if (rt.readOnly() !== undefined) throw new Error(rt.readOnly())
     lifecycleEpoch += 1
     probeEpoch += 1
-    abortSetup()
+    abortSetup({ force: true })
     setupError = null
     apiTokenFailed = false
     apiAuthError = null
     failedApiTokenValue = null
+    oauthTokenFailed = false
+    oauthAuthError = null
     revokedAuthMtime = null
     disposeController.abort(new Error('X connector disconnected'))
     disposeController = new AbortController()
     lastProbe = null
     probeInFlight = null
-    if (modeOf() === 'api' || host.secrets?.value?.(X_BEARER_SECRET) !== undefined) {
-      await host.secrets?.deleteSecret?.(X_BEARER_SECRET).catch(() => {})
-    }
+
+    await host.secrets?.load?.()
+    const priorRefresh = readOAuthRefreshToken()
+    const priorAccess = readOAuthAccessToken()
+    const priorClientSecret = readOAuthClientSecret()
+    const priorClientId = clientIdOf()
+
+    await deleteSecrets([X_BEARER_SECRET, X_ACCESS_SECRET, X_REFRESH_SECRET, X_CLIENT_SECRET])
+
     if (state.connectors?.x !== undefined) {
       const kept = {}
       if (modelOf() !== undefined) kept.model = modelOf()
       if (commandOf() !== undefined) kept.command = commandOf()
-      if (modeOf() === 'api') kept.mode = 'api'
+      if (modeOf() === 'api' || modeOf() === 'oauth') kept.mode = modeOf()
+      if (saved()?.clientId) kept.clientId = saved().clientId
+      if (saved()?.includeDms === true) kept.includeDms = true
+      if (saved()?.readOnly === true) kept.readOnly = true
       if (Object.keys(kept).length > 0) {
         state.connectors = { ...state.connectors, x: { ...kept, enabled: false } }
       } else {
@@ -939,12 +1969,48 @@ export function install(rt, host) {
     }
     syncTools()
     rt.notifyLive?.()
+
+    if (priorClientId && (priorRefresh || priorAccess)) {
+      void Promise.allSettled([
+        priorRefresh ? revokeOAuthFn({ token: priorRefresh, tokenTypeHint: 'refresh_token', clientId: priorClientId, clientSecret: priorClientSecret ?? undefined, apiBase, fetchImpl: apiFetch }) : null,
+        priorAccess ? revokeOAuthFn({ token: priorAccess, tokenTypeHint: 'access_token', clientId: priorClientId, clientSecret: priorClientSecret ?? undefined, apiBase, fetchImpl: apiFetch }) : null,
+      ])
+    }
   }
 
   async function retry() {
     if (disposed) return
     setupError = null
-    if (modeOf() === 'api') {
+    const mode = modeOf()
+    if (mode === 'oauth') {
+      const myLifecycle = lifecycleEpoch
+      try {
+        const token = await resolveOAuthAccessToken({ forceRefresh: oauthTokenFailed || !readOAuthAccessToken(), signal: disposeController.signal })
+        if (disposed || myLifecycle !== lifecycleEpoch) return
+        const verified = await track(verifyApiFn({ token, apiBase, fetchImpl: apiFetch, signal: disposeController.signal }))
+        if (disposed || myLifecycle !== lifecycleEpoch) return
+        oauthTokenFailed = false
+        oauthAuthError = null
+        if (verified?.account && saved()?.account !== verified.account && rt.readOnly?.() === undefined) {
+          await savePatch({ account: verified.account, ...(verified.userId ? { userId: verified.userId } : {}) })
+        }
+        syncTools()
+        rt.notifyLive?.()
+        if (!disposed && isReady() && rt.readOnly?.() === undefined) {
+          await host.settleRequests?.('x')
+        }
+      } catch (error) {
+        if (disposed || myLifecycle !== lifecycleEpoch) return
+        if (error?.code === 'x/needs-sign-in') {
+          oauthTokenFailed = true
+          oauthAuthError = error.message
+        }
+        syncTools()
+        rt.notifyLive?.()
+      }
+      return
+    }
+    if (mode === 'api') {
       await host.secrets?.load?.()
       const token = readApiToken()
       if (!token) {
@@ -993,7 +2059,7 @@ export function install(rt, host) {
     if (commandChanged) {
       lifecycleEpoch += 1
       probeEpoch += 1
-      abortSetup()
+      abortSetup({ force: true })
       setupError = null
       revokedAuthMtime = null
       lastProbe = null
@@ -1001,7 +2067,11 @@ export function install(rt, host) {
       syncTools()
     }
     await savePatch(patch)
-    if (commandChanged && isEnabled() && !disposed) {
+    if (Object.hasOwn(patch, 'readOnly')) {
+      syncTools()
+      rt.notifyLive?.()
+    }
+    if (commandChanged && isEnabled() && modeOf() === 'cli' && !disposed) {
       await refreshProbe({ force: true })
       if (!disposed && isReady() && rt.readOnly?.() === undefined) {
         await host.settleRequests?.('x')
@@ -1016,11 +2086,12 @@ export function install(rt, host) {
       syncTools()
       return
     }
-    if (modeOf() === 'api') {
+    const mode = modeOf()
+    if (mode === 'api' || mode === 'oauth') {
       await host.secrets?.load?.()
-      const wasToolsOn = toolsOn
+      const prevCount = mountedTools.size
       syncTools()
-      if (wasToolsOn !== toolsOn) rt.notifyLive?.()
+      if (prevCount !== mountedTools.size) rt.notifyLive?.()
       if (!disposed && isReady() && rt.readOnly?.() === undefined) {
         await host.settleRequests?.('x')
       }
@@ -1040,12 +2111,13 @@ export function install(rt, host) {
     disposed = true
     lifecycleEpoch += 1
     probeEpoch += 1
-    abortSetup()
+    abortSetup({ force: true })
     disposeController.abort(new Error('X connector is closed'))
-    if (toolsOn) {
-      toolsOn = false
-      for (const tool of tools) rt.removeTeamTool?.(tool.name)
+    for (const name of [...mountedTools]) {
+      mountedTools.delete(name)
+      rt.removeTeamTool?.(name)
     }
+    await drainClosingServers({ force: true })
     if (activeRuns.size > 0) {
       await Promise.allSettled(activeRuns)
     }
@@ -1056,7 +2128,9 @@ export function install(rt, host) {
     currentState,
     isEnabled,
     isReady,
+    activeToolNames,
     connect,
+    completeOAuthCode,
     cancel,
     disconnect,
     retry,
@@ -1064,6 +2138,6 @@ export function install(rt, host) {
     sync,
     refreshProbe,
     dispose,
-    _internals: { tools, getLastProbe: () => lastProbe },
+    _internals: { tools: toolEntries.map(e => e.tool), getLastProbe: () => lastProbe },
   }
 }
