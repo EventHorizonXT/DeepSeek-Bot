@@ -295,28 +295,28 @@ function openLoopbackMcp(t, tools = [{ name: 'message_bot', description: 'Messag
 
 test('withLoopbackNoProxy adds the loopback entries to an env without NO_PROXY', () => {
   const env = { PATH: '/bin' }
-  const out = withLoopbackNoProxy(env)
+  const out = withLoopbackNoProxy(env, { platform: 'linux' })
   assert.equal(out.NO_PROXY, LOOPBACK_LIST)
   assert.equal(out.no_proxy, LOOPBACK_LIST)
   assert.equal(env.NO_PROXY, undefined, 'the input env is not mutated')
 })
 
 test('withLoopbackNoProxy keeps each spelling independent and never duplicates loopback entries', () => {
-  const out = withLoopbackNoProxy({ NO_PROXY: 'internal.example, localhost,127.0.0.1' })
+  const out = withLoopbackNoProxy({ NO_PROXY: 'internal.example, localhost,127.0.0.1' }, { platform: 'linux' })
   assert.equal(out.NO_PROXY, 'internal.example,localhost,127.0.0.1,::1,[::1]')
   assert.equal(out.no_proxy, out.NO_PROXY)
   // Odd casing folds away without leaving duplicate keys; existing lower keeps its own list.
-  const folded = withLoopbackNoProxy({ No_Proxy: 'CORP.EXAMPLE,LOCALHOST', no_proxy: 'other.example,corp.example' })
+  const folded = withLoopbackNoProxy({ No_Proxy: 'CORP.EXAMPLE,LOCALHOST', no_proxy: 'other.example,corp.example' }, { platform: 'linux' })
   const keys = Object.keys(folded).filter(key => key.toUpperCase() === 'NO_PROXY')
   assert.deepEqual(keys.sort(), ['NO_PROXY', 'no_proxy'])
   assert.equal(folded.no_proxy, 'other.example,corp.example,127.0.0.1,localhost,::1,[::1]')
   assert.equal(folded.NO_PROXY, 'other.example,corp.example,127.0.0.1,localhost,::1,[::1]')
   // When both canonical spellings exist, each preserves its own exclusion list
   // so an overridden uppercase `*` is never promoted into lowercase `no_proxy`.
-  const split = withLoopbackNoProxy({ NO_PROXY: '*', no_proxy: 'local.example' })
+  const split = withLoopbackNoProxy({ NO_PROXY: '*', no_proxy: 'local.example' }, { platform: 'linux' })
   assert.equal(split.NO_PROXY, '*')
   assert.equal(split.no_proxy, 'local.example,127.0.0.1,localhost,::1,[::1]')
-  const reverseSplit = withLoopbackNoProxy({ NO_PROXY: 'corp.example', no_proxy: '*' })
+  const reverseSplit = withLoopbackNoProxy({ NO_PROXY: 'corp.example', no_proxy: '*' }, { platform: 'linux' })
   assert.equal(reverseSplit.NO_PROXY, 'corp.example,127.0.0.1,localhost,::1,[::1]')
   assert.equal(reverseSplit.no_proxy, '*')
 })
@@ -330,16 +330,16 @@ test('withLoopbackNoProxy preserves only the exact literal * wildcard and curl e
     { NO_PROXY: '*', no_proxy: '' },
     { NO_PROXY: '', no_proxy: '*' },
   ]) {
-    const out = withLoopbackNoProxy(input)
+    const out = withLoopbackNoProxy(input, { platform: 'linux' })
     assert.equal(out.NO_PROXY, '*', `input ${JSON.stringify(input)}`)
     assert.equal(out.no_proxy, '*')
   }
   for (const raw of [' * ', '*,*', '*,', 'corp.internal, *']) {
-    const out = withLoopbackNoProxy({ no_proxy: raw })
+    const out = withLoopbackNoProxy({ no_proxy: raw }, { platform: 'linux' })
     assert.notEqual(out.no_proxy, '*', `must not promote ${JSON.stringify(raw)} into bare *`)
     assert.ok(out.no_proxy.includes('127.0.0.1') && out.no_proxy.includes('localhost'))
   }
-  const whitespaceLower = withLoopbackNoProxy({ NO_PROXY: '*', no_proxy: ' ' })
+  const whitespaceLower = withLoopbackNoProxy({ NO_PROXY: '*', no_proxy: ' ' }, { platform: 'linux' })
   assert.equal(whitespaceLower.NO_PROXY, '*')
   assert.equal(whitespaceLower.no_proxy, LOOPBACK_LIST, 'whitespace-only no_proxy must not fall back to uppercase *')
 })
@@ -530,22 +530,21 @@ test('system/init with a failed dsbot server emits one mcp_reconnect, then warns
       FIXTURE_RECONNECT_RESULT: 'error',
     },
   })
-  const eventsPromise = (async () => {
-    await session.prompt([{ type: 'text', text: 'hello' }])
-    return drainTurn(session)
-  })()
-  const entries = await waitForEntries(log, 2)
-  const events = await eventsPromise
-  const reconnects = entries.filter(entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect')
-  assert.equal(reconnects.length, 1, 'exactly one reconnect request reaches the CLI')
-  assert.equal(reconnects[0].request.serverName, 'dsbot')
-  assert.ok(reconnects[0].request_id, 'the reconnect request carries its correlation id')
+  await session.prompt([{ type: 'text', text: 'hello' }])
+  const events = await drainTurn(session)
   // The control_response verdict can land on either side of the turn's result;
   // what matters is the single warning it produces, with the CLI's real error.
   // Statuses are counted after the full verdict collection: `reconnecting` is
   // a strict prefix of `reconnected`, so a loose regex would count the success
   // or failure verdict twice and flake with event timing.
   const all = await collectThroughVerdict(session, events, isUnavailableWarning)
+  // Positive log counts poll for the entry: the CLI answers over the same pipe
+  // it logs to, but file writes are only guaranteed visible once observed.
+  assert.ok(await waitForEntry(log, entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect'), 'the reconnect request reaches the CLI')
+  const reconnects = logEntries(log).filter(entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect')
+  assert.equal(reconnects.length, 1, 'exactly one reconnect request reaches the CLI')
+  assert.equal(reconnects[0].request.serverName, 'dsbot')
+  assert.ok(reconnects[0].request_id, 'the reconnect request carries its correlation id')
   const reconnectingCount = all.filter(event => event.type === 'status' && /reconnecting/i.test(event.text)).length
   const warnings = all.filter(isUnavailableWarning)
   assert.equal(reconnectingCount, 1, `exactly one reconnecting status, got ${JSON.stringify(all.filter(event => event.type === 'status'))}`)
@@ -568,6 +567,7 @@ test('system/init with a failed dsbot server that reconnects cleanly never warns
   // line `reconnected` shares the `reconnect` prefix, so counts must compare
   // the reconnecting wait and the reconnected verdict separately.
   const all = await collectThroughVerdict(session, events, isReconnected)
+  assert.ok(await waitForEntry(log, entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect'), 'the reconnect request reaches the CLI')
   const reconnects = logEntries(log).filter(entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect')
   assert.equal(reconnects.length, 1)
   assert.equal(all.filter(event => event.type === 'status' && /reconnecting/i.test(event.text)).length, 1, 'exactly one reconnecting status while the verdict was pending')
@@ -587,11 +587,19 @@ test('repeated failed system/init frames send one reconnect and never repeat the
   })
   await session.prompt([{ type: 'text', text: 'hello' }])
   const events = await drainTurn(session)
-  await new Promise(resolve => setTimeout(resolve, 150))
+  // The control_response verdict can land before or after the turn's `done`:
+  // count the reconnecting wait and the reconnected verdict only after the
+  // whole verdict is collected, and never match them with one loose regex
+  // (`reconnecting` is a strict prefix of `reconnected`).
+  const isReconnected = event => event?.type === 'status' && /reconnected/.test(event.text)
+  const all = await collectThroughVerdict(session, events, isReconnected)
+  assert.ok(await waitForEntry(log, entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect'), 'the reconnect request reaches the CLI')
   const reconnects = logEntries(log).filter(entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect')
   assert.equal(reconnects.length, 1, 'repeated init frames never resend the reconnect')
-  const reconnecting = events.filter(event => event.type === 'status')
-  assert.equal(reconnecting.length, 1, 'the reconnecting status is not repeated per init frame')
+  assert.equal(all.filter(event => event.type === 'status' && /reconnecting/i.test(event.text)).length, 1, 'exactly one reconnecting status across all init frames')
+  assert.equal(all.filter(isReconnected).length, 1, 'exactly one reconnected verdict')
+  assert.equal(all.filter(isUnavailableWarning).length, 0, 'no unavailable warning')
+  assert.equal(await nextEvent(session, 150), undefined, 'no statuses repeat after the verdict')
 })
 
 test('system/init with a connected dsbot server emits neither reconnect nor warning', async (t) => {
@@ -673,7 +681,7 @@ test('a non-loopback target still routes through the proxy when NO_PROXY carries
       ...process.env,
       HTTP_PROXY: proxy.url,
       HTTPS_PROXY: proxy.url,
-      NO_PROXY: withLoopbackNoProxy({ NO_PROXY: 'corp.example' }).NO_PROXY,
+      NO_PROXY: withLoopbackNoProxy({ NO_PROXY: 'corp.example' }, { platform: 'linux' }).NO_PROXY,
       FIXTURE_LOG: log,
       FIXTURE_MCP_URL: mcp.url,
       FIXTURE_MCP_TOKEN: mcp.token,
@@ -705,10 +713,14 @@ test('an old CLI that never answers the reconnect produces one bounded timeout w
   })
   await session.prompt([{ type: 'text', text: 'hello' }])
   const events = await drainTurn(session)
-  const reconnects = logEntries(log).filter(entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect')
-  assert.equal(reconnects.length, 1, 'the reconnect request was sent once')
   // The timeout verdict can land after the turn's result; collect through it.
   const all = await collectThroughVerdict(session, events, isUnavailableWarning)
+  // The engine starts its deadline when it writes the request, so the timeout
+  // verdict can theoretically beat the CLI's own log flush by milliseconds:
+  // poll for the entry instead of assuming the verdict implies it landed.
+  assert.ok(await waitForEntry(log, entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect'), 'the reconnect request was sent')
+  const reconnects = logEntries(log).filter(entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect')
+  assert.equal(reconnects.length, 1, 'the reconnect request was sent once')
   const reconnectingCount = all.filter(event => event.type === 'status' && /reconnecting/i.test(event.text)).length
   const warnings = all.filter(isUnavailableWarning)
   assert.equal(reconnectingCount, 1, `exactly one reconnecting status, got ${JSON.stringify(all.filter(event => event.type === 'status'))}`)
@@ -735,6 +747,7 @@ test('a control_response with a mismatched request_id never consumes the pending
   await session.prompt([{ type: 'text', text: 'hello' }])
   const events = await drainTurn(session)
   const all = await collectThroughVerdict(session, events, isUnavailableWarning)
+  assert.ok(await waitForEntry(log, entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect'), 'the reconnect request reaches the CLI')
   const reconnects = logEntries(log).filter(entry => entry.marker === 'control_request' && entry.request?.subtype === 'mcp_reconnect')
   assert.equal(reconnects.length, 1)
   // The wrong-id `success` answer arrived first: if it had consumed the wait,
