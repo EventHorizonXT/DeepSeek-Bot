@@ -54,14 +54,18 @@ const ALLOWED_ENV_EXACT = new Set([
 
 let cachedPermissionSupport = null
 
-export function minimalWorkerEnv(sourceEnv = process.env) {
+export function minimalWorkerEnv(sourceEnv = process.env, versions = process.versions) {
   const out = {}
-  if (!sourceEnv || typeof sourceEnv !== 'object') return out
-  for (const key of Object.keys(sourceEnv)) {
-    if (!ALLOWED_ENV_EXACT.has(key) && !key.startsWith('LC_')) continue
-    const val = sourceEnv[key]
-    if (typeof val === 'string') out[key] = val
+  if (sourceEnv && typeof sourceEnv === 'object') {
+    for (const key of Object.keys(sourceEnv)) {
+      if (!ALLOWED_ENV_EXACT.has(key) && !key.startsWith('LC_')) continue
+      const val = sourceEnv[key]
+      if (typeof val === 'string') out[key] = val
+    }
   }
+  // On macOS/Windows desktop app the Host is the Electron binary run as Node;
+  // mirror browser/script-runner.js so worker spawns never open a second app instance.
+  if (versions?.electron) out.ELECTRON_RUN_AS_NODE = '1'
   return out
 }
 

@@ -796,5 +796,18 @@ describe('code-mode sandbox host and worker', () => {
     assert.equal(notifyFail.status, 'failed')
     assert.match(notifyFail.error.message, /notify callback cap hit/)
   })
+
+  it('sets ELECTRON_RUN_AS_NODE=1 in minimalWorkerEnv only when running inside Electron', () => {
+    const base = { TZ: 'UTC', SECRET_KEY: 'do-not-leak', ELECTRON_RUN_AS_NODE: '1' }
+    const plainNode = minimalWorkerEnv(base, { node: '24.22.2' })
+    assert.equal(plainNode.TZ, 'UTC')
+    assert.equal(plainNode.SECRET_KEY, undefined)
+    assert.equal(plainNode.ELECTRON_RUN_AS_NODE, undefined)
+
+    const electronHost = minimalWorkerEnv({ TZ: 'UTC', SECRET_KEY: 'do-not-leak' }, { node: '24.22.2', electron: '44.7.0' })
+    assert.equal(electronHost.TZ, 'UTC')
+    assert.equal(electronHost.SECRET_KEY, undefined)
+    assert.equal(electronHost.ELECTRON_RUN_AS_NODE, '1')
+  })
 })
 
