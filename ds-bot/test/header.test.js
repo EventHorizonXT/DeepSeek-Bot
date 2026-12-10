@@ -130,13 +130,13 @@ test('HeaderPill + InlineCleanHistory real DOM lifecycle: isolates centers, trac
   const dom = new JSDOM(`<!doctype html><html><body>
     <div id="stale-center" data-bt-center>
       <div class="stale-scroll" data-bt-scroll style="overflow-y: auto">
-        <div class="c_column" id="stale-col"><div data-bt-flow id="stale-flow"></div></div>
+        <div data-bt-column id="stale-col"><div data-bt-flow id="stale-flow"></div></div>
       </div>
     </div>
     <div id="active-center">
       <div id="head-mount"></div>
       <div id="active-scroll" data-bt-scroll style="overflow-y: auto">
-        <div class="c_column" id="active-col"><div data-bt-flow id="active-flow"><div class="cur-msg">Current part</div></div></div>
+        <div data-bt-column id="active-col"><div data-bt-flow id="active-flow"><div class="cur-msg">Current part</div></div></div>
       </div>
     </div>
   </body></html>`, { url: 'http://localhost/' })
@@ -374,7 +374,7 @@ test('HeaderPill + InlineCleanHistory real DOM lifecycle: isolates centers, trac
   replacementScroll.setAttribute('data-bt-scroll', '')
   replacementScroll.style.overflowY = 'auto'
   const replacementCol = document.createElement('div')
-  replacementCol.className = 'c_column'
+  replacementCol.setAttribute('data-bt-column', '')
   const replacementFlow = document.createElement('div')
   replacementFlow.setAttribute('data-bt-flow', '')
   replacementCol.appendChild(replacementFlow)

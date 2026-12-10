@@ -78,7 +78,7 @@ function findCleanHistoryAnchor(scope, ownHost) {
   }
   const scroller = scope.querySelector('[data-bt-scroll]')
   if (!scroller) return null
-  const column = scroller.querySelector('[class*="_column"]') ?? scroller.querySelector('[class*="_scrollBody"]')
+  const column = scroller.querySelector('[data-bt-column]')
   if (!column || hasForeignEarlier(column)) return null
   return { parent: column, before: column.firstChild }
 }
@@ -159,7 +159,7 @@ export function InlineCleanHistory({ sessionId, headRef, roster, actions, useUi,
         schedule()
       })
       : null
-    observer?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-bt-center', 'data-bt-flow', 'data-bt-scroll'] })
+    observer?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-bt-center', 'data-bt-flow', 'data-bt-scroll', 'data-bt-column'] })
     sync()
     return () => {
       active = false

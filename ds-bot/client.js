@@ -43915,9 +43915,11 @@ var MIRROR_ATTRS = [
 ];
 var MIRROR_BY_SOURCE = new Map(MIRROR_ATTRS);
 var CENTER_SELECTORS = ['[class*="_centerCol"]', ".dshDesktopConversationSurface"];
+var COLUMN_SELECTORS = ['[data-conversation-scroll] [class*="_column"]', '[data-conversation-scroll] [class*="_scrollBody"]'];
 var FLAG_RULES = [
   ["data-bt-center", CENTER_SELECTORS],
   ["data-bt-scroll", ["[data-conversation-scroll]"]],
+  ["data-bt-column", COLUMN_SELECTORS],
   ["data-bt-to-bottom", ['[class*="_toBottomSlot"] > button']],
   ["data-bt-flow", ["[data-chat-flow]"]],
   ["data-bt-running", ["[data-chat-running]"]],
@@ -44043,6 +44045,7 @@ function installDshAdapter(doc = document, subscribeCovered) {
         if (name === "class") {
           const cls = typeof target2.className === "string" ? target2.className : "";
           syncFlag(target2, "data-bt-center", CENTER_SELECTORS);
+          syncFlag(target2, "data-bt-column", COLUMN_SELECTORS);
           const isSlot = cls.includes("_toBottomSlot");
           const hadSlotBtn = !isSlot && target2.querySelector?.(":scope > button[data-bt-to-bottom]") !== null;
           if (isSlot || hadSlotBtn) {
@@ -44069,7 +44072,12 @@ function installDshAdapter(doc = document, subscribeCovered) {
         if (flag) {
           if (target2.hasAttribute(name)) setAttrIfChanged(target2, flag, "");
           else removeAttrIfPresent(target2, flag);
-          if (name === "data-conversation-scroll") syncTailState(target2);
+          if (name === "data-conversation-scroll") {
+            syncTailState(target2);
+            for (const col of target2.querySelectorAll?.('[class*="_column"], [class*="_scrollBody"], [data-bt-column]') ?? []) {
+              syncFlag(col, "data-bt-column", COLUMN_SELECTORS);
+            }
+          }
           if (name === "data-composer-card") {
             for (const tb of target2.querySelectorAll?.('[role="textbox"][contenteditable="true"], [data-bt-composer-input]') ?? []) {
               syncFlag(tb, "data-bt-composer-input", COMPOSER_INPUT_SELS);
@@ -88071,7 +88079,7 @@ function findCleanHistoryAnchor(scope, ownHost) {
   }
   const scroller = scope.querySelector("[data-bt-scroll]");
   if (!scroller) return null;
-  const column = scroller.querySelector('[class*="_column"]') ?? scroller.querySelector('[class*="_scrollBody"]');
+  const column = scroller.querySelector("[data-bt-column]");
   if (!column || hasForeignEarlier(column)) return null;
   return { parent: column, before: column.firstChild };
 }
@@ -88142,7 +88150,7 @@ function InlineCleanHistory({ sessionId, headRef, roster, actions, useUi, onMoun
       }
       schedule();
     }) : null;
-    observer2?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-bt-center", "data-bt-flow", "data-bt-scroll"] });
+    observer2?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-bt-center", "data-bt-flow", "data-bt-scroll", "data-bt-column"] });
     sync2();
     return () => {
       active = false;
