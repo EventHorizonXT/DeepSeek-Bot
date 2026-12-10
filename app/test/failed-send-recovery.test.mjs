@@ -16,8 +16,8 @@ const deepViewReact = fileURLToPath(import.meta.resolve('deep-view/react'))
 
 const stubs = {
   'cells.js': 'export const Bubbles = () => null\nexport const ThinkingRow = () => null\nexport const AgentActivityRow = () => null\nexport const EarlierParts = () => null\nexport const PartLine = () => null\nexport const NewDivider = () => null\nexport const unseenSince = () => false\nexport const ChatRows = (props) => ({ type: "chat-rows", props: { ...props, children: [] } })\nexport const Shimmer = () => null\nexport const Elapsed = () => null\nexport const workPhrase = () => ""\nexport const ToolCell = () => null\nexport const isBotTool = () => false\n',
-  'widget-cell.js': 'export const WidgetCell = () => null\nexport const WidgetDock = () => null\nexport const AnsweredReply = () => null\nexport const ViewCard = () => null\n',
-  'model-menu.js': 'export const ModelChoiceDock = () => null\nexport const ModelKeyCard = () => null\nexport const ModelMenu = () => null\nexport const Caret = () => null\nexport const useAnchoredMenu = () => ({ open: false, setOpen() {}, triggerRef: { current: null }, menuRef: { current: null }, style: {} })\nexport const modelOf = () => null\nexport const manageModels = () => undefined\n',
+  'widget-cell.js': 'export const WidgetCell = () => null\nexport const ViewTail = () => null\nexport const AnsweredReply = () => null\n',
+  'model-menu.js': 'export const ModelChoiceTail = () => null\nexport const ModelKeyCard = () => null\nexport const ModelMenu = () => null\nexport const Caret = () => null\nexport const useAnchoredMenu = () => ({ open: false, setOpen() {}, triggerRef: { current: null }, menuRef: { current: null }, style: {} })\nexport const modelOf = () => null\nexport const manageModels = () => undefined\n',
   'primitives.js': 'export const FishLogo = () => null\nexport const MarkdownText = ({ text }) => ({ type: "markdown", props: { text, children: [text] } })\nexport const JsonBlock = () => null\nexport const writeClipboard = async () => true\nexport const fileExtension = name => /\\.([^./\\\\]+)$/.exec(String(name ?? ""))?.[1] ?? ""\nexport const fileSizeText = bytes => (Number.isFinite(bytes) ? `${bytes} B` : "")\n',
 }
 
@@ -357,7 +357,7 @@ test('Issue #2299: host restart Failed to fetch lands in FailedSendBar with deli
     assert.equal(all(tree, n => n.props?.className === 'dsb-pending').length, 0)
     const failedRegion = all(tree, n => n.props?.['data-failed-sends'] === '')[0]
     assert.ok(failedRegion, 'transport failure must immediately render FailedSendBar even when composer is empty')
-    const row = all(failedRegion, n => n.props?.className === 'dsb-failed-row')[0]
+    const row = all(failedRegion, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))[0]
     assert.equal(row.props['data-phase'], 'delivered-unknown')
     assert.equal(row.props['data-reconnecting'], true)
     assert.ok(textOf(row).includes('check production logs'))
@@ -367,7 +367,7 @@ test('Issue #2299: host restart Failed to fetch lands in FailedSendBar with deli
     // Host reconnects: reconnecting banner switches to delivery-unconfirmed guidance.
     connection.status = 'connected'
     tree = inst.render()
-    const rowAfterReconnect = all(tree, n => n.props?.className === 'dsb-failed-row')[0]
+    const rowAfterReconnect = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))[0]
     assert.equal(rowAfterReconnect.props['data-reconnecting'], undefined)
     assert.ok(textOf(rowAfterReconnect).includes('Delivery unconfirmed'))
 
@@ -377,7 +377,7 @@ test('Issue #2299: host restart Failed to fetch lands in FailedSendBar with deli
     assert.equal(all(tree, n => n.props?.['data-failed-sends'] === '').length, 0)
     inst.render({ sessionId: 'b1', team })
     tree = inst.render({ sessionId: 'b1', team })
-    const rowBack = all(tree, n => n.props?.className === 'dsb-failed-row')[0]
+    const rowBack = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))[0]
     assert.ok(rowBack, 'FailedSendBar persists across chat switches')
 
     // Host is back: clicking Retry resends preserving steer mode and clears FailedSendBar.
@@ -441,7 +441,7 @@ test('Issue #2299: transport failure while switched away still lands in FailedSe
     // Switch back to b1: FailedSendBar must surface the failed send visibly.
     inst.render({ sessionId: 'b1', team })
     tree = inst.render({ sessionId: 'b1', team })
-    const row = all(tree, n => n.props?.className === 'dsb-failed-row')[0]
+    const row = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))[0]
     assert.ok(row, 'switching back to b1 must show FailedSendBar, not silent draft')
     assert.equal(row.props['data-phase'], 'delivered-unknown')
     assert.ok(textOf(row).includes('do not lose this message'))
@@ -481,7 +481,7 @@ test('Issue #2299: offline failure marks not-delivered and Restore to input move
     await tick()
     tree = inst.render()
 
-    const row = all(tree, n => n.props?.className === 'dsb-failed-row')[0]
+    const row = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))[0]
     assert.ok(row)
     assert.equal(row.props['data-phase'], 'not-delivered')
     assert.equal(textOf(row).includes('Delivery unconfirmed'), false)
@@ -547,7 +547,7 @@ test('Issue #2299: delivered-unknown entry auto-clears only when host confirms d
     await tick()
     tree = inst.render()
 
-    const row = all(tree, n => n.props?.className === 'dsb-failed-row')[0]
+    const row = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))[0]
     assert.ok(row, 'broken response.json() must land in FailedSendBar')
     assert.equal(row.props['data-phase'], 'delivered-unknown')
     assert.ok(textOf(row).includes('Lost connection while waiting for a response.'))
@@ -566,7 +566,7 @@ test('Issue #2299: delivered-unknown entry auto-clears only when host confirms d
     await tick()
     await tick()
     tree = inst.render()
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1, 'non-durable live SSE event must not clear FailedSendBar')
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1, 'non-durable live SSE event must not clear FailedSendBar')
 
     // Host reconnect snapshot delivers the persisted durable:true user/message (even for the same seq=1) -> auto-clears!
     sseController.enqueue(enc.encode(`event: frame\ndata: ${JSON.stringify({
@@ -651,7 +651,7 @@ test('Issue #2299: Retry with attachment after host restart survives bot/stale b
     await tick()
     tree = inst.render()
 
-    const row = all(tree, n => n.props?.className === 'dsb-failed-row')[0]
+    const row = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))[0]
     assert.ok(row)
     assert.equal(revokedUrls.length, 0, 'failed send keeps attachment preview URL alive')
     assert.equal(mod.heldFailedUrls.has(createdUrls[0]), true)
@@ -721,14 +721,14 @@ test('P1 #1: independent identical message B and timeless Queue Dock row never c
     assert.equal(sentPayloads.length, 1)
     const reqA = sentPayloads[0].requestId
     assert.ok(reqA, 'client send must carry a stable requestId')
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1)
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1)
 
     // Timeless Queue Dock row without rpcId must NOT clear failed entry A.
     sessionQueues.b1 = [{ id: 'q-1', content: [{ type: 'text', text: 'same text' }], source: { kind: 'user' } }]
     tree = inst.render()
     await tick()
     tree = inst.render()
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1, 'timeless queue row without rpcId must not clear A')
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1, 'timeless queue row without rpcId must not clear A')
 
     // Independently send identical message B -> succeeds with a DIFFERENT requestId.
     ta().props.onChange({ target: { value: 'same text', selectionStart: 9 } })
@@ -755,7 +755,7 @@ test('P1 #1: independent identical message B and timeless Queue Dock row never c
     await tick()
     await tick()
     tree = inst.render()
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1, 'SSE receipt for identical message B must not clear A')
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1, 'SSE receipt for identical message B must not clear A')
 
     // Now host confirms message A durably (durable:true + source.rpcId = reqA) -> clears A cleanly!
     sseController.enqueue(enc.encode(`event: frame\ndata: ${JSON.stringify({
@@ -843,7 +843,7 @@ test('P1 #2 / R3 P1-1: live non-durable SSE before RPC drop clears optimistic bu
     await tick()
     tree = inst.render()
     assert.equal(all(tree, n => n.props?.className === 'dsb-pending').length, 0)
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1, 'non-durable live SSE must NOT suppress FailedSendBar when HTTP drops')
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1, 'non-durable live SSE must NOT suppress FailedSendBar when HTTP drops')
 
     // Host later confirms durability via feed `send-confirmed` -> clears FailedSendBar cleanly!
     team.emitFeed('send-confirmed', { chatId: 'b1', sessionId: 'b1', requestId: req1 })
@@ -923,7 +923,7 @@ test('P1 #3: switching chats and returning keeps Retry locked so the same failed
     tree = inst.render()
 
     // Start first Retry and leave it pending.
-    const row1 = all(tree, n => n.props?.className === 'dsb-failed-row')[0]
+    const row1 = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))[0]
     all(row1, n => n.type === 'button' && n.props?.['aria-label'] === 'Retry send')[0].props.onClick()
     await tick()
     assert.equal(sentPayloads.length, 2)
@@ -935,7 +935,7 @@ test('P1 #3: switching chats and returning keeps Retry locked so the same failed
     inst.render({ sessionId: 'b1', team })
     tree = inst.render({ sessionId: 'b1', team })
 
-    const rowBack = all(tree, n => n.props?.className === 'dsb-failed-row')[0]
+    const rowBack = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))[0]
     const retryBtnBack = all(rowBack, n => n.type === 'button' && n.props?.['aria-label'] === 'Retry send')[0]
     assert.equal(retryBtnBack.props.disabled, true, 'Retry button must stay disabled after switching away and back')
     assert.ok(textOf(retryBtnBack).includes('Retrying…'))
@@ -1008,7 +1008,7 @@ test('P1 #4: retry upload failure never downgrades delivered-unknown, and legacy
     await tick()
     tree = instA.render()
 
-    const rowBefore = all(tree, n => n.props?.className === 'dsb-failed-row')[0]
+    const rowBefore = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))[0]
     assert.equal(rowBefore.props['data-phase'], 'delivered-unknown')
 
     // Click Retry -> host returns bot/stale -> re-upload fails mid-flight -> phase MUST remain delivered-unknown!
@@ -1018,7 +1018,7 @@ test('P1 #4: retry upload failure never downgrades delivered-unknown, and legacy
     await tick()
     tree = instA.render()
 
-    const rowAfter = all(tree, n => n.props?.className === 'dsb-failed-row')[0]
+    const rowAfter = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))[0]
     assert.ok(rowAfter)
     assert.equal(rowAfter.props['data-phase'], 'delivered-unknown', 'retry re-upload outage must not downgrade delivered-unknown to not-delivered')
     assert.ok(textOf(rowAfter).includes('Delivery unconfirmed'))
@@ -1095,7 +1095,7 @@ test('P1 #4: retry upload failure never downgrades delivered-unknown, and legacy
     tree = instB.render()
 
     assert.equal(sendCalled, 1)
-    const row = all(tree, n => n.props?.className === 'dsb-failed-row')[0]
+    const row = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))[0]
     assert.ok(row)
     assert.equal(row.props['data-phase'], 'not-delivered', 'legacy JSON stage-image drop before send must be classified as not-delivered')
     assert.equal(textOf(row).includes('Delivery unconfirmed'), false)
@@ -1162,7 +1162,7 @@ test('P2: continuable subagent view reconciles delivered-unknown failed sends on
     assert.equal(sentSubPayloads[0].sessionId, 'sub-1')
     const subReqId = sentSubPayloads[0].requestId
     assert.ok(subReqId)
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1)
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1)
 
     // Subagent SSE reconnect snapshot delivers the confirmed user/message -> must clear subagent FailedSendBar!
     subControllers.get('sub-1').enqueue(enc.encode(`event: frame\ndata: ${JSON.stringify({
@@ -1278,7 +1278,7 @@ test('R2 P1-1: group chat room-chat preserves requestId so identical text from a
     assert.equal(sentRoomPayloads.length, 1)
     const reqA = sentRoomPayloads[0].requestId
     assert.ok(reqA)
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1)
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1)
 
     // Another client posts identical text B with distinct requestId (both top-level & mid-round) -> A MUST remain!
     const now = Date.now()
@@ -1290,7 +1290,7 @@ test('R2 P1-1: group chat room-chat preserves requestId so identical text from a
     await tick()
     await tick()
     tree = inst.render()
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1, 'identical group message from another client must not clear failed A')
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1, 'identical group message from another client must not clear failed A')
 
     // Live running-round ledger row for A (without durable:true) MUST NOT clear A!
     roomPageItems = [
@@ -1301,7 +1301,7 @@ test('R2 P1-1: group chat room-chat preserves requestId so identical text from a
     await tick()
     await tick()
     tree = inst.render()
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1, 'live running-round row without durable:true must not clear failed A')
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1, 'live running-round row without durable:true must not clear failed A')
 
     // Once that SAME row settles with durable:true in room-chat, A clears cleanly!
     roomPageItems = [
@@ -1375,7 +1375,7 @@ test('R2 P1-2: legacy host (no rpcId) replaying history snapshot on chat switch 
     await tick()
     await tick()
     tree = inst.render()
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1)
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1)
 
     // Send B ("same text") -> succeeds on legacy host (no rpcId in SSE event).
     all(tree, n => n.type === 'textarea' && n.props?.['data-bt-composer-input'] === '')[0].props.onChange({ target: { value: 'same text', selectionStart: 9 } })
@@ -1396,7 +1396,7 @@ test('R2 P1-2: legacy host (no rpcId) replaying history snapshot on chat switch 
     await tick()
     await tick()
     tree = inst.render()
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1, 'live legacy echo for B must leave failed A intact')
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1, 'live legacy echo for B must leave failed A intact')
 
     // Switch to b2 and back to b1 -> useSessionFollow resets seenUserSeqsRef and replays snapshot containing B (seq 2).
     tree = inst.render({ sessionId: 'b2', team })
@@ -1406,7 +1406,7 @@ test('R2 P1-2: legacy host (no rpcId) replaying history snapshot on chat switch 
     await tick()
     tree = inst.render({ sessionId: 'b1', team })
 
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1, 'replayed legacy snapshot of B after chat switch must NEVER clear failed A')
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1, 'replayed legacy snapshot of B after chat switch must NEVER clear failed A')
   } finally {
     try { activeB1Controller?.close() } catch { /* already closed */ }
     inst.unmount()
@@ -1507,7 +1507,7 @@ test('R2 P1-3: live queue projection while Bot is busy never preempts bot/unavai
     tree = inst.render()
 
     // FailedSendBar MUST still appear so the user keeps a visible recovery/retry entry if host crashes!
-    const failedRows = all(tree, n => n.props?.className === 'dsb-failed-row')
+    const failedRows = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))
     assert.equal(failedRows.length, 1, 'live queue projection must not suppress FailedSendBar on bot/unavailable')
     assert.equal(failedRows[0].props['data-phase'], 'delivered-unknown')
     assert.ok(textOf(failedRows[0]).includes('queued while busy'))
@@ -1519,7 +1519,7 @@ test('R2 P1-3: live queue projection while Bot is busy never preempts bot/unavai
     tree = inst.render({ sessionId: 'b1', team })
     await tick()
     tree = inst.render({ sessionId: 'b1', team })
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1)
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1)
 
     // Retry reuses the same requestId and clears on durable HTTP 200 { ok: true, value: true }.
     const retryBtn = all(tree, n => n.type === 'button' && n.props?.['aria-label'] === 'Retry send')[0]
@@ -1572,7 +1572,7 @@ test('R2 P2: HTTP 200 {"ok":true} missing value: true on send lands in FailedSen
     await tick()
     tree = inst.render()
 
-    const rows = all(tree, n => n.props?.className === 'dsb-failed-row')
+    const rows = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))
     assert.equal(rows.length, 1, 'HTTP 200 {"ok":true} without value: true must not silently succeed')
     assert.equal(rows[0].props['data-phase'], 'delivered-unknown')
     assert.ok(textOf(rows[0]).includes('Delivery unconfirmed'))
@@ -1641,7 +1641,7 @@ test('R3 P1-1: bot/unavailable processed first followed by late live SSE user/me
     tree = inst.render()
 
     assert.ok(sentReqId)
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1, 'bot/unavailable must land in FailedSendBar')
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1, 'bot/unavailable must land in FailedSendBar')
 
     // Late live SSE event carrying the SAME requestId (without durable:true) arrives after bot/unavailable -> MUST NOT clear!
     sseController.enqueue(enc.encode(`event: frame\ndata: ${JSON.stringify({
@@ -1656,7 +1656,7 @@ test('R3 P1-1: bot/unavailable processed first followed by late live SSE user/me
     await tick()
     await tick()
     tree = inst.render()
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1, 'late non-durable SSE frame must NOT remove FailedSendBar after bot/unavailable')
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1, 'late non-durable SSE frame must NOT remove FailedSendBar after bot/unavailable')
   } finally {
     try { sseController?.close() } catch { /* already closed */ }
     inst.unmount()
@@ -1710,7 +1710,7 @@ test('R3 P1-2: legacy host (no requestId) identical message from another client 
     await tick()
     await tick()
     tree = inst.render()
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1)
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1)
 
     // Another client sends identical text B on a legacy host without requestId -> first appearance MUST NOT clear A!
     roomPageItems = [
@@ -1720,7 +1720,7 @@ test('R3 P1-2: legacy host (no requestId) identical message from another client 
     await tick()
     await tick()
     tree = inst.render()
-    assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1, 'legacy no-requestId message from another client must never clear failed A')
+    assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1, 'legacy no-requestId message from another client must never clear failed A')
   } finally {
     inst.unmount()
     mod.clearFailedSends()
@@ -1785,7 +1785,7 @@ test('PR #3128 R48 P2: auto-retry failing offline after initial bot/unavailable 
 
     assert.equal(sentIds.length, 2, 'bot/unavailable with details.requestId must auto-retry once')
     assert.equal(sentIds[1], sentIds[0], 'auto-retry must reuse the exact same requestId')
-    const failedRows = all(tree, n => n.props?.className === 'dsb-failed-row')
+    const failedRows = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))
     assert.equal(failedRows.length, 1, 'offline retry failure must land in FailedSendBar')
     assert.equal(failedRows[0].props['data-phase'], 'delivered-unknown', 'initial delivered-unknown must NEVER downgrade to not-delivered after offline auto-retry')
 
@@ -1869,7 +1869,7 @@ test('PR #3128 R49 P2: auto-retry receiving explicit host refusal (bot/read-only
 
     assert.equal(sentIds.length, 2, 'must auto-retry once with same requestId')
     assert.equal(sentIds[1], sentIds[0])
-    const failedRows = all(tree, n => n.props?.className === 'dsb-failed-row')
+    const failedRows = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))
     assert.equal(failedRows.length, 1, 'initial delivered-unknown followed by bot/read-only must land in FailedSendBar')
     assert.equal(failedRows[0].props['data-phase'], 'delivered-unknown')
     assert.match(textOf(failedRows[0]), /Another DS Bot window is open/)
@@ -2007,8 +2007,8 @@ test('PR #3128 R50 P1: pure-text FailedSendBar entries survive requestWindowRelo
       await tick()
       await tick()
       tree = inst1.render()
-      assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1)
-      assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row')[0].props['data-phase'], 'not-delivered')
+      assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1)
+      assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))[0].props['data-phase'], 'not-delivered')
       assert.equal(all(tree, n => n.type === 'textarea' && n.props?.['data-bt-composer-input'] === '')[0].props.value, '')
       assert.ok(sharedMap.get(r1.exports.STORAGE.failedSends)?.includes('offline pure text draft'), 'failed send must be persisted before clearing composer draft')
 
@@ -2040,7 +2040,7 @@ test('PR #3128 R50 P1: pure-text FailedSendBar entries survive requestWindowRelo
       let tree = inst2.render()
       await tick()
       tree = inst2.render()
-      const rows = all(tree, n => n.props?.className === 'dsb-failed-row')
+      const rows = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))
       assert.equal(rows.length, 1, 'fresh renderer must hydrate pure-text offline FailedSendBar entry after reload')
       assert.equal(rows[0].props['data-phase'], 'not-delivered')
       assert.match(textOf(rows[0]), /offline pure text draft/)
@@ -2095,7 +2095,7 @@ test('PR #3128 R50 P1: pure-text FailedSendBar entries survive requestWindowRelo
       await tick()
       await tick()
       tree = inst1.render()
-      assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1)
+      assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1)
       assert.equal(r1.exports.requestWindowReload({ reload: () => {} }), 'reloaded')
     } finally {
       inst1.unmount()
@@ -2108,7 +2108,7 @@ test('PR #3128 R50 P1: pure-text FailedSendBar entries survive requestWindowRelo
       let tree = inst2.render()
       await tick()
       tree = inst2.render()
-      const rows = all(tree, n => n.props?.className === 'dsb-failed-row')
+      const rows = all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))
       assert.equal(rows.length, 1, 'fresh renderer must hydrate delivered-unknown entry after reload')
       assert.equal(rows[0].props['data-phase'], 'delivered-unknown')
       assert.match(textOf(rows[0]), /unknown then readonly survives reload/)
@@ -2403,7 +2403,7 @@ test('PR #3128 R51 P1-1..P1-5 + P2-1..P2-2: restore draft-write failure, cross-w
       await tick()
       await tick()
       tree = inst1.render()
-      assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1)
+      assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1)
       assert.ok(map.get('ds-bot:failed-sends')?.includes('only copy in failed slot'))
 
       // Now make ONLY ds-bot:drafts reject writes; click Restore TWICE.
@@ -2412,7 +2412,7 @@ test('PR #3128 R51 P1-1..P1-5 + P2-1..P2-2: restore draft-write failure, cross-w
       restoreBtn().props.onClick()
       await tick()
       tree = inst1.render()
-      assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1, 'source failed row must stay when ds-bot:drafts write fails')
+      assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1, 'source failed row must stay when ds-bot:drafts write fails')
       assert.ok(map.get('ds-bot:failed-sends')?.includes('only copy in failed slot'), 'durable failed-send record must NOT be deleted when draft write fails')
       assert.equal(all(tree, n => n.type === 'textarea' && n.props?.['data-bt-composer-input'] === '')[0].props.value, 'only copy in failed slot')
 
@@ -2435,13 +2435,13 @@ test('PR #3128 R51 P1-1..P1-5 + P2-1..P2-2: restore draft-write failure, cross-w
       let tree = inst2.render()
       await tick()
       tree = inst2.render()
-      assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1, 'fresh renderer must still recover durable failed send after draft-write failure')
+      assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1, 'fresh renderer must still recover durable failed send after draft-write failure')
       // Once ds-bot:drafts recovers, Restore persists the draft and retires the source cleanly.
       blockDraftWrites = false
       all(tree, n => n.type === 'button' && n.props?.['aria-label'] === 'Restore failed message to input')[0].props.onClick()
       await tick()
       tree = inst2.render()
-      assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 0)
+      assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 0)
       assert.equal(map.has('ds-bot:failed-sends'), false)
       assert.ok(map.get('ds-bot:drafts')?.includes('only copy in failed slot'))
     } finally {
@@ -2558,7 +2558,7 @@ test('PR #3128 R51 P1-1..P1-5 + P2-1..P2-2: restore draft-write failure, cross-w
 
       // Renderer B opens same chat: sees missing-attachment row with Retry disabled!
       let treeB = instB.render(); await tick(); treeB = instB.render()
-      const rowsB = all(treeB, n => n.props?.className === 'dsb-failed-row')
+      const rowsB = all(treeB, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card'))
       assert.equal(rowsB.length, 1)
       assert.equal(rowsB[0].props['data-missing-attachments'], '1')
       const retryBtnB = all(rowsB[0], n => n.type === 'button' && n.props?.['aria-label'] === 'Retry send')[0]
@@ -2674,7 +2674,7 @@ test('PR #3128 R51 P1-1..P1-5 + P2-1..P2-2: restore draft-write failure, cross-w
         tree = instR1.render()
         all(tree, n => n.type === 'button' && n.props?.className === 'dsb-send')[0].props.onClick()
         await tick(); await tick(); await tick(); tree = instR1.render()
-        assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1)
+        assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1)
         all(tree, n => n.type === 'button' && n.props?.['aria-label'] === 'Restore failed message to input')[0].props.onClick()
         await tick(); tree = instR1.render()
         assert.equal(rR1.exports.requestWindowReload({ reload: () => {} }), 'reloaded')
@@ -2751,7 +2751,7 @@ test('PR #3128 R51 P1-1..P1-5 + P2-1..P2-2: restore draft-write failure, cross-w
       failRemove = true
       all(tree, n => n.type === 'button' && n.props?.['aria-label'] === 'Dismiss failed message')[0].props.onClick()
       await tick(); tree = inst1.render()
-      assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 0)
+      assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 0)
       assert.equal(map.has('ds-bot:failed-sends'), true, 'disk still holds old record while removeItem failed')
 
       // Recover removeItem and trigger reload -> flushFailedSends commits pending delete even though in-memory map is empty!
@@ -2765,7 +2765,7 @@ test('PR #3128 R51 P1-1..P1-5 + P2-1..P2-2: restore draft-write failure, cross-w
     const inst2 = mountIso(r2.exports.Chat, { sessionId: 'b1', team: makeTeam({ sendImpl: (sid, text, opts = {}) => r2.exports.call('send', { sessionId: sid, text, ...opts }) }) })
     try {
       let tree = inst2.render(); await tick(); tree = inst2.render()
-      assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 0, 'dismissed entry must never resurrect after reload')
+      assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 0, 'dismissed entry must never resurrect after reload')
     } finally {
       inst2.unmount()
     }
@@ -2885,7 +2885,7 @@ test('PR #3128 R52 P1-1..P1-5 + P2-1..P2-2: snapshot restore & next keystroke, i
       tree = inst.render()
       all(tree, n => n.type === 'button' && n.props?.className === 'dsb-send')[0].props.onClick()
       await tick(); await tick(); await tick(); tree = inst.render()
-      assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 1)
+      assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 1)
 
       // 1a) Fail draft write -> Restore -> replace text with completely different new draft -> recover write -> Restore again!
       blockDraftWrites = true
@@ -2921,7 +2921,7 @@ test('PR #3128 R52 P1-1..P1-5 + P2-1..P2-2: snapshot restore & next keystroke, i
       blockDraftWrites = false
       all(tree, n => n.type === 'button' && n.props?.['aria-label'] === 'Restore failed message to input')[0].props.onClick()
       await tick(); tree = inst2.render()
-      assert.equal(all(tree, n => n.props?.className === 'dsb-failed-row').length, 0)
+      assert.equal(all(tree, n => typeof n.props?.className === 'string' && n.props.className.split(' ').includes('dsb-failed-card')).length, 0)
       all(tree, n => n.type === 'textarea' && n.props?.['data-bt-composer-input'] === '')[0].props.onChange({ target: { value: 'unedited restore!', selectionStart: 17 } })
       tree = inst2.render()
       assert.equal(JSON.parse(map.get('ds-bot:drafts')).b1.text, 'unedited restore!', 'next keystroke right after successful retry-Restore must persist immediately')

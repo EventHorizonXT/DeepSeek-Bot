@@ -340,6 +340,8 @@ export interface HostRuntime {
   closeComputerWaiters: any
   /** @owner src/host/handoffs.js */
   closedWorkOf: any
+  /** @owner src/host/parts.js */
+  closeFreshDelegationSession: any
   /** @owner src/host/local-agents/index.js */
   closeLocalAgentSession: any
   /** @owner src/host/handoffs.js */
@@ -508,10 +510,16 @@ export interface HostRuntime {
   ensureForegroundWorkForBot: any
   /** @owner src/host/local-agents/index.js */
   ensureLocalAgentForkCapability: any
+  /** @owner src/host/groups.js */
+  ensureRoomLog: any
   /** @owner src/host/roster.js */
   ensureWorkspace: any
+  /** @owner src/host/events/index.js */
+  events: any
   /** @owner src/host/chat-index.js */
   eventsBackwards: any
+  /** @owner src/host/events/index.js */
+  eventsIngest: any
   /** @owner src/host/session-pool.js */
   evictIdleSessions: any
   /** @owner src/host/delivery.js */
@@ -604,6 +612,8 @@ export interface HostRuntime {
   forkLocalAgentSession: any
   /** @owner src/host/session-pool.js */
   forkManagedSession: any
+  /** @owner src/host/parts.js */
+  freshDelegationSessionsOf: any
   /** @owner src/host/memory.js */
   freshMemoryView: any
   /** @owner src/host/goals.js */
@@ -738,6 +748,12 @@ export interface HostRuntime {
   imagesForGroup: any
   /** @owner src/host/im/index.js */
   imEndpoint: any
+  /** @owner src/host/im/index.js */
+  imProactiveList: any
+  /** @owner src/host/im/index.js */
+  imProactiveRoutes: any
+  /** @owner src/host/im/index.js */
+  imProactiveSet: any
   /** @owner src/host/handoffs.js */
   imReplyOrigin: any
   /** @owner src/host/im/index.js */
@@ -790,6 +806,10 @@ export interface HostRuntime {
   isDurableProofStillValid: any
   /** @owner src/host/folders.js */
   isFolder: any
+  /** @owner src/host/parts.js */
+  isFreshDelegationSession: any
+  /** @owner src/host/parts.js */
+  isGroupNewPartActive: any
   /** @owner src/host/bot-tasks.js */
   isHandingOff: any
   /** @owner src/host/turns.js */
@@ -832,6 +852,8 @@ export interface HostRuntime {
   isRetiring: any
   /** @owner src/host/groups.js */
   isRoomIdentityCancelled: any
+  /** @owner src/host/groups.js */
+  isRoomMemberActive: any
   /** @owner src/host/session-pool.js */
   isSessionDisposing: any
   /** @owner src/host/bot-tasks.js */
@@ -1080,6 +1102,8 @@ export interface HostRuntime {
   onWorkSettled: any
   /** @owner src/host/handoffs.js */
   openCall: any
+  /** @owner src/host/parts.js */
+  openFreshDelegationSession: any
   /** @owner src/host/groups.js */
   openRoomCall: any
   /** @owner src/host/room-reports.js */
@@ -1246,6 +1270,8 @@ export interface HostRuntime {
   reconcileCapabilities: any
   /** @owner src/host/bot-tasks.js */
   reconcileEndedTask: any
+  /** @owner src/host/parts.js */
+  reconcileFreshDelegations: any
   /** @owner src/host/handoffs.js */
   reconcileLostWorks: any
   /** @owner src/host/plugins/index.js */
@@ -1262,6 +1288,8 @@ export interface HostRuntime {
   recordUsage: any
   /** @owner src/host/handoffs.js */
   recordWorkProgress: any
+  /** @owner src/host/parts.js */
+  recoverGroupNewPart: any
   /** @owner src/host/secrets.js */
   recoverGroupSecretAnswers: any
   /** @owner src/host/parts.js */
@@ -1323,7 +1351,11 @@ export interface HostRuntime {
   /** @owner src/host/memory.js */
   renewMemory: any
   /** @owner src/host/roster.js */
+  reorderPinned: any
+  /** @owner src/host/roster.js */
   reorderSections: any
+  /** @owner src/host/feed.js */
+  replayFeed: any
   /** @owner src/host/update.js */
   repoStars: any
   /** @owner src/host/approvals.js */
@@ -1362,6 +1394,8 @@ export interface HostRuntime {
   resolveWorkspaceRoots: any
   /** @owner src/host/workspace-panel.js */
   resolveWorkspaceTarget: any
+  /** @owner src/host/parts.js */
+  restoreFreshDelegationOwners: any
   /** @owner src/host/parts.js */
   restoreStepInput: any
   /** @owner src/host/turns.js */
@@ -1772,6 +1806,8 @@ export interface HostRuntime {
   userQuestionsView: any
   /** @owner src/host/roster.js */
   userWrote: any
+  /** @owner src/host/parts.js */
+  waitForGroupNewPart: any
   /** @owner src/host/models.js */
   waitForModel: any
   /** @owner src/host/store.js */
@@ -1832,6 +1868,12 @@ export interface HostRuntime {
   workView: any
   /** @owner src/host/store.js */
   writeSegmentNote: any
+  /** @owner src/host/xai-plan.js */
+  xaiPlanEndpoint: any
+  /** @owner src/host/xai-plan.js */
+  xaiPlanInternals: any
+  /** @owner src/host/xai-plan.js */
+  xaiPlanStatus: any
   /** @owner src/host/groups.js */
   yieldRoomTurn: any
   /** @owner src/host/dsh-adapter.js */
@@ -1854,8 +1896,6 @@ export interface HostRuntime {
   dispatchFlushTimeoutMs?: any
   /** @externalHook test spawn override in dsh-update.js */
   dshSpawn?: any
-  /** @externalHook optional event-driven router hook in api/routes.js */
-  eventsIngest?: any
   /** @externalHook desktop Electron host IPC bridge in workspace-panel.js */
   hostIpc?: any
   /** @externalHook test write-drain sync-point hook in im/index.js */
@@ -1886,6 +1926,8 @@ export interface HostRuntime {
   schedulerRetryInitialMs?: any
   /** @externalHook test timing override in dsh-adapter.js */
   schedulerRetryMaxMs?: any
+  /** @externalHook test timing override in channel.js */
+  sendConfirmWaitMs?: any
   /** @externalHook test shell detection override in workspace-panel.js */
   shellDetectOptions?: any
   /** @externalHook test platform override in workspace-panel.js */

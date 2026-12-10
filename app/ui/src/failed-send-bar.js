@@ -1,11 +1,11 @@
-// Failed-send recovery bar shown above the composer when a message fails to send
-// while the user is already typing the next message (or after switching back).
+// Failed-send recovery cards projected into the conversation tail (`IntoTranscript`)
+// when a message fails to send while the user is already typing the next message.
 // Never overwrites the user's active draft; lets them Retry, Restore to input, or Dismiss.
 // State and reload-guard registration live in `ds-bot/src/client/team-core/drafts.js`.
 import { createElement as h } from 'react'
 import { t } from '../../../ds-bot/src/client/i18n.js'
-import { CloseIcon } from '../../../ds-bot/src/client/icons.js'
 import { DELIVERY_PHASE } from '../../../ds-bot/src/client/rpc-error.js'
+import { DeepView, DeepViewActions, IntoTranscript } from '../../../ds-bot/src/client/ui/deep-view.js'
 import {
   beginFailedSendRetry,
   clearFailedSends,
@@ -103,51 +103,56 @@ function statusNoteOf(entry, reconnecting) {
 
 export function FailedSendBar({ items, disabled = false, reconnecting = false, retryingId = null, onRetry, onRestore, onDismiss }) {
   if (!Array.isArray(items) || items.length === 0) return null
-  return h('div', { className: 'dsb-failed-list', 'data-failed-sends': '', role: 'region', 'aria-label': t('Failed to send') },
-    items.map((entry) => {
-      const busy = retryingId === entry.id || isFailedSendRetrying(entry)
-      const missingAtt = missingAttachmentCountOf(entry)
-      const attCount = (entry.items?.length ?? 0) || missingAtt
-      const hasText = String(entry.text ?? '').trim() !== ''
-      const note = statusNoteOf(entry, reconnecting)
-      return h('div', {
-        key: entry.id,
-        className: 'dsb-failed-row',
-        role: 'alert',
-        'data-phase': entry.phase || undefined,
-        'data-missing-attachments': missingAtt > 0 ? String(missingAtt) : undefined,
-        'data-reconnecting': reconnecting || undefined,
-      },
-      h('span', { className: 'dsb-failed-dot', 'aria-hidden': true }),
-      h('div', { className: 'dsb-failed-copy' },
-        h('div', { className: 'dsb-failed-top' },
-          h('span', { className: 'dsb-failed-preview', title: entry.text || undefined }, previewText(entry)),
-          hasText && attCount > 0 ? h('span', { className: 'dsb-failed-att' }, attCount === 1 ? t('1 attachment') : t('{n} attachments', { n: attCount })) : null),
-        entry.error ? h('span', { className: 'dsb-failed-err' }, entry.error) : null,
-        note ? h('span', { className: 'dsb-failed-meta' }, note) : null),
-      h('div', { className: 'dsb-failed-acts' },
-        h('button', {
-          type: 'button',
-          className: 'dsb-failed-btn',
-          disabled: disabled || busy || missingAtt > 0,
-          'aria-busy': busy || undefined,
-          'aria-label': t('Retry send'),
-          onClick: () => { if (missingAtt === 0) onRetry?.(entry) },
-        }, busy ? t('Retrying…') : t('Retry')),
-        h('button', {
-          type: 'button',
-          className: 'dsb-failed-btn',
-          disabled: disabled || busy,
-          'aria-label': t('Restore failed message to input'),
-          onClick: () => onRestore?.(entry),
-        }, t('Restore to input')),
-        h('button', {
-          type: 'button',
-          className: 'dsb-failed-x',
-          disabled: busy,
-          'aria-label': t('Dismiss failed message'),
-          title: t('Dismiss'),
-          onClick: () => onDismiss?.(entry),
-        }, h(CloseIcon))))
-    }))
+  return h(IntoTranscript, { blank: true },
+    h('div', { className: 'bt-tail dsb-failed-list', 'data-failed-sends': '', role: 'region', 'aria-label': t('Failed to send') },
+      items.map((entry) => {
+        const busy = retryingId === entry.id || isFailedSendRetrying(entry)
+        const missingAtt = missingAttachmentCountOf(entry)
+        const attCount = (entry.items?.length ?? 0) || missingAtt
+        const hasText = String(entry.text ?? '').trim() !== ''
+        const note = statusNoteOf(entry, reconnecting)
+        return h('div', { key: entry.id, className: 'bt-q-inline' },
+          h(DeepView, {
+            role: 'alert',
+            className: 'dsb-failed-card',
+            dotTone: 'danger',
+            busy,
+            dataAttrs: {
+              'data-phase': entry.phase || undefined,
+              'data-missing-attachments': missingAtt > 0 ? String(missingAtt) : undefined,
+              'data-reconnecting': reconnecting || undefined,
+            },
+            title: h('span', { className: 'dsb-failed-preview', title: entry.text || undefined }, previewText(entry)),
+            detail: entry.error || null,
+            headMeta: note ? h('div', { className: 'dsb-failed-meta' }, note) : null,
+            badge: hasText && attCount > 0
+              ? h('span', { className: 'bt-q-badge' }, attCount === 1 ? t('1 attachment') : t('{n} attachments', { n: attCount }))
+              : null,
+            onDismiss: () => { if (!busy) onDismiss?.(entry) },
+            dismissDisabled: busy,
+            dismissLabel: t('Dismiss failed message'),
+            dismissTitle: t('Dismiss'),
+            footer: h(DeepViewActions, {
+              actions: [
+                {
+                  key: 'restore',
+                  label: t('Restore to input'),
+                  ariaLabel: t('Restore failed message to input'),
+                  variant: 'secondary',
+                  disabled: disabled || busy,
+                  onClick: () => onRestore?.(entry),
+                },
+                {
+                  key: 'retry',
+                  label: busy ? t('Retrying…') : t('Retry'),
+                  ariaLabel: t('Retry send'),
+                  variant: 'primary',
+                  busy,
+                  disabled: disabled || busy || missingAtt > 0,
+                  onClick: () => { if (missingAtt === 0) onRetry?.(entry) },
+                },
+              ],
+            }),
+          }))
+      })))
 }

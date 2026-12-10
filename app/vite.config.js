@@ -35,22 +35,28 @@ const appResolved = new Map([
 // Scoped desktop lazy aliases: redirect heavy optional modules ONLY when imported from
 // cold-start eager files, while keeping direct imports inside lazy chunks and the DSH
 // plugin bundle (`ds-bot/client.js`) completely unchanged.
+// Note: `composer.js` and `composer-menus.js` now import pure `goal-model.js` instead of
+// `goal.js`, so they no longer need eager aliases; if either adds a lazy-aliased import
+// later, `first-load-bundle.test.mjs` and `frontend-perf-optimizations.test.mjs` catch any
+// chunk leak or eager-bundle budget regression.
 const EAGER_IMPORTERS = new Set([
   'ds-bot/src/client/mark.js',
   'ds-bot/src/client/cells.js',
+  'ds-bot/src/client/composer.js',
   'ds-bot/src/client/header.js',
   'ds-bot/src/client/sidebar.js',
-  'ds-bot/src/client/composer.js',
   'ds-bot/src/client/turn-error.js',
   'ds-bot/src/client/error-boundary.js',
+  'ds-bot/src/client/transcript-tail.js',
   'app/ui/src/api.js',
   'app/ui/src/app.js',
   'app/ui/src/chat.js',
-  'app/ui/src/classic-feedback.js',
+  'app/ui/src/chat-tail.js',
   'app/ui/src/composer-area.js',
-  'app/ui/src/composer-menus.js',
+  'app/ui/src/deepseek-account.js',
   'app/ui/src/session-chat.js',
   'app/ui/src/chat-transcript.js',
+  'app/ui/src/tool-card.js',
   'app/ui/src/delivered-image.js',
   'app/ui/src/markdown-image.js',
   'app/ui/src/team.js',
@@ -62,7 +68,7 @@ const SCOPED_LAZY_ALIASES = new Map([
   ['changes-card.js', resolve(lazyClientDir, 'changes-card-lazy.js')],
   ['handoff-card.js', resolve(lazyClientDir, 'handoff-card-lazy.js')],
   ['overlays.js', resolve(here, 'ui/src/overlays-lazy.js')],
-  ['view-card.js', resolve(lazyClientDir, 'view-card-lazy.js')],
+  ['deep-view-blueprint.js', resolve(lazyClientDir, 'deep-view-lazy.js')],
   ['widget-cell.js', resolve(lazyClientDir, 'widget-cell-lazy.js')],
   ['connectors.js', resolve(lazyClientDir, 'connectors-lazy.js')],
   ['feedback.js', resolve(lazyClientDir, 'feedback-lazy.js')],
@@ -75,7 +81,6 @@ const SCOPED_LAZY_ALIASES = new Map([
   ['member-status.js', resolve(lazyClientDir, 'member-status-lazy.js')],
   ['model-menu.js', resolve(lazyClientDir, 'model-menu-lazy.js')],
   ['paste-card.js', resolve(lazyClientDir, 'paste-card-lazy.js')],
-  ['work-pause-card.js', resolve(lazyClientDir, 'work-pause-card-lazy.js')],
   ['side-app-card.js', resolve(lazyClientDir, 'side-app-card-lazy.js')],
   ['reload-recovery.js', resolve(lazyClientDir, 'reload-recovery-lazy.js')],
   ['speech.js', resolve(lazyClientDir, 'speech-lazy.js')],
@@ -84,9 +89,9 @@ const SCOPED_LAZY_ALIASES = new Map([
   ['turn-error.js', resolve(lazyClientDir, 'turn-error-lazy.js')],
 ])
 const UI_LAZY_ALIASES = new Map([
-  ['approval-dock.js', resolve(lazyClientDir, 'approval-dock-lazy.js')],
+  ['approval-tail.js', resolve(lazyClientDir, 'approval-tail-lazy.js')],
   ['classic-controls.js', resolve(lazyClientDir, 'classic-lazy.js')],
-  ['classic-feedback-ui.js', resolve(lazyClientDir, 'classic-lazy.js')],
+  ['classic-feedback.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['classic-goal-island.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['classic-questions.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['classic-session-ui.js', resolve(lazyClientDir, 'classic-lazy.js')],
@@ -98,8 +103,8 @@ const UI_LAZY_ALIASES = new Map([
   ['failed-send-bar.js', resolve(lazyClientDir, 'failed-send-bar-lazy.js')],
   ['image-lightbox.js', resolve(lazyClientDir, 'image-lightbox-lazy.js')],
   ['queue-dock.js', resolve(lazyClientDir, 'queue-dock-lazy.js')],
-  ['shortcuts.js', resolve(lazyClientDir, 'shortcuts-lazy.js')],
-  ['turn-error-row.js', resolve(lazyClientDir, 'turn-error-row-lazy.js')],
+  ['tool-card.js', resolve(lazyClientDir, 'tool-card-lazy.js')],
+  ['deepseek-account-modal.js', resolve(lazyClientDir, 'deepseek-account-modal-lazy.js')],
   ['upload.js', resolve(lazyClientDir, 'upload-lazy.js')],
 ])
 
@@ -150,7 +155,6 @@ const EAGER_CSS_SPECS = [
   ['goal.js', ['GOAL_CSS']],
   ['task-board.js', ['TASK_CSS']],
   ['group-delegations.js', ['DELEGATIONS_CSS']],
-  ['bot-tasks.js', ['TASKS_CSS']],
   ['learning-card.js', ['LEARNING_CSS']],
   ['schedules.js', ['SCHEDULE_CSS']],
   ['feedback.js', ['FEEDBACK_CSS']],
@@ -292,7 +296,7 @@ export default defineConfig({
             { name: 'vendor-deep-view', test: /node_modules[\\/]deep-view[\\/]/, priority: 23 },
             {
               name: 'ds-bot-core',
-              test: /ds-bot[\\/]src[\\/](?:client[\\/](?:api|sources|storage|enter-key|draft-keep|open-window|diagnostics|i18n|text|icons|inks|motion|effects|overlay-hooks|popup-ownership|shortcuts-model|sidebar-order|style-install|css-scale|frame-layout|chat-room|cell-empty|memo|lru|reaction-key|message-jump|fold|reading|turn-reasoning|session-mentions|select-menu|characters|mark-states|mark|reload-action|image-cache|card-hold|ui[\\/](?:card|dialog|index)|avatar[\\/]stage)|shared[\\/](?:mentions|assistant-text|conversation-order|appearance|secret-mask|group-replies|meta-tools|inks|lru|characters|mark-states|file-chunks|im-platforms))\.js$/,
+              test: /ds-bot[\\/]src[\\/](?:client[\\/](?:api|rpc-error|sources|storage|enter-key|draft-keep|open-window|diagnostics|i18n|text|icons|inks|motion|effects|overlay-hooks|popup-ownership|shortcuts-model|sidebar-order|style-install|css-scale|frame-layout|chat-room|cell-empty|memo|lru|reaction-key|message-jump|fold|reading|turn-reasoning|session-mentions|characters|mark-states|mark|reload-action|image-cache|card-hold|request-registry|transcript-tail|approval-match|ui[\\/](?:deep-view|dialog|layers|index)|avatar[\\/]stage)|shared[\\/](?:mentions|assistant-text|conversation-order|appearance|secret-mask|group-replies|meta-tools|inks|lru|characters|mark-states))\.js$/,
               priority: 15,
             },
             {

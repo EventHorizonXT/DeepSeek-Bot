@@ -29,14 +29,23 @@ export function ErrorToast({ useUi, actions }) {
     return () => clearTimeout(gone)
   }, [toast?.token, leaving])
   if (!toast) return null
+  const tone = toast.tone ?? 'error'
+  const isError = tone === 'error'
   return h('div', {
-    className: 'bt-toast', role: 'alert', 'data-leaving': leaving || undefined,
+    className: 'bt-toast',
+    role: isError ? 'alert' : 'status',
+    'data-tone': isError ? undefined : tone,
+    'data-leaving': leaving || undefined,
     onMouseEnter: () => setPaused(true),
     onMouseLeave: () => setPaused(false),
     onFocus: () => setPaused(true),
     onBlur: (event) => { if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false) },
   },
     h('span', { className: 'bt-toast-text' }, toast.text),
-    h('button', { type: 'button', className: 'bt-toast-link', onClick: () => { actions.dismissToast(toast.token); actions.openSettings('feedback') } }, t('Details')),
+    toast.action && typeof toast.action.run === 'function'
+      ? h('button', { type: 'button', className: 'bt-toast-link', onClick: () => { actions.dismissToast(toast.token); toast.action.run() } }, toast.action.label)
+      : isError
+        ? h('button', { type: 'button', className: 'bt-toast-link', onClick: () => { actions.dismissToast(toast.token); actions.openSettings('feedback') } }, t('Details'))
+        : null,
     h('button', { type: 'button', className: 'bt-icon-btn bt-toast-close', 'aria-label': t('Dismiss'), onClick: () => setLeaving(true) }, h(CloseIcon)))
 }

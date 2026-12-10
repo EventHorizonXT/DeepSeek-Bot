@@ -1,17 +1,13 @@
-// Desktop-only lazy wrapper for ds-bot/src/client/turn-error.js: keeps small synchronous
-// predicates (`retryShown`, `failureFacts`) eager while deferring FailureCell UI & copy.
-import { isAuthLikeFailure } from '../../../../ds-bot/src/client/diagnostics.js'
+// Desktop-only lazy wrapper for ds-bot/src/client/turn-error.js: keeps lightweight pure
+// helpers (`retryShown`, `failureFacts`, `failureText`) synchronous while deferring
+// `FailureCell` UI into an on-demand chunk isolated inside a compact error boundary.
+import { isAuthLikeFailure, knownFailure } from '../../../../ds-bot/src/client/diagnostics.js'
 import { t } from '../../../../ds-bot/src/client/i18n.js'
 import { createCompactLazy } from './compact-lazy.js'
 
-const CREDENTIAL_CODES = new Set([
-  'MISSING_CREDENTIAL',
-  'INVALID_CREDENTIAL',
-  'AUTH',
-  'ACCOUNT_SIGN_IN_REQUIRED',
-  'ACCOUNT_SIGNED_OUT',
-  'ACCOUNT_TOKEN_INVALID',
-])
+const SIGNED_OUT = new Set(['ACCOUNT_SIGN_IN_REQUIRED', 'ACCOUNT_SIGNED_OUT', 'ACCOUNT_TOKEN_INVALID'])
+const KEY_CODES = new Set(['MISSING_CREDENTIAL', 'INVALID_CREDENTIAL', 'AUTH'])
+const CREDENTIAL_CODES = new Set([...KEY_CODES, ...SIGNED_OUT])
 const INPUT_CONTENT_BLOCKED = 'INPUT_CONTENT_BLOCKED'
 
 export const retryShown = (code, blocked) => (
@@ -38,6 +34,10 @@ export function failureFacts(data, blocked) {
   if (requestId) facts.push(['Request ID', t('Request ID'), requestId])
   if (!isAuthLikeFailure(data.code, status) && data.message) facts.push(['Message', t('Provider message'), data.message])
   return facts
+}
+
+export function failureText(code) {
+  return knownFailure(code) ?? t('This turn failed.')
 }
 
 export const FailureCell = createCompactLazy({
