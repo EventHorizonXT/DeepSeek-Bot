@@ -107,3 +107,22 @@ export function shouldShowReconnectImmediately(params: {
 }): boolean {
   return params.hasTeam && !params.online && params.hasAuthError
 }
+
+export type HeaderBannerMode = 'none' | 'auth-inline' | 'reconnecting-float'
+
+/**
+ * Auth-error banners include an interactive `Sign in` Pressable, so they must stay
+ * in normal document flow inside the Header's native Android/iOS touch bounds.
+ * Read-only `Reconnecting…` uses a non-interactive floating overlay after the delay
+ * so brief reconnects never shift chat layout.
+ */
+export function resolveHeaderBannerMode(params: {
+  hasTeam: boolean
+  online: boolean
+  hasAuthError: boolean
+  delayedOffline: boolean
+}): HeaderBannerMode {
+  if (!params.hasTeam || params.online) return 'none'
+  if (params.hasAuthError) return 'auth-inline'
+  return params.delayedOffline ? 'reconnecting-float' : 'none'
+}

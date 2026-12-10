@@ -107,6 +107,7 @@ function useClock(timestamps: number[]): number {
   const hasAny = timestamps.some(at => at > 0)
   useEffect(() => {
     if (!hasAny) return undefined
+    setNow(Date.now())
     const interval = setInterval(() => setNow(Date.now()), hasRecent ? 1_000 : 15_000)
     return () => clearInterval(interval)
   }, [hasAny, hasRecent])

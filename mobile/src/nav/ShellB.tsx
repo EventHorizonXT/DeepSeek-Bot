@@ -32,7 +32,7 @@ import { BotBrowser } from '../screens/manage.tsx'
 import type { Agent, Bot, Room } from '../connection.ts'
 import { formatInboxBadge, pendingCountOf } from './pending.ts'
 import { connectorCanConnectOnMobile } from '../team/connectors.ts'
-import { RECONNECT_BANNER_DELAY_MS, shouldShowReconnectImmediately } from '../screens/chat/activity.ts'
+import { RECONNECT_BANNER_DELAY_MS, resolveHeaderBannerMode, shouldShowReconnectImmediately } from '../screens/chat/activity.ts'
 import { botMarkState } from '../team/mark-state.ts'
 import { activeChatTarget, openChat } from './open-chat.ts'
 import { Sheet, SheetHeader } from './sheet.tsx'
@@ -191,7 +191,12 @@ function Header({ title, bot, room, agent, bots = [], onMenu, onPill, onSide, on
     const timer = setTimeout(() => setDelayedOffline(true), RECONNECT_BANNER_DELAY_MS)
     return () => clearTimeout(timer)
   }, [offlineWithTeam, immediateAuth])
-  const showBanner = immediateAuth || (offlineWithTeam && delayedOffline)
+  const bannerMode = resolveHeaderBannerMode({
+    hasTeam: team !== null,
+    online,
+    hasAuthError: Boolean(authError),
+    delayedOffline,
+  })
   return (
     <View style={{ backgroundColor: p.main, zIndex: 5 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: insets.top + 4, paddingBottom: 8, paddingHorizontal: 10 }}>
@@ -211,23 +216,23 @@ function Header({ title, bot, room, agent, bots = [], onMenu, onPill, onSide, on
         </Pressable>
       ) : <View style={{ width: 44 }} />}
     </View>
-    {showBanner ? (
-      <View pointerEvents={authError ? 'box-none' : 'none'} style={styles.reconnectFloat}>
-        {authError ? (
-          <View style={[styles.reconnectPill, { backgroundColor: p.card, borderColor: p.line2 }, shadow(1)]} accessibilityRole="alert">
-            <Text style={[typeScale.caption, { color: p.danger, flexShrink: 1 }]} numberOfLines={2}>{error ?? t('Sign in with your DS Bot account to use this Relay Server.')}</Text>
-            {onSignIn !== undefined ? (
-              <Pressable accessibilityRole="button" onPress={onSignIn} hitSlop={8}>
-                <Text style={[typeScale.caption, { color: p.accent, fontWeight: '600' }]}>{t('Sign in')}</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : (
-          <View style={[styles.reconnectPill, { backgroundColor: p.card, borderColor: p.line2 }, shadow(1)]} accessibilityRole="alert">
-            <ActivityIndicator size="small" color={p.ink3} />
-            <Text style={[typeScale.caption, { color: p.ink3 }]}>{t('Reconnecting…')}</Text>
-          </View>
-        )}
+    {bannerMode === 'auth-inline' ? (
+      <View style={styles.authBannerRow}>
+        <View style={[styles.reconnectPill, { backgroundColor: p.card, borderColor: p.line2 }, shadow(1)]} accessibilityRole="alert">
+          <Text style={[typeScale.caption, { color: p.danger, flexShrink: 1 }]} numberOfLines={2}>{error ?? t('Sign in with your DS Bot account to use this Relay Server.')}</Text>
+          {onSignIn !== undefined ? (
+            <Pressable accessibilityRole="button" onPress={onSignIn} hitSlop={8}>
+              <Text style={[typeScale.caption, { color: p.accent, fontWeight: '600' }]}>{t('Sign in')}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    ) : bannerMode === 'reconnecting-float' ? (
+      <View pointerEvents="none" style={styles.reconnectFloat}>
+        <View style={[styles.reconnectPill, { backgroundColor: p.card, borderColor: p.line2 }, shadow(1)]} accessibilityRole="alert">
+          <ActivityIndicator size="small" color={p.ink3} />
+          <Text style={[typeScale.caption, { color: p.ink3 }]}>{t('Reconnecting…')}</Text>
+        </View>
       </View>
     ) : null}
     </View>
@@ -517,6 +522,7 @@ const styles = StyleSheet.create({
   round: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
   inboxBadge: { position: 'absolute', top: -5, right: -5, minWidth: 16, height: 16, paddingHorizontal: 3.5, borderRadius: 8, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   inboxBadgeText: { fontSize: 9, lineHeight: 11, fontWeight: '700', fontVariant: ['tabular-nums'], textAlign: 'center' },
+  authBannerRow: { paddingHorizontal: 16, paddingBottom: 8, alignItems: 'center' },
   reconnectFloat: { position: 'absolute', left: 16, right: 16, top: '100%', alignItems: 'center', paddingTop: 2 },
   reconnectPill: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, borderWidth: StyleSheet.hairlineWidth, maxWidth: '100%' },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 14, marginBottom: 8, borderRadius: 10, paddingHorizontal: 10, height: 36 },

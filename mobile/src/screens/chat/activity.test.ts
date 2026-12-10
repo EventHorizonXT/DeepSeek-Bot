@@ -7,7 +7,9 @@ import {
   ACTIVITY_EXIT_GRACE_MS,
   ACTIVITY_FADE_MS,
   ACTIVITY_PHRASE_HOLD_MS,
+  RECONNECT_BANNER_DELAY_MS,
   resolveActivityTransition,
+  resolveHeaderBannerMode,
   shouldShowReconnectImmediately,
   type ActivitySnapshot,
   type ActivityTarget,
@@ -85,11 +87,312 @@ test('same display with updated Bot reference refreshes bot object without reset
   assert.equal(next.snapshot.shownAt, 5_000)
 })
 
-test('header reconnect banner shows immediately only for account auth errors', () => {
+test('header reconnect banner shows immediately only for account auth errors and keeps authError in flow', () => {
   assert.equal(shouldShowReconnectImmediately({ hasTeam: true, online: false, hasAuthError: true }), true)
   assert.equal(shouldShowReconnectImmediately({ hasTeam: true, online: false, hasAuthError: false }), false)
   assert.equal(shouldShowReconnectImmediately({ hasTeam: true, online: true, hasAuthError: true }), false)
   assert.equal(shouldShowReconnectImmediately({ hasTeam: false, online: false, hasAuthError: true }), false)
+
+  assert.equal(resolveHeaderBannerMode({ hasTeam: true, online: false, hasAuthError: true, delayedOffline: false }), 'auth-inline')
+  assert.equal(resolveHeaderBannerMode({ hasTeam: true, online: false, hasAuthError: true, delayedOffline: true }), 'auth-inline')
+  assert.equal(resolveHeaderBannerMode({ hasTeam: true, online: false, hasAuthError: false, delayedOffline: false }), 'none')
+  assert.equal(resolveHeaderBannerMode({ hasTeam: true, online: false, hasAuthError: false, delayedOffline: true }), 'reconnecting-float')
+  assert.equal(resolveHeaderBannerMode({ hasTeam: true, online: true, hasAuthError: true, delayedOffline: true }), 'none')
+  assert.equal(resolveHeaderBannerMode({ hasTeam: false, online: false, hasAuthError: true, delayedOffline: true }), 'none')
+})
+
+interface VNode {
+  type: unknown
+  props: Record<string, unknown>
+  children: unknown[]
+}
+
+function createVNode(type: unknown, props: Record<string, unknown> | null, ...children: unknown[]): VNode {
+  return { type, props: props ?? {}, children: children.flat(Infinity) }
+}
+
+function flattenStyle(style: unknown): Record<string, unknown> {
+  if (!style) return {}
+  if (Array.isArray(style)) {
+    return Object.assign({}, ...style.map(flattenStyle))
+  }
+  return typeof style === 'object' ? { ...(style as Record<string, unknown>) } : {}
+}
+
+function textOf(node: unknown): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (!node || typeof node !== 'object') return ''
+  const v = node as VNode
+  return (v.children ?? []).map(textOf).join('')
+}
+
+function findNodes(
+  node: unknown,
+  predicate: (v: VNode, ancestors: VNode[]) => boolean,
+  ancestors: VNode[] = [],
+  out: Array<{ node: VNode; ancestors: VNode[] }> = [],
+): Array<{ node: VNode; ancestors: VNode[] }> {
+  if (!node || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const item of node) findNodes(item, predicate, ancestors, out)
+    return out
+  }
+  const v = node as VNode
+  if (predicate(v, ancestors)) out.push({ node: v, ancestors })
+  const nextAncestors = [...ancestors, v]
+  for (const child of v.children ?? []) findNodes(child, predicate, nextAncestors, out)
+  return out
+}
+
+function mountHeaderHarness(teamState: { team: unknown; online: boolean; authError: boolean; error: string | null }) {
+  const src = readFileSync(new URL('../../nav/ShellB.tsx', import.meta.url), 'utf8')
+  const headerStart = src.indexOf('function Header(')
+  const headerEnd = src.indexOf('\nfunction ChatScreenB(', headerStart)
+  const stylesStart = src.indexOf('\nconst styles = StyleSheet.create(')
+  assert.ok(headerStart !== -1 && headerEnd > headerStart && stylesStart > headerEnd, 'Header and styles located in ShellB.tsx')
+
+  const snippet = `${src.slice(headerStart, headerEnd)}\n${src.slice(stylesStart)}`
+  const js = ts.transpileModule(snippet, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.None,
+      jsx: ts.JsxEmit.React,
+    },
+  }).outputText
+
+  let now = 1_000
+  let nextId = 1
+  const timers = new Map<number, { due: number; fn: () => void }>()
+  const states: unknown[] = []
+  let stateCursor = 0
+  let lastDeps: unknown[] | undefined
+  let cleanup: (() => void) | undefined
+  let pendingEffect: (() => void) | undefined
+  const currentTeam = { ...teamState }
+
+  const palette = {
+    main: '#fff', card: '#fafafa', line2: '#ddd', ink: '#111', ink2: '#444', ink3: '#888', accent: '#06f', danger: '#e02135',
+  }
+
+  const Header = runInNewContext(`(() => {\n${js}\nreturn Header;\n})()`, {
+    React: { createElement: createVNode },
+    NOTICE_AVATAR: 40,
+    StyleSheet: { create: (s: unknown) => s, hairlineWidth: 1 },
+    View: 'View',
+    Pressable: 'Pressable',
+    Text: 'Text',
+    ActivityIndicator: 'ActivityIndicator',
+    SidebarIcon: 'SidebarIcon',
+    SideIcon: 'SideIcon',
+    Pill: 'Pill',
+    shadow: () => ({}),
+    typeScale: { headerTitle: {}, caption: {} },
+    t: (s: string) => s,
+    pendingCountOf: () => 0,
+    useTheme: () => ({ p: palette }),
+    useTeam: () => currentTeam,
+    useSafeAreaInsets: () => ({ top: 24, bottom: 0, left: 0, right: 0 }),
+    RECONNECT_BANNER_DELAY_MS,
+    shouldShowReconnectImmediately,
+    resolveHeaderBannerMode,
+    useState(init: unknown) {
+      const idx = stateCursor++
+      if (states.length <= idx) states.push(typeof init === 'function' ? (init as () => unknown)() : init)
+      return [states[idx], (next: unknown) => {
+        states[idx] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(states[idx]) : next
+      }]
+    },
+    useEffect(effect: () => (() => void) | undefined, deps: unknown[]) {
+      const changed = lastDeps === undefined || deps.length !== lastDeps.length || deps.some((d, i) => !Object.is(d, lastDeps![i]))
+      if (!changed) return
+      pendingEffect = () => {
+        cleanup?.()
+        cleanup = undefined
+        lastDeps = deps
+        cleanup = effect()
+      }
+    },
+    setTimeout(fn: () => void, ms: number) {
+      const id = nextId++
+      timers.set(id, { due: now + Math.max(0, ms), fn })
+      return id
+    },
+    clearTimeout(id: number) {
+      timers.delete(id)
+    },
+  }) as (props: Record<string, unknown>) => VNode
+
+  const render = (props: Record<string, unknown>) => {
+    stateCursor = 0
+    const tree = Header(props)
+    if (pendingEffect) {
+      const run = pendingEffect
+      pendingEffect = undefined
+      run()
+    }
+    return tree
+  }
+  const advance = (ms: number) => {
+    const targetTime = now + ms
+    while (true) {
+      let earliest: [number, { due: number; fn: () => void }] | undefined
+      for (const entry of timers.entries()) {
+        if (entry[1].due <= targetTime && (earliest === undefined || entry[1].due < earliest[1].due)) {
+          earliest = entry
+        }
+      }
+      if (earliest === undefined) break
+      timers.delete(earliest[0])
+      now = earliest[1].due
+      earliest[1].fn()
+    }
+    now = targetTime
+  }
+  const setTeamState = (patch: Partial<typeof currentTeam>) => Object.assign(currentTeam, patch)
+  return { render, advance, setTeamState }
+}
+
+test('ShellB Header keeps interactive authError Sign in button inside Header layout bounds and floats only read-only Reconnecting', () => {
+  let signInClicks = 0
+  const h = mountHeaderHarness({
+    team: { bots: [] },
+    online: false,
+    authError: true,
+    error: 'Sign-in expired',
+  })
+  const props = { title: 'Chief', onMenu: () => {}, onSignIn: () => { signInClicks += 1 } }
+  const authTree = h.render(props)
+
+  const signInMatches = findNodes(authTree, v => v.type === 'Pressable' && textOf(v) === 'Sign in')
+  assert.equal(signInMatches.length, 1, 'authError banner must render a Sign in Pressable')
+  const { node: signInBtn, ancestors } = signInMatches[0]
+
+  for (const ancestor of ancestors) {
+    const flat = flattenStyle(ancestor.props.style)
+    assert.notEqual(
+      flat.position,
+      'absolute',
+      'Sign in Pressable must not be inside an absolutely positioned overflow wrapper outside Header native touch bounds',
+    )
+    assert.notEqual(
+      flat.top,
+      '100%',
+      'Sign in Pressable must not be shifted to top: 100% outside Header native touch bounds',
+    )
+    assert.notEqual(ancestor.props.pointerEvents, 'none', 'Sign in Pressable must remain touchable')
+  }
+  ;(signInBtn.props.onPress as () => void)()
+  assert.equal(signInClicks, 1)
+
+  // Non-auth offline state delays banner, then shows a non-interactive floating Reconnecting… overlay.
+  h.setTeamState({ authError: false, error: null })
+  const beforeDelay = h.render(props)
+  assert.equal(findNodes(beforeDelay, v => textOf(v) === 'Reconnecting…' && v.type === 'Text').length, 0)
+
+  h.advance(RECONNECT_BANNER_DELAY_MS)
+  const afterDelay = h.render(props)
+  const reconnecting = findNodes(afterDelay, v => v.type === 'Text' && textOf(v) === 'Reconnecting…')
+  assert.equal(reconnecting.length, 1, 'Reconnecting… banner appears after RECONNECT_BANNER_DELAY_MS')
+  const floatAncestor = reconnecting[0].ancestors.find((a) => {
+    const flat = flattenStyle(a.props.style)
+    return flat.position === 'absolute' && flat.top === '100%'
+  })
+  assert.ok(floatAncestor, 'read-only Reconnecting… remains in floating overlay to avoid layout jump')
+  assert.equal(floatAncestor.props.pointerEvents, 'none', 'floating Reconnecting… must be pointerEvents="none"')
+  assert.equal(
+    findNodes(floatAncestor, v => v.type === 'Pressable').length,
+    0,
+    'floating overflow container must never host interactive Pressable buttons',
+  )
+})
+
+test('SecretCard and ComputerAskCard guard against same-frame double-taps with synchronous busyRef', async () => {
+  const src = readFileSync(new URL('./dock.tsx', import.meta.url), 'utf8')
+  const secretStart = src.indexOf('export function SecretCard(')
+  const secretEnd = src.indexOf('\nexport function ConnectorRequestCard(', secretStart)
+  const askStart = src.indexOf('export function ComputerAskCard(')
+  const askEnd = src.indexOf('\nexport function ActionRow(', askStart)
+  assert.ok(secretStart !== -1 && secretEnd > secretStart && askStart !== -1 && askEnd > askStart, 'cards located in dock.tsx')
+
+  const snippet = `${src.slice(secretStart, secretEnd).replace('export function SecretCard', 'function SecretCard')}\n${src.slice(askStart, askEnd).replace('export function ComputerAskCard', 'function ComputerAskCard')}`
+  const js = ts.transpileModule(snippet, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.None,
+      jsx: ts.JsxEmit.React,
+    },
+  }).outputText
+
+  const makeEnv = () => {
+    const states: unknown[] = []
+    const refs: Array<{ current: unknown }> = []
+    let sc = 0
+    let rc = 0
+    const palette = { card: '#fff', line: '#ddd', ink: '#111', ink2: '#444', ink3: '#888', hover: '#eee', accent: '#06f', accentInk: '#fff', danger: '#e02135' }
+    const cards = runInNewContext(`(() => {\n${js}\nreturn { SecretCard, ComputerAskCard };\n})()`, {
+      React: { createElement: createVNode },
+      Platform: { OS: 'android' },
+      Haptics: { notificationAsync: async () => {}, NotificationFeedbackType: { Success: 's', Warning: 'w' } },
+      View: 'View',
+      Text: 'Text',
+      TextInput: 'TextInput',
+      Pressable: 'Pressable',
+      styles: { card: {}, secretInput: {}, answerRow: {}, choice: {} },
+      type: { settingsRow: {}, small: {} },
+      t: (s: string) => s,
+      useState(init: unknown) {
+        const idx = sc++
+        if (states.length <= idx) states.push(typeof init === 'function' ? (init as () => unknown)() : init)
+        return [states[idx], (next: unknown) => {
+          states[idx] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(states[idx]) : next
+        }]
+      },
+      useRef(init: unknown) {
+        const idx = rc++
+        if (refs.length <= idx) refs.push({ current: init })
+        return refs[idx]
+      },
+    }) as { SecretCard: (p: Record<string, unknown>) => VNode; ComputerAskCard: (p: Record<string, unknown>) => VNode }
+    return { cards, palette, resetCursors: () => { sc = 0; rc = 0 } }
+  }
+
+  // SecretCard: rapid double-tap before React re-renders sends only once.
+  const secretCalls: unknown[] = []
+  let releaseSecret!: () => void
+  const secretEnv = makeEnv()
+  const secretTree = secretEnv.cards.SecretCard({
+    secret: { id: 'sec-1', name: 'API_KEY', kind: 'allow' },
+    call: (ep: string, payload: unknown) => {
+      secretCalls.push([ep, payload])
+      return new Promise<void>(resolve => { releaseSecret = resolve })
+    },
+    p: secretEnv.palette,
+  })
+  const allowBtn = findNodes(secretTree, v => v.type === 'Pressable' && textOf(v) === 'Allow')[0].node
+  ;(allowBtn.props.onPress as () => void)()
+  ;(allowBtn.props.onPress as () => void)()
+  assert.equal(secretCalls.length, 1, 'same-frame double-tap on SecretCard must fire only one RPC')
+  releaseSecret()
+  await Promise.resolve()
+
+  // ComputerAskCard: rapid double-tap before React re-renders sends only once.
+  const askCalls: unknown[] = []
+  let releaseAsk!: () => void
+  const askEnv = makeEnv()
+  const askTree = askEnv.cards.ComputerAskCard({
+    ask: { id: 'ask-1', botName: 'Chief', appName: 'Safari' },
+    call: (ep: string, payload: unknown) => {
+      askCalls.push([ep, payload])
+      return new Promise<void>(resolve => { releaseAsk = resolve })
+    },
+    p: askEnv.palette,
+  })
+  const alwaysBtn = findNodes(askTree, v => v.type === 'Pressable' && textOf(v) === 'Always')[0].node
+  ;(alwaysBtn.props.onPress as () => void)()
+  ;(alwaysBtn.props.onPress as () => void)()
+  assert.equal(askCalls.length, 1, 'same-frame double-tap on ComputerAskCard must fire only one RPC')
+  releaseAsk()
+  await Promise.resolve()
 })
 
 function mountStableActivityHarness() {
@@ -105,11 +408,19 @@ function mountStableActivityHarness() {
   let nextId = 1
   const timers = new Map<number, { due: number; fn: () => void }>()
   let stateInit = false
-  let stateValue: ActivitySnapshot = { entry: null, visible: false, shownAt: 0 }
+  let stateValue: unknown = { entry: null, visible: false, shownAt: 0 }
   const refs: Array<{ current: unknown }> = []
   let refCursor = 0
   let lastDeps: unknown[] | undefined
   let cleanup: (() => void) | undefined
+  let pendingEffect: (() => void) | undefined
+
+  const unwrapSnapshot = (val: unknown): ActivitySnapshot => {
+    if (val && typeof val === 'object' && 'snapshot' in val) {
+      return (val as { snapshot: ActivitySnapshot }).snapshot
+    }
+    return val as ActivitySnapshot
+  }
 
   const hook = runInNewContext(`(() => {\n${js}\nreturn useStableActivity;\n})()`, {
     Date: { now: () => now },
@@ -123,12 +434,12 @@ function mountStableActivityHarness() {
     clearTimeout(id: number) {
       timers.delete(id)
     },
-    useState(init: () => ActivitySnapshot) {
+    useState(init: () => unknown) {
       if (!stateInit) {
         stateValue = init()
         stateInit = true
       }
-      return [stateValue, (next: ActivitySnapshot) => { stateValue = next }]
+      return [stateValue, (next: unknown) => { stateValue = next }]
     },
     useRef(init: unknown) {
       const idx = refCursor++
@@ -138,16 +449,24 @@ function mountStableActivityHarness() {
     useEffect(effect: () => (() => void) | undefined, deps: unknown[]) {
       const changed = lastDeps === undefined || deps.length !== lastDeps.length || deps.some((d, i) => !Object.is(d, lastDeps![i]))
       if (!changed) return
-      cleanup?.()
-      cleanup = undefined
-      lastDeps = deps
-      cleanup = effect()
+      pendingEffect = () => {
+        cleanup?.()
+        cleanup = undefined
+        lastDeps = deps
+        cleanup = effect()
+      }
     },
   }) as (target: ActivityTarget | null, chatKey: string) => ActivitySnapshot
 
   const render = (target: ActivityTarget | null, chatKey: string) => {
     refCursor = 0
-    return hook(target, chatKey)
+    const returned = hook(target, chatKey)
+    if (pendingEffect) {
+      const run = pendingEffect
+      pendingEffect = undefined
+      run()
+    }
+    return { ...returned }
   }
   const advance = (ms: number) => {
     const targetTime = now + ms
@@ -169,7 +488,7 @@ function mountStableActivityHarness() {
     cleanup?.()
     cleanup = undefined
   }
-  return { render, advance, unmount, snapshot: () => ({ ...stateValue }), activeTimers: () => timers.size }
+  return { render, advance, unmount, snapshot: () => ({ ...unwrapSnapshot(stateValue) }), activeTimers: () => timers.size }
 }
 
 test('useStableActivity cancels timers across target -> null -> target, chat switches, and unmount', () => {
@@ -211,13 +530,14 @@ test('useStableActivity cancels timers across target -> null -> target, chat swi
   assert.deepEqual(h.snapshot(), { entry: null, visible: false, shownAt: 0 })
   assert.equal(h.activeTimers(), 0)
 
-  // Switching chatKey clears any pending phrase-hold swapTimer and resets immediately.
+  // Switching chatKey clears any pending phrase-hold swapTimer and resets synchronously on the switch render frame.
   h.render(thinking, 'bot:b-river')
   h.advance(100)
   h.render(searching, 'bot:b-river')
   assert.equal(h.snapshot().entry?.doing, 'Thinking about it')
   assert.equal(h.activeTimers(), 1)
-  h.render(null, 'bot:b-coder')
+  const switchedFrame = h.render(null, 'bot:b-coder')
+  assert.deepEqual(switchedFrame, { entry: null, visible: false, shownAt: 0 })
   assert.deepEqual(h.snapshot(), { entry: null, visible: false, shownAt: 0 })
   assert.equal(h.activeTimers(), 0)
 

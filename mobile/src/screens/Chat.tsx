@@ -998,11 +998,18 @@ function Streaming({ sessionId, p, flat, maxWidth, inRoom }: { sessionId: string
 // running -> false -> running poll gaps (exit grace), clearing LiveMark only after
 // its fade-out finishes so idle chats do not spin the avatar clock.
 function useStableActivity(target: ActivityTarget<Bot> | null, chatKey: string): ActivitySnapshot<Bot> {
-  const [state, setState] = useState<ActivitySnapshot<Bot>>(() => (
-    target !== null ? { entry: target, visible: true, shownAt: Date.now() } : { entry: null, visible: false, shownAt: 0 }
-  ))
-  const stateRef = useRef(state)
-  stateRef.current = state
+  const initialOf = (entry: ActivityTarget<Bot> | null, now: number): ActivitySnapshot<Bot> => (
+    entry !== null ? { entry, visible: true, shownAt: now } : { entry: null, visible: false, shownAt: 0 }
+  )
+  const [state, setState] = useState<{ chatKey: string; snapshot: ActivitySnapshot<Bot> }>(() => ({
+    chatKey,
+    snapshot: initialOf(target, Date.now()),
+  }))
+  const effective = state.chatKey === chatKey
+    ? state.snapshot
+    : initialOf(target, Date.now())
+  const stateRef = useRef(effective)
+  stateRef.current = effective
   const targetRef = useRef(target)
   targetRef.current = target
   const prevChatKey = useRef(chatKey)
@@ -1015,18 +1022,16 @@ function useStableActivity(target: ActivityTarget<Bot> | null, chatKey: string):
 
     if (prevChatKey.current !== chatKey) {
       prevChatKey.current = chatKey
-      const reset: ActivitySnapshot<Bot> = target !== null
-        ? { entry: target, visible: true, shownAt: now }
-        : { entry: null, visible: false, shownAt: 0 }
+      const reset = initialOf(target, now)
       stateRef.current = reset
-      setState(reset)
+      setState({ chatKey, snapshot: reset })
       return undefined
     }
 
     const { snapshot, swapAfterMs, hideAfterMs } = resolveActivityTransition(stateRef.current, target, now)
     if (snapshot !== stateRef.current) {
       stateRef.current = snapshot
-      setState(snapshot)
+      setState({ chatKey, snapshot })
     }
     if (swapAfterMs !== null) {
       swapTimer = setTimeout(() => {
@@ -1034,19 +1039,19 @@ function useStableActivity(target: ActivityTarget<Bot> | null, chatKey: string):
         if (latest === null) return
         const next: ActivitySnapshot<Bot> = { entry: latest, visible: true, shownAt: Date.now() }
         stateRef.current = next
-        setState(next)
+        setState({ chatKey, snapshot: next })
       }, swapAfterMs)
     } else if (hideAfterMs !== null) {
       hideTimer = setTimeout(() => {
         if (targetRef.current !== null) return
         const hiding: ActivitySnapshot<Bot> = { ...stateRef.current, visible: false }
         stateRef.current = hiding
-        setState(hiding)
+        setState({ chatKey, snapshot: hiding })
         unmountTimer = setTimeout(() => {
           if (targetRef.current !== null) return
           const cleared: ActivitySnapshot<Bot> = { entry: null, visible: false, shownAt: 0 }
           stateRef.current = cleared
-          setState(cleared)
+          setState({ chatKey, snapshot: cleared })
         }, ACTIVITY_FADE_MS + 20)
       }, hideAfterMs)
     } else if (target === null && stateRef.current.entry !== null && !stateRef.current.visible) {
@@ -1054,7 +1059,7 @@ function useStableActivity(target: ActivityTarget<Bot> | null, chatKey: string):
         if (targetRef.current !== null) return
         const cleared: ActivitySnapshot<Bot> = { entry: null, visible: false, shownAt: 0 }
         stateRef.current = cleared
-        setState(cleared)
+        setState({ chatKey, snapshot: cleared })
       }, ACTIVITY_FADE_MS + 20)
     }
     return () => {
@@ -1064,7 +1069,7 @@ function useStableActivity(target: ActivityTarget<Bot> | null, chatKey: string):
     }
   }, [target, chatKey])
 
-  return state
+  return effective
 }
 
 const type = { caption: { fontSize: 12, lineHeight: 16 }, small: { fontSize: 13, lineHeight: 18 }, bubble: { fontSize: 16, lineHeight: 24 }, settingsRow: { fontSize: 16, lineHeight: 22 } }

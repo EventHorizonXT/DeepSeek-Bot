@@ -258,16 +258,21 @@ export function SecretCard({ secret, call, p, bare = false, botName, showTitle =
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const busyRef = useRef(false)
   const onWeb = Platform.OS === 'web'
   const allow = secret.kind === 'allow'
   const send = async (endpoint: string, payload: Record<string, unknown>) => {
-    if (busy || (onWeb && endpoint !== 'secret-cancel')) return
+    if (busyRef.current || (onWeb && endpoint !== 'secret-cancel')) return
+    busyRef.current = true
     setBusy(true)
     try { await call(endpoint, { requestId: secret.id, ...payload }) } catch (failure) {
       if ((failure as { code?: string })?.code === 'unlock/canceled') { /* stay open */ }
       else if ((failure as { code?: string })?.code === 'unlock/unavailable') setFailed(true)
       else setFailed(true)
-    } finally { setBusy(false) }
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
   }
   const heading = allow
     ? t('Let {bot} use {name}?', { bot: botName || t('the Bot'), name: secret.name ?? '' })
@@ -293,7 +298,7 @@ export function SecretCard({ secret, call, p, bare = false, botName, showTitle =
             <Text style={{ color: p.accentInk, fontSize: 14, fontWeight: '600' }}>{busy ? t('Allowing…') : t('Allow')}</Text>
           </Pressable>
         ) : (
-          <Pressable accessibilityRole="button" disabled={busy || value.trim() === ''} onPress={() => { const next = value; setValue(''); void send('secret-set', { value: next }) }}
+          <Pressable accessibilityRole="button" disabled={busy || value.trim() === ''} onPress={() => { if (busyRef.current) return; const next = value; setValue(''); void send('secret-set', { value: next }) }}
             style={[styles.choice, { backgroundColor: p.accent, opacity: busy || value.trim() === '' ? 0.35 : 1 }]}>
             <Text style={{ color: p.accentInk, fontSize: 14, fontWeight: '600' }}>{busy ? t('Saving…') : t('Save')}</Text>
           </Pressable>
@@ -478,9 +483,11 @@ export function ComputerAskCard({ ask, call, p, bare = false }: {
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const busyRef = useRef(false)
   const onWeb = Platform.OS === 'web'
   const answer = async (choice: 'deny' | 'once' | 'always') => {
-    if (busy || onWeb) return
+    if (busyRef.current || onWeb) return
+    busyRef.current = true
     setBusy(true)
     setError(null)
     try {
@@ -489,6 +496,7 @@ export function ComputerAskCard({ ask, call, p, bare = false }: {
     } catch (failure) {
       setError((failure as Error)?.message ?? t('This approval is no longer open.'))
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
   }
