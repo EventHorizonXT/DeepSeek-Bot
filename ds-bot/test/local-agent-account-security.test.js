@@ -97,15 +97,32 @@ const pidAlive = (pid) => {
 async function waitForChildClose(child, timeoutMs = 2_000) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return
   await new Promise((resolve) => {
-    const timer = setTimeout(resolve, timeoutMs)
-    const done = () => {
+    const finish = () => {
       clearTimeout(timer)
-      child.off?.('error', done)
+      child.off?.('close', finish)
+      child.off?.('error', finish)
       resolve()
     }
-    child.once('close', done)
-    child.once('error', done)
+    const timer = setTimeout(finish, timeoutMs)
+    child.once('close', finish)
+    child.once('error', finish)
   })
+}
+
+// Collects every live child process an AcpEngine family can own, whichever
+// process model the route uses: engines without cwdPerProcess/sessionPerProcess
+// (usesWorkers === false, the common case — grok, the hang fixture) spawn their
+// CLI directly and keep it on `engine.child` while `engine.workers` stays an
+// empty Map; worker-based engines hold AcpEngine instances in `this.workers`,
+// each of which carries its own `.child`. Reading only `workers` silently
+// collects nothing for direct engines, so cleanup must always consult both.
+function engineChildren(engine) {
+  const children = []
+  if (engine?.child) children.push(engine.child)
+  for (const worker of engine?.workers?.values?.() ?? []) {
+    if (worker?.child) children.push(worker.child)
+  }
+  return children
 }
 
 // Sets process env keys for the length of one test and restores them exactly.
@@ -379,10 +396,12 @@ test('finding 2: the ACP engine of a named Grok route spawns without GROK_AUTH_P
   const engine = new AcpEngine(`${BASE.grok}@work`, spec, { findExecutable: () => shim })
   // The shim child runs with cwd inside root. engine.close() only fires the
   // (asynchronous on Windows) termination, so the rm hook must wait for the
-  // worker child's close before removing root — or it races EPERM/EBUSY there.
+  // engine child's close before removing root — or it races EPERM/EBUSY there.
+  // grok spawns directly (usesWorkers === false): the child lives on
+  // engine.child, and the capture must happen BEFORE close() clears it.
   t.after(async () => {
-    const engineChild = [...(engine.workers?.values?.() ?? [])][0]?.child
-    const closing = waitForChildClose(engineChild)
+    const children = engineChildren(engine)
+    const closing = Promise.all(children.map(child => waitForChildClose(child)))
     await engine.close?.().catch(() => {})
     await closing
     rmRoot = false
@@ -444,10 +463,16 @@ test('finding 3: closing a route with an active unconfirmed turn must not write 
   })
   // The fake CLI child runs with cwd = root. adapter.dispose() only fires the
   // (asynchronous on Windows) engine termination, so the rm hook must wait for
-  // every spawned worker child's close before removing root — the ordering
-  // used to be rm-first/dispose-later, a guaranteed EPERM race there.
+  // every spawned engine child's close before removing root — the ordering
+  // used to be rm-first/dispose-later, a guaranteed EPERM race there. hangtest
+  // spawns directly (usesWorkers === false), so the child lives on
+  // engine.child — which closeRoute() clears synchronously in the test body,
+  // long before this hook runs. The children are therefore captured early in
+  // the body below while the turn is still active; the engineChildren() union
+  // here only picks up anything spawned afterwards.
+  const capturedChildren = []
   t.after(async () => {
-    const children = spawnedEngines.flatMap(engine => [...(engine.workers?.values?.() ?? [])].map(worker => worker.child).filter(Boolean))
+    const children = [...new Set([...capturedChildren, ...spawnedEngines.flatMap(e => engineChildren(e))])]
     const closing = Promise.all(children.map(child => waitForChildClose(child)))
     await adapter.dispose().catch(() => {})
     await closing
@@ -468,6 +493,21 @@ test('finding 3: closing a route with an active unconfirmed turn must not write 
   // never arrives in time). The record then carries the account's thread id.
   await until(() => records['s-victim']?.cliSessionId !== undefined ? true : null, 6000, 'unconfirmed active turn holding the thread id')
   await delay(400)
+
+  // Capture the live engine children NOW, while the turn is still active:
+  // closeRoute() below clears engine.child synchronously, so anything read in
+  // the t.after hook alone would be empty and waitForChildClose would spin on
+  // nothing — the rm would be exactly as racy as before the fix. Poll briefly
+  // because the spawn can lag the moment the record gains its thread id.
+  await until(() => {
+    for (const engine of spawnedEngines) capturedChildren.push(...engineChildren(engine))
+    return capturedChildren.length > 0 ? true : null
+  }, 4000, 'spawned engine child process')
+  const liveChildren = [...new Set(capturedChildren)].filter(child => child.exitCode === null && child.signalCode === null)
+  assert.ok(
+    liveChildren.length > 0,
+    `the cleanup hook must capture at least one live child before closeRoute clears engine.child (captured ${capturedChildren.length}, live ${liveChildren.length})`,
+  )
 
   // invalidateRouteIdentity's real production ordering (index.js): close the
   // route first — the interrupted turn's rollback may write its record back

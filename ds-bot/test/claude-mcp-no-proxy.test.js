@@ -189,14 +189,15 @@ process.stdin.on('data', (chunk) => {
 async function waitForChildClose(child, timeoutMs = 2_000) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return
   await new Promise((resolve) => {
-    const timer = setTimeout(resolve, timeoutMs)
-    const done = () => {
+    const finish = () => {
       clearTimeout(timer)
-      child.off?.('error', done)
+      child.off?.('close', finish)
+      child.off?.('error', finish)
       resolve()
     }
-    child.once('close', done)
-    child.once('error', done)
+    const timer = setTimeout(finish, timeoutMs)
+    child.once('close', finish)
+    child.once('error', finish)
   })
 }
 
@@ -836,33 +837,49 @@ test('a child exiting mid-reconnect clears the pending wait and timer without a 
 test('waitForChildClose does not resolve before a slowly exiting child closes (cleanup ordering regression)', async (t) => {
   // Regression pin for the Windows cleanup race: an engine kill is asynchronous
   // there (taskkill /T /F), so cleanup that proceeds on engine.close() alone can
-  // rmSync the child's cwd while the process is still alive. This child exits
-  // on its own clock — after a short delay, well before its scripted lifetime —
-  // so waitForChildClose can only satisfy the ordering assertions if it truly
-  // waits for the close event instead of returning at once.
+  // rmSync the child's cwd while the process is still alive. The child occupies
+  // the directory as its cwd and exits on its own clock: it only starts its
+  // ~250ms exit timer AFTER stdin delivers 'exit\n' (or closes), so the parent
+  // controls the timing deterministically on every platform — no signals are
+  // involved, because child.kill() on Windows is an immediate TerminateProcess
+  // that never runs a JS handler and would end the test in ~3ms regardless of
+  // what waitForChildClose does. waitForChildClose can therefore only satisfy
+  // the ordering assertions if it truly waits for the close event.
   const dir = mkdtempSync(join(tmpdir(), 'dsb-claude-mcp-cleanup-'))
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }))
   const script = join(dir, 'slow-exit.mjs')
   const readyFile = join(dir, 'slow-exit.ready')
   writeFileSync(script, `
     import { writeFileSync } from 'node:fs'
-    process.on('SIGTERM', () => {})
     const exitAt = Number(process.env.SLOW_EXIT_MS ?? '250')
-    setTimeout(() => process.exit(0), exitAt)
+    let started = false
+    const startTimer = () => {
+      if (started) return
+      started = true
+      setTimeout(() => process.exit(0), exitAt)
+    }
+    process.stdin.on('data', (chunk) => { if (String(chunk).includes('exit')) startTimer() })
+    process.stdin.on('end', startTimer)
+    process.stdin.resume()
+    // Keep the process alive indefinitely until the timer fires.
     setTimeout(() => {}, 30_000)
-    // Handshake: the parent must not deliver SIGTERM before this file exists —
-    // a signal that arrives before the handler above is registered kills the
-    // child with the default action, which ends the test in ~0ms and breaks
-    // the ordering assertions for the wrong reason.
+    // Handshake: the parent must not write 'exit\\n' before the listeners above
+    // are installed, or the cue would be lost and the child would run out its
+    // 30s lifetime instead of the scripted ~250ms.
     writeFileSync(process.env.SLOW_EXIT_READY_FILE, 'ready')
   `)
   const child = spawn(process.execPath, [script], {
+    cwd: dir,
     env: { ...process.env, SLOW_EXIT_MS: '250', SLOW_EXIT_READY_FILE: readyFile },
-    stdio: 'ignore',
+    stdio: ['pipe', 'ignore', 'ignore'],
   })
-  t.after(() => { try { child.kill() } catch {} })
+  t.after(async () => {
+    const closing = waitForChildClose(child)
+    try { child.kill() } catch {}
+    await closing
+  })
 
-  // Wait for the child's SIGTERM handler to be installed before signalling.
+  // Wait for the child's stdin listeners to be installed before signalling.
   // Bounded so a failing child cannot hang the test.
   const readyDeadline = Date.now() + 5_000
   let ready = false
@@ -877,17 +894,14 @@ test('waitForChildClose does not resolve before a slowly exiting child closes (c
 
   const started = Date.now()
   const waiting = waitForChildClose(child)
-  try { child.kill() } catch {}
+  child.stdin.end('exit\n')
   await waiting
   const elapsed = Date.now() - started
-  assert.ok(
-    child.exitCode !== null || child.signalCode !== null,
-    'the wait must end only after the process has actually exited',
-  )
+  assert.equal(child.exitCode, 0, `the child must exit cleanly on its own clock (exitCode ${child.exitCode}, signal ${child.signalCode})`)
   assert.ok(
     elapsed >= 100,
     `waitForChildClose resolved after ${elapsed}ms although the child only exits at ~250ms — it did not wait for close`,
   )
-  // The dir the child occupied is removable once close landed, with no EPERM.
+  // The dir the child occupied as its cwd is removable once close landed, with no EPERM.
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
 })
