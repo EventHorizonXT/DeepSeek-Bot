@@ -3,7 +3,7 @@
 // context-injection, status, and model-retry rows on demand.
 import { createElement as h, memo, useEffect, useMemo, useState } from 'react'
 import { t } from '../../../ds-bot/src/client/i18n.js'
-import { ChevronRightIcon } from '../../../ds-bot/src/client/icons.js'
+import { ChevronRightIcon, LayersIcon } from '../../../ds-bot/src/client/icons.js'
 import { BotMark, RoomAvatar } from '../../../ds-bot/src/client/mark.js'
 import { clockLabel, messageClock } from '../../../ds-bot/src/client/text.js'
 import { DeepView } from '../../../ds-bot/src/client/ui/deep-view.js'
@@ -125,9 +125,12 @@ export const ContextInjectionRow = memo(function ContextInjectionRow({ row }) {
   const body = typeof row.text === 'string' ? row.text.trim() : ''
   return h('details', { className: 'dsb-ctx-row', 'data-context-role': role, 'data-context-source': label || undefined },
     h('summary', { className: 'dsb-ctx-head' },
+      h('span', { className: 'dsb-ctx-lead', 'aria-hidden': true },
+        h('span', { className: 'dsb-ctx-ico' }, h(LayersIcon)),
+        h('span', { className: 'dsb-trigger-chev' }, h(ChevronRightIcon))),
       h('span', { className: 'dsb-ctx-title' }, title),
-      label ? h('span', { className: 'dsb-ctx-source' }, label) : null,
-      h('span', { className: 'dsb-trigger-chev', 'aria-hidden': true }, h(ChevronRightIcon))),
+      label ? h('span', { className: 'dsb-ctx-sep', 'aria-hidden': true }) : null,
+      label ? h('span', { className: 'dsb-ctx-source' }, label) : null),
     body !== '' ? h('div', { className: 'dsb-ctx-body' }, body) : null)
 })
 
