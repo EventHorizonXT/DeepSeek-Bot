@@ -450,10 +450,11 @@ export function install(rt, {
       quotaProbes.invalidate(route, { dropLastGood: false })
       void readRouteQuota(route, { refresh: true }).catch(() => {})
     },
-    onQuotaHealthy: (route) => {
+    onQuotaHealthy: (route, { generation } = {}) => {
       if (disposed || typeof route !== 'string' || route === '') return
-      quotaFailover.markHealthy(route)
+      quotaFailover.markHealthy(route, { generation })
     },
+    quotaEpochOf: route => quotaFailover.generationOf(route),
     onQuotaFailover: ({ sessionId, requestedRoute, fromRoute, toRoute, fromCooldown, armedForNextTurn }) => {
       if (disposed) return
       const fromName = adapter.providerInfo(fromRoute)?.name ?? fromRoute

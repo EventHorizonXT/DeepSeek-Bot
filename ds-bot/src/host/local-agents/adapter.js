@@ -1751,6 +1751,12 @@ export class LocalAgentAdapter extends LlmAdapter {
       }
     }
     const effectiveOptions = effectiveRoute === options.provider ? options : { ...options, provider: effectiveRoute }
+    // The cooldown generation of the route this attempt runs on, noted before any CLI
+    // traffic starts. When the turn ends successfully much later, the healthy report
+    // may only clear the cooldown if no fresher exhaustion evidence landed meanwhile —
+    // otherwise a slow healthy turn finishing after a concurrent failure would erase
+    // the very cooldown that proves the account is rate-limited.
+    const quotaEpoch = typeof this.deps.quotaEpochOf === 'function' ? this.deps.quotaEpochOf(effectiveRoute) : undefined
     let claimedLive
     let live
     let yieldedFromDrain = false
@@ -2135,7 +2141,7 @@ export class LocalAgentAdapter extends LlmAdapter {
         yieldedFromDrain = true
         yield chunk
       }
-      if (!effectiveOptions.signal?.aborted) this.deps.onQuotaHealthy?.(effectiveRoute)
+      if (!effectiveOptions.signal?.aborted) this.deps.onQuotaHealthy?.(effectiveRoute, { generation: quotaEpoch })
     } catch (error) {
       // The caller sees the failure now: a start that died before accepting its
       // prompt must not count as delivered, in case the host retries or restarts next.
@@ -3396,6 +3402,10 @@ export class LocalAgentAdapter extends LlmAdapter {
     // unlike askModels, a side-ask never runs inside the invalidation chain.
     if (route !== undefined) await this.gateOfRoute(route)
     signal?.throwIfAborted()
+    // Same generation contract as the streaming path: an auxiliary ask that ends
+    // successfully may only clear a cooldown when none fresher was written since
+    // this attempt started.
+    const quotaEpoch = typeof this.deps.quotaEpochOf === 'function' ? this.deps.quotaEpochOf(route) : undefined
     const isolated = spec.kind === 'codex'
     const engine = isolated ? this.deps.spawnEngine(spec.kind, route, spec) : this.engine(route)
     const request = { controller: new AbortController(), done: Promise.withResolvers(), engine, isolated, route }
@@ -3424,7 +3434,7 @@ export class LocalAgentAdapter extends LlmAdapter {
       const refused = Promise.resolve(engine.prompt(session, [{ type: 'text', text: spec.kind === 'acp' ? `${system}\n\n${prompt}` : prompt }], { signal: effectiveSignal, effort }))
         .then(() => new Promise(() => {}), error => ({ type: 'error', error }))
       const result = await this.collect(side, () => ({ event: Promise.race([session.next(), refused]), drop: () => {} }), effectiveSignal)
-      this.deps.onQuotaHealthy?.(route)
+      this.deps.onQuotaHealthy?.(route, { generation: quotaEpoch })
       return this.meter({ sessionId, route, model: record.model }, result, kind).text
     } catch (error) {
       const llmError = toLlmError(error, { spec, route })

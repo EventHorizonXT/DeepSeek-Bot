@@ -563,3 +563,153 @@ test('models agent/request-error short-circuits LOCAL_AGENT_QUOTA without spinni
   assert.equal(decision, undefined)
   assert.equal(nextCalled, false)
 })
+
+// Regression: the P1 out-of-order completion race. Bot A starts a long healthy turn
+// on an account; meanwhile Bot B hits quota on the SAME account and writes a cooldown;
+// A's turn ends successfully afterwards. A's success only proves the account served
+// requests started before B's evidence — it must not erase B's cooldown, or the next
+// turn would pick the rate-limited account again.
+function raceHarness(home, { handler }) {
+  const records = new Map()
+  const pool = new QuotaFailoverPool({ now: () => Date.parse('2026-12-10T06:00:00.000Z') })
+  const routes = ['local-antigravity', 'local-antigravity@agy2']
+  const adapter = new LocalAgentAdapter({
+    home,
+    rt: { warn() {}, noteLocalAgentEvent() {} },
+    profiles: () => [{ id: 'agy2', baseRoute: 'local-antigravity', name: 'AGY 2' }],
+    customAgents: () => [],
+    findExecutable: () => '/usr/bin/agy',
+    spawnEngine: (_kind, route) => fakeEngine(route, handler),
+    resolveQuotaRoute: (requestedRoute, opts) => pool.selectRoute(requestedRoute, {
+      ...opts,
+      candidates: routes,
+      signInState: () => true,
+    }),
+    quotaEpochOf: route => pool.generationOf(route),
+    onQuotaExhausted: (route, { error } = {}) => { pool.markExhausted(route, { error }) },
+    onQuotaHealthy: (route, { generation } = {}) => pool.markHealthy(route, { generation }),
+    onQuotaFailover: () => {},
+    record: sid => records.get(sid),
+    saveRecord: (sid, rec) => records.set(sid, rec),
+    presetFor: () => 'workspace-write',
+    cwdFor: async () => home,
+    probeCwd: () => mkdtempSync(join(tmpdir(), 'dsb-probe-')),
+    toolsFor: () => [],
+  })
+  return { adapter, pool, records }
+}
+
+test('a late healthy stream completion does not erase a fresher cooldown written by a concurrent failure', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-failover-race-'))
+  // Gate lets bot A's turn hold mid-stream while bot B's failure lands.
+  let releaseA
+  const gateA = new Promise(resolve => { releaseA = resolve })
+  let gateArmed = false
+  const sessions = new Map()
+  const { adapter, pool } = raceHarness(home, {
+    handler: async (session) => {
+      sessions.set(session.acpSessionId, true)
+      if (session.quotaBehavior === 'fail') {
+        session.push({ type: 'error', error: { message: '429 Too Many Requests. Resets in 20m.' } })
+        return
+      }
+      session.push({ type: 'text', text: 'half reply ' })
+      if (!gateArmed) {
+        gateArmed = true
+        await gateA
+      }
+      session.push({ type: 'text', text: 'rest of reply' })
+      session.push({ type: 'done' })
+    },
+  })
+  try {
+    // Patch open() so bot B's session can be told to fail while bot A's succeeds.
+    const engineFor = adapter.engine('local-antigravity')
+    const rawOpen = engineFor.open.bind(engineFor)
+    engineFor.open = async (sessionId, opts) => {
+      const session = await rawOpen(sessionId, opts)
+      session.quotaBehavior = sessionId === 'sess-b' ? 'fail' : 'ok'
+      return session
+    }
+
+    const turnA = collectStream(adapter.stream({
+      sessionId: 'sess-a',
+      provider: 'local-antigravity',
+      model: 'gemini-4-neon',
+      messages: [{ id: 'a1', role: 'user', content: [{ type: 'text', text: 'slow turn' }] }],
+    }))
+    // Let A start and hold inside the gate.
+    await sleep(30)
+    // B hits quota on the same account; its failover retry runs on the backup account.
+    const turnB = collectStream(adapter.stream({
+      sessionId: 'sess-b',
+      provider: 'local-antigravity',
+      model: 'gemini-4-neon',
+      messages: [{ id: 'b1', role: 'user', content: [{ type: 'text', text: 'fast turn' }] }],
+    }))
+    await turnB
+    assert.equal(pool.isCoolingDown('local-antigravity'), true, 'B wrote the cooldown')
+    // A finishes successfully only now — its health report is stale evidence.
+    releaseA()
+    const chunksA = await turnA
+    assert.equal(chunksA.filter(c => c.type === 'text-delta').map(c => c.text).join(''), 'half reply rest of reply')
+    assert.equal(pool.isCoolingDown('local-antigravity'), true, 'the fresher cooldown survives the late success')
+    // And the pool keeps routing away from the rate-limited account.
+    const picked = pool.selectRoute('local-antigravity', {
+      candidates: ['local-antigravity', 'local-antigravity@agy2'],
+      signInState: () => true,
+    })
+    assert.equal(picked.route, 'local-antigravity@agy2')
+  } finally {
+    await adapter.dispose()
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('a late healthy auxiliary ask does not erase a fresher cooldown written by a concurrent failure', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-failover-ask-race-'))
+  let releaseA
+  const gateA = new Promise(resolve => { releaseA = resolve })
+  let primaryStarted = 0
+  const firstSeen = Promise.withResolvers()
+  const { adapter, pool } = raceHarness(home, {
+    handler: async (session) => {
+      if (session.acpSessionId.startsWith('local-antigravity@agy2')) {
+        // The backup account always serves.
+        session.push({ type: 'text', text: 'backup-decision' })
+        session.push({ type: 'done' })
+        return
+      }
+      primaryStarted += 1
+      if (primaryStarted === 1) {
+        // First ask (bot A) holds in the gate, then succeeds.
+        firstSeen.resolve()
+        await gateA
+        session.push({ type: 'text', text: 'a-decision' })
+        session.push({ type: 'done' })
+        return
+      }
+      // Second ask (bot B) hits quota immediately.
+      session.push({ type: 'error', error: { message: 'Individual quota reached. Resets in 20m.' } })
+    },
+  })
+  try {
+    const askA = adapter.ask('sess-side-a', {
+      route: 'local-antigravity', model: 'gemini-4-neon', system: 'sys', prompt: 'decide slowly',
+    })
+    await firstSeen.promise
+    const askB = adapter.ask('sess-side-b', {
+      route: 'local-antigravity', model: 'gemini-4-neon', system: 'sys', prompt: 'decide fast',
+    })
+    // B hit quota on the primary and failed over to the backup account.
+    const replyB = await askB
+    assert.equal(pool.isCoolingDown('local-antigravity'), true, 'B wrote the cooldown')
+    releaseA()
+    const replyA = await askA
+    assert.equal(replyA, 'a-decision')
+    assert.equal(pool.isCoolingDown('local-antigravity'), true, 'the fresher cooldown survives the late ask success')
+  } finally {
+    await adapter.dispose()
+    rmSync(home, { recursive: true, force: true })
+  }
+})

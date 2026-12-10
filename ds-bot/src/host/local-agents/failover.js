@@ -170,6 +170,7 @@ export class QuotaFailoverPool {
   constructor({ now = Date.now } = {}) {
     this.now = now
     this.cooldowns = new Map()      // route -> { route, baseRoute, exhaustedAt, cooldownUntil, resetsAtKnown, consecutiveExhaustions, reason }
+    this.generations = new Map()    // route -> monotonically increasing cooldown generation
     this.history = new Map()        // route -> { lastExhaustedAt, consecutiveExhaustions }
     this.sessionRoutes = new Map()  // sessionId -> { requestedRoute, activeRoute, fromRoute, switchedAt, cooldownUntil }
   }
@@ -199,11 +200,29 @@ export class QuotaFailoverPool {
     }
     this.cooldowns.set(route, entry)
     this.history.set(route, { lastExhaustedAt: nowMs, consecutiveExhaustions })
+    // Every fresh exhaustion bumps the generation so a success report from a request
+    // that STARTED before this evidence landed can no longer erase it.
+    this.generations.set(route, (this.generations.get(route) ?? 0) + 1)
     return { ...entry }
   }
 
-  markHealthy(route) {
+  // The current cooldown generation of a route. A request that notes this value when
+  // it starts can later tell whether fresher exhaustion evidence arrived meanwhile:
+  // a newer generation means its own success says nothing about the current cooldown.
+  generationOf(route) {
+    if (typeof route !== 'string' || route === '') return 0
+    return this.generations.get(route) ?? 0
+  }
+
+  markHealthy(route, { generation } = {}) {
     if (typeof route !== 'string' || route === '') return
+    // Generation-guarded clear: a concurrent request pair on one route can finish out
+    // of order — A starts healthy, B hits quota and writes a cooldown, A's long-running
+    // turn ends successfully afterwards. A's success only proves the account served
+    // requests started BEFORE B's evidence landed; it must not wipe B's cooldown.
+    // Reports that pass no generation (live telemetry via observeQuota, admin resets)
+    // always clear — they speak about the present, not about an earlier point in time.
+    if (generation !== undefined && this.generationOf(route) !== generation) return
     this.cooldowns.delete(route)
     this.history.delete(route)
   }
