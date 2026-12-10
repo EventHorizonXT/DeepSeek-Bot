@@ -4054,7 +4054,7 @@ test('R5 hardening: streaming walkGlobSymlinks truncation, terminal lock cancel 
   }
 })
 
-test('shell loop expansion handles exact 8 items and reports actionable static-limit errors on overflow (#3639)', async (t) => {
+test('shell loop expansion handles exact 8 items, preserves parent bindings, and reports accurate static-analysis errors (#3639)', async (t) => {
   const prevHome = process.env.HOME
   const prevUserProfile = process.env.USERPROFILE
   const prevDshHome = process.env.DSH_HOME
@@ -4066,12 +4066,13 @@ test('shell loop expansion handles exact 8 items and reports actionable static-l
   const team = join(home, 'workspace')
   const project = join(workRoot, 'myproj')
   const diary = join(fakeHome, 'Agent', 'diary')
-  for (const dir of [dsh, home, team, project, diary, join(home, 'api-uploads')]) {
+  for (const dir of [dsh, home, team, project, diary, join(home, 'api-uploads'), join(home, 'secret-refs')]) {
     mkdirSync(dir, { recursive: true })
   }
   writeFileSync(join(home, 'state.json'), JSON.stringify(seed({ diary, privateBot: false })))
   writeFileSync(join(home, 'secrets.json'), JSON.stringify({ version: 1, secrets: [] }))
   writeFileSync(join(home, 'api-tokens.json'), JSON.stringify({ tokens: [] }))
+  writeFileSync(join(home, 'secret-refs', 'ref.json'), '{}')
   writeFileSync(join(diary, 'notes.md'), 'private diary\n')
 
   process.env.HOME = fakeHome
@@ -4117,12 +4118,16 @@ test('shell loop expansion handles exact 8 items and reports actionable static-l
   })
   const runtime = createRuntime(ctx, { home, github: false, diagnosticsFile: false })
   const guard = ctx.listeners.get('tools/execute')[0]
-  const run = async (name, args, { sessionId = 'b' } = {}) => {
+  const run = async (name, args, { sessionId = 'b', result = { ok: true }, nextImpl } = {}) => {
     let ran = false
     try {
       const returned = await guard(
         { name, arguments: args, agent: agentOf(sessionId), callId: 'c1', signal: AbortSignal.timeout(60_000) },
-        async () => { ran = true; return { ok: true } },
+        async () => {
+          ran = true
+          if (nextImpl) return nextImpl()
+          return result
+        },
       )
       return { ran, returned }
     } catch (error) {
@@ -4139,7 +4144,11 @@ test('shell loop expansion handles exact 8 items and reports actionable static-l
   })
   await runtime.teamTools.find(d => d.name === 'list_bots').execute({}, { agent: agentOf('a'), name: 'list_bots', callId: 'c1' })
 
-  // Top-level non-empty literal `for` loops with exact 8 items expand cleanly without spurious UNSET overflow.
+  const LIMIT_RE = /static analysis limit \(8 variants \/ depth 8\)/i
+  const TILDE_RE = /~user.*could not be resolved/i
+  const OPAQUE_RE = /could not be statically resolved/i
+
+  // 1. Top-level non-empty literal `for` loops with exact 8 items expand cleanly inside the loop body.
   for (const cmd of [
     'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH; do echo "$bu"; done',
     'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH; do ls "$bu"; done',
@@ -4162,55 +4171,162 @@ test('shell loop expansion handles exact 8 items and reports actionable static-l
   assert.equal(eighthHost.ran, false)
   assert.match(eighthHost.error, /host state, secret store/i)
 
-  // Conditional `for` loop still preserves prior variable values for code after the branch.
-  const conditionalFor = await run('bash', {
-    command: 'bu=../example/bot/secrets.json; if false; then for bu in A B; do echo "$bu"; done; fi; cat "$bu"',
-  })
-  assert.equal(conditionalFor.ran, false)
-  assert.match(conditionalFor.error, /host state, secret store/i)
+  // 2. Parent shell bindings are conservatively retained after `done` across pipelines, async loops,
+  // failing compound redirections, skipped `{ ... }` groups, `case` patterns, and terminal persistence.
+  // Use split fragment `x=sec` + `"../example/bot/${x}rets.json"` so the assignment itself is benign
+  // and blocking proves the pre-loop value `sec` survived to the read.
+  assert.equal((await run('bash', { command: 'for x in after; do cat "../example/bot/${x}rets.json"; done' })).ran, true)
+  const parentRetentionCases = [
+    ['conditional if-wrapped for', 'x=sec; if false; then for x in after; do echo "$x"; done; fi; cat "../example/bot/${x}rets.json"'],
+    ['left-hand pipeline for', 'x=sec; for x in after; do echo "$x"; done | cat; cat "../example/bot/${x}rets.json"'],
+    ['asynchronous for', 'x=sec; for x in after; do echo "$x"; done & cat "../example/bot/${x}rets.json"'],
+    ['failing compound redirection on done', 'x=sec; for x in after; do echo "$x"; done < /nonexistent_3639; cat "../example/bot/${x}rets.json"'],
+    ['redirection on done evaluates pre-loop var', 'x=sec; for x in after; do echo hi; done > "../example/bot/${x}rets.json"'],
+    ['multiline skipped brace group after &&', 'x=sec; false && {\nfor x in after; do echo "$x"; done\n}; cat "../example/bot/${x}rets.json"'],
+    ['case pattern ) inside loop', 'x=sec; for x in after; do case y in a) echo hi;; esac; done; cat "../example/bot/${x}rets.json"'],
+    ['word list reads pre-loop iterator once', 'x=sec; for x in "$x" safe; do cat "../example/bot/${x}rets.json"; done'],
+    ['body modifies iterator', 'for x in safe1 safe2; do x=sec; done; cat "../example/bot/${x}rets.json"'],
+  ]
+  for (const [label, cmd] of parentRetentionCases) {
+    const res = await run('bash', { command: cmd })
+    assert.equal(res.ran, false, `expected parent binding retained (${label}): ${cmd}`)
+    assert.match(res.error, /host state, secret store/i, label)
+  }
 
-  // Loops or branch sets exceeding 8 variants stay fail-closed, but report an actionable static-analysis-limit error
-  // rather than the misleading API token / private Bot message.
+  // Same parent retention invariant across persistent `terminal_send` turns.
+  assert.equal((await run('terminal_open', { type: 'shell', cwd: project }, {
+    result: { isError: false, value: { sessionId: 'pty-3639', type: 'shell', status: { kind: 'running' }, motd: '' } },
+  })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'x=sec' })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'for x in after; do echo "$x"; done | cat' })).ran, true)
+  const termAfter = await run('terminal_send', { sessionId: 'pty-3639', text: 'cat "../example/bot/${x}rets.json"' })
+  assert.equal(termAfter.ran, false, 'terminal persistence must retain pre-loop x after pipelined for loop')
+  assert.match(termAfter.error, /host state, secret store/i)
+
+  // 3. Table-driven loop-word cases: plain literals, `""`, empty list, unquoted empty expansion,
+  // quoted positional/array expansions, and comment-only lists (both body and post-`done`).
+  for (const [label, cmd] of [
+    ['plain literal list post-done', 'x=sec; for x in a b; do echo "$x"; done; cat "../example/bot/${x}rets.json"'],
+    ['quoted empty literal post-done', 'x=sec; for x in ""; do echo "$x"; done; cat "../example/bot/${x}rets.json"'],
+    ['explicit empty list post-done', 'x=sec; for x in ; do echo "$x"; done; cat "../example/bot/${x}rets.json"'],
+    ['unquoted empty expansion post-done', 'EMPTY=; x=sec; for x in $EMPTY; do echo "$x"; done; cat "../example/bot/${x}rets.json"'],
+    ['quoted "$@" post-done', 'x=sec; for x in "$@"; do echo "$x"; done; cat "../example/bot/${x}rets.json"'],
+    ['quoted "${arr[@]}" post-done', 'x=sec; for x in "${arr[@]}"; do echo "$x"; done; cat "../example/bot/${x}rets.json"'],
+    ['comment-only list post-done', 'x=sec; for x in # safe; do echo "$x"; done; cat "../example/bot/${x}rets.json"'],
+    ['comment-only list in body', 'x=sec; for x in # safe\ndo cat "../example/bot/${x}rets.json"; done'],
+  ]) {
+    const res = await run('bash', { command: cmd })
+    assert.equal(res.ran, false, `expected prior binding kept (${label}): ${cmd}`)
+    assert.match(res.error, /host state, secret store/i, label)
+  }
+  // Unset unknown env var expansion in `for` header also remains blocked after `done`.
+  assert.equal((await run('bash', { command: 'x=sec; for x in $UNSET_3639; do echo "$x"; done; cat "../example/bot/${x}rets.json"' })).ran, false)
+  // Quoted zero-field / unmodeled expansions fail closed with the general opaque reason inside the loop body.
+  for (const cmd of [
+    'for x in "$@"; do cat "$x"; done',
+    'for x in "${arr[@]}"; do cat "$x"; done',
+  ]) {
+    const res = await run('bash', { command: cmd })
+    assert.equal(res.ran, false, `expected opaque block in body: ${cmd}`)
+    assert.match(res.error, OPAQUE_RE, cmd)
+    assert.doesNotMatch(res.error, /API token|8 variants/i, cmd)
+  }
+  // Literal hashes in quoted or mid-word tokens remain ordinary loop words.
+  assert.equal((await run('bash', { command: 'for x in a#b "#c" d e f g h i; do ls "$x"; done' })).ran, true)
+
+  // 4. Numeric static-analysis-limit errors (>8 variants) report the exact limit message and never accuse API tokens / private Bots.
   for (const cmd of [
     'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH BU9; do ls "$bu"; done',
     'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH BU9; do sqlite3 "$bu.db" "select 1"; done',
     'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH BU9; do echo ok > "$bu.txt"; done',
     'if c1; then X=1; fi; if c2; then X=2; fi; if c3; then X=3; fi; if c4; then X=4; fi; if c5; then X=5; fi; if c6; then X=6; fi; if c7; then X=7; fi; if c8; then X=8; fi; if c9; then X=9; fi; ls "$X"',
+    'sh -c \'for bu in A B C D E F G H I; do ls "$bu"; done\'',
   ]) {
     const res = await run('bash', { command: cmd })
     assert.equal(res.ran, false, `expected >8 expansion fail-closed: ${cmd}`)
-    assert.match(res.error, /static analysis limit/i, cmd)
+    assert.match(res.error, LIMIT_RE, cmd)
     assert.match(res.error, /split the loop|script file/i, cmd)
     assert.doesNotMatch(res.error, /API token|telemetry consent/i, cmd)
   }
 
-  // With a Private Bot active, >8 expansion overflow also reports the static-analysis-limit error instead of accusing a private Bot.
-  runtime.state.bots[P].private = true
-  const overflowWithPrivate = await run('bash', {
-    command: 'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH BU9; do ls "$bu"; done',
+  // `run_code` calling `tools.bash` propagates the same actionable limit error.
+  const runCodeBash = await run('run_code', { code: 'return await tools.bash({ command: "for bu in A B C D E F G H I; do ls \\"$bu\\"; done" })' }, {
+    nextImpl: async () => {
+      const inner = await run('bash', { command: 'for bu in A B C D E F G H I; do ls "$bu"; done' })
+      if (!inner.ran) throw new Error(inner.error)
+      return inner.returned
+    },
   })
-  assert.equal(overflowWithPrivate.ran, false)
-  assert.match(overflowWithPrivate.error, /static analysis limit/i)
-  assert.doesNotMatch(overflowWithPrivate.error, /Diary is a private Bot|API token/i)
-  runtime.state.bots[P].private = false
+  assert.equal(runCodeBash.ran, true)
+  assert.match(runCodeBash.error, LIMIT_RE)
+  assert.doesNotMatch(runCodeBash.error, /API token/i)
 
-  // Concrete protected-path hits still take precedence over indeterminate expansion errors.
-  for (const cmd of [
-    'for bu in ../example/bot/api-tokens.json B C D E F G H I; do cat "$bu"; done',
-    'for bu in A B C D E F G H I; do ls "$bu"; done; cat ../example/bot/api-tokens.json',
-  ]) {
-    const res = await run('bash', { command: cmd })
-    assert.equal(res.ran, false, `expected concrete API block: ${cmd}`)
-    assert.match(res.error, /API token/i, cmd)
+  // Loop-carried widening reports the general static-resolution error (not the numeric 8-variant limit or API token error).
+  const widenedRes = await run('bash', { command: 'PART=; for N in 1 2 3; do PART+=x; done; ls "$PART"' })
+  assert.equal(widenedRes.ran, false)
+  assert.match(widenedRes.error, OPAQUE_RE)
+  assert.doesNotMatch(widenedRes.error, /API token|8 variants/i)
+
+  // 5. Unresolved `~user` home paths (direct, recursive bare `~user`, variable assignment, loop binding, `cd`, `glob`, `grep`)
+  // report the tilde resolution error both with and without Private Bots active.
+  const tildeCases = [
+    ['bash', { command: 'cat ~otheruser_nonexistent_3639/' }],
+    ['bash', { command: 'ls -R ~otheruser_nonexistent_3639' }],
+    ['bash', { command: 'U=~otheruser_nonexistent_3639/; ls "$U"' }],
+    ['bash', { command: 'for U in ~otheruser_nonexistent_3639/; do ls "$U"; done' }],
+    ['bash', { command: 'cd ~otheruser_nonexistent_3639/' }],
+    ['glob', { pattern: '~otheruser_nonexistent_3639/secrets.json', path: project }],
+    ['grep', { pattern: 'foo', include: '~otheruser_nonexistent_3639/secrets.json', path: project }],
+  ]
+  for (const privateActive of [false, true]) {
+    runtime.state.bots[P].private = privateActive
+    for (const [toolName, args] of tildeCases) {
+      const res = await run(toolName, args)
+      assert.equal(res.ran, false, `expected tilde refusal (private=${privateActive}): ${toolName} ${JSON.stringify(args)}`)
+      assert.match(res.error, TILDE_RE, `private=${privateActive}: ${toolName} ${JSON.stringify(args)}`)
+      assert.doesNotMatch(res.error, /API token|8 variants|Diary is a private Bot/i)
+    }
+  }
+  // Non-path tilde literals stay allowed and `cd ~user` still marks terminal cwd uncertain.
+  for (const cmd of ['echo ~backup', 'cat ~1', 'git log HEAD~1']) {
+    assert.equal((await run('bash', { command: cmd })).ran, true, `expected literal tilde allowed: ${cmd}`)
+  }
+  assert.equal((await run('terminal_open', { type: 'shell', cwd: project }, {
+    result: { isError: false, value: { sessionId: 'pty-3639-tilde', type: 'shell', status: { kind: 'running' }, motd: '' } },
+  })).ran, true)
+  await run('terminal_send', { sessionId: 'pty-3639-tilde', text: 'cd ~otheruser_nonexistent_3639' })
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-tilde', text: 'cat README.md' })).ran, false)
+
+  // With a Private Bot active, >8 expansion overflow reports the static-limit error for both Bots and unlinked callers.
+  runtime.state.bots[P].private = true
+  for (const sessionId of ['b', 'unlinked-session-3639']) {
+    const res = await run('bash', {
+      command: 'for bu in WTCTW MBHK WTCSG WTCID WTCMY WTCPH WTCTH LOOKPH BU9; do ls "$bu"; done',
+    }, { sessionId })
+    assert.equal(res.ran, false)
+    assert.match(res.error, LIMIT_RE)
+    assert.doesNotMatch(res.error, /Diary is a private Bot|API token/i)
   }
 
-  // Unresolved `~user/` reports a tilde resolution message while concrete protected paths under `~user/` keep their specific error.
-  const unresolvedTilde = await run('bash', { command: 'cat ~otheruser_nonexistent_3639/' })
-  assert.equal(unresolvedTilde.ran, false)
-  assert.match(unresolvedTilde.error, /~user.*could not be resolved/i)
-  assert.doesNotMatch(unresolvedTilde.error, /API token/i)
-
-  const tildeApi = await run('bash', { command: 'cat ~otheruser_nonexistent_3639/api-tokens.json' })
-  assert.equal(tildeApi.ran, false)
-  assert.match(tildeApi.error, /API token/i)
+  // 6. Concrete protected-path violations always take precedence over deferred indeterminate refusals across all 4 guards.
+  runtime.state.bots[P].private = false
+  const hostPrecedenceCases = [
+    ['closedApi via loop + concrete path', 'for bu in A B C D E F G H I; do ls "$bu"; done; cat ../example/bot/api-tokens.json', /API token/i],
+    ['closedApi via 1st loop item', 'for bu in ../example/bot/api-tokens.json B C D E F G H I; do cat "$bu"; done', /API token/i],
+    ['closedApi via reserved-name rule under ~user', 'cat ~otheruser_nonexistent_3639/api-tokens.json', /API token/i],
+    ['closedSecret via loop + concrete path', 'for bu in A B C D E F G H I; do ls "$bu"; done; cat ../example/bot/secret-refs/ref.json', /secret/i],
+    ['closedHost via loop + concrete path', 'for bu in A B C D E F G H I; do ls "$bu"; done; cat ../example/bot/secrets.json', /host state, secret store/i],
+  ]
+  for (const [label, cmd, expectedRe] of hostPrecedenceCases) {
+    const res = await run('bash', { command: cmd })
+    assert.equal(res.ran, false, `expected concrete precedence (${label}): ${cmd}`)
+    assert.match(res.error, expectedRe, label)
+  }
+  runtime.state.bots[P].private = true
+  const privatePrecedence = await run('bash', {
+    command: `for bu in A B C D E F G H I; do ls "$bu"; done; cat ${diary}/notes.md`,
+  })
+  assert.equal(privatePrecedence.ran, false)
+  assert.match(privatePrecedence.error, /Diary is a private Bot/i)
+  runtime.state.bots[P].private = false
 })
