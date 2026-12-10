@@ -4824,6 +4824,40 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
       `${query} must retain both feasible values from divergent interpretations`,
     )
   }
+  // An unrelated `PWD` deletion (from a verified standalone `cd`) in a child overlay must not
+  // cause `getLocalVarEntryCI` to abandon a joined `lowerMap` entry for another folded key.
+  const ciWithTrackedPwd = analyzeShellFlow(
+    'set PWD=/synthetic/old_pwd & set Foo=earlier.marker',
+    '/synthetic/root',
+    { home: '/synthetic/home' },
+    { dialect: 'cmd' },
+  ).endState
+  const ciDivergentWithPwd = analyzeShellFlow('# ; set FOO=later.marker', '/synthetic/root', { home: '/synthetic/home' }, {
+    initialLocalVars: ciWithTrackedPwd.localVars,
+    dialect: 'auto',
+  }).endState
+  for (const query of ['cd /tmp\ntype tag_%Foo%', 'cd /tmp\ntype tag_%FOO%', 'cd /tmp\ntype tag_%foo%']) {
+    const res = analyzeShellFlow(query, '/synthetic/root', { home: '/synthetic/home' }, {
+      initialLocalVars: ciDivergentWithPwd.localVars,
+      dialect: 'cmd',
+    })
+    assert.ok(
+      res.candidates.some(c => c.raw === 'tag_earlier.marker') && res.candidates.some(c => c.raw === 'tag_later.marker'),
+      `${query} must retain both joined concrete values after unrelated PWD refresh`,
+    )
+    assert.ok(
+      !res.candidates.some(c => c.raw === 'tag_'),
+      `${query} must not introduce an empty fallback value after unrelated PWD refresh`,
+    )
+  }
+  // When `PWD` itself is refreshed by `cd /tmp`, stale `PWD` is still cleared while any surviving
+  // non-deleted alias for `pwd` remains intact.
+  const ciPwdCleared = analyzeShellFlow('cd /tmp\ntype pwd_%PWD%', '/synthetic/root', { home: '/synthetic/home' }, {
+    initialLocalVars: ciDivergentWithPwd.localVars,
+    dialect: 'cmd',
+  })
+  assert.ok(ciPwdCleared.candidates.some(c => c.raw === 'pwd_/tmp'), 'refreshed PWD resolves to new cwd /tmp')
+  assert.ok(!ciPwdCleared.candidates.some(c => c.raw === 'pwd_/synthetic/old_pwd'), 'refreshed PWD drops stale parent PWD')
 
   // Saturated overlays (`overflowedAll`) must treat exact and case-insensitive Windows spellings
   // identically (using a prepopulated state so lookup results are distinct from assignment operands)

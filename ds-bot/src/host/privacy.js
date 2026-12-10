@@ -816,8 +816,10 @@ function getLocalVarEntry(map, name) {
 
 function getLocalVarEntryCI(map, lower) {
   let deletedNames
+  let deletedLowers
   for (let cur = map; cur !== undefined; cur = cur.parent) {
-    if (deletedNames === undefined) {
+    const hasDeletedForLower = deletedLowers?.has(lower) === true
+    if (!hasDeletedForLower) {
       if (cur.lowerMap) {
         const mapped = cur.lowerMap.get(lower)
         if (mapped !== undefined && mapped.length > 0) return mapped
@@ -829,15 +831,21 @@ function getLocalVarEntryCI(map, lower) {
         if (latest !== undefined) return latest
       }
     } else if (cur.size > 0) {
-      let latest
+      const remaining = []
       for (const [key, values] of cur) {
-        if (!deletedNames.has(key) && key.toLowerCase() === lower && values.length > 0) latest = values
+        if (!deletedNames.has(key) && key.toLowerCase() === lower && values.length > 0) {
+          remaining.push(...values)
+        }
       }
-      if (latest !== undefined) return latest
+      if (remaining.length > 0) return packShellVarValues(remaining)
     }
     if (cur.deletedVars && cur.deletedVars.size > 0) {
       deletedNames ??= new Set()
-      for (const d of cur.deletedVars) deletedNames.add(d)
+      deletedLowers ??= new Set()
+      for (const d of cur.deletedVars) {
+        deletedNames.add(d)
+        deletedLowers.add(d.toLowerCase())
+      }
     }
   }
   return undefined
@@ -915,13 +923,13 @@ function deleteLocalVarEntry(map, name) {
   map.delete(name)
   if (map.lowerMap) {
     const lower = name.toLowerCase()
-    let replacement
+    const remaining = []
     for (const [k, v] of map) {
       if (k.toLowerCase() === lower && v.length > 0) {
-        replacement = v
+        remaining.push(...v)
       }
     }
-    if (replacement !== undefined) map.lowerMap.set(lower, replacement)
+    if (remaining.length > 0) map.lowerMap.set(lower, packShellVarValues(remaining))
     else map.lowerMap.delete(lower)
   }
   if (map.parent !== undefined) {
