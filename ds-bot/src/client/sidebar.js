@@ -434,12 +434,30 @@ function pileFaces(bots, roster, parsedStatuses) {
   }).sort((a, b) => a.rank - b.rank).slice(0, 3)
 }
 
-function SectionBlock({ section, entries, rowProps, markedUnread, renaming, dropTarget, dragging, canDragSection, rowDrag, onDragStartSec, onDragOverSec, onDropSec, onKeyDownSec }) {
+const EMPTY_SECTION_ENTRIES = Object.freeze([])
+
+const SectionBlock = memo(function SectionBlock({ section, entries, rowProps, markedUnread, renaming, dropTarget, dragging, canDragSection, rowDrag, onDragStartSec, onDragOverSec, onDropSec, onKeyDownSec }) {
   const { roster, actions, useSessions, useBotCompletions, useSessionStatus, useWork, wide } = rowProps
   const input = useRef(null)
   const head = useRef(null)
   const renameDone = useRef(false)
   const restoreHeadFocus = useRef(false)
+  // In live browser UI, lazily unmount collapsed section rows after the CSS grid-template-rows
+  // collapse finishes so collapsed sections hold zero mounted BotRows or LiveMark canvases.
+  const canLazyUnmount = typeof document !== 'undefined' && typeof requestAnimationFrame === 'function' && globalThis.IS_REACT_ACT_ENVIRONMENT !== true
+  const [bodyMounted, setBodyMounted] = useState(!section.collapsed || !canLazyUnmount)
+  useEffect(() => {
+    if (!canLazyUnmount) return undefined
+    if (!section.collapsed) {
+      setBodyMounted(true)
+      return undefined
+    }
+    if (!bodyMounted) return undefined
+    const delay = reducedMotion() ? 0 : (SPRING_SLIDE.duration + 40)
+    const id = setTimeout(() => setBodyMounted(false), delay)
+    return () => clearTimeout(id)
+  }, [canLazyUnmount, section.collapsed, bodyMounted])
+  const shouldRenderBody = !canLazyUnmount || !section.collapsed || bodyMounted
   useLayoutEffect(() => {
     renameDone.current = false
     if (renaming) {
@@ -617,10 +635,15 @@ function SectionBlock({ section, entries, rowProps, markedUnread, renaming, drop
     className: 'bt-sec-body',
     inert: section.collapsed ? true : undefined,
     'aria-hidden': section.collapsed ? true : undefined,
+    onTransitionEnd: (event) => {
+      if (section.collapsed && event.target === event.currentTarget && event.propertyName === 'grid-template-rows') {
+        setBodyMounted(false)
+      }
+    },
   },
     h('div', { className: 'bt-sec-body-in' },
-      entries.map(entry => renderSidebarEntry(entry, rowProps, markedUnread, rowDrag)))))
-}
+      shouldRenderBody ? entries.map(entry => renderSidebarEntry(entry, rowProps, markedUnread, rowDrag)) : null)))
+})
 
 // Layout Y of `row` inside `list`, walking through nested offsetParents such as
 // `.bt-sec-body-in` (`position: relative`) while ignoring active transforms.
@@ -819,6 +842,17 @@ export function TeamSidebar(props) {
     () => order.filter(entry => !entry.item.sectionId || !sectionSet.has(entry.item.sectionId)),
     [order, sectionSet],
   )
+  const entriesBySection = useMemo(() => {
+    const map = new Map()
+    for (const entry of order) {
+      const secId = entry.item.sectionId
+      if (!secId || !sectionSet.has(secId)) continue
+      let list = map.get(secId)
+      if (!list) { list = []; map.set(secId, list) }
+      list.push(entry)
+    }
+    return map
+  }, [order, sectionSet])
   const main = roster.byId[roster.mainBotId]
   // In wide mode, section expand/collapse animates via CSS grid-template-rows; only
   // reorder/membership changes (and rail fold switches, which mount/unmount rows) glide.
@@ -1438,7 +1472,11 @@ export function TeamSidebar(props) {
       },
     }
   }, [actions])
-  const rowProps = { roster, actions: rowActions, useSessions, useUi, useBotCompletions: props.useBotCompletions ?? useFalse, useSessionStatus: props.useSessionStatus, useSessionRetainInfo: props.useSessionRetainInfo, useActivity: props.useActivity, useWork: props.useWork, wide: wideContent }
+  const useBotCompletions = props.useBotCompletions ?? useFalse
+  const rowProps = useMemo(
+    () => ({ roster, actions: rowActions, useSessions, useUi, useBotCompletions, useSessionStatus: props.useSessionStatus, useSessionRetainInfo: props.useSessionRetainInfo, useActivity: props.useActivity, useWork: props.useWork, wide: wideContent }),
+    [roster, rowActions, useSessions, useUi, useBotCompletions, props.useSessionStatus, props.useSessionRetainInfo, props.useActivity, props.useWork, wideContent],
+  )
   // Typing while the sidebar has focus starts a search.
   const typeToSearch = (event) => {
     if (event.defaultPrevented || event.key.length !== 1 || event.key === ' ' || event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return
@@ -1489,16 +1527,22 @@ export function TeamSidebar(props) {
         h(AccountLauncher, { seat: false, roster, actions }),
         h(PluginsButton, { actions }),
         props.renderFooterActions?.(wideContent))
-  const ungroupedPinnedCount = ungrouped.filter(entry => entry.item.pinned === true && !entry.item.hidden).length
-  const rowDrag = wideContent && !roster.readOnly ? {
-    canDrag: entry => sections.length > 0 || (entry.item.pinned === true && ungroupedPinnedCount >= 2),
-    dragId: dragItem?.kind === 'entry' ? dragItem.id : null,
-    dropRow: dropTarget?.kind === 'row-line' ? dropTarget : null,
+  const hasSections = sections.length > 0
+  const ungroupedPinnedCount = useMemo(
+    () => ungrouped.filter(entry => entry.item.pinned === true && !entry.item.hidden).length,
+    [ungrouped],
+  )
+  const entryDragId = dragItem?.kind === 'entry' ? dragItem.id : null
+  const rowDropTarget = dropTarget?.kind === 'row-line' ? dropTarget : null
+  const rowDrag = useMemo(() => (wideContent && !roster.readOnly ? {
+    canDrag: entry => hasSections || (entry.item.pinned === true && ungroupedPinnedCount >= 2),
+    dragId: entryDragId,
+    dropRow: rowDropTarget,
     onDragStart,
     onDragOverRow,
     onDropRow,
     onKeyDownRow,
-  } : null
+  } : null), [wideContent, roster.readOnly, hasSections, ungroupedPinnedCount, entryDragId, rowDropTarget, onDragStart, onDragOverRow, onDropRow, onKeyDownRow])
   const canDragSection = wideContent && !roster.readOnly && sections.length > 1
   const content = h('div', { className: wideContent ? 'bt-side' : 'bt-side bt-rail', onKeyDown: typeToSearch },
     top,
@@ -1528,11 +1572,11 @@ export function TeamSidebar(props) {
       sections.map(section => h(SectionBlock, {
         key: section.id,
         section,
-        entries: order.filter(entry => entry.item.sectionId === section.id),
+        entries: entriesBySection.get(section.id) ?? EMPTY_SECTION_ENTRIES,
         rowProps,
         markedUnread,
         renaming: renameSection === section.id,
-        dropTarget,
+        dropTarget: (dropTarget?.kind === 'section-box' || dropTarget?.kind === 'section-line') && dropTarget.id === section.id ? dropTarget : null,
         dragging: dragItem?.kind === 'section' && dragItem.id === section.id,
         canDragSection,
         rowDrag,

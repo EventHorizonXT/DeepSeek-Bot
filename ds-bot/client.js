@@ -27274,7 +27274,7 @@ function skipOptionalTitleAndClose(text, from) {
   return -1;
 }
 function normalizeFileLinks(text) {
-  if (typeof text !== "string" || !text.includes("](") || !text.includes("\\")) return text;
+  if (typeof text !== "string" || !text.includes("](") || !WINDOWS_DRIVE_LINK_RE.test(text)) return text;
   let out = "";
   let cursor = 0;
   let i = 0;
@@ -27597,7 +27597,7 @@ function runStatsOf(values) {
   }
   return shown;
 }
-var MENTION_ORIGIN, DRIVE_BACKSLASH_PATH, isEscaped, lineEnd, isBlankLine, MAX_DATE_MS, dateFormatters, clock, midnight, daysBefore, contentText, HEADER, currentPart, stripHeader, toolName, RELAY_ROLES, isRelayContext, stepShows, stepHasReasoning, relayPart, formatTokens;
+var MENTION_ORIGIN, DRIVE_BACKSLASH_PATH, isEscaped, lineEnd, isBlankLine, WINDOWS_DRIVE_LINK_RE, MAX_DATE_MS, dateFormatters, clock, midnight, daysBefore, contentText, HEADER, currentPart, stripHeader, toolName, RELAY_ROLES, isRelayContext, stepShows, stepHasReasoning, relayPart, formatTokens;
 var init_text = __esm({
   "src/client/text.js"() {
     init_i18n();
@@ -27615,6 +27615,7 @@ var init_text = __esm({
       return nl === -1 ? text.length : nl + 1;
     };
     isBlankLine = (text, start, end) => /^[ \t]*\r?\n?$/.test(text.slice(start, end));
+    WINDOWS_DRIVE_LINK_RE = /[A-Za-z]:\\/;
     MAX_DATE_MS = 864e13;
     dateFormatters = /* @__PURE__ */ new Map();
     clock = clockTime;
@@ -33403,6 +33404,10 @@ function installMotionRest({ doc = document, win = window, restMs = REST_MS, now
         continue;
       }
       if (record.type === "childList") {
+        const target = record.target;
+        if (target?.nodeType === 1 && typeof target.closest === "function" && target.closest("[data-bt-flow],[data-bt-scroll]") !== null) {
+          continue;
+        }
         for (const node of record.addedNodes ?? []) if (isCoverNode(node)) return true;
         for (const node of record.removedNodes ?? []) if (isCoverNode(node)) return true;
       }
@@ -34537,6 +34542,7 @@ function createSessionStore({
     }
     return active;
   };
+  const MAX_CLOSING_REPLIES_PER_SESSION = 64;
   const recordClosingReply = (sessionId, turn, text, seq = null) => {
     if (!sessionId || !Number.isInteger(turn) || turn < 0 || typeof text !== "string" || text === "") return;
     let map = closingRepliesBySession.get(sessionId);
@@ -34546,11 +34552,18 @@ function createSessionStore({
     }
     const prev = map.get(turn);
     if (prev && seq !== null && prev.seq === seq) {
+      map.delete(turn);
       map.set(turn, { text: `${prev.text}
 
 ${text}`, seq });
     } else {
+      if (map.has(turn)) map.delete(turn);
       map.set(turn, { text, seq });
+    }
+    while (map.size > MAX_CLOSING_REPLIES_PER_SESSION) {
+      const oldest = map.keys().next().value;
+      if (oldest === void 0) break;
+      map.delete(oldest);
     }
     notifyTurnWatchers(sessionId);
   };
@@ -61498,7 +61511,18 @@ var sameLegacyEntry = (a, b2) => {
 };
 var sameLegacyList = (a, b2) => a === b2 || Array.isArray(a) && Array.isArray(b2) && a.length === b2.length && a.every((item, i) => sameLegacyEntry(item, b2[i]));
 var countBubbleTexts = (texts2) => texts2.map(stripToolCallTags).filter((text) => text.trim() !== "").length;
-var sameBubbles = (a, b2) => sameStringList(a.texts, b2.texts) && a.selfId === b2.selfId && a.actions === b2.actions && a.streaming === b2.streaming && a.lang === b2.lang && a.sessionId === b2.sessionId && a.anchorSessionId === b2.anchorSessionId && a.anchor === b2.anchor && a.turn === b2.turn && a.messageId === b2.messageId && a.msgKey === b2.msgKey && sameLegacyList(a.legacyMsgKeys, b2.legacyMsgKeys) && a.useUi === b2.useUi && a.lead === b2.lead && a.mentions === b2.mentions && a.fold === b2.fold && a.whole === b2.whole && a.time === b2.time && a.mentionTime === b2.mentionTime && sameStringList(a.mentionTimesByText, b2.mentionTimesByText) && a.mentionRefsByText === b2.mentionRefsByText && a.textInteractionSource === b2.textInteractionSource && a.roster?.bots === b2.roster?.bots && a.roster?.byId?.[a.selfId]?.name === b2.roster?.byId?.[b2.selfId]?.name;
+var sameMentionBots = (a, b2) => {
+  if (a === b2) return true;
+  if (!Array.isArray(a) || !Array.isArray(b2) || a.length !== b2.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i];
+    const y = b2[i];
+    if (x === y) continue;
+    if (!x || !y || x.id !== y.id || x.name !== y.name || x.sessionId !== y.sessionId || x.createdAt !== y.createdAt || x.mentionNames !== y.mentionNames) return false;
+  }
+  return true;
+};
+var sameBubbles = (a, b2) => sameStringList(a.texts, b2.texts) && a.selfId === b2.selfId && a.actions === b2.actions && a.streaming === b2.streaming && a.lang === b2.lang && a.sessionId === b2.sessionId && a.anchorSessionId === b2.anchorSessionId && a.anchor === b2.anchor && a.turn === b2.turn && a.messageId === b2.messageId && a.msgKey === b2.msgKey && sameLegacyList(a.legacyMsgKeys, b2.legacyMsgKeys) && a.useUi === b2.useUi && a.lead === b2.lead && a.mentions === b2.mentions && a.fold === b2.fold && a.whole === b2.whole && a.time === b2.time && a.mentionTime === b2.mentionTime && sameStringList(a.mentionTimesByText, b2.mentionTimesByText) && a.mentionRefsByText === b2.mentionRefsByText && a.textInteractionSource === b2.textInteractionSource && sameMentionBots(a.roster?.bots, b2.roster?.bots) && a.roster?.byId?.[a.selfId]?.name === b2.roster?.byId?.[b2.selfId]?.name;
 var Bubbles = memo(function Bubbles2({ texts: texts2, roster, selfId, actions, streaming, sessionId, anchorSessionId, anchor = true, turn, messageId, msgKey, legacyMsgKeys, useUi, lead, mentions, lang, fold = FOLD_AT, whole: whole2, time, mentionTime = time, mentionTimesByText, mentionRefsByText, textInteractionSource }) {
   const onClick = (event) => {
     const target = mentionTarget(event);
@@ -61579,7 +61603,7 @@ var foldArea = (body, code, codeHead, actions) => code === void 0 ? body : (0, i
   (0, import_react54.createElement)("pre", { className: "bt-fold-pre" }, (0, import_react54.createElement)("code", null, codeHead)),
   (0, import_react54.createElement)(FoldCodeCopy, { code, actions })
 );
-var sameBubble = (a, b2) => a.text === b2.text && a.index === b2.index && a.first === b2.first && a.last === b2.last && a.selfId === b2.selfId && a.lang === b2.lang && a.actions === b2.actions && a.sessionId === b2.sessionId && a.imageSessionId === b2.imageSessionId && a.msgKey === b2.msgKey && sameLegacyList(a.legacyMsgKeys, b2.legacyMsgKeys) && a.mentions === b2.mentions && a.mentionTime === b2.mentionTime && a.mentionRefs === b2.mentionRefs && a.fold === b2.fold && sameStringList(a.picked, b2.picked) && a.live === b2.live && a.lead === b2.lead && a.whole === b2.whole && a.textInteractionSource === b2.textInteractionSource && a.roster?.bots === b2.roster?.bots && a.roster?.byId?.[a.selfId]?.name === b2.roster?.byId?.[b2.selfId]?.name;
+var sameBubble = (a, b2) => a.text === b2.text && a.index === b2.index && a.first === b2.first && a.last === b2.last && a.selfId === b2.selfId && a.lang === b2.lang && a.actions === b2.actions && a.sessionId === b2.sessionId && a.imageSessionId === b2.imageSessionId && a.msgKey === b2.msgKey && sameLegacyList(a.legacyMsgKeys, b2.legacyMsgKeys) && a.mentions === b2.mentions && a.mentionTime === b2.mentionTime && a.mentionRefs === b2.mentionRefs && a.fold === b2.fold && sameStringList(a.picked, b2.picked) && a.live === b2.live && a.lead === b2.lead && a.whole === b2.whole && a.textInteractionSource === b2.textInteractionSource && sameMentionBots(a.roster?.bots, b2.roster?.bots) && a.roster?.byId?.[a.selfId]?.name === b2.roster?.byId?.[b2.selfId]?.name;
 var Bubble = memo(function Bubble2({ text, index, first = true, last = true, roster, selfId, actions, sessionId, imageSessionId, msgKey, legacyMsgKeys, mentions, fold, picked, live, lead, whole: whole2, mentionTime, mentionRefs, textInteractionSource }) {
   const { shown, folded, control, code, codeHead, shownMentionRefs } = useFold(text, { limit: fold, whole: whole2, live, mentionRefs });
   const key = msgKey ? `${msgKey}:${index}` : void 0;
@@ -61773,11 +61797,24 @@ function useThinkingMs({ sessionId, turn, settledSteps, skip }) {
   return ms;
 }
 function thinkingPreviewLine(text) {
-  if (typeof text !== "string" || text.trim() === "") return "";
-  const paragraphs = text.split(/\r?\n[ \t]*\r?\n/).map((part) => part.trim()).filter(Boolean);
-  const latest = paragraphs.at(-1) ?? "";
-  const firstLine = latest.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? "";
-  return firstLine.replace(/^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, "").replace(/\*\*|__|~~|`/g, "").replace(/\s+/g, " ").trim();
+  if (typeof text !== "string" || text.length === 0) return "";
+  let end = text.length;
+  let candidate = "";
+  while (end > 0) {
+    const nl = text.lastIndexOf("\n", end - 1);
+    const rawLine = text.slice(nl + 1, end);
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    const isBlankSep = /^[ \t]*$/.test(line);
+    if (isBlankSep) {
+      if (candidate !== "") break;
+    } else {
+      const trimmed2 = line.trim();
+      if (trimmed2 !== "") candidate = trimmed2;
+    }
+    end = nl;
+  }
+  if (candidate === "") return "";
+  return candidate.replace(/^(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, "").replace(/\*\*|__|~~|`/g, "").replace(/\s+/g, " ").trim();
 }
 var MAX_ROW_VIEWS = 200;
 var rowViews = /* @__PURE__ */ new Map();
@@ -62073,7 +62110,7 @@ function claimLines(claims) {
   for (const path2 of claims.missingFiles ?? []) lines.push({ kind: "file", text: t("File not found: {path}", { path: path2 }) });
   return lines;
 }
-function GroupMessage({ bot, text, texts: texts2 = [text], files = [], openFile, room: room2, sessionId, roster, actions, msgKey, legacyMsgKeys, useUi, whole: whole2, time, duration, claims, changes, anchorSessionId, turn, messageId, messageIds, mentionRefs, mentionRefsByText, mentionTimesByText }) {
+function GroupMessage({ bot, text, texts: texts2 = [text], files = [], openFile, room: room2, sessionId, roster, actions, msgKey, legacyMsgKeys, useUi, whole: whole2, time, duration, claims, changes, locale, anchorSessionId, turn, messageId, messageIds, mentionRefs, mentionRefsByText, mentionTimesByText }) {
   const safeBot = bot && typeof bot === "object" ? bot : { id: "", name: t("a Bot"), color: "gray" };
   const ref = (0, import_react54.useRef)(null);
   (0, import_react54.useLayoutEffect)(() => {
@@ -62085,10 +62122,13 @@ function GroupMessage({ bot, text, texts: texts2 = [text], files = [], openFile,
     scheduleGroupChains(flow);
     return () => scheduleGroupChains(flow);
   }, [safeBot.id]);
-  const lead = (0, import_react54.createElement)(
-    "button",
-    { type: "button", className: "bt-lead", "aria-label": t("Open {name}'s chat", { name: safeBot.name }), onClick: () => safeBot.id && actions.openSession(safeBot.id) },
-    (0, import_react54.createElement)(BotMark, { bot: safeBot, size: 22 })
+  const lead = (0, import_react54.useMemo)(
+    () => (0, import_react54.createElement)(
+      "button",
+      { type: "button", className: "bt-lead", "aria-label": t("Open {name}'s chat", { name: safeBot.name }), onClick: () => safeBot.id && actions.openSession(safeBot.id) },
+      (0, import_react54.createElement)(BotMark, { bot: safeBot, size: 22 })
+    ),
+    [safeBot.id, safeBot.name, safeBot.color, safeBot.avatar?.shape, safeBot.avatar?.color, safeBot.avatar?.image, actions, locale]
   );
   const flat = layoutOf(roster?.prefs) === "flat";
   const took = Number.isFinite(duration) && duration >= 1e3 ? elapsedLabel(duration) : void 0;
@@ -62533,8 +62573,15 @@ function stableChatRowBaseKey(row) {
       return `${seg}${kind}:${safeKeyPart(row.seq) || safeKeyPart(row.time)}`;
   }
 }
+var sameLegacyKeyList = (a, b2) => {
+  if (a === b2) return true;
+  if (!Array.isArray(a) || !Array.isArray(b2) || a.length !== b2.length) return false;
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b2[i]) return false;
+  return true;
+};
+var sameGroupMessageProps = (a, b2) => a.bot === b2.bot && a.text === b2.text && a.texts === b2.texts && a.files === b2.files && a.openFile === b2.openFile && a.room === b2.room && a.sessionId === b2.sessionId && a.actions === b2.actions && a.msgKey === b2.msgKey && sameLegacyKeyList(a.legacyMsgKeys, b2.legacyMsgKeys) && a.time === b2.time && a.duration === b2.duration && a.claims === b2.claims && a.changes === b2.changes && a.useUi === b2.useUi && a.whole === b2.whole && a.locale === b2.locale && a.anchorSessionId === b2.anchorSessionId && a.turn === b2.turn && a.messageId === b2.messageId && a.messageIds === b2.messageIds && a.mentionRefs === b2.mentionRefs && a.mentionRefsByText === b2.mentionRefsByText && a.mentionTimesByText === b2.mentionTimesByText && layoutOf(a.roster?.prefs) === layoutOf(b2.roster?.prefs) && sameMentionBots(a.roster?.bots, b2.roster?.bots);
 var MemoEarlierUser = memo(EarlierUser, void 0, "EarlierUser");
-var MemoGroupMessage = memo(GroupMessage, void 0, "GroupMessage");
+var MemoGroupMessage = memo(GroupMessage, sameGroupMessageProps, "GroupMessage");
 var MemoGroupPostRow = memo(function GroupPostRow({ row, sessionId, roster, actions, useUi, hasUi, claimedPostKeys, openFile, locale }) {
   const partSessionId = row.sessionId ?? sessionId;
   const poster = roster?.byId?.[row.botId] ?? stableFallbackBot(row, row.botId, row.name ?? t("a Bot"), row.color ?? "gray");
@@ -62856,7 +62903,8 @@ function ChatRows({ items, sessionId, roster, actions, useUi = NOOP_UI, clock: c
     if (Number.isFinite(row.end ?? row.time)) before = row.end ?? row.time;
     const showSpeaker = row.kind !== "bot" || pause || prevBotRun === null || (row.sessionId ?? null) !== prevBotRun.sessionId || row.turn !== void 0 && prevBotRun.turn !== void 0 && row.turn !== prevBotRun.turn;
     prevBotRun = row.kind === "bot" ? { sessionId: row.sessionId ?? null, turn: row.turn } : null;
-    const shown = chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, claimedPostKeys, showSpeaker, openFile, onBtwDelete, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply, locale });
+    const rowClaimedKeys = row.sessionId !== void 0 && row.sessionId !== sessionId ? claimedPostKeys : void 0;
+    const shown = chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, claimedPostKeys: rowClaimedKeys, showSpeaker, openFile, onBtwDelete, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply, locale });
     const showNew = clock6 && !newShown && unseenSince(visit, row.time);
     if (showNew) newShown = true;
     const out = [];
@@ -63880,18 +63928,36 @@ function useRunningHost(active) {
     let frame3 = 0;
     let currentHost = null;
     let currentSlot = null;
+    let narrowMode = false;
+    const attachSubtree = () => {
+      narrowMode = false;
+      observer2.disconnect();
+      observer2.observe(document.querySelector("[data-bt-scroll]") ?? document.body, { childList: true, subtree: true });
+    };
+    const attachNarrow = (node) => {
+      narrowMode = true;
+      observer2.disconnect();
+      observer2.observe(node, { childList: true });
+      if (node.parentElement) observer2.observe(node.parentElement, { childList: true });
+    };
     const find = () => {
       frame3 = 0;
       const node = findHost();
       currentHost = node;
       currentSlot = node && runningSlot?.host === node ? runningSlot.slot : null;
+      if (currentHost?.isConnected && currentSlot?.isConnected && currentSlot.hasAttribute("data-bt-running") && currentHost.contains(currentSlot)) {
+        if (!narrowMode) attachNarrow(currentHost);
+      } else if (narrowMode) {
+        attachSubtree();
+      }
       setHost((prev) => prev === node ? prev : node);
     };
     const observer2 = new MutationObserver(() => {
       if (currentHost?.isConnected && currentSlot?.isConnected && currentSlot.hasAttribute("data-bt-running") && currentHost.contains(currentSlot)) return;
+      if (narrowMode) attachSubtree();
       if (!frame3) frame3 = requestAnimationFrame(find);
     });
-    observer2.observe(document.querySelector("[data-bt-scroll]") ?? document.body, { childList: true, subtree: true });
+    attachSubtree();
     find();
     return () => {
       cancelAnimationFrame(frame3);
@@ -63980,7 +64046,6 @@ function ActivityIndicator({ sessionId, away = false, useRoster, useSessionStatu
   const runAt = (0, import_react55.useRef)(0);
   if (!running) runAt.current = 0;
   else if (runAt.current === 0) runAt.current = Date.now();
-  const liveKey = useLive2((state) => JSON.stringify(state[sessionId] ?? {}));
   const steeredAt = useWork?.((work) => work.steered?.[sessionId]);
   const pendingInput = useSession((snapshot) => freshInputAt(snapshot?.pendingSubmissions, steeredAt));
   const bot = roster.byId[sessionId];
@@ -64005,11 +64070,22 @@ function ActivityIndicator({ sessionId, away = false, useRoster, useSessionStatu
     const parsed = JSON.parse(localWorkKey);
     return localActivityNote(parsed.note, parsed.tool);
   }, [localWorkKey]);
+  const waitingLocal = localNote?.waiting === true;
+  const liveKey = useLive2((state) => {
+    const bucket = state[sessionId];
+    if (!bucket) return "{}";
+    if (waitingLocal) return JSON.stringify(bucket);
+    const compact2 = {};
+    for (const key of Object.keys(bucket)) {
+      const entry = bucket[key];
+      compact2[key] = entry?.text ? { text: true } : entry;
+    }
+    return JSON.stringify(compact2);
+  });
   const entries2 = (0, import_react55.useMemo)(() => Object.values(JSON.parse(liveKey)), [liveKey]);
   const textEntries = entries2.filter((entry) => entry.text);
   const streaming = textEntries.length > 0;
   const textProgressKey = textEntries.map((entry) => `${entry.at ?? 0}:${entry.len ?? 0}`).join("|");
-  const waitingLocal = localNote?.waiting === true;
   const [pausedKey, setPausedKey] = (0, import_react55.useState)(null);
   const waitKey = running && streaming && waitingLocal ? `${sessionId}:${textProgressKey}` : null;
   const streamPaused = waitKey !== null && pausedKey === waitKey;
@@ -64605,12 +64681,27 @@ function pileFaces(bots, roster, parsedStatuses) {
     return face(bot, 3);
   }).sort((a, b2) => a.rank - b2.rank).slice(0, 3);
 }
-function SectionBlock({ section, entries: entries2, rowProps, markedUnread, renaming, dropTarget, dragging, canDragSection, rowDrag, onDragStartSec, onDragOverSec, onDropSec, onKeyDownSec }) {
+var EMPTY_SECTION_ENTRIES = Object.freeze([]);
+var SectionBlock = memo(function SectionBlock2({ section, entries: entries2, rowProps, markedUnread, renaming, dropTarget, dragging, canDragSection, rowDrag, onDragStartSec, onDragOverSec, onDropSec, onKeyDownSec }) {
   const { roster, actions, useSessions, useBotCompletions, useSessionStatus, useWork, wide } = rowProps;
   const input = (0, import_react58.useRef)(null);
   const head = (0, import_react58.useRef)(null);
   const renameDone = (0, import_react58.useRef)(false);
   const restoreHeadFocus = (0, import_react58.useRef)(false);
+  const canLazyUnmount = typeof document !== "undefined" && typeof requestAnimationFrame === "function" && globalThis.IS_REACT_ACT_ENVIRONMENT !== true;
+  const [bodyMounted, setBodyMounted] = (0, import_react58.useState)(!section.collapsed || !canLazyUnmount);
+  (0, import_react58.useEffect)(() => {
+    if (!canLazyUnmount) return void 0;
+    if (!section.collapsed) {
+      setBodyMounted(true);
+      return void 0;
+    }
+    if (!bodyMounted) return void 0;
+    const delay = reducedMotion() ? 0 : SPRING_SLIDE.duration + 40;
+    const id = setTimeout(() => setBodyMounted(false), delay);
+    return () => clearTimeout(id);
+  }, [canLazyUnmount, section.collapsed, bodyMounted]);
+  const shouldRenderBody = !canLazyUnmount || !section.collapsed || bodyMounted;
   (0, import_react58.useLayoutEffect)(() => {
     renameDone.current = false;
     if (renaming) {
@@ -64841,16 +64932,21 @@ function SectionBlock({ section, entries: entries2, rowProps, markedUnread, rena
       {
         className: "bt-sec-body",
         inert: section.collapsed ? true : void 0,
-        "aria-hidden": section.collapsed ? true : void 0
+        "aria-hidden": section.collapsed ? true : void 0,
+        onTransitionEnd: (event) => {
+          if (section.collapsed && event.target === event.currentTarget && event.propertyName === "grid-template-rows") {
+            setBodyMounted(false);
+          }
+        }
       },
       (0, import_react58.createElement)(
         "div",
         { className: "bt-sec-body-in" },
-        entries2.map((entry) => renderSidebarEntry(entry, rowProps, markedUnread, rowDrag))
+        shouldRenderBody ? entries2.map((entry) => renderSidebarEntry(entry, rowProps, markedUnread, rowDrag)) : null
       )
     )
   );
-}
+});
 function topInList(row, list) {
   let top = 0;
   let node = row;
@@ -65028,6 +65124,20 @@ function TeamSidebar(props) {
     () => order.filter((entry) => !entry.item.sectionId || !sectionSet.has(entry.item.sectionId)),
     [order, sectionSet]
   );
+  const entriesBySection = (0, import_react58.useMemo)(() => {
+    const map = /* @__PURE__ */ new Map();
+    for (const entry of order) {
+      const secId = entry.item.sectionId;
+      if (!secId || !sectionSet.has(secId)) continue;
+      let list = map.get(secId);
+      if (!list) {
+        list = [];
+        map.set(secId, list);
+      }
+      list.push(entry);
+    }
+    return map;
+  }, [order, sectionSet]);
   const main = roster.byId[roster.mainBotId];
   const glideKey = (0, import_react58.useMemo)(
     () => `${sections.map((s) => wideContent ? s.id : `${s.id}:${s.collapsed ? 1 : 0}`).join(",")}|${order.map((entry) => `${entry.item.id}:${entry.item.sectionId ?? ""}`).join(",")}`,
@@ -65617,7 +65727,11 @@ function TeamSidebar(props) {
       }
     };
   }, [actions]);
-  const rowProps = { roster, actions: rowActions, useSessions, useUi, useBotCompletions: props.useBotCompletions ?? useFalse2, useSessionStatus: props.useSessionStatus, useSessionRetainInfo: props.useSessionRetainInfo, useActivity: props.useActivity, useWork: props.useWork, wide: wideContent };
+  const useBotCompletions = props.useBotCompletions ?? useFalse2;
+  const rowProps = (0, import_react58.useMemo)(
+    () => ({ roster, actions: rowActions, useSessions, useUi, useBotCompletions, useSessionStatus: props.useSessionStatus, useSessionRetainInfo: props.useSessionRetainInfo, useActivity: props.useActivity, useWork: props.useWork, wide: wideContent }),
+    [roster, rowActions, useSessions, useUi, useBotCompletions, props.useSessionStatus, props.useSessionRetainInfo, props.useActivity, props.useWork, wideContent]
+  );
   const typeToSearch = (event) => {
     if (event.defaultPrevented || event.key.length !== 1 || event.key === " " || event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return;
     if (event.target instanceof Element && event.target.closest("input,textarea,[contenteditable]")) return;
@@ -65665,16 +65779,22 @@ function TeamSidebar(props) {
     (0, import_react58.createElement)(PluginsButton, { actions }),
     props.renderFooterActions?.(wideContent)
   );
-  const ungroupedPinnedCount = ungrouped.filter((entry) => entry.item.pinned === true && !entry.item.hidden).length;
-  const rowDrag = wideContent && !roster.readOnly ? {
-    canDrag: (entry) => sections.length > 0 || entry.item.pinned === true && ungroupedPinnedCount >= 2,
-    dragId: dragItem?.kind === "entry" ? dragItem.id : null,
-    dropRow: dropTarget?.kind === "row-line" ? dropTarget : null,
+  const hasSections = sections.length > 0;
+  const ungroupedPinnedCount = (0, import_react58.useMemo)(
+    () => ungrouped.filter((entry) => entry.item.pinned === true && !entry.item.hidden).length,
+    [ungrouped]
+  );
+  const entryDragId = dragItem?.kind === "entry" ? dragItem.id : null;
+  const rowDropTarget = dropTarget?.kind === "row-line" ? dropTarget : null;
+  const rowDrag = (0, import_react58.useMemo)(() => wideContent && !roster.readOnly ? {
+    canDrag: (entry) => hasSections || entry.item.pinned === true && ungroupedPinnedCount >= 2,
+    dragId: entryDragId,
+    dropRow: rowDropTarget,
     onDragStart,
     onDragOverRow,
     onDropRow,
     onKeyDownRow
-  } : null;
+  } : null, [wideContent, roster.readOnly, hasSections, ungroupedPinnedCount, entryDragId, rowDropTarget, onDragStart, onDragOverRow, onDropRow, onKeyDownRow]);
   const canDragSection = wideContent && !roster.readOnly && sections.length > 1;
   const content = (0, import_react58.createElement)(
     "div",
@@ -65711,11 +65831,11 @@ function TeamSidebar(props) {
       sections.map((section) => (0, import_react58.createElement)(SectionBlock, {
         key: section.id,
         section,
-        entries: order.filter((entry) => entry.item.sectionId === section.id),
+        entries: entriesBySection.get(section.id) ?? EMPTY_SECTION_ENTRIES,
         rowProps,
         markedUnread,
         renaming: renameSection === section.id,
-        dropTarget,
+        dropTarget: (dropTarget?.kind === "section-box" || dropTarget?.kind === "section-line") && dropTarget.id === section.id ? dropTarget : null,
         dragging: dragItem?.kind === "section" && dragItem.id === section.id,
         canDragSection,
         rowDrag,
@@ -75189,6 +75309,7 @@ function accountGroups(view, accountsView) {
           label: extra?.accountLabel ?? null,
           plan: extra?.plan ?? null,
           signIn: agent.signIn,
+          signInCheckable: agent.signInCheckable,
           signedIn: signedInOf(extra?.loginState ?? agent.signedIn),
           available: true,
           canLogin: hasLogin(extra),
@@ -75526,7 +75647,7 @@ function AccountRow({ account, readOnly = false, quotaAction = null, addAction =
   const present = account.available !== false;
   const guided = present && account.canLogin === true;
   const canCopy = present && !guided && Boolean(account.signIn) && account.signedIn !== true;
-  const status = !present ? t("Not installed") : account.signedIn === true ? t("Signed in") : account.signedIn === false ? t("Not signed in") : account.signedIn === "pending" ? t("Signing in…") : null;
+  const status = !present ? t("Not installed") : account.signedIn === true ? t("Signed in") : account.signedIn === false ? t("Not signed in") : account.signedIn === "pending" ? t("Signing in…") : account.signInCheckable === false ? t("Sign-in unknown") : null;
   const signLabel = account.signedIn === true ? t("Sign in again") : t("Sign in");
   const uses = usesOf(account.refs);
   const cliTag = named && account.name && account.title !== account.name ? account.name : null;
@@ -75701,6 +75822,7 @@ function AgentSignInRow({ agent, account = null, ...rest }) {
     version: agent.version,
     path: agent.path,
     signIn: agent.signIn,
+    signInCheckable: agent.signInCheckable,
     signedIn: signedInOf(agent.signedIn)
   };
   const paths = uniquePaths([resolved.path, resolved.configDir]);
