@@ -49,6 +49,8 @@ export interface Bot {
   tasks?: BotTask[]
   waiting?: boolean
   pinned?: boolean
+  pinOrder?: number
+  sectionId?: string
   hidden?: boolean
   createdAt?: number
   lastAt?: number
@@ -71,6 +73,8 @@ export interface Room {
   named?: boolean
   sessionId?: string
   pinned?: boolean
+  pinOrder?: number
+  sectionId?: string
   hidden?: boolean
   createdAt?: number
 }
@@ -130,6 +134,12 @@ export interface Approval {
 export interface SecretRequest {
   id: string
   name?: string
+  // fill: the vault has no value and the user types one; allow: a value exists and
+  // the user only approves the Bot's use of it (host secrets.js).
+  kind?: 'fill' | 'allow'
+  purpose?: string
+  roomId?: string
+  sessionId?: string
   scope?: string | string[]
   status?: string
 }
@@ -201,7 +211,8 @@ export interface TeamState {
   // Per-Bot own-chat tail updates carried on live() for unchanged-revision polls.
   botTails?: Record<string, { lastAt?: number; lastBotAt?: number; latestTurn?: number; preview?: string }>
   exchangeTurns?: Record<string, number[]>
-  prefs?: { theme?: string; accent?: string; layout?: string; width?: number; flatWidth?: number; enterToSend?: boolean; motion?: string; effects?: string; usageModelColors?: Record<string, string> }
+  sections?: { id: string; name?: string; collapsed?: boolean; color?: string }[]
+  prefs?: { theme?: string; accent?: string; themes?: Record<string, unknown>; layout?: string; width?: number; flatWidth?: number; enterToSend?: boolean; motion?: string; effects?: string; usageModelColors?: Record<string, string> }
 }
 
 /** A card as the computer keeps it: `view` is the root node of the blueprint. */
