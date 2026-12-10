@@ -1016,6 +1016,8 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
     'https://modelgo.ai:99999/',
     'https://modelgo.ai:0/',
     'https://modelgo.ai:/',
+    'https://[:::]',
+    'https://999.999.999.999/',
     'https://modelgo.ai/a\\b',
     'https://modelgo.ai/\r\nx',
     'https://modelgo.ai/\r\n',
@@ -1059,6 +1061,8 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
     'https://modelgo.ai:99999/',
     'https://modelgo.ai:0/',
     'https://modelgo.ai:/',
+    'https://[:::]',
+    'https://999.999.999.999/',
     'https://\\modelgo.ai',
     'https://modelgo.ai/a\\b',
     'https://modelgo.ai/\nfoo',
@@ -1078,7 +1082,7 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
     assert.equal(picked.sponsor.url, undefined, `expected ${JSON.stringify(badUrl)} to be rejected`)
   }
 
-  // Parity with React Native 0.88 URL shim: path `@` must stay accepted and invalid ports rejected.
+  // Parity with React Native 0.88 URL shim: path `@`, query+hash preservation, and invalid hosts/ports.
   const atInPath = selectReleaseNotes({
     version: '0.4.10',
     notes: {
@@ -1089,6 +1093,17 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
     },
   }, 'en')
   assert.equal(atInPath.sponsor.url, 'https://modelgo.ai/a@b')
+
+  const queryHash = selectReleaseNotes({
+    version: '0.4.10',
+    notes: {
+      en: {
+        items: ['Highlight'],
+        sponsor: { provider: 'modelgo', title: 'ModelGo', body: 'One key.', url: 'https://modelgo.ai?ref=dsbot#pricing' },
+      },
+    },
+  }, 'en')
+  assert.equal(queryHash.sponsor.url, 'https://modelgo.ai/?ref=dsbot#pricing')
 
   const RealURL = globalThis.URL
   globalThis.URL = class RnLikeURL {
@@ -1106,7 +1121,16 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
         this.password = ''
         this.hostname = m[2].split(':')[0]
       }
-      this.href = input
+      // Mirror React Native 0.88 URL.js quirk: injects `/` before `#` on `?query#hash`.
+      const mangled = input.includes('?') && input.includes('#') && !input.includes('/#')
+        ? input.replace('#', '/#')
+        : input
+      const hIdx = mangled.indexOf('#')
+      const beforeH = hIdx >= 0 ? mangled.slice(0, hIdx) : mangled
+      const qIdx = beforeH.indexOf('?')
+      this.search = qIdx >= 0 ? beforeH.slice(qIdx) : ''
+      this.hash = hIdx >= 0 ? mangled.slice(hIdx) : ''
+      this.href = mangled
     }
   }
   try {
@@ -1115,11 +1139,18 @@ test('validateReleaseNotes and selectReleaseNotes validate and sanitize optional
       notes: { en: { items: ['Highlight'], sponsor: { title: 'ModelGo', body: 'One key.', url: 'https://modelgo.ai/a@b' } } },
     }, 'en')
     assert.equal(rnAt.sponsor.url, 'https://modelgo.ai/a@b', 'RN URL shim must not misclassify @ in path as credentials')
-    const rnBadPort = selectReleaseNotes({
+    const rnQueryHash = selectReleaseNotes({
       version: '0.4.10',
-      notes: { en: { items: ['Highlight'], sponsor: { title: 'ModelGo', body: 'One key.', url: 'https://modelgo.ai:broken/' } } },
+      notes: { en: { items: ['Highlight'], sponsor: { title: 'ModelGo', body: 'One key.', url: 'https://modelgo.ai?ref=dsbot#pricing' } } },
     }, 'en')
-    assert.equal(rnBadPort.sponsor.url, undefined, 'RN URL shim must still reject invalid ports')
+    assert.equal(rnQueryHash.sponsor.url, 'https://modelgo.ai/?ref=dsbot#pricing', 'RN URL shim must not corrupt ?ref=dsbot#pricing into ?ref=dsbot/#pricing')
+    for (const invalidOnRn of ['https://modelgo.ai:broken/', 'https://[:::]', 'https://999.999.999.999/']) {
+      const rnBad = selectReleaseNotes({
+        version: '0.4.10',
+        notes: { en: { items: ['Highlight'], sponsor: { title: 'ModelGo', body: 'One key.', url: invalidOnRn } } },
+      }, 'en')
+      assert.equal(rnBad.sponsor.url, undefined, `RN URL shim must reject ${invalidOnRn}`)
+    }
   } finally {
     globalThis.URL = RealURL
   }
