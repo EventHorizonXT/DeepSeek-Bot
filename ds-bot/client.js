@@ -56451,26 +56451,37 @@ label.bt-bs-row{cursor:text}
 `;
 
 // src/client/open-window.js
+var isDesktopBridge = () => window.dshDesktop !== void 0 || window.dsBotApp !== void 0;
 function reserveWindow() {
-  if (window.dshDesktop !== void 0) return { go: (url) => {
-    window.open(url, "_blank");
-    return true;
-  }, close: () => {
-  } };
+  if (isDesktopBridge()) {
+    return { go: (url) => {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return true;
+    }, close: () => {
+    } };
+  }
   const reserved = window.open("", "_blank");
-  if (reserved !== null) reserved.opener = null;
+  if (reserved) reserved.opener = null;
   return {
     go: (url) => {
-      if (reserved === null) return false;
-      reserved.location.href = url;
-      return true;
+      if (reserved) {
+        reserved.location.href = url;
+        return true;
+      }
+      return Boolean(window.open(url, "_blank", "noopener,noreferrer"));
     },
     close: () => {
       reserved?.close();
     }
   };
 }
-var openPage = (url) => reserveWindow().go(url);
+function openPage(url) {
+  if (isDesktopBridge()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return true;
+  }
+  return Boolean(window.open(url, "_blank", "noopener,noreferrer"));
+}
 
 // src/client/connector-marks.js
 var import_react46 = require("react");

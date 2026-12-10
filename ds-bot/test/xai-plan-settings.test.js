@@ -26,9 +26,10 @@ function depsChanged(prev, next) {
   return false
 }
 
-function bench(overrides = {}, { withWindow = false } = {}) {
+function bench(overrides = {}, { withWindow = false, denyBlankWindow = false } = {}) {
   const cells = [], cleanups = [], timers = new Map()
   const openedWindows = []
+  const openedUrls = []
   let cursor = 0
   const react = {
     createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
@@ -55,10 +56,12 @@ function bench(overrides = {}, { withWindow = false } = {}) {
     setTimeout(fn) { const id = Symbol(); timers.set(id, fn); return id },
     clearTimeout: id => timers.delete(id),
   }
-  if (withWindow) {
+  if (withWindow || denyBlankWindow) {
     sandbox.window = {
-      open: () => {
-        const win = { closed: false, navigated: [], location: { replace(url) { win.navigated.push(url) } }, close() { win.closed = true } }
+      open: (url = '') => {
+        openedUrls.push(String(url))
+        if (denyBlankWindow) return null
+        const win = { closed: false, navigated: [], location: { replace(nextUrl) { win.navigated.push(nextUrl) } }, close() { win.closed = true } }
         openedWindows.push(win)
         return win
       },
@@ -88,7 +91,7 @@ function bench(overrides = {}, { withWindow = false } = {}) {
     return module.exports.XaiPlanControls(props)
   }
   return {
-    render, calls, timers, openedWindows,
+    render, calls, timers, openedWindows, openedUrls,
     controls: renderControls,
     cleanup: () => cleanups.forEach(cleanup => cleanup?.()),
     click: label => buttons(render()).find(node => textOf(node) === label)?.props.onClick(),
@@ -230,4 +233,21 @@ test('cancel closes reserved window and prevents late navigation; sign-out surfa
   assert.deepEqual(b2.calls, ['providers', 'models'])
   b.cleanup()
   b2.cleanup()
+})
+
+test('embedded webview denying about:blank still opens sign-in URL and Open again directly', async () => {
+  const pendingBrowser = { state: 'signing-in', pending: { kind: 'browser', url: 'https://accounts.x.ai/oauth2/authorize?state=s1' } }
+  let current = { state: 'signed-out' }
+  const b = bench({
+    xaiPlan: async () => current,
+    xaiPlanSignIn: async () => { current = pendingBrowser; return pendingBrowser },
+  }, { denyBlankWindow: true })
+  b.render()
+  await settle()
+  await b.click('Sign in with xAI')
+  assert.deepEqual(b.openedUrls, ['', 'https://accounts.x.ai/oauth2/authorize?state=s1'])
+  b.openedUrls.length = 0
+  b.click('Open again')
+  assert.deepEqual(b.openedUrls, ['https://accounts.x.ai/oauth2/authorize?state=s1'])
+  b.cleanup()
 })
