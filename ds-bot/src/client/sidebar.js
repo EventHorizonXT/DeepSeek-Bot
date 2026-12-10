@@ -741,8 +741,8 @@ export function TeamSidebar(props) {
     const m = modeRef.current
     const state = slideRef.current
     if (typeof document === 'undefined' || (m !== 'open' && m !== 'rail') || activeDrag.current || state?.springs?.isRunning()) return
-    const panel = document.querySelector('.bt-leftcol')
-    const column = document.querySelector('[data-bt-center]')
+    const panel = document.querySelector?.('.bt-leftcol')
+    const column = document.querySelector?.('[data-bt-center]')
     if (!panel || !column) return
     const current = parseFloat(document.defaultView?.getComputedStyle(column).marginLeft) || 0
     const next = measuredLeftInset(panel.getBoundingClientRect().right, column.getBoundingClientRect().left, current)

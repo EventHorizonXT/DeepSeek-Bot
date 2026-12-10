@@ -69,7 +69,7 @@ export const chatRoom = {
   /** The width full-width host rows must leave clear for our docked left column. */
   setLeftInset(width) {
     if (typeof document === 'undefined') return
-    document.documentElement.style.setProperty('--bt-left-inset', `${Math.max(0, Math.round(width))}px`)
+    document.documentElement?.style?.setProperty('--bt-left-inset', `${Math.max(0, Math.round(width))}px`)
   },
   setColumnLeft(column, width) { writeMargin('left', width, column.style) },
   /** While on, a margin change lands at once instead of gliding. */

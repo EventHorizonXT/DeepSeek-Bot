@@ -43107,7 +43107,7 @@ var chatRoom = {
   /** The width full-width host rows must leave clear for our docked left column. */
   setLeftInset(width) {
     if (typeof document === "undefined") return;
-    document.documentElement.style.setProperty("--bt-left-inset", `${Math.max(0, Math.round(width))}px`);
+    document.documentElement?.style?.setProperty("--bt-left-inset", `${Math.max(0, Math.round(width))}px`);
   },
   setColumnLeft(column, width) {
     writeMargin("left", width, column.style);
@@ -62417,8 +62417,8 @@ function TeamSidebar(props) {
     const m = modeRef.current;
     const state = slideRef.current;
     if (typeof document === "undefined" || m !== "open" && m !== "rail" || activeDrag.current || state?.springs?.isRunning()) return;
-    const panel = document.querySelector(".bt-leftcol");
-    const column = document.querySelector("[data-bt-center]");
+    const panel = document.querySelector?.(".bt-leftcol");
+    const column = document.querySelector?.("[data-bt-center]");
     if (!panel || !column) return;
     const current2 = parseFloat(document.defaultView?.getComputedStyle(column).marginLeft) || 0;
     const next = measuredLeftInset(panel.getBoundingClientRect().right, column.getBoundingClientRect().left, current2);
