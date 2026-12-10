@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cleanSemver, compareSemver } from '../src/shared/semver.js'
+import { safeHttpsUrl, SPONSOR_PROVIDER_ID } from '../src/shared/release-notes.js'
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
 const REPO_ROOT = dirname(PLUGIN)
@@ -14,7 +15,6 @@ export const RELEASE_NOTES_OUTPUT = join(PLUGIN, 'src', 'shared', 'release-notes
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u
 const LOCALE_KEY = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u
-const SPONSOR_PROVIDER_ID = /^[a-z][a-z0-9-]{0,63}$/u
 const FALLBACK_MAX_ITEMS = 8
 const USER_COPY_GUARD_SINCE = '0.4.7'
 const MAX_USER_ITEMS = 7
@@ -201,20 +201,11 @@ function normalizeSponsor(raw, label) {
     out.provider = raw.provider.trim()
   }
   if (raw.url !== undefined) {
-    if (typeof raw.url !== 'string' || raw.url.trim() === '') {
-      throw new Error(`${label}.url must be a valid https:// URL`)
-    }
-    const trimmed = raw.url.trim()
-    let parsed
-    try {
-      parsed = new URL(trimmed)
-    } catch {
+    const normalizedUrl = safeHttpsUrl(raw.url)
+    if (normalizedUrl === undefined) {
       throw new Error(`${label}.url "${raw.url}" must be a valid https:// URL`)
     }
-    if (parsed.protocol !== 'https:') {
-      throw new Error(`${label}.url "${raw.url}" must use https://`)
-    }
-    out.url = trimmed
+    out.url = normalizedUrl
   }
   if (raw.ctaLabel !== undefined) {
     if (typeof raw.ctaLabel !== 'string' || raw.ctaLabel.trim() === '') {

@@ -346,6 +346,7 @@ const MOBILE_ZH: Record<string, string> = {
   'Auth server address must use https://': '认证服务器地址必须使用 https://',
   'Could not finish signing in. Please try again.': '未能完成登录，请重试。',
   'Could not reach the sign-in server. Check your network and try again.': '无法连接登录服务器，请检查网络后重试。',
+  'Could not open this link.': '无法打开该链接。',
 }
 
 const systemZh = (): boolean => {

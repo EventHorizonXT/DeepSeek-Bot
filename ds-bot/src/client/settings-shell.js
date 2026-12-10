@@ -289,14 +289,9 @@ export function SettingsShell(props) {
       current: rnKept.current ?? roster.releaseNotes?.current ?? null,
       notesUrl: rnKept.notesUrl ?? updateNotesUrl,
       leaving: rnLeaving,
+      readOnly: Boolean(roster.readOnly),
+      actions,
       onClose: () => actions.closeReleaseNotes?.(),
-      onSetupProvider: typeof actions?.openSettings === 'function'
-        ? (providerId) => {
-            const configured = Array.isArray(roster.models) && roster.models.some(model => model?.provider === providerId)
-            actions.closeReleaseNotes?.()
-            actions.openSettings('models', `${configured ? 'provider' : 'new'}:${providerId}`)
-          }
-        : undefined,
     }), document.body)) : null,
     step !== undefined ? renderSlot('settings.onboarding', {
       stepId: step.id, explicit: requested !== undefined, complete: () => complete(step.id),

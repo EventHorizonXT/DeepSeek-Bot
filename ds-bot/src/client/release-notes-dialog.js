@@ -2,7 +2,7 @@
 // and the DSH plugin client. Reads offline release data generated from release-notes.json
 // and CHANGELOG.md, follows --bt-* theme tokens, and shows only the current version's
 // highlights (with a footer link to the full GitHub changelog for earlier releases).
-import { createElement as h, useId, useMemo, useRef } from 'react'
+import { createElement as h, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { MAIN_LOOK } from './characters.js'
 import { language, t } from './i18n.js'
 import { ArrowUpRightIcon, CloseIcon } from './icons.js'
@@ -52,6 +52,8 @@ export function ReleaseNotesDialog({
   notesUrl = null,
   releases = RELEASE_NOTES,
   leaving = false,
+  readOnly = false,
+  actions = null,
   onClose,
   onSetupProvider,
 }) {
@@ -76,11 +78,58 @@ export function ReleaseNotesDialog({
 
   const changelogHref = safeHttpsUrl(notesUrl) ?? DEFAULT_RELEASES_URL
   const sponsor = block?.sponsor ?? null
+  const sponsorProvider = sponsor?.provider ?? null
   const sponsorHref = sponsor ? safeHttpsUrl(sponsor.url) : undefined
-  const canSetupSponsor = Boolean(sponsor?.provider && typeof onSetupProvider === 'function')
-  const sponsorLinkLabel = sponsor?.ctaLabel || (sponsor?.provider ? t('Get API key') : t('Learn more'))
-  const hasSponsorLogo = Boolean(sponsor?.provider && matchProviderId({ provider: sponsor.provider }) !== null)
-  const sponsorLogo = hasSponsorLogo ? h(ProviderLogo, { provider: sponsor.provider, size: 20 }) : null
+
+  // Verify the provider ID is an official built-in preset before exposing "Configure",
+  // so a pre-existing custom gateway sharing the same ID is never opened as the sponsor.
+  const canProbeProvider = !readOnly
+    && Boolean(sponsorProvider)
+    && typeof onSetupProvider !== 'function'
+    && typeof actions?.openSettings === 'function'
+    && typeof actions?.providers === 'function'
+    && typeof actions?.providerDetail === 'function'
+  const [verifiedSetup, setVerifiedSetup] = useState(null)
+  useEffect(() => {
+    if (!canProbeProvider) return undefined
+    let live = true
+    void Promise.resolve(actions.providerDetail(sponsorProvider))
+      .then((detail) => {
+        if (!live) return
+        if (detail?.preset === true) {
+          setVerifiedSetup({
+            provider: sponsorProvider,
+            actions,
+            route: `${detail.isNew === true ? 'new' : 'provider'}:${sponsorProvider}`,
+          })
+        } else {
+          setVerifiedSetup(null)
+        }
+      })
+      .catch(() => {
+        if (live) setVerifiedSetup(null)
+      })
+    return () => { live = false }
+  }, [canProbeProvider, sponsorProvider, actions])
+
+  const hasVerifiedRoute = canProbeProvider
+    && verifiedSetup !== null
+    && verifiedSetup.provider === sponsorProvider
+    && verifiedSetup.actions === actions
+  const canSetupSponsor = !readOnly && Boolean(sponsorProvider) && (typeof onSetupProvider === 'function' || hasVerifiedRoute)
+  const handleSetupSponsor = () => {
+    if (leaving || readOnly || !sponsorProvider) return
+    if (typeof onSetupProvider === 'function') {
+      onSetupProvider(sponsorProvider)
+      return
+    }
+    if (!hasVerifiedRoute) return
+    onClose?.()
+    actions?.openSettings?.('models', verifiedSetup.route)
+  }
+  const sponsorLinkLabel = sponsor?.ctaLabel || (sponsorProvider ? t('Get API key') : t('Learn more'))
+  const hasSponsorLogo = Boolean(sponsorProvider && matchProviderId({ provider: sponsorProvider }) !== null)
+  const sponsorLogo = hasSponsorLogo ? h(ProviderLogo, { provider: sponsorProvider, size: 20 }) : null
 
   return h(Dialog, {
     open: true,
@@ -130,7 +179,7 @@ export function ReleaseNotesDialog({
                   ? h('button', {
                       type: 'button',
                       className: 'bt-soft bt-soft-sm bt-rn-sponsor-setup',
-                      onClick: () => { if (!leaving) onSetupProvider(sponsor.provider) },
+                      onClick: handleSetupSponsor,
                     }, sponsor.setupLabel || t('Configure'))
                   : null,
                 sponsorHref

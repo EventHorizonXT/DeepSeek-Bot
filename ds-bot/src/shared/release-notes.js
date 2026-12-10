@@ -10,20 +10,33 @@ export { cleanSemver, compareSemver, isNewerRelease, parseSemver, RELEASE_NOTES 
  * @typedef {{ version: string, date?: string, notes: Record<string, ReleaseLocaleNotes | undefined> }} ReleaseNotesEntry
  */
 
-const SPONSOR_PROVIDER_ID = /^[a-z][a-z0-9-]{0,63}$/u
+export const SPONSOR_PROVIDER_ID = /^(?=.{1,64}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u
+
+function hasControlChar(text) {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
 
 /**
- * Validate an external https:// URL; rejects non-HTTPS schemes and malformed URLs.
+ * Validate an external https:// URL; rejects non-HTTPS schemes, authority-less forms
+ * like `https:example.com`, embedded credentials, control chars, and malformed URLs,
+ * returning the canonical absolute URL.
  * @param {unknown} value
  * @returns {string | undefined}
  */
 export function safeHttpsUrl(value) {
   if (typeof value !== 'string') return undefined
   const trimmed = value.trim()
-  if (trimmed === '') return undefined
+  if (hasControlChar(trimmed) || !/^https:\/\/[^\\]/iu.test(trimmed)) return undefined
   try {
     const parsed = new URL(trimmed)
-    return parsed.protocol === 'https:' ? trimmed : undefined
+    if (parsed.protocol !== 'https:' || parsed.hostname === '' || parsed.username !== '' || parsed.password !== '') {
+      return undefined
+    }
+    return parsed.href
   } catch {
     return undefined
   }

@@ -4002,8 +4002,8 @@ var init_zh_tw = __esm({
       ["配置文件", "設定檔"],
       ["折叠", "摺疊"]
     ];
-    HANS = "与专业东丢两个丰临为么义书于云产仅从仓们优会传体侧俩储儿关内册写冲决况减凑几凭击则刚创删别划办务动势区协单占历压参双发变叠号叹后吗听启员响唤团围国图圆场坏块垫声处备复够头夹学宝实审宽对导将尝尽层属师带帮干并广库应开异弃张弹强归当录征径忆态总恶悬愿户执扩扫护报拦择挂挤损换据数断无旧时显暂术机杀权杠条来极构标栏树样档检横欢残气汇没泄泼洁浅测浏渐溃滚满潜灯点热状独猫环现电画盖盘着码础确离种称稳笔筛签简类粤紧红约级纯纸线组细织终经绑结绕绘给络绝统继绪续维绿缀缓编缩网联脑脚节范荐获营蓝补装见观规视览触计订认让议记许论设访证评识诉诊词译试话询该详语误说请读谁调谢负责败账贴费资赖赞赠趋跃踪车轨转轮软载较辅辑输边达迁过运还这进远连迟迹适选递邮释鉴钉钟钥钮钴铁铺链销锁错键镜长闭问闲间闻阅阈队阶际陆险随隐隶静韩页顶项顺须预频题颜额风飞饰馈马验骤鱼鲸麦黄齐志里余";
-    HANT = "與專業東丟兩個豐臨為麼義書於雲產僅從倉們優會傳體側倆儲兒關內冊寫衝決況減湊幾憑擊則剛創刪別劃辦務動勢區協單佔歷壓參雙發變疊號嘆後嗎聽啟員響喚團圍國圖圓場壞塊墊聲處備複夠頭夾學寶實審寬對導將嘗盡層屬師帶幫幹並廣庫應開異棄張彈強歸當錄徵徑憶態總惡懸願戶執擴掃護報攔擇掛擠損換據數斷無舊時顯暫術機殺權槓條來極構標欄樹樣檔檢橫歡殘氣匯沒洩潑潔淺測瀏漸潰滾滿潛燈點熱狀獨貓環現電畫蓋盤著碼礎確離種稱穩筆篩簽簡類粵緊紅約級純紙線組細織終經綁結繞繪給絡絕統繼緒續維綠綴緩編縮網聯腦腳節範薦獲營藍補裝見觀規視覽觸計訂認讓議記許論設訪證評識訴診詞譯試話詢該詳語誤說請讀誰調謝負責敗賬貼費資賴讚贈趨躍蹤車軌轉輪軟載較輔輯輸邊達遷過運還這進遠連遲跡適選遞郵釋鑑釘鐘鑰鈕鈷鐵鋪鏈銷鎖錯鍵鏡長閉問閒間聞閱閾隊階際陸險隨隱隸靜韓頁頂項順須預頻題顏額風飛飾饋馬驗驟魚鯨麥黃齊誌裡餘";
+    HANS = "与专业东丢两个丰临为么义书于云产仅从仓们优会传体侧俩储儿关内册写冲决况减凑几凭击则刚创删别划办务动势区协单占历压参双发变叠号叹后吗听启员响唤团围国图圆场坏块垫声处备复够头夹学宝实审宽对导将尝尽层属师带帮干并广库应开异弃张弹强归当录征径忆态总恶悬愿户执扩扫护报拦择挂挤损换据数断无旧时显暂术机杀权杠条来极构标栏树样档检横欢残气汇没泄泼洁浅测浏渐溃滚满潜灯点热状独猫环现电画盖盘着码础确离种称稳笔筛签简类粤紧红约级纯纸线组细织终经绑结绕绘给络绝统继绪续维绿缀缓编缩网联脑脚节范荐获营蓝补装见观规视览触计订认让议记许论设访证评识诉诊词译试话询该详语误说请读谁调谢负责败账贴费资赖赞赠趋跃踪车轨转轮软载较辅辑输边达迁过运还这进远连迟迹适选递邮释鉴钉钟钥钮钴铁铺链销锁错键镜长闭问闲间闻阅阈队阶际陆险随隐隶静韩页顶项顺须预频题颜额风飞饰馈马验骤鱼鲸麦黄齐志里余门畅";
+    HANT = "與專業東丟兩個豐臨為麼義書於雲產僅從倉們優會傳體側倆儲兒關內冊寫衝決況減湊幾憑擊則剛創刪別劃辦務動勢區協單佔歷壓參雙發變疊號嘆後嗎聽啟員響喚團圍國圖圓場壞塊墊聲處備複夠頭夾學寶實審寬對導將嘗盡層屬師帶幫幹並廣庫應開異棄張彈強歸當錄徵徑憶態總惡懸願戶執擴掃護報攔擇掛擠損換據數斷無舊時顯暫術機殺權槓條來極構標欄樹樣檔檢橫歡殘氣匯沒洩潑潔淺測瀏漸潰滾滿潛燈點熱狀獨貓環現電畫蓋盤著碼礎確離種稱穩筆篩簽簡類粵緊紅約級純紙線組細織終經綁結繞繪給絡絕統繼緒續維綠綴緩編縮網聯腦腳節範薦獲營藍補裝見觀規視覽觸計訂認讓議記許論設訪證評識訴診詞譯試話詢該詳語誤說請讀誰調謝負責敗賬貼費資賴讚贈趨躍蹤車軌轉輪軟載較輔輯輸邊達遷過運還這進遠連遲跡適選遞郵釋鑑釘鐘鑰鈕鈷鐵鋪鏈銷鎖錯鍵鏡長閉問閒間聞閱閾隊階際陸險隨隱隸靜韓頁頂項順須預頻題顏額風飛飾饋馬驗驟魚鯨麥黃齊誌裡餘門暢";
     CHAR_MAP = /* @__PURE__ */ new Map();
     for (let i = 0; i < HANS.length; i++) CHAR_MAP.set(HANS[i], HANT[i]);
     DICT_OVERRIDES = {
@@ -42301,26 +42301,47 @@ function hasHigherModalThan(container, doc) {
   return false;
 }
 function useModalFocusTrap(containerRef, active = true, { initialFocusRef, isolateRootRef } = {}) {
+  const trapActiveRef = (0, import_react5.useRef)(false);
   useSafeLayoutEffect(() => {
     if (!active) return void 0;
     const container = containerRef?.current ?? null;
     const doc = container?.ownerDocument ?? (typeof document === "undefined" ? null : document);
     if (!doc) return void 0;
+    trapActiveRef.current = true;
     const returnFocus = doc.activeElement;
     const restorePreviousFocus = () => {
       const activeEl = doc.activeElement;
       const insideClosing = Boolean(container && typeof container.contains === "function" && container.contains(activeEl));
       const shouldRestore = !activeEl || activeEl === doc.body || activeEl === doc.documentElement || insideClosing;
-      if (!shouldRestore || !returnFocus || returnFocus.isConnected === false || typeof returnFocus.focus !== "function") return;
-      if (returnFocus.closest?.("[inert]")) return;
+      if (!shouldRestore) return;
       const remainingModals = activeModalsIn(doc).filter((m) => m !== container && !(container && typeof container.contains === "function" && container.contains(m)));
-      if (remainingModals.length === 0 || remainingModals.some((m) => typeof m.contains === "function" && m.contains(returnFocus))) {
-        returnFocus.focus({ preventScroll: true });
+      if (returnFocus && returnFocus.isConnected !== false && typeof returnFocus.focus === "function" && !returnFocus.closest?.("[inert]")) {
+        if (remainingModals.length === 0 || remainingModals.some((m) => typeof m.contains === "function" && m.contains(returnFocus))) {
+          returnFocus.focus({ preventScroll: true });
+          return;
+        }
+      }
+      const fallbackModal = remainingModals.at(-1);
+      if (fallbackModal && !fallbackModal.closest?.("[inert]")) {
+        const controls = collectFocusableControls([fallbackModal], doc);
+        (controls[0] ?? fallbackModal).focus?.({ preventScroll: true });
+      }
+    };
+    const restoreAfterCommit = () => {
+      restorePreviousFocus();
+      if (container?.isConnected) {
+        queueMicrotask(() => {
+          if (trapActiveRef.current || doc.defaultView === null) return;
+          restorePreviousFocus();
+        });
       }
     };
     if (!container || !doc.body || typeof doc.addEventListener !== "function") {
       initialFocusRef?.current?.focus?.({ preventScroll: true });
-      return restorePreviousFocus;
+      return () => {
+        trapActiveRef.current = false;
+        restoreAfterCommit();
+      };
     }
     const held = /* @__PURE__ */ new Set();
     let allowedRoots = [container];
@@ -42412,12 +42433,13 @@ function useModalFocusTrap(containerRef, active = true, { initialFocusRef, isola
     win?.addEventListener("keydown", onWinKeyDown, true);
     return () => {
       disposed = true;
+      trapActiveRef.current = false;
       observer2?.disconnect();
       doc.removeEventListener("focusin", onFocusIn, true);
       doc.removeEventListener("keydown", onKeyDown, true);
       win?.removeEventListener("keydown", onWinKeyDown, true);
       releaseAll();
-      restorePreviousFocus();
+      restoreAfterCommit();
     };
   }, [active, containerRef, initialFocusRef, isolateRootRef]);
 }
@@ -80772,7 +80794,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
     const current2 = () => live.current && ticket === loads.current;
     return translated(actions.providerDetail(id, kind === "custom" ? { custom: true } : void 0)).then((next) => {
       if (!current2()) return;
-      if (kind === "new" && (next?.auth === "xai-plan" || next?.auth === "chatgpt" || next?.preset === true) && !next?.isNew) {
+      if (kind === "new" && next && !next.isNew) {
         actions.openSettings("models", `provider:${id}`);
         return;
       }
@@ -86134,14 +86156,24 @@ function isNewerRelease(candidate, current2) {
 }
 
 // src/shared/release-notes.js
-var SPONSOR_PROVIDER_ID = /^[a-z][a-z0-9-]{0,63}$/u;
+var SPONSOR_PROVIDER_ID = /^(?=.{1,64}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+function hasControlChar(text) {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code <= 31 || code === 127) return true;
+  }
+  return false;
+}
 function safeHttpsUrl(value) {
   if (typeof value !== "string") return void 0;
   const trimmed2 = value.trim();
-  if (trimmed2 === "") return void 0;
+  if (hasControlChar(trimmed2) || !/^https:\/\/[^\\]/iu.test(trimmed2)) return void 0;
   try {
     const parsed = new URL(trimmed2);
-    return parsed.protocol === "https:" ? trimmed2 : void 0;
+    if (parsed.protocol !== "https:" || parsed.hostname === "" || parsed.username !== "" || parsed.password !== "") {
+      return void 0;
+    }
+    return parsed.href;
   } catch {
     return void 0;
   }
@@ -86266,6 +86298,8 @@ function ReleaseNotesDialog({
   notesUrl = null,
   releases = RELEASE_NOTES,
   leaving = false,
+  readOnly = false,
+  actions = null,
   onClose,
   onSetupProvider
 }) {
@@ -86285,11 +86319,46 @@ function ReleaseNotesDialog({
   const subtitle = entry?.date || "";
   const changelogHref = safeHttpsUrl(notesUrl) ?? DEFAULT_RELEASES_URL;
   const sponsor = block?.sponsor ?? null;
+  const sponsorProvider = sponsor?.provider ?? null;
   const sponsorHref = sponsor ? safeHttpsUrl(sponsor.url) : void 0;
-  const canSetupSponsor = Boolean(sponsor?.provider && typeof onSetupProvider === "function");
-  const sponsorLinkLabel = sponsor?.ctaLabel || (sponsor?.provider ? t("Get API key") : t("Learn more"));
-  const hasSponsorLogo = Boolean(sponsor?.provider && matchProviderId({ provider: sponsor.provider }) !== null);
-  const sponsorLogo = hasSponsorLogo ? (0, import_react94.createElement)(ProviderLogo, { provider: sponsor.provider, size: 20 }) : null;
+  const canProbeProvider = !readOnly && Boolean(sponsorProvider) && typeof onSetupProvider !== "function" && typeof actions?.openSettings === "function" && typeof actions?.providers === "function" && typeof actions?.providerDetail === "function";
+  const [verifiedSetup, setVerifiedSetup] = (0, import_react94.useState)(null);
+  (0, import_react94.useEffect)(() => {
+    if (!canProbeProvider) return void 0;
+    let live = true;
+    void Promise.resolve(actions.providerDetail(sponsorProvider)).then((detail) => {
+      if (!live) return;
+      if (detail?.preset === true) {
+        setVerifiedSetup({
+          provider: sponsorProvider,
+          actions,
+          route: `${detail.isNew === true ? "new" : "provider"}:${sponsorProvider}`
+        });
+      } else {
+        setVerifiedSetup(null);
+      }
+    }).catch(() => {
+      if (live) setVerifiedSetup(null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [canProbeProvider, sponsorProvider, actions]);
+  const hasVerifiedRoute = canProbeProvider && verifiedSetup !== null && verifiedSetup.provider === sponsorProvider && verifiedSetup.actions === actions;
+  const canSetupSponsor = !readOnly && Boolean(sponsorProvider) && (typeof onSetupProvider === "function" || hasVerifiedRoute);
+  const handleSetupSponsor = () => {
+    if (leaving || readOnly || !sponsorProvider) return;
+    if (typeof onSetupProvider === "function") {
+      onSetupProvider(sponsorProvider);
+      return;
+    }
+    if (!hasVerifiedRoute) return;
+    onClose?.();
+    actions?.openSettings?.("models", verifiedSetup.route);
+  };
+  const sponsorLinkLabel = sponsor?.ctaLabel || (sponsorProvider ? t("Get API key") : t("Learn more"));
+  const hasSponsorLogo = Boolean(sponsorProvider && matchProviderId({ provider: sponsorProvider }) !== null);
+  const sponsorLogo = hasSponsorLogo ? (0, import_react94.createElement)(ProviderLogo, { provider: sponsorProvider, size: 20 }) : null;
   return (0, import_react94.createElement)(
     Dialog,
     {
@@ -86364,9 +86433,7 @@ function ReleaseNotesDialog({
           canSetupSponsor ? (0, import_react94.createElement)("button", {
             type: "button",
             className: "bt-soft bt-soft-sm bt-rn-sponsor-setup",
-            onClick: () => {
-              if (!leaving) onSetupProvider(sponsor.provider);
-            }
+            onClick: handleSetupSponsor
           }, sponsor.setupLabel || t("Configure")) : null,
           sponsorHref ? (0, import_react94.createElement)("a", {
             className: "bt-rn-sponsor-link",
@@ -87500,12 +87567,9 @@ function SettingsShell(props) {
       current: rnKept.current ?? roster.releaseNotes?.current ?? null,
       notesUrl: rnKept.notesUrl ?? updateNotesUrl,
       leaving: rnLeaving,
-      onClose: () => actions.closeReleaseNotes?.(),
-      onSetupProvider: typeof actions?.openSettings === "function" ? (providerId) => {
-        const configured = Array.isArray(roster.models) && roster.models.some((model) => model?.provider === providerId);
-        actions.closeReleaseNotes?.();
-        actions.openSettings("models", `${configured ? "provider" : "new"}:${providerId}`);
-      } : void 0
+      readOnly: Boolean(roster.readOnly),
+      actions,
+      onClose: () => actions.closeReleaseNotes?.()
     }), document.body)) : null,
     step !== void 0 ? renderSlot("settings.onboarding", {
       stepId: step.id,
@@ -98858,11 +98922,6 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
     if (manualReleaseNotes) actions.closeReleaseNotes?.();
     else setAutoReleaseNotes(null);
   };
-  const openSponsorProvider = typeof actions?.openSettings === "function" ? (providerId) => {
-    const configured = Array.isArray(roster.models) && roster.models.some((model) => model?.provider === providerId);
-    closeReleaseNotes();
-    actions.openSettings("models", `${configured ? "provider" : "new"}:${providerId}`);
-  } : void 0;
   const [noticeDismissed, setNoticeDismissed] = (0, import_react129.useState)(false);
   const releaseNotesPendingHere = roster.ready === true && !roster.readOnly && rnCurrent !== null && rnPending.length > 0 && settledClaimVersion !== rnCurrent && typeof actions.claimReleaseNotes === "function";
   const showNotice = roster.ready === true && roster.telemetryPrompt === true && !noticeDismissed && !settings && !ui.settings && !ui.signIn && !owner && !ui.newChat && !ui.palette && !ui.inbox && !ui.voice && !ui.exchange && !ui.groupSearch && !ui.shortcuts && !opening && !ui.releaseNotes && !releaseNotesOpen && !releaseNotesTarget && !releaseNotesPendingHere;
@@ -99047,8 +99106,9 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       current: releaseNotesOpen.current ?? rnCurrent,
       notesUrl: releaseNotesOpen.notesUrl ?? updateNotesUrl,
       leaving: releaseNotesLeaving,
-      onClose: closeReleaseNotes,
-      onSetupProvider: openSponsorProvider
+      readOnly: Boolean(roster.readOnly),
+      actions,
+      onClose: closeReleaseNotes
     }), document.body)) : null
   );
 }
