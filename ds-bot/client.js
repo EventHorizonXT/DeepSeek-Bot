@@ -39722,7 +39722,7 @@ html[data-windows-titlebar] body[data-bt-os=macos] .bt-panel [data-window-drag] 
 .bt-dialog{flex:1;display:flex;flex-direction:column;min-width:0}
 .bt-dialog .bt-head{height:62px}
 .bt-dialog-log{flex:1;overflow-y:auto;padding:8px 16px 20px;width:100%;max-width:var(--bt-chat-w,748px);margin:0 auto;box-sizing:border-box}
-.bt-clean-history .bt-dialog-log{max-height:55vh}
+.bt-clean-earlier{display:flex;flex-direction:column;width:100%;max-width:var(--bt-chat-w,748px);margin:0 auto;box-sizing:border-box}
 .bt-dialog-foot{display:flex;justify-content:center;padding:10px 10px 16px}
 .bt-exchange{animation:bt-sheet-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} both,bt-veil-in .24s ease-out both}
 .bt-exchange[data-leaving]{animation:bt-sheet-out .22s cubic-bezier(.4,0,1,1) forwards;pointer-events:none}
@@ -60687,7 +60687,7 @@ function earlierCursorKey(cursor) {
     return null;
   }
 }
-function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }) {
+function EarlierParts({ sessionId, roster, actions, openFile, useUi, scrollRoot = null, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }) {
   const closedEarlier = earlierClosedKey(roster.byId[sessionId]?.parts, sessionId, roster.closedCards);
   const ownerId = roster.byId[sessionId]?.id ?? roster.roomsById[sessionId]?.id ?? null;
   const partIndexFor = (cursor) => {
@@ -60707,9 +60707,11 @@ function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserA
   const generation = (0, import_react54.useRef)(0);
   const restore = (0, import_react54.useRef)(null);
   const autoScan = (0, import_react54.useRef)({ empty: 0, tried: /* @__PURE__ */ new Set() });
-  const prevOwnerRef = (0, import_react54.useRef)(ownerId);
+  const prevOwnerRef = (0, import_react54.useRef)(null);
   const prevSessionRef = (0, import_react54.useRef)(sessionId);
   const prevClosedRef = (0, import_react54.useRef)(closedEarlier);
+  const hasPagesRef = (0, import_react54.useRef)(false);
+  hasPagesRef.current = view.pages.length > 0;
   const consumedPrimeKeyRef = (0, import_react54.useRef)(initialPrimed.current ? `${sessionId}:${closedEarlier}` : "");
   if (view.sessionId !== sessionId) {
     const primed = peekEarlierPages(sessionId);
@@ -60775,7 +60777,7 @@ function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserA
         generation.current += 1;
       };
     }
-    if (sameOwner) {
+    if (sameOwner && hasPagesRef.current) {
       load(void 0, { replace: true, silent: true });
       return () => {
         generation.current += 1;
@@ -60803,10 +60805,10 @@ function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserA
         autoScan.current.tried.add(key);
         load(view.cursor, { auto: true });
       }
-    }, { root: scrollParent(node), rootMargin: "600px 0px 0px 0px" });
+    }, { root: scrollParent(node) ?? scrollRoot, rootMargin: "600px 0px 0px 0px" });
     observer2.observe(node);
     return () => observer2.disconnect();
-  }, [view.cursor, view.loading, view.failed]);
+  }, [view.cursor, view.loading, view.failed, scrollRoot]);
   const removeBtw = (0, import_react54.useCallback)((cardId) => setView((current2) => ({
     ...current2,
     pages: current2.pages.map((page) => ({ ...page, btw: page.btw.filter((card) => card?.id !== cardId) }))
@@ -88055,43 +88057,116 @@ function ConnectionIslandPod({ status, onReconnect }) {
     action: isError && typeof onReconnect === "function" ? (0, import_react103.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-island-conn-btn", onClick: onReconnect }, t("Reconnect")) : null
   });
 }
-function CleanPartHistory({ sessionId, roster, actions, useUi }) {
-  const [open, setOpen] = (0, import_react103.useState)(false);
-  const close = () => setOpen(false);
-  const label = t("Earlier messages");
-  return (0, import_react103.createElement)(
-    import_react103.Fragment,
-    null,
-    (0, import_react103.createElement)("button", {
-      type: "button",
-      className: "bt-soft bt-soft-sm bt-head-search",
-      "aria-haspopup": "dialog",
-      onClick: () => setOpen(true)
-    }, label),
-    (0, import_react103.createElement)(
-      OverlayBoundary,
-      { name: "earlier messages", reset: open, onDismiss: close, actions },
-      (0, import_react103.createElement)(
-        import_dsh_client_ui_primitives.Modal,
-        { open, title: label, closeLabel: t("Close"), onClose: close, className: "bt-clean-history" },
-        (0, import_react103.createElement)(
-          "div",
-          { "data-bt-history": "" },
-          (0, import_react103.createElement)(
-            "div",
-            { className: "bt-dialog-log" },
-            (0, import_react103.createElement)(EarlierParts, {
-              sessionId,
-              roster,
-              actions,
-              useUi,
-              renderUserAttachments: (row) => (0, import_react103.createElement)(EarlierUserAttachments, { row, sessionId })
-            })
-          ),
-          (0, import_react103.createElement)("div", { "data-bt-history-popups": "" })
-        )
-      )
-    )
+function findCleanHistoryAnchor(scope, ownHost) {
+  const hasForeignEarlier = (root) => {
+    for (const node of root.querySelectorAll(".bt-earlier")) {
+      if (!ownHost || !ownHost.contains(node)) return true;
+    }
+    return false;
+  };
+  const flow = scope.querySelector("[data-bt-flow]");
+  if (flow) {
+    if (hasForeignEarlier(flow)) return null;
+    return flow.parentElement ? { parent: flow.parentElement, before: flow } : null;
+  }
+  const scroller = scope.querySelector("[data-bt-scroll]");
+  if (!scroller) return null;
+  const column = scroller.querySelector('[class*="_column"]') ?? scroller.querySelector('[class*="_scrollBody"]');
+  if (!column || hasForeignEarlier(column)) return null;
+  return { parent: column, before: column.firstChild };
+}
+function InlineCleanHistory({ sessionId, headRef, roster, actions, useUi, onMountedChange }) {
+  const [portal, setPortal] = (0, import_react103.useState)(null);
+  const mountedRef = (0, import_react103.useRef)(onMountedChange);
+  mountedRef.current = onMountedChange;
+  (0, import_react103.useEffect)(() => {
+    let lastMounted = null;
+    const report = (mounted2) => {
+      if (mounted2 === lastMounted) return;
+      lastMounted = mounted2;
+      mountedRef.current?.(mounted2);
+    };
+    if (typeof document === "undefined" || document.documentElement?.hasAttribute?.("data-dsb-desktop")) {
+      setPortal(null);
+      report(false);
+      return void 0;
+    }
+    const host = document.createElement("div");
+    host.className = "bt-clean-earlier";
+    host.setAttribute("data-bt-clean-earlier", "");
+    let frame3 = 0;
+    let scheduled = false;
+    let active = true;
+    const scopeOf = () => {
+      if (headRef) {
+        const head = headRef.current;
+        if (!head?.isConnected) return null;
+        syncHostAncestors(head);
+        return head.closest?.("[data-bt-center]") ?? null;
+      }
+      return document.querySelector("[data-bt-center]") ?? null;
+    };
+    const sync2 = () => {
+      scheduled = false;
+      frame3 = 0;
+      if (!active) return;
+      const scope = scopeOf();
+      const target = scope ? findCleanHistoryAnchor(scope, host) : null;
+      if (!target) {
+        if (host.isConnected) host.remove();
+        setPortal(null);
+        report(false);
+        return;
+      }
+      const { parent, before } = target;
+      if (before !== host && (host.parentElement !== parent || host.nextSibling !== before)) {
+        parent.insertBefore(host, before);
+      }
+      const scroller = scope.querySelector("[data-bt-scroll]") ?? parent;
+      setPortal((prev) => prev?.host === host && prev?.scroller === scroller ? prev : { host, scroller });
+      report(true);
+    };
+    const schedule = () => {
+      if (scheduled) return;
+      scheduled = true;
+      const id = typeof requestAnimationFrame === "function" ? requestAnimationFrame(sync2) : setTimeout(sync2, 0);
+      if (scheduled) frame3 = id;
+    };
+    const root = document.body ?? document.documentElement;
+    const observer2 = typeof MutationObserver === "function" && root ? new MutationObserver((records) => {
+      if (records.every((record) => host.contains(record.target))) return;
+      const scope = host.isConnected ? scopeOf() : null;
+      if (scope && scope.contains(host)) {
+        const touchesScope = records.some((record) => record.target === scope || scope.contains(record.target) || Boolean(record.target?.contains?.(scope)));
+        if (!touchesScope) return;
+      }
+      schedule();
+    }) : null;
+    observer2?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-bt-center", "data-bt-flow", "data-bt-scroll"] });
+    sync2();
+    return () => {
+      active = false;
+      if (frame3) {
+        if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame3);
+        else clearTimeout(frame3);
+      }
+      observer2?.disconnect();
+      host.remove();
+      setPortal(null);
+      report(false);
+    };
+  }, [sessionId, headRef]);
+  if (!portal) return null;
+  return (0, import_react_dom18.createPortal)(
+    (0, import_react103.createElement)(EarlierParts, {
+      sessionId,
+      roster,
+      actions,
+      useUi,
+      scrollRoot: portal.scroller,
+      renderUserAttachments: (row) => (0, import_react103.createElement)(EarlierUserAttachments, { row, sessionId })
+    }),
+    portal.host
   );
 }
 function followsCleanPart(owner, parts, sessionId) {
@@ -88099,7 +88174,7 @@ function followsCleanPart(owner, parts, sessionId) {
   const index = sessionId === owner.sessionId ? parts.length : parts.indexOf(sessionId);
   return index > 0 && owner.cleanParts.includes(parts[index - 1]);
 }
-function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSession, useActivity, useMemoryNews, useTurnClock, useUi, useLive: useLive2, useWork, useBrowserHolds, useComputer, useStore, useConversationViews, useConnection, onReconnect, selectView, actions, PendingLearning: PendingLearning2, todos, dockOwnsForegroundApprovals = false, showCleanHistory = false }) {
+function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSession, useActivity, useMemoryNews, useTurnClock, useUi, useLive: useLive2, useWork, useBrowserHolds, useComputer, useStore, useConversationViews, useConnection, onReconnect, selectView, actions, PendingLearning: PendingLearning2, todos, dockOwnsForegroundApprovals = false, inlineCleanHistory = false }) {
   const roster = useRoster((value) => value);
   const selectedView = useStore?.((state) => state.view);
   const away = useConversationViews?.((views) => views.some((view2) => view2.id === selectedView && view2.id !== "chat")) === true && typeof selectView === "function";
@@ -88110,13 +88185,21 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
   });
   const hiddenTurns = roster.exchangeTurns?.[sessionId];
   const visit = useUi((state) => state.visits?.[sessionId]);
+  const bot = roster.byId[sessionId];
+  const room2 = roster.roomsById[sessionId];
+  const cleanHistory = inlineCleanHistory && !away && typeof actions.earlier === "function" && (followsCleanPart(bot, bot?.parts, sessionId) || followsCleanPart(room2, room2?.ownParts, sessionId));
+  const [cleanHistoryMounted, setCleanHistoryMounted] = (0, import_react103.useState)(false);
+  (0, import_react103.useEffect)(() => {
+    if (!cleanHistory) setCleanHistoryMounted(false);
+  }, [cleanHistory]);
   const opening = useTurnClock((state) => {
     const first = openingTurn(state[sessionId], firstTurns, hiddenTurns);
     return first && !unseenSince(visit, first.start) ? clockLabel(first.start) : "";
   });
+  const suppressOpeningSep = cleanHistory && cleanHistoryMounted;
   (0, import_react103.useEffect)(() => {
     if (typeof document === "undefined" || document.documentElement?.hasAttribute?.("data-dsb-desktop")) return void 0;
-    const next = opening ? JSON.stringify(opening) : "";
+    const next = !suppressOpeningSep && opening ? JSON.stringify(opening) : "";
     const style = document.body?.style;
     if (!style) return void 0;
     const cur = style.getPropertyValue?.("--bt-first-sep");
@@ -88129,11 +88212,10 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
       const nowVal = style.getPropertyValue?.("--bt-first-sep");
       if (next && (nowVal === void 0 || nowVal === next)) style.removeProperty("--bt-first-sep");
     };
-  }, [opening]);
+  }, [opening, suppressOpeningSep]);
   const running = useSessionStatus((map) => map.get(sessionId)?.running === true);
   const owner = roster.byId[sessionId]?.id ?? sessionId;
   const doing = useActivity((map) => map[owner]);
-  const bot = roster.byId[sessionId];
   const failed = lastTurnFailed(bot, useSessions((list) => bot ? latestTurnOf(list, currentPart(bot)) : void 0));
   const { fgApproval, bgApproval } = useBotApprovals(bot?.id, useWork, useComputer);
   const handoff = useBotHandoff(bot?.id, useBrowserHolds, useComputer);
@@ -88148,8 +88230,6 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     handoff,
     pending: botPendingOf(roster, bot)
   }) : "idle";
-  const room2 = roster.roomsById[sessionId];
-  const cleanHistory = showCleanHistory && !away && typeof actions.earlier === "function" && (followsCleanPart(bot, bot?.parts, sessionId) || followsCleanPart(room2, room2?.ownParts, sessionId));
   const goal = room2?.goal;
   const goalCompose = useUi((state) => room2 !== void 0 && state.goalCompose === room2.id);
   const goalOpen = useUi((state) => room2 !== void 0 && state.goalOpen === room2.id);
@@ -88337,7 +88417,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     "div",
     { ref: headRef, className: "bt-head" },
     showIsland ? (0, import_react103.createElement)(GoalIsland, { room: room2, goal, view, open: goalOpen, composing: goalCompose, approvalPod, approvalOpen, approvalsCount: approvals.length, extraPods, extraOpen, onCloseExtra: () => setOpenExtraPod(null), roomWork, roster, actions, pill }) : pill,
-    cleanHistory ? (0, import_react103.createElement)(CleanPartHistory, { key: sessionId, sessionId, roster, actions, useUi }) : null,
+    cleanHistory ? (0, import_react103.createElement)(InlineCleanHistory, { key: `clean-history:${sessionId}`, sessionId, headRef, roster, actions, useUi, onMountedChange: setCleanHistoryMounted }) : null,
     (0, import_react103.createElement)("span", { className: "bt-sr", role: "status" }, memoryNotice ? t("Memory updated") : ""),
     room2 !== void 0 && !away ? (0, import_react103.createElement)("button", {
       type: "button",
@@ -100208,7 +100288,7 @@ ${rules.join("\n")}` : rules.join("\n");
     ...options,
     ...options.priority === void 0 ? {} : { priority: freePriority(ctx.slots.entries(name), options) }
   }, options.inject === void 0 ? component : pinActions(component)));
-  const installHeader = () => ctx.slots.inject("conversation.session.header", () => installHeaderNavigation(ctx.slots, () => ({ ...face(), PendingLearning, showCleanHistory: true }), pinActions(HeaderPill), BOT_PRIORITY));
+  const installHeader = () => ctx.slots.inject("conversation.session.header", () => installHeaderNavigation(ctx.slots, () => ({ ...face(), PendingLearning, inlineCleanHistory: true }), pinActions(HeaderPill), BOT_PRIORITY));
   let atMenu = null;
   const installAtMenu = () => {
     const fiber = ctx.inject(["inputTriggers"], (scope) => {
