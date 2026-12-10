@@ -107,6 +107,14 @@ function parseWorkspaceFilePayload(raw) {
   return { path: text, kind: isDir ? 'directory' : 'file' }
 }
 
+function clearPendingEntries(list) {
+  for (const entry of list) {
+    entry.removed = true
+    revokeEntryUrls(entry)
+  }
+  return []
+}
+
 function revokeEntryUrls(entry) {
   if (entry?.settled !== true || entry.revoked === true) return
   entry.revoked = true
@@ -350,6 +358,8 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
   const [subagentStack, setSubagentStack] = useState([])
   const [dmWriting, setDmWriting] = useState(false)
   const [retryableFailure, setRetryableFailure] = useState(null)
+  const [hiddenQueueRev, setHiddenQueueRev] = useState(0)
+  const [activePendingIds, setActivePendingIds] = useState(null)
   const sendGen = useRef(0)
   const dragDepth = useRef(0)
   const addFilesRef = useRef(undefined)
@@ -368,6 +378,8 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
   const seenQueuedIdsRef = useRef(new Set())
   const activeChatKeyRef = useRef(null)
   const confirmedSendsRef = useRef(new Map())
+  const committedIdsRef = useRef(new Map())
+  const queuedRowsRef = useRef(EMPTY_LIST)
 
   useEffect(() => {
     sendGen.current += 1
@@ -375,21 +387,10 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
     setDmWriting(false)
     setRetryableFailure(null)
     seenQueuedIdsRef.current = new Set()
-    setPending((list) => {
-      for (const entry of list) {
-        entry.removed = true
-        revokeEntryUrls(entry)
-      }
-      return []
-    })
+    setPending(clearPendingEntries)
   }, [activeSessionId])
 
-  useEffect(() => () => {
-    for (const entry of pendingRef.current ?? []) {
-      entry.removed = true
-      revokeEntryUrls(entry)
-    }
-  }, [])
+  useEffect(() => () => { clearPendingEntries(pendingRef.current ?? []) }, [])
 
   const onWritingChange = useCallback((next) => {
     const flag = Boolean(next)
@@ -441,10 +442,20 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
   }, [])
 
   const onSessionUser = useCallback((text, time, initial, summary) => {
+    if (summary?.committed === true) {
+      const id = typeof summary.id === 'string' && summary.id !== '' ? summary.id : ''
+      const rpcId = hasRequestId(summary.requestId) ? summary.requestId : ''
+      const freshId = id !== '' && !committedIdsRef.current.has(id)
+      const freshRpc = rpcId !== '' && !committedIdsRef.current.has(rpcId)
+      if (freshId) lruSet(committedIdsRef.current, id, true, MAX_CONFIRMED_SENDS)
+      if (freshRpc) lruSet(committedIdsRef.current, rpcId, true, MAX_CONFIRMED_SENDS)
+      if ((freshId || freshRpc) && queuedRowsRef.current.some(row => (freshId && row?.id === id) || (freshRpc && row?.source?.rpcId === rpcId))) {
+        setHiddenQueueRev(rev => rev + 1)
+      }
+    }
     clearPendingUsers([{
       text,
       time,
-      requestId: summary?.requestId,
       images: summary?.images ?? 0,
       fileCount: summary?.files ?? 0,
       ...(Array.isArray(summary?.imageList) ? { imageList: summary.imageList } : {}),
@@ -485,18 +496,19 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       if (openSubagentRef.current === openSubagent) openSubagentRef.current = null
     }
   }, [openSubagentRef, openSubagent])
+  const prevComposerSessionRef = useRef(composerSessionId)
+  useEffect(() => {
+    if (prevComposerSessionRef.current === composerSessionId) return
+    prevComposerSessionRef.current = composerSessionId
+    committedIdsRef.current = new Map()
+    setHiddenQueueRev(rev => rev + 1)
+  }, [composerSessionId])
   useEffect(() => {
     if (viewedSessionId === activeSessionId) return
     sendGen.current += 1
     setDmWriting(false)
     seenQueuedIdsRef.current = new Set()
-    setPending((list) => {
-      for (const entry of list) {
-        entry.removed = true
-        revokeEntryUrls(entry)
-      }
-      return []
-    })
+    setPending(clearPendingEntries)
   }, [viewedSessionId, activeSessionId])
   const popSubagent = useCallback(() => {
     transcriptRef.current?.resetFollow?.()
@@ -664,6 +676,20 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
   // from the transcript so queued messages are never shown twice. Track seen queue item IDs
   // so an already-queued identical message never clears a second in-flight send early.
   const queuedRows = useSessionQueues(map => map?.[composerSessionId] ?? EMPTY_LIST)
+  queuedRowsRef.current = queuedRows
+  const hiddenQueueIds = useMemo(() => {
+    const committed = committedIdsRef.current
+    if (!Array.isArray(queuedRows) || queuedRows.length === 0 || (committed.size === 0 && !activePendingIds)) return null
+    let set = null
+    for (const row of queuedRows) {
+      const id = typeof row?.id === 'string' ? row.id : ''
+      const rpc = hasRequestId(row?.source?.rpcId) ? row.source.rpcId : ''
+      const hit = (id !== '' && (committed.has(id) || activePendingIds?.has(id)) && id)
+        || (rpc !== '' && (committed.has(rpc) || activePendingIds?.has(rpc)) && rpc)
+      if (hit) (set ??= new Set()).add(hit)
+    }
+    return set
+  }, [queuedRows, hiddenQueueRev, activePendingIds])
   useEffect(() => {
     if (!Array.isArray(queuedRows) || queuedRows.length === 0) return
     const seen = seenQueuedIdsRef.current
@@ -746,25 +772,7 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       ? event.dataTransfer.getData(WORKSPACE_FILE_MIME)
       : ''
     const internalWsDrag = consumeActiveWorkspaceDrag()
-    if (wsRaw) {
-      event.preventDefault()
-      const wsPayload = parseWorkspaceFilePayload(wsRaw)
-      if (wsPayload) {
-        const mention = formatClassicFileMention(wsPayload, false, { closeDirectory: true })
-        if (mention && typeof insertTextRef.current === 'function') {
-          insertTextRef.current(mention.endsWith(' ') ? mention : `${mention} `)
-        } else if (typeof actions.mentionWorkspaceFile === 'function') {
-          actions.mentionWorkspaceFile(activeSessionId, wsPayload.path)
-        } else if (mention) {
-          feed?.emit?.('insert-file-mention', { sessionId: activeSessionId, path: wsPayload.path, text: mention.endsWith(' ') ? mention : `${mention} ` })
-        }
-      }
-      return
-    }
-    const { files, skippedDirs } = extractDroppedFiles(event.dataTransfer)
-    if (matchesWorkspaceDragDrop(internalWsDrag, files, skippedDirs)) {
-      event.preventDefault()
-      const wsPayload = { path: internalWsDrag.path, kind: internalWsDrag.kind === 'dir' ? 'directory' : 'file' }
+    const insertWsPayload = (wsPayload) => {
       const mention = formatClassicFileMention(wsPayload, false, { closeDirectory: true })
       if (mention && typeof insertTextRef.current === 'function') {
         insertTextRef.current(mention.endsWith(' ') ? mention : `${mention} `)
@@ -773,6 +781,17 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       } else if (mention) {
         feed?.emit?.('insert-file-mention', { sessionId: activeSessionId, path: wsPayload.path, text: mention.endsWith(' ') ? mention : `${mention} ` })
       }
+    }
+    if (wsRaw) {
+      event.preventDefault()
+      const wsPayload = parseWorkspaceFilePayload(wsRaw)
+      if (wsPayload) insertWsPayload(wsPayload)
+      return
+    }
+    const { files, skippedDirs } = extractDroppedFiles(event.dataTransfer)
+    if (matchesWorkspaceDragDrop(internalWsDrag, files, skippedDirs)) {
+      event.preventDefault()
+      insertWsPayload({ path: internalWsDrag.path, kind: internalWsDrag.kind === 'dir' ? 'directory' : 'file' })
       return
     }
     if (files.length === 0 && skippedDirs === 0) return
@@ -893,6 +912,7 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       transcriptRef,
       onClearPendingUsers: clearPendingUsers,
       onSessionUser,
+      onPendingInboxIdsChange: setActivePendingIds,
       onWritingChange,
       onRetryableFailureChange: setRetryableFailure,
       onOpenSubagent: openSubagent,
@@ -918,6 +938,7 @@ export function Chat({ sessionId, team, registry, classic = false, sessionContro
       viewingSubagent,
       dmWriting,
       pendingQueue,
+      hiddenQueueIds,
       composerRootRef: setComposerRootEl,
       addFilesRef,
       withdrawRef,
