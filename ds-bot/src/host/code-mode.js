@@ -120,11 +120,22 @@ function createProgramToolSet(ctx, input, { mode, filterTools }) {
     dispose() {},
     view(scope) {
       if (scope !== input.agent) return new Map()
-      const admitted = input.toolSet?.view(scope) ?? new Map(
-        tools.definitions(scope)
-          .filter(tool => tools.executable(tool.name, scope) === tool)
-          .map(tool => [tool.name, tool]),
-      )
+      let admitted = input.toolSet?.view(scope)
+      if (admitted === undefined) {
+        // DSH 0.2.2 fallback when `input.toolSet` is omitted. DSH 0.2.3 replaces
+        // `definitions`/`executable`/`toolSet` with composable roots and `toolStep`,
+        // where `tools.getAll(scope)` returns only the selected root's model-facing
+        // entries (e.g. `run_code`), not program bindings. Fail closed rather than
+        // approximating bindings from `getAll()` until code-mode migrates to 0.2.3 roots.
+        if (typeof tools?.definitions !== 'function' || typeof tools?.executable !== 'function') {
+          return new Map()
+        }
+        admitted = new Map(
+          tools.definitions(scope)
+            .filter(tool => tools.executable(tool.name, scope) === tool)
+            .map(tool => [tool.name, tool]),
+        )
+      }
       let entries = [...admitted].filter(([toolName]) => toolName !== 'run_code' && toolName !== 'wait_for_script')
       if (mode === 'hybrid' || mode === 'script') {
         entries = entries.filter(([, tool]) => isProgramTool(tool, mode))
@@ -281,6 +292,13 @@ export class CodeModeExecutor {
     }
   }
 
+  programToolSet(input, { hybrid = true, mode } = {}) {
+    return createProgramToolSet(this.ctx, input, {
+      mode: mode ?? (hybrid ? 'hybrid' : 'code-only'),
+      filterTools: this.filterTools,
+    })
+  }
+
   #waitForScriptSchema() {
     return {
       name: 'wait_for_script',
@@ -338,9 +356,8 @@ export class CodeModeExecutor {
         }
 
         // 2. Snapshot admitted program tools and build deterministic bindings.
-        const programToolSet = createProgramToolSet(self.ctx, { agent: exec.agent, toolSet: exec.toolSet }, {
+        const programToolSet = self.programToolSet({ agent: exec.agent, toolSet: exec.toolSet }, {
           mode: self.config.mode,
-          filterTools: self.filterTools,
         })
         const admittedMap = programToolSet.view(exec.agent)
         const admittedDefs = [...admittedMap.values()]
