@@ -628,7 +628,6 @@ export const KO = {
   'Known provider': '기본 제공자',
   'Custom API': '사용자 지정 API',
   'Popular': '인기 제공자',
-  'Token Plans & Subscriptions': 'Token Plan 및 구독 요금제',
   'More providers': '더 많은 제공자',
   'Sponsored': '스폰서',
   'Get API key': 'API 키 발급',

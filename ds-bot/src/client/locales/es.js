@@ -628,7 +628,6 @@ export const ES = {
   'Known provider': 'Proveedor conocido',
   'Custom API': 'API personalizada',
   'Popular': 'Populares',
-  'Token Plans & Subscriptions': 'Token Plans y suscripciones',
   'More providers': 'Más proveedores',
   'Sponsored': 'Patrocinado',
   'Get API key': 'Obtener clave API',

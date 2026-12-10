@@ -410,9 +410,7 @@ function AddChooser({ actions }) {
       customTile)
   }
   const popular = addable.filter(option => typeof option.popular === 'number').sort((a, b) => a.popular - b.popular)
-  const remaining = addable.filter(option => typeof option.popular !== 'number')
-  const plans = remaining.filter(isPlanOption).sort(compareOptions)
-  const rest = remaining.filter(option => !isPlanOption(option)).sort(compareOptions)
+  const rest = addable.filter(option => typeof option.popular !== 'number').sort(compareOptions)
   return h('div', { className: 'bt-pv-add-page' },
     searchBar,
     filterBar,
@@ -420,11 +418,8 @@ function AddChooser({ actions }) {
       h('h3', { className: 'bt-pv-add-heading' }, t('Popular')),
       h('div', { className: 'bt-pv-grid-tiles bt-pv-grid-popular', role: 'list' }, popular.map(tile))) : null,
     customTile,
-    plans.length > 0 ? h('section', { className: 'bt-pv-add-group' },
-      h('h3', { className: 'bt-pv-add-heading' }, t('Token Plans & Subscriptions')),
-      h('div', { className: 'bt-pv-grid-tiles', role: 'list' }, plans.map(tile))) : null,
     rest.length > 0 ? h('section', { className: 'bt-pv-add-group' },
-      popular.length > 0 || plans.length > 0 ? h('h3', { className: 'bt-pv-add-heading' }, t('More providers')) : null,
+      popular.length > 0 ? h('h3', { className: 'bt-pv-add-heading' }, t('More providers')) : null,
       h('div', { className: 'bt-pv-grid-tiles', role: 'list' }, rest.map(tile))) : null)
 }
 

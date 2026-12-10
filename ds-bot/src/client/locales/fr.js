@@ -622,7 +622,6 @@ export const FR = {
   "Known provider": "Fournisseur connu",
   "Custom API": "API personnalisée",
   "Popular": "Populaires",
-  "Token Plans & Subscriptions": "Token Plans et abonnements",
   "More providers": "Plus de fournisseurs",
   "Sponsored": "Sponsorisé",
   "Get API key": "Obtenir une clé API",

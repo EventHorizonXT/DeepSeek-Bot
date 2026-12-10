@@ -622,7 +622,6 @@ export const JA = {
   "Known provider": "定番プロバイダー",
   "Custom API": "カスタム API",
   "Popular": "よく使うプロバイダー",
-  "Token Plans & Subscriptions": "Token Plan とサブスクリプション",
   "More providers": "その他のプロバイダー",
   "Sponsored": "スポンサー",
   "Get API key": "API キーを取得",

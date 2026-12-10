@@ -1335,7 +1335,7 @@ test('ModelGo preset enables Add when key is pre-configured, switches endpoint w
   assert.equal(input('Endpoint').props.value, 'https://api.modelgo.ai/v1')
 })
 
-test('AddChooser separates Token Plans, filters by API/Token Plan and CN/Global, and searches aliases including codex -> ChatGPT Plan', async () => {
+test('AddChooser keeps Popular and More providers unified while filtering by API/Token Plan and CN/Global and searching aliases', async () => {
   const calls = await open('add', {
     acts: {
       providers: async () => ({
@@ -1354,7 +1354,7 @@ test('AddChooser separates Token Plans, filters by API/Token Plan and CN/Global,
       }),
     },
   })
-  assert.deepEqual(byClass('bt-pv-add-heading').map(textOf), ['Popular', 'Token Plans & Subscriptions', 'More providers'])
+  assert.deepEqual(byClass('bt-pv-add-heading').map(textOf), ['Popular', 'More providers'])
 
   // Filter by Token Plan + CN shows only CN Token Plans.
   click(button('Token Plan'))

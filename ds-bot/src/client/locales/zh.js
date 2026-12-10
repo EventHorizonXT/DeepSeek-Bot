@@ -487,7 +487,6 @@ export const ZH = {
   'Known provider': '常用服务商',
   'Custom API': '自定义接口',
   'Popular': '常用服务商',
-  'Token Plans & Subscriptions': 'Token Plan 与订阅套餐',
   'More providers': '更多服务商',
   'Sponsored': '赞助',
   'Get API key': '获取 API Key',

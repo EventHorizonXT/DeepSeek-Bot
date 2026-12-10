@@ -534,7 +534,6 @@ var init_zh = __esm({
       "Known provider": "常用服务商",
       "Custom API": "自定义接口",
       "Popular": "常用服务商",
-      "Token Plans & Subscriptions": "Token Plan 与订阅套餐",
       "More providers": "更多服务商",
       "Sponsored": "赞助",
       "Get API key": "获取 API Key",
@@ -4655,7 +4654,6 @@ var init_ja = __esm({
       "Known provider": "定番プロバイダー",
       "Custom API": "カスタム API",
       "Popular": "よく使うプロバイダー",
-      "Token Plans & Subscriptions": "Token Plan とサブスクリプション",
       "More providers": "その他のプロバイダー",
       "Sponsored": "スポンサー",
       "Get API key": "API キーを取得",
@@ -9082,7 +9080,6 @@ var init_ko = __esm({
       "Known provider": "기본 제공자",
       "Custom API": "사용자 지정 API",
       "Popular": "인기 제공자",
-      "Token Plans & Subscriptions": "Token Plan 및 구독 요금제",
       "More providers": "더 많은 제공자",
       "Sponsored": "스폰서",
       "Get API key": "API 키 발급",
@@ -13549,7 +13546,6 @@ var init_es = __esm({
       "Known provider": "Proveedor conocido",
       "Custom API": "API personalizada",
       "Popular": "Populares",
-      "Token Plans & Subscriptions": "Token Plans y suscripciones",
       "More providers": "Más proveedores",
       "Sponsored": "Patrocinado",
       "Get API key": "Obtener clave API",
@@ -18011,7 +18007,6 @@ var init_fr = __esm({
       "Known provider": "Fournisseur connu",
       "Custom API": "API personnalisée",
       "Popular": "Populaires",
-      "Token Plans & Subscriptions": "Token Plans et abonnements",
       "More providers": "Plus de fournisseurs",
       "Sponsored": "Sponsorisé",
       "Get API key": "Obtenir une clé API",
@@ -22438,7 +22433,6 @@ var init_de = __esm({
       "Known provider": "Bekannter Anbieter",
       "Custom API": "Benutzerdefinierte API",
       "Popular": "Beliebt",
-      "Token Plans & Subscriptions": "Token Plans & Abos",
       "More providers": "Weitere Anbieter",
       "Sponsored": "Gesponsert",
       "Get API key": "API-Schlüssel abrufen",
@@ -79770,9 +79764,7 @@ function AddChooser({ actions }) {
     );
   }
   const popular = addable.filter((option) => typeof option.popular === "number").sort((a, b2) => a.popular - b2.popular);
-  const remaining = addable.filter((option) => typeof option.popular !== "number");
-  const plans = remaining.filter(isPlanOption).sort(compareOptions);
-  const rest = remaining.filter((option) => !isPlanOption(option)).sort(compareOptions);
+  const rest = addable.filter((option) => typeof option.popular !== "number").sort(compareOptions);
   return (0, import_react87.createElement)(
     "div",
     { className: "bt-pv-add-page" },
@@ -79785,16 +79777,10 @@ function AddChooser({ actions }) {
       (0, import_react87.createElement)("div", { className: "bt-pv-grid-tiles bt-pv-grid-popular", role: "list" }, popular.map(tile))
     ) : null,
     customTile,
-    plans.length > 0 ? (0, import_react87.createElement)(
-      "section",
-      { className: "bt-pv-add-group" },
-      (0, import_react87.createElement)("h3", { className: "bt-pv-add-heading" }, t("Token Plans & Subscriptions")),
-      (0, import_react87.createElement)("div", { className: "bt-pv-grid-tiles", role: "list" }, plans.map(tile))
-    ) : null,
     rest.length > 0 ? (0, import_react87.createElement)(
       "section",
       { className: "bt-pv-add-group" },
-      popular.length > 0 || plans.length > 0 ? (0, import_react87.createElement)("h3", { className: "bt-pv-add-heading" }, t("More providers")) : null,
+      popular.length > 0 ? (0, import_react87.createElement)("h3", { className: "bt-pv-add-heading" }, t("More providers")) : null,
       (0, import_react87.createElement)("div", { className: "bt-pv-grid-tiles", role: "list" }, rest.map(tile))
     ) : null
   );
