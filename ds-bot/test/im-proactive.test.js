@@ -143,7 +143,7 @@ async function start(t, { platform = 'telegram', seed = TEAM() } = {}) {
   }
 
   // Pair a direct chat `dm-u1` -> Bot `a` and group chat `g1` -> room `r1`
-  const conn = await rt.imEndpoint('im-add', { platform, botId: 'a', fields: { token: 'tok-proactive-123' } })
+  const conn = await rt.imEndpoint('im-add', { platform, botId: 'a', fields: { token: 'tok-test-123' } })
   await fake.handlers.onMessage({
     chat: { key: 'dm-u1', kind: 'direct', title: 'Alice' },
     sender: { id: 'u1', name: 'Alice' },
