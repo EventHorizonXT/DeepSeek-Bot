@@ -8,7 +8,7 @@ export const DE = {
   'Connection method': 'Verbindungsmethode',
   'Grok CLI': 'Grok CLI',
   'X Platform API': 'X-Platform-API',
-  'X API Bearer Token': 'X-API-Bearer-Token',
+  'X API Bearer Token': 'Bearer-Token der X API',
   'Open X Developer Console': 'X Developer Console öffnen',
   'Auto-installs Grok CLI and signs in with SpaceXSI': 'Installiert Grok CLI automatisch und meldet sich bei SpaceXSI an',
   'Uses your SpaceXSI plan — no X API credits required': 'Nutzt deinen SpaceXSI-Tarif — ohne X-API-Guthaben',
