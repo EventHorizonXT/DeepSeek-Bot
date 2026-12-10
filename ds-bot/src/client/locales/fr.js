@@ -667,6 +667,7 @@ export const FR = {
   "More providers": "Plus de fournisseurs",
   "Sponsored": "Sponsorisé",
   "Get API key": "Obtenir une clé API",
+  "Learn more": "En savoir plus",
   "Token Plan": "Token Plan",
   "Coding Plan": "Coding Plan",
   "Team plan": "Forfait Équipe",

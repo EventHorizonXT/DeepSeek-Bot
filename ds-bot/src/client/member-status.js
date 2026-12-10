@@ -5,6 +5,7 @@ import { ChevronDownIcon } from './icons.js'
 import { Elapsed, Shimmer, workPhrase } from './cells.js'
 import { SPRING_SHAPE, SPRING_TAP, spring, useLinger } from './motion.js'
 import { AppAccessCard, ToolApprovalCard } from './approval-card.js'
+import { useIslandExit } from './ui/island.js'
 import { t } from './i18n.js'
 import { OPEN, STATUS_KEY, taskUrgency } from './task-board.js'
 import { roomApprovals } from './member-model.js'
@@ -175,7 +176,6 @@ export function ComputerAppApprovalCard({ ask, bot, actions, showBot = false, re
     botName: bot.name,
     actions,
     readOnly,
-    wrap: false,
     as: 'div',
     className: 'bt-approval-fill',
     icon: showBot ? h(BotMark, { bot, size: 18, state: 'alert' }) : null,
@@ -272,7 +272,14 @@ function approvalSummary(approvals) {
 // The approval row and expandable cards rendered inside the top header island
 // (for a group chat or a Bot with background-task approvals).
 export function ApprovalIslandPod({ approvals, open, room, targetId = room?.id, actions, readOnly = false }) {
-  if (!approvals || approvals.length === 0) return null
+  const hasApprovals = Boolean(approvals && approvals.length > 0)
+  const panelSlot = useIslandExit(hasApprovals && open, hasApprovals
+    ? h('div', { className: 'bt-apv-panel', role: 'region', 'aria-label': t('Waiting for your approval') },
+        approvals.map(item => (item.kind === 'computer-app'
+          ? h(ComputerAppApprovalCard, { key: `c:${item.id}`, ask: item.ask, bot: item.bot, actions, showBot: true, readOnly })
+          : h(ApprovalCard, { key: `t:${item.id}`, approval: item.approval, bot: item.bot, actions, showBot: true, readOnly }))))
+    : null)
+  if (!hasApprovals) return null
   const { bots, label } = approvalSummary(approvals)
   return h(Fragment, null,
     h('button', {
@@ -287,10 +294,7 @@ export function ApprovalIslandPod({ approvals, open, room, targetId = room?.id, 
         h(BotMark, { bot, size: 18, state: 'alert' }))),
       bots.length > FACES_MAX ? h('span', { className: 'bt-goal-more' }, `+${bots.length - FACES_MAX}`) : null) : null,
     h('span', { className: 'bt-goal-chev', 'aria-hidden': true }, h(ChevronDownIcon))),
-    open ? h('div', { className: 'bt-apv-panel', role: 'region', 'aria-label': t('Waiting for your approval') },
-      approvals.map(item => (item.kind === 'computer-app'
-        ? h(ComputerAppApprovalCard, { key: `c:${item.id}`, ask: item.ask, bot: item.bot, actions, showBot: true, readOnly })
-        : h(ApprovalCard, { key: `t:${item.id}`, approval: item.approval, bot: item.bot, actions, showBot: true, readOnly })))) : null)
+    panelSlot)
 }
 
 export function useMemberWork(room, useWork, useComputer) {

@@ -673,6 +673,7 @@ export const KO = {
   'More providers': '더 많은 제공자',
   'Sponsored': '스폰서',
   'Get API key': 'API 키 발급',
+  'Learn more': '자세히 보기',
   'Token Plan': 'Token Plan',
   'Coding Plan': 'Coding Plan',
   'Team plan': '팀 플랜',
