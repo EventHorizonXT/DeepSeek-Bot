@@ -1023,6 +1023,10 @@ test('PR #3128 R3 P2-2: classic-lazy ClassicPromptTrace keeps mounted after firs
   const { createRoot } = await import('react-dom/client')
   const { installMiniDom } = await import('./mini-dom.mjs')
   installMiniDom()
+  const origInnerWidth = window.innerWidth
+  const origInnerHeight = window.innerHeight
+  window.innerWidth = 1024
+  window.innerHeight = 768
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
   const traceRequests = []
@@ -1069,7 +1073,57 @@ test('PR #3128 R3 P2-2: classic-lazy ClassicPromptTrace keeps mounted after firs
     return { ok: true, status: 200, json: async () => ({ ok: true, value: {} }) }
   }
 
-  const { ClassicPromptTrace } = await import('../ui/src/lazy-client/classic-lazy.js')
+  const ReactDom = await import('react-dom')
+  const { outputFiles } = await build({
+    stdin: {
+      contents: `
+        export { ClassicPromptTrace } from './ui/src/lazy-client/classic-lazy.js'
+        export * as ClassicSessionUi from './ui/src/classic-session-ui.js'
+      `,
+      resolveDir: appDir,
+      loader: 'js',
+    },
+    bundle: true,
+    format: 'cjs',
+    platform: 'browser',
+    write: false,
+    logLevel: 'silent',
+    external: ['react', 'react-dom'],
+    plugins: [{
+      name: 'inline-classic-session-ui',
+      setup(bundler) {
+        bundler.onResolve({ filter: /dsh-primitives\.js$/ }, () => ({
+          path: fileURLToPath(new URL('../ui/src/primitives.js', import.meta.url)),
+        }))
+        bundler.onResolve({ filter: /^deep-view\/(react|core)$/ }, (args) => ({
+          path: fileURLToPath(import.meta.resolve(args.path)),
+        }))
+        bundler.onLoad({ filter: /classic-lazy\.js$/ }, (args) => {
+          const src = readFileSync(args.path, 'utf8')
+          return {
+            contents: src.replace(
+              "() => import('../classic-session-ui.js')",
+              '() => Promise.resolve(globalThis.__TEST_CLASSIC_SESSION_UI__)',
+            ),
+            loader: 'js',
+          }
+        })
+      },
+    }],
+  })
+  const modExports = {}
+  const mod = { exports: modExports }
+  new Function('require', 'module', 'exports', outputFiles[0].text)(
+    (id) => {
+      if (id === 'react') return React
+      if (id === 'react-dom') return ReactDom
+      throw new Error(`Unexpected require: ${id}`)
+    },
+    mod,
+    modExports,
+  )
+  globalThis.__TEST_CLASSIC_SESSION_UI__ = mod.exports.ClassicSessionUi
+  const { ClassicPromptTrace } = mod.exports
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
@@ -1106,11 +1160,16 @@ test('PR #3128 R3 P2-2: classic-lazy ClassicPromptTrace keeps mounted after firs
     assert.equal(traceRequests.at(-1).beforeSeq, 10)
     assert.match(container.textContent, /older page turn 1 step 2/)
 
-    const stepSelect = container.querySelector('select')
-    assert.ok(stepSelect, 'Model step selector must be present')
+    const stepBtn = Array.from(container.querySelectorAll('button')).find(b => b.getAttribute('aria-label') === 'Model step')
+    assert.ok(stepBtn, 'Model step SelectMenu trigger must be present')
     await React.act(async () => {
-      stepSelect.value = '1:1'
-      stepSelect.dispatchEvent({ type: 'change', bubbles: true, target: stepSelect, currentTarget: stepSelect })
+      clickEl(stepBtn)
+      await new Promise(r => setTimeout(r, 20))
+    })
+    const stepOpt = Array.from(document.body.querySelectorAll('button')).find(o => o.getAttribute('role') === 'option' && o.textContent.includes('Turn 1 · Step 1'))
+    assert.ok(stepOpt, 'Turn 1 · Step 1 option must be present in SelectMenu listbox')
+    await React.act(async () => {
+      clickEl(stepOpt)
       await new Promise(r => setTimeout(r, 30))
     })
     assert.equal(traceRequests.at(-1).beforeSeq, 10)
@@ -1139,6 +1198,9 @@ test('PR #3128 R3 P2-2: classic-lazy ClassicPromptTrace keeps mounted after firs
     assert.equal(traceRequests.at(-1).step, 1, 'reopening Prompt trace must keep selected step')
     assert.match(container.textContent, /older page turn 1 step 1/)
   } finally {
+    window.innerWidth = origInnerWidth
+    window.innerHeight = origInnerHeight
+    delete globalThis.__TEST_CLASSIC_SESSION_UI__
     globalThis.fetch = origFetch
     await React.act(async () => { root.unmount() })
     container.remove()
