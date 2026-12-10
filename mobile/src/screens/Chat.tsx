@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ActivityIndicator, AppState, Dimensions, FlatList, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, StyleSheet, Text, View, ScrollView, type ListRenderItem } from 'react-native'
+import { ActivityIndicator, Animated, AppState, Dimensions, FlatList, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, StyleSheet, Text, View, ScrollView, type ListRenderItem } from 'react-native'
+import { useReducedMotion } from 'react-native-reanimated'
 import { useIsFocused, useNavigation } from '@react-navigation/native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Haptics from 'expo-haptics'
@@ -22,6 +23,7 @@ import { Avatar, RoomAvatar } from '../ui/marks.tsx'
 import { ArrowDownIcon, FishLogo } from '../ui/icons.tsx'
 import { roomTitle, workPhrase } from '../ui/phrases.ts'
 import { ActionRow } from './chat/action-row.tsx'
+import { ACTIVITY_FADE_MS, resolveActivityTransition, type ActivitySnapshot, type ActivityTarget } from './chat/activity.ts'
 import { PendingTailCard } from './chat/pending-cards.tsx'
 import { buildChatRows, buildTailCards, emptyOf, focusSettled, resolveFocusTarget, tailScrollDecision, type ChatRow } from './chat/tail-model.ts'
 import { feedStreamingStores, streamingStoreFor } from './chat/streaming-store.ts'
@@ -394,7 +396,11 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
     [team?.work?.approvals, sessionId, room?.id],
   )
   const doing = bot !== undefined ? ownWorkOf(team, bot.id) : undefined
-  const secrets = useMemo(() => (team?.secretRequests?.[bot?.id ?? ''] ?? []).filter((r: { status?: string }) => r.status === 'pending'), [team?.secretRequests, bot?.id])
+  // Group-origin secret requests (#2925) are handled only in the owner's private Inbox.
+  const secrets = useMemo(
+    () => (team?.secretRequests?.[bot?.id ?? ''] ?? []).filter(r => r.status === 'pending' && r.roomId === undefined),
+    [team?.secretRequests, bot?.id],
+  )
   const connectorRequests = useMemo(() => (team?.connectorRequests?.[bot?.id ?? ''] ?? []).filter((r: { status?: string }) => r.status === 'pending'), [team?.connectorRequests, bot?.id])
   const mailRequests = useMemo(() => (team?.mailRequests?.[bot?.id ?? ''] ?? []).filter((r: { status?: string }) => r.status === 'pending'), [team?.mailRequests, bot?.id])
   const handoff = (team as { browserHolds?: Record<string, { callId?: string; reason?: string; note?: string }> } | null)?.browserHolds?.[bot?.id ?? '']
@@ -411,6 +417,32 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
   const running = doing !== undefined || roomWork.length > 0 || agentWork !== undefined
   const doingBot = bot ?? (roomWork[0] !== undefined ? team?.bots?.find(b => b.id === roomWork[0].botId) : undefined)
   const doingText = doing !== undefined ? workPhrase(doing) : roomWork[0] !== undefined ? `${doingBot?.name ?? ''} · ${workPhrase(roomWork[0])}` : ''
+  const doingState = workMarkState(doing ?? roomWork[0])
+  const activityTarget = useMemo<ActivityTarget<Bot> | null>(
+    () => (running && doingBot !== undefined ? { bot: doingBot, doing: doingText, state: doingState } : null),
+    [running, doingBot, doingText, doingState],
+  )
+  const activity = useStableActivity(activityTarget, chatKey)
+  const reducedMotion = useReducedMotion()
+  const activityOpacity = useRef(new Animated.Value(activity.visible ? 1 : 0)).current
+  const prevOpacityChatRef = useRef(chatKey)
+  useEffect(() => {
+    const targetOpacity = activity.visible ? 1 : 0
+    if (reducedMotion || prevOpacityChatRef.current !== chatKey) {
+      prevOpacityChatRef.current = chatKey
+      activityOpacity.stopAnimation()
+      activityOpacity.setValue(targetOpacity)
+      return
+    }
+    const anim = Animated.timing(activityOpacity, {
+      toValue: targetOpacity,
+      duration: ACTIVITY_FADE_MS,
+      useNativeDriver: Platform.OS !== 'web',
+      isInteraction: false,
+    })
+    anim.start()
+    return () => anim.stop()
+  }, [activity.visible, activityOpacity, chatKey, reducedMotion])
   const flat = team?.prefs?.layout === 'flat'
   const width = Math.min(100, Math.max(50, team?.prefs?.width ?? 80))
   const [chatWidth, setChatWidth] = useState(() => Math.max(0, Dimensions.get('window').width - 24))
@@ -924,7 +956,7 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
           </Pressable>
         ) : null}
       </View>
-      {running && doingBot ? <ActionRow bot={doingBot} doing={doingText} state={workMarkState(doing ?? roomWork[0])} p={p} dark={dark} /> : null}
+      {activity.entry !== null ? <ActionRow bot={activity.entry.bot} doing={activity.entry.doing} state={activity.entry.state} p={p} dark={dark} active={activity.visible} opacity={activityOpacity} /> : null}
       <Composer key={chatKey} chatKey={chatKey} name={bot?.name ?? (room && roomTitle(room)) ?? agent?.name ?? ''} running={running} canStop={canStop}
         canPickPhotos={hello?.capabilities?.includes('send-images') === true} canStageDocuments={hello?.capabilities?.includes('stage-file') === true}
         sends={sends} onSend={send} onStop={stop} p={p} />
@@ -1060,12 +1092,90 @@ function ChatAlertToast({ text, p, onClose, onRetry }: { text: string; p: Return
   )
 }
 
+// Stabilizes ActionRow across rapid tool switches (phrase hold) and brief
+// running -> false -> running poll gaps (exit grace), clearing LiveMark only after
+// its fade-out finishes so idle chats do not spin the avatar clock.
+function useStableActivity(target: ActivityTarget<Bot> | null, chatKey: string): ActivitySnapshot<Bot> {
+  const initialOf = (entry: ActivityTarget<Bot> | null, now: number): ActivitySnapshot<Bot> => (
+    entry !== null ? { entry, visible: true, shownAt: now } : { entry: null, visible: false, shownAt: 0 }
+  )
+  const [state, setState] = useState<{ chatKey: string; snapshot: ActivitySnapshot<Bot> }>(() => ({
+    chatKey,
+    snapshot: initialOf(target, Date.now()),
+  }))
+  const effective = state.chatKey === chatKey
+    ? state.snapshot
+    : initialOf(target, Date.now())
+  const stateRef = useRef(effective)
+  stateRef.current = effective
+  const targetRef = useRef(target)
+  targetRef.current = target
+  const prevChatKey = useRef(chatKey)
+
+  useEffect(() => {
+    let swapTimer: ReturnType<typeof setTimeout> | undefined
+    let hideTimer: ReturnType<typeof setTimeout> | undefined
+    let unmountTimer: ReturnType<typeof setTimeout> | undefined
+    const now = Date.now()
+
+    if (prevChatKey.current !== chatKey) {
+      prevChatKey.current = chatKey
+      const reset = initialOf(target, now)
+      stateRef.current = reset
+      setState({ chatKey, snapshot: reset })
+      return undefined
+    }
+
+    const { snapshot, swapAfterMs, hideAfterMs } = resolveActivityTransition(stateRef.current, target, now)
+    if (snapshot !== stateRef.current) {
+      stateRef.current = snapshot
+      setState({ chatKey, snapshot })
+    }
+    if (swapAfterMs !== null) {
+      swapTimer = setTimeout(() => {
+        const latest = targetRef.current
+        if (latest === null) return
+        const next: ActivitySnapshot<Bot> = { entry: latest, visible: true, shownAt: Date.now() }
+        stateRef.current = next
+        setState({ chatKey, snapshot: next })
+      }, swapAfterMs)
+    } else if (hideAfterMs !== null) {
+      hideTimer = setTimeout(() => {
+        if (targetRef.current !== null) return
+        const hiding: ActivitySnapshot<Bot> = { ...stateRef.current, visible: false }
+        stateRef.current = hiding
+        setState({ chatKey, snapshot: hiding })
+        unmountTimer = setTimeout(() => {
+          if (targetRef.current !== null) return
+          const cleared: ActivitySnapshot<Bot> = { entry: null, visible: false, shownAt: 0 }
+          stateRef.current = cleared
+          setState({ chatKey, snapshot: cleared })
+        }, ACTIVITY_FADE_MS + 20)
+      }, hideAfterMs)
+    } else if (target === null && stateRef.current.entry !== null && !stateRef.current.visible) {
+      unmountTimer = setTimeout(() => {
+        if (targetRef.current !== null) return
+        const cleared: ActivitySnapshot<Bot> = { entry: null, visible: false, shownAt: 0 }
+        stateRef.current = cleared
+        setState({ chatKey, snapshot: cleared })
+      }, ACTIVITY_FADE_MS + 20)
+    }
+    return () => {
+      if (swapTimer !== undefined) clearTimeout(swapTimer)
+      if (hideTimer !== undefined) clearTimeout(hideTimer)
+      if (unmountTimer !== undefined) clearTimeout(unmountTimer)
+    }
+  }, [target, chatKey])
+
+  return effective
+}
+
 const type = { caption: { fontSize: 12, lineHeight: 16 }, small: { fontSize: 13, lineHeight: 18 }, bubble: { fontSize: 16, lineHeight: 24 }, settingsRow: { fontSize: 16, lineHeight: 22 } }
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   loading: { flex: 1 },
   list: { flex: 1 },
-  listContent: { paddingVertical: 8, paddingHorizontal: 12 },
+  listContent: { paddingTop: 2, paddingBottom: 8, paddingHorizontal: 12 },
   historyFooter: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   reader: { flex: 1 },
   empty: { position: 'absolute', left: 24, right: 24, top: '28%', alignItems: 'center' },
