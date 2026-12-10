@@ -22,7 +22,7 @@ import { appearanceCss, backgroundShown, disposePictureCache, effectiveBackgroun
 import { dshAppearanceCss } from './appearance-dsh.js'
 import { readSkinSurfaceVars, writeSkinSurfaceVars } from './skin.js'
 import { MENTION_ORIGIN, currentPart } from './text.js'
-import { jumpToMessageThroughHistory, messageJumpTarget, sessionHistoryPaging } from './message-jump.js'
+import { createEarlierContinuation, jumpToMessageThroughHistory, messageJumpTarget, sessionHistoryPaging } from './message-jump.js'
 import { SHELL_CSS, CONVERSATION_CSS, botOwnCss, installStyles, installLastStyles, installCompiledStyles, RETURN_TOKENS } from './styles.js'
 import { UI_CSS } from './ui/index.js'
 import { DSH_CONVERSATION_CSS, DSH_SHELL_CSS, dshThemeCss } from './styles-dsh.js'
@@ -521,10 +521,20 @@ export function apply(ctx) {
   })
   // Navigation and review polling are singletons for this plugin instance: a newer click
   // cancels the older timer, and plugin disposal leaves neither one running.
+  const clearEarlierJump = () => ui.set(state => (state.jumpEarlier === undefined || state.jumpEarlier === null ? state : { ...state, jumpEarlier: null }))
+  const earlierMounted = new Map()
+  const noteEarlierMounted = (sessionId, mounted) => {
+    if (typeof sessionId !== 'string' || sessionId === '') return
+    const next = (earlierMounted.get(sessionId) ?? 0) + (mounted ? 1 : -1)
+    if (next > 0) earlierMounted.set(sessionId, next)
+    else earlierMounted.delete(sessionId)
+  }
   let cancelMessageJump = null
   ctx.effect(() => () => {
     cancelMessageJump?.()
     cancelMessageJump = null
+    clearEarlierJump()
+    earlierMounted.clear()
   }, 'ds-bot: message jump')
   let changesReviewTimer = 0
   const cancelChangesReview = () => {
@@ -652,33 +662,38 @@ export function apply(ctx) {
     }
   }
   // The session history behind one chat, for a message jump that reaches past the
-  // mounted window.
+  // mounted window. Resolve `binding(sessionId)?.session` lazily on every poll so a
+  // jump opened while `show(target)` is still refreshing the session list still pages
+  // once the binding lands.
   const historyPaging = (sessionId) => {
-    try {
-      return sessionHistoryPaging(ctx.sessions.binding(sessionId)?.session)
-    } catch {
-      return null
-    }
+    if (typeof ctx.sessions?.binding !== 'function') return null
+    return sessionHistoryPaging(() => {
+      try {
+        return ctx.sessions.binding(sessionId)?.session
+      } catch {
+        return undefined
+      }
+    })
   }
-  // #3091: a group chat's messages continue in its collapsed earlier parts, which the
-  // host pages separately from the session stream. The jump driver starts that walk
-  // through the ui store; EarlierParts — the surface that owns the cursor — does the
-  // paging and reports the verdict back through `finishEarlierJump`.
-  const earlierContinuation = (sessionId, messageId) => {
-    if (typeof messageId !== 'string' || !messageId.startsWith('line:')) return undefined
-    return {
-      start: () => ui.set(state => ({ ...state, jumpEarlier: { sessionId, messageId, status: 'loading' } })),
-      done: () => ui.getSnapshot().jumpEarlier?.status === 'done',
-      failed: () => ui.getSnapshot().jumpEarlier?.status === 'error',
-    }
-  }
-  const clearEarlierJump = () => ui.set(state => (state.jumpEarlier === undefined || state.jumpEarlier === null ? state : { ...state, jumpEarlier: null }))
+  // #3091: a group chat's messages continue in its collapsed earlier parts only when
+  // inline handoff earlier parts exist (not single-part or clean-part rooms). The jump
+  // driver starts that walk through the ui store; EarlierParts — the surface that owns
+  // the cursor — does the paging and reports 'done' | 'limited' | 'error' back through
+  // `finishEarlierJump`.
+  const earlierContinuation = (sessionId, messageId) => createEarlierContinuation({
+    sessionId,
+    messageId,
+    room: roster.getSnapshot().roomsById[sessionId],
+    ui,
+    isMounted: id => (earlierMounted.get(id) ?? 0) > 0,
+  })
   const actions = {
     ...teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites }),
     ...createStoreActions({ store, clearPanelYieldOnToggle: true }),
     ...nav.actions,
     ...updateCtrl.actions,
     ...browserCtrl.actions,
+    noteEarlierMounted,
     openGroupActivity: (roomId, botId, since, switching) => {
       if (!roster.getSnapshot().roomsById[roomId]?.members.includes(botId)) return
       ui.set(state => ({ ...state, groupActivity: { roomId, botId, since, switching } }))
@@ -736,6 +751,7 @@ export function apply(ctx) {
       nav.bumpNavSeq()
       cancelMessageJump?.()
       cancelMessageJump = null
+      clearEarlierJump()
       const fromInbox = ui.getSnapshot().inbox === true
       ui.set(state => ({ ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, groupActivity: null, inbox: false, inboxTarget: fromInbox ? sessionId : null, details: null, view: 'details', renaming: false, tab: null, task: null, taskDeck: null }))
       setPlain(true)

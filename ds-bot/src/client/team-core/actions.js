@@ -646,8 +646,8 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
       ...state,
       toast: { text, ...(options?.tone ? { tone: options.tone } : {}), token: Date.now() },
     })),
-    // #3091: the earlier-parts surface reports how a steered jump walk ended, for the
-    // jump driver's continuation channel. 'loading' re-arms the walk; null clears it.
+    // #3091: the earlier-parts surface reports how a steered jump walk ended ('done' |
+    // 'limited' | 'error'), for the jump driver's continuation channel; null clears it.
     finishEarlierJump: status => ui.set(state => (state.jumpEarlier === undefined || state.jumpEarlier === null
       ? state
       : status === null ? { ...state, jumpEarlier: null } : { ...state, jumpEarlier: { ...state.jumpEarlier, status } })),

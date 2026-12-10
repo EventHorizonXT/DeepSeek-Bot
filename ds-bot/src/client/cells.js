@@ -1074,32 +1074,12 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
   const jumpPages = useRef(0)
   const jumpRetried = useRef(false)
   const jumpDoneFor = useRef(null)
+  const noteMountedRef = useRef(actions?.noteEarlierMounted)
+  noteMountedRef.current = actions?.noteEarlierMounted
   useEffect(() => {
-    if (jumpState === null || jumpDoneFor.current === jumpState) return undefined
-    if (jumpFor.current !== jumpState) {
-      jumpFor.current = jumpState
-      jumpPages.current = 0
-      jumpRetried.current = false
-    }
-    const step = earlierJumpStep(view, { messageId: jumpState.messageId, pages: jumpPages.current, retried: jumpRetried.current })
-    if (step === 'page') {
-      jumpPages.current += 1
-      load(view.cursor)
-    } else if (step === 'retry') {
-      jumpRetried.current = true
-      jumpPages.current += 1
-      const retryCursor = view.cursor
-      const timer = setTimeout(() => load(retryCursor), 1000)
-      return () => clearTimeout(timer)
-    } else if (step === 'done' || step === 'error') {
-      jumpDoneFor.current = jumpState
-      actions.finishEarlierJump?.(step === 'error' ? 'error' : 'done')
-    }
-    // 'hit' stops steering silently: the row mounts with the loaded page and the DOM
-    // driver highlights it. 'capped' stops steering and leaves the verdict to the
-    // driver's duration cap, which reports the honest "further back" hint.
-    return undefined
-  }, [jumpState, view])
+    noteMountedRef.current?.(sessionId, true)
+    return () => noteMountedRef.current?.(sessionId, false)
+  }, [sessionId])
   useEffect(() => {
     const key = `${sessionId}:${closedEarlier}`
     const sameOwner = ownerId !== null && prevOwnerRef.current === ownerId
@@ -1132,6 +1112,39 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
     load(undefined)
     return () => { generation.current += 1 }
   }, [sessionId, closedEarlier])
+  // Runs AFTER the [sessionId, closedEarlier] reset effect and gates on both
+  // `view.sessionId === sessionId` and `!busy.current` so switching chats or silently
+  // rolling over to a new part never lets stale previous-session `view` trigger a false
+  // 'done' verdict before the new session's first page loads.
+  useEffect(() => {
+    if (jumpState === null || jumpDoneFor.current === jumpState) return undefined
+    if (view.sessionId !== sessionId || busy.current) return undefined
+    if (jumpFor.current !== jumpState) {
+      jumpFor.current = jumpState
+      jumpPages.current = 0
+      jumpRetried.current = false
+    }
+    const step = earlierJumpStep(view, { messageId: jumpState.messageId, pages: jumpPages.current, retried: jumpRetried.current })
+    if (step === 'page') {
+      jumpPages.current += 1
+      load(view.cursor)
+    } else if (step === 'retry') {
+      jumpRetried.current = true
+      jumpPages.current += 1
+      const retryCursor = view.cursor
+      const timer = setTimeout(() => load(retryCursor), 1000)
+      return () => clearTimeout(timer)
+    } else if (step === 'hit') {
+      jumpDoneFor.current = jumpState
+    } else if (step === 'done' || step === 'error' || step === 'capped') {
+      jumpDoneFor.current = jumpState
+      actions.finishEarlierJump?.(step === 'error' ? 'error' : step === 'capped' ? 'limited' : 'done')
+    }
+    // 'hit' stops steering silently: the row mounts with the loaded page and the DOM
+    // driver highlights it. 'capped' explicitly signals 'limited' so the driver reports
+    // the "further back" hint immediately instead of waiting for maxDurationMs.
+    return undefined
+  }, [jumpState, view, sessionId])
   useLayoutEffect(() => {
     const pending = restore.current
     restore.current = null

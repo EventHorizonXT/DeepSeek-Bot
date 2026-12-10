@@ -112,19 +112,69 @@ export function jumpToMountedMessage(root, target, currentSession, isCurrent) {
 }
 
 const PAGE_GAP_MS = 150
+let earlierContinuationSeq = 0
+
+const sessionSnapshot = session => (typeof session?.getSnapshot === 'function' ? session.getSnapshot() : session)
 
 /**
- * Adapt a DSH session-controller session object to the paging interface
- * `jumpToMessageThroughHistory` consumes. `loadOlder` never throws: a failing page
- * resolves inside the controller and simply ends at the cap or the end of the stream,
- * which `failed()` surfaces through `historyLoadStatus`.
+ * Adapt a DSH session-controller `SessionFace` (or a lazy getter returning one) to the
+ * paging interface `jumpToMessageThroughHistory` consumes. Lifecycle state is read
+ * through the public `getSnapshot()` contract (falling back to plain test stubs).
+ * `loadOlder` never throws: a failing page resolves inside the controller and surfaces
+ * through `snapshot.historyLoadStatus === 'error'`.
  */
-export const sessionHistoryPaging = (session) => session === undefined || session === null ? null : {
-  ready: () => session.openState === 'open',
-  hasMore: () => session.hasMore === true,
-  loading: () => session.loadingOlder === true,
-  failed: () => session.historyLoadStatus === 'error',
-  loadOlder: () => { void session.loadOlder() },
+export const sessionHistoryPaging = (sessionOrGetter) => {
+  if (sessionOrGetter === undefined || sessionOrGetter === null) return null
+  const resolve = typeof sessionOrGetter === 'function' ? sessionOrGetter : () => sessionOrGetter
+  return {
+    ready: () => sessionSnapshot(resolve())?.openState === 'open',
+    hasMore: () => sessionSnapshot(resolve())?.hasMore === true,
+    loading: () => sessionSnapshot(resolve())?.loadingOlder === true,
+    failed: () => sessionSnapshot(resolve())?.historyLoadStatus === 'error',
+    loadOlder: () => {
+      const session = resolve()
+      if (session && typeof session.loadOlder === 'function') void session.loadOlder()
+    },
+  }
+}
+
+/**
+ * True only when a group session has collapsed earlier parts rendered inline above a
+ * handoff trigger (`EarlierParts`). Single-part rooms and rooms whose current part began
+ * as a clean part (history kept behind the closed `CleanPartHistory` modal) have no
+ * inline earlier-parts surface to steer.
+ */
+export function hasInlineEarlierParts(room, sessionId) {
+  const ownParts = Array.isArray(room?.ownParts) ? room.ownParts : []
+  if (ownParts.length === 0) return false
+  const currentId = room?.sessionId ?? room?.id
+  const index = sessionId === currentId ? ownParts.length : ownParts.indexOf(sessionId)
+  if (index <= 0) return false
+  const cleanParts = Array.isArray(room?.cleanParts) ? room.cleanParts : []
+  return !cleanParts.includes(ownParts[index - 1])
+}
+
+/**
+ * Build the `jumpToMessageThroughHistory` continuation adapter that coordinates with
+ * `EarlierParts` through the shared `ui` store. Each continuation owns a unique jump id
+ * so cancellation or completion only clears its own `ui.jumpEarlier` state.
+ */
+export function createEarlierContinuation({ sessionId, messageId, room, ui, isMounted }) {
+  if (typeof messageId !== 'string' || !messageId.startsWith('line:')) return undefined
+  if (!hasInlineEarlierParts(room, sessionId)) return undefined
+  const id = ++earlierContinuationSeq
+  const own = () => {
+    const current = ui.getSnapshot()?.jumpEarlier
+    return current?.id === id ? current : null
+  }
+  return {
+    start: () => ui.set(state => ({ ...state, jumpEarlier: { id, sessionId, messageId, status: 'loading' } })),
+    ...(typeof isMounted === 'function' ? { mounted: () => isMounted(sessionId) === true } : {}),
+    done: () => own()?.status === 'done',
+    limited: () => own()?.status === 'limited',
+    failed: () => own()?.status === 'error',
+    cancel: () => ui.set(state => (state?.jumpEarlier?.id === id ? { ...state, jumpEarlier: null } : state)),
+  }
 }
 
 /**
@@ -144,17 +194,25 @@ export const sessionHistoryPaging = (session) => session === undefined || sessio
  * earlier parts the host pages separately. `continuation` drives and reports that
  * second channel:
  * - start(): tell the earlier-parts surface to walk its pages back
+ * - mounted?(): whether an earlier-parts surface is mounted to answer `start()`
  * - done(): the earlier parts ran out — the conversation is truly exhausted
+ * - limited?(): the earlier parts hit their automatic page cap — report 'limited'
  * - failed(): the earlier parts failed to load — the search cannot complete
- * When it is given, the end of the session stream is not the end of the search: the
- * driver keeps polling the DOM while earlier parts load, for at most `maxDurationMs`,
- * and reports 'limited' (try scrolling up) instead of the false 'exhausted'.
+ * - cancel?(): release any shared UI jump state when the jump ends or is cancelled
  *
  * `onFinished` fires exactly once with 'found' | 'exhausted' | 'limited' | 'unavailable',
  * unless the jump is cancelled or superseded first — a cancelled jump never reports.
  * @returns {() => void} cancel the jump
  */
-export function jumpToMessageThroughHistory(root, target, currentSession, isCurrent, paging, { settleMs = 2000, maxPages = 20, maxDurationMs = 45_000, continuation, onFinished } = {}) {
+export function jumpToMessageThroughHistory(root, target, currentSession, isCurrent, paging, {
+  settleMs = 2000,
+  maxPages = 20,
+  maxDurationMs = 45_000,
+  notReadyTimeoutMs = 5000,
+  continuationMountTimeoutMs = 1500,
+  continuation,
+  onFinished,
+} = {}) {
   if (root !== null && typeof root === 'object') cancelJumpToMountedMessage(root)
   const started = Date.now()
   let timer = 0
@@ -165,13 +223,21 @@ export function jumpToMessageThroughHistory(root, target, currentSession, isCurr
   let lastPageAt = 0
   let pageFailures = 0
   let notReadySince = null
-  let wasLoading = false
+  let awaitingPage = false
   let continuationStarted = false
+  let continuationStartedAt = 0
+  let continuationStopped = false
+  const stopContinuation = () => {
+    if (!continuationStarted || continuationStopped) return
+    continuationStopped = true
+    try { continuation?.cancel?.() } catch {}
+  }
   const cancel = () => {
     if (cancelled) return
     cancelled = true
     clearTimeout(timer)
     if (root !== null && typeof root === 'object' && jumps.get(root) === cancel) jumps.delete(root)
+    stopContinuation()
   }
   const finish = (result) => {
     if (finished || cancelled) return
@@ -179,6 +245,7 @@ export function jumpToMessageThroughHistory(root, target, currentSession, isCurr
     outcome = outcome ?? result ?? 'unavailable'
     clearTimeout(timer)
     if (root !== null && typeof root === 'object' && jumps.get(root) === cancel) jumps.delete(root)
+    stopContinuation()
     if (isCurrent()) onFinished?.(outcome)
   }
   const tick = () => {
@@ -205,25 +272,26 @@ export function jumpToMessageThroughHistory(root, target, currentSession, isCurr
     // Beyond the hard cap a jump must always resolve: while earlier parts still load,
     // the honest verdict is "further back", not "not found".
     if (now - started >= maxDurationMs) { finish(continuation ? 'limited' : 'exhausted'); return }
-    if (paging.loading?.() === true) { wasLoading = true; timer = setTimeout(tick, 50); return }
-    if (paging.failed?.() === true) {
-      // A failed page must not burn the page budget on a retry loop: one retry is
-      // reasonable, a stream of them means the history cannot be loaded at all.
-      pageFailures += 1
-      if (pageFailures >= 2) { finish('unavailable'); return }
-    } else if (wasLoading) {
-      // A page completed without an error: the failure streak is over.
-      pageFailures = 0
+    if (paging.loading?.() === true) { awaitingPage = true; timer = setTimeout(tick, 50); return }
+    if (awaitingPage) {
+      awaitingPage = false
+      if (paging.failed?.() === true) {
+        // Count each real load cycle once so a fast failure (< PAGE_GAP_MS) still gets
+        // one retry instead of burning the retry budget while waiting out the gap.
+        pageFailures += 1
+        if (pageFailures >= 2) { finish('unavailable'); return }
+      } else {
+        // A page completed without an error: the failure streak is over.
+        pageFailures = 0
+      }
     }
-    wasLoading = false
     if (paging.ready?.() !== true) {
-      // The stream is not open yet, and a cold stream reports hasMore false before it
-      // has loaded anything — readiness must gate every verdict. An unopenable history
-      // (never opened, or lost mid-paging) resolves as unavailable rather than polling
-      // forever: no progress for five straight seconds has no other end.
-      if (pages === 0 && now - started >= settleMs) { finish('unavailable'); return }
+      // The stream is not open yet (or binding is still arriving after async refresh),
+      // and a cold stream reports hasMore false before it has loaded anything — readiness
+      // must gate every verdict. An unopenable history resolves as unavailable after
+      // notReadyTimeoutMs rather than polling forever.
       notReadySince = notReadySince ?? now
-      if (pages > 0 && now - notReadySince >= 5000) { finish('unavailable'); return }
+      if (now - notReadySince >= notReadyTimeoutMs) { finish('unavailable'); return }
       timer = setTimeout(tick, 100)
       return
     }
@@ -231,15 +299,25 @@ export function jumpToMessageThroughHistory(root, target, currentSession, isCurr
     if (paging.hasMore?.() !== true) {
       // The session stream is exhausted. A conversation that continues in collapsed
       // earlier parts is not: start that channel once, then keep polling the DOM
-      // while it loads — the end of it is the end of the search, and its failure
-      // is a load failure, not "not found".
+      // while it loads — the end of it is the end of the search, hitting its page cap
+      // reports 'limited' immediately, and its failure is a load failure, not "not found".
       if (continuation) {
         if (!continuationStarted) {
           continuationStarted = true
+          continuationStartedAt = now
           try { continuation.start?.() } catch {}
         }
         if (continuation.failed?.() === true) { finish('unavailable'); return }
-        if (!continuation.done()) { timer = setTimeout(tick, 100); return }
+        if (continuation.limited?.() === true) { finish('limited'); return }
+        if (continuation.done?.() === true) { finish('exhausted'); return }
+        if (typeof continuation.mounted === 'function'
+          && continuation.mounted() !== true
+          && now - continuationStartedAt >= continuationMountTimeoutMs) {
+          finish('exhausted')
+          return
+        }
+        timer = setTimeout(tick, 100)
+        return
       }
       finish('exhausted')
       return
@@ -248,6 +326,7 @@ export function jumpToMessageThroughHistory(root, target, currentSession, isCurr
     if (now - lastPageAt < PAGE_GAP_MS) { timer = setTimeout(tick, lastPageAt + PAGE_GAP_MS - now + 10); return }
     pages += 1
     lastPageAt = now
+    awaitingPage = true
     try { paging.loadOlder() } catch { finish('unavailable'); return }
     timer = setTimeout(tick, 50)
   }
