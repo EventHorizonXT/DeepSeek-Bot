@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AppState } from 'react-native'
+import { AppState, Platform } from 'react-native'
 import type { RpcClient } from '../../../link/src/index.ts'
 import { callBot, callBotState, openLink, type TeamState } from '../connection.ts'
 import { isAccountAuthError } from './cloud-auth-core.ts'
+import { probeDocumentStaging } from './document-staging.ts'
 import { ensureUnlock } from './gate'
 import { createNoticeCursor, type NoticeCursorAnswer } from './notices.ts'
 import { OPTIMISTIC, optimistic, withWrites, type Write } from './optimistic.ts'
@@ -146,8 +147,8 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
 
   const call = useCallback(async (endpoint: string, payload: unknown = {}) => {
     const client = clientRef.current
-    if (client === undefined) throw offline()
-    const releaseTransfer = endpoint === 'file-download' ? acquireTransferHold() : undefined
+    if (client === undefined || hostRef.current !== computer.hostDeviceId) throw offline()
+    const releaseTransfer = endpoint === 'file-download' || endpoint === 'stage-file' || endpoint === 'stage-image' ? acquireTransferHold() : undefined
     try {
       await ensureUnlock(endpoint)
       if (clientRef.current !== client) throw offline()
@@ -178,7 +179,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
     } finally {
       releaseTransfer?.()
     }
-  }, [apply])
+  }, [apply, computer.hostDeviceId])
 
   useEffect(() => {
     let stopped = false
@@ -390,6 +391,14 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
         failStreak = 0
         activeBoot = helloResult.boot
         setHello(helloResult)
+        if (Platform.OS === 'android' && !helloResult.capabilities.includes('stage-file')) {
+          const connectedClient = client
+          void probeDocumentStaging((endpoint, payload) => callBot(connectedClient, endpoint, payload)).then(supported => {
+            if (supported && !stopped && clientRef.current === connectedClient) {
+              setHello({ ...helloResult, capabilities: [...helloResult.capabilities, 'stage-file'] })
+            }
+          })
+        }
         setOnline(true)
         setError(null)
         setAuthError(null)

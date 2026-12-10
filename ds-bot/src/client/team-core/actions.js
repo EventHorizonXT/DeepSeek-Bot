@@ -685,10 +685,15 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
       ui.set(state => ({ ...state, toast: { text: error?.message ?? String(error), token: Date.now() } }))
     },
     // A message with no failure behind it (a review that expired, a window without the
-    // column, or `/new-part` feedback): a toast, but not in the client-error log.
+    // column, dictation notices, or `/new-part` feedback): a toast, not in the error log.
     notice: (text, options) => ui.set(state => ({
       ...state,
-      toast: { text, ...(options?.tone ? { tone: options.tone } : {}), token: Date.now() },
+      toast: {
+        text,
+        ...(options?.tone ? { tone: options.tone } : {}),
+        ...(options?.action && typeof options.action.run === 'function' ? { action: options.action } : {}),
+        token: Date.now(),
+      },
     })),
     dismissToast: token => ui.set(state => (state.toast && (token === undefined || state.toast.token === token) ? { ...state, toast: null } : state)),
     noteTurnTime: (sessionId, turn, key, time) => {

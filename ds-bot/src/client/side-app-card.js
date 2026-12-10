@@ -1,12 +1,13 @@
-// The chat card an `open_canvas` / `open_reader` / `open_live_preview` call leaves:
+// The chat row an `open_canvas` / `open_reader` / `open_live_preview` call leaves:
 // which file or localhost preview, and a button that opens it again. Everything it needs
-// is in the call's own arguments and result, so a card from an earlier part draws the
+// is in the call's own arguments and result, so a row from an earlier part draws the
 // same, and a click reopens it with the host proving the target again.
 import { createElement as h } from 'react'
 import { CanvasIcon, LivePreviewIcon, ReaderIcon } from './side-app-icons.js'
 import { descriptorFromResult } from './side-apps.js'
 import { contentText } from './text.js'
 import { t } from './i18n.js'
+import { DeepViewRow } from './ui/deep-view.js'
 
 const APPS = {
   open_canvas: { app: 'canvas', Icon: CanvasIcon, label: () => t('Canvas app') },
@@ -38,10 +39,16 @@ export function SideAppCard({ tool, done, isError, content, arg, sessionId, acti
     if (!descriptor) return
     void Promise.resolve(actions.openSideApp(sessionId, descriptor, { reopen: true })).catch(error => actions.reportError?.(error, 'side-app-open'))
   }
-  return h('div', { className: 'bt-sapp-card', 'data-failed': failed || undefined, 'data-app': meta.app },
-    h('span', { className: 'bt-sapp-card-ico', 'aria-hidden': true }, h(meta.Icon)),
-    h('span', { className: 'bt-sapp-card-text' },
-      h('span', { className: 'bt-sapp-card-name' }, cardTitle(meta, descriptor, path, arg)),
-      h('span', { className: 'bt-sapp-card-sub' }, failed ? t("Couldn't open {path}", { path }) : done ? path : t('Opening {path}…', { path }))),
-    descriptor ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: reopen }, t('Open')) : null)
+  return h(DeepViewRow, {
+    className: 'bt-sapp-card',
+    icon: meta.Icon,
+    label: cardTitle(meta, descriptor, path, arg),
+    summary: failed ? t("Couldn't open {path}", { path }) : done ? path : t('Opening {path}…', { path }),
+    phase: done ? 'end' : 'start',
+    isError: failed,
+    headerAction: descriptor
+      ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: reopen }, t('Open'))
+      : null,
+    dataAttrs: { 'data-failed': failed || undefined, 'data-app': meta.app },
+  })
 }
