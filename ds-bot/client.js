@@ -74117,6 +74117,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
   const accountsSeq = (0, import_react77.useRef)(0);
   const loadSeq = (0, import_react77.useRef)(0);
   const latestViewRef = (0, import_react77.useRef)(null);
+  const latestLoadPromiseRef = (0, import_react77.useRef)(null);
   const loadAccounts = () => {
     const mine = ++accountsSeq.current;
     return call("local-agent-accounts").then((next) => {
@@ -74133,7 +74134,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
     const mine = ++loadSeq.current;
     setFailed(false);
     let loaded = null;
-    return run2(call(endpoint).then((next) => {
+    const task = run2(call(endpoint).then((next) => {
       loaded = next;
       if (mine !== loadSeq.current) return next;
       latestViewRef.current = next;
@@ -74144,7 +74145,15 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
     }, (err) => {
       if (mine === loadSeq.current) setFailed(true);
       throw err;
-    })).then((ok) => ok ? mine === loadSeq.current ? loaded : latestViewRef.current ?? loaded : null);
+    })).then((ok) => {
+      if (!ok) return null;
+      if (mine === loadSeq.current) return loaded;
+      const latest = latestLoadPromiseRef.current;
+      if (latest && latest !== task) return latest.then((newer) => newer ?? latestViewRef.current ?? loaded);
+      return latestViewRef.current ?? loaded;
+    });
+    latestLoadPromiseRef.current = task;
+    return task;
   };
   (0, import_react77.useEffect)(() => {
     void load("local-agents");
