@@ -1898,6 +1898,8 @@ test('adaptRoomItem preserves presented files on group Bot messages for ChatRows
   assert.equal(adapted.messageId, 'line:1')
   assert.equal(adapted.kind, 'post')
   assert.deepEqual(adapted.presented, [file])
+  assert.equal(adaptRoomItem({ id: '42', kind: 'user', text: 'Hello', time: 101 }).seq, 42)
+  assert.equal(adaptRoomItem({ id: 'call-1:0', kind: 'user', text: 'Steered', time: 102 }).seq, undefined)
 })
 
 test('composer stays editable when bot.waiting has a model, focuses on card click, and respects IME composition end', async () => {
