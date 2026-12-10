@@ -2755,8 +2755,8 @@ export function SessionTranscript({
     rows: committedTargetRows,
     initialSpeakers: sliceSpeakers,
     initialPrevTime: slicePrevTime,
-    wrapVirtualRow: !classic && virtualActive ? 'committed' : null,
-  }), [baseRowProps, classic, virtualActive, committedTargetRows, sliceSpeakers, slicePrevTime])
+    wrapVirtualRow: virtualActive ? 'committed' : null,
+  }), [baseRowProps, virtualActive, committedTargetRows, sliceSpeakers, slicePrevTime])
   const liveElements = classic
     ? (classicSplit.trailing.length === 0 && rowParts.live.length === 0
       ? []
