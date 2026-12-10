@@ -731,6 +731,15 @@ export function install(rt) {
   // Explicit single-place composition of domain route tables (#3140 Step 2).
   registerChannelRoutes('diagnostics', diagnosticsRoutes(rt))
   registerChannelRoutes('telemetry', telemetryRoutes(rt))
+  registerChannelRoutes('sidebar', {
+    'pin-order': {
+      handler: async ({ body }) => {
+        await rt.load()
+        await rt.reorderPinned(body)
+        return view()
+      },
+    },
+  })
   registerChannelRoutes('side-app', sideAppRoutes(rt))
   registerChannelRoutes('cloud-auth', cloudAuthRoutes(rt))
   registerChannelRoutes('xai-plan', xaiPlanRoutes(rt))
