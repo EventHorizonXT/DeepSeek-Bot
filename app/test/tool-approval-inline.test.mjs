@@ -11,8 +11,10 @@ const { outputFiles } = await build({
   stdin: {
     contents: `
       export { ToolCallCard } from './ui/src/tool-card.js'
-      export { ApprovalDock } from './ui/src/approval-dock.js'
-      export { ApprovalDock as LazyApprovalDockWrapper } from './ui/src/lazy-client/approval-dock-lazy.js'
+      export { ApprovalTail } from './ui/src/approval-tail.js'
+      export { ApprovalTail as LazyApprovalTailWrapper } from './ui/src/lazy-client/approval-tail-lazy.js'
+      export { makeTailContext } from '../ds-bot/src/client/request-registry.js'
+      export { approvalCallKey, approvalCardKey } from '../ds-bot/src/client/approval-match.js'
     `,
     resolveDir: appDir,
     loader: 'js',
@@ -103,7 +105,7 @@ function loadHarness() {
     document: { activeElement: null, querySelector: () => null },
     module: { exports: {} },
     exports: {},
-    require: id => (id === 'react' ? reactStub : {}),
+    require: id => (id === 'react' ? reactStub : id === 'react-dom' ? { createPortal: n => n } : {}),
   }
   sandbox.globalThis = sandbox
   runInNewContext(outputFiles[0].text, sandbox)
@@ -158,8 +160,8 @@ function loadHarness() {
   return { exports: sandbox.module.exports, mount, all }
 }
 
-test('Classic ToolCallCard renders pending approval inline, skips settled calls, registers noteCards, and suppresses ApprovalDock + lazy wrapper until unmount', () => {
-  const { exports: { ToolCallCard, ApprovalDock, LazyApprovalDockWrapper }, mount, all } = loadHarness()
+test('Classic ToolCallCard renders pending approval inline, skips settled calls, registers approvalNoteKeys, and suppresses ApprovalTail + lazy wrapper until unmount', () => {
+  const { exports: { ToolCallCard, ApprovalTail, LazyApprovalTailWrapper, makeTailContext, approvalCallKey, approvalCardKey }, mount, all } = loadHarness()
   const cards = {}
   const actions = {
     noteCards(sessionId, ids, delta) {
@@ -179,6 +181,12 @@ test('Classic ToolCallCard renders pending approval inline, skips settled calls,
   }
   const useWork = sel => sel({ approvals: [approval] })
   const useCards = sel => sel(cards)
+  const makeCtx = () => makeTailContext({
+    sessionId: 'classic-1',
+    hooks: { useWork, useCards },
+    actions,
+    readOnly: false,
+  })
 
   // Settled call (phase: 'result') never draws a live approval card.
   const settledInst = mount(ToolCallCard, {
@@ -200,43 +208,33 @@ test('Classic ToolCallCard renders pending approval inline, skips settled calls,
     hooks: { useWork },
     readOnly: false,
   })
-  const dockInst = mount(ApprovalDock, {
-    sessionId: 'classic-1',
-    useWork,
-    useCards,
-    actions,
-    readOnly: false,
-  })
-  const lazyDockInst = mount(LazyApprovalDockWrapper, {
-    sessionId: 'classic-1',
-    useWork,
-    useCards,
-    actions,
-    readOnly: false,
-  })
+  const tailInst = mount(ApprovalTail, { ctx: makeCtx() })
+  const lazyTailInst = mount(LazyApprovalTailWrapper, { ctx: makeCtx() })
 
   try {
     const toolTree = toolInst.render()
     assert.equal(all(toolTree, n => n.props?.['data-approval-card'] === '').length, 1, 'approval renders inline under the tool call')
-    assert.equal(cards['classic-1']['approval:ap-inline-1'], 1, 'inline approval registers noteCards synchronously via useLayoutEffect')
+    assert.equal(cards['classic-1'][approvalCallKey('call-run-1')], 1, 'inline approval registers call key synchronously via useLayoutEffect')
+    assert.equal(cards['classic-1'][approvalCardKey('ap-inline-1')], 1, 'inline approval registers card id key synchronously via useLayoutEffect')
 
-    // Because the approval is shown inline, both ApprovalDock and its lazy wrapper stay hidden.
-    assert.equal(dockInst.render(), null)
-    assert.equal(lazyDockInst.render(), null)
+    // Because the approval is shown inline, both ApprovalTail and its lazy wrapper stay hidden.
+    assert.equal(tailInst.render({ ctx: makeCtx() }), null)
+    assert.equal(lazyTailInst.render({ ctx: makeCtx() }), null)
   } finally {
     toolInst.unmount()
-    lazyDockInst.unmount()
+    lazyTailInst.unmount()
   }
 
-  // Once the inline tool call unmounts, noteCards drops to 0 and ApprovalDock takes over as fallback.
-  assert.equal(cards['classic-1']['approval:ap-inline-1'], 0)
-  const fallbackTree = dockInst.render()
-  assert.equal(all(fallbackTree, n => n.props?.['data-approval-dock'] === '').length, 1)
-  dockInst.unmount()
+  // Once the inline tool call unmounts, noteCards drops to 0 and ApprovalTail takes over as fallback.
+  assert.equal(cards['classic-1'][approvalCallKey('call-run-1')], 0)
+  assert.equal(cards['classic-1'][approvalCardKey('ap-inline-1')], 0)
+  const fallbackTree = tailInst.render({ ctx: makeCtx() })
+  assert.equal(all(fallbackTree, n => n.props?.['data-approval-card'] === '').length, 1)
+  tailInst.unmount()
 })
 
-test('subagent approval with colliding callId never hijacks parent ToolCallCard and stays in fallback ApprovalDock', () => {
-  const { exports: { ToolCallCard, ApprovalDock }, mount, all } = loadHarness()
+test('subagent approval with colliding callId never hijacks parent ToolCallCard and stays visible in ApprovalTail even while parent call_0 is drawn inline', () => {
+  const { exports: { ToolCallCard, ApprovalTail, makeTailContext, approvalCardKey }, mount, all } = loadHarness()
   const cards = {}
   const actions = {
     noteCards(sessionId, ids, delta) {
@@ -244,6 +242,15 @@ test('subagent approval with colliding callId never hijacks parent ToolCallCard 
       for (const id of ids) bucket[id] = (bucket[id] ?? 0) + delta
     },
     answerApproval() {},
+  }
+  const parentApproval = {
+    id: 'ap-parent-collision',
+    sessionId: 'classic-parent-1',
+    callId: 'call_0',
+    callTurn: 1,
+    tool: 'bash',
+    detail: { code: 'echo parent' },
+    answerable: true,
   }
   const subApproval = {
     id: 'ap-sub-collision',
@@ -254,8 +261,14 @@ test('subagent approval with colliding callId never hijacks parent ToolCallCard 
     detail: { code: 'echo sub' },
     answerable: true,
   }
-  const useWork = sel => sel({ approvals: [subApproval] })
+  const useWork = sel => sel({ approvals: [parentApproval, subApproval] })
   const useCards = sel => sel(cards)
+  const makeCtx = () => makeTailContext({
+    sessionId: 'classic-parent-1',
+    hooks: { useWork, useCards },
+    actions,
+    readOnly: false,
+  })
 
   const parentTool = mount(ToolCallCard, {
     block: { callId: 'call_0', name: 'bash', phase: 'start', turn: 1 },
@@ -265,19 +278,19 @@ test('subagent approval with colliding callId never hijacks parent ToolCallCard 
     hooks: { useWork },
     readOnly: false,
   })
-  const parentDock = mount(ApprovalDock, {
-    sessionId: 'classic-parent-1',
-    useWork,
-    useCards,
-    actions,
-    readOnly: false,
-  })
+  const parentTail = mount(ApprovalTail, { ctx: makeCtx() })
   try {
-    assert.equal(all(parentTool.render(), n => n.props?.['data-approval-card'] === '').length, 0, 'parent call must not hijack subagent approval')
-    assert.equal(cards['classic-parent-1']?.['approval:ap-sub-collision'] ?? 0, 0)
-    assert.equal(all(parentDock.render(), n => n.props?.['data-approval-dock'] === '').length, 1, 'subagent approval remains answerable in fallback dock')
+    // Parent call_0 draws ONLY parentApproval, never subApproval.
+    const parentTree = parentTool.render()
+    assert.equal(all(parentTree, n => n.props?.['data-approval-card'] === '').length, 1, 'parent call draws only its own approval')
+    assert.equal(cards['classic-parent-1']?.[approvalCardKey('ap-parent-collision')], 1)
+    assert.equal(cards['classic-parent-1']?.[approvalCardKey('ap-sub-collision')] ?? 0, 0)
+    // ApprovalTail suppresses parentApproval (drawn inline) but MUST still render subApproval despite colliding call_0!
+    const tailTree = parentTail.render({ ctx: makeCtx() })
+    const tailCards = all(tailTree, n => n.props?.['data-approval-card'] === '')
+    assert.equal(tailCards.length, 1, 'subagent approval remains answerable in fallback RequestTail')
   } finally {
     parentTool.unmount()
-    parentDock.unmount()
+    parentTail.unmount()
   }
 })
