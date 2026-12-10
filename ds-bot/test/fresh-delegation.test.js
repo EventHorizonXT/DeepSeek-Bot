@@ -730,12 +730,29 @@ test('fresh: true crash after session creation before bind is cleaned up idempot
   // 3. Boot a fresh host instance over the same home directory + persisted session store.
   host2 = await startHost(makeSeed(), { home: sharedHome, reuseHome: true, persistedSessions, archivedSet })
 
-  // Startup adoptLiveWork must NEVER rebind crashed fresh works onto Reviewer's continuous main chat.
+  // P1 (#W267): restart recovery of the crashed unbound fresh work MUST notify the caller
+  // with a visible unread failure receipt (never silent/read), unblocking parent waits.
+  const fgA = host2.rt.coordDb.getForegroundWork('a')
+  assert.ok(fgA, 'caller foreground work must exist on restart')
+  const unreadBeforeAdopt = host2.rt.coordDb.listInbox(fgA.workId, { unreadOnly: true })
+  const restartReceipt = unreadBeforeAdopt.find(m => m.kind === 'result' && m.payload?.replyTo === crashedWorkBefore.workId)
+  assert.ok(restartReceipt, 'caller inbox must receive a visible unread result receipt for crashed unbound fresh work')
+  assert.equal(restartReceipt.readAt ?? null, null, 'caller failure receipt must remain unread until delivered')
+  assert.equal(restartReceipt.acked ?? 0, 0, 'caller failure receipt must not be pre-acked')
+  assert.match(String(restartReceipt.payload?.renderedText ?? ''), /did not complete before restart/)
+
+  // Startup adoptLiveWork must NEVER rebind crashed fresh works onto Reviewer's continuous main chat,
+  // and delivers the visible restart failure receipt to Chief (caller 'a').
   await host2.rt.adoptLiveWork?.()
   assert.equal(host2.agentOf('b').calls.length, 0, 'startup recovery must never rebind crashed fresh work onto main chat')
+  assert.ok(
+    host2.agentOf('a').calls.some(([kind, msg]) => kind === 'followup' && /did not complete before restart/.test(textOf(msg?.content))),
+    'caller must be woken with the visible restart failure receipt',
+  )
 
-  // Also inject a second still-idle unbound crash work (post-load) to verify reconcileFreshDelegations
-  // directly converges still-idle unbound works even if hydrate did not pre-fence them.
+  // Also inject a second still-idle unbound crash work whose parent is a waiting task work,
+  // verifying reconcileFreshDelegations directly converges it, notifies & wakes the waiting parent.
+  const waitingParentId = 'w-waiting-parent-caller'
   const idleCrashWorkId = 'w-idle-unbound-crash'
   const idleCrashSid = 'fresh-orphan-idle'
   persistedSessions.set(idleCrashSid, {
@@ -744,16 +761,43 @@ test('fresh: true crash after session creation before bind is cleaned up idempot
     updatedAt: Date.now(),
   })
   host2.rt.coordDb.createWork({
+    workId: waitingParentId,
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: `task:${waitingParentId}`,
+    status: 'waiting',
+    sessionId: 'a',
+  })
+  host2.rt.coordDb.createWork({
     workId: idleCrashWorkId,
+    workRef: 'W99',
     botId: 'b',
     kind: 'task',
     logicalAddress: `task:${idleCrashWorkId}`,
     status: 'idle',
+    parentWorkId: waitingParentId,
     meta: { fresh: true, freshPendingBind: true, pendingSessionBind: true },
+  })
+  host2.rt.coordDb.createCall({
+    callId: `c_${idleCrashWorkId}`,
+    parentWorkId: waitingParentId,
+    childWorkId: idleCrashWorkId,
+    callerBotId: 'a',
+    calleeBotId: 'b',
+    returnAddress: `task:${waitingParentId}`,
   })
 
   // First reconcile cleans both orphan sessions, closes CLI handles, and converges both unbound works.
   await host2.rt.reconcileFreshDelegations()
+
+  // Waiting parent work must receive visible unread receipt, close its wait, and wake out of `waiting`.
+  const parentInbox = host2.rt.coordDb.listInbox(waitingParentId, { unreadOnly: true })
+  const parentReceipt = parentInbox.find(m => m.kind === 'result' && m.payload?.replyTo === idleCrashWorkId)
+  assert.ok(parentReceipt, 'waiting parent task must receive visible unread failure receipt from reconcile')
+  assert.equal(parentReceipt.acked ?? 0, 0)
+  assert.match(String(parentReceipt.payload?.renderedText ?? ''), /#W99.*did not complete before restart/)
+  assert.equal(host2.rt.coordDb.listWaits({ workId: waitingParentId, status: 'open' }).length, 0, 'parent wait on crashed unbound work must be closed')
+  assert.notEqual(host2.rt.coordDb.getWork(waitingParentId).status, 'waiting', 'waiting parent must wake out of waiting state')
 
   assert.equal(archivedSet.has(crashedSid), true, 'crashed orphan session must be archived on restart reconcile')
   assert.equal(archivedSet.has(idleCrashSid), true, 'still-idle crashed orphan session must be archived on reconcile')
@@ -801,4 +845,135 @@ test('fresh: true crash after session creation before bind is cleaned up idempot
   assert.equal(host2.rt.coordDb.getWork(crashedWorkBefore.workId).status, 'stopped')
   assert.equal(host2.rt.coordDb.getWork(idleCrashWorkId).status, 'stopped')
   assert.equal(archivedSet.has(normalSid), false)
+})
+
+test('reconcileFreshDelegations vs concurrent bind race: never archives concurrently bound session and rejects bind after reconcile claim', async (t) => {
+  const host = await startHost()
+  t.after(host.stop)
+
+  const db = host.rt.coordDb
+  db.ensureForegroundWork({ botId: 'a', sessionId: 'a' })
+  db.ensureForegroundWork({ botId: 'b', sessionId: 'b' })
+
+  // Case A: work starts unbound in reconcile's initial snapshot, but completes binding
+  // concurrently WHILE reconcile is awaiting async sessionController.list().
+  const raceWorkId = 'w-concurrent-bind-wins'
+  const raceSid = 'fresh-race-bound-s1'
+  host.persistedSessions.set(raceSid, {
+    sessionId: raceSid,
+    title: `[ds-bot:fresh-work:${raceWorkId}] Reviewer · Concurrent bind`,
+    updatedAt: Date.now(),
+  })
+  db.createWork({
+    workId: raceWorkId,
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: `task:${raceWorkId}`,
+    status: 'idle',
+    meta: { fresh: true, freshPendingBind: true, pendingSessionBind: true },
+  })
+
+  const origList = host.ctx.sessionController.list
+  let boundDuringScan = false
+  host.ctx.sessionController.list = async (...args) => {
+    const res = await origList(...args)
+    if (!boundDuringScan) {
+      boundDuringScan = true
+      // Simulate concurrent bind committing BEFORE reconcile finishes scanning sessions.
+      db.transaction(() => {
+        db.updateWorkMeta(raceWorkId, (meta) => {
+          const next = { ...meta, fresh: true, freshSessionId: raceSid }
+          delete next.freshPendingBind
+          return next
+        })
+        db.rebindSession(raceWorkId, raceSid, {
+          enqueue: true,
+          clearPendingBind: true,
+          reason: 'fresh_session_bound',
+        })
+      })
+    }
+    return res
+  }
+
+  await host.rt.reconcileFreshDelegations()
+  host.ctx.sessionController.list = origList
+
+  assert.equal(boundDuringScan, true, 'concurrent bind must have executed during async session discovery')
+  assert.equal(host.archivedSet.has(raceSid), false, 'reconcile must NEVER archive a session that bound concurrently during scan')
+  assert.equal(host.archivedSessions.some(item => item.sid === raceSid), false)
+  const raceWorkAfter = db.getWork(raceWorkId)
+  assert.equal(raceWorkAfter.status, 'queued', 'concurrently bound work must NOT be stopped by stale-snapshot reconcile')
+  assert.equal(raceWorkAfter.sessionId, raceSid)
+  assert.equal(host.rt.isFreshDelegationSession(raceSid), true, 'reconcile must preserve and restore ownership for concurrently bound session')
+
+  // Case B: reconcile claims cleanup ownership (`freshReconciling: true`) BEFORE tools.js
+  // enters its bind transaction -> bind transaction must reject and roll back the newly created session.
+  let claimedWorkId
+  const origOpenFresh = host.rt.openFreshDelegationSession
+  host.rt.openFreshDelegationSession = async (bot, opts) => {
+    const opened = await origOpenFresh(bot, opts)
+    claimedWorkId = opts?.workId
+    // Simulate reconciler atomically claiming cleanup right before tools.js's bind transaction runs.
+    db.updateWorkMeta(claimedWorkId, meta => ({ ...meta, freshReconciling: true }))
+    return opened
+  }
+
+  await assert.rejects(
+    () => host.tool('delegate_work', { to: 'Reviewer', goal: 'Bind loses to reconcile claim', fresh: true }, 'a'),
+    /already claimed or reconciled/,
+  )
+  host.rt.openFreshDelegationSession = origOpenFresh
+
+  assert.ok(claimedWorkId, 'workId must have been created before claim')
+  const rejectedSid = host.createdSessions.at(-1).sessionId
+  assert.equal(host.archivedSet.has(rejectedSid), true, 'rejected concurrent fresh session must be archived via rollback')
+  assert.equal(host.rt.isFreshDelegationSession(rejectedSid), false)
+  assert.equal(host.rt.chatOwners.has(rejectedSid), false)
+  assert.equal(host.rt.taskOwners.has(rejectedSid), false)
+  assert.ok(host.closedLocalAgents.some(item => item.sid === rejectedSid && item.reason === 'fresh-delegation-rollback'))
+  assert.equal(host.agentOf(rejectedSid).calls.length, 0, 'rolled-back session must never execute')
+  const claimedWork = db.getWork(claimedWorkId)
+  assert.equal(claimedWork.sessionId ?? null, null, 'rejected bind must NOT bind sessionId to claimed work')
+  assert.equal(claimedWork.meta?.freshReconciling, true, 'rejected bind rollback must preserve reconciler claim marker')
+})
+
+test('fresh: true fails closed when ctx.sessions.flush fails or returns false', async (t) => {
+  const host = await startHost()
+  t.after(host.stop)
+
+  const origFlush = host.ctx.sessions.flush
+
+  // Sub-case 1: flush throws I/O error
+  host.ctx.sessions.flush = async (session) => {
+    if (session?.id?.startsWith('fresh-s')) throw new Error('disk full during metadata flush')
+    return origFlush(session)
+  }
+  await assert.rejects(
+    () => host.tool('delegate_work', { to: 'Reviewer', goal: 'Flush error test', fresh: true }, 'a'),
+    /disk full during metadata flush/,
+  )
+  const failedFlushSid1 = host.createdSessions[0].sessionId
+  assert.equal(host.archivedSet.has(failedFlushSid1), true, 'session must be archived on flush throw')
+  assert.equal(host.rt.isFreshDelegationSession(failedFlushSid1), false)
+  assert.ok(host.closedLocalAgents.some(item => item.sid === failedFlushSid1 && item.reason === 'fresh-delegation-rollback'))
+  assert.equal(host.agentOf(failedFlushSid1).calls.length, 0)
+  assert.equal(host.agentOf('b').calls.length, 0)
+
+  // Sub-case 2: flush resolves to false (unflushed / non-durable)
+  host.ctx.sessions.flush = async (session) => {
+    if (session?.id?.startsWith('fresh-s')) return false
+    return origFlush(session)
+  }
+  await assert.rejects(
+    () => host.tool('delegate_work', { to: 'Reviewer', goal: 'Flush false test', fresh: true }, 'a'),
+    /Failed to persist metadata for fresh delegation session/,
+  )
+  const failedFlushSid2 = host.createdSessions[1].sessionId
+  assert.equal(host.archivedSet.has(failedFlushSid2), true, 'session must be archived when flush returns false')
+  assert.equal(host.rt.isFreshDelegationSession(failedFlushSid2), false)
+  assert.ok(host.closedLocalAgents.some(item => item.sid === failedFlushSid2 && item.reason === 'fresh-delegation-rollback'))
+  assert.equal(host.agentOf(failedFlushSid2).calls.length, 0)
+  assert.equal(host.agentOf('b').calls.length, 0)
+  assert.equal(host.rt.coordDb.listWorks({ botId: 'b', activeOnly: true }).filter(w => w.kind === 'task').length, 0)
 })

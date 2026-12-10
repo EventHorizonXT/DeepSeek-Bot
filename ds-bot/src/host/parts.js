@@ -3062,41 +3062,94 @@ export function install(rt) {
         const next = { ...meta, freshReconciled: true }
         delete next.freshPendingBind
         delete next.pendingSessionBind
+        delete next.freshReconciling
         return next
       })
     } catch {}
   }
-  const settleUnboundFreshWork = (coordDb, work, { reason = 'Interrupted before isolated fresh session binding completed.', markReconciled = false } = {}) => {
-    if (!coordDb || coordDb.isClosed?.() || coordDb.readonly || !work?.workId) return false
+  const isWorkActiveAndUnboundFresh = (current) => {
+    if (!current || current.meta?.fresh !== true) return false
+    const terminal = current.status === 'done' || current.status === 'failed' || current.status === 'stopped'
+    if (terminal) return false
+    if (current.meta?.freshReconciling === true || current.meta?.freshReconciled === true) return false
+    const currentBoundSid = boundFreshSessionIdOf(current)
+    if (currentBoundSid !== undefined && current.meta?.freshPendingBind !== true) return false
+    if (typeof current.sessionId === 'string' && current.sessionId !== '' && current.meta?.freshPendingBind !== true) return false
+    if ((current.lastConsumedSeq ?? 0) > 0 || (current.deliveryAttempt ?? 0) > 0) return false
+    return current.meta?.freshPendingBind === true || currentBoundSid === undefined
+  }
+  const claimAndStopUnboundFreshWork = (coordDb, workId, {
+    reason = 'Interrupted before isolated fresh session binding completed.',
+    kick = true,
+  } = {}) => {
+    if (!coordDb || coordDb.isClosed?.() || coordDb.readonly || !workId) {
+      return { claimed: false, settled: false, woke: false }
+    }
     try {
-      return coordDb.transaction(() => {
-        const current = coordDb.getWork(work.workId)
-        if (!current) return false
-        const terminal = current.status === 'done' || current.status === 'failed' || current.status === 'stopped'
-        const needsMetaUpdate = current.meta?.freshPendingBind === true
-          || current.meta?.pendingSessionBind === true
-          || (markReconciled && current.meta?.freshReconciled !== true)
-        if (needsMetaUpdate) {
-          coordDb.updateWorkMeta?.(current.workId, (meta) => {
-            const next = { ...meta }
-            delete next.freshPendingBind
-            delete next.pendingSessionBind
-            if (markReconciled) next.freshReconciled = true
-            return next
-          })
+      const outcome = coordDb.transaction(() => {
+        const current = coordDb.getWork(workId)
+        if (!current || current.meta?.fresh !== true) {
+          return { claimed: false, settled: false, woke: false, current }
         }
-        if (terminal) return false
+        const terminal = current.status === 'done' || current.status === 'failed' || current.status === 'stopped'
+        if (terminal) {
+          if (current.meta?.freshPendingBind === true || current.meta?.pendingSessionBind === true) {
+            coordDb.updateWorkMeta?.(current.workId, (meta) => {
+              const next = { ...meta }
+              delete next.freshPendingBind
+              delete next.pendingSessionBind
+              return next
+            })
+          }
+          return { claimed: false, alreadyTerminal: true, settled: false, woke: false, current: coordDb.getWork(workId) }
+        }
+        if (isFreshWorkInFlight(workId) || !isWorkActiveAndUnboundFresh(current)) {
+          return { claimed: false, settled: false, woke: false, current }
+        }
+        // Atomically claim cleanup ownership (`freshReconciling`) and close the unbound work
+        // BEFORE archiving any discovered session, so a concurrent bind transaction cannot race
+        // past this point and attach a live session to a work being cleaned up.
+        coordDb.updateWorkMeta?.(current.workId, (meta) => {
+          const next = { ...meta, freshReconciling: true }
+          delete next.freshPendingBind
+          delete next.pendingSessionBind
+          return next
+        })
+        const targetName = rt.botOf(current.botId)?.name ?? current.title ?? 'The other Bot'
+        const tag = current.workRef ? ` #${current.workRef}` : ''
+        const summary = `Work${tag} handed to ${targetName} in a fresh isolated context did not finish setting up before DS Bot restarted.`
         const res = coordDb.stopWork(current.workId, {
           reason,
           by: 'system',
           cascadeChildren: true,
-          notifyParents: false,
+          notifyParents: true,
+          summary,
+          resultMeta: {
+            role: 'reply',
+            abandoned: true,
+            abandonedReason: 'restart',
+            replyTo: current.workId,
+            ...(current.workRef ? { workRef: current.workRef } : {}),
+            senderName: targetName,
+            renderedText: `[Work${tag} · ${targetName} did not complete before restart]\n${summary}`,
+            source: {
+              replyTo: current.workId,
+              ...(current.workRef ? { workRef: current.workRef } : {}),
+              senderName: targetName,
+              abandoned: true,
+            },
+          },
         })
-        return res?.settled === true
+        const woke = (res?.wokenParents?.length ?? 0) > 0 || (res?.wokenAskers?.length ?? 0) > 0
+        return { claimed: true, settled: res?.settled === true, woke, current: coordDb.getWork(workId) }
       })
+      if (kick && outcome.woke) {
+        void rt.kickScheduler?.().catch(() => {})
+      }
+      return outcome
     } catch (error) {
-      rt.warn('ds-bot: closing unbound fresh delegation %s failed: %s', work.workId, error)
-      return false
+      rt.warn('ds-bot: closing unbound fresh delegation %s failed: %s', workId, error)
+      return { claimed: false, settled: false, woke: false }
     }
   }
   const hydrateActiveFreshDelegations = () => {
@@ -3118,8 +3171,9 @@ export function install(rt) {
         // Fence crashed pending-bind fresh works on boot before startup recovery can
         // rebind them onto the target Bot's continuous main chat; leave `freshReconciled`
         // unset so `reconcileFreshDelegations()` still discovers and archives any orphan session.
+        // Defer scheduler kick (`kick: false`) to startup recovery's post-reconcile kick.
         if (!readOnly() && !coordDb.readonly && !isFreshWorkInFlight(work.workId)) {
-          settleUnboundFreshWork(coordDb, work, { markReconciled: false })
+          claimAndStopUnboundFreshWork(coordDb, work.workId, { kick: false })
         }
         continue
       }
@@ -3160,7 +3214,15 @@ export function install(rt) {
       sessionId = await rt.createSession(sessionTitle, { dir, bot })
       const createdSession = ctx.get?.('agents')?.get?.(sessionId)?.session ?? ctx.sessions?.get?.(sessionId)
       if (createdSession !== undefined && typeof ctx.sessions?.flush === 'function') {
-        await ctx.sessions.flush(createdSession).catch(() => {})
+        try {
+          const flushed = await ctx.sessions.flush(createdSession)
+          if (flushed === false) {
+            throw new Error(`Failed to persist metadata for fresh delegation session ${sessionId}`)
+          }
+        } catch (error) {
+          rt.warn('ds-bot: metadata flush for fresh delegation of %s failed; aborting fresh delegation: %s', bot.name, error)
+          throw error
+        }
       }
       const picked = await freshRoute(bot, undefined, sessionId, dir)
       if (picked !== undefined) await selectRoute({ name: bot.name }, sessionId, picked)
@@ -3456,26 +3518,69 @@ export function install(rt) {
       }
     }
     for (const work of freshWorks) {
-      const terminal = work.status === 'done' || work.status === 'failed' || work.status === 'stopped'
-      const boundSid = boundFreshSessionIdOf(work)
-      const discoveredSids = sessionsByWorkId.get(work.workId)
-      const unboundPending = !terminal && (work.meta?.freshPendingBind === true || boundSid === undefined)
-      if (unboundPending) {
-        if (isFreshWorkInFlight(work.workId)) continue
-        const candidates = new Set()
-        if (boundSid !== undefined) candidates.add(boundSid)
-        if (discoveredSids !== undefined) {
-          for (const sid of discoveredSids) candidates.add(sid)
-        }
-        let allArchived = discoveryReliable
-        for (const sid of candidates) {
-          if (!await archiveOrphanSession(sid, work)) allArchived = false
-        }
-        settleUnboundFreshWork(coordDb, work, { markReconciled: allArchived })
-        continue
+      // Re-read LIVE work state after async session discovery so a concurrent bind
+      // transaction that completed during discovery is never archived as an orphan.
+      let liveWork
+      try {
+        liveWork = coordDb.getWork(work.workId)
+      } catch {
+        liveWork = undefined
       }
-      if (terminal || rt.botOf(work.botId) === undefined) {
-        if (terminal && work.meta?.freshReconciled === true && (boundSid === undefined || archivedSet?.has(boundSid) || reconciledOrphanSessions.has(boundSid))) {
+      if (!liveWork || liveWork.meta?.fresh !== true) continue
+      let terminal = liveWork.status === 'done' || liveWork.status === 'failed' || liveWork.status === 'stopped'
+      let boundSid = boundFreshSessionIdOf(liveWork)
+      const discoveredSids = sessionsByWorkId.get(liveWork.workId)
+      const unboundPending = !terminal && (liveWork.meta?.freshPendingBind === true || boundSid === undefined)
+      if (unboundPending) {
+        if (isFreshWorkInFlight(liveWork.workId)) continue
+        // Atomically verify & claim cleanup ownership in SQLite BEFORE archiving any session.
+        const claim = claimAndStopUnboundFreshWork(coordDb, liveWork.workId, { kick: true })
+        if (!claim.claimed) {
+          const latest = claim.current ?? (() => {
+            try { return coordDb.getWork(liveWork.workId) } catch { return undefined }
+          })()
+          if (!latest || latest.meta?.fresh !== true) continue
+          liveWork = latest
+          terminal = liveWork.status === 'done' || liveWork.status === 'failed' || liveWork.status === 'stopped'
+          boundSid = boundFreshSessionIdOf(liveWork)
+          // If a concurrent bind completed before we claimed, fall through to preserve it;
+          // only clean up if it became terminal meanwhile.
+          if (!terminal) {
+            if (boundSid !== undefined && liveWork.meta?.freshPendingBind !== true && rt.botOf(liveWork.botId) !== undefined) {
+              if (!freshDelegations.has(boundSid)) {
+                freshDelegations.set(boundSid, {
+                  sessionId: boundSid,
+                  botId: liveWork.botId,
+                  workId: liveWork.workId,
+                  createdAt: liveWork.createdAt ?? Date.now(),
+                  retiring: false,
+                })
+                attachFreshDelegationOwner(boundSid, liveWork.botId)
+                rt.syncScopedSession?.(boundSid)
+              }
+            }
+            continue
+          }
+        } else {
+          liveWork = claim.current ?? liveWork
+          const candidates = new Set()
+          const claimedBoundSid = boundFreshSessionIdOf(liveWork)
+          if (claimedBoundSid !== undefined) candidates.add(claimedBoundSid)
+          if (discoveredSids !== undefined) {
+            for (const sid of discoveredSids) candidates.add(sid)
+          }
+          let allArchived = discoveryReliable
+          for (const sid of candidates) {
+            if (!await archiveOrphanSession(sid, liveWork)) allArchived = false
+          }
+          if (allArchived) {
+            markFreshWorkReconciled(coordDb, liveWork.workId)
+          }
+          continue
+        }
+      }
+      if (terminal || rt.botOf(liveWork.botId) === undefined) {
+        if (terminal && liveWork.meta?.freshReconciled === true && (boundSid === undefined || archivedSet?.has(boundSid) || reconciledOrphanSessions.has(boundSid))) {
           continue
         }
         const candidates = new Set()
@@ -3485,28 +3590,32 @@ export function install(rt) {
         }
         let allArchived = boundSid !== undefined || discoveryReliable
         for (const sid of candidates) {
-          if (!await archiveOrphanSession(sid, work)) allArchived = false
+          if (!await archiveOrphanSession(sid, liveWork)) allArchived = false
         }
-        if (terminal && allArchived && work.meta?.freshReconciled !== true) {
-          markFreshWorkReconciled(coordDb, work.workId)
+        if (terminal && allArchived && liveWork.meta?.freshReconciled !== true) {
+          markFreshWorkReconciled(coordDb, liveWork.workId)
         }
         continue
       }
       // Active, properly bound fresh work: preserve it and restore ownership.
       if (discoveredSids !== undefined) {
         for (const sid of discoveredSids) {
-          if (sid !== boundSid) await archiveOrphanSession(sid, work)
+          if (sid === boundSid) continue
+          const latestBound = (() => {
+            try { return boundFreshSessionIdOf(coordDb.getWork(liveWork.workId)) } catch { return boundSid }
+          })()
+          if (sid !== latestBound) await archiveOrphanSession(sid, liveWork)
         }
       }
       if (!freshDelegations.has(boundSid)) {
         freshDelegations.set(boundSid, {
           sessionId: boundSid,
-          botId: work.botId,
-          workId: work.workId,
-          createdAt: work.createdAt ?? Date.now(),
+          botId: liveWork.botId,
+          workId: liveWork.workId,
+          createdAt: liveWork.createdAt ?? Date.now(),
           retiring: false,
         })
-        attachFreshDelegationOwner(boundSid, work.botId)
+        attachFreshDelegationOwner(boundSid, liveWork.botId)
         rt.syncScopedSession?.(boundSid)
       }
     }

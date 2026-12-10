@@ -789,6 +789,18 @@ export function install(rt) {
         await rt.closeFreshDelegationSession?.(sid, { botId: target.id, reason: 'fresh-delegation-rollback', immediate: true }).catch(() => {})
       }
       const dropFreshWorkIntent = () => {
+        if (fresh && typeof rt.coordDb?.getWork === 'function') {
+          try {
+            const current = rt.coordDb.getWork(created.workId)
+            // If restart/crash reconciliation already claimed cleanup ownership (`freshReconciling`
+            // or `freshReconciled`), or another path already bound a session, leave the work record intact.
+            if (current?.meta?.freshReconciling === true
+              || current?.meta?.freshReconciled === true
+              || (typeof current?.sessionId === 'string' && current.sessionId !== '')) {
+              return
+            }
+          } catch {}
+        }
         if (fresh && typeof rt.coordDb?.updateWorkMeta === 'function') {
           try {
             rt.coordDb.updateWorkMeta(created.workId, (meta) => {
@@ -813,6 +825,12 @@ export function install(rt) {
             const currentWork = rt.coordDb.getWork(created.workId)
             if (!currentWork || currentWork.status === 'done' || currentWork.status === 'failed' || currentWork.status === 'stopped') {
               throw new Error('Delegated work ended before its fresh isolated session finished opening.')
+            }
+            if (currentWork.meta?.freshReconciling === true || currentWork.meta?.freshReconciled === true || currentWork.meta?.freshPendingBind !== true) {
+              throw new Error('Delegated work was already claimed or reconciled before its fresh isolated session could bind.')
+            }
+            if (typeof currentWork.sessionId === 'string' && currentWork.sessionId !== '') {
+              throw new Error('Delegated work was already bound to another session before its fresh isolated session could bind.')
             }
             rt.coordDb.updateWorkMeta?.(created.workId, (meta) => {
               const next = { ...meta, fresh: true, freshSessionId }
