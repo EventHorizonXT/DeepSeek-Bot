@@ -101,6 +101,7 @@ interface PhysicalSocket {
   address: string
   openedAt: number
   admissionOverdraft: boolean
+  generation: number
 }
 
 const RELAY_CAPABILITY = 'transport.relay'
@@ -134,7 +135,7 @@ class DirectError extends Error {
  */
 export class DirectHostLink {
   private readonly options: DirectHostLinkOptions
-  private readonly upgradeRejector: UpgradeRejector
+  private upgradeRejector: UpgradeRejector
   private server?: Server
   private wss?: WebSocketServer
   private heartbeat?: ReturnType<typeof setInterval>
@@ -144,12 +145,14 @@ export class DirectHostLink {
   private readonly socketsByAddr = new Map<string, number>()
   private readonly physicalSockets = new Set<PhysicalSocket>()
   private admissionOverdrafts = 0
+  private generation = 0
   private running = false
   private currentStatus: HostLinkStatus = 'stopped'
   private lastError?: string
   private boundHost?: string
   private boundPort?: number
   private startPromise?: Promise<void>
+  private stopPromise?: Promise<void>
   private readonly statusWaiters = new Set<() => void>()
 
   constructor(options: DirectHostLinkOptions) {
@@ -181,16 +184,12 @@ export class DirectHostLink {
 
   start(): void {
     if (this.running) return
+    const gen = ++this.generation
     this.running = true
+    this.stopPromise = undefined
     this.lastError = undefined
     this.setStatus('connecting')
-    this.startPromise = this.listen().catch((error: unknown) => {
-      this.cleanupServerOnFailure()
-      if (!this.running) return
-      this.running = false
-      this.lastError = error instanceof Error ? error.message : String(error)
-      this.setStatus('offline')
-    })
+    this.startPromise = this.listen(gen)
   }
 
   async waitOnline(timeoutMs = 10_000): Promise<void> {
@@ -214,6 +213,9 @@ export class DirectHostLink {
   }
 
   async stop(): Promise<void> {
+    if (!this.running && this.stopPromise !== undefined) return this.stopPromise
+    const stoppedGen = this.generation
+    const stopToken = ++this.generation
     this.running = false
     const pending = this.startPromise
     this.startPromise = undefined
@@ -222,56 +224,83 @@ export class DirectHostLink {
       this.heartbeat = undefined
     }
     for (const peer of [...this.peers]) {
-      this.closePeer(peer)
+      if (peer.record.generation <= stoppedGen) this.closePeer(peer)
     }
-    this.peers.clear()
-    this.upgradeRejector.destroyAll()
-    this.destroyPhysicalSockets()
+    const rejector = this.upgradeRejector
+    this.upgradeRejector = createUpgradeRejector(this.options.upgradeRejectTimeoutMs)
+    rejector.destroyAll()
+    this.destroyPhysicalSockets(stoppedGen)
     const wss = this.wss
     this.wss = undefined
     wss?.close()
     const server = this.server
     this.server = undefined
-    if (server !== undefined) {
-      server.closeAllConnections()
-      await new Promise<void>(resolve => {
-        if (!server.listening) {
-          try { server.close(() => resolve()) } catch { resolve() }
-          return
-        }
-        server.close(() => resolve())
-      })
-    }
-    if (pending !== undefined) await pending.catch(() => {})
-    this.upgradeRejector.destroyAll()
-    this.destroyPhysicalSockets()
     this.boundHost = undefined
     this.boundPort = undefined
-    this.setStatus('stopped')
+
+    const closing = (async () => {
+      if (server !== undefined) {
+        server.closeAllConnections()
+        await new Promise<void>(resolve => {
+          if (!server.listening) {
+            try { server.close(() => resolve()) } catch { resolve() }
+            return
+          }
+          server.close(() => resolve())
+        })
+      }
+      if (pending !== undefined) await pending.catch(() => {})
+      for (const peer of [...this.peers]) {
+        if (peer.record.generation <= stoppedGen) this.closePeer(peer)
+      }
+      rejector.destroyAll()
+      this.destroyPhysicalSockets(stoppedGen)
+      if (this.generation === stopToken) {
+        this.boundHost = undefined
+        this.boundPort = undefined
+        this.setStatus('stopped')
+      }
+    })()
+
+    this.stopPromise = closing
+    try {
+      await closing
+    } finally {
+      if (this.stopPromise === closing) this.stopPromise = undefined
+    }
   }
 
-  private cleanupServerOnFailure(): void {
+  private cleanupListener(
+    gen: number,
+    server: Server | undefined,
+    wss: WebSocketServer | undefined,
+    rejector: UpgradeRejector | undefined,
+  ): void {
     for (const peer of [...this.peers]) {
-      this.closePeer(peer)
+      if (peer.record.generation === gen) this.closePeer(peer)
     }
-    this.peers.clear()
-    this.upgradeRejector.destroyAll()
-    this.destroyPhysicalSockets()
-    const wss = this.wss
-    this.wss = undefined
+    rejector?.destroyAll()
+    this.destroyPhysicalSockets(gen, true)
+    if (this.wss === wss) this.wss = undefined
     try { wss?.close() } catch {}
-    const server = this.server
-    this.server = undefined
+    if (this.server === server) this.server = undefined
     if (server !== undefined) {
       try { server.closeAllConnections() } catch {}
       try { server.close() } catch {}
     }
-    this.boundHost = undefined
-    this.boundPort = undefined
+    if (this.generation === gen) {
+      if (this.heartbeat !== undefined) {
+        clearInterval(this.heartbeat)
+        this.heartbeat = undefined
+      }
+      this.boundHost = undefined
+      this.boundPort = undefined
+    }
   }
 
-  private destroyPhysicalSockets(): void {
+  private destroyPhysicalSockets(generation: number, exact = false): void {
     for (const record of [...this.physicalSockets]) {
+      if (exact ? record.generation !== generation : record.generation > generation) continue
       this.releasePhysicalSocket(record)
       if (!record.socket.destroyed) {
         if (record.socket.listenerCount('error') === 0) record.socket.on('error', () => {})
@@ -425,105 +454,128 @@ export class DirectHostLink {
     else this.socketsByAddr.set(record.address, current - 1)
   }
 
-  private async listen(): Promise<void> {
-    const wss = new WebSocketServer({
-      noServer: true,
-      maxPayload: MAX_RELAY_FRAME_BYTES,
-      perMessageDeflate: false,
-    })
-    const server = createServer((req, res) => {
-      const pathname = (req.url ?? '').split('?')[0]
-      if (req.method === 'GET' && pathname === '/healthz') {
-        res.writeHead(200, { 'content-type': 'text/plain' }).end('ok\n')
-        return
-      }
-      if (req.method === 'GET' && pathname === '/v1/auth-info') {
-        res.writeHead(200, {
-          'content-type': 'application/json; charset=utf-8',
-          'cache-control': 'no-store',
-          'x-content-type-options': 'nosniff',
-        }).end(JSON.stringify({ authMode: 'off' }))
-        return
-      }
-      res.writeHead(404).end()
-    })
-    server.on('upgrade', (req, socket, head) => {
-      if (socket.destroyed || socket.closed) return
-      if (!this.running || this.server !== server) {
-        socket.on('error', () => {})
-        try { socket.destroy() } catch {}
-        return
-      }
-      let pathname = ''
-      try {
-        pathname = new URL(req.url ?? '/', 'http://local').pathname
-      } catch {
-        this.upgradeRejector.reject(socket, 'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
-        return
-      }
-      if (pathname !== LINK_PATH) {
-        this.upgradeRejector.reject(socket, 'HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
-        return
-      }
-      // DirectHostLink serves no /web/ page, so any browser-supplied Origin is refused
-      // to prevent DNS-rebinding or cross-origin pages from probing the local listener.
-      if (req.headers.origin !== undefined) {
-        this.upgradeRejector.reject(socket, 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
-        return
-      }
-      const address = req.socket.remoteAddress ?? 'unknown'
-      if (!this.admitPhysicalSocket(address)) {
-        const status = this.physicalSockets.size >= this.maxPhysicalSockets() ? '503 Service Unavailable' : '429 Too Many Requests'
-        this.upgradeRejector.reject(socket, `HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`)
-        return
-      }
-      if (socket.destroyed || socket.closed) return
-      const record: PhysicalSocket = { socket, address, openedAt: Date.now(), admissionOverdraft: false }
-      this.physicalSockets.add(record)
-      this.socketsByAddr.set(address, (this.socketsByAddr.get(address) ?? 0) + 1)
-      socket.once('close', () => this.releasePhysicalSocket(record))
-      wss.handleUpgrade(req, socket, head, ws => this.acceptPeer(ws, address, record))
-    })
+  private async listen(gen: number): Promise<void> {
+    let wss: WebSocketServer | undefined
+    let server: Server | undefined
+    let rejector: UpgradeRejector | undefined
+    try {
+      wss = new WebSocketServer({
+        noServer: true,
+        maxPayload: MAX_RELAY_FRAME_BYTES,
+        perMessageDeflate: false,
+      })
+      rejector = createUpgradeRejector(this.options.upgradeRejectTimeoutMs)
+      server = createServer((req, res) => {
+        const pathname = (req.url ?? '').split('?')[0]
+        if (req.method === 'GET' && pathname === '/healthz') {
+          res.writeHead(200, { 'content-type': 'text/plain' }).end('ok\n')
+          return
+        }
+        if (req.method === 'GET' && pathname === '/v1/auth-info') {
+          res.writeHead(200, {
+            'content-type': 'application/json; charset=utf-8',
+            'cache-control': 'no-store',
+            'x-content-type-options': 'nosniff',
+          }).end(JSON.stringify({ authMode: 'off' }))
+          return
+        }
+        res.writeHead(404).end()
+      })
+      const activeWss = wss
+      const activeServer = server
+      const activeRejector = rejector
+      activeServer.on('upgrade', (req, socket, head) => {
+        if (socket.destroyed || socket.closed) return
+        if (!this.running || this.generation !== gen || this.server !== activeServer) {
+          socket.on('error', () => {})
+          try { socket.destroy() } catch {}
+          return
+        }
+        let pathname = ''
+        try {
+          pathname = new URL(req.url ?? '/', 'http://local').pathname
+        } catch {
+          activeRejector.reject(socket, 'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
+          return
+        }
+        if (pathname !== LINK_PATH) {
+          activeRejector.reject(socket, 'HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
+          return
+        }
+        // DirectHostLink serves no /web/ page, so any browser-supplied Origin is refused
+        // to prevent DNS-rebinding or cross-origin pages from probing the local listener.
+        if (req.headers.origin !== undefined) {
+          activeRejector.reject(socket, 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+          return
+        }
+        const address = req.socket.remoteAddress ?? 'unknown'
+        if (!this.admitPhysicalSocket(address)) {
+          const status = this.physicalSockets.size >= this.maxPhysicalSockets() ? '503 Service Unavailable' : '429 Too Many Requests'
+          activeRejector.reject(socket, `HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`)
+          return
+        }
+        if (socket.destroyed || socket.closed) return
+        const record: PhysicalSocket = { socket, address, openedAt: Date.now(), admissionOverdraft: false, generation: gen }
+        this.physicalSockets.add(record)
+        this.socketsByAddr.set(address, (this.socketsByAddr.get(address) ?? 0) + 1)
+        socket.once('close', () => this.releasePhysicalSocket(record))
+        activeWss.handleUpgrade(req, socket, head, ws => {
+          if (!this.running || this.generation !== gen || this.server !== activeServer) {
+            this.releasePhysicalSocket(record)
+            try { ws.terminate() } catch {}
+            return
+          }
+          this.acceptPeer(ws, address, record)
+        })
+      })
 
-    this.wss = wss
-    this.server = server
+      this.wss = activeWss
+      this.server = activeServer
+      this.upgradeRejector = activeRejector
 
-    await new Promise<void>((resolve, reject) => {
-      const cleanup = (): void => {
-        server.off('error', onError)
-        server.off('listening', onListening)
-        server.off('close', onClose)
-      }
-      const onError = (error: Error): void => {
-        cleanup()
-        reject(error)
-      }
-      const onListening = (): void => {
-        cleanup()
-        resolve()
-      }
-      const onClose = (): void => {
-        cleanup()
-        resolve()
-      }
-      server.once('error', onError)
-      server.once('listening', onListening)
-      server.once('close', onClose)
-      server.listen(this.options.port, this.options.host)
-    })
+      await new Promise<void>((resolve, reject) => {
+        const cleanup = (): void => {
+          activeServer.off('error', onError)
+          activeServer.off('listening', onListening)
+          activeServer.off('close', onClose)
+        }
+        const onError = (error: Error): void => {
+          cleanup()
+          reject(error)
+        }
+        const onListening = (): void => {
+          cleanup()
+          resolve()
+        }
+        const onClose = (): void => {
+          cleanup()
+          resolve()
+        }
+        activeServer.once('error', onError)
+        activeServer.once('listening', onListening)
+        activeServer.once('close', onClose)
+        activeServer.listen(this.options.port, this.options.host)
+      })
 
-    if (!this.running || !server.listening) {
-      this.cleanupServerOnFailure()
-      return
+      if (!this.running || this.generation !== gen || this.server !== activeServer || !activeServer.listening) {
+        this.cleanupListener(gen, activeServer, activeWss, activeRejector)
+        return
+      }
+
+      const addr = activeServer.address() as AddressInfo
+      this.boundHost = addr.address
+      this.boundPort = addr.port
+      this.heartbeat = setInterval(() => this.beat(), HEARTBEAT_MS)
+      this.heartbeat.unref()
+      this.lastError = undefined
+      this.setStatus('online')
+    } catch (error: unknown) {
+      this.cleanupListener(gen, server, wss, rejector)
+      if (!this.running || this.generation !== gen) return
+      this.running = false
+      this.lastError = error instanceof Error ? error.message : String(error)
+      this.setStatus('offline')
     }
-
-    const addr = server.address() as AddressInfo
-    this.boundHost = addr.address
-    this.boundPort = addr.port
-    this.heartbeat = setInterval(() => this.beat(), HEARTBEAT_MS)
-    this.heartbeat.unref()
-    this.lastError = undefined
-    this.setStatus('online')
   }
 
   private beat(): void {

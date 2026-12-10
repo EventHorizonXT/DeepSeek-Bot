@@ -587,3 +587,118 @@ test('DirectHostLink 503 global saturation and pipelining peers on Gateway + Dir
     await server.close()
   }
 })
+
+test('DirectHostLink overlapping stop() completion never destroys a restarted generation\'s sockets or overwrites status', async () => {
+  const host = makeIdentity()
+  const link = new DirectHostLink({
+    host: '127.0.0.1',
+    port: 0,
+    identity: host,
+    upgradeRejectTimeoutMs: 60_000,
+    admits: () => false,
+    authorize: () => false,
+    handle: async () => null,
+  })
+  let ws: WsClient | undefined
+  let pinned: PinnedRejection | undefined
+  let releaseOldClose: (() => void) | undefined
+  try {
+    link.start()
+    await link.waitOnline()
+    assert.equal(link.status, 'online')
+
+    const oldServer = (link as unknown as { server: Server }).server
+    const origClose = oldServer.close.bind(oldServer)
+    let markOldCloseCalled!: () => void
+    const oldCloseCalled = new Promise<void>(resolve => { markOldCloseCalled = resolve })
+    const allowOldCloseReturn = new Promise<void>(resolve => { releaseOldClose = resolve })
+
+    // Deterministically suspend the old generation's stop() at `await server.close(...)`
+    // while still closing the OS listener socket cleanly underneath.
+    oldServer.close = ((cb?: (err?: Error) => void) => {
+      markOldCloseCalled()
+      return origClose(err => {
+        void allowOldCloseReturn.then(() => cb?.(err))
+      })
+    }) as Server['close']
+
+    const oldStop = link.stop()
+    await oldCloseCalled
+
+    // Restart the same instance while the previous stop() is still awaiting its listener close.
+    link.start()
+    await link.waitOnline()
+    assert.equal(link.status, 'online')
+    const newPort = link.listeningPort
+    assert.ok(typeof newPort === 'number' && newPort > 0)
+
+    const newServer = (link as unknown as { server: Server }).server
+    assert.notEqual(newServer, oldServer)
+    const physicalSockets = (link as unknown as {
+      physicalSockets: Set<{ socket: Duplex }>
+    }).physicalSockets
+    const peers = (link as unknown as { peers: Set<unknown> }).peers
+    const newRejector = (link as unknown as { upgradeRejector: { size: number } }).upgradeRejector
+
+    // Accept an active WebSocket connection on the restarted generation.
+    let wsClosed = false
+    ws = new WsClient(link.url!)
+    ws.once('close', () => { wsClosed = true })
+    await new Promise<void>((resolve, reject) => {
+      ws!.once('open', () => resolve())
+      ws!.once('error', reject)
+    })
+    assert.equal(physicalSockets.size, 1)
+    assert.equal(peers.size, 1)
+    const [newRecord] = [...physicalSockets]
+    assert.ok(newRecord)
+    assert.equal(newRecord.socket.destroyed, false)
+
+    // Also pin one half-open 403 rejection on the restarted generation to verify old stop()
+    // cannot invoke destroyAll() against the restarted generation's upgradeRejector.
+    let newRejectedServerSocket: Duplex | undefined
+    newServer.prependListener('upgrade', (_req, sock) => { newRejectedServerSocket = sock })
+    pinned = pinHalfOpenUpgrade(
+      newPort,
+      'GET /v1/link HTTP/1.1\r\nHost: localhost\r\nOrigin: https://evil.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n',
+    )
+    const reply = await pinned.response
+    assert.ok(reply.startsWith('HTTP/1.1 403'))
+    assert.ok(newRejectedServerSocket)
+    assert.equal(newRejectedServerSocket.destroyed, false)
+    assert.equal(newRejector.size, 1)
+
+    // Release the old generation's close callback and let the old stop() finish.
+    releaseOldClose!()
+    await oldStop
+
+    // The restarted generation's state, active connection, and rejector must all remain intact.
+    assert.equal(link.status, 'online', 'old stop() completion must not overwrite restarted status with stopped')
+    assert.equal(link.listeningPort, newPort, 'old stop() completion must not clear restarted listeningPort')
+    assert.equal(link.listeningHost, '127.0.0.1', 'old stop() completion must not clear restarted listeningHost')
+    assert.equal(physicalSockets.size, 1, 'old stop() completion must not purge restarted physicalSockets')
+    assert.equal(physicalSockets.has(newRecord), true, 'restarted physical socket record must remain tracked')
+    assert.equal(peers.size, 1, 'restarted peer must remain active')
+    assert.equal(newRecord.socket.destroyed, false, 'restarted server socket must not be destroyed by old stop()')
+    assert.equal(newRejector.size, 1, 'old stop() completion must not clear restarted upgradeRejector')
+    assert.equal(newRejectedServerSocket.destroyed, false, 'old stop() completion must not destroy restarted rejecting sockets')
+
+    await sleep(30)
+    assert.equal(wsClosed, false, 'restarted client WebSocket must stay open after old stop() completes')
+    assert.equal(ws.readyState, WsClient.OPEN)
+
+    // Now genuinely stop the restarted generation and confirm deterministic full cleanup.
+    await link.stop()
+    assert.equal(link.status, 'stopped')
+    assert.equal(physicalSockets.size, 0)
+    assert.equal(peers.size, 0)
+    assert.equal(newRecord.socket.destroyed, true)
+    assert.equal(newRejectedServerSocket.destroyed, true)
+    assert.equal(newRejector.size, 0)
+  } finally {
+    releaseOldClose?.()
+    pinned?.socket.destroy()
+    ws?.terminate()
+    await link.stop()
+  }
+})
