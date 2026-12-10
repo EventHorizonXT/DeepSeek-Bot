@@ -577,7 +577,12 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     phoneProbe: () => after(call('phone-probe')),
     phoneTest: server => call('phone-test', server === undefined ? {} : { server }),
     cloudAuthStatus: (refresh = false) => call('cloud-auth-status', { refresh }),
-    cloudAuthStart: provider => after(call('cloud-auth-start', { provider })),
+    cloudAuthStart: (provider, opts) => after(call('cloud-auth-start', {
+      provider,
+      ...(opts?.remote ? { remote: true } : {}),
+      ...(opts?.mode ? { mode: opts.mode } : {}),
+    })),
+    cloudAuthComplete: callbackUrl => after(call('cloud-auth-complete', { callbackUrl })),
     cloudAuthCancel: () => after(call('cloud-auth-cancel')),
     cloudAuthSignOut: () => after(call('cloud-auth-signout')),
     apiSet: settings => after(call('api-set', settings)),
