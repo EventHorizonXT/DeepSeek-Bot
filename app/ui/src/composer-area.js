@@ -1,36 +1,22 @@
 import { createElement as h, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { call } from '../../../ds-bot/src/client/api.js'
-import { BtwDock } from '../../../ds-bot/src/client/btw.js'
 import { ComposerPlus, ComposerVoice } from '../../../ds-bot/src/client/composer.js'
-import { AppAccessDock, ComputerHandoffDock } from '../../../ds-bot/src/client/computer.js'
-import { ConnectorDock, MailDock } from '../../../ds-bot/src/client/connectors.js'
 import { chatOfSession, keepDraft, keepDraftText, readDraftQuotes, readDraftText, takeDraft } from '../../../ds-bot/src/client/draft-keep.js'
 import { lruGet, lruSet } from '../../../ds-bot/src/client/lru.js'
 import { fileExtension, fileSizeText } from '../../../ds-bot/src/client/dsh-primitives.js'
 import { isImeComposing, runningEnterMode, sendsOnEnter, submitModeForKey } from '../../../ds-bot/src/client/enter-key.js'
-import { HandoffDock } from '../../../ds-bot/src/client/handoff-card.js'
 import { hostText, t } from '../../../ds-bot/src/client/i18n.js'
 import { ArrowUpIcon, CloseIcon, FileIcon, FolderIcon, PaperclipIcon, PlusIcon, StopIcon, TerminalIcon } from '../../../ds-bot/src/client/icons.js'
-import { LearningDock } from '../../../ds-bot/src/client/learning-card.js'
-import { MemberDock } from '../../../ds-bot/src/client/member-status.js'
-import { ModelChoiceDock } from '../../../ds-bot/src/client/model-menu.js'
 import { stepMenuFocus, useLinger, useViewport, viewBottom } from '../../../ds-bot/src/client/motion.js'
 import { hasEscapeLayer } from '../../../ds-bot/src/client/overlay-hooks.js'
 import { PasteCard, foldPastedText, pastedName } from '../../../ds-bot/src/client/paste-card.js'
 import { mergeRescuedDraft, readRescuedForChat } from '../../../ds-bot/src/client/question-draft.js'
-import { QuestionDock } from '../../../ds-bot/src/client/questions.js'
-import { SecretDock } from '../../../ds-bot/src/client/secret-card.js'
 import { newSendRequestId } from '../../../ds-bot/src/client/send-request.js'
 import { parseNewPartLine } from '../../../ds-bot/src/client/new-part-syntax.js'
 import { composeQuotedMessage, quotePreviewText } from '../../../ds-bot/src/client/text-annotation.js'
-import { WidgetDock } from '../../../ds-bot/src/client/widget-cell.js'
-import { WorkPauseDock } from '../../../ds-bot/src/client/work-pause-card.js'
-import { CardDock } from '../../../ds-bot/src/client/ui/card.js'
-import { ApprovalDock } from './approval-dock.js'
 import { ClassicControls, ContextMeter } from './classic-controls.js'
 import { ClassicSessionFeedbackDialog } from './classic-feedback.js'
-import { ClassicPlanReviewDock, ClassicQuestionDock } from './classic-questions.js'
 import { ComposerMenu, activeComposerTrigger, applyTriggerText, buildComposerMenuItems, buildSlashCommands, resolveClassicCommand } from './composer-menus.js'
 import { ImageLightbox } from './image-lightbox.js'
 import {
@@ -81,26 +67,9 @@ const EMPTY_LIST = Object.freeze([])
 const EMPTY_WORK = { bots: {}, approvals: [] }
 const EMPTY_SESSIONS = { ids: [], byId: {} }
 const NO_OBJ_HOOK = selector => selector(EMPTY_OBJ)
-const NO_LIST_HOOK = selector => selector(EMPTY_LIST)
 const NO_WORK_HOOK = selector => selector(EMPTY_WORK)
 const NO_SESSIONS_HOOK = selector => selector(EMPTY_SESSIONS)
 
-const MemoMemberDock = memo(MemberDock)
-const MemoModelChoiceDock = memo(ModelChoiceDock)
-const MemoQuestionDock = memo(QuestionDock)
-const MemoWidgetDock = memo(WidgetDock)
-const MemoSecretDock = memo(SecretDock)
-const MemoConnectorDock = memo(ConnectorDock)
-const MemoMailDock = memo(MailDock)
-const MemoWorkPauseDock = memo(WorkPauseDock)
-const MemoHandoffDock = memo(HandoffDock)
-const MemoComputerHandoffDock = memo(ComputerHandoffDock)
-const MemoAppAccessDock = memo(AppAccessDock)
-const MemoApprovalDock = memo(ApprovalDock)
-const MemoClassicPlanReviewDock = memo(ClassicPlanReviewDock)
-const MemoClassicQuestionDock = memo(ClassicQuestionDock)
-const MemoBtwDock = memo(BtwDock)
-const MemoLearningDock = memo(LearningDock)
 const MemoDesktopQueueDock = memo(DesktopQueueDock)
 const MemoSubagentReadOnlyBar = memo(SubagentReadOnlyBar)
 
@@ -1883,8 +1852,10 @@ export const Composer = memo(function Composer({
   const hasErrorAttachment = attachments.some(item => item.status === 'error')
   const attachmentSendBlocked = hasUploadingAttachment || hasErrorAttachment
   const isSending = (key, value, items) => [...activeSends].some(draft => sameSendDraft(draft, key, value, items))
-  const canSend = !disabled && !isSending(chatKey, composeQuotedMessage(quotes, text.trim()), attachments)
-    && !attachmentSendBlocked && (text.trim() !== '' || quotes.length > 0 || attachments.length > 0)
+  const hasDraft = text.trim() !== '' || quotes.length > 0 || attachments.length > 0
+  const sendingCurrentDraft = hasDraft && isSending(chatKey, composeQuotedMessage(quotes, text.trim()), attachments)
+  const sendBlocked = attachmentSendBlocked || (disabled && hasDraft)
+  const canSend = !disabled && !sendingCurrentDraft && !attachmentSendBlocked && hasDraft
   const submit = async (options = {}) => {
     const rawValue = text.trim()
     const stagedQuotes = (quotesRef.current ?? []).slice()
@@ -2556,11 +2527,13 @@ export const Composer = memo(function Composer({
       type: 'button',
       className: 'dsb-send',
       disabled: !canSend,
-      'data-blocked': attachmentSendBlocked ? '' : undefined,
-      'aria-label': sendLabel,
-      title: sendLabel,
+      'aria-busy': sendingCurrentDraft || undefined,
+      'data-sending': sendingCurrentDraft ? '' : undefined,
+      'data-blocked': !sendingCurrentDraft && sendBlocked ? '' : undefined,
+      'aria-label': sendingCurrentDraft ? t('Sending…') : sendLabel,
+      title: sendingCurrentDraft ? t('Sending…') : sendLabel,
       onClick: () => { void submit({ mode: running ? runningEnter : undefined }) },
-    }, h(ArrowUpIcon)))
+    }, sendingCurrentDraft ? h('span', { className: 'dsb-send-spin', 'aria-hidden': true }) : h(ArrowUpIcon)))
 
   return h('div', { className: 'dsb-composer-wrap' },
     h(FailedSendBar, {
@@ -2653,12 +2626,11 @@ export const Composer = memo(function Composer({
         trailingControls)))
 })
 
-// Bottom area (all Docks, Queue Dock, and Composer). Isolated from the live streaming
-// session subscription so streaming tokens never re-render the composer or any dock.
+// Bottom area (Member status line, Queue Dock, and Composer). All business cards live
+// in the conversation transcript tail (`ChatTail`); isolated from streaming frames.
 export const ComposerArea = memo(function ComposerArea({
   activeSessionId,
   viewedSessionId,
-  botId,
   isRoom,
   isClassic,
   name,
@@ -2687,14 +2659,7 @@ export const ComposerArea = memo(function ComposerArea({
   onExternalSessionControlsChange,
 }) {
   const useWork = hooks.useWork ?? NO_WORK_HOOK
-  const useUserQuestions = hooks.useUserQuestions ?? NO_LIST_HOOK
   const useSessionQueues = hooks.useSessionQueues ?? NO_OBJ_HOOK
-  const useCards = hooks.useCards ?? NO_OBJ_HOOK
-  const useHeldCards = hooks.useHeldCards ?? NO_OBJ_HOOK
-  const useComputer = hooks.useComputer ?? NO_OBJ_HOOK
-  const useBrowserHolds = hooks.useBrowserHolds ?? NO_OBJ_HOOK
-  const useBrowserTabs = hooks.useBrowserTabs ?? NO_OBJ_HOOK
-  const useBrowserPages = hooks.useBrowserPages ?? NO_OBJ_HOOK
 
   const subagentContinuable = Boolean(viewingSubagent && viewingSubagent.mode === 'continuable')
   const subagentReadOnly = Boolean(viewingSubagent && !subagentContinuable)
@@ -2743,32 +2708,10 @@ export const ComposerArea = memo(function ComposerArea({
   const dock = (dockName, element) => h(CardErrorBoundary, {
     name: `dock:${dockName}`,
     resetKey: composerSessionId,
-    raised: true,
     actions,
   }, element)
 
   return h('div', { ref: composerRootRef, className: 'dsb-composer-root' },
-    !viewingSubagent ? h(CardDock, null,
-      dock('member', h(MemoMemberDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useWork, useComputer, actions })),
-      dock('model-choice', h(MemoModelChoiceDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, actions })),
-      dock('question', h(MemoQuestionDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })),
-      !isRoom ? dock('widget', h(MemoWidgetDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })) : null,
-      !isRoom ? dock('secret', h(MemoSecretDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })) : null,
-      !isRoom ? dock('connector', h(MemoConnectorDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })) : null,
-      !isRoom ? dock('mail', h(MemoMailDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })) : null,
-      !isRoom ? dock('work-pause', h(MemoWorkPauseDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useWork, actions })) : null,
-      !isRoom ? dock('handoff', h(MemoHandoffDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, useBrowserHolds, useBrowserTabs, useBrowserPages, actions })) : null,
-      !isRoom ? dock('computer-handoff', h(MemoComputerHandoffDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, useComputer, actions })) : null,
-      !isRoom ? dock('app-access', h(MemoAppAccessDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, useComputer, actions })) : null,
-      !isRoom ? dock('approval', h(MemoApprovalDock, { botId, sessionId: activeSessionId, subagentSessionId: null, useWork, actions, readOnly })) : null,
-      !isRoom ? dock('classic-plan', h(MemoClassicPlanReviewDock, { sessionId: activeSessionId, useUserQuestions, useRoster: hooks.useRoster, actions, readOnly })) : null,
-      !isRoom ? dock('classic-question', h(MemoClassicQuestionDock, { sessionId: activeSessionId, useUserQuestions, useRoster: hooks.useRoster, useConnection: hooks.useConnection, actions, readOnly })) : null,
-      !isRoom && typeof actions.turnFacts === 'function' && typeof actions.watchTurns === 'function' ? dock('btw', h(MemoBtwDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, actions })) : null,
-      !isRoom && typeof actions.turnFacts === 'function' && typeof actions.watchTurns === 'function' ? dock('learning', h(MemoLearningDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, actions })) : null)
-      : (!isRoom && isClassic
-        ? h(CardDock, null,
-          dock('approval', h(MemoApprovalDock, { botId, sessionId: activeSessionId, subagentSessionId: viewingSubagent?.sessionId ?? null, useWork, actions, readOnly })))
-        : null),
     !subagentReadOnly ? dock('queue', h(MemoDesktopQueueDock, {
       sessionId: composerSessionId,
       running,
