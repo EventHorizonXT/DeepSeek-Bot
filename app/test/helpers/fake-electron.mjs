@@ -63,6 +63,8 @@ export const state = {
   switches: new Map(),
   safeStorageCalls: [],
   proxyConfigs: [],
+  // The same proxy configurations, by partition ('default' for the default session).
+  partitionProxies: new Map(),
   resolvedProxy: 'DIRECT',
   dock: { setIcon: () => {} },
 }
@@ -216,13 +218,25 @@ class FakeApp extends EventEmitter {
     this.exit = (code) => { state.exits.push(code); this.emit('exit', code) }
     this.quit = () => {
       state.quits += 1
-      let prevented = false
-      this.emit('before-quit', { preventDefault: () => { prevented = true } })
-      state.quitPrevented = prevented
-      if (prevented) return
-      this.emit('will-quit')
+      const beforeQuitEvent = {
+        defaultPrevented: false,
+        preventDefault() { this.defaultPrevented = true },
+      }
+      this.emit('before-quit', beforeQuitEvent)
+      state.quitPrevented = beforeQuitEvent.defaultPrevented
+      if (beforeQuitEvent.defaultPrevented) return
+      const willQuitEvent = {
+        defaultPrevented: false,
+        preventDefault() { this.defaultPrevented = true },
+      }
+      this.emit('will-quit', willQuitEvent)
+      if (willQuitEvent.defaultPrevented) {
+        state.quitPrevented = true
+        return
+      }
       // The windows go with the app, and their timers with them.
       for (const win of state.windows) if (!win.destroyed) win.destroy()
+      this.emit('quit', { defaultPrevented: false, preventDefault() {} }, 0)
     }
     this.show = () => { state.appShown = (state.appShown ?? 0) + 1 }
     this.hide = () => { state.appHidden = (state.appHidden ?? 0) + 1 }
@@ -332,15 +346,23 @@ const cookieJar = {
   },
 }
 
-const makeSession = () => Object.assign(new EventEmitter(), {
+const makeSession = (partition = 'default') => Object.assign(new EventEmitter(), {
   cookies: cookieJar,
   resolveProxy: async (url) => (typeof state.resolvedProxy === 'function' ? state.resolvedProxy(url) : (state.resolvedProxy ?? 'DIRECT')),
-  setProxy: async (config) => { state.proxyConfigs.push(config) },
+  setProxy: async (config) => {
+    state.proxyConfigs.push(config)
+    if (!state.partitionProxies.has(partition)) state.partitionProxies.set(partition, [])
+    state.partitionProxies.get(partition).push(config)
+  },
+  closeAllConnections: async () => {
+    state.closedConnections ??= new Map()
+    state.closedConnections.set(partition, (state.closedConnections.get(partition) ?? 0) + 1)
+  },
 })
 
 export const session = {
   defaultSession: makeSession(),
-  fromPartition: () => makeSession(),
+  fromPartition: partition => makeSession(partition),
 }
 
 export const ipcMain = {

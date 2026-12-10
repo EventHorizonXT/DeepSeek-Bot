@@ -104,6 +104,11 @@ const { outputFiles } = await build({
               export const MarkdownImageSession = createContext(null)
               export const MarkdownImage = ({ src, alt }) => null
               export const isLocalMarkdownImage = () => false
+              export const normalizeMarkdownImageContext = (value) => {
+                if (typeof value === 'string') return value.trim() ? { sessionId: value.trim() } : null
+                if (!value || typeof value !== 'object' || typeof value.sessionId !== 'string' || !value.sessionId.trim()) return null
+                return { sessionId: value.sessionId.trim(), botId: value.botId, baseDir: value.baseDir }
+              }
             `,
             loader: 'js',
           }
