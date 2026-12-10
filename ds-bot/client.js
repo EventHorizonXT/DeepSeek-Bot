@@ -39195,6 +39195,7 @@ var springOf = (w, z) => ({ mass: 1, stiffness: micro(w * w), damping: micro(2 *
 
 // src/client/motion.js
 var import_react2 = require("react");
+var PAGE_LOADING = "data-page-loading";
 var noHover = () => window.matchMedia?.("(hover: none)").matches === true;
 var viewBottom = () => window.visualViewport ? window.visualViewport.height + window.visualViewport.offsetTop : window.innerHeight;
 function useViewport(enabled = true) {
@@ -66583,7 +66584,6 @@ var BOT_MODELS_CSS = `
 // src/client/page-transition.js
 var PAGE_MOVING = "bt-page-move";
 var PAGE_MOVE = "data-bt-page-move";
-var PAGE_LOADING = "data-page-loading";
 var LAND_MS = 300;
 var quiet = (promise) => {
   promise?.catch?.(() => {

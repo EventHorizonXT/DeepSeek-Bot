@@ -4,6 +4,10 @@ import { SPRINGS } from '../shared/motion-springs.js'
 
 export { effectsTier, reducedEffects, reducedMotion }
 
+// A page whose code is still loading marks its placeholder with this attribute; the old
+// page waits for it, so a Settings view transition lands on the page and not on the placeholder.
+export const PAGE_LOADING = 'data-page-loading'
+
 // Touch devices never hover: controls revealed on hover need a tap path instead.
 export const noHover = () => window.matchMedia?.('(hover: none)').matches === true
 

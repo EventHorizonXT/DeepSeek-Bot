@@ -21,14 +21,6 @@ export function bundleReleaseNotes() {
   return generateReleaseNotesModule()
 }
 
-// Worktrees symlink node_modules into a shared deps cache, so esbuild's realpath
-// resolution names their modules `../../.deps-cache/<kind>/<hash>/node_modules/…`.
-// The committed bundle must read the same wherever it is built, so those prefixes
-// fold back to plain `node_modules/` here (a no-op for a real install).
-function normalizeCachePaths(text) {
-  return text.replace(/\.\.\/\.\.\/[^\s"')]*?\.deps-cache\/[^/\s"')]+\/[^/\s"')]+\/node_modules\//g, 'node_modules/')
-}
-
 export async function bundleClient() {
   const result = await build({
     // Region comments name sources relative to the plugin, wherever the script runs from.
@@ -54,7 +46,7 @@ export async function bundleClient() {
     '  id: \'ds-bot\',',
     '  factory: (require) => {',
     'const module = { exports: {} }',
-    normalizeCachePaths(result.outputFiles[0].text.trimEnd()),
+    result.outputFiles[0].text.trimEnd(),
     // The loader gets a plain exports object tagged as a module, as the tsdown preset
     // emits, rather than esbuild's getter-based `__esModule` object.
     'return Object.defineProperty({ ...module.exports }, Symbol.toStringTag, { value: \'Module\' })',
@@ -83,7 +75,7 @@ export async function bundleOffice() {
   })
   if (result.warnings.length > 0) throw new Error(`esbuild warnings:\n${result.warnings.map(warning => warning.text).join('\n')}`)
   if (result.outputFiles.length !== 1) throw new Error(`bundleOffice expected 1 output file, got ${result.outputFiles.length}`)
-  return normalizeCachePaths(result.outputFiles[0].text)
+  return result.outputFiles[0].text
 }
 
 function writeIfChanged(path, content) {

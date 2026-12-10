@@ -1,4 +1,5 @@
 import { reducedMotion } from './effects.js'
+import { PAGE_LOADING } from './motion.js'
 
 // A Settings page change runs as a view transition. The browser keeps the old page on
 // screen until the new one has rendered, so a slow mount never shows an empty pane (#2618),
@@ -7,9 +8,7 @@ import { reducedMotion } from './effects.js'
 // says which way the change goes (styles.js).
 export const PAGE_MOVING = 'bt-page-move'
 export const PAGE_MOVE = 'data-bt-page-move'
-// A page whose code is still loading marks its placeholder with this attribute; the old
-// page waits for it, so the change lands on the page and not on the placeholder.
-export const PAGE_LOADING = 'data-page-loading'
+export { PAGE_LOADING }
 // The longest the old page holds the screen while the new one mounts.
 const LAND_MS = 300
 
