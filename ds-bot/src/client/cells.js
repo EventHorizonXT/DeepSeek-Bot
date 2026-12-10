@@ -18,6 +18,8 @@ import { SecretToolCell } from './secret-card.js'
 import { ConnectorToolCell, MailToolCell } from './connectors.js'
 import { HandoffCall } from './handoff-card.js'
 import { AppAccessCall, ComputerCallRow, ComputerHandoffCall } from './computer.js'
+import { InlineToolApprovals } from './approval-card.js'
+import { matchCallApprovals } from './approval-match.js'
 import { localeKey, mdLabels, t } from './i18n.js'
 import { call } from './api.js'
 import { extractProviderReason, failureLabelWithStatus, isAuthLikeFailure, shouldShowProviderReason } from './diagnostics.js'
@@ -51,7 +53,7 @@ const useNullUi = () => null
 const EMPTY_PICKED = []
 const ASSISTANT_ROSTER_FIELDS = ['bots', 'byId', 'roomsById', 'exchangeTurns', 'prefs']
 const TRIGGER_ROSTER_FIELDS = ['bots', 'byId', 'roomsById', 'exchangeTurns', 'prefs', 'closedCards']
-export const TOOL_ROSTER_FIELDS = ['bots', 'byId', 'rooms', 'roomsById', 'exchangeTurns', 'prefs', 'closedCards', 'questions', 'views', 'secrets', 'secretRequests', 'connectors', 'connectorRequests', 'mailRequests', 'browser', 'computer']
+export const TOOL_ROSTER_FIELDS = ['bots', 'byId', 'rooms', 'roomsById', 'exchangeTurns', 'prefs', 'readOnly', 'closedCards', 'questions', 'views', 'secrets', 'secretRequests', 'connectors', 'connectorRequests', 'mailRequests', 'browser', 'computer']
 
 const sameStringList = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => item === b[i]))
 const sameLegacyEntry = (a, b) => {
@@ -520,7 +522,15 @@ function useFileMentions({ node, openFile, fileMentions, useTurnData }) {
   }, [fileMentions, openFile, seq, tail, turn])
 }
 
-export function AssistantCell({ node, groupPart, sessionId, openFile, fileMentions, useTurnData, useRoster, useUi, useTurnSteps, useTurnContext, actions }) {
+export function liveThinkingAt({ thinking, ms, turnAt }) {
+  if (thinking === undefined) return undefined
+  if (typeof thinking.time === 'number' && Number.isFinite(thinking.time) && thinking.time > 0) {
+    return thinking.time - (ms ?? 0)
+  }
+  return typeof turnAt === 'number' && Number.isFinite(turnAt) && turnAt > 0 ? turnAt : undefined
+}
+
+export function AssistantCell({ node, groupPart, sessionId, openFile, fileMentions, useTurnData, useRoster, useUi, useWork, useTurnSteps, useTurnContext, actions }) {
   const roster = useRosterPick(useRoster, ASSISTANT_ROSTER_FIELDS)
   const data = node.data
   const steps = useTurnSteps(String(data.turn))
@@ -543,6 +553,7 @@ export function AssistantCell({ node, groupPart, sessionId, openFile, fileMentio
   // earlier step's cell.
   const thinking = groupPart === 'response' || !shown ? undefined : thinkingStep(members)
   const ms = useThinkingMs({ sessionId, turn: data.turn, settledSteps: members.filter(step => step.status !== 'running').length, skip: hidden || reasoning === '' })
+  const serverTurnAt = useWork?.(work => (thinking !== undefined ? work?.turns?.[sessionId] : undefined))
   // A streaming reply stands in for the activity row; an in-flight local-agent
   // action feeds it a quiet status phrase while the transcript stays clean.
   // Steps that launched a local subagent carry text length so ActivityIndicator
@@ -587,7 +598,7 @@ export function AssistantCell({ node, groupPart, sessionId, openFile, fileMentio
       text: reasoning, live: thinking !== undefined, viewKey: `${sessionId}:${data.turn}`, textInteractionSource,
       // The live clock counts the settled steps too: backing `at` by the settled
       // time makes one Elapsed show settled + running.
-      ...(thinking !== undefined ? { at: typeof thinking.time === 'number' ? thinking.time - (ms ?? 0) : undefined } : { ms }),
+      ...(thinking !== undefined ? { at: liveThinkingAt({ thinking, ms, turnAt: serverTurnAt }) } : { ms }),
     }) : null,
     texts.length ? (() => {
       const eventSeq = data.finalNode?.seq ?? data.seq
@@ -933,7 +944,7 @@ function EarlierUser({ row, sessionId, roster, actions, renderUserAttachments, r
     : ''
   const showBubble = Boolean(body || code !== undefined || (!hasRich && (row.images || fileNames)))
   const hasMeta = row.via !== undefined || (showTime && Number.isFinite(row.time))
-  return h('div', { className: 'bt-urow', ...messageAnchor(row.sessionId, row.turn, 'prompt') },
+  return h('div', { className: 'bt-urow', ...messageAnchor(row.sessionId ?? sessionId, row.turn, 'prompt', sessionEventMessageId(row.seq)) },
     attachments,
     showBubble ? h('div', { className: 'bt-ububble', 'data-folded': folded || undefined, 'data-text-interaction-source': body || code !== undefined ? '' : undefined },
       control ? h('div', { className: 'bt-fold-body' }, area) : area,
@@ -979,6 +990,25 @@ export function earlierItems(pages, { cursor, loading } = {}) {
   return { items, hasContent: items.some(item => item.kind !== 'divider') }
 }
 
+// Pure helpers for a jump steering earlier-part paging: does one page hold the target,
+// and what should the steering effect do with the state it sees.
+export function earlierJumpHit(items, messageId) {
+  if (typeof messageId !== 'string' || messageId === '') return false
+  return (items ?? []).some(item => item?.kind === 'post'
+    && (item.messageId === messageId || (Array.isArray(item.messageIds) && item.messageIds.includes(messageId))))
+}
+
+const EARLIER_JUMP_MAX_PAGES = 20
+
+export function earlierJumpStep(view, { messageId, pages, retried }) {
+  if (view.loading === true) return 'wait'
+  if (view.pages.some(page => earlierJumpHit(page.items, messageId))) return 'hit'
+  if (view.failed === true) return retried ? 'error' : 'retry'
+  if (view.cursor == null) return 'done'
+  if (pages >= EARLIER_JUMP_MAX_PAGES) return 'capped'
+  return 'page'
+}
+
 export { peekEarlierPage, peekEarlierPages, primeEarlierPage, primeEarlierPages }
 
 function viewFromPrimed(sessionId, entries, partIndexFor) {
@@ -1009,7 +1039,7 @@ function earlierCursorKey(cursor) {
 // The earlier parts of a Bot's own chat, above its current part as one conversation.
 // Pages load from the host as the user scrolls up; a thin line marks where each
 // part begins, the last one where the current part begins.
-export function EarlierParts({ sessionId, roster, actions, openFile, useUi, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }) {
+export function EarlierParts({ sessionId, roster, actions, openFile, useUi, scrollRoot = null, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }) {
   const closedEarlier = earlierClosedKey(roster.byId[sessionId]?.parts, sessionId, roster.closedCards)
   const ownerId = roster.byId[sessionId]?.id ?? roster.roomsById[sessionId]?.id ?? null
   const partIndexFor = (cursor) => {
@@ -1029,9 +1059,11 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
   const generation = useRef(0)
   const restore = useRef(null)
   const autoScan = useRef({ empty: 0, tried: new Set() })
-  const prevOwnerRef = useRef(ownerId)
+  const prevOwnerRef = useRef(null)
   const prevSessionRef = useRef(sessionId)
   const prevClosedRef = useRef(closedEarlier)
+  const hasPagesRef = useRef(false)
+  hasPagesRef.current = view.pages.length > 0
   const consumedPrimeKeyRef = useRef(initialPrimed.current ? `${sessionId}:${closedEarlier}` : '')
   // Synchronously adopt preloaded earlier pages when the same-Bot session rolls over
   // while EarlierParts stays mounted, preventing even a single frame of stale/missing history.
@@ -1078,6 +1110,21 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
       setView(current => ({ ...current, sessionId, loading: false, failed: true }))
     })
   }
+  // #3091: a jump into the collapsed earlier parts steers this surface's own paging —
+  // the cursor state lives here, so the walk can only happen here. The ui store's
+  // `jumpEarlier` names the target line; every terminal verdict goes back through
+  // `finishEarlierJump` for the driver's continuation.
+  const jumpState = useUi?.(state => state?.jumpEarlier?.sessionId === sessionId && state?.jumpEarlier?.status === 'loading' ? state.jumpEarlier : null) ?? null
+  const jumpFor = useRef(null)
+  const jumpPages = useRef(0)
+  const jumpRetried = useRef(false)
+  const jumpDoneFor = useRef(null)
+  const noteMountedRef = useRef(actions?.noteEarlierMounted)
+  noteMountedRef.current = actions?.noteEarlierMounted
+  useEffect(() => {
+    noteMountedRef.current?.(sessionId, true)
+    return () => noteMountedRef.current?.(sessionId, false)
+  }, [sessionId])
   useEffect(() => {
     const key = `${sessionId}:${closedEarlier}`
     const sameOwner = ownerId !== null && prevOwnerRef.current === ownerId
@@ -1100,7 +1147,7 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
       setView(viewFromPrimed(sessionId, primed, partIndexFor))
       return () => { generation.current += 1 }
     }
-    if (sameOwner) {
+    if (sameOwner && hasPagesRef.current) {
       // Keep the previous segment's rendered history on screen until the new segment's
       // earlier page arrives, so same-Bot part rollovers never flash blank or show a loader.
       load(undefined, { replace: true, silent: true })
@@ -1110,6 +1157,39 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
     load(undefined)
     return () => { generation.current += 1 }
   }, [sessionId, closedEarlier])
+  // Runs AFTER the [sessionId, closedEarlier] reset effect and gates on both
+  // `view.sessionId === sessionId` and `!busy.current` so switching chats or silently
+  // rolling over to a new part never lets stale previous-session `view` trigger a false
+  // 'done' verdict before the new session's first page loads.
+  useEffect(() => {
+    if (jumpState === null || jumpDoneFor.current === jumpState) return undefined
+    if (view.sessionId !== sessionId || busy.current) return undefined
+    if (jumpFor.current !== jumpState) {
+      jumpFor.current = jumpState
+      jumpPages.current = 0
+      jumpRetried.current = false
+    }
+    const step = earlierJumpStep(view, { messageId: jumpState.messageId, pages: jumpPages.current, retried: jumpRetried.current })
+    if (step === 'page') {
+      jumpPages.current += 1
+      load(view.cursor)
+    } else if (step === 'retry') {
+      jumpRetried.current = true
+      jumpPages.current += 1
+      const retryCursor = view.cursor
+      const timer = setTimeout(() => load(retryCursor), 1000)
+      return () => clearTimeout(timer)
+    } else if (step === 'hit') {
+      jumpDoneFor.current = jumpState
+    } else if (step === 'done' || step === 'error' || step === 'capped') {
+      jumpDoneFor.current = jumpState
+      actions.finishEarlierJump?.(step === 'error' ? 'error' : step === 'capped' ? 'limited' : 'done', jumpState.id)
+    }
+    // 'hit' stops steering silently: the row mounts with the loaded page and the DOM
+    // driver highlights it. 'capped' explicitly signals 'limited' so the driver reports
+    // the "further back" hint immediately instead of waiting for maxDurationMs.
+    return undefined
+  }, [jumpState, view, sessionId])
   useLayoutEffect(() => {
     const pending = restore.current
     restore.current = null
@@ -1126,10 +1206,10 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, rend
         autoScan.current.tried.add(key)
         load(view.cursor, { auto: true })
       }
-    }, { root: scrollParent(node), rootMargin: '600px 0px 0px 0px' })
+    }, { root: scrollParent(node) ?? scrollRoot, rootMargin: '600px 0px 0px 0px' })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [view.cursor, view.loading, view.failed])
+  }, [view.cursor, view.loading, view.failed, scrollRoot])
   const removeBtw = useCallback(cardId => setView(current => ({
     ...current,
     pages: current.pages.map(page => ({ ...page, btw: page.btw.filter(card => card?.id !== cardId) })),
@@ -1277,12 +1357,18 @@ function stableFallbackBot(row, id, name, color) {
 function stableWhole(row, actions) {
   if (!row.file) return undefined
   let cached = wholeLoaderCache.get(row)
-  if (!cached || cached.file !== row.file || cached.length !== row.length || cached.actions !== actions) {
+  if (!cached || cached.file !== row.file || cached.length !== row.length || cached.displayLength !== row.displayLength || cached.actions !== actions) {
     cached = {
       file: row.file,
       length: row.length,
+      displayLength: row.displayLength,
       actions,
-      value: { length: row.length, load: () => actions.fileText(row.file), mentionRefs: row.wholePostMentionRefs },
+      value: {
+        length: row.length,
+        ...(Number.isFinite(row.displayLength) ? { displayLength: row.displayLength } : {}),
+        load: () => actions.fileText(row.file),
+        mentionRefs: row.wholePostMentionRefs,
+      },
     }
     wholeLoaderCache.set(row, cached)
   }
@@ -1671,7 +1757,12 @@ export function TriggerCell({ node, sessionId, openFile, useRoster, useSessions,
           claims: source.claims, anchorSessionId: sessionId, turn, messageId: postMessageId,
           changes: source.changes,
           mentionRefs: source.postMentionRefs ?? legacyPostMentions?.post,
-          whole: file ? { length: source.length, load: () => actions.fileText(file), mentionRefs: source.wholePostMentionRefs ?? legacyPostMentions?.wholePost } : undefined,
+          whole: file ? {
+            length: source.length,
+            ...(Number.isFinite(source.displayLength) ? { displayLength: source.displayLength } : {}),
+            load: () => actions.fileText(file),
+            mentionRefs: source.wholePostMentionRefs ?? legacyPostMentions?.wholePost,
+          } : undefined,
         })
       }
       if (source.role === 'report') {
@@ -2333,7 +2424,7 @@ function GroupReplies({ sessionId, callId, done, content, roster, actions, useRo
 // The calls ToolCell draws. A PTC program (`run_code`) dispatches the real tools as
 // its sub-calls, so a call draws by its own name wherever it sits in the tree.
 const isComputerCall = name => name === 'cua' || name?.startsWith('cua_driver_native__') === true
-const DRAWN = new Set(['message_bot', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'group_relay', 'create_group', 'update_group', 'delete_group', 'post_to_group', 'ask_user', 'request_secret', 'request_connector', 'mail_send', 'ask_user_question', 'show_view', 'browser_handoff', 'computer_handoff', 'read_group_chat', 'bot_remember', 'bot_forget', 'remember', 'forget', 'open_canvas', 'open_reader', 'wait_for_script'])
+const DRAWN = new Set(['message_bot', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'group_relay', 'create_group', 'update_group', 'delete_group', 'post_to_group', 'ask_user', 'request_secret', 'request_connector', 'mail_send', 'ask_user_question', 'show_view', 'browser_handoff', 'computer_handoff', 'read_group_chat', 'bot_remember', 'bot_forget', 'remember', 'forget', 'open_canvas', 'open_reader', 'open_live_preview', 'wait_for_script'])
 // Calls whose card a dock above the composer carries when the call is not drawn.
 const CARDS = new Set(['ask_user', 'request_secret', 'request_connector', 'mail_send', 'show_view', 'browser_handoff', 'computer_handoff'])
 export const isBotTool = name => DRAWN.has(name) || isComputerCall(name)
@@ -2470,6 +2561,7 @@ function renderCall(call, { sessionId, roster, actions, useRoster, useUi, useWor
       return h(MailToolCell, { sessionId, callId: call.callId, done, content: call.content, roster, actions, heldCards })
     case 'open_canvas':
     case 'open_reader':
+    case 'open_live_preview':
       return h(SideAppCard, { tool, done, isError: call.isError === true, content: call.content, arg, sessionId, actions })
     case 'browser_handoff':
       return h(HandoffCall, { sessionId, callId: call.callId, roster, actions, heldCards, hooks })
@@ -2524,19 +2616,53 @@ export function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork,
       ? callTree(safeRoot).filter(call => (toolName(call) === 'ask_user' || toolName(call) === 'show_view') && call.callId && closed?.[call.callId] !== undefined)
       : callTree(safeRoot)
   const drawn = calls.filter(call => DRAWN.has(toolName(call)) || isComputerCall(toolName(call)))
+  const bot = roster?.byId?.[sessionId]
+  const readOnly = Boolean(roster?.readOnly)
+  const isSettledCall = call => call?.kind === 'tool-result' || call?.phase === 'result'
+  const liveCallIds = !hidden ? calls.filter(call => !isSettledCall(call) && call.callId).map(call => call.callId) : []
+  const callIdsKey = liveCallIds.join('\0')
+  const inlineApprovalsKey = useWork?.((work) => {
+    if (hidden || !bot || !callIdsKey || !Array.isArray(work?.approvals) || work.approvals.length === 0) return ''
+    const matched = []
+    for (const cid of callIdsKey.split('\0')) {
+      for (const entry of matchCallApprovals(work.approvals, { sessionId, botId: bot.id, callId: cid, turn })) {
+        matched.push(entry)
+      }
+    }
+    return matched.length > 0 ? JSON.stringify(matched) : ''
+  }) ?? ''
+  const inlineApprovals = useMemo(() => (inlineApprovalsKey ? JSON.parse(inlineApprovalsKey) : []), [inlineApprovalsKey])
   // The newest call still running names the work, so a program reads as the tool it is in.
   const running = !safeRoot || safeRoot.kind === 'tool-result' ? undefined : calls.findLast(call => call.kind !== 'tool-result')
-  const note = running ? toolActivity(toolName(running), toolArgs(running).text, findBot, roster?.byId?.[sessionId]) : null
+  const note = running ? toolActivity(toolName(running), toolArgs(running).text, findBot, bot) : null
   // A running tool shows only as the activity row's phrase.
   useLiveNote(actions, sessionId, `tool:${safeRoot?.callId ?? node?.key ?? ''}`, note)
   useShownCards(actions, sessionId, drawn.filter(call => (CARDS.has(toolName(call)) || isComputerCall(toolName(call))) && call.callId).map(call => call.callId))
-  if (drawn.length === 0) return h(CellEmpty)
+  const visibleCalls = inlineApprovals.length === 0
+    ? drawn
+    : calls.filter(call => DRAWN.has(toolName(call)) || isComputerCall(toolName(call))
+      || (!isSettledCall(call) && matchCallApprovals(inlineApprovals, { sessionId, botId: bot?.id, callId: call.callId, turn }).length > 0))
+  if (visibleCalls.length === 0) return h(CellEmpty)
   const env = { sessionId, roster, actions, useRoster, useUi, useWork, findBot, heldCards, openFile, hooks: { useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer } }
-  return h(Fragment, null, drawn.map((call, index) => {
+  return h(Fragment, null, visibleCalls.map((call, index) => {
     const key = call.callId ?? index
     const name = toolName(call) || 'tool'
+    const isDrawn = DRAWN.has(name) || isComputerCall(name)
+    const callApprovals = inlineApprovals.length > 0 && !isSettledCall(call)
+      ? matchCallApprovals(inlineApprovals, { sessionId, botId: bot?.id, callId: call.callId, turn })
+      : []
     return safeRenderCard(
-      () => h(Fragment, { key }, renderCall(call, env)),
+      () => h(Fragment, { key },
+        isDrawn ? renderCall(call, env) : null,
+        callApprovals.length > 0
+          ? h(InlineToolApprovals, {
+              approvals: callApprovals,
+              sessionId,
+              botName: bot?.name ?? '',
+              actions,
+              readOnly,
+            })
+          : null),
       { key, name, resetKey: `${sessionId ?? ''}:${key}:${call.kind ?? call.phase ?? ''}`, actions },
     )
   }))

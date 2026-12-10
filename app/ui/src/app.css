@@ -76,7 +76,8 @@ body[data-bt-bg] .dsb-head::before{background:none}
 .dsb-deliverables{content-visibility:auto;contain-intrinsic-block-size:auto 64px}
 /* Keep pending, live, and trailing visible rows out of `content-visibility: auto` so newly
    appended bubbles paint their real text and height on frame 1 instead of flashing a blank
-   intrinsic-height box while `pinTail` scrolls them into view. */
+   intrinsic-height box while `pinTail` scrolls them into view. Covers the 12-row tail the
+   scroll-jump fix needed, extended to 24 rows, `.dsb-pending` rows, and intrinsic-size resets. */
 .dsb-pending :is(.bt-ubody,.dsb-dsh-user-bubble,.bt-ububble),
 .dsb-flow>:nth-last-child(-n+24) :is(.bt-ubody,.dsb-dsh-user-bubble,.bt-ububble,.bt-bubble,.dsb-dsh-asst-body,.dsb-tool,.dsb-deliverables),
 .dsb-flow>:nth-last-child(-n+24):is(.dsb-tool,.dsb-deliverables){content-visibility:visible;contain-intrinsic-block-size:none;contain-intrinsic-size:none}
@@ -289,13 +290,13 @@ body[data-ds-dark-theme] .dsb-quote-pill{background:color-mix(in srgb,var(--bt-a
 .dsb-json-toggle:hover{opacity:1}
 .dsb-json-body{margin:4px 0 2px;padding:6px 8px;border-radius:6px;background:color-mix(in srgb,var(--bt-main) 88%,transparent);color:var(--bt-ink);font-family:var(--bt-mono);font-size:11.5px;line-height:17px;max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 
-/* Accessible portal Modal (`primitives.js` `Modal`, including `CleanPartHistory`). */
+/* Accessible portal Modal (`primitives.js` `Modal`). */
 .dsb-modal-dialog{width:min(640px,100%);max-height:82vh;display:flex;flex-direction:column;border-radius:16px;border:.5px solid var(--bt-line-2);background:var(--bt-card);box-shadow:var(--bt-dialog-shadow);color:var(--bt-ink);overflow:hidden;outline:none;box-sizing:border-box}
 .dsb-modal-content{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
 .dsb-modal-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 14px 12px 18px;border-bottom:.5px solid var(--bt-line);flex:none}
 .dsb-modal-title{margin:0;font-size:15px;line-height:20px;font-weight:600;color:var(--bt-ink)}
 .dsb-modal-desc{margin:0;padding:10px 18px 0;font-size:13px;line-height:19px;color:var(--bt-ink-2)}
-.dsb-modal-body{flex:1 1 auto;min-height:0;overflow:auto;padding:12px 18px 16px}
+.dsb-modal-body{flex:1 1 auto;min-height:0;overflow:auto;overflow-anchor:none;padding:12px 18px 16px}
 .dsb-modal-footer{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:10px 18px 14px;border-top:.5px solid var(--bt-line);flex:none}
 
 /* Session reference & /skill chips in user bubbles & queue previews. */
@@ -336,7 +337,7 @@ body[data-ds-dark-theme] .dsb-quote-pill{background:color-mix(in srgb,var(--bt-a
 /* Generic tool call cards (`tool-card.js`) base styles now live in `DEEP_VIEW_CSS` (`ui/deep-view.js`);
    desktop-specific tool tree / details / ask-list styles remain here. */
 .dsb-tool-errline{font-size:12px;line-height:17px;color:var(--bt-danger);overflow-wrap:anywhere}
-.dsb-tool-wrap:has(> [data-bt-empty]):not(:has(> :not([data-bt-empty]))){display:none}
+.dsb-tool-wrap:has(> [data-bt-empty]):not(:has(> :not([data-bt-empty]))),.dsb-tool-wrap:has(> .bt-q-inline[data-claimed]),.dsb-tool-wrap:has(> .bt-q-inline > .bt-q-hold[data-claimed]){display:none}
 .dsb-tool-tree{display:flex;flex-direction:column;gap:4px;min-width:0}
 .dsb-tool-children{display:flex;flex-direction:column;gap:4px;margin-left:14px;padding-left:10px;border-left:1.5px solid var(--bt-line-2)}
 .dsb-tool-details{margin:0;display:flex;flex-direction:column;gap:4px}
@@ -878,11 +879,14 @@ body[data-ds-dark-theme] .dsb-pv-md{color:color-mix(in srgb,var(--bt-ink) 86%,tr
 .dsb-classic-new-ico{display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--bt-ink-2)}
 .dsb-classic-new-ico svg{width:15px;height:15px}
 .dsb-classic-new-label{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dsb-classic-list{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;margin-right:-12px;padding:0 0 6px;scrollbar-gutter:stable;scrollbar-width:auto;scrollbar-color:auto}
+@property --bt-sb-alpha{syntax:'<number>';inherits:true;initial-value:0}
+.dsb-classic-list{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;margin-right:-12px;padding:0 0 6px;scrollbar-gutter:stable;scrollbar-width:auto;scrollbar-color:auto;--bt-sb-alpha:0;transition:--bt-sb-alpha .32s ease}
+.dsb-classic-list[data-scrolling]{--bt-sb-alpha:.22;transition-duration:.08s}
 .dsb-classic-list::-webkit-scrollbar{width:12px}
 .dsb-classic-list::-webkit-scrollbar-track{background:transparent}
-.dsb-classic-list::-webkit-scrollbar-thumb{border:4px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--bt-ink) 16%,transparent) padding-box}
-.dsb-classic-list:hover::-webkit-scrollbar-thumb{background-color:color-mix(in srgb,var(--bt-ink) 30%,transparent)}
+.dsb-classic-list::-webkit-scrollbar-thumb{border:4px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--bt-ink) calc(var(--bt-sb-alpha) * 100%),transparent) padding-box}
+.dsb-classic-list::-webkit-scrollbar-thumb:hover,.dsb-classic-list::-webkit-scrollbar-thumb:active{background:color-mix(in srgb,var(--bt-ink) 32%,transparent) padding-box}
+@media (prefers-reduced-motion:reduce){.dsb-classic-list{transition:none}}
 .dsb-classic-row{position:relative;display:flex;align-items:center;min-height:36px;border-radius:10px;transition:background-color .12s ease}
 .dsb-classic-row:hover{background:var(--bt-hover)}
 .dsb-classic-row[data-active]{background:var(--bt-active)}

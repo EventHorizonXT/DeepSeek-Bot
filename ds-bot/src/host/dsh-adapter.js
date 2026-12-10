@@ -2858,6 +2858,9 @@ export function install(rt) {
       const resolvedLength = typeof msgPayload.length === 'number'
         ? msgPayload.length
         : (typeof msgPayload.workMeta?.length === 'number' ? msgPayload.workMeta.length : undefined)
+      const resolvedDisplayLength = typeof msgPayload.displayLength === 'number'
+        ? msgPayload.displayLength
+        : (typeof msgPayload.workMeta?.displayLength === 'number' ? msgPayload.workMeta.displayLength : undefined)
       const resolvedWorkField = work.kind !== 'foreground'
         ? work.workId
         : (typeof msgPayload.work === 'string' && !msgPayload.work.startsWith('fg:') ? msgPayload.work : undefined)
@@ -2888,6 +2891,7 @@ export function install(rt) {
           ...(resolvedSenderName ? { senderName: resolvedSenderName } : {}),
           ...(resolvedImOrigin ? { imOrigin: resolvedImOrigin } : {}),
           ...(resolvedLength !== undefined ? { length: resolvedLength } : {}),
+          ...(resolvedDisplayLength !== undefined ? { displayLength: resolvedDisplayLength } : {}),
           ...(lastMsg?.senderBotId ? { senderSessionId: lastMsg.senderBotId } : {}),
         },
       })
@@ -3534,12 +3538,12 @@ export function install(rt) {
           senderName,
           renderedText,
           ...(long?.files?.length ? { files: long.files } : {}),
-          ...(long?.length !== undefined ? { length: long.length } : {}),
+          ...(long?.length !== undefined ? { length: long.length, ...(Number.isFinite(long?.displayLength) ? { displayLength: long.displayLength } : {}) } : {}),
           source: {
             replyTo: targetWork.workId,
             ...(targetWork.workRef ? { workRef: targetWork.workRef } : {}),
             senderName,
-            ...(long?.length !== undefined ? { length: long.length } : {}),
+            ...(long?.length !== undefined ? { length: long.length, ...(Number.isFinite(long?.displayLength) ? { displayLength: long.displayLength } : {}) } : {}),
           },
         }
       }

@@ -215,3 +215,37 @@ test('snapshot records projectionsCursor (asOfSeq or cursor fallback) and keeps 
   }])
   assert.equal(emptySnap.projectionsCursor, -1)
 })
+
+test('writing preserves the server reasoning start timestamp across live chunks and reconnect snapshots (#2656)', () => {
+  const start = LIVE.findIndex(frame => frame.type === 'assistant-stream' && frame.frame.type === 'start')
+  const firstReasoning = LIVE.slice(start + 1).find(frame => frame.type === 'assistant-stream'
+    && frame.frame.type === 'chunk'
+    && ((frame.frame.chunk?.type === 'block-start' && frame.frame.chunk?.blockType === 'reasoning')
+      || frame.frame.chunk?.type === 'reasoning-delta'))
+  assert.ok(firstReasoning, 'recorded follow includes a reasoning chunk')
+
+  // Live follow path records server `part.time` on `log.writing.reasoningStartedAt`.
+  let liveLog = emptyLog()
+  for (const frame of LIVE.slice(0, LIVE.indexOf(firstReasoning) + 2)) {
+    liveLog = applyFrame(liveLog, frame).log
+  }
+  assert.equal(liveLog.writing?.reasoningStartedAt, firstReasoning.frame.time)
+
+  // Reconnect snapshot path with compact `activeAttempt.stream` records the exact same timestamp.
+  const chunks = LIVE.slice(start + 1).filter(frame => frame.type === 'assistant-stream' && frame.frame.type === 'chunk')
+  const acc = new AssistantStreamAccumulator()
+  for (const frame of chunks.slice(0, 2)) acc.push({ time: frame.frame.time, chunk: frame.frame.chunk })
+  const opening = {
+    ...LIVE[0],
+    assistantStream: {
+      revision: 3,
+      activeAttempt: {
+        ...LIVE[start].frame,
+        nextIndex: 2,
+        stream: acc.snapshot(),
+      },
+    },
+  }
+  const reopened = applyFrame(emptyLog(), opening).log
+  assert.equal(reopened.writing?.reasoningStartedAt, firstReasoning.frame.time)
+})
