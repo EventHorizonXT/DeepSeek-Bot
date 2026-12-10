@@ -244,7 +244,7 @@ const makeFollowState = (sessionId, cached, enabled) => ({
   reloadEpoch: 0,
 })
 
-export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readOnly, readOnlyUpdatedAt, onUserMessage, onClassicStats, keep, openFollow = openSessionFollow, ownerKey = null, preloadEarlier = null }) {
+export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readOnly, readOnlyUpdatedAt, onUserMessage, onPendingInboxIdsChange, onClassicStats, keep, openFollow = openSessionFollow, ownerKey = null, preloadEarlier = null }) {
   const localCacheRef = useRef(null)
   const cacheKey = enabled && sessionId ? `${sessionId}\0${parent ?? ''}\0${mode ?? ''}` : ''
   const [state, setState] = useState(() => makeFollowState(
@@ -265,11 +265,14 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
   const resyncRef = useRef(false)
   const seenUserSeqsRef = useRef(new Set())
   const seenInboxKeysRef = useRef(new Set())
+  const pendingIdsSigRef = useRef('')
   const readOnlyUpdatedAtRef = useRef(readOnlyUpdatedAt)
   const prevTargetRef = useRef({ ownerKey, sessionId })
   const holdingRolloverRef = useRef(false)
   const onUserRef = useRef(onUserMessage)
   onUserRef.current = onUserMessage
+  const onPendingIdsRef = useRef(onPendingInboxIdsChange)
+  onPendingIdsRef.current = onPendingInboxIdsChange
   const openFollowRef = useRef(openFollow)
   openFollowRef.current = openFollow
   const feedRef = useRef(feed)
@@ -352,19 +355,39 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
       nextState.quietSeq = initialQuietSeq
       setState(current => (sameFollowState(current, nextState) ? current : nextState))
     }
-    if (!enabled || !sessionId) return undefined
+    const syncPendingIds = (entries) => {
+      let sig = ''
+      if (entries.length > 0) {
+        const ids = []
+        for (const { message } of entries) {
+          if (typeof message?.id === 'string' && message.id !== '') ids.push(message.id)
+          if (typeof message?.source?.rpcId === 'string' && message.source.rpcId !== '') ids.push(message.source.rpcId)
+        }
+        sig = ids.join('\0')
+      }
+      if (sig === pendingIdsSigRef.current) return
+      pendingIdsSigRef.current = sig
+      onPendingIdsRef.current?.(sig === '' ? null : new Set(sig.split('\0')))
+    }
+
+    if (!enabled || !sessionId) {
+      syncPendingIds([])
+      return undefined
+    }
+    syncPendingIds(cached ? resolvePendingInboxUsers(cached.log) : [])
 
     const notifyUserEvents = (events, isInitial) => {
       for (const userEv of collectUserEvents(events)) {
         if (seenUserSeqsRef.current.has(userEv.seq)) continue
         seenUserSeqsRef.current.add(userEv.seq)
         const summary = userSummaryOf(userEv)
-        onUserRef.current?.(summary.text, userEv.time, isInitial, summary)
+        onUserRef.current?.(summary.text, userEv.time, isInitial, { ...summary, committed: true })
       }
     }
 
     const notifyPendingInbox = (nextLog, isInitial) => {
       const entries = resolvePendingInboxUsers(nextLog)
+      syncPendingIds(entries)
       for (let i = 0; i < entries.length; i += 1) {
         const entry = entries[i]
         const summary = userMessageSummary(entry.message)
@@ -386,6 +409,7 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
         const kept = cur.events.filter(ev => ev.seq >= openingFirstSeq)
         const replaced = { ...cur, events: kept, hasMore: snapshotHasMore, revision: cur.revision + 1 }
         logRef.current = replaced
+        notifyPendingInbox(replaced, false)
         setState(current => ({
           ...current,
           log: replaced,
@@ -539,10 +563,10 @@ export function useSessionFollow({ sessionId, parent, mode, enabled, feed, readO
           openedRef.current = true
           notifyUserEvents(data.records?.map(record => record.event), initial)
           notifyPendingInbox(next.log, initial)
-        } else if (!next.reopen && data?.type === 'event' && data.event?.type === 'user/message') {
-          notifyUserEvents([data.event], false)
-        } else if (!next.reopen && data?.type === 'event' && data.event?.type === 'agent/inbox/spliced') {
-          notifyPendingInbox(next.log, false)
+        } else if (!next.reopen && data?.type === 'event') {
+          const evType = data.event?.type
+          if (evType === 'user/message') notifyUserEvents([data.event], false)
+          if (evType === 'agent/inbox/spliced' || pendingIdsSigRef.current !== '') notifyPendingInbox(next.log, false)
         }
         if (reloaded) anyReloaded = true
         if (next.reopen) {
@@ -1775,7 +1799,7 @@ function renderTranscriptRows({
   resolvedUseBrowserHolds, resolvedUseBrowserTabs, resolvedUseBrowserPages, resolvedUseComputer,
   selfId, cwd, showThinking,
   openSessionFile, revealSessionFolder, turnFileMentions, feedback, confirmedFeedbackId = null,
-  onSelectFeedback, onRetractFeedback, renderEarlierUserText, renderEarlierUserAttachments, renderEarlierDeliverables,
+  onSelectFeedback, onRetractFeedback, earlierPartsProps,
   parent, mode, ancestors, safeRoster, loadImage, feed, readOnly, subagentCatalog, onOpenSubagent,
 }) {
   const seenTurnSpeaker = new Set(initialSpeakers)
@@ -1789,18 +1813,7 @@ function renderTranscriptRows({
         ? (usedStableEarlierKey = true, `earlier-parts:${bot?.id ?? sessionId}`)
         : row.key
       return [canLoadEarlierParts
-        ? h(EarlierParts, {
-          key: earlierKey,
-          sessionId,
-          roster,
-          actions,
-          openFile: openSessionFile,
-          useUi: resolvedUseUi,
-          renderUserAttachments: renderEarlierUserAttachments,
-          renderUserText: renderEarlierUserText,
-          renderDeliverables: renderEarlierDeliverables,
-          wrapBotReply: wrapEarlierBotReply,
-        })
+        ? h(EarlierParts, { key: earlierKey, ...earlierPartsProps })
         : h(PartLine, { key: row.key, time: row.time })]
     }
 
@@ -2304,26 +2317,24 @@ export function SessionTranscript({
     }
   }, [actions, loadImage])
   const visit = resolvedUseUi(state => state?.visits?.[sessionId])
-  const committedFirstUnreadKey = useMemo(() => {
-    if (classic || typeof visit?.seen !== 'number') return null
-    for (const row of rowParts.committed) {
+  const firstUnreadIn = (rows) => {
+    for (const row of rows) {
       if (row.kind === 'part-start' || row.kind === 'compaction' || row.kind === 'turn-tail' || row.kind === 'context') continue
-      if (row.kind === 'tool' && !hasBotToolInTree(row.block)) continue
-      if (row.kind === 'assistant' && row.texts.length === 0 && (row.images?.length ?? 0) === 0 && !(showThinking && (row.activity.length > 0 || row.reasoning !== ''))) continue
+      if (!isVisibleSessionRow(row, { classic: false, showThinking })) continue
       if (unseenSince(visit, row.time)) return row.key
     }
     return null
-  }, [classic, visit?.seen, visit?.entered, rowParts.committed, showThinking])
-  const firstUnreadKey = useMemo(() => {
-    if (committedFirstUnreadKey !== null || classic || typeof visit?.seen !== 'number') return committedFirstUnreadKey
-    for (const row of rowParts.live) {
-      if (row.kind === 'part-start' || row.kind === 'compaction' || row.kind === 'turn-tail' || row.kind === 'context') continue
-      if (row.kind === 'tool' && !hasBotToolInTree(row.block)) continue
-      if (row.kind === 'assistant' && row.texts.length === 0 && (row.images?.length ?? 0) === 0 && !(showThinking && (row.activity.length > 0 || row.reasoning !== ''))) continue
-      if (unseenSince(visit, row.time)) return row.key
-    }
-    return null
-  }, [committedFirstUnreadKey, classic, visit?.seen, visit?.entered, rowParts.live, showThinking])
+  }
+  const committedFirstUnreadKey = useMemo(
+    () => (classic || typeof visit?.seen !== 'number' ? null : firstUnreadIn(rowParts.committed)),
+    [classic, visit?.seen, visit?.entered, rowParts.committed, showThinking],
+  )
+  const firstUnreadKey = useMemo(
+    () => (committedFirstUnreadKey !== null || classic || typeof visit?.seen !== 'number'
+      ? committedFirstUnreadKey
+      : firstUnreadIn(rowParts.live)),
+    [committedFirstUnreadKey, classic, visit?.seen, visit?.entered, rowParts.live, showThinking],
+  )
   useEffect(() => {
     if (classic || !sessionId || typeof actions?.noteTurnTime !== 'function') return
     for (const row of rowParts.committed) {
@@ -2343,13 +2354,24 @@ export function SessionTranscript({
     if (added > 0) actions.noteReplyArrival(sessionId, added)
   }, [classic, sessionId, log?.header, log?.cursor, quietSeq, reloadEpoch, rowParts.committed, actions])
 
+  const earlierPartsProps = useMemo(() => ({
+    sessionId,
+    roster,
+    actions,
+    openFile: openSessionFile,
+    useUi: resolvedUseUi,
+    renderUserAttachments: renderEarlierUserAttachments,
+    renderUserText: renderEarlierUserText,
+    renderDeliverables: renderEarlierDeliverables,
+    wrapBotReply: wrapEarlierBotReply,
+  }), [sessionId, roster, actions, openSessionFile, resolvedUseUi, renderEarlierUserAttachments, renderEarlierUserText, renderEarlierDeliverables])
   const baseRowProps = useMemo(() => ({
     canLoadEarlierParts, firstUnreadKey, finalAssistantKeyByTurn, sessionId, bot, roster, mentionBots: earlierMentionBots, actions, toolActions, classic, useUi, useRoster, useTurnClock, registry, lang,
     resolvedUseRoster, resolvedUseUi, resolvedUseWork, resolvedUseHeldCards,
     resolvedUseBrowserHolds, resolvedUseBrowserTabs, resolvedUseBrowserPages, resolvedUseComputer,
     selfId, cwd, showThinking,
     openSessionFile, revealSessionFolder, turnFileMentions, feedback, confirmedFeedbackId,
-    onSelectFeedback: handleSelectFeedback, onRetractFeedback: handleRetractFeedback, renderEarlierUserText, renderEarlierUserAttachments, renderEarlierDeliverables,
+    onSelectFeedback: handleSelectFeedback, onRetractFeedback: handleRetractFeedback, earlierPartsProps,
     parent, mode, ancestors, safeRoster, loadImage, feed, readOnly, subagentCatalog, onOpenSubagent,
   }), [
     canLoadEarlierParts, firstUnreadKey, finalAssistantKeyByTurn, sessionId, bot, roster, earlierMentionBots, actions, toolActions, classic, useUi, useRoster, useTurnClock, registry, lang,
@@ -2357,7 +2379,7 @@ export function SessionTranscript({
     resolvedUseBrowserHolds, resolvedUseBrowserTabs, resolvedUseBrowserPages, resolvedUseComputer,
     selfId, cwd, showThinking,
     openSessionFile, revealSessionFolder, turnFileMentions, feedback, confirmedFeedbackId,
-    handleSelectFeedback, handleRetractFeedback, renderEarlierUserText, renderEarlierUserAttachments, renderEarlierDeliverables,
+    handleSelectFeedback, handleRetractFeedback, earlierPartsProps,
     parent, mode, ancestors, safeRoster, loadImage, feed, readOnly, subagentCatalog, onOpenSubagent,
   ])
   const rowProps = { ...baseRowProps, thinkingAt }
@@ -2422,18 +2444,7 @@ export function SessionTranscript({
   }) : null
 
   return [
-    ...(showTopEarlierParts ? [h(EarlierParts, {
-      key: `earlier-parts:${bot?.id ?? sessionId}`,
-      sessionId,
-      roster,
-      actions,
-      openFile: openSessionFile,
-      useUi: resolvedUseUi,
-      renderUserAttachments: renderEarlierUserAttachments,
-      renderUserText: renderEarlierUserText,
-      renderDeliverables: renderEarlierDeliverables,
-      wrapBotReply: wrapEarlierBotReply,
-    })] : []),
+    ...(showTopEarlierParts ? [h(EarlierParts, { key: `earlier-parts:${bot?.id ?? sessionId}`, ...earlierPartsProps })] : []),
     ...projected,
     ...(feedbackDialog ? [feedbackDialog] : []),
   ]

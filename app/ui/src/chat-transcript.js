@@ -670,6 +670,7 @@ export const Transcript = memo(function Transcript({
   transcriptRef,
   onClearPendingUsers,
   onSessionUser,
+  onPendingInboxIdsChange,
   onWritingChange,
   onRetryableFailureChange,
   onOpenSubagent,
@@ -682,13 +683,15 @@ export const Transcript = memo(function Transcript({
   registry,
 }) {
   const roster = useRosterPick(hooks.useRoster, TRANSCRIPT_ROSTER_FIELDS)
-  const useSessions = hooks.useSessions ?? NO_SESSIONS_HOOK
-  const useWork = hooks.useWork ?? NO_WORK_HOOK
-  const useHeldCards = hooks.useHeldCards ?? NO_OBJ_HOOK
-  const useComputer = hooks.useComputer ?? NO_OBJ_HOOK
-  const useBrowserHolds = hooks.useBrowserHolds ?? NO_OBJ_HOOK
-  const useBrowserTabs = hooks.useBrowserTabs ?? NO_OBJ_HOOK
-  const useBrowserPages = hooks.useBrowserPages ?? NO_OBJ_HOOK
+  const {
+    useSessions = NO_SESSIONS_HOOK,
+    useWork = NO_WORK_HOOK,
+    useHeldCards = NO_OBJ_HOOK,
+    useComputer = NO_OBJ_HOOK,
+    useBrowserHolds = NO_OBJ_HOOK,
+    useBrowserTabs = NO_OBJ_HOOK,
+    useBrowserPages = NO_OBJ_HOOK,
+  } = hooks
 
   const sessionBlank = useSessions(list => list.byId[activeSessionId]?.blank === true)
   const viewedUpdatedAt = useSessions(list => list.byId[viewedSessionId]?.updatedAt)
@@ -810,6 +813,7 @@ export const Transcript = memo(function Transcript({
     }
   }
 
+  const subagentReadOnly = Boolean(viewingSubagent && viewingSubagent.mode !== 'continuable')
   const roomChat = useRoomChat(room?.id, sessionId, feed, keep, onClearPendingUsers)
   const dmChat = useSessionFollow({
     sessionId: viewedSessionId,
@@ -819,7 +823,8 @@ export const Transcript = memo(function Transcript({
     feed,
     readOnly,
     readOnlyUpdatedAt: readOnly ? viewedUpdatedAt : undefined,
-    onUserMessage: viewingSubagent ? undefined : onSessionUser,
+    onUserMessage: subagentReadOnly ? undefined : onSessionUser,
+    onPendingInboxIdsChange: subagentReadOnly ? undefined : onPendingInboxIdsChange,
     onClassicStats: viewingSubagent ? undefined : classicData?.onStats,
     keep,
     ownerKey: !isRoom && !viewingSubagent && bot ? bot.id : null,
@@ -1332,8 +1337,6 @@ export const Transcript = memo(function Transcript({
     if (typeof onSubagentCatalogChange !== 'function' || rootSubagentCatalog === null) return
     onSubagentCatalogChange(rootSubagentCatalog)
   }, [rootSubagentCatalogKey, onSubagentCatalogChange])
-
-  const subagentReadOnly = Boolean(viewingSubagent && viewingSubagent.mode !== 'continuable')
 
   const hasAgentMessages = isAgent && !isRoom && (
     (Array.isArray(dmChat.log?.events)

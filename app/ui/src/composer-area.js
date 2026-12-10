@@ -53,27 +53,18 @@ const FALLBACK_MAX_ATTACHMENT_BYTES = 16 * 1024 * 1024
 const FALLBACK_MAX_BATCH_BYTES = 64 * 1024 * 1024
 const stagedByteCost = (size, isImage) => (isImage ? Math.ceil(size / 3) * 4 : size)
 
+const posOr = (v, fallback) => (Number.isFinite(v) && v > 0 ? v : fallback)
+
 export function attachmentLimitsOf(roster) {
   const raw = roster?.imageLimits
-  const maxImageBytes = Number.isFinite(raw?.maxImageBytes) && raw.maxImageBytes > 0
-    ? raw.maxImageBytes
-    : FALLBACK_MAX_ATTACHMENT_BYTES
-  const maxFileBytes = Number.isFinite(raw?.maxFileBytes) && raw.maxFileBytes > 0
-    ? raw.maxFileBytes
-    : FALLBACK_MAX_ATTACHMENT_BYTES
-  const maxBatchBytes = Number.isFinite(raw?.maxBatchBytes) && raw.maxBatchBytes > 0
-    ? raw.maxBatchBytes
-    : FALLBACK_MAX_BATCH_BYTES
-  const maxImagesPerMessage = Number.isFinite(raw?.maxImagesPerMessage) && raw.maxImagesPerMessage > 0
-    ? raw.maxImagesPerMessage
-    : null
-  const maxMessageImageBytes = Number.isFinite(raw?.maxMessageImageBytes) && raw.maxMessageImageBytes > 0
-    ? raw.maxMessageImageBytes
-    : null
-  const imageTypes = Array.isArray(raw?.mediaTypes) && raw.mediaTypes.length > 0
-    ? new Set(raw.mediaTypes)
-    : STAGED_IMAGE_TYPES
-  return { maxImageBytes, maxFileBytes, maxBatchBytes, maxImagesPerMessage, maxMessageImageBytes, imageTypes }
+  return {
+    maxImageBytes: posOr(raw?.maxImageBytes, FALLBACK_MAX_ATTACHMENT_BYTES),
+    maxFileBytes: posOr(raw?.maxFileBytes, FALLBACK_MAX_ATTACHMENT_BYTES),
+    maxBatchBytes: posOr(raw?.maxBatchBytes, FALLBACK_MAX_BATCH_BYTES),
+    maxImagesPerMessage: posOr(raw?.maxImagesPerMessage, null),
+    maxMessageImageBytes: posOr(raw?.maxMessageImageBytes, null),
+    imageTypes: Array.isArray(raw?.mediaTypes) && raw.mediaTypes.length > 0 ? new Set(raw.mediaTypes) : STAGED_IMAGE_TYPES,
+  }
 }
 const EMPTY_OBJ = {}
 const EMPTY_LIST = Object.freeze([])
@@ -2693,15 +2684,17 @@ export const ComposerArea = memo(function ComposerArea({
   externalSessionControls,
   onExternalSessionControlsChange,
 }) {
-  const useWork = hooks.useWork ?? NO_WORK_HOOK
-  const useUserQuestions = hooks.useUserQuestions ?? NO_LIST_HOOK
-  const useSessionQueues = hooks.useSessionQueues ?? NO_OBJ_HOOK
-  const useCards = hooks.useCards ?? NO_OBJ_HOOK
-  const useHeldCards = hooks.useHeldCards ?? NO_OBJ_HOOK
-  const useComputer = hooks.useComputer ?? NO_OBJ_HOOK
-  const useBrowserHolds = hooks.useBrowserHolds ?? NO_OBJ_HOOK
-  const useBrowserTabs = hooks.useBrowserTabs ?? NO_OBJ_HOOK
-  const useBrowserPages = hooks.useBrowserPages ?? NO_OBJ_HOOK
+  const {
+    useWork = NO_WORK_HOOK,
+    useUserQuestions = NO_LIST_HOOK,
+    useSessionQueues = NO_OBJ_HOOK,
+    useCards = NO_OBJ_HOOK,
+    useHeldCards = NO_OBJ_HOOK,
+    useComputer = NO_OBJ_HOOK,
+    useBrowserHolds = NO_OBJ_HOOK,
+    useBrowserTabs = NO_OBJ_HOOK,
+    useBrowserPages = NO_OBJ_HOOK,
+  } = hooks
 
   const subagentContinuable = Boolean(viewingSubagent && viewingSubagent.mode === 'continuable')
   const subagentReadOnly = Boolean(viewingSubagent && !subagentContinuable)
@@ -2754,23 +2747,28 @@ export const ComposerArea = memo(function ComposerArea({
     actions,
   }, element)
 
+  const baseDock = { sessionId: activeSessionId, useRoster: hooks.useRoster, actions }
+  const cardDock = { ...baseDock, useCards, useHeldCards }
+  const compDock = { ...cardDock, useComputer }
+  const hasTurnWatch = !isRoom && typeof actions.turnFacts === 'function' && typeof actions.watchTurns === 'function'
+
   return h('div', { ref: composerRootRef, className: 'dsb-composer-root' },
     !viewingSubagent ? h(CardDock, null,
-      dock('member', h(MemoMemberDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useWork, useComputer, actions })),
-      dock('model-choice', h(MemoModelChoiceDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, actions })),
-      dock('question', h(MemoQuestionDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })),
-      !isRoom ? dock('widget', h(MemoWidgetDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })) : null,
-      !isRoom ? dock('secret', h(MemoSecretDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })) : null,
-      !isRoom ? dock('connector', h(MemoConnectorDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })) : null,
-      !isRoom ? dock('mail', h(MemoMailDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })) : null,
-      !isRoom ? dock('handoff', h(MemoHandoffDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, useBrowserHolds, useBrowserTabs, useBrowserPages, actions })) : null,
-      !isRoom ? dock('computer-handoff', h(MemoComputerHandoffDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, useComputer, actions })) : null,
-      !isRoom ? dock('app-access', h(MemoAppAccessDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, useComputer, actions })) : null,
+      dock('member', h(MemoMemberDock, { ...baseDock, useWork, useComputer })),
+      dock('model-choice', h(MemoModelChoiceDock, baseDock)),
+      dock('question', h(MemoQuestionDock, cardDock)),
+      !isRoom ? dock('widget', h(MemoWidgetDock, cardDock)) : null,
+      !isRoom ? dock('secret', h(MemoSecretDock, cardDock)) : null,
+      !isRoom ? dock('connector', h(MemoConnectorDock, cardDock)) : null,
+      !isRoom ? dock('mail', h(MemoMailDock, cardDock)) : null,
+      !isRoom ? dock('handoff', h(MemoHandoffDock, { ...cardDock, useBrowserHolds, useBrowserTabs, useBrowserPages })) : null,
+      !isRoom ? dock('computer-handoff', h(MemoComputerHandoffDock, compDock)) : null,
+      !isRoom ? dock('app-access', h(MemoAppAccessDock, compDock)) : null,
       !isRoom ? dock('approval', h(MemoApprovalDock, { botId, sessionId: activeSessionId, subagentSessionId: null, useWork, actions, readOnly })) : null,
-      !isRoom ? dock('classic-plan', h(MemoClassicPlanReviewDock, { sessionId: activeSessionId, useUserQuestions, useRoster: hooks.useRoster, actions, readOnly })) : null,
-      !isRoom ? dock('classic-question', h(MemoClassicQuestionDock, { sessionId: activeSessionId, useUserQuestions, useRoster: hooks.useRoster, useConnection: hooks.useConnection, actions, readOnly })) : null,
-      !isRoom && typeof actions.turnFacts === 'function' && typeof actions.watchTurns === 'function' ? dock('btw', h(MemoBtwDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, actions })) : null,
-      !isRoom && typeof actions.turnFacts === 'function' && typeof actions.watchTurns === 'function' ? dock('learning', h(MemoLearningDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, actions })) : null)
+      !isRoom ? dock('classic-plan', h(MemoClassicPlanReviewDock, { ...baseDock, useUserQuestions, readOnly })) : null,
+      !isRoom ? dock('classic-question', h(MemoClassicQuestionDock, { ...baseDock, useUserQuestions, useConnection: hooks.useConnection, readOnly })) : null,
+      hasTurnWatch ? dock('btw', h(MemoBtwDock, baseDock)) : null,
+      hasTurnWatch ? dock('learning', h(MemoLearningDock, baseDock)) : null)
       : (!isRoom && isClassic
         ? h(CardDock, null,
           dock('approval', h(MemoApprovalDock, { botId, sessionId: activeSessionId, subagentSessionId: viewingSubagent?.sessionId ?? null, useWork, actions, readOnly })))

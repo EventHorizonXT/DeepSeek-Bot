@@ -3282,6 +3282,52 @@ test('resolvePendingInboxUsers & useSessionFollow handle forward seq gaps (bot/s
   stopCutLog = applyFrame(stopCutLog, { type: 'event', event: { type: 'turn/end', seq: 5, time: 14, data: { turn: 1, reason: { kind: 'aborted' } } } }).log
   assert.deepEqual(plain(resolvePendingInboxUsers(stopCutLog)), [], 'canceled STEER_CUT clears cleanly without leaving a ghost bubble')
 
+  // 4b. Multi-steer STEER_CUT FIFO order (next-step drains before next-turn[0]), foldIntoCutBatch
+  // anchor handoff, bounded steerCut lifetime, and committed vs stale pendingInbox domKey collision guard.
+  const m3 = { id: 'm3', role: 'user', source: { kind: 'user', rpcId: 'r3' }, content: [{ type: 'text', text: 'third steer' }] }
+  let multiCut = applyFrame(emptyLog(), {
+    type: 'snapshot', header: { id: 's-multi' }, cursor: 0, hasMore: false,
+    projections: { asOfSeq: 0, values: { inbox: { 'next-turn': [], 'next-step': [] } } }, records: [],
+  }).log
+  multiCut = applyFrame(multiCut, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 1, time: 10, data: { target: 'next-step', start: 0, inserted: [m1, m2] } } }).log
+  multiCut = applyFrame(multiCut, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 2, time: 11, data: { target: 'next-step', start: 1, removedCount: 1, inserted: [], outcome: 'canceled' } } }).log
+  multiCut = applyFrame(multiCut, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 3, time: 12, data: { target: 'next-turn', start: 0, inserted: [m2] } } }).log
+  assert.deepEqual(
+    plain(resolvePendingInboxUsers(multiCut).map(e => [e.message.id, e.status])),
+    [['m1', 'steering'], ['m2', 'claimed']],
+    'multi-steer STEER_CUT keeps FIFO order: older next-step m1 before newest next-turn anchor m2',
+  )
+  // foldIntoCutBatch: m3 arrives in next-turn during wakingAfterAbort -> m3 removed, m2 demoted to next-step, m3 prepended at next-turn[0].
+  multiCut = applyFrame(multiCut, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 4, time: 13, data: { target: 'next-turn', start: 1, inserted: [m3] } } }).log
+  multiCut = applyFrame(multiCut, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 5, time: 14, data: { target: 'next-turn', start: 1, removedCount: 1, inserted: [], outcome: 'canceled' } } }).log
+  multiCut = applyFrame(multiCut, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 6, time: 14, data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' } } }).log
+  multiCut = applyFrame(multiCut, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 7, time: 14, data: { target: 'next-step', start: 1, inserted: [m2] } } }).log
+  multiCut = applyFrame(multiCut, { type: 'event', event: { type: 'agent/inbox/spliced', seq: 8, time: 14, data: { target: 'next-turn', start: 0, inserted: [m3] } } }).log
+  assert.deepEqual(
+    plain(resolvePendingInboxUsers(multiCut).map(e => [e.message.id, e.status])),
+    [['m1', 'steering'], ['m2', 'steering'], ['m3', 'claimed']],
+    'foldIntoCutBatch keeps m1 -> m2 -> m3 in exact FIFO order with zero blink',
+  )
+  // Bounded steerCut lifetime: if Turn 2 runs and finishes without claiming m3, steerCut expires cleanly.
+  let expiredCut = applyFrame(multiCut, { type: 'event', event: { type: 'turn/end', seq: 9, time: 15, data: { turn: 1, reason: { kind: 'aborted' } } } }).log
+  expiredCut = applyFrame(expiredCut, { type: 'event', event: { type: 'turn/start', seq: 10, time: 16, data: { turn: 2 } } }).log
+  expiredCut = applyFrame(expiredCut, { type: 'event', event: { type: 'turn/end', seq: 11, time: 17, data: { turn: 2, reason: { kind: 'completed' } } } }).log
+  assert.deepEqual(
+    plain(resolvePendingInboxUsers(expiredCut).map(e => e.message.id)),
+    ['m1', 'm2'],
+    'unclaimed STEER_CUT anchor expires after Turn 2 ends so m3 never stays stuck as a ghost',
+  )
+  // Stale snapshot projection holding an already-committed user/message must never duplicate or collide React domKey.
+  const staleProjLog = applyFrame(emptyLog(), {
+    type: 'snapshot', header: { id: 's-dup' }, cursor: 2, hasMore: false,
+    projections: { asOfSeq: 2, values: { inbox: { 'next-turn': [], 'next-step': [m1] } } },
+    records: [
+      { type: 'event', event: { type: 'turn/start', seq: 1, time: 10, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'user/message', seq: 2, time: 11, surfaceOp: 'append', data: m1 } },
+    ],
+  }).log
+  assert.deepEqual(plain(resolvePendingInboxUsers(staleProjLog)), [], 'committed user/message suppresses stale next-step projection entry')
+
   // 5. Attachment-only anonymous messages: two different image-only messages do NOT falsely match each other,
   // and attachment-only pending steering still renders UserAttachments + Not read yet.
   const imgA = { role: 'user', source: { kind: 'user' }, content: [{ type: 'image', attachment: { attachmentId: 'att-a', name: 'a.png' } }] }
@@ -3449,6 +3495,20 @@ test('Chat hides stale QueueDock rows on the exact frame session-follow steers o
     assert.deepEqual(queueRowIds(tree), ['qm-2'], 'qm-1 leaves DesktopQueueDock immediately while unsteered qm-2 expands as the sole queued row')
     const steerRows = all(tree, n => n.props?.['data-pending-steering'] === '')
     assert.equal(steerRows.length, 1, 'qm-1 appears in SessionTranscript on the exact same commit without duplication')
+
+    // If a resync/gap clears pendingInbox while qm-1 is still in currentQueues, DesktopQueueDock immediately shows qm-1 again (zero double-hiding).
+    fetchCtrl.latest().push('frame', {
+      type: 'snapshot',
+      header: { id: 'bot-q' },
+      cursor: 10,
+      hasMore: false,
+      projections: { asOfSeq: 10, values: { inbox: { 'next-turn': [queuedMsg, keptMsg], 'next-step': [] } } },
+      records: [{ type: 'event', event: { type: 'turn/end', seq: 10, time: 2000, data: { turn: 1, reason: { kind: 'aborted' } } } }],
+    })
+    await tick()
+    await tick()
+    tree = inst.render()
+    assert.match(queueCountText(tree), /2/, 'after snapshot clears ephemeral next-step, qm-1 is immediately restored in DesktopQueueDock')
   } finally {
     inst.unmount()
   }
