@@ -513,6 +513,7 @@ const mergeIndeterminateReason = (current, incoming) => {
   if (incoming === undefined || current === incoming) return current
   if (current === 'limit' || incoming === 'limit') return 'limit'
   if (current === 'tilde' || incoming === 'tilde') return 'tilde'
+  if (current === 'cwd' || incoming === 'cwd') return 'cwd'
   return 'opaque'
 }
 const indeterminateReasonOfValues = (values) => {
@@ -4229,55 +4230,60 @@ function isSynchronousGuaranteedFor(forHeader, forLoopEndIdx, events, { prevBran
   return hasProvablyLiteralForWord(forHeader.wordTokens)
 }
 
+function buildSubshellEndMap(events) {
+  const endMap = new Map()
+  const stack = []
+  for (let j = 0; j < events.length; j += 1) {
+    const kind = events[j].kind
+    if (kind === 'push') stack.push(j)
+    else if (kind === 'pop' && stack.length > 0) endMap.set(stack.pop(), j)
+  }
+  return endMap
+}
+
 // Two-pass abstract interpretation with widening over a loop body (`for`/`while`/`until`):
 // if a variable's candidate value set changes on a second iteration (e.g. `PART+=x`,
 // `P="$P/sub"`, or cyclic assignments), widen it to `SHELL_VAR_INDETERMINATE` so
 // subsequent path checks fail closed instead of keeping only single-iteration values.
-// Uses copy-on-write overlays so N overflowed vars + N sequential loops stay strictly O(N).
-function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initialForBinding = null) {
+// Skips nested subshell (`push..pop`) spans via `subshellEndMap` because child frames
+// cannot mutate the enclosing frame's vars or cwd and widen their own loops independently,
+// keeping total work across nested loops and subshells strictly O(N).
+function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initialForBinding = null, subshellEndMap = null) {
   const simVars = createLocalVarOverlay(localVars)
   const simCwds = new Set(cwdSet)
   let simCwdTruncated = false
   const runPass = () => {
-    const subStack = []
-    let curVars = simVars
-    let curCwds = simCwds
     for (let j = startIdx; j <= endIdx; j += 1) {
       const ev = events[j]
       if (ev.kind === 'push') {
-        subStack.push({ vars: curVars, cwds: curCwds })
-        curVars = createLocalVarOverlay(curVars)
-        curCwds = new Set(curCwds)
-        continue
-      }
-      if (ev.kind === 'pop') {
-        if (subStack.length > 0) {
-          const prev = subStack.pop()
-          curVars = prev.vars
-          curCwds = prev.cwds
+        const popIdx = subshellEndMap?.get(j)
+        if (popIdx !== undefined && popIdx <= endIdx) {
+          j = popIdx
+          continue
         }
-        continue
+        break
       }
+      if (ev.kind === 'pop') continue
       const rawTokens = ev.tokens
       const stripped = stripShellCompoundKeywords(rawTokens, 1, 1)
       const tokens = stripped.tokens
-      const bases = curCwds.size > 0 ? [...curCwds] : [undefined]
+      const bases = simCwds.size > 0 ? [...simCwds] : [undefined]
       const forHeader = parseForHeader(rawTokens, ev.nextSep)
       if (forHeader !== null) {
         if (j === startIdx && initialForBinding !== null) {
           // The word list is evaluated once, and the shell rebinds the iterator from that list
           // at the start of every iteration so body mutations to the iterator do not compound.
           if (initialForBinding.expandedWords.length > 0) {
-            recordLocalVar(curVars, initialForBinding.loopVar, initialForBinding.expandedWords, { conditional: false })
+            recordLocalVar(simVars, initialForBinding.loopVar, initialForBinding.expandedWords, { conditional: false })
           }
         } else {
-          const expandedWords = expandForHeaderWords(forHeader, vars, bases, curVars)
+          const expandedWords = expandForHeaderWords(forHeader, vars, bases, simVars)
           if (expandedWords.length > 0) {
-            recordLocalVar(curVars, forHeader.loopVar, expandedWords, { conditional: true })
+            recordLocalVar(simVars, forHeader.loopVar, expandedWords, { conditional: true })
           }
         }
       }
-      const { cmdVars } = applyShellAssignments(tokens, vars, bases, curVars, { conditional: true })
+      const { cmdVars } = applyShellAssignments(tokens, vars, bases, simVars, { conditional: true })
       const cdInfo = extractCdTarget(tokens)
       if (cdInfo !== null && !cdInfo.isDash && ev.nextSep !== '|') {
         for (const baseDir of bases) {
@@ -4287,9 +4293,9 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initia
           for (const expanded of meta.values) {
             if (SHELL_GLOB_RE.test(expanded)) continue
             for (const resolved of resolvePathVariants(expanded, baseDir)) {
-              if (curCwds.has(resolved)) continue
-              if (curCwds.size < 16) curCwds.add(resolved)
-              else if (subStack.length === 0) simCwdTruncated = true
+              if (simCwds.has(resolved)) continue
+              if (simCwds.size < 16) simCwds.add(resolved)
+              else simCwdTruncated = true
             }
           }
         }
@@ -4613,6 +4619,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
 
   const events = parseShellFlow(rawText, { dialect })
   const loopEndMap = buildLoopEndMap(events)
+  const subshellEndMap = buildSubshellEndMap(events)
   const forRestores = createForRestoreIndex()
   for (let evIdx = 0; evIdx < events.length; evIdx += 1) {
     const event = events[evIdx]
@@ -4621,6 +4628,8 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
       varStack.push(localVars)
       localVars = createLocalVarOverlay(localVars)
       branchStack.push({ branchDepth, loopDepth, braceDepth })
+      loopDepth = 0
+      braceDepth = 0
       andFallback = null
       prevSep = ''
       continue
@@ -4678,7 +4687,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     if (prevLoopDepth === 0 && stripped.openedLoop) {
       const loopEndIdx = forLoopEndIdx !== -1 ? forLoopEndIdx : (loopEndMap.get(evIdx) ?? (events.length - 1))
       const initialForBinding = forHeader !== null ? { loopVar: forHeader.loopVar, expandedWords: forExpandedWords } : null
-      const widened = widenLoopBody(events, evIdx, loopEndIdx, vars, localVars, cwdSet, initialForBinding)
+      const widened = widenLoopBody(events, evIdx, loopEndIdx, vars, localVars, cwdSet, initialForBinding, subshellEndMap)
       if (widened.cwdWidened) cwdUncertain = true
       widenedVars = widened.widenedVars
     }
@@ -4719,9 +4728,10 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     const recursiveInfo = analyzeRecursiveCommand(tokens, exempt)
     const cdInfo = extractCdTarget(tokens)
 
-    if (checkUncertainCwd && cwdUncertain && !isForHeader) {
+    if (cwdUncertain && !isForHeader) {
       if (!isCommandSafeUnderUncertainCwd(tokens, exempt, recursiveInfo, cdInfo, vars, cmdVars)) {
-        uncertainCwdBlocked = true
+        if (checkUncertainCwd) uncertainCwdBlocked = true
+        addCandidate('/**', bases[0], true, false, false, 'cwd')
       }
     }
 
@@ -4821,6 +4831,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
         for (const baseDir of bases) {
           for (const nested of collectShellPathCandidates(nestedShell.script, baseDir, vars, {
             initialLocalVars: cmdVars,
+            initialUncertain: cwdUncertain,
             depth: depth + 1,
             dialect: nestedShell.dialect,
           })) {
@@ -5436,6 +5447,7 @@ export function install(rt) {
         let prevSep = ''
         const events = parseShellFlow(rawText, { dialect: activeDialect })
         const loopEndMap = buildLoopEndMap(events)
+        const subshellEndMap = buildSubshellEndMap(events)
         const forRestores = createForRestoreIndex()
         for (let evIdx = 0; evIdx < events.length; evIdx += 1) {
           const event = events[evIdx]
@@ -5443,6 +5455,8 @@ export function install(rt) {
             varStack.push(localVars)
             localVars = createLocalVarOverlay(localVars)
             branchStack.push({ branchDepth, loopDepth, braceDepth })
+            loopDepth = 0
+            braceDepth = 0
             prevSep = ''
             continue
           }
@@ -5476,7 +5490,7 @@ export function install(rt) {
           if (prevLoopDepth === 0 && stripped.openedLoop) {
             const loopEndIdx = forLoopEndIdx !== -1 ? forLoopEndIdx : (loopEndMap.get(evIdx) ?? (events.length - 1))
             const initialForBinding = forHeader !== null ? { loopVar: forHeader.loopVar, expandedWords: forExpandedWords } : null
-            const widened = widenLoopBody(events, evIdx, loopEndIdx, activeVars, localVars, new Set(baseList.filter(Boolean)), initialForBinding)
+            const widened = widenLoopBody(events, evIdx, loopEndIdx, activeVars, localVars, new Set(baseList.filter(Boolean)), initialForBinding, subshellEndMap)
             widenedVars = widened.widenedVars
           }
           const conditional = prevSep === '&&' || prevSep === '||' || prevSep === '|' || branchDepth > 0
@@ -5544,6 +5558,9 @@ export function install(rt) {
     }
     if (reason === 'limit') {
       return new Error(`Command could not be verified by the privacy guard because shell variable expansion exceeded the static analysis limit (${MAX_EXPAND_VARIANTS} variants / depth ${MAX_EXPAND_DEPTH}). Split the loop or command into smaller batches (up to ${MAX_EXPAND_VARIANTS} items), or run it from a script file.`)
+    }
+    if (reason === 'cwd') {
+      return new Error('Command could not be verified by the privacy guard because the working directory could not be statically resolved (for example after a loop-carried or dynamic `cd`). Use an explicit absolute path or run from a known working directory.')
     }
     return new Error('Command could not be verified by the privacy guard because dynamic shell expansion or loop-carried variable mutation could not be statically resolved. Simplify the shell expression, split the command, or run it from a script file.')
   }
@@ -7583,6 +7600,9 @@ export function install(rt) {
       }
       const indetReason = execCache.getIndeterminateReason()
       if (indetReason !== undefined && hasGuardedScope) {
+        if (indetReason === 'cwd' && termCtx?.uncertainCwdBlocked) {
+          throw new Error('Terminal working directory is unknown or untracked, so relative or cwd-dependent commands cannot be verified. Open a new terminal or run an absolute `cd <path>` first.')
+        }
         throw indeterminateError(indetReason)
       }
       if (termCtx?.uncertainCwdBlocked && hasGuardedScope) {

@@ -4389,15 +4389,65 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   )
   assert.equal(afterSubshellLoop.uncertainCwdBlocked, false, 'parent lookup after subshell loop-carried cd stays valid')
 
-  // Loop-carried `cd` hitting the 16-entry bound inside a subshell must also widen and block inner lookups.
+  // Loop-carried `cd` hitting the 16-entry bound during widening (starting from 10 dirs < 16)
+  // inside a subshell must mark the child uncertain and restore the parent directory on pop.
+  const active10 = new Set(Array.from({ length: 10 }, (_, idx) => `/synthetic/d_${idx}`))
   const subshellLoopBound = analyzeShellFlow(
-    '(for d in /synthetic/d_new; do cd "$d"; done; cat relative.txt)',
+    '(for k in 1 2; do cd sub; done; cat relative.txt)',
     undefined,
     { home: '/synthetic/home' },
-    { initialBases: active16, checkUncertainCwd: true },
+    { initialBases: active10, checkUncertainCwd: true },
   )
-  assert.equal(subshellLoopBound.uncertainCwdBlocked, true, 'subshell loop cd exceeding 16-entry bound must block inner relative lookup')
+  assert.equal(subshellLoopBound.uncertainCwdBlocked, true, 'subshell loop cd exceeding 16-entry bound during widening must block inner relative lookup')
   assert.equal(subshellLoopBound.endState.cwdUncertain, false, 'subshell loop bound overflow must restore parent cwd on pop')
+
+  // Enclosing loop must NOT suppress widening in a nested child subshell frame, while keeping total work O(N).
+  const enclosedChildLoop = analyzeShellFlow(
+    'for outer in a b; do (for inner in 1 2 3 4 5; do cd sub; done; cat relative.txt); done; cat parent_ok.txt',
+    '/synthetic/root',
+    { home: '/synthetic/home' },
+    { checkUncertainCwd: true },
+  )
+  assert.equal(enclosedChildLoop.uncertainCwdBlocked, true, 'enclosed child loop must widen and block inner relative lookup')
+  assert.ok(enclosedChildLoop.candidates.some(c => c.indeterminateReason === 'cwd'), 'enclosed child loop must emit deferred cwd candidate')
+  assert.equal(enclosedChildLoop.endState.cwdUncertain, false, 'enclosing parent frame must remain known after child subshell exits')
+  assert.deepEqual([...enclosedChildLoop.endState.cwds], ['/synthetic/root'])
+  assert.ok(
+    enclosedChildLoop.candidates.some(c => c.raw === 'parent_ok.txt' && c.baseDir === '/synthetic/root'),
+    'parent operand after enclosed child loop must resolve against original parent directory',
+  )
+  assert.ok(
+    !enclosedChildLoop.candidates.some(c => c.raw === 'parent_ok.txt' && c.baseDir !== '/synthetic/root'),
+    'parent operand must not inherit enclosed child loop directories',
+  )
+
+  const deepLoopSubshell = `${Array.from({ length: 60 }, (_, idx) => `for o${idx % 4} in a; do (`).join(' ')} echo ok ${'); done'.repeat(60)}`
+  const deepStart = performance.now()
+  analyzeShellFlow(deepLoopSubshell, '/synthetic/root', { home: '/synthetic/home' })
+  assert.ok(performance.now() - deepStart < 250, 'deeply nested loop+subshell frames must stay O(N)')
+
+  // Direct shell (`bash`) and inline shell (`sh -c`) guards propagate deferred cwd uncertainty,
+  // while known-cwd loops stay allowed and concrete protected-path hits still take precedence.
+  const CWD_RE = /working directory could not be statically resolved/i
+  for (const [label, cmd] of [
+    ['direct bash subshell loop cd', '(for i in 1 2 3 4 5; do cd sub; done; cat relative.txt)'],
+    ['direct bash enclosed child loop cd', 'for outer in a b; do (for inner in 1 2 3 4 5; do cd sub; done; cat relative.txt); done'],
+    ['inline sh -c loop cd', "sh -c 'for i in 1 2 3 4 5; do cd sub; done; cat relative.txt'"],
+  ]) {
+    const res = await run('bash', { command: cmd })
+    assert.equal(res.ran, false, `expected cwd uncertainty refusal (${label})`)
+    assert.match(res.error, CWD_RE, label)
+    assert.doesNotMatch(res.error, /API token|private Bot/i, label)
+  }
+  // Known-cwd loops in direct bash and inline sh -c remain allowed.
+  assert.equal((await run('bash', { command: 'for outer in a b; do (for inner in 1 2 3 4 5; do cd /tmp; done; cat relative.txt); done' })).ran, true)
+  assert.equal((await run('bash', { command: "sh -c 'for i in 1 2 3 4 5; do cd /tmp; done; cat relative.txt'" })).ran, true)
+  // Concrete protected-path match still takes precedence over deferred cwd uncertainty.
+  const cwdConcretePrecedence = await run('bash', {
+    command: '(for i in 1 2 3 4 5; do cd sub; done; cat relative.txt); cat ../example/bot/secrets.json',
+  })
+  assert.equal(cwdConcretePrecedence.ran, false)
+  assert.match(cwdConcretePrecedence.error, /host state, secret store/i)
 
   const commentBodyCands = collectShellPathCandidates(
     'x=before; for x in after; do\n# ; for y in z; do\necho "$x"\ndone\nls "marker_${x}"',
