@@ -15,8 +15,8 @@ const utilValues = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-util-valu
 const deepViewReact = fileURLToPath(import.meta.resolve('deep-view/react'))
 const stubs = {
   'cells.js': 'export const Bubbles = ({ texts }) => ({ type: "bubbles", props: { texts, children: texts } })\nexport const ThinkingRow = ({ text, live }) => ({ type: "thinking", props: { text, live, children: [text] } })\nexport const AgentActivityRow = ({ items, live }) => ({ type: "agent-activity", props: { items, live, children: items ?? [] } })\nexport const EarlierParts = () => null\nexport const PartLine = () => null\nexport const NewDivider = () => ({ type: "new-divider", props: { className: "bt-new-sep", children: [] } })\nexport const unseenSince = (visit, time) => typeof visit?.seen === "number" && Number.isFinite(time) && time > visit.seen && time <= visit.entered\nexport const ChatRows = (props) => ({ type: "chat-rows", props: { ...props, children: [] } })\nexport const Shimmer = () => null\nexport const Elapsed = () => null\nexport const workPhrase = () => ""\nexport const ToolCell = (props) => ({ type: "tool-cell", props: { ...props, children: [] } })\nexport const isBotTool = name => ["show_view", "ask_user", "request_secret", "message_bot", "computer_handoff"].includes(name)\n',
-  'widget-cell.js': 'export const WidgetCell = () => null\nexport const WidgetDock = () => null\nexport const AnsweredReply = () => null\nexport const ViewCard = () => null\n',
-  'model-menu.js': 'export const ModelChoiceDock = () => null\nexport const ModelKeyCard = () => null\nexport const ModelMenu = () => null\nexport const Caret = () => null\nexport const useAnchoredMenu = () => ({ open: false, setOpen() {}, triggerRef: { current: null }, menuRef: { current: null }, style: {} })\nexport const modelOf = () => null\nexport const manageModels = () => undefined\n',
+  'widget-cell.js': 'export const WidgetCell = () => null\nexport const ViewTail = () => null\nexport const AnsweredReply = () => null\n',
+  'model-menu.js': 'export const ModelChoiceTail = () => null\nexport const ModelKeyCard = () => null\nexport const ModelMenu = () => null\nexport const Caret = () => null\nexport const useAnchoredMenu = () => ({ open: false, setOpen() {}, triggerRef: { current: null }, menuRef: { current: null }, style: {} })\nexport const modelOf = () => null\nexport const manageModels = () => undefined\n',
   'api.js': 'export const call = (...args) => globalThis.__testCall(...args)\n',
   'primitives.js': 'export const FishLogo = ({ size, className }) => ({ type: "fish-logo", props: { size, className, children: [] } })\nexport const MarkdownText = ({ text }) => ({ type: "markdown", props: { text, children: [text] } })\nexport const JsonBlock = ({ value }) => ({ type: "json-block", props: { value, children: [] } })\nexport const writeClipboard = async () => true\nexport const fileExtension = name => /\\.([^./\\\\]+)$/.exec(String(name ?? ""))?.[1] ?? ""\nexport const fileSizeText = bytes => (Number.isFinite(bytes) ? `${bytes} B` : "")\n',
 }
@@ -71,6 +71,16 @@ const MEMO_TYPE = Symbol.for('react.memo')
 const react = {
   Component: TestComponent,
   Fragment: 'fragment',
+  Suspense: ({ children }) => children,
+  lazy(loader) {
+    let resolved = null
+    let pending = null
+    return function Lazy(props) {
+      if (resolved) return react.createElement(resolved, props)
+      if (!pending) pending = Promise.resolve().then(loader).then((mod) => { resolved = mod?.default ?? mod })
+      return null
+    }
+  },
   memo: fn => ({ $$typeof: MEMO_TYPE, type: fn }),
   createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
   useState: (initial) => {
@@ -166,6 +176,10 @@ const expand = (node, path = 'root') => {
   if (Array.isArray(node)) return node.map((child, idx) => expand(child, `${path}[${child?.props?.key ?? idx}]`))
   if (!node || typeof node !== 'object') return node
   const fn = resolveType(node.type)
+  // SelectMenu stays unexpanded so tests can drive it by its props
+  // (value/options/onChange) instead of simulating portal menus; its own
+  // rendering is covered by select-menu.test.js.
+  if (typeof fn === 'function' && fn.name === 'SelectMenu') return node
   if (typeof fn === 'function') {
     const id = `${path}/${fn.name || 'fn'}:${node.props?.key ?? ''}`
     let bucket = current.fibers.get(id)
@@ -1740,23 +1754,10 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     assert.ok(all(tree, n => n.type === 'p' && /omitted/.test(n.props.children[0])).length)
 
     const tracePanel = () => all(tree, n => n.props?.className === 'dsb-classic-trace')[0]
-    const stepTrigger = () => all(tracePanel(), n => n.type === 'button' && n.props?.['aria-haspopup'] === 'listbox')[0]
-    const optionLabel = node => all(node, n => n.props?.className === 'bt-menu-label')[0]?.props.children[0] ?? ''
-    const openMenuOptions = (rootFn, triggerFn) => {
-      if (triggerFn().props['aria-expanded'] !== true) {
-        triggerFn().props.onClick({ detail: 1 })
-        tree = view.render()
-      }
-      const box = all(rootFn(), n => n.props?.role === 'listbox')[0]
-      return all(box, n => n.type === 'button' && n.props?.role === 'option')
-    }
+    const stepSelector = () => all(tracePanel(), n => n.type?.name === 'SelectMenu')[0]
     const loadingTrace = () => all(tracePanel(), n => n.props.role === 'status' && n.props.children[0] === 'Loading…').length
     const hasModel = model => all(tracePanel(), n => n.type === 'pre' && n.props.children[0] === JSON.stringify({ model }, null, 2)).length
-    const chooseStepLabel = label => {
-      const match = openMenuOptions(tracePanel, stepTrigger).find(node => optionLabel(node) === label)
-      assert.ok(match, `expected step option "${label}"`)
-      match.props.onClick()
-    }
+    const chooseStep = value => stepSelector().props.onChange(value)
     const updateTranscript = async cursor => {
       sse.get('agent-s1').push('frame', {
         type: 'snapshot', header: { id: 'agent-s1', cwd: '/tmp/project-alpha' },
@@ -1771,21 +1772,20 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
       view.render()
       tree = view.render()
     }
-    // Opening the Prompt trace step menu and switching back to Conversation closes the menu automatically.
-    openMenuOptions(tracePanel, stepTrigger)
-    assert.equal(stepTrigger().props['aria-expanded'], true)
+    // Leaving the Prompt trace tab disables the step menu, which closes its portal automatically.
+    assert.equal(stepSelector().props.disabled, false)
     selectTab('Conversation')
     view.render()
     tree = view.render()
-    assert.equal(stepTrigger().props.disabled, true, 'inactive trace step menu disables so its portal closes')
-    assert.equal(stepTrigger().props['aria-expanded'], false, 'leaving Prompt trace closes an open step menu')
+    assert.equal(stepSelector().props.disabled, true, 'inactive trace step menu disables so its portal closes')
     selectTab('Prompt trace')
     view.render()
     await tick()
     tree = view.render()
+    assert.equal(stepSelector().props.disabled, false)
 
     // Select explicit step 2:1 (the second option after the Latest step entry, which shares the label while on latest).
-    openMenuOptions(tracePanel, stepTrigger)[1].props.onClick()
+    stepSelector().props.onChange('2:1')
     view.render()
     await tick()
     tree = view.render()
@@ -1806,9 +1806,9 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     view.render()
     await tick()
     tree = view.render()
-    chooseStepLabel('Turn 1 · Step 1')
+    stepSelector().props.onChange('1:1')
     tree = view.render()
-    assert.equal(stepTrigger().props['data-value'], '1:1')
+    assert.equal(stepSelector().props.value, '1:1')
     assert.equal(loadingTrace(), 1)
     assert.equal(hasModel('turn-2'), 0)
     assert.equal(hasModel('turn-1'), 0)
@@ -1827,9 +1827,7 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     await updateTranscript(200)
     await tick()
     tree = view.render()
-    assert.equal(openMenuOptions(tracePanel, stepTrigger).length, 201)
-    stepTrigger().props.onClick({ detail: 1 })
-    tree = view.render()
+    assert.equal(stepSelector().props.options.flatMap(entry => entry.options ?? [entry]).length, 201)
     newestTurn = 201
     holdTrace = () => true
     const disconnected = sse.get('agent-s1')
@@ -1842,13 +1840,15 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     finishTraceReload()
     await tick()
     tree = view.render()
-    const stepOpts = openMenuOptions(tracePanel, stepTrigger)
-    assert.equal(stepTrigger().props['data-value'], '1:1')
-    assert.ok(stepOpts.some(node => optionLabel(node) === 'Turn 1 · Step 1'))
-    assert.ok(stepOpts.some(node => optionLabel(node) === 'Turn 201 · Step 1'))
-    assert.equal(optionLabel(stepOpts[0]), 'Latest step')
+    const flatOptions = el => el.props.options.flatMap(entry => entry.options ?? [entry])
+    const option = value => flatOptions(stepSelector()).filter(o => o.value === value)
+    assert.equal(stepSelector().props.value, '1:1')
+    assert.equal(option('1:1').length, 1)
+    assert.equal(option('1:1')[0].label, 'Turn 1 · Step 1')
+    assert.equal(option('201:1').length, 1)
+    assert.equal(option('')[0].label, 'Latest step')
     assert.equal(hasModel('turn-1'), 1)
-    stepOpts[0].props.onClick()
+    stepSelector().props.onChange('')
     tree = view.render()
     assert.equal(loadingTrace(), 1)
     assert.equal(hasModel('turn-1'), 0)
@@ -1866,7 +1866,7 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     await tick()
     assert.deepEqual(calls.at(-1), ['session-trace', { sessionId: 'agent-s1', beforeSeq: 16 }])
     tree = view.render()
-    assert.equal(stepTrigger().props['data-value'], '1:1', 'the historical page identifies its step, not global latest')
+    assert.equal(stepSelector().props.value, '1:1', 'the historical page identifies its step, not global latest')
     assert.equal(hasModel('turn-1'), 1)
     const traceRequestCount = () => calls.filter(([endpoint]) => endpoint === 'session-trace').length
     const olderCount = traceRequestCount()
@@ -1874,18 +1874,16 @@ test('DSH Agent blank session renders AgentEmptyHero with workspace folder and f
     await updateTranscript(202)
     assert.equal(traceRequestCount(), olderCount, 'a newer snapshot does not refresh a fixed historical page')
     assert.equal(hasModel('turn-1'), 1)
-    chooseStepLabel('Latest step')
+    chooseStep('')
     tree = view.render()
     assert.equal(loadingTrace(), 1)
     assert.equal(hasModel('turn-1'), 0)
     assert.deepEqual(calls.at(-1), ['session-trace', { sessionId: 'agent-s1' }])
     const rootSignal = traceSignal
     const finishRoot = finishTraceReload
-    const bar = () => all(tree, n => n.props.className === 'dsb-classic-session-bar')[0]
-    const subTrigger = () => all(bar(), n => n.type === 'button' && n.props?.['aria-haspopup'] === 'listbox')[0]
-    const subOpts = openMenuOptions(bar, subTrigger)
-    assert.equal(subOpts.find(node => /External/.test(optionLabel(node)))?.props.disabled, true)
-    subOpts.find(node => /Check/.test(optionLabel(node))).props.onClick()
+    assert.equal(all(tree, n => n.type?.name === 'SelectMenu').flatMap(el => el.props.options.flatMap(o => o.options ?? [o])).find(o => o.value === 'external').disabled, true)
+    const bar = all(tree, n => n.props.className === 'dsb-classic-session-bar')[0]
+    all(bar, n => n.type?.name === 'SelectMenu')[0].props.onChange('nested')
     tree = view.render()
     assert.equal(tracePanel().props.hidden, true)
     assert.equal(rootSignal.aborted, true, 'opening a child cancels the visible root trace read')
