@@ -8,7 +8,9 @@ let hooks: ReturnType<typeof registerHooks> | undefined
 let useTeamLinkFn: any
 let reconnectDelayMsFn: (hadLink: boolean, failStreak: number, authError?: boolean) => number
 let authRetryMs = 30_000
-let bgDisconnectMs = 4_000
+let bgDisconnectMs = 15_000
+let foregroundProbeMs = 5_000
+let resumeConnectMs = 4_000
 
 before(async () => {
   hooks = registerHooks({
@@ -64,6 +66,8 @@ before(async () => {
   reconnectDelayMsFn = mod.reconnectDelayMs
   authRetryMs = mod.AUTH_RETRY_MS
   bgDisconnectMs = mod.BACKGROUND_DISCONNECT_MS
+  foregroundProbeMs = mod.FOREGROUND_PROBE_MS
+  resumeConnectMs = mod.RESUME_CONNECT_MS
 })
 
 after(() => {
@@ -77,7 +81,7 @@ function mountUseTeamLink(options: {
   onHelloCall?: () => Promise<{ api: number | null; capabilities: string[]; boot: string; seq: number }>
   onNoticesCall?: (payload: any) => Promise<any>
   onRawCallBot?: (endpoint: string, payload: unknown) => Promise<unknown>
-  onOpen?: (attempt: number) => void | Promise<void>
+  onOpen?: (attempt: number, signal?: AbortSignal, args?: unknown[]) => void | Promise<void>
   onClose?: () => void
   onProbe?: (timeoutMs?: number) => void
   linkHooks?: any
@@ -95,6 +99,7 @@ function mountUseTeamLink(options: {
   let closeListener: (() => void) | undefined
   let appStateListener: ((status: string) => void) | undefined
   let opens = 0
+  const openArgs: unknown[][] = []
 
   ;(globalThis as any).__syncTestHooks = {
     setAppStateListener(fn: (status: string) => void) { appStateListener = fn },
@@ -129,9 +134,11 @@ function mountUseTeamLink(options: {
         })
       }
     },
-    openLink: async () => {
+    openLink: async (...args: unknown[]) => {
       opens += 1
-      await options.onOpen?.(opens)
+      openArgs.push(args)
+      const openOpts = args[3] as { signal?: AbortSignal; handshakeTimeoutMs?: number } | undefined
+      await options.onOpen?.(opens, openOpts?.signal, args)
       return {
         onEvent(fn: (ev: { event: string; data: any }) => void) { eventListener = fn },
         onClose(fn: () => void) { closeListener = fn },
@@ -155,15 +162,15 @@ function mountUseTeamLink(options: {
   const computer = { server: 's', hostDeviceId: 'h1', hostKey: 'k1', name: 'PC' }
   const identity = { deviceId: 'p1', publicKey: 'k', privateKey: 's', accessToken: 't' }
 
-  const render = () => {
+  const render = (nextComputer = computer, nextIdentity = identity) => {
     for (let pass = 0; pass < 4; pass += 1) {
       cursor = 0; refCursor = 0; cbCursor = 0; effectCursor = 0; pendingEffects = []
-      const out = useTeamLinkFn(computer, identity, options.linkHooks)
+      const out = useTeamLinkFn(nextComputer, nextIdentity, options.linkHooks)
       if (pendingEffects.length === 0) return out
       for (const run of pendingEffects) run()
     }
     cursor = 0; refCursor = 0; cbCursor = 0; effectCursor = 0; pendingEffects = []
-    return useTeamLinkFn(computer, identity, options.linkHooks)
+    return useTeamLinkFn(nextComputer, nextIdentity, options.linkHooks)
   }
 
   return {
@@ -171,6 +178,7 @@ function mountUseTeamLink(options: {
     emit: (event: string, data: any = {}) => eventListener?.({ event, data }),
     dropLink: () => closeListener?.(),
     appState: (s: string) => appStateListener?.(s),
+    openArgs,
     cleanup: () => { for (const effect of effects) effect?.cleanup?.() },
   }
 }
@@ -429,7 +437,7 @@ test('reconnectDelayMs retries at once on first drop after a live link, then bac
   assert.equal(reconnectDelayMsFn(true, 1), 2_000)
 })
 
-test('useTeamLink reconnects at once when returning to foreground while disconnected, and probes with 2_500ms while linked', async (t) => {
+test('useTeamLink reconnects at once when returning to foreground while disconnected, and probes with FOREGROUND_PROBE_MS while linked', async (t) => {
   let opens = 0
   const probes: (number | undefined)[] = []
   let failOpen = false
@@ -449,9 +457,9 @@ test('useTeamLink reconnects at once when returning to foreground while disconne
   assert.equal(opens, 1)
   assert.equal(h.render().online, true)
 
-  // Foreground while connected: probes with tight 2_500ms budget.
+  // Foreground while connected: probes with FOREGROUND_PROBE_MS budget.
   h.appState('active')
-  assert.deepEqual(probes, [2_500])
+  assert.deepEqual(probes, [foregroundProbeMs])
 
   // Drop link, fail the immediate retry so a 2_000ms timer is pending, then go to background
   // (which clears timers). Returning to active must connect immediately instead of staying stuck offline.
@@ -715,4 +723,335 @@ test('useTeamLink backs off on ACCOUNT_AUTH_REQUIRED and reconnects immediately 
   assert.equal(recovered.online, true)
   assert.equal(recovered.authError, null)
   assert.equal(recovered.error, null)
+})
+
+test('useTeamLink recovers without deadlocking when onClose fires while loadCursor is still pending', async (t) => {
+  let opens = 0
+  let cursorCalls = 0
+  let resolveSlowCursor!: (val: { boot: string; seq: number } | null) => void
+  const h = mountUseTeamLink({
+    onOpen(attempt) { opens = attempt },
+    async onStateCall() {
+      return { revision: 1, liveKey: 'ok', bots: [], questions: {} }
+    },
+    linkHooks: {
+      loadCursor: () => {
+        cursorCalls += 1
+        if (cursorCalls === 2) {
+          return new Promise(resolve => { resolveSlowCursor = resolve })
+        }
+        return Promise.resolve(null)
+      },
+    },
+  })
+  t.after(h.cleanup)
+  h.render()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(opens, 1)
+  assert.equal(h.render().online, true)
+
+  // Drop attempt #1, then foreground-resume resets failStreak=0 and starts attempt #2
+  // with hadLink=true and failStreak=0.
+  h.dropLink()
+  await new Promise(resolve => setTimeout(resolve, 15))
+  assert.equal(opens, 2)
+  h.appState('active')
+  // Drop attempt #2 while loadCursor is still pending: its 0 ms retry fires while connecting === true.
+  h.dropLink()
+  await new Promise(resolve => setTimeout(resolve, 15))
+  // Now resolve the slow loadCursor so attempt #2 unwinds. It must NOT deadlock!
+  resolveSlowCursor(null)
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal(opens, 3, 'must automatically retry once the unwinding connect finishes')
+  assert.equal(h.render().online, true)
+})
+
+test('useTeamLink supersedes a stalled pre-background dial on foreground resume and ignores same-endpoint object churn', async (t) => {
+  let opens = 0
+  let closes = 0
+  let releaseFirstOpen!: () => void
+  let firstSignal: AbortSignal | undefined
+  const h = mountUseTeamLink({
+    async onOpen(attempt, signal) {
+      opens = attempt
+      if (attempt === 1) {
+        firstSignal = signal
+        await new Promise<void>(resolve => { releaseFirstOpen = resolve })
+      }
+    },
+    onClose() { closes += 1 },
+    async onStateCall() {
+      return { revision: 1, liveKey: 'ok', bots: [], questions: {} }
+    },
+  })
+  t.after(h.cleanup)
+  h.render()
+  await new Promise(resolve => setTimeout(resolve, 15))
+  assert.equal(opens, 1)
+  assert.equal(firstSignal?.aborted, false)
+  assert.equal(h.render().online, false)
+
+  // App backgrounds and returns while attempt #1 is still stalled: attempt #1's dial
+  // signal is aborted immediately and attempt #2 starts at once.
+  h.appState('background')
+  h.appState('active')
+  assert.equal(firstSignal?.aborted, true, 'superseded dial signal must be aborted to prevent CONNECTION_REPLACED')
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(opens, 2, 'foreground resume must supersede stalled pre-background dial')
+  assert.equal(h.render().online, true)
+
+  // When the superseded attempt #1 finally resolves later, it closes quietly without touching attempt #2.
+  releaseFirstOpen()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(closes, 1, 'late-resolving superseded client must be closed')
+  assert.equal(h.render().online, true)
+
+  // Re-rendering with a new computer object reference for the exact same endpoint must not reconnect.
+  h.render({ server: 's', hostDeviceId: 'h1', hostKey: 'k1', name: 'Renamed PC' })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(opens, 2, 'same-endpoint computer object refresh must keep live connection')
+  assert.equal(h.render().online, true)
+})
+
+test('useTeamLink does not retry NOT_PAIRED even if foreground woke while the rejected dial was in flight', async (t) => {
+  let opens = 0
+  let rejectFirst!: (err: Error) => void
+  const h = mountUseTeamLink({
+    async onOpen(attempt) {
+      opens = attempt
+      if (attempt === 1) {
+        await new Promise<void>((_resolve, reject) => { rejectFirst = reject })
+      }
+    },
+    async onStateCall() {
+      return { revision: 1, liveKey: 'ok', bots: [], questions: {} }
+    },
+  })
+  t.after(h.cleanup)
+  h.render()
+  await new Promise(resolve => setTimeout(resolve, 15))
+  assert.equal(opens, 1)
+
+  // Active transition while attempt #1 is still dialing (not from background) marks pendingReconnect.
+  h.appState('active')
+  rejectFirst(Object.assign(new Error('not paired'), { code: 'NOT_PAIRED' }))
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal(opens, 1, 'revoked phone must NOT retry after NOT_PAIRED')
+})
+
+test('useTeamLink does not redial after NOT_PAIRED even when cloud auth changed mid-dial', async (t) => {
+  let opens = 0
+  let rejectFirst!: (err: Error) => void
+  let authListener: (() => void) | undefined
+  const h = mountUseTeamLink({
+    async onOpen(attempt) {
+      opens = attempt
+      if (attempt === 1) {
+        await new Promise<void>((_resolve, reject) => { rejectFirst = reject })
+      }
+    },
+    async onStateCall() {
+      return { revision: 1, liveKey: 'ok', bots: [], questions: {} }
+    },
+    linkHooks: {
+      subscribeCloudAuth: (fn: () => void) => {
+        authListener = fn
+        return () => { authListener = undefined }
+      },
+    },
+  })
+  t.after(h.cleanup)
+  h.render()
+  await new Promise(resolve => setTimeout(resolve, 15))
+  assert.equal(opens, 1)
+
+  // The cloud account state flips while attempt #1 is still dialing. That arms
+  // reconnectAfterConnect so the dial's outcome is followed by a fresh dial — unless the
+  // outcome is a terminal pairing error, which must stop every form of automatic reconnect.
+  authListener?.()
+  rejectFirst(Object.assign(new Error('not paired'), { code: 'NOT_PAIRED' }))
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal(opens, 1, 'an unpaired phone must not redial even when cloud auth changed mid-dial')
+})
+
+test('useTeamLink leaves the opening dial unbounded, bounds the dial after waking, and retries a stalled bounded dial at once', async (t) => {
+  const scheduled: { id: number; ms: number; run: () => void }[] = []
+  const origSetTimeout = globalThis.setTimeout
+  const origClearTimeout = globalThis.clearTimeout
+  const timers = new Map<number, { cleared: boolean }>()
+  let nextTimerId = 1
+  ;(globalThis as any).setTimeout = (fn: () => void, ms: number = 0) => {
+    if (ms >= 1_000) {
+      const id = nextTimerId++
+      timers.set(id, { cleared: false })
+      scheduled.push({ id, ms, run: () => { if (!timers.get(id)?.cleared) fn() } })
+      return id as unknown as ReturnType<typeof setTimeout>
+    }
+    return origSetTimeout(fn, ms)
+  }
+  ;(globalThis as any).clearTimeout = (id: any) => {
+    const entry = timers.get(id)
+    if (entry) entry.cleared = true
+    else origClearTimeout(id)
+  }
+  t.after(() => {
+    globalThis.setTimeout = origSetTimeout
+    globalThis.clearTimeout = origClearTimeout
+  })
+
+  const budgetOf = (args: unknown[] | undefined) => (args?.[3] as { handshakeTimeoutMs?: number } | undefined)?.handshakeTimeoutMs
+  let opens = 0
+  const h = mountUseTeamLink({
+    async onOpen(attempt, _signal, args) {
+      opens = attempt
+      // The dial right after waking is the one that stalls on a phone whose network is not
+      // back yet: without a bound it would hold the screen for the transports' 10 s timeout.
+      if (attempt === 2 && budgetOf(args) !== undefined) throw Object.assign(new Error('relay handshake timed out'), { code: 'SERVER_UNREACHABLE' })
+    },
+    async onStateCall() {
+      return { revision: 1, liveKey: 'ok', bots: [{ id: 'b1', name: 'Chief', sessionId: 's1' }], questions: {} }
+    },
+  })
+  t.after(h.cleanup)
+  h.render()
+  await new Promise(resolve => origSetTimeout(resolve, 20))
+
+  // Opening the app keeps the transports' default budget.
+  assert.equal(opens, 1)
+  assert.equal(budgetOf(h.openArgs[0]), undefined)
+  assert.ok(resumeConnectMs < 10_000)
+
+  // Background past the grace window, then come back: the dial is bounded again.
+  h.appState('background')
+  const bgEntry = scheduled.find(entry => entry.ms === bgDisconnectMs && !timers.get(entry.id)?.cleared)
+  assert.ok(bgEntry, 'expected background grace disconnect timer')
+  bgEntry.run()
+  h.appState('active')
+  await new Promise(resolve => origSetTimeout(resolve, 20))
+  assert.equal(budgetOf(h.openArgs[1]), resumeConnectMs, 'the dial after waking is bounded')
+
+  // That bounded dial gave up early, so the retry starts at once with the normal budget
+  // instead of waiting for a backoff timer.
+  assert.equal(opens, 3)
+  assert.equal(budgetOf(h.openArgs[2]), undefined)
+  assert.equal(h.render().online, true)
+})
+
+test('useTeamLink starts no second dial when the app wakes while the instant retry is in flight', async (t) => {
+  const scheduled: { id: number; ms: number; run: () => void }[] = []
+  const origSetTimeout = globalThis.setTimeout
+  const origClearTimeout = globalThis.clearTimeout
+  const timers = new Map<number, { cleared: boolean }>()
+  let nextTimerId = 1
+  ;(globalThis as any).setTimeout = (fn: () => void, ms: number = 0) => {
+    if (ms >= 1_000) {
+      const id = nextTimerId++
+      timers.set(id, { cleared: false })
+      scheduled.push({ id, ms, run: () => { if (!timers.get(id)?.cleared) fn() } })
+      return id as unknown as ReturnType<typeof setTimeout>
+    }
+    return origSetTimeout(fn, ms)
+  }
+  ;(globalThis as any).clearTimeout = (id: any) => {
+    const entry = timers.get(id)
+    if (entry) entry.cleared = true
+    else origClearTimeout(id)
+  }
+  t.after(() => {
+    globalThis.setTimeout = origSetTimeout
+    globalThis.clearTimeout = origClearTimeout
+  })
+
+  const budgetOf = (args: unknown[] | undefined) => (args?.[3] as { handshakeTimeoutMs?: number } | undefined)?.handshakeTimeoutMs
+  let opens = 0
+  let releaseRetry: (() => void) | undefined
+  const h = mountUseTeamLink({
+    async onOpen(attempt) {
+      opens = attempt
+      if (attempt === 2) throw Object.assign(new Error('relay handshake timed out'), { code: 'SERVER_UNREACHABLE' })
+      // The instant retry is deliberately slow: the network is still coming back.
+      if (attempt === 3) await new Promise<void>(resolve => { releaseRetry = resolve })
+    },
+    async onStateCall() {
+      return { revision: 1, liveKey: 'ok', bots: [{ id: 'b1', name: 'Chief', sessionId: 's1' }], questions: {} }
+    },
+  })
+  t.after(h.cleanup)
+  h.render()
+  await new Promise(resolve => origSetTimeout(resolve, 20))
+  assert.equal(opens, 1)
+
+  h.appState('background')
+  const bgEntry = scheduled.find(entry => entry.ms === bgDisconnectMs && !timers.get(entry.id)?.cleared)
+  assert.ok(bgEntry, 'expected background grace disconnect timer')
+  bgEntry.run()
+  h.appState('active')
+  // Let the bounded dial fail and its zero-delay retry reach the pending attempt.
+  for (let i = 0; i < 20 && releaseRetry === undefined; i += 1) await new Promise(resolve => origSetTimeout(resolve, 10))
+  assert.equal(opens, 3, 'the bounded dial failed and the full-budget retry started')
+
+  // The retry keeps the full budget even though the wake armed one for the next dial.
+  assert.equal(budgetOf(h.openArgs[2]), undefined, 'the instant retry must not inherit the wake bound')
+
+  // The user flips away and back while that retry is still dialing.
+  h.appState('active')
+  await new Promise(resolve => origSetTimeout(resolve, 20))
+  assert.equal(opens, 3, 'a wake during the retry must not start a parallel dial')
+
+  releaseRetry?.()
+  await new Promise(resolve => origSetTimeout(resolve, 20))
+  assert.equal(opens, 3)
+  assert.equal(h.render().online, true)
+})
+
+test('useTeamLink does not retry a bounded dial that failed because the account is signed out', async (t) => {
+  const scheduled: { id: number; ms: number; run: () => void }[] = []
+  const origSetTimeout = globalThis.setTimeout
+  const origClearTimeout = globalThis.clearTimeout
+  const timers = new Map<number, { cleared: boolean }>()
+  let nextTimerId = 1
+  ;(globalThis as any).setTimeout = (fn: () => void, ms: number = 0) => {
+    if (ms >= 1_000) {
+      const id = nextTimerId++
+      timers.set(id, { cleared: false })
+      scheduled.push({ id, ms, run: () => { if (!timers.get(id)?.cleared) fn() } })
+      return id as unknown as ReturnType<typeof setTimeout>
+    }
+    return origSetTimeout(fn, ms)
+  }
+  ;(globalThis as any).clearTimeout = (id: any) => {
+    const entry = timers.get(id)
+    if (entry) entry.cleared = true
+    else origClearTimeout(id)
+  }
+  t.after(() => {
+    globalThis.setTimeout = origSetTimeout
+    globalThis.clearTimeout = origClearTimeout
+  })
+
+  let opens = 0
+  const budgetOf = (args: unknown[] | undefined) => (args?.[3] as { handshakeTimeoutMs?: number } | undefined)?.handshakeTimeoutMs
+  const h = mountUseTeamLink({
+    async onOpen(attempt, _signal, args) {
+      opens = attempt
+      if (budgetOf(args) !== undefined) throw Object.assign(new Error('the account sign-in expired'), { code: 'ACCOUNT_AUTH_EXPIRED' })
+    },
+    async onStateCall() {
+      return { revision: 1, liveKey: 'ok', bots: [{ id: 'b1', name: 'Chief', sessionId: 's1' }], questions: {} }
+    },
+  })
+  t.after(h.cleanup)
+  h.render()
+  await new Promise(resolve => origSetTimeout(resolve, 20))
+  assert.equal(opens, 1)
+
+  h.appState('background')
+  const bgEntry = scheduled.find(entry => entry.ms === bgDisconnectMs && !timers.get(entry.id)?.cleared)
+  assert.ok(bgEntry, 'expected background grace disconnect timer')
+  bgEntry.run()
+  h.appState('active')
+  await new Promise(resolve => origSetTimeout(resolve, 30))
+
+  assert.equal(opens, 2, 'a signed-out bounded dial must not be retried at once')
+  assert.ok(scheduled.some(entry => entry.ms === authRetryMs && !timers.get(entry.id)?.cleared), 'the auth backoff takes over')
 })
