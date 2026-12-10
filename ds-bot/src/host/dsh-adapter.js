@@ -41,7 +41,7 @@ const WRITE_LEASE_LOSS_CODES = new Set([
 const isWriteLeaseLossError = error => WRITE_LEASE_LOSS_CODES.has(error?.code)
 
 const INTERRUPTED_TOOL_ERROR_CODES = new Set(['TOOL_OUTCOME_UNKNOWN', 'TOOL_NOT_STARTED'])
-const TRANSIENT_FAILURE_CODES = new Set(['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'STREAM_CLOSED', 'EMPTY_RESPONSE', 'MALFORMED_RESPONSE', 'LOCAL_AGENT_BUSY'])
+const TRANSIENT_FAILURE_CODES = new Set(['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'STREAM_CLOSED', 'EMPTY_RESPONSE', 'INVALID_TOOL_ARGUMENTS', 'MALFORMED_RESPONSE', 'LOCAL_AGENT_BUSY'])
 const TRANSIENT_HTTP_STATUSES = new Set([429, 500, 502, 503, 504, 529])
 const TRANSIENT_RETRY_MAX_ATTEMPTS = 3
 const TRANSIENT_RETRY_INITIAL_DELAY_MS = 500
@@ -4585,14 +4585,17 @@ export function install(rt) {
     adoptQueuedDelivery: (work, sessionId) => adoptActiveDelivery(work, sessionId, { status: 'queued' }),
     onWorkSettled,
     emitWorkSettled,
-    settleUnadmittedDelivery(sessionId, turn, info, failure) {
+    settleUnadmittedDelivery(sessionId, turn, info, failure, { toolCount } = {}) {
       const active = activeClaims.get(sessionId)
-      if (active !== undefined && !infoMatchesClaim(info, active)) return
+      if (active !== undefined && !infoMatchesClaim(info, active)) return false
       notifyTurnLifecycle({
         type: failure === undefined ? 'turn/aborted' : 'turn/failed', sessionId, turn, info,
         reasonKind: failure === undefined ? 'aborted' : 'error',
-        isUserTurn: false, hadUserMessage: false, ...(failure === undefined ? {} : { failure }),
+        isUserTurn: false, hadUserMessage: false,
+        ...(Number.isFinite(toolCount) ? { toolCount } : {}),
+        ...(failure === undefined ? {} : { failure }),
       })
+      return true
     },
     notifyTurnLifecycle,
   })

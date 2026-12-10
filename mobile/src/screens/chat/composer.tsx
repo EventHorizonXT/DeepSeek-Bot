@@ -332,31 +332,38 @@ export function Composer({
     }
   }
 
-  const multi = text.includes('\n') || text.length > 80 || attachments.length > 0
+  const multi = text.includes('\n') || text.length > 80 || attachments.length > 0 || menuOpen || pickError !== null || dragging
   return (
     <View style={{ marginBottom: bottom }}>
-      {dragging ? (
-        <View style={[styles.dropBanner, { borderColor: p.accent, backgroundColor: p.card }]}>
-          <Text style={[typeScale.small, { color: p.accent, fontWeight: '500' }]}>{t('Drop photos or files to attach')}</Text>
-        </View>
-      ) : null}
-      {pickError !== null ? <Text style={[typeScale.small, { color: p.danger, textAlign: 'center', marginBottom: 4, marginHorizontal: 16 }]}>{pickError}</Text> : null}
-      {menuOpen && canAttachImages && canAttachFiles ? (
-        <View style={[styles.menu, { backgroundColor: p.card, borderColor: p.line2 }, shadow(2)]}>
-          <Pressable accessibilityRole="button" onPress={() => void runPick('images')}
-            style={({ pressed }) => [styles.menuRow, pressed && { backgroundColor: p.hover }]}>
-            <ImageIcon size={17} color={p.ink2} />
-            <Text style={[typeScale.small, { color: p.ink, fontWeight: '500' }]}>{t('Photos')}</Text>
-          </Pressable>
-          <View style={[styles.menuDivider, { backgroundColor: p.line }]} />
-          <Pressable accessibilityRole="button" onPress={() => void runPick('files')}
-            style={({ pressed }) => [styles.menuRow, pressed && { backgroundColor: p.hover }]}>
-            <FileIcon size={17} color={p.ink2} />
-            <Text style={[typeScale.small, { color: p.ink, fontWeight: '500' }]}>{t('Files')}</Text>
-          </Pressable>
-        </View>
-      ) : null}
       <View style={[styles.card, { backgroundColor: p.card, borderRadius: multi ? radius.composerLong : radius.composer, borderColor: dragging ? p.accent : p.line2 }]}>
+        {dragging ? (
+          <View style={[styles.dropHint, { borderColor: p.accent }]}>
+            <Text style={[typeScale.small, { color: p.accent, fontWeight: '500' }]}>{t('Drop photos or files to attach')}</Text>
+          </View>
+        ) : null}
+        {pickError !== null ? (
+          <View style={styles.pickErrorRow}>
+            <Text accessibilityRole="alert" style={[typeScale.small, { color: p.danger, flex: 1, minWidth: 0 }]} numberOfLines={2}>{pickError}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('Dismiss')} hitSlop={8} onPress={() => setPickError(null)} style={styles.pickErrorClose}>
+              <CloseIcon size={12} color={p.ink3} />
+            </Pressable>
+          </View>
+        ) : null}
+        {menuOpen && canAttachImages && canAttachFiles ? (
+          <View style={[styles.attachMenu, { borderBottomColor: p.line }]}>
+            <Pressable accessibilityRole="button" onPress={() => void runPick('images')}
+              style={({ pressed }) => [styles.attachMenuItem, pressed && { backgroundColor: p.hover }]}>
+              <ImageIcon size={17} color={p.ink2} />
+              <Text style={[typeScale.small, { color: p.ink, fontWeight: '500' }]}>{t('Photos')}</Text>
+            </Pressable>
+            <View style={[styles.attachMenuDivider, { backgroundColor: p.line }]} />
+            <Pressable accessibilityRole="button" onPress={() => void runPick('files')}
+              style={({ pressed }) => [styles.attachMenuItem, pressed && { backgroundColor: p.hover }]}>
+              <FileIcon size={17} color={p.ink2} />
+              <Text style={[typeScale.small, { color: p.ink, fontWeight: '500' }]}>{t('Files')}</Text>
+            </Pressable>
+          </View>
+        ) : null}
         {attachments.length > 0 || preparing ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.attachments} keyboardShouldPersistTaps="handled">
             {attachments.map(entry => {
@@ -455,10 +462,10 @@ export function Composer({
 }
 
 const styles = StyleSheet.create({
-  dropBanner: { marginHorizontal: 12, marginBottom: 6, paddingVertical: 8, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', alignItems: 'center' },
-  menu: { alignSelf: 'flex-start', marginLeft: 12, marginBottom: 6, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', minWidth: 148 },
-  menuRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 11 },
-  menuDivider: { height: StyleSheet.hairlineWidth },
+  dropHint: { marginHorizontal: 4, marginBottom: 6, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', alignItems: 'center' },
+  attachMenu: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, marginBottom: 4, paddingBottom: 4 },
+  attachMenuItem: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, borderRadius: 10 },
+  attachMenuDivider: { width: StyleSheet.hairlineWidth, height: 18 },
   card: { marginHorizontal: 12, paddingHorizontal: 7.5, paddingVertical: 7.5, borderWidth: 0.5, ...shadow(1) },
   line: { flexDirection: 'row', alignItems: 'flex-end' },
   attachments: { gap: 10, paddingHorizontal: 6, paddingTop: 8, paddingBottom: 8, alignItems: 'center' },
@@ -473,6 +480,8 @@ const styles = StyleSheet.create({
   fileChip: { flexDirection: 'row', alignItems: 'center', gap: 9, height: 64, maxWidth: 212, minWidth: 136, paddingLeft: 12, paddingRight: 18, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   fileMeta: { flex: 1, minWidth: 0, gap: 1 },
   unpick: { position: 'absolute', top: -5, right: -5, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  pickErrorRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 12, paddingRight: 2, paddingTop: 4, paddingBottom: 2 },
+  pickErrorClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   attach: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   input: { flex: 1, fontSize: 16, lineHeight: 22, paddingTop: 7, paddingBottom: 7, paddingRight: 6, maxHeight: 130 },
   send: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
