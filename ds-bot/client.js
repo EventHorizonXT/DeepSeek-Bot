@@ -49,6 +49,50 @@ var ZH, HOST_ERRORS, HOST_ZH;
 var init_zh = __esm({
   "src/client/locales/zh.js"() {
     ZH = {
+      "Install Grok CLI": "安装 Grok CLI",
+      "Downloading Grok CLI…": "正在下载 Grok CLI…",
+      "Downloading Grok CLI… {percent}%": "正在下载 Grok CLI… {percent}%",
+      "Setting up Grok CLI…": "正在配置 Grok CLI…",
+      "Connection method": "连接方式",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "X 平台 API",
+      "X API Bearer Token": "X API Bearer Token",
+      "Open X Developer Console": "打开 X 开发者控制台",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "自动安装 Grok CLI 并登录 SpaceXSI 账号",
+      "Uses your SpaceXSI plan — no X API credits required": "使用 SpaceXSI 套餐额度，无需 X 平台 API 余额",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "回调地址",
+      "Client secret (saved)": "Client Secret（已保存）",
+      "Direct messages": "私信权限",
+      "Use Bearer Token instead": "改用 Bearer Token",
+      "Use OAuth 2.0 instead": "改用 OAuth 2.0",
+      "Sign in with X": "使用 X 登录",
+      "Search, read, and post on X": "在 X 搜索、阅读与发帖互动",
+      "Enter your X OAuth 2.0 Client ID.": "请输入 X OAuth 2.0 Client ID。",
+      "Invalid X OAuth 2.0 Client ID.": "无效的 X OAuth 2.0 Client ID。",
+      "Invalid X OAuth 2.0 Client Secret.": "无效的 X OAuth 2.0 Client Secret。",
+      "X sign-in timed out. Try again.": "X 登录已超时，请重试。",
+      "Start X OAuth sign-in first.": "请先开始 X OAuth 登录。",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "X 平台 API 拒绝了当前凭证，请重新登录或更新令牌。",
+      "Custom CLI path": "自定义 CLI 路径",
+      "Grok CLI path": "Grok CLI 路径",
+      "Search public X posts, profiles, and threads": "搜索 X 公开推文、主页与话题串",
+      "Paste your X Platform API Bearer Token first.": "请先粘贴 X 平台 API Bearer Token。",
+      "Invalid X Platform API Bearer Token.": "无效的 X 平台 API Bearer Token。",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "X 平台 API 拒绝了该 Bearer Token，请更新后重新连接。",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "缺少 X 平台 API Bearer Token，请重新连接 X。",
+      "X Platform API request timed out.": "X 平台 API 请求超时。",
+      "Grok CLI is not installed.": "尚未安装 Grok CLI。",
+      "Grok CLI is not signed in.": "Grok CLI 尚未登录。",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Grok CLI 登录已过期或未登录，请重新登录以连接 X。",
+      "Could not install Grok CLI.": "无法安装 Grok CLI。",
+      "Grok CLI sign-in failed. Try again.": "Grok CLI 登录失败，请重试。",
+      "Grok CLI sign-in did not complete. Try again.": "Grok CLI 登录未完成，请重试。",
+      "Invalid Grok model name.": "无效的 Grok 模型名称。",
+      "Invalid Grok CLI path.": "无效的 Grok CLI 路径。",
+      "X query was canceled.": "已取消 X 查询。",
+      "X query timed out while waiting for Grok CLI.": "等待 Grok CLI 响应超时。",
+      "X query output exceeded the maximum size limit.": "X 查询返回内容超出大小上限。",
       "Code mode": "代码模式",
       "Code mode: {mode}": "代码模式：{mode}",
       "Follow the profile setting (off unless enabled).": "跟随配置默认设置（未启用时关闭）。",
@@ -2288,6 +2332,7 @@ var init_zh = __esm({
       "Finish sign-in": "完成登录",
       "Open {host}": "打开 {host}",
       "Client ID": "Client ID",
+      "Client secret (optional)": "Client secret(可选)",
       "Optional client secret": "可选 Client Secret",
       "Client secret": "Client Secret",
       "In OAuth & Permissions at {app}, add this redirect URL:": "在 {app} 的 OAuth & Permissions 里添加这个重定向地址：",
@@ -3377,6 +3422,8 @@ var init_zh = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "$1 里的 Bot 团队已在另一个 dsh 中打开（$2）。这个窗口只能查看，不能修改；关掉另一个后刷新。"],
       [/^HTTP (\d+)$/, "请求失败（HTTP $1）"],
       [/^GitHub answered (\d+)$/, "GitHub 返回了 $1"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "在 PATH 中找不到 Grok CLI（$1）。"],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "无法运行 Grok CLI（$1）。"],
       [/^Keep the name under (\d+) characters$/, "名字不能超过 $1 个字"],
       [/^Give the full path of the folder, not (.+)$/, "请填写文件夹的完整路径，而不是 $1"],
       [/^The avatar library holds at most (\d+) photos\.$/, "头像库最多放 $1 张照片"],
@@ -4098,6 +4145,50 @@ var JA, HOST_ERRORS_JA, DSH_JA;
 var init_ja = __esm({
   "src/client/locales/ja.js"() {
     JA = {
+      "Install Grok CLI": "Grok CLI をインストール",
+      "Downloading Grok CLI…": "Grok CLI をダウンロード中…",
+      "Downloading Grok CLI… {percent}%": "Grok CLI をダウンロード中… {percent}%",
+      "Setting up Grok CLI…": "Grok CLI を設定中…",
+      "Connection method": "接続方法",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "X プラットフォーム API",
+      "X API Bearer Token": "X API Bearer トークン",
+      "Open X Developer Console": "X Developer Console を開く",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Grok CLI を自動インストールして SpaceXSI でサインイン",
+      "Uses your SpaceXSI plan — no X API credits required": "SpaceXSI プランを利用（X API クレジット不要）",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "コールバック URL",
+      "Client secret (saved)": "クライアントシークレット（保存済み）",
+      "Direct messages": "ダイレクトメッセージ",
+      "Use Bearer Token instead": "代わりに Bearer トークンを使う",
+      "Use OAuth 2.0 instead": "代わりに OAuth 2.0 を使う",
+      "Sign in with X": "X でサインイン",
+      "Search, read, and post on X": "X の検索・閲覧・投稿を行う",
+      "Enter your X OAuth 2.0 Client ID.": "X OAuth 2.0 クライアント ID を入力してください。",
+      "Invalid X OAuth 2.0 Client ID.": "無効な X OAuth 2.0 クライアント ID です。",
+      "Invalid X OAuth 2.0 Client Secret.": "無効な X OAuth 2.0 クライアントシークレットです。",
+      "X sign-in timed out. Try again.": "X のサインインがタイムアウトしました。もう一度お試しください。",
+      "Start X OAuth sign-in first.": "先に X OAuth サインインを開始してください。",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "X プラットフォーム API が認証情報を拒否しました。再サインインまたはトークンを更新してください。",
+      "Custom CLI path": "CLI パスを指定",
+      "Grok CLI path": "Grok CLI のパス",
+      "Search public X posts, profiles, and threads": "X の公開ポスト・プロフィール・スレッドを検索",
+      "Paste your X Platform API Bearer Token first.": "まず X プラットフォーム API の Bearer トークンを貼り付けてください。",
+      "Invalid X Platform API Bearer Token.": "無効な X プラットフォーム API の Bearer トークンです。",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "X プラットフォーム API が Bearer トークンを拒否しました。トークンを更新して再接続してください。",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "X プラットフォーム API の Bearer トークンがありません。続行するには X を再接続してください。",
+      "X Platform API request timed out.": "X プラットフォーム API のリクエストがタイムアウトしました。",
+      "Grok CLI is not installed.": "Grok CLI がインストールされていません。",
+      "Grok CLI is not signed in.": "Grok CLI にサインインしていません。",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Grok CLI のセッションが期限切れか未サインインです。再度サインインして X に接続してください。",
+      "Could not install Grok CLI.": "Grok CLI をインストールできませんでした。",
+      "Grok CLI sign-in failed. Try again.": "Grok CLI のサインインに失敗しました。もう一度お試しください。",
+      "Grok CLI sign-in did not complete. Try again.": "Grok CLI のサインインが完了しませんでした。もう一度お試しください。",
+      "Invalid Grok model name.": "無効な Grok モデル名です。",
+      "Invalid Grok CLI path.": "無効な Grok CLI のパスです。",
+      "X query was canceled.": "X の検索がキャンセルされました。",
+      "X query timed out while waiting for Grok CLI.": "Grok CLI の応答待ちがタイムアウトしました。",
+      "X query output exceeded the maximum size limit.": "X の検索結果が最大サイズを超えました。",
       "Code mode": "コードモード",
       "Code mode: {mode}": "コードモード：{mode}",
       "Follow the profile setting (off unless enabled).": "プロファイル設定に従います（有効化されない限りオフ）。",
@@ -6224,6 +6315,7 @@ var init_ja = __esm({
       "Finish sign-in": "サインインを完了",
       "Open {host}": "{host} を開く",
       "Client ID": "Client ID",
+      "Client secret (optional)": "Client Secret（任意）",
       "Optional client secret": "任意の Client Secret",
       "Client secret": "Client Secret",
       "In OAuth & Permissions at {app}, add this redirect URL:": "{app} の OAuth & Permissions に、このリダイレクト URL を追加してください：",
@@ -7879,6 +7971,8 @@ var init_ja = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "$1 の Bot チームは別の dsh（$2）で開かれています。このウィンドウは閲覧専用で変更できません。もう一方を閉じてから再読み込みしてください。"],
       [/^HTTP (\d+)$/, "リクエストに失敗しました（HTTP $1）"],
       [/^GitHub answered (\d+)$/, "GitHub がステータス $1 を返しました"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "PATH 上で Grok CLI（$1）が見つかりませんでした。"],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "Grok CLI（$1）を実行できませんでした。"],
       [/^Keep the name under (\d+) characters$/, "名前は $1 文字以内で入力してください"],
       [/^Give the full path of the folder, not (.+)$/, "$1 ではなく、フォルダのフルパスを指定してください"],
       [/^The avatar library holds at most (\d+) photos\.$/, "アバターライブラリには最大 $1 枚まで写真を保存できます。"],
@@ -8584,6 +8678,50 @@ var KO, HOST_ERRORS_KO, DSH_KO;
 var init_ko = __esm({
   "src/client/locales/ko.js"() {
     KO = {
+      "Install Grok CLI": "Grok CLI 설치",
+      "Downloading Grok CLI…": "Grok CLI 다운로드 중…",
+      "Downloading Grok CLI… {percent}%": "Grok CLI 다운로드 중… {percent}%",
+      "Setting up Grok CLI…": "Grok CLI 설정 중…",
+      "Connection method": "연결 방식",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "X 플랫폼 API",
+      "X API Bearer Token": "X API Bearer 토큰",
+      "Open X Developer Console": "X 개발자 콘솔 열기",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Grok CLI를 자동 설치하고 SpaceXSI 계정으로 로그인",
+      "Uses your SpaceXSI plan — no X API credits required": "SpaceXSI 플랜 사용 — X API 크레딧 불필요",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "콜백 URL",
+      "Client secret (saved)": "클라이언트 시크릿(저장됨)",
+      "Direct messages": "쪽지(DM)",
+      "Use Bearer Token instead": "대신 Bearer 토큰 사용",
+      "Use OAuth 2.0 instead": "대신 OAuth 2.0 사용",
+      "Sign in with X": "X로 로그인",
+      "Search, read, and post on X": "X 검색, 읽기 및 게시",
+      "Enter your X OAuth 2.0 Client ID.": "X OAuth 2.0 클라이언트 ID를 입력하세요.",
+      "Invalid X OAuth 2.0 Client ID.": "잘못된 X OAuth 2.0 클라이언트 ID입니다.",
+      "Invalid X OAuth 2.0 Client Secret.": "잘못된 X OAuth 2.0 클라이언트 시크릿입니다.",
+      "X sign-in timed out. Try again.": "X 로그인 시간이 초과되었습니다. 다시 시도하세요.",
+      "Start X OAuth sign-in first.": "먼저 X OAuth 로그인을 시작하세요.",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "X 플랫폼 API가 자격 증명을 거부했습니다. 다시 로그인하거나 토큰을 업데이트하세요.",
+      "Custom CLI path": "CLI 경로 직접 지정",
+      "Grok CLI path": "Grok CLI 경로",
+      "Search public X posts, profiles, and threads": "X 공개 게시물, 프로필 및 스레드 검색",
+      "Paste your X Platform API Bearer Token first.": "먼저 X 플랫폼 API Bearer 토큰을 붙여넣으세요.",
+      "Invalid X Platform API Bearer Token.": "잘못된 X 플랫폼 API Bearer 토큰입니다.",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "X 플랫폼 API가 Bearer 토큰을 거부했습니다. 토큰을 업데이트한 뒤 다시 연결하세요.",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "X 플랫폼 API Bearer 토큰이 없습니다. 계속하려면 X를 다시 연결하세요.",
+      "X Platform API request timed out.": "X 플랫폼 API 요청 시간이 초과되었습니다.",
+      "Grok CLI is not installed.": "Grok CLI가 설치되어 있지 않습니다.",
+      "Grok CLI is not signed in.": "Grok CLI에 로그인되어 있지 않습니다.",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Grok CLI 세션이 만료되었거나 로그인되어 있지 않습니다. 다시 로그인하여 X를 연결하세요.",
+      "Could not install Grok CLI.": "Grok CLI를 설치할 수 없습니다.",
+      "Grok CLI sign-in failed. Try again.": "Grok CLI 로그인에 실패했습니다. 다시 시도하세요.",
+      "Grok CLI sign-in did not complete. Try again.": "Grok CLI 로그인이 완료되지 않았습니다. 다시 시도하세요.",
+      "Invalid Grok model name.": "잘못된 Grok 모델 이름입니다.",
+      "Invalid Grok CLI path.": "잘못된 Grok CLI 경로입니다.",
+      "X query was canceled.": "X 검색이 취소되었습니다.",
+      "X query timed out while waiting for Grok CLI.": "Grok CLI 응답을 기다리는 중 시간이 초과되었습니다.",
+      "X query output exceeded the maximum size limit.": "X 검색 결과가 최대 크기 제한을 초과했습니다.",
       "Code mode": "코드 모드",
       "Code mode: {mode}": "코드 모드: {mode}",
       "Follow the profile setting (off unless enabled).": "프로필 설정을 따릅니다(활성화하지 않으면 끔).",
@@ -10752,6 +10890,7 @@ var init_ko = __esm({
       "Finish sign-in": "로그인 완료",
       "Open {host}": "{host} 열기",
       "Client ID": "Client ID",
+      "Client secret (optional)": "Client secret (선택사항)",
       "Optional client secret": "선택적 Client Secret",
       "Client secret": "Client Secret",
       "In OAuth & Permissions at {app}, add this redirect URL:": "{app}의 OAuth & Permissions에서 이 리디렉션 URL을 추가하세요:",
@@ -12409,6 +12548,8 @@ var init_ko = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "$1의 Bot 팀이 다른 dsh($2)에서 열려 있습니다. 이 창에서는 보기만 가능하며 수정할 수 없습니다. 다른 창을 닫고 새로고침하세요."],
       [/^HTTP (\d+)$/, "요청 실패 (HTTP $1)"],
       [/^GitHub answered (\d+)$/, "GitHub에서 $1 응답을 반환했습니다"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "PATH에서 Grok CLI($1)를 찾을 수 없습니다."],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "Grok CLI($1)를 실행할 수 없습니다."],
       [/^Keep the name under (\d+) characters$/, "이름은 $1자 이내로 입력하세요"],
       [/^Give the full path of the folder, not (.+)$/, "$1 대신 폴더의 전체 경로를 입력하세요"],
       [/^The avatar library holds at most (\d+) photos\.$/, "아바타 라이브러리에는 최대 $1장까지 보관할 수 있습니다."],
@@ -13115,6 +13256,50 @@ var ES, HOST_ERRORS_ES, DSH_ES;
 var init_es = __esm({
   "src/client/locales/es.js"() {
     ES = {
+      "Install Grok CLI": "Instalar Grok CLI",
+      "Downloading Grok CLI…": "Descargando Grok CLI…",
+      "Downloading Grok CLI… {percent}%": "Descargando Grok CLI… {percent}%",
+      "Setting up Grok CLI…": "Configurando Grok CLI…",
+      "Connection method": "Método de conexión",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "API de X Platform",
+      "X API Bearer Token": "Bearer Token de X API",
+      "Open X Developer Console": "Abrir consola de desarrolladores de X",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Instala Grok CLI automáticamente e inicia sesión con SpaceXSI",
+      "Uses your SpaceXSI plan — no X API credits required": "Usa tu plan de SpaceXSI — sin créditos de X API",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "URL de callback",
+      "Client secret (saved)": "Client secret (guardado)",
+      "Direct messages": "Mensajes directos",
+      "Use Bearer Token instead": "Usar Bearer Token en su lugar",
+      "Use OAuth 2.0 instead": "Usar OAuth 2.0 en su lugar",
+      "Sign in with X": "Iniciar sesión con X",
+      "Search, read, and post on X": "Busca, lee y publica en X",
+      "Enter your X OAuth 2.0 Client ID.": "Introduce tu Client ID de X OAuth 2.0.",
+      "Invalid X OAuth 2.0 Client ID.": "Client ID de X OAuth 2.0 no válido.",
+      "Invalid X OAuth 2.0 Client Secret.": "Client Secret de X OAuth 2.0 no válido.",
+      "X sign-in timed out. Try again.": "El inicio de sesión en X expiró. Inténtalo de nuevo.",
+      "Start X OAuth sign-in first.": "Inicia primero el inicio de sesión de X OAuth.",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "La API de X Platform rechazó las credenciales. Inicia sesión de nuevo o actualiza tu token.",
+      "Custom CLI path": "Ruta de CLI personalizada",
+      "Grok CLI path": "Ruta de Grok CLI",
+      "Search public X posts, profiles, and threads": "Busca publicaciones, perfiles e hilos públicos de X",
+      "Paste your X Platform API Bearer Token first.": "Pega primero tu Bearer Token de la API de X Platform.",
+      "Invalid X Platform API Bearer Token.": "Bearer Token de la API de X Platform no válido.",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "La API de X Platform rechazó el Bearer Token. Actualiza tu token y vuelve a conectar.",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "Falta el Bearer Token de la API de X Platform. Vuelve a conectar X para continuar.",
+      "X Platform API request timed out.": "Se agotó el tiempo de espera de la solicitud a la API de X Platform.",
+      "Grok CLI is not installed.": "Grok CLI no está instalado.",
+      "Grok CLI is not signed in.": "Grok CLI no ha iniciado sesión.",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "La sesión de Grok CLI expiró o no está iniciada. Inicia sesión de nuevo para reconectar X.",
+      "Could not install Grok CLI.": "No se pudo instalar Grok CLI.",
+      "Grok CLI sign-in failed. Try again.": "Error al iniciar sesión en Grok CLI. Inténtalo de nuevo.",
+      "Grok CLI sign-in did not complete. Try again.": "No se completó el inicio de sesión en Grok CLI. Inténtalo de nuevo.",
+      "Invalid Grok model name.": "Nombre de modelo de Grok no válido.",
+      "Invalid Grok CLI path.": "Ruta de Grok CLI no válida.",
+      "X query was canceled.": "La consulta de X fue cancelada.",
+      "X query timed out while waiting for Grok CLI.": "Se agotó el tiempo de espera de Grok CLI para la consulta de X.",
+      "X query output exceeded the maximum size limit.": "La salida de la consulta de X superó el límite máximo de tamaño.",
       "Code mode": "Modo código",
       "Code mode: {mode}": "Modo código: {mode}",
       "Follow the profile setting (off unless enabled).": "Sigue la configuración del perfil (desactivado salvo que se active).",
@@ -15283,6 +15468,7 @@ var init_es = __esm({
       "Finish sign-in": "Finalizar inicio de sesión",
       "Open {host}": "Abrir {host}",
       "Client ID": "Client ID",
+      "Client secret (optional)": "Client secret (opcional)",
       "Optional client secret": "Client Secret opcional",
       "Client secret": "Client Secret",
       "In OAuth & Permissions at {app}, add this redirect URL:": "En OAuth & Permissions de {app}, añade esta URL de redirección:",
@@ -16940,6 +17126,8 @@ var init_es = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "El equipo de Bots en $1 está abierto en otro dsh ($2). Esta ventana muestra el equipo pero no puede modificarlo; cierra la otra y recarga."],
       [/^HTTP (\d+)$/, "Error de solicitud (HTTP $1)"],
       [/^GitHub answered (\d+)$/, "GitHub respondió $1"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "No se encontró Grok CLI ($1) en PATH."],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "No se pudo ejecutar Grok CLI ($1)."],
       [/^Keep the name under (\d+) characters$/, "Mantén el nombre por debajo de $1 caracteres"],
       [/^Give the full path of the folder, not (.+)$/, "Indica la ruta completa de la carpeta, no $1"],
       [/^The avatar library holds at most (\d+) photos\.$/, "La biblioteca de avatares admite como máximo $1 fotos."],
@@ -17646,6 +17834,50 @@ var FR, HOST_ERRORS_FR, DSH_FR;
 var init_fr = __esm({
   "src/client/locales/fr.js"() {
     FR = {
+      "Install Grok CLI": "Installer Grok CLI",
+      "Downloading Grok CLI…": "Téléchargement de Grok CLI…",
+      "Downloading Grok CLI… {percent}%": "Téléchargement de Grok CLI… {percent}%",
+      "Setting up Grok CLI…": "Configuration de Grok CLI…",
+      "Connection method": "Méthode de connexion",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "API X Platform",
+      "X API Bearer Token": "Jeton Bearer X API",
+      "Open X Developer Console": "Ouvrir la console développeur X",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Installe Grok CLI automatiquement et se connecte avec SpaceXSI",
+      "Uses your SpaceXSI plan — no X API credits required": "Utilise votre forfait SpaceXSI — sans crédits X API",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "URL de rappel",
+      "Client secret (saved)": "Secret client (enregistré)",
+      "Direct messages": "Messages privés",
+      "Use Bearer Token instead": "Utiliser un jeton Bearer",
+      "Use OAuth 2.0 instead": "Utiliser OAuth 2.0",
+      "Sign in with X": "Se connecter avec X",
+      "Search, read, and post on X": "Rechercher, lire et publier sur X",
+      "Enter your X OAuth 2.0 Client ID.": "Saisissez votre Client ID X OAuth 2.0.",
+      "Invalid X OAuth 2.0 Client ID.": "Client ID X OAuth 2.0 invalide.",
+      "Invalid X OAuth 2.0 Client Secret.": "Client Secret X OAuth 2.0 invalide.",
+      "X sign-in timed out. Try again.": "La connexion à X a expiré. Réessayez.",
+      "Start X OAuth sign-in first.": "Démarrez d’abord la connexion X OAuth.",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "L’API X Platform a rejeté les identifiants. Reconnectez-vous ou mettez à jour votre jeton.",
+      "Custom CLI path": "Chemin CLI personnalisé",
+      "Grok CLI path": "Chemin de Grok CLI",
+      "Search public X posts, profiles, and threads": "Rechercher des publications, profils et fils publics X",
+      "Paste your X Platform API Bearer Token first.": "Collez d’abord votre jeton Bearer X Platform API.",
+      "Invalid X Platform API Bearer Token.": "Jeton Bearer X Platform API invalide.",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "L’API X Platform a rejeté le jeton Bearer. Mettez à jour votre jeton puis reconnectez-vous.",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "Le jeton Bearer X Platform API est manquant. Reconnectez X pour continuer.",
+      "X Platform API request timed out.": "La requête vers l’API X Platform a expiré.",
+      "Grok CLI is not installed.": "Grok CLI n’est pas installé.",
+      "Grok CLI is not signed in.": "Grok CLI n’est pas connecté.",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "La session Grok CLI a expiré ou n’est pas connectée. Reconnectez-vous pour rétablir X.",
+      "Could not install Grok CLI.": "Impossible d’installer Grok CLI.",
+      "Grok CLI sign-in failed. Try again.": "La connexion à Grok CLI a échoué. Réessayez.",
+      "Grok CLI sign-in did not complete. Try again.": "La connexion à Grok CLI ne s’est pas terminée. Réessayez.",
+      "Invalid Grok model name.": "Nom de modèle Grok invalide.",
+      "Invalid Grok CLI path.": "Chemin Grok CLI invalide.",
+      "X query was canceled.": "La requête X a été annulée.",
+      "X query timed out while waiting for Grok CLI.": "Délai dépassé en attendant Grok CLI pour la requête X.",
+      "X query output exceeded the maximum size limit.": "La réponse de la requête X a dépassé la taille maximale autorisée.",
       "Code mode": "Mode code",
       "Code mode: {mode}": "Mode code : {mode}",
       "Follow the profile setting (off unless enabled).": "Suit le réglage du profil (désactivé sauf activation).",
@@ -19772,6 +20004,7 @@ var init_fr = __esm({
       "Finish sign-in": "Terminer la connexion",
       "Open {host}": "Ouvrir {host}",
       "Client ID": "Client ID",
+      "Client secret (optional)": "Client secret (facultatif)",
       "Optional client secret": "Client Secret facultatif",
       "Client secret": "Client Secret",
       "In OAuth & Permissions at {app}, add this redirect URL:": "Dans OAuth & Permissions de {app}, ajoutez cette URL de redirection :",
@@ -21427,6 +21660,8 @@ var init_fr = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "L’équipe de Bots dans $1 est déjà ouverte dans une autre instance de dsh ($2). Cette fenêtre affiche l’équipe en lecture seule ; fermez l’autre instance puis rechargez."],
       [/^HTTP (\d+)$/, "Échec de la requête (HTTP $1)"],
       [/^GitHub answered (\d+)$/, "GitHub a répondu $1"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "Grok CLI ($1) est introuvable dans PATH."],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "Impossible d’exécuter Grok CLI ($1)."],
       [/^Keep the name under (\d+) characters$/, "Le nom ne doit pas dépasser $1 caractères"],
       [/^Give the full path of the folder, not (.+)$/, "Indiquez le chemin complet du dossier, et non $1"],
       [/^The avatar library holds at most (\d+) photos\.$/, "La bibliothèque d’avatars peut contenir au maximum $1 photos."],
@@ -22132,6 +22367,50 @@ var DE, HOST_ERRORS_DE, DSH_DE;
 var init_de = __esm({
   "src/client/locales/de.js"() {
     DE = {
+      "Install Grok CLI": "Grok CLI installieren",
+      "Downloading Grok CLI…": "Grok CLI wird heruntergeladen…",
+      "Downloading Grok CLI… {percent}%": "Grok CLI wird heruntergeladen… {percent}%",
+      "Setting up Grok CLI…": "Grok CLI wird eingerichtet…",
+      "Connection method": "Verbindungsmethode",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "X-Platform-API",
+      "X API Bearer Token": "Bearer-Token der X API",
+      "Open X Developer Console": "X Developer Console öffnen",
+      "Auto-installs Grok CLI and signs in with SpaceXSI": "Installiert Grok CLI automatisch und meldet sich bei SpaceXSI an",
+      "Uses your SpaceXSI plan — no X API credits required": "Nutzt deinen SpaceXSI-Tarif — ohne X-API-Guthaben",
+      "console.x.com → Keys and tokens → Bearer Token": "console.x.com → Keys and tokens → Bearer Token",
+      "Callback URL": "Callback-URL",
+      "Client secret (saved)": "Client-Secret (gespeichert)",
+      "Direct messages": "Direktnachrichten",
+      "Use Bearer Token instead": "Stattdessen Bearer-Token verwenden",
+      "Use OAuth 2.0 instead": "Stattdessen OAuth 2.0 verwenden",
+      "Sign in with X": "Mit X anmelden",
+      "Search, read, and post on X": "Auf X suchen, lesen und posten",
+      "Enter your X OAuth 2.0 Client ID.": "Gib deine X-OAuth-2.0-Client-ID ein.",
+      "Invalid X OAuth 2.0 Client ID.": "Ungültige X-OAuth-2.0-Client-ID.",
+      "Invalid X OAuth 2.0 Client Secret.": "Ungültiges X-OAuth-2.0-Client-Secret.",
+      "X sign-in timed out. Try again.": "Zeitüberschreitung bei der X-Anmeldung. Versuche es erneut.",
+      "Start X OAuth sign-in first.": "Starte zuerst die X-OAuth-Anmeldung.",
+      "X Platform API rejected the credentials. Sign in or update your token and reconnect.": "Die X-Platform-API hat die Zugangsdaten abgelehnt. Melde dich erneut an oder aktualisiere dein Token.",
+      "Custom CLI path": "Benutzerdefinierter CLI-Pfad",
+      "Grok CLI path": "Grok-CLI-Pfad",
+      "Search public X posts, profiles, and threads": "Öffentliche X-Beiträge, Profile und Threads durchsuchen",
+      "Paste your X Platform API Bearer Token first.": "Füge zuerst dein X-Platform-API-Bearer-Token ein.",
+      "Invalid X Platform API Bearer Token.": "Ungültiges X-Platform-API-Bearer-Token.",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "Die X-Platform-API hat das Bearer-Token abgelehnt. Aktualisiere dein Token und verbinde erneut.",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "Das X-Platform-API-Bearer-Token fehlt. Verbinde X erneut, um fortzufahren.",
+      "X Platform API request timed out.": "Zeitüberschreitung bei der Anfrage an die X-Platform-API.",
+      "Grok CLI is not installed.": "Grok CLI ist nicht installiert.",
+      "Grok CLI is not signed in.": "Grok CLI ist nicht angemeldet.",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Die Grok-CLI-Sitzung ist abgelaufen oder nicht angemeldet. Melde dich erneut an, um X wieder zu verbinden.",
+      "Could not install Grok CLI.": "Grok CLI konnte nicht installiert werden.",
+      "Grok CLI sign-in failed. Try again.": "Grok-CLI-Anmeldung fehlgeschlagen. Versuche es erneut.",
+      "Grok CLI sign-in did not complete. Try again.": "Grok-CLI-Anmeldung wurde nicht abgeschlossen. Versuche es erneut.",
+      "Invalid Grok model name.": "Ungültiger Grok-Modellname.",
+      "Invalid Grok CLI path.": "Ungültiger Grok-CLI-Pfad.",
+      "X query was canceled.": "X-Abfrage wurde abgebrochen.",
+      "X query timed out while waiting for Grok CLI.": "Zeitüberschreitung beim Warten auf Grok CLI.",
+      "X query output exceeded the maximum size limit.": "Die Ausgabe der X-Abfrage hat das Größenlimit überschritten.",
       "Code mode": "Code-Modus",
       "Code mode: {mode}": "Code-Modus: {mode}",
       "Follow the profile setting (off unless enabled).": "Folgt der Profileinstellung (aus, sofern nicht aktiviert).",
@@ -24300,6 +24579,7 @@ var init_de = __esm({
       "Finish sign-in": "Anmeldung abschließen",
       "Open {host}": "{host} öffnen",
       "Client ID": "Client ID",
+      "Client secret (optional)": "Client Secret (optional)",
       "Optional client secret": "Optionales Client Secret",
       "Client secret": "Client Secret",
       "In OAuth & Permissions at {app}, add this redirect URL:": "Füge in OAuth & Permissions von {app} diese Redirect-URL hinzu:",
@@ -25957,6 +26237,8 @@ var init_de = __esm({
       [/^The Bot team in (.+) is open in another dsh \((.+)\)\. This window shows the team but cannot change it; close the other one and reload\.$/, "Das Bot-Team in $1 ist bereits in einem anderen dsh ($2) geöffnet. Dieses Fenster kann das Team nur anzeigen, aber nicht ändern; schließe das andere Fenster und lade neu."],
       [/^HTTP (\d+)$/, "Anfrage fehlgeschlagen (HTTP $1)"],
       [/^GitHub answered (\d+)$/, "GitHub hat mit Status $1 geantwortet"],
+      [/^Grok CLI \((.+)\) was not found on PATH\.$/, "Grok CLI ($1) wurde nicht im PATH gefunden."],
+      [/^Grok CLI \((.+)\) could not be executed\.$/, "Grok CLI ($1) konnte nicht ausgeführt werden."],
       [/^Keep the name under (\d+) characters$/, "Der Name darf höchstens $1 Zeichen lang sein"],
       [/^Give the full path of the folder, not (.+)$/, "Gib bitte den vollständigen Pfad des Ordners an, nicht $1"],
       [/^The avatar library holds at most (\d+) photos\.$/, "Die Mediathek kann höchstens $1 Fotos speichern."],
@@ -36982,9 +37264,17 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     secretEncrypt: (passphrase) => after(call2("secret-encrypt", { passphrase })),
     secretDecrypt: (passphrase) => after(call2("secret-decrypt", { passphrase })),
     secretRefreshExternal: (providerId, resolve2 = false) => after(call2("secret-refresh-external", { ...providerId ? { providerId } : {}, ...resolve2 ? { resolve: true } : {} })),
-    connectorConnect: (id, payload = {}) => after(call2("connector-connect", { id, ...payload })),
+    connectorConnect: (id, payload = {}) => call2("connector-connect", { id, ...payload }).then((value) => after(Promise.resolve(value)), async (error) => {
+      await after(Promise.resolve()).catch(() => {
+      });
+      throw error;
+    }),
     connectorDisconnect: (id) => after(call2("connector-disconnect", { id })),
-    connectorRetry: (id) => after(call2("connector-retry", { id })),
+    connectorRetry: (id) => call2("connector-retry", { id }).then((value) => after(Promise.resolve(value)), async (error) => {
+      await after(Promise.resolve()).catch(() => {
+      });
+      throw error;
+    }),
     connectorSignInCode: (id, input) => after(call2("connector-sign-in-code", { id, input })),
     connectorCancel: (id) => after(call2("connector-cancel", { id })),
     connectorClient: (id, clientId, clientSecret) => after(call2("connector-client", { id, clientId, clientSecret })),
@@ -57700,12 +57990,14 @@ function BotConnectors({ bot, roster, actions, run: run2, Card, disabled = false
       }
     });
   };
-  const localNote = local && list.length > 0 ? t("MCP connectors do not reach local agents. Local agents use their own integrations.") : null;
+  const bridged = list.filter((c) => c.bridged === true || c.id === "x");
+  const mcpOnly = list.filter((c) => c.bridged !== true && c.id !== "x");
+  const localNote = local && mcpOnly.length > 0 ? t("MCP connectors do not reach local agents. Local agents use their own integrations.") : null;
   const note = localNote ? Card ? (0, import_react44.createElement)("div", { key: "local-note", className: "bt-set-row" }, (0, import_react44.createElement)("span", { className: "bt-set-hint" }, localNote)) : (0, import_react44.createElement)("div", { key: "local-note", className: "bt-note" }, localNote) : null;
   const content = local ? [
-    ...mailRow.map((connector) => switchFor(connector)),
+    ...[...mailRow, ...bridged].map((connector) => switchFor(connector)),
     ...note ? [note] : [],
-    ...list.map((connector) => switchFor(connector, { blocked: true }))
+    ...mcpOnly.map((connector) => switchFor(connector, { blocked: true }))
   ] : [...list, ...mailRow].map((connector) => switchFor(connector));
   if (Card) return (0, import_react44.createElement)(Card, { title: t("Connectors") }, content);
   return (0, import_react44.createElement)(
@@ -58240,26 +58532,37 @@ label.bt-bs-row{cursor:text}
 `;
 
 // src/client/open-window.js
+var isDesktopBridge = () => window.dshDesktop !== void 0 || window.dsBotApp !== void 0;
 function reserveWindow() {
-  if (window.dshDesktop !== void 0) return { go: (url) => {
-    window.open(url, "_blank");
-    return true;
-  }, close: () => {
-  } };
+  if (isDesktopBridge()) {
+    return { go: (url) => {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return true;
+    }, close: () => {
+    } };
+  }
   const reserved = window.open("", "_blank");
-  if (reserved !== null) reserved.opener = null;
+  if (reserved) reserved.opener = null;
   return {
     go: (url) => {
-      if (reserved === null) return false;
-      reserved.location.href = url;
-      return true;
+      if (reserved) {
+        reserved.location.href = url;
+        return true;
+      }
+      return Boolean(window.open(url, "_blank", "noopener,noreferrer"));
     },
     close: () => {
       reserved?.close();
     }
   };
 }
-var openPage = (url) => reserveWindow().go(url);
+function openPage(url) {
+  if (isDesktopBridge()) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return true;
+  }
+  return Boolean(window.open(url, "_blank", "noopener,noreferrer"));
+}
 
 // src/client/connector-marks.js
 var import_react46 = require("react");
@@ -58303,7 +58606,8 @@ var SI = {
   telegram: ["M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z", "#26A5E4"],
   wechat: ["M8.691 2.188C3.891 2.188 0 5.476 0 9.53c0 2.212 1.17 4.203 3.002 5.55a.59.59 0 0 1 .213.665l-.39 1.48c-.019.07-.048.141-.048.213 0 .163.13.295.29.295a.326.326 0 0 0 .167-.054l1.903-1.114a.864.864 0 0 1 .717-.098 10.16 10.16 0 0 0 2.837.403c.276 0 .543-.027.811-.05-.857-2.578.157-4.972 1.932-6.446 1.703-1.415 3.882-1.98 5.853-1.838-.576-3.583-4.196-6.348-8.596-6.348zM5.785 5.991c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178A1.17 1.17 0 0 1 4.623 7.17c0-.651.52-1.18 1.162-1.18zm5.813 0c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178 1.17 1.17 0 0 1-1.162-1.178c0-.651.52-1.18 1.162-1.18zm5.34 2.867c-1.797-.052-3.746.512-5.28 1.786-1.72 1.428-2.687 3.72-1.78 6.22.942 2.453 3.666 4.229 6.884 4.229.826 0 1.622-.12 2.361-.336a.722.722 0 0 1 .598.082l1.584.926a.272.272 0 0 0 .14.047c.134 0 .24-.111.24-.247 0-.06-.023-.12-.038-.177l-.327-1.233a.582.582 0 0 1-.023-.156.49.49 0 0 1 .201-.398C23.024 18.48 24 16.82 24 14.98c0-3.21-2.931-5.837-6.656-6.088V8.89c-.135-.01-.27-.027-.407-.03zm-2.53 3.274c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.97-.982zm4.844 0c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.969-.982z", "#07C160"],
   discord: ["M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z", "#5865F2"],
-  qq: ["M21.395 15.035a40 40 0 0 0-.803-2.264l-1.079-2.695c.001-.032.014-.562.014-.836C19.526 4.632 17.351 0 12 0S4.474 4.632 4.474 9.241c0 .274.013.804.014.836l-1.08 2.695a39 39 0 0 0-.802 2.264c-1.021 3.283-.69 4.643-.438 4.673.54.065 2.103-2.472 2.103-2.472 0 1.469.756 3.387 2.394 4.771-.612.188-1.363.479-1.845.835-.434.32-.379.646-.301.778.343.578 5.883.369 7.482.189 1.6.18 7.14.389 7.483-.189.078-.132.132-.458-.301-.778-.483-.356-1.233-.646-1.846-.836 1.637-1.384 2.393-3.302 2.393-4.771 0 0 1.563 2.537 2.103 2.472.251-.03.581-1.39-.438-4.673", "#1EBAFC"]
+  qq: ["M21.395 15.035a40 40 0 0 0-.803-2.264l-1.079-2.695c.001-.032.014-.562.014-.836C19.526 4.632 17.351 0 12 0S4.474 4.632 4.474 9.241c0 .274.013.804.014.836l-1.08 2.695a39 39 0 0 0-.802 2.264c-1.021 3.283-.69 4.643-.438 4.673.54.065 2.103-2.472 2.103-2.472 0 1.469.756 3.387 2.394 4.771-.612.188-1.363.479-1.845.835-.434.32-.379.646-.301.778.343.578 5.883.369 7.482.189 1.6.18 7.14.389 7.483-.189.078-.132.132-.458-.301-.778-.483-.356-1.233-.646-1.846-.836 1.637-1.384 2.393-3.302 2.393-4.771 0 0 1.563 2.537 2.103 2.472.251-.03.581-1.39-.438-4.673", "#1EBAFC"],
+  x: ["M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z", "var(--bt-mark-ink)"]
 };
 var siMarks = Object.fromEntries(Object.entries(SI).map(([id, [d, fill2]]) => [id, mark(path(d, fill2))]));
 var AtlassianMark = mark(
@@ -58441,11 +58745,22 @@ function ConnectorMark({ connector }) {
   for (const ch of String(connector.id)) hash = hash * 31 + ch.charCodeAt(0) >>> 0;
   return (0, import_react47.createElement)("span", { className: "bt-connector-mono", style: { "--bt-hue": hash % 360 }, "aria-hidden": true }, (connector.name ?? "?").slice(0, 1).toUpperCase());
 }
+function cliSetupText(setup) {
+  if (!setup) return null;
+  if (setup.phase === "downloading") {
+    return typeof setup.progress === "number" ? t("Downloading Grok CLI… {percent}%", { percent: setup.progress }) : t("Downloading Grok CLI…");
+  }
+  if (setup.phase === "verifying") return t("Setting up Grok CLI…");
+  return null;
+}
 function statusText2(connector) {
-  if (connector.state === "connecting") return connector.pending ? t("Waiting for sign-in…") : t("Connecting…");
+  if (connector.state === "connecting") {
+    if (connector.pending) return t("Waiting for sign-in…");
+    return cliSetupText(connector.cli?.setup) ?? t("Connecting…");
+  }
   if (connector.state === "needs-sign-in") return t("Sign in again");
   if (connector.state === "needs-client") return t("This service needs an app client ID");
-  if (connector.state === "error") return t("Could not connect: {error}", { error: connector.error ?? "" });
+  if (connector.state === "error") return t("Could not connect: {error}", { error: hostText(connector.error ?? "") });
   if (connector.state === "ready") {
     const who = connector.account ? t("Connected as {account}", { account: connector.account }) : t("Connected");
     return connector.tools > 0 ? `${who} · ${t("{count} tools", { count: connector.tools })}` : who;
@@ -58486,7 +58801,9 @@ var watchCopies = (watcher) => {
   return () => copyWatchers.delete(watcher);
 };
 function DevicePanel({ connector, actions, run: run2, onUseToken }) {
-  const { userCode, verificationUri } = connector.pending;
+  const { userCode, verificationUri, verificationUriComplete } = connector.pending;
+  const openUrl = verificationUriComplete || verificationUri;
+  const hostLabel = verificationUri.replace(/^https?:\/\//, "").split("?")[0];
   const copies = (0, import_react47.useSyncExternalStore)(watchCopies, () => codeCopies.get(userCode) ?? 0);
   return (0, import_react47.createElement)(
     "div",
@@ -58505,8 +58822,8 @@ function DevicePanel({ connector, actions, run: run2, onUseToken }) {
     (0, import_react47.createElement)(
       "div",
       { className: "bt-connector-form-row" },
-      (0, import_react47.createElement)("span", { className: "bt-connector-wait" }, t("Paste the code on {host} and authorize.", { host: verificationUri.replace(/^https?:\/\//, "") })),
-      (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(verificationUri) }, t("Open again")),
+      (0, import_react47.createElement)("span", { className: "bt-connector-wait" }, t("Paste the code on {host} and authorize.", { host: hostLabel })),
+      (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(openUrl) }, t("Open again")),
       connector.auth?.token === true && onUseToken ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => void run2(actions.connectorCancel(connector.id), onUseToken) }, t("Use a token instead")) : null,
       (0, import_react47.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void run2(actions.connectorCancel(connector.id)) }, t("Cancel"))
     )
@@ -58594,14 +58911,306 @@ var openSignIn = (win, id, view) => {
   const pending = view?.connectors?.find((entry) => entry.id === id)?.pending;
   if (pending?.kind === "browser") return void win.go(pending.url);
   if (pending?.kind === "device") {
-    return void Promise.resolve(copyCode(pending.userCode)).then(() => win.go(pending.verificationUri));
+    const target = pending.verificationUriComplete || pending.verificationUri;
+    return void Promise.resolve(copyCode(pending.userCode)).then(() => win.go(target));
   }
   win.close();
 };
-function ConnectorRow({ connector, actions, readOnly = false }) {
+function useAutoOpenCliSignIn(connector, enabled = true) {
+  const sawInstall = (0, import_react47.useRef)(false);
+  const openedCode = (0, import_react47.useRef)("");
+  const phase = connector?.cli?.setup?.phase;
+  const pending = connector?.pending;
+  (0, import_react47.useEffect)(() => {
+    if (!enabled) return;
+    if (phase === "downloading" || phase === "verifying") {
+      sawInstall.current = true;
+      return;
+    }
+    if (sawInstall.current && pending?.kind === "device" && pending.userCode && openedCode.current !== pending.userCode) {
+      sawInstall.current = false;
+      openedCode.current = pending.userCode;
+      const target = pending.verificationUriComplete || pending.verificationUri;
+      void Promise.resolve(copyCode(pending.userCode)).then(() => {
+        if (target) openPage(target);
+      });
+      return;
+    }
+    if (!pending && connector?.state !== "connecting") {
+      sawInstall.current = false;
+    }
+  }, [enabled, phase, pending?.kind, pending?.userCode, pending?.verificationUri, pending?.verificationUriComplete, connector?.state]);
+}
+var X_MODES = [["cli", "Grok CLI"], ["api", "X Platform API"]];
+var X_CONSOLE_URL = "https://console.x.com";
+var X_DEFAULT_REDIRECT_URI = "http://127.0.0.1:56122/callback";
+function CliPanel({ connector, actions, run: run2, onCliConnect, readOnly, busy = false, xMode = "cli", onModeChange }) {
+  const cli = connector.cli ?? {};
+  const redirectUri = connector.redirectUri || X_DEFAULT_REDIRECT_URI;
+  const [command, setCommand] = (0, import_react47.useState)(cli.command ?? "");
+  const [showPath, setShowPath] = (0, import_react47.useState)(Boolean(cli.command));
+  const [apiAuth, setApiAuth] = (0, import_react47.useState)(connector.mode === "api" ? "bearer" : "oauth");
+  const [bearerToken, setBearerToken] = (0, import_react47.useState)("");
+  const [clientId, setClientId] = (0, import_react47.useState)(connector.clientId ?? "");
+  const [clientSecret, setClientSecret] = (0, import_react47.useState)("");
+  const [includeDms, setIncludeDms] = (0, import_react47.useState)(connector.includeDms === true);
+  const uriCopies = (0, import_react47.useSyncExternalStore)(watchCopies, () => codeCopies.get(redirectUri) ?? 0);
+  (0, import_react47.useEffect)(() => {
+    setCommand(cli.command ?? "");
+    if (cli.command) setShowPath(true);
+  }, [cli.command]);
+  (0, import_react47.useEffect)(() => {
+    if (connector.mode === "api") setApiAuth("bearer");
+    else if (connector.mode === "oauth") setApiAuth("oauth");
+  }, [connector.mode]);
+  (0, import_react47.useEffect)(() => {
+    if (connector.clientId) setClientId(connector.clientId);
+  }, [connector.clientId]);
+  (0, import_react47.useEffect)(() => {
+    setIncludeDms(connector.includeDms === true);
+  }, [connector.includeDms]);
+  const dirty = command.trim() !== (cli.command ?? "");
+  const settingUp = connector.state === "connecting" && Boolean(cli.setup);
+  if (settingUp || connector.pending) return null;
+  const ready = connector.state === "ready";
+  if (ready) {
+    if (readOnly || connector.mode === "api" || connector.mode === "oauth") return null;
+    return (0, import_react47.createElement)(
+      "div",
+      { className: "bt-connector-form" },
+      !showPath ? (0, import_react47.createElement)(
+        "div",
+        { className: "bt-connector-form-row" },
+        (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => setShowPath(true) }, t("Custom CLI path"))
+      ) : null,
+      showPath ? (0, import_react47.createElement)(
+        "div",
+        { className: "bt-connector-form-row" },
+        (0, import_react47.createElement)("input", {
+          className: "bt-input",
+          "aria-label": t("Grok CLI path"),
+          placeholder: "grok",
+          value: command,
+          spellCheck: false,
+          autoComplete: "off",
+          onChange: (e) => setCommand(e.target.value)
+        }),
+        dirty ? (0, import_react47.createElement)("button", {
+          type: "button",
+          className: "bt-soft bt-soft-sm",
+          disabled: busy,
+          onClick: () => void run2(actions.connectorSet(connector.id, { command: command.trim() }), () => {
+            if (!command.trim()) setShowPath(false);
+          })
+        }, t("Save")) : null,
+        !cli.command && !dirty ? (0, import_react47.createElement)("button", {
+          type: "button",
+          className: "bt-soft bt-soft-sm",
+          onClick: () => setShowPath(false)
+        }, t("Cancel")) : null
+      ) : null
+    );
+  }
+  if (readOnly) return null;
+  const canInstallManaged = Boolean(cli.command) && cli.installed === false;
+  const consoleUrl = connector.consoleUrl || X_CONSOLE_URL;
+  const cliSummary = t("Auto-installs Grok CLI and signs in with SpaceXSI");
+  const cliHint = t("Uses your SpaceXSI plan — no X API credits required");
+  const apiHint = t("console.x.com → Keys and tokens → Bearer Token");
+  const cliActionLabel = busy ? t("Connecting…") : connector.state === "needs-sign-in" ? t("Sign in again") : connector.state === "error" ? t("Try again") : t("Connect");
+  const oauthReady = clientId.trim() !== "";
+  const secretPlaceholder = connector.hasClientSecret && clientId.trim() === (connector.clientId ?? "") ? t("Client secret (saved)") : t("Client secret (optional)");
+  const connectApi = () => {
+    if (busy || bearerToken.trim() === "") return;
+    void run2(actions.connectorConnect(connector.id, { mode: "api", bearerToken: bearerToken.trim() }), () => {
+      setBearerToken("");
+    });
+  };
+  const connectOAuth = () => {
+    if (busy || !oauthReady) return;
+    const win = reserveWindow();
+    const payload = {
+      mode: "oauth",
+      clientId: clientId.trim(),
+      includeDms,
+      ...clientSecret.trim() !== "" ? { clientSecret: clientSecret.trim() } : {}
+    };
+    void run2(
+      actions.connectorConnect(connector.id, payload),
+      (view) => {
+        setClientSecret("");
+        openSignIn(win, connector.id, view);
+      },
+      () => win.close()
+    );
+  };
+  return (0, import_react47.createElement)(
+    "div",
+    { className: "bt-connector-form bt-x-form" },
+    (0, import_react47.createElement)(
+      Segmented,
+      { label: t("Connection method"), value: xMode, className: "bt-x-seg" },
+      X_MODES.map(([id, label]) => (0, import_react47.createElement)("button", {
+        key: id,
+        type: "button",
+        "aria-pressed": xMode === id,
+        disabled: busy,
+        onClick: () => onModeChange?.(id)
+      }, t(label)))
+    ),
+    (0, import_react47.createElement)(
+      "div",
+      { className: "bt-x-body" },
+      xMode === "api" ? apiAuth === "oauth" ? [
+        (0, import_react47.createElement)(
+          "div",
+          { key: "uri", className: "bt-x-uri-row" },
+          (0, import_react47.createElement)("span", { className: "bt-x-uri-label" }, t("Callback URL")),
+          (0, import_react47.createElement)("code", { className: "bt-connector-uri bt-x-uri" }, redirectUri),
+          (0, import_react47.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void copyCode(redirectUri) }, t("Copy")),
+          (0, import_react47.createElement)(
+            "span",
+            { className: "bt-connector-copied", role: "status" },
+            uriCopies > 0 ? (0, import_react47.createElement)("span", { key: uriCopies, className: "bt-connector-copied-text" }, (0, import_react47.createElement)(CheckIcon), t("Copied")) : null
+          )
+        ),
+        (0, import_react47.createElement)(
+          "div",
+          { key: "creds", className: "bt-provider-pair" },
+          (0, import_react47.createElement)("input", {
+            className: "bt-input",
+            "aria-label": t("Client ID"),
+            placeholder: t("Client ID"),
+            value: clientId,
+            spellCheck: false,
+            autoComplete: "off",
+            disabled: busy,
+            onChange: (e) => setClientId(e.target.value),
+            onKeyDown: (e) => {
+              if (e.key === "Enter" && oauthReady) connectOAuth();
+            }
+          }),
+          (0, import_react47.createElement)(
+            "label",
+            { className: "bt-q-field bt-secret-field bt-x-field" },
+            (0, import_react47.createElement)(MaskedInput, {
+              value: clientSecret,
+              onChange: setClientSecret,
+              onEnter: connectOAuth,
+              label: secretPlaceholder,
+              disabled: busy
+            })
+          )
+        ),
+        (0, import_react47.createElement)(
+          "div",
+          { key: "opts", className: "bt-x-subrow" },
+          (0, import_react47.createElement)(
+            "span",
+            { className: "bt-x-dm-toggle" },
+            (0, import_react47.createElement)(Switch, { label: t("Direct messages"), on: includeDms, disabled: busy, onChange: setIncludeDms }),
+            (0, import_react47.createElement)("span", { className: "bt-x-hint" }, t("Direct messages"))
+          ),
+          (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", disabled: busy, onClick: () => setApiAuth("bearer") }, t("Use Bearer Token instead"))
+        )
+      ] : [
+        (0, import_react47.createElement)(
+          "label",
+          { key: "token", className: "bt-q-field bt-secret-field bt-x-field" },
+          (0, import_react47.createElement)(MaskedInput, {
+            value: bearerToken,
+            onChange: setBearerToken,
+            onEnter: connectApi,
+            label: t("X API Bearer Token"),
+            disabled: busy
+          })
+        ),
+        (0, import_react47.createElement)(
+          "div",
+          { key: "hint", className: "bt-x-subrow" },
+          (0, import_react47.createElement)("span", { className: "bt-x-hint", title: apiHint }, apiHint),
+          (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", disabled: busy, onClick: () => setApiAuth("oauth") }, t("Use OAuth 2.0 instead"))
+        )
+      ] : showPath ? [
+        (0, import_react47.createElement)(
+          "div",
+          { key: "path", className: "bt-x-path-row" },
+          (0, import_react47.createElement)("input", {
+            className: "bt-input",
+            "aria-label": t("Grok CLI path"),
+            placeholder: "grok",
+            value: command,
+            spellCheck: false,
+            autoComplete: "off",
+            disabled: busy,
+            onChange: (e) => setCommand(e.target.value)
+          }),
+          dirty ? (0, import_react47.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm",
+            disabled: busy,
+            onClick: () => void run2(actions.connectorSet(connector.id, { command: command.trim() }), () => {
+              if (!command.trim()) setShowPath(false);
+            })
+          }, t("Save")) : null,
+          !cli.command && !dirty ? (0, import_react47.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm",
+            onClick: () => setShowPath(false)
+          }, t("Cancel")) : null
+        ),
+        (0, import_react47.createElement)("span", { key: "hint", className: "bt-x-hint", title: cliHint }, cliHint)
+      ] : [
+        (0, import_react47.createElement)("span", { key: "summary", className: "bt-x-summary", title: cliSummary }, cliSummary),
+        (0, import_react47.createElement)("span", { key: "hint", className: "bt-x-hint", title: cliHint }, cliHint)
+      ]
+    ),
+    (0, import_react47.createElement)(
+      "div",
+      { className: "bt-connector-form-row bt-x-foot" },
+      (0, import_react47.createElement)(
+        "span",
+        { className: "bt-x-links" },
+        xMode === "api" ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(consoleUrl) }, t("Open X Developer Console")) : [
+          canInstallManaged ? (0, import_react47.createElement)("button", { key: "install", type: "button", className: "bt-connector-link", disabled: busy, onClick: () => void run2(actions.connectorConnect(connector.id, { mode: "cli", install: true })) }, t("Install Grok CLI")) : null,
+          !showPath ? (0, import_react47.createElement)("button", { key: "path", type: "button", className: "bt-connector-link", onClick: () => setShowPath(true) }, t("Custom CLI path")) : null
+        ]
+      ),
+      xMode === "api" ? apiAuth === "oauth" ? (0, import_react47.createElement)("button", {
+        type: "button",
+        className: "bt-soft bt-soft-sm",
+        disabled: busy || !oauthReady,
+        onClick: connectOAuth
+      }, busy ? t("Connecting…") : t("Sign in with X")) : (0, import_react47.createElement)("button", {
+        type: "button",
+        className: "bt-soft bt-soft-sm",
+        disabled: busy || bearerToken.trim() === "",
+        onClick: connectApi
+      }, busy ? t("Connecting…") : t("Connect")) : (0, import_react47.createElement)("button", {
+        type: "button",
+        className: "bt-soft bt-soft-sm",
+        disabled: busy,
+        onClick: onCliConnect
+      }, cliActionLabel)
+    )
+  );
+}
+function ConnectorRow({ connector, actions, readOnly = false, initialError = null }) {
   const [form, setForm] = (0, import_react47.useState)(null);
   const [busy, setBusy] = (0, import_react47.useState)(false);
-  const [error, setError] = (0, import_react47.useState)(null);
+  const [error, setError] = (0, import_react47.useState)(initialError);
+  const [xMode, setXMode] = (0, import_react47.useState)(connector.mode === "api" || connector.mode === "oauth" ? "api" : "cli");
+  (0, import_react47.useEffect)(() => {
+    if (initialError) setError(initialError);
+  }, [initialError]);
+  (0, import_react47.useEffect)(() => {
+    if (connector.state === "ready") setError(null);
+  }, [connector.state]);
+  (0, import_react47.useEffect)(() => {
+    if (connector.mode === "api" || connector.mode === "oauth") setXMode("api");
+    else if (connector.mode === "cli") setXMode("cli");
+  }, [connector.mode]);
+  useAutoOpenCliSignIn(connector, connector.auth?.kind === "cli");
   const run2 = (task, after, failed) => {
     setBusy(true);
     setError(null);
@@ -58614,17 +59223,20 @@ function ConnectorRow({ connector, actions, readOnly = false }) {
   };
   const on = connector.state !== "off" && connector.state !== "needs-client";
   const pending = connector.pending;
+  const installingCli = connector.state === "connecting" && Boolean(connector.cli?.setup) && !pending;
+  const isDualSetup = connector.auth?.kind === "cli" && !readOnly && connector.state !== "ready" && !installingCli && !pending;
   const locked = busy || readOnly;
   const row = (0, import_react47.useRef)(null);
   useMorph(row, `${form}:${error !== null}:${connector.state}:${pending?.kind ?? ""}`);
   const signIn = () => {
     if (readOnly) return;
     const win = reserveWindow();
-    void run2(actions.connectorConnect(connector.id, {}), (view) => openSignIn(win, connector.id, view), () => win.close());
+    void run2(actions.connectorConnect(connector.id, connector.auth?.kind === "cli" ? { mode: "cli" } : {}), (view) => openSignIn(win, connector.id, view), () => win.close());
   };
   const connect = () => {
     if (readOnly) return void 0;
     if (connector.auth?.kind === "none") return void run2(actions.connectorConnect(connector.id, {}));
+    if (connector.auth?.kind === "cli") return signIn();
     if (connector.auth?.kind === "key") return setForm("token");
     if (connector.auth?.kind === "oauth") return connector.auth.client?.id || !connector.auth.token ? signIn() : setForm("token");
     return void 0;
@@ -58634,8 +59246,10 @@ function ConnectorRow({ connector, actions, readOnly = false }) {
   } }, label);
   let actionsNode = null;
   if (pending || form || connector.state === "needs-client") actionsNode = null;
+  else if (installingCli) actionsNode = button(t("Cancel"), () => void run2(actions.connectorCancel(connector.id)));
+  else if (isDualSetup) actionsNode = on ? button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id))) : null;
   else if (connector.state === "needs-sign-in") actionsNode = [button(t("Sign in again"), signIn), button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
-  else if (connector.state === "error") actionsNode = [button(t("Try again"), () => void run2(actions.connectorRetry(connector.id))), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
+  else if (connector.state === "error") actionsNode = [button(t("Try again"), connector.auth?.kind === "cli" ? signIn : () => void run2(actions.connectorRetry(connector.id))), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
   else if (on) actionsNode = button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)));
   else {
     actionsNode = [
@@ -58674,6 +59288,10 @@ function ConnectorRow({ connector, actions, readOnly = false }) {
     (0, import_react47.createElement)(SignInPanel, { connector, actions, run: run2, onUseToken: () => {
       if (!readOnly) setForm("token");
     } }),
+    connector.auth?.kind === "cli" ? (0, import_react47.createElement)(CliPanel, { connector, actions, run: run2, onCliConnect: signIn, readOnly, busy, xMode, onModeChange: (next) => {
+      setXMode(next);
+      setError(null);
+    } }) : null,
     !readOnly && connector.state === "needs-client" && !pending?.kind ? (0, import_react47.createElement)(ClientPanel, { connector, actions, run: run2 }) : null,
     !readOnly && form === "token" ? (0, import_react47.createElement)(TokenPanel, { connector, actions, run: run2, onDone: () => {
       setForm(null);
@@ -59301,6 +59919,21 @@ var CONNECTOR_CSS = `
 .bt-connector-copied-text svg{flex:none;width:13px;height:13px;color:var(--bt-green)}
 .bt-connector-code{font-family:ui-monospace,Menlo,monospace;font-size:16px;letter-spacing:.12em;padding:4px 10px;border-radius:8px;background:var(--bt-hover)}
 .bt-connector-bot .bt-set-copy{min-width:0}
+.bt-x-form{gap:10px}
+.bt-x-seg{align-self:flex-start}
+.bt-x-body{display:flex;flex-direction:column;justify-content:center;gap:8px;height:108px;min-width:0}
+.bt-x-field{flex:none;height:36px;align-items:center}
+.bt-x-uri-row{display:flex;align-items:center;gap:8px;height:28px;min-width:0}
+.bt-x-uri-label{flex:none;font-size:12px;line-height:16px;color:var(--bt-ink-2)}
+.bt-x-uri{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;word-break:normal}
+.bt-x-subrow{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:22px;min-width:0}
+.bt-x-dm-toggle{display:inline-flex;align-items:center;gap:8px;min-width:0}
+.bt-x-path-row{display:flex;align-items:center;gap:6px;height:36px;min-width:0}
+.bt-x-path-row .bt-input{flex:1;min-width:0}
+.bt-x-summary{font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-x-hint{font-size:12px;line-height:16px;color:var(--bt-ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-x-links{display:inline-flex;align-items:center;gap:12px;min-width:0}
+.bt-x-foot{min-height:28px}
 .bt-mail-rule-wrap{position:relative;display:inline-flex;align-items:center}
 .bt-mail-rule-btn{display:inline-flex;align-items:center;gap:4px;height:30px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--bt-ink-2);font:inherit;font-size:13px;font-weight:500;cursor:pointer;transition:background-color .12s ease,color .12s ease}
 .bt-mail-rule-btn:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
@@ -71863,7 +72496,10 @@ function AppIcon({ app, size = 36 }) {
 }
 function tileStatus(app) {
   if (app.state === "ready") return app.account ?? null;
-  if (app.state === "connecting") return app.pending ? t("Waiting for sign-in…") : t("Connecting…");
+  if (app.state === "connecting") {
+    if (app.pending) return t("Waiting for sign-in…");
+    return cliSetupText(app.cli?.setup) ?? t("Connecting…");
+  }
   if (app.state === "needs-sign-in") return t("Sign in again");
   if (app.state === "needs-client") return t("This service needs an app client ID");
   if (app.state === "error") return t("Could not connect: {error}", { error: hostText(app.error ?? "") });
@@ -71873,11 +72509,12 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   const [busy, setBusy] = (0, import_react70.useState)(false);
   const [error, setError] = (0, import_react70.useState)(null);
   const fresh = useJustConnected(app.state);
+  useAutoOpenCliSignIn(app, app.auth?.kind === "cli" && showsSignIn);
   const run2 = (task, after, failed) => {
     setBusy(true);
     setError(null);
     return Promise.resolve(task).then((value) => after?.(value), (failure) => {
-      failed?.();
+      failed?.(failure);
       setError(failure?.message ?? String(failure));
     }).finally(() => setBusy(false));
   };
@@ -71885,6 +72522,15 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     if (readOnly) return void 0;
     const auth = app.auth ?? {};
     if (app.id === "mail" || auth.kind === "key" || auth.kind === "oauth" && auth.token && !auth.client?.id) return onOpen();
+    if (auth.kind === "cli") {
+      if (app.state === "off" || app.mode === "api" || app.mode === "oauth") return onOpen();
+      onSignIn();
+      const win = reserveWindow();
+      return void run2(actions.connectorConnect(app.id, { mode: "cli" }), (view) => openSignIn(win, app.id, view), (failure) => {
+        win.close();
+        onOpen(failure?.message ?? String(failure));
+      });
+    }
     if (auth.kind === "oauth") {
       onSignIn();
       const win = reserveWindow();
@@ -71894,12 +72540,20 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   };
   const ready = app.state === "ready";
   const off = app.state === "off";
+  const installingCli = app.state === "connecting" && Boolean(app.cli?.setup) && !app.pending;
   const status = error ? hostText(error) : tileStatus(app);
-  const label = busy ? t("Connecting…") : ready ? t("Connected") : off ? t("Connect") : app.state === "error" ? t("Try again") : app.state === "needs-sign-in" ? t("Sign in again") : t("Open");
+  const canRetry = app.state === "error";
+  const canCliSignIn = app.state === "needs-sign-in" && app.auth?.kind === "cli";
+  const label = busy ? t("Connecting…") : ready ? t("Connected") : off ? t("Connect") : installingCli ? t("Cancel") : canRetry ? t("Try again") : app.state === "needs-sign-in" ? t("Sign in again") : t("Open");
+  const actionDisabled = busy || readOnly && (off || canRetry || canCliSignIn || installingCli);
   const press = () => {
-    if (readOnly && (off || app.state === "error")) return void 0;
-    if (off) return connect();
-    if (app.state === "error") return void run2(actions.connectorRetry(app.id));
+    if (actionDisabled) return void 0;
+    if (off || canCliSignIn) return connect();
+    if (installingCli) return void run2(actions.connectorCancel(app.id));
+    if (canRetry) {
+      if (app.auth?.kind === "cli") return connect();
+      return void run2(actions.connectorRetry(app.id), void 0, (failure) => onOpen(failure?.message ?? String(failure)));
+    }
     return onOpen();
   };
   const signIn = showsSignIn ? app.pending?.kind : void 0;
@@ -71910,7 +72564,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     { ref: tile, className: "bt-app", "data-state": app.state, "data-fresh": fresh ? "" : void 0, "data-error": error ? "" : void 0, "data-signing": signIn ? "" : void 0 },
     (0, import_react70.createElement)(
       "button",
-      { type: "button", className: "bt-app-main", onClick: onOpen },
+      { type: "button", className: "bt-app-main", onClick: () => onOpen() },
       (0, import_react70.createElement)(AppIcon, { app }),
       (0, import_react70.createElement)(
         "span",
@@ -71921,7 +72575,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     ),
     signIn ? null : (0, import_react70.createElement)(
       "button",
-      { type: "button", className: ready ? "bt-app-btn bt-app-btn-done" : "bt-app-btn", disabled: busy || readOnly && (off || app.state === "error"), onClick: press },
+      { type: "button", className: ready ? "bt-app-btn bt-app-btn-done" : "bt-app-btn", disabled: actionDisabled, onClick: press },
       ready ? (0, import_react70.createElement)(CheckIcon) : null,
       label
     ),
@@ -71935,7 +72589,7 @@ function Grid({ apps, actions, open, place = null, signInPlaces, readOnly = fals
     app,
     actions,
     readOnly,
-    onOpen: () => open(app.id),
+    onOpen: (initialError = null) => open(app.id, initialError),
     showsSignIn: place === null || place === (signInPlaces.current[app.id] ?? homePlace(app)),
     onSignIn: () => {
       signInPlaces.current[app.id] = place;
@@ -71956,10 +72610,10 @@ function Section({ title, apps, actions, open, onAll, place, signInPlaces, readO
     (0, import_react70.createElement)(Grid, { apps: onAll ? apps.slice(0, PREVIEW) : apps, actions, open, place, signInPlaces, readOnly })
   );
 }
-function Subview({ title, onBack, children }) {
+function Subview({ title, onBack, rootRef, children }) {
   return (0, import_react70.createElement)(
     "div",
-    { className: "bt-app-sub" },
+    { ref: rootRef, className: "bt-app-sub" },
     (0, import_react70.createElement)(
       "div",
       { className: "bt-app-sub-head" },
@@ -71986,6 +72640,31 @@ function ConnectorsPage({ roster, actions }) {
   const [view, setView] = (0, import_react70.useState)(null);
   const [error, setError] = (0, import_react70.useState)(null);
   const signInPlaces = (0, import_react70.useRef)({});
+  const rootRef = (0, import_react70.useRef)(null);
+  const savedScroll = (0, import_react70.useRef)(null);
+  const scrollIntent = (0, import_react70.useRef)(null);
+  const scrollBox = () => rootRef.current?.closest?.(".bt-settings-scroll") ?? null;
+  (0, import_react70.useLayoutEffect)(() => {
+    const intent = scrollIntent.current;
+    if (!intent) return;
+    scrollIntent.current = null;
+    const box = scrollBox();
+    if (!box) return;
+    const part = rootRef.current?.closest?.("[data-part]");
+    const top = intent.kind === "restore" && typeof intent.top === "number" ? intent.top : !part || part.previousElementSibling === null ? 0 : part.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    const clamped = Math.max(0, top);
+    if (typeof box.scrollTo === "function") box.scrollTo({ top: clamped, behavior: "auto" });
+    else box.scrollTop = clamped;
+  }, [view, category]);
+  const enterView = (next) => {
+    if (view === null) savedScroll.current = scrollBox()?.scrollTop ?? null;
+    scrollIntent.current = { kind: "top" };
+    setView(next);
+  };
+  const selectCategory = (next) => {
+    if (next !== category) scrollIntent.current = { kind: "top" };
+    setCategory(next);
+  };
   const run2 = (task, onDone) => Promise.resolve(task).then((value) => {
     setError(null);
     onDone?.(value);
@@ -72005,13 +72684,17 @@ function ConnectorsPage({ roster, actions }) {
   const connected = apps.filter((app) => app.state !== "off" || app.pending);
   const marks2 = [...accounts.map((account) => ({ id: `mail-${account.provider}`, name: account.address })), ...connected.filter((app) => app.id !== "mail")];
   const count = accounts.length + connected.filter((app) => app.id !== "mail").length;
-  const open = (id) => setView({ app: id });
-  const back = () => setView(null);
+  const open = (id, initialError = null) => enterView({ app: id, ...typeof initialError === "string" && initialError !== "" ? { initialError } : {} });
+  const back = () => {
+    scrollIntent.current = { kind: "restore", top: savedScroll.current };
+    savedScroll.current = null;
+    setView(null);
+  };
   const banner = error ? (0, import_react70.createElement)("div", { className: "bt-connector-error bt-connector-banner", role: "alert" }, hostText(error)) : null;
   if (view?.app === "mail") {
     return (0, import_react70.createElement)(
       Subview,
-      { title: t("Mailbox"), onBack: back },
+      { title: t("Mailbox"), onBack: back, rootRef },
       banner,
       (0, import_react70.createElement)(
         "div",
@@ -72027,16 +72710,16 @@ function ConnectorsPage({ roster, actions }) {
   if (shown) {
     return (0, import_react70.createElement)(
       Subview,
-      { title: shown.name, onBack: back },
-      (0, import_react70.createElement)("div", { className: "bt-set-card bt-connectors-card bt-app-detail" }, (0, import_react70.createElement)(ConnectorRow, { connector: shown, actions, readOnly })),
-      shown.about ? (0, import_react70.createElement)("p", { className: "bt-app-about" }, t(shown.about)) : null
+      { title: shown.name, onBack: back, rootRef },
+      (0, import_react70.createElement)("div", { className: "bt-set-card bt-connectors-card bt-app-detail" }, (0, import_react70.createElement)(ConnectorRow, { connector: shown, actions, readOnly, initialError: view.initialError ?? null })),
+      shown.about && shown.state !== "off" ? (0, import_react70.createElement)("p", { className: "bt-app-about" }, t(shown.about)) : null
     );
   }
   if (view === "connected") {
     const rows2 = connected.filter((app) => app.id !== "mail");
     return (0, import_react70.createElement)(
       Subview,
-      { title: t("Connected"), onBack: back },
+      { title: t("Connected"), onBack: back, rootRef },
       banner,
       (0, import_react70.createElement)(
         "div",
@@ -72052,7 +72735,7 @@ function ConnectorsPage({ roster, actions }) {
   if (view === "custom") {
     return (0, import_react70.createElement)(
       Subview,
-      { title: t("Other MCP server"), onBack: back },
+      { title: t("Other MCP server"), onBack: back, rootRef },
       banner,
       (0, import_react70.createElement)("div", { className: "bt-set-card bt-connectors-card" }, (0, import_react70.createElement)(AddMenu, { actions, run: run2, initialKind: "url", onCancel: back, readOnly }))
     );
@@ -72067,16 +72750,16 @@ function ConnectorsPage({ roster, actions }) {
     const featured = FEATURED.map((id) => apps.find((app) => app.id === id)).filter(Boolean);
     body = [
       (0, import_react70.createElement)(Section, { key: "featured", place: "featured", signInPlaces, readOnly, title: t("Recommended"), apps: featured, actions, open, tour: "conn-grid" }),
-      ...CATEGORIES.map(([id, label]) => (0, import_react70.createElement)(Section, { key: id, place: id, signInPlaces, readOnly, title: t(label), apps: inCategory(id), actions, open, onAll: () => setCategory(id) })),
+      ...CATEGORIES.map(([id, label]) => (0, import_react70.createElement)(Section, { key: id, place: id, signInPlaces, readOnly, title: t(label), apps: inCategory(id), actions, open, onAll: () => selectCategory(id) })),
       // An added server has no catalog category. Without its own section a new OAuth
       // entry, which stays off until its sign-in finishes, would be on neither the
       // default page nor Connected, leaving Connect and Remove reachable by search only.
-      (0, import_react70.createElement)(Section, { key: "custom", place: "custom", signInPlaces, readOnly, title: t("Other MCP server"), apps: inCategory("custom"), actions, open, onAll: () => setCategory("custom") })
+      (0, import_react70.createElement)(Section, { key: "custom", place: "custom", signInPlaces, readOnly, title: t("Other MCP server"), apps: inCategory("custom"), actions, open, onAll: () => selectCategory("custom") })
     ];
   }
   return (0, import_react70.createElement)(
     "div",
-    { className: "bt-apps" },
+    { ref: rootRef, className: "bt-apps" },
     banner,
     (0, import_react70.createElement)(
       "div",
@@ -72088,14 +72771,14 @@ function ConnectorsPage({ roster, actions }) {
         (0, import_react70.createElement)("input", { type: "search", "aria-label": t("Search connectors"), placeholder: t("Search connectors"), value: query, onChange: (e) => setQuery(e.target.value) })
       ),
       (0, import_react70.createElement)("button", { type: "button", className: "bt-app-pill", disabled: readOnly, onClick: () => {
-        if (!readOnly) setView("custom");
+        if (!readOnly) enterView("custom");
       } }, (0, import_react70.createElement)(PlusIcon), t("Custom")),
-      (0, import_react70.createElement)(ConnectedSummary, { apps: marks2, count, onClick: () => setView("connected") })
+      (0, import_react70.createElement)(ConnectedSummary, { apps: marks2, count, onClick: () => enterView("connected") })
     ),
     (0, import_react70.createElement)(
       "div",
       { className: "bt-app-chips", role: "group", "aria-label": t("Category") },
-      [["", "All"], ...CATEGORIES].map(([id, label]) => (0, import_react70.createElement)("button", { key: id || "all", type: "button", "aria-pressed": category === id, onClick: () => setCategory(id) }, t(label)))
+      [["", "All"], ...CATEGORIES].map(([id, label]) => (0, import_react70.createElement)("button", { key: id || "all", type: "button", "aria-pressed": category === id, onClick: () => selectCategory(id) }, t(label)))
     ),
     body
   );
