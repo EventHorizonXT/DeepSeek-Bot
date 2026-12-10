@@ -746,8 +746,9 @@ test('X connector row shows live download progress with Cancel, Sign in again wi
     id: 'x',
     name: 'X',
     category: 'search',
-    about: 'Search public X posts, profiles, and threads via Grok CLI',
+    about: 'Search public X posts, profiles, and threads',
     auth: { kind: 'cli', cli: 'grok' },
+    mode: 'cli',
     state: 'connecting',
     offFor: [],
     tools: 0,
@@ -766,8 +767,9 @@ test('X connector row shows live download progress with Cancel, Sign in again wi
     id: 'x',
     name: 'X',
     category: 'search',
-    about: 'Search public X posts, profiles, and threads via Grok CLI',
+    about: 'Search public X posts, profiles, and threads',
     auth: { kind: 'cli', cli: 'grok' },
+    mode: 'cli',
     state: 'needs-sign-in',
     error: 'Grok CLI is not signed in.',
     offFor: [],
@@ -782,7 +784,7 @@ test('X connector row shows live download progress with Cancel, Sign in again wi
   assert.equal(collect(n => n.type === 'input' && n.props?.['aria-label'] === 'Grok CLI path').length, 0, 'CLI path input stays hidden until toggled')
   click('Sign in again')
   await flush()
-  assert.deepEqual(structuredClone(connected), [{ id: 'x', body: {} }])
+  assert.deepEqual(structuredClone(connected), [{ id: 'x', body: { mode: 'cli' } }])
   click('Custom CLI path')
   fill('Grok CLI path', '/usr/local/bin/grok')
   click('Save')
@@ -790,14 +792,16 @@ test('X connector row shows live download progress with Cancel, Sign in again wi
   assert.deepEqual(structuredClone(saved), [{ id: 'x', patch: { command: '/usr/local/bin/grok' } }])
 })
 
-test('X connector tile starts managed install or opens device sign-in without sending users to an external download site', async () => {
+test('X connector tile opens dual-mode detail view supporting both Grok CLI managed install and X Platform API Bearer Token', async () => {
   const connectCalls = []
   const xApp = {
     id: 'x',
     name: 'X',
     category: 'search',
-    about: 'Search public X posts, profiles, and threads via Grok CLI',
+    about: 'Search public X posts, profiles, and threads',
     auth: { kind: 'cli', cli: 'grok' },
+    mode: 'cli',
+    consoleUrl: 'https://console.x.com',
     bridged: true,
     state: 'off',
     offFor: [],
@@ -809,6 +813,7 @@ test('X connector tile starts managed install or opens device sign-in without se
     actions: {
       connectorConnect: (id, body) => {
         connectCalls.push({ id, body })
+        if (body?.mode === 'api') return Promise.resolve({ connectors: [{ ...xApp, state: 'ready', mode: 'api', account: 'X Platform API', tools: 3 }] })
         if (body?.install === true) return Promise.resolve({ connectors: [{ ...xApp, state: 'connecting', cli: { ...xApp.cli, command: '', setup: { phase: 'downloading', progress: 0 } } }] })
         return Promise.reject(new Error('Grok CLI (/bad/grok) was not found on PATH.'))
       },
@@ -834,13 +839,24 @@ test('X connector tile starts managed install or opens device sign-in without se
     return found
   })()
   assert.ok(xConnectBtn, 'X tile Connect button')
+  // Clicking Connect on the tile opens the X detail view so user can choose Grok CLI or X Platform API.
   xConnectBtn.props.onClick()
   await flush()
+  assert.ok(collect(n => n.type === 'button' && flatten(n).join('') === 'Grok CLI').length === 1)
+  assert.ok(collect(n => n.type === 'button' && flatten(n).join('') === 'X Platform API').length === 1)
   assert.ok(collect(n => n.type === 'button' && flatten(n).join('') === 'Install Grok CLI').length === 1)
-  assert.ok(collect(n => n.props?.role === 'alert' && /not found on PATH/.test(flatten(n).join(''))).length === 1)
   opened.length = 0
   click('Install Grok CLI')
   await flush()
   assert.deepEqual(opened, [], 'Install Grok CLI must install in DS Bot instead of opening grok.com')
-  assert.deepEqual(structuredClone(connectCalls.at(-1)), { id: 'x', body: { install: true } })
+  assert.deepEqual(structuredClone(connectCalls.at(-1)), { id: 'x', body: { mode: 'cli', install: true } })
+
+  // Switch to X Platform API mode -> shows Bearer Token field + console link + Connect.
+  click('X Platform API')
+  click('Open X Developer Console')
+  assert.deepEqual(opened, ['https://console.x.com'])
+  fill('X API Bearer Token', 'AAAA-DEMO-TOKEN')
+  click('Connect')
+  await flush()
+  assert.deepEqual(structuredClone(connectCalls.at(-1)), { id: 'x', body: { mode: 'api', bearerToken: 'AAAA-DEMO-TOKEN' } })
 })

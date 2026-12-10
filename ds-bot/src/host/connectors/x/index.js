@@ -4,6 +4,15 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { output } from '../../tools.js'
 import { refreshSearchDirs } from '../../local-agents/discover.js'
+import {
+  X_BEARER_SECRET,
+  X_CONSOLE_URL,
+  getThreadViaApi,
+  getUserViaApi,
+  searchPostsViaApi,
+  validateBearerToken,
+  verifyXApiToken,
+} from './api.js'
 import { installGrokCli, startGrokLogin } from './installer.js'
 import {
   DEFAULT_QUERY_TIMEOUT_MS,
@@ -126,6 +135,12 @@ export function install(rt, host) {
   const runFn = config.run ?? runGrokHeadless
   const installFn = config.install ?? installGrokCli
   const loginFn = config.login ?? startGrokLogin
+  const verifyApiFn = config.verifyApi ?? verifyXApiToken
+  const apiSearchFn = config.apiSearch ?? searchPostsViaApi
+  const apiUserFn = config.apiUser ?? getUserViaApi
+  const apiThreadFn = config.apiThread ?? getThreadViaApi
+  const apiBase = config.apiBase
+  const apiFetch = config.fetch
   const timeoutMs = Number.isFinite(config.timeoutMs) && config.timeoutMs > 0
     ? config.timeoutMs
     : DEFAULT_QUERY_TIMEOUT_MS
@@ -142,6 +157,9 @@ export function install(rt, host) {
   let probeInFlight = null
   let activeSetup = null
   let setupError = null
+  let apiTokenFailed = false
+  let apiAuthError = null
+  let failedApiTokenValue = null
   let revokedAuthMtime = null
   let activeQueries = 0
   const waiters = []
@@ -168,6 +186,11 @@ export function install(rt, host) {
 
   const saved = () => state.connectors?.x
   const isEnabled = () => saved()?.enabled === true
+  const modeOf = () => (saved()?.mode === 'api' ? 'api' : 'cli')
+  const readApiToken = () => {
+    const val = host.secrets?.value?.(X_BEARER_SECRET)
+    return typeof val === 'string' && val.trim() !== '' ? val.trim() : null
+  }
   const modelOf = () => {
     const raw = saved()?.model
     return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined
@@ -259,6 +282,27 @@ export function install(rt, host) {
       if (setupError !== null) return { state: 'error', error: setupError }
       return { state: 'off' }
     }
+    if (modeOf() === 'api') {
+      const token = readApiToken()
+      if (!token) {
+        return {
+          state: 'needs-sign-in',
+          error: apiAuthError || 'X Platform API Bearer Token is missing. Reconnect X to continue.',
+        }
+      }
+      if (apiTokenFailed && failedApiTokenValue === token) {
+        return {
+          state: 'needs-sign-in',
+          error: apiAuthError || 'X Platform API rejected the Bearer Token. Update your token and reconnect.',
+        }
+      }
+      if (apiTokenFailed && failedApiTokenValue !== token) {
+        apiTokenFailed = false
+        apiAuthError = null
+        failedApiTokenValue = null
+      }
+      return { state: 'ready' }
+    }
     if (lastProbe === null) return { state: 'connecting' }
     if (!lastProbe.installed) {
       return {
@@ -277,7 +321,7 @@ export function install(rt, host) {
 
   const isReady = () => currentState().state === 'ready'
 
-  async function executeQuery(exec, buildQuery, formatter) {
+  async function executeQuery(exec, { buildCliQuery, runApiQuery }, formatter) {
     await rt.load()
     const self = rt.selfOf(exec.agent?.id)
     const bot = rt.botOf(self)
@@ -288,6 +332,38 @@ export function install(rt, host) {
     const combined = exec.signal
       ? AbortSignal.any([disposeController.signal, exec.signal])
       : disposeController.signal
+
+    if (modeOf() === 'api') {
+      await host.secrets?.load?.()
+      const token = readApiToken()
+      if (!token) {
+        syncTools()
+        rt.notifyLive?.()
+        return 'X Platform API Bearer Token is missing. Ask the user to reconnect X in Settings → Connectors.'
+      }
+      await acquireSlot(combined)
+      try {
+        if (disposed || combined.aborted) {
+          throw Object.assign(new Error('X query was canceled.'), { code: 'x/aborted' })
+        }
+        if (!isEnabled() || modeOf() !== 'api') return 'The X connector is not connected. Ask the user to connect X in Settings → Connectors.'
+        if (host.offFor('x').includes(bot.id)) return 'X is turned off for you. The user can turn it on in your Bot details.'
+        const result = await track(runApiQuery(token, combined))
+        return formatter(result.data, result.meta)
+      } catch (error) {
+        if (error?.code === 'x/needs-sign-in' && !disposed && isEnabled() && modeOf() === 'api') {
+          apiTokenFailed = true
+          apiAuthError = error.message
+          failedApiTokenValue = token
+          syncTools()
+          rt.notifyLive?.()
+        }
+        throw new Error(host.reason(error))
+      } finally {
+        releaseSlot()
+      }
+    }
+
     const currentCommand = commandOf()
     const probe = (lastProbe?.installed && lastProbe?.signedIn && lastProbe.command === currentCommand)
       ? lastProbe
@@ -300,7 +376,7 @@ export function install(rt, host) {
     if (!probe?.installed) return 'Grok CLI is not installed on this computer. Ask the user to connect X in Settings → Connectors to install it automatically.'
     if (!probe.signedIn) return 'Grok CLI is not signed in. Ask the user to sign in to X in Settings → Connectors.'
 
-    const built = buildQuery()
+    const built = buildCliQuery()
     await acquireSlot(combined)
     try {
       if (disposed || combined.aborted) {
@@ -351,22 +427,37 @@ export function install(rt, host) {
       async execute(args, exec) {
         return executeQuery(
           exec,
-          () => buildSearchPostsQuery({
-            query: args.query,
-            handles: args.handles,
-            excludedHandles: args.excluded_handles,
-            fromDate: args.from_date,
-            toDate: args.to_date,
-            limit: args.limit,
-            sort: args.sort,
-          }),
+          {
+            buildCliQuery: () => buildSearchPostsQuery({
+              query: args.query,
+              handles: args.handles,
+              excludedHandles: args.excluded_handles,
+              fromDate: args.from_date,
+              toDate: args.to_date,
+              limit: args.limit,
+              sort: args.sort,
+            }),
+            runApiQuery: (token, signal) => apiSearchFn({
+              token,
+              query: args.query,
+              handles: args.handles,
+              excludedHandles: args.excluded_handles,
+              fromDate: args.from_date,
+              toDate: args.to_date,
+              limit: args.limit,
+              sort: args.sort,
+              apiBase,
+              fetchImpl: apiFetch,
+              signal,
+            }),
+          },
           formatPosts,
         )
       },
     }),
     defineTool({
       name: 'x_get_user',
-      description: 'Look up a public X (Twitter) profile and optionally their recent public posts via headless Grok CLI. Read-only.',
+      description: 'Look up a public X (Twitter) profile and optionally their recent public posts via Grok CLI or X Platform API. Read-only.',
       parameters: {
         handle: { type: 'string', required: true, description: 'X username (with or without leading @)' },
         include_recent_posts: { type: 'boolean', description: 'Include recent public posts (default true)' },
@@ -376,18 +467,29 @@ export function install(rt, host) {
       async execute(args, exec) {
         return executeQuery(
           exec,
-          () => buildGetUserQuery({
-            handle: args.handle,
-            includeRecentPosts: args.include_recent_posts !== false,
-            limit: args.limit,
-          }),
+          {
+            buildCliQuery: () => buildGetUserQuery({
+              handle: args.handle,
+              includeRecentPosts: args.include_recent_posts !== false,
+              limit: args.limit,
+            }),
+            runApiQuery: (token, signal) => apiUserFn({
+              token,
+              handle: args.handle,
+              includeRecentPosts: args.include_recent_posts !== false,
+              limit: args.limit,
+              apiBase,
+              fetchImpl: apiFetch,
+              signal,
+            }),
+          },
           formatUser,
         )
       },
     }),
     defineTool({
       name: 'x_get_thread',
-      description: 'Fetch and summarize a public X (Twitter) post and its thread/replies by URL or status ID via headless Grok CLI. Read-only.',
+      description: 'Fetch and summarize a public X (Twitter) post and its thread/replies by URL or status ID via Grok CLI or X Platform API. Read-only.',
       parameters: {
         url_or_id: { type: 'string', required: true, description: 'x.com status URL or numeric post ID' },
         max_replies: { type: 'number', description: 'Max thread posts or replies to return (1-30, default 15)' },
@@ -396,10 +498,20 @@ export function install(rt, host) {
       async execute(args, exec) {
         return executeQuery(
           exec,
-          () => buildGetThreadQuery({
-            urlOrId: args.url_or_id,
-            maxReplies: args.max_replies,
-          }),
+          {
+            buildCliQuery: () => buildGetThreadQuery({
+              urlOrId: args.url_or_id,
+              maxReplies: args.max_replies,
+            }),
+            runApiQuery: (token, signal) => apiThreadFn({
+              token,
+              urlOrId: args.url_or_id,
+              maxReplies: args.max_replies,
+              apiBase,
+              fetchImpl: apiFetch,
+              signal,
+            }),
+          },
           formatThread,
         )
       },
@@ -418,20 +530,28 @@ export function install(rt, host) {
 
   function rowFor(entry) {
     const { state: s, error } = currentState()
+    const mode = modeOf()
     const cli = lastProbe === null
       ? { installed: null, version: null, signedIn: null }
       : { installed: lastProbe.installed, version: lastProbe.version, signedIn: lastProbe.signedIn }
+    const account = s !== 'ready'
+      ? null
+      : mode === 'api'
+        ? (saved()?.account || 'X Platform API')
+        : (cli.version ? `Grok CLI ${cli.version.replace(/^grok\s+/i, '')}` : 'Grok CLI')
     return {
       id: entry.id,
       name: entry.name,
       category: entry.category,
       about: entry.about,
       auth: entry.auth,
+      mode,
+      consoleUrl: X_CONSOLE_URL,
       bridged: true,
       state: s,
       ...(error !== undefined ? { error } : {}),
       ...(activeSetup?.pending ? { pending: activeSetup.pending } : {}),
-      account: s === 'ready' ? (cli.version ? `Grok CLI ${cli.version.replace(/^grok\s+/i, '')}` : 'Grok CLI') : null,
+      account,
       offFor: saved()?.offFor ?? [],
       tools: s === 'ready' ? X_TOOL_NAMES.length : 0,
       cli: {
@@ -478,7 +598,13 @@ export function install(rt, host) {
   async function finishConnected({ probe, settings, nextCommand, myLifecycle }) {
     revokedAuthMtime = null
     setupError = null
-    await savePatch({ ...settings, enabled: true, connectedAt: Date.now() })
+    apiTokenFailed = false
+    apiAuthError = null
+    failedApiTokenValue = null
+    if (modeOf() === 'api' || host.secrets?.value?.(X_BEARER_SECRET) !== undefined) {
+      await host.secrets?.deleteSecret?.(X_BEARER_SECRET).catch(() => {})
+    }
+    await savePatch({ ...settings, mode: 'cli', account: undefined, enabled: true, connectedAt: Date.now() })
     if (disposed || myLifecycle !== lifecycleEpoch) return
     lastProbe = { ...probe, command: nextCommand, checkedAt: Date.now() }
     syncTools()
@@ -600,8 +726,47 @@ export function install(rt, host) {
 
   async function connect(body = {}) {
     if (rt.readOnly() !== undefined) throw new Error(rt.readOnly())
-    const wantsManagedInstall = body.install === true
+    const requestedMode = body.mode === 'api' || typeof body.bearerToken === 'string' || typeof body.token === 'string' ? 'api' : 'cli'
     const settings = validateSettings(body)
+
+    if (requestedMode === 'api') {
+      const token = validateBearerToken(body.bearerToken ?? body.token)
+      abortSetup()
+      setupError = null
+      probeEpoch += 1
+      probeInFlight = null
+      const myLifecycle = lifecycleEpoch
+      const signal = disposeController.signal
+      const verified = await track(verifyApiFn({ token, apiBase, fetchImpl: apiFetch, signal }))
+      if (disposed || signal.aborted || myLifecycle !== lifecycleEpoch) {
+        throw Object.assign(new Error('X connector connect was canceled.'), { code: 'x/aborted' })
+      }
+      if (!host.secrets?.writeSecret) {
+        throw new Error('Secret storage is unavailable.')
+      }
+      await host.secrets.writeSecret(X_BEARER_SECRET, token, 'X Platform API connector')
+      if (disposed || signal.aborted || myLifecycle !== lifecycleEpoch) {
+        if (!disposed && !isEnabled()) {
+          await host.secrets.deleteSecret?.(X_BEARER_SECRET).catch(() => {})
+        }
+        return
+      }
+      apiTokenFailed = false
+      apiAuthError = null
+      failedApiTokenValue = null
+      revokedAuthMtime = null
+      lastProbe = null
+      await savePatch({ ...settings, mode: 'api', account: verified.account || 'X Platform API', enabled: true, connectedAt: Date.now() })
+      if (disposed || myLifecycle !== lifecycleEpoch) return
+      syncTools()
+      rt.notifyLive?.()
+      if (!disposed && isReady() && rt.readOnly?.() === undefined) {
+        await host.settleRequests?.('x')
+      }
+      return
+    }
+
+    const wantsManagedInstall = body.install === true
     if (wantsManagedInstall) settings.command = undefined
     if (activeSetup !== null) return
     setupError = null
@@ -749,15 +914,22 @@ export function install(rt, host) {
     probeEpoch += 1
     abortSetup()
     setupError = null
+    apiTokenFailed = false
+    apiAuthError = null
+    failedApiTokenValue = null
     revokedAuthMtime = null
     disposeController.abort(new Error('X connector disconnected'))
     disposeController = new AbortController()
     lastProbe = null
     probeInFlight = null
+    if (modeOf() === 'api' || host.secrets?.value?.(X_BEARER_SECRET) !== undefined) {
+      await host.secrets?.deleteSecret?.(X_BEARER_SECRET).catch(() => {})
+    }
     if (state.connectors?.x !== undefined) {
       const kept = {}
       if (modelOf() !== undefined) kept.model = modelOf()
       if (commandOf() !== undefined) kept.command = commandOf()
+      if (modeOf() === 'api') kept.mode = 'api'
       if (Object.keys(kept).length > 0) {
         state.connectors = { ...state.connectors, x: { ...kept, enabled: false } }
       } else {
@@ -772,6 +944,42 @@ export function install(rt, host) {
   async function retry() {
     if (disposed) return
     setupError = null
+    if (modeOf() === 'api') {
+      await host.secrets?.load?.()
+      const token = readApiToken()
+      if (!token) {
+        syncTools()
+        rt.notifyLive?.()
+        return
+      }
+      const myLifecycle = lifecycleEpoch
+      try {
+        const verified = await track(verifyApiFn({ token, apiBase, fetchImpl: apiFetch, signal: disposeController.signal }))
+        if (disposed || myLifecycle !== lifecycleEpoch) return
+        apiTokenFailed = false
+        apiAuthError = null
+        failedApiTokenValue = null
+        if (verified?.account && saved()?.account !== verified.account && rt.readOnly?.() === undefined) {
+          await savePatch({ account: verified.account })
+        }
+        if (disposed || myLifecycle !== lifecycleEpoch) return
+        syncTools()
+        rt.notifyLive?.()
+        if (!disposed && isReady() && rt.readOnly?.() === undefined) {
+          await host.settleRequests?.('x')
+        }
+      } catch (error) {
+        if (disposed || myLifecycle !== lifecycleEpoch) return
+        if (error?.code === 'x/needs-sign-in') {
+          apiTokenFailed = true
+          apiAuthError = error.message
+          failedApiTokenValue = token
+        }
+        syncTools()
+        rt.notifyLive?.()
+      }
+      return
+    }
     await refreshProbe({ force: true })
     if (!disposed && isReady() && rt.readOnly?.() === undefined) {
       await host.settleRequests?.('x')
@@ -806,6 +1014,16 @@ export function install(rt, host) {
     if (disposed) return
     if (!isEnabled()) {
       syncTools()
+      return
+    }
+    if (modeOf() === 'api') {
+      await host.secrets?.load?.()
+      const wasToolsOn = toolsOn
+      syncTools()
+      if (wasToolsOn !== toolsOn) rt.notifyLive?.()
+      if (!disposed && isReady() && rt.readOnly?.() === undefined) {
+        await host.settleRequests?.('x')
+      }
       return
     }
     if (!force && lastProbe !== null && lastProbe.command === commandOf()) {

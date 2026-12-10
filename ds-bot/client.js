@@ -53,9 +53,19 @@ var init_zh = __esm({
       "Downloading Grok CLI…": "正在下载 Grok CLI…",
       "Downloading Grok CLI… {percent}%": "正在下载 Grok CLI… {percent}%",
       "Setting up Grok CLI…": "正在配置 Grok CLI…",
+      "Connection method": "连接方式",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "X 平台 API",
+      "X API Bearer Token": "X API Bearer Token",
+      "Open X Developer Console": "打开 X 开发者控制台",
       "Custom CLI path": "自定义 CLI 路径",
       "Grok CLI path": "Grok CLI 路径",
-      "Search public X posts, profiles, and threads via Grok CLI": "通过 Grok CLI 搜索 X 公开推文、主页与话题串",
+      "Search public X posts, profiles, and threads": "搜索 X 公开推文、主页与话题串",
+      "Paste your X Platform API Bearer Token first.": "请先粘贴 X 平台 API Bearer Token。",
+      "Invalid X Platform API Bearer Token.": "无效的 X 平台 API Bearer Token。",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "X 平台 API 拒绝了该 Bearer Token，请更新后重新连接。",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "缺少 X 平台 API Bearer Token，请重新连接 X。",
+      "X Platform API request timed out.": "X 平台 API 请求超时。",
       "Grok CLI is not installed.": "尚未安装 Grok CLI。",
       "Grok CLI is not signed in.": "Grok CLI 尚未登录。",
       "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Grok CLI 登录已过期或未登录，请重新登录以连接 X。",
@@ -4022,9 +4032,19 @@ var init_ja = __esm({
       "Downloading Grok CLI…": "Grok CLI をダウンロード中…",
       "Downloading Grok CLI… {percent}%": "Grok CLI をダウンロード中… {percent}%",
       "Setting up Grok CLI…": "Grok CLI を設定中…",
+      "Connection method": "接続方法",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "X プラットフォーム API",
+      "X API Bearer Token": "X API Bearer トークン",
+      "Open X Developer Console": "X Developer Console を開く",
       "Custom CLI path": "CLI パスを指定",
       "Grok CLI path": "Grok CLI のパス",
-      "Search public X posts, profiles, and threads via Grok CLI": "Grok CLI で X の公開ポスト・プロフィール・スレッドを検索",
+      "Search public X posts, profiles, and threads": "X の公開ポスト・プロフィール・スレッドを検索",
+      "Paste your X Platform API Bearer Token first.": "まず X プラットフォーム API の Bearer トークンを貼り付けてください。",
+      "Invalid X Platform API Bearer Token.": "無効な X プラットフォーム API の Bearer トークンです。",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "X プラットフォーム API が Bearer トークンを拒否しました。トークンを更新して再接続してください。",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "X プラットフォーム API の Bearer トークンがありません。続行するには X を再接続してください。",
+      "X Platform API request timed out.": "X プラットフォーム API のリクエストがタイムアウトしました。",
       "Grok CLI is not installed.": "Grok CLI がインストールされていません。",
       "Grok CLI is not signed in.": "Grok CLI にサインインしていません。",
       "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Grok CLI のセッションが期限切れか未サインインです。再度サインインして X に接続してください。",
@@ -8428,9 +8448,19 @@ var init_ko = __esm({
       "Downloading Grok CLI…": "Grok CLI 다운로드 중…",
       "Downloading Grok CLI… {percent}%": "Grok CLI 다운로드 중… {percent}%",
       "Setting up Grok CLI…": "Grok CLI 설정 중…",
+      "Connection method": "연결 방식",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "X 플랫폼 API",
+      "X API Bearer Token": "X API Bearer 토큰",
+      "Open X Developer Console": "X 개발자 콘솔 열기",
       "Custom CLI path": "CLI 경로 직접 지정",
       "Grok CLI path": "Grok CLI 경로",
-      "Search public X posts, profiles, and threads via Grok CLI": "Grok CLI로 X 공개 게시물, 프로필 및 스레드 검색",
+      "Search public X posts, profiles, and threads": "X 공개 게시물, 프로필 및 스레드 검색",
+      "Paste your X Platform API Bearer Token first.": "먼저 X 플랫폼 API Bearer 토큰을 붙여넣으세요.",
+      "Invalid X Platform API Bearer Token.": "잘못된 X 플랫폼 API Bearer 토큰입니다.",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "X 플랫폼 API가 Bearer 토큰을 거부했습니다. 토큰을 업데이트한 뒤 다시 연결하세요.",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "X 플랫폼 API Bearer 토큰이 없습니다. 계속하려면 X를 다시 연결하세요.",
+      "X Platform API request timed out.": "X 플랫폼 API 요청 시간이 초과되었습니다.",
       "Grok CLI is not installed.": "Grok CLI가 설치되어 있지 않습니다.",
       "Grok CLI is not signed in.": "Grok CLI에 로그인되어 있지 않습니다.",
       "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Grok CLI 세션이 만료되었거나 로그인되어 있지 않습니다. 다시 로그인하여 X를 연결하세요.",
@@ -12879,9 +12909,19 @@ var init_es = __esm({
       "Downloading Grok CLI…": "Descargando Grok CLI…",
       "Downloading Grok CLI… {percent}%": "Descargando Grok CLI… {percent}%",
       "Setting up Grok CLI…": "Configurando Grok CLI…",
+      "Connection method": "Método de conexión",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "API de X Platform",
+      "X API Bearer Token": "Bearer Token de X API",
+      "Open X Developer Console": "Abrir consola de desarrolladores de X",
       "Custom CLI path": "Ruta de CLI personalizada",
       "Grok CLI path": "Ruta de Grok CLI",
-      "Search public X posts, profiles, and threads via Grok CLI": "Busca publicaciones, perfiles e hilos públicos de X con Grok CLI",
+      "Search public X posts, profiles, and threads": "Busca publicaciones, perfiles e hilos públicos de X",
+      "Paste your X Platform API Bearer Token first.": "Pega primero tu Bearer Token de la API de X Platform.",
+      "Invalid X Platform API Bearer Token.": "Bearer Token de la API de X Platform no válido.",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "La API de X Platform rechazó el Bearer Token. Actualiza tu token y vuelve a conectar.",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "Falta el Bearer Token de la API de X Platform. Vuelve a conectar X para continuar.",
+      "X Platform API request timed out.": "Se agotó el tiempo de espera de la solicitud a la API de X Platform.",
       "Grok CLI is not installed.": "Grok CLI no está instalado.",
       "Grok CLI is not signed in.": "Grok CLI no ha iniciado sesión.",
       "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "La sesión de Grok CLI expiró o no está iniciada. Inicia sesión de nuevo para reconectar X.",
@@ -17330,9 +17370,19 @@ var init_fr = __esm({
       "Downloading Grok CLI…": "Téléchargement de Grok CLI…",
       "Downloading Grok CLI… {percent}%": "Téléchargement de Grok CLI… {percent}%",
       "Setting up Grok CLI…": "Configuration de Grok CLI…",
+      "Connection method": "Méthode de connexion",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "API X Platform",
+      "X API Bearer Token": "Jeton Bearer X API",
+      "Open X Developer Console": "Ouvrir la console développeur X",
       "Custom CLI path": "Chemin CLI personnalisé",
       "Grok CLI path": "Chemin de Grok CLI",
-      "Search public X posts, profiles, and threads via Grok CLI": "Rechercher des publications, profils et fils publics X via Grok CLI",
+      "Search public X posts, profiles, and threads": "Rechercher des publications, profils et fils publics X",
+      "Paste your X Platform API Bearer Token first.": "Collez d’abord votre jeton Bearer X Platform API.",
+      "Invalid X Platform API Bearer Token.": "Jeton Bearer X Platform API invalide.",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "L’API X Platform a rejeté le jeton Bearer. Mettez à jour votre jeton puis reconnectez-vous.",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "Le jeton Bearer X Platform API est manquant. Reconnectez X pour continuer.",
+      "X Platform API request timed out.": "La requête vers l’API X Platform a expiré.",
       "Grok CLI is not installed.": "Grok CLI n’est pas installé.",
       "Grok CLI is not signed in.": "Grok CLI n’est pas connecté.",
       "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "La session Grok CLI a expiré ou n’est pas connectée. Reconnectez-vous pour rétablir X.",
@@ -21736,9 +21786,19 @@ var init_de = __esm({
       "Downloading Grok CLI…": "Grok CLI wird heruntergeladen…",
       "Downloading Grok CLI… {percent}%": "Grok CLI wird heruntergeladen… {percent}%",
       "Setting up Grok CLI…": "Grok CLI wird eingerichtet…",
+      "Connection method": "Verbindungsmethode",
+      "Grok CLI": "Grok CLI",
+      "X Platform API": "X-Platform-API",
+      "X API Bearer Token": "X-API-Bearer-Token",
+      "Open X Developer Console": "X Developer Console öffnen",
       "Custom CLI path": "Benutzerdefinierter CLI-Pfad",
       "Grok CLI path": "Grok-CLI-Pfad",
-      "Search public X posts, profiles, and threads via Grok CLI": "Öffentliche X-Beiträge, Profile und Threads über Grok CLI durchsuchen",
+      "Search public X posts, profiles, and threads": "Öffentliche X-Beiträge, Profile und Threads durchsuchen",
+      "Paste your X Platform API Bearer Token first.": "Füge zuerst dein X-Platform-API-Bearer-Token ein.",
+      "Invalid X Platform API Bearer Token.": "Ungültiges X-Platform-API-Bearer-Token.",
+      "X Platform API rejected the Bearer Token. Update your token and reconnect.": "Die X-Platform-API hat das Bearer-Token abgelehnt. Aktualisiere dein Token und verbinde erneut.",
+      "X Platform API Bearer Token is missing. Reconnect X to continue.": "Das X-Platform-API-Bearer-Token fehlt. Verbinde X erneut, um fortzufahren.",
+      "X Platform API request timed out.": "Zeitüberschreitung bei der Anfrage an die X-Platform-API.",
       "Grok CLI is not installed.": "Grok CLI ist nicht installiert.",
       "Grok CLI is not signed in.": "Grok CLI ist nicht angemeldet.",
       "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Die Grok-CLI-Sitzung ist abgelaufen oder nicht angemeldet. Melde dich erneut an, um X wieder zu verbinden.",
@@ -56888,10 +56948,13 @@ function useAutoOpenCliSignIn(connector, enabled = true) {
     }
   }, [enabled, phase, pending?.kind, pending?.userCode, pending?.verificationUri, pending?.verificationUriComplete, connector?.state]);
 }
-function CliPanel({ connector, actions, run: run2, readOnly, busy = false }) {
+var X_MODES = [["cli", "Grok CLI"], ["api", "X Platform API"]];
+var X_CONSOLE_URL = "https://console.x.com";
+function CliPanel({ connector, actions, run: run2, readOnly, busy = false, xMode = "cli", onModeChange }) {
   const cli = connector.cli ?? {};
   const [command, setCommand] = (0, import_react47.useState)(cli.command ?? "");
   const [showPath, setShowPath] = (0, import_react47.useState)(Boolean(cli.command));
+  const [bearerToken, setBearerToken] = (0, import_react47.useState)("");
   (0, import_react47.useEffect)(() => {
     setCommand(cli.command ?? "");
     if (cli.command) setShowPath(true);
@@ -56899,19 +56962,66 @@ function CliPanel({ connector, actions, run: run2, readOnly, busy = false }) {
   const dirty = command.trim() !== (cli.command ?? "");
   const settingUp = connector.state === "connecting" && Boolean(cli.setup);
   if (settingUp || connector.pending) return null;
-  const canInstallManaged = !readOnly && Boolean(cli.command) && cli.installed === false;
-  const canConfigurePath = !readOnly && (connector.state !== "off" || Boolean(cli.command) || cli.installed === false);
-  if (!canInstallManaged && !showPath && !canConfigurePath) return null;
+  const ready = connector.state === "ready";
+  const showModeSwitch = !readOnly && !ready;
+  const showApiForm = !readOnly && !ready && xMode === "api";
+  const showCliControls = xMode === "cli" && !(ready && connector.mode === "api");
+  const canInstallManaged = showCliControls && !readOnly && Boolean(cli.command) && cli.installed === false;
+  const canConfigurePath = showCliControls && !readOnly && (connector.state !== "off" || Boolean(cli.command) || cli.installed === false);
+  const consoleUrl = connector.consoleUrl || X_CONSOLE_URL;
+  const connectApi = () => {
+    if (readOnly || busy || bearerToken.trim() === "") return;
+    void run2(actions.connectorConnect(connector.id, { mode: "api", bearerToken: bearerToken.trim() }), () => {
+      setBearerToken("");
+    });
+  };
+  if (!showModeSwitch && !showApiForm && !canInstallManaged && !(showCliControls && showPath) && !canConfigurePath) return null;
   return (0, import_react47.createElement)(
     "div",
     { className: "bt-connector-form" },
-    canInstallManaged || canConfigurePath && !showPath ? (0, import_react47.createElement)(
+    showModeSwitch ? (0, import_react47.createElement)(
+      Segmented,
+      { label: t("Connection method"), value: xMode },
+      X_MODES.map(([id, label]) => (0, import_react47.createElement)("button", {
+        key: id,
+        type: "button",
+        "aria-pressed": xMode === id,
+        disabled: busy,
+        onClick: () => onModeChange?.(id)
+      }, t(label)))
+    ) : null,
+    showApiForm ? [
+      (0, import_react47.createElement)(
+        "label",
+        { key: "token", className: "bt-q-field bt-secret-field" },
+        (0, import_react47.createElement)(MaskedInput, {
+          value: bearerToken,
+          onChange: setBearerToken,
+          onEnter: connectApi,
+          label: t("X API Bearer Token"),
+          disabled: busy,
+          autoFocus: true
+        })
+      ),
+      (0, import_react47.createElement)(
+        "div",
+        { key: "actions", className: "bt-connector-form-row" },
+        (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(consoleUrl) }, t("Open X Developer Console")),
+        (0, import_react47.createElement)("button", {
+          type: "button",
+          className: "bt-soft bt-soft-sm",
+          disabled: busy || bearerToken.trim() === "",
+          onClick: connectApi
+        }, busy ? t("Connecting…") : t("Connect"))
+      )
+    ] : null,
+    showCliControls && (canInstallManaged || canConfigurePath && !showPath) ? (0, import_react47.createElement)(
       "div",
       { className: "bt-connector-form-row" },
-      canInstallManaged ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", disabled: busy, onClick: () => void run2(actions.connectorConnect(connector.id, { install: true })) }, t("Install Grok CLI")) : null,
+      canInstallManaged ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", disabled: busy, onClick: () => void run2(actions.connectorConnect(connector.id, { mode: "cli", install: true })) }, t("Install Grok CLI")) : null,
       canConfigurePath && !showPath ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => setShowPath(true) }, t("Custom CLI path")) : null
     ) : null,
-    showPath ? (0, import_react47.createElement)(
+    showCliControls && showPath ? (0, import_react47.createElement)(
       "div",
       { className: "bt-connector-form-row" },
       (0, import_react47.createElement)("input", {
@@ -56944,12 +57054,16 @@ function ConnectorRow({ connector, actions, readOnly = false, initialError = nul
   const [form, setForm] = (0, import_react47.useState)(null);
   const [busy, setBusy] = (0, import_react47.useState)(false);
   const [error, setError] = (0, import_react47.useState)(initialError);
+  const [xMode, setXMode] = (0, import_react47.useState)(connector.mode === "api" ? "api" : "cli");
   (0, import_react47.useEffect)(() => {
     if (initialError) setError(initialError);
   }, [initialError]);
   (0, import_react47.useEffect)(() => {
     if (connector.state === "ready") setError(null);
   }, [connector.state]);
+  (0, import_react47.useEffect)(() => {
+    if (connector.mode === "api" || connector.mode === "cli") setXMode(connector.mode);
+  }, [connector.mode]);
   useAutoOpenCliSignIn(connector, connector.auth?.kind === "cli");
   const run2 = (task, after, failed) => {
     setBusy(true);
@@ -56964,13 +57078,14 @@ function ConnectorRow({ connector, actions, readOnly = false, initialError = nul
   const on = connector.state !== "off" && connector.state !== "needs-client";
   const pending = connector.pending;
   const installingCli = connector.state === "connecting" && Boolean(connector.cli?.setup) && !pending;
+  const isApiFormActive = connector.auth?.kind === "cli" && xMode === "api" && connector.state !== "ready" && !installingCli && !pending;
   const locked = busy || readOnly;
   const row = (0, import_react47.useRef)(null);
-  useMorph(row, `${form}:${error !== null}:${connector.state}:${pending?.kind ?? ""}`);
+  useMorph(row, `${form}:${xMode}:${error !== null}:${connector.state}:${pending?.kind ?? ""}`);
   const signIn = () => {
     if (readOnly) return;
     const win = reserveWindow();
-    void run2(actions.connectorConnect(connector.id, {}), (view) => openSignIn(win, connector.id, view), () => win.close());
+    void run2(actions.connectorConnect(connector.id, connector.auth?.kind === "cli" ? { mode: "cli" } : {}), (view) => openSignIn(win, connector.id, view), () => win.close());
   };
   const connect = () => {
     if (readOnly) return void 0;
@@ -56986,6 +57101,7 @@ function ConnectorRow({ connector, actions, readOnly = false, initialError = nul
   let actionsNode = null;
   if (pending || form || connector.state === "needs-client") actionsNode = null;
   else if (installingCli) actionsNode = button(t("Cancel"), () => void run2(actions.connectorCancel(connector.id)));
+  else if (isApiFormActive) actionsNode = on ? button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id))) : null;
   else if (connector.state === "needs-sign-in") actionsNode = [button(t("Sign in again"), signIn), button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
   else if (connector.state === "error") actionsNode = [button(t("Try again"), connector.auth?.kind === "cli" ? signIn : () => void run2(actions.connectorRetry(connector.id))), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
   else if (on) actionsNode = button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)));
@@ -57026,7 +57142,10 @@ function ConnectorRow({ connector, actions, readOnly = false, initialError = nul
     (0, import_react47.createElement)(SignInPanel, { connector, actions, run: run2, onUseToken: () => {
       if (!readOnly) setForm("token");
     } }),
-    connector.auth?.kind === "cli" ? (0, import_react47.createElement)(CliPanel, { connector, actions, run: run2, readOnly, busy }) : null,
+    connector.auth?.kind === "cli" ? (0, import_react47.createElement)(CliPanel, { connector, actions, run: run2, readOnly, busy, xMode, onModeChange: (next) => {
+      setXMode(next);
+      setError(null);
+    } }) : null,
     !readOnly && connector.state === "needs-client" && !pending?.kind ? (0, import_react47.createElement)(ClientPanel, { connector, actions, run: run2 }) : null,
     !readOnly && form === "token" ? (0, import_react47.createElement)(TokenPanel, { connector, actions, run: run2, onDone: () => {
       setForm(null);
@@ -68959,9 +69078,10 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     const auth = app.auth ?? {};
     if (app.id === "mail" || auth.kind === "key" || auth.kind === "oauth" && auth.token && !auth.client?.id) return onOpen();
     if (auth.kind === "cli") {
+      if (app.state === "off" || app.mode === "api") return onOpen();
       onSignIn();
       const win = reserveWindow();
-      return void run2(actions.connectorConnect(app.id, {}), (view) => openSignIn(win, app.id, view), (failure) => {
+      return void run2(actions.connectorConnect(app.id, { mode: "cli" }), (view) => openSignIn(win, app.id, view), (failure) => {
         win.close();
         onOpen(failure?.message ?? String(failure));
       });

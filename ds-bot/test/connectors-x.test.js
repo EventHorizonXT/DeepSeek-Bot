@@ -8,6 +8,15 @@ import { test } from 'node:test'
 import { gzipSync } from 'node:zlib'
 import { createRuntime } from '../index.js'
 import {
+  X_BEARER_SECRET,
+  getThreadViaApi,
+  getUserViaApi,
+  isPinnedXApiBase,
+  searchPostsViaApi,
+  validateBearerToken,
+  verifyXApiToken,
+} from '../src/host/connectors/x/api.js'
+import {
   grokPlatformKey,
   installGrokCli,
   isAllowedAuthUrl,
@@ -50,7 +59,7 @@ const TEAM = {
   questions: {},
 }
 
-function setup({ probe, run, install, login, maxConcurrent } = {}) {
+function setup({ probe, run, install, login, verifyApi, apiSearch, apiUser, apiThread, fetch: fetchImpl, maxConcurrent } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-x-conn-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
   const ctx = fakeContext()
@@ -73,6 +82,11 @@ function setup({ probe, run, install, login, maxConcurrent } = {}) {
       })),
       ...(install !== undefined ? { install } : {}),
       ...(login !== undefined ? { login } : {}),
+      ...(verifyApi !== undefined ? { verifyApi } : {}),
+      ...(apiSearch !== undefined ? { apiSearch } : {}),
+      ...(apiUser !== undefined ? { apiUser } : {}),
+      ...(apiThread !== undefined ? { apiThread } : {}),
+      ...(fetchImpl !== undefined ? { fetch: fetchImpl } : {}),
       ...(maxConcurrent !== undefined ? { maxConcurrent } : {}),
     },
   })
@@ -775,7 +789,10 @@ test('X connector auto-installs Grok CLI on Connect, streams progress, transitio
   // 3. Complete device login -> becomes ready with 3 tools and settles request_connector.
   signedIn = true
   resolveLoginDone({ ok: true, canceled: false, code: 0, stderr: '' })
-  await new Promise(r => setTimeout(r, 30))
+  const deadline = Date.now() + 2000
+  while (Date.now() < deadline && !deliveries.some(d => d.toId === 'm1' && /x_search_posts/.test(d.text))) {
+    await new Promise(r => setTimeout(r, 15))
+  }
   const readyState = await call(ctx, 'state')
   const readyRow = readyState.value.connectors.connectors.find(c => c.id === 'x')
   assert.equal(readyRow.state, 'ready')
@@ -783,4 +800,154 @@ test('X connector auto-installs Grok CLI on Connect, streams progress, transitio
   assert.equal(readyRow.account, 'Grok CLI 1.0.106')
   assert.ok(toolOf('x_search_posts'))
   assert.ok(deliveries.some(d => d.toId === 'm1' && /x_search_posts/.test(d.text)))
+})
+
+test('X Platform API v2 client validates tokens, pins api.x.com, refuses redirects, and formats search/user/thread responses', async () => {
+  assert.equal(isPinnedXApiBase('https://api.x.com/2'), true)
+  assert.equal(isPinnedXApiBase('https://api.twitter.com/2'), true)
+  assert.equal(isPinnedXApiBase('http://api.x.com/2'), false)
+  assert.equal(isPinnedXApiBase('https://evil.example/2'), false)
+  assert.equal(isPinnedXApiBase('https://user:pass@api.x.com/2'), false)
+
+  assert.equal(validateBearerToken('  Bearer AAAA%2Btoken%3D  '), 'AAAA%2Btoken%3D')
+  assert.throws(() => validateBearerToken('   '), /Paste your X Platform API Bearer Token/)
+  assert.throws(() => validateBearerToken('bad\r\nheader'), /Invalid X Platform API Bearer Token/)
+
+  const seen = []
+  const fakeFetch = async (url, init) => {
+    seen.push({ url, auth: init.headers.authorization, redirect: init.redirect })
+    if (url.includes('/users/me')) {
+      return new Response(JSON.stringify({ title: 'Unsupported Authentication' }), { status: 403 })
+    }
+    if (url.includes('/users/by/username/X?')) {
+      return new Response(JSON.stringify({ data: { id: '783214', username: 'X' } }), { status: 200 })
+    }
+    if (url.includes('/tweets/search/recent?query=conversation_id')) {
+      return new Response(JSON.stringify({
+        data: [
+          { id: '202', author_id: 'u2', text: 'Second reply', created_at: '2026-12-09T12:05:00Z', public_metrics: { like_count: 2 } },
+          { id: '201', author_id: 'u1', text: 'First reply', created_at: '2026-12-09T12:01:00Z', public_metrics: { like_count: 5 } },
+        ],
+        includes: { users: [{ id: 'u1', name: 'FeiZ', username: 'Fei2411' }, { id: 'u2', name: 'Reader', username: 'reader1' }] },
+      }), { status: 200 })
+    }
+    if (url.includes('/tweets/search/recent')) {
+      return new Response(JSON.stringify({
+        data: [{ id: '123456', author_id: 'u1', text: 'Dual mode X connector!', created_at: '2026-12-09T10:00:00Z', public_metrics: { like_count: 10, retweet_count: 3, reply_count: 1 } }],
+        includes: { users: [{ id: 'u1', name: 'FeiZ', username: 'Fei2411', verified: true }] },
+      }), { status: 200 })
+    }
+    if (url.includes('/users/by/username/Fei2411')) {
+      return new Response(JSON.stringify({
+        data: { id: 'u1', name: 'FeiZ', username: 'Fei2411', description: 'Builder', verified: true, public_metrics: { followers_count: 1200, following_count: 80 } },
+      }), { status: 200 })
+    }
+    if (url.includes('/users/u1/tweets')) {
+      return new Response(JSON.stringify({
+        data: [{ id: '555', text: 'Recent shipping post', created_at: '2026-12-09T09:00:00Z', public_metrics: { like_count: 7 } }],
+      }), { status: 200 })
+    }
+    if (url.includes('/tweets/123456?')) {
+      return new Response(JSON.stringify({
+        data: { id: '123456', author_id: 'u1', conversation_id: '123456', text: 'Root post', created_at: '2026-12-09T12:00:00Z' },
+        includes: { users: [{ id: 'u1', name: 'FeiZ', username: 'Fei2411' }] },
+      }), { status: 200 })
+    }
+    return new Response('not found', { status: 404 })
+  }
+
+  const verified = await verifyXApiToken({ token: 'AAAA%2B1', fetchImpl: fakeFetch })
+  assert.deepEqual(verified, { ok: true, account: 'X Platform API', authType: 'app-bearer' })
+  assert.equal(seen[0].redirect, 'manual')
+
+  const searchRes = await searchPostsViaApi({ token: 'AAAA%2B1', query: 'DS Bot', handles: ['@Fei2411'], sort: 'top', limit: 5, fetchImpl: fakeFetch })
+  assert.equal(searchRes.data.posts.length, 1)
+  assert.equal(searchRes.data.posts[0].url, 'https://x.com/Fei2411/status/123456')
+  assert.match(searchRes.data.posts[0].metrics, /10 likes/)
+  assert.ok(seen.some(s => s.url.includes('sort_order=relevancy') && s.url.includes('max_results=10')))
+
+  const userRes = await getUserViaApi({ token: 'AAAA%2B1', handle: '@Fei2411', limit: 3, fetchImpl: fakeFetch })
+  assert.equal(userRes.data.handle, 'Fei2411')
+  assert.equal(userRes.data.followers, '1,200')
+  assert.equal(userRes.data.recent_posts.length, 1)
+
+  const threadRes = await getThreadViaApi({ token: 'AAAA%2B1', urlOrId: 'https://x.com/Fei2411/status/123456', fetchImpl: fakeFetch })
+  assert.equal(threadRes.data.posts.length, 3)
+  assert.equal(threadRes.data.posts[0].text, 'Root post')
+  assert.equal(threadRes.data.posts[1].text, 'First reply')
+  assert.equal(threadRes.data.posts[2].text, 'Second reply')
+
+  await assert.rejects(
+    () => verifyXApiToken({ token: 'AAAA%2B1', fetchImpl: async () => new Response(null, { status: 302, headers: { location: 'https://evil.example/' } }) }),
+    /Refused unexpected redirect/,
+  )
+})
+
+test('X connector X Platform API mode stores Bearer Token in Secrets vault, runs all 3 tools, handles 401, and cleans up on disconnect', async (t) => {
+  let rejectQueries = false
+  const fakeFetch = async (url) => {
+    if (url.includes('/users/me')) {
+      return new Response(JSON.stringify({ data: { id: 'u1', username: 'Fei2411', name: 'FeiZ' } }), { status: 200 })
+    }
+    if (rejectQueries) {
+      return new Response(JSON.stringify({ title: 'Unauthorized' }), { status: 401 })
+    }
+    if (url.includes('/tweets/search/recent')) {
+      return new Response(JSON.stringify({
+        data: [{ id: '987654', author_id: 'u1', text: 'API v2 live search', created_at: '2026-12-09T11:00:00Z' }],
+        includes: { users: [{ id: 'u1', name: 'FeiZ', username: 'Fei2411' }] },
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ data: null }), { status: 200 })
+  }
+  const { ctx, home, rt } = setup({ fetch: fakeFetch })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const toolOf = name => rt.teamTools.find(d => d.name === name)
+
+  // Secret-ref handles are rejected over HTTP.
+  const badRef = await call(ctx, 'connector-connect', { id: 'x', mode: 'api', bearerToken: 'secret-ref:0123456789abcdef0123456789abcdef' })
+  assert.equal(badRef.ok, false)
+
+  // Connect via X Platform API mode -> token stored in vault (scope: []), never in state.json.
+  const connected = await call(ctx, 'connector-connect', { id: 'x', mode: 'api', bearerToken: 'AAAA-SECRET-TOKEN' })
+  assert.equal(connected.ok, true)
+  const xRow = connected.value.connectors.find(c => c.id === 'x')
+  assert.equal(xRow.state, 'ready')
+  assert.equal(xRow.mode, 'api')
+  assert.equal(xRow.account, '@Fei2411')
+  assert.equal(xRow.tools, 3)
+  assert.equal(rt.secretValue(X_BEARER_SECRET), 'AAAA-SECRET-TOKEN')
+  const stateDisk = readFileSync(join(home, 'state.json'), 'utf8')
+  assert.equal(stateDisk.includes('AAAA-SECRET-TOKEN'), false, 'Bearer Token must never be written to state.json')
+
+  // Execute x_search_posts via API v2.
+  const out = await toolOf('x_search_posts').execute({ query: 'API v2' }, { agent: { id: 'm1' } })
+  assert.match(out, /API v2 live search/)
+  assert.match(out, /https:\/\/x\.com\/Fei2411\/status\/987654/)
+
+  // Runtime 401 moves X to needs-sign-in and unmounts tools.
+  rejectQueries = true
+  await assert.rejects(() => toolOf('x_search_posts').execute({ query: 'again' }, { agent: { id: 'm1' } }), /rejected the Bearer Token/)
+  const after401 = await call(ctx, 'state')
+  assert.equal(after401.value.connectors.connectors.find(c => c.id === 'x').state, 'needs-sign-in')
+  assert.equal(toolOf('x_search_posts'), undefined)
+
+  // Disconnect deletes token from vault and returns to off (preserving mode: 'api').
+  const disc = await call(ctx, 'connector-disconnect', { id: 'x' })
+  assert.equal(disc.ok, true)
+  assert.equal(disc.value.connectors.find(c => c.id === 'x').state, 'off')
+  assert.equal(disc.value.connectors.find(c => c.id === 'x').mode, 'api')
+  assert.equal(rt.secretValue(X_BEARER_SECRET), undefined)
+
+  // Reconnecting in API mode then switching back to Grok CLI mode cleans up the stored API Bearer Token.
+  rejectQueries = false
+  const reApi = await call(ctx, 'connector-connect', { id: 'x', mode: 'api', bearerToken: 'AAAA-SECOND-TOKEN' })
+  assert.equal(reApi.ok, true)
+  assert.equal(rt.secretValue(X_BEARER_SECRET), 'AAAA-SECOND-TOKEN')
+  const toCli = await call(ctx, 'connector-connect', { id: 'x', mode: 'cli' })
+  assert.equal(toCli.ok, true)
+  const cliRow = toCli.value.connectors.find(c => c.id === 'x')
+  assert.equal(cliRow.mode, 'cli')
+  assert.equal(cliRow.state, 'ready')
+  assert.equal(rt.secretValue(X_BEARER_SECRET), undefined)
 })

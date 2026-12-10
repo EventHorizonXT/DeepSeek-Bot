@@ -201,10 +201,14 @@ export function useAutoOpenCliSignIn(connector, enabled = true) {
   }, [enabled, phase, pending?.kind, pending?.userCode, pending?.verificationUri, pending?.verificationUriComplete, connector?.state])
 }
 
-function CliPanel({ connector, actions, run, readOnly, busy = false }) {
+const X_MODES = [['cli', 'Grok CLI'], ['api', 'X Platform API']]
+const X_CONSOLE_URL = 'https://console.x.com'
+
+function CliPanel({ connector, actions, run, readOnly, busy = false, xMode = 'cli', onModeChange }) {
   const cli = connector.cli ?? {}
   const [command, setCommand] = useState(cli.command ?? '')
   const [showPath, setShowPath] = useState(Boolean(cli.command))
+  const [bearerToken, setBearerToken] = useState('')
   useEffect(() => {
     setCommand(cli.command ?? '')
     if (cli.command) setShowPath(true)
@@ -212,14 +216,54 @@ function CliPanel({ connector, actions, run, readOnly, busy = false }) {
   const dirty = command.trim() !== (cli.command ?? '')
   const settingUp = connector.state === 'connecting' && Boolean(cli.setup)
   if (settingUp || connector.pending) return null
-  const canInstallManaged = !readOnly && Boolean(cli.command) && cli.installed === false
-  const canConfigurePath = !readOnly && (connector.state !== 'off' || Boolean(cli.command) || cli.installed === false)
-  if (!canInstallManaged && !showPath && !canConfigurePath) return null
+
+  const ready = connector.state === 'ready'
+  const showModeSwitch = !readOnly && !ready
+  const showApiForm = !readOnly && !ready && xMode === 'api'
+  const showCliControls = xMode === 'cli' && !(ready && connector.mode === 'api')
+  const canInstallManaged = showCliControls && !readOnly && Boolean(cli.command) && cli.installed === false
+  const canConfigurePath = showCliControls && !readOnly && (connector.state !== 'off' || Boolean(cli.command) || cli.installed === false)
+  const consoleUrl = connector.consoleUrl || X_CONSOLE_URL
+
+  const connectApi = () => {
+    if (readOnly || busy || bearerToken.trim() === '') return
+    void run(actions.connectorConnect(connector.id, { mode: 'api', bearerToken: bearerToken.trim() }), () => { setBearerToken('') })
+  }
+
+  if (!showModeSwitch && !showApiForm && !canInstallManaged && !(showCliControls && showPath) && !canConfigurePath) return null
+
   return h('div', { className: 'bt-connector-form' },
-    canInstallManaged || (canConfigurePath && !showPath) ? h('div', { className: 'bt-connector-form-row' },
-      canInstallManaged ? h('button', { type: 'button', className: 'bt-connector-link', disabled: busy, onClick: () => void run(actions.connectorConnect(connector.id, { install: true })) }, t('Install Grok CLI')) : null,
+    showModeSwitch ? h(Segmented, { label: t('Connection method'), value: xMode },
+      X_MODES.map(([id, label]) => h('button', {
+        key: id,
+        type: 'button',
+        'aria-pressed': xMode === id,
+        disabled: busy,
+        onClick: () => onModeChange?.(id),
+      }, t(label)))) : null,
+    showApiForm ? [
+      h('label', { key: 'token', className: 'bt-q-field bt-secret-field' },
+        h(MaskedInput, {
+          value: bearerToken,
+          onChange: setBearerToken,
+          onEnter: connectApi,
+          label: t('X API Bearer Token'),
+          disabled: busy,
+          autoFocus: true,
+        })),
+      h('div', { key: 'actions', className: 'bt-connector-form-row' },
+        h('button', { type: 'button', className: 'bt-connector-link', onClick: () => openPage(consoleUrl) }, t('Open X Developer Console')),
+        h('button', {
+          type: 'button',
+          className: 'bt-soft bt-soft-sm',
+          disabled: busy || bearerToken.trim() === '',
+          onClick: connectApi,
+        }, busy ? t('Connecting…') : t('Connect'))),
+    ] : null,
+    showCliControls && (canInstallManaged || (canConfigurePath && !showPath)) ? h('div', { className: 'bt-connector-form-row' },
+      canInstallManaged ? h('button', { type: 'button', className: 'bt-connector-link', disabled: busy, onClick: () => void run(actions.connectorConnect(connector.id, { mode: 'cli', install: true })) }, t('Install Grok CLI')) : null,
       canConfigurePath && !showPath ? h('button', { type: 'button', className: 'bt-connector-link', onClick: () => setShowPath(true) }, t('Custom CLI path')) : null) : null,
-    showPath ? h('div', { className: 'bt-connector-form-row' },
+    showCliControls && showPath ? h('div', { className: 'bt-connector-form-row' },
       h('input', {
         className: 'bt-input',
         'aria-label': t('Grok CLI path'),
@@ -247,12 +291,16 @@ export function ConnectorRow({ connector, actions, readOnly = false, initialErro
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(initialError)
+  const [xMode, setXMode] = useState(connector.mode === 'api' ? 'api' : 'cli')
   useEffect(() => {
     if (initialError) setError(initialError)
   }, [initialError])
   useEffect(() => {
     if (connector.state === 'ready') setError(null)
   }, [connector.state])
+  useEffect(() => {
+    if (connector.mode === 'api' || connector.mode === 'cli') setXMode(connector.mode)
+  }, [connector.mode])
   useAutoOpenCliSignIn(connector, connector.auth?.kind === 'cli')
   const run = (task, after, failed) => {
     setBusy(true); setError(null)
@@ -261,13 +309,14 @@ export function ConnectorRow({ connector, actions, readOnly = false, initialErro
   const on = connector.state !== 'off' && connector.state !== 'needs-client'
   const pending = connector.pending
   const installingCli = connector.state === 'connecting' && Boolean(connector.cli?.setup) && !pending
+  const isApiFormActive = connector.auth?.kind === 'cli' && xMode === 'api' && connector.state !== 'ready' && !installingCli && !pending
   const locked = busy || readOnly
   const row = useRef(null)
-  useMorph(row, `${form}:${error !== null}:${connector.state}:${pending?.kind ?? ''}`)
+  useMorph(row, `${form}:${xMode}:${error !== null}:${connector.state}:${pending?.kind ?? ''}`)
   const signIn = () => {
     if (readOnly) return
     const win = reserveWindow()
-    void run(actions.connectorConnect(connector.id, {}), view => openSignIn(win, connector.id, view), () => win.close())
+    void run(actions.connectorConnect(connector.id, connector.auth?.kind === 'cli' ? { mode: 'cli' } : {}), view => openSignIn(win, connector.id, view), () => win.close())
   }
   const connect = () => {
     if (readOnly) return undefined
@@ -281,6 +330,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, initialErro
   let actionsNode = null
   if (pending || form || connector.state === 'needs-client') actionsNode = null
   else if (installingCli) actionsNode = button(t('Cancel'), () => void run(actions.connectorCancel(connector.id)))
+  else if (isApiFormActive) actionsNode = on ? button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id))) : null
   else if (connector.state === 'needs-sign-in') actionsNode = [button(t('Sign in again'), signIn), button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
   else if (connector.state === 'error') actionsNode = [button(t('Try again'), connector.auth?.kind === 'cli' ? signIn : () => void run(actions.connectorRetry(connector.id))), button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
   else if (on) actionsNode = button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))
@@ -304,7 +354,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, initialErro
     connector.readOnly !== undefined && on && connector.state === 'ready' ? h('div', { className: 'bt-connector-ro' },
       h(SwitchRow, { label: t('Read-only'), on: connector.readOnly === true, disabled: readOnly, onChange: checked => { if (!readOnly) void run(actions.connectorSet(connector.id, { readOnly: checked })) } })) : null,
     h(SignInPanel, { connector, actions, run, onUseToken: () => { if (!readOnly) setForm('token') } }),
-    connector.auth?.kind === 'cli' ? h(CliPanel, { connector, actions, run, readOnly, busy }) : null,
+    connector.auth?.kind === 'cli' ? h(CliPanel, { connector, actions, run, readOnly, busy, xMode, onModeChange: (next) => { setXMode(next); setError(null) } }) : null,
     !readOnly && connector.state === 'needs-client' && !pending?.kind ? h(ClientPanel, { connector, actions, run }) : null,
     !readOnly && form === 'token' ? h(TokenPanel, { connector, actions, run, onDone: () => { setForm(null); setError(null) } }) : null,
     error ? h('div', { className: 'bt-connector-error', role: 'alert' }, hostText(error)) : null)

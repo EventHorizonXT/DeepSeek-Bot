@@ -1,12 +1,13 @@
-# Built-in X connector (via headless Grok CLI)
+# Built-in X connector (Grok CLI + X Platform API)
 
-Date: 2026-12-09. Code: `ds-bot/src/host/connectors/x/` (`runner.js`, `installer.js`, `index.js`), wired through `ds-bot/src/host/connectors/catalog.js` and `index.js`, surfaced in `ds-bot/src/client/connectors.js`, `connectors-page.js`, and `bot-connectors.js`.
+Date: 2026-12-09. Code: `ds-bot/src/host/connectors/x/` (`runner.js`, `installer.js`, `api.js`, `index.js`), wired through `ds-bot/src/host/connectors/catalog.js` and `index.js`, surfaced in `ds-bot/src/client/connectors.js`, `connectors-page.js`, and `bot-connectors.js`.
 
-## Automatic installation and sign-in
+## Two connection modes
 
-Clicking **Connect** on X never sends users to an external download site or terminal:
-- When `grok` is not installed yet (and no custom CLI path is configured), `installer.js` downloads the official release binary directly from `https://x.ai/cli` (fallback `https://storage.googleapis.com/grok-build-public-artifacts/cli`) using pinned HTTPS URLs and Node's native zstd/gzip decompression, streams progress to the UI, verifies the binary via `--version`, and atomically installs it into `~/.grok/downloads/` and `~/.grok/bin/grok` (which `discover.js` searches automatically) without modifying user shell rc files.
-- When `grok` is installed but not signed in, DS Bot runs `grok login --device-auth`, parses the pinned `accounts.x.ai` device URL and code, opens the sign-in page via the standard Connectors `DevicePanel`, and transitions X to **Connected** automatically once authorization completes.
+The X connector exposes the same three read-only Bot team tools (`x_search_posts`, `x_get_user`, `x_get_thread`) over two selectable connection modes:
+
+1. **Grok CLI (`mode: 'cli'`)**: uses headless Grok Build (`grok -p`) with xAI's backend `x_search` toolset. Clicking **Connect** automatically downloads and verifies the official release binary into `~/.grok/bin/grok` (no website detour or shell rc edits) and runs built-in `grok login --device-auth` via the standard Connectors `DevicePanel`.
+2. **X Platform API (`mode: 'api'`)**: connects directly to the official X Developer Platform API v2 (`https://api.x.com/2`) using a Bearer Token from `console.x.com` stored exclusively in DS Bot's encrypted Secrets vault (`CONNECTOR_X_BEARER_TOKEN`, `scope: []`), pinned to `api.x.com` / `api.twitter.com` with redirects disabled.
 
 ## Why headless Grok CLI
 

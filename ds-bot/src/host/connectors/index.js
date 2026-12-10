@@ -1279,6 +1279,9 @@ export function install(rt) {
       const entry = known(body.id)
       if (entry.id === 'github' && options === null) throw new Error('No such connector')
       if (entry.id === 'x') {
+        const refInput = typeof body.secretRef === 'string' ? body.secretRef.trim() : typeof body.tokenRef === 'string' ? body.tokenRef.trim() : ''
+        const rawBearer = typeof body.bearerToken === 'string' ? body.bearerToken : typeof body.token === 'string' ? body.token : ''
+        if (refInput !== '' || matchSecretRefs(rawBearer).length > 0) throw new Error(HTTP_SECRET_REF_ERROR)
         await xApi.connect(body)
         return connectorsView()
       }
@@ -1538,7 +1541,21 @@ export function install(rt) {
   const mailApi = installMail(rt, { entries: () => entries().find(e => e.id === 'mail'), offFor, secrets: { writeSecret, value: name => rt.secretValue(name) }, reason })
   const mailHasAccounts = () => mailApi.hasAccounts()
   rt.mailView = mailApi.mailView
-  xApi = installX(rt, { offFor, reason, settleRequests })
+  const deleteSecret = async (name) => {
+    await rt.loadSecrets()
+    if (rt.secretValue(name) !== undefined) await rt.secretEndpoint('secret-delete', { name }).catch(() => {})
+  }
+  xApi = installX(rt, {
+    offFor,
+    reason,
+    settleRequests,
+    secrets: {
+      writeSecret,
+      deleteSecret,
+      value: name => rt.secretValue(name),
+      load: () => rt.loadSecrets(),
+    },
+  })
 
   const connectorEndpoint = async (endpoint, body) => {
     await rt.loadSecrets()
