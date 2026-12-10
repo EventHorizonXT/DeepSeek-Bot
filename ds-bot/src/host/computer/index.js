@@ -12,7 +12,7 @@ import { classify, isComputerTool, levelAllows, LEVELS, DRIVER_GLOBAL, DRIVER_LI
 import { createLeases } from './leases.js'
 import { prepareComputerHelper } from './mac-helper.js'
 import { REPLY_KIND, SOURCE_KIND } from '../constants.js'
-import { output } from '../tools.js'
+import { output, toolNamesOf } from '../tools.js'
 
 const REGISTRY_PACKAGE = '@deepseek-ai/dsh-computer-use'
 const PROVIDER_PACKAGES = {
@@ -667,10 +667,11 @@ export function install(rt) {
 
   // ---- Masking: who sees the tools ----
   const denyNames = (agent) => {
-    const names = typeof ctx.tools?.names === 'function'
-      ? ctx.tools.names(agent)
-      : (typeof ctx.tools?.schemas === 'function' ? ctx.tools.schemas(agent).map(schema => schema.name) : [])
-    return names.filter(name => isComputerTool(name))
+    const names = toolNamesOf(ctx, agent)
+    if (names === undefined) return []
+    const out = []
+    for (const name of names) if (isComputerTool(name)) out.push(name)
+    return out
   }
   const maskable = agent => {
     const id = agent?.session?.id ?? agent?.id
