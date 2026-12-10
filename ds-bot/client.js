@@ -62414,15 +62414,15 @@ function TeamSidebar(props) {
   const modeRef = (0, import_react58.useRef)(mode);
   modeRef.current = mode;
   const correctRoom = () => {
-    if (typeof document === "undefined" || modeRef.current === "hidden" || activeDrag.current !== null) return;
+    const m = modeRef.current;
     const state = slideRef.current;
-    if (state?.springs?.isRunning()) return;
+    if (typeof document === "undefined" || m !== "open" && m !== "rail" || activeDrag.current || state?.springs?.isRunning()) return;
     const panel = document.querySelector(".bt-leftcol");
     const column = document.querySelector("[data-bt-center]");
     if (!panel || !column) return;
-    const current2 = Number.parseFloat(document.defaultView?.getComputedStyle(column).marginLeft) || 0;
+    const current2 = parseFloat(document.defaultView?.getComputedStyle(column).marginLeft) || 0;
     const next = measuredLeftInset(panel.getBoundingClientRect().right, column.getBoundingClientRect().left, current2);
-    if (Math.abs(next - current2) < 0.5) return;
+    if (next - current2 < 0.5) return;
     if (state) state.finalMargin = next;
     chatRoom.setLeft(next);
   };
@@ -62498,15 +62498,13 @@ function TeamSidebar(props) {
         for (const pane of state.activePanes) pane.style.left = `${paneLeft}px`;
         return;
       }
-      if (typeof document !== "undefined") {
-        chatRoom.setLeft(state.finalMargin);
-        correctRoom();
-      }
+      if (typeof document !== "undefined") chatRoom.setLeft(state.finalMargin);
       state.clearInline(true);
       if (col) {
         delete col.dataset.sliding;
         col.style.transform = modeRef.current === "hidden" ? `translate3d(${-width}px,0,0)` : "";
       }
+      correctRoom();
       if (modeRef.current === "hidden") setHeldMode(null);
     });
     slideRef.current = state;
@@ -62588,15 +62586,11 @@ function TeamSidebar(props) {
     state.springs.set({ slide: targetSlide, margin: targetMargin, pane: pushed }, curves, false);
   }, [mode, shown, ourWidth, pushed, targetMargin, targetSlide, collapsedWidth, frameSnap.viewport]);
   (0, import_react58.useEffect)(() => {
-    if (typeof document === "undefined") return void 0;
-    const run2 = () => correctRoom();
-    run2();
-    const observer2 = typeof ResizeObserver === "function" ? new ResizeObserver(run2) : null;
-    const panel = document.querySelector(".bt-leftcol");
-    const column = document.querySelector("[data-bt-center]");
-    if (observer2 && panel) observer2.observe(panel);
-    if (observer2 && column) observer2.observe(column);
-    const timer3 = setTimeout(run2, 500);
+    if (typeof document === "undefined" || mode !== "open" && mode !== "rail") return;
+    correctRoom();
+    const observer2 = typeof ResizeObserver === "function" ? new ResizeObserver(correctRoom) : null;
+    if (observer2) for (const el of document.querySelectorAll(".bt-leftcol,[data-bt-center]")) observer2.observe(el);
+    const timer3 = setTimeout(correctRoom, 500);
     return () => {
       observer2?.disconnect();
       clearTimeout(timer3);

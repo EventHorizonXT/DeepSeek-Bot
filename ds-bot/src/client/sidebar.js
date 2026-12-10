@@ -738,15 +738,15 @@ export function TeamSidebar(props) {
   // the rendered overlap instead of the collapsed-width snapshot (#936): adding the
   // visible overlap to the inset already applied converges without overshooting.
   const correctRoom = () => {
-    if (typeof document === 'undefined' || modeRef.current === 'hidden' || activeDrag.current !== null) return
+    const m = modeRef.current
     const state = slideRef.current
-    if (state?.springs?.isRunning()) return
+    if (typeof document === 'undefined' || (m !== 'open' && m !== 'rail') || activeDrag.current || state?.springs?.isRunning()) return
     const panel = document.querySelector('.bt-leftcol')
     const column = document.querySelector('[data-bt-center]')
     if (!panel || !column) return
-    const current = Number.parseFloat(document.defaultView?.getComputedStyle(column).marginLeft) || 0
+    const current = parseFloat(document.defaultView?.getComputedStyle(column).marginLeft) || 0
     const next = measuredLeftInset(panel.getBoundingClientRect().right, column.getBoundingClientRect().left, current)
-    if (Math.abs(next - current) < 0.5) return
+    if (next - current < 0.5) return
     if (state) state.finalMargin = next
     chatRoom.setLeft(next)
   }
@@ -832,16 +832,14 @@ export function TeamSidebar(props) {
         for (const pane of state.activePanes) pane.style.left = `${paneLeft}px`
         return
       }
-      if (typeof document !== 'undefined') {
-        chatRoom.setLeft(state.finalMargin)
-        correctRoom()
-      }
+      if (typeof document !== 'undefined') chatRoom.setLeft(state.finalMargin)
       state.clearInline(true)
       if (col) {
         delete col.dataset.sliding
         // Keep the column parked off-screen until React unmounts it on hide.
         col.style.transform = modeRef.current === 'hidden' ? `translate3d(${-width}px,0,0)` : ''
       }
+      correctRoom()
       if (modeRef.current === 'hidden') setHeldMode(null)
     })
     slideRef.current = state
@@ -933,16 +931,12 @@ export function TeamSidebar(props) {
   // after our first paint, and a panel settle can move the column again. Observing
   // the real boxes keeps the conversation clear (#936).
   useEffect(() => {
-    if (typeof document === 'undefined') return undefined
-    const run = () => correctRoom()
-    run()
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(run) : null
-    const panel = document.querySelector('.bt-leftcol')
-    const column = document.querySelector('[data-bt-center]')
-    if (observer && panel) observer.observe(panel)
-    if (observer && column) observer.observe(column)
+    if (typeof document === 'undefined' || (mode !== 'open' && mode !== 'rail')) return
+    correctRoom()
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(correctRoom) : null
+    if (observer) for (const el of document.querySelectorAll('.bt-leftcol,[data-bt-center]')) observer.observe(el)
     // The host can fold its sidebar track after this paint; recheck once it settles.
-    const timer = setTimeout(run, 500)
+    const timer = setTimeout(correctRoom, 500)
     return () => {
       observer?.disconnect()
       clearTimeout(timer)
