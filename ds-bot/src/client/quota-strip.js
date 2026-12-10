@@ -28,9 +28,11 @@ const isVisiblePage = () => (typeof document === 'undefined' ? true : document.v
 // superseded prefetches or pre-invalidation requests from backfilling stale data.
 let nextQuotaSeq = 1
 let globalMinSeq = 0
+let globalInvalidatedAt = 0
 let lastQuotaWarmAt = 0
 let quotaWarmDisabled = false
 const routeMinSeq = new Map() // route -> min valid seq
+const routeInvalidatedAt = new Map() // route -> timestamp of last explicit invalidation
 const quotaCache = new Map() // route -> { result, updatedAt }
 const quotaInFlight = new Map() // route -> { promise, refresh, seq }
 const quotaListeners = new Set()
@@ -43,6 +45,10 @@ const notifyQuotaListeners = () => {
 
 function seedQuotaEntry(route, value) {
   if (!route || value === null || value === undefined) return false
+  const invalidatedAt = Math.max(globalInvalidatedAt, routeInvalidatedAt.get(route) ?? 0)
+  if (invalidatedAt > 0 && (typeof value.fetchedAt !== 'number' || value.fetchedAt < invalidatedAt)) {
+    return false
+  }
   const existing = quotaCache.get(route)?.result
   if (existing === undefined || existing === null || ((value.fetchedAt ?? 0) > (existing.fetchedAt ?? 0))) {
     quotaCache.set(route, { result: value, updatedAt: value.fetchedAt ?? Date.now() })
@@ -90,14 +96,17 @@ function readSharedQuota(route, { refresh = false } = {}) {
 }
 
 export function invalidateClientQuotas(routes = null) {
+  const now = Date.now()
   if (routes === null) {
     globalMinSeq = nextQuotaSeq++
+    globalInvalidatedAt = now
     quotaCache.clear()
     quotaInFlight.clear()
   } else {
     for (const route of routes) {
       if (!route) continue
       routeMinSeq.set(route, nextQuotaSeq++)
+      routeInvalidatedAt.set(route, now)
       quotaCache.delete(route)
       quotaInFlight.delete(route)
     }
@@ -503,10 +512,10 @@ function computePopoverPlace(rect, pathsOnly = false) {
   const left = Math.max(12, Math.min(desiredLeft, Math.max(12, vw - width - 12)))
   const below = Math.max(0, vh - rect.bottom)
   const above = Math.max(0, rect.top)
-  const needed = pathsOnly ? 68 : 132
+  const needed = pathsOnly ? 140 : 220
   const openBelow = below >= needed || below >= above
   const avail = openBelow ? below : above
-  const maxHeight = Math.min(POPOVER_MAX_HEIGHT, Math.max(120, Math.floor(avail - 16)))
+  const maxHeight = Math.min(POPOVER_MAX_HEIGHT, Math.max(0, Math.floor(avail - 16)))
   return openBelow
     ? { left, top: rect.bottom + 4, maxHeight }
     : { left, bottom: vh - rect.top + 4, maxHeight }
@@ -661,7 +670,11 @@ export function QuotaHoverRow({
   }
 
   const onRowClick = (event) => {
-    if (!canOpen || isRowInteractive(event)) return
+    if (!canOpen) return
+    if (isRowInteractive(event)) {
+      if (pinnedRef.current) closeNow()
+      return
+    }
     const target = event?.target
     if (popRef.current && typeof popRef.current.contains === 'function' && target && popRef.current.contains(target)) return
     const sel = typeof window !== 'undefined' ? window.getSelection?.() : null

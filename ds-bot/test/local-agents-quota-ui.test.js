@@ -417,6 +417,109 @@ test('QuotaHoverRow pinned Escape yields to higher-priority SelectMenu and avoid
   tree.props.onClick({ target: { closest: () => null } })
   tree = harness.render(harness.React.createElement(Harness, { quota: unsupportedQuota }))
   assert.equal(tree.props['data-pinned'], undefined, 'unsupported row with no paths cannot be ghost-pinned')
+
+  // Keyboard-activated inner button click closes a pinned popover instead of leaving it open.
+  tree = harness.render(harness.React.createElement(Harness, { quota: okQuota }))
+  tree.props.onKeyDown({ key: 'Enter', target: null, preventDefault: () => {} })
+  tree = harness.render(harness.React.createElement(Harness, { quota: okQuota }))
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 1)
+  tree.props.onClick({ target: { closest: sel => sel.includes('button') } })
+  tree = harness.render(harness.React.createElement(Harness, { quota: okQuota }))
+  assert.equal(findAll(tree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop')).length, 0, 'activating an inner button dismisses the pinned popover')
+
+  // Near-bottom path-only popover flips above (or clamps maxHeight within viewport) and never overflows bottom edge.
+  function BottomPathHarness() {
+    return harness.React.createElement(QuotaHoverRow, {
+      route: 'local-cursor-cli',
+      supportsQuota: false,
+      paths: ['/Users/feiz/.local/bin/cursor-agent', '/Users/feiz/.cursor'],
+    }, harness.React.createElement('div', { className: 'bt-la-row' }, 'Cursor CLI'))
+  }
+  let pathTree = harness.render(harness.React.createElement(BottomPathHarness))
+  pathTree.props.ref.current = { getBoundingClientRect: () => ({ top: 660, bottom: 720, left: 260, right: 780, width: 520, height: 60 }) }
+  pathTree.props.onClick({ target: { closest: () => null } })
+  pathTree = harness.render(harness.React.createElement(BottomPathHarness))
+  const pathPop = findAll(pathTree, node => typeof node.props.className === 'string' && node.props.className.includes('bt-la-q-pop'))[0]
+  assert.ok(pathPop)
+  assert.equal(pathPop.props.style.bottom, 800 - 660 + 4, 'flips above when below space is cramped')
+  assert.ok(pathPop.props.style.maxHeight <= 660 - 16, 'clamps maxHeight inside available viewport space')
+  harness.unmount()
+})
+
+test('out-of-order LocalAgentsPage reload response cannot resurrect removed accounts or stale quotas', async () => {
+  const code = await loadClientBundle("export { LocalAgentsPage } from './src/client/local-agents-page.js'")
+  const harness = makeStatefulReact()
+  const module = { exports: {} }
+  const loadResolvers = []
+  const ok = value => ({ ok: true, json: async () => ({ ok: true, value }) })
+  const initialNow = Date.now() - 5000
+  const staleSnap = { status: 'ok', fetchedAt: initialNow, groups: [{ label: null, description: null, windows: [{ window: '5h', remainingFraction: 0.99, resetAt: null, disabled: false }] }] }
+  const viewTwo = {
+    detected: [{ route: 'local-codex-cli', name: 'Codex CLI', path: '/usr/local/bin/codex', signedIn: false, supportsQuota: true }],
+    profiles: [
+      { route: 'local-codex-cli@a', baseRoute: 'local-codex-cli', id: 'a', name: 'Acct A', displayName: 'Codex CLI (Acct A)', configDir: '/tmp/a', available: true, signedIn: true, supportsQuota: true, quota: staleSnap },
+      { route: 'local-codex-cli@b', baseRoute: 'local-codex-cli', id: 'b', name: 'Acct B', displayName: 'Codex CLI (Acct B)', configDir: '/tmp/b', available: true, signedIn: true, supportsQuota: true },
+    ],
+    custom: [],
+  }
+  const viewAfterA = {
+    detected: viewTwo.detected,
+    profiles: [viewTwo.profiles[1]],
+    custom: [],
+  }
+  const viewAfterBoth = { detected: viewTwo.detected, profiles: [], custom: [] }
+  let loadCount = 0
+  runInNewContext(code, {
+    module, exports: module.exports, btoa, setTimeout, clearTimeout,
+    require: name => (name === 'react' ? harness.React : name === 'react-dom' ? { createPortal: node => node } : {}),
+    fetch: async (_url, init) => {
+      const request = JSON.parse(init.body)
+      if (request.endpoint === 'local-agents') {
+        loadCount += 1
+        if (loadCount === 1) return ok(viewTwo)
+        return new Promise(resolve => loadResolvers.push(val => resolve(ok(val))))
+      }
+      if (request.endpoint === 'local-agent-profile-remove') return ok({ ok: true })
+      if (request.endpoint === 'local-agent-accounts') {
+        return { ok: false, status: 404, json: async () => ({ ok: false, error: { code: 'bot/not-found', message: 'Not found' } }) }
+      }
+      return ok({ status: 'ok', fetchedAt: Date.now(), groups: [] })
+    },
+  })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const run = promise => Promise.resolve(promise).then(() => true, () => false)
+  const draw = () => harness.render(harness.React.createElement(module.exports.LocalAgentsPage, { run, readOnly: false }))
+
+  draw()
+  await settle()
+  let tree = draw()
+
+  // Remove Acct A (two clicks to arm + confirm), then immediately remove Acct B before first reload returns.
+  const removeBtns1 = findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Remove')
+  assert.equal(removeBtns1.length, 2)
+  removeBtns1[0].props.onClick()
+  tree = draw()
+  findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Click again to remove')[0].props.onClick()
+  await settle()
+  tree = draw()
+  const removeBtns2 = findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Remove')
+  removeBtns2[1].props.onClick()
+  tree = draw()
+  findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Click again to remove')[0].props.onClick()
+  await settle()
+
+  assert.equal(loadResolvers.length, 2, 'two concurrent reloads in flight')
+  // Deliver second (newer) reload first, then deliver first (older) reload out of order.
+  loadResolvers[1](viewAfterBoth)
+  await settle()
+  tree = draw()
+  assert.equal(findAll(tree, node => text(node) === 'Acct B').length, 0)
+
+  loadResolvers[0](viewAfterA)
+  await settle()
+  tree = draw()
+  assert.equal(findAll(tree, node => text(node) === 'Acct B').length, 0, 'older out-of-order reload must not resurrect removed Acct B')
+  assert.equal(findAll(tree, node => text(node) === 'Acct A').length, 0, 'removed Acct A stays removed')
   harness.unmount()
 })
 

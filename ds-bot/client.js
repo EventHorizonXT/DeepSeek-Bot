@@ -66777,9 +66777,11 @@ var QUOTA_WARM_DEBOUNCE_MS = 45e3;
 var isVisiblePage = () => typeof document === "undefined" ? true : document.visibilityState !== "hidden";
 var nextQuotaSeq = 1;
 var globalMinSeq = 0;
+var globalInvalidatedAt = 0;
 var lastQuotaWarmAt = 0;
 var quotaWarmDisabled = false;
 var routeMinSeq = /* @__PURE__ */ new Map();
+var routeInvalidatedAt = /* @__PURE__ */ new Map();
 var quotaCache = /* @__PURE__ */ new Map();
 var quotaInFlight = /* @__PURE__ */ new Map();
 var quotaListeners = /* @__PURE__ */ new Set();
@@ -66789,6 +66791,10 @@ var notifyQuotaListeners = () => {
 };
 function seedQuotaEntry(route, value) {
   if (!route || value === null || value === void 0) return false;
+  const invalidatedAt = Math.max(globalInvalidatedAt, routeInvalidatedAt.get(route) ?? 0);
+  if (invalidatedAt > 0 && (typeof value.fetchedAt !== "number" || value.fetchedAt < invalidatedAt)) {
+    return false;
+  }
   const existing = quotaCache.get(route)?.result;
   if (existing === void 0 || existing === null || (value.fetchedAt ?? 0) > (existing.fetchedAt ?? 0)) {
     quotaCache.set(route, { result: value, updatedAt: value.fetchedAt ?? Date.now() });
@@ -66829,14 +66835,17 @@ function readSharedQuota(route, { refresh = false } = {}) {
   return promise;
 }
 function invalidateClientQuotas(routes = null) {
+  const now3 = Date.now();
   if (routes === null) {
     globalMinSeq = nextQuotaSeq++;
+    globalInvalidatedAt = now3;
     quotaCache.clear();
     quotaInFlight.clear();
   } else {
     for (const route of routes) {
       if (!route) continue;
       routeMinSeq.set(route, nextQuotaSeq++);
+      routeInvalidatedAt.set(route, now3);
       quotaCache.delete(route);
       quotaInFlight.delete(route);
     }
@@ -67217,10 +67226,10 @@ function computePopoverPlace(rect, pathsOnly = false) {
   const left = Math.max(12, Math.min(desiredLeft, Math.max(12, vw - width - 12)));
   const below = Math.max(0, vh - rect.bottom);
   const above = Math.max(0, rect.top);
-  const needed = pathsOnly ? 68 : 132;
+  const needed = pathsOnly ? 140 : 220;
   const openBelow = below >= needed || below >= above;
   const avail = openBelow ? below : above;
-  const maxHeight = Math.min(POPOVER_MAX_HEIGHT, Math.max(120, Math.floor(avail - 16)));
+  const maxHeight = Math.min(POPOVER_MAX_HEIGHT, Math.max(0, Math.floor(avail - 16)));
   return openBelow ? { left, top: rect.bottom + 4, maxHeight } : { left, bottom: vh - rect.top + 4, maxHeight };
 }
 function QuotaHoverRow({
@@ -67367,7 +67376,11 @@ function QuotaHoverRow({
     }
   };
   const onRowClick = (event) => {
-    if (!canOpen || isRowInteractive(event)) return;
+    if (!canOpen) return;
+    if (isRowInteractive(event)) {
+      if (pinnedRef.current) closeNow();
+      return;
+    }
     const target = event?.target;
     if (popRef.current && typeof popRef.current.contains === "function" && target && popRef.current.contains(target)) return;
     const sel = typeof window !== "undefined" ? window.getSelection?.() : null;
@@ -74102,6 +74115,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
   const [accounts, setAccounts] = (0, import_react77.useState)(null);
   const [accountsError, setAccountsError] = (0, import_react77.useState)(false);
   const accountsSeq = (0, import_react77.useRef)(0);
+  const loadSeq = (0, import_react77.useRef)(0);
   const loadAccounts = () => {
     const mine = ++accountsSeq.current;
     return call("local-agent-accounts").then((next) => {
@@ -74115,18 +74129,20 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
     });
   };
   const load = (endpoint) => {
+    const mine = ++loadSeq.current;
     setFailed(false);
     let loaded = null;
     return run2(call(endpoint).then((next) => {
+      if (mine !== loadSeq.current) return next;
       loaded = next;
       setView(next);
       setFailed(false);
       void loadAccounts();
       return next;
     }, (err) => {
-      setFailed(true);
+      if (mine === loadSeq.current) setFailed(true);
       throw err;
-    })).then((ok) => ok ? loaded : null);
+    })).then((ok) => ok && mine === loadSeq.current ? loaded : null);
   };
   (0, import_react77.useEffect)(() => {
     void load("local-agents");
