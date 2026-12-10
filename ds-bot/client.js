@@ -89676,12 +89676,13 @@ function GoalIsland({ room: room2, goal, view, open, composing, approvalPod = nu
   const goalExpanded = open && !apvExpanded && !taskExpanded && !extraOpen;
   const hasGoalRow = composing || view !== null;
   const pods = [
-    ...extraPods,
+    ...extraPods.filter((p) => p && p.placement !== "after"),
     hasApprovals ? { id: "approvals", node: approvalPod, open: apvExpanded } : null,
     hasTasks ? { id: "tasks", node: taskPod, open: taskExpanded } : null,
-    hasGoalRow ? { id: "goal", node: (0, import_react99.createElement)(GoalIslandPod, { room: room2, goal, view, open: goalExpanded, composing, roomWork, roster, actions }), open: goalExpanded || composing } : null
+    hasGoalRow ? { id: "goal", node: (0, import_react99.createElement)(GoalIslandPod, { room: room2, goal, view, open: goalExpanded, composing, roomWork, roster, actions }), open: goalExpanded || composing } : null,
+    ...extraPods.filter((p) => p && p.placement === "after")
   ].filter(Boolean);
-  const extraKey = extraPods.map((p) => `${p.id}:${p.open ? "1" : "0"}`).join(",");
+  const extraKey = extraPods.map((p) => `${p.id}:${p.open ? `1:${p.count ?? ""}` : "0"}`).join(",");
   const morphKey = apvExpanded ? `apv:${approvalsCount}` : taskExpanded ? `task:${taskCount}` : extraOpen ? `extra:${extraKey}` : goalExpanded ? "goal" : composing ? "compose" : `closed:${extraKey}`;
   const close = () => {
     if (composing) actions.closeGoalCompose?.();
@@ -90360,6 +90361,29 @@ function roomApprovals(room2, work = NO_WORK2, computer = NO_COMPUTER, roster = 
   const apps = Object.values(computer?.asks ?? {}).filter((ask) => ask.roomId === room2.id && byId[ask.botId] && members.has(ask.botId)).map((ask) => ({ kind: "computer-app", id: ask.id, botId: ask.botId, bot: byId[ask.botId], at: ask.at ?? 0, ask }));
   return [...tools, ...apps].sort((a, b2) => a.at - b2.at);
 }
+function memberWorkCount({ room: room2, bot, roomWork = [], roomApprovalsRaw = [], roomComputerAsksRaw = [], botAwayWork = [], roster = { byId: {} } }) {
+  if (room2) {
+    const byId = roster?.byId ?? {};
+    const seen = /* @__PURE__ */ new Set();
+    let count = 0;
+    for (const id of room2.members ?? []) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (!byId[id]) continue;
+      const approvals = roomApprovalsRaw.filter((entry) => entry.botId === id && entry.roomId === room2.id);
+      const computerAsks = roomComputerAsksRaw.filter((ask) => ask.botId === id && ask.roomId === room2.id);
+      if (approvals.length > 0 || computerAsks.length > 0) {
+        if (approvals.some((item) => !item.answerable)) count += 1;
+        continue;
+      }
+      const local = roomWork.find((entry) => entry.botId === id);
+      if (local && local.speaking !== true) count += 1;
+    }
+    return count;
+  }
+  if (bot) return botAwayWork.length;
+  return 0;
+}
 
 // src/client/member-status.js
 var import_react103 = require("react");
@@ -90367,18 +90391,22 @@ init_i18n();
 var NO_WORK3 = { bots: {}, rooms: {}, approvals: [] };
 var NO_COMPUTER2 = { asks: {} };
 var FACES_MAX2 = 3;
-var DOCK_EXIT_MS = 160;
 function memberWork(room2, work = NO_WORK3, computer = NO_COMPUTER2) {
   const here = work.rooms?.[room2.id] ?? [];
   const asks = Object.values(computer?.asks ?? {});
-  return room2.members.map((id) => {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const id of room2.members ?? []) {
+    if (seen.has(id)) continue;
+    seen.add(id);
     const approvals = (work.approvals ?? []).filter((entry) => entry.botId === id && (entry.roomId === void 0 || entry.roomId === room2.id));
     const computerAsks = asks.filter((ask) => ask.botId === id && ask.roomId === room2.id);
     const local = here.find((entry) => entry.botId === id);
     const doing = local ? { ...local, roomId: room2.id } : void 0;
     const waiting = approvals.length > 0 || computerAsks.length > 0;
-    return { id, approvals, computerAsks, doing, here: local !== void 0, state: waiting ? "ask" : doing ? "work" : "idle" };
-  });
+    out.push({ id, approvals, computerAsks, doing, here: local !== void 0, state: waiting ? "ask" : doing ? "work" : "idle" });
+  }
+  return out;
 }
 function busyMembers(room2, work, roster, computer = NO_COMPUTER2) {
   const busy = memberWork(room2, work, computer).filter((entry) => entry.state !== "idle" && roster.byId[entry.id]);
@@ -90402,80 +90430,202 @@ function summaryText(busy) {
   const doing = first ? `${first.bot.name} · ${workPhrase(first.doing)}…${workers.length > 1 ? ` +${workers.length - 1}` : ""}` : "";
   return { waiting, doing };
 }
-function dockModel(sessionId, roster, work, computer) {
-  const room2 = roster.roomsById[sessionId];
+function roomIslandEntries(room2, work, roster, computer) {
+  const roomOnlyWork = { ...work, approvals: (work?.approvals ?? []).filter((entry) => entry.roomId === room2.id) };
+  const busy = dockMembers(busyMembers(room2, roomOnlyWork, roster, computer));
+  if (busy.length === 0) return [];
+  return busy.filter((entry) => {
+    if (entry.state !== "ask") return true;
+    return entry.approvals.some((item) => !item.answerable);
+  });
+}
+function memberWorkIslandModel({ sessionId, roster, work = NO_WORK3, computer = NO_COMPUTER2, roomWork, roomApprovalsRaw, roomComputerAsksRaw, botAwayWork }) {
+  const room2 = roster?.roomsById?.[sessionId];
   if (room2) {
-    const busy = dockMembers(busyMembers(room2, work, roster, computer));
-    if (busy.length === 0) return null;
-    const { waiting, doing } = summaryText(busy);
-    const hasRoomApproval = roomApprovals(room2, work, computer, roster).length > 0;
-    return {
-      open: hasRoomApproval ? { approval: room2.id, details: room2.id } : { details: room2.id },
-      activity: !hasRoomApproval && busy.length === 1 && busy[0].here ? { roomId: room2.id, botId: busy[0].bot.id, since: busy[0].doing?.since, switching: busy[0].doing?.switching === true } : void 0,
-      faces: busy.slice(0, FACES_MAX2).map((entry) => ({ id: entry.id, ask: entry.state === "ask", state: workState(entry.doing) })),
+    const scopedWork = roomWork !== void 0 || roomApprovalsRaw !== void 0 ? { bots: {}, rooms: { [room2.id]: roomWork ?? [] }, approvals: roomApprovalsRaw ?? [] } : work;
+    const scopedComputer = roomComputerAsksRaw !== void 0 ? { asks: roomComputerAsksRaw } : computer;
+    const items = roomIslandEntries(room2, scopedWork, roster, scopedComputer);
+    if (items.length === 0) return null;
+    const asks = items.filter((entry) => entry.state === "ask");
+    const workers = items.filter((entry) => entry.state === "work");
+    const waiting = asks.length > 0 ? summaryText(asks).waiting : "";
+    const firstWorker = workers[0];
+    const doing2 = firstWorker ? `${firstWorker.bot.name} · ${workPhrase(firstWorker.doing)}…` : "";
+    const expandable2 = items.length > 1;
+    const first2 = items[0];
+    const ariaLabel = [
       waiting,
-      doing
+      firstWorker ? `${firstWorker.bot.name} · ${workPhrase(firstWorker.doing)}…${workers.length > 1 ? ` +${workers.length - 1}` : ""}` : ""
+    ].filter(Boolean).join(" · ");
+    return {
+      kind: "room",
+      room: room2,
+      items,
+      expandable: expandable2,
+      dotTone: asks.length > 0 ? "star" : "green",
+      waiting,
+      doing: doing2,
+      count: expandable2 ? items.length : null,
+      ariaLabel,
+      faces: items.slice(0, FACES_MAX2).map((entry) => ({ bot: entry.bot, ask: entry.state === "ask", state: workState(entry.doing) })),
+      activity: !expandable2 && first2.state === "work" && first2.here ? { roomId: room2.id, botId: first2.bot.id, since: first2.doing?.since, switching: first2.doing?.switching === true } : void 0
     };
   }
-  const bot = roster.byId[sessionId];
-  if (!bot || work.bots?.[bot.id] !== void 0 && work.bots[bot.id].roomId === void 0) return null;
-  const groups = botGroupWork(bot.id, work, roster);
+  const bot = roster?.byId?.[sessionId];
+  if (!bot) return null;
+  if (botAwayWork === void 0 && work?.bots?.[bot.id] !== void 0 && work.bots[bot.id].roomId === void 0) return null;
+  const groups = botAwayWork ?? botGroupWork(bot.id, work, roster);
   if (groups.length === 0) return null;
   const [first] = groups;
+  const expandable = groups.length > 1;
+  const doing = `${t("in {name}", { name: first.room.name })} · ${workPhrase(first.doing)}…`;
   return {
-    open: { session: first.room.id },
-    faces: [{ id: bot.id, ask: false, state: workState(first.doing) }],
+    kind: "dm",
+    bot,
+    groups,
+    expandable,
+    dotTone: "green",
     waiting: "",
-    doing: `${t("in {name}", { name: first.room.name })} · ${workPhrase(first.doing)}…${groups.length > 1 ? ` +${groups.length - 1}` : ""}`
+    doing,
+    count: expandable ? groups.length : null,
+    ariaLabel: `${doing}${groups.length > 1 ? ` +${groups.length - 1}` : ""}`,
+    faces: []
   };
 }
-function Face({ bot, ask, state }) {
-  return (0, import_react103.createElement)(
-    "span",
-    { className: "bt-mw-face", "data-ask": ask || void 0 },
-    (0, import_react103.createElement)(BotMark, { bot, size: 20, state: ask ? "alert" : state })
-  );
-}
-function useFitWidth(inner, key) {
-  const [width, setWidth] = (0, import_react103.useState)(null);
-  (0, import_react103.useLayoutEffect)(() => {
-    setWidth(key && inner.current ? inner.current.offsetWidth : null);
-  }, [key]);
-  return width;
-}
-function MemberDock({ sessionId, useRoster, useWork, useComputer, actions }) {
-  const roster = useRoster((value) => value);
-  const work = useWork((value) => value);
-  const computer = useComputer?.((value) => value) ?? NO_COMPUTER2;
-  const live = dockModel(sessionId, roster, work, computer);
-  const [kept, leaving] = useLinger(live ? JSON.stringify(live) : null, DOCK_EXIT_MS);
-  const model = kept ? JSON.parse(kept) : null;
-  const inner = (0, import_react103.useRef)(null);
-  const width = useFitWidth(inner, kept);
+function MemberWorkIslandPod({
+  sessionId,
+  roster,
+  work = NO_WORK3,
+  computer = NO_COMPUTER2,
+  roomWork,
+  roomApprovalsRaw,
+  roomComputerAsksRaw,
+  botAwayWork,
+  open = false,
+  onToggle,
+  onClose,
+  actions = {}
+}) {
+  const model = memberWorkIslandModel({ sessionId, roster, work, computer, roomWork, roomApprovalsRaw, roomComputerAsksRaw, botAwayWork });
   if (!model) return null;
-  const faces = model.faces.map((face) => ({ ...face, bot: roster.byId[face.id] })).filter((face) => face.bot);
-  const label = [model.waiting, model.doing].filter(Boolean).join(" · ");
-  const open = () => model.activity && actions.openGroupActivity ? actions.openGroupActivity(model.activity.roomId, model.activity.botId, model.activity.since, model.activity.switching) : model.open.approval && typeof actions.openApproval === "function" ? actions.openApproval(model.open.approval) : model.open.details ? actions.showDetails(model.open.details) : actions.openSession(model.open.session);
-  return (0, import_react103.createElement)(
-    "div",
-    { className: "bt-mw-dock", "data-leaving": leaving || void 0 },
+  const openMember = (entry) => {
+    onClose?.();
+    if (entry.state === "work" && entry.here && typeof actions.openGroupActivity === "function") {
+      actions.openGroupActivity(model.room.id, entry.bot.id, entry.doing?.since, entry.doing?.switching === true);
+    } else {
+      actions.showDetails?.(model.room.id);
+    }
+  };
+  const openRoom = (roomId) => {
+    onClose?.();
+    actions.openSession?.(roomId);
+  };
+  const onBarClick = () => {
+    if (model.expandable) {
+      onToggle?.();
+      return;
+    }
+    if (model.kind === "dm") {
+      actions.openSession?.(model.groups[0].room.id);
+      return;
+    }
+    if (model.activity && typeof actions.openGroupActivity === "function") {
+      actions.openGroupActivity(model.activity.roomId, model.activity.botId, model.activity.since, model.activity.switching);
+    } else {
+      actions.showDetails?.(model.room.id);
+    }
+  };
+  const labelNode = model.waiting && model.doing ? (0, import_react103.createElement)(
+    "span",
+    { className: "bt-mw-bar-text" },
+    (0, import_react103.createElement)("span", { className: "bt-mw-ask" }, model.waiting),
+    (0, import_react103.createElement)("span", { className: "bt-mw-dot" }, "·"),
+    (0, import_react103.createElement)("span", { className: "bt-mw-doing" }, (0, import_react103.createElement)(Shimmer, null, model.doing))
+  ) : model.waiting ? (0, import_react103.createElement)("span", { className: "bt-mw-ask" }, model.waiting) : (0, import_react103.createElement)(Shimmer, null, model.doing);
+  const facesNode = model.faces.length > 0 ? (0, import_react103.createElement)(
+    "span",
+    { className: "bt-goal-faces", "aria-hidden": true },
+    model.faces.map((face) => (0, import_react103.createElement)(
+      "span",
+      { key: face.bot.id, className: "bt-goal-face" },
+      (0, import_react103.createElement)(BotMark, { bot: face.bot, size: 18, state: face.ask ? "alert" : face.state })
+    ))
+  ) : null;
+  const panel = model.expandable ? (0, import_react103.createElement)(
+    IslandPanel,
+    {
+      label: model.kind === "dm" ? t("Group chats · {count}", { count: model.groups.length }) : t("Members · {count}", { count: model.items.length }),
+      className: "bt-mw-island-panel"
+    },
     (0, import_react103.createElement)(
-      "button",
-      { type: "button", className: "bt-mw-pill", "aria-label": label, onClick: open, disabled: leaving, style: width ? { width } : void 0 },
-      (0, import_react103.createElement)(
-        "span",
-        { ref: inner, className: "bt-mw-pill-in" },
-        (0, import_react103.createElement)("span", { className: "bt-mw-faces", "aria-hidden": true }, faces.map((face) => (0, import_react103.createElement)(Face, { key: face.id, ...face }))),
+      "div",
+      { className: "bt-mw-island-list", role: "list" },
+      model.kind === "dm" ? model.groups.map((item) => (0, import_react103.createElement)(
+        "div",
+        { key: item.room.id, className: "bt-mw-island-row", role: "listitem" },
         (0, import_react103.createElement)(
-          "span",
-          { key: label, className: "bt-mw-label", "aria-hidden": true },
-          model.waiting ? (0, import_react103.createElement)("span", { className: "bt-mw-ask" }, model.waiting) : null,
-          model.waiting && model.doing ? (0, import_react103.createElement)("span", { className: "bt-mw-dot" }, "·") : null,
-          model.doing ? (0, import_react103.createElement)("span", { className: "bt-mw-doing" }, (0, import_react103.createElement)(Shimmer, null, model.doing)) : null
+          "button",
+          { type: "button", className: "bt-mw-island-btn", onClick: () => openRoom(item.room.id) },
+          (0, import_react103.createElement)(RoomAvatar, { room: item.room, roster, size: 22 }),
+          (0, import_react103.createElement)(
+            "span",
+            { className: "bt-mw-island-text" },
+            (0, import_react103.createElement)("span", { className: "bt-mw-island-name" }, item.room.name),
+            (0, import_react103.createElement)(
+              "span",
+              { className: "bt-mw-island-sub" },
+              (0, import_react103.createElement)("span", { className: "bt-member-what" }, (0, import_react103.createElement)(Shimmer, null, `${workPhrase(item.doing)}…`)),
+              typeof item.since === "number" ? (0, import_react103.createElement)(Elapsed, { at: item.since, className: "bt-member-time" }) : null
+            )
+          ),
+          (0, import_react103.createElement)("span", { className: "bt-mw-go", "aria-hidden": true }, (0, import_react103.createElement)(ChevronRightIcon))
         )
-      )
+      )) : model.items.map((entry) => {
+        const at2 = entry.state === "ask" ? entry.approvals?.[0]?.at ?? entry.computerAsks?.[0]?.at : entry.doing?.since;
+        return (0, import_react103.createElement)(
+          "div",
+          { key: entry.id, className: "bt-mw-island-row", role: "listitem" },
+          (0, import_react103.createElement)(
+            "button",
+            { type: "button", className: "bt-mw-island-btn", onClick: () => openMember(entry) },
+            (0, import_react103.createElement)(BotMark, { bot: entry.bot, size: 20, state: entry.state === "ask" ? "alert" : workState(entry.doing) }),
+            (0, import_react103.createElement)(
+              "span",
+              { className: "bt-mw-island-text" },
+              (0, import_react103.createElement)("span", { className: "bt-mw-island-name", style: { color: inkText(colorOf(entry.bot)) } }, entry.bot.name),
+              (0, import_react103.createElement)(
+                "span",
+                { className: entry.state === "ask" ? "bt-mw-island-sub bt-mw-ask" : "bt-mw-island-sub" },
+                (0, import_react103.createElement)(
+                  "span",
+                  { className: "bt-member-what" },
+                  entry.state === "ask" ? t("Waiting for your approval") : (0, import_react103.createElement)(Shimmer, null, `${workPhrase(entry.doing)}…`)
+                ),
+                typeof at2 === "number" ? (0, import_react103.createElement)(Elapsed, { at: at2, className: "bt-member-time" }) : null
+              )
+            )
+          ),
+          (0, import_react103.createElement)(StopMemberWork, { entry, bot: entry.bot, room: model.room, actions })
+        );
+      })
     )
-  );
+  ) : null;
+  return (0, import_react103.createElement)(IslandPod, {
+    dotTone: model.dotTone,
+    label: labelNode,
+    count: model.count,
+    faces: facesNode,
+    action: !model.expandable ? (0, import_react103.createElement)("span", { className: "bt-mw-go", "aria-hidden": true }, (0, import_react103.createElement)(ChevronRightIcon)) : null,
+    open: model.expandable && open,
+    expandable: model.expandable,
+    onClick: onBarClick,
+    barClassName: "bt-mw-island-bar",
+    barAttrs: {
+      "aria-label": model.ariaLabel,
+      "data-member-island": model.kind
+    },
+    panel
+  });
 }
 var stateLine = (className, at2, what, after = null) => (0, import_react103.createElement)(
   "span",
@@ -90624,25 +90774,30 @@ function useMemberWork(room2, useWork, useComputer) {
   return { entries: room2 ? memberWork(room2, work, computer) : [] };
 }
 var MEMBER_CSS = `
-.bt-mw-dock{display:flex;justify-content:center;margin:0 auto 8px;pointer-events:none}
-.bt-mw-pill{pointer-events:auto;position:relative;display:inline-flex;align-items:center;flex:none;box-sizing:border-box;height:32px;max-width:100%;padding:0;border:0;border-radius:999px;overflow:hidden;background:var(--bt-main);box-shadow:0 0 0 .5px var(--bt-line-2),0 2px 8px -2px rgba(0,0,0,.12);color:var(--bt-ink-2);font:inherit;font-size:13px;line-height:18px;cursor:pointer;animation:bt-mw-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} backwards,bt-veil-in .18s ease-out backwards;transition:background-color .12s ease,${spring(SPRING_SHAPE, "width")},${spring(SPRING_TAP, "scale")}}
-.bt-mw-pill:hover{background:color-mix(in srgb,var(--bt-ink) 4%,var(--bt-main))}
-.bt-mw-pill:active{scale:.97}
-.bt-mw-dock[data-leaving] .bt-mw-pill{animation:bt-mw-out .16s cubic-bezier(.4,0,1,1) forwards;pointer-events:none}
-.bt-mw-pill-in{display:inline-flex;align-items:center;gap:8px;flex:none;padding:0 13px 0 6px;white-space:nowrap}
-.bt-mw-faces{display:inline-flex;align-items:center;flex:none;line-height:0}
-.bt-mw-face{position:relative;display:inline-flex;flex:none;border-radius:50%;corner-shape:round;background:var(--bt-main);box-shadow:0 0 0 2px var(--bt-main);animation:bt-mw-seat .26s cubic-bezier(.34,1.56,.64,1) backwards}
-.bt-mw-face+.bt-mw-face{margin-left:-5px}
-.bt-mw-face[data-ask]::after{content:"";position:absolute;right:-1px;bottom:-1px;width:7px;height:7px;border-radius:50%;corner-shape:round;background:var(--bt-star);box-shadow:0 0 0 1.5px var(--bt-main)}
-.bt-mw-label{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:min(420px,58vw);animation:bt-mw-swap .22s ease-out backwards}
-.bt-mw-label>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-mw-ask{color:var(--bt-warn);flex:none}
+.bt-mw-island-bar{min-height:30px;padding:4px 14px;font-size:12px;line-height:16px}
+.bt-mw-island-bar .bt-island-pod-dot{width:8px;height:8px}
+.bt-mw-island-bar .bt-island-pod-label{font-weight:400;color:var(--bt-ink-2)}
+.bt-mw-island-bar .bt-goal-faces{margin-left:0}
+.bt-mw-island-bar[aria-expanded=true] .bt-goal-faces{display:none}
+.bt-mw-bar-text{display:flex;align-items:center;gap:5px;min-width:0;max-width:100%}
+.bt-mw-bar-text>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-mw-ask{color:var(--bt-warn)}
+.bt-mw-bar-text>.bt-mw-ask{flex:0 1 auto}
 .bt-mw-dot{flex:none;color:var(--bt-ink-3)}
 .bt-mw-doing{flex:0 1 auto}
-@keyframes bt-mw-in{from{transform:translateY(8px) scale(.94)}}
-@keyframes bt-mw-out{to{opacity:0;transform:translateY(6px) scale(.96);filter:var(--bt-fx-blur-3,blur(3px))}}
-@keyframes bt-mw-seat{from{opacity:0;scale:.6}}
-@keyframes bt-mw-swap{from{opacity:0;filter:var(--bt-fx-blur-4,blur(4px))}}
+.bt-mw-go{flex:none;display:inline-flex;align-items:center;color:var(--bt-ink-3);transition:color .12s ease}
+.bt-mw-island-bar:hover .bt-mw-go,.bt-mw-island-btn:hover .bt-mw-go{color:var(--bt-ink-2)}
+.bt-mw-island-panel .bt-island-panel-body{gap:2px;padding:6px 8px 8px}
+.bt-mw-island-list{display:flex;flex-direction:column;gap:2px}
+.bt-mw-island-row{display:flex;align-items:center;gap:8px;min-width:0;border-radius:10px;padding:0 6px;transition:background-color .12s ease}
+.bt-mw-island-row:hover{background:var(--bt-hover)}
+.bt-mw-island-btn{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:6px 2px;border:0;background:none;color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer;border-radius:8px}
+.bt-mw-island-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
+.bt-mw-island-btn>.bt-mark{flex:none}
+.bt-mw-island-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.bt-mw-island-name{font-size:13px;line-height:18px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-mw-island-sub{display:flex;align-items:center;min-width:0;font-size:12px;line-height:16px;color:var(--bt-ink-3);white-space:nowrap}
+.bt-mw-island-sub.bt-mw-ask{color:var(--bt-warn)}
 .bt-members{display:flex;flex-direction:column;gap:2px;margin:0 -8px}
 .bt-members-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .bt-members-head>.bt-section-title{margin:0}
@@ -90674,7 +90829,7 @@ var MEMBER_CSS = `
 .bt-approval .bt-mw-head{gap:4px}
 .bt-approval .bt-mw-time{margin-left:0}
 .bt-mw-time{flex:none;margin-left:auto;font-size:11px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
-@media (prefers-reduced-motion:reduce){.bt-mw-pill,.bt-mw-dock[data-leaving] .bt-mw-pill,.bt-mw-face,.bt-mw-label,.bt-member{animation:none}.bt-mw-pill{transition:background-color .12s ease}.bt-member-stop{transition:opacity .12s ease,background-color .12s ease,color .12s ease}}
+@media (prefers-reduced-motion:reduce){.bt-member{animation:none}.bt-member-stop{transition:opacity .12s ease,background-color .12s ease,color .12s ease}}
 `;
 
 // src/client/todo-island.js
@@ -90883,6 +91038,26 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     return list && list.length > 0 ? JSON.stringify(list) : "";
   }) ?? "";
   const roomWork = (0, import_react105.useMemo)(() => room2 && roomWorkKey ? JSON.parse(roomWorkKey) : [], [room2, roomWorkKey]);
+  const botAwayWorkKey = useWork?.((work) => {
+    if (!bot || room2) return "";
+    if (work.bots?.[bot.id] !== void 0 && work.bots[bot.id].roomId === void 0) return "";
+    const rooms = work.rooms;
+    if (!rooms) return "";
+    const matched = [];
+    for (const [roomId, entries2] of Object.entries(rooms)) {
+      if (!Array.isArray(entries2)) continue;
+      const entry = entries2.find((item) => item.botId === bot.id);
+      if (entry) matched.push([roomId, entry]);
+    }
+    return matched.length > 0 ? JSON.stringify(matched) : "";
+  }) ?? "";
+  const botAwayWork = (0, import_react105.useMemo)(() => {
+    if (!bot || room2 || !botAwayWorkKey) return [];
+    return JSON.parse(botAwayWorkKey).map(([roomId, doing2]) => {
+      const targetRoom = roster.roomsById?.[roomId];
+      return targetRoom ? { room: targetRoom, doing: doing2, since: doing2.since } : null;
+    }).filter(Boolean);
+  }, [bot, room2, botAwayWorkKey, roster]);
   const workApprovalsKey = useWork?.((work) => {
     const list = work.approvals;
     if (!list || list.length === 0) return "";
@@ -90901,6 +91076,8 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     const matched = Object.values(comp.asks).filter((ask) => ask.roomId === room2.id);
     return matched.length > 0 ? JSON.stringify(matched) : "";
   }) ?? "";
+  const roomApprovalsRaw = (0, import_react105.useMemo)(() => room2 && workApprovalsKey ? JSON.parse(workApprovalsKey) : [], [room2, workApprovalsKey]);
+  const roomComputerAsksRaw = (0, import_react105.useMemo)(() => room2 && computerAsksKey ? JSON.parse(computerAsksKey) : [], [room2, computerAsksKey]);
   const drawnApprovalKeys = useCards?.((state) => {
     if (!state || !sessionId) return "";
     const keys = /* @__PURE__ */ new Set();
@@ -90923,11 +91100,11 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
   }) ?? "";
   const approvals = (0, import_react105.useMemo)(() => {
     if (room2) {
-      if (!workApprovalsKey && !computerAsksKey) return [];
+      if (roomApprovalsRaw.length === 0 && roomComputerAsksRaw.length === 0) return [];
       return roomApprovals(
         room2,
-        { approvals: workApprovalsKey ? JSON.parse(workApprovalsKey) : [] },
-        { asks: computerAsksKey ? JSON.parse(computerAsksKey) : [] },
+        { approvals: roomApprovalsRaw },
+        { asks: roomComputerAsksRaw },
         roster
       );
     }
@@ -90945,7 +91122,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
       }).map((entry) => ({ kind: "tool", id: entry.id, bot, approval: entry, at: entry.at ?? 0 }));
     }
     return [];
-  }, [room2, bot, sessionId, workApprovalsKey, computerAsksKey, drawnApprovalKeys, pendingApprovalKey, roster]);
+  }, [room2, bot, sessionId, roomApprovalsRaw, roomComputerAsksRaw, workApprovalsKey, drawnApprovalKeys, pendingApprovalKey, roster]);
   const view = goal ? goalView(goal, { roster, roomWork }) : null;
   const goalShown = room2 !== void 0 && !away && goal !== void 0;
   const subjectId = bot?.id ?? room2?.id ?? sessionId;
@@ -90998,34 +91175,39 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
   const sessionTodos = useSessions((list) => list.projectionsBySession?.[sessionId]?.values?.todos ?? list.byId?.[sessionId]?.projectionValues?.todos);
   const resolvedTodos = todos !== void 0 ? todos : sessionTodos;
   const showTodos = !away && room2 === void 0 && hasActiveTodos(resolvedTodos);
+  const memberWorkItems = away ? 0 : memberWorkCount({ room: room2, bot, roomWork, roomApprovalsRaw, roomComputerAsksRaw, botAwayWork, roster });
+  const showMemberWork = memberWorkItems > 0;
+  const memberWorkExpandable = memberWorkItems > 1;
   const hasComputerLeases = useComputer?.((live) => computerLeasesOf(live).total > 0) === true;
   const showComputer = !away && !globalThis.dsBotApp?.computer && hasComputerLeases;
   const [openExtraPod, setOpenExtraPod] = (0, import_react105.useState)(null);
+  const externalPodOpen = goalOpen || goalCompose || approvalOpen;
+  const activeExtraPod = !externalPodOpen && openExtraPod?.sessionId === sessionId ? openExtraPod.id : null;
   (0, import_react105.useEffect)(() => {
-    setOpenExtraPod(null);
-  }, [sessionId]);
+    if (openExtraPod !== null && openExtraPod.sessionId !== sessionId) setOpenExtraPod(null);
+  }, [openExtraPod, sessionId]);
   (0, import_react105.useEffect)(() => {
-    if (openExtraPod === "learning" && !showLearning) setOpenExtraPod(null);
-    else if (openExtraPod === "todo" && !showTodos) setOpenExtraPod(null);
-    else if (openExtraPod === "computer" && !showComputer) setOpenExtraPod(null);
-  }, [openExtraPod, showLearning, showTodos, showComputer]);
+    if (activeExtraPod === "learning" && !showLearning) setOpenExtraPod(null);
+    else if (activeExtraPod === "todo" && !showTodos) setOpenExtraPod(null);
+    else if (activeExtraPod === "computer" && !showComputer) setOpenExtraPod(null);
+    else if (activeExtraPod === "member-work" && !memberWorkExpandable) setOpenExtraPod(null);
+  }, [activeExtraPod, showLearning, showTodos, showComputer, memberWorkExpandable]);
   (0, import_react105.useEffect)(() => {
-    if (goalOpen || goalCompose || approvalOpen) setOpenExtraPod(null);
-  }, [goalOpen, goalCompose, approvalOpen]);
+    if (externalPodOpen) setOpenExtraPod(null);
+  }, [externalPodOpen]);
   const toggleExtraPod = (id) => {
-    setOpenExtraPod((prev) => {
-      const next = prev === id ? null : id;
-      if (next !== null) {
-        if (goalCompose) actions.closeGoalCompose?.();
-        if (goalOpen) actions.closeGoal?.();
-        if (approvalOpen) actions.closeApproval?.();
-      }
-      return next;
-    });
+    const next = activeExtraPod === id ? null : id;
+    if (next !== null) {
+      if (goalCompose) actions.closeGoalCompose?.();
+      if (goalOpen) actions.closeGoal?.();
+      if (approvalOpen) actions.closeApproval?.();
+    }
+    setOpenExtraPod(next === null ? null : { sessionId, id: next });
   };
-  const learningOpen = openExtraPod === "learning" && showLearning;
-  const todoOpen = openExtraPod === "todo" && showTodos;
-  const computerOpen = openExtraPod === "computer" && showComputer;
+  const learningOpen = activeExtraPod === "learning" && showLearning;
+  const todoOpen = activeExtraPod === "todo" && showTodos;
+  const computerOpen = activeExtraPod === "computer" && showComputer;
+  const memberWorkOpen = activeExtraPod === "member-work" && memberWorkExpandable;
   const extraPods = [
     connStatus ? { id: "connection", node: (0, import_react105.createElement)(ConnectionIslandPod, { status: connStatus, onReconnect }), open: false } : null,
     showComputer ? {
@@ -91049,7 +91231,8 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
         onFailure: learning.onFailure,
         onResolved: learning.onResolved
       }),
-      open: learningOpen
+      open: learningOpen,
+      count: learning.proposals.length
     } : null,
     showTodos ? {
       id: "todo",
@@ -91059,9 +91242,27 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
         onToggle: () => toggleExtraPod("todo")
       }),
       open: todoOpen
+    } : null,
+    showMemberWork ? {
+      id: "member-work",
+      placement: "after",
+      node: (0, import_react105.createElement)(MemberWorkIslandPod, {
+        sessionId,
+        roster,
+        roomWork,
+        roomApprovalsRaw,
+        roomComputerAsksRaw,
+        botAwayWork,
+        open: memberWorkOpen,
+        onToggle: () => toggleExtraPod("member-work"),
+        onClose: () => setOpenExtraPod(null),
+        actions
+      }),
+      open: memberWorkOpen,
+      count: memberWorkItems
     } : null
   ].filter(Boolean);
-  const extraOpen = learningOpen || todoOpen || computerOpen;
+  const extraOpen = learningOpen || todoOpen || computerOpen || memberWorkOpen;
   const showIsland = showGoal || showApprovals || extraPods.length > 0;
   (0, import_react105.useEffect)(() => {
     if (approvalOpen && !showApprovals) actions.closeApproval?.();
@@ -103838,7 +104039,6 @@ ${rules.join("\n")}` : rules.join("\n");
       priority: BOT_PRIORITY,
       select: (owner) => owner.pendingInteraction?.kind === "question" || owner.pendingInteraction?.kind === "approval" ? owner.pendingInteraction : null
     }, SuppressTakeover),
-    () => shadow("conversation.input.dock", { id: "bot-members", order: -120, inject: face }, MemberDock),
     () => shadow("conversation.input.dock", { id: "bot-tail", order: -100, priority: BOT_PRIORITY, inject: face }, PluginTail),
     // The shell's own queue dock lists every queued inbox row as the user's
     // drafts — including the team's relayed mail. Reusing its id puts ours in
