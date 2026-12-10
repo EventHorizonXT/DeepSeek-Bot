@@ -523,6 +523,78 @@ test('out-of-order LocalAgentsPage reload response cannot resurrect removed acco
   harness.unmount()
 })
 
+test('overlapping Refresh + account removal still force-refreshes remaining routes without resurrecting removed account', async () => {
+  const code = await loadClientBundle("export { LocalAgentsPage } from './src/client/local-agents-page.js'")
+  const harness = makeStatefulReact()
+  const module = { exports: {} }
+  const quotaCalls = []
+  let resolveRefresh = null
+  let resolveReload = null
+  const ok = value => ({ ok: true, json: async () => ({ ok: true, value }) })
+  const initialView = {
+    detected: [{ route: 'local-antigravity', name: 'Antigravity', path: '/usr/local/bin/agy', signedIn: true, supportsQuota: true }],
+    profiles: [
+      { route: 'local-antigravity@drop', baseRoute: 'local-antigravity', id: 'drop', name: 'Drop', displayName: 'Antigravity (Drop)', configDir: '/tmp/drop', available: true, signedIn: true, supportsQuota: true },
+    ],
+    custom: [],
+  }
+  const afterRemoveView = { detected: initialView.detected, profiles: [], custom: [] }
+  let loadCount = 0
+  runInNewContext(code, {
+    module, exports: module.exports, btoa, setTimeout, clearTimeout,
+    require: name => (name === 'react' ? harness.React : name === 'react-dom' ? { createPortal: node => node } : {}),
+    fetch: async (_url, init) => {
+      const request = JSON.parse(init.body)
+      if (request.endpoint === 'local-agents') {
+        loadCount += 1
+        if (loadCount === 1) return ok(initialView)
+        return new Promise(resolve => { resolveReload = val => resolve(ok(val)) })
+      }
+      if (request.endpoint === 'local-agent-refresh') {
+        return new Promise(resolve => { resolveRefresh = val => resolve(ok(val)) })
+      }
+      if (request.endpoint === 'local-agent-profile-remove') return ok({ ok: true })
+      if (request.endpoint === 'local-agent-accounts') {
+        return { ok: false, status: 404, json: async () => ({ ok: false, error: { code: 'bot/not-found', message: 'Not found' } }) }
+      }
+      quotaCalls.push(request.payload)
+      return ok({ status: 'ok', fetchedAt: Date.now(), groups: [] })
+    },
+  })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const run = promise => Promise.resolve(promise).then(() => true, () => false)
+  const draw = () => harness.render(harness.React.createElement(module.exports.LocalAgentsPage, { run, readOnly: false }))
+
+  draw()
+  await settle()
+  let tree = draw()
+  await settle()
+  const beforeCalls = quotaCalls.length
+
+  // Start Refresh, then while Refresh is in-flight remove @drop and complete its newer reload first.
+  const refreshPromise = findAll(tree, node => node.type === 'button' && text(node) === 'Refresh')[0].props.onClick()
+  findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Remove')[0].props.onClick()
+  tree = draw()
+  findAll(tree, node => node.type === 'button' && node.props['aria-label'] === 'Click again to remove')[0].props.onClick()
+  await settle()
+
+  assert.ok(resolveRefresh && resolveReload)
+  resolveReload(afterRemoveView)
+  await settle()
+  tree = draw()
+  assert.equal(findAll(tree, node => text(node) === 'Drop').length, 0)
+
+  // Now the earlier Refresh resolves: it must NOT resurrect Drop, AND it MUST still force-refresh local-antigravity.
+  resolveRefresh(initialView)
+  await refreshPromise
+  await settle()
+  tree = draw()
+  assert.equal(findAll(tree, node => text(node) === 'Drop').length, 0, 'earlier refresh response does not resurrect removed account')
+  const forcedAfter = quotaCalls.slice(beforeCalls).filter(c => c.refresh === true).map(c => c.route)
+  assert.deepEqual(forcedAfter, ['local-antigravity'], 'overlapping Refresh still force-refreshes remaining routes')
+  harness.unmount()
+})
+
 test('UsageQuotasCard auto-loads quotas, supports multi-account labels, and stays hidden when empty', async () => {
   const code = await loadClientBundle("export { UsageQuotasCard } from './src/client/quota-strip.js'")
   const ok = value => ({ ok: true, json: async () => ({ ok: true, value }) })

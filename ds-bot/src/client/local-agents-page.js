@@ -152,6 +152,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
   const [accountsError, setAccountsError] = useState(false)
   const accountsSeq = useRef(0)
   const loadSeq = useRef(0)
+  const latestViewRef = useRef(null)
   // run() reports a failure and resolves to whether it worked, so the page's
   // data is taken from the call itself.
   // Only a host that does not know the endpoint falls back to the copy-command sign-in; any
@@ -173,8 +174,9 @@ export function LocalAgentsPage({ run, readOnly = false }) {
     setFailed(false)
     let loaded = null
     return run(call(endpoint).then((next) => {
-      if (mine !== loadSeq.current) return next
       loaded = next
+      if (mine !== loadSeq.current) return next
+      latestViewRef.current = next
       setView(next)
       setFailed(false)
       void loadAccounts()
@@ -182,7 +184,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
     }, (err) => {
       if (mine === loadSeq.current) setFailed(true)
       throw err
-    })).then(ok => (ok && mine === loadSeq.current ? loaded : null))
+    })).then(ok => (ok ? (mine === loadSeq.current ? loaded : (latestViewRef.current ?? loaded)) : null))
   }
   useEffect(() => { void load('local-agents') }, [])
 

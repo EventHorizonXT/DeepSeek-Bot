@@ -74116,6 +74116,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
   const [accountsError, setAccountsError] = (0, import_react77.useState)(false);
   const accountsSeq = (0, import_react77.useRef)(0);
   const loadSeq = (0, import_react77.useRef)(0);
+  const latestViewRef = (0, import_react77.useRef)(null);
   const loadAccounts = () => {
     const mine = ++accountsSeq.current;
     return call("local-agent-accounts").then((next) => {
@@ -74133,8 +74134,9 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
     setFailed(false);
     let loaded = null;
     return run2(call(endpoint).then((next) => {
-      if (mine !== loadSeq.current) return next;
       loaded = next;
+      if (mine !== loadSeq.current) return next;
+      latestViewRef.current = next;
       setView(next);
       setFailed(false);
       void loadAccounts();
@@ -74142,7 +74144,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
     }, (err) => {
       if (mine === loadSeq.current) setFailed(true);
       throw err;
-    })).then((ok) => ok && mine === loadSeq.current ? loaded : null);
+    })).then((ok) => ok ? mine === loadSeq.current ? loaded : latestViewRef.current ?? loaded : null);
   };
   (0, import_react77.useEffect)(() => {
     void load("local-agents");
