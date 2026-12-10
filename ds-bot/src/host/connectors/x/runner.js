@@ -6,7 +6,11 @@
 // servers, or personal CLI sessions are touched. The connector owns its
 // credential file inside `grokHome` exclusively: it is written by the
 // connector's own device sign-in flow and never falls back to the personal
-// Grok CLI credentials at ~/.grok/auth.json.
+// Grok CLI credentials at ~/.grok/auth.json. Every invocation pins its own
+// `--leader-socket` so connector sessions never interleave with the shared
+// ~/.grok/leader.sock the personal CLI or other accounts use; Grok CLI older
+// than MIN_GROK_SOCKET_VERSION cannot isolate that socket and is rejected
+// fail-closed rather than silently sharing the global leader.
 import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,8 +24,15 @@ import {
   refreshSearchDirs,
   runProbeCommand,
 } from '../../local-agents/discover.js'
+import {
+  MIN_GROK_SOCKET_VERSION,
+  ensureSecureSocketDir,
+  grokLeaderSocket,
+  grokSocketIsolationAvailable,
+} from '../../local-agents/engines.js'
 
 export const GROK_INSTALL_URL = 'https://grok.com/product/build'
+export { MIN_GROK_SOCKET_VERSION, grokSocketIsolationAvailable }
 export const DEFAULT_QUERY_TIMEOUT_MS = 120_000
 export const MAX_QUERY_OUTPUT_BYTES = 4 * 1024 * 1024
 export const MAX_HANDLES = 20
@@ -203,6 +214,31 @@ function setEnvValue(env, name, value) {
 // ~/.grok/auth.json can never be probed, read, or executed with.
 export function connectorAuthPath(grokHome) {
   return join(grokHome, 'auth.json')
+}
+
+// The connector's own leader socket, derived with the same profile-isolation
+// helper named Grok accounts use. Sharing the default ~/.grok/leader.sock
+// would interleave the connector's session with the personal CLI's (or any
+// other account's) leader; the connector binds its own deterministic socket
+// hashed from the connector-owned GROK_HOME, in a folder hardened by
+// ensureSecureSocketDir before every spawn.
+export function connectorLeaderSocket(grokHome) {
+  if (typeof grokHome !== 'string' || grokHome.trim() === '') {
+    throw new Error('The X connector requires its own dedicated GROK_HOME.')
+  }
+  return grokLeaderSocket('grok-cli', 'x-connector', grokHome)
+}
+
+// Grok CLI without `--leader-socket` support cannot isolate the connector's
+// session from the shared global leader: running it anyway would silently
+// mix connector and personal credentials, so version unknown or older than
+// MIN_GROK_SOCKET_VERSION fails closed everywhere the connector spawns Grok.
+export function assertGrokSocketIsolation(version) {
+  if (grokSocketIsolationAvailable(version)) return
+  const found = typeof version === 'string' && version.trim() !== '' ? ` ${version.trim()}` : ''
+  throw new Error(
+    `The X connector needs Grok CLI ${MIN_GROK_SOCKET_VERSION} or newer${found ? ` (found${found})` : ''} to keep its sign-in session isolated from the shared leader socket. Update or reinstall Grok CLI, then connect again.`,
+  )
 }
 
 function readAuthMtimeMs(grokHome) {
@@ -614,7 +650,7 @@ function collectCitations(obj, text) {
   return out
 }
 
-export function buildGrokArgs({ prompt, schema, model, legacy = false } = {}) {
+export function buildGrokArgs({ prompt, schema, model, leaderSocket, legacy = false } = {}) {
   const validModel = validateModelName(model)
   // Server-side x_search requires multiple model turns (search call -> synthesis),
   // so cap at 4 turns rather than 1.
@@ -643,11 +679,17 @@ export function buildGrokArgs({ prompt, schema, model, legacy = false } = {}) {
   if (validModel !== undefined) {
     args.push('-m', validModel)
   }
+  // The leader socket is never a legacy-drop candidate: an invocation that
+  // cannot isolate the connector session must fail instead of silently
+  // sharing ~/.grok/leader.sock with the personal CLI.
+  if (typeof leaderSocket === 'string' && leaderSocket !== '') {
+    args.push('--leader-socket', leaderSocket)
+  }
   return args
 }
 
 const UNKNOWN_FLAG_RE = /unexpected argument|unrecognized option|unknown option|unknown flag/i
-const MODERN_FLAG_NAME_RE = /--(?:no-wait-for-background|json-schema|no-subagents|no-plan|no-auto-update|no-memory|permission-mode|deny)\b/i
+const MODERN_FLAG_NAME_RE = /--(?:no-wait-for-background|json-schema|no-subagents|no-plan|no-auto-update|no-memory|permission-mode|deny|leader-socket)\b/i
 
 function isUnknownFlagFailure(result) {
   const text = String(result?.stderr ?? '').trim() || String(result?.stdout ?? '').trim()
@@ -711,6 +753,7 @@ export async function probeGrokCli({
       executable: null,
       version: null,
       signedIn: false,
+      socketIsolated: false,
       error: `Grok CLI (${target}) was not found on PATH.`,
     }
   }
@@ -739,6 +782,7 @@ export async function probeGrokCli({
       executable,
       version: null,
       signedIn: false,
+      socketIsolated: false,
       error: `Grok CLI (${target}) could not be executed.`,
     }
   }
@@ -753,6 +797,7 @@ export async function probeGrokCli({
     executable,
     version,
     signedIn: signedIn === true,
+    socketIsolated: grokSocketIsolationAvailable(version),
     ...(authMtimeMs !== null ? { authMtimeMs } : {}),
     error: signedIn === true ? undefined : 'Grok CLI is not signed in.',
   }
@@ -760,6 +805,7 @@ export async function probeGrokCli({
 
 export async function runGrokHeadless({
   executable,
+  version,
   prompt,
   schema,
   model,
@@ -770,6 +816,7 @@ export async function runGrokHeadless({
   platform = process.platform,
   runCommand = runProbeCommand,
   launch = launchOf,
+  secureSocketDir = ensureSecureSocketDir,
 } = {}) {
   if (!executable) {
     throw Object.assign(new Error('Grok CLI is not installed.'), { code: 'x/not-installed' })
@@ -777,13 +824,19 @@ export async function runGrokHeadless({
   if (typeof grokHome !== 'string' || grokHome.trim() === '') {
     throw new Error('The X connector requires its own dedicated GROK_HOME.')
   }
+  // Fail closed before any child spawns: without leader-socket isolation the
+  // headless query would silently interleave with the personal CLI's shared
+  // leader socket. A version too old — or unknown — is never trusted.
+  assertGrokSocketIsolation(version)
+  const socket = connectorLeaderSocket(grokHome)
+  secureSocketDir(socket.dir)
   const cwd = mkdtempSync(join(tmpdir(), 'dsb-x-'))
   try {
     mkdirSync(grokHome, { recursive: true, mode: 0o700 })
     const childEnv = buildHeadlessGrokEnv(env, grokHome)
     const startedAt = Date.now()
     const execOnce = async (legacy, budgetMs) => {
-      const args = buildGrokArgs({ prompt, schema, model, legacy })
+      const args = buildGrokArgs({ prompt, schema, model, leaderSocket: socket.path, legacy })
       const resolved = launch(executable, args, { platform })
       return runCommand(resolved.file, resolved.args, {
         env: childEnv,

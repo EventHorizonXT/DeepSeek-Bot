@@ -678,11 +678,11 @@ export const STORAGE_MANIFEST = Object.freeze([
     owner: 'src/host/connectors/index.js',
     writeDiscipline: 'dir-entries',
     writeLeaseRequired: true,
-    recovery: 'Connector-owned storage namespace. Holds per-connector credential stores written by the connectors themselves (e.g. the X connector Grok CLI auth.json under connectors/x/grok); the credential file is wiped on disconnect and rebuilt by an explicit sign-in. Fenced from cross-Bot reads.',
+    recovery: 'Connector-owned storage namespace. Holds per-connector credential stores written by the connectors themselves (e.g. the X connector Grok CLI auth.json under connectors/x/grok); the credential file is wiped on disconnect and rebuilt by an explicit sign-in. Always fenced from every Bot in every team as host-owned credential state.',
     rebuildable: false,
     hideFromBots: true,
     moveWithData: true,
-    privacyTier: 'private-shared',
+    privacyTier: 'host',
     privacyShared: true,
   }),
   entry({
@@ -993,6 +993,11 @@ export function derivePrivacyLists() {
       .filter(item => item.scope === 'bot-home' && item.kind === 'file' && item.privacyTier === 'host')
       .flatMap(expandFileEntry),
   )
+  const hostProtectedBotHomeDirs = uniqueFrozen(
+    STORAGE_MANIFEST
+      .filter(item => item.scope === 'bot-home' && item.kind === 'dir' && item.privacyTier === 'host')
+      .map(item => item.name),
+  )
   const hostProtectedDshHomeFiles = uniqueFrozen(
     STORAGE_MANIFEST
       .filter(item => item.scope === 'dsh-home' && item.kind === 'file' && item.privacyTier === 'host')
@@ -1026,6 +1031,7 @@ export function derivePrivacyLists() {
     apiProtectedPrefixes,
     apiProtectedDirs,
     hostProtectedBotHomeFiles,
+    hostProtectedBotHomeDirs,
     hostProtectedDshHomeFiles,
     hostProtectedDshHomeDirs,
     hostRunCodeHomeFileNames,

@@ -47,6 +47,7 @@ import {
 import { installGrokCli, startGrokLogin } from './installer.js'
 import {
   DEFAULT_QUERY_TIMEOUT_MS,
+  MIN_GROK_SOCKET_VERSION,
   buildGetThreadQuery,
   buildGetUserQuery,
   buildSearchPostsQuery,
@@ -557,7 +558,7 @@ export function install(rt, host) {
     }
   }
 
-  async function resolveOAuthAccessToken({ forceRefresh = false, signal } = {}) {
+  async function resolveOAuthAccessToken({ forceRefresh = false } = {}) {
     await host.secrets?.load?.()
     const myLifecycle = lifecycleEpoch
     const access = readOAuthAccessToken()
@@ -590,13 +591,17 @@ export function install(rt, host) {
     const clientSecret = readOAuthClientSecret() ?? undefined
     const task = (async () => {
       try {
+        // The shared single-flight refresh must outlive its first caller:
+        // binding it to the first caller's signal would cancel the refresh for
+        // every concurrent waiter when that one caller aborts, so it binds to
+        // the connector lifecycle signal instead.
         const refreshed = await track(refreshOAuthFn({
           refreshToken: refresh,
           clientId,
           clientSecret,
           apiBase,
           fetchImpl: apiFetch,
-          signal,
+          signal: disposeController.signal,
         }))
         if (disposed || myLifecycle !== lifecycleEpoch || !isEnabled() || modeOf() !== 'oauth') {
           throw Object.assign(new Error('X connector session changed during token refresh.'), { code: 'x/aborted' })
@@ -750,6 +755,7 @@ export function install(rt, host) {
     if (!isEnabled()) return 'The X connector is not connected. Ask the user to connect X in Settings → Connectors.'
     if (host.offFor('x').includes(bot.id)) return 'X is turned off for you. The user can turn it on in your Bot details.'
     if (!probe?.installed) return 'Grok CLI is not installed on this computer. Ask the user to connect X in Settings → Connectors to install it automatically.'
+    if (probe.socketIsolated === false) return `The X connector needs Grok CLI ${MIN_GROK_SOCKET_VERSION} or newer to keep its sign-in session isolated. Ask the user to update Grok CLI in Settings → Connectors.`
     if (!probe.signedIn) return 'Grok CLI is not signed in. Ask the user to sign in to X in Settings → Connectors.'
 
     const built = buildCliQuery()
@@ -762,6 +768,7 @@ export function install(rt, host) {
       if (host.offFor('x').includes(bot.id)) return 'X is turned off for you. The user can turn it on in your Bot details.'
       const result = await track(runFn({
         executable: probe.executable,
+        version: probe.version,
         prompt: built.prompt,
         schema: built.schema,
         model: modelOf(),
@@ -1354,7 +1361,9 @@ export function install(rt, host) {
   }
 
   async function completeOAuthExchange(pending, code) {
-    if (pending.exchanging) throw new Error('X sign-in is already completing.')
+    if (pending.exchanging) {
+      throw Object.assign(new Error('X sign-in is already completing.'), { code: 'x/duplicate-exchange' })
+    }
     pending.exchanging = true
     const myLifecycle = pending.myLifecycle
     const mySetupId = pending.id
@@ -1508,6 +1517,12 @@ export function install(rt, host) {
           reply(200, 'Connected to X', 'You can close this tab and return to DS Bot.', true)
         },
         (error) => {
+          // A duplicated or refreshed browser callback hits the already-in-flight
+          // exchange as a benign race: the original completion must keep going.
+          if (error?.code === 'x/duplicate-exchange') {
+            reply(409, 'Sign-in already completing', 'This sign-in is already finishing. Return to DS Bot.', true)
+            return
+          }
           if (activeSetup?.id === setupId) {
             abortSetup({ force: false })
             setupError = error?.message || 'Could not finish X OAuth sign-in.'
@@ -1626,7 +1641,7 @@ export function install(rt, host) {
 
     let login
     try {
-      login = await track(loginFn({ executable, grokHome, signal: combined }))
+      login = await track(loginFn({ executable, version, grokHome, signal: combined }))
     } catch (error) {
       if (activeSetup?.id === setupId) activeSetup = null
       rt.notifyLive?.()
@@ -1815,6 +1830,20 @@ export function install(rt, host) {
     }
     const probe = applyRevokedAuthGuard(rawProbe)
     const shouldWriteProbeOnFailure = !wasEnabled || nextCommand === prevCommand
+
+    // A Grok CLI that cannot isolate its leader socket is never signed in for
+    // the connector, whatever its credential file says: connecting through the
+    // shared ~/.grok/leader.sock would interleave with the personal CLI. Fail
+    // closed with an actionable error instead of installing or signing in.
+    if (probe.installed && probe.socketIsolated === false) {
+      if (shouldWriteProbeOnFailure) {
+        lastProbe = { ...probe, command: nextCommand, checkedAt: Date.now() }
+        syncTools()
+        rt.notifyLive?.()
+      }
+      const found = typeof probe.version === 'string' && probe.version.trim() !== '' ? ` (found ${probe.version.trim()})` : ''
+      throw new Error(`The X connector needs Grok CLI ${MIN_GROK_SOCKET_VERSION} or newer${found} to keep its sign-in session isolated from the shared leader socket. Update or reinstall Grok CLI, then connect again.`)
+    }
 
     if (probe.installed && probe.signedIn) {
       await finishConnected({ probe, settings, nextCommand, myLifecycle })

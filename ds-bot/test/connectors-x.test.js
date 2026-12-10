@@ -38,6 +38,7 @@ import {
   buildHeadlessGrokEnv,
   buildSearchPostsQuery,
   classifyGrokError,
+  connectorLeaderSocket,
   extractXUrls,
   normalizeHandle,
   normalizePostTarget,
@@ -74,7 +75,7 @@ function setup({ probe, run, install, login, verifyApi, apiSearch, apiUser, apiT
     home,
     github: false,
     xConnector: {
-      probe: probe ?? (async () => ({ installed: true, executable: '/usr/local/bin/grok', version: '0.2.40', signedIn: true })),
+      probe: probe ?? (async () => ({ installed: true, executable: '/usr/local/bin/grok', version: '1.0.106', signedIn: true })),
       run: run ?? (async () => ({
         data: {
           summary: 'Found 1 post.',
@@ -220,13 +221,14 @@ test('parseGrokJsonOutput and classifyGrokError handle envelopes, nulls, plain J
   assert.equal(classifyGrokError({ timedOut: true }).code, 'x/timeout')
 })
 
-test('runGrokHeadless isolates temp cwd, pins GROK_HOME/GROK_AUTH_PATH inside the connector namespace, denies MCP/local tools, preserves launch options, and falls back on legacy flags', async () => {
+test('runGrokHeadless isolates temp cwd, pins GROK_HOME/GROK_AUTH_PATH inside the connector namespace, passes an isolated --leader-socket, denies MCP/local tools, preserves launch options, and falls back on legacy flags', async () => {
   const seen = []
   let tempDirSeen = null
   const personalGrokHome = join(tmpdir(), 'personal-grok-home-fixture')
   const connectorGrokHome = mkdtempSync(join(tmpdir(), 'dsb-x-connector-home-'))
   const result = await runGrokHeadless({
     executable: '/usr/local/bin/grok',
+    version: '1.0.106',
     prompt: 'search x',
     schema: { type: 'object' },
     model: 'grok-4.7',
@@ -285,11 +287,22 @@ test('runGrokHeadless isolates temp cwd, pins GROK_HOME/GROK_AUTH_PATH inside th
   assert.ok(!seen[1].args.includes('--json-schema'))
   assert.equal(result.data.summary, 'legacy ok')
 
+  // Every invocation — including the legacy-flag retry — pins the connector's
+  // own isolated leader socket instead of the shared ~/.grok/leader.sock.
+  const socket = connectorLeaderSocket(connectorGrokHome)
+  for (const call of seen) {
+    const socketAt = call.args.indexOf('--leader-socket')
+    assert.ok(socketAt >= 0, 'every invocation must pass --leader-socket')
+    assert.equal(call.args[socketAt + 1], socket.path)
+    assert.notEqual(socket.path, join(personalGrokHome, 'leader.sock'))
+  }
+
   // Unrelated unknown-flag error does NOT trigger a blind second invocation.
   let unrelatedCalls = 0
   await assert.rejects(
     () => runGrokHeadless({
       executable: '/usr/local/bin/grok',
+      version: '1.0.106',
       prompt: 'search x',
       grokHome: connectorGrokHome,
       launch: (file, args) => ({ file, args }),
@@ -307,14 +320,61 @@ test('runGrokHeadless isolates temp cwd, pins GROK_HOME/GROK_AUTH_PATH inside th
   await assert.rejects(
     () => runGrokHeadless({
       executable: '/usr/local/bin/grok',
+      version: '1.0.106',
       prompt: 'search x',
       launch: (file, args) => ({ file, args }),
       runCommand: async () => { throw new Error('must never execute without a connector GROK_HOME') },
     }),
     /dedicated GROK_HOME/,
   )
+
+  // Grok CLI older than 1.0.97 — or of unknown version — cannot isolate the
+  // leader socket: the runner fails closed before any child ever spawns
+  // instead of silently sharing the personal CLI's leader.
+  for (const badVersion of ['0.2.40', '1.0.96', undefined, 'grok']) {
+    let spawned = false
+    await assert.rejects(
+      () => runGrokHeadless({
+        executable: '/usr/local/bin/grok',
+        version: badVersion,
+        prompt: 'search x',
+        grokHome: connectorGrokHome,
+        launch: (file, args) => ({ file, args }),
+        runCommand: async () => { spawned = true; return { ok: true, stdout: '', stderr: '' } },
+      }),
+      /1\.0\.97 or newer/,
+    )
+    assert.equal(spawned, false, `version ${String(badVersion)} must never reach the child`)
+  }
+
+  // A socket folder that cannot be hardened (occupied, foreign-owned, group-
+  // accessible) fails closed the same way instead of spawning insecurely.
+  let insecureSpawn = false
+  await assert.rejects(
+    () => runGrokHeadless({
+      executable: '/usr/local/bin/grok',
+      version: '1.0.106',
+      prompt: 'search x',
+      grokHome: connectorGrokHome,
+      launch: (file, args) => ({ file, args }),
+      secureSocketDir: () => { throw new Error('Leader socket folder is accessible to group or others') },
+      runCommand: async () => { insecureSpawn = true; return { ok: true, stdout: '', stderr: '' } },
+    }),
+    /accessible to group or others/,
+  )
+  assert.equal(insecureSpawn, false)
+
+  // The real socket folder is created with owner-only permissions and the
+  // derived socket path is deterministic per connector GROK_HOME.
+  assert.equal(lstatSync(socket.dir).isDirectory(), true)
+  if (process.platform !== 'win32') {
+    assert.equal((lstatSync(socket.dir).mode & 0o777) & 0o077, 0, 'socket dir carries no group/other bits')
+  }
+  assert.deepEqual(connectorLeaderSocket(connectorGrokHome), socket)
+  assert.notDeepEqual(connectorLeaderSocket(join(connectorGrokHome, 'other')), socket)
   assert.equal(buildGrokArgs({ prompt: 'p', legacy: true }).includes('--json-schema'), false)
   rmSync(connectorGrokHome, { recursive: true, force: true, maxRetries: 5 })
+  rmSync(socket.dir, { recursive: true, force: true, maxRetries: 5 })
 })
 
 test('probeGrokCli unpacks real probeVersion { ok, version } contract, rejects non-executable ok:false, and forwards custom env', async () => {
@@ -341,7 +401,7 @@ test('probeGrokCli unpacks real probeVersion { ok, version } contract, rejects n
     find: () => '/custom/bin/grok',
     versionProbe: async (_exe, _args, childEnv) => {
       envSeen = childEnv
-      return { ok: true, version: '0.2.39' }
+      return { ok: true, version: '1.0.106' }
     },
     signInProbe: async (_exe, _check, opts) => {
       signInOptsSeen = opts
@@ -349,8 +409,9 @@ test('probeGrokCli unpacks real probeVersion { ok, version } contract, rejects n
     },
   })
   assert.equal(signedOut.installed, true)
-  assert.equal(signedOut.version, '0.2.39')
+  assert.equal(signedOut.version, '1.0.106')
   assert.equal(signedOut.signedIn, false)
+  assert.equal(signedOut.socketIsolated, true)
   assert.equal(envSeen.GROK_HOME, '/custom/grok')
   assert.equal(envSeen.DEEPSEEK_SECRET, undefined)
   assert.equal(signInOptsSeen.extraEnv.GROK_HOME, connectorHome)
@@ -359,20 +420,36 @@ test('probeGrokCli unpacks real probeVersion { ok, version } contract, rejects n
   const ready = await probeGrokCli({
     find: () => '/bin/grok',
     grokHome: connectorHome,
-    versionProbe: async () => ({ ok: true, version: '0.2.40' }),
+    versionProbe: async () => ({ ok: true, version: '1.0.106' }),
     signInProbe: async () => true,
   })
   assert.equal(ready.installed, true)
-  assert.equal(ready.version, '0.2.40')
+  assert.equal(ready.version, '1.0.106')
   assert.equal(ready.signedIn, true)
+  assert.equal(ready.socketIsolated, true)
   assert.equal(ready.error, undefined)
+
+  // A Grok CLI too old (or of unknown version) to support --leader-socket is
+  // surfaced as socketIsolated: false so the connector fails closed instead of
+  // sharing the personal CLI's leader.
+  for (const oldVersion of ['0.2.40', '1.0.96', undefined]) {
+    const outdated = await probeGrokCli({
+      find: () => '/bin/grok',
+      grokHome: connectorHome,
+      versionProbe: async () => ({ ok: true, version: oldVersion }),
+      signInProbe: async () => true,
+    })
+    assert.equal(outdated.installed, true)
+    assert.equal(outdated.signedIn, true)
+    assert.equal(outdated.socketIsolated, false, `version ${String(oldVersion)} must fail the isolation gate`)
+  }
 
   // Without a connector-owned GROK_HOME the sign-in probe is skipped
   // entirely instead of falling back to personal credentials.
   let probeRan = false
   const noHome = await probeGrokCli({
     find: () => '/bin/grok',
-    versionProbe: async () => ({ ok: true, version: '0.2.40' }),
+    versionProbe: async () => ({ ok: true, version: '1.0.106' }),
     signInProbe: async () => { probeRan = true; return true },
   })
   assert.equal(probeRan, false)
@@ -420,7 +497,7 @@ test('X connector never borrows personal Grok CLI credentials: real sign-in prob
     },
     grokHome: connectorHome,
     find: () => '/custom/bin/grok',
-    versionProbe: async () => ({ ok: true, version: '0.2.40' }),
+    versionProbe: async () => ({ ok: true, version: '1.0.106' }),
     signInProbe: realSignInProbe,
   })
   assert.equal(signedOut.installed, true)
@@ -435,7 +512,7 @@ test('X connector never borrows personal Grok CLI credentials: real sign-in prob
     env: { PATH: '/custom/bin', GROK_HOME: personalHome, GROK_AUTH_PATH: join(personalHome, 'auth.json') },
     grokHome: connectorHome,
     find: () => '/custom/bin/grok',
-    versionProbe: async () => ({ ok: true, version: '0.2.40' }),
+    versionProbe: async () => ({ ok: true, version: '1.0.106' }),
     signInProbe: realSignInProbe,
   })
   assert.equal(signedIn.signedIn, true)
@@ -449,7 +526,7 @@ test('X connector never borrows personal Grok CLI credentials: real sign-in prob
     env: { PATH: '/custom/bin', GROK_HOME: personalHome, GROK_AUTH_PATH: join(personalHome, 'auth.json') },
     grokHome: connectorHome,
     find: () => '/custom/bin/grok',
-    versionProbe: async () => ({ ok: true, version: '0.2.40' }),
+    versionProbe: async () => ({ ok: true, version: '1.0.106' }),
     signInProbe: realSignInProbe,
   })
   assert.equal(revoked.signedIn, false, 'must not fall back to the personal credential file')
@@ -468,7 +545,7 @@ test('X connector never borrows personal Grok CLI credentials: real sign-in prob
 test('X connector lifecycle: connect, request_connector settle hint, query tools, exact offFor gating, preserved settings on disconnect', async (t) => {
   const calls = []
   const deliveries = []
-  let probeState = { installed: true, executable: '/usr/local/bin/grok', version: '0.2.40', signedIn: false }
+  let probeState = { installed: true, executable: '/usr/local/bin/grok', version: '1.0.106', signedIn: false }
   const { ctx, home, rt } = setup({
     probe: async () => probeState,
     run: async (req) => {
@@ -565,13 +642,13 @@ test('X connector lifecycle: connect, request_connector settle hint, query tools
   assert.equal(canceledRes.value.connectors.find(c => c.id === 'x').state, 'off')
 
   // 3. Sign in and connect -> state becomes ready, tools registered, and settleRequests notifies with real tool names (not mcp__x__*).
-  probeState = { installed: true, executable: '/usr/local/bin/grok', version: '0.2.40', signedIn: true }
+  probeState = { installed: true, executable: '/usr/local/bin/grok', version: '1.0.106', signedIn: true }
   const connected = await call(ctx, 'connector-connect', { id: 'x' })
   assert.equal(connected.ok, true)
   const xRow1 = connected.value.connectors.find(c => c.id === 'x')
   assert.equal(xRow1.state, 'ready')
   assert.equal(xRow1.tools, 3)
-  assert.equal(xRow1.account, 'Grok CLI 0.2.40')
+  assert.equal(xRow1.account, 'Grok CLI 1.0.106')
   assert.ok(deliveries.some(d => d.toId === 'm1' && /x_search_posts, x_get_user, x_get_thread/.test(d.text) && !/mcp__x__/.test(d.text)))
 
   const searchTool = toolOf('x_search_posts')
@@ -586,7 +663,7 @@ test('X connector lifecycle: connect, request_connector settle hint, query tools
   const afterBad = await call(ctx, 'state')
   assert.equal(afterBad.value.connectors.connectors.find(c => c.id === 'x').state, 'ready')
   assert.ok(toolOf('x_search_posts'))
-  probeState = { installed: true, executable: '/usr/local/bin/grok', version: '0.2.40', signedIn: true }
+  probeState = { installed: true, executable: '/usr/local/bin/grok', version: '1.0.106', signedIn: true }
 
   // 5. Configure model override and per-Bot offFor for b2 (exact tool names, not broad `x_`).
   const updated = await call(ctx, 'connector-set', { id: 'x', model: 'grok-4.7', offFor: ['b2'] })
@@ -637,7 +714,7 @@ test('X connector transitions to needs-sign-in on runtime auth failure and guard
   let authMtimeMs = 1000
   let failAuth = true
   const { ctx, home, rt } = setup({
-    probe: async () => ({ installed: true, executable: '/usr/local/bin/grok', version: '0.2.40', signedIn: true, authMtimeMs }),
+    probe: async () => ({ installed: true, executable: '/usr/local/bin/grok', version: '1.0.106', signedIn: true, authMtimeMs }),
     run: async () => {
       if (failAuth) throw Object.assign(new Error('Grok CLI session expired'), { code: 'x/needs-sign-in' })
       return { data: { summary: 'Back online', posts: [], citations: [] }, text: '', citations: [], structured: true }
@@ -680,7 +757,7 @@ test('X connector concurrency queue, abort, offFor TOCTOU, disconnect-during-con
       if (blockProbe) {
         await new Promise((resolve) => { releaseProbe = resolve })
       }
-      return { installed: true, executable: '/usr/local/bin/grok', version: '0.2.40', signedIn: true }
+      return { installed: true, executable: '/usr/local/bin/grok', version: '1.0.106', signedIn: true }
     },
     run: async ({ signal }) => {
       runCount += 1
@@ -841,10 +918,13 @@ test('installGrokCli downloads, falls back CDN + gzip, verifies binary, installs
   )
 })
 
-test('startGrokLogin parses device code output, completes on exit 0, supports cancel, and pins the login to the connector credential namespace', async (t) => {
+test('startGrokLogin parses device code output, completes on exit 0, supports cancel, passes an isolated --leader-socket, and pins the login to the connector credential namespace', async (t) => {
   const loginHome = mkdtempSync(join(tmpdir(), 'dsb-x-login-home-'))
   const personalGrok = join(tmpdir(), 'personal-grok-never-touched')
-  t.after(() => rmSync(loginHome, { recursive: true, force: true, maxRetries: 5 }))
+  t.after(() => {
+    rmSync(loginHome, { recursive: true, force: true, maxRetries: 5 })
+    rmSync(connectorLeaderSocket(loginHome).dir, { recursive: true, force: true, maxRetries: 5 })
+  })
   const fakeChild = Object.assign(new EventEmitter(), {
     pid: 0,
     exitCode: null,
@@ -855,8 +935,10 @@ test('startGrokLogin parses device code output, completes on exit 0, supports ca
     kill() { this.killed = true; this.exitCode = 1; this.emit('close', 1) },
   })
   let spawnEnv = null
+  let spawnArgs = null
   const loginPromise = startGrokLogin({
     executable: '/usr/local/bin/grok',
+    version: '1.0.106',
     grokHome: loginHome,
     // Even when the ambient env carries personal Grok CLI locations, the
     // login child must never inherit them.
@@ -864,6 +946,7 @@ test('startGrokLogin parses device code output, completes on exit 0, supports ca
     launch: (file, args) => ({ file, args, options: {} }),
     spawnImpl: (file, args, opts) => {
       spawnEnv = opts.env
+      spawnArgs = args
       return fakeChild
     },
   })
@@ -873,6 +956,11 @@ test('startGrokLogin parses device code output, completes on exit 0, supports ca
   assert.equal(login.verificationUri, 'https://accounts.x.ai/oauth2/device')
   assert.equal(login.verificationUriComplete, 'https://accounts.x.ai/oauth2/device?user_code=M1N2-P3Q4')
   assert.equal(spawnEnv.GROK_HOME, loginHome, 'the login writes into the connector-owned GROK_HOME')
+  const socketAt = spawnArgs.indexOf('--leader-socket')
+  assert.ok(socketAt >= 0, 'the sign-in must pin its own isolated leader socket')
+  assert.equal(spawnArgs[socketAt + 1], connectorLeaderSocket(loginHome).path)
+  assert.deepEqual(spawnArgs.slice(0, 2), ['login', '--device-auth'])
+  assert.notEqual(spawnArgs[socketAt + 1], join(personalGrok, 'leader.sock'))
   if (spawnEnv.GROK_AUTH_PATH !== undefined) {
     // cleanEnv strips the single-file override when GROK_HOME is set; when
     // present it must still point inside the connector namespace.
@@ -891,10 +979,42 @@ test('startGrokLogin parses device code output, completes on exit 0, supports ca
   await assert.rejects(
     () => startGrokLogin({
       executable: '/usr/local/bin/grok',
+      version: '1.0.106',
       launch: (file, args) => ({ file, args, options: {} }),
       spawnImpl: () => { spawned = true; return fakeChild },
     }),
     /dedicated GROK_HOME/,
+  )
+  assert.equal(spawned, false)
+
+  // A Grok CLI older than 1.0.97 — or of unknown version — cannot isolate the
+  // leader socket, so the login fails closed before any child ever spawns
+  // instead of silently signing the connector in through the shared leader.
+  for (const badVersion of ['0.2.40', '1.0.96', undefined]) {
+    await assert.rejects(
+      () => startGrokLogin({
+        executable: '/usr/local/bin/grok',
+        version: badVersion,
+        grokHome: loginHome,
+        launch: (file, args) => ({ file, args, options: {} }),
+        spawnImpl: () => { spawned = true; return fakeChild },
+      }),
+      /1\.0\.97 or newer/,
+    )
+    assert.equal(spawned, false, `version ${String(badVersion)} must never reach the login child`)
+  }
+
+  // A socket folder that cannot be hardened fails closed the same way.
+  await assert.rejects(
+    () => startGrokLogin({
+      executable: '/usr/local/bin/grok',
+      version: '1.0.106',
+      grokHome: loginHome,
+      launch: (file, args) => ({ file, args, options: {} }),
+      secureSocketDir: () => { throw new Error('Leader socket folder is owned by another user') },
+      spawnImpl: () => { spawned = true; return fakeChild },
+    }),
+    /owned by another user/,
   )
   assert.equal(spawned, false)
 })
@@ -1028,6 +1148,24 @@ test('X Platform API v2 client validates tokens, pins api.x.com, refuses redirec
   assert.equal(searchRes.data.posts[0].url, 'https://x.com/Fei2411/status/123456')
   assert.match(searchRes.data.posts[0].metrics, /10 likes/)
   assert.ok(seen.some(s => s.url.includes('sort_order=relevancy') && s.url.includes('max_results=10')))
+
+  // Date filters must reach the X API as start_time/end_time — validateDateRange
+  // returns { fromDate, toDate }, and reading the wrong keys silently dropped them.
+  const before = seen.length
+  await searchPostsViaApi({ token: 'AAAA%2B1', query: 'DS Bot', fromDate: '2026-12-01', toDate: '2026-12-09', fetchImpl: fakeFetch })
+  const dated = new URL(seen[before].url)
+  assert.equal(dated.searchParams.get('start_time'), '2026-12-01T00:00:00Z')
+  assert.equal(dated.searchParams.get('end_time'), '2026-12-09T23:59:59Z')
+
+  await searchPostsViaApi({ token: 'AAAA%2B1', query: 'DS Bot', fromDate: '2026-12-05', fetchImpl: fakeFetch })
+  const fromOnly = new URL(seen[before + 1].url)
+  assert.equal(fromOnly.searchParams.get('start_time'), '2026-12-05T00:00:00Z')
+  assert.equal(fromOnly.searchParams.get('end_time'), null)
+
+  await searchPostsViaApi({ token: 'AAAA%2B1', query: 'DS Bot', fetchImpl: fakeFetch })
+  const undated = new URL(seen[before + 2].url)
+  assert.equal(undated.searchParams.get('start_time'), null)
+  assert.equal(undated.searchParams.get('end_time'), null)
 
   const userRes = await getUserViaApi({ token: 'AAAA%2B1', handle: '@Fei2411', limit: 3, fetchImpl: fakeFetch })
   assert.equal(userRes.data.handle, 'Fei2411')
@@ -1307,4 +1445,186 @@ test('X connector OAuth 2.0 PKCE completes callback, mounts all 14 tools, enforc
   await new Promise(r => setTimeout(r, 20))
   assert.ok(revokedTokens.includes('x-refresh-v2'))
   assert.ok(revokedTokens.includes('x-access-v2'))
+})
+
+test('X connector Grok CLI socket isolation gate: old or unknown CLI versions fail closed on connect and never sign in through the shared leader', async (t) => {
+  for (const badVersion of ['0.2.40', '1.0.96', null]) {
+    let loginStarted = false
+    let installStarted = false
+    const { ctx, home } = setup({
+      probe: async () => ({ installed: true, executable: '/usr/local/bin/grok', version: badVersion, signedIn: true, socketIsolated: false }),
+      login: async () => { loginStarted = true; throw new Error('login must never start for an outdated Grok CLI') },
+      install: async () => { installStarted = true; throw new Error('install must not restart for an outdated custom CLI') },
+    })
+    t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+
+    const res = await call(ctx, 'connector-connect', { id: 'x' })
+    assert.equal(res.ok, false, `version ${String(badVersion)} must fail closed`)
+    assert.match(res.error?.message ?? '', /1\.0\.97 or newer/)
+    assert.equal(loginStarted, false)
+    assert.equal(installStarted, false)
+    const row = res.value?.connectors?.find?.(c => c.id === 'x') ?? (await call(ctx, 'state')).value.connectors.connectors.find(c => c.id === 'x')
+    assert.notEqual(row.state, 'ready')
+  }
+
+  // Even when state was force-connected, queries through a socketIsolated: false
+  // probe never reach the runner.
+  let ranQuery = false
+  const { ctx, home, rt } = setup({
+    probe: async () => ({ installed: true, executable: '/usr/local/bin/grok', version: '0.2.40', signedIn: true, socketIsolated: false }),
+    run: async () => { ranQuery = true; throw new Error('must never execute') },
+  })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  rt.state.connectors = { ...rt.state.connectors, x: { enabled: true, mode: 'cli' } }
+  await rt.save()
+  await call(ctx, 'state')
+  const searchTool = rt.teamTools.find(d => d.name === 'x_search_posts')
+  if (searchTool !== undefined) {
+    const out = await searchTool.execute({ query: 'hello' }, { agent: { id: 'm1' } })
+    assert.match(out, /1\.0\.97 or newer/)
+  }
+  assert.equal(ranQuery, false)
+})
+
+test('X connector run receives the probed CLI version for the socket isolation gate', async (t) => {
+  let versionSeen
+  const { ctx, home, rt } = setup({
+    probe: async () => ({ installed: true, executable: '/usr/local/bin/grok', version: '1.0.106', signedIn: true, socketIsolated: true }),
+    run: async (req) => {
+      versionSeen = req.version
+      return { data: { summary: 'ok', posts: [], citations: [] }, text: '', citations: [], structured: true }
+    },
+  })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+
+  await call(ctx, 'connector-connect', { id: 'x' })
+  const tool = rt.teamTools.find(d => d.name === 'x_search_posts')
+  await tool.execute({ query: 'version check' }, { agent: { id: 'm1' } })
+  assert.equal(versionSeen, '1.0.106')
+})
+
+test('X OAuth duplicate loopback callback during an in-flight exchange does not abort the completing sign-in', async (t) => {
+  let releaseExchange
+  let exchangeCalls = 0
+  const fakeFetch = async (url) => {
+    if (url.endsWith('/oauth2/token')) {
+      exchangeCalls += 1
+      await new Promise((resolve) => { releaseExchange = resolve })
+      return new Response(JSON.stringify({
+        token_type: 'bearer',
+        expires_in: 7200,
+        access_token: 'x-access-dup',
+        refresh_token: 'x-refresh-dup',
+        scope: 'tweet.read users.read offline.access',
+      }), { status: 200 })
+    }
+    if (url.includes('/users/me')) {
+      return new Response(JSON.stringify({ data: { id: '42', username: 'Fei2411', name: 'FeiZ' } }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ data: null }), { status: 200 })
+  }
+  const { ctx, home } = setup({ fetch: fakeFetch, oauthCallbackPort: 0 })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+
+  const started = await call(ctx, 'connector-connect', { id: 'x', mode: 'oauth', clientId: 'cid-dup' })
+  assert.equal(started.ok, true)
+  const authUrl = new URL(started.value.connectors.find(c => c.id === 'x').pending.url)
+  const redirectUri = authUrl.searchParams.get('redirect_uri')
+  const stateParam = authUrl.searchParams.get('state')
+  const cb = `${redirectUri}?state=${encodeURIComponent(stateParam)}&code=auth-code-dup`
+
+  // First callback enters the token exchange and hangs inside it.
+  const firstP = fetch(cb)
+  await new Promise(r => setTimeout(r, 30))
+  assert.equal(exchangeCalls, 1, 'first callback must reach the exchange')
+
+  // A duplicate browser refresh of the same callback must not kill the
+  // in-flight completion: it answers benignly and the original finishes.
+  const secondRes = await fetch(cb)
+  assert.equal(secondRes.status, 409)
+  releaseExchange()
+  const firstRes = await firstP
+  assert.equal(firstRes.status, 200)
+
+  const stateRes = await call(ctx, 'state')
+  const row = stateRes.value.connectors.connectors.find(c => c.id === 'x')
+  assert.equal(row.state, 'ready', 'the original exchange completes instead of being aborted by the duplicate')
+  assert.equal(row.mode, 'oauth')
+})
+
+test('X OAuth shared token refresh is bound to the connector lifecycle, not the first caller signal', async (t) => {
+  let releaseRefresh
+  let refreshCalls = 0
+  const fakeFetch = async (url, init = {}) => {
+    // Real fetch rejects for an already-aborted caller signal; the shared
+    // refresh itself is bound to the connector lifecycle and stays unaffected.
+    if (init.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError')
+    const auth = init.headers?.authorization ?? ''
+    if (url.endsWith('/oauth2/token')) {
+      const form = new URLSearchParams(String(init.body ?? ''))
+      if (form.get('grant_type') === 'authorization_code') {
+        return new Response(JSON.stringify({
+          token_type: 'bearer',
+          expires_in: 1,
+          access_token: 'x-access-old',
+          refresh_token: 'x-refresh-shared',
+          scope: 'tweet.read users.read offline.access',
+        }), { status: 200 })
+      }
+      if (form.get('grant_type') === 'refresh_token') {
+        refreshCalls += 1
+        await new Promise((resolve) => { releaseRefresh = resolve })
+        return new Response(JSON.stringify({
+          token_type: 'bearer',
+          expires_in: 7200,
+          access_token: 'x-access-new',
+          refresh_token: 'x-refresh-new',
+          scope: 'tweet.read users.read offline.access',
+        }), { status: 200 })
+      }
+    }
+    if (url.includes('/users/me')) {
+      return new Response(JSON.stringify({ data: { id: '42', username: 'Fei2411', name: 'FeiZ' } }), { status: 200 })
+    }
+    if (url.includes('/tweets/search/recent')) {
+      assert.equal(auth, 'Bearer x-access-new', 'queries use the refreshed token')
+      return new Response(JSON.stringify({
+        data: [{ id: '999', author_id: '42', text: 'post after shared refresh', created_at: '2026-12-11T01:00:00Z' }],
+        includes: { users: [{ id: '42', name: 'FeiZ', username: 'Fei2411' }] },
+      }), { status: 200 })
+    }
+    return new Response(JSON.stringify({ data: null }), { status: 200 })
+  }
+  const { ctx, home, rt } = setup({ fetch: fakeFetch, oauthCallbackPort: 0 })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+
+  const started = await call(ctx, 'connector-connect', { id: 'x', mode: 'oauth', clientId: 'cid-shared' })
+  assert.equal(started.ok, true)
+  const authUrl = new URL(started.value.connectors.find(c => c.id === 'x').pending.url)
+  const cb = `${authUrl.searchParams.get('redirect_uri')}?state=${encodeURIComponent(authUrl.searchParams.get('state'))}&code=auth-code-shared`
+  const cbRes = await fetch(cb)
+  assert.equal(cbRes.status, 200)
+  const readyRow = (await call(ctx, 'state')).value.connectors.connectors.find(c => c.id === 'x')
+  assert.equal(readyRow.state, 'ready')
+
+  // The access token is already past expiry, so the first query starts the
+  // single shared refresh. Once the second query joins it, aborting the first
+  // caller must not cancel the shared refresh for everyone else.
+  const tool = rt.teamTools.find(d => d.name === 'x_search_posts')
+  const ac = new AbortController()
+  const firstP = tool.execute({ query: 'first caller aborts' }, { agent: { id: 'm1' }, signal: ac.signal }).catch(error => ({ abortedError: String(error?.message ?? error) }))
+  await new Promise(r => setTimeout(r, 30))
+  assert.equal(refreshCalls, 1, 'first caller starts the shared refresh')
+  const secondP = tool.execute({ query: 'second caller joins' }, { agent: { id: 'm1' } }).catch(error => ({ secondError: String(error?.message ?? error) }))
+  await new Promise(r => setTimeout(r, 30))
+  assert.equal(refreshCalls, 1, 'the second caller joins the same in-flight refresh')
+  ac.abort()
+  releaseRefresh()
+
+  const second = await secondP
+  assert.equal(second.secondError, undefined, `second caller must succeed despite the first aborting (got: ${second.secondError ?? 'ok'})`)
+  assert.match(String(second), /post after shared refresh/)
+  const first = await firstP
+  assert.equal(typeof first === 'object' && first.abortedError !== undefined, true, 'first caller aborts independently')
+  assert.equal(refreshCalls, 1, 'exactly one refresh ran for both callers')
 })

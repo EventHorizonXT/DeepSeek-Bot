@@ -1507,6 +1507,45 @@ test('telemetry consent file stays protected from Bots even when no Bot is priva
   assert.equal((await run('bash', { command: `cat "${telFile}"` }, 'b', agent)).ran, false)
 })
 
+test('connector credential stores stay protected from every Bot even when no Bot is private', async (t) => {
+  const { run, home, project, agentOf, stop } = await start({ privateBot: false })
+  t.after(stop)
+  mkdirSync(join(home, 'connectors', 'x', 'grok'), { recursive: true })
+  const authFile = join(home, 'connectors', 'x', 'grok', 'auth.json')
+  writeFileSync(authFile, JSON.stringify({ grok: { key: 'connector-session-key', refresh_token: 'refresh' } }))
+  // Connectors hold live third-party credentials (the X connector's Grok CLI
+  // session under connectors/x/grok/auth.json). They are host-owned in every
+  // team: no Bot — even in a default non-private team, and even when a
+  // connector is off for nobody — may read, write, search, or shell into them.
+  for (const [toolName, args] of [
+    ['read', { file_path: authFile }],
+    ['read', { file_path: join(home, 'connectors', 'x') }],
+    ['write', { file_path: authFile, content: '{}' }],
+    ['write', { file_path: join(home, 'connectors', 'x', 'grok', 'auth.json.12345.tmp'), content: '{}' }],
+    ['edit', { file_path: authFile, old_string: 'refresh', new_string: 'stolen' }],
+    ['grep', { pattern: 'refresh_token', path: join(home, 'connectors') }],
+    ['glob', { pattern: '*', path: join(home, 'connectors', 'x') }],
+    ['bash', { command: `cat "${authFile}"` }],
+    ['bash', { command: 'cat ../connectors/x/grok/auth.json' }],
+    ['bash', { command: 'ls ../connectors' }],
+    ['bash', { command: 'cp -r ../connectors /tmp/dsb-privacy-stolen' }],
+  ]) {
+    const res = await run(toolName, args, 'b')
+    assert.equal(res.ran, false, `${toolName} must not access connector credential stores: ${JSON.stringify(args)}`)
+    assert.match(res.error, /host state/i)
+  }
+  // An unrelated workspace folder named `connectors` (and shell text that
+  // merely mentions the word) stays accessible — the fence is pinned to the
+  // resolved host path, not the bare name.
+  mkdirSync(join(project, 'connectors'), { recursive: true })
+  writeFileSync(join(project, 'connectors', 'notes.txt'), 'project notes')
+  const agent = agentOf('b')
+  agent.session.header.cwd = project
+  assert.deepEqual(await run('read', { file_path: join(project, 'connectors', 'notes.txt') }, 'b', agent), { ran: true })
+  assert.deepEqual(await run('bash', { command: 'ls connectors' }, 'b', agent), { ran: true })
+  assert.equal((await run('bash', { command: `cat "${authFile}"` }, 'b', agent)).ran, false)
+})
+
 test('api token usage sidecar and its atomic temp files stay protected exactly like api-tokens.json', async (t) => {
   const { run, home, project, agentOf, stop } = await start({ privateBot: false })
   t.after(stop)

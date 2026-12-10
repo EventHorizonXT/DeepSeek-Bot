@@ -576,8 +576,8 @@ export async function searchPostsViaApi({
     expansions: 'author_id',
     'user.fields': 'name,username,verified',
   })
-  if (dates.from) params.set('start_time', `${dates.from}T00:00:00Z`)
-  if (dates.to) params.set('end_time', `${dates.to}T23:59:59Z`)
+  if (dates.fromDate) params.set('start_time', `${dates.fromDate}T00:00:00Z`)
+  if (dates.toDate) params.set('end_time', `${dates.toDate}T23:59:59Z`)
 
   const res = await xApiRequest(`/tweets/search/recent?${params.toString()}`, { token, apiBase, fetchImpl, signal })
   const usersMap = usersById(res.payload?.includes)

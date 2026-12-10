@@ -13,6 +13,8 @@ import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { createGunzip, createZstdDecompress } from 'node:zlib'
 import { cleanEnv, launchOf, probeVersion } from '../../local-agents/discover.js'
+import { ensureSecureSocketDir } from '../../local-agents/engines.js'
+import { assertGrokSocketIsolation, connectorLeaderSocket } from './runner.js'
 
 export const GROK_CLI_BASES = [
   'https://x.ai/cli',
@@ -440,6 +442,7 @@ export function parseGrokDeviceOutput(rawText) {
 
 export function startGrokLogin({
   executable,
+  version,
   platform = process.platform,
   env = process.env,
   grokHome,
@@ -448,6 +451,7 @@ export function startGrokLogin({
   launch = launchOf,
   startupTimeoutMs = LOGIN_STARTUP_TIMEOUT_MS,
   loginTimeoutMs = LOGIN_SESSION_TIMEOUT_MS,
+  secureSocketDir = ensureSecureSocketDir,
 } = {}) {
   if (!executable) {
     return Promise.reject(new Error('Grok CLI is not installed.'))
@@ -458,6 +462,18 @@ export function startGrokLogin({
   }
   if (signal?.aborted) {
     return Promise.reject(Object.assign(new Error('Grok CLI sign-in was canceled.'), { code: 'x/aborted' }))
+  }
+  // A sign-in written through the shared ~/.grok/leader.sock would interleave
+  // with the personal CLI's leader: the connector binds its own isolated
+  // socket, and a Grok CLI too old (or of unknown version) to support it is
+  // rejected before any child spawns rather than silently sharing.
+  let socket
+  try {
+    assertGrokSocketIsolation(version)
+    socket = connectorLeaderSocket(grokHome)
+    secureSocketDir(socket.dir)
+  } catch (error) {
+    return Promise.reject(error)
   }
 
   return new Promise((resolveReady, rejectReady) => {
@@ -496,7 +512,7 @@ export function startGrokLogin({
 
     let resolvedLaunch
     try {
-      resolvedLaunch = launch(executable, ['login', '--device-auth'], { platform })
+      resolvedLaunch = launch(executable, ['login', '--device-auth', '--leader-socket', socket.path], { platform })
     } catch (error) {
       signal?.removeEventListener('abort', onAbort)
       rejectReady(error)

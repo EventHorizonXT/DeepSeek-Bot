@@ -17,9 +17,15 @@ All tokens and client secrets (`CONNECTOR_X_ACCESS_TOKEN`, `CONNECTOR_X_REFRESH_
 
 Direct X API v2 search tiers are costly for individual users, and direct xAI OAuth bearer requests against `api.x.ai/v1/responses` can silently degrade `x_search` into unsourced text without citations. Grok Build CLI (`grok -p`) executes xAI's backend `x_search` toolset (`x_keyword_search`, `x_semantic_search`, `x_user_search`, `x_thread_fetch`) through Grok Build's own proxy using the user's existing Grok CLI sign-in, with built-in OAuth refresh and `--output-format json` / `--json-schema` structured output.
 
+## Connector-owned Grok credential namespace
+
+The Grok CLI connector never borrows, probes, or executes with the user's personal CLI credentials at `~/.grok/auth.json`. It owns a dedicated namespace at `<bot-home>/connectors/x/grok/` — `GROK_HOME` and `GROK_AUTH_PATH` are pinned inside it on every spawn, written only by the connector's own device sign-in flow, wiped on disconnect, and rebuilt by an explicit sign-in. The whole `<bot-home>/connectors/` tree is registered as host-owned storage (`privacyTier: 'host'` in `storage-manifest.js`), so no Bot — even in a default non-private team — can read, write, or search connector credentials via file tools, shells, or `run_code`.
+
+Every Grok invocation (device sign-in and headless queries alike) additionally pins its own `--leader-socket` derived with the same `grokLeaderSocket`/`ensureSecureSocketDir` helpers named Grok accounts use, so connector sessions never interleave with the personal CLI's shared `~/.grok/leader.sock`. Grok CLI older than `1.0.97` cannot isolate that socket: probing surfaces `socketIsolated: false`, and connect/sign-in/query paths **fail closed** with an actionable update error rather than silently sharing the global leader. The legacy-flag retry for older CLI dialects never drops `--leader-socket`.
+
 ## Isolation and execution contract
 
-Every X connector query invokes the discovered `grok` binary directly (`execFile`/`spawn`, no shell interpolation) inside a freshly created empty temp directory removed in `finally`, with an isolated `GROK_HOME` (pointing `GROK_AUTH_PATH` at the user's real `auth.json`), `cleanEnv()` (no leaked DS Bot or API keys), `--permission-mode dontAsk`, `--no-subagents`, `--no-memory`, `--deny` rules, and `--disallowed-tools` blocking all local filesystem, shell, web, MCP, and subagent tools plus `--disable-web-search`, `--max-turns 4`, and `--no-wait-for-background`. Older Grok CLI versions that reject newer flags automatically fall back once to the portable flag set and parse JSON from `text`.
+Every X connector query invokes the discovered `grok` binary directly (`execFile`/`spawn`, no shell interpolation) inside a freshly created empty temp directory removed in `finally`, with `GROK_HOME`/`GROK_AUTH_PATH` pinned to the connector-owned namespace (never the user's personal `~/.grok`), `cleanEnv()` (no leaked DS Bot or API keys), the isolated `--leader-socket`, `--permission-mode dontAsk`, `--no-subagents`, `--no-memory`, `--deny` rules, and `--disallowed-tools` blocking all local filesystem, shell, web, MCP, and subagent tools plus `--disable-web-search`, `--max-turns 4`, and `--no-wait-for-background`. Older Grok CLI versions that reject newer flags automatically fall back once to the portable flag set and parse JSON from `text`.
 
 Concurrency is capped at 3 parallel `grok` runs per host, and all active child processes abort cleanly on disconnect or plugin disposal.
 
@@ -35,5 +41,5 @@ Per-Bot connector switches (`state.connectors.x.offFor`) hide the exact `X_TOOL_
 
 ## Known limits
 
-- Read-only public X data only: no posting, liking, unfollowing, DMs, private accounts, or cursor-paginated full follower/following exports.
-- Grok Build returns model-synthesized structured summaries and citations rather than raw Twitter API v2 tweet payloads.
+- Grok CLI mode requires Grok CLI `1.0.97` or newer (the first release with `--leader-socket`); older installs are refused with an update prompt instead of sharing the personal CLI's leader socket.
+- Grok Build returns model-synthesized structured summaries and citations rather than raw Twitter API v2 tweet payloads; X Platform API modes cover full read/write timelines, bookmarks, posting, engagement, and DMs where granted scopes allow.
