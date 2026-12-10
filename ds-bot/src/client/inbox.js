@@ -4,11 +4,12 @@
 // Each waiting item pairs a quiet attribution eyebrow with the chat's own canonical
 // ViewCard in a single column so the user can triage top-to-bottom with zero nested boxes.
 import { createElement as h, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useOptionKeys } from 'deep-view/react'
+import { useOptionKeys as useBlueprintOptionKeys } from 'deep-view/react'
 import { BotAvatar, RoomAvatar } from './mark.js'
 import { SPRING_POP, SPRING_SHAPE, SPRING_TRAIL, Segmented, reducedMotion, spring } from './motion.js'
 import { Collapse } from './ui/popover.js'
-import { ViewCard } from './ui/card.js'
+import { DeepView } from './ui/deep-view.js'
+import { useOptionKeys } from './ui/deep-view-blocks.js'
 import { Dialog } from './ui/dialog.js'
 import { CheckIcon, ChevronRightIcon, CloseIcon } from './icons.js'
 import { Elapsed } from './cells.js'
@@ -61,6 +62,8 @@ function OptionKeyGuard() {
   const emptyRef = useRef(null)
   useOptionKeys(1, noop, emptyRef)
   useOptionKeys(1, noop, emptyRef)
+  useBlueprintOptionKeys(1, noop, emptyRef)
+  useBlueprintOptionKeys(1, noop, emptyRef)
   return null
 }
 
@@ -145,8 +148,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     return pending
   }
   const open = () => openItem(item, actions)
-  const compact = (label, onClick, { disabled = false, primary = true, dotTone = null } = {}) => h(ViewCard, {
-    wrap: false,
+  const compact = (label, onClick, { disabled = false, primary = true, dotTone = null } = {}) => h(DeepView, {
     as: 'div',
     className: 'bt-ib-compact-card',
     ariaLabel: summary || undefined,
@@ -292,9 +294,8 @@ function TriageCard({ item, bot, room, livePayload, generation, leavePhase, outc
       onKeyDownCapture: captureHeight,
     },
     scrub
-      ? h(ViewCard, {
+      ? h(DeepView, {
           settled: true,
-          inline: false,
           className: 'bt-ib-scrub-card',
           title: summary || who,
           ariaLabel: summary || who,

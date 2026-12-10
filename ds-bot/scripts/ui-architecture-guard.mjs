@@ -1,15 +1,14 @@
 // Guards DS Bot's canonical UI carrier architecture across `ds-bot/src/client/` and `app/ui/src/`.
 // Every product interaction family must compose from `ds-bot/src/client/ui/`:
-//   - Top surfaces / notices   -> `ui/island.js`   (DynamicIsland, IslandNotice, IslandPod, IslandPanel, IslandPager)
-//   - Every request card       -> `ui/card.js`     (ViewCard: host cards and, through `view-card.js`, show_view
-//                                                   blueprints; pending or settled, inline or raised)
-//   - Tool rows & dock stack   -> `ui/card.js`     (CardShell, CardDock)
-//   - Continuous & stepped     -> `ui/slider.js`   (Slider)
-//   - Centered modals          -> `ui/dialog.js`   (Dialog)
-//   - Anchored popovers/menus  -> `ui/popover.js`  (PopoverMenu, useAnchoredMenu, useInlineMenu, Collapse)
-//   - Settings & form controls -> `ui/controls.js` (Switch, SwitchRow, SettingSection, SettingCard, SettingRow,
-//                                                   Choice, SelectMenu, Segmented, InlineText, StatusAlert,
-//                                                   EmptyState, SearchInput)
+//   - Top surfaces / notices   -> `ui/island.js`           (DynamicIsland, IslandNotice, IslandPod, IslandPanel, IslandPager)
+//   - Every request card       -> `ui/deep-view.js`        (DeepView, DeepViewRow, BlueprintSlot; `deep-view-blueprint.js` wires show_view)
+//   - Declarative card blocks  -> `ui/deep-view-blocks.js` (DeepViewOptions, DeepViewFields, DeepViewCode, DeepViewDiff, DeepViewActions, DeepViewFileRows)
+//   - Continuous & stepped     -> `ui/slider.js`           (Slider)
+//   - Centered modals          -> `ui/dialog.js`           (Dialog)
+//   - Anchored popovers/menus  -> `ui/popover.js`          (PopoverMenu, useAnchoredMenu, useInlineMenu, Collapse)
+//   - Settings & form controls -> `ui/controls.js`         (Switch, SwitchRow, SettingSection, SettingCard, SettingRow,
+//                                                           Choice, SelectMenu, Segmented, InlineText, StatusAlert,
+//                                                           EmptyState, SearchInput)
 //
 // Detection is AST-based (`scripts/lib/ast-facts.mjs` over real `acorn` parses):
 // regexes cannot see through `const RE = /a\/\//` truncation, multiline or
@@ -28,11 +27,86 @@
 //
 // --write only lowers counts. Adding a new baseline entry must be done by hand so it shows in review.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { analyze } from './lib/ast-facts.mjs'
 
 const PLUGIN = resolve(import.meta.dirname, '..')
+
+function loadAcornOptional() {
+  const repoDir = resolve(PLUGIN, '..')
+  for (const anchor of [
+    join(PLUGIN, 'package.json'),
+    join(PLUGIN, 'dev', 'harness', 'package.json'),
+    join(repoDir, 'app', 'package.json'),
+  ]) {
+    try {
+      return createRequire(anchor)('acorn')
+    } catch {
+      // try next root
+    }
+  }
+  return null
+}
+
+const acorn = loadAcornOptional()
+
+function collectModuleSpecifiers(text) {
+  if (acorn) {
+    try {
+      const ast = acorn.parse(text, {
+        ecmaVersion: 'latest',
+        sourceType: 'module',
+        allowHashBang: true,
+      })
+      const specs = []
+      const walk = (node) => {
+        if (!node || typeof node !== 'object') return
+        if (
+          (node.type === 'ImportDeclaration'
+            || node.type === 'ExportNamedDeclaration'
+            || node.type === 'ExportAllDeclaration')
+          && node.source?.type === 'Literal'
+          && typeof node.source.value === 'string'
+        ) {
+          specs.push(node.source.value)
+        } else if (
+          node.type === 'ImportExpression'
+          && node.source?.type === 'Literal'
+          && typeof node.source.value === 'string'
+        ) {
+          specs.push(node.source.value)
+        } else if (
+          node.type === 'ImportExpression'
+          && node.source?.type === 'TemplateLiteral'
+          && node.source.expressions.length === 0
+          && node.source.quasis.length === 1
+        ) {
+          specs.push(node.source.quasis[0].value.cooked ?? node.source.quasis[0].value.raw ?? '')
+        }
+        for (const [k, v] of Object.entries(node)) {
+          if (k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue
+          if (Array.isArray(v)) {
+            for (const item of v) if (item && typeof item === 'object' && typeof item.type === 'string') walk(item)
+          } else if (v && typeof v === 'object' && typeof v.type === 'string') {
+            walk(v)
+          }
+        }
+      }
+      walk(ast)
+      return specs
+    } catch {
+      // Fall through to multiline regex on partial snippet inputs in unit tests.
+    }
+  }
+  const specs = []
+  for (const m of text.matchAll(FORBIDDEN_DEEP_VIEW_IMPORTS_RE)) {
+    const spec = m[1] ?? m[2] ?? m[3] ?? ''
+    if (spec) specs.push(spec)
+  }
+  return specs
+}
 const REPO = resolve(PLUGIN, '..')
 export const DEBT = join(PLUGIN, 'test', 'ui-architecture-debt.json')
 
@@ -103,6 +177,18 @@ export function stripComments(text) {
 }
 
 const isUiCarrier = file => file.startsWith('ds-bot/src/client/ui/')
+const DEEP_VIEW_CARRIERS = new Set([
+  'ds-bot/src/client/ui/deep-view.js',
+  'ds-bot/src/client/ui/deep-view-blocks.js',
+])
+const PURE_DEEP_VIEW_LAYER = new Set([
+  'ds-bot/src/client/ui/deep-view.js',
+  'ds-bot/src/client/ui/deep-view-blocks.js',
+  'ds-bot/src/client/request-registry.js',
+  'ds-bot/src/client/transcript-tail.js',
+])
+const FORBIDDEN_DEEP_VIEW_IMPORTS_RE = /\b(?:import|export)\s+[^;]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g
+const FORBIDDEN_SPECIFIER_RE = /^(?:deep-view(?:\/.*)?|(?:\.\.?\/)+(?:questions|secret-card|connectors|handoff-card|computer|model-menu|learning-card|btw|widget-cell|approval-card|deep-view-blueprint|plugin-tail)\.js)$/
 const squeeze = value => value.replace(/\s+/g, '')
 
 const TOP_BANNER_RE = /\bdsb-conn-banner\b|\bbt-top-banner\b/g
@@ -182,7 +268,7 @@ export const checks = {
   },
   cards: (file, text, facts) => {
     if (!file.endsWith('.js')) return []
-    if (file === 'ds-bot/src/client/ui/card.js') return []
+    if (DEEP_VIEW_CARRIERS.has(file)) return []
     const f = factsFor(file, text, facts)
     const out = []
     for (const el of f.elements) {
@@ -192,7 +278,7 @@ export const checks = {
   },
   cardComponents: (file, text, facts) => {
     if (!file.endsWith('.js')) return []
-    if (file === 'ds-bot/src/client/ui/card.js') return []
+    if (DEEP_VIEW_CARRIERS.has(file)) return []
     const f = factsFor(file, text, facts)
     const out = []
     const seen = new Set()
@@ -205,13 +291,22 @@ export const checks = {
     return out
   },
   cardFrames: (file, text, facts) => {
-    if (!file.endsWith('.js') || file === 'ds-bot/src/client/ui/card.js') return []
+    if (!file.endsWith('.js') || DEEP_VIEW_CARRIERS.has(file)) return []
     const f = factsFor(file, text, facts)
     const out = []
     for (const el of f.elements) {
       for (const token of classTokens(el)) if (CARD_FRAME_TOKENS.has(token)) out.push(`className:'${token}'`)
     }
     return out
+  },
+  deepViewImports: (file, text) => {
+    if (!file.endsWith('.js') || !PURE_DEEP_VIEW_LAYER.has(file)) return []
+    const bad = []
+    for (const spec of collectModuleSpecifiers(text)) {
+      const bare = spec.split(/[?#]/)[0]
+      if (FORBIDDEN_SPECIFIER_RE.test(bare)) bad.push(`import:'${bare}'`)
+    }
+    return bad
   },
   approvalCards: (file, text, facts) => {
     if (!file.endsWith('.js') || file === 'ds-bot/src/client/approval-card.js') return []

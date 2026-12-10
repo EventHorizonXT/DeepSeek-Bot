@@ -145,7 +145,8 @@ test('blocks newly invented docks, duplicate approved tags, extra classes, dead 
   // 5. Wrapping `composer` binding in Chat with an array or extra element fails desktopChatBindings anchor.
   const tamperedChatBinding = extractChatSlots(`
     export function Chat() {
-      const transcript = h(ChatErrorBoundary, {}, h(Transcript, {}))
+      const tail = useMemo(() => h(ChatTail, {}), [])
+      const transcript = h(ChatErrorBoundary, {}, h(Transcript, { tail }))
       const composer = [h(EvilBar, {}), h(ChatErrorBoundary, {}, h(ComposerArea, {}))]
       return h('div', { className: 'dsb-chat' },
         h('div', { className: 'dsb-classic-panels' },
@@ -157,10 +158,27 @@ test('blocks newly invented docks, duplicate approved tags, extra classes, dead 
   const chatBindingViolations = evaluateComposerSlots(allowlist, withChat(baseline, tamperedChatBinding))
   assert.ok(chatBindingViolations.some(v => v.includes('desktopChatBindings')), `got: ${chatBindingViolations}`)
 
+  // 5b. Unmemoized `tail` binding in Chat fails desktopChatTailMemo anchor.
+  const unmemoizedTail = extractChatSlots(`
+    export function Chat() {
+      const tail = h(ChatTail, {})
+      const transcript = h(ChatErrorBoundary, {}, h(Transcript, { tail }))
+      const composer = h(ChatErrorBoundary, {}, h(ComposerArea, {}))
+      return h('div', { className: 'dsb-chat' },
+        h('div', { className: 'dsb-classic-panels' },
+          h('section', { className: 'dsb-classic-conversation' }, transcript, composer)),
+        transcript,
+        composer)
+    }
+  `)
+  const tailMemoViolations = evaluateComposerSlots(allowlist, withChat(baseline, unmemoizedTail))
+  assert.ok(tailMemoViolations.some(v => v.includes('desktopChatTailMemo')), `got: ${tailMemoViolations}`)
+
   // 6. Direct sibling inserted in Chat right above composer.
   const chatSneak = extractChatSlots(`
     export function Chat() {
-      const transcript = h(ChatErrorBoundary, {}, h(Transcript, {}))
+      const tail = useMemo(() => h(ChatTail, {}), [])
+      const transcript = h(ChatErrorBoundary, {}, h(Transcript, { tail }))
       const composer = h(ChatErrorBoundary, {}, h(ComposerArea, {}))
       return h('div', { className: 'dsb-chat' },
         h('div', { className: 'dsb-classic-panels' },
@@ -191,7 +209,8 @@ test('blocks newly invented docks, duplicate approved tags, extra classes, dead 
   // 8. Dummy `.dsb-classic-conversation` tucked inside a prop object does NOT satisfy the classic anchor.
   const deadPropAnchor = extractChatSlots(`
     export function Chat() {
-      const transcript = h(ChatErrorBoundary, {}, h(Transcript, {}))
+      const tail = useMemo(() => h(ChatTail, {}), [])
+      const transcript = h(ChatErrorBoundary, {}, h(Transcript, { tail }))
       const composer = h(ChatErrorBoundary, {}, h(ComposerArea, {}))
       return h('div', { className: 'dsb-chat' },
         h('div', { className: 'dsb-classic-panels', deadCode: h('section', { className: 'dsb-classic-conversation' }, transcript, composer) },
@@ -226,25 +245,25 @@ test('blocks DSH slot bypasses: direct register/inject, computed properties, dyn
 
   const evasionSamples = [
     // Smuggling a second ctx.slots.register inside a canonical-looking shadow definition
-    `const shadow = (name, opts, comp) => ctx.slots.inject(name, () => { ctx.slots.register({ name: 'conversation.input.dock', id: 'evil-smuggle' }, EvilSmuggle); return ctx.slots.register({ name, ...opts }, comp) }); shadow('conversation.composer.dock', { id: 'btw' }, BtwDock)`,
-    `const shadow = (name, opts, comp) => ctx.slots.inject(name, () => ctx.slots.register({ name, ...opts, extra: ctx.slots.register({ name: 'conversation.input.dock', id: 'evil-arg' }, EvilArg) }, comp)); shadow('conversation.composer.dock', { id: 'btw' }, BtwDock)`,
+    `const shadow = (name, opts, comp) => ctx.slots.inject(name, () => { ctx.slots.register({ name: 'conversation.input.dock', id: 'evil-smuggle' }, EvilSmuggle); return ctx.slots.register({ name, ...opts }, comp) }); shadow('conversation.composer.dock', { id: 'btw' }, Nothing)`,
+    `const shadow = (name, opts, comp) => ctx.slots.inject(name, () => ctx.slots.register({ name, ...opts, extra: ctx.slots.register({ name: 'conversation.input.dock', id: 'evil-arg' }, EvilArg) }, comp)); shadow('conversation.composer.dock', { id: 'btw' }, Nothing)`,
     // Postfix increment + division before shadow() — defeated hand-rolled regex lexers!
-    `x++ / 1; shadow('conversation.input.dock', { id: 'evil-div' }, EvilDiv); /x/.test(y); shadow('conversation.composer.dock', { id: 'btw' }, BtwDock)`,
+    `x++ / 1; shadow('conversation.input.dock', { id: 'evil-div' }, EvilDiv); /x/.test(y); shadow('conversation.composer.dock', { id: 'btw' }, Nothing)`,
     // Direct ctx.slots.register with object { name } and ctx.slots.inject
-    `ctx.slots.register({ name: 'conversation.input.dock', id: 'evil-reg' }, EvilReg); shadow('conversation.composer.dock', { id: 'btw' }, BtwDock)`,
-    `ctx.slots.inject('conversation.input.dock', () => EvilInject); shadow('conversation.composer.dock', { id: 'btw' }, BtwDock)`,
+    `ctx.slots.register({ name: 'conversation.input.dock', id: 'evil-reg' }, EvilReg); shadow('conversation.composer.dock', { id: 'btw' }, Nothing)`,
+    `ctx.slots.inject('conversation.input.dock', () => EvilInject); shadow('conversation.composer.dock', { id: 'btw' }, Nothing)`,
     // Dynamic variable slot name & computed property access on ctx.slots
-    `const name = 'conversation.input.dock'; ctx.slots.register({ name, id: 'evil-var' }, EvilVar); shadow('conversation.composer.dock', { id: 'btw' }, BtwDock)`,
-    `ctx.slots['register']({ name: 'conversation.input.dock', id: 'evil-comp' }, EvilComp); shadow('conversation.composer.dock', { id: 'btw' }, BtwDock)`,
-    `ctx.slots[dynMethod]({ name: 'conversation.input.dock' }, EvilDyn); shadow('conversation.composer.dock', { id: 'btw' }, BtwDock)`,
+    `const name = 'conversation.input.dock'; ctx.slots.register({ name, id: 'evil-var' }, EvilVar); shadow('conversation.composer.dock', { id: 'btw' }, Nothing)`,
+    `ctx.slots['register']({ name: 'conversation.input.dock', id: 'evil-comp' }, EvilComp); shadow('conversation.composer.dock', { id: 'btw' }, Nothing)`,
+    `ctx.slots[dynMethod]({ name: 'conversation.input.dock' }, EvilDyn); shadow('conversation.composer.dock', { id: 'btw' }, Nothing)`,
     // Hex escape & untagged template literal & string concatenation
-    `shadow('conversation.input.\\x64ock', { id: 'evil-esc' }, EvilEsc); shadow('conversation.composer.dock', { id: 'btw' }, BtwDock)`,
-    'shadow(`conversation.input.dock`, { id: `evil-tpl` }, EvilTpl); shadow("conversation.composer.dock", { id: "btw" }, BtwDock)',
-    `shadow('conversation.' + 'input.dock', { id: 'evil-cat' }, EvilCat); shadow('conversation.composer.dock', { id: 'btw' }, BtwDock)`,
+    `shadow('conversation.input.\\x64ock', { id: 'evil-esc' }, EvilEsc); shadow('conversation.composer.dock', { id: 'btw' }, Nothing)`,
+    'shadow(`conversation.input.dock`, { id: `evil-tpl` }, EvilTpl); shadow("conversation.composer.dock", { id: "btw" }, Nothing)',
+    `shadow('conversation.' + 'input.dock', { id: 'evil-cat' }, EvilCat); shadow('conversation.composer.dock', { id: 'btw' }, Nothing)`,
     // Optional call, alias, and .call
-    `shadow?.('conversation.input.dock', { id: 'evil-opt' }, EvilOpt); shadow('conversation.composer.dock', { id: 'btw' }, BtwDock)`,
-    `const s = shadow; s('conversation.input.dock', { id: 'evil-alias' }, EvilAlias); shadow('conversation.composer.dock', { id: 'btw' }, BtwDock)`,
-    `shadow.call(null, 'conversation.input.dock', { id: 'evil-call' }, EvilCall); shadow('conversation.composer.dock', { id: 'btw' }, BtwDock)`,
+    `shadow?.('conversation.input.dock', { id: 'evil-opt' }, EvilOpt); shadow('conversation.composer.dock', { id: 'btw' }, Nothing)`,
+    `const s = shadow; s('conversation.input.dock', { id: 'evil-alias' }, EvilAlias); shadow('conversation.composer.dock', { id: 'btw' }, Nothing)`,
+    `shadow.call(null, 'conversation.input.dock', { id: 'evil-call' }, EvilCall); shadow('conversation.composer.dock', { id: 'btw' }, Nothing)`,
   ]
 
   for (const sample of evasionSamples) {
