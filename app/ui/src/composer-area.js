@@ -32,6 +32,7 @@ import {
 } from './failed-send-bar.js'
 import { DesktopQueueDock } from './queue-dock.js'
 import { CardErrorBoundary } from './error-boundary.js'
+import { CONVERSATION_INPUT_RIGHT_SLOT, SlotEntryView, slots, useSlotEntries } from './slots.js'
 import { SubagentReadOnlyBar } from './subagent-viewer.js'
 
 const STAGED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
@@ -40,27 +41,18 @@ const FALLBACK_MAX_ATTACHMENT_BYTES = 16 * 1024 * 1024
 const FALLBACK_MAX_BATCH_BYTES = 64 * 1024 * 1024
 const stagedByteCost = (size, isImage) => (isImage ? Math.ceil(size / 3) * 4 : size)
 
+const posOr = (v, fallback) => (Number.isFinite(v) && v > 0 ? v : fallback)
+
 export function attachmentLimitsOf(roster) {
   const raw = roster?.imageLimits
-  const maxImageBytes = Number.isFinite(raw?.maxImageBytes) && raw.maxImageBytes > 0
-    ? raw.maxImageBytes
-    : FALLBACK_MAX_ATTACHMENT_BYTES
-  const maxFileBytes = Number.isFinite(raw?.maxFileBytes) && raw.maxFileBytes > 0
-    ? raw.maxFileBytes
-    : FALLBACK_MAX_ATTACHMENT_BYTES
-  const maxBatchBytes = Number.isFinite(raw?.maxBatchBytes) && raw.maxBatchBytes > 0
-    ? raw.maxBatchBytes
-    : FALLBACK_MAX_BATCH_BYTES
-  const maxImagesPerMessage = Number.isFinite(raw?.maxImagesPerMessage) && raw.maxImagesPerMessage > 0
-    ? raw.maxImagesPerMessage
-    : null
-  const maxMessageImageBytes = Number.isFinite(raw?.maxMessageImageBytes) && raw.maxMessageImageBytes > 0
-    ? raw.maxMessageImageBytes
-    : null
-  const imageTypes = Array.isArray(raw?.mediaTypes) && raw.mediaTypes.length > 0
-    ? new Set(raw.mediaTypes)
-    : STAGED_IMAGE_TYPES
-  return { maxImageBytes, maxFileBytes, maxBatchBytes, maxImagesPerMessage, maxMessageImageBytes, imageTypes }
+  return {
+    maxImageBytes: posOr(raw?.maxImageBytes, FALLBACK_MAX_ATTACHMENT_BYTES),
+    maxFileBytes: posOr(raw?.maxFileBytes, FALLBACK_MAX_ATTACHMENT_BYTES),
+    maxBatchBytes: posOr(raw?.maxBatchBytes, FALLBACK_MAX_BATCH_BYTES),
+    maxImagesPerMessage: posOr(raw?.maxImagesPerMessage, null),
+    maxMessageImageBytes: posOr(raw?.maxMessageImageBytes, null),
+    imageTypes: Array.isArray(raw?.mediaTypes) && raw.mediaTypes.length > 0 ? new Set(raw.mediaTypes) : STAGED_IMAGE_TYPES,
+  }
 }
 const EMPTY_OBJ = {}
 const EMPTY_LIST = Object.freeze([])
@@ -657,6 +649,7 @@ export const Composer = memo(function Composer({
   useWork,
   useSessions,
   useSessionQueues,
+  hiddenQueueIds = null,
   useRescuedDrafts,
 }) {
   const roster = useRoster(value => value)
@@ -2260,8 +2253,11 @@ export const Composer = memo(function Composer({
       : isAgentChat ? t('Workspace files') : t('Mention a Bot')
 
   const userQueuedIds = useMemo(
-    () => (Array.isArray(sessionQueue) ? sessionQueue.filter(item => item?.source?.kind === 'user').map(item => item.id) : EMPTY_LIST),
-    [sessionQueue],
+    () => (Array.isArray(sessionQueue)
+      ? sessionQueue.filter(item => item?.source?.kind === 'user'
+        && !(hiddenQueueIds && (hiddenQueueIds.has(item.id) || (item.source?.rpcId && hiddenQueueIds.has(item.source.rpcId))))).map(item => item.id)
+      : EMPTY_LIST),
+    [sessionQueue, hiddenQueueIds],
   )
   const canSteerQueuedEmpty = !disabled
     && text === ''
@@ -2408,7 +2404,14 @@ export const Composer = memo(function Composer({
     }
   }
 
+  const inputRightEntries = useSlotEntries(slots, CONVERSATION_INPUT_RIGHT_SLOT)
   const trailingControls = h('div', { className: 'dsb-composer-trailing' },
+    inputRightEntries.map((entry, idx) => h(SlotEntryView, {
+      key: entry.id ?? entry.order ?? idx,
+      name: CONVERSATION_INPUT_RIGHT_SLOT,
+      entry,
+      owner: { sessionId, inputActions, disabled },
+    })),
     !isAgentChat && isBotDm ? h(ContextMeter, {
       pressure: classicControls?.contextPressure,
       breakdown: classicControls?.contextBreakdown,
@@ -2548,6 +2551,7 @@ export const ComposerArea = memo(function ComposerArea({
   viewingSubagent,
   dmWriting,
   pendingQueue,
+  hiddenQueueIds = null,
   composerRootRef,
   addFilesRef,
   withdrawRef,
@@ -2626,6 +2630,7 @@ export const ComposerArea = memo(function ComposerArea({
       readOnly,
       useSessionQueues,
       pendingQueue,
+      hiddenQueueIds,
       actions,
       classic: isClassic,
       onWithdraw,
@@ -2655,6 +2660,7 @@ export const ComposerArea = memo(function ComposerArea({
         useWork,
         useSessions: hooks.useSessions,
         useSessionQueues,
+        hiddenQueueIds,
         useRescuedDrafts: hooks.useRescuedDrafts,
       }))
 })
