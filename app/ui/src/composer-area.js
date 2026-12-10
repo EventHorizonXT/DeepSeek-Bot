@@ -1,37 +1,22 @@
 import { createElement as h, Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { call } from '../../../ds-bot/src/client/api.js'
-import { BtwDock } from '../../../ds-bot/src/client/btw.js'
 import { ComposerPlus, ComposerVoice } from '../../../ds-bot/src/client/composer.js'
-import { AppAccessDock, ComputerHandoffDock } from '../../../ds-bot/src/client/computer.js'
-import { ConnectorDock, MailDock } from '../../../ds-bot/src/client/connectors.js'
 import { chatOfSession, keepDraft, keepDraftText, readDraftQuotes, readDraftText, takeDraft } from '../../../ds-bot/src/client/draft-keep.js'
 import { lruGet, lruSet } from '../../../ds-bot/src/client/lru.js'
 import { fileExtension, fileSizeText } from '../../../ds-bot/src/client/dsh-primitives.js'
 import { isImeComposing, runningEnterMode, sendsOnEnter, submitModeForKey } from '../../../ds-bot/src/client/enter-key.js'
-import { HandoffDock } from '../../../ds-bot/src/client/handoff-card.js'
 import { hostText, t } from '../../../ds-bot/src/client/i18n.js'
 import { ArrowUpIcon, CloseIcon, FileIcon, FolderIcon, PaperclipIcon, PlusIcon, StopIcon, TerminalIcon } from '../../../ds-bot/src/client/icons.js'
-import { LearningDock } from '../../../ds-bot/src/client/learning-card.js'
-import { MemberDock } from '../../../ds-bot/src/client/member-status.js'
-import { ModelChoiceDock } from '../../../ds-bot/src/client/model-menu.js'
 import { stepMenuFocus, useLinger, useViewport, viewBottom } from '../../../ds-bot/src/client/motion.js'
 import { hasEscapeLayer } from '../../../ds-bot/src/client/overlay-hooks.js'
 import { PasteCard, foldPastedText, pastedName } from '../../../ds-bot/src/client/paste-card.js'
 import { mergeRescuedDraft, readRescuedForChat } from '../../../ds-bot/src/client/question-draft.js'
-import { QuestionDock } from '../../../ds-bot/src/client/questions.js'
-import { SecretDock } from '../../../ds-bot/src/client/secret-card.js'
 import { newSendRequestId } from '../../../ds-bot/src/client/send-request.js'
-import { matchSideEnter, parseSideLine, submitSide } from '../../../ds-bot/src/client/side-model.js'
-import { STORAGE } from '../../../ds-bot/src/client/storage.js'
+import { parseNewPartLine } from '../../../ds-bot/src/client/new-part-syntax.js'
 import { composeQuotedMessage, quotePreviewText } from '../../../ds-bot/src/client/text-annotation.js'
-import { WidgetDock } from '../../../ds-bot/src/client/widget-cell.js'
-import { WorkPauseDock } from '../../../ds-bot/src/client/work-pause-card.js'
-import { CardDock } from '../../../ds-bot/src/client/ui/card.js'
-import { ApprovalDock } from './approval-dock.js'
 import { ClassicControls, ContextMeter } from './classic-controls.js'
 import { ClassicSessionFeedbackDialog } from './classic-feedback.js'
-import { ClassicPlanReviewDock, ClassicQuestionDock } from './classic-questions.js'
 import { ComposerMenu, activeComposerTrigger, applyTriggerText, buildComposerMenuItems, buildSlashCommands, resolveClassicCommand } from './composer-menus.js'
 import { ImageLightbox } from './image-lightbox.js'
 import {
@@ -82,26 +67,9 @@ const EMPTY_LIST = Object.freeze([])
 const EMPTY_WORK = { bots: {}, approvals: [] }
 const EMPTY_SESSIONS = { ids: [], byId: {} }
 const NO_OBJ_HOOK = selector => selector(EMPTY_OBJ)
-const NO_LIST_HOOK = selector => selector(EMPTY_LIST)
 const NO_WORK_HOOK = selector => selector(EMPTY_WORK)
 const NO_SESSIONS_HOOK = selector => selector(EMPTY_SESSIONS)
 
-const MemoMemberDock = memo(MemberDock)
-const MemoModelChoiceDock = memo(ModelChoiceDock)
-const MemoQuestionDock = memo(QuestionDock)
-const MemoWidgetDock = memo(WidgetDock)
-const MemoSecretDock = memo(SecretDock)
-const MemoConnectorDock = memo(ConnectorDock)
-const MemoMailDock = memo(MailDock)
-const MemoWorkPauseDock = memo(WorkPauseDock)
-const MemoHandoffDock = memo(HandoffDock)
-const MemoComputerHandoffDock = memo(ComputerHandoffDock)
-const MemoAppAccessDock = memo(AppAccessDock)
-const MemoApprovalDock = memo(ApprovalDock)
-const MemoClassicPlanReviewDock = memo(ClassicPlanReviewDock)
-const MemoClassicQuestionDock = memo(ClassicQuestionDock)
-const MemoBtwDock = memo(BtwDock)
-const MemoLearningDock = memo(LearningDock)
 const MemoDesktopQueueDock = memo(DesktopQueueDock)
 const MemoSubagentReadOnlyBar = memo(SubagentReadOnlyBar)
 
@@ -351,8 +319,9 @@ function filesFromClipboard(clipboardData) {
 
 // What the Bot views' voice/quote/paste helpers ask of a composer:
 // where the caret is, text insertion at caret, and focusing the textarea.
-function useInput(field, textRef, setText, setCaret, onEdit) {
+function useInput(field, textRef, setText, setCaret, onEdit, insertQuote) {
   return useMemo(() => ({
+    insertQuote,
     captureInsertion: () => (field.current ? { start: field.current.selectionStart, end: field.current.selectionEnd } : null),
     insertText: (value, at) => {
       const current = textRef.current ?? ''
@@ -374,7 +343,7 @@ function useInput(field, textRef, setText, setCaret, onEdit) {
       else restore()
       return true
     },
-  }), [field, textRef, setText, setCaret, onEdit])
+  }), [field, textRef, setText, setCaret, onEdit, insertQuote])
 }
 
 const draftQuotesByChat = new Map()
@@ -759,6 +728,7 @@ export const Composer = memo(function Composer({
   const draftEditSeqRef = useRef(0)
   const steeringRef = useRef(false)
   const submittingSideRef = useRef(false)
+  const submittingNewPartRef = useRef(false)
   const uploadPromisesRef = useRef(undefined)
   if (uploadPromisesRef.current === undefined) uploadPromisesRef.current = new Map()
   const uploadControllersRef = useRef(undefined)
@@ -817,7 +787,6 @@ export const Composer = memo(function Composer({
       if (draft.chatKey === chatKeyRef.current) draft.textEdited = true
     }
   }, [])
-  const inputActions = useInput(field, textRef, setText, setCaret, noteTextEdit)
   const syncSavedQuotes = useCallback((targetKey, list, { forceMemory = false } = {}) => {
     if (!targetKey) return
     const scopeId = draftScopeIdRef.current
@@ -868,31 +837,33 @@ export const Composer = memo(function Composer({
     persistCurrentQuotes(next)
     setQuotes(next)
   }, [persistCurrentQuotes])
+  const insertQuote = useCallback((raw, annotation = '') => {
+    const excerpt = String(raw ?? '').trim()
+    if (excerpt === '') return false
+    const note = String(annotation ?? '').trim()
+    draftEditSeqRef.current += 1
+    const entry = { id: nextQuoteId(), quote: excerpt, note }
+    const next = [...(quotesRef.current ?? []), entry]
+    quotesRef.current = next
+    persistCurrentQuotes(next)
+    setQuotes(next)
+    const focusComposer = () => {
+      const node = field.current
+      if (!node) return
+      node.focus?.()
+      const pos = (textRef.current ?? '').length
+      node.setSelectionRange?.(pos, pos)
+    }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focusComposer)
+    else focusComposer()
+    return true
+  }, [persistCurrentQuotes])
+  const inputActions = useInput(field, textRef, setText, setCaret, noteTextEdit, insertQuote)
   useEffect(() => {
     if (!insertQuoteRef) return undefined
-    insertQuoteRef.current = (raw, annotation = '') => {
-      const excerpt = String(raw ?? '').trim()
-      if (excerpt === '') return false
-      const note = String(annotation ?? '').trim()
-      draftEditSeqRef.current += 1
-      const entry = { id: nextQuoteId(), quote: excerpt, note }
-      const next = [...(quotesRef.current ?? []), entry]
-      quotesRef.current = next
-      persistCurrentQuotes(next)
-      setQuotes(next)
-      const focusComposer = () => {
-        const node = field.current
-        if (!node) return
-        node.focus?.()
-        const pos = (textRef.current ?? '').length
-        node.setSelectionRange?.(pos, pos)
-      }
-      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focusComposer)
-      else focusComposer()
-      return true
-    }
+    insertQuoteRef.current = insertQuote
     return () => { insertQuoteRef.current = undefined }
-  }, [insertQuoteRef, persistCurrentQuotes])
+  }, [insertQuoteRef, insertQuote])
   useEffect(() => {
     if (!insertTextRef) return undefined
     insertTextRef.current = (value) => {
@@ -1036,7 +1007,7 @@ export const Composer = memo(function Composer({
         }
       }
     }
-    field.current?.focus?.()
+    field.current?.focus?.({ preventScroll: true })
   }, [chatKey, sessionId, disabled])
   useEffect(() => { if (!running) setStopping(false) }, [running, sessionId])
   useEffect(() => {
@@ -1320,7 +1291,7 @@ export const Composer = memo(function Composer({
       setReferenceTrigger({ start, end })
       setDismissedKey(null)
       setMenuIndex(0)
-      field.current?.focus?.()
+      field.current?.focus?.({ preventScroll: true })
     })
   }, [feed, sessionId, inputActions])
 
@@ -1428,7 +1399,7 @@ export const Composer = memo(function Composer({
       if (files.length === 0 && skippedDirs === 0) return
       event.preventDefault()
       addFilesLatestRef.current?.(files, skippedDirs > 0 ? { skippedDirs } : null)
-      field.current?.focus?.()
+      field.current?.focus?.({ preventScroll: true })
     }
     document.addEventListener('paste', onDocPaste)
     return () => document.removeEventListener('paste', onDocPaste)
@@ -1443,7 +1414,7 @@ export const Composer = memo(function Composer({
     setText(merged)
     setCaret(merged.length)
     const focusEnd = () => {
-      field.current?.focus?.()
+      field.current?.focus?.({ preventScroll: true })
       field.current?.setSelectionRange?.(merged.length, merged.length)
     }
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focusEnd)
@@ -1596,7 +1567,7 @@ export const Composer = memo(function Composer({
     setFailedSends(nextList)
     setError(null)
     const focusEnd = () => {
-      field.current?.focus?.()
+      field.current?.focus?.({ preventScroll: true })
       field.current?.setSelectionRange?.(nextText.length, nextText.length)
     }
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focusEnd)
@@ -1771,8 +1742,68 @@ export const Composer = memo(function Composer({
     else if (triggerKey) setDismissedKey(triggerKey)
   }
 
+  // Unified `/new-part` execution shared by both `/` menu selection and `submit()` so menu picks
+  // preserve trailing `@Bot` args, refuse attachments/quotes, and keep the draft when Bots are busy.
+  const executeNewPart = async (effectiveLine) => {
+    const rawLine = String(effectiveLine ?? '').trim()
+    if (isAgentChat || parseNewPartLine(rawLine) === null) return false
+    const stagedQuotes = (quotesRef.current ?? []).slice()
+    const items = attachmentsRef.current.slice()
+    if (disabled) return true
+    if (submittingNewPartRef.current) return true
+    submittingNewPartRef.current = true
+    setError(null)
+    const originChatId = chatId
+    const originChatKey = chatKey
+    const originSessionId = sessionId
+    const submitEditSeq = draftEditSeqRef.current
+    const startDraftRev = originChatId ? (draftRevision(originChatId) ?? 0) : null
+    try {
+      const { matchNewPartEnter, submitNewPart } = await import('../../../ds-bot/src/client/new-part-model.js')
+      const claim = await matchNewPartEnter(rosterRef.current, originSessionId, rawLine, {
+        attachments: items.length,
+        quotes: stagedQuotes.length,
+      })
+      if (claim === undefined) return false
+      await submitNewPart({
+        roster: rosterRef.current,
+        sessionId: originSessionId,
+        line: rawLine,
+        attachments: items,
+        quotes: stagedQuotes.length,
+        actions,
+      })
+      const untouchedLive = mountedRef.current
+        && chatKeyRef.current === originChatKey
+        && draftEditSeqRef.current === submitEditSeq
+      if (untouchedLive) {
+        textRef.current = ''
+        setText('')
+        setCaret(0)
+        if (originChatId) writeDraft({ chatId: originChatId, part: originSessionId, text: '', files: [] })
+      } else if (originChatId && (draftRevision(originChatId) ?? 0) === startDraftRev) {
+        writeDraft({ chatId: originChatId, part: originSessionId, text: '', files: [] })
+      }
+      return true
+    } catch (failure) {
+      if (mountedRef.current && chatKeyRef.current === originChatKey) {
+        setError(hostText(failure?.message ?? String(failure)))
+      }
+      return true
+    } finally {
+      submittingNewPartRef.current = false
+    }
+  }
+
   const selectMenuItem = (item, { via = 'click' } = {}) => {
     if (!item || !trigger) return
+    if (item.key === 'cmd:new-part') {
+      const { text: effectiveText } = applyTriggerText(text, trigger, '/new-part')
+      setReferenceTrigger(null)
+      if (triggerKey) setDismissedKey(triggerKey)
+      void executeNewPart(effectiveText)
+      return
+    }
     noteTextEdit()
     setReferenceTrigger(null)
     setDismissedKey(null)
@@ -1785,7 +1816,7 @@ export const Composer = memo(function Composer({
       setText(nextText)
       setCaret(nextCaret)
       const focusCaret = () => {
-        field.current?.focus?.()
+        field.current?.focus?.({ preventScroll: true })
         field.current?.setSelectionRange?.(nextCaret, nextCaret)
       }
       if (typeof requestAnimationFrame === 'function') requestAnimationFrame(focusCaret)
@@ -1821,8 +1852,10 @@ export const Composer = memo(function Composer({
   const hasErrorAttachment = attachments.some(item => item.status === 'error')
   const attachmentSendBlocked = hasUploadingAttachment || hasErrorAttachment
   const isSending = (key, value, items) => [...activeSends].some(draft => sameSendDraft(draft, key, value, items))
-  const canSend = !disabled && !isSending(chatKey, composeQuotedMessage(quotes, text.trim()), attachments)
-    && !attachmentSendBlocked && (text.trim() !== '' || quotes.length > 0 || attachments.length > 0)
+  const hasDraft = text.trim() !== '' || quotes.length > 0 || attachments.length > 0
+  const sendingCurrentDraft = hasDraft && isSending(chatKey, composeQuotedMessage(quotes, text.trim()), attachments)
+  const sendBlocked = attachmentSendBlocked || (disabled && hasDraft)
+  const canSend = !disabled && !sendingCurrentDraft && !attachmentSendBlocked && hasDraft
   const submit = async (options = {}) => {
     const rawValue = text.trim()
     const stagedQuotes = (quotesRef.current ?? []).slice()
@@ -1847,7 +1880,8 @@ export const Composer = memo(function Composer({
     // In Bot DM & group chats, intercept `/side` (with or without arguments) via side-model:
     // refuses cleanly in group chats, with attachments, or when empty; asks `side-ask` with
     // `recent: true` and opens the side chat instead of leaking `/side ...` to the main thread.
-    if (!isAgentChat && stagedQuotes.length === 0) {
+    if (!isAgentChat && stagedQuotes.length === 0 && (rawValue === '/side' || /^\/side\s/.test(rawValue))) {
+      const { matchSideEnter, parseSideLine, submitSide } = await import('../../../ds-bot/src/client/side-model.js')
       const parsedSide = parseSideLine(rawValue)
       if (parsedSide !== null) {
         if (submittingSideRef.current) return
@@ -1887,6 +1921,12 @@ export const Composer = memo(function Composer({
           submittingSideRef.current = false
         }
       }
+    }
+    // In Bot DM & group chats, intercept `/new-part` (and localized aliases, with or without
+    // `@Bot` targets in groups) before generic bare-command or plain-message dispatch so
+    // `/new-part @Bot` executes cleanly and validation/busy refusals preserve the draft.
+    if (!isAgentChat && parseNewPartLine(rawValue) !== null) {
+      if (await executeNewPart(rawValue)) return
     }
     // In Bot & group chats, submitting a bare local slash command (e.g. `/goal`,
     // `/new-part`, `/scheduled-task`, `/details`, `/shortcuts`) executes its action directly
@@ -2487,11 +2527,13 @@ export const Composer = memo(function Composer({
       type: 'button',
       className: 'dsb-send',
       disabled: !canSend,
-      'data-blocked': attachmentSendBlocked ? '' : undefined,
-      'aria-label': sendLabel,
-      title: sendLabel,
+      'aria-busy': sendingCurrentDraft || undefined,
+      'data-sending': sendingCurrentDraft ? '' : undefined,
+      'data-blocked': !sendingCurrentDraft && sendBlocked ? '' : undefined,
+      'aria-label': sendingCurrentDraft ? t('Sending…') : sendLabel,
+      title: sendingCurrentDraft ? t('Sending…') : sendLabel,
       onClick: () => { void submit({ mode: running ? runningEnter : undefined }) },
-    }, h(ArrowUpIcon)))
+    }, sendingCurrentDraft ? h('span', { className: 'dsb-send-spin', 'aria-hidden': true }) : h(ArrowUpIcon)))
 
   return h('div', { className: 'dsb-composer-wrap' },
     h(FailedSendBar, {
@@ -2527,7 +2569,7 @@ export const Composer = memo(function Composer({
         if (typeof event.currentTarget?.contains === 'function' && !event.currentTarget.contains(target)) return
         if (typeof target.closest === 'function' && target.closest('textarea, input, button, a, select, label, [role="button"], [role="slider"], [contenteditable="true"]')) return
         event.preventDefault()
-        field.current?.focus?.()
+        field.current?.focus?.({ preventScroll: true })
       },
     },
     h('input', { ref: fileInput, type: 'file', multiple: true, hidden: true, disabled, tabIndex: -1, onChange: onFilePick }),
@@ -2584,12 +2626,11 @@ export const Composer = memo(function Composer({
         trailingControls)))
 })
 
-// Bottom area (all Docks, Queue Dock, and Composer). Isolated from the live streaming
-// session subscription so streaming tokens never re-render the composer or any dock.
+// Bottom area (Member status line, Queue Dock, and Composer). All business cards live
+// in the conversation transcript tail (`ChatTail`); isolated from streaming frames.
 export const ComposerArea = memo(function ComposerArea({
   activeSessionId,
   viewedSessionId,
-  botId,
   isRoom,
   isClassic,
   name,
@@ -2618,14 +2659,7 @@ export const ComposerArea = memo(function ComposerArea({
   onExternalSessionControlsChange,
 }) {
   const useWork = hooks.useWork ?? NO_WORK_HOOK
-  const useUserQuestions = hooks.useUserQuestions ?? NO_LIST_HOOK
   const useSessionQueues = hooks.useSessionQueues ?? NO_OBJ_HOOK
-  const useCards = hooks.useCards ?? NO_OBJ_HOOK
-  const useHeldCards = hooks.useHeldCards ?? NO_OBJ_HOOK
-  const useComputer = hooks.useComputer ?? NO_OBJ_HOOK
-  const useBrowserHolds = hooks.useBrowserHolds ?? NO_OBJ_HOOK
-  const useBrowserTabs = hooks.useBrowserTabs ?? NO_OBJ_HOOK
-  const useBrowserPages = hooks.useBrowserPages ?? NO_OBJ_HOOK
 
   const subagentContinuable = Boolean(viewingSubagent && viewingSubagent.mode === 'continuable')
   const subagentReadOnly = Boolean(viewingSubagent && !subagentContinuable)
@@ -2674,32 +2708,10 @@ export const ComposerArea = memo(function ComposerArea({
   const dock = (dockName, element) => h(CardErrorBoundary, {
     name: `dock:${dockName}`,
     resetKey: composerSessionId,
-    raised: true,
     actions,
   }, element)
 
   return h('div', { ref: composerRootRef, className: 'dsb-composer-root' },
-    !viewingSubagent ? h(CardDock, null,
-      dock('member', h(MemoMemberDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useWork, useComputer, actions })),
-      dock('model-choice', h(MemoModelChoiceDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, actions })),
-      dock('question', h(MemoQuestionDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })),
-      !isRoom ? dock('widget', h(MemoWidgetDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })) : null,
-      !isRoom ? dock('secret', h(MemoSecretDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })) : null,
-      !isRoom ? dock('connector', h(MemoConnectorDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })) : null,
-      !isRoom ? dock('mail', h(MemoMailDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, actions })) : null,
-      !isRoom ? dock('work-pause', h(MemoWorkPauseDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useWork, actions })) : null,
-      !isRoom ? dock('handoff', h(MemoHandoffDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, useBrowserHolds, useBrowserTabs, useBrowserPages, actions })) : null,
-      !isRoom ? dock('computer-handoff', h(MemoComputerHandoffDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, useComputer, actions })) : null,
-      !isRoom ? dock('app-access', h(MemoAppAccessDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, useCards, useHeldCards, useComputer, actions })) : null,
-      !isRoom ? dock('approval', h(MemoApprovalDock, { botId, sessionId: activeSessionId, subagentSessionId: null, useWork, actions, readOnly })) : null,
-      !isRoom ? dock('classic-plan', h(MemoClassicPlanReviewDock, { sessionId: activeSessionId, useUserQuestions, useRoster: hooks.useRoster, actions, readOnly })) : null,
-      !isRoom ? dock('classic-question', h(MemoClassicQuestionDock, { sessionId: activeSessionId, useUserQuestions, useRoster: hooks.useRoster, useConnection: hooks.useConnection, actions, readOnly })) : null,
-      !isRoom && typeof actions.turnFacts === 'function' && typeof actions.watchTurns === 'function' ? dock('btw', h(MemoBtwDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, actions })) : null,
-      !isRoom && typeof actions.turnFacts === 'function' && typeof actions.watchTurns === 'function' ? dock('learning', h(MemoLearningDock, { sessionId: activeSessionId, useRoster: hooks.useRoster, actions })) : null)
-      : (!isRoom && isClassic
-        ? h(CardDock, null,
-          dock('approval', h(MemoApprovalDock, { botId, sessionId: activeSessionId, subagentSessionId: viewingSubagent?.sessionId ?? null, useWork, actions, readOnly })))
-        : null),
     !subagentReadOnly ? dock('queue', h(MemoDesktopQueueDock, {
       sessionId: composerSessionId,
       running,
