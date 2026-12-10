@@ -4644,6 +4644,130 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     'unconditional command after continued && chain must restore incoming cwd',
   )
 
+  // Final pipeline stage (including after a parenthesized first stage) may run in the enclosing
+  // shell (zsh / bash `lastpipe`) or an isolated subshell, so conservatively join both states;
+  // non-final stages followed by `|` remain isolated.
+  const pipeFinalStage = analyzeShellFlow(
+    '(echo ok) | cd /tmp/pipe_dest; cat after_pipe.txt',
+    undefined,
+    { home: '/synthetic/home' },
+    {
+      initialBases: new Set(['/synthetic/cur']),
+      initialPrevBases: new Set(['/synthetic/prev_in']),
+      initialPrevUncertain: false,
+      checkUncertainCwd: true,
+    },
+  )
+  assert.ok(
+    pipeFinalStage.endState.cwds.has('/synthetic/cur') && pipeFinalStage.endState.cwds.has('/tmp/pipe_dest'),
+    'final pipeline stage cd must conservatively join unchanged and changed cwd',
+  )
+  assert.ok(
+    pipeFinalStage.endState.prevCwds.has('/synthetic/prev_in') && pipeFinalStage.endState.prevCwds.has('/synthetic/cur'),
+    'final pipeline stage cd must conservatively join incoming and success-path prevCwd',
+  )
+  assert.ok(
+    pipeFinalStage.candidates.some(c => c.raw === 'after_pipe.txt' && c.baseDir === '/synthetic/cur')
+      && pipeFinalStage.candidates.some(c => c.raw === 'after_pipe.txt' && c.baseDir === '/tmp/pipe_dest'),
+    'operand after parenthesized pipeline + final cd must be checked against both interpretations',
+  )
+  const pipeMidStage = analyzeShellFlow(
+    '(echo ok) | cd /tmp/pipe_mid | cat; cat after_mid_pipe.txt',
+    undefined,
+    { home: '/synthetic/home' },
+    { initialBases: new Set(['/synthetic/cur']), checkUncertainCwd: true },
+  )
+  assert.deepEqual([...pipeMidStage.endState.cwds], ['/synthetic/cur'], 'non-final pipeline stage cd stays isolated')
+  assert.ok(
+    pipeMidStage.candidates.some(c => c.raw === 'after_mid_pipe.txt' && c.baseDir === '/synthetic/cur')
+      && !pipeMidStage.candidates.some(c => c.raw === 'after_mid_pipe.txt' && c.baseDir === '/tmp/pipe_mid'),
+  )
+  const pipeLoopPopd = analyzeShellFlow(
+    'for i in 1 2; do cat relative.txt; (echo ok) | popd; done',
+    '/synthetic/cur',
+    { home: '/synthetic/home' },
+    { checkUncertainCwd: true },
+  )
+  assert.equal(pipeLoopPopd.uncertainCwdBlocked, true, 'final pipeline stage popd in loop body must widen across back edge')
+  assert.ok(pipeLoopPopd.candidates.some(c => c.indeterminateReason === 'cwd'))
+
+  // Negated `cd` (`! cd /abs && ...`) runs the `&&` continuation when `cd` fails,
+  // so it must never narrow away the incoming current or previous directory.
+  const negatedCdAnd = analyzeShellFlow(
+    '! cd /tmp && cat in_neg_and.txt',
+    undefined,
+    { home: '/synthetic/home' },
+    {
+      initialBases: new Set(['/synthetic/cur']),
+      initialPrevBases: new Set(['/synthetic/prev_in']),
+      initialPrevUncertain: false,
+      checkUncertainCwd: true,
+    },
+  )
+  assert.ok(
+    negatedCdAnd.candidates.some(c => c.raw === 'in_neg_and.txt' && c.baseDir === '/synthetic/cur'),
+    'negated cd && continuation must retain incoming cwd',
+  )
+  assert.ok(
+    negatedCdAnd.endState.prevCwds.has('/synthetic/prev_in') && negatedCdAnd.endState.prevCwds.has('/synthetic/cur'),
+    'negated cd && continuation must retain incoming prevCwd',
+  )
+  const negatedCdDash = analyzeShellFlow(
+    '! cd /tmp && cd -; cat in_neg_dash.txt',
+    undefined,
+    { home: '/synthetic/home' },
+    {
+      initialBases: new Set(['/synthetic/cur']),
+      initialPrevBases: new Set(['/synthetic/prev_in']),
+      initialPrevUncertain: false,
+      checkUncertainCwd: true,
+    },
+  )
+  assert.ok(
+    negatedCdDash.candidates.some(c => c.raw === 'in_neg_dash.txt' && c.baseDir === '/synthetic/prev_in')
+      && negatedCdDash.candidates.some(c => c.raw === 'in_neg_dash.txt' && c.baseDir === '/synthetic/cur'),
+    'cd - inside negated cd && continuation must retain incoming prevCwd',
+  )
+
+  // Reassigning a case-insensitive binding across different casings must preserve the latest
+  // value across overlay compaction (>8 nested scopes) and persisted-state cloning.
+  const nestedCompactionPrefix = Array.from({ length: 10 }, (_, idx) => `(set pad${idx}=1 &`).join(' ')
+  const nestedCompactionSuffix = ')'.repeat(10)
+  const ciReassignScript = `set Foo=first.marker & set FOO=middle.marker & set Foo=latest.marker & ${nestedCompactionPrefix} type post_%Foo% post_%FOO% post_%foo% ${nestedCompactionSuffix}`
+  const ciReassignFlow = analyzeShellFlow(ciReassignScript, '/synthetic/root', { home: '/synthetic/home' }, { dialect: 'cmd' })
+  assert.ok(
+    ciReassignFlow.candidates.some(c => c.raw === 'post_latest.marker'),
+    'compacted overlay must resolve every casing to the latest assigned value',
+  )
+  assert.ok(
+    !ciReassignFlow.candidates.some(c => c.raw === 'post_middle.marker' || c.raw === 'post_first.marker'),
+    'overlay compaction must not resurrect an older case alias',
+  )
+  // Also verify persisted-state cloning across a subsequent submission and `mergeShellFlowEndStates`.
+  const ciPersisted = analyzeShellFlow(
+    'set Foo=first.marker & set FOO=middle.marker & set Foo=latest.marker',
+    '/synthetic/root',
+    { home: '/synthetic/home' },
+    { dialect: 'cmd' },
+  ).endState
+  const ciCloned = analyzeShellFlow(
+    'echo ok # trigger dual-dialect clone',
+    '/synthetic/root',
+    { home: '/synthetic/home' },
+    { initialLocalVars: ciPersisted.localVars, dialect: 'auto' },
+  ).endState
+  for (const query of ['type %Foo%', 'type %FOO%', 'type %foo%']) {
+    const res = analyzeShellFlow(query, '/synthetic/root', { home: '/synthetic/home' }, {
+      initialLocalVars: ciCloned.localVars,
+      dialect: 'cmd',
+    })
+    assert.ok(res.candidates.some(c => c.raw === 'latest.marker'), `${query} must resolve to latest.marker after persisted-state cloning`)
+    assert.ok(
+      !res.candidates.some(c => c.raw === 'middle.marker' || c.raw === 'first.marker'),
+      `${query} must not resurrect older aliases after persisted-state cloning`,
+    )
+  }
+
   // Saturated overlays (`overflowedAll`) must treat exact and case-insensitive Windows spellings
   // identically (using a prepopulated state so lookup results are distinct from assignment operands)
   // and retain concrete values joined with a saturated sibling state.

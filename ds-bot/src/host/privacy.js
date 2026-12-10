@@ -822,14 +822,18 @@ function getLocalVarEntryCI(map, lower) {
         const mapped = cur.lowerMap.get(lower)
         if (mapped !== undefined && mapped.length > 0) return mapped
       } else if (cur.size > 0) {
+        let latest
         for (const [key, values] of cur) {
-          if (key.toLowerCase() === lower && values.length > 0) return values
+          if (key.toLowerCase() === lower && values.length > 0) latest = values
         }
+        if (latest !== undefined) return latest
       }
     } else if (cur.size > 0) {
+      let latest
       for (const [key, values] of cur) {
-        if (!deletedNames.has(key) && key.toLowerCase() === lower && values.length > 0) return values
+        if (!deletedNames.has(key) && key.toLowerCase() === lower && values.length > 0) latest = values
       }
+      if (latest !== undefined) return latest
     }
     if (cur.deletedVars && cur.deletedVars.size > 0) {
       deletedNames ??= new Set()
@@ -896,6 +900,8 @@ function hasOverflowedVar(map, name, { caseInsensitive = false } = {}) {
 function setLocalVarEntry(map, name, packed) {
   const wasPresent = map.parent !== undefined ? getLocalVarEntry(map, name) !== undefined : map.has(name)
   map.deletedVars?.delete(name)
+  // Re-insert existing keys so Map iteration order matches write recency during compaction/cloning.
+  if (map.has(name)) map.delete(name)
   map.set(name, packed)
   map.lowerMap ??= new Map()
   map.lowerMap.set(name.toLowerCase(), packed)
@@ -913,7 +919,6 @@ function deleteLocalVarEntry(map, name) {
     for (const [k, v] of map) {
       if (k.toLowerCase() === lower && v.length > 0) {
         replacement = v
-        break
       }
     }
     if (replacement !== undefined) map.lowerMap.set(lower, replacement)
@@ -3357,6 +3362,8 @@ function stripShellCompoundKeywords(tokens, branchDepth, loopDepth = 0, braceDep
   let loops = loopDepth
   let braces = braceDepth
   let openedLoopCount = 0
+  let negated = false
+  let sawNegation = false
   let start = 0
   while (start < tokens.length) {
     const tok = tokens[start]
@@ -3388,12 +3395,25 @@ function stripShellCompoundKeywords(tokens, branchDepth, loopDepth = 0, braceDep
       continue
     }
     if (SHELL_COMPOUND_PREFIX_KEYWORDS.has(lower)) {
+      if (lower === '!') {
+        negated = !negated
+        sawNegation = true
+      }
       start += 1
       continue
     }
     break
   }
-  return { tokens: tokens.slice(start), branchDepth: depth, loopDepth: loops, braceDepth: braces, openedLoop: openedLoopCount > 0, openedLoopCount }
+  return {
+    tokens: tokens.slice(start),
+    branchDepth: depth,
+    loopDepth: loops,
+    braceDepth: braces,
+    openedLoop: openedLoopCount > 0,
+    openedLoopCount,
+    negated,
+    sawNegation,
+  }
 }
 
 function applyShellAssignments(tokens, vars, bases, localVars, { conditional = false } = {}) {
@@ -4333,33 +4353,31 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initia
   }
 
   const runPass = () => {
-    let simPrevSep = ''
     for (let j = startIdx; j <= endIdx; j += 1) {
       const ev = events[j]
       if (ev.kind === 'push') {
         const popIdx = subshellEndMap?.get(j)
         if (popIdx !== undefined && popIdx <= endIdx) {
-          simPrevSep = events[popIdx].nextSep ?? ''
           j = popIdx
           continue
         }
-        simPrevSep = ''
         break
       }
       if (ev.kind === 'pop') {
-        simPrevSep = ev.nextSep ?? ''
         continue
       }
       const rawTokens = ev.tokens
       const stripped = stripShellCompoundKeywords(rawTokens, 1, 1)
       const tokens = stripped.tokens
-      const simInPipeline = simPrevSep === '|' || ev.nextSep === '|'
+      // A non-final pipeline stage (`nextSep === '|' `) always runs in a subshell, whereas a
+      // final stage preceded by `|` can execute in the enclosing shell (zsh, bash `lastpipe`),
+      // so conservatively include final-stage cwd transitions in the join.
+      const hasPipeOut = ev.nextSep === '|'
       const bases = simCwds.size > 0 ? [...simCwds] : [undefined]
       const forHeader = parseForHeader(rawTokens, ev.nextSep)
       const emptyEndIdx = forHeader !== null && loopEndMap !== null ? (loopEndMap.get(j) ?? -1) : -1
       if (hasProvablyEmptyForLoop(forHeader, ev.nextSep, rawTokens, stripped, emptyEndIdx, Boolean(events.hasUncertainComment)) && emptyEndIdx <= endIdx) {
         j = emptyEndIdx - 1
-        simPrevSep = ''
         continue
       }
       if (forHeader !== null) {
@@ -4380,11 +4398,11 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initia
       if (widenCwd) {
         const cmdIdx = skipCommandWrappers(tokens)
         const cmdName = cmdIdx !== -1 ? normalizeCommandName(tokens[cmdIdx].value) : ''
-        if (cmdIdx !== -1 && !simInPipeline && OPAQUE_CWD_COMMANDS.has(cmdName)) {
+        if (cmdIdx !== -1 && !hasPipeOut && OPAQUE_CWD_COMMANDS.has(cmdName)) {
           simCwdUncertain = true
         }
         const cdInfo = extractCdTarget(tokens)
-        if (cdInfo !== null && !simInPipeline) {
+        if (cdInfo !== null && !hasPipeOut) {
           if (cdInfo.isDash) {
             if (simPrevCwds.size === 0 || simPrevCwdUncertain) {
               simCwdUncertain = true
@@ -4427,7 +4445,6 @@ function widenLoopBody(events, startIdx, endIdx, vars, localVars, cwdSet, initia
           }
         }
       }
-      simPrevSep = ev.nextSep
     }
   }
 
@@ -4996,17 +5013,21 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
     }
 
     // Detect commands that can mutate the persistent shell's cwd opaquely.
+    // A non-final pipeline stage (`nextSep === '|'`) runs in a subshell, whereas a final stage
+    // (`prevSep === '|' && nextSep !== '|'`) may run in the enclosing shell (zsh, bash `lastpipe`)
+    // and is conservatively joined (never replacing incoming cwd because `conditional` is true).
+    const hasPipeOut = nextSep === '|'
     const cmdIdx = skipCommandWrappers(tokens)
     const cmdName = cmdIdx !== -1 ? normalizeCommandName(tokens[cmdIdx].value) : ''
     const isNonFileCmd = cmdName !== '' && NON_FILE_SHELL_COMMANDS.has(cmdName)
-    if (cmdIdx !== -1 && !inPipeline) {
+    if (cmdIdx !== -1 && !hasPipeOut) {
       if (OPAQUE_CWD_COMMANDS.has(cmdName)) cwdUncertain = true
     }
 
     let openedAndChainCd = false
     if (cdInfo !== null) {
       if (cdInfo.isDash) {
-        if (!inPipeline) {
+        if (!hasPipeOut) {
           const oldCwds = [...cwdSet]
           const oldCwdUncertain = cwdUncertain
           if (prevCwdSet.size === 0 || prevCwdUncertain) {
@@ -5054,12 +5075,12 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
         }
         const oldCwds = [...cwdSet]
         const oldCwdUncertain = cwdUncertain
-        if (sawOpaqueTarget && !inPipeline) {
+        if (sawOpaqueTarget && !hasPipeOut) {
           cwdUncertain = true
         }
-        if (nextCwds.size > 0 && !inPipeline) {
+        if (nextCwds.size > 0 && !hasPipeOut) {
           const hasRedir = tokens.some(t => t.redir)
-          const canCdReplace = !conditional && cwdStack.length === 0 && !sawOpaqueTarget
+          const canCdReplace = !conditional && !stripped.sawNegation && cwdStack.length === 0 && !sawOpaqueTarget
             && allAbsolute && !cdInfo.ambiguous && !hasRedir && nextCwds.size === 1
           const isStandaloneTopLevel = canCdReplace
             && (prevSep === '' || prevSep === '\n')
@@ -5094,7 +5115,7 @@ function analyzeShellFlowSingle(rawText, initialBase, vars, {
               else cwdUncertain = true
             }
           }
-        } else if (sawOpaqueTarget && !inPipeline) {
+        } else if (sawOpaqueTarget && !hasPipeOut) {
           for (const curDir of oldCwds) {
             if (prevCwdSet.has(curDir)) continue
             if (prevCwdSet.size < 16) prevCwdSet.add(curDir)
