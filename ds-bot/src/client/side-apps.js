@@ -129,6 +129,14 @@ export function parseDescriptor(value) {
   if (value.v !== 1 || !isFileApp(value.app)) return undefined
   if (typeof value.workspaceTag !== 'string' || value.workspaceTag === '') return undefined
   if (typeof value.displayPath !== 'string' || value.displayPath === '') return undefined
+  if (value.app === 'live-preview' && value.displayPath !== 'live-preview://new') {
+    try {
+      const parsedUrl = new URL(value.displayPath)
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') return undefined
+    } catch {
+      return undefined
+    }
+  }
   const sessionId = typeof value.sessionId === 'string' && value.sessionId !== '' ? value.sessionId : undefined
   const liveExtra = value.app === 'live-preview'
     ? {

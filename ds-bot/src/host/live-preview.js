@@ -316,6 +316,10 @@ export function rewriteProxiedHtml(html, { mountPrefix, appearance = 'system' })
   const rewritten = String(html ?? '')
     .replace(/<meta\s+http-equiv=["']Content-Security-Policy["'][^>]*>/gi, '')
     .replace(/\b(src|href|action)=(["'])\/(?!\/|api\/bot-live-preview\/)/gi, (_m, attr, quote) => `${attr}=${quote}${prefix}/`)
+    .replace(/\bsrcset=(["'])([^"']+)\1/gi, (_m, quote, value) => {
+      const next = value.replace(/(^|,\s*)\/(?!\/|api\/bot-live-preview\/)/g, (_s, lead) => `${lead}${prefix}/`)
+      return `srcset=${quote}${next}${quote}`
+    })
   const injection = [
     `<base href="${safePrefix}/">`,
     `<script src="${safePrefix}/${BRIDGE_FILE}" data-prefix="${safePrefix}" data-appearance="${safeAppearance}"></script>`,
@@ -327,6 +331,21 @@ export function rewriteProxiedHtml(html, { mountPrefix, appearance = 'system' })
     return rewritten.replace(/<html(\s[^>]*)?>/i, match => `${match}\n<head>${injection}</head>`)
   }
   return `${injection}\n${rewritten}`
+}
+
+export function rewriteProxiedCss(css, mountPrefix) {
+  const prefix = mountPrefix.replace(/\/+$/, '')
+  return String(css ?? '')
+    .replace(/\burl\(\s*(["']?)\/(?!\/|api\/bot-live-preview\/)/gi, (_m, quote) => `url(${quote}${prefix}/`)
+    .replace(/(@import\s+)(["'])\/(?!\/|api\/bot-live-preview\/)/gi, (_m, lead, quote) => `${lead}${quote}${prefix}/`)
+}
+
+export function rewriteProxiedJs(js, mountPrefix) {
+  const prefix = mountPrefix.replace(/\/+$/, '')
+  return String(js ?? '')
+    .replace(/(\bfrom\s*)(["'])\/(?!\/|api\/bot-live-preview\/)/g, (_m, lead, quote) => `${lead}${quote}${prefix}/`)
+    .replace(/(\bimport\s*)(["'])\/(?!\/|api\/bot-live-preview\/)/g, (_m, lead, quote) => `${lead}${quote}${prefix}/`)
+    .replace(/(\bimport\s*\(\s*)(["'])\/(?!\/|api\/bot-live-preview\/)/g, (_m, lead, quote) => `${lead}${quote}${prefix}/`)
 }
 
 function captureUpstreamCookies(jar, rawSetCookie) {
@@ -432,7 +451,7 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
     const cleanAppearance = normalizeAppearance(appearance, 'system')
     const cleanViewport = normalizeViewport(viewport, 'fit')
     const cleanZoom = normalizeZoom(zoom, 100)
-    // Reuse an existing ticket for the exact same session + targetUrl when still live.
+    // Reuse an existing ticket for the exact same session + targetUrl when still live (refreshing LRU position).
     for (const existing of tickets.values()) {
       if (existing.sessionId === sessionId && existing.targetUrl === validated.href && existing.expiresAt > Date.now()) {
         existing.title = cleanTitle
@@ -441,6 +460,8 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
         existing.zoom = cleanZoom
         existing.expiresAt = Date.now() + TICKET_TTL_MS
         existing.revision += 1
+        tickets.delete(existing.id)
+        tickets.set(existing.id, existing)
         return existing
       }
     }
@@ -542,7 +563,14 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
     if (cookieHeader !== undefined) forwardHeaders.cookie = cookieHeader
 
     const client = upstreamUrl.protocol === 'https:' ? https : http
+    const wantsEventStream = String(req.headers.accept ?? '').toLowerCase().includes('text/event-stream')
     await new Promise((resolve) => {
+      let settled = false
+      const done = () => {
+        if (settled) return
+        settled = true
+        resolve()
+      }
       const upReq = client.request({
         protocol: upstreamUrl.protocol,
         hostname: upstreamUrl.hostname,
@@ -550,7 +578,7 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
         path: `${upstreamUrl.pathname}${upstreamUrl.search}`,
         method,
         headers: forwardHeaders,
-        timeout: PROXY_TIMEOUT_MS,
+        timeout: wantsEventStream ? 0 : PROXY_TIMEOUT_MS,
       }, (upRes) => {
         const status = upRes.statusCode ?? 502
         captureUpstreamCookies(ticket.cookies, upRes.headers['set-cookie'])
@@ -572,7 +600,7 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
               const blocked = errorPage(403, `Blocked redirect to external origin (${locUrl.origin}).`)
               res.writeHead(blocked.status, blocked.headers)
               res.end(blocked.body)
-              resolve()
+              done()
               return
             }
             headers.location = `${mountPrefix}${locUrl.pathname}${locUrl.search}${locUrl.hash}`
@@ -584,82 +612,117 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
         headers['x-content-type-options'] = 'nosniff'
         headers['access-control-allow-origin'] = '*'
         const contentType = String(headers['content-type'] ?? '').toLowerCase()
-        if (contentType.startsWith('text/html')) {
+        const isHtml = contentType.startsWith('text/html')
+        const isCss = contentType.startsWith('text/css')
+        const isJs = contentType.includes('javascript') || contentType.includes('ecmascript')
+        if (isHtml || isCss || isJs) {
           const chunks = []
           let total = 0
           let overflowed = false
+          const finishOverflow = () => {
+            if (!res.headersSent) {
+              const tooBig = errorPage(413, 'Preview document exceeds the 8 MiB limit.')
+              res.writeHead(tooBig.status, tooBig.headers)
+              res.end(tooBig.body)
+            }
+            done()
+          }
           upRes.on('data', (chunk) => {
+            if (overflowed) return
             total += chunk.length
             if (total > MAX_HTML_BYTES) {
               overflowed = true
               upRes.destroy()
+              finishOverflow()
               return
             }
             chunks.push(chunk)
           })
           upRes.on('end', () => {
-            if (overflowed) {
-              const tooBig = errorPage(413, 'Preview HTML document exceeds the 8 MiB limit.')
-              res.writeHead(tooBig.status, tooBig.headers)
-              res.end(tooBig.body)
-              resolve()
+            if (overflowed || settled) return
+            const rawText = Buffer.concat(chunks).toString('utf8')
+            if (isHtml) {
+              const rewritten = rewriteProxiedHtml(rawText, { mountPrefix, appearance: ticket.appearance })
+              const out = Buffer.from(rewritten, 'utf8')
+              const connectAllow = origin ? `${origin}${mountPrefix}/` : "'self'"
+              const targetUrlObj = new URL(ticket.targetOrigin)
+              const wsProto = targetUrlObj.protocol === 'https:' ? 'wss:' : 'ws:'
+              const wsAllow = `${wsProto}//${targetUrlObj.host}`
+              headers['content-type'] = 'text/html; charset=utf-8'
+              headers['content-length'] = String(out.length)
+              headers['referrer-policy'] = 'no-referrer'
+              headers['content-security-policy'] = [
+                'sandbox allow-scripts allow-forms',
+                `default-src ${connectAllow} data: blob:`,
+                `script-src ${connectAllow} 'unsafe-inline' 'unsafe-eval' blob:`,
+                `style-src ${connectAllow} 'unsafe-inline'`,
+                `img-src ${connectAllow} data: blob:`,
+                `font-src ${connectAllow} data:`,
+                `media-src ${connectAllow} data: blob:`,
+                `connect-src ${connectAllow} ${wsAllow}`,
+                `frame-src ${connectAllow} blob:`,
+                "object-src 'none'",
+                "base-uri 'self'",
+                `form-action ${connectAllow}`,
+              ].join('; ')
+              res.writeHead(status, headers)
+              res.end(method === 'HEAD' ? undefined : out)
+              done()
               return
             }
-            const rawHtml = Buffer.concat(chunks).toString('utf8')
-            const rewritten = rewriteProxiedHtml(rawHtml, { mountPrefix, appearance: ticket.appearance })
+            const rewritten = isCss ? rewriteProxiedCss(rawText, mountPrefix) : rewriteProxiedJs(rawText, mountPrefix)
             const out = Buffer.from(rewritten, 'utf8')
-            const connectAllow = origin ? `${origin}${mountPrefix}/` : "'self'"
-            headers['content-type'] = 'text/html; charset=utf-8'
             headers['content-length'] = String(out.length)
-            headers['referrer-policy'] = 'no-referrer'
-            headers['content-security-policy'] = [
-              'sandbox allow-scripts allow-forms',
-              `default-src ${connectAllow} data: blob:`,
-              `script-src ${connectAllow} 'unsafe-inline' 'unsafe-eval' blob:`,
-              `style-src ${connectAllow} 'unsafe-inline'`,
-              `img-src ${connectAllow} data: blob: https: http://127.0.0.1:* http://localhost:*`,
-              `font-src ${connectAllow} data:`,
-              `media-src ${connectAllow} data: blob:`,
-              `connect-src ${connectAllow} ws://127.0.0.1:* ws://localhost:*`,
-              `frame-src ${connectAllow} blob:`,
-              "object-src 'none'",
-              "base-uri 'self'",
-              `form-action ${connectAllow}`,
-            ].join('; ')
+            headers['content-security-policy'] = "sandbox; default-src 'none'"
             res.writeHead(status, headers)
             res.end(method === 'HEAD' ? undefined : out)
-            resolve()
+            done()
           })
           upRes.on('error', () => {
+            if (overflowed) { finishOverflow(); return }
             if (!res.headersSent) {
               const failed = errorPage(502, 'The loopback preview server closed the connection.')
               res.writeHead(failed.status, failed.headers)
               res.end(failed.body)
             }
-            resolve()
+            done()
+          })
+          upRes.on('close', () => {
+            if (overflowed) finishOverflow()
+            else done()
           })
           return
         }
-        // Stream non-HTML assets directly (CSS, JS, images, SSE, JSON) with a response cap.
+        // Stream non-HTML assets directly (images, fonts, SSE, JSON, SVG) with sandbox CSP so
+        // untrusted SVGs or typeless payloads can never execute script on DS Bot's origin.
+        const isEventStream = contentType.includes('text/event-stream')
+        if (isEventStream) upReq.setTimeout(0)
+        headers['content-security-policy'] = "sandbox; default-src 'none'"
         res.writeHead(status, headers)
         if (method === 'HEAD') {
           upRes.resume()
           res.end()
-          resolve()
+          done()
           return
         }
         let sent = 0
         upRes.on('data', (chunk) => {
           sent += chunk.length
-          if (sent > MAX_RESP_BYTES && !contentType.includes('text/event-stream')) {
+          if (sent > MAX_RESP_BYTES && !isEventStream) {
             upRes.destroy()
             res.end()
+            done()
             return
           }
           res.write(chunk)
         })
-        upRes.on('end', () => { res.end(); resolve() })
-        upRes.on('error', () => { res.end(); resolve() })
+        upRes.on('end', () => { res.end(); done() })
+        upRes.on('error', () => { res.end(); done() })
+        upRes.on('close', () => { if (!res.writableEnded) res.end(); done() })
+      })
+      res.on?.('close', () => {
+        if (!res.writableEnded && !upReq.destroyed) upReq.destroy()
+        done()
       })
       upReq.on('timeout', () => {
         upReq.destroy(new Error('Upstream loopback preview timed out'))
@@ -673,7 +736,7 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
           res.writeHead(failed.status, failed.headers)
           res.end(failed.body)
         }
-        resolve()
+        done()
       })
       if (body !== undefined) upReq.write(body)
       upReq.end()
@@ -737,8 +800,28 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
     }
   }
 
+  async function launchInspectBrowser(pw) {
+    const cdpUrl = typeof rt.config?.playwrightUrl === 'string' ? rt.config.playwrightUrl.trim() : ''
+    if (cdpUrl) {
+      const browser = await pw.chromium.connectOverCDP(cdpUrl)
+      return { browser, closeBrowser: false }
+    }
+    const executablePath = typeof rt.config?.browserExecutablePath === 'string' && rt.config.browserExecutablePath.trim() !== ''
+      ? rt.config.browserExecutablePath.trim()
+      : undefined
+    if (executablePath) {
+      return { browser: await pw.chromium.launch({ headless: true, executablePath }), closeBrowser: true }
+    }
+    try {
+      return { browser: await pw.chromium.launch({ headless: true }), closeBrowser: true }
+    } catch {
+      return { browser: await pw.chromium.launch({ headless: true, channel: 'chrome' }), closeBrowser: true }
+    }
+  }
+
   async function runPlaywrightInspect({ url, action, appearance = 'light', viewport = 'desktop', zoom = 100, selector, text, fullPage = false, saveAttachment = false }) {
-    const validated = validateLoopbackUrl(url, { hostOrigin: hostOriginOf() })
+    const activeHostOrigin = hostOriginOf()
+    const validated = validateLoopbackUrl(url, { hostOrigin: activeHostOrigin })
     let pw
     try {
       pw = await import('playwright-core')
@@ -748,12 +831,26 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
     const size = VIEWPORTS[normalizeViewport(viewport, 'desktop')] ?? VIEWPORTS.desktop
     const scale = normalizeZoom(zoom, 100) / 100
     const colorScheme = appearance === 'dark' ? 'dark' : 'light'
-    const browser = await pw.chromium.launch({ headless: true })
+    const { browser, closeBrowser } = await launchInspectBrowser(pw)
+    const context = await browser.newContext({
+      viewport: size,
+      deviceScaleFactor: scale,
+      colorScheme,
+      serviceWorkers: 'block',
+    })
     try {
-      const context = await browser.newContext({
-        viewport: size,
-        deviceScaleFactor: scale,
-        colorScheme,
+      // Fail-closed loopback confinement for all navigations, redirects, and subresources.
+      await context.route('**/*', (route) => {
+        const reqUrl = route.request().url()
+        if (reqUrl.startsWith('data:') || reqUrl.startsWith('blob:') || reqUrl.startsWith('about:')) {
+          return route.continue()
+        }
+        try {
+          validateLoopbackUrl(reqUrl, { hostOrigin: activeHostOrigin })
+          return route.continue()
+        } catch {
+          return route.abort('blockedbyclient')
+        }
       })
       const page = await context.newPage()
       const consoleErrors = []
@@ -771,6 +868,8 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
         await page.locator(selector).first().fill(String(text ?? ''), { timeout: 5_000 })
         await page.waitForTimeout(150)
       }
+      // Re-validate final landed URL before reading any DOM text or taking a screenshot.
+      validateLoopbackUrl(page.url(), { hostOrigin: activeHostOrigin })
       const summary = await page.evaluate(() => {
         const doc = document.documentElement
         const bodyText = (document.body?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 1200)
@@ -830,7 +929,8 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
         ...(imageBase64 ? { imageBase64 } : {}),
       }
     } finally {
-      await browser.close().catch(() => {})
+      await context.close().catch(() => {})
+      if (closeBrowser) await browser.close().catch(() => {})
     }
   }
 
@@ -902,7 +1002,6 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
       workspaceTag: 'live-preview',
       displayPath: ticket.targetUrl,
       title: ticket.title,
-      ticketId: ticket.id,
       appearance: ticket.appearance,
       viewport: ticket.viewport,
       zoom: ticket.zoom,
@@ -919,8 +1018,14 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
   async function inspectLivePreviewTool(args, exec) {
     await rt.load?.()
     const id = exec.agent?.id
+    if (rt.taskOwners?.has(id)) return 'Background tasks cannot inspect a live preview. Inspect from your own chat instead.'
+    if (rt.groupOwners?.get(id) !== undefined) return 'Live preview inspection only runs from your own chat with the user.'
+    if (!rt.chatOwners?.has(id)) return 'Only Bots on the team can inspect a live preview.'
     const action = typeof args?.action === 'string' ? args.action.trim().toLowerCase() : 'snapshot'
     let ticket = typeof args?.ticketId === 'string' ? tickets.get(args.ticketId.trim()) : undefined
+    if (ticket !== undefined && ticket.sessionId !== null && ticket.sessionId !== id) {
+      return 'That live preview ticket belongs to another conversation.'
+    }
     if (ticket === undefined && !args?.url && id) {
       for (const candidate of tickets.values()) {
         if (candidate.sessionId === id && candidate.expiresAt > Date.now()) ticket = candidate

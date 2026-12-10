@@ -6644,6 +6644,19 @@ var init_ja = __esm({
       "Reader": "リーダー",
       "Canvas: {path}": "キャンバス: {path}",
       "Reader: {path}": "リーダー: {path}",
+      "Live Preview": "ライブプレビュー",
+      "Live Preview: {target}": "ライブプレビュー: {target}",
+      "Live preview of {url}": "{url} のライブプレビュー",
+      "Preview a localhost or 127.0.0.1 web app right beside your chat.": "チャットの横で localhost または 127.0.0.1 の Web アプリをプレビューします。",
+      "Localhost URL": "ローカルホスト URL",
+      "Open preview": "プレビューを開く",
+      "Couldn't open live preview": "ライブプレビューを開けませんでした",
+      "Check that the local server is running on localhost or 127.0.0.1.": "ローカルサーバーが localhost または 127.0.0.1 で実行中か確認してください。",
+      "Connecting to local preview…": "ローカルプレビューに接続中…",
+      "Viewport": "ビューポート",
+      "Desktop": "デスクトップ",
+      "Go": "移動",
+      "Localhost only": "ローカルホストのみ",
       "Canvas preview of {path}": "{path} のキャンバスプレビュー",
       "Source of {path}": "{path} のソース",
       "Reading {path}": "{path} を読んでいます",
@@ -11074,6 +11087,19 @@ var init_ko = __esm({
       "Reader": "리더",
       "Canvas: {path}": "캔버스: {path}",
       "Reader: {path}": "리더: {path}",
+      "Live Preview": "실시간 미리보기",
+      "Live Preview: {target}": "실시간 미리보기: {target}",
+      "Live preview of {url}": "{url} 실시간 미리보기",
+      "Preview a localhost or 127.0.0.1 web app right beside your chat.": "채팅 바로 옆에서 localhost 또는 127.0.0.1 웹 앱을 미리 봅니다.",
+      "Localhost URL": "로컬호스트 URL",
+      "Open preview": "미리보기 열기",
+      "Couldn't open live preview": "실시간 미리보기를 열 수 없습니다",
+      "Check that the local server is running on localhost or 127.0.0.1.": "로컬 서버가 localhost 또는 127.0.0.1에서 실행 중인지 확인하세요.",
+      "Connecting to local preview…": "로컬 미리보기에 연결하는 중…",
+      "Viewport": "뷰포트",
+      "Desktop": "데스크톱",
+      "Go": "이동",
+      "Localhost only": "로컬호스트 전용",
       "Canvas preview of {path}": "{path} 캔버스 미리보기",
       "Source of {path}": "{path} 소스",
       "Reading {path}": "{path} 읽는 중",
@@ -15505,6 +15531,19 @@ var init_es = __esm({
       "Reader": "Lector",
       "Canvas: {path}": "Lienzo: {path}",
       "Reader: {path}": "Lector: {path}",
+      "Live Preview": "Vista previa en vivo",
+      "Live Preview: {target}": "Vista previa en vivo: {target}",
+      "Live preview of {url}": "Vista previa en vivo de {url}",
+      "Preview a localhost or 127.0.0.1 web app right beside your chat.": "Previsualiza una aplicación web en localhost o 127.0.0.1 junto al chat.",
+      "Localhost URL": "URL de localhost",
+      "Open preview": "Abrir vista previa",
+      "Couldn't open live preview": "No se pudo abrir la vista previa en vivo",
+      "Check that the local server is running on localhost or 127.0.0.1.": "Comprueba que el servidor local se esté ejecutando en localhost o 127.0.0.1.",
+      "Connecting to local preview…": "Conectando con la vista previa local…",
+      "Viewport": "Ventana gráfica",
+      "Desktop": "Escritorio",
+      "Go": "Ir",
+      "Localhost only": "Solo localhost",
       "Canvas preview of {path}": "Vista previa del lienzo de {path}",
       "Source of {path}": "Código de {path}",
       "Reading {path}": "Leyendo {path}",
@@ -19892,6 +19931,19 @@ var init_fr = __esm({
       "Reader": "Lecteur",
       "Canvas: {path}": "Canevas : {path}",
       "Reader: {path}": "Lecteur : {path}",
+      "Live Preview": "Aperçu en direct",
+      "Live Preview: {target}": "Aperçu en direct : {target}",
+      "Live preview of {url}": "Aperçu en direct de {url}",
+      "Preview a localhost or 127.0.0.1 web app right beside your chat.": "Prévisualisez une application web localhost ou 127.0.0.1 à côté du chat.",
+      "Localhost URL": "URL localhost",
+      "Open preview": "Ouvrir l’aperçu",
+      "Couldn't open live preview": "Impossible d’ouvrir l’aperçu en direct",
+      "Check that the local server is running on localhost or 127.0.0.1.": "Vérifiez que le serveur local fonctionne sur localhost ou 127.0.0.1.",
+      "Connecting to local preview…": "Connexion à l’aperçu local…",
+      "Viewport": "Fenêtre d’affichage",
+      "Desktop": "Bureau",
+      "Go": "Aller",
+      "Localhost only": "Localhost uniquement",
       "Canvas preview of {path}": "Aperçu du canevas de {path}",
       "Source of {path}": "Source de {path}",
       "Reading {path}": "Lecture de {path}",
@@ -24322,6 +24374,19 @@ var init_de = __esm({
       "Reader": "Leser",
       "Canvas: {path}": "Canvas: {path}",
       "Reader: {path}": "Leser: {path}",
+      "Live Preview": "Live-Vorschau",
+      "Live Preview: {target}": "Live-Vorschau: {target}",
+      "Live preview of {url}": "Live-Vorschau von {url}",
+      "Preview a localhost or 127.0.0.1 web app right beside your chat.": "Zeige eine lokale Web-App unter localhost oder 127.0.0.1 direkt neben dem Chat an.",
+      "Localhost URL": "Localhost-URL",
+      "Open preview": "Vorschau öffnen",
+      "Couldn't open live preview": "Live-Vorschau konnte nicht geöffnet werden",
+      "Check that the local server is running on localhost or 127.0.0.1.": "Prüfe, ob der lokale Server unter localhost oder 127.0.0.1 läuft.",
+      "Connecting to local preview…": "Verbinde mit lokaler Vorschau…",
+      "Viewport": "Viewport",
+      "Desktop": "Desktop",
+      "Go": "Öffnen",
+      "Localhost only": "Nur Localhost",
       "Canvas preview of {path}": "Canvas-Vorschau von {path}",
       "Source of {path}": "Quelltext von {path}",
       "Reading {path}": "{path} lesen",
@@ -28285,6 +28350,14 @@ function parseDescriptor(value) {
   if (value.v !== 1 || !isFileApp(value.app)) return void 0;
   if (typeof value.workspaceTag !== "string" || value.workspaceTag === "") return void 0;
   if (typeof value.displayPath !== "string" || value.displayPath === "") return void 0;
+  if (value.app === "live-preview" && value.displayPath !== "live-preview://new") {
+    try {
+      const parsedUrl = new URL(value.displayPath);
+      if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") return void 0;
+    } catch {
+      return void 0;
+    }
+  }
   const sessionId = typeof value.sessionId === "string" && value.sessionId !== "" ? value.sessionId : void 0;
   const liveExtra = value.app === "live-preview" ? {
     ...typeof value.title === "string" && value.title.trim() !== "" ? { title: value.title.trim().slice(0, 80) } : {},
@@ -94066,6 +94139,8 @@ function LivePreviewView({ tab, visible, actions }) {
   const [frameRev, setFrameRev] = (0, import_react121.useState)(0);
   const frameRef = (0, import_react121.useRef)(null);
   const requestSeq = (0, import_react121.useRef)(0);
+  const activeTicketRef = (0, import_react121.useRef)(null);
+  const loadedKeyRef = (0, import_react121.useRef)(null);
   const openUrl = (0, import_react121.useCallback)(async (rawUrl, opts = {}) => {
     const normalized2 = normalizeInputUrl(rawUrl);
     if (!normalized2) {
@@ -94091,6 +94166,11 @@ function LivePreviewView({ tab, visible, actions }) {
         sessionId: tab.sessionId
       });
       if (seq !== requestSeq.current) return;
+      if (activeTicketRef.current && activeTicketRef.current !== opened?.ticketId) {
+        void call("live-preview-close", { ticketId: activeTicketRef.current }).catch(() => {
+        });
+      }
+      activeTicketRef.current = opened?.ticketId ?? null;
       setPreview(opened);
       setUrlInput(opened.url ?? normalized2);
       setAppearance(opened.appearance ?? nextAppearance);
@@ -94105,9 +94185,18 @@ function LivePreviewView({ tab, visible, actions }) {
       setError(err instanceof Error ? err.message : String(err));
     }
   }, [appearance, viewport, zoom, tab.title, tab.sessionId]);
+  (0, import_react121.useEffect)(() => () => {
+    const tid = activeTicketRef.current;
+    activeTicketRef.current = null;
+    if (tid) void call("live-preview-close", { ticketId: tid }).catch(() => {
+    });
+  }, []);
   (0, import_react121.useEffect)(() => {
     if (!visible) return;
     const nextUrl = isPlaceholderUrl(tab.displayPath) ? "" : tab.displayPath;
+    const loadSignature = `${tab.key}|${nextUrl}|${tab.appearance ?? "system"}|${tab.viewport ?? "fit"}|${tab.zoom ?? 100}`;
+    if (loadedKeyRef.current === loadSignature) return;
+    loadedKeyRef.current = loadSignature;
     if (!nextUrl) {
       setStatus("empty");
       setPreview(null);
@@ -94120,7 +94209,7 @@ function LivePreviewView({ tab, visible, actions }) {
       viewport: tab.viewport ?? "fit",
       zoom: LIVE_ZOOMS2.includes(Number(tab.zoom)) ? Number(tab.zoom) : 100
     });
-  }, [tab.key, tab.displayPath, tab.ticketId, tab.appearance, tab.viewport, tab.zoom, visible]);
+  }, [tab.key, tab.displayPath, tab.appearance, tab.viewport, tab.zoom, visible]);
   const onSubmit = (event) => {
     event.preventDefault();
     const normalized2 = normalizeInputUrl(urlInput);
@@ -94163,7 +94252,13 @@ function LivePreviewView({ tab, visible, actions }) {
   const openExternal = () => {
     const target = preview?.url || (!isPlaceholderUrl(tab.displayPath) ? tab.displayPath : "");
     if (!target || typeof window === "undefined") return;
-    window.open(target, "_blank", "noopener,noreferrer");
+    try {
+      const parsed = new URL(target);
+      if ((parsed.protocol === "http:" || parsed.protocol === "https:") && LOOPBACK_HOSTS2.has(parsed.hostname)) {
+        window.open(parsed.href, "_blank", "noopener,noreferrer");
+      }
+    } catch {
+    }
   };
   const targetWidth = LIVE_VIEWPORTS2.find(([id]) => id === viewport)?.[2] ?? null;
   const scale = zoom / 100;

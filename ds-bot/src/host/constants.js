@@ -174,7 +174,7 @@ export const CATALOG_PACK_TOOLS = ['use_pack', 'drop_pack']
 export const TASK_HIDDEN_TEAM_TOOLS = [
   'browser_handoff',
   'ask_user', 'show_view', 'request_secret', 'prepare_ds_bot_issue',
-  'open_canvas', 'open_reader', 'open_live_preview',
+  'open_canvas', 'open_reader', 'open_live_preview', 'inspect_live_preview',
 ]
 // A member still at work this long after its first tool call lets the round go on; it
 // posts its reply when the work is done.

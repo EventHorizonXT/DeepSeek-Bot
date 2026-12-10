@@ -79,6 +79,8 @@ export function LivePreviewView({ tab, visible, actions }) {
   const [frameRev, setFrameRev] = useState(0)
   const frameRef = useRef(null)
   const requestSeq = useRef(0)
+  const activeTicketRef = useRef(null)
+  const loadedKeyRef = useRef(null)
 
   const openUrl = useCallback(async (rawUrl, opts = {}) => {
     const normalized = normalizeInputUrl(rawUrl)
@@ -105,6 +107,10 @@ export function LivePreviewView({ tab, visible, actions }) {
         sessionId: tab.sessionId,
       })
       if (seq !== requestSeq.current) return
+      if (activeTicketRef.current && activeTicketRef.current !== opened?.ticketId) {
+        void call('live-preview-close', { ticketId: activeTicketRef.current }).catch(() => {})
+      }
+      activeTicketRef.current = opened?.ticketId ?? null
       setPreview(opened)
       setUrlInput(opened.url ?? normalized)
       setAppearance(opened.appearance ?? nextAppearance)
@@ -120,10 +126,20 @@ export function LivePreviewView({ tab, visible, actions }) {
     }
   }, [appearance, viewport, zoom, tab.title, tab.sessionId])
 
-  // Open automatically whenever the tab points to a real URL or its descriptor changes.
+  // Close the active ticket when the Live Preview view unmounts (including manual URLs).
+  useEffect(() => () => {
+    const tid = activeTicketRef.current
+    activeTicketRef.current = null
+    if (tid) void call('live-preview-close', { ticketId: tid }).catch(() => {})
+  }, [])
+
+  // Open automatically when the tab points to a real URL, without reloading on visibility toggles.
   useEffect(() => {
     if (!visible) return
     const nextUrl = isPlaceholderUrl(tab.displayPath) ? '' : tab.displayPath
+    const loadSignature = `${tab.key}|${nextUrl}|${tab.appearance ?? 'system'}|${tab.viewport ?? 'fit'}|${tab.zoom ?? 100}`
+    if (loadedKeyRef.current === loadSignature) return
+    loadedKeyRef.current = loadSignature
     if (!nextUrl) {
       setStatus('empty')
       setPreview(null)
@@ -136,7 +152,7 @@ export function LivePreviewView({ tab, visible, actions }) {
       viewport: tab.viewport ?? 'fit',
       zoom: LIVE_ZOOMS.includes(Number(tab.zoom)) ? Number(tab.zoom) : 100,
     })
-  }, [tab.key, tab.displayPath, tab.ticketId, tab.appearance, tab.viewport, tab.zoom, visible])
+  }, [tab.key, tab.displayPath, tab.appearance, tab.viewport, tab.zoom, visible])
 
   const onSubmit = (event) => {
     event.preventDefault()
@@ -183,7 +199,12 @@ export function LivePreviewView({ tab, visible, actions }) {
   const openExternal = () => {
     const target = preview?.url || (!isPlaceholderUrl(tab.displayPath) ? tab.displayPath : '')
     if (!target || typeof window === 'undefined') return
-    window.open(target, '_blank', 'noopener,noreferrer')
+    try {
+      const parsed = new URL(target)
+      if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && LOOPBACK_HOSTS.has(parsed.hostname)) {
+        window.open(parsed.href, '_blank', 'noopener,noreferrer')
+      }
+    } catch { /* ignore non-URL */ }
   }
 
   const targetWidth = LIVE_VIEWPORTS.find(([id]) => id === viewport)?.[2] ?? null

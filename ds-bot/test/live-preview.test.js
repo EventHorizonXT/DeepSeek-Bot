@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import { install as installSideApp } from '../src/host/side-app.js'
-import { LIVE_PREVIEW_ROUTE, parseLivePreviewRoute, rewriteProxiedHtml, validateLoopbackUrl } from '../src/host/live-preview.js'
+import { LIVE_PREVIEW_ROUTE, parseLivePreviewRoute, rewriteProxiedCss, rewriteProxiedHtml, rewriteProxiedJs, validateLoopbackUrl } from '../src/host/live-preview.js'
 import { install as installPlugins } from '../src/host/plugins/index.js'
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -134,6 +134,26 @@ test('two-layer live preview proxy isolates cookies per ticket, rewrites root-re
       res.end('<!doctype html><html><head><title>Demo App</title><link rel="stylesheet" href="/app.css"></head><body><h1>Live Demo</h1><script src="/app.js"></script></body></html>')
       return
     }
+    if (req.url === '/app.js') {
+      res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8' })
+      res.end("import '/@vite/client'; import { App } from '/src/App.js'; export const load = () => import('/chunks/lazy.js');")
+      return
+    }
+    if (req.url === '/app.css') {
+      res.writeHead(200, { 'content-type': 'text/css; charset=utf-8' })
+      res.end('@import "/tokens.css"; .hero { background: url("/img/hero.png"); }')
+      return
+    }
+    if (req.url === '/icon.svg') {
+      res.writeHead(200, { 'content-type': 'image/svg+xml' })
+      res.end('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
+      return
+    }
+    if (req.url === '/huge.html') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end('A'.repeat(9 * 1024 * 1024))
+      return
+    }
     if (req.url === '/api/state') {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ cookie: req.headers.cookie ?? '' }))
@@ -191,13 +211,40 @@ test('two-layer live preview proxy isolates cookies per ticket, rewrites root-re
   })
   assert.equal(docRes.status, 200)
   assert.equal(docRes.headers['set-cookie'], undefined, 'upstream Set-Cookie must never leak to DS Bot host origin')
-  assert.match(docRes.headers['content-security-policy'], new RegExp(`connect-src http://127\\.0\\.0\\.1:14880${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/`))
+  const csp = docRes.headers['content-security-policy']
+  assert.match(csp, new RegExp(`connect-src http://127\\.0\\.0\\.1:14880${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/ ws://127\\.0\\.0\\.1:\\d+`))
+  assert.equal(csp.includes('127.0.0.1:*'), false, 'CSP must never allow wildcard localhost ports')
+  assert.equal(csp.includes('localhost:*'), false, 'CSP must never allow wildcard localhost ports')
+  assert.equal(csp.includes('img-src') && csp.includes('https:'), false, 'img-src must stay confined to ticket prefix')
   const docHtml = docRes.body.toString('utf8')
   assert.ok(docHtml.includes(`href="${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/app.css"`))
   assert.ok(docHtml.includes(`src="${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/app.js"`))
   assert.ok(docHtml.includes('__dsb_live_preview_bridge.js'))
   assert.ok(docHtml.includes('data-appearance="dark"'))
   assert.equal(seenUpstreamCookies[0].includes('dsb_host_auth'), false, 'browser cookies must never leak to preview target')
+
+  // 2b. Proxied JS & CSS rewrite root-relative imports/urls for Vite/Next apps and carry sandbox CSP; SVG carries sandbox CSP.
+  const jsRes = await invokeRoute(liveHandler, { url: `${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/app.js` })
+  assert.equal(jsRes.status, 200)
+  assert.match(jsRes.headers['content-security-policy'], /^sandbox;/)
+  const jsText = jsRes.body.toString('utf8')
+  assert.ok(jsText.includes(`import '${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/@vite/client'`))
+  assert.ok(jsText.includes(`from '${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/src/App.js'`))
+  assert.ok(jsText.includes(`import('${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/chunks/lazy.js')`))
+
+  const cssRes = await invokeRoute(liveHandler, { url: `${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/app.css` })
+  assert.equal(cssRes.status, 200)
+  const cssText = cssRes.body.toString('utf8')
+  assert.ok(cssText.includes(`@import "${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/tokens.css"`))
+  assert.ok(cssText.includes(`url("${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/img/hero.png")`))
+
+  const svgRes = await invokeRoute(liveHandler, { url: `${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/icon.svg` })
+  assert.equal(svgRes.status, 200)
+  assert.match(svgRes.headers['content-security-policy'], /^sandbox;/)
+
+  // 2c. Oversized HTML > 8 MiB resolves cleanly with 413 instead of hanging after destroy().
+  const hugeRes = await invokeRoute(liveHandler, { url: `${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/huge.html` })
+  assert.equal(hugeRes.status, 413)
 
   // 3. Per-ticket cookie jar replays upstream preview_sid on follow-up requests inside same ticket.
   const apiRes = await invokeRoute(liveHandler, { url: `${LIVE_PREVIEW_ROUTE}/doc/${opened.ticketId}/api/state` })
@@ -240,17 +287,23 @@ test('open_live_preview tool emits a versioned descriptor, registers a pending o
   assert.equal(descriptor.app, 'live-preview')
   assert.equal(descriptor.displayPath, `${baseUrl}/`)
   assert.equal(descriptor.title, 'Harvest')
+  assert.equal(descriptor.ticketId, undefined, 'model-facing descriptor does not expose internal ticketId')
   assert.equal(descriptor.appearance, 'dark')
   assert.equal(descriptor.zoom, 200)
   const pending = rt.sideAppOpensView()
   assert.equal(pending.s1?.app, 'live-preview')
   assert.equal(pending.s1?.displayPath, `${baseUrl}/`)
 
-  // Group chat and background tasks are refused cleanly
+  // Group chat and background tasks are refused cleanly for both open and inspect tools
   const groupMsg = await openTool.execute({ url: baseUrl }, { agent: { id: 'g1' } })
   assert.match(groupMsg, /own chat/i)
   const taskMsg = await openTool.execute({ url: baseUrl }, { agent: { id: 't1' } })
   assert.match(taskMsg, /Background tasks/i)
+
+  const inspectTool = rt.teamTools.find(entry => entry.name === 'inspect_live_preview')
+  assert.ok(inspectTool, 'inspect_live_preview tool is registered')
+  assert.match(await inspectTool.execute({ action: 'snapshot', url: baseUrl }, { agent: { id: 'g1' } }), /own chat/i)
+  assert.match(await inspectTool.execute({ action: 'snapshot', url: baseUrl }, { agent: { id: 't1' } }), /Background tasks/i)
 })
 
 test('pluginHost.deliver routes officially to bots, groups, and sessions without leaking retired deliverToTask', async () => {
@@ -319,17 +372,16 @@ test('pluginHost.deliver routes officially to bots, groups, and sessions without
     sessionId: 't1', botId: 'b1', botName: 'Agy', roomId: 'r1', roomName: 'Dev Group',
   })
 
-  // 2. Deliver by botId, roomId, sessionId, and silent bot note
+  // 2. Deliver by botId (via rt.deliver with plugin provenance), silent bot note, roomId (with plugin tag), and validated team sessionId
   const rBot = await capturedHost.deliver({ botId: 'b1', text: 'Check PR #1', mode: 'queue', requestId: 'req-1' })
   assert.equal(rBot.ok, true)
   assert.equal(rBot.targetKind, 'bot')
   assert.equal(rBot.botId, 'b1')
+  assert.equal(rBot.silent, false)
 
   const rSilent = await capturedHost.deliver({ botId: 'b1', text: 'Silent note', silent: true })
   assert.equal(rSilent.ok, true)
   assert.equal(rSilent.silent, true)
-  assert.equal(notes.length, 1)
-  assert.equal(notes[0].wake, false)
 
   const rRoom = await capturedHost.deliver({ roomId: 'r1', text: 'Preview ready', mode: 'steer' })
   assert.equal(rRoom.ok, true)
@@ -338,21 +390,30 @@ test('pluginHost.deliver routes officially to bots, groups, and sessions without
 
   const rSession = await capturedHost.deliver({ sessionId: 's1', text: 'Direct session delivery' })
   assert.equal(rSession.ok, true)
-  assert.equal(rSession.targetKind, 'session')
+  assert.equal(rSession.targetKind, 'bot')
 
-  assert.equal(delivered.length, 3)
-  assert.equal(delivered[0].requestId, 'req-1')
-  assert.equal(delivered[1].mode, 'steer')
+  assert.equal(notes.length, 3, 'bot deliveries route via rt.deliver with plugin provenance')
+  assert.equal(notes[0].fromName, 'Plugin: Harvest Test')
+  assert.equal(notes[0].wake, true)
+  assert.equal(notes[0].idempotencyKey, 'req-1')
+  assert.equal(notes[1].wake, false)
+  assert.equal(delivered.length, 1, 'room delivery routes via rt.sendUser with plugin envelope')
+  assert.ok(delivered[0].content[0].text.startsWith('[Plugin: Harvest Test]\n'))
+  assert.equal(delivered[0].mode, 'steer')
 
-  // 3. Invalid inputs and read-only host reject cleanly
+  // 3. Invalid inputs, unowned sessionIds, read-only host, and unloaded plugin all reject cleanly
   await assert.rejects(() => capturedHost.deliver({ botId: 'b1', text: '   ' }), /non-empty/)
   await assert.rejects(() => capturedHost.deliver({ text: 'missing target' }), /botId, roomId, or sessionId/)
   await assert.rejects(() => capturedHost.deliver({ botId: 'b1', roomId: 'r1', text: 'both' }), /not both/)
   await assert.rejects(() => capturedHost.deliver({ botId: 'missing', text: 'hi' }), /Unknown Bot/)
+  await assert.rejects(() => capturedHost.deliver({ sessionId: 'unowned-foreign-session', text: 'hi' }), /not owned by this Bot team/)
   await assert.rejects(() => capturedHost.deliver({ roomId: 'r1', text: 'hi', silent: true }), /only supported for Bot/)
   readOnlyState = { reason: 'locked' }
   await assert.rejects(() => capturedHost.deliver({ botId: 'b1', text: 'hi' }), /read-only/)
+  readOnlyState = undefined
   dispose()
+  await rt.reconcilePlugins()
+  await assert.rejects(() => capturedHost.deliver({ botId: 'b1', text: 'stale timer' }), /no longer mounted/)
 })
 
 test('client live-preview sandbox forbids allow-same-origin and liveFrameSrc normalizes loopback origins', async () => {
@@ -384,5 +445,7 @@ test('client live-preview sandbox forbids allow-same-origin and liveFrameSrc nor
     mod.exports.liveFrameSrc('http://127.0.0.1:14880/api/bot-live-preview/tk/', '2', { protocol: 'http:', origin: 'http://localhost:14880' }),
     '/api/bot-live-preview/tk/?r=2',
   )
-  assert.ok(rewriteProxiedHtml('<head><title>x</title></head><a href="/foo">', { mountPrefix: '/api/bot-live-preview/doc/tk', appearance: 'light' }).includes('/api/bot-live-preview/doc/tk/foo'))
+  assert.ok(rewriteProxiedHtml('<head><title>x</title></head><a href="/foo"><img srcset="/a.png 1x, /b.png 2x">', { mountPrefix: '/api/bot-live-preview/doc/tk', appearance: 'light' }).includes('/api/bot-live-preview/doc/tk/b.png 2x'))
+  assert.ok(rewriteProxiedCss('body{background:url(/bg.png)}', '/api/bot-live-preview/doc/tk').includes('url(/api/bot-live-preview/doc/tk/bg.png)'))
+  assert.ok(rewriteProxiedJs("import '/@vite/client'", '/api/bot-live-preview/doc/tk').includes("import '/api/bot-live-preview/doc/tk/@vite/client'"))
 })
