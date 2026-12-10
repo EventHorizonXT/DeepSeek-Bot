@@ -3634,6 +3634,7 @@ const HOST_ZH = {
   "Couldn't open live preview": '无法打开实时预览',
   'Check that the local server is running on localhost or 127.0.0.1.': '请确认本机 localhost 或 127.0.0.1 服务正在运行。',
   'Connecting to local preview…': '正在连接本机预览…',
+  'Auto': '自动',
   'Appearance': '外观主题',
   'Viewport': '视口尺寸',
   'Zoom': '缩放比例',

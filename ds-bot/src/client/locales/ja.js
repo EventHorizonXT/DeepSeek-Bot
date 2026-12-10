@@ -2640,6 +2640,7 @@ export const JA = {
   "Couldn't open live preview": "ライブプレビューを開けませんでした",
   "Check that the local server is running on localhost or 127.0.0.1.": "ローカルサーバーが localhost または 127.0.0.1 で実行中か確認してください。",
   "Connecting to local preview…": "ローカルプレビューに接続中…",
+  "Auto": "自動",
   "Viewport": "ビューポート",
   "Desktop": "デスクトップ",
   "Go": "移動",

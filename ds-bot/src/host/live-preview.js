@@ -30,6 +30,27 @@ const MAX_REQ_BYTES = 8 * 1024 * 1024
 const MAX_HTML_BYTES = 8 * 1024 * 1024
 const MAX_RESP_BYTES = 32 * 1024 * 1024
 const PROXY_TIMEOUT_MS = 15_000
+const MAX_INSPECT_REDIRECTS = 8
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+const STRIP_INSPECT_REQ_HEADERS = new Set([
+  'host',
+  'connection',
+  'keep-alive',
+  'transfer-encoding',
+  'content-length',
+  'accept-encoding',
+  'proxy-connection',
+  'te',
+  'trailer',
+  'upgrade',
+])
+const STRIP_INSPECT_RES_HEADERS = new Set([
+  'transfer-encoding',
+  'connection',
+  'keep-alive',
+  'content-encoding',
+  'content-length',
+])
 
 export const LIVE_PREVIEW_ENDPOINTS = [
   'live-preview-open',
@@ -367,6 +388,187 @@ function cookieHeaderOf(jar) {
   return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ')
 }
 
+function mergeCookieHeader(existingCookieHeader, jar) {
+  const merged = new Map()
+  if (typeof existingCookieHeader === 'string' && existingCookieHeader.trim() !== '') {
+    for (const part of existingCookieHeader.split(';')) {
+      const eq = part.indexOf('=')
+      if (eq <= 0) continue
+      const k = part.slice(0, eq).trim()
+      const v = part.slice(eq + 1).trim()
+      if (k !== '') merged.set(k, v)
+    }
+  }
+  for (const [k, v] of jar.entries()) merged.set(k, v)
+  return merged.size > 0 ? [...merged.entries()].map(([k, v]) => `${k}=${v}`).join('; ') : undefined
+}
+
+function requestSingleLoopbackHop(parsedUrl, { method, headers, body, timeoutMs, maxBytes }) {
+  const client = parsedUrl.protocol === 'https:' ? https : http
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const fail = (err) => {
+      if (settled) return
+      settled = true
+      reject(err)
+    }
+    const succeed = (val) => {
+      if (settled) return
+      settled = true
+      resolve(val)
+    }
+    const upReq = client.request({
+      protocol: parsedUrl.protocol,
+      hostname: parsedUrl.hostname,
+      port: parsedUrl.port,
+      path: `${parsedUrl.pathname}${parsedUrl.search}`,
+      method,
+      headers,
+      timeout: timeoutMs,
+    }, (upRes) => {
+      const status = upRes.statusCode ?? 502
+      const chunks = []
+      let total = 0
+      if (method === 'HEAD') {
+        upRes.resume()
+        succeed({ status, headers: upRes.headers, body: Buffer.alloc(0) })
+        return
+      }
+      upRes.on('data', (chunk) => {
+        if (settled) return
+        total += chunk.length
+        if (total > maxBytes) {
+          upRes.destroy()
+          fail(Object.assign(new Error('Preview response exceeds the size limit.'), { code: 'bot/invalid', status: 413 }))
+          return
+        }
+        chunks.push(chunk)
+      })
+      upRes.on('end', () => succeed({ status, headers: upRes.headers, body: Buffer.concat(chunks) }))
+      upRes.on('error', fail)
+    })
+    upReq.on('timeout', () => upReq.destroy(new Error('Loopback preview inspection request timed out.')))
+    upReq.on('error', fail)
+    if (body !== undefined && body.length > 0 && method !== 'GET' && method !== 'HEAD') {
+      upReq.write(body)
+    }
+    upReq.end()
+  })
+}
+
+/**
+ * Fetches an HTTP(S) loopback URL with manual hop-by-hop redirect validation.
+ * Every hop is validated against `validateLoopbackUrl` AND pinned strictly to
+ * `approvedOrigin` BEFORE any socket is opened, preventing cross-origin 3xx SSRF.
+ */
+export async function fetchConfinedLoopback(initialUrl, {
+  approvedOrigin,
+  hostOrigin = '',
+  method = 'GET',
+  headers = {},
+  body,
+  maxRedirects = MAX_INSPECT_REDIRECTS,
+  timeoutMs = PROXY_TIMEOUT_MS,
+  maxBytes = MAX_RESP_BYTES,
+} = {}) {
+  const first = validateLoopbackUrl(initialUrl, { hostOrigin })
+  const pinnedOrigin = approvedOrigin || first.origin
+  if (first.origin !== pinnedOrigin) {
+    throw forbidden(`Blocked request outside approved loopback origin (${first.origin}).`)
+  }
+  let currentUrl = first.href
+  let currentMethod = String(method ?? 'GET').toUpperCase()
+  let currentBody = body !== undefined && body !== null
+    ? (Buffer.isBuffer(body) ? body : Buffer.from(body))
+    : undefined
+  const baseHeaders = {}
+  let incomingCookie = ''
+  for (const [key, value] of Object.entries(headers ?? {})) {
+    if (value === undefined || value === null) continue
+    const lower = key.toLowerCase()
+    if (lower.startsWith(':') || STRIP_INSPECT_REQ_HEADERS.has(lower)) continue
+    if (lower === 'cookie') {
+      incomingCookie = Array.isArray(value) ? value.join('; ') : String(value)
+      continue
+    }
+    baseHeaders[lower] = Array.isArray(value) ? value.join(', ') : String(value)
+  }
+  const hopCookies = new Map()
+  const accumulatedSetCookies = []
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    const validated = validateLoopbackUrl(currentUrl, { hostOrigin })
+    if (validated.origin !== pinnedOrigin) {
+      throw forbidden(`Blocked redirect outside approved loopback origin (${validated.origin}).`)
+    }
+    const parsed = new URL(validated.href)
+    const reqHeaders = {
+      ...baseHeaders,
+      host: parsed.host,
+      'accept-encoding': 'identity',
+    }
+    const cookieVal = mergeCookieHeader(incomingCookie, hopCookies)
+    if (cookieVal !== undefined) reqHeaders.cookie = cookieVal
+    if (currentMethod === 'GET' || currentMethod === 'HEAD') {
+      delete reqHeaders['content-type']
+    } else if (currentBody !== undefined) {
+      reqHeaders['content-length'] = String(currentBody.length)
+    }
+    const res = await requestSingleLoopbackHop(parsed, {
+      method: currentMethod,
+      headers: reqHeaders,
+      body: currentBody,
+      timeoutMs,
+      maxBytes,
+    })
+    const rawSetCookie = res.headers['set-cookie']
+    if (rawSetCookie !== undefined) {
+      captureUpstreamCookies(hopCookies, rawSetCookie)
+      const list = Array.isArray(rawSetCookie) ? rawSetCookie : [String(rawSetCookie)]
+      accumulatedSetCookies.push(...list)
+    }
+    const rawLocation = res.headers.location
+    if (REDIRECT_STATUSES.has(res.status) && rawLocation !== undefined) {
+      if (hop >= maxRedirects) {
+        throw forbidden(`Blocked preview request after exceeding ${maxRedirects} redirects.`)
+      }
+      const locStr = Array.isArray(rawLocation) ? rawLocation[0] : String(rawLocation)
+      let resolved
+      try {
+        resolved = new URL(locStr, parsed)
+      } catch {
+        throw forbidden('Blocked redirect with invalid Location header.')
+      }
+      const nextValidated = validateLoopbackUrl(resolved.href, { hostOrigin })
+      if (nextValidated.origin !== pinnedOrigin) {
+        throw forbidden(`Blocked redirect to off-origin target (${nextValidated.origin}).`)
+      }
+      currentUrl = nextValidated.href
+      if (res.status === 303 || ((res.status === 301 || res.status === 302) && currentMethod === 'POST')) {
+        currentMethod = 'GET'
+        currentBody = undefined
+      }
+      continue
+    }
+    const outHeaders = {}
+    for (const [key, value] of Object.entries(res.headers)) {
+      if (value === undefined) continue
+      const lower = key.toLowerCase()
+      if (STRIP_INSPECT_RES_HEADERS.has(lower) || lower === 'set-cookie') continue
+      outHeaders[lower] = Array.isArray(value) ? value.join(', ') : String(value)
+    }
+    if (accumulatedSetCookies.length > 0) {
+      outHeaders['set-cookie'] = accumulatedSetCookies.join('\n')
+    }
+    return {
+      status: res.status,
+      headers: outHeaders,
+      body: res.body,
+      finalUrl: parsed.href,
+    }
+  }
+  throw forbidden('Blocked preview redirect loop.')
+}
+
 function readIncomingBody(req, limitBytes = MAX_REQ_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = []
@@ -442,27 +644,42 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
     sessionId: ticket.sessionId,
   })
 
+  const canonicalSessionId = (raw) => {
+    const id = typeof raw === 'string' ? raw.trim() : ''
+    if (id === '') return null
+    if (rt.chatOwners?.has(id)) return id
+    if (rt.botOf?.(id) !== undefined) return rt.chatOf?.(id) ?? id
+    const past = rt.pastOwners?.get?.(id)
+    if (past?.botId) return rt.chatOf?.(past.botId) ?? id
+    return id
+  }
+
   function openTicket({ url, title, appearance, viewport, zoom, sessionId = null } = {}) {
     sweepTickets()
     const validated = validateLoopbackUrl(url, { hostOrigin: hostOriginOf() })
+    const ownerSessionId = canonicalSessionId(sessionId)
     const cleanTitle = typeof title === 'string' && title.trim() !== ''
       ? title.trim().slice(0, 80)
       : `${validated.hostname}:${validated.port}`
     const cleanAppearance = normalizeAppearance(appearance, 'system')
     const cleanViewport = normalizeViewport(viewport, 'fit')
     const cleanZoom = normalizeZoom(zoom, 100)
-    // Reuse an existing ticket for the exact same session + targetUrl when still live (refreshing LRU position).
-    for (const existing of tickets.values()) {
-      if (existing.sessionId === sessionId && existing.targetUrl === validated.href && existing.expiresAt > Date.now()) {
-        existing.title = cleanTitle
-        existing.appearance = cleanAppearance
-        existing.viewport = cleanViewport
-        existing.zoom = cleanZoom
-        existing.expiresAt = Date.now() + TICKET_TTL_MS
-        existing.revision += 1
-        tickets.delete(existing.id)
-        tickets.set(existing.id, existing)
-        return existing
+    // Reuse an existing ticket ONLY for the exact same non-null canonical session + targetUrl
+    // when still live (refreshing LRU position). Unscoped (null-session) opens never share a
+    // ticket so separate callers never share an upstream cookie jar.
+    if (ownerSessionId !== null) {
+      for (const existing of tickets.values()) {
+        if (existing.sessionId === ownerSessionId && existing.targetUrl === validated.href && existing.expiresAt > Date.now()) {
+          existing.title = cleanTitle
+          existing.appearance = cleanAppearance
+          existing.viewport = cleanViewport
+          existing.zoom = cleanZoom
+          existing.expiresAt = Date.now() + TICKET_TTL_MS
+          existing.revision += 1
+          tickets.delete(existing.id)
+          tickets.set(existing.id, existing)
+          return existing
+        }
       }
     }
     const id = randomBytes(24).toString('base64url')
@@ -477,7 +694,7 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
       appearance: cleanAppearance,
       viewport: cleanViewport,
       zoom: cleanZoom,
-      sessionId,
+      sessionId: ownerSessionId,
       createdAt: now,
       expiresAt: now + TICKET_TTL_MS,
       revision: 1,
@@ -518,9 +735,10 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
 
   function listTickets({ sessionId } = {}) {
     sweepTickets()
+    const ownerSessionId = canonicalSessionId(sessionId)
     const out = []
     for (const ticket of tickets.values()) {
-      if (sessionId && ticket.sessionId && ticket.sessionId !== sessionId) continue
+      if (ownerSessionId !== null && ticket.sessionId !== ownerSessionId) continue
       out.push(ticketViewOf(ticket))
     }
     return { previews: out }
@@ -819,37 +1037,87 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
     }
   }
 
-  async function runPlaywrightInspect({ url, action, appearance = 'light', viewport = 'desktop', zoom = 100, selector, text, fullPage = false, saveAttachment = false }) {
+  async function runPlaywrightInspect({ url, action, appearance = 'light', viewport = 'desktop', zoom = 100, selector, text, fullPage = false, saveAttachment = false, playwright: injectedPlaywright }) {
     const activeHostOrigin = hostOriginOf()
     const validated = validateLoopbackUrl(url, { hostOrigin: activeHostOrigin })
-    let pw
-    try {
-      pw = await import('playwright-core')
-    } catch {
-      throw Object.assign(new Error('Playwright is not installed in this environment for headless live-preview inspection.'), { code: 'bot/unavailable' })
+    const approvedOrigin = validated.origin
+    let pw = injectedPlaywright
+    if (!pw) {
+      try {
+        pw = await import('playwright-core')
+      } catch {
+        throw Object.assign(new Error('Playwright is not installed in this environment for headless live-preview inspection.'), { code: 'bot/unavailable' })
+      }
     }
     const size = VIEWPORTS[normalizeViewport(viewport, 'desktop')] ?? VIEWPORTS.desktop
     const scale = normalizeZoom(zoom, 100) / 100
     const colorScheme = appearance === 'dark' ? 'dark' : 'light'
     const { browser, closeBrowser } = await launchInspectBrowser(pw)
-    const context = await browser.newContext({
-      viewport: size,
-      deviceScaleFactor: scale,
-      colorScheme,
-      serviceWorkers: 'block',
-    })
+    let context
     try {
-      // Fail-closed loopback confinement for all navigations, redirects, and subresources.
-      await context.route('**/*', (route) => {
-        const reqUrl = route.request().url()
-        if (reqUrl.startsWith('data:') || reqUrl.startsWith('blob:') || reqUrl.startsWith('about:')) {
-          return route.continue()
+      context = await browser.newContext({
+        viewport: size,
+        deviceScaleFactor: scale,
+        colorScheme,
+        serviceWorkers: 'block',
+      })
+      // Block all WebSockets before any connection opens; fall back to disabling WebSocket in-page
+      // if an older Playwright build lacks `context.routeWebSocket`.
+      if (typeof context.routeWebSocket === 'function') {
+        await context.routeWebSocket('**/*', (ws) => {
+          try {
+            ws.close({ code: 1008, reason: 'WebSocket blocked during live preview inspection' })
+          } catch {
+            try { ws.close() } catch { /* ignore */ }
+          }
+        })
+      } else if (typeof context.addInitScript === 'function') {
+        await context.addInitScript(() => {
+          const BlockedWebSocket = function BlockedWebSocket() {
+            throw new DOMException('WebSocket blocked during live preview inspection', 'SecurityError')
+          }
+          try {
+            Object.defineProperty(globalThis, 'WebSocket', { value: BlockedWebSocket, configurable: false, writable: false })
+          } catch { /* ignore */ }
+        })
+      }
+      // Fail-closed single-origin loopback confinement: never call bare `route.continue()` for HTTP(S)
+      // requests (which would let Chromium follow unchecked 3xx redirects). Fetch manually hop-by-hop,
+      // validating every redirect against the single approved loopback origin before connecting.
+      await context.route('**/*', async (route) => {
+        const req = route.request()
+        const reqUrl = req.url()
+        if (reqUrl === 'about:blank') {
+          await route.continue()
+          return
+        }
+        if (reqUrl.startsWith('data:') || reqUrl.startsWith('blob:')) {
+          if (typeof req.resourceType === 'function' && req.resourceType() === 'document') {
+            await route.abort('blockedbyclient')
+            return
+          }
+          await route.continue()
+          return
         }
         try {
-          validateLoopbackUrl(reqUrl, { hostOrigin: activeHostOrigin })
-          return route.continue()
+          const rawHeaders = typeof req.allHeaders === 'function'
+            ? await req.allHeaders()
+            : (typeof req.headers === 'function' ? req.headers() : {})
+          const postBuf = typeof req.postDataBuffer === 'function' ? req.postDataBuffer() : undefined
+          const fetched = await fetchConfinedLoopback(reqUrl, {
+            approvedOrigin,
+            hostOrigin: activeHostOrigin,
+            method: typeof req.method === 'function' ? req.method() : 'GET',
+            headers: rawHeaders,
+            body: postBuf ?? undefined,
+          })
+          await route.fulfill({
+            status: fetched.status,
+            headers: fetched.headers,
+            body: fetched.body,
+          })
         } catch {
-          return route.abort('blockedbyclient')
+          await route.abort('blockedbyclient')
         }
       })
       const page = await context.newPage()
@@ -868,8 +1136,11 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
         await page.locator(selector).first().fill(String(text ?? ''), { timeout: 5_000 })
         await page.waitForTimeout(150)
       }
-      // Re-validate final landed URL before reading any DOM text or taking a screenshot.
-      validateLoopbackUrl(page.url(), { hostOrigin: activeHostOrigin })
+      // Defense-in-depth: re-validate final landed URL against both loopback rules and approved origin.
+      const landed = validateLoopbackUrl(page.url(), { hostOrigin: activeHostOrigin })
+      if (landed.origin !== approvedOrigin) {
+        throw forbidden(`Blocked live preview navigation outside approved loopback origin (${landed.origin}).`)
+      }
       const summary = await page.evaluate(() => {
         const doc = document.documentElement
         const bodyText = (document.body?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 1200)
@@ -929,7 +1200,7 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
         ...(imageBase64 ? { imageBase64 } : {}),
       }
     } finally {
-      await context.close().catch(() => {})
+      if (context) await context.close().catch(() => {})
       if (closeBrowser) await browser.close().catch(() => {})
     }
   }
@@ -1021,14 +1292,15 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
     if (rt.taskOwners?.has(id)) return 'Background tasks cannot inspect a live preview. Inspect from your own chat instead.'
     if (rt.groupOwners?.get(id) !== undefined) return 'Live preview inspection only runs from your own chat with the user.'
     if (!rt.chatOwners?.has(id)) return 'Only Bots on the team can inspect a live preview.'
+    const ownerId = canonicalSessionId(id)
     const action = typeof args?.action === 'string' ? args.action.trim().toLowerCase() : 'snapshot'
     let ticket = typeof args?.ticketId === 'string' ? tickets.get(args.ticketId.trim()) : undefined
-    if (ticket !== undefined && ticket.sessionId !== null && ticket.sessionId !== id) {
+    if (ticket !== undefined && ticket.sessionId !== ownerId) {
       return 'That live preview ticket belongs to another conversation.'
     }
-    if (ticket === undefined && !args?.url && id) {
+    if (ticket === undefined && !args?.url && ownerId !== null) {
       for (const candidate of tickets.values()) {
-        if (candidate.sessionId === id && candidate.expiresAt > Date.now()) ticket = candidate
+        if (candidate.sessionId === ownerId && candidate.expiresAt > Date.now()) ticket = candidate
       }
     }
     if (action === 'set_appearance' || action === 'resize' || action === 'reload') {
@@ -1157,6 +1429,7 @@ export function createLivePreview(rt, { pendingOpens, sweepOpens }) {
     closeTicket,
     listTickets,
     frameUrlOf,
+    runPlaywrightInspect,
     dispose() {
       tickets.clear()
     },

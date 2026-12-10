@@ -2640,6 +2640,7 @@ export const FR = {
   "Couldn't open live preview": "Impossible d’ouvrir l’aperçu en direct",
   "Check that the local server is running on localhost or 127.0.0.1.": "Vérifiez que le serveur local fonctionne sur localhost ou 127.0.0.1.",
   "Connecting to local preview…": "Connexion à l’aperçu local…",
+  "Auto": "Automatique",
   "Viewport": "Fenêtre d’affichage",
   "Desktop": "Bureau",
   "Go": "Aller",

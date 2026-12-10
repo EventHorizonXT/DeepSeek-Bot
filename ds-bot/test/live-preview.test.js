@@ -6,8 +6,11 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import { install as installSideApp } from '../src/host/side-app.js'
-import { LIVE_PREVIEW_ROUTE, parseLivePreviewRoute, rewriteProxiedCss, rewriteProxiedHtml, rewriteProxiedJs, validateLoopbackUrl } from '../src/host/live-preview.js'
+import { LIVE_PREVIEW_ROUTE, createLivePreview, fetchConfinedLoopback, parseLivePreviewRoute, rewriteProxiedCss, rewriteProxiedHtml, rewriteProxiedJs, validateLoopbackUrl } from '../src/host/live-preview.js'
 import { install as installPlugins } from '../src/host/plugins/index.js'
+import { DICTIONARY, loadAllLocales } from '../src/client/i18n.js'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
 
@@ -23,14 +26,14 @@ function sideAppHarness({ webServer } = {}) {
     ctx,
     teamTools: [],
     live: new Map(),
-    chatOwners: new Map([['s1', 'b1']]),
-    pastOwners: new Map(),
+    chatOwners: new Map([['s1', 'b1'], ['s2', 'b2']]),
+    pastOwners: new Map([['s1-old', { botId: 'b1' }]]),
     groupOwners: new Map([['g1', { roomId: 'r1' }]]),
     taskOwners: new Map([['t1', { botId: 'b1' }]]),
     roomOf: () => undefined,
     roomHasImOrigin: () => false,
-    botOf: id => (id === 'b1' ? { id: 'b1', sessionId: 's1', segments: [] } : undefined),
-    chatOf: id => (id === 'b1' ? 's1' : undefined),
+    botOf: id => (id === 'b1' ? { id: 'b1', sessionId: 's1', segments: [] } : id === 'b2' ? { id: 'b2', sessionId: 's2', segments: [] } : undefined),
+    chatOf: id => (id === 'b1' ? 's1' : id === 'b2' ? 's2' : undefined),
     cardShown: () => {},
     warn: () => {},
     load: async () => {},
@@ -340,7 +343,7 @@ test('pluginHost.deliver routes officially to bots, groups, and sessions without
     warn: () => {},
     reapplyToolMasks: () => {},
     sendUser: async (payload) => { delivered.push(payload); return { sessionId: payload.sessionId } },
-    deliver: async (payload) => { notes.push(payload); return { noteId: 'n1' } },
+    deliver: async (payload) => { notes.push(payload); return `ex-plugin-${notes.length}` },
   }
   installPlugins(rt)
   const svc = services.get('dsBotPlugins')
@@ -372,16 +375,20 @@ test('pluginHost.deliver routes officially to bots, groups, and sessions without
     sessionId: 't1', botId: 'b1', botName: 'Agy', roomId: 'r1', roomName: 'Dev Group',
   })
 
-  // 2. Deliver by botId (via rt.deliver with plugin provenance), silent bot note, roomId (with plugin tag), and validated team sessionId
+  // 2. Deliver by botId (via real rt.deliver string exchangeId contract), silent bot note, roomId (with plugin tag), and validated team sessionId
   const rBot = await capturedHost.deliver({ botId: 'b1', text: 'Check PR #1', mode: 'queue', requestId: 'req-1' })
   assert.equal(rBot.ok, true)
   assert.equal(rBot.targetKind, 'bot')
   assert.equal(rBot.botId, 'b1')
   assert.equal(rBot.silent, false)
+  assert.equal(rBot.exchangeId, 'ex-plugin-1', 'must extract string exchangeId from rt.deliver without spreading string indices')
+  assert.deepEqual(Object.keys(rBot).filter(k => /^\d+$/.test(k)), [], 'must not leak numeric string-spread keys')
 
   const rSilent = await capturedHost.deliver({ botId: 'b1', text: 'Silent note', silent: true })
   assert.equal(rSilent.ok, true)
   assert.equal(rSilent.silent, true)
+  assert.equal(rSilent.exchangeId, 'ex-plugin-2')
+  assert.deepEqual(Object.keys(rSilent).filter(k => /^\d+$/.test(k)), [])
 
   const rRoom = await capturedHost.deliver({ roomId: 'r1', text: 'Preview ready', mode: 'steer' })
   assert.equal(rRoom.ok, true)
@@ -391,6 +398,8 @@ test('pluginHost.deliver routes officially to bots, groups, and sessions without
   const rSession = await capturedHost.deliver({ sessionId: 's1', text: 'Direct session delivery' })
   assert.equal(rSession.ok, true)
   assert.equal(rSession.targetKind, 'bot')
+  assert.equal(rSession.exchangeId, 'ex-plugin-3')
+  assert.deepEqual(Object.keys(rSession).filter(k => /^\d+$/.test(k)), [])
 
   assert.equal(notes.length, 3, 'bot deliveries route via rt.deliver with plugin provenance')
   assert.equal(notes[0].fromName, 'Plugin: Harvest Test')
@@ -448,4 +457,331 @@ test('client live-preview sandbox forbids allow-same-origin and liveFrameSrc nor
   assert.ok(rewriteProxiedHtml('<head><title>x</title></head><a href="/foo"><img srcset="/a.png 1x, /b.png 2x">', { mountPrefix: '/api/bot-live-preview/doc/tk', appearance: 'light' }).includes('/api/bot-live-preview/doc/tk/b.png 2x'))
   assert.ok(rewriteProxiedCss('body{background:url(/bg.png)}', '/api/bot-live-preview/doc/tk').includes('url(/api/bot-live-preview/doc/tk/bg.png)'))
   assert.ok(rewriteProxiedJs("import '/@vite/client'", '/api/bot-live-preview/doc/tk').includes("import '/api/bot-live-preview/doc/tk/@vite/client'"))
+})
+
+test('fetchConfinedLoopback blocks cross-origin 302 redirects before connecting and follows same-origin hops', async (t) => {
+  let forbiddenHits = 0
+  const forbiddenUrl = await startFixtureServer(t, (_req, res) => {
+    forbiddenHits += 1
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('TOP_SECRET')
+  })
+
+  const approvedUrl = await startFixtureServer(t, (req, res) => {
+    if (req.url === '/hop-same') {
+      res.writeHead(302, {
+        location: '/landed',
+        'set-cookie': 'hop_tok=ok123; Path=/',
+      })
+      res.end()
+      return
+    }
+    if (req.url === '/landed') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ cookie: req.headers.cookie ?? '' }))
+      return
+    }
+    if (req.url === '/redir-other-port') {
+      res.writeHead(302, { location: `${forbiddenUrl}/secret` })
+      res.end()
+      return
+    }
+    if (req.url === '/redir-external') {
+      res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' })
+      res.end()
+      return
+    }
+    if (req.url === '/redir-self-host') {
+      res.writeHead(302, { location: 'http://127.0.0.1:14880/api/bot' })
+      res.end()
+      return
+    }
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('ok')
+  })
+
+  const approvedOrigin = new URL(approvedUrl).origin
+  const ok = await fetchConfinedLoopback(`${approvedUrl}/hop-same`, {
+    approvedOrigin,
+    hostOrigin: 'http://127.0.0.1:14880',
+  })
+  assert.equal(ok.status, 200)
+  assert.equal(JSON.parse(ok.body.toString('utf8')).cookie, 'hop_tok=ok123')
+
+  // Off-origin 302 (another loopback port, metadata IP, or DS Bot host port) must fail BEFORE connecting.
+  await assert.rejects(
+    () => fetchConfinedLoopback(`${approvedUrl}/redir-other-port`, { approvedOrigin, hostOrigin: 'http://127.0.0.1:14880' }),
+    /off-origin|outside approved loopback/i,
+  )
+  await assert.rejects(
+    () => fetchConfinedLoopback(`${approvedUrl}/redir-external`, { approvedOrigin, hostOrigin: 'http://127.0.0.1:14880' }),
+    /loopback/i,
+  )
+  await assert.rejects(
+    () => fetchConfinedLoopback(`${approvedUrl}/redir-self-host`, { approvedOrigin, hostOrigin: 'http://127.0.0.1:14880' }),
+    /active DS Bot host port/i,
+  )
+  await assert.rejects(
+    () => fetchConfinedLoopback(`${forbiddenUrl}/direct`, { approvedOrigin, hostOrigin: 'http://127.0.0.1:14880' }),
+    /outside approved loopback/i,
+  )
+  assert.equal(forbiddenHits, 0, 'forbidden second loopback server must receive zero requests')
+})
+
+test('runPlaywrightInspect blocks WebSockets, confines HTTP routes via manual fetch, and closes browser if newContext throws', async (t) => {
+  let forbiddenHits = 0
+  const forbiddenUrl = await startFixtureServer(t, (_req, res) => {
+    forbiddenHits += 1
+    res.writeHead(200)
+    res.end('SECRET')
+  })
+  const approvedUrl = await startFixtureServer(t, (req, res) => {
+    if (req.url === '/ok') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end('<!doctype html><title>Clean</title><body>Hello</body>')
+      return
+    }
+    if (req.url === '/redir-evil') {
+      res.writeHead(302, { location: `${forbiddenUrl}/leak` })
+      res.end()
+      return
+    }
+    res.writeHead(404)
+    res.end()
+  })
+
+  const { rt } = sideAppHarness({ webServer: { register: () => () => {}, getOrigin: () => 'http://127.0.0.1:14880' } })
+  const live = createLivePreview(rt, { pendingOpens: new Map(), sweepOpens: () => {} })
+
+  // 1. P2-4: if browser.newContext() throws, browser.close() must still execute (no process leak).
+  let closedOnContextError = false
+  const failingPw = {
+    chromium: {
+      launch: async () => ({
+        newContext: async () => { throw new Error('simulated newContext failure') },
+        close: async () => { closedOnContextError = true },
+      }),
+    },
+  }
+  await assert.rejects(
+    () => live.runPlaywrightInspect({ url: `${approvedUrl}/ok`, action: 'snapshot', playwright: failingPw }),
+    /simulated newContext failure/,
+  )
+  assert.equal(closedOnContextError, true, 'browser.close() must run even when browser.newContext() throws')
+
+  // 2. P1-1: routeWebSocket closes WS without connectToServer(); HTTP route uses fulfill() (never bare continue())
+  // and aborts cross-origin 302 before connecting to forbidden server.
+  let wsHandler = null
+  let httpHandler = null
+  let browserClosed = false
+  let contextClosed = false
+  const stubPw = {
+    chromium: {
+      launch: async () => ({
+        newContext: async () => ({
+          routeWebSocket: async (_pattern, fn) => { wsHandler = fn },
+          route: async (_pattern, fn) => { httpHandler = fn },
+          newPage: async () => ({
+            on: () => {},
+            goto: async (href) => {
+              // Simulate Playwright routing both an approved page and a cross-origin 302 request.
+              const calls = { continued: 0, fulfilled: [], aborted: [] }
+              await httpHandler({
+                request: () => ({ url: () => href, method: () => 'GET', allHeaders: async () => ({}), postDataBuffer: () => null, resourceType: () => 'document' }),
+                continue: async () => { calls.continued += 1 },
+                fulfill: async (resp) => { calls.fulfilled.push(resp) },
+                abort: async (code) => { calls.aborted.push(code) },
+              })
+              assert.equal(calls.continued, 0, 'HTTP(S) inspect requests must never use bare route.continue()')
+              assert.equal(calls.fulfilled.length, 1)
+              assert.equal(calls.fulfilled[0].status, 200)
+
+              await httpHandler({
+                request: () => ({ url: () => `${approvedUrl}/redir-evil`, method: () => 'GET', allHeaders: async () => ({}), postDataBuffer: () => null, resourceType: () => 'fetch' }),
+                continue: async () => { calls.continued += 1 },
+                fulfill: async (resp) => { calls.fulfilled.push(resp) },
+                abort: async (code) => { calls.aborted.push(code) },
+              })
+              assert.deepEqual(calls.aborted, ['blockedbyclient'], 'cross-origin 302 must abort before connecting')
+            },
+            waitForTimeout: async () => {},
+            url: () => `${approvedUrl}/ok`,
+            evaluate: async () => ({ title: 'Clean', url: `${approvedUrl}/ok`, scrollWidth: 100, clientWidth: 100, horizontalOverflow: false, bodyExcerpt: 'Hello', interactiveCount: 0, interactive: [] }),
+          }),
+          close: async () => { contextClosed = true },
+        }),
+        close: async () => { browserClosed = true },
+      }),
+    },
+  }
+  const snap = await live.runPlaywrightInspect({ url: `${approvedUrl}/ok`, action: 'snapshot', playwright: stubPw })
+  assert.equal(snap.ok, true)
+  assert.equal(contextClosed, true)
+  assert.equal(browserClosed, true)
+  assert.equal(typeof wsHandler, 'function', 'context.routeWebSocket must be registered')
+  let wsClosed = false
+  let wsConnectedUpstream = false
+  wsHandler({
+    close: () => { wsClosed = true },
+    connectToServer: () => { wsConnectedUpstream = true },
+  })
+  assert.equal(wsClosed, true, 'WebSocket route must immediately close connection')
+  assert.equal(wsConnectedUpstream, false, 'WebSocket route must never connect to upstream server')
+  assert.equal(forbiddenHits, 0, 'cross-origin 302 target must receive zero hits')
+})
+
+test('runPlaywrightInspect real Chromium blocks cross-origin 302 and WebSocket before connecting', async (t) => {
+  let pw
+  try {
+    pw = await import('playwright-core')
+  } catch {
+    t.skip('playwright-core unavailable')
+    return
+  }
+  let probe
+  try {
+    probe = await pw.chromium.launch({ headless: true })
+    await probe.close()
+  } catch {
+    t.skip('headless Chromium binary unavailable in this environment')
+    return
+  }
+
+  let forbiddenHttpHits = 0
+  let forbiddenWsHits = 0
+  const forbiddenServer = http.createServer((_req, res) => {
+    forbiddenHttpHits += 1
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('FORBIDDEN_SECRET')
+  })
+  forbiddenServer.on('upgrade', (_req, socket) => {
+    forbiddenWsHits += 1
+    socket.destroy()
+  })
+  await new Promise(resolve => forbiddenServer.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => forbiddenServer.close(resolve)))
+  const forbiddenPort = forbiddenServer.address().port
+  const forbiddenBase = `http://127.0.0.1:${forbiddenPort}`
+
+  const approvedBase = await startFixtureServer(t, (req, res) => {
+    if (req.url === '/ws-page') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end(`<!doctype html><title>WS Test</title><body><div id="state">init</div><script>
+        try {
+          const ws = new WebSocket('ws://127.0.0.1:${forbiddenPort}/exfil');
+          ws.onclose = () => { document.getElementById('state').textContent = 'closed'; };
+          ws.onerror = () => { document.getElementById('state').textContent = 'error'; };
+        } catch (e) {
+          document.getElementById('state').textContent = 'threw';
+        }
+      </script></body>`)
+      return
+    }
+    if (req.url === '/redir-to-forbidden') {
+      res.writeHead(302, { location: `${forbiddenBase}/secret` })
+      res.end()
+      return
+    }
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('ok')
+  })
+
+  const { rt } = sideAppHarness({ webServer: { register: () => () => {}, getOrigin: () => 'http://127.0.0.1:14880' } })
+  const live = createLivePreview(rt, { pendingOpens: new Map(), sweepOpens: () => {} })
+
+  const wsResult = await live.runPlaywrightInspect({ url: `${approvedBase}/ws-page`, action: 'snapshot' })
+  assert.equal(wsResult.ok, true)
+  assert.equal(forbiddenWsHits, 0, 'real Chromium WebSocket must be blocked before reaching target server')
+  assert.equal(forbiddenHttpHits, 0)
+
+  await assert.rejects(
+    () => live.runPlaywrightInspect({ url: `${approvedBase}/redir-to-forbidden`, action: 'snapshot' }),
+    /ERR_BLOCKED_BY_CLIENT|blocked|aborted/i,
+  )
+  assert.equal(forbiddenHttpHits, 0, 'real Chromium cross-origin 302 must be aborted before reaching redirect target')
+})
+
+test('live preview tickets canonicalize Bot session ownership and isolate cookie jars across Bots and unscoped opens', async (t) => {
+  let seq = 0
+  const baseUrl = await startFixtureServer(t, (req, res) => {
+    if (req.url === '/login') {
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'set-cookie': `user_tok=tok_${++seq}; HttpOnly; Path=/`,
+      })
+      res.end('<!doctype html><body>logged in</body>')
+      return
+    }
+    if (req.url === '/whoami') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ cookie: req.headers.cookie ?? '' }))
+      return
+    }
+    res.writeHead(200)
+    res.end('ok')
+  })
+
+  const routes = new Map()
+  const webServer = {
+    register(route) { routes.set(route.path, route.handler); return () => routes.delete(route.path) },
+    getOrigin: () => 'http://127.0.0.1:14880',
+  }
+  const { rt } = sideAppHarness({ webServer })
+  const liveHandler = routes.get('/api/bot-live-preview')
+
+  // 1. UI open passing Bot ID ('b1') canonicalizes to 's1' so open_live_preview / inspect_live_preview share the same owner.
+  const bot1Manual = await rt.sideAppEndpoint('live-preview-open', { url: `${baseUrl}/login`, sessionId: 'b1' })
+  assert.equal(bot1Manual.sessionId, 's1')
+  const bot1FromSession = await rt.sideAppEndpoint('live-preview-open', { url: `${baseUrl}/login`, sessionId: 's1' })
+  assert.equal(bot1FromSession.ticketId, bot1Manual.ticketId, 'same Bot via botId and sessionId must unify onto one ticket')
+  const bot1FromPastPart = await rt.sideAppEndpoint('live-preview-open', { url: `${baseUrl}/login`, sessionId: 's1-old' })
+  assert.equal(bot1FromPastPart.ticketId, bot1Manual.ticketId, 'earlier part sessionId must canonicalize to current Bot session')
+
+  // 2. Different Bot ('b2'/'s2') gets a separate ticket and strictly isolated cookie jar on the exact same URL.
+  const bot2 = await rt.sideAppEndpoint('live-preview-open', { url: `${baseUrl}/login`, sessionId: 'b2' })
+  assert.equal(bot2.sessionId, 's2')
+  assert.notEqual(bot2.ticketId, bot1Manual.ticketId)
+
+  await invokeRoute(liveHandler, { url: `${LIVE_PREVIEW_ROUTE}/doc/${bot1Manual.ticketId}/login` })
+  await invokeRoute(liveHandler, { url: `${LIVE_PREVIEW_ROUTE}/doc/${bot2.ticketId}/login` })
+  const who1 = JSON.parse((await invokeRoute(liveHandler, { url: `${LIVE_PREVIEW_ROUTE}/doc/${bot1Manual.ticketId}/whoami` })).body.toString('utf8'))
+  const who2 = JSON.parse((await invokeRoute(liveHandler, { url: `${LIVE_PREVIEW_ROUTE}/doc/${bot2.ticketId}/whoami` })).body.toString('utf8'))
+  assert.notEqual(who1.cookie, who2.cookie, 'distinct Bots must never share upstream cookie jars')
+
+  // 3. Two unscoped (null/undefined sessionId) opens must NEVER collide on `null === null`.
+  const anon1 = await rt.sideAppEndpoint('live-preview-open', { url: `${baseUrl}/login` })
+  const anon2 = await rt.sideAppEndpoint('live-preview-open', { url: `${baseUrl}/login` })
+  assert.equal(anon1.sessionId, null)
+  assert.equal(anon2.sessionId, null)
+  assert.notEqual(anon1.ticketId, anon2.ticketId, 'unscoped opens must mint distinct tickets with separate cookie jars')
+
+  // 4. inspect_live_preview finds Bot 1's manually opened ticket, refuses Bot 2's ticket, and refuses unscoped tickets.
+  const inspectTool = rt.teamTools.find(entry => entry.name === 'inspect_live_preview')
+  const updOwn = await inspectTool.execute({ action: 'set_appearance', appearance: 'dark' }, { agent: { id: 's1' } })
+  assert.match(updOwn, /Updated live preview.*appearance=dark/)
+  const crossBot = await inspectTool.execute({ action: 'set_appearance', ticketId: bot2.ticketId, appearance: 'light' }, { agent: { id: 's1' } })
+  assert.match(crossBot, /belongs to another conversation/i)
+  const stealAnon = await inspectTool.execute({ action: 'set_appearance', ticketId: anon1.ticketId, appearance: 'light' }, { agent: { id: 's1' } })
+  assert.match(stealAnon, /belongs to another conversation/i)
+})
+
+test('live-preview UI uses explicit literal t() calls and provides full non-English translations across all supported locales', async () => {
+  await loadAllLocales()
+  // Guard against dynamic t(variable) regressions in live-preview-app.js and side-app-card.js.
+  for (const rel of ['src/client/live-preview-app.js', 'src/client/side-app-card.js']) {
+    const src = readFileSync(join(PLUGIN, rel), 'utf8')
+    const dynamicCalls = [...src.matchAll(/\bt\(\s*(?!['"`])([A-Za-z_$][\w$.]*)/g)].map(m => m[0])
+    assert.deepEqual(dynamicCalls, [], `${rel} must use static literal t('...') calls only`)
+  }
+  const locales = ['zh', 'zh-TW', 'ja', 'ko', 'es', 'fr', 'de']
+  const mustBeTranslated = ['Auto', 'Light mode', 'Dark mode', 'Appearance', 'Fit', 'Phone', 'Refresh', 'Ready', 'Live Preview', 'Open preview', 'Localhost only']
+  const wrongIntensityWords = new Set(['少', '적음', 'Bajo', 'Faible', 'Wenig'])
+  for (const loc of locales) {
+    const dict = DICTIONARY[loc] ?? {}
+    for (const key of mustBeTranslated) {
+      assert.equal(Object.hasOwn(dict, key), true, `${loc} missing key "${key}"`)
+      assert.notEqual(dict[key], key, `${loc} key "${key}" must not fall back to English`)
+    }
+    assert.equal(wrongIntensityWords.has(dict['Light mode']), false, `${loc} Light mode must translate as color scheme, not intensity`)
+  }
 })

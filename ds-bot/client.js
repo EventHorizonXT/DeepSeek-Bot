@@ -3685,6 +3685,7 @@ var init_zh = __esm({
       "Couldn't open live preview": "无法打开实时预览",
       "Check that the local server is running on localhost or 127.0.0.1.": "请确认本机 localhost 或 127.0.0.1 服务正在运行。",
       "Connecting to local preview…": "正在连接本机预览…",
+      "Auto": "自动",
       "Appearance": "外观主题",
       "Viewport": "视口尺寸",
       "Zoom": "缩放比例",
@@ -6653,6 +6654,7 @@ var init_ja = __esm({
       "Couldn't open live preview": "ライブプレビューを開けませんでした",
       "Check that the local server is running on localhost or 127.0.0.1.": "ローカルサーバーが localhost または 127.0.0.1 で実行中か確認してください。",
       "Connecting to local preview…": "ローカルプレビューに接続中…",
+      "Auto": "自動",
       "Viewport": "ビューポート",
       "Desktop": "デスクトップ",
       "Go": "移動",
@@ -11096,6 +11098,7 @@ var init_ko = __esm({
       "Couldn't open live preview": "실시간 미리보기를 열 수 없습니다",
       "Check that the local server is running on localhost or 127.0.0.1.": "로컬 서버가 localhost 또는 127.0.0.1에서 실행 중인지 확인하세요.",
       "Connecting to local preview…": "로컬 미리보기에 연결하는 중…",
+      "Auto": "자동",
       "Viewport": "뷰포트",
       "Desktop": "데스크톱",
       "Go": "이동",
@@ -15540,6 +15543,7 @@ var init_es = __esm({
       "Couldn't open live preview": "No se pudo abrir la vista previa en vivo",
       "Check that the local server is running on localhost or 127.0.0.1.": "Comprueba que el servidor local se esté ejecutando en localhost o 127.0.0.1.",
       "Connecting to local preview…": "Conectando con la vista previa local…",
+      "Auto": "Automático",
       "Viewport": "Ventana gráfica",
       "Desktop": "Escritorio",
       "Go": "Ir",
@@ -19940,6 +19944,7 @@ var init_fr = __esm({
       "Couldn't open live preview": "Impossible d’ouvrir l’aperçu en direct",
       "Check that the local server is running on localhost or 127.0.0.1.": "Vérifiez que le serveur local fonctionne sur localhost ou 127.0.0.1.",
       "Connecting to local preview…": "Connexion à l’aperçu local…",
+      "Auto": "Automatique",
       "Viewport": "Fenêtre d’affichage",
       "Desktop": "Bureau",
       "Go": "Aller",
@@ -24383,6 +24388,7 @@ var init_de = __esm({
       "Couldn't open live preview": "Live-Vorschau konnte nicht geöffnet werden",
       "Check that the local server is running on localhost or 127.0.0.1.": "Prüfe, ob der lokale Server unter localhost oder 127.0.0.1 läuft.",
       "Connecting to local preview…": "Verbinde mit lokaler Vorschau…",
+      "Auto": "Automatisch",
       "Viewport": "Viewport",
       "Desktop": "Desktop",
       "Go": "Öffnen",
@@ -44612,9 +44618,9 @@ var import_react15 = require("react");
 init_text();
 init_i18n();
 var APPS = {
-  open_canvas: { app: "canvas", Icon: CanvasIcon, name: "Canvas app" },
-  open_reader: { app: "reader", Icon: ReaderIcon, name: "Reader app" },
-  open_live_preview: { app: "live-preview", Icon: LivePreviewIcon, name: "Live Preview" }
+  open_canvas: { app: "canvas", Icon: CanvasIcon, label: () => t("Canvas app") },
+  open_reader: { app: "reader", Icon: ReaderIcon, label: () => t("Reader app") },
+  open_live_preview: { app: "live-preview", Icon: LivePreviewIcon, label: () => t("Live Preview") }
 };
 var isOpenTool = (tool) => Object.hasOwn(APPS, tool);
 function cardTitle(meta, descriptor, path2, arg) {
@@ -44626,9 +44632,9 @@ function cardTitle(meta, descriptor, path2, arg) {
       if (parsed.host) return parsed.host;
     } catch {
     }
-    return t(meta.name);
+    return meta.label();
   }
-  return path2.split("/").pop() || t(meta.name);
+  return path2.split("/").pop() || meta.label();
 }
 function SideAppCard({ tool, done, isError, content, arg, sessionId, actions }) {
   const meta = APPS[tool];
@@ -94073,9 +94079,20 @@ var import_react121 = require("react");
 init_i18n();
 var LIVE_PREVIEW_SANDBOX = "allow-scripts allow-forms";
 var LIVE_PREVIEW_NEW_URL = "live-preview://new";
-var LIVE_APPEARANCES2 = [["system", "Auto"], ["light", "Light"], ["dark", "Dark"]];
+var LIVE_APPEARANCES2 = [["system", "Auto"], ["light", "Light mode"], ["dark", "Dark mode"]];
 var LIVE_VIEWPORTS2 = [["fit", "Fit", null], ["desktop", "Desktop", 1280], ["tablet", "Tablet", 768], ["phone", "Phone", 390]];
 var LIVE_ZOOMS2 = [100, 150, 200];
+var appearanceLabel = (id) => {
+  if (id === "light") return t("Light mode");
+  if (id === "dark") return t("Dark mode");
+  return t("Auto");
+};
+var viewportLabel = (id) => {
+  if (id === "desktop") return t("Desktop");
+  if (id === "tablet") return t("Tablet");
+  if (id === "phone") return t("Phone");
+  return t("Fit");
+};
 var LOOPBACK_HOSTS2 = /* @__PURE__ */ new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 var ExternalIcon = () => (0, import_react121.createElement)(
   "svg",
@@ -94127,7 +94144,8 @@ function sendFrameCommand(frameEl, payload) {
     return false;
   }
 }
-function LivePreviewView({ tab, visible, actions }) {
+function LivePreviewView({ tab, visible, actions, subject }) {
+  const ownerSessionId = typeof tab.sessionId === "string" && tab.sessionId.trim() !== "" ? tab.sessionId.trim() : typeof subject === "string" && subject.trim() !== "" ? subject.trim() : void 0;
   const initialUrl = isPlaceholderUrl(tab.displayPath) ? "" : tab.displayPath;
   const [urlInput, setUrlInput] = (0, import_react121.useState)(initialUrl);
   const [appearance, setAppearance] = (0, import_react121.useState)(tab.appearance ?? "system");
@@ -94163,7 +94181,7 @@ function LivePreviewView({ tab, visible, actions }) {
         appearance: nextAppearance,
         viewport: nextViewport,
         zoom: nextZoom,
-        sessionId: tab.sessionId
+        sessionId: ownerSessionId
       });
       if (seq !== requestSeq.current) return;
       if (activeTicketRef.current && activeTicketRef.current !== opened?.ticketId) {
@@ -94184,7 +94202,7 @@ function LivePreviewView({ tab, visible, actions }) {
       setStatus("error");
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [appearance, viewport, zoom, tab.title, tab.sessionId]);
+  }, [appearance, viewport, zoom, tab.title, ownerSessionId]);
   (0, import_react121.useEffect)(() => () => {
     const tid = activeTicketRef.current;
     activeTicketRef.current = null;
@@ -94372,25 +94390,25 @@ function LivePreviewView({ tab, visible, actions }) {
       (0, import_react121.createElement)(
         "span",
         { className: "bt-sapp-group", role: "group", "aria-label": t("Appearance") },
-        LIVE_APPEARANCES2.map(([id, label]) => (0, import_react121.createElement)("button", {
+        LIVE_APPEARANCES2.map(([id]) => (0, import_react121.createElement)("button", {
           key: id,
           type: "button",
           className: "bt-sapp-device",
           "aria-pressed": appearance === id,
           onClick: () => pickAppearance(id)
-        }, t(label)))
+        }, appearanceLabel(id)))
       ),
       (0, import_react121.createElement)("span", { className: "bt-sapp-sep", "aria-hidden": true }),
       (0, import_react121.createElement)(
         "span",
         { className: "bt-sapp-group", role: "group", "aria-label": t("Viewport") },
-        LIVE_VIEWPORTS2.map(([id, label]) => (0, import_react121.createElement)("button", {
+        LIVE_VIEWPORTS2.map(([id]) => (0, import_react121.createElement)("button", {
           key: id,
           type: "button",
           className: "bt-sapp-device",
           "aria-pressed": viewport === id,
           onClick: () => pickViewport(id)
-        }, t(label)))
+        }, viewportLabel(id)))
       ),
       (0, import_react121.createElement)(
         "span",
@@ -94967,7 +94985,7 @@ attachSideAppView("reader", {
 attachSideAppView("live-preview", {
   icon: LivePreviewIcon,
   label: ({ tab }) => t("Live Preview: {target}", { target: tab.title || tab.displayPath }),
-  render: ({ tab, visible, actions }) => (0, import_react123.createElement)(LivePreviewView, { key: `live-preview:${tab.key}`, tab, visible, actions })
+  render: ({ tab, visible, actions, subject }) => (0, import_react123.createElement)(LivePreviewView, { key: `live-preview:${tab.key}`, tab, visible, actions, subject })
 });
 var PANEL_LINGER_MS = 300;
 var WIDTH_KEY = STORAGE.browserWidth;

@@ -2674,6 +2674,7 @@ export const DE = {
   "Couldn't open live preview": "Live-Vorschau konnte nicht geöffnet werden",
   "Check that the local server is running on localhost or 127.0.0.1.": "Prüfe, ob der lokale Server unter localhost oder 127.0.0.1 läuft.",
   "Connecting to local preview…": "Verbinde mit lokaler Vorschau…",
+  "Auto": "Automatisch",
   "Viewport": "Viewport",
   "Desktop": "Desktop",
   "Go": "Öffnen",

@@ -42,7 +42,7 @@ attachSideAppView('reader', {
 attachSideAppView('live-preview', {
   icon: LivePreviewIcon,
   label: ({ tab }) => t('Live Preview: {target}', { target: tab.title || tab.displayPath }),
-  render: ({ tab, visible, actions }) => h(LivePreviewView, { key: `live-preview:${tab.key}`, tab, visible, actions }),
+  render: ({ tab, visible, actions, subject }) => h(LivePreviewView, { key: `live-preview:${tab.key}`, tab, visible, actions, subject }),
 })
 
 export { ImportCard, ImportMenu, PreviewCard, RemoteDebugCard, SafariPermissionCard, orderImportSources, siteMatchesHost }

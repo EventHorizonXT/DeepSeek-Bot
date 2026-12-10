@@ -656,14 +656,18 @@ export function install(rt) {
               idempotencyKey: requestId,
               recordExchange: false,
             })
-            return { ok: true, targetKind: 'bot', botId: bot.id, silent, pluginId: descriptor.id, ...delivered }
+            const exchangeId = typeof delivered === 'string'
+              ? delivered
+              : (typeof delivered?.exchangeId === 'string' ? delivered.exchangeId : null)
+            return { ok: true, targetKind: 'bot', botId: bot.id, silent, pluginId: descriptor.id, exchangeId }
           }
           if (silent || typeof rt.sendUser !== 'function') {
             throw Object.assign(new Error('Bot delivery is unavailable.'), { code: 'bot/unavailable' })
           }
           const taggedText = `[${pluginLabel}]\n${rawText}`
           const result = await rt.sendUser({ sessionId: bot.id, content: [{ type: 'text', text: taggedText }], mode, requestId })
-          return { ok: true, targetKind: 'bot', botId: bot.id, silent: false, pluginId: descriptor.id, ...result }
+          const extra = result && typeof result === 'object' && !Array.isArray(result) ? result : {}
+          return { ok: true, targetKind: 'bot', botId: bot.id, silent: false, pluginId: descriptor.id, ...extra }
         }
         const deliverToRoom = async (room) => {
           if (silent) {
@@ -674,7 +678,8 @@ export function install(rt) {
           }
           const taggedText = `[${pluginLabel}]\n${rawText}`
           const result = await rt.sendUser({ sessionId: room.id, content: [{ type: 'text', text: taggedText }], mode, requestId })
-          return { ok: true, targetKind: 'room', roomId: room.id, pluginId: descriptor.id, ...result }
+          const extra = result && typeof result === 'object' && !Array.isArray(result) ? result : {}
+          return { ok: true, targetKind: 'room', roomId: room.id, pluginId: descriptor.id, ...extra }
         }
         if (botId !== undefined) {
           const bot = rt.botOf?.(botId)

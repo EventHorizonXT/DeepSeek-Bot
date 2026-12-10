@@ -9,9 +9,9 @@ import { contentText } from './text.js'
 import { t } from './i18n.js'
 
 const APPS = {
-  open_canvas: { app: 'canvas', Icon: CanvasIcon, name: 'Canvas app' },
-  open_reader: { app: 'reader', Icon: ReaderIcon, name: 'Reader app' },
-  open_live_preview: { app: 'live-preview', Icon: LivePreviewIcon, name: 'Live Preview' },
+  open_canvas: { app: 'canvas', Icon: CanvasIcon, label: () => t('Canvas app') },
+  open_reader: { app: 'reader', Icon: ReaderIcon, label: () => t('Reader app') },
+  open_live_preview: { app: 'live-preview', Icon: LivePreviewIcon, label: () => t('Live Preview') },
 }
 export const isOpenTool = tool => Object.hasOwn(APPS, tool)
 
@@ -23,9 +23,9 @@ function cardTitle(meta, descriptor, path, arg) {
       const parsed = new URL(path)
       if (parsed.host) return parsed.host
     } catch { /* fall through */ }
-    return t(meta.name)
+    return meta.label()
   }
-  return path.split('/').pop() || t(meta.name)
+  return path.split('/').pop() || meta.label()
 }
 
 export function SideAppCard({ tool, done, isError, content, arg, sessionId, actions }) {

@@ -12,9 +12,22 @@ import { t } from './i18n.js'
 // downloads, and top-level navigation stay strictly off.
 export const LIVE_PREVIEW_SANDBOX = 'allow-scripts allow-forms'
 export const LIVE_PREVIEW_NEW_URL = 'live-preview://new'
-export const LIVE_APPEARANCES = [['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark']]
+export const LIVE_APPEARANCES = [['system', 'Auto'], ['light', 'Light mode'], ['dark', 'Dark mode']]
 export const LIVE_VIEWPORTS = [['fit', 'Fit', null], ['desktop', 'Desktop', 1280], ['tablet', 'Tablet', 768], ['phone', 'Phone', 390]]
 export const LIVE_ZOOMS = [100, 150, 200]
+
+const appearanceLabel = (id) => {
+  if (id === 'light') return t('Light mode')
+  if (id === 'dark') return t('Dark mode')
+  return t('Auto')
+}
+
+const viewportLabel = (id) => {
+  if (id === 'desktop') return t('Desktop')
+  if (id === 'tablet') return t('Tablet')
+  if (id === 'phone') return t('Phone')
+  return t('Fit')
+}
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 
@@ -67,7 +80,10 @@ function sendFrameCommand(frameEl, payload) {
   }
 }
 
-export function LivePreviewView({ tab, visible, actions }) {
+export function LivePreviewView({ tab, visible, actions, subject }) {
+  const ownerSessionId = (typeof tab.sessionId === 'string' && tab.sessionId.trim() !== '')
+    ? tab.sessionId.trim()
+    : (typeof subject === 'string' && subject.trim() !== '' ? subject.trim() : undefined)
   const initialUrl = isPlaceholderUrl(tab.displayPath) ? '' : tab.displayPath
   const [urlInput, setUrlInput] = useState(initialUrl)
   const [appearance, setAppearance] = useState(tab.appearance ?? 'system')
@@ -104,7 +120,7 @@ export function LivePreviewView({ tab, visible, actions }) {
         appearance: nextAppearance,
         viewport: nextViewport,
         zoom: nextZoom,
-        sessionId: tab.sessionId,
+        sessionId: ownerSessionId,
       })
       if (seq !== requestSeq.current) return
       if (activeTicketRef.current && activeTicketRef.current !== opened?.ticketId) {
@@ -124,7 +140,7 @@ export function LivePreviewView({ tab, visible, actions }) {
       setStatus('error')
       setError(err instanceof Error ? err.message : String(err))
     }
-  }, [appearance, viewport, zoom, tab.title, tab.sessionId])
+  }, [appearance, viewport, zoom, tab.title, ownerSessionId])
 
   // Close the active ticket when the Live Preview view unmounts (including manual URLs).
   useEffect(() => () => {
@@ -293,14 +309,14 @@ export function LivePreviewView({ tab, visible, actions }) {
       }, h(ExternalIcon))),
     h('div', { className: 'bt-sapp-bar bt-sapp-live-controls' },
       h('span', { className: 'bt-sapp-group', role: 'group', 'aria-label': t('Appearance') },
-        LIVE_APPEARANCES.map(([id, label]) => h('button', {
+        LIVE_APPEARANCES.map(([id]) => h('button', {
           key: id, type: 'button', className: 'bt-sapp-device', 'aria-pressed': appearance === id, onClick: () => pickAppearance(id),
-        }, t(label)))),
+        }, appearanceLabel(id)))),
       h('span', { className: 'bt-sapp-sep', 'aria-hidden': true }),
       h('span', { className: 'bt-sapp-group', role: 'group', 'aria-label': t('Viewport') },
-        LIVE_VIEWPORTS.map(([id, label]) => h('button', {
+        LIVE_VIEWPORTS.map(([id]) => h('button', {
           key: id, type: 'button', className: 'bt-sapp-device', 'aria-pressed': viewport === id, onClick: () => pickViewport(id),
-        }, t(label)))),
+        }, viewportLabel(id)))),
       h('span', { className: 'bt-sapp-group bt-sapp-zoom-group', role: 'group', 'aria-label': t('Zoom') },
         LIVE_ZOOMS.map(pct => h('button', {
           key: pct, type: 'button', className: 'bt-sapp-device', 'aria-pressed': zoom === pct, onClick: () => pickZoom(pct),

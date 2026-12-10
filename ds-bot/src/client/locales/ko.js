@@ -2674,6 +2674,7 @@ export const KO = {
   "Couldn't open live preview": "실시간 미리보기를 열 수 없습니다",
   "Check that the local server is running on localhost or 127.0.0.1.": "로컬 서버가 localhost 또는 127.0.0.1에서 실행 중인지 확인하세요.",
   "Connecting to local preview…": "로컬 미리보기에 연결하는 중…",
+  "Auto": "자동",
   "Viewport": "뷰포트",
   "Desktop": "데스크톱",
   "Go": "이동",
