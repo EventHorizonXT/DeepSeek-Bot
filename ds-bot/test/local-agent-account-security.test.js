@@ -89,6 +89,25 @@ const pidAlive = (pid) => {
   try { process.kill(pid, 0); return true } catch { return false }
 }
 
+// Engines terminate children through an async taskkill /T /F spawn on Windows:
+// close()/dispose() return before the target tree is reaped, and the child's
+// cwd still carries an open directory handle. Cleanup that removes that cwd
+// must first await the child's close event (bounded, so a wedged child never
+// stalls the suite; the fallback timer is cleared as soon as close lands).
+async function waitForChildClose(child, timeoutMs = 2_000) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs)
+    const done = () => {
+      clearTimeout(timer)
+      child.off?.('error', done)
+      resolve()
+    }
+    child.once('close', done)
+    child.once('error', done)
+  })
+}
+
 // Sets process env keys for the length of one test and restores them exactly.
 function withProcessEnv(t, env) {
   const backup = {}
@@ -338,7 +357,8 @@ test('finding 2: the ACP engine of a named Grok route spawns without GROK_AUTH_P
   // turn of the named account silently reads and writes the GLOBAL account's
   // credentials.
   const root = mkdtempSync(join(tmpdir(), 'dsb-acctsec-acpenv-'))
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 8 }))
+  let rmRoot = true
+  t.after(() => { if (rmRoot) rmSync(root, { recursive: true, force: true, maxRetries: 8 }) })
   const shim = writeCliShim(root, 'fake-grok-acp', FIXTURE('env-report-acp.mjs'))
   const reportFile = join(root, 'env-report.jsonl')
   const globalFake = join(root, 'global-auth-path.json')
@@ -357,7 +377,17 @@ test('finding 2: the ACP engine of a named Grok route spawns without GROK_AUTH_P
   const spec = { ...found, command: shim, commands: [shim], args: [] }
   const { AcpEngine } = await import('../src/host/local-agents/acp.js')
   const engine = new AcpEngine(`${BASE.grok}@work`, spec, { findExecutable: () => shim })
-  t.after(async () => { await engine.close?.().catch(() => {}) })
+  // The shim child runs with cwd inside root. engine.close() only fires the
+  // (asynchronous on Windows) termination, so the rm hook must wait for the
+  // worker child's close before removing root — or it races EPERM/EBUSY there.
+  t.after(async () => {
+    const engineChild = [...(engine.workers?.values?.() ?? [])][0]?.child
+    const closing = waitForChildClose(engineChild)
+    await engine.close?.().catch(() => {})
+    await closing
+    rmRoot = false
+    rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
+  })
 
   const session = await engine.open('s-envprobe', { cwd: root })
   await engine.prompt(session, [{ type: 'text', text: 'env' }])
@@ -380,7 +410,8 @@ test('finding 3: closing a route with an active unconfirmed turn must not write 
   const { LocalAgentAdapter } = await import('../src/host/local-agents/adapter.js')
   const { AcpEngine } = await import('../src/host/local-agents/acp.js')
   const root = mkdtempSync(join(tmpdir(), 'dsb-acctsec-rollback-'))
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 8 }))
+  let rmRoot = true
+  t.after(() => { if (rmRoot) rmSync(root, { recursive: true, force: true, maxRetries: 8 }) })
   const fixture = FIXTURE('hang-acp.mjs')
   const gate = join(root, 'turn-gate')
   const envBackup = { HANG_ACP_GATE: process.env.HANG_ACP_GATE }
@@ -393,12 +424,17 @@ test('finding 3: closing a route with an active unconfirmed turn must not write 
   const records = {
     's-victim': { route: 'local-acp-hangtest', cliSessionId: 'thr-old-account', cwd: root, model: 'default' },
   }
+  const spawnedEngines = []
   const adapter = new LocalAgentAdapter({
     rt: { warn: () => {} },
     home: root,
     customAgents: () => [{ id: 'hangtest', name: 'Hang Test', command: process.execPath, args: [fixture] }],
     findExecutable: path => path,
-    spawnEngine: (kind, route, spec) => new AcpEngine(route, spec, { findExecutable: path => path }),
+    spawnEngine: (kind, route, spec) => {
+      const engine = new AcpEngine(route, spec, { findExecutable: path => path })
+      spawnedEngines.push(engine)
+      return engine
+    },
     record: id => records[id],
     saveRecord: (id, rec) => { records[id] = rec },
     presetFor: () => 'workspace-write',
@@ -406,7 +442,18 @@ test('finding 3: closing a route with an active unconfirmed turn must not write 
     probeCwd: () => root,
     toolsFor: () => [],
   })
-  t.after(async () => { await adapter.dispose().catch(() => {}) })
+  // The fake CLI child runs with cwd = root. adapter.dispose() only fires the
+  // (asynchronous on Windows) engine termination, so the rm hook must wait for
+  // every spawned worker child's close before removing root — the ordering
+  // used to be rm-first/dispose-later, a guaranteed EPERM race there.
+  t.after(async () => {
+    const children = spawnedEngines.flatMap(engine => [...(engine.workers?.values?.() ?? [])].map(worker => worker.child).filter(Boolean))
+    const closing = Promise.all(children.map(child => waitForChildClose(child)))
+    await adapter.dispose().catch(() => {})
+    await closing
+    rmRoot = false
+    rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
+  })
 
   const user = (id, text) => ({ id, role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } })
   const reading = (async () => {

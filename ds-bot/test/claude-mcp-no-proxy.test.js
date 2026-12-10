@@ -178,6 +178,28 @@ process.stdin.on('data', (chunk) => {
   return path
 }
 
+// Waits until a spawned child's `close` event fires — the point where the OS
+// has reaped the process and released its working-directory handle. On Windows
+// the engines terminate children through an async `taskkill /T /F` spawn that
+// returns before the target tree actually exits, so any cleanup that skips
+// this wait can hit EPERM/EBUSY when removing the child's cwd under load. The
+// bounded fallback matches stopChildAndRemoveDir: it keeps cleanup moving when
+// a wedged child never closes, and it is cleared as soon as `close` lands so
+// no stray timer survives the test.
+async function waitForChildClose(child, timeoutMs = 2_000) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs)
+    const done = () => {
+      clearTimeout(timer)
+      child.off?.('error', done)
+      resolve()
+    }
+    child.once('close', done)
+    child.once('error', done)
+  })
+}
+
 async function stopChildAndRemoveDir(child, dir) {
   if (child && child.exitCode === null && child.signalCode === null) {
     const closed = new Promise((resolve) => {
@@ -197,8 +219,17 @@ async function openFixture(t, { env = {}, engineEnv, mcp, mcpReconnectTimeoutMs 
   isolateProxyEnv(t)
   const dir = mkdtempSync(join(tmpdir(), 'dsb-claude-mcp-'))
   let engine
+  // ClaudeEngine.close() only fires the asynchronous termination and returns:
+  // on Windows taskkill /T /F has not even reaped the fixture child yet, so the
+  // temp dir (the child's cwd) still carries an open directory handle when this
+  // hook runs. The child is captured at open() time — session.kill() clears
+  // session.child synchronously, so tests that kill early would otherwise leave
+  // this hook with nothing to wait on — and `close` is awaited before rmSync.
+  let fixtureChild
   t.after(async () => {
+    const closing = waitForChildClose(fixtureChild)
     await engine?.close()
+    await closing
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   })
   const fixture = writeFixture(dir)
@@ -209,6 +240,7 @@ async function openFixture(t, { env = {}, engineEnv, mcp, mcpReconnectTimeoutMs 
     env: { ...engineEnv, FIXTURE_LOG: log, ...env },
   }, { findExecutable: path => path, ...(mcpReconnectTimeoutMs === undefined ? {} : { mcpReconnectTimeoutMs }) })
   const session = await engine.open('s-mcp', { cwd: dir, mcp })
+  fixtureChild = session.child
   return { engine, session, log, dir }
 }
 
@@ -799,4 +831,63 @@ test('a child exiting mid-reconnect clears the pending wait and timer without a 
   assert.equal(session.mcpReconnectTimer, undefined, 'killing the child clears the deadline timer')
   // And no late verdict or warning can appear for a dead child.
   assert.equal(await nextEvent(session, 150), undefined, 'no events follow the kill')
+})
+
+test('waitForChildClose does not resolve before a slowly exiting child closes (cleanup ordering regression)', async (t) => {
+  // Regression pin for the Windows cleanup race: an engine kill is asynchronous
+  // there (taskkill /T /F), so cleanup that proceeds on engine.close() alone can
+  // rmSync the child's cwd while the process is still alive. This child exits
+  // on its own clock — after a short delay, well before its scripted lifetime —
+  // so waitForChildClose can only satisfy the ordering assertions if it truly
+  // waits for the close event instead of returning at once.
+  const dir = mkdtempSync(join(tmpdir(), 'dsb-claude-mcp-cleanup-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }))
+  const script = join(dir, 'slow-exit.mjs')
+  const readyFile = join(dir, 'slow-exit.ready')
+  writeFileSync(script, `
+    import { writeFileSync } from 'node:fs'
+    process.on('SIGTERM', () => {})
+    const exitAt = Number(process.env.SLOW_EXIT_MS ?? '250')
+    setTimeout(() => process.exit(0), exitAt)
+    setTimeout(() => {}, 30_000)
+    // Handshake: the parent must not deliver SIGTERM before this file exists —
+    // a signal that arrives before the handler above is registered kills the
+    // child with the default action, which ends the test in ~0ms and breaks
+    // the ordering assertions for the wrong reason.
+    writeFileSync(process.env.SLOW_EXIT_READY_FILE, 'ready')
+  `)
+  const child = spawn(process.execPath, [script], {
+    env: { ...process.env, SLOW_EXIT_MS: '250', SLOW_EXIT_READY_FILE: readyFile },
+    stdio: 'ignore',
+  })
+  t.after(() => { try { child.kill() } catch {} })
+
+  // Wait for the child's SIGTERM handler to be installed before signalling.
+  // Bounded so a failing child cannot hang the test.
+  const readyDeadline = Date.now() + 5_000
+  let ready = false
+  while (Date.now() < readyDeadline) {
+    try {
+      if (readFileSync(readyFile, 'utf8') === 'ready') { ready = true; break }
+    } catch {}
+    if (child.exitCode !== null || child.signalCode !== null) break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.ok(ready, 'the slow-exit child never signalled readiness — fixture broken, not the cleanup ordering')
+
+  const started = Date.now()
+  const waiting = waitForChildClose(child)
+  try { child.kill() } catch {}
+  await waiting
+  const elapsed = Date.now() - started
+  assert.ok(
+    child.exitCode !== null || child.signalCode !== null,
+    'the wait must end only after the process has actually exited',
+  )
+  assert.ok(
+    elapsed >= 100,
+    `waitForChildClose resolved after ${elapsed}ms although the child only exits at ~250ms — it did not wait for close`,
+  )
+  // The dir the child occupied is removable once close landed, with no EPERM.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
 })
