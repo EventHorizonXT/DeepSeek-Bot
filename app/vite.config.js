@@ -77,6 +77,7 @@ const UI_LAZY_ALIASES = new Map([
   ['classic-feedback.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['classic-goal-island.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['classic-questions.js', resolve(lazyClientDir, 'classic-lazy.js')],
+  ['classic-session-ui.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['classic-sidebar.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['browser-computer-tool-views.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['subagent-job-tool-views.js', resolve(lazyClientDir, 'classic-lazy.js')],
