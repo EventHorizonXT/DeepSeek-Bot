@@ -824,6 +824,8 @@ test('paired phones and browsers transfer images and files over binary relay + D
 
     await client.close()
   }
+})
+
 test('a phone reconnecting mid-stream replays the in-flight reply baseline', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'dsb-stream-replay-'))
   const ctx = fakeContext()
