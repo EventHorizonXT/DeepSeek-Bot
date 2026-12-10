@@ -74118,6 +74118,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
   const loadSeq = (0, import_react77.useRef)(0);
   const latestViewRef = (0, import_react77.useRef)(null);
   const latestLoadPromiseRef = (0, import_react77.useRef)(null);
+  const droppedRoutesRef = (0, import_react77.useRef)(/* @__PURE__ */ new Set());
   const loadAccounts = () => {
     const mine = ++accountsSeq.current;
     return call("local-agent-accounts").then((next) => {
@@ -74138,6 +74139,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
       loaded = next;
       if (mine !== loadSeq.current) return next;
       latestViewRef.current = next;
+      droppedRoutesRef.current.clear();
       setView(next);
       setFailed(false);
       void loadAccounts();
@@ -74183,16 +74185,19 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
     if (readOnly) return Promise.resolve(null);
     return load("local-agent-refresh").then((next) => {
       if (next === null) return null;
-      const freshRoutes = quotaEligibleRoutesOf(next);
-      invalidateClientQuotas([.../* @__PURE__ */ new Set([...quotaRoutes, ...freshRoutes])]);
+      const dropped = droppedRoutesRef.current;
+      const freshRoutes = quotaEligibleRoutesOf(next).filter((route) => !dropped.has(route));
+      invalidateClientQuotas([.../* @__PURE__ */ new Set([...quotaRoutes, ...freshRoutes, ...dropped])]);
       refreshRoutes(freshRoutes, true);
       return next;
     });
   };
   const reloadAfterAccountChange = (route, { refetch = true } = {}) => {
+    if (refetch) droppedRoutesRef.current.delete(route);
+    else droppedRoutesRef.current.add(route);
     invalidateClientQuotas([route]);
     return load("local-agents").then((next) => {
-      if (next !== null && refetch && quotaEligibleRoutesOf(next).includes(route)) {
+      if (next !== null && refetch && !droppedRoutesRef.current.has(route) && quotaEligibleRoutesOf(next).includes(route)) {
         refreshRoutes([route], true);
       }
       return next;

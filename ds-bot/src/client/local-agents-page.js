@@ -154,6 +154,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
   const loadSeq = useRef(0)
   const latestViewRef = useRef(null)
   const latestLoadPromiseRef = useRef(null)
+  const droppedRoutesRef = useRef(new Set())
   // run() reports a failure and resolves to whether it worked, so the page's
   // data is taken from the call itself.
   // Only a host that does not know the endpoint falls back to the copy-command sign-in; any
@@ -178,6 +179,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
       loaded = next
       if (mine !== loadSeq.current) return next
       latestViewRef.current = next
+      droppedRoutesRef.current.clear()
       setView(next)
       setFailed(false)
       void loadAccounts()
@@ -229,17 +231,20 @@ export function LocalAgentsPage({ run, readOnly = false }) {
     if (readOnly) return Promise.resolve(null)
     return load('local-agent-refresh').then((next) => {
       if (next === null) return null
-      const freshRoutes = quotaEligibleRoutesOf(next)
-      invalidateClientQuotas([...new Set([...quotaRoutes, ...freshRoutes])])
+      const dropped = droppedRoutesRef.current
+      const freshRoutes = quotaEligibleRoutesOf(next).filter(route => !dropped.has(route))
+      invalidateClientQuotas([...new Set([...quotaRoutes, ...freshRoutes, ...dropped])])
       refreshRoutes(freshRoutes, true)
       return next
     })
   }
 
   const reloadAfterAccountChange = (route, { refetch = true } = {}) => {
+    if (refetch) droppedRoutesRef.current.delete(route)
+    else droppedRoutesRef.current.add(route)
     invalidateClientQuotas([route])
     return load('local-agents').then((next) => {
-      if (next !== null && refetch && quotaEligibleRoutesOf(next).includes(route)) {
+      if (next !== null && refetch && !droppedRoutesRef.current.has(route) && quotaEligibleRoutesOf(next).includes(route)) {
         refreshRoutes([route], true)
       }
       return next
