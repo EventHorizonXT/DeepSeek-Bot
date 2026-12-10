@@ -121,6 +121,7 @@ async function start(t, { platform = 'telegram', seed = TEAM() } = {}) {
   const rt = createRuntime(ctx, { home, memoryReview: false, events: { disableTimers: true } })
   t.after(async () => {
     adapters[platform] = real
+    await rt.ledger?.flush?.()
     await ctx.dispose()
     rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   })

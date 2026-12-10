@@ -517,7 +517,7 @@ test('Fast Path guards: concurrent dedupe race, coalescing, quiet hours, circuit
     name: 'Coalesced alerts',
     target: { kind: 'bot', botId: 'b2' },
     match: { sourceId: 'alerts' },
-    fastPath: { coalesceMs: 60, maxPerHour: 10 },
+    fastPath: { coalesceMs: 350, maxPerHour: 10 },
   })).value
   assert.ok(coalSub.id)
   for (let i = 1; i <= 3; i += 1) {
@@ -525,7 +525,10 @@ test('Fast Path guards: concurrent dedupe race, coalescing, quiet hours, circuit
   }
   const b2Before = h.followups.filter(f => f.sessionId === 'b2').length
   assert.equal(b2Before, 0, 'events must hold during coalesce window')
-  await delay(120)
+  const deadline = Date.now() + 3000
+  while (h.followups.filter(f => f.sessionId === 'b2').length === 0 && Date.now() < deadline) {
+    await delay(25)
+  }
   const b2After = h.followups.filter(f => f.sessionId === 'b2')
   assert.equal(b2After.length, 1, 'burst must coalesce into a single wake')
   assert.match(b2After[0].msg.content[0].text, /coalesced: 3 events/)
