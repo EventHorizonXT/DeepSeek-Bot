@@ -232,6 +232,16 @@ export interface MailRequest {
   status?: string
 }
 
+export interface OpenLinkOptions {
+  /** Aborting closes a dial in flight at once, because a newer one has taken over. */
+  signal?: AbortSignal
+  /**
+   * How long each handshake (the Server's control channel, then the encrypted one with the
+   * computer) may take. Omitted keeps the transports' 10 s default.
+   */
+  handshakeTimeoutMs?: number
+}
+
 function openAndroidRelaySocket(url: string): WebSocket {
   // React Native extends the browser constructor with native request headers.
   const NativeWebSocket = WebSocket as new (url: string, protocols: undefined, options: { headers: Record<string, string> }) => WebSocket
@@ -243,9 +253,9 @@ export async function openLink(
   computer: SavedComputer,
   identity: PhoneIdentity,
   pairingCode?: string,
-  options?: { signal?: AbortSignal },
+  options: OpenLinkOptions = {},
 ): Promise<RpcClient> {
-  const signal = options?.signal
+  const { signal, handshakeTimeoutMs } = options
   const throwIfAborted = () => {
     if (signal?.aborted) throw Object.assign(new Error('Link dial aborted'), { code: 'LINK_ABORTED' })
   }
@@ -276,9 +286,11 @@ export async function openLink(
       ...(Platform.OS === 'android' ? { createSocket: openAndroidRelaySocket } : {}),
       ...(expectedIssuer ? { getAccountToken: () => getCloudAccessToken({ issuer: expectedIssuer, forceRefresh }) } : {}),
       targetDeviceId: computer.hostDeviceId,
+      ...(handshakeTimeoutMs === undefined ? {} : { handshakeTimeoutMs }),
     })
     const secure = new SecureTransport(relay, identity, { deviceId: computer.hostDeviceId, identityKey: computer.hostKey }, {
       hello: { name: phoneName(Platform.OS, Platform.constants as Parameters<typeof phoneName>[1]), ...(pairingCode === undefined ? {} : { pairingCode }) },
+      ...(handshakeTimeoutMs === undefined ? {} : { handshakeTimeoutMs }),
     })
     const client = new RpcClient(secure)
     const onAbort = () => { void client.close().catch(() => {}) }
