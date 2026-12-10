@@ -104,8 +104,15 @@ export function Composer({ chatKey, name, running, canStop, canPickPhotos, canSt
   const multi = text.includes('\n') || text.length > 80 || attachments.length > 0
   return (
     <View style={{ marginBottom: bottom }}>
-      {pickError !== null ? <Text style={[typeScale.small, { color: p.danger, textAlign: 'center', marginBottom: 4 }]}>{pickError}</Text> : null}
       <View style={[styles.card, { backgroundColor: p.card, borderRadius: multi ? radius.composerLong : radius.composer, borderColor: p.line2 }]}>
+        {pickError !== null ? (
+          <View style={styles.pickErrorRow}>
+            <Text accessibilityRole="alert" style={[typeScale.small, { color: p.danger, flex: 1, minWidth: 0 }]} numberOfLines={2}>{pickError}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('Dismiss')} hitSlop={8} onPress={() => setPickError(null)} style={styles.pickErrorClose}>
+              <CloseIcon size={12} color={p.ink3} />
+            </Pressable>
+          </View>
+        ) : null}
         {attachments.length > 0 || preparing ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.attachments} keyboardShouldPersistTaps="handled">
             {attachments.map((attachment, index) => (
@@ -155,6 +162,8 @@ const styles = StyleSheet.create({
   photo: { width: 64, height: 64, borderRadius: 12 },
   document: { width: 140, height: 64, borderRadius: 12, paddingHorizontal: 10, justifyContent: 'center' },
   unpick: { position: 'absolute', top: -5, right: -5, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  pickErrorRow: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingLeft: 12, paddingRight: 2, paddingTop: 4, paddingBottom: 2 },
+  pickErrorClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   attach: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   input: { flex: 1, fontSize: 16, lineHeight: 22, paddingTop: 7, paddingBottom: 7, paddingRight: 6, maxHeight: 130 },
   send: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },

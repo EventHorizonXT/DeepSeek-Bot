@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
@@ -220,11 +221,11 @@ const plain = value => JSON.parse(JSON.stringify(value))
 
 // Mounts a Bot's chat with `prefs` in the roster, types a draft, and returns the
 // send log plus the rendered tree accessor.
-const view = (prefs, ready = true, question, { ui = {}, uiActions = {}, waitForSend, stageFile = async () => ({ id: 'staged-follow-up' }) } = {}) => {
+const view = (prefs, ready = true, question, { ui = {}, uiActions = {}, waitForSend, stageFile = async () => ({ id: 'staged-follow-up' }), readOnly = false } = {}) => {
   const listeners = new Set()
   const sent = []
   const answered = []
-  const roster = { ready, prefs, byId: { b1: { id: 'b1', name: 'Bot' } }, roomsById: {}, questions: question ? { b1: question } : {} }
+  const roster = { ready, readOnly: readOnly ? { pid: 1 } : null, prefs, byId: { b1: { id: 'b1', name: 'Bot' } }, roomsById: {}, exchangeTurns: {}, questions: question ? { b1: question } : {} }
   const team = {
     actions: {
       ...uiActions,
@@ -251,12 +252,44 @@ const view = (prefs, ready = true, question, { ui = {}, uiActions = {}, waitForS
   return {
     sent,
     answered,
+    setBot: patch => { roster.byId.b1 = { ...roster.byId.b1, ...patch } },
     emit: (event, data) => { for (const listener of listeners) listener(event, data) },
     pushFrame: (frame, id = 'b1') => sse.get(id)?.push('frame', frame),
     tree: () => instance.render(),
     unmount: () => instance.unmount(),
   }
 }
+
+test('Bot chat Retry waits for a same-code credential block from another session to clear', async () => {
+  const resumed = []
+  const { tree, pushFrame, unmount, setBot } = view({}, true, undefined, {
+    uiActions: { resume: async (botId, target) => resumed.push([botId, target]) },
+  })
+  const retry = () => all(tree(), node => node.type === 'button' && node.props.className === 'dsb-continue-btn')[0]
+  try {
+    textarea(tree()).props.onChange({ target: { value: '' } })
+    setBot({ blocked: { code: 'AUTH', sessionId: 'b1' } })
+    pushFrame({ type: 'snapshot', header: { id: 'b1', cwd: '/tmp' }, cursor: 1, hasMore: false,
+      records: [{ event: { type: 'turn/error', seq: 1, time: 100, data: { turn: 1, code: 'AUTH' } } }],
+    })
+    await tick()
+    tree()
+    assert.equal(retry(), undefined)
+    setBot({ blocked: { code: 'AUTH', roomId: 'desk', sessionId: 'desk-b1' } })
+    tree()
+    assert.equal(retry(), undefined)
+
+    setBot({ blocked: undefined })
+    tree()
+    const button = retry()
+    assert.ok(button)
+    button.props.onClick()
+    await tick()
+    assert.deepEqual(plain(resumed), [['b1', { sessionId: 'b1' }]])
+  } finally {
+    unmount()
+  }
+})
 
 test('with Enter sending on, a plain Enter sends the draft and clears it', async () => {
   const { sent, tree } = view({ enterToSend: true })
@@ -278,16 +311,44 @@ test('the draft remains visible and cannot be submitted twice while awaiting the
     textarea(tree()).props.onKeyDown(enter())
     await tick()
     assert.equal(textarea(tree()).props.value, 'hi')
-    assert.equal(sendButton(tree()).props.disabled, true)
+    const sendingBtn = sendButton(tree())
+    assert.equal(sendingBtn.props.disabled, true)
+    assert.equal(sendingBtn.props['data-sending'], '')
+    assert.equal(sendingBtn.props['aria-busy'], true)
+    assert.equal(sendingBtn.props['data-blocked'], undefined)
+    assert.equal(sendingBtn.props['aria-label'], 'Sending…')
+    assert.equal(all(sendingBtn, n => n.props?.className === 'dsb-send-spin').length, 1)
     textarea(tree()).props.onKeyDown(enter())
     await tick()
     assert.deepEqual(plain(sent), [['b1', 'hi']])
     acknowledge(true)
     await tick()
     assert.equal(textarea(tree()).props.value, '')
+    const emptyBtn = sendButton(tree())
+    assert.equal(emptyBtn.props.disabled, true)
+    assert.equal(emptyBtn.props['data-sending'], undefined)
+    assert.equal(emptyBtn.props['aria-busy'], undefined)
+    assert.equal(emptyBtn.props['data-blocked'], undefined)
   } finally {
     unmount()
   }
+})
+
+test('disabled composer with draft text marks send as blocked and CSS hides voice swap while sending or blocked', async () => {
+  const { tree, unmount } = view({ enterToSend: true }, true, undefined, { readOnly: true })
+  try {
+    const blockedBtn = sendButton(tree())
+    assert.equal(textarea(tree()).props.value, 'hi')
+    assert.equal(blockedBtn.props.disabled, true)
+    assert.equal(blockedBtn.props['data-blocked'], '')
+    assert.equal(blockedBtn.props['data-sending'], undefined)
+  } finally {
+    unmount()
+  }
+  const appCss = readFileSync(new URL('../ui/src/app.css', import.meta.url), 'utf8')
+  assert.match(appCss, /\.dsb-send:disabled:not\(\[data-blocked\]\):not\(\[data-sending\]\)\{display:none\}/)
+  assert.match(appCss, /\[data-bt-composer\]:has\(\.dsb-send:disabled:not\(\[data-blocked\]\):not\(\[data-sending\]\)\):not\(\[data-running\]\):not\(:has\(\.dsb-continue-btn\)\) \.bt-voice\{display:inline-grid\}/)
+  assert.match(appCss, /\[data-bt-composer\]:has\(\.dsb-send:disabled:not\(\[data-blocked\]\):not\(\[data-sending\]\)\):not\(\[data-running\]\) \.bt-mic:not\(\[aria-pressed=true\]\)\{/)
 })
 
 test('clearing an unconfirmed draft and typing the same message starts a new send', async () => {
@@ -308,6 +369,38 @@ test('clearing an unconfirmed draft and typing the same message starts a new sen
     assert.equal(ids[1], ids[0])
     textarea(tree()).props.onChange({ target: { value: '' } })
     textarea(tree()).props.onChange({ target: { value: 'hi' } })
+    sendButton(tree()).props.onClick()
+    await tick()
+    assert.equal(ids.length, 3)
+    assert.notEqual(ids[2], ids[0])
+    assert.equal(textarea(tree()).props.value, '')
+  } finally {
+    unmount()
+  }
+})
+
+test('clearing and retyping an in-flight draft starts a new send after an unconfirmed reply', async () => {
+  const ids = []
+  let rejectRetry
+  const waitForSend = ({ requestId }) => {
+    ids.push(requestId)
+    const unavailable = () => Object.assign(new Error('Not confirmed'), {
+      code: 'bot/unavailable', details: { requestId },
+    })
+    if (ids.length === 1) throw unavailable()
+    if (ids.length === 2) return new Promise((_, reject) => { rejectRetry = () => reject(unavailable()) })
+    return true
+  }
+  const { tree, unmount } = view({ enterToSend: true }, true, undefined, { waitForSend })
+  try {
+    sendButton(tree()).props.onClick()
+    await tick()
+    assert.deepEqual(ids, [ids[0], ids[0]])
+    textarea(tree()).props.onChange({ target: { value: '' } })
+    textarea(tree()).props.onChange({ target: { value: 'hi' } })
+    rejectRetry()
+    await tick()
+    assert.equal(textarea(tree()).props.value, 'hi')
     sendButton(tree()).props.onClick()
     await tick()
     assert.equal(ids.length, 3)
@@ -377,7 +470,7 @@ async function checkStoredSendRetry(withAttachment) {
 
     const { requestId } = attempts[0]
     const unavailable = () => Object.assign(new Error('Not confirmed'), {
-      code: 'bot/unavailable', details: { requestId, restageAttachments: withAttachment },
+      code: 'bot/unavailable', details: { requestId },
     })
     pushFrame({ type: 'event', event: { type: 'user/message', seq: 1, time: Date.now(), data: {
       source: { kind: 'user', rpcId: requestId },
@@ -391,7 +484,7 @@ async function checkStoredSendRetry(withAttachment) {
     replies[0].reject(unavailable())
     await tick()
     assert.equal(attempts.length, 2)
-    assert.equal(pendingCount(), 0, 'restaging does not add another bubble')
+    assert.equal(pendingCount(), 0, 'retry does not add another bubble')
     replies[1].reject(unavailable())
     await tick()
 
@@ -404,7 +497,7 @@ async function checkStoredSendRetry(withAttachment) {
     await tick()
     assert.equal(attempts.length, 3)
     assert.ok(attempts.every(attempt => attempt.requestId === requestId))
-    if (withAttachment) assert.equal(new Set(attempts.map(attempt => attempt.files[0])).size, 3)
+    if (withAttachment) assert.equal(new Set(attempts.map(attempt => attempt.files[0])).size, 1)
     else assert.ok(attempts.every(attempt => attempt.files === undefined))
     assert.equal(pendingCount(), 0, 'manual retry does not reinsert a bubble for an already stored send')
     replies[2].resolve(true)
@@ -1066,7 +1159,7 @@ test('composer supports file picker, clipboard paste, drag-drop, attachment-only
   const stoppedBots = []
   const stoppedRooms = []
   let failSendOnce = false
-  let restageOnRetry = false
+  let unconfirmedOnRetry = false
   const statusMap = new Map([['b1', { running: true }]])
   const roster = {
     ready: true,
@@ -1094,11 +1187,11 @@ test('composer supports file picker, clipboard paste, drag-drop, attachment-only
       send: async (...args) => {
         attemptedSends.push(args)
         if (failSendOnce) { failSendOnce = false; throw new Error('Network dropped') }
-        if (restageOnRetry) {
-          restageOnRetry = false
+        if (unconfirmedOnRetry) {
+          unconfirmedOnRetry = false
           throw Object.assign(new Error('Not stored yet'), {
             code: 'bot/unavailable',
-            details: { requestId: 'host-id', restageAttachments: true },
+            details: { requestId: 'host-id' },
           })
         }
         sentCalls.push(args)
@@ -1176,7 +1269,7 @@ test('composer supports file picker, clipboard paste, drag-drop, attachment-only
     assert.equal(revokedUrls.length, 0, 'failed send must not revoke restored preview URL')
 
     // Retry succeeds and reuses/stages image + file before calling actions.send.
-    restageOnRetry = true
+    unconfirmedOnRetry = true
     sendButton(tree).props.onClick()
     await tick()
     await tick()
@@ -1187,12 +1280,12 @@ test('composer supports file picker, clipboard paste, drag-drop, attachment-only
     assert.equal(lastSent[1], '')
     assert.equal(lastSent[2]?.images?.length, 1)
     assert.equal(lastSent[2]?.files?.length, 1)
-    const [initial, resend, restaged] = attemptedSends.slice(-3).map(args => args[2])
+    const [initial, resend, confirmed] = attemptedSends.slice(-3).map(args => args[2])
     assert.ok(initial.requestId, 'the first attempt has a client request ID')
     assert.equal(resend.requestId, initial.requestId, 'manual resend keeps the original request ID')
-    assert.equal(restaged.requestId, 'host-id', 'restaging keeps the ID returned by the host')
-    assert.notDeepEqual(restaged.images, resend.images)
-    assert.notDeepEqual(restaged.files, resend.files)
+    assert.equal(confirmed.requestId, 'host-id', 'retry uses the ID returned by the host')
+    assert.deepEqual(confirmed.images, resend.images)
+    assert.deepEqual(confirmed.files, resend.files)
 
     // Removing a staged image revokes its preview URL immediately.
     const img2 = { name: 'two.png', type: 'image/png', size: pngBytes.length, arrayBuffer: async () => pngBytes.buffer }

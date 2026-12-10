@@ -1,7 +1,8 @@
 // Desktop-only lazy wrappers for Classic Agent UI modules so Bot-mode cold start never
 // downloads or parses classic-sidebar, classic-controls, classic-questions, or tool views.
-import { createElement as h, Suspense } from 'react'
+import { createElement as h, Suspense, useId, useRef, useState } from 'react'
 import { createChunkLoader, createRetryableLazy } from '../retryable-lazy.js'
+export { FEEDBACK_CATEGORIES, feedbackErrorMessage, useSessionFeedback } from '../classic-feedback-state.js'
 
 const loadClassicSidebar = createChunkLoader(
   () => import('../classic-sidebar.js'),
@@ -19,17 +20,34 @@ const loadComputerToolView = createChunkLoader(
   () => import('../browser-computer-tool-views.js'),
   /\/browser-computer-tool-views(?:-[^/?#]+)?\.js(?:$|[?#])/i,
 )
+const loadClassicGoalIsland = createChunkLoader(
+  () => import('../classic-goal-island.js'),
+  /\/classic-goal-island(?:-[^/?#]+)?\.js(?:$|[?#])/i,
+)
+const loadClassicFeedback = createChunkLoader(
+  () => import('../classic-feedback.js'),
+  /\/classic-feedback(?:-[^/?#]+)?\.js(?:$|[?#])/i,
+)
+const loadClassicSessionUi = createChunkLoader(
+  () => import('../classic-session-ui.js'),
+  /\/classic-session-ui(?:-[^/?#]+)?\.js(?:$|[?#])/i,
+)
 
 const LazyClassicSidebar = createRetryableLazy(loadClassicSidebar, m => m.ClassicSidebar)
 const LazyClassicHeader = createRetryableLazy(loadClassicSidebar, m => m.ClassicHeader)
 const LazyAgentEmptyHero = createRetryableLazy(loadClassicSidebar, m => m.AgentEmptyHero)
 const LazyClassicControls = createRetryableLazy(loadClassicControls, m => m.ClassicControls)
-const LazyClassicGoalDock = createRetryableLazy(loadClassicControls, m => m.ClassicGoalDock)
 const LazyContextMeter = createRetryableLazy(loadClassicControls, m => m.ContextMeter)
-const LazyTodoDock = createRetryableLazy(loadClassicControls, m => m.TodoDock)
 const LazyClassicPlanReviewDock = createRetryableLazy(loadClassicQuestions, m => m.ClassicPlanReviewDock)
 const LazyClassicQuestionDock = createRetryableLazy(loadClassicQuestions, m => m.ClassicQuestionDock)
 const LazyComputerToolView = createRetryableLazy(loadComputerToolView, m => m.ComputerToolView)
+const LazyClassicGoalIslandPod = createRetryableLazy(loadClassicGoalIsland, m => m.ClassicGoalIslandPod)
+const LazyClassicFeedbackActions = createRetryableLazy(loadClassicFeedback, m => m.ClassicFeedbackActions)
+const LazyClassicFeedbackDialog = createRetryableLazy(loadClassicFeedback, m => m.ClassicFeedbackDialog)
+const LazyClassicSessionFeedbackDialog = createRetryableLazy(loadClassicFeedback, m => m.ClassicSessionFeedbackDialog)
+const LazyClassicSessionBar = createRetryableLazy(loadClassicSessionUi, m => m.ClassicSessionBar)
+const LazyClassicPromptTrace = createRetryableLazy(loadClassicSessionUi, m => m.ClassicPromptTrace)
+const LazyClassicStatsFooter = createRetryableLazy(loadClassicSessionUi, m => m.ClassicStatsFooter)
 
 export const isComputerToolName = name => name === 'cua' || name === 'computer_handoff' || String(name ?? '').startsWith('cua_driver_native__')
 
@@ -77,10 +95,6 @@ export function AgentEmptyHero(props) {
 export function ClassicControls(props) {
   return h(Suspense, { fallback: null }, h(LazyClassicControls, props))
 }
-export function ClassicGoalDock(props) {
-  if (!props?.goal || props.goal.phase === 'complete') return null
-  return h(Suspense, { fallback: null }, h(LazyClassicGoalDock, props))
-}
 export function ContextMeter(props) {
   const windowTokens = props?.pressure?.contextWindow
   if (!Number.isFinite(windowTokens) || windowTokens <= 0) return null
@@ -96,13 +110,26 @@ export function ContextMeter(props) {
   }
   return h(Suspense, { fallback: null }, h(LazyContextMeter, props))
 }
-export function TodoDock(props) {
-  const items = Array.isArray(props?.todos) ? props.todos : []
-  if (items.length === 0 || !items.some(item => item?.status !== 'completed')) return null
-  return h(Suspense, { fallback: null }, h(LazyTodoDock, props))
-}
 export function ComputerToolView(props) {
   return h(Suspense, { fallback: null }, h(LazyComputerToolView, props))
+}
+export function ClassicGoalIslandPod(props) {
+  return h(Suspense, { fallback: null }, h(LazyClassicGoalIslandPod, props))
+}
+export function ClassicFeedbackActions(props) {
+  return h(Suspense, { fallback: null }, h(LazyClassicFeedbackActions, props))
+}
+export function ClassicFeedbackDialog(props) {
+  const everOpened = useRef(false)
+  if (props?.draft) everOpened.current = true
+  if (!everOpened.current) return null
+  return h(Suspense, { fallback: null }, h(LazyClassicFeedbackDialog, props))
+}
+export function ClassicSessionFeedbackDialog(props) {
+  const everOpened = useRef(false)
+  if (props?.open) everOpened.current = true
+  if (!everOpened.current) return null
+  return h(Suspense, { fallback: null }, h(LazyClassicSessionFeedbackDialog, props))
 }
 
 const NO_LIST = () => []
@@ -117,4 +144,26 @@ export function ClassicQuestionDock(props) {
   const hasQuestion = useQuestions(list => Array.isArray(list) && list.some(q => q?.sessionId === props.sessionId && q?.kind !== 'plan-review'))
   if (!hasQuestion) return null
   return h(Suspense, { fallback: null }, h(LazyClassicQuestionDock, props))
+}
+
+export function useClassicTab() {
+  const id = useId()
+  const [tab, setTab] = useState('conversation')
+  return {
+    id, tab, setTab,
+    panelProps: panel => ({
+      id: `${id}-panel-${panel}`,
+      role: 'tabpanel',
+      'aria-labelledby': `${id}-tab-${panel}`,
+    }),
+  }
+}
+export function ClassicSessionBar(props) {
+  return h(Suspense, { fallback: null }, h(LazyClassicSessionBar, props))
+}
+export function ClassicPromptTrace(props) {
+  return h(Suspense, { fallback: null }, h(LazyClassicPromptTrace, props))
+}
+export function ClassicStatsFooter(props) {
+  return h(Suspense, { fallback: null }, h(LazyClassicStatsFooter, props))
 }

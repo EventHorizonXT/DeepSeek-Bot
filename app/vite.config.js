@@ -35,18 +35,20 @@ const appResolved = new Map([
 // Scoped desktop lazy aliases: redirect heavy optional modules ONLY when imported from
 // cold-start eager files, while keeping direct imports inside lazy chunks and the DSH
 // plugin bundle (`ds-bot/client.js`) completely unchanged.
+// Note: `composer.js` and `composer-menus.js` now import pure `goal-model.js` instead of
+// `goal.js`, so they no longer need eager aliases; if either adds a lazy-aliased import
+// later, `first-load-bundle.test.mjs` and `frontend-perf-optimizations.test.mjs` catch any
+// chunk leak or eager-bundle budget regression.
 const EAGER_IMPORTERS = new Set([
   'ds-bot/src/client/mark.js',
   'ds-bot/src/client/cells.js',
   'ds-bot/src/client/header.js',
   'ds-bot/src/client/sidebar.js',
-  'ds-bot/src/client/composer.js',
   'ds-bot/src/client/turn-error.js',
   'ds-bot/src/client/error-boundary.js',
   'app/ui/src/app.js',
   'app/ui/src/chat.js',
   'app/ui/src/composer-area.js',
-  'app/ui/src/composer-menus.js',
   'app/ui/src/session-chat.js',
   'app/ui/src/chat-transcript.js',
   'app/ui/src/delivered-image.js',
@@ -68,11 +70,16 @@ const SCOPED_LAZY_ALIASES = new Map([
   ['model-menu.js', resolve(lazyClientDir, 'model-menu-lazy.js')],
   ['side-app-card.js', resolve(lazyClientDir, 'side-app-card-lazy.js')],
   ['reload-recovery.js', resolve(lazyClientDir, 'reload-recovery-lazy.js')],
+  ['handoff-card.js', resolve(lazyClientDir, 'handoff-card-lazy.js')],
+  ['changes-card.js', resolve(lazyClientDir, 'changes-card-lazy.js')],
 ])
 const UI_LAZY_ALIASES = new Map([
   ['approval-dock.js', resolve(lazyClientDir, 'approval-dock-lazy.js')],
   ['classic-controls.js', resolve(lazyClientDir, 'classic-lazy.js')],
+  ['classic-feedback.js', resolve(lazyClientDir, 'classic-lazy.js')],
+  ['classic-goal-island.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['classic-questions.js', resolve(lazyClientDir, 'classic-lazy.js')],
+  ['classic-session-ui.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['classic-sidebar.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['browser-computer-tool-views.js', resolve(lazyClientDir, 'classic-lazy.js')],
   ['subagent-job-tool-views.js', resolve(lazyClientDir, 'classic-lazy.js')],
@@ -127,12 +134,12 @@ const EAGER_CSS_SPECS = [
   ['goal.js', ['GOAL_CSS']],
   ['task-board.js', ['TASK_CSS']],
   ['group-delegations.js', ['DELEGATIONS_CSS']],
-  ['bot-tasks.js', ['TASKS_CSS']],
   ['learning-card.js', ['LEARNING_CSS']],
   ['schedules.js', ['SCHEDULE_CSS']],
   ['feedback.js', ['FEEDBACK_CSS']],
   ['privacy-page.js', ['PRIVACY_CSS']],
   ['member-status.js', ['MEMBER_CSS']],
+  ['group-activity.js', ['GROUP_ACTIVITY_CSS']],
   ['approval-card.js', ['APPROVAL_CARD_CSS']],
 ]
 
