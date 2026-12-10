@@ -101,6 +101,9 @@ const ALLOWED_CROSS_PACKAGE_TARGETS = [
   'ds-bot/src/client/overlay-boundary.js',
   'ds-bot/src/client/overlay-hooks.js',
   'ds-bot/src/client/overlays.js',
+  // Reviewed for #3374: lazy fallbacks in app/ui carry PAGE_LOADING so the view
+  // transition machine in ds-bot holds the old page until the new page's code is in.
+  'ds-bot/src/client/page-transition.js',
   'ds-bot/src/client/palette.js',
   'ds-bot/src/client/paste-card.js',
   'ds-bot/src/client/permission-picker.js',
