@@ -36735,7 +36735,7 @@ function sectionFoldWrites() {
     }
   };
 }
-function teamActions({ call: call2, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites }) {
+function teamActions({ call: call2, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites, earlierMounted }) {
   const memoryOf = (id) => roster.getSnapshot().roomsById[id] ? { roomId: id } : { botId: id };
   const subjectOf = (snap, id) => snap.byId?.[id]?.id ?? snap.roomsById?.[id]?.id ?? id;
   let pastes = 0;
@@ -37406,6 +37406,19 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
         token: Date.now()
       }
     })),
+    // #3091: the earlier-parts surface reports how a steered jump walk ended ('done' |
+    // 'limited' | 'error'), for the jump driver's continuation channel; null clears it.
+    // The verdict carries the jump id it answers: one whose walk was superseded by a newer
+    // jump before its result arrived must not pollute the new jump's state.
+    finishEarlierJump: (status, id) => ui.set((state) => state.jumpEarlier === void 0 || state.jumpEarlier === null || id !== void 0 && state.jumpEarlier.id !== id ? state : status === null ? { ...state, jumpEarlier: null } : { ...state, jumpEarlier: { ...state.jumpEarlier, status } }),
+    // #3091: track live EarlierParts mount count per sessionId so the plugin jump driver
+    // knows whether an earlier-parts surface is mounted to answer `jumpEarlier`.
+    noteEarlierMounted: (sessionId, mounted2) => {
+      if (!earlierMounted || typeof sessionId !== "string" || sessionId === "") return;
+      const next = (earlierMounted.get(sessionId) ?? 0) + (mounted2 ? 1 : -1);
+      if (next > 0) earlierMounted.set(sessionId, next);
+      else earlierMounted.delete(sessionId);
+    },
     dismissToast: (token) => ui.set((state) => state.toast && (token === void 0 || state.toast.token === token) ? { ...state, toast: null } : state),
     noteTurnTime: (sessionId, turn, key, time) => {
       if (sessionId === void 0 || !Number.isFinite(turn) || !Number.isFinite(time)) return;
@@ -39477,6 +39490,207 @@ function jumpToMountedMessage(root, target, currentSession, isCurrent) {
   };
   if (root !== null && typeof root === "object") jumps.set(root, cancel);
   timer3 = setTimeout(find, 0);
+  return cancel;
+}
+var PAGE_GAP_MS = 150;
+var earlierContinuationSeq = 0;
+var sessionSnapshot = (session) => typeof session?.getSnapshot === "function" ? session.getSnapshot() : session;
+var sessionHistoryPaging = (sessionOrGetter) => {
+  if (sessionOrGetter === void 0 || sessionOrGetter === null) return null;
+  const resolve2 = typeof sessionOrGetter === "function" ? sessionOrGetter : () => sessionOrGetter;
+  return {
+    ready: () => sessionSnapshot(resolve2())?.openState === "open",
+    hasMore: () => sessionSnapshot(resolve2())?.hasMore === true,
+    loading: () => sessionSnapshot(resolve2())?.loadingOlder === true,
+    failed: () => sessionSnapshot(resolve2())?.historyLoadStatus === "error",
+    loadOlder: () => {
+      const session = resolve2();
+      if (session && typeof session.loadOlder === "function") void session.loadOlder();
+    }
+  };
+};
+function hasInlineEarlierParts(room2, sessionId) {
+  const ownParts = Array.isArray(room2?.ownParts) ? room2.ownParts : [];
+  if (ownParts.length === 0) return false;
+  const currentId = room2?.sessionId ?? room2?.id;
+  const index = sessionId === currentId ? ownParts.length : ownParts.indexOf(sessionId);
+  if (index <= 0) return false;
+  const cleanParts = Array.isArray(room2?.cleanParts) ? room2.cleanParts : [];
+  return !cleanParts.includes(ownParts[index - 1]);
+}
+function createEarlierContinuation({ sessionId, messageId, room: room2, ui, isMounted }) {
+  if (typeof messageId !== "string" || !messageId.startsWith("line:")) return void 0;
+  if (!hasInlineEarlierParts(room2, sessionId)) return void 0;
+  const id = ++earlierContinuationSeq;
+  const own = () => {
+    const current2 = ui.getSnapshot()?.jumpEarlier;
+    return current2?.id === id ? current2 : null;
+  };
+  return {
+    start: () => ui.set((state) => ({ ...state, jumpEarlier: { id, sessionId, messageId, status: "loading" } })),
+    ...typeof isMounted === "function" ? { mounted: () => isMounted(sessionId) === true } : {},
+    done: () => own()?.status === "done",
+    limited: () => own()?.status === "limited",
+    failed: () => own()?.status === "error",
+    cancel: () => ui.set((state) => state?.jumpEarlier?.id === id ? { ...state, jumpEarlier: null } : state)
+  };
+}
+function jumpToMessageThroughHistory(root, target, currentSession, isCurrent, paging, {
+  settleMs = 2e3,
+  maxPages = 20,
+  maxDurationMs = 45e3,
+  notReadyTimeoutMs = 5e3,
+  continuationMountTimeoutMs = 1500,
+  continuation,
+  onFinished
+} = {}) {
+  if (root !== null && typeof root === "object") cancelJumpToMountedMessage(root);
+  const started = Date.now();
+  let timer3 = 0;
+  let cancelled = false;
+  let finished = false;
+  let outcome = null;
+  let pages = 0;
+  let lastPageAt = 0;
+  let pageFailures = 0;
+  let notReadySince = null;
+  let awaitingPage = false;
+  let continuationStarted = false;
+  let continuationStartedAt = 0;
+  let continuationStopped = false;
+  const stopContinuation = () => {
+    if (!continuationStarted || continuationStopped) return;
+    continuationStopped = true;
+    try {
+      continuation?.cancel?.();
+    } catch {
+    }
+  };
+  const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
+    clearTimeout(timer3);
+    if (root !== null && typeof root === "object" && jumps.get(root) === cancel) jumps.delete(root);
+    stopContinuation();
+  };
+  const finish = (result) => {
+    if (finished || cancelled) return;
+    finished = true;
+    outcome = outcome ?? result ?? "unavailable";
+    clearTimeout(timer3);
+    if (root !== null && typeof root === "object" && jumps.get(root) === cancel) jumps.delete(root);
+    stopContinuation();
+    if (isCurrent()) onFinished?.(outcome);
+  };
+  const tick = () => {
+    if (cancelled || finished) return;
+    if (!isCurrent()) {
+      finish();
+      return;
+    }
+    if (currentSession() === target.sessionId) {
+      const row = findMessageRow(root, target);
+      if (row) {
+        highlightMessage(row);
+        outcome = "found";
+        finish();
+        return;
+      }
+    }
+    const now3 = Date.now();
+    if (now3 - started < settleMs) {
+      timer3 = setTimeout(tick, 50);
+      return;
+    }
+    if (paging == null) {
+      if (now3 - started >= settleMs) finish("unavailable");
+      else timer3 = setTimeout(tick, 50);
+      return;
+    }
+    if (now3 - started >= maxDurationMs) {
+      finish(continuation ? "limited" : "exhausted");
+      return;
+    }
+    if (paging.loading?.() === true) {
+      awaitingPage = true;
+      timer3 = setTimeout(tick, 50);
+      return;
+    }
+    if (awaitingPage) {
+      awaitingPage = false;
+      if (paging.failed?.() === true) {
+        pageFailures += 1;
+        if (pageFailures >= 2) {
+          finish("unavailable");
+          return;
+        }
+      } else {
+        pageFailures = 0;
+      }
+    }
+    if (paging.ready?.() !== true) {
+      notReadySince = notReadySince ?? now3;
+      if (now3 - notReadySince >= notReadyTimeoutMs) {
+        finish("unavailable");
+        return;
+      }
+      timer3 = setTimeout(tick, 100);
+      return;
+    }
+    notReadySince = null;
+    if (paging.hasMore?.() !== true) {
+      if (continuation) {
+        if (!continuationStarted) {
+          continuationStarted = true;
+          continuationStartedAt = now3;
+          try {
+            continuation.start?.();
+          } catch {
+          }
+        }
+        if (continuation.failed?.() === true) {
+          finish("unavailable");
+          return;
+        }
+        if (continuation.limited?.() === true) {
+          finish("limited");
+          return;
+        }
+        if (continuation.done?.() === true) {
+          finish("exhausted");
+          return;
+        }
+        if (typeof continuation.mounted === "function" && continuation.mounted() !== true && now3 - continuationStartedAt >= continuationMountTimeoutMs) {
+          finish("unavailable");
+          return;
+        }
+        timer3 = setTimeout(tick, 100);
+        return;
+      }
+      finish("exhausted");
+      return;
+    }
+    if (pages >= maxPages) {
+      finish("limited");
+      return;
+    }
+    if (now3 - lastPageAt < PAGE_GAP_MS) {
+      timer3 = setTimeout(tick, lastPageAt + PAGE_GAP_MS - now3 + 10);
+      return;
+    }
+    pages += 1;
+    lastPageAt = now3;
+    awaitingPage = true;
+    try {
+      paging.loadOlder();
+    } catch {
+      finish("unavailable");
+      return;
+    }
+    timer3 = setTimeout(tick, 50);
+  };
+  if (root !== null && typeof root === "object") jumps.set(root, cancel);
+  timer3 = setTimeout(tick, 0);
   return cancel;
 }
 function messageJumpStep({ row, waiting, failed, cursor }, triedCursors) {
@@ -63019,6 +63233,19 @@ function earlierItems(pages, { cursor, loading } = {}) {
   }
   return { items, hasContent: items.some((item) => item.kind !== "divider") };
 }
+function earlierJumpHit(items, messageId) {
+  if (typeof messageId !== "string" || messageId === "") return false;
+  return (items ?? []).some((item) => item?.kind === "post" && (item.messageId === messageId || Array.isArray(item.messageIds) && item.messageIds.includes(messageId)));
+}
+var EARLIER_JUMP_MAX_PAGES = 20;
+function earlierJumpStep(view, { messageId, pages, retried }) {
+  if (view.loading === true) return "wait";
+  if (view.pages.some((page) => earlierJumpHit(page.items, messageId))) return "hit";
+  if (view.failed === true) return retried ? "error" : "retry";
+  if (view.cursor == null) return "done";
+  if (pages >= EARLIER_JUMP_MAX_PAGES) return "capped";
+  return "page";
+}
 function viewFromPrimed(sessionId, entries2, partIndexFor) {
   let pages = [];
   let startedAt = null;
@@ -63109,6 +63336,17 @@ function EarlierParts({ sessionId, roster, actions, openFile, useUi, scrollRoot 
       setView((current2) => ({ ...current2, sessionId, loading: false, failed: true }));
     });
   };
+  const jumpState = useUi?.((state) => state?.jumpEarlier?.sessionId === sessionId && state?.jumpEarlier?.status === "loading" ? state.jumpEarlier : null) ?? null;
+  const jumpFor = (0, import_react54.useRef)(null);
+  const jumpPages = (0, import_react54.useRef)(0);
+  const jumpRetried = (0, import_react54.useRef)(false);
+  const jumpDoneFor = (0, import_react54.useRef)(null);
+  const noteMountedRef = (0, import_react54.useRef)(actions?.noteEarlierMounted);
+  noteMountedRef.current = actions?.noteEarlierMounted;
+  (0, import_react54.useEffect)(() => {
+    noteMountedRef.current?.(sessionId, true);
+    return () => noteMountedRef.current?.(sessionId, false);
+  }, [sessionId]);
   (0, import_react54.useEffect)(() => {
     const key = `${sessionId}:${closedEarlier}`;
     const sameOwner = ownerId !== null && prevOwnerRef.current === ownerId;
@@ -63147,6 +63385,32 @@ function EarlierParts({ sessionId, roster, actions, openFile, useUi, scrollRoot 
       generation.current += 1;
     };
   }, [sessionId, closedEarlier]);
+  (0, import_react54.useEffect)(() => {
+    if (jumpState === null || jumpDoneFor.current === jumpState) return void 0;
+    if (view.sessionId !== sessionId || busy.current) return void 0;
+    if (jumpFor.current !== jumpState) {
+      jumpFor.current = jumpState;
+      jumpPages.current = 0;
+      jumpRetried.current = false;
+    }
+    const step = earlierJumpStep(view, { messageId: jumpState.messageId, pages: jumpPages.current, retried: jumpRetried.current });
+    if (step === "page") {
+      jumpPages.current += 1;
+      load(view.cursor);
+    } else if (step === "retry") {
+      jumpRetried.current = true;
+      jumpPages.current += 1;
+      const retryCursor = view.cursor;
+      const timer3 = setTimeout(() => load(retryCursor), 1e3);
+      return () => clearTimeout(timer3);
+    } else if (step === "hit") {
+      jumpDoneFor.current = jumpState;
+    } else if (step === "done" || step === "error" || step === "capped") {
+      jumpDoneFor.current = jumpState;
+      actions.finishEarlierJump?.(step === "error" ? "error" : step === "capped" ? "limited" : "done", jumpState.id);
+    }
+    return void 0;
+  }, [jumpState, view, sessionId]);
   (0, import_react54.useLayoutEffect)(() => {
     const pending = restore.current;
     restore.current = null;
@@ -104868,10 +105132,14 @@ ${rules.join("\n")}` : rules.join("\n");
       openReview = void 0;
     }, "ds-bot: change review opener");
   });
+  const clearEarlierJump = () => ui.set((state) => state.jumpEarlier === void 0 || state.jumpEarlier === null ? state : { ...state, jumpEarlier: null });
+  const earlierMounted = /* @__PURE__ */ new Map();
   let cancelMessageJump = null;
   ctx.effect(() => () => {
     cancelMessageJump?.();
     cancelMessageJump = null;
+    clearEarlierJump();
+    earlierMounted.clear();
   }, "ds-bot: message jump");
   let changesReviewTimer = 0;
   const cancelChangesReview = () => {
@@ -104987,8 +105255,25 @@ ${rules.join("\n")}` : rules.join("\n");
       });
     }
   };
+  const historyPaging = (sessionId) => {
+    if (typeof ctx.sessions?.binding !== "function") return null;
+    return sessionHistoryPaging(() => {
+      try {
+        return ctx.sessions.binding(sessionId)?.session;
+      } catch {
+        return void 0;
+      }
+    });
+  };
+  const earlierContinuation = (sessionId, messageId) => createEarlierContinuation({
+    sessionId,
+    messageId,
+    room: roster.getSnapshot().roomsById[sessionId],
+    ui,
+    isMounted: (id) => (earlierMounted.get(id) ?? 0) > 0
+  });
   const actions = {
-    ...teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites }),
+    ...teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites, earlierMounted }),
     ...createStoreActions({ store, clearPanelYieldOnToggle: true }),
     ...nav.actions,
     ...updateCtrl.actions,
@@ -105036,7 +105321,16 @@ ${rules.join("\n")}` : rules.join("\n");
       const jump = messageJumpTarget(id, message);
       const seq = nav.actions.navSeq();
       cancelMessageJump?.();
-      cancelMessageJump = jump && target === id ? jumpToMountedMessage(document, jump, mainView, () => seq === nav.actions.navSeq()) : null;
+      clearEarlierJump();
+      cancelMessageJump = jump && target === id ? jumpToMessageThroughHistory(document, jump, mainView, () => seq === nav.actions.navSeq(), historyPaging(target), {
+        continuation: jump.group === true ? earlierContinuation(target, jump.messageId) : void 0,
+        onFinished: (outcome) => {
+          clearEarlierJump();
+          if (outcome === "exhausted") actions.notice(t("Message not found in history"));
+          else if (outcome === "limited") actions.notice(t("Message is further back; scroll up to load more"));
+          else if (outcome === "unavailable") actions.notice(t("Could not load earlier messages"));
+        }
+      }) : null;
     },
     // The conversation replacements withdraw for a plain Session; set the surface
     // before the navigation so the Bot skin never flashes.
@@ -105044,6 +105338,7 @@ ${rules.join("\n")}` : rules.join("\n");
       nav.bumpNavSeq();
       cancelMessageJump?.();
       cancelMessageJump = null;
+      clearEarlierJump();
       const fromInbox = ui.getSnapshot().inbox === true;
       ui.set((state) => ({ ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, groupActivity: null, inbox: false, inboxTarget: fromInbox ? sessionId : null, details: null, view: "details", renaming: false, tab: null, task: null, taskDeck: null }));
       setPlain(true);

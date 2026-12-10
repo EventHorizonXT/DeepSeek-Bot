@@ -979,6 +979,25 @@ export function earlierItems(pages, { cursor, loading } = {}) {
   return { items, hasContent: items.some(item => item.kind !== 'divider') }
 }
 
+// Pure helpers for a jump steering earlier-part paging: does one page hold the target,
+// and what should the steering effect do with the state it sees.
+export function earlierJumpHit(items, messageId) {
+  if (typeof messageId !== 'string' || messageId === '') return false
+  return (items ?? []).some(item => item?.kind === 'post'
+    && (item.messageId === messageId || (Array.isArray(item.messageIds) && item.messageIds.includes(messageId))))
+}
+
+const EARLIER_JUMP_MAX_PAGES = 20
+
+export function earlierJumpStep(view, { messageId, pages, retried }) {
+  if (view.loading === true) return 'wait'
+  if (view.pages.some(page => earlierJumpHit(page.items, messageId))) return 'hit'
+  if (view.failed === true) return retried ? 'error' : 'retry'
+  if (view.cursor == null) return 'done'
+  if (pages >= EARLIER_JUMP_MAX_PAGES) return 'capped'
+  return 'page'
+}
+
 export { peekEarlierPage, peekEarlierPages, primeEarlierPage, primeEarlierPages }
 
 function viewFromPrimed(sessionId, entries, partIndexFor) {
@@ -1080,6 +1099,21 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, scro
       setView(current => ({ ...current, sessionId, loading: false, failed: true }))
     })
   }
+  // #3091: a jump into the collapsed earlier parts steers this surface's own paging —
+  // the cursor state lives here, so the walk can only happen here. The ui store's
+  // `jumpEarlier` names the target line; every terminal verdict goes back through
+  // `finishEarlierJump` for the driver's continuation.
+  const jumpState = useUi?.(state => state?.jumpEarlier?.sessionId === sessionId && state?.jumpEarlier?.status === 'loading' ? state.jumpEarlier : null) ?? null
+  const jumpFor = useRef(null)
+  const jumpPages = useRef(0)
+  const jumpRetried = useRef(false)
+  const jumpDoneFor = useRef(null)
+  const noteMountedRef = useRef(actions?.noteEarlierMounted)
+  noteMountedRef.current = actions?.noteEarlierMounted
+  useEffect(() => {
+    noteMountedRef.current?.(sessionId, true)
+    return () => noteMountedRef.current?.(sessionId, false)
+  }, [sessionId])
   useEffect(() => {
     const key = `${sessionId}:${closedEarlier}`
     const sameOwner = ownerId !== null && prevOwnerRef.current === ownerId
@@ -1112,6 +1146,39 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, scro
     load(undefined)
     return () => { generation.current += 1 }
   }, [sessionId, closedEarlier])
+  // Runs AFTER the [sessionId, closedEarlier] reset effect and gates on both
+  // `view.sessionId === sessionId` and `!busy.current` so switching chats or silently
+  // rolling over to a new part never lets stale previous-session `view` trigger a false
+  // 'done' verdict before the new session's first page loads.
+  useEffect(() => {
+    if (jumpState === null || jumpDoneFor.current === jumpState) return undefined
+    if (view.sessionId !== sessionId || busy.current) return undefined
+    if (jumpFor.current !== jumpState) {
+      jumpFor.current = jumpState
+      jumpPages.current = 0
+      jumpRetried.current = false
+    }
+    const step = earlierJumpStep(view, { messageId: jumpState.messageId, pages: jumpPages.current, retried: jumpRetried.current })
+    if (step === 'page') {
+      jumpPages.current += 1
+      load(view.cursor)
+    } else if (step === 'retry') {
+      jumpRetried.current = true
+      jumpPages.current += 1
+      const retryCursor = view.cursor
+      const timer = setTimeout(() => load(retryCursor), 1000)
+      return () => clearTimeout(timer)
+    } else if (step === 'hit') {
+      jumpDoneFor.current = jumpState
+    } else if (step === 'done' || step === 'error' || step === 'capped') {
+      jumpDoneFor.current = jumpState
+      actions.finishEarlierJump?.(step === 'error' ? 'error' : step === 'capped' ? 'limited' : 'done', jumpState.id)
+    }
+    // 'hit' stops steering silently: the row mounts with the loaded page and the DOM
+    // driver highlights it. 'capped' explicitly signals 'limited' so the driver reports
+    // the "further back" hint immediately instead of waiting for maxDurationMs.
+    return undefined
+  }, [jumpState, view, sessionId])
   useLayoutEffect(() => {
     const pending = restore.current
     restore.current = null
