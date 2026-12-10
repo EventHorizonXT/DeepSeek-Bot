@@ -151,6 +151,7 @@ const ALLOWED_CROSS_PACKAGE_TARGETS = [
   'ds-bot/src/client/ui/controls.js',
   'ds-bot/src/client/ui/dialog.js',
   'ds-bot/src/client/ui/island.js',
+  'ds-bot/src/client/ui/layers.js',
   'ds-bot/src/client/ui/popover.js',
   'ds-bot/src/client/usage-page.js',
   'ds-bot/src/client/user-message.js',

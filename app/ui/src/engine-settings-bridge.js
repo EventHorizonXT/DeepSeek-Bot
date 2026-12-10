@@ -4,7 +4,6 @@
 import { Suspense, createElement as h, useEffect, useMemo, useRef, useState } from 'react'
 import { call } from '../../../ds-bot/src/client/api.js'
 import { t } from '../../../ds-bot/src/client/i18n.js'
-import { SelectMenu } from '../../../ds-bot/src/client/select-menu.js'
 import { LANGUAGE_OPTIONS, getAppLocale } from './locale.js'
 import { pluginRuntime, usePlugins } from './plugin-runtime.js'
 import { createChunkLoader, createRetryableLazy } from './retryable-lazy.js'
@@ -24,6 +23,13 @@ const ENGINE_SETTINGS_CHUNK_RE = /\/engine-settings(?:-[^/?#]+)?\.js(?:$|[?#])/i
 const defaultLoadEngineSettings = createChunkLoader(
   () => import('./engine-settings.js'),
   ENGINE_SETTINGS_CHUNK_RE,
+)
+const LazySelectMenu = createRetryableLazy(
+  createChunkLoader(
+    () => import('../../../ds-bot/src/client/select-menu.js'),
+    /\/select-menu(?:-[^/?#]+)?\.js(?:$|[?#])/i,
+  ),
+  mod => mod.SelectMenu,
 )
 
 const LazyFallback = () => h('div', { className: 'dsb-engine-loading', role: 'status' }, t('Loading…'))
@@ -60,7 +66,7 @@ function sectionLabel(entry) {
 /**
  * Synchronous Language switcher rendered inside `Settings → General → Basics`.
  */
-export function LanguageGeneralItem() {
+export function LanguageGeneralItem({ SelectMenu } = {}) {
   const service = getAppLocale()
   const [preference, setPreference] = useState(() => service?.getLocale?.().preference ?? 'auto')
   useEffect(() => {
@@ -69,15 +75,16 @@ export function LanguageGeneralItem() {
     return service.subscribe(next => setPreference(next.preference))
   }, [service])
   if (!service) return null
+  const menuProps = {
+    'aria-label': t('Language'),
+    value: preference,
+    options: LANGUAGE_OPTIONS.map(([id, nativeLabel]) => ({ value: id, label: nativeLabel ?? t('System default') })),
+    onChange: next => { service.setLocale(next) },
+  }
   return h('div', { className: 'bt-set-row' },
     h('div', { className: 'bt-set-copy' }, h('span', null, t('Language'))),
     h('div', { className: 'bt-set-control' },
-      h(SelectMenu, {
-        'aria-label': t('Language'),
-        value: preference,
-        options: LANGUAGE_OPTIONS.map(([id, nativeLabel]) => ({ value: id, label: nativeLabel ?? t('System default') })),
-        onChange: next => { service.setLocale(next) },
-      })))
+      SelectMenu ? h(SelectMenu, menuProps) : h(Suspense, { fallback: null }, h(LazySelectMenu, menuProps))))
 }
 
 function isLoopbackPage() {
