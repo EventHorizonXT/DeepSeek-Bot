@@ -1,9 +1,20 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { EventEmitter } from 'node:events'
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { test } from 'node:test'
+import { gzipSync } from 'node:zlib'
 import { createRuntime } from '../index.js'
+import {
+  grokPlatformKey,
+  installGrokCli,
+  isAllowedAuthUrl,
+  isAllowedInstallUrl,
+  parseGrokDeviceOutput,
+  startGrokLogin,
+} from '../src/host/connectors/x/installer.js'
 import {
   DENIED_TOOL_PREFIXES,
   DISALLOWED_LOCAL_TOOLS,
@@ -39,7 +50,7 @@ const TEAM = {
   questions: {},
 }
 
-function setup({ probe, run, maxConcurrent } = {}) {
+function setup({ probe, run, install, login, maxConcurrent } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-x-conn-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
   const ctx = fakeContext()
@@ -60,6 +71,8 @@ function setup({ probe, run, maxConcurrent } = {}) {
         citations: ['https://x.com/xai/status/1234567890'],
         structured: true,
       })),
+      ...(install !== undefined ? { install } : {}),
+      ...(login !== undefined ? { login } : {}),
       ...(maxConcurrent !== undefined ? { maxConcurrent } : {}),
     },
   })
@@ -232,6 +245,7 @@ test('runGrokHeadless isolates temp cwd, GROK_HOME, GROK_AUTH_PATH, denies MCP/l
   assert.ok(seen[0].args.includes('--no-subagents'))
   assert.ok(seen[0].args.includes('--no-plan'))
   assert.ok(seen[0].args.includes('--no-auto-update'))
+  assert.ok(seen[0].args.includes('--no-memory'))
   assert.ok(seen[0].args.includes('--permission-mode'))
   assert.ok(seen[0].args.includes('dontAsk'))
   for (const prefix of DENIED_TOOL_PREFIXES) {
@@ -378,10 +392,31 @@ test('X connector lifecycle: connect, request_connector settle hint, query tools
   const reqRes = await reqTool.execute({ id: 'x', purpose: 'Check AI posts' }, { agent: { id: 'm1' }, callId: 'c1' })
   assert.match(reqRes, /on screen/)
 
-  // 2. Connect fails cleanly when Grok CLI is not signed in.
-  const failConnect = await call(ctx, 'connector-connect', { id: 'x' })
-  assert.equal(failConnect.ok, false)
-  assert.match(failConnect.error.message, /grok login/i)
+  // 2. When installed but not signed in, connect starts device sign-in directly instead of telling user to run terminal command.
+  let canceledLogin = false
+  let resolveLoginDone
+  const { ctx: loginCtx, home: loginHome } = setup({
+    probe: async () => probeState,
+    login: async () => ({
+      verificationUri: 'https://accounts.x.ai/oauth2/device',
+      verificationUriComplete: 'https://accounts.x.ai/oauth2/device?user_code=ABCD-EFGH',
+      userCode: 'ABCD-EFGH',
+      cancel: () => { canceledLogin = true; resolveLoginDone?.({ ok: false, canceled: true, code: null, stderr: '' }) },
+      done: new Promise((resolve) => { resolveLoginDone = resolve }),
+    }),
+  })
+  t.after(async () => { await loginCtx.dispose(); rmSync(loginHome, { recursive: true, force: true, maxRetries: 5 }) })
+  const pendingConnect = await call(loginCtx, 'connector-connect', { id: 'x' })
+  assert.equal(pendingConnect.ok, true)
+  const pendingRow = pendingConnect.value.connectors.find(c => c.id === 'x')
+  assert.equal(pendingRow.state, 'connecting')
+  assert.equal(pendingRow.pending?.kind, 'device')
+  assert.equal(pendingRow.pending?.userCode, 'ABCD-EFGH')
+  assert.equal(pendingRow.pending?.verificationUriComplete, 'https://accounts.x.ai/oauth2/device?user_code=ABCD-EFGH')
+  const canceledRes = await call(loginCtx, 'connector-cancel', { id: 'x' })
+  assert.equal(canceledRes.ok, true)
+  assert.equal(canceledLogin, true)
+  assert.equal(canceledRes.value.connectors.find(c => c.id === 'x').state, 'off')
 
   // 3. Sign in and connect -> state becomes ready, tools registered, and settleRequests notifies with real tool names (not mcp__x__*).
   probeState = { installed: true, executable: '/usr/local/bin/grok', version: '0.2.40', signedIn: true }
@@ -561,4 +596,191 @@ test('X connector concurrency queue, abort, offFor TOCTOU, disconnect-during-con
   await ctx.dispose()
   await longP
   assert.equal(disposedRunSettled, true)
+})
+
+test('installer helpers validate platforms, pinned URLs, and real grok device output', () => {
+  assert.equal(grokPlatformKey('darwin', 'arm64'), 'macos-aarch64')
+  assert.equal(grokPlatformKey('darwin', 'x64', { isRosettaArm64: () => true }), 'macos-aarch64')
+  assert.equal(grokPlatformKey('darwin', 'x64', { isRosettaArm64: () => false }), 'macos-x86_64')
+  assert.equal(grokPlatformKey('linux', 'x64'), 'linux-x86_64')
+  assert.equal(grokPlatformKey('linux', 'arm64'), 'linux-aarch64')
+  assert.equal(grokPlatformKey('win32', 'x64'), 'windows-x86_64')
+  assert.equal(grokPlatformKey('win32', 'arm64'), 'windows-aarch64')
+  assert.equal(grokPlatformKey('freebsd', 'x64'), null)
+
+  assert.equal(isAllowedInstallUrl('https://x.ai/cli/stable'), true)
+  assert.equal(isAllowedInstallUrl('https://storage.googleapis.com/grok-build-public-artifacts/cli/grok-1.0.106-macos-aarch64.zst'), true)
+  assert.equal(isAllowedInstallUrl('http://x.ai/cli/stable'), false)
+  assert.equal(isAllowedInstallUrl('https://x.ai/other/path'), false)
+  assert.equal(isAllowedInstallUrl('https://user:pass@x.ai/cli/stable'), false)
+  assert.equal(isAllowedInstallUrl('https://evil.example/cli/stable'), false)
+
+  assert.equal(isAllowedAuthUrl('https://accounts.x.ai/oauth2/device?user_code=Y8F5-NK8J'), true)
+  assert.equal(isAllowedAuthUrl('https://auth.x.ai/oauth2/authorize'), true)
+  assert.equal(isAllowedAuthUrl('https://evil.example/oauth2/device'), false)
+
+  const parsed = parseGrokDeviceOutput(
+    '\nTo sign in, open this URL in your browser:\n\n  https://accounts.x.ai/oauth2/device?user_code=Y8F5-NK8J\n\nConfirm this code in your browser:\n\n  Y8F5-NK8J\n\n\x1B[90mOnly continue with a code you requested.\x1B[0m\n',
+  )
+  assert.deepEqual(parsed, {
+    verificationUri: 'https://accounts.x.ai/oauth2/device',
+    verificationUriComplete: 'https://accounts.x.ai/oauth2/device?user_code=Y8F5-NK8J',
+    userCode: 'Y8F5-NK8J',
+  })
+  assert.equal(parseGrokDeviceOutput('Open https://evil.example/device?user_code=AAAA-BBBB'), null)
+})
+
+test('installGrokCli downloads, falls back CDN + gzip, verifies binary, installs ~/.grok/bin/grok, and rejects bad redirects', async (t) => {
+  const fakeHome = mkdtempSync(join(tmpdir(), 'dsb-grok-inst-'))
+  t.after(() => { rmSync(fakeHome, { recursive: true, force: true, maxRetries: 5 }) })
+
+  const payload = Buffer.from('#!/bin/sh\necho "grok 1.0.106"\n')
+  const gzPayload = gzipSync(payload)
+  const seenUrls = []
+  const progress = []
+
+  const fetchImpl = async (url) => {
+    seenUrls.push(url)
+    if (url === 'https://x.ai/cli/stable') {
+      return new Response('server error', { status: 500 })
+    }
+    if (url === 'https://storage.googleapis.com/grok-build-public-artifacts/cli/stable') {
+      return new Response('1.0.106\n', { status: 200 })
+    }
+    if (url.endsWith('.zst')) {
+      return new Response('not found', { status: 404 })
+    }
+    if (url.endsWith('.gz')) {
+      return new Response(gzPayload, { status: 200, headers: { 'content-length': String(gzPayload.length) } })
+    }
+    return new Response('not found', { status: 404 })
+  }
+
+  let verifiedPath = null
+  const result = await installGrokCli({
+    platform: 'darwin',
+    arch: 'arm64',
+    home: fakeHome,
+    fetchImpl,
+    probeVersionFn: async (exe) => {
+      verifiedPath = exe
+      return { ok: true, version: '1.0.106' }
+    },
+    onProgress: info => progress.push(info),
+  })
+
+  assert.equal(result.version, '1.0.106')
+  assert.equal(result.executable, join(fakeHome, '.grok', 'bin', 'grok'))
+  assert.ok(verifiedPath && verifiedPath.includes('.grok-dsbot-'))
+  assert.equal(lstatSync(result.executable).isSymbolicLink(), true)
+  assert.deepEqual(readFileSync(result.executable), payload)
+  assert.ok(progress.some(p => p.phase === 'downloading'))
+  assert.ok(progress.some(p => p.phase === 'verifying' && p.version === '1.0.106'))
+  assert.ok(seenUrls.includes('https://x.ai/cli/stable'))
+  assert.ok(seenUrls.includes('https://storage.googleapis.com/grok-build-public-artifacts/cli/stable'))
+
+  // Redirect to a disallowed host is rejected before following.
+  await assert.rejects(
+    () => installGrokCli({
+      platform: 'darwin',
+      arch: 'arm64',
+      home: fakeHome,
+      fetchImpl: async (url) => {
+        if (url.endsWith('/stable')) return new Response('1.0.106\n', { status: 200 })
+        return new Response(null, { status: 302, headers: { location: 'https://evil.example/grok' } })
+      },
+      probeVersionFn: async () => ({ ok: true, version: '1.0.106' }),
+    }),
+    /disallowed URL/i,
+  )
+})
+
+test('startGrokLogin parses device code output, completes on exit 0, and supports cancel', async () => {
+  const fakeChild = Object.assign(new EventEmitter(), {
+    pid: 0,
+    exitCode: null,
+    signalCode: null,
+    stdout: new Readable({ read() {} }),
+    stderr: new Readable({ read() {} }),
+    killed: false,
+    kill() { this.killed = true; this.exitCode = 1; this.emit('close', 1) },
+  })
+  const loginPromise = startGrokLogin({
+    executable: '/usr/local/bin/grok',
+    launch: (file, args) => ({ file, args, options: {} }),
+    spawnImpl: () => fakeChild,
+  })
+  fakeChild.stderr.push('To sign in, open this URL in your browser:\n\n  https://accounts.x.ai/oauth2/device?user_code=M1N2-P3Q4\n')
+  const login = await loginPromise
+  assert.equal(login.userCode, 'M1N2-P3Q4')
+  assert.equal(login.verificationUri, 'https://accounts.x.ai/oauth2/device')
+  assert.equal(login.verificationUriComplete, 'https://accounts.x.ai/oauth2/device?user_code=M1N2-P3Q4')
+  fakeChild.exitCode = 0
+  fakeChild.emit('close', 0)
+  const outcome = await login.done
+  assert.equal(outcome.ok, true)
+  assert.equal(outcome.canceled, false)
+})
+
+test('X connector auto-installs Grok CLI on Connect, streams progress, transitions into device sign-in, and finishes ready', async (t) => {
+  let installed = false
+  let signedIn = false
+  let releaseInstall
+  let resolveLoginDone
+  const deliveries = []
+  const { ctx, home, rt } = setup({
+    probe: async () => (installed
+      ? { installed: true, executable: '/opt/mock/.grok/bin/grok', version: '1.0.106', signedIn }
+      : { installed: false, executable: null, version: null, signedIn: false, error: 'Grok CLI (grok) was not found on PATH.' }),
+    install: async ({ onProgress }) => {
+      onProgress?.({ phase: 'downloading', version: '1.0.106', downloadedBytes: 25, totalBytes: 100, percent: 25 })
+      await new Promise((resolve) => { releaseInstall = resolve })
+      onProgress?.({ phase: 'verifying', version: '1.0.106', downloadedBytes: 100, totalBytes: 100, percent: 100 })
+      installed = true
+      return { executable: '/opt/mock/.grok/bin/grok', version: '1.0.106' }
+    },
+    login: async () => ({
+      verificationUri: 'https://accounts.x.ai/oauth2/device',
+      verificationUriComplete: 'https://accounts.x.ai/oauth2/device?user_code=Z9Y8-X7W6',
+      userCode: 'Z9Y8-X7W6',
+      cancel: () => { resolveLoginDone?.({ ok: false, canceled: true, code: null, stderr: '' }) },
+      done: new Promise((resolve) => { resolveLoginDone = resolve }),
+    }),
+  })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const origDeliver = rt.deliver
+  rt.deliver = async (msg) => { deliveries.push(msg); return origDeliver?.(msg) }
+  const toolOf = name => rt.teamTools.find(d => d.name === name)
+
+  rt.chatOwners.set('m1', 'm1')
+  await toolOf('request_connector').execute({ id: 'x', purpose: 'Search X' }, { agent: { id: 'm1' }, callId: 'c-auto' })
+
+  // 1. Clicking Connect starts automatic download immediately without erroring out to a website.
+  const started = await call(ctx, 'connector-connect', { id: 'x' })
+  assert.equal(started.ok, true)
+  const installingRow = started.value.connectors.find(c => c.id === 'x')
+  assert.equal(installingRow.state, 'connecting')
+  assert.equal(installingRow.cli.setup?.phase, 'downloading')
+  assert.equal(installingRow.cli.setup?.progress, 25)
+
+  // 2. Finish download -> transitions automatically into device-code sign-in.
+  releaseInstall()
+  await new Promise(r => setTimeout(r, 30))
+  const signingState = await call(ctx, 'state')
+  const signingRow = signingState.value.connectors.connectors.find(c => c.id === 'x')
+  assert.equal(signingRow.state, 'connecting')
+  assert.equal(signingRow.pending?.kind, 'device')
+  assert.equal(signingRow.pending?.userCode, 'Z9Y8-X7W6')
+
+  // 3. Complete device login -> becomes ready with 3 tools and settles request_connector.
+  signedIn = true
+  resolveLoginDone({ ok: true, canceled: false, code: 0, stderr: '' })
+  await new Promise(r => setTimeout(r, 30))
+  const readyState = await call(ctx, 'state')
+  const readyRow = readyState.value.connectors.connectors.find(c => c.id === 'x')
+  assert.equal(readyRow.state, 'ready')
+  assert.equal(readyRow.tools, 3)
+  assert.equal(readyRow.account, 'Grok CLI 1.0.106')
+  assert.ok(toolOf('x_search_posts'))
+  assert.ok(deliveries.some(d => d.toId === 'm1' && /x_search_posts/.test(d.text)))
 })

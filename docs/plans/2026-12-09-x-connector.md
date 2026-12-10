@@ -1,6 +1,12 @@
 # Built-in X connector (via headless Grok CLI)
 
-Date: 2026-12-09. Code: `ds-bot/src/host/connectors/x/` (`runner.js`, `index.js`), wired through `ds-bot/src/host/connectors/catalog.js` and `index.js`, surfaced in `ds-bot/src/client/connectors.js`, `connectors-page.js`, and `bot-connectors.js`.
+Date: 2026-12-09. Code: `ds-bot/src/host/connectors/x/` (`runner.js`, `installer.js`, `index.js`), wired through `ds-bot/src/host/connectors/catalog.js` and `index.js`, surfaced in `ds-bot/src/client/connectors.js`, `connectors-page.js`, and `bot-connectors.js`.
+
+## Automatic installation and sign-in
+
+Clicking **Connect** on X never sends users to an external download site or terminal:
+- When `grok` is not installed yet (and no custom CLI path is configured), `installer.js` downloads the official release binary directly from `https://x.ai/cli` (fallback `https://storage.googleapis.com/grok-build-public-artifacts/cli`) using pinned HTTPS URLs and Node's native zstd/gzip decompression, streams progress to the UI, verifies the binary via `--version`, and atomically installs it into `~/.grok/downloads/` and `~/.grok/bin/grok` (which `discover.js` searches automatically) without modifying user shell rc files.
+- When `grok` is installed but not signed in, DS Bot runs `grok login --device-auth`, parses the pinned `accounts.x.ai` device URL and code, opens the sign-in page via the standard Connectors `DevicePanel`, and transitions X to **Connected** automatically once authorization completes.
 
 ## Why headless Grok CLI
 
@@ -8,7 +14,7 @@ Direct X API v2 search tiers are costly for individual users, and direct xAI OAu
 
 ## Isolation and execution contract
 
-Every X connector query invokes the discovered `grok` binary directly (`execFile`/`spawn`, no shell interpolation) inside a freshly created empty temp directory removed in `finally`, with an isolated `GROK_HOME` (pointing `GROK_AUTH_PATH` at the user's real `auth.json`), `cleanEnv()` (no leaked DS Bot or API keys), `--permission-mode dontAsk`, `--no-subagents`, `--deny` rules, and `--disallowed-tools` blocking all local filesystem, shell, web, MCP, and subagent tools plus `--disable-web-search`, `--max-turns 4`, and `--no-wait-for-background`. Older Grok CLI versions that reject newer flags automatically fall back once to the portable flag set and parse JSON from `text`.
+Every X connector query invokes the discovered `grok` binary directly (`execFile`/`spawn`, no shell interpolation) inside a freshly created empty temp directory removed in `finally`, with an isolated `GROK_HOME` (pointing `GROK_AUTH_PATH` at the user's real `auth.json`), `cleanEnv()` (no leaked DS Bot or API keys), `--permission-mode dontAsk`, `--no-subagents`, `--no-memory`, `--deny` rules, and `--disallowed-tools` blocking all local filesystem, shell, web, MCP, and subagent tools plus `--disable-web-search`, `--max-turns 4`, and `--no-wait-for-background`. Older Grok CLI versions that reject newer flags automatically fall back once to the portable flag set and parse JSON from `text`.
 
 Concurrency is capped at 3 parallel `grok` runs per host, and all active child processes abort cleanly on disconnect or plugin disposal.
 
@@ -20,7 +26,7 @@ Only while X is enabled and ready (Grok CLI installed and signed in), the connec
 - `x_get_user` — public profile lookup and optional recent public posts.
 - `x_get_thread` — public post and connected thread/replies lookup by x.com URL or numeric status ID.
 
-Per-Bot connector switches (`state.connectors.x.offFor`) hide the `x_` tool prefix identically to `mail_`. Because these are native bridged team tools rather than DSH MCP servers, both model Bots and local-agent Bots can use them.
+Per-Bot connector switches (`state.connectors.x.offFor`) hide the exact `X_TOOL_NAMES` (`x_search_posts`, `x_get_user`, `x_get_thread`). Because these are native bridged team tools rather than DSH MCP servers, both model Bots and local-agent Bots can use them.
 
 ## Known limits
 

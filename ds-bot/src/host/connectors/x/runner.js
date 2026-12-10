@@ -513,6 +513,15 @@ function hasExpectedSchemaField(obj) {
   return EXPECTED_SCHEMA_KEYS.some(key => Object.hasOwn(obj, key))
 }
 
+function extractEnvelopeError(envelope) {
+  if (typeof envelope?.message === 'string' && envelope.message.trim() !== '') return envelope.message.trim()
+  if (typeof envelope?.error === 'string' && envelope.error.trim() !== '') return envelope.error.trim()
+  if (isPlainObject(envelope?.error) && typeof envelope.error.message === 'string' && envelope.error.message.trim() !== '') {
+    return envelope.error.message.trim()
+  }
+  return ''
+}
+
 export function parseGrokJsonOutput(stdout) {
   const raw = String(stdout ?? '').trim()
   if (raw === '') throw new Error('Grok CLI returned empty output.')
@@ -541,13 +550,13 @@ export function parseGrokJsonOutput(stdout) {
     }
   }
   if (envelope.type === 'error' || envelope.is_error === true) {
-    const message = String(envelope.message ?? envelope.error ?? 'Grok CLI returned an error.').trim()
+    const message = extractEnvelopeError(envelope) || 'Grok CLI returned an error.'
     throw classifyGrokError({
       ok: false,
       aborted: false,
       timedOut: false,
       stdout: '',
-      stderr: message || 'Grok CLI returned an error.',
+      stderr: message,
     })
   }
 
@@ -634,6 +643,7 @@ export function buildGrokArgs({ prompt, schema, model, legacy = false } = {}) {
       '--no-subagents',
       '--no-plan',
       '--no-auto-update',
+      '--no-memory',
       '--permission-mode', 'dontAsk',
       '--no-wait-for-background',
     )
@@ -649,14 +659,14 @@ export function buildGrokArgs({ prompt, schema, model, legacy = false } = {}) {
 }
 
 const UNKNOWN_FLAG_RE = /unexpected argument|unrecognized option|unknown option|unknown flag/i
-const MODERN_FLAG_NAME_RE = /--(?:no-wait-for-background|json-schema|no-subagents|no-plan|no-auto-update|permission-mode|deny)\b/i
+const MODERN_FLAG_NAME_RE = /--(?:no-wait-for-background|json-schema|no-subagents|no-plan|no-auto-update|no-memory|permission-mode|deny)\b/i
 
 function isUnknownFlagFailure(result) {
   const text = String(result?.stderr ?? '').trim() || String(result?.stdout ?? '').trim()
   return UNKNOWN_FLAG_RE.test(text) && MODERN_FLAG_NAME_RE.test(text)
 }
 
-const AUTH_ERROR_RE = /(?:\b(?:http(?:\/\d(?:\.\d)?)?|status|code|error)[\s:=]+401\b|\b401\s+unauthorized\b|\bunauthorized\b|\bnot signed in\b|\blogin required\b|\bplease sign in\b|\bgrok login\b|\bexpired[\w\s-]{0,24}token\b|\binvalid_grant\b|\bunauthenticated\b)/i
+const AUTH_ERROR_RE = /(?:\b(?:http(?:\/\d(?:\.\d)?)?|status|code|error)[\s:=]+401\b|\b401\s+unauthorized\b|\bunauthorized\b|\bnot (?:signed|logged) in\b|\blogin required\b|\bplease (?:sign|log) in\b|\bgrok login\b|\bexpired[\w\s-]{0,24}token\b|\b(?:token|session)\s+expired\b|\binvalid_grant\b|\bunauthenticated\b)/i
 const QUOTA_ERROR_RE = /(?:\b(?:http(?:\/\d(?:\.\d)?)?|status|code|error)[\s:=]+(?:403|429)\b|\b403\s+forbidden\b|\b429\s+too many requests\b|\bforbidden\b|\brate[\s_-]*limit(?:ed)?\b|\bquota\s+exceeded\b|\binsufficient\s+quota\b|\bsubscription\s+(?:required|expired|inactive|limit)\b)/i
 
 export function classifyGrokError(result) {
@@ -672,11 +682,11 @@ export function classifyGrokError(result) {
   if (diagnostic === '' && stdoutText !== '') {
     const parsed = tryParseJsonText(stdoutText)
     if (isPlainObject(parsed) && (parsed.type === 'error' || parsed.is_error === true)) {
-      diagnostic = String(parsed.message ?? parsed.error ?? '').trim()
+      diagnostic = extractEnvelopeError(parsed)
     }
   }
   if (diagnostic !== '' && AUTH_ERROR_RE.test(diagnostic)) {
-    return Object.assign(new Error('Grok CLI session expired or is not signed in. Run `grok login` and try again.'), { code: 'x/needs-sign-in' })
+    return Object.assign(new Error('Grok CLI session expired or is not signed in. Sign in again to reconnect X.'), { code: 'x/needs-sign-in' })
   }
   if (diagnostic !== '' && QUOTA_ERROR_RE.test(diagnostic)) {
     return Object.assign(new Error(`Grok CLI refused the request: ${diagnostic.slice(0, 240)}`), { code: 'x/quota' })
@@ -744,7 +754,7 @@ export async function probeGrokCli({
     version,
     signedIn: signedIn === true,
     ...(authMtimeMs !== null ? { authMtimeMs } : {}),
-    error: signedIn === true ? undefined : 'Grok CLI is not signed in. Run `grok login` in your terminal, then retry.',
+    error: signedIn === true ? undefined : 'Grok CLI is not signed in.',
   }
 }
 

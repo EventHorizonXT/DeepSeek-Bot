@@ -5,7 +5,7 @@
 // view, which reuses the rows in connectors.js. Connected apps and the mailbox
 // accounts have their own view.
 import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ConnectorMark, ConnectorRow, MailAccount, MailCatalogRow, MailPending, MailRules, AddMenu, openSignIn, SignInPanel } from './connectors.js'
+import { cliSetupText, ConnectorMark, ConnectorRow, MailAccount, MailCatalogRow, MailPending, MailRules, AddMenu, openSignIn, SignInPanel, useAutoOpenCliSignIn } from './connectors.js'
 import { useMorph } from './motion.js'
 import { reserveWindow } from './open-window.js'
 import { ChevronLeftIcon, ChevronRightIcon, CheckIcon, PlusIcon, SearchIcon } from './icons.js'
@@ -39,7 +39,10 @@ function AppIcon({ app, size = 36 }) {
 
 function tileStatus(app) {
   if (app.state === 'ready') return app.account ?? null
-  if (app.state === 'connecting') return app.pending ? t('Waiting for sign-in…') : t('Connecting…')
+  if (app.state === 'connecting') {
+    if (app.pending) return t('Waiting for sign-in…')
+    return cliSetupText(app.cli?.setup) ?? t('Connecting…')
+  }
   if (app.state === 'needs-sign-in') return t('Sign in again')
   if (app.state === 'needs-client') return t('This service needs an app client ID')
   if (app.state === 'error') return t('Could not connect: {error}', { error: hostText(app.error ?? '') })
@@ -50,6 +53,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const fresh = useJustConnected(app.state)
+  useAutoOpenCliSignIn(app, app.auth?.kind === 'cli' && showsSignIn)
   const run = (task, after, failed) => {
     setBusy(true); setError(null)
     return Promise.resolve(task).then(value => after?.(value), (failure) => { failed?.(failure); setError(failure?.message ?? String(failure)) }).finally(() => setBusy(false))
@@ -60,7 +64,11 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     if (readOnly) return undefined
     const auth = app.auth ?? {}
     if (app.id === 'mail' || auth.kind === 'key' || (auth.kind === 'oauth' && auth.token && !auth.client?.id)) return onOpen()
-    if (auth.kind === 'cli') return void run(actions.connectorConnect(app.id, {}), undefined, (failure) => onOpen(failure?.message ?? String(failure)))
+    if (auth.kind === 'cli') {
+      onSignIn()
+      const win = reserveWindow()
+      return void run(actions.connectorConnect(app.id, {}), view => openSignIn(win, app.id, view), (failure) => { win.close(); onOpen(failure?.message ?? String(failure)) })
+    }
     if (auth.kind === 'oauth') {
       onSignIn()
       const win = reserveWindow()
@@ -70,13 +78,32 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   }
   const ready = app.state === 'ready'
   const off = app.state === 'off'
+  const installingCli = app.state === 'connecting' && Boolean(app.cli?.setup) && !app.pending
   const status = error ? hostText(error) : tileStatus(app)
-  const canRetry = app.state === 'error' || (app.state === 'needs-sign-in' && app.auth?.kind === 'cli')
-  const label = busy ? t('Connecting…') : ready ? t('Connected') : off ? t('Connect') : canRetry ? t('Try again') : app.state === 'needs-sign-in' ? t('Sign in again') : t('Open')
+  const canRetry = app.state === 'error'
+  const canCliSignIn = app.state === 'needs-sign-in' && app.auth?.kind === 'cli'
+  const label = busy
+    ? t('Connecting…')
+    : ready
+      ? t('Connected')
+      : off
+        ? t('Connect')
+        : installingCli
+          ? t('Cancel')
+          : canRetry
+            ? t('Try again')
+            : app.state === 'needs-sign-in'
+              ? t('Sign in again')
+              : t('Open')
+  const actionDisabled = busy || (readOnly && (off || canRetry || canCliSignIn || installingCli))
   const press = () => {
-    if (readOnly && (off || canRetry)) return undefined
-    if (off) return connect()
-    if (canRetry) return void run(actions.connectorRetry(app.id), undefined, (failure) => onOpen(failure?.message ?? String(failure)))
+    if (actionDisabled) return undefined
+    if (off || canCliSignIn) return connect()
+    if (installingCli) return void run(actions.connectorCancel(app.id))
+    if (canRetry) {
+      if (app.auth?.kind === 'cli') return connect()
+      return void run(actions.connectorRetry(app.id), undefined, (failure) => onOpen(failure?.message ?? String(failure)))
+    }
     return onOpen()
   }
   const signIn = showsSignIn ? app.pending?.kind : undefined
@@ -88,7 +115,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
       h('span', { className: 'bt-app-text' },
         h('span', { className: 'bt-app-name' }, app.name, app.custom ? h('span', { className: 'bt-tag' }, t('Added')) : null),
         status ? h('span', { className: 'bt-app-status' }, status) : null)),
-    signIn ? null : h('button', { type: 'button', className: ready ? 'bt-app-btn bt-app-btn-done' : 'bt-app-btn', disabled: busy || (readOnly && (off || canRetry)), onClick: press },
+    signIn ? null : h('button', { type: 'button', className: ready ? 'bt-app-btn bt-app-btn-done' : 'bt-app-btn', disabled: actionDisabled, onClick: press },
       ready ? h(CheckIcon) : null, label),
     signIn ? h(SignInPanel, { connector: app, actions, run }) : null)
 }

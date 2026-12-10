@@ -50,12 +50,18 @@ var init_zh = __esm({
   "src/client/locales/zh.js"() {
     ZH = {
       "Install Grok CLI": "安装 Grok CLI",
+      "Downloading Grok CLI…": "正在下载 Grok CLI…",
+      "Downloading Grok CLI… {percent}%": "正在下载 Grok CLI… {percent}%",
+      "Setting up Grok CLI…": "正在配置 Grok CLI…",
       "Custom CLI path": "自定义 CLI 路径",
       "Grok CLI path": "Grok CLI 路径",
       "Search public X posts, profiles, and threads via Grok CLI": "通过 Grok CLI 搜索 X 公开推文、主页与话题串",
-      "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "未安装 Grok CLI，请从 grok.com/product/build 安装后再试。",
-      "Grok CLI is not signed in. Run `grok login` in your terminal, then retry.": "Grok CLI 尚未登录，请在终端运行 `grok login` 后重试。",
-      "Grok CLI session expired or is not signed in. Run `grok login` and try again.": "Grok CLI 登录已过期或未登录，请运行 `grok login` 后重试。",
+      "Grok CLI is not installed.": "尚未安装 Grok CLI。",
+      "Grok CLI is not signed in.": "Grok CLI 尚未登录。",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Grok CLI 登录已过期或未登录，请重新登录以连接 X。",
+      "Could not install Grok CLI.": "无法安装 Grok CLI。",
+      "Grok CLI sign-in failed. Try again.": "Grok CLI 登录失败，请重试。",
+      "Grok CLI sign-in did not complete. Try again.": "Grok CLI 登录未完成，请重试。",
       "Invalid Grok model name.": "无效的 Grok 模型名称。",
       "Invalid Grok CLI path.": "无效的 Grok CLI 路径。",
       "X query was canceled.": "已取消 X 查询。",
@@ -4013,12 +4019,18 @@ var init_ja = __esm({
   "src/client/locales/ja.js"() {
     JA = {
       "Install Grok CLI": "Grok CLI をインストール",
+      "Downloading Grok CLI…": "Grok CLI をダウンロード中…",
+      "Downloading Grok CLI… {percent}%": "Grok CLI をダウンロード中… {percent}%",
+      "Setting up Grok CLI…": "Grok CLI を設定中…",
       "Custom CLI path": "CLI パスを指定",
       "Grok CLI path": "Grok CLI のパス",
       "Search public X posts, profiles, and threads via Grok CLI": "Grok CLI で X の公開ポスト・プロフィール・スレッドを検索",
-      "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI がインストールされていません。grok.com/product/build からインストールして再試行してください。",
-      "Grok CLI is not signed in. Run `grok login` in your terminal, then retry.": "Grok CLI にサインインしていません。ターミナルで `grok login` を実行してから再試行してください。",
-      "Grok CLI session expired or is not signed in. Run `grok login` and try again.": "Grok CLI のセッションが期限切れか未サインインです。`grok login` を実行して再試行してください。",
+      "Grok CLI is not installed.": "Grok CLI がインストールされていません。",
+      "Grok CLI is not signed in.": "Grok CLI にサインインしていません。",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Grok CLI のセッションが期限切れか未サインインです。再度サインインして X に接続してください。",
+      "Could not install Grok CLI.": "Grok CLI をインストールできませんでした。",
+      "Grok CLI sign-in failed. Try again.": "Grok CLI のサインインに失敗しました。もう一度お試しください。",
+      "Grok CLI sign-in did not complete. Try again.": "Grok CLI のサインインが完了しませんでした。もう一度お試しください。",
       "Invalid Grok model name.": "無効な Grok モデル名です。",
       "Invalid Grok CLI path.": "無効な Grok CLI のパスです。",
       "X query was canceled.": "X の検索がキャンセルされました。",
@@ -8413,12 +8425,18 @@ var init_ko = __esm({
   "src/client/locales/ko.js"() {
     KO = {
       "Install Grok CLI": "Grok CLI 설치",
+      "Downloading Grok CLI…": "Grok CLI 다운로드 중…",
+      "Downloading Grok CLI… {percent}%": "Grok CLI 다운로드 중… {percent}%",
+      "Setting up Grok CLI…": "Grok CLI 설정 중…",
       "Custom CLI path": "CLI 경로 직접 지정",
       "Grok CLI path": "Grok CLI 경로",
       "Search public X posts, profiles, and threads via Grok CLI": "Grok CLI로 X 공개 게시물, 프로필 및 스레드 검색",
-      "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI가 설치되어 있지 않습니다. grok.com/product/build에서 설치한 뒤 다시 시도하세요.",
-      "Grok CLI is not signed in. Run `grok login` in your terminal, then retry.": "Grok CLI에 로그인되어 있지 않습니다. 터미널에서 `grok login`을 실행한 뒤 다시 시도하세요.",
-      "Grok CLI session expired or is not signed in. Run `grok login` and try again.": "Grok CLI 세션이 만료되었거나 로그인되어 있지 않습니다. `grok login`을 실행한 뒤 다시 시도하세요.",
+      "Grok CLI is not installed.": "Grok CLI가 설치되어 있지 않습니다.",
+      "Grok CLI is not signed in.": "Grok CLI에 로그인되어 있지 않습니다.",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Grok CLI 세션이 만료되었거나 로그인되어 있지 않습니다. 다시 로그인하여 X를 연결하세요.",
+      "Could not install Grok CLI.": "Grok CLI를 설치할 수 없습니다.",
+      "Grok CLI sign-in failed. Try again.": "Grok CLI 로그인에 실패했습니다. 다시 시도하세요.",
+      "Grok CLI sign-in did not complete. Try again.": "Grok CLI 로그인이 완료되지 않았습니다. 다시 시도하세요.",
       "Invalid Grok model name.": "잘못된 Grok 모델 이름입니다.",
       "Invalid Grok CLI path.": "잘못된 Grok CLI 경로입니다.",
       "X query was canceled.": "X 검색이 취소되었습니다.",
@@ -12858,12 +12876,18 @@ var init_es = __esm({
   "src/client/locales/es.js"() {
     ES = {
       "Install Grok CLI": "Instalar Grok CLI",
+      "Downloading Grok CLI…": "Descargando Grok CLI…",
+      "Downloading Grok CLI… {percent}%": "Descargando Grok CLI… {percent}%",
+      "Setting up Grok CLI…": "Configurando Grok CLI…",
       "Custom CLI path": "Ruta de CLI personalizada",
       "Grok CLI path": "Ruta de Grok CLI",
       "Search public X posts, profiles, and threads via Grok CLI": "Busca publicaciones, perfiles e hilos públicos de X con Grok CLI",
-      "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI no está instalado. Instálalo desde grok.com/product/build e inténtalo de nuevo.",
-      "Grok CLI is not signed in. Run `grok login` in your terminal, then retry.": "Grok CLI no ha iniciado sesión. Ejecuta `grok login` en tu terminal y vuelve a intentarlo.",
-      "Grok CLI session expired or is not signed in. Run `grok login` and try again.": "La sesión de Grok CLI expiró o no está iniciada. Ejecuta `grok login` e inténtalo de nuevo.",
+      "Grok CLI is not installed.": "Grok CLI no está instalado.",
+      "Grok CLI is not signed in.": "Grok CLI no ha iniciado sesión.",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "La sesión de Grok CLI expiró o no está iniciada. Inicia sesión de nuevo para reconectar X.",
+      "Could not install Grok CLI.": "No se pudo instalar Grok CLI.",
+      "Grok CLI sign-in failed. Try again.": "Error al iniciar sesión en Grok CLI. Inténtalo de nuevo.",
+      "Grok CLI sign-in did not complete. Try again.": "No se completó el inicio de sesión en Grok CLI. Inténtalo de nuevo.",
       "Invalid Grok model name.": "Nombre de modelo de Grok no válido.",
       "Invalid Grok CLI path.": "Ruta de Grok CLI no válida.",
       "X query was canceled.": "La consulta de X fue cancelada.",
@@ -17303,12 +17327,18 @@ var init_fr = __esm({
   "src/client/locales/fr.js"() {
     FR = {
       "Install Grok CLI": "Installer Grok CLI",
+      "Downloading Grok CLI…": "Téléchargement de Grok CLI…",
+      "Downloading Grok CLI… {percent}%": "Téléchargement de Grok CLI… {percent}%",
+      "Setting up Grok CLI…": "Configuration de Grok CLI…",
       "Custom CLI path": "Chemin CLI personnalisé",
       "Grok CLI path": "Chemin de Grok CLI",
       "Search public X posts, profiles, and threads via Grok CLI": "Rechercher des publications, profils et fils publics X via Grok CLI",
-      "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI n’est pas installé. Installez-le depuis grok.com/product/build puis réessayez.",
-      "Grok CLI is not signed in. Run `grok login` in your terminal, then retry.": "Grok CLI n’est pas connecté. Exécutez `grok login` dans votre terminal puis réessayez.",
-      "Grok CLI session expired or is not signed in. Run `grok login` and try again.": "La session Grok CLI a expiré ou n’est pas connectée. Exécutez `grok login` puis réessayez.",
+      "Grok CLI is not installed.": "Grok CLI n’est pas installé.",
+      "Grok CLI is not signed in.": "Grok CLI n’est pas connecté.",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "La session Grok CLI a expiré ou n’est pas connectée. Reconnectez-vous pour rétablir X.",
+      "Could not install Grok CLI.": "Impossible d’installer Grok CLI.",
+      "Grok CLI sign-in failed. Try again.": "La connexion à Grok CLI a échoué. Réessayez.",
+      "Grok CLI sign-in did not complete. Try again.": "La connexion à Grok CLI ne s’est pas terminée. Réessayez.",
       "Invalid Grok model name.": "Nom de modèle Grok invalide.",
       "Invalid Grok CLI path.": "Chemin Grok CLI invalide.",
       "X query was canceled.": "La requête X a été annulée.",
@@ -21703,12 +21733,18 @@ var init_de = __esm({
   "src/client/locales/de.js"() {
     DE = {
       "Install Grok CLI": "Grok CLI installieren",
+      "Downloading Grok CLI…": "Grok CLI wird heruntergeladen…",
+      "Downloading Grok CLI… {percent}%": "Grok CLI wird heruntergeladen… {percent}%",
+      "Setting up Grok CLI…": "Grok CLI wird eingerichtet…",
       "Custom CLI path": "Benutzerdefinierter CLI-Pfad",
       "Grok CLI path": "Grok-CLI-Pfad",
       "Search public X posts, profiles, and threads via Grok CLI": "Öffentliche X-Beiträge, Profile und Threads über Grok CLI durchsuchen",
-      "Grok CLI is not installed. Install it from grok.com/product/build and try again.": "Grok CLI ist nicht installiert. Installiere es von grok.com/product/build und versuche es erneut.",
-      "Grok CLI is not signed in. Run `grok login` in your terminal, then retry.": "Grok CLI ist nicht angemeldet. Führe `grok login` im Terminal aus und versuche es erneut.",
-      "Grok CLI session expired or is not signed in. Run `grok login` and try again.": "Die Grok-CLI-Sitzung ist abgelaufen oder nicht angemeldet. Führe `grok login` aus und versuche es erneut.",
+      "Grok CLI is not installed.": "Grok CLI ist nicht installiert.",
+      "Grok CLI is not signed in.": "Grok CLI ist nicht angemeldet.",
+      "Grok CLI session expired or is not signed in. Sign in again to reconnect X.": "Die Grok-CLI-Sitzung ist abgelaufen oder nicht angemeldet. Melde dich erneut an, um X wieder zu verbinden.",
+      "Could not install Grok CLI.": "Grok CLI konnte nicht installiert werden.",
+      "Grok CLI sign-in failed. Try again.": "Grok-CLI-Anmeldung fehlgeschlagen. Versuche es erneut.",
+      "Grok CLI sign-in did not complete. Try again.": "Grok-CLI-Anmeldung wurde nicht abgeschlossen. Versuche es erneut.",
       "Invalid Grok model name.": "Ungültiger Grok-Modellname.",
       "Invalid Grok CLI path.": "Ungültiger Grok-CLI-Pfad.",
       "X query was canceled.": "X-Abfrage wurde abgebrochen.",
@@ -56656,8 +56692,19 @@ function ConnectorMark({ connector }) {
   for (const ch of String(connector.id)) hash = hash * 31 + ch.charCodeAt(0) >>> 0;
   return (0, import_react47.createElement)("span", { className: "bt-connector-mono", style: { "--bt-hue": hash % 360 }, "aria-hidden": true }, (connector.name ?? "?").slice(0, 1).toUpperCase());
 }
+function cliSetupText(setup) {
+  if (!setup) return null;
+  if (setup.phase === "downloading") {
+    return typeof setup.progress === "number" ? t("Downloading Grok CLI… {percent}%", { percent: setup.progress }) : t("Downloading Grok CLI…");
+  }
+  if (setup.phase === "verifying") return t("Setting up Grok CLI…");
+  return null;
+}
 function statusText2(connector) {
-  if (connector.state === "connecting") return connector.pending ? t("Waiting for sign-in…") : t("Connecting…");
+  if (connector.state === "connecting") {
+    if (connector.pending) return t("Waiting for sign-in…");
+    return cliSetupText(connector.cli?.setup) ?? t("Connecting…");
+  }
   if (connector.state === "needs-sign-in") return t("Sign in again");
   if (connector.state === "needs-client") return t("This service needs an app client ID");
   if (connector.state === "error") return t("Could not connect: {error}", { error: hostText(connector.error ?? "") });
@@ -56701,7 +56748,9 @@ var watchCopies = (watcher) => {
   return () => copyWatchers.delete(watcher);
 };
 function DevicePanel({ connector, actions, run: run2, onUseToken }) {
-  const { userCode, verificationUri } = connector.pending;
+  const { userCode, verificationUri, verificationUriComplete } = connector.pending;
+  const openUrl = verificationUriComplete || verificationUri;
+  const hostLabel = verificationUri.replace(/^https?:\/\//, "").split("?")[0];
   const copies = (0, import_react47.useSyncExternalStore)(watchCopies, () => codeCopies.get(userCode) ?? 0);
   return (0, import_react47.createElement)(
     "div",
@@ -56720,8 +56769,8 @@ function DevicePanel({ connector, actions, run: run2, onUseToken }) {
     (0, import_react47.createElement)(
       "div",
       { className: "bt-connector-form-row" },
-      (0, import_react47.createElement)("span", { className: "bt-connector-wait" }, t("Paste the code on {host} and authorize.", { host: verificationUri.replace(/^https?:\/\//, "") })),
-      (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(verificationUri) }, t("Open again")),
+      (0, import_react47.createElement)("span", { className: "bt-connector-wait" }, t("Paste the code on {host} and authorize.", { host: hostLabel })),
+      (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(openUrl) }, t("Open again")),
       connector.auth?.token === true && onUseToken ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => void run2(actions.connectorCancel(connector.id), onUseToken) }, t("Use a token instead")) : null,
       (0, import_react47.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void run2(actions.connectorCancel(connector.id)) }, t("Cancel"))
     )
@@ -56809,10 +56858,36 @@ var openSignIn = (win, id, view) => {
   const pending = view?.connectors?.find((entry) => entry.id === id)?.pending;
   if (pending?.kind === "browser") return void win.go(pending.url);
   if (pending?.kind === "device") {
-    return void Promise.resolve(copyCode(pending.userCode)).then(() => win.go(pending.verificationUri));
+    const target = pending.verificationUriComplete || pending.verificationUri;
+    return void Promise.resolve(copyCode(pending.userCode)).then(() => win.go(target));
   }
   win.close();
 };
+function useAutoOpenCliSignIn(connector, enabled = true) {
+  const sawInstall = (0, import_react47.useRef)(false);
+  const openedCode = (0, import_react47.useRef)("");
+  const phase = connector?.cli?.setup?.phase;
+  const pending = connector?.pending;
+  (0, import_react47.useEffect)(() => {
+    if (!enabled) return;
+    if (phase === "downloading" || phase === "verifying") {
+      sawInstall.current = true;
+      return;
+    }
+    if (sawInstall.current && pending?.kind === "device" && pending.userCode && openedCode.current !== pending.userCode) {
+      sawInstall.current = false;
+      openedCode.current = pending.userCode;
+      const target = pending.verificationUriComplete || pending.verificationUri;
+      void Promise.resolve(copyCode(pending.userCode)).then(() => {
+        if (target) openPage(target);
+      });
+      return;
+    }
+    if (!pending && connector?.state !== "connecting") {
+      sawInstall.current = false;
+    }
+  }, [enabled, phase, pending?.kind, pending?.userCode, pending?.verificationUri, pending?.verificationUriComplete, connector?.state]);
+}
 function CliPanel({ connector, actions, run: run2, readOnly, busy = false }) {
   const cli = connector.cli ?? {};
   const [command, setCommand] = (0, import_react47.useState)(cli.command ?? "");
@@ -56822,32 +56897,19 @@ function CliPanel({ connector, actions, run: run2, readOnly, busy = false }) {
     if (cli.command) setShowPath(true);
   }, [cli.command]);
   const dirty = command.trim() !== (cli.command ?? "");
-  const installUrl = cli.installUrl ?? connector.auth?.installUrl;
-  const loginCmd = "grok login";
-  const copies = (0, import_react47.useSyncExternalStore)(watchCopies, () => codeCopies.get(loginCmd) ?? 0);
-  const needsInstall = cli.installed === false && Boolean(installUrl);
-  const needsLogin = cli.installed === true && cli.signedIn === false;
-  const canConfigurePath = !readOnly && (needsInstall || connector.state !== "off" || Boolean(cli.command));
-  if (!needsInstall && !needsLogin && !showPath && !canConfigurePath) return null;
+  const settingUp = connector.state === "connecting" && Boolean(cli.setup);
+  if (settingUp || connector.pending) return null;
+  const canInstallManaged = !readOnly && Boolean(cli.command) && cli.installed === false;
+  const canConfigurePath = !readOnly && (connector.state !== "off" || Boolean(cli.command) || cli.installed === false);
+  if (!canInstallManaged && !showPath && !canConfigurePath) return null;
   return (0, import_react47.createElement)(
     "div",
     { className: "bt-connector-form" },
-    needsInstall || canConfigurePath && !showPath ? (0, import_react47.createElement)(
+    canInstallManaged || canConfigurePath && !showPath ? (0, import_react47.createElement)(
       "div",
       { className: "bt-connector-form-row" },
-      needsInstall ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => openPage(installUrl) }, t("Install Grok CLI")) : null,
+      canInstallManaged ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", disabled: busy, onClick: () => void run2(actions.connectorConnect(connector.id, { install: true })) }, t("Install Grok CLI")) : null,
       canConfigurePath && !showPath ? (0, import_react47.createElement)("button", { type: "button", className: "bt-connector-link", onClick: () => setShowPath(true) }, t("Custom CLI path")) : null
-    ) : null,
-    needsLogin ? (0, import_react47.createElement)(
-      "div",
-      { className: "bt-connector-setup-uri" },
-      (0, import_react47.createElement)("code", { className: "bt-connector-uri" }, loginCmd),
-      (0, import_react47.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => void copyCode(loginCmd) }, t("Copy")),
-      copies > 0 ? (0, import_react47.createElement)(
-        "span",
-        { className: "bt-connector-copied", role: "status" },
-        (0, import_react47.createElement)("span", { key: copies, className: "bt-connector-copied-text" }, (0, import_react47.createElement)(CheckIcon), t("Copied to clipboard"))
-      ) : null
     ) : null,
     showPath ? (0, import_react47.createElement)(
       "div",
@@ -56888,6 +56950,7 @@ function ConnectorRow({ connector, actions, readOnly = false, initialError = nul
   (0, import_react47.useEffect)(() => {
     if (connector.state === "ready") setError(null);
   }, [connector.state]);
+  useAutoOpenCliSignIn(connector, connector.auth?.kind === "cli");
   const run2 = (task, after, failed) => {
     setBusy(true);
     setError(null);
@@ -56900,6 +56963,7 @@ function ConnectorRow({ connector, actions, readOnly = false, initialError = nul
   };
   const on = connector.state !== "off" && connector.state !== "needs-client";
   const pending = connector.pending;
+  const installingCli = connector.state === "connecting" && Boolean(connector.cli?.setup) && !pending;
   const locked = busy || readOnly;
   const row = (0, import_react47.useRef)(null);
   useMorph(row, `${form}:${error !== null}:${connector.state}:${pending?.kind ?? ""}`);
@@ -56911,7 +56975,7 @@ function ConnectorRow({ connector, actions, readOnly = false, initialError = nul
   const connect = () => {
     if (readOnly) return void 0;
     if (connector.auth?.kind === "none") return void run2(actions.connectorConnect(connector.id, {}));
-    if (connector.auth?.kind === "cli") return void run2(actions.connectorConnect(connector.id, {}));
+    if (connector.auth?.kind === "cli") return signIn();
     if (connector.auth?.kind === "key") return setForm("token");
     if (connector.auth?.kind === "oauth") return connector.auth.client?.id || !connector.auth.token ? signIn() : setForm("token");
     return void 0;
@@ -56921,8 +56985,9 @@ function ConnectorRow({ connector, actions, readOnly = false, initialError = nul
   } }, label);
   let actionsNode = null;
   if (pending || form || connector.state === "needs-client") actionsNode = null;
-  else if (connector.state === "needs-sign-in") actionsNode = [button(connector.auth?.kind === "cli" ? t("Try again") : t("Sign in again"), connector.auth?.kind === "cli" ? () => void run2(actions.connectorRetry(connector.id)) : signIn), button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
-  else if (connector.state === "error") actionsNode = [button(t("Try again"), () => void run2(actions.connectorRetry(connector.id))), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
+  else if (installingCli) actionsNode = button(t("Cancel"), () => void run2(actions.connectorCancel(connector.id)));
+  else if (connector.state === "needs-sign-in") actionsNode = [button(t("Sign in again"), signIn), button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
+  else if (connector.state === "error") actionsNode = [button(t("Try again"), connector.auth?.kind === "cli" ? signIn : () => void run2(actions.connectorRetry(connector.id))), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
   else if (on) actionsNode = button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)));
   else {
     actionsNode = [
@@ -68867,7 +68932,10 @@ function AppIcon({ app, size = 36 }) {
 }
 function tileStatus(app) {
   if (app.state === "ready") return app.account ?? null;
-  if (app.state === "connecting") return app.pending ? t("Waiting for sign-in…") : t("Connecting…");
+  if (app.state === "connecting") {
+    if (app.pending) return t("Waiting for sign-in…");
+    return cliSetupText(app.cli?.setup) ?? t("Connecting…");
+  }
   if (app.state === "needs-sign-in") return t("Sign in again");
   if (app.state === "needs-client") return t("This service needs an app client ID");
   if (app.state === "error") return t("Could not connect: {error}", { error: hostText(app.error ?? "") });
@@ -68877,6 +68945,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   const [busy, setBusy] = (0, import_react69.useState)(false);
   const [error, setError] = (0, import_react69.useState)(null);
   const fresh = useJustConnected(app.state);
+  useAutoOpenCliSignIn(app, app.auth?.kind === "cli" && showsSignIn);
   const run2 = (task, after, failed) => {
     setBusy(true);
     setError(null);
@@ -68889,7 +68958,14 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     if (readOnly) return void 0;
     const auth = app.auth ?? {};
     if (app.id === "mail" || auth.kind === "key" || auth.kind === "oauth" && auth.token && !auth.client?.id) return onOpen();
-    if (auth.kind === "cli") return void run2(actions.connectorConnect(app.id, {}), void 0, (failure) => onOpen(failure?.message ?? String(failure)));
+    if (auth.kind === "cli") {
+      onSignIn();
+      const win = reserveWindow();
+      return void run2(actions.connectorConnect(app.id, {}), (view) => openSignIn(win, app.id, view), (failure) => {
+        win.close();
+        onOpen(failure?.message ?? String(failure));
+      });
+    }
     if (auth.kind === "oauth") {
       onSignIn();
       const win = reserveWindow();
@@ -68899,13 +68975,20 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
   };
   const ready = app.state === "ready";
   const off = app.state === "off";
+  const installingCli = app.state === "connecting" && Boolean(app.cli?.setup) && !app.pending;
   const status = error ? hostText(error) : tileStatus(app);
-  const canRetry = app.state === "error" || app.state === "needs-sign-in" && app.auth?.kind === "cli";
-  const label = busy ? t("Connecting…") : ready ? t("Connected") : off ? t("Connect") : canRetry ? t("Try again") : app.state === "needs-sign-in" ? t("Sign in again") : t("Open");
+  const canRetry = app.state === "error";
+  const canCliSignIn = app.state === "needs-sign-in" && app.auth?.kind === "cli";
+  const label = busy ? t("Connecting…") : ready ? t("Connected") : off ? t("Connect") : installingCli ? t("Cancel") : canRetry ? t("Try again") : app.state === "needs-sign-in" ? t("Sign in again") : t("Open");
+  const actionDisabled = busy || readOnly && (off || canRetry || canCliSignIn || installingCli);
   const press = () => {
-    if (readOnly && (off || canRetry)) return void 0;
-    if (off) return connect();
-    if (canRetry) return void run2(actions.connectorRetry(app.id), void 0, (failure) => onOpen(failure?.message ?? String(failure)));
+    if (actionDisabled) return void 0;
+    if (off || canCliSignIn) return connect();
+    if (installingCli) return void run2(actions.connectorCancel(app.id));
+    if (canRetry) {
+      if (app.auth?.kind === "cli") return connect();
+      return void run2(actions.connectorRetry(app.id), void 0, (failure) => onOpen(failure?.message ?? String(failure)));
+    }
     return onOpen();
   };
   const signIn = showsSignIn ? app.pending?.kind : void 0;
@@ -68927,7 +69010,7 @@ function AppTile({ app, actions, onOpen, showsSignIn, onSignIn, readOnly = false
     ),
     signIn ? null : (0, import_react69.createElement)(
       "button",
-      { type: "button", className: ready ? "bt-app-btn bt-app-btn-done" : "bt-app-btn", disabled: busy || readOnly && (off || canRetry), onClick: press },
+      { type: "button", className: ready ? "bt-app-btn bt-app-btn-done" : "bt-app-btn", disabled: actionDisabled, onClick: press },
       ready ? (0, import_react69.createElement)(CheckIcon) : null,
       label
     ),

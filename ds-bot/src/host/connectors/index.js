@@ -1360,6 +1360,10 @@ export function install(rt) {
     },
     async 'connector-cancel'(body) {
       const entry = known(body.id)
+      if (entry.id === 'x') {
+        await xApi.cancel()
+        return connectorsView()
+      }
       const previous = pendings.get(entry.id)?.previousStatus
       const mount = mounts.get(entry.id)
       const next = !hasCredential(entry.id)

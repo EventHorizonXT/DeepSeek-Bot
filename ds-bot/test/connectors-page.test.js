@@ -731,32 +731,58 @@ test('BotConnectors keeps native X connector interactive on local CLI routes alo
   assert.deepEqual(structuredClone(calls), [{ id: 'x', patch: { offFor: ['b1'] } }])
 })
 
-test('X connector row shows Grok CLI sign-in guidance, hides model input, and reveals custom CLI path on demand', async () => {
+test('X connector row shows live download progress with Cancel, Sign in again without terminal command, and custom CLI path on demand', async () => {
   const saved = []
+  const canceled = []
+  const connected = []
   const actions = {
-    connectorConnect: () => Promise.resolve(),
+    connectorConnect: (id, body) => { connected.push({ id, body }); return Promise.resolve({ connectors: [] }) },
+    connectorCancel: (id) => { canceled.push(id); return Promise.resolve() },
     connectorRetry: () => Promise.resolve(),
     connectorDisconnect: () => Promise.resolve(),
     connectorSet: (id, patch) => { saved.push({ id, patch }); return Promise.resolve() },
   }
-  const connector = {
+  const downloading = {
     id: 'x',
     name: 'X',
     category: 'search',
     about: 'Search public X posts, profiles, and threads via Grok CLI',
-    auth: { kind: 'cli', cli: 'grok', installUrl: 'https://grok.com/product/build' },
+    auth: { kind: 'cli', cli: 'grok' },
+    state: 'connecting',
+    offFor: [],
+    tools: 0,
+    cli: { installed: false, version: null, signedIn: false, model: '', command: '', setup: { phase: 'downloading', version: '1.0.106', progress: 42 } },
+  }
+  slots.length = 0
+  active = () => expand(ConnectorRow({ connector: downloading, actions }))
+  rerender()
+  assert.ok(flatten(concrete).join(' ').includes('Downloading Grok CLI… 42%'))
+  assert.equal(collect(n => n.type === 'code' && flatten(n).join('') === 'grok login').length, 0)
+  click('Cancel')
+  await flush()
+  assert.deepEqual(canceled, ['x'])
+
+  const needsSignIn = {
+    id: 'x',
+    name: 'X',
+    category: 'search',
+    about: 'Search public X posts, profiles, and threads via Grok CLI',
+    auth: { kind: 'cli', cli: 'grok' },
     state: 'needs-sign-in',
     error: 'Grok CLI is not signed in.',
     offFor: [],
     tools: 0,
-    cli: { installed: true, version: '0.2.40', signedIn: false, installUrl: 'https://grok.com/product/build', model: '', command: '' },
+    cli: { installed: true, version: '1.0.106', signedIn: false, model: '', command: '' },
   }
   slots.length = 0
-  active = () => expand(ConnectorRow({ connector, actions }))
+  active = () => expand(ConnectorRow({ connector: needsSignIn, actions }))
   rerender()
-  assert.ok(collect(n => n.type === 'code' && flatten(n).join('') === 'grok login').length === 1)
+  assert.equal(collect(n => n.type === 'code' && flatten(n).join('') === 'grok login').length, 0, 'X connector must not tell users to run grok login in a terminal')
   assert.equal(collect(n => n.type === 'input' && n.props?.['aria-label'] === 'Model').length, 0, 'X connector must not show a model input')
   assert.equal(collect(n => n.type === 'input' && n.props?.['aria-label'] === 'Grok CLI path').length, 0, 'CLI path input stays hidden until toggled')
+  click('Sign in again')
+  await flush()
+  assert.deepEqual(structuredClone(connected), [{ id: 'x', body: {} }])
   click('Custom CLI path')
   fill('Grok CLI path', '/usr/local/bin/grok')
   click('Save')
@@ -764,26 +790,29 @@ test('X connector row shows Grok CLI sign-in guidance, hides model input, and re
   assert.deepEqual(structuredClone(saved), [{ id: 'x', patch: { command: '/usr/local/bin/grok' } }])
 })
 
-test('X connector tile opens detail view with error and Install Grok CLI guidance when Connect fails', async () => {
+test('X connector tile starts managed install or opens device sign-in without sending users to an external download site', async () => {
+  const connectCalls = []
   const xApp = {
     id: 'x',
     name: 'X',
     category: 'search',
     about: 'Search public X posts, profiles, and threads via Grok CLI',
-    auth: { kind: 'cli', cli: 'grok', installUrl: 'https://grok.com/product/build' },
+    auth: { kind: 'cli', cli: 'grok' },
     bridged: true,
     state: 'off',
     offFor: [],
     tools: 0,
-    cli: { installed: null, version: null, signedIn: null, installUrl: 'https://grok.com/product/build', model: '', command: '' },
+    cli: { installed: false, version: null, signedIn: false, model: '', command: '/bad/grok' },
   }
   const pageProps = {
     roster: { connectors: { connectors: [xApp], mail: { accounts: [], google: false } } },
     actions: {
-      connectorConnect: () => {
-        xApp.cli.installed = false
-        return Promise.reject(new Error('Grok CLI (grok) was not found on PATH.'))
+      connectorConnect: (id, body) => {
+        connectCalls.push({ id, body })
+        if (body?.install === true) return Promise.resolve({ connectors: [{ ...xApp, state: 'connecting', cli: { ...xApp.cli, command: '', setup: { phase: 'downloading', progress: 0 } } }] })
+        return Promise.reject(new Error('Grok CLI (/bad/grok) was not found on PATH.'))
       },
+      connectorCancel: () => Promise.resolve(),
       connectorRetry: () => Promise.resolve(),
       connectorDisconnect: () => Promise.resolve(),
       connectorSet: () => Promise.resolve(),
@@ -791,7 +820,6 @@ test('X connector tile opens detail view with error and Install Grok CLI guidanc
   }
   slots.length = 0
   renderPage(pageProps)
-  // Find the X tile specifically (Mailbox is also rendered in Recommended & Work sections).
   const xTile = collect(n => n.props?.className === 'bt-app' && flatten(n).includes('X'))[0]
   assert.ok(xTile, 'X app tile rendered')
   const xConnectBtn = (() => {
@@ -812,5 +840,7 @@ test('X connector tile opens detail view with error and Install Grok CLI guidanc
   assert.ok(collect(n => n.props?.role === 'alert' && /not found on PATH/.test(flatten(n).join(''))).length === 1)
   opened.length = 0
   click('Install Grok CLI')
-  assert.deepEqual(opened, ['https://grok.com/product/build'])
+  await flush()
+  assert.deepEqual(opened, [], 'Install Grok CLI must install in DS Bot instead of opening grok.com')
+  assert.deepEqual(structuredClone(connectCalls.at(-1)), { id: 'x', body: { install: true } })
 })
