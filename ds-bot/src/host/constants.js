@@ -229,6 +229,24 @@ export const SEND_CONFIRM_REMOTE_WAIT_MS = 22_000
 // up the rest of their chat.
 export const SEND_CONFIRM_CLAIM_WAIT_MS = 5_000
 
+// Fixed allowlist for diagnostic error labels emitted by send durability checks.
+// Unknown error codes or names from dependencies collapse to 'Error' so arbitrary
+// runtime strings are never written into diagnostics.
+const SAFE_SEND_CONFIRM_ERROR_CODES = new Set([
+  'EIO', 'ENOSPC', 'EACCES', 'EPERM', 'EBUSY', 'ENOENT', 'ENOTDIR', 'EISDIR',
+  'EMFILE', 'ENFILE', 'EROFS', 'ETIMEDOUT', 'ECONNRESET', 'EPIPE', 'ERR_FS_FILE_TOO_LARGE',
+  'AbortError', 'TimeoutError', 'TypeError', 'RangeError', 'SyntaxError', 'Error', 'INACTIVE_EFFECT',
+  'bot/unavailable', 'bot/stale', 'bot/invalid', 'bot/refused',
+])
+export const safeSendConfirmErrorCode = (errorOrCode) => {
+  const raw = typeof errorOrCode === 'string'
+    ? errorOrCode
+    : (typeof errorOrCode?.code === 'string' && errorOrCode.code !== ''
+      ? errorOrCode.code
+      : typeof errorOrCode?.name === 'string' && errorOrCode.name !== '' ? errorOrCode.name : '')
+  return SAFE_SEND_CONFIRM_ERROR_CODES.has(raw) ? raw : 'Error'
+}
+
 // Inactive Bot, group, task, and DSH Agent Sessions unload from V8 memory after
 // this idle grace period and resume transparently from disk on next use.
 export const SESSION_IDLE_UNLOAD_MS = 5 * 60_000

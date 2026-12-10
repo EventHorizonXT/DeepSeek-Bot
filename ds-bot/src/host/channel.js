@@ -9,7 +9,7 @@ import { threadCurrentOfPart, threadOfPart } from './threads.js'
 import { validateViewAnswer } from 'deep-view/core'
 import { validateOnePasswordConfig } from './secret-providers/onepassword.js'
 import { splitRef } from './text.js'
-import { BACKGROUND_AFTER_MAX_SEC, COLORS, EXTRA_COLORS, MAX_USAGE_MODEL_COLORS, ROUTE, SEND_CONFIRM_CLAIM_WAIT_MS, SEND_CONFIRM_REMOTE_WAIT_MS, SEND_CONFIRM_WAIT_MS } from './constants.js'
+import { BACKGROUND_AFTER_MAX_SEC, COLORS, EXTRA_COLORS, MAX_USAGE_MODEL_COLORS, ROUTE, SEND_CONFIRM_CLAIM_WAIT_MS, SEND_CONFIRM_REMOTE_WAIT_MS, SEND_CONFIRM_WAIT_MS, safeSendConfirmErrorCode } from './constants.js'
 import { presentedFileName } from '../shared/group-replies.js'
 import { COMPUTER_APPEARANCE_FIELDS } from '../shared/appearance.js'
 import { listClassicSubagents, readClassicTrace } from './classic-session.js'
@@ -2103,7 +2103,7 @@ export function install(rt) {
     if (!Array.isArray(events) || typeof requestId !== 'string' || requestId === '') {
       return { hasUserMessage, hasPendingInbox, hasClaimed }
     }
-    const pending = { 'next-turn': [], 'next-step': [] }
+    const pending = { __proto__: null, 'next-turn': [], 'next-step': [] }
     const claimed = new Set()
     for (const ev of events) {
       if (ev?.type === 'turn/end') claimed.clear()
@@ -2257,6 +2257,7 @@ export function install(rt) {
     return candidates
   }
 
+  const MAX_TIMER_MS = 2_147_483_647
   const activeHandoffWaiters = new Set()
   let disposed = false
   // The fiber may be disposing before this module's own disposer ran.
@@ -2324,14 +2325,11 @@ export function install(rt) {
       // Keep the bounded timeout timer ref'd while waiting for an active handoff so
       // in-process callers (and Node 22's test runner) do not exit the event loop early;
       // dispose clears every waiter immediately so host shutdown never hangs.
-      timer = setTimeout(() => finish('timeout'), Number.isFinite(timeoutMs) ? Math.max(0, timeoutMs) : 0)
+      const clampedTimeoutMs = Number.isFinite(timeoutMs) ? Math.min(Math.max(0, timeoutMs), MAX_TIMER_MS) : 0
+      timer = setTimeout(() => finish('timeout'), clampedTimeoutMs)
       check()
     })
   }
-
-  const errorCodeOf = error => (typeof error?.code === 'string' && error.code !== ''
-    ? error.code
-    : typeof error?.name === 'string' && error.name !== '' ? error.name : 'Error')
 
   // Records why the latest check failed. Fields of an earlier check never carry over.
   const setTrace = (trace, fields) => {
@@ -2343,7 +2341,7 @@ export function install(rt) {
 
   const PERSISTED_READ_MS = 5000
   // Failures of a part that a retry within the same confirmation cannot change.
-  const HARD_CHECK_FAILURES = new Set(['no-flush', 'flush-false', 'flush-threw', 'check-threw', 'persisted-read-threw'])
+  const HARD_CHECK_FAILURES = new Set(['no-flush', 'flush-false', 'flush-threw', 'flush-timeout', 'check-threw', 'persisted-read-threw'])
 
   // `budget` ({ deadline, signal }) bounds every wait of one confirmation; `trace`
   // collects why the proof failed, for one diagnostics entry.
@@ -2392,7 +2390,7 @@ export function install(rt) {
       if (sid !== undefined && sid !== deliveredSid && HARD_CHECK_FAILURES.has(fields.reason)) replacementHardFailed = true
       return false
     }
-    const failedWith = (reason, error, sid) => failed(sid, { reason, ...(error !== undefined ? { errorCode: errorCodeOf(error) } : {}) })
+    const failedWith = (reason, error, sid) => failed(sid, { reason, ...(error !== undefined ? { errorCode: safeSendConfirmErrorCode(error) } : {}) })
 
     let confirmedSid
     let confirmedUserMessage = false
@@ -2530,6 +2528,7 @@ export function install(rt) {
         return durableResult()
       }
       if (stopped()) return halt()
+      if (remaining() <= 0) return unconfirmed()
       const switchedInPlace = rt.live?.get?.(deliveredSid)?.switched === true
         || rt.live?.get?.(deliveredSid)?.lastSwitched === true
         || rt.isSwitchingPart?.(deliveredSid) === true
@@ -2540,6 +2539,7 @@ export function install(rt) {
             return durableResult()
           }
           if (stopped()) return halt()
+          if (remaining() <= 0) return unconfirmed()
         }
       }
       if (!sessionRequestState(deliveredSid, confirmedRequestId).live && await confirmPersistedCold(deliveredSid)) {
@@ -2553,6 +2553,7 @@ export function install(rt) {
       }
     }
     if (stopped()) return halt()
+    if (remaining() <= 0) return unconfirmed()
 
     // 2. Part-switch / foreground handoff fallback: confirm only a replacement part of the
     // same Bot or Room that actually holds evidence of confirmedRequestId.
@@ -2561,7 +2562,7 @@ export function install(rt) {
         const candidates = replacementSessionsFor(deliveredSid, ref)
         let sawHandoffProgress = false
         for (const candidateSid of candidates) {
-          if (stopped() || replacementHardFailed) return false
+          if (stopped() || replacementHardFailed || remaining() <= 0) return false
           if (candidateSid === deliveredSid) continue
           const st = sessionRequestState(candidateSid, confirmedRequestId)
           if (st.live) {
@@ -2594,6 +2595,7 @@ export function install(rt) {
       return durableResult()
     }
     if (stopped()) return halt()
+    if (remaining() <= 0) return unconfirmed()
 
     // 3. DS Bot is still moving the request: wait for that work to place it on a part,
     // then confirm there. Chained switches each take one hop.
@@ -2627,18 +2629,20 @@ export function install(rt) {
       const checksBefore = checks
       const outcome = await waitForHandoffSettlement(deliveredSid, confirmedRequestId, ref, handoffInFlight, remaining(), budget?.signal)
       if (stopped()) return halt()
+      if (outcome === 'timeout' || remaining() <= 0) {
+        if (handoffInFlight() || trace.reason === undefined) setTrace(trace, { reason: 'handoff-timeout' })
+        break
+      }
       if (await tryConfirmReplacements()) {
         return durableResult()
       }
       if (stopped()) return halt()
+      if (remaining() <= 0) break
       if (!isSupersededPart(deliveredSid) && await confirmLiveCandidate(deliveredSid)) {
         return durableResult()
       }
       if (stopped()) return halt()
-      if (outcome === 'timeout' && handoffInFlight()) {
-        setTrace(trace, { reason: 'handoff-timeout' })
-        break
-      }
+      if (remaining() <= 0) break
       // The move ended without placing the request on any part.
       if (checks === checksBefore && !handoffInFlight()) setTrace(trace, { reason: 'not-forwarded' })
     }
@@ -2658,7 +2662,6 @@ export function install(rt) {
     return sessionRequestState(confirmed.sessionId, confirmed.requestId).hasUserMessage === true
   }
 
-  const MAX_TIMER_MS = 2_147_483_647
   // How long one send may wait for its proof. A send from the phone must answer
   // before the phone link gives up on the call.
   const sendConfirmLimitMs = (remote) => {
@@ -2698,7 +2701,7 @@ export function install(rt) {
       const fields = [
         `reason=${trace.reason ?? 'unknown'}`,
         `stage=${trace.checkStage ?? trace.stage ?? 'none'}`,
-        ...(trace.errorCode !== undefined ? [`error=${trace.errorCode}`] : []),
+        ...(trace.errorCode !== undefined ? [`error=${safeSendConfirmErrorCode(trace.errorCode)}`] : []),
         ...(trace.stage !== undefined && trace.checkStage !== undefined && trace.stage !== trace.checkStage ? [`reached=${trace.stage}`] : []),
         ...(trace.sessionId !== undefined && trace.sessionId !== deliveredSid ? ['checked=replacement'] : []),
         `superseded=${yes(deliveredSid !== undefined && isSupersededPart(deliveredSid))}`,
