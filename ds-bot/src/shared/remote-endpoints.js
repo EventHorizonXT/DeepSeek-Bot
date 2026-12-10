@@ -38,8 +38,8 @@ export const TEAM_ENDPOINTS = new Set([
   'memory-layer', 'memory-move', 'memory-pin', 'memory-restore',
   'memory-tidy-undo', 'memory-view', 'models', 'new-part',
   'notices', 'presets', 'private-release', 'provider-add',
-  'provider-detail', 'provider-key', 'provider-models', 'provider-remove', 'provider-save',
-  'providers', 'push-register', 'push-unregister', 'pin-order', 'remove-agent',
+  'pin-order', 'provider-detail', 'provider-key', 'provider-models', 'provider-remove', 'provider-save', 'provider-test',
+  'providers', 'push-register', 'push-unregister', 'remove-agent',
   'repo-stars', 'recover-session', 'resume', 'resume-room-pause', 'resume-work',
   'room-chat', 'room-progress', 'room-todo', 'run-stats',
   'schedule-create', 'schedule-delete', 'schedule-pause', 'schedule-run', 'schedules',
@@ -49,6 +49,7 @@ export const TEAM_ENDPOINTS = new Set([
   'section-save', 'send', 'set-chat-background', 'set-flags',
   'set-main', 'set-prefs', 'side-ask', 'side-cancel',
   'side-close', 'side-new', 'stage-file', 'stage-image',
+  'stage-upload-abort', 'stage-upload-chunk', 'stage-upload-finish', 'stage-upload-start',
   'state', 'stop-agent', 'stop-chat', 'stop-member-work',
   'stop-room-work', 'stop-subagent', 'task-cancel', 'task-note', 'team-workspace',
   'thinking', 'update-bot', 'update-check', 'update-install',
@@ -128,6 +129,7 @@ export const COMPUTER_ONLY_PREFIXES = Object.freeze([
   'speech-',
   'telemetry-',
   'computer-',
+  'live-preview-',
   'events-',
 ])
 
