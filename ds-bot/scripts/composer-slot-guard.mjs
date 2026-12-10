@@ -20,6 +20,8 @@
 //   - `ComposerArea`'s `dock(name, element)` must only wrap `element` inside `CardErrorBoundary`
 //   - `Chat`'s `transcript` and `composer` bindings must only wrap `Transcript` / `ComposerArea`
 //     inside `ChatErrorBoundary` (cannot inject sibling bars via local array/wrapper variables)
+//   - `Chat`'s `tail` binding must be wrapped in `useMemo(...)` so streaming renders never
+//     recreate the tail element tree
 //   - Anchor counts are strictly checked (no dead-code dummy containers, no missing/extra anchors)
 //
 // CLI:
@@ -59,6 +61,7 @@ export const EXPECTED_ANCHORS = Object.freeze({
   desktopChatRoot: { exact: 1 },
   desktopClassicConv: { exact: 1 },
   desktopChatBindings: { exact: 1 },
+  desktopChatTailMemo: { exact: 1 },
 })
 
 const DSH_DOCK_SLOTS = new Set(['conversation.input.dock', 'conversation.composer.dock'])
@@ -739,6 +742,16 @@ export function extractComposerAreaSlots(source) {
   }
 }
 
+function verifyMemoizedCall(expr) {
+  const n = unwrapExpr(expr)
+  if (!n || n.type !== 'CallExpression') return false
+  const callee = unwrapExpr(n.callee)
+  if (!callee) return false
+  const isUseMemo = (callee.type === 'Identifier' && callee.name === 'useMemo')
+    || (callee.type === 'MemberExpression' && !callee.computed && callee.property.type === 'Identifier' && callee.property.name === 'useMemo')
+  return isUseMemo && n.arguments.length >= 2
+}
+
 export function extractChatSlots(source) {
   const ast = parseModule(source)
   const bindings = collectBindingOrigins(ast)
@@ -747,16 +760,21 @@ export function extractChatSlots(source) {
   let chatAnchors = 0
   let classicConvAnchors = 0
   let chatBindingsAnchor = 0
+  let chatTailMemoAnchor = 0
 
   const chatFn = findTopLevelComponentFn(ast, 'Chat')
   if (chatFn) {
     const transcriptInit = findDirectBinding(chatFn, 'transcript')
     const composerInit = findDirectBinding(chatFn, 'composer')
+    const tailInit = findDirectBinding(chatFn, 'tail')
     if (
       verifyBoundaryWrapper(transcriptInit, 'ChatErrorBoundary', 'Transcript')
       && verifyBoundaryWrapper(composerInit, 'ChatErrorBoundary', 'ComposerArea')
     ) {
       chatBindingsAnchor = 1
+    }
+    if (verifyMemoizedCall(tailInit)) {
+      chatTailMemoAnchor = 1
     }
 
     for (const retExpr of collectOwnReturns(chatFn)) {
@@ -806,6 +824,7 @@ export function extractChatSlots(source) {
       desktopChatRoot: chatAnchors,
       desktopClassicConv: classicConvAnchors,
       desktopChatBindings: chatBindingsAnchor,
+      desktopChatTailMemo: chatTailMemoAnchor,
     },
   }
 }
@@ -1037,7 +1056,7 @@ export function evaluateComposerSlots(allowlist, scanned) {
         }
         continue
       }
-      violations.push(`${surface}: unapproved slot "${slot}" (${count} found) — persistent status belongs in DynamicIsland, request cards in ViewCard; do NOT expand composer-slot-allowlist.json without explicit maintainer approval`)
+      violations.push(`${surface}: unapproved slot "${slot}" (${count} found) — persistent status belongs in DynamicIsland, request cards in DeepView (transcript tail); do NOT expand composer-slot-allowlist.json without explicit maintainer approval`)
     }
   }
 

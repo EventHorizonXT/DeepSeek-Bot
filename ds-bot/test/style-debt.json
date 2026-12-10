@@ -39,9 +39,6 @@
     "mark.js": {
       "#fff": 1
     },
-    "secret-card.js": {
-      "rgba(20,20,20,.08)": 1
-    },
     "sidebar.js": {
       "#4d6bfe": 3,
       "#e5484d": 1,
@@ -56,14 +53,9 @@
       "#ff3e51": 4,
       "#ff5eb1": 1,
       "#ffaf38": 1,
-      "#fff": 7,
-      "rgba(20,20,20,.035)": 1,
-      "rgba(20,20,20,.04)": 1,
+      "#fff": 6,
       "rgba(20,20,20,.05)": 1,
-      "rgba(228,228,228,.04)": 2,
-      "rgba(255,255,255,.08)": 1,
-      "rgba(255,255,255,.12)": 1,
-      "rgba(255,255,255,.16)": 1
+      "rgba(228,228,228,.04)": 2
     },
     "usage-page.js": {
       "#fff": 2
@@ -83,7 +75,7 @@
       "!important": 14
     },
     "app/ui/src/composer-classic.css": {
-      "!important": 22
+      "!important": 14
     },
     "app/ui/src/message-parity.css": {
       "!important": 4
@@ -110,10 +102,10 @@
       "!important": 2
     },
     "styles-dsh.js": {
-      "!important": 169
+      "!important": 168
     },
     "styles.js": {
-      "!important": 63
+      "!important": 62
     },
     "usage-page.js": {
       "!important": 2

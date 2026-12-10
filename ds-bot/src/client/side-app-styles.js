@@ -90,14 +90,10 @@ export const SIDE_APP_CSS = `
 .bt-sapp-ask-input:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-1px}
 .bt-sapp-ask-actions{display:flex;justify-content:flex-end;gap:6px}
 .bt-sapp-primary{background:var(--bt-accent);color:var(--bt-accent-ink)}
-.bt-sapp-card{display:flex;align-items:center;gap:10px;max-width:min(420px,100%);margin:6px 0 0 46px;padding:8px 10px;border:1px solid var(--bt-line-2);border-radius:10px;background:var(--bt-card);color:var(--bt-ink);font-size:12px;line-height:17px}
+.bt-sapp-card{max-width:min(420px,100%);margin:6px 0 0 46px}
 [data-bt-layout=flat] .bt-sapp-card{margin-left:0}
 @media (max-width:640px){.bt-sapp-card{margin-left:0}}
-.bt-sapp-card-ico{flex:none;display:inline-flex;color:var(--bt-ink-2)}
-.bt-sapp-card-text{flex:1;min-width:0;display:flex;flex-direction:column}
-.bt-sapp-card-name{font-weight:540;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-sapp-card-sub{color:var(--bt-ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
-.bt-sapp-card[data-failed] .bt-sapp-card-sub{color:var(--bt-danger)}
+.bt-sapp-card[data-failed] .dsb-tool-summary{color:var(--bt-danger)}
 @media (hover:none){.bt-sapp-device,.bt-sapp-live{height:34px}.bt-sapp-bar{height:52px}}
 @media (prefers-reduced-motion:reduce){.bt-sapp-frame,.bt-sapp-frame[data-fade],.bt-sapp-pill,.bt-sapp-ask{animation:none;transition:none}}
 `

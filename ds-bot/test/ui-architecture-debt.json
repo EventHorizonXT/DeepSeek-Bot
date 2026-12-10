@@ -2,20 +2,7 @@
   "approvalCards": {},
   "cardComponents": {},
   "cardFrames": {},
-  "cards": {
-    "ds-bot/src/client/connectors.js": {
-      "bt-q-dock": 2
-    },
-    "ds-bot/src/client/questions.js": {
-      "bt-q-dock": 2
-    },
-    "ds-bot/src/client/secret-card.js": {
-      "bt-q-dock": 1
-    },
-    "ds-bot/src/client/widget-cell.js": {
-      "bt-q-dock": 2
-    }
-  },
+  "cards": {},
   "composerStatusDocks": {},
   "curves": {
     "app/ui/src/app.css": {
@@ -81,6 +68,7 @@
       "cubic-bezier(.22,1,.36,1)": 1
     }
   },
+  "deepViewImports": {},
   "dialogCarrierEscapes": {},
   "dialogs": {},
   "layerSpecks": {},
