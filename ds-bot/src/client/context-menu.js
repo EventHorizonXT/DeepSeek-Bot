@@ -3,7 +3,7 @@ import { isMuted, toggleMuted } from './notifications.js'
 import { inkFill } from './inks.js'
 import { isMainOf } from './sources.js'
 import { HEADER, currentPart, stripHeader } from './text.js'
-import { GearIcon, PinIcon, UnreadIcon, PencilIcon, StarLineIcon, CopyIcon, HideIcon, TrashIcon, DuplicateIcon, FolderIcon, PlusIcon, CheckIcon, ChevronRightIcon, ChevronUpIcon, ChevronDownIcon, PeopleIcon, SignOutIcon } from './icons.js'
+import { GearIcon, PinIcon, UnreadIcon, PencilIcon, StarLineIcon, CopyIcon, HideIcon, TrashIcon, DuplicateIcon, FolderIcon, PlusIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, ChevronDownIcon, PeopleIcon, SignOutIcon } from './icons.js'
 import { BotMark, RoomAvatar } from './mark.js'
 import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
 import { stepMenuFocus, useViewport, viewBottom } from './motion.js'
@@ -28,6 +28,8 @@ function useSectionSubmenu({ menu, menuRef, enabled, leaving, tick }) {
   const focusOnOpenRef = useRef(false)
   const openRef = useRef(false)
   openRef.current = open
+  const sideRef = useRef('right')
+  sideRef.current = place?.side === 'left' ? 'left' : 'right'
   const menuKey = `${menu.kind ?? ''}:${menu.id ?? ''}:${menu.x}:${menu.y}`
 
   const clearTimer = () => {
@@ -121,8 +123,10 @@ function useSectionSubmenu({ menu, menuRef, enabled, leaving, tick }) {
     if (!triggerEl) return false
     const active = document.activeElement
     const inSub = Boolean(openRef.current && subRef.current?.contains?.(active))
+    const flippedLeft = sideRef.current === 'left'
     if (inSub) {
-      if (event.key === 'ArrowLeft') {
+      const closeKey = flippedLeft ? 'ArrowRight' : 'ArrowLeft'
+      if (event.key === closeKey) {
         event.preventDefault()
         event.stopPropagation()
         closeNow(true)
@@ -130,7 +134,8 @@ function useSectionSubmenu({ menu, menuRef, enabled, leaving, tick }) {
       }
       return stepMenuFocus(subRef.current, event, triggerEl)
     }
-    if (active === triggerEl && event.key === 'ArrowRight') {
+    const openKey = openRef.current && flippedLeft ? 'ArrowLeft' : 'ArrowRight'
+    if (active === triggerEl && event.key === openKey) {
       event.preventDefault()
       event.stopPropagation()
       if (openRef.current) subRef.current?.querySelector?.('button[role^="menuitem"]:not(:disabled)')?.focus?.()
@@ -310,7 +315,7 @@ export function ContextMenu({ menu, roster, actions, useWork, useSessions, leavi
             onMouseEnter: () => sub.openNow(false),
             onMouseLeave: () => sub.scheduleClose(),
             onClick: (event) => sub.activate(event?.detail === 0),
-          }, h(FolderIcon), h('span', { className: 'bt-menu-label' }, item.label), h('span', { className: 'bt-menu-sub-chev' }, h(ChevronRightIcon)))
+          }, h(FolderIcon), h('span', { className: 'bt-menu-label' }, item.label), h('span', { className: 'bt-menu-sub-chev' }, h(sub.open && sub.place?.side === 'left' ? ChevronLeftIcon : ChevronRightIcon)))
         }
         const [label, Icon, run, danger, checked, confirm] = item
         return h('button', {
@@ -484,7 +489,7 @@ function AgentMenu({ menu, roster, actions, leaving }) {
             onMouseEnter: () => sub.openNow(false),
             onMouseLeave: () => sub.scheduleClose(),
             onClick: (event) => sub.activate(event?.detail === 0),
-          }, h(FolderIcon), h('span', { className: 'bt-menu-label' }, item.label), h('span', { className: 'bt-menu-sub-chev' }, h(ChevronRightIcon)))
+          }, h(FolderIcon), h('span', { className: 'bt-menu-label' }, item.label), h('span', { className: 'bt-menu-sub-chev' }, h(sub.open && sub.place?.side === 'left' ? ChevronLeftIcon : ChevronRightIcon)))
         }
         const [label, Icon, run, danger, checked] = item
         return h('button', {

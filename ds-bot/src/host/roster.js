@@ -1286,7 +1286,7 @@ export function install(rt) {
       else throw new Error('Unknown section')
     }
     const entryOf = id => (typeof id === 'string' && id !== '' && id !== state.mainBotIds[0]
-      ? (rt.botOf(id) ?? rt.roomOf(id) ?? rt.own(state.agents, id))
+      ? (rt.botOf(id) ?? liveRoom(id) ?? rt.own(state.agents, id))
       : undefined)
     const baseIndex = Array.isArray(req.baseOrder)
       ? new Map(req.baseOrder.filter(id => typeof id === 'string').map((id, index) => [id, index]))

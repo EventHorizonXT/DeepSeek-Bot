@@ -723,6 +723,29 @@ test('concurrent pin-order/set-flags and section-order/section-delete never reve
   assert.equal(disk.bots.writer.pinOrder, 1)
   assert.equal(disk.bots.editor.sectionId, sec3.id)
   assert.equal(disk.bots.editor.pinOrder, undefined)
+
+  // 6) Deleting room in deletingRooms must be ignored by pin-order (both as moveId and targetId)
+  await call('set-flags', { id: 'r1', pinned: true, sectionId: sec1.id })
+  await call('set-flags', { id: 'writer', pinned: true, sectionId: sec2.id })
+  const prevRoomSection = rt.state.rooms.r1.sectionId
+  const prevRoomPinOrder = rt.state.rooms.r1.pinOrder
+  rt.deletingRooms.add('r1')
+  try {
+    const moveDeletingRes = await call('pin-order', { moveId: 'r1', targetId: 'writer', position: 'before', sectionId: sec2.id })
+    assert.equal(moveDeletingRes.ok, true)
+    assert.equal(rt.state.rooms.r1.sectionId, prevRoomSection, 'pin-order must not mutate sectionId of a deleting room')
+    assert.equal(rt.state.rooms.r1.pinOrder, prevRoomPinOrder, 'pin-order must not mutate pinOrder of a deleting room')
+
+    const targetDeletingRes = await call('pin-order', { moveId: 'writer', targetId: 'r1', position: 'after', sectionId: sec1.id })
+    assert.equal(targetDeletingRes.ok, true)
+    assert.equal(rt.state.bots.writer.sectionId, sec2.id, 'pin-order targeting a deleting room must be a no-op')
+  } finally {
+    rt.deletingRooms.delete('r1')
+  }
+  disk = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
+  assert.equal(disk.rooms.r1.sectionId, prevRoomSection)
+  assert.equal(disk.rooms.r1.pinOrder, prevRoomPinOrder)
+  assert.equal(disk.bots.writer.sectionId, sec2.id)
 })
 
 test('ContextMenu collapses section moves into a secondary Move to section submenu for Bots, Rooms, and DSH Agents', async () => {
@@ -876,6 +899,68 @@ test('ContextMenu collapses section moves into a secondary Move to section subme
     const emptyLabels = walk(emptyTree, n => n.type === 'button').map(labelOf)
     assert.equal(emptyLabels.includes('Move to section'), false)
     assert.ok(emptyLabels.includes('Move to new section…'))
+
+    // 5) When submenu flips to the left side near right viewport edge, ArrowRight closes it back to trigger
+    stateful.unmount()
+    const leftWinListeners = new Map()
+    const leftDocListeners = new Map()
+    const leftDoc = { activeElement: null, body: {}, documentElement: { hasAttribute: () => false }, addEventListener: addL(leftDocListeners), removeEventListener: remL(leftDocListeners) }
+    const leftMod = { exports: {} }
+    const leftStateful = makeStatefulReact()
+    const lh = leftStateful.React.createElement
+    runInNewContext(outputFiles[0].text, {
+      module: leftMod,
+      exports: leftMod.exports,
+      require: name => (name === 'react' ? leftStateful.React : name === 'react-dom' ? { createPortal: node => node } : {}),
+      window: { innerWidth: 320, innerHeight: 800, addEventListener: addL(leftWinListeners), removeEventListener: remL(leftWinListeners) },
+      document: leftDoc,
+      setTimeout,
+      clearTimeout,
+    })
+    const { ContextMenu: LeftMenu } = leftMod.exports
+    try {
+      const rightEdgeMenu = { kind: 'bot', id: 'writer', x: 200, y: 120 }
+      let lTree = leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
+      const lMenus = walk(lTree, n => n.type === 'div' && n.props?.role === 'menu')
+      const lTrigger = walk(lMenus[0], n => n.type === 'button' && labelOf(n) === 'Move to section')[0]
+      let triggerFocused = false
+      const fakeTriggerEl = {
+        getBoundingClientRect: () => ({ left: 120, right: 312, top: 150, bottom: 180, width: 192, height: 30 }),
+        focus: () => { triggerFocused = true },
+      }
+      lMenus[0].props.ref.current = { getBoundingClientRect: () => ({ left: 112, right: 312, top: 120, bottom: 320, width: 200, height: 200 }) }
+      lTrigger.props.ref.current = fakeTriggerEl
+      lTrigger.props.onMouseEnter()
+      lTree = leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
+      const lMenusOpen = walk(lTree, n => n.type === 'div' && n.props?.role === 'menu')
+      const fakeSubItem = {}
+      const fakeSubEl = {
+        getBoundingClientRect: () => ({ left: 0, right: 184, top: 0, bottom: 140, width: 184, height: 140 }),
+        contains: el => el === fakeSubItem,
+        querySelector: () => fakeSubItem,
+      }
+      lMenusOpen[1].props.ref.current = fakeSubEl
+      // Re-render to trigger useLayoutEffect positioning with populated refs
+      lTree = leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
+      const lMenusPos = walk(lTree, n => n.type === 'div' && n.props?.role === 'menu')
+      assert.equal(lMenusPos[1].props['data-side'], 'left', 'narrow right-edge viewport flips submenu to left side')
+      // Simulate focus inside left-flipped submenu: ArrowRight closes submenu back to trigger
+      leftDoc.activeElement = fakeSubItem
+      const sendKey = (key) => {
+        const ev = { key, defaultPrevented: false, preventDefault() { this.defaultPrevented = true }, stopPropagation() {} }
+        for (const fn of [...(leftWinListeners.get('keydown') ?? [])]) fn(ev)
+        return ev
+      }
+      sendKey('ArrowLeft')
+      lTree = leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
+      assert.equal(walk(lTree, n => n.type === 'div' && n.props?.role === 'menu').length, 2, 'ArrowLeft must not close left-flipped submenu')
+      sendKey('ArrowRight')
+      lTree = leftStateful.render(lh(LeftMenu, { menu: rightEdgeMenu, roster, actions }))
+      assert.equal(walk(lTree, n => n.type === 'div' && n.props?.role === 'menu').length, 1, 'ArrowRight closes left-flipped submenu')
+      assert.equal(triggerFocused, true, 'closing left-flipped submenu restores focus to trigger')
+    } finally {
+      leftStateful.unmount()
+    }
   } finally {
     stateful.unmount()
   }
