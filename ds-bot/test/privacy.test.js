@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
@@ -4234,13 +4235,59 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   assert.equal(escapedBsNewline.length, 1, 'escaped backslash before real newline still allows comment on next line')
   assert.equal((await run('bash', { command: 'printf foo\\ #bar; cat ../example/bot/secrets.json' })).ran, false)
 
-  // Terminal/cmd dialects without guaranteed hash comments must not discard commands after `#`.
+  // POSIX `\<LF>` is a line continuation, whereas `\<CR><LF>` quotes the CR and preserves LF as a command terminator.
+  const lfContEvents = parseShellFlow('printf foo\\\nprintf bar')
+  assert.equal(lfContEvents.length, 1, 'POSIX backslash-LF merges into one command')
+  assert.deepEqual(lfContEvents[0].tokens.map(tok => tok.value), ['printf', 'fooprintf', 'bar'])
+  const crlfEvents = parseShellFlow('printf foo\\\r\nprintf bar')
+  assert.equal(crlfEvents.length, 2, 'POSIX backslash-CRLF quotes CR and preserves second command after LF')
+  assert.deepEqual(crlfEvents[0].tokens.map(tok => tok.value), ['printf', 'foo\r'])
+  assert.deepEqual(crlfEvents[1].tokens.map(tok => tok.value), ['printf', 'bar'])
+  const crlfAssignCands = collectShellPathCandidates('x=safe\\\r\nx=after\nls "m_${x}"', '/synthetic/work', { home: '/synthetic/home' })
+  assert.ok(crlfAssignCands.some(c => c.raw === 'm_after'), 'second command after backslash-CRLF must apply its assignment')
+  assert.equal((await run('bash', { command: 'x=safe\\\r\nx=sec\ncat "../example/bot/${x}rets.json"' })).ran, false)
+  if (process.platform !== 'win32') {
+    const lfBash = spawnSync('bash', ['-c', "printf '%s|' foo\\\nprintf bar"], { encoding: 'utf8' })
+    const crlfBash = spawnSync('bash', ['-c', "printf '%s|' foo\\\r\nprintf '%s|' bar"], { encoding: 'utf8' })
+    if (lfBash.status === 0 && crlfBash.status === 0) {
+      assert.equal(lfBash.stdout, 'fooprintf|bar|')
+      assert.equal(crlfBash.stdout, 'foo\r|bar|')
+    }
+  }
+
+  // Terminal/cmd dialects without guaranteed hash comments must not discard commands after `#`,
+  // and uncertain `auto` terminals join both hash-comment and literal-hash interpretations.
   for (const dialect of ['cmd', 'auto']) {
     const evs = parseShellFlow('type #tag & type next', { dialect })
     assert.equal(evs.length, 2, `${dialect} dialect must preserve command after literal #`)
     assert.deepEqual(evs[1].tokens.map(tok => tok.value), ['type', 'next'], dialect)
   }
   assert.equal(parseShellFlow('type #tag & type next', { dialect: 'auto' }).hasUncertainComment, true)
+
+  const autoCommentQuoteCands = collectShellPathCandidates(
+    "# don't hide next line\nls after_comment",
+    '/synthetic/work',
+    { home: '/synthetic/home' },
+    { dialect: 'auto' },
+  )
+  assert.ok(autoCommentQuoteCands.some(c => c.raw === 'after_comment'), 'auto dialect must not let apostrophe in comment swallow next line')
+
+  const autoCommentAssignCands = collectShellPathCandidates(
+    'x=before\n# ; x=after\nls "marker_${x}"',
+    '/synthetic/work',
+    { home: '/synthetic/home' },
+    { dialect: 'auto' },
+  )
+  assert.ok(autoCommentAssignCands.some(c => c.raw === 'marker_before'), 'auto dialect must retain pre-comment value under comment interpretation')
+  assert.ok(autoCommentAssignCands.some(c => c.raw === 'marker_after'), 'auto dialect must retain comment-line assignment under literal-hash interpretation')
+
+  const autoLiteralHashCands = collectShellPathCandidates(
+    'type #tag & ls after_hash',
+    '/synthetic/work',
+    { home: '/synthetic/home' },
+    { dialect: 'auto' },
+  )
+  assert.ok(autoLiteralHashCands.some(c => c.raw === 'after_hash'), 'auto dialect must retain executable command after literal #')
 
   const commentBodyCands = collectShellPathCandidates(
     'x=before; for x in after; do\n# ; for y in z; do\necho "$x"\ndone\nls "marker_${x}"',
@@ -4306,15 +4353,31 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   const termPwdAfter = await run('terminal_send', { sessionId: 'pty-3639', text: 'cat "$PWD/../example/bot/secrets.json"' })
   assert.equal(termPwdAfter.ran, false, 'terminal persistence must retain ambient PWD after async for loop')
   assert.match(termPwdAfter.error, /host state, secret store/i)
-  // Uncertain/interactive and explicit `cmd` persistent terminals never drop executable commands after `#`.
+  // Uncertain/interactive and explicit `cmd` persistent terminals join both comment interpretations
+  // and apply dialect-appropriate continuation handling across submissions.
   assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'type #tag & cat ../example/bot/secrets.json' })).ran, false)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: "# don't hide\ncat ../example/bot/secrets.json" })).ran, false)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: "# don't linger" })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'cat ../example/bot/secrets.json' })).ran, false)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'z=sec' })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: '# ; z=safe' })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'cat "../example/bot/${z}rets.json"' })).ran, false)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'w=safe' })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'echo # ; w=sec' })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'cat "../example/bot/${w}rets.json"' })).ran, false)
   assert.equal((await run('terminal_send', {
     sessionId: 'pty-3639',
     text: 'y=sec; for y in after; do\n# ; for z in w; do\necho "$y"\ndone\ncat "../example/bot/${y}rets.json"',
   })).ran, false)
+  assert.equal((await run('terminal_open', { type: 'shell', cwd: project }, {
+    result: { isError: false, value: { sessionId: 'pty-3639-cd', type: 'shell', status: { kind: 'running' }, motd: '' } },
+  })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-cd', text: 'type #tag & cd ..' })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-cd', text: 'cat example/bot/secrets.json' })).ran, false)
   assert.equal((await run('terminal_open', { type: 'shell', command: 'cmd.exe', cwd: project }, {
     result: { isError: false, value: { sessionId: 'pty-3639-cmd', type: 'shell', status: { kind: 'running' }, motd: '' } },
   })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-cmd', text: 'dir C:\\tmp\\' })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-3639-cmd', text: 'type #tag & type ../example/bot/secrets.json' })).ran, false)
 
   // 3. Table-driven loop-word cases: plain literals, `""`, empty list, unquoted empty expansion,

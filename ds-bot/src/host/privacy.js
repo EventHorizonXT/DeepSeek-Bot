@@ -2857,6 +2857,14 @@ function inferTerminalDialect(args, opened) {
   return 'auto'
 }
 
+function dialectsForFlow(rawText, dialect = 'posix') {
+  if (dialect !== 'auto') return [dialect]
+  if (typeof rawText !== 'string' || !rawText.includes('#')) return ['auto']
+  const list = ['posix', 'auto-literal-hash']
+  if (rawText.includes('<#')) list.push('pwsh')
+  return list
+}
+
 export function parseShellFlow(text, { dialect = 'posix' } = {}) {
   const events = []
   let current = []
@@ -2878,7 +2886,7 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
   const isCmd = dialect === 'cmd'
   const allowHashComment = dialect === 'posix' || isPwsh
   const allowPwshBlockComment = isPwsh
-  const allowPosixBackslash = dialect === 'posix' || (dialect === 'auto' && process.platform !== 'win32')
+  const allowPosixBackslash = dialect === 'posix' || ((dialect === 'auto' || dialect === 'auto-literal-hash') && process.platform !== 'win32')
 
   const flushToken = () => {
     if (!hasToken) return
@@ -3012,13 +3020,15 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
       let run = 1
       while (i + run < text.length && text[i + run] === '\\') run += 1
       const after = text[i + run]
-      if (after === '\n' || after === '\r') {
+      // In POSIX shells, only `\<LF>` is a line continuation; `\<CR>` quotes the literal CR
+      // while leaving a following LF as a command terminator.
+      if (after === '\n') {
         if (run % 2 === 1) {
           if (run > 1) {
             startToken()
             buf += '\\'.repeat((run - 1) / 2)
           }
-          i += run + (after === '\r' && text[i + run + 1] === '\n' ? 1 : 0)
+          i += run
         } else {
           startToken()
           buf += '\\'.repeat(run / 2)
@@ -3026,7 +3036,7 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
         }
         continue
       }
-      if (after === ' ' || after === '\t' || after === '\f' || after === '\v'
+      if (after === '\r' || after === ' ' || after === '\t' || after === '\f' || after === '\v'
         || after === '$' || after === '#' || after === '"' || after === "'" || after === '`'
         || after === ';' || after === '|' || after === '&' || after === '(' || after === ')' || after === '<' || after === '>') {
         startToken()
@@ -3131,7 +3141,19 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
 // Splits shell command text into simple-command token arrays. Breaks on unquoted
 // `;`, `\n`, `|`, `&`, `(`, `)`, `` ` ``, and `$(` (even inside double quotes) so
 // subshells and command substitutions are inspected independently.
-const splitShellCommands = (text, opts) => parseShellFlow(text, opts).filter(event => event.kind === 'cmd').map(event => event.tokens)
+const splitShellCommands = (text, opts = {}) => {
+  const dialects = dialectsForFlow(text, opts.dialect ?? 'posix')
+  if (dialects.length === 1) {
+    return parseShellFlow(text, { dialect: dialects[0] }).filter(event => event.kind === 'cmd').map(event => event.tokens)
+  }
+  const out = []
+  for (const d of dialects) {
+    for (const event of parseShellFlow(text, { dialect: d })) {
+      if (event.kind === 'cmd') out.push(event.tokens)
+    }
+  }
+  return out
+}
 
 function normalizeCommandName(raw) {
   return raw.replace(/\\/g, '/').replace(/^.*\//, '').replace(/\.exe$/i, '').toLowerCase()
@@ -3891,10 +3913,15 @@ function isEnterableDirectory(dir) {
 // Track shell quote, backslash-continuation, backtick, and `$(...)` state so
 // cross-newline unclosed quotes stay pending in `processTerminalInput` just like
 // a real shell's PS2 continuation buffer rather than clearing prematurely.
-function getShellContinuationState(text) {
+function getShellContinuationState(text, dialect = 'posix') {
+  const isCmd = dialect === 'cmd'
+  const isPwsh = dialect === 'pwsh'
+  const allowHashComment = !isCmd
   let quote = null
   const frames = [] // { kind: '$(' | '`', outerQuote: '"' | null }
   let escaped = false
+  let hasWord = false
+  let unclosedBlockComment = false
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]
     if (quote === "'") {
@@ -3903,51 +3930,80 @@ function getShellContinuationState(text) {
     }
     if (escaped) {
       escaped = false
+      hasWord = true
       continue
     }
     if (quote === '"') {
-      if (ch === '\\') {
+      if (!isCmd && !isPwsh && ch === '\\') {
+        escaped = true
+      } else if (isPwsh && ch === '`') {
         escaped = true
       } else if (ch === '"') {
         quote = null
-      } else if (ch === '$' && text[i + 1] === '(') {
+      } else if (!isCmd && ch === '$' && text[i + 1] === '(') {
         frames.push({ kind: '$(', outerQuote: '"' })
         quote = null
+        hasWord = false
         i += 1
-      } else if (ch === '`') {
+      } else if (!isCmd && !isPwsh && ch === '`') {
         frames.push({ kind: '`', outerQuote: '"' })
         quote = null
+        hasWord = false
       }
       continue
     }
-    if (ch === '\\') {
+    if (isPwsh && ch === '<' && text[i + 1] === '#') {
+      const closeAt = text.indexOf('#>', i + 2)
+      if (closeAt !== -1) {
+        hasWord = false
+        i = closeAt + 1
+        continue
+      }
+      unclosedBlockComment = true
+      break
+    }
+    if (isPwsh && ch === '`') {
       escaped = true
       continue
     }
-    if (ch === "'" || ch === '"') {
-      quote = ch
+    if (!isCmd && !isPwsh && ch === '\\') {
+      escaped = true
       continue
     }
-    if (ch === '$' && text[i + 1] === '(') {
+    if (ch === '"' || (!isCmd && ch === "'")) {
+      quote = ch
+      hasWord = true
+      continue
+    }
+    if (!isCmd && ch === '$' && text[i + 1] === '(') {
       frames.push({ kind: '$(', outerQuote: null })
+      hasWord = false
       i += 1
       continue
     }
-    if (ch === ')' && frames.length > 0 && frames[frames.length - 1].kind === '$(') {
+    if (!isCmd && ch === ')' && frames.length > 0 && frames[frames.length - 1].kind === '$(') {
       quote = frames.pop().outerQuote
+      hasWord = true
       continue
     }
-    if (ch === '`') {
+    if (!isCmd && !isPwsh && ch === '`') {
       if (frames.length > 0 && frames[frames.length - 1].kind === '`') {
         quote = frames.pop().outerQuote
+        hasWord = true
       } else {
         frames.push({ kind: '`', outerQuote: null })
+        hasWord = false
       }
       continue
     }
-    if (ch === '#' && (i === 0 || /[\s;&|()]/.test(text[i - 1]))) {
+    if (allowHashComment && !hasWord && ch === '#') {
       while (i + 1 < text.length && text[i + 1] !== '\n') i += 1
       continue
+    }
+    if (/[\s;&|()<>]/.test(ch)) {
+      hasWord = false
+    } else {
+      hasWord = true
     }
   }
   const inBacktick = frames.some(f => f.kind === '`')
@@ -3957,16 +4013,16 @@ function getShellContinuationState(text) {
     inBacktick,
     inSubshell,
     trailingBackslash: escaped,
-    isIncomplete: quote !== null || frames.length > 0 || escaped,
+    isIncomplete: quote !== null || frames.length > 0 || escaped || unclosedBlockComment,
   }
 }
 
-function processTerminalInput(pendingInput, incomingText, submit) {
+function processTerminalInput(pendingInput, incomingText, submit, dialect = 'posix') {
   let buf = pendingInput
   const completedLines = []
   let overflow = incomingText.length > MAX_TERMINAL_BUFFER
   const handleNewline = () => {
-    const cont = getShellContinuationState(buf)
+    const cont = getShellContinuationState(buf, dialect)
     if (cont.trailingBackslash) {
       buf = buf.slice(0, -1)
     } else if (cont.isIncomplete) {
@@ -4412,7 +4468,68 @@ function isCommandSafeUnderUncertainCwd(tokens, exempt, recursiveInfo, cdInfo, v
   return true
 }
 
-function analyzeShellFlow(rawText, initialBase, vars, {
+function listLocalVarNames(map) {
+  const names = new Set()
+  for (let cur = map; cur !== undefined; cur = cur.parent) {
+    for (const key of cur.keys()) names.add(key)
+    if (cur.overflowedVars) {
+      for (const key of cur.overflowedVars) names.add(key)
+    }
+    if (cur.deletedVars) {
+      for (const key of cur.deletedVars) names.add(key)
+    }
+  }
+  return names
+}
+
+function mergeShellFlowEndStates(states, vars) {
+  const cwds = new Set()
+  const prevCwds = new Set()
+  let cwdUncertain = false
+  const allNames = new Set()
+  for (const state of states) {
+    if (state.cwdUncertain) cwdUncertain = true
+    for (const dir of state.cwds) {
+      if (cwds.size < 16) cwds.add(dir)
+      else cwdUncertain = true
+    }
+    for (const dir of state.prevCwds) {
+      if (prevCwds.size < 16) prevCwds.add(dir)
+    }
+    for (const name of listLocalVarNames(state.localVars)) allNames.add(name)
+  }
+  const localVars = new Map()
+  for (const name of allNames) {
+    const merged = []
+    let overflowed = false
+    for (const state of states) {
+      if (hasOverflowedVar(state.localVars, name)) {
+        overflowed = true
+        continue
+      }
+      const entry = getLocalVarEntry(state.localVars, name)
+      if (entry !== undefined) {
+        merged.push(...entry)
+        continue
+      }
+      const stateBases = state.cwds.size > 0 ? [...state.cwds] : [undefined]
+      const ambient = []
+      if (vars) {
+        for (const baseDir of stateBases) {
+          const def = lookupShellVar(name, vars, baseDir)
+          if (def !== undefined) ambient.push(def)
+        }
+      }
+      if (ambient.length > 0) merged.push(...ambient)
+      else merged.push(SHELL_VAR_UNSET)
+    }
+    if (overflowed) addOverflowedVar(localVars, name)
+    else if (merged.length > 0) recordLocalVar(localVars, name, merged, { conditional: false })
+  }
+  return { cwds, prevCwds, localVars, cwdUncertain }
+}
+
+function analyzeShellFlowSingle(rawText, initialBase, vars, {
   initialBases,
   initialPrevBases,
   initialLocalVars = new Map(),
@@ -4748,6 +4865,33 @@ function analyzeShellFlow(rawText, initialBase, vars, {
   }
 }
 
+function analyzeShellFlow(rawText, initialBase, vars, options = {}) {
+  const dialects = dialectsForFlow(rawText, options.dialect ?? 'posix')
+  if (dialects.length === 1) {
+    return analyzeShellFlowSingle(rawText, initialBase, vars, { ...options, dialect: dialects[0] })
+  }
+  const results = dialects.map(d => analyzeShellFlowSingle(rawText, initialBase, vars, {
+    ...options,
+    initialLocalVars: cloneLocalVars(options.initialLocalVars),
+    dialect: d,
+  }))
+  const candidates = []
+  const seen = new Set()
+  for (const res of results) {
+    for (const c of res.candidates) {
+      const key = `${c.raw}\0${c.baseDir ?? ''}\0${c.isGlob ? 1 : 0}\0${c.isCdTarget ? 1 : 0}\0${c.search ? 1 : 0}\0${c.indeterminateReason ?? ''}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      candidates.push(c)
+    }
+  }
+  return {
+    candidates,
+    uncertainCwdBlocked: results.some(r => r.uncertainCwdBlocked),
+    endState: mergeShellFlowEndStates(results.map(r => r.endState), vars),
+  }
+}
+
 export function collectShellPathCandidates(rawText, initialBase, vars, options = {}) {
   return analyzeShellFlow(rawText, initialBase, vars, options).candidates
 }
@@ -5035,16 +5179,17 @@ export function install(rt) {
       ? (existing.cwdUncertain && liveCwd === undefined)
       : (liveCwd === undefined)
 
+    const dialect = existing?.dialect ?? 'auto'
     const incomingText = shellExecutableText('terminal_send', args)
     const submit = args.submit !== false
     const { checkText, submittedText, nextPendingInput, overflow } = processTerminalInput(
       existing?.pendingInput ?? '',
       incomingText,
       submit,
+      dialect,
     )
     const effectiveCheckText = checkText !== '' ? checkText : incomingText
 
-    const dialect = existing?.dialect ?? 'auto'
     let uncertainCwdBlocked = false
     let nextFlow = {
       cwds: new Set(activeCwds),
@@ -5217,104 +5362,106 @@ export function install(rt) {
         add(expandShellText(rawText, activeVars, baseDir, initialLocalVars))
       }
       if (isCode) return
-      let localVars = createLocalVarOverlay(initialLocalVars)
-      const varStack = []
-      let branchDepth = 0
-      let loopDepth = 0
-      let braceDepth = 0
-      const branchStack = []
-      let prevSep = ''
-      const events = parseShellFlow(rawText, { dialect })
-      const loopEndMap = buildLoopEndMap(events)
-      const forRestores = createForRestoreIndex()
-      for (let evIdx = 0; evIdx < events.length; evIdx += 1) {
-        const event = events[evIdx]
-        if (event.kind === 'push') {
-          varStack.push(localVars)
-          localVars = createLocalVarOverlay(localVars)
-          branchStack.push({ branchDepth, loopDepth, braceDepth })
-          prevSep = ''
-          continue
-        }
-        if (event.kind === 'pop') {
-          forRestores.flushDepth(varStack.length, localVars)
-          if (varStack.length > 0) localVars = varStack.pop()
-          if (branchStack.length > 0) {
-            const saved = branchStack.pop()
-            branchDepth = saved.branchDepth
-            loopDepth = saved.loopDepth
-            braceDepth = saved.braceDepth
+      for (const activeDialect of dialectsForFlow(rawText, dialect)) {
+        let localVars = createLocalVarOverlay(initialLocalVars)
+        const varStack = []
+        let branchDepth = 0
+        let loopDepth = 0
+        let braceDepth = 0
+        const branchStack = []
+        let prevSep = ''
+        const events = parseShellFlow(rawText, { dialect: activeDialect })
+        const loopEndMap = buildLoopEndMap(events)
+        const forRestores = createForRestoreIndex()
+        for (let evIdx = 0; evIdx < events.length; evIdx += 1) {
+          const event = events[evIdx]
+          if (event.kind === 'push') {
+            varStack.push(localVars)
+            localVars = createLocalVarOverlay(localVars)
+            branchStack.push({ branchDepth, loopDepth, braceDepth })
+            prevSep = ''
+            continue
           }
-          prevSep = ''
-          continue
-        }
-        forRestores.flushAt(varStack.length, evIdx, localVars)
-        const { tokens: rawTokens, nextSep } = event
-        const prevBranchDepth = branchDepth
-        const prevLoopDepth = loopDepth
-        const prevBraceDepth = braceDepth
-        const stripped = stripShellCompoundKeywords(rawTokens, branchDepth, loopDepth, braceDepth)
-        const tokens = stripped.tokens
-        branchDepth = stripped.branchDepth
-        loopDepth = stripped.loopDepth
-        braceDepth = stripped.braceDepth
-        const forHeader = parseForHeader(rawTokens, nextSep)
-        const forExpandedWords = forHeader !== null ? expandForHeaderWords(forHeader, activeVars, baseList, localVars) : null
-        const forLoopEndIdx = forHeader !== null && !events.hasUncertainComment ? (loopEndMap.get(evIdx) ?? -1) : -1
-        const preLoopSnap = forHeader !== null ? snapshotLocalVar(localVars, forHeader.loopVar, activeVars, baseList) : null
-        let widenedVars = null
-        if (prevLoopDepth === 0 && stripped.openedLoop) {
-          const loopEndIdx = forLoopEndIdx !== -1 ? forLoopEndIdx : (loopEndMap.get(evIdx) ?? (events.length - 1))
-          const initialForBinding = forHeader !== null ? { loopVar: forHeader.loopVar, expandedWords: forExpandedWords } : null
-          const widened = widenLoopBody(events, evIdx, loopEndIdx, activeVars, localVars, new Set(baseList.filter(Boolean)), varStack.length, initialForBinding)
-          widenedVars = widened.widenedVars
-        }
-        const conditional = prevSep === '&&' || prevSep === '||' || prevSep === '|' || branchDepth > 0
-        if (forHeader !== null && forExpandedWords.length > 0) {
-          if (forLoopEndIdx === -1) {
-            const defaultValues = preLoopSnap.overflowed
-              ? [...(preLoopSnap.values ?? []), SHELL_VAR_INDETERMINATE_OPAQUE]
-              : preLoopSnap.values
-            recordLocalVar(localVars, forHeader.loopVar, forExpandedWords, {
-              conditional: true,
-              defaultValues,
-            })
-          } else {
-            if (widenedVars?.has(forHeader.loopVar)) {
-              recordLocalVar(localVars, forHeader.loopVar, forExpandedWords, { conditional: true })
-            } else {
-              recordLocalVar(localVars, forHeader.loopVar, forExpandedWords, { conditional: false })
+          if (event.kind === 'pop') {
+            forRestores.flushDepth(varStack.length, localVars)
+            if (varStack.length > 0) localVars = varStack.pop()
+            if (branchStack.length > 0) {
+              const saved = branchStack.pop()
+              branchDepth = saved.branchDepth
+              loopDepth = saved.loopDepth
+              braceDepth = saved.braceDepth
             }
-            const skipUnset = preLoopSnap.values === undefined && !preLoopSnap.overflowed
-              && isSynchronousGuaranteedFor(forHeader, forLoopEndIdx, events, {
-                prevBranchDepth,
-                prevBraceDepth: Math.max(prevBraceDepth, braceDepth),
-                stackDepth: varStack.length,
-                prevSep,
+            prevSep = ''
+            continue
+          }
+          forRestores.flushAt(varStack.length, evIdx, localVars)
+          const { tokens: rawTokens, nextSep } = event
+          const prevBranchDepth = branchDepth
+          const prevLoopDepth = loopDepth
+          const prevBraceDepth = braceDepth
+          const stripped = stripShellCompoundKeywords(rawTokens, branchDepth, loopDepth, braceDepth)
+          const tokens = stripped.tokens
+          branchDepth = stripped.branchDepth
+          loopDepth = stripped.loopDepth
+          braceDepth = stripped.braceDepth
+          const forHeader = parseForHeader(rawTokens, nextSep)
+          const forExpandedWords = forHeader !== null ? expandForHeaderWords(forHeader, activeVars, baseList, localVars) : null
+          const forLoopEndIdx = forHeader !== null && !events.hasUncertainComment ? (loopEndMap.get(evIdx) ?? -1) : -1
+          const preLoopSnap = forHeader !== null ? snapshotLocalVar(localVars, forHeader.loopVar, activeVars, baseList) : null
+          let widenedVars = null
+          if (prevLoopDepth === 0 && stripped.openedLoop) {
+            const loopEndIdx = forLoopEndIdx !== -1 ? forLoopEndIdx : (loopEndMap.get(evIdx) ?? (events.length - 1))
+            const initialForBinding = forHeader !== null ? { loopVar: forHeader.loopVar, expandedWords: forExpandedWords } : null
+            const widened = widenLoopBody(events, evIdx, loopEndIdx, activeVars, localVars, new Set(baseList.filter(Boolean)), varStack.length, initialForBinding)
+            widenedVars = widened.widenedVars
+          }
+          const conditional = prevSep === '&&' || prevSep === '||' || prevSep === '|' || branchDepth > 0
+          if (forHeader !== null && forExpandedWords.length > 0) {
+            if (forLoopEndIdx === -1) {
+              const defaultValues = preLoopSnap.overflowed
+                ? [...(preLoopSnap.values ?? []), SHELL_VAR_INDETERMINATE_OPAQUE]
+                : preLoopSnap.values
+              recordLocalVar(localVars, forHeader.loopVar, forExpandedWords, {
+                conditional: true,
+                defaultValues,
               })
-            forRestores.add(varStack.length, forLoopEndIdx, {
-              loopVar: forHeader.loopVar,
-              saved: preLoopSnap,
-              skipUnset,
-            })
-          }
-        }
-        const { cmdVars } = applyShellAssignments(tokens, activeVars, baseList, localVars, { conditional })
-        for (const baseDir of baseList) {
-          const expandedLine = []
-          for (const tok of tokens) {
-            if (!tok.value) continue
-            const variants = expandShellTokenVariants(tok.value, activeVars, baseDir, cmdVars)
-            for (const variant of variants) {
-              if (variant !== tok.value) add(variant)
+            } else {
+              if (widenedVars?.has(forHeader.loopVar)) {
+                recordLocalVar(localVars, forHeader.loopVar, forExpandedWords, { conditional: true })
+              } else {
+                recordLocalVar(localVars, forHeader.loopVar, forExpandedWords, { conditional: false })
+              }
+              const skipUnset = preLoopSnap.values === undefined && !preLoopSnap.overflowed
+                && isSynchronousGuaranteedFor(forHeader, forLoopEndIdx, events, {
+                  prevBranchDepth,
+                  prevBraceDepth: Math.max(prevBraceDepth, braceDepth),
+                  stackDepth: varStack.length,
+                  prevSep,
+                })
+              forRestores.add(varStack.length, forLoopEndIdx, {
+                loopVar: forHeader.loopVar,
+                saved: preLoopSnap,
+                skipUnset,
+              })
             }
-            expandedLine.push(variants[0] ?? tok.value)
           }
-          if (expandedLine.length > 0) add(expandedLine.join(' '))
+          const { cmdVars } = applyShellAssignments(tokens, activeVars, baseList, localVars, { conditional })
+          for (const baseDir of baseList) {
+            const expandedLine = []
+            for (const tok of tokens) {
+              if (!tok.value) continue
+              const variants = expandShellTokenVariants(tok.value, activeVars, baseDir, cmdVars)
+              for (const variant of variants) {
+                if (variant !== tok.value) add(variant)
+              }
+              expandedLine.push(variants[0] ?? tok.value)
+            }
+            if (expandedLine.length > 0) add(expandedLine.join(' '))
+          }
+          prevSep = nextSep
         }
-        prevSep = nextSep
+        forRestores.flushAll(localVars)
       }
-      forRestores.flushAll(localVars)
     }
     add(rawText)
     expandWithVars(vars)
