@@ -848,9 +848,10 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
   const diagOpenToken = isDiagRoute ? jump + 1 : 0
   useEffect(() => {
     if (shown !== 'plugins' || enginePlugins || !isDiagRoute) return undefined
+    userScrolled.current = false
     let stopped = false
     const scrollToDiag = () => {
-      if (stopped) return
+      if (stopped || userScrolled.current) return
       const box = dialogRef.current?.querySelector?.('.bt-settings-scroll')
       const target = (diagSubTarget ? box?.querySelector?.(`[data-diagnostic-item="${diagSubTarget}"]`) : null)
         ?? box?.querySelector?.('[data-engine-diagnostics]')
@@ -864,7 +865,10 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
     let stopObserve = 0
     const box = dialogRef.current?.querySelector?.('.bt-settings-scroll')
     if (box && typeof ResizeObserver === 'function') {
-      observer = new ResizeObserver(scrollToDiag)
+      observer = new ResizeObserver(() => {
+        if (stopped || userScrolled.current) { observer?.disconnect(); observer = null; return }
+        scrollToDiag()
+      })
       if (box.firstElementChild) observer.observe(box.firstElementChild)
       else observer.observe(box)
       stopObserve = setTimeout(() => { observer?.disconnect(); observer = null }, 2500)
@@ -1139,8 +1143,8 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
         onScroll: onPartsScroll,
         onWheel: takeOver,
         onTouchMove: takeOver,
-        onKeyDown: (event) => { if (SCROLL_KEYS.has(event.key)) takeOver() },
-        onPointerDown: (event) => { if (event.target === event.currentTarget) takeOver() },
+        onKeyDown: (event) => { if (SCROLL_KEYS.has(event.key) || event.key === 'Enter') takeOver() },
+        onPointerDownCapture: takeOver,
       },
       errorLine,
       parts.map(([key, partLabel], index) => {
@@ -1168,8 +1172,8 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
       'data-page': shown,
       onWheel: takeOver,
       onTouchMove: takeOver,
-      onKeyDown: (event) => { if (SCROLL_KEYS.has(event.key)) takeOver() },
-      onPointerDown: (event) => { if (event.target === event.currentTarget) takeOver() },
+      onKeyDown: (event) => { if (SCROLL_KEYS.has(event.key) || event.key === 'Enter') takeOver() },
+      onPointerDownCapture: takeOver,
     },
       errorLine,
       h(PageBoundary, null,
