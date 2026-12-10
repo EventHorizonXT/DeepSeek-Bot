@@ -39,7 +39,7 @@ import {
   unmarkPrefixReusableCompaction,
 } from './cache-prefix.js'
 import { compressedRelayPreview, parseReplies, presentedFileName, presentedFiles, relayRange, stackReplies } from '../shared/group-replies.js'
-import { CHECKPOINT_PROMPT, DEFAULT_CHECK_RATIO, STEWARD_SYSTEM, checkpointCount, checkpointTail, checkpointTailNote, checkpointText, extractOpenThreads, parseDecision, selectRetainedRange, stewardRequest } from './steward.js'
+import { CHECKPOINT_PROMPT, DEFAULT_CHECK_RATIO, DEFAULT_TASK_ROTATION_MIN_TOKENS, DEFAULT_TASK_ROTATION_MIN_TURNS, STEWARD_SYSTEM, TASK_ROTATION_COOLDOWN_MS, TASK_ROTATION_SYSTEM, canConsiderTaskRotation, checkpointCount, checkpointTail, checkpointTailNote, checkpointText, endsWithOpenQuestion, extractOpenThreads, parseDecision, parseTaskRotationDecision, selectRetainedRange, stewardRequest, taskRotationRequest } from './steward.js'
 import { RESUME_DELAY_MS } from './resume.js'
 import { serviceOf } from './services.js'
 import { clip, createClock, escapeRegExp, estimateTokens, reminderPrompts, splitRef, stripReasoning, textOf } from './text.js'
@@ -2047,6 +2047,188 @@ export function install(rt) {
     return parseDecision(stripReasoning(assembler.blocks().filter(block => block.type === 'text').map(block => block.text).join('\n')))
   }
 
+  const TASK_ROTATION_TIMEOUT_MS = 15_000
+  const taskRotationCooldowns = new Map()
+
+  async function askTaskRotationSteward(agent, { lines, incomingText, openThreads, toolSummary, signal }) {
+    const session = agent.session
+    const local = localPart(session)
+    const own = session.requestHeader?.()?.config
+    if (!local && (!own?.provider || !own?.model)) return undefined
+    const timeoutMs = Number.isInteger(config.taskRotationTimeoutMs) && config.taskRotationTimeoutMs > 0
+      ? config.taskRotationTimeoutMs
+      : TASK_ROTATION_TIMEOUT_MS
+    const reqSignal = signal !== undefined ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs)
+    const request = taskRotationRequest({ lines, incomingText, openThreads, toolSummary })
+    if (local) {
+      if (typeof rt.localAgentAsk !== 'function') return undefined
+      return parseTaskRotationDecision(stripReasoning(await rt.localAgentAsk(agent.id, { system: TASK_ROTATION_SYSTEM, prompt: request, signal: reqSignal })))
+    }
+    const route = own
+    const { effort, limit } = await notePlan(route)
+    const callOptions = {
+      provider: route.provider,
+      model: route.model,
+      ...(effort === undefined ? {} : { reasoningEffort: effort }),
+      system: TASK_ROTATION_SYSTEM,
+      messages: rt.tagUsage([{ role: 'user', content: [{ type: 'text', text: request }] }], { sessionId: agent.id, kind: 'compaction' }),
+      maxTokens: Math.min(STEWARD_MAX_TOKENS, limit),
+      sessionId: session.id,
+      purpose: 'steward',
+      signal: reqSignal,
+    }
+    const assembler = await (rt.assembleLlm ? rt.assembleLlm(callOptions) : assembleLlmStream(ctx, callOptions, { backoff: rt.config?.llmRetryBackoff }))
+    const finish = assembler.finish
+    if (finish.kind === 'error' || finish.kind === 'aborted') {
+      const err = new Error(finish.failure?.message ?? finish.kind)
+      if (finish.failure?.code !== undefined) err.code = finish.failure.code
+      if (finish.failure?.status !== undefined) err.status = finish.failure.status
+      throw err
+    }
+    return parseTaskRotationDecision(stripReasoning(assembler.blocks().filter(block => block.type === 'text').map(block => block.text).join('\n')))
+  }
+
+  const hasPendingCardRequest = (map, botId, sessionId) => {
+    const list = map?.[botId]
+    if (!Array.isArray(list)) return false
+    return list.some(req => req
+      && (req.status === 'pending' || req.answerPending === true)
+      && (req.sessionId === undefined || req.sessionId === sessionId))
+  }
+  const pendingTaskRotationBlockers = (agent, botId) => {
+    const reasons = [...activeWorkSignals(agent).reasons]
+    const id = agent.id
+    if (hasPendingCardRequest(state.secretRequests, botId, id)) reasons.push('pending-secret')
+    if (hasPendingCardRequest(state.connectorRequests, botId, id)) reasons.push('pending-connector')
+    if (hasPendingCardRequest(state.mailRequests, botId, id)) reasons.push('pending-mail')
+    const computerHold = rt.computerLive?.()?.holds?.[botId]
+    if (computerHold && (computerHold.by === 'bot' || computerHold.fromBot === true || computerHold.callId !== undefined)) {
+      reasons.push('pending-handoff')
+    }
+    const browserHold = rt.browserChannel?.holdSnapshot?.()?.[botId]
+    if (browserHold?.callId !== undefined && !reasons.includes('pending-handoff')) {
+      reasons.push('pending-handoff')
+    }
+    return reasons
+  }
+
+  // Conservative task-level automatic clean part rotation (#3352): before step 1 of an
+  // incoming message on a Bot's continuous own chat, rotate cleanly without dragging old
+  // history ONLY when the previous turn ended cleanly, non-trivial context accumulated
+  // below lines.check, all deterministic anti-false-rotation guards pass, and the steward
+  // explicitly confirms "rotate" (fail-closed to "keep" on any doubt or error).
+  async function maybeRotateForNewTask(agent, payload, place) {
+    if (readOnly() || config.taskRotation === false) return false
+    if (payload.step !== 1 || place?.botId === undefined || place.roomId !== undefined) return false
+    if (rt.chatOf(place.botId) !== agent.id || switches.has(agent.id) || freshParts.has(agent.id)) return false
+    if (rt.liveOf(agent.id)?.carried === true) return false
+    const incomingMessages = Array.isArray(payload.messages) ? payload.messages : []
+    if (incomingMessages.length === 0) return false
+    const lastEnd = lastTurnEnd(agent)
+    const lastTurnEndReason = lastEnd?.data?.reason?.kind
+    const isLocal = localPart(agent.session)
+    const lines = await contextLines(agent.session, { route: payload.modelSelection }).catch(() => undefined)
+    const tokens = isLocal
+      ? (rt.localAgentContext?.(agent.id)?.used ?? sizeOf(agent.session))
+      : tokensOf(agent.session)
+    const minTokens = Number.isFinite(config.taskRotationMinTokens) && config.taskRotationMinTokens > 0
+      ? config.taskRotationMinTokens
+      : DEFAULT_TASK_ROTATION_MIN_TOKENS
+    const minTurns = Number.isInteger(config.taskRotationMinTurns) && config.taskRotationMinTurns > 0
+      ? config.taskRotationMinTurns
+      : DEFAULT_TASK_ROTATION_MIN_TURNS
+    const cooldownMs = Number.isFinite(config.taskRotationCooldownMs) && config.taskRotationCooldownMs >= 0
+      ? config.taskRotationCooldownMs
+      : TASK_ROTATION_COOLDOWN_MS
+    const cooldownActive = Date.now() < (taskRotationCooldowns.get(agent.id) ?? 0)
+    const signalReasons = pendingTaskRotationBlockers(agent, place.botId)
+    const waking = incomingMessages.filter(msg => !isContextOnlyMessage(msg) && !isSilentBotSource(msg?.source))
+    const incomingText = waking.map(msg => textOf(msg?.content)).filter(Boolean).join('\n\n')
+    const fastGate = canConsiderTaskRotation({
+      enabled: config.taskRotation !== false,
+      tokens,
+      lines,
+      minTokens,
+      minTurns,
+      lastTurnEndReason,
+      activeSignals: signalReasons,
+      incomingMessages,
+      cooldownActive,
+      isGroup: false,
+      isFreshDelegation: freshDelegations.has(agent.id),
+      hasContinuationFlags: rt.liveOf(agent.id)?.carried === true,
+    })
+    if (!fastGate.eligible) return false
+
+    const priorLines = []
+    if (typeof rt.eventsBackwards === 'function') {
+      const readSignal = payload.signal !== undefined
+        ? AbortSignal.any([payload.signal, AbortSignal.timeout(HANDOFF_READ_MS)])
+        : AbortSignal.timeout(HANDOFF_READ_MS)
+      const throughSeq = Number.isInteger(lastEnd?.seq) ? lastEnd.seq : undefined
+      try {
+        for await (const line of partLines(agent.id, readSignal, { group: false, pages: HISTORY_SCAN_PAGES, throughSeq })) {
+          priorLines.push({ who: line.who, text: line.who === 'you' || line.who === 'user' ? line.text.replace(/^(?:You|User): /, '') : line.text })
+          if (priorLines.length >= STEWARD_LINES) break
+        }
+      } catch {
+        return false
+      }
+    }
+    const promptCount = priorLines.filter(line => line.who === 'user' || line.who === 'bot').length
+    const replyCount = priorLines.filter(line => line.who === 'you').length
+    const turnCount = Math.min(promptCount, replyCount)
+    const openThreads = typeof agent.session?.deriveMessages !== 'function'
+      ? []
+      : extractOpenThreads(agent.session.deriveMessages())
+    const previousReplyOpenQuestion = endsWithOpenQuestion(priorLines)
+    const fullGate = canConsiderTaskRotation({
+      enabled: config.taskRotation !== false,
+      tokens,
+      lines,
+      minTokens,
+      minTurns,
+      turnCount,
+      lastTurnEndReason,
+      activeSignals: signalReasons,
+      openThreads,
+      previousReplyOpenQuestion,
+      incomingMessages,
+      cooldownActive,
+      isGroup: false,
+      isFreshDelegation: freshDelegations.has(agent.id),
+      hasContinuationFlags: rt.liveOf(agent.id)?.carried === true,
+    })
+    if (!fullGate.eligible) return false
+
+    const toolSummary = typeof rt.eventsBackwards === 'function'
+      ? await recentToolActivity(agent.id, { maxCalls: 6, maxTokens: 450, pages: 1 }).catch(() => [])
+      : []
+    let decision
+    try {
+      decision = await askTaskRotationSteward(agent, {
+        lines: priorLines,
+        incomingText,
+        openThreads,
+        toolSummary,
+        signal: payload.signal,
+      })
+    } catch (error) {
+      if (payload.signal?.aborted) return false
+      rt.warn('ds-bot: task-boundary steward failed for %s; keeping current part: %s', agent.id, error)
+      decision = undefined
+    }
+    if (decision !== 'rotate') {
+      if (cooldownMs > 0) taskRotationCooldowns.set(agent.id, Date.now() + cooldownMs)
+      return false
+    }
+    if (readOnly() || payload.signal?.aborted || switches.has(agent.id) || freshParts.has(agent.id) || rt.chatOf(place.botId) !== agent.id) {
+      return false
+    }
+    if (pendingTaskRotationBlockers(agent, place.botId).length > 0) return false
+    return true
+  }
+
   // Structured live signals proving work is still under way on this part. Checking
   // them before asking the steward avoids an LLM call when the answer is already
   // known, and `hasLiveActivity` prevents an idle switch from stopping running
@@ -2793,7 +2975,263 @@ export function install(rt) {
   const engineRetry = new Map()
   const engineWakes = new Map()
 
+  // Process-local active isolated one-shot sessions opened for `delegate_work({ fresh: true })`.
+  // Never persisted into `bot.tasks[]` or `bot.segments`: externally each Bot keeps strictly
+  // one continuous chat, while active fresh delegations inherit ownership, tools, permissions,
+  // privacy, secrets, and memory until terminal settlement auto-archives them.
+  // Active fresh sessions also register in `rt.taskOwners` (with `fresh: true` and no `taskId`)
+  // so foreground-only host hooks (SSE feed, sidebar activity/workView, mobile/IM push, steer,
+  // interactive user cards) never treat them as the Bot's continuous main chat.
+  const freshDelegations = new Map()
+  const closingFreshDelegations = new Map()
+  const hydratedFreshDbs = new WeakSet()
+  const FRESH_CLOSE_WAIT_MS = 5_000
+  const isFreshDelegationSession = sessionId => typeof sessionId === 'string' && sessionId !== '' && freshDelegations.has(sessionId)
+  const freshDelegationSessionsOf = botId => (typeof botId !== 'string' || botId === ''
+    ? []
+    : [...freshDelegations.values()].filter(entry => entry.botId === botId && entry.retiring !== true).map(entry => entry.sessionId))
+  const isPersistentTeamSession = (sessionId) => {
+    if (rt.groupOwners.has(sessionId) || rt.roomOwners.has(sessionId)) return true
+    for (const bot of Object.values(state.bots ?? {})) {
+      if (rt.chatOf(bot.id) === sessionId) return true
+    }
+    return false
+  }
+  const attachFreshDelegationOwner = (sid, botId) => {
+    rt.chatOwners.set(sid, botId)
+    rt.taskOwners?.set(sid, { botId, fresh: true })
+  }
+  const detachFreshDelegationOwner = (sid) => {
+    if (!isPersistentTeamSession(sid)) {
+      rt.chatOwners.delete(sid)
+      rt.taskOwners?.delete(sid)
+    }
+  }
+  const hydrateActiveFreshDelegations = () => {
+    const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+    if (!coordDb || coordDb.isClosed?.() || hydratedFreshDbs.has(coordDb)) return
+    let works
+    try {
+      works = coordDb.listWorks({ activeOnly: true, limit: null })
+    } catch {
+      return
+    }
+    hydratedFreshDbs.add(coordDb)
+    for (const work of works) {
+      if (work?.meta?.fresh !== true) continue
+      const terminal = work.status === 'done' || work.status === 'failed' || work.status === 'stopped'
+      if (terminal || rt.botOf(work.botId) === undefined) continue
+      const sid = work.sessionId ?? work.meta?.freshSessionId
+      if (typeof sid !== 'string' || sid === '' || isPersistentTeamSession(sid) || freshDelegations.has(sid)) continue
+      freshDelegations.set(sid, {
+        sessionId: sid,
+        botId: work.botId,
+        workId: work.workId,
+        createdAt: work.createdAt ?? Date.now(),
+        retiring: false,
+      })
+    }
+  }
+  const restoreFreshDelegationOwners = () => {
+    hydrateActiveFreshDelegations()
+    for (const [sid, entry] of Array.from(freshDelegations.entries())) {
+      if (entry.retiring === true) continue
+      if (rt.botOf(entry.botId) === undefined) {
+        freshDelegations.delete(sid)
+        detachFreshDelegationOwner(sid)
+        continue
+      }
+      attachFreshDelegationOwner(sid, entry.botId)
+    }
+  }
+  async function openFreshDelegationSession(bot, { workId, title, workDir } = {}) {
+    await rt.load()
+    if (readOnly()) throw Object.assign(new Error('DS Bot is read-only in this window'), { code: 'bot/read-only' })
+    if (bot === undefined || rt.botOf(bot.id) !== bot) {
+      throw Object.assign(new Error('Unknown Bot'), { code: 'bot/not-found' })
+    }
+    const dir = workDir !== undefined ? (workDir ?? undefined) : rt.workDirOf({ botId: bot.id })
+    const rawTitle = typeof title === 'string' ? title.trim().replace(/\s+/g, ' ') : ''
+    const cleanTitle = rawTitle === '' ? 'fresh' : (rawTitle.length > 48 ? `${rawTitle.slice(0, 48)}…` : rawTitle)
+    const sessionId = await rt.createSession(`${bot.name} · ${cleanTitle}`, { dir, bot })
+    try {
+      const picked = await freshRoute(bot, undefined, sessionId, dir)
+      if (picked !== undefined) await selectRoute({ name: bot.name }, sessionId, picked)
+      await rt.applyPermission(bot, sessionId, undefined)
+        .catch(error => rt.warn('ds-bot: permission for fresh delegation of %s not applied: %s', bot.name, error))
+      if (readOnly() || rt.botOf(bot.id) !== bot) {
+        throw Object.assign(new Error(readOnly() ? 'DS Bot is read-only in this window' : 'Bot no longer exists'), { code: readOnly() ? 'bot/read-only' : 'bot/not-found' })
+      }
+      freshDelegations.set(sessionId, {
+        sessionId,
+        botId: bot.id,
+        ...(typeof workId === 'string' && workId !== '' ? { workId } : {}),
+        createdAt: Date.now(),
+        retiring: false,
+      })
+      attachFreshDelegationOwner(sessionId, bot.id)
+      const now = await freshRoute(bot, undefined, sessionId, dir)
+      if (now !== undefined && (now.ref !== picked?.ref || now.effort !== picked?.effort)) {
+        await selectRoute({ name: bot.name }, sessionId, now)
+      }
+      if (readOnly() || rt.botOf(bot.id) !== bot) {
+        throw Object.assign(new Error(readOnly() ? 'DS Bot is read-only in this window' : 'Bot no longer exists'), { code: readOnly() ? 'bot/read-only' : 'bot/not-found' })
+      }
+      rt.syncScopedSession?.(sessionId)
+      return { sessionId }
+    } catch (error) {
+      freshDelegations.delete(sessionId)
+      detachFreshDelegationOwner(sessionId)
+      rt.syncScopedSession?.(sessionId)
+      await ctx.workspaceRegistry?.archiveSession?.(sessionId, { stopActivity: true })
+        .catch(archiveError => rt.warn('ds-bot: unused fresh delegation of %s not archived: %s', bot.name, archiveError))
+      throw error
+    }
+  }
+  async function closeFreshDelegationSession(sessionId, { botId, reason = 'fresh-delegation-settled', immediate = false } = {}) {
+    if (typeof sessionId !== 'string' || sessionId === '') return false
+    const existing = closingFreshDelegations.get(sessionId)
+    if (existing !== undefined) return existing
+    if (isPersistentTeamSession(sessionId)) return false
+    const entry = freshDelegations.get(sessionId)
+    if (entry !== undefined) entry.retiring = true
+    const run = (async () => {
+      freshDelegations.delete(sessionId)
+      detachFreshDelegationOwner(sessionId)
+      rt.syncScopedSession?.(sessionId)
+      const liveAgent = ctx.get?.('agents')?.get?.(sessionId)
+      if (!immediate && liveAgent !== undefined && liveAgent.status === 'running' && typeof liveAgent.whenIdle === 'function') {
+        let timer
+        try {
+          await Promise.race([
+            liveAgent.whenIdle(),
+            new Promise((resolve) => {
+              timer = setTimeout(resolve, FRESH_CLOSE_WAIT_MS)
+              timer.unref?.()
+            }),
+          ])
+        } catch {} finally {
+          clearTimeout(timer)
+        }
+      }
+      if (liveAgent?.session !== undefined && typeof ctx.sessions?.flush === 'function') {
+        await ctx.sessions.flush(liveAgent.session).catch(() => {})
+      }
+      const ownerBotId = entry?.botId ?? botId
+      const bot = ownerBotId !== undefined ? rt.botOf(ownerBotId) : undefined
+      let dirty = false
+      if (bot?.failures?.[sessionId] !== undefined) {
+        delete bot.failures[sessionId]
+        if (Object.keys(bot.failures).length === 0) delete bot.failures
+        dirty = true
+      }
+      if (bot?.blocked?.sessionId === sessionId) {
+        delete bot.blocked
+        dirty = true
+      }
+      if (state.exchangeTurns?.[sessionId] !== undefined) {
+        delete state.exchangeTurns[sessionId]
+        dirty = true
+      }
+      if (dirty && !readOnly()) await rt.save().catch(() => {})
+      rt.renewMemory?.(sessionId)
+      await rt.closeLocalAgentSession?.(sessionId, reason)?.catch(error => rt.warn('ds-bot: local agent for fresh delegation %s did not stop: %s', sessionId, error))
+      rt.forgetLocalAgentSession?.(sessionId)
+      forgetSessionPartsPermanently(sessionId)
+      rt.forgetSessionTurn?.(sessionId)
+      rt.forgetSessionModel?.(sessionId)
+      rt.forgetSessionChanges?.(sessionId)
+      try {
+        await ctx.workspaceRegistry?.archiveSession?.(sessionId, { stopActivity: true })
+      } catch (error) {
+        if (!isSessionArchiveTerminal(sessionId, error)) {
+          rt.warn('ds-bot: fresh delegation %s could not be archived: %s', sessionId, error)
+        }
+      }
+      rt.releaseSession?.(sessionId, { reason })
+      return true
+    })().finally(() => {
+      if (closingFreshDelegations.get(sessionId) === run) closingFreshDelegations.delete(sessionId)
+    })
+    closingFreshDelegations.set(sessionId, run)
+    return run
+  }
+  function handleFreshDelegationSettled(payload) {
+    const works = []
+    if (payload?.work !== undefined && payload.work !== null) works.push(payload.work)
+    const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+    if (Array.isArray(payload?.stoppedChildren) && coordDb && !coordDb.isClosed?.()) {
+      for (const childId of payload.stoppedChildren) {
+        try {
+          const child = coordDb.getWork(childId)
+          if (child !== undefined) works.push(child)
+        } catch {}
+      }
+    }
+    for (const work of works) {
+      const sid = work?.sessionId ?? work?.meta?.freshSessionId
+      if (typeof sid !== 'string' || sid === '') continue
+      if (work?.meta?.fresh !== true && !freshDelegations.has(sid)) continue
+      if (isPersistentTeamSession(sid)) continue
+      const outcome = payload?.outcome ?? work?.status ?? 'settled'
+      const reason = `fresh-delegation-${outcome}`
+      const immediate = outcome === 'stopped'
+      queueMicrotask(() => {
+        void closeFreshDelegationSession(sid, { botId: work.botId, workId: work.workId, reason, immediate })
+          .catch(error => rt.warn('ds-bot: archiving settled fresh delegation %s failed: %s', sid, error))
+      })
+    }
+  }
+  async function reconcileFreshDelegations() {
+    await rt.load()
+    if (readOnly()) return
+    const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+    if (!coordDb || coordDb.isClosed?.()) return
+    const byId = new Map()
+    try {
+      for (const work of coordDb.listWorks({ activeOnly: true, limit: null })) {
+        if (work?.workId !== undefined) byId.set(work.workId, work)
+      }
+      for (const work of coordDb.listWorks({ limit: 500 })) {
+        if (work?.workId !== undefined && !byId.has(work.workId)) byId.set(work.workId, work)
+      }
+    } catch {
+      return
+    }
+    const works = [...byId.values()]
+    let archivedSet
+    try {
+      const ids = ctx.workspaceRegistry?.archivedSessionIds
+      if (ids !== undefined) archivedSet = new Set(ids)
+    } catch {}
+    for (const work of works) {
+      if (work?.meta?.fresh !== true) continue
+      const sid = work.sessionId ?? work.meta?.freshSessionId
+      if (typeof sid !== 'string' || sid === '' || isPersistentTeamSession(sid)) continue
+      const terminal = work.status === 'done' || work.status === 'failed' || work.status === 'stopped'
+      if (terminal || rt.botOf(work.botId) === undefined) {
+        if (archivedSet === undefined || !archivedSet.has(sid)) {
+          await closeFreshDelegationSession(sid, { botId: work.botId, workId: work.workId, reason: 'fresh-delegation-reconcile', immediate: true })
+            .catch(error => rt.warn('ds-bot: reconciling fresh delegation %s failed: %s', sid, error))
+        }
+        continue
+      }
+      if (!freshDelegations.has(sid)) {
+        freshDelegations.set(sid, {
+          sessionId: sid,
+          botId: work.botId,
+          workId: work.workId,
+          createdAt: work.createdAt ?? Date.now(),
+          retiring: false,
+        })
+        attachFreshDelegationOwner(sid, work.botId)
+        rt.syncScopedSession?.(sid)
+      }
+    }
+  }
+
   const placeOf = (sessionId) => {
+    if (freshDelegations.has(sessionId)) return undefined
     const botId = rt.chatOwners.get(sessionId)
     if (botId !== undefined) return { botId }
     const owner = rt.groupOwners.get(sessionId)
@@ -4186,11 +4624,11 @@ export function install(rt) {
     if (typeof id === 'string' && id !== '') autoSwitchChains.delete(id)
   }
 
-  function startSwitch(agent, { idle = false, resume = false, carry = [], carriedIds, info, joined, overflow = false, contentBlocked = false, blockedRoomSeq: recoveryRoomSeq, manualClean = false, runtimeLost = false, toolHistoryRepair = false, failed, bare = false, folder = false, cutoff = false, engine = false, preset = false, hard = overflow || contentBlocked || manualClean || runtimeLost || toolHistoryRepair || folder || engine || cutoff || preset } = {}) {
+  function startSwitch(agent, { idle = false, resume = false, carry = [], carriedIds, info, joined, overflow = false, contentBlocked = false, blockedRoomSeq: recoveryRoomSeq, manualClean = false, taskClean = false, runtimeLost = false, toolHistoryRepair = false, failed, bare = false, folder = false, cutoff = false, engine = false, preset = false, hard = overflow || contentBlocked || manualClean || taskClean || runtimeLost || toolHistoryRepair || folder || engine || cutoff || preset } = {}) {
     const place = placeOf(agent.id)
     if (place === undefined || switches.has(agent.id) || readOnly()) return false
     if (idle && !isAgentIdle(agent)) return false
-    if (idle && (!hard || manualClean)) {
+    if (idle && (!hard || manualClean || taskClean)) {
       const liveSignals = activeWorkSignals(agent)
       const roomActive = manualClean && place.roomId !== undefined && rt.isRoomMemberActive?.(place.roomId, place.botId) === true
       if (liveSignals.hasLiveActivity || roomActive) {
@@ -4203,7 +4641,7 @@ export function install(rt) {
     if (contentBlocked && place.roomId !== undefined) {
       blockedRoomSeq = Number.isSafeInteger(recoveryRoomSeq) ? recoveryRoomSeq : rt.roomOf(place.roomId)?.seq
     }
-    const job = { ...place, carry: [...carry], carriedIds: new Set(carriedIds ?? []), info, joined, resume, resumeOrigin, overflow, contentBlocked, blockedRoomSeq, manualClean, runtimeLost, toolHistoryRepair, failed, bare, folder, engine, preset, hard, cutoff, since: Date.now() }
+    const job = { ...place, carry: [...carry], carriedIds: new Set(carriedIds ?? []), info, joined, resume, resumeOrigin, overflow, contentBlocked, blockedRoomSeq, manualClean, taskClean, runtimeLost, toolHistoryRepair, failed, bare, folder, engine, preset, hard, cutoff, since: Date.now() }
     switches.set(agent.id, job)
     const done = runSwitch(agent, job)
       .catch(error => {
@@ -4548,8 +4986,9 @@ export function install(rt) {
     const effectiveRoom = room ?? taskRoom
     const budget = Math.min(RECENT_TOKENS, Math.floor((lines?.check ?? 4 * RECENT_TOKENS) / 4))
     const readLines = () => (job.bare ? { recent: [], earlier: [], tools: [], unlisted: 0, complete: true } : handoffLines(agent.id, { budget, group: effectiveRoom !== undefined, number, activeTurn: job.resume === true }))
+    const cleanSwitch = job.manualClean === true || job.taskClean === true
     const previous = parts.slice(0, -1).findLast(part => part?.endedAt !== undefined && !Number.isInteger(part.throughSeq)) ?? parts.at(-2)
-    const previousNote = job.contentBlocked || job.manualClean ? undefined : segmentNoteOf(previous)
+    const previousNote = job.contentBlocked || cleanSwitch ? undefined : segmentNoteOf(previous)
     const earlierNote = previousNote ? { note: previousNote, noteFrom: previous.noteFrom ?? previous.number } : {}
     let carried = job.folder ? await readLines() : undefined
     // Apply the destination byte budget before deciding whether a folder change
@@ -4606,7 +5045,7 @@ export function install(rt) {
       return
     }
     if (failure !== undefined) rt.warn('ds-bot: handoff note for %s failed past the hard line; moving on with the earlier note: %s', name, failure)
-    const fallback = written !== undefined || job.contentBlocked || job.manualClean ? undefined
+    const fallback = written !== undefined || job.contentBlocked || cleanSwitch ? undefined
       : job.engine ? 'engine'
       : job.toolHistoryRepair === true ? 'tool-history'
       : job.runtimeLost === true ? 'runtime-lost'
@@ -4681,7 +5120,7 @@ export function install(rt) {
     const segment = {
       sessionId: agent.id, endedAt: Date.now(),
       ...(tokens !== undefined ? { tokens } : {}),
-      ...(job.contentBlocked || job.manualClean ? { cleanPart: true } : {}),
+      ...(job.contentBlocked || cleanSwitch ? { cleanPart: true } : {}),
       ...noted,
     }
     const foregroundRecovery = job.contentBlocked && bot !== undefined && room === undefined && rt.chatOf(bot.id) === agent.id
@@ -4693,7 +5132,7 @@ export function install(rt) {
     // handoffPending travels in the same transaction as the current-part pointer, so a
     // restart never sees a fresh current part without the package it still owes it.
     const writeSwitchingMove = () => {
-      if (job.contentBlocked || job.manualClean || state.switching[agent.id] === undefined) return
+      if (job.contentBlocked || cleanSwitch || state.switching[agent.id] === undefined) return
       const switching = state.switching[agent.id]
       if (job.toolHistoryRepair === true) {
         switching.toolHistoryRepair = true
@@ -5044,7 +5483,7 @@ export function install(rt) {
         folderRetry.set(freshId, Date.now() + FOLDER_RETRY_MS)
         rt.warn('ds-bot: the fresh part of %s did not start in %s; it works in %s', name, intended, cwd)
       }
-      if (!job.manualClean) {
+      if (!cleanSwitch) {
         const engine = job.engine ? rt.engineNameOf?.(bot.model ?? bot.appliedModel) : undefined
         const targetWindow = await targetWindowTokensOf(bot, session, lines?.window)
         // When runtime-lost recovery will forward unread requests verbatim (with
@@ -5142,6 +5581,8 @@ export function install(rt) {
     }
     if (job.manualClean) {
       ctx.logger.info('ds-bot: %s%s started a clean part on request (part %d at %d tokens)%s', name, bot !== undefined && room !== undefined ? ` in ${room.name}` : '', number + 1, tokens ?? -1, folder === undefined ? '' : `; now works in ${folder}`)
+    } else if (job.taskClean) {
+      ctx.logger.info('ds-bot: %s%s rotated cleanly to part %d for a new task (at %d tokens)%s', name, bot !== undefined && room !== undefined ? ` in ${room.name}` : '', number + 1, tokens ?? -1, folder === undefined ? '' : `; now works in ${folder}`)
     } else {
       ctx.logger.info('ds-bot: %s%s moved on to part %d at %d tokens (check line %d, hard line %d); %s; %d latest and %d earlier messages carried%s', name, bot !== undefined && room !== undefined ? ` in ${room.name}` : '', number + 1, tokens ?? -1, lines?.check ?? -1, lines?.hard ?? -1,
         written !== undefined ? `note written in ${written.attempts} attempt(s)` : `note put together by DS Bot (${segment.fallback}${noteBody !== undefined ? `, carries part ${noted.noteFrom}'s` : ', nothing to carry'})`,
@@ -5273,6 +5714,25 @@ export function install(rt) {
       }
       return takeOverStep(agent, payload)
     }
+    if (freshDelegations.has(agent.id)) {
+      rt.checkRunawayBeforeStep?.(agent, payload)
+      const entry = freshDelegations.get(agent.id)
+      const decision = await next()
+      if (decision?.kind === 'enter' && Array.isArray(decision.messages) && decision.messages.length > 0) {
+        // Strip foreground unread silent notes that dsh-adapter's fallback pre-step may
+        // attach via chatOwners so fresh isolated delegations neither read nor ack notes
+        // belonging to the target Bot's continuous main chat.
+        const filtered = decision.messages.filter(m => !(
+          m?.source?.silent === true
+          && Number.isInteger(m?.source?.coordNoteSeq)
+          && (entry?.workId === undefined || m?.source?.coordWorkId !== entry.workId)
+        ))
+        if (filtered.length !== decision.messages.length) {
+          return { ...decision, messages: filtered }
+        }
+      }
+      return decision
+    }
     const place = placeOf(agent.id)
     if (place === undefined) return next()
     adoptCompaction(agent)
@@ -5293,6 +5753,9 @@ export function install(rt) {
     if (!readOnly() && engineMoved(agent, place, payload.modelSelection)) return switchBeforeStep(agent, payload, { engine: true })
     if (offEngine(agent, place, payload.modelSelection)) return holdStep(agent, payload)
     rememberInFlightRoute(agent.id, payload.modelSelection?.provider && payload.modelSelection?.model ? payload.modelSelection : agent.session?.requestHeader?.()?.config)
+    if (await maybeRotateForNewTask(agent, payload, place)) {
+      return switchBeforeStep(agent, payload, { hard: true, taskClean: true, bare: true, resume: false })
+    }
     // A local agent CLI condenses on its own inside a running turn, and DS Bot cannot
     // step in between its model calls: a part on one is checked when its turn ends.
     if (localPart(agent.session)) return next()
@@ -5655,7 +6118,7 @@ export function install(rt) {
     if (decided !== undefined || payload.signal?.aborted) return decided
     await rt.load()
     const { agent } = payload
-    if (!rt.isBotSession(agent.id) || switches.has(agent.id) || readOnly() || rescued.get(agent.id) === 'bare') return decided
+    if (!rt.isBotSession(agent.id) || freshDelegations.has(agent.id) || switches.has(agent.id) || readOnly() || rescued.get(agent.id) === 'bare') return decided
     const entry = rt.liveOf(agent.id)
     entry.switched = true
     // The latest messages carried into a rescued part may be what breaks the request.
@@ -5688,7 +6151,7 @@ export function install(rt) {
     if (code === 'LOCAL_AGENT_SESSION_LOST') {
       await rt.load()
       const { agent } = payload
-      if (!rt.isBotSession(agent.id) || switches.has(agent.id) || readOnly()) return next()
+      if (!rt.isBotSession(agent.id) || freshDelegations.has(agent.id) || switches.has(agent.id) || readOnly()) return next()
       if ((autoSwitchChains.get(agent.id)?.runtimeLostSwitches ?? 0) >= LOCAL_AGENT_SESSION_LOST_LIMIT) {
         autoSwitchChains.delete(agent.id)
         rt.warn('ds-bot: stopping LOCAL_AGENT_SESSION_LOST auto-switch for %s after %d consecutive switches', agent.id, LOCAL_AGENT_SESSION_LOST_LIMIT)
@@ -5706,7 +6169,7 @@ export function install(rt) {
     if (isOrphanToolUseError(payload.failure)) {
       await rt.load()
       const { agent } = payload
-      if (!rt.isBotSession(agent.id) || readOnly() || localPart(agent.session)) return next()
+      if (!rt.isBotSession(agent.id) || freshDelegations.has(agent.id) || readOnly() || localPart(agent.session)) return next()
       const running = switches.get(agent.id)
       if (running !== undefined) {
         const entry = rt.liveOf(agent.id)
@@ -5743,7 +6206,7 @@ export function install(rt) {
       && normalizedCode !== OVERFLOW && normalizedCode !== REQUEST_TOO_LARGE) return next()
     await rt.load()
     const { agent } = payload
-    if (!rt.isBotSession(agent.id) || switches.has(agent.id) || readOnly() || !await overflowed(agent, payload.failure)) return next()
+    if (!rt.isBotSession(agent.id) || freshDelegations.has(agent.id) || switches.has(agent.id) || readOnly() || !await overflowed(agent, payload.failure)) return next()
     if (isSizeError(payload.failure)) {
       const route = agent.session?.requestHeader?.()?.config
       if (route?.provider && route?.model) {
@@ -6029,12 +6492,20 @@ export function install(rt) {
   }
 
   ctx.effect(() => {
-    const timer = setTimeout(() => void heldBack().catch(error => rt.warn('ds-bot: handing on input kept in earlier parts failed: %s', error)), RESUME_DELAY_MS)
+    const offWorkSettled = rt.onWorkSettled?.(handleFreshDelegationSettled)
+    const timer = setTimeout(() => {
+      void heldBack().catch(error => rt.warn('ds-bot: handing on input kept in earlier parts failed: %s', error))
+      void reconcileFreshDelegations().catch(error => rt.warn('ds-bot: reconciling fresh delegations failed: %s', error))
+    }, RESUME_DELAY_MS)
     timer.unref?.()
     return () => {
+      offWorkSettled?.()
       clearTimeout(timer)
       clearTimeout(heldRetryTimer)
       heldRetryTimer = undefined
+      freshDelegations.clear()
+      closingFreshDelegations.clear()
+      taskRotationCooldowns.clear()
     }
   }, 'ds-bot: hand on input kept in earlier parts')
 
@@ -6043,7 +6514,7 @@ export function install(rt) {
   // so an unarchive started here queues behind that archive and undoes it. The team's
   // own archives drop the Session from its owner first.
   const keepCurrent = ({ sessionId }) => {
-    if (readOnly() || !(rt.isBotSession(sessionId) || rt.roomOwners.has(sessionId))) return
+    if (readOnly() || freshDelegations.has(sessionId) || closingFreshDelegations.has(sessionId) || !(rt.isBotSession(sessionId) || rt.roomOwners.has(sessionId))) return
     void ctx.workspaceRegistry.unarchiveSession(sessionId)
       .catch(error => rt.warn('ds-bot: current Session %s is archived in DSH and could not be taken out: %s', sessionId, error))
   }
@@ -6058,7 +6529,7 @@ export function install(rt) {
       inFlightRouteEpoch.delete(agent.id)
       rt.retireSettledTasksAfterIdle?.(agent.id)
     }
-    if (status === 'idle' && rt.isBotSession(agent.id)) {
+    if (status === 'idle' && rt.isBotSession(agent.id) && !freshDelegations.has(agent.id)) {
       releaseRescued(agent)
       const end = lastTurnEnd(agent)
       releaseToolHistoryRecovery(agent, end)
@@ -6969,7 +7440,18 @@ export function install(rt) {
     }
   }
 
-  const PERMANENT_RETIRE_REASONS = new Set(['part-switched', 'task-archived', 'task-pruned'])
+  const PERMANENT_RETIRE_REASONS = new Set([
+    'part-switched',
+    'task-archived',
+    'task-pruned',
+    'fresh-delegation-settled',
+    'fresh-delegation-done',
+    'fresh-delegation-failed',
+    'fresh-delegation-stopped',
+    'fresh-delegation-cancelled',
+    'fresh-delegation-rollback',
+    'fresh-delegation-reconcile',
+  ])
   // An idle unload only drops this process's volatile runtime. The part may be opened
   // again later, so persisted context generation state and switch/backoff evidence stay.
   const releaseVolatilePartRuntime = (sessionId) => {
@@ -7015,6 +7497,7 @@ export function install(rt) {
     clearTimeout(engineWakes.get(sessionId))
     engineWakes.delete(sessionId)
     autoSwitchChains.delete(sessionId)
+    taskRotationCooldowns.delete(sessionId)
     return cliClose
   }
   const forgetSessionParts = forgetSessionPartsPermanently
@@ -7645,7 +8128,7 @@ export function install(rt) {
     }
   }
 
-  Object.assign(rt, { clock, partsOf, partsOfTask, partsOfThread, historyEntry, partLines, noteText, earlierPage, chatPage, agentPage, taskPage, displayItems, applySteps, followFolder, followEngine, heldBack, hasHeldPartDelivery, openTaskPart, forkForegroundPart, forgetSessionParts, recoverNewPart, recoverGroupNewPart, isGroupNewPartActive, waitForGroupNewPart, recoverMissingSession, restoreStepInput: restore, redriveInbox, isSwitchingPart: id => switches.has(id), isCheckingContext: id => checking.has(id) || condensing.has(id), isCompactingPart: id => condensing.has(id), isMovingInboxMessage: id => id !== undefined && movingInboxMessages.has(id), applyBotPreset, noteDefaultPresetPending, sessionTokens: session => tokensOf(session), switchJobs: () => switches.values(), clearAutoSwitchChain, clearToolHistoryRecovery })
+  Object.assign(rt, { clock, partsOf, partsOfTask, partsOfThread, historyEntry, partLines, noteText, earlierPage, chatPage, agentPage, taskPage, displayItems, applySteps, followFolder, followEngine, heldBack, hasHeldPartDelivery, openTaskPart, forkForegroundPart, openFreshDelegationSession, closeFreshDelegationSession, isFreshDelegationSession, freshDelegationSessionsOf, restoreFreshDelegationOwners, reconcileFreshDelegations, forgetSessionParts, recoverNewPart, recoverGroupNewPart, isGroupNewPartActive, waitForGroupNewPart, recoverMissingSession, restoreStepInput: restore, redriveInbox, isSwitchingPart: id => switches.has(id), isCheckingContext: id => checking.has(id) || condensing.has(id), isCompactingPart: id => condensing.has(id), isMovingInboxMessage: id => id !== undefined && movingInboxMessages.has(id), applyBotPreset, noteDefaultPresetPending, sessionTokens: session => tokensOf(session), switchJobs: () => switches.values(), clearAutoSwitchChain, clearToolHistoryRecovery })
 }
 
 export function partsRoutes(rt) {
