@@ -170,6 +170,7 @@ export function adaptRoomItem(item) {
       ...(item.whole?.file ? {
         file: item.whole.file,
         length: item.whole.length,
+        ...(Number.isFinite(item.whole.displayLength) ? { displayLength: item.whole.displayLength } : {}),
         ...(item.whole.mentionRefs === undefined ? {} : { wholePostMentionRefs: item.whole.mentionRefs }),
       } : {}),
     }

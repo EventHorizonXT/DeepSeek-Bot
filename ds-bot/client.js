@@ -3230,6 +3230,26 @@ var init_zh = __esm({
       "Reasoning": "推理",
       "Reasoning levels": "推理档位",
       "Remove model": "移除模型",
+      "OK": "正常",
+      "No key": "未设密钥",
+      "Enter the endpoint first": "请先填写接口地址",
+      "Choose built-in models": "选择内置模型",
+      "Connected · {latency}": "已连通 · {latency}",
+      "Test {name}": "测试 {name}",
+      "Test model": "测试模型",
+      "Keep at least one model": "至少保留一个模型",
+      "Connection failed": "连接失败",
+      "Connected · {count} models": "已连通 · {count} 个模型",
+      "Connected · {count} models · {latency}": "已连通 · {count} 个模型 · {latency}",
+      "Connected · {model} · {latency}": "已连通 · {model} · {latency}",
+      "Connection timed out": "连接超时",
+      "Save changes first to test this model": "请先保存更改再测试此模型",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "请先保存新的接口地址，或粘贴 API Key 后再获取模型",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "请先保存新的接口地址，或粘贴 API Key 后再测试",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "接口返回了 HTML 页面而非 API 响应，请检查接口地址",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "接口未返回有效的 JSON API 响应，请检查接口地址",
+      "The endpoint redirected the request; enter the final URL directly": "接口发生了重定向，请直接填写最终地址",
+      "The model returned an empty response": "模型返回了空响应",
       "Reorder {name}": "调整 {name} 的顺序",
       "Restore default models": "恢复默认模型",
       "Restore the built-in model list": "恢复内置模型列表",
@@ -3688,6 +3708,13 @@ var init_zh = __esm({
       "Recent steps": "最近的操作",
       "failed": "失败",
       "Allow {name} to use {app}?": "允许 {name} 使用 {app} 吗？",
+      "Allow {name} to run this command?": "允许 {name} 运行这条命令吗？",
+      "Allow running this command?": "允许运行这条命令吗？",
+      "Allow {name} to edit this file?": "允许 {name} 修改这个文件吗？",
+      "Allow editing this file?": "允许修改这个文件吗？",
+      "Allow {name} to use {tool}?": "允许 {name} 使用 {tool} 吗？",
+      "Allow using {tool}?": "允许使用 {tool} 吗？",
+      "Allow {name} to continue?": "允许 {name} 继续吗？",
       "Allow {name} to use all apps without asking": "允许 {name} 使用所有应用，不再逐个询问",
       "This time": "这一次",
       "Always": "一直允许",
@@ -6725,6 +6752,13 @@ var init_ja = __esm({
       "Recent steps": "最近の操作",
       "failed": "失敗",
       "Allow {name} to use {app}?": "{name} に {app} の使用を許可しますか？",
+      "Allow {name} to run this command?": "{name} にこのコマンドの実行を許可しますか？",
+      "Allow running this command?": "このコマンドの実行を許可しますか？",
+      "Allow {name} to edit this file?": "{name} にこのファイルの編集を許可しますか？",
+      "Allow editing this file?": "このファイルの編集を許可しますか？",
+      "Allow {name} to use {tool}?": "{name} に {tool} の使用を許可しますか？",
+      "Allow using {tool}?": "{tool} の使用を許可しますか？",
+      "Allow {name} to continue?": "{name} の続行を許可しますか？",
       "Allow {name} to use all apps without asking": "{name} にすべてのアプリの使用を確認なしで許可",
       "This time": "今回のみ",
       "Always": "常に許可",
@@ -7627,6 +7661,26 @@ var init_ja = __esm({
       "Reasoning": "推論",
       "Reasoning levels": "推論レベル",
       "Remove model": "モデルを削除",
+      "OK": "OK",
+      "No key": "キーなし",
+      "Enter the endpoint first": "先にエンドポイントを入力してください",
+      "Choose built-in models": "内蔵モデルから選択",
+      "Connected · {latency}": "接続済み · {latency}",
+      "Test {name}": "{name} をテスト",
+      "Test model": "モデルをテスト",
+      "Keep at least one model": "少なくとも 1 つのモデルを残してください",
+      "Connection failed": "接続に失敗しました",
+      "Connected · {count} models": "接続済み · {count} 件のモデル",
+      "Connected · {count} models · {latency}": "接続済み · {count} 件のモデル · {latency}",
+      "Connected · {model} · {latency}": "接続済み · {model} · {latency}",
+      "Connection timed out": "接続がタイムアウトしました",
+      "Save changes first to test this model": "このモデルをテストするには先に変更を保存してください",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "先にエンドポイントの変更を保存するか、API キーを貼り付けてから取得してください",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "先にエンドポイントの変更を保存するか、API キーを貼り付けてからテストしてください",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "API 応答ではなく HTML が返されました。エンドポイント URL を確認してください",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "有効な JSON API 応答が返されませんでした。エンドポイント URL を確認してください",
+      "The endpoint redirected the request; enter the final URL directly": "リクエストがリダイレクトされました。最終 URL を直接入力してください",
+      "The model returned an empty response": "モデルから空の応答が返されました",
       "Reorder {name}": "{name} を並べ替え",
       "Restore default models": "デフォルトのモデルに戻す",
       "Restore the built-in model list": "組み込みのモデル一覧に戻す",
@@ -11360,6 +11414,13 @@ var init_ko = __esm({
       "Recent steps": "최근 조작",
       "failed": "실패",
       "Allow {name} to use {app}?": "{name}이(가) {app}을(를) 사용하도록 허용하시겠습니까?",
+      "Allow {name} to run this command?": "{name}이(가) 이 명령을 실행하도록 허용하시겠습니까?",
+      "Allow running this command?": "이 명령을 실행하도록 허용하시겠습니까?",
+      "Allow {name} to edit this file?": "{name}이(가) 이 파일을 수정하도록 허용하시겠습니까?",
+      "Allow editing this file?": "이 파일을 수정하도록 허용하시겠습니까?",
+      "Allow {name} to use {tool}?": "{name}이(가) {tool}을(를) 사용하도록 허용하시겠습니까?",
+      "Allow using {tool}?": "{tool}을(를) 사용하도록 허용하시겠습니까?",
+      "Allow {name} to continue?": "{name}이(가) 계속하도록 허용하시겠습니까?",
       "Allow {name} to use all apps without asking": "{name}이(가) 묻지 않고 모든 앱을 사용하도록 허용",
       "This time": "이번에만",
       "Always": "항상 허용",
@@ -12262,6 +12323,26 @@ var init_ko = __esm({
       "Reasoning": "추론",
       "Reasoning levels": "추론 수준",
       "Remove model": "모델 제거",
+      "OK": "정상",
+      "No key": "키 없음",
+      "Enter the endpoint first": "먼저 엔드포인트를 입력하세요",
+      "Choose built-in models": "기본 모델에서 선택",
+      "Connected · {latency}": "연결됨 · {latency}",
+      "Test {name}": "{name} 테스트",
+      "Test model": "모델 테스트",
+      "Keep at least one model": "최소 1개의 모델을 유지하세요",
+      "Connection failed": "연결 실패",
+      "Connected · {count} models": "연결됨 · 모델 {count}개",
+      "Connected · {count} models · {latency}": "연결됨 · 모델 {count}개 · {latency}",
+      "Connected · {model} · {latency}": "연결됨 · {model} · {latency}",
+      "Connection timed out": "연결 시간이 초과되었습니다",
+      "Save changes first to test this model": "이 모델을 테스트하려면 먼저 변경 사항을 저장하세요",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "먼저 엔드포인트 변경 사항을 저장하거나 API 키를 붙여넣은 뒤 모델을 가져오세요",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "먼저 엔드포인트 변경 사항을 저장하거나 API 키를 붙여넣은 뒤 테스트하세요",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "API 응답 대신 HTML이 반환되었습니다. 엔드포인트 URL을 확인하세요",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "유효한 JSON API 응답이 반환되지 않았습니다. 엔드포인트 URL을 확인하세요",
+      "The endpoint redirected the request; enter the final URL directly": "요청이 리디렉션되었습니다. 최종 URL을 직접 입력하세요",
+      "The model returned an empty response": "모델이 빈 응답을 반환했습니다",
       "Reorder {name}": "{name} 순서 변경",
       "Restore default models": "기본 모델로 복원",
       "Restore the built-in model list": "기본 제공 모델 목록으로 복원",
@@ -15996,6 +16077,13 @@ var init_es = __esm({
       "Recent steps": "Pasos recientes",
       "failed": "falló",
       "Allow {name} to use {app}?": "¿Permitir que {name} use {app}?",
+      "Allow {name} to run this command?": "¿Permitir que {name} ejecute este comando?",
+      "Allow running this command?": "¿Permitir ejecutar este comando?",
+      "Allow {name} to edit this file?": "¿Permitir que {name} edite este archivo?",
+      "Allow editing this file?": "¿Permitir editar este archivo?",
+      "Allow {name} to use {tool}?": "¿Permitir que {name} use {tool}?",
+      "Allow using {tool}?": "¿Permitir usar {tool}?",
+      "Allow {name} to continue?": "¿Permitir que {name} continúe?",
       "Allow {name} to use all apps without asking": "Permitir que {name} use todas las aplicaciones sin preguntar",
       "This time": "Esta vez",
       "Always": "Siempre",
@@ -16898,6 +16986,26 @@ var init_es = __esm({
       "Reasoning": "Razonamiento",
       "Reasoning levels": "Niveles de razonamiento",
       "Remove model": "Quitar modelo",
+      "OK": "OK",
+      "No key": "Sin clave",
+      "Enter the endpoint first": "Introduce primero el endpoint",
+      "Choose built-in models": "Elegir modelos integrados",
+      "Connected · {latency}": "Conectado · {latency}",
+      "Test {name}": "Probar {name}",
+      "Test model": "Probar modelo",
+      "Keep at least one model": "Conserva al menos un modelo",
+      "Connection failed": "Error de conexión",
+      "Connected · {count} models": "Conectado · {count} modelos",
+      "Connected · {count} models · {latency}": "Conectado · {count} modelos · {latency}",
+      "Connected · {model} · {latency}": "Conectado · {model} · {latency}",
+      "Connection timed out": "La conexión agotó el tiempo de espera",
+      "Save changes first to test this model": "Guarda los cambios primero para probar este modelo",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Guarda primero los cambios del endpoint o pega la clave API para obtener modelos",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "Guarda primero los cambios del endpoint o pega la clave API para probar",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "El endpoint devolvió HTML en lugar de una respuesta API; revisa la URL",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "El endpoint no devolvió una respuesta API JSON válida; revisa la URL",
+      "The endpoint redirected the request; enter the final URL directly": "El endpoint redirigió la solicitud; introduce la URL final directamente",
+      "The model returned an empty response": "El modelo devolvió una respuesta vacía",
       "Reorder {name}": "Reordenar {name}",
       "Restore default models": "Restaurar modelos predeterminados",
       "Restore the built-in model list": "Restaurar la lista de modelos integrada",
@@ -20588,6 +20696,13 @@ var init_fr = __esm({
       "Recent steps": "Actions récentes",
       "failed": "échec",
       "Allow {name} to use {app}?": "Autoriser {name} à utiliser {app} ?",
+      "Allow {name} to run this command?": "Autoriser {name} à exécuter cette commande ?",
+      "Allow running this command?": "Autoriser l'exécution de cette commande ?",
+      "Allow {name} to edit this file?": "Autoriser {name} à modifier ce fichier ?",
+      "Allow editing this file?": "Autoriser la modification de ce fichier ?",
+      "Allow {name} to use {tool}?": "Autoriser {name} à utiliser {tool} ?",
+      "Allow using {tool}?": "Autoriser l'utilisation de {tool} ?",
+      "Allow {name} to continue?": "Autoriser {name} à continuer ?",
       "Allow {name} to use all apps without asking": "Autoriser {name} à utiliser toutes les applications sans demander",
       "This time": "Cette fois-ci",
       "Always": "Toujours",
@@ -21490,6 +21605,26 @@ var init_fr = __esm({
       "Reasoning": "Raisonnement",
       "Reasoning levels": "Niveaux de raisonnement",
       "Remove model": "Retirer le modèle",
+      "OK": "OK",
+      "No key": "Aucune clé",
+      "Enter the endpoint first": "Saisissez d'abord le point de terminaison",
+      "Choose built-in models": "Choisir des modèles intégrés",
+      "Connected · {latency}": "Connecté · {latency}",
+      "Test {name}": "Tester {name}",
+      "Test model": "Tester le modèle",
+      "Keep at least one model": "Conservez au moins un modèle",
+      "Connection failed": "Échec de la connexion",
+      "Connected · {count} models": "Connecté · {count} modèles",
+      "Connected · {count} models · {latency}": "Connecté · {count} modèles · {latency}",
+      "Connected · {model} · {latency}": "Connecté · {model} · {latency}",
+      "Connection timed out": "Délai de connexion dépassé",
+      "Save changes first to test this model": "Enregistrez d'abord les modifications pour tester ce modèle",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Enregistrez d'abord le point de terminaison ou collez la clé API pour récupérer les modèles",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "Enregistrez d'abord le point de terminaison ou collez la clé API pour tester",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "Le point de terminaison a renvoyé du HTML au lieu d'une réponse API ; vérifiez l'URL",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "Le point de terminaison n'a pas renvoyé une réponse API JSON valide ; vérifiez l'URL",
+      "The endpoint redirected the request; enter the final URL directly": "Le point de terminaison a redirigé la requête ; saisissez directement l'URL finale",
+      "The model returned an empty response": "Le modèle a renvoyé une réponse vide",
       "Reorder {name}": "Réordonner {name}",
       "Restore default models": "Rétablir les modèles par défaut",
       "Restore the built-in model list": "Rétablir la liste de modèles intégrée",
@@ -25223,6 +25358,13 @@ var init_de = __esm({
       "Recent steps": "Letzte Schritte",
       "failed": "fehlgeschlagen",
       "Allow {name} to use {app}?": "{name} die Nutzung von {app} erlauben?",
+      "Allow {name} to run this command?": "{name} erlauben, diesen Befehl auszuführen?",
+      "Allow running this command?": "Ausführen dieses Befehls erlauben?",
+      "Allow {name} to edit this file?": "{name} erlauben, diese Datei zu bearbeiten?",
+      "Allow editing this file?": "Bearbeiten dieser Datei erlauben?",
+      "Allow {name} to use {tool}?": "{name} die Nutzung von {tool} erlauben?",
+      "Allow using {tool}?": "Nutzung von {tool} erlauben?",
+      "Allow {name} to continue?": "{name} erlauben fortzufahren?",
       "Allow {name} to use all apps without asking": "{name} erlauben, alle Apps ohne Rückfrage zu nutzen",
       "This time": "Diesmal",
       "Always": "Immer erlauben",
@@ -26125,6 +26267,26 @@ var init_de = __esm({
       "Reasoning": "Reasoning",
       "Reasoning levels": "Reasoning-Stufen",
       "Remove model": "Modell entfernen",
+      "OK": "OK",
+      "No key": "Kein Schlüssel",
+      "Enter the endpoint first": "Gib zuerst den Endpunkt ein",
+      "Choose built-in models": "Integrierte Modelle wählen",
+      "Connected · {latency}": "Verbunden · {latency}",
+      "Test {name}": "{name} testen",
+      "Test model": "Modell testen",
+      "Keep at least one model": "Mindestens ein Modell behalten",
+      "Connection failed": "Verbindung fehlgeschlagen",
+      "Connected · {count} models": "Verbunden · {count} Modelle",
+      "Connected · {count} models · {latency}": "Verbunden · {count} Modelle · {latency}",
+      "Connected · {model} · {latency}": "Verbunden · {model} · {latency}",
+      "Connection timed out": "Zeitüberschreitung bei der Verbindung",
+      "Save changes first to test this model": "Speichere zuerst die Änderungen, um dieses Modell zu testen",
+      "Save the endpoint changes first, or paste the API key to fetch models from this endpoint": "Speichere zuerst den Endpunkt oder füge den API-Schlüssel ein, um Modelle abzurufen",
+      "Save the endpoint changes first, or paste the API key to test this endpoint": "Speichere zuerst den Endpunkt oder füge den API-Schlüssel ein, um zu testen",
+      "The endpoint returned HTML instead of an API response; check the endpoint URL": "Der Endpunkt hat HTML statt einer API-Antwort geliefert; prüfe die URL",
+      "The endpoint did not answer with a valid JSON API response; check the endpoint URL": "Der Endpunkt hat keine gültige JSON-API-Antwort geliefert; prüfe die URL",
+      "The endpoint redirected the request; enter the final URL directly": "Der Endpunkt hat die Anfrage umgeleitet; gib die endgültige URL direkt ein",
+      "The model returned an empty response": "Das Modell hat eine leere Antwort zurückgegeben",
       "Reorder {name}": "{name} verschieben",
       "Restore default models": "Standardmodelle wiederherstellen",
       "Restore the built-in model list": "Integrierte Modellliste wiederherstellen",
@@ -37486,6 +37648,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     setProviderKey: (provider, value) => after(call2("provider-key", { provider, value })),
     addProvider: (body) => after(call2("provider-add", body)),
     providerModels: (body) => call2("provider-models", body),
+    testProvider: (body) => call2("provider-test", body),
     providerDetail: (provider, options) => call2("provider-detail", { provider, ...options }),
     saveProvider: (body) => after(call2("provider-save", body)),
     removeProvider: (provider) => after(call2("provider-remove", { provider })),
@@ -42924,6 +43087,7 @@ var PuzzleIcon = lineIcon(["M8 3.5a1.5 1.5 0 0 1 3 0v1.25h3.5a1 1 0 0 1 1 1v3.5h
 var ResetIcon = lineIcon(["M4 8.2A6.2 6.2 0 1 1 5.4 14.3", "M3.6 4.4v3.9h3.9"]);
 var LockIcon = lineIcon(["M6.5 9V7a3.5 3.5 0 0 1 7 0v2", "M4.5 9h11a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z"]);
 var WarnIcon = lineIcon(["M10 3.5l7 12.5H3z", "M10 8.5v3.5", "M10 14.2h.01"]);
+var BoltIcon = lineIcon(["M11 2.75L4.75 11H10l-1 6.25L15.25 9H10l1-6.25z"]);
 var SETTINGS_ICONS = { guide: CompassIcon, general: GearIcon, appearance: PaletteIcon, bots: PeopleIcon, groups: ChatsIcon, im: SendIcon, usage: GaugeIcon };
 function OverviewIcon() {
   return (0, import_react3.createElement)(
@@ -48319,11 +48483,25 @@ function isApprovalDrawnInSession(cardsState, sessionId, entry) {
   if (!cardsState || !sessionId || !entry) return false;
   const bucket = cardsState[sessionId];
   if (!bucket) return false;
-  const byCall = approvalCallKey(entry.callId ?? entry.toolCallId);
-  if (byCall && bucket[byCall] > 0) return true;
   const byId = approvalCardKey(entry.id);
   if (byId && bucket[byId] > 0) return true;
+  const entrySession = nonEmptyString(entry.sessionId);
+  if (entrySession && entrySession !== sessionId) return false;
+  const byCall = approvalCallKey(entry.callId ?? entry.toolCallId);
+  if (byCall && bucket[byCall] > 0) return true;
   return false;
+}
+function matchCallApprovals(approvals, { sessionId = null, botId = null, callId = null, turn = void 0 } = {}) {
+  if (!Array.isArray(approvals) || approvals.length === 0 || !callId || !sessionId) return EMPTY_APPROVALS;
+  return approvals.filter((entry) => {
+    if (!entry || entry.answerable === false || entry.roomId || entry.taskId) return false;
+    if (entry.callId !== callId) return false;
+    if (entry.sessionId !== sessionId) return false;
+    const belongs = botId ? entry.botId === botId : !entry.botId;
+    if (!belongs) return false;
+    if (typeof entry.callTurn === "number" && typeof turn === "number" && entry.callTurn !== turn) return false;
+    return true;
+  });
 }
 function isApprovalDrawnInAny(cardsState, sessionIds, entry) {
   if (!cardsState || !entry || !Array.isArray(sessionIds)) return false;
@@ -48346,6 +48524,8 @@ function foregroundApprovalsOf(approvals, botId, sessionId = null, subagentSessi
 // src/client/approval-card.js
 var import_react21 = require("react");
 init_i18n();
+var SHELL_TOOLS = /* @__PURE__ */ new Set(["bash", "pwsh", "vault_shell", "shell"]);
+var FILE_EDIT_TOOLS = /* @__PURE__ */ new Set(["write", "edit", "apply_patch"]);
 function isEditableElement(node) {
   if (!node || typeof node !== "object") return false;
   if (node.isContentEditable === true) return true;
@@ -48393,8 +48573,23 @@ function matchApprovalShortcut(event, {
   return null;
 }
 var textOf = (value) => typeof value === "string" && value.trim() !== "" ? value : "";
+function approvalQuestionTitle(approval, botName = "") {
+  const tool = textOf(approval?.tool) || textOf(approval?.toolName);
+  const name = textOf(botName);
+  if (SHELL_TOOLS.has(tool)) {
+    return name ? t("Allow {name} to run this command?", { name }) : t("Allow running this command?");
+  }
+  if (FILE_EDIT_TOOLS.has(tool)) {
+    return name ? t("Allow {name} to edit this file?", { name }) : t("Allow editing this file?");
+  }
+  if (tool) {
+    return name ? t("Allow {name} to use {tool}?", { name, tool }) : t("Allow using {tool}?", { tool });
+  }
+  return name ? t("Allow {name} to continue?", { name }) : t("Waiting for approval");
+}
 function ToolApprovalCard({
   approval: rawApproval,
+  botName = "",
   actions,
   onAnswer = null,
   readOnly = false,
@@ -48413,6 +48608,7 @@ function ToolApprovalCard({
   const compositionEndedRef = (0, import_react21.useRef)(false);
   const canAlways = Boolean(approval.alwaysAllow) && !readOnly;
   const answerable = approval.answerable !== false;
+  const allowShortcuts = Boolean(shortcuts) && !readOnly && answerable;
   const send = (0, import_react21.useCallback)((choice) => {
     if (choice === "always" && !canAlways) return void 0;
     if (typeof onAnswer === "function") return onAnswer(choice);
@@ -48420,7 +48616,7 @@ function ToolApprovalCard({
   }, [onAnswer, actions, approval.id, canAlways]);
   const { busy, error, run: answer } = useCardAction(send, { readOnly, keepBusyOnSuccess: true });
   const onKeyDown = (0, import_react21.useCallback)((event) => {
-    if (!shortcuts || busy || readOnly || !answerable) return;
+    if (!allowShortcuts || busy) return;
     const choice = matchApprovalShortcut(event, {
       cardEl: cardRef.current ?? event.currentTarget,
       composing: composingRef.current,
@@ -48430,31 +48626,31 @@ function ToolApprovalCard({
     event.preventDefault();
     event.stopPropagation();
     void answer(choice);
-  }, [shortcuts, busy, readOnly, answerable, answer]);
+  }, [allowShortcuts, busy, answer]);
   const code = textOf(approval.detail?.code);
   const detailText = textOf(approval.detail?.text);
   const reason = cleanApprovalReason(approval, detailText);
   const scopeText = canAlways ? alwaysAllowScopeLabel(approval.alwaysAllow) : "";
   const reviewNote = approval.review ? approval.review.status === "reviewing" ? t("Reviewing this action…") : approval.review.reason || "" : "";
-  const tool = approval.taskTitle && approval.tool ? `${approval.taskTitle} · ${approval.tool}` : approval.tool || approval.taskTitle || "";
-  const shownTitle = title ?? t("Waiting for approval");
-  const keys = shortcuts && !readOnly;
+  const shownTitle = title ?? approvalQuestionTitle(approval, icon4 || headMeta ? "" : botName);
+  const shownDetail = detailText && (typeof shownTitle !== "string" || detailText.trim() !== shownTitle.trim()) ? detailText : null;
+  const taskBadge = textOf(approval.taskTitle);
   const off = busy || readOnly;
   return (0, import_react21.createElement)(
     DeepView,
     {
       as: "div",
       cardRef,
-      className: ["bt-approval", shortcuts ? "bt-approval-focus" : "", className].filter(Boolean).join(" "),
+      className: ["bt-approval", className].filter(Boolean).join(" "),
       dataAttrs: { "data-approval-card": "" },
-      role: shortcuts ? "region" : "group",
-      tabIndex: shortcuts && !readOnly ? 0 : void 0,
-      dotTone: icon4 ? null : "star",
+      role: allowShortcuts ? "region" : "group",
+      tabIndex: allowShortcuts ? 0 : void 0,
       icon: icon4,
       title: shownTitle,
+      detail: shownDetail,
       ariaLabel: ariaLabel ?? void 0,
       headMeta,
-      badge: tool ? (0, import_react21.createElement)("span", { className: "bt-approval-tool", title: tool }, tool) : null,
+      badge: taskBadge ? (0, import_react21.createElement)("span", { className: "bt-q-badge", title: taskBadge }, taskBadge) : null,
       busy,
       error,
       onKeyDown,
@@ -48470,10 +48666,10 @@ function ToolApprovalCard({
         compositionEndedRef.current = true;
       },
       buttons: answerable ? [
-        { key: "reject", label: t("Reject"), variant: "secondary", kbd: keys ? "Esc" : void 0, disabled: off, onClick: () => {
+        { key: "reject", label: t("Reject"), variant: "secondary", kbd: allowShortcuts ? "Esc" : void 0, disabled: off, onClick: () => {
           void answer("reject");
         } },
-        { key: "allow", label: t("Allow once"), variant: "primary", kbd: keys ? "↵" : void 0, disabled: off, onClick: () => {
+        { key: "allow", label: t("Allow once"), variant: "primary", kbd: allowShortcuts ? "↵" : void 0, disabled: off, onClick: () => {
           void answer("allow");
         } },
         canAlways ? { key: "always", label: t("Always allow"), variant: "secondary", disabled: off, onClick: () => {
@@ -48482,11 +48678,41 @@ function ToolApprovalCard({
       ] : onOpenChat ? [{ key: "open", label: openChatLabel || t("Open chat"), variant: "secondary", onClick: onOpenChat }] : null
     },
     code ? (0, import_react21.createElement)(DeepViewCode, { label: null, text: code, copyable: false }) : null,
-    detailText && (typeof shownTitle !== "string" || detailText.trim() !== shownTitle.trim()) ? (0, import_react21.createElement)("p", { className: "bt-approval-text" }, detailText) : null,
     reason ? (0, import_react21.createElement)("p", { className: "bt-approval-reason" }, reason) : null,
     reviewNote ? (0, import_react21.createElement)("p", { className: "bt-approval-review", role: "status" }, reviewNote) : null,
     scopeText ? (0, import_react21.createElement)("p", { className: "bt-approval-scope" }, scopeText) : null
   );
+}
+function InlineToolApprovals({
+  approvals,
+  sessionId,
+  botName = "",
+  actions,
+  readOnly = false
+}) {
+  const list = Array.isArray(approvals) ? approvals : [];
+  const noteKeysKey = [...new Set(list.flatMap(approvalNoteKeys))].join("\0");
+  (0, import_react21.useLayoutEffect)(() => {
+    if (!sessionId || !noteKeysKey || typeof actions?.noteCards !== "function") return void 0;
+    const keys = noteKeysKey.split("\0").filter(Boolean);
+    if (keys.length === 0) return void 0;
+    actions.noteCards(sessionId, keys, 1);
+    return () => {
+      actions.noteCards(sessionId, keys, -1);
+    };
+  }, [actions, sessionId, noteKeysKey]);
+  if (list.length === 0) return null;
+  return list.map((entry) => (0, import_react21.createElement)(
+    "div",
+    { key: entry.id, className: "bt-q-inline" },
+    (0, import_react21.createElement)(ToolApprovalCard, {
+      approval: entry,
+      botName,
+      actions,
+      readOnly,
+      shortcuts: !readOnly
+    })
+  ));
 }
 function AppAccessCard({ ask, botName, actions, readOnly = false, onAnswer = null, icon: icon4 = null, headMeta = null, className = "", ...frame3 }) {
   const name = botName ?? ask.botName ?? t("a Bot");
@@ -48497,7 +48723,6 @@ function AppAccessCard({ ask, botName, actions, readOnly = false, onAnswer = nul
     ...frame3,
     className: ["bt-approval", className].filter(Boolean).join(" "),
     icon: icon4,
-    dotTone: icon4 ? null : "star",
     headMeta,
     busy,
     error,
@@ -48526,20 +48751,15 @@ function AppAccessCard({ ask, botName, actions, readOnly = false, onAnswer = nul
   });
 }
 var APPROVAL_CARD_CSS = `
-.bt-q.bt-approval{gap:8px}
-.bt-q.bt-approval>.bt-q-foot{margin-top:4px}
+.bt-q.bt-approval{gap:10px}
+.bt-q.bt-approval>.bt-q-foot{margin-top:2px}
 .bt-q.bt-approval-fill{width:100%;max-width:none;margin:0;box-sizing:border-box}
 /* Inside a panel that already frames it (the background task deck), the card drops its own frame. */
 .bt-q.bt-approval-flat{padding:0;border:0;border-radius:0;background:none;box-shadow:none}
-.bt-q.bt-approval-flat .bt-card-dot{display:none}
-.bt-q.bt-approval-focus{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bt-star) 35%,var(--bt-line)),0 2px 8px -1px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04)}
-.bt-q.bt-approval-focus:focus-within{box-shadow:inset 0 0 0 1.5px var(--bt-accent),0 2px 8px -1px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04)}
 .bt-q.bt-approval:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
-.bt-approval-tool{margin-left:auto;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px 8px;border-radius:999px;background:var(--bt-hover);font-family:var(--bt-mono);font-size:11px;line-height:16px;color:var(--bt-ink-2)}
-.bt-approval-code{margin:0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-ink) 4%,var(--bt-main));font-family:var(--bt-mono);font-size:12px;line-height:18px;color:var(--bt-ink);max-height:160px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
-.bt-approval-text,.bt-approval-reason{margin:0;font-size:13px;line-height:18px;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-approval-reason{margin:0;font-size:13px;line-height:18px;color:var(--bt-ink-2);overflow-wrap:anywhere}
 .bt-approval-review{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink-3);overflow-wrap:anywhere}
-.bt-approval-scope{margin:0;padding:6px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-accent) 8%,transparent);font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-approval-scope{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
 .bt-approval .bt-card-kbd{display:none}
 .bt-approval:focus-within .bt-card-kbd{display:inline-flex}
 .bt-approval .bt-q-btn:disabled,.bt-approval .bt-q-submit:disabled{opacity:.5;cursor:default}
@@ -61242,6 +61462,300 @@ function metaToolTextName(text) {
   return metaToolName(first);
 }
 
+// src/shared/text-count.js
+var FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
+var FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+var HORIZONTAL_RULE = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+var TABLE_SEP = /^ {0,3}\|?(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*$/;
+var AUTOLINK = /<((?:https?:\/\/|mailto:)[^<>\s]+)>/gi;
+var WORD_CHAR2 = /[\p{L}\p{N}]/u;
+var ESCAPABLE_CHARS = new Set("\\`*_{}[]()#+-.!~|<>");
+function closesFence(line, marker) {
+  const match = FENCE_CLOSE.exec(line)?.[1];
+  return match !== void 0 && match[0] === marker[0] && match.length >= marker.length;
+}
+var isSpace = (ch) => ch === " " || ch === "	" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v";
+function isWordAt(text, index, backward) {
+  if (index < 0 || index >= text.length) return false;
+  const code = text.charCodeAt(index);
+  if (backward && code >= 56320 && code <= 57343 && index > 0) {
+    const hi = text.charCodeAt(index - 1);
+    if (hi >= 55296 && hi <= 56319) return WORD_CHAR2.test(text.slice(index - 1, index + 1));
+  }
+  if (!backward && code >= 55296 && code <= 56319 && index + 1 < text.length) {
+    const lo = text.charCodeAt(index + 1);
+    if (lo >= 56320 && lo <= 57343) return WORD_CHAR2.test(text.slice(index, index + 2));
+  }
+  return WORD_CHAR2.test(text[index]);
+}
+function maskInlineCodeAndEscapes(line) {
+  const hasTick = line.includes("`");
+  const hasSlash = line.includes("\\");
+  if (!hasTick && !hasSlash) return { masked: line, spans: null, open: "", close: "" };
+  let open = "";
+  while (line.includes(open)) open += "";
+  let close = "";
+  while (line.includes(close)) close += "";
+  const runsByLen = /* @__PURE__ */ new Map();
+  if (hasTick) {
+    let i2 = 0;
+    while (i2 < line.length) {
+      if (line[i2] === "`") {
+        let run2 = 1;
+        while (i2 + run2 < line.length && line[i2 + run2] === "`") run2 += 1;
+        let list = runsByLen.get(run2);
+        if (list === void 0) {
+          list = [];
+          runsByLen.set(run2, list);
+        }
+        list.push(i2);
+        i2 += run2;
+        continue;
+      }
+      i2 += 1;
+    }
+  }
+  const cursorByLen = /* @__PURE__ */ new Map();
+  const spans = [];
+  const chunks = [];
+  let chunkStart = 0;
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === "\\" && i + 1 < line.length && ESCAPABLE_CHARS.has(line[i + 1])) {
+      if (i > chunkStart) chunks.push(line.slice(chunkStart, i));
+      const idx = spans.length;
+      spans.push(line[i + 1]);
+      chunks.push(`${open}${idx}${close}`);
+      i += 2;
+      chunkStart = i;
+      continue;
+    }
+    if (line[i] === "`") {
+      let run2 = 1;
+      while (i + run2 < line.length && line[i + run2] === "`") run2 += 1;
+      const list = runsByLen.get(run2);
+      let cur = cursorByLen.get(run2) ?? 0;
+      while (list !== void 0 && cur < list.length && list[cur] <= i) cur += 1;
+      if (list !== void 0 && cur < list.length) {
+        const end = list[cur];
+        cursorByLen.set(run2, cur + 1);
+        let code = line.slice(i + run2, end);
+        if (code.length >= 2 && code[0] === " " && code[code.length - 1] === " " && /[^ ]/.test(code)) {
+          code = code.slice(1, -1);
+        }
+        if (i > chunkStart) chunks.push(line.slice(chunkStart, i));
+        const idx = spans.length;
+        spans.push(code);
+        chunks.push(`${open}${idx}${close}`);
+        i = end + run2;
+        chunkStart = i;
+        continue;
+      }
+      cursorByLen.set(run2, cur);
+      i += run2;
+      continue;
+    }
+    i += 1;
+  }
+  if (spans.length === 0) return { masked: line, spans: null, open: "", close: "" };
+  if (chunkStart < line.length) chunks.push(line.slice(chunkStart));
+  return { masked: chunks.join(""), spans, open, close };
+}
+function unmaskSpans(text, spans, open, close) {
+  if (spans === null) return text;
+  const chunks = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf(open, cursor);
+    if (start === -1) {
+      chunks.push(text.slice(cursor));
+      break;
+    }
+    const end = text.indexOf(close, start + open.length);
+    if (end === -1) {
+      chunks.push(text.slice(cursor));
+      break;
+    }
+    if (start > cursor) chunks.push(text.slice(cursor, start));
+    const idx = Number(text.slice(start + open.length, end));
+    chunks.push(Number.isInteger(idx) && idx >= 0 && idx < spans.length ? spans[idx] : text.slice(start, end + close.length));
+    cursor = end + close.length;
+  }
+  return chunks.join("");
+}
+function stripLinksAndImages(segment) {
+  if (!segment.includes("[")) return segment;
+  const bracketMatch = /* @__PURE__ */ new Map();
+  const parenMatch = /* @__PURE__ */ new Map();
+  const bStack = [];
+  const pStack = [];
+  for (let i = 0; i < segment.length; i += 1) {
+    const ch = segment[i];
+    if (ch === "[") bStack.push(i);
+    else if (ch === "]" && bStack.length > 0) bracketMatch.set(bStack.pop(), i);
+    else if (ch === "(") pStack.push(i);
+    else if (ch === ")" && pStack.length > 0) parenMatch.set(pStack.pop(), i);
+  }
+  if (bracketMatch.size === 0) return segment;
+  const chunks = [];
+  const stack = [{ start: 0, end: segment.length }];
+  while (stack.length > 0) {
+    const { start, end } = stack.pop();
+    let chunkStart = start;
+    let i = start;
+    while (i < end) {
+      const isImage = segment[i] === "!" && i + 1 < end && segment[i + 1] === "[";
+      const isLink = segment[i] === "[";
+      if (!isImage && !isLink) {
+        i += 1;
+        continue;
+      }
+      const openBracket = isImage ? i + 1 : i;
+      const labelEnd = bracketMatch.get(openBracket);
+      if (labelEnd !== void 0 && labelEnd < end) {
+        const afterLabel = labelEnd + 1;
+        let closeEnd = -1;
+        if (afterLabel < end && segment[afterLabel] === "(") {
+          const closeParen = parenMatch.get(afterLabel);
+          if (closeParen !== void 0 && closeParen < end) closeEnd = closeParen + 1;
+        } else if (afterLabel < end && segment[afterLabel] === "[") {
+          const refEnd = bracketMatch.get(afterLabel);
+          if (refEnd !== void 0 && refEnd < end) closeEnd = refEnd + 1;
+        }
+        if (closeEnd !== -1) {
+          if (i > chunkStart) chunks.push(segment.slice(chunkStart, i));
+          const labelStart = openBracket + 1;
+          if (isImage) {
+            chunks.push(segment.slice(labelStart, labelEnd));
+            i = closeEnd;
+            chunkStart = i;
+            continue;
+          }
+          if (closeEnd < end) stack.push({ start: closeEnd, end });
+          if (labelStart < labelEnd) stack.push({ start: labelStart, end: labelEnd });
+          chunkStart = end;
+          break;
+        }
+      }
+      i += 1;
+    }
+    if (chunkStart < end) chunks.push(segment.slice(chunkStart, end));
+  }
+  return chunks.join("");
+}
+function stripDelim(text, delim, checkWordBoundary) {
+  if (!text.includes(delim)) return text;
+  const ch = delim[0];
+  const d = delim.length;
+  const chunks = [];
+  let emitFrom = 0;
+  let openPos = -1;
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] !== ch) {
+      i += 1;
+      continue;
+    }
+    let run2 = 1;
+    while (i + run2 < text.length && text[i + run2] === ch) run2 += 1;
+    if (run2 === d) {
+      const before = i > 0 ? text[i - 1] : "";
+      const after = i + d < text.length ? text[i + d] : "";
+      const canClose = openPos !== -1 && i > openPos + d && before !== "" && !isSpace(before) && (!checkWordBoundary || !isWordAt(text, i + d, false));
+      if (canClose) {
+        if (openPos > emitFrom) chunks.push(text.slice(emitFrom, openPos));
+        chunks.push(text.slice(openPos + d, i));
+        emitFrom = i + d;
+        openPos = -1;
+      } else if (openPos === -1) {
+        const canOpen = after !== "" && !isSpace(after) && (!checkWordBoundary || !isWordAt(text, i - 1, true));
+        if (canOpen) openPos = i;
+      }
+    }
+    i += run2;
+  }
+  if (emitFrom === 0) return text;
+  if (emitFrom < text.length) chunks.push(text.slice(emitFrom));
+  return chunks.join("");
+}
+function stripEmphasis(segment) {
+  let text = segment.includes("<") ? segment.replace(AUTOLINK, "$1") : segment;
+  text = stripDelim(text, "~~", false);
+  text = stripDelim(text, "***", false);
+  text = stripDelim(text, "**", false);
+  text = stripDelim(text, "*", false);
+  text = stripDelim(text, "___", true);
+  text = stripDelim(text, "__", true);
+  text = stripDelim(text, "_", true);
+  return text;
+}
+function stripTablePipes(line) {
+  const trimmed2 = line.trim();
+  if (!trimmed2.includes("|")) return line;
+  if (!trimmed2.startsWith("|") && !trimmed2.endsWith("|")) return line;
+  const inner = trimmed2.replace(/^\|/, "").replace(/\|$/, "");
+  return inner.split("|").map((cell) => cell.trim()).join(" ");
+}
+function plainMarkdownText(raw) {
+  if (typeof raw !== "string" || raw === "") return "";
+  const lines = raw.replace(/\r\n?/g, "\n").split("\n");
+  const kept = [];
+  let openFence = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (openFence !== null) {
+      if (closesFence(line, openFence)) {
+        openFence = null;
+        continue;
+      }
+      kept.push(line);
+      continue;
+    }
+    const fence = FENCE_OPEN.exec(line)?.[1];
+    if (fence !== void 0) {
+      openFence = fence;
+      continue;
+    }
+    if (HORIZONTAL_RULE.test(line) || TABLE_SEP.test(line)) continue;
+    let body = line.replace(/^(?:[ \t]*>[ \t]?)+/, "");
+    if (/^ {0,3}#{1,6}[ \t]+/.test(body)) {
+      body = body.replace(/^ {0,3}#{1,6}[ \t]+/, "").replace(/[ \t]+#+[ \t]*$/, "");
+    } else if (/^[ \t]*[-+*][ \t]+\[[ xX]\][ \t]+/.test(body)) {
+      body = body.replace(/^[ \t]*[-+*][ \t]+\[[ xX]\][ \t]+/, "");
+    } else if (/^[ \t]*[-+*][ \t]+/.test(body)) {
+      body = body.replace(/^[ \t]*[-+*][ \t]+/, "");
+    } else if (/^[ \t]*\d+[.)][ \t]+/.test(body)) {
+      body = body.replace(/^[ \t]*\d+[.)][ \t]+/, "");
+    }
+    const { masked, spans, open, close } = maskInlineCodeAndEscapes(body);
+    const stripped = stripEmphasis(stripLinksAndImages(stripTablePipes(masked)));
+    kept.push(unmaskSpans(stripped, spans, open, close));
+  }
+  return kept.join("\n");
+}
+function codePointCount(text) {
+  if (typeof text !== "string" || text === "") return 0;
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 55296 && code <= 56319 && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 56320 && next <= 57343) i += 1;
+    }
+    count += 1;
+  }
+  return count;
+}
+function visibleCharCount(text, { markdown = false } = {}) {
+  if (typeof text !== "string" || text === "") return 0;
+  try {
+    const normalized2 = markdown ? plainMarkdownText(text) : text.replace(/\r\n?/g, "\n");
+    return codePointCount(normalized2);
+  } catch {
+    return codePointCount(text.replace(/\r\n?/g, "\n"));
+  }
+}
+
 // src/client/fold.js
 var import_react49 = require("react");
 init_i18n();
@@ -61358,6 +61872,16 @@ function useFold(text, { limit = FOLD_AT, whole: whole2, live = false, markdown 
   const cut = whole2 !== void 0 && whole2.length > text.length;
   const effectiveLimit = !cut && markdown && limit === FOLD_AT && text.length <= FOLD_HUGE.chars && hasCompleteUiFence(text) ? FOLD_HUGE : limit;
   const view = (0, import_react49.useMemo)(() => live ? null : foldView(text, cut ? ALWAYS : effectiveLimit, markdown), [text, live, effectiveLimit, markdown, cut]);
+  const visibleCount = (0, import_react49.useMemo)(() => {
+    if (view === null) return 0;
+    if (cut) return Number.isFinite(whole2?.displayLength) ? whole2.displayLength : whole2.length;
+    return visibleCharCount(text, { markdown });
+  }, [view, cut, whole2?.displayLength, whole2?.length, text, markdown]);
+  const loaded = typeof read?.text === "string" ? read : void 0;
+  const loadedCount = (0, import_react49.useMemo)(
+    () => loaded !== void 0 && !loaded.whole && loaded.text.length > text.length ? visibleCharCount(loaded.text, { markdown }) : null,
+    [loaded, text.length, markdown]
+  );
   if (view === null) return { shown: text, control: null, shownMentionRefs: mentionRefs };
   const readWhole = async () => {
     if (typeof read?.text === "string") return read;
@@ -61373,7 +61897,7 @@ function useFold(text, { limit = FOLD_AT, whole: whole2, live = false, markdown 
     return full2;
   };
   const shown = code === void 0 ? view.head : view.prose;
-  const count = (cut ? whole2.length : text.length).toLocaleString();
+  const count = visibleCount.toLocaleString();
   if (!open) {
     const show2 = async () => {
       setOpen(true);
@@ -61388,8 +61912,7 @@ function useFold(text, { limit = FOLD_AT, whole: whole2, live = false, markdown 
       control: (0, import_react49.createElement)("span", { className: "bt-fold" }, (0, import_react49.createElement)("button", { type: "button", className: "bt-more", onClick: show2 }, t("Show all · {count} characters", { count })))
     };
   }
-  const loaded = typeof read?.text === "string" ? read : void 0;
-  const note = !cut || read === void 0 || read === "loading" || loaded?.whole ? null : loaded !== void 0 && loaded.text.length > text.length ? t("Showing the first {count} characters", { count: loaded.text.length.toLocaleString() }) : t("Only the start of this message is kept here");
+  const note = !cut || read === void 0 || read === "loading" || loaded?.whole ? null : loadedCount !== null ? t("Showing the first {count} characters", { count: loadedCount.toLocaleString() }) : t("Only the start of this message is kept here");
   return {
     shown: loaded?.text ?? text,
     shownMentionRefs: loaded === void 0 ? mentionRefs : whole2?.mentionRefs ?? mentionRefs,
@@ -62807,7 +63330,7 @@ var useNullUi = () => null;
 var EMPTY_PICKED = [];
 var ASSISTANT_ROSTER_FIELDS = ["bots", "byId", "roomsById", "exchangeTurns", "prefs"];
 var TRIGGER_ROSTER_FIELDS = ["bots", "byId", "roomsById", "exchangeTurns", "prefs", "closedCards"];
-var TOOL_ROSTER_FIELDS = ["bots", "byId", "rooms", "roomsById", "exchangeTurns", "prefs", "closedCards", "questions", "views", "secrets", "secretRequests", "connectors", "connectorRequests", "mailRequests", "browser", "computer"];
+var TOOL_ROSTER_FIELDS = ["bots", "byId", "rooms", "roomsById", "exchangeTurns", "prefs", "readOnly", "closedCards", "questions", "views", "secrets", "secretRequests", "connectors", "connectorRequests", "mailRequests", "browser", "computer"];
 var sameStringList = (a, b2) => a === b2 || Array.isArray(a) && Array.isArray(b2) && a.length === b2.length && a.every((item, i) => item === b2[i]);
 var sameLegacyEntry = (a, b2) => {
   if (a === b2) return true;
@@ -63241,7 +63764,14 @@ function useFileMentions({ node, openFile, fileMentions, useTurnData }) {
     return tail?.closing?.finalNode.seq === seq ? fileMentions({ turn, seq, openFile }) : void 0;
   }, [fileMentions, openFile, seq, tail, turn]);
 }
-function AssistantCell({ node, groupPart, sessionId, openFile, fileMentions, useTurnData, useRoster, useUi, useTurnSteps, useTurnContext, actions }) {
+function liveThinkingAt({ thinking, ms, turnAt }) {
+  if (thinking === void 0) return void 0;
+  if (typeof thinking.time === "number" && Number.isFinite(thinking.time) && thinking.time > 0) {
+    return thinking.time - (ms ?? 0);
+  }
+  return typeof turnAt === "number" && Number.isFinite(turnAt) && turnAt > 0 ? turnAt : void 0;
+}
+function AssistantCell({ node, groupPart, sessionId, openFile, fileMentions, useTurnData, useRoster, useUi, useWork, useTurnSteps, useTurnContext, actions }) {
   const roster = useRosterPick(useRoster, ASSISTANT_ROSTER_FIELDS);
   const data = node.data;
   const steps = useTurnSteps(String(data.turn));
@@ -63259,6 +63789,7 @@ function AssistantCell({ node, groupPart, sessionId, openFile, fileMentions, use
   const liveActivity = groupPart === "response" || !running ? void 0 : stepLiveActivity(data);
   const thinking = groupPart === "response" || !shown ? void 0 : thinkingStep(members);
   const ms = useThinkingMs({ sessionId, turn: data.turn, settledSteps: members.filter((step) => step.status !== "running").length, skip: hidden || reasoning === "" });
+  const serverTurnAt = useWork?.((work) => thinking !== void 0 ? work?.turns?.[sessionId] : void 0);
   const hasSubagent = running && data.blocks.some((block) => block.kind === "reasoning" && String(block.text ?? "").includes("▸ Subagent"));
   const textLen = hasSubagent ? texts2.reduce((sum, text) => sum + text.length, 0) : 0;
   useLiveNote(actions, sessionId, `text:${node.key ?? data.seq}`, !hidden && running && texts2.length > 0 ? hasSubagent ? { text: true, len: textLen } : { text: true } : null);
@@ -63295,7 +63826,7 @@ function AssistantCell({ node, groupPart, sessionId, openFile, fileMentions, use
       textInteractionSource,
       // The live clock counts the settled steps too: backing `at` by the settled
       // time makes one Elapsed show settled + running.
-      ...thinking !== void 0 ? { at: typeof thinking.time === "number" ? thinking.time - (ms ?? 0) : void 0 } : { ms }
+      ...thinking !== void 0 ? { at: liveThinkingAt({ thinking, ms, turnAt: serverTurnAt }) } : { ms }
     }) : null,
     texts2.length ? (() => {
       const eventSeq = data.finalNode?.seq ?? data.seq;
@@ -64003,12 +64534,18 @@ function stableFallbackBot(row, id, name, color) {
 function stableWhole(row, actions) {
   if (!row.file) return void 0;
   let cached = wholeLoaderCache.get(row);
-  if (!cached || cached.file !== row.file || cached.length !== row.length || cached.actions !== actions) {
+  if (!cached || cached.file !== row.file || cached.length !== row.length || cached.displayLength !== row.displayLength || cached.actions !== actions) {
     cached = {
       file: row.file,
       length: row.length,
+      displayLength: row.displayLength,
       actions,
-      value: { length: row.length, load: () => actions.fileText(row.file), mentionRefs: row.wholePostMentionRefs }
+      value: {
+        length: row.length,
+        ...Number.isFinite(row.displayLength) ? { displayLength: row.displayLength } : {},
+        load: () => actions.fileText(row.file),
+        mentionRefs: row.wholePostMentionRefs
+      }
     };
     wholeLoaderCache.set(row, cached);
   }
@@ -64353,7 +64890,12 @@ function TriggerCell({ node, sessionId, openFile, useRoster, useSessions, useTur
           messageId: postMessageId,
           changes: source.changes,
           mentionRefs: source.postMentionRefs ?? legacyPostMentions?.post,
-          whole: file ? { length: source.length, load: () => actions.fileText(file), mentionRefs: source.wholePostMentionRefs ?? legacyPostMentions?.wholePost } : void 0
+          whole: file ? {
+            length: source.length,
+            ...Number.isFinite(source.displayLength) ? { displayLength: source.displayLength } : {},
+            load: () => actions.fileText(file),
+            mentionRefs: source.wholePostMentionRefs ?? legacyPostMentions?.wholePost
+          } : void 0
         });
       }
       if (source.role === "report") {
@@ -65218,21 +65760,51 @@ function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHel
   const safeRoot = root && typeof root === "object" ? root : null;
   const turn = node?.location?.turn?.turn ?? safeRoot?.turn;
   const hidden = isHiddenTurn(roster, sessionId, turn);
-  const findBot = (nameOrId) => roster?.byId?.[nameOrId] ?? (Array.isArray(roster?.bots) ? roster.bots.find((bot) => typeof bot?.name === "string" && bot.name.toLowerCase() === String(nameOrId ?? "").toLowerCase()) : void 0);
+  const findBot = (nameOrId) => roster?.byId?.[nameOrId] ?? (Array.isArray(roster?.bots) ? roster.bots.find((bot2) => typeof bot2?.name === "string" && bot2.name.toLowerCase() === String(nameOrId ?? "").toLowerCase()) : void 0);
   const closed = roster?.closedCards?.[sessionId];
   const calls = !safeRoot ? [] : hidden ? callTree(safeRoot).filter((call2) => (toolName(call2) === "ask_user" || toolName(call2) === "show_view") && call2.callId && closed?.[call2.callId] !== void 0) : callTree(safeRoot);
   const drawn = calls.filter((call2) => DRAWN.has(toolName(call2)) || isComputerCall(toolName(call2)));
+  const bot = roster?.byId?.[sessionId];
+  const readOnly = Boolean(roster?.readOnly);
+  const isSettledCall = (call2) => call2?.kind === "tool-result" || call2?.phase === "result";
+  const liveCallIds = !hidden ? calls.filter((call2) => !isSettledCall(call2) && call2.callId).map((call2) => call2.callId) : [];
+  const callIdsKey = liveCallIds.join("\0");
+  const inlineApprovalsKey = useWork?.((work) => {
+    if (hidden || !bot || !callIdsKey || !Array.isArray(work?.approvals) || work.approvals.length === 0) return "";
+    const matched = [];
+    for (const cid of callIdsKey.split("\0")) {
+      for (const entry of matchCallApprovals(work.approvals, { sessionId, botId: bot.id, callId: cid, turn })) {
+        matched.push(entry);
+      }
+    }
+    return matched.length > 0 ? JSON.stringify(matched) : "";
+  }) ?? "";
+  const inlineApprovals = (0, import_react54.useMemo)(() => inlineApprovalsKey ? JSON.parse(inlineApprovalsKey) : [], [inlineApprovalsKey]);
   const running = !safeRoot || safeRoot.kind === "tool-result" ? void 0 : calls.findLast((call2) => call2.kind !== "tool-result");
-  const note = running ? toolActivity(toolName(running), toolArgs(running).text, findBot, roster?.byId?.[sessionId]) : null;
+  const note = running ? toolActivity(toolName(running), toolArgs(running).text, findBot, bot) : null;
   useLiveNote(actions, sessionId, `tool:${safeRoot?.callId ?? node?.key ?? ""}`, note);
   useShownCards(actions, sessionId, drawn.filter((call2) => (CARDS.has(toolName(call2)) || isComputerCall(toolName(call2))) && call2.callId).map((call2) => call2.callId));
-  if (drawn.length === 0) return (0, import_react54.createElement)(CellEmpty);
+  const visibleCalls = inlineApprovals.length === 0 ? drawn : calls.filter((call2) => DRAWN.has(toolName(call2)) || isComputerCall(toolName(call2)) || !isSettledCall(call2) && matchCallApprovals(inlineApprovals, { sessionId, botId: bot?.id, callId: call2.callId, turn }).length > 0);
+  if (visibleCalls.length === 0) return (0, import_react54.createElement)(CellEmpty);
   const env = { sessionId, roster, actions, useRoster, useUi, useWork, findBot, heldCards, openFile, hooks: { useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer } };
-  return (0, import_react54.createElement)(import_react54.Fragment, null, drawn.map((call2, index) => {
+  return (0, import_react54.createElement)(import_react54.Fragment, null, visibleCalls.map((call2, index) => {
     const key = call2.callId ?? index;
     const name = toolName(call2) || "tool";
+    const isDrawn = DRAWN.has(name) || isComputerCall(name);
+    const callApprovals = inlineApprovals.length > 0 && !isSettledCall(call2) ? matchCallApprovals(inlineApprovals, { sessionId, botId: bot?.id, callId: call2.callId, turn }) : [];
     return safeRenderCard(
-      () => (0, import_react54.createElement)(import_react54.Fragment, { key }, renderCall(call2, env)),
+      () => (0, import_react54.createElement)(
+        import_react54.Fragment,
+        { key },
+        isDrawn ? renderCall(call2, env) : null,
+        callApprovals.length > 0 ? (0, import_react54.createElement)(InlineToolApprovals, {
+          approvals: callApprovals,
+          sessionId,
+          botName: bot?.name ?? "",
+          actions,
+          readOnly
+        }) : null
+      ),
       { key, name, resetKey: `${sessionId ?? ""}:${key}:${call2.kind ?? call2.phase ?? ""}`, actions }
     );
   }));
@@ -65241,6 +65813,7 @@ function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHel
 // src/client/activity-row.js
 var import_react55 = require("react");
 var import_react_dom12 = require("react-dom");
+init_text();
 init_i18n();
 var PHRASE_HOLD_MS = 800;
 var STREAM_PAUSE_MS = 3e3;
@@ -65399,17 +65972,47 @@ function useRowEntrances(replacing) {
     };
   }, []);
 }
+function serverTurnStart({ sessionId, bot, room: room2, agentId, work }) {
+  const validTime = (value) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : void 0;
+  const direct = validTime(work?.turns?.[sessionId]);
+  if (direct !== void 0) return direct;
+  if (room2 !== void 0) {
+    const part = currentPart(room2);
+    const roomTurn = validTime(work?.turns?.[part]) ?? validTime(work?.turns?.[room2.id]);
+    if (roomTurn !== void 0) return roomTurn;
+    const entries2 = (work?.rooms?.[room2.id] ?? []).filter((item) => item?.switching !== true && validTime(item?.since) !== void 0);
+    const active = entries2.filter((item) => item.tool !== "task");
+    const pool = active.length > 0 ? active : entries2;
+    if (pool.length > 0) return Math.min(...pool.map((item) => item.since));
+  }
+  if (bot !== void 0) {
+    const part = currentPart(bot);
+    const botTurn = validTime(work?.turns?.[part]) ?? validTime(work?.turns?.[bot.id]);
+    if (botTurn !== void 0) return botTurn;
+    const entry = work?.bots?.[bot.id];
+    if (entry && entry.roomId === void 0 && entry.switching !== true) {
+      const since = validTime(entry.since);
+      if (since !== void 0) return since;
+    }
+  }
+  if (agentId !== void 0) {
+    const since = validTime(work?.agents?.[agentId]?.since);
+    if (since !== void 0) return since;
+  }
+  return void 0;
+}
 function ActivityIndicator({ sessionId, away = false, useRoster, useSessionStatus, useLive: useLive2, useSession, useWork, actions }) {
   const roster = useRoster((value) => value);
+  const bot = roster.byId[sessionId];
+  const room2 = roster.roomsById[sessionId];
+  const agentId = !bot && !room2 ? roster.agentOf?.[sessionId] : void 0;
   const running = useSessionStatus((map) => map.get(sessionId)?.running === true);
-  const turnAt = useWork?.((work) => work.turns?.[sessionId]);
+  const turnAt = useWork?.((work) => serverTurnStart({ sessionId, bot, room: room2, agentId, work }));
   const runAt = (0, import_react55.useRef)(0);
   if (!running) runAt.current = 0;
   else if (runAt.current === 0) runAt.current = Date.now();
   const steeredAt = useWork?.((work) => work.steered?.[sessionId]);
   const pendingInput = useSession((snapshot) => freshInputAt(snapshot?.pendingSubmissions, steeredAt));
-  const bot = roster.byId[sessionId];
-  const room2 = roster.roomsById[sessionId];
   const moveAt = useWork?.((work) => {
     const entry = bot !== void 0 ? work.bots?.[bot.id] : room2 !== void 0 ? work.rooms?.[room2.id]?.find((item) => item.self === true) : void 0;
     return entry?.switching === true && entry.folder === true && entry.roomId === void 0 ? entry.since : 0;
@@ -82606,7 +83209,34 @@ function parseModelIds(raw) {
   }
   return out;
 }
-function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onExpanded }) {
+function formatLatency(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const rounded = Math.round(ms);
+  if (rounded < 1e3) return `${rounded} ms`;
+  return `${(rounded / 1e3).toFixed(rounded >= 1e4 ? 0 : 1)} s`;
+}
+function testBadgeText(entry) {
+  if (!entry) return "";
+  if (entry.status === "ok") return formatLatency(entry.latencyMs) || t("OK");
+  if (Number.isInteger(entry.statusCode) && entry.statusCode >= 400) return String(entry.statusCode);
+  if (entry.code === "TIMEOUT") return t("Timeout");
+  if (entry.code === "MISSING_CREDENTIAL") return t("No key");
+  return t("Failed");
+}
+function ModelsEditor({
+  detail,
+  draft,
+  update,
+  disabled,
+  discover,
+  discoverCatalog,
+  onTestModel,
+  modelTests,
+  onDismissTest,
+  onNeedEndpoint,
+  expandId,
+  onExpanded
+}) {
   const view = modelRows(detail, draft);
   const editable = view.mode !== "readonly" && !disabled;
   const [open, setOpen] = (0, import_react86.useState)(null);
@@ -82614,6 +83244,7 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
   const [picker, setPicker] = (0, import_react86.useState)(null);
   const [asking, setAsking] = (0, import_react86.useState)(false);
   const [askError, setAskError] = (0, import_react86.useState)("");
+  const [askSource, setAskSource] = (0, import_react86.useState)(null);
   const [addError, setAddError] = (0, import_react86.useState)("");
   const [filter, setFilter] = (0, import_react86.useState)("");
   const [showAll, setShowAll] = (0, import_react86.useState)(false);
@@ -82627,6 +83258,11 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
       mounted2.current = false;
     };
   }, []);
+  (0, import_react86.useEffect)(() => {
+    setAskError("");
+    setAskSource(null);
+    setPicker(null);
+  }, [draft.baseURL, draft.api, draft.key]);
   const order = view.rows.map((row) => row.id).join("\0");
   useFlip(list, order, "[data-flip]:not([data-dragging])");
   useMorph(box, picker === null ? "list" : "picker");
@@ -82652,13 +83288,18 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
     const before = models2[index]?.id;
     models2[index] = next;
     setList(models2);
-    if (open === before && next.id !== before) setOpen(next.id);
+    if (before !== void 0 && next.id !== before) {
+      if (open === before) setOpen(next.id);
+      onDismissTest?.(before);
+    }
   };
   const removeRow = (index) => {
     const models2 = materialize(detail, draft, view.rows);
+    const removedId = models2[index]?.id;
     models2.splice(index, 1);
     setList(models2);
-    setOpen(null);
+    if (open === removedId) setOpen(null);
+    if (removedId !== void 0) onDismissTest?.(removedId);
   };
   const moveRow = (from, to) => {
     if (to < 0 || to >= view.rows.length || from === to) return;
@@ -82692,11 +83333,22 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
     setOpen(ids.length === 1 ? added[0] : null);
     return true;
   };
-  const ask = () => {
+  const canFetchRemote = Boolean(detail.models?.listable);
+  const hasCatalog = detail.models?.hasCatalog !== void 0 ? Boolean(detail.models.hasCatalog) : view.mode === "catalog" || detail.family === "pi-ai" && !detail.declared && (detail.models?.installed?.length ?? 0) > 0;
+  const showAsk = canFetchRemote || hasCatalog || view.mode === "catalog" || detail.family === "pi-ai" && !detail.declared;
+  const ask = (source = canFetchRemote ? "remote" : "catalog") => {
     if (asking) return;
+    if (source === "remote" && (detail.isCustom || detail.declared && !detail.baseURL?.placeholder) && String(draft.baseURL ?? "").trim() === "") {
+      setAskError(t("Enter the endpoint first"));
+      setAskSource("validation");
+      onNeedEndpoint?.();
+      return;
+    }
     setAsking(true);
     setAskError("");
-    void Promise.resolve(discover()).then((candidates) => {
+    setAskSource(source);
+    const runDiscover = source === "catalog" && typeof discoverCatalog === "function" ? discoverCatalog : discover;
+    void Promise.resolve(runDiscover()).then((candidates) => {
       if (!mounted2.current) return;
       const seen = /* @__PURE__ */ new Set();
       const found = (Array.isArray(candidates) ? candidates : []).filter((model) => {
@@ -82708,6 +83360,7 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
         setAskError(t("The endpoint lists no models. Add them by id."));
         return;
       }
+      setAskSource(null);
       setPicker(found);
     }).catch((error) => {
       if (mounted2.current) setAskError(error?.message ?? String(error));
@@ -82736,7 +83389,7 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
   const matched = needle === "" ? indexed : indexed.filter((row) => row.id.toLowerCase().includes(needle) || String(row.model.name ?? row.info?.name ?? "").toLowerCase().includes(needle));
   const shownRows = long && needle === "" && !showAll ? matched.slice(0, SHORT_LIST).concat(open !== null && matched.findIndex((row) => row.id === open) >= SHORT_LIST ? [matched.find((row) => row.id === open)] : []) : matched;
   const hidden = needle === "" ? view.rows.length - shownRows.length : 0;
-  const fetchLabel = detail.declared || detail.isCustom ? t("Fetch models") : t("Choose models");
+  const fetchLabel = canFetchRemote ? t("Fetch models") : t("Choose models");
   const head = (0, import_react86.createElement)(
     "div",
     { className: "bt-la-sec-head" },
@@ -82744,15 +83397,16 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
     editable && picker === null ? (0, import_react86.createElement)(
       "div",
       { className: "bt-pv-sec-actions" },
-      detail.models?.listable || (view.mode === "catalog" || detail.family === "pi-ai" && !detail.declared) ? (0, import_react86.createElement)(
+      showAsk ? (0, import_react86.createElement)(
         "button",
-        { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", disabled: asking, "aria-busy": asking || void 0, onClick: ask },
+        { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", disabled: asking, "aria-busy": asking || void 0, onClick: () => ask(canFetchRemote ? "remote" : "catalog") },
         (0, import_react86.createElement)("span", { className: "bt-pv-spin", "data-on": asking || void 0 }, (0, import_react86.createElement)(RefreshIcon)),
         asking ? t("Asking…") : fetchLabel
       ) : null,
       (0, import_react86.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "aria-expanded": adding, onClick: () => setAdding((value) => !value) }, (0, import_react86.createElement)(PlusIcon), t("Add"))
     ) : null
   );
+  const canDelete = view.rows.length > 1;
   const body = picker !== null ? (0, import_react86.createElement)(ModelPicker, { key: "picker", candidates: picker, rows: view.rows, catalogMode: view.mode === "catalog" && !overridden, keepUnlisted, error: askError, onClearError: () => {
     if (askError) setAskError("");
   }, onCancel: () => {
@@ -82767,6 +83421,12 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
       setAdding(false);
       setAddError("");
     }, error: addError }) : null,
+    askError ? (0, import_react86.createElement)(
+      "div",
+      { className: "bt-pv-row-note bt-pv-note-bar bt-pv-note-top", "data-error": "", role: "alert" },
+      (0, import_react86.createElement)("span", { className: "bt-pv-note-text" }, askError),
+      askSource === "remote" && hasCatalog && typeof discoverCatalog === "function" ? (0, import_react86.createElement)("button", { type: "button", className: "bt-pv-link", disabled: asking, onClick: () => ask("catalog") }, t("Choose built-in models")) : null
+    ) : null,
     long ? (0, import_react86.createElement)(
       "div",
       { className: "bt-pv-filter" },
@@ -82785,7 +83445,12 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
       detail,
       onToggle: (id) => setOpen((current2) => current2 === id ? null : id),
       onMove: moveRow,
+      onRemove: removeRow,
+      canDelete,
       editable,
+      onTestModel,
+      modelTests,
+      onDismissTest,
       onContext: (row, value) => {
         if (value === CUSTOM_CONTEXT) {
           setOpen(row.id);
@@ -82804,7 +83469,9 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
         focusContext: focusContext === row.id,
         onFocused: () => setFocusContext(null),
         taken: new Set(view.rows.filter((other) => other.id !== row.id).map((other) => other.id)),
-        canDelete: view.rows.length > 1,
+        canDelete,
+        onTest: onTestModel ? () => onTestModel(row.id) : void 0,
+        testing: modelTests?.[row.id]?.status === "running",
         onChange: (next) => editRow(index, next),
         onDelete: () => removeRow(index)
       })
@@ -82815,7 +83482,6 @@ function ModelsEditor({ detail, draft, update, disabled, discover, expandId, onE
       { className: "bt-pv-list-foot bt-pv-more" },
       (0, import_react86.createElement)("button", { type: "button", className: "bt-pv-link", onClick: () => setShowAll(true) }, t("Show all {count} models", { count: view.rows.length }))
     ) : null,
-    askError ? (0, import_react86.createElement)("div", { className: "bt-pv-row-note", "data-error": "", role: "alert" }, askError) : null,
     canReset ? (0, import_react86.createElement)(
       "div",
       { className: "bt-pv-list-foot" },
@@ -82889,7 +83555,23 @@ function AddModel({ onAdd, onEdit, onClose, error = "" }) {
     error ? (0, import_react86.createElement)("div", { className: "bt-pv-row-note", "data-error": "", role: "alert" }, error) : null
   );
 }
-function DragList({ listRef, rows: rows2, open, draggable, detail, editable, onToggle, onMove, onContext, renderEditor }) {
+function DragList({
+  listRef,
+  rows: rows2,
+  open,
+  draggable,
+  detail,
+  editable,
+  canDelete,
+  onToggle,
+  onMove,
+  onRemove,
+  onContext,
+  onTestModel,
+  modelTests,
+  onDismissTest,
+  renderEditor
+}) {
   const drag = (0, import_react86.useRef)(null);
   const [dragging, setDragging] = (0, import_react86.useState)(null);
   const positionDragged = () => {
@@ -82946,6 +83628,9 @@ function DragList({ listRef, rows: rows2, open, draggable, detail, editable, onT
       const shownContext = context ?? fallbackContext;
       const name = row.model.name || row.info?.name || row.id;
       const expanded = open === row.id;
+      const rowTest = modelTests?.[row.id];
+      const testing = rowTest?.status === "running";
+      const badge = rowTest && rowTest.status !== "running" ? testBadgeText(rowTest) : "";
       return (0, import_react86.createElement)(
         "div",
         {
@@ -82984,6 +83669,13 @@ function DragList({ listRef, rows: rows2, open, draggable, detail, editable, onT
             { type: "button", className: "bt-pv-model-main", "aria-expanded": expanded, onClick: () => onToggle(row.id) },
             (0, import_react86.createElement)("span", { className: "bt-pv-model-name" }, (0, import_react86.createElement)("span", { className: "bt-pv-model-title" }, name), name !== row.id ? (0, import_react86.createElement)("code", { className: "bt-pv-model-id" }, row.id) : null)
           ),
+          badge ? (0, import_react86.createElement)("span", {
+            className: "bt-pv-test-badge",
+            "data-state": rowTest.status,
+            role: rowTest.status === "ok" ? "status" : void 0,
+            "aria-hidden": rowTest.status === "error" && rowTest.message ? true : void 0,
+            title: rowTest.status === "error" ? rowTest.message || badge : t("Connected · {latency}", { latency: badge })
+          }, rowTest.status === "ok" ? (0, import_react86.createElement)(CheckIcon) : null, badge) : null,
           (0, import_react86.createElement)(
             "span",
             { className: "bt-pv-facts" },
@@ -83001,11 +83693,51 @@ function DragList({ listRef, rows: rows2, open, draggable, detail, editable, onT
             reasoning ? (0, import_react86.createElement)("span", { className: "bt-pv-fact", title: t("Reasoning") }, t("Reasoning")) : null
           ),
           (0, import_react86.createElement)(
-            "button",
-            { type: "button", className: "bt-pv-model-toggle", tabIndex: -1, "aria-hidden": true, onClick: () => onToggle(row.id) },
-            (0, import_react86.createElement)("span", { className: "bt-chevron bt-collapse-chevron", "data-open": expanded || void 0 }, (0, import_react86.createElement)(ChevronDownIcon))
+            "span",
+            { className: "bt-pv-row-actions" },
+            onTestModel ? (0, import_react86.createElement)("button", {
+              type: "button",
+              className: "bt-icon-btn bt-pv-row-btn",
+              "data-testing": testing || void 0,
+              disabled: testing,
+              "aria-busy": testing || void 0,
+              "aria-label": t("Test {name}", { name }),
+              title: testing ? t("Testing…") : t("Test model"),
+              onClick: (event) => {
+                event.stopPropagation();
+                onTestModel(row.id);
+              }
+            }, testing ? (0, import_react86.createElement)("span", { className: "bt-pv-spin", "data-on": "" }, (0, import_react86.createElement)(SpinnerIcon)) : (0, import_react86.createElement)(BoltIcon)) : null,
+            editable ? (0, import_react86.createElement)("button", {
+              type: "button",
+              className: "bt-icon-btn bt-pv-row-btn bt-pv-row-del",
+              disabled: !canDelete,
+              "aria-label": t("Remove {name}", { name }),
+              title: canDelete ? t("Remove model") : t("Keep at least one model"),
+              onClick: (event) => {
+                event.stopPropagation();
+                if (canDelete) onRemove(index);
+              }
+            }, (0, import_react86.createElement)(TrashIcon)) : null,
+            (0, import_react86.createElement)(
+              "button",
+              { type: "button", className: "bt-pv-model-toggle", tabIndex: -1, "aria-hidden": true, onClick: () => onToggle(row.id) },
+              (0, import_react86.createElement)("span", { className: "bt-chevron bt-collapse-chevron", "data-open": expanded || void 0 }, (0, import_react86.createElement)(ChevronDownIcon))
+            )
           )
         ),
+        rowTest?.status === "error" && rowTest.message ? (0, import_react86.createElement)(
+          "div",
+          { className: "bt-pv-model-err", role: "alert" },
+          (0, import_react86.createElement)("span", { className: "bt-pv-model-err-text" }, rowTest.message),
+          onDismissTest ? (0, import_react86.createElement)("button", {
+            type: "button",
+            className: "bt-icon-btn bt-pv-err-close",
+            "aria-label": t("Dismiss"),
+            title: t("Dismiss"),
+            onClick: () => onDismissTest(row.id)
+          }, (0, import_react86.createElement)(CloseIcon)) : null
+        ) : null,
         expanded ? renderEditor(row, index) : null
       );
     })
@@ -83105,7 +83837,7 @@ function IdField({ id, disabled, taken, onChange }) {
     })
   );
 }
-function ModelForm({ row, detail, mode, disabled, canDelete, taken, focusContext, onFocused, onChange, onDelete }) {
+function ModelForm({ row, detail, mode, disabled, canDelete, taken, focusContext, onFocused, onTest, testing = false, onChange, onDelete }) {
   const model = row.model;
   const info = row.info ?? {};
   const family = detail.family;
@@ -83184,10 +83916,16 @@ function ModelForm({ row, detail, mode, disabled, canDelete, taken, focusContext
       disabled,
       onChange: (value) => set("reasoningEfforts", value)
     }) : null,
-    canDelete ? (0, import_react86.createElement)(
+    canDelete || onTest ? (0, import_react86.createElement)(
       "div",
       { className: "bt-pv-form-foot" },
-      (0, import_react86.createElement)("button", { type: "button", className: "bt-pv-link bt-pv-danger", disabled, onClick: onDelete }, (0, import_react86.createElement)(TrashIcon), t("Remove model"))
+      onTest ? (0, import_react86.createElement)(
+        "button",
+        { type: "button", className: "bt-pv-link", disabled: testing, "aria-busy": testing || void 0, onClick: onTest },
+        testing ? (0, import_react86.createElement)("span", { className: "bt-pv-spin", "data-on": "" }, (0, import_react86.createElement)(SpinnerIcon)) : (0, import_react86.createElement)(BoltIcon),
+        testing ? t("Testing…") : t("Test model")
+      ) : null,
+      canDelete ? (0, import_react86.createElement)("button", { type: "button", className: "bt-pv-link bt-pv-danger", disabled, onClick: onDelete }, (0, import_react86.createElement)(TrashIcon), t("Remove model")) : null
     ) : null
   );
 }
@@ -83402,7 +84140,27 @@ var MODEL_EDITOR_CSS = `
 .bt-pv-facts .bt-sel.bt-pv-fact-sel:hover:not(:disabled),.bt-pv-facts .bt-sel.bt-pv-fact-sel[aria-expanded=true]{background:var(--bt-hover);border:0}
 .bt-pv-facts .bt-sel.bt-pv-fact-sel .bt-sel-caret svg{width:10px;height:10px}
 .bt-pv-facts .bt-sel.bt-pv-fact-inherited .bt-sel-label{color:var(--bt-ink-3)}
-.bt-pv-model-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-left:4px;padding:0;border:0;border-radius:8px;background:none;color:inherit;cursor:pointer}
+.bt-pv-row-actions{flex:none;display:inline-flex;align-items:center;gap:2px;margin-left:6px}
+.bt-pv-row-btn{flex:none;width:28px;height:28px;border-radius:6px;color:var(--bt-ink-3);transition:background .12s ease,color .12s ease,opacity .12s ease}
+.bt-pv-row-btn svg{width:14px;height:14px}
+.bt-pv-model:hover .bt-pv-row-btn:not(:disabled){color:var(--bt-ink-2)}
+.bt-pv-row-btn:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
+.bt-pv-row-btn[data-testing]{color:var(--bt-accent);opacity:1}
+.bt-pv-row-del:hover:not(:disabled),.bt-pv-row-del:focus-visible:not(:disabled){color:var(--bt-danger);background:color-mix(in srgb,var(--bt-danger) 10%,transparent)}
+.bt-pv-row-btn:disabled:not([data-testing]){opacity:.28;cursor:default}
+.bt-pv-row-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-1px}
+.bt-pv-test-badge{flex:none;display:inline-flex;align-items:center;gap:3px;height:20px;margin-right:6px;padding:0 6px;border-radius:4px;font-size:11px;line-height:16px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bt-pv-test-badge svg{width:11px;height:11px}
+.bt-pv-test-badge[data-state=ok]{background:color-mix(in srgb,var(--bt-green) 12%,transparent);color:var(--bt-green)}
+.bt-pv-test-badge[data-state=error]{background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger)}
+.bt-pv-model-err{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:-6px;padding:0 8px 8px 40px;font-size:12px;line-height:16px;color:var(--bt-danger);animation:bt-veil-in .22s ease-out backwards}
+.bt-pv-model-line:not(:has(.bt-pv-grip))+.bt-pv-model-err{padding-left:16px}
+.bt-pv-model-err-text{min-width:0;overflow-wrap:anywhere}
+.bt-pv-err-close{flex:none;width:28px;height:28px;border-radius:6px;color:var(--bt-ink-3)}
+.bt-pv-err-close svg{width:12px;height:12px}
+.bt-pv-err-close:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-pv-model-toggle{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:none;color:inherit;cursor:pointer;transition:background .12s ease}
+.bt-pv-model-toggle:hover{background:var(--bt-hover)}
 .bt-pv-capacity{position:relative;display:flex;align-items:center;min-width:0}
 .bt-pv-capacity .bt-input{flex:1;padding-right:34px}
 .bt-pv-capacity .bt-sel.bt-pv-preset{position:absolute;right:2px;top:2px;min-width:0;width:28px;height:28px;padding:0;justify-content:center;border:0;border-radius:6px;background:none}
@@ -83436,7 +84194,7 @@ var MODEL_EDITOR_CSS = `
 .bt-pv-wire{display:flex;align-items:center;gap:6px;min-width:0}
 .bt-pv-wire>span{flex:none;font-size:12px;color:var(--bt-ink-3);min-width:44px}
 .bt-pv-wire .bt-input{height:30px;flex:1;min-width:0}
-.bt-pv-form-foot{display:flex;justify-content:flex-end}
+.bt-pv-form-foot{display:flex;justify-content:flex-end;gap:8px}
 .bt-pv-add{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--bt-line);animation:bt-veil-in .22s ease-out backwards}
 .bt-pv-add .bt-input{flex:1;min-width:0;height:32px}
 .bt-pv-filter{padding:8px 10px;border-bottom:1px solid var(--bt-line)}
@@ -83446,6 +84204,14 @@ var MODEL_EDITOR_CSS = `
 .bt-pv-list-foot{display:flex;justify-content:flex-start;padding:8px 12px;border-top:1px solid var(--bt-line)}
 .bt-pv-row-note{padding:8px 16px;font-size:12px;line-height:16px;color:var(--bt-ink-2);border-top:1px solid var(--bt-line)}
 .bt-pv-row-note[data-error]{color:var(--bt-danger)}
+.bt-pv-note-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 14px}
+.bt-pv-note-top{border-top:0;border-bottom:1px solid var(--bt-line);animation:bt-veil-in .22s ease-out backwards}
+.bt-pv-note-text{min-width:0;overflow-wrap:anywhere}
+.bt-pv-conn-status{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 14px;border-top:1px solid var(--bt-line);font-size:12px;line-height:16px;color:var(--bt-ink-2);animation:bt-veil-in .22s ease-out backwards}
+.bt-pv-conn-status-copy{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.bt-pv-conn-status[data-state=ok] .bt-pv-conn-status-copy{color:var(--bt-green)}
+.bt-pv-conn-status[data-state=ok] .bt-pv-conn-status-copy svg{flex:none;width:13px;height:13px}
+.bt-pv-conn-status[data-state=error] .bt-pv-conn-status-copy{color:var(--bt-danger)}
 .bt-pv-spin{display:inline-flex}
 .bt-pv-spin[data-on]{animation:bt-pv-turn .9s linear infinite}
 @keyframes bt-pv-turn{to{rotate:360deg}}
@@ -83467,9 +84233,9 @@ var MODEL_EDITOR_CSS = `
 .bt-pv-picker-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-top:1px solid var(--bt-line)}
 .bt-pv-picker-foot .bt-set-hint{margin:0;font-variant-numeric:tabular-nums}
 .bt-pv-picker-actions{display:flex;gap:8px}
-@container (max-width:520px){.bt-pv-grid{grid-template-columns:minmax(0,1fr)}.bt-pv-form{padding-left:16px}.bt-pv-levels{padding-left:0}.bt-pv-facts{display:none}}
-@media (max-width:768px){.bt-pv-grid{grid-template-columns:minmax(0,1fr)}.bt-pv-form{padding-left:16px}.bt-pv-levels{padding-left:0}.bt-pv-grip{opacity:1}}
-@media (prefers-reduced-motion:reduce){.bt-pv-form,.bt-pv-add,.bt-pv-picker{animation:none}.bt-pv-spin[data-on]{animation:none}}
+@container (max-width:520px){.bt-pv-grid{grid-template-columns:minmax(0,1fr)}.bt-pv-form{padding-left:16px}.bt-pv-model-err,.bt-pv-model-line:not(:has(.bt-pv-grip))+.bt-pv-model-err{padding-left:16px}.bt-pv-levels{padding-left:0}.bt-pv-facts{display:none}}
+@media (max-width:768px){.bt-pv-grid{grid-template-columns:minmax(0,1fr)}.bt-pv-form{padding-left:16px}.bt-pv-model-err,.bt-pv-model-line:not(:has(.bt-pv-grip))+.bt-pv-model-err{padding-left:16px}.bt-pv-levels{padding-left:0}.bt-pv-grip{opacity:1}}
+@media (prefers-reduced-motion:reduce){.bt-pv-form,.bt-pv-add,.bt-pv-picker,.bt-pv-model-err,.bt-pv-conn-status,.bt-pv-note-top{animation:none}.bt-pv-spin[data-on]{animation:none}}
 `;
 
 // src/client/retry-editor.js
@@ -84198,10 +84964,23 @@ function ProviderEditor({ kind, id, actions, roster }) {
   const [confirmImpact, setConfirmImpact] = (0, import_react88.useState)(false);
   const [confirmRemove, setConfirmRemove] = (0, import_react88.useState)(false);
   const [epoch, setEpoch] = (0, import_react88.useState)(0);
+  const [connTest, setConnTest] = (0, import_react88.useState)(null);
+  const [modelTests, setModelTests] = (0, import_react88.useState)({});
   const live = (0, import_react88.useRef)(true);
   const busy = (0, import_react88.useRef)(false);
   const loads = (0, import_react88.useRef)(0);
   const page = (0, import_react88.useRef)(null);
+  const endpointInput = (0, import_react88.useRef)(null);
+  const testEpoch = (0, import_react88.useRef)(0);
+  const inFlightConn = (0, import_react88.useRef)(false);
+  const inFlightModels = (0, import_react88.useRef)(/* @__PURE__ */ new Set());
+  const clearTests = () => {
+    testEpoch.current += 1;
+    inFlightConn.current = false;
+    inFlightModels.current.clear();
+    setConnTest(null);
+    setModelTests({});
+  };
   (0, import_react88.useEffect)(() => {
     live.current = true;
     return () => {
@@ -84246,6 +85025,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
     setSaveError("");
     setConfirmImpact(false);
     setNotice("");
+    if ("key" in patch2 || "baseURL" in patch2 || "api" in patch2) clearTests();
     setDraftState((current2) => {
       const next = { ...current2, ...patch2 };
       if (patch2.api && patch2.api !== current2.api && detail?.baseURL?.byApi && Object.hasOwn(detail.baseURL.byApi, patch2.api)) {
@@ -84367,10 +85147,100 @@ function ProviderEditor({ kind, id, actions, roster }) {
     setEpoch((value) => value + 1);
     setSaveError("");
     setConfirmImpact(false);
+    clearTests();
+  };
+  const fields = detail.fields ?? [];
+  const customFields = kind === "custom";
+  const effectiveListable = customFields ? true : Boolean(detail.models?.listable) || draft.baseURL.trim() !== "" && detail.family === "pi-ai" && !isPlan;
+  const probePayload = (extra = {}) => {
+    const keyPayload = draft.key === null ? { key: null } : typeof draft.key === "string" && draft.key.trim() !== "" ? { key: draft.key } : {};
+    if (customFields) {
+      return { baseURL: draft.baseURL, api: draft.api, key: typeof draft.key === "string" ? draft.key : "", ...extra };
+    }
+    return {
+      provider: id,
+      ...draft.baseURL.trim() !== "" ? { baseURL: draft.baseURL } : {},
+      ...draft.api ? { api: draft.api } : {},
+      ...keyPayload,
+      ...extra
+    };
   };
   const discover = () => translated(actions.providerModels(
-    kind === "custom" ? { baseURL: draft.baseURL, api: draft.api, key: typeof draft.key === "string" ? draft.key : "" } : { provider: id, ...draft.baseURL.trim() !== "" ? { baseURL: draft.baseURL } : {}, ...draft.api ? { api: draft.api } : {}, ...typeof draft.key === "string" && draft.key.trim() !== "" ? { key: draft.key } : {} }
+    probePayload(!customFields && !detail.declared && effectiveListable ? { source: "remote" } : {})
   ));
+  const discoverCatalog = () => translated(actions.providerModels({ provider: id, source: "catalog" }));
+  const canTest = typeof actions.testProvider === "function";
+  const dismissModelTest = (modelId) => {
+    setModelTests((current2) => {
+      if (!Object.hasOwn(current2, modelId)) return current2;
+      const next = { ...current2 };
+      delete next[modelId];
+      return next;
+    });
+  };
+  const runTest = async (modelId, { asConnection = false } = {}) => {
+    if (!canTest) return;
+    const targetModel = typeof modelId === "string" ? modelId.trim() : "";
+    const missingUrl = (customFields || detail.declared && !detail.baseURL?.placeholder) && draft.baseURL.trim() === "";
+    if (missingUrl) {
+      const err = { status: "error", mode: targetModel ? "model" : "models", model: targetModel || void 0, message: t("Enter the endpoint first") };
+      if (asConnection) setConnTest(err);
+      if (targetModel) setModelTests((current2) => ({ ...current2, [targetModel]: err }));
+      endpointInput.current?.focus?.();
+      return;
+    }
+    if (asConnection && inFlightConn.current) return;
+    if (targetModel && inFlightModels.current.has(targetModel)) return;
+    const ticket = testEpoch.current;
+    if (asConnection) {
+      inFlightConn.current = true;
+      setConnTest({ status: "running", mode: targetModel ? "model" : "models", model: targetModel || void 0 });
+    }
+    if (targetModel) {
+      inFlightModels.current.add(targetModel);
+      setModelTests((current2) => ({ ...current2, [targetModel]: { status: "running" } }));
+    }
+    try {
+      const result = await translated(actions.testProvider(probePayload(targetModel ? { model: targetModel } : {})));
+      if (!live.current || ticket !== testEpoch.current) return;
+      const entry = result?.ok ? {
+        status: "ok",
+        mode: result.mode ?? (targetModel ? "model" : "models"),
+        model: result.model ?? (targetModel || void 0),
+        count: result.count,
+        latencyMs: result.latencyMs
+      } : {
+        status: "error",
+        mode: result?.mode ?? (targetModel ? "model" : "models"),
+        model: result?.model ?? (targetModel || void 0),
+        latencyMs: result?.latencyMs,
+        statusCode: result?.status,
+        code: result?.code,
+        message: hostText(result?.error || t("Connection failed"))
+      };
+      if (asConnection) setConnTest(entry);
+      if (targetModel) setModelTests((current2) => ({ ...current2, [targetModel]: entry }));
+    } catch (failure) {
+      if (!live.current || ticket !== testEpoch.current) return;
+      const entry = {
+        status: "error",
+        mode: targetModel ? "model" : "models",
+        model: targetModel || void 0,
+        message: failure?.message ?? String(failure)
+      };
+      if (asConnection) setConnTest(entry);
+      if (targetModel) setModelTests((current2) => ({ ...current2, [targetModel]: entry }));
+    } finally {
+      if (ticket === testEpoch.current) {
+        if (asConnection) inFlightConn.current = false;
+        if (targetModel) inFlightModels.current.delete(targetModel);
+      }
+    }
+  };
+  const testConnection = () => {
+    const firstModel = modelRows(detail, draft).rows[0]?.id ?? "";
+    void runTest(firstModel, { asConnection: true });
+  };
   const remove = () => {
     if (busy.current) return;
     busy.current = true;
@@ -84399,9 +85269,9 @@ function ProviderEditor({ kind, id, actions, roster }) {
       return false;
     }
   );
-  const fields = detail.fields ?? [];
-  const customFields = kind === "custom";
   const showConnection = customFields || detail.key !== null || fields.includes("baseURL") || fields.includes("displayName") || fields.includes("api");
+  const connLatency = connTest?.status === "ok" ? formatLatency(connTest.latencyMs) : "";
+  const connText = connTest?.status === "ok" ? connTest.mode === "models" ? connLatency ? t("Connected · {count} models · {latency}", { count: connTest.count ?? 0, latency: connLatency }) : t("Connected · {count} models", { count: connTest.count ?? 0 }) : connTest.model && connLatency ? t("Connected · {model} · {latency}", { model: connTest.model, latency: connLatency }) : connLatency ? t("Connected · {latency}", { latency: connLatency }) : t("Connected") : connTest?.status === "error" ? connTest.model ? `${connTest.model} · ${connTest.message}` : connTest.message : "";
   const safeKeyUrl = typeof detail.keyUrl === "string" && /^https:\/\//i.test(detail.keyUrl) ? detail.keyUrl : "";
   const keyField = !isPlan && (detail.key !== null || customFields) ? (0, import_react88.createElement)(KeyField, {
     key: "key",
@@ -84430,12 +85300,28 @@ function ProviderEditor({ kind, id, actions, roster }) {
         "div",
         { className: "bt-la-sec-head" },
         (0, import_react88.createElement)("h3", null, t("Connection")),
-        safeKeyUrl ? (0, import_react88.createElement)("a", {
-          className: "bt-pv-link bt-pv-key-url",
-          href: safeKeyUrl,
-          target: "_blank",
-          rel: "noopener noreferrer"
-        }, t("Get API key"), (0, import_react88.createElement)(ArrowUpRightIcon)) : null
+        canTest || safeKeyUrl !== "" ? (0, import_react88.createElement)(
+          "div",
+          { className: "bt-pv-sec-actions" },
+          safeKeyUrl !== "" ? (0, import_react88.createElement)("a", {
+            className: "bt-pv-link bt-pv-key-url",
+            href: safeKeyUrl,
+            target: "_blank",
+            rel: "noopener noreferrer"
+          }, t("Get API key"), (0, import_react88.createElement)(ArrowUpRightIcon)) : null,
+          canTest ? (0, import_react88.createElement)(
+            "button",
+            {
+              type: "button",
+              className: "bt-soft bt-soft-sm bt-with-icon",
+              disabled: connTest?.status === "running",
+              "aria-busy": connTest?.status === "running" || void 0,
+              onClick: testConnection
+            },
+            connTest?.status === "running" ? (0, import_react88.createElement)("span", { className: "bt-pv-spin", "data-on": "" }, (0, import_react88.createElement)(SpinnerIcon)) : (0, import_react88.createElement)(BoltIcon),
+            connTest?.status === "running" ? t("Testing…") : t("Test")
+          ) : null
+        ) : null
       ),
       (0, import_react88.createElement)(
         "div",
@@ -84456,6 +85342,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
           Field2,
           { label: t("Endpoint"), hint: !draft.baseURL && !detail.baseURL?.placeholder && detail.baseURL?.env?.length ? t("Set by {names} in the environment", { names: detail.baseURL.env.join(", ") }) : "" },
           (0, import_react88.createElement)("input", {
+            ref: endpointInput,
             className: "bt-input bt-pv-mono",
             value: draft.baseURL,
             spellCheck: false,
@@ -84477,7 +85364,28 @@ function ProviderEditor({ kind, id, actions, roster }) {
             onChange: (value) => setDraft({ api: value })
           })
         ) : null,
-        customFields ? keyField : null
+        customFields ? keyField : null,
+        connTest && connTest.status !== "running" ? (0, import_react88.createElement)(
+          "div",
+          {
+            className: "bt-pv-conn-status",
+            "data-state": connTest.status,
+            role: connTest.status === "error" ? "alert" : "status"
+          },
+          (0, import_react88.createElement)(
+            "span",
+            { className: "bt-pv-conn-status-copy" },
+            connTest.status === "ok" ? (0, import_react88.createElement)(CheckIcon) : null,
+            connText
+          ),
+          (0, import_react88.createElement)("button", {
+            type: "button",
+            className: "bt-icon-btn bt-pv-err-close",
+            "aria-label": t("Dismiss"),
+            title: t("Dismiss"),
+            onClick: () => setConnTest(null)
+          }, (0, import_react88.createElement)(CloseIcon))
+        ) : null
       )
     ) : null,
     detail.family !== void 0 ? (() => {
@@ -84489,7 +85397,7 @@ function ProviderEditor({ kind, id, actions, roster }) {
           isCustom: customFields,
           models: {
             ...detail.models,
-            listable: customFields || isPresetNew ? draft.baseURL.trim() !== "" : detail.models?.listable,
+            listable: effectiveListable,
             levelsOnly: isGemini,
             reasoningLevels: isGemini ? (detail.models?.reasoningLevels ?? []).filter((level) => GEMINI_LEVELS.includes(level)) : detail.models?.reasoningLevels
           }
@@ -84497,7 +85405,14 @@ function ProviderEditor({ kind, id, actions, roster }) {
         draft,
         update: setDraft,
         disabled: !writable && !customFields,
-        discover
+        discover,
+        discoverCatalog,
+        onTestModel: canTest ? ((modelId) => {
+          void runTest(modelId);
+        }) : void 0,
+        modelTests,
+        onDismissTest: dismissModelTest,
+        onNeedEndpoint: () => endpointInput.current?.focus?.()
       });
     })() : null,
     detail.retry ? (0, import_react88.createElement)(
@@ -93427,7 +94342,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
       const drawnMap = drawnApprovalKeys ? { [sessionId]: Object.fromEntries(drawnApprovalKeys.split("\n").map((k) => [k, 1])) } : null;
       const tailApv = pendingApprovalKey ? JSON.parse(pendingApprovalKey) : null;
       return JSON.parse(workApprovalsKey).filter((entry) => {
-        if (drawnMap && isApprovalDrawnInAny(drawnMap, [sessionId], entry)) return false;
+        if (!entry.taskId && drawnMap && isApprovalDrawnInAny(drawnMap, [sessionId], entry)) return false;
         if (tailApv && !entry.taskId) {
           if (tailApv.callId && entry.callId && entry.callId === tailApv.callId) return false;
           if (tailApv.id && entry.id && entry.id === tailApv.id) return false;
@@ -95876,6 +96791,7 @@ function InteractionTail({ ctx }) {
   const raw = ctx.use.sessionStatus((map) => map?.get?.(ctx.sessionId)?.pendingInteraction) ?? ctx.pendingInteraction;
   const apv = interactionApprovalOf(raw);
   const drawn = ctx.use.cards((state) => apv ? isApprovalDrawnInSession(state, ctx.sessionId, apv) : false);
+  const botName = ctx.use.roster((r) => ctx.botId ? r?.byId?.[ctx.botId]?.name ?? r?.byId?.[ctx.sessionId]?.name ?? "" : "");
   const question = interactionQuestionOf(raw);
   if (question) {
     return (0, import_react110.createElement)(QuestionCard, {
@@ -95892,6 +96808,7 @@ function InteractionTail({ ctx }) {
       (0, import_react110.createElement)(ToolApprovalCard, {
         key: apv.key,
         approval: apv.approval,
+        botName,
         onAnswer: apv.answer ?? void 0,
         actions: ctx.actions,
         readOnly: ctx.readOnly,
@@ -96839,7 +97756,7 @@ function PasteCard2({ text, onPutBack, onRemove }) {
     "div",
     { className: "bt-paste-card" },
     (0, import_react115.createElement)("span", { className: "bt-paste-icon", "aria-hidden": true }, (0, import_react115.createElement)(TextIcon)),
-    (0, import_react115.createElement)("span", { className: "bt-paste-label" }, t("Pasted text · {count} characters", { count: text.length.toLocaleString() })),
+    (0, import_react115.createElement)("span", { className: "bt-paste-label" }, t("Pasted text · {count} characters", { count: visibleCharCount(text).toLocaleString() })),
     onPutBack === void 0 ? null : (0, import_react115.createElement)("button", {
       type: "button",
       className: "bt-paste-put",
@@ -98246,7 +99163,11 @@ function ExchangeDialog({ pair, paneLeft, roster, actions }) {
               (0, import_react119.createElement)("div", { className: "bt-event" }, label)
             );
           }
-          const whole2 = entry.length === void 0 ? void 0 : { length: entry.length, load: () => actions.exchangeText(entry.id, entry.from, entry.to) };
+          const whole2 = entry.length === void 0 ? void 0 : {
+            length: entry.length,
+            ...Number.isFinite(entry.displayLength) ? { displayLength: entry.displayLength } : {},
+            load: () => actions.exchangeText(entry.id, entry.from, entry.to)
+          };
           const lead = (0, import_react119.createElement)("span", { className: "bt-lead" }, (0, import_react119.createElement)(BotMark, { bot, size: 22 }));
           const tag = roleTagOf(entry.role);
           const knownBot = roster.byId[entry.from];
