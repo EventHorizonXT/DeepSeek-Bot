@@ -1417,9 +1417,22 @@ export function createApiRoutes(rt, { auth, runs, sseClients, sseLeases } = {}) 
           ...(target?.kind === 'bot' ? { botId: target.id } : {}),
           ...(target?.kind === 'group' ? { roomId: target.id } : {}),
         }, { keyId: principal.keyId, tokenName: principal.name, principal })
+        const ledgerEventId = delegated?.event?.id ?? delegated?.ledgerEventId ?? null
+        const status = delegated?.status ?? (dryRun ? 'dry_run' : 'accepted')
+        if (status !== 'duplicate') {
+          emitGlobal('external.event', {
+            ledgerEventId,
+            source,
+            type,
+            title,
+            summary,
+            target,
+            dryRun,
+          })
+        }
         return {
-          ledgerEventId: delegated?.event?.id ?? delegated?.ledgerEventId ?? null,
-          status: delegated?.status ?? (dryRun ? 'dry_run' : 'accepted'),
+          ledgerEventId,
+          status,
           matchedSubscriptions: delegated?.matchedSubscriptions ?? [],
         }
       }
