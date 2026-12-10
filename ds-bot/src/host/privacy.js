@@ -967,15 +967,14 @@ function parseForHeader(rawTokens, nextSep) {
     if (tok.redir) continue
     wordTokens.push(tok)
   }
-  const fragmented = nextSep === '$(' || nextSep === '`'
+  const fragmented = nextSep === '$(' || nextSep === '`' || nextSep === '('
   return { loopVar: rawTokens[idx + 1].value, wordTokens, fragmented }
 }
 
 function hasProvablyLiteralForWord(wordTokens) {
   for (const tok of wordTokens) {
-    if (tok.hasZeroFieldExpansion || tok.hasLiveExpansion) continue
-    if (tok.quoted) return true
-    if (tok.value !== '' && !/[$%*?[{`~]/.test(tok.value)) return true
+    if (tok.hasZeroFieldExpansion || tok.hasLiveExpansion || tok.hasUnquotedMeta) continue
+    if (tok.quoted || tok.value !== '') return true
   }
   return false
 }
@@ -2846,6 +2845,18 @@ function shellDialectForTool(toolName) {
   return 'posix'
 }
 
+function inferTerminalDialect(args, opened) {
+  const candidates = [args?.shell, args?.command, args?.cmd, opened?.shell, opened?.command]
+  for (const raw of candidates) {
+    if (typeof raw !== 'string' || raw.trim() === '') continue
+    const first = raw.trim().split(/\s+/)[0].replace(/^["']|["']$/g, '')
+    const base = normalizeCommandName(first)
+    if (base === 'cmd') return 'cmd'
+    if (base === 'pwsh' || base === 'powershell') return 'pwsh'
+  }
+  return 'auto'
+}
+
 export function parseShellFlow(text, { dialect = 'posix' } = {}) {
   const events = []
   let current = []
@@ -2857,14 +2868,16 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
   let tokenStartsWithComment = false
   let tokenHasLiveExpansion = false
   let tokenHasZeroFieldExpansion = false
+  let tokenHasUnquotedMeta = false
   let nextRedir = false
   let quote = null
   let noMorePwshBlockClose = false
+  let sawUncertainComment = false
   const frames = [] // { kind: '$(' | '`', outerQuote: '"' | null }
   const isPwsh = dialect === 'pwsh'
   const isCmd = dialect === 'cmd'
-  const allowHashComment = !isCmd
-  const allowPwshBlockComment = isPwsh || dialect === 'auto'
+  const allowHashComment = dialect === 'posix' || isPwsh
+  const allowPwshBlockComment = isPwsh
   const allowPosixBackslash = dialect === 'posix' || (dialect === 'auto' && process.platform !== 'win32')
 
   const flushToken = () => {
@@ -2877,6 +2890,7 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
       startsWithComment: tokenStartsWithComment,
       hasLiveExpansion: tokenHasLiveExpansion,
       hasZeroFieldExpansion: tokenHasZeroFieldExpansion,
+      hasUnquotedMeta: tokenHasUnquotedMeta,
     })
     buf = ''
     hasToken = false
@@ -2886,6 +2900,7 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
     tokenStartsWithComment = false
     tokenHasLiveExpansion = false
     tokenHasZeroFieldExpansion = false
+    tokenHasUnquotedMeta = false
   }
   const flushSegment = (nextSep = '') => {
     flushToken()
@@ -2904,6 +2919,7 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
       tokenStartsWithComment = false
       tokenHasLiveExpansion = false
       tokenHasZeroFieldExpansion = false
+      tokenHasUnquotedMeta = false
       nextRedir = false
     }
   }
@@ -2978,17 +2994,41 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
       quote = ch
       continue
     }
-    if (isPwsh && ch === '`' && i + 1 < text.length && (text[i + 1] === '$' || text[i + 1] === '#' || text[i + 1] === '"' || text[i + 1] === "'" || text[i + 1] === '`')) {
-      startToken()
-      buf += text[i + 1]
-      i += 1
-      continue
+    if (isPwsh && ch === '`' && i + 1 < text.length) {
+      const next = text[i + 1]
+      if (next === '\n' || next === '\r') {
+        i += (next === '\r' && text[i + 2] === '\n') ? 2 : 1
+        continue
+      }
+      if (next === ' ' || next === '\t' || next === '$' || next === '#' || next === '"' || next === "'" || next === '`'
+        || next === ';' || next === '|' || next === '&' || next === '(' || next === ')' || next === '<' || next === '>') {
+        startToken()
+        buf += next
+        i += 1
+        continue
+      }
     }
     if (allowPosixBackslash && ch === '\\') {
       let run = 1
       while (i + run < text.length && text[i + run] === '\\') run += 1
       const after = text[i + run]
-      if (after === '$' || after === '#' || after === '"' || after === "'" || after === '`') {
+      if (after === '\n' || after === '\r') {
+        if (run % 2 === 1) {
+          if (run > 1) {
+            startToken()
+            buf += '\\'.repeat((run - 1) / 2)
+          }
+          i += run + (after === '\r' && text[i + run + 1] === '\n' ? 1 : 0)
+        } else {
+          startToken()
+          buf += '\\'.repeat(run / 2)
+          i += run - 1
+        }
+        continue
+      }
+      if (after === ' ' || after === '\t' || after === '\f' || after === '\v'
+        || after === '$' || after === '#' || after === '"' || after === "'" || after === '`'
+        || after === ';' || after === '|' || after === '&' || after === '(' || after === ')' || after === '<' || after === '>') {
         startToken()
         if (run % 2 === 1) {
           if (run > 1) buf += '\\'.repeat((run - 1) / 2)
@@ -3000,6 +3040,11 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
         }
         continue
       }
+      // Consume the entire backslash run once so non-escaping runs (including Windows paths) stay O(N).
+      startToken()
+      buf += text.slice(i, i + run)
+      i += run - 1
+      continue
     }
     if (ch === '$' && text[i + 1] === '(') {
       frames.push({ kind: '$(', outerQuote: null })
@@ -3070,11 +3115,16 @@ export function parseShellFlow(text, { dialect = 'posix' } = {}) {
     if (ch === '$') markLiveDollar(i)
     if (ch === '#') {
       tokenUnquotedHash = true
-      if (atTokenStart) tokenStartsWithComment = true
+      if (atTokenStart) {
+        tokenStartsWithComment = true
+        if (!allowHashComment && !isCmd && !tokenRedir) sawUncertainComment = true
+      }
     }
+    if (/[$%*?[{`~]/.test(ch)) tokenHasUnquotedMeta = true
     buf += ch
   }
   flushSegment('')
+  if (sawUncertainComment) events.hasUncertainComment = true
   return events
 }
 
@@ -4484,7 +4534,7 @@ function analyzeShellFlow(rawText, initialBase, vars, {
     const forHeader = parseForHeader(rawTokens, nextSep)
     const isForHeader = forHeader !== null
     const forExpandedWords = forHeader !== null ? expandForHeaderWords(forHeader, vars, bases, localVars) : null
-    const forLoopEndIdx = forHeader !== null ? (loopEndMap.get(evIdx) ?? -1) : -1
+    const forLoopEndIdx = forHeader !== null && !events.hasUncertainComment ? (loopEndMap.get(evIdx) ?? -1) : -1
     const preLoopSnap = forHeader !== null ? snapshotLocalVar(localVars, forHeader.loopVar, vars, bases) : null
 
     // On entering an outermost loop (`for`/`while`/`until`/`select`), run two-pass
@@ -4913,10 +4963,20 @@ export function install(rt) {
   const extractOpenedTerminal = (result) => {
     const val = result?.value
     if (val && typeof val === 'object' && typeof val.sessionId === 'string' && val.sessionId !== '') {
-      return { sessionId: val.sessionId, pid: typeof val.pid === 'number' ? val.pid : undefined }
+      return {
+        sessionId: val.sessionId,
+        pid: typeof val.pid === 'number' ? val.pid : undefined,
+        shell: typeof val.shell === 'string' ? val.shell : undefined,
+        command: typeof val.command === 'string' ? val.command : undefined,
+      }
     }
     if (result && typeof result === 'object' && typeof result.sessionId === 'string' && result.sessionId !== '') {
-      return { sessionId: result.sessionId, pid: typeof result.pid === 'number' ? result.pid : undefined }
+      return {
+        sessionId: result.sessionId,
+        pid: typeof result.pid === 'number' ? result.pid : undefined,
+        shell: typeof result.shell === 'string' ? result.shell : undefined,
+        command: typeof result.command === 'string' ? result.command : undefined,
+      }
     }
     const text = Array.isArray(result?.content) ? result.content.find(c => c?.type === 'text')?.text : undefined
     if (typeof text === 'string') {
@@ -4984,6 +5044,7 @@ export function install(rt) {
     )
     const effectiveCheckText = checkText !== '' ? checkText : incomingText
 
+    const dialect = existing?.dialect ?? 'auto'
     let uncertainCwdBlocked = false
     let nextFlow = {
       cwds: new Set(activeCwds),
@@ -4999,7 +5060,7 @@ export function install(rt) {
           initialLocalVars: localVars,
           initialUncertain: cwdUncertain,
           checkUncertainCwd: true,
-          dialect: 'auto',
+          dialect,
         })
         uncertainCwdBlocked = checkFlow.uncertainCwdBlocked
         if (submittedText === effectiveCheckText) {
@@ -5010,7 +5071,7 @@ export function install(rt) {
             initialPrevBases: prevCwds,
             initialLocalVars: localVars,
             initialUncertain: cwdUncertain,
-            dialect: 'auto',
+            dialect,
           }).endState
         }
       } else if (submittedText !== '') {
@@ -5019,7 +5080,7 @@ export function install(rt) {
           initialPrevBases: prevCwds,
           initialLocalVars: localVars,
           initialUncertain: cwdUncertain,
-          dialect: 'auto',
+          dialect,
         }).endState
       }
     }
@@ -5031,6 +5092,7 @@ export function install(rt) {
       prevCwds: [...prevCwds],
       localVars,
       cwdUncertain,
+      dialect,
       overflow,
       uncertainCwdBlocked,
       nextState: {
@@ -5040,6 +5102,7 @@ export function install(rt) {
         pendingInput: nextPendingInput,
         cwdUncertain: nextFlow.cwdUncertain,
         pid,
+        dialect,
       },
     }
   }
@@ -5197,7 +5260,7 @@ export function install(rt) {
         braceDepth = stripped.braceDepth
         const forHeader = parseForHeader(rawTokens, nextSep)
         const forExpandedWords = forHeader !== null ? expandForHeaderWords(forHeader, activeVars, baseList, localVars) : null
-        const forLoopEndIdx = forHeader !== null ? (loopEndMap.get(evIdx) ?? -1) : -1
+        const forLoopEndIdx = forHeader !== null && !events.hasUncertainComment ? (loopEndMap.get(evIdx) ?? -1) : -1
         const preLoopSnap = forHeader !== null ? snapshotLocalVar(localVars, forHeader.loopVar, activeVars, baseList) : null
         let widenedVars = null
         if (prevLoopDepth === 0 && stripped.openedLoop) {
@@ -6231,7 +6294,7 @@ export function install(rt) {
         ].filter(Boolean))]
         : (effectiveBase !== undefined ? [effectiveBase] : [])
       const initialLocalVars = isTerminalSend ? termCtx.localVars : undefined
-      const dialect = shellDialectForTool(name)
+      const dialect = isTerminalSend ? termCtx.dialect : (name === 'terminal_open' ? inferTerminalDialect(args) : shellDialectForTool(name))
       const flats = await cache.getExpandedShellTexts(text, effectiveBase, {
         initialBases,
         initialLocalVars,
@@ -6553,7 +6616,7 @@ export function install(rt) {
         ].filter(Boolean))]
         : (effectiveBase !== undefined ? [effectiveBase] : [])
       const initialLocalVars = isTerminalSend ? termCtx.localVars : undefined
-      const dialect = shellDialectForTool(name)
+      const dialect = isTerminalSend ? termCtx.dialect : (name === 'terminal_open' ? inferTerminalDialect(args) : shellDialectForTool(name))
       const flats = await cache.getExpandedShellTexts(rawText, effectiveBase, {
         initialBases,
         initialLocalVars,
@@ -6759,7 +6822,7 @@ export function install(rt) {
         ].filter(Boolean))]
         : (effectiveBase !== undefined ? [effectiveBase] : [])
       const initialLocalVars = isTerminalSend ? termCtx.localVars : undefined
-      const dialect = shellDialectForTool(name)
+      const dialect = isTerminalSend ? termCtx.dialect : (name === 'terminal_open' ? inferTerminalDialect(args) : shellDialectForTool(name))
       const flats = await cache.getExpandedShellTexts(rawText, effectiveBase, {
         initialBases,
         initialLocalVars,
@@ -7042,7 +7105,7 @@ export function install(rt) {
           : (base === undefined ? resolve(effectiveDir) : resolve(base, effectiveDir)))
       const initialBases = isTerminalSend ? termCtx.cwds : (effectiveBase !== undefined ? [effectiveBase] : [])
       const initialLocalVars = isTerminalSend ? termCtx.localVars : undefined
-      const dialect = shellDialectForTool(name)
+      const dialect = isTerminalSend ? termCtx.dialect : (name === 'terminal_open' ? inferTerminalDialect(args) : shellDialectForTool(name))
       const flats = await cache.getExpandedShellTexts(rawText, effectiveBase, {
         initialBases,
         initialLocalVars,
@@ -7273,6 +7336,7 @@ export function install(rt) {
               pendingInput: '',
               cwdUncertain: cwds.size === 0,
               pid: opened.pid,
+              dialect: inferTerminalDialect(exec.arguments, opened),
             })
           }
         } else if (exec.name === 'terminal_send' && termCtx?.key !== undefined) {

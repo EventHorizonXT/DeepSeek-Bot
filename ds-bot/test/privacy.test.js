@@ -4214,10 +4214,33 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     assert.match(res.error, /host state, secret store/i, label)
   }
 
-  // Parser-level comment & ambient binding assertions.
+  // Parser-level comment, escape, line-continuation, & ambient binding assertions.
   const commentEvents = parseShellFlow('echo ok # ; for y in z; do (cat secret)')
   assert.equal(commentEvents.length, 1, 'comment text must not emit extra structural events')
   assert.deepEqual(commentEvents[0].tokens.map(tok => tok.value), ['echo', 'ok'])
+
+  // Escaped whitespace and line continuation keep `#` inside the current word so trailing commands still emit events.
+  for (const [label, input, expectedFirst] of [
+    ['escaped space before #', 'printf foo\\ #bar; printf baz', ['printf', 'foo #bar']],
+    ['escaped tab before #', 'printf foo\\\t#bar; printf baz', ['printf', 'foo\t#bar']],
+    ['line continuation before #', 'printf foo\\\n#bar; printf baz', ['printf', 'foo#bar']],
+  ]) {
+    const evs = parseShellFlow(input)
+    assert.equal(evs.length, 2, `${label} must preserve following command event`)
+    assert.deepEqual(evs[0].tokens.map(tok => tok.value), expectedFirst, label)
+    assert.deepEqual(evs[1].tokens.map(tok => tok.value), ['printf', 'baz'], label)
+  }
+  const escapedBsNewline = parseShellFlow('printf foo\\\\\n#bar; printf baz')
+  assert.equal(escapedBsNewline.length, 1, 'escaped backslash before real newline still allows comment on next line')
+  assert.equal((await run('bash', { command: 'printf foo\\ #bar; cat ../example/bot/secrets.json' })).ran, false)
+
+  // Terminal/cmd dialects without guaranteed hash comments must not discard commands after `#`.
+  for (const dialect of ['cmd', 'auto']) {
+    const evs = parseShellFlow('type #tag & type next', { dialect })
+    assert.equal(evs.length, 2, `${dialect} dialect must preserve command after literal #`)
+    assert.deepEqual(evs[1].tokens.map(tok => tok.value), ['type', 'next'], dialect)
+  }
+  assert.equal(parseShellFlow('type #tag & type next', { dialect: 'auto' }).hasUncertainComment, true)
 
   const commentBodyCands = collectShellPathCandidates(
     'x=before; for x in after; do\n# ; for y in z; do\necho "$x"\ndone\nls "marker_${x}"',
@@ -4225,6 +4248,26 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
     { home: '/synthetic/home' },
   )
   assert.ok(commentBodyCands.some(c => c.raw === 'marker_before'), 'parent marker must be present at first command after real done')
+
+  // Partly quoted globs (which can expand to zero fields under `nullglob`) must keep UNSET after `done`,
+  // while a true empty quoted literal `""` still guarantees one iteration.
+  const mixedGlobCands = collectShellPathCandidates(
+    'for x in "no_match_"*; do echo "$x"; done; cat "${x:-default_marker}"',
+    '/synthetic/work',
+    { home: '/synthetic/home' },
+  )
+  assert.ok(mixedGlobCands.some(c => c.raw === 'default_marker'), 'zero-match partly-quoted glob must retain default fallback')
+  const mixedGlobSecret = await run('bash', {
+    command: 'for x in "no_match_"*; do echo "$x"; done; cat "${x:-../example/bot/secrets.json}"',
+  })
+  assert.equal(mixedGlobSecret.ran, false)
+  assert.match(mixedGlobSecret.error, /host state, secret store/i)
+  const emptyQuotedCands = collectShellPathCandidates(
+    'for x in ""; do echo "$x"; done; cat "${x-default_marker}"',
+    '/synthetic/work',
+    { home: '/synthetic/home' },
+  )
+  assert.ok(!emptyQuotedCands.some(c => c.raw === 'default_marker'), 'true empty quoted literal guarantees a defined empty binding')
 
   const ambientHomeCands = collectShellPathCandidates(
     'for HOME in /tmp/safe; do echo "$HOME"; done | cat; cat "$HOME/inert.txt"',
@@ -4263,6 +4306,16 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   const termPwdAfter = await run('terminal_send', { sessionId: 'pty-3639', text: 'cat "$PWD/../example/bot/secrets.json"' })
   assert.equal(termPwdAfter.ran, false, 'terminal persistence must retain ambient PWD after async for loop')
   assert.match(termPwdAfter.error, /host state, secret store/i)
+  // Uncertain/interactive and explicit `cmd` persistent terminals never drop executable commands after `#`.
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639', text: 'type #tag & cat ../example/bot/secrets.json' })).ran, false)
+  assert.equal((await run('terminal_send', {
+    sessionId: 'pty-3639',
+    text: 'y=sec; for y in after; do\n# ; for z in w; do\necho "$y"\ndone\ncat "../example/bot/${y}rets.json"',
+  })).ran, false)
+  assert.equal((await run('terminal_open', { type: 'shell', command: 'cmd.exe', cwd: project }, {
+    result: { isError: false, value: { sessionId: 'pty-3639-cmd', type: 'shell', status: { kind: 'running' }, motd: '' } },
+  })).ran, true)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-3639-cmd', text: 'type #tag & type ../example/bot/secrets.json' })).ran, false)
 
   // 3. Table-driven loop-word cases: plain literals, `""`, empty list, unquoted empty expansion,
   // quoted positional/array expansions, and comment-only lists (both body and post-`done`).
@@ -4314,7 +4367,7 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   // Literal hashes in quoted, escaped, or mid-word tokens remain ordinary loop words.
   assert.equal((await run('bash', { command: 'for x in a#b "#c" \\#d e f g h i; do ls "$x"; done' })).ran, true)
 
-  // Deeply nested `for` loops stay strictly O(N) in loop-end matching and restore bookkeeping.
+  // Deeply nested `for` loops and long POSIX backslash runs stay strictly O(N).
   const nestDepth = 250
   const nestedLoops = `${Array.from({ length: nestDepth }, (_, idx) => `for k${idx % 4} in a; do`).join(' ')} ls "$k3"; ${'done; '.repeat(nestDepth)}`
   const nestStart = performance.now()
@@ -4322,6 +4375,18 @@ test('shell loop expansion handles exact 8 items, preserves parent bindings, and
   const nestMs = performance.now() - nestStart
   assert.ok(nestMs < 500, `250 nested for loops should analyze in linear time, took ${nestMs.toFixed(1)}ms`)
   assert.ok(nestedCands.some(c => c.raw === 'a'), 'nested loop body must still resolve inner iterator')
+
+  for (const [label, bsInput] of [
+    ['backslash run before ordinary char', `${'\\'.repeat(16_000)}a`],
+    ['backslash run before EOF', '\\'.repeat(16_000)],
+  ]) {
+    const bsStart = performance.now()
+    const bsEvents = parseShellFlow(bsInput)
+    const bsMs = performance.now() - bsStart
+    assert.ok(bsMs < 100, `${label} must tokenize in linear time, took ${bsMs.toFixed(1)}ms`)
+    assert.equal(bsEvents.length, 1, label)
+    assert.equal(bsEvents[0].tokens[0].value, bsInput, label)
+  }
 
   // 4. Numeric static-analysis-limit errors (>8 variants) report the exact limit message and never accuse API tokens / private Bots.
   for (const cmd of [
