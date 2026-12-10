@@ -1,5 +1,4 @@
-import { reducedMotion } from './effects.js'
-import { PAGE_LOADING } from './motion.js'
+import { PAGE_LOADING, reducedMotion } from './effects.js'
 
 // A Settings page change runs as a view transition. The browser keeps the old page on
 // screen until the new one has rendered, so a slow mount never shows an empty pane (#2618),

@@ -33351,6 +33351,7 @@ var effectsTier = () => {
 var systemReducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 var reducedMotion = () => effectsTier() === "off" || systemReducedMotion();
 var reducedEffects = () => effectsTier() !== "full" || systemReducedMotion();
+var PAGE_LOADING = "data-page-loading";
 
 // src/shared/motion-rest.js
 var REST_MS = 3e4;
@@ -39195,7 +39196,6 @@ var springOf = (w, z) => ({ mass: 1, stiffness: micro(w * w), damping: micro(2 *
 
 // src/client/motion.js
 var import_react2 = require("react");
-var PAGE_LOADING = "data-page-loading";
 var noHover = () => window.matchMedia?.("(hover: none)").matches === true;
 var viewBottom = () => window.visualViewport ? window.visualViewport.height + window.visualViewport.offsetTop : window.innerHeight;
 function useViewport(enabled = true) {
