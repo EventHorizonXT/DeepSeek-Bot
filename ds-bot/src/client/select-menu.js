@@ -206,10 +206,13 @@ export function SelectMenu({
   id,
   title,
   minMenuWidth,
+  label,
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledby,
   'data-tour': dataTour,
+  onFocus,
 }) {
+  const resolvedAriaLabel = ariaLabel ?? label
   const listboxId = useId()
   const button = useRef(null)
   const menu = useRef(null)
@@ -379,6 +382,7 @@ export function SelectMenu({
       type: 'button',
       role: 'option',
       className: 'bt-sel-opt',
+      'data-danger': option.danger ? '' : undefined,
       'aria-selected': isSelected,
       disabled: option.disabled === true,
       title: option.title,
@@ -414,15 +418,17 @@ export function SelectMenu({
       className: triggerClass,
       'data-variant': variant === 'compact' ? 'compact' : undefined,
       'data-placeholder': isPlaceholder ? '' : undefined,
+      'data-danger': selected?.danger ? '' : undefined,
       'data-value': value === undefined || value === null ? '' : String(value),
       'data-tour': dataTour,
       'aria-haspopup': 'listbox',
       'aria-expanded': isOpen,
       'aria-controls': isOpen ? listboxId : undefined,
-      'aria-label': ariaLabel,
+      'aria-label': resolvedAriaLabel,
       'aria-labelledby': ariaLabelledby,
       title: title ?? (typeof displayLabel === 'string' && displayLabel !== '' ? displayLabel : undefined),
       disabled: isDisabled,
+      onFocus,
       onClick: (event) => {
         if (isOpen) { close(); return }
         open(event?.detail === 0 ? 'first' : 'pointer')
@@ -448,7 +454,7 @@ export function SelectMenu({
       role: 'listbox',
       tabIndex: -1,
       className: popupClass,
-      'aria-label': ariaLabel,
+      'aria-label': resolvedAriaLabel,
       'aria-labelledby': ariaLabelledby,
       'data-compact': variant === 'compact' ? '' : undefined,
       'data-leaving': leaving ? '' : undefined,

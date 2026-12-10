@@ -16,13 +16,14 @@ const { outputFiles } = await build({
       "export { SecretCard } from './src/client/secret-card.js'",
       "export { PendingView, AnsweredReply, SettledView } from './src/client/widget-cell.js'",
       "export { AnsweredCell } from './src/client/questions.js'",
-      "export { HandoffCall, HandoffDock, PendingHandoff, SettledHandoff } from './src/client/handoff-card.js'",
+      "export { HandoffCall, HandoffTail, PendingHandoff, SettledHandoff } from './src/client/handoff-card.js'",
+      "export { makeTailContext } from './src/client/request-registry.js'",
       "export { CellEmpty } from './src/client/cell-empty.js'",
     ].join('\n'),
     resolveDir: fileURLToPath(new URL('..', import.meta.url)),
   },
   bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
-  external: ['react', '@deepseek-ai/dsh-client-ui-primitives'],
+  external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
 })
 let current
 const slot = (make) => {
@@ -62,8 +63,10 @@ const module = { exports: {} }
 runInNewContext(outputFiles[0].text, {
   module, exports: module.exports,
   require: (name) => {
-    assert.ok(name === 'react' || name === '@deepseek-ai/dsh-client-ui-primitives')
-    return name === 'react' ? react : { MarkdownText: ({ text }) => text }
+    assert.ok(name === 'react' || name === 'react-dom' || name === '@deepseek-ai/dsh-client-ui-primitives')
+    if (name === 'react') return react
+    if (name === 'react-dom') return { createPortal: node => node }
+    return { MarkdownText: ({ text }) => text }
   },
   document: {
     activeElement: null, querySelector: () => null,
@@ -75,7 +78,17 @@ runInNewContext(outputFiles[0].text, {
   HTMLInputElement: class {}, HTMLTextAreaElement: class {}, HTMLSelectElement: class {}, HTMLElement: class {},
   URL,
 })
-const { useDockHold, PendingQuestion, SettledQuestion, SecretCard, PendingView, AnsweredReply, SettledView, AnsweredCell, HandoffCall, HandoffDock, PendingHandoff, SettledHandoff, CellEmpty } = module.exports
+const { useDockHold, PendingQuestion, SettledQuestion, SecretCard, PendingView, AnsweredReply, SettledView, AnsweredCell, HandoffCall, HandoffTail, PendingHandoff, SettledHandoff, CellEmpty, makeTailContext } = module.exports
+const UI_CARRIERS = new Set(['DeepView', 'PendingFrame', 'SettledFrame', 'DeepViewOptions', 'DeepViewFields', 'DeepViewActions'])
+const expand = (node) => {
+  if (Array.isArray(node)) return node.map(expand)
+  if (!node || typeof node !== 'object') return node
+  if (typeof node.type === 'function' && UI_CARRIERS.has(node.type.name)) {
+    return expand(node.type(node.props))
+  }
+  if (!node.props || !('children' in node.props)) return node
+  return { ...node, props: { ...node.props, children: expand(node.props.children) } }
+}
 const mount = (Component, props) => {
   const instance = {
     slots: [], effects: [], props,
@@ -83,7 +96,7 @@ const mount = (Component, props) => {
       instance.props = next
       instance.index = 0
       current = instance
-      const out = Component(next)
+      const out = expand(Component(next))
       current = undefined
       for (const run of instance.effects.splice(0)) run()
       return out
@@ -537,8 +550,10 @@ test('a handoff call draws its card only while the browser is held for that call
     const hooks = { ...browser, useBrowserHolds: pick => pick({ b2: props.hold }) }
     return mount(HandoffCall, { sessionId: 'b2', callId: 'call-1', roster, actions, heldCards: {}, hooks, ...props }).render()
   }
-  assert.equal(draw({ hold: handoff() }).type, PendingHandoff)
-  assert.equal(draw({ hold: handoff() }).props.inline, true)
+  const inlineCard = draw({ hold: handoff() })
+  assert.equal(inlineCard.props.className, 'bt-q-inline')
+  assert.equal(childOf(inlineCard).type, PendingHandoff)
+  assert.equal(childOf(inlineCard).props.inline, true)
   // Answered, another call's hold, no hold, a chat without the Bot, or no answer path: nothing, and no gap.
   for (const gone of [draw({ hold: undefined }), draw({ hold: handoff({ callId: 'call-2' }) }), draw({ hold: handoff(), roster: { byId: {} } }), draw({ hold: handoff(), actions: {} })]) {
     assert.equal(gone.type, CellEmpty)
@@ -548,41 +563,44 @@ test('a handoff call draws its card only while the browser is held for that call
   assert.equal(draw({ hold: handoff(), heldCards: { [JSON.stringify(['handoff', 'call-1'])]: 1 } }).type, CellEmpty)
 })
 
-test('the dock draws a handoff the transcript does not, and keeps one the user started on', () => {
+test('the tail draws a handoff the transcript does not, and keeps one the user started on', () => {
   const { actions } = lease()
   actions.browserGiveBack = () => Promise.resolve()
-  const dock = ({ drawn = 0, held = 0, ...rest } = {}) => mount(HandoffDock, {
-    sessionId: 'b2',
-    useRoster: pick => pick({ byId: { b2: { id: 'b2' } } }),
-    useCards: pick => pick({ b2: { 'call-1': drawn } }),
-    useHeldCards: pick => pick({ b2: { [JSON.stringify(['handoff', 'call-1'])]: held } }),
-    useBrowserHolds: pick => pick({ b2: 'hold' in rest ? rest.hold : handoff() }),
-    ...browser,
-    actions,
-    ...rest,
+  const dock = ({ drawn = 0, held = 0, ...rest } = {}) => mount(HandoffTail, {
+    ctx: makeTailContext({
+      sessionId: 'b2',
+      hooks: {
+        useRoster: pick => pick({ byId: { b2: { id: 'b2' } } }),
+        useCards: pick => pick({ b2: { 'call-1': drawn } }),
+        useHeldCards: pick => pick({ b2: { [JSON.stringify(['handoff', 'call-1'])]: held } }),
+        useBrowserHolds: pick => pick({ b2: 'hold' in rest ? rest.hold : handoff() }),
+        ...browser,
+      },
+      actions: rest.actions ?? actions,
+    }),
   }).render()
   const card = dock()
-  assert.equal(card.type, PendingHandoff)
-  assert.equal(card.props.inline, false)
+  assert.equal(card.props.className, 'bt-q-inline')
+  assert.equal(childOf(card).type, PendingHandoff)
   assert.equal(dock({ drawn: 1 }), null)
-  assert.equal(dock({ drawn: 1, held: 1 }).type, PendingHandoff)
+  assert.equal(childOf(dock({ drawn: 1, held: 1 })).type, PendingHandoff)
   assert.equal(dock({ hold: undefined }), null)
   assert.equal(dock({ hold: { by: 'user', reason: 'takeover', note: 'The user is controlling this browser.' } }), null)
   assert.equal(dock({ actions: {} }), null)
 })
 
 test('an answered handoff keeps its title and how it ended, and nothing to press', () => {
-  const done = SettledHandoff({ handoff: { reason: 'payment', note: 'Pay the invoice.', outcome: 'done' } })
+  const done = mount(SettledHandoff, { handoff: { reason: 'payment', note: 'Pay the invoice.', outcome: 'done' } }).render()
   assert.equal(byClass(done, 'bt-q-title').props.children[0], 'Payment needed')
   assert.ok(byClass(done, 'bt-q-check'))
   assert.equal(byClass(done, 'bt-q-badge'), undefined)
   assert.equal(buttons(done).length, 0)
-  const skipped = SettledHandoff({ handoff: { reason: 'login', note: '', outcome: 'skipped' } })
+  const skipped = mount(SettledHandoff, { handoff: { reason: 'login', note: '', outcome: 'skipped' } }).render()
   assert.equal(byClass(skipped, 'bt-q-badge').props.children[0], 'Skipped')
   assert.equal(byClass(skipped, 'bt-q-check'), undefined)
   assert.match(skipped.props.children[0].props.className, /bt-q-dismissed/)
   assert.doesNotMatch(done.props.children[0].props.className, /bt-q-dismissed/)
-  const returned = SettledHandoff({ handoff: { reason: 'login', note: '', outcome: 'returned' } })
+  const returned = mount(SettledHandoff, { handoff: { reason: 'login', note: '', outcome: 'returned' } }).render()
   assert.equal(byClass(returned, 'bt-q-badge').props.children[0], 'Returned')
   assert.equal(byClass(returned, 'bt-q-check'), undefined)
   assert.doesNotMatch(returned.props.children[0].props.className, /bt-q-dismissed/)
@@ -682,8 +700,9 @@ test('settled question and settled view cards expand and collapse cleanly with l
   assert.equal(vTree.props['data-open'], '')
   const vExpand = find(vTree, node => node.props?.className?.includes('bt-q-expand'))
   assert.ok(vExpand)
-  assert.equal(childOf(vExpand).props.settled, true)
-  assert.deepEqual(plain(childOf(vExpand).props.view), viewBlueprint)
+  const viewBody = [childOf(vExpand)].flat(Infinity)[0]
+  assert.equal(viewBody.type.name, 'SettledViewBody', 'the expanded body keeps the chart menu wiring')
+  assert.deepEqual(plain(viewBody.props.view), viewBlueprint)
   find(vTree, node => node.props?.className?.includes('bt-q-fold')).props.onClick()
   vTree = vInstance.render()
   assert.equal(find(vTree, node => node.props?.className?.includes('bt-q-expand')).props['data-leaving'], '')
