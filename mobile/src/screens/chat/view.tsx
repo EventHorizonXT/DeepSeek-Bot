@@ -3,7 +3,7 @@ import { Linking, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Swi
 import { ScrollView as GHScrollView } from 'react-native-gesture-handler'
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
-import { INKS } from '../../../../ds-bot/src/client/inks.js'
+import { INKS } from '../../../../ds-bot/src/shared/inks.js'
 import Svg, { Circle, Line, Path, Polygon, Polyline, Rect } from 'react-native-svg'
 import { compileFormula, createScope, evaluate, isFormula, choiceValue, show } from 'deep-view/core'
 import { t } from '../../ui/i18n.ts'
@@ -410,7 +410,7 @@ function Chart({ kind, categories, series, unit, caption, p, surfaceBg }: { kind
       {menu ? (
         <View style={{ flexDirection: 'row', gap: 16, marginTop: 6 }}>
           <Text accessibilityRole="button" style={[type.small, { color: p.accent }]} onPress={() => { setAsTable(true); setMenu(false) }}>{t('View as table')}</Text>
-          <Text accessibilityRole="button" style={[type.small, { color: p.accent }]} onPress={() => { void Clipboard.setStringAsync([table.columns.join(','), ...table.body.map(r => r.map(v => v ?? '').join(','))].join('\n')); setMenu(false) }}>{t('Copy data (CSV)')}</Text>
+          <Text accessibilityRole="button" style={[type.small, { color: p.accent }]} onPress={() => { void Clipboard.setStringAsync([table.columns.join(','), ...table.body.map(r => r.map(v => v ?? '').join(','))].join('\n')); setMenu(false) }}>{t('Copy as CSV')}</Text>
         </View>
       ) : null}
     </View>

@@ -817,9 +817,11 @@ export function install(rt) {
       runningAgents.delete(agent)
     }
   })
-  ctx.on('agent/created', async ({ agent }) => {
+  ctx.on('agent/created', async ({ agent, signal }) => {
     try {
+      signal?.throwIfAborted?.()
       await rt.load()
+      signal?.throwIfAborted?.()
       applyComputer(agent)
     } catch (error) {
       rt.warn('ds-bot: computer-use masking on agent/created failed: %s', error)
@@ -1524,6 +1526,7 @@ export function install(rt) {
     const onAbort = () => { entry.resolve('deny', { cancelled: true }) }
     const entry = {
       id, botId, sessionId, appName: app.name, app: revokeApp, revokeEpochs: openRevokeEpochs, globalOffEpoch: openGlobalOffEpoch, offEpoch: openOffEpoch, takeoverEpoch: openTakeoverEpoch, at: Date.now(),
+      activityTurn: rt.live?.get(sessionId)?.turn,
       ...(roomId !== undefined ? { roomId } : {}),
       ...(app.icon !== undefined ? { icon: app.icon } : {}),
       ...(callId !== undefined ? { callId } : {}),
@@ -3039,11 +3042,16 @@ export function install(rt) {
   rt.waitsForApproval = (sessionId) => baseWaits?.(sessionId) === true
     || [...pendingAsks.values()].some(ask => ask.sessionId === sessionId)
   const baseCancel = rt.cancelApprovals
-  rt.cancelApprovals = (sessionId) => {
-    baseCancel?.(sessionId)
+  rt.cancelApprovals = (sessionId, turn) => {
+    const cancelled = baseCancel?.(sessionId, turn) === true
+    let denied = false
     for (const ask of [...pendingAsks.values()]) {
-      if (ask.sessionId === sessionId) ask.resolve('deny', { cancelled: true })
+      if (ask.sessionId === sessionId && (!Number.isInteger(turn) || ask.activityTurn === turn)) {
+        ask.resolve('deny', { cancelled: true })
+        denied = true
+      }
     }
+    return cancelled || denied
   }
 
   rt.isComputerBusy = (botId, sessionId) => {

@@ -86,10 +86,10 @@ const ENGINE_NAMESPACE_META = {
   'web-search-deepseek': { titleKey: 'Web search', order: 20 },
   'web-deepseek-api': { titleKey: 'Web search API', order: 21 },
   web: { titleKey: 'Web', order: 22 },
-  'bash-sandbox': { titleKey: 'Shell (Bash)', order: 30 },
-  'bash-local': { titleKey: 'Shell (Bash)', order: 30 },
-  'pwsh-sandbox': { titleKey: 'Shell (PowerShell)', order: 31 },
-  'pwsh-local': { titleKey: 'Shell (PowerShell)', order: 31 },
+  'bash-sandbox': { titleKey: 'Bash', order: 30 },
+  'bash-local': { titleKey: 'Bash', order: 30 },
+  'pwsh-sandbox': { titleKey: 'PowerShell', order: 31 },
+  'pwsh-local': { titleKey: 'PowerShell', order: 31 },
 }
 
 // Namespaces handled by dedicated settings sections rather than the generic schema editor.
@@ -873,7 +873,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     h(ReadOnlyBanner, { readOnly }),
     h(StatusAlert, { error: error || attemptErrorText }),
     h(EngineSection, {
-      title: t('Account'),
+      title: t('DeepSeek'),
       action: signedIn ? h('button', {
         type: 'button',
         className: 'bt-soft bt-soft-sm',

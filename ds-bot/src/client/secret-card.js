@@ -11,7 +11,7 @@ import { SPRING_POP, SPRING_SHAPE, Segmented, reducedMotion, spring } from './mo
 import { useDockHold } from './card-hold.js'
 import { heldCardKey } from './sources.js'
 import { CellEmpty } from './cell-empty.js'
-import { ActionCard, SettledCard } from './ui/card.js'
+import { ViewCard } from './ui/card.js'
 
 const MIN_VALUE = 4
 const MAX_OP_REF_LENGTH = 512
@@ -110,7 +110,7 @@ function ScopeSwitch({ value, onChange, bot, className = 'bt-secret-scope-seg' }
 }
 
 function SourceSwitch({ value, onChange, className = 'bt-secret-scope-seg' }) {
-  const options = [['value', t('Direct value')], ['onepassword', t('1Password (op://)')]]
+  const options = [['value', t('Direct value')], ['onepassword', t('1Password')]]
   return h(Segmented, { label: t('Secret source'), value, className },
     options.map(([id, text]) => h('button', {
       key: id, type: 'button', 'aria-pressed': value === id, onClick: () => onChange(id),
@@ -216,7 +216,7 @@ export function SecretCard({ sessionId, bot, request, roster, actions, inline = 
   const noteNode = h('div', { className: 'bt-secret-note', id: noteId },
     h('span', { className: 'bt-secret-note-ico', 'aria-hidden': true }, h(LockIcon)),
     h('span', { className: 'bt-secret-note-text' }, ...note))
-  return h(ActionCard, {
+  return h(ViewCard, {
     as: 'div',
     wrap: false,
     className: 'bt-secret',
@@ -273,7 +273,8 @@ function SettledSecret({ bot, request, roster }) {
       : delivery === 'ref' ? t('Provided {name} once', { name: request.name })
         : delivery === 'file' ? t('Saved {name} to temp file', { name: request.name })
           : t('Saved {name}', { name: request.name })
-  return h(SettledCard, {
+  return h(ViewCard, {
+    settled: true,
     inline: false,
     className: 'bt-secret bt-secret-done',
     ariaLabel: text,
