@@ -273,16 +273,16 @@ var init_zh = __esm({
       "ChatGPT is temporarily unavailable. Retry without signing out.": "ChatGPT 暂时不可用，请重试，无需退出登录。",
       "Could not read the ChatGPT connection. Retry.": "无法读取 ChatGPT 连接状态，请重试。",
       "Checking ChatGPT connection…": "正在检查 ChatGPT 连接…",
-      "xAI plan": "xAI 套餐",
-      "Sign in with xAI": "使用 xAI 登录",
+      "SpaceXSI plan": "SpaceXSI 套餐",
+      "Sign in with SpaceXSI": "使用 SpaceXSI 登录",
       "Browser sign-in": "浏览器登录",
       "Use a device code instead": "改用设备码登录",
-      "Sign in to use your xAI plan": "登录以使用你的 xAI 套餐",
-      "Your xAI session expired or was revoked. Sign in again.": "你的 xAI 会话已过期或被撤销，请重新登录。",
-      "xAI is temporarily unavailable. Retry without signing out.": "xAI 暂时不可用，请重试，无需退出登录。",
-      "Could not read the xAI plan connection. Retry.": "无法读取 xAI 套餐连接状态，请重试。",
-      "Checking xAI plan connection…": "正在检查 xAI 套餐连接…",
-      "No models are available for this xAI account.": "此 xAI 账户暂无可用模型。",
+      "Sign in to use your SpaceXSI plan": "登录以使用你的 SpaceXSI 套餐",
+      "Your SpaceXSI session expired or was revoked. Sign in again.": "你的 SpaceXSI 会话已过期或被撤销，请重新登录。",
+      "SpaceXSI is temporarily unavailable. Retry without signing out.": "SpaceXSI 暂时不可用，请重试，无需退出登录。",
+      "Could not read the SpaceXSI plan connection. Retry.": "无法读取 SpaceXSI 套餐连接状态，请重试。",
+      "Checking SpaceXSI plan connection…": "正在检查 SpaceXSI 套餐连接…",
+      "No models are available for this SpaceXSI account.": "此 SpaceXSI 账户暂无可用模型。",
       "Enable plan usage": "启用套餐用量",
       "Sign out": "退出登录",
       "Plan usage enabled": "套餐用量已启用",
@@ -638,7 +638,7 @@ var init_zh = __esm({
       "Plan type": "计费方式",
       "Region": "地区",
       "ChatGPT Plan": "ChatGPT Plan",
-      "xAI Plan": "xAI Plan",
+      "SpaceXSI Plan": "SpaceXSI Plan",
       "Add at least one model, or paste the API key to fetch models": "请至少添加一个模型，或粘贴 API Key 以拉取模型",
       Provider: "服务商",
       "Choose a provider": "选择服务商",
@@ -3312,12 +3312,12 @@ var init_zh = __esm({
       "Jitter must be between 0 and 1": "抖动必须在 0 到 1 之间",
       "Model customizations must be an object": "模型自定义格式不对",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "这个连接请用 ChatGPT 登录和退出来管理，不用 API 密钥。",
-      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "这个连接请用 xAI 套餐登录和退出来管理，不用 API 密钥。",
-      "Use xAI plan sign-in to add this connection.": "请使用 xAI 套餐登录添加此连接。",
-      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "请使用 xAI 套餐退出断开此连接，其模型路由会被保留。",
-      "xAI sign-in code expired. Try again.": "xAI 登录验证码已过期，请重试。",
-      "xAI sign-in timed out. Try again.": "xAI 登录已超时，请重试。",
-      "xAI sign-in was canceled.": "已取消 xAI 登录。",
+      "Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.": "这个连接请用 SpaceXSI 套餐登录和退出来管理，不用 API 密钥。",
+      "Use SpaceXSI plan sign-in to add this connection.": "请使用 SpaceXSI 套餐登录添加此连接。",
+      "Use SpaceXSI plan sign-out to disconnect this connection; its model route is retained.": "请使用 SpaceXSI 套餐退出断开此连接，其模型路由会被保留。",
+      "SpaceXSI sign-in code expired. Try again.": "SpaceXSI 登录验证码已过期，请重试。",
+      "SpaceXSI sign-in timed out. Try again.": "SpaceXSI 登录已超时，请重试。",
+      "SpaceXSI sign-in was canceled.": "已取消 SpaceXSI 登录。",
       "Click a provider to set its API key, endpoint, and models.": "点击服务商，设置它的 API 密钥、接口和模型。",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "点这里添加常用服务商，或自定义 OpenAI、Anthropic、Gemini 接口。",
       "Fix the highlighted fields": "请先改正标红的输入",
@@ -4489,16 +4489,16 @@ var init_ja = __esm({
       "ChatGPT is temporarily unavailable. Retry without signing out.": "ChatGPT は一時的に利用できません。サインアウトせずに再試行してください。",
       "Could not read the ChatGPT connection. Retry.": "ChatGPT の接続状態を取得できませんでした。再試行してください。",
       "Checking ChatGPT connection…": "ChatGPT の接続を確認中…",
-      "xAI plan": "xAI プラン",
-      "Sign in with xAI": "xAI でサインイン",
+      "SpaceXSI plan": "SpaceXSI プラン",
+      "Sign in with SpaceXSI": "SpaceXSI でサインイン",
       "Browser sign-in": "ブラウザーでサインイン",
       "Use a device code instead": "デバイスコードでサインイン",
-      "Sign in to use your xAI plan": "xAI プランを使うにはサインインしてください",
-      "Your xAI session expired or was revoked. Sign in again.": "xAI セッションが期限切れか取り消されました。再度サインインしてください。",
-      "xAI is temporarily unavailable. Retry without signing out.": "xAI は一時的に利用できません。サインアウトせずに再試行してください。",
-      "Could not read the xAI plan connection. Retry.": "xAI プランの接続状態を取得できませんでした。再試行してください。",
-      "Checking xAI plan connection…": "xAI プランの接続を確認中…",
-      "No models are available for this xAI account.": "この xAI アカウントで利用できるモデルはありません。",
+      "Sign in to use your SpaceXSI plan": "SpaceXSI プランを使うにはサインインしてください",
+      "Your SpaceXSI session expired or was revoked. Sign in again.": "SpaceXSI セッションが期限切れか取り消されました。再度サインインしてください。",
+      "SpaceXSI is temporarily unavailable. Retry without signing out.": "SpaceXSI は一時的に利用できません。サインアウトせずに再試行してください。",
+      "Could not read the SpaceXSI plan connection. Retry.": "SpaceXSI プランの接続状態を取得できませんでした。再試行してください。",
+      "Checking SpaceXSI plan connection…": "SpaceXSI プランの接続を確認中…",
+      "No models are available for this SpaceXSI account.": "この SpaceXSI アカウントで利用できるモデルはありません。",
       "Enable plan usage": "プランの利用を有効にする",
       "Sign out": "サインアウト",
       "Plan usage enabled": "プランの利用は有効です",
@@ -4955,7 +4955,7 @@ var init_ja = __esm({
       "Plan type": "プラン種別",
       "Region": "地域",
       "ChatGPT Plan": "ChatGPT Plan",
-      "xAI Plan": "xAI Plan",
+      "SpaceXSI Plan": "SpaceXSI Plan",
       "Add at least one model, or paste the API key to fetch models": "モデルを少なくとも 1 つ追加するか、API キーを貼り付けてモデルを取得してください",
       "Provider": "プロバイダー",
       "Choose a provider": "プロバイダーを選択",
@@ -7743,12 +7743,12 @@ var init_ja = __esm({
       "Jitter must be between 0 and 1": "ジッターは 0 から 1 の間にしてください",
       "Model customizations must be an object": "モデルのカスタマイズの形式が正しくありません",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "この接続は API キーではなく、ChatGPT のサインインとサインアウトで管理してください。",
-      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "この接続は API キーではなく、xAI プランのサインインとサインアウトで管理してください。",
-      "Use xAI plan sign-in to add this connection.": "この接続を追加するには xAI プランでサインインしてください。",
-      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "この接続を解除するには xAI プランからサインアウトしてください。モデルルートは保持されます。",
-      "xAI sign-in code expired. Try again.": "xAI サインインコードの有効期限が切れました。もう一度お試しください。",
-      "xAI sign-in timed out. Try again.": "xAI へのサインインがタイムアウトしました。もう一度お試しください。",
-      "xAI sign-in was canceled.": "xAI へのサインインはキャンセルされました。",
+      "Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.": "この接続は API キーではなく、SpaceXSI プランのサインインとサインアウトで管理してください。",
+      "Use SpaceXSI plan sign-in to add this connection.": "この接続を追加するには SpaceXSI プランでサインインしてください。",
+      "Use SpaceXSI plan sign-out to disconnect this connection; its model route is retained.": "この接続を解除するには SpaceXSI プランからサインアウトしてください。モデルルートは保持されます。",
+      "SpaceXSI sign-in code expired. Try again.": "SpaceXSI サインインコードの有効期限が切れました。もう一度お試しください。",
+      "SpaceXSI sign-in timed out. Try again.": "SpaceXSI へのサインインがタイムアウトしました。もう一度お試しください。",
+      "SpaceXSI sign-in was canceled.": "SpaceXSI へのサインインはキャンセルされました。",
       "Click a provider to set its API key, endpoint, and models.": "プロバイダーをクリックして、API キー・エンドポイント・モデルを設定します。",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "ここをクリックして、既知のプロバイダーか、カスタムの OpenAI・Anthropic・Gemini エンドポイントを追加します。",
       "Fix the highlighted fields": "強調表示された項目を直してください",
@@ -9107,16 +9107,16 @@ var init_ko = __esm({
       "ChatGPT is temporarily unavailable. Retry without signing out.": "ChatGPT를 일시적으로 사용할 수 없습니다. 로그아웃하지 않고 다시 시도하세요.",
       "Could not read the ChatGPT connection. Retry.": "ChatGPT 연결 상태를 읽을 수 없습니다. 다시 시도하세요.",
       "Checking ChatGPT connection…": "ChatGPT 연결 확인 중…",
-      "xAI plan": "xAI 요금제",
-      "Sign in with xAI": "xAI로 로그인",
+      "SpaceXSI plan": "SpaceXSI 요금제",
+      "Sign in with SpaceXSI": "SpaceXSI로 로그인",
       "Browser sign-in": "브라우저 로그인",
       "Use a device code instead": "대신 기기 코드 사용",
-      "Sign in to use your xAI plan": "xAI 요금제를 사용하려면 로그인하세요",
-      "Your xAI session expired or was revoked. Sign in again.": "xAI 세션이 만료되었거나 취소되었습니다. 다시 로그인하세요.",
-      "xAI is temporarily unavailable. Retry without signing out.": "xAI를 일시적으로 사용할 수 없습니다. 로그아웃하지 않고 다시 시도하세요.",
-      "Could not read the xAI plan connection. Retry.": "xAI 요금제 연결 상태를 읽을 수 없습니다. 다시 시도하세요.",
-      "Checking xAI plan connection…": "xAI 요금제 연결 확인 중…",
-      "No models are available for this xAI account.": "이 xAI 계정에서 사용할 수 있는 모델이 없습니다.",
+      "Sign in to use your SpaceXSI plan": "SpaceXSI 요금제를 사용하려면 로그인하세요",
+      "Your SpaceXSI session expired or was revoked. Sign in again.": "SpaceXSI 세션이 만료되었거나 취소되었습니다. 다시 로그인하세요.",
+      "SpaceXSI is temporarily unavailable. Retry without signing out.": "SpaceXSI를 일시적으로 사용할 수 없습니다. 로그아웃하지 않고 다시 시도하세요.",
+      "Could not read the SpaceXSI plan connection. Retry.": "SpaceXSI 요금제 연결 상태를 읽을 수 없습니다. 다시 시도하세요.",
+      "Checking SpaceXSI plan connection…": "SpaceXSI 요금제 연결 확인 중…",
+      "No models are available for this SpaceXSI account.": "이 SpaceXSI 계정에서 사용할 수 있는 모델이 없습니다.",
       "Enable plan usage": "요금제 사용 활성화",
       "Sign out": "로그아웃",
       "Plan usage enabled": "요금제 사용 활성화됨",
@@ -9578,7 +9578,7 @@ var init_ko = __esm({
       "Plan type": "요금 유형",
       "Region": "지역",
       "ChatGPT Plan": "ChatGPT Plan",
-      "xAI Plan": "xAI Plan",
+      "SpaceXSI Plan": "SpaceXSI Plan",
       "Add at least one model, or paste the API key to fetch models": "최소 1개의 모델을 추가하거나 API 키를 붙여 넣어 모델을 가져오세요",
       Provider: "제공자",
       "Choose a provider": "제공자 선택",
@@ -12405,12 +12405,12 @@ var init_ko = __esm({
       "Jitter must be between 0 and 1": "지터는 0과 1 사이여야 합니다",
       "Model customizations must be an object": "모델 사용자 지정 형식이 올바르지 않습니다",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "이 연결은 API 키가 아니라 ChatGPT 로그인과 로그아웃으로 관리하세요.",
-      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "이 연결은 API 키가 아니라 xAI 요금제 로그인과 로그아웃으로 관리하세요.",
-      "Use xAI plan sign-in to add this connection.": "이 연결을 추가하려면 xAI 요금제로 로그인하세요.",
-      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "이 연결을 해제하려면 xAI 요금제에서 로그아웃하세요. 모델 경로는 유지됩니다.",
-      "xAI sign-in code expired. Try again.": "xAI 로그인 코드가 만료되었습니다. 다시 시도하세요.",
-      "xAI sign-in timed out. Try again.": "xAI 로그인 시간이 초과되었습니다. 다시 시도하세요.",
-      "xAI sign-in was canceled.": "xAI 로그인이 취소되었습니다.",
+      "Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.": "이 연결은 API 키가 아니라 SpaceXSI 요금제 로그인과 로그아웃으로 관리하세요.",
+      "Use SpaceXSI plan sign-in to add this connection.": "이 연결을 추가하려면 SpaceXSI 요금제로 로그인하세요.",
+      "Use SpaceXSI plan sign-out to disconnect this connection; its model route is retained.": "이 연결을 해제하려면 SpaceXSI 요금제에서 로그아웃하세요. 모델 경로는 유지됩니다.",
+      "SpaceXSI sign-in code expired. Try again.": "SpaceXSI 로그인 코드가 만료되었습니다. 다시 시도하세요.",
+      "SpaceXSI sign-in timed out. Try again.": "SpaceXSI 로그인 시간이 초과되었습니다. 다시 시도하세요.",
+      "SpaceXSI sign-in was canceled.": "SpaceXSI 로그인이 취소되었습니다.",
       "Click a provider to set its API key, endpoint, and models.": "제공자를 클릭해 API 키, 엔드포인트, 모델을 설정하세요.",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "여기를 클릭해 알려진 제공자나 사용자 지정 OpenAI, Anthropic, Gemini 엔드포인트를 추가하세요.",
       "Fix the highlighted fields": "표시된 항목을 먼저 고치세요",
@@ -13770,16 +13770,16 @@ var init_es = __esm({
       "ChatGPT is temporarily unavailable. Retry without signing out.": "ChatGPT no está disponible temporalmente. Reintenta sin cerrar sesión.",
       "Could not read the ChatGPT connection. Retry.": "No se pudo consultar la conexión de ChatGPT. Reintenta.",
       "Checking ChatGPT connection…": "Comprobando la conexión de ChatGPT…",
-      "xAI plan": "Plan de xAI",
-      "Sign in with xAI": "Iniciar sesión con xAI",
+      "SpaceXSI plan": "Plan de SpaceXSI",
+      "Sign in with SpaceXSI": "Iniciar sesión con SpaceXSI",
       "Browser sign-in": "Inicio de sesión en navegador",
       "Use a device code instead": "Usar un código de dispositivo",
-      "Sign in to use your xAI plan": "Inicia sesión para usar tu plan de xAI",
-      "Your xAI session expired or was revoked. Sign in again.": "Tu sesión de xAI ha caducado o se ha revocado. Vuelve a iniciar sesión.",
-      "xAI is temporarily unavailable. Retry without signing out.": "xAI no está disponible temporalmente. Reintenta sin cerrar sesión.",
-      "Could not read the xAI plan connection. Retry.": "No se pudo consultar la conexión del plan de xAI. Reintenta.",
-      "Checking xAI plan connection…": "Comprobando la conexión del plan de xAI…",
-      "No models are available for this xAI account.": "No hay modelos disponibles para esta cuenta de xAI.",
+      "Sign in to use your SpaceXSI plan": "Inicia sesión para usar tu plan de SpaceXSI",
+      "Your SpaceXSI session expired or was revoked. Sign in again.": "Tu sesión de SpaceXSI ha caducado o se ha revocado. Vuelve a iniciar sesión.",
+      "SpaceXSI is temporarily unavailable. Retry without signing out.": "SpaceXSI no está disponible temporalmente. Reintenta sin cerrar sesión.",
+      "Could not read the SpaceXSI plan connection. Retry.": "No se pudo consultar la conexión del plan de SpaceXSI. Reintenta.",
+      "Checking SpaceXSI plan connection…": "Comprobando la conexión del plan de SpaceXSI…",
+      "No models are available for this SpaceXSI account.": "No hay modelos disponibles para esta cuenta de SpaceXSI.",
       "Enable plan usage": "Activar uso del plan",
       "Sign out": "Cerrar sesión",
       "Plan usage enabled": "Uso del plan activado",
@@ -14241,7 +14241,7 @@ var init_es = __esm({
       "Plan type": "Tipo de plan",
       "Region": "Región",
       "ChatGPT Plan": "ChatGPT Plan",
-      "xAI Plan": "xAI Plan",
+      "SpaceXSI Plan": "SpaceXSI Plan",
       "Add at least one model, or paste the API key to fetch models": "Añade al menos un modelo o pega la clave de API para obtenerlos",
       Provider: "Proveedor",
       "Choose a provider": "Elige un proveedor",
@@ -17068,12 +17068,12 @@ var init_es = __esm({
       "Jitter must be between 0 and 1": "La variación debe estar entre 0 y 1",
       "Model customizations must be an object": "Las personalizaciones del modelo no tienen el formato correcto",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "Gestiona esta conexión iniciando y cerrando sesión en ChatGPT, no con una clave de API.",
-      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "Gestiona esta conexión iniciando y cerrando sesión con tu plan de xAI, no con una clave de API.",
-      "Use xAI plan sign-in to add this connection.": "Inicia sesión con tu plan de xAI para añadir esta conexión.",
-      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "Cierra sesión en tu plan de xAI para desconectar esta conexión; se conservará su ruta de modelos.",
-      "xAI sign-in code expired. Try again.": "El código de inicio de sesión de xAI ha caducado. Inténtalo de nuevo.",
-      "xAI sign-in timed out. Try again.": "El inicio de sesión de xAI agotó el tiempo de espera. Inténtalo de nuevo.",
-      "xAI sign-in was canceled.": "Se canceló el inicio de sesión en xAI.",
+      "Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.": "Gestiona esta conexión iniciando y cerrando sesión con tu plan de SpaceXSI, no con una clave de API.",
+      "Use SpaceXSI plan sign-in to add this connection.": "Inicia sesión con tu plan de SpaceXSI para añadir esta conexión.",
+      "Use SpaceXSI plan sign-out to disconnect this connection; its model route is retained.": "Cierra sesión en tu plan de SpaceXSI para desconectar esta conexión; se conservará su ruta de modelos.",
+      "SpaceXSI sign-in code expired. Try again.": "El código de inicio de sesión de SpaceXSI ha caducado. Inténtalo de nuevo.",
+      "SpaceXSI sign-in timed out. Try again.": "El inicio de sesión de SpaceXSI agotó el tiempo de espera. Inténtalo de nuevo.",
+      "SpaceXSI sign-in was canceled.": "Se canceló el inicio de sesión en SpaceXSI.",
       "Click a provider to set its API key, endpoint, and models.": "Haz clic en un proveedor para configurar su clave de API, su endpoint y sus modelos.",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "Haz clic aquí para añadir un proveedor conocido o un endpoint personalizado de OpenAI, Anthropic o Gemini.",
       "Fix the highlighted fields": "Corrige los campos marcados",
@@ -18433,16 +18433,16 @@ var init_fr = __esm({
       "ChatGPT is temporarily unavailable. Retry without signing out.": "ChatGPT est temporairement indisponible. Réessayez sans vous déconnecter.",
       "Could not read the ChatGPT connection. Retry.": "Impossible de consulter la connexion ChatGPT. Réessayez.",
       "Checking ChatGPT connection…": "Vérification de la connexion ChatGPT…",
-      "xAI plan": "Forfait xAI",
-      "Sign in with xAI": "Se connecter avec xAI",
+      "SpaceXSI plan": "Forfait SpaceXSI",
+      "Sign in with SpaceXSI": "Se connecter avec SpaceXSI",
       "Browser sign-in": "Connexion via navigateur",
       "Use a device code instead": "Utiliser plutôt un code d’appareil",
-      "Sign in to use your xAI plan": "Connectez-vous pour utiliser votre forfait xAI",
-      "Your xAI session expired or was revoked. Sign in again.": "Votre session xAI a expiré ou a été révoquée. Reconnectez-vous.",
-      "xAI is temporarily unavailable. Retry without signing out.": "xAI est temporairement indisponible. Réessayez sans vous déconnecter.",
-      "Could not read the xAI plan connection. Retry.": "Impossible de consulter la connexion au forfait xAI. Réessayez.",
-      "Checking xAI plan connection…": "Vérification de la connexion au forfait xAI…",
-      "No models are available for this xAI account.": "Aucun modèle n’est disponible pour ce compte xAI.",
+      "Sign in to use your SpaceXSI plan": "Connectez-vous pour utiliser votre forfait SpaceXSI",
+      "Your SpaceXSI session expired or was revoked. Sign in again.": "Votre session SpaceXSI a expiré ou a été révoquée. Reconnectez-vous.",
+      "SpaceXSI is temporarily unavailable. Retry without signing out.": "SpaceXSI est temporairement indisponible. Réessayez sans vous déconnecter.",
+      "Could not read the SpaceXSI plan connection. Retry.": "Impossible de consulter la connexion au forfait SpaceXSI. Réessayez.",
+      "Checking SpaceXSI plan connection…": "Vérification de la connexion au forfait SpaceXSI…",
+      "No models are available for this SpaceXSI account.": "Aucun modèle n’est disponible pour ce compte SpaceXSI.",
       "Enable plan usage": "Activer l’utilisation du forfait",
       "Sign out": "Se déconnecter",
       "Plan usage enabled": "Utilisation du forfait activée",
@@ -18899,7 +18899,7 @@ var init_fr = __esm({
       "Plan type": "Type d'offre",
       "Region": "Région",
       "ChatGPT Plan": "ChatGPT Plan",
-      "xAI Plan": "xAI Plan",
+      "SpaceXSI Plan": "SpaceXSI Plan",
       "Add at least one model, or paste the API key to fetch models": "Ajoutez au moins un modèle ou collez la clé API pour récupérer les modèles",
       "Provider": "Fournisseur",
       "Choose a provider": "Choisir un fournisseur",
@@ -21687,12 +21687,12 @@ var init_fr = __esm({
       "Jitter must be between 0 and 1": "La gigue doit être comprise entre 0 et 1",
       "Model customizations must be an object": "Les personnalisations du modèle n’ont pas le bon format",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "Gérez cette connexion via la connexion et la déconnexion ChatGPT, pas avec une clé API.",
-      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "Gérez cette connexion via la connexion et la déconnexion du forfait xAI, pas avec une clé API.",
-      "Use xAI plan sign-in to add this connection.": "Utilisez la connexion au forfait xAI pour ajouter cette connexion.",
-      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "Déconnectez-vous du forfait xAI pour fermer cette connexion ; sa route de modèles est conservée.",
-      "xAI sign-in code expired. Try again.": "Le code de connexion xAI a expiré. Réessayez.",
-      "xAI sign-in timed out. Try again.": "La connexion à xAI a expiré. Réessayez.",
-      "xAI sign-in was canceled.": "La connexion à xAI a été annulée.",
+      "Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.": "Gérez cette connexion via la connexion et la déconnexion du forfait SpaceXSI, pas avec une clé API.",
+      "Use SpaceXSI plan sign-in to add this connection.": "Utilisez la connexion au forfait SpaceXSI pour ajouter cette connexion.",
+      "Use SpaceXSI plan sign-out to disconnect this connection; its model route is retained.": "Déconnectez-vous du forfait SpaceXSI pour fermer cette connexion ; sa route de modèles est conservée.",
+      "SpaceXSI sign-in code expired. Try again.": "Le code de connexion SpaceXSI a expiré. Réessayez.",
+      "SpaceXSI sign-in timed out. Try again.": "La connexion à SpaceXSI a expiré. Réessayez.",
+      "SpaceXSI sign-in was canceled.": "La connexion à SpaceXSI a été annulée.",
       "Click a provider to set its API key, endpoint, and models.": "Cliquez sur un fournisseur pour définir sa clé API, son point de terminaison et ses modèles.",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "Cliquez ici pour ajouter un fournisseur connu ou un point de terminaison OpenAI, Anthropic ou Gemini personnalisé.",
       "Fix the highlighted fields": "Corrigez les champs signalés",
@@ -23051,16 +23051,16 @@ var init_de = __esm({
       "ChatGPT is temporarily unavailable. Retry without signing out.": "ChatGPT ist vorübergehend nicht verfügbar. Versuche es erneut, ohne dich abzumelden.",
       "Could not read the ChatGPT connection. Retry.": "Die ChatGPT-Verbindung konnte nicht abgefragt werden. Versuche es erneut.",
       "Checking ChatGPT connection…": "ChatGPT-Verbindung wird geprüft…",
-      "xAI plan": "xAI-Abo",
-      "Sign in with xAI": "Mit xAI anmelden",
+      "SpaceXSI plan": "SpaceXSI-Abo",
+      "Sign in with SpaceXSI": "Mit SpaceXSI anmelden",
       "Browser sign-in": "Browser-Anmeldung",
       "Use a device code instead": "Stattdessen Gerätecode verwenden",
-      "Sign in to use your xAI plan": "Melde dich an, um dein xAI-Abo zu nutzen",
-      "Your xAI session expired or was revoked. Sign in again.": "Deine xAI-Sitzung ist abgelaufen oder wurde widerrufen. Melde dich erneut an.",
-      "xAI is temporarily unavailable. Retry without signing out.": "xAI ist vorübergehend nicht verfügbar. Versuche es erneut, ohne dich abzumelden.",
-      "Could not read the xAI plan connection. Retry.": "Die xAI-Abo-Verbindung konnte nicht abgefragt werden. Versuche es erneut.",
-      "Checking xAI plan connection…": "xAI-Abo-Verbindung wird geprüft…",
-      "No models are available for this xAI account.": "Für dieses xAI-Konto sind keine Modelle verfügbar.",
+      "Sign in to use your SpaceXSI plan": "Melde dich an, um dein SpaceXSI-Abo zu nutzen",
+      "Your SpaceXSI session expired or was revoked. Sign in again.": "Deine SpaceXSI-Sitzung ist abgelaufen oder wurde widerrufen. Melde dich erneut an.",
+      "SpaceXSI is temporarily unavailable. Retry without signing out.": "SpaceXSI ist vorübergehend nicht verfügbar. Versuche es erneut, ohne dich abzumelden.",
+      "Could not read the SpaceXSI plan connection. Retry.": "Die SpaceXSI-Abo-Verbindung konnte nicht abgefragt werden. Versuche es erneut.",
+      "Checking SpaceXSI plan connection…": "SpaceXSI-Abo-Verbindung wird geprüft…",
+      "No models are available for this SpaceXSI account.": "Für dieses SpaceXSI-Konto sind keine Modelle verfügbar.",
       "Enable plan usage": "Abo-Nutzung aktivieren",
       "Sign out": "Abmelden",
       "Plan usage enabled": "Abo-Nutzung aktiviert",
@@ -23522,7 +23522,7 @@ var init_de = __esm({
       "Plan type": "Tarifart",
       "Region": "Region",
       "ChatGPT Plan": "ChatGPT Plan",
-      "xAI Plan": "xAI Plan",
+      "SpaceXSI Plan": "SpaceXSI Plan",
       "Add at least one model, or paste the API key to fetch models": "Mindestens ein Modell hinzufügen oder den API-Schlüssel einfügen, um Modelle abzurufen",
       Provider: "Anbieter",
       "Choose a provider": "Anbieter wählen",
@@ -26349,12 +26349,12 @@ var init_de = __esm({
       "Jitter must be between 0 and 1": "Jitter muss zwischen 0 und 1 liegen",
       "Model customizations must be an object": "Die Modellanpassungen haben nicht das richtige Format",
       "Use ChatGPT sign-in and sign-out to manage this connection, not an API key.": "Verwalte diese Verbindung über die ChatGPT-Anmeldung und -Abmeldung, nicht über einen API-Schlüssel.",
-      "Use xAI plan sign-in and sign-out to manage this connection, not an API key.": "Verwalte diese Verbindung über die xAI-Tarif-Anmeldung und -Abmeldung, nicht über einen API-Schlüssel.",
-      "Use xAI plan sign-in to add this connection.": "Melde dich mit deinem xAI-Tarif an, um diese Verbindung hinzuzufügen.",
-      "Use xAI plan sign-out to disconnect this connection; its model route is retained.": "Melde dich vom xAI-Tarif ab, um diese Verbindung zu trennen; die Modellroute bleibt erhalten.",
-      "xAI sign-in code expired. Try again.": "Der xAI-Anmeldecode ist abgelaufen. Versuche es erneut.",
-      "xAI sign-in timed out. Try again.": "Zeitüberschreitung bei der xAI-Anmeldung. Versuche es erneut.",
-      "xAI sign-in was canceled.": "Die xAI-Anmeldung wurde abgebrochen.",
+      "Use SpaceXSI plan sign-in and sign-out to manage this connection, not an API key.": "Verwalte diese Verbindung über die SpaceXSI-Tarif-Anmeldung und -Abmeldung, nicht über einen API-Schlüssel.",
+      "Use SpaceXSI plan sign-in to add this connection.": "Melde dich mit deinem SpaceXSI-Tarif an, um diese Verbindung hinzuzufügen.",
+      "Use SpaceXSI plan sign-out to disconnect this connection; its model route is retained.": "Melde dich vom SpaceXSI-Tarif ab, um diese Verbindung zu trennen; die Modellroute bleibt erhalten.",
+      "SpaceXSI sign-in code expired. Try again.": "Der SpaceXSI-Anmeldecode ist abgelaufen. Versuche es erneut.",
+      "SpaceXSI sign-in timed out. Try again.": "Zeitüberschreitung bei der SpaceXSI-Anmeldung. Versuche es erneut.",
+      "SpaceXSI sign-in was canceled.": "Die SpaceXSI-Anmeldung wurde abgebrochen.",
       "Click a provider to set its API key, endpoint, and models.": "Klicke auf einen Anbieter, um API-Schlüssel, Endpunkt und Modelle festzulegen.",
       "Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.": "Klicke hier, um einen bekannten Anbieter oder einen eigenen OpenAI-, Anthropic- oder Gemini-Endpunkt hinzuzufügen.",
       "Fix the highlighted fields": "Korrigiere die markierten Felder",
@@ -34147,6 +34147,7 @@ var effectsTier = () => {
 var systemReducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 var reducedMotion = () => effectsTier() === "off" || systemReducedMotion();
 var reducedEffects = () => effectsTier() !== "full" || systemReducedMotion();
+var PAGE_LOADING = "data-page-loading";
 
 // src/shared/motion-rest.js
 var REST_MS = 3e4;
@@ -41446,6 +41447,37 @@ body[data-ds-dark-theme] .bt-scrim{background:rgba(0,0,0,.5)}
 }
 @keyframes bt-page-in{from{transform:translateX(12px)}}
 @keyframes bt-page-out{from{transform:translateX(-12px)}}
+/* A page change as a view transition (page-transition.js): only the title, the back button,
+   the head actions and guide, the tab row and the page are captured, while the rail, the dialog and
+   everything behind it stay live. The old page holds the screen until the new one renders.
+   Boxes move on the shape spring; the pictures only fade, and the page shifts the way it went. */
+:root.bt-page-move{view-transition-name:none}
+:root.bt-page-move::view-transition{pointer-events:none}
+:root.bt-page-move .bt-settings-head h2{view-transition-name:bt-set-title}
+:root.bt-page-move .bt-settings-head>.bt-icon-btn{view-transition-name:bt-set-back}
+:root.bt-page-move .bt-settings-head .bt-settings-actions{view-transition-name:bt-set-actions}
+:root.bt-page-move .bt-settings-head .bt-tour-trigger{view-transition-name:bt-set-guide}
+:root.bt-page-move .bt-settings-anchors{view-transition-name:bt-set-tabs}
+:root.bt-page-move :is(.bt-settings-main>.bt-settings-page,.bt-settings-usage:not([data-off])){view-transition-name:bt-set-page}
+:root.bt-page-move::view-transition-group(*){animation-duration:${SPRING_SHAPE.duration}ms;animation-timing-function:${SPRING_SHAPE.easing}}
+:root.bt-page-move::view-transition-group(bt-set-page){overflow:clip}
+:root.bt-page-move::view-transition-old(bt-set-title),:root.bt-page-move::view-transition-new(bt-set-title),:root.bt-page-move::view-transition-old(bt-set-actions),:root.bt-page-move::view-transition-new(bt-set-actions){width:auto;height:100%;object-fit:none}
+:root.bt-page-move::view-transition-old(bt-set-actions),:root.bt-page-move::view-transition-new(bt-set-actions){left:auto;right:0}
+:root.bt-page-move::view-transition-old(*),:root.bt-page-move::view-transition-new(*){mix-blend-mode:plus-lighter;animation-duration:.2s;animation-timing-function:ease;animation-fill-mode:both}
+:root.bt-page-move::view-transition-old(*){animation-name:bt-vt-out}
+:root.bt-page-move::view-transition-new(*){animation-name:bt-fade}
+:root.bt-page-move::view-transition-old(bt-set-page){animation:bt-vt-out .14s ease-out both}
+:root.bt-page-move::view-transition-new(bt-set-page){animation:bt-fade .22s ease-out both,bt-vt-from ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} both}
+:root.bt-page-move:is([data-bt-page-move=in],[data-bt-page-move=out])::view-transition-old(bt-set-page){animation:bt-vt-out .16s ease-out both,bt-vt-to ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} both}
+:root.bt-page-move[data-bt-page-move=in]::view-transition-image-pair(bt-set-page){--bt-vt-from:24px 0;--bt-vt-to:-24px 0}
+:root.bt-page-move[data-bt-page-move=out]::view-transition-image-pair(bt-set-page){--bt-vt-from:-24px 0;--bt-vt-to:24px 0}
+:root.bt-page-move[data-bt-page-move=down]::view-transition-image-pair(bt-set-page){--bt-vt-from:0 10px}
+:root.bt-page-move[data-bt-page-move=up]::view-transition-image-pair(bt-set-page){--bt-vt-from:0 -10px}
+:root.bt-page-move[data-bt-page-move=right]::view-transition-image-pair(bt-set-page){--bt-vt-from:16px 0}
+:root.bt-page-move[data-bt-page-move=left]::view-transition-image-pair(bt-set-page){--bt-vt-from:-16px 0}
+@keyframes bt-vt-out{to{opacity:0}}
+@keyframes bt-vt-from{from{translate:var(--bt-vt-from,0 0)}}
+@keyframes bt-vt-to{to{translate:var(--bt-vt-to,0 0)}}
 .bt-settings-close{position:absolute;top:20px;right:20px;width:32px;height:32px;border-radius:50%;border:0;background:var(--bt-hover);color:var(--bt-ink-2);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
 .bt-settings-close:hover{background:var(--bt-active);color:var(--bt-ink)}
 .bt-settings-form{display:flex;flex-direction:column;gap:20px}
@@ -65448,9 +65480,9 @@ function GroupReplies({ sessionId, callId, done, content, roster, actions, useRo
   }, [sessionId, preview]);
   const rowsKey = range === void 0 ? void 0 : `${sessionId}:${range.from}:${range.to ?? ""}:${range.anchor ?? ""}`;
   const [view, setView] = (0, import_react54.useState)(() => rowsKey === void 0 ? null : lruGet(settledRows, rowsKey) ?? null);
-  const quiet = view?.open === true && view.active !== true;
-  const quietRevision = useRoster?.((value) => quiet ? value.revision : void 0);
-  const quietKey = quiet ? quietRevision ?? roster.revision : void 0;
+  const quiet2 = view?.open === true && view.active !== true;
+  const quietRevision = useRoster?.((value) => quiet2 ? value.revision : void 0);
+  const quietKey = quiet2 ? quietRevision ?? roster.revision : void 0;
   (0, import_react54.useEffect)(() => {
     if (rowsKey === void 0) return void 0;
     const known = lruGet(settledRows, rowsKey);
@@ -67616,11 +67648,11 @@ function TeamSidebar(props) {
     window.addEventListener("resize", onResize2);
     return () => window.removeEventListener("resize", onResize2);
   }, []);
-  const quiet = (on) => {
+  const quiet2 = (on) => {
     if (on) document.documentElement.setAttribute("data-bt-collapsing", "");
     else document.documentElement.removeAttribute("data-bt-collapsing");
   };
-  (0, import_react58.useEffect)(() => () => quiet(false), []);
+  (0, import_react58.useEffect)(() => () => quiet2(false), []);
   (0, import_react58.useLayoutEffect)(() => {
     if (typeof document === "undefined" || typeof actions.toggleSidebar !== "function") return void 0;
     const scope = retryScope.current;
@@ -67642,18 +67674,18 @@ function TeamSidebar(props) {
       clearTimeout(requestLapse.current);
       requested.current = false;
       collapseRetries.current = 0;
-      quiet(false);
+      quiet2(false);
       return void 0;
     }
     if (requested.current || collapseRetries.current >= MAX_COLLAPSE_RETRIES) return void 0;
     collapseRetries.current += 1;
     requested.current = true;
-    quiet(true);
+    quiet2(true);
     actions.toggleSidebar();
     clearTimeout(requestLapse.current);
     requestLapse.current = setTimeout(() => {
       requested.current = false;
-      quiet(false);
+      quiet2(false);
       setLapsed((value) => value + 1);
     }, 300);
     return void 0;
@@ -68669,6 +68701,105 @@ var BOT_MODELS_CSS = `
 .bt-bm-out[data-state=failed]{color:var(--bt-danger)}
 .bt-bm-summary .bt-set-copy>span{font-size:12px;line-height:16px;color:var(--bt-ink-2)}
 `;
+
+// src/client/page-transition.js
+var PAGE_MOVING = "bt-page-move";
+var PAGE_MOVE = "data-bt-page-move";
+var LAND_MS = 300;
+var quiet = (promise) => {
+  promise?.catch?.(() => {
+  });
+};
+function pageMove(from, to) {
+  if (!from || !to || from.key === to.key) return null;
+  if (from.nav !== to.nav) return to.navIndex >= from.navIndex ? "down" : "up";
+  if (to.depth !== from.depth) return to.depth > from.depth ? "in" : "out";
+  if (from.tab >= 0 && to.tab >= 0 && from.tab !== to.tab) return to.tab > from.tab ? "right" : "left";
+  return "swap";
+}
+function pageTransition(doc = globalThis.document) {
+  let current2 = null;
+  const root = () => doc.documentElement;
+  const settle = (entry, move) => {
+    if (!entry?.resolve) return;
+    clearTimeout(entry.timer);
+    entry.watch?.disconnect();
+    const resolve2 = entry.resolve;
+    entry.resolve = null;
+    if (move && current2 === entry) root().setAttribute(PAGE_MOVE, move);
+    else entry.transition?.skipTransition?.();
+    resolve2();
+  };
+  const start = (update) => {
+    if (typeof doc?.startViewTransition !== "function" || reducedMotion()) {
+      update();
+      return;
+    }
+    settle(current2, null);
+    const entry = { transition: null, resolve: null, timer: 0, move: null, watch: null };
+    current2 = entry;
+    root().classList.add(PAGE_MOVING);
+    root().removeAttribute(PAGE_MOVE);
+    try {
+      entry.transition = doc.startViewTransition(() => new Promise((resolve2) => {
+        if (current2 !== entry) {
+          resolve2();
+          return;
+        }
+        entry.resolve = resolve2;
+        entry.timer = setTimeout(() => settle(entry, entry.move), LAND_MS);
+        update();
+      }));
+    } catch {
+      current2 = null;
+      root().classList.remove(PAGE_MOVING);
+      update();
+      return;
+    }
+    quiet(entry.transition.ready);
+    quiet(entry.transition.updateCallbackDone);
+    const done = () => {
+      if (current2 !== entry) return;
+      current2 = null;
+      root().classList.remove(PAGE_MOVING);
+      root().removeAttribute(PAGE_MOVE);
+    };
+    entry.transition.finished.then(done, done);
+  };
+  const land = (move, box) => {
+    const entry = current2;
+    if (!entry?.resolve) return;
+    const loading = () => box?.querySelector?.(`[${PAGE_LOADING}]`) != null;
+    if (!move || !loading() || typeof MutationObserver !== "function") {
+      settle(entry, move);
+      return;
+    }
+    entry.move = move;
+    entry.watch?.disconnect();
+    entry.watch = new MutationObserver(() => {
+      if (!loading()) settle(entry, move);
+    });
+    entry.watch.observe(box, { childList: true, subtree: true });
+  };
+  const cancel = () => {
+    const entry = current2;
+    if (!entry) return;
+    current2 = null;
+    settle(entry, null);
+    entry.transition?.skipTransition?.();
+    root().classList.remove(PAGE_MOVING);
+    root().removeAttribute(PAGE_MOVE);
+  };
+  return {
+    start,
+    land,
+    cancel,
+    // Whether a change is waiting for its page to render.
+    pending: () => Boolean(current2?.resolve),
+    // Whether a change has started and not yet finished.
+    busy: () => current2 !== null
+  };
+}
 
 // src/client/feedback.js
 var import_react60 = require("react");
@@ -80673,7 +80804,7 @@ var MODEL_MATCHERS = [
   ["anthropic", /(?<![a-z0-9])(?:anthropic|claude|(?:sonnet|opus|haiku)[-_.\s]?\d)/i],
   ["openai", /(?<![a-z0-9])(?:openai|chatgpt|codex)(?![a-z0-9])|(^|[/:\s_-])(gpt|o1|o3|o4)([-\d.\s/:]|$)/i],
   ["google", /(?<![a-z0-9])(?:google|gemini|vertex|gemma)/i],
-  ["xai", /(?<![a-z0-9])(?:xai|x[.-]ai|grok(?:\d|(?![a-z]))|spacexai)/i],
+  ["xai", /(?<![a-z0-9])(?:xai|x[.-]ai|grok(?:\d|(?![a-z]))|spacex[as]i)/i],
   ["qwen", /(^|[/:\s_-])(?:qwen|qwq|qvq)|(?<![a-z0-9])(?:dashscope|alibaba|aliyun|bailian|tongyi)(?![a-z0-9])|阿里云|百炼|通义/i],
   ["kimi", /(?<![a-z0-9])(?:moonshot(?:ai)?|kimi(?:\d|(?![a-z])))|月之暗面/i],
   ["zhipu", /(?<![a-z0-9])(?:zhipu|bigmodel|chatglm|z\.ai|zai(?![a-z0-9]))|(^|[/:\s_-])glm([-\d.\s/:]|$)|智谱/i],
@@ -82501,13 +82632,13 @@ function ChatGPTControls({ status, pending = null, error = "", notice = "", mode
 var import_react85 = require("react");
 init_i18n();
 var STATE_TEXT2 = {
-  "signed-out": "Sign in to use your xAI plan",
+  "signed-out": "Sign in to use your SpaceXSI plan",
   "signing-in": "Complete sign-in in your browser",
   connected: "Connected",
-  "needs-sign-in": "Your xAI session expired or was revoked. Sign in again.",
-  "temporarily-unavailable": "xAI is temporarily unavailable. Retry without signing out."
+  "needs-sign-in": "Your SpaceXSI session expired or was revoked. Sign in again.",
+  "temporarily-unavailable": "SpaceXSI is temporarily unavailable. Retry without signing out."
 };
-var EMPTY_MODELS2 = "No models are available for this xAI account.";
+var EMPTY_MODELS2 = "No models are available for this SpaceXSI account.";
 function XaiPlanSettings({ actions, apply: apply2, provider }) {
   const [status, setStatus] = (0, import_react85.useState)(null);
   const [pending, setPending] = (0, import_react85.useState)(null);
@@ -82545,7 +82676,7 @@ function XaiPlanSettings({ actions, apply: apply2, provider }) {
           }
         }
       } catch {
-        if (!disposed && version2 === generation.current) setPollError(t("Could not read the xAI plan connection. Retry."));
+        if (!disposed && version2 === generation.current) setPollError(t("Could not read the SpaceXSI plan connection. Retry."));
       }
       if (!disposed) timer3 = setTimeout(poll, 1500);
     };
@@ -82698,7 +82829,7 @@ function XaiPlanControls({ status, pending = null, error = "", notice = "", mode
     controls.push(button("Cancel", "cancel", void 0, working && pending !== "sign-in"));
   } else {
     if (state === "signed-out" || state === "needs-sign-in") {
-      controls.push(button("Sign in with xAI", "sign-in", { method: "browser" }, working, "bt-send bt-soft-sm"));
+      controls.push(button("Sign in with SpaceXSI", "sign-in", { method: "browser" }, working, "bt-send bt-soft-sm"));
     }
     if (state === "temporarily-unavailable") controls.push(button("Retry", "models"));
     if (state === "connected") controls.push(button("Refresh models", "models"));
@@ -82706,14 +82837,14 @@ function XaiPlanControls({ status, pending = null, error = "", notice = "", mode
   }
   const hostError = !error && status?.error ? hostText(status.error) : "";
   const shownError = error || hostError;
-  const hintText = state === "signing-in" && flow?.kind === "device" && flow.verificationUri ? t("Paste the code on {host} and authorize.", { host: flow.verificationUri.replace(/^https?:\/\//, "") }) : t(STATE_TEXT2[state] ?? "Checking xAI plan connection…");
+  const hintText = state === "signing-in" && flow?.kind === "device" && flow.verificationUri ? t("Paste the code on {host} and authorize.", { host: flow.verificationUri.replace(/^https?:\/\//, "") }) : t(STATE_TEXT2[state] ?? "Checking SpaceXSI plan connection…");
   const showEmptyNotice = state === "connected" && showEmptyModels && models2.length === 0 && notice !== EMPTY_MODELS2;
   const titleNode = account?.name || account?.email ? (0, import_react85.createElement)(
     "div",
     { className: "bt-xai-plan-account" },
     account.name ? (0, import_react85.createElement)("span", null, account.name) : null,
     account.email ? (0, import_react85.createElement)("span", { className: account.name ? "bt-set-hint" : void 0 }, account.email) : null
-  ) : (0, import_react85.createElement)("span", null, t("xAI Plan"));
+  ) : (0, import_react85.createElement)("span", null, t("SpaceXSI Plan"));
   const statusNode = state === "connected" ? (0, import_react85.createElement)("span", { className: "bt-pv-state", "data-state": "set", role: "status" }, t("Connected")) : state === "needs-sign-in" ? (0, import_react85.createElement)("span", { className: "bt-pv-state", "data-state": "missing", role: "status" }, hintText) : (0, import_react85.createElement)("span", { className: "bt-set-hint", role: "status" }, hintText);
   return (0, import_react85.createElement)(
     "section",
@@ -84462,8 +84593,8 @@ var PROVIDER_LABELS2 = {
   "openai-chatgpt": "ChatGPT Plan",
   anthropic: "Anthropic",
   google: "Google",
-  xai: "xAI",
-  "xai-plan": "xAI Plan",
+  xai: "SpaceXSI",
+  "xai-plan": "SpaceXSI Plan",
   deepseek: "DeepSeek API",
   openrouter: "OpenRouter",
   opencode: "OpenCode Zen",
@@ -88952,14 +89083,14 @@ function partAt(box) {
 var SCROLL_KEYS = /* @__PURE__ */ new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 var reducedMotion2 = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 var OWN_HEAD_PARTS = /* @__PURE__ */ new Set(["groups", "schedules", "capabilities", "feedback"]);
-function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false, dsh }) {
+function SettingsDialog({ page, id, roster, actions: hostActions, useUpdate, leaving = false, dsh }) {
   (0, import_react94.useEffect)(() => {
     if (leaving) {
       closeActiveQuotaPopover();
       return;
     }
-    if (actions.providers !== void 0) warmClientQuotas();
-  }, [leaving, actions.providers]);
+    if (hostActions.providers !== void 0) warmClientQuotas();
+  }, [leaving, hostActions.providers]);
   const [error, setError] = (0, import_react94.useState)("");
   const [palette, setPalette] = (0, import_react94.useState)(false);
   const [paletteFailures, setPaletteFailures] = (0, import_react94.useState)(0);
@@ -88971,11 +89102,40 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
   const tourNonceRef = (0, import_react94.useRef)(1);
   const tourRef = (0, import_react94.useRef)(tour);
   tourRef.current = tour;
+  const transition = (0, import_react94.useMemo)(() => pageTransition(), []);
+  const routeRef = (0, import_react94.useRef)({ page, id });
+  routeRef.current = { page, id };
+  const askedRef = (0, import_react94.useRef)(null);
+  const [jump, setJump] = (0, import_react94.useState)(0);
+  const navigate = (0, import_react94.useMemo)(() => (route2, counted) => {
+    const [nextPage = "general", nextId = null] = route2;
+    const apply2 = () => {
+      if (counted) setJump((count) => count + 1);
+      return hostActions.openSettings(...route2);
+    };
+    const same2 = (asked) => asked?.page === nextPage && (asked.id ?? null) === nextId;
+    if (tourRef.current || same2(routeRef.current)) {
+      if (transition.busy() && !same2(askedRef.current)) transition.cancel();
+      return apply2();
+    }
+    if (transition.busy() && same2(askedRef.current)) return void 0;
+    askedRef.current = { page: nextPage, id: nextId };
+    transition.start(apply2);
+    return void 0;
+  }, [hostActions, transition]);
+  const actions = (0, import_react94.useMemo)(
+    () => new Proxy(hostActions, { get: (target, key) => key === "openSettings" ? (...route2) => navigate(route2, false) : target[key] }),
+    [hostActions, navigate]
+  );
+  (0, import_react94.useLayoutEffect)(() => {
+    if (leaving) transition.cancel();
+  }, [leaving, transition]);
   const update = useUpdate?.((value) => value) ?? {};
   const close = (0, import_react94.useCallback)(() => {
     if (tourRef.current?.mode === "full") markTourSeen();
+    transition.cancel();
     actions.closeSettings();
-  }, [actions]);
+  }, [actions, transition]);
   const onEscape = (0, import_react94.useCallback)(() => {
     if (palette) {
       setPalette(false);
@@ -89016,12 +89176,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [leaving, openPalette]);
-  const [jump, setJump] = (0, import_react94.useState)(0);
-  const go = (0, import_react94.useCallback)((nextPage, nextId) => {
-    setJump((count) => count + 1);
-    if (nextId === void 0) actions.openSettings(nextPage);
-    else actions.openSettings(nextPage, nextId);
-  }, [actions]);
+  const go = (0, import_react94.useCallback)((nextPage, nextId) => navigate(nextId === void 0 ? [nextPage] : [nextPage, nextId], true), [navigate]);
   const navigateForTour = (0, import_react94.useCallback)((nextPage) => {
     setPalette(false);
     go(nextPage);
@@ -89318,7 +89473,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
     scrollToPart(key, true);
     if (key !== shown) {
       anchored.current = key;
-      actions.openSettings(key);
+      hostActions.openSettings(key);
     }
   };
   const onAnchorKeyDown = (event) => {
@@ -89336,10 +89491,24 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
     goPart(nextKey);
     anchors.box.current?.querySelector?.(`#bt-anchor-${nextKey}`)?.focus?.({ preventScroll: true });
   };
-  const depthRef = (0, import_react94.useRef)({ key: pageKey, depth, move: "up" });
-  if (depthRef.current.key !== pageKey) {
-    depthRef.current = { key: pageKey, depth, move: depth > depthRef.current.depth ? "in" : depth < depthRef.current.depth ? "out" : "up" };
+  const railOrder = [
+    ...groups.filter((group) => group.section !== "last").map((group) => group.id),
+    ...extra.map((row) => `dsh:${row.id}`),
+    ...groups.filter((group) => group.section === "last").map((group) => group.id)
+  ];
+  const place = { key: pageKey, nav: navKey, navIndex: railOrder.indexOf(navKey), depth, tab: tabbed ? partKeys.indexOf(shown) : -1 };
+  const moveRef = (0, import_react94.useRef)({ place, move: null, held: false });
+  if (moveRef.current.place.key !== pageKey) {
+    moveRef.current = { place, move: pageMove(moveRef.current.place, place), held: transition.pending() };
   }
+  const dataMove = moveRef.current.held ? void 0 : moveRef.current.move ?? void 0;
+  const landed = (0, import_react94.useRef)(pageKey);
+  (0, import_react94.useLayoutEffect)(() => {
+    const moved = landed.current !== pageKey;
+    landed.current = pageKey;
+    transition.land(moved ? moveRef.current.move ?? "swap" : null, dialogRef.current?.querySelector(".bt-settings-main>.bt-settings-page, .bt-settings-usage:not([data-off])"));
+  }, [page, id, pageKey, transition]);
+  (0, import_react94.useEffect)(() => () => transition.cancel(), [transition]);
   const [usageOpened, setUsageOpened] = (0, import_react94.useState)(shown === "usage");
   if (shown === "usage" && !usageOpened) setUsageOpened(true);
   const errorLine = error ? (0, import_react94.createElement)(
@@ -89470,7 +89639,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
           key: pageKey,
           ref: scrollRef,
           className: "bt-settings-scroll bt-settings-page bt-settings-parts",
-          "data-move": depthRef.current.move,
+          "data-move": dataMove,
           "data-page": shown,
           onScroll: onPartsScroll,
           onWheel: takeOver,
@@ -89510,7 +89679,7 @@ function SettingsDialog({ page, id, roster, actions, useUpdate, leaving = false,
         id: tabbed ? `bt-tabpanel-${shown}` : void 0,
         "aria-labelledby": tabbed ? `bt-anchor-${shown}` : void 0,
         className: tabbed ? "bt-settings-scroll bt-settings-page bt-settings-parts" : "bt-settings-scroll bt-settings-page",
-        "data-move": depthRef.current.move,
+        "data-move": dataMove,
         "data-page": shown,
         onWheel: takeOver,
         onTouchMove: takeOver,
@@ -94923,7 +95092,7 @@ function closingReplyText(chat, turn) {
   if (closing === null) return "";
   return (closing.blocks ?? []).filter((block) => block.kind === "text" && block.text.trim() !== "").map((block) => block.text).join("\n\n");
 }
-function turnDetector({ loud = 0.12, quiet = 0.06, quietMs = 1200 } = {}) {
+function turnDetector({ loud = 0.12, quiet: quiet2 = 0.06, quietMs = 1200 } = {}) {
   let spokeAt = 0;
   let quietSince = 0;
   return (level, now3) => {
@@ -94933,7 +95102,7 @@ function turnDetector({ loud = 0.12, quiet = 0.06, quietMs = 1200 } = {}) {
       return "speech";
     }
     if (!spokeAt) return "waiting";
-    if (level < quiet) quietSince ||= now3;
+    if (level < quiet2) quietSince ||= now3;
     return quietSince && now3 - quietSince >= quietMs ? "done" : "speech";
   };
 }
@@ -98514,8 +98683,8 @@ function useLeaving(items, { onSettled, onRestored, onRemoved }) {
     for (const id of restored) callbacksRef.current.onRestored?.(id);
     if (entries2.length === 0) return;
     callbacksRef.current.onSettled?.(entries2.map((entry) => entry.item));
-    const quiet = reducedMotion();
-    const settleDelay = quiet ? REDUCED_SETTLE_MS : SETTLE_MS;
+    const quiet2 = reducedMotion();
+    const settleDelay = quiet2 ? REDUCED_SETTLE_MS : SETTLE_MS;
     const remove = (entry) => {
       if (activeTokens.current.get(entry.item.id) !== entry.token) return;
       activeTokens.current.delete(entry.item.id);
@@ -98532,7 +98701,7 @@ function useLeaving(items, { onSettled, onRestored, onRemoved }) {
     for (const entry of entries2) {
       const timer3 = setTimeout(() => {
         if (activeTokens.current.get(entry.item.id) !== entry.token) return;
-        if (quiet || reducedMotion()) {
+        if (quiet2 || reducedMotion()) {
           remove(entry);
           return;
         }
