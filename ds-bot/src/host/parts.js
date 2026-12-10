@@ -5267,6 +5267,15 @@ export function install(rt) {
         }
         throw error
       }
+      // #732: register the outgoing part's owner before archiving it. indexSessions
+      // rebuilds pastOwners from the state's segments alone, so any save between the
+      // move commit and the archive could otherwise leave a lookup without an owner
+      // for the archived part — exactly the window an external gateway hits when it
+      // resolves the old Session after seeing it archived.
+      rt.pastOwners?.set?.(agent.id, {
+        ...(job.botId !== undefined ? { botId: job.botId } : {}),
+        ...(job.roomId !== undefined ? { roomId: job.roomId } : {}),
+      })
       await ctx.workspaceRegistry.archiveSession(agent.id, { stopActivity: true })
         .then(() => {
           finishMove?.()
@@ -5283,6 +5292,37 @@ export function install(rt) {
           job.kept = true
           rt.warn('ds-bot: earlier part %s not archived: %s', agent.id, error)
         })
+      // #732: the part switch itself succeeded once the fresh part exists and carries
+      // the input — even when archiving the old part failed transiently (the kept-part
+      // retry archives it later), which is exactly the degraded path where external
+      // consumers most need to know where the conversation went: they still see the
+      // blocked turn but the old Session may never appear archived. Consumers of DSH's
+      // turn stream otherwise only see a blocked turn and an archived Session; one
+      // explicit handoff event on the external API's event stream tells them where
+      // the conversation went.
+      if (job.moved) {
+        const reason = job.overflow ? 'overflow'
+          : job.contentBlocked ? 'content-blocked'
+          : job.manualClean ? 'manual-clean'
+          : job.runtimeLost ? 'runtime-lost'
+          : job.toolHistoryRepair ? 'tool-history-repair'
+          : job.folder ? 'folder'
+          : job.engine ? 'engine'
+          : job.cutoff ? 'cutoff'
+          : job.preset ? 'preset'
+          : job.failed !== undefined ? 'failure'
+          : job.hard ? 'context-full' : 'switch'
+        try {
+          rt.apiEmitGlobal?.('bot.part-switched', {
+            ...(job.botId !== undefined ? { botId: job.botId } : {}),
+            ...(job.roomId !== undefined ? { roomId: job.roomId } : {}),
+            fromSessionId: agent.id,
+            toSessionId: job.next ?? currentOf(job),
+            ...(job.partNumber !== undefined ? { part: job.partNumber } : {}),
+            reason,
+          })
+        } catch { /* event emission never aborts a switch */ }
+      }
     }
   }
 
@@ -5377,6 +5417,7 @@ export function install(rt) {
     const parts = bot === undefined ? partsOf(undefined, room.id)
       : room !== undefined ? partsOf(bot.id, room.id) : partsOfThread(bot.id, agent.id)
     const number = parts.length
+    job.partNumber = number + 1
     const taskEntry = rt.taskBySession?.(agent.id)?.task
     const taskRoom = taskEntry?.roomId !== undefined ? rt.roomOf(taskEntry.roomId) : undefined
     const effectiveRoom = room ?? taskRoom
@@ -6425,15 +6466,18 @@ export function install(rt) {
     const current = folders.get(agent.session)
     if (current === undefined) return next()
     await rt.load()
-    // A group's own Session keeps its configured group folder (`room.workDir`) when
+    // A group's own Session works in its configured group folder (`room.workDir`) when
     // present and falls back to the team workspace only when no group folder is set
-    // or the group folder is missing on disk (#710).
+    // or the group folder is missing on disk (#710). A folder set after the Session
+    // started moves it there too: the group Session's cwd is the root the right
+    // column's file tree and terminal read, so leaving it in the team workspace shows
+    // the wrong folder (#2150).
     const room = rt.roomOf(agent.id)
     if (room !== undefined) {
       const wanted = rt.workDirOf({ roomId: room.id })
       if (wanted !== undefined) {
         if (await rt.isFolder(wanted)) {
-          if (current === wanted || await rt.isFolder(current)) return next()
+          if (current === wanted) return next()
           await folders.set(agent, wanted, context.signal)
             .catch(error => rt.warn('ds-bot: the group chat works in %s and could not change to %s: %s', current, wanted, error))
           return next()

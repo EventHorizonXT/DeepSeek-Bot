@@ -3189,7 +3189,10 @@ var init_zh = __esm({
       "Extra high": "超高",
       "Max": "最大",
       "Empty response": "空回复",
+      "Invalid tool arguments": "工具参数无效",
       "Malformed response": "回复格式错误",
+      "Enter worktree": "进入工作树",
+      "Exit worktree": "离开工作树",
       "Quota exceeded": "额度用尽",
       "Rate limited": "请求过快",
       "Server error": "服务器错误",
@@ -7445,7 +7448,10 @@ var init_ja = __esm({
       "Extra high": "最高",
       "Max": "最大",
       "Empty response": "空の応答",
+      "Invalid tool arguments": "無効なツール引数",
       "Malformed response": "不正な応答",
+      "Enter worktree": "ワークツリーに入る",
+      "Exit worktree": "ワークツリーを出る",
       "Quota exceeded": "クォータ超過",
       "Rate limited": "レート制限",
       "Server error": "サーバーエラー",
@@ -11939,7 +11945,10 @@ var init_ko = __esm({
       "Extra high": "매우 높음",
       "Max": "최대",
       "Empty response": "빈 응답",
+      "Invalid tool arguments": "잘못된 도구 인수",
       "Malformed response": "잘못된 응답",
+      "Enter worktree": "워크트리 진입",
+      "Exit worktree": "워크트리 나가기",
       "Quota exceeded": "할당량 초과",
       "Rate limited": "속도 제한",
       "Server error": "서버 오류",
@@ -16434,7 +16443,10 @@ var init_es = __esm({
       "Extra high": "Muy alto",
       "Max": "Máximo",
       "Empty response": "Respuesta vacía",
+      "Invalid tool arguments": "Argumentos de herramienta no válidos",
       "Malformed response": "Respuesta mal formada",
+      "Enter worktree": "Entrar en worktree",
+      "Exit worktree": "Salir de worktree",
       "Quota exceeded": "Cuota agotada",
       "Rate limited": "Límite de frecuencia",
       "Server error": "Error del servidor",
@@ -20885,7 +20897,10 @@ var init_fr = __esm({
       "Extra high": "Très élevé",
       "Max": "Max",
       "Empty response": "Réponse vide",
+      "Invalid tool arguments": "Arguments d’outil invalides",
       "Malformed response": "Réponse mal formée",
+      "Enter worktree": "Entrer dans le worktree",
+      "Exit worktree": "Quitter le worktree",
       "Quota exceeded": "Quota dépassé",
       "Rate limited": "Limite de débit",
       "Server error": "Erreur serveur",
@@ -25379,7 +25394,10 @@ var init_de = __esm({
       "Extra high": "Sehr hoch",
       "Max": "Max",
       "Empty response": "Leere Antwort",
+      "Invalid tool arguments": "Ungültige Tool-Argumente",
       "Malformed response": "Fehlerhafte Antwort",
+      "Enter worktree": "Worktree betreten",
+      "Exit worktree": "Worktree verlassen",
       "Quota exceeded": "Kontingent überschritten",
       "Rate limited": "Ratenbegrenzt",
       "Server error": "Serverfehler",
@@ -27884,6 +27902,7 @@ var FAILURES = {
   UNSUPPORTED_REASONING_EFFORT: "This model does not support the chosen thinking level",
   EMPTY_RESPONSE: "The model returned an empty reply",
   STREAM_CLOSED: "The connection closed before the model finished",
+  INVALID_TOOL_ARGUMENTS: "The model returned an unreadable reply",
   MALFORMED_RESPONSE: "The model returned an unreadable reply",
   INVALID_REPLAY_STATE: "The conversation history could not be replayed",
   INVALID_CONFIG: "The model configuration is invalid",
@@ -30630,7 +30649,7 @@ var CLIPS = {
     });
   },
   hop(rng) {
-    return clip(0.84, hopTracks(jitter(rng, 11)), { face: [[0.12, "wide"], [0.7, null]] });
+    return clip(0.84, hopTracks(jitter(rng, 8.5)), { face: [[0.12, "wide"], [0.7, null]] });
   },
   sway(rng) {
     return mirror(clip(1.8, {
@@ -30795,14 +30814,14 @@ var CLIPS = {
   // until you answer.
   attention() {
     return clip(0.96, {
-      y: [[0, 0], [0.08, 0.6, "out"], [0.24, -10, "out"], [0.4, 0, "in"], [0.46, 0.4, "out"], [0.6, -7, "out"], [0.76, 0, "in"], [0.96, 0]],
+      y: [[0, 0], [0.08, 0.6, "out"], [0.24, -7, "out"], [0.4, 0, "in"], [0.46, 0.4, "out"], [0.6, -5, "out"], [0.76, 0, "in"], [0.96, 0]],
       sq: [[0, 0], [0.08, 0.07, "out"], [0.16, -0.08, "out"], [0.3, 0], [0.4, 0.1, "out"], [0.5, -0.06, "out"], [0.64, 0], [0.76, 0.08, "out"], [0.86, -0.02], [0.96, 0]],
       pupil: [[0, 0], [0.24, 0.08], [0.6, 0.06], [0.96, 0]]
     });
   },
   call() {
     return clip(0.9, {
-      y: [[0, 0], [0.07, 0.5, "out"], [0.22, -7, "out"], [0.38, 0, "in"], [0.44, 0.4, "out"], [0.58, -5, "out"], [0.74, 0, "in"], [0.9, 0]],
+      y: [[0, 0], [0.07, 0.5, "out"], [0.22, -5.5, "out"], [0.38, 0, "in"], [0.44, 0.4, "out"], [0.58, -4, "out"], [0.74, 0, "in"], [0.9, 0]],
       sq: [[0, 0], [0.07, 0.06, "out"], [0.15, -0.07, "out"], [0.3, 0], [0.38, 0.08, "out"], [0.47, -0.05, "out"], [0.6, 0], [0.74, 0.06, "out"], [0.82, -0.015], [0.9, 0]],
       scale: [[0, 0], [0.22, 0.04], [0.58, 0.03], [0.9, 0]],
       pupil: [[0, 0], [0.22, 0.06], [0.9, 0]]
@@ -30827,7 +30846,7 @@ var CLIPS = {
   // ---- Done: a small celebration, not the same one every time.
   celebrate() {
     return clip(1.15, {
-      ...hopTracks(14),
+      ...hopTracks(10),
       yaw: [[0, 0], [0.1, -12, "out"], [0.62, 360, "inOut"], [1.15, 360, "linear"]]
     }, { commit: true, face: [[0.14, "happy"]], accent: "sparkle" });
   },
@@ -30838,7 +30857,7 @@ var CLIPS = {
     }, { face: [[0.06, "happy"]], accent: "sparkle" });
   },
   hopHappy(rng) {
-    return clip(0.84, { ...hopTracks(jitter(rng, 10)), pupil: [[0, 0], [0.3, 0.06], [0.84, 0]] }, { face: [[0.08, "happy"]], accent: "sparkle" });
+    return clip(0.84, { ...hopTracks(jitter(rng, 8.5)), pupil: [[0, 0], [0.3, 0.06], [0.84, 0]] }, { face: [[0.08, "happy"]], accent: "sparkle" });
   },
   // ---- Asleep: now and then one eye opens a crack, looks to one side, then at you,
   // and shuts quickly, as if it was never awake.
@@ -38415,8 +38434,8 @@ function mountUserStylesheet(doc, css) {
 
 // src/client/appearance.js
 var DENSITY = {
-  compact: `.bt-row{min-height:44px;padding:5px 8px}
-.bt-rail .bt-row{width:48px;height:48px;min-height:48px}
+  compact: `.bt-row{min-height:44px;padding:5px 8px;--bt-q-top:1px;--bt-q-hop:-2px}
+.bt-rail .bt-row{width:48px;height:48px;min-height:48px;--bt-q-top:2px;--bt-q-hop:-2px}
 .bt-set-row{min-height:40px;padding:8px 16px}
 .bt-msg-line{gap:6px}`,
   roomy: `.bt-row{min-height:62px;padding:11px 10px}
@@ -39635,11 +39654,13 @@ ${Object.entries(INKS).map(([name, [, dark]]) => `body[data-ds-dark-theme]{--bt-
 /* Petting: the pointer on a sidebar avatar, or a ring around it a fifth of its size
    wide, wakes the mark up to it. */
 :is(.bt-row,.bt-tile)>:is(.bt-mark,.bt-cluster)::before,.bt-pet-zone::before{content:'';position:absolute;inset:-20%;border-radius:50%}
-/* Lively: a question badge rides on the head. */
-body[data-bt-motion=lively] .bt-badge-alert{right:auto;bottom:auto;left:50%;top:calc(var(--bt-size,36px) * -.14);translate:-50% 0;animation:bt-q-ride 1.3s cubic-bezier(.3,.7,.4,1) infinite}
+/* Lively: a question badge rides on the head, kept inside sidebar card highlights across its full bounce. */
+body[data-bt-motion=lively] .bt-badge-alert{right:auto;bottom:auto;left:var(--bt-q-x,50%);top:var(--bt-q-top,-2px);translate:-50% 0;animation:bt-q-ride 1.3s cubic-bezier(.3,.7,.4,1) infinite}
+body[data-bt-motion=lively] .bt-mark[data-shape=whale]+.bt-badge-alert{--bt-q-x:66%}
+body[data-bt-motion=lively] .bt-tile .bt-mark[data-shape=whale]+.bt-badge-alert{--bt-q-top:2px;--bt-q-hop:-4px}
 body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert{animation:none}
 @media (prefers-reduced-motion:reduce){body[data-bt-motion=lively] .bt-badge-alert{animation:none}}
-@keyframes bt-q-ride{0%,55%,100%{transform:translateY(0)}20%{transform:translateY(calc(var(--bt-size,36px) * -.14))}40%{transform:translateY(0)}}
+@keyframes bt-q-ride{0%,55%,100%{transform:translateY(0)}20%{transform:translateY(var(--bt-q-hop,-3px))}40%{transform:translateY(0)}}
 .bt-badge{position:absolute;right:0;bottom:0;width:12px;height:12px;border-radius:50%;corner-shape:round;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 1.5px var(--bt-sidebar)}
 .bt-badge-admin{background:color-mix(in srgb,var(--bt-star) 82%,var(--bt-sidebar))}
 .bt-badge-admin svg{width:7px;height:7px}
@@ -39674,8 +39695,8 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-track{background:transparent}
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb{border:4px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--bt-ink) 16%,transparent) padding-box}
 .bt-side:not(.bt-rail)>.bt-list:hover::-webkit-scrollbar-thumb{background-color:color-mix(in srgb,var(--bt-ink) 30%,transparent)}
-.bt-tile-wrap{display:flex;justify-content:center;padding:12px 0 14px}
-.bt-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;width:95px;padding:6px 8px 4px;border-radius:16px;border:0;background:transparent;color:var(--bt-ink);cursor:pointer;font-family:inherit;transition:background-color .12s ease}
+.bt-tile-wrap{display:flex;justify-content:center;padding:8px 0 14px}
+.bt-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;width:95px;padding:10px 8px 4px;border-radius:16px;border:0;background:transparent;color:var(--bt-ink);cursor:pointer;font-family:inherit;transition:background-color .12s ease}
 .bt-tile:hover{background:var(--bt-hover)}
 .bt-tile:active{background:var(--bt-active)}
 .bt-tile[aria-current=page]{background:var(--bt-active)}
@@ -39720,7 +39741,7 @@ html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-le
 .bt-leftcol>.bt-side{width:100%}
 .bt-leftcol-foot{display:flex;align-items:center;gap:9px;padding-top:8px;flex:none}
 .bt-rail{align-items:center;gap:6px;padding:0}
-.bt-rail .bt-row{justify-content:center;width:56px;height:56px;min-height:56px;padding:0;border-radius:16px}
+.bt-rail .bt-row{justify-content:center;width:56px;height:56px;min-height:56px;padding:0;border-radius:16px;--bt-q-top:1px}
 .bt-rail-top{display:flex;flex-direction:column;align-items:center;gap:8px;padding-bottom:8px}
 @media (max-width:600px) and (min-height:501px){
 .bt-rail-top .bt-round,.bt-leftcol-foot-rail>:is(.bt-round,.bt-account),.bt-leftcol-foot-rail .bt-you{width:56px;height:56px;flex:none}
@@ -57651,6 +57672,7 @@ function failureText(code, { name, provider, status }) {
       return t("The model returned an empty reply. Try again.");
     case "STREAM_CLOSED":
       return t("The connection closed before the model finished. Try again.");
+    case "INVALID_TOOL_ARGUMENTS":
     case "MALFORMED_RESPONSE":
       return t("The model returned an unreadable reply. Try again.");
     case "INVALID_CONFIG":
@@ -61564,6 +61586,7 @@ function groupFailureHint(code) {
     case "SERVER":
     case "STREAM_CLOSED":
     case "EMPTY_RESPONSE":
+    case "INVALID_TOOL_ARGUMENTS":
     case "MALFORMED_RESPONSE":
     case "INTERRUPTED":
     case "LOCAL_AGENT_EXIT":
@@ -80144,6 +80167,7 @@ var import_react86 = require("react");
 init_i18n();
 var CODE_NAMES = {
   EMPTY_RESPONSE: "Empty response",
+  INVALID_TOOL_ARGUMENTS: "Invalid tool arguments",
   MALFORMED_RESPONSE: "Malformed response",
   QUOTA: "Quota exceeded",
   RATE_LIMIT: "Rate limited",
@@ -87205,6 +87229,7 @@ function createSessionStatusSource(ctx) {
 var import_react98 = require("react");
 var import_react_dom17 = require("react-dom");
 init_i18n();
+var SETTINGS_ROW_CLASS = "bt-settings-row bt-host-triggerRow";
 var SETTINGS_CHILDREN = {
   "settings.launcher": { kind: "single", scope: "root" },
   "settings.trigger": { kind: "single", scope: "root" },
@@ -87444,7 +87469,7 @@ function SettingsShell(props) {
     null,
     (0, import_react98.createElement)(
       "div",
-      { className: "bt-settings-row", "data-rail": wide ? void 0 : "" },
+      { className: SETTINGS_ROW_CLASS, "data-rail": wide ? void 0 : "" },
       renderSlot("settings.launcher", {
         wide,
         settingsOpen: open,
@@ -90197,6 +90222,11 @@ var import_react106 = require("react");
 var import_react_dom19 = require("react-dom");
 init_i18n();
 var speechApi = () => window.SpeechRecognition ?? window.webkitSpeechRecognition;
+var desktopShell = () => {
+  const scope = typeof window === "undefined" ? globalThis : window;
+  return Boolean(scope?.dsBotApp ?? scope?.dshDesktop ?? globalThis.dsBotApp ?? globalThis.dshDesktop);
+};
+var browserDictationUsable = () => speechApi() !== void 0 && !desktopShell();
 var keepComposerFocus = (event) => event.preventDefault();
 var WORD_EDGE = /[\p{L}\p{N}]/u;
 var NON_SPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
@@ -90250,7 +90280,8 @@ function useDictation(onText) {
     };
     engine.onerror = (event) => {
       if (event.error === "aborted" || event.error === "no-speech") return;
-      setNote(event.error === "not-allowed" || event.error === "service-not-allowed" ? t("Microphone access is blocked") : t("Couldn't hear that"));
+      const unreachable = event.error === "network" || event.error === "language-not-supported";
+      setNote(event.error === "not-allowed" || event.error === "service-not-allowed" ? t("Microphone access is blocked") : unreachable ? t("Dictation is not available in this browser") : t("Couldn't hear that"));
       onError?.(event.error);
     };
     engine.onend = () => {
@@ -90427,6 +90458,8 @@ function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voi
         const beforeChar = at2 && at2.start > 0 ? value[at2.start - 1] ?? "" : "";
         const afterChar = at2 && at2.end < value.length ? value[at2.end] ?? "" : "";
         inputActions.insertText(spacedDictation(text, beforeChar, afterChar), at2);
+      } else if (!text && !limitReached && mounted2.current && !ctl.signal.aborted) {
+        setHostNote(t("Couldn't hear that"));
       }
       if (limitReached && mounted2.current) setHostNote(t("That was too long to recognize"));
     }).catch((error) => {
@@ -90451,7 +90484,11 @@ function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voi
     }
     const speech = actions.speech?.();
     if (!speech) {
-      dictation.start();
+      if (browserDictationUsable()) {
+        dictation.start();
+        return;
+      }
+      setMissingModel(true);
       return;
     }
     const gen = ++hostGen.current;
@@ -90459,7 +90496,7 @@ function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voi
     void speechCatalog(speech).then(async ({ catalog, usable }) => {
       if (!mounted2.current || hostGen.current !== gen) return;
       if (!usable) {
-        if (speechApi()) {
+        if (browserDictationUsable()) {
           dictation.start();
           return;
         }
