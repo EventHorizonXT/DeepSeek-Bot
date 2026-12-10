@@ -424,17 +424,30 @@ export function install(rt) {
   // Waits for `ctx.sessions.flush(session)` without outliving `deadline`, `signal`
   // or host disposal. A late rejection on the underlying flush is absorbed so an
   // aborted or timed-out caller never leaves an unhandled rejection behind; a late
-  // resolution does not flip the fail-closed result back to durable.
+  // resolution (including one whose microtask runs after `deadline` before the timer
+  // callback fires) does not flip the fail-closed result back to durable.
   const waitForFlushSettlement = (session, deadline, signal) => {
     if (hostStopped()) return Promise.resolve({ status: 'disposed' })
     if (signal?.aborted === true) return Promise.resolve({ status: 'aborted' })
-    const remainingMs = deadline - Date.now()
-    if (remainingMs <= 0) return Promise.resolve({ status: 'timeout' })
+    if (deadline - Date.now() <= 0) return Promise.resolve({ status: 'timeout' })
     let flushPromise
     try {
       flushPromise = Promise.resolve(ctx.sessions.flush(session))
     } catch (error) {
       return Promise.resolve({ status: 'threw', error })
+    }
+    if (hostStopped()) {
+      flushPromise.catch(() => {})
+      return Promise.resolve({ status: 'disposed' })
+    }
+    if (signal?.aborted === true) {
+      flushPromise.catch(() => {})
+      return Promise.resolve({ status: 'aborted' })
+    }
+    const timerDelayMs = deadline - Date.now()
+    if (timerDelayMs <= 0) {
+      flushPromise.catch(() => {})
+      return Promise.resolve({ status: 'timeout' })
     }
     return new Promise((resolve) => {
       let settled = false
@@ -452,13 +465,21 @@ export function install(rt) {
       activeAdmissionWaiters.add(onHostDispose)
       signal?.addEventListener?.('abort', onAbort, { once: true })
       // Keep the bounded timeout ref'd while waiting; host dispose cancels it immediately.
-      timer = setTimeout(() => finish({ status: 'timeout' }), Math.min(remainingMs, MAX_TIMER_MS))
+      timer = setTimeout(() => finish({ status: 'timeout' }), Math.min(timerDelayMs, MAX_TIMER_MS))
       flushPromise.then(
-        flushed => finish({ status: 'done', flushed }),
-        error => finish({ status: 'threw', error }),
+        (flushed) => {
+          if (hostStopped()) finish({ status: 'disposed' })
+          else if (signal?.aborted === true) finish({ status: 'aborted' })
+          else if (Date.now() >= deadline) finish({ status: 'timeout' })
+          else finish({ status: 'done', flushed })
+        },
+        (error) => {
+          if (hostStopped()) finish({ status: 'disposed' })
+          else if (signal?.aborted === true) finish({ status: 'aborted' })
+          else if (Date.now() >= deadline) finish({ status: 'timeout' })
+          else finish({ status: 'threw', error })
+        },
       )
-      if (hostStopped()) finish({ status: 'disposed' })
-      else if (signal?.aborted === true) finish({ status: 'aborted' })
     })
   }
 

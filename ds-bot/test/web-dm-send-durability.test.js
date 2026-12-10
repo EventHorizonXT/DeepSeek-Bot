@@ -3267,3 +3267,151 @@ test('Issue #3442 / PR #3554 P2: diagnostics collapses unknown error codes to Er
     else delete session.snapshotEvents
   }
 })
+
+test('Issue #3442 / PR #3554 R2 P1: flush resolving after absolute deadline before timer fires fails closed, and synchronous flush entry time is deducted from timer', async (t) => {
+  const host = await createRealDshWebHost(t)
+  const chief = await warmUpChief(host)
+  const sid = host.rt.chatOf(chief.id)
+  const idle = async () => {
+    const { agent } = await host.root.sessionController.resolveAgent(sid)
+    await settle(() => agent.status === 'idle', 5000, 'turn did not settle')
+  }
+  const origFlush = host.root.sessions.flush.bind(host.root.sessions)
+  const realSetTimeout = globalThis.setTimeout
+  const realClearTimeout = globalThis.clearTimeout
+  const unhandled = []
+  const onUnhandled = reason => unhandled.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+
+  // Intercepts only `waitForFlushSettlement` timers so we can inspect exact armed delays
+  // and deterministically simulate a delayed timer queue where flush resolves after deadline
+  // before the timeout callback runs.
+  const heldTimers = []
+  let holdFlushTimers = false
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    if (holdFlushTimers && typeof fn === 'function' && (new Error().stack ?? '').includes('waitForFlushSettlement')) {
+      const record = { ms, fn: () => fn(...args), cleared: false }
+      heldTimers.push(record)
+      return record
+    }
+    return realSetTimeout(fn, ms, ...args)
+  }
+  globalThis.clearTimeout = (handle) => {
+    if (handle && typeof handle === 'object' && 'cleared' in handle) {
+      handle.cleared = true
+      return
+    }
+    return realClearTimeout(handle)
+  }
+
+  try {
+    // 1) Delayed timer boundary: flush resolves `true` AFTER the absolute deadline while
+    //    the timeout callback has not fired yet -> must fail closed as flush-timeout, never durable.
+    const rid1 = `r2-delayed-timer-${randomUUID()}`
+    const body1 = `R2-DELAYED-TIMER-${randomUUID()}`
+    const flush1Entered = Promise.withResolvers()
+    const flush1Deferred = Promise.withResolvers()
+    let trapped1 = false
+    host.root.sessions.flush = (session) => {
+      if (session?.id === sid && !trapped1 && loggedIn(session, rid1) > 0) {
+        trapped1 = true
+        flush1Entered.resolve()
+        return flush1Deferred.promise
+      }
+      return origFlush(session)
+    }
+    holdFlushTimers = true
+    host.rt.sendConfirmWaitMs = 150
+    const pending1 = host.postBot('send', { sessionId: chief.id, requestId: rid1, text: body1 })
+    await flush1Entered.promise
+    await settle(() => heldTimers.length === 1, 2000, 'flush timer was not armed')
+    assert.ok(heldTimers[0].ms > 0 && heldTimers[0].ms <= 150, `expected timer delay <= 150ms, got ${heldTimers[0].ms}ms`)
+    assert.equal(heldTimers[0].cleared, false)
+
+    // Advance past the 150ms absolute deadline without firing the held timer callback, then resolve flush.
+    await delay(200)
+    flush1Deferred.resolve(true)
+    const res1 = await pending1
+    delete host.rt.sendConfirmWaitMs
+    holdFlushTimers = false
+    assert.equal(res1.status, 200)
+    assert.equal(res1.body.ok, false, 'flush resolving past absolute deadline before timer fires must fail closed')
+    assert.equal(res1.body.error.code, 'bot/unavailable')
+    assert.equal(res1.body.error.details.requestId, rid1)
+    assert.equal(heldTimers[0].cleared, true, 'flush timer must be cleared on post-deadline settlement')
+    const entry1 = (await sendUnconfirmedEntries(host)).at(-1)
+    assert.match(entry1.text, /reason=flush-timeout/)
+    assert.match(entry1.text, /limit=150ms/)
+    const admitted1 = await host.rt.findAdmittedForSend({ ref: chief.id, sessionId: sid, requestId: rid1 })
+    assert.equal(admitted1.admitted, true)
+    assert.equal(admitted1.durable, false, 'expired flush settlement must not mark message durable')
+
+    // Retry once flush recovers succeeds without duplicating.
+    host.root.sessions.flush = origFlush
+    const retry1 = await host.postBot('send', { sessionId: chief.id, requestId: rid1, text: body1 })
+    assert.deepEqual(retry1.body, { ok: true, value: true })
+    assert.equal(loggedIn(host.root.sessions.get(sid), rid1), 1)
+    await idle()
+
+    // 2) Synchronous time spent entering `flush()` is deducted before arming the timer.
+    const { agent } = await host.root.sessionController.resolveAgent(sid)
+    const rid2 = `r2-sync-deduct-${randomUUID()}`
+    const msg2 = createUserMessage({ content: [{ type: 'text', text: `R2-SYNC-${randomUUID()}` }], source: { kind: 'ds-bot-test', rpcId: rid2 } })
+    agent.session.append('user/message', msg2, { surfaceOp: 'append' })
+    heldTimers.length = 0
+    holdFlushTimers = true
+    const flush2Deferred = Promise.withResolvers()
+    host.root.sessions.flush = (session) => {
+      if (session?.id === sid) {
+        Atomics.wait(SYNC_WAIT, 0, 0, 150)
+        return flush2Deferred.promise
+      }
+      return origFlush(session)
+    }
+    const trace2 = {}
+    const confirming2 = host.rt.confirmSessionFlushed(sid, rid2, { claimWaitMs: 400, trace: trace2 })
+    await settle(() => heldTimers.length === 1, 2000, 'flush timer was not armed after sync entry')
+    assert.ok(
+      heldTimers[0].ms <= 270,
+      `150ms spent synchronously inside flush() must be deducted from 400ms timer, got ${heldTimers[0].ms}ms`,
+    )
+    heldTimers[0].fn()
+    assert.equal(await confirming2, false)
+    assert.equal(trace2.reason, 'flush-timeout')
+    assert.equal(heldTimers[0].cleared, true)
+    flush2Deferred.resolve(true)
+
+    // 3) Synchronous time spent entering `flush()` that already exhausts deadline fails closed
+    //    immediately with zero timers armed and absorbs late rejection.
+    const rid3 = `r2-sync-exhaust-${randomUUID()}`
+    const msg3 = createUserMessage({ content: [{ type: 'text', text: `R2-EXHAUST-${randomUUID()}` }], source: { kind: 'ds-bot-test', rpcId: rid3 } })
+    agent.session.append('user/message', msg3, { surfaceOp: 'append' })
+    heldTimers.length = 0
+    const flush3LateReject = Promise.withResolvers()
+    host.root.sessions.flush = (session) => {
+      if (session?.id === sid) {
+        Atomics.wait(SYNC_WAIT, 0, 0, 120)
+        return flush3LateReject.promise
+      }
+      return origFlush(session)
+    }
+    const trace3 = {}
+    const ok3 = await host.rt.confirmSessionFlushed(sid, rid3, { claimWaitMs: 80, trace: trace3 })
+    holdFlushTimers = false
+    assert.equal(ok3, false, 'synchronous flush entry past deadline must fail closed immediately')
+    assert.equal(trace3.reason, 'flush-timeout')
+    assert.equal(heldTimers.length, 0, 'no timer should be armed when synchronous flush entry already exhausted deadline')
+    const admitted3 = await host.rt.findAdmittedForSend({ ref: chief.id, sessionId: sid, requestId: rid3 })
+    assert.equal(admitted3.durable, false)
+    flush3LateReject.reject(Object.assign(new Error('late reject after sync exhaustion'), { code: 'EIO' }))
+    await delay(50)
+    assert.deepEqual(unhandled, [], 'late rejection after sync-exhausted flush must be absorbed')
+  } finally {
+    holdFlushTimers = false
+    globalThis.setTimeout = realSetTimeout
+    globalThis.clearTimeout = realClearTimeout
+    process.off('unhandledRejection', onUnhandled)
+    delete host.rt.sendConfirmWaitMs
+    host.root.sessions.flush = origFlush
+  }
+})
