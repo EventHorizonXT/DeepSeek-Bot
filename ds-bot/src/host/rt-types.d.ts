@@ -268,10 +268,6 @@ export interface HostRuntime {
   chatgptSignOut: any
   /** @owner src/host/chatgpt.js */
   chatgptStatus: any
-  /** @owner src/host/chat-map.js */
-  chatMapDropScope: any
-  /** @owner src/host/chat-map.js */
-  chatMapEndpoint: any
   /** @owner src/host/store.js */
   chatOf: any
   /** @owner src/host/store.js */
@@ -1082,6 +1078,8 @@ export interface HostRuntime {
   onLocalFeedReconnected: any
   /** @owner src/host/plugins/index.js */
   onPluginsStoreSync: any
+  /** @owner src/host/roster.js */
+  onRoomDelete: any
   /** @owner src/host/groups.js */
   onRoomLine: any
   /** @owner src/host/store.js */
