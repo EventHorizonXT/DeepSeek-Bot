@@ -2684,6 +2684,162 @@ test('DesktopDeepSeekSignInModal dismiss cancels an active sign-in attempt', asy
   assert.equal(calls.some(([ep, b]) => ep === 'engine-account-cancel' && b?.attemptId === 'att-modal-1'), true, 'dismiss cancels active sign-in attempt')
 })
 
+test('AccountSettingsPage and DesktopDeepSeekSignInModal open authorizeUrl once when initializing transitions to waiting-browser (#3518)', async () => {
+  // 1. AccountSettingsPage: engine-account-signin returns initializing (no authorizeUrl),
+  //    then polling receives waiting-browser with authorizeUrl -> opens browser exactly once.
+  const openedUrls = []
+  let pollCount = 0
+  let view = { status: 'no-credential', links: { usageUrl: '', topUpUrl: '' }, attempt: null }
+  const { mod, sandbox } = loadMod(async (ep) => {
+    if (ep === 'engine-account-signin') {
+      pollCount = 0
+      view = { status: 'no-credential', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-async-1', phase: 'initializing' } }
+      return { available: true, view }
+    }
+    if (ep === 'engine-account-state') {
+      if (view.attempt?.id === 'att-async-1') {
+        pollCount += 1
+        if (pollCount >= 1) {
+          view = {
+            status: 'no-credential',
+            links: { usageUrl: '', topUpUrl: '' },
+            attempt: { id: 'att-async-1', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=delayed' },
+          }
+        }
+      }
+      return { available: true, view }
+    }
+    if (ep === 'engine-account-cancel') {
+      view = { status: 'no-credential', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-async-cancel', phase: 'cancelled' } }
+      return { available: true, view }
+    }
+    return {}
+  })
+  sandbox.window.open = (url, target, features) => { openedUrls.push([url, target, features]) }
+  sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+
+  const harness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+  harness.render()
+  await new Promise(resolve => setTimeout(resolve, 15))
+  let tree = harness.render({ readOnly: false })
+  const signInBtn = findAll(tree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0]
+  assert.ok(signInBtn)
+
+  signInBtn.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.deepEqual(openedUrls, [], 'initializing response has no authorizeUrl yet')
+  // Render puts the initializing phase + fast 300ms poller in place.
+  tree = harness.render({ readOnly: false })
+  assert.match(textOf(tree), /Starting sign in/i)
+
+  await new Promise(resolve => setTimeout(resolve, 380))
+  tree = harness.render({ readOnly: false })
+  assert.deepEqual(openedUrls, [['https://platform.deepseek.com/dsh/authorize?s=delayed&theme=light', '_blank', 'noopener,noreferrer']])
+  assert.equal(findAll(tree, n => n.type === 'a' && n.props?.href === 'https://platform.deepseek.com/dsh/authorize?s=delayed&theme=light').length, 1)
+
+  // Subsequent polls for the same attempt must not open duplicate browser tabs.
+  await new Promise(resolve => setTimeout(resolve, 50))
+  harness.render({ readOnly: false })
+  assert.equal(openedUrls.length, 1, 'must not reopen authorizeUrl for the same attempt')
+
+  // 2. Cancelling while initializing suppresses any late authorizeUrl auto-open.
+  const cancelOpened = []
+  let cancelView = { status: 'no-credential', links: { usageUrl: '', topUpUrl: '' }, attempt: null }
+  const cancelEnv = loadMod(async (ep) => {
+    if (ep === 'engine-account-signin') {
+      cancelView = { status: 'no-credential', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-cancel-1', phase: 'initializing' } }
+      return { available: true, view: cancelView }
+    }
+    if (ep === 'engine-account-cancel') {
+      cancelView = { status: 'no-credential', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-cancel-1', phase: 'cancelled' } }
+      return { available: true, view: cancelView }
+    }
+    if (ep === 'engine-account-state') return { available: true, view: cancelView }
+    return {}
+  })
+  cancelEnv.sandbox.window.open = (url) => { cancelOpened.push(url) }
+  cancelEnv.sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+  const cancelHarness = createHarness(cancelEnv.mod.AccountSettingsPage, { readOnly: false })
+  cancelHarness.render()
+  await new Promise(resolve => setTimeout(resolve, 15))
+  let cancelTree = cancelHarness.render({ readOnly: false })
+  findAll(cancelTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  cancelTree = cancelHarness.render({ readOnly: false })
+  const cancelBtn = findAll(cancelTree, n => n.type === 'button' && /Cancel/i.test(textOf(n)))[0]
+  assert.ok(cancelBtn)
+  cancelBtn.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  cancelHarness.render({ readOnly: false })
+  // Even if an external broadcast delivers a late waiting-browser snapshot for the cancelled attempt, it must not open.
+  cancelEnv.mod.publishDesktopAccountState({
+    available: true,
+    view: { status: 'no-credential', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-cancel-1', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=late' } },
+  }, { source: 'other' })
+  cancelHarness.render({ readOnly: false })
+  assert.deepEqual(cancelOpened, [], 'cancelled initializing attempt must not auto-open')
+
+  // 3. DesktopDeepSeekSignInModal: initializing -> waiting-browser opens authorizeUrl once and never on pre-existing mount.
+  const modalOpened = []
+  let modalView = { status: 'no-credential', links: { usageUrl: '', topUpUrl: '' }, attempt: null }
+  let modalStateCalls = 0
+  const modalEnv = loadMod(async (ep) => {
+    if (ep === 'engine-account-signin') {
+      modalStateCalls = 0
+      modalView = { status: 'no-credential', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-modal-async', phase: 'initializing' } }
+      return { available: true, view: modalView }
+    }
+    if (ep === 'engine-account-state') {
+      if (modalView.attempt?.id === 'att-modal-async') {
+        modalStateCalls += 1
+        if (modalStateCalls >= 1) {
+          modalView = {
+            status: 'no-credential',
+            links: { usageUrl: '', topUpUrl: '' },
+            attempt: { id: 'att-modal-async', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=modal' },
+          }
+        }
+      }
+      return { available: true, view: modalView }
+    }
+    return {}
+  })
+  modalEnv.sandbox.window.open = (url, target, features) => { modalOpened.push([url, target, features]) }
+  modalEnv.sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+  const bridge = modalEnv.mod.createDesktopAccountBridge({
+    call: (ep, body) => modalEnv.sandbox.__testCall(ep, body),
+    after: p => p,
+  })
+  const entry = bridge.signInEntry()
+  const injected = entry.inject()
+  const Modal = entry.component
+  const modalProps = {
+    useAccount: sel => sel(injected.hooks.account.getSnapshot()),
+    refresh: injected.refresh,
+    startSignIn: injected.startSignIn,
+    cancelSignIn: injected.cancelSignIn,
+    complete: () => {},
+  }
+  const modalHarness = createHarness(Modal, modalProps)
+  modalHarness.render()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  let modalTree = modalHarness.render(modalProps)
+  const modalSignInBtn = findAll(modalTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0]
+  assert.ok(modalSignInBtn)
+  modalSignInBtn.props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.deepEqual(modalOpened, [], 'modal initializing response has no authorizeUrl yet')
+  modalTree = modalHarness.render(modalProps)
+  assert.match(textOf(modalTree), /Starting sign in/i)
+
+  await new Promise(resolve => setTimeout(resolve, 380))
+  modalTree = modalHarness.render(modalProps)
+  assert.deepEqual(modalOpened, [['https://platform.deepseek.com/dsh/authorize?s=modal&theme=light', '_blank', 'noopener,noreferrer']])
+  await injected.refresh()
+  modalHarness.render(modalProps)
+  assert.equal(modalOpened.length, 1, 'modal must not reopen authorizeUrl on subsequent refreshes')
+})
+
 test('OpenDocumentAction, DefaultPermissionPresetItem, WebSearch empty schema fields, and CredentialRefRow reveal toggle', async () => {
   const calls = []
   let permState = { defaultPreset: 'workspace-write' }

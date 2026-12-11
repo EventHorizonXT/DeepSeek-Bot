@@ -7,6 +7,7 @@ import { Dialog } from '../../../ds-bot/src/client/ui/dialog.js'
 
 const SAFE_EXTERNAL_URL = /^https?:\/\//i
 const safeExternalUrl = value => (typeof value === 'string' && SAFE_EXTERNAL_URL.test(value.trim()) ? value.trim() : null)
+const SIGNIN_INIT_POLL_MS = 300
 const SIGNIN_POLL_MS = 2000
 const IN_FLIGHT_PHASES = new Set(['initializing', 'waiting-browser', 'exchanging', 'committing'])
 
@@ -67,19 +68,33 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
   const copyTimer = useRef(0)
   const closeRef = useRef(null)
   const mountedRef = useRef(true)
+  const pendingAutoOpenAttemptId = useRef(null)
+  const openedAttemptId = useRef(null)
 
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      pendingAutoOpenAttemptId.current = null
       clearTimeout(copyTimer.current)
     }
+  }, [])
+
+  const openAuthorizeUrlOnce = useCallback((attemptId, rawUrl) => {
+    const url = authorizeUrlWithTheme(rawUrl)
+    if (!url || typeof window === 'undefined') return false
+    if (attemptId && openedAttemptId.current === attemptId) return false
+    if (attemptId) openedAttemptId.current = attemptId
+    if (pendingAutoOpenAttemptId.current === attemptId) pendingAutoOpenAttemptId.current = null
+    window.open?.(url, '_blank', 'noopener,noreferrer')
+    return true
   }, [])
 
   useEffect(() => { setCopyState('') }, [attempt?.id, attempt?.authorizeUrl])
 
   const dismiss = useCallback(() => {
     if (committing || busy) return
+    pendingAutoOpenAttemptId.current = null
     if (signingIn && attempt?.id) void cancelSignIn(attempt.id).catch(() => {})
     complete()
   }, [committing, busy, signingIn, attempt?.id, cancelSignIn, complete])
@@ -90,34 +105,66 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
 
   useEffect(() => {
     if (leaving || !signedIn) return
+    pendingAutoOpenAttemptId.current = null
+    openedAttemptId.current = null
     complete()
   }, [signedIn, complete, leaving])
 
   useEffect(() => {
+    if (leaving) {
+      pendingAutoOpenAttemptId.current = null
+      return
+    }
+    const pendingId = pendingAutoOpenAttemptId.current
+    if (!pendingId) return
+    if (signedIn || !attempt || attempt.id !== pendingId) {
+      pendingAutoOpenAttemptId.current = null
+      return
+    }
+    if (attempt.authorizeUrl) {
+      openAuthorizeUrlOnce(attempt.id, attempt.authorizeUrl)
+      return
+    }
+    if (!signingIn) pendingAutoOpenAttemptId.current = null
+  }, [leaving, signedIn, signingIn, busy, attempt, openAuthorizeUrlOnce])
+
+  const pollMs = phase === 'initializing' ? SIGNIN_INIT_POLL_MS : SIGNIN_POLL_MS
+  useEffect(() => {
     if (leaving || !signingIn) return undefined
     const timer = setInterval(() => {
       void refresh().catch(() => {})
-    }, SIGNIN_POLL_MS)
+    }, pollMs)
     return () => clearInterval(timer)
-  }, [signingIn, refresh, leaving])
+  }, [signingIn, pollMs, refresh, leaving])
 
   const begin = useCallback(async () => {
     if (busy) return
     setBusy(true)
     setError('')
+    pendingAutoOpenAttemptId.current = null
     try {
       const next = await startSignIn()
-      const url = authorizeUrlWithTheme(next?.view?.attempt?.authorizeUrl)
-      if (url && typeof window !== 'undefined') window.open?.(url, '_blank', 'noopener,noreferrer')
+      if (!mountedRef.current) return
+      if (next?.available === false) {
+        setError(t('Account management is not available on this host.'))
+        return
+      }
+      const nextAttempt = next?.view?.attempt ?? null
+      if (nextAttempt?.authorizeUrl) {
+        openAuthorizeUrlOnce(nextAttempt.id, nextAttempt.authorizeUrl)
+      } else if (nextAttempt?.id && IN_FLIGHT_PHASES.has(nextAttempt.phase)) {
+        pendingAutoOpenAttemptId.current = nextAttempt.id
+      }
     } catch (failure) {
       if (mountedRef.current) setError(hostText(failure?.message ?? String(failure)))
     } finally {
       if (mountedRef.current) setBusy(false)
     }
-  }, [busy, startSignIn])
+  }, [busy, startSignIn, openAuthorizeUrlOnce])
 
   const cancel = useCallback(async () => {
     if (committing) return
+    pendingAutoOpenAttemptId.current = null
     const attemptId = attempt?.id
     if (busy || !attemptId) { complete(); return }
     setBusy(true)

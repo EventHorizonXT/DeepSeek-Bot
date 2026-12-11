@@ -134,49 +134,94 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
   const [signOutPrompt, setSignOutPrompt] = useState(null)
   const copyTimer = useRef(0)
   const mounted = useRef(true)
+  const loadSeq = useRef(0)
+  const inflightLoadSeq = useRef(0)
+  const pendingAutoOpenAttemptId = useRef(null)
+  const openedAttemptId = useRef(null)
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
+      pendingAutoOpenAttemptId.current = null
       clearTimeout(copyTimer.current)
     }
   }, [])
 
-  const load = useCallback(async ({ manual = false } = {}) => {
+  const openAuthorizeUrlOnce = useCallback((attemptId, rawUrl) => {
+    const url = authorizeUrlWithTheme(rawUrl)
+    if (!url || typeof window === 'undefined') return false
+    if (attemptId && openedAttemptId.current === attemptId) return false
+    if (attemptId) openedAttemptId.current = attemptId
+    if (pendingAutoOpenAttemptId.current === attemptId) pendingAutoOpenAttemptId.current = null
+    window.open?.(url, '_blank', 'noopener,noreferrer')
+    return true
+  }, [])
+
+  const syncPendingAutoOpen = useCallback((next) => {
+    const pendingId = pendingAutoOpenAttemptId.current
+    if (!pendingId) return
+    const nextView = next?.view
+    const nextAttempt = nextView?.attempt ?? null
+    if (nextView?.status === 'credential-stored' || !nextAttempt || nextAttempt.id !== pendingId) {
+      pendingAutoOpenAttemptId.current = null
+      return
+    }
+    if (nextAttempt.authorizeUrl) {
+      openAuthorizeUrlOnce(nextAttempt.id, nextAttempt.authorizeUrl)
+      return
+    }
+    const nextPhase = nextAttempt.phase
+    if (nextPhase !== 'initializing' && nextPhase !== 'waiting-browser' && nextPhase !== 'exchanging' && nextPhase !== 'committing') {
+      pendingAutoOpenAttemptId.current = null
+    }
+  }, [openAuthorizeUrlOnce])
+
+  const load = useCallback(async ({ manual = false, poll = false } = {}) => {
+    if (poll && inflightLoadSeq.current === loadSeq.current && inflightLoadSeq.current !== 0) return
+    const seq = ++loadSeq.current
+    inflightLoadSeq.current = seq
     if (!accountCache) setLoading(true)
     if (manual) setRefreshing(true)
-    setError('')
+    if (!poll) setError('')
     try {
       const next = await call('engine-account-state', {
         locale: language(),
         timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
       })
+      if (seq !== loadSeq.current) return
       accountCache = next
       publishDesktopAccountState(next, { source: 'settings' })
-      if (mounted.current) setData(next)
-    } catch (failure) {
-      if (mounted.current) setError(hostText(failure?.message ?? String(failure)))
-    } finally {
       if (mounted.current) {
+        if (poll) setError('')
+        setData(next)
+        syncPendingAutoOpen(next)
+      }
+    } catch (failure) {
+      if (mounted.current && seq === loadSeq.current) setError(hostText(failure?.message ?? String(failure)))
+    } finally {
+      if (inflightLoadSeq.current === seq) inflightLoadSeq.current = 0
+      if (seq === loadSeq.current && mounted.current) {
         setLoading(false)
         setRefreshing(false)
       }
     }
-  }, [])
+  }, [syncPendingAutoOpen])
 
   useEffect(() => { void load() }, [load])
 
   useEffect(() => subscribeDesktopAccountState((reply, meta) => {
     if (meta?.source === 'settings') return
+    loadSeq.current += 1
     accountCache = mergeAccountState(accountCache, reply)
     if (mounted.current) {
       setData(prev => mergeAccountState(prev, reply))
       setLoading(false)
+      syncPendingAutoOpen(reply)
     }
     if (reply?.view?.status === 'credential-stored' && reply.profile == null && reply.balance == null) {
       void load()
     }
-  }), [load])
+  }), [load, syncPendingAutoOpen])
 
   const signedIn = data?.view?.status === 'credential-stored'
   const attempt = data?.view?.attempt ?? null
@@ -185,16 +230,27 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
   const committing = attemptPhase === 'committing'
 
   useEffect(() => {
-    if (!signedIn) setSignOutPrompt(null)
+    if (!signedIn) {
+      setSignOutPrompt(null)
+    } else {
+      pendingAutoOpenAttemptId.current = null
+      openedAttemptId.current = null
+    }
   }, [signedIn])
 
   useEffect(() => { setCopyState('') }, [attempt?.id, attempt?.authorizeUrl])
 
   useEffect(() => {
+    if (!pendingAutoOpenAttemptId.current) return
+    syncPendingAutoOpen(data)
+  }, [data, busy, syncPendingAutoOpen])
+
+  const pollMs = attemptPhase === 'initializing' ? 300 : 2500
+  useEffect(() => {
     if (!signingIn) return undefined
-    const timer = setInterval(() => { void load() }, 2500)
+    const timer = setInterval(() => { void load({ poll: true }) }, pollMs)
     return () => clearInterval(timer)
-  }, [signingIn, load])
+  }, [signingIn, pollMs, load])
 
   useEscape(() => setSignOutPrompt(null), Boolean(signOutPrompt), { priority: ESCAPE_PRIORITY.INLINE_ACTION })
 
@@ -202,6 +258,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     if (busy || readOnly) return
     setBusy(true)
     setError('')
+    pendingAutoOpenAttemptId.current = null
     try {
       const loopback = typeof window !== 'undefined' && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(window.location.origin)
         ? window.location.origin
@@ -212,9 +269,30 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
         locale: language(),
         timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
       })
-      const authorizeUrl = authorizeUrlWithTheme(result?.view?.attempt?.authorizeUrl)
-      if (authorizeUrl && typeof window !== 'undefined') window.open?.(authorizeUrl, '_blank', 'noopener,noreferrer')
-      await load()
+      if (!mounted.current) return
+      loadSeq.current += 1
+      if (result && typeof result === 'object') {
+        const nextData = mergeAccountState(accountCache, result)
+        accountCache = nextData
+        publishDesktopAccountState(nextData, { source: 'settings' })
+        setData(nextData)
+      }
+      if (result?.available === false) {
+        setError(t('Account management is not available on this host.'))
+        return
+      }
+      const nextAttempt = result?.view?.attempt ?? null
+      if (nextAttempt?.authorizeUrl) {
+        openAuthorizeUrlOnce(nextAttempt.id, nextAttempt.authorizeUrl)
+      } else if (
+        nextAttempt?.id
+        && (nextAttempt.phase === 'initializing' || nextAttempt.phase === 'waiting-browser' || nextAttempt.phase === 'exchanging' || nextAttempt.phase === 'committing')
+      ) {
+        pendingAutoOpenAttemptId.current = nextAttempt.id
+      }
+      if (!result?.view || result.view.status === 'credential-stored') {
+        await load()
+      }
     } catch (failure) {
       if (mounted.current) setError(hostText(failure?.message ?? String(failure)))
     } finally {
@@ -227,8 +305,10 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     if (busy || readOnly || committing || !attemptId) return
     setBusy(true)
     setError('')
+    pendingAutoOpenAttemptId.current = null
     try {
       await call('engine-account-cancel', { attemptId })
+      loadSeq.current += 1
       await load()
     } catch (failure) {
       if (mounted.current) setError(hostText(failure?.message ?? String(failure)))
@@ -257,12 +337,14 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     if (busy || readOnly) return
     setBusy(true)
     setError('')
+    pendingAutoOpenAttemptId.current = null
     try {
       await call('engine-account-signout', {
         locale: language(),
         timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
       })
       if (mounted.current) setSignOutPrompt(null)
+      loadSeq.current += 1
       await load()
     } catch (failure) {
       if (mounted.current) setError(hostText(failure?.message ?? String(failure)))
@@ -376,7 +458,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
               themedAuthorizeUrl ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', 'data-copy-signin-link': '', onClick: () => { void copySignInLink() } }, copyState === 'copied' ? h(CheckIcon) : h(CopyIcon), copyLabel) : null,
               themedAuthorizeUrl ? h('a', { className: 'bt-soft bt-soft-sm dsb-engine-link', href: themedAuthorizeUrl, target: '_blank', rel: 'noopener noreferrer' }, t('Open sign-in')) : null,
               h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy || readOnly || committing, onClick: () => { void cancelSignIn() } }, t('Cancel')))
-            : h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: busy || readOnly, onClick: () => { void startSignIn() } }, t('Sign in')))),
+            : h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: busy || readOnly, onClick: () => { void startSignIn() } }, busy ? t('Starting sign in…') : t('Sign in')))),
     signedIn && signOutPrompt
       ? h(Dialog, {
         variant: 'inline',

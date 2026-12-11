@@ -80,11 +80,13 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
   const theme = createSource({ dark: typeof document !== 'undefined' && document.body?.hasAttribute?.('data-ds-dark-theme') === true })
   let inflight = null
   let detailsInflight = null
+  let mutationRevision = 0
 
   const fetchDetails = () => {
     if (detailsInflight) return detailsInflight
+    const startedAt = mutationRevision
     detailsInflight = Promise.resolve(call('engine-account-state', { details: true, ...accountPayload() }))
-      .then((detailed) => applyReply(detailed, { broadcast: true, skipDetailsFetch: true }))
+      .then((detailed) => (startedAt === mutationRevision ? applyReply(detailed, { broadcast: true, skipDetailsFetch: true }) : account.getSnapshot()))
       .catch(() => account.getSnapshot())
       .finally(() => { detailsInflight = null })
     return detailsInflight
@@ -114,16 +116,20 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
 
   const subscribeExternal = () => subscribeDesktopAccountState((reply, meta) => {
     if (meta?.source === bridgeId) return
+    mutationRevision += 1
+    inflight = null
     applyReply(reply, { broadcast: false })
   })
 
   const refresh = () => {
     if (inflight) return inflight
-    inflight = Promise.resolve(call('engine-account-state', { details: false, ...accountPayload() }))
-      .then(applyReply)
+    const startedAt = mutationRevision
+    const pending = Promise.resolve(call('engine-account-state', { details: false, ...accountPayload() }))
+      .then((reply) => (startedAt === mutationRevision ? applyReply(reply) : account.getSnapshot()))
       .catch(() => account.getSnapshot())
-      .finally(() => { inflight = null })
-    return inflight
+      .finally(() => { if (inflight === pending) inflight = null })
+    inflight = pending
+    return pending
   }
 
   const startSignIn = async () => {
@@ -133,18 +139,24 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
       loginSource: 'desktop',
       ...accountPayload(),
     })
+    mutationRevision += 1
+    inflight = null
     applyReply(reply)
     return reply
   }
 
   const cancelSignIn = async (attemptId) => {
     const reply = await call('engine-account-cancel', { attemptId })
+    mutationRevision += 1
+    inflight = null
     applyReply(reply)
     return reply
   }
 
   const signOut = async () => {
     const reply = await after(call('engine-account-signout', accountPayload()))
+    mutationRevision += 1
+    inflight = null
     applyReply(reply)
     void Promise.resolve(refreshModels?.()).catch(() => {})
     return reply

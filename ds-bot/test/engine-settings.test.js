@@ -1541,3 +1541,88 @@ test('engine-credentials-* blocks second-order settings-mutate bypass onto model
   })
   await assert.rejects(() => rt.engineEndpoint('credentials-unset', { ref: 'ENV_ONLY_WEB_KEY' }), { code: 'bot/refused' })
 })
+
+test('engine-account-signin awaits initializing transition via watchState, logs failures, and respects timeout (#3518)', async () => {
+  let watchCleanedUp = 0
+  let scenario = 'waiting-browser'
+  const warnings = []
+  const deepseekAccount = {
+    async getState() {
+      return { status: 'no-credential', links: { usageUrl: '', topUpUrl: '' }, attempt: null }
+    },
+    async startSignIn() {
+      return {
+        status: 'no-credential',
+        links: { usageUrl: '', topUpUrl: '' },
+        attempt: { id: `att-${scenario}`, phase: 'initializing' },
+      }
+    },
+    async *watchState(signal) {
+      try {
+        yield {
+          type: 'snapshot',
+          state: { status: 'no-credential', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: `att-${scenario}`, phase: 'initializing' } },
+        }
+        if (scenario === 'timeout') {
+          await new Promise((resolve) => {
+            if (signal?.aborted) { resolve(); return }
+            signal?.addEventListener('abort', resolve, { once: true })
+          })
+          return
+        }
+        await new Promise(resolve => setTimeout(resolve, 15))
+        if (signal?.aborted) return
+        if (scenario === 'waiting-browser') {
+          yield {
+            type: 'snapshot',
+            state: {
+              status: 'no-credential',
+              links: { usageUrl: '', topUpUrl: '' },
+              attempt: { id: 'att-waiting-browser', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=ok' },
+            },
+          }
+        } else if (scenario === 'failed') {
+          yield {
+            type: 'snapshot',
+            state: {
+              status: 'no-credential',
+              links: { usageUrl: '', topUpUrl: '' },
+              attempt: { id: 'att-failed', phase: 'failed', errorCode: 'no-response' },
+            },
+          }
+        }
+      } finally {
+        watchCleanedUp += 1
+      }
+    },
+  }
+
+  const { rt } = makeHarness({ services: { deepseekAccount } })
+  rt.config = { ...rt.config, accountSignInInitWaitMs: 80 }
+  rt.warn = (msg) => { warnings.push(String(msg)) }
+
+  // 1. initializing -> waiting-browser resolves within the wait window and cleans up watchState.
+  const okRes = await rt.channelCall('engine-account-signin', { callbackOrigin: 'http://127.0.0.1:41905' })
+  assert.equal(okRes.ok, true)
+  assert.equal(okRes.value.view.attempt.phase, 'waiting-browser')
+  assert.equal(okRes.value.view.attempt.authorizeUrl, 'https://platform.deepseek.com/dsh/authorize?s=ok')
+  assert.equal(watchCleanedUp, 1)
+  assert.equal(warnings.length, 0)
+
+  // 2. initializing -> failed returns the failed attempt immediately and records a host warning.
+  scenario = 'failed'
+  const failRes = await rt.channelCall('engine-account-signin', { callbackOrigin: 'http://127.0.0.1:41905' })
+  assert.equal(failRes.ok, true)
+  assert.equal(failRes.value.view.attempt.phase, 'failed')
+  assert.equal(failRes.value.view.attempt.errorCode, 'no-response')
+  assert.equal(watchCleanedUp, 2)
+  assert.equal(warnings.some(line => line.includes('att-failed') && line.includes('no-response')), true)
+
+  // 3. Slow initialization past the bounded timeout returns initializing cleanly without throwing.
+  scenario = 'timeout'
+  const slowRes = await rt.channelCall('engine-account-signin', { callbackOrigin: 'http://127.0.0.1:41905' })
+  assert.equal(slowRes.ok, true)
+  assert.equal(slowRes.value.view.attempt.phase, 'initializing')
+  assert.equal(slowRes.value.view.attempt.authorizeUrl, undefined)
+  assert.equal(watchCleanedUp, 3)
+})
