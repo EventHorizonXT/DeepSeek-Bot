@@ -268,10 +268,6 @@ export interface HostRuntime {
   chatgptSignOut: any
   /** @owner src/host/chatgpt.js */
   chatgptStatus: any
-  /** @owner src/host/chat-map.js */
-  chatMapDropScope: any
-  /** @owner src/host/chat-map.js */
-  chatMapEndpoint: any
   /** @owner src/host/store.js */
   chatOf: any
   /** @owner src/host/store.js */

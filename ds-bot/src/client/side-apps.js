@@ -19,7 +19,6 @@ const registry = new Map([
   builtin('workspace', 3, 360, 440, null),
   builtin('canvas', 4, 400, 520, null, { title: 'Canvas', files: true, extensions: ['.html', '.htm'] }),
   builtin('reader', 5, 360, 520, 720, { title: 'Reader', files: true, extensions: ['.md', '.markdown', '.mdx'] }),
-  builtin('chat-map', 6, 340, 420, 640, { title: 'Thread map', menu: true, teamOnly: true }),
   builtin('live-preview', 7, 400, 560, null, { title: 'Live Preview', files: true }),
 ])
 
@@ -66,6 +65,7 @@ export function registerSideApp(spec) {
   if (typeof spec.render === 'function') entry.render = spec.render
   if (typeof spec.onOpen === 'function') entry.onOpen = spec.onOpen
   if (typeof spec.pluginId === 'string' && spec.pluginId) entry.pluginId = spec.pluginId
+  if (spec.teamOnly === true) entry.teamOnly = true
   registry.set(id, entry)
   notify()
   let active = true

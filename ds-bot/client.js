@@ -4044,64 +4044,7 @@ var init_zh = __esm({
       "SSH target": "SSH 目标主机",
       "Remote port": "远端端口",
       "SSH port": "SSH 端口",
-      "Identity file": "私钥路径",
-      "Thread map": "对话脉络",
-      "Toggle Thread map": "打开/关闭对话脉络",
-      "Thread map view": "对话脉络视图",
-      "Flow": "流程图",
-      "To-dos": "待办",
-      "All parts": "全部段",
-      "This part": "当前段",
-      "Showing all parts ({count})": "显示全部 {count} 段",
-      "Showing current part only": "仅显示当前段",
-      "Re-analyze with AI": "用 AI 重新梳理",
-      "Update map with AI": "用 AI 更新脉络",
-      "Analyze branches and to-dos with AI": "用 AI 识别分支与遗留待办",
-      "Analyze": "AI 梳理",
-      "Analyzing branches and follow-ups…": "正在梳理分支与遗留事项…",
-      "1 new turn since last analysis": "上次梳理后新增 1 轮对话",
-      "{count} new turns since last analysis": "上次梳理后新增 {count} 轮对话",
-      "Quick outline": "快速脉络",
-      "{turns} turns": "{turns} 轮",
-      "No timeline yet": "还没有对话脉络",
-      "Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos.": "发送消息后，这里会自动记录初始目标、话题分叉收拢与遗留待办。",
-      "Jump to opening message": "跳回开头消息",
-      "Started with": "最初想解决",
-      "Detoured on {label}": "当前分支：{label}",
-      "Branches": "分支",
-      "Conversation timeline": "对话时间轴",
-      "Jump to {turn}": "跳转到 {turn}",
-      "Jump to message": "跳转到消息",
-      "Hide node details": "收起节点详情",
-      "Show node details": "展开节点详情",
-      "Part {n}": "第 {n} 段",
-      "Merged {label}": "已收拢：{label}",
-      "Open branch": "未收拢分支",
-      "+{count} hidden": "展开其余 {count} 步",
-      "Fold {count}": "折叠 {count} 步",
-      "1 to-do": "1 条待办",
-      "{count} to-dos": "{count} 条待办",
-      "This node is in an earlier part. Scroll up in the chat to load earlier messages.": "该节点位于更早的段中，请在对话区向上滚动加载更早消息。",
-      "Jump to chat": "跳到对话",
-      "Save as to-do": "加入待办",
-      'Follow up on "{title}": ': "跟进「{title}」：",
-      "1 open to-do": "1 条遗留待办",
-      "{count} open to-dos": "{count} 条遗留待办",
-      "Add a follow-up to-do…": "添加遗留待办…",
-      "Add a follow-up to-do": "添加遗留待办",
-      "Add to-do": "添加待办",
-      "Filtered by {title}": "已按节点筛选：{title}",
-      "No leftover to-dos": "暂无遗留待办",
-      "Run AI analysis to catch open items buried in replies, or add one above.": "点右上角「AI 梳理」自动提取遗留事项，或在上方手动添加。",
-      "Open questions and follow-up tasks from this chat appear here.": "对话中未解决的问题与后续事项会整理在这里。",
-      "Clear done": "清除已完成",
-      "Shared": "已同步群待办",
-      "Manual": "手动",
-      "Add to group to-dos": "同步到群待办",
-      "Remove to-do": "删除待办",
-      "Mark incomplete: {text}": "标为未完成：{text}",
-      "Mark complete: {text}": "标为已完成：{text}",
-      "Follow up on: {text}": "继续处理这项待办：{text}"
+      "Identity file": "私钥路径"
     };
     Object.assign(ZH, HOST_ZH);
   }
@@ -8082,64 +8025,7 @@ var init_ja = __esm({
       "Task": "タスク",
       "Title": "タイトル",
       "Owner": "担当",
-      "Plugin": "プラグイン",
-      "Thread map": "会話マップ",
-      "Toggle Thread map": "会話マップを切り替え",
-      "Thread map view": "会話マップ表示",
-      "Flow": "フロー",
-      "To-dos": "To-Do",
-      "All parts": "全パート",
-      "This part": "現在のパート",
-      "Showing all parts ({count})": "全 {count} パートを表示",
-      "Showing current part only": "現在のパートのみ表示",
-      "Re-analyze with AI": "AIで再分析",
-      "Update map with AI": "AIでマップを更新",
-      "Analyze branches and to-dos with AI": "AIで分岐と未完了タスクを抽出",
-      "Analyze": "AI分析",
-      "Analyzing branches and follow-ups…": "分岐と残課題を分析中…",
-      "1 new turn since last analysis": "前回の分析から 1 ターン追加",
-      "{count} new turns since last analysis": "前回の分析から {count} ターン追加",
-      "Quick outline": "簡易アウトライン",
-      "{turns} turns": "{turns} ターン",
-      "No timeline yet": "まだタイムラインがありません",
-      "Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos.": "メッセージを送ると、最初の課題・分岐と合流・残ったTo-Doをここで追跡します。",
-      "Jump to opening message": "最初のメッセージへ移動",
-      "Started with": "最初の課題",
-      "Detoured on {label}": "分岐中：{label}",
-      "Branches": "分岐",
-      "Conversation timeline": "会話タイムライン",
-      "Jump to {turn}": "{turn} へ移動",
-      "Jump to message": "メッセージへ移動",
-      "Hide node details": "ノード詳細を隠す",
-      "Show node details": "ノード詳細を表示",
-      "Part {n}": "パート {n}",
-      "Merged {label}": "合流：{label}",
-      "Open branch": "未合流の分岐",
-      "+{count} hidden": "他 {count} 件を展開",
-      "Fold {count}": "{count} 件を折りたたむ",
-      "1 to-do": "To-Do 1件",
-      "{count} to-dos": "To-Do {count}件",
-      "This node is in an earlier part. Scroll up in the chat to load earlier messages.": "このノードは以前のパートにあります。チャットを上にスクロールして読み込んでください。",
-      "Jump to chat": "チャットへ移動",
-      "Save as to-do": "To-Doに保存",
-      'Follow up on "{title}": ': "「{title}」のフォローアップ：",
-      "1 open to-do": "未完了のTo-Do 1件",
-      "{count} open to-dos": "未完了のTo-Do {count}件",
-      "Add a follow-up to-do…": "残課題のTo-Doを追加…",
-      "Add a follow-up to-do": "残課題のTo-Doを追加",
-      "Add to-do": "To-Doを追加",
-      "Filtered by {title}": "絞り込み：{title}",
-      "No leftover to-dos": "残っているTo-Doはありません",
-      "Run AI analysis to catch open items buried in replies, or add one above.": "AI分析で返信内の残課題を抽出するか、上から手動で追加できます。",
-      "Open questions and follow-up tasks from this chat appear here.": "この会話の未解決事項やフォローアップが表示されます。",
-      "Clear done": "完了済みを消去",
-      "Shared": "共有済み",
-      "Manual": "手動",
-      "Add to group to-dos": "グループTo-Doに追加",
-      "Remove to-do": "To-Doを削除",
-      "Mark incomplete: {text}": "未完了にする：{text}",
-      "Mark complete: {text}": "完了にする：{text}",
-      "Follow up on: {text}": "次のTo-Doをフォローアップ：{text}"
+      "Plugin": "プラグイン"
     };
     HOST_ERRORS_JA = [
       [/^These appearance fields can only be changed on this computer: (.+)$/, "これらの外観設定はこのコンピューターでのみ変更できます: $1"],
@@ -12765,64 +12651,7 @@ var init_ko = __esm({
       "Task": "작업",
       "Title": "제목",
       "Owner": "담당자",
-      "Plugin": "플러그인",
-      "Thread map": "대화 맵",
-      "Toggle Thread map": "대화 맵 열기/닫기",
-      "Thread map view": "대화 맵 보기",
-      "Flow": "흐름도",
-      "To-dos": "할 일",
-      "All parts": "전체 파트",
-      "This part": "현재 파트",
-      "Showing all parts ({count})": "전체 {count}개 파트 표시",
-      "Showing current part only": "현재 파트만 표시",
-      "Re-analyze with AI": "AI로 다시 분석",
-      "Update map with AI": "AI로 맵 업데이트",
-      "Analyze branches and to-dos with AI": "AI로 분기와 남은 할 일 분석",
-      "Analyze": "AI 분석",
-      "Analyzing branches and follow-ups…": "분기와 후속 항목을 분석 중…",
-      "1 new turn since last analysis": "마지막 분석 이후 새 턴 1개",
-      "{count} new turns since last analysis": "마지막 분석 이후 새 턴 {count}개",
-      "Quick outline": "빠른 개요",
-      "{turns} turns": "{turns}턴",
-      "No timeline yet": "아직 타임라인이 없습니다",
-      "Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos.": "메시지를 보내면 초기 목표, 주제 분기·병합, 남은 할 일을 추적합니다.",
-      "Jump to opening message": "첫 메시지로 이동",
-      "Started with": "시작 목표",
-      "Detoured on {label}": "분기 중: {label}",
-      "Branches": "분기",
-      "Conversation timeline": "대화 타임라인",
-      "Jump to {turn}": "{turn}로 이동",
-      "Jump to message": "메시지로 이동",
-      "Hide node details": "노드 세부정보 숨기기",
-      "Show node details": "노드 세부정보 보기",
-      "Part {n}": "파트 {n}",
-      "Merged {label}": "병합됨: {label}",
-      "Open branch": "열린 분기",
-      "+{count} hidden": "+{count}개 펼치기",
-      "Fold {count}": "{count}개 접기",
-      "1 to-do": "할 일 1개",
-      "{count} to-dos": "할 일 {count}개",
-      "This node is in an earlier part. Scroll up in the chat to load earlier messages.": "이 노드는 이전 파트에 있습니다. 채팅에서 위로 스크롤해 이전 메시지를 불러오세요.",
-      "Jump to chat": "채팅으로 이동",
-      "Save as to-do": "할 일로 저장",
-      'Follow up on "{title}": ': '"{title}" 후속 확인: ',
-      "1 open to-do": "남은 할 일 1개",
-      "{count} open to-dos": "남은 할 일 {count}개",
-      "Add a follow-up to-do…": "후속 할 일 추가…",
-      "Add a follow-up to-do": "후속 할 일 추가",
-      "Add to-do": "할 일 추가",
-      "Filtered by {title}": "필터: {title}",
-      "No leftover to-dos": "남은 할 일이 없습니다",
-      "Run AI analysis to catch open items buried in replies, or add one above.": "AI 분석으로 대화 속 남은 항목을 찾거나 위에서 직접 추가하세요.",
-      "Open questions and follow-up tasks from this chat appear here.": "이 대화의 미해결 질문과 후속 작업이 여기에 표시됩니다.",
-      "Clear done": "완료 항목 지우기",
-      "Shared": "공유됨",
-      "Manual": "직접 추가",
-      "Add to group to-dos": "그룹 할 일에 추가",
-      "Remove to-do": "할 일 삭제",
-      "Mark incomplete: {text}": "미완료로 표시: {text}",
-      "Mark complete: {text}": "완료로 표시: {text}",
-      "Follow up on: {text}": "다음 할 일 이어서 진행: {text}"
+      "Plugin": "플러그인"
     };
     HOST_ERRORS_KO = [
       [/^These appearance fields can only be changed on this computer: (.+)$/, "이러한 모양 설정은 이 컴퓨터에서만 변경할 수 있습니다: $1"],
@@ -17449,64 +17278,7 @@ var init_es = __esm({
       "Task": "Tarea",
       "Title": "Título",
       "Owner": "Responsable",
-      "Plugin": "Plugin",
-      "Thread map": "Mapa del hilo",
-      "Toggle Thread map": "Mostrar/ocultar mapa del hilo",
-      "Thread map view": "Vista del mapa del hilo",
-      "Flow": "Flujo",
-      "To-dos": "Pendientes",
-      "All parts": "Todas las partes",
-      "This part": "Esta parte",
-      "Showing all parts ({count})": "Mostrando todas las partes ({count})",
-      "Showing current part only": "Mostrando solo la parte actual",
-      "Re-analyze with AI": "Reanalizar con IA",
-      "Update map with AI": "Actualizar mapa con IA",
-      "Analyze branches and to-dos with AI": "Analizar ramas y pendientes con IA",
-      "Analyze": "Analizar",
-      "Analyzing branches and follow-ups…": "Analizando ramas y pendientes…",
-      "1 new turn since last analysis": "1 turno nuevo desde el último análisis",
-      "{count} new turns since last analysis": "{count} turnos nuevos desde el último análisis",
-      "Quick outline": "Esquema rápido",
-      "{turns} turns": "{turns} turnos",
-      "No timeline yet": "Aún no hay línea de tiempo",
-      "Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos.": "Envía un mensaje y el mapa del hilo seguirá el objetivo inicial, las ramas y los pendientes.",
-      "Jump to opening message": "Ir al mensaje inicial",
-      "Started with": "Objetivo inicial",
-      "Detoured on {label}": "Desviado en {label}",
-      "Branches": "Ramas",
-      "Conversation timeline": "Línea de tiempo de la conversación",
-      "Jump to {turn}": "Ir a {turn}",
-      "Jump to message": "Ir al mensaje",
-      "Hide node details": "Ocultar detalles del nodo",
-      "Show node details": "Mostrar detalles del nodo",
-      "Part {n}": "Parte {n}",
-      "Merged {label}": "Unida: {label}",
-      "Open branch": "Rama abierta",
-      "+{count} hidden": "+{count} ocultos",
-      "Fold {count}": "Plegar {count}",
-      "1 to-do": "1 pendiente",
-      "{count} to-dos": "{count} pendientes",
-      "This node is in an earlier part. Scroll up in the chat to load earlier messages.": "Este nodo está en una parte anterior. Desplázate hacia arriba en el chat para cargarla.",
-      "Jump to chat": "Ir al chat",
-      "Save as to-do": "Guardar como pendiente",
-      'Follow up on "{title}": ': 'Retomar "{title}": ',
-      "1 open to-do": "1 pendiente abierto",
-      "{count} open to-dos": "{count} pendientes abiertos",
-      "Add a follow-up to-do…": "Añadir un pendiente…",
-      "Add a follow-up to-do": "Añadir un pendiente",
-      "Add to-do": "Añadir pendiente",
-      "Filtered by {title}": "Filtrado por {title}",
-      "No leftover to-dos": "No quedan pendientes",
-      "Run AI analysis to catch open items buried in replies, or add one above.": "Ejecuta el análisis con IA para detectar temas abiertos o añade uno arriba.",
-      "Open questions and follow-up tasks from this chat appear here.": "Las preguntas abiertas y tareas pendientes de este chat aparecen aquí.",
-      "Clear done": "Limpiar completados",
-      "Shared": "Compartido",
-      "Manual": "Manual",
-      "Add to group to-dos": "Añadir a pendientes del grupo",
-      "Remove to-do": "Eliminar pendiente",
-      "Mark incomplete: {text}": "Marcar como incompleto: {text}",
-      "Mark complete: {text}": "Marcar como completado: {text}",
-      "Follow up on: {text}": "Retomar pendiente: {text}"
+      "Plugin": "Plugin"
     };
     HOST_ERRORS_ES = [
       [/^These appearance fields can only be changed on this computer: (.+)$/, "Estos ajustes de apariencia solo se pueden cambiar en este ordenador: $1"],
@@ -22089,64 +21861,7 @@ var init_fr = __esm({
       "Task": "Tâche",
       "Title": "Titre",
       "Owner": "Responsable",
-      "Plugin": "Plugin",
-      "Thread map": "Carte du fil",
-      "Toggle Thread map": "Afficher/masquer la carte du fil",
-      "Thread map view": "Vue de la carte du fil",
-      "Flow": "Flux",
-      "To-dos": "À faire",
-      "All parts": "Toutes les parties",
-      "This part": "Cette partie",
-      "Showing all parts ({count})": "Affichage de toutes les parties ({count})",
-      "Showing current part only": "Affichage de la partie actuelle uniquement",
-      "Re-analyze with AI": "Réanalyser avec l’IA",
-      "Update map with AI": "Mettre à jour la carte avec l’IA",
-      "Analyze branches and to-dos with AI": "Analyser les branches et tâches avec l’IA",
-      "Analyze": "Analyser",
-      "Analyzing branches and follow-ups…": "Analyse des branches et suivis…",
-      "1 new turn since last analysis": "1 nouveau tour depuis la dernière analyse",
-      "{count} new turns since last analysis": "{count} nouveaux tours depuis la dernière analyse",
-      "Quick outline": "Aperçu rapide",
-      "{turns} turns": "{turns} tours",
-      "No timeline yet": "Pas encore de chronologie",
-      "Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos.": "Envoyez un message et la carte suivra l’objectif initial, les branches et les tâches restantes.",
-      "Jump to opening message": "Aller au premier message",
-      "Started with": "Objectif initial",
-      "Detoured on {label}": "Sur la branche : {label}",
-      "Branches": "Branches",
-      "Conversation timeline": "Chronologie de la conversation",
-      "Jump to {turn}": "Aller à {turn}",
-      "Jump to message": "Aller au message",
-      "Hide node details": "Masquer les détails du nœud",
-      "Show node details": "Afficher les détails du nœud",
-      "Part {n}": "Partie {n}",
-      "Merged {label}": "Fusionné : {label}",
-      "Open branch": "Branche ouverte",
-      "+{count} hidden": "+{count} masqués",
-      "Fold {count}": "Replier {count}",
-      "1 to-do": "1 tâche",
-      "{count} to-dos": "{count} tâches",
-      "This node is in an earlier part. Scroll up in the chat to load earlier messages.": "Ce nœud figure dans une partie précédente. Remontez dans le chat pour la charger.",
-      "Jump to chat": "Aller au chat",
-      "Save as to-do": "Ajouter aux tâches",
-      'Follow up on "{title}": ': "Suivi sur « {title} » : ",
-      "1 open to-do": "1 tâche ouverte",
-      "{count} open to-dos": "{count} tâches ouvertes",
-      "Add a follow-up to-do…": "Ajouter une tâche de suivi…",
-      "Add a follow-up to-do": "Ajouter une tâche de suivi",
-      "Add to-do": "Ajouter une tâche",
-      "Filtered by {title}": "Filtré par {title}",
-      "No leftover to-dos": "Aucune tâche en suspens",
-      "Run AI analysis to catch open items buried in replies, or add one above.": "Lancez l’analyse IA pour repérer les points ouverts ou ajoutez-en un ci-dessus.",
-      "Open questions and follow-up tasks from this chat appear here.": "Les questions ouvertes et tâches de suivi de ce chat apparaissent ici.",
-      "Clear done": "Effacer terminées",
-      "Shared": "Partagée",
-      "Manual": "Manuelle",
-      "Add to group to-dos": "Ajouter aux tâches du groupe",
-      "Remove to-do": "Supprimer la tâche",
-      "Mark incomplete: {text}": "Marquer non terminée : {text}",
-      "Mark complete: {text}": "Marquer terminée : {text}",
-      "Follow up on: {text}": "Poursuivre : {text}"
+      "Plugin": "Plugin"
     };
     HOST_ERRORS_FR = [
       [/^These appearance fields can only be changed on this computer: (.+)$/, "Ces réglages d’apparence ne peuvent être modifiés que sur cet ordinateur : $1"],
@@ -26772,64 +26487,7 @@ var init_de = __esm({
       "Task": "Aufgabe",
       "Title": "Titel",
       "Owner": "Zuständig",
-      "Plugin": "Plugin",
-      "Thread map": "Verlaufskarte",
-      "Toggle Thread map": "Verlaufskarte ein-/ausblenden",
-      "Thread map view": "Ansicht der Verlaufskarte",
-      "Flow": "Ablauf",
-      "To-dos": "Aufgaben",
-      "All parts": "Alle Teile",
-      "This part": "Dieser Teil",
-      "Showing all parts ({count})": "Alle {count} Teile angezeigt",
-      "Showing current part only": "Nur aktueller Teil angezeigt",
-      "Re-analyze with AI": "Mit KI neu analysieren",
-      "Update map with AI": "Karte mit KI aktualisieren",
-      "Analyze branches and to-dos with AI": "Abzweigungen und offene Aufgaben mit KI erkennen",
-      "Analyze": "Analysieren",
-      "Analyzing branches and follow-ups…": "Abzweigungen und offene Punkte werden analysiert…",
-      "1 new turn since last analysis": "1 neuer Zug seit der letzten Analyse",
-      "{count} new turns since last analysis": "{count} neue Züge seit der letzten Analyse",
-      "Quick outline": "Kurzübersicht",
-      "{turns} turns": "{turns} Züge",
-      "No timeline yet": "Noch kein Verlauf",
-      "Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos.": "Sende eine Nachricht, damit die Karte Ausgangsziel, Abzweigungen und offene Aufgaben festhält.",
-      "Jump to opening message": "Zur ersten Nachricht springen",
-      "Started with": "Ausgangsziel",
-      "Detoured on {label}": "Auf Zweig: {label}",
-      "Branches": "Zweige",
-      "Conversation timeline": "Gesprächsverlauf",
-      "Jump to {turn}": "Zu {turn} springen",
-      "Jump to message": "Zur Nachricht springen",
-      "Hide node details": "Knotendetails ausblenden",
-      "Show node details": "Knotendetails anzeigen",
-      "Part {n}": "Teil {n}",
-      "Merged {label}": "Zusammengeführt: {label}",
-      "Open branch": "Offener Zweig",
-      "+{count} hidden": "+{count} ausgeblendet",
-      "Fold {count}": "{count} einklappen",
-      "1 to-do": "1 Aufgabe",
-      "{count} to-dos": "{count} Aufgaben",
-      "This node is in an earlier part. Scroll up in the chat to load earlier messages.": "Dieser Knoten liegt in einem früheren Teil. Scrolle im Chat nach oben, um ihn zu laden.",
-      "Jump to chat": "Zum Chat springen",
-      "Save as to-do": "Als Aufgabe speichern",
-      'Follow up on "{title}": ': "Nachfassen zu „{title}“: ",
-      "1 open to-do": "1 offene Aufgabe",
-      "{count} open to-dos": "{count} offene Aufgaben",
-      "Add a follow-up to-do…": "Offene Aufgabe hinzufügen…",
-      "Add a follow-up to-do": "Offene Aufgabe hinzufügen",
-      "Add to-do": "Aufgabe hinzufügen",
-      "Filtered by {title}": "Gefiltert nach {title}",
-      "No leftover to-dos": "Keine offenen Aufgaben",
-      "Run AI analysis to catch open items buried in replies, or add one above.": "Starte die KI-Analyse für offene Punkte oder füge oben eine Aufgabe hinzu.",
-      "Open questions and follow-up tasks from this chat appear here.": "Offene Fragen und Folgeaufgaben aus diesem Chat erscheinen hier.",
-      "Clear done": "Erledigte entfernen",
-      "Shared": "Geteilt",
-      "Manual": "Manuell",
-      "Add to group to-dos": "Zu Gruppenaufgaben hinzufügen",
-      "Remove to-do": "Aufgabe entfernen",
-      "Mark incomplete: {text}": "Als offen markieren: {text}",
-      "Mark complete: {text}": "Als erledigt markieren: {text}",
-      "Follow up on: {text}": "Nachfassen: {text}"
+      "Plugin": "Plugin"
     };
     HOST_ERRORS_DE = [
       [/^These appearance fields can only be changed on this computer: (.+)$/, "Diese Darstellungseinstellungen können nur auf diesem Computer geändert werden: $1"],
@@ -29445,7 +29103,7 @@ function bodyOf(def, paint, flat = false) {
     return "";
   }
 }
-var eyeMarkup = ([cx, cy, w, h128, tilt]) => `<g transform="translate(${cx} ${cy}) rotate(${tilt})"><rect class="bt-eye" x="${-w / 2}" y="${-h128 / 2}" width="${w}" height="${h128}" rx="${w / 2}"/></g>`;
+var eyeMarkup = ([cx, cy, w, h127, tilt]) => `<g transform="translate(${cx} ${cy}) rotate(${tilt})"><rect class="bt-eye" x="${-w / 2}" y="${-h127 / 2}" width="${w}" height="${h127}" rx="${w / 2}"/></g>`;
 var maskBox = (size) => `maskUnits="userSpaceOnUse" x="${-size}" y="${-size}" width="${size * 3}" height="${size * 3}"`;
 var holes = (def, eyes) => `<rect x="${-def.size}" y="${-def.size}" width="${def.size * 3}" height="${def.size * 3}" fill="#fff"/>${eyes}`;
 var MASK_ID = "%MASK%";
@@ -29801,7 +29459,6 @@ var registry = new Map([
   builtin("workspace", 3, 360, 440, null),
   builtin("canvas", 4, 400, 520, null, { title: "Canvas", files: true, extensions: [".html", ".htm"] }),
   builtin("reader", 5, 360, 520, 720, { title: "Reader", files: true, extensions: [".md", ".markdown", ".mdx"] }),
-  builtin("chat-map", 6, 340, 420, 640, { title: "Thread map", menu: true, teamOnly: true }),
   builtin("live-preview", 7, 400, 560, null, { title: "Live Preview", files: true })
 ]);
 var normWidth = (w) => {
@@ -29857,6 +29514,7 @@ function registerSideApp(spec) {
   if (typeof spec.render === "function") entry.render = spec.render;
   if (typeof spec.onOpen === "function") entry.onOpen = spec.onOpen;
   if (typeof spec.pluginId === "string" && spec.pluginId) entry.pluginId = spec.pluginId;
+  if (spec.teamOnly === true) entry.teamOnly = true;
   registry.set(id, entry);
   notify();
   let active = true;
@@ -33060,9 +32718,9 @@ var mirror = (made, s) => {
 };
 var at = (keys, k) => keys.map(([t2, v, e]) => [t2 * k, v, e]);
 var HOP = 0.84;
-function hopTracks(h128, pace = 1) {
+function hopTracks(h127, pace = 1) {
   return {
-    y: at([[0, 0], [0.1, 0.8, "out"], [0.3, -h128, "out"], [0.36, -h128, "linear"], [0.54, 0, "in"], [0.84, 0, "linear"]], pace),
+    y: at([[0, 0], [0.1, 0.8, "out"], [0.3, -h127, "out"], [0.36, -h127, "linear"], [0.54, 0, "in"], [0.84, 0, "linear"]], pace),
     sq: at([[0, 0], [0.1, 0.09, "out"], [0.2, -0.09, "out"], [0.36, 0, "inOut"], [0.54, 0, "linear"], [0.6, 0.12, "out"], [0.72, -0.035, "inOut"], [0.84, 0, "inOut"]], pace),
     pitch: at([[0, 0], [0.1, 3], [0.3, -4], [0.56, 2.5], [0.76, 0]], pace)
   };
@@ -33455,13 +33113,13 @@ function capsule(W, H) {
 }
 var LID_ROUND = 0.6;
 var EYE_POINTS = 56;
-function liddedEye(w, h128, top, bottom) {
+function liddedEye(w, h127, top, bottom) {
   const r = w / 2;
-  const a = Math.max(0, h128 / 2 - r);
-  const ry2 = Math.min(r, h128 / 2);
+  const a = Math.max(0, h127 / 2 - r);
+  const ry2 = Math.min(r, h127 / 2);
   const deepest = (lid) => [-r, 0, r].map((x) => lid.at(x));
-  const kTop = top ? Math.min(LID_ROUND * w, Math.max(0, Math.max(...deepest(top)) + h128 / 2)) : 0;
-  const kBottom = bottom ? Math.min(LID_ROUND * w, Math.max(0, h128 / 2 - Math.min(...deepest(bottom)))) : 0;
+  const kTop = top ? Math.min(LID_ROUND * w, Math.max(0, Math.max(...deepest(top)) + h127 / 2)) : 0;
+  const kBottom = bottom ? Math.min(LID_ROUND * w, Math.max(0, h127 / 2 - Math.min(...deepest(bottom)))) : 0;
   const body = (x, y) => a > 0 ? Math.hypot(x, Math.max(Math.abs(y) - a, 0)) - r : (Math.hypot(x / r, y / ry2) - 1) * ry2;
   const inside = (x, y) => {
     let d = body(x, y);
@@ -33469,10 +33127,10 @@ function liddedEye(w, h128, top, bottom) {
     if (bottom) d = smoothMax(d, bottom.distance(x, y, -1), kBottom);
     return d;
   };
-  const upper = top ? Math.max(-h128 / 2, top.at(0)) : -h128 / 2;
-  const lower = bottom ? Math.min(h128 / 2, bottom.at(0)) : h128 / 2;
+  const upper = top ? Math.max(-h127 / 2, top.at(0)) : -h127 / 2;
+  const lower = bottom ? Math.min(h127 / 2, bottom.at(0)) : h127 / 2;
   const cy = (upper + lower) / 2;
-  const reach = Math.hypot(w, h128);
+  const reach = Math.hypot(w, h127);
   const points = [];
   for (let i = 0; i < EYE_POINTS; i += 1) {
     const angle = Math.PI + 2 * Math.PI * i / EYE_POINTS;
@@ -33520,8 +33178,8 @@ function lidOf(y0, slope, bow, width) {
 }
 function smoothMax(a, b2, k) {
   if (k <= 0) return Math.max(a, b2);
-  const h128 = Math.max(k - Math.abs(a - b2), 0) / k;
-  return Math.max(a, b2) + h128 * h128 * k / 4;
+  const h127 = Math.max(k - Math.abs(a - b2), 0) / k;
+  return Math.max(a, b2) + h127 * h127 * k / 4;
 }
 function stroke(centerline, width, out) {
   const n = centerline.length / 2;
@@ -33568,11 +33226,11 @@ function eyePolygons(shape, W, H, side2, closed = 0) {
   const out = [];
   if (shape.kind === "capsule") {
     const w = W * shape.w;
-    const h128 = H * shape.h;
+    const h127 = H * shape.h;
     const inner = -side2;
-    const top = shape.top > 0 ? lidOf(-h128 / 2 + shape.top * h128, Math.tan(shape.topTilt * Math.PI / 180) * -inner, 0, w) : null;
-    const bottom = shape.bottom > 0 ? lidOf(h128 / 2 - shape.bottom * h128, Math.tan(shape.bottomTilt * Math.PI / 180) * -inner, shape.bottomCurve * h128, w) : null;
-    const points = top || bottom ? liddedEye(w, h128, top, bottom) : capsule(w, h128);
+    const top = shape.top > 0 ? lidOf(-h127 / 2 + shape.top * h127, Math.tan(shape.topTilt * Math.PI / 180) * -inner, 0, w) : null;
+    const bottom = shape.bottom > 0 ? lidOf(h127 / 2 - shape.bottom * h127, Math.tan(shape.bottomTilt * Math.PI / 180) * -inner, shape.bottomCurve * h127, w) : null;
+    const points = top || bottom ? liddedEye(w, h127, top, bottom) : capsule(w, h127);
     for (let i = 0; i < points.length; i += 2) {
       points[i] += shape.dx * W;
       points[i + 1] += shape.dy * H;
@@ -33931,11 +33589,11 @@ var Avatar = class {
       const w = w0 * settle;
       let rest = dt;
       while (rest > 0) {
-        const h128 = Math.min(rest, 1 / 240);
+        const h127 = Math.min(rest, 1 / 240);
         const a = w * w * (spring2.target - spring2.x) - 2 * zeta * w * spring2.v;
-        spring2.v += a * h128;
-        spring2.x += spring2.v * h128;
-        rest -= h128;
+        spring2.v += a * h127;
+        spring2.x += spring2.v * h127;
+        rest -= h127;
       }
       if (Math.abs(spring2.target - spring2.x) > 1e-3 || Math.abs(spring2.v) > 1e-3) moving = true;
       else {
@@ -34273,8 +33931,8 @@ function capsule2(a, b2, r) {
   const ba = sub(b2, a);
   return (p) => {
     const pa = sub(p, a);
-    const h128 = Math.max(0, Math.min(1, dot(pa, ba) / dot(ba, ba)));
-    return len(sub(pa, ba.map((v) => v * h128))) - r;
+    const h127 = Math.max(0, Math.min(1, dot(pa, ba) / dot(ba, ba)));
+    return len(sub(pa, ba.map((v) => v * h127))) - r;
   };
 }
 function roundCone(a, b2, r1, r2) {
@@ -34314,8 +33972,8 @@ var box2 = (cx, cy, hx, hy) => (x, y) => {
 };
 var circle2 = (cx, cy, r) => (x, y) => Math.hypot(x - cx, y - cy) - r;
 var smin = (k, ...parts) => (p) => parts.map((f) => f(p)).reduce((a, b2) => {
-  const h128 = Math.max(k - Math.abs(a - b2), 0) / k;
-  return Math.min(a, b2) - h128 * h128 * k / 4;
+  const h127 = Math.max(k - Math.abs(a - b2), 0) / k;
+  return Math.min(a, b2) - h127 * h127 * k / 4;
 });
 var clipBelow = (f, y) => (p) => Math.max(f(p), y - p[1]);
 function flatten(d) {
@@ -34456,8 +34114,8 @@ function polygonDistance(loops, x, y) {
       const [x2, y2] = loop2[a];
       const dx = x2 - x1;
       const dy = y2 - y1;
-      const h128 = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)));
-      best = Math.min(best, Math.hypot(x - x1 - dx * h128, y - y1 - dy * h128));
+      const h127 = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, Math.hypot(x - x1 - dx * h127, y - y1 - dy * h127));
       if (y1 > y !== y2 > y && x < x1 + (y - y1) * dx / dy) inside = !inside;
     }
   }
@@ -34582,8 +34240,8 @@ function createModels({ grid = 260 } = {}) {
         const outer = circle2(0.06, 0, 0.88)(x, y);
         const inner = circle2(-0.52, 0.24, 0.69)(x, y);
         const k = 0.14;
-        const h128 = Math.max(k - Math.abs(outer + inner), 0) / k;
-        return Math.max(outer, -inner) + h128 * h128 * k / 4;
+        const h127 = Math.max(k - Math.abs(outer + inner), 0) / k;
+        return Math.max(outer, -inner) + h127 * h127 * k / 4;
       }, 0.14, 0.22),
       eyes: [[0.14, -0.1], [0.48, -0.1]],
       eye: 0.82
@@ -39796,18 +39454,6 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
       if (!isSideApp(view) && view !== "workspace") return;
       ui.set((state) => state.details && state.view !== view ? { ...state, view, ...view === "details" ? { tab: null } : {}, panelYield: yieldTo(state, view) } : state);
     },
-    toggleThreadMap: (id, force = false) => {
-      if (!id) return;
-      ui.set((state) => {
-        const snap = roster.getSnapshot();
-        const sameSubject = state.details !== null && subjectOf(snap, state.details) === subjectOf(snap, id);
-        const closing = !force && sameSubject && state.view === "chat-map" && panelFolded?.("chat-map") !== true;
-        if (closing) {
-          return { ...state, details: null, view: "details", renaming: false, tab: null, panelYield: false, ...state.rightPanel !== void 0 ? { rightPanel: null } : {} };
-        }
-        return { ...state, inbox: false, details: id, view: "chat-map", renaming: false, tab: null, panelYield: yieldTo(state, "chat-map") };
-      });
-    },
     // The Canvas, Reader and Live Preview tabs of a subject. A descriptor from a card,
     // a tool result or an unconsumed open names the target; the host proves it again on
     // every read. `auto` opens never move the user off the conversation they are in.
@@ -40072,11 +39718,6 @@ function teamActions({ call: call2, after, partFor, roster, ui, live, cards, hel
     roomTodoCheck: (roomId, id, done) => after(call2("room-todo", { roomId, id, done })),
     roomTodoRemove: (roomId, id) => after(call2("room-todo", { roomId, id, action: "remove" })),
     roomTodoClear: (roomId) => after(call2("room-todo", { roomId, action: "clear" })),
-    chatMapTodo: (payload) => {
-      const req = call2("chat-map-todo", payload);
-      const touchesRoom = payload?.action === "sync-room" || payload?.action === "clear-done" || Boolean(payload?.syncedRoomTodoId) || payload?.source === "room";
-      return touchesRoom ? after(req) : req;
-    },
     send: (sessionId, text, options = {}) => {
       const explicitRequestId = typeof options.requestId === "string" && options.requestId.trim() !== "" ? options.requestId.trim() : void 0;
       const request2 = options.request ?? { requestId: explicitRequestId ?? newSendRequestId() };
@@ -41086,6 +40727,12 @@ function assembleTeamActions({
       baseActions.toggleDetails(id, force);
       host.afterToggleDetails?.();
     },
+    ...typeof host.afterPluginsChange === "function" ? Object.fromEntries(
+      ["pluginsInstall", "pluginsToggle", "pluginsRemove", "pluginsUpdate", "pluginsConsent", "pluginsSlotSet", "pluginsRetry"].map((key) => [key, (...args) => Promise.resolve(baseActions[key](...args)).then((res) => {
+        host.afterPluginsChange();
+        return res;
+      })])
+    ) : {},
     openChanges: async (changes) => {
       if (changes === null || typeof changes !== "object" || typeof changes.sessionId !== "string" || !Number.isInteger(changes.seq) || host.requireChangesTurn === true && !Number.isInteger(changes.turn)) return;
       let available = false;
@@ -41515,14 +41162,14 @@ var hslOf = (hex) => {
   if (hi === lo) return [0, 0, l];
   const d = hi - lo;
   const s = d / (1 - Math.abs(2 * l - 1));
-  const h128 = hi === r ? 60 * ((g - b2) / d % 6) : hi === g ? 60 * ((b2 - r) / d + 2) : 60 * ((r - g) / d + 4);
-  return [h128 < 0 ? h128 + 360 : h128, s, l];
+  const h127 = hi === r ? 60 * ((g - b2) / d % 6) : hi === g ? 60 * ((b2 - r) / d + 2) : 60 * ((r - g) / d + 4);
+  return [h127 < 0 ? h127 + 360 : h127, s, l];
 };
-var hexOfHsl = (h128, s, l) => {
+var hexOfHsl = (h127, s, l) => {
   const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(h128 / 60 % 2 - 1));
+  const x = c * (1 - Math.abs(h127 / 60 % 2 - 1));
   const m = l - c / 2;
-  const rgb = h128 < 60 ? [c, x, 0] : h128 < 120 ? [x, c, 0] : h128 < 180 ? [0, c, x] : h128 < 240 ? [0, x, c] : h128 < 300 ? [x, 0, c] : [c, 0, x];
+  const rgb = h127 < 60 ? [c, x, 0] : h127 < 120 ? [x, c, 0] : h127 < 180 ? [0, c, x] : h127 < 240 ? [0, x, c] : h127 < 300 ? [x, 0, c] : [c, 0, x];
   return toHex(rgb.map((value) => (value + m) * 255));
 };
 var toward = (from, to, ratio) => toHex(channels(from).map((value, index) => value + (channels(to)[index] - value) * ratio));
@@ -42853,12 +42500,12 @@ function liveSprings(apply2) {
     fresh = false;
     last = stamp;
     const steps = Math.ceil(dt * 240);
-    const h128 = dt / steps;
+    const h127 = dt / steps;
     let moving = false;
     for (const [key, value] of values) {
       for (let index = 0; index < steps; index += 1) {
-        value.v += (-value.k * (value.x - value.to) - value.c * value.v) * h128;
-        value.x += value.v * h128;
+        value.v += (-value.k * (value.x - value.to) - value.c * value.v) * h127;
+        value.x += value.v * h127;
       }
       if (Math.abs(value.x - value.to) < 0.05 && Math.abs(value.v) < 1) {
         value.x = value.to;
@@ -45809,18 +45456,6 @@ function OverviewIcon() {
     (0, import_react3.createElement)("rect", { x: 11, y: 3, width: 6, height: 6, rx: 1.8 }),
     (0, import_react3.createElement)("rect", { x: 3, y: 11, width: 6, height: 6, rx: 1.8 }),
     (0, import_react3.createElement)("rect", { x: 11, y: 11, width: 6, height: 6, rx: 1.8 })
-  );
-}
-function ThreadMapIcon() {
-  return (0, import_react3.createElement)(
-    "svg",
-    { width: 16, height: 16, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.55, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-    (0, import_react3.createElement)("circle", { cx: 6, cy: 4.5, r: 2 }),
-    (0, import_react3.createElement)("circle", { cx: 6, cy: 15.5, r: 2 }),
-    (0, import_react3.createElement)("circle", { cx: 14, cy: 10, r: 2 }),
-    (0, import_react3.createElement)("path", { d: "M6 6.5v7" }),
-    (0, import_react3.createElement)("path", { d: "M6 7c0 2.1 2.2 3 6 3" }),
-    (0, import_react3.createElement)("path", { d: "M12 10c-3.8 0-6 .9-6 3" })
   );
 }
 
@@ -60930,14 +60565,14 @@ var hslOf2 = (hex) => {
   if (hi === lo) return [0, 0, l];
   const d = hi - lo;
   const s = d / (1 - Math.abs(2 * l - 1));
-  const h128 = hi === r ? 60 * ((g - b2) / d % 6) : hi === g ? 60 * ((b2 - r) / d + 2) : 60 * ((r - g) / d + 4);
-  return [h128 < 0 ? h128 + 360 : h128, s, l];
+  const h127 = hi === r ? 60 * ((g - b2) / d % 6) : hi === g ? 60 * ((b2 - r) / d + 2) : 60 * ((r - g) / d + 4);
+  return [h127 < 0 ? h127 + 360 : h127, s, l];
 };
-var hexOfHsl2 = (h128, s, l) => {
+var hexOfHsl2 = (h127, s, l) => {
   const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(h128 / 60 % 2 - 1));
+  const x = c * (1 - Math.abs(h127 / 60 % 2 - 1));
   const m = l - c / 2;
-  const rgb = h128 < 60 ? [c, x, 0] : h128 < 120 ? [x, c, 0] : h128 < 180 ? [0, c, x] : h128 < 240 ? [0, x, c] : h128 < 300 ? [x, 0, c] : [c, 0, x];
+  const rgb = h127 < 60 ? [c, x, 0] : h127 < 120 ? [x, c, 0] : h127 < 180 ? [0, c, x] : h127 < 240 ? [0, x, c] : h127 < 300 ? [x, 0, c] : [c, 0, x];
   return toHex2(rgb.map((value) => (value + m) * 255));
 };
 var MAP = {
@@ -61018,8 +60653,8 @@ function parseVscodeTheme(text, fallbackLabel = "VS Code theme") {
     else if (textReplaced && contrast(mode.text, mode[key]) < READABLE) mode[key] = canvas;
   }
   const flipped = hexOfHsl2(...(() => {
-    const [h128, s, l] = hslOf2(canvas);
-    return [h128, s, 1 - l];
+    const [h127, s, l] = hslOf2(canvas);
+    return [h127, s, 1 - l];
   })());
   const other = deriveThemeMode(flipped, mode.accent, dark ? "light" : "dark");
   const label = typeof parsed.name === "string" && parsed.name.trim() !== "" ? parsed.name.trim() : fallbackLabel;
@@ -75655,11 +75290,11 @@ var FileIcon2 = icon(["M6 3.5h5.2a1 1 0 0 1 .7.3l2.3 2.3a1 1 0 0 1 .3.7V15a1.5 1
 var PasteIcon = icon(["M7.5 3.75h5a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-1a1 1 0 0 1 1-1z", "M6.5 5.25H6A1.5 1.5 0 0 0 4.5 6.75v8A1.5 1.5 0 0 0 6 16.25h8a1.5 1.5 0 0 0 1.5-1.5v-8A1.5 1.5 0 0 0 14 5.25h-.5"]);
 function siteMatchesHost(site, host) {
   const s = String(site ?? "").replace(/^\.+/, "").toLowerCase();
-  const h128 = String(host ?? "").replace(/^\.+/, "").toLowerCase();
-  if (!s || !h128) return false;
-  if (s === h128) return true;
-  if (s.includes(".") && h128.endsWith(`.${s}`)) return true;
-  if (h128.includes(".") && s.endsWith(`.${h128}`)) return true;
+  const h127 = String(host ?? "").replace(/^\.+/, "").toLowerCase();
+  if (!s || !h127) return false;
+  if (s === h127) return true;
+  if (s.includes(".") && h127.endsWith(`.${s}`)) return true;
+  if (h127.includes(".") && s.endsWith(`.${h127}`)) return true;
   return false;
 }
 var hostOfUrl = (url) => {
@@ -94748,10 +94383,10 @@ function rasterizeToPng(img, { circular = false, side: side2 = 32, inset = 2 } =
     ctx.closePath();
     ctx.clip();
     const w = img.naturalWidth || img.width || side2;
-    const h128 = img.naturalHeight || img.height || side2;
-    const crop = Math.min(w, h128);
+    const h127 = img.naturalHeight || img.height || side2;
+    const crop = Math.min(w, h127);
     const draw = side2 - inset * 2;
-    ctx.drawImage(img, (w - crop) / 2, (h128 - crop) / 2, crop, crop, inset, inset, draw, draw);
+    ctx.drawImage(img, (w - crop) / 2, (h127 - crop) / 2, crop, crop, inset, inset, draw, draw);
     ctx.restore();
   } else {
     const draw = side2 - inset * 2;
@@ -99854,144 +99489,6 @@ var SIDE_APP_CSS = `
 .bt-sapp-empty-form .bt-soft{margin-top:0;flex:none}
 @media (hover:none){.bt-sapp-device,.bt-sapp-live{height:34px}.bt-sapp-bar{height:52px}}
 @media (prefers-reduced-motion:reduce){.bt-sapp-frame,.bt-sapp-frame[data-fade],.bt-sapp-pill,.bt-sapp-ask{animation:none;transition:none}}
-
-/* Thread Map Side App */
-.bt-cmap{background:var(--bt-main);color:var(--bt-ink);min-height:0;overflow:hidden}
-.bt-cmap-bar{padding:4px 8px;gap:6px}
-.bt-cmap-bar-end{margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:none}
-.bt-cmap-bar-btn{height:26px;padding:0 10px;font-size:12px;gap:4px}
-.bt-cmap-tab-num{font-size:11px;font-weight:500;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
-.bt-cmap-status{min-height:26px;height:auto;padding:4px 12px}
-.bt-cmap-status-msg{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-cmap-status[data-status=error] .bt-cmap-status-msg{color:var(--bt-danger);white-space:normal}
-
-/* Restrained graph tones: monochrome trunk + single accent for side branch */
-.bt-cmap-lane-0{--bt-lane:var(--bt-ink-2)}
-.bt-cmap-lane-1{--bt-lane:var(--bt-accent)}
-.bt-cmap-lane-2{--bt-lane:var(--bt-warn)}
-
-/* Quiet borderless starting goal strip */
-.bt-cmap-goal{flex:none;display:flex;flex-direction:column;gap:2px;width:100%;padding:10px 14px 11px;border:0;border-bottom:.5px solid var(--bt-line);background:transparent;color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer;box-sizing:border-box;transition:background-color .12s ease}
-.bt-cmap-goal:hover{background:var(--bt-hover)}
-.bt-cmap-goal:focus-visible,.bt-cmap-row-hit:focus-visible,.bt-cmap-meta-btn:focus-visible,.bt-cmap-act:focus-visible,.bt-cmap-clear-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-1px}
-.bt-cmap-goal-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
-.bt-cmap-goal-label{font-size:11px;line-height:16px;color:var(--bt-ink-3)}
-.bt-cmap-goal-title{font-size:13px;line-height:19px;font-weight:550;color:var(--bt-ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-
-/* Scrollable flowchart + precision SVG Bézier rail */
-.bt-cmap-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:10px 10px 24px;box-sizing:border-box}
-.bt-cmap-flow{position:relative;min-height:48px;--bt-cmap-rail-w:24px}
-.bt-cmap-rail{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
-.bt-cmap-edge{fill:none;stroke-linecap:round;stroke-linejoin:round;transition:opacity .15s ease,stroke-width .15s ease}
-.bt-cmap-edge-main{stroke:color-mix(in srgb,var(--bt-ink) 18%,transparent);stroke-width:1.5}
-.bt-cmap-edge-main.is-lit{stroke:var(--bt-ink-2);stroke-width:1.75}
-.bt-cmap-edge-fork,.bt-cmap-edge-branch,.bt-cmap-edge-merge{stroke:color-mix(in srgb,var(--bt-lane) 58%,transparent);stroke-width:1.5}
-.bt-cmap-edge.is-lit:not(.bt-cmap-edge-main){stroke:var(--bt-lane);stroke-width:1.85}
-.bt-cmap-edge.is-dim,.bt-cmap-stub.is-dim,.bt-cmap-pt.is-dim{opacity:.22}
-.bt-cmap-stub{stroke:color-mix(in srgb,var(--bt-lane) 52%,transparent);stroke-width:1.4;stroke-dasharray:2 3;stroke-linecap:round;transition:opacity .15s ease}
-
-.bt-cmap-pt{transition:opacity .15s ease}
-.bt-cmap-pt-origin{fill:var(--bt-ink);stroke:var(--bt-main);stroke-width:1.75}
-.bt-cmap-pt-fill{fill:var(--bt-ink-2);stroke:var(--bt-main);stroke-width:1.6}
-.bt-cmap-pt-decision{fill:var(--bt-ink);stroke:var(--bt-main);stroke-width:1.5}
-.bt-cmap-pt-merge-outer{fill:var(--bt-main);stroke:var(--bt-ink);stroke-width:1.6}
-.bt-cmap-pt-merge-inner{fill:var(--bt-accent)}
-.bt-cmap-pt-open{fill:var(--bt-main);stroke:var(--bt-lane);stroke-width:1.75}
-.bt-cmap-pt-ring{fill:none;stroke:var(--bt-accent-soft);stroke-width:2.5}
-.bt-cmap-pt.is-now .bt-cmap-pt-fill,.bt-cmap-pt.is-selected .bt-cmap-pt-fill{fill:var(--bt-accent)}
-
-/* Clean borderless timeline rows */
-.bt-cmap-list{display:flex;flex-direction:column;gap:2px;padding-left:var(--bt-cmap-rail-w,24px);min-width:0}
-.bt-cmap-row{position:relative;border-radius:8px;transition:background-color .12s ease,opacity .15s ease;min-width:0}
-.bt-cmap-row:hover,.bt-cmap-row.is-selected{background:var(--bt-hover)}
-.bt-cmap-row.is-dim{opacity:.38}
-.bt-cmap-row-hit{display:flex;flex-direction:column;gap:2px;width:100%;padding:7px 8px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;box-sizing:border-box}
-.bt-cmap-row-hit.has-meta{padding-bottom:3px}
-.bt-cmap-row-head{position:relative;display:flex;align-items:baseline;gap:8px;min-width:0}
-.bt-cmap-dot-anchor{position:absolute;left:0;top:9px;width:1px;height:1px;pointer-events:none}
-.bt-cmap-row-title{flex:1;min-width:0;font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.bt-cmap-row.has-acts:hover .bt-cmap-row-title,.bt-cmap-row.has-acts:focus-within .bt-cmap-row-title{mask-image:linear-gradient(to left,transparent 24px,#000 44px)}
-.bt-cmap-row.is-side .bt-cmap-row-title{color:var(--bt-ink-2)}
-.bt-cmap-row.is-side:hover .bt-cmap-row-title{color:var(--bt-ink)}
-.bt-cmap-row-sum{font-size:12px;line-height:17px;color:var(--bt-ink-2);display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.bt-cmap-turn{flex:none;font-size:11px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity .12s ease,color .12s ease}
-.bt-cmap-row.is-now .bt-cmap-turn,.bt-cmap-row.is-selected .bt-cmap-turn,.bt-cmap-goal:hover .bt-cmap-turn{color:var(--bt-accent)}
-.bt-cmap-row-acts{position:absolute;top:4px;right:4px;display:inline-flex;align-items:center;gap:1px;background:transparent;opacity:0;pointer-events:none;transition:opacity .12s ease}
-.bt-cmap-row.has-acts:hover .bt-cmap-row-acts,.bt-cmap-row.has-acts:focus-within .bt-cmap-row-acts{opacity:1;pointer-events:auto}
-.bt-cmap-row.has-acts:hover .bt-cmap-turn,.bt-cmap-row.has-acts:focus-within .bt-cmap-turn{opacity:0}
-
-/* Quiet typographic metadata (no pill soup) */
-.bt-cmap-row-meta{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:0 8px 6px;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
-.bt-cmap-meta-text{min-width:0;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-cmap-meta-btn{border:0;padding:0;border-radius:4px;background:none;color:var(--bt-ink-2);font:inherit;font-size:11px;line-height:16px;font-variant-numeric:tabular-nums;cursor:pointer;transition:color .12s ease}
-.bt-cmap-meta-btn:hover{color:var(--bt-ink)}
-.bt-cmap-meta-todo:hover{color:var(--bt-accent)}
-.bt-cmap-earlier{display:flex;flex-direction:column;gap:4px;padding:0 8px 7px}
-.bt-cmap-earlier-quote{margin:0;padding:1px 0 1px 8px;border-left:2px solid var(--bt-line-2);font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
-.bt-cmap-earlier-note{margin:0;font-size:11px;line-height:16px;color:var(--bt-ink-2)}
-
-/* Minimal native checklist (To-dos tab) */
-.bt-cmap-todos-wrap{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
-.bt-cmap-add{flex:none;display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 12px;border-bottom:.5px solid var(--bt-line);box-sizing:border-box;transition:border-color .12s ease,box-shadow .12s ease}
-.bt-cmap-add:focus-within{border-bottom-color:var(--bt-accent);box-shadow:inset 0 -1px 0 var(--bt-accent)}
-.bt-cmap-add-ico{flex:none;display:inline-flex;color:var(--bt-ink-3);transition:color .12s ease}
-.bt-cmap-add:focus-within .bt-cmap-add-ico{color:var(--bt-accent)}
-.bt-cmap-add-ico svg{width:14px;height:14px}
-.bt-cmap-add-in{flex:1;min-width:0;height:30px;padding:0;border:0;background:transparent;color:var(--bt-ink);font:inherit;font-size:13px;line-height:18px;outline:none}
-.bt-cmap-add-in::placeholder{color:var(--bt-ink-3)}
-.bt-cmap-filter{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-bottom:.5px solid var(--bt-line);background:var(--bt-hover);font-size:11px;color:var(--bt-ink-2)}
-.bt-cmap-filter-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-cmap-todo-scroll{padding:10px 8px 24px}
-.bt-cmap-todo-sec{display:flex;flex-direction:column;gap:2px}
-.bt-cmap-todo-sec.is-done-sec{margin-top:16px;padding-top:12px;border-top:.5px solid var(--bt-line)}
-.bt-cmap-todo-head{display:flex;align-items:center;gap:6px;padding:0 8px 6px}
-.bt-cmap-todo-head .bt-section-title{margin:0}
-.bt-cmap-todo-num{font-size:11px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
-.bt-cmap-clear-btn{margin-left:auto;border:0;background:none;padding:2px 6px;border-radius:6px;color:var(--bt-ink-3);font:inherit;font-size:11px;cursor:pointer}
-.bt-cmap-clear-btn:hover{background:var(--bt-hover);color:var(--bt-ink)}
-.bt-cmap-todo-list{display:flex;flex-direction:column;gap:1px}
-.bt-cmap-todo{display:flex;align-items:flex-start;gap:8px;padding:7px 8px;border-radius:8px;transition:background-color .12s ease;min-width:0}
-.bt-cmap-todo:hover{background:var(--bt-hover)}
-.bt-cmap-todo.is-highlight{background:var(--bt-hover)}
-.bt-cmap-todo-check{position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-top:1px;cursor:pointer}
-.bt-cmap-cb-in{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
-.bt-cmap-cb{flex:none;width:15px;height:15px;border-radius:4px;border:1.5px solid var(--bt-line-2);background:transparent;color:var(--bt-accent-ink);display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;transition:background-color .12s ease,border-color .12s ease}
-.bt-cmap-cb svg{width:10px;height:10px;stroke-width:2.3;animation:bt-cmap-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
-@keyframes bt-cmap-pop{from{scale:.5;opacity:0}}
-.bt-cmap-todo-check[data-checked] .bt-cmap-cb{border-color:var(--bt-accent);background:var(--bt-accent)}
-.bt-cmap-cb-in:focus-visible+.bt-cmap-cb{outline:2px solid var(--bt-accent);outline-offset:2px}
-.bt-cmap-todo-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.bt-cmap-todo-text{font-size:13px;line-height:19px;color:var(--bt-ink);overflow-wrap:anywhere}
-.bt-cmap-todo.is-done .bt-cmap-todo-text{text-decoration:line-through;color:var(--bt-ink-3)}
-.bt-cmap-todo-meta{display:flex;align-items:center;gap:8px;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
-.bt-cmap-todo-acts{flex:none;display:inline-flex;align-items:center;gap:1px;opacity:0;transition:opacity .12s ease}
-.bt-cmap-todo:hover .bt-cmap-todo-acts,.bt-cmap-todo:focus-within .bt-cmap-todo-acts{opacity:1}
-.bt-cmap-act{width:24px;height:24px;padding:0;border:0;border-radius:6px;background:none;color:var(--bt-ink-3);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .12s ease,color .12s ease}
-.bt-cmap-act svg{width:13px;height:13px}
-.bt-cmap-act:hover:not(:disabled){background:var(--bt-active);color:var(--bt-ink)}
-.bt-cmap-act-del:hover:not(:disabled){color:var(--bt-danger)}
-.bt-cmap-act:disabled{opacity:.4;cursor:default}
-
-/* Quiet skeleton state */
-.bt-cmap-skel{padding:14px 12px;display:flex;flex-direction:column;gap:14px}
-.bt-cmap-skel-row{display:flex;align-items:center;gap:12px;padding:2px 4px}
-.bt-cmap-skel-dot{width:7px;height:7px;border-radius:50%;corner-shape:round;background:var(--bt-hover);animation:bt-cmap-pulse 1.4s ease-in-out infinite}
-.bt-cmap-skel-lines{flex:1;display:flex;flex-direction:column;gap:6px}
-.bt-cmap-skel-bar{height:10px;border-radius:4px;background:var(--bt-hover);animation:bt-cmap-pulse 1.4s ease-in-out infinite}
-.bt-cmap-skel-bar.is-sub{height:8px;opacity:.65}
-@keyframes bt-cmap-pulse{0%,100%{opacity:.45}50%{opacity:.85}}
-
-@media (hover:none){
-  .bt-cmap-row-acts,.bt-cmap-todo-acts{opacity:1;pointer-events:auto}
-  .bt-cmap-row-acts{position:static;padding:0 8px 4px;background:transparent}
-  .bt-cmap-row.has-acts:hover .bt-cmap-row-title,.bt-cmap-row.has-acts:focus-within .bt-cmap-row-title{mask-image:none}
-  .bt-cmap-row.has-acts:hover .bt-cmap-turn,.bt-cmap-row.has-acts:focus-within .bt-cmap-turn{opacity:1}
-  .bt-cmap-act{width:32px;height:32px}
-}
-@media (prefers-reduced-motion:reduce){
-  .bt-cmap-cb svg,.bt-cmap-skel-dot,.bt-cmap-skel-bar{animation:none}
-  .bt-cmap-goal,.bt-cmap-row,.bt-cmap-edge,.bt-cmap-stub,.bt-cmap-pt,.bt-cmap-turn,.bt-cmap-row-acts,.bt-cmap-meta-btn,.bt-cmap-add,.bt-cmap-add-ico,.bt-cmap-todo,.bt-cmap-cb,.bt-cmap-todo-acts,.bt-cmap-act{transition:none}
-}
 `;
 
 // src/client/request-registry.js
@@ -100690,12 +100187,6 @@ function CommandPalette({ start, token, roster, actions, useSessions }) {
       title: t("Toggle Bot browser"),
       shortcut: "browser",
       run: () => typeof actions.toggleBrowser === "function" ? actions.toggleBrowser(browserTargetId) : actions.openBrowser(browserTargetId)
-    } : null,
-    !inAgentMode && typeof actions.toggleThreadMap === "function" && (activeSessionId && (roster.byId?.[activeSessionId] || roster.roomsById?.[activeSessionId]) ? activeSessionId : activeBotId) ? {
-      key: "cmd:chat-map",
-      icon: (0, import_react115.createElement)(ThreadMapIcon),
-      title: t("Toggle Thread map"),
-      run: () => actions.toggleThreadMap(activeSessionId && (roster.byId?.[activeSessionId] || roster.roomsById?.[activeSessionId]) ? activeSessionId : activeBotId)
     } : null,
     typeof actions.saveSection === "function" ? { key: "cmd:section", icon: (0, import_react115.createElement)(FolderIcon), title: t("New section"), run: () => Promise.resolve(actions.saveSection({})).then((sec) => {
       if (sec?.id) actions.beginSectionRename?.(sec.id);
@@ -106380,2397 +105871,29 @@ function ReaderView({ tab, mode, onMode, visible, actions, openFile }) {
   );
 }
 
-// src/shared/chat-map.js
-var CHAT_MAP_VERSION = 1;
-var CHAT_MAP_MARKER = "ds-bot/chat-map";
-var MAX_LANES = 3;
-var MAX_NODES2 = 60;
-var MAX_TODOS = 80;
-var MAX_DISMISSED = 120;
-var VALID_KINDS = /* @__PURE__ */ new Set(["origin", "step", "branch", "merge", "decision", "open"]);
-var VALID_STATUSES = /* @__PURE__ */ new Set(["done", "active", "open", "parked"]);
-var VALID_BRANCH_STATUSES = /* @__PURE__ */ new Set(["active", "merged", "open", "parked"]);
-var VALID_TODO_SOURCES = /* @__PURE__ */ new Set(["ai", "heuristic", "session", "room", "user"]);
-var STOP_WORDS = /* @__PURE__ */ new Set([
-  "the",
-  "and",
-  "for",
-  "that",
-  "this",
-  "with",
-  "from",
-  "have",
-  "will",
-  "would",
-  "could",
-  "should",
-  "about",
-  "what",
-  "when",
-  "where",
-  "which",
-  "their",
-  "there",
-  "then",
-  "than",
-  "into",
-  "just",
-  "like",
-  "also",
-  "some",
-  "more",
-  "very",
-  "here",
-  "been",
-  "were",
-  "they",
-  "them",
-  "your",
-  "please",
-  "help",
-  "make",
-  "need",
-  "want",
-  "does",
-  "dont",
-  "cant",
-  "wont",
-  "lets",
-  "okay",
-  "sure",
-  "thanks",
-  "thank"
-]);
-var CJK_STOP_CHAR = /[的了是在我你他她它这那有和与也就都还把被让给对从到吧呢啊吗呀哦嘛个下上中里]/u;
-var CONTINUATION_RE = /^(?:ok(?:ay)?|yes|yep|yeah|no|nope|sure|thanks|thank you|go ahead|continue|proceed|looks good|lgtm|nice|great|done|next|try again|retry|好的|好|行|可以|嗯|谢谢|感谢|继续|接着|再试试|重试|明白了|收到|没问题|就这样|对|是的|不是)[!！。.,，?？\s]*$/iu;
-var BRANCH_START_RE = /^(?:btw\b|by the way\b|side note\b|quick question\b|off[- ]?topic\b|separately\b|unrelated\b|tangent\b|before we forget\b|one more thing\b|also[,]?\s+(?:can|could|quick|unrelated)|顺便|对了|另外(?:问|看|有|说)?|题外话|插一句|插个话|先问(?:一?个|下)|先看(?:一?下)|换个话题|岔开(?:一下|说)?|稍微偏一下|暂停一下|顺带)/iu;
-var MERGE_BACK_RE = /^(?:back to\b|anyway[s]?\b|returning to\b|resuming\b|resume\b|ok(?:ay)?[,]?\s+back\b|now back\b|getting back\b|回到|说回|回到刚才|回到之前|继续刚才|继续之前|接着刚才|拉回来|回归(?:正题|主线)|收回来|主线继续|回到正题|切回)/iu;
-var DECISION_RE = /(?:decided\s+to|let'?s\s+go\s+with|settled\s+on|final\s+decision|conclusion:|agreed\s+to|we'?ll\s+use|拍板|定下来|就按这个|结论[：:]|确定(?:采用|使用|方案)|最终方案|决定(?:采用|改用|先做))/iu;
-var TODO_CUE_RE = /^(?:(?:todo|fixme|action|follow[- ]?up|next step|remaining|leftover|reminder)\s*[:：-]\s*|待办\s*[:：]\s*|遗留(?:事项|问题)?\s*[:：]\s*|后续(?:需要|再|记得|待)?\s*[:：]?\s*|稍后(?:需要|再|记得)?\s*|别忘了\s*|记得(?:之后|后面|回头|再)?\s*|回头(?:再|把)?\s*|还需要\s*|尚未\s*|remember to\s+|don'?t forget to\s+|still need to\s+|need to later\s+|follow up on\s+|we should also\s+)/iu;
-var CHECKBOX_OPEN_RE = /^\s*(?:[-*+]|\d+\.)\s+\[\s\]\s+(.+)$/;
-var CHECKBOX_DONE_RE = /^\s*(?:[-*+]|\d+\.)\s+\[[xX]\]\s+(.+)$/;
-var QUESTION_DEFERRED_RE = /(?:later|afterwards|follow[- ]?up|pending|unresolved|todo|稍后|回头|待定|待确认|以后再|后续再|先记着|先放着|还没修|还没测|未解决|未完成)/iu;
-var INLINE_TODO_RE = /(?:^|[。！？.!?\n]\s*)(?:(?:TODO|FIXME)\s*[:：]\s*|(?:待办|遗留(?:事项|问题)?|后续待办)\s*[:：]\s*)(.+?)(?=(?:[。！？\n]|[.!?](?:\s|$)|$))/giu;
-function toOptionalInt(value) {
-  if (Number.isInteger(value)) return value;
-  if (typeof value === "string") {
-    const trimmed2 = value.trim();
-    if (/^-?\d+$/.test(trimmed2)) {
-      const parsed = Number.parseInt(trimmed2, 10);
-      if (Number.isSafeInteger(parsed)) return parsed;
-    }
-  }
-  return null;
-}
-function latestTurnOf2(ordered) {
-  const current2 = ordered.filter((item) => item.isCurrentPart !== false);
-  const pool = current2.length > 0 ? current2 : ordered;
-  return pool.reduce((best, item) => Number.isInteger(item.turn) && (best === null || item.turn > best) ? item.turn : best, null);
-}
-function clipText(raw, max = 120) {
-  const clean = String(raw ?? "").replace(/\s+/g, " ").trim();
-  if (clean.length <= max) return clean;
-  return `${clean.slice(0, Math.max(1, max - 1)).trimEnd()}…`;
-}
-function cleanSentence(raw, max = 96) {
-  const text = String(raw ?? "").replace(/```[\s\S]*?```/g, " ").replace(/`([^`]+)`/g, "$1").replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/^[#>*\-\d.\s]+/, "").replace(/\s+/g, " ").trim();
-  if (text === "") return "";
-  const firstBreak = text.search(/[。！？\n]|(?:\.\s)/);
-  const base = firstBreak > 8 && firstBreak <= max ? text.slice(0, firstBreak).trim() : text;
-  return clipText(base, max);
-}
-function normalizeFingerprint(text) {
-  return String(text ?? "").toLowerCase().replace(/[`*_~[\]()#>*.,!?;:'"“”‘’。，！？；：、\-\s]+/g, "").trim();
-}
-function fingerprintHash(text) {
-  const fp = normalizeFingerprint(text);
-  if (!fp) return "";
-  let h1 = 2166136261;
-  let h210 = 1818371886;
-  for (let i = 0; i < fp.length; i += 1) {
-    const code = fp.charCodeAt(i);
-    h1 ^= code;
-    h1 = Math.imul(h1, 16777619) >>> 0;
-    h210 ^= code ^ i & 255;
-    h210 = Math.imul(h210, 2654435761) >>> 0;
-  }
-  return `h_${h1.toString(16).padStart(8, "0")}${h210.toString(16).padStart(8, "0")}`;
-}
-function tokenize2(text) {
-  const source = String(text ?? "").replace(/```[\s\S]*?```/g, " ").replace(/https?:\/\/\S+/g, " ").toLowerCase();
-  const tokens = /* @__PURE__ */ new Set();
-  for (const match of source.matchAll(/[a-z0-9_/-]{2,}/g)) {
-    const word = match[0].replace(/^[_/-]+|[_/-]+$/g, "");
-    if (word.length >= 2 && !STOP_WORDS.has(word) && !/^\d+$/.test(word)) {
-      tokens.add(word);
-    }
-  }
-  for (const match of source.matchAll(/\p{Script=Han}+/gu)) {
-    const chars = [...match[0]].filter((ch) => !CJK_STOP_CHAR.test(ch));
-    if (chars.length === 1) continue;
-    for (let i = 0; i < chars.length - 1; i += 1) {
-      tokens.add(chars[i] + chars[i + 1]);
-    }
-  }
-  return tokens;
-}
-function similarity(a, b2) {
-  if (!a || !b2 || a.size === 0 || b2.size === 0) return 0;
-  let common = 0;
-  const smaller = a.size <= b2.size ? a : b2;
-  const larger = a.size <= b2.size ? b2 : a;
-  for (const tok of smaller) {
-    if (larger.has(tok)) common += 1;
-  }
-  if (common === 0) return 0;
-  const jaccard = common / (a.size + b2.size - common);
-  const overlap = common / Math.min(a.size, b2.size);
-  return jaccard * 0.45 + overlap * 0.55;
-}
-function addTokens(target, source, limit = 140) {
-  if (!source) return;
-  for (const tok of source) {
-    if (target.size >= limit) break;
-    target.add(tok);
-  }
-}
-var LEAD_FILLER_RE = /^(?:请帮我|麻烦帮我|可以帮我|能不能帮我|帮我|麻烦|请问|问一下|问下|看一下|看下|那先|先把|先帮我|please\s+(?:help me\s+)?|can you\s+|could you\s+|help me\s+)/iu;
-var REPLY_FILLER_RE = /^(?:好的|好|收到|明白了|没问题|可以|嗯|ok(?:ay)?|sure|got it|understood)[,，:：!！.\s]+/iu;
-var CLOSING_COURTESY_RE = /^(?:(?:anything else(?:\s+i can help with)?|let me know if (?:you need|there(?:'s| is)) anything(?: else)?|is there anything else(?:\s+i can help with)?|how else can i help(?:\s+you)?)|(?:还有(?:别的|其他|什么)(?:需要(?:我(?:做|帮|处理|看|盯))?|要我(?:帮|做|处理|看|盯)|可以帮(?:你)?)(?:的)?(?:吗|么)?|需要我继续(?:做|处理|帮)?(?:吗|么)?|有需要随时告诉我))[?？!！。.\s]*$/iu;
-function stripPivotPrefix(text) {
-  return String(text ?? "").replace(BRANCH_START_RE, "").replace(MERGE_BACK_RE, "").replace(/^(?:的|那个|这个|一下|下|[,，:：、\s-])+/, "").replace(LEAD_FILLER_RE, "").replace(/^[，,：:\s]+/, "").trim();
-}
-function conciseClause(raw, max = 38) {
-  const cleaned = cleanSentence(raw, max * 2);
-  if (!cleaned) return "";
-  const clauseBreak = cleaned.search(/[，,;；。！？!?]/);
-  const base = clauseBreak >= 8 && clauseBreak <= max ? cleaned.slice(0, clauseBreak).trim() : cleaned;
-  return clipText(base, max);
-}
-function makeTitleFromTurn(turn, fallbackIndex) {
-  const prompt = conciseClause(stripPivotPrefix(turn?.prompt ?? "") || turn?.prompt || "", 38);
-  if (prompt) return prompt;
-  const response = conciseClause(String(turn?.response ?? "").replace(REPLY_FILLER_RE, ""), 38);
-  if (response) return response;
-  return `Turn ${Number.isInteger(turn?.turn) ? turn.turn : fallbackIndex + 1}`;
-}
-function makeSummaryFromTurn(turn, title) {
-  const titleFp = normalizeFingerprint(title);
-  const strippedPrompt = stripPivotPrefix(turn?.prompt ?? "") || String(turn?.prompt ?? "");
-  const promptFp = normalizeFingerprint(strippedPrompt);
-  const rawReply = String(turn?.response ?? "").trim();
-  if (rawReply && !CONTINUATION_RE.test(rawReply)) {
-    const lines = rawReply.replace(/```[\s\S]*?```/g, "\n").split(/\r?\n/).map((line) => cleanSentence(line.replace(REPLY_FILLER_RE, ""), 68)).filter((line) => {
-      if (!line || CONTINUATION_RE.test(line) || CLOSING_COURTESY_RE.test(line)) return false;
-      const fp = normalizeFingerprint(line);
-      return fp.length >= 2 && fp !== titleFp && fp !== promptFp;
-    });
-    if (lines.length > 0) return lines[0];
-  }
-  const prompt = cleanSentence(strippedPrompt, 68);
-  const cleanPromptFp = normalizeFingerprint(prompt);
-  if (prompt && cleanPromptFp.length >= 6 && cleanPromptFp !== titleFp && (!titleFp || !cleanPromptFp.includes(titleFp))) {
-    return prompt;
-  }
-  return "";
-}
-function extractTurnTodoCandidates(turn) {
-  const out = [];
-  const seen = /* @__PURE__ */ new Set();
-  const push = (raw, done = false) => {
-    const text = clipText(
-      String(raw ?? "").replace(/`([^`]+)`/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/^\s*[-*+•]\s+/, "").replace(/\s+/g, " ").trim(),
-      140
-    );
-    const fp = normalizeFingerprint(text);
-    if (fp.length < 4 || seen.has(fp)) return;
-    seen.add(fp);
-    out.push({ text, done });
-  };
-  const chunks = [turn?.prompt ?? "", turn?.response ?? ""];
-  for (const chunk of chunks) {
-    let inFence = false;
-    for (const rawLine of String(chunk).split(/\r?\n/)) {
-      const trimmed2 = rawLine.trim();
-      if (trimmed2.startsWith("```")) {
-        inFence = !inFence;
-        continue;
-      }
-      if (inFence || trimmed2 === "") continue;
-      const openBox = CHECKBOX_OPEN_RE.exec(rawLine);
-      if (openBox) {
-        push(openBox[1], false);
-        continue;
-      }
-      const doneBox = CHECKBOX_DONE_RE.exec(rawLine);
-      if (doneBox) {
-        push(doneBox[1], true);
-        continue;
-      }
-      const lineBody = trimmed2.replace(/^(?:[-*+•]|\d+\.)\s+/, "");
-      if (lineBody.length >= 6 && lineBody.length <= 180 && TODO_CUE_RE.test(lineBody)) {
-        const cleaned = lineBody.replace(/^(?:todo|fixme|action|follow[- ]?up|next step|remaining|leftover|reminder|待办|遗留(?:事项|问题)?)\s*[:：-]\s*/iu, "").trim();
-        if (cleaned.length >= 4) {
-          push(cleaned, false);
-          continue;
-        }
-      }
-      for (const match of lineBody.matchAll(INLINE_TODO_RE)) {
-        const body = String(match[1] ?? "").trim();
-        if (body.length >= 4) push(body, false);
-      }
-    }
-  }
-  return out;
-}
-function makeTodoId(prefix, fp, index) {
-  let hash = 2166136261;
-  const input = `${prefix}:${fp || index}`;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `${prefix}_${(hash >>> 0).toString(36)}`;
-}
-function mergeTodos(existingTodos = [], extracted = [], { roomTodos = [], now: now3 = Date.now() } = {}) {
-  const prevList = Array.isArray(existingTodos) ? existingTodos : [];
-  const dismissedByHash = /* @__PURE__ */ new Map();
-  const prevByFp = /* @__PURE__ */ new Map();
-  const prevByRoomId = /* @__PURE__ */ new Map();
-  const userItems = [];
-  for (const item of prevList) {
-    if (!item || typeof item !== "object") continue;
-    if (item.dismissed === true) {
-      const fpHash = typeof item.fpHash === "string" && item.fpHash ? item.fpHash : fingerprintHash(clipText(item.text ?? "", 180));
-      if (fpHash) {
-        dismissedByHash.set(fpHash, {
-          id: typeof item.id === "string" && item.id ? item.id : `dm_${fpHash.slice(2, 12)}`,
-          fpHash,
-          dismissed: true,
-          updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : now3
-        });
-      }
-      continue;
-    }
-    const text = clipText(item.text, 180);
-    const fp = normalizeFingerprint(text);
-    if (!text) continue;
-    const normalized2 = {
-      id: typeof item.id === "string" && item.id ? item.id : makeTodoId("td", fp, prevByFp.size),
-      text,
-      done: item.done === true,
-      source: VALID_TODO_SOURCES.has(item.source) ? item.source : "heuristic",
-      nodeId: typeof item.nodeId === "string" && item.nodeId ? item.nodeId : null,
-      turn: Number.isInteger(item.turn) ? item.turn : null,
-      sessionId: typeof item.sessionId === "string" && item.sessionId ? item.sessionId : null,
-      messageId: typeof item.messageId === "string" && item.messageId ? item.messageId : null,
-      snippet: clipText(item.snippet ?? "", 120),
-      syncedRoomTodoId: typeof item.syncedRoomTodoId === "string" && item.syncedRoomTodoId ? item.syncedRoomTodoId : null,
-      createdAt: Number.isFinite(item.createdAt) ? item.createdAt : now3,
-      updatedAt: Number.isFinite(item.updatedAt) ? item.updatedAt : now3
-    };
-    if (normalized2.syncedRoomTodoId) prevByRoomId.set(normalized2.syncedRoomTodoId, normalized2);
-    if (normalized2.source === "user") userItems.push(normalized2);
-    if (fp && !prevByFp.has(fp)) prevByFp.set(fp, normalized2);
-  }
-  const out = [];
-  const seenFp = /* @__PURE__ */ new Set();
-  const addEntry = (entry) => {
-    const text = clipText(entry?.text, 180);
-    const fp = normalizeFingerprint(text);
-    if (!fp || seenFp.has(fp)) return;
-    if (entry.source !== "user" && entry.source !== "room" && dismissedByHash.has(fingerprintHash(text))) return;
-    const prev = (entry.syncedRoomTodoId ? prevByRoomId.get(entry.syncedRoomTodoId) : void 0) ?? prevByFp.get(fp);
-    seenFp.add(fp);
-    out.push({
-      id: prev?.id ?? (typeof entry.id === "string" && entry.id ? entry.id : makeTodoId(entry.source === "room" ? "rt" : "td", fp, out.length)),
-      text: prev?.source === "user" ? prev.text : text,
-      done: entry.source === "room" ? entry.done === true : prev ? prev.done : entry.done === true,
-      source: prev?.source === "user" ? "user" : VALID_TODO_SOURCES.has(entry.source) ? entry.source : "heuristic",
-      nodeId: entry.nodeId ?? prev?.nodeId ?? null,
-      turn: Number.isInteger(entry.turn) ? entry.turn : prev?.turn ?? null,
-      sessionId: entry.sessionId ?? prev?.sessionId ?? null,
-      messageId: entry.messageId ?? prev?.messageId ?? null,
-      snippet: clipText(entry.snippet || prev?.snippet || "", 120),
-      syncedRoomTodoId: entry.syncedRoomTodoId ?? prev?.syncedRoomTodoId ?? null,
-      createdAt: prev?.createdAt ?? now3,
-      updatedAt: prev?.updatedAt ?? now3
-    });
-  };
-  for (const item of userItems) addEntry(item);
-  for (const rtItem of Array.isArray(roomTodos) ? roomTodos : []) {
-    if (!rtItem || typeof rtItem !== "object" || typeof rtItem.text !== "string") continue;
-    const fpHash = fingerprintHash(clipText(rtItem.text, 180));
-    if (fpHash && dismissedByHash.has(fpHash) && rtItem.done === true) continue;
-    addEntry({
-      text: rtItem.text,
-      done: rtItem.done === true,
-      source: "room",
-      syncedRoomTodoId: typeof rtItem.id === "string" ? rtItem.id : null,
-      createdAt: Number.isFinite(rtItem.createdAt) ? rtItem.createdAt : now3
-    });
-  }
-  for (const item of Array.isArray(extracted) ? extracted : []) {
-    if (out.length >= MAX_TODOS) break;
-    addEntry(item);
-  }
-  for (const prev of prevList) {
-    if (out.length >= MAX_TODOS) break;
-    if (!prev || prev.dismissed === true || prev.source === "user" || prev.source === "room") continue;
-    if (prev.done !== true) continue;
-    const fp = normalizeFingerprint(prev.text);
-    if (!fp || seenFp.has(fp)) continue;
-    const normalized2 = prevByFp.get(fp);
-    if (!normalized2) continue;
-    seenFp.add(fp);
-    out.push(normalized2);
-  }
-  const tombstones = [...dismissedByHash.values()].slice(-MAX_DISMISSED);
-  return {
-    visible: out.slice(0, MAX_TODOS),
-    stored: [...out.slice(0, MAX_TODOS), ...tombstones]
-  };
-}
-function visibleTodosOf(todos) {
-  if (!Array.isArray(todos)) return [];
-  return todos.filter((item) => item && typeof item === "object" && item.dismissed !== true && typeof item.text === "string" && item.text.trim() !== "");
-}
-function fingerprintTurns(turns2) {
-  if (!Array.isArray(turns2) || turns2.length === 0) return "empty";
-  let hash = 2166136261;
-  const mix = (str) => {
-    for (let i = 0; i < str.length; i += 1) {
-      hash ^= str.charCodeAt(i);
-      hash = Math.imul(hash, 16777619) >>> 0;
-    }
-  };
-  for (const item of turns2) {
-    mix(`${item?.sessionId ?? ""}|${item?.partIndex ?? 0}|${item?.turn ?? ""}|${item?.messageId ?? ""}|${(item?.prompt ?? "").length}|${(item?.response ?? "").length}
-`);
-  }
-  const last = turns2.at(-1);
-  const first = turns2[0];
-  return `${turns2.length}:${first?.sessionId ?? ""}:${first?.turn ?? ""}:${last?.sessionId ?? ""}:${last?.turn ?? ""}:${hash.toString(16)}`;
-}
-function chooseSideLane(openBranches) {
-  const used = new Set(openBranches.map((b2) => b2.lane));
-  for (let lane = 1; lane < MAX_LANES; lane += 1) {
-    if (!used.has(lane)) return lane;
-  }
-  return 1;
-}
-function assignBranchLanes(branches, nodes) {
-  const indexByNode = new Map(nodes.map((node, index) => [node.id, index]));
-  const intervals = [];
-  for (const branch of branches) {
-    if (branch.id === "main") {
-      branch.lane = 0;
-      continue;
-    }
-    const members = nodes.filter((node) => node.branchId === branch.id);
-    if (members.length === 0) {
-      branch.lane = 1;
-      continue;
-    }
-    const start = Math.min(...members.map((node) => indexByNode.get(node.id) ?? 0));
-    const mergeIdx = branch.mergeIntoNodeId ? indexByNode.get(branch.mergeIntoNodeId) : void 0;
-    const end = mergeIdx !== void 0 ? mergeIdx : Math.max(...members.map((node) => indexByNode.get(node.id) ?? start));
-    intervals.push({ branch, start, end });
-  }
-  intervals.sort((a, b2) => a.start - b2.start || a.end - b2.end);
-  const laneEnds = Array.from({ length: MAX_LANES }, () => -1);
-  for (const item of intervals) {
-    let picked = 1;
-    let foundFree = false;
-    for (let lane = 1; lane < MAX_LANES; lane += 1) {
-      if (laneEnds[lane] < item.start) {
-        picked = lane;
-        foundFree = true;
-        break;
-      }
-    }
-    if (!foundFree) {
-      let earliest = 1;
-      for (let lane = 2; lane < MAX_LANES; lane += 1) {
-        if (laneEnds[lane] < laneEnds[earliest]) earliest = lane;
-      }
-      picked = earliest;
-    }
-    item.branch.lane = picked;
-    laneEnds[picked] = Math.max(laneEnds[picked], item.end);
-  }
-  const laneByBranch = new Map(branches.map((b2) => [b2.id, b2.lane]));
-  for (const node of nodes) {
-    node.lane = node.branchId === "main" ? 0 : laneByBranch.get(node.branchId) ?? 1;
-  }
-}
-function compactLongNodes(inputNodes, branches) {
-  const idRemap = /* @__PURE__ */ new Map();
-  const resolveId = (id) => {
-    let cur = id;
-    const seen = /* @__PURE__ */ new Set();
-    while (cur && idRemap.has(cur) && !seen.has(cur)) {
-      seen.add(cur);
-      cur = idRemap.get(cur);
-    }
-    return cur;
-  };
-  let current2 = inputNodes.map((node) => ({ ...node }));
-  const target = 20;
-  if (current2.length > target) {
-    const referenced = /* @__PURE__ */ new Set();
-    for (const node of current2) {
-      if (node.mergeFromNodeId) referenced.add(node.mergeFromNodeId);
-      for (const mid of node.mergeFromNodeIds ?? []) referenced.add(mid);
-    }
-    for (const branch of branches) {
-      if (branch.forkFromNodeId) referenced.add(branch.forkFromNodeId);
-      if (branch.mergeIntoNodeId) referenced.add(branch.mergeIntoNodeId);
-    }
-    while (current2.length > target) {
-      const result = [];
-      let foldedAny = false;
-      let i = 0;
-      while (i < current2.length) {
-        const cur = current2[i];
-        const next = current2[i + 1];
-        const canFold = next !== void 0 && result.length + (current2.length - i) > target && cur.kind === "step" && next.kind === "step" && cur.branchId === next.branchId && cur.partIndex === next.partIndex && !referenced.has(cur.id) && !referenced.has(next.id) && i + 1 < current2.length - 1;
-        if (canFold) {
-          const merged = {
-            ...cur,
-            endTurn: next.endTurn ?? next.turn ?? cur.endTurn ?? cur.turn,
-            summary: next.summary || cur.summary,
-            time: cur.time ?? next.time
-          };
-          idRemap.set(next.id, merged.id);
-          for (let j = i + 2; j < current2.length; j += 1) {
-            if (current2[j].parentId === next.id) current2[j] = { ...current2[j], parentId: merged.id };
-          }
-          result.push(merged);
-          foldedAny = true;
-          i += 2;
-        } else {
-          result.push(cur);
-          i += 1;
-        }
-      }
-      current2 = result;
-      if (!foldedAny) break;
-    }
-  }
-  if (current2.length > MAX_NODES2) {
-    current2 = [current2[0], ...current2.slice(-(MAX_NODES2 - 1))];
-    const kept = new Set(current2.map((node) => node.id));
-    const byId = new Map(current2.map((node) => [node.id, node]));
-    const lastSeen = /* @__PURE__ */ new Map();
-    for (let i = 0; i < current2.length; i += 1) {
-      const node = { ...current2[i] };
-      if (i === 0) {
-        node.parentId = null;
-        node.mergeFromNodeId = null;
-        node.mergeFromBranchId = null;
-        delete node.mergeFromNodeIds;
-        delete node.mergeFromBranchIds;
-      } else {
-        if (!node.parentId || !kept.has(node.parentId)) {
-          node.parentId = lastSeen.get(node.branchId) ?? lastSeen.get("main") ?? current2[0].id;
-        }
-        const rawMerges = Array.isArray(node.mergeFromNodeIds) ? node.mergeFromNodeIds : node.mergeFromNodeId ? [node.mergeFromNodeId] : [];
-        const validMerges = rawMerges.filter((mid) => kept.has(mid) && mid !== node.parentId);
-        node.mergeFromNodeId = validMerges[0] ?? null;
-        if (validMerges.length > 0) {
-          node.mergeFromNodeIds = validMerges;
-          const validBranches = [...new Set(validMerges.map((mid) => byId.get(mid)?.branchId).filter((b2) => b2 && b2 !== node.branchId))];
-          node.mergeFromBranchId = validBranches[0] ?? null;
-          if (validBranches.length > 0) node.mergeFromBranchIds = validBranches;
-          else delete node.mergeFromBranchIds;
-        } else {
-          delete node.mergeFromNodeIds;
-          node.mergeFromBranchId = null;
-          delete node.mergeFromBranchIds;
-        }
-      }
-      lastSeen.set(node.branchId, node.id);
-      current2[i] = node;
-    }
-    for (const branch of branches) {
-      if (branch.forkFromNodeId && !kept.has(branch.forkFromNodeId)) branch.forkFromNodeId = null;
-      if (branch.mergeIntoNodeId && !kept.has(branch.mergeIntoNodeId)) branch.mergeIntoNodeId = null;
-    }
-  }
-  return { nodes: current2, resolveId };
-}
-function buildHeuristicMap({
-  scopeId,
-  scopeKind = "bot",
-  sessionId,
-  range = "current",
-  turns: turns2 = [],
-  existingTodos = [],
-  roomTodos = [],
-  hasEarlierParts = false,
-  now: now3 = Date.now()
-}) {
-  const ordered = Array.isArray(turns2) ? turns2.filter(Boolean) : [];
-  const latestTurn = latestTurnOf2(ordered);
-  const latestFingerprint = fingerprintTurns(ordered);
-  if (ordered.length === 0) {
-    const mergedTodos2 = mergeTodos(existingTodos, [], { roomTodos, now: now3 });
-    return {
-      version: CHAT_MAP_VERSION,
-      scopeId: String(scopeId ?? ""),
-      scopeKind: scopeKind === "room" ? "room" : "bot",
-      sessionId: String(sessionId ?? ""),
-      mode: "heuristic",
-      scopeRange: range === "all" ? "all" : "current",
-      analyzedAt: now3,
-      sourceTurnCount: 0,
-      latestTurn: null,
-      latestFingerprint,
-      hasEarlierParts: Boolean(hasEarlierParts),
-      origin: null,
-      branches: [],
-      nodes: [],
-      todos: mergedTodos2.visible,
-      _storedTodos: mergedTodos2.stored,
-      model: null
-    };
-  }
-  const mainBranch = {
-    id: "main",
-    label: "Main thread",
-    lane: 0,
-    status: "active",
-    forkFromNodeId: null,
-    mergeIntoNodeId: null,
-    tokens: /* @__PURE__ */ new Set(),
-    tailNodeId: null
-  };
-  const branches = [mainBranch];
-  const nodes = [];
-  const extractedTodos = [];
-  let activeBranch = mainBranch;
-  let mainNodeCount = 0;
-  let branchSeq = 0;
-  for (let i = 0; i < ordered.length; i += 1) {
-    const item = ordered[i];
-    const nodeId = `n${i + 1}`;
-    const promptText = String(item.prompt ?? "").trim();
-    const responseText = String(item.response ?? "").trim();
-    const promptTokens = tokenize2(promptText);
-    const turnTokens = tokenize2(`${promptText}
-${responseText}`);
-    const isLast = i === ordered.length - 1;
-    const title = makeTitleFromTurn(item, i);
-    const summary = makeSummaryFromTurn(item, title);
-    const isContinuation = promptText !== "" && CONTINUATION_RE.test(promptText);
-    const explicitBranch = i > 0 && BRANCH_START_RE.test(promptText);
-    const explicitMerge = i > 0 && activeBranch.id !== "main" && MERGE_BACK_RE.test(promptText);
-    const isDecision = i > 0 && (DECISION_RE.test(promptText) || DECISION_RE.test(responseText));
-    let kind = i === 0 ? "origin" : "step";
-    let parentId = null;
-    let mergeFromBranchId = null;
-    let mergeFromNodeId = null;
-    let mergeFromBranchIds = [];
-    let mergeFromNodeIds = [];
-    if (i === 0) {
-      addTokens(mainBranch.tokens, turnTokens);
-      mainNodeCount = 1;
-      mainBranch.tailNodeId = nodeId;
-      activeBranch = mainBranch;
-    } else if (activeBranch.id === "main") {
-      const simMain = similarity(promptTokens, mainBranch.tokens);
-      const openSides = branches.filter((b2) => b2.id !== "main" && b2.status === "open");
-      let bestOpen = null;
-      let bestOpenSim = 0;
-      for (const side2 of openSides) {
-        const s = similarity(promptTokens, side2.tokens);
-        if (s > bestOpenSim) {
-          bestOpenSim = s;
-          bestOpen = side2;
-        }
-      }
-      const lexicalFork = !isContinuation && mainNodeCount >= 2 && promptTokens.size >= 6 && mainBranch.tokens.size >= 10 && simMain < 0.03 && !(bestOpen && bestOpenSim >= 0.22);
-      if (bestOpen && !explicitBranch && bestOpenSim >= 0.24 && bestOpenSim > simMain + 0.1) {
-        activeBranch = bestOpen;
-        parentId = bestOpen.tailNodeId ?? mainBranch.tailNodeId;
-        kind = "branch";
-        bestOpen.tailNodeId = nodeId;
-        addTokens(bestOpen.tokens, turnTokens);
-      } else if (explicitBranch || lexicalFork) {
-        branchSeq += 1;
-        const lane = chooseSideLane(openSides);
-        const nextBranch = {
-          id: `b${branchSeq}`,
-          label: clipText(title, 34),
-          lane,
-          status: "open",
-          forkFromNodeId: mainBranch.tailNodeId,
-          mergeIntoNodeId: null,
-          tokens: /* @__PURE__ */ new Set(),
-          tailNodeId: nodeId
-        };
-        addTokens(nextBranch.tokens, turnTokens);
-        branches.push(nextBranch);
-        parentId = mainBranch.tailNodeId;
-        kind = "branch";
-        activeBranch = nextBranch;
-      } else {
-        parentId = mainBranch.tailNodeId;
-        kind = isDecision ? "decision" : "step";
-        mainBranch.tailNodeId = nodeId;
-        mainNodeCount += 1;
-        addTokens(mainBranch.tokens, turnTokens);
-      }
-    } else {
-      const simMain = similarity(promptTokens, mainBranch.tokens);
-      const simBranch = similarity(promptTokens, activeBranch.tokens);
-      const lexicalReturn = !isContinuation && !explicitBranch && promptTokens.size >= 3 && simMain >= 0.16 && simMain > simBranch + 0.06;
-      if (explicitMerge || lexicalReturn) {
-        const closing = activeBranch;
-        closing.status = "merged";
-        closing.mergeIntoNodeId = nodeId;
-        mergeFromBranchId = closing.id;
-        mergeFromNodeId = closing.tailNodeId;
-        mergeFromBranchIds = [closing.id];
-        mergeFromNodeIds = closing.tailNodeId ? [closing.tailNodeId] : [];
-        parentId = mainBranch.tailNodeId;
-        kind = "merge";
-        activeBranch = mainBranch;
-        mainBranch.tailNodeId = nodeId;
-        mainNodeCount += 1;
-        addTokens(mainBranch.tokens, turnTokens);
-      } else if (explicitBranch && simBranch < 0.14) {
-        const openSides = branches.filter((b2) => b2.id !== "main" && b2.status === "open");
-        branchSeq += 1;
-        const lane = chooseSideLane(openSides);
-        const nextBranch = {
-          id: `b${branchSeq}`,
-          label: clipText(title, 34),
-          lane,
-          status: "open",
-          forkFromNodeId: mainBranch.tailNodeId,
-          mergeIntoNodeId: null,
-          tokens: /* @__PURE__ */ new Set(),
-          tailNodeId: nodeId
-        };
-        addTokens(nextBranch.tokens, turnTokens);
-        branches.push(nextBranch);
-        parentId = mainBranch.tailNodeId;
-        kind = "branch";
-        activeBranch = nextBranch;
-      } else {
-        parentId = activeBranch.tailNodeId;
-        kind = isDecision ? "decision" : "branch";
-        activeBranch.tailNodeId = nodeId;
-        addTokens(activeBranch.tokens, turnTokens);
-      }
-    }
-    const node = {
-      id: nodeId,
-      title,
-      summary,
-      kind,
-      status: isLast ? "active" : "done",
-      branchId: activeBranch.id,
-      lane: activeBranch.lane,
-      parentId,
-      mergeFromBranchId,
-      mergeFromNodeId,
-      ...mergeFromBranchIds.length > 0 ? { mergeFromBranchIds } : {},
-      ...mergeFromNodeIds.length > 0 ? { mergeFromNodeIds } : {},
-      turn: Number.isInteger(item.turn) ? item.turn : null,
-      endTurn: null,
-      sessionId: typeof item.sessionId === "string" ? item.sessionId : String(sessionId ?? ""),
-      messageId: typeof item.messageId === "string" && item.messageId ? item.messageId : null,
-      role: item.role === "response" ? "response" : "prompt",
-      snippet: clipText(item.snippet || promptText || responseText, 120),
-      speaker: typeof item.speaker === "string" && item.speaker ? item.speaker : null,
-      partIndex: Number.isInteger(item.partIndex) ? item.partIndex : 0,
-      isCurrentPart: item.isCurrentPart !== false,
-      time: Number.isFinite(item.time) ? item.time : null
-    };
-    nodes.push(node);
-    for (const candidate of extractTurnTodoCandidates(item)) {
-      extractedTodos.push({
-        text: candidate.text,
-        done: candidate.done,
-        source: "heuristic",
-        nodeId,
-        turn: node.turn,
-        sessionId: node.sessionId,
-        messageId: node.messageId,
-        snippet: node.snippet
-      });
-    }
-  }
-  for (const branch of branches) {
-    if (branch.id === "main" || branch.status !== "open") continue;
-    const tail = nodes.find((node) => node.id === branch.tailNodeId);
-    if (tail && tail.status !== "active") {
-      tail.status = "open";
-      if (tail.kind === "branch" && QUESTION_DEFERRED_RE.test(`${tail.title} ${tail.summary}`)) {
-        tail.kind = "open";
-      }
-    }
-  }
-  const cleanBranches = branches.map(({ tokens: _tokens, tailNodeId: _tail, ...rest }) => rest);
-  const { nodes: compacted, resolveId } = compactLongNodes(nodes, cleanBranches);
-  const usedBranches = /* @__PURE__ */ new Set(["main", ...compacted.map((node) => node.branchId)]);
-  const finalBranches = cleanBranches.filter((branch) => usedBranches.has(branch.id));
-  assignBranchLanes(finalBranches, compacted);
-  const first = compacted[0];
-  const firstTurn = ordered[0];
-  const origin = first ? {
-    title: first.title,
-    summary: clipText(cleanSentence(firstTurn?.prompt || firstTurn?.response || first.summary || first.title, 200), 200),
-    nodeId: first.id,
-    turn: first.turn,
-    sessionId: first.sessionId,
-    messageId: first.messageId,
-    snippet: first.snippet
-  } : null;
-  const validNodeIds = new Set(compacted.map((n) => n.id));
-  const mappedTodos = extractedTodos.map((item) => {
-    const resolved = item.nodeId ? resolveId(item.nodeId) : null;
-    return resolved && validNodeIds.has(resolved) ? { ...item, nodeId: resolved } : { ...item, nodeId: null };
-  });
-  const mergedTodos = mergeTodos(existingTodos, mappedTodos, { roomTodos, now: now3 });
-  return {
-    version: CHAT_MAP_VERSION,
-    scopeId: String(scopeId ?? ""),
-    scopeKind: scopeKind === "room" ? "room" : "bot",
-    sessionId: String(sessionId ?? ""),
-    mode: "heuristic",
-    scopeRange: range === "all" ? "all" : "current",
-    analyzedAt: now3,
-    sourceTurnCount: ordered.length,
-    latestTurn,
-    latestFingerprint,
-    hasEarlierParts: Boolean(hasEarlierParts),
-    origin,
-    branches: finalBranches,
-    nodes: compacted,
-    todos: mergedTodos.visible,
-    _storedTodos: mergedTodos.stored,
-    model: null
-  };
-}
-function extractJsonObject(rawText) {
-  const raw = String(rawText ?? "").trim();
-  if (!raw) return null;
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
-  const candidates = fenced ? [fenced[1].trim(), raw] : [raw];
-  for (const candidate of candidates) {
-    try {
-      const parsed = JSON.parse(candidate);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
-    } catch {
-    }
-  }
-  const start = raw.indexOf("{");
-  const end = raw.lastIndexOf("}");
-  if (start >= 0 && end > start) {
-    try {
-      const parsed = JSON.parse(raw.slice(start, end + 1));
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
-    } catch {
-    }
-  }
-  return null;
-}
-function matchRealTurn(turns2, rawTurn, rawPartIndex) {
-  if (!Array.isArray(turns2) || turns2.length === 0) return null;
-  if (Number.isInteger(rawTurn)) {
-    if (Number.isInteger(rawPartIndex)) {
-      const exactPart = turns2.find((item) => item.turn === rawTurn && item.partIndex === rawPartIndex);
-      if (exactPart) return exactPart;
-    }
-    const exactCurrent = turns2.find((item) => item.turn === rawTurn && item.isCurrentPart !== false);
-    if (exactCurrent) return exactCurrent;
-    const exactAny = turns2.find((item) => item.turn === rawTurn);
-    if (exactAny) return exactAny;
-    let best = turns2[0];
-    let bestDiff = Infinity;
-    for (const item of turns2) {
-      if (!Number.isInteger(item.turn)) continue;
-      const diff = Math.abs(item.turn - rawTurn);
-      if (diff < bestDiff) {
-        bestDiff = diff;
-        best = item;
-      }
-    }
-    return best;
-  }
-  return null;
-}
-function parseAiChatMap(rawText, {
-  scopeId,
-  scopeKind = "bot",
-  sessionId,
-  range = "current",
-  turns: turns2 = [],
-  existingTodos = [],
-  roomTodos = [],
-  hasEarlierParts = false,
-  model = null,
-  now: now3 = Date.now()
-}) {
-  const ordered = Array.isArray(turns2) ? turns2.filter(Boolean) : [];
-  if (ordered.length === 0) return null;
-  const parsed = extractJsonObject(rawText);
-  if (!parsed || !Array.isArray(parsed.nodes) || parsed.nodes.length === 0) return null;
-  const rawBranches = Array.isArray(parsed.branches) ? parsed.branches : [];
-  const branchMap = /* @__PURE__ */ new Map();
-  branchMap.set("main", {
-    id: "main",
-    label: "Main thread",
-    lane: 0,
-    status: "active",
-    forkFromNodeId: null,
-    mergeIntoNodeId: null
-  });
-  for (const b2 of rawBranches) {
-    if (!b2 || typeof b2 !== "object") continue;
-    const id = typeof b2.id === "string" && b2.id.trim() ? b2.id.trim().slice(0, 32) : "";
-    if (!id) continue;
-    const label = clipText(b2.label || (id === "main" ? "Main thread" : id), 38);
-    if (id === "main") {
-      branchMap.set("main", {
-        id: "main",
-        label,
-        lane: 0,
-        status: "active",
-        forkFromNodeId: null,
-        mergeIntoNodeId: null
-      });
-      continue;
-    }
-    const status = VALID_BRANCH_STATUSES.has(b2.status) ? b2.status : "open";
-    branchMap.set(id, {
-      id,
-      label,
-      lane: 1,
-      status,
-      forkFromNodeId: typeof b2.forkFromNodeId === "string" ? b2.forkFromNodeId.trim() || null : null,
-      mergeIntoNodeId: typeof b2.mergeIntoNodeId === "string" ? b2.mergeIntoNodeId.trim() || null : null
-    });
-  }
-  const maxTurnByPart = /* @__PURE__ */ new Map();
-  let maxRealTurn = null;
-  for (const item of ordered) {
-    if (!Number.isInteger(item.turn)) continue;
-    if (maxRealTurn === null || item.turn > maxRealTurn) maxRealTurn = item.turn;
-    const partKey = Number.isInteger(item.partIndex) ? item.partIndex : 0;
-    const prevMax = maxTurnByPart.get(partKey);
-    if (prevMax === void 0 || item.turn > prevMax) maxTurnByPart.set(partKey, item.turn);
-  }
-  const seenNodeIds = /* @__PURE__ */ new Set();
-  const rawNodes = parsed.nodes.slice(0, MAX_NODES2);
-  const nodes = [];
-  for (let i = 0; i < rawNodes.length; i += 1) {
-    const raw = rawNodes[i];
-    if (!raw || typeof raw !== "object") continue;
-    const isFirst = nodes.length === 0;
-    const baseId = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim().slice(0, 32) : `n${nodes.length + 1}`;
-    let id = baseId;
-    if (seenNodeIds.has(id)) {
-      let suffix = i + 1;
-      while (seenNodeIds.has(`${baseId}_${suffix}`)) suffix += 1;
-      id = `${baseId}_${suffix}`;
-    }
-    seenNodeIds.add(id);
-    const turnNum = toOptionalInt(raw.turn);
-    const partIdx = toOptionalInt(raw.partIndex);
-    const matched = matchRealTurn(ordered, turnNum, partIdx) ?? ordered[Math.min(nodes.length, ordered.length - 1)];
-    const rawEnd = toOptionalInt(raw.endTurn);
-    const partMaxTurn = maxTurnByPart.get(Number.isInteger(matched.partIndex) ? matched.partIndex : 0) ?? maxRealTurn;
-    const endTurn = rawEnd !== null && Number.isInteger(matched.turn) && rawEnd > matched.turn && (partMaxTurn === null || rawEnd <= partMaxTurn) ? rawEnd : null;
-    const rawBranchId = typeof raw.branchId === "string" && raw.branchId.trim() ? raw.branchId.trim().slice(0, 32) : "main";
-    const branchId = isFirst ? "main" : rawBranchId;
-    if (!branchMap.has(branchId)) {
-      branchMap.set(branchId, {
-        id: branchId,
-        label: clipText(raw.branchLabel || raw.title || branchId, 38),
-        lane: 1,
-        status: "open",
-        forkFromNodeId: null,
-        mergeIntoNodeId: null
-      });
-    }
-    const rawKind = VALID_KINDS.has(raw.kind) ? raw.kind : isFirst ? "origin" : branchId === "main" ? "step" : "branch";
-    const kind = isFirst ? "origin" : rawKind;
-    const title = clipText(raw.title || makeTitleFromTurn(matched, nodes.length), 72);
-    const summary = clipText(raw.summary ?? "", 160);
-    const status = VALID_STATUSES.has(raw.status) ? raw.status : i === rawNodes.length - 1 ? "active" : "done";
-    const mergeFromList = [];
-    if (Array.isArray(raw.mergeFromNodeIds)) {
-      for (const mid of raw.mergeFromNodeIds) {
-        if (typeof mid === "string" && mid.trim()) mergeFromList.push(mid.trim());
-      }
-    }
-    if (typeof raw.mergeFromNodeId === "string" && raw.mergeFromNodeId.trim() && !mergeFromList.includes(raw.mergeFromNodeId.trim())) {
-      mergeFromList.unshift(raw.mergeFromNodeId.trim());
-    }
-    const mergeBranchList = [];
-    if (Array.isArray(raw.mergeFromBranchIds)) {
-      for (const mb of raw.mergeFromBranchIds) {
-        if (typeof mb === "string" && mb.trim()) mergeBranchList.push(mb.trim());
-      }
-    }
-    if (typeof raw.mergeFromBranchId === "string" && raw.mergeFromBranchId.trim() && !mergeBranchList.includes(raw.mergeFromBranchId.trim())) {
-      mergeBranchList.unshift(raw.mergeFromBranchId.trim());
-    }
-    nodes.push({
-      id,
-      title,
-      summary,
-      kind,
-      status,
-      branchId,
-      lane: 0,
-      parentId: typeof raw.parentId === "string" && raw.parentId.trim() ? raw.parentId.trim() : null,
-      mergeFromBranchId: mergeBranchList[0] ?? null,
-      mergeFromNodeId: mergeFromList[0] ?? null,
-      ...mergeBranchList.length > 0 ? { mergeFromBranchIds: mergeBranchList } : {},
-      ...mergeFromList.length > 0 ? { mergeFromNodeIds: mergeFromList } : {},
-      turn: Number.isInteger(matched.turn) ? matched.turn : null,
-      endTurn,
-      sessionId: typeof matched.sessionId === "string" ? matched.sessionId : String(sessionId ?? ""),
-      messageId: typeof matched.messageId === "string" && matched.messageId ? matched.messageId : null,
-      role: matched.role === "response" ? "response" : "prompt",
-      snippet: clipText(matched.snippet || matched.prompt || matched.response || "", 120),
-      speaker: typeof matched.speaker === "string" && matched.speaker ? matched.speaker : null,
-      partIndex: Number.isInteger(matched.partIndex) ? matched.partIndex : 0,
-      isCurrentPart: matched.isCurrentPart !== false,
-      time: Number.isFinite(matched.time) ? matched.time : null
-    });
-  }
-  if (nodes.length === 0) return null;
-  const priorIds = /* @__PURE__ */ new Set();
-  const lastInBranch = /* @__PURE__ */ new Map();
-  const nodeById = /* @__PURE__ */ new Map();
-  for (let i = 0; i < nodes.length; i += 1) {
-    const node = nodes[i];
-    if (i === 0) {
-      node.parentId = null;
-      node.mergeFromNodeId = null;
-      node.mergeFromBranchId = null;
-      delete node.mergeFromNodeIds;
-      delete node.mergeFromBranchIds;
-    } else {
-      if (!node.parentId || !priorIds.has(node.parentId)) {
-        node.parentId = lastInBranch.get(node.branchId) ?? lastInBranch.get("main") ?? nodes[i - 1].id;
-      }
-      const validMergeNodes = [];
-      for (const mid of node.mergeFromNodeIds ?? (node.mergeFromNodeId ? [node.mergeFromNodeId] : [])) {
-        if (priorIds.has(mid) && mid !== node.parentId && !validMergeNodes.includes(mid)) {
-          validMergeNodes.push(mid);
-        }
-      }
-      for (const mb of node.mergeFromBranchIds ?? (node.mergeFromBranchId ? [node.mergeFromBranchId] : [])) {
-        const tailId = lastInBranch.get(mb);
-        if (mb !== "main" && tailId && tailId !== node.parentId && priorIds.has(tailId) && !validMergeNodes.includes(tailId)) {
-          validMergeNodes.push(tailId);
-        }
-      }
-      const validMergeBranches = [...new Set(validMergeNodes.map((mid) => nodeById.get(mid)?.branchId).filter((b3) => b3 && b3 !== node.branchId))];
-      node.mergeFromNodeId = validMergeNodes[0] ?? null;
-      node.mergeFromBranchId = validMergeBranches[0] ?? null;
-      if (validMergeNodes.length > 0) {
-        node.mergeFromNodeIds = validMergeNodes;
-        node.mergeFromBranchIds = validMergeBranches;
-        if (node.kind === "step") node.kind = "merge";
-        for (const mb of validMergeBranches) {
-          const b3 = branchMap.get(mb);
-          if (b3) {
-            b3.status = "merged";
-            b3.mergeIntoNodeId = node.id;
-          }
-        }
-      } else {
-        delete node.mergeFromNodeIds;
-        delete node.mergeFromBranchIds;
-      }
-    }
-    const b2 = branchMap.get(node.branchId);
-    if (b2 && node.branchId !== "main" && !b2.forkFromNodeId) {
-      b2.forkFromNodeId = node.parentId;
-    }
-    priorIds.add(node.id);
-    lastInBranch.set(node.branchId, node.id);
-    nodeById.set(node.id, node);
-  }
-  const usedBranches = /* @__PURE__ */ new Set(["main", ...nodes.map((n) => n.branchId)]);
-  const branches = [...branchMap.values()].filter((b2) => usedBranches.has(b2.id));
-  for (const branch of branches) {
-    if (branch.forkFromNodeId && !nodeById.has(branch.forkFromNodeId)) branch.forkFromNodeId = null;
-    if (branch.mergeIntoNodeId && !nodeById.has(branch.mergeIntoNodeId)) branch.mergeIntoNodeId = null;
-  }
-  assignBranchLanes(branches, nodes);
-  const first = nodes[0];
-  const rawOrigin = parsed.origin && typeof parsed.origin === "object" ? parsed.origin : {};
-  const parsedOriginTurn = toOptionalInt(rawOrigin.turn);
-  const originTurn = matchRealTurn(ordered, parsedOriginTurn ?? first.turn, null) ?? ordered[0];
-  const origin = {
-    title: clipText(rawOrigin.title || first.title, 96),
-    summary: clipText(rawOrigin.summary || first.summary || cleanSentence(originTurn?.prompt || "", 200) || first.title, 220),
-    nodeId: typeof rawOrigin.nodeId === "string" && nodeById.has(rawOrigin.nodeId) ? rawOrigin.nodeId : first.id,
-    turn: Number.isInteger(originTurn?.turn) ? originTurn.turn : first.turn,
-    sessionId: typeof originTurn?.sessionId === "string" ? originTurn.sessionId : first.sessionId,
-    messageId: typeof originTurn?.messageId === "string" && originTurn.messageId ? originTurn.messageId : first.messageId,
-    snippet: clipText(originTurn?.snippet || first.snippet || "", 120)
-  };
-  const aiTodos = [];
-  for (const rawTodo of Array.isArray(parsed.todos) ? parsed.todos : []) {
-    if (!rawTodo || typeof rawTodo !== "object") continue;
-    const text = clipText(rawTodo.text ?? rawTodo.title ?? "", 160);
-    if (!text) continue;
-    const linkedNode = typeof rawTodo.nodeId === "string" && nodeById.has(rawTodo.nodeId) ? nodeById.get(rawTodo.nodeId) : null;
-    const rawTurn = toOptionalInt(rawTodo.turn) ?? linkedNode?.turn ?? null;
-    const matched = rawTurn !== null ? matchRealTurn(ordered, rawTurn, linkedNode?.partIndex ?? null) : null;
-    aiTodos.push({
-      text,
-      done: rawTodo.done === true,
-      source: "ai",
-      nodeId: linkedNode?.id ?? null,
-      turn: Number.isInteger(matched?.turn) ? matched.turn : linkedNode?.turn ?? null,
-      sessionId: matched?.sessionId ?? linkedNode?.sessionId ?? null,
-      messageId: matched?.messageId ?? linkedNode?.messageId ?? null,
-      snippet: clipText(matched?.snippet || linkedNode?.snippet || "", 120)
-    });
-  }
-  const mergedTodos = mergeTodos(existingTodos, aiTodos, { roomTodos, now: now3 });
-  const latestTurn = latestTurnOf2(ordered);
-  return {
-    version: CHAT_MAP_VERSION,
-    scopeId: String(scopeId ?? ""),
-    scopeKind: scopeKind === "room" ? "room" : "bot",
-    sessionId: String(sessionId ?? ""),
-    mode: "ai",
-    scopeRange: range === "all" ? "all" : "current",
-    analyzedAt: now3,
-    sourceTurnCount: ordered.length,
-    latestTurn,
-    latestFingerprint: fingerprintTurns(ordered),
-    hasEarlierParts: Boolean(hasEarlierParts),
-    origin,
-    branches,
-    nodes,
-    todos: mergedTodos.visible,
-    _storedTodos: mergedTodos.stored,
-    model: model && typeof model.provider === "string" && typeof model.model === "string" ? { provider: model.provider, model: model.model } : null
-  };
-}
-function curveBetween(x1, y1, x2, y2) {
-  if (Math.abs(x1 - x2) < 0.5) return `M ${x1} ${y1} L ${x2} ${y2}`;
-  const dy = y2 - y1;
-  const bend = Math.min(Math.max(Math.abs(dy) * 0.52, 14), 34);
-  if (dy > 64) {
-    if (x2 > x1) {
-      const shoulder = y1 + 28;
-      return `M ${x1} ${y1} C ${x1} ${y1 + 16}, ${x2} ${shoulder - 16}, ${x2} ${shoulder} L ${x2} ${y2}`;
-    }
-    const approach = y2 - 28;
-    return `M ${x1} ${y1} L ${x1} ${approach} C ${x1} ${approach + 16}, ${x2} ${y2 - 16}, ${x2} ${y2}`;
-  }
-  return `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`;
-}
-function computeFlowGraph(visibleNodes = [], rowCenters = {}, {
-  padLeft = 14,
-  laneGap = 18,
-  defaultRowHeight = 56,
-  openBranches = null
-} = {}) {
-  const list = Array.isArray(visibleNodes) ? visibleNodes : [];
-  const maxLane = list.reduce((best, node) => Math.max(best, Math.min(MAX_LANES - 1, Math.max(0, node?.lane ?? 0))), 0);
-  const railWidth = padLeft * 2 + maxLane * laneGap;
-  const laneX = (lane) => padLeft + Math.min(MAX_LANES - 1, Math.max(0, lane ?? 0)) * laneGap;
-  const hasCenters = rowCenters !== null && typeof rowCenters === "object";
-  const yOf = (node, index) => {
-    const measured = hasCenters && Object.hasOwn(rowCenters, node.id) ? rowCenters[node.id] : void 0;
-    return Number.isFinite(measured) ? measured : Math.round(index * defaultRowHeight + 22);
-  };
-  const pos = /* @__PURE__ */ new Map();
-  const points = [];
-  let maxY = 0;
-  for (let i = 0; i < list.length; i += 1) {
-    const node = list[i];
-    const x = laneX(node.lane);
-    const y = yOf(node, i);
-    pos.set(node.id, { x, y, node, index: i });
-    points.push({ id: node.id, x, y, lane: node.lane ?? 0, kind: node.kind, status: node.status, branchId: node.branchId });
-    if (y > maxY) maxY = y;
-  }
-  const edges = [];
-  const seenEdge = /* @__PURE__ */ new Set();
-  const pushEdge = (fromId, toId, kind, lane, branchId) => {
-    const a = pos.get(fromId);
-    const b2 = pos.get(toId);
-    if (!a || !b2 || a.index >= b2.index) return;
-    const key = `${fromId}->${toId}:${kind}`;
-    if (seenEdge.has(key)) return;
-    seenEdge.add(key);
-    edges.push({
-      id: key,
-      fromId,
-      toId,
-      kind,
-      lane,
-      branchId,
-      d: curveBetween(a.x, a.y, b2.x, b2.y)
-    });
-  };
-  let prevMain = null;
-  for (const node of list) {
-    if ((node.lane ?? 0) === 0) {
-      if (prevMain !== null) pushEdge(prevMain.id, node.id, "main", 0, "main");
-      prevMain = node;
-    }
-  }
-  const lastVisibleInBranch = /* @__PURE__ */ new Map();
-  for (const node of list) {
-    if (node.branchId && node.branchId !== "main") {
-      const prevInBranch = lastVisibleInBranch.get(node.branchId);
-      if (prevInBranch) {
-        pushEdge(prevInBranch.id, node.id, "branch", node.lane, node.branchId);
-      } else if (node.parentId && pos.has(node.parentId)) {
-        pushEdge(node.parentId, node.id, "fork", node.lane, node.branchId);
-      } else {
-        const lastMain = lastVisibleInBranch.get("main");
-        if (lastMain && pos.get(lastMain.id)?.index < pos.get(node.id)?.index) {
-          pushEdge(lastMain.id, node.id, "fork", node.lane, node.branchId);
-        }
-      }
-      lastVisibleInBranch.set(node.branchId, node);
-    } else if (node.branchId === "main") {
-      lastVisibleInBranch.set("main", node);
-    }
-  }
-  for (const node of list) {
-    const mergeNodes = Array.isArray(node.mergeFromNodeIds) && node.mergeFromNodeIds.length > 0 ? node.mergeFromNodeIds : node.mergeFromNodeId ? [node.mergeFromNodeId] : [];
-    for (const mid of mergeNodes) {
-      if (pos.has(mid)) {
-        const src = pos.get(mid).node;
-        pushEdge(mid, node.id, "merge", src.lane || 1, src.branchId || "main");
-      }
-    }
-    const mergeBranches = Array.isArray(node.mergeFromBranchIds) && node.mergeFromBranchIds.length > 0 ? node.mergeFromBranchIds : node.mergeFromBranchId ? [node.mergeFromBranchId] : [];
-    for (const mb of mergeBranches) {
-      const fallback = lastVisibleInBranch.get(mb);
-      if (fallback && pos.get(fallback.id)?.index < pos.get(node.id)?.index) {
-        const alreadyHasBranchMerge = edges.some((e) => e.kind === "merge" && e.toId === node.id && e.branchId === mb);
-        if (!alreadyHasBranchMerge) {
-          pushEdge(fallback.id, node.id, "merge", fallback.lane || 1, mb);
-        }
-      }
-    }
-  }
-  const openSet = openBranches instanceof Set ? openBranches : null;
-  const stubs = [];
-  for (const [branchId, tail] of lastVisibleInBranch.entries()) {
-    if (branchId === "main") continue;
-    const hasMerge = edges.some((e) => e.kind === "merge" && e.branchId === branchId);
-    if (hasMerge) continue;
-    if (openSet && !openSet.has(branchId)) continue;
-    const p = pos.get(tail.id);
-    if (!p) continue;
-    stubs.push({
-      id: `stub:${branchId}`,
-      nodeId: tail.id,
-      branchId,
-      lane: tail.lane || 1,
-      x: p.x,
-      y1: p.y + 5,
-      y2: p.y + 22
-    });
-    if (p.y + 24 > maxY) maxY = p.y + 24;
-  }
-  return {
-    railWidth,
-    height: Math.max(0, maxY + 20),
-    maxLane,
-    points,
-    edges,
-    stubs
-  };
-}
-function lineageOf(nodes = [], edges = [], focusNodeId) {
-  if (!focusNodeId) return null;
-  const nodeById = new Map(nodes.map((n) => [n.id, n]));
-  const start = nodeById.get(focusNodeId);
-  if (!start) return null;
-  const nodeIds = /* @__PURE__ */ new Set([start.id]);
-  const focusBranch = start.branchId;
-  if (focusBranch && focusBranch !== "main") {
-    for (const n of nodes) {
-      if (n.branchId === focusBranch) nodeIds.add(n.id);
-    }
-  }
-  const queue2 = [...nodeIds];
-  while (queue2.length > 0) {
-    const id = queue2.shift();
-    const cur = nodeById.get(id);
-    if (!cur) continue;
-    if (cur.parentId && nodeById.has(cur.parentId) && !nodeIds.has(cur.parentId)) {
-      nodeIds.add(cur.parentId);
-      queue2.push(cur.parentId);
-    }
-  }
-  if (focusBranch && focusBranch !== "main") {
-    for (const e of edges) {
-      if (e.kind === "merge" && e.branchId === focusBranch) nodeIds.add(e.toId);
-    }
-  }
-  const mergeBranches = Array.isArray(start.mergeFromBranchIds) ? start.mergeFromBranchIds : start.mergeFromBranchId ? [start.mergeFromBranchId] : [];
-  for (const mb of mergeBranches) {
-    for (const n of nodes) {
-      if (n.branchId === mb) nodeIds.add(n.id);
-    }
-  }
-  const edgeIds = /* @__PURE__ */ new Set();
-  for (const e of edges) {
-    if (nodeIds.has(e.fromId) && nodeIds.has(e.toId)) edgeIds.add(e.id);
-  }
-  return { nodeIds, edgeIds };
-}
-function applyBranchCollapse(nodes = [], collapsedBranches = /* @__PURE__ */ new Set()) {
-  if (!collapsedBranches || collapsedBranches.size === 0) {
-    return { visibleNodes: nodes, hiddenCountByHead: /* @__PURE__ */ new Map(), branchSizes: countBranchSizes(nodes) };
-  }
-  const branchSizes = countBranchSizes(nodes);
-  const seenHead = /* @__PURE__ */ new Map();
-  const hiddenCountByHead = /* @__PURE__ */ new Map();
-  const visibleNodes = [];
-  for (const node of nodes) {
-    const collapsible = node.branchId !== "main" && (branchSizes.get(node.branchId) ?? 0) > 1;
-    if (collapsible && collapsedBranches.has(node.branchId)) {
-      const headId = seenHead.get(node.branchId);
-      if (!headId) {
-        seenHead.set(node.branchId, node.id);
-        hiddenCountByHead.set(node.id, 0);
-        visibleNodes.push(node);
-      } else {
-        hiddenCountByHead.set(headId, (hiddenCountByHead.get(headId) ?? 0) + 1);
-      }
-      continue;
-    }
-    visibleNodes.push(node);
-  }
-  return { visibleNodes, hiddenCountByHead, branchSizes };
-}
-function countBranchSizes(nodes = []) {
-  const counts2 = /* @__PURE__ */ new Map();
-  for (const node of nodes) {
-    if (!node?.branchId || node.branchId === "main") continue;
-    counts2.set(node.branchId, (counts2.get(node.branchId) ?? 0) + 1);
-  }
-  return counts2;
-}
-
-// src/client/chat-map-app.js
-var import_react133 = require("react");
-init_i18n();
-init_text();
-var SendDraftIcon = () => (0, import_react133.createElement)("svg", {
-  width: 13,
-  height: 13,
-  viewBox: "0 0 20 20",
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: 1.6,
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
-  "aria-hidden": true
-}, (0, import_react133.createElement)("path", { d: "M4.5 10h11M11 5.5L15.5 10 11 14.5" }));
-var ShareGroupIcon = () => (0, import_react133.createElement)(
-  "svg",
-  {
-    width: 13,
-    height: 13,
-    viewBox: "0 0 20 20",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.55,
-    strokeLinecap: "round",
-    strokeLinejoin: "round",
-    "aria-hidden": true
-  },
-  (0, import_react133.createElement)("circle", { cx: 7.5, cy: 7.5, r: 2.5 }),
-  (0, import_react133.createElement)("path", { d: "M3.2 15.6c.5-2.2 2.1-3.6 4.3-3.6s3.8 1.4 4.3 3.6" }),
-  (0, import_react133.createElement)("path", { d: "M13 6.3a2.3 2.3 0 0 1 0 4.2M14.5 12.6c1.1.5 1.9 1.5 2.2 3" })
-);
-function formatTurnLabel(turn, endTurn) {
-  if (!Number.isInteger(turn)) return "";
-  if (Number.isInteger(endTurn) && endTurn > turn) return `T${turn}–${endTurn}`;
-  return `T${turn}`;
-}
-function sameText(a, b2) {
-  const norm3 = (s) => String(s ?? "").replace(/…+$/, "").replace(/\s+/g, "").trim().toLowerCase();
-  const na = norm3(a);
-  const nb = norm3(b2);
-  return Boolean(na && nb && na === nb);
-}
-function formatShortTime(ms) {
-  if (!Number.isFinite(ms)) return "";
-  try {
-    const d = new Date(ms);
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  } catch {
-    return "";
-  }
-}
-function laneToneClass(lane) {
-  if (lane === 1) return "bt-cmap-lane-1";
-  if (lane >= 2) return "bt-cmap-lane-2";
-  return "bt-cmap-lane-0";
-}
-function useActiveTranscriptTurn(sessionId, enabled) {
-  const [activeTurn, setActiveTurn] = (0, import_react133.useState)(null);
-  (0, import_react133.useEffect)(() => {
-    if (!enabled || !sessionId || typeof document === "undefined") {
-      setActiveTurn(null);
-      return void 0;
-    }
-    let frame3 = 0;
-    const measure = () => {
-      frame3 = 0;
-      const scroller = document.querySelector("[data-bt-scroll]");
-      if (!scroller) return;
-      const box = scroller.getBoundingClientRect();
-      const focusY = box.top + Math.min(box.height * 0.36, 260);
-      const rows2 = scroller.querySelectorAll("[data-bt-message-turn]");
-      let bestTurn = null;
-      let bestDist = Infinity;
-      for (const row of rows2) {
-        const turn = Number(row.getAttribute("data-bt-message-turn"));
-        if (!Number.isInteger(turn)) continue;
-        const r = row.getBoundingClientRect();
-        if (r.bottom < box.top || r.top > box.bottom) continue;
-        const dist = Math.abs(r.top - focusY);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestTurn = turn;
-        }
-      }
-      if (bestTurn !== null) setActiveTurn((prev) => prev === bestTurn ? prev : bestTurn);
-    };
-    const schedule = () => {
-      if (!frame3 && typeof requestAnimationFrame === "function") frame3 = requestAnimationFrame(measure);
-    };
-    const onScroll = (event) => {
-      if (event?.target instanceof Element && !event.target.hasAttribute("data-bt-scroll")) return;
-      schedule();
-    };
-    document.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", schedule);
-    schedule();
-    return () => {
-      if (frame3 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame3);
-      document.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", schedule);
-    };
-  }, [sessionId, enabled]);
-  return activeTurn;
-}
-function FlowRailSvg({ graph, lineage, activeNodeId, inViewNodeId, selectedNodeId }) {
-  if (graph.points.length === 0) return null;
-  const dimming = lineage !== null;
-  return (0, import_react133.createElement)(
-    "svg",
-    {
-      className: "bt-cmap-rail",
-      width: graph.railWidth,
-      height: graph.height,
-      viewBox: `0 0 ${graph.railWidth} ${graph.height}`,
-      "aria-hidden": true
-    },
-    graph.edges.map((edge) => {
-      const lit = !dimming || lineage.edgeIds.has(edge.id);
-      const cls = [
-        "bt-cmap-edge",
-        `bt-cmap-edge-${edge.kind}`,
-        laneToneClass(edge.lane),
-        dimming ? lit ? "is-lit" : "is-dim" : ""
-      ].filter(Boolean).join(" ");
-      return (0, import_react133.createElement)("path", { key: edge.id, d: edge.d, className: cls });
-    }),
-    graph.stubs.map((stub) => {
-      const lit = !dimming || lineage.nodeIds.has(stub.nodeId);
-      const cls = [
-        "bt-cmap-stub",
-        laneToneClass(stub.lane),
-        dimming ? lit ? "is-lit" : "is-dim" : ""
-      ].filter(Boolean).join(" ");
-      return (0, import_react133.createElement)("line", { key: stub.id, x1: stub.x, y1: stub.y1, x2: stub.x, y2: stub.y2, className: cls });
-    }),
-    graph.points.map((pt) => {
-      const lit = !dimming || lineage.nodeIds.has(pt.id);
-      const isNow = pt.id === inViewNodeId;
-      const isSelected = pt.id === selectedNodeId || pt.id === activeNodeId;
-      const isSide = (pt.lane ?? 0) > 0;
-      const groupCls = [
-        "bt-cmap-pt",
-        `bt-cmap-pt-${pt.kind}`,
-        laneToneClass(pt.lane),
-        dimming ? lit ? "is-lit" : "is-dim" : "",
-        isNow ? "is-now" : "",
-        isSelected ? "is-selected" : ""
-      ].filter(Boolean).join(" ");
-      const focusRing = isNow || isSelected ? (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 7, className: "bt-cmap-pt-ring" }) : null;
-      if (pt.kind === "origin") {
-        return (0, import_react133.createElement)(
-          "g",
-          { key: pt.id, className: groupCls },
-          focusRing,
-          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 4, className: "bt-cmap-pt-origin" })
-        );
-      }
-      if (pt.kind === "merge") {
-        return (0, import_react133.createElement)(
-          "g",
-          { key: pt.id, className: groupCls },
-          focusRing,
-          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 4.2, className: "bt-cmap-pt-merge-outer" }),
-          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 1.7, className: "bt-cmap-pt-merge-inner" })
-        );
-      }
-      if (pt.kind === "decision") {
-        return (0, import_react133.createElement)(
-          "g",
-          { key: pt.id, className: groupCls },
-          focusRing,
-          (0, import_react133.createElement)("rect", {
-            x: pt.x - 3.1,
-            y: pt.y - 3.1,
-            width: 6.2,
-            height: 6.2,
-            rx: 1.1,
-            transform: `rotate(45 ${pt.x} ${pt.y})`,
-            className: "bt-cmap-pt-decision"
-          })
-        );
-      }
-      if (isSide || pt.kind === "open" || pt.status === "open") {
-        return (0, import_react133.createElement)(
-          "g",
-          { key: pt.id, className: groupCls },
-          focusRing,
-          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 3.5, className: "bt-cmap-pt-open" })
-        );
-      }
-      return (0, import_react133.createElement)(
-        "g",
-        { key: pt.id, className: groupCls },
-        focusRing,
-        (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: pt.status === "active" ? 3.5 : 3, className: "bt-cmap-pt-fill" })
-      );
-    })
-  );
-}
-function FlowNodeRow({
-  node,
-  mergedBranchLabels,
-  isBranchHead,
-  branchSize,
-  hiddenCount,
-  isCollapsed,
-  openTodoCount,
-  showPartTag,
-  dimmed,
-  isSelected,
-  isInView,
-  earlierHint,
-  readOnly,
-  todoBusy,
-  onHover,
-  onJump,
-  onToggleCollapse,
-  onOpenTodosForNode,
-  onAskNode,
-  onAddTodoFromNode,
-  registerAnchor
-}) {
-  const turnLabel = formatTurnLabel(node.turn, node.endTurn);
-  const timeLabel = formatShortTime(node.time);
-  const isSide = (node.lane ?? 0) > 0;
-  const showSummary = Boolean(node.summary && !sameText(node.title, node.summary));
-  const showCollapse = isBranchHead && branchSize > 1;
-  const hasMeta = Boolean(
-    showPartTag || node.speaker || mergedBranchLabels.length > 0 || showCollapse || openTodoCount > 0
-  );
-  const rowCls = [
-    "bt-cmap-row",
-    laneToneClass(node.lane),
-    isSide ? "is-side" : "is-main",
-    !readOnly ? "has-acts" : "",
-    dimmed ? "is-dim" : "",
-    isSelected ? "is-selected" : "",
-    isInView ? "is-now" : ""
-  ].filter(Boolean).join(" ");
-  return (0, import_react133.createElement)(
-    "div",
-    {
-      role: "listitem",
-      className: rowCls,
-      "data-node-id": node.id,
-      "data-kind": node.kind,
-      "data-lane": node.lane ?? 0,
-      onMouseEnter: () => onHover(node.id),
-      onMouseLeave: () => onHover(null)
-    },
-    (0, import_react133.createElement)(
-      "button",
-      {
-        type: "button",
-        className: hasMeta || earlierHint ? "bt-cmap-row-hit has-meta" : "bt-cmap-row-hit",
-        "aria-current": isSelected || isInView ? "location" : void 0,
-        title: turnLabel ? t("Jump to {turn}", { turn: turnLabel }) : t("Jump to message"),
-        onClick: () => onJump(node)
-      },
-      (0, import_react133.createElement)(
-        "span",
-        { className: "bt-cmap-row-head" },
-        (0, import_react133.createElement)("span", { className: "bt-cmap-dot-anchor", ref: (el) => registerAnchor(node.id, el), "aria-hidden": true }),
-        (0, import_react133.createElement)("span", { className: "bt-cmap-row-title" }, node.title),
-        turnLabel ? (0, import_react133.createElement)("span", { className: "bt-cmap-turn", title: timeLabel || void 0 }, turnLabel) : null
-      ),
-      showSummary ? (0, import_react133.createElement)("span", { className: "bt-cmap-row-sum" }, node.summary) : null
-    ),
-    !readOnly ? (0, import_react133.createElement)(
-      "div",
-      { className: "bt-cmap-row-acts" },
-      (0, import_react133.createElement)("button", {
-        type: "button",
-        className: "bt-cmap-act",
-        disabled: todoBusy,
-        title: t("Save as to-do"),
-        "aria-label": t("Save as to-do"),
-        onClick: (event) => {
-          event.stopPropagation();
-          onAddTodoFromNode(node);
-        }
-      }, (0, import_react133.createElement)(PlusIcon)),
-      (0, import_react133.createElement)("button", {
-        type: "button",
-        className: "bt-cmap-act",
-        title: t("Add to chat"),
-        "aria-label": t("Add to chat"),
-        onClick: (event) => {
-          event.stopPropagation();
-          onAskNode(node);
-        }
-      }, (0, import_react133.createElement)(SendDraftIcon))
-    ) : null,
-    hasMeta ? (0, import_react133.createElement)(
-      "div",
-      { className: "bt-cmap-row-meta" },
-      mergedBranchLabels.length > 0 ? (0, import_react133.createElement)("span", { className: "bt-cmap-meta-text" }, t("Merged {label}", { label: mergedBranchLabels.join(", ") })) : null,
-      showPartTag ? (0, import_react133.createElement)("span", { className: "bt-cmap-meta-text" }, t("Part {n}", { n: (node.partIndex ?? 0) + 1 })) : null,
-      node.speaker ? (0, import_react133.createElement)("span", { className: "bt-cmap-meta-text" }, node.speaker) : null,
-      showCollapse ? (0, import_react133.createElement)("button", {
-        type: "button",
-        className: "bt-cmap-meta-btn",
-        "aria-expanded": !isCollapsed,
-        onClick: (event) => {
-          event.stopPropagation();
-          onToggleCollapse(node.branchId);
-        }
-      }, isCollapsed ? t("+{count} hidden", { count: hiddenCount }) : t("Fold {count}", { count: branchSize })) : null,
-      openTodoCount > 0 ? (0, import_react133.createElement)("button", {
-        type: "button",
-        className: "bt-cmap-meta-btn bt-cmap-meta-todo",
-        onClick: (event) => {
-          event.stopPropagation();
-          onOpenTodosForNode(node.id);
-        }
-      }, openTodoCount === 1 ? t("1 to-do") : t("{count} to-dos", { count: openTodoCount })) : null
-    ) : null,
-    earlierHint ? (0, import_react133.createElement)(
-      "div",
-      { className: "bt-cmap-earlier" },
-      node.snippet && !sameText(node.title, node.snippet) ? (0, import_react133.createElement)("blockquote", { className: "bt-cmap-earlier-quote" }, node.snippet) : null,
-      (0, import_react133.createElement)("p", { className: "bt-cmap-earlier-note" }, t("This node is in an earlier part. Scroll up in the chat to load earlier messages."))
-    ) : null
-  );
-}
-function TodoRow({ item, isGroup: isGroup2, readOnly, busy, highlighted, onToggle, onRemove, onJump, onAsk, onSyncRoom }) {
-  const turnLabel = Number.isInteger(item.turn) ? `T${item.turn}` : "";
-  const isShared = item.source === "room" || Boolean(item.syncedRoomTodoId);
-  return (0, import_react133.createElement)(
-    "div",
-    {
-      role: "listitem",
-      className: ["bt-cmap-todo", item.done ? "is-done" : "", highlighted ? "is-highlight" : ""].filter(Boolean).join(" "),
-      "data-todo-id": item.id
-    },
-    (0, import_react133.createElement)(
-      "label",
-      { className: "bt-cmap-todo-check", "data-checked": item.done || void 0 },
-      (0, import_react133.createElement)("input", {
-        type: "checkbox",
-        className: "bt-cmap-cb-in",
-        checked: item.done === true,
-        disabled: readOnly || busy,
-        "aria-label": item.done ? t("Mark incomplete: {text}", { text: item.text }) : t("Mark complete: {text}", { text: item.text }),
-        onChange: () => onToggle(item)
-      }),
-      (0, import_react133.createElement)("span", { className: "bt-cmap-cb", "aria-hidden": true }, item.done ? (0, import_react133.createElement)(CheckIcon) : null)
-    ),
-    (0, import_react133.createElement)(
-      "div",
-      { className: "bt-cmap-todo-body" },
-      (0, import_react133.createElement)("span", { className: "bt-cmap-todo-text" }, item.text),
-      turnLabel || isShared ? (0, import_react133.createElement)(
-        "div",
-        { className: "bt-cmap-todo-meta" },
-        turnLabel ? (0, import_react133.createElement)("button", {
-          type: "button",
-          className: "bt-cmap-meta-btn",
-          title: t("Jump to {turn}", { turn: turnLabel }),
-          onClick: () => onJump(item)
-        }, turnLabel) : null,
-        isShared ? (0, import_react133.createElement)("span", { className: "bt-cmap-meta-text" }, t("Shared")) : null
-      ) : null
-    ),
-    (0, import_react133.createElement)(
-      "div",
-      { className: "bt-cmap-todo-acts" },
-      !readOnly && !item.done ? (0, import_react133.createElement)("button", {
-        type: "button",
-        className: "bt-cmap-act",
-        title: t("Add to chat"),
-        "aria-label": t("Add to chat"),
-        onClick: () => onAsk(item)
-      }, (0, import_react133.createElement)(SendDraftIcon)) : null,
-      !readOnly && isGroup2 && !isShared ? (0, import_react133.createElement)("button", {
-        type: "button",
-        className: "bt-cmap-act",
-        disabled: busy,
-        title: t("Add to group to-dos"),
-        "aria-label": t("Add to group to-dos"),
-        onClick: () => onSyncRoom(item)
-      }, (0, import_react133.createElement)(ShareGroupIcon)) : null,
-      !readOnly ? (0, import_react133.createElement)("button", {
-        type: "button",
-        className: "bt-cmap-act bt-cmap-act-del",
-        disabled: busy,
-        title: t("Remove to-do"),
-        "aria-label": t("Remove to-do"),
-        onClick: () => onRemove(item)
-      }, (0, import_react133.createElement)(CloseIcon)) : null
-    )
-  );
-}
-var noSessions = () => "";
-var noStatus = () => false;
-function ChatMapView({ subject, roster, actions, visible = true, useSessions = noSessions, useSessionStatus = noStatus }) {
-  const bot = roster?.byId?.[subject];
-  const room2 = roster?.roomsById?.[subject];
-  const isGroup2 = room2 !== void 0;
-  const scopeId = bot?.id ?? room2?.id ?? subject;
-  const activeSessionId = bot ? currentPart(bot) : room2 ? room2.sessionId ?? room2.id : subject;
-  const readOnly = Boolean(roster?.readOnly);
-  const turnSignal = useSessions((list) => {
-    const outline2 = list ? turnOutlineOf(list, activeSessionId) : null;
-    const count = Array.isArray(outline2) ? outline2.length : 0;
-    const replies = Array.isArray(outline2) ? outline2.reduce((sum, entry) => sum + (entry?.response ? 1 : 0), 0) : 0;
-    return `${count}:${replies}`;
-  });
-  const running = useSessionStatus((map2) => map2?.get?.(activeSessionId)?.running === true);
-  const roomSeq = room2?.seq ?? 0;
-  const roomTodoSig = isGroup2 ? (room2?.todos ?? []).map((item) => `${item.id}:${item.done ? 1 : 0}`).join(",") : "";
-  const [tab, setTab] = (0, import_react133.useState)("flow");
-  const [range, setRange] = (0, import_react133.useState)("current");
-  const [state, setState] = (0, import_react133.useState)({
-    loading: true,
-    analyzing: false,
-    map: null,
-    staleCount: 0,
-    hasEarlierParts: false,
-    partCount: 1,
-    error: null
-  });
-  const [hoveredNodeId, setHoveredNodeId] = (0, import_react133.useState)(null);
-  const [selectedNodeId, setSelectedNodeId] = (0, import_react133.useState)(null);
-  const [earlierHintNodeId, setEarlierHintNodeId] = (0, import_react133.useState)(null);
-  const [collapsedBranches, setCollapsedBranches] = (0, import_react133.useState)(() => /* @__PURE__ */ new Set());
-  const [todoDraft, setTodoDraft] = (0, import_react133.useState)("");
-  const [todoFilterNodeId, setTodoFilterNodeId] = (0, import_react133.useState)(null);
-  const [todoPending, setTodoPending] = (0, import_react133.useState)(0);
-  const todoBusy = todoPending > 0;
-  const listRef = (0, import_react133.useRef)(null);
-  const anchorRefs = (0, import_react133.useRef)(/* @__PURE__ */ new Map());
-  const [rowCenters, setRowCenters] = (0, import_react133.useState)(() => /* @__PURE__ */ Object.create(null));
-  const mountedRef = (0, import_react133.useRef)(true);
-  const reqGenRef = (0, import_react133.useRef)(0);
-  const analyzeGenRef = (0, import_react133.useRef)(0);
-  const todoGenRef = (0, import_react133.useRef)(0);
-  const loadAbortRef = (0, import_react133.useRef)(null);
-  const activeKey = `${scopeId ?? ""}\0${activeSessionId ?? ""}\0${range}`;
-  const activeKeyRef = (0, import_react133.useRef)(activeKey);
-  activeKeyRef.current = activeKey;
-  (0, import_react133.useEffect)(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      loadAbortRef.current?.abort();
-    };
-  }, []);
-  (0, import_react133.useEffect)(() => {
-    setHoveredNodeId(null);
-    setSelectedNodeId(null);
-    setEarlierHintNodeId(null);
-    setTodoFilterNodeId(null);
-  }, [activeKey]);
-  (0, import_react133.useEffect)(() => {
-    setCollapsedBranches(/* @__PURE__ */ new Set());
-    setTodoDraft("");
-    analyzeGenRef.current += 1;
-    setRange("current");
-    setState((prev) => ({ ...prev, loading: true, analyzing: false, error: null }));
-  }, [scopeId]);
-  const loadMap = (0, import_react133.useCallback)(async (targetRange = range, { silent = false } = {}) => {
-    if (!scopeId) return;
-    const targetKey = `${scopeId}\0${activeSessionId ?? ""}\0${targetRange}`;
-    const gen = ++reqGenRef.current;
-    loadAbortRef.current?.abort();
-    const controller = typeof AbortController === "function" ? new AbortController() : null;
-    loadAbortRef.current = controller;
-    if (!silent) setState((prev) => ({ ...prev, loading: prev.map === null || prev.map.scopeId !== scopeId, error: null }));
-    try {
-      const res = await call("chat-map-read", { sessionId: activeSessionId, range: targetRange }, controller?.signal);
-      if (!mountedRef.current || gen !== reqGenRef.current || activeKeyRef.current !== targetKey) return;
-      if (!silent) {
-        setHoveredNodeId(null);
-        setSelectedNodeId(null);
-        setEarlierHintNodeId(null);
-        setTodoFilterNodeId(null);
-      }
-      setState({
-        loading: false,
-        analyzing: res?.analyzing === true,
-        map: res?.map ?? null,
-        staleCount: Number.isFinite(res?.staleCount) ? res.staleCount : 0,
-        hasEarlierParts: res?.hasEarlierParts === true,
-        partCount: Number.isInteger(res?.partCount) ? res.partCount : 1,
-        error: typeof res?.lastError === "string" && res.lastError ? res.lastError : null
-      });
-    } catch (error) {
-      if (error?.name === "AbortError") return;
-      if (!mountedRef.current || gen !== reqGenRef.current || activeKeyRef.current !== targetKey) return;
-      setState((prev) => ({ ...prev, loading: false, error: hostText(error?.message ?? String(error)) }));
-    }
-  }, [scopeId, activeSessionId, range]);
-  const lastImmediateKeyRef = (0, import_react133.useRef)("");
-  (0, import_react133.useEffect)(() => {
-    if (!visible) return void 0;
-    const silent = state.map !== null && state.map.scopeId === scopeId && state.map.scopeRange === range && lastImmediateKeyRef.current === activeKey;
-    lastImmediateKeyRef.current = activeKey;
-    if (!silent) {
-      void loadMap(range, { silent: false });
-      return () => {
-        loadAbortRef.current?.abort();
-      };
-    }
-    const timer3 = setTimeout(() => {
-      void loadMap(range, { silent: true });
-    }, 120);
-    return () => {
-      clearTimeout(timer3);
-      loadAbortRef.current?.abort();
-    };
-  }, [visible, activeKey, scopeId, activeSessionId, range, turnSignal, running, roomSeq, roomTodoSig, loadMap]);
-  const runAnalyze = (0, import_react133.useCallback)(async () => {
-    if (readOnly || !activeSessionId) return;
-    const targetKey = activeKeyRef.current;
-    const gen = ++reqGenRef.current;
-    const analyzeGen = ++analyzeGenRef.current;
-    loadAbortRef.current?.abort();
-    setState((prev) => ({ ...prev, analyzing: true, error: null }));
-    try {
-      const res = await call("chat-map-analyze", { sessionId: activeSessionId, range, lang: language() });
-      if (!mountedRef.current || activeKeyRef.current !== targetKey || analyzeGen !== analyzeGenRef.current) return;
-      if (res?.cancelled) {
-        setState((prev) => ({ ...prev, analyzing: false }));
-        return;
-      }
-      reqGenRef.current = Math.max(reqGenRef.current, gen) + 1;
-      setState({
-        loading: false,
-        analyzing: false,
-        map: res?.map ?? null,
-        staleCount: Number.isFinite(res?.staleCount) ? res.staleCount : 0,
-        hasEarlierParts: res?.hasEarlierParts === true,
-        partCount: Number.isInteger(res?.partCount) ? res.partCount : 1,
-        error: null
-      });
-    } catch (error) {
-      if (!mountedRef.current || activeKeyRef.current !== targetKey || analyzeGen !== analyzeGenRef.current) return;
-      setState((prev) => ({ ...prev, analyzing: false, error: hostText(error?.message ?? String(error)) }));
-    }
-  }, [readOnly, activeSessionId, range]);
-  const cancelAnalyze = (0, import_react133.useCallback)(async () => {
-    const targetKey = activeKeyRef.current;
-    const cancelGen = ++analyzeGenRef.current;
-    try {
-      await call("chat-map-cancel", { sessionId: activeSessionId, range });
-    } catch {
-    }
-    if (mountedRef.current && activeKeyRef.current === targetKey && cancelGen === analyzeGenRef.current) {
-      setState((prev) => ({ ...prev, analyzing: false }));
-    }
-  }, [activeSessionId, range]);
-  const mutateTodo = (0, import_react133.useCallback)(async (payload) => {
-    if (readOnly || !activeSessionId) return false;
-    const targetKey = activeKeyRef.current;
-    const todoGen = ++todoGenRef.current;
-    setTodoPending((count) => count + 1);
-    try {
-      const req = { sessionId: activeSessionId, range, ...payload };
-      const res = typeof actions?.chatMapTodo === "function" ? await actions.chatMapTodo(req) : await call("chat-map-todo", req);
-      if (!mountedRef.current || activeKeyRef.current !== targetKey) return true;
-      if (todoGen === todoGenRef.current && Array.isArray(res?.todos)) {
-        reqGenRef.current += 1;
-        loadAbortRef.current?.abort();
-        setState((prev) => prev.map ? { ...prev, error: null, map: { ...prev.map, todos: res.todos } } : prev);
-      }
-      return true;
-    } catch (error) {
-      if (mountedRef.current && activeKeyRef.current === targetKey) {
-        setState((prev) => ({ ...prev, error: hostText(error?.message ?? String(error)) }));
-      }
-      return false;
-    } finally {
-      if (mountedRef.current) setTodoPending((count) => Math.max(0, count - 1));
-    }
-  }, [readOnly, activeSessionId, range, actions]);
-  const map = state.map;
-  const allNodes = Array.isArray(map?.nodes) ? map.nodes : [];
-  const allBranches = Array.isArray(map?.branches) ? map.branches : [];
-  const branchById = (0, import_react133.useMemo)(() => new Map(allBranches.map((b2) => [b2.id, b2])), [allBranches]);
-  const allTodos = Array.isArray(map?.todos) ? map.todos : [];
-  const openTodos = (0, import_react133.useMemo)(() => allTodos.filter((item) => !item.done), [allTodos]);
-  const doneTodos = (0, import_react133.useMemo)(() => allTodos.filter((item) => item.done), [allTodos]);
-  const openTodoCountByNode = (0, import_react133.useMemo)(() => {
-    const counts2 = /* @__PURE__ */ new Map();
-    for (const item of openTodos) {
-      if (!item.nodeId) continue;
-      counts2.set(item.nodeId, (counts2.get(item.nodeId) ?? 0) + 1);
-    }
-    return counts2;
-  }, [openTodos]);
-  const { visibleNodes, hiddenCountByHead, branchSizes } = (0, import_react133.useMemo)(
-    () => applyBranchCollapse(allNodes, collapsedBranches),
-    [allNodes, collapsedBranches]
-  );
-  const branchHeadId = (0, import_react133.useMemo)(() => {
-    const heads = /* @__PURE__ */ new Map();
-    for (const node of visibleNodes) {
-      if (node.branchId && node.branchId !== "main" && !heads.has(node.branchId)) {
-        heads.set(node.branchId, node.id);
-      }
-    }
-    return heads;
-  }, [visibleNodes]);
-  const openBranchSet = (0, import_react133.useMemo)(() => new Set(
-    allBranches.filter((b2) => b2.id !== "main" && b2.status === "open").map((b2) => b2.id)
-  ), [allBranches]);
-  const activeTurn = useActiveTranscriptTurn(activeSessionId, visible && tab === "flow" && allNodes.length > 0);
-  const inViewNodeId = (0, import_react133.useMemo)(() => {
-    if (!Number.isInteger(activeTurn) || visibleNodes.length === 0) return null;
-    const exact = visibleNodes.find((node) => node.isCurrentPart !== false && Number.isInteger(node.turn) && (node.turn === activeTurn || Number.isInteger(node.endTurn) && activeTurn >= node.turn && activeTurn <= node.endTurn));
-    if (exact) return exact.id;
-    let closest = null;
-    for (const node of visibleNodes) {
-      if (node.isCurrentPart !== false && Number.isInteger(node.turn) && node.turn <= activeTurn) {
-        closest = node.id;
-      }
-    }
-    return closest;
-  }, [activeTurn, visibleNodes]);
-  const focusRailNodeId = selectedNodeId ?? inViewNodeId;
-  const prevActiveTurnRef = (0, import_react133.useRef)(activeTurn);
-  (0, import_react133.useEffect)(() => {
-    const prev = prevActiveTurnRef.current;
-    prevActiveTurnRef.current = activeTurn;
-    if (prev !== null && activeTurn !== null && prev !== activeTurn) setSelectedNodeId(null);
-  }, [activeTurn]);
-  const registerAnchor = (0, import_react133.useCallback)((id, el) => {
-    if (el) anchorRefs.current.set(id, el);
-    else anchorRefs.current.delete(id);
-  }, []);
-  const measureCenters = (0, import_react133.useCallback)(() => {
-    const container = listRef.current;
-    if (!container) return;
-    const containerRect = container.getBoundingClientRect?.();
-    if (!containerRect) return;
-    const next = /* @__PURE__ */ Object.create(null);
-    let changed = false;
-    for (const node of visibleNodes) {
-      const el = anchorRefs.current.get(node.id);
-      if (!el) continue;
-      const r = el.getBoundingClientRect();
-      next[node.id] = Math.round((r.top + r.height / 2 - containerRect.top) * 2) / 2;
-    }
-    setRowCenters((prev) => {
-      const prevKeys = Object.keys(prev);
-      const nextKeys = Object.keys(next);
-      if (prevKeys.length !== nextKeys.length) changed = true;
-      else {
-        for (const k of nextKeys) {
-          if (Math.abs((prev[k] ?? -999) - next[k]) >= 0.5) {
-            changed = true;
-            break;
-          }
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [visibleNodes]);
-  (0, import_react133.useLayoutEffect)(() => {
-    if (tab !== "flow" || !visible) return void 0;
-    measureCenters();
-    const container = listRef.current;
-    if (!container || typeof ResizeObserver !== "function") return void 0;
-    const ro = new ResizeObserver(() => measureCenters());
-    ro.observe(container);
-    return () => ro.disconnect();
-  }, [tab, visible, measureCenters, earlierHintNodeId, collapsedBranches]);
-  const graph = (0, import_react133.useMemo)(
-    () => computeFlowGraph(visibleNodes, rowCenters, { padLeft: 12, laneGap: 16, openBranches: openBranchSet }),
-    [visibleNodes, rowCenters, openBranchSet]
-  );
-  const lineage = (0, import_react133.useMemo)(
-    () => hoveredNodeId ? lineageOf(visibleNodes, graph.edges, hoveredNodeId) : null,
-    [visibleNodes, graph.edges, hoveredNodeId]
-  );
-  const jumpToAnchor = (0, import_react133.useCallback)((anchor, nodeId = null) => {
-    if (!anchor) return;
-    if (nodeId) setSelectedNodeId(nodeId);
-    const targetSession = anchor.sessionId || activeSessionId;
-    const isCurrent = targetSession === activeSessionId;
-    const groupSessionIds = isGroup2 ? [...new Set([room2?.sessionId, room2?.id, ...room2?.ownParts ?? []].filter(Boolean))] : void 0;
-    const jumpSpec = {
-      sessionId: targetSession,
-      ...Number.isInteger(anchor.turn) ? { turn: anchor.turn } : {},
-      ...anchor.messageId ? { messageId: anchor.messageId } : {},
-      snippet: anchor.snippet ?? "",
-      role: anchor.role === "response" ? "response" : "prompt",
-      ...isGroup2 ? { group: true, sessionIds: groupSessionIds } : {}
-    };
-    if (!isCurrent && typeof document !== "undefined") {
-      const mountedRow = findMessageRow(document, jumpSpec);
-      if (mountedRow) {
-        highlightMessage(mountedRow);
-        setEarlierHintNodeId(null);
-        return;
-      }
-      const resolvedNodeId = nodeId ?? allNodes.find((n) => n.sessionId === targetSession && Number.isInteger(anchor.turn) && n.turn === anchor.turn)?.id ?? null;
-      if (resolvedNodeId) {
-        setTab("flow");
-        setTodoFilterNodeId(null);
-        setEarlierHintNodeId(resolvedNodeId);
-      } else {
-        setState((prev) => ({ ...prev, error: t("This node is in an earlier part. Scroll up in the chat to load earlier messages.") }));
-      }
-      return;
-    }
-    setEarlierHintNodeId(null);
-    if (typeof actions?.openSession === "function") {
-      actions.openSession(activeSessionId, {
-        ...Number.isInteger(anchor.turn) ? { turn: anchor.turn } : {},
-        ...anchor.messageId ? { messageId: anchor.messageId } : {},
-        snippet: anchor.snippet ?? "",
-        role: anchor.role === "response" ? "response" : "prompt",
-        ...isGroup2 ? { group: true, sessionIds: groupSessionIds } : {}
-      });
-    }
-    if (typeof document !== "undefined" && document.querySelector(".bt-panel[data-overlay]")) {
-      actions?.closeOverlay?.();
-    }
-  }, [activeSessionId, isGroup2, room2, actions, allNodes]);
-  const insertDraft = (0, import_react133.useCallback)((text) => {
-    if (!text) return;
-    actions?.draftInsert?.(activeSessionId, text);
-    if (typeof document !== "undefined" && document.querySelector(".bt-panel[data-overlay]")) {
-      actions?.closeOverlay?.();
-    }
-  }, [actions, activeSessionId]);
-  const handleAddTodoSubmit = async (event) => {
-    event?.preventDefault?.();
-    const text = todoDraft.trim();
-    if (!text || todoBusy || readOnly) return;
-    const ok = await mutateTodo({ action: "add", text });
-    if (ok && mountedRef.current) {
-      setTodoDraft((prev) => prev.trim() === text ? "" : prev);
-    }
-  };
-  const toggleCollapseBranch = (branchId) => {
-    setCollapsedBranches((prev) => {
-      const next = new Set(prev);
-      if (next.has(branchId)) next.delete(branchId);
-      else next.add(branchId);
-      return next;
-    });
-  };
-  const hasNodes = allNodes.length > 0;
-  const isAi = map?.mode === "ai";
-  const filteredOpenTodos = todoFilterNodeId ? openTodos.filter((item) => item.nodeId === todoFilterNodeId) : openTodos;
-  const filteredDoneTodos = todoFilterNodeId ? doneTodos.filter((item) => item.nodeId === todoFilterNodeId) : doneTodos;
-  const filterNode = todoFilterNodeId ? allNodes.find((n) => n.id === todoFilterNodeId) : null;
-  const todoRowActions = (entry) => ({
-    onToggle: () => void mutateTodo({
-      action: "toggle",
-      id: entry.id,
-      text: entry.text,
-      source: entry.source,
-      nodeId: entry.nodeId,
-      turn: entry.turn,
-      anchorSessionId: entry.sessionId,
-      messageId: entry.messageId,
-      snippet: entry.snippet,
-      syncedRoomTodoId: entry.syncedRoomTodoId
-    }),
-    onRemove: () => void mutateTodo({
-      action: "remove",
-      id: entry.id,
-      text: entry.text,
-      source: entry.source,
-      syncedRoomTodoId: entry.syncedRoomTodoId
-    }),
-    onJump: () => jumpToAnchor(entry, entry.nodeId),
-    onAsk: () => insertDraft(t("Follow up on: {text}", { text: entry.text })),
-    onSyncRoom: () => void mutateTodo({
-      action: "sync-room",
-      id: entry.id,
-      text: entry.text,
-      done: entry.done,
-      nodeId: entry.nodeId,
-      turn: entry.turn,
-      anchorSessionId: entry.sessionId,
-      messageId: entry.messageId,
-      snippet: entry.snippet
-    })
-  });
-  return (0, import_react133.createElement)(
-    "div",
-    { className: "bt-sapp bt-cmap", "data-mode": map?.mode ?? "empty" },
-    // Single quiet toolbar reusing canonical Side App primitives.
-    (0, import_react133.createElement)(
-      "div",
-      { className: "bt-sapp-bar bt-cmap-bar" },
-      (0, import_react133.createElement)(
-        Segmented,
-        {
-          className: "bt-sapp-seg",
-          label: t("Thread map view"),
-          value: tab
-        },
-        (0, import_react133.createElement)("button", {
-          key: "flow",
-          type: "button",
-          "aria-pressed": tab === "flow",
-          onClick: () => {
-            setTab("flow");
-            setTodoFilterNodeId(null);
-          }
-        }, t("Flow")),
-        (0, import_react133.createElement)("button", {
-          key: "todos",
-          type: "button",
-          "aria-pressed": tab === "todos",
-          onClick: () => setTab("todos")
-        }, t("To-dos"), openTodos.length > 0 ? (0, import_react133.createElement)("span", { className: "bt-cmap-tab-num" }, openTodos.length) : null)
-      ),
-      (0, import_react133.createElement)(
-        "div",
-        { className: "bt-cmap-bar-end" },
-        state.hasEarlierParts ? (0, import_react133.createElement)("button", {
-          type: "button",
-          className: "bt-sapp-device",
-          "aria-pressed": range === "all",
-          title: range === "all" ? t("Showing all parts ({count})", { count: state.partCount }) : t("Showing current part only"),
-          onClick: () => setRange((prev) => prev === "all" ? "current" : "all")
-        }, range === "all" ? t("All parts") : t("This part")) : null,
-        state.analyzing ? (0, import_react133.createElement)("button", {
-          type: "button",
-          className: "bt-soft bt-soft-sm bt-cmap-bar-btn",
-          onClick: cancelAnalyze
-        }, t("Cancel")) : !readOnly && hasNodes ? isAi && state.staleCount === 0 ? (0, import_react133.createElement)("button", {
-          type: "button",
-          className: "bt-icon-btn",
-          title: t("Re-analyze with AI"),
-          "aria-label": t("Re-analyze with AI"),
-          onClick: runAnalyze
-        }, (0, import_react133.createElement)(RefreshIcon)) : (0, import_react133.createElement)(
-          "button",
-          {
-            type: "button",
-            className: "bt-soft bt-soft-sm bt-cmap-bar-btn",
-            title: isAi ? t("Update map with AI") : t("Analyze branches and to-dos with AI"),
-            onClick: runAnalyze
-          },
-          isAi ? t("Update") : t("Analyze"),
-          isAi && state.staleCount > 0 ? (0, import_react133.createElement)("span", { className: "bt-cmap-tab-num" }, `+${state.staleCount}`) : null
-        ) : null
-      )
-    ),
-    // Status row only appears during errors or active AI analysis — completely silent when idle.
-    state.error ? (0, import_react133.createElement)(
-      "div",
-      { className: "bt-sapp-status bt-cmap-status", "data-status": "error", role: "alert" },
-      (0, import_react133.createElement)("span", { className: "bt-cmap-status-msg" }, state.error),
-      !readOnly && hasNodes ? (0, import_react133.createElement)("button", { type: "button", className: "bt-sapp-retry", onClick: runAnalyze }, t("Retry")) : null
-    ) : state.analyzing ? (0, import_react133.createElement)(
-      "div",
-      { className: "bt-sapp-status bt-cmap-status", role: "status" },
-      (0, import_react133.createElement)("span", { className: "bt-shimmer bt-cmap-status-msg" }, t("Analyzing branches and follow-ups…"))
-    ) : null,
-    // Main body
-    state.loading && !map ? (0, import_react133.createElement)(
-      "div",
-      { className: "bt-cmap-skel", "aria-busy": true },
-      [0, 1, 2, 3].map((idx) => (0, import_react133.createElement)(
-        "div",
-        { key: idx, className: "bt-cmap-skel-row" },
-        (0, import_react133.createElement)("span", { className: "bt-cmap-skel-dot" }),
-        (0, import_react133.createElement)(
-          "span",
-          { className: "bt-cmap-skel-lines" },
-          (0, import_react133.createElement)("span", { className: "bt-cmap-skel-bar", style: { width: `${70 - idx * 8}%` } }),
-          (0, import_react133.createElement)("span", { className: "bt-cmap-skel-bar is-sub", style: { width: `${44 + idx % 2 * 16}%` } })
-        )
-      ))
-    ) : tab === "flow" ? !hasNodes ? (0, import_react133.createElement)(
-      "div",
-      { className: "bt-sapp-empty" },
-      (0, import_react133.createElement)("div", { className: "bt-sapp-empty-title" }, t("No timeline yet")),
-      (0, import_react133.createElement)("div", { className: "bt-sapp-empty-note" }, t("Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos."))
-    ) : (0, import_react133.createElement)(
-      import_react133.Fragment,
-      null,
-      // Quiet, borderless pinned starting goal — always visible when scrolling long threads.
-      map?.origin ? (0, import_react133.createElement)(
-        "button",
-        {
-          type: "button",
-          className: "bt-cmap-goal",
-          title: t("Jump to opening message"),
-          onClick: () => jumpToAnchor(map.origin, map.origin.nodeId)
-        },
-        (0, import_react133.createElement)(
-          "span",
-          { className: "bt-cmap-goal-top" },
-          (0, import_react133.createElement)("span", { className: "bt-cmap-goal-label" }, t("Started with")),
-          Number.isInteger(map.origin.turn) ? (0, import_react133.createElement)("span", { className: "bt-cmap-turn" }, `T${map.origin.turn}`) : null
-        ),
-        (0, import_react133.createElement)("span", { className: "bt-cmap-goal-title" }, map.origin.title)
-      ) : null,
-      (0, import_react133.createElement)(
-        "div",
-        { className: "bt-cmap-scroll" },
-        (0, import_react133.createElement)(
-          "div",
-          {
-            ref: listRef,
-            className: "bt-cmap-flow",
-            style: { "--bt-cmap-rail-w": `${graph.railWidth}px` }
-          },
-          (0, import_react133.createElement)(FlowRailSvg, {
-            graph,
-            lineage,
-            activeNodeId: hoveredNodeId,
-            inViewNodeId: focusRailNodeId,
-            selectedNodeId
-          }),
-          (0, import_react133.createElement)(
-            "div",
-            { className: "bt-cmap-list", role: "list", "aria-label": t("Conversation timeline") },
-            visibleNodes.map((node) => {
-              const mergeIds = Array.isArray(node.mergeFromBranchIds) && node.mergeFromBranchIds.length > 0 ? node.mergeFromBranchIds : node.mergeFromBranchId ? [node.mergeFromBranchId] : [];
-              const mergedLabels = mergeIds.map((bid) => branchById.get(bid)?.label).filter(Boolean);
-              const isHead = node.branchId !== "main" && branchHeadId.get(node.branchId) === node.id;
-              const bSize = branchSizes.get(node.branchId) ?? 1;
-              const hiddenCount = hiddenCountByHead.get(node.id) ?? 0;
-              const dimmed = lineage !== null && !lineage.nodeIds.has(node.id);
-              return (0, import_react133.createElement)(FlowNodeRow, {
-                key: node.id,
-                node,
-                mergedBranchLabels: mergedLabels,
-                isBranchHead: isHead,
-                branchSize: bSize,
-                hiddenCount,
-                isCollapsed: collapsedBranches.has(node.branchId),
-                openTodoCount: openTodoCountByNode.get(node.id) ?? 0,
-                showPartTag: range === "all" && state.hasEarlierParts && node.isCurrentPart === false,
-                dimmed,
-                isSelected: selectedNodeId === node.id,
-                isInView: selectedNodeId === null && inViewNodeId === node.id,
-                earlierHint: earlierHintNodeId === node.id,
-                readOnly,
-                todoBusy,
-                onHover: setHoveredNodeId,
-                onJump: (target) => jumpToAnchor(target, target.id),
-                onToggleCollapse: toggleCollapseBranch,
-                onOpenTodosForNode: (id) => {
-                  setTodoFilterNodeId(id);
-                  setTab("todos");
-                },
-                onAskNode: (target) => insertDraft(t('Follow up on "{title}": ', { title: target.title })),
-                onAddTodoFromNode: (target) => void mutateTodo({
-                  action: "add",
-                  text: target.title,
-                  nodeId: target.id,
-                  turn: target.turn,
-                  anchorSessionId: target.sessionId,
-                  messageId: target.messageId,
-                  snippet: target.snippet
-                }),
-                registerAnchor
-              });
-            })
-          )
-        )
-      )
-    ) : (0, import_react133.createElement)(
-      "div",
-      { className: "bt-cmap-todos-wrap" },
-      !readOnly ? (0, import_react133.createElement)(
-        "form",
-        { className: "bt-cmap-add", onSubmit: handleAddTodoSubmit },
-        (0, import_react133.createElement)("span", { className: "bt-cmap-add-ico", "aria-hidden": true }, (0, import_react133.createElement)(PlusIcon)),
-        (0, import_react133.createElement)("input", {
-          type: "text",
-          className: "bt-cmap-add-in",
-          value: todoDraft,
-          maxLength: 180,
-          placeholder: t("Add a follow-up to-do…"),
-          "aria-label": t("Add a follow-up to-do"),
-          onChange: (event) => setTodoDraft(event.target.value)
-        }),
-        todoDraft.trim() !== "" ? (0, import_react133.createElement)("button", {
-          type: "submit",
-          className: "bt-soft bt-soft-sm bt-cmap-bar-btn",
-          disabled: todoBusy,
-          "aria-label": t("Add to-do")
-        }, t("Add to-do")) : null
-      ) : null,
-      filterNode ? (0, import_react133.createElement)(
-        "div",
-        { className: "bt-cmap-filter" },
-        (0, import_react133.createElement)("span", { className: "bt-cmap-filter-label" }, t("Filtered by {title}", { title: filterNode.title })),
-        (0, import_react133.createElement)("button", {
-          type: "button",
-          className: "bt-sapp-retry",
-          onClick: () => setTodoFilterNodeId(null)
-        }, t("Show all"))
-      ) : null,
-      (0, import_react133.createElement)(
-        "div",
-        { className: "bt-cmap-scroll bt-cmap-todo-scroll" },
-        filteredOpenTodos.length === 0 && filteredDoneTodos.length === 0 ? (0, import_react133.createElement)(
-          "div",
-          { className: "bt-sapp-empty" },
-          (0, import_react133.createElement)("div", { className: "bt-sapp-empty-title" }, t("No leftover to-dos")),
-          (0, import_react133.createElement)("div", { className: "bt-sapp-empty-note" }, !isAi && hasNodes ? t("Run AI analysis to catch open items buried in replies, or add one above.") : t("Open questions and follow-up tasks from this chat appear here."))
-        ) : (0, import_react133.createElement)(
-          import_react133.Fragment,
-          null,
-          filteredOpenTodos.length > 0 ? (0, import_react133.createElement)(
-            "div",
-            { className: "bt-cmap-todo-sec" },
-            (0, import_react133.createElement)(
-              "div",
-              { className: "bt-cmap-todo-head" },
-              (0, import_react133.createElement)("span", { className: "bt-section-title" }, t("Open")),
-              (0, import_react133.createElement)("span", { className: "bt-cmap-todo-num" }, filteredOpenTodos.length)
-            ),
-            (0, import_react133.createElement)(
-              "div",
-              { className: "bt-cmap-todo-list", role: "list" },
-              filteredOpenTodos.map((item) => (0, import_react133.createElement)(TodoRow, {
-                key: item.id,
-                item,
-                isGroup: isGroup2,
-                readOnly,
-                busy: todoBusy,
-                highlighted: todoFilterNodeId !== null && item.nodeId === todoFilterNodeId,
-                ...todoRowActions(item)
-              }))
-            )
-          ) : null,
-          filteredDoneTodos.length > 0 ? (0, import_react133.createElement)(
-            "div",
-            { className: "bt-cmap-todo-sec is-done-sec" },
-            (0, import_react133.createElement)(
-              "div",
-              { className: "bt-cmap-todo-head" },
-              (0, import_react133.createElement)("span", { className: "bt-section-title" }, t("Done")),
-              (0, import_react133.createElement)("span", { className: "bt-cmap-todo-num" }, filteredDoneTodos.length),
-              !readOnly && !todoFilterNodeId ? (0, import_react133.createElement)("button", {
-                type: "button",
-                className: "bt-cmap-clear-btn",
-                disabled: todoBusy,
-                onClick: () => void mutateTodo({ action: "clear-done" })
-              }, t("Clear done")) : null
-            ),
-            (0, import_react133.createElement)(
-              "div",
-              { className: "bt-cmap-todo-list", role: "list" },
-              filteredDoneTodos.map((item) => (0, import_react133.createElement)(TodoRow, {
-                key: item.id,
-                item,
-                isGroup: isGroup2,
-                readOnly,
-                busy: todoBusy,
-                highlighted: false,
-                ...todoRowActions(item)
-              }))
-            )
-          ) : null
-        )
-      )
-    )
-  );
-}
-
 // src/client/browser-overlap.js
 function rectsOverlap(a, b2) {
   return a.width > 0 && a.height > 0 && b2.width > 0 && b2.height > 0 && a.left < b2.right && a.right > b2.left && a.top < b2.bottom && a.bottom > b2.top;
 }
 
 // src/client/browser-pane.js
-var import_react134 = require("react");
+var import_react133 = require("react");
 var import_react_dom23 = require("react-dom");
 init_i18n();
 attachSideAppView("canvas", {
   icon: CanvasIcon,
   label: ({ tab }) => t("Canvas: {path}", { path: tab.displayPath }),
-  render: ({ tab, mode, onMode, visible, actions }) => (0, import_react134.createElement)(CanvasView, { key: `canvas:${tab.key}`, tab, mode, onMode, visible, actions })
+  render: ({ tab, mode, onMode, visible, actions }) => (0, import_react133.createElement)(CanvasView, { key: `canvas:${tab.key}`, tab, mode, onMode, visible, actions })
 });
 attachSideAppView("reader", {
   icon: ReaderIcon,
   label: ({ tab }) => t("Reader: {path}", { path: tab.displayPath }),
-  render: ({ tab, mode, onMode, visible, actions, openFile }) => (0, import_react134.createElement)(ReaderView, { key: `reader:${tab.key}`, tab, mode, onMode, visible, actions, openFile })
+  render: ({ tab, mode, onMode, visible, actions, openFile }) => (0, import_react133.createElement)(ReaderView, { key: `reader:${tab.key}`, tab, mode, onMode, visible, actions, openFile })
 });
 attachSideAppView("live-preview", {
   icon: LivePreviewIcon,
   label: ({ tab }) => t("Live Preview: {target}", { target: tab.title || tab.displayPath }),
-  render: ({ tab, visible, actions, subject }) => (0, import_react134.createElement)(LivePreviewView, { key: `live-preview:${tab.key}`, tab, visible, actions, subject })
-});
-attachSideAppView("chat-map", {
-  icon: ThreadMapIcon,
-  label: () => t("Thread map"),
-  render: ({ subject, roster, actions, visible, useSessions, useSessionStatus }) => (0, import_react134.createElement)(ChatMapView, {
-    key: `chat-map:${roster?.byId?.[subject]?.id ?? roster?.roomsById?.[subject]?.id ?? subject}`,
-    subject,
-    roster,
-    actions,
-    visible,
-    useSessions,
-    useSessionStatus
-  })
+  render: ({ tab, visible, actions, subject }) => (0, import_react133.createElement)(LivePreviewView, { key: `live-preview:${tab.key}`, tab, visible, actions, subject })
 });
 var PANEL_LINGER_MS = 300;
 var WIDTH_KEY = STORAGE.browserWidth;
@@ -108779,10 +105902,10 @@ var READ_FLASH_MS = 2400;
 var EMPTY_PAGE = { url: "", title: "", favicon: null, loading: false, canGoBack: false, canGoForward: false, error: null, excerpt: "" };
 var EMPTY_TABS2 = { ids: [], active: null };
 var icon3 = (paths, strokeWidth = 1.5) => function BrowserIcon() {
-  return (0, import_react134.createElement)(
+  return (0, import_react133.createElement)(
     "svg",
     { width: 16, height: 16, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-    paths.map((d, index) => (0, import_react134.createElement)("path", { key: index, d }))
+    paths.map((d, index) => (0, import_react133.createElement)("path", { key: index, d }))
   );
 };
 var BackIcon = icon3(["M12.5 4.5L7 10l5.5 5.5"]);
@@ -108824,22 +105947,22 @@ var measureTabSpot = (box, node, isStickyBot) => {
 };
 function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active, sides, side: side2, workspace, files = [], fileKey = null, customApp = void 0, pinnedApps = [], onCloseSideApp = null, hasSubjectDetails = true, canBrowse, reading, onView, actions, useBrowserPages }) {
   const browserId = browserOwner ?? bot?.id ?? subject;
-  (0, import_react134.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
+  (0, import_react133.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
   const pages = useBrowserPages((map) => map);
   const labels2 = tabLabels(files);
   const wsTabs = workspace?.tabs ?? [];
   const wsActive = workspace?.active ?? null;
-  const [tabMenu, setTabMenu] = (0, import_react134.useState)(null);
-  const tabMenuRef = (0, import_react134.useRef)(null);
-  const wrap2 = (0, import_react134.useRef)(null);
-  const ind = (0, import_react134.useRef)(null);
-  const spot = (0, import_react134.useRef)(null);
-  const under = (0, import_react134.useRef)(null);
-  const isStickyBot = (0, import_react134.useRef)(false);
-  const watcher = (0, import_react134.useRef)(null);
-  const observed = (0, import_react134.useRef)(/* @__PURE__ */ new Set());
+  const [tabMenu, setTabMenu] = (0, import_react133.useState)(null);
+  const tabMenuRef = (0, import_react133.useRef)(null);
+  const wrap2 = (0, import_react133.useRef)(null);
+  const ind = (0, import_react133.useRef)(null);
+  const spot = (0, import_react133.useRef)(null);
+  const under = (0, import_react133.useRef)(null);
+  const isStickyBot = (0, import_react133.useRef)(false);
+  const watcher = (0, import_react133.useRef)(null);
+  const observed = (0, import_react133.useRef)(/* @__PURE__ */ new Set());
   useEscape(() => setTabMenu(null), Boolean(tabMenu), { priority: ESCAPE_PRIORITY.MENU });
-  (0, import_react134.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     if (!tabMenu) return void 0;
     const onDown = (event) => {
       if (tabMenuRef.current?.contains?.(event.target)) return;
@@ -108881,7 +106004,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       }
     }
   };
-  (0, import_react134.useLayoutEffect)(() => {
+  (0, import_react133.useLayoutEffect)(() => {
     const box = wrap2.current;
     const capsule3 = ind.current;
     if (!box || !capsule3) return void 0;
@@ -108916,7 +106039,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       trail.cancel();
     };
   }, [view, active, side2, wsActive, fileKey, stripKey]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     const box = wrap2.current;
     if (!box) return void 0;
     const observer2 = new ResizeObserver(() => {
@@ -108966,13 +106089,13 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
   }).map((key) => menuItemFor(key, actions, key === "browser" || key === "new-tab" ? browserId : subject));
   const extraItems = sideAppMenuItems(subject, actions, onView, workspace?.menuItems, { hasSubjectDetails });
   const items = extraItems.length > 0 ? baseItems.length > 0 ? [...baseItems, { sep: true }, ...extraItems] : extraItems : baseItems;
-  return (0, import_react134.createElement)(
+  return (0, import_react133.createElement)(
     "div",
     { className: "bt-ptabs", role: "tablist", "data-window-drag": true, "aria-label": t("Panel tabs") },
-    (0, import_react134.createElement)(
+    (0, import_react133.createElement)(
       "div",
       { className: "bt-ptabs-in", ref: wrap2 },
-      hasSubjectDetails ? (0, import_react134.createElement)(
+      hasSubjectDetails ? (0, import_react133.createElement)(
         "button",
         {
           type: "button",
@@ -108982,13 +106105,13 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           title: bot?.name ?? roomSubject?.name ?? t("Details"),
           onClick: () => onView("details")
         },
-        bot ? (0, import_react134.createElement)(BotMark, { bot, size: 20, state: reading ? "searching" : "idle" }) : null,
-        view === "details" || !bot ? (0, import_react134.createElement)("span", { className: "bt-ptab-name" }, bot?.name ?? roomSubject?.name ?? t("Details")) : null
+        bot ? (0, import_react133.createElement)(BotMark, { bot, size: 20, state: reading ? "searching" : "idle" }) : null,
+        view === "details" || !bot ? (0, import_react133.createElement)("span", { className: "bt-ptab-name" }, bot?.name ?? roomSubject?.name ?? t("Details")) : null
       ) : null,
       ids.map((tabId) => {
         const page = pages[tabId] ?? EMPTY_PAGE;
         const on = view === "browser" && tabId === active;
-        return (0, import_react134.createElement)(
+        return (0, import_react133.createElement)(
           "div",
           {
             key: tabId,
@@ -108997,7 +106120,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on || void 0,
             className: "bt-ptab-wrap"
           },
-          (0, import_react134.createElement)(
+          (0, import_react133.createElement)(
             "button",
             {
               type: "button",
@@ -109016,10 +106139,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 }
               }
             },
-            (0, import_react134.createElement)(Favicon, { src: page.favicon, className: "bt-ptab-fav" }),
-            (0, import_react134.createElement)("span", { className: "bt-ptab-title" }, tabLabel(page))
+            (0, import_react133.createElement)(Favicon, { src: page.favicon, className: "bt-ptab-fav" }),
+            (0, import_react133.createElement)("span", { className: "bt-ptab-title" }, tabLabel(page))
           ),
-          (0, import_react134.createElement)("button", {
+          (0, import_react133.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close tab"),
@@ -109032,7 +106155,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       }),
       sides.map((chat) => {
         const on = view === "side" && chat.id === side2;
-        return (0, import_react134.createElement)(
+        return (0, import_react133.createElement)(
           "div",
           {
             key: chat.id,
@@ -109041,7 +106164,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on || void 0,
             className: "bt-ptab-wrap bt-ptab-side"
           },
-          (0, import_react134.createElement)(
+          (0, import_react133.createElement)(
             "button",
             {
               type: "button",
@@ -109057,10 +106180,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 }
               }
             },
-            (0, import_react134.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react134.createElement)(SideIcon)),
-            (0, import_react134.createElement)("span", { className: "bt-ptab-title" }, sideTitle(chat))
+            (0, import_react133.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react133.createElement)(SideIcon)),
+            (0, import_react133.createElement)("span", { className: "bt-ptab-title" }, sideTitle(chat))
           ),
-          (0, import_react134.createElement)("button", {
+          (0, import_react133.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close side chat"),
@@ -109074,7 +106197,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       wsTabs.map((tab, tabIndex) => {
         const on = view === "workspace" && tab.id === wsActive;
         const closable = tab.closable !== false;
-        return (0, import_react134.createElement)(
+        return (0, import_react133.createElement)(
           "div",
           {
             key: `ws:${tab.id}`,
@@ -109083,7 +106206,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on || void 0,
             className: closable ? "bt-ptab-wrap bt-ptab-ws" : "bt-ptab-wrap bt-ptab-ws bt-ptab-fixed"
           },
-          (0, import_react134.createElement)(
+          (0, import_react133.createElement)(
             "button",
             {
               type: "button",
@@ -109107,10 +106230,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 setTabMenu({ tabId: tab.id, index: tabIndex, closable, x: event.clientX, y: event.clientY });
               }
             },
-            tab.icon ? (0, import_react134.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react134.createElement)(tab.icon)) : null,
-            (0, import_react134.createElement)("span", { className: "bt-ptab-title" }, tab.label)
+            tab.icon ? (0, import_react133.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react133.createElement)(tab.icon)) : null,
+            (0, import_react133.createElement)("span", { className: "bt-ptab-title" }, tab.label)
           ),
-          closable ? (0, import_react134.createElement)("button", {
+          closable ? (0, import_react133.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close tab"),
@@ -109125,7 +106248,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
         const on = isFileApp(view) && file.key === fileKey;
         const Icon = getSideApp(file.app)?.icon ?? FileIcon;
         const label = labels2.get(file.key) ?? file.displayPath;
-        return (0, import_react134.createElement)(
+        return (0, import_react133.createElement)(
           "div",
           {
             key: file.key,
@@ -109134,7 +106257,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on || void 0,
             className: "bt-ptab-wrap bt-ptab-side"
           },
-          (0, import_react134.createElement)(
+          (0, import_react133.createElement)(
             "button",
             {
               type: "button",
@@ -109150,10 +106273,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 }
               }
             },
-            (0, import_react134.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react134.createElement)(Icon)),
-            (0, import_react134.createElement)("span", { className: "bt-ptab-title" }, label)
+            (0, import_react133.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react133.createElement)(Icon)),
+            (0, import_react133.createElement)("span", { className: "bt-ptab-title" }, label)
           ),
-          (0, import_react134.createElement)("button", {
+          (0, import_react133.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close file tab"),
@@ -109177,7 +106300,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           const Icon = typeof app.icon === "function" ? app.icon : FileIcon;
           const label = typeof app.label === "function" ? app.label({ subject }) : app.title ?? app.label ?? app.id;
           const on = view === app.id;
-          return (0, import_react134.createElement)(
+          return (0, import_react133.createElement)(
             "div",
             {
               key: `side-app:${app.id}`,
@@ -109186,7 +106309,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
               "data-selected": on || void 0,
               className: "bt-ptab-wrap bt-ptab-side"
             },
-            (0, import_react134.createElement)(
+            (0, import_react133.createElement)(
               "button",
               {
                 type: "button",
@@ -109203,10 +106326,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                   else actions.closePanel?.();
                 }
               },
-              (0, import_react134.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react134.createElement)(Icon)),
-              (0, import_react134.createElement)("span", { className: "bt-ptab-title" }, label)
+              (0, import_react133.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react133.createElement)(Icon)),
+              (0, import_react133.createElement)("span", { className: "bt-ptab-title" }, label)
             ),
-            (0, import_react134.createElement)("button", {
+            (0, import_react133.createElement)("button", {
               type: "button",
               className: "bt-ptab-x",
               "aria-label": t("Close tab"),
@@ -109220,7 +106343,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           );
         });
       })(),
-      (0, import_react134.createElement)("span", { ref: ind, className: "bt-ptab-ind", "aria-hidden": true })
+      (0, import_react133.createElement)("span", { ref: ind, className: "bt-ptab-ind", "aria-hidden": true })
     ),
     tabMenu ? (() => {
       const otherClosable = wsTabs.filter((item) => item.id !== tabMenu.tabId && item.closable !== false);
@@ -109237,7 +106360,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       };
       const left = typeof window !== "undefined" ? Math.max(8, Math.min(tabMenu.x, window.innerWidth - 180)) : tabMenu.x;
       const top = typeof window !== "undefined" ? Math.max(8, Math.min(tabMenu.y, window.innerHeight - 130)) : tabMenu.y;
-      const menuNode = (0, import_react134.createElement)(
+      const menuNode = (0, import_react133.createElement)(
         "div",
         {
           ref: tabMenuRef,
@@ -109246,7 +106369,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           "aria-label": t("Tab actions"),
           style: { left, top }
         },
-        (0, import_react134.createElement)("button", {
+        (0, import_react133.createElement)("button", {
           type: "button",
           role: "menuitem",
           className: "bt-menu-item",
@@ -109256,30 +106379,30 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             setTabMenu(null);
             workspace?.onCloseTab?.(tabMenu.tabId);
           }
-        }, (0, import_react134.createElement)("span", { className: "bt-menu-label" }, t("Close"))),
-        (0, import_react134.createElement)("button", {
+        }, (0, import_react133.createElement)("span", { className: "bt-menu-label" }, t("Close"))),
+        (0, import_react133.createElement)("button", {
           type: "button",
           role: "menuitem",
           className: "bt-menu-item",
           "data-tab-action": "close-others",
           disabled: otherClosable.length === 0,
           onClick: closeOthers
-        }, (0, import_react134.createElement)("span", { className: "bt-menu-label" }, t("Close Others"))),
-        (0, import_react134.createElement)("button", {
+        }, (0, import_react133.createElement)("span", { className: "bt-menu-label" }, t("Close Others"))),
+        (0, import_react133.createElement)("button", {
           type: "button",
           role: "menuitem",
           className: "bt-menu-item",
           "data-tab-action": "close-right",
           disabled: rightClosable.length === 0,
           onClick: closeToRight
-        }, (0, import_react134.createElement)("span", { className: "bt-menu-label" }, t("Close to Right")))
+        }, (0, import_react133.createElement)("span", { className: "bt-menu-label" }, t("Close to Right")))
       );
       const portalTarget = typeof document !== "undefined" && document?.body ? document.body : null;
       return portalTarget ? (0, import_react_dom23.createPortal)(menuNode, portalTarget) : menuNode;
     })() : null,
     // `+` sits right after the tabs (and pins before Close on overflow); Close stays right-aligned.
-    items.length > 0 ? (0, import_react134.createElement)(PanelMenu, { items, className: "bt-ptab-new", "aria-label": t("New tab") }) : null,
-    (0, import_react134.createElement)("button", { type: "button", className: "bt-icon-btn bt-ptab-close", "aria-label": t("Close panel"), title: t("Close panel"), onClick: () => actions.closePanel() }, (0, import_react134.createElement)(CloseIcon3))
+    items.length > 0 ? (0, import_react133.createElement)(PanelMenu, { items, className: "bt-ptab-new", "aria-label": t("New tab") }) : null,
+    (0, import_react133.createElement)("button", { type: "button", className: "bt-icon-btn bt-ptab-close", "aria-label": t("Close panel"), title: t("Close panel"), onClick: () => actions.closePanel() }, (0, import_react133.createElement)(CloseIcon3))
   );
 }
 var OVERLAY_SELECTOR = '[role="dialog"],[role="menu"],[role="listbox"]';
@@ -109309,11 +106432,11 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
   const browserId = ownerId ?? bot?.id ?? "";
   const page = useBrowserPages((pages) => pages[tabId ?? ""]) ?? EMPTY_PAGE;
   const pageUrl = visibleUrl(page.url);
-  const frame3 = (0, import_react134.useRef)(null);
-  const input = (0, import_react134.useRef)(null);
-  const importBoxRef = (0, import_react134.useRef)(null);
-  const [draft, setDraft] = (0, import_react134.useState)(null);
-  const [covered, setCovered] = (0, import_react134.useState)(false);
+  const frame3 = (0, import_react133.useRef)(null);
+  const input = (0, import_react133.useRef)(null);
+  const importBoxRef = (0, import_react133.useRef)(null);
+  const [draft, setDraft] = (0, import_react133.useState)(null);
+  const [covered, setCovered] = (0, import_react133.useState)(false);
   const imports = bot ? actions.browserImport : void 0;
   const {
     flow,
@@ -109345,7 +106468,7 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
   const importStageKey = flow === null ? null : flow === "menu" ? "menu" : flow.stage;
   useMorph(importBoxRef, importStageKey);
   const showGuest = landed && !leaving && !covered && Boolean(pageUrl) && !page.error && flow === null;
-  (0, import_react134.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     let raf = 0;
     const update = () => {
       raf = 0;
@@ -109368,7 +106491,7 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
       window.removeEventListener("resize", schedule);
     };
   }, []);
-  (0, import_react134.useLayoutEffect)(() => {
+  (0, import_react133.useLayoutEffect)(() => {
     const element = frame3.current;
     if (!element || leaving || !tabId) {
       void actions.browserShow(null);
@@ -109394,7 +106517,7 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
       window.removeEventListener("resize", schedule);
     };
   }, [tabId, showGuest, leaving]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     setDraft(null);
     if (landed && !pageUrl) input.current?.focus();
   }, [tabId, landed]);
@@ -109416,43 +106539,43 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
   const secure = /^https:/i.test(pageUrl);
   const paneMode = browserPaneMode(browserSlot, hold);
   const viewLabel = bot ? t("{name}'s browser", { name: bot.name }) : t("Browser");
-  return (0, import_react134.createElement)(
+  return (0, import_react133.createElement)(
     "div",
     { className: "bt-panel-view bt-panel-browser", "aria-label": viewLabel },
-    bot && actions.browserTakeover && paneMode.showTakeover ? (0, import_react134.createElement)(
+    bot && actions.browserTakeover && paneMode.showTakeover ? (0, import_react133.createElement)(
       "div",
       { className: "bt-browser-takeover", "data-held": hold?.by === "user" || void 0 },
-      (0, import_react134.createElement)("span", null, hold?.by === "user" ? t("You control this browser") : hold?.by === "bot" ? t("The Bot handed this browser to you: {reason}", { reason: hold.reason }) : t("The Bot controls this browser")),
-      hold?.by ? (0, import_react134.createElement)("button", { type: "button", onClick: () => void actions.browserGiveBack(bot.id) }, t("Give back")) : (0, import_react134.createElement)(
+      (0, import_react133.createElement)("span", null, hold?.by === "user" ? t("You control this browser") : hold?.by === "bot" ? t("The Bot handed this browser to you: {reason}", { reason: hold.reason }) : t("The Bot controls this browser")),
+      hold?.by ? (0, import_react133.createElement)("button", { type: "button", onClick: () => void actions.browserGiveBack(bot.id) }, t("Give back")) : (0, import_react133.createElement)(
         "span",
         { className: "bt-browser-takeover-actions" },
-        (0, import_react134.createElement)("button", { type: "button", onClick: () => void actions.browserTakeover(bot.id) }, t("Take over")),
-        (0, import_react134.createElement)("button", { type: "button", onClick: () => void actions.browserStop(bot.id) }, t("Stop"))
+        (0, import_react133.createElement)("button", { type: "button", onClick: () => void actions.browserTakeover(bot.id) }, t("Take over")),
+        (0, import_react133.createElement)("button", { type: "button", onClick: () => void actions.browserStop(bot.id) }, t("Stop"))
       )
-    ) : bot && paneMode.isExternal ? (0, import_react134.createElement)(
+    ) : bot && paneMode.isExternal ? (0, import_react133.createElement)(
       "div",
       { className: "bt-browser-takeover", "data-external": "" },
-      (0, import_react134.createElement)("span", null, t("{name} opens in an external window, not this sidebar", { name: paneMode.activeLabel })),
-      actions.openSettings ? (0, import_react134.createElement)("button", { type: "button", onClick: () => actions.openSettings("plugins", "browser") }, t("Switch")) : null
+      (0, import_react133.createElement)("span", null, t("{name} opens in an external window, not this sidebar", { name: paneMode.activeLabel })),
+      actions.openSettings ? (0, import_react133.createElement)("button", { type: "button", onClick: () => actions.openSettings("plugins", "browser") }, t("Switch")) : null
     ) : null,
-    (0, import_react134.createElement)(
+    (0, import_react133.createElement)(
       "div",
       { className: "bt-browser-bar" },
-      (0, import_react134.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Back"), title: t("Back"), disabled: !page.canGoBack, onClick: () => actions.browserCommand(tabId, "back") }, (0, import_react134.createElement)(BackIcon)),
-      (0, import_react134.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Forward"), title: t("Forward"), disabled: !page.canGoForward, onClick: () => actions.browserCommand(tabId, "forward") }, (0, import_react134.createElement)(ForwardIcon)),
-      (0, import_react134.createElement)("button", {
+      (0, import_react133.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Back"), title: t("Back"), disabled: !page.canGoBack, onClick: () => actions.browserCommand(tabId, "back") }, (0, import_react133.createElement)(BackIcon)),
+      (0, import_react133.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Forward"), title: t("Forward"), disabled: !page.canGoForward, onClick: () => actions.browserCommand(tabId, "forward") }, (0, import_react133.createElement)(ForwardIcon)),
+      (0, import_react133.createElement)("button", {
         type: "button",
         className: "bt-icon-btn",
         disabled: !pageUrl,
         "aria-label": page.loading ? t("Stop") : t("Reload"),
         title: page.loading ? t("Stop") : t("Reload"),
         onClick: () => actions.browserCommand(tabId, page.loading ? "stop" : "reload")
-      }, (0, import_react134.createElement)(page.loading ? StopIcon2 : ReloadIcon)),
-      (0, import_react134.createElement)(
+      }, (0, import_react133.createElement)(page.loading ? StopIcon2 : ReloadIcon)),
+      (0, import_react133.createElement)(
         "form",
         { className: "bt-browser-address", onSubmit: go, "data-editing": editing || void 0 },
-        (0, import_react134.createElement)("span", { className: "bt-browser-scheme", "aria-hidden": true }, (0, import_react134.createElement)(secure && !editing ? LockIcon2 : GlobeIcon2)),
-        (0, import_react134.createElement)("input", {
+        (0, import_react133.createElement)("span", { className: "bt-browser-scheme", "aria-hidden": true }, (0, import_react133.createElement)(secure && !editing ? LockIcon2 : GlobeIcon2)),
+        (0, import_react133.createElement)("input", {
           ref: input,
           type: "text",
           spellCheck: false,
@@ -109479,7 +106602,7 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
           }
         })
       ),
-      (0, import_react134.createElement)("button", {
+      (0, import_react133.createElement)("button", {
         type: "button",
         className: "bt-icon-btn",
         "aria-label": t("Open in system browser"),
@@ -109495,15 +106618,15 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
             window.open(pageUrl, "_blank", "noopener,noreferrer");
           }
         }
-      }, (0, import_react134.createElement)(OpenExternalIcon)),
-      (0, import_react134.createElement)("button", {
+      }, (0, import_react133.createElement)(OpenExternalIcon)),
+      (0, import_react133.createElement)("button", {
         type: "button",
         className: "bt-icon-btn",
         "aria-label": t("New browser tab"),
         title: t("New browser tab"),
         onClick: () => actions.browserNewTab(browserId)
-      }, (0, import_react134.createElement)(PlusTabIcon)),
-      imports ? (0, import_react134.createElement)("button", {
+      }, (0, import_react133.createElement)(PlusTabIcon)),
+      imports ? (0, import_react133.createElement)("button", {
         type: "button",
         className: "bt-icon-btn bt-import-btn",
         "aria-label": t("Import cookies"),
@@ -109515,13 +106638,13 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
           if (flow !== null) cancelImport();
           else openImport();
         }
-      }, (0, import_react134.createElement)(ImportIcon)) : null,
-      page.loading ? (0, import_react134.createElement)("span", { className: "bt-browser-progress", "aria-hidden": true }) : null
+      }, (0, import_react133.createElement)(ImportIcon)) : null,
+      page.loading ? (0, import_react133.createElement)("span", { className: "bt-browser-progress", "aria-hidden": true }) : null
     ),
-    (0, import_react134.createElement)(
+    (0, import_react133.createElement)(
       "div",
       { ref: frame3, className: "bt-browser-frame", "data-guest": showGuest || void 0 },
-      flow !== null ? (0, import_react134.createElement)(
+      flow !== null ? (0, import_react133.createElement)(
         "div",
         {
           className: "bt-import-card",
@@ -109531,10 +106654,10 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
             else cancelImport();
           }
         },
-        (0, import_react134.createElement)(
+        (0, import_react133.createElement)(
           "div",
           { ref: importBoxRef, className: "bt-import-box", "data-stage": importStageKey },
-          flow === "menu" ? (0, import_react134.createElement)(ImportMenu, {
+          flow === "menu" ? (0, import_react133.createElement)(ImportMenu, {
             sources,
             lastSourceId,
             loading: loadingSources,
@@ -109544,7 +106667,7 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
             onPaste: openPaste,
             onSource: pickSource,
             onClose: cancelImport
-          }) : (0, import_react134.createElement)(ImportCard, {
+          }) : (0, import_react133.createElement)(ImportCard, {
             flow,
             page,
             busy,
@@ -109563,27 +106686,27 @@ function BrowserView({ bot, ownerId, tabId, leaving, landed, actions, useBrowser
           })
         )
       ) : null,
-      flow === null && page.error ? (0, import_react134.createElement)(
+      flow === null && page.error ? (0, import_react133.createElement)(
         "div",
         { className: "bt-browser-empty" },
-        (0, import_react134.createElement)("div", { className: "bt-browser-empty-title" }, t("This page didn’t load")),
-        (0, import_react134.createElement)("div", { className: "bt-browser-empty-text" }, t(page.error)),
-        pageUrl ? (0, import_react134.createElement)("button", { type: "button", className: "bt-browser-retry", onClick: () => {
+        (0, import_react133.createElement)("div", { className: "bt-browser-empty-title" }, t("This page didn’t load")),
+        (0, import_react133.createElement)("div", { className: "bt-browser-empty-text" }, t(page.error)),
+        pageUrl ? (0, import_react133.createElement)("button", { type: "button", className: "bt-browser-retry", onClick: () => {
           void actions.browserNavigate(tabId, pageUrl);
         } }, t("Try again")) : null
-      ) : flow === null && !pageUrl ? (0, import_react134.createElement)(
+      ) : flow === null && !pageUrl ? (0, import_react133.createElement)(
         "div",
         { className: "bt-browser-empty" },
-        bot ? (0, import_react134.createElement)(BotMark, { bot, size: 48, state: "idle", live: true }) : (0, import_react134.createElement)("span", { className: "bt-browser-empty-icon", "aria-hidden": true }, (0, import_react134.createElement)(GlobeIcon2)),
-        (0, import_react134.createElement)("div", { className: "bt-browser-empty-title" }, bot ? t("{name}'s browser", { name: bot.name }) : t("Browser")),
-        (0, import_react134.createElement)("div", { className: "bt-browser-empty-text" }, bot ? paneMode.isExternal ? t("{plugin} runs in an external window, so {name} does not use pages opened here. Switch to a built-in browser plugin to browse in this sidebar.", { plugin: paneMode.activeLabel, name: bot.name }) : t("Open a page here and {name} can read it with you. Logins and cookies stay with {name}; other Bots never see them.", { name: bot.name }) : t("Open a page beside your session. Enter an address above to get started.")),
-        bot && paneMode.isExternal ? actions.openSettings ? (0, import_react134.createElement)("button", { type: "button", className: "bt-browser-retry", onClick: () => actions.openSettings("plugins", "browser") }, t("Switch browser plugin")) : null : bot && imports ? (0, import_react134.createElement)("button", { type: "button", className: "bt-browser-retry", onClick: openImport }, t("Import cookies")) : null
+        bot ? (0, import_react133.createElement)(BotMark, { bot, size: 48, state: "idle", live: true }) : (0, import_react133.createElement)("span", { className: "bt-browser-empty-icon", "aria-hidden": true }, (0, import_react133.createElement)(GlobeIcon2)),
+        (0, import_react133.createElement)("div", { className: "bt-browser-empty-title" }, bot ? t("{name}'s browser", { name: bot.name }) : t("Browser")),
+        (0, import_react133.createElement)("div", { className: "bt-browser-empty-text" }, bot ? paneMode.isExternal ? t("{plugin} runs in an external window, so {name} does not use pages opened here. Switch to a built-in browser plugin to browse in this sidebar.", { plugin: paneMode.activeLabel, name: bot.name }) : t("Open a page here and {name} can read it with you. Logins and cookies stay with {name}; other Bots never see them.", { name: bot.name }) : t("Open a page beside your session. Enter an address above to get started.")),
+        bot && paneMode.isExternal ? actions.openSettings ? (0, import_react133.createElement)("button", { type: "button", className: "bt-browser-retry", onClick: () => actions.openSettings("plugins", "browser") }, t("Switch browser plugin")) : null : bot && imports ? (0, import_react133.createElement)("button", { type: "button", className: "bt-browser-retry", onClick: openImport }, t("Import cookies")) : null
       ) : null
     )
   );
 }
 function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserTabs, useBrowserPages, useBrowserHolds, useComputer, workspace, fileTabs = [] }) {
-  (0, import_react134.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
+  (0, import_react133.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
   const bot = roster.byId[pane.id];
   const roomSubject = roster.roomsById?.[pane.id];
   const subjectId = bot?.id ?? roomSubject?.id ?? pane.id;
@@ -109598,8 +106721,8 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const fileTab = isFileApp(pane.view) ? fileTabs.find((tab) => tab.key === pane.fileTab && tab.app === pane.view) : void 0;
   const registeredView = getSideApp(pane.view);
   const customSideApp = registeredView && (registeredView.source === "plugin" || registeredView.menu === true) && !registeredView.files && typeof registeredView.render === "function" && isSideAppAvailable(registeredView, { hasSubjectDetails }) ? registeredView : void 0;
-  const [openAppIds, setOpenAppIds] = (0, import_react134.useState)(() => customSideApp ? [customSideApp.id] : []);
-  (0, import_react134.useEffect)(() => {
+  const [openAppIds, setOpenAppIds] = (0, import_react133.useState)(() => customSideApp ? [customSideApp.id] : []);
+  (0, import_react133.useEffect)(() => {
     if (!customSideApp) return;
     setOpenAppIds((prev) => prev.includes(customSideApp.id) ? prev : [...prev, customSideApp.id]);
   }, [customSideApp?.id]);
@@ -109617,57 +106740,57 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const active = tabState.active;
   const page = useBrowserPages((pages) => (active ? pages[active] : null) ?? EMPTY_PAGE);
   const hold = useBrowserHolds?.((map) => bot ? map[bot.id] ?? null : null) ?? null;
-  const root = (0, import_react134.useRef)(null);
+  const root = (0, import_react133.useRef)(null);
   useInert(root, covered);
-  const [flight] = (0, import_react134.useState)(() => createFlight({ shape: SPRING_SHAPE }));
-  const intent = (0, import_react134.useRef)(null);
-  const [landed, setLanded] = (0, import_react134.useState)(false);
-  const [settling, setSettling] = (0, import_react134.useState)(false);
-  const [width, setWidth] = (0, import_react134.useState)(savedWidth);
-  const [dragging, setDragging] = (0, import_react134.useState)(false);
-  const [resizing, setResizing] = (0, import_react134.useState)(false);
+  const [flight] = (0, import_react133.useState)(() => createFlight({ shape: SPRING_SHAPE }));
+  const intent = (0, import_react133.useRef)(null);
+  const [landed, setLanded] = (0, import_react133.useState)(false);
+  const [settling, setSettling] = (0, import_react133.useState)(false);
+  const [width, setWidth] = (0, import_react133.useState)(savedWidth);
+  const [dragging, setDragging] = (0, import_react133.useState)(false);
+  const [resizing, setResizing] = (0, import_react133.useState)(false);
   const instant = dragging || resizing;
-  const [reading, setReading] = (0, import_react134.useState)(false);
+  const [reading, setReading] = (0, import_react133.useState)(false);
   const defaultWidth = defaultWidthOf(view);
   const panelWidth = fitWidth(width ?? defaultWidth, widthRange(view, room2));
-  (0, import_react134.useLayoutEffect)(() => {
+  (0, import_react133.useLayoutEffect)(() => {
     if (width !== null) return;
     if (view !== "details" && view !== "side") setWidth(defaultWidthOf(view));
   }, [view, width]);
-  (0, import_react134.useLayoutEffect)(() => {
+  (0, import_react133.useLayoutEffect)(() => {
     chatRoom.hold(instant);
   }, [instant]);
-  const [last, setLast] = (0, import_react134.useState)({ view, width: panelWidth });
+  const [last, setLast] = (0, import_react133.useState)({ view, width: panelWidth });
   if (last.view !== view || last.width !== panelWidth) {
     setLast({ view, width: panelWidth });
     if (last.view !== view) setSettling(last.width !== panelWidth && !instant && !overlay);
   }
-  const shownView = (0, import_react134.useRef)(view);
-  (0, import_react134.useLayoutEffect)(() => {
+  const shownView = (0, import_react133.useRef)(view);
+  (0, import_react133.useLayoutEffect)(() => {
     const switched = settling && shownView.current !== view;
     shownView.current = view;
     if (switched) chatRoom.hold(true);
     chatRoom.setRight(leaving || overlay ? null : panelWidth);
     if (switched) chatRoom.hold(false);
   }, [view, panelWidth, leaving, overlay]);
-  const dragCleanup = (0, import_react134.useRef)(null);
+  const dragCleanup = (0, import_react133.useRef)(null);
   useEscape(() => actions.closeOverlay(), !leaving, { priority: ESCAPE_PRIORITY.PANEL });
-  const opener2 = (0, import_react134.useRef)(null);
-  (0, import_react134.useLayoutEffect)(() => {
+  const opener2 = (0, import_react133.useRef)(null);
+  (0, import_react133.useLayoutEffect)(() => {
     opener2.current = openerBeforeOpen({ panel: root.current, active: typeof document === "undefined" ? null : document.activeElement });
   }, []);
-  (0, import_react134.useLayoutEffect)(() => {
+  (0, import_react133.useLayoutEffect)(() => {
     if (!leaving || typeof document === "undefined") return;
     const target = focusTargetOnClose({ panel: root.current, active: document.activeElement, opener: opener2.current, find: (selector) => document.querySelector(selector) });
     target?.focus?.({ preventScroll: true });
   }, [leaving]);
-  (0, import_react134.useEffect)(() => () => {
+  (0, import_react133.useEffect)(() => () => {
     dragCleanup.current?.();
     chatRoom.setRight(null);
     chatRoom.hold(false);
   }, []);
-  const mounted2 = (0, import_react134.useRef)(false);
-  (0, import_react134.useEffect)(() => {
+  const mounted2 = (0, import_react133.useRef)(false);
+  (0, import_react133.useEffect)(() => {
     if (!mounted2.current) {
       mounted2.current = true;
       return void 0;
@@ -109676,32 +106799,32 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     const timer3 = setTimeout(() => setResizing(false), 160);
     return () => clearTimeout(timer3);
   }, [room2]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     if (!settling) return void 0;
     const timer3 = setTimeout(() => setSettling(false), SPRING_SHAPE.duration + 40);
     return () => clearTimeout(timer3);
   }, [settling, view]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     const timer3 = setTimeout(() => setLanded(true), 360);
     return () => clearTimeout(timer3);
   }, []);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     if (canBrowse && browserOwner) actions.browserEnsure(browserOwner);
   }, [browserOwner, canBrowse]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     if (view === "browser" && (active === null || !tabState.ids.includes(active))) {
       if (workspace !== void 0 && hasWs) actions.setPanelView("workspace");
       else if (hasSubjectDetails) actions.setPanelView("details");
       else actions.closePanel?.();
     }
   }, [view, active, tabState.ids.length, workspace, hasWs, hasSubjectDetails]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     if (pane.view === "side" && sideChat === void 0) actions.setPanelView("details");
   }, [pane.view, sideChat]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     if (isFileApp(pane.view) && fileTab === void 0) actions.setPanelView("details");
   }, [pane.view, fileTab]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     if (leaving) return;
     const hasBrowser = canBrowse && (pane.view === "browser" || tabState.ids.length > 0);
     if (workspace !== void 0 && !hasSubjectDetails && !hasWs && !hasBrowser && customSideApp === void 0) {
@@ -109713,13 +106836,13 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     else if (hasSubjectDetails) actions.setPanelView("details");
     else actions.closePanel?.();
   }, [leaving, workspace, pane.view, hasWs, hasSubjectDetails, canBrowse, tabState.ids.length, customSideApp]);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     if (view !== "browser" || leaving) void actions.browserShow?.(null);
   }, [view, leaving]);
-  (0, import_react134.useEffect)(() => () => {
+  (0, import_react133.useEffect)(() => () => {
     void actions.browserShow?.(null);
   }, []);
-  (0, import_react134.useEffect)(() => {
+  (0, import_react133.useEffect)(() => {
     if (!page.readAt || Date.now() - page.readAt > READ_FLASH_MS) return void 0;
     setReading(true);
     const timer3 = setTimeout(() => setReading(false), READ_FLASH_MS);
@@ -109766,11 +106889,11 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     beginSwitch(next);
     actions.setPanelView(next);
   };
-  const viewRef = (0, import_react134.useRef)(view);
+  const viewRef = (0, import_react133.useRef)(view);
   viewRef.current = view;
-  const beginSwitchRef = (0, import_react134.useRef)(beginSwitch);
+  const beginSwitchRef = (0, import_react133.useRef)(beginSwitch);
   beginSwitchRef.current = beginSwitch;
-  const panelActions = (0, import_react134.useMemo)(() => {
+  const panelActions = (0, import_react133.useMemo)(() => {
     const next = { ...actions };
     for (const name of ["openBrowser", "browserNewTab", "browserPick"]) {
       if (actions[name]) next[name] = (...args) => {
@@ -109792,7 +106915,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     }
     return next;
   }, [actions]);
-  (0, import_react134.useLayoutEffect)(() => {
+  (0, import_react133.useLayoutEffect)(() => {
     const note = intent.current;
     intent.current = null;
     const current2 = note !== null && note.next === view && note.id === subjectId && performance.now() - note.at < INTENT_MS && !instant && !leaving && !reducedMotion();
@@ -109807,10 +106930,10 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     }
     flight.begin({ panel: root.current, end: note.end, node: note.node, from: note.from });
   }, [view, subjectId]);
-  (0, import_react134.useLayoutEffect)(() => {
+  (0, import_react133.useLayoutEffect)(() => {
     if (instant || leaving) flight.finish();
   }, [instant, leaving]);
-  (0, import_react134.useEffect)(() => flight.finish, []);
+  (0, import_react133.useEffect)(() => flight.finish, []);
   const startResize = (event) => {
     if (event.button !== 0 || leaving || overlay) return;
     event.preventDefault();
@@ -109866,7 +106989,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const viewLabel = view === "browser" ? bot ? t("{name}'s browser", { name: bot.name }) : t("Browser") : view === "side" ? t("Side chat") : fileTab ? activeFileLabel : customSideApp ? customAppLabel : view === "workspace" ? activeWsTab?.label || t("Workspace") : t("Conversation details");
   const setMode = (mode) => actions.setSideAppMode(pane.id, fileTab.key, mode);
   const openFile = (path2) => actions.openSideApp(pane.id, { v: 1, app: "reader", workspaceTag: fileTab.workspaceTag, displayPath: path2, sessionId: fileTab.sessionId });
-  return (0, import_react134.createElement)(
+  return (0, import_react133.createElement)(
     "aside",
     {
       ref: root,
@@ -109884,11 +107007,11 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
         if (event.target === event.currentTarget) setLanded(true);
       }
     },
-    leaving || overlay ? null : (0, import_react134.createElement)("div", { className: "bt-panel-grip", role: "separator", "aria-orientation": "vertical", "aria-label": t("Resize panel"), onPointerDown: startResize }),
+    leaving || overlay ? null : (0, import_react133.createElement)("div", { className: "bt-panel-grip", role: "separator", "aria-orientation": "vertical", "aria-label": t("Resize panel"), onPointerDown: startResize }),
     // Over the whole window while dragging: the cursor stays a resize cursor and the
     // pages underneath (the chat, the guest) see no pointer.
-    dragging ? (0, import_react_dom23.createPortal)((0, import_react134.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
-    hasStrip ? (0, import_react134.createElement)(PanelStrip, {
+    dragging ? (0, import_react_dom23.createPortal)((0, import_react133.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
+    hasStrip ? (0, import_react133.createElement)(PanelStrip, {
       bot,
       roomSubject,
       subject: pane.id,
@@ -109911,15 +107034,15 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
       actions: panelActions,
       useBrowserPages
     }) : null,
-    hasWs ? (0, import_react134.createElement)(
+    hasWs ? (0, import_react133.createElement)(
       "div",
       { key: "workspace", className: "bt-panel-view bt-panel-workspace", hidden: view !== "workspace" },
       workspace.render(workspace.active, view === "workspace")
     ) : null,
-    view === "workspace" ? !hasWs ? (0, import_react134.createElement)("div", { key: "workspace-empty", className: "bt-panel-view bt-panel-workspace" }) : null : view === "browser" && browserOwner ? (0, import_react134.createElement)(BrowserView, { key: `browser:${active}`, bot, ownerId: browserOwner, tabId: active, leaving, landed: landed && !settling, actions, useBrowserPages, hold, browserSlot: roster.plugins?.slots?.browser }) : fileTab && typeof activeFileApp?.render === "function" ? activeFileApp.render({ tab: fileTab, mode: fileTab.mode, onMode: setMode, visible: !leaving, actions: panelActions, openFile, roster, subject: pane.id }) : customSideApp ? (0, import_react134.createElement)("div", { key: `side-app:${customSideApp.id}`, className: "bt-panel-view" }, customSideApp.render({ subject: pane.id, roster, actions: panelActions, visible: !leaving, useSessions, useSessionStatus })) : view === "side" && sideChat ? (0, import_react134.createElement)("div", { key: `side:${sideChat.id}`, className: "bt-panel-view" }, (0, import_react134.createElement)(SideChatView, { subject: pane.id, chat: sideChat, roster, actions: panelActions })) : hasSubjectDetails || workspace === void 0 ? (0, import_react134.createElement)(
+    view === "workspace" ? !hasWs ? (0, import_react133.createElement)("div", { key: "workspace-empty", className: "bt-panel-view bt-panel-workspace" }) : null : view === "browser" && browserOwner ? (0, import_react133.createElement)(BrowserView, { key: `browser:${active}`, bot, ownerId: browserOwner, tabId: active, leaving, landed: landed && !settling, actions, useBrowserPages, hold, browserSlot: roster.plugins?.slots?.browser }) : fileTab && typeof activeFileApp?.render === "function" ? activeFileApp.render({ tab: fileTab, mode: fileTab.mode, onMode: setMode, visible: !leaving, actions: panelActions, openFile, roster, subject: pane.id }) : customSideApp ? (0, import_react133.createElement)("div", { key: `side-app:${customSideApp.id}`, className: "bt-panel-view" }, customSideApp.render({ subject: pane.id, roster, actions: panelActions, visible: !leaving, useSessions, useSessionStatus })) : view === "side" && sideChat ? (0, import_react133.createElement)("div", { key: `side:${sideChat.id}`, className: "bt-panel-view" }, (0, import_react133.createElement)(SideChatView, { subject: pane.id, chat: sideChat, roster, actions: panelActions })) : hasSubjectDetails || workspace === void 0 ? (0, import_react133.createElement)(
       "div",
       { key: `details:${subjectId}:${pane.renaming ? "rename" : ""}:${pane.tab ?? ""}`, className: "bt-panel-view" },
-      (0, import_react134.createElement)(DetailsDrawer, {
+      (0, import_react133.createElement)(DetailsDrawer, {
         sessionId: pane.id,
         startRenaming: pane.renaming,
         startTab: pane.tab,
@@ -110212,7 +107335,7 @@ function openingModel({ pending, current: current2, roster }) {
 }
 
 // src/client/opening.js
-var import_react135 = require("react");
+var import_react134 = require("react");
 init_i18n();
 var OPENING_WAIT_MS = 5e3;
 function openingPastWait(pending, target) {
@@ -110266,7 +107389,7 @@ function OpeningCover({ model, column, onNewSession, onRetry, actions }) {
   const timedOut = model.failed && model.reason === "timeout";
   const buttons = [];
   if (timedOut && retry) {
-    buttons.push((0, import_react135.createElement)("button", {
+    buttons.push((0, import_react134.createElement)("button", {
       key: "retry",
       type: "button",
       className: "bt-soft bt-soft-sm bt-opening-retry",
@@ -110274,16 +107397,16 @@ function OpeningCover({ model, column, onNewSession, onRetry, actions }) {
     }, t("Try again")));
   }
   if (model.failed && model.bot !== void 0) {
-    buttons.push((0, import_react135.createElement)("button", {
+    buttons.push((0, import_react134.createElement)("button", {
       key: "new",
       type: "button",
       className: "bt-soft bt-soft-sm bt-opening-new",
       onClick: () => recover?.(model.bot.id)
     }, t("New session")));
   }
-  const controls = buttons.length === 0 ? null : buttons.length === 1 ? buttons[0] : (0, import_react135.createElement)("div", { className: "bt-opening-actions" }, buttons);
+  const controls = buttons.length === 0 ? null : buttons.length === 1 ? buttons[0] : (0, import_react134.createElement)("div", { className: "bt-opening-actions" }, buttons);
   const note = timedOut ? "This session is not available yet." : model.failed ? "This session is no longer available." : model.slow ? "Still opening…" : "Opening…";
-  return (0, import_react135.createElement)(
+  return (0, import_react134.createElement)(
     "div",
     {
       className: "bt-opening",
@@ -110291,12 +107414,12 @@ function OpeningCover({ model, column, onNewSession, onRetry, actions }) {
       role: "status",
       "aria-live": "polite"
     },
-    (0, import_react135.createElement)(
+    (0, import_react134.createElement)(
       "div",
       { className: "bt-opening-card" },
-      (0, import_react135.createElement)("span", { className: "bt-opening-mark" }, model.bot ? (0, import_react135.createElement)(BotMark, { bot: model.bot, size: 44 }) : (0, import_react135.createElement)(PeopleIcon)),
-      model.name ? (0, import_react135.createElement)("span", { className: "bt-opening-name" }, model.name) : null,
-      (0, import_react135.createElement)("span", { className: "bt-opening-note" }, t(note)),
+      (0, import_react134.createElement)("span", { className: "bt-opening-mark" }, model.bot ? (0, import_react134.createElement)(BotMark, { bot: model.bot, size: 44 }) : (0, import_react134.createElement)(PeopleIcon)),
+      model.name ? (0, import_react134.createElement)("span", { className: "bt-opening-name" }, model.name) : null,
+      (0, import_react134.createElement)("span", { className: "bt-opening-note" }, t(note)),
       controls
     )
   );
@@ -110314,7 +107437,7 @@ var OPENING_CSS = `
 `;
 
 // src/client/side-app-opens.js
-var import_react136 = require("react");
+var import_react135 = require("react");
 function opensToClaim({ opens, current: current2, hidden, claimed }) {
   if (hidden || current2 === null || opens === null || typeof opens !== "object") return [];
   const entry = opens[current2];
@@ -110327,13 +107450,13 @@ var WINDOW_CLAIMANT = `w-${Math.random().toString(36).slice(2)}-${Date.now().toS
 function SideAppOpens({ useRoster, useSessions, actions }) {
   const opens = useRoster((state) => state.sideAppOpens ?? null);
   const current2 = useSessions((list) => Object.values(list.byId).find((session) => (session?.retainedBy?.mainView ?? 0) > 0)?.id ?? null);
-  const [visibleTick, setVisibleTick] = (0, import_react136.useState)(0);
-  const claimed = (0, import_react136.useRef)(/* @__PURE__ */ new Set());
-  const retryTimers = (0, import_react136.useRef)(/* @__PURE__ */ new Map());
-  const mounted2 = (0, import_react136.useRef)(true);
-  const front = (0, import_react136.useRef)(current2);
+  const [visibleTick, setVisibleTick] = (0, import_react135.useState)(0);
+  const claimed = (0, import_react135.useRef)(/* @__PURE__ */ new Set());
+  const retryTimers = (0, import_react135.useRef)(/* @__PURE__ */ new Map());
+  const mounted2 = (0, import_react135.useRef)(true);
+  const front = (0, import_react135.useRef)(current2);
   front.current = current2;
-  (0, import_react136.useEffect)(() => {
+  (0, import_react135.useEffect)(() => {
     mounted2.current = true;
     return () => {
       mounted2.current = false;
@@ -110341,7 +107464,7 @@ function SideAppOpens({ useRoster, useSessions, actions }) {
       retryTimers.current.clear();
     };
   }, []);
-  (0, import_react136.useEffect)(() => {
+  (0, import_react135.useEffect)(() => {
     if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
     const onVis = () => {
       if (!document.hidden) setVisibleTick((n) => n + 1);
@@ -110349,7 +107472,7 @@ function SideAppOpens({ useRoster, useSessions, actions }) {
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
-  (0, import_react136.useEffect)(() => {
+  (0, import_react135.useEffect)(() => {
     const hidden = typeof document !== "undefined" && document.hidden === true;
     const attemptClaim = (open, attempt) => {
       void call("side-app-opened", { openId: open.openId, claimant: WINDOW_CLAIMANT }).then(
@@ -110387,7 +107510,7 @@ function SideAppOpens({ useRoster, useSessions, actions }) {
 }
 
 // src/client/overlays.js
-var import_react137 = require("react");
+var import_react136 = require("react");
 var import_react_dom24 = require("react-dom");
 var DIALOG_EXIT_MS2 = 160;
 var MENU_EXIT_MS4 = 120;
@@ -110412,8 +107535,8 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
   const pref = useReadSidebarPref((value) => value);
   const updateNotesUrl = useReadUpdate((value) => value?.notesUrl ?? null);
   const current2 = useSessions((list) => Object.values(list.byId).find((session) => (session?.retainedBy?.mainView ?? 0) > 0)?.id ?? null);
-  const previous = (0, import_react137.useRef)(current2);
-  (0, import_react137.useEffect)(() => {
+  const previous = (0, import_react136.useRef)(current2);
+  (0, import_react136.useEffect)(() => {
     if (previous.current === current2) return;
     previous.current = current2;
     if (current2) actions.followPanel?.(current2);
@@ -110427,8 +107550,8 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
     panel: open ? { view: open.view, yielded: ui.panelYield === true } : null
   });
   const shown = open !== null && layout.panel !== "folded" ? open : null;
-  const [kept, setKept] = (0, import_react137.useState)(shown);
-  (0, import_react137.useEffect)(() => {
+  const [kept, setKept] = (0, import_react136.useState)(shown);
+  (0, import_react136.useEffect)(() => {
     if (shown) {
       setKept(shown);
       return void 0;
@@ -110448,19 +107571,19 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
   const [memory, memoryLeaving] = useLinger(ui.memory && memoryOwner(ui.memory) ? ui.memory : null, DIALOG_EXIT_MS2);
   const owner = memory ? memoryOwner(memory) : null;
   const [menu, menuLeaving] = useLinger(ui.menu, MENU_EXIT_MS4);
-  const [pageVisible, setPageVisible] = (0, import_react137.useState)(() => typeof document === "undefined" ? true : !document.hidden);
-  (0, import_react137.useEffect)(() => {
+  const [pageVisible, setPageVisible] = (0, import_react136.useState)(() => typeof document === "undefined" ? true : !document.hidden);
+  (0, import_react136.useEffect)(() => {
     if (typeof document === "undefined" || typeof document.addEventListener !== "function") return void 0;
     const sync2 = () => setPageVisible(!document.hidden);
     document.addEventListener("visibilitychange", sync2);
     return () => document.removeEventListener("visibilitychange", sync2);
   }, []);
   const opening = openingModel({ pending: ui.pendingOpen ?? null, current: current2, roster });
-  const [autoReleaseNotes, setAutoReleaseNotes] = (0, import_react137.useState)(null);
-  const [settledClaimVersion, setSettledClaimVersion] = (0, import_react137.useState)(null);
-  const claimedVersionRef = (0, import_react137.useRef)(null);
-  const mountedRef = (0, import_react137.useRef)(true);
-  (0, import_react137.useEffect)(() => {
+  const [autoReleaseNotes, setAutoReleaseNotes] = (0, import_react136.useState)(null);
+  const [settledClaimVersion, setSettledClaimVersion] = (0, import_react136.useState)(null);
+  const claimedVersionRef = (0, import_react136.useRef)(null);
+  const mountedRef = (0, import_react136.useRef)(true);
+  (0, import_react136.useEffect)(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
@@ -110476,12 +107599,12 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
     if (manualReleaseNotes) actions.closeReleaseNotes?.();
     else setAutoReleaseNotes(null);
   };
-  const [noticeDismissed, setNoticeDismissed] = (0, import_react137.useState)(false);
+  const [noticeDismissed, setNoticeDismissed] = (0, import_react136.useState)(false);
   const releaseNotesPendingHere = roster.ready === true && !roster.readOnly && rnCurrent !== null && rnPending.length > 0 && settledClaimVersion !== rnCurrent && typeof actions.claimReleaseNotes === "function";
   const showNotice = roster.ready === true && roster.telemetryPrompt === true && !noticeDismissed && !settings && !ui.settings && !ui.signIn && !owner && !ui.newChat && !ui.palette && !ui.inbox && !ui.voice && !ui.exchange && !ui.groupSearch && !ui.shortcuts && !opening && !ui.releaseNotes && !releaseNotesOpen && !releaseNotesTarget && !releaseNotesPendingHere;
   const [noticeOpen, noticeLeaving] = useLinger(showNotice ? "notice" : null, DIALOG_EXIT_MS2);
   const canAutoRelease = roster.ready === true && !roster.readOnly && pageVisible && rnCurrent !== null && rnPending.length > 0 && !settings && !ui.settings && !ui.signIn && !owner && !ui.newChat && !ui.inbox && !ui.palette && !ui.groupSearch && !ui.exchange && !ui.voice && !ui.shortcuts && !opening && !noticeOpen && !ui.releaseNotes && autoReleaseNotes === null && claimedVersionRef.current !== rnCurrent && typeof actions.claimReleaseNotes === "function";
-  (0, import_react137.useEffect)(() => {
+  (0, import_react136.useEffect)(() => {
     if (!canAutoRelease) return void 0;
     const version2 = rnCurrent;
     const delayMs = globalThis.dsBotApp ? 650 : 0;
@@ -110549,113 +107672,113 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
   }, [canAutoRelease, rnCurrent, actions]);
   const paletteToken = ui.palette?.token;
   const groupSearchToken = ui.groupSearch?.token;
-  return (0, import_react137.createElement)(
-    import_react137.Fragment,
+  return (0, import_react136.createElement)(
+    import_react136.Fragment,
     null,
-    (0, import_react137.createElement)(
+    (0, import_react136.createElement)(
       OverlayBoundary,
       { key: "ds-bot:notifications", name: "notifications", notify: false },
-      (0, import_react137.createElement)(NotificationWatcher, { useSessions, useSessionStatus, useRoster, useWork, useBotCompletions, useRegistry, actions })
+      (0, import_react136.createElement)(NotificationWatcher, { useSessions, useSessionStatus, useRoster, useWork, useBotCompletions, useRegistry, actions })
     ),
-    (0, import_react137.createElement)(
+    (0, import_react136.createElement)(
       OverlayBoundary,
       { key: "ds-bot:side-app-opens", name: "side-app-opens", notify: false },
-      (0, import_react137.createElement)(SideAppOpens, { useRoster, useSessions, actions })
+      (0, import_react136.createElement)(SideAppOpens, { useRoster, useSessions, actions })
     ),
-    opening ? (0, import_react137.createElement)(
+    opening ? (0, import_react136.createElement)(
       OverlayBoundary,
       { name: "opening", reset: opening.id, notify: false },
-      (0, import_react_dom24.createPortal)((0, import_react137.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
+      (0, import_react_dom24.createPortal)((0, import_react136.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
     ) : null,
-    pane ? (0, import_react137.createElement)(OverlayBoundary, {
+    pane ? (0, import_react136.createElement)(OverlayBoundary, {
       name: "panel",
       active: shown !== null,
       notify: shown !== null,
       reset: `${roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id}:${pane.view}:${pane.tab ?? ""}:${pane.side ?? ""}:${pane.task?.botId ?? ""}:${pane.task?.taskId ?? ""}:${pane.fileTab ?? ""}:${workspace?.active ?? ""}`,
       onDismiss: () => actions.closePanel?.(),
       actions
-    }, (0, import_react_dom24.createPortal)((0, import_react137.createElement)(BotPanel, { pane, leaving: shown === null, covered: coversConversation(ui), room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace, fileTabs: ui.fileTabs?.[roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id] ?? NO_TABS }), document.body)) : null,
-    ui.newChat ? (0, import_react137.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom24.createPortal)((0, import_react136.createElement)(BotPanel, { pane, leaving: shown === null, covered: coversConversation(ui), room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace, fileTabs: ui.fileTabs?.[roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id] ?? NO_TABS }), document.body)) : null,
+    ui.newChat ? (0, import_react136.createElement)(OverlayBoundary, {
       name: "new-chat",
       reset: `${ui.newChat}:${ui.newChatSection ?? ""}`,
       onDismiss: () => (actions.closeNewChat ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom24.createPortal)((0, import_react137.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
-    ui.inbox === true && !ui.newChat ? (0, import_react137.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom24.createPortal)((0, import_react136.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
+    ui.inbox === true && !ui.newChat ? (0, import_react136.createElement)(OverlayBoundary, {
       name: "inbox",
       reset: "inbox",
       onDismiss: () => actions.closeInbox?.(),
       actions
-    }, (0, import_react_dom24.createPortal)((0, import_react137.createElement)(InboxPane, { paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
-    ui.palette ? (0, import_react137.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom24.createPortal)((0, import_react136.createElement)(InboxPane, { paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
+    ui.palette ? (0, import_react136.createElement)(OverlayBoundary, {
       name: "palette",
       reset: paletteToken,
       onDismiss: () => actions.closePalette?.(paletteToken),
       actions
-    }, (0, import_react_dom24.createPortal)((0, import_react137.createElement)(CommandPalette, { key: ui.palette.token, start: ui.palette.query, token: ui.palette.token, roster, actions, useSessions }), document.body)) : null,
-    ui.groupSearch && roster.roomsById[ui.groupSearch.roomId] ? (0, import_react137.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom24.createPortal)((0, import_react136.createElement)(CommandPalette, { key: ui.palette.token, start: ui.palette.query, token: ui.palette.token, roster, actions, useSessions }), document.body)) : null,
+    ui.groupSearch && roster.roomsById[ui.groupSearch.roomId] ? (0, import_react136.createElement)(OverlayBoundary, {
       name: "group-search",
       reset: groupSearchToken,
       onDismiss: () => actions.closeGroupSearch?.(groupSearchToken),
       actions
-    }, (0, import_react_dom24.createPortal)((0, import_react137.createElement)(GroupSearch, { key: ui.groupSearch.token, room: roster.roomsById[ui.groupSearch.roomId], roster, token: ui.groupSearch.token, actions }), document.body)) : null,
-    ui.exchange ? (0, import_react137.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom24.createPortal)((0, import_react136.createElement)(GroupSearch, { key: ui.groupSearch.token, room: roster.roomsById[ui.groupSearch.roomId], roster, token: ui.groupSearch.token, actions }), document.body)) : null,
+    ui.exchange ? (0, import_react136.createElement)(OverlayBoundary, {
       name: "exchange",
       reset: Array.isArray(ui.exchange) ? ui.exchange.join(":") : String(ui.exchange),
       onDismiss: () => (actions.closeExchange ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom24.createPortal)((0, import_react137.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions }), document.body)) : null,
-    activityBot && activityRoom?.members.includes(activityBot.id) ? (0, import_react137.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom24.createPortal)((0, import_react136.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions }), document.body)) : null,
+    activityBot && activityRoom?.members.includes(activityBot.id) ? (0, import_react136.createElement)(OverlayBoundary, {
       name: "group-activity",
       reset: groupActivity,
       onDismiss: actions.closeGroupActivity,
       actions
-    }, (0, import_react_dom24.createPortal)((0, import_react137.createElement)(GroupActivityDialog, { selection: groupActivity, room: activityRoom, bot: activityBot, actions, useWork, useComputer, readOnly: Boolean(roster.readOnly) }), document.body)) : null,
-    ui.voice ? (0, import_react137.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom24.createPortal)((0, import_react136.createElement)(GroupActivityDialog, { selection: groupActivity, room: activityRoom, bot: activityBot, actions, useWork, useComputer, readOnly: Boolean(roster.readOnly) }), document.body)) : null,
+    ui.voice ? (0, import_react136.createElement)(OverlayBoundary, {
       name: "voice",
       reset: ui.voice,
       onDismiss: () => actions.closeVoice?.(),
       actions
-    }, (0, import_react_dom24.createPortal)((0, import_react137.createElement)(VoiceMode, { key: ui.voice, sessionId: ui.voice, paneLeft: layout.column, roster, actions, useSessions, useSessionStatus }), document.body)) : null,
-    menu ? (0, import_react137.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom24.createPortal)((0, import_react136.createElement)(VoiceMode, { key: ui.voice, sessionId: ui.voice, paneLeft: layout.column, roster, actions, useSessions, useSessionStatus }), document.body)) : null,
+    menu ? (0, import_react136.createElement)(OverlayBoundary, {
       name: "menu",
       active: !menuLeaving,
       notify: !menuLeaving,
       reset: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`,
       onDismiss: () => actions.closeMenu?.(),
       actions
-    }, (0, import_react_dom24.createPortal)((0, import_react137.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
-    settings ? (0, import_react137.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom24.createPortal)((0, import_react136.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
+    settings ? (0, import_react136.createElement)(OverlayBoundary, {
       name: "settings",
       active: !settingsLeaving,
       notify: !settingsLeaving,
       reset: `${settings.page}:${settings.id ?? ""}`,
       onDismiss: () => actions.closeSettings?.(),
       actions
-    }, (0, import_react_dom24.createPortal)((0, import_react137.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, useUpdate, dsh, leaving: settingsLeaving }), document.body)) : null,
-    owner ? (0, import_react137.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom24.createPortal)((0, import_react136.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, useUpdate, dsh, leaving: settingsLeaving }), document.body)) : null,
+    owner ? (0, import_react136.createElement)(OverlayBoundary, {
       name: "memory",
       active: !memoryLeaving,
       notify: !memoryLeaving,
       reset: owner.id,
       onDismiss: () => actions.closeMemory?.(),
       actions
-    }, (0, import_react_dom24.createPortal)((0, import_react137.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving }), document.body)) : null,
-    noticeOpen ? (0, import_react137.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom24.createPortal)((0, import_react136.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving }), document.body)) : null,
+    noticeOpen ? (0, import_react136.createElement)(OverlayBoundary, {
       name: "telemetry-notice",
       active: !noticeLeaving,
       notify: false,
       onDismiss: () => setNoticeDismissed(true),
       actions
-    }, (0, import_react_dom24.createPortal)((0, import_react137.createElement)(TelemetryNotice, { actions, leaving: noticeLeaving, onDone: () => setNoticeDismissed(true) }), document.body)) : null,
-    releaseNotesOpen ? (0, import_react137.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom24.createPortal)((0, import_react136.createElement)(TelemetryNotice, { actions, leaving: noticeLeaving, onDone: () => setNoticeDismissed(true) }), document.body)) : null,
+    releaseNotesOpen ? (0, import_react136.createElement)(OverlayBoundary, {
       name: "release-notes",
       active: !releaseNotesLeaving,
       notify: !releaseNotesLeaving,
       reset: `${releaseNotesOpen.mode ?? "manual"}:${releaseNotesOpen.current ?? rnCurrent ?? ""}`,
       onDismiss: closeReleaseNotes,
       actions
-    }, (0, import_react_dom24.createPortal)((0, import_react137.createElement)(ReleaseNotesDialog, {
+    }, (0, import_react_dom24.createPortal)((0, import_react136.createElement)(ReleaseNotesDialog, {
       mode: releaseNotesOpen.mode ?? "manual",
       current: releaseNotesOpen.current ?? rnCurrent,
       notesUrl: releaseNotesOpen.notesUrl ?? updateNotesUrl,
@@ -111515,7 +108638,7 @@ function installBotMentionRule(userText, roster) {
 }
 
 // src/client/queue-dock.js
-var import_react138 = require("react");
+var import_react137 = require("react");
 init_i18n();
 var OWN_QUEUE_KINDS = /* @__PURE__ */ new Set(["user", "schedule", "user-question-reply"]);
 var EMPTY_QUEUE = [];
@@ -111533,26 +108656,26 @@ function queueAttachments(content) {
 }
 var fileSizeText2 = (bytes) => typeof bytes !== "number" || !Number.isFinite(bytes) ? "" : bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
 function WithdrawIcon() {
-  return (0, import_react138.createElement)(
+  return (0, import_react137.createElement)(
     "svg",
     { width: 15, height: 15, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-    (0, import_react138.createElement)("path", { d: "M7.5 6.5L4 10l3.5 3.5" }),
-    (0, import_react138.createElement)("path", { d: "M4.5 10h7a4 4 0 0 1 0 8H9" })
+    (0, import_react137.createElement)("path", { d: "M7.5 6.5L4 10l3.5 3.5" }),
+    (0, import_react137.createElement)("path", { d: "M4.5 10h7a4 4 0 0 1 0 8H9" })
   );
 }
 function QueueFile({ attachment, label }) {
   const size = fileSizeText2(attachment.bytes);
-  return (0, import_react138.createElement)(
+  return (0, import_react137.createElement)(
     "span",
     { className: "bt-queue-file", "aria-label": label, title: attachment.name },
-    (0, import_react138.createElement)("span", { className: "bt-queue-fileicon", "aria-hidden": true }, (0, import_react138.createElement)(PaperclipIcon)),
-    (0, import_react138.createElement)("span", { className: "bt-queue-filename" }, attachment.name),
-    size !== "" ? (0, import_react138.createElement)("span", { className: "bt-queue-filesize" }, size) : null
+    (0, import_react137.createElement)("span", { className: "bt-queue-fileicon", "aria-hidden": true }, (0, import_react137.createElement)(PaperclipIcon)),
+    (0, import_react137.createElement)("span", { className: "bt-queue-filename" }, attachment.name),
+    size !== "" ? (0, import_react137.createElement)("span", { className: "bt-queue-filesize" }, size) : null
   );
 }
 function QueueThumb({ attachment, loadImage: loadImage2, label }) {
-  const [url, setUrl] = (0, import_react138.useState)(null);
-  (0, import_react138.useEffect)(() => {
+  const [url, setUrl] = (0, import_react137.useState)(null);
+  (0, import_react137.useEffect)(() => {
     if (typeof loadImage2 !== "function") return void 0;
     let alive = true;
     Promise.resolve(loadImage2(attachment)).then((resolved) => {
@@ -111563,23 +108686,23 @@ function QueueThumb({ attachment, loadImage: loadImage2, label }) {
       alive = false;
     };
   }, [attachment, loadImage2]);
-  return url === null ? (0, import_react138.createElement)("span", { className: "bt-queue-thumb", "aria-hidden": true }) : (0, import_react138.createElement)("img", { className: "bt-queue-thumb", src: url, alt: label });
+  return url === null ? (0, import_react137.createElement)("span", { className: "bt-queue-thumb", "aria-hidden": true }) : (0, import_react137.createElement)("img", { className: "bt-queue-thumb", src: url, alt: label });
 }
 function Preview({ text, renderFactorySlot }) {
   const rendered = renderFactorySlot?.("conversation.user.text", { text, facts: QUEUE_TEXT_FACTS, interactive: false, ellipsis: true });
-  return (0, import_react138.createElement)("span", { className: "bt-queue-preview", title: rendered ? void 0 : maskSecrets(text) || void 0 }, rendered ?? maskSecrets(text));
+  return (0, import_react137.createElement)("span", { className: "bt-queue-preview", title: rendered ? void 0 : maskSecrets(text) || void 0 }, rendered ?? maskSecrets(text));
 }
 function EditField({ text, onChange, onSave, onCancel }) {
-  const field = (0, import_react138.useRef)(null);
+  const field = (0, import_react137.useRef)(null);
   useEscape(onCancel, true, { priority: 20 });
-  (0, import_react138.useEffect)(() => {
+  (0, import_react137.useEffect)(() => {
     const node = field.current;
     if (node === null) return;
     node.focus();
     node.style.height = "auto";
     node.style.height = `${node.scrollHeight}px`;
   }, [text]);
-  return (0, import_react138.createElement)("textarea", {
+  return (0, import_react137.createElement)("textarea", {
     ref: field,
     className: "bt-queue-edit",
     value: text,
@@ -111596,7 +108719,7 @@ function EditField({ text, onChange, onSave, onCancel }) {
   });
 }
 function RowButton({ label, title, disabled, onClick, children }) {
-  return (0, import_react138.createElement)("button", { type: "button", className: "bt-queue-action", "aria-label": label, title: title ?? label, disabled, onClick }, children);
+  return (0, import_react137.createElement)("button", { type: "button", className: "bt-queue-action", "aria-label": label, title: title ?? label, disabled, onClick }, children);
 }
 function QueueDockPresenter({
   queue: queue2,
@@ -111612,11 +108735,11 @@ function QueueDockPresenter({
   actionsClassName = "bt-queue-actions"
 }) {
   const rowCount = queue2.length + pendingQueue.length;
-  const [editing, setEditing] = (0, import_react138.useState)(null);
-  const [busy, setBusy] = (0, import_react138.useState)(null);
-  const [collapsed, setCollapsed] = (0, import_react138.useState)(true);
-  const listId = (0, import_react138.useId)();
-  (0, import_react138.useEffect)(() => {
+  const [editing, setEditing] = (0, import_react137.useState)(null);
+  const [busy, setBusy] = (0, import_react137.useState)(null);
+  const [collapsed, setCollapsed] = (0, import_react137.useState)(true);
+  const listId = (0, import_react137.useId)();
+  (0, import_react137.useEffect)(() => {
     if (rowCount === 0 && !collapsed) setCollapsed(true);
     if (editing !== null && (!queueMutable || !queue2.some((row) => row.id === editing.id))) setEditing(null);
   }, [collapsed, editing, queue2, queueMutable, rowCount]);
@@ -111652,21 +108775,21 @@ function QueueDockPresenter({
     const outcome = await applyAction(editing.id, { kind: "edit", content: [{ type: "text", text: editing.text }] }, t("Couldn’t edit the queued message — it may have started already."));
     if (outcome.settled) setEditing(null);
   };
-  return (0, import_react138.createElement)(
+  return (0, import_react137.createElement)(
     "div",
     { className, "data-queue-dock": "" },
-    (0, import_react138.createElement)(
+    (0, import_react137.createElement)(
       "div",
       { className: "bt-queue-panel" },
-      rowCount > 1 && (0, import_react138.createElement)(
+      rowCount > 1 && (0, import_react137.createElement)(
         "button",
         { type: "button", className: "bt-queue-head", "aria-controls": listId, "aria-expanded": expanded, disabled: interactionActive, onClick: () => setCollapsed((value) => !value) },
-        (0, import_react138.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react138.createElement)(QueueIcon)),
-        (0, import_react138.createElement)("span", { className: "bt-queue-count" }, t("{n} queued messages", { n: rowCount })),
-        !listVisible && pendingQueue.length > 0 && (0, import_react138.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
-        (0, import_react138.createElement)("span", { className: "bt-queue-chev", "aria-hidden": true }, expanded ? (0, import_react138.createElement)(ChevronDownIcon) : (0, import_react138.createElement)(ChevronUpIcon))
+        (0, import_react137.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react137.createElement)(QueueIcon)),
+        (0, import_react137.createElement)("span", { className: "bt-queue-count" }, t("{n} queued messages", { n: rowCount })),
+        !listVisible && pendingQueue.length > 0 && (0, import_react137.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
+        (0, import_react137.createElement)("span", { className: "bt-queue-chev", "aria-hidden": true }, expanded ? (0, import_react137.createElement)(ChevronDownIcon) : (0, import_react137.createElement)(ChevronUpIcon))
       ),
-      (0, import_react138.createElement)(
+      (0, import_react137.createElement)(
         "ul",
         { id: listId, className: "bt-queue-list", hidden: !listVisible },
         listVisible && queue2.map((row) => {
@@ -111674,65 +108797,65 @@ function QueueDockPresenter({
           const text = textOf2(row.content);
           const plain = queueRowText(row.content);
           const canWithdraw = plain.trim() !== "" && attachments.length === 0;
-          return (0, import_react138.createElement)(
+          return (0, import_react137.createElement)(
             "li",
             { key: row.id, className: "bt-queue-row", "data-queue-id": row.id },
-            rowCount === 1 && (0, import_react138.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react138.createElement)(QueueIcon)),
-            editing?.id === row.id ? (0, import_react138.createElement)(EditField, { text: editing.text, onChange: (next) => setEditing({ id: row.id, text: next }), onSave: saveEdit, onCancel: () => setEditing(null) }) : (0, import_react138.createElement)(
-              import_react138.Fragment,
+            rowCount === 1 && (0, import_react137.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react137.createElement)(QueueIcon)),
+            editing?.id === row.id ? (0, import_react137.createElement)(EditField, { text: editing.text, onChange: (next) => setEditing({ id: row.id, text: next }), onSave: saveEdit, onCancel: () => setEditing(null) }) : (0, import_react137.createElement)(
+              import_react137.Fragment,
               null,
-              attachments.length > 0 && (0, import_react138.createElement)(
+              attachments.length > 0 && (0, import_react137.createElement)(
                 "span",
                 { className: "bt-queue-attachments" },
-                attachments.map((item, index) => item.type === "image" ? (0, import_react138.createElement)(QueueThumb, { key: `${item.attachment.attachmentId ?? index}:${index}`, attachment: item.attachment, loadImage: loadImage2, label: t("Queued image") }) : (0, import_react138.createElement)(QueueFile, { key: `${item.attachment.attachmentId ?? item.attachment.name}:${item.attachment.name}:${index}`, attachment: item.attachment, label: t("Queued file {name}", { name: item.attachment.name }) }))
+                attachments.map((item, index) => item.type === "image" ? (0, import_react137.createElement)(QueueThumb, { key: `${item.attachment.attachmentId ?? index}:${index}`, attachment: item.attachment, loadImage: loadImage2, label: t("Queued image") }) : (0, import_react137.createElement)(QueueFile, { key: `${item.attachment.attachmentId ?? item.attachment.name}:${item.attachment.name}:${index}`, attachment: item.attachment, label: t("Queued file {name}", { name: item.attachment.name }) }))
               ),
-              (0, import_react138.createElement)(Preview, { text: plain, renderFactorySlot })
+              (0, import_react137.createElement)(Preview, { text: plain, renderFactorySlot })
             ),
-            queueMutable && (0, import_react138.createElement)(
+            queueMutable && (0, import_react137.createElement)(
               "div",
               { className: actionsClassName },
-              editing?.id === row.id ? (0, import_react138.createElement)(
-                import_react138.Fragment,
+              editing?.id === row.id ? (0, import_react137.createElement)(
+                import_react137.Fragment,
                 null,
-                (0, import_react138.createElement)(RowButton, { label: t("Save queued message"), disabled: busy !== null || editing.text.trim() === "", onClick: saveEdit }, (0, import_react138.createElement)(CheckIcon)),
-                (0, import_react138.createElement)(RowButton, { label: t("Cancel editing"), disabled: busy !== null, onClick: () => setEditing(null) }, (0, import_react138.createElement)(CloseIcon))
-              ) : (0, import_react138.createElement)(
-                import_react138.Fragment,
+                (0, import_react137.createElement)(RowButton, { label: t("Save queued message"), disabled: busy !== null || editing.text.trim() === "", onClick: saveEdit }, (0, import_react137.createElement)(CheckIcon)),
+                (0, import_react137.createElement)(RowButton, { label: t("Cancel editing"), disabled: busy !== null, onClick: () => setEditing(null) }, (0, import_react137.createElement)(CloseIcon))
+              ) : (0, import_react137.createElement)(
+                import_react137.Fragment,
                 null,
-                typeof onWithdraw === "function" && (0, import_react138.createElement)(RowButton, { label: t("Withdraw to input"), title: canWithdraw ? t("Withdraw to input") : t("Contains non-text content"), disabled: busy !== null || !canWithdraw, onClick: () => {
+                typeof onWithdraw === "function" && (0, import_react137.createElement)(RowButton, { label: t("Withdraw to input"), title: canWithdraw ? t("Withdraw to input") : t("Contains non-text content"), disabled: busy !== null || !canWithdraw, onClick: () => {
                   void withdrawRow(row);
-                } }, (0, import_react138.createElement)(WithdrawIcon)),
-                (0, import_react138.createElement)(RowButton, { label: t("Edit queued message"), title: text === null ? t("Contains non-text content, so editing is not supported yet") : void 0, disabled: busy !== null || text === null, onClick: () => {
+                } }, (0, import_react137.createElement)(WithdrawIcon)),
+                (0, import_react137.createElement)(RowButton, { label: t("Edit queued message"), title: text === null ? t("Contains non-text content, so editing is not supported yet") : void 0, disabled: busy !== null || text === null, onClick: () => {
                   if (text !== null) setEditing({ id: row.id, text });
-                } }, (0, import_react138.createElement)(PencilIcon)),
-                (0, import_react138.createElement)(RowButton, { label: t("Delete queued message"), disabled: busy !== null, onClick: () => {
+                } }, (0, import_react137.createElement)(PencilIcon)),
+                (0, import_react137.createElement)(RowButton, { label: t("Delete queued message"), disabled: busy !== null, onClick: () => {
                   void applyAction(row.id, { kind: "remove" }, t("Couldn’t delete the queued message — it may have started already."));
-                } }, (0, import_react138.createElement)(TrashIcon)),
-                (0, import_react138.createElement)(RowButton, { label: t("Steer queued message"), title: running ? void 0 : t("Only while a turn is running"), disabled: busy !== null || !running, onClick: () => {
+                } }, (0, import_react137.createElement)(TrashIcon)),
+                (0, import_react137.createElement)(RowButton, { label: t("Steer queued message"), title: running ? void 0 : t("Only while a turn is running"), disabled: busy !== null || !running, onClick: () => {
                   void applyAction(row.id, { kind: "steer" }, t("Couldn’t steer the queued message. Try again."));
-                } }, (0, import_react138.createElement)(ArrowUpIcon))
+                } }, (0, import_react137.createElement)(ArrowUpIcon))
               )
             )
           );
         }),
-        listVisible && pendingQueue.map((submission) => (0, import_react138.createElement)(
+        listVisible && pendingQueue.map((submission) => (0, import_react137.createElement)(
           "li",
           { key: submission.requestId, className: "bt-queue-row bt-queue-pending" },
-          rowCount === 1 && (0, import_react138.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react138.createElement)(QueueIcon)),
-          submission.attachments.length > 0 && (0, import_react138.createElement)(
+          rowCount === 1 && (0, import_react137.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react137.createElement)(QueueIcon)),
+          submission.attachments.length > 0 && (0, import_react137.createElement)(
             "span",
             { className: "bt-queue-attachments" },
-            submission.attachments.map((attachment, index) => attachment.type === "image" ? (0, import_react138.createElement)("img", { key: `${attachment.value.previewUrl}:${index}`, className: "bt-queue-thumb", src: attachment.value.previewUrl, alt: t("Queued image") }) : (0, import_react138.createElement)(QueueFile, { key: `${attachment.value.attachmentId ?? attachment.value.name}:${attachment.value.name}:${index}`, attachment: attachment.value, label: t("Queued file {name}", { name: attachment.value.name }) }))
+            submission.attachments.map((attachment, index) => attachment.type === "image" ? (0, import_react137.createElement)("img", { key: `${attachment.value.previewUrl}:${index}`, className: "bt-queue-thumb", src: attachment.value.previewUrl, alt: t("Queued image") }) : (0, import_react137.createElement)(QueueFile, { key: `${attachment.value.attachmentId ?? attachment.value.name}:${attachment.value.name}:${index}`, attachment: attachment.value, label: t("Queued file {name}", { name: attachment.value.name }) }))
           ),
-          (0, import_react138.createElement)(Preview, { text: submission.text, renderFactorySlot }),
-          (0, import_react138.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
-          queueMutable && (0, import_react138.createElement)(
+          (0, import_react137.createElement)(Preview, { text: submission.text, renderFactorySlot }),
+          (0, import_react137.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
+          queueMutable && (0, import_react137.createElement)(
             "div",
             { className: actionsClassName },
-            typeof onWithdraw === "function" && (0, import_react138.createElement)(RowButton, { label: t("Withdraw to input"), title: t("Sending…"), disabled: true }, (0, import_react138.createElement)(WithdrawIcon)),
-            (0, import_react138.createElement)(RowButton, { label: t("Edit queued message"), title: t("Sending…"), disabled: true }, (0, import_react138.createElement)(PencilIcon)),
-            (0, import_react138.createElement)(RowButton, { label: t("Delete queued message"), title: t("Sending…"), disabled: true }, (0, import_react138.createElement)(TrashIcon)),
-            (0, import_react138.createElement)(RowButton, { label: t("Steer queued message"), title: t("Sending…"), disabled: true }, (0, import_react138.createElement)(ArrowUpIcon))
+            typeof onWithdraw === "function" && (0, import_react137.createElement)(RowButton, { label: t("Withdraw to input"), title: t("Sending…"), disabled: true }, (0, import_react137.createElement)(WithdrawIcon)),
+            (0, import_react137.createElement)(RowButton, { label: t("Edit queued message"), title: t("Sending…"), disabled: true }, (0, import_react137.createElement)(PencilIcon)),
+            (0, import_react137.createElement)(RowButton, { label: t("Delete queued message"), title: t("Sending…"), disabled: true }, (0, import_react137.createElement)(TrashIcon)),
+            (0, import_react137.createElement)(RowButton, { label: t("Steer queued message"), title: t("Sending…"), disabled: true }, (0, import_react137.createElement)(ArrowUpIcon))
           )
         ))
       )
@@ -111742,19 +108865,19 @@ function QueueDockPresenter({
 function QueueDock({ useSession, useProjection, updateQueue, loadImage: loadImage2, renderFactorySlot, actions }) {
   const inbox = useProjection?.("inbox");
   const pendingSubmissions = useSession?.((s) => s.pendingSubmissions) ?? EMPTY_QUEUE;
-  const queue2 = (0, import_react138.useMemo)(() => {
+  const queue2 = (0, import_react137.useMemo)(() => {
     const rows2 = (inbox?.["next-turn"] ?? EMPTY_QUEUE).filter((row) => OWN_QUEUE_KINDS.has(row.source?.kind));
     const inChat = new Set(pendingSubmissions.filter((item) => item.placement === "transcript").map((item) => item.requestId));
     return inChat.size === 0 ? rows2 : rows2.filter(({ source }) => source === null || typeof source !== "object" || !("rpcId" in source) || !inChat.has(source.rpcId));
   }, [inbox, pendingSubmissions]);
-  const pendingQueue = (0, import_react138.useMemo)(() => {
+  const pendingQueue = (0, import_react137.useMemo)(() => {
     const admitted = new Set(queue2.flatMap(({ source }) => source !== null && typeof source === "object" && "rpcId" in source ? [source.rpcId] : []));
     return pendingSubmissions.filter((submission) => submission.placement === "queued" && !admitted.has(submission.requestId));
   }, [pendingSubmissions, queue2]);
   const running = useSession?.((s) => s.running) === true;
   const queueMutable = useSession?.((s) => s.subagent === null || s.subagent === void 0 || s.subagent.address?.mode === "continuable") ?? true;
   if (queue2.length + pendingQueue.length === 0) return null;
-  return (0, import_react138.createElement)(QueueDockPresenter, {
+  return (0, import_react137.createElement)(QueueDockPresenter, {
     queue: queue2,
     pendingQueue,
     running,
@@ -111779,9 +108902,9 @@ function SessionQueueDock(props) {
   const queue2 = useSessionQueues((queues) => queues?.[sessionId]) ?? EMPTY_QUEUE;
   const running = useSession((s) => s.running) === true;
   const queueMutable = useSession((s) => s.subagent == null || s.subagent.address?.mode === "continuable");
-  if (privateQueue) return (0, import_react138.createElement)(QueueDock, props);
+  if (privateQueue) return (0, import_react137.createElement)(QueueDock, props);
   if (queue2.length === 0) return null;
-  return (0, import_react138.createElement)(QueueDockPresenter, { queue: queue2, running, queueMutable, updateQueue, loadImage: loadImage2, renderFactorySlot, actions });
+  return (0, import_react137.createElement)(QueueDockPresenter, { queue: queue2, running, queueMutable, updateQueue, loadImage: loadImage2, renderFactorySlot, actions });
 }
 var QUEUE_CSS = `
 .bt-queue-dock{box-sizing:border-box;width:calc(100% - var(--bt-composer-side,0px) - var(--bt-composer-side,0px) - var(--bt-composer-dock-inset,0px) - var(--bt-composer-dock-inset,0px));max-width:calc(var(--bt-composer-max-w,748px) - var(--bt-composer-dock-inset,0px) - var(--bt-composer-dock-inset,0px));margin:0 auto calc(0px - var(--bt-composer-gap,8px) - 3px);padding:0 var(--bt-composer-dock-inset,0px);flex:none}
@@ -111815,7 +108938,7 @@ var QUEUE_CSS = `
 `;
 
 // src/client/paste-card-dsh.js
-var import_react139 = require("react");
+var import_react138 = require("react");
 var import_react_dom25 = require("react-dom");
 var NO_BLOCKS = [];
 var NO_IDS2 = [];
@@ -111851,8 +108974,8 @@ var isEditableOnly = (records) => records.length > 0 && records.every((record) =
   return typeof el?.closest === "function" && el.closest("[contenteditable=true]") !== null;
 });
 function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
-  const anchor = (0, import_react139.useRef)(null);
-  const hostRef = (0, import_react139.useRef)(null);
+  const anchor = (0, import_react138.useRef)(null);
+  const hostRef = (0, import_react138.useRef)(null);
   if (hostRef.current === null && typeof document !== "undefined") {
     const node = document.createElement("div");
     node.className = "bt-paste-host";
@@ -111860,21 +108983,21 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     hostRef.current = node;
   }
   const blocks2 = useUi((state) => state.paste?.[sessionId]) ?? NO_BLOCKS;
-  const idsRef = (0, import_react139.useRef)(NO_IDS2);
+  const idsRef = (0, import_react138.useRef)(NO_IDS2);
   const idsKey = useInput?.((state) => {
     const list2 = state.attachmentIds ?? NO_IDS2;
     idsRef.current = list2;
     return list2.length === 0 ? "" : list2.join("\0");
   }) ?? "";
   const ids = idsRef.current;
-  const draftRef = (0, import_react139.useRef)("");
+  const draftRef = (0, import_react138.useRef)("");
   useInput?.((state) => {
     draftRef.current = state.draft ?? "";
     return null;
   });
-  const latest = (0, import_react139.useRef)({ blocks: blocks2, ids });
+  const latest = (0, import_react138.useRef)({ blocks: blocks2, ids });
   latest.current = { blocks: blocks2, ids };
-  (0, import_react139.useLayoutEffect)(() => {
+  (0, import_react138.useLayoutEffect)(() => {
     const host = hostRef.current;
     if (!host) return void 0;
     const card = anchor.current?.closest?.("[data-composer-card]");
@@ -111888,7 +109011,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
       host.remove?.();
     };
   }, [sessionId]);
-  (0, import_react139.useEffect)(() => {
+  (0, import_react138.useEffect)(() => {
     if (!blocks2.some((block) => block.attachmentId === null)) return void 0;
     const card = anchor.current?.closest("[data-composer-card]");
     if (card === null || card === void 0) return void 0;
@@ -111904,18 +109027,18 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     observer2.observe(card, { childList: true, subtree: true });
     return () => observer2.disconnect();
   }, [idsKey, blocks2]);
-  const shown = (0, import_react139.useRef)(/* @__PURE__ */ new Set());
-  (0, import_react139.useEffect)(() => {
+  const shown = (0, import_react138.useRef)(/* @__PURE__ */ new Set());
+  (0, import_react138.useEffect)(() => {
     const stale = latest.current.blocks.filter((block) => block.attachmentId !== null && !latest.current.ids.includes(block.attachmentId));
     if (stale.length > 0) actions.unlinkPastes(sessionId, stale.map((block) => block.id));
   }, [sessionId]);
-  (0, import_react139.useEffect)(() => {
+  (0, import_react138.useEffect)(() => {
     const nowIds = latest.current.ids;
     const gone = latest.current.blocks.filter((block) => !blockLives(block, nowIds) && shown.current.has(block.attachmentId));
     for (const id of nowIds) shown.current.add(id);
     if (gone.length > 0) actions.removePaste(sessionId, gone.map((block) => block.id));
   }, [idsKey]);
-  (0, import_react139.useEffect)(() => {
+  (0, import_react138.useEffect)(() => {
     const waiting = blocks2.filter((block) => block.attachmentId === null);
     if (waiting.length === 0) return void 0;
     const timer3 = setTimeout(() => {
@@ -111929,7 +109052,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     }, ORPHAN_MS);
     return () => clearTimeout(timer3);
   }, [blocks2]);
-  (0, import_react139.useEffect)(() => {
+  (0, import_react138.useEffect)(() => {
     const names = /* @__PURE__ */ new Set();
     for (const block of blocks2) {
       if (block.attachmentId !== null && block.name) names.add(block.name);
@@ -111951,7 +109074,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     observer2.observe(card, { childList: true, subtree: true });
     return () => observer2.disconnect();
   }, [blocks2, idsKey]);
-  (0, import_react139.useEffect)(() => {
+  (0, import_react138.useEffect)(() => {
     const card = anchor.current?.closest("[data-composer-card]");
     if (card === null || card === void 0) return void 0;
     const onPaste = (event) => {
@@ -111965,7 +109088,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     actions.removePaste(sessionId, [block.id]);
   };
   const list = blocks2.length > 0 && hostRef.current ? (0, import_react_dom25.createPortal)(
-    (0, import_react139.createElement)("div", { className: "bt-paste-list" }, blocks2.map((block) => (0, import_react139.createElement)(PasteCard2, {
+    (0, import_react138.createElement)("div", { className: "bt-paste-list" }, blocks2.map((block) => (0, import_react138.createElement)(PasteCard2, {
       key: block.id,
       text: block.text,
       onPutBack: () => {
@@ -111975,10 +109098,10 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     }))),
     hostRef.current
   ) : null;
-  return (0, import_react139.createElement)(
-    import_react139.Fragment,
+  return (0, import_react138.createElement)(
+    import_react138.Fragment,
     null,
-    (0, import_react139.createElement)("span", { ref: anchor, className: "bt-paste-guard", "aria-hidden": true }),
+    (0, import_react138.createElement)("span", { ref: anchor, className: "bt-paste-guard", "aria-hidden": true }),
     list
   );
 }
@@ -112132,7 +109255,7 @@ function singleFlight(map, key, run2) {
 }
 
 // src/client/text-annotation.js
-var import_react140 = require("react");
+var import_react139 = require("react");
 init_i18n();
 var quoteMarkdown = (text) => text.replace(/\r\n?/gu, "\n").split("\n").map((line) => `> ${line}`).join("\n");
 var annotatedMessage = (text, annotation) => [quoteMarkdown(text), annotation.trim()].filter(Boolean).join("\n\n");
@@ -112189,26 +109312,26 @@ function TextSelectionAction({
   const team = useRoster((state) => state.byId[sessionId] !== void 0 || state.roomsById[sessionId] !== void 0);
   const allowQuote = Boolean(canQuote && sessionEnabled);
   const allowAnnotate = Boolean(allowQuote && team);
-  const [editing, setEditing] = (0, import_react140.useState)(false);
-  const [excerpt, setExcerpt] = (0, import_react140.useState)(null);
-  const [annotation, setAnnotation] = (0, import_react140.useState)("");
-  const [sending, setSending] = (0, import_react140.useState)(false);
-  const [closing, setClosing] = (0, import_react140.useState)(false);
-  const [copied, setCopied] = (0, import_react140.useState)(false);
-  const field = (0, import_react140.useRef)(null);
-  const pending = (0, import_react140.useRef)(false);
-  const pendingSend = (0, import_react140.useRef)(null);
-  const closeTimer = (0, import_react140.useRef)(null);
-  const mountedRef = (0, import_react140.useRef)(true);
-  (0, import_react140.useEffect)(() => {
+  const [editing, setEditing] = (0, import_react139.useState)(false);
+  const [excerpt, setExcerpt] = (0, import_react139.useState)(null);
+  const [annotation, setAnnotation] = (0, import_react139.useState)("");
+  const [sending, setSending] = (0, import_react139.useState)(false);
+  const [closing, setClosing] = (0, import_react139.useState)(false);
+  const [copied, setCopied] = (0, import_react139.useState)(false);
+  const field = (0, import_react139.useRef)(null);
+  const pending = (0, import_react139.useRef)(false);
+  const pendingSend = (0, import_react139.useRef)(null);
+  const closeTimer = (0, import_react139.useRef)(null);
+  const mountedRef = (0, import_react139.useRef)(true);
+  (0, import_react139.useEffect)(() => {
     if (!sessionEnabled && !onCopy) dismiss();
   }, [sessionEnabled, onCopy, dismiss]);
-  (0, import_react140.useEffect)(() => {
+  (0, import_react139.useEffect)(() => {
     if (!allowAnnotate || !editing) return;
     field.current?.focus();
     if (typeof window !== "undefined") window.dispatchEvent(new Event("resize"));
   }, [allowAnnotate, editing]);
-  (0, import_react140.useEffect)(() => {
+  (0, import_react139.useEffect)(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
@@ -112315,10 +109438,10 @@ function TextSelectionAction({
     else void send();
   };
   if (!editing || !allowAnnotate) {
-    return (0, import_react140.createElement)(
+    return (0, import_react139.createElement)(
       "div",
       { className: "bt-selection-actions", role: "toolbar", "aria-label": allowQuote ? t("Quote") : t("Copy") },
-      (0, import_react140.createElement)("button", {
+      (0, import_react139.createElement)("button", {
         type: "button",
         className: "bt-selection-action bt-selection-copy",
         "aria-label": copied ? t("Copied") : t("Copy"),
@@ -112327,24 +109450,24 @@ function TextSelectionAction({
         onClick: () => {
           void copyOnly();
         }
-      }, copied ? (0, import_react140.createElement)(CheckIcon) : (0, import_react140.createElement)(CopyIcon), (0, import_react140.createElement)("span", null, copied ? t("Copied") : t("Copy"))),
-      allowQuote ? (0, import_react140.createElement)("button", {
+      }, copied ? (0, import_react139.createElement)(CheckIcon) : (0, import_react139.createElement)(CopyIcon), (0, import_react139.createElement)("span", null, copied ? t("Copied") : t("Copy"))),
+      allowQuote ? (0, import_react139.createElement)("button", {
         type: "button",
         className: "bt-selection-action bt-selection-quote",
         "aria-label": hostT("quote.add"),
         onPointerDown: (event) => event.preventDefault(),
         onClick: quoteOnly
-      }, (0, import_react140.createElement)(QuoteIcon), (0, import_react140.createElement)("span", null, hostT("quote.add"))) : null,
-      allowAnnotate ? (0, import_react140.createElement)("button", {
+      }, (0, import_react139.createElement)(QuoteIcon), (0, import_react139.createElement)("span", null, hostT("quote.add"))) : null,
+      allowAnnotate ? (0, import_react139.createElement)("button", {
         type: "button",
         className: "bt-selection-action bt-quote-annotate",
         "aria-label": t("Annotate"),
         onPointerDown: (event) => event.preventDefault(),
         onClick: startAnnotate
-      }, (0, import_react140.createElement)(PencilIcon), (0, import_react140.createElement)("span", null, t("Annotate"))) : null
+      }, (0, import_react139.createElement)(PencilIcon), (0, import_react139.createElement)("span", null, t("Annotate"))) : null
     );
   }
-  return (0, import_react140.createElement)(
+  return (0, import_react139.createElement)(
     "section",
     {
       className: "bt-annotation",
@@ -112359,13 +109482,13 @@ function TextSelectionAction({
         }
       }
     },
-    (0, import_react140.createElement)(
+    (0, import_react139.createElement)(
       "blockquote",
       { className: "bt-annotation-quote" },
-      (0, import_react140.createElement)("span", { className: "bt-annotation-mark", "aria-hidden": true }, "“"),
-      (0, import_react140.createElement)("span", { className: "bt-annotation-quote-text" }, quoteText())
+      (0, import_react139.createElement)("span", { className: "bt-annotation-mark", "aria-hidden": true }, "“"),
+      (0, import_react139.createElement)("span", { className: "bt-annotation-quote-text" }, quoteText())
     ),
-    (0, import_react140.createElement)("textarea", {
+    (0, import_react139.createElement)("textarea", {
       id: "bt-annotation-field",
       ref: field,
       value: annotation,
@@ -112376,11 +109499,11 @@ function TextSelectionAction({
       onChange: (event) => setAnnotation(event.target.value),
       onKeyDown
     }),
-    (0, import_react140.createElement)(
+    (0, import_react139.createElement)(
       "div",
       { className: "bt-annotation-actions" },
-      (0, import_react140.createElement)("button", { type: "button", className: "bt-annotation-add", disabled: sending || closing, onClick: add, title: t("Add quote and annotation to the composer · Enter") }, t("Add")),
-      (0, import_react140.createElement)("button", { type: "button", className: "bt-annotation-send", disabled: sending || closing, onClick: () => void send(), title: (() => {
+      (0, import_react139.createElement)("button", { type: "button", className: "bt-annotation-add", disabled: sending || closing, onClick: add, title: t("Add quote and annotation to the composer · Enter") }, t("Add")),
+      (0, import_react139.createElement)("button", { type: "button", className: "bt-annotation-send", disabled: sending || closing, onClick: () => void send(), title: (() => {
         const label = t("Send quote and annotation · Ctrl+Enter");
         return typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "") ? label.replace("Ctrl+Enter", "⌘↵") : label;
       })() }, sending ? t("Sending…") : t("Send"))
@@ -112657,12 +109780,12 @@ function watchBotCompletions({ roster, sessions: sessions2, statuses, unread, ui
 }
 
 // src/client/index.js
-var import_react141 = require("react");
+var import_react140 = require("react");
 init_text();
 init_i18n();
 var inject = ["sessions", "uiWorkspace", "uiConversation", "uiSession", "slots", "theme", "layout"];
 var WINDOWS = globalThis.navigator?.userAgentData?.platform === "Windows" || String(globalThis.navigator?.platform ?? "").startsWith("Win");
-var SuppressTakeover = () => (0, import_react141.createElement)("span", { "data-bt-suppress-takeover": "", hidden: true });
+var SuppressTakeover = () => (0, import_react140.createElement)("span", { "data-bt-suppress-takeover": "", hidden: true });
 function apply(ctx) {
   ctx.effect(() => installTitle(document), "ds-bot: window title");
   ctx.effect(() => {
@@ -113557,7 +110680,7 @@ ${rules.join("\n")}` : rules.join("\n");
   const pinActions = (Comp) => {
     let Bound = pinnedComponents.get(Comp);
     if (Bound === void 0) {
-      Bound = (props) => (0, import_react141.createElement)(Comp, { ...props, actions });
+      Bound = (props) => (0, import_react140.createElement)(Comp, { ...props, actions });
       Bound.displayName = `DsBot(${Comp.displayName || Comp.name || "Slot"})`;
       pinnedComponents.set(Comp, Bound);
     }
@@ -113565,13 +110688,13 @@ ${rules.join("\n")}` : rules.join("\n");
   };
   let sidebarMounts = 0;
   const SidebarSeat = (props) => {
-    (0, import_react141.useLayoutEffect)(() => {
+    (0, import_react140.useLayoutEffect)(() => {
       sidebarMounts += 1;
       return () => {
         sidebarMounts -= 1;
       };
     }, []);
-    return (0, import_react141.createElement)(TeamSidebar, { ...props, actions });
+    return (0, import_react140.createElement)(TeamSidebar, { ...props, actions });
   };
   SidebarSeat.displayName = "DsBot(TeamSidebar)";
   pinnedComponents.set(SidebarSeat, SidebarSeat);

@@ -16,7 +16,7 @@ import { Favicon, GlobeIcon, PanelMenu, PlusTabIcon, menuItemFor, sideAppMenuIte
 export { Favicon, GlobeIcon, PanelMenu, PlusTabIcon, menuItemFor, sideAppMenuItems }
 import { SideChatView } from './side-chat.js'
 import { panelHasStrip, sideChatsOf, stripMenuKeys } from './side-model.js'
-import { FileIcon, SideIcon, ThreadMapIcon } from './icons.js'
+import { FileIcon, SideIcon } from './icons.js'
 import { CanvasIcon, LivePreviewIcon, ReaderIcon } from './side-app-icons.js'
 import { ImportCard, ImportMenu, PreviewCard, RemoteDebugCard, SafariPermissionCard, orderImportSources, siteMatchesHost, useCookieImportFlow } from './cookie-import-ui.js'
 import { attachSideAppView, defaultWidthOf, getSideApp, isFileApp, isSideAppAvailable, sideAppsVersion, subscribeSideApps, tabLabels, widthRangeOf } from './side-apps.js'
@@ -24,7 +24,6 @@ import { focusTargetOnClose, openerBeforeOpen } from './panel-focus.js'
 import { CanvasView } from './canvas-app.js'
 import { LivePreviewView } from './live-preview-app.js'
 import { ReaderView } from './reader-app.js'
-import { ChatMapView } from './chat-map-app.js'
 import { t } from './i18n.js'
 import { rectsOverlap } from './browser-overlap.js'
 import { browserPaneMode } from './browser-plugin-mode.js'
@@ -46,19 +45,6 @@ attachSideAppView('live-preview', {
   icon: LivePreviewIcon,
   label: ({ tab }) => t('Live Preview: {target}', { target: tab.title || tab.displayPath }),
   render: ({ tab, visible, actions, subject }) => h(LivePreviewView, { key: `live-preview:${tab.key}`, tab, visible, actions, subject }),
-})
-attachSideAppView('chat-map', {
-  icon: ThreadMapIcon,
-  label: () => t('Thread map'),
-  render: ({ subject, roster, actions, visible, useSessions, useSessionStatus }) => h(ChatMapView, {
-    key: `chat-map:${roster?.byId?.[subject]?.id ?? roster?.roomsById?.[subject]?.id ?? subject}`,
-    subject,
-    roster,
-    actions,
-    visible,
-    useSessions,
-    useSessionStatus,
-  }),
 })
 
 export { ImportCard, ImportMenu, PreviewCard, RemoteDebugCard, SafariPermissionCard, orderImportSources, siteMatchesHost }

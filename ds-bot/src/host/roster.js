@@ -1957,7 +1957,6 @@ export function install(rt) {
       }
       rt.roomInbox.delete(room.id)
       rt.dropGroupLines(room.id)
-      noteCleanups.push(rt.chatMapDropScope?.(room.id))
       await Promise.allSettled(noteCleanups)
       await rt.purgeRemovedRoomTombstones?.().catch(error => rt.warn('ds-bot: could not purge room vault history: %s', error?.code ?? error?.name))
       await rt.archiveGroupMemory(roomForMemory)
@@ -2244,7 +2243,13 @@ export function install(rt) {
     agentPresetCatalog,
     checkedPreset,
     // Reverse install order (side before BTW) matches the old delete wrappers.
-    onBotDelete: hook => { botDeleteHooks.unshift(hook) },
+    onBotDelete: (hook) => {
+      botDeleteHooks.unshift(hook)
+      return () => {
+        const idx = botDeleteHooks.indexOf(hook)
+        if (idx >= 0) botDeleteHooks.splice(idx, 1)
+      }
+    },
     ensureWorkspace, keepTeamFolder, createSession, createBot, duplicateBot, updateBot, setFlags,
     agentPresetRows, agentPresetFits: presetFits, botPresetOf, resolveOwnedPreset, presetProblem,
     saveSection, reorderSections, reorderPinned, deleteSection,

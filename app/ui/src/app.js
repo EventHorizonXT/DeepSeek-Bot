@@ -987,12 +987,12 @@ export function App({ initialTeam } = {}) {
     return () => { active = false; dispose?.() }
   }, [rightPluginEntries])
   const workspaceTabs = useMemo(
-    () => buildWorkspaceTabs(rightPanel, rightPluginEntries),
-    [rightPanel, rightPluginEntries, localeVersion],
+    () => buildWorkspaceTabs(rightPanel, rightPluginEntries, { hasSubjectDetails: Boolean(chat) }),
+    [rightPanel, rightPluginEntries, localeVersion, chat],
   )
   const workspacePluginMenuItems = useMemo(
-    () => buildWorkspacePluginMenuItems(rightPluginEntries, tabId => actions.setRightPanelTab(tabId)),
-    [rightPluginEntries, actions, localeVersion],
+    () => buildWorkspacePluginMenuItems(rightPluginEntries, tabId => actions.setRightPanelTab(tabId), { hasSubjectDetails: Boolean(chat) }),
+    [rightPluginEntries, actions, localeVersion, chat],
   )
   useEffect(() => {
     if (terminalFocusNonce > 0 && rightPanel?.tab !== 'terminal') {
@@ -1018,12 +1018,13 @@ export function App({ initialTeam } = {}) {
           registry: slots,
           readOnly,
           visible,
+          hasSubjectDetails: Boolean(chat),
           terminalFocusNonce,
           onConsumeTerminalFocus: consumeTerminalFocus,
           refreshNonce: rightPanelRefreshNonce,
           closeActiveTerminalRef,
         }))),
-  }), [workspaceTabs, workspacePluginMenuItems, rightPanel, inClassicMode, browserEnabled, actions, closeWorkspace, shown, team, readOnly, terminalFocusNonce, consumeTerminalFocus, rightPanelRefreshNonce])
+  }), [workspaceTabs, workspacePluginMenuItems, rightPanel, inClassicMode, browserEnabled, actions, closeWorkspace, shown, team, readOnly, chat, terminalFocusNonce, consumeTerminalFocus, rightPanelRefreshNonce])
   const dialogCaps = capabilitiesOf({ browser: browserEnabled }, surfaceMode)
   // Key the conversation by stable Bot/room id so segment rollovers and initial roster
   // hydration on a rolled-over segment both preserve unsent drafts and composer focus.

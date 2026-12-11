@@ -232,18 +232,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
       if (!isSideApp(view) && view !== 'workspace') return
       ui.set(state => (state.details && state.view !== view ? { ...state, view, ...(view === 'details' ? { tab: null } : {}), panelYield: yieldTo(state, view) } : state))
     },
-    toggleThreadMap: (id, force = false) => {
-      if (!id) return
-      ui.set((state) => {
-        const snap = roster.getSnapshot()
-        const sameSubject = state.details !== null && subjectOf(snap, state.details) === subjectOf(snap, id)
-        const closing = !force && sameSubject && state.view === 'chat-map' && panelFolded?.('chat-map') !== true
-        if (closing) {
-          return { ...state, details: null, view: 'details', renaming: false, tab: null, panelYield: false, ...(state.rightPanel !== undefined ? { rightPanel: null } : {}) }
-        }
-        return { ...state, inbox: false, details: id, view: 'chat-map', renaming: false, tab: null, panelYield: yieldTo(state, 'chat-map') }
-      })
-    },
     // The Canvas, Reader and Live Preview tabs of a subject. A descriptor from a card,
     // a tool result or an unconsumed open names the target; the host proves it again on
     // every read. `auto` opens never move the user off the conversation they are in.
@@ -504,14 +492,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     roomTodoCheck: (roomId, id, done) => after(call('room-todo', { roomId, id, done })),
     roomTodoRemove: (roomId, id) => after(call('room-todo', { roomId, id, action: 'remove' })),
     roomTodoClear: roomId => after(call('room-todo', { roomId, action: 'clear' })),
-    chatMapTodo: (payload) => {
-      const req = call('chat-map-todo', payload)
-      const touchesRoom = payload?.action === 'sync-room'
-        || payload?.action === 'clear-done'
-        || Boolean(payload?.syncedRoomTodoId)
-        || payload?.source === 'room'
-      return touchesRoom ? after(req) : req
-    },
     send: (sessionId, text, options = {}) => {
       const explicitRequestId = typeof options.requestId === 'string' && options.requestId.trim() !== ''
         ? options.requestId.trim()
@@ -1461,6 +1441,15 @@ export function assembleTeamActions({
       baseActions.toggleDetails(id, force)
       host.afterToggleDetails?.()
     },
+    ...(typeof host.afterPluginsChange === 'function'
+      ? Object.fromEntries(
+        ['pluginsInstall', 'pluginsToggle', 'pluginsRemove', 'pluginsUpdate', 'pluginsConsent', 'pluginsSlotSet', 'pluginsRetry']
+          .map(key => [key, (...args) => Promise.resolve(baseActions[key](...args)).then((res) => {
+            host.afterPluginsChange()
+            return res
+          })]),
+      )
+      : {}),
 
     openChanges: async (changes) => {
       if (changes === null || typeof changes !== 'object'

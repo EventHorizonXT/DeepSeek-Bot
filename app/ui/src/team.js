@@ -711,6 +711,9 @@ export function createTeam() {
       afterClosePanel: () => ui.set(state => (state.rightPanel !== null || state.panelYield ? { ...state, rightPanel: null, panelYield: false } : state)),
       afterCloseOverlay: clearClosedRightPanel,
       afterToggleDetails: clearClosedRightPanel,
+      afterPluginsChange: () => {
+        void import('./ui-plugin-loader.js').then(mod => mod.reloadExternalUiPlugins?.()).catch(() => {})
+      },
       openChanges: changes => openWorkspaceTab('changes', prev => ({ ...prev, changes }), changes.sessionId),
       steerQueued: async (sessionId, { tryBotBatch, reportSteerError }) => {
         const rows = sessionQueues.getSnapshot()[sessionId] ?? []

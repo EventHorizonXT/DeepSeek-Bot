@@ -1,4 +1,4 @@
-import { Fragment, createElement as h, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { noteClientError } from '../../../ds-bot/src/client/diagnostics.js'
 import { ensureLocale, installLocale } from '../../../ds-bot/src/client/i18n.js'
@@ -57,7 +57,8 @@ const guessedLocaleLoad = ensureLocale(guessedLang).catch((err) => {
 })
 
 pluginRuntime.provide('slots', slots)
-pluginRuntime.provide('react', Object.freeze({ createElement: h, Fragment, useState, useEffect, useMemo, useCallback, useRef }))
+pluginRuntime.provide('locale', appLocale)
+pluginRuntime.provide('react', Object.freeze({ createElement: h, Fragment, useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useSyncExternalStore }))
 pluginRuntime.use({
   id: 'ds-bot.builtin-tool-views',
   name: 'Built-in tool views',
