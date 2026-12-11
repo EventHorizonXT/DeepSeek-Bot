@@ -89,7 +89,7 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels, l
       if (!replaced && id && reply.view.status !== CRED && !isTerminalPhase(att.phase) && !accountBus.can.has(id)) {
         markCancel(id)
         void Promise.resolve(call('engine-account-cancel', { attemptId: id })).catch(() => {})
-      } else if (id && id !== curId && (reply?.superseded === true || curId)) suppressAttempt(id)
+      } else if (id && id !== curId && (reply?.superseded === true || replacedOnBus)) suppressAttempt(id)
       return { ...reply, stale: true }
     }
     if (replaced || (id && accountBus.sup.has(id))) {

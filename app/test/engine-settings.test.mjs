@@ -4440,6 +4440,78 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
       stopSame()
     }
 
+    // Prior failed attempt on bus + modal Try again + Settings Sign in + modal unmounts before
+    // shared reply arrives: older modal must not suppress the shared retry ID or cancel it.
+    {
+      const opened = []
+      const cancelledIds = []
+      const pendingStarts = []
+      const priorFailedView = {
+        status: 'signed-out',
+        links: {},
+        attempt: { id: 'att-prior-fail', phase: 'failed', errorCode: 'no-response' },
+      }
+      const { mod: modRetry, sandbox: sbRetry } = loadMod(async (ep, body) => {
+        if (ep === 'engine-account-state') return { available: true, view: priorFailedView }
+        if (ep === 'engine-account-signin') return new Promise((resolve) => { pendingStarts.push(resolve) })
+        if (ep === 'engine-account-cancel') {
+          cancelledIds.push(body?.attemptId)
+          return { available: true, view: { status: 'signed-out', links: {}, attempt: { id: body?.attemptId, phase: 'cancelled' } } }
+        }
+        return {}
+      })
+      sbRetry.window.open = (url) => { opened.push(url) }
+      sbRetry.window.location = { origin: 'http://127.0.0.1:4173' }
+      const retryBridge = modRetry.createDesktopAccountBridge({
+        call: (ep, body) => sbRetry.__testCall(ep, body),
+        after: p => p,
+      })
+      const stopRetry = retryBridge.subscribeExternal()
+      const retryEntry = retryBridge.signInEntry()
+      const retryInj = retryEntry.inject()
+      const RetryModal = retryEntry.component
+      const retryModalProps = {
+        useAccount: sel => sel(retryInj.hooks.account.getSnapshot()),
+        refresh: retryInj.refresh,
+        startSignIn: retryInj.startSignIn,
+        cancelSignIn: retryInj.cancelSignIn,
+        complete: () => {},
+      }
+      const retryModalHarness = createHarness(RetryModal, retryModalProps)
+      const retrySettingsHarness = createHarness(modRetry.AccountSettingsPage, { readOnly: false })
+      retryModalHarness.render(retryModalProps)
+      retrySettingsHarness.render({ readOnly: false })
+      await new Promise(resolve => setTimeout(resolve, 15))
+      const retryModalTree = retryModalHarness.render(retryModalProps)
+      let retrySettingsTree = retrySettingsHarness.render({ readOnly: false })
+      // Modal clicks Try again, Settings clicks Sign in, then modal unmounts before replies arrive.
+      findAll(retryModalTree, n => n.type === 'button' && /Try again|Sign in/i.test(textOf(n)))[0].props.onClick()
+      findAll(retrySettingsTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+      await new Promise(resolve => setTimeout(resolve, 15))
+      assert.equal(pendingStarts.length, 2)
+      retryModalHarness.unmount()
+
+      const retryView = {
+        status: 'signed-out',
+        links: {},
+        attempt: { id: 'att-retry-shared-B', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=retryB' },
+      }
+      pendingStarts[0]({ available: true, view: retryView })
+      await new Promise(resolve => setTimeout(resolve, 15))
+      pendingStarts[1]({ available: true, view: retryView })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      retrySettingsTree = retrySettingsHarness.render({ readOnly: false })
+      assert.deepEqual(cancelledIds, [], 'unmounted older modal must not cancel shared retry B')
+      assert.deepEqual(opened, ['https://platform.deepseek.com/dsh/authorize?s=retryB&theme=light'], 'Settings retry opens shared attempt B once')
+      assert.equal(
+        findAll(retrySettingsTree, n => n.type === 'a' && n.props?.href === 'https://platform.deepseek.com/dsh/authorize?s=retryB&theme=light').length,
+        1,
+        'Settings exposes manual Open sign-in link for shared retry B',
+      )
+      retrySettingsHarness.unmount()
+      stopRetry()
+    }
+
     // Invalidated local intent with failing loader: cancels authoritative orphan without
     // publishing it, and skips cancellation if a replacement start already took over.
     {
