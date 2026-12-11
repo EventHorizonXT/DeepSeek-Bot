@@ -12,6 +12,7 @@ import {
   canvasErrorReportOf,
   canvasHtmlReadyReportOf,
   canvasResizeReportOf,
+  clampCanvasInlineHeight,
   formatCanvasError,
   recordCanvasError,
 } from './capture.js'
@@ -20,8 +21,15 @@ import { createStreamingHtmlDocument } from './stream-bootstrap.js'
 import { serializeHostThemeDeclarations } from './theme-bridge.js'
 
 const DEFAULT_INLINE_HEIGHT = 220
+const HOST_HTML_FRAME_PATH = '/api/bot/deep-view-html-frame.html'
 export const INLINE_HTML_RESTORE_GRACE_MS = 400
 export const INLINE_HTML_MAX_RESTORES = 2
+
+function canUseHostHtmlFrame() {
+  if (typeof window === 'undefined') return false
+  const protocol = window.location?.protocol
+  return protocol === 'http:' || protocol === 'https:'
+}
 
 function makeNonce() {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
@@ -131,7 +139,11 @@ export function InlineHtmlCard(props) {
   const t = props.t ?? ui.t ?? english
   const [frame, setFrame] = useState(undefined)
   const [ready, setReady] = useState(false)
-  const [inlineHeight, setInlineHeight] = useState(DEFAULT_INLINE_HEIGHT)
+  const [inlineHeight, setInlineHeight] = useState(() => (
+    typeof props.initialHeight === 'number' && Number.isFinite(props.initialHeight)
+      ? clampCanvasInlineHeight(props.initialHeight)
+      : DEFAULT_INLINE_HEIGHT
+  ))
   const [inlineOverflow, setInlineOverflow] = useState(false)
   const [errors, setErrors] = useState([])
   const errorsRef = useRef([])
@@ -150,15 +162,21 @@ export function InlineHtmlCard(props) {
   const oversized = html.length > INLINE_HTML_MAX_CHARS
 
   useEffect(() => {
-    if (typeof URL === 'undefined' || typeof Blob === 'undefined') return undefined
     const nonce = makeNonce()
     const hostNonce = makeNonce()
+    if (canUseHostHtmlFrame()) {
+      const hash = new URLSearchParams({ nonce, hostNonce }).toString()
+      const url = `${HOST_HTML_FRAME_PATH}#${hash}`
+      setFrame({ url, nonce, hostNonce })
+      return undefined
+    }
+    if (typeof URL === 'undefined' || typeof Blob === 'undefined') return undefined
     const themeDeclarations = typeof document === 'undefined'
       ? ''
       : serializeHostThemeDeclarations(document, rootRef.current)
     const url = URL.createObjectURL(new Blob([createStreamingHtmlDocument({ nonce, hostNonce, themeDeclarations })], { type: 'text/html' }))
     setFrame({ url, nonce, hostNonce })
-    return () => { URL.revokeObjectURL(url) }
+    return () => { if (url.startsWith('blob:')) URL.revokeObjectURL(url) }
   }, [])
 
   useEffect(() => {
@@ -294,6 +312,7 @@ export function InlineHtmlCard(props) {
               style={frameStyle}
               src={frame.url}
               sandbox="allow-scripts"
+              referrerPolicy="no-referrer"
               title={t('canvasFrame')}
               data-deep-view-inline-html-frame=""
               data-card-sizing="content"

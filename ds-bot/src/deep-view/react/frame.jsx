@@ -1,6 +1,7 @@
 // Sandboxed `{ type: 'html' }` view node preserved from deep-view 0.1.2 (Apache-2.0)
 // for backward compatibility with DS Bot show_view blueprints.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { InlineHtmlCard } from './canvas/InlineHtmlCard.jsx'
 import { useViewUi } from './ui.jsx'
 
 const THEME_VARS = [
@@ -19,11 +20,30 @@ const THEME_VARS = [
   ['--view-danger', '--bt-danger', '--dv-danger'],
 ]
 
-export const FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'"
+export const FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"
 const HEIGHT = 'dv-view-height'
 const THEME = 'dv-view-theme'
 const MIN_HEIGHT = 24
 const MAX_HEIGHT = 1600
+const DEFAULT_HEIGHT = 120
+
+export function clampFrameHeight(value, fallback = DEFAULT_HEIGHT) {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(numeric)) return fallback
+  return Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.ceil(numeric)))
+}
+
+function scrubNavigationTags(html) {
+  return String(html ?? '')
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*(?:["']?\s*refresh\b[^"']*["']?|\S*refresh\S*)[^>]*>/gi, '')
+    .replace(/<\/?(?:base|iframe|frame|frameset|object|embed|applet)\b[^>]*>/gi, '')
+}
+
+function canUseHostHtmlFrame() {
+  if (typeof window === 'undefined') return false
+  const protocol = window.location?.protocol
+  return protocol === 'http:' || protocol === 'https:'
+}
 
 export function themeVars() {
   if (typeof getComputedStyle !== 'function' || typeof document === 'undefined' || !document.body) return {}
@@ -43,21 +63,23 @@ const cssValue = value => String(value).replace(/[<>{};]/g, '')
 
 export function frameDocument(html, vars = {}, nonce = '') {
   const root = Object.entries(vars).map(([name, value]) => `${name}:${cssValue(value)}`).join(';')
-  const report = `(()=>{const send=()=>parent.postMessage({type:${JSON.stringify(HEIGHT)},nonce:${JSON.stringify(nonce)},height:Math.ceil(document.documentElement.getBoundingClientRect().height)},'*');`
+  const safeHtml = scrubNavigationTags(html)
+  const report = `(()=>{try{window.open=()=>null}catch{}`
+    + 'document.addEventListener(\'click\',e=>{let t=e&&e.target;while(t&&t!==document){const tag=t.nodeName&&t.nodeName.toUpperCase();if(tag===\'A\'||tag===\'AREA\'){const href=(t.getAttribute(\'href\')||t.getAttribute(\'xlink:href\')||\'\').trim();if(href&&!href.startsWith(\'#\'))e.preventDefault();return}t=t.parentNode}},true);'
+    + 'document.addEventListener(\'submit\',e=>{e.preventDefault()},true);'
+    + `const send=()=>parent.postMessage({type:${JSON.stringify(HEIGHT)},nonce:${JSON.stringify(nonce)},height:Math.ceil(document.documentElement.getBoundingClientRect().height)},'*');`
     + 'new ResizeObserver(send).observe(document.documentElement);addEventListener(\'load\',send);'
     + `addEventListener('message',e=>{if(e.source!==parent||!e.data||e.data.type!==${JSON.stringify(THEME)})return;for(const[k,v]of Object.entries(e.data.vars||{}))document.documentElement.style.setProperty(k,String(v))})})()`
   return '<!doctype html><html><head><meta charset="utf-8">'
     + `<meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}">`
     + `<style>:root{${root}}html,body{margin:0;padding:0;background:transparent;color:var(--view-ink,var(--bt-ink));font:14px/22px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}*{box-sizing:border-box}</style>`
-    + `<script>${report}</script></head><body>${html}</body></html>`
+    + `<script>${report}</script></head><body>${safeHtml}</body></html>`
 }
 
-export function HtmlFrame({ node, t }) {
-  const ui = useViewUi()
-  const tr = t ?? ui.t
+function SrcDocHtmlFrame({ node, tr }) {
   const frame = useRef(null)
   const loads = useRef(0)
-  const [height, setHeight] = useState(Number.isFinite(node.height) ? node.height : 120)
+  const [height, setHeight] = useState(() => clampFrameHeight(node.height))
   const [stopped, setStopped] = useState(false)
   const frameNonce = useMemo(() => `dvf-${Math.random().toString(36).slice(2)}`, [])
   const doc = useMemo(() => frameDocument(String(node.html ?? ''), themeVars(), frameNonce), [node.html, frameNonce])
@@ -67,7 +89,7 @@ export function HtmlFrame({ node, t }) {
       if (event.source !== frame.current?.contentWindow || event.data?.type !== HEIGHT) return
       if (event.data?.nonce !== frameNonce) return
       const next = Number(event.data.height)
-      if (Number.isFinite(next)) setHeight(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.ceil(next))))
+      if (Number.isFinite(next)) setHeight(clampFrameHeight(next))
     }
     window.addEventListener('message', onMessage)
     const retheme = () => frame.current?.contentWindow?.postMessage({ type: THEME, vars: themeVars() }, '*')
@@ -99,6 +121,22 @@ export function HtmlFrame({ node, t }) {
       onLoad={() => { loads.current += 1; if (loads.current > 1) setStopped(true) }}
     />
   )
+}
+
+export function HtmlFrame({ node, t }) {
+  const ui = useViewUi()
+  const tr = t ?? ui.t
+  if (canUseHostHtmlFrame()) {
+    return (
+      <InlineHtmlCard
+        html={String(node.html ?? '')}
+        streaming={false}
+        initialHeight={clampFrameHeight(node.height)}
+        t={tr}
+      />
+    )
+  }
+  return <SrcDocHtmlFrame node={node} tr={tr} />
 }
 
 export const HTML_CSS = `

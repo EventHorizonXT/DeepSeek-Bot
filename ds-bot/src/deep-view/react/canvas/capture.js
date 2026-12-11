@@ -1,6 +1,6 @@
 import { isRecord } from "../../contracts.js";
 import { SANDBOX_DESIGN_SYSTEM_CSS, SANDBOX_DESIGN_SYSTEM_STYLE_ID } from "./design-system.js";
-import { createDvRuntimeScript } from "./dv-runtime.js";
+import { createDvRuntimeCode } from "./dv-runtime.js";
 const CANVAS_ERROR_EVENT = "dvui-canvas-error";
 const CANVAS_READY_EVENT = "dvui-canvas-ready";
 const CANVAS_RESIZE_EVENT = "dvui-canvas-resize";
@@ -15,13 +15,16 @@ const CANVAS_INLINE_MAX_HEIGHT = 1600;
 function clampCanvasInlineHeight(value) {
   return Math.round(Math.min(CANVAS_INLINE_MAX_HEIGHT, Math.max(CANVAS_INLINE_MIN_HEIGHT, value)));
 }
-function createCaptureScript(nonce, options) {
+function createCaptureCode(nonce, options) {
   const sizing = options?.sizing === "content" ? "content" : "viewport";
   const themeDeclarations = options?.themeDeclarations ?? "";
   const hostNonce = options?.hostNonce ?? nonce;
+  const rawNonceExpr = options?.rawNonceExpr === true;
+  const nonceExpr = rawNonceExpr ? nonce : JSON.stringify(nonce);
+  const hostNonceExpr = rawNonceExpr ? hostNonce : JSON.stringify(hostNonce);
   const sizingCss = 'html[data-card-sizing="viewport"],html[data-card-sizing="viewport"]>body{height:100%;margin:0}html[data-card-sizing="content"]{height:auto}html[data-card-sizing="content"]>body{height:auto;min-height:0;margin:0;overflow-y:hidden}';
   return [
-    "<script>(function(nonce,sizing,initTheme,sizingCss,designCss,hostNonce){",
+    "(function(nonce,sizing,initTheme,sizingCss,designCss,hostNonce){",
     "var rootEl=document.documentElement;",
     "if(rootEl)rootEl.setAttribute('data-card-sizing',sizing);",
     "function mountStyle(id,cssText){",
@@ -149,7 +152,7 @@ function createCaptureScript(nonce, options) {
     "if(document.readyState==='complete')afterLoad();",
     "else addEventListener('load',afterLoad,{once:true});",
     "})(",
-    JSON.stringify(nonce),
+    nonceExpr,
     ",",
     JSON.stringify(sizing),
     ",",
@@ -159,14 +162,24 @@ function createCaptureScript(nonce, options) {
     ",",
     JSON.stringify(SANDBOX_DESIGN_SYSTEM_CSS),
     ",",
-    JSON.stringify(hostNonce),
-    ");<\/script>",
-    createDvRuntimeScript(nonce, {
+    hostNonceExpr,
+    ");",
+    createDvRuntimeCode(nonce, {
       themeEvent: CANVAS_THEME_EVENT,
       themeDeclarations,
-      hostNonce
+      hostNonce,
+      rawNonceExpr
     })
   ].join("");
+}
+function createCaptureScript(nonce, options) {
+  const sizing = options?.sizing === "content" ? "content" : "viewport";
+  const themeDeclarations = options?.themeDeclarations ?? "";
+  const hostNonce = options?.hostNonce ?? nonce;
+  const code = createCaptureCode(nonce, { sizing, themeDeclarations, hostNonce });
+  const splitAt = code.indexOf("(function(nonce,requestEvent,responseEvent,themeEvent,initTheme,hostNonce){");
+  if (splitAt === -1) return `<script>${code}<\/script>`;
+  return `<script>${code.slice(0, splitAt)}<\/script><script>${code.slice(splitAt)}<\/script>`;
 }
 function canvasErrorReportOf(data, nonce) {
   if (!isRecord(data) || data.type !== CANVAS_ERROR_EVENT || data.nonce !== nonce) return void 0;
@@ -244,6 +257,7 @@ export {
   canvasReadyReportOf,
   canvasResizeReportOf,
   clampCanvasInlineHeight,
+  createCaptureCode,
   createCaptureScript,
   formatCanvasError,
   recordCanvasError

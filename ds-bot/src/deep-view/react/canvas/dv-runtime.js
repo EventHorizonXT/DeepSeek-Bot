@@ -1,8 +1,10 @@
 import { DV_REQUEST_EVENT, DV_RESPONSE_EVENT } from "./dv-protocol.js";
-function createDvRuntimeScript(nonce, options) {
+function createDvRuntimeCode(nonce, options) {
   const hostNonce = options.hostNonce ?? nonce;
+  const nonceExpr = options.rawNonceExpr === true ? nonce : JSON.stringify(nonce);
+  const hostNonceExpr = options.rawNonceExpr === true ? hostNonce : JSON.stringify(hostNonce);
   return [
-    "<script>(function(nonce,requestEvent,responseEvent,themeEvent,initTheme,hostNonce){",
+    "(function(nonce,requestEvent,responseEvent,themeEvent,initTheme,hostNonce){",
     "var host=parent;",
     "var seq=0;",
     "var pending={};",
@@ -69,7 +71,7 @@ function createDvRuntimeScript(nonce, options) {
     "};",
     "try{window.dv=dv}catch(e){}",
     "})(",
-    JSON.stringify(nonce),
+    nonceExpr,
     ",",
     JSON.stringify(DV_REQUEST_EVENT),
     ",",
@@ -79,10 +81,14 @@ function createDvRuntimeScript(nonce, options) {
     ",",
     JSON.stringify(options.themeDeclarations ?? ""),
     ",",
-    JSON.stringify(hostNonce),
-    ");<\/script>"
+    hostNonceExpr,
+    ");"
   ].join("");
 }
+function createDvRuntimeScript(nonce, options) {
+  return `<script>${createDvRuntimeCode(nonce, options)}<\/script>`;
+}
 export {
+  createDvRuntimeCode,
   createDvRuntimeScript
 };

@@ -421,8 +421,19 @@ test('HtmlFrame enforces strict frame nonce and clamps reported height to 1600px
     Number,
     JSON,
   })
-  const el = mod.exports.HtmlFrame({ node: { html: '<p>hi</p>', summary: 'demo' } })
-  const nonce = el.props['data-dv-nonce']
+  const tinyEl = mod.exports.HtmlFrame({ node: { html: '<p>hi</p>', summary: 'tiny', height: 2 } })
+  const tinyIframe = typeof tinyEl.type === 'function' ? tinyEl.type(tinyEl.props) : tinyEl
+  assert.equal(tinyIframe.props.style.height, '24px', 'initial node.height must clamp to MIN_HEIGHT before any message arrives')
+  const el = mod.exports.HtmlFrame({ node: { html: '<p>hi</p>', summary: 'demo', height: 999999 } })
+  const iframeEl = typeof el.type === 'function' ? el.type(el.props) : el
+  assert.equal(iframeEl.props.style.height, '1600px', 'initial node.height must clamp to MAX_HEIGHT before any message arrives')
+  const doc = mod.exports.frameDocument('<meta http-equiv="refresh" content="0;url=https://evil.test"><base href="https://evil.test"><iframe src="https://evil.test"></iframe><p>safe</p>', {}, 'n1')
+  assert.doesNotMatch(doc, /http-equiv\s*=\s*["']?refresh/i)
+  assert.doesNotMatch(doc, /<base\b/i)
+  assert.doesNotMatch(doc, /<iframe\b/i)
+  assert.match(doc, /window\.open=\(\)=>null/)
+  assert.match(doc, /connect-src 'none'/)
+  const nonce = iframeEl.props['data-dv-nonce']
   assert.ok(typeof nonce === 'string' && nonce.startsWith('dvf-'))
   effectFn()
   const onMessage = listeners.get('message')
@@ -438,9 +449,15 @@ test('HtmlFrame enforces strict frame nonce and clamps reported height to 1600px
   assert.equal(lastHeight, 1600)
 })
 
-test('deep-view-assets serves /api/bot/deep-view-rich.js with ETag 304 and matches build-client output', async () => {
+test('deep-view-assets serves /api/bot/deep-view-rich.js and /api/bot/deep-view-html-frame.html with ETag 304 and strict CSP', async () => {
   const { readFileSync } = await import('node:fs')
-  const { DEEP_VIEW_RICH_FILE, DEEP_VIEW_RICH_ROUTE, createDeepViewRichRoute, install } = await import('../src/host/deep-view-assets.js')
+  const {
+    DEEP_VIEW_HTML_FRAME_ROUTE,
+    DEEP_VIEW_RICH_FILE,
+    DEEP_VIEW_RICH_ROUTE,
+    createDeepViewRichRoute,
+    install,
+  } = await import('../src/host/deep-view-assets.js')
   const { bundleDeepViewRich } = await import('../scripts/build-client.mjs')
 
   const built = await bundleDeepViewRich()
@@ -454,10 +471,29 @@ test('deep-view-assets serves /api/bot/deep-view-rich.js with ETag 304 and match
     connection: { fetch: { register: (route) => { routes.set(route.path, route); return () => {} } } },
   }
   install({ ctx })
-  assert.equal(routes.size, 1)
+  assert.equal(routes.size, 2)
   const route = routes.get(`/${DEEP_VIEW_RICH_ROUTE}`)
   assert.ok(route, 'deep-view rich asset route registered')
   assert.deepEqual(route.methods, ['GET'])
+
+  const htmlRoute = routes.get(`/${DEEP_VIEW_HTML_FRAME_ROUTE}`)
+  assert.ok(htmlRoute, 'deep-view html frame route registered')
+  assert.deepEqual(htmlRoute.methods, ['GET'])
+  const htmlRes = await htmlRoute.fetch(new Request(`http://127.0.0.1/${DEEP_VIEW_HTML_FRAME_ROUTE}?inject=<script>alert(1)</script>`))
+  assert.equal(htmlRes.status, 200)
+  assert.equal(htmlRes.headers.get('content-type'), 'text/html; charset=utf-8')
+  assert.match(htmlRes.headers.get('content-security-policy') || '', /connect-src 'none'/)
+  assert.doesNotMatch(htmlRes.headers.get('content-security-policy') || '', /navigate-to/)
+  assert.equal(htmlRes.headers.get('referrer-policy'), 'no-referrer')
+  const htmlBody = await htmlRes.text()
+  assert.doesNotMatch(htmlBody, /alert\(1\)/, 'static html frame must never reflect query parameters')
+  assert.match(htmlBody, /dvui-inline-html-root/)
+  const htmlEtag = htmlRes.headers.get('etag')
+  assert.ok(htmlEtag)
+  const html304 = await htmlRoute.fetch(new Request(`http://127.0.0.1/${DEEP_VIEW_HTML_FRAME_ROUTE}`, {
+    headers: { 'if-none-match': htmlEtag },
+  }))
+  assert.equal(html304.status, 304)
 
   const res = await route.fetch(new Request(`http://127.0.0.1/${DEEP_VIEW_RICH_ROUTE}`))
   assert.equal(res.status, 200)

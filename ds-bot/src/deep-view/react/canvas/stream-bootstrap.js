@@ -1,5 +1,5 @@
 import { INLINE_SELF_CONTAINED_CSP } from "./bootstrap.js";
-import { CANVAS_HTML_EVENT, CANVAS_HTML_PING_EVENT, CANVAS_HTML_READY_EVENT, createCaptureScript } from "./capture.js";
+import { CANVAS_HTML_EVENT, CANVAS_HTML_PING_EVENT, CANVAS_HTML_READY_EVENT, createCaptureCode, createCaptureScript } from "./capture.js";
 import { MORPHDOM_SOURCE } from "./vendor-morphdom.js";
 const INLINE_HTML_ROOT_ID = "dvui-inline-html-root";
 function createStreamingHtmlDocument(options) {
@@ -23,7 +23,34 @@ function createStreamingHtmlDocument(options) {
     "<\/script>"
   ].join("");
 }
-function streamRuntime(nonce, hostNonce) {
+function createStaticStreamingHtmlDocument() {
+  const captureCode = createCaptureCode("__dvNonce", {
+    sizing: "content",
+    hostNonce: "__dvHostNonce",
+    rawNonceExpr: true
+  });
+  return [
+    '<!doctype html><meta charset="utf-8">',
+    INLINE_SELF_CONTAINED_CSP,
+    "<script>",
+    MORPHDOM_SOURCE,
+    "<\/script>",
+    '<body><div id="',
+    INLINE_HTML_ROOT_ID,
+    '"></div><script>(function(){',
+    'try{window.open=function(){return null}}catch(e){}',
+    'var __p=new URLSearchParams(String(location.hash||"").replace(/^#/,""));',
+    'var __dvNonce=__p.get("nonce")||"";',
+    'var __dvHostNonce=__p.get("hostNonce")||__dvNonce;',
+    'if(!__dvNonce||!__dvHostNonce)return;',
+    captureCode,
+    streamRuntime("__dvNonce", "__dvHostNonce", true),
+    "})();<\/script>"
+  ].join("");
+}
+function streamRuntime(nonce, hostNonce, rawNonceExpr = false) {
+  const nonceExpr = rawNonceExpr ? nonce : JSON.stringify(nonce);
+  const hostNonceExpr = rawNonceExpr ? hostNonce : JSON.stringify(hostNonce);
   return [
     "(function(nonce,hostNonce,rootId,htmlEvent,readyEvent,pingEvent){",
     "var root=document.getElementById(rootId);",
@@ -146,11 +173,13 @@ function streamRuntime(nonce, hostNonce) {
     'if(d.type!==htmlEvent||typeof d.html!=="string")return;',
     "schedule(d.html,d.final===true);",
     "});",
+    "root.addEventListener('submit',function(ev){if(ev&&ev.preventDefault)ev.preventDefault();},true);",
+    "try{window.open=function(){return null}}catch(e){}",
     "try{parent.postMessage({type:readyEvent,nonce:nonce},'*')}catch(e){}",
     "})(",
-    JSON.stringify(nonce),
+    nonceExpr,
     ",",
-    JSON.stringify(hostNonce),
+    hostNonceExpr,
     ",",
     JSON.stringify(INLINE_HTML_ROOT_ID),
     ",",
@@ -164,5 +193,6 @@ function streamRuntime(nonce, hostNonce) {
 }
 export {
   INLINE_HTML_ROOT_ID,
+  createStaticStreamingHtmlDocument,
   createStreamingHtmlDocument
 };

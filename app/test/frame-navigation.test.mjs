@@ -427,3 +427,38 @@ test('live preview outer wrapper and inner doc frames obey two-layer confinement
   assert.equal(subframeNavigationAllowed(liveDocPath(T1, ''), ORIGIN, innerDocFrame(T1)), false)
   assert.equal(subframeNavigationAllowed(livePath(T1, ''), ORIGIN, innerDocFrame(T1)), false)
 })
+
+test('deep-view static HTML sandbox frame allows initial trusted mount only and blocks all subsequent navigations before request', () => {
+  const dvHtmlUrl = `${ORIGIN}/api/bot/deep-view-html-frame.html#nonce=a1&hostNonce=b2`
+  const dvHtmlLoaded = mockFrame({ url: dvHtmlUrl, origin: 'null' }, [MAIN_FRAME])
+  const dvHtmlNested = mockFrame({ url: '', origin: 'null' }, [
+    { url: dvHtmlUrl, origin: 'null' }, MAIN_FRAME,
+  ])
+
+  // Initial mount from trusted top-level app frame is allowed.
+  assert.equal(subframeNavigationAllowed(dvHtmlUrl, ORIGIN, outerMountFrame(), trustedDetails), true)
+  assert.equal(subframeNavigationAllowed(`${ORIGIN}/api/bot/deep-view-html-frame.html`, ORIGIN, mockFrame({ url: 'about:blank', origin: 'null' }, [MAIN_FRAME]), trustedDetails), true)
+
+  // Missing details, untrusted initiator, query params, extra path, or nested parent fail closed.
+  assert.equal(subframeNavigationAllowed(dvHtmlUrl, ORIGIN, outerMountFrame()), false)
+  assert.equal(subframeNavigationAllowed(dvHtmlUrl, ORIGIN, outerMountFrame(), { initiator: { url: 'about:srcdoc', origin: 'null' } }), false)
+  assert.equal(subframeNavigationAllowed(`${ORIGIN}/api/bot/deep-view-html-frame.html?x=1`, ORIGIN, outerMountFrame(), trustedDetails), false)
+  assert.equal(subframeNavigationAllowed(`${ORIGIN}/api/bot/deep-view-html-frame.html/extra`, ORIGIN, outerMountFrame(), trustedDetails), false)
+  assert.equal(subframeNavigationAllowed(dvHtmlUrl, ORIGIN, innerDocFrame(T1), trustedDetails), false)
+
+  // Once loaded, the sandboxed HTML frame and any descendant cannot navigate anywhere — even to itself or external URLs.
+  for (const target of [
+    'https://attacker.example/exfil',
+    `${ORIGIN}/`,
+    `${ORIGIN}/api/bot`,
+    dvHtmlUrl,
+    'about:blank',
+    'about:srcdoc',
+    `blob:${ORIGIN}/escape`,
+    'data:text/html,hi',
+  ]) {
+    assert.equal(subframeNavigationAllowed(target, ORIGIN, dvHtmlLoaded, trustedDetails), false, `loaded -> ${target}`)
+    assert.equal(subframeNavigationAllowed(target, ORIGIN, dvHtmlLoaded), false, `loaded (no details) -> ${target}`)
+    assert.equal(subframeNavigationAllowed(target, ORIGIN, dvHtmlNested, trustedDetails), false, `nested -> ${target}`)
+  }
+})

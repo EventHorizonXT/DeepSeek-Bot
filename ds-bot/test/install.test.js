@@ -262,6 +262,8 @@ test('apply registers listeners and effects in a fixed order', (t) => {
     'route GET /api/bot/fonts/ds-bot-serif-sc-bold.woff2',
     'effect ds-bot: deep-view rich asset route',
     'route GET /api/bot/deep-view-rich.js',
+    'effect ds-bot: deep-view html frame route',
+    'route GET /api/bot/deep-view-html-frame.html',
     'effect ds-bot: session follow route',
     'route GET /api/bot/session',
     'effect ds-bot: session follows',

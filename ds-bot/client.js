@@ -52708,7 +52708,7 @@ var viewStyles = `
 .dvui-root .dvui-tool-error, .dvui-root.dvui-tool-error { margin: 4px 0; color: var(--dsw-alias-label-error); font-size: 12px; line-height: 18px; }
 .dvui-root .dvui-canvas-card { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; padding: 10px 12px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); }
 .dvui-root .dvui-canvas-card-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
-.dvui-root .dvui-canvas-inline-shell { width: 100%; min-width: 0; overflow: hidden; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-base); }
+.dvui-canvas-inline-shell, .dvui-root .dvui-canvas-inline-shell { box-sizing: border-box; width: 560px; max-width: 100%; min-width: 0; overflow: hidden; border: .5px solid var(--dsw-alias-border-l2, var(--bt-line)); border-radius: var(--dsw-radius-md, 12px); background: var(--dsw-alias-bg-base, var(--bt-card)); }
 .dvui-root .dvui-canvas-card-title { color: var(--dsw-alias-label-primary); font-size: 13px; font-weight: 500; line-height: 20px; overflow-wrap: anywhere; }
 .dvui-root .dvui-canvas-card-path { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .dvui-root .dvui-canvas-card-notice { margin: 2px 0 0; padding: 6px 10px; border-radius: var(--dsw-radius-sm); border-left: 2px solid var(--dsw-alias-state-warn-primary); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }
@@ -61677,8 +61677,1870 @@ function WidgetChart({ node, lookup, selected: selectedProp, setInput, editable 
   return /* @__PURE__ */ import_react28.default.createElement("figure", { ref: box, className: "dvui-chart", "data-kind": kind }, /* @__PURE__ */ import_react28.default.createElement("span", { id: labelId, hidden: true }, label), asTable ? /* @__PURE__ */ import_react28.default.createElement(ChartTable, { data, t: t2, ask }) : isDonut ? /* @__PURE__ */ import_react28.default.createElement("div", { className: legendBeside ? "dvui-chart-donut dvui-chart-donut-beside" : "dvui-chart-donut", onPointerLeave: () => setActive(null) }, plot, legend) : /* @__PURE__ */ import_react28.default.createElement(import_react28.Fragment, null, legend, plot), asTable ? /* @__PURE__ */ import_react28.default.createElement("div", { hidden: true }, plot) : null, scatterStatus ? /* @__PURE__ */ import_react28.default.createElement("p", { className: "dvui-chart-status", role: "status" }, scatterStatus) : null, copied ? /* @__PURE__ */ import_react28.default.createElement("span", { className: "dvui-chart-copied", role: "status" }, t2("Copied")) : null, typeof node.caption === "string" && node.caption !== "" ? /* @__PURE__ */ import_react28.default.createElement("figcaption", { className: "dvui-caption" }, node.caption) : null);
 }
 
-// src/deep-view/react/frame.jsx
+// src/deep-view/draft.js
+function fillComposerDraft(input, actions, text, replace) {
+  if (!actions || !input || input.phase !== "plain") return false;
+  const draft = typeof input.draft === "string" ? input.draft : "";
+  if (replace || draft.trim() === "") {
+    if (typeof actions.setDraft !== "function") return false;
+    actions.setDraft(text);
+  } else {
+    if (typeof actions.captureInsertion !== "function" || typeof actions.insertText !== "function") return false;
+    const captured = actions.captureInsertion();
+    const span = captured !== null && typeof captured === "object" ? { ...captured, start: draft.length, end: draft.length } : captured;
+    if (!actions.insertText(`
+
+${text}`, span)) return false;
+  }
+  if (typeof actions.persistDraft === "function") actions.persistDraft();
+  return true;
+}
+
+// src/deep-view/react/draft-fill.jsx
 var import_react29 = __toESM(require("react"), 1);
+function useComposerDraftFill(input, inputActions) {
+  const [pending, setPending] = (0, import_react29.useState)(void 0);
+  const inputRef = (0, import_react29.useRef)(input);
+  inputRef.current = input;
+  const actionsRef = (0, import_react29.useRef)(inputActions);
+  actionsRef.current = inputActions;
+  const request2 = (0, import_react29.useCallback)((text) => {
+    if (actionsRef.current === void 0) return "rejected";
+    if (inputRef.current.draft.trim() !== "") {
+      setPending(text);
+      return "pending";
+    }
+    return fillComposerDraft(inputRef.current, actionsRef.current, text, false) ? "filled" : "rejected";
+  }, []);
+  const resolve2 = (0, import_react29.useCallback)((replace) => {
+    const text = pending;
+    setPending(void 0);
+    if (text === void 0) return false;
+    return fillComposerDraft(inputRef.current, actionsRef.current, text, replace);
+  }, [pending]);
+  const cancel = (0, import_react29.useCallback)(() => {
+    setPending(void 0);
+  }, []);
+  return { pending, request: request2, resolve: resolve2, cancel };
+}
+function ComposerDraftChoice(props) {
+  const { t: t2, onReplace, onAppend, onCancel } = props;
+  return /* @__PURE__ */ import_react29.default.createElement("div", { className: "dvui-draft-choice", role: "group", "aria-label": t2("draftConflict") }, /* @__PURE__ */ import_react29.default.createElement("p", null, t2("draftConflict")), /* @__PURE__ */ import_react29.default.createElement("div", { className: "dvui-actions" }, /* @__PURE__ */ import_react29.default.createElement("button", { type: "button", className: "dvui-submit dv-q-submit", onClick: onReplace }, t2("replaceDraft")), /* @__PURE__ */ import_react29.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: onAppend }, t2("appendDraft")), /* @__PURE__ */ import_react29.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: onCancel }, t2("cancel"))));
+}
+
+// src/deep-view/react/canvas/design-system.js
+var SANDBOX_DESIGN_SYSTEM_CSS = `
+.dvui-root {
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  min-width: 0;
+}
+.dvui-root *, .dvui-root *::before, .dvui-root *::after { box-sizing: border-box; }
+.dvui-root :focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+.dvui-root .dv-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.dvui-root .dv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.dvui-root .dv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; min-width: 0; }
+.dvui-root .dv-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 0;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-elevation-stroke);
+  min-width: 0;
+}
+.dvui-root .dv-card-flat { border: 0.5px solid var(--dsw-alias-border-l3); box-shadow: none; }
+.dvui-root .dv-title { font-size: 16px; line-height: 24px; font-weight: 500; }
+.dvui-root .dv-heading { font-size: 14px; line-height: 22px; font-weight: 500; }
+.dvui-root .dv-meta { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.dvui-root .dv-muted { color: var(--dsw-alias-label-tertiary); }
+.dvui-root .dv-num { font-variant-numeric: tabular-nums; }
+.dvui-root .dv-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+.dvui-root .dv-badge-info { border-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-state-business-primary); }
+.dvui-root .dv-badge-success { border-color: var(--dsw-alias-state-success-primary); color: var(--dsw-alias-state-success-primary); }
+.dvui-root .dv-badge-warn { border-color: var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-state-warn-primary); }
+.dvui-root .dv-badge-error { border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary); }
+.dvui-root .dv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+  transition: background-color 160ms var(--ds-ease-in-out), border-color 160ms var(--ds-ease-in-out);
+}
+.dvui-root .dv-btn:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.dvui-root .dv-btn-primary { border-color: transparent; background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); }
+.dvui-root .dv-btn-primary:hover { background: var(--dsw-alias-button-primary-hover); }
+.dvui-root .dv-btn-ghost { border-color: transparent; background: none; }
+.dvui-root .dv-btn:disabled { color: var(--dsw-alias-label-tertiary); cursor: default; }
+.dvui-root .dv-tabs { display: flex; gap: 4px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
+.dvui-root .dv-tab {
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.dvui-root .dv-tab[aria-selected='true'] { border-bottom-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary); }
+.dvui-root .dv-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
+.dvui-root .dv-table th, .dvui-root .dv-table td { padding: 6px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); text-align: start; }
+.dvui-root .dv-table th { color: var(--dsw-alias-label-secondary); font-weight: 500; }
+.dvui-root .dv-metric { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dvui-root .dv-metric-value { font-size: 20px; line-height: 28px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.dvui-root .dv-callout {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-left: 3px solid var(--dsw-alias-state-business-primary);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dvui-root .dv-callout-success { border-left-color: var(--dsw-alias-state-success-primary); }
+.dvui-root .dv-callout-warn { border-left-color: var(--dsw-alias-state-warn-primary); }
+.dvui-root .dv-callout-error { border-left-color: var(--dsw-alias-state-error-primary); }
+.dvui-root .dv-progress { height: 6px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-3); overflow: hidden; }
+.dvui-root .dv-progress-bar { height: 100%; background: var(--dsw-alias-brand-primary); }
+@media (prefers-reduced-motion: reduce) {
+  .dvui-root .dv-btn { transition-duration: 0.01ms; }
+}
+`;
+var SANDBOX_DESIGN_SYSTEM_STYLE_ID = "dvui-design-system";
+
+// src/deep-view/react/canvas/dv-protocol.js
+var DV_REQUEST_EVENT = "dvui-dv-request";
+var DV_RESPONSE_EVENT = "dvui-dv-response";
+var DV_METHODS = ["ask", "openSidebar", "reportError"];
+var DV_ID_MAX_CHARS = 64;
+var DV_ASK_MAX_CHARS = 4e3;
+var DV_ERROR_MAX_CHARS = 1e3;
+function dvRequestOf(data, nonce) {
+  if (!isRecord3(data) || data.type !== DV_REQUEST_EVENT || data.nonce !== nonce) return void 0;
+  if (typeof data.id !== "string" || data.id === "" || data.id.length > DV_ID_MAX_CHARS) return void 0;
+  const method = data.method;
+  if (typeof method !== "string" || !DV_METHODS.includes(method)) return void 0;
+  return { id: data.id, method, params: isRecord3(data.params) ? data.params : {} };
+}
+function dvResponseMessage(nonce, id, reply) {
+  return reply.ok ? { type: DV_RESPONSE_EVENT, nonce, id, ok: true, value: reply.value } : { type: DV_RESPONSE_EVENT, nonce, id, ok: false, error: reply.error };
+}
+function dvTextOf(value, max) {
+  if (typeof value !== "string") return void 0;
+  const text = value.trim();
+  return text !== "" && text.length <= max ? text : void 0;
+}
+
+// src/deep-view/react/canvas/dv-runtime.js
+function createDvRuntimeCode(nonce, options) {
+  const hostNonce = options.hostNonce ?? nonce;
+  const nonceExpr = options.rawNonceExpr === true ? nonce : JSON.stringify(nonce);
+  const hostNonceExpr = options.rawNonceExpr === true ? hostNonce : JSON.stringify(hostNonce);
+  return [
+    "(function(nonce,requestEvent,responseEvent,themeEvent,initTheme,hostNonce){",
+    "var host=parent;",
+    "var seq=0;",
+    "var pending={};",
+    "var themeSubs=[];",
+    "function parseTheme(raw){",
+    'var out={scheme:"light",tokens:{}};',
+    'if(typeof raw!=="string")return out;',
+    'var parts=raw.split(";");',
+    "for(var i=0;i<parts.length;i++){",
+    'var at=parts[i].indexOf(":");',
+    "if(at<1)continue;",
+    "var name=parts[i].slice(0,at).trim();",
+    "var value=parts[i].slice(at+1).trim();",
+    "if(!name||!value)continue;",
+    'if(name==="color-scheme"){out.scheme=value==="dark"?"dark":"light"}',
+    'else if(name.charAt(0)==="-"){out.tokens[name]=value}',
+    "}",
+    "return out;",
+    "}",
+    "function clone(value){try{return JSON.parse(JSON.stringify(value))}catch(e){return {}}}",
+    "var theme=parseTheme(initTheme);",
+    "function post(method,params){",
+    'var id="dv"+(++seq);',
+    "var promise=new Promise(function(resolve,reject){pending[id]={resolve:resolve,reject:reject}});",
+    'try{host.postMessage({type:requestEvent,nonce:nonce,id:id,method:method,params:params||{}},"*")}',
+    "catch(e){var entry=pending[id];delete pending[id];if(entry)entry.reject(e)}",
+    "return promise;",
+    "}",
+    "function setTheme(next){",
+    "theme=next;",
+    "var list=themeSubs.slice();",
+    "for(var i=0;i<list.length;i++){try{list[i](clone(theme))}catch(e){}}",
+    "}",
+    'addEventListener("message",function(ev){',
+    "var d=ev&&ev.data;",
+    'if(!d||typeof d!=="object"||d.nonce!==hostNonce)return;',
+    "if(ev.source!==host)return;",
+    "if(d.type===responseEvent){",
+    'var entry=typeof d.id==="string"?pending[d.id]:undefined;',
+    "if(!entry)return;",
+    "delete pending[d.id];",
+    "if(d.ok===true){entry.resolve(d.value);return}",
+    'var err=new Error((d.error&&d.error.message)||"Deep View request failed");',
+    'err.code=(d.error&&d.error.code)||"failed";',
+    "entry.reject(err);",
+    "return;",
+    "}",
+    'if(d.type===themeEvent){if(typeof d.declarations==="string"){setTheme(parseTheme(d.declarations))}return}',
+    "});",
+    "var dv={};",
+    'Object.defineProperty(dv,"theme",{enumerable:true,get:function(){return clone(theme)}});',
+    'dv.ask=function(text){return post("ask",{text:String(text===null||text===undefined?"":text)})};',
+    'dv.openSidebar=function(){return post("openSidebar",{})};',
+    "dv.onThemeChange=function(cb){",
+    'if(typeof cb!=="function")return function(){};',
+    "themeSubs.push(cb);",
+    "return function(){var at=themeSubs.indexOf(cb);if(at!==-1)themeSubs.splice(at,1)};",
+    "};",
+    "dv.reportError=function(error){",
+    'var message="";var stack="";',
+    'if(error&&typeof error==="object"){message=String(error.message||error);stack=String(error.stack||"")}',
+    'else{message=String(error===null||error===undefined?"":error)}',
+    'try{host.postMessage({type:requestEvent,nonce:nonce,id:"dv-report-"+(++seq),method:"reportError",params:{message:message,stack:stack}},"*")}catch(e){}',
+    "};",
+    "try{window.dv=dv}catch(e){}",
+    "})(",
+    nonceExpr,
+    ",",
+    JSON.stringify(DV_REQUEST_EVENT),
+    ",",
+    JSON.stringify(DV_RESPONSE_EVENT),
+    ",",
+    JSON.stringify(options.themeEvent),
+    ",",
+    JSON.stringify(options.themeDeclarations ?? ""),
+    ",",
+    hostNonceExpr,
+    ");"
+  ].join("");
+}
+function createDvRuntimeScript(nonce, options) {
+  return `<script>${createDvRuntimeCode(nonce, options)}<\/script>`;
+}
+
+// src/deep-view/react/canvas/capture.js
+var CANVAS_ERROR_EVENT = "dvui-canvas-error";
+var CANVAS_READY_EVENT = "dvui-canvas-ready";
+var CANVAS_RESIZE_EVENT = "dvui-canvas-resize";
+var CANVAS_THEME_EVENT = "dvui-canvas-theme";
+var CANVAS_HTML_EVENT = "dvui-canvas-html";
+var CANVAS_HTML_READY_EVENT = "dvui-canvas-html-ready";
+var CANVAS_HTML_PING_EVENT = "dvui-canvas-html-ping";
+var CANVAS_ERROR_MESSAGE_LIMIT = 1e3;
+var CANVAS_ERROR_LIMIT = 20;
+var CANVAS_INLINE_MIN_HEIGHT = 80;
+var CANVAS_INLINE_MAX_HEIGHT = 1600;
+function clampCanvasInlineHeight(value) {
+  return Math.round(Math.min(CANVAS_INLINE_MAX_HEIGHT, Math.max(CANVAS_INLINE_MIN_HEIGHT, value)));
+}
+function createCaptureCode(nonce, options) {
+  const sizing = options?.sizing === "content" ? "content" : "viewport";
+  const themeDeclarations = options?.themeDeclarations ?? "";
+  const hostNonce = options?.hostNonce ?? nonce;
+  const rawNonceExpr = options?.rawNonceExpr === true;
+  const nonceExpr = rawNonceExpr ? nonce : JSON.stringify(nonce);
+  const hostNonceExpr = rawNonceExpr ? hostNonce : JSON.stringify(hostNonce);
+  const sizingCss = 'html[data-card-sizing="viewport"],html[data-card-sizing="viewport"]>body{height:100%;margin:0}html[data-card-sizing="content"]{height:auto}html[data-card-sizing="content"]>body{height:auto;min-height:0;margin:0;overflow-y:hidden}';
+  return [
+    "(function(nonce,sizing,initTheme,sizingCss,designCss,hostNonce){",
+    "var rootEl=document.documentElement;",
+    "if(rootEl)rootEl.setAttribute('data-card-sizing',sizing);",
+    "function mountStyle(id,cssText){",
+    "if(!cssText)return;",
+    "var el=document.getElementById(id);",
+    "if(!el){el=document.createElement('style');el.id=id;(document.head||rootEl).appendChild(el)}",
+    "el.textContent=cssText;",
+    "}",
+    "mountStyle('dvui-sizing-bridge',sizingCss);",
+    "mountStyle(" + JSON.stringify(SANDBOX_DESIGN_SYSTEM_STYLE_ID) + ",designCss);",
+    "if(initTheme)mountStyle('dvui-theme-bridge','html{' + initTheme + '}');",
+    "addEventListener('message',function(ev){",
+    "var d=ev&&ev.data;",
+    "if(ev.source&&ev.source!==parent)return;",
+    "if(!d||d.type!==" + JSON.stringify(CANVAS_THEME_EVENT) + "||d.nonce!==hostNonce||typeof d.declarations!=='string')return;",
+    "mountStyle('dvui-theme-bridge',d.declarations?'html{' + d.declarations + '}':'');",
+    "});",
+    "function rewrite(v){",
+    "var s=String(v);",
+    "var m=window.__dvuiAssets;",
+    "if(m&&typeof m==='object'){for(var k in m){if(Object.prototype.hasOwnProperty.call(m,k)&&k&&s.indexOf(k)!==-1)s=s.split(k).join(m[k])}}",
+    "return s;",
+    "}",
+    "function send(kind,message,source,line,column){",
+    "var data={type:" + JSON.stringify(CANVAS_ERROR_EVENT) + ",nonce:nonce,kind:kind,message:rewrite(message).slice(0," + CANVAS_ERROR_MESSAGE_LIMIT + ")};",
+    "if(source!=null)data.source=rewrite(source);",
+    "if(typeof line==='number'&&line>0)data.line=line;",
+    "if(typeof column==='number'&&column>0)data.column=column;",
+    "try{parent.postMessage(data,'*')}catch(e){}",
+    "}",
+    "addEventListener('error',function(e){",
+    "var t=e&&e.target;",
+    "if(t&&t!==window&&t!==self&&typeof t.tagName==='string'){",
+    "var tag=t.tagName.toLowerCase();",
+    "var isStyleLink=tag==='link'&&/(?:^|\\s)stylesheet(?:\\s|$)/i.test((t.getAttribute&&t.getAttribute('rel'))||'');",
+    "if(tag==='img'||tag==='script'||isStyleLink){",
+    "var attr=tag==='link'?'href':'src';",
+    "var raw=t.hasAttribute&&t.hasAttribute(attr)?(t.getAttribute(attr)||''):'';",
+    "var sRaw=rewrite(raw).trim();",
+    "if(/^blob:/i.test(sRaw))sRaw='blob:(local)';",
+    "var ref=/^data:/i.test(sRaw)?(sRaw.length>48?sRaw.slice(0,48)+'…':sRaw):sRaw.slice(0,300);",
+    "send('resource','Failed to load <'+tag+'>: '+(ref||'(empty)'),ref&&ref!=='blob:(local)'?ref:undefined);",
+    "if(tag==='img'&&!t.getAttribute('data-dvui-img-fallback')&&t.parentNode){",
+    "t.setAttribute('data-dvui-img-fallback','1');",
+    "var alt=(t.getAttribute('alt')||'').trim()||ref||'Image unavailable';",
+    "var box=document.createElement('span');",
+    "box.setAttribute('role','img');",
+    "box.setAttribute('aria-label',alt);",
+    "box.setAttribute('data-dvui-img-placeholder','1');",
+    "box.style.cssText='display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border:1px dashed currentColor;border-radius:6px;opacity:0.72;font-size:12px;line-height:1.4;max-width:100%;box-sizing:border-box';",
+    "box.textContent=alt;",
+    "t.parentNode.replaceChild(box,t);",
+    "}",
+    "}",
+    "return;",
+    "}",
+    "var m=e.message||(e.error&&(e.error.stack||e.error.message))||'Script error';",
+    "send('error',m,e.filename||undefined,e.lineno||undefined,e.colno||undefined);",
+    "if(e.preventDefault)e.preventDefault();",
+    "},true);",
+    "addEventListener('unhandledrejection',function(e){",
+    "var r=e.reason;",
+    "send('rejection',r&&(r.stack||r.message)||String(r));",
+    "if(e.preventDefault)e.preventDefault();",
+    "});",
+    "var orig=console.error;",
+    "console.error=function(){",
+    "var parts=[];",
+    "for(var i=0;i<arguments.length;i++){var a=arguments[i];parts.push(a&&(a.stack||a.message)||String(a))}",
+    "send('console',parts.join(' '));",
+    "return orig.apply(this,arguments);",
+    "};",
+    "var lastHeight=0,lastOverflow=false;",
+    "function emitResize(){",
+    "if(sizing!=='content')return;",
+    "var b=document.body,r=document.documentElement;",
+    "var quirks=document.compatMode==='BackCompat';",
+    "var raw=Math.ceil(Math.max(b?b.scrollHeight:0,b&&!quirks?b.offsetHeight:0,r&&!quirks?r.offsetHeight:0));",
+    "if(raw<=0)return;",
+    "var over=raw>" + CANVAS_INLINE_MAX_HEIGHT + ";",
+    "if(b)b.style.overflowY=over?'auto':'hidden';",
+    "var clamped=Math.min(" + CANVAS_INLINE_MAX_HEIGHT + ",Math.max(" + CANVAS_INLINE_MIN_HEIGHT + ",raw));",
+    "if(Math.abs(clamped-lastHeight)<1&&over===lastOverflow)return;",
+    "lastHeight=clamped;lastOverflow=over;",
+    "var msg={type:" + JSON.stringify(CANVAS_RESIZE_EVENT) + ",nonce:nonce,height:clamped,overflow:over};",
+    "try{parent.postMessage(msg,'*')}catch(e){}",
+    "}",
+    "if(sizing==='content'){",
+    "addEventListener('load',emitResize);",
+    "if(typeof ResizeObserver==='function'){",
+    "var ro=new ResizeObserver(function(){emitResize()});",
+    "if(rootEl)ro.observe(rootEl);",
+    "addEventListener('DOMContentLoaded',function(){if(document.body)ro.observe(document.body);emitResize()},{once:true});",
+    "}",
+    "}",
+    "var readySent=false;",
+    "function measureVisualHeight(){",
+    "var bo=document.body,de=document.documentElement;",
+    "var bh=bo?bo.scrollHeight:0;",
+    "var dh=de?de.scrollHeight:0;",
+    "var br=bo&&bo.getBoundingClientRect?Math.ceil(bo.getBoundingClientRect().height):0;",
+    "var h=Math.max(bh,br);",
+    "if(h<=0&&bo&&bo.children){",
+    "for(var i=0;i<bo.children.length&&i<32;i++){",
+    "var cr=bo.children[i].getBoundingClientRect&&bo.children[i].getBoundingClientRect();",
+    "if(cr&&cr.height>0)h=Math.max(h,Math.ceil(cr.height));",
+    "}",
+    "}",
+    "return {h:Math.max(h,dh),bodyH:h,hidden:innerWidth===0&&innerHeight===0,hasBody:!!bo};",
+    "}",
+    "function reportReady(){",
+    "if(readySent)return;",
+    "readySent=true;",
+    "emitResize();",
+    "var m=measureVisualHeight();",
+    "var collapsed=!m.hidden&&(!m.hasBody||m.bodyH<=0);",
+    "var payload={type:" + JSON.stringify(CANVAS_READY_EVENT) + ",nonce:nonce,collapsed:collapsed,height:m.h};",
+    "try{parent.postMessage(payload,'*')}catch(e){}",
+    "}",
+    "function afterLoad(){",
+    "var raf=typeof requestAnimationFrame==='function'?requestAnimationFrame:function(cb){return setTimeout(cb,16)};",
+    "raf(function(){raf(reportReady)});",
+    "setTimeout(reportReady,48);",
+    "}",
+    "if(document.readyState==='complete')afterLoad();",
+    "else addEventListener('load',afterLoad,{once:true});",
+    "})(",
+    nonceExpr,
+    ",",
+    JSON.stringify(sizing),
+    ",",
+    JSON.stringify(themeDeclarations),
+    ",",
+    JSON.stringify(sizingCss),
+    ",",
+    JSON.stringify(SANDBOX_DESIGN_SYSTEM_CSS),
+    ",",
+    hostNonceExpr,
+    ");",
+    createDvRuntimeCode(nonce, {
+      themeEvent: CANVAS_THEME_EVENT,
+      themeDeclarations,
+      hostNonce,
+      rawNonceExpr
+    })
+  ].join("");
+}
+function createCaptureScript(nonce, options) {
+  const sizing = options?.sizing === "content" ? "content" : "viewport";
+  const themeDeclarations = options?.themeDeclarations ?? "";
+  const hostNonce = options?.hostNonce ?? nonce;
+  const code = createCaptureCode(nonce, { sizing, themeDeclarations, hostNonce });
+  const splitAt = code.indexOf("(function(nonce,requestEvent,responseEvent,themeEvent,initTheme,hostNonce){");
+  if (splitAt === -1) return `<script>${code}<\/script>`;
+  return `<script>${code.slice(0, splitAt)}<\/script><script>${code.slice(splitAt)}<\/script>`;
+}
+function canvasErrorReportOf(data, nonce) {
+  if (!isRecord3(data) || data.type !== CANVAS_ERROR_EVENT || data.nonce !== nonce) return void 0;
+  const kind = data.kind;
+  if (kind !== "error" && kind !== "rejection" && kind !== "console" && kind !== "resource") return void 0;
+  if (typeof data.message !== "string") return void 0;
+  return {
+    kind,
+    message: data.message.slice(0, CANVAS_ERROR_MESSAGE_LIMIT),
+    source: typeof data.source === "string" ? data.source : void 0,
+    line: typeof data.line === "number" && Number.isFinite(data.line) ? data.line : void 0,
+    column: typeof data.column === "number" && Number.isFinite(data.column) ? data.column : void 0
+  };
+}
+function canvasReadyReportOf(data, nonce) {
+  if (!isRecord3(data) || data.type !== CANVAS_READY_EVENT || data.nonce !== nonce) return void 0;
+  const height = typeof data.height === "number" && Number.isFinite(data.height) ? Math.max(0, Math.round(data.height)) : 0;
+  return {
+    collapsed: data.collapsed === true,
+    height
+  };
+}
+function canvasHtmlReadyReportOf(data, nonce, expectedPingId) {
+  if (!isRecord3(data) || data.type !== CANVAS_HTML_READY_EVENT || data.nonce !== nonce) return false;
+  if (expectedPingId !== void 0 && data.pingId !== void 0 && data.pingId !== expectedPingId) return false;
+  return true;
+}
+function canvasResizeReportOf(data, nonce) {
+  if (!isRecord3(data) || data.type !== CANVAS_RESIZE_EVENT || data.nonce !== nonce) return void 0;
+  if (typeof data.height !== "number" || !Number.isFinite(data.height) || data.height <= 0) return void 0;
+  return {
+    height: clampCanvasInlineHeight(data.height),
+    ...data.overflow === true ? { overflow: true } : {}
+  };
+}
+function recordCanvasError(errors, report, limit = CANVAS_ERROR_LIMIT) {
+  const message = report.message.slice(0, CANVAS_ERROR_MESSAGE_LIMIT);
+  const index = errors.findIndex((error) => error.message === message);
+  if (index !== -1) {
+    const current2 = errors[index];
+    const merged = {
+      message: current2.message,
+      count: current2.count + 1,
+      source: current2.source ?? report.source,
+      line: current2.line ?? report.line,
+      column: current2.column ?? report.column
+    };
+    return [...errors.slice(0, index), merged, ...errors.slice(index + 1)];
+  }
+  if (errors.length >= limit) return [...errors];
+  return [...errors, { message, count: 1, source: report.source, line: report.line, column: report.column }];
+}
+function formatCanvasError(error) {
+  const cleanSource = typeof error.source === "string" && error.source !== "" && !/^(?:blob|data|about):/iu.test(error.source) ? error.source : void 0;
+  const location2 = cleanSource !== void 0 && error.line !== void 0 ? `${cleanSource}:${error.line}${error.column !== void 0 ? `:${error.column}` : ""}` : cleanSource !== void 0 ? cleanSource : error.line !== void 0 ? `line ${error.line}${error.column !== void 0 ? `:${error.column}` : ""}` : void 0;
+  if (location2 === void 0) return error.message;
+  if (error.message.includes(location2)) return error.message;
+  if (error.line === void 0 && cleanSource !== void 0 && error.message.includes(cleanSource)) return error.message;
+  return `${error.message} (${location2})`;
+}
+
+// src/deep-view/react/canvas/dv-bridge.jsx
+var import_react30 = __toESM(require("react"), 1);
+var refuse2 = (code, message) => ({ ok: false, error: { code, message } });
+function useDvBridge(options) {
+  const [status, setStatus] = (0, import_react30.useState)();
+  const draft = useComposerDraftFill(options.input, options.inputActions);
+  const optionsRef = (0, import_react30.useRef)(options);
+  const draftRef = (0, import_react30.useRef)(draft);
+  optionsRef.current = options;
+  draftRef.current = draft;
+  const handle = (0, import_react30.useCallback)(async (request2) => {
+    const options2 = optionsRef.current;
+    if (request2.method === "ask") {
+      const text = dvTextOf(request2.params.text, DV_ASK_MAX_CHARS);
+      if (text === void 0) return refuse2("invalid", `ask: expected a non-empty text of at most ${DV_ASK_MAX_CHARS} characters`);
+      const outcome = draftRef.current.request(text);
+      if (outcome === "filled") {
+        setStatus({ copyKey: "filled", tone: "status" });
+        return { ok: true, value: { status: "filled" } };
+      }
+      if (outcome === "conflict") {
+        setStatus(void 0);
+        return { ok: true, value: { status: "conflict" } };
+      }
+      if (outcome === "pending") return refuse2("busy", "A draft confirmation is already waiting for the user");
+      setStatus({ copyKey: "fillFailed", tone: "alert" });
+      return refuse2("unavailable", "The composer cannot take a draft right now");
+    }
+    if (request2.method === "reportError") {
+      const raw = typeof request2.params.message === "string" ? request2.params.message.trim() : "";
+      const message = raw !== "" ? raw.slice(0, DV_ERROR_MAX_CHARS) : void 0;
+      options2.reportError({ kind: "error", message: message ?? "Unknown sandbox error" });
+      return { ok: true, value: { reported: true } };
+    }
+    if (!options2.openSidebar) {
+      setStatus({ copyKey: "dvSidebarUnavailable", tone: "alert" });
+      return refuse2("unavailable", "This card has no sidebar target");
+    }
+    options2.openSidebar();
+    return { ok: true, value: { opened: true } };
+  }, []);
+  const { live: live2, nonce, hostNonce } = options;
+  const outNonce = hostNonce ?? nonce;
+  (0, import_react30.useEffect)(() => {
+    if (!live2 || nonce === void 0 || outNonce === void 0) return;
+    const postReply = (target, id, reply) => {
+      const current2 = optionsRef.current;
+      if (!current2.live || current2.nonce !== nonce || current2.iframeRef.current?.contentWindow !== target) return;
+      try {
+        target.postMessage(dvResponseMessage(outNonce, id, reply), "*");
+      } catch {
+      }
+    };
+    const listener = (event) => {
+      const target = optionsRef.current.iframeRef.current?.contentWindow;
+      if (!target || event.source !== target) return;
+      const request2 = dvRequestOf(event.data, nonce);
+      if (request2 === void 0) return;
+      void handle(request2).then(
+        (reply) => {
+          postReply(target, request2.id, reply);
+        },
+        (error) => {
+          postReply(target, request2.id, refuse2("internal", error instanceof Error ? error.message : String(error)));
+        }
+      );
+    };
+    window.addEventListener("message", listener);
+    return () => window.removeEventListener("message", listener);
+  }, [live2, nonce, outNonce, handle]);
+  const resolveDraft = (0, import_react30.useCallback)((replace) => {
+    const accepted = draftRef.current.resolve(replace);
+    setStatus({ copyKey: accepted ? "filled" : "fillFailed", tone: accepted ? "status" : "alert" });
+    return accepted;
+  }, []);
+  const cancelDraft = (0, import_react30.useCallback)(() => {
+    draftRef.current.cancel();
+    setStatus(void 0);
+  }, []);
+  return { status, draft, resolveDraft, cancelDraft };
+}
+
+// src/deep-view/react/canvas/bootstrap.js
+var INLINE_SELF_CONTAINED_CSP_POLICY = "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline' blob:; img-src data: blob:; font-src data: blob:; media-src data: blob:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+var INLINE_SELF_CONTAINED_CSP = `<meta http-equiv="Content-Security-Policy" content="${INLINE_SELF_CONTAINED_CSP_POLICY}">`;
+
+// src/deep-view/react/canvas/vendor-morphdom.js
+var MORPHDOM_SOURCE = `/*! morphdom 2.7.8 | MIT License | Copyright (c) Patrick Steele-Idem <[redacted-email]> (psteeleidem.com) | https://github.com/patrick-steele-idem/morphdom */
+(function (global, factory) {
+    typeof exports === 'object' && typeof module !== 'undefined' ? module.exports = factory() :
+    typeof define === 'function' && define.amd ? define(factory) :
+    (global = global || self, global.morphdom = factory());
+}(this, function () { 'use strict';
+
+    var DOCUMENT_FRAGMENT_NODE = 11;
+
+    function morphAttrs(fromNode, toNode) {
+        var toNodeAttrs = toNode.attributes;
+        var attr;
+        var attrName;
+        var attrNamespaceURI;
+        var attrValue;
+        var fromValue;
+
+        // document-fragments dont have attributes so lets not do anything
+        if (toNode.nodeType === DOCUMENT_FRAGMENT_NODE || fromNode.nodeType === DOCUMENT_FRAGMENT_NODE) {
+          return;
+        }
+
+        // update attributes on original DOM element
+        for (var i = toNodeAttrs.length - 1; i >= 0; i--) {
+            attr = toNodeAttrs[i];
+            attrName = attr.name;
+            attrNamespaceURI = attr.namespaceURI;
+            attrValue = attr.value;
+
+            if (attrNamespaceURI) {
+                attrName = attr.localName || attrName;
+                fromValue = fromNode.getAttributeNS(attrNamespaceURI, attrName);
+
+                if (fromValue !== attrValue) {
+                    if (attr.prefix === 'xmlns'){
+                        attrName = attr.name; // It's not allowed to set an attribute with the XMLNS namespace without specifying the \`xmlns\` prefix
+                    }
+                    fromNode.setAttributeNS(attrNamespaceURI, attrName, attrValue);
+                }
+            } else {
+                fromValue = fromNode.getAttribute(attrName);
+
+                if (fromValue !== attrValue) {
+                    fromNode.setAttribute(attrName, attrValue);
+                }
+            }
+        }
+
+        // Remove any extra attributes found on the original DOM element that
+        // weren't found on the target element.
+        var fromNodeAttrs = fromNode.attributes;
+
+        for (var d = fromNodeAttrs.length - 1; d >= 0; d--) {
+            attr = fromNodeAttrs[d];
+            attrName = attr.name;
+            attrNamespaceURI = attr.namespaceURI;
+
+            if (attrNamespaceURI) {
+                attrName = attr.localName || attrName;
+
+                if (!toNode.hasAttributeNS(attrNamespaceURI, attrName)) {
+                    fromNode.removeAttributeNS(attrNamespaceURI, attrName);
+                }
+            } else {
+                if (!toNode.hasAttribute(attrName)) {
+                    fromNode.removeAttribute(attrName);
+                }
+            }
+        }
+    }
+
+    var range; // Create a range object for efficently rendering strings to elements.
+    var NS_XHTML = 'http://www.w3.org/1999/xhtml';
+
+    var doc = typeof document === 'undefined' ? undefined : document;
+    var HAS_TEMPLATE_SUPPORT = !!doc && 'content' in doc.createElement('template');
+    var HAS_RANGE_SUPPORT = !!doc && doc.createRange && 'createContextualFragment' in doc.createRange();
+
+    function createFragmentFromTemplate(str) {
+        var template = doc.createElement('template');
+        template.innerHTML = str;
+        return template.content.childNodes[0];
+    }
+
+    function createFragmentFromRange(str) {
+        if (!range) {
+            range = doc.createRange();
+            range.selectNode(doc.body);
+        }
+
+        var fragment = range.createContextualFragment(str);
+        return fragment.childNodes[0];
+    }
+
+    function createFragmentFromWrap(str) {
+        var fragment = doc.createElement('body');
+        fragment.innerHTML = str;
+        return fragment.childNodes[0];
+    }
+
+    /**
+     * This is about the same
+     * var html = new DOMParser().parseFromString(str, 'text/html');
+     * return html.body.firstChild;
+     *
+     * @method toElement
+     * @param {String} str
+     */
+    function toElement(str) {
+        str = str.trim();
+        if (HAS_TEMPLATE_SUPPORT) {
+          // avoid restrictions on content for things like \`<tr><th>Hi</th></tr>\` which
+          // createContextualFragment doesn't support
+          // <template> support not available in IE
+          return createFragmentFromTemplate(str);
+        } else if (HAS_RANGE_SUPPORT) {
+          return createFragmentFromRange(str);
+        }
+
+        return createFragmentFromWrap(str);
+    }
+
+    /**
+     * Returns true if two node's names are the same.
+     *
+     * NOTE: We don't bother checking \`namespaceURI\` because you will never find two HTML elements with the same
+     *       nodeName and different namespace URIs.
+     *
+     * @param {Element} a
+     * @param {Element} b The target element
+     * @return {boolean}
+     */
+    function compareNodeNames(fromEl, toEl) {
+        var fromNodeName = fromEl.nodeName;
+        var toNodeName = toEl.nodeName;
+        var fromCodeStart, toCodeStart;
+
+        if (fromNodeName === toNodeName) {
+            return true;
+        }
+
+        fromCodeStart = fromNodeName.charCodeAt(0);
+        toCodeStart = toNodeName.charCodeAt(0);
+
+        // If the target element is a virtual DOM node or SVG node then we may
+        // need to normalize the tag name before comparing. Normal HTML elements that are
+        // in the "http://www.w3.org/1999/xhtml"
+        // are converted to upper case
+        if (fromCodeStart <= 90 && toCodeStart >= 97) { // from is upper and to is lower
+            return fromNodeName === toNodeName.toUpperCase();
+        } else if (toCodeStart <= 90 && fromCodeStart >= 97) { // to is upper and from is lower
+            return toNodeName === fromNodeName.toUpperCase();
+        } else {
+            return false;
+        }
+    }
+
+    /**
+     * Create an element, optionally with a known namespace URI.
+     *
+     * @param {string} name the element name, e.g. 'div' or 'svg'
+     * @param {string} [namespaceURI] the element's namespace URI, i.e. the value of
+     * its \`xmlns\` attribute or its inferred namespace.
+     *
+     * @return {Element}
+     */
+    function createElementNS(name, namespaceURI) {
+        return !namespaceURI || namespaceURI === NS_XHTML ?
+            doc.createElement(name) :
+            doc.createElementNS(namespaceURI, name);
+    }
+
+    /**
+     * Copies the children of one DOM element to another DOM element
+     */
+    function moveChildren(fromEl, toEl) {
+        var curChild = fromEl.firstChild;
+        while (curChild) {
+            var nextChild = curChild.nextSibling;
+            toEl.appendChild(curChild);
+            curChild = nextChild;
+        }
+        return toEl;
+    }
+
+    function syncBooleanAttrProp(fromEl, toEl, name) {
+        if (fromEl[name] !== toEl[name]) {
+            fromEl[name] = toEl[name];
+            if (fromEl[name]) {
+                fromEl.setAttribute(name, '');
+            } else {
+                fromEl.removeAttribute(name);
+            }
+        }
+    }
+
+    var specialElHandlers = {
+        OPTION: function(fromEl, toEl) {
+            var parentNode = fromEl.parentNode;
+            if (parentNode) {
+                var parentName = parentNode.nodeName.toUpperCase();
+                if (parentName === 'OPTGROUP') {
+                    parentNode = parentNode.parentNode;
+                    parentName = parentNode && parentNode.nodeName.toUpperCase();
+                }
+                if (parentName === 'SELECT' && !parentNode.hasAttribute('multiple')) {
+                    if (fromEl.hasAttribute('selected') && !toEl.selected) {
+                        // Workaround for MS Edge bug where the 'selected' attribute can only be
+                        // removed if set to a non-empty value:
+                        // https://developer.microsoft.com/en-us/microsoft-edge/platform/issues/12087679/
+                        fromEl.setAttribute('selected', 'selected');
+                        fromEl.removeAttribute('selected');
+                    }
+                    // We have to reset select element's selectedIndex to -1, otherwise setting
+                    // fromEl.selected using the syncBooleanAttrProp below has no effect.
+                    // The correct selectedIndex will be set in the SELECT special handler below.
+                    parentNode.selectedIndex = -1;
+                }
+            }
+            syncBooleanAttrProp(fromEl, toEl, 'selected');
+        },
+        /**
+         * The "value" attribute is special for the <input> element since it sets
+         * the initial value. Changing the "value" attribute without changing the
+         * "value" property will have no effect since it is only used to the set the
+         * initial value.  Similar for the "checked" attribute, and "disabled".
+         */
+        INPUT: function(fromEl, toEl) {
+            syncBooleanAttrProp(fromEl, toEl, 'checked');
+            syncBooleanAttrProp(fromEl, toEl, 'disabled');
+
+            if (fromEl.value !== toEl.value) {
+                fromEl.value = toEl.value;
+            }
+
+            if (!toEl.hasAttribute('value')) {
+                fromEl.removeAttribute('value');
+            }
+        },
+
+        TEXTAREA: function(fromEl, toEl) {
+            var newValue = toEl.value;
+            if (fromEl.value !== newValue) {
+                fromEl.value = newValue;
+            }
+
+            var firstChild = fromEl.firstChild;
+            if (firstChild) {
+                // Needed for IE. Apparently IE sets the placeholder as the
+                // node value and vise versa. This ignores an empty update.
+                var oldValue = firstChild.nodeValue;
+
+                if (oldValue == newValue || (!newValue && oldValue == fromEl.placeholder)) {
+                    return;
+                }
+
+                firstChild.nodeValue = newValue;
+            }
+        },
+        SELECT: function(fromEl, toEl) {
+            if (!toEl.hasAttribute('multiple')) {
+                var selectedIndex = -1;
+                var i = 0;
+                // We have to loop through children of fromEl, not toEl since nodes can be moved
+                // from toEl to fromEl directly when morphing.
+                // At the time this special handler is invoked, all children have already been morphed
+                // and appended to / removed from fromEl, so using fromEl here is safe and correct.
+                var curChild = fromEl.firstChild;
+                var optgroup;
+                var nodeName;
+                while(curChild) {
+                    nodeName = curChild.nodeName && curChild.nodeName.toUpperCase();
+                    if (nodeName === 'OPTGROUP') {
+                        optgroup = curChild;
+                        curChild = optgroup.firstChild;
+                        // handle empty optgroups
+                        if (!curChild) {
+                            curChild = optgroup.nextSibling;
+                            optgroup = null;
+                        }
+                    } else {
+                        if (nodeName === 'OPTION') {
+                            if (curChild.hasAttribute('selected')) {
+                                selectedIndex = i;
+                                break;
+                            }
+                            i++;
+                        }
+                        curChild = curChild.nextSibling;
+                        if (!curChild && optgroup) {
+                            curChild = optgroup.nextSibling;
+                            optgroup = null;
+                        }
+                    }
+                }
+
+                fromEl.selectedIndex = selectedIndex;
+            }
+        }
+    };
+
+    var ELEMENT_NODE = 1;
+    var DOCUMENT_FRAGMENT_NODE$1 = 11;
+    var TEXT_NODE = 3;
+    var COMMENT_NODE = 8;
+
+    function noop() {}
+
+    function defaultGetNodeKey(node) {
+      if (node) {
+        return (node.getAttribute && node.getAttribute('id')) || node.id;
+      }
+    }
+
+    function morphdomFactory(morphAttrs) {
+
+      return function morphdom(fromNode, toNode, options) {
+        if (!options) {
+          options = {};
+        }
+
+        if (typeof toNode === 'string') {
+          if (fromNode.nodeName === '#document' || fromNode.nodeName === 'HTML') {
+            var toNodeHtml = toNode;
+            toNode = doc.createElement('html');
+            toNode.innerHTML = toNodeHtml;
+          } else if (fromNode.nodeName === 'BODY') {
+            var toNodeBody = toNode;
+            toNode = doc.createElement('html');
+            toNode.innerHTML = toNodeBody;
+            // Extract the body element from the created HTML structure
+            var bodyElement = toNode.querySelector('body');
+            if (bodyElement) {
+              toNode = bodyElement;
+            }
+          } else {
+            toNode = toElement(toNode);
+          }
+        } else if (toNode.nodeType === DOCUMENT_FRAGMENT_NODE$1) {
+          toNode = toNode.firstElementChild;
+        }
+
+        var getNodeKey = options.getNodeKey || defaultGetNodeKey;
+        var onBeforeNodeAdded = options.onBeforeNodeAdded || noop;
+        var onNodeAdded = options.onNodeAdded || noop;
+        var onBeforeElUpdated = options.onBeforeElUpdated || noop;
+        var onElUpdated = options.onElUpdated || noop;
+        var onBeforeNodeDiscarded = options.onBeforeNodeDiscarded || noop;
+        var onNodeDiscarded = options.onNodeDiscarded || noop;
+        var onBeforeElChildrenUpdated = options.onBeforeElChildrenUpdated || noop;
+        var skipFromChildren = options.skipFromChildren || noop;
+        var addChild = options.addChild || function(parent, child){ return parent.appendChild(child); };
+        var childrenOnly = options.childrenOnly === true;
+
+        // This object is used as a lookup to quickly find all keyed elements in the original DOM tree.
+        var fromNodesLookup = Object.create(null);
+        var keyedRemovalList = [];
+
+        function addKeyedRemoval(key) {
+          keyedRemovalList.push(key);
+        }
+
+        function walkDiscardedChildNodes(node, skipKeyedNodes) {
+          if (node.nodeType === ELEMENT_NODE) {
+            var curChild = node.firstChild;
+            while (curChild) {
+
+              var key = undefined;
+
+              if (skipKeyedNodes && (key = getNodeKey(curChild))) {
+                // If we are skipping keyed nodes then we add the key
+                // to a list so that it can be handled at the very end.
+                addKeyedRemoval(key);
+              } else {
+                // Only report the node as discarded if it is not keyed. We do this because
+                // at the end we loop through all keyed elements that were unmatched
+                // and then discard them in one final pass.
+                onNodeDiscarded(curChild);
+                if (curChild.firstChild) {
+                  walkDiscardedChildNodes(curChild, skipKeyedNodes);
+                }
+              }
+
+              curChild = curChild.nextSibling;
+            }
+          }
+        }
+
+        /**
+        * Removes a DOM node out of the original DOM
+        *
+        * @param  {Node} node The node to remove
+        * @param  {Node} parentNode The nodes parent
+        * @param  {Boolean} skipKeyedNodes If true then elements with keys will be skipped and not discarded.
+        * @return {undefined}
+        */
+        function removeNode(node, parentNode, skipKeyedNodes) {
+          if (onBeforeNodeDiscarded(node) === false) {
+            return;
+          }
+
+          if (parentNode) {
+            parentNode.removeChild(node);
+          }
+
+          onNodeDiscarded(node);
+          walkDiscardedChildNodes(node, skipKeyedNodes);
+        }
+
+        // // TreeWalker implementation is no faster, but keeping this around in case this changes in the future
+        // function indexTree(root) {
+        //     var treeWalker = document.createTreeWalker(
+        //         root,
+        //         NodeFilter.SHOW_ELEMENT);
+        //
+        //     var el;
+        //     while((el = treeWalker.nextNode())) {
+        //         var key = getNodeKey(el);
+        //         if (key) {
+        //             fromNodesLookup[key] = el;
+        //         }
+        //     }
+        // }
+
+        // // NodeIterator implementation is no faster, but keeping this around in case this changes in the future
+        //
+        // function indexTree(node) {
+        //     var nodeIterator = document.createNodeIterator(node, NodeFilter.SHOW_ELEMENT);
+        //     var el;
+        //     while((el = nodeIterator.nextNode())) {
+        //         var key = getNodeKey(el);
+        //         if (key) {
+        //             fromNodesLookup[key] = el;
+        //         }
+        //     }
+        // }
+
+        function indexTree(node) {
+          if (node.nodeType === ELEMENT_NODE || node.nodeType === DOCUMENT_FRAGMENT_NODE$1) {
+            var curChild = node.firstChild;
+            while (curChild) {
+              var key = getNodeKey(curChild);
+              if (key) {
+                fromNodesLookup[key] = curChild;
+              }
+
+              // Walk recursively
+              indexTree(curChild);
+
+              curChild = curChild.nextSibling;
+            }
+          }
+        }
+
+        indexTree(fromNode);
+
+        function handleNodeAdded(el) {
+          onNodeAdded(el);
+
+          var curChild = el.firstChild;
+          while (curChild) {
+            var nextSibling = curChild.nextSibling;
+
+            var key = getNodeKey(curChild);
+            if (key) {
+              var unmatchedFromEl = fromNodesLookup[key];
+              // if we find a duplicate #id node in cache, replace \`el\` with cache value
+              // and morph it to the child node.
+              if (unmatchedFromEl && compareNodeNames(curChild, unmatchedFromEl)) {
+                curChild.parentNode.replaceChild(unmatchedFromEl, curChild);
+                morphEl(unmatchedFromEl, curChild);
+              } else {
+                handleNodeAdded(curChild);
+              }
+            } else {
+              // recursively call for curChild and it's children to see if we find something in
+              // fromNodesLookup
+              handleNodeAdded(curChild);
+            }
+
+            curChild = nextSibling;
+          }
+        }
+
+        function cleanupFromEl(fromEl, curFromNodeChild, curFromNodeKey) {
+          // We have processed all of the "to nodes". If curFromNodeChild is
+          // non-null then we still have some from nodes left over that need
+          // to be removed
+          while (curFromNodeChild) {
+            var fromNextSibling = curFromNodeChild.nextSibling;
+            if ((curFromNodeKey = getNodeKey(curFromNodeChild))) {
+              // Since the node is keyed it might be matched up later so we defer
+              // the actual removal to later
+              addKeyedRemoval(curFromNodeKey);
+            } else {
+              // NOTE: we skip nested keyed nodes from being removed since there is
+              //       still a chance they will be matched up later
+              removeNode(curFromNodeChild, fromEl, true /* skip keyed nodes */);
+            }
+            curFromNodeChild = fromNextSibling;
+          }
+        }
+
+        function morphEl(fromEl, toEl, childrenOnly) {
+          var toElKey = getNodeKey(toEl);
+
+          if (toElKey) {
+            // If an element with an ID is being morphed then it will be in the final
+            // DOM so clear it out of the saved elements collection
+            delete fromNodesLookup[toElKey];
+          }
+
+          if (!childrenOnly) {
+            // optional
+            var beforeUpdateResult = onBeforeElUpdated(fromEl, toEl);
+            if (beforeUpdateResult === false) {
+              return;
+            } else if (beforeUpdateResult instanceof HTMLElement) {
+              fromEl = beforeUpdateResult;
+              // reindex the new fromEl in case it's not in the same
+              // tree as the original fromEl
+              // (Phoenix LiveView sometimes returns a cloned tree,
+              //  but keyed lookups would still point to the original tree)
+              indexTree(fromEl);
+            }
+
+            // update attributes on original DOM element first
+            morphAttrs(fromEl, toEl);
+            // optional
+            onElUpdated(fromEl);
+
+            if (onBeforeElChildrenUpdated(fromEl, toEl) === false) {
+              return;
+            }
+          }
+
+          if (fromEl.nodeName !== 'TEXTAREA') {
+            morphChildren(fromEl, toEl);
+          } else {
+            specialElHandlers.TEXTAREA(fromEl, toEl);
+          }
+        }
+
+        function morphChildren(fromEl, toEl) {
+          var skipFrom = skipFromChildren(fromEl, toEl);
+          var curToNodeChild = toEl.firstChild;
+          var curFromNodeChild = fromEl.firstChild;
+          var curToNodeKey;
+          var curFromNodeKey;
+
+          var fromNextSibling;
+          var toNextSibling;
+          var matchingFromEl;
+
+          // walk the children
+          outer: while (curToNodeChild) {
+            toNextSibling = curToNodeChild.nextSibling;
+            curToNodeKey = getNodeKey(curToNodeChild);
+
+            // walk the fromNode children all the way through
+            while (!skipFrom && curFromNodeChild) {
+              fromNextSibling = curFromNodeChild.nextSibling;
+
+              if (curToNodeChild.isSameNode && curToNodeChild.isSameNode(curFromNodeChild)) {
+                curToNodeChild = toNextSibling;
+                curFromNodeChild = fromNextSibling;
+                continue outer;
+              }
+
+              curFromNodeKey = getNodeKey(curFromNodeChild);
+
+              var curFromNodeType = curFromNodeChild.nodeType;
+
+              // this means if the curFromNodeChild doesnt have a match with the curToNodeChild
+              var isCompatible = undefined;
+
+              if (curFromNodeType === curToNodeChild.nodeType) {
+                if (curFromNodeType === ELEMENT_NODE) {
+                  // Both nodes being compared are Element nodes
+
+                  if (curToNodeKey) {
+                    // The target node has a key so we want to match it up with the correct element
+                    // in the original DOM tree
+                    if (curToNodeKey !== curFromNodeKey) {
+                      // The current element in the original DOM tree does not have a matching key so
+                      // let's check our lookup to see if there is a matching element in the original
+                      // DOM tree
+                      if ((matchingFromEl = fromNodesLookup[curToNodeKey])) {
+                        if (fromNextSibling === matchingFromEl) {
+                          // Special case for single element removals. To avoid removing the original
+                          // DOM node out of the tree (since that can break CSS transitions, etc.),
+                          // we will instead discard the current node and wait until the next
+                          // iteration to properly match up the keyed target element with its matching
+                          // element in the original tree
+                          isCompatible = false;
+                        } else {
+                          // We found a matching keyed element somewhere in the original DOM tree.
+                          // Let's move the original DOM node into the current position and morph
+                          // it.
+
+                          // NOTE: We use insertBefore instead of replaceChild because we want to go through
+                          // the \`removeNode()\` function for the node that is being discarded so that
+                          // all lifecycle hooks are correctly invoked
+                          fromEl.insertBefore(matchingFromEl, curFromNodeChild);
+
+                          // fromNextSibling = curFromNodeChild.nextSibling;
+
+                          if (curFromNodeKey) {
+                            // Since the node is keyed it might be matched up later so we defer
+                            // the actual removal to later
+                            addKeyedRemoval(curFromNodeKey);
+                          } else {
+                            // NOTE: we skip nested keyed nodes from being removed since there is
+                            //       still a chance they will be matched up later
+                            removeNode(curFromNodeChild, fromEl, true /* skip keyed nodes */);
+                          }
+
+                          curFromNodeChild = matchingFromEl;
+                          curFromNodeKey = getNodeKey(curFromNodeChild);
+                        }
+                      } else {
+                        // The nodes are not compatible since the "to" node has a key and there
+                        // is no matching keyed node in the source tree
+                        isCompatible = false;
+                      }
+                    }
+                  } else if (curFromNodeKey) {
+                    // The original has a key
+                    isCompatible = false;
+                  }
+
+                  isCompatible = isCompatible !== false && compareNodeNames(curFromNodeChild, curToNodeChild);
+                  if (isCompatible) {
+                    // We found compatible DOM elements so transform
+                    // the current "from" node to match the current
+                    // target DOM node.
+                    // MORPH
+                    morphEl(curFromNodeChild, curToNodeChild);
+                  }
+
+                } else if (curFromNodeType === TEXT_NODE || curFromNodeType == COMMENT_NODE) {
+                  // Both nodes being compared are Text or Comment nodes
+                  isCompatible = true;
+                  // Simply update nodeValue on the original node to
+                  // change the text value
+                  if (curFromNodeChild.nodeValue !== curToNodeChild.nodeValue) {
+                    curFromNodeChild.nodeValue = curToNodeChild.nodeValue;
+                  }
+
+                }
+              }
+
+              if (isCompatible) {
+                // Advance both the "to" child and the "from" child since we found a match
+                // Nothing else to do as we already recursively called morphChildren above
+                curToNodeChild = toNextSibling;
+                curFromNodeChild = fromNextSibling;
+                continue outer;
+              }
+
+              // No compatible match so remove the old node from the DOM and continue trying to find a
+              // match in the original DOM. However, we only do this if the from node is not keyed
+              // since it is possible that a keyed node might match up with a node somewhere else in the
+              // target tree and we don't want to discard it just yet since it still might find a
+              // home in the final DOM tree. After everything is done we will remove any keyed nodes
+              // that didn't find a home
+              if (curFromNodeKey) {
+                // Since the node is keyed it might be matched up later so we defer
+                // the actual removal to later
+                addKeyedRemoval(curFromNodeKey);
+              } else {
+                // NOTE: we skip nested keyed nodes from being removed since there is
+                //       still a chance they will be matched up later
+                removeNode(curFromNodeChild, fromEl, true /* skip keyed nodes */);
+              }
+
+              curFromNodeChild = fromNextSibling;
+            } // END: while(curFromNodeChild) {}
+
+            // If we got this far then we did not find a candidate match for
+            // our "to node" and we exhausted all of the children "from"
+            // nodes. Therefore, we will just append the current "to" node
+            // to the end
+            if (curToNodeKey && (matchingFromEl = fromNodesLookup[curToNodeKey]) && compareNodeNames(matchingFromEl, curToNodeChild)) {
+              // MORPH
+              if(!skipFrom){ addChild(fromEl, matchingFromEl); }
+              morphEl(matchingFromEl, curToNodeChild);
+            } else {
+              var onBeforeNodeAddedResult = onBeforeNodeAdded(curToNodeChild);
+              if (onBeforeNodeAddedResult !== false) {
+                if (onBeforeNodeAddedResult) {
+                  curToNodeChild = onBeforeNodeAddedResult;
+                }
+
+                if (curToNodeChild.actualize) {
+                  curToNodeChild = curToNodeChild.actualize(fromEl.ownerDocument || doc);
+                }
+                addChild(fromEl, curToNodeChild);
+                handleNodeAdded(curToNodeChild);
+              }
+            }
+
+            curToNodeChild = toNextSibling;
+            curFromNodeChild = fromNextSibling;
+          }
+
+          cleanupFromEl(fromEl, curFromNodeChild, curFromNodeKey);
+
+          var specialElHandler = specialElHandlers[fromEl.nodeName];
+          if (specialElHandler) {
+            specialElHandler(fromEl, toEl);
+          }
+        } // END: morphChildren(...)
+
+        var morphedNode = fromNode;
+        var morphedNodeType = morphedNode.nodeType;
+        var toNodeType = toNode.nodeType;
+
+        if (!childrenOnly) {
+          // Handle the case where we are given two DOM nodes that are not
+          // compatible (e.g. <div> --> <span> or <div> --> TEXT)
+          if (morphedNodeType === ELEMENT_NODE) {
+            if (toNodeType === ELEMENT_NODE) {
+              if (!compareNodeNames(fromNode, toNode)) {
+                onNodeDiscarded(fromNode);
+                morphedNode = moveChildren(fromNode, createElementNS(toNode.nodeName, toNode.namespaceURI));
+              }
+            } else {
+              // Going from an element node to a text node
+              morphedNode = toNode;
+            }
+          } else if (morphedNodeType === TEXT_NODE || morphedNodeType === COMMENT_NODE) { // Text or comment node
+            if (toNodeType === morphedNodeType) {
+              if (morphedNode.nodeValue !== toNode.nodeValue) {
+                morphedNode.nodeValue = toNode.nodeValue;
+              }
+
+              return morphedNode;
+            } else {
+              // Text node to something else
+              morphedNode = toNode;
+            }
+          }
+        }
+
+        if (morphedNode === toNode) {
+          // The "to node" was not compatible with the "from node" so we had to
+          // toss out the "from node" and use the "to node"
+          onNodeDiscarded(fromNode);
+        } else {
+          if (toNode.isSameNode && toNode.isSameNode(morphedNode)) {
+            return;
+          }
+
+          morphEl(morphedNode, toNode, childrenOnly);
+
+          // We now need to loop over any keyed nodes that might need to be
+          // removed. We only do the removal if we know that the keyed node
+          // never found a match. When a keyed node is matched up we remove
+          // it out of fromNodesLookup and we use fromNodesLookup to determine
+          // if a keyed node has been matched up or not
+          if (keyedRemovalList) {
+            for (var i=0, len=keyedRemovalList.length; i<len; i++) {
+              var elToRemove = fromNodesLookup[keyedRemovalList[i]];
+              if (elToRemove) {
+                removeNode(elToRemove, elToRemove.parentNode, false);
+              }
+            }
+          }
+        }
+
+        if (!childrenOnly && morphedNode !== fromNode && fromNode.parentNode) {
+          if (morphedNode.actualize) {
+            morphedNode = morphedNode.actualize(fromNode.ownerDocument || doc);
+          }
+          // If we had to swap out the from node with a new node because the old
+          // node was not compatible with the target node then we need to
+          // replace the old DOM node in the original DOM tree. This is only
+          // possible if the original DOM node was part of a DOM tree which
+          // we know is the case if it has a parent node.
+          fromNode.parentNode.replaceChild(morphedNode, fromNode);
+        }
+
+        return morphedNode;
+      };
+    }
+
+    var morphdom = morphdomFactory(morphAttrs);
+
+    return morphdom;
+
+}));
+`;
+
+// src/deep-view/react/canvas/stream-bootstrap.js
+var INLINE_HTML_ROOT_ID = "dvui-inline-html-root";
+function createStreamingHtmlDocument(options) {
+  const hostNonce = options.hostNonce ?? options.nonce;
+  const capture = createCaptureScript(options.nonce, {
+    sizing: "content",
+    hostNonce,
+    ...options.themeDeclarations !== void 0 ? { themeDeclarations: options.themeDeclarations } : {}
+  });
+  return [
+    '<!doctype html><meta charset="utf-8">',
+    INLINE_SELF_CONTAINED_CSP,
+    "<script>",
+    MORPHDOM_SOURCE,
+    "<\/script>",
+    capture,
+    '<body><div id="',
+    INLINE_HTML_ROOT_ID,
+    '"></div><script>',
+    streamRuntime(options.nonce, hostNonce),
+    "<\/script>"
+  ].join("");
+}
+function createStaticStreamingHtmlDocument() {
+  const captureCode = createCaptureCode("__dvNonce", {
+    sizing: "content",
+    hostNonce: "__dvHostNonce",
+    rawNonceExpr: true
+  });
+  return [
+    '<!doctype html><meta charset="utf-8">',
+    INLINE_SELF_CONTAINED_CSP,
+    "<script>",
+    MORPHDOM_SOURCE,
+    "<\/script>",
+    '<body><div id="',
+    INLINE_HTML_ROOT_ID,
+    '"></div><script>(function(){',
+    "try{window.open=function(){return null}}catch(e){}",
+    'var __p=new URLSearchParams(String(location.hash||"").replace(/^#/,""));',
+    'var __dvNonce=__p.get("nonce")||"";',
+    'var __dvHostNonce=__p.get("hostNonce")||__dvNonce;',
+    "if(!__dvNonce||!__dvHostNonce)return;",
+    captureCode,
+    streamRuntime("__dvNonce", "__dvHostNonce", true),
+    "})();<\/script>"
+  ].join("");
+}
+function streamRuntime(nonce, hostNonce, rawNonceExpr = false) {
+  const nonceExpr = rawNonceExpr ? nonce : JSON.stringify(nonce);
+  const hostNonceExpr = rawNonceExpr ? hostNonce : JSON.stringify(hostNonce);
+  return [
+    "(function(nonce,hostNonce,rootId,htmlEvent,readyEvent,pingEvent){",
+    "var root=document.getElementById(rootId);",
+    "if(!root)return;",
+    "var touched=[];",
+    'function isControl(el){return !!el&&(el.nodeName==="INPUT"||el.nodeName==="TEXTAREA"||el.nodeName==="SELECT");}',
+    "function mark(ev){var t=ev&&ev.target;if(isControl(t)&&touched.indexOf(t)===-1)touched.push(t);}",
+    "root.addEventListener('input',mark,true);",
+    "root.addEventListener('change',mark,true);",
+    "root.addEventListener('click',function(ev){",
+    "var t=ev&&ev.target;",
+    "while(t&&t!==root){",
+    "var tag=t.nodeName&&t.nodeName.toUpperCase();",
+    'if(tag==="A"||tag==="AREA"){',
+    'var href=(t.getAttribute("href")||t.getAttribute("xlink:href")||"").trim();',
+    'if(href&&href.charAt(0)!=="#"){if(ev.preventDefault)ev.preventDefault();return;}',
+    "return;",
+    "}",
+    "t=t.parentNode;",
+    "}",
+    "},true);",
+    'var URL_ATTRS=["href","src","srcset","action","formaction","data","poster","background","cite","longdesc","ping","xlink:href"];',
+    'var BLOCKED_TAGS=["IFRAME","OBJECT","EMBED","APPLET","BASE","FRAME","FRAMESET"];',
+    'var SMIL_TAGS=["SET","ANIMATE","ANIMATEMOTION","ANIMATETRANSFORM"];',
+    "function isScriptUrl(name,value){",
+    "if(URL_ATTRS.indexOf(name)===-1)return false;",
+    'return /^javascript:/i.test(String(value).replace(/[\\u0000-\\u0020]+/g,""));',
+    "}",
+    "function isUnsafeSmil(el){",
+    'var attrName=String(el.getAttribute("attributeName")||"").trim().toLowerCase();',
+    'if(attrName==="href"||attrName==="xlink:href"||attrName.indexOf("on")===0)return true;',
+    'var vals=["to","from","values","by"];',
+    "for(var k=0;k<vals.length;k++){",
+    "var v=el.getAttribute(vals[k]);",
+    'if(v&&/(?:javascript|data):/i.test(String(v).replace(/[\\u0000-\\u0020]+/g,"")))return true;',
+    "}",
+    "return false;",
+    "}",
+    "function scrub(node){",
+    'var all=node.querySelectorAll("*");',
+    "for(var i=0;i<all.length;i++){",
+    "var el=all[i];",
+    'var tag=String(el.nodeName||"").toUpperCase();',
+    "if(BLOCKED_TAGS.indexOf(tag)!==-1){if(el.parentNode)el.parentNode.removeChild(el);continue;}",
+    "if(SMIL_TAGS.indexOf(tag)!==-1&&isUnsafeSmil(el)){if(el.parentNode)el.parentNode.removeChild(el);continue;}",
+    'if(tag==="META"&&/^\\s*refresh\\s*$/i.test(el.getAttribute("http-equiv")||"")){if(el.parentNode)el.parentNode.removeChild(el);continue;}',
+    "var attrs=el.attributes;",
+    "for(var a=attrs.length-1;a>=0;a--){",
+    "var at=attrs[a];",
+    'var name=(at.name||"").toLowerCase();',
+    'if(name==="srcdoc"||name.indexOf("on")===0||isScriptUrl(name,at.value))el.removeAttribute(at.name);',
+    "}",
+    "}",
+    "}",
+    "function hold(node,attr,held){if(node.hasAttribute(attr)){node.setAttribute(held,node.getAttribute(attr));node.removeAttribute(attr);}}",
+    "function deferLoads(node){",
+    'var imgs=node.querySelectorAll("img,source,video,audio");',
+    'for(var i=0;i<imgs.length;i++){hold(imgs[i],"src","data-dvui-src");hold(imgs[i],"srcset","data-dvui-srcset");}',
+    'var links=node.querySelectorAll("link[rel]");',
+    'for(var j=0;j<links.length;j++){var l=links[j];if(/(?:^|\\s)stylesheet(?:\\s|$)/i.test(l.getAttribute("rel")||""))hold(l,"href","data-dvui-href");}',
+    "}",
+    "function neutralize(node){",
+    'var scripts=node.querySelectorAll("script");',
+    "for(var i=0;i<scripts.length;i++){",
+    "var s=scripts[i];",
+    'var ph=document.createElement("script");',
+    'for(var a=0;a<s.attributes.length;a++){var at=s.attributes[a];var lower=(at.name||"").toLowerCase();if(lower!=="type"&&lower.indexOf("data-dvui-")!==0)ph.setAttribute(at.name,at.value);}',
+    'ph.setAttribute("type","text/plain");',
+    'ph.setAttribute("data-dvui-held","");',
+    'ph.setAttribute("data-dvui-type",s.getAttribute("type")||"");',
+    "ph.textContent=s.textContent;",
+    "if(s.parentNode)s.parentNode.replaceChild(ph,s);",
+    "}",
+    "}",
+    "function parse(html,final){",
+    'var tpl=document.createElement("template");',
+    "tpl.innerHTML=html;",
+    "neutralize(tpl.content);",
+    "scrub(tpl.content);",
+    "if(!final)deferLoads(tpl.content);",
+    'var holder=document.createElement("div");',
+    "holder.appendChild(tpl.content);",
+    "return holder;",
+    "}",
+    "function runScripts(){",
+    'var list=root.querySelectorAll("script[data-dvui-held]");',
+    "for(var i=0;i<list.length;i++){",
+    "var ph=list[i];",
+    'var s=document.createElement("script");',
+    'for(var a=0;a<ph.attributes.length;a++){var at=ph.attributes[a];if(at.name!=="type"&&at.name.indexOf("data-dvui-")!==0)s.setAttribute(at.name,at.value);}',
+    'var t=ph.getAttribute("data-dvui-type");',
+    'if(t)s.setAttribute("type",t);',
+    "s.textContent=ph.textContent;",
+    "if(ph.parentNode)ph.parentNode.replaceChild(s,ph);",
+    "}",
+    "}",
+    "var finalized=false,pending=null,scheduled=false;",
+    "function apply(html,final){",
+    "var holder=parse(html,final);",
+    "morphdom(root,holder,{childrenOnly:true,onBeforeElUpdated:function(fromEl){",
+    "if(isControl(fromEl)&&(touched.indexOf(fromEl)!==-1||fromEl===document.activeElement))return false;",
+    "return true;",
+    "}});",
+    "if(final){finalized=true;runScripts();}",
+    "}",
+    "function schedule(html,final){",
+    "if(finalized)return;",
+    "if(final){pending=null;apply(html,true);return;}",
+    "pending=html;",
+    "if(scheduled)return;",
+    "scheduled=true;",
+    'var raf=typeof requestAnimationFrame==="function"?requestAnimationFrame:function(cb){return setTimeout(cb,16)};',
+    "raf(function(){scheduled=false;var h=pending;pending=null;if(h!==null)apply(h,false);});",
+    "}",
+    "addEventListener('message',function(ev){",
+    "var d=ev&&ev.data;",
+    "if(!d||d.nonce!==hostNonce)return;",
+    "if(ev.source&&ev.source!==parent)return;",
+    'if(d.type===pingEvent){var reply={type:readyEvent,nonce:nonce};if(typeof d.pingId==="string")reply.pingId=d.pingId;try{parent.postMessage(reply,"*")}catch(e){}return;}',
+    'if(d.type!==htmlEvent||typeof d.html!=="string")return;',
+    "schedule(d.html,d.final===true);",
+    "});",
+    "root.addEventListener('submit',function(ev){if(ev&&ev.preventDefault)ev.preventDefault();},true);",
+    "try{window.open=function(){return null}}catch(e){}",
+    "try{parent.postMessage({type:readyEvent,nonce:nonce},'*')}catch(e){}",
+    "})(",
+    nonceExpr,
+    ",",
+    hostNonceExpr,
+    ",",
+    JSON.stringify(INLINE_HTML_ROOT_ID),
+    ",",
+    JSON.stringify(CANVAS_HTML_EVENT),
+    ",",
+    JSON.stringify(CANVAS_HTML_READY_EVENT),
+    ",",
+    JSON.stringify(CANVAS_HTML_PING_EVENT),
+    ");"
+  ].join("");
+}
+
+// src/deep-view/react/canvas/InlineHtmlCard.jsx
+var import_react31 = __toESM(require("react"), 1);
+var DEFAULT_INLINE_HEIGHT = 220;
+var HOST_HTML_FRAME_PATH = "/api/bot/deep-view-html-frame.html";
+var INLINE_HTML_RESTORE_GRACE_MS = 400;
+var INLINE_HTML_MAX_RESTORES = 2;
+function canUseHostHtmlFrame() {
+  if (typeof window === "undefined") return false;
+  const protocol = window.location?.protocol;
+  return protocol === "http:" || protocol === "https:";
+}
+function makeNonce() {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+function CanvasErrorBar({ errors, path: path2 = "", t: tProp, input, inputActions, reportKey = "canvasReport" }) {
+  const ui = useViewUi();
+  const t2 = tProp ?? ui.t ?? english;
+  const [copied, setCopied] = (0, import_react31.useState)(false);
+  const [draftChoice, setDraftChoice] = (0, import_react31.useState)(false);
+  const [filled, setFilled] = (0, import_react31.useState)(void 0);
+  const reportText = errors.map((error, index) => `${index + 1}. ${formatCanvasError(error)}${error.count > 1 ? ` (x${error.count})` : ""}`).join("\n");
+  const stateKey = `${path2}\0${reportKey}\0${reportText}`;
+  const lastStateKey = (0, import_react31.useRef)(stateKey);
+  (0, import_react31.useEffect)(() => {
+    if (lastStateKey.current === stateKey) return;
+    lastStateKey.current = stateKey;
+    setCopied(false);
+    setFilled(void 0);
+    setDraftChoice(false);
+  }, [stateKey]);
+  const fillText = () => t2(reportKey, { path: path2, list: reportText });
+  const fill2 = (0, import_react31.useCallback)((replace) => {
+    const accepted = fillComposerDraft(input, inputActions, fillText(), replace);
+    setFilled(accepted);
+    setDraftChoice(false);
+  }, [input, inputActions, reportText, reportKey, path2, t2]);
+  const copy2 = (0, import_react31.useCallback)(() => {
+    try {
+      void navigator.clipboard.writeText(fillText()).then(() => setCopied(true), () => setCopied(false));
+    } catch {
+      setCopied(false);
+    }
+  }, [reportText, reportKey, path2, t2]);
+  if (errors.length === 0) return null;
+  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-canvas-errors", role: "group", "aria-label": t2("canvasErrors") }, /* @__PURE__ */ import_react31.default.createElement("ul", { className: "dvui-canvas-errors-list" }, errors.map((error, index) => /* @__PURE__ */ import_react31.default.createElement("li", { key: index }, formatCanvasError(error), error.count > 1 ? ` ×${error.count}` : ""))), /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-canvas-actions dvui-actions" }, inputActions ? /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dvui-submit dv-q-submit", onClick: () => input.draft.trim() === "" ? fill2(false) : setDraftChoice(true) }, t2("fillDraft")) : null, /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: copy2 }, copied ? t2("copied") : t2("copy"))), filled === true ? /* @__PURE__ */ import_react31.default.createElement("p", { className: "dvui-status", role: "status" }, t2("filled")) : null, filled === false ? /* @__PURE__ */ import_react31.default.createElement("p", { className: "dvui-tool-error", role: "alert" }, t2("fillFailed")) : null, draftChoice ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-draft-choice", role: "group", "aria-label": t2("draftConflict") }, /* @__PURE__ */ import_react31.default.createElement("p", null, t2("draftConflict")), /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-actions" }, /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dvui-submit dv-q-submit", onClick: () => fill2(true) }, t2("replaceDraft")), /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: () => fill2(false) }, t2("appendDraft")), /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: () => setDraftChoice(false) }, t2("cancel")))) : null);
+}
+function useCanvasThemeBridge(iframeRef, rootRef, nonce, live2) {
+  const push = (0, import_react31.useCallback)(() => {
+    if (typeof document === "undefined" || nonce === void 0) return;
+    const target = iframeRef.current?.contentWindow;
+    if (!target) return;
+    const declarations2 = serializeHostThemeDeclarations(document, rootRef.current);
+    try {
+      target.postMessage({ type: CANVAS_THEME_EVENT, nonce, declarations: declarations2 }, "*");
+    } catch {
+    }
+  }, [iframeRef, rootRef, nonce]);
+  (0, import_react31.useEffect)(() => {
+    if (!live2 || nonce === void 0 || typeof document === "undefined") return void 0;
+    const observer2 = typeof MutationObserver === "function" ? new MutationObserver(push) : void 0;
+    observer2?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "style", "data-theme", "data-color-scheme"]
+    });
+    if (document.body) {
+      observer2?.observe(document.body, {
+        attributes: true,
+        attributeFilter: ["class", "style", "data-ds-dark-theme", "data-theme"]
+      });
+    }
+    const mql = typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : void 0;
+    mql?.addEventListener?.("change", push);
+    return () => {
+      observer2?.disconnect();
+      mql?.removeEventListener?.("change", push);
+    };
+  }, [live2, nonce, push]);
+  return push;
+}
+function InlineHtmlCard(props) {
+  const { html, streaming } = props;
+  const ui = useViewUi();
+  const t2 = props.t ?? ui.t ?? english;
+  const [frame3, setFrame] = (0, import_react31.useState)(void 0);
+  const [ready, setReady] = (0, import_react31.useState)(false);
+  const [inlineHeight, setInlineHeight] = (0, import_react31.useState)(() => typeof props.initialHeight === "number" && Number.isFinite(props.initialHeight) ? clampCanvasInlineHeight(props.initialHeight) : DEFAULT_INLINE_HEIGHT);
+  const [inlineOverflow, setInlineOverflow] = (0, import_react31.useState)(false);
+  const [errors, setErrors] = (0, import_react31.useState)([]);
+  const errorsRef = (0, import_react31.useRef)([]);
+  const rootRef = (0, import_react31.useRef)(null);
+  const iframeRef = (0, import_react31.useRef)(null);
+  const readyCountRef = (0, import_react31.useRef)(0);
+  const expectedPingRef = (0, import_react31.useRef)(void 0);
+  const restoreTimerRef = (0, import_react31.useRef)(void 0);
+  const streamResourceRef = (0, import_react31.useRef)(/* @__PURE__ */ new Set());
+  const streamingRef = (0, import_react31.useRef)(streaming);
+  streamingRef.current = streaming;
+  const [restoreSeq, setRestoreSeq] = (0, import_react31.useState)(0);
+  const restoreSeqRef = (0, import_react31.useRef)(0);
+  restoreSeqRef.current = restoreSeq;
+  const input = props.useInput?.((value) => value) ?? { draft: "", phase: "plain" };
+  const oversized = html.length > INLINE_HTML_MAX_CHARS;
+  (0, import_react31.useEffect)(() => {
+    const nonce = makeNonce();
+    const hostNonce = makeNonce();
+    if (canUseHostHtmlFrame()) {
+      const hash = new URLSearchParams({ nonce, hostNonce }).toString();
+      const url2 = `${HOST_HTML_FRAME_PATH}#${hash}`;
+      setFrame({ url: url2, nonce, hostNonce });
+      return void 0;
+    }
+    if (typeof URL === "undefined" || typeof Blob === "undefined") return void 0;
+    const themeDeclarations = typeof document === "undefined" ? "" : serializeHostThemeDeclarations(document, rootRef.current);
+    const url = URL.createObjectURL(new Blob([createStreamingHtmlDocument({ nonce, hostNonce, themeDeclarations })], { type: "text/html" }));
+    setFrame({ url, nonce, hostNonce });
+    return () => {
+      if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+    };
+  }, []);
+  (0, import_react31.useEffect)(() => {
+    if (frame3 === void 0 || typeof window === "undefined") return void 0;
+    const nonce = frame3.nonce;
+    const listener = (event) => {
+      const sourceWindow = iframeRef.current?.contentWindow;
+      if (!sourceWindow || event.source !== sourceWindow) return;
+      if (canvasHtmlReadyReportOf(event.data, nonce, expectedPingRef.current)) {
+        expectedPingRef.current = void 0;
+        readyCountRef.current += 1;
+        if (restoreTimerRef.current !== void 0) {
+          clearTimeout(restoreTimerRef.current);
+          restoreTimerRef.current = void 0;
+        }
+        setReady(true);
+        return;
+      }
+      const report = canvasErrorReportOf(event.data, nonce);
+      if (report !== void 0) {
+        if (report.kind === "resource" && streamingRef.current) streamResourceRef.current.add(report.message);
+        const next = recordCanvasError(errorsRef.current, report);
+        errorsRef.current = next;
+        setErrors(next);
+        return;
+      }
+      const resized = canvasResizeReportOf(event.data, nonce);
+      if (resized !== void 0) {
+        setInlineHeight(resized.height);
+        setInlineOverflow(resized.overflow === true);
+      }
+    };
+    window.addEventListener("message", listener);
+    return () => window.removeEventListener("message", listener);
+  }, [frame3]);
+  const onFrameLoad = (0, import_react31.useCallback)(() => {
+    if (frame3 === void 0) return;
+    const seen = readyCountRef.current;
+    if (restoreTimerRef.current !== void 0) clearTimeout(restoreTimerRef.current);
+    const pingId = makeNonce();
+    expectedPingRef.current = pingId;
+    try {
+      iframeRef.current?.contentWindow?.postMessage({ type: CANVAS_HTML_PING_EVENT, nonce: frame3.hostNonce, pingId }, "*");
+    } catch {
+    }
+    restoreTimerRef.current = setTimeout(() => {
+      restoreTimerRef.current = void 0;
+      if (readyCountRef.current !== seen) return;
+      setReady(false);
+      if (restoreSeqRef.current >= INLINE_HTML_MAX_RESTORES) {
+        const next = recordCanvasError(errorsRef.current, { kind: "error", message: "Inline card frame stopped responding after navigation." });
+        errorsRef.current = next;
+        setErrors(next);
+        return;
+      }
+      setRestoreSeq((value) => value + 1);
+    }, INLINE_HTML_RESTORE_GRACE_MS);
+  }, [frame3]);
+  (0, import_react31.useEffect)(() => () => {
+    if (restoreTimerRef.current !== void 0) clearTimeout(restoreTimerRef.current);
+  }, []);
+  (0, import_react31.useEffect)(() => {
+    if (streaming || streamResourceRef.current.size === 0) return;
+    const dropped = streamResourceRef.current;
+    streamResourceRef.current = /* @__PURE__ */ new Set();
+    const next = errorsRef.current.filter((error) => !dropped.has(error.message));
+    errorsRef.current = next;
+    setErrors(next);
+  }, [streaming]);
+  const dv = useDvBridge({
+    iframeRef,
+    nonce: frame3?.nonce,
+    hostNonce: frame3?.hostNonce,
+    live: frame3 !== void 0 && ready,
+    input,
+    ...props.inputActions !== void 0 ? { inputActions: props.inputActions } : {},
+    ...props.openSidebar !== void 0 ? { openSidebar: props.openSidebar } : {},
+    reportError: (report) => {
+      const next = recordCanvasError(errorsRef.current, report);
+      errorsRef.current = next;
+      setErrors(next);
+    }
+  });
+  (0, import_react31.useEffect)(() => {
+    if (frame3 === void 0 || !ready) return;
+    const target = iframeRef.current?.contentWindow;
+    if (!target) return;
+    const body = oversized ? html.slice(0, INLINE_HTML_MAX_CHARS) : html;
+    const final = !streaming && !oversized;
+    try {
+      target.postMessage({ type: CANVAS_HTML_EVENT, nonce: frame3.hostNonce, html: body, final }, "*");
+    } catch {
+    }
+  }, [frame3, ready, html, streaming, oversized]);
+  (0, import_react31.useEffect)(() => {
+    if (!oversized) return;
+    const message = t2("canvasHtmlTooLarge", { limit: INLINE_HTML_MAX_CHARS });
+    if (errorsRef.current.some((error) => error.message === message)) return;
+    const next = recordCanvasError(errorsRef.current, { kind: "error", message });
+    errorsRef.current = next;
+    setErrors(next);
+  }, [oversized, t2]);
+  const pushTheme = useCanvasThemeBridge(iframeRef, rootRef, frame3?.hostNonce, frame3 !== void 0 && ready);
+  (0, import_react31.useEffect)(() => {
+    if (ready) pushTheme();
+  }, [ready, pushTheme]);
+  const shellStyle = props.preferredWidth !== void 0 ? { maxWidth: `${props.preferredWidth}px` } : void 0;
+  const frameStyle = {
+    height: `${inlineHeight}px`,
+    ...inlineOverflow ? { overflowY: "auto" } : {}
+  };
+  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-canvas-inline-shell", ...shellStyle !== void 0 ? { style: shellStyle } : {}, "data-deep-view-inline-html": "" }, /* @__PURE__ */ import_react31.default.createElement(DvuiRoot, { ref: rootRef, className: "dvui-canvas dvui-canvas-inline" }, frame3 === void 0 ? /* @__PURE__ */ import_react31.default.createElement("p", { className: "dvui-canvas-status", role: "status" }, t2("canvasLoading")) : /* @__PURE__ */ import_react31.default.createElement(
+    "iframe",
+    {
+      key: `${frame3.url}:${restoreSeq}`,
+      ref: iframeRef,
+      onLoad: onFrameLoad,
+      className: "dvui-canvas-frame dvui-canvas-frame-inline",
+      style: frameStyle,
+      src: frame3.url,
+      sandbox: "allow-scripts",
+      referrerPolicy: "no-referrer",
+      title: t2("canvasFrame"),
+      "data-deep-view-inline-html-frame": "",
+      "data-card-sizing": "content"
+    }
+  ), /* @__PURE__ */ import_react31.default.createElement(
+    CanvasErrorBar,
+    {
+      errors,
+      path: "",
+      reportKey: "canvasInlineReport",
+      t: t2,
+      input,
+      ...props.inputActions !== void 0 ? { inputActions: props.inputActions } : {}
+    }
+  ), dv.status ? /* @__PURE__ */ import_react31.default.createElement("p", { className: dv.status.tone === "alert" ? "dvui-tool-error" : "dvui-status", role: dv.status.tone === "alert" ? "alert" : "status" }, t2(dv.status.copyKey)) : null, dv.draft.pending !== void 0 ? /* @__PURE__ */ import_react31.default.createElement(
+    ComposerDraftChoice,
+    {
+      t: t2,
+      onReplace: () => {
+        dv.resolveDraft(true);
+      },
+      onAppend: () => {
+        dv.resolveDraft(false);
+      },
+      onCancel: dv.cancelDraft
+    }
+  ) : null));
+}
+
+// src/deep-view/react/frame.jsx
+var import_react32 = __toESM(require("react"), 1);
 var THEME_VARS = [
   ["--view-ink", "--bt-ink", "--dv-ink"],
   ["--view-ink-2", "--bt-ink-2", "--dv-ink-2"],
@@ -61694,11 +63556,25 @@ var THEME_VARS = [
   ["--view-star", "--bt-star", "--dv-star"],
   ["--view-danger", "--bt-danger", "--dv-danger"]
 ];
-var FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
+var FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
 var HEIGHT = "dv-view-height";
 var THEME = "dv-view-theme";
 var MIN_HEIGHT = 24;
 var MAX_HEIGHT = 1600;
+var DEFAULT_HEIGHT = 120;
+function clampFrameHeight(value, fallback = DEFAULT_HEIGHT) {
+  const numeric2 = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(numeric2)) return fallback;
+  return Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.ceil(numeric2)));
+}
+function scrubNavigationTags(html) {
+  return String(html ?? "").replace(/<meta\b[^>]*http-equiv\s*=\s*(?:["']?\s*refresh\b[^"']*["']?|\S*refresh\S*)[^>]*>/gi, "").replace(/<\/?(?:base|iframe|frame|frameset|object|embed|applet)\b[^>]*>/gi, "");
+}
+function canUseHostHtmlFrame2() {
+  if (typeof window === "undefined") return false;
+  const protocol = window.location?.protocol;
+  return protocol === "http:" || protocol === "https:";
+}
 function themeVars2() {
   if (typeof getComputedStyle !== "function" || typeof document === "undefined" || !document.body) return {};
   const style = getComputedStyle(document.body);
@@ -61715,25 +63591,24 @@ function themeVars2() {
 var cssValue = (value) => String(value).replace(/[<>{};]/g, "");
 function frameDocument(html, vars = {}, nonce = "") {
   const root = Object.entries(vars).map(([name, value]) => `${name}:${cssValue(value)}`).join(";");
-  const report = `(()=>{const send=()=>parent.postMessage({type:${JSON.stringify(HEIGHT)},nonce:${JSON.stringify(nonce)},height:Math.ceil(document.documentElement.getBoundingClientRect().height)},'*');new ResizeObserver(send).observe(document.documentElement);addEventListener('load',send);addEventListener('message',e=>{if(e.source!==parent||!e.data||e.data.type!==${JSON.stringify(THEME)})return;for(const[k,v]of Object.entries(e.data.vars||{}))document.documentElement.style.setProperty(k,String(v))})})()`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><style>:root{${root}}html,body{margin:0;padding:0;background:transparent;color:var(--view-ink,var(--bt-ink));font:14px/22px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}*{box-sizing:border-box}</style><script>${report}<\/script></head><body>${html}</body></html>`;
+  const safeHtml = scrubNavigationTags(html);
+  const report = `(()=>{try{window.open=()=>null}catch{}document.addEventListener('click',e=>{let t=e&&e.target;while(t&&t!==document){const tag=t.nodeName&&t.nodeName.toUpperCase();if(tag==='A'||tag==='AREA'){const href=(t.getAttribute('href')||t.getAttribute('xlink:href')||'').trim();if(href&&!href.startsWith('#'))e.preventDefault();return}t=t.parentNode}},true);document.addEventListener('submit',e=>{e.preventDefault()},true);const send=()=>parent.postMessage({type:${JSON.stringify(HEIGHT)},nonce:${JSON.stringify(nonce)},height:Math.ceil(document.documentElement.getBoundingClientRect().height)},'*');new ResizeObserver(send).observe(document.documentElement);addEventListener('load',send);addEventListener('message',e=>{if(e.source!==parent||!e.data||e.data.type!==${JSON.stringify(THEME)})return;for(const[k,v]of Object.entries(e.data.vars||{}))document.documentElement.style.setProperty(k,String(v))})})()`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><style>:root{${root}}html,body{margin:0;padding:0;background:transparent;color:var(--view-ink,var(--bt-ink));font:14px/22px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}*{box-sizing:border-box}</style><script>${report}<\/script></head><body>${safeHtml}</body></html>`;
 }
-function HtmlFrame({ node, t: t2 }) {
-  const ui = useViewUi();
-  const tr3 = t2 ?? ui.t;
-  const frame3 = (0, import_react29.useRef)(null);
-  const loads = (0, import_react29.useRef)(0);
-  const [height, setHeight] = (0, import_react29.useState)(Number.isFinite(node.height) ? node.height : 120);
-  const [stopped, setStopped] = (0, import_react29.useState)(false);
-  const frameNonce = (0, import_react29.useMemo)(() => `dvf-${Math.random().toString(36).slice(2)}`, []);
-  const doc = (0, import_react29.useMemo)(() => frameDocument(String(node.html ?? ""), themeVars2(), frameNonce), [node.html, frameNonce]);
-  (0, import_react29.useEffect)(() => {
+function SrcDocHtmlFrame({ node, tr: tr3 }) {
+  const frame3 = (0, import_react32.useRef)(null);
+  const loads = (0, import_react32.useRef)(0);
+  const [height, setHeight] = (0, import_react32.useState)(() => clampFrameHeight(node.height));
+  const [stopped, setStopped] = (0, import_react32.useState)(false);
+  const frameNonce = (0, import_react32.useMemo)(() => `dvf-${Math.random().toString(36).slice(2)}`, []);
+  const doc = (0, import_react32.useMemo)(() => frameDocument(String(node.html ?? ""), themeVars2(), frameNonce), [node.html, frameNonce]);
+  (0, import_react32.useEffect)(() => {
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return void 0;
     const onMessage = (event) => {
       if (event.source !== frame3.current?.contentWindow || event.data?.type !== HEIGHT) return;
       if (event.data?.nonce !== frameNonce) return;
       const next = Number(event.data.height);
-      if (Number.isFinite(next)) setHeight(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.ceil(next))));
+      if (Number.isFinite(next)) setHeight(clampFrameHeight(next));
     };
     window.addEventListener("message", onMessage);
     const retheme = () => frame3.current?.contentWindow?.postMessage({ type: THEME, vars: themeVars2() }, "*");
@@ -61749,8 +63624,8 @@ function HtmlFrame({ node, t: t2 }) {
       media?.removeEventListener?.("change", retheme);
     };
   }, [frameNonce]);
-  if (stopped) return /* @__PURE__ */ import_react29.default.createElement("p", { className: "dv-view-frame-stopped" }, tr3("htmlFrameStopped", void 0) === "htmlFrameStopped" ? tr3("This view tried to open a page and was stopped.") : tr3("htmlFrameStopped"));
-  return /* @__PURE__ */ import_react29.default.createElement(
+  if (stopped) return /* @__PURE__ */ import_react32.default.createElement("p", { className: "dv-view-frame-stopped" }, tr3("htmlFrameStopped", void 0) === "htmlFrameStopped" ? tr3("This view tried to open a page and was stopped.") : tr3("htmlFrameStopped"));
+  return /* @__PURE__ */ import_react32.default.createElement(
     "iframe",
     {
       ref: frame3,
@@ -61767,6 +63642,22 @@ function HtmlFrame({ node, t: t2 }) {
       }
     }
   );
+}
+function HtmlFrame({ node, t: t2 }) {
+  const ui = useViewUi();
+  const tr3 = t2 ?? ui.t;
+  if (canUseHostHtmlFrame2()) {
+    return /* @__PURE__ */ import_react32.default.createElement(
+      InlineHtmlCard,
+      {
+        html: String(node.html ?? ""),
+        streaming: false,
+        initialHeight: clampFrameHeight(node.height),
+        t: tr3
+      }
+    );
+  }
+  return /* @__PURE__ */ import_react32.default.createElement(SrcDocHtmlFrame, { node, tr: tr3 });
 }
 var HTML_CSS = `
 .dv-view-frame{display:block;width:100%;border:0;background:transparent}
@@ -61816,7 +63707,7 @@ function cardMarkdown(view, t2 = english, lookup = viewScope(view)) {
 }
 
 // src/deep-view/react/rich-lazy-plugin.jsx
-var import_react30 = __toESM(require("react"));
+var import_react33 = __toESM(require("react"));
 var import_react_dom6 = __toESM(require("react-dom"));
 var DEEP_VIEW_RICH_ROUTE = "api/bot/deep-view-rich.js";
 var GLOBAL_FACTORY_KEY = "__dsBotDeepViewRich__";
@@ -61853,7 +63744,7 @@ function makeJsx(reactMod, isStatic) {
     return reactMod.createElement(type, nextProps, children);
   };
 }
-function createRichHostRequire(reactMod = import_react30.default, reactDomMod = import_react_dom6.default) {
+function createRichHostRequire(reactMod = import_react33.default, reactDomMod = import_react_dom6.default) {
   const jsxRuntime = {
     Fragment: reactMod.Fragment,
     jsx: makeJsx(reactMod, false),
@@ -61868,7 +63759,7 @@ function createRichHostRequire(reactMod = import_react30.default, reactDomMod = 
   };
 }
 function instantiate(factory) {
-  return factory(createRichHostRequire(import_react30.default, import_react_dom6.default));
+  return factory(createRichHostRequire(import_react33.default, import_react_dom6.default));
 }
 function loadRichModule() {
   if (loadedModule) return Promise.resolve(loadedModule);
@@ -61918,9 +63809,9 @@ function loadRichModule() {
 function RichNode(props) {
   const { node, t: t2 = english } = props;
   const key = COMPONENT_KEYS[node?.type];
-  const [Component3, setComponent] = (0, import_react30.useState)(() => key && loadedModule?.[key] ? loadedModule[key] : null);
-  const [failed, setFailed] = (0, import_react30.useState)(false);
-  (0, import_react30.useEffect)(() => {
+  const [Component3, setComponent] = (0, import_react33.useState)(() => key && loadedModule?.[key] ? loadedModule[key] : null);
+  const [failed, setFailed] = (0, import_react33.useState)(false);
+  (0, import_react33.useEffect)(() => {
     if (!key) {
       setComponent(null);
       return void 0;
@@ -61948,13 +63839,13 @@ function RichNode(props) {
     };
   }, [key]);
   if (!key) return null;
-  if (failed) return /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-tool-error", role: "status" }, t2("The interface could not be shown"));
-  if (!Component3) return /* @__PURE__ */ import_react30.default.createElement("div", { className: "dvui-tool-loading", role: "status" }, t2("Composing interface…"));
-  return /* @__PURE__ */ import_react30.default.createElement(Component3, { ...props });
+  if (failed) return /* @__PURE__ */ import_react33.default.createElement("div", { className: "dvui-tool-error", role: "status" }, t2("The interface could not be shown"));
+  if (!Component3) return /* @__PURE__ */ import_react33.default.createElement("div", { className: "dvui-tool-loading", role: "status" }, t2("Composing interface…"));
+  return /* @__PURE__ */ import_react33.default.createElement(Component3, { ...props });
 }
 
 // src/deep-view/react/widget.jsx
-var import_react31 = __toESM(require("react"), 1);
+var import_react34 = __toESM(require("react"), 1);
 var directAnswer = (ctx) => ctx.onSubmit !== void 0 || ctx.onFillDraft === void 0;
 var TONES2 = ["good", "warn", "bad", "accent"];
 var CALLOUT_TONES2 = ["info", "good", "warn", "bad"];
@@ -61990,10 +63881,10 @@ var withUnit2 = (value, unit) => `${asText(value)}${unit ? ` ${unit}` : ""}`;
 var grouped2 = (value) => typeof value === "number" && Number.isFinite(value) ? value.toLocaleString("en-US", { maximumFractionDigits: 6 }) : asText(value);
 function ActionButton({ primary = false, className = "", children, host: Host, ...props }) {
   const classes = `${primary ? "dvui-submit dv-q-submit" : "dvui-button dv-q-btn"}${className ? ` ${className}` : ""}`;
-  return Host ? /* @__PURE__ */ import_react31.default.createElement(Host, { variant: primary ? "primary" : "ghost", size: "sm", className: classes, ...props }, children) : /* @__PURE__ */ import_react31.default.createElement("button", { type: props.type ?? "button", className: classes, ...props }, children);
+  return Host ? /* @__PURE__ */ import_react34.default.createElement(Host, { variant: primary ? "primary" : "ghost", size: "sm", className: classes, ...props }, children) : /* @__PURE__ */ import_react34.default.createElement("button", { type: props.type ?? "button", className: classes, ...props }, children);
 }
 function FallbackMarkdown2({ text }) {
-  return /* @__PURE__ */ import_react31.default.createElement("span", null, String(text ?? ""));
+  return /* @__PURE__ */ import_react34.default.createElement("span", null, String(text ?? ""));
 }
 var NO_SKELETONS = [];
 var ROOT_PATH = [];
@@ -62010,7 +63901,7 @@ function skeletonLookup(list) {
   return (path2) => byPath.get(path2.join(".")) ?? NO_SKELETONS;
 }
 function ViewSkeleton({ shape }) {
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-skeleton", "data-dvui-skeleton": shape, "aria-hidden": "true", style: { minHeight: SKELETON_MIN_HEIGHT[shape] } }, SKELETON_BARS[shape].map((width, index) => /* @__PURE__ */ import_react31.default.createElement("span", { key: index, className: "dvui-skeleton-bar", style: { width } })));
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-skeleton", "data-dvui-skeleton": shape, "aria-hidden": "true", style: { minHeight: SKELETON_MIN_HEIGHT[shape] } }, SKELETON_BARS[shape].map((width, index) => /* @__PURE__ */ import_react34.default.createElement("span", { key: index, className: "dvui-skeleton-bar", style: { width } })));
 }
 function findControl(view, id) {
   if (ANSWER_TYPES.has(view.type) && view.id === id) return view;
@@ -62037,10 +63928,10 @@ function settledCardSummary(title, view, answer, t2 = english) {
   return [String(title ?? "").trim(), controlPart, inputPart].filter(Boolean).join(" · ") || t2("Your answer");
 }
 function OptionsInput({ node, ctx, t: t2 }) {
-  const [picked, setPicked] = (0, import_react31.useState)([]);
-  const [customText, setCustomText] = (0, import_react31.useState)("");
-  const [customSelected, setCustomSelected] = (0, import_react31.useState)(false);
-  const ownRef = (0, import_react31.useRef)(null);
+  const [picked, setPicked] = (0, import_react34.useState)([]);
+  const [customText, setCustomText] = (0, import_react34.useState)("");
+  const [customSelected, setCustomSelected] = (0, import_react34.useState)(false);
+  const ownRef = (0, import_react34.useRef)(null);
   const options = optionsOf2(node);
   const multi = node.multi === true;
   const allowCustom = node.allowCustom === true;
@@ -62072,9 +63963,9 @@ function OptionsInput({ node, ctx, t: t2 }) {
     }
   };
   const customPlaceholder = node.customPlaceholder ?? t2("Type your own…");
-  return /* @__PURE__ */ import_react31.default.createElement(import_react31.Fragment, null, /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-options dv-q-list", role: "group", "aria-label": t2("Options"), onKeyDown: onKey }, options.map((option, index) => {
+  return /* @__PURE__ */ import_react34.default.createElement(import_react34.Fragment, null, /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-options dv-q-list", role: "group", "aria-label": t2("Options"), onKeyDown: onKey }, options.map((option, index) => {
     const selected = staged && (multi ? picked.includes(option.label) : !customSelected && picked.includes(option.label));
-    return /* @__PURE__ */ import_react31.default.createElement(
+    return /* @__PURE__ */ import_react34.default.createElement(
       "button",
       {
         key: option.label,
@@ -62085,11 +63976,11 @@ function OptionsInput({ node, ctx, t: t2 }) {
         "aria-keyshortcuts": showHints ? keyLetter2(index).toLowerCase() : void 0,
         onClick: () => choose(option.label)
       },
-      showHints ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-key dv-key", "aria-hidden": "true" }, keyLetter2(index)) : null,
-      /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-option-body dv-q-body" }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-option-label dv-q-label" }, option.label), option.description ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-option-desc dv-q-desc" }, option.description) : null),
-      selected ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-check dv-q-check", title: t2("Selected") }, /* @__PURE__ */ import_react31.default.createElement(CheckIcon2, null)) : null
+      showHints ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-key dv-key", "aria-hidden": "true" }, keyLetter2(index)) : null,
+      /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-option-body dv-q-body" }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-option-label dv-q-label" }, option.label), option.description ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-option-desc dv-q-desc" }, option.description) : null),
+      selected ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-check dv-q-check", title: t2("Selected") }, /* @__PURE__ */ import_react34.default.createElement(CheckIcon2, null)) : null
     );
-  }), allowCustom ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-option dv-q-opt dvui-option-custom", "data-selected": activeCustom.length > 0 ? "" : void 0 }, showHints ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-key dv-key", "aria-hidden": "true" }, keyLetter2(options.length)) : null, /* @__PURE__ */ import_react31.default.createElement(
+  }), allowCustom ? /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-option dv-q-opt dvui-option-custom", "data-selected": activeCustom.length > 0 ? "" : void 0 }, showHints ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-key dv-key", "aria-hidden": "true" }, keyLetter2(options.length)) : null, /* @__PURE__ */ import_react34.default.createElement(
     "input",
     {
       ref: ownRef,
@@ -62119,7 +64010,7 @@ function OptionsInput({ node, ctx, t: t2 }) {
         act?.(node.id, values());
       }
     }
-  ), activeCustom.length > 0 ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-check dv-q-check" }, /* @__PURE__ */ import_react31.default.createElement(CheckIcon2, null)) : null) : null), staged ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-actions dv-q-foot" }, ctx.footStart ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dv-q-foot-start" }, ctx.footStart) : null, ctx.onFillDraft ? /* @__PURE__ */ import_react31.default.createElement(ActionButton, { host: ctx.ButtonComponent, primary: !directAnswer(ctx), disabled: ctx.fillLocked || effectivePicked.length === 0, onClick: () => ctx.onFillDraft?.(node.id, values()) }, t2("Fill composer")) : null, directAnswer(ctx) ? /* @__PURE__ */ import_react31.default.createElement(ActionButton, { host: ctx.ButtonComponent, primary: true, disabled: ctx.answerLocked || effectivePicked.length === 0, onClick: () => ctx.onSubmit?.(node.id, values()) }, t2("Submit")) : null) : null);
+  ), activeCustom.length > 0 ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-check dv-q-check" }, /* @__PURE__ */ import_react34.default.createElement(CheckIcon2, null)) : null) : null), staged ? /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-actions dv-q-foot" }, ctx.footStart ? /* @__PURE__ */ import_react34.default.createElement("div", { className: "dv-q-foot-start" }, ctx.footStart) : null, ctx.onFillDraft ? /* @__PURE__ */ import_react34.default.createElement(ActionButton, { host: ctx.ButtonComponent, primary: !directAnswer(ctx), disabled: ctx.fillLocked || effectivePicked.length === 0, onClick: () => ctx.onFillDraft?.(node.id, values()) }, t2("Fill composer")) : null, directAnswer(ctx) ? /* @__PURE__ */ import_react34.default.createElement(ActionButton, { host: ctx.ButtonComponent, primary: true, disabled: ctx.answerLocked || effectivePicked.length === 0, onClick: () => ctx.onSubmit?.(node.id, values()) }, t2("Submit")) : null) : null);
 }
 function SettledOptions({ node, answer, t: t2 }) {
   const selected = answerValues(answer, node)?.selected;
@@ -62127,24 +64018,24 @@ function SettledOptions({ node, answer, t: t2 }) {
   const declared = optionsOf2(node);
   const declaredLabels = new Set(declared.map((option) => option.label));
   const customChosen = chosen.filter((label) => !declaredLabels.has(label));
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-options dv-q-list", role: "group", "aria-label": t2("Your answer") }, declared.map((option) => /* @__PURE__ */ import_react31.default.createElement("div", { key: option.label, className: "dvui-option dv-q-opt", "aria-pressed": chosen.includes(option.label) || void 0 }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-option-body dv-q-body" }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-option-label dv-q-label" }, option.label), option.description ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-option-desc dv-q-desc" }, option.description) : null), chosen.includes(option.label) ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-check dv-q-check", role: "img", "aria-label": t2("Selected"), title: t2("Selected") }, /* @__PURE__ */ import_react31.default.createElement(CheckIcon2, null)) : null)), customChosen.map((label) => /* @__PURE__ */ import_react31.default.createElement("div", { key: `custom-${label}`, className: "dvui-option dv-q-opt", "aria-pressed": true }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-option-body dv-q-body" }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-option-label dv-q-label" }, label)), /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-check dv-q-check", role: "img", "aria-label": t2("Selected"), title: t2("Selected") }, /* @__PURE__ */ import_react31.default.createElement(CheckIcon2, null)))));
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-options dv-q-list", role: "group", "aria-label": t2("Your answer") }, declared.map((option) => /* @__PURE__ */ import_react34.default.createElement("div", { key: option.label, className: "dvui-option dv-q-opt", "aria-pressed": chosen.includes(option.label) || void 0 }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-option-body dv-q-body" }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-option-label dv-q-label" }, option.label), option.description ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-option-desc dv-q-desc" }, option.description) : null), chosen.includes(option.label) ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-check dv-q-check", role: "img", "aria-label": t2("Selected"), title: t2("Selected") }, /* @__PURE__ */ import_react34.default.createElement(CheckIcon2, null)) : null)), customChosen.map((label) => /* @__PURE__ */ import_react34.default.createElement("div", { key: `custom-${label}`, className: "dvui-option dv-q-opt", "aria-pressed": true }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-option-body dv-q-body" }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-option-label dv-q-label" }, label)), /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-check dv-q-check", role: "img", "aria-label": t2("Selected"), title: t2("Selected") }, /* @__PURE__ */ import_react34.default.createElement(CheckIcon2, null)))));
 }
 function ConfirmInput({ node, ctx, t: t2 }) {
   const act = ctx.onSubmit ?? ctx.onFillDraft;
   const locked = ctx.onSubmit ? ctx.answerLocked : ctx.fillLocked;
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-actions dv-q-foot" }, ctx.footStart ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dv-q-foot-start" }, ctx.footStart) : null, /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dv-q-btn", disabled: locked, onClick: () => act?.(node.id, { confirmed: false }) }, node.cancelLabel ?? t2("Cancel")), /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dv-q-submit", disabled: locked, onClick: () => act?.(node.id, { confirmed: true }) }, node.confirmLabel ?? t2("Confirm")));
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-actions dv-q-foot" }, ctx.footStart ? /* @__PURE__ */ import_react34.default.createElement("div", { className: "dv-q-foot-start" }, ctx.footStart) : null, /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", className: "dv-q-btn", disabled: locked, onClick: () => act?.(node.id, { confirmed: false }) }, node.cancelLabel ?? t2("Cancel")), /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", className: "dv-q-submit", disabled: locked, onClick: () => act?.(node.id, { confirmed: true }) }, node.confirmLabel ?? t2("Confirm")));
 }
 function SettledConfirm({ node, answer, t: t2 }) {
   const confirmed = answerValues(answer, node)?.confirmed;
   if (confirmed !== true && confirmed !== false) {
-    return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-actions dv-q-foot" }, /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dv-q-btn", disabled: true }, node.cancelLabel ?? t2("Cancel")), /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dv-q-submit", disabled: true }, node.confirmLabel ?? t2("Confirm")));
+    return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-actions dv-q-foot" }, /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", className: "dv-q-btn", disabled: true }, node.cancelLabel ?? t2("Cancel")), /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", className: "dv-q-submit", disabled: true }, node.confirmLabel ?? t2("Confirm")));
   }
   const label = confirmed ? node.confirmLabel ?? t2("Confirm") : node.cancelLabel ?? t2("Cancel");
-  return /* @__PURE__ */ import_react31.default.createElement("span", { className: "dv-q-badge" }, label);
+  return /* @__PURE__ */ import_react34.default.createElement("span", { className: "dv-q-badge" }, label);
 }
 function FormInput({ node, ctx, t: t2 }) {
   const fields = fieldsOf(node);
-  const [draft, setDraft] = (0, import_react31.useState)(() => Object.fromEntries(fields.map((field) => [field.id, field.value ?? ""])));
+  const [draft, setDraft] = (0, import_react34.useState)(() => Object.fromEntries(fields.map((field) => [field.id, field.value ?? ""])));
   const act = ctx.onSubmit ?? ctx.onFillDraft;
   const locked = ctx.onSubmit ? ctx.answerLocked : ctx.fillLocked;
   const submit = () => {
@@ -62153,7 +64044,7 @@ function FormInput({ node, ctx, t: t2 }) {
   const cancel = () => {
     if (!locked) act?.(node.id, { canceled: true });
   };
-  return /* @__PURE__ */ import_react31.default.createElement("form", { className: "dv-widget-form", onSubmit: (event) => {
+  return /* @__PURE__ */ import_react34.default.createElement("form", { className: "dv-widget-form", onSubmit: (event) => {
     event.preventDefault();
     submit();
   } }, fields.map((field) => {
@@ -62163,7 +64054,7 @@ function FormInput({ node, ctx, t: t2 }) {
     const readOnly = field.readOnly === true;
     const heading = !multiline && !hasLabel;
     const labelText = hasLabel ? field.label : field.placeholder ?? field.id;
-    return /* @__PURE__ */ import_react31.default.createElement(
+    return /* @__PURE__ */ import_react34.default.createElement(
       "label",
       {
         key: field.id,
@@ -62173,8 +64064,8 @@ function FormInput({ node, ctx, t: t2 }) {
         "data-multiline": multiline ? "" : void 0,
         "data-readonly": readOnly ? "" : void 0
       },
-      hasLabel ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dv-widget-field-label" }, field.label) : null,
-      /* @__PURE__ */ import_react31.default.createElement("span", { className: "dv-q-field" }, multiline ? /* @__PURE__ */ import_react31.default.createElement(
+      hasLabel ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dv-widget-field-label" }, field.label) : null,
+      /* @__PURE__ */ import_react34.default.createElement("span", { className: "dv-q-field" }, multiline ? /* @__PURE__ */ import_react34.default.createElement(
         "textarea",
         {
           className: "dv-q-input dv-q-textarea",
@@ -62194,7 +64085,7 @@ function FormInput({ node, ctx, t: t2 }) {
             submit();
           }
         }
-      ) : /* @__PURE__ */ import_react31.default.createElement(
+      ) : /* @__PURE__ */ import_react34.default.createElement(
         "input",
         {
           className: "dv-q-input",
@@ -62216,7 +64107,7 @@ function FormInput({ node, ctx, t: t2 }) {
         }
       ))
     );
-  }), /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-actions dv-q-foot" }, ctx.footStart ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dv-q-foot-start" }, ctx.footStart) : null, node.cancelLabel ? /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dv-q-btn", disabled: locked, onClick: cancel }, node.cancelLabel) : null, /* @__PURE__ */ import_react31.default.createElement("button", { type: "submit", className: "dv-q-submit", disabled: locked }, node.submitLabel ?? t2("Submit"))));
+  }), /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-actions dv-q-foot" }, ctx.footStart ? /* @__PURE__ */ import_react34.default.createElement("div", { className: "dv-q-foot-start" }, ctx.footStart) : null, node.cancelLabel ? /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", className: "dv-q-btn", disabled: locked, onClick: cancel }, node.cancelLabel) : null, /* @__PURE__ */ import_react34.default.createElement("button", { type: "submit", className: "dv-q-submit", disabled: locked }, node.submitLabel ?? t2("Submit"))));
 }
 function SettledForm({ node, answer, t: t2 }) {
   const ans = answerValues(answer, node);
@@ -62224,13 +64115,13 @@ function SettledForm({ node, answer, t: t2 }) {
   const values = fields !== null && typeof fields === "object" ? fields : {};
   const canceled = ans?.canceled === true;
   const badge = canceled ? node.cancelLabel ?? t2("Cancel") : node.cancelLabel !== void 0 && ans !== void 0 ? node.submitLabel ?? t2("Submit") : null;
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dv-widget-form" }, fieldsOf(node).map((field) => {
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dv-widget-form" }, fieldsOf(node).map((field) => {
     const val = values[field.id] ?? field.value ?? "";
     const hasLabel = typeof field.label === "string" && field.label.trim() !== "";
     const multiline = field.multiline === true;
     const heading = !multiline && !hasLabel;
     const labelText = hasLabel ? field.label : field.placeholder ?? field.id;
-    return /* @__PURE__ */ import_react31.default.createElement(
+    return /* @__PURE__ */ import_react34.default.createElement(
       "label",
       {
         key: field.id,
@@ -62240,10 +64131,10 @@ function SettledForm({ node, answer, t: t2 }) {
         "data-multiline": multiline ? "" : void 0,
         "data-readonly": field.readOnly === true ? "" : void 0
       },
-      hasLabel ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dv-widget-field-label" }, field.label) : null,
-      /* @__PURE__ */ import_react31.default.createElement("span", { className: "dv-q-field" }, multiline ? /* @__PURE__ */ import_react31.default.createElement("textarea", { className: "dv-q-input dv-q-textarea", rows: Math.min(10, Math.max(2, (val.match(/\n/g)?.length ?? 0) + 1)), value: val, disabled: true, readOnly: true, "aria-label": labelText }) : /* @__PURE__ */ import_react31.default.createElement("input", { className: "dv-q-input", type: "text", value: val, disabled: true, readOnly: true, "aria-label": labelText }))
+      hasLabel ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dv-widget-field-label" }, field.label) : null,
+      /* @__PURE__ */ import_react34.default.createElement("span", { className: "dv-q-field" }, multiline ? /* @__PURE__ */ import_react34.default.createElement("textarea", { className: "dv-q-input dv-q-textarea", rows: Math.min(10, Math.max(2, (val.match(/\n/g)?.length ?? 0) + 1)), value: val, disabled: true, readOnly: true, "aria-label": labelText }) : /* @__PURE__ */ import_react34.default.createElement("input", { className: "dv-q-input", type: "text", value: val, disabled: true, readOnly: true, "aria-label": labelText }))
     );
-  }), badge ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dv-q-badge" }, badge) : null);
+  }), badge ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dv-q-badge" }, badge) : null);
 }
 function WidgetTable({ node, lookup, Markdown, labels: labels2, ask, t: t2 }) {
   const columns2 = Array.isArray(node.columns) ? node.columns : [];
@@ -62256,7 +64147,7 @@ function WidgetTable({ node, lookup, Markdown, labels: labels2, ask, t: t2 }) {
   const sortable = node.sortable === true;
   const frozen = node.freezeFirstColumn === true;
   const highlight = new Set(Array.isArray(node.highlightRows) ? node.highlightRows : []);
-  const [sort, setSort] = (0, import_react31.useState)(null);
+  const [sort, setSort] = (0, import_react34.useState)(null);
   const sortBy = (index) => setSort((current2) => current2 === null || current2.index !== index ? { index, desc: false } : current2.desc ? null : { index, desc: true });
   const maxima = columns2.map((_, index) => Math.max(0, ...rawRows.map((row) => {
     const value = Number(row[index]);
@@ -62279,7 +64170,7 @@ function WidgetTable({ node, lookup, Markdown, labels: labels2, ask, t: t2 }) {
     });
   }
   const renderCell = (raw, column, index) => {
-    if (raw !== null && typeof raw === "object" && !Array.isArray(raw) && raw.type === "badge") return /* @__PURE__ */ import_react31.default.createElement(BadgeNode, { node: raw, lookup });
+    if (raw !== null && typeof raw === "object" && !Array.isArray(raw) && raw.type === "badge") return /* @__PURE__ */ import_react34.default.createElement(BadgeNode, { node: raw, lookup });
     const format = column.format;
     if (format === "sparkline" && Array.isArray(raw)) {
       const values = raw.map((item) => Number(item)).filter((item) => Number.isFinite(item));
@@ -62292,14 +64183,14 @@ function WidgetTable({ node, lookup, Markdown, labels: labels2, ask, t: t2 }) {
           stacked: false,
           annotations: []
         }, 72).parts;
-        return /* @__PURE__ */ import_react31.default.createElement("svg", { className: "dvui-table-spark", viewBox: "0 0 72 44", role: "img", "aria-label": values.map((item) => formatNumber(item)).join(", ") }, parts);
+        return /* @__PURE__ */ import_react34.default.createElement("svg", { className: "dvui-table-spark", viewBox: "0 0 72 44", role: "img", "aria-label": values.map((item) => formatNumber(item)).join(", ") }, parts);
       }
     }
     if (format === "bar" && typeof raw === "number" && Number.isFinite(raw)) {
       const max = maxima[index] || 1;
-      return /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-table-bar", role: "img", "aria-label": formatNumber(raw) }, /* @__PURE__ */ import_react31.default.createElement("i", { style: { width: `${Math.max(0, Math.min(100, Math.abs(raw) / max * 100))}%` } }));
+      return /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-table-bar", role: "img", "aria-label": formatNumber(raw) }, /* @__PURE__ */ import_react34.default.createElement("i", { style: { width: `${Math.max(0, Math.min(100, Math.abs(raw) / max * 100))}%` } }));
     }
-    if (format === "badge") return /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-badge", "data-tone": "neutral" }, cellText2(raw));
+    if (format === "badge") return /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-badge", "data-tone": "neutral" }, cellText2(raw));
     if ((format === "number" || format === "currency" || format === "percent") && typeof raw === "number" && Number.isFinite(raw)) {
       if (format === "currency") {
         try {
@@ -62311,7 +64202,7 @@ function WidgetTable({ node, lookup, Markdown, labels: labels2, ask, t: t2 }) {
       return format === "percent" ? `${formatNumber(raw)}%` : formatNumber(raw);
     }
     const text = cellText2(raw);
-    if (text !== "" && RICH_MARKDOWN_CELL.test(text)) return /* @__PURE__ */ import_react31.default.createElement(Markdown, { text, labels: labels2, variant: "compact" });
+    if (text !== "" && RICH_MARKDOWN_CELL.test(text)) return /* @__PURE__ */ import_react34.default.createElement(Markdown, { text, labels: labels2, variant: "compact" });
     return text;
   };
   const rowElement = (row) => ({
@@ -62322,10 +64213,10 @@ function WidgetTable({ node, lookup, Markdown, labels: labels2, ask, t: t2 }) {
     }).filter(Boolean).join(" · ")
   });
   const cellClass = (index) => `${numeric2[index] ? "dvui-num" : ""}${frozen && index === 0 ? " dvui-table-sticky" : ""}`.trim() || void 0;
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: `dvui-table-wrap${frozen ? " dvui-table-frozen" : ""}` }, /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-table" }, /* @__PURE__ */ import_react31.default.createElement("table", null, /* @__PURE__ */ import_react31.default.createElement("thead", null, /* @__PURE__ */ import_react31.default.createElement("tr", null, columns2.map((column, index) => {
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: `dvui-table-wrap${frozen ? " dvui-table-frozen" : ""}` }, /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-table" }, /* @__PURE__ */ import_react34.default.createElement("table", null, /* @__PURE__ */ import_react34.default.createElement("thead", null, /* @__PURE__ */ import_react34.default.createElement("tr", null, columns2.map((column, index) => {
     const sorted = sort?.index === index ? sort.desc ? "descending" : "ascending" : "none";
-    return /* @__PURE__ */ import_react31.default.createElement("th", { key: column.key ?? index, scope: "col", "aria-sort": sortable ? sorted : void 0, className: cellClass(index) }, sortable ? /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dvui-table-sort", onClick: () => sortBy(index) }, column.label, /* @__PURE__ */ import_react31.default.createElement("span", { "aria-hidden": "true" }, sort?.index === index ? sort.desc ? "↓" : "↑" : "↕")) : column.label);
-  }), ask ? /* @__PURE__ */ import_react31.default.createElement("th", { scope: "col", className: "dvui-ask-cell" }) : null)), /* @__PURE__ */ import_react31.default.createElement("tbody", null, order.map((rowIndex) => /* @__PURE__ */ import_react31.default.createElement("tr", { key: rowIndex, "data-highlight": highlight.has(rowIndex) ? "" : void 0 }, columns2.map((column, index) => /* @__PURE__ */ import_react31.default.createElement("td", { key: column.key ?? index, className: cellClass(index) }, renderCell(rawRows[rowIndex][index], column, index))), ask ? /* @__PURE__ */ import_react31.default.createElement("td", { className: "dvui-ask-cell" }, /* @__PURE__ */ import_react31.default.createElement(AskButton, { ask, element: rowElement(rawRows[rowIndex]), t: t2 })) : null))))), caption !== "" ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-caption" }, caption) : null);
+    return /* @__PURE__ */ import_react34.default.createElement("th", { key: column.key ?? index, scope: "col", "aria-sort": sortable ? sorted : void 0, className: cellClass(index) }, sortable ? /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", className: "dvui-table-sort", onClick: () => sortBy(index) }, column.label, /* @__PURE__ */ import_react34.default.createElement("span", { "aria-hidden": "true" }, sort?.index === index ? sort.desc ? "↓" : "↑" : "↕")) : column.label);
+  }), ask ? /* @__PURE__ */ import_react34.default.createElement("th", { scope: "col", className: "dvui-ask-cell" }) : null)), /* @__PURE__ */ import_react34.default.createElement("tbody", null, order.map((rowIndex) => /* @__PURE__ */ import_react34.default.createElement("tr", { key: rowIndex, "data-highlight": highlight.has(rowIndex) ? "" : void 0 }, columns2.map((column, index) => /* @__PURE__ */ import_react34.default.createElement("td", { key: column.key ?? index, className: cellClass(index) }, renderCell(rawRows[rowIndex][index], column, index))), ask ? /* @__PURE__ */ import_react34.default.createElement("td", { className: "dvui-ask-cell" }, /* @__PURE__ */ import_react34.default.createElement(AskButton, { ask, element: rowElement(rawRows[rowIndex]), t: t2 })) : null))))), caption !== "" ? /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-caption" }, caption) : null);
 }
 function WidgetProgress({ node, lookup, t: t2 }) {
   const tone = resolve(node.tone, lookup);
@@ -62339,7 +64230,7 @@ function WidgetProgress({ node, lookup, t: t2 }) {
     }));
     const total = parts.reduce((sum, part) => sum + part.value, 0) || 1;
     const summary = parts.map((part) => `${part.label !== "" ? `${part.label} ` : ""}${Math.round(part.value / total * 100)}%`).join(", ");
-    return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-progress dvui-progress-segmented", "data-tone": toneAttr }, node.label !== void 0 || right !== void 0 ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-progress-label" }, /* @__PURE__ */ import_react31.default.createElement("span", null, node.label), right !== void 0 ? /* @__PURE__ */ import_react31.default.createElement("span", null, right) : null) : null, /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-progress-track dvui-progress-segments", role: "img", "aria-label": `${node.label ?? t2("Progress")}: ${summary}`, "aria-roledescription": t2("Segmented bar") }, parts.map((part, index) => /* @__PURE__ */ import_react31.default.createElement("div", { key: index, className: "dvui-progress-fill", "data-tone": part.tone, style: { flexGrow: part.value, flexBasis: 0 } }))), parts.some((part) => part.label !== "") ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-progress-legend" }, parts.filter((part) => part.label !== "").map((part, index) => /* @__PURE__ */ import_react31.default.createElement("span", { key: index }, /* @__PURE__ */ import_react31.default.createElement("i", { "data-tone": part.tone }), part.label, " ", Math.round(part.value / total * 100), "%"))) : null);
+    return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-progress dvui-progress-segmented", "data-tone": toneAttr }, node.label !== void 0 || right !== void 0 ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-progress-label" }, /* @__PURE__ */ import_react34.default.createElement("span", null, node.label), right !== void 0 ? /* @__PURE__ */ import_react34.default.createElement("span", null, right) : null) : null, /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-progress-track dvui-progress-segments", role: "img", "aria-label": `${node.label ?? t2("Progress")}: ${summary}`, "aria-roledescription": t2("Segmented bar") }, parts.map((part, index) => /* @__PURE__ */ import_react34.default.createElement("div", { key: index, className: "dvui-progress-fill", "data-tone": part.tone, style: { flexGrow: part.value, flexBasis: 0 } }))), parts.some((part) => part.label !== "") ? /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-progress-legend" }, parts.filter((part) => part.label !== "").map((part, index) => /* @__PURE__ */ import_react34.default.createElement("span", { key: index }, /* @__PURE__ */ import_react34.default.createElement("i", { "data-tone": part.tone }), part.label, " ", Math.round(part.value / total * 100), "%"))) : null);
   }
   let percent3;
   if (node.percent !== void 0) percent3 = Number(resolve(node.percent, lookup, 0));
@@ -62354,15 +64245,15 @@ function WidgetProgress({ node, lookup, t: t2 }) {
     const stroke2 = 10;
     const radius = (size - stroke2) / 2;
     const circumference = 2 * Math.PI * radius;
-    return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-progress dvui-progress-ring", "data-tone": toneAttr }, /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-progress-ring-figure" }, /* @__PURE__ */ import_react31.default.createElement("svg", { width: size, height: size, viewBox: `0 0 ${size} ${size}`, role: "progressbar", "aria-valuenow": Math.round(percent3), "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": node.label ?? t2("Progress"), "aria-valuetext": text }, /* @__PURE__ */ import_react31.default.createElement("circle", { className: "dvui-progress-ring-track", cx: size / 2, cy: size / 2, r: radius, fill: "none", strokeWidth: stroke2 }), /* @__PURE__ */ import_react31.default.createElement("circle", { className: "dvui-progress-ring-fill", cx: size / 2, cy: size / 2, r: radius, fill: "none", strokeWidth: stroke2, strokeLinecap: "round", strokeDasharray: `${circumference * percent3 / 100} ${circumference}`, transform: `rotate(-90 ${size / 2} ${size / 2})` })), /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-progress-ring-value" }, text)), node.label !== void 0 ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-progress-label" }, /* @__PURE__ */ import_react31.default.createElement("span", null, node.label)) : null);
+    return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-progress dvui-progress-ring", "data-tone": toneAttr }, /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-progress-ring-figure" }, /* @__PURE__ */ import_react34.default.createElement("svg", { width: size, height: size, viewBox: `0 0 ${size} ${size}`, role: "progressbar", "aria-valuenow": Math.round(percent3), "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": node.label ?? t2("Progress"), "aria-valuetext": text }, /* @__PURE__ */ import_react34.default.createElement("circle", { className: "dvui-progress-ring-track", cx: size / 2, cy: size / 2, r: radius, fill: "none", strokeWidth: stroke2 }), /* @__PURE__ */ import_react34.default.createElement("circle", { className: "dvui-progress-ring-fill", cx: size / 2, cy: size / 2, r: radius, fill: "none", strokeWidth: stroke2, strokeLinecap: "round", strokeDasharray: `${circumference * percent3 / 100} ${circumference}`, transform: `rotate(-90 ${size / 2} ${size / 2})` })), /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-progress-ring-value" }, text)), node.label !== void 0 ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-progress-label" }, /* @__PURE__ */ import_react34.default.createElement("span", null, node.label)) : null);
   }
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-progress", "data-tone": toneAttr }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-progress-label" }, /* @__PURE__ */ import_react31.default.createElement("span", null, node.label), /* @__PURE__ */ import_react31.default.createElement("span", null, text)), /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-progress-track", role: "progressbar", "aria-valuenow": Math.round(percent3), "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": node.label ?? t2("Progress"), "aria-valuetext": text }, /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-progress-fill", "data-incomplete": Math.round(percent3) < 100 ? "" : void 0, style: { width: `${percent3}%` } })));
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-progress", "data-tone": toneAttr }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-progress-label" }, /* @__PURE__ */ import_react34.default.createElement("span", null, node.label), /* @__PURE__ */ import_react34.default.createElement("span", null, text)), /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-progress-track", role: "progressbar", "aria-valuenow": Math.round(percent3), "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": node.label ?? t2("Progress"), "aria-valuetext": text }, /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-progress-fill", "data-incomplete": Math.round(percent3) < 100 ? "" : void 0, style: { width: `${percent3}%` } })));
 }
 function useMetricCountUp(value, enabled) {
   const canAnimate = enabled && typeof requestAnimationFrame === "function" && !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const [shown, setShown] = (0, import_react31.useState)(canAnimate ? 0 : value);
-  const renderedValue = (0, import_react31.useRef)(canAnimate ? 0 : value);
-  (0, import_react31.useEffect)(() => {
+  const [shown, setShown] = (0, import_react34.useState)(canAnimate ? 0 : value);
+  const renderedValue = (0, import_react34.useRef)(canAnimate ? 0 : value);
+  (0, import_react34.useEffect)(() => {
     if (!canAnimate) {
       if (renderedValue.current !== value) {
         renderedValue.current = value;
@@ -62425,11 +64316,11 @@ function WidgetMetric({ node, lookup, t: t2 = english, noMotion = false }) {
   const targetValue = node.target === void 0 ? void 0 : resolve(node.target, lookup, void 0);
   const target = typeof targetValue === "number" && Number.isFinite(targetValue) ? targetValue : void 0;
   const attainment = target !== void 0 && numeric2 && target !== 0 ? Math.round(resolved / target * 100) : void 0;
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-metric dv-widget-metric", "data-tone": TONES2.includes(String(tone)) ? String(tone) : void 0 }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-metric-label dv-widget-metric-label" }, node.label), /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-metric-value dv-widget-metric-value" }, display), delta !== void 0 ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-metric-delta", "data-tone": deltaTone }, /* @__PURE__ */ import_react31.default.createElement("span", { "aria-hidden": "true" }, delta > 0 ? "▲" : delta < 0 ? "▼" : "■"), formatNumber(Math.abs(delta)), deltaLabel !== "" ? ` ${deltaLabel}` : "") : null, trendParts !== null ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-metric-trend" }, /* @__PURE__ */ import_react31.default.createElement("svg", { viewBox: "0 0 120 44", role: "img", "aria-label": t2("Trend") }, trendParts)) : null, target !== void 0 ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-metric-target" }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-metric-target-bar" }, /* @__PURE__ */ import_react31.default.createElement("i", { style: { width: `${Math.max(0, Math.min(100, attainment ?? 0))}%` } })), /* @__PURE__ */ import_react31.default.createElement("span", null, attainment === void 0 ? `${formatNumber(target)}${unit ? ` ${unit}` : ""}` : t2("{percent}% of {target}", { percent: attainment, target: `${formatNumber(target)}${unit ? ` ${unit}` : ""}` }))) : null, caption !== "" ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-caption" }, caption) : null);
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-metric dv-widget-metric", "data-tone": TONES2.includes(String(tone)) ? String(tone) : void 0 }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-metric-label dv-widget-metric-label" }, node.label), /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-metric-value dv-widget-metric-value" }, display), delta !== void 0 ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-metric-delta", "data-tone": deltaTone }, /* @__PURE__ */ import_react34.default.createElement("span", { "aria-hidden": "true" }, delta > 0 ? "▲" : delta < 0 ? "▼" : "■"), formatNumber(Math.abs(delta)), deltaLabel !== "" ? ` ${deltaLabel}` : "") : null, trendParts !== null ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-metric-trend" }, /* @__PURE__ */ import_react34.default.createElement("svg", { viewBox: "0 0 120 44", role: "img", "aria-label": t2("Trend") }, trendParts)) : null, target !== void 0 ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-metric-target" }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-metric-target-bar" }, /* @__PURE__ */ import_react34.default.createElement("i", { style: { width: `${Math.max(0, Math.min(100, attainment ?? 0))}%` } })), /* @__PURE__ */ import_react34.default.createElement("span", null, attainment === void 0 ? `${formatNumber(target)}${unit ? ` ${unit}` : ""}` : t2("{percent}% of {target}", { percent: attainment, target: `${formatNumber(target)}${unit ? ` ${unit}` : ""}` }))) : null, caption !== "" ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-caption" }, caption) : null);
 }
 function WidgetCallout({ node, lookup, Markdown, labels: labels2 }) {
   const tone = resolve(node.tone, lookup);
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-callout dv-view-callout", "data-tone": CALLOUT_TONES2.includes(String(tone)) ? String(tone) : "info" }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-callout-icon", "aria-hidden": "true" }, /* @__PURE__ */ import_react31.default.createElement(InfoIcon2, null)), /* @__PURE__ */ import_react31.default.createElement("div", null, /* @__PURE__ */ import_react31.default.createElement(Markdown, { text: asText(resolve(node.text, lookup, "")), labels: labels2, variant: "compact" })));
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-callout dv-view-callout", "data-tone": CALLOUT_TONES2.includes(String(tone)) ? String(tone) : "info" }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-callout-icon", "aria-hidden": "true" }, /* @__PURE__ */ import_react34.default.createElement(InfoIcon2, null)), /* @__PURE__ */ import_react34.default.createElement("div", null, /* @__PURE__ */ import_react34.default.createElement(Markdown, { text: asText(resolve(node.text, lookup, "")), labels: labels2, variant: "compact" })));
 }
 function sourceHost(url) {
   try {
@@ -62441,12 +64332,12 @@ function sourceHost(url) {
 function WidgetSources({ node, t: t2 }) {
   const items = sourcesOf(node);
   if (node.numbered !== true) {
-    return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-sources", role: "list", "aria-label": t2("Sources") }, items.map((item, index) => /* @__PURE__ */ import_react31.default.createElement("a", { key: `${item.url}-${index}`, role: "listitem", className: "dvui-source", href: item.url, target: "_blank", rel: "noopener noreferrer", title: item.url }, /* @__PURE__ */ import_react31.default.createElement(LinkIcon, null), item.label)));
+    return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-sources", role: "list", "aria-label": t2("Sources") }, items.map((item, index) => /* @__PURE__ */ import_react34.default.createElement("a", { key: `${item.url}-${index}`, role: "listitem", className: "dvui-source", href: item.url, target: "_blank", rel: "noopener noreferrer", title: item.url }, /* @__PURE__ */ import_react34.default.createElement(LinkIcon, null), item.label)));
   }
   const anchor = typeof node.id === "string" ? node.id.replace(/[\s#]/g, "") : "";
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-sources dvui-sources-numbered", role: "list", "aria-label": t2("Sources") }, items.map((item, index) => {
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-sources dvui-sources-numbered", role: "list", "aria-label": t2("Sources") }, items.map((item, index) => {
     const host = sourceHost(item.url);
-    return /* @__PURE__ */ import_react31.default.createElement("a", { key: `${item.url}-${index}`, id: anchor !== "" ? `dvui-source-${anchor}-${index + 1}` : void 0, role: "listitem", className: "dvui-source", href: item.url, target: "_blank", rel: "noopener noreferrer" }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-source-number" }, index + 1), /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-source-label" }, item.label), host !== "" ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-source-domain" }, host) : null, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-source-preview", role: "tooltip" }, /* @__PURE__ */ import_react31.default.createElement("b", null, item.label), host !== "" ? /* @__PURE__ */ import_react31.default.createElement("span", null, host) : null, /* @__PURE__ */ import_react31.default.createElement("span", null, item.url)));
+    return /* @__PURE__ */ import_react34.default.createElement("a", { key: `${item.url}-${index}`, id: anchor !== "" ? `dvui-source-${anchor}-${index + 1}` : void 0, role: "listitem", className: "dvui-source", href: item.url, target: "_blank", rel: "noopener noreferrer" }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-source-number" }, index + 1), /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-source-label" }, item.label), host !== "" ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-source-domain" }, host) : null, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-source-preview", role: "tooltip" }, /* @__PURE__ */ import_react34.default.createElement("b", null, item.label), host !== "" ? /* @__PURE__ */ import_react34.default.createElement("span", null, host) : null, /* @__PURE__ */ import_react34.default.createElement("span", null, item.url)));
   }));
 }
 var STEP_STATUSES2 = /* @__PURE__ */ new Set(["done", "active", "blocked", "pending"]);
@@ -62458,27 +64349,27 @@ var STEP_LABEL = {
 };
 function WidgetSteps({ node, lookup, t: t2 }) {
   const items = stepsOf(node);
-  return /* @__PURE__ */ import_react31.default.createElement("ol", { className: "dvui-steps", role: "list", "aria-label": t2("Steps"), "aria-live": "polite", style: { display: "flex", flexDirection: "column", gap: 2, margin: 0, padding: 0, listStyle: "none" } }, items.map((item, index) => {
+  return /* @__PURE__ */ import_react34.default.createElement("ol", { className: "dvui-steps", role: "list", "aria-label": t2("Steps"), "aria-live": "polite", style: { display: "flex", flexDirection: "column", gap: 2, margin: 0, padding: 0, listStyle: "none" } }, items.map((item, index) => {
     const status = resolve(item.status, lookup, "pending");
     const state = typeof status === "string" && STEP_STATUSES2.has(status) ? status : "pending";
     const detail = item.detail === void 0 ? "" : asText(resolve(item.detail, lookup, ""));
     const time = item.time === void 0 ? "" : asText(resolve(item.time, lookup, ""));
     const last = index === items.length - 1;
-    return /* @__PURE__ */ import_react31.default.createElement("li", { key: `${item.label}-${index}`, className: "dvui-step", "data-status": state, "aria-current": state === "active" ? "step" : void 0, style: { display: "flex", gap: 10, minWidth: 0 } }, /* @__PURE__ */ import_react31.default.createElement("span", { "aria-hidden": "true", style: { flex: "none", width: 12, display: "flex", flexDirection: "column", alignItems: "center" } }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-step-dot", style: { flex: "none", width: 9, height: 9, marginTop: 6, borderRadius: "50%" } }), last ? null : /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-step-line", style: { flex: "1 1 auto", minHeight: 8, margin: "2px 0 -2px" } })), /* @__PURE__ */ import_react31.default.createElement("span", { style: { flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", gap: 1, paddingBottom: last ? 0 : 10 } }, /* @__PURE__ */ import_react31.default.createElement("span", { style: { fontSize: 13, lineHeight: "20px", fontWeight: 500, overflowWrap: "anywhere", ...STEP_LABEL[state] } }, item.label, time !== "" ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-step-time" }, time) : null), detail === "" ? null : node.collapsible === true ? /* @__PURE__ */ import_react31.default.createElement("details", { className: "dvui-step-detail" }, /* @__PURE__ */ import_react31.default.createElement("summary", null, t2("Details")), /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-option-desc" }, detail)) : /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-option-desc" }, detail)));
+    return /* @__PURE__ */ import_react34.default.createElement("li", { key: `${item.label}-${index}`, className: "dvui-step", "data-status": state, "aria-current": state === "active" ? "step" : void 0, style: { display: "flex", gap: 10, minWidth: 0 } }, /* @__PURE__ */ import_react34.default.createElement("span", { "aria-hidden": "true", style: { flex: "none", width: 12, display: "flex", flexDirection: "column", alignItems: "center" } }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-step-dot", style: { flex: "none", width: 9, height: 9, marginTop: 6, borderRadius: "50%" } }), last ? null : /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-step-line", style: { flex: "1 1 auto", minHeight: 8, margin: "2px 0 -2px" } })), /* @__PURE__ */ import_react34.default.createElement("span", { style: { flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", gap: 1, paddingBottom: last ? 0 : 10 } }, /* @__PURE__ */ import_react34.default.createElement("span", { style: { fontSize: 13, lineHeight: "20px", fontWeight: 500, overflowWrap: "anywhere", ...STEP_LABEL[state] } }, item.label, time !== "" ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-step-time" }, time) : null), detail === "" ? null : node.collapsible === true ? /* @__PURE__ */ import_react34.default.createElement("details", { className: "dvui-step-detail" }, /* @__PURE__ */ import_react34.default.createElement("summary", null, t2("Details")), /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-option-desc" }, detail)) : /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-option-desc" }, detail)));
   }));
 }
 function InputHead({ id, label, value }) {
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-input-head" }, /* @__PURE__ */ import_react31.default.createElement("label", { htmlFor: id, className: "dvui-input-label" }, label), value !== void 0 ? /* @__PURE__ */ import_react31.default.createElement("output", { htmlFor: id, className: "dvui-input-value" }, value) : null);
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-input-head" }, /* @__PURE__ */ import_react34.default.createElement("label", { htmlFor: id, className: "dvui-input-label" }, label), value !== void 0 ? /* @__PURE__ */ import_react34.default.createElement("output", { htmlFor: id, className: "dvui-input-value" }, value) : null);
 }
 var numericBound = (bound2) => typeof bound2 === "number" && Number.isFinite(bound2) ? bound2 : typeof bound2 === "string" && bound2.trim() !== "" && Number.isFinite(Number(bound2)) ? Number(bound2) : void 0;
 function SliderInput({ node, ctx }) {
-  const id = (0, import_react31.useId)();
+  const id = (0, import_react34.useId)();
   const value = Number(ctx.values[node.id]);
   const min = numericBound(resolve(node.min, ctx.lookup, void 0));
   const max = numericBound(resolve(node.max, ctx.lookup, void 0));
   const rawPercent = min !== void 0 && max !== void 0 && max > min && Number.isFinite(value) ? (value - min) / (max - min) * 100 : 0;
   const percent3 = Math.max(0, Math.min(100, rawPercent));
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react31.default.createElement(InputHead, { id, label: node.label, value: withUnit2(grouped2(value), node.unit) }), /* @__PURE__ */ import_react31.default.createElement(
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react34.default.createElement(InputHead, { id, label: node.label, value: withUnit2(grouped2(value), node.unit) }), /* @__PURE__ */ import_react34.default.createElement(
     "input",
     {
       id,
@@ -62495,12 +64386,12 @@ function SliderInput({ node, ctx }) {
   ));
 }
 function NumberInput({ node, ctx }) {
-  const id = (0, import_react31.useId)();
-  const [draft, setDraft] = (0, import_react31.useState)(null);
+  const id = (0, import_react34.useId)();
+  const [draft, setDraft] = (0, import_react34.useState)(null);
   const value = ctx.values[node.id];
   const min = numericBound(resolve(node.min, ctx.lookup, void 0));
   const max = numericBound(resolve(node.max, ctx.lookup, void 0));
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react31.default.createElement(InputHead, { id, label: node.label }), /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-number" }, /* @__PURE__ */ import_react31.default.createElement(
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react34.default.createElement(InputHead, { id, label: node.label }), /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-number" }, /* @__PURE__ */ import_react34.default.createElement(
     "input",
     {
       id,
@@ -62521,18 +64412,18 @@ function NumberInput({ node, ctx }) {
       },
       onBlur: () => setDraft(null)
     }
-  ), node.unit ? /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-unit" }, node.unit) : null));
+  ), node.unit ? /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-unit" }, node.unit) : null));
 }
 function ChoiceInput({ node, ctx, t: t2 }) {
-  const labelId = (0, import_react31.useId)();
+  const labelId = (0, import_react34.useId)();
   const options = optionsOf2(node);
-  const declaredValues = (0, import_react31.useMemo)(() => new Set(options.map(choiceValue)), [options]);
+  const declaredValues = (0, import_react34.useMemo)(() => new Set(options.map(choiceValue)), [options]);
   const current2 = ctx.values[node.id];
   const multi = node.multi === true;
   const allowCustom = node.allowCustom === true;
   const customPlaceholder = node.customPlaceholder ?? t2("Other…");
   const initialCustom = multi ? Array.isArray(current2) ? current2.find((item) => !declaredValues.has(item)) : void 0 : current2 !== void 0 && !declaredValues.has(current2) ? current2 : void 0;
-  const [customDraft, setCustomDraft] = (0, import_react31.useState)(() => typeof initialCustom === "string" ? initialCustom : "");
+  const [customDraft, setCustomDraft] = (0, import_react34.useState)(() => typeof initialCustom === "string" ? initialCustom : "");
   if (multi) {
     const list = Array.isArray(current2) ? current2 : [];
     const committedCustom = list.find((item) => !declaredValues.has(item));
@@ -62549,11 +64440,11 @@ function ChoiceInput({ node, ctx, t: t2 }) {
       else if (declaredValues.has(trimmed2)) ctx.setInput(node.id, base.includes(trimmed2) ? base : [...base, trimmed2]);
       else ctx.setInput(node.id, [...base, trimmed2]);
     };
-    return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-input-label", id: labelId }, node.label), /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-checks", role: "group", "aria-labelledby": labelId }, options.map((option) => {
+    return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-input-label", id: labelId }, node.label), /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-checks", role: "group", "aria-labelledby": labelId }, options.map((option) => {
       const val = choiceValue(option);
       const checked = list.includes(val);
-      return /* @__PURE__ */ import_react31.default.createElement("button", { key: option.label, type: "button", role: "checkbox", className: "dvui-check-option", "aria-checked": checked, disabled: ctx.locked, onClick: () => toggleDeclared(val) }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-check-box", "aria-hidden": "true" }, checked ? /* @__PURE__ */ import_react31.default.createElement(CheckIcon2, null) : null), /* @__PURE__ */ import_react31.default.createElement("span", null, option.label));
-    }), allowCustom ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-custom-row" }, /* @__PURE__ */ import_react31.default.createElement(
+      return /* @__PURE__ */ import_react34.default.createElement("button", { key: option.label, type: "button", role: "checkbox", className: "dvui-check-option", "aria-checked": checked, disabled: ctx.locked, onClick: () => toggleDeclared(val) }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-check-box", "aria-hidden": "true" }, checked ? /* @__PURE__ */ import_react34.default.createElement(CheckIcon2, null) : null), /* @__PURE__ */ import_react34.default.createElement("span", null, option.label));
+    }), allowCustom ? /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-custom-row" }, /* @__PURE__ */ import_react34.default.createElement(
       "button",
       {
         type: "button",
@@ -62568,8 +64459,8 @@ function ChoiceInput({ node, ctx, t: t2 }) {
           else if (customDraft.trim() !== "") ctx.setInput(node.id, [...base, customDraft.trim()]);
         }
       },
-      /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-check-box", "aria-hidden": "true" }, customChecked ? /* @__PURE__ */ import_react31.default.createElement(CheckIcon2, null) : null)
-    ), /* @__PURE__ */ import_react31.default.createElement(
+      /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-check-box", "aria-hidden": "true" }, customChecked ? /* @__PURE__ */ import_react34.default.createElement(CheckIcon2, null) : null)
+    ), /* @__PURE__ */ import_react34.default.createElement(
       "input",
       {
         type: "text",
@@ -62600,7 +64491,7 @@ function ChoiceInput({ node, ctx, t: t2 }) {
     const isCustom = current2 !== void 0 && !declaredValues.has(current2);
     const activeDeclared = options.findIndex((option) => choiceValue(option) === current2);
     const focusIndex = isCustom ? options.length : activeDeclared >= 0 ? activeDeclared : 0;
-    return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-input-label", id: labelId }, node.label), /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-radios", role: "radiogroup", "aria-labelledby": labelId, onKeyDown: onRadioKey }, options.map((option, index) => /* @__PURE__ */ import_react31.default.createElement("button", { key: option.label, type: "button", role: "radio", className: "dvui-radio", tabIndex: index === focusIndex ? 0 : -1, "aria-checked": choiceValue(option) === current2, disabled: ctx.locked, onClick: () => ctx.setInput(node.id, choiceValue(option)) }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-radio-dot", "aria-hidden": "true" }), option.label)), /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-custom-row" }, /* @__PURE__ */ import_react31.default.createElement(
+    return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-input-label", id: labelId }, node.label), /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-radios", role: "radiogroup", "aria-labelledby": labelId, onKeyDown: onRadioKey }, options.map((option, index) => /* @__PURE__ */ import_react34.default.createElement("button", { key: option.label, type: "button", role: "radio", className: "dvui-radio", tabIndex: index === focusIndex ? 0 : -1, "aria-checked": choiceValue(option) === current2, disabled: ctx.locked, onClick: () => ctx.setInput(node.id, choiceValue(option)) }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-radio-dot", "aria-hidden": "true" }), option.label)), /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-custom-row" }, /* @__PURE__ */ import_react34.default.createElement(
       "button",
       {
         type: "button",
@@ -62614,8 +64505,8 @@ function ChoiceInput({ node, ctx, t: t2 }) {
           if (customDraft.trim() !== "") ctx.setInput(node.id, customDraft.trim());
         }
       },
-      /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-radio-dot", "aria-hidden": "true" })
-    ), /* @__PURE__ */ import_react31.default.createElement(
+      /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-radio-dot", "aria-hidden": "true" })
+    ), /* @__PURE__ */ import_react34.default.createElement(
       "input",
       {
         type: "text",
@@ -62637,14 +64528,14 @@ function ChoiceInput({ node, ctx, t: t2 }) {
   }
   const side2 = options.length <= 5 && options.every((option) => [...option.label].length <= 16);
   const activeRadio = Math.max(0, options.findIndex((option) => choiceValue(option) === current2));
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-input-label", id: labelId }, node.label), side2 ? /* @__PURE__ */ import_react31.default.createElement(Segmented2, { label: node.label ?? "", value: options.findIndex((option) => choiceValue(option) === current2), className: "dvui-choice-seg dv-view-seg" }, options.map((option) => /* @__PURE__ */ import_react31.default.createElement("button", { key: option.label, type: "button", "aria-pressed": choiceValue(option) === current2, disabled: ctx.locked, onClick: () => ctx.setInput(node.id, choiceValue(option)) }, option.label))) : /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-radios", role: "radiogroup", "aria-labelledby": labelId, onKeyDown: onRadioKey }, options.map((option, index) => /* @__PURE__ */ import_react31.default.createElement("button", { key: option.label, type: "button", role: "radio", className: "dvui-radio", tabIndex: index === activeRadio ? 0 : -1, "aria-checked": choiceValue(option) === current2, disabled: ctx.locked, onClick: () => ctx.setInput(node.id, choiceValue(option)) }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-radio-dot", "aria-hidden": "true" }), option.label))));
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-input-label", id: labelId }, node.label), side2 ? /* @__PURE__ */ import_react34.default.createElement(Segmented2, { label: node.label ?? "", value: options.findIndex((option) => choiceValue(option) === current2), className: "dvui-choice-seg dv-view-seg" }, options.map((option) => /* @__PURE__ */ import_react34.default.createElement("button", { key: option.label, type: "button", "aria-pressed": choiceValue(option) === current2, disabled: ctx.locked, onClick: () => ctx.setInput(node.id, choiceValue(option)) }, option.label))) : /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-radios", role: "radiogroup", "aria-labelledby": labelId, onKeyDown: onRadioKey }, options.map((option, index) => /* @__PURE__ */ import_react34.default.createElement("button", { key: option.label, type: "button", role: "radio", className: "dvui-radio", tabIndex: index === activeRadio ? 0 : -1, "aria-checked": choiceValue(option) === current2, disabled: ctx.locked, onClick: () => ctx.setInput(node.id, choiceValue(option)) }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-radio-dot", "aria-hidden": "true" }), option.label))));
 }
 function ToggleInput({ node, ctx }) {
   const on2 = ctx.values[node.id] === true;
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-toggle" }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-input-label" }, node.label), /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", role: "switch", className: "dvui-switch", "aria-checked": on2, "aria-label": node.label, disabled: ctx.locked, onClick: () => ctx.setInput(node.id, !on2) }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-switch-knob", "aria-hidden": "true" })));
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-toggle" }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-input-label" }, node.label), /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", role: "switch", className: "dvui-switch", "aria-checked": on2, "aria-label": node.label, disabled: ctx.locked, onClick: () => ctx.setInput(node.id, !on2) }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-switch-knob", "aria-hidden": "true" })));
 }
 function TextInput({ node, ctx }) {
-  const id = (0, import_react31.useId)();
+  const id = (0, import_react34.useId)();
   const readOnly = node.readOnly === true;
   const value = asText(ctx.values[node.id] ?? "");
   const shared2 = {
@@ -62667,19 +64558,19 @@ function TextInput({ node, ctx }) {
       ctx.submitPrimary();
     }
   };
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react31.default.createElement(InputHead, { id, label: node.label }), node.multiline === true ? /* @__PURE__ */ import_react31.default.createElement("textarea", { ...shared2, rows: Math.min(10, Math.max(3, (value.match(/\n/g)?.length ?? 0) + 1)) }) : /* @__PURE__ */ import_react31.default.createElement("input", { ...shared2, type: "text" }));
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-input-row" }, /* @__PURE__ */ import_react34.default.createElement(InputHead, { id, label: node.label }), node.multiline === true ? /* @__PURE__ */ import_react34.default.createElement("textarea", { ...shared2, rows: Math.min(10, Math.max(3, (value.match(/\n/g)?.length ?? 0) + 1)) }) : /* @__PURE__ */ import_react34.default.createElement("input", { ...shared2, type: "text" }));
 }
 function BadgeNode({ node, lookup }) {
   const tone = resolve(node.tone, lookup);
-  return /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-badge", "data-tone": typeof tone === "string" && BADGE_TONES2.has(tone) ? tone : void 0 }, asText(resolve(node.text, lookup, "")));
+  return /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-badge", "data-tone": typeof tone === "string" && BADGE_TONES2.has(tone) ? tone : void 0 }, asText(resolve(node.text, lookup, "")));
 }
 function CardImage({ src, alt, caption, t: t2, resolveImage }) {
   const remote = /^https:\/\//i.test(src);
-  const [url, setUrl] = (0, import_react31.useState)(remote ? src : void 0);
-  const [failed, setFailed] = (0, import_react31.useState)(false);
-  const [readerTick, setReaderTick] = (0, import_react31.useState)(0);
-  (0, import_react31.useEffect)(() => subscribeWorkspaceImageReader(() => setReaderTick((tick) => tick + 1)), []);
-  (0, import_react31.useEffect)(() => {
+  const [url, setUrl] = (0, import_react34.useState)(remote ? src : void 0);
+  const [failed, setFailed] = (0, import_react34.useState)(false);
+  const [readerTick, setReaderTick] = (0, import_react34.useState)(0);
+  (0, import_react34.useEffect)(() => subscribeWorkspaceImageReader(() => setReaderTick((tick) => tick + 1)), []);
+  (0, import_react34.useEffect)(() => {
     setFailed(false);
     if (remote) {
       setUrl(src);
@@ -62706,11 +64597,11 @@ function CardImage({ src, alt, caption, t: t2, resolveImage }) {
       live2 = false;
     };
   }, [src, remote, resolveImage, readerTick]);
-  return /* @__PURE__ */ import_react31.default.createElement("figure", { className: "dvui-image" }, failed ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-image-fallback", role: "img", "aria-label": alt }, alt || t2("Image unavailable")) : url === void 0 ? null : /* @__PURE__ */ import_react31.default.createElement("img", { className: "dvui-image-img", src: url, alt, loading: "lazy", onError: () => setFailed(true) }), caption ? /* @__PURE__ */ import_react31.default.createElement("figcaption", { className: "dvui-caption" }, caption) : null);
+  return /* @__PURE__ */ import_react34.default.createElement("figure", { className: "dvui-image" }, failed ? /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-image-fallback", role: "img", "aria-label": alt }, alt || t2("Image unavailable")) : url === void 0 ? null : /* @__PURE__ */ import_react34.default.createElement("img", { className: "dvui-image-img", src: url, alt, loading: "lazy", onError: () => setFailed(true) }), caption ? /* @__PURE__ */ import_react34.default.createElement("figcaption", { className: "dvui-caption" }, caption) : null);
 }
 function ImageNode({ node, lookup, t: t2, resolveImage }) {
   const caption = node.caption === void 0 ? "" : asText(resolve(node.caption, lookup, ""));
-  return /* @__PURE__ */ import_react31.default.createElement(CardImage, { src: String(node.src ?? ""), alt: typeof node.alt === "string" ? node.alt : "", caption, t: t2, resolveImage });
+  return /* @__PURE__ */ import_react34.default.createElement(CardImage, { src: String(node.src ?? ""), alt: typeof node.alt === "string" ? node.alt : "", caption, t: t2, resolveImage });
 }
 function ChildSlots({ node, ctx, Markdown, labels: labels2, t: t2, path: path2, skeletons }) {
   const children = node.children ?? [];
@@ -62718,29 +64609,29 @@ function ChildSlots({ node, ctx, Markdown, labels: labels2, t: t2, path: path2, 
   const drawn = [];
   for (let position = 0, cursor = 0; position < children.length + slots.length; position += 1) {
     if (cursor < slots.length && slots[cursor].index === position) {
-      drawn.push(/* @__PURE__ */ import_react31.default.createElement(ViewSkeleton, { key: `skeleton-${position}`, shape: slots[cursor].shape }));
+      drawn.push(/* @__PURE__ */ import_react34.default.createElement(ViewSkeleton, { key: `skeleton-${position}`, shape: slots[cursor].shape }));
       cursor += 1;
       continue;
     }
     const index = position - cursor;
     const child = children[index];
     if (child === void 0) continue;
-    drawn.push(/* @__PURE__ */ import_react31.default.createElement(WidgetNode, { key: child.id ?? `${child.type}-${position}`, node: child, ctx, Markdown, labels: labels2, t: t2, path: [...path2, index], skeletons }));
+    drawn.push(/* @__PURE__ */ import_react34.default.createElement(WidgetNode, { key: child.id ?? `${child.type}-${position}`, node: child, ctx, Markdown, labels: labels2, t: t2, path: [...path2, index], skeletons }));
   }
-  return /* @__PURE__ */ import_react31.default.createElement(import_react31.Fragment, null, drawn);
+  return /* @__PURE__ */ import_react34.default.createElement(import_react34.Fragment, null, drawn);
 }
 function TabsNode({ node, ctx, Markdown, labels: labels2, t: t2, path: path2, skeletons }) {
   const children = node.children ?? [];
   const slots = skeletons(path2);
   const total = children.length + slots.length;
-  const [picked, setPicked] = (0, import_react31.useState)(0);
+  const [picked, setPicked] = (0, import_react34.useState)(0);
   const current2 = Math.min(picked, Math.max(0, total - 1));
-  const base = (0, import_react31.useId)();
-  const list = (0, import_react31.useRef)(null);
+  const base = (0, import_react34.useId)();
+  const list = (0, import_react34.useRef)(null);
   const panels = [];
   for (let position = 0, cursor = 0; position < total; position += 1) {
     if (cursor < slots.length && slots[cursor].index === position) {
-      panels.push({ title: "", body: /* @__PURE__ */ import_react31.default.createElement(ViewSkeleton, { shape: slots[cursor].shape }) });
+      panels.push({ title: "", body: /* @__PURE__ */ import_react34.default.createElement(ViewSkeleton, { shape: slots[cursor].shape }) });
       cursor += 1;
       continue;
     }
@@ -62749,7 +64640,7 @@ function TabsNode({ node, ctx, Markdown, labels: labels2, t: t2, path: path2, sk
     if (child === void 0) continue;
     panels.push({
       title: child.label ?? String(position + 1),
-      body: /* @__PURE__ */ import_react31.default.createElement(WidgetNode, { key: child.id ?? `${child.type}-${position}`, node: child, ctx, Markdown, labels: labels2, t: t2, path: [...path2, index], skeletons })
+      body: /* @__PURE__ */ import_react34.default.createElement(WidgetNode, { key: child.id ?? `${child.type}-${position}`, node: child, ctx, Markdown, labels: labels2, t: t2, path: [...path2, index], skeletons })
     });
   }
   const move = (event) => {
@@ -62760,7 +64651,7 @@ function TabsNode({ node, ctx, Markdown, labels: labels2, t: t2, path: path2, sk
     setPicked(at3);
     list.current?.querySelectorAll("[role=tab]")?.[at3]?.focus();
   };
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-tabs" }, /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-tablist", role: "tablist", "aria-label": node.label ?? t2("Tabs"), ref: list, onKeyDown: move }, panels.map((panel, index) => /* @__PURE__ */ import_react31.default.createElement(
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-tabs" }, /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-tablist", role: "tablist", "aria-label": node.label ?? t2("Tabs"), ref: list, onKeyDown: move }, panels.map((panel, index) => /* @__PURE__ */ import_react34.default.createElement(
     "button",
     {
       key: index,
@@ -62774,7 +64665,7 @@ function TabsNode({ node, ctx, Markdown, labels: labels2, t: t2, path: path2, sk
       onClick: () => setPicked(index)
     },
     panel.title
-  ))), panels.map((panel, index) => /* @__PURE__ */ import_react31.default.createElement(
+  ))), panels.map((panel, index) => /* @__PURE__ */ import_react34.default.createElement(
     "div",
     {
       key: index,
@@ -62793,55 +64684,55 @@ function WidgetNode({ node, ctx, Markdown, labels: labels2, t: t2, path: path2, 
   switch (node.type) {
     case "stack":
     case "row":
-      return /* @__PURE__ */ import_react31.default.createElement("div", { className: node.type === "row" ? "dvui-row" : "dvui-stack dv-widget-stack" }, /* @__PURE__ */ import_react31.default.createElement(ChildSlots, { node, ctx, Markdown, labels: labels2, t: t2, path: path2, skeletons }));
+      return /* @__PURE__ */ import_react34.default.createElement("div", { className: node.type === "row" ? "dvui-row" : "dvui-stack dv-widget-stack" }, /* @__PURE__ */ import_react34.default.createElement(ChildSlots, { node, ctx, Markdown, labels: labels2, t: t2, path: path2, skeletons }));
     case "tabs":
-      return /* @__PURE__ */ import_react31.default.createElement(TabsNode, { node, ctx, Markdown, labels: labels2, t: t2, path: path2, skeletons });
+      return /* @__PURE__ */ import_react34.default.createElement(TabsNode, { node, ctx, Markdown, labels: labels2, t: t2, path: path2, skeletons });
     case "text": {
-      const text = /* @__PURE__ */ import_react31.default.createElement(Markdown, { text: asText(resolve(node.text, lookup, "")), labels: labels2, variant: "compact" });
-      return node.tone === "muted" ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-muted" }, text) : text;
+      const text = /* @__PURE__ */ import_react34.default.createElement(Markdown, { text: asText(resolve(node.text, lookup, "")), labels: labels2, variant: "compact" });
+      return node.tone === "muted" ? /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-muted" }, text) : text;
     }
     case "metric":
-      return /* @__PURE__ */ import_react31.default.createElement(WidgetMetric, { node, lookup, t: t2, noMotion: ctx.noMotion });
+      return /* @__PURE__ */ import_react34.default.createElement(WidgetMetric, { node, lookup, t: t2, noMotion: ctx.noMotion });
     case "badge":
-      return /* @__PURE__ */ import_react31.default.createElement(BadgeNode, { node, lookup });
+      return /* @__PURE__ */ import_react34.default.createElement(BadgeNode, { node, lookup });
     case "image":
-      return /* @__PURE__ */ import_react31.default.createElement(ImageNode, { node, lookup, t: t2, resolveImage: ctx.resolveImage });
+      return /* @__PURE__ */ import_react34.default.createElement(ImageNode, { node, lookup, t: t2, resolveImage: ctx.resolveImage });
     case "table":
-      return /* @__PURE__ */ import_react31.default.createElement(WidgetTable, { node, lookup, Markdown, labels: labels2, ask: ctx.ask, t: t2 });
+      return /* @__PURE__ */ import_react34.default.createElement(WidgetTable, { node, lookup, Markdown, labels: labels2, ask: ctx.ask, t: t2 });
     case "chart":
-      return /* @__PURE__ */ import_react31.default.createElement(WidgetChart, { node, lookup, selected: node.kind === "scatter" && node.id ? ctx.values[node.id] : void 0, setInput: ctx.setInput, editable: ctx.editable, registerChart: ctx.registerChart, refreshCharts: ctx.refreshCharts, t: t2, ask: ctx.ask });
+      return /* @__PURE__ */ import_react34.default.createElement(WidgetChart, { node, lookup, selected: node.kind === "scatter" && node.id ? ctx.values[node.id] : void 0, setInput: ctx.setInput, editable: ctx.editable, registerChart: ctx.registerChart, refreshCharts: ctx.refreshCharts, t: t2, ask: ctx.ask });
     case "progress":
-      return /* @__PURE__ */ import_react31.default.createElement(WidgetProgress, { node, lookup, t: t2 });
+      return /* @__PURE__ */ import_react34.default.createElement(WidgetProgress, { node, lookup, t: t2 });
     case "callout":
-      return /* @__PURE__ */ import_react31.default.createElement(WidgetCallout, { node, lookup, Markdown, labels: labels2 });
+      return /* @__PURE__ */ import_react34.default.createElement(WidgetCallout, { node, lookup, Markdown, labels: labels2 });
     case "sources":
-      return /* @__PURE__ */ import_react31.default.createElement(WidgetSources, { node, t: t2 });
+      return /* @__PURE__ */ import_react34.default.createElement(WidgetSources, { node, t: t2 });
     case "steps":
-      return /* @__PURE__ */ import_react31.default.createElement(WidgetSteps, { node, lookup, t: t2 });
+      return /* @__PURE__ */ import_react34.default.createElement(WidgetSteps, { node, lookup, t: t2 });
     case "slider":
-      return /* @__PURE__ */ import_react31.default.createElement(SliderInput, { node, ctx });
+      return /* @__PURE__ */ import_react34.default.createElement(SliderInput, { node, ctx });
     case "number":
-      return /* @__PURE__ */ import_react31.default.createElement(NumberInput, { node, ctx });
+      return /* @__PURE__ */ import_react34.default.createElement(NumberInput, { node, ctx });
     case "choice":
-      return /* @__PURE__ */ import_react31.default.createElement(ChoiceInput, { node, ctx, t: t2 });
+      return /* @__PURE__ */ import_react34.default.createElement(ChoiceInput, { node, ctx, t: t2 });
     case "toggle":
-      return /* @__PURE__ */ import_react31.default.createElement(ToggleInput, { node, ctx });
+      return /* @__PURE__ */ import_react34.default.createElement(ToggleInput, { node, ctx });
     case "input":
-      return /* @__PURE__ */ import_react31.default.createElement(TextInput, { node, ctx });
+      return /* @__PURE__ */ import_react34.default.createElement(TextInput, { node, ctx });
     case "html":
-      return /* @__PURE__ */ import_react31.default.createElement(HtmlFrame, { node, t: t2 });
+      return /* @__PURE__ */ import_react34.default.createElement(HtmlFrame, { node, t: t2 });
     case "confirm":
-      return ctx.settled || !ctx.onSubmit && !ctx.onFillDraft ? /* @__PURE__ */ import_react31.default.createElement(SettledConfirm, { node, answer: ctx.answer, t: t2 }) : /* @__PURE__ */ import_react31.default.createElement(ConfirmInput, { node, ctx, t: t2 });
+      return ctx.settled || !ctx.onSubmit && !ctx.onFillDraft ? /* @__PURE__ */ import_react34.default.createElement(SettledConfirm, { node, answer: ctx.answer, t: t2 }) : /* @__PURE__ */ import_react34.default.createElement(ConfirmInput, { node, ctx, t: t2 });
     case "form":
-      return ctx.settled || !ctx.onSubmit && !ctx.onFillDraft ? /* @__PURE__ */ import_react31.default.createElement(SettledForm, { node, answer: ctx.answer, t: t2 }) : /* @__PURE__ */ import_react31.default.createElement(FormInput, { node, ctx, t: t2 });
+      return ctx.settled || !ctx.onSubmit && !ctx.onFillDraft ? /* @__PURE__ */ import_react34.default.createElement(SettledForm, { node, answer: ctx.answer, t: t2 }) : /* @__PURE__ */ import_react34.default.createElement(FormInput, { node, ctx, t: t2 });
     case "submit":
-      return ctx.settled || ctx.closed ? null : /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-actions dv-q-foot" }, ctx.footStart ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dv-q-foot-start" }, ctx.footStart) : null, ctx.onFillDraft ? /* @__PURE__ */ import_react31.default.createElement(ActionButton, { host: ctx.ButtonComponent, primary: !directAnswer(ctx), disabled: ctx.fillLocked, onClick: () => ctx.onFillDraft?.(node.id, {}) }, directAnswer(ctx) ? t2("Fill composer") : node.label || t2("Fill composer")) : null, directAnswer(ctx) ? /* @__PURE__ */ import_react31.default.createElement(ActionButton, { host: ctx.ButtonComponent, primary: true, disabled: ctx.answerLocked, onClick: () => ctx.onSubmit?.(node.id, {}) }, node.label || t2("Send")) : null);
+      return ctx.settled || ctx.closed ? null : /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-actions dv-q-foot" }, ctx.footStart ? /* @__PURE__ */ import_react34.default.createElement("div", { className: "dv-q-foot-start" }, ctx.footStart) : null, ctx.onFillDraft ? /* @__PURE__ */ import_react34.default.createElement(ActionButton, { host: ctx.ButtonComponent, primary: !directAnswer(ctx), disabled: ctx.fillLocked, onClick: () => ctx.onFillDraft?.(node.id, {}) }, directAnswer(ctx) ? t2("Fill composer") : node.label || t2("Fill composer")) : null, directAnswer(ctx) ? /* @__PURE__ */ import_react34.default.createElement(ActionButton, { host: ctx.ButtonComponent, primary: true, disabled: ctx.answerLocked, onClick: () => ctx.onSubmit?.(node.id, {}) }, node.label || t2("Send")) : null);
     case "options":
-      return ctx.settled || !ctx.onSubmit && !ctx.onFillDraft ? /* @__PURE__ */ import_react31.default.createElement(SettledOptions, { node, answer: ctx.answer, t: t2 }) : /* @__PURE__ */ import_react31.default.createElement(OptionsInput, { node, ctx, t: t2 });
+      return ctx.settled || !ctx.onSubmit && !ctx.onFillDraft ? /* @__PURE__ */ import_react34.default.createElement(SettledOptions, { node, answer: ctx.answer, t: t2 }) : /* @__PURE__ */ import_react34.default.createElement(OptionsInput, { node, ctx, t: t2 });
     case "math":
     case "flow":
     case "map":
-      return /* @__PURE__ */ import_react31.default.createElement(RichNode, { node, lookup, setInput: ctx.setInput, editable: ctx.editable, t: t2, ask: ctx.ask });
+      return /* @__PURE__ */ import_react34.default.createElement(RichNode, { node, lookup, setInput: ctx.setInput, editable: ctx.editable, t: t2, ask: ctx.ask });
     default:
       return null;
   }
@@ -62874,19 +64765,19 @@ function WidgetView({
   const t2 = tProp ?? ui.t ?? english;
   const Markdown = MarkdownProp !== void 0 ? MarkdownProp : Object.hasOwn(ui, "Markdown") ? ui.Markdown : FallbackMarkdown2;
   const labels2 = labelsProp ?? { code: { copyLabel: t2("Copy"), copiedLabel: t2("Copied") }, footnotes: t2("Footnotes") };
-  const skeletonAt = (0, import_react31.useMemo)(() => skeletonLookup(skeletons), [skeletons]);
-  const inputs = (0, import_react31.useMemo)(() => viewInputs(view), [view]);
-  const [localValues, setLocalValues] = (0, import_react31.useState)(() => Object.fromEntries(inputs.map((node) => [node.id, inputDefault(node)])));
-  const touched = (0, import_react31.useRef)(/* @__PURE__ */ new Set());
-  const declared = (0, import_react31.useRef)(new Map(inputs.map((node) => [node.id, inputDefault(node)])));
+  const skeletonAt = (0, import_react34.useMemo)(() => skeletonLookup(skeletons), [skeletons]);
+  const inputs = (0, import_react34.useMemo)(() => viewInputs(view), [view]);
+  const [localValues, setLocalValues] = (0, import_react34.useState)(() => Object.fromEntries(inputs.map((node) => [node.id, inputDefault(node)])));
+  const touched = (0, import_react34.useRef)(/* @__PURE__ */ new Set());
+  const declared = (0, import_react34.useRef)(new Map(inputs.map((node) => [node.id, inputDefault(node)])));
   const supplied = controlled ?? localValues;
-  const values = (0, import_react31.useMemo)(() => Object.fromEntries(inputs.map((node) => [
+  const values = (0, import_react34.useMemo)(() => Object.fromEntries(inputs.map((node) => [
     node.id,
     supplied && Object.hasOwn(supplied, node.id) ? supplied[node.id] : inputDefault(node)
   ])), [inputs, supplied]);
-  const valueRef = (0, import_react31.useRef)(values);
+  const valueRef = (0, import_react34.useRef)(values);
   valueRef.current = values;
-  (0, import_react31.useEffect)(() => {
+  (0, import_react34.useEffect)(() => {
     const next = { ...valueRef.current };
     let changed = false;
     for (const node of inputs) {
@@ -62903,9 +64794,9 @@ function WidgetView({
     valueRef.current = next;
     setLocalValues(next);
   }, [inputs]);
-  const changeRef = (0, import_react31.useRef)(onValuesChange);
+  const changeRef = (0, import_react34.useRef)(onValuesChange);
   changeRef.current = onValuesChange;
-  const setInput = (0, import_react31.useCallback)((id, value) => {
+  const setInput = (0, import_react34.useCallback)((id, value) => {
     const next = { ...valueRef.current };
     const math = inputs.find((node) => node.type === "math" && node.mathPoints?.some((point2) => `${point2.id}X` === id || `${point2.id}Y` === id));
     const point = math?.mathPoints?.find((item) => `${item.id}X` === id || `${item.id}Y` === id);
@@ -62934,7 +64825,7 @@ function WidgetView({
   const submit = direct === void 0 ? void 0 : (action, extra) => direct(action, withInputs(extra));
   const fill2 = draft === void 0 ? void 0 : (action, extra) => draft(action, withInputs(extra));
   const editable = !settled && !closed && !busy && (submit !== void 0 || fill2 !== void 0 || hasInputs(view));
-  const primaryId = (0, import_react31.useMemo)(() => {
+  const primaryId = (0, import_react34.useMemo)(() => {
     const found = [];
     const visit = (node) => {
       if (found.length > 0) return;
@@ -62976,19 +64867,19 @@ function WidgetView({
     noMotion
   };
   if (scopeRef !== void 0) scopeRef.current = ctx.lookup;
-  return /* @__PURE__ */ import_react31.default.createElement(WidgetNode, { node: view, ctx, Markdown, labels: labels2, t: t2, path: ROOT_PATH, skeletons: skeletonAt });
+  return /* @__PURE__ */ import_react34.default.createElement(WidgetNode, { node: view, ctx, Markdown, labels: labels2, t: t2, path: ROOT_PATH, skeletons: skeletonAt });
 }
 function ViewMenuList({ charts, pick: pick2, t: tProp }) {
   const ui = useViewUi();
   const t2 = tProp ?? ui.t ?? english;
   const runPick = (fn2) => pick2 ? pick2(fn2) : fn2;
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dv-menu dv-view-menu", role: "menu" }, charts.map((chart, index) => /* @__PURE__ */ import_react31.default.createElement(import_react31.Fragment, { key: index }, charts.length > 1 ? /* @__PURE__ */ import_react31.default.createElement(import_react31.Fragment, null, index > 0 ? /* @__PURE__ */ import_react31.default.createElement("div", { className: "dv-menu-sep", role: "separator" }) : null, /* @__PURE__ */ import_react31.default.createElement("div", { className: "dv-view-menu-label" }, chart.label ?? t2("Chart {n}", { n: index + 1 }))) : null, /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", role: "menuitem", onClick: runPick(chart.toggleTable) }, /* @__PURE__ */ import_react31.default.createElement(TableIcon, null), chart.asTable ? t2("View as chart") : t2("View as table")), /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", role: "menuitem", onClick: runPick(chart.copy) }, /* @__PURE__ */ import_react31.default.createElement(CopyIcon2, null), t2("Copy data")), typeof chart.save === "function" ? /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", role: "menuitem", onClick: runPick(chart.save) }, /* @__PURE__ */ import_react31.default.createElement(DownloadIcon2, null), t2("Download image")) : null)));
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dv-menu dv-view-menu", role: "menu" }, charts.map((chart, index) => /* @__PURE__ */ import_react34.default.createElement(import_react34.Fragment, { key: index }, charts.length > 1 ? /* @__PURE__ */ import_react34.default.createElement(import_react34.Fragment, null, index > 0 ? /* @__PURE__ */ import_react34.default.createElement("div", { className: "dv-menu-sep", role: "separator" }) : null, /* @__PURE__ */ import_react34.default.createElement("div", { className: "dv-view-menu-label" }, chart.label ?? t2("Chart {n}", { n: index + 1 }))) : null, /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", role: "menuitem", onClick: runPick(chart.toggleTable) }, /* @__PURE__ */ import_react34.default.createElement(TableIcon, null), chart.asTable ? t2("View as chart") : t2("View as table")), /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", role: "menuitem", onClick: runPick(chart.copy) }, /* @__PURE__ */ import_react34.default.createElement(CopyIcon2, null), t2("Copy data")), typeof chart.save === "function" ? /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", role: "menuitem", onClick: runPick(chart.save) }, /* @__PURE__ */ import_react34.default.createElement(DownloadIcon2, null), t2("Download image")) : null)));
 }
 function useChartHandles() {
-  const [, bump] = (0, import_react31.useState)(0);
-  const charts = (0, import_react31.useRef)(/* @__PURE__ */ new Map());
-  const refreshCharts = (0, import_react31.useCallback)(() => bump((value) => value + 1), []);
-  const registerChart = (0, import_react31.useCallback)((key, handle) => {
+  const [, bump] = (0, import_react34.useState)(0);
+  const charts = (0, import_react34.useRef)(/* @__PURE__ */ new Map());
+  const refreshCharts = (0, import_react34.useCallback)(() => bump((value) => value + 1), []);
+  const registerChart = (0, import_react34.useCallback)((key, handle) => {
     charts.current.set(key, handle);
     refreshCharts();
     return () => {
@@ -62999,9 +64890,9 @@ function useChartHandles() {
   return { charts: [...charts.current.values()], registerChart, refreshCharts };
 }
 function ViewMenu({ charts, t: t2 }) {
-  const [open, setOpen] = (0, import_react31.useState)(false);
-  const root = (0, import_react31.useRef)(null);
-  (0, import_react31.useEffect)(() => {
+  const [open, setOpen] = (0, import_react34.useState)(false);
+  const root = (0, import_react34.useRef)(null);
+  (0, import_react34.useEffect)(() => {
     if (!open) return void 0;
     const away = (event) => {
       if (!root.current?.contains(event.target)) setOpen(false);
@@ -63020,11 +64911,11 @@ function ViewMenu({ charts, t: t2 }) {
     setOpen(false);
     run2();
   };
-  return /* @__PURE__ */ import_react31.default.createElement("div", { ref: root, className: "dvui-tools dv-view-tools", "data-open": open ? "" : void 0 }, /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dvui-more dv-view-more", "aria-label": t2("Chart options"), "aria-haspopup": "menu", "aria-expanded": open, onClick: () => setOpen((value) => !value) }, /* @__PURE__ */ import_react31.default.createElement(DotsIcon2, null)), open ? /* @__PURE__ */ import_react31.default.createElement(ViewMenuList, { charts, pick: pick2, t: t2 }) : null);
+  return /* @__PURE__ */ import_react34.default.createElement("div", { ref: root, className: "dvui-tools dv-view-tools", "data-open": open ? "" : void 0 }, /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", className: "dvui-more dv-view-more", "aria-label": t2("Chart options"), "aria-haspopup": "menu", "aria-expanded": open, onClick: () => setOpen((value) => !value) }, /* @__PURE__ */ import_react34.default.createElement(DotsIcon2, null)), open ? /* @__PURE__ */ import_react34.default.createElement(ViewMenuList, { charts, pick: pick2, t: t2 }) : null);
 }
 function LegacyViewCard({ legacy, t: t2 = english, children }) {
   const heading = legacy.title || t2("Legacy component card");
-  return /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-view dvui-legacy", role: "group", "aria-label": heading }, /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-head" }, /* @__PURE__ */ import_react31.default.createElement("p", { className: "dvui-title" }, heading), /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-legacy-badges" }, legacy.types.map((kind) => /* @__PURE__ */ import_react31.default.createElement("span", { key: kind, className: "dvui-badge", "data-tone": "neutral" }, kind)))), /* @__PURE__ */ import_react31.default.createElement("p", { className: "dvui-local-note", role: "note" }, t2("This card uses a retired component and is shown as a read-only summary.")), legacy.summaryLines.length > 0 ? /* @__PURE__ */ import_react31.default.createElement("ul", { className: "dvui-legacy-summary" }, legacy.summaryLines.map((line, index) => /* @__PURE__ */ import_react31.default.createElement("li", { key: index }, line))) : null, children ?? (legacy.raw !== "" ? /* @__PURE__ */ import_react31.default.createElement("details", { className: "dvui-fence-source" }, /* @__PURE__ */ import_react31.default.createElement("summary", null, t2("View original source")), /* @__PURE__ */ import_react31.default.createElement("pre", { className: "dvui-unknown" }, legacy.raw)) : null));
+  return /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-view dvui-legacy", role: "group", "aria-label": heading }, /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-head" }, /* @__PURE__ */ import_react34.default.createElement("p", { className: "dvui-title" }, heading), /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-legacy-badges" }, legacy.types.map((kind) => /* @__PURE__ */ import_react34.default.createElement("span", { key: kind, className: "dvui-badge", "data-tone": "neutral" }, kind)))), /* @__PURE__ */ import_react34.default.createElement("p", { className: "dvui-local-note", role: "note" }, t2("This card uses a retired component and is shown as a read-only summary.")), legacy.summaryLines.length > 0 ? /* @__PURE__ */ import_react34.default.createElement("ul", { className: "dvui-legacy-summary" }, legacy.summaryLines.map((line, index) => /* @__PURE__ */ import_react34.default.createElement("li", { key: index }, line))) : null, children ?? (legacy.raw !== "" ? /* @__PURE__ */ import_react34.default.createElement("details", { className: "dvui-fence-source" }, /* @__PURE__ */ import_react34.default.createElement("summary", null, t2("View original source")), /* @__PURE__ */ import_react34.default.createElement("pre", { className: "dvui-unknown" }, legacy.raw)) : null));
 }
 function WidgetCard({
   title = "",
@@ -63056,11 +64947,11 @@ function WidgetCard({
   const t2 = tProp ?? ui.t ?? english;
   const Markdown = MarkdownProp !== void 0 ? MarkdownProp : Object.hasOwn(ui, "Markdown") ? ui.Markdown : FallbackMarkdown2;
   const labels2 = labelsProp ?? { code: { copyLabel: t2("Copy"), copiedLabel: t2("Copied") }, footnotes: t2("Footnotes") };
-  const titleId = (0, import_react31.useId)();
+  const titleId = (0, import_react34.useId)();
   const { charts, registerChart, refreshCharts } = useChartHandles();
-  const scopeRef = (0, import_react31.useRef)(void 0);
-  const [note, setNote] = (0, import_react31.useState)(void 0);
-  const flashTimer = (0, import_react31.useRef)(void 0);
+  const scopeRef = (0, import_react34.useRef)(void 0);
+  const [note, setNote] = (0, import_react34.useState)(void 0);
+  const flashTimer = (0, import_react34.useRef)(void 0);
   const copyable = actions?.copyMarkdown === true && hasTabular(view);
   const flash = (text) => {
     if (flashTimer.current !== void 0) clearTimeout(flashTimer.current);
@@ -63070,7 +64961,7 @@ function WidgetCard({
       setNote(void 0);
     }, 1600);
   };
-  (0, import_react31.useEffect)(() => () => {
+  (0, import_react34.useEffect)(() => () => {
     if (flashTimer.current !== void 0) clearTimeout(flashTimer.current);
   }, []);
   const copyMarkdown = () => {
@@ -63090,22 +64981,22 @@ function WidgetCard({
       flash(t2("Copy failed"));
     });
   };
-  const ask = (0, import_react31.useMemo)(() => onAsk === void 0 ? void 0 : (element) => {
+  const ask = (0, import_react34.useMemo)(() => onAsk === void 0 ? void 0 : (element) => {
     const text = followupText(title, element, t2);
     if (text !== void 0) onAsk(text);
   }, [onAsk, title, t2]);
   const collapsible = settled && !closed && answer !== null;
-  const [expanded, setExpanded] = (0, import_react31.useState)(false);
-  (0, import_react31.useEffect)(() => {
+  const [expanded, setExpanded] = (0, import_react34.useState)(false);
+  (0, import_react34.useEffect)(() => {
     setExpanded(false);
   }, [answer?.id, answer?.revision]);
   const framed = hasType(view, FRAMED_TYPES);
   const selfFramed = !title && !onDismiss && (view.type === "callout" || view.type === "sources");
   const showHead = Boolean(title || onDismiss || charts.length > 0 || copyable);
   const toolsOnlyHead = !title && !onDismiss && (charts.length > 0 || copyable);
-  const streamed = (0, import_react31.useRef)(false);
+  const streamed = (0, import_react34.useRef)(false);
   if (streaming) streamed.current = true;
-  return /* @__PURE__ */ import_react31.default.createElement(
+  return /* @__PURE__ */ import_react34.default.createElement(
     "div",
     {
       className: `dvui-view ${framed ? "dvui-framed" : "dvui-bare"}${selfFramed ? " dvui-bare-inline" : ""}${settled ? " dvui-settled" : ""}${closed ? " dvui-closed" : ""}${embedded ? " dvui-embedded" : ""}${collapsible && !expanded ? " dvui-collapsed" : ""}`,
@@ -63116,9 +65007,9 @@ function WidgetCard({
       "aria-label": title ? void 0 : t2("View"),
       "aria-busy": busy || void 0
     },
-    collapsible && answer ? /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dvui-settled-bar", "aria-expanded": expanded, onClick: () => setExpanded((value) => !value) }, /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-settled-check", "aria-hidden": "true" }, /* @__PURE__ */ import_react31.default.createElement(CheckIcon2, null)), /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-settled-text" }, settledCardSummary(title, view, answer, t2)), /* @__PURE__ */ import_react31.default.createElement("span", { className: "dvui-settled-toggle" }, expanded ? t2("Collapse") : t2("Expand"))) : null,
-    showHead ? /* @__PURE__ */ import_react31.default.createElement("div", { className: `dvui-head${toolsOnlyHead ? " dvui-head-tools-only" : ""}` }, title ? /* @__PURE__ */ import_react31.default.createElement("p", { className: "dvui-title", id: titleId }, title) : null, copyable ? /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dvui-icon-action", "aria-label": t2("Copy as Markdown table"), onClick: copyMarkdown }, /* @__PURE__ */ import_react31.default.createElement(CopyIcon2, null)) : null, charts.length > 0 ? /* @__PURE__ */ import_react31.default.createElement(ViewMenu, { charts, t: t2 }) : null, onDismiss ? /* @__PURE__ */ import_react31.default.createElement("button", { type: "button", className: "dvui-dismiss", "aria-label": t2("Dismiss view"), onClick: onDismiss, disabled: busy }, "×") : null) : null,
-    /* @__PURE__ */ import_react31.default.createElement("div", { className: "dvui-body" }, /* @__PURE__ */ import_react31.default.createElement(
+    collapsible && answer ? /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", className: "dvui-settled-bar", "aria-expanded": expanded, onClick: () => setExpanded((value) => !value) }, /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-settled-check", "aria-hidden": "true" }, /* @__PURE__ */ import_react34.default.createElement(CheckIcon2, null)), /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-settled-text" }, settledCardSummary(title, view, answer, t2)), /* @__PURE__ */ import_react34.default.createElement("span", { className: "dvui-settled-toggle" }, expanded ? t2("Collapse") : t2("Expand"))) : null,
+    showHead ? /* @__PURE__ */ import_react34.default.createElement("div", { className: `dvui-head${toolsOnlyHead ? " dvui-head-tools-only" : ""}` }, title ? /* @__PURE__ */ import_react34.default.createElement("p", { className: "dvui-title", id: titleId }, title) : null, copyable ? /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", className: "dvui-icon-action", "aria-label": t2("Copy as Markdown table"), onClick: copyMarkdown }, /* @__PURE__ */ import_react34.default.createElement(CopyIcon2, null)) : null, charts.length > 0 ? /* @__PURE__ */ import_react34.default.createElement(ViewMenu, { charts, t: t2 }) : null, onDismiss ? /* @__PURE__ */ import_react34.default.createElement("button", { type: "button", className: "dvui-dismiss", "aria-label": t2("Dismiss view"), onClick: onDismiss, disabled: busy }, "×") : null) : null,
+    /* @__PURE__ */ import_react34.default.createElement("div", { className: "dvui-body" }, /* @__PURE__ */ import_react34.default.createElement(
       WidgetView,
       {
         view,
@@ -63143,8 +65034,8 @@ function WidgetCard({
         noMotion
       }
     )),
-    note ? /* @__PURE__ */ import_react31.default.createElement("p", { className: "dvui-card-note", role: "status" }, note) : null,
-    (localOnly || closed) && hasType(view, ANSWER_TYPES) ? /* @__PURE__ */ import_react31.default.createElement("p", { className: "dvui-local-note", role: "note" }, localNote ?? t2("Local preview only; this card does not send an answer.")) : null
+    note ? /* @__PURE__ */ import_react34.default.createElement("p", { className: "dvui-card-note", role: "status" }, note) : null,
+    (localOnly || closed) && hasType(view, ANSWER_TYPES) ? /* @__PURE__ */ import_react34.default.createElement("p", { className: "dvui-local-note", role: "note" }, localNote ?? t2("Local preview only; this card does not send an answer.")) : null
   );
 }
 
@@ -64264,57 +66155,6 @@ var uiEn = {
   legacySource: "View original source"
 };
 
-// src/deep-view/draft.js
-function fillComposerDraft(input, actions, text, replace) {
-  if (!actions || !input || input.phase !== "plain") return false;
-  const draft = typeof input.draft === "string" ? input.draft : "";
-  if (replace || draft.trim() === "") {
-    if (typeof actions.setDraft !== "function") return false;
-    actions.setDraft(text);
-  } else {
-    if (typeof actions.captureInsertion !== "function" || typeof actions.insertText !== "function") return false;
-    const captured = actions.captureInsertion();
-    const span = captured !== null && typeof captured === "object" ? { ...captured, start: draft.length, end: draft.length } : captured;
-    if (!actions.insertText(`
-
-${text}`, span)) return false;
-  }
-  if (typeof actions.persistDraft === "function") actions.persistDraft();
-  return true;
-}
-
-// src/deep-view/react/draft-fill.jsx
-var import_react32 = __toESM(require("react"), 1);
-function useComposerDraftFill(input, inputActions) {
-  const [pending, setPending] = (0, import_react32.useState)(void 0);
-  const inputRef = (0, import_react32.useRef)(input);
-  inputRef.current = input;
-  const actionsRef = (0, import_react32.useRef)(inputActions);
-  actionsRef.current = inputActions;
-  const request2 = (0, import_react32.useCallback)((text) => {
-    if (actionsRef.current === void 0) return "rejected";
-    if (inputRef.current.draft.trim() !== "") {
-      setPending(text);
-      return "pending";
-    }
-    return fillComposerDraft(inputRef.current, actionsRef.current, text, false) ? "filled" : "rejected";
-  }, []);
-  const resolve2 = (0, import_react32.useCallback)((replace) => {
-    const text = pending;
-    setPending(void 0);
-    if (text === void 0) return false;
-    return fillComposerDraft(inputRef.current, actionsRef.current, text, replace);
-  }, [pending]);
-  const cancel = (0, import_react32.useCallback)(() => {
-    setPending(void 0);
-  }, []);
-  return { pending, request: request2, resolve: resolve2, cancel };
-}
-function ComposerDraftChoice(props) {
-  const { t: t2, onReplace, onAppend, onCancel } = props;
-  return /* @__PURE__ */ import_react32.default.createElement("div", { className: "dvui-draft-choice", role: "group", "aria-label": t2("draftConflict") }, /* @__PURE__ */ import_react32.default.createElement("p", null, t2("draftConflict")), /* @__PURE__ */ import_react32.default.createElement("div", { className: "dvui-actions" }, /* @__PURE__ */ import_react32.default.createElement("button", { type: "button", className: "dvui-submit dv-q-submit", onClick: onReplace }, t2("replaceDraft")), /* @__PURE__ */ import_react32.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: onAppend }, t2("appendDraft")), /* @__PURE__ */ import_react32.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: onCancel }, t2("cancel"))));
-}
-
 // src/deep-view/legacy.js
 var MAX_SCAN_NODES = 64;
 var MAX_SCAN_DEPTH = 8;
@@ -64539,7 +66379,7 @@ function createViewT(t2, fallbackOnUntranslated = false) {
 }
 
 // src/deep-view/react/fence.jsx
-var import_react33 = __toESM(require("react"), 1);
+var import_react35 = __toESM(require("react"), 1);
 var defaultFenceT = (key, params) => english(uiEn[key] ?? key, params);
 var fenceViewT = (t2) => createViewT(t2, true);
 function langTitle(code) {
@@ -64571,46 +66411,46 @@ function DeepViewFence(props) {
   const ui = useViewUi();
   const t2 = props.t ?? defaultFenceT;
   const Markdown = props.Markdown ?? ui.Markdown;
-  const streamOwner = (0, import_react33.useRef)(null);
+  const streamOwner = (0, import_react35.useRef)(null);
   if (streamOwner.current === null) streamOwner.current = {};
-  const compiled2 = (0, import_react33.useMemo)(
+  const compiled2 = (0, import_react35.useMemo)(
     () => compileDeepUi(props.code, !props.streaming, streamOwner.current),
     [props.code, props.streaming]
   );
   const current2 = compiled2.state === "complete" ? compiled2.shown : compiled2.state === "partial" ? compiled2.shown : void 0;
   const currentSkeletons = compiled2.state === "partial" ? compiled2.skeletons ?? [] : [];
-  const lastGood = (0, import_react33.useRef)(void 0);
+  const lastGood = (0, import_react35.useRef)(void 0);
   if (current2 !== void 0) lastGood.current = { shown: current2, skeletons: currentSkeletons, code: props.code };
   if (lastGood.current !== void 0 && !props.code.startsWith(lastGood.current.code)) lastGood.current = void 0;
   const shown = current2 ?? (props.streaming ? lastGood.current?.shown : void 0);
   const skeletons = current2 !== void 0 ? currentSkeletons : props.streaming ? lastGood.current?.skeletons ?? [] : [];
-  const viewT2 = (0, import_react33.useMemo)(() => fenceViewT(t2), [t2]);
-  const autoResolveImage = (0, import_react33.useMemo)(
+  const viewT2 = (0, import_react35.useMemo)(() => fenceViewT(t2), [t2]);
+  const autoResolveImage = (0, import_react35.useMemo)(
     () => props.resolveImage || props.sessionId === void 0 ? void 0 : createWorkspaceImageResolver(getWorkspaceImageReader, props.sessionId),
     [props.resolveImage, props.sessionId]
   );
-  (0, import_react33.useEffect)(() => () => autoResolveImage?.dispose(), [autoResolveImage]);
+  (0, import_react35.useEffect)(() => () => autoResolveImage?.dispose(), [autoResolveImage]);
   const resolveImage = props.resolveImage ?? autoResolveImage;
-  const labels2 = (0, import_react33.useMemo)(() => ({
+  const labels2 = (0, import_react35.useMemo)(() => ({
     code: { copyLabel: t2("copy"), copiedLabel: t2("copied") },
     footnotes: t2("footnotes")
   }), [t2]);
   const input = props.useInput?.((value) => value) ?? { draft: "", phase: "plain" };
   const askFill = useComposerDraftFill(input, props.inputActions);
-  const [askStatus, setAskStatus] = (0, import_react33.useState)(void 0);
-  const onAsk = (0, import_react33.useCallback)((text) => {
+  const [askStatus, setAskStatus] = (0, import_react35.useState)(void 0);
+  const onAsk = (0, import_react35.useCallback)((text) => {
     const outcome = askFill.request(text);
     setAskStatus(outcome === "filled" ? "filled" : outcome === "rejected" ? "fillFailed" : void 0);
   }, [askFill]);
   const settleAsk = (replace) => {
     setAskStatus(askFill.resolve(replace) ? "filled" : "fillFailed");
   };
-  const [status, setStatus] = (0, import_react33.useState)(null);
-  const [draftChoice, setDraftChoice] = (0, import_react33.useState)(null);
-  const [filledAnswer, setFilledAnswer] = (0, import_react33.useState)(null);
-  const [collapsed, setCollapsed] = (0, import_react33.useState)(false);
+  const [status, setStatus] = (0, import_react35.useState)(null);
+  const [draftChoice, setDraftChoice] = (0, import_react35.useState)(null);
+  const [filledAnswer, setFilledAnswer] = (0, import_react35.useState)(null);
+  const [collapsed, setCollapsed] = (0, import_react35.useState)(false);
   const canFill = props.inputActions !== void 0;
-  const fill2 = (0, import_react33.useCallback)((choice, replace = false) => {
+  const fill2 = (0, import_react35.useCallback)((choice, replace = false) => {
     if (!shown) return;
     const checked = validateViewAnswer(shown.view, choice.action, choice.values);
     if (checked.error !== void 0) {
@@ -64627,23 +66467,23 @@ function DeepViewFence(props) {
     }
     setDraftChoice(null);
   }, [shown, input, props.inputActions]);
-  const onFillDraft = (0, import_react33.useCallback)((action, values) => {
+  const onFillDraft = (0, import_react35.useCallback)((action, values) => {
     if (input.draft.trim() !== "") setDraftChoice({ action, values });
     else fill2({ action, values });
   }, [input.draft, fill2]);
   if (compiled2.state !== "complete" && !props.streaming) {
     const legacy = readLegacyFence(props.code);
     if (legacy) {
-      return /* @__PURE__ */ import_react33.default.createElement(DvuiRoot, { className: "dvui-fence" }, /* @__PURE__ */ import_react33.default.createElement(LegacyViewCard, { legacy, t: viewT2 }, props.children));
+      return /* @__PURE__ */ import_react35.default.createElement(DvuiRoot, { className: "dvui-fence" }, /* @__PURE__ */ import_react35.default.createElement(LegacyViewCard, { legacy, t: viewT2 }, props.children));
     }
     const detail = compiled2.state === "invalid" && compiled2.error ? `${t2("invalid")} — ${compiled2.error}` : t2("invalid");
-    return /* @__PURE__ */ import_react33.default.createElement(DvuiRoot, { className: "dvui-fence dvui-fence-failed", role: "group", "aria-label": t2("invalid") }, /* @__PURE__ */ import_react33.default.createElement("p", { className: "dvui-tool-error", role: "status" }, detail), props.children ? /* @__PURE__ */ import_react33.default.createElement("details", { className: "dvui-fence-source" }, /* @__PURE__ */ import_react33.default.createElement("summary", null, t2("code")), /* @__PURE__ */ import_react33.default.createElement("div", { className: "dvui-fence-code" }, props.children)) : null);
+    return /* @__PURE__ */ import_react35.default.createElement(DvuiRoot, { className: "dvui-fence dvui-fence-failed", role: "group", "aria-label": t2("invalid") }, /* @__PURE__ */ import_react35.default.createElement("p", { className: "dvui-tool-error", role: "status" }, detail), props.children ? /* @__PURE__ */ import_react35.default.createElement("details", { className: "dvui-fence-source" }, /* @__PURE__ */ import_react35.default.createElement("summary", null, t2("code")), /* @__PURE__ */ import_react35.default.createElement("div", { className: "dvui-fence-code" }, props.children)) : null);
   }
   if (!shown) {
     const title = (compiled2.state === "partial" ? compiled2.title : void 0) ?? streamTitle(props.code);
-    return /* @__PURE__ */ import_react33.default.createElement(DvuiRoot, { className: "dvui-fence dvui-fence-pending", role: "status", "aria-label": title ?? t2("preparing") }, title ? /* @__PURE__ */ import_react33.default.createElement("p", { className: "dvui-fence-title" }, title) : null, /* @__PURE__ */ import_react33.default.createElement("span", { className: "dvui-fence-hint" }, t2("preparing")));
+    return /* @__PURE__ */ import_react35.default.createElement(DvuiRoot, { className: "dvui-fence dvui-fence-pending", role: "status", "aria-label": title ?? t2("preparing") }, title ? /* @__PURE__ */ import_react35.default.createElement("p", { className: "dvui-fence-title" }, title) : null, /* @__PURE__ */ import_react35.default.createElement("span", { className: "dvui-fence-hint" }, t2("preparing")));
   }
-  return /* @__PURE__ */ import_react33.default.createElement(DvuiRoot, { className: `dvui-fence dvui-fence-card${filledAnswer && collapsed ? " dvui-fence-collapsed" : ""}` }, filledAnswer ? /* @__PURE__ */ import_react33.default.createElement("button", { type: "button", className: "dvui-settled-bar", "aria-expanded": !collapsed, onClick: () => setCollapsed((value) => !value) }, /* @__PURE__ */ import_react33.default.createElement("span", { className: "dvui-settled-check", "aria-hidden": "true" }, /* @__PURE__ */ import_react33.default.createElement(CheckIcon2, null)), /* @__PURE__ */ import_react33.default.createElement("span", { className: "dvui-settled-text" }, `${settledCardSummary(shown.title, shown.view, filledAnswer, viewT2)} · ${t2("filled")}`), /* @__PURE__ */ import_react33.default.createElement("span", { className: "dvui-settled-toggle" }, collapsed ? viewT2("Expand") : viewT2("Collapse"))) : null, /* @__PURE__ */ import_react33.default.createElement(
+  return /* @__PURE__ */ import_react35.default.createElement(DvuiRoot, { className: `dvui-fence dvui-fence-card${filledAnswer && collapsed ? " dvui-fence-collapsed" : ""}` }, filledAnswer ? /* @__PURE__ */ import_react35.default.createElement("button", { type: "button", className: "dvui-settled-bar", "aria-expanded": !collapsed, onClick: () => setCollapsed((value) => !value) }, /* @__PURE__ */ import_react35.default.createElement("span", { className: "dvui-settled-check", "aria-hidden": "true" }, /* @__PURE__ */ import_react35.default.createElement(CheckIcon2, null)), /* @__PURE__ */ import_react35.default.createElement("span", { className: "dvui-settled-text" }, `${settledCardSummary(shown.title, shown.view, filledAnswer, viewT2)} · ${t2("filled")}`), /* @__PURE__ */ import_react35.default.createElement("span", { className: "dvui-settled-toggle" }, collapsed ? viewT2("Expand") : viewT2("Collapse"))) : null, /* @__PURE__ */ import_react35.default.createElement(
     WidgetCard,
     {
       title: shown.title,
@@ -64660,7 +66500,7 @@ function DeepViewFence(props) {
       resolveImage,
       actions: { copyMarkdown: true }
     }
-  ), status ? /* @__PURE__ */ import_react33.default.createElement("p", { className: status.state === "filled" ? "dvui-status" : "dvui-tool-error", role: status.state === "filled" ? "status" : "alert" }, status.state === "filled" ? t2("filled") : status.state === "fillFailed" ? t2("fillFailed") : status.text) : null, askStatus ? /* @__PURE__ */ import_react33.default.createElement("p", { className: askStatus === "filled" ? "dvui-status" : "dvui-tool-error", role: askStatus === "filled" ? "status" : "alert" }, t2(askStatus)) : null, askFill.pending !== void 0 ? /* @__PURE__ */ import_react33.default.createElement(
+  ), status ? /* @__PURE__ */ import_react35.default.createElement("p", { className: status.state === "filled" ? "dvui-status" : "dvui-tool-error", role: status.state === "filled" ? "status" : "alert" }, status.state === "filled" ? t2("filled") : status.state === "fillFailed" ? t2("fillFailed") : status.text) : null, askStatus ? /* @__PURE__ */ import_react35.default.createElement("p", { className: askStatus === "filled" ? "dvui-status" : "dvui-tool-error", role: askStatus === "filled" ? "status" : "alert" }, t2(askStatus)) : null, askFill.pending !== void 0 ? /* @__PURE__ */ import_react35.default.createElement(
     ComposerDraftChoice,
     {
       t: t2,
@@ -64675,1757 +66515,7 @@ function DeepViewFence(props) {
         setAskStatus(void 0);
       }
     }
-  ) : null, draftChoice ? /* @__PURE__ */ import_react33.default.createElement("div", { className: "dvui-draft-choice", role: "group", "aria-label": t2("draftConflict") }, /* @__PURE__ */ import_react33.default.createElement("p", null, t2("draftConflict")), /* @__PURE__ */ import_react33.default.createElement("div", { className: "dvui-actions" }, /* @__PURE__ */ import_react33.default.createElement("button", { type: "button", className: "dvui-submit dv-q-submit", onClick: () => void fill2(draftChoice, true) }, t2("replaceDraft")), /* @__PURE__ */ import_react33.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: () => void fill2(draftChoice) }, t2("appendDraft")), /* @__PURE__ */ import_react33.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: () => setDraftChoice(null) }, t2("cancel")))) : null);
-}
-
-// src/deep-view/react/canvas/design-system.js
-var SANDBOX_DESIGN_SYSTEM_CSS = `
-.dvui-root {
-  color: var(--dsw-alias-label-primary);
-  font-family: inherit;
-  font-size: 14px;
-  line-height: 22px;
-  min-width: 0;
-}
-.dvui-root *, .dvui-root *::before, .dvui-root *::after { box-sizing: border-box; }
-.dvui-root :focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 2px;
-}
-.dvui-root .dv-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.dvui-root .dv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.dvui-root .dv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; min-width: 0; }
-.dvui-root .dv-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border: 0;
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-layer-1);
-  box-shadow: var(--dsw-elevation-stroke);
-  min-width: 0;
-}
-.dvui-root .dv-card-flat { border: 0.5px solid var(--dsw-alias-border-l3); box-shadow: none; }
-.dvui-root .dv-title { font-size: 16px; line-height: 24px; font-weight: 500; }
-.dvui-root .dv-heading { font-size: 14px; line-height: 22px; font-weight: 500; }
-.dvui-root .dv-meta { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
-.dvui-root .dv-muted { color: var(--dsw-alias-label-tertiary); }
-.dvui-root .dv-num { font-variant-numeric: tabular-nums; }
-.dvui-root .dv-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-layer-2);
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-label-secondary);
-  white-space: nowrap;
-}
-.dvui-root .dv-badge-info { border-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-state-business-primary); }
-.dvui-root .dv-badge-success { border-color: var(--dsw-alias-state-success-primary); color: var(--dsw-alias-state-success-primary); }
-.dvui-root .dv-badge-warn { border-color: var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-state-warn-primary); }
-.dvui-root .dv-badge-error { border-color: var(--dsw-alias-state-error-primary); color: var(--dsw-alias-state-error-primary); }
-.dvui-root .dv-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 12px;
-  border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-3);
-  color: var(--dsw-alias-label-primary);
-  font: inherit;
-  font-size: 13px;
-  line-height: 20px;
-  cursor: pointer;
-  transition: background-color 160ms var(--ds-ease-in-out), border-color 160ms var(--ds-ease-in-out);
-}
-.dvui-root .dv-btn:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.dvui-root .dv-btn-primary { border-color: transparent; background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground); }
-.dvui-root .dv-btn-primary:hover { background: var(--dsw-alias-button-primary-hover); }
-.dvui-root .dv-btn-ghost { border-color: transparent; background: none; }
-.dvui-root .dv-btn:disabled { color: var(--dsw-alias-label-tertiary); cursor: default; }
-.dvui-root .dv-tabs { display: flex; gap: 4px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
-.dvui-root .dv-tab {
-  padding: 6px 10px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--dsw-alias-label-secondary);
-  font: inherit;
-  font-size: 13px;
-  line-height: 20px;
-  cursor: pointer;
-}
-.dvui-root .dv-tab[aria-selected='true'] { border-bottom-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary); }
-.dvui-root .dv-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 20px; }
-.dvui-root .dv-table th, .dvui-root .dv-table td { padding: 6px 8px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); text-align: start; }
-.dvui-root .dv-table th { color: var(--dsw-alias-label-secondary); font-weight: 500; }
-.dvui-root .dv-metric { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.dvui-root .dv-metric-value { font-size: 20px; line-height: 28px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.dvui-root .dv-callout {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 14px;
-  border: 0.5px solid var(--dsw-alias-border-l3);
-  border-left: 3px solid var(--dsw-alias-state-business-primary);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-1);
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--dsw-alias-label-secondary);
-}
-.dvui-root .dv-callout-success { border-left-color: var(--dsw-alias-state-success-primary); }
-.dvui-root .dv-callout-warn { border-left-color: var(--dsw-alias-state-warn-primary); }
-.dvui-root .dv-callout-error { border-left-color: var(--dsw-alias-state-error-primary); }
-.dvui-root .dv-progress { height: 6px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-3); overflow: hidden; }
-.dvui-root .dv-progress-bar { height: 100%; background: var(--dsw-alias-brand-primary); }
-@media (prefers-reduced-motion: reduce) {
-  .dvui-root .dv-btn { transition-duration: 0.01ms; }
-}
-`;
-var SANDBOX_DESIGN_SYSTEM_STYLE_ID = "dvui-design-system";
-
-// src/deep-view/react/canvas/dv-protocol.js
-var DV_REQUEST_EVENT = "dvui-dv-request";
-var DV_RESPONSE_EVENT = "dvui-dv-response";
-var DV_METHODS = ["ask", "openSidebar", "reportError"];
-var DV_ID_MAX_CHARS = 64;
-var DV_ASK_MAX_CHARS = 4e3;
-var DV_ERROR_MAX_CHARS = 1e3;
-function dvRequestOf(data, nonce) {
-  if (!isRecord3(data) || data.type !== DV_REQUEST_EVENT || data.nonce !== nonce) return void 0;
-  if (typeof data.id !== "string" || data.id === "" || data.id.length > DV_ID_MAX_CHARS) return void 0;
-  const method = data.method;
-  if (typeof method !== "string" || !DV_METHODS.includes(method)) return void 0;
-  return { id: data.id, method, params: isRecord3(data.params) ? data.params : {} };
-}
-function dvResponseMessage(nonce, id, reply) {
-  return reply.ok ? { type: DV_RESPONSE_EVENT, nonce, id, ok: true, value: reply.value } : { type: DV_RESPONSE_EVENT, nonce, id, ok: false, error: reply.error };
-}
-function dvTextOf(value, max) {
-  if (typeof value !== "string") return void 0;
-  const text = value.trim();
-  return text !== "" && text.length <= max ? text : void 0;
-}
-
-// src/deep-view/react/canvas/dv-runtime.js
-function createDvRuntimeScript(nonce, options) {
-  const hostNonce = options.hostNonce ?? nonce;
-  return [
-    "<script>(function(nonce,requestEvent,responseEvent,themeEvent,initTheme,hostNonce){",
-    "var host=parent;",
-    "var seq=0;",
-    "var pending={};",
-    "var themeSubs=[];",
-    "function parseTheme(raw){",
-    'var out={scheme:"light",tokens:{}};',
-    'if(typeof raw!=="string")return out;',
-    'var parts=raw.split(";");',
-    "for(var i=0;i<parts.length;i++){",
-    'var at=parts[i].indexOf(":");',
-    "if(at<1)continue;",
-    "var name=parts[i].slice(0,at).trim();",
-    "var value=parts[i].slice(at+1).trim();",
-    "if(!name||!value)continue;",
-    'if(name==="color-scheme"){out.scheme=value==="dark"?"dark":"light"}',
-    'else if(name.charAt(0)==="-"){out.tokens[name]=value}',
-    "}",
-    "return out;",
-    "}",
-    "function clone(value){try{return JSON.parse(JSON.stringify(value))}catch(e){return {}}}",
-    "var theme=parseTheme(initTheme);",
-    "function post(method,params){",
-    'var id="dv"+(++seq);',
-    "var promise=new Promise(function(resolve,reject){pending[id]={resolve:resolve,reject:reject}});",
-    'try{host.postMessage({type:requestEvent,nonce:nonce,id:id,method:method,params:params||{}},"*")}',
-    "catch(e){var entry=pending[id];delete pending[id];if(entry)entry.reject(e)}",
-    "return promise;",
-    "}",
-    "function setTheme(next){",
-    "theme=next;",
-    "var list=themeSubs.slice();",
-    "for(var i=0;i<list.length;i++){try{list[i](clone(theme))}catch(e){}}",
-    "}",
-    'addEventListener("message",function(ev){',
-    "var d=ev&&ev.data;",
-    'if(!d||typeof d!=="object"||d.nonce!==hostNonce)return;',
-    "if(ev.source!==host)return;",
-    "if(d.type===responseEvent){",
-    'var entry=typeof d.id==="string"?pending[d.id]:undefined;',
-    "if(!entry)return;",
-    "delete pending[d.id];",
-    "if(d.ok===true){entry.resolve(d.value);return}",
-    'var err=new Error((d.error&&d.error.message)||"Deep View request failed");',
-    'err.code=(d.error&&d.error.code)||"failed";',
-    "entry.reject(err);",
-    "return;",
-    "}",
-    'if(d.type===themeEvent){if(typeof d.declarations==="string"){setTheme(parseTheme(d.declarations))}return}',
-    "});",
-    "var dv={};",
-    'Object.defineProperty(dv,"theme",{enumerable:true,get:function(){return clone(theme)}});',
-    'dv.ask=function(text){return post("ask",{text:String(text===null||text===undefined?"":text)})};',
-    'dv.openSidebar=function(){return post("openSidebar",{})};',
-    "dv.onThemeChange=function(cb){",
-    'if(typeof cb!=="function")return function(){};',
-    "themeSubs.push(cb);",
-    "return function(){var at=themeSubs.indexOf(cb);if(at!==-1)themeSubs.splice(at,1)};",
-    "};",
-    "dv.reportError=function(error){",
-    'var message="";var stack="";',
-    'if(error&&typeof error==="object"){message=String(error.message||error);stack=String(error.stack||"")}',
-    'else{message=String(error===null||error===undefined?"":error)}',
-    'try{host.postMessage({type:requestEvent,nonce:nonce,id:"dv-report-"+(++seq),method:"reportError",params:{message:message,stack:stack}},"*")}catch(e){}',
-    "};",
-    "try{window.dv=dv}catch(e){}",
-    "})(",
-    JSON.stringify(nonce),
-    ",",
-    JSON.stringify(DV_REQUEST_EVENT),
-    ",",
-    JSON.stringify(DV_RESPONSE_EVENT),
-    ",",
-    JSON.stringify(options.themeEvent),
-    ",",
-    JSON.stringify(options.themeDeclarations ?? ""),
-    ",",
-    JSON.stringify(hostNonce),
-    ");<\/script>"
-  ].join("");
-}
-
-// src/deep-view/react/canvas/capture.js
-var CANVAS_ERROR_EVENT = "dvui-canvas-error";
-var CANVAS_READY_EVENT = "dvui-canvas-ready";
-var CANVAS_RESIZE_EVENT = "dvui-canvas-resize";
-var CANVAS_THEME_EVENT = "dvui-canvas-theme";
-var CANVAS_HTML_EVENT = "dvui-canvas-html";
-var CANVAS_HTML_READY_EVENT = "dvui-canvas-html-ready";
-var CANVAS_HTML_PING_EVENT = "dvui-canvas-html-ping";
-var CANVAS_ERROR_MESSAGE_LIMIT = 1e3;
-var CANVAS_ERROR_LIMIT = 20;
-var CANVAS_INLINE_MIN_HEIGHT = 80;
-var CANVAS_INLINE_MAX_HEIGHT = 1600;
-function clampCanvasInlineHeight(value) {
-  return Math.round(Math.min(CANVAS_INLINE_MAX_HEIGHT, Math.max(CANVAS_INLINE_MIN_HEIGHT, value)));
-}
-function createCaptureScript(nonce, options) {
-  const sizing = options?.sizing === "content" ? "content" : "viewport";
-  const themeDeclarations = options?.themeDeclarations ?? "";
-  const hostNonce = options?.hostNonce ?? nonce;
-  const sizingCss = 'html[data-card-sizing="viewport"],html[data-card-sizing="viewport"]>body{height:100%;margin:0}html[data-card-sizing="content"]{height:auto}html[data-card-sizing="content"]>body{height:auto;min-height:0;margin:0;overflow-y:hidden}';
-  return [
-    "<script>(function(nonce,sizing,initTheme,sizingCss,designCss,hostNonce){",
-    "var rootEl=document.documentElement;",
-    "if(rootEl)rootEl.setAttribute('data-card-sizing',sizing);",
-    "function mountStyle(id,cssText){",
-    "if(!cssText)return;",
-    "var el=document.getElementById(id);",
-    "if(!el){el=document.createElement('style');el.id=id;(document.head||rootEl).appendChild(el)}",
-    "el.textContent=cssText;",
-    "}",
-    "mountStyle('dvui-sizing-bridge',sizingCss);",
-    "mountStyle(" + JSON.stringify(SANDBOX_DESIGN_SYSTEM_STYLE_ID) + ",designCss);",
-    "if(initTheme)mountStyle('dvui-theme-bridge','html{' + initTheme + '}');",
-    "addEventListener('message',function(ev){",
-    "var d=ev&&ev.data;",
-    "if(ev.source&&ev.source!==parent)return;",
-    "if(!d||d.type!==" + JSON.stringify(CANVAS_THEME_EVENT) + "||d.nonce!==hostNonce||typeof d.declarations!=='string')return;",
-    "mountStyle('dvui-theme-bridge',d.declarations?'html{' + d.declarations + '}':'');",
-    "});",
-    "function rewrite(v){",
-    "var s=String(v);",
-    "var m=window.__dvuiAssets;",
-    "if(m&&typeof m==='object'){for(var k in m){if(Object.prototype.hasOwnProperty.call(m,k)&&k&&s.indexOf(k)!==-1)s=s.split(k).join(m[k])}}",
-    "return s;",
-    "}",
-    "function send(kind,message,source,line,column){",
-    "var data={type:" + JSON.stringify(CANVAS_ERROR_EVENT) + ",nonce:nonce,kind:kind,message:rewrite(message).slice(0," + CANVAS_ERROR_MESSAGE_LIMIT + ")};",
-    "if(source!=null)data.source=rewrite(source);",
-    "if(typeof line==='number'&&line>0)data.line=line;",
-    "if(typeof column==='number'&&column>0)data.column=column;",
-    "try{parent.postMessage(data,'*')}catch(e){}",
-    "}",
-    "addEventListener('error',function(e){",
-    "var t=e&&e.target;",
-    "if(t&&t!==window&&t!==self&&typeof t.tagName==='string'){",
-    "var tag=t.tagName.toLowerCase();",
-    "var isStyleLink=tag==='link'&&/(?:^|\\s)stylesheet(?:\\s|$)/i.test((t.getAttribute&&t.getAttribute('rel'))||'');",
-    "if(tag==='img'||tag==='script'||isStyleLink){",
-    "var attr=tag==='link'?'href':'src';",
-    "var raw=t.hasAttribute&&t.hasAttribute(attr)?(t.getAttribute(attr)||''):'';",
-    "var sRaw=rewrite(raw).trim();",
-    "if(/^blob:/i.test(sRaw))sRaw='blob:(local)';",
-    "var ref=/^data:/i.test(sRaw)?(sRaw.length>48?sRaw.slice(0,48)+'…':sRaw):sRaw.slice(0,300);",
-    "send('resource','Failed to load <'+tag+'>: '+(ref||'(empty)'),ref&&ref!=='blob:(local)'?ref:undefined);",
-    "if(tag==='img'&&!t.getAttribute('data-dvui-img-fallback')&&t.parentNode){",
-    "t.setAttribute('data-dvui-img-fallback','1');",
-    "var alt=(t.getAttribute('alt')||'').trim()||ref||'Image unavailable';",
-    "var box=document.createElement('span');",
-    "box.setAttribute('role','img');",
-    "box.setAttribute('aria-label',alt);",
-    "box.setAttribute('data-dvui-img-placeholder','1');",
-    "box.style.cssText='display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border:1px dashed currentColor;border-radius:6px;opacity:0.72;font-size:12px;line-height:1.4;max-width:100%;box-sizing:border-box';",
-    "box.textContent=alt;",
-    "t.parentNode.replaceChild(box,t);",
-    "}",
-    "}",
-    "return;",
-    "}",
-    "var m=e.message||(e.error&&(e.error.stack||e.error.message))||'Script error';",
-    "send('error',m,e.filename||undefined,e.lineno||undefined,e.colno||undefined);",
-    "if(e.preventDefault)e.preventDefault();",
-    "},true);",
-    "addEventListener('unhandledrejection',function(e){",
-    "var r=e.reason;",
-    "send('rejection',r&&(r.stack||r.message)||String(r));",
-    "if(e.preventDefault)e.preventDefault();",
-    "});",
-    "var orig=console.error;",
-    "console.error=function(){",
-    "var parts=[];",
-    "for(var i=0;i<arguments.length;i++){var a=arguments[i];parts.push(a&&(a.stack||a.message)||String(a))}",
-    "send('console',parts.join(' '));",
-    "return orig.apply(this,arguments);",
-    "};",
-    "var lastHeight=0,lastOverflow=false;",
-    "function emitResize(){",
-    "if(sizing!=='content')return;",
-    "var b=document.body,r=document.documentElement;",
-    "var quirks=document.compatMode==='BackCompat';",
-    "var raw=Math.ceil(Math.max(b?b.scrollHeight:0,b&&!quirks?b.offsetHeight:0,r&&!quirks?r.offsetHeight:0));",
-    "if(raw<=0)return;",
-    "var over=raw>" + CANVAS_INLINE_MAX_HEIGHT + ";",
-    "if(b)b.style.overflowY=over?'auto':'hidden';",
-    "var clamped=Math.min(" + CANVAS_INLINE_MAX_HEIGHT + ",Math.max(" + CANVAS_INLINE_MIN_HEIGHT + ",raw));",
-    "if(Math.abs(clamped-lastHeight)<1&&over===lastOverflow)return;",
-    "lastHeight=clamped;lastOverflow=over;",
-    "var msg={type:" + JSON.stringify(CANVAS_RESIZE_EVENT) + ",nonce:nonce,height:clamped,overflow:over};",
-    "try{parent.postMessage(msg,'*')}catch(e){}",
-    "}",
-    "if(sizing==='content'){",
-    "addEventListener('load',emitResize);",
-    "if(typeof ResizeObserver==='function'){",
-    "var ro=new ResizeObserver(function(){emitResize()});",
-    "if(rootEl)ro.observe(rootEl);",
-    "addEventListener('DOMContentLoaded',function(){if(document.body)ro.observe(document.body);emitResize()},{once:true});",
-    "}",
-    "}",
-    "var readySent=false;",
-    "function measureVisualHeight(){",
-    "var bo=document.body,de=document.documentElement;",
-    "var bh=bo?bo.scrollHeight:0;",
-    "var dh=de?de.scrollHeight:0;",
-    "var br=bo&&bo.getBoundingClientRect?Math.ceil(bo.getBoundingClientRect().height):0;",
-    "var h=Math.max(bh,br);",
-    "if(h<=0&&bo&&bo.children){",
-    "for(var i=0;i<bo.children.length&&i<32;i++){",
-    "var cr=bo.children[i].getBoundingClientRect&&bo.children[i].getBoundingClientRect();",
-    "if(cr&&cr.height>0)h=Math.max(h,Math.ceil(cr.height));",
-    "}",
-    "}",
-    "return {h:Math.max(h,dh),bodyH:h,hidden:innerWidth===0&&innerHeight===0,hasBody:!!bo};",
-    "}",
-    "function reportReady(){",
-    "if(readySent)return;",
-    "readySent=true;",
-    "emitResize();",
-    "var m=measureVisualHeight();",
-    "var collapsed=!m.hidden&&(!m.hasBody||m.bodyH<=0);",
-    "var payload={type:" + JSON.stringify(CANVAS_READY_EVENT) + ",nonce:nonce,collapsed:collapsed,height:m.h};",
-    "try{parent.postMessage(payload,'*')}catch(e){}",
-    "}",
-    "function afterLoad(){",
-    "var raf=typeof requestAnimationFrame==='function'?requestAnimationFrame:function(cb){return setTimeout(cb,16)};",
-    "raf(function(){raf(reportReady)});",
-    "setTimeout(reportReady,48);",
-    "}",
-    "if(document.readyState==='complete')afterLoad();",
-    "else addEventListener('load',afterLoad,{once:true});",
-    "})(",
-    JSON.stringify(nonce),
-    ",",
-    JSON.stringify(sizing),
-    ",",
-    JSON.stringify(themeDeclarations),
-    ",",
-    JSON.stringify(sizingCss),
-    ",",
-    JSON.stringify(SANDBOX_DESIGN_SYSTEM_CSS),
-    ",",
-    JSON.stringify(hostNonce),
-    ");<\/script>",
-    createDvRuntimeScript(nonce, {
-      themeEvent: CANVAS_THEME_EVENT,
-      themeDeclarations,
-      hostNonce
-    })
-  ].join("");
-}
-function canvasErrorReportOf(data, nonce) {
-  if (!isRecord3(data) || data.type !== CANVAS_ERROR_EVENT || data.nonce !== nonce) return void 0;
-  const kind = data.kind;
-  if (kind !== "error" && kind !== "rejection" && kind !== "console" && kind !== "resource") return void 0;
-  if (typeof data.message !== "string") return void 0;
-  return {
-    kind,
-    message: data.message.slice(0, CANVAS_ERROR_MESSAGE_LIMIT),
-    source: typeof data.source === "string" ? data.source : void 0,
-    line: typeof data.line === "number" && Number.isFinite(data.line) ? data.line : void 0,
-    column: typeof data.column === "number" && Number.isFinite(data.column) ? data.column : void 0
-  };
-}
-function canvasReadyReportOf(data, nonce) {
-  if (!isRecord3(data) || data.type !== CANVAS_READY_EVENT || data.nonce !== nonce) return void 0;
-  const height = typeof data.height === "number" && Number.isFinite(data.height) ? Math.max(0, Math.round(data.height)) : 0;
-  return {
-    collapsed: data.collapsed === true,
-    height
-  };
-}
-function canvasHtmlReadyReportOf(data, nonce, expectedPingId) {
-  if (!isRecord3(data) || data.type !== CANVAS_HTML_READY_EVENT || data.nonce !== nonce) return false;
-  if (expectedPingId !== void 0 && data.pingId !== void 0 && data.pingId !== expectedPingId) return false;
-  return true;
-}
-function canvasResizeReportOf(data, nonce) {
-  if (!isRecord3(data) || data.type !== CANVAS_RESIZE_EVENT || data.nonce !== nonce) return void 0;
-  if (typeof data.height !== "number" || !Number.isFinite(data.height) || data.height <= 0) return void 0;
-  return {
-    height: clampCanvasInlineHeight(data.height),
-    ...data.overflow === true ? { overflow: true } : {}
-  };
-}
-function recordCanvasError(errors, report, limit = CANVAS_ERROR_LIMIT) {
-  const message = report.message.slice(0, CANVAS_ERROR_MESSAGE_LIMIT);
-  const index = errors.findIndex((error) => error.message === message);
-  if (index !== -1) {
-    const current2 = errors[index];
-    const merged = {
-      message: current2.message,
-      count: current2.count + 1,
-      source: current2.source ?? report.source,
-      line: current2.line ?? report.line,
-      column: current2.column ?? report.column
-    };
-    return [...errors.slice(0, index), merged, ...errors.slice(index + 1)];
-  }
-  if (errors.length >= limit) return [...errors];
-  return [...errors, { message, count: 1, source: report.source, line: report.line, column: report.column }];
-}
-function formatCanvasError(error) {
-  const cleanSource = typeof error.source === "string" && error.source !== "" && !/^(?:blob|data|about):/iu.test(error.source) ? error.source : void 0;
-  const location2 = cleanSource !== void 0 && error.line !== void 0 ? `${cleanSource}:${error.line}${error.column !== void 0 ? `:${error.column}` : ""}` : cleanSource !== void 0 ? cleanSource : error.line !== void 0 ? `line ${error.line}${error.column !== void 0 ? `:${error.column}` : ""}` : void 0;
-  if (location2 === void 0) return error.message;
-  if (error.message.includes(location2)) return error.message;
-  if (error.line === void 0 && cleanSource !== void 0 && error.message.includes(cleanSource)) return error.message;
-  return `${error.message} (${location2})`;
-}
-
-// src/deep-view/react/canvas/dv-bridge.jsx
-var import_react34 = __toESM(require("react"), 1);
-var refuse2 = (code, message) => ({ ok: false, error: { code, message } });
-function useDvBridge(options) {
-  const [status, setStatus] = (0, import_react34.useState)();
-  const draft = useComposerDraftFill(options.input, options.inputActions);
-  const optionsRef = (0, import_react34.useRef)(options);
-  const draftRef = (0, import_react34.useRef)(draft);
-  optionsRef.current = options;
-  draftRef.current = draft;
-  const handle = (0, import_react34.useCallback)(async (request2) => {
-    const options2 = optionsRef.current;
-    if (request2.method === "ask") {
-      const text = dvTextOf(request2.params.text, DV_ASK_MAX_CHARS);
-      if (text === void 0) return refuse2("invalid", `ask: expected a non-empty text of at most ${DV_ASK_MAX_CHARS} characters`);
-      const outcome = draftRef.current.request(text);
-      if (outcome === "filled") {
-        setStatus({ copyKey: "filled", tone: "status" });
-        return { ok: true, value: { status: "filled" } };
-      }
-      if (outcome === "conflict") {
-        setStatus(void 0);
-        return { ok: true, value: { status: "conflict" } };
-      }
-      if (outcome === "pending") return refuse2("busy", "A draft confirmation is already waiting for the user");
-      setStatus({ copyKey: "fillFailed", tone: "alert" });
-      return refuse2("unavailable", "The composer cannot take a draft right now");
-    }
-    if (request2.method === "reportError") {
-      const raw = typeof request2.params.message === "string" ? request2.params.message.trim() : "";
-      const message = raw !== "" ? raw.slice(0, DV_ERROR_MAX_CHARS) : void 0;
-      options2.reportError({ kind: "error", message: message ?? "Unknown sandbox error" });
-      return { ok: true, value: { reported: true } };
-    }
-    if (!options2.openSidebar) {
-      setStatus({ copyKey: "dvSidebarUnavailable", tone: "alert" });
-      return refuse2("unavailable", "This card has no sidebar target");
-    }
-    options2.openSidebar();
-    return { ok: true, value: { opened: true } };
-  }, []);
-  const { live: live2, nonce, hostNonce } = options;
-  const outNonce = hostNonce ?? nonce;
-  (0, import_react34.useEffect)(() => {
-    if (!live2 || nonce === void 0 || outNonce === void 0) return;
-    const postReply = (target, id, reply) => {
-      const current2 = optionsRef.current;
-      if (!current2.live || current2.nonce !== nonce || current2.iframeRef.current?.contentWindow !== target) return;
-      try {
-        target.postMessage(dvResponseMessage(outNonce, id, reply), "*");
-      } catch {
-      }
-    };
-    const listener = (event) => {
-      const target = optionsRef.current.iframeRef.current?.contentWindow;
-      if (!target || event.source !== target) return;
-      const request2 = dvRequestOf(event.data, nonce);
-      if (request2 === void 0) return;
-      void handle(request2).then(
-        (reply) => {
-          postReply(target, request2.id, reply);
-        },
-        (error) => {
-          postReply(target, request2.id, refuse2("internal", error instanceof Error ? error.message : String(error)));
-        }
-      );
-    };
-    window.addEventListener("message", listener);
-    return () => window.removeEventListener("message", listener);
-  }, [live2, nonce, outNonce, handle]);
-  const resolveDraft = (0, import_react34.useCallback)((replace) => {
-    const accepted = draftRef.current.resolve(replace);
-    setStatus({ copyKey: accepted ? "filled" : "fillFailed", tone: accepted ? "status" : "alert" });
-    return accepted;
-  }, []);
-  const cancelDraft = (0, import_react34.useCallback)(() => {
-    draftRef.current.cancel();
-    setStatus(void 0);
-  }, []);
-  return { status, draft, resolveDraft, cancelDraft };
-}
-
-// src/deep-view/react/canvas/bootstrap.js
-var INLINE_SELF_CONTAINED_CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline' blob:; img-src data: blob:; font-src data: blob:; media-src data: blob:; connect-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; navigate-to 'none'">`;
-
-// src/deep-view/react/canvas/vendor-morphdom.js
-var MORPHDOM_SOURCE = `/*! morphdom 2.7.8 | MIT License | Copyright (c) Patrick Steele-Idem <[redacted-email]> (psteeleidem.com) | https://github.com/patrick-steele-idem/morphdom */
-(function (global, factory) {
-    typeof exports === 'object' && typeof module !== 'undefined' ? module.exports = factory() :
-    typeof define === 'function' && define.amd ? define(factory) :
-    (global = global || self, global.morphdom = factory());
-}(this, function () { 'use strict';
-
-    var DOCUMENT_FRAGMENT_NODE = 11;
-
-    function morphAttrs(fromNode, toNode) {
-        var toNodeAttrs = toNode.attributes;
-        var attr;
-        var attrName;
-        var attrNamespaceURI;
-        var attrValue;
-        var fromValue;
-
-        // document-fragments dont have attributes so lets not do anything
-        if (toNode.nodeType === DOCUMENT_FRAGMENT_NODE || fromNode.nodeType === DOCUMENT_FRAGMENT_NODE) {
-          return;
-        }
-
-        // update attributes on original DOM element
-        for (var i = toNodeAttrs.length - 1; i >= 0; i--) {
-            attr = toNodeAttrs[i];
-            attrName = attr.name;
-            attrNamespaceURI = attr.namespaceURI;
-            attrValue = attr.value;
-
-            if (attrNamespaceURI) {
-                attrName = attr.localName || attrName;
-                fromValue = fromNode.getAttributeNS(attrNamespaceURI, attrName);
-
-                if (fromValue !== attrValue) {
-                    if (attr.prefix === 'xmlns'){
-                        attrName = attr.name; // It's not allowed to set an attribute with the XMLNS namespace without specifying the \`xmlns\` prefix
-                    }
-                    fromNode.setAttributeNS(attrNamespaceURI, attrName, attrValue);
-                }
-            } else {
-                fromValue = fromNode.getAttribute(attrName);
-
-                if (fromValue !== attrValue) {
-                    fromNode.setAttribute(attrName, attrValue);
-                }
-            }
-        }
-
-        // Remove any extra attributes found on the original DOM element that
-        // weren't found on the target element.
-        var fromNodeAttrs = fromNode.attributes;
-
-        for (var d = fromNodeAttrs.length - 1; d >= 0; d--) {
-            attr = fromNodeAttrs[d];
-            attrName = attr.name;
-            attrNamespaceURI = attr.namespaceURI;
-
-            if (attrNamespaceURI) {
-                attrName = attr.localName || attrName;
-
-                if (!toNode.hasAttributeNS(attrNamespaceURI, attrName)) {
-                    fromNode.removeAttributeNS(attrNamespaceURI, attrName);
-                }
-            } else {
-                if (!toNode.hasAttribute(attrName)) {
-                    fromNode.removeAttribute(attrName);
-                }
-            }
-        }
-    }
-
-    var range; // Create a range object for efficently rendering strings to elements.
-    var NS_XHTML = 'http://www.w3.org/1999/xhtml';
-
-    var doc = typeof document === 'undefined' ? undefined : document;
-    var HAS_TEMPLATE_SUPPORT = !!doc && 'content' in doc.createElement('template');
-    var HAS_RANGE_SUPPORT = !!doc && doc.createRange && 'createContextualFragment' in doc.createRange();
-
-    function createFragmentFromTemplate(str) {
-        var template = doc.createElement('template');
-        template.innerHTML = str;
-        return template.content.childNodes[0];
-    }
-
-    function createFragmentFromRange(str) {
-        if (!range) {
-            range = doc.createRange();
-            range.selectNode(doc.body);
-        }
-
-        var fragment = range.createContextualFragment(str);
-        return fragment.childNodes[0];
-    }
-
-    function createFragmentFromWrap(str) {
-        var fragment = doc.createElement('body');
-        fragment.innerHTML = str;
-        return fragment.childNodes[0];
-    }
-
-    /**
-     * This is about the same
-     * var html = new DOMParser().parseFromString(str, 'text/html');
-     * return html.body.firstChild;
-     *
-     * @method toElement
-     * @param {String} str
-     */
-    function toElement(str) {
-        str = str.trim();
-        if (HAS_TEMPLATE_SUPPORT) {
-          // avoid restrictions on content for things like \`<tr><th>Hi</th></tr>\` which
-          // createContextualFragment doesn't support
-          // <template> support not available in IE
-          return createFragmentFromTemplate(str);
-        } else if (HAS_RANGE_SUPPORT) {
-          return createFragmentFromRange(str);
-        }
-
-        return createFragmentFromWrap(str);
-    }
-
-    /**
-     * Returns true if two node's names are the same.
-     *
-     * NOTE: We don't bother checking \`namespaceURI\` because you will never find two HTML elements with the same
-     *       nodeName and different namespace URIs.
-     *
-     * @param {Element} a
-     * @param {Element} b The target element
-     * @return {boolean}
-     */
-    function compareNodeNames(fromEl, toEl) {
-        var fromNodeName = fromEl.nodeName;
-        var toNodeName = toEl.nodeName;
-        var fromCodeStart, toCodeStart;
-
-        if (fromNodeName === toNodeName) {
-            return true;
-        }
-
-        fromCodeStart = fromNodeName.charCodeAt(0);
-        toCodeStart = toNodeName.charCodeAt(0);
-
-        // If the target element is a virtual DOM node or SVG node then we may
-        // need to normalize the tag name before comparing. Normal HTML elements that are
-        // in the "http://www.w3.org/1999/xhtml"
-        // are converted to upper case
-        if (fromCodeStart <= 90 && toCodeStart >= 97) { // from is upper and to is lower
-            return fromNodeName === toNodeName.toUpperCase();
-        } else if (toCodeStart <= 90 && fromCodeStart >= 97) { // to is upper and from is lower
-            return toNodeName === fromNodeName.toUpperCase();
-        } else {
-            return false;
-        }
-    }
-
-    /**
-     * Create an element, optionally with a known namespace URI.
-     *
-     * @param {string} name the element name, e.g. 'div' or 'svg'
-     * @param {string} [namespaceURI] the element's namespace URI, i.e. the value of
-     * its \`xmlns\` attribute or its inferred namespace.
-     *
-     * @return {Element}
-     */
-    function createElementNS(name, namespaceURI) {
-        return !namespaceURI || namespaceURI === NS_XHTML ?
-            doc.createElement(name) :
-            doc.createElementNS(namespaceURI, name);
-    }
-
-    /**
-     * Copies the children of one DOM element to another DOM element
-     */
-    function moveChildren(fromEl, toEl) {
-        var curChild = fromEl.firstChild;
-        while (curChild) {
-            var nextChild = curChild.nextSibling;
-            toEl.appendChild(curChild);
-            curChild = nextChild;
-        }
-        return toEl;
-    }
-
-    function syncBooleanAttrProp(fromEl, toEl, name) {
-        if (fromEl[name] !== toEl[name]) {
-            fromEl[name] = toEl[name];
-            if (fromEl[name]) {
-                fromEl.setAttribute(name, '');
-            } else {
-                fromEl.removeAttribute(name);
-            }
-        }
-    }
-
-    var specialElHandlers = {
-        OPTION: function(fromEl, toEl) {
-            var parentNode = fromEl.parentNode;
-            if (parentNode) {
-                var parentName = parentNode.nodeName.toUpperCase();
-                if (parentName === 'OPTGROUP') {
-                    parentNode = parentNode.parentNode;
-                    parentName = parentNode && parentNode.nodeName.toUpperCase();
-                }
-                if (parentName === 'SELECT' && !parentNode.hasAttribute('multiple')) {
-                    if (fromEl.hasAttribute('selected') && !toEl.selected) {
-                        // Workaround for MS Edge bug where the 'selected' attribute can only be
-                        // removed if set to a non-empty value:
-                        // https://developer.microsoft.com/en-us/microsoft-edge/platform/issues/12087679/
-                        fromEl.setAttribute('selected', 'selected');
-                        fromEl.removeAttribute('selected');
-                    }
-                    // We have to reset select element's selectedIndex to -1, otherwise setting
-                    // fromEl.selected using the syncBooleanAttrProp below has no effect.
-                    // The correct selectedIndex will be set in the SELECT special handler below.
-                    parentNode.selectedIndex = -1;
-                }
-            }
-            syncBooleanAttrProp(fromEl, toEl, 'selected');
-        },
-        /**
-         * The "value" attribute is special for the <input> element since it sets
-         * the initial value. Changing the "value" attribute without changing the
-         * "value" property will have no effect since it is only used to the set the
-         * initial value.  Similar for the "checked" attribute, and "disabled".
-         */
-        INPUT: function(fromEl, toEl) {
-            syncBooleanAttrProp(fromEl, toEl, 'checked');
-            syncBooleanAttrProp(fromEl, toEl, 'disabled');
-
-            if (fromEl.value !== toEl.value) {
-                fromEl.value = toEl.value;
-            }
-
-            if (!toEl.hasAttribute('value')) {
-                fromEl.removeAttribute('value');
-            }
-        },
-
-        TEXTAREA: function(fromEl, toEl) {
-            var newValue = toEl.value;
-            if (fromEl.value !== newValue) {
-                fromEl.value = newValue;
-            }
-
-            var firstChild = fromEl.firstChild;
-            if (firstChild) {
-                // Needed for IE. Apparently IE sets the placeholder as the
-                // node value and vise versa. This ignores an empty update.
-                var oldValue = firstChild.nodeValue;
-
-                if (oldValue == newValue || (!newValue && oldValue == fromEl.placeholder)) {
-                    return;
-                }
-
-                firstChild.nodeValue = newValue;
-            }
-        },
-        SELECT: function(fromEl, toEl) {
-            if (!toEl.hasAttribute('multiple')) {
-                var selectedIndex = -1;
-                var i = 0;
-                // We have to loop through children of fromEl, not toEl since nodes can be moved
-                // from toEl to fromEl directly when morphing.
-                // At the time this special handler is invoked, all children have already been morphed
-                // and appended to / removed from fromEl, so using fromEl here is safe and correct.
-                var curChild = fromEl.firstChild;
-                var optgroup;
-                var nodeName;
-                while(curChild) {
-                    nodeName = curChild.nodeName && curChild.nodeName.toUpperCase();
-                    if (nodeName === 'OPTGROUP') {
-                        optgroup = curChild;
-                        curChild = optgroup.firstChild;
-                        // handle empty optgroups
-                        if (!curChild) {
-                            curChild = optgroup.nextSibling;
-                            optgroup = null;
-                        }
-                    } else {
-                        if (nodeName === 'OPTION') {
-                            if (curChild.hasAttribute('selected')) {
-                                selectedIndex = i;
-                                break;
-                            }
-                            i++;
-                        }
-                        curChild = curChild.nextSibling;
-                        if (!curChild && optgroup) {
-                            curChild = optgroup.nextSibling;
-                            optgroup = null;
-                        }
-                    }
-                }
-
-                fromEl.selectedIndex = selectedIndex;
-            }
-        }
-    };
-
-    var ELEMENT_NODE = 1;
-    var DOCUMENT_FRAGMENT_NODE$1 = 11;
-    var TEXT_NODE = 3;
-    var COMMENT_NODE = 8;
-
-    function noop() {}
-
-    function defaultGetNodeKey(node) {
-      if (node) {
-        return (node.getAttribute && node.getAttribute('id')) || node.id;
-      }
-    }
-
-    function morphdomFactory(morphAttrs) {
-
-      return function morphdom(fromNode, toNode, options) {
-        if (!options) {
-          options = {};
-        }
-
-        if (typeof toNode === 'string') {
-          if (fromNode.nodeName === '#document' || fromNode.nodeName === 'HTML') {
-            var toNodeHtml = toNode;
-            toNode = doc.createElement('html');
-            toNode.innerHTML = toNodeHtml;
-          } else if (fromNode.nodeName === 'BODY') {
-            var toNodeBody = toNode;
-            toNode = doc.createElement('html');
-            toNode.innerHTML = toNodeBody;
-            // Extract the body element from the created HTML structure
-            var bodyElement = toNode.querySelector('body');
-            if (bodyElement) {
-              toNode = bodyElement;
-            }
-          } else {
-            toNode = toElement(toNode);
-          }
-        } else if (toNode.nodeType === DOCUMENT_FRAGMENT_NODE$1) {
-          toNode = toNode.firstElementChild;
-        }
-
-        var getNodeKey = options.getNodeKey || defaultGetNodeKey;
-        var onBeforeNodeAdded = options.onBeforeNodeAdded || noop;
-        var onNodeAdded = options.onNodeAdded || noop;
-        var onBeforeElUpdated = options.onBeforeElUpdated || noop;
-        var onElUpdated = options.onElUpdated || noop;
-        var onBeforeNodeDiscarded = options.onBeforeNodeDiscarded || noop;
-        var onNodeDiscarded = options.onNodeDiscarded || noop;
-        var onBeforeElChildrenUpdated = options.onBeforeElChildrenUpdated || noop;
-        var skipFromChildren = options.skipFromChildren || noop;
-        var addChild = options.addChild || function(parent, child){ return parent.appendChild(child); };
-        var childrenOnly = options.childrenOnly === true;
-
-        // This object is used as a lookup to quickly find all keyed elements in the original DOM tree.
-        var fromNodesLookup = Object.create(null);
-        var keyedRemovalList = [];
-
-        function addKeyedRemoval(key) {
-          keyedRemovalList.push(key);
-        }
-
-        function walkDiscardedChildNodes(node, skipKeyedNodes) {
-          if (node.nodeType === ELEMENT_NODE) {
-            var curChild = node.firstChild;
-            while (curChild) {
-
-              var key = undefined;
-
-              if (skipKeyedNodes && (key = getNodeKey(curChild))) {
-                // If we are skipping keyed nodes then we add the key
-                // to a list so that it can be handled at the very end.
-                addKeyedRemoval(key);
-              } else {
-                // Only report the node as discarded if it is not keyed. We do this because
-                // at the end we loop through all keyed elements that were unmatched
-                // and then discard them in one final pass.
-                onNodeDiscarded(curChild);
-                if (curChild.firstChild) {
-                  walkDiscardedChildNodes(curChild, skipKeyedNodes);
-                }
-              }
-
-              curChild = curChild.nextSibling;
-            }
-          }
-        }
-
-        /**
-        * Removes a DOM node out of the original DOM
-        *
-        * @param  {Node} node The node to remove
-        * @param  {Node} parentNode The nodes parent
-        * @param  {Boolean} skipKeyedNodes If true then elements with keys will be skipped and not discarded.
-        * @return {undefined}
-        */
-        function removeNode(node, parentNode, skipKeyedNodes) {
-          if (onBeforeNodeDiscarded(node) === false) {
-            return;
-          }
-
-          if (parentNode) {
-            parentNode.removeChild(node);
-          }
-
-          onNodeDiscarded(node);
-          walkDiscardedChildNodes(node, skipKeyedNodes);
-        }
-
-        // // TreeWalker implementation is no faster, but keeping this around in case this changes in the future
-        // function indexTree(root) {
-        //     var treeWalker = document.createTreeWalker(
-        //         root,
-        //         NodeFilter.SHOW_ELEMENT);
-        //
-        //     var el;
-        //     while((el = treeWalker.nextNode())) {
-        //         var key = getNodeKey(el);
-        //         if (key) {
-        //             fromNodesLookup[key] = el;
-        //         }
-        //     }
-        // }
-
-        // // NodeIterator implementation is no faster, but keeping this around in case this changes in the future
-        //
-        // function indexTree(node) {
-        //     var nodeIterator = document.createNodeIterator(node, NodeFilter.SHOW_ELEMENT);
-        //     var el;
-        //     while((el = nodeIterator.nextNode())) {
-        //         var key = getNodeKey(el);
-        //         if (key) {
-        //             fromNodesLookup[key] = el;
-        //         }
-        //     }
-        // }
-
-        function indexTree(node) {
-          if (node.nodeType === ELEMENT_NODE || node.nodeType === DOCUMENT_FRAGMENT_NODE$1) {
-            var curChild = node.firstChild;
-            while (curChild) {
-              var key = getNodeKey(curChild);
-              if (key) {
-                fromNodesLookup[key] = curChild;
-              }
-
-              // Walk recursively
-              indexTree(curChild);
-
-              curChild = curChild.nextSibling;
-            }
-          }
-        }
-
-        indexTree(fromNode);
-
-        function handleNodeAdded(el) {
-          onNodeAdded(el);
-
-          var curChild = el.firstChild;
-          while (curChild) {
-            var nextSibling = curChild.nextSibling;
-
-            var key = getNodeKey(curChild);
-            if (key) {
-              var unmatchedFromEl = fromNodesLookup[key];
-              // if we find a duplicate #id node in cache, replace \`el\` with cache value
-              // and morph it to the child node.
-              if (unmatchedFromEl && compareNodeNames(curChild, unmatchedFromEl)) {
-                curChild.parentNode.replaceChild(unmatchedFromEl, curChild);
-                morphEl(unmatchedFromEl, curChild);
-              } else {
-                handleNodeAdded(curChild);
-              }
-            } else {
-              // recursively call for curChild and it's children to see if we find something in
-              // fromNodesLookup
-              handleNodeAdded(curChild);
-            }
-
-            curChild = nextSibling;
-          }
-        }
-
-        function cleanupFromEl(fromEl, curFromNodeChild, curFromNodeKey) {
-          // We have processed all of the "to nodes". If curFromNodeChild is
-          // non-null then we still have some from nodes left over that need
-          // to be removed
-          while (curFromNodeChild) {
-            var fromNextSibling = curFromNodeChild.nextSibling;
-            if ((curFromNodeKey = getNodeKey(curFromNodeChild))) {
-              // Since the node is keyed it might be matched up later so we defer
-              // the actual removal to later
-              addKeyedRemoval(curFromNodeKey);
-            } else {
-              // NOTE: we skip nested keyed nodes from being removed since there is
-              //       still a chance they will be matched up later
-              removeNode(curFromNodeChild, fromEl, true /* skip keyed nodes */);
-            }
-            curFromNodeChild = fromNextSibling;
-          }
-        }
-
-        function morphEl(fromEl, toEl, childrenOnly) {
-          var toElKey = getNodeKey(toEl);
-
-          if (toElKey) {
-            // If an element with an ID is being morphed then it will be in the final
-            // DOM so clear it out of the saved elements collection
-            delete fromNodesLookup[toElKey];
-          }
-
-          if (!childrenOnly) {
-            // optional
-            var beforeUpdateResult = onBeforeElUpdated(fromEl, toEl);
-            if (beforeUpdateResult === false) {
-              return;
-            } else if (beforeUpdateResult instanceof HTMLElement) {
-              fromEl = beforeUpdateResult;
-              // reindex the new fromEl in case it's not in the same
-              // tree as the original fromEl
-              // (Phoenix LiveView sometimes returns a cloned tree,
-              //  but keyed lookups would still point to the original tree)
-              indexTree(fromEl);
-            }
-
-            // update attributes on original DOM element first
-            morphAttrs(fromEl, toEl);
-            // optional
-            onElUpdated(fromEl);
-
-            if (onBeforeElChildrenUpdated(fromEl, toEl) === false) {
-              return;
-            }
-          }
-
-          if (fromEl.nodeName !== 'TEXTAREA') {
-            morphChildren(fromEl, toEl);
-          } else {
-            specialElHandlers.TEXTAREA(fromEl, toEl);
-          }
-        }
-
-        function morphChildren(fromEl, toEl) {
-          var skipFrom = skipFromChildren(fromEl, toEl);
-          var curToNodeChild = toEl.firstChild;
-          var curFromNodeChild = fromEl.firstChild;
-          var curToNodeKey;
-          var curFromNodeKey;
-
-          var fromNextSibling;
-          var toNextSibling;
-          var matchingFromEl;
-
-          // walk the children
-          outer: while (curToNodeChild) {
-            toNextSibling = curToNodeChild.nextSibling;
-            curToNodeKey = getNodeKey(curToNodeChild);
-
-            // walk the fromNode children all the way through
-            while (!skipFrom && curFromNodeChild) {
-              fromNextSibling = curFromNodeChild.nextSibling;
-
-              if (curToNodeChild.isSameNode && curToNodeChild.isSameNode(curFromNodeChild)) {
-                curToNodeChild = toNextSibling;
-                curFromNodeChild = fromNextSibling;
-                continue outer;
-              }
-
-              curFromNodeKey = getNodeKey(curFromNodeChild);
-
-              var curFromNodeType = curFromNodeChild.nodeType;
-
-              // this means if the curFromNodeChild doesnt have a match with the curToNodeChild
-              var isCompatible = undefined;
-
-              if (curFromNodeType === curToNodeChild.nodeType) {
-                if (curFromNodeType === ELEMENT_NODE) {
-                  // Both nodes being compared are Element nodes
-
-                  if (curToNodeKey) {
-                    // The target node has a key so we want to match it up with the correct element
-                    // in the original DOM tree
-                    if (curToNodeKey !== curFromNodeKey) {
-                      // The current element in the original DOM tree does not have a matching key so
-                      // let's check our lookup to see if there is a matching element in the original
-                      // DOM tree
-                      if ((matchingFromEl = fromNodesLookup[curToNodeKey])) {
-                        if (fromNextSibling === matchingFromEl) {
-                          // Special case for single element removals. To avoid removing the original
-                          // DOM node out of the tree (since that can break CSS transitions, etc.),
-                          // we will instead discard the current node and wait until the next
-                          // iteration to properly match up the keyed target element with its matching
-                          // element in the original tree
-                          isCompatible = false;
-                        } else {
-                          // We found a matching keyed element somewhere in the original DOM tree.
-                          // Let's move the original DOM node into the current position and morph
-                          // it.
-
-                          // NOTE: We use insertBefore instead of replaceChild because we want to go through
-                          // the \`removeNode()\` function for the node that is being discarded so that
-                          // all lifecycle hooks are correctly invoked
-                          fromEl.insertBefore(matchingFromEl, curFromNodeChild);
-
-                          // fromNextSibling = curFromNodeChild.nextSibling;
-
-                          if (curFromNodeKey) {
-                            // Since the node is keyed it might be matched up later so we defer
-                            // the actual removal to later
-                            addKeyedRemoval(curFromNodeKey);
-                          } else {
-                            // NOTE: we skip nested keyed nodes from being removed since there is
-                            //       still a chance they will be matched up later
-                            removeNode(curFromNodeChild, fromEl, true /* skip keyed nodes */);
-                          }
-
-                          curFromNodeChild = matchingFromEl;
-                          curFromNodeKey = getNodeKey(curFromNodeChild);
-                        }
-                      } else {
-                        // The nodes are not compatible since the "to" node has a key and there
-                        // is no matching keyed node in the source tree
-                        isCompatible = false;
-                      }
-                    }
-                  } else if (curFromNodeKey) {
-                    // The original has a key
-                    isCompatible = false;
-                  }
-
-                  isCompatible = isCompatible !== false && compareNodeNames(curFromNodeChild, curToNodeChild);
-                  if (isCompatible) {
-                    // We found compatible DOM elements so transform
-                    // the current "from" node to match the current
-                    // target DOM node.
-                    // MORPH
-                    morphEl(curFromNodeChild, curToNodeChild);
-                  }
-
-                } else if (curFromNodeType === TEXT_NODE || curFromNodeType == COMMENT_NODE) {
-                  // Both nodes being compared are Text or Comment nodes
-                  isCompatible = true;
-                  // Simply update nodeValue on the original node to
-                  // change the text value
-                  if (curFromNodeChild.nodeValue !== curToNodeChild.nodeValue) {
-                    curFromNodeChild.nodeValue = curToNodeChild.nodeValue;
-                  }
-
-                }
-              }
-
-              if (isCompatible) {
-                // Advance both the "to" child and the "from" child since we found a match
-                // Nothing else to do as we already recursively called morphChildren above
-                curToNodeChild = toNextSibling;
-                curFromNodeChild = fromNextSibling;
-                continue outer;
-              }
-
-              // No compatible match so remove the old node from the DOM and continue trying to find a
-              // match in the original DOM. However, we only do this if the from node is not keyed
-              // since it is possible that a keyed node might match up with a node somewhere else in the
-              // target tree and we don't want to discard it just yet since it still might find a
-              // home in the final DOM tree. After everything is done we will remove any keyed nodes
-              // that didn't find a home
-              if (curFromNodeKey) {
-                // Since the node is keyed it might be matched up later so we defer
-                // the actual removal to later
-                addKeyedRemoval(curFromNodeKey);
-              } else {
-                // NOTE: we skip nested keyed nodes from being removed since there is
-                //       still a chance they will be matched up later
-                removeNode(curFromNodeChild, fromEl, true /* skip keyed nodes */);
-              }
-
-              curFromNodeChild = fromNextSibling;
-            } // END: while(curFromNodeChild) {}
-
-            // If we got this far then we did not find a candidate match for
-            // our "to node" and we exhausted all of the children "from"
-            // nodes. Therefore, we will just append the current "to" node
-            // to the end
-            if (curToNodeKey && (matchingFromEl = fromNodesLookup[curToNodeKey]) && compareNodeNames(matchingFromEl, curToNodeChild)) {
-              // MORPH
-              if(!skipFrom){ addChild(fromEl, matchingFromEl); }
-              morphEl(matchingFromEl, curToNodeChild);
-            } else {
-              var onBeforeNodeAddedResult = onBeforeNodeAdded(curToNodeChild);
-              if (onBeforeNodeAddedResult !== false) {
-                if (onBeforeNodeAddedResult) {
-                  curToNodeChild = onBeforeNodeAddedResult;
-                }
-
-                if (curToNodeChild.actualize) {
-                  curToNodeChild = curToNodeChild.actualize(fromEl.ownerDocument || doc);
-                }
-                addChild(fromEl, curToNodeChild);
-                handleNodeAdded(curToNodeChild);
-              }
-            }
-
-            curToNodeChild = toNextSibling;
-            curFromNodeChild = fromNextSibling;
-          }
-
-          cleanupFromEl(fromEl, curFromNodeChild, curFromNodeKey);
-
-          var specialElHandler = specialElHandlers[fromEl.nodeName];
-          if (specialElHandler) {
-            specialElHandler(fromEl, toEl);
-          }
-        } // END: morphChildren(...)
-
-        var morphedNode = fromNode;
-        var morphedNodeType = morphedNode.nodeType;
-        var toNodeType = toNode.nodeType;
-
-        if (!childrenOnly) {
-          // Handle the case where we are given two DOM nodes that are not
-          // compatible (e.g. <div> --> <span> or <div> --> TEXT)
-          if (morphedNodeType === ELEMENT_NODE) {
-            if (toNodeType === ELEMENT_NODE) {
-              if (!compareNodeNames(fromNode, toNode)) {
-                onNodeDiscarded(fromNode);
-                morphedNode = moveChildren(fromNode, createElementNS(toNode.nodeName, toNode.namespaceURI));
-              }
-            } else {
-              // Going from an element node to a text node
-              morphedNode = toNode;
-            }
-          } else if (morphedNodeType === TEXT_NODE || morphedNodeType === COMMENT_NODE) { // Text or comment node
-            if (toNodeType === morphedNodeType) {
-              if (morphedNode.nodeValue !== toNode.nodeValue) {
-                morphedNode.nodeValue = toNode.nodeValue;
-              }
-
-              return morphedNode;
-            } else {
-              // Text node to something else
-              morphedNode = toNode;
-            }
-          }
-        }
-
-        if (morphedNode === toNode) {
-          // The "to node" was not compatible with the "from node" so we had to
-          // toss out the "from node" and use the "to node"
-          onNodeDiscarded(fromNode);
-        } else {
-          if (toNode.isSameNode && toNode.isSameNode(morphedNode)) {
-            return;
-          }
-
-          morphEl(morphedNode, toNode, childrenOnly);
-
-          // We now need to loop over any keyed nodes that might need to be
-          // removed. We only do the removal if we know that the keyed node
-          // never found a match. When a keyed node is matched up we remove
-          // it out of fromNodesLookup and we use fromNodesLookup to determine
-          // if a keyed node has been matched up or not
-          if (keyedRemovalList) {
-            for (var i=0, len=keyedRemovalList.length; i<len; i++) {
-              var elToRemove = fromNodesLookup[keyedRemovalList[i]];
-              if (elToRemove) {
-                removeNode(elToRemove, elToRemove.parentNode, false);
-              }
-            }
-          }
-        }
-
-        if (!childrenOnly && morphedNode !== fromNode && fromNode.parentNode) {
-          if (morphedNode.actualize) {
-            morphedNode = morphedNode.actualize(fromNode.ownerDocument || doc);
-          }
-          // If we had to swap out the from node with a new node because the old
-          // node was not compatible with the target node then we need to
-          // replace the old DOM node in the original DOM tree. This is only
-          // possible if the original DOM node was part of a DOM tree which
-          // we know is the case if it has a parent node.
-          fromNode.parentNode.replaceChild(morphedNode, fromNode);
-        }
-
-        return morphedNode;
-      };
-    }
-
-    var morphdom = morphdomFactory(morphAttrs);
-
-    return morphdom;
-
-}));
-`;
-
-// src/deep-view/react/canvas/stream-bootstrap.js
-var INLINE_HTML_ROOT_ID = "dvui-inline-html-root";
-function createStreamingHtmlDocument(options) {
-  const hostNonce = options.hostNonce ?? options.nonce;
-  const capture = createCaptureScript(options.nonce, {
-    sizing: "content",
-    hostNonce,
-    ...options.themeDeclarations !== void 0 ? { themeDeclarations: options.themeDeclarations } : {}
-  });
-  return [
-    '<!doctype html><meta charset="utf-8">',
-    INLINE_SELF_CONTAINED_CSP,
-    "<script>",
-    MORPHDOM_SOURCE,
-    "<\/script>",
-    capture,
-    '<body><div id="',
-    INLINE_HTML_ROOT_ID,
-    '"></div><script>',
-    streamRuntime(options.nonce, hostNonce),
-    "<\/script>"
-  ].join("");
-}
-function streamRuntime(nonce, hostNonce) {
-  return [
-    "(function(nonce,hostNonce,rootId,htmlEvent,readyEvent,pingEvent){",
-    "var root=document.getElementById(rootId);",
-    "if(!root)return;",
-    "var touched=[];",
-    'function isControl(el){return !!el&&(el.nodeName==="INPUT"||el.nodeName==="TEXTAREA"||el.nodeName==="SELECT");}',
-    "function mark(ev){var t=ev&&ev.target;if(isControl(t)&&touched.indexOf(t)===-1)touched.push(t);}",
-    "root.addEventListener('input',mark,true);",
-    "root.addEventListener('change',mark,true);",
-    "root.addEventListener('click',function(ev){",
-    "var t=ev&&ev.target;",
-    "while(t&&t!==root){",
-    "var tag=t.nodeName&&t.nodeName.toUpperCase();",
-    'if(tag==="A"||tag==="AREA"){',
-    'var href=(t.getAttribute("href")||t.getAttribute("xlink:href")||"").trim();',
-    'if(href&&href.charAt(0)!=="#"){if(ev.preventDefault)ev.preventDefault();return;}',
-    "return;",
-    "}",
-    "t=t.parentNode;",
-    "}",
-    "},true);",
-    'var URL_ATTRS=["href","src","srcset","action","formaction","data","poster","background","cite","longdesc","ping","xlink:href"];',
-    'var BLOCKED_TAGS=["IFRAME","OBJECT","EMBED","APPLET","BASE","FRAME","FRAMESET"];',
-    'var SMIL_TAGS=["SET","ANIMATE","ANIMATEMOTION","ANIMATETRANSFORM"];',
-    "function isScriptUrl(name,value){",
-    "if(URL_ATTRS.indexOf(name)===-1)return false;",
-    'return /^javascript:/i.test(String(value).replace(/[\\u0000-\\u0020]+/g,""));',
-    "}",
-    "function isUnsafeSmil(el){",
-    'var attrName=String(el.getAttribute("attributeName")||"").trim().toLowerCase();',
-    'if(attrName==="href"||attrName==="xlink:href"||attrName.indexOf("on")===0)return true;',
-    'var vals=["to","from","values","by"];',
-    "for(var k=0;k<vals.length;k++){",
-    "var v=el.getAttribute(vals[k]);",
-    'if(v&&/(?:javascript|data):/i.test(String(v).replace(/[\\u0000-\\u0020]+/g,"")))return true;',
-    "}",
-    "return false;",
-    "}",
-    "function scrub(node){",
-    'var all=node.querySelectorAll("*");',
-    "for(var i=0;i<all.length;i++){",
-    "var el=all[i];",
-    'var tag=String(el.nodeName||"").toUpperCase();',
-    "if(BLOCKED_TAGS.indexOf(tag)!==-1){if(el.parentNode)el.parentNode.removeChild(el);continue;}",
-    "if(SMIL_TAGS.indexOf(tag)!==-1&&isUnsafeSmil(el)){if(el.parentNode)el.parentNode.removeChild(el);continue;}",
-    'if(tag==="META"&&/^\\s*refresh\\s*$/i.test(el.getAttribute("http-equiv")||"")){if(el.parentNode)el.parentNode.removeChild(el);continue;}',
-    "var attrs=el.attributes;",
-    "for(var a=attrs.length-1;a>=0;a--){",
-    "var at=attrs[a];",
-    'var name=(at.name||"").toLowerCase();',
-    'if(name==="srcdoc"||name.indexOf("on")===0||isScriptUrl(name,at.value))el.removeAttribute(at.name);',
-    "}",
-    "}",
-    "}",
-    "function hold(node,attr,held){if(node.hasAttribute(attr)){node.setAttribute(held,node.getAttribute(attr));node.removeAttribute(attr);}}",
-    "function deferLoads(node){",
-    'var imgs=node.querySelectorAll("img,source,video,audio");',
-    'for(var i=0;i<imgs.length;i++){hold(imgs[i],"src","data-dvui-src");hold(imgs[i],"srcset","data-dvui-srcset");}',
-    'var links=node.querySelectorAll("link[rel]");',
-    'for(var j=0;j<links.length;j++){var l=links[j];if(/(?:^|\\s)stylesheet(?:\\s|$)/i.test(l.getAttribute("rel")||""))hold(l,"href","data-dvui-href");}',
-    "}",
-    "function neutralize(node){",
-    'var scripts=node.querySelectorAll("script");',
-    "for(var i=0;i<scripts.length;i++){",
-    "var s=scripts[i];",
-    'var ph=document.createElement("script");',
-    'for(var a=0;a<s.attributes.length;a++){var at=s.attributes[a];var lower=(at.name||"").toLowerCase();if(lower!=="type"&&lower.indexOf("data-dvui-")!==0)ph.setAttribute(at.name,at.value);}',
-    'ph.setAttribute("type","text/plain");',
-    'ph.setAttribute("data-dvui-held","");',
-    'ph.setAttribute("data-dvui-type",s.getAttribute("type")||"");',
-    "ph.textContent=s.textContent;",
-    "if(s.parentNode)s.parentNode.replaceChild(ph,s);",
-    "}",
-    "}",
-    "function parse(html,final){",
-    'var tpl=document.createElement("template");',
-    "tpl.innerHTML=html;",
-    "neutralize(tpl.content);",
-    "scrub(tpl.content);",
-    "if(!final)deferLoads(tpl.content);",
-    'var holder=document.createElement("div");',
-    "holder.appendChild(tpl.content);",
-    "return holder;",
-    "}",
-    "function runScripts(){",
-    'var list=root.querySelectorAll("script[data-dvui-held]");',
-    "for(var i=0;i<list.length;i++){",
-    "var ph=list[i];",
-    'var s=document.createElement("script");',
-    'for(var a=0;a<ph.attributes.length;a++){var at=ph.attributes[a];if(at.name!=="type"&&at.name.indexOf("data-dvui-")!==0)s.setAttribute(at.name,at.value);}',
-    'var t=ph.getAttribute("data-dvui-type");',
-    'if(t)s.setAttribute("type",t);',
-    "s.textContent=ph.textContent;",
-    "if(ph.parentNode)ph.parentNode.replaceChild(s,ph);",
-    "}",
-    "}",
-    "var finalized=false,pending=null,scheduled=false;",
-    "function apply(html,final){",
-    "var holder=parse(html,final);",
-    "morphdom(root,holder,{childrenOnly:true,onBeforeElUpdated:function(fromEl){",
-    "if(isControl(fromEl)&&(touched.indexOf(fromEl)!==-1||fromEl===document.activeElement))return false;",
-    "return true;",
-    "}});",
-    "if(final){finalized=true;runScripts();}",
-    "}",
-    "function schedule(html,final){",
-    "if(finalized)return;",
-    "if(final){pending=null;apply(html,true);return;}",
-    "pending=html;",
-    "if(scheduled)return;",
-    "scheduled=true;",
-    'var raf=typeof requestAnimationFrame==="function"?requestAnimationFrame:function(cb){return setTimeout(cb,16)};',
-    "raf(function(){scheduled=false;var h=pending;pending=null;if(h!==null)apply(h,false);});",
-    "}",
-    "addEventListener('message',function(ev){",
-    "var d=ev&&ev.data;",
-    "if(!d||d.nonce!==hostNonce)return;",
-    "if(ev.source&&ev.source!==parent)return;",
-    'if(d.type===pingEvent){var reply={type:readyEvent,nonce:nonce};if(typeof d.pingId==="string")reply.pingId=d.pingId;try{parent.postMessage(reply,"*")}catch(e){}return;}',
-    'if(d.type!==htmlEvent||typeof d.html!=="string")return;',
-    "schedule(d.html,d.final===true);",
-    "});",
-    "try{parent.postMessage({type:readyEvent,nonce:nonce},'*')}catch(e){}",
-    "})(",
-    JSON.stringify(nonce),
-    ",",
-    JSON.stringify(hostNonce),
-    ",",
-    JSON.stringify(INLINE_HTML_ROOT_ID),
-    ",",
-    JSON.stringify(CANVAS_HTML_EVENT),
-    ",",
-    JSON.stringify(CANVAS_HTML_READY_EVENT),
-    ",",
-    JSON.stringify(CANVAS_HTML_PING_EVENT),
-    ");"
-  ].join("");
-}
-
-// src/deep-view/react/canvas/InlineHtmlCard.jsx
-var import_react35 = __toESM(require("react"), 1);
-var DEFAULT_INLINE_HEIGHT = 220;
-var INLINE_HTML_RESTORE_GRACE_MS = 400;
-var INLINE_HTML_MAX_RESTORES = 2;
-function makeNonce() {
-  return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-}
-function CanvasErrorBar({ errors, path: path2 = "", t: tProp, input, inputActions, reportKey = "canvasReport" }) {
-  const ui = useViewUi();
-  const t2 = tProp ?? ui.t ?? english;
-  const [copied, setCopied] = (0, import_react35.useState)(false);
-  const [draftChoice, setDraftChoice] = (0, import_react35.useState)(false);
-  const [filled, setFilled] = (0, import_react35.useState)(void 0);
-  const reportText = errors.map((error, index) => `${index + 1}. ${formatCanvasError(error)}${error.count > 1 ? ` (x${error.count})` : ""}`).join("\n");
-  const stateKey = `${path2}\0${reportKey}\0${reportText}`;
-  const lastStateKey = (0, import_react35.useRef)(stateKey);
-  (0, import_react35.useEffect)(() => {
-    if (lastStateKey.current === stateKey) return;
-    lastStateKey.current = stateKey;
-    setCopied(false);
-    setFilled(void 0);
-    setDraftChoice(false);
-  }, [stateKey]);
-  const fillText = () => t2(reportKey, { path: path2, list: reportText });
-  const fill2 = (0, import_react35.useCallback)((replace) => {
-    const accepted = fillComposerDraft(input, inputActions, fillText(), replace);
-    setFilled(accepted);
-    setDraftChoice(false);
-  }, [input, inputActions, reportText, reportKey, path2, t2]);
-  const copy2 = (0, import_react35.useCallback)(() => {
-    try {
-      void navigator.clipboard.writeText(fillText()).then(() => setCopied(true), () => setCopied(false));
-    } catch {
-      setCopied(false);
-    }
-  }, [reportText, reportKey, path2, t2]);
-  if (errors.length === 0) return null;
-  return /* @__PURE__ */ import_react35.default.createElement("div", { className: "dvui-canvas-errors", role: "group", "aria-label": t2("canvasErrors") }, /* @__PURE__ */ import_react35.default.createElement("ul", { className: "dvui-canvas-errors-list" }, errors.map((error, index) => /* @__PURE__ */ import_react35.default.createElement("li", { key: index }, formatCanvasError(error), error.count > 1 ? ` ×${error.count}` : ""))), /* @__PURE__ */ import_react35.default.createElement("div", { className: "dvui-canvas-actions dvui-actions" }, inputActions ? /* @__PURE__ */ import_react35.default.createElement("button", { type: "button", className: "dvui-submit dv-q-submit", onClick: () => input.draft.trim() === "" ? fill2(false) : setDraftChoice(true) }, t2("fillDraft")) : null, /* @__PURE__ */ import_react35.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: copy2 }, copied ? t2("copied") : t2("copy"))), filled === true ? /* @__PURE__ */ import_react35.default.createElement("p", { className: "dvui-status", role: "status" }, t2("filled")) : null, filled === false ? /* @__PURE__ */ import_react35.default.createElement("p", { className: "dvui-tool-error", role: "alert" }, t2("fillFailed")) : null, draftChoice ? /* @__PURE__ */ import_react35.default.createElement("div", { className: "dvui-draft-choice", role: "group", "aria-label": t2("draftConflict") }, /* @__PURE__ */ import_react35.default.createElement("p", null, t2("draftConflict")), /* @__PURE__ */ import_react35.default.createElement("div", { className: "dvui-actions" }, /* @__PURE__ */ import_react35.default.createElement("button", { type: "button", className: "dvui-submit dv-q-submit", onClick: () => fill2(true) }, t2("replaceDraft")), /* @__PURE__ */ import_react35.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: () => fill2(false) }, t2("appendDraft")), /* @__PURE__ */ import_react35.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: () => setDraftChoice(false) }, t2("cancel")))) : null);
-}
-function useCanvasThemeBridge(iframeRef, rootRef, nonce, live2) {
-  const push = (0, import_react35.useCallback)(() => {
-    if (typeof document === "undefined" || nonce === void 0) return;
-    const target = iframeRef.current?.contentWindow;
-    if (!target) return;
-    const declarations2 = serializeHostThemeDeclarations(document, rootRef.current);
-    try {
-      target.postMessage({ type: CANVAS_THEME_EVENT, nonce, declarations: declarations2 }, "*");
-    } catch {
-    }
-  }, [iframeRef, rootRef, nonce]);
-  (0, import_react35.useEffect)(() => {
-    if (!live2 || nonce === void 0 || typeof document === "undefined") return void 0;
-    const observer2 = typeof MutationObserver === "function" ? new MutationObserver(push) : void 0;
-    observer2?.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class", "style", "data-theme", "data-color-scheme"]
-    });
-    if (document.body) {
-      observer2?.observe(document.body, {
-        attributes: true,
-        attributeFilter: ["class", "style", "data-ds-dark-theme", "data-theme"]
-      });
-    }
-    const mql = typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: dark)") : void 0;
-    mql?.addEventListener?.("change", push);
-    return () => {
-      observer2?.disconnect();
-      mql?.removeEventListener?.("change", push);
-    };
-  }, [live2, nonce, push]);
-  return push;
-}
-function InlineHtmlCard(props) {
-  const { html, streaming } = props;
-  const ui = useViewUi();
-  const t2 = props.t ?? ui.t ?? english;
-  const [frame3, setFrame] = (0, import_react35.useState)(void 0);
-  const [ready, setReady] = (0, import_react35.useState)(false);
-  const [inlineHeight, setInlineHeight] = (0, import_react35.useState)(DEFAULT_INLINE_HEIGHT);
-  const [inlineOverflow, setInlineOverflow] = (0, import_react35.useState)(false);
-  const [errors, setErrors] = (0, import_react35.useState)([]);
-  const errorsRef = (0, import_react35.useRef)([]);
-  const rootRef = (0, import_react35.useRef)(null);
-  const iframeRef = (0, import_react35.useRef)(null);
-  const readyCountRef = (0, import_react35.useRef)(0);
-  const expectedPingRef = (0, import_react35.useRef)(void 0);
-  const restoreTimerRef = (0, import_react35.useRef)(void 0);
-  const streamResourceRef = (0, import_react35.useRef)(/* @__PURE__ */ new Set());
-  const streamingRef = (0, import_react35.useRef)(streaming);
-  streamingRef.current = streaming;
-  const [restoreSeq, setRestoreSeq] = (0, import_react35.useState)(0);
-  const restoreSeqRef = (0, import_react35.useRef)(0);
-  restoreSeqRef.current = restoreSeq;
-  const input = props.useInput?.((value) => value) ?? { draft: "", phase: "plain" };
-  const oversized = html.length > INLINE_HTML_MAX_CHARS;
-  (0, import_react35.useEffect)(() => {
-    if (typeof URL === "undefined" || typeof Blob === "undefined") return void 0;
-    const nonce = makeNonce();
-    const hostNonce = makeNonce();
-    const themeDeclarations = typeof document === "undefined" ? "" : serializeHostThemeDeclarations(document, rootRef.current);
-    const url = URL.createObjectURL(new Blob([createStreamingHtmlDocument({ nonce, hostNonce, themeDeclarations })], { type: "text/html" }));
-    setFrame({ url, nonce, hostNonce });
-    return () => {
-      URL.revokeObjectURL(url);
-    };
-  }, []);
-  (0, import_react35.useEffect)(() => {
-    if (frame3 === void 0 || typeof window === "undefined") return void 0;
-    const nonce = frame3.nonce;
-    const listener = (event) => {
-      const sourceWindow = iframeRef.current?.contentWindow;
-      if (!sourceWindow || event.source !== sourceWindow) return;
-      if (canvasHtmlReadyReportOf(event.data, nonce, expectedPingRef.current)) {
-        expectedPingRef.current = void 0;
-        readyCountRef.current += 1;
-        if (restoreTimerRef.current !== void 0) {
-          clearTimeout(restoreTimerRef.current);
-          restoreTimerRef.current = void 0;
-        }
-        setReady(true);
-        return;
-      }
-      const report = canvasErrorReportOf(event.data, nonce);
-      if (report !== void 0) {
-        if (report.kind === "resource" && streamingRef.current) streamResourceRef.current.add(report.message);
-        const next = recordCanvasError(errorsRef.current, report);
-        errorsRef.current = next;
-        setErrors(next);
-        return;
-      }
-      const resized = canvasResizeReportOf(event.data, nonce);
-      if (resized !== void 0) {
-        setInlineHeight(resized.height);
-        setInlineOverflow(resized.overflow === true);
-      }
-    };
-    window.addEventListener("message", listener);
-    return () => window.removeEventListener("message", listener);
-  }, [frame3]);
-  const onFrameLoad = (0, import_react35.useCallback)(() => {
-    if (frame3 === void 0) return;
-    const seen = readyCountRef.current;
-    if (restoreTimerRef.current !== void 0) clearTimeout(restoreTimerRef.current);
-    const pingId = makeNonce();
-    expectedPingRef.current = pingId;
-    try {
-      iframeRef.current?.contentWindow?.postMessage({ type: CANVAS_HTML_PING_EVENT, nonce: frame3.hostNonce, pingId }, "*");
-    } catch {
-    }
-    restoreTimerRef.current = setTimeout(() => {
-      restoreTimerRef.current = void 0;
-      if (readyCountRef.current !== seen) return;
-      setReady(false);
-      if (restoreSeqRef.current >= INLINE_HTML_MAX_RESTORES) {
-        const next = recordCanvasError(errorsRef.current, { kind: "error", message: "Inline card frame stopped responding after navigation." });
-        errorsRef.current = next;
-        setErrors(next);
-        return;
-      }
-      setRestoreSeq((value) => value + 1);
-    }, INLINE_HTML_RESTORE_GRACE_MS);
-  }, [frame3]);
-  (0, import_react35.useEffect)(() => () => {
-    if (restoreTimerRef.current !== void 0) clearTimeout(restoreTimerRef.current);
-  }, []);
-  (0, import_react35.useEffect)(() => {
-    if (streaming || streamResourceRef.current.size === 0) return;
-    const dropped = streamResourceRef.current;
-    streamResourceRef.current = /* @__PURE__ */ new Set();
-    const next = errorsRef.current.filter((error) => !dropped.has(error.message));
-    errorsRef.current = next;
-    setErrors(next);
-  }, [streaming]);
-  const dv = useDvBridge({
-    iframeRef,
-    nonce: frame3?.nonce,
-    hostNonce: frame3?.hostNonce,
-    live: frame3 !== void 0 && ready,
-    input,
-    ...props.inputActions !== void 0 ? { inputActions: props.inputActions } : {},
-    ...props.openSidebar !== void 0 ? { openSidebar: props.openSidebar } : {},
-    reportError: (report) => {
-      const next = recordCanvasError(errorsRef.current, report);
-      errorsRef.current = next;
-      setErrors(next);
-    }
-  });
-  (0, import_react35.useEffect)(() => {
-    if (frame3 === void 0 || !ready) return;
-    const target = iframeRef.current?.contentWindow;
-    if (!target) return;
-    const body = oversized ? html.slice(0, INLINE_HTML_MAX_CHARS) : html;
-    const final = !streaming && !oversized;
-    try {
-      target.postMessage({ type: CANVAS_HTML_EVENT, nonce: frame3.hostNonce, html: body, final }, "*");
-    } catch {
-    }
-  }, [frame3, ready, html, streaming, oversized]);
-  (0, import_react35.useEffect)(() => {
-    if (!oversized) return;
-    const message = t2("canvasHtmlTooLarge", { limit: INLINE_HTML_MAX_CHARS });
-    if (errorsRef.current.some((error) => error.message === message)) return;
-    const next = recordCanvasError(errorsRef.current, { kind: "error", message });
-    errorsRef.current = next;
-    setErrors(next);
-  }, [oversized, t2]);
-  const pushTheme = useCanvasThemeBridge(iframeRef, rootRef, frame3?.hostNonce, frame3 !== void 0 && ready);
-  (0, import_react35.useEffect)(() => {
-    if (ready) pushTheme();
-  }, [ready, pushTheme]);
-  const shellStyle = props.preferredWidth !== void 0 ? { maxWidth: `${props.preferredWidth}px` } : void 0;
-  const frameStyle = {
-    height: `${inlineHeight}px`,
-    ...inlineOverflow ? { overflowY: "auto" } : {}
-  };
-  return /* @__PURE__ */ import_react35.default.createElement("div", { className: "dvui-canvas-inline-shell", ...shellStyle !== void 0 ? { style: shellStyle } : {}, "data-deep-view-inline-html": "" }, /* @__PURE__ */ import_react35.default.createElement(DvuiRoot, { ref: rootRef, className: "dvui-canvas dvui-canvas-inline" }, frame3 === void 0 ? /* @__PURE__ */ import_react35.default.createElement("p", { className: "dvui-canvas-status", role: "status" }, t2("canvasLoading")) : /* @__PURE__ */ import_react35.default.createElement(
-    "iframe",
-    {
-      key: `${frame3.url}:${restoreSeq}`,
-      ref: iframeRef,
-      onLoad: onFrameLoad,
-      className: "dvui-canvas-frame dvui-canvas-frame-inline",
-      style: frameStyle,
-      src: frame3.url,
-      sandbox: "allow-scripts",
-      title: t2("canvasFrame"),
-      "data-deep-view-inline-html-frame": "",
-      "data-card-sizing": "content"
-    }
-  ), /* @__PURE__ */ import_react35.default.createElement(
-    CanvasErrorBar,
-    {
-      errors,
-      path: "",
-      reportKey: "canvasInlineReport",
-      t: t2,
-      input,
-      ...props.inputActions !== void 0 ? { inputActions: props.inputActions } : {}
-    }
-  ), dv.status ? /* @__PURE__ */ import_react35.default.createElement("p", { className: dv.status.tone === "alert" ? "dvui-tool-error" : "dvui-status", role: dv.status.tone === "alert" ? "alert" : "status" }, t2(dv.status.copyKey)) : null, dv.draft.pending !== void 0 ? /* @__PURE__ */ import_react35.default.createElement(
-    ComposerDraftChoice,
-    {
-      t: t2,
-      onReplace: () => {
-        dv.resolveDraft(true);
-      },
-      onAppend: () => {
-        dv.resolveDraft(false);
-      },
-      onCancel: dv.cancelDraft
-    }
-  ) : null));
+  ) : null, draftChoice ? /* @__PURE__ */ import_react35.default.createElement("div", { className: "dvui-draft-choice", role: "group", "aria-label": t2("draftConflict") }, /* @__PURE__ */ import_react35.default.createElement("p", null, t2("draftConflict")), /* @__PURE__ */ import_react35.default.createElement("div", { className: "dvui-actions" }, /* @__PURE__ */ import_react35.default.createElement("button", { type: "button", className: "dvui-submit dv-q-submit", onClick: () => void fill2(draftChoice, true) }, t2("replaceDraft")), /* @__PURE__ */ import_react35.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: () => void fill2(draftChoice) }, t2("appendDraft")), /* @__PURE__ */ import_react35.default.createElement("button", { type: "button", className: "dvui-button dv-q-btn", onClick: () => setDraftChoice(null) }, t2("cancel")))) : null);
 }
 
 // src/deep-view/react/html-fence.jsx
