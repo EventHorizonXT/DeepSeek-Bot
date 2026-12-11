@@ -3213,6 +3213,89 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
     credSettings.unmount()
     stopSub()
   }
+
+  // 7. A late idle state read from an unmounted Settings page must not write cache, publish to
+  //    accountBus, suppress the modal's live attempt, or stop the modal from polling to waiting-browser.
+  {
+    const opened = []
+    let resolveAbandonedSettingsRead
+    let modalSignInStarted = false
+    let hostPhase = 'idle'
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-state') {
+        if (!modalSignInStarted && !resolveAbandonedSettingsRead) {
+          return new Promise((resolve) => { resolveAbandonedSettingsRead = resolve })
+        }
+        if (hostPhase === 'initializing') {
+          return { available: true, view: { status: 'signed-out', links: {}, attempt: { id: 'att-modal-live', phase: 'initializing' } } }
+        }
+        if (hostPhase === 'waiting-browser') {
+          return {
+            available: true,
+            view: {
+              status: 'signed-out',
+              links: {},
+              attempt: { id: 'att-modal-live', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=live' },
+            },
+          }
+        }
+        return { available: true, view: { status: 'signed-out', links: {}, attempt: null } }
+      }
+      if (ep === 'engine-account-signin') {
+        modalSignInStarted = true
+        hostPhase = 'initializing'
+        return { available: true, view: { status: 'signed-out', links: {}, attempt: { id: 'att-modal-live', phase: 'initializing' } } }
+      }
+      return {}
+    })
+    sandbox.window.open = (url, target, features) => { opened.push([url, target, features]) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+
+    // Mount Settings (starts an idle state read) and then unmount Settings while that read is still pending.
+    const settingsHarness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    settingsHarness.render({ readOnly: false })
+    assert.ok(resolveAbandonedSettingsRead, 'Settings mount initiated state read')
+    settingsHarness.unmount()
+
+    // Open the modal and start a new sign-in attempt that initially returns initializing.
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const stopSub = bridge.subscribeExternal()
+    const entry = bridge.signInEntry()
+    const injected = entry.inject()
+    const Modal = entry.component
+    const modalProps = {
+      useAccount: sel => sel(injected.hooks.account.getSnapshot()),
+      refresh: injected.refresh,
+      startSignIn: injected.startSignIn,
+      cancelSignIn: injected.cancelSignIn,
+      complete: () => {},
+    }
+    const modalHarness = createHarness(Modal, modalProps)
+    modalHarness.render(modalProps)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let modalTree = modalHarness.render(modalProps)
+    findAll(modalTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 15))
+    modalTree = modalHarness.render(modalProps)
+    assert.equal(bridge.account.getSnapshot().view?.attempt?.id, 'att-modal-live')
+    assert.match(textOf(modalTree), /Starting sign in/i)
+
+    // Deliver the abandoned idle read from the closed Settings page before the host reaches waiting-browser.
+    resolveAbandonedSettingsRead({ available: true, view: { status: 'signed-out', links: {}, attempt: null } })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    modalTree = modalHarness.render(modalProps)
+    assert.equal(bridge.account.getSnapshot().view?.attempt?.id, 'att-modal-live', 'abandoned Settings read must not clear live modal attempt')
+    assert.match(textOf(modalTree), /Starting sign in/i, 'modal stays in initializing and keeps polling')
+
+    // Host now transitions to waiting-browser; fast 300ms polling picks it up, opens once, and renders manual link.
+    hostPhase = 'waiting-browser'
+    await new Promise(resolve => setTimeout(resolve, 380))
+    modalTree = modalHarness.render(modalProps)
+    assert.deepEqual(opened, [['https://platform.deepseek.com/dsh/authorize?s=live&theme=light', '_blank', 'noopener,noreferrer']])
+    assert.equal(findAll(modalTree, n => n.type === 'a' && n.props?.href === 'https://platform.deepseek.com/dsh/authorize?s=live&theme=light').length, 1)
+    modalHarness.unmount()
+    stopSub()
+  }
 })
 
 test('OpenDocumentAction, DefaultPermissionPresetItem, WebSearch empty schema fields, and CredentialRefRow reveal toggle', async () => {

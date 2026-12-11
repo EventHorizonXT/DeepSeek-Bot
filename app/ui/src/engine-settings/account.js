@@ -154,6 +154,9 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     mounted.current = true
     return () => {
       mounted.current = false
+      loadSeq.current += 1
+      inflightLoadSeq.current = 0
+      manualRefreshSeq.current = 0
       intentGenRef.current += 1
       pendingAutoOpenAttemptId.current = null
       clearTimeout(copyTimer.current)
@@ -205,14 +208,12 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
         locale: language(),
         timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
       })
-      if (seq !== loadSeq.current) return
+      if (!mounted.current || seq !== loadSeq.current) return
       accountCache = next
       publishDesktopAccountState(next, { source: 'settings' })
-      if (mounted.current) {
-        if (poll) setError('')
-        setData(next)
-        syncPendingAutoOpen(next)
-      }
+      if (poll) setError('')
+      setData(next)
+      syncPendingAutoOpen(next)
     } catch (failure) {
       if (mounted.current && seq === loadSeq.current) setError(hostText(failure?.message ?? String(failure)))
     } finally {
@@ -372,7 +373,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
         if (mounted.current) setData(reply)
       }
       loadSeq.current += 1
-      await load()
+      if (mounted.current) await load()
     } catch (failure) {
       if (mounted.current) setError(hostText(failure?.message ?? String(failure)))
     } finally {
@@ -415,7 +416,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
       }
       if (mounted.current) setSignOutPrompt(null)
       loadSeq.current += 1
-      await load()
+      if (mounted.current) await load()
     } catch (failure) {
       if (mounted.current) setError(hostText(failure?.message ?? String(failure)))
     } finally {
