@@ -93192,11 +93192,14 @@ var RELEASE_NOTES = [
     "notes": {
       "zh": {
         "items": [
-          "设置 → 模型新增多款热门服务商预设，填 Key 即可快速接入",
-          "侧边栏置顶 Bot 与群聊支持拖拽排序，常用对话一目了然",
-          "优化列表悬停与聊天区渲染性能，打字和切聊更流畅"
+          "设置 → 模型新增多款服务商预设，支持在线拉取模型与一键测试连接",
+          "新增代码模式与脚本定时任务，Bot 可在隔离沙箱内高效执行多步操作",
+          "新增内置 X 连接器与独立对话脉络图、本地网页实时预览侧栏",
+          "审批、选模型与群成员状态统一进对话卡片与灵动岛，聊天界面更清爽",
+          "侧栏置顶支持拖拽排序，发消息秒清输入框且失败可无损重试，切聊更流畅",
+          "桌面端支持第三方界面插件与授权确认，手机端支持选文档并优化传图"
         ],
-        "intro": "新增多款主流模型服务商预设，侧栏支持拖拽排序，切聊更顺滑。",
+        "intro": "卡片与灵动岛全面统一，新增代码模式、X 连接器与实时预览。",
         "sponsor": {
           "title": "ModelGo 已内置",
           "body": "一个 API Key 畅用主流顶尖模型，首充最高赠 $25。",
@@ -93206,11 +93209,14 @@ var RELEASE_NOTES = [
       },
       "en": {
         "items": [
-          "Settings → Models now includes popular provider presets so you can connect with just an API key",
-          "Drag to reorder pinned Bots and groups in the sidebar",
-          "Smoother hover and typing performance across the sidebar and chat view"
+          "Settings → Models adds popular provider presets, live model fetch, and one-click connection tests",
+          "Added Code Mode and scheduled check scripts so Bots can run multi-step tasks in an isolated sandbox",
+          "Added the built-in X connector, Thread Map timeline, and a localhost Live Preview side panel",
+          "Unified approvals, model picks, and member status into inline cards and the Dynamic Island",
+          "Drag to reorder pinned chats, instant composer clear with safe retry, and smoother rendering",
+          "Added desktop third-party UI plugins with consent checks, plus Android document picker and faster media"
         ],
-        "intro": "Built-in popular model provider presets, drag-to-reorder pinned chats, and smoother rendering.",
+        "intro": "Unified cards and Dynamic Island, plus Code Mode, X connector, and Live Preview.",
         "sponsor": {
           "title": "ModelGo built in",
           "body": "One API key for leading models. Up to $25 bonus on first top-up.",
@@ -94137,17 +94143,31 @@ function normalizeSponsorValue(raw) {
   };
 }
 function getReleaseEntry(version2, releases = RELEASE_NOTES) {
-  const clean = cleanSemver(version2);
-  if (clean === null || !Array.isArray(releases)) return null;
-  return releases.find((entry) => cleanSemver(entry?.version) === clean) ?? null;
+  const parsed = parseSemver(version2);
+  if (parsed === null || !Array.isArray(releases)) return null;
+  const exact = releases.find((entry) => cleanSemver(entry?.version) === parsed.clean);
+  if (exact) return exact;
+  if (parsed.pre !== null) {
+    const base = `${parsed.major}.${parsed.minor}.${parsed.patch}`;
+    return releases.find((entry) => cleanSemver(entry?.version) === base) ?? null;
+  }
+  return null;
 }
 function pendingReleaseVersions({ current: current2, lastSeenVersion = null, releases = RELEASE_NOTES } = {}) {
-  const cur = cleanSemver(current2);
-  if (cur === null || !Array.isArray(releases) || releases.length === 0) return [];
+  const curParsed = parseSemver(current2);
+  if (curParsed === null || !Array.isArray(releases) || releases.length === 0) return [];
+  const cur = curParsed.clean;
   const seen = lastSeenVersion === null || lastSeenVersion === void 0 || lastSeenVersion === "" ? null : cleanSemver(lastSeenVersion);
   if (seen !== null && compareSemver(cur, seen) <= 0) return [];
   const match = getReleaseEntry(cur, releases);
-  return match ? [match.version] : [];
+  if (!match) return [];
+  if (seen !== null && curParsed.pre !== null && cleanSemver(match.version) !== cur) {
+    const seenMatch = getReleaseEntry(seen, releases);
+    if (seenMatch !== null && cleanSemver(seenMatch.version) === cleanSemver(match.version)) {
+      return [];
+    }
+  }
+  return [cur];
 }
 function normalizeNoteValue(value) {
   if (Array.isArray(value)) {
