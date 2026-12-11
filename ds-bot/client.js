@@ -28519,7 +28519,7 @@ function runStatsOf(values) {
   }
   return shown;
 }
-var MENTION_ORIGIN, DRIVE_BACKSLASH_PATH, isEscaped, lineEnd, isBlankLine, WINDOWS_DRIVE_LINK_RE, MAX_DATE_MS, dateFormatters, clock, midnight, daysBefore, contentText, HEADER, currentPart, stripHeader, toolName, RELAY_ROLES, isRelayContext, stepShows, stepHasReasoning, relayPart, formatTokens;
+var MENTION_ORIGIN, DRIVE_BACKSLASH_PATH, isEscaped, lineEnd, isBlankLine, WINDOWS_DRIVE_LINK_RE, MAX_DATE_MS, dateFormatters, clock, midnight, daysBefore, contentText, HEADER, currentPart, SCHEDULE_CHANGE_FIRST_LINE, isScheduleChangeText, stripHeader, toolName, RELAY_ROLES, isRelayContext, stepShows, stepHasReasoning, relayPart, formatTokens;
 var init_text = __esm({
   "src/client/text.js"() {
     init_i18n();
@@ -28546,6 +28546,8 @@ var init_text = __esm({
     contentText = (content) => (content ?? []).filter((block) => block?.type === "text").map((block) => typeof block.text === "string" ? stripToolCallTags(block.text) : "").join("\n");
     HEADER = /^\[(Message from|Reply from|Work(?:\s+#W\d+)?(?:\s+from|\s+completed\s+by|\s+cancelled\s+by|\s+·)|Note from|Stopped by|Waiting given up|Group chat|Group post from|Bot team setup|Handoff · part|Secret card)(?:[^\r\n]*\]\r?\n|[^\]\r\n]*\])/;
     currentPart = (bot) => bot.sessionId ?? bot.id;
+    SCHEDULE_CHANGE_FIRST_LINE = /^\[SCHEDULE CHANGE\](?:\r?\n|$)/;
+    isScheduleChangeText = (text) => SCHEDULE_CHANGE_FIRST_LINE.test(String(text ?? "").trimStart());
     stripHeader = (text) => text.replace(HEADER, "");
     toolName = (root) => root.name || root.call?.name;
     RELAY_ROLES = /* @__PURE__ */ new Set(["request", "reply", "stopped", "ask_back", "answer"]);
@@ -68299,6 +68301,7 @@ function TriggerCell({ node, sessionId, openFile, useRoster, useSessions, useTur
       });
     }
     if (source.kind === "schedule") {
+      if (isScheduleChangeText(contentText(data.content))) return null;
       const prompts = reminderPrompts(contentText(data.content));
       return (0, import_react56.createElement)("div", { className: "bt-event" }, prompts.length > 0 ? t("Scheduled task: {text}", { text: prompts.join(" · ").slice(0, 80) }) : t("Routine started"));
     }
@@ -68758,6 +68761,7 @@ function RelayEvent({ reply, bot, room: room2, sessionId, actions, latestPaused 
     return (0, import_react56.createElement)("div", { className: "bt-event" }, reply.text);
   }
   if (reply.kind === "schedule") {
+    if (isScheduleChangeText(reply.text)) return null;
     return (0, import_react56.createElement)("div", { className: "bt-event" }, reply.text ? t("Scheduled task: {text}", { text: reply.text.slice(0, 80) }) : t("Routine started"));
   }
   if (reply.kind === "stopped") {

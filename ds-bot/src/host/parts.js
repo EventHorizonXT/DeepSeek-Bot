@@ -2963,15 +2963,13 @@ export function install(rt) {
     // including prompts the target already claimed out of its inbox before flush failed.
     const { seenTransferIds, seenExchangeIds } = collectTargetSeen(agent)
     const recoveryEntry = recordToolHistoryRecovery ? toolHistoryRecovered.get(target) : undefined
-    // The source owner of a group relay Session carries a roomId and no botId (the room's
-    // own parts in state.rooms[].parts and the switching jobs they spawn). Its inbox can
-    // still hold `[SCHEDULE CHANGE]` notices persisted before schedules.js dropped them
-    // at insertion. Forwarding one would call followup() — a wake — and even though the
-    // insertion filter then removes the copy, DSH still opens the turn the wake reserved,
-    // so the fresh relay part burns a turn boundary and, whenever its clock injection is
-    // due, a whole model step on nothing. The notice is noise the relay never reads: it
-    // is dropped here, beside the working-directory skip, before it can wake anything.
-    const relaySource = owner?.roomId !== undefined && owner?.botId === undefined
+    // A `[SCHEDULE CHANGE]` notice declares itself "not a delivery of the task and needs
+    // no action", and the wake gate in schedules.js collapses any batch whose only waking
+    // input is one — so a forwarded notice can never do anything but burn a turn boundary
+    // on the fresh part. It is dropped here, beside the working-directory skip, before it
+    // can wake anything, on every Session kind: relay Sessions never read it at all, and
+    // on a Bot's own chat it only ever repeats the migration the switch itself performs.
+    // Genuine [SCHEDULE REMINDER] deliveries are never matched and always hand on.
     let flushNeeded = false
     for (const [index, message] of messages.entries()) {
       if (onForwarded && index > 0) {
@@ -2985,7 +2983,7 @@ export function install(rt) {
       // DSH's notice of a folder change is about the Session it was queued in; the part
       // that goes on has its own folder, which its handoff names.
       if (kind === 'working-directory') continue
-      if (relaySource && isScheduleChangeNotice(message)) continue
+      if (isScheduleChangeNotice(message)) continue
       if (recoveryEntry !== undefined) addToolHistoryRecoveryKeys(recoveryEntry.forwardedTransferIds, message)
       const explicitTransfer = message.source?.transferId
       const key = transferKeyOf(message)
@@ -3063,23 +3061,16 @@ export function install(rt) {
   const removeForMove = (agent, messages) => {
     for (const message of messages) removeMessageForMove(agent, message)
   }
-  const isRelayAgent = (agent) => {
-    const id = agent?.id
-    if (typeof id !== 'string' || id === '') return false
-    if (rt.roomOf(id) !== undefined) return true
-    const past = rt.pastOwners?.get?.(id)
-    return past !== undefined && past.roomId !== undefined && past.botId === undefined
-  }
   const wake = (agent, priorityIds) => {
     const pending = [...agent.inbox.nextStep, ...agent.inbox.nextTurn]
     removeForMove(agent, pending)
-    // Drop any remaining pre-upgrade [SCHEDULE CHANGE] notices on relay sessions before
-    // choosing which remaining item receives wakeup=true; otherwise a second consecutive
-    // notice would consume wakeup=true and get deleted on insert, leaving real reminders
-    // behind it re-enqueued with wakeup=false and stranded.
-    const kept = isRelayAgent(agent)
-      ? pending.filter(message => !isScheduleChangeNotice(message))
-      : pending
+    // Drop any remaining pre-upgrade [SCHEDULE CHANGE] notices on every session before
+    // choosing which remaining item receives wakeup=true. On a relay a notice would
+    // consume wakeup=true and get deleted on insert, stranding real reminders re-enqueued
+    // behind it with wakeup=false; on a Bot's own chat the admission gate collapses it
+    // anyway, so waking on it would burn a bare turn boundary for nothing. Genuine
+    // [SCHEDULE REMINDER] deliveries are never matched.
+    const kept = pending.filter(message => !isScheduleChangeNotice(message))
     const silent = kept.filter(isSilentRelay)
     const active = kept.filter(message => !isSilentRelay(message))
     // Keep PAUSE_NOTE and rolled-back turn input ahead of newer steered follow-ups in next-step.
@@ -6403,10 +6394,17 @@ export function install(rt) {
       } else if (source?.kind === SOURCE_KIND && source.handoff !== true && source.deferred !== true && source.silent !== true && ['request', 'reply', 'report', 'stopped', 'ask_back', 'answer'].includes(source.role)) {
         stamp(event, { kind: 'event', role: source.role, botId: source.senderSessionId ?? null, name: source.senderName ?? null, roomId: source.roomId ?? null, time: event.time })
       } else if (source?.kind === 'schedule') {
-        const text = textOf(rt.projectScheduleContent(partId, event.data.content))
-        const prompts = reminderPrompts(text)
-        stamp(event, { kind: 'event', role: 'schedule',
-          text: text === '[hidden until vault unlocks]' ? text : prompts.join(' · ').slice(0, 120), time: event.time })
+        // An administrative [SCHEDULE CHANGE] sync declares itself "not a delivery of
+        // the task": it never earns a transcript row — the fake "Routine started" line
+        // it used to surface as is exactly the noise the wake gate now refuses to burn
+        // a model step on. Genuine [SCHEDULE REMINDER] deliveries frame their prompts
+        // as JSON fields, so this first-line test can never swallow one.
+        if (!isScheduleChangeNotice({ source, content: event.data.content })) {
+          const text = textOf(rt.projectScheduleContent(partId, event.data.content))
+          const prompts = reminderPrompts(text)
+          stamp(event, { kind: 'event', role: 'schedule',
+            text: text === '[hidden until vault unlocks]' ? text : prompts.join(' · ').slice(0, 120), time: event.time })
+        }
       }
     }
     for (const entry of presented) {
