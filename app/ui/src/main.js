@@ -120,9 +120,14 @@ void initialSystemLanguage.then(async () => {
   // already-prefetched state and session streams connect without waiting for post-paint useEffect.
   const team = createTeam({
     onPluginsChange: ({ action } = {}) => import('./ui-plugin-loader.js')
-      .then(mod => (action === 'pluginsRetry'
-        ? mod.reloadExternalUiPlugins?.(pluginRuntime)
-        : mod.syncExternalUiPlugins?.(pluginRuntime)))
+      .then(async (mod) => {
+        const meta = action === 'pluginsRetry'
+          ? await mod.reloadExternalUiPlugins?.(pluginRuntime)
+          : await mod.syncExternalUiPlugins?.(pluginRuntime)
+        if (typeof meta?.error === 'string' && meta.error.trim() !== '') {
+          noteClientError('ui-plugin-loader', new Error(meta.error))
+        }
+      })
       .catch((err) => {
         console.error('ds-bot: failed to sync external UI plugins', err)
         noteClientError('ui-plugin-loader', err)
