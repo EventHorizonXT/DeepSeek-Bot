@@ -28519,7 +28519,7 @@ function runStatsOf(values) {
   }
   return shown;
 }
-var MENTION_ORIGIN, DRIVE_BACKSLASH_PATH, isEscaped, lineEnd, isBlankLine, WINDOWS_DRIVE_LINK_RE, MAX_DATE_MS, dateFormatters, clock, midnight, daysBefore, contentText, HEADER, currentPart, stripHeader, toolName, RELAY_ROLES, isRelayContext, stepShows, stepHasReasoning, relayPart, formatTokens;
+var MENTION_ORIGIN, DRIVE_BACKSLASH_PATH, isEscaped, lineEnd, isBlankLine, WINDOWS_DRIVE_LINK_RE, MAX_DATE_MS, dateFormatters, clock, midnight, daysBefore, contentText, HEADER, currentPart, SCHEDULE_CHANGE_FIRST_LINE, isScheduleChangeText, stripHeader, toolName, RELAY_ROLES, isRelayContext, stepShows, stepHasReasoning, relayPart, formatTokens;
 var init_text = __esm({
   "src/client/text.js"() {
     init_i18n();
@@ -28546,6 +28546,8 @@ var init_text = __esm({
     contentText = (content) => (content ?? []).filter((block) => block?.type === "text").map((block) => typeof block.text === "string" ? stripToolCallTags(block.text) : "").join("\n");
     HEADER = /^\[(Message from|Reply from|Work(?:\s+#W\d+)?(?:\s+from|\s+completed\s+by|\s+cancelled\s+by|\s+·)|Note from|Stopped by|Waiting given up|Group chat|Group post from|Bot team setup|Handoff · part|Secret card)(?:[^\r\n]*\]\r?\n|[^\]\r\n]*\])/;
     currentPart = (bot) => bot.sessionId ?? bot.id;
+    SCHEDULE_CHANGE_FIRST_LINE = /^\[SCHEDULE CHANGE\](?:\r?\n|$)/;
+    isScheduleChangeText = (text) => SCHEDULE_CHANGE_FIRST_LINE.test(String(text ?? "").trimStart());
     stripHeader = (text) => text.replace(HEADER, "");
     toolName = (root) => root.name || root.call?.name;
     RELAY_ROLES = /* @__PURE__ */ new Set(["request", "reply", "stopped", "ask_back", "answer"]);
@@ -68395,7 +68397,7 @@ function describeTarget(target, roster, agent) {
   const providerLabel3 = agent?.name ?? served?.providerName ?? provider;
   return { name, provider: providerLabel3 };
 }
-function EngineSwitchConfirm({ bot, roster, target, agent, busy = false, onConfirm, onCancel }) {
+function EngineSwitchConfirm({ bot, roster, target, agent, busy = false, compact: compact2 = false, onConfirm, onCancel }) {
   if (!target) return null;
   const local = isLocalRoute(target);
   const info = describeTarget(target, roster, agent);
@@ -68407,7 +68409,17 @@ function EngineSwitchConfirm({ bot, roster, target, agent, busy = false, onConfi
       role: "group",
       "aria-label": t("Change what {name} runs on?", { name: bot.name })
     },
-    (0, import_react42.createElement)(
+    compact2 ? (0, import_react42.createElement)(
+      "div",
+      { className: "bt-runmode-head" },
+      (0, import_react42.createElement)("div", { className: "bt-runmode-title" }, t("Change what {name} runs on?", { name: bot.name })),
+      summary ? (0, import_react42.createElement)(
+        "div",
+        { className: "bt-runmode-target" },
+        local ? (0, import_react42.createElement)(AgentLogo, { route: routeOf(target), name: info.provider, size: 16, className: "bt-runmode-logo" }) : null,
+        (0, import_react42.createElement)("span", { className: "bt-runmode-target-text" }, summary)
+      ) : null
+    ) : (0, import_react42.createElement)(
       "div",
       { className: "bt-runmode-head" },
       local ? (0, import_react42.createElement)(AgentLogo, { route: routeOf(target), name: info.provider, size: 22, className: "bt-runmode-logo" }) : null,
@@ -68468,6 +68480,15 @@ var AGENT_CARDS_CSS = `
 .bt-runmode-notes{display:flex;flex-direction:column;gap:4px;margin:0;padding:0 0 0 16px;font-size:12px;line-height:17px;color:var(--bt-ink-2)}
 .bt-runmode-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:2px}
 .bt-runmode-go{height:28px;min-width:0;padding:0 12px;font-size:12px;font-weight:500}
+.bt-runmode.bt-runmode-drawer{gap:0;padding:0}
+.bt-runmode-drawer>.bt-runmode-confirm{gap:10px;padding:14px 16px 16px;border:0;border-radius:0;background:color-mix(in srgb,var(--bt-hover) 55%,transparent)}
+.bt-runmode-drawer .bt-runmode-head{flex-direction:column;align-items:stretch;gap:5px}
+.bt-runmode-drawer .bt-runmode-logo{width:16px;height:16px;border-radius:4px;font-size:8px}
+.bt-runmode-drawer .bt-runmode-title{line-height:19px;text-wrap:pretty}
+.bt-runmode-drawer .bt-runmode-target{display:flex;align-items:center;gap:6px;font-weight:500;overflow:visible;white-space:normal}
+.bt-runmode-drawer .bt-runmode-target-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-runmode-drawer .bt-runmode-notes{gap:5px;padding-left:14px;line-height:18px;text-wrap:pretty}
+.bt-runmode-drawer .bt-runmode-notes li::marker{color:var(--bt-ink-3)}
 @media (prefers-reduced-motion:reduce){.bt-loading-spin{animation-duration:2s}}
 `;
 
@@ -73805,7 +73826,7 @@ function modelHint(bot, roster) {
   if (bot.appliedModel && bot.appliedModel === bot.model) return "";
   return t("Applies from the next message.");
 }
-function RunModeCard({ bot, roster, actions, run: run2, Card: CardBox = SettingCard, disabled = false, hint }) {
+function RunModeCard({ bot, roster, actions, run: run2, Card: CardBox = SettingCard, disabled = false, hint, drawer = false }) {
   const [staged, setStaged] = (0, import_react54.useState)(null);
   const [confirming, setConfirming] = (0, import_react54.useState)(false);
   const confirmGenRef = (0, import_react54.useRef)(0);
@@ -73830,10 +73851,26 @@ function RunModeCard({ bot, roster, actions, run: run2, Card: CardBox = SettingC
     });
   };
   const open = staged !== null;
+  const modelMenu = (0, import_react54.createElement)(ModelMenu, {
+    bot,
+    roster,
+    actions,
+    run: run2,
+    disabled: disabled || confirming,
+    allowEngineSwitch: true,
+    onStageEngineSwitch: (next) => {
+      if (!confirming) setStaged(next ?? null);
+    }
+  });
   return (0, import_react54.createElement)(
     CardBox,
     { title: t("Model") },
-    (0, import_react54.createElement)(
+    drawer ? (0, import_react54.createElement)(
+      "div",
+      { className: "bt-set-row bt-bs-row bt-bs-stack bt-runmode-drawer-row" },
+      modelMenu,
+      hint ? (0, import_react54.createElement)("span", { className: "bt-set-hint bt-runmode-drawer-hint" }, hint) : null
+    ) : (0, import_react54.createElement)(
       "div",
       { className: "bt-set-row bt-bs-row" },
       (0, import_react54.createElement)(
@@ -73842,30 +73879,21 @@ function RunModeCard({ bot, roster, actions, run: run2, Card: CardBox = SettingC
         (0, import_react54.createElement)("span", { className: "bt-bs-label" }, engineName),
         hint ? (0, import_react54.createElement)("span", { className: "bt-set-hint" }, hint) : null
       ),
-      (0, import_react54.createElement)(ModelMenu, {
-        bot,
-        roster,
-        actions,
-        run: run2,
-        disabled: disabled || confirming,
-        allowEngineSwitch: true,
-        onStageEngineSwitch: (next) => {
-          if (!confirming) setStaged(next ?? null);
-        }
-      })
+      modelMenu
     ),
     (0, import_react54.createElement)(
       Collapse,
       { open },
       open ? (0, import_react54.createElement)(
         "div",
-        { className: "bt-runmode" },
+        { className: drawer ? "bt-runmode bt-runmode-drawer" : "bt-runmode" },
         (0, import_react54.createElement)(EngineSwitchConfirm, {
           bot,
           roster,
           target: staged.target,
           agent: staged.agent,
           busy: confirming,
+          compact: drawer,
           onConfirm: confirm,
           onCancel: () => setStaged(null)
         })
@@ -74026,7 +74054,7 @@ function deleteConsequences(bot, roster) {
   if (orphaned.length === 0) return [];
   return [t("{names} will have no admin.", { names: orphaned.map((room2) => room2.name).join(", ") })];
 }
-function BotSettingsForm({ bot, roster, actions, run: run2 }) {
+function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false }) {
   const readOnly = Boolean(roster?.readOnly);
   const [editing, setEditing] = (0, import_react54.useState)(false);
   const [editorShown, editorLeaving] = useLinger(editing && !readOnly, 120);
@@ -74101,7 +74129,7 @@ function BotSettingsForm({ bot, roster, actions, run: run2 }) {
       (0, import_react54.createElement)(Row, { label: t("Name") }, (0, import_react54.createElement)(InlineText, { label: t("Name"), value: bot.name, placeholder: "Bob", required: true, maxLength: 40, disabled: readOnly, onSave: (name) => save({ name }) })),
       (0, import_react54.createElement)(Row, { label: t("Label"), hint: t("Optional. Shown under the name.") }, (0, import_react54.createElement)(InlineText, { label: t("Label"), value: bot.role, placeholder: t("Research, admin…"), maxLength: 24, disabled: readOnly, onSave: (role) => save({ role }) }))
     ),
-    (0, import_react54.createElement)(RunModeCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly, hint: modelNote }),
+    (0, import_react54.createElement)(RunModeCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly, hint: modelNote, drawer }),
     !botEngineOf(bot) ? (0, import_react54.createElement)(
       SettingCard,
       { title: t("Agent preset") },
@@ -74257,6 +74285,9 @@ label.bt-bs-row{cursor:text}
 .bt-bs-input:focus{background:var(--bt-main);border-color:var(--bt-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--bt-accent) 22%,transparent);text-align:left}
 .bt-bs-input::placeholder{color:var(--bt-ink-3)}
 .bt-bs-stack{flex-direction:column;align-items:stretch;gap:8px}
+.bt-bs-row.bt-runmode-drawer-row{gap:6px}
+.bt-bs-row.bt-runmode-drawer-row>.bt-model-trigger{flex:none;width:100%;min-width:0;max-width:100%;box-sizing:border-box;justify-content:space-between;padding:6px 10px 6px 12px}
+.bt-runmode-drawer-hint{padding:0 2px}
 .bt-bs-area{flex:none;width:100%;min-width:0;max-width:100%;min-height:112px;height:auto;margin:0;padding:8px 11px;border:.5px solid var(--bt-line-2);background:var(--bt-card);line-height:19px;text-align:left;resize:vertical}
 .bt-bs-area:hover:not(:focus){background:var(--bt-card);border-color:color-mix(in srgb,var(--bt-ink) 24%,transparent)}
 .bt-bs-danger .bt-bs-label{color:var(--bt-danger)}
@@ -79926,6 +79957,7 @@ function TriggerCell({ node, sessionId, openFile, useRoster, useSessions, useTur
       });
     }
     if (source.kind === "schedule") {
+      if (isScheduleChangeText(contentText(data.content))) return null;
       const prompts = reminderPrompts(contentText(data.content));
       return (0, import_react63.createElement)("div", { className: "bt-event" }, prompts.length > 0 ? t("Scheduled task: {text}", { text: prompts.join(" · ").slice(0, 80) }) : t("Routine started"));
     }
@@ -80385,6 +80417,7 @@ function RelayEvent({ reply, bot, room: room2, sessionId, actions, latestPaused 
     return (0, import_react63.createElement)("div", { className: "bt-event" }, reply.text);
   }
   if (reply.kind === "schedule") {
+    if (isScheduleChangeText(reply.text)) return null;
     return (0, import_react63.createElement)("div", { className: "bt-event" }, reply.text ? t("Scheduled task: {text}", { text: reply.text.slice(0, 80) }) : t("Routine started"));
   }
   if (reply.kind === "stopped") {
@@ -104848,11 +104881,14 @@ var RELEASE_NOTES = [
     "notes": {
       "zh": {
         "items": [
-          "设置 → 模型新增多款热门服务商预设，填 Key 即可快速接入",
-          "侧边栏置顶 Bot 与群聊支持拖拽排序，常用对话一目了然",
-          "优化列表悬停与聊天区渲染性能，打字和切聊更流畅"
+          "设置 → 模型新增多款服务商预设，支持在线拉取模型与一键测试连接",
+          "新增代码模式与脚本定时任务，Bot 可在隔离沙箱内高效执行多步操作",
+          "新增内置 X 连接器与独立对话脉络图、本地网页实时预览侧栏",
+          "审批、选模型与群成员状态统一进对话卡片与灵动岛，聊天界面更清爽",
+          "侧栏置顶支持拖拽排序，发消息秒清输入框且失败可无损重试，切聊更流畅",
+          "桌面端支持第三方界面插件与授权确认，手机端支持选文档并优化传图"
         ],
-        "intro": "新增多款主流模型服务商预设，侧栏支持拖拽排序，切聊更顺滑。",
+        "intro": "卡片与灵动岛全面统一，新增代码模式、X 连接器与实时预览。",
         "sponsor": {
           "title": "ModelGo 已内置",
           "body": "一个 API Key 畅用主流顶尖模型，首充最高赠 $25。",
@@ -104862,11 +104898,14 @@ var RELEASE_NOTES = [
       },
       "en": {
         "items": [
-          "Settings → Models now includes popular provider presets so you can connect with just an API key",
-          "Drag to reorder pinned Bots and groups in the sidebar",
-          "Smoother hover and typing performance across the sidebar and chat view"
+          "Settings → Models adds popular provider presets, live model fetch, and one-click connection tests",
+          "Added Code Mode and scheduled check scripts so Bots can run multi-step tasks in an isolated sandbox",
+          "Added the built-in X connector, Thread Map timeline, and a localhost Live Preview side panel",
+          "Unified approvals, model picks, and member status into inline cards and the Dynamic Island",
+          "Drag to reorder pinned chats, instant composer clear with safe retry, and smoother rendering",
+          "Added desktop third-party UI plugins with consent checks, plus Android document picker and faster media"
         ],
-        "intro": "Built-in popular model provider presets, drag-to-reorder pinned chats, and smoother rendering.",
+        "intro": "Unified cards and Dynamic Island, plus Code Mode, X connector, and Live Preview.",
         "sponsor": {
           "title": "ModelGo built in",
           "body": "One API key for leading models. Up to $25 bonus on first top-up.",
@@ -105793,17 +105832,31 @@ function normalizeSponsorValue(raw) {
   };
 }
 function getReleaseEntry(version2, releases = RELEASE_NOTES) {
-  const clean = cleanSemver(version2);
-  if (clean === null || !Array.isArray(releases)) return null;
-  return releases.find((entry) => cleanSemver(entry?.version) === clean) ?? null;
+  const parsed = parseSemver(version2);
+  if (parsed === null || !Array.isArray(releases)) return null;
+  const exact = releases.find((entry) => cleanSemver(entry?.version) === parsed.clean);
+  if (exact) return exact;
+  if (parsed.pre !== null) {
+    const base = `${parsed.major}.${parsed.minor}.${parsed.patch}`;
+    return releases.find((entry) => cleanSemver(entry?.version) === base) ?? null;
+  }
+  return null;
 }
 function pendingReleaseVersions({ current: current2, lastSeenVersion = null, releases = RELEASE_NOTES } = {}) {
-  const cur = cleanSemver(current2);
-  if (cur === null || !Array.isArray(releases) || releases.length === 0) return [];
+  const curParsed = parseSemver(current2);
+  if (curParsed === null || !Array.isArray(releases) || releases.length === 0) return [];
+  const cur = curParsed.clean;
   const seen = lastSeenVersion === null || lastSeenVersion === void 0 || lastSeenVersion === "" ? null : cleanSemver(lastSeenVersion);
   if (seen !== null && compareSemver(cur, seen) <= 0) return [];
   const match = getReleaseEntry(cur, releases);
-  return match ? [match.version] : [];
+  if (!match) return [];
+  if (seen !== null && curParsed.pre !== null && cleanSemver(match.version) !== cur) {
+    const seenMatch = getReleaseEntry(seen, releases);
+    if (seenMatch !== null && cleanSemver(seenMatch.version) === cleanSemver(match.version)) {
+      return [];
+    }
+  }
+  return [cur];
 }
 function normalizeNoteValue(value) {
   if (Array.isArray(value)) {
@@ -116372,7 +116425,7 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
         "div",
         { key: "set-body", className: "bt-drawer-body bt-set-body", "data-move": move },
         errorLine,
-        bot ? (0, import_react133.createElement)(BotSettingsForm, { key: bot.id, bot, roster, actions, run: run2 }) : (0, import_react133.createElement)(GroupSettingsForm, { room: room2, roster, actions, run: run2, onDeleted: close })
+        bot ? (0, import_react133.createElement)(BotSettingsForm, { key: bot.id, bot, roster, actions, run: run2, drawer: true }) : (0, import_react133.createElement)(GroupSettingsForm, { room: room2, roster, actions, run: run2, onDeleted: close })
       )
     ];
   }
