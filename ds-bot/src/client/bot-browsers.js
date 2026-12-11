@@ -8,7 +8,6 @@
 // stays the same) but hidden.
 
 import { READ_PAGE_SCRIPT } from './read-page.js'
-import { sanitizeErrorSource } from './browser-preview.js'
 import { setEntry, sharedMap } from './shared-map.js'
 import { STORAGE } from './storage.js'
 
@@ -41,6 +40,20 @@ const EMPTY = {
 const MAX_CONSOLE_ERRORS = 20
 const CLASSIC_BROWSER_OWNER = 'classic'
 const normalizeGuestUrl = url => (!url || url === 'about:blank' || String(url).startsWith('about:blank#') ? '' : String(url))
+const sanitizeErrorSource = (rawSource) => {
+  if (typeof rawSource !== 'string') return ''
+  const trimmed = rawSource.trim()
+  if (trimmed === '') return ''
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed)
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? `${parsed.origin}${parsed.pathname}` : ''
+    } catch {
+      return ''
+    }
+  }
+  return trimmed.split(/[?#]/)[0]
+}
 const normalizeViewChange = (change) => {
   if (!change || typeof change !== 'object') return change
   const next = { ...change }
