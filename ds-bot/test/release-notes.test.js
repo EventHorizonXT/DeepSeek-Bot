@@ -97,10 +97,14 @@ test('validateReleaseNotes enforces plain, scannable user-facing copy for v0.4.7
     { version: '0.4.7', date: '2026-12-04', notes: { zh: { intro: '这是一段过长的开场介绍文字写了一大堆东西已经超过弹窗一屏简洁导语的上限了', items: ['短句'] } } },
   ]), /intro is too long/)
 
-  // Rejects more than 7 items on v0.4.7+.
+  // Rejects more than 20 items on v0.4.7+.
   assert.throws(() => validateReleaseNotes([
-    { version: '0.4.7', date: '2026-12-04', notes: { zh: ['一', '二', '三', '四', '五', '六', '七', '八'] } },
-  ]), /max 7/)
+    {
+      version: '0.4.7',
+      date: '2026-12-04',
+      notes: { zh: Array.from({ length: 21 }, (_, idx) => `条目 ${idx + 1}`) },
+    },
+  ]), /max 20/)
 
   // Historical entries <= 0.4.6 remain accepted without rewriting history.
   const legacy = validateReleaseNotes([
