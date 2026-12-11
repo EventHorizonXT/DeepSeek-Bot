@@ -1492,9 +1492,15 @@ test('preview emulation cleanly resets Bot CDP domains on hold() and absorbs deb
   assert.equal(manager.sync('a')[0].previewAppearance, 'dark')
   assert.equal(changes.slice(changesBeforeSwitchFail).at(-1)?.previewAppearance, 'dark')
 
-  // While picking is active, before-input-event blocks page keyboard shortcuts (Enter/Space/Escape) at the Chromium host boundary.
+  // While picking is active, before-input-event blocks page keyboard shortcuts at the Chromium host boundary,
+  // keeps blocking until the async cancel script settles, and swallows the Escape keyUp that followed Escape keyDown.
   const executedScripts = []
-  wc2.executeJavaScript = async (script) => { executedScripts.push(script); return true }
+  let releaseCancel
+  wc2.executeJavaScript = async (script) => {
+    executedScripts.push(script)
+    await new Promise(resolve => { releaseCancel = resolve })
+    return true
+  }
   await manager.operate('a', 'preview', { tabId: 'P2', options: { picking: true } })
   let enterPrevented = false
   wc2.emit('before-input-event', { preventDefault() { enterPrevented = true } }, { type: 'keyDown', key: 'Enter' })
@@ -1503,8 +1509,42 @@ test('preview emulation cleanly resets Bot CDP domains on hold() and absorbs deb
   wc2.emit('before-input-event', { preventDefault() { escPrevented = true } }, { type: 'keyDown', key: 'Escape' })
   assert.equal(escPrevented, true)
   assert.ok(executedScripts.some(s => s.includes('__dsbPickerCancel')))
-  // After Escape cancels picking, subsequent normal keys pass through untouched.
+  // Before cancel finishes, another key is still blocked.
+  let midCancelPrevented = false
+  wc2.emit('before-input-event', { preventDefault() { midCancelPrevented = true } }, { type: 'keyDown', key: ' ' })
+  assert.equal(midCancelPrevented, true)
+  releaseCancel()
+  await flushMicrotasks()
+  // The Escape keyUp paired with the cancelling keyDown is still swallowed.
+  let escUpPrevented = false
+  wc2.emit('before-input-event', { preventDefault() { escUpPrevented = true } }, { type: 'keyUp', key: 'Escape' })
+  assert.equal(escUpPrevented, true)
+  // After cancel settles and Escape keyUp is consumed, normal keys pass through untouched.
   let normalPrevented = false
   wc2.emit('before-input-event', { preventDefault() { normalPrevented = true } }, { type: 'keyDown', key: 'a' })
   assert.equal(normalPrevented, false)
+
+  // Concurrent dark -> system appearance changes serialize so the trailing 'system' clears the dark override.
+  await manager.hold('a', true)
+  let releaseDark
+  const darkCalls = []
+  wc2.debugger.sendCommand = async (method, params) => {
+    darkCalls.push({ method, params })
+    if (method === 'Emulation.setEmulatedMedia' && params?.features?.[0]?.value === 'dark') {
+      await new Promise(resolve => { releaseDark = resolve })
+    }
+    return { method }
+  }
+  await manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'system' } })
+  const pDark = manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'dark' } })
+  await waitUntil(() => typeof releaseDark === 'function', 'dark emulation command did not start')
+  const pSys = manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'system' } })
+  releaseDark()
+  await Promise.all([pDark, pSys])
+  assert.equal(manager.sync('a')[0].previewAppearance, 'system')
+  assert.deepEqual(darkCalls.at(-1), {
+    method: 'Emulation.setEmulatedMedia',
+    params: { features: [] },
+  })
+  assert.equal(wc2.debugger.attached, false)
 })

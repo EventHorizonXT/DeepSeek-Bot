@@ -179,7 +179,10 @@ export class BotViews {
       previewAppearance: dormant?.previewAppearance ?? 'system',
       previewZoom: dormant?.previewZoom ?? 1,
       previewEmulationGen: 0,
+      previewEmulationQueue: Promise.resolve(),
       picking: false,
+      pickingGen: 0,
+      suppressNextEscUp: false,
       consoleErrors: [],
       consolePublishTimer: null,
       initialLoading: false, rawInitialLoad: Promise.resolve(), initialLoad: Promise.resolve(),
@@ -246,6 +249,8 @@ export class BotViews {
       if (event.isMainFrame && !event.isSameDocument) {
         entry.error = null
         entry.picking = false
+        entry.pickingGen += 1
+        entry.suppressNextEscUp = false
         entry.consoleErrors = []
         if (entry.consolePublishTimer !== null) {
           clearTimeout(entry.consolePublishTimer)
@@ -268,13 +273,23 @@ export class BotViews {
     })
     contents.on('will-attach-webview', event => event.preventDefault())
     contents.on('before-input-event', (event, input) => {
+      const type = String(input?.type ?? '')
+      if (entry.suppressNextEscUp && input?.key === 'Escape' && type === 'keyUp') {
+        entry.suppressNextEscUp = false
+        event.preventDefault()
+        return
+      }
       if (entry.picking) {
-        const type = String(input?.type ?? '')
         if (type === 'keyDown' || type === 'rawKeyDown' || type === 'keyUp' || type === 'char') {
           event.preventDefault()
           if (input?.key === 'Escape' && (type === 'keyDown' || type === 'rawKeyDown')) {
-            entry.picking = false
-            void Promise.resolve(contents.executeJavaScript('try{window.__dsbPickerCancel?.()}catch{}')).catch(() => {})
+            const gen = entry.pickingGen
+            entry.suppressNextEscUp = true
+            void Promise.resolve(contents.executeJavaScript('try{window.__dsbPickerCancel?.()}catch{}'))
+              .catch(() => {})
+              .finally(() => {
+                if (entry.pickingGen === gen) entry.picking = false
+              })
           }
           return
         }
@@ -470,6 +485,8 @@ export class BotViews {
           let stateChanged = false
           if (typeof options.picking === 'boolean') {
             entry.picking = options.picking
+            entry.pickingGen += 1
+            if (options.picking) entry.suppressNextEscUp = false
           }
           if (options.clearErrors === true) {
             if (entry.consolePublishTimer !== null) {
@@ -1050,30 +1067,28 @@ export class BotViews {
     entry.debuggerAttached = true
   }
 
-  async #applyPreviewEmulation(entry, mode) {
+  #applyPreviewEmulation(entry, mode) {
     const gen = ++entry.previewEmulationGen
-    const contents = entry.view.webContents
-    if (contents.isDestroyed() || !contents.debugger || typeof contents.debugger.sendCommand !== 'function') {
-      if (gen === entry.previewEmulationGen) {
+    const run = async () => {
+      if (gen !== entry.previewEmulationGen) return
+      if (this.#views.get(entry.tabId) !== entry) return
+      const contents = entry.view.webContents
+      if (contents.isDestroyed() || !contents.debugger || typeof contents.debugger.sendCommand !== 'function') {
         entry.previewEmulating = false
         entry.previewAppearance = 'system'
+        return
       }
-      return
-    }
-    if (mode === 'light' || mode === 'dark') {
-      const prevEmulating = entry.previewEmulating
-      const prevAppearance = entry.previewAppearance
-      try {
-        this.#ensureDebugger(entry)
-        if (gen !== entry.previewEmulationGen) return
-        await contents.debugger.sendCommand('Emulation.setEmulatedMedia', {
-          features: [{ name: 'prefers-color-scheme', value: mode }],
-        })
-        if (gen !== entry.previewEmulationGen) return
-        entry.previewEmulating = true
-        entry.previewAppearance = mode
-      } catch {
-        if (gen === entry.previewEmulationGen) {
+      if (mode === 'light' || mode === 'dark') {
+        const prevEmulating = entry.previewEmulating
+        const prevAppearance = entry.previewAppearance
+        try {
+          this.#ensureDebugger(entry)
+          await contents.debugger.sendCommand('Emulation.setEmulatedMedia', {
+            features: [{ name: 'prefers-color-scheme', value: mode }],
+          })
+          entry.previewEmulating = true
+          entry.previewAppearance = mode
+        } catch {
           const stillAttached = entry.debuggerAttached || contents.debugger.isAttached?.() === true
           if (entry.sessions.size > 0 && prevEmulating && stillAttached) {
             entry.previewEmulating = true
@@ -1083,35 +1098,37 @@ export class BotViews {
             entry.previewAppearance = 'system'
             this.#releaseDebugger(entry)
           }
-          this.#publishTransient(entry)
+          if (gen === entry.previewEmulationGen) this.#publishTransient(entry)
         }
+        return
       }
-      return
-    }
-    const prevAppearance = entry.previewAppearance
-    const wasEmulating = entry.previewEmulating
-    if (wasEmulating && (entry.debuggerAttached || contents.debugger.isAttached?.() === true)) {
-      let cleared = true
-      try {
-        await contents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] })
-      } catch {
-        cleared = false
-      }
-      if (gen !== entry.previewEmulationGen) return
-      if (!cleared && entry.sessions.size > 0) {
-        // Bot still owns the CDP session so we cannot detach; keep the real emulated state.
-        entry.previewEmulating = true
-        entry.previewAppearance = prevAppearance
-        this.#publishTransient(entry)
+      const prevAppearance = entry.previewAppearance
+      const wasEmulating = entry.previewEmulating
+      if (wasEmulating && (entry.debuggerAttached || contents.debugger.isAttached?.() === true)) {
+        let cleared = true
+        try {
+          await contents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] })
+        } catch {
+          cleared = false
+        }
+        if (!cleared && entry.sessions.size > 0) {
+          // Bot still owns the CDP session so we cannot detach; keep the real emulated state.
+          entry.previewEmulating = true
+          entry.previewAppearance = prevAppearance
+          if (gen === entry.previewEmulationGen) this.#publishTransient(entry)
+          return
+        }
+        entry.previewEmulating = false
+        entry.previewAppearance = 'system'
+        this.#releaseDebugger(entry)
         return
       }
       entry.previewEmulating = false
       entry.previewAppearance = 'system'
-      this.#releaseDebugger(entry)
-      return
     }
-    entry.previewEmulating = false
-    entry.previewAppearance = 'system'
+    const next = entry.previewEmulationQueue.then(run, run)
+    entry.previewEmulationQueue = next.catch(() => {})
+    return next
   }
 
   #releaseDebugger(entry, { resetForPreview = false } = {}) {
