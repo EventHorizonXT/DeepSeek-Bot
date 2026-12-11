@@ -1076,6 +1076,7 @@ export interface HostRuntime {
   onApproval: any
   /** @owner src/host/roster.js */
   onBotDelete: any
+  onRoomDelete: any
   /** @owner src/host/inbox.js */
   onInboxAdded: any
   /** @owner src/host/inbox.js */

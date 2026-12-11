@@ -1443,11 +1443,12 @@ export function assembleTeamActions({
     },
     ...(typeof host.afterPluginsChange === 'function'
       ? Object.fromEntries(
-        ['pluginsInstall', 'pluginsToggle', 'pluginsRemove', 'pluginsUpdate', 'pluginsConsent', 'pluginsSlotSet', 'pluginsRetry']
-          .map(key => [key, (...args) => Promise.resolve(baseActions[key](...args)).then((res) => {
-            host.afterPluginsChange()
+        ['pluginsInstall', 'pluginsToggle', 'pluginsRemove', 'pluginsUpdate', 'pluginsConsent', 'pluginsRetry']
+          .map(key => [key, async (...args) => {
+            const res = await baseActions[key](...args)
+            try { await host.afterPluginsChange({ action: key }) } catch { /* host reports UI plugin sync errors */ }
             return res
-          })]),
+          }]),
       )
       : {}),
 

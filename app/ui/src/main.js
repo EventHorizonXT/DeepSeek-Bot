@@ -118,7 +118,16 @@ void initialSystemLanguage.then(async () => {
   ]).finally(() => { if (localeTimer !== null) clearTimeout(localeTimer) })
   // Start the team store immediately before first render (without blocking FCP) so
   // already-prefetched state and session streams connect without waiting for post-paint useEffect.
-  const team = createTeam()
+  const team = createTeam({
+    onPluginsChange: ({ action } = {}) => import('./ui-plugin-loader.js')
+      .then(mod => (action === 'pluginsRetry'
+        ? mod.reloadExternalUiPlugins?.(pluginRuntime)
+        : mod.syncExternalUiPlugins?.(pluginRuntime)))
+      .catch((err) => {
+        console.error('ds-bot: failed to sync external UI plugins', err)
+        noteClientError('ui-plugin-loader', err)
+      }),
+  })
   let prestartedStop = team.start()
   const safetyTimer = setTimeout(() => {
     if (prestartedStop) {

@@ -560,6 +560,7 @@ export function install(rt) {
   // re-archive pass below finishes the job once restoreCurrent() can no longer fire.
   const deletingRooms = new Set()
   const botDeleteHooks = []
+  const roomDeleteHooks = []
   const liveBot = id => (deleting.has(id) ? undefined : rt.botOf(id))
   const isHeld = (kind, name) => held[kind].has(normalize(name))
   async function holdName(kind, name, work) {
@@ -1957,6 +1958,7 @@ export function install(rt) {
       }
       rt.roomInbox.delete(room.id)
       rt.dropGroupLines(room.id)
+      for (const entry of [...roomDeleteHooks]) noteCleanups.push(Promise.resolve().then(() => entry.hook(room.id)))
       await Promise.allSettled(noteCleanups)
       await rt.purgeRemovedRoomTombstones?.().catch(error => rt.warn('ds-bot: could not purge room vault history: %s', error?.code ?? error?.name))
       await rt.archiveGroupMemory(roomForMemory)
@@ -2093,7 +2095,7 @@ export function install(rt) {
     try {
       sentKickoffs.delete(id)
       clearPresetWarnings(id)
-      for (const hook of botDeleteHooks) await hook(id)
+      for (const entry of [...botDeleteHooks]) await entry.hook(id)
       // Atomically stop all coordination works/calls/waits for this Bot and notify upstream
       // BEFORE releasing turns, dropping state, or archiving Sessions.
       await stopCoordWorks({ botId: id, reason: `${bot.name} was deleted from the team before it could finish.`, by: 'roster:deleteBot' })
@@ -2244,10 +2246,25 @@ export function install(rt) {
     checkedPreset,
     // Reverse install order (side before BTW) matches the old delete wrappers.
     onBotDelete: (hook) => {
-      botDeleteHooks.unshift(hook)
+      const entry = { hook }
+      botDeleteHooks.unshift(entry)
+      let active = true
       return () => {
-        const idx = botDeleteHooks.indexOf(hook)
+        if (!active) return
+        active = false
+        const idx = botDeleteHooks.indexOf(entry)
         if (idx >= 0) botDeleteHooks.splice(idx, 1)
+      }
+    },
+    onRoomDelete: (hook) => {
+      const entry = { hook }
+      roomDeleteHooks.unshift(entry)
+      let active = true
+      return () => {
+        if (!active) return
+        active = false
+        const idx = roomDeleteHooks.indexOf(entry)
+        if (idx >= 0) roomDeleteHooks.splice(idx, 1)
       }
     },
     ensureWorkspace, keepTeamFolder, createSession, createBot, duplicateBot, updateBot, setFlags,

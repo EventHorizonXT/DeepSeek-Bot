@@ -1929,9 +1929,19 @@ export function WorkspacePaneBody({ sessionId, panel, team, registry = defaultSl
   const pluginById = useMemo(() => new Map(pluginTabs.map(tab => [tab.id, tab])), [pluginTabs])
   const rawTab = panel?.tab ?? openIds[0] ?? null
   const activePreview = previewEntries.find(entry => entry.id === rawTab) ?? null
-  const activeTab = isPreviewTabId(rawTab) && !activePreview
-    ? (hasFiles ? 'files' : openIds.find(id => !isPreviewTabId(id) || previewEntries.some(e => e.id === id)) ?? null)
-    : rawTab
+  const isEligibleTab = (id) => {
+    if (id === 'files') return hasFiles
+    if (id === 'changes') return hasChanges
+    if (id === 'terminal') return hasTerminal
+    if (isPreviewTabId(id)) return previewEntries.some(e => e.id === id)
+    if (typeof id === 'string' && id.startsWith('plugin:')) return pluginById.has(id)
+    return false
+  }
+  const activeTab = isEligibleTab(rawTab)
+    ? rawTab
+    : (isPreviewTabId(rawTab) && hasFiles
+      ? 'files'
+      : openIds.find(isEligibleTab) ?? null)
   const activePlugin = pluginById.get(activeTab) ?? null
   const selectedFilePath = activePreview?.path ?? panel?.file ?? null
 

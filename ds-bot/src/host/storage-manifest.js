@@ -650,6 +650,20 @@ export const STORAGE_MANIFEST = Object.freeze([
 
   // --- Learning, IM, UI panels, assets, spillover & legacy directories ---
   entry({
+    name: 'chat-map',
+    scope: 'bot-home',
+    kind: 'dir',
+    owner: 'src/host/privacy.js',
+    writeDiscipline: 'dir-entries',
+    writeLeaseRequired: false,
+    recovery: 'Legacy pre-plugin Thread Map directory kept fenced from cross-Bot reads and migrated on read by the standalone dsbot-thread-map plugin.',
+    rebuildable: true,
+    hideFromBots: true,
+    moveWithData: true,
+    privacyTier: 'private-shared',
+    privacyShared: true,
+  }),
+  entry({
     name: 'inflight.json',
     scope: 'bot-home',
     kind: 'file',

@@ -5241,6 +5241,7 @@ test('RIGHT_PANE_TAB_SLOT respects optional teamOnly filter and passes visible/a
       hasSubjectDetails: false,
     })
     assert.equal(all(classicTree, n => n.props?.['data-plugin-tab'] === 'plugin:team-tool').length, 0)
+    assert.equal(all(classicTree, n => n.props?.['data-plugin-tab'] === 'plugin:global-tool' && n.props?.hidden === false).length, 1)
   } finally {
     view.unmount()
     for (const dispose of disposers) dispose()
