@@ -51,9 +51,6 @@ export function RunModeCard({ bot, roster, actions, run, Card: CardBox = Card, d
   const [confirming, setConfirming] = useState(false)
   const confirmGenRef = useRef(0)
   const currentEngine = botEngineOf(bot)
-  const engineName = currentEngine === undefined
-    ? t('Built-in engine')
-    : ((roster?.models ?? []).find(model => model.provider === currentEngine)?.providerName ?? currentEngine)
   useEffect(() => {
     confirmGenRef.current += 1
     setStaged(null)
@@ -72,14 +69,12 @@ export function RunModeCard({ bot, roster, actions, run, Card: CardBox = Card, d
   }
   const open = staged !== null
   return h(CardBox, { title: t('Model') },
-    h('div', { className: 'bt-set-row bt-bs-row' },
-      h('span', { className: 'bt-set-copy' },
-        h('span', { className: 'bt-bs-label' }, engineName),
-        hint ? h('span', { className: 'bt-set-hint' }, hint) : null),
+    h('div', { className: 'bt-set-row bt-bs-row bt-bs-stack bt-runmode-row' },
       h(ModelMenu, {
         bot, roster, actions, run, disabled: disabled || confirming, allowEngineSwitch: true,
         onStageEngineSwitch: next => { if (!confirming) setStaged(next ?? null) },
-      })),
+      }),
+      hint ? h('span', { className: 'bt-set-hint bt-runmode-hint' }, hint) : null),
     h(Collapse, { open },
       open ? h('div', { className: 'bt-runmode' },
         h(EngineSwitchConfirm, {
@@ -358,6 +353,9 @@ label.bt-bs-row{cursor:text}
 .bt-bs-input:focus{background:var(--bt-main);border-color:var(--bt-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--bt-accent) 22%,transparent);text-align:left}
 .bt-bs-input::placeholder{color:var(--bt-ink-3)}
 .bt-bs-stack{flex-direction:column;align-items:stretch;gap:8px}
+.bt-bs-row.bt-runmode-row{gap:6px}
+.bt-bs-row.bt-runmode-row>.bt-model-trigger{flex:none;width:100%;min-width:0;max-width:100%;box-sizing:border-box;justify-content:space-between;padding:6px 10px 6px 12px}
+.bt-runmode-hint{padding:0 2px}
 .bt-bs-area{flex:none;width:100%;min-width:0;max-width:100%;min-height:112px;height:auto;margin:0;padding:8px 11px;border:.5px solid var(--bt-line-2);background:var(--bt-card);line-height:19px;text-align:left;resize:vertical}
 .bt-bs-area:hover:not(:focus){background:var(--bt-card);border-color:color-mix(in srgb,var(--bt-ink) 24%,transparent)}
 .bt-bs-danger .bt-bs-label{color:var(--bt-danger)}

@@ -100,17 +100,27 @@ test('a private Bot can always turn privacy off, and cannot become Main or be du
   assert.equal(tree.some(node => node.props?.onClick && node.props.className === 'bt-set-row bt-bs-row' && JSON.stringify(node).includes('Duplicate')), false)
 })
 
-test('RunModeCard combines Engine and Model into one unified card without prose hints', () => {
+test('RunModeCard combines Engine and Model without redundant Built-in engine label or prose hints', () => {
   const tree = settings(bot)
   const runCard = tree.find(node => typeof node.type === 'function' && node.type.name === 'RunModeCard')
   assert.ok(runCard, 'BotSettingsForm mounts RunModeCard')
   const rendered = walk(runCard.type(runCard.props))
   const text = JSON.stringify(rendered)
   assert.match(text, /"title":"Model"/)
-  assert.match(text, /Built-in engine/)
+  assert.doesNotMatch(text, /Built-in engine/)
+  assert.equal(rendered.some(node => node.props?.className === 'bt-bs-label'), false, 'RunModeCard omits redundant row label')
+  assert.equal(rendered.some(node => typeof node.props?.className === 'string' && node.props.className.includes('bt-runmode-row')), true, 'RunModeCard uses full-width bt-runmode-row')
   assert.match(text, /"allowEngineSwitch":true/)
   assert.doesNotMatch(text, /Answers with a model served by DS Bot/)
   assert.doesNotMatch(text, /Answers through this CLI/)
+
+  const cliBot = { ...bot, model: 'local-claude-code/default', engine: 'local-claude-code' }
+  const cliTree = settings(cliBot, {
+    models: [{ ref: 'local-claude-code/default', provider: 'local-claude-code', providerName: 'Claude Code', name: 'CLI default' }],
+  })
+  const cliRunCard = cliTree.find(node => typeof node.type === 'function' && node.type.name === 'RunModeCard')
+  const cliRendered = walk(cliRunCard.type(cliRunCard.props))
+  assert.equal(cliRendered.some(node => node.props?.className === 'bt-bs-label'), false, 'CLI RunModeCard relies on ModelMenu logo/provider instead of a duplicate row label')
 })
 
 test('working folder uses a fixed-height staged multi-select picker without layout-shifting chips', async () => {

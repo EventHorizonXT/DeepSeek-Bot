@@ -106,8 +106,8 @@ runInNewContext(bundle.outputFiles[0].text, {
 const {
   botEngineOf, engineOfRef, isEngineSwitch,
   localAgentModelsFor, mergeLocalAgents, filterLocalAgents,
-  LocalAgentMenuList, EngineSwitchConfirm,
-  ModelMenu, engineSwitchPatch,
+  LocalAgentMenuList, EngineSwitchConfirm, AGENT_CARDS_CSS,
+  ModelMenu, MODEL_CSS, engineSwitchPatch,
 } = mod.exports
 
 const renderTree = (tree) => {
@@ -389,4 +389,47 @@ test('LocalAgentMenuList keeps hook order stable across loading, empty, auto-exp
     query: '',
   })
   view.unmount()
+})
+
+test('EngineSwitchConfirm places target logo inside target row and uses integrated card-band CSS inside .bt-runmode', () => {
+  const roster = {
+    rooms: [],
+    models: [
+      { ref: 'local-antigravity/gemini-4-neon', id: 'gemini-4-neon', provider: 'local-antigravity', providerName: 'Antigravity', name: 'Gemini 4 Neon' },
+    ],
+  }
+  const tree = renderTree(EngineSwitchConfirm({
+    bot: { id: 'b1', name: '安卓APP负责人', model: 'keepai/muse' },
+    roster,
+    target: 'local-antigravity/gemini-4-neon',
+    agent: { route: 'local-antigravity', name: 'Antigravity' },
+    onConfirm: () => {},
+    onCancel: () => {},
+  }))
+  const head = nodes(tree, n => n.props.className === 'bt-runmode-head')[0]
+  const title = nodes(head, n => n.props.className === 'bt-runmode-title')[0]
+  const target = nodes(head, n => n.props.className === 'bt-runmode-target')[0]
+  assert.ok(title, 'renders full-width title directly under head')
+  assert.ok(target, 'renders target line under title')
+  // Logo sits inside the target row beside the target text, never beside the title squeezing narrow headings.
+  assert.equal(head.children.some(c => c?.props?.className === 'bt-runmode-logo'), false, 'logo is not a sibling of the title')
+  assert.equal(nodes(target, n => typeof n.props.className === 'string' && n.props.className.includes('bt-runmode-logo')).length, 1, 'local target renders 16px logo inside target row')
+  assert.match(JSON.stringify(target), /Antigravity · Gemini 4 Neon/)
+
+  // Built-in target omits the CLI logo cleanly.
+  const builtInTree = renderTree(EngineSwitchConfirm({
+    bot: { id: 'b2', name: 'Coder', model: 'local-antigravity/gemini-4-neon', engine: 'local-antigravity' },
+    roster: { rooms: [], models: [{ ref: 'ds/chat', provider: 'ds', providerName: 'DeepSeek', name: 'DeepSeek Chat' }] },
+    target: 'ds/chat',
+    onConfirm: () => {},
+    onCancel: () => {},
+  }))
+  assert.equal(nodes(builtInTree, n => typeof n.props.className === 'string' && n.props.className.includes('bt-runmode-logo')).length, 0)
+
+  // Inside .bt-set-card (.bt-runmode), confirmation is an integrated borderless band (no nested box-in-box, no 0px top collision).
+  assert.match(AGENT_CARDS_CSS, /\.bt-runmode\{[^}]*padding:0\b/)
+  assert.match(AGENT_CARDS_CSS, /\.bt-runmode>\.bt-runmode-confirm\{[^}]*padding:14px 16px 16px[^}]*border:0[^}]*border-radius:0/)
+  // Standalone .bt-runmode-confirm (Details overview .bt-model-confirm) retains surface card framing.
+  assert.match(AGENT_CARDS_CSS, /\.bt-runmode-confirm\{[^}]*border-radius:12px[^}]*background:var\(--bt-card\)/)
+  assert.match(MODEL_CSS, /\.bt-model-confirm\{padding:8px 0 4px\}/)
 })
