@@ -1547,4 +1547,27 @@ test('preview emulation cleanly resets Bot CDP domains on hold() and absorbs deb
     params: { features: [] },
   })
   assert.equal(wc2.debugger.attached, false)
+
+  // hold() interleaving with a newly queued switch back to 'system' must honor 'system' instead of restoring stale 'dark'.
+  await manager.hold('a', false)
+  const socket3 = await openSocket(await manager.endpoint('a'))
+  t.after(() => socket3.close())
+  await request(socket3, 1, 'Target.attachToTarget', { targetId: entry.tabId, flatten: true })
+  wc2.debugger.sendCommand = origSend
+  await manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'dark' } })
+  let releaseSwitch
+  wc2.debugger.sendCommand = async (method, params) => {
+    if (method === 'Emulation.setEmulatedMedia' && params?.features?.[0]?.value === 'light') {
+      await new Promise(resolve => { releaseSwitch = resolve })
+    }
+    return origSend(method, params)
+  }
+  const pLight = manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'light' } })
+  await waitUntil(() => typeof releaseSwitch === 'function', 'light command did not start')
+  const pBackSys = manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'system' } })
+  const pHold = manager.hold('a', true)
+  releaseSwitch()
+  await Promise.all([pLight, pBackSys, pHold])
+  assert.equal(manager.sync('a')[0].previewAppearance, 'system')
+  assert.equal(wc2.debugger.attached, false)
 })

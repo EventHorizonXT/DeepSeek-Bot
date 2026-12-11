@@ -177,6 +177,7 @@ export class BotViews {
       debuggerWired: false, debuggerAttached: false, pendingNativeDetaches: 0,
       previewEmulating: false,
       previewAppearance: dormant?.previewAppearance ?? 'system',
+      desiredPreviewAppearance: dormant?.previewAppearance ?? 'system',
       previewZoom: dormant?.previewZoom ?? 1,
       previewEmulationGen: 0,
       previewEmulationQueue: Promise.resolve(),
@@ -207,7 +208,7 @@ export class BotViews {
     contents.on('did-navigate', () => {
       if (contents.getURL()) entry.fallbackTitle = ''
       if (entry.previewZoom !== 1 && typeof contents.setZoomFactor === 'function') contents.setZoomFactor(entry.previewZoom)
-      if (entry.previewAppearance !== 'system') void this.#applyPreviewEmulation(entry, entry.previewAppearance).catch(() => {})
+      if (entry.desiredPreviewAppearance !== 'system') void this.#applyPreviewEmulation(entry, entry.desiredPreviewAppearance, { internal: true }).catch(() => {})
       this.#publish(entry)
     })
     contents.on('did-navigate-in-page', () => this.#publish(entry))
@@ -317,7 +318,7 @@ export class BotViews {
         entry.initialLoading = false
         if (wasDormant && this.#views.get(tabId) === entry && !contents.isDestroyed()) {
           if (entry.previewZoom !== 1 && typeof contents.setZoomFactor === 'function') contents.setZoomFactor(entry.previewZoom)
-          if (entry.previewAppearance !== 'system') void this.#applyPreviewEmulation(entry, entry.previewAppearance).catch(() => {})
+          if (entry.desiredPreviewAppearance !== 'system') void this.#applyPreviewEmulation(entry, entry.desiredPreviewAppearance, { internal: true }).catch(() => {})
         }
       },
       () => { entry.initialLoading = false },
@@ -506,6 +507,7 @@ export class BotViews {
           }
           if (typeof options.appearance === 'string') {
             const nextAppearance = options.appearance === 'light' || options.appearance === 'dark' ? options.appearance : 'system'
+            entry.desiredPreviewAppearance = nextAppearance
             await this.#applyPreviewEmulation(entry, nextAppearance)
             // Always publish authoritative appearance back so an optimistic UI update
             // reconciles immediately if debugger attachment failed and fell back to 'system'.
@@ -1067,11 +1069,12 @@ export class BotViews {
     entry.debuggerAttached = true
   }
 
-  #applyPreviewEmulation(entry, mode) {
+  #applyPreviewEmulation(entry, requestedMode, { internal = false } = {}) {
     const gen = ++entry.previewEmulationGen
     const run = async () => {
       if (gen !== entry.previewEmulationGen) return
       if (this.#views.get(entry.tabId) !== entry) return
+      const mode = internal ? entry.desiredPreviewAppearance : requestedMode
       const contents = entry.view.webContents
       if (contents.isDestroyed() || !contents.debugger || typeof contents.debugger.sendCommand !== 'function') {
         entry.previewEmulating = false
@@ -1096,6 +1099,7 @@ export class BotViews {
           } else {
             entry.previewEmulating = false
             entry.previewAppearance = 'system'
+            entry.desiredPreviewAppearance = 'system'
             this.#releaseDebugger(entry)
           }
           if (gen === entry.previewEmulationGen) this.#publishTransient(entry)
@@ -1143,7 +1147,7 @@ export class BotViews {
     }
     if (entry.pendingNativeDetaches > 0) return
     const debuggerApi = contents.debugger
-    const restorePreview = resetForPreview && entry.previewAppearance !== 'system'
+    const restorePreview = resetForPreview && entry.desiredPreviewAppearance !== 'system'
     if (entry.debuggerAttached || debuggerApi.isAttached?.() === true) {
       try { debuggerApi.detach?.() } catch {}
     }
@@ -1151,7 +1155,7 @@ export class BotViews {
     entry.previewEmulating = false
     entry.mainFrameId = undefined
     if (restorePreview && this.#views.get(entry.tabId) === entry && !contents.isDestroyed()) {
-      void this.#applyPreviewEmulation(entry, entry.previewAppearance).catch(() => {})
+      void this.#applyPreviewEmulation(entry, entry.desiredPreviewAppearance, { internal: true }).catch(() => {})
     }
   }
 
