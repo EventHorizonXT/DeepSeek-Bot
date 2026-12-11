@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs'
+import fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,6 +12,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SEND_CONFIRM_CLAIM_WAIT_MS, SEND_CONFIRM_REMOTE_WAIT_MS, SEND_CONFIRM_WAIT_MS } from '../src/host/constants.js'
 import {
   SYNC_WAIT,
+  addFsOpenHook,
   blockSessionDiskWrites,
   copyCrashSnapshotTree,
   createRealDshWebHost,
@@ -3077,4 +3079,48 @@ test('blockSessionDiskWrites Windows fallback blocks background JsonlSessionHand
   const healedEv = await healedCold.rt.readSessionEvidence(sid, AbortSignal.timeout(5000), { preferPersisted: true })
   assert.equal(healedEv.status, 'ok')
   assert.equal(healedEv.events.filter(e => e.type === 'user/message' && e.data?.source?.rpcId === rid).length, 1)
+})
+
+test('addFsOpenHook pins base open across out-of-order removal while an async hook is suspended', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ds-bot-open-hook-'))
+  tempDirs.push(dir)
+  const target = join(dir, 'sample.txt')
+  writeFileSync(target, 'ok', 'utf8')
+
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const order = []
+  const removeA = addFsOpenHook(async (path, _flags, _rest, next) => {
+    if (path === target) {
+      order.push('A-enter')
+      entered.resolve()
+      await release.promise
+      order.push('A-resume')
+    }
+    return next()
+  })
+  const removeB = addFsOpenHook(async (path, _flags, _rest, next) => {
+    if (path === target) order.push('B')
+    return next()
+  })
+  t.after(() => {
+    release.resolve()
+    removeA()
+    removeB()
+  })
+
+  const pendingOpen = fsPromises.open(target, 'r')
+  await entered.promise
+  // Remove hooks out of order (all active hooks cleared) while A is still suspended before next().
+  removeA()
+  removeB()
+  release.resolve()
+
+  const fh = await pendingOpen
+  try {
+    assert.equal(await fh.readFile('utf8'), 'ok')
+  } finally {
+    await fh.close()
+  }
+  assert.deepEqual(order, ['A-enter', 'A-resume', 'B'])
 })

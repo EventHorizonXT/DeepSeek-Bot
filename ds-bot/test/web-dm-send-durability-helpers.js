@@ -541,7 +541,8 @@ let realFsPromisesOpen = null
 
 export function addFsOpenHook(hook) {
   if (realFsPromisesOpen === null) {
-    realFsPromisesOpen = fsPromises.open
+    const baseOpen = fsPromises.open
+    realFsPromisesOpen = baseOpen
     fsPromises.open = async function (path, flags, ...rest) {
       const hooks = [...activeFsOpenHooks]
       let index = 0
@@ -550,7 +551,7 @@ export function addFsOpenHook(hook) {
           const fn = hooks[index++]
           return fn(p, f, r, next)
         }
-        return realFsPromisesOpen.call(this, p, f, ...r)
+        return baseOpen.call(this, p, f, ...r)
       }
       return next()
     }
