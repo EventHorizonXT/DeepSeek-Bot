@@ -1099,7 +1099,7 @@ export class BotViews {
           } else {
             entry.previewEmulating = false
             entry.previewAppearance = 'system'
-            entry.desiredPreviewAppearance = 'system'
+            if (gen === entry.previewEmulationGen) entry.desiredPreviewAppearance = 'system'
             this.#releaseDebugger(entry)
           }
           if (gen === entry.previewEmulationGen) this.#publishTransient(entry)

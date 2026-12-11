@@ -1570,4 +1570,27 @@ test('preview emulation cleanly resets Bot CDP domains on hold() and absorbs deb
   await Promise.all([pLight, pBackSys, pHold])
   assert.equal(manager.sync('a')[0].previewAppearance, 'system')
   assert.equal(wc2.debugger.attached, false)
+
+  // A stale failing light command must not wipe a newer queued dark intent before a subsequent hold().
+  await manager.hold('a', false)
+  const socket4 = await openSocket(await manager.endpoint('a'))
+  t.after(() => socket4.close())
+  await request(socket4, 1, 'Target.attachToTarget', { targetId: entry.tabId, flatten: true })
+  let rejectStaleLight
+  wc2.debugger.sendCommand = async (method, params) => {
+    if (method === 'Emulation.setEmulatedMedia' && params?.features?.[0]?.value === 'light') {
+      await new Promise((_resolve, reject) => { rejectStaleLight = reject })
+    }
+    return origSend(method, params)
+  }
+  const pStaleLight = manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'light' } })
+  await waitUntil(() => typeof rejectStaleLight === 'function', 'stale light command did not start')
+  const pNewerDark = manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'dark' } })
+  rejectStaleLight(new Error('stale light failed'))
+  await Promise.all([pStaleLight, pNewerDark])
+  assert.equal(manager.sync('a')[0].previewAppearance, 'dark')
+  const cdpBeforeHold4 = wc2.cdpCalls.length
+  await manager.hold('a', true)
+  await waitUntil(() => wc2.cdpCalls.length > cdpBeforeHold4, 'newer dark appearance was not restored after hold')
+  assert.equal(manager.sync('a')[0].previewAppearance, 'dark')
 })
