@@ -106536,7 +106536,7 @@ function addTokens(target, source, limit = 140) {
 }
 var LEAD_FILLER_RE = /^(?:请帮我|麻烦帮我|可以帮我|能不能帮我|帮我|麻烦|请问|问一下|问下|看一下|看下|那先|先把|先帮我|please\s+(?:help me\s+)?|can you\s+|could you\s+|help me\s+)/iu;
 var REPLY_FILLER_RE = /^(?:好的|好|收到|明白了|没问题|可以|嗯|ok(?:ay)?|sure|got it|understood)[,，:：!！.\s]+/iu;
-var CLOSING_COURTESY_RE = /^(?:(?:anything else(?:\s+i can help with)?|let me know if (?:you need|there(?:'s| is)) anything(?: else)?|is there anything else(?:\s+i can help with)?|how else can i help(?:\s+you)?)|(?:还有(?:别的|其他)(?:需要(?:我(?:做|帮|处理|看|盯))?|要我(?:帮|做|处理|看|盯)|可以帮(?:你)?)(?:的)?(?:吗|么)?|需要我继续(?:做|处理|帮)?(?:吗|么)?|有需要随时告诉我))[?？!！。.\s]*$/iu;
+var CLOSING_COURTESY_RE = /^(?:(?:anything else(?:\s+i can help with)?|let me know if (?:you need|there(?:'s| is)) anything(?: else)?|is there anything else(?:\s+i can help with)?|how else can i help(?:\s+you)?)|(?:还有(?:别的|其他|什么)(?:需要(?:我(?:做|帮|处理|看|盯))?|要我(?:帮|做|处理|看|盯)|可以帮(?:你)?)(?:的)?(?:吗|么)?|需要我继续(?:做|处理|帮)?(?:吗|么)?|有需要随时告诉我))[?？!！。.\s]*$/iu;
 function stripPivotPrefix(text) {
   return String(text ?? "").replace(BRANCH_START_RE, "").replace(MERGE_BACK_RE, "").replace(/^(?:的|那个|这个|一下|下|[,，:：、\s-])+/, "").replace(LEAD_FILLER_RE, "").replace(/^[，,：:\s]+/, "").trim();
 }

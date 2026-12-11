@@ -1017,6 +1017,7 @@ test('Thread Map stays inside the right sidebar Side App surface without adding 
       makeTurn(5, '确认失败根因', '证书已过期'),
       makeTurn(6, '确认接口配额', '还有其他限制吗？'),
       makeTurn(7, 'Check build status', 'Check build status\nLet me know if you need anything else.'),
+      makeTurn(8, '确认收尾状态', '还有什么需要我做的吗？'),
     ],
   })
   assert.equal(map.nodes[0].title, '排查 OAuth token 刷新死循环的问题')
@@ -1029,4 +1030,5 @@ test('Thread Map stays inside the right sidebar Side App surface without adding 
   assert.equal(map.nodes[4].summary, '证书已过期', 'concise standalone answer must not be dropped by length threshold')
   assert.equal(map.nodes[5].summary, '还有其他限制吗？', 'substantive follow-up question must not be stripped as courtesy')
   assert.equal(map.nodes[6].summary, '', 'English closing courtesy line after echoed prompt must be dropped')
+  assert.equal(map.nodes[7].summary, '', 'generic Chinese sign-off with 什么 must be dropped')
 })
