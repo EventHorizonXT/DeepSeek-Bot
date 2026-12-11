@@ -374,8 +374,6 @@ test('finding 2: the ACP engine of a named Grok route spawns without GROK_AUTH_P
   // turn of the named account silently reads and writes the GLOBAL account's
   // credentials.
   const root = mkdtempSync(join(tmpdir(), 'dsb-acctsec-acpenv-'))
-  let rmRoot = true
-  t.after(() => { if (rmRoot) rmSync(root, { recursive: true, force: true, maxRetries: 8 }) })
   const shim = writeCliShim(root, 'fake-grok-acp', FIXTURE('env-report-acp.mjs'))
   const reportFile = join(root, 'env-report.jsonl')
   const globalFake = join(root, 'global-auth-path.json')
@@ -395,17 +393,22 @@ test('finding 2: the ACP engine of a named Grok route spawns without GROK_AUTH_P
   const { AcpEngine } = await import('../src/host/local-agents/acp.js')
   const engine = new AcpEngine(`${BASE.grok}@work`, spec, { findExecutable: () => shim })
   // The shim child runs with cwd inside root. engine.close() only fires the
-  // (asynchronous on Windows) termination, so the rm hook must wait for the
-  // engine child's close before removing root — or it races EPERM/EBUSY there.
-  // grok spawns directly (usesWorkers === false): the child lives on
-  // engine.child, and the capture must happen BEFORE close() clears it.
+  // (asynchronous on Windows) termination, so root must not be removed before
+  // the engine child's close — or the rm races EPERM/EBUSY there. node:test
+  // runs t.after hooks in FIFO registration order, so a split rm-first /
+  // close-later hook pair would still rm first: this must be ONE hook whose
+  // try/finally waits for close and only then removes root, safe even when
+  // the test body throws before the engine ever started (engineChildren on
+  // an unstarted engine yields nothing and close() is a no-op).
   t.after(async () => {
-    const children = engineChildren(engine)
-    const closing = Promise.all(children.map(child => waitForChildClose(child)))
-    await engine.close?.().catch(() => {})
-    await closing
-    rmRoot = false
-    rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
+    try {
+      const children = engineChildren(engine)
+      const closing = Promise.all(children.map(child => waitForChildClose(child)))
+      await engine.close?.().catch(() => {})
+      await closing
+    } finally {
+      rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
+    }
   })
 
   const session = await engine.open('s-envprobe', { cwd: root })
@@ -429,8 +432,6 @@ test('finding 3: closing a route with an active unconfirmed turn must not write 
   const { LocalAgentAdapter } = await import('../src/host/local-agents/adapter.js')
   const { AcpEngine } = await import('../src/host/local-agents/acp.js')
   const root = mkdtempSync(join(tmpdir(), 'dsb-acctsec-rollback-'))
-  let rmRoot = true
-  t.after(() => { if (rmRoot) rmSync(root, { recursive: true, force: true, maxRetries: 8 }) })
   const fixture = FIXTURE('hang-acp.mjs')
   const gate = join(root, 'turn-gate')
   const envBackup = { HANG_ACP_GATE: process.env.HANG_ACP_GATE }
@@ -462,9 +463,13 @@ test('finding 3: closing a route with an active unconfirmed turn must not write 
     toolsFor: () => [],
   })
   // The fake CLI child runs with cwd = root. adapter.dispose() only fires the
-  // (asynchronous on Windows) engine termination, so the rm hook must wait for
-  // every spawned engine child's close before removing root — the ordering
-  // used to be rm-first/dispose-later, a guaranteed EPERM race there. hangtest
+  // (asynchronous on Windows) engine termination, so root must not be removed
+  // before every spawned engine child's close — the ordering used to be
+  // rm-first/dispose-later, a guaranteed EPERM race there. node:test runs
+  // t.after hooks in FIFO registration order, so splitting this into an early
+  // rm fallback hook plus a later dispose hook would still rm first: this is
+  // ONE hook whose try/finally waits for the children and only then removes
+  // root, safe even when the body throws before anything spawned. hangtest
   // spawns directly (usesWorkers === false), so the child lives on
   // engine.child — which closeRoute() clears synchronously in the test body,
   // long before this hook runs. The children are therefore captured early in
@@ -472,12 +477,14 @@ test('finding 3: closing a route with an active unconfirmed turn must not write 
   // here only picks up anything spawned afterwards.
   const capturedChildren = []
   t.after(async () => {
-    const children = [...new Set([...capturedChildren, ...spawnedEngines.flatMap(e => engineChildren(e))])]
-    const closing = Promise.all(children.map(child => waitForChildClose(child)))
-    await adapter.dispose().catch(() => {})
-    await closing
-    rmRoot = false
-    rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
+    try {
+      const children = [...new Set([...capturedChildren, ...spawnedEngines.flatMap(e => engineChildren(e))])]
+      const closing = Promise.all(children.map(child => waitForChildClose(child)))
+      await adapter.dispose().catch(() => {})
+      await closing
+    } finally {
+      rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 })
+    }
   })
 
   const user = (id, text) => ({ id, role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } })

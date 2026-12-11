@@ -846,7 +846,20 @@ test('waitForChildClose does not resolve before a slowly exiting child closes (c
   // what waitForChildClose does. waitForChildClose can therefore only satisfy
   // the ordering assertions if it truly waits for the close event.
   const dir = mkdtempSync(join(tmpdir(), 'dsb-claude-mcp-cleanup-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }))
+  // node:test runs t.after hooks in FIFO registration order, so splitting
+  // cleanup into an early rmSync hook plus a later close hook would remove
+  // the child's cwd BEFORE the process is reaped — the exact EPERM race this
+  // test exists to prevent. One single hook with try/finally is the only
+  // correct shape: wait for close first, remove the directory last.
+  t.after(async () => {
+    try {
+      const closing = waitForChildClose(child)
+      try { child.kill() } catch {}
+      await closing
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+    }
+  })
   const script = join(dir, 'slow-exit.mjs')
   const readyFile = join(dir, 'slow-exit.ready')
   writeFileSync(script, `
@@ -872,11 +885,6 @@ test('waitForChildClose does not resolve before a slowly exiting child closes (c
     cwd: dir,
     env: { ...process.env, SLOW_EXIT_MS: '250', SLOW_EXIT_READY_FILE: readyFile },
     stdio: ['pipe', 'ignore', 'ignore'],
-  })
-  t.after(async () => {
-    const closing = waitForChildClose(child)
-    try { child.kill() } catch {}
-    await closing
   })
 
   // Wait for the child's stdin listeners to be installed before signalling.
