@@ -79,26 +79,30 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels, l
   const startSignIn = async ({ isIntentValid } = {}) => {
     const tok = beginSignInStart()
     const origin = typeof window !== 'undefined' && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(window.location?.origin ?? '') ? window.location.origin : undefined
-    const [reply, ops] = await Promise.all([
-      call('engine-account-signin', { ...(origin ? { callbackOrigin: origin } : {}), loginSource: 'desktop', ...accountPayload() }),
-      safeLoad(),
-    ])
-    if (ops) return ops.reconcileStart(tok, reply, isIntentValid, call, applyReply, refresh, bump)
+    const reply = await call('engine-account-signin', { ...(origin ? { callbackOrigin: origin } : {}), loginSource: 'desktop', ...accountPayload() })
     const att = reply?.view?.attempt
     const id = att?.id
     const curId = accountBus.state?.view?.attempt?.id
-    const replaced = reply?.superseded === true || accountBus.epoch !== tok.epoch || accountBus.startSeq !== tok.seq || Boolean(curId && curId !== tok.preId && curId !== id)
-    if (replaced && id && id !== curId) suppressAttempt(id)
+    const replacedOnBus = Boolean(curId && curId !== tok.preId && curId !== id)
+    const replaced = reply?.superseded === true || accountBus.epoch !== tok.epoch || accountBus.startSeq !== tok.seq || replacedOnBus
     if (isIntentValid && !isIntentValid()) {
       if (!replaced && id && reply.view.status !== CRED && !isTerminalPhase(att.phase) && !accountBus.can.has(id)) {
         markCancel(id)
         void Promise.resolve(call('engine-account-cancel', { attemptId: id })).catch(() => {})
+      } else if (id && id !== curId && (reply?.superseded === true || curId)) suppressAttempt(id)
+      return { ...reply, stale: true }
+    }
+    if (replaced || (id && accountBus.sup.has(id))) {
+      if (reply?.superseded === true || replacedOnBus) {
+        if (id && id !== curId) suppressAttempt(id)
+        bump()
+        void refresh()
       }
       return { ...reply, stale: true }
     }
     bump()
-    await refresh()
-    return { ...reply, stale: true }
+    applyReply(reply)
+    return reply
   }
 
   const runMutation = async (endpoint, payload, startEpoch, targetId, applyMeta) => {

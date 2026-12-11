@@ -1,7 +1,7 @@
 // Lazy-shared desktop DeepSeek sign-in URL, reconciliation, and single-open helpers.
 // Imported only by lazy sign-in surfaces (Settings → Account, DesktopDeepSeekSignInModal)
 // and loaded on demand by desktop account mutations so cold start stays minimal.
-import { accountBus, isTerminalPhase, suppressAttempt, trackAttemptId } from './deepseek-account-bus.js'
+import { accountBus, isTerminalPhase, trackAttemptId } from './deepseek-account-bus.js'
 
 const SAFE_EXTERNAL_URL = /^https?:\/\//i
 const safeExternalUrl = value => (typeof value === 'string' && SAFE_EXTERNAL_URL.test(value.trim()) ? value.trim() : null)
@@ -37,34 +37,6 @@ export function reconcileMut(startEpoch, targetId, reply, applyReply, refresh, b
   bump()
   if (!isMutationObsolete(startEpoch, targetId, reply)) applyReply(reply, applyMeta)
   else void refresh()
-  return reply
-}
-
-export function reconcileStart(tok, reply, isIntentValid, call, applyReply, refresh, bump) {
-  const view = reply?.view
-  const att = view?.attempt
-  const repId = att?.id ?? null
-  const curId = accountBus.state?.view?.attempt?.id ?? null
-  const replacedOnBus = Boolean(curId && curId !== tok.preId && curId !== repId)
-  if (typeof isIntentValid === 'function' && !isIntentValid()) {
-    const replaced = reply?.superseded === true || accountBus.epoch !== tok.epoch || accountBus.startSeq !== tok.seq || replacedOnBus
-    if (!replaced && repId && view?.status !== 'credential-stored' && isActivePhase(att?.phase) && !accountBus.can.has(repId)) {
-      suppressAttempt(repId)
-      trackAttemptId(accountBus.can, repId)
-      void Promise.resolve(call('engine-account-cancel', { attemptId: repId })).catch(() => {})
-    } else if (repId && repId !== curId && (reply?.superseded === true || curId)) suppressAttempt(repId)
-    return { ...reply, stale: true }
-  }
-  if (isStartObsolete(tok, reply)) {
-    if (reply?.superseded === true || replacedOnBus) {
-      if (repId && repId !== curId) suppressAttempt(repId)
-      bump()
-      void refresh()
-    }
-    return { ...reply, stale: true }
-  }
-  bump()
-  applyReply(reply)
   return reply
 }
 

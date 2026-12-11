@@ -4385,6 +4385,61 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
       stopFb()
     }
 
+    // Same-ID older-reply-first with failing loader: older modal reply must not suppress the
+    // shared ID before the newer Settings start resolves and opens it once.
+    {
+      const opened = []
+      const pendingStarts = []
+      const { mod: modSame, sandbox: sbSame } = loadMod(async (ep) => {
+        if (ep === 'engine-account-state') return { available: true, view: { status: 'signed-out', links: {}, attempt: null } }
+        if (ep === 'engine-account-signin') return new Promise((resolve) => { pendingStarts.push(resolve) })
+        return {}
+      })
+      sbSame.window.open = (url) => { opened.push(url) }
+      sbSame.window.location = { origin: 'http://127.0.0.1:4173' }
+      const sameBridge = modSame.createDesktopAccountBridge({
+        call: (ep, body) => sbSame.__testCall(ep, body),
+        after: p => p,
+        loadOpen: () => Promise.reject(new Error('synthetic chunk load failure')),
+      })
+      const stopSame = sameBridge.subscribeExternal()
+      const sameEntry = sameBridge.signInEntry()
+      const sameInj = sameEntry.inject()
+      const SameModal = sameEntry.component
+      const sameModalProps = {
+        useAccount: sel => sel(sameInj.hooks.account.getSnapshot()),
+        refresh: sameInj.refresh,
+        startSignIn: sameInj.startSignIn,
+        cancelSignIn: sameInj.cancelSignIn,
+        complete: () => {},
+      }
+      const sameModalHarness = createHarness(SameModal, sameModalProps)
+      const sameSettingsHarness = createHarness(modSame.AccountSettingsPage, { readOnly: false })
+      sameModalHarness.render(sameModalProps)
+      sameSettingsHarness.render({ readOnly: false })
+      await new Promise(resolve => setTimeout(resolve, 15))
+      const sameModalTree = sameModalHarness.render(sameModalProps)
+      const sameSettingsTree = sameSettingsHarness.render({ readOnly: false })
+      findAll(sameModalTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+      findAll(sameSettingsTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+      await new Promise(resolve => setTimeout(resolve, 15))
+      assert.equal(pendingStarts.length, 2)
+      const sharedView = {
+        status: 'signed-out',
+        links: {},
+        attempt: { id: 'att-fb-shared', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=fbShared' },
+      }
+      // Older modal start resolves FIRST with the shared ID; newer Settings start resolves SECOND.
+      pendingStarts[0]({ available: true, view: sharedView })
+      await new Promise(resolve => setTimeout(resolve, 15))
+      pendingStarts[1]({ available: true, view: sharedView })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      assert.deepEqual(opened, ['https://platform.deepseek.com/dsh/authorize?s=fbShared&theme=light'], 'older modal reply must not suppress shared ID joined by newer Settings start')
+      sameModalHarness.unmount()
+      sameSettingsHarness.unmount()
+      stopSame()
+    }
+
     // Invalidated local intent with failing loader: cancels authoritative orphan without
     // publishing it, and skips cancellation if a replacement start already took over.
     {
