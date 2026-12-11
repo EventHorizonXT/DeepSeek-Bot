@@ -15,29 +15,29 @@ on:
         default: ''
         type: string
       runner:
-        description: GitHub macOS runner label (Apple Silicon macos-15 / macos-latest recommended)
+        description: GitHub macOS runner label (macos-15-intel avoids arm64 queue timeouts)
         required: false
-        default: macos-15
+        default: macos-15-intel
         type: choice
         options:
+          - macos-15-intel
+          - macos-26-intel
           - macos-15
           - macos-latest
-          - macos-26-intel
-          - macos-15-intel
 
 permissions:
   contents: read
 
 concurrency:
-  group: fork-ios-unsigned-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
+  group: fork-ios-unsigned-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-15-intel' }}
   cancel-in-progress: true
 
 jobs:
   build-unsigned-ipa:
     name: Build unsigned iOS IPA (arm64 Release)
     if: github.repository != 'Fei-Craft/DS-Bot'
-    runs-on: ${{ inputs.runner || 'macos-15' }}
-    timeout-minutes: 60
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 90
     env:
       # CocoaPods normalizes paths as UTF-8; a C locale fails `pod install`.
       LANG: en_US.UTF-8
@@ -112,10 +112,15 @@ jobs:
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
+            -jobs 2 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            GCC_WARN_INHIBIT_ALL_WARNINGS=YES \
+            SWIFT_SUPPRESS_WARNINGS=YES \
             build
 
       - name: Verify app bundle and package unsigned IPA
