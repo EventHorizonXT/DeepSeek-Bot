@@ -56,7 +56,7 @@ async function loadViteConfigUnderWin32() {
       return hit
     },
     require: (id) => {
-      if (id === 'node:path') return { resolve: win32.resolve }
+      if (id === 'node:path') return { resolve: win32.resolve, sep: win32.sep }
       if (id === 'node:url') return { fileURLToPath: win32FileURLToPath }
       if (id === 'node:vm') return { runInNewContext }
       if (id === 'esbuild') {
@@ -179,14 +179,17 @@ test('toVitePath and exported createOwnPrimitivesPlugin normalize raw Windows pa
   assert.equal(typeof viteConfigMod.createOwnPrimitivesPlugin, 'function', 'vite.config.js exports createOwnPrimitivesPlugin')
 
   const { toVitePath, createOwnPrimitivesPlugin } = viteConfigMod
-  assert.equal(toVitePath('C:\\repo\\app\\ui\\src\\primitives.js'), 'C:/repo/app/ui/src/primitives.js')
-  assert.equal(toVitePath('D:\\mixed/slashes\\file.js'), 'D:/mixed/slashes/file.js')
-  assert.equal(toVitePath('\\\\server\\share\\repo\\app\\ui\\src\\primitives.js'), '//server/share/repo/app/ui/src/primitives.js')
-  assert.equal(toVitePath('/workspace/app/ui/src/primitives.js'), '/workspace/app/ui/src/primitives.js')
-  assert.equal(toVitePath(undefined), '')
+  // Windows separator converts backslashes; POSIX separator preserves literal backslashes in filenames.
+  assert.equal(toVitePath('C:\\repo\\app\\ui\\src\\primitives.js', '\\'), 'C:/repo/app/ui/src/primitives.js')
+  assert.equal(toVitePath('D:\\mixed/slashes\\file.js', '\\'), 'D:/mixed/slashes/file.js')
+  assert.equal(toVitePath('\\\\server\\share\\repo\\app\\ui\\src\\primitives.js', '\\'), '//server/share/repo/app/ui/src/primitives.js')
+  assert.equal(toVitePath('/workspace/app/ui/src/primitives.js', '/'), '/workspace/app/ui/src/primitives.js')
+  assert.equal(toVitePath('/workspace/dir\\with\\backslash/file.js', '/'), '/workspace/dir\\with\\backslash/file.js')
+  assert.equal(toVitePath(undefined, '\\'), '')
 
   // Explicitly pass Windows backslash paths into createOwnPrimitivesPlugin to verify defense in depth.
   const customPlugin = createOwnPrimitivesPlugin({
+    sep: '\\',
     primitives: 'C:\\work\\app\\ui\\src\\primitives.js',
     dshPrimitivesShims: 'C:\\work\\app\\ui\\src\\dsh-primitives-shims.js',
     lazySettingsEntry: 'C:\\work\\app\\ui\\src\\settings-entry-lazy.js',
@@ -200,6 +203,11 @@ test('toVitePath and exported createOwnPrimitivesPlugin normalize raw Windows pa
   assert.equal(customPlugin.resolveId('deep-view/react', 'C:\\work\\ds-bot\\src\\client\\cells.js'), 'C:/work/app/node_modules/deep-view/src/react/index.js')
   assert.equal(customPlugin.resolveId('./overlays.js', 'C:\\work\\ds-bot\\src\\client\\cells.js'), 'C:/work/app/ui/src/overlays-lazy.js')
   assert.equal(customPlugin.resolveId('./tool-card.js', 'C:\\work\\app\\ui\\src\\app.js'), 'C:/work/app/ui/src/lazy-client/tool-card-lazy.js')
+  assert.equal(customPlugin.resolveId('C:\\work\\app\\ui\\src\\tool-card.js', 'C:\\work\\app\\ui\\src\\app.js'), 'C:/work/app/ui/src/lazy-client/tool-card-lazy.js')
+  // Negative cross-root & subdirectory regressions: never alias another package's same-named module.
+  assert.equal(customPlugin.resolveId('C:\\other-pkg\\app\\ui\\src\\tool-card.js', 'C:\\work\\app\\ui\\src\\app.js'), null)
+  assert.equal(customPlugin.resolveId('./tool-card.js', 'C:\\work\\app\\ui\\src\\nested\\app.js'), null)
+  assert.equal(customPlugin.resolveId('C:\\other-pkg\\app\\ui\\src\\dsh-client-primitives-entry.js', 'C:\\work\\app\\ui\\src\\app.js'), null)
 
   // Live workspace default config targets must exist on disk and contain zero backslashes.
   const livePlugin = viteConfigMod.default.plugins.find(p => p?.name === 'ds-bot-primitives')

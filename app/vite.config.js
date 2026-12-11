@@ -1,4 +1,4 @@
-import { resolve } from 'node:path'
+import { resolve, sep as nativeSep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build as esbuild } from 'esbuild'
@@ -8,10 +8,15 @@ import { scaleCss } from '../ds-bot/src/client/css-scale.js'
 // Rolldown/Vite normalize module IDs to POSIX forward slashes on Windows (`C:/...`);
 // returning raw `fileURLToPath`/`path.resolve` backslash paths makes Rolldown treat the
 // same file as two distinct modules, duplicating chunks and splitting React Context/caches.
-export const toVitePath = (p) => (typeof p === 'string' ? p.replaceAll('\\', '/') : '')
+// Only normalize when the native path separator is backslash so valid POSIX paths containing
+// literal backslashes are never rewritten.
+export const toVitePath = (p, sep = nativeSep) => (
+  typeof p === 'string' ? (sep === '\\' ? p.replaceAll('\\', '/') : p) : ''
+)
 
 const here = toVitePath(fileURLToPath(new URL('.', import.meta.url)))
 const clientDir = toVitePath(resolve(here, '../ds-bot/src/client'))
+const uiSrcDir = toVitePath(fileURLToPath(new URL('./ui/src', import.meta.url))).replace(/\/+$/, '')
 const primitives = toVitePath(fileURLToPath(new URL('./ui/src/primitives.js', import.meta.url)))
 const dshClientStoreCompat = toVitePath(fileURLToPath(new URL('./ui/src/dsh-client-store-compat.js', import.meta.url)))
 const dshPrimitivesShims = toVitePath(fileURLToPath(new URL('./ui/src/dsh-primitives-shims.js', import.meta.url)))
@@ -306,36 +311,45 @@ const dsBotEagerCss = {
 // resolve from app/node_modules so CI packaging works without a separate ds-bot install.
 const dshClientPrimitivesReal = toVitePath(fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-client-ui-primitives')))
 
-const normalizeTargetMap = (entries) => new Map(
-  Array.from(entries, ([key, target]) => [key, toVitePath(target)]),
+const normalizeTargetMap = (entries, sep = nativeSep) => new Map(
+  Array.from(entries, ([key, target]) => [key, toVitePath(target, sep)]),
 )
 
+const parentDirOf = (p) => {
+  const idx = p.lastIndexOf('/')
+  return idx > 0 ? p.slice(0, idx) : ''
+}
+
 export function createOwnPrimitivesPlugin(paths = {}) {
-  const primitivesPath = toVitePath(paths.primitives ?? primitives)
-  const shimsPath = toVitePath(paths.dshPrimitivesShims ?? dshPrimitivesShims)
-  const settingsEntryPath = toVitePath(paths.lazySettingsEntry ?? lazySettingsEntry)
-  const settingsPagesPath = toVitePath(paths.lazySettingsPages ?? lazySettingsPages)
-  const realPrimitivesPath = toVitePath(paths.dshClientPrimitivesReal ?? dshClientPrimitivesReal)
-  const resolvedBare = normalizeTargetMap(paths.appResolved ?? appResolved)
-  const scopedLazy = normalizeTargetMap(paths.scopedLazyAliases ?? SCOPED_LAZY_ALIASES)
-  const uiLazy = normalizeTargetMap(paths.uiLazyAliases ?? UI_LAZY_ALIASES)
+  const sep = paths.sep ?? nativeSep
+  const normPath = (p) => toVitePath(p, sep)
+  const primitivesPath = normPath(paths.primitives ?? primitives)
+  const appUiSrcDir = normPath(paths.uiSrcDir ?? (paths.primitives ? parentDirOf(primitivesPath) : uiSrcDir)).replace(/\/+$/, '')
+  const shimsPath = normPath(paths.dshPrimitivesShims ?? dshPrimitivesShims)
+  const settingsEntryPath = normPath(paths.lazySettingsEntry ?? lazySettingsEntry)
+  const settingsPagesPath = normPath(paths.lazySettingsPages ?? lazySettingsPages)
+  const realPrimitivesPath = normPath(paths.dshClientPrimitivesReal ?? dshClientPrimitivesReal)
+  const resolvedBare = normalizeTargetMap(paths.appResolved ?? appResolved, sep)
+  const scopedLazy = normalizeTargetMap(paths.scopedLazyAliases ?? SCOPED_LAZY_ALIASES, sep)
+  const uiLazy = normalizeTargetMap(paths.uiLazyAliases ?? UI_LAZY_ALIASES, sep)
   const anserShimId = `${shimsPath}?anser`
 
   return {
     name: 'ds-bot-primitives',
     enforce: 'pre',
     resolveId(source, importer) {
-      const norm = toVitePath(source)
-      const imp = toVitePath(importer)
+      const norm = normPath(source)
+      const imp = normPath(importer)
       const fromClient = imp.includes('/ds-bot/src/client/')
-      const fromUi = imp.includes('/app/ui/src/') && !imp.includes('/app/ui/src/lazy-client/')
+      const fromUi = imp.startsWith(`${appUiSrcDir}/`) && !imp.startsWith(`${appUiSrcDir}/lazy-client/`)
+      const impDir = parentDirOf(imp)
       if ((norm === './dsh-primitives.js' && fromClient)
         || norm.endsWith('/ds-bot/src/client/dsh-primitives.js')) return primitivesPath
       if ((norm === './settings-entry.js' && fromClient)
         || norm.endsWith('/ds-bot/src/client/settings-entry.js')) return settingsEntryPath
       if ((norm === './settings-pages.js' && fromClient)
         || norm.endsWith('/ds-bot/src/client/settings-pages.js')) return settingsPagesPath
-      if (norm === './dsh-client-primitives-entry.js' || norm.endsWith('/ui/src/dsh-client-primitives-entry.js')) {
+      if (norm === './dsh-client-primitives-entry.js' || norm === `${appUiSrcDir}/dsh-client-primitives-entry.js`) {
         return realPrimitivesPath
       }
       const fromDshPrimitives = imp.includes('/@deepseek-ai/dsh-client-ui-primitives/')
@@ -351,14 +365,14 @@ export function createOwnPrimitivesPlugin(paths = {}) {
         }
         if (fromUi) {
           for (const [suffix, target] of uiLazy) {
-            if (norm === `./${suffix}` || norm.endsWith(`/app/ui/src/${suffix}`)) return target
+            if ((norm === `./${suffix}` && impDir === appUiSrcDir) || norm === `${appUiSrcDir}/${suffix}`) return target
           }
         }
       }
       return resolvedBare.get(norm) ?? null
     },
     load(id) {
-      if (toVitePath(id) === anserShimId) {
+      if (normPath(id) === anserShimId) {
         return `import { Anser } from ${JSON.stringify(shimsPath)}\nexport default Anser\n`
       }
       return null
