@@ -1,0 +1,183 @@
+name: Build Unsigned iOS IPA (Fork)
+
+# Fork-only workflow to build an unsigned arm64 Release .ipa for sideloading
+# (AltStore / SideStore / LiveContainer / TrollStore / Sideloadly) without local Xcode.
+# Kept on a dedicated fork branch (build/ios-unsigned-ipa) and never opened as a PR.
+
+on:
+  push:
+    branches: [build/ios-unsigned-ipa]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Optional git ref/tag/SHA to build (defaults to current branch)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-ios-unsigned-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-unsigned-ipa:
+    name: Build unsigned iOS IPA (arm64 Release)
+    if: github.repository != 'Fei-Craft/DS-Bot'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      # CocoaPods normalizes paths as UTF-8; a C locale fails `pod install`.
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            mobile/package-lock.json
+            link/package-lock.json
+
+      - name: Print build environment
+        run: |
+          echo "Node: $(node -v) ($(command -v node))"
+          xcodebuild -version
+          pod --version
+          echo "DS Bot version: $(node -p "require('../ds-bot/package.json').version")"
+
+      - name: Install phone link packages
+        run: npm ci --no-fund --no-audit --prefix ../link
+
+      - name: Install mobile packages
+        run: npm ci --no-fund --no-audit
+
+      - name: Generate iOS project
+        run: npx expo prebuild --platform ios --no-install
+
+      - name: Restore CocoaPods cache
+        id: cocoapods-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: fork-cocoapods-${{ runner.os }}-${{ hashFiles('mobile/package-lock.json', 'mobile/app.json', 'mobile/ios/Podfile') }}
+          restore-keys: fork-cocoapods-${{ runner.os }}-
+
+      - name: Install CocoaPods
+        working-directory: mobile/ios
+        run: pod install
+
+      - name: Save CocoaPods cache
+        if: steps.cocoapods-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: ${{ steps.cocoapods-cache.outputs.cache-primary-key }}
+
+      - name: Build unsigned Release app for arm64 iOS devices
+        working-directory: mobile/ios
+        run: |
+          set -euo pipefail
+          export NODE_BINARY="$(command -v node)"
+          xcodebuild \
+            -workspace DSBot.xcworkspace \
+            -scheme DSBot \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Verify app bundle and package unsigned IPA
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          products_dir="ios/build/Build/Products/Release-iphoneos"
+          app_path="$(find "$products_dir" -maxdepth 1 -type d -name '*.app' | head -n 1)"
+          if [ -z "$app_path" ] || [ ! -d "$app_path" ]; then
+            echo "::error::No .app bundle found under $products_dir"
+            ls -la "$products_dir" || true
+            exit 1
+          fi
+
+          app_name="$(basename "$app_path")"
+          plist="$app_path/Info.plist"
+          exec_name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
+          bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")"
+          short_ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
+          build_ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")"
+          min_os="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$plist" 2>/dev/null || echo 'unknown')"
+          bin_path="$app_path/$exec_name"
+
+          echo "App bundle: $app_path"
+          echo "Bundle ID: $bundle_id"
+          echo "Version: $short_ver ($build_ver), MinimumOSVersion: $min_os"
+          file -b "$bin_path"
+          lipo -info "$bin_path"
+
+          if ! lipo -info "$bin_path" | grep -qw "arm64"; then
+            echo "::error::Main binary does not contain arm64 slice."
+            exit 1
+          fi
+
+          if [ ! -s "$app_path/main.jsbundle" ]; then
+            echo "::error::Embedded main.jsbundle is missing or empty inside $app_path."
+            ls -la "$app_path"
+            exit 1
+          fi
+          echo "Embedded JS bundle: $(ls -lh "$app_path/main.jsbundle") ($(file -b "$app_path/main.jsbundle"))"
+
+          # Strip any stray signature/profile metadata so sideload tools can re-sign cleanly.
+          rm -rf "$app_path/_CodeSignature" "$app_path/embedded.mobileprovision"
+
+          version="$(node -p "require('../ds-bot/package.json').version")"
+          ipa_name="DS-Bot-${version}-ios-unsigned.ipa"
+          stage_dir="dist/stage"
+          rm -rf dist
+          mkdir -p "$stage_dir/Payload"
+          ditto "$app_path" "$stage_dir/Payload/$app_name"
+          (cd "$stage_dir" && zip -qryy "../$ipa_name" Payload)
+          rm -rf "$stage_dir"
+
+          (cd dist && shasum -a 256 "$ipa_name" > "${ipa_name}.sha256")
+          ls -lh "dist/$ipa_name" "dist/${ipa_name}.sha256"
+          cat "dist/${ipa_name}.sha256"
+
+          {
+            echo "## Unsigned iOS IPA Build Summary"
+            echo ""
+            echo "- **File**: \`$ipa_name\`"
+            echo "- **Bundle ID**: \`$bundle_id\`"
+            echo "- **Version**: \`$short_ver\` (build \`$build_ver\`)"
+            echo "- **Minimum iOS**: \`$min_os\`"
+            echo "- **Architecture**: \`$(lipo -info "$bin_path")\`"
+            echo "- **JS Bundle**: \`$(du -h "$app_path/main.jsbundle" | awk '{print $1}')\`"
+            echo "- **IPA Size**: \`$(du -h "dist/$ipa_name" | awk '{print $1}')\`"
+            echo "- **SHA-256**: \`$(awk '{print $1}' "dist/${ipa_name}.sha256")\`"
+            echo "- **Commit**: \`$(git rev-parse --short HEAD)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DS-Bot-ios-unsigned-ipa
+          path: |
+            mobile/dist/DS-Bot-*-ios-unsigned.ipa
+            mobile/dist/DS-Bot-*-ios-unsigned.ipa.sha256
+          retention-days: 30
+          if-no-files-found: error
+          compression-level: 0
