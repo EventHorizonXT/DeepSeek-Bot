@@ -4,6 +4,7 @@ import { createElement as h, useEffect, useMemo } from 'react'
 import { call } from '../../../../ds-bot/src/client/api.js'
 import { language, t } from '../../../../ds-bot/src/client/i18n.js'
 import * as dv from 'ds-bot/deep-view/react'
+import { resolveMarkdownImagePath } from '../markdown-image.js'
 import { useDeepViewInput, useDeepViewInputActions } from './deep-view-host-bridge.js'
 
 let imageReaderInstalled = false
@@ -18,11 +19,11 @@ function decodeBase64Bytes(base64) {
 export async function readDesktopWorkspaceImage(sessionId, src, opts, signal) {
   if (!sessionId || !src) return { ok: false }
   try {
+    const resolvedPath = opts?.baseDir ? resolveMarkdownImagePath(src, opts.baseDir) : src
     const payload = {
       sessionId,
-      path: src,
+      path: resolvedPath,
       ...(opts?.botId ? { botId: opts.botId } : {}),
-      ...(opts?.baseDir ? { baseDir: opts.baseDir } : {}),
     }
     const result = await call('markdown-image', payload, signal)
     if (signal?.aborted) return { ok: false }

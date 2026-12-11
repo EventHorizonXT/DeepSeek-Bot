@@ -823,10 +823,8 @@ export const Composer = memo(function Composer({
   }, [])
   const inputActions = useInput(field, textRef, setText, setCaret, noteTextEdit, insertQuote, persistCurrentDraft)
   useEffect(() => { setDeepViewInputActions(inputActions); return () => setDeepViewInputActions(undefined) }, [inputActions])
-  useEffect(() => {
-    setDeepViewDraftSnapshot(text, 'plain')
-    return () => setDeepViewDraftSnapshot('', 'plain')
-  }, [text, chatKey])
+  useEffect(() => { setDeepViewDraftSnapshot(text, 'plain') }, [text, chatKey])
+  useEffect(() => () => setDeepViewDraftSnapshot('', 'plain'), [])
   useEffect(() => {
     if (!insertQuoteRef) return undefined
     insertQuoteRef.current = insertQuote

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkShownView, compileDeepUiLang } from '../../../../ds-bot/src/deep-view/core-lite.js'
 import { DEEP_VIEW_FENCE_LANGUAGES, DEEP_VIEW_HTML_FENCE_LANGUAGES, isDeepViewFenceLanguage, isDeepViewHtmlFenceLanguage } from '../../../../ds-bot/src/deep-view/fence-languages.js'
-import { applyCustomOptionText, effectiveOptionSelection, matchesPendingView, splitChatViews, toggleOptionSelection, viewFocusKey, viewHasControls, viewReminderLabel } from './inline-views.ts'
+import { applyChoiceCustomDraft, applyCustomOptionText, effectiveOptionSelection, initialChoiceCustomDraft, matchesPendingView, splitChatViews, toggleOptionSelection, viewFocusKey, viewHasControls, viewReminderLabel } from './inline-views.ts'
 import { setLang, t } from '../../ui/i18n.ts'
 
 test('splitChatViews places transcript-backed views inline and falls back missing ones to the tail', () => {
@@ -118,4 +118,25 @@ test('single-select options with allowCustom stay mutually exclusive between pre
   const m1 = toggleOptionSelection(new Set(['A']), 'Extra', 'B', { multi: true, allowCustom: true })
   assert.equal(m1.customText, 'Extra')
   assert.deepEqual(effectiveOptionSelection(m1.picked, m1.customText, { multi: true, allowCustom: true }), ['A', 'B', 'Extra'])
+})
+
+test('choice allowCustom keeps independent draft across spaces and declared-option prefixes', () => {
+  const declared = new Set<unknown>(['Go', 'Rust'])
+  // Multi-select typing with trailing spaces preserves the raw draft while committing trimmed value.
+  const m1 = applyChoiceCustomDraft(['Rust'], 'My custom ', declared, [], true)
+  assert.equal(m1.draft, 'My custom ')
+  assert.deepEqual(m1.nextValue, ['Rust', 'My custom'])
+  const m2 = applyChoiceCustomDraft(m1.nextValue, 'My custom lang', declared, [], true)
+  assert.equal(m2.draft, 'My custom lang')
+  assert.deepEqual(m2.nextValue, ['Rust', 'My custom lang'])
+
+  // Typing a prefix that matches a declared option ("Go" -> "Golang") never clears the draft.
+  const s1 = applyChoiceCustomDraft('Rust', 'Go', declared, 'Rust', false)
+  assert.equal(s1.draft, 'Go')
+  assert.equal(s1.nextValue, 'Go')
+  const s2 = applyChoiceCustomDraft(s1.nextValue, 'Golang', declared, 'Rust', false)
+  assert.equal(s2.draft, 'Golang')
+  assert.equal(s2.nextValue, 'Golang')
+  assert.equal(initialChoiceCustomDraft('Golang', declared, false), 'Golang')
+  assert.equal(initialChoiceCustomDraft('Go', declared, false), '')
 })

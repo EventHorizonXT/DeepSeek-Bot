@@ -12,10 +12,14 @@ const TOKEN_BRIDGE_CSS = `
   --dsw-alias-label-primary: var(--bt-ink, var(--dv-ink, #171717));
   --dsw-alias-label-secondary: var(--bt-ink-2, var(--dv-ink-2, #6b7280));
   --dsw-alias-label-tertiary: var(--bt-ink-3, var(--dv-ink-3, #9ca3af));
+  --dsw-alias-label-dimmed: var(--bt-ink-3, var(--dv-ink-3, #9ca3af));
+  --dsw-alias-label-error: var(--bt-danger, var(--dv-danger, #e11d48));
   --dsw-alias-label-primary-inverted: var(--bt-accent-ink, var(--dv-accent-ink, #fff));
+  --dsw-alias-label-primary-foreground: var(--bt-accent-ink, var(--dv-accent-ink, #fff));
   --dsw-alias-bg-base: var(--bt-main, var(--dv-main, #ffffff));
   --dsw-alias-bg-layer-1: var(--bt-card, var(--dv-card, #ffffff));
   --dsw-alias-bg-layer-2: var(--bt-hover, var(--dv-hover, #f5f5f5));
+  --dsw-alias-bg-layer-3: var(--bt-line-2, var(--dv-line-2, rgba(0,0,0,.14)));
   --dsw-alias-border-l1: var(--bt-line, var(--dv-line, rgba(0,0,0,.08)));
   --dsw-alias-border-l2: var(--bt-line-2, var(--dv-line-2, rgba(0,0,0,.14)));
   --dsw-alias-border-l3: var(--bt-line-2, var(--dv-line-2, rgba(0,0,0,.2)));
@@ -32,7 +36,12 @@ const TOKEN_BRIDGE_CSS = `
   --dsw-radius-lg: 14px;
   --dsw-focus-ring-width: 2px;
   --dsw-focus-ring-color: var(--bt-accent, var(--dv-accent, #2563eb));
+  --dsw-elevation-soft: 0 1px 2px rgba(20,20,20,.08);
+  --dsw-elevation-panel: 0 8px 24px rgba(15,23,42,.12), 0 0 0 .5px var(--bt-line-2, var(--dv-line-2, rgba(0,0,0,.12)));
+  --dsw-elevation-prominent: 0 14px 36px rgba(15,23,42,.16), 0 0 0 .5px var(--bt-line-2, var(--dv-line-2, rgba(0,0,0,.14)));
   --dsw-elevation-stroke: 0 1px 3px rgba(20,20,20,.04), inset 0 0 0 1px var(--bt-q-edge, var(--dv-line-2, rgba(0,0,0,.1)));
+  --dsw-menu-surface-fill: var(--bt-main, var(--dv-main, #ffffff));
+  --dsw-menu-backdrop-filter: none;
 }
 body[data-ds-dark-theme] .dvui-root {
   color-scheme: dark;
@@ -91,7 +100,8 @@ const COMPAT_CSS = `
 .dv-view-more:focus-visible{outline:2px solid var(--dv-accent);outline-offset:1px}
 .dv-view-more svg{width:16px;height:16px}
 .dv-view-body{min-width:0}
-.dv-html{display:block;width:100%;border:0;border-radius:10px;background:transparent}
+.dv-html,.dv-view-frame{display:block;width:100%;border:0;border-radius:10px;background:transparent}
+.dv-view-frame-stopped{margin:0;font-size:13px;line-height:18px;color:var(--dv-ink-2)}
 `
 
 export const DEEP_VIEW_CSS = [

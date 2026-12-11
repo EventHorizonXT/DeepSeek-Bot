@@ -440,7 +440,7 @@ test('HtmlFrame enforces strict frame nonce and clamps reported height to 1600px
 
 test('deep-view-assets serves /api/bot/deep-view-rich.js with ETag 304 and matches build-client output', async () => {
   const { readFileSync } = await import('node:fs')
-  const { DEEP_VIEW_RICH_FILE, DEEP_VIEW_RICH_ROUTE, install } = await import('../src/host/deep-view-assets.js')
+  const { DEEP_VIEW_RICH_FILE, DEEP_VIEW_RICH_ROUTE, createDeepViewRichRoute, install } = await import('../src/host/deep-view-assets.js')
   const { bundleDeepViewRich } = await import('../scripts/build-client.mjs')
 
   const built = await bundleDeepViewRich()
@@ -468,12 +468,10 @@ test('deep-view-assets serves /api/bot/deep-view-rich.js with ETag 304 and match
   assert.ok(etag)
   const res304 = await route.fetch(new Request(`http://127.0.0.1/${DEEP_VIEW_RICH_ROUTE}`, { headers: { 'if-none-match': etag } }))
   assert.equal(res304.status, 304)
-  // Missing asset path fails closed with 404 instead of throwing.
-  const { readFile, stat } = await import('node:fs/promises')
-  let missingStatus = 0
-  try { await stat(new URL('../../assets/nonexistent-deep-view-rich.js', import.meta.url)) } catch { missingStatus = 404 }
-  assert.equal(missingStatus, 404)
-  void readFile
+  // Missing asset path fails closed with 404 through the real route handler.
+  const missingRoute = createDeepViewRichRoute(new URL('../../assets/nonexistent-deep-view-rich.js', import.meta.url))
+  const res404 = await missingRoute.fetch(new Request(`http://127.0.0.1/${DEEP_VIEW_RICH_ROUTE}`))
+  assert.equal(res404.status, 404)
 })
 
 test('fillComposerDraft degrades safely when action methods are missing and fills/appends cleanly when present', async () => {
@@ -615,6 +613,16 @@ test('show_view base_revision statement patches persist in state.resolvedViews f
   assert.equal(items[0].title, 'Metrics')
   assert.equal(items[0].view.children[0].value, 42)
 })
+
+test('DEEP_VIEW_CSS bridges every referenced --dsw-* token and styles .dv-view-frame', async () => {
+  const { DEEP_VIEW_CSS } = await import('../src/deep-view/styles.js')
+  assert.match(DEEP_VIEW_CSS, /\.dv-view-frame\b/, 'HtmlFrame stylesheet must be included in DEEP_VIEW_CSS')
+  const used = new Set([...DEEP_VIEW_CSS.matchAll(/var\((--dsw-[a-z0-9-]+)\)/g)].map(m => m[1]))
+  const defined = new Set([...DEEP_VIEW_CSS.matchAll(/(--dsw-[a-z0-9-]+)\s*:/g)].map(m => m[1]))
+  const missing = [...used].filter(token => !defined.has(token))
+  assert.deepEqual(missing, [], `undefined --dsw-* tokens in DEEP_VIEW_CSS: ${missing.join(', ')}`)
+})
+
 
 
 

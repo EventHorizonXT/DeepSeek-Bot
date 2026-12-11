@@ -157,3 +157,34 @@ export function effectiveOptionSelection(
   }
   return opts.allowCustom && trimmed !== '' ? [trimmed] : [...picked]
 }
+
+export function applyChoiceCustomDraft(
+  current: unknown,
+  raw: string,
+  declaredValues: ReadonlySet<unknown>,
+  fallbackValue: unknown,
+  multi: boolean,
+): { draft: string; nextValue: unknown } {
+  const trimmed = raw.trim()
+  if (multi) {
+    const list = Array.isArray(current) ? current : []
+    const base = list.filter(item => declaredValues.has(item))
+    if (trimmed === '') return { draft: raw, nextValue: base }
+    if (declaredValues.has(trimmed)) {
+      return { draft: raw, nextValue: base.includes(trimmed) ? base : [...base, trimmed] }
+    }
+    return { draft: raw, nextValue: [...base, trimmed] }
+  }
+  return { draft: raw, nextValue: trimmed === '' ? fallbackValue : trimmed }
+}
+
+export function initialChoiceCustomDraft(
+  current: unknown,
+  declaredValues: ReadonlySet<unknown>,
+  multi: boolean,
+): string {
+  const found = multi
+    ? (Array.isArray(current) ? current.find(item => !declaredValues.has(item)) : undefined)
+    : (current !== undefined && !declaredValues.has(current) ? current : undefined)
+  return typeof found === 'string' ? found : ''
+}

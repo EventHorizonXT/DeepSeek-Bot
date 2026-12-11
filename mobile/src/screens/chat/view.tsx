@@ -13,7 +13,7 @@ import { Markdown, registerDeepViewFenceRenderer } from './markdown.tsx'
 import { computeTableWidths } from './markdown-model.ts'
 import { useTeam } from '../../team/context.tsx'
 import { clearDrafts, useDrafts, usePersistentState } from './draft-state.ts'
-import { applyCustomOptionText, effectiveOptionSelection, toggleOptionSelection } from './inline-views.ts'
+import { applyChoiceCustomDraft, applyCustomOptionText, effectiveOptionSelection, initialChoiceCustomDraft, toggleOptionSelection } from './inline-views.ts'
 
 const type = typeScale
 const SERIES = ['accent', 'green', 'magenta', 'violet', 'cyan', 'star']
@@ -318,67 +318,8 @@ function Node({ node, val, p, surfaceBg, readOnly, inputs, setInputs, answer, do
         </View>
       )
     }
-    case 'choice': {
-      const id = String(n.id), options = Array.isArray(n.options) ? n.options : []
-      const multi = n.multi === true
-      const allowCustom = n.allowCustom === true
-      const declaredValues = new Set(options.map(choiceValue))
-      const current = inputs.get(id) ?? inputDefault(n)
-      const short = !multi && !allowCustom && options.every(o => String(choiceValue(o)).length <= 12)
-      const currentCustom = multi
-        ? (Array.isArray(current) ? String(current.find(item => !declaredValues.has(item)) ?? '') : '')
-        : (current !== undefined && !declaredValues.has(current) ? String(current) : '')
-      const pick = (v: unknown) => {
-        if (readOnly) return
-        if (multi) {
-          const list = Array.isArray(current) ? current : []
-          const next = list.includes(v) ? list.filter(item => item !== v) : [...list, v]
-          setInputs(prev => new Map(prev).set(id, next))
-        } else {
-          setInputs(prev => new Map(prev).set(id, v))
-        }
-      }
-      const updateCustom = (raw: string) => {
-        if (readOnly) return
-        const trimmed = raw.trim()
-        if (multi) {
-          const list = Array.isArray(current) ? current : []
-          const base = list.filter(item => declaredValues.has(item))
-          if (trimmed === '') setInputs(prev => new Map(prev).set(id, base))
-          else setInputs(prev => new Map(prev).set(id, base.includes(trimmed) ? base : [...base, trimmed]))
-        } else {
-          setInputs(prev => new Map(prev).set(id, trimmed === '' ? inputDefault(n) : raw))
-        }
-      }
-      return (
-        <View style={{ gap: 4 }}>
-          {n.label !== undefined ? <Text style={[type.caption, { color: p.ink2 }]}>{String(val(n.label) ?? '')}</Text> : null}
-          <View style={short && options.length <= 4 ? styles.segment : { gap: 4 }}>
-            {options.map((o, i) => {
-              const v = choiceValue(o)
-              const label = typeof o === 'object' && o !== null && 'label' in o ? String((o as { label?: unknown }).label ?? v) : String(v)
-              const on = multi ? (Array.isArray(current) && current.includes(v)) : String(v) === String(current)
-              return (
-                <Pressable key={i} accessibilityRole="button" disabled={readOnly} onPress={() => pick(v)}
-                  style={[short && options.length <= 4 ? { flex: 1 } : null, styles.segmentRow, { borderColor: on ? p.accent : p.line, backgroundColor: on ? p.hover : 'transparent' }]}>
-                  <Text style={[type.caption, { color: on ? p.accent : p.ink2, textAlign: 'center' }]}>{label}</Text>
-                </Pressable>
-              )
-            })}
-          </View>
-          {allowCustom ? (
-            <TextInput
-              editable={!readOnly}
-              placeholder={typeof n.customPlaceholder === 'string' ? n.customPlaceholder : t('Type your own…')}
-              placeholderTextColor={p.ink3}
-              value={currentCustom}
-              onChangeText={updateCustom}
-              style={[styles.field, { color: p.ink, backgroundColor: p.hover }]}
-            />
-          ) : null}
-        </View>
-      )
-    }
+    case 'choice':
+      return <ChoiceNode n={n} val={val} p={p} readOnly={readOnly} inputs={inputs} setInputs={setInputs} />
     case 'input': {
       const id = String(n.id)
       const value = String(inputs.get(id) ?? n.value ?? '')
@@ -445,6 +386,64 @@ function Node({ node, val, p, surfaceBg, readOnly, inputs, setInputs, answer, do
         onPress={() => answer(String(n.id), 'submit', {})} />
     default: return null
   }
+}
+
+function ChoiceNode({ n, val, p, readOnly, inputs, setInputs }: {
+  n: Record<string, unknown>; val: (v: unknown) => unknown; p: Palette; readOnly: boolean
+  inputs: Map<string, unknown>; setInputs: (fn: (m: Map<string, unknown>) => Map<string, unknown>) => void
+}) {
+  const id = String(n.id), options = Array.isArray(n.options) ? n.options : []
+  const multi = n.multi === true
+  const allowCustom = n.allowCustom === true
+  const declaredValues = useMemo(() => new Set(options.map(choiceValue)), [options])
+  const current = inputs.get(id) ?? inputDefault(n)
+  const [customDraft, setCustomDraft] = useState(() => initialChoiceCustomDraft(current, declaredValues, multi))
+  const short = !multi && !allowCustom && options.every(o => String(choiceValue(o)).length <= 12)
+  const pick = (v: unknown) => {
+    if (readOnly) return
+    if (multi) {
+      const list = Array.isArray(current) ? current : []
+      const next = list.includes(v) ? list.filter(item => item !== v) : [...list, v]
+      setInputs(prev => new Map(prev).set(id, next))
+    } else {
+      if (customDraft !== '') setCustomDraft('')
+      setInputs(prev => new Map(prev).set(id, v))
+    }
+  }
+  const updateCustom = (raw: string) => {
+    if (readOnly) return
+    const { draft, nextValue } = applyChoiceCustomDraft(current, raw, declaredValues, inputDefault(n), multi)
+    setCustomDraft(draft)
+    setInputs(prev => new Map(prev).set(id, nextValue))
+  }
+  return (
+    <View style={{ gap: 4 }}>
+      {n.label !== undefined ? <Text style={[type.caption, { color: p.ink2 }]}>{String(val(n.label) ?? '')}</Text> : null}
+      <View style={short && options.length <= 4 ? styles.segment : { gap: 4 }}>
+        {options.map((o, i) => {
+          const v = choiceValue(o)
+          const label = typeof o === 'object' && o !== null && 'label' in o ? String((o as { label?: unknown }).label ?? v) : String(v)
+          const on = multi ? (Array.isArray(current) && current.includes(v)) : String(v) === String(current)
+          return (
+            <Pressable key={i} accessibilityRole="button" disabled={readOnly} onPress={() => pick(v)}
+              style={[short && options.length <= 4 ? { flex: 1 } : null, styles.segmentRow, { borderColor: on ? p.accent : p.line, backgroundColor: on ? p.hover : 'transparent' }]}>
+              <Text style={[type.caption, { color: on ? p.accent : p.ink2, textAlign: 'center' }]}>{label}</Text>
+            </Pressable>
+          )
+        })}
+      </View>
+      {allowCustom ? (
+        <TextInput
+          editable={!readOnly}
+          placeholder={typeof n.customPlaceholder === 'string' ? n.customPlaceholder : t('Type your own…')}
+          placeholderTextColor={p.ink3}
+          value={customDraft}
+          onChangeText={updateCustom}
+          style={[styles.field, { color: p.ink, backgroundColor: p.hover }]}
+        />
+      ) : null}
+    </View>
+  )
 }
 
 function TabsNode({ n, val, p, surfaceBg, readOnly, inputs, setInputs, answer, done, draftKey }: {

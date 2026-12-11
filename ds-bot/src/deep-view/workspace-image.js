@@ -33,10 +33,10 @@ function subscribeWorkspaceImageReader(listener) {
 function createWorkspaceImageResolver(getRead, sessionId) {
   const cache = /* @__PURE__ */ new Map();
   const urlsByPath = /* @__PURE__ */ new Map();
-  const controller = new AbortController();
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
   let disposed = false;
   const revoke = (url) => {
-    if (typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
+    if (typeof URL === "function" && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
   };
   const resolve = async (src) => {
     if (disposed || !isWorkspaceImagePath(src)) return void 0;
@@ -44,9 +44,9 @@ function createWorkspaceImageResolver(getRead, sessionId) {
     if (hit !== void 0) return hit;
     const pending = (async () => {
       const read = getRead();
-      if (read === void 0 || typeof URL.createObjectURL !== "function" || typeof Blob !== "function") return void 0;
+      if (read === void 0 || typeof URL !== "function" || typeof URL.createObjectURL !== "function" || typeof Blob !== "function") return void 0;
       try {
-        const result = await read(sessionId, src, {}, controller.signal);
+        const result = await read(sessionId, src, {}, controller?.signal);
         if (!result?.ok) return void 0;
         const extension = src.slice(src.lastIndexOf(".") + 1).toLowerCase();
         const url2 = URL.createObjectURL(new Blob([result.value.data], { type: IMAGE_TYPES[extension] ?? "application/octet-stream" }));
@@ -75,7 +75,7 @@ function createWorkspaceImageResolver(getRead, sessionId) {
   };
   const dispose = () => {
     disposed = true;
-    controller.abort();
+    controller?.abort();
     cache.clear();
     for (const url of urlsByPath.values()) revoke(url);
     urlsByPath.clear();
