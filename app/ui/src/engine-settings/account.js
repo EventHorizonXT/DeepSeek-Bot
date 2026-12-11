@@ -246,7 +246,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     if (
       meta?.mutation === true
       || extView?.status === 'credential-stored'
-      || (pendingId && (!extAttempt || extAttempt.id !== pendingId || extTerminal))
+      || (pendingId && (meta?.cancelAttemptId === pendingId || !extAttempt || extAttempt.id !== pendingId || extTerminal))
     ) {
       intentGenRef.current += 1
       pendingAutoOpenAttemptId.current = null
@@ -363,7 +363,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     intentGenRef.current += 1
     pendingAutoOpenAttemptId.current = null
     suppressDesktopAttemptAutoOpen(attemptId)
-    const startEpoch = bumpDesktopAccountMutationEpoch()
+    const startEpoch = getDesktopAccountMutationEpoch()
     setBusy(true)
     setError('')
     try {
@@ -371,7 +371,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
       if (!isMutationReplyObsolete(startEpoch, attemptId)) {
         if (reply && typeof reply === 'object') {
           accountCache = reply
-          publishDesktopAccountState(reply, { source: 'settings', mutation: true })
+          publishDesktopAccountState(reply, { source: 'settings', cancelAttemptId: attemptId })
           if (mounted.current) setData(reply)
         }
         loadSeq.current += 1

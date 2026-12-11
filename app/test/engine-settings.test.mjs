@@ -3438,6 +3438,117 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
     modalHarness.unmount()
     stopSub()
   }
+
+  // 10. A late cancellation completion for A arriving AFTER the user clicks Sign in for B but
+  //     BEFORE B's first reply must NOT invalidate B (tested in both Settings->Modal and Bridge->Settings).
+  {
+    // Direction 1: Settings cancels A (held), host shows cancelled A, Modal clicks Sign in for B (held),
+    // Settings cancel reply resolves, then B's waiting-browser reply resolves -> opens once & shows link.
+    const opened = []
+    let resolveCancelA
+    let resolveStartB
+    let hostView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-dir1-A', phase: 'initializing' } }
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-cancel') return new Promise((resolve) => { resolveCancelA = resolve })
+      if (ep === 'engine-account-signin') return new Promise((resolve) => { resolveStartB = resolve })
+      if (ep === 'engine-account-state') return { available: true, view: hostView }
+      return {}
+    })
+    sandbox.window.open = (url, target, features) => { opened.push([url, target, features]) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    const settingsHarness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    settingsHarness.render({ readOnly: false })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    const settingsTree = settingsHarness.render({ readOnly: false })
+    findAll(settingsTree, n => n.type === 'button' && /Cancel/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.ok(resolveCancelA)
+    settingsHarness.unmount()
+
+    hostView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-dir1-A', phase: 'cancelled' } }
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const stopSub = bridge.subscribeExternal()
+    const entry = bridge.signInEntry()
+    const injected = entry.inject()
+    const Modal = entry.component
+    const modalProps = {
+      useAccount: sel => sel(injected.hooks.account.getSnapshot()),
+      refresh: injected.refresh,
+      startSignIn: injected.startSignIn,
+      cancelSignIn: injected.cancelSignIn,
+      complete: () => {},
+    }
+    const modalHarness = createHarness(Modal, modalProps)
+    modalHarness.render(modalProps)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let modalTree = modalHarness.render(modalProps)
+    findAll(modalTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.ok(resolveStartB, 'Modal start for B is in flight')
+
+    // Deliver A's cancel completion BEFORE B's first reply arrives.
+    resolveCancelA({ available: true, view: { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-dir1-A', phase: 'cancelled' } } })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    // Now deliver B's waiting-browser reply.
+    resolveStartB({
+      available: true,
+      view: { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-dir1-B', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=dir1-B' } },
+    })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    modalTree = modalHarness.render(modalProps)
+    assert.deepEqual(opened, [['https://platform.deepseek.com/dsh/authorize?s=dir1-B&theme=light', '_blank', 'noopener,noreferrer']], 'Settings cancel completion for A must not invalidate Modal pending start B')
+    assert.equal(findAll(modalTree, n => n.type === 'a' && n.props?.href === 'https://platform.deepseek.com/dsh/authorize?s=dir1-B&theme=light').length, 1)
+    modalHarness.unmount()
+    stopSub()
+  }
+
+  {
+    // Direction 2: Bridge cancels A (held), host shows cancelled A, Settings clicks Sign in for B (held),
+    // Bridge cancel reply resolves, then B's waiting-browser reply resolves -> opens once & shows link.
+    const opened = []
+    let resolveCancelA
+    let resolveStartB
+    let hostView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-dir2-A', phase: 'initializing' } }
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-cancel') return new Promise((resolve) => { resolveCancelA = resolve })
+      if (ep === 'engine-account-signin') return new Promise((resolve) => { resolveStartB = resolve })
+      if (ep === 'engine-account-state') return { available: true, view: hostView }
+      return {}
+    })
+    sandbox.window.open = (url, target, features) => { opened.push([url, target, features]) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const stopSub = bridge.subscribeExternal()
+    await bridge.refresh()
+    const cancelPromise = bridge.signInEntry().inject().cancelSignIn('att-dir2-A')
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.ok(resolveCancelA)
+
+    hostView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-dir2-A', phase: 'cancelled' } }
+    const settingsHarness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    settingsHarness.render({ readOnly: false })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let settingsTree = settingsHarness.render({ readOnly: false })
+    findAll(settingsTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.ok(resolveStartB, 'Settings start for B is in flight')
+
+    // Deliver Bridge's cancel completion for A BEFORE B's first reply arrives.
+    resolveCancelA({ available: true, view: { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-dir2-A', phase: 'cancelled' } } })
+    await cancelPromise
+    await new Promise(resolve => setTimeout(resolve, 15))
+    // Now deliver B's waiting-browser reply.
+    resolveStartB({
+      available: true,
+      view: { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-dir2-B', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=dir2-B' } },
+    })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    settingsTree = settingsHarness.render({ readOnly: false })
+    assert.deepEqual(opened, [['https://platform.deepseek.com/dsh/authorize?s=dir2-B&theme=light', '_blank', 'noopener,noreferrer']], 'Bridge cancel completion for A must not invalidate Settings pending start B')
+    assert.equal(findAll(settingsTree, n => n.type === 'a' && n.props?.href === 'https://platform.deepseek.com/dsh/authorize?s=dir2-B&theme=light').length, 1)
+    settingsHarness.unmount()
+    stopSub()
+  }
 })
 
 test('OpenDocumentAction, DefaultPermissionPresetItem, WebSearch empty schema fields, and CredentialRefRow reveal toggle', async () => {

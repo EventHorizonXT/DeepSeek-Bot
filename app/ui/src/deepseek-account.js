@@ -72,7 +72,7 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
     return detailsInflight
   }
 
-  const applyReply = (reply, { broadcast = true, skipDetailsFetch = false, mutation = false } = {}) => {
+  const applyReply = (reply, { broadcast = true, skipDetailsFetch = false, mutation = false, cancelAttemptId } = {}) => {
     if (!reply || typeof reply !== 'object') return account.getSnapshot()
     const next = {
       available: reply.available !== false,
@@ -82,8 +82,12 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
     const changed = prev.available !== next.available || JSON.stringify(prev.view) !== JSON.stringify(next.view)
     const becameSignedIn = prev.view?.status !== 'credential-stored' && next.view?.status === 'credential-stored'
     if (changed) account.set(next)
-    if (broadcast && (changed || mutation || getDesktopAccountState() === null)) {
-      publishDesktopAccountState(reply, { source: bridgeId, ...(mutation ? { mutation: true } : {}) })
+    if (broadcast && (changed || mutation || cancelAttemptId || getDesktopAccountState() === null)) {
+      publishDesktopAccountState(reply, {
+        source: bridgeId,
+        ...(mutation ? { mutation: true } : {}),
+        ...(cancelAttemptId ? { cancelAttemptId } : {}),
+      })
     }
     if (becameSignedIn) {
       void Promise.resolve(refreshModels?.()).catch(() => {})
@@ -142,12 +146,12 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
 
   const cancelSignIn = async (attemptId) => {
     suppressDesktopAttemptAutoOpen(attemptId)
-    const startEpoch = bumpDesktopAccountMutationEpoch()
+    const startEpoch = getDesktopAccountMutationEpoch()
     const reply = await call('engine-account-cancel', { attemptId })
     mutationRevision += 1
     inflight = null
     if (!isMutationReplyObsolete(startEpoch, attemptId)) {
-      applyReply(reply, { mutation: true })
+      applyReply(reply, { cancelAttemptId: attemptId })
     } else {
       void refresh()
     }

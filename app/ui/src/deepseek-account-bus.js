@@ -132,6 +132,9 @@ export function publishDesktopAccountState(reply, meta = {}) {
   const becameSignedOut = prevView?.status === 'credential-stored' && nextView?.status !== 'credential-stored'
   const attemptCleared = Boolean(prevAttemptId && !nextAttemptId)
   const attemptReplaced = Boolean(prevAttemptId && nextAttemptId && prevAttemptId !== nextAttemptId)
+  if (typeof meta?.cancelAttemptId === 'string' && meta.cancelAttemptId !== '') {
+    addBoundedId(accountBus.suppressedAttemptIds, meta.cancelAttemptId)
+  }
   if (isTerminalAttempt && nextAttemptId) addBoundedId(accountBus.suppressedAttemptIds, nextAttemptId)
   if ((becameSignedIn || attemptCleared || attemptReplaced) && prevAttemptId) {
     addBoundedId(accountBus.suppressedAttemptIds, prevAttemptId)
