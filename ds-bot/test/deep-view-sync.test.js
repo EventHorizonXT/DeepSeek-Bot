@@ -461,7 +461,7 @@ test('deep-view-assets serves /api/bot/deep-view-rich.js and /api/bot/deep-view-
   const { bundleDeepViewRich } = await import('../scripts/build-client.mjs')
 
   const built = await bundleDeepViewRich()
-  const committed = readFileSync(DEEP_VIEW_RICH_FILE, 'utf8')
+  const committed = readFileSync(DEEP_VIEW_RICH_FILE, 'utf8').replace(/\r\n/g, '\n')
   assert.equal(committed, built, 'assets/deep-view-rich.js is stale: run `npm run build` in ds-bot and commit it')
   assert.doesNotMatch(committed, /\.deps-cache/, 'deep-view-rich.js must not embed symlink cache paths')
 

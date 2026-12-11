@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm'
 import { bundleClient, bundleDeepViewRich, bundleOffice, bundleReleaseNotes } from '../scripts/build-client.mjs'
 
 const committed = () => readFileSync(new URL('../client.js', import.meta.url), 'utf8')
-const committedDeepViewRich = () => readFileSync(new URL('../assets/deep-view-rich.js', import.meta.url), 'utf8')
+const committedDeepViewRich = () => readFileSync(new URL('../assets/deep-view-rich.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 const committedOffice = () => readFileSync(new URL('../office.js', import.meta.url), 'utf8')
 const committedReleaseNotes = () => readFileSync(new URL('../src/shared/release-notes-generated.js', import.meta.url), 'utf8')
 
