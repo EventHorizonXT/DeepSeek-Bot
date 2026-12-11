@@ -119,3 +119,41 @@ export function viewReminderLabel(
 export function viewFocusKey(entry: ChatViewEntry): string {
   return `view:${entry.sessionId}:${entry.view.id ?? entry.view.callId ?? ''}`
 }
+
+export function toggleOptionSelection(
+  picked: ReadonlySet<string>,
+  customText: string,
+  value: string,
+  opts: { multi: boolean; allowCustom: boolean },
+): { picked: Set<string>; customText: string } {
+  const nextPicked = new Set(picked)
+  if (nextPicked.has(value)) nextPicked.delete(value)
+  else if (opts.multi) nextPicked.add(value)
+  else {
+    nextPicked.clear()
+    nextPicked.add(value)
+  }
+  const nextCustom = (!opts.multi && opts.allowCustom && customText !== '') ? '' : customText
+  return { picked: nextPicked, customText: nextCustom }
+}
+
+export function applyCustomOptionText(
+  picked: ReadonlySet<string>,
+  text: string,
+  opts: { multi: boolean },
+): { picked: Set<string>; customText: string } {
+  const nextPicked = (!opts.multi && text.trim() !== '' && picked.size > 0) ? new Set<string>() : new Set(picked)
+  return { picked: nextPicked, customText: text }
+}
+
+export function effectiveOptionSelection(
+  picked: ReadonlySet<string>,
+  customText: string,
+  opts: { multi: boolean; allowCustom: boolean },
+): string[] {
+  const trimmed = customText.trim()
+  if (opts.multi) {
+    return [...picked, ...(opts.allowCustom && trimmed !== '' && !picked.has(trimmed) ? [trimmed] : [])]
+  }
+  return opts.allowCustom && trimmed !== '' ? [trimmed] : [...picked]
+}

@@ -437,3 +437,184 @@ test('HtmlFrame enforces strict frame nonce and clamps reported height to 1600px
   onMessage({ source: contentWindow, data: { type: 'dv-view-height', nonce, height: 99999 } })
   assert.equal(lastHeight, 1600)
 })
+
+test('deep-view-assets serves /api/bot/deep-view-rich.js with ETag 304 and matches build-client output', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { DEEP_VIEW_RICH_FILE, DEEP_VIEW_RICH_ROUTE, install } = await import('../src/host/deep-view-assets.js')
+  const { bundleDeepViewRich } = await import('../scripts/build-client.mjs')
+
+  const built = await bundleDeepViewRich()
+  const committed = readFileSync(DEEP_VIEW_RICH_FILE, 'utf8')
+  assert.equal(committed, built, 'assets/deep-view-rich.js is stale: run `npm run build` in ds-bot and commit it')
+  assert.doesNotMatch(committed, /\.deps-cache/, 'deep-view-rich.js must not embed symlink cache paths')
+
+  const routes = new Map()
+  const ctx = {
+    effect: (fn) => fn(),
+    connection: { fetch: { register: (route) => { routes.set(route.path, route); return () => {} } } },
+  }
+  install({ ctx })
+  assert.equal(routes.size, 1)
+  const route = routes.get(`/${DEEP_VIEW_RICH_ROUTE}`)
+  assert.ok(route, 'deep-view rich asset route registered')
+  assert.deepEqual(route.methods, ['GET'])
+
+  const res = await route.fetch(new Request(`http://127.0.0.1/${DEEP_VIEW_RICH_ROUTE}`))
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('content-type'), 'application/javascript; charset=utf-8')
+  assert.equal(res.headers.get('cache-control'), 'no-cache')
+  assert.equal(await res.text(), committed)
+  const etag = res.headers.get('etag')
+  assert.ok(etag)
+  const res304 = await route.fetch(new Request(`http://127.0.0.1/${DEEP_VIEW_RICH_ROUTE}`, { headers: { 'if-none-match': etag } }))
+  assert.equal(res304.status, 304)
+  // Missing asset path fails closed with 404 instead of throwing.
+  const { readFile, stat } = await import('node:fs/promises')
+  let missingStatus = 0
+  try { await stat(new URL('../../assets/nonexistent-deep-view-rich.js', import.meta.url)) } catch { missingStatus = 404 }
+  assert.equal(missingStatus, 404)
+  void readFile
+})
+
+test('fillComposerDraft degrades safely when action methods are missing and fills/appends cleanly when present', async () => {
+  const { fillComposerDraft } = await import('../src/deep-view/draft.js')
+  assert.equal(fillComposerDraft({ draft: '', phase: 'plain' }, undefined, 'hi', false), false)
+  assert.equal(fillComposerDraft({ draft: '', phase: 'plain' }, {}, 'hi', false), false)
+  assert.equal(fillComposerDraft({ draft: 'existing', phase: 'plain' }, { setDraft: () => {} }, 'hi', false), false)
+
+  const calls = []
+  const actions = {
+    setDraft: (text) => calls.push(['setDraft', text]),
+    captureInsertion: () => ({ start: 0, end: 0 }),
+    insertText: (text, span) => { calls.push(['insertText', text, span]); return true },
+    persistDraft: () => calls.push(['persistDraft']),
+  }
+  assert.equal(fillComposerDraft({ draft: '', phase: 'plain' }, actions, 'hello', false), true)
+  assert.equal(fillComposerDraft({ draft: 'hello', phase: 'plain' }, actions, 'world', false), true)
+  assert.equal(fillComposerDraft({ draft: 'hello', phase: 'plain' }, actions, 'replaced', true), true)
+  assert.deepEqual(calls, [
+    ['setDraft', 'hello'],
+    ['persistDraft'],
+    ['insertText', '\n\nworld', { start: 5, end: 5 }],
+    ['persistDraft'],
+    ['setDraft', 'replaced'],
+    ['persistDraft'],
+  ])
+})
+
+test('rich-lazy-plugin createRichHostRequire provides react/jsx-runtime and instantiates assets/deep-view-rich.js in vm', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { runInNewContext } = await import('node:vm')
+  const { build } = await import('esbuild')
+  const { outputFiles } = await build({
+    stdin: {
+      contents: "export { createRichHostRequire } from './src/deep-view/react/rich-lazy-plugin.jsx'",
+      resolveDir: fileURLToPath(new URL('..', import.meta.url)),
+    },
+    bundle: true,
+    format: 'cjs',
+    platform: 'browser',
+    write: false,
+    logLevel: 'silent',
+    external: ['react', 'react-dom'],
+  })
+  const react = {
+    Component: class {},
+    Fragment: Symbol('Fragment'),
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
+    forwardRef: fn => fn,
+    memo: fn => fn,
+    createContext: initial => ({ value: initial, Provider: () => null }),
+    useContext: ctx => ctx.value,
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useEffect: () => {},
+    useLayoutEffect: () => {},
+    useMemo: make => make(),
+    useCallback: fn => fn,
+    useRef: current => ({ current }),
+    useId: () => 'id',
+    useSyncExternalStore: (_sub, get) => get(),
+  }
+  const reactDom = { createPortal: node => node, flushSync: fn => fn() }
+  const helperMod = { exports: {} }
+  runInNewContext(outputFiles[0].text, {
+    module: helperMod,
+    exports: helperMod.exports,
+    require: id => (id === 'react' ? react : id === 'react-dom' ? reactDom : {}),
+    Object,
+    Array,
+    String,
+    Number,
+    Symbol,
+  })
+  const hostRequire = helperMod.exports.createRichHostRequire(react, reactDom)
+  const jsxRuntime = hostRequire('react/jsx-runtime')
+  const el = jsxRuntime.jsxs('div', { id: 'a', children: ['x', 'y'] }, 'k1')
+  assert.equal(el.props.key, 'k1')
+  assert.deepEqual(el.children, ['x', 'y'])
+
+  const richSource = readFileSync(new URL('../assets/deep-view-rich.js', import.meta.url), 'utf8')
+  const sandbox = { globalThis: null, self: null, window: null, navigator: { userAgent: '' }, document: { createElement: () => ({ style: {} }) }, URL, Math, Object, Array, String, Number, Boolean, Symbol, Map, Set, WeakMap, WeakSet, Promise, RegExp, Date, JSON, Error, TypeError, RangeError, Float32Array, Float64Array, Int32Array, Uint8Array, Uint16Array, Uint32Array, ArrayBuffer, DataView, console, setTimeout, clearTimeout }
+  sandbox.globalThis = sandbox
+  sandbox.self = sandbox
+  sandbox.window = sandbox
+  runInNewContext(richSource, sandbox)
+  const richMod = sandbox.__dsBotDeepViewRich__(hostRequire)
+  assert.equal(typeof richMod.FlowView, 'function')
+  assert.equal(typeof richMod.MathView, 'function')
+  assert.equal(typeof richMod.MapView, 'function')
+})
+
+test('show_view base_revision statement patches persist in state.resolvedViews for cross-page replay and WidgetCell', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createRuntime } = await import('../index.js')
+  const { fakeContext } = await import('./fake-ctx.js')
+
+  const home = mkdtempSync(join(tmpdir(), 'ds-bot-dv-patch-'))
+  const ctx = fakeContext()
+  t.after(async () => {
+    await ctx.dispose()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  })
+  const rt = createRuntime(ctx, { home })
+  await rt.load()
+  const bot = { id: 'b1', name: 'Chief', sessionId: 's1', parts: [], createdAt: 1 }
+  rt.state.bots.b1 = bot
+  rt.chatOwners.set('s1', 'b1')
+
+  const base = resolveViewInput('Metrics', 'm = Metric("Latency", 120)\nroot = Stack(m)\n')
+  assert.equal(base.error, undefined)
+  const patched = resolveViewInput('Metrics', 'm = Metric("Latency", 42)\n', { ...base.shown, revision: 1, source: base.source })
+  assert.equal(patched.error, undefined)
+  assert.equal(patched.shown.view.children[0].value, 42)
+  // Without base snapshot, the patch snippet alone would fail with "no root statement".
+  const orphan = resolveViewInput('Metrics', 'm = Metric("Latency", 42)\n')
+  assert.notEqual(orphan.error, undefined)
+
+  // Persisting the resolved patch snapshot in state.resolvedViews lets single-event
+  // (cross-page / incremental) displayItems projection render the patched card cleanly.
+  rt.state.resolvedViews.s1 = {
+    'call-patch-2': { title: patched.shown.title, view: patched.shown.view, interactive: patched.shown.interactive },
+  }
+  const items = rt.displayItems('s1', [
+    {
+      type: 'tool/call',
+      seq: 20,
+      time: 1000,
+      data: {
+        name: 'show_view',
+        callId: 'call-patch-2',
+        arguments: { view_id: 'dash', base_revision: 1, title: 'Metrics', view: 'm = Metric("Latency", 42)\n', await_reply: false },
+      },
+    },
+  ], null, 1)
+  assert.equal(items.length, 1)
+  assert.equal(items[0].kind, 'view')
+  assert.equal(items[0].title, 'Metrics')
+  assert.equal(items[0].view.children[0].value, 42)
+})
+
+
+

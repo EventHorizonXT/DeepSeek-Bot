@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkShownView, compileDeepUiLang } from '../../../../ds-bot/src/deep-view/core-lite.js'
 import { DEEP_VIEW_FENCE_LANGUAGES, DEEP_VIEW_HTML_FENCE_LANGUAGES, isDeepViewFenceLanguage, isDeepViewHtmlFenceLanguage } from '../../../../ds-bot/src/deep-view/fence-languages.js'
-import { matchesPendingView, splitChatViews, viewFocusKey, viewHasControls, viewReminderLabel } from './inline-views.ts'
+import { applyCustomOptionText, effectiveOptionSelection, matchesPendingView, splitChatViews, toggleOptionSelection, viewFocusKey, viewHasControls, viewReminderLabel } from './inline-views.ts'
 import { setLang, t } from '../../ui/i18n.ts'
 
 test('splitChatViews places transcript-backed views inline and falls back missing ones to the tail', () => {
@@ -100,4 +100,22 @@ test('mobile Deep View 0.4.0 fence languages, core-lite compilation, and localiz
   assert.equal(t('{count} locations', { count: 4 }), '4 个地点')
   assert.equal(t('Type your own…'), '输入自己的回答…')
   setLang('system')
+})
+
+test('single-select options with allowCustom stay mutually exclusive between preset pick and custom input', () => {
+  // Picking option A, then typing custom text clears picked so highlight matches submitted value.
+  const s1 = toggleOptionSelection(new Set(), '', 'A', { multi: false, allowCustom: true })
+  assert.deepEqual(effectiveOptionSelection(s1.picked, s1.customText, { multi: false, allowCustom: true }), ['A'])
+  const s2 = applyCustomOptionText(s1.picked, 'My choice', { multi: false })
+  assert.equal(s2.picked.size, 0)
+  assert.deepEqual(effectiveOptionSelection(s2.picked, s2.customText, { multi: false, allowCustom: true }), ['My choice'])
+  // Picking option B after typing custom text clears customText so B is actually submitted.
+  const s3 = toggleOptionSelection(s2.picked, s2.customText, 'B', { multi: false, allowCustom: true })
+  assert.equal(s3.customText, '')
+  assert.deepEqual(effectiveOptionSelection(s3.picked, s3.customText, { multi: false, allowCustom: true }), ['B'])
+
+  // Multi-select keeps both preset picks and custom text.
+  const m1 = toggleOptionSelection(new Set(['A']), 'Extra', 'B', { multi: true, allowCustom: true })
+  assert.equal(m1.customText, 'Extra')
+  assert.deepEqual(effectiveOptionSelection(m1.picked, m1.customText, { multi: true, allowCustom: true }), ['A', 'B', 'Extra'])
 })

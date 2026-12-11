@@ -41,7 +41,7 @@ import { SIDE_APP_CSS } from './side-app-styles.js'
 import { VOICE_BUNDLE, closingReplyText, requestPreparation } from './speech.js'
 import { AnsweredReply, WIDGET_CSS } from './widget-cell.js'
 import { MarkdownText } from './dsh-primitives.js'
-import { DeepViewFence, DeepViewHtmlFence, DEEP_VIEW_FENCE_LANGUAGES, DEEP_VIEW_HTML_FENCE_LANGUAGES, english, uiEn, uiZh, setWorkspaceImageReader } from '../deep-view/react.js'
+import { DeepViewFence, DeepViewHtmlFence, DEEP_VIEW_FENCE_LANGUAGES, DEEP_VIEW_HTML_FENCE_LANGUAGES, english, uiEn, uiZh, setWorkspaceImageReader, getWorkspaceImageReader } from '../deep-view/react.js'
 import { CHANGES_CSS } from './changes-card.js'
 import { HANDOFF_CSS } from './handoff-card.js'
 import { COMPUTER_CSS } from './computer.js'
@@ -924,7 +924,7 @@ export function apply(ctx) {
 
   // Workspace-relative Image() nodes in Deep View read session files through DSH's image URL.
   ctx.effect(() => {
-    setWorkspaceImageReader(async (sessionId, src, _opts, signal) => {
+    const reader = async (sessionId, src, _opts, signal) => {
       try {
         const url = await ctx.uiConversation.imageUrl(sessionId, { path: src })
         if (!url) return { ok: false }
@@ -935,8 +935,11 @@ export function apply(ctx) {
       } catch {
         return { ok: false }
       }
-    })
-    return () => { setWorkspaceImageReader(undefined) }
+    }
+    setWorkspaceImageReader(reader)
+    return () => {
+      if (getWorkspaceImageReader() === reader) setWorkspaceImageReader(undefined)
+    }
   }, 'ds-bot: deep-view workspace image reader')
 
   // The desktop app carries the floating indicator and the tray entries, and reads the
@@ -1311,8 +1314,7 @@ export function apply(ctx) {
         return english(dict[key] ?? en ?? key, params)
       }
       const sessionId = props.sessionId ?? props.session?.id ?? props.face?.sessionId
-      const inputActions = props.inputActions ?? props.useInput
-      return h(DeepViewFence, { ...props, sessionId, ...(inputActions !== undefined ? { inputActions } : {}), t: fenceT, Markdown: MarkdownText })
+      return h(DeepViewFence, { ...props, sessionId, t: fenceT, Markdown: MarkdownText })
     }))),
     ...DEEP_VIEW_HTML_FENCE_LANGUAGES.map(fenceLang => () => ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register({
       name: 'conversation.chat.markdown.fence',
@@ -1330,8 +1332,7 @@ export function apply(ctx) {
         const dict = /^zh\b/i.test(active) ? uiZh : uiEn
         return english(dict[key] ?? en ?? key, params)
       }
-      const inputActions = props.inputActions ?? props.useInput
-      return h(DeepViewHtmlFence, { ...props, ...(inputActions !== undefined ? { inputActions } : {}), t: fenceT })
+      return h(DeepViewHtmlFence, { ...props, t: fenceT })
     }))),
     ...(canDrawUserMessages(hostDrawsUserText) ? [() => installUserBubble(ctx.slots, () => {
       const offs = ['user', 'steering'].map(key => shadow('conversation.chat.node', { key, priority: BOT_PRIORITY, locale: 'chat', inject: face }, UserMessageCell))

@@ -2254,11 +2254,22 @@ export function install(rt) {
           ...(resolved.source !== undefined ? { source: resolved.source } : {}),
         })
       }
+      let recordedPatch = false
+      if (baseRevision !== undefined && exec.callId) {
+        if (state.resolvedViews === undefined) state.resolvedViews = {}
+        const nextBucket = { ...rt.own(state.resolvedViews, id), [exec.callId]: { title, view, interactive: checked.interactive } }
+        const keys = Object.keys(nextBucket)
+        while (keys.length > 64) delete nextBucket[keys.shift()]
+        state.resolvedViews[id] = nextBucket
+        recordedPatch = true
+      }
       const revisionNote = viewId !== undefined ? ` (view_id: ${viewId}, revision: ${revision})` : ''
       const awaitReply = args.await_reply ?? checked.interactive
       if (!awaitReply) {
         if (owner !== undefined) {
           rt.logRoom(rt.roomOf(owner.roomId), { who: rt.botOf(owner.botId).name, botId: owner.botId, text: viewCardText({ title, view }) || title })
+          await rt.save()
+        } else if (recordedPatch) {
           await rt.save()
         }
         return `The view is on screen.${revisionNote}`

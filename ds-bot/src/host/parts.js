@@ -7127,7 +7127,10 @@ export function install(rt) {
             if (closed !== undefined) items.push({ kind: 'closed', closed, question: { question: String(args?.question ?? ''), ...(args?.detail ? { detail: String(args.detail) } : {}), options: Array.isArray(args?.options) ? args.options : [], multiSelect: args?.multiSelect === true }, callId, time: event.time })
             continue
           }
-          const resolved = resolveViewInput(args?.title, args?.view, typeof args?.view_id === 'string' && args?.base_revision !== undefined ? viewSnapshots.get(args.view_id.trim()) : undefined)
+          const savedResolved = callId === null ? undefined : rt.own(rt.own(state.resolvedViews, partId), callId)
+          const resolved = savedResolved !== undefined
+            ? { shown: savedResolved }
+            : resolveViewInput(args?.title, args?.view, typeof args?.view_id === 'string' && args?.base_revision !== undefined ? viewSnapshots.get(args.view_id.trim()) : undefined)
           const shown = resolved.error === undefined ? resolved.shown : { error: resolved.error }
           const view = resolved.error === undefined ? resolved.shown.view : normalizeView(args?.view)
           if (resolved.error === undefined && typeof args?.view_id === 'string' && args.view_id.trim() !== '') {

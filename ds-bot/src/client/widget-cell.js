@@ -126,7 +126,7 @@ function summarizeView(view, answer, closed) {
 
 // A settled view card (answered on the card, replied by message, or dismissed): folds
 // down to the title and outcome summary, and expands smoothly to the full read-only view.
-export function SettledView({ id, title, view, answer = null, closed }) {
+export function SettledView({ id, title, view, answer = null, closed, sessionId }) {
   const prompt = viewPrompt(title, view, closed === undefined ? answer : null)
   const summary = summarizeView(view, answer, closed)
   const hasDetail = view !== null && typeof view === 'object'
@@ -162,7 +162,7 @@ export function SettledView({ id, title, view, answer = null, closed }) {
       summary.kvRows.map((row, index) => h('div', { key: `${row.key}-${index}`, className: 'bt-q-kv-row' },
         h('span', { className: 'bt-q-kv-key' }, row.key),
         h('span', { className: 'bt-q-kv-val' }, row.value)))) : null,
-  }, h(SettledViewBody, { view, answer }))
+  }, h(SettledViewBody, { view, answer, sessionId }))
 }
 
 // A view waiting for its answer, inline at its call or in the conversation tail.
@@ -214,7 +214,7 @@ export function PendingView({ sessionId, view, actions, inline, bare = false }) 
     void runAction({ make: () => actions.dismissView(sessionId) })
   }
   return h('div', { ref: boxRef, className: bare ? 'bt-q-hold' : 'bt-q-inline', onFocusCapture: hold, onPointerDownCapture: hold },
-    h(BlueprintCard, { key: view.id, title: view.title ?? '', view: view.view, onSubmit, onDismiss, busy }))
+    h(BlueprintCard, { key: view.id, title: view.title ?? '', view: view.view, onSubmit, onDismiss, busy, sessionId }))
 }
 
 // The show_view call in the transcript.
@@ -224,9 +224,10 @@ export function WidgetCell({ sessionId, callId, args, done, isError, roster, act
   const held = isPending && heldCards?.[heldCardKey('view', record.id)] > 0
   const skipShown = isPending || (done && isError)
   // Display-only and closed interactive cards draw from the recorded call arguments,
-  // which keep the provider's encoding: resolveViewInput handles both JSON and deepui-lang.
-  const rawView = skipShown ? null : (args?.value?.('view') ?? args?.text?.('view'))
-  const resolved = skipShown ? null : resolveViewInput(args?.text?.('title'), rawView)
+  // or the persisted resolved snapshot when the call was a `view_id` + `base_revision` patch.
+  const savedResolved = !skipShown && callId !== undefined ? roster.resolvedViews?.[sessionId]?.[callId] : undefined
+  const rawView = skipShown || savedResolved !== undefined ? null : (args?.value?.('view') ?? args?.text?.('view'))
+  const resolved = skipShown ? null : (savedResolved !== undefined ? { shown: savedResolved } : resolveViewInput(args?.text?.('title'), rawView))
   const shown = resolved === null ? null : (resolved.error === undefined ? resolved.shown : { error: resolved.error })
   const interactive = !skipShown && shown.error === undefined && (shown.interactive || args?.value?.('await_reply') === true)
   const closed = interactive && callId !== undefined ? roster.closedCards?.[sessionId]?.[callId] : undefined
@@ -247,13 +248,13 @@ export function WidgetCell({ sessionId, callId, args, done, isError, roster, act
   if (interactive) {
     if (closed === undefined) return h(CellEmpty, { className: 'bt-q-gone' })
     return h('div', { ref: cellRef, className: 'bt-q-inline' },
-      h(SettledView, { title: shown.title, view: shown.view, closed }))
+      h(SettledView, { title: shown.title, view: shown.view, closed, sessionId }))
   }
-  return h('div', { ref: cellRef, className: 'bt-q-inline' }, h(BlueprintCard, { title: shown.title, view: shown.view }))
+  return h('div', { ref: cellRef, className: 'bt-q-inline' }, h(BlueprintCard, { title: shown.title, view: shown.view, sessionId }))
 }
 
-export function ClosedView({ title, view, closed }) {
-  return h('div', { className: 'bt-q-inline' }, h(SettledView, { title, view, closed }))
+export function ClosedView({ title, view, closed, sessionId }) {
+  return h('div', { className: 'bt-q-inline' }, h(SettledView, { title, view, closed, sessionId }))
 }
 
 // Tail renderer for views whose call the transcript does not draw inline.
@@ -286,7 +287,7 @@ export function ViewTail({ ctx }) {
     if (view === undefined && exiting) {
       return wrapCellBoundary(
         h('div', { className: 'bt-q-inline', 'data-leaving': '' },
-          h(BlueprintCard, { key: exiting.id, title: exiting.title ?? '', view: exiting.view, busy: true })),
+          h(BlueprintCard, { key: exiting.id, title: exiting.title ?? '', view: exiting.view, busy: true, sessionId })),
         { name: 'show_view', resetKey: `${sessionId}:${exiting.id}:leaving`, actions },
       )
     }

@@ -8,8 +8,8 @@
 //
 // When #3440 lands, only this single import line needs to change:
 //   import { DvuiRoot, ViewMenuList as CoreViewMenuList, WidgetView as CoreWidgetView, ViewUi, useOptionKeys as useCoreOptionKeys } from '../deep-view/react.js'
-import { createElement as h, Fragment, useEffect, useRef, useState } from 'react'
-import { DvuiRoot, ViewMenuList as CoreViewMenuList, WidgetView as CoreWidgetView, ViewUi, useOptionKeys as useCoreOptionKeys } from '../deep-view/react.js'
+import { createElement as h, Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { DvuiRoot, ViewMenuList as CoreViewMenuList, WidgetView as CoreWidgetView, ViewUi, useOptionKeys as useCoreOptionKeys, createWorkspaceImageResolver, getWorkspaceImageReader } from '../deep-view/react.js'
 import { ANSWER_TYPES, INPUT_SET } from '../deep-view/core.js'
 import { MarkdownText } from './dsh-primitives.js'
 import { DotsIcon } from './icons.js'
@@ -80,14 +80,19 @@ function ChartMenu({ charts }) {
     open ? h(ViewMenuList, { charts, pick }) : null)
 }
 
-export function ViewBody({ view, onSubmit, settled = false, answer = null, busy = false, footStart = null, registerChart, refreshCharts }) {
+export function ViewBody({ view, onSubmit, settled = false, answer = null, busy = false, footStart = null, registerChart, refreshCharts, sessionId, resolveImage }) {
+  const autoResolveImage = useMemo(
+    () => (resolveImage || !sessionId ? undefined : createWorkspaceImageResolver(getWorkspaceImageReader, sessionId)),
+    [resolveImage, sessionId],
+  )
+  useEffect(() => () => autoResolveImage?.dispose(), [autoResolveImage])
   return h(DvuiRoot, { className: 'dv-view-body' },
-    h(WidgetView, { view, onSubmit, settled, answer, busy, footStart: settled ? null : footStart, registerChart, refreshCharts }))
+    h(WidgetView, { view, onSubmit, settled, answer, busy, footStart: settled ? null : footStart, registerChart, refreshCharts, resolveImage: resolveImage ?? autoResolveImage }))
 }
 
-export function SettledViewBody({ view, answer = null }) {
+export function SettledViewBody({ view, answer = null, sessionId, resolveImage }) {
   const { charts, registerChart, refreshCharts } = useChartHandles()
-  const body = h(ViewBody, { view, settled: true, answer, registerChart, refreshCharts })
+  const body = h(ViewBody, { view, settled: true, answer, registerChart, refreshCharts, sessionId, resolveImage })
   if (!viewHasCharts(view)) return body
   return h(Fragment, null, h('div', { className: 'bt-view-expand-tools' }, h(ChartMenu, { charts })), body)
 }
@@ -104,12 +109,14 @@ export function BlueprintCard({
   answer = null,
   wide = false,
   className = '',
+  sessionId,
+  resolveImage,
 }) {
   const { charts, registerChart, refreshCharts } = useChartHandles()
   const display = !viewHasControls(view)
   useBlueprintOptionKeySync(!settled && !busy && viewHasOptions(view))
   const classes = ['bt-view-card', display ? 'bt-view-display' : '', className].filter(Boolean).join(' ')
-  const body = h(ViewBody, { view, onSubmit, settled, answer, busy, footStart, registerChart, refreshCharts })
+  const body = h(ViewBody, { view, onSubmit, settled, answer, busy, footStart, registerChart, refreshCharts, sessionId, resolveImage })
   const menu = viewHasCharts(view) ? h(ChartMenu, { charts }) : null
   const ariaLabel = title ? undefined : t('View')
   if (settled) {

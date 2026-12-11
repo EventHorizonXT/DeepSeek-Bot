@@ -1178,7 +1178,7 @@ function WidgetNode({ node, ctx, Markdown, labels, t, path, skeletons }) {
     case 'choice': return <ChoiceInput node={node} ctx={ctx} t={t} />
     case 'toggle': return <ToggleInput node={node} ctx={ctx} />
     case 'input': return <TextInput node={node} ctx={ctx} />
-    case 'html': return <HtmlFrame node={node} />
+    case 'html': return <HtmlFrame node={node} t={t} />
     case 'confirm': return ctx.settled || (!ctx.onSubmit && !ctx.onFillDraft) ? <SettledConfirm node={node} answer={ctx.answer} t={t} /> : <ConfirmInput node={node} ctx={ctx} t={t} />
     case 'form': return ctx.settled || (!ctx.onSubmit && !ctx.onFillDraft) ? <SettledForm node={node} answer={ctx.answer} t={t} /> : <FormInput node={node} ctx={ctx} t={t} />
     case 'submit': return ctx.settled || ctx.closed ? null : (

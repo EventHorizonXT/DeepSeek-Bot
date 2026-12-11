@@ -24,7 +24,6 @@ import { MarkdownImage, MarkdownImageSession, isLocalMarkdownImage, normalizeMar
 import { MathExpression, escapeCurrencyDollars, normalizeMathDelimiters, remarkCjkFriendlyStrong, remarkGuardCurrencyMath, serializeMathCopySelection } from './math-render.js'
 import { DEEP_VIEW_FENCE_LANGUAGES, DEEP_VIEW_HTML_FENCE_LANGUAGES } from 'ds-bot/deep-view/fence-languages'
 import { DeepViewFence, DeepViewHtmlFence } from './lazy-client/deep-view-fence-lazy.js'
-import { getDeepViewInputActions } from './lazy-client/deep-view-host-bridge.js'
 import { MarkdownFenceOutlet } from './slots.js'
 
 const DEEP_VIEW_FENCE_SET = new Set(DEEP_VIEW_FENCE_LANGUAGES)
@@ -463,7 +462,6 @@ function CodeBlock({ children, labels, startLine, preNode }) {
       code: codeText,
       language: langLabel,
       streaming,
-      inputActions: getDeepViewInputActions(),
     })
   } else if (isDeepViewFence) {
     builtInBlock = h(DeepViewFence, {
@@ -472,7 +470,8 @@ function CodeBlock({ children, labels, startLine, preNode }) {
       streaming,
       Markdown: MarkdownText,
       sessionId: resolvedSessionId,
-      inputActions: getDeepViewInputActions(),
+      botId: imageCtx?.botId,
+      baseDir: imageCtx?.baseDir,
     }, defaultBlock)
   }
 

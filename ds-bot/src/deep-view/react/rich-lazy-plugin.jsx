@@ -20,21 +20,57 @@ function resolveRichUrl() {
   return `/${DEEP_VIEW_RICH_ROUTE}`
 }
 
-function instantiate(factory) {
-  const hostRequire = (id) => {
-    if (id === 'react') return React
-    if (id === 'react-dom') return ReactDOM
+function makeJsx(reactMod, isStatic) {
+  return function jsxElement(type, props, key) {
+    const nextProps = {}
+    let children
+    let hasChildren = false
+    if (props && typeof props === 'object') {
+      for (const propKey in props) {
+        if (propKey === 'children') {
+          children = props[propKey]
+          hasChildren = true
+        } else {
+          nextProps[propKey] = props[propKey]
+        }
+      }
+    }
+    if (key !== undefined) nextProps.key = key
+    if (!hasChildren) return reactMod.createElement(type, nextProps)
+    if (isStatic && Array.isArray(children)) return reactMod.createElement(type, nextProps, ...children)
+    return reactMod.createElement(type, nextProps, children)
+  }
+}
+
+export function createRichHostRequire(reactMod = React, reactDomMod = ReactDOM) {
+  const jsxRuntime = {
+    Fragment: reactMod.Fragment,
+    jsx: makeJsx(reactMod, false),
+    jsxs: makeJsx(reactMod, true),
+    jsxDEV: makeJsx(reactMod, false),
+  }
+  return (id) => {
+    if (id === 'react') return reactMod
+    if (id === 'react-dom') return reactDomMod
+    if (id === 'react/jsx-runtime' || id === 'react/jsx-dev-runtime') return jsxRuntime
     throw new Error(`ds-bot deep-view-rich: unsupported external module "${id}"`)
   }
-  return factory(hostRequire)
+}
+
+function instantiate(factory) {
+  return factory(createRichHostRequire(React, ReactDOM))
 }
 
 function loadRichModule() {
   if (loadedModule) return Promise.resolve(loadedModule)
   const existing = globalThis?.[GLOBAL_FACTORY_KEY]
   if (typeof existing === 'function') {
-    loadedModule = instantiate(existing)
-    return Promise.resolve(loadedModule)
+    try {
+      loadedModule = instantiate(existing)
+      return Promise.resolve(loadedModule)
+    } catch (error) {
+      return Promise.reject(error)
+    }
   }
   if (pendingLoad) return pendingLoad
   if (typeof document === 'undefined' || !document.head) {

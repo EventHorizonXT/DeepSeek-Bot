@@ -13,6 +13,7 @@ import { Markdown, registerDeepViewFenceRenderer } from './markdown.tsx'
 import { computeTableWidths } from './markdown-model.ts'
 import { useTeam } from '../../team/context.tsx'
 import { clearDrafts, useDrafts, usePersistentState } from './draft-state.ts'
+import { applyCustomOptionText, effectiveOptionSelection, toggleOptionSelection } from './inline-views.ts'
 
 const type = typeScale
 const SERIES = ['accent', 'green', 'magenta', 'violet', 'cyan', 'star']
@@ -320,8 +321,13 @@ function Node({ node, val, p, surfaceBg, readOnly, inputs, setInputs, answer, do
     case 'choice': {
       const id = String(n.id), options = Array.isArray(n.options) ? n.options : []
       const multi = n.multi === true
+      const allowCustom = n.allowCustom === true
+      const declaredValues = new Set(options.map(choiceValue))
       const current = inputs.get(id) ?? inputDefault(n)
-      const short = !multi && options.every(o => String(choiceValue(o)).length <= 12)
+      const short = !multi && !allowCustom && options.every(o => String(choiceValue(o)).length <= 12)
+      const currentCustom = multi
+        ? (Array.isArray(current) ? String(current.find(item => !declaredValues.has(item)) ?? '') : '')
+        : (current !== undefined && !declaredValues.has(current) ? String(current) : '')
       const pick = (v: unknown) => {
         if (readOnly) return
         if (multi) {
@@ -330,6 +336,18 @@ function Node({ node, val, p, surfaceBg, readOnly, inputs, setInputs, answer, do
           setInputs(prev => new Map(prev).set(id, next))
         } else {
           setInputs(prev => new Map(prev).set(id, v))
+        }
+      }
+      const updateCustom = (raw: string) => {
+        if (readOnly) return
+        const trimmed = raw.trim()
+        if (multi) {
+          const list = Array.isArray(current) ? current : []
+          const base = list.filter(item => declaredValues.has(item))
+          if (trimmed === '') setInputs(prev => new Map(prev).set(id, base))
+          else setInputs(prev => new Map(prev).set(id, base.includes(trimmed) ? base : [...base, trimmed]))
+        } else {
+          setInputs(prev => new Map(prev).set(id, trimmed === '' ? inputDefault(n) : raw))
         }
       }
       return (
@@ -348,6 +366,16 @@ function Node({ node, val, p, surfaceBg, readOnly, inputs, setInputs, answer, do
               )
             })}
           </View>
+          {allowCustom ? (
+            <TextInput
+              editable={!readOnly}
+              placeholder={typeof n.customPlaceholder === 'string' ? n.customPlaceholder : t('Type your own…')}
+              placeholderTextColor={p.ink3}
+              value={currentCustom}
+              onChangeText={updateCustom}
+              style={[styles.field, { color: p.ink, backgroundColor: p.hover }]}
+            />
+          ) : null}
         </View>
       )
     }
@@ -451,11 +479,17 @@ function OptionsNode({ n, p, readOnly, answer, draftKey }: { n: Record<string, u
   const id = String(n.id), options = Array.isArray(n.options) ? n.options : [], multi = n.multi === true, allowCustom = n.allowCustom === true
   const [picked, setPicked] = usePersistentState<Set<string>>(draftKey === undefined ? undefined : `${draftKey}/picked`, () => new Set())
   const [customText, setCustomText] = usePersistentState<string>(draftKey === undefined ? undefined : `${draftKey}/custom`, () => '')
-  const toggle = (v: string) => setPicked(prev => { const s = new Set(prev); s.has(v) ? s.delete(v) : (multi ? s.add(v) : (s.clear(), s.add(v))); return s })
-  const customTrimmed = customText.trim()
-  const effective = multi
-    ? [...picked, ...(allowCustom && customTrimmed !== '' && !picked.has(customTrimmed) ? [customTrimmed] : [])]
-    : (allowCustom && customTrimmed !== '' ? [customTrimmed] : [...picked])
+  const toggle = (v: string) => {
+    const next = toggleOptionSelection(picked, customText, v, { multi, allowCustom })
+    setPicked(next.picked)
+    if (next.customText !== customText) setCustomText(next.customText)
+  }
+  const onChangeCustom = (text: string) => {
+    const next = applyCustomOptionText(picked, text, { multi })
+    setCustomText(next.customText)
+    if (next.picked.size !== picked.size) setPicked(next.picked)
+  }
+  const effective = effectiveOptionSelection(picked, customText, { multi, allowCustom })
   return (
     <View style={{ gap: 6, marginTop: 4 }}>
       {options.map((o, i) => {
@@ -477,7 +511,7 @@ function OptionsNode({ n, p, readOnly, answer, draftKey }: { n: Record<string, u
           placeholder={typeof n.customPlaceholder === 'string' ? n.customPlaceholder : t('Type your own…')}
           placeholderTextColor={p.ink3}
           value={customText}
-          onChangeText={setCustomText}
+          onChangeText={onChangeCustom}
           style={[styles.field, { color: p.ink, backgroundColor: p.hover }]}
         />
       ) : null}

@@ -5,13 +5,14 @@ import { build as esbuild } from 'esbuild'
 import { defineConfig } from 'vite'
 import { scaleCss } from '../ds-bot/src/client/css-scale.js'
 
+const toVitePath = p => p.replaceAll('\\', '/')
 const here = fileURLToPath(new URL('.', import.meta.url))
 const clientDir = resolve(here, '../ds-bot/src/client')
-const primitives = fileURLToPath(new URL('./ui/src/primitives.js', import.meta.url))
-const dshClientStoreCompat = fileURLToPath(new URL('./ui/src/dsh-client-store-compat.js', import.meta.url))
-const dshPrimitivesShims = fileURLToPath(new URL('./ui/src/dsh-primitives-shims.js', import.meta.url))
-const lazySettingsEntry = fileURLToPath(new URL('./ui/src/settings-entry-lazy.js', import.meta.url))
-const lazySettingsPages = fileURLToPath(new URL('./ui/src/settings-pages-lazy.js', import.meta.url))
+const primitives = toVitePath(fileURLToPath(new URL('./ui/src/primitives.js', import.meta.url)))
+const dshClientStoreCompat = toVitePath(fileURLToPath(new URL('./ui/src/dsh-client-store-compat.js', import.meta.url)))
+const dshPrimitivesShims = toVitePath(fileURLToPath(new URL('./ui/src/dsh-primitives-shims.js', import.meta.url)))
+const lazySettingsEntry = toVitePath(fileURLToPath(new URL('./ui/src/settings-entry-lazy.js', import.meta.url)))
+const lazySettingsPages = toVitePath(fileURLToPath(new URL('./ui/src/settings-pages-lazy.js', import.meta.url)))
 const lazyClientDir = fileURLToPath(new URL('./ui/src/lazy-client/', import.meta.url))
 const APP_UI_SRC_CSS = /\/app\/ui\/src\/[^/]+\.css(?:\?.*)?$/
 
@@ -64,16 +65,16 @@ const markdownParseOnly = {
 }
 const appResolved = new Map([
   ['@deepseek-ai/dsh-client-store', dshClientStoreCompat],
-  ['@deepseek-ai/dsh-llm/assistant-stream', fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-llm/assistant-stream'))],
-  ['@deepseek-ai/dsh-util-values', fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-util-values'))],
-  ['qrcode-generator', fileURLToPath(import.meta.resolve('qrcode-generator'))],
-  ['@dagrejs/dagre', fileURLToPath(import.meta.resolve('@dagrejs/dagre'))],
-  ['jsonrepair', fileURLToPath(import.meta.resolve('jsonrepair'))],
-  ['@xyflow/react', fileURLToPath(import.meta.resolve('@xyflow/react'))],
-  ['mafs', fileURLToPath(import.meta.resolve('mafs'))],
-  ['maplibre-gl', fileURLToPath(import.meta.resolve('maplibre-gl'))],
-  ['ds-bot/deep-view/fence-languages', resolve(here, '../ds-bot/src/deep-view/fence-languages.js')],
-  ['ds-bot/deep-view/react', resolve(here, '../ds-bot/src/deep-view/react.js')],
+  ['@deepseek-ai/dsh-llm/assistant-stream', toVitePath(fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-llm/assistant-stream')))],
+  ['@deepseek-ai/dsh-util-values', toVitePath(fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-util-values')))],
+  ['qrcode-generator', toVitePath(fileURLToPath(import.meta.resolve('qrcode-generator')))],
+  ['@dagrejs/dagre', toVitePath(fileURLToPath(import.meta.resolve('@dagrejs/dagre')))],
+  ['jsonrepair', toVitePath(fileURLToPath(import.meta.resolve('jsonrepair')))],
+  ['@xyflow/react', toVitePath(fileURLToPath(import.meta.resolve('@xyflow/react')))],
+  ['mafs', toVitePath(fileURLToPath(import.meta.resolve('mafs')))],
+  ['maplibre-gl', toVitePath(fileURLToPath(import.meta.resolve('maplibre-gl')))],
+  ['ds-bot/deep-view/fence-languages', toVitePath(resolve(here, '../ds-bot/src/deep-view/fence-languages.js'))],
+  ['ds-bot/deep-view/react', toVitePath(resolve(here, '../ds-bot/src/deep-view/react.js'))],
 ])
 const DSH_PRIMITIVES_SHIMMED_IMPORTS = new Set([
   'clsx',
@@ -310,7 +311,7 @@ const dsBotEagerCss = {
 // and cold-start optional modules also alias to React.lazy wrappers in the desktop build
 // while staying static in the plugin bundle. Bare packages imported by ../ds-bot/src/client/
 // resolve from app/node_modules so CI packaging works without a separate ds-bot install.
-const dshClientPrimitivesReal = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-client-ui-primitives'))
+const dshClientPrimitivesReal = toVitePath(fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-client-ui-primitives')))
 const ownPrimitives = {
   name: 'ds-bot-primitives',
   enforce: 'pre',
@@ -336,12 +337,12 @@ const ownPrimitives = {
     if (isEagerImporter(importer)) {
       for (const [suffix, target] of SCOPED_LAZY_ALIASES) {
         if ((norm === `./${suffix}` && fromClient) || norm.endsWith(`/ds-bot/src/client/${suffix}`)) {
-          return target
+          return toVitePath(target)
         }
       }
       if (fromUi) {
         for (const [suffix, target] of UI_LAZY_ALIASES) {
-          if (norm === `./${suffix}`) return target
+          if (norm === `./${suffix}`) return toVitePath(target)
         }
       }
     }

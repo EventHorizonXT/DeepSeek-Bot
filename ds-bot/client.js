@@ -29612,6 +29612,7 @@ var SHARED_ROSTER_FIELDS = [
   "botTails",
   "releaseNotes",
   "closedCards",
+  "resolvedViews",
   "imageLimits"
 ];
 function indexRoster(value, prev = null) {
@@ -53730,7 +53731,7 @@ var DEEP_VIEW_CSS2 = [
   COMPAT_CSS
 ].join("\n");
 
-// ../../.deps-cache/ds-bot/07bdad49751fb9d9/node_modules/@dagrejs/dagre/dist/dagre.esm.js
+// node_modules/@dagrejs/dagre/dist/dagre.esm.js
 var dagre_esm_exports = {};
 __export(dagre_esm_exports, {
   Graph: () => T,
@@ -61821,20 +61822,54 @@ function resolveRichUrl() {
   }
   return `/${DEEP_VIEW_RICH_ROUTE}`;
 }
-function instantiate(factory) {
-  const hostRequire = (id) => {
-    if (id === "react") return import_react30.default;
-    if (id === "react-dom") return import_react_dom6.default;
+function makeJsx(reactMod, isStatic) {
+  return function jsxElement(type, props, key) {
+    const nextProps = {};
+    let children;
+    let hasChildren = false;
+    if (props && typeof props === "object") {
+      for (const propKey in props) {
+        if (propKey === "children") {
+          children = props[propKey];
+          hasChildren = true;
+        } else {
+          nextProps[propKey] = props[propKey];
+        }
+      }
+    }
+    if (key !== void 0) nextProps.key = key;
+    if (!hasChildren) return reactMod.createElement(type, nextProps);
+    if (isStatic && Array.isArray(children)) return reactMod.createElement(type, nextProps, ...children);
+    return reactMod.createElement(type, nextProps, children);
+  };
+}
+function createRichHostRequire(reactMod = import_react30.default, reactDomMod = import_react_dom6.default) {
+  const jsxRuntime = {
+    Fragment: reactMod.Fragment,
+    jsx: makeJsx(reactMod, false),
+    jsxs: makeJsx(reactMod, true),
+    jsxDEV: makeJsx(reactMod, false)
+  };
+  return (id) => {
+    if (id === "react") return reactMod;
+    if (id === "react-dom") return reactDomMod;
+    if (id === "react/jsx-runtime" || id === "react/jsx-dev-runtime") return jsxRuntime;
     throw new Error(`ds-bot deep-view-rich: unsupported external module "${id}"`);
   };
-  return factory(hostRequire);
+}
+function instantiate(factory) {
+  return factory(createRichHostRequire(import_react30.default, import_react_dom6.default));
 }
 function loadRichModule() {
   if (loadedModule) return Promise.resolve(loadedModule);
   const existing = globalThis?.[GLOBAL_FACTORY_KEY];
   if (typeof existing === "function") {
-    loadedModule = instantiate(existing);
-    return Promise.resolve(loadedModule);
+    try {
+      loadedModule = instantiate(existing);
+      return Promise.resolve(loadedModule);
+    } catch (error) {
+      return Promise.reject(error);
+    }
   }
   if (pendingLoad) return pendingLoad;
   if (typeof document === "undefined" || !document.head) {
@@ -62784,7 +62819,7 @@ function WidgetNode({ node, ctx, Markdown, labels: labels2, t: t2, path: path2, 
     case "input":
       return /* @__PURE__ */ import_react31.default.createElement(TextInput, { node, ctx });
     case "html":
-      return /* @__PURE__ */ import_react31.default.createElement(HtmlFrame, { node });
+      return /* @__PURE__ */ import_react31.default.createElement(HtmlFrame, { node, t: t2 });
     case "confirm":
       return ctx.settled || !ctx.onSubmit && !ctx.onFillDraft ? /* @__PURE__ */ import_react31.default.createElement(SettledConfirm, { node, answer: ctx.answer, t: t2 }) : /* @__PURE__ */ import_react31.default.createElement(ConfirmInput, { node, ctx, t: t2 });
     case "form":
@@ -63103,7 +63138,7 @@ function WidgetCard({
   );
 }
 
-// ../../.deps-cache/ds-bot/07bdad49751fb9d9/node_modules/jsonrepair/lib/esm/utils/JSONRepairError.js
+// node_modules/jsonrepair/lib/esm/utils/JSONRepairError.js
 var JSONRepairError = class extends Error {
   constructor(message, position) {
     super(`${message} at position ${position}`);
@@ -63111,7 +63146,7 @@ var JSONRepairError = class extends Error {
   }
 };
 
-// ../../.deps-cache/ds-bot/07bdad49751fb9d9/node_modules/jsonrepair/lib/esm/utils/stringUtils.js
+// node_modules/jsonrepair/lib/esm/utils/stringUtils.js
 var codeSpace = 32;
 var codeNewline = 10;
 var codeTab = 9;
@@ -63270,7 +63305,7 @@ function isInsideUnclosedBracket(text, closeChar) {
   }
 }
 
-// ../../.deps-cache/ds-bot/07bdad49751fb9d9/node_modules/jsonrepair/lib/esm/regular/jsonrepair.js
+// node_modules/jsonrepair/lib/esm/regular/jsonrepair.js
 var controlCharacters = {
   "\b": "\\b",
   "\f": "\\f",
@@ -64221,16 +64256,20 @@ var uiEn = {
 
 // src/deep-view/draft.js
 function fillComposerDraft(input, actions, text, replace) {
-  if (!actions || input.phase !== "plain") return false;
-  if (replace || input.draft.trim() === "") actions.setDraft(text);
-  else {
+  if (!actions || !input || input.phase !== "plain") return false;
+  const draft = typeof input.draft === "string" ? input.draft : "";
+  if (replace || draft.trim() === "") {
+    if (typeof actions.setDraft !== "function") return false;
+    actions.setDraft(text);
+  } else {
+    if (typeof actions.captureInsertion !== "function" || typeof actions.insertText !== "function") return false;
     const captured = actions.captureInsertion();
-    const span = captured !== null && typeof captured === "object" ? { ...captured, start: input.draft.length, end: input.draft.length } : captured;
+    const span = captured !== null && typeof captured === "object" ? { ...captured, start: draft.length, end: draft.length } : captured;
     if (!actions.insertText(`
 
 ${text}`, span)) return false;
   }
-  actions.persistDraft();
+  if (typeof actions.persistDraft === "function") actions.persistDraft();
   return true;
 }
 
@@ -66470,16 +66509,21 @@ function ChartMenu({ charts }) {
     open ? (0, import_react37.createElement)(ViewMenuList2, { charts, pick: pick2 }) : null
   );
 }
-function ViewBody({ view, onSubmit, settled = false, answer = null, busy = false, footStart = null, registerChart, refreshCharts }) {
+function ViewBody({ view, onSubmit, settled = false, answer = null, busy = false, footStart = null, registerChart, refreshCharts, sessionId, resolveImage }) {
+  const autoResolveImage = (0, import_react37.useMemo)(
+    () => resolveImage || !sessionId ? void 0 : createWorkspaceImageResolver(getWorkspaceImageReader, sessionId),
+    [resolveImage, sessionId]
+  );
+  (0, import_react37.useEffect)(() => () => autoResolveImage?.dispose(), [autoResolveImage]);
   return (0, import_react37.createElement)(
     DvuiRoot,
     { className: "dv-view-body" },
-    (0, import_react37.createElement)(WidgetView2, { view, onSubmit, settled, answer, busy, footStart: settled ? null : footStart, registerChart, refreshCharts })
+    (0, import_react37.createElement)(WidgetView2, { view, onSubmit, settled, answer, busy, footStart: settled ? null : footStart, registerChart, refreshCharts, resolveImage: resolveImage ?? autoResolveImage })
   );
 }
-function SettledViewBody({ view, answer = null }) {
+function SettledViewBody({ view, answer = null, sessionId, resolveImage }) {
   const { charts, registerChart, refreshCharts } = useChartHandles2();
-  const body = (0, import_react37.createElement)(ViewBody, { view, settled: true, answer, registerChart, refreshCharts });
+  const body = (0, import_react37.createElement)(ViewBody, { view, settled: true, answer, registerChart, refreshCharts, sessionId, resolveImage });
   if (!viewHasCharts(view)) return body;
   return (0, import_react37.createElement)(import_react37.Fragment, null, (0, import_react37.createElement)("div", { className: "bt-view-expand-tools" }, (0, import_react37.createElement)(ChartMenu, { charts })), body);
 }
@@ -66494,13 +66538,15 @@ function BlueprintCard({
   settled = false,
   answer = null,
   wide = false,
-  className = ""
+  className = "",
+  sessionId,
+  resolveImage
 }) {
   const { charts, registerChart, refreshCharts } = useChartHandles2();
   const display = !viewHasControls(view);
   useBlueprintOptionKeySync(!settled && !busy && viewHasOptions(view));
   const classes = ["bt-view-card", display ? "bt-view-display" : "", className].filter(Boolean).join(" ");
-  const body = (0, import_react37.createElement)(ViewBody, { view, onSubmit, settled, answer, busy, footStart, registerChart, refreshCharts });
+  const body = (0, import_react37.createElement)(ViewBody, { view, onSubmit, settled, answer, busy, footStart, registerChart, refreshCharts, sessionId, resolveImage });
   const menu = viewHasCharts(view) ? (0, import_react37.createElement)(ChartMenu, { charts }) : null;
   const ariaLabel = title ? void 0 : t("View");
   if (settled) {
@@ -66780,7 +66826,7 @@ function summarizeView(view, answer, closed) {
     }
   }
 }
-function SettledView({ id, title, view, answer = null, closed }) {
+function SettledView({ id, title, view, answer = null, closed, sessionId }) {
   const prompt = viewPrompt(title, view, closed === void 0 ? answer : null);
   const summary = summarizeView(view, answer, closed);
   const hasDetail = view !== null && typeof view === "object";
@@ -66823,7 +66869,7 @@ function SettledView({ id, title, view, answer = null, closed }) {
         (0, import_react40.createElement)("span", { className: "bt-q-kv-val" }, row.value)
       ))
     ) : null
-  }, (0, import_react40.createElement)(SettledViewBody, { view, answer }));
+  }, (0, import_react40.createElement)(SettledViewBody, { view, answer, sessionId }));
 }
 function PendingView({ sessionId, view, actions, inline, bare: bare3 = false }) {
   const [answered, setAnswered] = (0, import_react40.useState)(null);
@@ -66873,7 +66919,7 @@ function PendingView({ sessionId, view, actions, inline, bare: bare3 = false }) 
   return (0, import_react40.createElement)(
     "div",
     { ref: boxRef, className: bare3 ? "bt-q-hold" : "bt-q-inline", onFocusCapture: hold, onPointerDownCapture: hold },
-    (0, import_react40.createElement)(BlueprintCard, { key: view.id, title: view.title ?? "", view: view.view, onSubmit, onDismiss, busy })
+    (0, import_react40.createElement)(BlueprintCard, { key: view.id, title: view.title ?? "", view: view.view, onSubmit, onDismiss, busy, sessionId })
   );
 }
 function WidgetCell({ sessionId, callId, args, done, isError, roster, actions, heldCards }) {
@@ -66881,8 +66927,9 @@ function WidgetCell({ sessionId, callId, args, done, isError, roster, actions, h
   const isPending = record !== void 0 && (record.callSessionId ?? sessionId) === sessionId && record.callId === callId;
   const held = isPending && heldCards?.[heldCardKey("view", record.id)] > 0;
   const skipShown = isPending || done && isError;
-  const rawView = skipShown ? null : args?.value?.("view") ?? args?.text?.("view");
-  const resolved = skipShown ? null : resolveViewInput(args?.text?.("title"), rawView);
+  const savedResolved = !skipShown && callId !== void 0 ? roster.resolvedViews?.[sessionId]?.[callId] : void 0;
+  const rawView = skipShown || savedResolved !== void 0 ? null : args?.value?.("view") ?? args?.text?.("view");
+  const resolved = skipShown ? null : savedResolved !== void 0 ? { shown: savedResolved } : resolveViewInput(args?.text?.("title"), rawView);
   const shown = resolved === null ? null : resolved.error === void 0 ? resolved.shown : { error: resolved.error };
   const interactive = !skipShown && shown.error === void 0 && (shown.interactive || args?.value?.("await_reply") === true);
   const closed = interactive && callId !== void 0 ? roster.closedCards?.[sessionId]?.[callId] : void 0;
@@ -66904,13 +66951,13 @@ function WidgetCell({ sessionId, callId, args, done, isError, roster, actions, h
     return (0, import_react40.createElement)(
       "div",
       { ref: cellRef, className: "bt-q-inline" },
-      (0, import_react40.createElement)(SettledView, { title: shown.title, view: shown.view, closed })
+      (0, import_react40.createElement)(SettledView, { title: shown.title, view: shown.view, closed, sessionId })
     );
   }
-  return (0, import_react40.createElement)("div", { ref: cellRef, className: "bt-q-inline" }, (0, import_react40.createElement)(BlueprintCard, { title: shown.title, view: shown.view }));
+  return (0, import_react40.createElement)("div", { ref: cellRef, className: "bt-q-inline" }, (0, import_react40.createElement)(BlueprintCard, { title: shown.title, view: shown.view, sessionId }));
 }
-function ClosedView({ title, view, closed }) {
-  return (0, import_react40.createElement)("div", { className: "bt-q-inline" }, (0, import_react40.createElement)(SettledView, { title, view, closed }));
+function ClosedView({ title, view, closed, sessionId }) {
+  return (0, import_react40.createElement)("div", { className: "bt-q-inline" }, (0, import_react40.createElement)(SettledView, { title, view, closed, sessionId }));
 }
 function ViewTail({ ctx }) {
   const { sessionId, actions, use } = ctx;
@@ -66943,7 +66990,7 @@ function ViewTail({ ctx }) {
         (0, import_react40.createElement)(
           "div",
           { className: "bt-q-inline", "data-leaving": "" },
-          (0, import_react40.createElement)(BlueprintCard, { key: exiting.id, title: exiting.title ?? "", view: exiting.view, busy: true })
+          (0, import_react40.createElement)(BlueprintCard, { key: exiting.id, title: exiting.title ?? "", view: exiting.view, busy: true, sessionId })
         ),
         { name: "show_view", resetKey: `${sessionId}:${exiting.id}:leaving`, actions }
       );
@@ -78199,7 +78246,7 @@ var useNullUi = () => null;
 var EMPTY_PICKED = [];
 var ASSISTANT_ROSTER_FIELDS = ["bots", "byId", "roomsById", "exchangeTurns", "prefs"];
 var TRIGGER_ROSTER_FIELDS = ["bots", "byId", "roomsById", "exchangeTurns", "prefs", "closedCards"];
-var TOOL_ROSTER_FIELDS = ["bots", "byId", "rooms", "roomsById", "exchangeTurns", "prefs", "readOnly", "closedCards", "questions", "views", "secrets", "secretRequests", "connectors", "connectorRequests", "mailRequests", "browser", "computer"];
+var TOOL_ROSTER_FIELDS = ["bots", "byId", "rooms", "roomsById", "exchangeTurns", "prefs", "readOnly", "closedCards", "resolvedViews", "questions", "views", "secrets", "secretRequests", "connectors", "connectorRequests", "mailRequests", "browser", "computer"];
 var sameStringList = (a, b2) => a === b2 || Array.isArray(a) && Array.isArray(b2) && a.length === b2.length && a.every((item, i) => item === b2[i]);
 var sameLegacyEntry = (a, b2) => {
   if (a === b2) return true;
@@ -89924,7 +89971,7 @@ var GROUP_SETTINGS_CSS = `
 @media (prefers-reduced-motion:reduce){.bt-gs-pick{animation:none}}
 `;
 
-// ../../.deps-cache/ds-bot/07bdad49751fb9d9/node_modules/qrcode-generator/dist/qrcode.mjs
+// node_modules/qrcode-generator/dist/qrcode.mjs
 var qrcode = function(typeNumber, errorCorrectionLevel) {
   const PAD0 = 236;
   const PAD1 = 17;
@@ -125166,7 +125213,7 @@ ${rules.join("\n")}` : rules.join("\n");
     }
   });
   ctx.effect(() => {
-    setWorkspaceImageReader(async (sessionId, src, _opts, signal) => {
+    const reader = async (sessionId, src, _opts, signal) => {
       try {
         const url = await ctx.uiConversation.imageUrl(sessionId, { path: src });
         if (!url) return { ok: false };
@@ -125177,9 +125224,10 @@ ${rules.join("\n")}` : rules.join("\n");
       } catch {
         return { ok: false };
       }
-    });
+    };
+    setWorkspaceImageReader(reader);
     return () => {
-      setWorkspaceImageReader(void 0);
+      if (getWorkspaceImageReader() === reader) setWorkspaceImageReader(void 0);
     };
   }, "ds-bot: deep-view workspace image reader");
   ctx.effect(() => startComputerBridge({
@@ -125533,8 +125581,7 @@ ${rules.join("\n")}` : rules.join("\n");
         return english(dict[key] ?? en2 ?? key, params);
       };
       const sessionId = props.sessionId ?? props.session?.id ?? props.face?.sessionId;
-      const inputActions = props.inputActions ?? props.useInput;
-      return (0, import_react147.createElement)(DeepViewFence, { ...props, sessionId, ...inputActions !== void 0 ? { inputActions } : {}, t: fenceT, Markdown: import_dsh_client_ui_primitives.MarkdownText });
+      return (0, import_react147.createElement)(DeepViewFence, { ...props, sessionId, t: fenceT, Markdown: import_dsh_client_ui_primitives.MarkdownText });
     }))),
     ...DEEP_VIEW_HTML_FENCE_LANGUAGES.map((fenceLang) => () => ctx.slots.inject("conversation.chat.markdown.fence", () => ctx.slots.register({
       name: "conversation.chat.markdown.fence",
@@ -125552,8 +125599,7 @@ ${rules.join("\n")}` : rules.join("\n");
         const dict = /^zh\b/i.test(active) ? uiZh : uiEn;
         return english(dict[key] ?? en2 ?? key, params);
       };
-      const inputActions = props.inputActions ?? props.useInput;
-      return (0, import_react147.createElement)(DeepViewHtmlFence, { ...props, ...inputActions !== void 0 ? { inputActions } : {}, t: fenceT });
+      return (0, import_react147.createElement)(DeepViewHtmlFence, { ...props, t: fenceT });
     }))),
     ...canDrawUserMessages(hostDrawsUserText) ? [() => installUserBubble(ctx.slots, () => {
       const offs = ["user", "steering"].map((key) => shadow("conversation.chat.node", { key, priority: BOT_PRIORITY, locale: "chat", inject: face }, UserMessageCell));

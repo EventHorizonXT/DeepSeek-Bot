@@ -1,107 +1,51 @@
-// Desktop-only lazy wrapper for inline Deep View Markdown fences (```deepui and
-// ```deepui-html) so cold start never pulls the Deep View engine or chart/diagram
-// vendors into the initial bundle.
+// Minimal eager shell for inline Deep View Markdown fences (```deepui / ```deepui-html).
+// Defers Deep View engine, fence i18n, and workspace image plumbing to a lazy chunk.
 import { createElement as h, useEffect, useState } from 'react'
-import { call } from '../../../../ds-bot/src/client/api.js'
-import { language, t } from '../../../../ds-bot/src/client/i18n.js'
+import { t } from '../../../../ds-bot/src/client/i18n.js'
 import { createChunkLoader } from '../retryable-lazy.js'
-import { ensureDeepViewWorkspaceImageReader } from './deep-view-host-bridge.js'
 
 const loadMod = createChunkLoader(
-  () => import('ds-bot/deep-view/react'),
-  /\/(?:react|vendor-deep-view)(?:-[^/?#]+)?\.js(?:$|[?#])/i,
+  () => import('./deep-view-fence-impl.js'),
+  /\/(?:deep-view-fence-impl|react|vendor-deep-view)(?:-[^/?#]+)?\.js(?:$|[?#])/i,
 )
 
 let cachedMod = null
 let loadPromise = null
 
-function decodeBase64Bytes(base64) {
-  const binary = atob(base64)
-  const out = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i)
-  return out
-}
-
-async function readDesktopWorkspaceImage(sessionId, src, _opts, signal) {
-  if (!sessionId || !src) return { ok: false }
-  try {
-    const result = await call('markdown-image', { sessionId, path: src }, signal)
-    if (signal?.aborted) return { ok: false }
-    const bytes = result?.bytes
-    if (typeof bytes !== 'string' || bytes === '') return { ok: false }
-    return { ok: true, value: { data: decodeBase64Bytes(bytes) } }
-  } catch {
-    return { ok: false }
-  }
-}
-
-function useDeepViewMod() {
-  const [mod, setMod] = useState(() => cachedMod)
+function useFenceImpl() {
+  const [state, setState] = useState(() => ({ mod: cachedMod, failed: false }))
   useEffect(() => {
-    if (cachedMod) {
-      setMod(cachedMod)
-      return undefined
-    }
+    if (cachedMod) { setState({ mod: cachedMod, failed: false }); return undefined }
     let live = true
-    loadPromise ??= loadMod().then((loaded) => {
-      cachedMod = loaded
-      try {
-        ensureDeepViewWorkspaceImageReader(loaded, readDesktopWorkspaceImage)
-      } catch {}
-      return loaded
-    }, (error) => {
-      loadPromise = null
-      throw error
-    })
-    void loadPromise.then((loaded) => {
-      if (live) setMod(loaded)
-    }, () => {})
+    loadPromise ??= loadMod().then(
+      (loaded) => { cachedMod = loaded; return loaded },
+      (error) => { loadPromise = null; throw error },
+    )
+    void loadPromise.then(
+      (loaded) => { if (live) setState({ mod: loaded, failed: false }) },
+      () => { if (live) setState({ mod: null, failed: true }) },
+    )
     return () => { live = false }
   }, [])
-  return mod
+  return state
 }
 
-function makeFenceT(mod) {
-  const active = language() || (typeof document !== 'undefined' ? document.documentElement?.lang || '' : '')
-  const dict = /^zh\b/i.test(active) ? mod.uiZh : mod.uiEn
-  return (key, params) => {
-    const en = mod.uiEn[key]
-    if (en !== undefined) {
-      const translated = t(en, params)
-      if (translated !== en) return translated
-    }
-    return mod.english(dict[key] ?? en ?? key, params)
-  }
-}
-
-export function DeepViewFence({ code, language: fenceLanguage, streaming, Markdown, sessionId, inputActions, children }) {
-  const mod = useDeepViewMod()
+export function DeepViewFence(props) {
+  const { mod, failed } = useFenceImpl()
+  if (failed) return props.children ?? h('div', { className: 'dvui-tool-error', role: 'status' }, t('The interface could not be shown'))
   if (!mod) {
     return h('div', { className: 'dvui-fence dvui-fence-pending', role: 'status' },
-      h('span', { className: 'dvui-fence-hint' }, streaming ? t('Preparing card…') : t('Loading card…')))
+      h('span', { className: 'dvui-fence-hint' }, props.streaming ? t('Preparing card…') : t('Loading card…')))
   }
-  return h(mod.DeepViewFence, {
-    code,
-    language: fenceLanguage,
-    streaming,
-    Markdown,
-    sessionId,
-    ...(inputActions !== undefined ? { inputActions } : {}),
-    t: makeFenceT(mod),
-  }, children)
+  return h(mod.DeepViewFenceImpl, props)
 }
 
-export function DeepViewHtmlFence({ code, language: fenceLanguage, streaming, inputActions }) {
-  const mod = useDeepViewMod()
+export function DeepViewHtmlFence(props) {
+  const { mod, failed } = useFenceImpl()
+  if (failed) return h('div', { className: 'dvui-tool-error', role: 'status' }, t('The interface could not be shown'))
   if (!mod) {
     return h('div', { className: 'dvui-fence dvui-fence-pending', role: 'status' },
-      h('span', { className: 'dvui-fence-hint' }, streaming ? t('Preparing card…') : t('Loading card…')))
+      h('span', { className: 'dvui-fence-hint' }, props.streaming ? t('Preparing card…') : t('Loading card…')))
   }
-  return h(mod.DeepViewHtmlFence, {
-    code,
-    language: fenceLanguage,
-    streaming,
-    ...(inputActions !== undefined ? { inputActions } : {}),
-    t: makeFenceT(mod),
-  })
+  return h(mod.DeepViewHtmlFenceImpl, props)
 }
