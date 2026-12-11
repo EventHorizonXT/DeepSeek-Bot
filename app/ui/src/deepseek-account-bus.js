@@ -1,0 +1,123 @@
+// Shared desktop DeepSeek account bus and atomic single-open claim helpers.
+// Kept in a leaf module so both lazy surfaces (Settings → Account and
+// DesktopDeepSeekSignInModal) share state without creating a circular import.
+
+const SAFE_EXTERNAL_URL = /^https?:\/\//i
+const safeExternalUrl = value => (typeof value === 'string' && SAFE_EXTERNAL_URL.test(value.trim()) ? value.trim() : null)
+
+export function currentColorScheme() {
+  return typeof document !== 'undefined' && document.body?.hasAttribute?.('data-ds-dark-theme') === true ? 'dark' : 'light'
+}
+
+export function authorizeUrlWithTheme(authorizeUrl, colorScheme = currentColorScheme()) {
+  const safe = safeExternalUrl(authorizeUrl)
+  if (!safe) return null
+  try {
+    const url = new URL(safe)
+    url.searchParams.set('theme', colorScheme === 'dark' ? 'dark' : 'light')
+    return url.href
+  } catch {
+    return safe
+  }
+}
+
+const ACCOUNT_BUS_KEY = Symbol.for('ds-bot.desktopAccountBus')
+const MAX_TRACKED_ATTEMPT_IDS = 32
+const TERMINAL_ATTEMPT_PHASES = new Set(['cancelled', 'failed', 'expired', 'succeeded'])
+
+const accountBus = globalThis[ACCOUNT_BUS_KEY] ?? (globalThis[ACCOUNT_BUS_KEY] = {
+  state: null,
+  listeners: new Set(),
+  openedAttemptIds: new Set(),
+  suppressedAttemptIds: new Set(),
+  mutationEpoch: 0,
+})
+accountBus.openedAttemptIds ??= new Set()
+accountBus.suppressedAttemptIds ??= new Set()
+accountBus.mutationEpoch ??= 0
+
+function addBoundedId(set, id) {
+  if (typeof id !== 'string' || id === '') return
+  if (set.has(id)) return
+  if (set.size >= MAX_TRACKED_ATTEMPT_IDS) {
+    const oldest = set.values().next().value
+    if (oldest !== undefined) set.delete(oldest)
+  }
+  set.add(id)
+}
+
+export function getDesktopAccountMutationEpoch() {
+  return accountBus.mutationEpoch
+}
+
+export function bumpDesktopAccountMutationEpoch() {
+  accountBus.mutationEpoch += 1
+  return accountBus.mutationEpoch
+}
+
+export function suppressDesktopAttemptAutoOpen(attemptId) {
+  addBoundedId(accountBus.suppressedAttemptIds, attemptId)
+}
+
+export function isDesktopAttemptSuppressed(attemptId) {
+  return typeof attemptId === 'string' && attemptId !== '' && accountBus.suppressedAttemptIds.has(attemptId)
+}
+
+/**
+ * Atomically claims automatic browser opening for a single DSH sign-in attempt across all
+ * desktop surfaces (Settings and sign-in modal). Explicit "Open sign-in" links bypass this.
+ */
+export function claimDesktopAttemptAutoOpen(attemptId, rawUrl) {
+  const url = authorizeUrlWithTheme(rawUrl)
+  if (!url || typeof window === 'undefined') return false
+  if (typeof attemptId === 'string' && attemptId !== '') {
+    if (accountBus.suppressedAttemptIds.has(attemptId) || accountBus.openedAttemptIds.has(attemptId)) {
+      return false
+    }
+    addBoundedId(accountBus.openedAttemptIds, attemptId)
+  }
+  window.open?.(url, '_blank', 'noopener,noreferrer')
+  return true
+}
+
+export function getDesktopAccountState() {
+  return accountBus.state
+}
+
+/**
+ * Subscribes to bidirectional desktop DeepSeek account state updates across
+ * the sidebar `AccountLauncher`, `DesktopDeepSeekSignInModal`, and Settings → Account.
+ */
+export function subscribeDesktopAccountState(listener) {
+  if (typeof listener !== 'function') return () => {}
+  accountBus.listeners.add(listener)
+  return () => { accountBus.listeners.delete(listener) }
+}
+
+/**
+ * Broadcasts a freshly fetched `engine-account-state` payload across all desktop surfaces.
+ */
+export function publishDesktopAccountState(reply, meta = {}) {
+  if (!reply || typeof reply !== 'object') return
+  const prevView = accountBus.state?.view
+  const prevAttemptId = prevView?.attempt?.id
+  const nextView = reply.view
+  const nextAttempt = nextView?.attempt ?? null
+  const nextAttemptId = nextAttempt?.id
+  const isTerminalAttempt = Boolean(nextAttempt && TERMINAL_ATTEMPT_PHASES.has(nextAttempt.phase))
+  const becameSignedIn = nextView?.status === 'credential-stored' && prevView?.status !== 'credential-stored'
+  const becameSignedOut = (nextView?.status === 'signed-out' || (prevView?.status === 'credential-stored' && nextView?.status === 'no-credential')) && !nextAttempt
+  const attemptCleared = Boolean(prevAttemptId && !nextAttemptId)
+  const attemptReplaced = Boolean(prevAttemptId && nextAttemptId && prevAttemptId !== nextAttemptId)
+  if (isTerminalAttempt && nextAttemptId) addBoundedId(accountBus.suppressedAttemptIds, nextAttemptId)
+  if ((becameSignedIn || attemptCleared || attemptReplaced) && prevAttemptId) {
+    addBoundedId(accountBus.suppressedAttemptIds, prevAttemptId)
+  }
+  if (meta?.mutation === true || isTerminalAttempt || becameSignedIn || becameSignedOut || attemptCleared || attemptReplaced) {
+    accountBus.mutationEpoch += 1
+  }
+  accountBus.state = reply
+  for (const listener of accountBus.listeners) {
+    try { listener(reply, meta) } catch {}
+  }
+}

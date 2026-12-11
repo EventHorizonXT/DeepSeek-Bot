@@ -4,28 +4,16 @@ import { createElement as h, useCallback, useEffect, useRef, useState } from 're
 import { hostText, t } from '../../../ds-bot/src/client/i18n.js'
 import { CheckIcon, CloseIcon, CopyIcon } from '../../../ds-bot/src/client/icons.js'
 import { Dialog } from '../../../ds-bot/src/client/ui/dialog.js'
+import {
+  authorizeUrlWithTheme,
+  claimDesktopAttemptAutoOpen,
+  isDesktopAttemptSuppressed,
+  suppressDesktopAttemptAutoOpen,
+} from './deepseek-account-bus.js'
 
-const SAFE_EXTERNAL_URL = /^https?:\/\//i
-const safeExternalUrl = value => (typeof value === 'string' && SAFE_EXTERNAL_URL.test(value.trim()) ? value.trim() : null)
 const SIGNIN_INIT_POLL_MS = 300
 const SIGNIN_POLL_MS = 2000
 const IN_FLIGHT_PHASES = new Set(['initializing', 'waiting-browser', 'exchanging', 'committing'])
-
-function currentColorScheme() {
-  return typeof document !== 'undefined' && document.body?.hasAttribute?.('data-ds-dark-theme') === true ? 'dark' : 'light'
-}
-
-function authorizeUrlWithTheme(authorizeUrl, colorScheme = currentColorScheme()) {
-  const safe = safeExternalUrl(authorizeUrl)
-  if (!safe) return null
-  try {
-    const url = new URL(safe)
-    url.searchParams.set('theme', colorScheme === 'dark' ? 'dark' : 'light')
-    return url.href
-  } catch {
-    return safe
-  }
-}
 
 async function copyTextToClipboard(text) {
   const value = String(text ?? '')
@@ -68,34 +56,37 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
   const copyTimer = useRef(0)
   const closeRef = useRef(null)
   const mountedRef = useRef(true)
+  const leavingRef = useRef(leaving)
+  leavingRef.current = leaving
+  const intentGenRef = useRef(0)
   const pendingAutoOpenAttemptId = useRef(null)
-  const openedAttemptId = useRef(null)
 
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      intentGenRef.current += 1
       pendingAutoOpenAttemptId.current = null
       clearTimeout(copyTimer.current)
     }
   }, [])
 
   const openAuthorizeUrlOnce = useCallback((attemptId, rawUrl) => {
-    const url = authorizeUrlWithTheme(rawUrl)
-    if (!url || typeof window === 'undefined') return false
-    if (attemptId && openedAttemptId.current === attemptId) return false
-    if (attemptId) openedAttemptId.current = attemptId
+    if (leavingRef.current || !mountedRef.current) return false
     if (pendingAutoOpenAttemptId.current === attemptId) pendingAutoOpenAttemptId.current = null
-    window.open?.(url, '_blank', 'noopener,noreferrer')
-    return true
+    return claimDesktopAttemptAutoOpen(attemptId, rawUrl)
   }, [])
 
   useEffect(() => { setCopyState('') }, [attempt?.id, attempt?.authorizeUrl])
 
   const dismiss = useCallback(() => {
     if (committing || busy) return
+    intentGenRef.current += 1
     pendingAutoOpenAttemptId.current = null
-    if (signingIn && attempt?.id) void cancelSignIn(attempt.id).catch(() => {})
+    if (signingIn && attempt?.id) {
+      suppressDesktopAttemptAutoOpen(attempt.id)
+      void cancelSignIn(attempt.id).catch(() => {})
+    }
     complete()
   }, [committing, busy, signingIn, attempt?.id, cancelSignIn, complete])
   useEffect(() => {
@@ -105,19 +96,20 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
 
   useEffect(() => {
     if (leaving || !signedIn) return
+    intentGenRef.current += 1
     pendingAutoOpenAttemptId.current = null
-    openedAttemptId.current = null
     complete()
   }, [signedIn, complete, leaving])
 
   useEffect(() => {
     if (leaving) {
+      intentGenRef.current += 1
       pendingAutoOpenAttemptId.current = null
       return
     }
     const pendingId = pendingAutoOpenAttemptId.current
     if (!pendingId) return
-    if (signedIn || !attempt || attempt.id !== pendingId) {
+    if (signedIn || !attempt || attempt.id !== pendingId || isDesktopAttemptSuppressed(attempt.id)) {
       pendingAutoOpenAttemptId.current = null
       return
     }
@@ -138,25 +130,30 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
   }, [signingIn, pollMs, refresh, leaving])
 
   const begin = useCallback(async () => {
-    if (busy) return
+    if (busy || leavingRef.current) return
+    const gen = ++intentGenRef.current
     setBusy(true)
     setError('')
     pendingAutoOpenAttemptId.current = null
     try {
       const next = await startSignIn()
-      if (!mountedRef.current) return
+      if (!mountedRef.current || leavingRef.current || gen !== intentGenRef.current) return
+      if (next?.stale || next?.superseded) return
       if (next?.available === false) {
         setError(t('Account management is not available on this host.'))
         return
       }
       const nextAttempt = next?.view?.attempt ?? null
-      if (nextAttempt?.authorizeUrl) {
+      if (!nextAttempt || isDesktopAttemptSuppressed(nextAttempt.id)) return
+      if (nextAttempt.authorizeUrl) {
         openAuthorizeUrlOnce(nextAttempt.id, nextAttempt.authorizeUrl)
-      } else if (nextAttempt?.id && IN_FLIGHT_PHASES.has(nextAttempt.phase)) {
+      } else if (nextAttempt.id && IN_FLIGHT_PHASES.has(nextAttempt.phase)) {
         pendingAutoOpenAttemptId.current = nextAttempt.id
       }
     } catch (failure) {
-      if (mountedRef.current) setError(hostText(failure?.message ?? String(failure)))
+      if (mountedRef.current && !leavingRef.current && gen === intentGenRef.current) {
+        setError(hostText(failure?.message ?? String(failure)))
+      }
     } finally {
       if (mountedRef.current) setBusy(false)
     }
@@ -164,8 +161,10 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
 
   const cancel = useCallback(async () => {
     if (committing) return
+    intentGenRef.current += 1
     pendingAutoOpenAttemptId.current = null
     const attemptId = attempt?.id
+    if (attemptId) suppressDesktopAttemptAutoOpen(attemptId)
     if (busy || !attemptId) { complete(); return }
     setBusy(true)
     setError('')

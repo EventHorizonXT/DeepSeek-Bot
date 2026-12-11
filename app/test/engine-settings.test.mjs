@@ -2840,6 +2840,258 @@ test('AccountSettingsPage and DesktopDeepSeekSignInModal open authorizeUrl once 
   assert.equal(modalOpened.length, 1, 'modal must not reopen authorizeUrl on subsequent refreshes')
 })
 
+test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurrent starts atomically, and preserve manual Refresh ownership (#3518)', async () => {
+  // 1. Cancellation broadcast before an older start reply keeps cancelled state visible and opens zero URLs.
+  {
+    const opened = []
+    let resolveStart
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-state') {
+        return { available: true, view: { status: 'no-credential', links: {}, attempt: null } }
+      }
+      if (ep === 'engine-account-signin') {
+        return new Promise((resolve) => { resolveStart = resolve })
+      }
+      return {}
+    })
+    sandbox.window.open = (url) => { opened.push(url) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    const harness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    harness.render()
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let tree = harness.render({ readOnly: false })
+    findAll(tree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    // Authoritative cancellation broadcast arrives before the older start reply.
+    mod.publishDesktopAccountState({
+      available: true,
+      view: { status: 'no-credential', links: {}, attempt: { id: 'att-obs-cancel', phase: 'cancelled' } },
+    }, { source: 'modal', mutation: true })
+    resolveStart({
+      available: true,
+      view: { status: 'no-credential', links: {}, attempt: { id: 'att-obs-cancel', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=stale' } },
+    })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    tree = harness.render({ readOnly: false })
+    assert.deepEqual(opened, [], 'obsolete start reply after cancel broadcast must not open browser')
+    assert.equal(findAll(tree, n => n.type === 'button' && /Sign in/i.test(textOf(n))).length, 1, 'terminal cancelled state stays visible')
+  }
+
+  // 2. Sign-out broadcast before an older bridge start reply keeps signed-out state and opens zero URLs.
+  {
+    const opened = []
+    let resolveStart
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-state') {
+        return { available: true, view: { status: 'no-credential', links: {}, attempt: null } }
+      }
+      if (ep === 'engine-account-signin') {
+        return new Promise((resolve) => { resolveStart = resolve })
+      }
+      return {}
+    })
+    sandbox.window.open = (url) => { opened.push(url) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    const bridge = mod.createDesktopAccountBridge({
+      call: (ep, body) => sandbox.__testCall(ep, body),
+      after: p => p,
+    })
+    const stopSub = bridge.subscribeExternal()
+    const startPromise = bridge.signInEntry().inject().startSignIn()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    mod.publishDesktopAccountState({
+      available: true,
+      view: { status: 'signed-out', links: {}, attempt: null },
+    }, { source: 'settings', mutation: true })
+    resolveStart({
+      available: true,
+      view: { status: 'no-credential', links: {}, attempt: { id: 'att-obs-signout', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=signout' } },
+    })
+    const reply = await startPromise
+    assert.equal(reply.stale, true)
+    assert.equal(bridge.account.getSnapshot().view?.status, 'signed-out')
+    assert.equal(bridge.account.getSnapshot().view?.attempt, null)
+    assert.deepEqual(opened, [])
+    stopSub()
+  }
+
+  // 3. Modal start reply arriving during its 160ms exit animation (leaving=true) must not open browser.
+  {
+    const opened = []
+    let resolveStart
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-state') return { available: true, view: { status: 'no-credential', links: {}, attempt: null } }
+      if (ep === 'engine-account-signin') return new Promise((resolve) => { resolveStart = resolve })
+      return {}
+    })
+    sandbox.window.open = (url) => { opened.push(url) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const entry = bridge.signInEntry()
+    const injected = entry.inject()
+    const Modal = entry.component
+    const baseProps = {
+      useAccount: sel => sel(injected.hooks.account.getSnapshot()),
+      refresh: injected.refresh,
+      startSignIn: injected.startSignIn,
+      cancelSignIn: injected.cancelSignIn,
+      complete: () => {},
+      leaving: false,
+    }
+    const modalHarness = createHarness(Modal, baseProps)
+    modalHarness.render(baseProps)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    const tree = modalHarness.render(baseProps)
+    findAll(tree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    // Transition modal into exit animation while startSignIn is still in flight.
+    modalHarness.render({ ...baseProps, leaving: true })
+    resolveStart({
+      available: true,
+      view: { status: 'no-credential', links: {}, attempt: { id: 'att-leaving-1', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=leaving' } },
+    })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    modalHarness.render({ ...baseProps, leaving: true })
+    assert.deepEqual(opened, [], 'reply arriving during modal exit animation must not open browser')
+  }
+
+  // 4. Two concurrent desktop surfaces joining the same DSH attempt open the URL once; fresh attempt opens again.
+  {
+    const opened = []
+    const pendingStarts = []
+    let currentAttemptId = 'att-shared-1'
+    let currentUrl = 'https://platform.deepseek.com/dsh/authorize?s=shared'
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-state') return { available: true, view: { status: 'no-credential', links: {}, attempt: null } }
+      if (ep === 'engine-account-signin') {
+        return new Promise((resolve) => { pendingStarts.push(resolve) })
+      }
+      return {}
+    })
+    sandbox.window.open = (url) => { opened.push(url) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    const settingsHarness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const stopSub = bridge.subscribeExternal()
+    const entry = bridge.signInEntry()
+    const injected = entry.inject()
+    const Modal = entry.component
+    const modalProps = {
+      useAccount: sel => sel(injected.hooks.account.getSnapshot()),
+      refresh: injected.refresh,
+      startSignIn: injected.startSignIn,
+      cancelSignIn: injected.cancelSignIn,
+      complete: () => {},
+    }
+    const modalHarness = createHarness(Modal, modalProps)
+    settingsHarness.render({ readOnly: false })
+    modalHarness.render(modalProps)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const settingsTree = settingsHarness.render({ readOnly: false })
+    const modalTree = modalHarness.render(modalProps)
+    findAll(settingsTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    findAll(modalTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 15))
+    assert.equal(pendingStarts.length, 2)
+    const sharedReply = {
+      available: true,
+      view: { status: 'no-credential', links: {}, attempt: { id: currentAttemptId, phase: 'waiting-browser', authorizeUrl: currentUrl } },
+    }
+    // Settings resolves first (broadcasting to Modal), then Modal resolves with the same ID.
+    pendingStarts[0](sharedReply)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    settingsHarness.render({ readOnly: false })
+    modalHarness.render(modalProps)
+    pendingStarts[1](sharedReply)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    const settingsAfter = settingsHarness.render({ readOnly: false })
+    modalHarness.render(modalProps)
+    assert.deepEqual(opened, ['https://platform.deepseek.com/dsh/authorize?s=shared&theme=light'], 'concurrent starts for same attempt ID open browser once')
+    assert.equal(findAll(settingsAfter, n => n.type === 'a' && n.props?.href === 'https://platform.deepseek.com/dsh/authorize?s=shared&theme=light').length, 1, 'explicit Open sign-in link stays available')
+
+    // After cancellation, a brand-new attempt ID can auto-open again.
+    mod.publishDesktopAccountState({
+      available: true,
+      view: { status: 'no-credential', links: {}, attempt: { id: currentAttemptId, phase: 'cancelled' } },
+    }, { source: 'other', mutation: true })
+    const resetTree = settingsHarness.render({ readOnly: false })
+    currentAttemptId = 'att-fresh-2'
+    currentUrl = 'https://platform.deepseek.com/dsh/authorize?s=fresh'
+    findAll(resetTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    pendingStarts[2]({
+      available: true,
+      view: { status: 'no-credential', links: {}, attempt: { id: currentAttemptId, phase: 'waiting-browser', authorizeUrl: currentUrl } },
+    })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    settingsHarness.render({ readOnly: false })
+    assert.deepEqual(opened, [
+      'https://platform.deepseek.com/dsh/authorize?s=shared&theme=light',
+      'https://platform.deepseek.com/dsh/authorize?s=fresh&theme=light',
+    ], 'fresh attempt ID can open again')
+    stopSub()
+  }
+
+  // 5. External signed-in details update clears manual Refresh busy state; overlapping refreshes preserve newer busy state.
+  {
+    const stateResolvers = []
+    const signedInBase = {
+      available: true,
+      view: { status: 'credential-stored', links: { usageUrl: 'https://platform.deepseek.com/usage', topUpUrl: '' }, attempt: null },
+      profile: { status: 'ready', value: { id: 'u1', name: 'Alice', contact: 'a***@example.com' } },
+      balance: { status: 'ready', value: [{ currency: 'CNY', balance: '10.00' }], bonusWallets: [] },
+    }
+    let holdState = false
+    const { mod } = loadMod(async (ep) => {
+      if (ep === 'engine-account-state') {
+        if (!holdState) return signedInBase
+        return new Promise((resolve) => { stateResolvers.push(resolve) })
+      }
+      return {}
+    })
+    const harness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    harness.render({ readOnly: false })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let tree = harness.render({ readOnly: false })
+    holdState = true
+    const refreshBtn = () => findAll(tree, n => n.type === 'button' && /^(Refresh|Loading…)$/i.test(textOf(n)))[0]
+    assert.equal(refreshBtn().props.disabled, false)
+    refreshBtn().props.onClick()
+    tree = harness.render({ readOnly: false })
+    assert.equal(refreshBtn().props.disabled, true, 'manual refresh disables Refresh button')
+
+    // External signed-in broadcast with details overtakes the pending manual refresh.
+    mod.publishDesktopAccountState({
+      ...signedInBase,
+      balance: { status: 'ready', value: [{ currency: 'CNY', balance: '25.00' }], bonusWallets: [] },
+    }, { source: 'bridge' })
+    tree = harness.render({ readOnly: false })
+    assert.equal(refreshBtn().props.disabled, false, 'external details update clears superseded Refresh busy state')
+    stateResolvers.shift()(signedInBase)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    tree = harness.render({ readOnly: false })
+    assert.equal(refreshBtn().props.disabled, false)
+
+    // Two overlapping manual refreshes: older settlement preserves newer busy state until newer finishes.
+    const firstClick = refreshBtn().props.onClick
+    firstClick()
+    tree = harness.render({ readOnly: false })
+    assert.equal(refreshBtn().props.disabled, true)
+    // Simulate a second overlapping manual refresh invocation.
+    firstClick()
+    tree = harness.render({ readOnly: false })
+    assert.equal(stateResolvers.length, 2)
+    stateResolvers[0](signedInBase)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    tree = harness.render({ readOnly: false })
+    assert.equal(refreshBtn().props.disabled, true, 'older refresh settling must preserve newer refresh busy state')
+    stateResolvers[1](signedInBase)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    tree = harness.render({ readOnly: false })
+    assert.equal(refreshBtn().props.disabled, false, 'newer refresh settling re-enables Refresh button')
+  }
+})
+
 test('OpenDocumentAction, DefaultPermissionPresetItem, WebSearch empty schema fields, and CredentialRefRow reveal toggle', async () => {
   const calls = []
   let permState = { defaultPreset: 'workspace-write' }

@@ -4,25 +4,31 @@
 // `FailureCell`, `ModelChoiceDock`, `DeepSeekSignIn`) expect.
 import { language, t } from '../../../ds-bot/src/client/i18n.js'
 import { createSource } from '../../../ds-bot/src/client/sources.js'
+import {
+  authorizeUrlWithTheme,
+  bumpDesktopAccountMutationEpoch,
+  claimDesktopAttemptAutoOpen,
+  currentColorScheme,
+  getDesktopAccountMutationEpoch,
+  getDesktopAccountState,
+  isDesktopAttemptSuppressed,
+  publishDesktopAccountState,
+  subscribeDesktopAccountState,
+  suppressDesktopAttemptAutoOpen,
+} from './deepseek-account-bus.js'
 import { DesktopDeepSeekSignInModal } from './deepseek-account-modal.js'
 
-const SAFE_EXTERNAL_URL = /^https?:\/\//i
-const safeExternalUrl = value => (typeof value === 'string' && SAFE_EXTERNAL_URL.test(value.trim()) ? value.trim() : null)
-
-export function currentColorScheme() {
-  return typeof document !== 'undefined' && document.body?.hasAttribute?.('data-ds-dark-theme') === true ? 'dark' : 'light'
-}
-
-export function authorizeUrlWithTheme(authorizeUrl, colorScheme = currentColorScheme()) {
-  const safe = safeExternalUrl(authorizeUrl)
-  if (!safe) return null
-  try {
-    const url = new URL(safe)
-    url.searchParams.set('theme', colorScheme === 'dark' ? 'dark' : 'light')
-    return url.href
-  } catch {
-    return safe
-  }
+export {
+  authorizeUrlWithTheme,
+  bumpDesktopAccountMutationEpoch,
+  claimDesktopAttemptAutoOpen,
+  currentColorScheme,
+  getDesktopAccountMutationEpoch,
+  getDesktopAccountState,
+  isDesktopAttemptSuppressed,
+  publishDesktopAccountState,
+  subscribeDesktopAccountState,
+  suppressDesktopAttemptAutoOpen,
 }
 
 const ACCOUNT_COPY = {
@@ -46,34 +52,6 @@ function loopbackOrigin() {
     : undefined
 }
 
-const ACCOUNT_BUS_KEY = Symbol.for('ds-bot.desktopAccountBus')
-const accountBus = globalThis[ACCOUNT_BUS_KEY] ?? (globalThis[ACCOUNT_BUS_KEY] = { state: null, listeners: new Set() })
-
-export function getDesktopAccountState() {
-  return accountBus.state
-}
-
-/**
- * Subscribes to bidirectional desktop DeepSeek account state updates across
- * the sidebar `AccountLauncher`, `DesktopDeepSeekSignInModal`, and Settings → Account.
- */
-export function subscribeDesktopAccountState(listener) {
-  if (typeof listener !== 'function') return () => {}
-  accountBus.listeners.add(listener)
-  return () => { accountBus.listeners.delete(listener) }
-}
-
-/**
- * Broadcasts a freshly fetched `engine-account-state` payload across all desktop surfaces.
- */
-export function publishDesktopAccountState(reply, meta = {}) {
-  if (!reply || typeof reply !== 'object') return
-  accountBus.state = reply
-  for (const listener of accountBus.listeners) {
-    try { listener(reply, meta) } catch {}
-  }
-}
-
 export function createDesktopAccountBridge({ call, after, work, refreshModels }) {
   const bridgeId = Symbol('desktop-account-bridge')
   const account = createSource({ available: null, view: null })
@@ -92,7 +70,7 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
     return detailsInflight
   }
 
-  const applyReply = (reply, { broadcast = true, skipDetailsFetch = false } = {}) => {
+  const applyReply = (reply, { broadcast = true, skipDetailsFetch = false, mutation = false } = {}) => {
     if (!reply || typeof reply !== 'object') return account.getSnapshot()
     const next = {
       available: reply.available !== false,
@@ -102,8 +80,8 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
     const changed = prev.available !== next.available || JSON.stringify(prev.view) !== JSON.stringify(next.view)
     const becameSignedIn = prev.view?.status !== 'credential-stored' && next.view?.status === 'credential-stored'
     if (changed) account.set(next)
-    if (broadcast && (changed || accountBus.state === null)) {
-      publishDesktopAccountState(reply, { source: bridgeId })
+    if (broadcast && (changed || mutation || getDesktopAccountState() === null)) {
+      publishDesktopAccountState(reply, { source: bridgeId, ...(mutation ? { mutation: true } : {}) })
     }
     if (becameSignedIn) {
       void Promise.resolve(refreshModels?.()).catch(() => {})
@@ -133,12 +111,24 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
   }
 
   const startSignIn = async () => {
+    const startEpoch = getDesktopAccountMutationEpoch()
     const origin = loopbackOrigin()
     const reply = await call('engine-account-signin', {
       ...(origin ? { callbackOrigin: origin } : {}),
       loginSource: 'desktop',
       ...accountPayload(),
     })
+    if (reply?.superseded === true) {
+      suppressDesktopAttemptAutoOpen(reply?.view?.attempt?.id)
+      mutationRevision += 1
+      inflight = null
+      void refresh()
+      return { ...reply, stale: true }
+    }
+    const replyAttemptId = reply?.view?.attempt?.id
+    if (getDesktopAccountMutationEpoch() !== startEpoch || isDesktopAttemptSuppressed(replyAttemptId)) {
+      return { ...reply, stale: true }
+    }
     mutationRevision += 1
     inflight = null
     applyReply(reply)
@@ -146,18 +136,21 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
   }
 
   const cancelSignIn = async (attemptId) => {
+    suppressDesktopAttemptAutoOpen(attemptId)
+    bumpDesktopAccountMutationEpoch()
     const reply = await call('engine-account-cancel', { attemptId })
     mutationRevision += 1
     inflight = null
-    applyReply(reply)
+    applyReply(reply, { mutation: true })
     return reply
   }
 
   const signOut = async () => {
+    bumpDesktopAccountMutationEpoch()
     const reply = await after(call('engine-account-signout', accountPayload()))
     mutationRevision += 1
     inflight = null
-    applyReply(reply)
+    applyReply(reply, { mutation: true })
     void Promise.resolve(refreshModels?.()).catch(() => {})
     return reply
   }

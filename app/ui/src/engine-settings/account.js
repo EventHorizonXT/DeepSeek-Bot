@@ -4,7 +4,17 @@ import { CheckIcon, CopyIcon, PersonIcon } from '../../../../ds-bot/src/client/i
 import { ESCAPE_PRIORITY, useEscape } from '../../../../ds-bot/src/client/overlay-hooks.js'
 import { SettingRow as EngineRow, SettingSection as EngineSection } from '../../../../ds-bot/src/client/ui/controls.js'
 import { Dialog } from '../../../../ds-bot/src/client/ui/dialog.js'
-import { authorizeUrlWithTheme, getDesktopAccountState, publishDesktopAccountState, subscribeDesktopAccountState } from '../deepseek-account.js'
+import {
+  authorizeUrlWithTheme,
+  bumpDesktopAccountMutationEpoch,
+  claimDesktopAttemptAutoOpen,
+  getDesktopAccountMutationEpoch,
+  getDesktopAccountState,
+  isDesktopAttemptSuppressed,
+  publishDesktopAccountState,
+  subscribeDesktopAccountState,
+  suppressDesktopAttemptAutoOpen,
+} from '../deepseek-account-bus.js'
 import { writeClipboard } from '../primitives.js'
 import { createElement as h, useCallback, useEffect, useRef, useState } from 'react'
 import { ReadOnlyBanner, StatusAlert } from './form.js'
@@ -136,25 +146,23 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
   const mounted = useRef(true)
   const loadSeq = useRef(0)
   const inflightLoadSeq = useRef(0)
+  const manualRefreshSeq = useRef(0)
+  const intentGenRef = useRef(0)
   const pendingAutoOpenAttemptId = useRef(null)
-  const openedAttemptId = useRef(null)
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
+      intentGenRef.current += 1
       pendingAutoOpenAttemptId.current = null
       clearTimeout(copyTimer.current)
     }
   }, [])
 
   const openAuthorizeUrlOnce = useCallback((attemptId, rawUrl) => {
-    const url = authorizeUrlWithTheme(rawUrl)
-    if (!url || typeof window === 'undefined') return false
-    if (attemptId && openedAttemptId.current === attemptId) return false
-    if (attemptId) openedAttemptId.current = attemptId
+    if (!mounted.current) return false
     if (pendingAutoOpenAttemptId.current === attemptId) pendingAutoOpenAttemptId.current = null
-    window.open?.(url, '_blank', 'noopener,noreferrer')
-    return true
+    return claimDesktopAttemptAutoOpen(attemptId, rawUrl)
   }, [])
 
   const syncPendingAutoOpen = useCallback((next) => {
@@ -162,7 +170,12 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     if (!pendingId) return
     const nextView = next?.view
     const nextAttempt = nextView?.attempt ?? null
-    if (nextView?.status === 'credential-stored' || !nextAttempt || nextAttempt.id !== pendingId) {
+    if (
+      nextView?.status === 'credential-stored'
+      || !nextAttempt
+      || nextAttempt.id !== pendingId
+      || isDesktopAttemptSuppressed(nextAttempt.id)
+    ) {
       pendingAutoOpenAttemptId.current = null
       return
     }
@@ -181,7 +194,10 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     const seq = ++loadSeq.current
     inflightLoadSeq.current = seq
     if (!accountCache) setLoading(true)
-    if (manual) setRefreshing(true)
+    if (manual) {
+      manualRefreshSeq.current = seq
+      setRefreshing(true)
+    }
     if (!poll) setError('')
     try {
       const next = await call('engine-account-state', {
@@ -200,9 +216,12 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
       if (mounted.current && seq === loadSeq.current) setError(hostText(failure?.message ?? String(failure)))
     } finally {
       if (inflightLoadSeq.current === seq) inflightLoadSeq.current = 0
+      if (manual && manualRefreshSeq.current === seq) {
+        manualRefreshSeq.current = 0
+        if (mounted.current) setRefreshing(false)
+      }
       if (seq === loadSeq.current && mounted.current) {
         setLoading(false)
-        setRefreshing(false)
       }
     }
   }, [syncPendingAutoOpen])
@@ -212,6 +231,23 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
   useEffect(() => subscribeDesktopAccountState((reply, meta) => {
     if (meta?.source === 'settings') return
     loadSeq.current += 1
+    if (manualRefreshSeq.current !== 0) {
+      manualRefreshSeq.current = 0
+      if (mounted.current) setRefreshing(false)
+    }
+    const extView = reply?.view
+    const extAttempt = extView?.attempt ?? null
+    const extPhase = extAttempt?.phase
+    const extTerminal = extPhase === 'cancelled' || extPhase === 'failed' || extPhase === 'expired' || extPhase === 'succeeded'
+    if (
+      meta?.mutation === true
+      || extView?.status === 'credential-stored'
+      || extTerminal
+      || (extView?.status === 'signed-out' && !extAttempt)
+    ) {
+      intentGenRef.current += 1
+      pendingAutoOpenAttemptId.current = null
+    }
     accountCache = mergeAccountState(accountCache, reply)
     if (mounted.current) {
       setData(prev => mergeAccountState(prev, reply))
@@ -233,8 +269,8 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     if (!signedIn) {
       setSignOutPrompt(null)
     } else {
+      intentGenRef.current += 1
       pendingAutoOpenAttemptId.current = null
-      openedAttemptId.current = null
     }
   }, [signedIn])
 
@@ -256,6 +292,8 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
 
   const startSignIn = async () => {
     if (busy || readOnly) return
+    const gen = ++intentGenRef.current
+    const startEpoch = getDesktopAccountMutationEpoch()
     setBusy(true)
     setError('')
     pendingAutoOpenAttemptId.current = null
@@ -270,6 +308,21 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
         timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
       })
       if (!mounted.current) return
+      if (result?.superseded === true) {
+        suppressDesktopAttemptAutoOpen(result?.view?.attempt?.id)
+        pendingAutoOpenAttemptId.current = null
+        loadSeq.current += 1
+        void load()
+        return
+      }
+      const nextAttempt = result?.view?.attempt ?? null
+      if (
+        gen !== intentGenRef.current
+        || getDesktopAccountMutationEpoch() !== startEpoch
+        || isDesktopAttemptSuppressed(nextAttempt?.id)
+      ) {
+        return
+      }
       loadSeq.current += 1
       if (result && typeof result === 'object') {
         const nextData = mergeAccountState(accountCache, result)
@@ -281,7 +334,6 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
         setError(t('Account management is not available on this host.'))
         return
       }
-      const nextAttempt = result?.view?.attempt ?? null
       if (nextAttempt?.authorizeUrl) {
         openAuthorizeUrlOnce(nextAttempt.id, nextAttempt.authorizeUrl)
       } else if (
@@ -294,7 +346,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
         await load()
       }
     } catch (failure) {
-      if (mounted.current) setError(hostText(failure?.message ?? String(failure)))
+      if (mounted.current && gen === intentGenRef.current) setError(hostText(failure?.message ?? String(failure)))
     } finally {
       if (mounted.current) setBusy(false)
     }
@@ -303,11 +355,19 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
   const cancelSignIn = async () => {
     const attemptId = attempt?.id
     if (busy || readOnly || committing || !attemptId) return
+    intentGenRef.current += 1
+    pendingAutoOpenAttemptId.current = null
+    suppressDesktopAttemptAutoOpen(attemptId)
+    bumpDesktopAccountMutationEpoch()
     setBusy(true)
     setError('')
-    pendingAutoOpenAttemptId.current = null
     try {
-      await call('engine-account-cancel', { attemptId })
+      const reply = await call('engine-account-cancel', { attemptId })
+      if (reply && typeof reply === 'object') {
+        accountCache = reply
+        publishDesktopAccountState(reply, { source: 'settings', mutation: true })
+        if (mounted.current) setData(reply)
+      }
       loadSeq.current += 1
       await load()
     } catch (failure) {
@@ -335,14 +395,21 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
 
   const confirmSignOut = async () => {
     if (busy || readOnly) return
+    intentGenRef.current += 1
+    pendingAutoOpenAttemptId.current = null
+    bumpDesktopAccountMutationEpoch()
     setBusy(true)
     setError('')
-    pendingAutoOpenAttemptId.current = null
     try {
-      await call('engine-account-signout', {
+      const reply = await call('engine-account-signout', {
         locale: language(),
         timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
       })
+      if (reply && typeof reply === 'object') {
+        accountCache = reply
+        publishDesktopAccountState(reply, { source: 'settings', mutation: true })
+        if (mounted.current) setData(reply)
+      }
       if (mounted.current) setSignOutPrompt(null)
       loadSeq.current += 1
       await load()
