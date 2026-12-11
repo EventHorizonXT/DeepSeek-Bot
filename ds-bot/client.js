@@ -97853,7 +97853,6 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
   const goalShown = room2 !== void 0 && !away && goal !== void 0;
   const subjectId = bot?.id ?? room2?.id ?? sessionId;
   const detailsOpen = useUi((state) => Boolean(state.details) && (state.details === sessionId || (roster.byId[state.details]?.id ?? roster.roomsById[state.details]?.id ?? state.details) === subjectId));
-  const mapOpen = useUi((state) => Boolean(state.details) && state.view === "chat-map" && (state.details === sessionId || (roster.byId[state.details]?.id ?? roster.roomsById[state.details]?.id ?? state.details) === subjectId));
   const name = bot?.name ?? room2?.name ?? "";
   const useNews = useMemoryNews ?? noNews;
   const memoryIds = bot ? [bot.id] : room2 ? [room2.id, ...room2.members] : [];
@@ -98033,15 +98032,6 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     showIsland ? (0, import_react109.createElement)(GoalIsland, { room: room2, goal, view, open: goalOpen, composing: goalCompose, approvalPod, approvalOpen, approvalsCount: approvals.length, extraPods, extraOpen, onCloseExtra: () => setOpenExtraPod(null), roomWork, roster, actions, pill }) : pill,
     cleanHistory ? (0, import_react109.createElement)(InlineCleanHistory, { key: `clean-history:${sessionId}`, sessionId, headRef, roster, actions, useUi, onMountedChange: setCleanHistoryMounted }) : null,
     (0, import_react109.createElement)("span", { className: "bt-sr", role: "status" }, memoryNotice ? t("Memory updated") : ""),
-    (bot !== void 0 || room2 !== void 0) && !away && typeof actions?.toggleThreadMap === "function" ? (0, import_react109.createElement)("button", {
-      type: "button",
-      className: "bt-icon-btn bt-head-search bt-head-map",
-      "aria-label": t("Thread map"),
-      "aria-pressed": mapOpen,
-      "data-thread-map-toggle": "",
-      title: t("Thread map"),
-      onClick: () => actions.toggleThreadMap(sessionId)
-    }, (0, import_react109.createElement)(ThreadMapIcon)) : null,
     room2 !== void 0 && !away ? (0, import_react109.createElement)("button", {
       type: "button",
       className: "bt-icon-btn bt-head-search",
@@ -99867,201 +99857,134 @@ var SIDE_APP_CSS = `
 
 /* Thread Map Side App */
 .bt-cmap{background:var(--bt-main);color:var(--bt-ink);min-height:0;overflow:hidden}
-.bt-cmap-bar{padding:6px 10px;gap:6px;row-gap:4px}
+.bt-cmap-bar{padding:4px 8px;gap:6px}
 .bt-cmap-bar-end{margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:none}
-.bt-cmap-scope{height:26px;padding:0 8px;border:.5px solid var(--bt-line-2);border-radius:999px;background:none;color:var(--bt-ink-2);font:inherit;font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap;flex:none;transition:background-color .12s ease,color .12s ease,border-color .12s ease}
-.bt-cmap-scope:hover{background:var(--bt-hover);color:var(--bt-ink)}
-.bt-cmap-scope[aria-pressed=true]{background:var(--bt-accent-soft);border-color:color-mix(in srgb,var(--bt-accent) 32%,transparent);color:var(--bt-accent)}
-.bt-cmap-scope:focus-visible,.bt-cmap-ai-btn:focus-visible,.bt-cmap-origin:focus-visible,.bt-cmap-detour:focus-visible,.bt-cmap-bchip:focus-visible,.bt-cmap-row-hit:focus-visible,.bt-cmap-expand-btn:focus-visible,.bt-cmap-tag-btn:focus-visible,.bt-cmap-foot:focus-visible,.bt-cmap-add-btn:focus-visible,.bt-cmap-act:focus-visible,.bt-cmap-clear-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-1px}
-.bt-cmap-ai-btn{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border:.5px solid var(--bt-line-2);border-radius:999px;background:var(--bt-card);color:var(--bt-ink);font:inherit;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,border-color .12s ease,color .12s ease,${spring(SPRING_TAP, "scale")}}
-.bt-cmap-ai-btn:hover{background:var(--bt-hover)}
-.bt-cmap-ai-btn:active{scale:.96}
-.bt-cmap-ai-btn.is-accent{background:var(--bt-accent-soft);border-color:color-mix(in srgb,var(--bt-accent) 28%,transparent);color:var(--bt-accent)}
-.bt-cmap-ai-btn.is-accent:hover{background:color-mix(in srgb,var(--bt-accent) 18%,transparent)}
-.bt-cmap-ai-btn.is-busy{color:var(--bt-ink-2)}
-.bt-cmap-ai-badge{min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:var(--bt-accent);color:var(--bt-accent-ink);font-size:10px;line-height:16px;text-align:center;font-variant-numeric:tabular-nums}
-.bt-cmap-spin{width:11px;height:11px;border-radius:50%;corner-shape:round;border:1.5px solid var(--bt-line-2);border-top-color:var(--bt-accent);box-sizing:border-box;animation:bt-cmap-spin .85s linear infinite}
-@keyframes bt-cmap-spin{to{transform:rotate(360deg)}}
+.bt-cmap-bar-btn{height:26px;padding:0 10px;font-size:12px;gap:4px}
+.bt-cmap-tab-num{font-size:11px;font-weight:500;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
 .bt-cmap-status{min-height:26px;height:auto;padding:4px 12px}
 .bt-cmap-status-msg{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-cmap-status[data-status=error] .bt-cmap-status-msg{color:var(--bt-danger);white-space:normal}
 
-/* Lane colors resolved strictly from theme tokens */
-.bt-cmap-lane-0{--bt-lane:var(--bt-accent)}
-.bt-cmap-lane-1{--bt-lane:var(--bt-warn)}
-.bt-cmap-lane-2{--bt-lane:var(--bt-green)}
+/* Restrained graph tones: monochrome trunk + single accent for side branch */
+.bt-cmap-lane-0{--bt-lane:var(--bt-ink-2)}
+.bt-cmap-lane-1{--bt-lane:var(--bt-accent)}
+.bt-cmap-lane-2{--bt-lane:var(--bt-warn)}
 
-/* Pinned origin problem anchor */
-.bt-cmap-origin-wrap{flex:none;padding:10px 12px 8px;display:flex;flex-direction:column;gap:6px;border-bottom:.5px solid var(--bt-line);background:var(--bt-main)}
-.bt-cmap-origin{position:relative;display:flex;flex-direction:column;gap:3px;width:100%;padding:9px 11px 9px 15px;border:1px solid var(--bt-line);border-radius:10px;background:color-mix(in srgb,var(--bt-card) 82%,var(--bt-sidebar));color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer;box-sizing:border-box;overflow:hidden;transition:background-color .12s ease,border-color .12s ease,${spring(SPRING_TAP, "scale")}}
-.bt-cmap-origin::before{content:"";position:absolute;left:4px;top:9px;bottom:9px;width:2.5px;border-radius:999px;background:var(--bt-accent)}
-.bt-cmap-origin:hover{background:var(--bt-hover);border-color:var(--bt-line-2)}
-.bt-cmap-origin:active{scale:.992}
-.bt-cmap-origin:hover .bt-cmap-jump-ico,.bt-cmap-origin:focus-visible .bt-cmap-jump-ico{opacity:1;transform:translateX(0)}
-.bt-cmap-origin-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-.bt-cmap-origin-label{display:inline-flex;align-items:center;gap:5px;font-size:11px;line-height:16px;font-weight:500;color:var(--bt-accent)}
-.bt-cmap-origin-label svg{flex:none;width:13px;height:13px}
-.bt-cmap-origin-title{font-size:13px;line-height:19px;font-weight:600;color:var(--bt-ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.bt-cmap-origin-sum{font-size:12px;line-height:17px;color:var(--bt-ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-
-/* Active detour alert strip */
-.bt-cmap-detour{display:flex;align-items:center;gap:6px;width:100%;min-height:28px;padding:4px 9px;border:0;border-radius:8px;background:color-mix(in srgb,var(--bt-lane) 11%,transparent);color:var(--bt-ink);font:inherit;font-size:12px;line-height:16px;text-align:left;cursor:pointer;box-sizing:border-box;transition:background-color .12s ease}
-.bt-cmap-detour:hover{background:color-mix(in srgb,var(--bt-lane) 18%,transparent)}
-.bt-cmap-detour-dot{flex:none;width:6px;height:6px;border-radius:50%;corner-shape:round;background:var(--bt-lane)}
-.bt-cmap-detour-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--bt-ink-2);font-weight:500}
-.bt-cmap-detour-go{flex:none;display:inline-flex;color:var(--bt-lane)}
-
-/* Branch legend chips */
-.bt-cmap-legend{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;padding:1px 0}
-.bt-cmap-legend::-webkit-scrollbar{display:none}
-.bt-cmap-bchip{display:inline-flex;align-items:center;gap:5px;flex:none;max-width:168px;height:24px;padding:0 8px;border:.5px solid var(--bt-line);border-radius:999px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:11px;line-height:16px;font-weight:500;cursor:pointer;transition:background-color .12s ease,border-color .12s ease,color .12s ease}
-.bt-cmap-bchip:hover,.bt-cmap-bchip.is-hover{background:color-mix(in srgb,var(--bt-lane) 12%,transparent);border-color:color-mix(in srgb,var(--bt-lane) 35%,transparent);color:var(--bt-ink)}
-.bt-cmap-bchip-dot{flex:none;width:6px;height:6px;border-radius:50%;corner-shape:round;background:var(--bt-lane)}
-.bt-cmap-bchip[data-status=open] .bt-cmap-bchip-dot{background:transparent;border:1.5px solid var(--bt-lane);box-sizing:border-box}
-.bt-cmap-bchip-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-cmap-bchip-mark{flex:none;display:inline-flex;color:var(--bt-green)}
-.bt-cmap-bchip-mark svg{width:10px;height:10px}
+/* Quiet borderless starting goal strip */
+.bt-cmap-goal{flex:none;display:flex;flex-direction:column;gap:2px;width:100%;padding:10px 14px 11px;border:0;border-bottom:.5px solid var(--bt-line);background:transparent;color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer;box-sizing:border-box;transition:background-color .12s ease}
+.bt-cmap-goal:hover{background:var(--bt-hover)}
+.bt-cmap-goal:focus-visible,.bt-cmap-row-hit:focus-visible,.bt-cmap-meta-btn:focus-visible,.bt-cmap-act:focus-visible,.bt-cmap-clear-btn:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-1px}
+.bt-cmap-goal-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.bt-cmap-goal-label{font-size:11px;line-height:16px;color:var(--bt-ink-3)}
+.bt-cmap-goal-title{font-size:13px;line-height:19px;font-weight:550;color:var(--bt-ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 
 /* Scrollable flowchart + precision SVG Bézier rail */
-.bt-cmap-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px 10px 20px;box-sizing:border-box}
-.bt-cmap-flow{position:relative;min-height:48px;--bt-cmap-rail-w:28px}
+.bt-cmap-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:10px 10px 24px;box-sizing:border-box}
+.bt-cmap-flow{position:relative;min-height:48px;--bt-cmap-rail-w:24px}
 .bt-cmap-rail{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
 .bt-cmap-edge{fill:none;stroke-linecap:round;stroke-linejoin:round;transition:opacity .15s ease,stroke-width .15s ease}
-.bt-cmap-edge-main{stroke:color-mix(in srgb,var(--bt-ink) 20%,transparent);stroke-width:1.75}
-.bt-cmap-edge-main.is-lit{stroke:var(--bt-accent);stroke-width:2}
-.bt-cmap-edge-fork,.bt-cmap-edge-branch{stroke:color-mix(in srgb,var(--bt-lane) 72%,transparent);stroke-width:1.75}
-.bt-cmap-edge-merge{stroke:color-mix(in srgb,var(--bt-lane) 68%,transparent);stroke-width:1.75}
-.bt-cmap-edge.is-lit:not(.bt-cmap-edge-main){stroke:var(--bt-lane);stroke-width:2.1}
-.bt-cmap-edge.is-dim,.bt-cmap-stub.is-dim,.bt-cmap-pt.is-dim{opacity:.24}
-.bt-cmap-stub{stroke:color-mix(in srgb,var(--bt-lane) 65%,transparent);stroke-width:1.5;stroke-dasharray:2.5 3;stroke-linecap:round;transition:opacity .15s ease}
+.bt-cmap-edge-main{stroke:color-mix(in srgb,var(--bt-ink) 18%,transparent);stroke-width:1.5}
+.bt-cmap-edge-main.is-lit{stroke:var(--bt-ink-2);stroke-width:1.75}
+.bt-cmap-edge-fork,.bt-cmap-edge-branch,.bt-cmap-edge-merge{stroke:color-mix(in srgb,var(--bt-lane) 58%,transparent);stroke-width:1.5}
+.bt-cmap-edge.is-lit:not(.bt-cmap-edge-main){stroke:var(--bt-lane);stroke-width:1.85}
+.bt-cmap-edge.is-dim,.bt-cmap-stub.is-dim,.bt-cmap-pt.is-dim{opacity:.22}
+.bt-cmap-stub{stroke:color-mix(in srgb,var(--bt-lane) 52%,transparent);stroke-width:1.4;stroke-dasharray:2 3;stroke-linecap:round;transition:opacity .15s ease}
 
 .bt-cmap-pt{transition:opacity .15s ease}
-.bt-cmap-pt-halo{fill:var(--bt-accent-soft)}
-.bt-cmap-pt-fill{fill:var(--bt-lane);stroke:var(--bt-main);stroke-width:1.8}
-.bt-cmap-pt-core{fill:var(--bt-main)}
-.bt-cmap-pt-merge-outer{fill:var(--bt-main);stroke:var(--bt-green);stroke-width:1.9}
-.bt-cmap-pt-merge-inner{fill:var(--bt-green)}
-.bt-cmap-pt-open{fill:var(--bt-main);stroke:var(--bt-lane);stroke-width:1.9}
-.bt-cmap-pt-ring{fill:none;stroke:color-mix(in srgb,var(--bt-lane) 34%,transparent);stroke-width:2}
+.bt-cmap-pt-origin{fill:var(--bt-ink);stroke:var(--bt-main);stroke-width:1.75}
+.bt-cmap-pt-fill{fill:var(--bt-ink-2);stroke:var(--bt-main);stroke-width:1.6}
+.bt-cmap-pt-decision{fill:var(--bt-ink);stroke:var(--bt-main);stroke-width:1.5}
+.bt-cmap-pt-merge-outer{fill:var(--bt-main);stroke:var(--bt-ink);stroke-width:1.6}
+.bt-cmap-pt-merge-inner{fill:var(--bt-accent)}
+.bt-cmap-pt-open{fill:var(--bt-main);stroke:var(--bt-lane);stroke-width:1.75}
+.bt-cmap-pt-ring{fill:none;stroke:var(--bt-accent-soft);stroke-width:2.5}
+.bt-cmap-pt.is-now .bt-cmap-pt-fill,.bt-cmap-pt.is-selected .bt-cmap-pt-fill{fill:var(--bt-accent)}
 
-/* Editorial borderless timeline rows */
-.bt-cmap-list{display:flex;flex-direction:column;gap:2px;padding-left:var(--bt-cmap-rail-w,28px);min-width:0}
+/* Clean borderless timeline rows */
+.bt-cmap-list{display:flex;flex-direction:column;gap:2px;padding-left:var(--bt-cmap-rail-w,24px);min-width:0}
 .bt-cmap-row{position:relative;border-radius:8px;transition:background-color .12s ease,opacity .15s ease;min-width:0}
-.bt-cmap-row:hover{background:var(--bt-hover)}
-.bt-cmap-row.is-now{background:color-mix(in srgb,var(--bt-accent) 7%,transparent)}
-.bt-cmap-row.is-selected{background:var(--bt-accent-soft)}
-.bt-cmap-row.is-side:hover{background:color-mix(in srgb,var(--bt-lane) 8%,transparent)}
-.bt-cmap-row.is-dim{opacity:.42}
-.bt-cmap-row-main{display:flex;align-items:flex-start;min-width:0}
-.bt-cmap-row-hit{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:7px 4px 7px 8px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
-.bt-cmap-row-head{position:relative;display:flex;align-items:baseline;gap:6px;min-width:0}
+.bt-cmap-row:hover,.bt-cmap-row.is-selected{background:var(--bt-hover)}
+.bt-cmap-row.is-dim{opacity:.38}
+.bt-cmap-row-hit{display:flex;flex-direction:column;gap:2px;width:100%;padding:7px 8px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;box-sizing:border-box}
+.bt-cmap-row-hit.has-meta{padding-bottom:3px}
+.bt-cmap-row-head{position:relative;display:flex;align-items:baseline;gap:8px;min-width:0}
 .bt-cmap-dot-anchor{position:absolute;left:0;top:9px;width:1px;height:1px;pointer-events:none}
 .bt-cmap-row-title{flex:1;min-width:0;font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.bt-cmap-row.is-side .bt-cmap-row-title{color:color-mix(in srgb,var(--bt-ink) 92%,var(--bt-lane))}
-.bt-cmap-row-sum{font-size:12px;line-height:17px;color:var(--bt-ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.bt-cmap-turn{flex:none;display:inline-flex;align-items:center;gap:2px;font-size:11px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;transition:color .12s ease}
-.bt-cmap-row:hover .bt-cmap-turn,.bt-cmap-row.is-selected .bt-cmap-turn,.bt-cmap-origin:hover .bt-cmap-turn{color:var(--bt-accent)}
-.bt-cmap-jump-ico{display:inline-flex;opacity:0;transform:translateX(-3px);transition:opacity .12s ease,${spring(SPRING_SHAPE, "transform")}}
-.bt-cmap-row:hover .bt-cmap-jump-ico,.bt-cmap-row:focus-within .bt-cmap-jump-ico{opacity:1;transform:translateX(0)}
-.bt-cmap-expand-btn{flex:none;width:28px;height:28px;margin:2px 2px 0 0;padding:0;border:0;border-radius:6px;background:none;color:var(--bt-ink-3);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:0;transition:opacity .12s ease,background-color .12s ease,color .12s ease}
-.bt-cmap-row:hover .bt-cmap-expand-btn,.bt-cmap-row:focus-within .bt-cmap-expand-btn,.bt-cmap-expand-btn[aria-expanded=true]{opacity:1}
-.bt-cmap-expand-btn:hover{background:var(--bt-active);color:var(--bt-ink)}
+.bt-cmap-row:hover .bt-cmap-row-title,.bt-cmap-row:focus-within .bt-cmap-row-title{mask-image:linear-gradient(to left,transparent 24px,#000 44px)}
+.bt-cmap-row.is-side .bt-cmap-row-title{color:var(--bt-ink-2)}
+.bt-cmap-row.is-side:hover .bt-cmap-row-title{color:var(--bt-ink)}
+.bt-cmap-row-sum{font-size:12px;line-height:17px;color:var(--bt-ink-3);display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.bt-cmap-turn{flex:none;font-size:11px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity .12s ease,color .12s ease}
+.bt-cmap-row.is-now .bt-cmap-turn,.bt-cmap-row.is-selected .bt-cmap-turn,.bt-cmap-goal:hover .bt-cmap-turn{color:var(--bt-accent)}
+.bt-cmap-row-acts{position:absolute;top:4px;right:4px;display:inline-flex;align-items:center;gap:1px;background:transparent;opacity:0;pointer-events:none;transition:opacity .12s ease}
+.bt-cmap-row:hover .bt-cmap-row-acts,.bt-cmap-row:focus-within .bt-cmap-row-acts{opacity:1;pointer-events:auto}
+.bt-cmap-row:hover .bt-cmap-turn,.bt-cmap-row:focus-within .bt-cmap-turn{opacity:0}
 
-/* Row micro tags */
-.bt-cmap-row-tags{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:0 8px 6px}
-.bt-cmap-tag{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 6px;border-radius:4px;background:var(--bt-tag-bg);color:var(--bt-tag-ink);font-size:11px;line-height:16px;font-weight:500;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-cmap-tag-merge{background:color-mix(in srgb,var(--bt-green) 13%,transparent);color:color-mix(in srgb,var(--bt-green) 78%,var(--bt-ink))}
-.bt-cmap-tag-branch,.bt-cmap-tag-open{background:color-mix(in srgb,var(--bt-lane) 13%,transparent);color:color-mix(in srgb,var(--bt-lane) 80%,var(--bt-ink))}
-.bt-cmap-tag-btn{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 6px;border:.5px solid var(--bt-line-2);border-radius:4px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:11px;line-height:16px;font-weight:500;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .12s ease,color .12s ease,border-color .12s ease}
-.bt-cmap-tag-btn:hover{background:var(--bt-active);color:var(--bt-ink)}
-.bt-cmap-tag-btn svg{width:11px;height:11px;flex:none}
-.bt-cmap-tag-todo{color:var(--bt-accent);border-color:color-mix(in srgb,var(--bt-accent) 28%,transparent);background:var(--bt-accent-soft)}
-.bt-cmap-tag-todo:hover{background:color-mix(in srgb,var(--bt-accent) 18%,transparent);color:var(--bt-accent)}
+/* Quiet typographic metadata (no pill soup) */
+.bt-cmap-row-meta{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:0 8px 6px;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
+.bt-cmap-meta-text{min-width:0;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-cmap-meta-btn{border:0;padding:0;border-radius:4px;background:none;color:var(--bt-ink-3);font:inherit;font-size:11px;line-height:16px;font-variant-numeric:tabular-nums;cursor:pointer;transition:color .12s ease}
+.bt-cmap-meta-btn:hover{color:var(--bt-ink)}
+.bt-cmap-meta-todo:hover{color:var(--bt-accent)}
+.bt-cmap-earlier-note{margin:0;padding:0 8px 7px;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
 
-/* Expanded inline node detail */
-.bt-cmap-detail{margin:0 8px 8px;padding:8px 10px;border:.5px solid var(--bt-line);border-radius:8px;background:var(--bt-card);display:flex;flex-direction:column;gap:8px;animation:bt-cmap-in ${SPRING_TAP.duration}ms ${SPRING_TAP.easing}}
-@keyframes bt-cmap-in{from{opacity:0;transform:translateY(-3px)}}
-.bt-cmap-snippet{margin:0;padding:2px 0 2px 8px;border-left:2px solid var(--bt-line-2);color:var(--bt-ink-2);font-size:12px;line-height:17px;overflow-wrap:anywhere}
-.bt-cmap-earlier-note{margin:0;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
-.bt-cmap-detail-todos{display:flex;flex-direction:column;gap:4px}
-.bt-cmap-mini-todo{display:flex;align-items:flex-start;gap:7px;font-size:12px;line-height:17px;color:var(--bt-ink);cursor:pointer;user-select:none}
-.bt-cmap-mini-todo[data-checked] .bt-cmap-mini-todo-text{text-decoration:line-through;color:var(--bt-ink-3)}
-.bt-cmap-detail-actions{display:flex;flex-wrap:wrap;gap:6px}
-
-/* Sticky bottom follow-up teaser */
-.bt-cmap-foot{flex:none;display:flex;align-items:center;gap:8px;width:100%;height:38px;padding:0 12px;border:0;border-top:.5px solid var(--bt-line);background:color-mix(in srgb,var(--bt-sidebar) 65%,var(--bt-main));color:var(--bt-ink);font:inherit;font-size:12px;text-align:left;cursor:pointer;box-sizing:border-box;transition:background-color .12s ease}
-.bt-cmap-foot:hover{background:var(--bt-hover)}
-.bt-cmap-foot-ico{flex:none;display:inline-flex;color:var(--bt-accent)}
-.bt-cmap-foot-ico svg{width:14px;height:14px}
-.bt-cmap-foot-count{flex:none;font-weight:600;color:var(--bt-ink);font-variant-numeric:tabular-nums;white-space:nowrap}
-.bt-cmap-foot-preview{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--bt-ink-3)}
-.bt-cmap-foot-go{flex:none;display:inline-flex;color:var(--bt-ink-3)}
-
-/* To-dos tab */
+/* Minimal native checklist (To-dos tab) */
 .bt-cmap-todos-wrap{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
-.bt-cmap-add{flex:none;display:flex;align-items:center;gap:6px;padding:10px 12px 8px;border-bottom:.5px solid var(--bt-line)}
-.bt-cmap-add-in{flex:1;min-width:0;height:32px;padding:0 10px;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-card);color:var(--bt-ink);font:inherit;font-size:13px;line-height:18px;outline:none;box-sizing:border-box;transition:border-color .12s ease,box-shadow .12s ease}
-.bt-cmap-add-in:focus{border-color:var(--bt-accent);box-shadow:0 0 0 2px var(--bt-accent-soft)}
+.bt-cmap-add{flex:none;display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 12px;border-bottom:.5px solid var(--bt-line);box-sizing:border-box}
+.bt-cmap-add-ico{flex:none;display:inline-flex;color:var(--bt-ink-3)}
+.bt-cmap-add-ico svg{width:14px;height:14px}
+.bt-cmap-add-in{flex:1;min-width:0;height:30px;padding:0;border:0;background:transparent;color:var(--bt-ink);font:inherit;font-size:13px;line-height:18px;outline:none}
 .bt-cmap-add-in::placeholder{color:var(--bt-ink-3)}
-.bt-cmap-add-btn{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:var(--bt-accent);color:var(--bt-accent-ink);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:opacity .12s ease,${spring(SPRING_TAP, "scale")}}
-.bt-cmap-add-btn svg{width:15px;height:15px}
-.bt-cmap-add-btn:active:not(:disabled){scale:.94}
-.bt-cmap-add-btn:disabled{opacity:.35;cursor:default}
-.bt-cmap-filter-bar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-bottom:.5px solid var(--bt-line);background:var(--bt-accent-soft);font-size:11px;color:var(--bt-ink-2)}
+.bt-cmap-filter{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-bottom:.5px solid var(--bt-line);background:var(--bt-hover);font-size:11px;color:var(--bt-ink-2)}
 .bt-cmap-filter-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-cmap-todo-scroll{padding:8px 8px 20px}
+.bt-cmap-todo-scroll{padding:10px 8px 24px}
 .bt-cmap-todo-sec{display:flex;flex-direction:column;gap:2px}
-.bt-cmap-todo-sec.is-done-sec{margin-top:14px;padding-top:10px;border-top:.5px solid var(--bt-line)}
-.bt-cmap-todo-head{display:flex;align-items:center;gap:6px;padding:2px 8px 6px;font-size:12px;line-height:16px;font-weight:600;color:var(--bt-ink-2)}
-.bt-cmap-todo-num{font-weight:500;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
-.bt-cmap-clear-btn{margin-left:auto;border:0;background:none;padding:2px 6px;border-radius:6px;color:var(--bt-ink-3);font:inherit;font-size:11px;font-weight:500;cursor:pointer}
+.bt-cmap-todo-sec.is-done-sec{margin-top:16px;padding-top:12px;border-top:.5px solid var(--bt-line)}
+.bt-cmap-todo-head{display:flex;align-items:center;gap:6px;padding:0 8px 6px}
+.bt-cmap-todo-head .bt-section-title{margin:0}
+.bt-cmap-todo-num{font-size:11px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
+.bt-cmap-clear-btn{margin-left:auto;border:0;background:none;padding:2px 6px;border-radius:6px;color:var(--bt-ink-3);font:inherit;font-size:11px;cursor:pointer}
 .bt-cmap-clear-btn:hover{background:var(--bt-hover);color:var(--bt-ink)}
-.bt-cmap-todo-list{display:flex;flex-direction:column;gap:2px}
-.bt-cmap-todo{display:flex;align-items:flex-start;gap:8px;padding:8px;border-radius:8px;transition:background-color .12s ease;min-width:0}
+.bt-cmap-todo-list{display:flex;flex-direction:column;gap:1px}
+.bt-cmap-todo{display:flex;align-items:flex-start;gap:8px;padding:7px 8px;border-radius:8px;transition:background-color .12s ease;min-width:0}
 .bt-cmap-todo:hover{background:var(--bt-hover)}
-.bt-cmap-todo.is-highlight{background:var(--bt-accent-soft)}
-.bt-cmap-todo-check{position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-top:0;cursor:pointer}
+.bt-cmap-todo.is-highlight{background:var(--bt-hover)}
+.bt-cmap-todo-check{position:relative;flex:none;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-top:1px;cursor:pointer}
 .bt-cmap-cb-in{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
-.bt-cmap-cb{flex:none;width:16px;height:16px;border-radius:4px;border:1.5px solid var(--bt-line-2);background:transparent;color:var(--bt-accent-ink);display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;margin-top:1px;transition:background-color .12s ease,border-color .12s ease}
-.bt-cmap-cb svg{width:11px;height:11px;stroke-width:2.2;animation:bt-cmap-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
+.bt-cmap-cb{flex:none;width:15px;height:15px;border-radius:4px;border:1.5px solid var(--bt-line-2);background:transparent;color:var(--bt-accent-ink);display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;transition:background-color .12s ease,border-color .12s ease}
+.bt-cmap-cb svg{width:10px;height:10px;stroke-width:2.3;animation:bt-cmap-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing}}
 @keyframes bt-cmap-pop{from{scale:.5;opacity:0}}
-.bt-cmap-todo-check[data-checked] .bt-cmap-cb,.bt-cmap-mini-todo[data-checked] .bt-cmap-cb{border-color:var(--bt-accent);background:var(--bt-accent)}
-.bt-cmap-todo-check:has(.bt-cmap-cb-in:focus-visible) .bt-cmap-cb,.bt-cmap-mini-todo:has(.bt-cmap-cb-in:focus-visible) .bt-cmap-cb{outline:2px solid var(--bt-accent);outline-offset:2px}
-.bt-cmap-todo-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
-.bt-cmap-todo-text{font-size:13px;line-height:18px;color:var(--bt-ink);overflow-wrap:anywhere}
+.bt-cmap-todo-check[data-checked] .bt-cmap-cb{border-color:var(--bt-accent);background:var(--bt-accent)}
+.bt-cmap-cb-in:focus-visible+.bt-cmap-cb{outline:2px solid var(--bt-accent);outline-offset:2px}
+.bt-cmap-todo-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.bt-cmap-todo-text{font-size:13px;line-height:19px;color:var(--bt-ink);overflow-wrap:anywhere}
 .bt-cmap-todo.is-done .bt-cmap-todo-text{text-decoration:line-through;color:var(--bt-ink-3)}
-.bt-cmap-todo-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
-.bt-cmap-todo-meta:empty{display:none}
+.bt-cmap-todo-meta{display:flex;align-items:center;gap:8px;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
 .bt-cmap-todo-acts{flex:none;display:inline-flex;align-items:center;gap:1px;opacity:0;transition:opacity .12s ease}
 .bt-cmap-todo:hover .bt-cmap-todo-acts,.bt-cmap-todo:focus-within .bt-cmap-todo-acts{opacity:1}
-.bt-cmap-act{width:26px;height:26px;padding:0;border:0;border-radius:6px;background:none;color:var(--bt-ink-3);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .12s ease,color .12s ease}
+.bt-cmap-act{width:24px;height:24px;padding:0;border:0;border-radius:6px;background:none;color:var(--bt-ink-3);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .12s ease,color .12s ease}
 .bt-cmap-act svg{width:13px;height:13px}
 .bt-cmap-act:hover{background:var(--bt-active);color:var(--bt-ink)}
 .bt-cmap-act-del:hover{color:var(--bt-danger)}
 
-/* Empty & skeleton states */
-.bt-cmap-empty-mark{width:44px;height:44px;border-radius:12px;background:var(--bt-hover);color:var(--bt-ink-2);display:inline-flex;align-items:center;justify-content:center;margin-bottom:4px}
-.bt-cmap-empty-mark svg{width:22px;height:22px}
-.bt-cmap-skel{padding:12px;display:flex;flex-direction:column;gap:12px}
-.bt-cmap-skel-card{height:68px;border-radius:10px;background:var(--bt-hover);animation:bt-cmap-pulse 1.4s ease-in-out infinite}
-.bt-cmap-skel-row{display:flex;align-items:center;gap:12px;padding:4px 6px}
-.bt-cmap-skel-dot{width:8px;height:8px;border-radius:50%;corner-shape:round;background:var(--bt-hover);animation:bt-cmap-pulse 1.4s ease-in-out infinite}
+/* Quiet skeleton state */
+.bt-cmap-skel{padding:14px 12px;display:flex;flex-direction:column;gap:14px}
+.bt-cmap-skel-row{display:flex;align-items:center;gap:12px;padding:2px 4px}
+.bt-cmap-skel-dot{width:7px;height:7px;border-radius:50%;corner-shape:round;background:var(--bt-hover);animation:bt-cmap-pulse 1.4s ease-in-out infinite}
 .bt-cmap-skel-lines{flex:1;display:flex;flex-direction:column;gap:6px}
 .bt-cmap-skel-bar{height:10px;border-radius:4px;background:var(--bt-hover);animation:bt-cmap-pulse 1.4s ease-in-out infinite}
-.bt-cmap-skel-bar.is-sub{height:8px;opacity:.7}
-@keyframes bt-cmap-pulse{0%,100%{opacity:.45}50%{opacity:.9}}
-
-/* Header toggle active highlight */
-.bt-head-map[aria-pressed=true]{background:var(--bt-accent-soft);color:var(--bt-accent)}
+.bt-cmap-skel-bar.is-sub{height:8px;opacity:.65}
+@keyframes bt-cmap-pulse{0%,100%{opacity:.45}50%{opacity:.85}}
 
 @media (hover:none){
-  .bt-cmap-expand-btn,.bt-cmap-todo-acts{opacity:1}
-  .bt-cmap-act{width:34px;height:34px}
-  .bt-cmap-ai-btn,.bt-cmap-scope{height:34px}
+  .bt-cmap-row-acts,.bt-cmap-todo-acts{opacity:1;pointer-events:auto}
+  .bt-cmap-row-acts{position:static;padding:0 8px 4px;background:transparent}
+  .bt-cmap-row:hover .bt-cmap-turn,.bt-cmap-row:focus-within .bt-cmap-turn{opacity:1}
+  .bt-cmap-act{width:32px;height:32px}
 }
 @media (prefers-reduced-motion:reduce){
-  .bt-cmap-spin,.bt-cmap-detail,.bt-cmap-cb svg,.bt-cmap-skel-card,.bt-cmap-skel-dot,.bt-cmap-skel-bar{animation:none}
-  .bt-cmap-ai-btn,.bt-cmap-origin,.bt-cmap-row,.bt-cmap-edge,.bt-cmap-pt,.bt-cmap-jump-ico{transition:none}
+  .bt-cmap-cb svg,.bt-cmap-skel-dot,.bt-cmap-skel-bar{animation:none}
+  .bt-cmap-goal,.bt-cmap-row,.bt-cmap-edge,.bt-cmap-pt,.bt-cmap-turn,.bt-cmap-row-acts{transition:none}
 }
 `;
 
@@ -106605,21 +106528,36 @@ function addTokens(target, source, limit = 140) {
     target.add(tok);
   }
 }
+var LEAD_FILLER_RE = /^(?:请帮我|麻烦帮我|可以帮我|能不能帮我|帮我|麻烦|请问|那先|先把|先帮我|please\s+(?:help me\s+)?|can you\s+|could you\s+|help me\s+)/iu;
+var REPLY_FILLER_RE = /^(?:好的|好|收到|明白了|没问题|可以|嗯|ok(?:ay)?|sure|got it|understood)[,，:：!！\s]+/iu;
+var LOW_SIGNAL_REPLY_RE = /^(?:现在的班底[:：]|收到[:：].*还有别的要我盯的)/u;
 function stripPivotPrefix(text) {
-  return String(text ?? "").replace(BRANCH_START_RE, "").replace(MERGE_BACK_RE, "").replace(/^(?:的|那个|这个|一下|下|[,，:：、\s-])+/, "").trim();
+  return String(text ?? "").replace(BRANCH_START_RE, "").replace(MERGE_BACK_RE, "").replace(/^(?:的|那个|这个|一下|下|[,，:：、\s-])+/, "").replace(LEAD_FILLER_RE, "").replace(/^[，,：:\s]+/, "").trim();
+}
+function conciseClause(raw, max = 38) {
+  const cleaned = cleanSentence(raw, max * 2);
+  if (!cleaned) return "";
+  const clauseBreak = cleaned.search(/[，,;；。！？!?]/);
+  const base = clauseBreak >= 8 && clauseBreak <= max ? cleaned.slice(0, clauseBreak).trim() : cleaned;
+  return clipText(base, max);
 }
 function makeTitleFromTurn(turn, fallbackIndex) {
-  const prompt = cleanSentence(stripPivotPrefix(turn?.prompt ?? "") || turn?.prompt || "", 54);
+  const prompt = conciseClause(stripPivotPrefix(turn?.prompt ?? "") || turn?.prompt || "", 38);
   if (prompt) return prompt;
-  const response = cleanSentence(turn?.response ?? "", 54);
+  const response = conciseClause(String(turn?.response ?? "").replace(REPLY_FILLER_RE, ""), 38);
   if (response) return response;
   return `Turn ${Number.isInteger(turn?.turn) ? turn.turn : fallbackIndex + 1}`;
 }
 function makeSummaryFromTurn(turn, title) {
-  const response = cleanSentence(turn?.response ?? "", 116);
-  if (response && normalizeFingerprint(response) !== normalizeFingerprint(title)) return response;
-  const prompt = cleanSentence(turn?.prompt ?? "", 116);
-  if (prompt && normalizeFingerprint(prompt) !== normalizeFingerprint(title)) return prompt;
+  const rawReply = String(turn?.response ?? "").trim();
+  if (rawReply && !LOW_SIGNAL_REPLY_RE.test(rawReply)) {
+    const response = cleanSentence(rawReply.replace(REPLY_FILLER_RE, ""), 68);
+    if (response && response.length >= 6 && normalizeFingerprint(response) !== normalizeFingerprint(title)) return response;
+  }
+  const prompt = cleanSentence(turn?.prompt ?? "", 68);
+  if (prompt && prompt.length >= 6 && normalizeFingerprint(prompt) !== normalizeFingerprint(title) && !normalizeFingerprint(prompt).startsWith(normalizeFingerprint(title))) {
+    return prompt;
+  }
   return "";
 }
 function extractTurnTodoCandidates(turn) {
@@ -107720,40 +107658,33 @@ function countBranchSizes(nodes = []) {
 var import_react133 = require("react");
 init_i18n();
 init_text();
-var SparkIcon = () => (0, import_react133.createElement)(
-  "svg",
-  { width: 13, height: 13, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-  (0, import_react133.createElement)("path", { d: "M10 2.5l1.6 4.7 4.7 1.6-4.7 1.6L10 15.1l-1.6-4.7-4.7-1.6 4.7-1.6z" }),
-  (0, import_react133.createElement)("path", { d: "M15.8 13.5l.6 1.8 1.8.6-1.8.6-.6 1.8-.6-1.8-1.8-.6 1.8-.6z" })
-);
-var RefreshIcon2 = () => (0, import_react133.createElement)(
-  "svg",
-  { width: 14, height: 14, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.55, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-  (0, import_react133.createElement)("path", { d: "M15.5 10a5.5 5.5 0 1 1-1.55-3.82" }),
-  (0, import_react133.createElement)("path", { d: "M15.5 3.6v3.4h-3.4" })
-);
-var JumpArrowIcon = () => (0, import_react133.createElement)(
-  "svg",
-  { width: 12, height: 12, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-  (0, import_react133.createElement)("path", { d: "M5.5 10h9M10.5 6l4 4-4 4" })
-);
-var OriginMarkIcon = () => (0, import_react133.createElement)(
-  "svg",
-  { width: 14, height: 14, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.6, "aria-hidden": true },
-  (0, import_react133.createElement)("circle", { cx: 10, cy: 10, r: 6.5 }),
-  (0, import_react133.createElement)("circle", { cx: 10, cy: 10, r: 2.2, fill: "currentColor", stroke: "none" })
-);
-var SendDraftIcon = () => (0, import_react133.createElement)(
-  "svg",
-  { width: 12, height: 12, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.65, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-  (0, import_react133.createElement)("path", { d: "M4 10h11M11 6l4 4-4 4" })
-);
+var SendDraftIcon = () => (0, import_react133.createElement)("svg", {
+  width: 13,
+  height: 13,
+  viewBox: "0 0 20 20",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.6,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  "aria-hidden": true
+}, (0, import_react133.createElement)("path", { d: "M4.5 10h11M11 5.5L15.5 10 11 14.5" }));
 var ShareGroupIcon = () => (0, import_react133.createElement)(
   "svg",
-  { width: 12, height: 12, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.55, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-  (0, import_react133.createElement)("circle", { cx: 7.5, cy: 7.5, r: 2.6 }),
-  (0, import_react133.createElement)("path", { d: "M3 15.8c.5-2.3 2.2-3.7 4.5-3.7s4 1.4 4.5 3.7" }),
-  (0, import_react133.createElement)("path", { d: "M13 6.2a2.4 2.4 0 0 1 0 4.3M14.5 12.6c1.2.5 2 1.6 2.3 3.2" })
+  {
+    width: 13,
+    height: 13,
+    viewBox: "0 0 20 20",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.55,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    "aria-hidden": true
+  },
+  (0, import_react133.createElement)("circle", { cx: 7.5, cy: 7.5, r: 2.5 }),
+  (0, import_react133.createElement)("path", { d: "M3.2 15.6c.5-2.2 2.1-3.6 4.3-3.6s3.8 1.4 4.3 3.6" }),
+  (0, import_react133.createElement)("path", { d: "M13 6.3a2.3 2.3 0 0 1 0 4.2M14.5 12.6c1.1.5 1.9 1.5 2.2 3" })
 );
 function formatTurnLabel(turn, endTurn) {
   if (!Number.isInteger(turn)) return "";
@@ -107771,12 +107702,15 @@ function formatShortTime(ms) {
   if (!Number.isFinite(ms)) return "";
   try {
     const d = new Date(ms);
-    const hh = String(d.getHours()).padStart(2, "0");
-    const mm2 = String(d.getMinutes()).padStart(2, "0");
-    return `${hh}:${mm2}`;
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   } catch {
     return "";
   }
+}
+function laneToneClass(lane) {
+  if (lane === 1) return "bt-cmap-lane-1";
+  if (lane >= 2) return "bt-cmap-lane-2";
+  return "bt-cmap-lane-0";
 }
 function useActiveTranscriptTurn(sessionId, enabled) {
   const [activeTurn, setActiveTurn] = (0, import_react133.useState)(null);
@@ -107796,8 +107730,7 @@ function useActiveTranscriptTurn(sessionId, enabled) {
       let bestTurn = null;
       let bestDist = Infinity;
       for (const row of rows2) {
-        const turnAttr = row.getAttribute("data-bt-message-turn");
-        const turn = Number(turnAttr);
+        const turn = Number(row.getAttribute("data-bt-message-turn"));
         if (!Number.isInteger(turn)) continue;
         const r = row.getBoundingClientRect();
         if (r.bottom < box.top || r.top > box.bottom) continue;
@@ -107807,9 +107740,7 @@ function useActiveTranscriptTurn(sessionId, enabled) {
           bestTurn = turn;
         }
       }
-      if (bestTurn !== null) {
-        setActiveTurn((prev) => prev === bestTurn ? prev : bestTurn);
-      }
+      if (bestTurn !== null) setActiveTurn((prev) => prev === bestTurn ? prev : bestTurn);
     };
     const schedule = () => {
       if (!frame3 && typeof requestAnimationFrame === "function") frame3 = requestAnimationFrame(measure);
@@ -107828,11 +107759,6 @@ function useActiveTranscriptTurn(sessionId, enabled) {
     };
   }, [sessionId, enabled]);
   return activeTurn;
-}
-function laneToneClass(lane) {
-  if (lane === 1) return "bt-cmap-lane-1";
-  if (lane >= 2) return "bt-cmap-lane-2";
-  return "bt-cmap-lane-0";
 }
 function FlowRailSvg({ graph, lineage, activeNodeId, inViewNodeId, selectedNodeId }) {
   if (graph.points.length === 0) return null;
@@ -107869,6 +107795,7 @@ function FlowRailSvg({ graph, lineage, activeNodeId, inViewNodeId, selectedNodeI
       const lit = !dimming || lineage.nodeIds.has(pt.id);
       const isNow = pt.id === inViewNodeId;
       const isSelected = pt.id === selectedNodeId || pt.id === activeNodeId;
+      const isSide = (pt.lane ?? 0) > 0;
       const groupCls = [
         "bt-cmap-pt",
         `bt-cmap-pt-${pt.kind}`,
@@ -107877,95 +107804,92 @@ function FlowRailSvg({ graph, lineage, activeNodeId, inViewNodeId, selectedNodeI
         isNow ? "is-now" : "",
         isSelected ? "is-selected" : ""
       ].filter(Boolean).join(" ");
+      const focusRing = isNow || isSelected ? (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 7, className: "bt-cmap-pt-ring" }) : null;
       if (pt.kind === "origin") {
         return (0, import_react133.createElement)(
           "g",
           { key: pt.id, className: groupCls },
-          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 8, className: "bt-cmap-pt-halo" }),
-          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 4.5, className: "bt-cmap-pt-fill" }),
-          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 1.6, className: "bt-cmap-pt-core" })
+          focusRing,
+          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 4, className: "bt-cmap-pt-origin" })
         );
       }
       if (pt.kind === "merge") {
         return (0, import_react133.createElement)(
           "g",
           { key: pt.id, className: groupCls },
-          isNow || isSelected ? (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 8.5, className: "bt-cmap-pt-ring" }) : null,
-          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 5, className: "bt-cmap-pt-merge-outer" }),
-          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 2, className: "bt-cmap-pt-merge-inner" })
+          focusRing,
+          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 4.2, className: "bt-cmap-pt-merge-outer" }),
+          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 1.7, className: "bt-cmap-pt-merge-inner" })
         );
       }
       if (pt.kind === "decision") {
         return (0, import_react133.createElement)(
           "g",
           { key: pt.id, className: groupCls },
-          isNow || isSelected ? (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 8.5, className: "bt-cmap-pt-ring" }) : null,
+          focusRing,
           (0, import_react133.createElement)("rect", {
-            x: pt.x - 3.6,
-            y: pt.y - 3.6,
-            width: 7.2,
-            height: 7.2,
-            rx: 1.2,
+            x: pt.x - 3.1,
+            y: pt.y - 3.1,
+            width: 6.2,
+            height: 6.2,
+            rx: 1.1,
             transform: `rotate(45 ${pt.x} ${pt.y})`,
-            className: "bt-cmap-pt-fill"
+            className: "bt-cmap-pt-decision"
           })
         );
       }
-      if (pt.kind === "open" || pt.status === "open") {
+      if (isSide || pt.kind === "open" || pt.status === "open") {
         return (0, import_react133.createElement)(
           "g",
           { key: pt.id, className: groupCls },
-          isNow || isSelected ? (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 8.5, className: "bt-cmap-pt-ring" }) : null,
-          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 4.1, className: "bt-cmap-pt-open" })
+          focusRing,
+          (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 3.5, className: "bt-cmap-pt-open" })
         );
       }
       return (0, import_react133.createElement)(
         "g",
         { key: pt.id, className: groupCls },
-        isNow || isSelected ? (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: 8, className: "bt-cmap-pt-ring" }) : null,
-        (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: pt.status === "active" ? 4.1 : 3.5, className: "bt-cmap-pt-fill" })
+        focusRing,
+        (0, import_react133.createElement)("circle", { cx: pt.x, cy: pt.y, r: pt.status === "active" ? 3.5 : 3, className: "bt-cmap-pt-fill" })
       );
     })
   );
 }
 function FlowNodeRow({
   node,
-  branch,
   mergedBranchLabels,
   isBranchHead,
   branchSize,
   hiddenCount,
   isCollapsed,
-  linkedTodos,
+  openTodoCount,
   showPartTag,
   dimmed,
   isSelected,
   isInView,
-  isExpanded,
   earlierHint,
   readOnly,
   todoBusy,
   onHover,
   onJump,
-  onToggleExpand,
   onToggleCollapse,
   onOpenTodosForNode,
-  onToggleTodo,
   onAskNode,
   onAddTodoFromNode,
   registerAnchor
 }) {
-  const openLinked = linkedTodos.filter((item) => !item.done);
   const turnLabel = formatTurnLabel(node.turn, node.endTurn);
   const timeLabel = formatShortTime(node.time);
   const isSide = (node.lane ?? 0) > 0;
-  const showBranchTag = Boolean(isSide && isBranchHead && branch?.label && !samePrefix(node.title, branch.label));
-  const showCollapseBtn = isBranchHead && branchSize > 1;
+  const showSummary = Boolean(node.summary && !samePrefix(node.title, node.summary));
+  const showCollapse = isBranchHead && branchSize > 1;
+  const hasMeta = Boolean(
+    showPartTag || node.speaker || mergedBranchLabels.length > 0 || showCollapse || openTodoCount > 0
+  );
   const rowCls = [
     "bt-cmap-row",
     laneToneClass(node.lane),
     isSide ? "is-side" : "is-main",
-    node.kind === "merge" ? "is-merge" : "",
     dimmed ? "is-dim" : "",
     isSelected ? "is-selected" : "",
     isInView ? "is-now" : ""
@@ -107982,106 +107906,72 @@ function FlowNodeRow({
       onMouseLeave: () => onHover(null)
     },
     (0, import_react133.createElement)(
-      "div",
-      { className: "bt-cmap-row-main" },
+      "button",
+      {
+        type: "button",
+        className: hasMeta || earlierHint ? "bt-cmap-row-hit has-meta" : "bt-cmap-row-hit",
+        "aria-current": isSelected || isInView ? "location" : void 0,
+        title: turnLabel ? t("Jump to {turn}", { turn: turnLabel }) : t("Jump to message"),
+        onClick: () => onJump(node)
+      },
       (0, import_react133.createElement)(
-        "button",
-        {
-          type: "button",
-          className: "bt-cmap-row-hit",
-          "aria-current": isSelected || isInView ? "location" : void 0,
-          title: turnLabel ? t("Jump to {turn}", { turn: turnLabel }) : t("Jump to message"),
-          onClick: () => onJump(node)
-        },
-        (0, import_react133.createElement)(
-          "span",
-          { className: "bt-cmap-row-head" },
-          (0, import_react133.createElement)("span", { className: "bt-cmap-dot-anchor", ref: (el) => registerAnchor(node.id, el), "aria-hidden": true }),
-          (0, import_react133.createElement)("span", { className: "bt-cmap-row-title" }, node.title),
-          turnLabel ? (0, import_react133.createElement)(
-            "span",
-            { className: "bt-cmap-turn", title: timeLabel || void 0 },
-            turnLabel,
-            (0, import_react133.createElement)("span", { className: "bt-cmap-jump-ico", "aria-hidden": true }, (0, import_react133.createElement)(JumpArrowIcon))
-          ) : null
-        ),
-        node.summary ? (0, import_react133.createElement)("span", { className: "bt-cmap-row-sum" }, node.summary) : null
+        "span",
+        { className: "bt-cmap-row-head" },
+        (0, import_react133.createElement)("span", { className: "bt-cmap-dot-anchor", ref: (el) => registerAnchor(node.id, el), "aria-hidden": true }),
+        (0, import_react133.createElement)("span", { className: "bt-cmap-row-title" }, node.title),
+        turnLabel ? (0, import_react133.createElement)("span", { className: "bt-cmap-turn", title: timeLabel || void 0 }, turnLabel) : null
       ),
+      showSummary ? (0, import_react133.createElement)("span", { className: "bt-cmap-row-sum" }, node.summary) : null
+    ),
+    !readOnly ? (0, import_react133.createElement)(
+      "div",
+      { className: "bt-cmap-row-acts" },
       (0, import_react133.createElement)("button", {
         type: "button",
-        className: "bt-cmap-expand-btn",
-        "aria-expanded": isExpanded,
-        "aria-label": isExpanded ? t("Hide node details") : t("Show node details"),
-        title: isExpanded ? t("Hide details") : t("Details"),
+        className: "bt-cmap-act",
+        disabled: todoBusy,
+        title: t("Save as to-do"),
+        "aria-label": t("Save as to-do"),
         onClick: (event) => {
           event.stopPropagation();
-          onToggleExpand(node.id);
+          onAddTodoFromNode(node);
         }
-      }, (0, import_react133.createElement)(isExpanded ? ChevronDownIcon : ChevronRightIcon))
-    ),
-    showPartTag || node.speaker || mergedBranchLabels.length > 0 || showBranchTag || isSide && node.status === "open" || openLinked.length > 0 || showCollapseBtn ? (0, import_react133.createElement)(
-      "div",
-      { className: "bt-cmap-row-tags" },
-      showPartTag ? (0, import_react133.createElement)("span", { className: "bt-cmap-tag" }, t("Part {n}", { n: (node.partIndex ?? 0) + 1 })) : null,
-      node.speaker ? (0, import_react133.createElement)("span", { className: "bt-cmap-tag" }, node.speaker) : null,
-      mergedBranchLabels.length > 0 ? (0, import_react133.createElement)(
-        "span",
-        { className: "bt-cmap-tag bt-cmap-tag-merge" },
-        t("Merged {label}", { label: mergedBranchLabels.join(", ") })
-      ) : null,
-      showBranchTag ? (0, import_react133.createElement)("span", { className: `bt-cmap-tag bt-cmap-tag-branch ${laneToneClass(node.lane)}` }, branch.label) : null,
-      isSide && node.status === "open" ? (0, import_react133.createElement)("span", { className: `bt-cmap-tag bt-cmap-tag-open ${laneToneClass(node.lane)}` }, t("Open branch")) : null,
-      showCollapseBtn ? (0, import_react133.createElement)("button", {
+      }, (0, import_react133.createElement)(PlusIcon)),
+      (0, import_react133.createElement)("button", {
         type: "button",
-        className: "bt-cmap-tag-btn",
+        className: "bt-cmap-act",
+        title: t("Add to chat"),
+        "aria-label": t("Add to chat"),
+        onClick: (event) => {
+          event.stopPropagation();
+          onAskNode(node);
+        }
+      }, (0, import_react133.createElement)(SendDraftIcon))
+    ) : null,
+    hasMeta ? (0, import_react133.createElement)(
+      "div",
+      { className: "bt-cmap-row-meta" },
+      mergedBranchLabels.length > 0 ? (0, import_react133.createElement)("span", { className: "bt-cmap-meta-text" }, t("Merged {label}", { label: mergedBranchLabels.join(", ") })) : null,
+      showPartTag ? (0, import_react133.createElement)("span", { className: "bt-cmap-meta-text" }, t("Part {n}", { n: (node.partIndex ?? 0) + 1 })) : null,
+      node.speaker ? (0, import_react133.createElement)("span", { className: "bt-cmap-meta-text" }, node.speaker) : null,
+      showCollapse ? (0, import_react133.createElement)("button", {
+        type: "button",
+        className: "bt-cmap-meta-btn",
         onClick: (event) => {
           event.stopPropagation();
           onToggleCollapse(node.branchId);
         }
       }, isCollapsed ? t("+{count} hidden", { count: hiddenCount }) : t("Fold {count}", { count: branchSize })) : null,
-      openLinked.length > 0 ? (0, import_react133.createElement)("button", {
+      openTodoCount > 0 ? (0, import_react133.createElement)("button", {
         type: "button",
-        className: "bt-cmap-tag-btn bt-cmap-tag-todo",
+        className: "bt-cmap-meta-btn bt-cmap-meta-todo",
         onClick: (event) => {
           event.stopPropagation();
           onOpenTodosForNode(node.id);
         }
-      }, (0, import_react133.createElement)(ListCheckIcon), openLinked.length === 1 ? t("1 to-do") : t("{count} to-dos", { count: openLinked.length })) : null
+      }, openTodoCount === 1 ? t("1 to-do") : t("{count} to-dos", { count: openTodoCount })) : null
     ) : null,
-    isExpanded ? (0, import_react133.createElement)(
-      "div",
-      { className: "bt-cmap-detail" },
-      node.snippet ? (0, import_react133.createElement)("blockquote", { className: "bt-cmap-snippet" }, node.snippet) : null,
-      earlierHint ? (0, import_react133.createElement)("p", { className: "bt-cmap-earlier-note" }, t("This node is in an earlier part. Scroll up in the chat to load earlier messages.")) : null,
-      linkedTodos.length > 0 ? (0, import_react133.createElement)(
-        "div",
-        { className: "bt-cmap-detail-todos" },
-        linkedTodos.map((item) => (0, import_react133.createElement)(
-          "label",
-          {
-            key: item.id,
-            className: "bt-cmap-mini-todo",
-            "data-checked": item.done || void 0
-          },
-          (0, import_react133.createElement)("input", {
-            type: "checkbox",
-            className: "bt-cmap-cb-in",
-            checked: item.done === true,
-            disabled: readOnly || todoBusy,
-            onChange: () => onToggleTodo(item)
-          }),
-          (0, import_react133.createElement)("span", { className: "bt-cmap-cb", "aria-hidden": true }, item.done ? (0, import_react133.createElement)(CheckIcon) : null),
-          (0, import_react133.createElement)("span", { className: "bt-cmap-mini-todo-text" }, item.text)
-        ))
-      ) : null,
-      (0, import_react133.createElement)(
-        "div",
-        { className: "bt-cmap-detail-actions" },
-        (0, import_react133.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => onJump(node) }, t("Jump to chat")),
-        !readOnly ? (0, import_react133.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => onAskNode(node) }, t("Add to chat")) : null,
-        !readOnly ? (0, import_react133.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: todoBusy, onClick: () => onAddTodoFromNode(node) }, t("Save as to-do")) : null
-      )
-    ) : null
+    earlierHint ? (0, import_react133.createElement)("p", { className: "bt-cmap-earlier-note" }, t("This node is in an earlier part. Scroll up in the chat to load earlier messages.")) : null
   );
 }
 function TodoRow({ item, isGroup: isGroup2, readOnly, busy, highlighted, onToggle, onRemove, onJump, onAsk, onSyncRoom }) {
@@ -108111,18 +108001,17 @@ function TodoRow({ item, isGroup: isGroup2, readOnly, busy, highlighted, onToggl
       "div",
       { className: "bt-cmap-todo-body" },
       (0, import_react133.createElement)("span", { className: "bt-cmap-todo-text" }, item.text),
-      (0, import_react133.createElement)(
+      turnLabel || isShared ? (0, import_react133.createElement)(
         "div",
         { className: "bt-cmap-todo-meta" },
         turnLabel ? (0, import_react133.createElement)("button", {
           type: "button",
-          className: "bt-cmap-tag-btn",
+          className: "bt-cmap-meta-btn",
           title: t("Jump to {turn}", { turn: turnLabel }),
           onClick: () => onJump(item)
         }, turnLabel) : null,
-        isShared ? (0, import_react133.createElement)("span", { className: "bt-cmap-tag bt-cmap-tag-merge" }, t("Shared")) : null,
-        item.source === "user" ? (0, import_react133.createElement)("span", { className: "bt-cmap-tag" }, t("Manual")) : null
-      )
+        isShared ? (0, import_react133.createElement)("span", { className: "bt-cmap-meta-text" }, t("Shared")) : null
+      ) : null
     ),
     (0, import_react133.createElement)(
       "div",
@@ -108183,9 +108072,7 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
     error: null
   });
   const [hoveredNodeId, setHoveredNodeId] = (0, import_react133.useState)(null);
-  const [hoveredBranchId, setHoveredBranchId] = (0, import_react133.useState)(null);
   const [selectedNodeId, setSelectedNodeId] = (0, import_react133.useState)(null);
-  const [expandedNodeId, setExpandedNodeId] = (0, import_react133.useState)(null);
   const [earlierHintNodeId, setEarlierHintNodeId] = (0, import_react133.useState)(null);
   const [collapsedBranches, setCollapsedBranches] = (0, import_react133.useState)(() => /* @__PURE__ */ new Set());
   const [todoDraft, setTodoDraft] = (0, import_react133.useState)("");
@@ -108212,9 +108099,7 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
   }, []);
   (0, import_react133.useEffect)(() => {
     setHoveredNodeId(null);
-    setHoveredBranchId(null);
     setSelectedNodeId(null);
-    setExpandedNodeId(null);
     setEarlierHintNodeId(null);
     setCollapsedBranches(/* @__PURE__ */ new Set());
     setTodoDraft("");
@@ -108339,16 +108224,14 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
   const allTodos = Array.isArray(map?.todos) ? map.todos : [];
   const openTodos = (0, import_react133.useMemo)(() => allTodos.filter((item) => !item.done), [allTodos]);
   const doneTodos = (0, import_react133.useMemo)(() => allTodos.filter((item) => item.done), [allTodos]);
-  const todosByNode = (0, import_react133.useMemo)(() => {
-    const grouped3 = /* @__PURE__ */ new Map();
-    for (const item of allTodos) {
+  const openTodoCountByNode = (0, import_react133.useMemo)(() => {
+    const counts2 = /* @__PURE__ */ new Map();
+    for (const item of openTodos) {
       if (!item.nodeId) continue;
-      const bucket = grouped3.get(item.nodeId) ?? [];
-      bucket.push(item);
-      grouped3.set(item.nodeId, bucket);
+      counts2.set(item.nodeId, (counts2.get(item.nodeId) ?? 0) + 1);
     }
-    return grouped3;
-  }, [allTodos]);
+    return counts2;
+  }, [openTodos]);
   const { visibleNodes, hiddenCountByHead, branchSizes } = (0, import_react133.useMemo)(
     () => applyBranchCollapse(allNodes, collapsedBranches),
     [allNodes, collapsedBranches]
@@ -108378,6 +108261,13 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
     }
     return closest;
   }, [activeTurn, visibleNodes]);
+  const focusRailNodeId = selectedNodeId ?? inViewNodeId;
+  const prevActiveTurnRef = (0, import_react133.useRef)(activeTurn);
+  (0, import_react133.useEffect)(() => {
+    if (prevActiveTurnRef.current === activeTurn) return;
+    prevActiveTurnRef.current = activeTurn;
+    setSelectedNodeId(null);
+  }, [activeTurn]);
   const registerAnchor = (0, import_react133.useCallback)((id, el) => {
     if (el) anchorRefs.current.set(id, el);
     else anchorRefs.current.delete(id);
@@ -108393,8 +108283,7 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
       const el = anchorRefs.current.get(node.id);
       if (!el) continue;
       const r = el.getBoundingClientRect();
-      const y = Math.round((r.top + r.height / 2 - containerRect.top) * 2) / 2;
-      next[node.id] = y;
+      next[node.id] = Math.round((r.top + r.height / 2 - containerRect.top) * 2) / 2;
     }
     setRowCenters((prev) => {
       const prevKeys = Object.keys(prev);
@@ -108419,25 +108308,15 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
     const ro = new ResizeObserver(() => measureCenters());
     ro.observe(container);
     return () => ro.disconnect();
-  }, [tab, visible, measureCenters, expandedNodeId, earlierHintNodeId, collapsedBranches]);
+  }, [tab, visible, measureCenters, earlierHintNodeId, collapsedBranches]);
   const graph = (0, import_react133.useMemo)(
-    () => computeFlowGraph(visibleNodes, rowCenters, { openBranches: openBranchSet }),
+    () => computeFlowGraph(visibleNodes, rowCenters, { padLeft: 12, laneGap: 16, openBranches: openBranchSet }),
     [visibleNodes, rowCenters, openBranchSet]
   );
-  const focusNodeId = (0, import_react133.useMemo)(() => {
-    if (hoveredNodeId) return hoveredNodeId;
-    if (hoveredBranchId) {
-      if (hoveredBranchId === "main") return visibleNodes.filter((n) => n.branchId === "main").at(-1)?.id ?? null;
-      return visibleNodes.filter((n) => n.branchId === hoveredBranchId).at(-1)?.id ?? null;
-    }
-    return null;
-  }, [hoveredNodeId, hoveredBranchId, visibleNodes]);
   const lineage = (0, import_react133.useMemo)(
-    () => focusNodeId ? lineageOf(visibleNodes, graph.edges, focusNodeId) : null,
-    [visibleNodes, graph.edges, focusNodeId]
+    () => hoveredNodeId ? lineageOf(visibleNodes, graph.edges, hoveredNodeId) : null,
+    [visibleNodes, graph.edges, hoveredNodeId]
   );
-  const latestNode = allNodes.at(-1) ?? null;
-  const activeDetourBranch = latestNode && latestNode.branchId !== "main" ? branchById.get(latestNode.branchId) ?? null : null;
   const jumpToAnchor = (0, import_react133.useCallback)((anchor, nodeId = null) => {
     if (!anchor) return;
     if (nodeId) setSelectedNodeId(nodeId);
@@ -108463,7 +108342,6 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
       if (resolvedNodeId) {
         setTab("flow");
         setTodoFilterNodeId(null);
-        setExpandedNodeId(resolvedNodeId);
         setEarlierHintNodeId(resolvedNodeId);
       } else {
         setState((prev) => ({ ...prev, error: t("This node is in an earlier part. Scroll up in the chat to load earlier messages.") }));
@@ -108508,20 +108386,49 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
       return next;
     });
   };
-  const sideBranches = allBranches.filter((b2) => b2.id !== "main");
-  const showLegend = sideBranches.length > 0;
   const hasNodes = allNodes.length > 0;
   const isAi = map?.mode === "ai";
-  const showOriginSummary = Boolean(
-    map?.origin?.summary && map.origin.summary.trim() !== "" && !samePrefix(map.origin.title, map.origin.summary)
-  );
   const filteredOpenTodos = todoFilterNodeId ? openTodos.filter((item) => item.nodeId === todoFilterNodeId) : openTodos;
   const filteredDoneTodos = todoFilterNodeId ? doneTodos.filter((item) => item.nodeId === todoFilterNodeId) : doneTodos;
   const filterNode = todoFilterNodeId ? allNodes.find((n) => n.id === todoFilterNodeId) : null;
+  const todoRowActions = (entry) => ({
+    onToggle: () => void mutateTodo({
+      action: "toggle",
+      id: entry.id,
+      text: entry.text,
+      source: entry.source,
+      nodeId: entry.nodeId,
+      turn: entry.turn,
+      anchorSessionId: entry.sessionId,
+      messageId: entry.messageId,
+      snippet: entry.snippet,
+      syncedRoomTodoId: entry.syncedRoomTodoId
+    }),
+    onRemove: () => void mutateTodo({
+      action: "remove",
+      id: entry.id,
+      text: entry.text,
+      source: entry.source,
+      syncedRoomTodoId: entry.syncedRoomTodoId
+    }),
+    onJump: () => jumpToAnchor(entry, entry.nodeId),
+    onAsk: () => insertDraft(t("Follow up on: {text}", { text: entry.text })),
+    onSyncRoom: () => void mutateTodo({
+      action: "sync-room",
+      id: entry.id,
+      text: entry.text,
+      done: entry.done,
+      nodeId: entry.nodeId,
+      turn: entry.turn,
+      anchorSessionId: entry.sessionId,
+      messageId: entry.messageId,
+      snippet: entry.snippet
+    })
+  });
   return (0, import_react133.createElement)(
     "div",
     { className: "bt-sapp bt-cmap", "data-mode": map?.mode ?? "empty" },
-    // Toolbar reusing canonical Segmented control and Side App bar rhythm.
+    // Single quiet toolbar reusing canonical Side App primitives.
     (0, import_react133.createElement)(
       "div",
       { className: "bt-sapp-bar bt-cmap-bar" },
@@ -108546,43 +108453,42 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
           type: "button",
           "aria-pressed": tab === "todos",
           onClick: () => setTab("todos")
-        }, t("To-dos"), openTodos.length > 0 ? (0, import_react133.createElement)("span", { className: "bt-sapp-count" }, openTodos.length) : null)
+        }, t("To-dos"), openTodos.length > 0 ? (0, import_react133.createElement)("span", { className: "bt-cmap-tab-num" }, openTodos.length) : null)
       ),
-      state.hasEarlierParts ? (0, import_react133.createElement)("button", {
-        type: "button",
-        className: "bt-cmap-scope",
-        "aria-pressed": range === "all",
-        title: range === "all" ? t("Showing all parts ({count})", { count: state.partCount }) : t("Showing current part only"),
-        onClick: () => setRange((prev) => prev === "all" ? "current" : "all")
-      }, range === "all" ? t("All parts") : t("This part")) : null,
       (0, import_react133.createElement)(
         "div",
         { className: "bt-cmap-bar-end" },
+        state.hasEarlierParts ? (0, import_react133.createElement)("button", {
+          type: "button",
+          className: "bt-sapp-device",
+          "aria-pressed": range === "all",
+          title: range === "all" ? t("Showing all parts ({count})", { count: state.partCount }) : t("Showing current part only"),
+          onClick: () => setRange((prev) => prev === "all" ? "current" : "all")
+        }, range === "all" ? t("All parts") : t("This part")) : null,
         state.analyzing ? (0, import_react133.createElement)("button", {
           type: "button",
-          className: "bt-cmap-ai-btn is-busy",
+          className: "bt-soft bt-soft-sm bt-cmap-bar-btn",
           onClick: cancelAnalyze
-        }, (0, import_react133.createElement)("span", { className: "bt-cmap-spin", "aria-hidden": true }), t("Cancel")) : !readOnly && hasNodes ? isAi && state.staleCount === 0 ? (0, import_react133.createElement)("button", {
+        }, t("Cancel")) : !readOnly && hasNodes ? isAi && state.staleCount === 0 ? (0, import_react133.createElement)("button", {
           type: "button",
           className: "bt-icon-btn",
           title: t("Re-analyze with AI"),
           "aria-label": t("Re-analyze with AI"),
           onClick: runAnalyze
-        }, (0, import_react133.createElement)(RefreshIcon2)) : (0, import_react133.createElement)(
+        }, (0, import_react133.createElement)(RefreshIcon)) : (0, import_react133.createElement)(
           "button",
           {
             type: "button",
-            className: "bt-cmap-ai-btn is-accent",
+            className: "bt-soft bt-soft-sm bt-cmap-bar-btn",
             title: isAi ? t("Update map with AI") : t("Analyze branches and to-dos with AI"),
             onClick: runAnalyze
           },
-          (0, import_react133.createElement)(SparkIcon),
           isAi ? t("Update") : t("Analyze"),
-          isAi && state.staleCount > 0 ? (0, import_react133.createElement)("span", { className: "bt-cmap-ai-badge" }, state.staleCount) : null
+          isAi && state.staleCount > 0 ? (0, import_react133.createElement)("span", { className: "bt-cmap-tab-num" }, `+${state.staleCount}`) : null
         ) : null
       )
     ),
-    // Quiet single-line status bar when informative.
+    // Status row only appears during errors or active AI analysis — completely silent when idle.
     state.error ? (0, import_react133.createElement)(
       "div",
       { className: "bt-sapp-status bt-cmap-status", "data-status": "error", role: "alert" },
@@ -108592,30 +108498,11 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
       "div",
       { className: "bt-sapp-status bt-cmap-status", role: "status" },
       (0, import_react133.createElement)("span", { className: "bt-shimmer bt-cmap-status-msg" }, t("Analyzing branches and follow-ups…"))
-    ) : hasNodes && isAi && state.staleCount > 0 ? (0, import_react133.createElement)(
-      "div",
-      { className: "bt-sapp-status bt-cmap-status" },
-      (0, import_react133.createElement)(
-        "span",
-        { className: "bt-cmap-status-msg" },
-        state.staleCount === 1 ? t("1 new turn since last analysis") : t("{count} new turns since last analysis", { count: state.staleCount })
-      ),
-      !readOnly ? (0, import_react133.createElement)("button", { type: "button", className: "bt-sapp-retry", onClick: runAnalyze }, t("Update")) : null
-    ) : hasNodes && !isAi ? (0, import_react133.createElement)(
-      "div",
-      { className: "bt-sapp-status bt-cmap-status" },
-      (0, import_react133.createElement)("span", { className: "bt-cmap-status-msg" }, t("Quick outline")),
-      (0, import_react133.createElement)(
-        "span",
-        { className: "bt-sapp-status-note" },
-        t("{turns} turns", { turns: map?.sourceTurnCount ?? allNodes.length })
-      )
     ) : null,
     // Main body
     state.loading && !map ? (0, import_react133.createElement)(
       "div",
       { className: "bt-cmap-skel", "aria-busy": true },
-      (0, import_react133.createElement)("div", { className: "bt-cmap-skel-card" }),
       [0, 1, 2, 3].map((idx) => (0, import_react133.createElement)(
         "div",
         { key: idx, className: "bt-cmap-skel-row" },
@@ -108623,86 +108510,35 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
         (0, import_react133.createElement)(
           "span",
           { className: "bt-cmap-skel-lines" },
-          (0, import_react133.createElement)("span", { className: "bt-cmap-skel-bar", style: { width: `${68 - idx * 7}%` } }),
-          (0, import_react133.createElement)("span", { className: "bt-cmap-skel-bar is-sub", style: { width: `${46 + idx % 2 * 18}%` } })
+          (0, import_react133.createElement)("span", { className: "bt-cmap-skel-bar", style: { width: `${70 - idx * 8}%` } }),
+          (0, import_react133.createElement)("span", { className: "bt-cmap-skel-bar is-sub", style: { width: `${44 + idx % 2 * 16}%` } })
         )
       ))
     ) : tab === "flow" ? !hasNodes ? (0, import_react133.createElement)(
       "div",
-      { className: "bt-sapp-empty bt-cmap-empty" },
-      (0, import_react133.createElement)("span", { className: "bt-cmap-empty-mark", "aria-hidden": true }, (0, import_react133.createElement)(ThreadMapIcon)),
+      { className: "bt-sapp-empty" },
       (0, import_react133.createElement)("div", { className: "bt-sapp-empty-title" }, t("No timeline yet")),
       (0, import_react133.createElement)("div", { className: "bt-sapp-empty-note" }, t("Send a message and Thread map will track the starting goal, side branches, and follow-up to-dos."))
     ) : (0, import_react133.createElement)(
       import_react133.Fragment,
       null,
-      // Pinned original problem anchor so long chats never lose sight of where they started.
+      // Quiet, borderless pinned starting goal — always visible when scrolling long threads.
       map?.origin ? (0, import_react133.createElement)(
-        "div",
-        { className: "bt-cmap-origin-wrap" },
+        "button",
+        {
+          type: "button",
+          className: "bt-cmap-goal",
+          title: t("Jump to opening message"),
+          onClick: () => jumpToAnchor(map.origin, map.origin.nodeId)
+        },
         (0, import_react133.createElement)(
-          "button",
-          {
-            type: "button",
-            className: "bt-cmap-origin",
-            title: t("Jump to opening message"),
-            onClick: () => jumpToAnchor(map.origin, map.origin.nodeId)
-          },
-          (0, import_react133.createElement)(
-            "div",
-            { className: "bt-cmap-origin-top" },
-            (0, import_react133.createElement)("span", { className: "bt-cmap-origin-label" }, (0, import_react133.createElement)(OriginMarkIcon), t("Started with")),
-            Number.isInteger(map.origin.turn) ? (0, import_react133.createElement)("span", { className: "bt-cmap-turn" }, `T${map.origin.turn}`, (0, import_react133.createElement)("span", { className: "bt-cmap-jump-ico", "aria-hidden": true }, (0, import_react133.createElement)(JumpArrowIcon))) : null
-          ),
-          (0, import_react133.createElement)("div", { className: "bt-cmap-origin-title" }, map.origin.title),
-          showOriginSummary ? (0, import_react133.createElement)("div", { className: "bt-cmap-origin-sum" }, map.origin.summary) : null
+          "span",
+          { className: "bt-cmap-goal-top" },
+          (0, import_react133.createElement)("span", { className: "bt-cmap-goal-label" }, t("Started with")),
+          Number.isInteger(map.origin.turn) ? (0, import_react133.createElement)("span", { className: "bt-cmap-turn" }, `T${map.origin.turn}`) : null
         ),
-        activeDetourBranch ? (0, import_react133.createElement)(
-          "button",
-          {
-            type: "button",
-            className: `bt-cmap-detour ${laneToneClass(activeDetourBranch.lane)}`,
-            onClick: () => jumpToAnchor(latestNode, latestNode.id)
-          },
-          (0, import_react133.createElement)("span", { className: "bt-cmap-detour-dot", "aria-hidden": true }),
-          (0, import_react133.createElement)(
-            "span",
-            { className: "bt-cmap-detour-text" },
-            t("Detoured on {label}", { label: activeDetourBranch.label })
-          ),
-          (0, import_react133.createElement)("span", { className: "bt-cmap-detour-go", "aria-hidden": true }, (0, import_react133.createElement)(JumpArrowIcon))
-        ) : null,
-        showLegend ? (0, import_react133.createElement)(
-          "div",
-          { className: "bt-cmap-legend", role: "group", "aria-label": t("Branches") },
-          allBranches.map((branch) => {
-            const headId = branch.id === "main" ? allNodes[0]?.id : branchHeadId.get(branch.id);
-            const headNode = allNodes.find((n) => n.id === headId);
-            return (0, import_react133.createElement)(
-              "button",
-              {
-                key: branch.id,
-                type: "button",
-                className: [
-                  "bt-cmap-bchip",
-                  laneToneClass(branch.lane),
-                  hoveredBranchId === branch.id ? "is-hover" : ""
-                ].filter(Boolean).join(" "),
-                "data-status": branch.status,
-                onMouseEnter: () => setHoveredBranchId(branch.id),
-                onMouseLeave: () => setHoveredBranchId(null),
-                onClick: () => {
-                  if (headNode) jumpToAnchor(headNode, headNode.id);
-                }
-              },
-              (0, import_react133.createElement)("span", { className: "bt-cmap-bchip-dot", "aria-hidden": true }),
-              (0, import_react133.createElement)("span", { className: "bt-cmap-bchip-label" }, branch.id === "main" ? t("Main") : branch.label),
-              branch.status === "merged" ? (0, import_react133.createElement)("span", { className: "bt-cmap-bchip-mark", "aria-hidden": true }, (0, import_react133.createElement)(CheckIcon)) : null
-            );
-          })
-        ) : null
+        (0, import_react133.createElement)("span", { className: "bt-cmap-goal-title" }, map.origin.title)
       ) : null,
-      // Scrollable flowchart area
       (0, import_react133.createElement)(
         "div",
         { className: "bt-cmap-scroll" },
@@ -108717,7 +108553,7 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
             graph,
             lineage,
             activeNodeId: hoveredNodeId,
-            inViewNodeId,
+            inViewNodeId: focusRailNodeId,
             selectedNodeId
           }),
           (0, import_react133.createElement)(
@@ -108733,44 +108569,26 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
               return (0, import_react133.createElement)(FlowNodeRow, {
                 key: node.id,
                 node,
-                branch: branchById.get(node.branchId) ?? null,
                 mergedBranchLabels: mergedLabels,
                 isBranchHead: isHead,
                 branchSize: bSize,
                 hiddenCount,
                 isCollapsed: collapsedBranches.has(node.branchId),
-                linkedTodos: todosByNode.get(node.id) ?? [],
+                openTodoCount: openTodoCountByNode.get(node.id) ?? 0,
                 showPartTag: range === "all" && state.hasEarlierParts && node.isCurrentPart === false,
                 dimmed,
                 isSelected: selectedNodeId === node.id,
-                isInView: inViewNodeId === node.id,
-                isExpanded: expandedNodeId === node.id,
+                isInView: selectedNodeId === null && inViewNodeId === node.id,
                 earlierHint: earlierHintNodeId === node.id,
                 readOnly,
                 todoBusy,
                 onHover: setHoveredNodeId,
                 onJump: (target) => jumpToAnchor(target, target.id),
-                onToggleExpand: (id) => {
-                  setEarlierHintNodeId(null);
-                  setExpandedNodeId((prev) => prev === id ? null : id);
-                },
                 onToggleCollapse: toggleCollapseBranch,
                 onOpenTodosForNode: (id) => {
                   setTodoFilterNodeId(id);
                   setTab("todos");
                 },
-                onToggleTodo: (item) => void mutateTodo({
-                  action: "toggle",
-                  id: item.id,
-                  text: item.text,
-                  source: item.source,
-                  nodeId: item.nodeId,
-                  turn: item.turn,
-                  anchorSessionId: item.sessionId,
-                  messageId: item.messageId,
-                  snippet: item.snippet,
-                  syncedRoomTodoId: item.syncedRoomTodoId
-                }),
                 onAskNode: (target) => insertDraft(t('Follow up on "{title}": ', { title: target.title })),
                 onAddTodoFromNode: (target) => void mutateTodo({
                   action: "add",
@@ -108786,188 +108604,103 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
             })
           )
         )
-      ),
-      // Compact sticky footer teaser for unresolved to-dos.
-      openTodos.length > 0 ? (0, import_react133.createElement)(
-        "button",
-        {
+      )
+    ) : (0, import_react133.createElement)(
+      "div",
+      { className: "bt-cmap-todos-wrap" },
+      !readOnly ? (0, import_react133.createElement)(
+        "form",
+        { className: "bt-cmap-add", onSubmit: handleAddTodoSubmit },
+        (0, import_react133.createElement)("span", { className: "bt-cmap-add-ico", "aria-hidden": true }, (0, import_react133.createElement)(PlusIcon)),
+        (0, import_react133.createElement)("input", {
+          type: "text",
+          className: "bt-cmap-add-in",
+          value: todoDraft,
+          maxLength: 180,
+          placeholder: t("Add a follow-up to-do…"),
+          "aria-label": t("Add a follow-up to-do"),
+          onChange: (event) => setTodoDraft(event.target.value)
+        }),
+        todoDraft.trim() !== "" ? (0, import_react133.createElement)("button", {
+          type: "submit",
+          className: "bt-soft bt-soft-sm bt-cmap-bar-btn",
+          disabled: todoBusy,
+          "aria-label": t("Add to-do")
+        }, t("Add to-do")) : null
+      ) : null,
+      filterNode ? (0, import_react133.createElement)(
+        "div",
+        { className: "bt-cmap-filter" },
+        (0, import_react133.createElement)("span", { className: "bt-cmap-filter-label" }, t("Filtered by {title}", { title: filterNode.title })),
+        (0, import_react133.createElement)("button", {
           type: "button",
-          className: "bt-cmap-foot",
-          onClick: () => {
-            setTodoFilterNodeId(null);
-            setTab("todos");
-          }
-        },
-        (0, import_react133.createElement)("span", { className: "bt-cmap-foot-ico", "aria-hidden": true }, (0, import_react133.createElement)(ListCheckIcon)),
-        (0, import_react133.createElement)(
-          "span",
-          { className: "bt-cmap-foot-count" },
-          openTodos.length === 1 ? t("1 open to-do") : t("{count} open to-dos", { count: openTodos.length })
-        ),
-        (0, import_react133.createElement)("span", { className: "bt-cmap-foot-preview" }, openTodos[0].text),
-        (0, import_react133.createElement)("span", { className: "bt-cmap-foot-go", "aria-hidden": true }, (0, import_react133.createElement)(ChevronRightIcon))
-      ) : null
-    ) : (
-      // To-dos tab
+          className: "bt-sapp-retry",
+          onClick: () => setTodoFilterNodeId(null)
+        }, t("Show all"))
+      ) : null,
       (0, import_react133.createElement)(
         "div",
-        { className: "bt-cmap-todos-wrap" },
-        !readOnly ? (0, import_react133.createElement)(
-          "form",
-          { className: "bt-cmap-add", onSubmit: handleAddTodoSubmit },
-          (0, import_react133.createElement)("input", {
-            type: "text",
-            className: "bt-cmap-add-in",
-            value: todoDraft,
-            maxLength: 180,
-            placeholder: t("Add a follow-up to-do…"),
-            "aria-label": t("Add a follow-up to-do"),
-            onChange: (event) => setTodoDraft(event.target.value)
-          }),
-          (0, import_react133.createElement)("button", {
-            type: "submit",
-            className: "bt-cmap-add-btn",
-            disabled: todoBusy || todoDraft.trim() === "",
-            "aria-label": t("Add to-do")
-          }, (0, import_react133.createElement)(PlusIcon))
-        ) : null,
-        filterNode ? (0, import_react133.createElement)(
+        { className: "bt-cmap-scroll bt-cmap-todo-scroll" },
+        filteredOpenTodos.length === 0 && filteredDoneTodos.length === 0 ? (0, import_react133.createElement)(
           "div",
-          { className: "bt-cmap-filter-bar" },
-          (0, import_react133.createElement)("span", { className: "bt-cmap-filter-label" }, t("Filtered by {title}", { title: filterNode.title })),
-          (0, import_react133.createElement)("button", {
-            type: "button",
-            className: "bt-sapp-retry",
-            onClick: () => setTodoFilterNodeId(null)
-          }, t("Show all"))
-        ) : null,
-        (0, import_react133.createElement)(
-          "div",
-          { className: "bt-cmap-scroll bt-cmap-todo-scroll" },
-          filteredOpenTodos.length === 0 && filteredDoneTodos.length === 0 ? (0, import_react133.createElement)(
+          { className: "bt-sapp-empty" },
+          (0, import_react133.createElement)("div", { className: "bt-sapp-empty-title" }, t("No leftover to-dos")),
+          (0, import_react133.createElement)("div", { className: "bt-sapp-empty-note" }, !isAi && hasNodes ? t("Run AI analysis to catch open items buried in replies, or add one above.") : t("Open questions and follow-up tasks from this chat appear here."))
+        ) : (0, import_react133.createElement)(
+          import_react133.Fragment,
+          null,
+          filteredOpenTodos.length > 0 ? (0, import_react133.createElement)(
             "div",
-            { className: "bt-sapp-empty bt-cmap-empty" },
-            (0, import_react133.createElement)("span", { className: "bt-cmap-empty-mark", "aria-hidden": true }, (0, import_react133.createElement)(ListCheckIcon)),
-            (0, import_react133.createElement)("div", { className: "bt-sapp-empty-title" }, t("No leftover to-dos")),
-            (0, import_react133.createElement)("div", { className: "bt-sapp-empty-note" }, !isAi && hasNodes ? t("Run AI analysis to catch open items buried in replies, or add one above.") : t("Open questions and follow-up tasks from this chat appear here."))
-          ) : (0, import_react133.createElement)(
-            import_react133.Fragment,
-            null,
-            filteredOpenTodos.length > 0 ? (0, import_react133.createElement)(
+            { className: "bt-cmap-todo-sec" },
+            (0, import_react133.createElement)(
               "div",
-              { className: "bt-cmap-todo-sec" },
-              (0, import_react133.createElement)(
-                "div",
-                { className: "bt-cmap-todo-head" },
-                (0, import_react133.createElement)("span", null, t("Open")),
-                (0, import_react133.createElement)("span", { className: "bt-cmap-todo-num" }, filteredOpenTodos.length)
-              ),
-              (0, import_react133.createElement)(
-                "div",
-                { className: "bt-cmap-todo-list", role: "list" },
-                filteredOpenTodos.map((item) => (0, import_react133.createElement)(TodoRow, {
-                  key: item.id,
-                  item,
-                  isGroup: isGroup2,
-                  readOnly,
-                  busy: todoBusy,
-                  highlighted: todoFilterNodeId !== null && item.nodeId === todoFilterNodeId,
-                  onToggle: (entry) => void mutateTodo({
-                    action: "toggle",
-                    id: entry.id,
-                    text: entry.text,
-                    source: entry.source,
-                    nodeId: entry.nodeId,
-                    turn: entry.turn,
-                    anchorSessionId: entry.sessionId,
-                    messageId: entry.messageId,
-                    snippet: entry.snippet,
-                    syncedRoomTodoId: entry.syncedRoomTodoId
-                  }),
-                  onRemove: (entry) => void mutateTodo({
-                    action: "remove",
-                    id: entry.id,
-                    text: entry.text,
-                    source: entry.source,
-                    syncedRoomTodoId: entry.syncedRoomTodoId
-                  }),
-                  onJump: (entry) => jumpToAnchor(entry, entry.nodeId),
-                  onAsk: (entry) => insertDraft(t("Follow up on: {text}", { text: entry.text })),
-                  onSyncRoom: (entry) => void mutateTodo({
-                    action: "sync-room",
-                    id: entry.id,
-                    text: entry.text,
-                    done: entry.done,
-                    nodeId: entry.nodeId,
-                    turn: entry.turn,
-                    anchorSessionId: entry.sessionId,
-                    messageId: entry.messageId,
-                    snippet: entry.snippet
-                  })
-                }))
-              )
-            ) : null,
-            filteredDoneTodos.length > 0 ? (0, import_react133.createElement)(
+              { className: "bt-cmap-todo-head" },
+              (0, import_react133.createElement)("span", { className: "bt-section-title" }, t("Open")),
+              (0, import_react133.createElement)("span", { className: "bt-cmap-todo-num" }, filteredOpenTodos.length)
+            ),
+            (0, import_react133.createElement)(
               "div",
-              { className: "bt-cmap-todo-sec is-done-sec" },
-              (0, import_react133.createElement)(
-                "div",
-                { className: "bt-cmap-todo-head" },
-                (0, import_react133.createElement)("span", null, t("Done")),
-                (0, import_react133.createElement)("span", { className: "bt-cmap-todo-num" }, filteredDoneTodos.length),
-                !readOnly && !todoFilterNodeId ? (0, import_react133.createElement)("button", {
-                  type: "button",
-                  className: "bt-cmap-clear-btn",
-                  disabled: todoBusy,
-                  onClick: () => void mutateTodo({ action: "clear-done" })
-                }, t("Clear done")) : null
-              ),
-              (0, import_react133.createElement)(
-                "div",
-                { className: "bt-cmap-todo-list", role: "list" },
-                filteredDoneTodos.map((item) => (0, import_react133.createElement)(TodoRow, {
-                  key: item.id,
-                  item,
-                  isGroup: isGroup2,
-                  readOnly,
-                  busy: todoBusy,
-                  highlighted: false,
-                  onToggle: (entry) => void mutateTodo({
-                    action: "toggle",
-                    id: entry.id,
-                    text: entry.text,
-                    source: entry.source,
-                    nodeId: entry.nodeId,
-                    turn: entry.turn,
-                    anchorSessionId: entry.sessionId,
-                    messageId: entry.messageId,
-                    snippet: entry.snippet,
-                    syncedRoomTodoId: entry.syncedRoomTodoId
-                  }),
-                  onRemove: (entry) => void mutateTodo({
-                    action: "remove",
-                    id: entry.id,
-                    text: entry.text,
-                    source: entry.source,
-                    syncedRoomTodoId: entry.syncedRoomTodoId
-                  }),
-                  onJump: (entry) => jumpToAnchor(entry, entry.nodeId),
-                  onAsk: (entry) => insertDraft(t("Follow up on: {text}", { text: entry.text })),
-                  onSyncRoom: (entry) => void mutateTodo({
-                    action: "sync-room",
-                    id: entry.id,
-                    text: entry.text,
-                    done: entry.done,
-                    nodeId: entry.nodeId,
-                    turn: entry.turn,
-                    anchorSessionId: entry.sessionId,
-                    messageId: entry.messageId,
-                    snippet: entry.snippet
-                  })
-                }))
-              )
-            ) : null
-          )
+              { className: "bt-cmap-todo-list", role: "list" },
+              filteredOpenTodos.map((item) => (0, import_react133.createElement)(TodoRow, {
+                key: item.id,
+                item,
+                isGroup: isGroup2,
+                readOnly,
+                busy: todoBusy,
+                highlighted: todoFilterNodeId !== null && item.nodeId === todoFilterNodeId,
+                ...todoRowActions(item)
+              }))
+            )
+          ) : null,
+          filteredDoneTodos.length > 0 ? (0, import_react133.createElement)(
+            "div",
+            { className: "bt-cmap-todo-sec is-done-sec" },
+            (0, import_react133.createElement)(
+              "div",
+              { className: "bt-cmap-todo-head" },
+              (0, import_react133.createElement)("span", { className: "bt-section-title" }, t("Done")),
+              (0, import_react133.createElement)("span", { className: "bt-cmap-todo-num" }, filteredDoneTodos.length),
+              !readOnly && !todoFilterNodeId ? (0, import_react133.createElement)("button", {
+                type: "button",
+                className: "bt-cmap-clear-btn",
+                disabled: todoBusy,
+                onClick: () => void mutateTodo({ action: "clear-done" })
+              }, t("Clear done")) : null
+            ),
+            (0, import_react133.createElement)(
+              "div",
+              { className: "bt-cmap-todo-list", role: "list" },
+              filteredDoneTodos.map((item) => (0, import_react133.createElement)(TodoRow, {
+                key: item.id,
+                item,
+                isGroup: isGroup2,
+                readOnly,
+                busy: todoBusy,
+                highlighted: false,
+                ...todoRowActions(item)
+              }))
+            )
+          ) : null
         )
       )
     )

@@ -151,27 +151,46 @@ function addTokens(target, source, limit = 140) {
   }
 }
 
+const LEAD_FILLER_RE = /^(?:请帮我|麻烦帮我|可以帮我|能不能帮我|帮我|麻烦|请问|那先|先把|先帮我|please\s+(?:help me\s+)?|can you\s+|could you\s+|help me\s+)/iu
+const REPLY_FILLER_RE = /^(?:好的|好|收到|明白了|没问题|可以|嗯|ok(?:ay)?|sure|got it|understood)[,，:：!！\s]+/iu
+const LOW_SIGNAL_REPLY_RE = /^(?:现在的班底[:：]|收到[:：].*还有别的要我盯的)/u
+
 function stripPivotPrefix(text) {
   return String(text ?? '')
     .replace(BRANCH_START_RE, '')
     .replace(MERGE_BACK_RE, '')
     .replace(/^(?:的|那个|这个|一下|下|[,，:：、\s-])+/, '')
+    .replace(LEAD_FILLER_RE, '')
+    .replace(/^[，,：:\s]+/, '')
     .trim()
 }
 
+function conciseClause(raw, max = 38) {
+  const cleaned = cleanSentence(raw, max * 2)
+  if (!cleaned) return ''
+  const clauseBreak = cleaned.search(/[，,;；。！？!?]/)
+  const base = clauseBreak >= 8 && clauseBreak <= max ? cleaned.slice(0, clauseBreak).trim() : cleaned
+  return clipText(base, max)
+}
+
 function makeTitleFromTurn(turn, fallbackIndex) {
-  const prompt = cleanSentence(stripPivotPrefix(turn?.prompt ?? '') || turn?.prompt || '', 54)
+  const prompt = conciseClause(stripPivotPrefix(turn?.prompt ?? '') || turn?.prompt || '', 38)
   if (prompt) return prompt
-  const response = cleanSentence(turn?.response ?? '', 54)
+  const response = conciseClause(String(turn?.response ?? '').replace(REPLY_FILLER_RE, ''), 38)
   if (response) return response
   return `Turn ${Number.isInteger(turn?.turn) ? turn.turn : fallbackIndex + 1}`
 }
 
 function makeSummaryFromTurn(turn, title) {
-  const response = cleanSentence(turn?.response ?? '', 116)
-  if (response && normalizeFingerprint(response) !== normalizeFingerprint(title)) return response
-  const prompt = cleanSentence(turn?.prompt ?? '', 116)
-  if (prompt && normalizeFingerprint(prompt) !== normalizeFingerprint(title)) return prompt
+  const rawReply = String(turn?.response ?? '').trim()
+  if (rawReply && !LOW_SIGNAL_REPLY_RE.test(rawReply)) {
+    const response = cleanSentence(rawReply.replace(REPLY_FILLER_RE, ''), 68)
+    if (response && response.length >= 6 && normalizeFingerprint(response) !== normalizeFingerprint(title)) return response
+  }
+  const prompt = cleanSentence(turn?.prompt ?? '', 68)
+  if (prompt && prompt.length >= 6 && normalizeFingerprint(prompt) !== normalizeFingerprint(title) && !normalizeFingerprint(prompt).startsWith(normalizeFingerprint(title))) {
+    return prompt
+  }
   return ''
 }
 

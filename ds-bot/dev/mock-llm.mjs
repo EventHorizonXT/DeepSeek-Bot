@@ -181,18 +181,33 @@ function decide(body) {
     let mainTail = 'n1'
     let activeBranch = null
     let branchSeq = 0
+    const concise = (s, n) => {
+      const clean = String(s ?? '').replace(/\s+/g, ' ').trim()
+      const idx = clean.search(/[，,;；。！？!?]/)
+      const base = idx >= 7 && idx <= n ? clean.slice(0, idx).trim() : clean
+      return clip(base, n)
+    }
+    const cleanReply = s => String(s ?? '')
+      .replace(/^(?:收到[:：].*还有别的要我盯的[？?]?|现在的班底[:：][\s\S]*)$/, '')
+      .replace(/^(?:好的|好|收到|明白了|没问题|sure|got it)[，,:：\s]+/i, '')
+      .trim()
     for (let i = 0; i < parsedTurns.length; i += 1) {
       const item = parsedTurns[i]
       const id = `n${i + 1}`
       const isLast = i === parsedTurns.length - 1
-      const title = clip((item.userLine || item.asstLine || `Turn ${item.turn}`).replace(/^(?:顺便问一下|顺便看下|顺便|对了|另外|回到刚才的?|回到之前的?|回到|继续刚才的?|btw[,:]?\s*|back to\s*)/i, '').replace(/^[，,：:\s]+/, ''), 42)
-      const summary = clip(item.asstLine || item.userLine || '', 88)
+      const strippedUser = (item.userLine || item.asstLine || `Turn ${item.turn}`)
+        .replace(/^(?:顺便问一下|顺便看下|顺便|对了|另外|回到刚才的?|回到之前的?|回到|继续刚才的?|btw[,:]?\s*|back to\s*)/i, '')
+        .replace(/^[，,：:\s]+/, '')
+        .replace(/^(?:请帮我|麻烦帮我|帮我|麻烦|请问|please\s+|help me\s+)/i, '')
+      const title = concise(strippedUser, 30)
+      const cleanedAsst = cleanReply(item.asstLine)
+      const summary = cleanedAsst ? concise(cleanedAsst, 52) : ''
       if (i === 0) {
         nodes.push({ id, title, summary, kind: 'origin', status: isLast ? 'active' : 'done', branchId: 'main', parentId: null, mergeFromBranchId: null, mergeFromNodeId: null, turn: item.turn, endTurn: null, partIndex: item.partIndex })
       } else if (!activeBranch && branchCue.test(item.userLine)) {
         branchSeq += 1
         const bid = `b${branchSeq}`
-        activeBranch = { id: bid, label: clip(title, 24), status: 'open', forkFromNodeId: mainTail, mergeIntoNodeId: null, tail: id }
+        activeBranch = { id: bid, label: concise(title, 18), status: 'open', forkFromNodeId: mainTail, mergeIntoNodeId: null, tail: id }
         branches.push(activeBranch)
         nodes.push({ id, title, summary, kind: 'branch', status: isLast ? 'active' : 'done', branchId: bid, parentId: mainTail, mergeFromBranchId: null, mergeFromNodeId: null, turn: item.turn, endTurn: null, partIndex: item.partIndex })
       } else if (activeBranch && mergeCue.test(item.userLine)) {
@@ -206,7 +221,7 @@ function decide(body) {
         if (tailNode) tailNode.status = 'open'
         branchSeq += 1
         const bid = `b${branchSeq}`
-        activeBranch = { id: bid, label: clip(title, 24), status: 'open', forkFromNodeId: mainTail, mergeIntoNodeId: null, tail: id }
+        activeBranch = { id: bid, label: concise(title, 18), status: 'open', forkFromNodeId: mainTail, mergeIntoNodeId: null, tail: id }
         branches.push(activeBranch)
         nodes.push({ id, title, summary, kind: 'branch', status: isLast ? 'active' : 'done', branchId: bid, parentId: mainTail, mergeFromBranchId: null, mergeFromNodeId: null, turn: item.turn, endTurn: null, partIndex: item.partIndex })
       } else if (activeBranch) {

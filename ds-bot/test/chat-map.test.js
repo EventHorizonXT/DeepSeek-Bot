@@ -998,3 +998,23 @@ test('host propagates room.todos write failures without diverging local chat-map
   const afterReAdd = await rt.chatMapEndpoint('chat-map-read', { sessionId: 'r2' })
   assert.equal(afterReAdd.map.todos.some(it => it.text.includes('sensitive internal note alpha')), true)
 })
+
+test('Thread Map stays inside the right sidebar Side App surface without adding chat-header toggles and strips boilerplate replies', () => {
+  const headerSrc = readFileSync(new URL('../src/client/header.js', import.meta.url), 'utf8')
+  const stylesSrc = readFileSync(new URL('../src/client/side-app-styles.js', import.meta.url), 'utf8')
+  assert.equal(headerSrc.includes('data-thread-map-toggle'), false, 'header.js must not add a chat-header toggle button for Thread Map')
+  assert.equal(headerSrc.includes('bt-head-map'), false, 'header.js must not style a chat-header toggle for Thread Map')
+  assert.equal(stylesSrc.includes('.bt-head-map'), false, 'side-app-styles.js must not define chat-header Thread Map toggle rules')
+
+  const map = buildHeuristicMap({
+    scopeId: 'b1',
+    sessionId: 's1',
+    turns: [
+      makeTurn(1, '帮我排查 OAuth token 刷新死循环的问题，刷新页面后反复 401', '现在的班底：Bots: - Chief'),
+      makeTurn(2, '顺便问一下 CI 端口冲突怎么修', '收到：顺便问一下 CI 端口冲突怎么修。还有别的要我盯的？'),
+    ],
+  })
+  assert.equal(map.nodes[0].title, '排查 OAuth token 刷新死循环的问题')
+  assert.equal(map.nodes[0].summary.includes('现在的班底'), false)
+  assert.equal(map.nodes[1].summary.includes('还有别的要我盯的'), false)
+})
