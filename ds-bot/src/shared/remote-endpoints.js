@@ -129,7 +129,6 @@ export const COMPUTER_ONLY_PREFIXES = Object.freeze([
   'speech-',
   'telemetry-',
   'computer-',
-  'live-preview-',
   'events-',
 ])
 

@@ -21,9 +21,11 @@ function fixture({ statePath, zoom = 1, ...extra } = {}) {
       this.url = 'about:blank'
       this.loadedUrls = []
       this.reloadCount = 0
+      this.zoomFactor = 1
       this.closedCount = 0
       this.closedOptions = []
       this.audioMuted = undefined
+      this.cdpCalls = []
       this.debugger = Object.assign(new EventEmitter(), {
         attached: false,
         attachCount: 0,
@@ -31,8 +33,9 @@ function fixture({ statePath, zoom = 1, ...extra } = {}) {
         isAttached() { return this.attached },
         attach() { this.attached = true; this.attachCount += 1 },
         detach() { this.attached = false; this.detachCount += 1 },
-        async sendCommand(method) {
-          if (!this.attached) throw new Error('Debugger is not attached')
+        sendCommand: async (method, params) => {
+          if (!this.debugger.attached) throw new Error('Debugger is not attached')
+          this.cdpCalls.push({ method, params })
           if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame-a', url: 'https://example.com/' } } }
           return { method }
         },
@@ -44,6 +47,7 @@ function fixture({ statePath, zoom = 1, ...extra } = {}) {
     canGoBack() { return false }
     canGoForward() { return false }
     isDestroyed() { return false }
+    setZoomFactor(factor) { this.zoomFactor = factor }
     setAudioMuted(muted) { this.audioMuted = muted }
     async loadURL(url) { this.url = url; this.loadedUrls.push(url) }
     reload() { this.reloadCount += 1 }
@@ -1375,4 +1379,78 @@ test('forget closes old WebSockets immediately while hold is still awaiting nati
 
   releaseNative()
   await holdPromise
+})
+
+test('preview operation applies zoom, prefers-color-scheme CDP emulation, and console error collection/reset', async t => {
+  const { manager, views } = fixture()
+  t.after(() => manager.dispose())
+  manager.create('a', { tabId: 'P1', url: 'http://localhost:5173' })
+  const wc = views[0].webContents
+
+  // Collects console errors from both Electron legacy (5-arg) and object event signatures, ignoring warnings/info.
+  wc.emit('console-message', {}, 2, 'just a warning', 10, 'app.js')
+  wc.emit('console-message', {}, 3, 'Uncaught TypeError: boom', 42, 'http://localhost:5173/src/main.js')
+  wc.emit('console-message', { level: 'error', message: 'Failed to fetch', lineNumber: 7, sourceId: 'api.js' })
+  const afterErrors = manager.sync('a')[0]
+  assert.equal(afterErrors.consoleErrors.length, 2)
+  assert.equal(afterErrors.consoleErrors[0].message, 'Uncaught TypeError: boom')
+  assert.equal(afterErrors.consoleErrors[0].line, 42)
+  assert.equal(afterErrors.consoleErrors[1].message, 'Failed to fetch')
+
+  // Zoom and dark appearance emulation attach debugger and send Emulation.setEmulatedMedia.
+  await manager.operate('a', 'preview', { tabId: 'P1', options: { zoom: 1.5, appearance: 'dark' } })
+  assert.equal(wc.zoomFactor, 1.5)
+  assert.equal(wc.debugger.attached, true)
+  assert.deepEqual(wc.cdpCalls.at(-1), {
+    method: 'Emulation.setEmulatedMedia',
+    params: { features: [{ name: 'prefers-color-scheme', value: 'dark' }] },
+  })
+
+  // Returning appearance to system clears emulated media and detaches debugger when no Bot CDP session is active.
+  await manager.operate('a', 'preview', { tabId: 'P1', options: { appearance: 'system', clearErrors: true } })
+  assert.deepEqual(wc.cdpCalls.at(-1), {
+    method: 'Emulation.setEmulatedMedia',
+    params: { features: [] },
+  })
+  assert.equal(wc.debugger.attached, false)
+  assert.equal(manager.sync('a')[0].consoleErrors.length, 0)
+
+  // Cross-document main-frame navigation resets collected console errors.
+  wc.emit('console-message', { level: 'error', message: 'Old page error', lineNumber: 1, sourceId: 'old.js' })
+  assert.equal(manager.sync('a')[0].consoleErrors.length, 1)
+  wc.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+  assert.equal(manager.sync('a')[0].consoleErrors.length, 0)
+})
+
+test('preview emulation cleanly resets Bot CDP domains on hold() and absorbs debugger attach errors', async t => {
+  const { manager, views, changes } = fixture()
+  t.after(() => manager.dispose())
+  const entry = manager.create('a', { tabId: 'P2', url: 'http://localhost:5173' })
+  const wc = views[0].webContents
+
+  const socket = await openSocket(await manager.endpoint('a'))
+  t.after(() => socket.close())
+  await request(socket, 1, 'Target.attachToTarget', { targetId: entry.tabId, flatten: true })
+  await manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'dark' } })
+  const detachesBefore = wc.debugger.detachCount
+  const cdpCallsBefore = wc.cdpCalls.length
+
+  // Holding the browser must detach to drop Bot CDP domains, then re-apply preview emulation cleanly.
+  await manager.hold('a', true)
+  await waitUntil(() => wc.cdpCalls.length > cdpCallsBefore, 'preview emulation was not re-applied after hold')
+  assert.ok(wc.debugger.detachCount > detachesBefore, 'hold must detach debugger to reset Bot CDP domains')
+  assert.deepEqual(wc.cdpCalls.at(-1), {
+    method: 'Emulation.setEmulatedMedia',
+    params: { features: [{ name: 'prefers-color-scheme', value: 'dark' }] },
+  })
+  assert.equal(manager.sync('a')[0].previewAppearance, 'dark')
+
+  // If debugger.attach throws (e.g. external DevTools open), preview degrades cleanly to system
+  // without unhandledRejection and still publishes authoritative state back to reconcile optimistic UI.
+  await manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'system' } })
+  const changesBeforeFail = changes.length
+  wc.debugger.attach = () => { throw new Error('Debugger already attached') }
+  await assert.doesNotReject(() => manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'light' } }))
+  assert.equal(manager.sync('a')[0].previewAppearance, 'system')
+  assert.equal(changes.slice(changesBeforeFail).at(-1)?.previewAppearance, 'system')
 })
