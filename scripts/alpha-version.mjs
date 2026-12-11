@@ -167,13 +167,14 @@ export function formatAlphaReleaseNotes({
   releaseNotes = [],
 }) {
   const marker = formatAlphaSourceMarker(devSha)
-  const entry = findAlphaNotesEntry(version, releaseNotes)
+  const cleanVersion = String(version ?? '').trim().replace(/^v/u, '')
+  const entry = findAlphaNotesEntry(cleanVersion, releaseNotes)
   const zh = entry ? normalizeReleaseLocaleBlock(entry.notes?.zh) : null
   const en = entry ? normalizeReleaseLocaleBlock(entry.notes?.en) : null
   const hasHighlights = Boolean(zh || en)
   const baseLabel = prevAlphaTag || mainTag
   const metaLines = [
-    `- **Version**: \`v${version}\``,
+    `- **Version**: \`v${cleanVersion}\``,
     `- **Source commit**: \`${devSha}\``,
     `- **Base stable**: \`${mainTag}\`${prevAlphaTag ? ` · **Previous Alpha**: \`${prevAlphaTag}\`` : ''}`,
     `- **Android APK**: ${buildAndroid ? 'Rebuilt for this Alpha' : 'Unchanged (reusing previous signed APK)'}`,

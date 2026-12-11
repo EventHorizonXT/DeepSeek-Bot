@@ -187,10 +187,15 @@ jobs:
 
               let releaseNotes = [];
               try {
-                if (existsSync("./ds-bot/src/shared/release-notes.json")) {
-                  releaseNotes = JSON.parse(readFileSync("./ds-bot/src/shared/release-notes.json", "utf8"));
-                }
-              } catch {}
+                const pinned = execFileSync("git", ["show", `${devSha}:ds-bot/src/shared/release-notes.json`], { encoding: "utf8" });
+                releaseNotes = JSON.parse(pinned);
+              } catch {
+                try {
+                  if (existsSync("./ds-bot/src/shared/release-notes.json")) {
+                    releaseNotes = JSON.parse(readFileSync("./ds-bot/src/shared/release-notes.json", "utf8"));
+                  }
+                } catch {}
+              }
 
               const body = formatAlphaReleaseNotes({
                 version,
