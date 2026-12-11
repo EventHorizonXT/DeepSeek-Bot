@@ -80407,11 +80407,7 @@ function pickActivity({ tools, localNote, localAt = 0, streaming = false, stream
 function backgroundActivity() {
   return null;
 }
-var freshInputAt = (submissions, steeredAt) => Math.max(
-  0,
-  steeredAt ?? 0,
-  ...(submissions ?? []).filter((sub2) => sub2.placement !== "queued").map((sub2) => sub2.time)
-);
+var freshInputAt = (_submissions, steeredAt) => typeof steeredAt === "number" && Number.isFinite(steeredAt) && steeredAt > 0 ? steeredAt : 0;
 var mountMissed = false;
 var runningSlot = null;
 function findHost() {
@@ -80580,7 +80576,15 @@ function serverTurnStart({ sessionId, bot, room: room2, agentId, work }) {
   }
   return void 0;
 }
-function ActivityIndicator({ sessionId, away = false, useRoster, useSessionStatus, useLive: useLive2, useSession, useWork, actions }) {
+function serverSteeredAt({ sessionId, bot, room: room2, work }) {
+  const validTime = (value) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : void 0;
+  const direct = validTime(work?.steered?.[sessionId]);
+  if (direct !== void 0) return direct;
+  if (room2 !== void 0) return validTime(work?.steered?.[currentPart(room2)]) ?? validTime(work?.steered?.[room2.id]);
+  if (bot !== void 0) return validTime(work?.steered?.[currentPart(bot)]) ?? validTime(work?.steered?.[bot.id]);
+  return void 0;
+}
+function ActivityIndicator({ sessionId, away = false, useRoster, useSessionStatus, useLive: useLive2, useWork, actions }) {
   const roster = useRoster((value) => value);
   const bot = roster.byId[sessionId];
   const room2 = roster.roomsById[sessionId];
@@ -80590,8 +80594,8 @@ function ActivityIndicator({ sessionId, away = false, useRoster, useSessionStatu
   const runAt = (0, import_react64.useRef)(0);
   if (!running) runAt.current = 0;
   else if (runAt.current === 0) runAt.current = Date.now();
-  const steeredAt = useWork?.((work) => work.steered?.[sessionId]);
-  const pendingInput = useSession((snapshot) => freshInputAt(snapshot?.pendingSubmissions, steeredAt));
+  const steeredAt = useWork?.((work) => serverSteeredAt({ sessionId, bot, room: room2, work }));
+  const inputAt = running ? freshInputAt(void 0, steeredAt) : 0;
   const moveAt = useWork?.((work) => {
     const entry = bot !== void 0 ? work.bots?.[bot.id] : room2 !== void 0 ? work.rooms?.[room2.id]?.find((item) => item.self === true) : void 0;
     return entry?.switching === true && entry.folder === true && entry.roomId === void 0 ? entry.since : 0;
@@ -80641,9 +80645,6 @@ function ActivityIndicator({ sessionId, away = false, useRoster, useSessionStatu
   const selected = pickActivity({ tools, localNote, localAt: localSeen.current.at, streaming, streamPaused });
   const fgVisible = rowVisible({ running, streaming, tools: selected ? [selected] : [], relaying, bot, room: room2 });
   const visible = moveAt !== 0 || fgVisible;
-  const inputRef = (0, import_react64.useRef)(0);
-  const inputAt = Math.max(inputRef.current, pendingInput);
-  inputRef.current = inputAt;
   const want = !visible ? null : moveAt !== 0 ? { mode: "move", key: "move", label: t("Switching working folder"), state: "thinking" } : inputAt > (selected?.at ?? 0) ? { mode: "fg", key: `input:${inputAt}`, pool: PHRASES2.thinking, state: "thinking" } : selected ? { mode: "fg", key: selected.label ? `${selected.source}:${selected.label}` : `${selected.source}:working`, label: selected.label, pool: PHRASES2.working, state: selected.state ?? "working" } : { mode: "fg", key: "thinking", pool: PHRASES2.thinking, state: "thinking" };
   const [shown, setShown] = (0, import_react64.useState)(null);
   const wantKey = want?.key ?? null;

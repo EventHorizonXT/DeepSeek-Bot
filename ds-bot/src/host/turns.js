@@ -1259,6 +1259,8 @@ export function install(rt) {
                 } else if ((source?.kind === 'user' || source?.kind === REPLY_KIND) && rt.chatOwners.has(sessionId) && !rt.taskOwners?.has(sessionId)) {
                   entry.userInput = true
                 }
+              } else if (source?.kind === 'user') {
+                entry.steeredAt = ev.time ?? Date.now()
               } else if (source?.kind === SOURCE_KIND && (expectsReply(source) || source.role === 'room') && !answersUser(source)
                 && source.exchangeId !== entry.info?.exchangeId
                 && !(entry.joined ?? []).some(joined => joined.info.exchangeId === source.exchangeId)) {
@@ -2842,6 +2844,13 @@ export function install(rt) {
           && (source?.kind === 'user' || source?.kind === REPLY_KIND || source?.kind === 'schedule' || source?.kind === SOURCE_KIND)) {
           entry.opened = true
         }
+        // Only mark a mid-turn steer once the Bot actually reads/commits the
+        // user message inside the running turn (never while it still sits unread
+        // in inbox['next-step']), so the activity row keeps the previous turn's
+        // real elapsed time until the steer takes effect.
+        if (entry.turn !== undefined && opened && source?.kind === 'user') {
+          entry.steeredAt = event.time ?? Date.now()
+        }
         if (entry.turn !== undefined) {
           entry.hadUserMessage = true
           entry.quietHandoffPending = false
@@ -3059,10 +3068,6 @@ export function install(rt) {
               }).catch(() => {})
             }
           }
-        }
-        if (event.data?.target === 'next-step' && entry.turn !== undefined
-          && insertedList.some(message => message?.source?.kind === 'user')) {
-          entry.steeredAt = event.time ?? Date.now()
         }
         break
       }
