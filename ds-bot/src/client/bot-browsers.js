@@ -640,6 +640,7 @@ export function createBotBrowsers({ bridge, createSource, storage = globalThis.l
       if (options.clearErrors === true) nativeOptions.clearErrors = true
       if (typeof options.appearance === 'string') nativeOptions.appearance = options.appearance
       if (typeof options.zoom === 'number' && Number.isFinite(options.zoom)) nativeOptions.zoom = options.zoom
+      if (typeof options.picking === 'boolean') nativeOptions.picking = options.picking
       if (Object.keys(nativeOptions).length === 0) return true
 
       const entry = views.get(tabId)

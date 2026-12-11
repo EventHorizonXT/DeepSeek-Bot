@@ -179,6 +179,7 @@ export class BotViews {
       previewAppearance: dormant?.previewAppearance ?? 'system',
       previewZoom: dormant?.previewZoom ?? 1,
       previewEmulationGen: 0,
+      picking: false,
       consoleErrors: [],
       consolePublishTimer: null,
       initialLoading: false, rawInitialLoad: Promise.resolve(), initialLoad: Promise.resolve(),
@@ -244,6 +245,7 @@ export class BotViews {
     contents.on('did-start-navigation', event => {
       if (event.isMainFrame && !event.isSameDocument) {
         entry.error = null
+        entry.picking = false
         entry.consoleErrors = []
         if (entry.consolePublishTimer !== null) {
           clearTimeout(entry.consolePublishTimer)
@@ -266,6 +268,17 @@ export class BotViews {
     })
     contents.on('will-attach-webview', event => event.preventDefault())
     contents.on('before-input-event', (event, input) => {
+      if (entry.picking) {
+        const type = String(input?.type ?? '')
+        if (type === 'keyDown' || type === 'rawKeyDown' || type === 'keyUp' || type === 'char') {
+          event.preventDefault()
+          if (input?.key === 'Escape' && (type === 'keyDown' || type === 'rawKeyDown')) {
+            entry.picking = false
+            void Promise.resolve(contents.executeJavaScript('try{window.__dsbPickerCancel?.()}catch{}')).catch(() => {})
+          }
+          return
+        }
+      }
       if (this.#onInputShortcut(input) === true) event.preventDefault()
     })
     contents.on('login', (event, details, authInfo, callback) => {
@@ -455,6 +468,9 @@ export class BotViews {
         case 'preview': {
           const options = payload.options && typeof payload.options === 'object' ? payload.options : payload
           let stateChanged = false
+          if (typeof options.picking === 'boolean') {
+            entry.picking = options.picking
+          }
           if (options.clearErrors === true) {
             if (entry.consolePublishTimer !== null) {
               clearTimeout(entry.consolePublishTimer)
@@ -1045,19 +1061,28 @@ export class BotViews {
       return
     }
     if (mode === 'light' || mode === 'dark') {
+      const prevEmulating = entry.previewEmulating
+      const prevAppearance = entry.previewAppearance
       try {
         this.#ensureDebugger(entry)
         if (gen !== entry.previewEmulationGen) return
-        entry.previewEmulating = true
-        entry.previewAppearance = mode
         await contents.debugger.sendCommand('Emulation.setEmulatedMedia', {
           features: [{ name: 'prefers-color-scheme', value: mode }],
         })
+        if (gen !== entry.previewEmulationGen) return
+        entry.previewEmulating = true
+        entry.previewAppearance = mode
       } catch {
         if (gen === entry.previewEmulationGen) {
-          entry.previewEmulating = false
-          entry.previewAppearance = 'system'
-          this.#releaseDebugger(entry)
+          const stillAttached = entry.debuggerAttached || contents.debugger.isAttached?.() === true
+          if (entry.sessions.size > 0 && prevEmulating && stillAttached) {
+            entry.previewEmulating = true
+            entry.previewAppearance = prevAppearance
+          } else {
+            entry.previewEmulating = false
+            entry.previewAppearance = 'system'
+            this.#releaseDebugger(entry)
+          }
           this.#publishTransient(entry)
         }
       }

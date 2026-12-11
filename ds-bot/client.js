@@ -39982,6 +39982,7 @@ function createBotBrowsers({ bridge: bridge3, createSource: createSource2, stora
       if (options.clearErrors === true) nativeOptions.clearErrors = true;
       if (typeof options.appearance === "string") nativeOptions.appearance = options.appearance;
       if (typeof options.zoom === "number" && Number.isFinite(options.zoom)) nativeOptions.zoom = options.zoom;
+      if (typeof options.picking === "boolean") nativeOptions.picking = options.picking;
       if (Object.keys(nativeOptions).length === 0) return true;
       const entry = views.get(tabId);
       if (!entry) return false;
@@ -109817,6 +109818,10 @@ function BrowserView({ bot, ownerId, sessionId, tabId, leaving, landed, actions,
     if (!pickingRef.current) return;
     pickingRef.current = false;
     setPicking(false);
+    if (tabId && typeof actions.browserPreview === "function") {
+      void Promise.resolve(actions.browserPreview(tabId, { picking: false })).catch(() => {
+      });
+    }
     if (tabId && typeof actions.browserExecute === "function") {
       void Promise.resolve(actions.browserExecute(tabId, ELEMENT_PICKER_CANCEL_SCRIPT, { allowWhileLoading: true })).catch(() => {
       });
@@ -109834,6 +109839,10 @@ function BrowserView({ bot, ownerId, sessionId, tabId, leaving, landed, actions,
     setPicked(null);
     setPickedNote("");
     setErrorsOpen(false);
+    if (typeof actions.browserPreview === "function") {
+      void Promise.resolve(actions.browserPreview(tabId, { picking: true })).catch(() => {
+      });
+    }
     actions.browserFocus?.(tabId);
     let pickScript = ELEMENT_PICKER_START_SCRIPT;
     if (typeof window !== "undefined" && typeof window.getComputedStyle === "function" && typeof document !== "undefined" && document.body) {
@@ -109856,6 +109865,10 @@ function BrowserView({ bot, ownerId, sessionId, tabId, leaving, landed, actions,
       if (pickTokenRef.current !== token) return;
       pickingRef.current = false;
       setPicking(false);
+      if (typeof actions.browserPreview === "function") {
+        void Promise.resolve(actions.browserPreview(tabId, { picking: false })).catch(() => {
+        });
+      }
       if (!result || result.cancelled) return;
       setPicked(result);
       requestAnimationFrame(() => pickedInputRef.current?.focus());
@@ -109863,6 +109876,10 @@ function BrowserView({ bot, ownerId, sessionId, tabId, leaving, landed, actions,
       if (pickTokenRef.current !== token) return;
       pickingRef.current = false;
       setPicking(false);
+      if (typeof actions.browserPreview === "function") {
+        void Promise.resolve(actions.browserPreview(tabId, { picking: false })).catch(() => {
+        });
+      }
       const msg = String(error?.message ?? error ?? "");
       if (/destroyed|navigat|aborted|disposed|closed|frame/i.test(msg)) return;
       actions.reportError?.(error, "browser-pick");

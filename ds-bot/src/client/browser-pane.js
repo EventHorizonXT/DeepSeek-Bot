@@ -589,6 +589,9 @@ export function BrowserView({ bot, ownerId, sessionId, tabId, leaving, landed, a
     if (!pickingRef.current) return
     pickingRef.current = false
     setPicking(false)
+    if (tabId && typeof actions.browserPreview === 'function') {
+      void Promise.resolve(actions.browserPreview(tabId, { picking: false })).catch(() => {})
+    }
     if (tabId && typeof actions.browserExecute === 'function') {
       void Promise.resolve(actions.browserExecute(tabId, ELEMENT_PICKER_CANCEL_SCRIPT, { allowWhileLoading: true })).catch(() => {})
     }
@@ -606,6 +609,9 @@ export function BrowserView({ bot, ownerId, sessionId, tabId, leaving, landed, a
     setPicked(null)
     setPickedNote('')
     setErrorsOpen(false)
+    if (typeof actions.browserPreview === 'function') {
+      void Promise.resolve(actions.browserPreview(tabId, { picking: true })).catch(() => {})
+    }
     actions.browserFocus?.(tabId)
     let pickScript = ELEMENT_PICKER_START_SCRIPT
     if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function' && typeof document !== 'undefined' && document.body) {
@@ -628,6 +634,9 @@ export function BrowserView({ bot, ownerId, sessionId, tabId, leaving, landed, a
         if (pickTokenRef.current !== token) return
         pickingRef.current = false
         setPicking(false)
+        if (typeof actions.browserPreview === 'function') {
+          void Promise.resolve(actions.browserPreview(tabId, { picking: false })).catch(() => {})
+        }
         if (!result || result.cancelled) return
         setPicked(result)
         requestAnimationFrame(() => pickedInputRef.current?.focus())
@@ -636,6 +645,9 @@ export function BrowserView({ bot, ownerId, sessionId, tabId, leaving, landed, a
         if (pickTokenRef.current !== token) return
         pickingRef.current = false
         setPicking(false)
+        if (typeof actions.browserPreview === 'function') {
+          void Promise.resolve(actions.browserPreview(tabId, { picking: false })).catch(() => {})
+        }
         // Page reloads/navigations during picking destroy the execution context; treat as quiet cancel.
         const msg = String(error?.message ?? error ?? '')
         if (/destroyed|navigat|aborted|disposed|closed|frame/i.test(msg)) return

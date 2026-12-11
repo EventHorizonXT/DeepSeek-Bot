@@ -1479,4 +1479,32 @@ test('preview emulation cleanly resets Bot CDP domains on hold() and absorbs deb
   await manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'system' } })
   assert.equal(manager.sync('a')[0].previewAppearance, 'dark')
   assert.equal(changes.slice(changesBeforeClearFail).at(-1)?.previewAppearance, 'dark')
+
+  // Similarly, when Bot holds the CDP session and switching dark -> light fails, keep last confirmed 'dark'.
+  wc2.debugger.sendCommand = async (method, params) => {
+    if (method === 'Emulation.setEmulatedMedia' && params?.features?.[0]?.value === 'light') {
+      throw new Error('Emulation switch failed')
+    }
+    return origSend(method, params)
+  }
+  const changesBeforeSwitchFail = changes.length
+  await manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'light' } })
+  assert.equal(manager.sync('a')[0].previewAppearance, 'dark')
+  assert.equal(changes.slice(changesBeforeSwitchFail).at(-1)?.previewAppearance, 'dark')
+
+  // While picking is active, before-input-event blocks page keyboard shortcuts (Enter/Space/Escape) at the Chromium host boundary.
+  const executedScripts = []
+  wc2.executeJavaScript = async (script) => { executedScripts.push(script); return true }
+  await manager.operate('a', 'preview', { tabId: 'P2', options: { picking: true } })
+  let enterPrevented = false
+  wc2.emit('before-input-event', { preventDefault() { enterPrevented = true } }, { type: 'keyDown', key: 'Enter' })
+  assert.equal(enterPrevented, true)
+  let escPrevented = false
+  wc2.emit('before-input-event', { preventDefault() { escPrevented = true } }, { type: 'keyDown', key: 'Escape' })
+  assert.equal(escPrevented, true)
+  assert.ok(executedScripts.some(s => s.includes('__dsbPickerCancel')))
+  // After Escape cancels picking, subsequent normal keys pass through untouched.
+  let normalPrevented = false
+  wc2.emit('before-input-event', { preventDefault() { normalPrevented = true } }, { type: 'keyDown', key: 'a' })
+  assert.equal(normalPrevented, false)
 })

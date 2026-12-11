@@ -814,6 +814,7 @@ function browserBridge() {
         ...(typeof options.zoom === 'number' ? { zoom: options.zoom } : {}),
         ...(typeof options.appearance === 'string' ? { appearance: options.appearance } : {}),
         ...(options.clearErrors === true ? { clearErrors: true } : {}),
+        ...(typeof options.picking === 'boolean' ? { picking: options.picking } : {}),
       } : {}),
       close: (botId, tabId) => ipcRenderer.invoke('ds-bot:browser-view-close', String(botId), String(tabId)),
       hold: (botId, held) => ipcRenderer.invoke('ds-bot:browser-view-hold', String(botId), held === true),
