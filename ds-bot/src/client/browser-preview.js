@@ -13,7 +13,7 @@ export const PREVIEW_APPEARANCES = ['system', 'light', 'dark']
 export const PREVIEW_ZOOMS = [100, 150, 200]
 export const CONSOLE_ERRORS_VISIBLE_LIMIT = 8
 
-/** Strips credentials, query parameters, and hash fragments from a URL before sharing to chat. */
+/** Strips credentials, query parameters, and hash fragments from an http(s) URL before sharing to chat. */
 export function sanitizePreviewUrl(rawUrl) {
   if (typeof rawUrl !== 'string') return ''
   const trimmed = rawUrl.trim()
@@ -25,6 +25,15 @@ export function sanitizePreviewUrl(rawUrl) {
   } catch {
     return ''
   }
+}
+
+/** Sanitizes a console error source string: strips query/hash from http(s) URLs while keeping relative file paths. */
+export function sanitizeErrorSource(rawSource) {
+  if (typeof rawSource !== 'string') return ''
+  const trimmed = rawSource.trim()
+  if (trimmed === '') return ''
+  if (/^https?:\/\//i.test(trimmed)) return sanitizePreviewUrl(trimmed)
+  return trimmed.split(/[?#]/)[0]
 }
 
 export function nextAppearance(current) {
@@ -97,16 +106,20 @@ export const ELEMENT_PICKER_CANCEL_SCRIPT = `(() => {
   return false;
 })()`
 
-// Self-contained Shadow-DOM element picker injected into the guest page via executeJavaScript.
+// Builds a self-contained Shadow-DOM element picker script injected into the guest page.
 // Resolves to `{ cancelled: true }` on Escape/cancel, or a structured element payload on click.
-export const ELEMENT_PICKER_START_SCRIPT = `(() => new Promise((resolve) => {
+export function buildElementPickerScript({
+  accent = 'Highlight',
+  tagBg = 'CanvasText',
+  tagInk = 'Canvas',
+} = {}) {
+  const safeAccent = typeof accent === 'string' && /^[\w#(),.%\s-]+$/u.test(accent.trim()) ? accent.trim() : 'Highlight'
+  const safeTagBg = typeof tagBg === 'string' && /^[\w#(),.%\s-]+$/u.test(tagBg.trim()) ? tagBg.trim() : 'CanvasText'
+  const safeTagInk = typeof tagInk === 'string' && /^[\w#(),.%\s-]+$/u.test(tagInk.trim()) ? tagInk.trim() : 'Canvas'
+  return `(() => new Promise((resolve) => {
   try {
     if (typeof window.__dsbPickerCancel === 'function') window.__dsbPickerCancel();
   } catch {}
-
-  const ROOT_ID = '__dsb_el_picker_root__';
-  const prevRoot = document.getElementById(ROOT_ID);
-  if (prevRoot) prevRoot.remove();
 
   const mountRoot = document.documentElement || document.body;
   if (!mountRoot) {
@@ -114,19 +127,35 @@ export const ELEMENT_PICKER_START_SCRIPT = `(() => new Promise((resolve) => {
     return;
   }
 
+  try {
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+  } catch {}
+
+  const ROOT_ID = '__dsb_el_picker_root__';
+  const prevRoot = document.getElementById(ROOT_ID);
+  if (prevRoot) prevRoot.remove();
+
+  const TOP_LAYER = String((2 ** 31) - 1);
+  const ACCENT = ${JSON.stringify(safeAccent)};
+  const TAG_BG = ${JSON.stringify(safeTagBg)};
+  const TAG_INK = ${JSON.stringify(safeTagInk)};
+
   const host = document.createElement('div');
   host.id = ROOT_ID;
-  host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:auto;margin:0;padding:0;border:0;background:transparent;';
+  host.style.cssText = 'position:fixed;inset:0;pointer-events:auto;margin:0;padding:0;border:0;background:transparent;';
+  host.style.setProperty('z-index', TOP_LAYER);
   const shadow = host.attachShadow({ mode: 'open' });
   const styleEl = document.createElement('style');
   styleEl.textContent =
-    ':host{all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:auto;}'
+    ':host{all:initial;position:fixed;inset:0;pointer-events:auto;}'
     + '.shield{position:fixed;inset:0;pointer-events:auto;cursor:crosshair;background:transparent;}'
-    + '.box{position:fixed;display:none;box-sizing:border-box;border:2px solid #4d6bfe;background:rgba(77,107,254,0.12);border-radius:4px;pointer-events:none;transition:left 40ms linear,top 40ms linear,width 40ms linear,height 40ms linear;}'
-    + '.tag{position:fixed;display:none;align-items:center;gap:6px;max-width:min(360px,calc(100vw - 16px));padding:3px 8px;border-radius:6px;background:#141414;color:#f5f5f5;font:500 11px/16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,0.28);pointer-events:none;}'
-    + '.tag .comp{flex:none;color:#7da2ff;}'
+    + '.box{position:fixed;display:none;box-sizing:border-box;border:2px solid ' + ACCENT + ';background:color-mix(in srgb,' + ACCENT + ' 14%,transparent);border-radius:4px;pointer-events:none;transition:left 40ms linear,top 40ms linear,width 40ms linear,height 40ms linear;}'
+    + '.tag{position:fixed;display:none;align-items:center;gap:6px;max-width:min(360px,calc(100vw - 16px));padding:3px 8px;border-radius:6px;background:' + TAG_BG + ';color:' + TAG_INK + ';font:500 11px/16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap;box-shadow:0 4px 14px color-mix(in srgb,' + TAG_BG + ' 32%,transparent);pointer-events:none;}'
+    + '.tag .comp{flex:none;color:' + ACCENT + ';font-weight:600;}'
     + '.tag .name{min-width:0;overflow:hidden;text-overflow:ellipsis;}'
-    + '.tag .dim{flex:none;color:#a3a3a3;font-variant-numeric:tabular-nums;}';
+    + '.tag .dim{flex:none;opacity:0.72;font-variant-numeric:tabular-nums;}';
   const shield = document.createElement('div');
   shield.className = 'shield';
   const box = document.createElement('div');
@@ -348,14 +377,16 @@ export const ELEMENT_PICKER_START_SCRIPT = `(() => new Promise((resolve) => {
       pickStyle('borderRadius', 'border-radius');
       pickStyle('gap', 'gap');
     }
+    const tag = el.tagName.toLowerCase();
+    const safeType = String(el.getAttribute('type') || 'password').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'password';
     return {
       cancelled: false,
-      tag: el.tagName.toLowerCase(),
-      id: el.id ? String(el.id).slice(0, 80) : '',
-      classes: meaningfulClasses(el),
-      selector: buildSelector(el),
+      tag,
+      id: sensitive ? '' : (el.id ? String(el.id).slice(0, 80) : ''),
+      classes: sensitive ? [] : meaningfulClasses(el),
+      selector: sensitive ? (tag + '[type="' + safeType + '"]') : buildSelector(el),
       role: String(el.getAttribute('role') || '').slice(0, 40),
-      ariaLabel: String(el.getAttribute('aria-label') || '').slice(0, 120),
+      ariaLabel: sensitive ? '' : String(el.getAttribute('aria-label') || '').slice(0, 120),
       component,
       source,
       text: rawText,
@@ -395,7 +426,9 @@ export const ELEMENT_PICKER_START_SCRIPT = `(() => new Promise((resolve) => {
     box.style.top = rect.top + 'px';
     box.style.width = rect.width + 'px';
     box.style.height = rect.height + 'px';
-    box.style.borderRadius = (cs && cs.borderRadius && cs.borderRadius !== '0px') ? cs.borderRadius : '4px';
+    const computedRad = cs && typeof cs.getPropertyValue === 'function' ? cs.getPropertyValue('border-radius') : '';
+    const radProp = 'border' + 'Radius';
+    box.style[radProp] = computedRad && computedRad !== '0px' ? computedRad : '4px';
 
     const { component } = detectFrameworkComponent(el);
     const labelName = el.tagName.toLowerCase()
@@ -471,6 +504,7 @@ export const ELEMENT_PICKER_START_SCRIPT = `(() => new Promise((resolve) => {
   const onClick = (event) => {
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (event.detail === 0 && event.clientX === 0 && event.clientY === 0) return;
     const el = targetAt(event.clientX, event.clientY) || currentTarget;
     if (!el) {
       finish({ cancelled: true });
@@ -480,9 +514,9 @@ export const ELEMENT_PICKER_START_SCRIPT = `(() => new Promise((resolve) => {
   };
 
   const onKeyDown = (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
     if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopImmediatePropagation();
       finish({ cancelled: true });
     }
   };
@@ -508,6 +542,8 @@ export const ELEMENT_PICKER_START_SCRIPT = `(() => new Promise((resolve) => {
     window.removeEventListener('contextmenu', blockEvent, true);
     window.removeEventListener('click', onClick, true);
     window.removeEventListener('keydown', onKeyDown, true);
+    window.removeEventListener('keyup', blockEvent, true);
+    window.removeEventListener('keypress', blockEvent, true);
     window.removeEventListener('scroll', onRelayout, true);
     window.removeEventListener('resize', onRelayout, true);
     if (document.documentElement) document.documentElement.style.cursor = prevCursor;
@@ -544,9 +580,14 @@ export const ELEMENT_PICKER_START_SCRIPT = `(() => new Promise((resolve) => {
   window.addEventListener('contextmenu', blockEvent, true);
   window.addEventListener('click', onClick, true);
   window.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('keyup', blockEvent, true);
+  window.addEventListener('keypress', blockEvent, true);
   window.addEventListener('scroll', onRelayout, true);
   window.addEventListener('resize', onRelayout, true);
 }))()`
+}
+
+export const ELEMENT_PICKER_START_SCRIPT = buildElementPickerScript()
 
 /** Short badge label for a picked element (e.g. `button.primary-btn` or `#save`). */
 export function pickedElementLabel(picked) {
@@ -592,7 +633,8 @@ export function formatConsoleErrorsMessage(errors, pageUrl = '') {
   const safeUrl = sanitizePreviewUrl(pageUrl)
   const lines = [safeUrl ? `[Browser console errors] (${safeUrl})` : '[Browser console errors]']
   for (const item of list.slice(-CONSOLE_ERRORS_VISIBLE_LIMIT)) {
-    const loc = item.source ? ` (${item.source}${item.line ? `:${item.line}` : ''})` : ''
+    const cleanSrc = sanitizeErrorSource(item.source)
+    const loc = cleanSrc ? ` (${cleanSrc}${item.line ? `:${item.line}` : ''})` : ''
     lines.push(`- ${item.message.replace(/\s+/g, ' ').trim()}${loc}`)
   }
   return lines.join('\n')

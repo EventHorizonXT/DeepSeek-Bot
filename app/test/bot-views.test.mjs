@@ -22,6 +22,7 @@ function fixture({ statePath, zoom = 1, ...extra } = {}) {
       this.loadedUrls = []
       this.reloadCount = 0
       this.zoomFactor = 1
+      this.zoomMode = null
       this.closedCount = 0
       this.closedOptions = []
       this.audioMuted = undefined
@@ -48,6 +49,7 @@ function fixture({ statePath, zoom = 1, ...extra } = {}) {
     canGoForward() { return false }
     isDestroyed() { return false }
     setZoomFactor(factor) { this.zoomFactor = factor }
+    setZoomMode(mode) { this.zoomMode = mode }
     setAudioMuted(muted) { this.audioMuted = muted }
     async loadURL(url) { this.url = url; this.loadedUrls.push(url) }
     reload() { this.reloadCount += 1 }
@@ -1386,16 +1388,20 @@ test('preview operation applies zoom, prefers-color-scheme CDP emulation, and co
   t.after(() => manager.dispose())
   manager.create('a', { tabId: 'P1', url: 'http://localhost:5173' })
   const wc = views[0].webContents
+  assert.equal(wc.zoomMode, 'isolated')
 
-  // Collects console errors from both Electron legacy (5-arg) and object event signatures, ignoring warnings/info.
+  // Collects console errors from both Electron legacy (5-arg) and object event signatures, ignoring warnings/info,
+  // and strips query/hash from http(s) error source URLs.
   wc.emit('console-message', {}, 2, 'just a warning', 10, 'app.js')
-  wc.emit('console-message', {}, 3, 'Uncaught TypeError: boom', 42, 'http://localhost:5173/src/main.js')
-  wc.emit('console-message', { level: 'error', message: 'Failed to fetch', lineNumber: 7, sourceId: 'api.js' })
+  wc.emit('console-message', {}, 3, 'Uncaught TypeError: boom', 42, 'http://localhost:5173/src/main.js?k=redact#top')
+  wc.emit('console-message', { level: 'error', message: 'Failed to fetch', lineNumber: 7, sourceId: 'api.js?v=1' })
   const afterErrors = manager.sync('a')[0]
   assert.equal(afterErrors.consoleErrors.length, 2)
   assert.equal(afterErrors.consoleErrors[0].message, 'Uncaught TypeError: boom')
+  assert.equal(afterErrors.consoleErrors[0].source, 'http://localhost:5173/src/main.js')
   assert.equal(afterErrors.consoleErrors[0].line, 42)
   assert.equal(afterErrors.consoleErrors[1].message, 'Failed to fetch')
+  assert.equal(afterErrors.consoleErrors[1].source, 'api.js')
 
   // Zoom and dark appearance emulation attach debugger and send Emulation.setEmulatedMedia.
   await manager.operate('a', 'preview', { tabId: 'P1', options: { zoom: 1.5, appearance: 'dark' } })
@@ -1453,4 +1459,24 @@ test('preview emulation cleanly resets Bot CDP domains on hold() and absorbs deb
   await assert.doesNotReject(() => manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'light' } }))
   assert.equal(manager.sync('a')[0].previewAppearance, 'system')
   assert.equal(changes.slice(changesBeforeFail).at(-1)?.previewAppearance, 'system')
+
+  // When a Bot CDP session is attached and clearing emulated media fails, appearance stays truthful instead of reporting 'system'.
+  const wc2 = views[0].webContents
+  wc2.debugger.attach = () => { wc2.debugger.attached = true; wc2.debugger.attachCount += 1 }
+  await manager.hold('a', false)
+  const socket2 = await openSocket(await manager.endpoint('a'))
+  t.after(() => socket2.close())
+  await request(socket2, 1, 'Target.attachToTarget', { targetId: entry.tabId, flatten: true })
+  await manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'dark' } })
+  const origSend = wc2.debugger.sendCommand
+  wc2.debugger.sendCommand = async (method, params) => {
+    if (method === 'Emulation.setEmulatedMedia' && params?.features?.length === 0) {
+      throw new Error('Emulation clear failed')
+    }
+    return origSend(method, params)
+  }
+  const changesBeforeClearFail = changes.length
+  await manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'system' } })
+  assert.equal(manager.sync('a')[0].previewAppearance, 'dark')
+  assert.equal(changes.slice(changesBeforeClearFail).at(-1)?.previewAppearance, 'dark')
 })

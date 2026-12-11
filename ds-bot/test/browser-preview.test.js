@@ -14,6 +14,7 @@ import {
   nextAppearance,
   nextZoom,
   pickedElementLabel,
+  sanitizeErrorSource,
   sanitizePreviewUrl,
 } from '../src/client/browser-preview.js'
 
@@ -166,7 +167,7 @@ test('isLocalPreviewUrl detects loopback and explicit-port LAN dev servers while
     'http://192.168.1.24:80',
     'https://10.0.0.8:443',
     'http://172.32.0.1:5173',
-    'file:///Users/demo/index.html',
+    'file:///tmp/demo/index.html',
     'javascript:alert(1)',
     'about:blank',
   ]) {
@@ -212,14 +213,17 @@ test('preview preset cyclers and message formatters produce clean chat context',
 
   const manyErrors = Array.from({ length: 12 }, (_, idx) => ({
     message: `Error #${idx + 1}`,
-    source: 'app.js',
+    source: `http://localhost:5173/src/app.js?sig=redactme-${idx}#frag`,
     line: idx + 1,
   }))
-  const errMsg = formatConsoleErrorsMessage(manyErrors, 'http://localhost:5173/app?api_key=leak')
+  assert.equal(sanitizeErrorSource('http://localhost:5173/app.js?k=1#top'), 'http://localhost:5173/app.js')
+  assert.equal(sanitizeErrorSource('src/app.js?v=2#line'), 'src/app.js')
+  const errMsg = formatConsoleErrorsMessage(manyErrors, 'http://localhost:5173/app?k=leak')
   const errLines = errMsg.split('\n')
   assert.equal(errLines[0], '[Browser console errors] (http://localhost:5173/app)')
   assert.equal(errLines.length - 1, CONSOLE_ERRORS_VISIBLE_LIMIT)
-  assert.match(errLines[1], /Error #5/)
+  assert.match(errLines[1], /Error #5 \(http:\/\/localhost:5173\/src\/app\.js:5\)/)
+  assert.equal(errMsg.includes('redactme'), false, 'console error source query params must be stripped')
   assert.match(errLines.at(-1), /Error #12/)
   assert.equal(formatConsoleErrorsMessage([]), '')
 })
@@ -236,7 +240,7 @@ test('element picker scripts parse cleanly, redact password inputs, and support 
       classList: classes,
       innerText: text,
       value: attrs.value ?? '',
-      style: {},
+      style: { setProperty(k, v) { this[k] = v } },
       children: [],
       parentElement: null,
       getAttribute: (name) => attrs[name] ?? null,
@@ -282,9 +286,11 @@ test('element picker scripts parse cleanly, redact password inputs, and support 
         getPropertyValue: (prop) => (prop === 'display' ? 'flex' : prop === 'font-size' ? '14px' : ''),
       }),
     }
+    let blurred = false
     const fakeDocument = {
       title: 'Demo App',
       documentElement: docEl,
+      activeElement: { blur() { blurred = true } },
       getElementById: () => null,
       createElement: (tag) => createFakeEl(tag),
       createTextNode: (t) => ({ nodeType: 3, textContent: t }),
@@ -294,7 +300,7 @@ test('element picker scripts parse cleanly, redact password inputs, and support 
     const sandbox = {
       window: fakeWindow,
       document: fakeDocument,
-      location: { href: 'http://localhost:5173/demo' },
+      location: { href: 'http://localhost:5173/demo?session=private#hash' },
       requestAnimationFrame: (fn) => { fn(); return 1 },
       cancelAnimationFrame() {},
       CSS: { escape: (v) => String(v) },
@@ -306,14 +312,14 @@ test('element picker scripts parse cleanly, redact password inputs, and support 
     }
     const promise = runInNewContext(ELEMENT_PICKER_START_SCRIPT, sandbox)
     action(winListeners, sandbox)
-    return { result: await promise, sandbox, winListeners }
+    return { result: await promise, sandbox, winListeners, blurred }
   }
 
-  // Case 1: Pick a React-annotated button (non-allowlisted data-token attribute & URL query stripped)
+  // Case 1: Pick a React-annotated button (non-allowlisted attribute & URL query stripped, Enter blocked, activeElement blurred)
   const btn = createFakeEl('button', {
     id: 'cta',
     classes: ['primary'],
-    attrs: { id: 'cta', class: 'primary', 'data-token': 'secret-csrf-token', onclick: 'steal()' },
+    attrs: { id: 'cta', class: 'primary', 'data-csrf': 'redact-me', onclick: 'steal()' },
     text: 'Deploy now',
   })
   btn.__reactFiber$test = {
@@ -321,55 +327,77 @@ test('element picker scripts parse cleanly, redact password inputs, and support 
     _debugSource: { fileName: '/app/src/DeployButton.tsx', lineNumber: 19 },
     return: null,
   }
+  let enterPrevented = false
+  let enterStopped = false
   const pickedRun = await runPicker(btn, (winListeners) => {
+    // Non-Escape keys like Enter must be blocked without ending picking.
+    for (const fn of winListeners.get('keydown') ?? []) {
+      fn({ key: 'Enter', preventDefault() { enterPrevented = true }, stopImmediatePropagation() { enterStopped = true } })
+    }
+    // Synthetic keyboard click at (0,0) with detail=0 must be ignored.
     for (const fn of winListeners.get('click') ?? []) {
-      fn({ clientX: 20, clientY: 30, preventDefault() {}, stopImmediatePropagation() {} })
+      fn({ detail: 0, clientX: 0, clientY: 0, preventDefault() {}, stopImmediatePropagation() {} })
+    }
+    // Real pointer click selects the target.
+    for (const fn of winListeners.get('click') ?? []) {
+      fn({ detail: 1, clientX: 20, clientY: 30, preventDefault() {}, stopImmediatePropagation() {} })
     }
   })
+  assert.equal(pickedRun.blurred, true)
+  assert.equal(enterPrevented, true)
+  assert.equal(enterStopped, true)
   assert.equal(pickedRun.result.cancelled, false)
   assert.equal(pickedRun.result.selector, '#cta')
   assert.equal(pickedRun.result.component, 'DeployButton')
   assert.equal(pickedRun.result.source, '/app/src/DeployButton.tsx:19')
   assert.equal(pickedRun.result.text, 'Deploy now')
-  assert.equal(pickedRun.result.html.includes('secret-csrf-token'), false)
+  assert.equal(pickedRun.result.url, 'http://localhost:5173/demo')
+  assert.equal(pickedRun.result.html.includes('redact-me'), false)
   assert.equal(pickedRun.result.html.includes('onclick'), false)
   assert.equal(pickedRun.result.styles.display, 'flex')
   assert.equal(pickedRun.sandbox.window.__dsbPickerCancel, undefined)
 
-  // Case 2: Sensitive password input and ordinary text/token inputs never leak values
+  // Case 2: Sensitive inputs redact id, ariaLabel, selector, text, and value
   const pwd = createFakeEl('input', {
-    attrs: { type: 'password', value: 'super-secret-token' },
-    text: 'super-secret-token',
+    id: 'user-password-field',
+    attrs: { type: 'password', 'aria-label': 'Master Pass', value: 'hidden-val-1' },
+    text: 'hidden-val-1',
   })
   const pwdRun = await runPicker(pwd, (winListeners) => {
     for (const fn of winListeners.get('click') ?? []) {
-      fn({ clientX: 20, clientY: 30, preventDefault() {}, stopImmediatePropagation() {} })
+      fn({ detail: 1, clientX: 20, clientY: 30, preventDefault() {}, stopImmediatePropagation() {} })
     }
   })
+  assert.equal(pwdRun.result.id, '')
+  assert.equal(pwdRun.result.ariaLabel, '')
+  assert.equal(pwdRun.result.selector, 'input[type="password"]')
   assert.equal(pwdRun.result.text, '')
   assert.equal(pwdRun.result.html, '<input type="password" value="[redacted]">')
 
   const apiKeyInput = createFakeEl('input', {
-    attrs: { type: 'text', name: 'api_key', value: 'sk-live-secret-999', placeholder: 'Enter key' },
+    id: 'bearer-box',
+    attrs: { type: 'text', name: 'api_key', value: 'hidden-val-2', placeholder: 'Enter key' },
   })
   const apiKeyRun = await runPicker(apiKeyInput, (winListeners) => {
     for (const fn of winListeners.get('click') ?? []) {
-      fn({ clientX: 20, clientY: 30, preventDefault() {}, stopImmediatePropagation() {} })
+      fn({ detail: 1, clientX: 20, clientY: 30, preventDefault() {}, stopImmediatePropagation() {} })
     }
   })
+  assert.equal(apiKeyRun.result.id, '')
+  assert.equal(apiKeyRun.result.selector, 'input[type="text"]')
   assert.equal(apiKeyRun.result.text, '')
   assert.equal(apiKeyRun.result.html, '<input type="text" value="[redacted]">')
 
   const plainInput = createFakeEl('input', {
-    attrs: { type: 'text', name: 'username', value: 'alice@private.io', placeholder: 'Your name' },
+    attrs: { type: 'text', name: 'username', value: 'alice@example.invalid', placeholder: 'Your name' },
   })
   const plainInputRun = await runPicker(plainInput, (winListeners) => {
     for (const fn of winListeners.get('click') ?? []) {
-      fn({ clientX: 20, clientY: 30, preventDefault() {}, stopImmediatePropagation() {} })
+      fn({ detail: 1, clientX: 20, clientY: 30, preventDefault() {}, stopImmediatePropagation() {} })
     }
   })
   assert.equal(plainInputRun.result.text, 'Your name')
-  assert.equal(plainInputRun.result.html.includes('alice@private.io'), false)
+  assert.equal(plainInputRun.result.html.includes('alice@example.invalid'), false)
 
   // Case 3: Escape cancels cleanly
   const escRun = await runPicker(btn, (winListeners) => {

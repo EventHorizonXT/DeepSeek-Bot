@@ -194,6 +194,7 @@ export class BotViews {
     view.setVisible(false)
     const contents = view.webContents
     contents.setAudioMuted?.(true)
+    contents.setZoomMode?.('isolated')
     const clients = this.#clients.get(botId) ?? []
     for (const client of clients) {
       if (client.discover) this.#send(client.socket, { method: 'Target.targetCreated', params: { targetInfo: this.#targetInfo(entry) } })
@@ -215,7 +216,18 @@ export class BotViews {
       const message = rawMessage.replace(/\s+/g, ' ').trim().slice(0, 300)
       if (message === '') return
       const rawSource = typeof sourceArg === 'string' ? sourceArg : (typeof event?.sourceId === 'string' ? event.sourceId : '')
-      const source = rawSource.slice(-160)
+      let cleanSource = rawSource
+      if (/^https?:\/\//i.test(rawSource)) {
+        try {
+          const u = new URL(rawSource)
+          cleanSource = `${u.origin}${u.pathname}`
+        } catch {
+          cleanSource = rawSource.split(/[?#]/)[0]
+        }
+      } else {
+        cleanSource = rawSource.split(/[?#]/)[0]
+      }
+      const source = cleanSource.slice(-160)
       const rawLine = typeof lineArg === 'number' ? lineArg : (typeof event?.lineNumber === 'number' ? event.lineNumber : 0)
       const line = Number.isFinite(rawLine) && rawLine > 0 ? Math.trunc(rawLine) : 0
       entry.consoleErrors.push({ message, source, line, at: Date.now() })
@@ -1046,21 +1058,35 @@ export class BotViews {
           entry.previewEmulating = false
           entry.previewAppearance = 'system'
           this.#releaseDebugger(entry)
+          this.#publishTransient(entry)
         }
       }
       return
     }
+    const prevAppearance = entry.previewAppearance
     const wasEmulating = entry.previewEmulating
-    entry.previewEmulating = false
-    entry.previewAppearance = 'system'
     if (wasEmulating && (entry.debuggerAttached || contents.debugger.isAttached?.() === true)) {
+      let cleared = true
       try {
         await contents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] })
-      } catch {}
-      if (gen === entry.previewEmulationGen && !entry.previewEmulating) {
-        this.#releaseDebugger(entry)
+      } catch {
+        cleared = false
       }
+      if (gen !== entry.previewEmulationGen) return
+      if (!cleared && entry.sessions.size > 0) {
+        // Bot still owns the CDP session so we cannot detach; keep the real emulated state.
+        entry.previewEmulating = true
+        entry.previewAppearance = prevAppearance
+        this.#publishTransient(entry)
+        return
+      }
+      entry.previewEmulating = false
+      entry.previewAppearance = 'system'
+      this.#releaseDebugger(entry)
+      return
     }
+    entry.previewEmulating = false
+    entry.previewAppearance = 'system'
   }
 
   #releaseDebugger(entry, { resetForPreview = false } = {}) {

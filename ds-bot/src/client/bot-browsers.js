@@ -8,6 +8,7 @@
 // stays the same) but hidden.
 
 import { READ_PAGE_SCRIPT } from './read-page.js'
+import { sanitizeErrorSource } from './browser-preview.js'
 import { setEntry, sharedMap } from './shared-map.js'
 import { STORAGE } from './storage.js'
 
@@ -370,7 +371,7 @@ export function createBotBrowsers({ bridge, createSource, storage = globalThis.l
       if (level !== 3 && level !== 'error') return
       const message = String(event?.message ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
       if (message === '') return
-      const source = String(event?.sourceId ?? '').slice(-160)
+      const source = sanitizeErrorSource(String(event?.sourceId ?? '')).slice(-160)
       const rawLine = Number(event?.line ?? event?.lineNumber ?? 0)
       const line = Number.isFinite(rawLine) && rawLine > 0 ? Math.trunc(rawLine) : 0
       const prev = Array.isArray(pages.getSnapshot()[tabId]?.consoleErrors) ? pages.getSnapshot()[tabId].consoleErrors : []
