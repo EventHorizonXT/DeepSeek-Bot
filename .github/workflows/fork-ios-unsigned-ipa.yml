@@ -14,6 +14,16 @@ on:
         required: false
         default: ''
         type: string
+      runner:
+        description: GitHub macOS runner label (Intel avoids arm64 queue capacity limits)
+        required: false
+        default: macos-26-intel
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-15-intel
+          - macos-latest
+          - macos-15
 
 permissions:
   contents: read
@@ -26,7 +36,7 @@ jobs:
   build-unsigned-ipa:
     name: Build unsigned iOS IPA (arm64 Release)
     if: github.repository != 'Fei-Craft/DS-Bot'
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 60
     env:
       # CocoaPods normalizes paths as UTF-8; a C locale fails `pod install`.
@@ -70,8 +80,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/Library/Caches/CocoaPods
-          key: fork-cocoapods-${{ runner.os }}-${{ hashFiles('mobile/package-lock.json', 'mobile/app.json', 'mobile/ios/Podfile') }}
-          restore-keys: fork-cocoapods-${{ runner.os }}-
+          key: fork-cocoapods-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mobile/package-lock.json', 'mobile/app.json', 'mobile/ios/Podfile') }}
+          restore-keys: fork-cocoapods-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install CocoaPods
         working-directory: mobile/ios
