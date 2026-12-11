@@ -1810,6 +1810,7 @@ export function install(rt) {
       state.switching,
       state.questions,
       state.views,
+      state.resolvedViews,
       state.closedCards,
       state.closedCardSeqs,
       state.exchangeTurns,
@@ -2132,6 +2133,7 @@ export function install(rt) {
         for (const part of parts) {
           delete state.questions[part]
           if (state.views !== undefined) delete state.views[part]
+          if (state.resolvedViews !== undefined) delete state.resolvedViews[part]
           if (state.closedCards !== undefined) delete state.closedCards[part]
           if (state.closedCardSeqs !== undefined) delete state.closedCardSeqs[part]
           delete state.exchangeTurns[part]
