@@ -4256,6 +4256,70 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
     settingsHarness.unmount()
     stopSub()
   }
+
+  // 19. A failing cold lazy import of reconciliation helpers must not discard a successful
+  //     host sign-out or leave stale signed-in state, while genuine RPC failures still reject.
+  {
+    let signOutCalls = 0
+    let resolveSignOut
+    let rejectLoader
+    let refreshModelsCalls = 0
+    let afterCalls = 0
+    const busUpdates = []
+    let hostView = { status: 'credential-stored', links: {}, attempt: null }
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-state') return { available: true, view: hostView }
+      if (ep === 'engine-account-signout') {
+        signOutCalls += 1
+        return new Promise((resolve) => { resolveSignOut = resolve })
+      }
+      return {}
+    })
+    const bridge = mod.createDesktopAccountBridge({
+      call: (ep, body) => sandbox.__testCall(ep, body),
+      after: async (p) => { afterCalls += 1; return p },
+      refreshModels: async () => { refreshModelsCalls += 1 },
+      loadOpen: () => new Promise((_, reject) => { rejectLoader = reject }),
+    })
+    const stopWatch = mod.subscribeDesktopAccountState(reply => busUpdates.push(reply))
+    await bridge.refresh()
+    assert.equal(bridge.account.getSnapshot().view?.status, 'credential-stored')
+    busUpdates.length = 0
+    refreshModelsCalls = 0
+
+    const signOutPromise = bridge.signInEntry().inject().signOut()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.ok(rejectLoader && resolveSignOut, 'signOut dispatched both RPC and cold helper loader')
+    // Reject the cold helper chunk BEFORE the host RPC settles.
+    rejectLoader(new Error('synthetic chunk load failure'))
+    await new Promise(resolve => setTimeout(resolve, 10))
+    hostView = { status: 'signed-out', links: {}, attempt: null }
+    resolveSignOut({ available: true, view: hostView })
+
+    const signOutReply = await signOutPromise
+    assert.equal(signOutReply.view?.status, 'signed-out')
+    assert.equal(signOutCalls, 1, 'sign-out RPC must not be resent on helper chunk failure')
+    assert.equal(bridge.account.getSnapshot().view?.status, 'signed-out', 'account source reflects signed-out')
+    assert.equal(busUpdates.at(-1)?.view?.status, 'signed-out', 'accountBus broadcasts signed-out')
+    assert.equal(refreshModelsCalls, 1, 'sign-out still triggers model refresh')
+    assert.equal(afterCalls, 1, 'sign-out still invokes after callback')
+    stopWatch()
+
+    // Genuine host RPC rejection must still reject to the caller.
+    const failingBridge = mod.createDesktopAccountBridge({
+      call: async (ep) => {
+        if (ep === 'engine-account-signout') throw new Error('host signout failed')
+        return { available: true, view: { status: 'credential-stored', links: {}, attempt: null } }
+      },
+      after: p => p,
+      loadOpen: () => Promise.reject(new Error('synthetic chunk load failure')),
+    })
+    await assert.rejects(
+      () => failingBridge.signInEntry().inject().signOut(),
+      /host signout failed/,
+      'genuine RPC failure still propagates',
+    )
+  }
 })
 
 test('OpenDocumentAction, DefaultPermissionPresetItem, WebSearch empty schema fields, and CredentialRefRow reveal toggle', async () => {

@@ -2,7 +2,7 @@
 // and lazy sign-in surfaces without inflating cold-start JS.
 
 const BUS_KEY = Symbol.for('ds-bot.desktopAccountBus')
-const TERMINAL = new Set(['cancelled', 'failed', 'expired', 'succeeded'])
+const TERMINAL = /^(cancelled|failed|expired|succeeded)$/
 
 export const accountBus = globalThis[BUS_KEY] ?? (globalThis[BUS_KEY] = {
   state: null,
@@ -44,7 +44,7 @@ export function publishDesktopAccountState(reply, meta = {}) {
   const nextView = reply.view
   const next = nextView?.attempt
   const nextId = next?.id
-  const isTerminal = Boolean(next && TERMINAL.has(next.phase))
+  const isTerminal = Boolean(next && TERMINAL.test(next.phase))
   const wasIn = prevView?.status === 'credential-stored'
   const isIn = nextView?.status === 'credential-stored'
   if (meta?.cancelAttemptId) suppressAttempt(meta.cancelAttemptId)

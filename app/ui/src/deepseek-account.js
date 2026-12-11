@@ -24,14 +24,11 @@ const ACCOUNT_COPY = {
 }
 
 const accountPayload = () => ({ locale: language(), timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60 })
-const loadOpen = () => import('./deepseek-account-open.js')
-const loopbackOrigin = () => {
-  const origin = typeof window !== 'undefined' ? window.location?.origin : ''
-  return typeof origin === 'string' && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(origin) ? origin : undefined
-}
+const defaultLoadOpen = () => import('./deepseek-account-open.js')
 
-export function createDesktopAccountBridge({ call, after, work, refreshModels }) {
+export function createDesktopAccountBridge({ call, after, work, refreshModels, loadOpen = defaultLoadOpen }) {
   const bridgeId = Symbol('desktop-account-bridge')
+  const safeLoadOpen = () => Promise.resolve().then(loadOpen).catch(() => null)
   const account = createSource({ available: null, view: null })
   const theme = createSource({ dark: typeof document !== 'undefined' && document.body?.hasAttribute?.('data-ds-dark-theme') === true })
   const slots = { state: null, details: null }
@@ -57,7 +54,7 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
     const becameIn = prev.view?.status !== 'credential-stored' && next.view?.status === 'credential-stored'
     if (changed) account.set(next)
     if (broadcast && (changed || mutation || cancelAttemptId || accountBus.state === null)) {
-      publishDesktopAccountState(reply, { source: bridgeId, ...(mutation ? { mutation: true } : {}), ...(cancelAttemptId ? { cancelAttemptId } : {}) })
+      publishDesktopAccountState(reply, { source: bridgeId, mutation, cancelAttemptId })
     }
     if (becameIn) {
       void Promise.resolve(refreshModels?.()).catch(() => {})
@@ -78,17 +75,28 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
 
   const startSignIn = async ({ isIntentValid } = {}) => {
     const startToken = beginSignInStart()
-    const origin = loopbackOrigin()
-    const [reply, { reconcileBridgeStartReply }] = await Promise.all([
+    const rawOrigin = typeof window !== 'undefined' ? window.location?.origin : ''
+    const origin = typeof rawOrigin === 'string' && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(rawOrigin) ? rawOrigin : undefined
+    const [reply, ops] = await Promise.all([
       call('engine-account-signin', { ...(origin ? { callbackOrigin: origin } : {}), loginSource: 'desktop', ...accountPayload() }),
-      loadOpen(),
+      safeLoadOpen(),
     ])
-    return reconcileBridgeStartReply({ startToken, reply, isIntentValid, call, applyReply, refresh, bumpRevision })
+    if (ops) return ops.reconcileBridgeStartReply({ startToken, reply, isIntentValid, call, applyReply, refresh, bumpRevision })
+    bumpRevision()
+    await refresh()
+    return typeof isIntentValid === 'function' && !isIntentValid() ? { ...reply, stale: true } : reply
   }
 
   const runMutation = async (endpoint, payload, startEpoch, targetId, applyMeta) => {
-    const [reply, { reconcileBridgeMutation }] = await Promise.all([call(endpoint, payload), loadOpen()])
-    return reconcileBridgeMutation({ startEpoch, targetId, reply, applyReply, refresh, bumpRevision, applyMeta })
+    const [reply, ops] = await Promise.all([call(endpoint, payload), safeLoadOpen()])
+    if (ops) return ops.reconcileBridgeMutation({ startEpoch, targetId, reply, applyReply, refresh, bumpRevision, applyMeta })
+    bumpRevision()
+    if (accountBus.epoch === startEpoch && !accountBus.state?.view?.attempt?.id) {
+      applyReply(reply, applyMeta)
+    } else {
+      await refresh()
+    }
+    return reply
   }
 
   const cancelSignIn = (attemptId) => {
