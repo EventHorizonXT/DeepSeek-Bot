@@ -1010,11 +1010,15 @@ test('Thread Map stays inside the right sidebar Side App surface without adding 
     scopeId: 'b1',
     sessionId: 's1',
     turns: [
-      makeTurn(1, '帮我排查 OAuth token 刷新死循环的问题，刷新页面后反复 401', '现在的班底：Bots: - Chief'),
-      makeTurn(2, '顺便问一下 CI 端口冲突怎么修', '收到：顺便问一下 CI 端口冲突怎么修。还有别的要我盯的？'),
+      makeTurn(1, '帮我排查 OAuth token 刷新死循环的问题，刷新页面后反复 401', '好的'),
+      makeTurn(2, '顺便问一下 CI 端口冲突怎么修', '收到：CI 端口冲突怎么修\n还有别的要我盯的吗？'),
+      makeTurn(3, '请帮我确认单飞锁方案', '单飞锁让并发 401 复用同一刷新请求。'),
     ],
   })
   assert.equal(map.nodes[0].title, '排查 OAuth token 刷新死循环的问题')
-  assert.equal(map.nodes[0].summary.includes('现在的班底'), false)
-  assert.equal(map.nodes[1].summary.includes('还有别的要我盯的'), false)
+  assert.equal(map.nodes[0].summary, '', 'polite-prefix prompt must not duplicate as summary when reply is too short')
+  assert.equal(map.nodes[1].title, 'CI 端口冲突怎么修')
+  assert.equal(map.nodes[1].summary, '', 'reply echoing user prompt across lines must be dropped instead of duplicated')
+  assert.equal(map.nodes[2].title, '确认单飞锁方案')
+  assert.equal(map.nodes[2].summary, '单飞锁让并发 401 复用同一刷新请求')
 })

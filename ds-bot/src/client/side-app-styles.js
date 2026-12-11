@@ -178,15 +178,15 @@ export const SIDE_APP_CSS = `
 .bt-cmap-row-head{position:relative;display:flex;align-items:baseline;gap:8px;min-width:0}
 .bt-cmap-dot-anchor{position:absolute;left:0;top:9px;width:1px;height:1px;pointer-events:none}
 .bt-cmap-row-title{flex:1;min-width:0;font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.bt-cmap-row:hover .bt-cmap-row-title,.bt-cmap-row:focus-within .bt-cmap-row-title{mask-image:linear-gradient(to left,transparent 24px,#000 44px)}
+.bt-cmap-row.has-acts:hover .bt-cmap-row-title,.bt-cmap-row.has-acts:focus-within .bt-cmap-row-title{mask-image:linear-gradient(to left,transparent 24px,#000 44px)}
 .bt-cmap-row.is-side .bt-cmap-row-title{color:var(--bt-ink-2)}
 .bt-cmap-row.is-side:hover .bt-cmap-row-title{color:var(--bt-ink)}
 .bt-cmap-row-sum{font-size:12px;line-height:17px;color:var(--bt-ink-3);display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .bt-cmap-turn{flex:none;font-size:11px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity .12s ease,color .12s ease}
 .bt-cmap-row.is-now .bt-cmap-turn,.bt-cmap-row.is-selected .bt-cmap-turn,.bt-cmap-goal:hover .bt-cmap-turn{color:var(--bt-accent)}
 .bt-cmap-row-acts{position:absolute;top:4px;right:4px;display:inline-flex;align-items:center;gap:1px;background:transparent;opacity:0;pointer-events:none;transition:opacity .12s ease}
-.bt-cmap-row:hover .bt-cmap-row-acts,.bt-cmap-row:focus-within .bt-cmap-row-acts{opacity:1;pointer-events:auto}
-.bt-cmap-row:hover .bt-cmap-turn,.bt-cmap-row:focus-within .bt-cmap-turn{opacity:0}
+.bt-cmap-row.has-acts:hover .bt-cmap-row-acts,.bt-cmap-row.has-acts:focus-within .bt-cmap-row-acts{opacity:1;pointer-events:auto}
+.bt-cmap-row.has-acts:hover .bt-cmap-turn,.bt-cmap-row.has-acts:focus-within .bt-cmap-turn{opacity:0}
 
 /* Quiet typographic metadata (no pill soup) */
 .bt-cmap-row-meta{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:0 8px 6px;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
@@ -198,8 +198,10 @@ export const SIDE_APP_CSS = `
 
 /* Minimal native checklist (To-dos tab) */
 .bt-cmap-todos-wrap{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
-.bt-cmap-add{flex:none;display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 12px;border-bottom:.5px solid var(--bt-line);box-sizing:border-box}
-.bt-cmap-add-ico{flex:none;display:inline-flex;color:var(--bt-ink-3)}
+.bt-cmap-add{flex:none;display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 12px;border-bottom:.5px solid var(--bt-line);box-sizing:border-box;transition:border-color .12s ease,box-shadow .12s ease}
+.bt-cmap-add:focus-within{border-bottom-color:var(--bt-accent);box-shadow:inset 0 -1px 0 var(--bt-accent)}
+.bt-cmap-add-ico{flex:none;display:inline-flex;color:var(--bt-ink-3);transition:color .12s ease}
+.bt-cmap-add:focus-within .bt-cmap-add-ico{color:var(--bt-accent)}
 .bt-cmap-add-ico svg{width:14px;height:14px}
 .bt-cmap-add-in{flex:1;min-width:0;height:30px;padding:0;border:0;background:transparent;color:var(--bt-ink);font:inherit;font-size:13px;line-height:18px;outline:none}
 .bt-cmap-add-in::placeholder{color:var(--bt-ink-3)}
@@ -232,8 +234,9 @@ export const SIDE_APP_CSS = `
 .bt-cmap-todo:hover .bt-cmap-todo-acts,.bt-cmap-todo:focus-within .bt-cmap-todo-acts{opacity:1}
 .bt-cmap-act{width:24px;height:24px;padding:0;border:0;border-radius:6px;background:none;color:var(--bt-ink-3);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .12s ease,color .12s ease}
 .bt-cmap-act svg{width:13px;height:13px}
-.bt-cmap-act:hover{background:var(--bt-active);color:var(--bt-ink)}
-.bt-cmap-act-del:hover{color:var(--bt-danger)}
+.bt-cmap-act:hover:not(:disabled){background:var(--bt-active);color:var(--bt-ink)}
+.bt-cmap-act-del:hover:not(:disabled){color:var(--bt-danger)}
+.bt-cmap-act:disabled{opacity:.4;cursor:default}
 
 /* Quiet skeleton state */
 .bt-cmap-skel{padding:14px 12px;display:flex;flex-direction:column;gap:14px}
@@ -247,11 +250,12 @@ export const SIDE_APP_CSS = `
 @media (hover:none){
   .bt-cmap-row-acts,.bt-cmap-todo-acts{opacity:1;pointer-events:auto}
   .bt-cmap-row-acts{position:static;padding:0 8px 4px;background:transparent}
-  .bt-cmap-row:hover .bt-cmap-turn,.bt-cmap-row:focus-within .bt-cmap-turn{opacity:1}
+  .bt-cmap-row.has-acts:hover .bt-cmap-row-title,.bt-cmap-row.has-acts:focus-within .bt-cmap-row-title{mask-image:none}
+  .bt-cmap-row.has-acts:hover .bt-cmap-turn,.bt-cmap-row.has-acts:focus-within .bt-cmap-turn{opacity:1}
   .bt-cmap-act{width:32px;height:32px}
 }
 @media (prefers-reduced-motion:reduce){
   .bt-cmap-cb svg,.bt-cmap-skel-dot,.bt-cmap-skel-bar{animation:none}
-  .bt-cmap-goal,.bt-cmap-row,.bt-cmap-edge,.bt-cmap-pt,.bt-cmap-turn,.bt-cmap-row-acts{transition:none}
+  .bt-cmap-goal,.bt-cmap-row,.bt-cmap-edge,.bt-cmap-stub,.bt-cmap-pt,.bt-cmap-turn,.bt-cmap-row-acts,.bt-cmap-meta-btn,.bt-cmap-add,.bt-cmap-add-ico,.bt-cmap-todo,.bt-cmap-cb,.bt-cmap-todo-acts,.bt-cmap-act{transition:none}
 }
 `

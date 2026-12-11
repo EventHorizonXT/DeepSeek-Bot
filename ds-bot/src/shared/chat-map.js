@@ -151,9 +151,8 @@ function addTokens(target, source, limit = 140) {
   }
 }
 
-const LEAD_FILLER_RE = /^(?:请帮我|麻烦帮我|可以帮我|能不能帮我|帮我|麻烦|请问|那先|先把|先帮我|please\s+(?:help me\s+)?|can you\s+|could you\s+|help me\s+)/iu
+const LEAD_FILLER_RE = /^(?:请帮我|麻烦帮我|可以帮我|能不能帮我|帮我|麻烦|请问|问一下|问下|看一下|看下|那先|先把|先帮我|please\s+(?:help me\s+)?|can you\s+|could you\s+|help me\s+)/iu
 const REPLY_FILLER_RE = /^(?:好的|好|收到|明白了|没问题|可以|嗯|ok(?:ay)?|sure|got it|understood)[,，:：!！\s]+/iu
-const LOW_SIGNAL_REPLY_RE = /^(?:现在的班底[:：]|收到[:：].*还有别的要我盯的)/u
 
 function stripPivotPrefix(text) {
   return String(text ?? '')
@@ -182,13 +181,22 @@ function makeTitleFromTurn(turn, fallbackIndex) {
 }
 
 function makeSummaryFromTurn(turn, title) {
+  const titleFp = normalizeFingerprint(title)
+  const strippedPrompt = stripPivotPrefix(turn?.prompt ?? '') || String(turn?.prompt ?? '')
+  const promptFp = normalizeFingerprint(strippedPrompt)
   const rawReply = String(turn?.response ?? '').trim()
-  if (rawReply && !LOW_SIGNAL_REPLY_RE.test(rawReply)) {
+  if (rawReply) {
     const response = cleanSentence(rawReply.replace(REPLY_FILLER_RE, ''), 68)
-    if (response && response.length >= 6 && normalizeFingerprint(response) !== normalizeFingerprint(title)) return response
+    const respFp = normalizeFingerprint(response)
+    const echoesPrompt = respFp === titleFp
+      || respFp === promptFp
+      || (titleFp.length >= 6 && respFp.startsWith(titleFp))
+      || (promptFp.length >= 6 && respFp.startsWith(promptFp))
+    if (response && response.length >= 6 && !echoesPrompt) return response
   }
-  const prompt = cleanSentence(turn?.prompt ?? '', 68)
-  if (prompt && prompt.length >= 6 && normalizeFingerprint(prompt) !== normalizeFingerprint(title) && !normalizeFingerprint(prompt).startsWith(normalizeFingerprint(title))) {
+  const prompt = cleanSentence(strippedPrompt, 68)
+  const cleanPromptFp = normalizeFingerprint(prompt)
+  if (prompt && prompt.length >= 6 && cleanPromptFp !== titleFp && (!titleFp || !cleanPromptFp.includes(titleFp))) {
     return prompt
   }
   return ''

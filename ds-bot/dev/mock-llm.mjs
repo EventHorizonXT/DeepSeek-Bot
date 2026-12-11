@@ -188,18 +188,20 @@ function decide(body) {
       return clip(base, n)
     }
     const cleanReply = s => String(s ?? '')
-      .replace(/^(?:收到[:：].*还有别的要我盯的[？?]?|现在的班底[:：][\s\S]*)$/, '')
+      .replace(/^(?:收到[:：][\s\S]*还有别的要我盯的吗?[？?]?|现在的班底[:：][\s\S]*)$/, '')
       .replace(/^(?:好的|好|收到|明白了|没问题|sure|got it)[，,:：\s]+/i, '')
       .trim()
     for (let i = 0; i < parsedTurns.length; i += 1) {
       const item = parsedTurns[i]
       const id = `n${i + 1}`
       const isLast = i === parsedTurns.length - 1
-      const strippedUser = (item.userLine || item.asstLine || `Turn ${item.turn}`)
+      const rawTitleSource = item.userLine || item.asstLine || `Turn ${item.turn}`
+      const strippedUser = rawTitleSource
         .replace(/^(?:顺便问一下|顺便看下|顺便|对了|另外|回到刚才的?|回到之前的?|回到|继续刚才的?|btw[,:]?\s*|back to\s*)/i, '')
         .replace(/^[，,：:\s]+/, '')
         .replace(/^(?:请帮我|麻烦帮我|帮我|麻烦|请问|please\s+|help me\s+)/i, '')
-      const title = concise(strippedUser, 30)
+        .trim()
+      const title = concise(strippedUser || rawTitleSource, 30)
       const cleanedAsst = cleanReply(item.asstLine)
       const summary = cleanedAsst ? concise(cleanedAsst, 52) : ''
       if (i === 0) {

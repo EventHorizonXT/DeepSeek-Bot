@@ -225,6 +225,7 @@ function FlowNodeRow({
     'bt-cmap-row',
     laneToneClass(node.lane),
     isSide ? 'is-side' : 'is-main',
+    !readOnly ? 'has-acts' : '',
     dimmed ? 'is-dim' : '',
     isSelected ? 'is-selected' : '',
     isInView ? 'is-now' : '',
@@ -282,6 +283,7 @@ function FlowNodeRow({
           ? h('button', {
               type: 'button',
               className: 'bt-cmap-meta-btn',
+              'aria-expanded': !isCollapsed,
               onClick: (event) => { event.stopPropagation(); onToggleCollapse(node.branchId) },
             }, isCollapsed
               ? t('+{count} hidden', { count: hiddenCount })
@@ -601,9 +603,9 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
   const focusRailNodeId = selectedNodeId ?? inViewNodeId
   const prevActiveTurnRef = useRef(activeTurn)
   useEffect(() => {
-    if (prevActiveTurnRef.current === activeTurn) return
+    const prev = prevActiveTurnRef.current
     prevActiveTurnRef.current = activeTurn
-    setSelectedNodeId(null)
+    if (prev !== null && activeTurn !== null && prev !== activeTurn) setSelectedNodeId(null)
   }, [activeTurn])
 
   const registerAnchor = useCallback((id, el) => {
