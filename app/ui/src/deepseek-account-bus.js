@@ -23,6 +23,7 @@ export function authorizeUrlWithTheme(authorizeUrl, colorScheme = currentColorSc
 
 const ACCOUNT_BUS_KEY = Symbol.for('ds-bot.desktopAccountBus')
 const MAX_TRACKED_ATTEMPT_IDS = 32
+const ACTIVE_ATTEMPT_PHASES = new Set(['initializing', 'waiting-browser', 'exchanging', 'committing'])
 const TERMINAL_ATTEMPT_PHASES = new Set(['cancelled', 'failed', 'expired', 'succeeded'])
 
 const accountBus = globalThis[ACCOUNT_BUS_KEY] ?? (globalThis[ACCOUNT_BUS_KEY] = {
@@ -69,6 +70,20 @@ export function isEligibleAutoOpenView(view, expectedAttemptId) {
   if (!att || typeof att.id !== 'string' || att.id === '' || att.phase !== 'waiting-browser') return false
   if (expectedAttemptId !== undefined && att.id !== expectedAttemptId) return false
   return typeof att.authorizeUrl === 'string' && att.authorizeUrl.trim() !== ''
+}
+
+export function isMutationReplyObsolete(startedEpoch, targetAttemptId) {
+  if (accountBus.mutationEpoch !== startedEpoch) return true
+  const curView = accountBus.state?.view
+  const curAttempt = curView?.attempt ?? null
+  if (
+    curAttempt?.id
+    && ACTIVE_ATTEMPT_PHASES.has(curAttempt.phase)
+    && (targetAttemptId === undefined || curAttempt.id !== targetAttemptId)
+  ) {
+    return true
+  }
+  return targetAttemptId !== undefined && curView?.status === 'credential-stored'
 }
 
 /**

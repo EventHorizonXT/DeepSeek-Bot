@@ -3296,6 +3296,148 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
     modalHarness.unmount()
     stopSub()
   }
+
+  // 8. Sidebar sign-out held behind after() roster refresh must not clear or suppress a newer
+  //    attempt B started in Settings while the roster refresh is pending.
+  {
+    const opened = []
+    let releaseRosterRefresh
+    let hostView = { status: 'credential-stored', links: { usageUrl: '', topUpUrl: '' }, attempt: null }
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-signout') {
+        hostView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: null }
+        return { available: true, view: hostView }
+      }
+      if (ep === 'engine-account-signin') {
+        hostView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-after-signout-B', phase: 'initializing' } }
+        return { available: true, view: hostView }
+      }
+      if (ep === 'engine-account-state') {
+        return { available: true, view: hostView }
+      }
+      return {}
+    })
+    sandbox.window.open = (url, target, features) => { opened.push([url, target, features]) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    const bridge = mod.createDesktopAccountBridge({
+      call: (ep, body) => sandbox.__testCall(ep, body),
+      after: promise => promise.then(async (value) => {
+        await new Promise((resolve) => { releaseRosterRefresh = resolve })
+        return value
+      }),
+    })
+    const stopSub = bridge.subscribeExternal()
+    await bridge.refresh()
+    assert.equal(bridge.account.getSnapshot().view?.status, 'credential-stored')
+
+    // Start sidebar sign-out; sign-out RPC completes, while after() roster refresh stays held.
+    const signOutPromise = bridge.signInEntry().inject().signOut()
+    await new Promise(resolve => setTimeout(resolve, 15))
+    assert.ok(releaseRosterRefresh, 'roster refresh inside after() is pending')
+    assert.equal(bridge.account.getSnapshot().view?.status, 'signed-out', 'sign-out state applies before roster refresh finishes')
+
+    // Settings mounts on the signed-out host and starts attempt B (initializing).
+    const settingsHarness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    settingsHarness.render({ readOnly: false })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let settingsTree = settingsHarness.render({ readOnly: false })
+    findAll(settingsTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 15))
+    settingsTree = settingsHarness.render({ readOnly: false })
+    assert.match(textOf(settingsTree), /Starting sign in/i)
+
+    // Release the held roster refresh; attempt B must survive, keep polling, open once, and show manual link.
+    releaseRosterRefresh()
+    await signOutPromise
+    await new Promise(resolve => setTimeout(resolve, 15))
+    settingsTree = settingsHarness.render({ readOnly: false })
+    assert.match(textOf(settingsTree), /Starting sign in/i, 'releasing after() must not clear attempt B')
+
+    hostView = {
+      status: 'signed-out',
+      links: { usageUrl: '', topUpUrl: '' },
+      attempt: { id: 'att-after-signout-B', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=B-signout' },
+    }
+    await new Promise(resolve => setTimeout(resolve, 380))
+    settingsTree = settingsHarness.render({ readOnly: false })
+    assert.deepEqual(opened, [['https://platform.deepseek.com/dsh/authorize?s=B-signout&theme=light', '_blank', 'noopener,noreferrer']])
+    assert.equal(findAll(settingsTree, n => n.type === 'a' && n.props?.href === 'https://platform.deepseek.com/dsh/authorize?s=B-signout&theme=light').length, 1)
+    settingsHarness.unmount()
+    stopSub()
+  }
+
+  // 9. Delayed Settings cancel reply for A arriving after Settings closed and modal started B
+  //    must not clear or suppress B.
+  {
+    const opened = []
+    let resolveCancelA
+    let hostView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-old-A', phase: 'initializing' } }
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-cancel') {
+        return new Promise((resolve) => { resolveCancelA = resolve })
+      }
+      if (ep === 'engine-account-signin') {
+        hostView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-new-B', phase: 'initializing' } }
+        return { available: true, view: hostView }
+      }
+      if (ep === 'engine-account-state') {
+        return { available: true, view: hostView }
+      }
+      return {}
+    })
+    sandbox.window.open = (url, target, features) => { opened.push([url, target, features]) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+
+    const settingsHarness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    settingsHarness.render({ readOnly: false })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    const settingsTree = settingsHarness.render({ readOnly: false })
+    findAll(settingsTree, n => n.type === 'button' && /Cancel/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.ok(resolveCancelA, 'Settings cancel for A is in flight')
+    settingsHarness.unmount()
+
+    // Modal opens and starts fresh attempt B while Settings' cancel reply for A is still in flight.
+    hostView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: null }
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const stopSub = bridge.subscribeExternal()
+    const entry = bridge.signInEntry()
+    const injected = entry.inject()
+    const Modal = entry.component
+    const modalProps = {
+      useAccount: sel => sel(injected.hooks.account.getSnapshot()),
+      refresh: injected.refresh,
+      startSignIn: injected.startSignIn,
+      cancelSignIn: injected.cancelSignIn,
+      complete: () => {},
+    }
+    const modalHarness = createHarness(Modal, modalProps)
+    modalHarness.render(modalProps)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let modalTree = modalHarness.render(modalProps)
+    findAll(modalTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 15))
+    modalTree = modalHarness.render(modalProps)
+    assert.equal(bridge.account.getSnapshot().view?.attempt?.id, 'att-new-B')
+
+    // Delayed cancel reply for A arrives; attempt B must remain intact and poll to waiting-browser.
+    resolveCancelA({ available: true, view: { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-old-A', phase: 'cancelled' } } })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    modalTree = modalHarness.render(modalProps)
+    assert.equal(bridge.account.getSnapshot().view?.attempt?.id, 'att-new-B', 'delayed cancel reply for A must not overwrite B')
+
+    hostView = {
+      status: 'signed-out',
+      links: { usageUrl: '', topUpUrl: '' },
+      attempt: { id: 'att-new-B', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=B-cancel' },
+    }
+    await new Promise(resolve => setTimeout(resolve, 380))
+    modalTree = modalHarness.render(modalProps)
+    assert.deepEqual(opened, [['https://platform.deepseek.com/dsh/authorize?s=B-cancel&theme=light', '_blank', 'noopener,noreferrer']])
+    assert.equal(findAll(modalTree, n => n.type === 'a' && n.props?.href === 'https://platform.deepseek.com/dsh/authorize?s=B-cancel&theme=light').length, 1)
+    modalHarness.unmount()
+    stopSub()
+  }
 })
 
 test('OpenDocumentAction, DefaultPermissionPresetItem, WebSearch empty schema fields, and CredentialRefRow reveal toggle', async () => {

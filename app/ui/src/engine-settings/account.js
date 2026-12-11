@@ -12,6 +12,7 @@ import {
   getDesktopAccountState,
   isDesktopAttemptSuppressed,
   isEligibleAutoOpenView,
+  isMutationReplyObsolete,
   publishDesktopAccountState,
   subscribeDesktopAccountState,
   suppressDesktopAttemptAutoOpen,
@@ -362,18 +363,23 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     intentGenRef.current += 1
     pendingAutoOpenAttemptId.current = null
     suppressDesktopAttemptAutoOpen(attemptId)
-    bumpDesktopAccountMutationEpoch()
+    const startEpoch = bumpDesktopAccountMutationEpoch()
     setBusy(true)
     setError('')
     try {
       const reply = await call('engine-account-cancel', { attemptId })
-      if (reply && typeof reply === 'object') {
-        accountCache = reply
-        publishDesktopAccountState(reply, { source: 'settings', mutation: true })
-        if (mounted.current) setData(reply)
+      if (!isMutationReplyObsolete(startEpoch, attemptId)) {
+        if (reply && typeof reply === 'object') {
+          accountCache = reply
+          publishDesktopAccountState(reply, { source: 'settings', mutation: true })
+          if (mounted.current) setData(reply)
+        }
+        loadSeq.current += 1
+        if (mounted.current) await load()
+      } else if (mounted.current) {
+        loadSeq.current += 1
+        await load()
       }
-      loadSeq.current += 1
-      if (mounted.current) await load()
     } catch (failure) {
       if (mounted.current) setError(hostText(failure?.message ?? String(failure)))
     } finally {
@@ -401,7 +407,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     if (busy || readOnly) return
     intentGenRef.current += 1
     pendingAutoOpenAttemptId.current = null
-    bumpDesktopAccountMutationEpoch()
+    const startEpoch = bumpDesktopAccountMutationEpoch()
     setBusy(true)
     setError('')
     try {
@@ -409,14 +415,20 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
         locale: language(),
         timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
       })
-      if (reply && typeof reply === 'object') {
-        accountCache = reply
-        publishDesktopAccountState(reply, { source: 'settings', mutation: true })
-        if (mounted.current) setData(reply)
+      if (!isMutationReplyObsolete(startEpoch)) {
+        if (reply && typeof reply === 'object') {
+          accountCache = reply
+          publishDesktopAccountState(reply, { source: 'settings', mutation: true })
+          if (mounted.current) setData(reply)
+        }
+        if (mounted.current) setSignOutPrompt(null)
+        loadSeq.current += 1
+        if (mounted.current) await load()
+      } else if (mounted.current) {
+        setSignOutPrompt(null)
+        loadSeq.current += 1
+        await load()
       }
-      if (mounted.current) setSignOutPrompt(null)
-      loadSeq.current += 1
-      if (mounted.current) await load()
     } catch (failure) {
       if (mounted.current) setError(hostText(failure?.message ?? String(failure)))
     } finally {

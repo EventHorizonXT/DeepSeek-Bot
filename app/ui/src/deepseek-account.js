@@ -12,6 +12,7 @@ import {
   getDesktopAccountMutationEpoch,
   getDesktopAccountState,
   isDesktopAttemptSuppressed,
+  isMutationReplyObsolete,
   publishDesktopAccountState,
   subscribeDesktopAccountState,
   suppressDesktopAttemptAutoOpen,
@@ -26,6 +27,7 @@ export {
   getDesktopAccountMutationEpoch,
   getDesktopAccountState,
   isDesktopAttemptSuppressed,
+  isMutationReplyObsolete,
   publishDesktopAccountState,
   subscribeDesktopAccountState,
   suppressDesktopAttemptAutoOpen,
@@ -140,22 +142,30 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
 
   const cancelSignIn = async (attemptId) => {
     suppressDesktopAttemptAutoOpen(attemptId)
-    bumpDesktopAccountMutationEpoch()
+    const startEpoch = bumpDesktopAccountMutationEpoch()
     const reply = await call('engine-account-cancel', { attemptId })
     mutationRevision += 1
     inflight = null
-    applyReply(reply, { mutation: true })
+    if (!isMutationReplyObsolete(startEpoch, attemptId)) {
+      applyReply(reply, { mutation: true })
+    } else {
+      void refresh()
+    }
     return reply
   }
 
   const signOut = async () => {
-    bumpDesktopAccountMutationEpoch()
-    const reply = await after(call('engine-account-signout', accountPayload()))
+    const startEpoch = bumpDesktopAccountMutationEpoch()
+    const reply = await call('engine-account-signout', accountPayload())
     mutationRevision += 1
     inflight = null
-    applyReply(reply, { mutation: true })
+    if (!isMutationReplyObsolete(startEpoch)) {
+      applyReply(reply, { mutation: true })
+    } else {
+      void refresh()
+    }
     void Promise.resolve(refreshModels?.()).catch(() => {})
-    return reply
+    return typeof after === 'function' ? after(Promise.resolve(reply)) : reply
   }
 
   const hasRunningAccountTasks = async () => {
