@@ -34,6 +34,7 @@ const entryCode = `
   } from './ui/src/engine-settings.js'
   export {
     publishDesktopAccountState,
+    subscribeDesktopAccountState,
     createDesktopAccountBridge,
   } from './ui/src/deepseek-account.js'
   export {
@@ -203,7 +204,17 @@ function createHarness(Component, props = {}) {
     for (const run of effects) run()
     return tree
   }
-  return { render }
+  const unmount = () => {
+    for (const fiber of fibers.values()) {
+      for (const cell of fiber.slots) {
+        if (cell && typeof cell.stop === 'function') {
+          cell.stop()
+          cell.stop = undefined
+        }
+      }
+    }
+  }
+  return { render, unmount }
 }
 
 function findAll(tree, predicate, out = []) {
@@ -2915,12 +2926,14 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
     stopSub()
   }
 
-  // 3. Modal start reply arriving during its 160ms exit animation (leaving=true) must not open browser.
-  {
+  // 3. Modal start reply arriving during its 160ms exit animation (leaving=true) or after unmount
+  //    must not open browser, mutate bridge snapshot, or publish to accountBus.
+  for (const mode of ['leaving', 'unmount']) {
     const opened = []
+    const published = []
     let resolveStart
     const { mod, sandbox } = loadMod(async (ep) => {
-      if (ep === 'engine-account-state') return { available: true, view: { status: 'no-credential', links: {}, attempt: null } }
+      if (ep === 'engine-account-state') return { available: true, view: { status: 'signed-out', links: {}, attempt: null } }
       if (ep === 'engine-account-signin') return new Promise((resolve) => { resolveStart = resolve })
       return {}
     })
@@ -2942,17 +2955,24 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
     modalHarness.render(baseProps)
     await new Promise(resolve => setTimeout(resolve, 15))
     const tree = modalHarness.render(baseProps)
+    const stopBusWatch = mod.subscribeDesktopAccountState((reply) => { published.push(reply) })
     findAll(tree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
     await new Promise(resolve => setTimeout(resolve, 10))
-    // Transition modal into exit animation while startSignIn is still in flight.
-    modalHarness.render({ ...baseProps, leaving: true })
+    if (mode === 'leaving') {
+      modalHarness.render({ ...baseProps, leaving: true })
+    } else {
+      modalHarness.unmount()
+    }
     resolveStart({
       available: true,
-      view: { status: 'no-credential', links: {}, attempt: { id: 'att-leaving-1', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=leaving' } },
+      view: { status: 'signed-out', links: {}, attempt: { id: `att-${mode}-1`, phase: 'waiting-browser', authorizeUrl: `https://platform.deepseek.com/dsh/authorize?s=${mode}` } },
     })
     await new Promise(resolve => setTimeout(resolve, 20))
-    modalHarness.render({ ...baseProps, leaving: true })
-    assert.deepEqual(opened, [], 'reply arriving during modal exit animation must not open browser')
+    if (mode === 'leaving') modalHarness.render({ ...baseProps, leaving: true })
+    assert.deepEqual(opened, [], `reply arriving during modal ${mode} must not open browser`)
+    assert.equal(bridge.account.getSnapshot().view?.attempt, null, `bridge snapshot must stay idle when modal is ${mode}`)
+    assert.deepEqual(published, [], `accountBus must receive zero publications when modal is ${mode}`)
+    stopBusWatch()
   }
 
   // 4. Two concurrent desktop surfaces joining the same DSH attempt open the URL once; fresh attempt opens again.
@@ -3089,6 +3109,109 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
     await new Promise(resolve => setTimeout(resolve, 15))
     tree = harness.render({ readOnly: false })
     assert.equal(refreshBtn().props.disabled, false, 'newer refresh settling re-enables Refresh button')
+  }
+
+  // 6. Routine state reads (pinned DSH `signed-out` idle repeat, unchanged prior failure, or
+  //    matching initializing attempt observed first in a read) must NOT discard a valid start reply;
+  //    credential-stored replies carrying an attempt URL must never auto-open.
+  for (const [label, seedView, interveningReadView, startAttempt] of [
+    [
+      'pending mount refresh repeating signed-out idle',
+      { status: 'signed-out', links: {}, attempt: null },
+      { status: 'signed-out', links: {}, attempt: null },
+      { id: 'att-read-idle-1', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=idle' },
+    ],
+    [
+      'retry after unchanged previous failed attempt',
+      { status: 'signed-out', links: {}, attempt: { id: 'att-prev-fail', phase: 'failed', errorCode: 'no-response' } },
+      { status: 'signed-out', links: {}, attempt: { id: 'att-prev-fail', phase: 'failed', errorCode: 'no-response' } },
+      { id: 'att-retry-new', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=retry' },
+    ],
+    [
+      'matching new attempt first observed as initializing in a read',
+      { status: 'signed-out', links: {}, attempt: { id: 'att-old-fail', phase: 'failed', errorCode: 'protocol' } },
+      { status: 'signed-out', links: {}, attempt: { id: 'att-match-1', phase: 'initializing' } },
+      { id: 'att-match-1', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=match' },
+    ],
+  ]) {
+    const opened = []
+    let resolveMountState
+    let resolveStart
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-state') {
+        return new Promise((resolve) => { resolveMountState = resolve })
+      }
+      if (ep === 'engine-account-signin') {
+        return new Promise((resolve) => { resolveStart = resolve })
+      }
+      return {}
+    })
+    sandbox.window.open = (url) => { opened.push(url) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    // Seed cached signed-out state before mounting Settings (matching real cached mount + refresh).
+    mod.publishDesktopAccountState({ available: true, view: seedView }, { source: 'seed' })
+    const harness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    let tree = harness.render({ readOnly: false })
+    const signInBtn = findAll(tree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0]
+    assert.ok(signInBtn, `${label}: Sign in button renders from cached state`)
+    signInBtn.props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    // Intervening routine state read resolves while startSignIn is still in flight.
+    resolveMountState({ available: true, view: interveningReadView })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    resolveStart({ available: true, view: { status: 'signed-out', links: {}, attempt: startAttempt } })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    tree = harness.render({ readOnly: false })
+    const expectedUrl = `${startAttempt.authorizeUrl}&theme=light`
+    assert.deepEqual(opened, [expectedUrl], `${label}: valid start reply opens browser once`)
+    assert.equal(findAll(tree, n => n.type === 'a' && n.props?.href === expectedUrl).length, 1, `${label}: manual Open sign-in link remains visible`)
+    harness.unmount()
+  }
+
+  // Bridge also preserves a valid start after an identical idle signed-out broadcast,
+  // and neither surface auto-opens when a reply reports credential-stored (with or without a URL).
+  {
+    const opened = []
+    let resolveStart
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-state') return { available: true, view: { status: 'signed-out', links: {}, attempt: null } }
+      if (ep === 'engine-account-signin') return new Promise((resolve) => { resolveStart = resolve })
+      return {}
+    })
+    sandbox.window.open = (url) => { opened.push(url) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const stopSub = bridge.subscribeExternal()
+    await bridge.refresh()
+    const startPromise = bridge.signInEntry().inject().startSignIn()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    // Identical idle broadcast from another surface does not invalidate the valid start.
+    mod.publishDesktopAccountState({ available: true, view: { status: 'signed-out', links: {}, attempt: null } }, { source: 'settings' })
+    resolveStart({
+      available: true,
+      view: { status: 'signed-out', links: {}, attempt: { id: 'att-bridge-ok', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=ok' } },
+    })
+    const okReply = await startPromise
+    assert.equal(okReply.stale, undefined)
+    assert.equal(bridge.account.getSnapshot().view?.attempt?.id, 'att-bridge-ok')
+
+    // Credential-stored start reply carrying a stray attempt URL must never open a browser.
+    const credSettings = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    credSettings.render({ readOnly: false })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    mod.publishDesktopAccountState({ available: true, view: { status: 'signed-out', links: {}, attempt: null } }, { source: 'other', mutation: true })
+    const credTree = credSettings.render({ readOnly: false })
+    findAll(credTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    resolveStart({
+      available: true,
+      view: { status: 'credential-stored', links: {}, attempt: { id: 'att-cred-stray', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=stray' } },
+    })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    credSettings.render({ readOnly: false })
+    assert.deepEqual(opened, [], 'credential-stored view must never trigger automatic browser open')
+    credSettings.unmount()
+    stopSub()
   }
 })
 

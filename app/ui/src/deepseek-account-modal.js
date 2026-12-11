@@ -8,6 +8,7 @@ import {
   authorizeUrlWithTheme,
   claimDesktopAttemptAutoOpen,
   isDesktopAttemptSuppressed,
+  isEligibleAutoOpenView,
   suppressDesktopAttemptAutoOpen,
 } from './deepseek-account-bus.js'
 
@@ -113,12 +114,12 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
       pendingAutoOpenAttemptId.current = null
       return
     }
-    if (attempt.authorizeUrl) {
+    if (isEligibleAutoOpenView(view, pendingId)) {
       openAuthorizeUrlOnce(attempt.id, attempt.authorizeUrl)
       return
     }
     if (!signingIn) pendingAutoOpenAttemptId.current = null
-  }, [leaving, signedIn, signingIn, busy, attempt, openAuthorizeUrlOnce])
+  }, [leaving, signedIn, signingIn, busy, view, attempt, openAuthorizeUrlOnce])
 
   const pollMs = phase === 'initializing' ? SIGNIN_INIT_POLL_MS : SIGNIN_POLL_MS
   useEffect(() => {
@@ -132,26 +133,28 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
   const begin = useCallback(async () => {
     if (busy || leavingRef.current) return
     const gen = ++intentGenRef.current
+    const isIntentValid = () => mountedRef.current && !leavingRef.current && gen === intentGenRef.current
     setBusy(true)
     setError('')
     pendingAutoOpenAttemptId.current = null
     try {
-      const next = await startSignIn()
-      if (!mountedRef.current || leavingRef.current || gen !== intentGenRef.current) return
+      const next = await startSignIn({ isIntentValid })
+      if (!isIntentValid()) return
       if (next?.stale || next?.superseded) return
       if (next?.available === false) {
         setError(t('Account management is not available on this host.'))
         return
       }
-      const nextAttempt = next?.view?.attempt ?? null
-      if (!nextAttempt || isDesktopAttemptSuppressed(nextAttempt.id)) return
-      if (nextAttempt.authorizeUrl) {
+      const nextView = next?.view ?? null
+      const nextAttempt = nextView?.attempt ?? null
+      if (!nextView || nextView.status === 'credential-stored' || !nextAttempt || isDesktopAttemptSuppressed(nextAttempt.id)) return
+      if (isEligibleAutoOpenView(nextView, nextAttempt.id)) {
         openAuthorizeUrlOnce(nextAttempt.id, nextAttempt.authorizeUrl)
-      } else if (nextAttempt.id && IN_FLIGHT_PHASES.has(nextAttempt.phase)) {
+      } else if (nextAttempt.id && (nextAttempt.phase === 'initializing' || nextAttempt.phase === 'waiting-browser')) {
         pendingAutoOpenAttemptId.current = nextAttempt.id
       }
     } catch (failure) {
-      if (mountedRef.current && !leavingRef.current && gen === intentGenRef.current) {
+      if (isIntentValid()) {
         setError(hostText(failure?.message ?? String(failure)))
       }
     } finally {

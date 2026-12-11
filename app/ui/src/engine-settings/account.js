@@ -11,6 +11,7 @@ import {
   getDesktopAccountMutationEpoch,
   getDesktopAccountState,
   isDesktopAttemptSuppressed,
+  isEligibleAutoOpenView,
   publishDesktopAccountState,
   subscribeDesktopAccountState,
   suppressDesktopAttemptAutoOpen,
@@ -179,7 +180,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
       pendingAutoOpenAttemptId.current = null
       return
     }
-    if (nextAttempt.authorizeUrl) {
+    if (isEligibleAutoOpenView(nextView, pendingId)) {
       openAuthorizeUrlOnce(nextAttempt.id, nextAttempt.authorizeUrl)
       return
     }
@@ -239,11 +240,11 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     const extAttempt = extView?.attempt ?? null
     const extPhase = extAttempt?.phase
     const extTerminal = extPhase === 'cancelled' || extPhase === 'failed' || extPhase === 'expired' || extPhase === 'succeeded'
+    const pendingId = pendingAutoOpenAttemptId.current
     if (
       meta?.mutation === true
       || extView?.status === 'credential-stored'
-      || extTerminal
-      || (extView?.status === 'signed-out' && !extAttempt)
+      || (pendingId && (!extAttempt || extAttempt.id !== pendingId || extTerminal))
     ) {
       intentGenRef.current += 1
       pendingAutoOpenAttemptId.current = null
@@ -334,15 +335,17 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
         setError(t('Account management is not available on this host.'))
         return
       }
-      if (nextAttempt?.authorizeUrl) {
+      const nextView = result?.view ?? null
+      if (isEligibleAutoOpenView(nextView, nextAttempt?.id)) {
         openAuthorizeUrlOnce(nextAttempt.id, nextAttempt.authorizeUrl)
       } else if (
-        nextAttempt?.id
-        && (nextAttempt.phase === 'initializing' || nextAttempt.phase === 'waiting-browser' || nextAttempt.phase === 'exchanging' || nextAttempt.phase === 'committing')
+        nextView?.status !== 'credential-stored'
+        && nextAttempt?.id
+        && (nextAttempt.phase === 'initializing' || nextAttempt.phase === 'waiting-browser')
       ) {
         pendingAutoOpenAttemptId.current = nextAttempt.id
       }
-      if (!result?.view || result.view.status === 'credential-stored') {
+      if (!nextView || nextView.status === 'credential-stored') {
         await load()
       }
     } catch (failure) {

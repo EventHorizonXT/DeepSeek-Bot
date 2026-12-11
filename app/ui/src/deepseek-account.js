@@ -110,7 +110,7 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
     return pending
   }
 
-  const startSignIn = async () => {
+  const startSignIn = async ({ isIntentValid } = {}) => {
     const startEpoch = getDesktopAccountMutationEpoch()
     const origin = loopbackOrigin()
     const reply = await call('engine-account-signin', {
@@ -118,6 +118,9 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
       loginSource: 'desktop',
       ...accountPayload(),
     })
+    if (typeof isIntentValid === 'function' && !isIntentValid()) {
+      return { ...reply, stale: true }
+    }
     if (reply?.superseded === true) {
       suppressDesktopAttemptAutoOpen(reply?.view?.attempt?.id)
       mutationRevision += 1

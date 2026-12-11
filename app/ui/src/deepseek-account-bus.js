@@ -63,6 +63,14 @@ export function isDesktopAttemptSuppressed(attemptId) {
   return typeof attemptId === 'string' && attemptId !== '' && accountBus.suppressedAttemptIds.has(attemptId)
 }
 
+export function isEligibleAutoOpenView(view, expectedAttemptId) {
+  if (!view || view.status === 'credential-stored') return false
+  const att = view.attempt
+  if (!att || typeof att.id !== 'string' || att.id === '' || att.phase !== 'waiting-browser') return false
+  if (expectedAttemptId !== undefined && att.id !== expectedAttemptId) return false
+  return typeof att.authorizeUrl === 'string' && att.authorizeUrl.trim() !== ''
+}
+
 /**
  * Atomically claims automatic browser opening for a single DSH sign-in attempt across all
  * desktop surfaces (Settings and sign-in modal). Explicit "Open sign-in" links bypass this.
@@ -106,14 +114,14 @@ export function publishDesktopAccountState(reply, meta = {}) {
   const nextAttemptId = nextAttempt?.id
   const isTerminalAttempt = Boolean(nextAttempt && TERMINAL_ATTEMPT_PHASES.has(nextAttempt.phase))
   const becameSignedIn = nextView?.status === 'credential-stored' && prevView?.status !== 'credential-stored'
-  const becameSignedOut = (nextView?.status === 'signed-out' || (prevView?.status === 'credential-stored' && nextView?.status === 'no-credential')) && !nextAttempt
+  const becameSignedOut = prevView?.status === 'credential-stored' && nextView?.status !== 'credential-stored'
   const attemptCleared = Boolean(prevAttemptId && !nextAttemptId)
   const attemptReplaced = Boolean(prevAttemptId && nextAttemptId && prevAttemptId !== nextAttemptId)
   if (isTerminalAttempt && nextAttemptId) addBoundedId(accountBus.suppressedAttemptIds, nextAttemptId)
   if ((becameSignedIn || attemptCleared || attemptReplaced) && prevAttemptId) {
     addBoundedId(accountBus.suppressedAttemptIds, prevAttemptId)
   }
-  if (meta?.mutation === true || isTerminalAttempt || becameSignedIn || becameSignedOut || attemptCleared || attemptReplaced) {
+  if (meta?.mutation === true || becameSignedIn || becameSignedOut) {
     accountBus.mutationEpoch += 1
   }
   accountBus.state = reply

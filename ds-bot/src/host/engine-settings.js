@@ -204,11 +204,16 @@ async function awaitSignInInitialization(account, initialView, signal, { timeout
       const update = raced.value
       const next = update && typeof update === 'object' && 'state' in update ? update.state : update
       if (!next || typeof next !== 'object' || (!('status' in next) && !('attempt' in next))) continue
+      const nextAttempt = next.attempt ?? null
       if (next.status === 'credential-stored') {
-        latest = next
+        if (nextAttempt && nextAttempt.id !== attemptId) {
+          superseded = true
+          latest = { ...next, attempt: null }
+        } else {
+          latest = nextAttempt ? { ...next, attempt: { id: attemptId, phase: 'succeeded' } } : next
+        }
         break
       }
-      const nextAttempt = next.attempt
       if (nextAttempt?.id !== attemptId) {
         superseded = true
         latest = {

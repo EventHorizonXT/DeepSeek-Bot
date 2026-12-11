@@ -1670,6 +1670,59 @@ test('engine-account-signin handles superseded attempts, stuck iterators, non-it
     assert.equal(returnCalls, 1, 'superseded watcher closes iterator exactly once')
   }
 
+  // 1b. credential-stored watcher snapshot carrying replacement attempt B strips B and its URL
+  //     and marks superseded; same-attempt credential-stored completion succeeds without URL.
+  {
+    const makeCredWatcherAccount = (snapshotAttempt) => ({
+      async startSignIn() {
+        return { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-A', phase: 'initializing' } }
+      },
+      watchState() {
+        let step = 0
+        return {
+          [Symbol.asyncIterator]() { return this },
+          async next() {
+            step += 1
+            if (step === 1) {
+              return {
+                done: false,
+                value: {
+                  type: 'snapshot',
+                  state: { status: 'credential-stored', links: { usageUrl: 'https://platform.deepseek.com/usage' }, attempt: snapshotAttempt },
+                },
+              }
+            }
+            return { done: true, value: undefined }
+          },
+          async return() { return { done: true, value: undefined } },
+        }
+      },
+    })
+    const replacedCred = makeHarness({
+      services: {
+        deepseekAccount: makeCredWatcherAccount({ id: 'att-B', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=B' }),
+      },
+    })
+    const replacedRes = await replacedCred.rt.channelCall('engine-account-signin', { callbackOrigin: 'http://127.0.0.1:41905' })
+    assert.equal(replacedRes.ok, true)
+    assert.equal(replacedRes.value.superseded, true)
+    assert.equal(replacedRes.value.view.status, 'credential-stored')
+    assert.equal(replacedRes.value.view.attempt, null, 'replacement attempt B and its URL must never leak on credential-stored')
+
+    const completedCred = makeHarness({
+      services: {
+        deepseekAccount: makeCredWatcherAccount({ id: 'att-A', phase: 'succeeded', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=A' }),
+      },
+    })
+    const completedRes = await completedCred.rt.channelCall('engine-account-signin', { callbackOrigin: 'http://127.0.0.1:41905' })
+    assert.equal(completedRes.ok, true)
+    assert.equal(completedRes.value.superseded, undefined)
+    assert.equal(completedRes.value.view.status, 'credential-stored')
+    assert.equal(completedRes.value.view.attempt.id, 'att-A')
+    assert.equal(completedRes.value.view.attempt.phase, 'succeeded')
+    assert.equal(completedRes.value.view.attempt.authorizeUrl, undefined, 'completed credential-stored reply carries no authorizeUrl')
+  }
+
   // 2. Held next() that settles after deadline does not delay fallback reply, and iterator.return() runs once.
   let releaseHeldNext
   let heldReturnCalls = 0
