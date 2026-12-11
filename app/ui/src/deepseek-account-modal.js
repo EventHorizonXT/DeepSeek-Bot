@@ -211,10 +211,10 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
   const switchToApiKey = useCallback(() => {
     if (committing || typeof useApiKey !== 'function') return
     intentGenRef.current += 1
-    const stillOwns = ownStartSeqRef.current !== 0 && ownStartSeqRef.current === accountBus.startSeq
-    abandonAttempt(starting && signingIn && attempt?.id && stillOwns ? attempt.id : null)
+    const takenOver = accountBus.startSeq !== seenStartSeqRef.current
+    abandonAttempt(!takenOver && signingIn && attempt?.id ? attempt.id : null)
     useApiKey()
-  }, [committing, starting, signingIn, attempt?.id, abandonAttempt, useApiKey])
+  }, [committing, signingIn, attempt?.id, abandonAttempt, useApiKey])
 
   const copyLink = useCallback(async () => {
     if (!authorizeUrl) return

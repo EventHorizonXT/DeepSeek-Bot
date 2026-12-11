@@ -31,6 +31,7 @@ const defaultLoadOpen = () => import('./deepseek-account-open.js')
 export function createDesktopAccountBridge({ call, after, work, refreshModels, loadOpen = defaultLoadOpen }) {
   const bridgeId = Symbol()
   const safeLoad = () => Promise.resolve().then(loadOpen).catch(() => null)
+  const syncModels = () => { void Promise.resolve(refreshModels?.()).catch(() => {}) }
   const account = createSource({ available: null, view: null })
   const theme = createSource({ dark: typeof document !== 'undefined' && document.body?.hasAttribute?.('data-ds-dark-theme') === true })
   const slots = {}
@@ -56,11 +57,11 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels, l
     const changed = prev.available !== next.available || JSON.stringify(prev.view) !== JSON.stringify(next.view)
     const becameIn = prev.view?.status !== CRED && next.view?.status === CRED
     if (changed) account.set(next)
-    if (broadcast && (changed || mutation || cancelId || accountBus.state === null)) {
+    if (broadcast && (changed || mutation || cancelId || !accountBus.state)) {
       publishDesktopAccountState(reply, { source: bridgeId, mutation, cancelId })
     }
     if (becameIn) {
-      void Promise.resolve(refreshModels?.()).catch(() => {})
+      syncModels()
       if (!skipDetails && !next.view?.profile && !next.view?.balance) {
         void runFetch('d', true, r => applyReply(r, { skipDetails: true }))
       }
@@ -79,7 +80,7 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels, l
   const startSignIn = async ({ isIntentValid } = {}) => {
     const tok = beginSignInStart()
     const origin = typeof window !== 'undefined' && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(window.location?.origin ?? '') ? window.location.origin : undefined
-    const reply = await call('engine-account-signin', { ...(origin ? { callbackOrigin: origin } : {}), loginSource: 'desktop', ...accountPayload() })
+    const reply = await call('engine-account-signin', { ...(origin && { callbackOrigin: origin }), loginSource: 'desktop', ...accountPayload() })
     const att = reply?.view?.attempt
     const id = att?.id
     const curId = accountBus.state?.view?.attempt?.id
@@ -88,7 +89,14 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels, l
     if (isIntentValid && !isIntentValid()) {
       if (!replaced && id && reply.view.status !== CRED && !isTerminalPhase(att.phase) && !accountBus.can.has(id)) {
         markCancel(id)
-        void Promise.resolve(call('engine-account-cancel', { attemptId: id })).catch(() => {})
+        void Promise.resolve(call('engine-account-cancel', { attemptId: id })).then((res) => {
+          const cur = accountBus.state?.view?.attempt
+          const rId = res?.view?.attempt?.id
+          if (cur?.id === id && !isTerminalPhase(cur.phase) && accountBus.epoch === tok.epoch && (!rId || rId === id)) {
+            bump()
+            applyReply(res, { cancelId: id })
+          }
+        }).catch(() => {})
       } else if (id && id !== curId && (reply?.superseded === true || replacedOnBus)) suppressAttempt(id)
       return { ...reply, stale: true }
     }
@@ -121,7 +129,7 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels, l
 
   const signOut = async () => {
     const reply = await runMutation('engine-account-signout', accountPayload(), ++accountBus.epoch, undefined, { mutation: true })
-    void Promise.resolve(refreshModels?.()).catch(() => {})
+    syncModels()
     return typeof after === 'function' ? after(Promise.resolve(reply)) : reply
   }
 
@@ -137,7 +145,7 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels, l
     refresh,
     signInEntry: () => (snap().available === false ? null : entry),
     canSignIn: () => snap().available !== false,
-    accountT: () => key => (typeof ACCOUNT_COPY[key] === 'function' ? ACCOUNT_COPY[key]() : key),
+    accountT: () => key => ACCOUNT_COPY[key]?.() ?? key,
     subscribeExternal,
   }
 }

@@ -4550,6 +4550,96 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
       stopPub()
     }
   }
+
+  // 20. (a) When a concurrent state refresh already published an initializing attempt to
+  //     accountBus before the modal unmounts/leaves during startSignIn, the background
+  //     engine-account-cancel reply converges bridge/bus/Settings to cancelled instead of
+  //     leaving them stuck in initializing.
+  //     (b) Clicking Enter a DeepSeek API key on a pre-existing active attempt cancels it
+  //     just like dismiss.
+  {
+    const cancelledIds = []
+    let resolveStart
+    let hostView = { status: 'signed-out', links: {}, attempt: null }
+    const { mod, sandbox } = loadMod(async (ep, body) => {
+      if (ep === 'engine-account-state') return { available: true, view: hostView }
+      if (ep === 'engine-account-signin') return new Promise((resolve) => { resolveStart = resolve })
+      if (ep === 'engine-account-cancel') {
+        cancelledIds.push(body?.attemptId)
+        hostView = { status: 'signed-out', links: {}, attempt: { id: body?.attemptId, phase: 'cancelled' } }
+        return { available: true, view: hostView }
+      }
+      return {}
+    })
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const stopSub = bridge.subscribeExternal()
+    const entry = bridge.signInEntry()
+    const injected = entry.inject()
+    const Modal = entry.component
+    const modalProps = {
+      useAccount: sel => sel(injected.hooks.account.getSnapshot()),
+      refresh: injected.refresh,
+      startSignIn: injected.startSignIn,
+      cancelSignIn: injected.cancelSignIn,
+      complete: () => {},
+    }
+    const modalHarness = createHarness(Modal, modalProps)
+    modalHarness.render(modalProps)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    const tree = modalHarness.render(modalProps)
+    findAll(tree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    // Concurrent state refresh publishes att-bg-sync in initializing to accountBus while startSignIn is pending.
+    hostView = { status: 'signed-out', links: {}, attempt: { id: 'att-bg-sync', phase: 'initializing' } }
+    await bridge.refresh()
+    assert.equal(bridge.account.getSnapshot().view?.attempt?.phase, 'initializing')
+    // Modal unmounts before startSignIn settles; background cancel must converge bus to cancelled.
+    modalHarness.unmount()
+    resolveStart({ available: true, view: hostView })
+    await new Promise(resolve => setTimeout(resolve, 25))
+    assert.deepEqual(cancelledIds, ['att-bg-sync'])
+    assert.equal(bridge.account.getSnapshot().view?.attempt?.phase, 'cancelled', 'background orphan cancel converges exposed bus state to cancelled')
+    stopSub()
+  }
+  {
+    const cancelledIds = []
+    let apiKeyClicks = 0
+    const { mod, sandbox } = loadMod(async (ep, body) => {
+      if (ep === 'engine-account-state') {
+        return {
+          available: true,
+          view: { status: 'signed-out', links: {}, attempt: { id: 'att-preexisting-apikey', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=pre' } },
+        }
+      }
+      if (ep === 'engine-account-cancel') {
+        cancelledIds.push(body?.attemptId)
+        return { available: true, view: { status: 'signed-out', links: {}, attempt: { id: body?.attemptId, phase: 'cancelled' } } }
+      }
+      return {}
+    })
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const entry = bridge.signInEntry()
+    const injected = entry.inject()
+    const Modal = entry.component
+    const modalProps = {
+      useAccount: sel => sel(injected.hooks.account.getSnapshot()),
+      refresh: injected.refresh,
+      startSignIn: injected.startSignIn,
+      cancelSignIn: injected.cancelSignIn,
+      complete: () => {},
+      useApiKey: () => { apiKeyClicks += 1 },
+    }
+    const modalHarness = createHarness(Modal, modalProps)
+    modalHarness.render(modalProps)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const tree = modalHarness.render(modalProps)
+    findAll(tree, n => n.type === 'button' && /Enter a DeepSeek API key/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(apiKeyClicks, 1)
+    assert.deepEqual(cancelledIds, ['att-preexisting-apikey'], 'switching to API key cancels pre-existing active attempt just like dismiss')
+    modalHarness.unmount()
+  }
 })
 
 test('OpenDocumentAction, DefaultPermissionPresetItem, WebSearch empty schema fields, and CredentialRefRow reveal toggle', async () => {
