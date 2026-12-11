@@ -14,6 +14,7 @@ import {
   publishDesktopAccountState,
   subscribeDesktopAccountState,
   suppressAttempt,
+  trackAttemptId,
 } from './deepseek-account-bus.js'
 import { DesktopDeepSeekSignInModal } from './deepseek-account-modal.js'
 
@@ -119,13 +120,19 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
     const curAttemptId = getDesktopAccountState()?.view?.attempt?.id ?? null
     const obsolete = isStartObsolete(startToken, reply)
     if (typeof isIntentValid === 'function' && !isIntentValid()) {
+      const replaced = reply?.superseded === true
+        || accountBus.epoch !== startToken.epoch
+        || accountBus.startSeq !== startToken.seq
+        || Boolean(curAttemptId && curAttemptId !== startToken.preId && curAttemptId !== replyAttemptId)
       if (
-        !obsolete
+        !replaced
         && replyAttemptId
         && replyView?.status !== 'credential-stored'
         && isActivePhase(replyAttempt?.phase)
+        && !accountBus.cancelled.has(replyAttemptId)
       ) {
         suppressAttempt(replyAttemptId)
+        trackAttemptId(accountBus.cancelled, replyAttemptId)
         void Promise.resolve(call('engine-account-cancel', { attemptId: replyAttemptId })).catch(() => {})
       } else if (replyAttemptId && replyAttemptId !== curAttemptId && (reply?.superseded === true || curAttemptId)) {
         suppressAttempt(replyAttemptId)
@@ -150,6 +157,7 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
 
   const cancelSignIn = async (attemptId) => {
     suppressAttempt(attemptId)
+    trackAttemptId(accountBus.cancelled, attemptId)
     const startEpoch = accountBus.epoch
     const reply = await call('engine-account-cancel', { attemptId })
     mutationRevision += 1

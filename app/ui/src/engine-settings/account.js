@@ -13,6 +13,7 @@ import {
   publishDesktopAccountState,
   subscribeDesktopAccountState,
   suppressAttempt,
+  trackAttemptId,
 } from '../deepseek-account-bus.js'
 import {
   authorizeUrlWithTheme,
@@ -42,8 +43,7 @@ function mergeAccountState(prev, next) {
 
 let accountCache = null
 
-subscribeDesktopAccountState((reply, meta) => {
-  if (meta?.source === 'settings') return
+subscribeDesktopAccountState((reply) => {
   accountCache = mergeAccountState(accountCache, reply)
 })
 
@@ -149,6 +149,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
   const [copyState, setCopyState] = useState('')
   const [avatarFailedUrl, setAvatarFailedUrl] = useState('')
   const [signOutPrompt, setSignOutPrompt] = useState(null)
+  const instanceId = useRef(Symbol('settings-account')).current
   const copyTimer = useRef(0)
   const mounted = useRef(true)
   const loadSeq = useRef(0)
@@ -183,7 +184,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
       })
       if (!mounted.current || seq !== loadSeq.current) return
       accountCache = next
-      publishDesktopAccountState(next, { source: 'settings' })
+      publishDesktopAccountState(next, { source: instanceId, detailed: true })
       if (poll) setError('')
       setData(next)
       syncPendingDesktopAutoOpen(next?.view)
@@ -199,12 +200,12 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
         setLoading(false)
       }
     }
-  }, [])
+  }, [instanceId])
 
   useEffect(() => { void load() }, [load])
 
   useEffect(() => subscribeDesktopAccountState((reply, meta) => {
-    if (meta?.source === 'settings') return
+    if (meta?.source === instanceId) return
     loadSeq.current += 1
     if (manualRefreshSeq.current !== 0) {
       manualRefreshSeq.current = 0
@@ -220,10 +221,10 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
       setLoading(false)
       syncPendingDesktopAutoOpen(reply?.view)
     }
-    if (reply?.view?.status === 'credential-stored' && reply.profile == null && reply.balance == null) {
+    if (!meta?.detailed && reply?.view?.status === 'credential-stored' && reply.profile == null && reply.balance == null) {
       void load()
     }
-  }), [load])
+  }), [load, instanceId])
 
   const signedIn = data?.view?.status === 'credential-stored'
   const attempt = data?.view?.attempt ?? null
@@ -292,7 +293,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
       if (result && typeof result === 'object') {
         const nextData = mergeAccountState(accountCache, result)
         accountCache = nextData
-        publishDesktopAccountState(nextData, { source: 'settings' })
+        publishDesktopAccountState(nextData, { source: instanceId })
         if (mounted.current) setData(nextData)
       }
       if (result?.available === false) {
@@ -324,6 +325,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     intentGenRef.current += 1
     clearPendingDesktopAutoOpen(attemptId)
     suppressAttempt(attemptId)
+    trackAttemptId(accountBus.cancelled, attemptId)
     const startEpoch = accountBus.epoch
     setBusy(true)
     setError('')
@@ -332,7 +334,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
       if (!isMutationObsolete(startEpoch, attemptId, reply)) {
         if (reply && typeof reply === 'object') {
           accountCache = reply
-          publishDesktopAccountState(reply, { source: 'settings', cancelAttemptId: attemptId })
+          publishDesktopAccountState(reply, { source: instanceId, cancelAttemptId: attemptId })
           if (mounted.current) setData(reply)
         }
         loadSeq.current += 1
@@ -379,7 +381,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
       if (!isMutationObsolete(startEpoch)) {
         if (reply && typeof reply === 'object') {
           accountCache = reply
-          publishDesktopAccountState(reply, { source: 'settings', mutation: true })
+          publishDesktopAccountState(reply, { source: instanceId, mutation: true })
           if (mounted.current) setData(reply)
         }
         if (mounted.current) setSignOutPrompt(null)

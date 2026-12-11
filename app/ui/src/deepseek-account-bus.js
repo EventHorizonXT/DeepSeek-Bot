@@ -12,10 +12,12 @@ export const accountBus = globalThis[BUS_KEY] ?? (globalThis[BUS_KEY] = {
   listeners: new Set(),
   opened: new Set(),
   suppressed: new Set(),
+  cancelled: new Set(),
   epoch: 0,
   startSeq: 0,
   pendingOpenId: null,
 })
+accountBus.cancelled ??= new Set()
 
 export const isActivePhase = phase => ACTIVE.has(phase)
 

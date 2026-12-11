@@ -3921,6 +3921,260 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
       'https://platform.deepseek.com/dsh/authorize?s=ok&theme=dark',
     )
   }
+
+  // 16. Modal abandonment cancels known active attempts exactly once (Cancel after state read
+  //     during start RPC, API-key switch after initializing, unmount after initializing) while
+  //     preserving newer attempts and same-ID attempts taken over by a newer start.
+  {
+    // (a) Bottom Cancel after a state refresh exposes the attempt ID while start RPC is pending.
+    const opened = []
+    const cancelledIds = []
+    let resolveStart
+    let hostView = { status: 'signed-out', links: {}, attempt: null }
+    let completed = 0
+    const { mod, sandbox } = loadMod(async (ep, body) => {
+      if (ep === 'engine-account-state') return { available: true, view: hostView }
+      if (ep === 'engine-account-signin') return new Promise((resolve) => { resolveStart = resolve })
+      if (ep === 'engine-account-cancel') {
+        cancelledIds.push(body?.attemptId)
+        hostView = { status: 'signed-out', links: {}, attempt: { id: body?.attemptId, phase: 'cancelled' } }
+        return { available: true, view: hostView }
+      }
+      return {}
+    })
+    sandbox.window.open = (url) => { opened.push(url) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const entry = bridge.signInEntry()
+    const injected = entry.inject()
+    const Modal = entry.component
+    const modalProps = {
+      useAccount: sel => sel(injected.hooks.account.getSnapshot()),
+      refresh: injected.refresh,
+      startSignIn: injected.startSignIn,
+      cancelSignIn: injected.cancelSignIn,
+      complete: () => { completed += 1 },
+    }
+    const modalHarness = createHarness(Modal, modalProps)
+    modalHarness.render(modalProps)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let tree = modalHarness.render(modalProps)
+    findAll(tree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    // State refresh exposes the attempt ID in initializing before the start RPC resolves.
+    hostView = { status: 'signed-out', links: {}, attempt: { id: 'att-cancel-mid-1', phase: 'initializing' } }
+    await bridge.refresh()
+    tree = modalHarness.render(modalProps)
+    const cancelBtn = findAll(tree, n => n.type === 'button' && /^Cancel$/i.test(textOf(n)))[0]
+    assert.ok(cancelBtn && cancelBtn.props.disabled === false)
+    cancelBtn.props.onClick()
+    assert.equal(completed, 1, 'bottom Cancel closes immediately while start RPC is pending')
+    resolveStart({
+      available: true,
+      view: {
+        status: 'signed-out',
+        links: {},
+        attempt: { id: 'att-cancel-mid-1', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=mid1' },
+      },
+    })
+    await new Promise(resolve => setTimeout(resolve, 25))
+    assert.deepEqual(cancelledIds, ['att-cancel-mid-1'], 'Cancel after state read during start RPC issues exactly one cancel')
+    assert.deepEqual(opened, [], 'cancelled attempt never opens browser')
+    modalHarness.unmount()
+  }
+  for (const abandonMode of ['api-key', 'unmount']) {
+    const opened = []
+    const cancelledIds = []
+    let apiKeyClicks = 0
+    const attId = `att-settled-${abandonMode}`
+    const { mod, sandbox } = loadMod(async (ep, body) => {
+      if (ep === 'engine-account-state') return { available: true, view: { status: 'signed-out', links: {}, attempt: null } }
+      if (ep === 'engine-account-signin') {
+        return { available: true, view: { status: 'signed-out', links: {}, attempt: { id: attId, phase: 'initializing' } } }
+      }
+      if (ep === 'engine-account-cancel') {
+        cancelledIds.push(body?.attemptId)
+        return { available: true, view: { status: 'signed-out', links: {}, attempt: { id: body?.attemptId, phase: 'cancelled' } } }
+      }
+      return {}
+    })
+    sandbox.window.open = (url) => { opened.push(url) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const entry = bridge.signInEntry()
+    const injected = entry.inject()
+    const Modal = entry.component
+    const modalProps = {
+      useAccount: sel => sel(injected.hooks.account.getSnapshot()),
+      refresh: injected.refresh,
+      startSignIn: injected.startSignIn,
+      cancelSignIn: injected.cancelSignIn,
+      complete: () => {},
+      useApiKey: () => { apiKeyClicks += 1 },
+    }
+    const modalHarness = createHarness(Modal, modalProps)
+    modalHarness.render(modalProps)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let tree = modalHarness.render(modalProps)
+    findAll(tree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    tree = modalHarness.render(modalProps)
+    assert.equal(bridge.account.getSnapshot().view?.attempt?.id, attId)
+    if (abandonMode === 'api-key') {
+      findAll(tree, n => n.type === 'button' && /Enter a DeepSeek API key/i.test(textOf(n)))[0].props.onClick()
+      assert.equal(apiKeyClicks, 1)
+    }
+    modalHarness.unmount()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.deepEqual(cancelledIds, [attId], `${abandonMode} after initializing cancels owned attempt exactly once`)
+    assert.deepEqual(opened, [], `${abandonMode} abandonment opens zero browsers`)
+  }
+  for (const takeoverId of ['att-takeover-new', 'att-takeover-same']) {
+    // Modal starts initializing attempt, then Settings starts a newer sign-in (new ID or same ID);
+    // Modal switching to API key and unmounting must NOT cancel or suppress Settings' attempt.
+    const opened = []
+    const cancelledIds = []
+    let startCount = 0
+    let hostView = { status: 'signed-out', links: {}, attempt: null }
+    const initialId = takeoverId === 'att-takeover-same' ? 'att-takeover-same' : 'att-takeover-orig'
+    const { mod, sandbox } = loadMod(async (ep, body) => {
+      if (ep === 'engine-account-state') return { available: true, view: hostView }
+      if (ep === 'engine-account-signin') {
+        startCount += 1
+        const id = startCount === 1 ? initialId : takeoverId
+        hostView = { status: 'signed-out', links: {}, attempt: { id, phase: 'initializing' } }
+        return { available: true, view: hostView }
+      }
+      if (ep === 'engine-account-cancel') {
+        cancelledIds.push(body?.attemptId)
+        return { available: true, view: { status: 'signed-out', links: {}, attempt: { id: body?.attemptId, phase: 'cancelled' } } }
+      }
+      return {}
+    })
+    sandbox.window.open = (url) => { opened.push(url) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const stopSub = bridge.subscribeExternal()
+    const entry = bridge.signInEntry()
+    const injected = entry.inject()
+    const Modal = entry.component
+    const modalProps = {
+      useAccount: sel => sel(injected.hooks.account.getSnapshot()),
+      refresh: injected.refresh,
+      startSignIn: injected.startSignIn,
+      cancelSignIn: injected.cancelSignIn,
+      complete: () => {},
+      useApiKey: () => {},
+    }
+    const modalHarness = createHarness(Modal, modalProps)
+    const settingsHarness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    modalHarness.render(modalProps)
+    settingsHarness.render({ readOnly: false })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let modalTree = modalHarness.render(modalProps)
+    const sTree = settingsHarness.render({ readOnly: false })
+    findAll(modalTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    // Settings starts a newer attempt (distinct ID or same-ID takeover) advancing startSeq.
+    findAll(sTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    // Modal now switches to API key and unmounts; must preserve Settings' attempt.
+    modalTree = modalHarness.render(modalProps)
+    findAll(modalTree, n => n.type === 'button' && /Enter a DeepSeek API key/i.test(textOf(n)))[0].props.onClick()
+    modalHarness.unmount()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.deepEqual(cancelledIds, [], `${takeoverId}: modal abandonment must not cancel attempt taken over by newer start`)
+    hostView = {
+      status: 'signed-out',
+      links: {},
+      attempt: { id: takeoverId, phase: 'waiting-browser', authorizeUrl: `https://platform.deepseek.com/dsh/authorize?s=${takeoverId}` },
+    }
+    const deadline = Date.now() + 1500
+    while (opened.length === 0 && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 80))
+      settingsHarness.render({ readOnly: false })
+    }
+    assert.deepEqual(opened, [`https://platform.deepseek.com/dsh/authorize?s=${takeoverId}&theme=light`], `${takeoverId}: newer Settings start still opens browser once`)
+    settingsHarness.unmount()
+    stopSub()
+  }
+
+  // 17. Returning to Settings BEFORE the first instance's startSignIn settles must invalidate
+  //     the remount's held idle read so the initializing attempt survives, polls to waiting-browser,
+  //     opens the browser once, and exposes the manual link.
+  {
+    const opened = []
+    let resolveStart1
+    let resolveRemountIdleRead
+    let stateCalls = 0
+    let hostView = { status: 'signed-out', links: {}, attempt: null }
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-signin') {
+        return new Promise((resolve) => { resolveStart1 = resolve })
+      }
+      if (ep === 'engine-account-state') {
+        stateCalls += 1
+        if (stateCalls === 1) return { available: true, view: hostView }
+        if (stateCalls === 2) return new Promise((resolve) => { resolveRemountIdleRead = resolve })
+        return { available: true, view: hostView }
+      }
+      return {}
+    })
+    sandbox.window.open = (url) => { opened.push(url) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+
+    const firstHarness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    firstHarness.render({ readOnly: false })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    const firstTree = firstHarness.render({ readOnly: false })
+    findAll(firstTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.ok(resolveStart1, 'first Settings instance started sign-in RPC')
+    firstHarness.unmount()
+
+    // Remount a second Settings instance while the first start RPC is still pending.
+    const secondHarness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    secondHarness.render({ readOnly: false })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.ok(resolveRemountIdleRead, 'second Settings instance initiated mount state read')
+
+    // First instance's start settles as initializing, then second instance's stale idle read arrives.
+    hostView = { status: 'signed-out', links: {}, attempt: { id: 'att-remount-handoff', phase: 'initializing' } }
+    resolveStart1({ available: true, view: hostView })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    secondHarness.render({ readOnly: false })
+    resolveRemountIdleRead({ available: true, view: { status: 'signed-out', links: {}, attempt: null } })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    secondHarness.render({ readOnly: false })
+
+    // Host advances to waiting-browser; second instance must poll, open once, and show manual link.
+    hostView = {
+      status: 'signed-out',
+      links: {},
+      attempt: {
+        id: 'att-remount-handoff',
+        phase: 'waiting-browser',
+        authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=remount-handoff',
+      },
+    }
+    const deadline = Date.now() + 2000
+    while (opened.length === 0 && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 80))
+      secondHarness.render({ readOnly: false })
+    }
+    const finalTree = secondHarness.render({ readOnly: false })
+    assert.deepEqual(
+      opened,
+      ['https://platform.deepseek.com/dsh/authorize?s=remount-handoff&theme=light'],
+      'remounted Settings preserves handoff across stale mount read and opens once',
+    )
+    assert.equal(
+      findAll(finalTree, n => n.type === 'a' && n.props?.href === 'https://platform.deepseek.com/dsh/authorize?s=remount-handoff&theme=light').length,
+      1,
+      'remounted Settings renders manual Open sign-in link',
+    )
+    secondHarness.unmount()
+  }
 })
 
 test('OpenDocumentAction, DefaultPermissionPresetItem, WebSearch empty schema fields, and CredentialRefRow reveal toggle', async () => {
