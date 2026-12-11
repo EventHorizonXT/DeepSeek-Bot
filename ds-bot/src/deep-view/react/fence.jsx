@@ -48,7 +48,12 @@ export function DeepViewFence(props) {
   const ui = useViewUi()
   const t = props.t ?? defaultFenceT
   const Markdown = props.Markdown ?? ui.Markdown
-  const compiled = useMemo(() => compileDeepUi(props.code, !props.streaming), [props.code, props.streaming])
+  const streamOwner = useRef(null)
+  if (streamOwner.current === null) streamOwner.current = {}
+  const compiled = useMemo(
+    () => compileDeepUi(props.code, !props.streaming, streamOwner.current),
+    [props.code, props.streaming],
+  )
   const current = compiled.state === 'complete' ? compiled.shown : compiled.state === 'partial' ? compiled.shown : undefined
   const currentSkeletons = compiled.state === 'partial' ? compiled.skeletons ?? [] : []
   const lastGood = useRef(undefined)

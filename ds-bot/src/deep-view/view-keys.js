@@ -78,7 +78,8 @@ const VIEW_KEYS = {
   "This card has no table data to copy.": "copyEmpty",
   "Legacy component card": "legacyCard",
   "This card uses a retired component and is shown as a read-only summary.": "legacyNotice",
-  "View original source": "legacySource"
+  "View original source": "legacySource",
+  "This view tried to open a page and was stopped.": "htmlFrameStopped"
 };
 function createViewT(t, fallbackOnUntranslated = false) {
   return (key, params) => {

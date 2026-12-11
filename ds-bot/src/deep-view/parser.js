@@ -1,21 +1,11 @@
 import { jsonrepair } from "jsonrepair";
 import { checkShownView, VIEW_BYTE_LIMIT } from "./core/index.js";
 import { compileDeepUiLang } from "./lang/index.js";
-const DEEP_VIEW_FENCE_LANGUAGES = [
-  "deepui",
-  "deep-ui",
-  "deep_ui",
-  "deepview",
-  "deep-view",
-  "deep_view",
-  "deepui-lang"
-];
-const DEEP_VIEW_HTML_FENCE_LANGUAGES = [
-  "deepui-html"
-];
-function isDeepViewFenceLanguage(language) {
-  return /^deep[-_\s]*(?:ui|view)(?:[-_\s]?lang)?(?:\s|$)/i.test(language.trim());
-}
+import {
+  DEEP_VIEW_FENCE_LANGUAGES,
+  DEEP_VIEW_HTML_FENCE_LANGUAGES,
+  isDeepViewFenceLanguage
+} from "./fence-languages.js";
 function fenceHead(body) {
   let pos = 0;
   while (pos < body.length) {
@@ -31,10 +21,10 @@ function fenceHead(body) {
   }
   return "";
 }
-function compileDeepUi(body, final = false) {
+function compileDeepUi(body, final = false, owner) {
   const head = fenceHead(body);
   if (head.startsWith("{")) return compileDeepUiJson(body, final);
-  if (/^[A-Za-z_]\w*\s*=/.test(head)) return compileDeepUiLang(body, final);
+  if (/^[A-Za-z_]\w*\s*=/.test(head)) return compileDeepUiLang(body, final, owner);
   return compileDeepUiJson(body, final);
 }
 function compileDeepUiJson(body, final) {

@@ -10,8 +10,12 @@ test('the app carries the deep-view engine dependency versions ds-bot requires',
   const root = join(dirname(fileURLToPath(import.meta.url)), '..')
   const app = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   const dsbot = JSON.parse(readFileSync(join(root, '..', 'ds-bot', 'package.json'), 'utf8'))
-  assert.equal(app.dependencies['@dagrejs/dagre'], dsbot.dependencies['@dagrejs/dagre'])
-  for (const pkg of ['@xyflow/react', 'jsonrepair', 'mafs', 'maplibre-gl']) {
+  for (const pkg of ['@dagrejs/dagre', 'jsonrepair']) {
+    assert.ok(dsbot.dependencies[pkg], `ds-bot dependencies must declare ${pkg}`)
+    assert.equal(app.dependencies[pkg], dsbot.dependencies[pkg], pkg)
+  }
+  for (const pkg of ['@xyflow/react', 'mafs', 'maplibre-gl']) {
+    assert.ok(dsbot.devDependencies[pkg], `ds-bot devDependencies must declare ${pkg}`)
     assert.equal(app.devDependencies[pkg], dsbot.devDependencies[pkg], pkg)
   }
 })

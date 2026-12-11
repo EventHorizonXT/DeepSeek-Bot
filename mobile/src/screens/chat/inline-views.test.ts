@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { checkShownView, compileDeepUiLang } from '../../../../ds-bot/src/deep-view/core-lite.js'
+import { DEEP_VIEW_FENCE_LANGUAGES, DEEP_VIEW_HTML_FENCE_LANGUAGES, isDeepViewFenceLanguage, isDeepViewHtmlFenceLanguage } from '../../../../ds-bot/src/deep-view/fence-languages.js'
 import { matchesPendingView, splitChatViews, viewFocusKey, viewHasControls, viewReminderLabel } from './inline-views.ts'
 import { setLang, t } from '../../ui/i18n.ts'
 
-test('splitChatViews places transcript-backed views inline and falls back missing ones to the dock', () => {
+test('splitChatViews places transcript-backed views inline and falls back missing ones to the tail', () => {
   const rows = [
     { key: 'bot-3', item: { kind: 'bot' } },
     { key: 'view-v-1', item: { kind: 'view', id: 'v-1', callId: 'c-1', pending: true } },
@@ -18,7 +20,31 @@ test('splitChatViews places transcript-backed views inline and falls back missin
   assert.equal(split.inline[0].rowIndex, 1)
   assert.equal(split.inline[0].rowKey, 'view-v-1')
   assert.equal(split.inlineByKey.get('view-v-1'), inlineEntry)
-  assert.deepEqual(split.dock, [hiddenEntry, rolledOverEntry])
+  assert.deepEqual(split.tail, [hiddenEntry, rolledOverEntry])
+  assert.deepEqual(split.suppressed, [])
+})
+
+test('a view already settled in the transcript is suppressed, never a tail ghost', () => {
+  const rows = [
+    { key: 'view-v-1', item: { kind: 'view', id: 'v-1', callId: 'c-1', pending: false } },
+    { key: 'answer-9', item: { kind: 'answer', views: [{ id: 'v-2' }] } },
+  ]
+  const settledRow = { sessionId: 's1', view: { id: 'v-1', callId: 'c-1', title: 'Saved card', view: {} } }
+  const answeredInPlace = { sessionId: 's1', view: { id: 'v-2', callId: 'c-2', title: 'Answered card', view: {} } }
+  const split = splitChatViews(rows, [settledRow, answeredInPlace])
+  assert.equal(split.tail.length, 0)
+  assert.equal(split.inline.length, 0)
+  assert.deepEqual(split.suppressed, [settledRow, answeredInPlace])
+})
+
+test('two sessions sharing a view id produce one tail card, keyed by the first', () => {
+  const a = { sessionId: 's1', view: { id: 'v-1', title: 'A', view: {} } }
+  const b = { sessionId: 's2', view: { id: 'v-1', title: 'B', view: {} } }
+  const split = splitChatViews([], [a, b])
+  // Different sessions keep their own card: the dedupe key carries the session.
+  assert.equal(split.tail.length, 2)
+  const same = splitChatViews([], [a, a])
+  assert.equal(same.tail.length, 1)
 })
 
 test('matchesPendingView requires pending=true and never falls back to callId when ids disagree', () => {
@@ -49,6 +75,29 @@ test('viewReminderLabel formats single-line jump copy in English and Chinese', (
   assert.equal(viewReminderLabel('Chief', 'Release readiness', t), 'Chief 等你回复：Release readiness')
   assert.equal(viewReminderLabel(undefined, '部署确认', t), 'Bot 等你回复：部署确认')
   setLang('system')
-  assert.equal(viewFocusKey({ sessionId: 's1', view: { id: 'v-1' } }), 'view-v-1')
-  assert.equal(viewFocusKey({ sessionId: 's1', view: {} }), 'view-s1')
+  // The focus key is namespaced by the session so two group members' cards never collide.
+  assert.equal(viewFocusKey({ sessionId: 's1', view: { id: 'v-1' } }), 'view:s1:v-1')
+  assert.equal(viewFocusKey({ sessionId: 's1', view: {} }), 'view:s1:')
+})
+
+test('mobile Deep View 0.4.0 fence languages, core-lite compilation, and localized summaries stay aligned', () => {
+  for (const lang of DEEP_VIEW_FENCE_LANGUAGES) assert.equal(isDeepViewFenceLanguage(lang), true, lang)
+  for (const lang of DEEP_VIEW_HTML_FENCE_LANGUAGES) assert.equal(isDeepViewHtmlFenceLanguage(lang), true, lang)
+  assert.equal(isDeepViewFenceLanguage('ts'), false)
+  assert.equal(isDeepViewHtmlFenceLanguage('html'), false)
+
+  const compiled = compileDeepUiLang('title = "KPI"\nroot = Metric("Users", 42)\n', true)
+  assert.equal(compiled.state, 'complete')
+  if (compiled.state === 'complete') {
+    assert.equal(compiled.shown.title, 'KPI')
+  }
+  const checked = checkShownView('Map', { type: 'map', id: 'm', locations: [{ id: 'a', lat: 31.2, lng: 121.4, label: 'SH' }] })
+  assert.equal('error' in checked, false)
+
+  setLang('zh')
+  assert.equal(t('{nodes} nodes · {edges} edges', { nodes: 3, edges: 2 }), '3 个节点 · 2 条连线')
+  assert.equal(t('{count} curves', { count: 2 }), '2 条曲线')
+  assert.equal(t('{count} locations', { count: 4 }), '4 个地点')
+  assert.equal(t('Type your own…'), '输入自己的回答…')
+  setLang('system')
 })

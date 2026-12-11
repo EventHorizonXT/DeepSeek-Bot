@@ -23,7 +23,7 @@ export const FRAME_POLICY = "default-src 'none'; script-src 'unsafe-inline'; sty
 const HEIGHT = 'dv-view-height'
 const THEME = 'dv-view-theme'
 const MIN_HEIGHT = 24
-const MAX_HEIGHT = 2400
+const MAX_HEIGHT = 1600
 
 export function themeVars() {
   if (typeof getComputedStyle !== 'function' || typeof document === 'undefined' || !document.body) return {}
@@ -65,18 +65,26 @@ export function HtmlFrame({ node, t }) {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
     const onMessage = (event) => {
       if (event.source !== frame.current?.contentWindow || event.data?.type !== HEIGHT) return
-      if (event.data?.nonce && event.data.nonce !== frameNonce) return
+      if (event.data?.nonce !== frameNonce) return
       const next = Number(event.data.height)
       if (Number.isFinite(next)) setHeight(Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.ceil(next))))
     }
     window.addEventListener('message', onMessage)
     const retheme = () => frame.current?.contentWindow?.postMessage({ type: THEME, vars: themeVars() }, '*')
-    const observer = typeof MutationObserver === 'function' && typeof document !== 'undefined' && document.body
+    const observer = typeof MutationObserver === 'function' && typeof document !== 'undefined'
       ? new MutationObserver(retheme)
       : null
-    observer?.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'style', 'class'] })
-    return () => { window.removeEventListener('message', onMessage); observer?.disconnect() }
-  }, [])
+    const attrFilter = ['data-ds-dark-theme', 'data-theme', 'data-color-scheme', 'style', 'class']
+    if (document.body) observer?.observe(document.body, { attributes: true, attributeFilter: attrFilter })
+    if (document.documentElement) observer?.observe(document.documentElement, { attributes: true, attributeFilter: attrFilter })
+    const media = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
+    media?.addEventListener?.('change', retheme)
+    return () => {
+      window.removeEventListener('message', onMessage)
+      observer?.disconnect()
+      media?.removeEventListener?.('change', retheme)
+    }
+  }, [frameNonce])
   if (stopped) return <p className="dv-view-frame-stopped">{tr('htmlFrameStopped', undefined) === 'htmlFrameStopped' ? tr('This view tried to open a page and was stopped.') : tr('htmlFrameStopped')}</p>
   return (
     <iframe

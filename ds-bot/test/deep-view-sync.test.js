@@ -350,3 +350,90 @@ test('React DeepViewFence, DeepViewHtmlFence, and new WidgetView nodes render cl
   const calcTree = expand(WidgetView({ view: calc.view }))
   assert.ok(findAll(calcTree, n => typeof n.props?.className === 'string' && n.props.className.includes('dv-widget-metric-value')).length === 1)
 })
+
+test('concurrent streaming compileDeepUi calls isolate per-owner parser state', () => {
+  const ownerA = {}
+  const ownerB = {}
+  const a1 = 'title = "Card A"\nroot = Stack([Metric("A", 1), nextA])\n'
+  const b1 = 'title = "Card B"\nroot = Stack([Metric("B", 2), nextB])\n'
+  const resA1 = compileDeepUi(a1, false, ownerA)
+  const resB1 = compileDeepUi(b1, false, ownerB)
+  assert.equal(resA1.state, 'partial')
+  assert.equal(resB1.state, 'partial')
+  assert.equal(resA1.shown.title, 'Card A')
+  assert.equal(resB1.shown.title, 'Card B')
+
+  // Advancing ownerA after interleaved ownerB still resolves incrementally and preserves ownerB.
+  const a2 = `${a1}nextA = Badge("OK", "good")\n`
+  const b2 = `${b1}nextB = Badge("Live", "accent")\n`
+  const resA2 = compileDeepUi(a2, false, ownerA)
+  const resB2 = compileDeepUi(b2, false, ownerB)
+  assert.equal(resA2.state, 'complete')
+  assert.equal(resB2.state, 'complete')
+  assert.equal(resA2.shown.title, 'Card A')
+  assert.equal(resB2.shown.title, 'Card B')
+})
+
+test('HtmlFrame enforces strict frame nonce and clamps reported height to 1600px', async () => {
+  const { outputFiles } = await build({
+    stdin: {
+      contents: "export { HtmlFrame, frameDocument } from './src/deep-view/react/frame.jsx'",
+      resolveDir: fileURLToPath(new URL('..', import.meta.url)),
+    },
+    bundle: true,
+    format: 'cjs',
+    platform: 'browser',
+    write: false,
+    logLevel: 'silent',
+    external: ['react', 'react-dom'],
+  })
+  const listeners = new Map()
+  let lastHeight = null
+  const contentWindow = {}
+  let effectFn = null
+  const h = (type, props, ...children) => ({ type, props: { ...(props ?? {}), children } })
+  const react = {
+    createElement: h,
+    createContext: (initial) => ({ value: initial }),
+    useContext: ctx => ctx.value,
+    useState: (init) => {
+      const value = typeof init === 'function' ? init() : init
+      return [value, (next) => { lastHeight = next }]
+    },
+    useRef: current => ({ current: current === null ? { contentWindow } : current }),
+    useMemo: make => make(),
+    useEffect: (fn) => { effectFn = fn },
+  }
+  const mod = { exports: {} }
+  runInNewContext(outputFiles[0].text, {
+    module: mod,
+    exports: mod.exports,
+    require: name => (name === 'react' ? react : {}),
+    window: {
+      addEventListener: (ev, fn) => listeners.set(ev, fn),
+      removeEventListener: (ev) => listeners.delete(ev),
+    },
+    document: { body: null, documentElement: null },
+    Math,
+    Object,
+    Array,
+    String,
+    Number,
+    JSON,
+  })
+  const el = mod.exports.HtmlFrame({ node: { html: '<p>hi</p>', summary: 'demo' } })
+  const nonce = el.props['data-dv-nonce']
+  assert.ok(typeof nonce === 'string' && nonce.startsWith('dvf-'))
+  effectFn()
+  const onMessage = listeners.get('message')
+  assert.equal(typeof onMessage, 'function')
+
+  // Missing or wrong nonce must be ignored.
+  onMessage({ source: contentWindow, data: { type: 'dv-view-height', height: 500 } })
+  assert.equal(lastHeight, null)
+  onMessage({ source: contentWindow, data: { type: 'dv-view-height', nonce: 'wrong', height: 500 } })
+  assert.equal(lastHeight, null)
+  // Valid nonce clamps extreme height at 1600.
+  onMessage({ source: contentWindow, data: { type: 'dv-view-height', nonce, height: 99999 } })
+  assert.equal(lastHeight, 1600)
+})

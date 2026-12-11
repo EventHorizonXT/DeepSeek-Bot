@@ -36,9 +36,9 @@ var __toESM = (mod3, isNodeMode, target) => (target = mod3 != null ? __create(__
   mod3
 ));
 
-// node_modules/ws/lib/constants.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/constants.js
 var require_constants = __commonJS({
-  "node_modules/ws/lib/constants.js"(exports, module) {
+  "../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/constants.js"(exports, module) {
     "use strict";
     var BINARY_TYPES = ["nodebuffer", "arraybuffer", "fragments"];
     var hasBlob = typeof Blob !== "undefined";
@@ -59,9 +59,9 @@ var require_constants = __commonJS({
   }
 });
 
-// node_modules/ws/lib/buffer-util.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/buffer-util.js
 var require_buffer_util = __commonJS({
-  "node_modules/ws/lib/buffer-util.js"(exports, module) {
+  "../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/buffer-util.js"(exports, module) {
     "use strict";
     var { EMPTY_BUFFER: EMPTY_BUFFER2 } = require_constants();
     var FastBuffer = Buffer[Symbol.species];
@@ -134,9 +134,9 @@ var require_buffer_util = __commonJS({
   }
 });
 
-// node_modules/ws/lib/limiter.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/limiter.js
 var require_limiter = __commonJS({
-  "node_modules/ws/lib/limiter.js"(exports, module) {
+  "../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/limiter.js"(exports, module) {
     "use strict";
     var kDone = /* @__PURE__ */ Symbol("kDone");
     var kRun = /* @__PURE__ */ Symbol("kRun");
@@ -184,9 +184,9 @@ var require_limiter = __commonJS({
   }
 });
 
-// node_modules/ws/lib/permessage-deflate.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/permessage-deflate.js
 var require_permessage_deflate = __commonJS({
-  "node_modules/ws/lib/permessage-deflate.js"(exports, module) {
+  "../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/permessage-deflate.js"(exports, module) {
     "use strict";
     var zlib = __require("zlib");
     var bufferUtil = require_buffer_util();
@@ -567,9 +567,9 @@ var require_permessage_deflate = __commonJS({
   }
 });
 
-// node_modules/ws/lib/validation.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/validation.js
 var require_validation = __commonJS({
-  "node_modules/ws/lib/validation.js"(exports, module) {
+  "../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/validation.js"(exports, module) {
     "use strict";
     var { isUtf8 } = __require("buffer");
     var { hasBlob } = require_constants();
@@ -768,9 +768,9 @@ var require_validation = __commonJS({
   }
 });
 
-// node_modules/ws/lib/receiver.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/receiver.js
 var require_receiver = __commonJS({
-  "node_modules/ws/lib/receiver.js"(exports, module) {
+  "../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/receiver.js"(exports, module) {
     "use strict";
     var { Writable } = __require("stream");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -1391,9 +1391,9 @@ var require_receiver = __commonJS({
   }
 });
 
-// node_modules/ws/lib/sender.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/sender.js
 var require_sender = __commonJS({
-  "node_modules/ws/lib/sender.js"(exports, module) {
+  "../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/sender.js"(exports, module) {
     "use strict";
     var { Duplex } = __require("stream");
     var { randomFillSync } = __require("crypto");
@@ -1884,9 +1884,9 @@ var require_sender = __commonJS({
   }
 });
 
-// node_modules/ws/lib/event-target.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/event-target.js
 var require_event_target = __commonJS({
-  "node_modules/ws/lib/event-target.js"(exports, module) {
+  "../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/event-target.js"(exports, module) {
     "use strict";
     var { kForOnEventAttribute, kListener } = require_constants();
     var kCode = /* @__PURE__ */ Symbol("kCode");
@@ -2113,9 +2113,9 @@ var require_event_target = __commonJS({
   }
 });
 
-// node_modules/ws/lib/extension.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/extension.js
 var require_extension = __commonJS({
-  "node_modules/ws/lib/extension.js"(exports, module) {
+  "../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/extension.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
     function push(dest, name, elem) {
@@ -2266,9 +2266,9 @@ var require_extension = __commonJS({
   }
 });
 
-// node_modules/ws/lib/websocket.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/websocket.js
 var require_websocket = __commonJS({
-  "node_modules/ws/lib/websocket.js"(exports, module) {
+  "../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/websocket.js"(exports, module) {
     "use strict";
     var EventEmitter = __require("events");
     var https = __require("https");
@@ -3175,9 +3175,9 @@ var require_websocket = __commonJS({
   }
 });
 
-// node_modules/ws/lib/stream.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/stream.js
 var require_stream = __commonJS({
-  "node_modules/ws/lib/stream.js"(exports, module) {
+  "../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/stream.js"(exports, module) {
     "use strict";
     var WebSocket3 = require_websocket();
     var { Duplex } = __require("stream");
@@ -3273,9 +3273,9 @@ var require_stream = __commonJS({
   }
 });
 
-// node_modules/ws/lib/subprotocol.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/subprotocol.js
 var require_subprotocol = __commonJS({
-  "node_modules/ws/lib/subprotocol.js"(exports, module) {
+  "../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/subprotocol.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
     function parse(header) {
@@ -3318,9 +3318,9 @@ var require_subprotocol = __commonJS({
   }
 });
 
-// node_modules/ws/lib/websocket-server.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/websocket-server.js
 var require_websocket_server = __commonJS({
-  "node_modules/ws/lib/websocket-server.js"(exports, module) {
+  "../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/lib/websocket-server.js"(exports, module) {
     "use strict";
     var EventEmitter = __require("events");
     var http = __require("http");
@@ -3722,15 +3722,22 @@ var require_websocket_server = __commonJS({
 // src/frames.ts
 var PROTOCOL_VERSION = 1;
 var LINK_PATH = "/v1/link";
+var RELAY_CAPABILITY = "transport.relay";
+var RELAY_BINARY_CAPABILITY = "transport.relay.binary";
 var MAX_CONTROL_FRAME_BYTES = 64 * 1024;
 var MAX_RELAY_FRAME_BYTES = 1024 * 1024;
 var SECURE_FRAGMENT_CHUNK_BYTES = 48 * 1024;
 var MAX_RELAY_BYTES_PER_SECOND = 8 * MAX_RELAY_FRAME_BYTES;
 var MAX_RELAY_FRAMES_PER_SECOND = 512;
 var MAX_SECURE_MESSAGE_BYTES = 4 * 1024 * 1024;
+var BINARY_RELAY_VERSION = 1;
+var BINARY_RELAY_HEADER_BYTES = 26;
 var SECURE_FRAGMENT_MAGIC = new Uint8Array([68, 83, 66, 70]);
 var SECURE_FRAGMENT_VERSION = 1;
 var SECURE_FRAGMENT_HEADER_BYTES = 17;
+var BINARY_MESSAGE_MAGIC = new Uint8Array([68, 83, 66, 66]);
+var BINARY_MESSAGE_VERSION = 1;
+var BINARY_MESSAGE_HEADER_BYTES = 9;
 var MAX_IN_FLIGHT_SECURE_MESSAGES = 8;
 var SECURE_ASSEMBLY_TTL_MS = 3e4;
 var textEncoder = new TextEncoder();
@@ -3780,16 +3787,106 @@ function decodeControlFrame(data, limits = {}) {
   assertControlFrameSize(byteLength, frame.type, limits);
   return frame;
 }
-function encodeMessage(message) {
-  return textEncoder.encode(JSON.stringify(message));
+var BINARY_REPLY_TAG = /* @__PURE__ */ Symbol.for("dsbot.link.binaryReply");
+function withBinary(value, binary) {
+  return { [BINARY_REPLY_TAG]: true, value, binary };
+}
+function isBinaryReply(value) {
+  return typeof value === "object" && value !== null && value[BINARY_REPLY_TAG] === true;
+}
+function encodeMessage(message, binary) {
+  const jsonBytes = textEncoder.encode(JSON.stringify(message));
+  if (binary === void 0) return jsonBytes;
+  const out = new Uint8Array(BINARY_MESSAGE_HEADER_BYTES + jsonBytes.byteLength + binary.byteLength);
+  out.set(BINARY_MESSAGE_MAGIC, 0);
+  out[4] = BINARY_MESSAGE_VERSION;
+  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  view.setUint32(5, jsonBytes.byteLength);
+  out.set(jsonBytes, BINARY_MESSAGE_HEADER_BYTES);
+  out.set(binary, BINARY_MESSAGE_HEADER_BYTES + jsonBytes.byteLength);
+  return out;
+}
+function decodeMessageWithBinary(data) {
+  if (typeof data !== "string" && isBinaryMessage(data)) {
+    if (data.byteLength < BINARY_MESSAGE_HEADER_BYTES || data[4] !== BINARY_MESSAGE_VERSION) {
+      throw new Error("Binary remote message header is invalid.");
+    }
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const metaLen = view.getUint32(5);
+    const binStart = BINARY_MESSAGE_HEADER_BYTES + metaLen;
+    if (metaLen === 0 || binStart > data.byteLength) {
+      throw new Error("Binary remote message length is invalid.");
+    }
+    const metaText = textDecoder.decode(data.subarray(BINARY_MESSAGE_HEADER_BYTES, binStart));
+    const message = parseRemoteMessage(JSON.parse(metaText));
+    return { message, binary: data.subarray(binStart) };
+  }
+  return { message: decodeMessage(data) };
 }
 function decodeMessage(data) {
   const text = typeof data === "string" ? data : textDecoder.decode(data);
-  const value = JSON.parse(text);
+  return parseRemoteMessage(JSON.parse(text));
+}
+function parseRemoteMessage(value) {
   if (!isEnvelope(value) || !messageTypes.includes(value.type)) {
     throw new Error("Remote message is invalid.");
   }
   return value;
+}
+var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function uuidToBytes(uuid) {
+  if (!UUID_RE.test(uuid)) return void 0;
+  const hex = uuid.replace(/-/g, "");
+  const out = new Uint8Array(16);
+  for (let i = 0; i < 16; i += 1) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+var HEX = "0123456789abcdef";
+function uuidBytesToHex(bytes, offset = 0) {
+  let out = "";
+  for (let i = 0; i < 16; i += 1) {
+    const b = bytes[offset + i];
+    out += HEX[b >> 4] + HEX[b & 15];
+  }
+  return out;
+}
+function encodeBinaryRelayFrame(connectionIdBytes, counter, ciphertext, limits = {}) {
+  if (connectionIdBytes.byteLength !== 16) throw new Error("Binary relay connection id must be 16 bytes.");
+  if (!Number.isSafeInteger(counter) || counter < 0) throw new Error("Binary relay counter is invalid.");
+  const total = BINARY_RELAY_HEADER_BYTES + ciphertext.byteLength;
+  assertControlFrameSize(total, "relay", limits);
+  const frame = new Uint8Array(total);
+  frame[0] = BINARY_RELAY_VERSION;
+  frame[1] = 0;
+  frame.set(connectionIdBytes, 2);
+  const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
+  view.setUint32(18, Math.floor(counter / 4294967296));
+  view.setUint32(22, counter >>> 0);
+  frame.set(ciphertext, BINARY_RELAY_HEADER_BYTES);
+  return frame;
+}
+function decodeBinaryRelayFrame(data, limits = {}) {
+  assertControlFrameSize(data.byteLength, "relay", limits);
+  if (data.byteLength < BINARY_RELAY_HEADER_BYTES || data[0] !== BINARY_RELAY_VERSION || data[1] !== 0) {
+    throw new Error("Binary relay frame header is invalid.");
+  }
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const counter = view.getUint32(18) * 4294967296 + view.getUint32(22);
+  if (!Number.isSafeInteger(counter)) throw new Error("Binary relay counter is invalid.");
+  return {
+    connectionIdHex: uuidBytesToHex(data, 2),
+    counter,
+    ciphertext: data.subarray(BINARY_RELAY_HEADER_BYTES)
+  };
+}
+function isBinaryMessage(frame) {
+  if (frame.byteLength < BINARY_MESSAGE_MAGIC.byteLength) return false;
+  for (let index = 0; index < BINARY_MESSAGE_MAGIC.byteLength; index += 1) {
+    if (frame[index] !== BINARY_MESSAGE_MAGIC[index]) return false;
+  }
+  return true;
 }
 function parseControlFrame(value) {
   if (!isEnvelope(value) || !controlFrameTypes.includes(value.type)) {
@@ -3907,11 +4004,11 @@ function randomId() {
   return globalThis.crypto.randomUUID();
 }
 
-// node_modules/@noble/hashes/esm/cryptoNode.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/hashes/esm/cryptoNode.js
 import * as nc from "node:crypto";
 var crypto = nc && typeof nc === "object" && "webcrypto" in nc ? nc.webcrypto : nc && typeof nc === "object" && "randomBytes" in nc ? nc : void 0;
 
-// node_modules/@noble/hashes/esm/utils.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/hashes/esm/utils.js
 /*! noble-hashes - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 function isBytes(a) {
   return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array";
@@ -4048,7 +4145,7 @@ function randomBytes(bytesLength = 32) {
   throw new Error("crypto.getRandomValues must be defined");
 }
 
-// node_modules/@noble/hashes/esm/_md.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/hashes/esm/_md.js
 function setBigUint64(view, byteOffset, value, isLE4) {
   if (typeof view.setBigUint64 === "function")
     return view.setBigUint64(byteOffset, value, isLE4);
@@ -4186,7 +4283,7 @@ var SHA512_IV = /* @__PURE__ */ Uint32Array.from([
   327033209
 ]);
 
-// node_modules/@noble/hashes/esm/_u64.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/hashes/esm/_u64.js
 var U32_MASK64 = /* @__PURE__ */ BigInt(2 ** 32 - 1);
 var _32n = /* @__PURE__ */ BigInt(32);
 function fromBig(n, le = false) {
@@ -4221,7 +4318,7 @@ var add4H = (low, Ah, Bh, Ch, Dh) => Ah + Bh + Ch + Dh + (low / 2 ** 32 | 0) | 0
 var add5L = (Al, Bl, Cl, Dl, El) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0) + (El >>> 0);
 var add5H = (low, Ah, Bh, Ch, Dh, Eh) => Ah + Bh + Ch + Dh + Eh + (low / 2 ** 32 | 0) | 0;
 
-// node_modules/@noble/hashes/esm/sha2.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/hashes/esm/sha2.js
 var SHA256_K = /* @__PURE__ */ Uint32Array.from([
   1116352408,
   1899447441,
@@ -4559,7 +4656,7 @@ var SHA512 = class extends HashMD {
 var sha256 = /* @__PURE__ */ createHasher(() => new SHA256());
 var sha512 = /* @__PURE__ */ createHasher(() => new SHA512());
 
-// node_modules/@noble/curves/esm/utils.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/curves/esm/utils.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n = /* @__PURE__ */ BigInt(0);
 var _1n = /* @__PURE__ */ BigInt(1);
@@ -4673,7 +4770,7 @@ function memoized(fn) {
   };
 }
 
-// node_modules/@noble/curves/esm/abstract/modular.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/curves/esm/abstract/modular.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n2 = BigInt(0);
 var _1n2 = BigInt(1);
@@ -5000,7 +5097,7 @@ function Field(ORDER, bitLenOrOpts, isLE4 = false, opts = {}) {
   return Object.freeze(f);
 }
 
-// node_modules/@noble/curves/esm/abstract/curve.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/curves/esm/abstract/curve.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n3 = BigInt(0);
 var _1n3 = BigInt(1);
@@ -5264,7 +5361,7 @@ function _createCurveFields(type, CURVE, curveOpts = {}, FpFnLE) {
   return { CURVE, Fp: Fp2, Fn: Fn2 };
 }
 
-// node_modules/@noble/curves/esm/abstract/edwards.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/curves/esm/abstract/edwards.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n4 = BigInt(0);
 var _1n4 = BigInt(1);
@@ -5816,7 +5913,7 @@ function twistedEdwards(c) {
   return _eddsa_new_output_to_legacy(c, EDDSA);
 }
 
-// node_modules/@noble/curves/esm/abstract/montgomery.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/curves/esm/abstract/montgomery.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n5 = BigInt(0);
 var _1n5 = BigInt(1);
@@ -5937,7 +6034,7 @@ function montgomery(curveDef) {
   };
 }
 
-// node_modules/@noble/curves/esm/ed25519.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/curves/esm/ed25519.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n6 = /* @__PURE__ */ BigInt(0);
 var _1n6 = BigInt(1);
@@ -6173,14 +6270,14 @@ _RistrettoPoint.ZERO = /* @__PURE__ */ (() => new _RistrettoPoint(ed25519.Point.
 _RistrettoPoint.Fp = /* @__PURE__ */ (() => Fp)();
 _RistrettoPoint.Fn = /* @__PURE__ */ (() => Fn)();
 
-// node_modules/@noble/hashes/esm/sha256.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/hashes/esm/sha256.js
 var sha2562 = sha256;
 
-// node_modules/@noble/ciphers/esm/cryptoNode.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/ciphers/esm/cryptoNode.js
 import * as nc2 from "node:crypto";
 var crypto2 = nc2 && typeof nc2 === "object" && "webcrypto" in nc2 ? nc2.webcrypto : nc2 && typeof nc2 === "object" && "randomBytes" in nc2 ? nc2 : void 0;
 
-// node_modules/@noble/ciphers/esm/utils.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/ciphers/esm/utils.js
 /*! noble-ciphers - MIT License (c) 2023 Paul Miller (paulmillr.com) */
 function isBytes2(a) {
   return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array";
@@ -6337,7 +6434,7 @@ function copyBytes2(bytes) {
   return Uint8Array.from(bytes);
 }
 
-// node_modules/@noble/ciphers/esm/webcrypto.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/ciphers/esm/webcrypto.js
 function randomBytes2(bytesLength = 32) {
   if (crypto2 && typeof crypto2.getRandomValues === "function") {
     return crypto2.getRandomValues(new Uint8Array(bytesLength));
@@ -6395,7 +6492,7 @@ function fromBase64Url(value) {
   return out;
 }
 
-// node_modules/@lukeburns/clatterjs/dist/constants.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/dist/constants.js
 var MAX_KEY_LEN = 32;
 var MAX_TAG_LEN = 16;
 var MAX_MESSAGE_LEN = 65535;
@@ -6405,7 +6502,7 @@ var MAX_TOKENS_PER_HS_MESSAGE = 8;
 var MAX_HS_MESSAGES_PER_ROLE = 8;
 var HYBRID_DUAL_LAYER = new TextEncoder().encode("clatter.hybrid_dual_layer.outer");
 
-// node_modules/@lukeburns/clatterjs/dist/errors.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/dist/errors.js
 var CipherError = class extends Error {
   code;
   constructor(code, message) {
@@ -6441,7 +6538,7 @@ var TransportError = class extends Error {
   }
 };
 
-// node_modules/@lukeburns/clatterjs/dist/handshakePattern.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/dist/handshakePattern.js
 function checkMsgLens(initiator, responder) {
   for (const g of initiator) {
     if (g.length > MAX_TOKENS_PER_HS_MESSAGE) {
@@ -6610,7 +6707,7 @@ var HandshakePattern = class _HandshakePattern {
   }
 };
 
-// node_modules/@lukeburns/clatterjs/dist/cipherState.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/dist/cipherState.js
 var U64_MAX = 0xfffffffffffffffn;
 var CipherState = class {
   C;
@@ -6682,7 +6779,7 @@ var CipherStates = class {
   }
 };
 
-// node_modules/@lukeburns/clatterjs/dist/symmetricState.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/dist/symmetricState.js
 function deriveCipherKey(temp, C) {
   return temp.slice(0, C.keyLen);
 }
@@ -6769,7 +6866,7 @@ function concat(a, b) {
   return o;
 }
 
-// node_modules/@lukeburns/clatterjs/dist/transportState.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/dist/transportState.js
 function mapCipher(e) {
   if (e instanceof TransportError)
     return e;
@@ -6931,7 +7028,7 @@ var TransportState = class {
   }
 };
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/_u64.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/_u64.js
 var U32_MASK642 = /* @__PURE__ */ (() => BigInt(2 ** 32 - 1))();
 var _32n2 = /* @__PURE__ */ BigInt(32);
 function fromBig2(n, le = false) {
@@ -6976,7 +7073,7 @@ var add4H2 = (low, Ah, Bh, Ch, Dh) => Ah + Bh + Ch + Dh + (low / 2 ** 32 | 0) | 
 var add5L2 = (Al, Bl, Cl, Dl, El) => (Al >>> 0) + (Bl >>> 0) + (Cl >>> 0) + (Dl >>> 0) + (El >>> 0);
 var add5H2 = (low, Ah, Bh, Ch, Dh, Eh) => Ah + Bh + Ch + Dh + Eh + (low / 2 ** 32 | 0) | 0;
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/utils.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/utils.js
 function isBytes3(a) {
   return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
 }
@@ -7159,7 +7256,7 @@ var oidNist = (suffix) => ({
   oid: Uint8Array.from([6, 9, 96, 134, 72, 1, 101, 3, 4, 2, suffix])
 });
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/_md.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/_md.js
 function Chi2(a, b, c) {
   return a & b ^ ~a & c;
 }
@@ -7290,7 +7387,7 @@ var SHA512_IV2 = /* @__PURE__ */ Uint32Array.from([
   327033209
 ]);
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/sha2.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/sha2.js
 var SHA256_K2 = /* @__PURE__ */ Uint32Array.from([
   1116352408,
   1899447441,
@@ -7687,7 +7784,7 @@ var sha5122 = /* @__PURE__ */ createHasher2(
   /* @__PURE__ */ oidNist(3)
 );
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/curves/utils.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/curves/utils.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 function aarray(item, title, inner = () => {
 }) {
@@ -7807,7 +7904,7 @@ function validateObject2(object, fields = {}, optFields = {}, title = "object") 
   iter(optFields, true);
 }
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/curves/abstract/modular.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/curves/abstract/modular.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n8 = /* @__PURE__ */ BigInt(0);
 var _1n8 = /* @__PURE__ */ BigInt(1);
@@ -8237,7 +8334,7 @@ function Field2(ORDER, opts = {}) {
   return new _Field(ORDER, opts);
 }
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/curves/abstract/curve.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/curves/abstract/curve.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n9 = /* @__PURE__ */ BigInt(0);
 var _1n9 = /* @__PURE__ */ BigInt(1);
@@ -8625,7 +8722,7 @@ function createKeygen(randomSecretKey, getPublicKey) {
   };
 }
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/curves/abstract/edwards.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/curves/abstract/edwards.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n10 = /* @__PURE__ */ BigInt(0);
 var _1n10 = /* @__PURE__ */ BigInt(1);
@@ -8920,7 +9017,7 @@ function edwards2(params, extraOpts = {}) {
   return Point;
 }
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/curves/abstract/montgomery.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/curves/abstract/montgomery.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n11 = /* @__PURE__ */ BigInt(0);
 var _1n11 = /* @__PURE__ */ BigInt(1);
@@ -9068,7 +9165,7 @@ function montgomery2(curveDef) {
   });
 }
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/curves/ed25519.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/curves/ed25519.js
 /*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
 var _0n12 = /* @__PURE__ */ BigInt(0);
 var _1n12 = /* @__PURE__ */ BigInt(1);
@@ -9155,7 +9252,7 @@ var x255192 = /* @__PURE__ */ (() => {
   });
 })();
 
-// node_modules/@lukeburns/clatterjs/dist/dhX25519.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/dist/dhX25519.js
 var PK = 32;
 var X25519_NAME = "25519";
 function x25519Keygen(rng) {
@@ -9169,12 +9266,12 @@ function dhPubKeyLen() {
   return PK;
 }
 
-// node_modules/@lukeburns/clatterjs/dist/protocolNames.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/dist/protocolNames.js
 function nqProtocolName(patternName, cipher, hash) {
   return `Noise_${patternName}_${X25519_NAME}_${cipher.name}_${hash.name}`;
 }
 
-// node_modules/@lukeburns/clatterjs/dist/nqHandshake.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/dist/nqHandshake.js
 var PK2 = () => dhPubKeyLen();
 var NqHandshake = class {
   pattern;
@@ -9547,7 +9644,7 @@ function raiseInv() {
   throw new HandshakeError("InvalidState");
 }
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/_blake.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/_blake.js
 var BSIGMA = /* @__PURE__ */ Uint8Array.from([
   0,
   1,
@@ -9822,7 +9919,7 @@ function G2s(a, b, c, d, x) {
   return { a, b, c, d };
 }
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/blake2.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/blake2.js
 var B2B_IV = /* @__PURE__ */ Uint32Array.from([
   4089235720,
   1779033703,
@@ -10255,7 +10352,7 @@ var _BLAKE2s = class extends _BLAKE2 {
 };
 var blake2s = /* @__PURE__ */ createHasher2((opts) => new _BLAKE2s(opts));
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/hmac.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/hashes/hmac.js
 var _HMAC = class {
   oHash;
   iHash;
@@ -10332,7 +10429,7 @@ var hmac = /* @__PURE__ */ (() => {
   return hmac_;
 })();
 
-// node_modules/@lukeburns/clatterjs/dist/crypto/hash.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/dist/crypto/hash.js
 function makeHash(name, hash, hashLen, blockLen) {
   const doHash = (data) => hash.create().update(data).digest();
   const hmac1 = (key, data) => hmac(hash, key, data);
@@ -10367,7 +10464,7 @@ var sha512H = makeHash("SHA512", sha5122, 64, 128);
 var blake2bH = makeHash("BLAKE2b", blake2b, 64, 128);
 var blake2sH = makeHash("BLAKE2s", blake2s, 32, 64);
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/ciphers/utils.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/ciphers/utils.js
 /*! noble-ciphers - MIT License (c) 2023 Paul Miller (paulmillr.com) */
 function isBytes5(a) {
   return a instanceof Uint8Array || ArrayBuffer.isView(a) && a.constructor.name === "Uint8Array" && "BYTES_PER_ELEMENT" in a && a.BYTES_PER_ELEMENT === 1;
@@ -10546,7 +10643,7 @@ function copyBytes5(bytes) {
   return Uint8Array.from(abytes5(bytes));
 }
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/ciphers/_arx.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/ciphers/_arx.js
 var encodeStr = (str) => Uint8Array.from(str.split(""), (c) => c.charCodeAt(0));
 var sigma16_32 = /* @__PURE__ */ (() => swap32IfBE2(u323(encodeStr("expand 16-byte k"))))();
 var sigma32_32 = /* @__PURE__ */ (() => swap32IfBE2(u323(encodeStr("expand 32-byte k"))))();
@@ -10676,7 +10773,7 @@ function createCipher(core, opts) {
   };
 }
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/ciphers/_poly1305.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/ciphers/_poly1305.js
 function u8to16(a, i) {
   return a[i++] & 255 | (a[i++] & 255) << 8;
 }
@@ -10927,7 +11024,7 @@ var Poly1305 = class {
 };
 var poly1305 = /* @__PURE__ */ wrapMacConstructor(32, (key) => new Poly1305(key));
 
-// node_modules/@lukeburns/clatterjs/node_modules/@noble/ciphers/chacha.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/node_modules/@noble/ciphers/chacha.js
 function chachaCore(s, k, n, out, cnt, rounds = 20) {
   let y00 = s[0], y01 = s[1], y02 = s[2], y03 = s[3], y04 = k[0], y05 = k[1], y06 = k[2], y07 = k[3], y08 = k[4], y09 = k[5], y10 = k[6], y11 = k[7], y12 = cnt, y13 = n[0], y14 = n[1], y15 = n[2];
   let x00 = y00, x01 = y01, x02 = y02, x03 = y03, x04 = y04, x05 = y05, x06 = y06, x07 = y07, x08 = y08, x09 = y09, x10 = y10, x11 = y11, x12 = y12, x13 = y13, x14 = y14, x15 = y15;
@@ -11077,7 +11174,7 @@ var chacha20poly1305 = /* @__PURE__ */ wrapCipher2(
   /* @__PURE__ */ _poly1305_aead(chacha20)
 );
 
-// node_modules/@lukeburns/clatterjs/dist/crypto/cipher.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/dist/crypto/cipher.js
 var U64_MAX2 = 0xfffffffffffffffn;
 function chachaNonce(n) {
   const b = new Uint8Array(12);
@@ -11139,7 +11236,7 @@ var chachaPoly = /* @__PURE__ */ (() => {
   };
 })();
 
-// node_modules/@lukeburns/clatterjs/dist/noiseNq.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@lukeburns/clatterjs/dist/noiseNq.js
 function noiseIk() {
   return new HandshakePattern("IK", [], [
     1
@@ -11162,6 +11259,131 @@ function noiseIk() {
 
 // src/noise.ts
 var NOISE_IK_PROTOCOL = "Noise_IK_25519_ChaChaPoly_SHA256";
+var nodeCrypto = (() => {
+  try {
+    const getBuiltin = globalThis.process?.getBuiltinModule;
+    const mod3 = typeof getBuiltin === "function" ? getBuiltin("node:crypto") : void 0;
+    if (mod3 && typeof mod3.createCipheriv === "function" && typeof mod3.createHash === "function" && (typeof mod3.getCiphers !== "function" || mod3.getCiphers().includes("chacha20-poly1305"))) return mod3;
+  } catch {
+  }
+  return void 0;
+})();
+var NONCE_BUF = new Uint8Array(12);
+var NONCE_VIEW = new DataView(NONCE_BUF.buffer);
+function writeChaChaNonce(nonce) {
+  NONCE_VIEW.setUint32(0, 0, true);
+  NONCE_VIEW.setBigUint64(4, nonce, true);
+  return NONCE_BUF;
+}
+function asCipherError(error, op) {
+  if (error instanceof CipherError) return error;
+  return new CipherError(op, error instanceof Error ? error.message : String(error));
+}
+var activeCipher = nodeCrypto === void 0 ? chachaPoly : {
+  name: "ChaChaPoly",
+  keyLen: 32,
+  tagLen: 16,
+  encrypt(key, nonce, ad, plaintext, out) {
+    try {
+      const cipher = nodeCrypto.createCipheriv("chacha20-poly1305", key, writeChaChaNonce(nonce), { authTagLength: 16 });
+      if (ad.byteLength > 0) cipher.setAAD(ad, { plaintextLength: plaintext.byteLength });
+      const enc = cipher.update(plaintext);
+      const fin = cipher.final();
+      const tag = cipher.getAuthTag();
+      out.set(enc, 0);
+      if (fin.byteLength > 0) out.set(fin, enc.byteLength);
+      out.set(tag, enc.byteLength + fin.byteLength);
+    } catch (error) {
+      throw asCipherError(error, "Encrypt");
+    }
+  },
+  encryptInPlace(key, nonce, ad, inOut, plaintextLen) {
+    const pt = inOut.subarray(0, plaintextLen);
+    try {
+      const cipher = nodeCrypto.createCipheriv("chacha20-poly1305", key, writeChaChaNonce(nonce), { authTagLength: 16 });
+      if (ad.byteLength > 0) cipher.setAAD(ad, { plaintextLength: pt.byteLength });
+      const enc = cipher.update(pt);
+      const fin = cipher.final();
+      const tag = cipher.getAuthTag();
+      inOut.set(enc, 0);
+      if (fin.byteLength > 0) inOut.set(fin, enc.byteLength);
+      inOut.set(tag, enc.byteLength + fin.byteLength);
+      return enc.byteLength + fin.byteLength + tag.byteLength;
+    } catch (error) {
+      throw asCipherError(error, "Encrypt");
+    }
+  },
+  decrypt(key, nonce, ad, ciphertext, out) {
+    if (ciphertext.byteLength < 16) throw new CipherError("Decrypt", "ciphertext shorter than tag");
+    const bodyLen = ciphertext.byteLength - 16;
+    try {
+      const decipher = nodeCrypto.createDecipheriv("chacha20-poly1305", key, writeChaChaNonce(nonce), { authTagLength: 16 });
+      if (ad.byteLength > 0) decipher.setAAD(ad, { plaintextLength: bodyLen });
+      decipher.setAuthTag(ciphertext.subarray(bodyLen));
+      const dec = decipher.update(ciphertext.subarray(0, bodyLen));
+      const fin = decipher.final();
+      out.set(dec, 0);
+      if (fin.byteLength > 0) out.set(fin, dec.byteLength);
+    } catch (error) {
+      throw asCipherError(error, "Decrypt");
+    }
+  },
+  decryptInPlace(key, nonce, ad, inOut, ciphertextLen) {
+    if (ciphertextLen < 16) throw new CipherError("Decrypt", "ciphertext shorter than tag");
+    const bodyLen = ciphertextLen - 16;
+    try {
+      const decipher = nodeCrypto.createDecipheriv("chacha20-poly1305", key, writeChaChaNonce(nonce), { authTagLength: 16 });
+      if (ad.byteLength > 0) decipher.setAAD(ad, { plaintextLength: bodyLen });
+      decipher.setAuthTag(inOut.subarray(bodyLen, ciphertextLen));
+      const dec = decipher.update(inOut.subarray(0, bodyLen));
+      const fin = decipher.final();
+      inOut.set(dec, 0);
+      if (fin.byteLength > 0) inOut.set(fin, dec.byteLength);
+      return dec.byteLength + fin.byteLength;
+    } catch (error) {
+      throw asCipherError(error, "Decrypt");
+    }
+  },
+  rekey(key) {
+    return chachaPoly.rekey(key);
+  }
+};
+var ONE_BYTE = new Uint8Array([1]);
+var TWO_BYTE = new Uint8Array([2]);
+var THREE_BYTE = new Uint8Array([3]);
+var activeHash = nodeCrypto === void 0 ? sha256H : /* @__PURE__ */ (() => {
+  const doHash = (data) => Uint8Array.from(nodeCrypto.createHash("sha256").update(data).digest());
+  const hmac1 = (key, data) => Uint8Array.from(nodeCrypto.createHmac("sha256", key).update(data).digest());
+  const hmacMany = (key, parts) => {
+    const h = nodeCrypto.createHmac("sha256", key);
+    for (const part of parts) h.update(part);
+    return Uint8Array.from(h.digest());
+  };
+  return {
+    name: "SHA256",
+    hashLen: 32,
+    blockLen: 64,
+    hash: doHash,
+    hmac: hmac1,
+    hmacMany,
+    hkdf(ck, ikm) {
+      const temp = hmac1(ck, ikm);
+      const o1 = hmac1(temp, ONE_BYTE);
+      const o2 = hmacMany(temp, [o1, TWO_BYTE]);
+      return [o1, o2];
+    },
+    hkdf3(ck, ikm) {
+      const temp = hmac1(ck, ikm);
+      const o1 = hmac1(temp, ONE_BYTE);
+      const o2 = hmacMany(temp, [o1, TWO_BYTE]);
+      const o3 = hmacMany(temp, [o2, THREE_BYTE]);
+      return [o1, o2, o3];
+    },
+    newOutput() {
+      return new Uint8Array(32);
+    }
+  };
+})();
 var NoiseIkSession = class {
   handshake;
   expectedRemoteStatic;
@@ -11177,8 +11399,8 @@ var NoiseIkSession = class {
       initiator,
       s: { secretKey: localPrivate, publicKey: localPublic },
       ...initiator ? { rs: Uint8Array.from(this.expectedRemoteStatic) } : {},
-      cipher: chachaPoly,
-      hash: sha256H,
+      cipher: activeCipher,
+      hash: activeHash,
       rng: options.random ?? randomBytes2
     });
     if (this.handshake.getName() !== NOISE_IK_PROTOCOL) {
@@ -11270,6 +11492,7 @@ function constantTimeEqual(left, right) {
 }
 
 // src/pairing.ts
+var BINARY_RPC_FEATURE = "binary-rpc";
 var MAX_NAME = 64;
 var MAX_CODE = 128;
 var PAIRING_SCHEME = "dsbot:";
@@ -11282,7 +11505,7 @@ function decodeHandshakeHello(data) {
 }
 function checkHello(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("The handshake hello is invalid.");
-  const { name, pairingCode } = value;
+  const { name, pairingCode, features } = value;
   const hello = {};
   if (name !== void 0) {
     if (typeof name !== "string" || name.length > MAX_NAME) throw new Error("The device name is invalid.");
@@ -11293,6 +11516,12 @@ function checkHello(value) {
       throw new Error("The pairing code is invalid.");
     }
     hello.pairingCode = pairingCode;
+  }
+  if (features !== void 0) {
+    if (!Array.isArray(features) || features.length > 16 || !features.every((item) => typeof item === "string" && item.length > 0 && item.length <= 32)) {
+      throw new Error("The handshake features are invalid.");
+    }
+    hello.features = features;
   }
   return hello;
 }
@@ -11496,7 +11725,6 @@ function closeSocketWithHardDeadline(socket, code, reason, timeoutMs) {
 }
 
 // src/host.ts
-var RELAY_CAPABILITY = "transport.relay";
 var MAX_CALLS_PER_TUNNEL = 32;
 var MAX_EMIT_PENDING = 256;
 var SERVER_SILENCE_MS = 75e3;
@@ -11518,8 +11746,10 @@ var HostLink = class {
   options;
   pendingTunnels = /* @__PURE__ */ new Map();
   readyTunnels = /* @__PURE__ */ new Map();
+  tunnelsByHex = /* @__PURE__ */ new Map();
   socket;
   limits = {};
+  serverBinaryRelay = false;
   running = false;
   loopDone;
   wake;
@@ -11725,8 +11955,10 @@ var HostLink = class {
       let probeAt = 0;
       let suspendGraceUsed = false;
       const socket = this.options.createSocket?.(this.options.url) ?? new WebSocket(this.options.url);
+      socket.binaryType = "arraybuffer";
       this.socket = socket;
       this.limits = {};
+      this.serverBinaryRelay = false;
       let watchdog;
       const end = () => {
         if (ended) return;
@@ -11787,7 +12019,7 @@ var HostLink = class {
             accessToken: this.options.accessToken,
             ...prefetchedToken ? { accountToken: prefetchedToken } : {},
             protocols: [PROTOCOL_VERSION],
-            capabilities: [RELAY_CAPABILITY]
+            capabilities: [RELAY_CAPABILITY, RELAY_BINARY_CAPABILITY]
           });
         } catch (error) {
           this.lastError = error instanceof Error ? error.message : String(error);
@@ -11799,7 +12031,13 @@ var HostLink = class {
         probeAt = 0;
         suspendGraceUsed = false;
         try {
-          if (typeof event.data !== "string") throw new Error("Control frames must be text.");
+          if (typeof event.data !== "string") {
+            if (!accepted || !this.serverBinaryRelay) throw new Error("Control frames must be text.");
+            const bytes = toUint8Array(event.data);
+            if (bytes === void 0) throw new Error("Binary relay frame is invalid.");
+            this.handleBinaryRelay(bytes);
+            return;
+          }
           const frame = decodeControlFrame(event.data, this.limits);
           if (frame.type === "hello.ack") {
             this.acceptHello(frame.payload);
@@ -11851,10 +12089,29 @@ var HostLink = class {
   }
   acceptHello(payload) {
     if (payload.protocol !== PROTOCOL_VERSION) throw new Error("The Server chose an unsupported protocol.");
-    if (!acceptNegotiatedCapabilities([RELAY_CAPABILITY], payload.capabilities).includes(RELAY_CAPABILITY)) {
+    const negotiated = acceptNegotiatedCapabilities([RELAY_CAPABILITY, RELAY_BINARY_CAPABILITY], payload.capabilities);
+    if (!negotiated.includes(RELAY_CAPABILITY)) {
       throw new Error("The Server does not relay.");
     }
+    this.serverBinaryRelay = negotiated.includes(RELAY_BINARY_CAPABILITY);
     this.limits = { maxControlFrameBytes: payload.maxControlFrameBytes, maxRelayFrameBytes: payload.maxRelayFrameBytes };
+  }
+  handleBinaryRelay(bytes) {
+    const decoded = decodeBinaryRelayFrame(bytes, this.limits);
+    const tunnel = this.tunnelsByHex.get(decoded.connectionIdHex);
+    if (tunnel === void 0) return;
+    try {
+      if (!tunnel.binaryRelay || tunnel.stage !== "ready" || decoded.counter <= tunnel.lastCounter) {
+        throw new TunnelError("INVALID_MESSAGE", "Relay frame out of order.");
+      }
+      tunnel.lastCounter = decoded.counter;
+      const plain = tunnel.incoming.decode(tunnel.noise.decrypt(decoded.ciphertext));
+      if (plain === void 0) return;
+      const { message, binary } = decodeMessageWithBinary(plain);
+      void this.serve(tunnel, message, binary);
+    } catch (error) {
+      this.dropTunnel(tunnel, error instanceof TunnelError ? error.code : "INVALID_MESSAGE");
+    }
   }
   handleFrame(frame) {
     const payload = frame.payload;
@@ -11901,8 +12158,14 @@ var HostLink = class {
     }
     this.makePendingRoom(clientDeviceId);
     const { identity } = this.options;
+    const idBytes = this.serverBinaryRelay && payload.binary === true ? uuidToBytes(connectionId) : void 0;
+    const idHex = idBytes === void 0 ? void 0 : uuidBytesToHex(idBytes);
     const tunnel = {
       connectionId,
+      connectionIdBytes: idBytes,
+      connectionIdHex: idHex,
+      binaryRelay: idBytes !== void 0,
+      binaryRpc: false,
       deviceId: clientDeviceId,
       identityKey: clientIdentityKey,
       noise: new NoiseIkSession({
@@ -11929,7 +12192,8 @@ var HostLink = class {
       tunnel.handshakeTimer.unref?.();
     }
     this.pendingTunnels.set(connectionId, tunnel);
-    this.sendControl("connect.accepted", { connectionId });
+    if (idHex !== void 0) this.tunnelsByHex.set(idHex, tunnel);
+    this.sendControl("connect.accepted", { connectionId, ...tunnel.binaryRelay ? { binary: true } : {} });
   }
   async handshake(tunnel, payload) {
     try {
@@ -11949,7 +12213,12 @@ var HostLink = class {
       }
       if (this.pendingTunnels.get(tunnel.connectionId) !== tunnel) return;
       if (!allowed) throw new TunnelError("NOT_PAIRED", "The phone is not paired.");
-      const reply = tunnel.noise.writeHandshake(encodeHandshakeHello(this.options.name === void 0 ? {} : { name: this.options.name }));
+      tunnel.binaryRpc = hello.features?.includes(BINARY_RPC_FEATURE) === true;
+      const replyHello = {
+        ...this.options.name === void 0 ? {} : { name: this.options.name },
+        ...tunnel.binaryRpc ? { features: [BINARY_RPC_FEATURE] } : {}
+      };
+      const reply = tunnel.noise.writeHandshake(encodeHandshakeHello(replyHello));
       if (tunnel.handshakeTimer !== void 0) {
         clearTimeout(tunnel.handshakeTimer);
         tunnel.handshakeTimer = void 0;
@@ -11978,13 +12247,15 @@ var HostLink = class {
     tunnel.lastCounter = payload.counter;
     const plain = tunnel.incoming.decode(tunnel.noise.decrypt(fromBase64Url(payload.ciphertext)));
     if (plain === void 0) return;
-    void this.serve(tunnel, decodeMessage(plain));
+    const { message, binary } = decodeMessageWithBinary(plain);
+    void this.serve(tunnel, message, binary);
   }
-  async serve(tunnel, message) {
+  async serve(tunnel, message, binary) {
     if (message.type !== "rpc.request" || tunnel.calls.has(message.id)) return;
     const { method, params } = message.payload;
     const requestId = message.id;
     let reply;
+    let replyBinary;
     if (typeof method !== "string" || method.length === 0) {
       reply = createMessage("rpc.error", { requestId, code: "INVALID_REQUEST", message: "The call has no method." });
     } else if (tunnel.calls.size >= MAX_CALLS_PER_TUNNEL) {
@@ -11993,8 +12264,18 @@ var HostLink = class {
       const controller = new AbortController();
       tunnel.calls.set(requestId, controller);
       try {
-        const result = await this.options.handle(method, params, { deviceId: tunnel.deviceId, signal: controller.signal });
-        reply = createMessage("rpc.response", { requestId, result: result ?? null });
+        const rawResult = await this.options.handle(method, params, {
+          deviceId: tunnel.deviceId,
+          signal: controller.signal,
+          ...binary !== void 0 ? { binary } : {},
+          supportsBinary: tunnel.binaryRpc
+        });
+        if (isBinaryReply(rawResult) && tunnel.binaryRpc) {
+          reply = createMessage("rpc.response", { requestId, result: rawResult.value ?? null });
+          replyBinary = rawResult.binary;
+        } else {
+          reply = createMessage("rpc.response", { requestId, result: (isBinaryReply(rawResult) ? rawResult.value : rawResult) ?? null });
+        }
       } catch (error) {
         const code = typeof error?.code === "string" ? error.code : "HOST_ERROR";
         reply = createMessage("rpc.error", { requestId, code, message: error instanceof Error ? error.message : String(error) });
@@ -12004,7 +12285,7 @@ var HostLink = class {
       if (controller.signal.aborted) return;
     }
     if (this.tunnelFor(tunnel.connectionId) !== tunnel) return;
-    await this.sendSecure(tunnel, encodeMessage(reply)).catch(() => this.dropTunnel(tunnel, "SEND_FAILED"));
+    await this.sendSecure(tunnel, encodeMessage(reply, replyBinary)).catch(() => this.dropTunnel(tunnel, "SEND_FAILED"));
   }
   /** Noise counters are not re-entrant, so each tunnel sends one message at a time. */
   sendSecure(tunnel, data) {
@@ -12013,17 +12294,26 @@ var HostLink = class {
         if (this.tunnelFor(tunnel.connectionId) !== tunnel || this.socket === void 0) throw new Error("The tunnel closed.");
         const ciphertext = tunnel.noise.encrypt(plaintext);
         const socket = this.socket;
-        const frame = encodeControlFrame(createControlFrame("relay", {
-          connectionId: tunnel.connectionId,
-          targetDeviceId: tunnel.deviceId,
-          counter: tunnel.counter,
-          ciphertext: toBase64Url(ciphertext)
-        }), this.limits);
-        await waitForRelayCapacity(socket, utf8ByteLength(frame));
-        if (this.tunnelFor(tunnel.connectionId) !== tunnel || this.socket !== socket || socket.readyState !== 1) {
-          throw new Error("The tunnel closed.");
+        if (tunnel.binaryRelay && tunnel.connectionIdBytes !== void 0) {
+          const frame = encodeBinaryRelayFrame(tunnel.connectionIdBytes, tunnel.counter, ciphertext, this.limits);
+          await waitForRelayCapacity(socket, frame.byteLength);
+          if (this.tunnelFor(tunnel.connectionId) !== tunnel || this.socket !== socket || socket.readyState !== 1) {
+            throw new Error("The tunnel closed.");
+          }
+          socket.send(frame);
+        } else {
+          const frame = encodeControlFrame(createControlFrame("relay", {
+            connectionId: tunnel.connectionId,
+            targetDeviceId: tunnel.deviceId,
+            counter: tunnel.counter,
+            ciphertext: toBase64Url(ciphertext)
+          }), this.limits);
+          await waitForRelayCapacity(socket, utf8ByteLength(frame));
+          if (this.tunnelFor(tunnel.connectionId) !== tunnel || this.socket !== socket || socket.readyState !== 1) {
+            throw new Error("The tunnel closed.");
+          }
+          socket.send(frame);
         }
-        socket.send(frame);
         tunnel.counter += 1;
       }
     });
@@ -12041,6 +12331,7 @@ var HostLink = class {
     this.releaseReadySlot(tunnel);
     if (wasPending) this.pendingTunnels.delete(tunnel.connectionId);
     if (wasReady) this.readyTunnels.delete(tunnel.connectionId);
+    if (tunnel.connectionIdHex !== void 0) this.tunnelsByHex.delete(tunnel.connectionIdHex);
     if (wasReady) this.notifyReadyCount();
     for (const controller of tunnel.calls.values()) controller.abort(new Error("The phone link closed."));
     tunnel.calls.clear();
@@ -12062,11 +12353,17 @@ var HostLink = class {
     this.socket.send(encodeControlFrame(createControlFrame(type, payload), this.limits));
   }
 };
+function toUint8Array(raw) {
+  if (raw instanceof Uint8Array) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (ArrayBuffer.isView(raw)) return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  return void 0;
+}
 function positiveLimit(value, fallback) {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
-// node_modules/@noble/ciphers/esm/_arx.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/ciphers/esm/_arx.js
 var _utf8ToBytes = (str) => Uint8Array.from(str.split("").map((c) => c.charCodeAt(0)));
 var sigma16 = _utf8ToBytes("expand 16-byte k");
 var sigma32 = _utf8ToBytes("expand 32-byte k");
@@ -12174,7 +12471,7 @@ function createCipher2(core, opts) {
   };
 }
 
-// node_modules/@noble/ciphers/esm/_poly1305.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/ciphers/esm/_poly1305.js
 var u8to162 = (a, i) => a[i++] & 255 | (a[i++] & 255) << 8;
 var Poly13052 = class {
   constructor(key) {
@@ -12429,7 +12726,7 @@ function wrapConstructorWithKey(hashCons) {
 }
 var poly13052 = wrapConstructorWithKey((key) => new Poly13052(key));
 
-// node_modules/@noble/ciphers/esm/chacha.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/ciphers/esm/chacha.js
 function chachaCore2(s, k, n, out, cnt, rounds = 20) {
   let y00 = s[0], y01 = s[1], y02 = s[2], y03 = s[3], y04 = k[0], y05 = k[1], y06 = k[2], y07 = k[3], y08 = k[4], y09 = k[5], y10 = k[6], y11 = k[7], y12 = cnt, y13 = n[0], y14 = n[1], y15 = n[2];
   let x00 = y00, x01 = y01, x02 = y02, x03 = y03, x04 = y04, x05 = y05, x06 = y06, x07 = y07, x08 = y08, x09 = y09, x10 = y10, x11 = y11, x12 = y12, x13 = y13, x14 = y14, x15 = y15;
@@ -12657,7 +12954,7 @@ var _poly1305_aead2 = (xorStream) => (key, nonce, AAD) => {
 var chacha20poly13052 = /* @__PURE__ */ wrapCipher({ blockSize: 64, nonceLength: 12, tagLength: 16 }, _poly1305_aead2(chacha202));
 var xchacha20poly1305 = /* @__PURE__ */ wrapCipher({ blockSize: 64, nonceLength: 24, tagLength: 16 }, _poly1305_aead2(xchacha20));
 
-// node_modules/@noble/hashes/esm/hmac.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/hashes/esm/hmac.js
 var HMAC = class extends Hash {
   constructor(hash, _key) {
     super();
@@ -12725,7 +13022,7 @@ var HMAC = class extends Hash {
 var hmac2 = (hash, key, message) => new HMAC(hash, key).update(message).digest();
 hmac2.create = (hash, key) => new HMAC(hash, key);
 
-// node_modules/@noble/hashes/esm/hkdf.js
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/@noble/hashes/esm/hkdf.js
 function extract(hash, ikm, salt) {
   ahash(hash);
   if (salt === void 0)
@@ -13037,14 +13334,18 @@ function constantTimeEqual2(a, b) {
 }
 
 // src/relay-transport.ts
-var RELAY_CAPABILITY2 = "transport.relay";
 var RelayTransport = class extends BaseTransport {
   handshakeHandlers = /* @__PURE__ */ new Set();
   socket;
   bytesSent = 0;
   bytesReceived = 0;
   connectionId;
+  connectionIdBytes;
+  connectionIdHex;
+  serverBinaryRelay = false;
+  binaryRelay = false;
   relayCounter = 0;
+  lastReceivedCounter = -1;
   /** Why the Host or Server dropped a connection that was already set up, such as a phone no longer paired. */
   closeReason;
   readyResolve;
@@ -13100,6 +13401,11 @@ var RelayTransport = class extends BaseTransport {
     this.socket = this.options.createSocket?.(this.url) ?? new WebSocket(this.url);
     this.controlFrameLimits = {};
     this.relayCounter = 0;
+    this.lastReceivedCounter = -1;
+    this.serverBinaryRelay = false;
+    this.binaryRelay = false;
+    this.connectionIdBytes = void 0;
+    this.connectionIdHex = void 0;
     this.closeReason = void 0;
     this.socket.binaryType = "arraybuffer";
     await new Promise((resolve, reject) => {
@@ -13129,6 +13435,9 @@ var RelayTransport = class extends BaseTransport {
         if (this.socket === socket) {
           this.socket = void 0;
           this.connectionId = void 0;
+          this.connectionIdBytes = void 0;
+          this.connectionIdHex = void 0;
+          this.binaryRelay = false;
           this.endCurrent = void 0;
         }
         if (watchdog !== void 0) clearInterval(watchdog);
@@ -13175,12 +13484,16 @@ var RelayTransport = class extends BaseTransport {
         if (this.readyReject !== void 0) this.failConnection(Object.assign(new Error("Relay control channel closed before it was ready"), { code: "SERVER_UNREACHABLE" }));
         this.socket = void 0;
         this.connectionId = void 0;
+        this.connectionIdBytes = void 0;
+        this.connectionIdHex = void 0;
+        this.binaryRelay = false;
         this.emitClose();
       };
       const watchdogIntervalMs = this.options.watchdogIntervalMs ?? 5e3;
       const probeTimeoutMs = this.options.probeTimeoutMs ?? 1e4;
       const silenceMs = this.options.watchdogSilenceMs ?? 15e3;
-      const suspendJumpMs = Math.max(watchdogIntervalMs * 3, probeTimeoutMs);
+      const wakeGapMs = watchdogIntervalMs * 2;
+      const suspendJumpMs = Math.max(wakeGapMs, probeTimeoutMs);
       let lastTick = Date.now();
       watchdog = setInterval(() => {
         if (ended || this.socket !== socket) return;
@@ -13188,9 +13501,10 @@ var RelayTransport = class extends BaseTransport {
         const tickGap = now - lastTick;
         lastTick = now;
         if (this.connectionId === void 0) return;
-        if (tickGap >= suspendJumpMs && !suspendGraceUsed) {
+        const stalledWhileProbing = this.probeAt > 0 && tickGap >= wakeGapMs;
+        if ((tickGap >= suspendJumpMs || stalledWhileProbing) && !suspendGraceUsed) {
           suspendGraceUsed = true;
-          if (this.probeTimer === void 0 || now >= this.probeDeadline) {
+          if (this.probeTimer === void 0 || now >= this.probeDeadline || stalledWhileProbing) {
             this.clearProbe();
             this.probe(probeTimeoutMs);
           }
@@ -13199,6 +13513,8 @@ var RelayTransport = class extends BaseTransport {
         if (this.probeAt > 0) {
           if (now - Math.max(this.lastHeard, this.probeAt) >= probeTimeoutMs) {
             endSocket(Object.assign(new Error("The Server stopped answering"), { code: "SERVER_UNREACHABLE" }));
+          } else if (now - this.pingSentAt >= Math.max(1e3, Math.floor(probeTimeoutMs / 2))) {
+            this.probeNow(now);
           }
           return;
         }
@@ -13210,15 +13526,22 @@ var RelayTransport = class extends BaseTransport {
     if (this.socket?.readyState !== 1) throw new Error("relay transport is not connected");
     if (this.connectionId === void 0) throw new Error("relay connection has not been authorized");
     const socket = this.socket;
-    const frame = encodeControlFrame(createControlFrame("relay", {
-      connectionId: this.connectionId,
-      targetDeviceId: this.options.targetDeviceId,
-      counter: this.relayCounter,
-      ciphertext: toBase64Url(data)
-    }), this.controlFrameLimits);
-    await waitForRelayCapacity(socket, utf8ByteLength(frame));
-    if (this.socket !== socket || socket.readyState !== 1) throw new Error("relay transport is not connected");
-    socket.send(frame);
+    if (this.binaryRelay && this.connectionIdBytes !== void 0) {
+      const frame = encodeBinaryRelayFrame(this.connectionIdBytes, this.relayCounter, data, this.controlFrameLimits);
+      await waitForRelayCapacity(socket, frame.byteLength);
+      if (this.socket !== socket || socket.readyState !== 1) throw new Error("relay transport is not connected");
+      socket.send(frame);
+    } else {
+      const frame = encodeControlFrame(createControlFrame("relay", {
+        connectionId: this.connectionId,
+        targetDeviceId: this.options.targetDeviceId,
+        counter: this.relayCounter,
+        ciphertext: toBase64Url(data)
+      }), this.controlFrameLimits);
+      await waitForRelayCapacity(socket, utf8ByteLength(frame));
+      if (this.socket !== socket || socket.readyState !== 1) throw new Error("relay transport is not connected");
+      socket.send(frame);
+    }
     this.bytesSent += data.byteLength;
     this.relayCounter += 1;
   }
@@ -13311,11 +13634,25 @@ var RelayTransport = class extends BaseTransport {
     return { mode: connected ? "Relay" : "Disconnected", connected, bytesSent: this.bytesSent, bytesReceived: this.bytesReceived };
   }
   offeredCapabilities() {
-    return this.options.capabilities ?? [RELAY_CAPABILITY2];
+    return this.options.capabilities ?? [RELAY_CAPABILITY, RELAY_BINARY_CAPABILITY];
   }
   handleSocketMessage(raw) {
     try {
-      if (typeof raw !== "string") throw new Error("Relay control frames must be text JSON");
+      if (typeof raw !== "string") {
+        if (!this.binaryRelay || this.connectionIdHex === void 0) {
+          throw new Error("Relay control frames must be text JSON");
+        }
+        const bytes = toUint8Array2(raw);
+        if (bytes === void 0) throw new Error("Relay binary frame is invalid");
+        const decoded = decodeBinaryRelayFrame(bytes, this.controlFrameLimits);
+        if (decoded.connectionIdHex !== this.connectionIdHex || decoded.counter <= this.lastReceivedCounter) {
+          throw new Error("Received a relay frame for an unknown connection");
+        }
+        this.lastReceivedCounter = decoded.counter;
+        this.bytesReceived += decoded.ciphertext.byteLength;
+        this.emit(decoded.ciphertext);
+        return;
+      }
       const frame = decodeControlFrame(raw, this.controlFrameLimits);
       if (frame.type === "hello.ack") {
         const payload = frame.payload;
@@ -13325,7 +13662,8 @@ var RelayTransport = class extends BaseTransport {
           maxControlFrameBytes: payload.maxControlFrameBytes,
           maxRelayFrameBytes: payload.maxRelayFrameBytes
         };
-        if (!negotiated.includes(RELAY_CAPABILITY2)) throw new Error("Server did not negotiate the required Relay capability");
+        if (!negotiated.includes(RELAY_CAPABILITY)) throw new Error("Server did not negotiate the required Relay capability");
+        this.serverBinaryRelay = negotiated.includes(RELAY_BINARY_CAPABILITY);
         this.sendControl("connect.request", { hostDeviceId: this.options.targetDeviceId });
         return;
       }
@@ -13335,6 +13673,10 @@ var RelayTransport = class extends BaseTransport {
           throw new Error("connect.accepted did not include a connectionId");
         }
         this.connectionId = payload.connectionId;
+        const idBytes = this.serverBinaryRelay && payload.binary === true ? uuidToBytes(payload.connectionId) : void 0;
+        this.connectionIdBytes = idBytes;
+        this.connectionIdHex = idBytes === void 0 ? void 0 : uuidBytesToHex(idBytes);
+        this.binaryRelay = idBytes !== void 0;
         this.finishConnection();
         return;
       }
@@ -13409,6 +13751,12 @@ var RelayTransport = class extends BaseTransport {
     this.handshakeTimer = void 0;
   }
 };
+function toUint8Array2(raw) {
+  if (raw instanceof Uint8Array) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (ArrayBuffer.isView(raw)) return new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
+  return void 0;
+}
 
 // src/rpc-client.ts
 var RpcClientError = class extends Error {
@@ -13447,7 +13795,19 @@ var RpcClient = class {
       throw error;
     }
   }
+  supportsBinary() {
+    return this.transport.supportsBinary?.() === true;
+  }
   rpc(method, params, options = {}) {
+    return this.sendRpc(method, params, void 0, false, options);
+  }
+  rpcBinary(method, params, binary, options = {}) {
+    if (binary !== void 0 && !this.supportsBinary()) {
+      return Promise.reject(new RpcClientError("RPC_ABORTED", `RPC ${method} requires binary support`));
+    }
+    return this.sendRpc(method, params, binary, true, options);
+  }
+  sendRpc(method, params, binary, binaryResult, options) {
     const { signal } = options;
     if (signal?.aborted) return Promise.reject(rpcAbortedError(method, signal.reason));
     const timeoutMs = validTimeout(options.timeoutMs) ?? this.timeoutMs;
@@ -13456,7 +13816,7 @@ var RpcClient = class {
       const timer = setTimeout(() => {
         this.rejectPending(request.id, new RpcClientError("RPC_TIMEOUT", `RPC ${method} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
-      const pending = { method, resolve, reject, timer };
+      const pending = { method, binaryResult, resolve, reject, timer };
       if (signal !== void 0) {
         const onAbort = () => {
           if (this.pending.get(request.id) === pending) this.rejectPending(request.id, rpcAbortedError(method, signal.reason));
@@ -13467,7 +13827,7 @@ var RpcClient = class {
       this.pending.set(request.id, pending);
     });
     try {
-      this.transport.send(encodeMessage(request)).catch((error) => this.rejectPending(request.id, sendError(error)));
+      this.transport.send(encodeMessage(request, binary)).catch((error) => this.rejectPending(request.id, sendError(error)));
     } catch (error) {
       this.rejectPending(request.id, sendError(error));
     }
@@ -13506,10 +13866,13 @@ var RpcClient = class {
     this.notifyClose();
   }
   handleMessage(data) {
-    const message = decodeMessage(data);
+    const { message, binary } = decodeMessageWithBinary(data);
     if (message.type === "rpc.response") {
       const payload = message.payload;
-      this.takePending(payload.requestId)?.resolve(payload.result);
+      const pending = this.takePending(payload.requestId);
+      if (pending !== void 0) {
+        pending.resolve(pending.binaryResult ? { result: payload.result, binary } : payload.result);
+      }
     } else if (message.type === "rpc.error") {
       const payload = message.payload;
       this.takePending(payload.requestId)?.reject(Object.assign(new Error(payload.message), { code: payload.code }));
@@ -13589,7 +13952,11 @@ var SecureTransport = class {
     });
     this.noise = noise;
     try {
-      const reply = await waitForResponder(this.inner, noise, encodeHandshakeHello(this.options.hello ?? {}), this.options.handshakeTimeoutMs ?? 1e4);
+      const localHello = {
+        ...this.options.hello,
+        features: this.options.hello?.features ?? [BINARY_RPC_FEATURE]
+      };
+      const reply = await waitForResponder(this.inner, noise, encodeHandshakeHello(localHello), this.options.handshakeTimeoutMs ?? 1e4);
       this.remoteHello = decodeHandshakeHello(reply);
     } catch (error) {
       noise.destroy();
@@ -13642,6 +14009,10 @@ var SecureTransport = class {
   }
   getStats() {
     return this.inner.getStats();
+  }
+  /** Whether both sides negotiated raw binary sidecar RPC payloads over Noise. */
+  supportsBinary() {
+    return this.remoteHello?.features?.includes(BINARY_RPC_FEATURE) === true;
   }
   /** What the computer said about itself in the handshake, such as its name. */
   hostHello() {
@@ -13696,7 +14067,7 @@ async function waitForResponder(inner, noise, hello, timeoutMs) {
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
-// node_modules/ws/wrapper.mjs
+// ../../.deps-cache/link/6fc8e511ab9de1ae/node_modules/ws/wrapper.mjs
 var import_stream = __toESM(require_stream(), 1);
 var import_extension = __toESM(require_extension(), 1);
 var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
@@ -13707,7 +14078,6 @@ var import_websocket = __toESM(require_websocket(), 1);
 var import_websocket_server = __toESM(require_websocket_server(), 1);
 
 // src/direct-host.ts
-var RELAY_CAPABILITY3 = "transport.relay";
 var SERVER_VERSION = "ds-bot-direct/0.1.0";
 var MAX_CALLS_PER_TUNNEL2 = 32;
 var MAX_EMIT_PENDING2 = 256;
@@ -14104,6 +14474,7 @@ Connection: close\r
       ws,
       address,
       helloDone: false,
+      binaryRelay: false,
       lastPong: Date.now(),
       acceptedAt: record.openedAt,
       retired: false,
@@ -14126,7 +14497,13 @@ Connection: close\r
   onPeerMessage(peer, raw, isBinary) {
     if (peer.retired || !this.peers.has(peer)) return;
     try {
-      if (isBinary) throw new DirectError("INVALID_MESSAGE", "Control frames must be text JSON.");
+      if (isBinary) {
+        if (!peer.helloDone || !peer.binaryRelay || peer.tunnel === void 0 || !peer.tunnel.binaryRelay) {
+          throw new DirectError("INVALID_MESSAGE", "Control frames must be text JSON.");
+        }
+        this.handleBinaryRelay(peer.tunnel, rawToUint8Array(raw));
+        return;
+      }
       const text = typeof raw === "string" ? raw : Buffer.isBuffer(raw) ? raw.toString("utf8") : Buffer.concat(raw).toString("utf8");
       const frame = decodeControlFrame(text, LIMITS);
       if (!peer.helloDone) {
@@ -14154,7 +14531,7 @@ Connection: close\r
     if (!Array.isArray(payload.protocols) || !payload.protocols.includes(PROTOCOL_VERSION)) {
       throw new DirectError("UNSUPPORTED_PROTOCOL", "Protocol version is not supported.");
     }
-    if (!Array.isArray(payload.capabilities) || !payload.capabilities.includes(RELAY_CAPABILITY3)) {
+    if (!Array.isArray(payload.capabilities) || !payload.capabilities.includes(RELAY_CAPABILITY)) {
       throw new DirectError("CAPABILITY_NOT_SUPPORTED", "Required relay capability missing.");
     }
     const { deviceId, identityKey } = payload;
@@ -14164,9 +14541,11 @@ Connection: close\r
     } catch {
     }
     if (!validKey) throw new DirectError("AUTH_INVALID", "Invalid device identity.");
+    const hasBinaryRelay = payload.capabilities.includes(RELAY_BINARY_CAPABILITY);
     peer.deviceId = deviceId;
     peer.identityKey = identityKey;
     peer.helloDone = true;
+    peer.binaryRelay = hasBinaryRelay;
     if (peer.helloTimer !== void 0) {
       clearTimeout(peer.helloTimer);
       peer.helloTimer = void 0;
@@ -14186,7 +14565,7 @@ Connection: close\r
       heartbeatIntervalMs: HEARTBEAT_MS,
       maxControlFrameBytes: MAX_CONTROL_FRAME_BYTES,
       maxRelayFrameBytes: MAX_RELAY_FRAME_BYTES,
-      capabilities: [RELAY_CAPABILITY3],
+      capabilities: hasBinaryRelay ? [RELAY_CAPABILITY, RELAY_BINARY_CAPABILITY] : [RELAY_CAPABILITY],
       authMode: "off"
     });
   }
@@ -14246,8 +14625,14 @@ Connection: close\r
     }
     this.makePendingRoom(clientDeviceId);
     const { identity } = this.options;
+    const idBytes = peer.binaryRelay ? uuidToBytes(connectionId) : void 0;
+    const idHex = idBytes === void 0 ? void 0 : uuidBytesToHex(idBytes);
     const tunnel = {
       connectionId,
+      connectionIdBytes: idBytes,
+      connectionIdHex: idHex,
+      binaryRelay: idBytes !== void 0,
+      binaryRpc: false,
       ws: peer.ws,
       deviceId: clientDeviceId,
       identityKey: clientIdentityKey,
@@ -14276,7 +14661,7 @@ Connection: close\r
     }
     peer.tunnel = tunnel;
     this.pendingTunnels.set(connectionId, tunnel);
-    this.sendControl(peer.ws, "connect.accepted", { connectionId });
+    this.sendControl(peer.ws, "connect.accepted", { connectionId, ...tunnel.binaryRelay ? { binary: true } : {} });
   }
   async handleHandshake(tunnel, payload) {
     try {
@@ -14296,7 +14681,12 @@ Connection: close\r
       }
       if (this.pendingTunnels.get(tunnel.connectionId) !== tunnel) return;
       if (!allowed) throw new DirectError("NOT_PAIRED", "The phone is not paired.");
-      const reply = tunnel.noise.writeHandshake(encodeHandshakeHello(this.options.name === void 0 ? {} : { name: this.options.name }));
+      tunnel.binaryRpc = hello.features?.includes(BINARY_RPC_FEATURE) === true;
+      const replyHello = {
+        ...this.options.name === void 0 ? {} : { name: this.options.name },
+        ...tunnel.binaryRpc ? { features: [BINARY_RPC_FEATURE] } : {}
+      };
+      const reply = tunnel.noise.writeHandshake(encodeHandshakeHello(replyHello));
       if (tunnel.handshakeTimer !== void 0) {
         clearTimeout(tunnel.handshakeTimer);
         tunnel.handshakeTimer = void 0;
@@ -14318,6 +14708,20 @@ Connection: close\r
       this.dropTunnel(tunnel, error instanceof DirectError ? error.code : "HANDSHAKE_FAILED");
     }
   }
+  handleBinaryRelay(tunnel, bytes) {
+    if (tunnel.stage !== "ready" || tunnel.connectionIdHex === void 0) {
+      throw new DirectError("INVALID_MESSAGE", "Binary relay frame received before tunnel was ready.");
+    }
+    const decoded = decodeBinaryRelayFrame(bytes, LIMITS);
+    if (decoded.connectionIdHex !== tunnel.connectionIdHex || decoded.counter <= tunnel.lastCounter) {
+      throw new DirectError("INVALID_MESSAGE", "Binary relay frame out of order.");
+    }
+    tunnel.lastCounter = decoded.counter;
+    const plain = tunnel.incoming.decode(tunnel.noise.decrypt(decoded.ciphertext));
+    if (plain === void 0) return;
+    const { message, binary } = decodeMessageWithBinary(plain);
+    void this.serve(tunnel, message, binary);
+  }
   handleRelay(tunnel, payload) {
     if (tunnel.stage !== "ready" || !Number.isSafeInteger(payload.counter) || payload.counter <= tunnel.lastCounter || typeof payload.ciphertext !== "string") {
       throw new DirectError("INVALID_MESSAGE", "Relay frame out of order.");
@@ -14325,13 +14729,15 @@ Connection: close\r
     tunnel.lastCounter = payload.counter;
     const plain = tunnel.incoming.decode(tunnel.noise.decrypt(fromBase64Url(payload.ciphertext)));
     if (plain === void 0) return;
-    void this.serve(tunnel, decodeMessage(plain));
+    const { message, binary } = decodeMessageWithBinary(plain);
+    void this.serve(tunnel, message, binary);
   }
-  async serve(tunnel, message) {
+  async serve(tunnel, message, binary) {
     if (message.type !== "rpc.request" || tunnel.calls.has(message.id)) return;
     const { method, params } = message.payload;
     const requestId = message.id;
     let reply;
+    let replyBinary;
     if (typeof method !== "string" || method.length === 0) {
       reply = createMessage("rpc.error", { requestId, code: "INVALID_REQUEST", message: "The call has no method." });
     } else if (tunnel.calls.size >= MAX_CALLS_PER_TUNNEL2) {
@@ -14340,8 +14746,18 @@ Connection: close\r
       const controller = new AbortController();
       tunnel.calls.set(requestId, controller);
       try {
-        const result = await this.options.handle(method, params, { deviceId: tunnel.deviceId, signal: controller.signal });
-        reply = createMessage("rpc.response", { requestId, result: result ?? null });
+        const rawResult = await this.options.handle(method, params, {
+          deviceId: tunnel.deviceId,
+          signal: controller.signal,
+          ...binary !== void 0 ? { binary } : {},
+          supportsBinary: tunnel.binaryRpc
+        });
+        if (isBinaryReply(rawResult) && tunnel.binaryRpc) {
+          reply = createMessage("rpc.response", { requestId, result: rawResult.value ?? null });
+          replyBinary = rawResult.binary;
+        } else {
+          reply = createMessage("rpc.response", { requestId, result: (isBinaryReply(rawResult) ? rawResult.value : rawResult) ?? null });
+        }
       } catch (error) {
         const code = typeof error?.code === "string" ? error.code : "HOST_ERROR";
         reply = createMessage("rpc.error", { requestId, code, message: error instanceof Error ? error.message : String(error) });
@@ -14351,7 +14767,7 @@ Connection: close\r
       if (controller.signal.aborted) return;
     }
     if (this.tunnelFor(tunnel.connectionId) !== tunnel) return;
-    await this.sendSecure(tunnel, encodeMessage(reply)).catch(() => this.dropTunnel(tunnel, "SEND_FAILED"));
+    await this.sendSecure(tunnel, encodeMessage(reply, replyBinary)).catch(() => this.dropTunnel(tunnel, "SEND_FAILED"));
   }
   sendSecure(tunnel, data) {
     const run = tunnel.sendTail.then(async () => {
@@ -14360,17 +14776,26 @@ Connection: close\r
           throw new Error("The tunnel closed.");
         }
         const ciphertext = tunnel.noise.encrypt(plaintext);
-        const frame = encodeControlFrame(createControlFrame("relay", {
-          connectionId: tunnel.connectionId,
-          targetDeviceId: tunnel.deviceId,
-          counter: tunnel.counter,
-          ciphertext: toBase64Url(ciphertext)
-        }), LIMITS);
-        await waitForRelayCapacity(tunnel.ws, utf8ByteLength(frame));
-        if (this.tunnelFor(tunnel.connectionId) !== tunnel || tunnel.ws.readyState !== import_websocket.default.OPEN) {
-          throw new Error("The tunnel closed.");
+        if (tunnel.binaryRelay && tunnel.connectionIdBytes !== void 0) {
+          const frame = encodeBinaryRelayFrame(tunnel.connectionIdBytes, tunnel.counter, ciphertext, LIMITS);
+          await waitForRelayCapacity(tunnel.ws, frame.byteLength);
+          if (this.tunnelFor(tunnel.connectionId) !== tunnel || tunnel.ws.readyState !== import_websocket.default.OPEN) {
+            throw new Error("The tunnel closed.");
+          }
+          tunnel.ws.send(frame, { binary: true });
+        } else {
+          const frame = encodeControlFrame(createControlFrame("relay", {
+            connectionId: tunnel.connectionId,
+            targetDeviceId: tunnel.deviceId,
+            counter: tunnel.counter,
+            ciphertext: toBase64Url(ciphertext)
+          }), LIMITS);
+          await waitForRelayCapacity(tunnel.ws, utf8ByteLength(frame));
+          if (this.tunnelFor(tunnel.connectionId) !== tunnel || tunnel.ws.readyState !== import_websocket.default.OPEN) {
+            throw new Error("The tunnel closed.");
+          }
+          tunnel.ws.send(frame);
         }
-        tunnel.ws.send(frame);
         tunnel.counter += 1;
       }
     });
@@ -14442,10 +14867,18 @@ Connection: close\r
     ws.send(encodeControlFrame(createControlFrame(type, payload), LIMITS));
   }
 };
+function rawToUint8Array(raw) {
+  if (raw instanceof Uint8Array) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  return Buffer.concat(raw);
+}
 function positiveLimit2(value, fallback) {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 export {
+  BINARY_RELAY_HEADER_BYTES,
+  BINARY_RELAY_VERSION,
+  BINARY_RPC_FEATURE,
   BaseTransport,
   DeviceRegistry,
   DirectHostLink,
@@ -14463,6 +14896,8 @@ export {
   NoiseSessionError,
   PROTOCOL_VERSION,
   PUSH_ENVELOPE_VERSION,
+  RELAY_BINARY_CAPABILITY,
+  RELAY_CAPABILITY,
   RelayTransport,
   RpcClient,
   RpcClientError,
@@ -14476,15 +14911,19 @@ export {
   createMessage,
   createNoisePrologue,
   createRpcRequest,
+  decodeBinaryRelayFrame,
   decodeControlFrame,
   decodeHandshakeHello,
   decodeMessage,
+  decodeMessageWithBinary,
   deviceIdFor,
+  encodeBinaryRelayFrame,
   encodeControlFrame,
   encodeHandshakeHello,
   encodeMessage,
   fromBase64Url,
   generateKeyPair,
+  isBinaryReply,
   isPublicIpAddress,
   isUrgentNoticeKind,
   isValidPushEndpoint,
@@ -14497,5 +14936,8 @@ export {
   sealPushEnvelope,
   toBase64Url,
   utf8ByteLength,
-  waitForRelayCapacity
+  uuidBytesToHex,
+  uuidToBytes,
+  waitForRelayCapacity,
+  withBinary
 };
