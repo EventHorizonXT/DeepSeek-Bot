@@ -1003,7 +1003,9 @@ export function App({ initialTeam } = {}) {
     const rawActive = rightPanel?.tab ?? null
     const resolvedActive = rawActive && workspaceTabs.some(tab => tab.id === rawActive)
       ? rawActive
-      : (workspaceTabs[0]?.id ?? null)
+      : ((rawActive === 'preview' || rawActive?.startsWith('preview:')) && workspaceTabs.some(tab => tab.id === 'files')
+        ? 'files'
+        : (workspaceTabs[0]?.id ?? null))
     return {
       tabs: workspaceTabs,
       active: resolvedActive,
