@@ -7,9 +7,6 @@ import { Dialog } from '../../../../ds-bot/src/client/ui/dialog.js'
 import {
   accountBus,
   beginSignInStart,
-  getDesktopAccountState,
-  isMutationObsolete,
-  isStartObsolete,
   publishDesktopAccountState,
   subscribeDesktopAccountState,
   suppressAttempt,
@@ -19,7 +16,10 @@ import {
   authorizeUrlWithTheme,
   claimDesktopAttemptAutoOpen,
   clearPendingDesktopAutoOpen,
+  getDesktopAccountState,
   isEligibleAutoOpenView,
+  isMutationObsolete,
+  isStartObsolete,
   setPendingDesktopAutoOpen,
   syncPendingDesktopAutoOpen,
 } from '../deepseek-account-open.js'

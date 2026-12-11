@@ -4,11 +4,12 @@ import { createElement as h, useCallback, useEffect, useRef, useState } from 're
 import { hostText, t } from '../../../ds-bot/src/client/i18n.js'
 import { CheckIcon, CloseIcon, CopyIcon } from '../../../ds-bot/src/client/icons.js'
 import { Dialog } from '../../../ds-bot/src/client/ui/dialog.js'
-import { accountBus, isActivePhase, suppressAttempt, trackAttemptId } from './deepseek-account-bus.js'
+import { accountBus, suppressAttempt, trackAttemptId } from './deepseek-account-bus.js'
 import {
   authorizeUrlWithTheme,
   claimDesktopAttemptAutoOpen,
   clearPendingDesktopAutoOpen,
+  isActivePhase,
   isDesktopAttemptSuppressed,
   isEligibleAutoOpenView,
   setPendingDesktopAutoOpen,
