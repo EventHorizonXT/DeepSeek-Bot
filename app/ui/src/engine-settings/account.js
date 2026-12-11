@@ -368,7 +368,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     setError('')
     try {
       const reply = await call('engine-account-cancel', { attemptId })
-      if (!isMutationReplyObsolete(startEpoch, attemptId)) {
+      if (!isMutationReplyObsolete(startEpoch, attemptId, reply)) {
         if (reply && typeof reply === 'object') {
           accountCache = reply
           publishDesktopAccountState(reply, { source: 'settings', cancelAttemptId: attemptId })

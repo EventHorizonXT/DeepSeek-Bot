@@ -72,18 +72,21 @@ export function isEligibleAutoOpenView(view, expectedAttemptId) {
   return typeof att.authorizeUrl === 'string' && att.authorizeUrl.trim() !== ''
 }
 
-export function isMutationReplyObsolete(startedEpoch, targetAttemptId) {
+export function isMutationReplyObsolete(startedEpoch, targetAttemptId, reply) {
   if (accountBus.mutationEpoch !== startedEpoch) return true
   const curView = accountBus.state?.view
   const curAttempt = curView?.attempt ?? null
-  if (
-    curAttempt?.id
-    && ACTIVE_ATTEMPT_PHASES.has(curAttempt.phase)
-    && (targetAttemptId === undefined || curAttempt.id !== targetAttemptId)
-  ) {
-    return true
+  if (targetAttemptId !== undefined) {
+    if (curView?.status === 'credential-stored') return true
+    if (curAttempt?.id && curAttempt.id !== targetAttemptId) return true
+    const replyAttempt = reply?.view?.attempt ?? null
+    if (replyAttempt?.id && replyAttempt.id !== targetAttemptId) return true
+    if (curAttempt?.id === targetAttemptId && TERMINAL_ATTEMPT_PHASES.has(curAttempt.phase)) {
+      if (!replyAttempt || replyAttempt.phase !== curAttempt.phase) return true
+    }
+    return false
   }
-  return targetAttemptId !== undefined && curView?.status === 'credential-stored'
+  return Boolean(curAttempt?.id && (curView?.status !== 'credential-stored' || ACTIVE_ATTEMPT_PHASES.has(curAttempt.phase)))
 }
 
 /**

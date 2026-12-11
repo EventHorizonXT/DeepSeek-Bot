@@ -150,7 +150,7 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
     const reply = await call('engine-account-cancel', { attemptId })
     mutationRevision += 1
     inflight = null
-    if (!isMutationReplyObsolete(startEpoch, attemptId)) {
+    if (!isMutationReplyObsolete(startEpoch, attemptId, reply)) {
       applyReply(reply, { cancelAttemptId: attemptId })
     } else {
       void refresh()

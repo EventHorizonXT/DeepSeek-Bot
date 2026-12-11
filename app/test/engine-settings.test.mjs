@@ -3549,6 +3549,72 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
     settingsHarness.unmount()
     stopSub()
   }
+
+  // 11. A late cancellation reply for A arriving AFTER the modal already displays a terminal
+  //     failed/expired attempt B must preserve B and its error feedback in bus, bridge, and modal.
+  for (const [label, terminalB, expectedErrorRe] of [
+    ['failed network attempt B', { id: 'att-term-fail-B', phase: 'failed', errorCode: 'no-response' }, /check your network connection/i],
+    ['expired attempt B', { id: 'att-term-exp-B', phase: 'expired' }, /expired/i],
+  ]) {
+    let resolveCancelA
+    let hostView = {
+      status: 'signed-out',
+      links: { usageUrl: '', topUpUrl: '' },
+      attempt: { id: 'att-term-A', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=termA' },
+    }
+    const { mod, sandbox } = loadMod(async (ep) => {
+      if (ep === 'engine-account-cancel') return new Promise((resolve) => { resolveCancelA = resolve })
+      if (ep === 'engine-account-signin') {
+        hostView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: terminalB }
+        return { available: true, view: hostView }
+      }
+      if (ep === 'engine-account-state') return { available: true, view: hostView }
+      return {}
+    })
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+
+    const settingsHarness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    settingsHarness.render({ readOnly: false })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    const settingsTree = settingsHarness.render({ readOnly: false })
+    findAll(settingsTree, n => n.type === 'button' && /Cancel/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    assert.ok(resolveCancelA, `${label}: Settings cancel for A is held`)
+    settingsHarness.unmount()
+
+    hostView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-term-A', phase: 'cancelled' } }
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const stopSub = bridge.subscribeExternal()
+    const entry = bridge.signInEntry()
+    const injected = entry.inject()
+    const Modal = entry.component
+    const modalProps = {
+      useAccount: sel => sel(injected.hooks.account.getSnapshot()),
+      refresh: injected.refresh,
+      startSignIn: injected.startSignIn,
+      cancelSignIn: injected.cancelSignIn,
+      complete: () => {},
+    }
+    const modalHarness = createHarness(Modal, modalProps)
+    modalHarness.render(modalProps)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let modalTree = modalHarness.render(modalProps)
+    findAll(modalTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    modalTree = modalHarness.render(modalProps)
+    assert.equal(bridge.account.getSnapshot().view?.attempt?.id, terminalB.id)
+    assert.match(textOf(modalTree), expectedErrorRe, `${label}: modal displays B feedback before late cancel`)
+
+    // Release the held cancellation response for A; B and its feedback must remain intact.
+    resolveCancelA({ available: true, view: { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' }, attempt: { id: 'att-term-A', phase: 'cancelled' } } })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    modalTree = modalHarness.render(modalProps)
+    assert.equal(bridge.account.getSnapshot().view?.attempt?.id, terminalB.id, `${label}: bridge retains terminal B`)
+    assert.equal(bridge.account.getSnapshot().view?.attempt?.phase, terminalB.phase)
+    assert.match(textOf(modalTree), expectedErrorRe, `${label}: modal retains B error feedback after late cancel for A`)
+    modalHarness.unmount()
+    stopSub()
+  }
 })
 
 test('OpenDocumentAction, DefaultPermissionPresetItem, WebSearch empty schema fields, and CredentialRefRow reveal toggle', async () => {
