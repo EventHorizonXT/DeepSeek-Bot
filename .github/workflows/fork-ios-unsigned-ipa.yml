@@ -15,28 +15,28 @@ on:
         default: ''
         type: string
       runner:
-        description: GitHub macOS runner label (Intel avoids arm64 queue capacity limits)
+        description: GitHub macOS runner label (Apple Silicon macos-latest / macos-15 recommended)
         required: false
-        default: macos-26-intel
+        default: macos-latest
         type: choice
         options:
-          - macos-26-intel
-          - macos-15-intel
           - macos-latest
           - macos-15
+          - macos-26-intel
+          - macos-15-intel
 
 permissions:
   contents: read
 
 concurrency:
-  group: fork-ios-unsigned-ipa-${{ github.ref }}
+  group: fork-ios-unsigned-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-latest' }}
   cancel-in-progress: true
 
 jobs:
   build-unsigned-ipa:
     name: Build unsigned iOS IPA (arm64 Release)
     if: github.repository != 'Fei-Craft/DS-Bot'
-    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 60
     env:
       # CocoaPods normalizes paths as UTF-8; a C locale fails `pod install`.
