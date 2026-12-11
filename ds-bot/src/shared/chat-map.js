@@ -152,7 +152,8 @@ function addTokens(target, source, limit = 140) {
 }
 
 const LEAD_FILLER_RE = /^(?:请帮我|麻烦帮我|可以帮我|能不能帮我|帮我|麻烦|请问|问一下|问下|看一下|看下|那先|先把|先帮我|please\s+(?:help me\s+)?|can you\s+|could you\s+|help me\s+)/iu
-const REPLY_FILLER_RE = /^(?:好的|好|收到|明白了|没问题|可以|嗯|ok(?:ay)?|sure|got it|understood)[,，:：!！\s]+/iu
+const REPLY_FILLER_RE = /^(?:好的|好|收到|明白了|没问题|可以|嗯|ok(?:ay)?|sure|got it|understood)[,，:：!！.\s]+/iu
+const CLOSING_COURTESY_RE = /^(?:(?:anything else|let me know if (?:you need|there(?:'s| is) anything)|is there anything else|how else can i help)|(?:还有(?:别的|其他|什么)(?:需要|要我|可以帮)?[\u4e00-\u9fff]{0,6}|需要我继续(?:吗)?|有需要随时告诉我))[?？!！。.\s]*$/iu
 
 function stripPivotPrefix(text) {
   return String(text ?? '')
@@ -187,10 +188,11 @@ function makeSummaryFromTurn(turn, title) {
   const rawReply = String(turn?.response ?? '').trim()
   if (rawReply && !CONTINUATION_RE.test(rawReply)) {
     const lines = rawReply
+      .replace(/```[\s\S]*?```/g, '\n')
       .split(/\r?\n/)
       .map(line => cleanSentence(line.replace(REPLY_FILLER_RE, ''), 68))
       .filter((line) => {
-        if (!line || CONTINUATION_RE.test(line)) return false
+        if (!line || CONTINUATION_RE.test(line) || CLOSING_COURTESY_RE.test(line)) return false
         const fp = normalizeFingerprint(line)
         return fp.length >= 2 && fp !== titleFp && fp !== promptFp
       })

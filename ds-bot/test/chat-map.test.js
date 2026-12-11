@@ -1011,8 +1011,8 @@ test('Thread Map stays inside the right sidebar Side App surface without adding 
     sessionId: 's1',
     turns: [
       makeTurn(1, '帮我排查 OAuth token 刷新死循环的问题，刷新页面后反复 401', '好的'),
-      makeTurn(2, '顺便问一下 CI 端口冲突怎么修', '收到：CI 端口冲突怎么修'),
-      makeTurn(3, '那怎么隔离端口', '收到：那怎么隔离端口\n改用 0 端口让系统动态分配。'),
+      makeTurn(2, '顺便问一下 CI 端口冲突怎么修', '收到：CI 端口冲突怎么修\n还有别的要我盯的吗？'),
+      makeTurn(3, '那怎么隔离端口', '```bash\nPORT=0 node test.js\n```\n改用 0 端口让系统动态分配。'),
       makeTurn(4, '这次发布失败的原因', '这次发布失败的原因是签名证书已过期。'),
       makeTurn(5, '确认失败根因', '证书已过期'),
     ],
@@ -1020,8 +1020,8 @@ test('Thread Map stays inside the right sidebar Side App surface without adding 
   assert.equal(map.nodes[0].title, '排查 OAuth token 刷新死循环的问题')
   assert.equal(map.nodes[0].summary, '', 'polite-prefix prompt must not duplicate as summary when reply is only a filler')
   assert.equal(map.nodes[1].title, 'CI 端口冲突怎么修')
-  assert.equal(map.nodes[1].summary, '', 'pure prompt-echo reply must be dropped instead of duplicated')
-  assert.equal(map.nodes[2].summary, '改用 0 端口让系统动态分配', 'echoed first line should be skipped while preserving the actual answer line')
+  assert.equal(map.nodes[1].summary, '', 'prompt echo plus generic closing question must be dropped instead of duplicated')
+  assert.equal(map.nodes[2].summary, '改用 0 端口让系统动态分配', 'leading fenced code block must be stripped before picking the summary line')
   assert.equal(map.nodes[3].title, '这次发布失败的原因')
   assert.equal(map.nodes[3].summary, '这次发布失败的原因是签名证书已过期', 'reply extending the title with new info must be preserved')
   assert.equal(map.nodes[4].summary, '证书已过期', 'concise standalone answer must not be dropped by length threshold')

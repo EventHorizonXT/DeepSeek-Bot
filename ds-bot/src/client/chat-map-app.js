@@ -457,6 +457,12 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
     try {
       const res = await call('chat-map-read', { sessionId: activeSessionId, range: targetRange }, controller?.signal)
       if (!mountedRef.current || gen !== reqGenRef.current || activeKeyRef.current !== targetKey) return
+      if (!silent) {
+        setHoveredNodeId(null)
+        setSelectedNodeId(null)
+        setEarlierHintNodeId(null)
+        setTodoFilterNodeId(null)
+      }
       setState({
         loading: false,
         analyzing: res?.analyzing === true,
