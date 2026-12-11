@@ -17,7 +17,7 @@ import { formatBytes } from '../../team/upload.ts'
 import { ViewCard } from './view.tsx'
 import { viewHasControls } from './inline-views.ts'
 import { handoffTitleOf, relayReplyText, roundEventText, settledQuestionPicks, stripLongNote, type RelayReplyData, type SettledQuestionData } from './settled.ts'
-import { viewAnswerText } from 'deep-view/core'
+import { viewAnswerText } from '../../../../ds-bot/src/deep-view/core-lite.js'
 import type { FileRef } from '../../team/file-preview.ts'
 import { PhotoActions } from './photo-actions.tsx'
 
