@@ -5,32 +5,21 @@
 import { language, t } from '../../../ds-bot/src/client/i18n.js'
 import { createSource } from '../../../ds-bot/src/client/sources.js'
 import {
-  authorizeUrlWithTheme,
-  bumpDesktopAccountMutationEpoch,
-  claimDesktopAttemptAutoOpen,
-  currentColorScheme,
-  getDesktopAccountMutationEpoch,
+  accountBus,
+  beginSignInStart,
   getDesktopAccountState,
-  isDesktopAttemptSuppressed,
-  isMutationReplyObsolete,
+  isActivePhase,
+  isMutationObsolete,
+  isStartObsolete,
   publishDesktopAccountState,
   subscribeDesktopAccountState,
-  suppressDesktopAttemptAutoOpen,
+  suppressAttempt,
 } from './deepseek-account-bus.js'
 import { DesktopDeepSeekSignInModal } from './deepseek-account-modal.js'
 
 export {
-  authorizeUrlWithTheme,
-  bumpDesktopAccountMutationEpoch,
-  claimDesktopAttemptAutoOpen,
-  currentColorScheme,
-  getDesktopAccountMutationEpoch,
-  getDesktopAccountState,
-  isDesktopAttemptSuppressed,
-  isMutationReplyObsolete,
   publishDesktopAccountState,
   subscribeDesktopAccountState,
-  suppressDesktopAttemptAutoOpen,
 }
 
 const ACCOUNT_COPY = {
@@ -117,25 +106,40 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
   }
 
   const startSignIn = async ({ isIntentValid } = {}) => {
-    const startEpoch = getDesktopAccountMutationEpoch()
+    const startToken = beginSignInStart()
     const origin = loopbackOrigin()
     const reply = await call('engine-account-signin', {
       ...(origin ? { callbackOrigin: origin } : {}),
       loginSource: 'desktop',
       ...accountPayload(),
     })
+    const replyView = reply?.view ?? null
+    const replyAttempt = replyView?.attempt ?? null
+    const replyAttemptId = replyAttempt?.id ?? null
+    const curAttemptId = getDesktopAccountState()?.view?.attempt?.id ?? null
+    const obsolete = isStartObsolete(startToken, reply)
     if (typeof isIntentValid === 'function' && !isIntentValid()) {
+      if (
+        !obsolete
+        && replyAttemptId
+        && replyView?.status !== 'credential-stored'
+        && isActivePhase(replyAttempt?.phase)
+      ) {
+        suppressAttempt(replyAttemptId)
+        void Promise.resolve(call('engine-account-cancel', { attemptId: replyAttemptId })).catch(() => {})
+      } else if (replyAttemptId && replyAttemptId !== curAttemptId && (reply?.superseded === true || curAttemptId)) {
+        suppressAttempt(replyAttemptId)
+      }
       return { ...reply, stale: true }
     }
-    if (reply?.superseded === true) {
-      suppressDesktopAttemptAutoOpen(reply?.view?.attempt?.id)
-      mutationRevision += 1
-      inflight = null
-      void refresh()
-      return { ...reply, stale: true }
-    }
-    const replyAttemptId = reply?.view?.attempt?.id
-    if (getDesktopAccountMutationEpoch() !== startEpoch || isDesktopAttemptSuppressed(replyAttemptId)) {
+    if (obsolete) {
+      const replacedOnBus = Boolean(curAttemptId && curAttemptId !== startToken.preId && curAttemptId !== replyAttemptId)
+      if (reply?.superseded === true || replacedOnBus) {
+        if (replyAttemptId && replyAttemptId !== curAttemptId) suppressAttempt(replyAttemptId)
+        mutationRevision += 1
+        inflight = null
+        void refresh()
+      }
       return { ...reply, stale: true }
     }
     mutationRevision += 1
@@ -145,12 +149,12 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
   }
 
   const cancelSignIn = async (attemptId) => {
-    suppressDesktopAttemptAutoOpen(attemptId)
-    const startEpoch = getDesktopAccountMutationEpoch()
+    suppressAttempt(attemptId)
+    const startEpoch = accountBus.epoch
     const reply = await call('engine-account-cancel', { attemptId })
     mutationRevision += 1
     inflight = null
-    if (!isMutationReplyObsolete(startEpoch, attemptId, reply)) {
+    if (!isMutationObsolete(startEpoch, attemptId, reply)) {
       applyReply(reply, { cancelAttemptId: attemptId })
     } else {
       void refresh()
@@ -159,11 +163,11 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels })
   }
 
   const signOut = async () => {
-    const startEpoch = bumpDesktopAccountMutationEpoch()
+    const startEpoch = ++accountBus.epoch
     const reply = await call('engine-account-signout', accountPayload())
     mutationRevision += 1
     inflight = null
-    if (!isMutationReplyObsolete(startEpoch)) {
+    if (!isMutationObsolete(startEpoch)) {
       applyReply(reply, { mutation: true })
     } else {
       void refresh()

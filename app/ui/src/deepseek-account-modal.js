@@ -4,13 +4,16 @@ import { createElement as h, useCallback, useEffect, useRef, useState } from 're
 import { hostText, t } from '../../../ds-bot/src/client/i18n.js'
 import { CheckIcon, CloseIcon, CopyIcon } from '../../../ds-bot/src/client/icons.js'
 import { Dialog } from '../../../ds-bot/src/client/ui/dialog.js'
+import { suppressAttempt } from './deepseek-account-bus.js'
 import {
   authorizeUrlWithTheme,
   claimDesktopAttemptAutoOpen,
+  clearPendingDesktopAutoOpen,
   isDesktopAttemptSuppressed,
   isEligibleAutoOpenView,
-  suppressDesktopAttemptAutoOpen,
-} from './deepseek-account-bus.js'
+  setPendingDesktopAutoOpen,
+  syncPendingDesktopAutoOpen,
+} from './deepseek-account-open.js'
 
 const SIGNIN_INIT_POLL_MS = 300
 const SIGNIN_POLL_MS = 2000
@@ -51,7 +54,8 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
   const signingIn = Boolean(attempt && IN_FLIGHT_PHASES.has(phase))
   const committing = phase === 'committing'
   const authorizeUrl = authorizeUrlWithTheme(attempt?.authorizeUrl)
-  const [busy, setBusy] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
   const [error, setError] = useState('')
   const [copyState, setCopyState] = useState('')
   const copyTimer = useRef(0)
@@ -60,36 +64,36 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
   const leavingRef = useRef(leaving)
   leavingRef.current = leaving
   const intentGenRef = useRef(0)
-  const pendingAutoOpenAttemptId = useRef(null)
+  const ownAttemptIdRef = useRef(null)
 
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
       intentGenRef.current += 1
-      pendingAutoOpenAttemptId.current = null
+      if (ownAttemptIdRef.current) {
+        clearPendingDesktopAutoOpen(ownAttemptIdRef.current)
+        ownAttemptIdRef.current = null
+      }
       clearTimeout(copyTimer.current)
     }
-  }, [])
-
-  const openAuthorizeUrlOnce = useCallback((attemptId, rawUrl) => {
-    if (leavingRef.current || !mountedRef.current) return false
-    if (pendingAutoOpenAttemptId.current === attemptId) pendingAutoOpenAttemptId.current = null
-    return claimDesktopAttemptAutoOpen(attemptId, rawUrl)
   }, [])
 
   useEffect(() => { setCopyState('') }, [attempt?.id, attempt?.authorizeUrl])
 
   const dismiss = useCallback(() => {
-    if (committing || busy) return
+    if (committing) return
     intentGenRef.current += 1
-    pendingAutoOpenAttemptId.current = null
+    if (ownAttemptIdRef.current) {
+      clearPendingDesktopAutoOpen(ownAttemptIdRef.current)
+      ownAttemptIdRef.current = null
+    }
     if (signingIn && attempt?.id) {
-      suppressDesktopAttemptAutoOpen(attempt.id)
+      suppressAttempt(attempt.id)
       void cancelSignIn(attempt.id).catch(() => {})
     }
     complete()
-  }, [committing, busy, signingIn, attempt?.id, cancelSignIn, complete])
+  }, [committing, signingIn, attempt?.id, cancelSignIn, complete])
   useEffect(() => {
     if (leaving) return
     void refresh().catch(() => {})
@@ -98,28 +102,23 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
   useEffect(() => {
     if (leaving || !signedIn) return
     intentGenRef.current += 1
-    pendingAutoOpenAttemptId.current = null
+    ownAttemptIdRef.current = null
     complete()
   }, [signedIn, complete, leaving])
 
   useEffect(() => {
     if (leaving) {
       intentGenRef.current += 1
-      pendingAutoOpenAttemptId.current = null
+      if (ownAttemptIdRef.current) {
+        clearPendingDesktopAutoOpen(ownAttemptIdRef.current)
+        ownAttemptIdRef.current = null
+      }
       return
     }
-    const pendingId = pendingAutoOpenAttemptId.current
-    if (!pendingId) return
-    if (signedIn || !attempt || attempt.id !== pendingId || isDesktopAttemptSuppressed(attempt.id)) {
-      pendingAutoOpenAttemptId.current = null
-      return
+    if (syncPendingDesktopAutoOpen(view) && ownAttemptIdRef.current === attempt?.id) {
+      ownAttemptIdRef.current = null
     }
-    if (isEligibleAutoOpenView(view, pendingId)) {
-      openAuthorizeUrlOnce(attempt.id, attempt.authorizeUrl)
-      return
-    }
-    if (!signingIn) pendingAutoOpenAttemptId.current = null
-  }, [leaving, signedIn, signingIn, busy, view, attempt, openAuthorizeUrlOnce])
+  }, [leaving, view, attempt?.id])
 
   const pollMs = phase === 'initializing' ? SIGNIN_INIT_POLL_MS : SIGNIN_POLL_MS
   useEffect(() => {
@@ -131,12 +130,12 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
   }, [signingIn, pollMs, refresh, leaving])
 
   const begin = useCallback(async () => {
-    if (busy || leavingRef.current) return
+    if (starting || cancelling || leavingRef.current) return
     const gen = ++intentGenRef.current
     const isIntentValid = () => mountedRef.current && !leavingRef.current && gen === intentGenRef.current
-    setBusy(true)
+    setStarting(true)
     setError('')
-    pendingAutoOpenAttemptId.current = null
+    ownAttemptIdRef.current = null
     try {
       const next = await startSignIn({ isIntentValid })
       if (!isIntentValid()) return
@@ -149,36 +148,50 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
       const nextAttempt = nextView?.attempt ?? null
       if (!nextView || nextView.status === 'credential-stored' || !nextAttempt || isDesktopAttemptSuppressed(nextAttempt.id)) return
       if (isEligibleAutoOpenView(nextView, nextAttempt.id)) {
-        openAuthorizeUrlOnce(nextAttempt.id, nextAttempt.authorizeUrl)
+        claimDesktopAttemptAutoOpen(nextAttempt.id, nextAttempt.authorizeUrl)
       } else if (nextAttempt.id && (nextAttempt.phase === 'initializing' || nextAttempt.phase === 'waiting-browser')) {
-        pendingAutoOpenAttemptId.current = nextAttempt.id
+        ownAttemptIdRef.current = nextAttempt.id
+        setPendingDesktopAutoOpen(nextAttempt.id)
       }
     } catch (failure) {
       if (isIntentValid()) {
         setError(hostText(failure?.message ?? String(failure)))
       }
     } finally {
-      if (mountedRef.current) setBusy(false)
+      if (mountedRef.current) setStarting(false)
     }
-  }, [busy, startSignIn, openAuthorizeUrlOnce])
+  }, [starting, cancelling, startSignIn])
 
   const cancel = useCallback(async () => {
-    if (committing) return
+    if (committing || cancelling) return
     intentGenRef.current += 1
-    pendingAutoOpenAttemptId.current = null
+    if (ownAttemptIdRef.current) {
+      clearPendingDesktopAutoOpen(ownAttemptIdRef.current)
+      ownAttemptIdRef.current = null
+    }
     const attemptId = attempt?.id
-    if (attemptId) suppressDesktopAttemptAutoOpen(attemptId)
-    if (busy || !attemptId) { complete(); return }
-    setBusy(true)
+    if (attemptId) suppressAttempt(attemptId)
+    if (starting || !attemptId) { complete(); return }
+    setCancelling(true)
     setError('')
     try {
       await cancelSignIn(attemptId)
     } catch (failure) {
       if (mountedRef.current) setError(hostText(failure?.message ?? String(failure)))
     } finally {
-      if (mountedRef.current) setBusy(false)
+      if (mountedRef.current) setCancelling(false)
     }
-  }, [attempt?.id, busy, committing, cancelSignIn, complete])
+  }, [attempt?.id, starting, cancelling, committing, cancelSignIn, complete])
+
+  const switchToApiKey = useCallback(() => {
+    if (committing || typeof useApiKey !== 'function') return
+    intentGenRef.current += 1
+    if (ownAttemptIdRef.current) {
+      clearPendingDesktopAutoOpen(ownAttemptIdRef.current)
+      ownAttemptIdRef.current = null
+    }
+    useApiKey()
+  }, [committing, useApiKey])
 
   const copyLink = useCallback(async () => {
     if (!authorizeUrl) return
@@ -230,7 +243,7 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
         ref: closeRef,
         type: 'button',
         className: 'bt-icon-btn',
-        disabled: committing || busy,
+        disabled: committing,
         'aria-label': t('Close'),
         title: t('Close'),
         onClick: dismiss,
@@ -245,17 +258,17 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
       : null),
   h('div', { className: 'dsb-signin-foot' },
     typeof useApiKey === 'function'
-      ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: committing || busy, onClick: useApiKey }, t('Enter a DeepSeek API key'))
+      ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: committing, onClick: switchToApiKey }, t('Enter a DeepSeek API key'))
       : null,
     h('div', { className: 'dsb-signin-actions' },
       signingIn
         ? [
             authorizeUrl ? h('button', { key: 'copy', type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', 'data-copy-signin-link': '', onClick: () => { void copyLink() } }, copyState === 'copied' ? h(CheckIcon) : h(CopyIcon), copyLabel) : null,
             authorizeUrl ? h('a', { key: 'open', className: 'bt-soft bt-soft-sm dsb-engine-link', href: authorizeUrl, target: '_blank', rel: 'noopener noreferrer' }, t('Open sign-in')) : null,
-            h('button', { key: 'cancel', type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy || committing, onClick: () => { void cancel() } }, t('Cancel')),
+            h('button', { key: 'cancel', type: 'button', className: 'bt-soft bt-soft-sm', disabled: cancelling || committing, onClick: () => { void cancel() } }, t('Cancel')),
           ]
         : [
-            h('button', { key: 'close', type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: dismiss }, t('Cancel')),
-            h('button', { key: 'go', type: 'button', className: 'bt-send bt-soft-sm', disabled: busy, onClick: () => { void begin() } }, busy ? t('Waiting for sign-in…') : (failureMessage ? t('Try again') : t('Sign in'))),
+            h('button', { key: 'close', type: 'button', className: 'bt-soft bt-soft-sm', disabled: committing, onClick: dismiss }, t('Cancel')),
+            h('button', { key: 'go', type: 'button', className: 'bt-send bt-soft-sm', disabled: starting || cancelling, onClick: () => { void begin() } }, starting ? t('Waiting for sign-in…') : (failureMessage ? t('Try again') : t('Sign in'))),
           ])))
 }
