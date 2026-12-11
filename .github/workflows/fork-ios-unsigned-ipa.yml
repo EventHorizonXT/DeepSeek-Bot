@@ -15,13 +15,13 @@ on:
         default: ''
         type: string
       runner:
-        description: GitHub macOS runner label (Apple Silicon macos-latest / macos-15 recommended)
+        description: GitHub macOS runner label (Apple Silicon macos-15 / macos-latest recommended)
         required: false
-        default: macos-latest
+        default: macos-15
         type: choice
         options:
-          - macos-latest
           - macos-15
+          - macos-latest
           - macos-26-intel
           - macos-15-intel
 
@@ -29,14 +29,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: fork-ios-unsigned-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-latest' }}
+  group: fork-ios-unsigned-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
   cancel-in-progress: true
 
 jobs:
   build-unsigned-ipa:
     name: Build unsigned iOS IPA (arm64 Release)
     if: github.repository != 'Fei-Craft/DS-Bot'
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 60
     env:
       # CocoaPods normalizes paths as UTF-8; a C locale fails `pod install`.
@@ -61,6 +61,12 @@ jobs:
 
       - name: Print build environment
         run: |
+          ls -d /Applications/Xcode*.app || true
+          xcode26="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$xcode26" ]; then
+            echo "Selecting $xcode26"
+            sudo xcode-select -s "$xcode26/Contents/Developer"
+          fi
           echo "Node: $(node -v) ($(command -v node))"
           xcodebuild -version
           pod --version
