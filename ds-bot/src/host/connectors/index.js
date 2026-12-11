@@ -689,7 +689,7 @@ export function install(rt) {
 
   async function startBrowserFlow(id, entry, pending, expectedPending) {
     const bound = pending.listener === undefined
-      ? await loopback(({ code, state, iss, error, errorDescription }) => completeBrowser(id, { code, state, iss, error, errorDescription }))
+      ? await loopback(({ code, state, iss, error, errorDescription, response }) => completeBrowser(id, { code, state, iss, error, errorDescription, response }))
       : pending
     const { listener, fixed, redirectUri } = bound
     // A reused listener arrives with the replaced attempt's timeout, which would
