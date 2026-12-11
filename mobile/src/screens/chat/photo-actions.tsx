@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
-import { canSaveToGallery, photoUnavailable, saveFailure, saveImageToGallery, shareImage, type Photo } from '../../team/save-image.ts'
+import { canSaveToGallery, photoUnavailable, saveFailure, saveImageToGallery, shareImage, type Photo } from '../../team/save-image'
 import { t } from '../../ui/i18n.ts'
 import { radius, type as typeScale } from '../../ui/tokens.ts'
 
@@ -10,31 +10,41 @@ import { radius, type as typeScale } from '../../ui/tokens.ts'
 // and the native path stay the same everywhere. When there is nothing to act on, the
 // reason is said here instead of leaving two buttons that only fail when tapped.
 export function PhotoActions({ photo, note, bottom }: { photo: Photo | undefined; note?: string; bottom: number }) {
-  const [busy, setBusy] = useState<'save' | 'share' | undefined>(undefined)
-  const [status, setStatus] = useState<string | undefined>(undefined)
+  const [busy, setBusy] = useState<{ photo: Photo; kind: 'save' | 'share' } | undefined>(undefined)
+  const [status, setStatus] = useState<{ photo: Photo; text: string } | undefined>(undefined)
+  const mountedRef = useRef(true)
+  const photoRef = useRef(photo)
+  photoRef.current = photo
+  useEffect(() => () => { mountedRef.current = false }, [])
   // A format the phone cannot hand on (an SVG, say) is shown, never saved or shared.
   const problem = photo === undefined ? undefined : photoUnavailable(photo)
+  const activeBusy = photo !== undefined && busy?.photo === photo ? busy.kind : undefined
+  const activeStatus = photo !== undefined && status?.photo === photo ? status.text : undefined
   const act = async (kind: 'save' | 'share') => {
-    if (photo === undefined || problem !== undefined || busy !== undefined) return
-    setBusy(kind)
+    const target = photo
+    if (target === undefined || problem !== undefined || activeBusy !== undefined) return
+    setBusy({ photo: target, kind })
     setStatus(undefined)
+    const isCurrent = () => mountedRef.current && photoRef.current === target
     try {
       if (kind === 'save') {
-        await saveImageToGallery(photo)
-        setStatus(t('Saved to the gallery'))
+        await saveImageToGallery(target)
+        if (isCurrent()) setStatus({ photo: target, text: t('Saved to the gallery') })
       } else {
-        await shareImage(photo)
+        await shareImage(target)
       }
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
+      if (isCurrent()) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
     } catch (error) {
-      setStatus(kind === 'save' ? saveFailure(error) : t('Could not share this photo'))
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {})
+      if (isCurrent()) {
+        setStatus({ photo: target, text: kind === 'save' ? saveFailure(error) : t('Could not share this photo') })
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {})
+      }
     } finally {
-      setBusy(undefined)
+      if (isCurrent()) setBusy(undefined)
     }
   }
-  const off = photo === undefined || busy !== undefined
-  const shown = status ?? problem ?? (photo === undefined ? note : undefined)
+  const off = photo === undefined || activeBusy !== undefined
+  const shown = problem ?? activeStatus ?? (photo === undefined ? note : undefined)
   // Nothing to act on and a reason for it: say the reason, offer nothing. A photo still
   // loading keeps its buttons, disabled, until it is there.
   const offered = problem === undefined && (photo !== undefined || note === undefined)
@@ -44,11 +54,11 @@ export function PhotoActions({ photo, note, bottom }: { photo: Photo | undefined
       {offered ? (
         <View style={styles.row}>
           <Pressable accessibilityRole="button" disabled={off} onPress={() => act('share')} style={styles.action}>
-            <Text style={[typeScale.settingsRow, styles.label]}>{busy === 'share' ? t('Sharing…') : t('Share')}</Text>
+            <Text style={[typeScale.settingsRow, styles.label]}>{activeBusy === 'share' ? t('Sharing…') : t('Share')}</Text>
           </Pressable>
           {canSaveToGallery() ? (
             <Pressable accessibilityRole="button" disabled={off} onPress={() => act('save')} style={styles.action}>
-              <Text style={[typeScale.settingsRow, styles.label]}>{busy === 'save' ? t('Saving…') : t('Save to gallery')}</Text>
+              <Text style={[typeScale.settingsRow, styles.label]}>{activeBusy === 'save' ? t('Saving…') : t('Save to gallery')}</Text>
             </Pressable>
           ) : null}
         </View>

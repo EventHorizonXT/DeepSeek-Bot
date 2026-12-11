@@ -62,6 +62,7 @@ export function install(rt) {
   let feedSeq = 0
   let droppedBeforeSeq = 0
   let historyBytes = 0
+  let historyHead = 0
   /** @type {{ seq: number, chunk: Uint8Array, bytes: number }[]} */
   const history = []
   let lastLocalLeftAt = 0
@@ -75,6 +76,7 @@ export function install(rt) {
   const invalidateReplay = () => {
     feedSeq += 1
     history.length = 0
+    historyHead = 0
     historyBytes = 0
     droppedBeforeSeq = feedSeq
   }
@@ -125,15 +127,22 @@ export function install(rt) {
     const bytes = chunk.byteLength
     if (bytes > REPLAY_MAX_BYTES) {
       history.length = 0
+      historyHead = 0
       historyBytes = 0
       droppedBeforeSeq = seq
     } else {
       history.push({ seq, chunk, bytes })
       historyBytes += bytes
-      while (history.length > REPLAY_LIMIT || historyBytes > REPLAY_MAX_BYTES) {
-        const evicted = history.shift()
+      while (history.length - historyHead > REPLAY_LIMIT || historyBytes > REPLAY_MAX_BYTES) {
+        const evicted = history[historyHead]
+        history[historyHead] = undefined
+        historyHead += 1
         historyBytes -= evicted.bytes
         if (evicted.seq > droppedBeforeSeq) droppedBeforeSeq = evicted.seq
+      }
+      if (historyHead >= 256 || historyHead >= history.length) {
+        history.splice(0, historyHead)
+        historyHead = 0
       }
     }
     for (const client of clients) send(client, chunk)
@@ -176,7 +185,7 @@ export function install(rt) {
   // written. The attempts are read before the first callback runs, so a chunk that arrives
   // while `hello` is delivered is not both part of this snapshot and a live event.
   const snapshot = () => [...writing].map(([attemptId, { text, updatedAt: _updatedAt, ...target }]) => ({ attemptId, target, text }))
-  const replay = (listener, attempts) => {
+  const replay = (listener, attempts = snapshot()) => {
     listener('hello', feedHello())
     for (const { attemptId, target, text } of attempts) {
       listener('stream', { ...target, attemptId, phase: 'start' })
@@ -204,11 +213,21 @@ export function install(rt) {
       else held.push([event, data])
     })
     try { replay(listener, attempts) } catch { /* isolate subscriber errors */ }
-    open = true
-    for (const [event, data] of held.splice(0)) {
+    // Drain buffered events before flipping `open = true` so a synchronous publish inside a
+    // listener appends to `held` and preserves strict FIFO ordering.
+    while (held.length > 0) {
+      const [event, data] = held.shift()
       try { listener(event, data) } catch { /* isolate subscriber errors */ }
     }
+    open = true
     return untap
+  }
+  // A link that fans the feed out to its own clients (the phone link) asks for the same
+  // opening a subscribeFeed listener gets, so a client joining mid-turn receives the
+  // reply streamed so far instead of nothing until the turn lands.
+  rt.replayFeed = (listener) => {
+    pruneWriting()
+    try { replay(listener, snapshot()) } catch { /* isolate subscriber errors */ }
   }
   const listening = () => clients.size > 0 || taps.size > 0 || localReplayActive()
   const offSaved = rt.onSaved(() => {
@@ -401,7 +420,8 @@ export function install(rt) {
               chunk: formatSse('hello', feedHello({ resumed: true, feedSeq: cursor.after }), formatFeedId(currentBoot, cursor.after)),
               live: false,
             })
-            for (const entry of history) {
+            for (let i = historyHead; i < history.length; i += 1) {
+              const entry = history[i]
               if (entry.seq > cursor.after) client.pending.push({ chunk: entry.chunk, live: false })
             }
           } else {
@@ -458,6 +478,7 @@ export function install(rt) {
       rotateGraceUntil = 0
       lastLocalLeftAt = 0
       history.length = 0
+      historyHead = 0
       historyBytes = 0
       localConnected = false
       offSaved()

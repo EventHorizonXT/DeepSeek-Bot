@@ -1,4 +1,4 @@
-import type { Photo } from './save-image.ts'
+import type { Photo } from './save-image-core.ts'
 
 // What a phone keeps of an image it read itself: the bytes of a `data:` image in the text.
 // An image behind a link is shown as the link; the phone does not download it to keep.

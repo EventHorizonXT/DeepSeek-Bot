@@ -3,15 +3,18 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
+import { photoFromCachedImage, type CachedImage } from '../../team/image-cache.ts'
 
 const source = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
 const compile = (code: string) => ts.transpileModule(code, { compilerOptions: { jsx: ts.JsxEmit.React } }).outputText
 
-// A tiny React: elements are plain trees, state and effects follow their dependencies.
+// A tiny React: elements are plain trees, state/refs/memos/effects follow their dependencies.
 function runtime() {
   const states: unknown[] = []
+  const memos: { deps?: unknown[]; value: unknown }[] = []
   const effects: { deps?: unknown[]; cleanup?: () => void }[] = []
   let stateCursor = 0
+  let memoCursor = 0
   let effectCursor = 0
   let pending: (() => void)[] = []
   let frozen = false
@@ -21,6 +24,21 @@ function runtime() {
       stateCursor += 1
       if (!(index in states)) states[index] = typeof init === 'function' ? (init as () => unknown)() : init
       return [states[index], (next: unknown) => { states[index] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(states[index]) : next }]
+    },
+    useRef(init: unknown) {
+      const index = stateCursor
+      stateCursor += 1
+      if (!(index in states)) states[index] = { current: init }
+      return states[index]
+    },
+    useMemo(fn: () => unknown, deps?: unknown[]) {
+      const index = memoCursor
+      memoCursor += 1
+      const before = memos[index]
+      const changed = before === undefined || deps === undefined || before.deps === undefined
+        || deps.length !== before.deps.length || deps.some((value, at) => !Object.is(value, before.deps![at]))
+      if (changed) memos[index] = { deps, value: fn() }
+      return memos[index].value
     },
     useEffect(fn: () => void | (() => void), deps?: unknown[]) {
       if (frozen) return
@@ -38,10 +56,14 @@ function runtime() {
       })
     },
   }
+  const unmount = () => {
+    for (const effect of effects) effect?.cleanup?.()
+  }
   // `commit: false` is the frame before the effects of this render have run: the effects of
   // the previous render are still the ones in force.
   const draw = <T,>(render: () => T, commit = true): T => {
     stateCursor = 0
+    memoCursor = 0
     effectCursor = 0
     pending = []
     frozen = !commit
@@ -50,7 +72,7 @@ function runtime() {
     if (commit) for (const run of pending.splice(0)) run()
     return out
   }
-  return { ...hooks, draw }
+  return { ...hooks, draw, unmount }
 }
 
 const isElement = (node: unknown): node is { type: string; props: Record<string, any>; children: unknown[] } =>
@@ -69,11 +91,14 @@ function mountActions() {
     gallery: true,
     failSave: undefined as { code?: string } | undefined,
     failShare: undefined as Error | undefined,
+    deferSave: undefined as (() => Promise<void>) | undefined,
   }
-  const { useState, useEffect, draw } = runtime()
+  const { useState, useRef, useMemo, useEffect, draw, unmount } = runtime()
   const render = runInNewContext(`${compile(component)}\nPhotoActions`, {
     React: { createElement: (type: string, props: Record<string, any> | null, ...children: unknown[]) => ({ type, props: props ?? {}, children: children.flat().filter(child => child !== null && child !== false) }) },
     useState,
+    useRef,
+    useMemo,
     useEffect,
     Pressable: 'Pressable',
     View: 'View',
@@ -86,6 +111,7 @@ function mountActions() {
     styles: { actions: {}, row: {}, action: {}, label: {}, status: {} },
     canSaveToGallery: () => control.gallery,
     saveImageToGallery: async (photo: unknown) => {
+      if (control.deferSave !== undefined) await control.deferSave()
       if (control.failSave !== undefined) throw control.failSave
       saved.push(photo)
     },
@@ -100,7 +126,8 @@ function mountActions() {
     control,
     saved,
     shared,
-    render: (photo: unknown) => draw(() => render({ photo, bottom: 0 })),
+    unmount,
+    render: (photo: unknown, note?: string, commit = true) => draw(() => render({ photo, note, bottom: 0 }), commit),
   }
 }
 
@@ -145,26 +172,77 @@ test('the photo actions offer no gallery save where there is none, and act on no
   assert.deepEqual(actions.shared, [])
 })
 
+test('the photo actions drop stale status across photo switches, prioritize problem over status, and guard late async settles', async () => {
+  const actions = mountActions()
+  const photoA = { mime: 'image/png', data: 'AAAA', name: 'a.png' }
+  const photoB = { mime: 'image/jpeg', data: 'BBBB', name: 'b.jpg' }
+  const svgPhoto = { mime: 'image/svg+xml', data: 'PHN2Zy8+', name: 'c.svg' }
+
+  // 1. Saving photoA shows status for photoA, but switching directly to photoB or SVG must not leak it.
+  let tree = actions.render(photoA)
+  await button(tree, 'Save to gallery')!.props.onPress()
+  tree = actions.render(photoA)
+  assert.ok(textsOf(tree).includes('Saved to the gallery'))
+
+  const onB = actions.render(photoB, undefined, false)
+  assert.equal(textsOf(onB).includes('Saved to the gallery'), false)
+
+  const onSvg = actions.render(svgPhoto, undefined, false)
+  assert.ok(textsOf(onSvg).includes('This image format cannot be saved or shared'))
+  assert.equal(textsOf(onSvg).includes('Saved to the gallery'), false)
+
+  // 2. Late async settlement after switching photos does not write status/busy onto the new photo.
+  let releaseSave!: () => void
+  actions.control.deferSave = () => new Promise<void>(resolve => { releaseSave = resolve })
+  tree = actions.render(photoA)
+  const pendingSave = button(tree, 'Save to gallery')!.props.onPress()
+  actions.render(photoB)
+  releaseSave()
+  await pendingSave
+  const afterLate = actions.render(photoB)
+  assert.equal(textsOf(afterLate).includes('Saved to the gallery'), false)
+  assert.equal(button(afterLate, 'Save to gallery')!.props.disabled, false)
+
+  // 3. Late async settlement after unmount does not write status.
+  let releaseUnmountSave!: () => void
+  actions.control.deferSave = () => new Promise<void>(resolve => { releaseUnmountSave = resolve })
+  tree = actions.render(photoB)
+  const unmountedSave = button(tree, 'Save to gallery')!.props.onPress()
+  actions.unmount()
+  releaseUnmountSave()
+  await unmountedSave
+  const afterUnmount = actions.render(photoB)
+  assert.equal(textsOf(afterUnmount).includes('Saved to the gallery'), false)
+})
+
 // The original of the photo open in the viewer, with the key it was fetched for.
 function mountOriginal() {
   const code = source('./items.tsx')
   const component = code.slice(code.indexOf('function useOriginal('), code.indexOf('\n// The bottom sheet'))
-  const pending = new Map<string, (value: unknown) => void>()
-  const originals = new Map<string, unknown>()
-  const { useState, useEffect, draw } = runtime()
+  const pending = new Map<string, (value: CachedImage) => void>()
+  const originalImageCache = new Map<string, CachedImage>()
+  const { useState, useRef, useMemo, useEffect, draw } = runtime()
   const useOriginal = runInNewContext(`${compile(component)}\nuseOriginal`, {
     useState,
+    useRef,
+    useMemo,
     useEffect,
-    useTeam: () => ({ call: (_endpoint: string, payload: { attachmentId: string }) => new Promise(resolve => { pending.set(payload.attachmentId, resolve) }) }),
-    originals,
-    ORIGINALS_KEPT: 6,
-    photoOf: (value: { mime?: string; data?: string }) => ({ mime: value?.mime ?? 'image/png', data: value?.data ?? '' }),
+    useTeam: () => ({ call: () => {}, callBinary: undefined }),
+    originalImageCache,
+    retainImageEntry: () => () => {},
+    fetchChatImageEntry: (_call: unknown, _callBinary: unknown, sessionId: string, attachmentId: string) =>
+      new Promise<CachedImage>(resolve => {
+        pending.set(attachmentId, (entry) => {
+          originalImageCache.set(`${sessionId}:${attachmentId}`, entry)
+          resolve(entry)
+        })
+      }),
   })
   return {
-    originals,
+    originals: originalImageCache,
     // Resolves the fetch the hook started, and lets its `.then` run.
-    arrive: async (attachmentId: string, value: unknown) => {
-      pending.get(attachmentId)!(value)
+    arrive: async (attachmentId: string, entry: CachedImage) => {
+      pending.get(attachmentId)!(entry)
       await new Promise(resolve => setImmediate(resolve))
     },
     // The frame the viewer renders after a swipe, before this render's effects have run.
@@ -175,18 +253,20 @@ function mountOriginal() {
 
 test('the viewer never pairs the previous photo with the ref now on screen', async () => {
   const viewer = mountOriginal()
+  const entryA: CachedImage = { uri: 'data:image/png;base64,AAA', mime: 'image/png', bytes: 3, objectUrl: false, at: 1 }
+  const entryB: CachedImage = { uri: 'data:image/jpeg;base64,BBB', mime: 'image/jpeg', bytes: 3, objectUrl: false, at: 2 }
   viewer.frame('a')
-  await viewer.arrive('a', { mime: 'image/png', data: 'AAA' })
-  assert.deepEqual(viewer.frame('a'), { mime: 'image/png', data: 'AAA' })
+  await viewer.arrive('a', entryA)
+  assert.deepEqual(photoFromCachedImage(viewer.frame('a')), { mime: 'image/png', data: 'AAA' })
 
   // Swiped to B: the first frame still holds A's state, and must not hand it to the viewer,
   // which would show A and save A's bytes under B's name.
   assert.equal(viewer.firstFrame('b'), undefined)
   viewer.frame('b')
-  await viewer.arrive('b', { mime: 'image/jpeg', data: 'BBB' })
-  assert.deepEqual(viewer.frame('b'), { mime: 'image/jpeg', data: 'BBB' })
+  await viewer.arrive('b', entryB)
+  assert.deepEqual(photoFromCachedImage(viewer.frame('b')), { mime: 'image/jpeg', data: 'BBB' })
   // Going back needs no fetch: A is still cached, and the frame before the effect has it.
-  assert.deepEqual(viewer.firstFrame('a'), { mime: 'image/png', data: 'AAA' })
+  assert.deepEqual(photoFromCachedImage(viewer.firstFrame('a')), { mime: 'image/png', data: 'AAA' })
 })
 
 test('the photo actions offer nothing for a format the phone cannot hand on', async () => {
@@ -197,6 +277,12 @@ test('the photo actions offer nothing for a format the phone cannot hand on', as
   assert.equal(button(tree, 'Share'), undefined)
 })
 
+interface ComponentStore {
+  states: unknown[]
+  memos: { deps?: unknown[]; value: unknown }[]
+  effects: { deps?: unknown[]; cleanup?: () => void }[]
+}
+
 // The real viewer with the real original hook and the real action bar, rendered together.
 function mountViewer() {
   const items = source('./items.tsx')
@@ -205,10 +291,11 @@ function mountViewer() {
   const bar = actions.slice(actions.indexOf('function PhotoActions('), actions.indexOf('\nconst styles ='))
   const saved: unknown[] = []
   const shared: unknown[] = []
-  const originals = new Map<string, unknown>()
-  const imageCache = new Map<string, string>()
-  const stores = new Map<string, { states: unknown[]; effects: { deps?: unknown[]; cleanup?: () => void }[] }>()
-  let current: { store: { states: unknown[]; effects: { deps?: unknown[]; cleanup?: () => void }[] }; cursor: number; effectCursor: number; pending: (() => void)[] } | undefined
+  const originalImageCache = new Map<string, CachedImage>()
+  const previewImageCache = new Map<string, CachedImage>()
+  const stores = new Map<string, ComponentStore>()
+  let activeStoreKeys = new Set<string>()
+  let current: { store: ComponentStore; cursor: number; memoCursor: number; effectCursor: number; pending: (() => void)[] } | undefined
   let frozen = false
   const hooks = {
     useState(init: unknown) {
@@ -217,6 +304,23 @@ function mountViewer() {
       current!.cursor += 1
       if (!(index in store.states)) store.states[index] = typeof init === 'function' ? (init as () => unknown)() : init
       return [store.states[index], (next: unknown) => { store.states[index] = typeof next === 'function' ? (next as (prev: unknown) => unknown)(store.states[index]) : next }]
+    },
+    useRef(init: unknown) {
+      const store = current!.store
+      const index = current!.cursor
+      current!.cursor += 1
+      if (!(index in store.states)) store.states[index] = { current: init }
+      return store.states[index]
+    },
+    useMemo(fn: () => unknown, deps?: unknown[]) {
+      const store = current!.store
+      const index = current!.memoCursor
+      current!.memoCursor += 1
+      const before = store.memos[index]
+      const changed = before === undefined || deps === undefined || before.deps === undefined
+        || deps.length !== before.deps.length || deps.some((value, at) => !Object.is(value, before.deps![at]))
+      if (changed) store.memos[index] = { deps, value: fn() }
+      return store.memos[index].value
     },
     useEffect(fn: () => void | (() => void), deps?: unknown[]) {
       if (frozen) return
@@ -242,10 +346,12 @@ function mountViewer() {
     if (!isElement(node)) return node
     if (typeof node.type !== 'function') return { type: node.type, props: node.props, children: node.children.map(renderNode) }
     const name = (node.type as { name: string }).name
-    const store = stores.get(name) ?? { states: [], effects: [] }
-    stores.set(name, store)
+    const instanceKey = node.props.key !== undefined ? `${name}#${String(node.props.key)}` : name
+    activeStoreKeys.add(instanceKey)
+    const store = stores.get(instanceKey) ?? { states: [], memos: [], effects: [] }
+    stores.set(instanceKey, store)
     const before = current
-    current = { store, cursor: 0, effectCursor: 0, pending: [] }
+    current = { store, cursor: 0, memoCursor: 0, effectCursor: 0, pending: [] }
     const out = (node.type as (props: unknown) => unknown)(node.props)
     const pending = current.pending
     current = before
@@ -256,6 +362,8 @@ function mountViewer() {
   const screen = runInNewContext(`${compile(bar)}\n${compile(viewer)}\n({ PhotoActions, PhotoViewer })`, {
     React: { createElement },
     useState: hooks.useState,
+    useRef: hooks.useRef,
+    useMemo: hooks.useMemo,
     useEffect: hooks.useEffect,
     Modal: 'Modal',
     View: 'View',
@@ -266,18 +374,18 @@ function mountViewer() {
     Text: 'Text',
     Dimensions: { get: () => ({ width: 400 }) },
     useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
-    useTeam: () => ({ call: () => new Promise(() => {}) }),
+    useTeam: () => ({ call: () => new Promise(() => {}), callBinary: undefined }),
     Haptics: { notificationAsync: async () => {}, NotificationFeedbackType: { Success: 'success', Error: 'error' } },
     StyleSheet: { create: (styles: unknown) => styles },
     radius: { pill: 999 },
     typeScale: { small: {}, settingsRow: {} },
     styles: { viewer: {}, viewerBar: {}, viewerClose: {}, actions: {}, row: {}, action: {}, label: {}, status: {} },
     t: (key: string) => key,
-    originals,
-    imageCache,
-    ORIGINALS_KEPT: 6,
-    photoOf: (value: { mime?: string; data?: string }) => ({ mime: value?.mime ?? 'image/png', data: value?.data ?? '' }),
-    dataUri: (photo: { mime: string; data: string }) => `data:${photo.mime};base64,${photo.data}`,
+    originalImageCache,
+    previewImageCache,
+    retainImageEntry: () => () => {},
+    fetchChatImageEntry: () => new Promise(() => {}),
+    photoFromCachedImage,
     canSaveToGallery: () => true,
     saveImageToGallery: async (photo: unknown) => { saved.push(photo) },
     shareImage: async (photo: unknown) => { shared.push(photo) },
@@ -287,12 +395,21 @@ function mountViewer() {
   return {
     saved,
     shared,
-    originals,
-    imageCache,
+    originals: originalImageCache,
+    previews: previewImageCache,
     // `commit: false` is the frame the viewer shows before this render's effects run.
     frame: (open: unknown, commit = true) => {
       frozen = !commit
+      activeStoreKeys = new Set<string>()
       const tree = renderNode(createElement(screen.PhotoViewer, { open, onClose: () => {} }))
+      if (!frozen) {
+        for (const [key, store] of [...stores]) {
+          if (!activeStoreKeys.has(key)) {
+            for (const effect of store.effects) effect?.cleanup?.()
+            stores.delete(key)
+          }
+        }
+      }
       frozen = false
       return tree
     },
@@ -308,17 +425,26 @@ const RASTER = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'i
 const photoUnavailable = (photo: { mime: string }) =>
   (RASTER.has(photo.mime.toLowerCase()) ? undefined : 'This image format cannot be saved or shared')
 
-test('opening the viewer on a photo acts on that photo from its first frame', async () => {
+test('opening the viewer on a photo acts on that photo from its first frame and clears action status on swipe', async () => {
   const viewer = mountViewer()
   // Both originals are already cached, as after a first look at each.
-  viewer.originals.set('s1:a', { mime: 'image/png', data: 'AAA' })
-  viewer.originals.set('s1:b', { mime: 'image/jpeg', data: 'BBB' })
-  viewer.imageCache.set('s1:a', 'data:image/png;base64,PREVIEW-A')
-  viewer.imageCache.set('s1:b', 'data:image/jpeg;base64,PREVIEW-B')
+  viewer.originals.set('s1:a', { uri: 'data:image/png;base64,AAA', mime: 'image/png', bytes: 3, objectUrl: false, at: 1 })
+  viewer.originals.set('s1:b', { uri: 'data:image/jpeg;base64,BBB', mime: 'image/jpeg', bytes: 3, objectUrl: false, at: 2 })
+  viewer.previews.set('s1:a', { uri: 'data:image/png;base64,PREVIEW-A', mime: 'image/png', bytes: 9, objectUrl: false, at: 1 })
+  viewer.previews.set('s1:b', { uri: 'data:image/jpeg;base64,PREVIEW-B', mime: 'image/jpeg', bytes: 9, objectUrl: false, at: 2 })
 
-  const first = viewer.frame({ sessionId: 's1', refs: [A, B], index: 0 })
+  const openFirst = { sessionId: 's1', refs: [A, B], index: 0 }
+  const first = viewer.frame(openFirst)
   await button(first, 'Save to gallery')!.props.onPress()
   assert.deepEqual(plain(viewer.saved), [{ mime: 'image/png', data: 'AAA', name: 'first.png' }])
+  const afterSave = viewer.frame(openFirst)
+  assert.ok(textsOf(afterSave).includes('Saved to the gallery'))
+
+  // Swiping to the second photo remounts PhotoActions via its per-photo key so status does not carry over.
+  const scroll = pressablesOf(afterSave).find(node => node.type === 'ScrollView')!
+  scroll.props.onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 400 } } })
+  const swiped = viewer.frame(openFirst)
+  assert.equal(textsOf(swiped).includes('Saved to the gallery'), false)
 
   // Closed, then opened again straight on the second photo: the first frame must already be
   // that photo's, in what it shows and in what a tap saves.

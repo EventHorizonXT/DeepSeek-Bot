@@ -58,7 +58,7 @@ class DsBotMediaModule(reactContext: ReactApplicationContext) : ReactContextBase
           resolver.update(uri, values, null, null)
         } catch (error: Exception) {
           // A half-written row would show in the gallery as an empty photo.
-          resolver.delete(uri, null, null)
+          runCatching { resolver.delete(uri, null, null) }
           throw error
         }
         promise.resolve(uri.toString())
