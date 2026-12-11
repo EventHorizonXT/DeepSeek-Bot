@@ -2,7 +2,7 @@ import { createElement as h, Fragment, useCallback, useEffect, useLayoutEffect, 
 import { createPortal } from 'react-dom'
 import { MarkdownText, writeClipboard } from './dsh-primitives.js'
 import { inkText } from './inks.js'
-import { linkMentions, normalizeFileLinks, mentionTarget, dayLabel, contentText, stripHeader, stripToolCallTags, isHiddenTurn, isRelayContext, relaysBefore, relayPart, commRunOf, toolName, toolArgs, reminderPrompts, elapsedLabel, clockLabel, messageClock } from './text.js'
+import { linkMentions, normalizeFileLinks, mentionTarget, dayLabel, contentText, stripHeader, stripToolCallTags, isHiddenTurn, isRelayContext, relaysBefore, relayPart, commRunOf, toolName, toolArgs, reminderPrompts, isScheduleChangeText, elapsedLabel, clockLabel, messageClock } from './text.js'
 import { messageAnchor, sessionEventMessageId } from './message-jump.js'
 import { SmileIcon, ReplyIcon, DotsIcon, CheckIcon, DownloadIcon, CopyIcon, EyeIcon, HideIcon, GoalIcon, MemoryIcon } from './icons.js'
 import { detectSecrets, projectSecretsToSlice } from '../shared/secret-mask.js'
@@ -1780,6 +1780,11 @@ export function TriggerCell({ node, sessionId, openFile, useRoster, useSessions,
       })
     }
     if (source.kind === 'schedule') {
+      // An administrative [SCHEDULE CHANGE] sync is not a delivery of the task: the
+      // chat never renders it — not as "Routine started", not as raw framing. Genuine
+      // [SCHEDULE REMINDER] deliveries frame their prompts as JSON fields, so this
+      // first-line test can never swallow one (see text.js isScheduleChangeText).
+      if (isScheduleChangeText(contentText(data.content))) return null
       const prompts = reminderPrompts(contentText(data.content))
       return h('div', { className: 'bt-event' }, prompts.length > 0 ? t('Scheduled task: {text}', { text: prompts.join(' · ').slice(0, 80) }) : t('Routine started'))
     }
@@ -2223,6 +2228,9 @@ function RelayEvent({ reply, bot, room, sessionId, actions, latestPaused = false
     return h('div', { className: 'bt-event' }, reply.text)
   }
   if (reply.kind === 'schedule') {
+    // Same noise rule as the turn trigger above: an administrative [SCHEDULE CHANGE]
+    // sync never draws an event line in the chat.
+    if (isScheduleChangeText(reply.text)) return null
     return h('div', { className: 'bt-event' }, reply.text ? t('Scheduled task: {text}', { text: reply.text.slice(0, 80) }) : t('Routine started'))
   }
   if (reply.kind === 'stopped') {
