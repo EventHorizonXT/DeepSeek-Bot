@@ -189,7 +189,7 @@ function decide(body) {
     }
     const cleanReply = s => String(s ?? '')
       .replace(/^(?:收到[:：][\s\S]*还有别的要我盯的吗?[？?]?|现在的班底[:：][\s\S]*)$/, '')
-      .replace(/^(?:好的|好|收到|明白了|没问题|sure|got it)[，,:：\s]+/i, '')
+      .replace(/^(?:好的|好|收到|明白了|没问题|ok(?:ay)?|sure|got it)(?:[，,:：!！。\s]+|$)/i, '')
       .trim()
     for (let i = 0; i < parsedTurns.length; i += 1) {
       const item = parsedTurns[i]

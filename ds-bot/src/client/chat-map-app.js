@@ -30,12 +30,11 @@ function formatTurnLabel(turn, endTurn) {
   return `T${turn}`
 }
 
-function samePrefix(a, b) {
+function sameText(a, b) {
   const norm = s => String(s ?? '').replace(/…+$/, '').replace(/\s+/g, '').trim().toLowerCase()
   const na = norm(a)
   const nb = norm(b)
-  if (!na || !nb) return false
-  return na === nb || na.startsWith(nb) || nb.startsWith(na)
+  return Boolean(na && nb && na === nb)
 }
 
 function formatShortTime(ms) {
@@ -212,7 +211,7 @@ function FlowNodeRow({
   const turnLabel = formatTurnLabel(node.turn, node.endTurn)
   const timeLabel = formatShortTime(node.time)
   const isSide = (node.lane ?? 0) > 0
-  const showSummary = Boolean(node.summary && !samePrefix(node.title, node.summary))
+  const showSummary = Boolean(node.summary && !sameText(node.title, node.summary))
   const showCollapse = isBranchHead && branchSize > 1
   const hasMeta = Boolean(
     showPartTag
@@ -299,7 +298,11 @@ function FlowNodeRow({
     : null,
 
   earlierHint
-    ? h('p', { className: 'bt-cmap-earlier-note' }, t('This node is in an earlier part. Scroll up in the chat to load earlier messages.'))
+    ? h('div', { className: 'bt-cmap-earlier' },
+        node.snippet && !sameText(node.title, node.snippet)
+          ? h('blockquote', { className: 'bt-cmap-earlier-quote' }, node.snippet)
+          : null,
+        h('p', { className: 'bt-cmap-earlier-note' }, t('This node is in an earlier part. Scroll up in the chat to load earlier messages.')))
     : null)
 }
 
@@ -432,9 +435,12 @@ export function ChatMapView({ subject, roster, actions, visible = true, useSessi
     setHoveredNodeId(null)
     setSelectedNodeId(null)
     setEarlierHintNodeId(null)
+    setTodoFilterNodeId(null)
+  }, [activeKey])
+
+  useEffect(() => {
     setCollapsedBranches(new Set())
     setTodoDraft('')
-    setTodoFilterNodeId(null)
     analyzeGenRef.current += 1
     setRange('current')
     setState(prev => ({ ...prev, loading: true, analyzing: false, error: null }))

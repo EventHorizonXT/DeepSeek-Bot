@@ -99913,7 +99913,7 @@ var SIDE_APP_CSS = `
 .bt-cmap-row.has-acts:hover .bt-cmap-row-title,.bt-cmap-row.has-acts:focus-within .bt-cmap-row-title{mask-image:linear-gradient(to left,transparent 24px,#000 44px)}
 .bt-cmap-row.is-side .bt-cmap-row-title{color:var(--bt-ink-2)}
 .bt-cmap-row.is-side:hover .bt-cmap-row-title{color:var(--bt-ink)}
-.bt-cmap-row-sum{font-size:12px;line-height:17px;color:var(--bt-ink-3);display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.bt-cmap-row-sum{font-size:12px;line-height:17px;color:var(--bt-ink-2);display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .bt-cmap-turn{flex:none;font-size:11px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity .12s ease,color .12s ease}
 .bt-cmap-row.is-now .bt-cmap-turn,.bt-cmap-row.is-selected .bt-cmap-turn,.bt-cmap-goal:hover .bt-cmap-turn{color:var(--bt-accent)}
 .bt-cmap-row-acts{position:absolute;top:4px;right:4px;display:inline-flex;align-items:center;gap:1px;background:transparent;opacity:0;pointer-events:none;transition:opacity .12s ease}
@@ -99923,10 +99923,12 @@ var SIDE_APP_CSS = `
 /* Quiet typographic metadata (no pill soup) */
 .bt-cmap-row-meta{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:0 8px 6px;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
 .bt-cmap-meta-text{min-width:0;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-cmap-meta-btn{border:0;padding:0;border-radius:4px;background:none;color:var(--bt-ink-3);font:inherit;font-size:11px;line-height:16px;font-variant-numeric:tabular-nums;cursor:pointer;transition:color .12s ease}
+.bt-cmap-meta-btn{border:0;padding:0;border-radius:4px;background:none;color:var(--bt-ink-2);font:inherit;font-size:11px;line-height:16px;font-variant-numeric:tabular-nums;cursor:pointer;transition:color .12s ease}
 .bt-cmap-meta-btn:hover{color:var(--bt-ink)}
 .bt-cmap-meta-todo:hover{color:var(--bt-accent)}
-.bt-cmap-earlier-note{margin:0;padding:0 8px 7px;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
+.bt-cmap-earlier{display:flex;flex-direction:column;gap:4px;padding:0 8px 7px}
+.bt-cmap-earlier-quote{margin:0;padding:1px 0 1px 8px;border-left:2px solid var(--bt-line-2);font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-cmap-earlier-note{margin:0;font-size:11px;line-height:16px;color:var(--bt-ink-2)}
 
 /* Minimal native checklist (To-dos tab) */
 .bt-cmap-todos-wrap{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
@@ -106556,15 +106558,17 @@ function makeSummaryFromTurn(turn, title) {
   const strippedPrompt = stripPivotPrefix(turn?.prompt ?? "") || String(turn?.prompt ?? "");
   const promptFp = normalizeFingerprint(strippedPrompt);
   const rawReply = String(turn?.response ?? "").trim();
-  if (rawReply) {
-    const response = cleanSentence(rawReply.replace(REPLY_FILLER_RE, ""), 68);
-    const respFp = normalizeFingerprint(response);
-    const echoesPrompt = respFp === titleFp || respFp === promptFp || titleFp.length >= 6 && respFp.startsWith(titleFp) || promptFp.length >= 6 && respFp.startsWith(promptFp);
-    if (response && response.length >= 6 && !echoesPrompt) return response;
+  if (rawReply && !CONTINUATION_RE.test(rawReply)) {
+    const lines = rawReply.split(/\r?\n/).map((line) => cleanSentence(line.replace(REPLY_FILLER_RE, ""), 68)).filter((line) => {
+      if (!line || CONTINUATION_RE.test(line)) return false;
+      const fp = normalizeFingerprint(line);
+      return fp.length >= 2 && fp !== titleFp && fp !== promptFp;
+    });
+    if (lines.length > 0) return lines[0];
   }
   const prompt = cleanSentence(strippedPrompt, 68);
   const cleanPromptFp = normalizeFingerprint(prompt);
-  if (prompt && prompt.length >= 6 && cleanPromptFp !== titleFp && (!titleFp || !cleanPromptFp.includes(titleFp))) {
+  if (prompt && cleanPromptFp.length >= 6 && cleanPromptFp !== titleFp && (!titleFp || !cleanPromptFp.includes(titleFp))) {
     return prompt;
   }
   return "";
@@ -107700,12 +107704,11 @@ function formatTurnLabel(turn, endTurn) {
   if (Number.isInteger(endTurn) && endTurn > turn) return `T${turn}–${endTurn}`;
   return `T${turn}`;
 }
-function samePrefix(a, b2) {
+function sameText(a, b2) {
   const norm3 = (s) => String(s ?? "").replace(/…+$/, "").replace(/\s+/g, "").trim().toLowerCase();
   const na = norm3(a);
   const nb = norm3(b2);
-  if (!na || !nb) return false;
-  return na === nb || na.startsWith(nb) || nb.startsWith(na);
+  return Boolean(na && nb && na === nb);
 }
 function formatShortTime(ms) {
   if (!Number.isFinite(ms)) return "";
@@ -107890,7 +107893,7 @@ function FlowNodeRow({
   const turnLabel = formatTurnLabel(node.turn, node.endTurn);
   const timeLabel = formatShortTime(node.time);
   const isSide = (node.lane ?? 0) > 0;
-  const showSummary = Boolean(node.summary && !samePrefix(node.title, node.summary));
+  const showSummary = Boolean(node.summary && !sameText(node.title, node.summary));
   const showCollapse = isBranchHead && branchSize > 1;
   const hasMeta = Boolean(
     showPartTag || node.speaker || mergedBranchLabels.length > 0 || showCollapse || openTodoCount > 0
@@ -107982,7 +107985,12 @@ function FlowNodeRow({
         }
       }, openTodoCount === 1 ? t("1 to-do") : t("{count} to-dos", { count: openTodoCount })) : null
     ) : null,
-    earlierHint ? (0, import_react133.createElement)("p", { className: "bt-cmap-earlier-note" }, t("This node is in an earlier part. Scroll up in the chat to load earlier messages.")) : null
+    earlierHint ? (0, import_react133.createElement)(
+      "div",
+      { className: "bt-cmap-earlier" },
+      node.snippet && !sameText(node.title, node.snippet) ? (0, import_react133.createElement)("blockquote", { className: "bt-cmap-earlier-quote" }, node.snippet) : null,
+      (0, import_react133.createElement)("p", { className: "bt-cmap-earlier-note" }, t("This node is in an earlier part. Scroll up in the chat to load earlier messages."))
+    ) : null
   );
 }
 function TodoRow({ item, isGroup: isGroup2, readOnly, busy, highlighted, onToggle, onRemove, onJump, onAsk, onSyncRoom }) {
@@ -108112,9 +108120,11 @@ function ChatMapView({ subject, roster, actions, visible = true, useSessions = n
     setHoveredNodeId(null);
     setSelectedNodeId(null);
     setEarlierHintNodeId(null);
+    setTodoFilterNodeId(null);
+  }, [activeKey]);
+  (0, import_react133.useEffect)(() => {
     setCollapsedBranches(/* @__PURE__ */ new Set());
     setTodoDraft("");
-    setTodoFilterNodeId(null);
     analyzeGenRef.current += 1;
     setRange("current");
     setState((prev) => ({ ...prev, loading: true, analyzing: false, error: null }));

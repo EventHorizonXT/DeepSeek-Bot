@@ -185,18 +185,20 @@ function makeSummaryFromTurn(turn, title) {
   const strippedPrompt = stripPivotPrefix(turn?.prompt ?? '') || String(turn?.prompt ?? '')
   const promptFp = normalizeFingerprint(strippedPrompt)
   const rawReply = String(turn?.response ?? '').trim()
-  if (rawReply) {
-    const response = cleanSentence(rawReply.replace(REPLY_FILLER_RE, ''), 68)
-    const respFp = normalizeFingerprint(response)
-    const echoesPrompt = respFp === titleFp
-      || respFp === promptFp
-      || (titleFp.length >= 6 && respFp.startsWith(titleFp))
-      || (promptFp.length >= 6 && respFp.startsWith(promptFp))
-    if (response && response.length >= 6 && !echoesPrompt) return response
+  if (rawReply && !CONTINUATION_RE.test(rawReply)) {
+    const lines = rawReply
+      .split(/\r?\n/)
+      .map(line => cleanSentence(line.replace(REPLY_FILLER_RE, ''), 68))
+      .filter((line) => {
+        if (!line || CONTINUATION_RE.test(line)) return false
+        const fp = normalizeFingerprint(line)
+        return fp.length >= 2 && fp !== titleFp && fp !== promptFp
+      })
+    if (lines.length > 0) return lines[0]
   }
   const prompt = cleanSentence(strippedPrompt, 68)
   const cleanPromptFp = normalizeFingerprint(prompt)
-  if (prompt && prompt.length >= 6 && cleanPromptFp !== titleFp && (!titleFp || !cleanPromptFp.includes(titleFp))) {
+  if (prompt && cleanPromptFp.length >= 6 && cleanPromptFp !== titleFp && (!titleFp || !cleanPromptFp.includes(titleFp))) {
     return prompt
   }
   return ''

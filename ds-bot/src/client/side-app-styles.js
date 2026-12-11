@@ -181,7 +181,7 @@ export const SIDE_APP_CSS = `
 .bt-cmap-row.has-acts:hover .bt-cmap-row-title,.bt-cmap-row.has-acts:focus-within .bt-cmap-row-title{mask-image:linear-gradient(to left,transparent 24px,#000 44px)}
 .bt-cmap-row.is-side .bt-cmap-row-title{color:var(--bt-ink-2)}
 .bt-cmap-row.is-side:hover .bt-cmap-row-title{color:var(--bt-ink)}
-.bt-cmap-row-sum{font-size:12px;line-height:17px;color:var(--bt-ink-3);display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.bt-cmap-row-sum{font-size:12px;line-height:17px;color:var(--bt-ink-2);display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .bt-cmap-turn{flex:none;font-size:11px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;transition:opacity .12s ease,color .12s ease}
 .bt-cmap-row.is-now .bt-cmap-turn,.bt-cmap-row.is-selected .bt-cmap-turn,.bt-cmap-goal:hover .bt-cmap-turn{color:var(--bt-accent)}
 .bt-cmap-row-acts{position:absolute;top:4px;right:4px;display:inline-flex;align-items:center;gap:1px;background:transparent;opacity:0;pointer-events:none;transition:opacity .12s ease}
@@ -191,10 +191,12 @@ export const SIDE_APP_CSS = `
 /* Quiet typographic metadata (no pill soup) */
 .bt-cmap-row-meta{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:0 8px 6px;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
 .bt-cmap-meta-text{min-width:0;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-cmap-meta-btn{border:0;padding:0;border-radius:4px;background:none;color:var(--bt-ink-3);font:inherit;font-size:11px;line-height:16px;font-variant-numeric:tabular-nums;cursor:pointer;transition:color .12s ease}
+.bt-cmap-meta-btn{border:0;padding:0;border-radius:4px;background:none;color:var(--bt-ink-2);font:inherit;font-size:11px;line-height:16px;font-variant-numeric:tabular-nums;cursor:pointer;transition:color .12s ease}
 .bt-cmap-meta-btn:hover{color:var(--bt-ink)}
 .bt-cmap-meta-todo:hover{color:var(--bt-accent)}
-.bt-cmap-earlier-note{margin:0;padding:0 8px 7px;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
+.bt-cmap-earlier{display:flex;flex-direction:column;gap:4px;padding:0 8px 7px}
+.bt-cmap-earlier-quote{margin:0;padding:1px 0 1px 8px;border-left:2px solid var(--bt-line-2);font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-cmap-earlier-note{margin:0;font-size:11px;line-height:16px;color:var(--bt-ink-2)}
 
 /* Minimal native checklist (To-dos tab) */
 .bt-cmap-todos-wrap{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
