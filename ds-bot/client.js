@@ -56739,7 +56739,7 @@ function describeTarget(target, roster, agent) {
   const providerLabel3 = agent?.name ?? served?.providerName ?? provider;
   return { name, provider: providerLabel3 };
 }
-function EngineSwitchConfirm({ bot, roster, target, agent, busy = false, onConfirm, onCancel }) {
+function EngineSwitchConfirm({ bot, roster, target, agent, busy = false, compact: compact2 = false, onConfirm, onCancel }) {
   if (!target) return null;
   const local = isLocalRoute(target);
   const info = describeTarget(target, roster, agent);
@@ -56751,7 +56751,7 @@ function EngineSwitchConfirm({ bot, roster, target, agent, busy = false, onConfi
       role: "group",
       "aria-label": t("Change what {name} runs on?", { name: bot.name })
     },
-    (0, import_react35.createElement)(
+    compact2 ? (0, import_react35.createElement)(
       "div",
       { className: "bt-runmode-head" },
       (0, import_react35.createElement)("div", { className: "bt-runmode-title" }, t("Change what {name} runs on?", { name: bot.name })),
@@ -56761,6 +56761,16 @@ function EngineSwitchConfirm({ bot, roster, target, agent, busy = false, onConfi
         local ? (0, import_react35.createElement)(AgentLogo, { route: routeOf(target), name: info.provider, size: 16, className: "bt-runmode-logo" }) : null,
         (0, import_react35.createElement)("span", { className: "bt-runmode-target-text" }, summary)
       ) : null
+    ) : (0, import_react35.createElement)(
+      "div",
+      { className: "bt-runmode-head" },
+      local ? (0, import_react35.createElement)(AgentLogo, { route: routeOf(target), name: info.provider, size: 22, className: "bt-runmode-logo" }) : null,
+      (0, import_react35.createElement)(
+        "div",
+        { className: "bt-runmode-heading" },
+        (0, import_react35.createElement)("div", { className: "bt-runmode-title" }, t("Change what {name} runs on?", { name: bot.name })),
+        summary ? (0, import_react35.createElement)("div", { className: "bt-runmode-target" }, summary) : null
+      )
     ),
     (0, import_react35.createElement)("ul", { className: "bt-runmode-notes" }, runModeNotes({ bot, roster, target, agent }).map((note) => (0, import_react35.createElement)("li", { key: note }, note))),
     (0, import_react35.createElement)(
@@ -56802,18 +56812,25 @@ var AGENT_CARDS_CSS = `
 .bt-cli-menu-login{flex:none;min-height:22px;padding:0 6px}
 .bt-menu button.bt-cli-model-item{padding-left:28px}
 .bt-cli-reading{padding:4px 8px 6px 28px;font-size:12px;line-height:16px;color:var(--bt-ink-3)}
-.bt-runmode{display:flex;flex-direction:column;padding:0}
-.bt-runmode-confirm{display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:14px 16px 16px;border:.5px solid var(--bt-glass-rim);border-radius:12px;background:var(--bt-card);box-shadow:var(--bt-card-shadow)}
-.bt-runmode>.bt-runmode-confirm{padding:14px 16px 16px;border:0;border-radius:0;background:color-mix(in srgb,var(--bt-hover) 55%,transparent);box-shadow:none}
-.bt-runmode-head{display:flex;flex-direction:column;gap:5px;min-width:0}
-.bt-runmode-logo{flex:none;width:16px;height:16px;border-radius:4px;box-shadow:0 0 0 .5px var(--bt-line-2);object-fit:cover;font-size:8px}
-.bt-runmode-title{font-size:13px;line-height:19px;font-weight:600;color:var(--bt-ink);text-wrap:pretty}
-.bt-runmode-target{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2)}
-.bt-runmode-target-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-runmode-notes{display:flex;flex-direction:column;gap:5px;margin:0;padding:0 0 0 14px;font-size:12px;line-height:18px;color:var(--bt-ink-2);text-wrap:pretty}
-.bt-runmode-notes li::marker{color:var(--bt-ink-3)}
+.bt-runmode{display:flex;flex-direction:column;gap:12px;padding:0 12px 12px}
+.bt-runmode-confirm{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-hover)}
+.bt-runmode-head{display:flex;align-items:center;gap:8px;min-width:0}
+.bt-runmode-logo{flex:none;width:22px;height:22px;border-radius:6px;box-shadow:0 0 0 .5px var(--bt-line-2);object-fit:cover;font-size:10px}
+.bt-runmode-heading{display:flex;flex-direction:column;min-width:0;gap:1px}
+.bt-runmode-title{font-size:13px;line-height:18px;font-weight:600;color:var(--bt-ink)}
+.bt-runmode-target{font-size:12px;line-height:16px;color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-runmode-notes{display:flex;flex-direction:column;gap:4px;margin:0;padding:0 0 0 16px;font-size:12px;line-height:17px;color:var(--bt-ink-2)}
 .bt-runmode-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:2px}
 .bt-runmode-go{height:28px;min-width:0;padding:0 12px;font-size:12px;font-weight:500}
+.bt-runmode.bt-runmode-drawer{gap:0;padding:0}
+.bt-runmode-drawer>.bt-runmode-confirm{gap:10px;padding:14px 16px 16px;border:0;border-radius:0;background:color-mix(in srgb,var(--bt-hover) 55%,transparent)}
+.bt-runmode-drawer .bt-runmode-head{flex-direction:column;align-items:stretch;gap:5px}
+.bt-runmode-drawer .bt-runmode-logo{width:16px;height:16px;border-radius:4px;font-size:8px}
+.bt-runmode-drawer .bt-runmode-title{line-height:19px;text-wrap:pretty}
+.bt-runmode-drawer .bt-runmode-target{display:flex;align-items:center;gap:6px;font-weight:500;overflow:visible;white-space:normal}
+.bt-runmode-drawer .bt-runmode-target-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-runmode-drawer .bt-runmode-notes{gap:5px;padding-left:14px;line-height:18px;text-wrap:pretty}
+.bt-runmode-drawer .bt-runmode-notes li::marker{color:var(--bt-ink-3)}
 @media (prefers-reduced-motion:reduce){.bt-loading-spin{animation-duration:2s}}
 `;
 
@@ -57678,7 +57695,7 @@ var MODEL_CSS = `
 /* The inline list is a menu in the flow: the popup's float, glass and entrance give way to a card the width of its trigger. */
 .bt-menu.bt-model-inline-menu{position:static;z-index:auto;min-width:0;margin-top:4px;background:var(--bt-card);-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:inset 0 0 0 1px var(--bt-line);animation:none}
 .bt-model-inline-menu .bt-model-scroll{max-height:min(280px,45vh)}
-.bt-model-confirm{padding:8px 0 4px}
+.bt-model-confirm{padding-top:8px}
 .bt-collapse{display:grid;grid-template-rows:0fr;transition:${spring(SPRING_SLIDE, "grid-template-rows")}}
 .bt-collapse[data-open]{grid-template-rows:1fr}
 .bt-collapse:not([data-open]){pointer-events:none}
@@ -62151,11 +62168,12 @@ function modelHint(bot, roster) {
   if (bot.appliedModel && bot.appliedModel === bot.model) return "";
   return t("Applies from the next message.");
 }
-function RunModeCard({ bot, roster, actions, run: run2, Card: CardBox = SettingCard, disabled = false, hint }) {
+function RunModeCard({ bot, roster, actions, run: run2, Card: CardBox = SettingCard, disabled = false, hint, drawer = false }) {
   const [staged, setStaged] = (0, import_react47.useState)(null);
   const [confirming, setConfirming] = (0, import_react47.useState)(false);
   const confirmGenRef = (0, import_react47.useRef)(0);
   const currentEngine = botEngineOf(bot);
+  const engineName = currentEngine === void 0 ? t("Built-in engine") : (roster?.models ?? []).find((model) => model.provider === currentEngine)?.providerName ?? currentEngine;
   (0, import_react47.useEffect)(() => {
     confirmGenRef.current += 1;
     setStaged(null);
@@ -62175,37 +62193,49 @@ function RunModeCard({ bot, roster, actions, run: run2, Card: CardBox = SettingC
     });
   };
   const open = staged !== null;
+  const modelMenu = (0, import_react47.createElement)(ModelMenu, {
+    bot,
+    roster,
+    actions,
+    run: run2,
+    disabled: disabled || confirming,
+    allowEngineSwitch: true,
+    onStageEngineSwitch: (next) => {
+      if (!confirming) setStaged(next ?? null);
+    }
+  });
   return (0, import_react47.createElement)(
     CardBox,
     { title: t("Model") },
-    (0, import_react47.createElement)(
+    drawer ? (0, import_react47.createElement)(
       "div",
-      { className: "bt-set-row bt-bs-row bt-bs-stack bt-runmode-row" },
-      (0, import_react47.createElement)(ModelMenu, {
-        bot,
-        roster,
-        actions,
-        run: run2,
-        disabled: disabled || confirming,
-        allowEngineSwitch: true,
-        onStageEngineSwitch: (next) => {
-          if (!confirming) setStaged(next ?? null);
-        }
-      }),
-      hint ? (0, import_react47.createElement)("span", { className: "bt-set-hint bt-runmode-hint" }, hint) : null
+      { className: "bt-set-row bt-bs-row bt-bs-stack bt-runmode-drawer-row" },
+      modelMenu,
+      hint ? (0, import_react47.createElement)("span", { className: "bt-set-hint bt-runmode-drawer-hint" }, hint) : null
+    ) : (0, import_react47.createElement)(
+      "div",
+      { className: "bt-set-row bt-bs-row" },
+      (0, import_react47.createElement)(
+        "span",
+        { className: "bt-set-copy" },
+        (0, import_react47.createElement)("span", { className: "bt-bs-label" }, engineName),
+        hint ? (0, import_react47.createElement)("span", { className: "bt-set-hint" }, hint) : null
+      ),
+      modelMenu
     ),
     (0, import_react47.createElement)(
       Collapse,
       { open },
       open ? (0, import_react47.createElement)(
         "div",
-        { className: "bt-runmode" },
+        { className: drawer ? "bt-runmode bt-runmode-drawer" : "bt-runmode" },
         (0, import_react47.createElement)(EngineSwitchConfirm, {
           bot,
           roster,
           target: staged.target,
           agent: staged.agent,
           busy: confirming,
+          compact: drawer,
           onConfirm: confirm,
           onCancel: () => setStaged(null)
         })
@@ -62366,7 +62396,7 @@ function deleteConsequences(bot, roster) {
   if (orphaned.length === 0) return [];
   return [t("{names} will have no admin.", { names: orphaned.map((room2) => room2.name).join(", ") })];
 }
-function BotSettingsForm({ bot, roster, actions, run: run2 }) {
+function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false }) {
   const readOnly = Boolean(roster?.readOnly);
   const [editing, setEditing] = (0, import_react47.useState)(false);
   const [editorShown, editorLeaving] = useLinger(editing && !readOnly, 120);
@@ -62441,7 +62471,7 @@ function BotSettingsForm({ bot, roster, actions, run: run2 }) {
       (0, import_react47.createElement)(Row, { label: t("Name") }, (0, import_react47.createElement)(InlineText, { label: t("Name"), value: bot.name, placeholder: "Bob", required: true, maxLength: 40, disabled: readOnly, onSave: (name) => save({ name }) })),
       (0, import_react47.createElement)(Row, { label: t("Label"), hint: t("Optional. Shown under the name.") }, (0, import_react47.createElement)(InlineText, { label: t("Label"), value: bot.role, placeholder: t("Research, admin…"), maxLength: 24, disabled: readOnly, onSave: (role) => save({ role }) }))
     ),
-    (0, import_react47.createElement)(RunModeCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly, hint: modelNote }),
+    (0, import_react47.createElement)(RunModeCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly, hint: modelNote, drawer }),
     !botEngineOf(bot) ? (0, import_react47.createElement)(
       SettingCard,
       { title: t("Agent preset") },
@@ -62597,9 +62627,9 @@ label.bt-bs-row{cursor:text}
 .bt-bs-input:focus{background:var(--bt-main);border-color:var(--bt-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--bt-accent) 22%,transparent);text-align:left}
 .bt-bs-input::placeholder{color:var(--bt-ink-3)}
 .bt-bs-stack{flex-direction:column;align-items:stretch;gap:8px}
-.bt-bs-row.bt-runmode-row{gap:6px}
-.bt-bs-row.bt-runmode-row>.bt-model-trigger{flex:none;width:100%;min-width:0;max-width:100%;box-sizing:border-box;justify-content:space-between;padding:6px 10px 6px 12px}
-.bt-runmode-hint{padding:0 2px}
+.bt-bs-row.bt-runmode-drawer-row{gap:6px}
+.bt-bs-row.bt-runmode-drawer-row>.bt-model-trigger{flex:none;width:100%;min-width:0;max-width:100%;box-sizing:border-box;justify-content:space-between;padding:6px 10px 6px 12px}
+.bt-runmode-drawer-hint{padding:0 2px}
 .bt-bs-area{flex:none;width:100%;min-width:0;max-width:100%;min-height:112px;height:auto;margin:0;padding:8px 11px;border:.5px solid var(--bt-line-2);background:var(--bt-card);line-height:19px;text-align:left;resize:vertical}
 .bt-bs-area:hover:not(:focus){background:var(--bt-card);border-color:color-mix(in srgb,var(--bt-ink) 24%,transparent)}
 .bt-bs-danger .bt-bs-label{color:var(--bt-danger)}
@@ -104715,7 +104745,7 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
         "div",
         { key: "set-body", className: "bt-drawer-body bt-set-body", "data-move": move },
         errorLine,
-        bot ? (0, import_react127.createElement)(BotSettingsForm, { key: bot.id, bot, roster, actions, run: run2 }) : (0, import_react127.createElement)(GroupSettingsForm, { room: room2, roster, actions, run: run2, onDeleted: close })
+        bot ? (0, import_react127.createElement)(BotSettingsForm, { key: bot.id, bot, roster, actions, run: run2, drawer: true }) : (0, import_react127.createElement)(GroupSettingsForm, { room: room2, roster, actions, run: run2, onDeleted: close })
       )
     ];
   }

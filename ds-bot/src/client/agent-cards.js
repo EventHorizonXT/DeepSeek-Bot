@@ -291,7 +291,7 @@ function describeTarget(target, roster, agent) {
 
 // Inline confirmation shown whenever a model pick moves the Bot across engines
 // (built-in model <-> local CLI, or CLI A <-> CLI B).
-export function EngineSwitchConfirm({ bot, roster, target, agent, busy = false, onConfirm, onCancel }) {
+export function EngineSwitchConfirm({ bot, roster, target, agent, busy = false, compact = false, onConfirm, onCancel }) {
   if (!target) return null
   const local = isLocalRoute(target)
   const info = describeTarget(target, roster, agent)
@@ -300,11 +300,17 @@ export function EngineSwitchConfirm({ bot, roster, target, agent, busy = false, 
     className: 'bt-runmode-confirm', role: 'group',
     'aria-label': t('Change what {name} runs on?', { name: bot.name }),
   },
-  h('div', { className: 'bt-runmode-head' },
-    h('div', { className: 'bt-runmode-title' }, t('Change what {name} runs on?', { name: bot.name })),
-    summary ? h('div', { className: 'bt-runmode-target' },
-      local ? h(AgentLogo, { route: routeOf(target), name: info.provider, size: 16, className: 'bt-runmode-logo' }) : null,
-      h('span', { className: 'bt-runmode-target-text' }, summary)) : null),
+  compact
+    ? h('div', { className: 'bt-runmode-head' },
+        h('div', { className: 'bt-runmode-title' }, t('Change what {name} runs on?', { name: bot.name })),
+        summary ? h('div', { className: 'bt-runmode-target' },
+          local ? h(AgentLogo, { route: routeOf(target), name: info.provider, size: 16, className: 'bt-runmode-logo' }) : null,
+          h('span', { className: 'bt-runmode-target-text' }, summary)) : null)
+    : h('div', { className: 'bt-runmode-head' },
+        local ? h(AgentLogo, { route: routeOf(target), name: info.provider, size: 22, className: 'bt-runmode-logo' }) : null,
+        h('div', { className: 'bt-runmode-heading' },
+          h('div', { className: 'bt-runmode-title' }, t('Change what {name} runs on?', { name: bot.name })),
+          summary ? h('div', { className: 'bt-runmode-target' }, summary) : null)),
   h('ul', { className: 'bt-runmode-notes' }, runModeNotes({ bot, roster, target, agent }).map(note => h('li', { key: note }, note))),
   h('div', { className: 'bt-runmode-actions' },
     h('button', { type: 'button', className: 'bt-send bt-runmode-go', disabled: busy, onClick: onConfirm }, busy ? t('Switching…') : t('Change and start a new part')),
@@ -342,17 +348,24 @@ export const AGENT_CARDS_CSS = `
 .bt-cli-menu-login{flex:none;min-height:22px;padding:0 6px}
 .bt-menu button.bt-cli-model-item{padding-left:28px}
 .bt-cli-reading{padding:4px 8px 6px 28px;font-size:12px;line-height:16px;color:var(--bt-ink-3)}
-.bt-runmode{display:flex;flex-direction:column;padding:0}
-.bt-runmode-confirm{display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:14px 16px 16px;border:.5px solid var(--bt-glass-rim);border-radius:12px;background:var(--bt-card);box-shadow:var(--bt-card-shadow)}
-.bt-runmode>.bt-runmode-confirm{padding:14px 16px 16px;border:0;border-radius:0;background:color-mix(in srgb,var(--bt-hover) 55%,transparent);box-shadow:none}
-.bt-runmode-head{display:flex;flex-direction:column;gap:5px;min-width:0}
-.bt-runmode-logo{flex:none;width:16px;height:16px;border-radius:4px;box-shadow:0 0 0 .5px var(--bt-line-2);object-fit:cover;font-size:8px}
-.bt-runmode-title{font-size:13px;line-height:19px;font-weight:600;color:var(--bt-ink);text-wrap:pretty}
-.bt-runmode-target{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2)}
-.bt-runmode-target-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-runmode-notes{display:flex;flex-direction:column;gap:5px;margin:0;padding:0 0 0 14px;font-size:12px;line-height:18px;color:var(--bt-ink-2);text-wrap:pretty}
-.bt-runmode-notes li::marker{color:var(--bt-ink-3)}
+.bt-runmode{display:flex;flex-direction:column;gap:12px;padding:0 12px 12px}
+.bt-runmode-confirm{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-hover)}
+.bt-runmode-head{display:flex;align-items:center;gap:8px;min-width:0}
+.bt-runmode-logo{flex:none;width:22px;height:22px;border-radius:6px;box-shadow:0 0 0 .5px var(--bt-line-2);object-fit:cover;font-size:10px}
+.bt-runmode-heading{display:flex;flex-direction:column;min-width:0;gap:1px}
+.bt-runmode-title{font-size:13px;line-height:18px;font-weight:600;color:var(--bt-ink)}
+.bt-runmode-target{font-size:12px;line-height:16px;color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-runmode-notes{display:flex;flex-direction:column;gap:4px;margin:0;padding:0 0 0 16px;font-size:12px;line-height:17px;color:var(--bt-ink-2)}
 .bt-runmode-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:2px}
 .bt-runmode-go{height:28px;min-width:0;padding:0 12px;font-size:12px;font-weight:500}
+.bt-runmode.bt-runmode-drawer{gap:0;padding:0}
+.bt-runmode-drawer>.bt-runmode-confirm{gap:10px;padding:14px 16px 16px;border:0;border-radius:0;background:color-mix(in srgb,var(--bt-hover) 55%,transparent)}
+.bt-runmode-drawer .bt-runmode-head{flex-direction:column;align-items:stretch;gap:5px}
+.bt-runmode-drawer .bt-runmode-logo{width:16px;height:16px;border-radius:4px;font-size:8px}
+.bt-runmode-drawer .bt-runmode-title{line-height:19px;text-wrap:pretty}
+.bt-runmode-drawer .bt-runmode-target{display:flex;align-items:center;gap:6px;font-weight:500;overflow:visible;white-space:normal}
+.bt-runmode-drawer .bt-runmode-target-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-runmode-drawer .bt-runmode-notes{gap:5px;padding-left:14px;line-height:18px;text-wrap:pretty}
+.bt-runmode-drawer .bt-runmode-notes li::marker{color:var(--bt-ink-3)}
 @media (prefers-reduced-motion:reduce){.bt-loading-spin{animation-duration:2s}}
 `

@@ -572,13 +572,13 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
         </div>
       </section>
       <section class="bt-set-section">
-        <div class="bt-set-card" data-card="runmode-confirm">
-          <div class="bt-set-row bt-bs-row bt-bs-stack bt-runmode-row" id="row-runmode">
+        <div class="bt-set-card" data-card="runmode-drawer-confirm">
+          <div class="bt-set-row bt-bs-row bt-bs-stack bt-runmode-drawer-row" id="row-runmode-drawer">
             <button type="button" class="bt-model-trigger"><span class="bt-model-copy"><span class="bt-model-name">Muse Ember 1.1</span><span class="bt-model-provider">keepai · Xhigh</span></span><span class="bt-model-caret">▾</span></button>
           </div>
           <div class="bt-collapse" data-open="">
             <div class="bt-collapse-in">
-              <div class="bt-runmode">
+              <div class="bt-runmode bt-runmode-drawer">
                 <div class="bt-runmode-confirm" role="group">
                   <div class="bt-runmode-head">
                     <div class="bt-runmode-title">更换 安卓APP负责人 的运行方式？</div>
@@ -598,16 +598,29 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
           </div>
         </div>
       </section>
-      <div class="bt-drawer-model" id="overview-runmode-confirm">
-        <div class="bt-model-confirm">
-          <div class="bt-runmode-confirm" role="group">
-            <div class="bt-runmode-head">
-              <div class="bt-runmode-title">更换 安卓APP负责人 的运行方式？</div>
-              <div class="bt-runmode-target"><span class="bt-runmode-logo bt-cli-mono" style="width:16px;height:16px">AN</span><span class="bt-runmode-target-text">Antigravity · Gemini 4 Neon</span></div>
+      <section class="bt-set-section">
+        <div class="bt-set-card" data-card="runmode-global-confirm">
+          <div class="bt-set-row bt-bs-row" id="row-runmode-global">
+            <span class="bt-set-copy"><span class="bt-bs-label">内置引擎</span></span>
+            <button type="button" class="bt-model-trigger"><span class="bt-model-copy"><span class="bt-model-name">Muse Ember 1.1</span><span class="bt-model-provider">keepai · Xhigh</span></span><span class="bt-model-caret">▾</span></button>
+          </div>
+          <div class="bt-collapse" data-open="">
+            <div class="bt-collapse-in">
+              <div class="bt-runmode">
+                <div class="bt-runmode-confirm" role="group">
+                  <div class="bt-runmode-head">
+                    <span class="bt-runmode-logo bt-cli-mono" style="width:22px;height:22px">AN</span>
+                    <div class="bt-runmode-heading">
+                      <div class="bt-runmode-title">更换 安卓APP负责人 的运行方式？</div>
+                      <div class="bt-runmode-target">Antigravity · Gemini 4 Neon</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </section>
       <div class="bt-create-inline">
         <div class="bt-create-card" id="create-card-probe">
           <div class="bt-create-looks"><div class="bt-shapes"></div></div>
@@ -655,26 +668,28 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
       const provCtrl = provRow.querySelector('.bt-set-control').getBoundingClientRect()
       const provOverlap = provCopy.right > provCtrl.left + 1 && provCopy.bottom > provCtrl.top + 1 && provCtrl.bottom > provCopy.top + 1
       const providerSummary = { copyW: Math.round(provCopy.width), overlap: provOverlap }
-      const rmCard = scope.querySelector('[data-card="runmode-confirm"]')
-      const rmTrigger = rmCard.querySelector('#row-runmode .bt-model-trigger')
+      const rmCard = scope.querySelector('[data-card="runmode-drawer-confirm"]')
+      const rmTrigger = rmCard.querySelector('#row-runmode-drawer .bt-model-trigger')
       const rmCollapse = rmCard.querySelector('.bt-collapse')
-      const rmConfirm = rmCard.querySelector('.bt-runmode > .bt-runmode-confirm')
+      const rmConfirm = rmCard.querySelector('.bt-runmode-drawer > .bt-runmode-confirm')
       const rmTitle = rmConfirm.querySelector('.bt-runmode-title')
       const rmCs = getComputedStyle(rmConfirm)
-      const ovConfirm = scope.querySelector('#overview-runmode-confirm .bt-runmode-confirm')
-      const ovCs = getComputedStyle(ovConfirm)
+      const glCard = scope.querySelector('[data-card="runmode-global-confirm"]')
+      const glConfirm = glCard.querySelector('.bt-runmode:not(.bt-runmode-drawer) > .bt-runmode-confirm')
+      const glCs = getComputedStyle(glConfirm)
       const runModeConfirm = {
         triggerW: Math.round(rmTrigger.getBoundingClientRect().width),
-        rowInnerW: Math.round(rmCard.querySelector('#row-runmode').getBoundingClientRect().width - 32),
+        rowInnerW: Math.round(rmCard.querySelector('#row-runmode-drawer').getBoundingClientRect().width - 32),
         borderTopW: parseFloat(rmCs.borderTopWidth),
         radius: parseFloat(rmCs.borderTopLeftRadius),
         padTop: parseFloat(rmCs.paddingTop),
         flushLeftGap: Math.round(Math.abs(rmConfirm.getBoundingClientRect().left - rmCollapse.getBoundingClientRect().left)),
         railLeftGap: Math.round(Math.abs(rmTitle.getBoundingClientRect().left - rmTrigger.getBoundingClientRect().left)),
         titleW: Math.round(rmTitle.getBoundingClientRect().width),
-        standaloneRadius: parseFloat(ovCs.borderTopLeftRadius),
-        standalonePadTop: parseFloat(ovCs.paddingTop),
-        standaloneOverflow: ovConfirm.scrollWidth > ovConfirm.clientWidth + 1,
+        globalBorderTopW: parseFloat(glCs.borderTopWidth),
+        globalRadius: parseFloat(glCs.borderTopLeftRadius),
+        globalPadTop: parseFloat(glCs.paddingTop),
+        globalOverflow: glCard.scrollWidth > glCard.clientWidth + 1,
       }
       return { overflowCards, createCardOverflow, providerSummary, runModeConfirm, rows }
     }
@@ -703,16 +718,18 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
         assert.equal(area.stacked, true, `${scopeName} instructions should stack: ${JSON.stringify(area)}`)
         assert.ok(area.ctrlW >= area.innerW - 2, `${scopeName} instructions textarea capped: ${JSON.stringify(area)}`)
         const rm = report[scopeName].runModeConfirm
-        assert.ok(rm.triggerW >= rm.rowInnerW - 2, `${scopeName} runmode trigger should span row inner width: ${JSON.stringify(rm)}`)
-        assert.equal(rm.borderTopW, 0, `${scopeName} integrated confirm must not draw nested border: ${JSON.stringify(rm)}`)
-        assert.equal(rm.radius, 0, `${scopeName} integrated confirm must not draw nested inner radius: ${JSON.stringify(rm)}`)
-        assert.ok(rm.padTop >= 14, `${scopeName} integrated confirm needs generous top padding below hairline: ${JSON.stringify(rm)}`)
-        assert.ok(rm.flushLeftGap <= 1, `${scopeName} integrated confirm must sit full-bleed inside card: ${JSON.stringify(rm)}`)
-        assert.ok(rm.railLeftGap <= 1, `${scopeName} confirm title must align on same 16px rail as model trigger: ${JSON.stringify(rm)}`)
-        assert.ok(rm.titleW >= rm.triggerW - 2, `${scopeName} confirm title must span full inner width: ${JSON.stringify(rm)}`)
-        assert.equal(rm.standaloneRadius, 12, `${scopeName} standalone overview confirm keeps 12px card radius: ${JSON.stringify(rm)}`)
-        assert.ok(rm.standalonePadTop >= 14, `${scopeName} standalone overview confirm keeps generous top padding: ${JSON.stringify(rm)}`)
-        assert.equal(rm.standaloneOverflow, false, `${scopeName} standalone overview confirm overflowed: ${JSON.stringify(rm)}`)
+        assert.ok(rm.triggerW >= rm.rowInnerW - 2, `${scopeName} drawer runmode trigger should span row inner width: ${JSON.stringify(rm)}`)
+        assert.equal(rm.borderTopW, 0, `${scopeName} drawer integrated confirm must not draw nested border: ${JSON.stringify(rm)}`)
+        assert.equal(rm.radius, 0, `${scopeName} drawer integrated confirm must not draw nested inner radius: ${JSON.stringify(rm)}`)
+        assert.ok(rm.padTop >= 14, `${scopeName} drawer integrated confirm needs generous top padding below hairline: ${JSON.stringify(rm)}`)
+        assert.ok(rm.flushLeftGap <= 1, `${scopeName} drawer integrated confirm must sit full-bleed inside card: ${JSON.stringify(rm)}`)
+        assert.ok(rm.railLeftGap <= 1, `${scopeName} drawer confirm title must align on same 16px rail as model trigger: ${JSON.stringify(rm)}`)
+        assert.ok(rm.titleW >= rm.triggerW - 2, `${scopeName} drawer confirm title must span full inner width: ${JSON.stringify(rm)}`)
+        // Global Settings modal RunModeCard must preserve origin/dev card box styling untouched.
+        assert.equal(rm.globalBorderTopW, 1, `${scopeName} global settings confirm preserves origin/dev 1px border: ${JSON.stringify(rm)}`)
+        assert.equal(rm.globalRadius, 12, `${scopeName} global settings confirm preserves origin/dev 12px radius: ${JSON.stringify(rm)}`)
+        assert.equal(rm.globalPadTop, 12, `${scopeName} global settings confirm preserves origin/dev 12px padding: ${JSON.stringify(rm)}`)
+        assert.equal(rm.globalOverflow, false, `${scopeName} global settings confirm overflowed: ${JSON.stringify(rm)}`)
       }
 
       const stackedInNarrow = ['row-name', 'row-label', 'row-label-de', 'row-group-name', 'row-model', 'row-preset', 'row-computer', 'row-computer-page', 'row-task-target', 'row-task-name', 'row-im']
