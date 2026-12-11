@@ -96,7 +96,7 @@ const entryCode = `
   export { createSlotRegistry, SlotErrorBoundary, TOOL_VIEW_SLOT, CHAT_NODE_SLOT } from './ui/src/slots.js'
   export { buildSessionRowParts, buildSessionRows, isBareHandoffTurn, makeToolArgs, resolvePendingInboxUsers, splitReasoning, streamReasoningMs } from './ui/src/session-transcript.js'
   export { ToolCallCard, argSummary, clipLongText, formatArgs, formatResult } from './ui/src/tool-card.js'
-  export { SessionTranscript, advanceReplyWatermark, reasoningStartFrom, useSessionFollow } from './ui/src/session-chat.js'
+  export { SessionTranscript, advanceReplyWatermark, captureViewportAnchor, computeAnchorDrift, reasoningStartFrom, useSessionFollow } from './ui/src/session-chat.js'
   export { Chat } from './ui/src/chat.js'
   export { createTeam } from './ui/src/team.js'
 `
@@ -267,7 +267,7 @@ const {
   openSessionFollow,
   createSlotRegistry, TOOL_VIEW_SLOT,
   buildSessionRowParts, buildSessionRows, isBareHandoffTurn, makeToolArgs, resolvePendingInboxUsers, argSummary, clipLongText, ToolCallCard,
-  SessionTranscript, advanceReplyWatermark, reasoningStartFrom, useSessionFollow, Chat, createTeam,
+  SessionTranscript, advanceReplyWatermark, captureViewportAnchor, computeAnchorDrift, reasoningStartFrom, useSessionFollow, Chat, createTeam,
 } = module.exports
 
 const resolveType = type => (type && typeof type === 'object' && type.$$typeof === MEMO_TYPE ? type.type : type)
@@ -3591,4 +3591,64 @@ test('Chat hides stale QueueDock rows on the exact frame session-follow steers o
   } finally {
     inst.unmount()
   }
+})
+
+test('virtualized transcript anchoring ignores offscreen vrows and avoids double-compensation across EarlierParts, scroll anchoring, and clamping', () => {
+  const makeRow = (key, top, height, connected = true) => ({
+    key,
+    isConnected: connected,
+    nextElementSibling: null,
+    hasAttribute: attr => attr === 'data-bt-vrow',
+    getBoundingClientRect: () => ({ top, bottom: top + height, height }),
+    _setTop(nextTop) { top = nextTop },
+  })
+  const link = (rows) => {
+    for (let i = 0; i < rows.length; i += 1) rows[i].nextElementSibling = rows[i + 1] ?? null
+    return { firstElementChild: rows[0] ?? null }
+  }
+  const makeScroller = (scrollTop, top = 100, bottom = 900) => ({
+    scrollTop,
+    getBoundingClientRect: () => ({ top, bottom, height: bottom - top }),
+  })
+
+  // 1. Offscreen rows below scrollerBottom (e.g. when viewing EarlierParts above) must not be anchored.
+  const belowViewport = makeRow('r0', 960, 120)
+  assert.equal(captureViewportAnchor(makeScroller(200), link([belowViewport])), null)
+
+  // 2. First intersecting row inside [scrollerTop, scrollerBottom) is anchored with both docTop and viewportTop.
+  const above = makeRow('r-above', -120, 100)
+  const visible = makeRow('r-vis', 240, 180)
+  const scroller = makeScroller(5000)
+  const anchor = captureViewportAnchor(scroller, link([above, visible]))
+  assert.equal(anchor?.el, visible)
+  assert.equal(anchor?.viewportTop, 140)
+  assert.equal(anchor?.docTop, 5140)
+
+  // 3. Pure layout growth above anchor (+280px) returns +280 so scrollTop compensates cleanly.
+  visible._setTop(240 + 280)
+  assert.equal(computeAnchorDrift(anchor, scroller), 280)
+
+  // 4. Native Scroll Anchoring or EarlierParts already shifted scrollTop by +280px (viewportTop unchanged) -> 0 (no double compensation).
+  scroller.scrollTop = 5280
+  visible._setTop(240)
+  assert.equal(computeAnchorDrift(anchor, scroller), 0)
+
+  // 5. Browser clamped scrollTop down by -200px while content above shrank -300px -> only remaining -100px is returned.
+  scroller.scrollTop = 4800
+  visible._setTop(240 - 100)
+  assert.equal(computeAnchorDrift(anchor, scroller), -100)
+
+  // 6. Content below shrank and clamped scrollTop (-150px) while docTop above did not change -> 0.
+  scroller.scrollTop = 4850
+  visible._setTop(240 + 150)
+  assert.equal(computeAnchorDrift(anchor, scroller), 0)
+
+  // 7. Manual user scroll (+60px) without layout change above -> 0.
+  scroller.scrollTop = 5060
+  visible._setTop(240 - 60)
+  assert.equal(computeAnchorDrift(anchor, scroller), 0)
+
+  // 8. Disconnected anchor returns 0.
+  visible.isConnected = false
+  assert.equal(computeAnchorDrift(anchor, scroller), 0)
 })
