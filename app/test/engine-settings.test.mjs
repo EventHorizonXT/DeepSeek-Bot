@@ -4175,6 +4175,87 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
     )
     secondHarness.unmount()
   }
+
+  // 18. Closing the older modal with X (or dialog Escape/scrim onClose) after Settings starts
+  //     a newer sign-in (both same-ID and distinct-ID takeover, even while both start RPCs are
+  //     pending and a refresh exposes the attempt) must issue zero cancellations and let Settings
+  //     open the browser once and render the manual link.
+  for (const mode of ['same-id', 'distinct-id']) {
+    const opened = []
+    const cancelledIds = []
+    const pendingStarts = []
+    let completed = 0
+    let hostView = { status: 'signed-out', links: {}, attempt: null }
+    const modalId = mode === 'same-id' ? 'att-close-shared' : 'att-close-modal-old'
+    const settingsId = mode === 'same-id' ? 'att-close-shared' : 'att-close-settings-new'
+    const { mod, sandbox } = loadMod(async (ep, body) => {
+      if (ep === 'engine-account-state') return { available: true, view: hostView }
+      if (ep === 'engine-account-signin') return new Promise((resolve) => { pendingStarts.push(resolve) })
+      if (ep === 'engine-account-cancel') {
+        cancelledIds.push(body?.attemptId)
+        hostView = { status: 'signed-out', links: {}, attempt: { id: body?.attemptId, phase: 'cancelled' } }
+        return { available: true, view: hostView }
+      }
+      return {}
+    })
+    sandbox.window.open = (url) => { opened.push(url) }
+    sandbox.window.location = { origin: 'http://127.0.0.1:4173' }
+    const bridge = mod.createDesktopAccountBridge({ call: (ep, body) => sandbox.__testCall(ep, body), after: p => p })
+    const stopSub = bridge.subscribeExternal()
+    const entry = bridge.signInEntry()
+    const injected = entry.inject()
+    const Modal = entry.component
+    const modalProps = {
+      useAccount: sel => sel(injected.hooks.account.getSnapshot()),
+      refresh: injected.refresh,
+      startSignIn: injected.startSignIn,
+      cancelSignIn: injected.cancelSignIn,
+      complete: () => { completed += 1 },
+    }
+    const settingsHarness = createHarness(mod.AccountSettingsPage, { readOnly: false })
+    const modalHarness = createHarness(Modal, modalProps)
+    settingsHarness.render({ readOnly: false })
+    modalHarness.render(modalProps)
+    await new Promise(resolve => setTimeout(resolve, 15))
+    let settingsTree = settingsHarness.render({ readOnly: false })
+    let modalTree = modalHarness.render(modalProps)
+
+    // Modal starts first, then Settings starts before either start RPC resolves.
+    findAll(modalTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    findAll(settingsTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+    await new Promise(resolve => setTimeout(resolve, 15))
+    assert.equal(pendingStarts.length, 2, `${mode}: both start RPCs pending`)
+
+    // A normal state refresh exposes the initializing attempt in the modal before either RPC resolves.
+    hostView = { status: 'signed-out', links: {}, attempt: { id: settingsId, phase: 'initializing' } }
+    await bridge.refresh()
+    modalTree = modalHarness.render(modalProps)
+
+    // Click Close (X) on the older modal.
+    const closeBtn = findAll(modalTree, n => n.type === 'button' && n.props?.['aria-label'] === 'Close')[0]
+    assert.ok(closeBtn && closeBtn.props.disabled === false)
+    closeBtn.props.onClick()
+    assert.equal(completed, 1, `${mode}: older modal closes immediately`)
+    modalHarness.unmount()
+
+    // Now resolve the older modal start and the newer Settings URL-bearing start.
+    const expectedUrl = `https://platform.deepseek.com/dsh/authorize?s=close-${mode}`
+    hostView = { status: 'signed-out', links: {}, attempt: { id: settingsId, phase: 'waiting-browser', authorizeUrl: expectedUrl } }
+    pendingStarts[0]({ available: true, view: { status: 'signed-out', links: {}, attempt: { id: modalId, phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=stale-modal' } } })
+    pendingStarts[1]({ available: true, view: hostView })
+    await new Promise(resolve => setTimeout(resolve, 25))
+    settingsTree = settingsHarness.render({ readOnly: false })
+
+    assert.deepEqual(cancelledIds, [], `${mode}: closing older modal must issue zero cancellations`)
+    assert.deepEqual(opened, [`${expectedUrl}&theme=light`], `${mode}: Settings start opens browser once`)
+    assert.equal(
+      findAll(settingsTree, n => n.type === 'a' && n.props?.href === `${expectedUrl}&theme=light`).length,
+      1,
+      `${mode}: Settings renders manual Open sign-in link`,
+    )
+    settingsHarness.unmount()
+    stopSub()
+  }
 })
 
 test('OpenDocumentAction, DefaultPermissionPresetItem, WebSearch empty schema fields, and CredentialRefRow reveal toggle', async () => {

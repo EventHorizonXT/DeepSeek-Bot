@@ -70,6 +70,7 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
   const intentGenRef = useRef(0)
   const ownAttemptIdRef = useRef(null)
   const ownStartSeqRef = useRef(0)
+  const seenStartSeqRef = useRef(accountBus.startSeq)
 
   const abandonAttempt = useCallback((explicitId = null) => {
     const busView = accountBus.state?.view
@@ -104,7 +105,8 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
   const dismiss = useCallback(() => {
     if (committing) return
     intentGenRef.current += 1
-    abandonAttempt(signingIn && attempt?.id ? attempt.id : null)
+    const takenOver = accountBus.startSeq !== seenStartSeqRef.current
+    abandonAttempt(!takenOver && signingIn && attempt?.id ? attempt.id : null)
     complete()
   }, [committing, signingIn, attempt?.id, abandonAttempt, complete])
   useEffect(() => {
@@ -150,6 +152,7 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
       const startPromise = startSignIn({ isIntentValid })
       const startSeq = accountBus.startSeq
       ownStartSeqRef.current = startSeq
+      seenStartSeqRef.current = startSeq
       const next = await startPromise
       if (!isIntentValid()) return
       if (next?.stale || next?.superseded) return
