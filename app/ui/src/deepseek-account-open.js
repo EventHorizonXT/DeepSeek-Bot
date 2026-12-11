@@ -1,87 +1,69 @@
 // Lazy-shared desktop DeepSeek sign-in URL, reconciliation, and single-open helpers.
 // Imported only by lazy sign-in surfaces (Settings → Account, DesktopDeepSeekSignInModal)
 // and loaded on demand by desktop account mutations so cold start stays minimal.
-import { accountBus, suppressAttempt, trackAttemptId } from './deepseek-account-bus.js'
+import { accountBus, isTerminalPhase, suppressAttempt, trackAttemptId } from './deepseek-account-bus.js'
 
 const SAFE_EXTERNAL_URL = /^https?:\/\//i
 const safeExternalUrl = value => (typeof value === 'string' && SAFE_EXTERNAL_URL.test(value.trim()) ? value.trim() : null)
-const ACTIVE = new Set(['initializing', 'waiting-browser', 'exchanging', 'committing'])
-const TERMINAL = new Set(['cancelled', 'failed', 'expired', 'succeeded'])
+const ACTIVE = /^(initializing|waiting-browser|exchanging|committing)$/
 
-export const isActivePhase = phase => ACTIVE.has(phase)
+export const getDesktopAccountState = () => accountBus.state
+export const isActivePhase = phase => ACTIVE.test(phase ?? '')
 
 export function isStartObsolete(tok, reply) {
-  if (reply?.superseded === true) return true
-  if (accountBus.epoch !== tok.epoch || accountBus.startSeq !== tok.seq) return true
   const repId = reply?.view?.attempt?.id ?? null
-  if (repId && accountBus.suppressed.has(repId)) return true
   const curId = accountBus.state?.view?.attempt?.id ?? null
-  return Boolean(curId && curId !== tok.preId && curId !== repId)
+  return reply?.superseded === true
+    || accountBus.epoch !== tok.epoch
+    || accountBus.startSeq !== tok.seq
+    || Boolean(repId && accountBus.sup.has(repId))
+    || Boolean(curId && curId !== tok.preId && curId !== repId)
 }
 
 export function isMutationObsolete(epoch, targetId, reply) {
   if (accountBus.epoch !== epoch) return true
   const curView = accountBus.state?.view
-  const cur = curView?.attempt ?? null
+  const cur = curView?.attempt
   if (targetId !== undefined) {
-    if (curView?.status === 'credential-stored') return true
-    if (cur?.id && cur.id !== targetId) return true
-    const rep = reply?.view?.attempt ?? null
+    if (curView?.status === 'credential-stored' || (cur?.id && cur.id !== targetId)) return true
+    const rep = reply?.view?.attempt
     if (rep?.id && rep.id !== targetId) return true
-    if (cur?.id === targetId && TERMINAL.has(cur.phase) && (!rep || rep.phase !== cur.phase)) return true
-    return false
+    return Boolean(cur?.id === targetId && isTerminalPhase(cur.phase) && (!rep || rep.phase !== cur.phase))
   }
-  return Boolean(cur?.id && (curView?.status !== 'credential-stored' || ACTIVE.has(cur.phase)))
+  return Boolean(cur?.id && (curView?.status !== 'credential-stored' || ACTIVE.test(cur.phase)))
 }
 
-export const getDesktopAccountState = () => accountBus.state
-
-export function reconcileBridgeMutation({ startEpoch, targetId, reply, applyReply, refresh, bumpRevision, applyMeta }) {
-  bumpRevision()
-  if (!isMutationObsolete(startEpoch, targetId, reply)) {
-    applyReply(reply, applyMeta)
-  } else {
-    void refresh()
-  }
+export function reconcileMut(startEpoch, targetId, reply, applyReply, refresh, bump, applyMeta) {
+  bump()
+  if (!isMutationObsolete(startEpoch, targetId, reply)) applyReply(reply, applyMeta)
+  else void refresh()
   return reply
 }
 
-export function reconcileBridgeStartReply({ startToken, reply, isIntentValid, call, applyReply, refresh, bumpRevision }) {
-  const replyView = reply?.view ?? null
-  const replyAttempt = replyView?.attempt ?? null
-  const replyAttemptId = replyAttempt?.id ?? null
-  const curAttemptId = accountBus.state?.view?.attempt?.id ?? null
-  const obsolete = isStartObsolete(startToken, reply)
+export function reconcileStart(tok, reply, isIntentValid, call, applyReply, refresh, bump) {
+  const view = reply?.view
+  const att = view?.attempt
+  const repId = att?.id ?? null
+  const curId = accountBus.state?.view?.attempt?.id ?? null
+  const replacedOnBus = Boolean(curId && curId !== tok.preId && curId !== repId)
   if (typeof isIntentValid === 'function' && !isIntentValid()) {
-    const replaced = reply?.superseded === true
-      || accountBus.epoch !== startToken.epoch
-      || accountBus.startSeq !== startToken.seq
-      || Boolean(curAttemptId && curAttemptId !== startToken.preId && curAttemptId !== replyAttemptId)
-    if (
-      !replaced
-      && replyAttemptId
-      && replyView?.status !== 'credential-stored'
-      && isActivePhase(replyAttempt?.phase)
-      && !accountBus.cancelled.has(replyAttemptId)
-    ) {
-      suppressAttempt(replyAttemptId)
-      trackAttemptId(accountBus.cancelled, replyAttemptId)
-      void Promise.resolve(call('engine-account-cancel', { attemptId: replyAttemptId })).catch(() => {})
-    } else if (replyAttemptId && replyAttemptId !== curAttemptId && (reply?.superseded === true || curAttemptId)) {
-      suppressAttempt(replyAttemptId)
-    }
+    const replaced = reply?.superseded === true || accountBus.epoch !== tok.epoch || accountBus.startSeq !== tok.seq || replacedOnBus
+    if (!replaced && repId && view?.status !== 'credential-stored' && isActivePhase(att?.phase) && !accountBus.can.has(repId)) {
+      suppressAttempt(repId)
+      trackAttemptId(accountBus.can, repId)
+      void Promise.resolve(call('engine-account-cancel', { attemptId: repId })).catch(() => {})
+    } else if (repId && repId !== curId && (reply?.superseded === true || curId)) suppressAttempt(repId)
     return { ...reply, stale: true }
   }
-  if (obsolete) {
-    const replacedOnBus = Boolean(curAttemptId && curAttemptId !== startToken.preId && curAttemptId !== replyAttemptId)
+  if (isStartObsolete(tok, reply)) {
     if (reply?.superseded === true || replacedOnBus) {
-      if (replyAttemptId && replyAttemptId !== curAttemptId) suppressAttempt(replyAttemptId)
-      bumpRevision()
+      if (repId && repId !== curId) suppressAttempt(repId)
+      bump()
       void refresh()
     }
     return { ...reply, stale: true }
   }
-  bumpRevision()
+  bump()
   applyReply(reply)
   return reply
 }
@@ -103,25 +85,25 @@ export function authorizeUrlWithTheme(authorizeUrl, colorScheme = currentColorSc
 }
 
 export function isDesktopAttemptSuppressed(attemptId) {
-  return typeof attemptId === 'string' && attemptId !== '' && accountBus.suppressed.has(attemptId)
+  return typeof attemptId === 'string' && attemptId !== '' && accountBus.sup.has(attemptId)
 }
 
 export function setPendingDesktopAutoOpen(attemptId) {
   if (
     typeof attemptId === 'string'
     && attemptId !== ''
-    && !accountBus.suppressed.has(attemptId)
+    && !accountBus.sup.has(attemptId)
     && !accountBus.opened.has(attemptId)
   ) {
-    accountBus.pendingOpenId = attemptId
+    accountBus.pending = attemptId
   } else {
-    accountBus.pendingOpenId = null
+    accountBus.pending = null
   }
 }
 
 export function clearPendingDesktopAutoOpen(attemptId) {
-  if (attemptId === undefined || accountBus.pendingOpenId === attemptId) {
-    accountBus.pendingOpenId = null
+  if (attemptId === undefined || accountBus.pending === attemptId) {
+    accountBus.pending = null
   }
 }
 
@@ -137,8 +119,8 @@ export function claimDesktopAttemptAutoOpen(attemptId, rawUrl) {
   const url = authorizeUrlWithTheme(rawUrl)
   if (!url || typeof window === 'undefined') return false
   if (typeof attemptId === 'string' && attemptId !== '') {
-    if (accountBus.pendingOpenId === attemptId) accountBus.pendingOpenId = null
-    if (accountBus.suppressed.has(attemptId) || accountBus.opened.has(attemptId)) {
+    if (accountBus.pending === attemptId) accountBus.pending = null
+    if (accountBus.sup.has(attemptId) || accountBus.opened.has(attemptId)) {
       return false
     }
     trackAttemptId(accountBus.opened, attemptId)
@@ -148,24 +130,24 @@ export function claimDesktopAttemptAutoOpen(attemptId, rawUrl) {
 }
 
 export function syncPendingDesktopAutoOpen(view) {
-  const pendingId = accountBus.pendingOpenId
+  const pendingId = accountBus.pending
   if (!pendingId) return false
   const att = view?.attempt ?? null
   if (
     view?.status === 'credential-stored'
     || !att
     || att.id !== pendingId
-    || accountBus.suppressed.has(att.id)
+    || accountBus.sup.has(att.id)
   ) {
-    accountBus.pendingOpenId = null
+    accountBus.pending = null
     return false
   }
   if (isEligibleAutoOpenView(view, pendingId)) {
-    accountBus.pendingOpenId = null
+    accountBus.pending = null
     return claimDesktopAttemptAutoOpen(att.id, att.authorizeUrl)
   }
   if (!isActivePhase(att.phase)) {
-    accountBus.pendingOpenId = null
+    accountBus.pending = null
   }
   return false
 }

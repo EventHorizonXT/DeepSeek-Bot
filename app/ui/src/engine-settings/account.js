@@ -325,7 +325,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
     intentGenRef.current += 1
     clearPendingDesktopAutoOpen(attemptId)
     suppressAttempt(attemptId)
-    trackAttemptId(accountBus.cancelled, attemptId)
+    trackAttemptId(accountBus.can, attemptId)
     const startEpoch = accountBus.epoch
     setBusy(true)
     setError('')
@@ -334,7 +334,7 @@ export function AccountSettingsPage({ readOnly = false, openModels }) {
       if (!isMutationObsolete(startEpoch, attemptId, reply)) {
         if (reply && typeof reply === 'object') {
           accountCache = reply
-          publishDesktopAccountState(reply, { source: instanceId, cancelAttemptId: attemptId })
+          publishDesktopAccountState(reply, { source: instanceId, cancelId: attemptId })
           if (mounted.current) setData(reply)
         }
         loadSeq.current += 1

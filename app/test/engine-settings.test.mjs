@@ -4319,6 +4319,109 @@ test('Sign-in desktop surfaces reconcile obsolete replies, deduplicate concurren
       /host signout failed/,
       'genuine RPC failure still propagates',
     )
+
+    // Out-of-order distinct attempts with failing loader: older modal reply must be stale
+    // and never open A after Settings already accepted and opened B.
+    {
+      const opened = []
+      const pendingStarts = []
+      let hostView = { status: 'signed-out', links: {}, attempt: null }
+      const { mod: modFallback, sandbox: sbFallback } = loadMod(async (ep) => {
+        if (ep === 'engine-account-state') return { available: true, view: hostView }
+        if (ep === 'engine-account-signin') return new Promise((resolve) => { pendingStarts.push(resolve) })
+        return {}
+      })
+      sbFallback.window.open = (url) => { opened.push(url) }
+      sbFallback.window.location = { origin: 'http://127.0.0.1:4173' }
+      const fallbackBridge = modFallback.createDesktopAccountBridge({
+        call: (ep, body) => sbFallback.__testCall(ep, body),
+        after: p => p,
+        loadOpen: () => Promise.reject(new Error('synthetic chunk load failure')),
+      })
+      const stopFb = fallbackBridge.subscribeExternal()
+      const fbEntry = fallbackBridge.signInEntry()
+      const fbInj = fbEntry.inject()
+      const FbModal = fbEntry.component
+      const fbModalProps = {
+        useAccount: sel => sel(fbInj.hooks.account.getSnapshot()),
+        refresh: fbInj.refresh,
+        startSignIn: fbInj.startSignIn,
+        cancelSignIn: fbInj.cancelSignIn,
+        complete: () => {},
+      }
+      const fbModalHarness = createHarness(FbModal, fbModalProps)
+      const fbSettingsHarness = createHarness(modFallback.AccountSettingsPage, { readOnly: false })
+      fbModalHarness.render(fbModalProps)
+      fbSettingsHarness.render({ readOnly: false })
+      await new Promise(resolve => setTimeout(resolve, 15))
+      const fbModalTree = fbModalHarness.render(fbModalProps)
+      const fbSettingsTree = fbSettingsHarness.render({ readOnly: false })
+      findAll(fbModalTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+      findAll(fbSettingsTree, n => n.type === 'button' && /Sign in/i.test(textOf(n)))[0].props.onClick()
+      await new Promise(resolve => setTimeout(resolve, 15))
+      assert.equal(pendingStarts.length, 2)
+      // Settings start B settles first and opens B once.
+      hostView = {
+        status: 'signed-out',
+        links: {},
+        attempt: { id: 'att-fb-B', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=fbB' },
+      }
+      pendingStarts[1]({ available: true, view: hostView })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      // Delayed modal start A resolves via fallback; must NOT open A or overwrite B.
+      pendingStarts[0]({
+        available: true,
+        view: {
+          status: 'signed-out',
+          links: {},
+          attempt: { id: 'att-fb-A', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=fbA' },
+        },
+      })
+      await new Promise(resolve => setTimeout(resolve, 25))
+      assert.deepEqual(opened, ['https://platform.deepseek.com/dsh/authorize?s=fbB&theme=light'], 'fallback keeps B and never opens superseded A')
+      assert.equal(fallbackBridge.account.getSnapshot().view?.attempt?.id, 'att-fb-B')
+      fbModalHarness.unmount()
+      fbSettingsHarness.unmount()
+      stopFb()
+    }
+
+    // Invalidated local intent with failing loader: cancels authoritative orphan without
+    // publishing it, and skips cancellation if a replacement start already took over.
+    {
+      const cancelledIds = []
+      const published = []
+      let resolveStart
+      const { mod: modInv, sandbox: sbInv } = loadMod(async (ep, body) => {
+        if (ep === 'engine-account-state') return { available: true, view: { status: 'signed-out', links: {}, attempt: null } }
+        if (ep === 'engine-account-signin') return new Promise((resolve) => { resolveStart = resolve })
+        if (ep === 'engine-account-cancel') {
+          cancelledIds.push(body?.attemptId)
+          return { available: true, view: { status: 'signed-out', links: {}, attempt: { id: body?.attemptId, phase: 'cancelled' } } }
+        }
+        return {}
+      })
+      const invBridge = modInv.createDesktopAccountBridge({
+        call: (ep, body) => sbInv.__testCall(ep, body),
+        after: p => p,
+        loadOpen: () => Promise.reject(new Error('synthetic chunk load failure')),
+      })
+      await invBridge.refresh()
+      const stopPub = modInv.subscribeDesktopAccountState(r => published.push(r))
+      let valid = true
+      const p1 = invBridge.signInEntry().inject().startSignIn({ isIntentValid: () => valid })
+      await new Promise(resolve => setTimeout(resolve, 10))
+      valid = false
+      resolveStart({
+        available: true,
+        view: { status: 'signed-out', links: {}, attempt: { id: 'att-fb-orphan', phase: 'waiting-browser', authorizeUrl: 'https://platform.deepseek.com/dsh/authorize?s=fbOrphan' } },
+      })
+      const r1 = await p1
+      await new Promise(resolve => setTimeout(resolve, 15))
+      assert.equal(r1.stale, true)
+      assert.deepEqual(cancelledIds, ['att-fb-orphan'], 'fallback cancels authoritative abandoned attempt')
+      assert.deepEqual(published, [], 'fallback does not publish abandoned orphan to accountBus')
+      stopPub()
+    }
   }
 })
 

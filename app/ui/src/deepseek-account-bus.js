@@ -2,18 +2,21 @@
 // and lazy sign-in surfaces without inflating cold-start JS.
 
 const BUS_KEY = Symbol.for('ds-bot.desktopAccountBus')
+const CRED = 'credential-stored'
 const TERMINAL = /^(cancelled|failed|expired|succeeded)$/
 
-export const accountBus = globalThis[BUS_KEY] ?? (globalThis[BUS_KEY] = {
+export const accountBus = (globalThis[BUS_KEY] ??= {
   state: null,
-  listeners: new Set(),
+  subs: new Set(),
   opened: new Set(),
-  suppressed: new Set(),
-  cancelled: new Set(),
+  sup: new Set(),
+  can: new Set(),
   epoch: 0,
   startSeq: 0,
-  pendingOpenId: null,
+  pending: null,
 })
+
+export const isTerminalPhase = phase => TERMINAL.test(phase ?? '')
 
 export function trackAttemptId(set, id) {
   if (typeof id !== 'string' || !id || set.has(id)) return
@@ -22,19 +25,19 @@ export function trackAttemptId(set, id) {
 }
 
 export function beginSignInStart() {
-  accountBus.pendingOpenId = null
+  accountBus.pending = null
   return { seq: ++accountBus.startSeq, epoch: accountBus.epoch, preId: accountBus.state?.view?.attempt?.id ?? null }
 }
 
 export function suppressAttempt(id) {
-  trackAttemptId(accountBus.suppressed, id)
-  if (accountBus.pendingOpenId === id) accountBus.pendingOpenId = null
+  trackAttemptId(accountBus.sup, id)
+  if (accountBus.pending === id) accountBus.pending = null
 }
 
 export function subscribeDesktopAccountState(listener) {
   if (typeof listener !== 'function') return () => {}
-  accountBus.listeners.add(listener)
-  return () => { accountBus.listeners.delete(listener) }
+  accountBus.subs.add(listener)
+  return () => { accountBus.subs.delete(listener) }
 }
 
 export function publishDesktopAccountState(reply, meta = {}) {
@@ -44,23 +47,23 @@ export function publishDesktopAccountState(reply, meta = {}) {
   const nextView = reply.view
   const next = nextView?.attempt
   const nextId = next?.id
-  const isTerminal = Boolean(next && TERMINAL.test(next.phase))
-  const wasIn = prevView?.status === 'credential-stored'
-  const isIn = nextView?.status === 'credential-stored'
-  if (meta?.cancelAttemptId) suppressAttempt(meta.cancelAttemptId)
-  if (isTerminal && nextId) trackAttemptId(accountBus.suppressed, nextId)
-  if (prevId && ((isIn && !wasIn) || prevId !== nextId)) trackAttemptId(accountBus.suppressed, prevId)
+  const isTerminal = Boolean(next && isTerminalPhase(next.phase))
+  const wasIn = prevView?.status === CRED
+  const isIn = nextView?.status === CRED
+  if (meta?.cancelId) suppressAttempt(meta.cancelId)
+  if (isTerminal && nextId) trackAttemptId(accountBus.sup, nextId)
+  if (prevId && ((isIn && !wasIn) || prevId !== nextId)) trackAttemptId(accountBus.sup, prevId)
   if (meta?.mutation === true || isIn !== wasIn) {
     accountBus.epoch += 1
-    accountBus.pendingOpenId = null
+    accountBus.pending = null
   } else if (
-    accountBus.pendingOpenId
-    && (!nextId || nextId !== accountBus.pendingOpenId || isTerminal || accountBus.suppressed.has(accountBus.pendingOpenId))
+    accountBus.pending
+    && (!nextId || nextId !== accountBus.pending || isTerminal || accountBus.sup.has(accountBus.pending))
   ) {
-    accountBus.pendingOpenId = null
+    accountBus.pending = null
   }
   accountBus.state = reply
-  for (const listener of accountBus.listeners) {
+  for (const listener of accountBus.subs) {
     try { listener(reply, meta) } catch {}
   }
 }

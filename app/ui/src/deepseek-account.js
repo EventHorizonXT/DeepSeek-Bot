@@ -7,6 +7,7 @@ import { createSource } from '../../../ds-bot/src/client/sources.js'
 import {
   accountBus,
   beginSignInStart,
+  isTerminalPhase,
   publishDesktopAccountState,
   subscribeDesktopAccountState,
   suppressAttempt,
@@ -16,6 +17,7 @@ import { DesktopDeepSeekSignInModal } from './deepseek-account-modal.js'
 
 export { publishDesktopAccountState, subscribeDesktopAccountState }
 
+const CRED = 'credential-stored'
 const ACCOUNT_COPY = {
   signOut: () => t('Sign out'),
   signOutDescription: () => t('Sign out of your DeepSeek account?'),
@@ -27,14 +29,15 @@ const accountPayload = () => ({ locale: language(), timezoneOffsetSeconds: -new 
 const defaultLoadOpen = () => import('./deepseek-account-open.js')
 
 export function createDesktopAccountBridge({ call, after, work, refreshModels, loadOpen = defaultLoadOpen }) {
-  const bridgeId = Symbol('desktop-account-bridge')
-  const safeLoadOpen = () => Promise.resolve().then(loadOpen).catch(() => null)
+  const bridgeId = Symbol()
+  const safeLoad = () => Promise.resolve().then(loadOpen).catch(() => null)
   const account = createSource({ available: null, view: null })
   const theme = createSource({ dark: typeof document !== 'undefined' && document.body?.hasAttribute?.('data-ds-dark-theme') === true })
-  const slots = { state: null, details: null }
+  const slots = {}
   let rev = 0
   const snap = () => account.getSnapshot()
-  const bumpRevision = () => { rev += 1; slots.state = null }
+  const bump = () => { rev += 1; slots.s = null }
+  const markCancel = id => { suppressAttempt(id); trackAttemptId(accountBus.can, id) }
 
   const runFetch = (slot, details, onReply) => {
     if (slots[slot]) return slots[slot]
@@ -46,63 +49,70 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels, l
     return (slots[slot] = pending)
   }
 
-  const applyReply = (reply, { broadcast = true, skipDetailsFetch = false, mutation = false, cancelAttemptId } = {}) => {
+  const applyReply = (reply, { broadcast = true, skipDetails = false, mutation = false, cancelId } = {}) => {
     if (!reply || typeof reply !== 'object') return snap()
     const next = { available: reply.available !== false, view: reply.view ?? null }
     const prev = snap()
     const changed = prev.available !== next.available || JSON.stringify(prev.view) !== JSON.stringify(next.view)
-    const becameIn = prev.view?.status !== 'credential-stored' && next.view?.status === 'credential-stored'
+    const becameIn = prev.view?.status !== CRED && next.view?.status === CRED
     if (changed) account.set(next)
-    if (broadcast && (changed || mutation || cancelAttemptId || accountBus.state === null)) {
-      publishDesktopAccountState(reply, { source: bridgeId, mutation, cancelAttemptId })
+    if (broadcast && (changed || mutation || cancelId || accountBus.state === null)) {
+      publishDesktopAccountState(reply, { source: bridgeId, mutation, cancelId })
     }
     if (becameIn) {
       void Promise.resolve(refreshModels?.()).catch(() => {})
-      if (!skipDetailsFetch && !next.view?.profile && !next.view?.balance) {
-        void runFetch('details', true, r => applyReply(r, { broadcast: true, skipDetailsFetch: true }))
+      if (!skipDetails && !next.view?.profile && !next.view?.balance) {
+        void runFetch('d', true, r => applyReply(r, { skipDetails: true }))
       }
     }
     return next
   }
 
-  const refresh = () => runFetch('state', false, applyReply)
+  const refresh = () => runFetch('s', false, applyReply)
 
   const subscribeExternal = () => subscribeDesktopAccountState((reply, meta) => {
     if (meta?.source === bridgeId) return
-    bumpRevision()
+    bump()
     applyReply(reply, { broadcast: false })
   })
 
   const startSignIn = async ({ isIntentValid } = {}) => {
-    const startToken = beginSignInStart()
-    const rawOrigin = typeof window !== 'undefined' ? window.location?.origin : ''
-    const origin = typeof rawOrigin === 'string' && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(rawOrigin) ? rawOrigin : undefined
+    const tok = beginSignInStart()
+    const origin = typeof window !== 'undefined' && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(window.location?.origin ?? '') ? window.location.origin : undefined
     const [reply, ops] = await Promise.all([
       call('engine-account-signin', { ...(origin ? { callbackOrigin: origin } : {}), loginSource: 'desktop', ...accountPayload() }),
-      safeLoadOpen(),
+      safeLoad(),
     ])
-    if (ops) return ops.reconcileBridgeStartReply({ startToken, reply, isIntentValid, call, applyReply, refresh, bumpRevision })
-    bumpRevision()
+    if (ops) return ops.reconcileStart(tok, reply, isIntentValid, call, applyReply, refresh, bump)
+    const att = reply?.view?.attempt
+    const id = att?.id
+    const curId = accountBus.state?.view?.attempt?.id
+    const replaced = reply?.superseded === true || accountBus.epoch !== tok.epoch || accountBus.startSeq !== tok.seq || Boolean(curId && curId !== tok.preId && curId !== id)
+    if (replaced && id && id !== curId) suppressAttempt(id)
+    if (isIntentValid && !isIntentValid()) {
+      if (!replaced && id && reply.view.status !== CRED && !isTerminalPhase(att.phase) && !accountBus.can.has(id)) {
+        markCancel(id)
+        void Promise.resolve(call('engine-account-cancel', { attemptId: id })).catch(() => {})
+      }
+      return { ...reply, stale: true }
+    }
+    bump()
     await refresh()
-    return typeof isIntentValid === 'function' && !isIntentValid() ? { ...reply, stale: true } : reply
+    return { ...reply, stale: true }
   }
 
   const runMutation = async (endpoint, payload, startEpoch, targetId, applyMeta) => {
-    const [reply, ops] = await Promise.all([call(endpoint, payload), safeLoadOpen()])
-    if (ops) return ops.reconcileBridgeMutation({ startEpoch, targetId, reply, applyReply, refresh, bumpRevision, applyMeta })
-    bumpRevision()
-    if (accountBus.epoch === startEpoch && !accountBus.state?.view?.attempt?.id) {
-      applyReply(reply, applyMeta)
-    } else {
-      await refresh()
-    }
+    const [reply, ops] = await Promise.all([call(endpoint, payload), safeLoad()])
+    if (ops) return ops.reconcileMut(startEpoch, targetId, reply, applyReply, refresh, bump, applyMeta)
+    bump()
+    if (accountBus.epoch === startEpoch && !accountBus.state?.view?.attempt?.id) applyReply(reply, applyMeta)
+    else await refresh()
     return reply
   }
 
   const cancelSignIn = (attemptId) => {
-    suppressAttempt(attemptId)
-    trackAttemptId(accountBus.cancelled, attemptId)
-    return runMutation('engine-account-cancel', { attemptId }, accountBus.epoch, attemptId, { cancelAttemptId: attemptId })
+    markCancel(attemptId)
+    return runMutation('engine-account-cancel', { attemptId }, accountBus.epoch, attemptId, { cancelId: attemptId })
   }
 
   const signOut = async () => {
@@ -111,10 +121,7 @@ export function createDesktopAccountBridge({ call, after, work, refreshModels, l
     return typeof after === 'function' ? after(Promise.resolve(reply)) : reply
   }
 
-  const hasRunningAccountTasks = async () => {
-    const s = work?.getSnapshot?.() ?? {}
-    return ['bots', 'rooms', 'agents', 'turns'].some(k => Object.keys(s[k] ?? {}).length > 0)
-  }
+  const hasRunningAccountTasks = async () => ['bots', 'rooms', 'agents', 'turns'].some(k => Object.keys(work?.getSnapshot?.()?.[k] ?? {}).length > 0)
 
   // Keep one stable entry reference so `useMemo(() => entry.inject(), [entry])` in shared
   // views (`AccountLauncher`, `FailureCell`) never re-subscribes on unrelated re-renders.

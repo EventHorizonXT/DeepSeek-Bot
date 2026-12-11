@@ -84,9 +84,9 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
     if (ownId && stillOwns) clearPendingDesktopAutoOpen(ownId)
     if (committingRef.current || signedInRef.current) return false
     const targetId = explicitId ?? (stillOwns && ownId && liveActive && liveAttempt.id === ownId ? ownId : null)
-    if (!targetId || accountBus.cancelled.has(targetId)) return false
+    if (!targetId || accountBus.can.has(targetId)) return false
     suppressAttempt(targetId)
-    trackAttemptId(accountBus.cancelled, targetId)
+    trackAttemptId(accountBus.can, targetId)
     void cancelSignIn(targetId).catch(() => {})
     return true
   }, [cancelSignIn])
@@ -196,7 +196,7 @@ export function DesktopDeepSeekSignInModal({ useAccount, refresh, startSignIn, c
     ownStartSeqRef.current = 0
     clearPendingDesktopAutoOpen(attemptId)
     suppressAttempt(attemptId)
-    trackAttemptId(accountBus.cancelled, attemptId)
+    trackAttemptId(accountBus.can, attemptId)
     setCancelling(true)
     setError('')
     try {
