@@ -1195,11 +1195,16 @@ describe('CI workflow separation and path classification', () => {
       '.agents/skills/issue-triage/scripts/snapshot.mjs',
       'app/package.json',
       'scripts/scan.mjs',
+      'scripts/run-node-tests.mjs',
       ...[...testedRootScripts].sort(),
     ])) {
       const fast = runClassifier('test.yml', [file])
       assert.equal(fast.ds_bot, 'true', `${file} must run ds_bot tests in test.yml`)
     }
+
+    const runnerOnly = runClassifier('test.yml', ['scripts/run-node-tests.mjs'])
+    assert.equal(runnerOnly.ds_bot, 'true', 'scripts/run-node-tests.mjs must trigger ds_bot in test.yml')
+    assert.equal(runnerOnly.app_unit, 'true', 'scripts/run-node-tests.mjs must trigger app_unit in test.yml')
   })
 
   it('runs style-debt and all app-reading ds-bot tests in the app job cross-package guard step', () => {
