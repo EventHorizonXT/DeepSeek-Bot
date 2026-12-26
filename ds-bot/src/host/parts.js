@@ -10339,7 +10339,8 @@ export function install(rt) {
         }
         if (targetSid === undefined) {
           rt.ensureRoomLog?.(room)
-          const roomSeq = Number.isSafeInteger(room.seq) ? room.seq : 0
+          const rawVisibleSeq = rt.roomVisibleSeq?.(room) ?? room.seq
+          const roomSeq = Number.isSafeInteger(rawVisibleSeq) ? rawVisibleSeq : 0
           const hadSeen = room.seen != null && Object.hasOwn(room.seen, botId) && Number.isInteger(room.seen[botId])
           const hadFloor = room.cleanFloor != null && Object.hasOwn(room.cleanFloor, botId) && Number.isInteger(room.cleanFloor[botId])
           const currentAnchor = Math.max(hadSeen ? room.seen[botId] : -1, hadFloor ? room.cleanFloor[botId] : -1)
@@ -10423,7 +10424,8 @@ export function install(rt) {
             continue
           }
           rt.ensureRoomLog?.(room)
-          const anchorSeq = Number.isSafeInteger(room.seq) ? room.seq : 0
+          const rawAnchorSeq = rt.roomVisibleSeq?.(room) ?? room.seq
+          const anchorSeq = Number.isSafeInteger(rawAnchorSeq) ? rawAnchorSeq : 0
           const retiredSegment = {
             sessionId: targetSid,
             endedAt: Date.now(),

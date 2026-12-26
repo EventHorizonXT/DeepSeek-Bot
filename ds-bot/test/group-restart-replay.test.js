@@ -1407,6 +1407,174 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
     )
     await ctx.dispose()
   }
+
+  // Part G: R3 review regressions — (1) split-batch when `room.seq` already covers pending rows keeps
+  // `room.seen` & `rt.roomVisibleSeq` clamped before deferred seq 2; (2) out-of-order reconciliation
+  // of seq 2 while seq 1 is still open must NOT backfill seq 2 into `room.log` before seq 1 delivers,
+  // and must backfill seq 2 once seq 1 finishes; (3) second restart after `ensureRoomLog` + `rt.save()`
+  // reconstructs deferred tracking for `seq <= room.seq` and still backfills consumed seq 1.
+  {
+    // G1: Out-of-order consumed seq 2 behind open seq 1 must wait until seq 1 finishes.
+    const { ctx, rt, delivered } = makeHarness(t)
+    await rt.load()
+    const memberEvents = attachDurableMemberDelivery(ctx, rt, delivered)
+
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+    rt.state.mainBotId = admin.id
+
+    const room = {
+      id: 'r8g1',
+      name: 'OrderedBackfillRoom',
+      sessionId: 'room-s8g1',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id, worker.id],
+      sessions: { [admin.id]: 'm-b1-8g1', [worker.id]: 'm-b2-8g1' },
+      seen: {},
+      seq: 0,
+      log: [],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+
+    const book = `group-${room.id}`
+    const imgB = { attachmentId: 'att-img-g1', mimeType: 'image/png', name: 'g1-secret.png' }
+    const now = Date.now()
+    rt.ledger.append(book, {
+      seq: 1,
+      who: 'User',
+      text: '@Writer plain before consumed image',
+      rpcId: 'rpc-g1-1',
+      messageId: 'msg-g1-1',
+      dispatch: 'pending',
+      time: now,
+    })
+    rt.ledger.append(book, {
+      seq: 2,
+      who: 'User',
+      text: '@Chief consumed image seq 2',
+      images: [imgB],
+      rpcId: 'rpc-g1-2',
+      messageId: 'msg-g1-2',
+      dispatch: 'pending',
+      time: now + 10,
+    })
+    await rt.ledger.written(book)
+
+    // Chief already consumed seq 2 before crash, while seq 1 for Writer is still pending.
+    memberEvents.set('m-b1-8g1', [{
+      seq: 1,
+      type: 'user/message',
+      time: now + 15,
+      data: {
+        content: [{ type: 'text', text: '@Chief consumed image seq 2' }],
+        source: {
+          kind: 'bot',
+          role: 'room',
+          roomId: room.id,
+          ledgerDispatchSeqs: [2],
+          roomMessageIdentities: ['rpc:rpc-g1-2', 'inbox:msg-g1-2'],
+        },
+      },
+    }])
+
+    rt.ensureRoomLog(room)
+    assert.equal(room.seq, 2)
+    assert.equal(rt.roomVisibleSeq(room), 0, 'roomVisibleSeq must stay before withheld seq 1')
+
+    const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(opened, 1, 'only seq 1 should open while seq 2 is reconciled as consumed')
+    assert.equal(room.log.some(line => line.seq === 2), false, 'reconciled seq 2 must not backfill ahead of running seq 1')
+
+    await waitFor(
+      () => delivered.length >= 1
+        && ![...rt.roomProgress.values()].some(r => r.roomId === room.id)
+        && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === 1)
+        && room.log.some(line => line.seq === 2),
+      5000,
+      'seq 1 delivery followed by ordered seq 2 backfill',
+    )
+    assert.deepEqual(delivered[0].images ?? [], [], 'seq 1 round must not leak reconciled seq 2 image')
+    assert.equal(room.seen[worker.id], 1, 'Writer read cursor must not skip withheld seq 2 during seq 1')
+    assert.equal(room.log.some(line => line.seq === 2 && line.text.includes('consumed image seq 2')), true)
+    await ctx.dispose()
+  }
+  {
+    // G2: Second restart after `ensureRoomLog` + `rt.save()` persisted `room.seq = 1, log = []`
+    // must still reconstruct deferred tracking and backfill consumed seq 1 into `room.log`.
+    const h1 = makeHarness(t)
+    await h1.rt.load()
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    h1.rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+    h1.rt.state.mainBotId = admin.id
+    const room1 = {
+      id: 'r8g2',
+      name: 'SecondRestartBackfillRoom',
+      sessionId: 'room-s8g2',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id, worker.id],
+      sessions: { [admin.id]: 'm-b1-8g2', [worker.id]: 'm-b2-8g2' },
+      seen: {},
+      seq: 0,
+      log: [],
+    }
+    h1.rt.state.rooms = { [room1.id]: room1 }
+    h1.rt.indexSessions?.()
+    const book = `group-${room1.id}`
+    const now = Date.now()
+    h1.rt.ledger.append(book, {
+      seq: 1,
+      who: 'User',
+      text: '@Writer persisted across two restarts',
+      rpcId: 'rpc-g2-1',
+      messageId: 'msg-g2-1',
+      dispatch: 'pending',
+      time: now,
+    })
+    await h1.rt.ledger.written(book)
+    h1.rt.ensureRoomLog(room1)
+    assert.equal(room1.seq, 1)
+    assert.equal(room1.log.length, 0)
+    await h1.rt.save()
+    await h1.ctx.dispose()
+
+    // Restart #2 on the same home dir: state.json now has `room.seq = 1, log = []`.
+    const h2 = makeHarness(t, { home: h1.home })
+    await h2.rt.load()
+    const memberEvents2 = attachDurableMemberDelivery(h2.ctx, h2.rt, h2.delivered)
+    const room2 = h2.rt.roomOf(room1.id)
+    assert.equal(room2.seq, 1)
+    assert.equal(room2.log.length, 0)
+    memberEvents2.set('m-b2-8g2', [{
+      seq: 1,
+      type: 'user/message',
+      time: now + 1,
+      data: {
+        content: [{ type: 'text', text: '@Writer persisted across two restarts' }],
+        source: {
+          kind: 'bot',
+          role: 'room',
+          roomId: room2.id,
+          ledgerDispatchSeqs: [1],
+          roomMessageIdentities: ['rpc:rpc-g2-1', 'inbox:msg-g2-1'],
+        },
+      },
+    }])
+    h2.rt.ensureRoomLog(room2)
+    assert.equal(h2.rt.roomVisibleSeq(room2), 0, 'second restart must reconstruct deferred tracking for seq <= room.seq')
+    const opened2 = await h2.rt.recoverPendingRoomLedgerDispatches(room2.id)
+    assert.equal(opened2, 0)
+    assert.equal(
+      room2.log.some(line => line.seq === 1 && line.text.includes('persisted across two restarts')),
+      true,
+      'second restart reconciliation must still backfill consumed seq 1 into room.log',
+    )
+    await h2.ctx.dispose()
+  }
 })
 
 test('recovered logged image-only and file-bearing posts enrich room.log and member prompts with rt.imagesForGroup readings and fileLine summaries without duplicating existing text (#3719)', async (t) => {
