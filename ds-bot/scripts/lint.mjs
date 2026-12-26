@@ -30,6 +30,7 @@ const VALUE_FLAGS = new Set([
   '--ignore-path', '--ignore-pattern', '--threads',
   '-A', '--allow', '-W', '--warn', '-D', '--deny',
 ])
+const PATH_VALUE_FLAGS = new Set(['--ignore-path', '--tsconfig'])
 const positionalTargets = []
 const appForwardArgs = []
 for (let i = 0; i < extraArgs.length; i += 1) {
@@ -41,12 +42,22 @@ for (let i = 0; i < extraArgs.length; i += 1) {
     break
   }
   if (arg.startsWith('-')) {
-    const flagName = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg
-    const takesValue = VALUE_FLAGS.has(flagName) && !arg.includes('=')
+    const eq = arg.indexOf('=')
+    const flagName = eq === -1 ? arg : arg.slice(0, eq)
+    const takesValue = eq === -1 && VALUE_FLAGS.has(flagName)
     const isConfigFlag = flagName === '-c' || flagName === '--config'
+    const isPathFlag = PATH_VALUE_FLAGS.has(flagName)
     if (!isConfigFlag) {
-      appForwardArgs.push(arg)
-      if (takesValue && i + 1 < extraArgs.length) appForwardArgs.push(extraArgs[i + 1])
+      if (isPathFlag && eq !== -1) {
+        const rawVal = arg.slice(eq + 1)
+        appForwardArgs.push(rawVal ? `${flagName}=${resolve(rawVal)}` : arg)
+      } else {
+        appForwardArgs.push(arg)
+        if (takesValue && i + 1 < extraArgs.length) {
+          const rawVal = extraArgs[i + 1]
+          appForwardArgs.push(isPathFlag ? resolve(rawVal) : rawVal)
+        }
+      }
     }
     if (takesValue) i += 1
   } else {
