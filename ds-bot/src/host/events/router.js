@@ -1331,8 +1331,9 @@ export function createEventRouter(rt, eventLedger, {
       intervalSec,
       createdBy,
       // The Bot that set it for what it takes care of by itself: it stops when that does
-      // (initiative.js), also once it is the user's because they gave it a secret.
-      ...(existing?.duty !== undefined ? { duty: existing.duty } : !isUser && input.duty === true && callerBotId ? { duty: callerBotId } : {}),
+      // (initiative.js), also once it is the user's because they gave it a secret, but not once they
+      // point it at somebody else.
+      ...(existing?.duty !== undefined ? (targetKey(target) === `bot:${existing.duty}` ? { duty: existing.duty } : {}) : !isUser && input.duty === true && callerBotId ? { duty: callerBotId } : {}),
       ...(only.length > 0 ? { only } : {}),
       // The titles were for whom it woke then, and may be nobody else's business.
       ...(existing?.aside === undefined || targetKey(existing.target) !== targetKey(target) ? {} : { aside: existing.aside }),

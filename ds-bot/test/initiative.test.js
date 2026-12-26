@@ -1233,6 +1233,11 @@ test('watches a Bot sets for what it takes care of go with that', async (t) => {
   assert.deepEqual(enabled(), [['The checks', false], ['Chief', true], ['The builds', false]])
   await host.rt.updateBot('b', { duty: { on: true } })
   assert.equal(router.getWatch(keyed.id).enabled, true)
+  // Not one that they point at somebody else.
+  router.saveWatch({ id: keyed.id, target: { kind: 'bot', botId: 'a' } }, { isUser: true })
+  await host.rt.updateBot('b', { duty: { on: false } })
+  assert.deepEqual(enabled(), [['The checks', false], ['Chief', true], ['The builds', true]])
+  await host.rt.updateBot('b', { duty: { on: true } })
   router.deleteWatch(keyed.id, { isUser: true })
   // An event of it is the Bot's to handle: what it does then counts, and it goes on looking.
   await host.look(); host.say('b', '[PASS]'); host.end('b')
