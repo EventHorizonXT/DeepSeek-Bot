@@ -802,10 +802,13 @@ export function install(rt) {
       const sourceKind = String(ev.source?.kind ?? watchObj?.kind ?? 'external')
       const trust = normalizeTrust(ev.trust, sourceKind)
       const privateBotId = privateBotIdForTarget(target, watchObj?.createdBy, ev.sourceScope, watchObj?.config?.botId)
+      const shouldDlq = pauseReason !== 'causal_loop'
       const outcome = pauseReason === 'causal_loop'
         ? 'blocked_causal_loop'
         : (pauseReason === 'context_queue_full' ? 'paused_context_queue_full' : 'paused_rate_limit')
-      return await eventLedger.withDedupeGuard(ev.dedupeKey, { privateBotId, nowMs }, async () => {
+      const tKey = router.targetKey(target)
+
+      const guardRes = await eventLedger.withDedupeGuard(ev.dedupeKey, { privateBotId, nowMs }, async () => {
         const eventId = ev.id || eventLedger.newEventId()
         const eventPreview = {
           ...ev,
@@ -822,7 +825,6 @@ export function install(rt) {
           target,
           ...(privateBotId ? { privateBotId } : {}),
         }
-        const tKey = router.targetKey(target)
         const dKey = router.deliveryKeyOf(eventId, watchObj.id, tKey)
         const primaryExpectedVersion = watchObj.status === 'paused'
           ? (Number.isInteger(watchObj.version) && watchObj.version > 1 ? watchObj.version - 1 : null)
@@ -851,13 +853,16 @@ export function install(rt) {
           target,
           deliveryPlan: persistedDeliveryPlan,
         }, { privateBotId, nowMs })
-        const dlqEntry = router.recordDeadLetter(record, watchObj, {
-          privateBotId,
-          reason,
-          pauseReason,
-          nowMs,
-          token,
-        })
+        const dlqEntry = shouldDlq
+          ? router.recordDeadLetter(record, watchObj, {
+              privateBotId,
+              deliveryKey: dKey,
+              reason,
+              pauseReason,
+              nowMs,
+              token,
+            })
+          : null
         await eventLedger.recordDecision({
           eventId: record.id,
           deliveryKey: dKey,
@@ -878,6 +883,91 @@ export function install(rt) {
         }
         return { eventId: record.id, record, dlqEntry, outcome, decisions: fanoutDecisions }
       })
+
+      if (guardRes?.deduplicated) {
+        let existingEv = null
+        let recoveredDlqEntry = null
+        let recoveredDecisions = []
+        if (!guardRes.inFlightDeduplicated && guardRes.eventId) {
+          existingEv = eventLedger.readEvent(guardRes.eventId, { privateBotId, includeShared: !privateBotId })
+          if (existingEv) {
+            const dKey = router.deliveryKeyOf(existingEv.id, watchObj.id, tKey)
+            if (!eventLedger.hasTerminalDecision?.(dKey, {
+              eventId: existingEv.id,
+              watchId: watchObj.id,
+              targetKey: tKey,
+              privateBotId,
+              nowMs,
+            })) {
+              if (shouldDlq) {
+                recoveredDlqEntry = router.recordDeadLetter(existingEv, watchObj, {
+                  privateBotId,
+                  deliveryKey: dKey,
+                  reason,
+                  pauseReason,
+                  nowMs,
+                  token,
+                })
+              }
+              await eventLedger.recordDecision({
+                eventId: existingEv.id,
+                deliveryKey: dKey,
+                watchId: watchObj.id,
+                subId: watchObj.id,
+                outcome,
+                reason,
+                target,
+              }, { privateBotId, nowMs })
+            }
+            if (Array.isArray(existingEv.deliveryPlan) && existingEv.deliveryPlan.length > 0) {
+              const pendingList = router.listPendingDeliveries()
+              const scheduledKeys = new Set(pendingList.map(p => p.deliveryKey))
+              for (const p of pendingList) {
+                if (Array.isArray(p.foldedDeliveryKeys)) {
+                  for (const fk of p.foldedDeliveryKeys) scheduledKeys.add(fk)
+                }
+              }
+              const remainingFanout = existingEv.deliveryPlan.filter((entry) => {
+                if (!entry?.deliveryKey || entry.watchId === watchObj.id) return false
+                if (router.isDeliveryInFlight?.(entry.deliveryKey)) return false
+                if (scheduledKeys.has(entry.deliveryKey)) return false
+                return !eventLedger.hasTerminalDecision?.(entry.deliveryKey, {
+                  eventId: existingEv.id,
+                  watchId: entry.watchId,
+                  targetKey: entry.targetKey,
+                  privateBotId: entry.privateBotId ?? privateBotId,
+                  nowMs,
+                })
+              })
+              if (remainingFanout.length > 0) {
+                recoveredDecisions = await router.executeDeliveryPlan(existingEv, remainingFanout, {
+                  nowMs,
+                  token,
+                  privateBotId,
+                  recordNoMatchIfEmpty: false,
+                })
+              }
+            }
+          }
+        }
+        return {
+          status: 'duplicate',
+          deduplicated: true,
+          eventId: guardRes.eventId,
+          record: existingEv,
+          dlqEntry: recoveredDlqEntry,
+          outcome,
+          decisions: recoveredDecisions,
+        }
+      }
+      return {
+        status: 'accepted',
+        eventId: guardRes.eventId,
+        record: guardRes.record,
+        dlqEntry: guardRes.dlqEntry,
+        outcome: guardRes.outcome,
+        decisions: guardRes.decisions,
+      }
     },
     onPauseAlert: async (watchObj, reason) => {
       await pushPauseAlert(watchObj, reason)

@@ -5296,3 +5296,451 @@ test('PR4697-R11-3: reconcilingContextClaims token-guarded Map isolates lease ge
     'onAgentStatus idle with agent.session.id must emit session.idle watch event',
   )
 })
+
+// =============================================================================
+// PR #4697 R12-1 (P1 + Helium P2): pauseWatch DLQ/ledger failure triggers
+// recovery & retains pending; resumeWatch fails closed on broken DLQ and
+// preserves prior-version pending items into DLQ before bumping to active
+// =============================================================================
+test('PR4697-R12-1: pauseWatch DLQ failure triggers recovery and resumeWatch fails closed or preserves prior-version buffered events to DLQ instead of dropping as skipped_stale_watch', async (t) => {
+  const h = createHost(t, { eventsConfig: { recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  // --- Subcase A: pauseWatch fails DLQ write -> resumeWatch fails closed while DLQ broken,
+  //     then preserves buffered E2 into DLQ on resumeWatch once DLQ is writable ---
+  const w = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R12 pause/resume DLQ preservation watch',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r12-pr-dlq' }, fastPath: { coalesceMs: 60_000, maxPerHour: 1 } },
+    },
+  })).value.watch
+
+  const e2 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r12-pr-dlq', name: 'R12PrDlq' },
+    eventType: 'alert',
+    entityKey: 'ent-buf-2',
+    summary: 'Buffered E2 before pauseWatch DLQ failure',
+    dedupeKey: 'pr4697-r12-pr-e2',
+  })
+  const k2 = h.rt.events.router.deliveryKeyOf(e2.event.id, w.id, 'bot:b1')
+
+  // Block dead-letters.json so pauseWatch persists paused v2 while DLQ write fails
+  const dlqPath = join(h.home, 'events', 'dead-letters.json')
+  const dlqBackup = existsSync(dlqPath) ? readFileSync(dlqPath, 'utf8') : null
+  rmSync(dlqPath, { recursive: true, force: true })
+  mkdirSync(dlqPath, { recursive: true })
+
+  h.rt.events.router.pauseWatch(w.id, 'rate_limit', { lastError: 'Rate limit exceeded' })
+  assert.equal(h.rt.events.router.getWatch(w.id).status, 'paused')
+  assert.equal(h.rt.events.router.getWatch(w.id).version, 2)
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === k2), true, 'pending E2 must be retained when pauseWatch DLQ write fails')
+
+  // resumeWatch MUST fail closed while dead-letters.json is still broken (watch stays paused v2!)
+  assert.throws(() => h.rt.events.router.resumeWatch(w.id))
+  assert.equal(h.rt.events.router.getWatch(w.id).status, 'paused', 'resumeWatch must fail closed if prior-version DLQ preservation still fails')
+  assert.equal(h.rt.events.router.getWatch(w.id).version, 2)
+
+  // Restore dead-letters.json -> resumeWatch preserves E2 to DLQ BEFORE bumping watch to active v3!
+  rmSync(dlqPath, { recursive: true, force: true })
+  if (dlqBackup !== null) writeFileSync(dlqPath, dlqBackup)
+  const resumed = h.rt.events.router.resumeWatch(w.id)
+  assert.equal(resumed.status, 'active')
+  assert.equal(resumed.version, 3)
+  await delay(30)
+  assert.ok(
+    h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === k2 && d.pauseReason === 'rate_limit'),
+    'resumeWatch must preserve prior-version buffered E2 into DLQ',
+  )
+  assert.ok(
+    h.rt.events.ledger.readEvent(e2.event.id).decisions.some(d => d.deliveryKey === k2 && d.outcome === 'paused_rate_limit'),
+    'resumeWatch must record paused_rate_limit decision (not skipped_stale_watch)',
+  )
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === k2), false)
+
+  // --- Subcase B: pauseWatch DLQ succeeds synchronously, async recordDecision rejects ->
+  //     pending stays on disk (NOT prematurely cleared) and recovery reconciles as paused_rate_limit ---
+  const wLed = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R12 pauseWatch async ledger fail watch',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r12-pr-led' }, fastPath: { coalesceMs: 60_000 } },
+    },
+  })).value.watch
+  const eLed = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r12-pr-led', name: 'R12PrLed' },
+    eventType: 'alert',
+    entityKey: 'ent-led',
+    summary: 'Buffered event with transient recordDecision error on pauseWatch',
+    dedupeKey: 'pr4697-r12-led-1',
+  })
+  const kLed = h.rt.events.router.deliveryKeyOf(eLed.event.id, wLed.id, 'bot:b1')
+
+  const origRecordDecision = h.rt.events.ledger.recordDecision
+  let failPauseDecision = true
+  h.rt.events.ledger.recordDecision = async (rec, opts) => {
+    if (failPauseDecision && rec?.deliveryKey === kLed && rec?.outcome === 'paused_rate_limit') {
+      throw new Error('EIO: transient ledger failure during pauseWatch flush')
+    }
+    return await origRecordDecision(rec, opts)
+  }
+  h.rt.events.router.pauseWatch(wLed.id, 'rate_limit', { lastError: 'Rate limit exceeded' })
+  await delay(30)
+  assert.ok(h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === kLed), 'DLQ entry persisted synchronously')
+  assert.equal(
+    h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === kLed),
+    true,
+    'pending entry must NOT be cleared when async pauseWatch recordDecision fails',
+  )
+
+  failPauseDecision = false
+  h.rt.events.ledger.recordDecision = origRecordDecision
+  await h.rt.events.router.recoverPendingDeliveries()
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === kLed), false)
+  assert.ok(
+    h.rt.events.ledger.readEvent(eLed.event.id).decisions.some(d => d.deliveryKey === kLed && d.outcome === 'paused_rate_limit'),
+    'recovery must reconcile missing paused_rate_limit decision cleanly',
+  )
+})
+
+// =============================================================================
+// PR #4697 R12-2 (P1): deliverNowInner pauseWatch non-lock disk error suppresses
+// false pause alerts/DLQ/decisions, keeps pending, and auto-retries in-process
+// =============================================================================
+test('PR4697-R12-2: deliverNowInner pauseWatch disk error suppresses false onCircuitBreak alert/DLQ/decision, retains pending, and retries in-process', async (t) => {
+  const h = createHost(t, { eventsConfig: { recoveryRetryMs: 30 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const w = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R12 rate-limit watches.json disk fail watch',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r12-pause-eio' }, fastPath: { coalesceMs: 0, maxPerHour: 1 } },
+    },
+  })).value.watch
+
+  // Consume the 1/hour quota
+  await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r12-pause-eio', name: 'R12PauseEio' },
+    eventType: 'ping',
+    summary: 'Quota slot #1',
+    dedupeKey: 'pr4697-r12-eio-1',
+  })
+  assert.equal(h.followups.length, 1)
+
+  // Block watches.json so pauseWatch throws EIO/EISDIR when event #2 hits rate_limit
+  const watchesPath = join(h.home, 'events', 'watches.json')
+  const watchesBackup = readFileSync(watchesPath, 'utf8')
+  rmSync(watchesPath, { recursive: true, force: true })
+  mkdirSync(watchesPath, { recursive: true })
+
+  const alertsBefore = h.rt.events.pauseAlerts.length
+  const e2 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r12-pause-eio', name: 'R12PauseEio' },
+    eventType: 'ping',
+    summary: 'Quota slot #2 triggering failed pauseWatch',
+    dedupeKey: 'pr4697-r12-eio-2',
+  })
+  const k2 = h.rt.events.router.deliveryKeyOf(e2.event.id, w.id, 'bot:b1')
+
+  // Watch stays active; ZERO false pause alert, ZERO DLQ, ZERO paused_rate_limit decision; pending stays on disk!
+  assert.equal(h.rt.events.router.getWatch(w.id).status, 'active', 'watch must stay active when watches.json write fails')
+  assert.equal(h.rt.events.pauseAlerts.length, alertsBefore, 'failed pauseWatch must NOT emit false pause alert')
+  assert.equal(h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === k2), false, 'failed pauseWatch must NOT write premature DLQ entry')
+  assert.equal(h.rt.events.ledger.readEvent(e2.event.id).decisions.some(d => d.outcome === 'paused_rate_limit'), false, 'failed pauseWatch must NOT write false paused_rate_limit decision')
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === k2), true, 'pending entry must stay on disk for retry')
+
+  // Restore watches.json -> automatic in-process backoff retry MUST pause the watch, persist DLQ, and settle pending!
+  rmSync(watchesPath, { recursive: true, force: true })
+  writeFileSync(watchesPath, watchesBackup)
+  const deadline = Date.now() + 3_000
+  while (Date.now() < deadline && h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === k2)) {
+    await delay(25)
+  }
+  assert.equal(h.rt.events.router.getWatch(w.id).status, 'paused')
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === k2), false)
+  assert.ok(h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === k2 && d.pauseReason === 'rate_limit'))
+  assert.ok(h.rt.events.ledger.readEvent(e2.event.id).decisions.some(d => d.deliveryKey === k2 && d.outcome === 'paused_rate_limit'))
+})
+
+// =============================================================================
+// PR #4697 R12-3, R12-4, R12-5 (P2s):
+//  - rebuildPendingIndexes & mergePendingEntry honor contextQueue/notifyAlerts
+//    receipts on legacy coalescing entries
+//  - onPausedTrailingEvent skips DLQ for causal_loop, passes explicit deliveryKey,
+//    and handles deduplicated retries with missing-fanout recovery
+//  - recoverPendingDeliveries includes target on !targetWatch & !recoveryAccess
+//    reconciled decisions so canBotReadEvent succeeds
+// =============================================================================
+test('PR4697-R12-3: legacy coalescing contextQueue receipt isolation, onPausedTrailingEvent causal_loop/dedupe handling, and recoverPendingDeliveries decision target for read_event', async (t) => {
+  const h = createHost(t)
+  await h.rt.load()
+
+  // --- 1) Legacy coalescing entry with contextQueue receipt (no targetAccepted/attemptedSessionIds) ---
+  const wCtx = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R12 legacy coalescing context watch',
+      kind: 'push',
+      mode: 'context',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r12-leg-ctx' }, fastPath: { coalesceMs: 60_000 } },
+    },
+  })).value.watch
+  const eLeg1 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r12-leg-ctx', name: 'R12LegCtx' },
+    eventType: 'note',
+    entityKey: 'ent-leg',
+    summary: 'Legacy coalesced context event #1',
+    dedupeKey: 'pr4697-r12-leg-1',
+  })
+  const kLeg1 = h.rt.events.router.deliveryKeyOf(eLeg1.event.id, wCtx.id, 'bot:b1')
+  // Seed context-queue.json with kLeg1 (simulating legacy crash after contextQueue write, before targetAccepted)
+  const ctxPath = join(h.home, 'events', 'context-queue.json')
+  writeFileSync(ctxPath, JSON.stringify({
+    items: [{
+      id: 'ctx_r12_leg_1',
+      deliveryKey: kLeg1,
+      eventId: eLeg1.event.id,
+      watchId: wCtx.id,
+      targetKey: 'bot:b1',
+      title: 'Legacy coalesced context event #1',
+      summary: 'Legacy coalesced context event #1',
+      at: Date.now(),
+    }],
+    consumedKeys: [],
+  }, null, 2))
+  h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
+
+  // A new event on the SAME entityKey/coalesceKey arrives -> must NOT replace/evict kLeg1!
+  const eLeg2 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r12-leg-ctx', name: 'R12LegCtx' },
+    eventType: 'note',
+    entityKey: 'ent-leg',
+    summary: 'New coalesced context event #2',
+    dedupeKey: 'pr4697-r12-leg-2',
+  })
+  const kLeg2 = h.rt.events.router.deliveryKeyOf(eLeg2.event.id, wCtx.id, 'bot:b1')
+  const pendAfterLeg2 = h.rt.events.router.listPendingDeliveries()
+  assert.ok(pendAfterLeg2.some(p => p.deliveryKey === kLeg1), 'legacy contextQueue-backed coalescing entry must NOT be evicted by new event on same coalesceKey')
+  assert.ok(pendAfterLeg2.some(p => p.deliveryKey === kLeg2), 'new coalescing window must coexist independently')
+
+  // --- 2) recoverPendingDeliveries writes target on !targetWatch & !recoveryAccess reconciled decisions ---
+  const wRead1 = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R12 deleted watch read_event reconciliation',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r12-read-del' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  const evDelRead = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r12-read-del', name: 'R12ReadDel' },
+    trust: 'external_untrusted',
+    eventType: 'alert',
+    summary: 'Delivered before watch delete',
+    dedupeKey: 'pr4697-r12-read-del-1',
+  })
+  const kDelRead = h.rt.events.router.deliveryKeyOf(evDelRead.id, wRead1.id, 'bot:b1')
+
+  const wRead2 = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R12 revoked principal read_event reconciliation',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b2' },
+      config: { match: { sourceId: 'r12-read-rev' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  const evRevRead = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r12-read-rev', name: 'R12ReadRev' },
+    trust: 'external_untrusted',
+    eventType: 'alert',
+    summary: 'Delivered before principal revoke',
+    dedupeKey: 'pr4697-r12-read-rev-1',
+    meta: { principalScoped: true, keyId: 'revoked_r12_read' },
+  })
+  const kRevRead = h.rt.events.router.deliveryKeyOf(evRevRead.id, wRead2.id, 'bot:b2')
+
+  // Seed both as accepted immediate pending entries, then delete wRead1 & revoke principal for wRead2
+  writeFileSync(join(h.home, 'events', 'pending-deliveries.json'), JSON.stringify([
+    {
+      deliveryKey: kDelRead,
+      kind: 'immediate',
+      eventId: evDelRead.id,
+      event: evDelRead,
+      watchId: wRead1.id,
+      watchVersion: wRead1.version,
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      targetKey: 'bot:b1',
+      isVirtual: false,
+      targetAccepted: { deliveryKey: kDelRead, outcome: 'delivered', sessionId: 'b1', at: Date.now() },
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    },
+    {
+      deliveryKey: kRevRead,
+      kind: 'immediate',
+      eventId: evRevRead.id,
+      event: evRevRead,
+      watchId: wRead2.id,
+      watchVersion: wRead2.version,
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b2' },
+      targetKey: 'bot:b2',
+      isVirtual: false,
+      targetAccepted: { deliveryKey: kRevRead, outcome: 'delivered', sessionId: 'b2', at: Date.now() },
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    },
+  ], null, 2))
+  h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
+  h.rt.events.router.deleteWatch(wRead1.id)
+  h.rt.apiPrincipalByKeyId = () => null
+  await h.rt.events.router.recoverPendingDeliveries()
+  delete h.rt.apiPrincipalByKeyId
+
+  const decDel = h.rt.events.ledger.readEvent(evDelRead.id).decisions.find(d => d.deliveryKey === kDelRead)
+  assert.deepEqual(decDel?.target, { kind: 'bot', botId: 'b1' }, '!targetWatch reconciled decision must include fallbackTarget for canBotReadEvent')
+  const decRev = h.rt.events.ledger.readEvent(evRevRead.id).decisions.find(d => d.deliveryKey === kRevRead)
+  assert.deepEqual(decRev?.target, { kind: 'bot', botId: 'b2' }, '!recoveryAccess reconciled decision must include targetWatch.target for canBotReadEvent')
+
+  // --- 3) onPausedTrailingEvent: causal_loop skips DLQ, and deduplicated retry recovers missing fanout ---
+  const { baseUrl: ghR12Url } = await startHttpServer(t, (req, res) => {
+    const s = req.url ?? ''
+    if (s.includes('/pulls?state=open')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end('[]')
+      return
+    }
+    const m = /\/pulls\/(\d+)$/.exec(s)
+    if (m) {
+      const n = Number(m[1])
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        number: n,
+        title: `PR ${n}`,
+        state: 'closed',
+        merged: true,
+        merged_at: '2026-12-26T14:00:00Z',
+        draft: false,
+        head: { sha: `r12s${n}` },
+        html_url: `https://github.com/acme/r12-trail/pull/${n}`,
+        user: { login: 'dev' },
+        merged_by: { login: 'dev' },
+      }))
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end('[]')
+  })
+  const hTrail = createHost(t, { eventsConfig: { allowLoopbackHttp: true } })
+  await hTrail.rt.load()
+  const wLoopSrc = (await hTrail.call('events-watch-save', {
+    watch: {
+      name: 'GH causal_loop trailing watch',
+      kind: 'github',
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        repo: 'acme/r12-trail',
+        apiBase: ghR12Url,
+        watch: ['pr_state'],
+        maxPrs: 10,
+        tokenSecret: '',
+        fastPath: { coalesceMs: 0, maxPerHour: 50 },
+      },
+    },
+  })).value.watch
+  // Trigger causal_loop on PR 30 by injecting a cyclic causalChain on PR 30's recorded event so
+  // probes.pollWatch hits blocked_causal_loop on PR 30 and routes trailing PR 31 to onPausedTrailingEvent(causal_loop).
+  const origTrailRecord = hTrail.rt.events.ledger.recordEvent
+  hTrail.rt.events.ledger.recordEvent = async (evIn, opts) => {
+    const augmented = evIn?.summary?.includes('PR #30')
+      ? { ...evIn, causalChain: { hopCount: 2, watchIds: [wLoopSrc.id], botIds: ['b1'], roomIds: [] } }
+      : evIn
+    return await origTrailRecord(augmented, opts)
+  }
+  const rtTrailPath = join(hTrail.home, 'events', 'runtime', `${wLoopSrc.id}.json`)
+  mkdirSync(join(hTrail.home, 'events', 'runtime'), { recursive: true })
+  writeFileSync(rtTrailPath, JSON.stringify({
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '30': { number: 30, title: 'PR 30', state: 'open', merged: false, draft: false, headSha: 'r12s30', url: 'https://github.com/acme/r12-trail/pull/30', author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+      '31': { number: 31, title: 'PR 31', state: 'open', merged: false, draft: false, headSha: 'r12s31', url: 'https://github.com/acme/r12-trail/pull/31', author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+    },
+  }, null, 2))
+  await hTrail.rt.events.probes.pollWatch(wLoopSrc.id, { nowMs: Date.now() })
+  hTrail.rt.events.ledger.recordEvent = origTrailRecord
+  assert.equal(hTrail.rt.events.router.getWatch(wLoopSrc.id).pauseReason, 'causal_loop')
+  assert.equal(
+    hTrail.rt.events.router.listDeadLetters({ limit: 50 }).filter(d => d.watchId === wLoopSrc.id).length,
+    0,
+    'causal_loop trailing events must NOT be written into DLQ',
+  )
+
+  // Verify deduplicated onPausedTrailingEvent recovers an incomplete fanout target:
+  const wDupSrc = (await hTrail.call('events-watch-save', {
+    watch: {
+      name: 'GH deduped trailing fanout watch',
+      kind: 'github',
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        repo: 'acme/r12-trail',
+        apiBase: ghR12Url,
+        watch: ['pr_state'],
+        maxPrs: 10,
+        tokenSecret: '',
+        fastPath: { coalesceMs: 0, maxPerHour: 1 },
+      },
+    },
+  })).value.watch
+  await hTrail.call('events-watch-save', {
+    watch: {
+      name: 'Independent push fanout for deduped trailing',
+      kind: 'push',
+      target: { kind: 'bot', botId: 'b2' },
+      config: { match: { sourceKind: 'github', sourceId: wDupSrc.id }, fastPath: { coalesceMs: 0 } },
+    },
+  })
+  const rtDupPath = join(hTrail.home, 'events', 'runtime', `${wDupSrc.id}.json`)
+  const dupSeed = JSON.stringify({
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '40': { number: 40, title: 'PR 40', state: 'open', merged: false, draft: false, headSha: 'r12s40', url: 'https://github.com/acme/r12-trail/pull/40', author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+      '41': { number: 41, title: 'PR 41', state: 'open', merged: false, draft: false, headSha: 'r12s41', url: 'https://github.com/acme/r12-trail/pull/41', author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+      '42': { number: 42, title: 'PR 42', state: 'open', merged: false, draft: false, headSha: 'r12s42', url: 'https://github.com/acme/r12-trail/pull/42', author: 'carol', actor: 'carol', trackedAt: 1000, onOpenPage: true },
+    },
+  }, null, 2)
+  writeFileSync(rtDupPath, dupSeed)
+  // First poll: simulate failure inside executeDeliveryPlan on trailing PR 42 so PR 42 is in ledger with deliveryPlan,
+  // source watch has DLQ + paused_rate_limit, and b2 fanout was NOT executed yet!
+  const origExecPlan = hTrail.rt.events.router.executeDeliveryPlan
+  let failFanoutOnce = true
+  hTrail.rt.events.router.executeDeliveryPlan = async (ev, plan, opts) => {
+    if (failFanoutOnce && ev?.summary?.includes('PR #42')) {
+      failFanoutOnce = false
+      throw new Error('Simulated crash before trailing fanout executeDeliveryPlan')
+    }
+    return await origExecPlan(ev, plan, opts)
+  }
+  await hTrail.rt.events.probes.pollWatch(wDupSrc.id, { nowMs: Date.now() })
+  hTrail.rt.events.router.executeDeliveryPlan = origExecPlan
+  assert.equal(hTrail.followups.filter(f => f.sessionId === 'b2' && JSON.stringify(f.msg).includes('PR #42')).length, 0)
+
+  // Resume source watch, restore runtime seed (repeating exact same dedupeKeys!), and consume quota again ->
+  // second poll hits withDedupeGuard deduplicated=true on trailing PR #42 and recovers missing b2 fanout!
+  await hTrail.rt.events.router.recoverPendingDeliveries()
+  assert.equal(
+    hTrail.followups.filter(f => f.sessionId === 'b2' && JSON.stringify(f.msg).includes('PR #42')).length,
+    1,
+    'missing fanout target on trailing event must be recovered cleanly via persisted deliveryPlan',
+  )
+})
