@@ -1330,6 +1330,83 @@ test('image-bearing recovery enforces FIFO prefix truncation, bidirectional isol
     assert.deepEqual(delivered[0].images, [imgB])
     await ctx.dispose()
   }
+
+  // Part F: When `ensureRoomLog` skips a pending record on a lagging restart (`room.seq = 0, log = []`)
+  // and `reconcileRoomLedgerWithMemberSessions` discovers the addressed speaker already consumed it
+  // in DSH before the crash (marking `dispatched` without opening a round), the record must still be
+  // backfilled into `room.log` so non-addressed members do not permanently lose it from group history.
+  {
+    const { ctx, rt, delivered } = makeHarness(t)
+    await rt.load()
+    const memberEvents = attachDurableMemberDelivery(ctx, rt, delivered)
+
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+    rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+    rt.state.mainBotId = admin.id
+
+    const room = {
+      id: 'r8f',
+      name: 'ConsumedLaggingBackfillRoom',
+      sessionId: 'room-s8f',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id, worker.id],
+      sessions: { [admin.id]: 'm-b1-8f', [worker.id]: 'm-b2-8f' },
+      seen: {},
+      seq: 0,
+      log: [],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+
+    const book = `group-${room.id}`
+    const now = Date.now()
+    rt.ledger.append(book, {
+      seq: 1,
+      who: 'User',
+      text: '@Writer already consumed before crash',
+      rpcId: 'rpc-consumed-1',
+      messageId: 'msg-consumed-1',
+      dispatch: 'pending',
+      time: now,
+    })
+    await rt.ledger.written(book)
+
+    // Pretend Writer's DSH session already durably persisted seq 1 before the crash.
+    memberEvents.set('m-b2-8f', [{
+      seq: 1,
+      type: 'user/message',
+      time: now + 1,
+      data: {
+        content: [{ type: 'text', text: '@Writer already consumed before crash' }],
+        source: {
+          kind: 'bot',
+          role: 'room',
+          roomId: room.id,
+          ledgerDispatchSeqs: [1],
+          roomMessageIdentities: ['rpc:rpc-consumed-1', 'inbox:msg-consumed-1'],
+        },
+      },
+    }])
+
+    // First `ensureRoomLog` skips open pending seq 1 while advancing `room.seq = 1`.
+    rt.ensureRoomLog(room)
+    assert.equal(room.seq, 1)
+    assert.equal(room.log.some(line => line.seq === 1), false)
+
+    // Recovery reconciles against Writer's session, marks seq 1 dispatched without opening a round,
+    // and must backfill seq 1 into `room.log` so Chief can see it in later history.
+    const opened = await rt.recoverPendingRoomLedgerDispatches(room.id)
+    assert.equal(opened, 0, 'already-consumed seq 1 must not re-dispatch')
+    assert.equal(delivered.length, 0)
+    assert.equal(
+      room.log.some(line => line.seq === 1 && line.text.includes('already consumed before crash')),
+      true,
+      'consumed pending record skipped by ensureRoomLog must be backfilled into room.log upon reconciliation',
+    )
+    await ctx.dispose()
+  }
 })
 
 test('recovered logged image-only and file-bearing posts enrich room.log and member prompts with rt.imagesForGroup readings and fileLine summaries without duplicating existing text (#3719)', async (t) => {
