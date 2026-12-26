@@ -80,6 +80,21 @@ test('shared Whale SVG constants, favicon data URI, and renderWhaleMark render c
   assert.match(unsafeMask, /<mask id="dsb-whale-eyes-hero">/)
   assert.doesNotMatch(unsafeMask, /<script>/)
 
+  const roundedSize = sharedStage.renderWhaleMark({ size: 48.6, hero: false })
+  assert.match(roundedSize, /style="width:49px;height:49px"/)
+  assert.match(roundedSize, /width="49" height="49"/)
+
+  const tinySize = sharedStage.renderWhaleMark({ size: 0.2, hero: false })
+  assert.match(tinySize, /style="width:1px;height:1px"/)
+  assert.match(tinySize, /width="1" height="1"/)
+
+  for (const invalidSize of [0, -12, Number.NaN, Number.POSITIVE_INFINITY, '76" onload="alert(1)', '32', null]) {
+    const fallbackMark = sharedStage.renderWhaleMark({ size: invalidSize, hero: false })
+    assert.match(fallbackMark, /style="width:76px;height:76px"/)
+    assert.match(fallbackMark, /width="76" height="76"/)
+    assert.doesNotMatch(fallbackMark, /onload=/)
+  }
+
   // Combining showBrandRow=true with a hero Whale mark must not emit duplicate DOM IDs.
   const combinedHtml = sharedStage.renderOAuthStagePage({
     title: 'Brand + Hero',

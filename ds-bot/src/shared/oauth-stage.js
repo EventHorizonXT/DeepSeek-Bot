@@ -62,6 +62,7 @@ export function parseAcceptLanguage(acceptLanguage) {
 }
 
 export function renderWhaleMark({ size = 76, badge = null, hero = true, interactive = false, maskId = null } = {}) {
+  const safeSize = Number.isFinite(size) && size > 0 ? Math.max(1, Math.round(size)) : 76
   const badgeHtml = badge === 'ok'
     ? '<span class="mark-badge mark-badge-ok" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.8"/></svg></span>'
     : badge === 'err'
@@ -76,10 +77,10 @@ export function renderWhaleMark({ size = 76, badge = null, hero = true, interact
   const svgA11y = isInteractiveHero ? ' aria-hidden="true"' : ' role="img" aria-label="DS Bot"'
   const eyesGroupAttr = isInteractiveHero ? ' id="dsb-eyes"' : ''
   const tiltAttr = isInteractiveHero ? ' id="dsb-whale-tilt"' : ''
-  return `<div class="${cls}"${attrs} style="width:${size}px;height:${size}px">
+  return `<div class="${cls}"${attrs} style="width:${safeSize}px;height:${safeSize}px">
     <div class="mark-body">
       <div class="mark-tilt"${tiltAttr}>
-        <svg class="mark-svg" viewBox="0 0 100 100" width="${size}" height="${size}"${svgA11y}>
+        <svg class="mark-svg" viewBox="0 0 100 100" width="${safeSize}" height="${safeSize}"${svgA11y}>
           <defs>
             <mask id="${resolvedMaskId}">
               <rect width="100" height="100" fill="#fff"/>
