@@ -1,11 +1,12 @@
-// Runs the desktop unit tests in parallel, then serializes the Chromium/Vite
+// Runs the desktop unit tests in parallel through the shared memory-aware
+// `scripts/run-node-tests.mjs` launcher, then serializes the Chromium/Vite
 // browser suites (`--test-concurrency=1`, matching ds-bot's `test:browser`) so
 // launching multiple headless browsers and Vite builds concurrently does not
 // starve runners or trip the per-file timeout.
-import { spawnSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { hasTestConcurrencyArg, runNodeTests } from '../../scripts/run-node-tests.mjs'
 
 const APP_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const TEST_DIR = join(APP_ROOT, 'test')
@@ -13,15 +14,23 @@ const TEST_BROWSER_HELPER = join(TEST_DIR, 'helpers', 'test-browser.mjs')
 const BASE_ARGS = ['--import', './test/reset-env.mjs', '--test', '--test-timeout=120000', '--test-force-exit']
 
 const rawArgs = process.argv.slice(2)
-const ALLOWED_FLAGS = new Set(['--browser-only', '--unit-only'])
-const unknown = rawArgs.filter(arg => !ALLOWED_FLAGS.has(arg))
-if (unknown.length > 0) {
-  console.error(`Unknown argument(s): ${unknown.join(', ')}\nUsage: node scripts/run-tests.mjs [--unit-only | --browser-only]`)
-  process.exit(2)
+let browserOnly = false
+let unitOnly = false
+const passThroughArgs = []
+for (let i = 0; i < rawArgs.length; i += 1) {
+  const arg = rawArgs[i]
+  if (arg === '--') {
+    passThroughArgs.push(...rawArgs.slice(i))
+    break
+  }
+  if (arg === '--browser-only') {
+    browserOnly = true
+  } else if (arg === '--unit-only') {
+    unitOnly = true
+  } else {
+    passThroughArgs.push(arg)
+  }
 }
-const args = new Set(rawArgs)
-const browserOnly = args.has('--browser-only')
-const unitOnly = args.has('--unit-only')
 if (browserOnly && unitOnly) {
   console.error('Cannot pass both --browser-only and --unit-only')
   process.exit(2)
@@ -56,21 +65,36 @@ for (const name of allFiles) {
   else unitFiles.push(rel)
 }
 
-function runBatch(files, extraArgs = []) {
-  if (files.length === 0) return 0
-  const result = spawnSync(process.execPath, [...BASE_ARGS, ...extraArgs, ...files], {
-    cwd: APP_ROOT,
-    stdio: 'inherit',
-  })
-  if (result.error) throw result.error
-  return result.status ?? (result.signal ? 1 : 0)
+async function runBatch(files, extraArgs = []) {
+  if (files.length === 0) return { status: 0, signal: null }
+  let outcome
+  try {
+    outcome = await runNodeTests([...BASE_ARGS, ...extraArgs, ...files], { cwd: APP_ROOT })
+  } catch (err) {
+    console.error(`run-tests: ${err instanceof Error ? err.message : String(err)}`)
+    process.exit(2)
+  }
+  if (outcome.error) {
+    console.error(`run-tests: failed to spawn node: ${outcome.error.message}`)
+    process.exit(1)
+  }
+  if (outcome.signal) {
+    if (process.platform !== 'win32') {
+      try { process.kill(process.pid, outcome.signal) } catch { /* fall through */ }
+    }
+    process.exit(outcome.status)
+  }
+  return outcome
 }
 
 if (!browserOnly) {
-  const unitStatus = runBatch(unitFiles)
-  if (unitStatus !== 0) process.exit(unitStatus)
+  const unitOutcome = await runBatch(unitFiles, passThroughArgs)
+  if (unitOutcome.status !== 0) process.exit(unitOutcome.status)
 }
 if (!unitOnly) {
-  const browserStatus = runBatch(browserFiles, ['--test-concurrency=1'])
-  if (browserStatus !== 0) process.exit(browserStatus)
+  const browserExtraArgs = hasTestConcurrencyArg(passThroughArgs)
+    ? passThroughArgs
+    : ['--test-concurrency=1', ...passThroughArgs]
+  const browserOutcome = await runBatch(browserFiles, browserExtraArgs)
+  if (browserOutcome.status !== 0) process.exit(browserOutcome.status)
 }
