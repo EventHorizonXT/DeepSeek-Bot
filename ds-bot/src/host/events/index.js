@@ -14,7 +14,7 @@ import { mergeCausalChains, normalizeTrust } from './envelope.js'
 import { createInternalWatchRunner, INTERNAL_WATCH_KINDS } from './internal.js'
 import { createEventLedger, MAX_EVENT_PAYLOAD_BYTES, normalizeEventPayload, sliceUtf8 } from './ledger.js'
 import { createProbeRunner, EXTERNAL_WATCH_KINDS } from './probes.js'
-import { createEventRouter, normalizeMode, WATCH_KIND_SET } from './router.js'
+import { createEventRouter, normalizeAlertTargets, normalizeMode, shouldDismissAlertItem, WATCH_KIND_SET } from './router.js'
 import { registerWatchTools } from './tools.js'
 
 const LOCK_SYNC_MS = 5_000
@@ -208,6 +208,18 @@ export function install(rt) {
     }
   }
 
+  const clearPauseAlerts = (predicate) => {
+    let removed = 0
+    for (let i = pauseAlerts.length - 1; i >= 0; i -= 1) {
+      if (predicate(pauseAlerts[i])) {
+        pauseAlerts.splice(i, 1)
+        removed += 1
+      }
+    }
+    if (removed > 0) rt.inboxChanged?.()
+    return removed
+  }
+
   const pushPauseAlert = async (watch, reason) => {
     const label = watch?.name || watch?.id || 'watch'
     const botId = watch?.target?.kind === 'bot' ? watch.target.botId : undefined
@@ -253,10 +265,19 @@ export function install(rt) {
       await pushPauseAlert(watch, reason)
     },
     onWatchChanged: (watch, action) => {
+      if (watch?.id && (
+        action === 'resumed'
+        || action === 'deleted'
+        || (action === 'toggled' && watch.status !== 'paused')
+        || (action === 'updated' && watch.enabled === true && watch.status === 'active')
+      )) {
+        clearPauseAlerts(a => a.ref === watch.id)
+      }
       probes?.onWatchChanged(watch, action)
       internal?.onWatchChanged(watch, action)
     },
     onWatchResume: (watch) => {
+      if (watch?.id) clearPauseAlerts(a => a.ref === watch.id)
       probes?.onWatchResume(watch)
     },
     onRecoveryNeeded: (token) => {
@@ -1310,7 +1331,26 @@ export function install(rt) {
     clearSessionCausal(sid)
     internal.onSessionReleased(sid)
   })
+  function dismissEventAlert(input) {
+    const token = leaseFence.capture()
+    const targets = normalizeAlertTargets(input)
+    if (targets.size === 0) return { dismissed: [] }
 
+    const dismissedSet = new Set()
+    const routerRes = router.dismissAlerts(
+      [...targets.entries()].map(([ref, at]) => (at === null ? { ref } : { ref, at })),
+      { token },
+    )
+    for (const ref of routerRes.dismissed ?? []) dismissedSet.add(ref)
+
+    clearPauseAlerts((alert) => {
+      if (!shouldDismissAlertItem(alert, targets)) return false
+      dismissedSet.add(alert.ref)
+      return true
+    })
+
+    return { dismissed: [...dismissedSet] }
+  }
   rt.addInboxSource?.(() => [...pauseAlerts, ...router.inboxItems()])
 
   // --- Register Bot native tools (`watch`, `unwatch`, `list_watches`, `read_event`) ---
@@ -1586,12 +1626,14 @@ export function install(rt) {
       clearBotCausal(id)
       internal.onEntityDeleted('bot', id)
       router.handleTargetRemoved('bot', id)
+      clearPauseAlerts(a => (a.botId === id && a.roomId === undefined) || (a.ref && router.getWatch(a.ref)?.pauseReason === 'bot_deleted'))
     })
     const offRoomDelete = rt.onRoomDelete?.((id) => {
       if (effectDisposed) return
       clearRoomCausal(id)
       internal.onEntityDeleted('room', id)
       router.handleTargetRemoved('room', id)
+      clearPauseAlerts(a => a.roomId === id || (a.ref && router.getWatch(a.ref)?.pauseReason === 'room_deleted'))
     })
     const timer = setInterval(sync, LOCK_SYNC_MS)
     timer.unref?.()
@@ -1640,6 +1682,7 @@ export function install(rt) {
   }
 
   Object.assign(rt, {
+    dismissEventAlert,
     eventsIngest,
     eventsOnSessionSignal: signal => runSignalHandler(internal.onSessionSignal, signal, 'session'),
     eventsOnRoomSignal: signal => runSignalHandler(internal.onRoomSignal, signal, 'room'),
@@ -1654,6 +1697,7 @@ export function install(rt) {
       deleteWatch,
       pollWatch,
       pauseAlerts,
+      dismissAlert: dismissEventAlert,
       syncLease: (opts) => {
         const token = leaseFence.sync(opts)
         if (token && rt.hasLoaded?.() !== false && recoveredGeneration !== token.generation) {
