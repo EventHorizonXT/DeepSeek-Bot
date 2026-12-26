@@ -153,7 +153,20 @@ export function usageRoutes(rt) {
       readOnly: true,
       handler: async ({ body }) => {
         await rt.load()
-        return await rt.usageView({ timeZone: typeof body.timeZone === 'string' ? body.timeZone.slice(0, 64) : undefined })
+        const timeZone = typeof body.timeZone === 'string' ? body.timeZone.slice(0, 64) : undefined
+        const sinceMs = typeof body.sinceMs === 'number' && Number.isFinite(body.sinceMs) ? body.sinceMs : undefined
+        const untilMs = typeof body.untilMs === 'number' && Number.isFinite(body.untilMs) ? body.untilMs : undefined
+        const ownerKey = typeof body.ownerKey === 'string' && body.ownerKey !== '' ? body.ownerKey.slice(0, 128) : undefined
+        const focusKey = typeof body.focusKey === 'string' && body.focusKey !== '' ? body.focusKey.slice(0, 192) : undefined
+        const includeMeta = body.includeMeta === true ? true : undefined
+        return await rt.usageView({
+          timeZone,
+          ...(sinceMs !== undefined ? { sinceMs } : {}),
+          ...(untilMs !== undefined ? { untilMs } : {}),
+          ...(ownerKey !== undefined ? { ownerKey } : {}),
+          ...(focusKey !== undefined ? { focusKey } : {}),
+          ...(includeMeta ? { includeMeta } : {}),
+        })
       },
     },
   }
