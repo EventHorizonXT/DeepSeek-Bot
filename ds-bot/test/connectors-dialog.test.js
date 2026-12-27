@@ -216,9 +216,26 @@ test('a device code the browser refused to copy is copied with the next click', 
   assert.equal(ui.step(), 'device')
   assert.doesNotMatch(ui.$('.bt-cx').textContent, /Copied to clipboard/)
   allowed = true
-  const press = () => act(async () => { window.document.body.dispatchEvent(new window.Event('pointerup', { bubbles: true })) })
+  const press = (node = window.document.body) => act(async () => { node.dispatchEvent(new window.Event('pointerup', { bubbles: true })) })
+  await press(ui.button('Cancel'))
+  await press(ui.button('Close'))
+  assert.deepEqual(written, [], 'leaving does not touch the clipboard')
   await press()
   await press()
   assert.deepEqual(written, ['LATE-0001'], 'once it is there, later clicks leave the clipboard alone')
   assert.match(ui.$('.bt-cx').textContent, /Copied to clipboard/)
+})
+
+test('closing the dialog while an X API token is on its way does not cancel it', async (t) => {
+  const ui = mount(t)
+  const calls = []
+  const never = new Promise(() => {})
+  const x = { id: 'x', name: 'X', category: 'search', about: '', auth: { kind: 'cli' }, mode: 'api', cli: {}, state: 'off', offFor: [], tools: 0 }
+  await ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: [x], mail: { accounts: [] } } }, actions: { connectorConnect: (id, body) => { calls.push(['connect', body.mode]); return never }, connectorCancel: (id) => { calls.push(['cancel', id]); return never } } }))
+  await ui.click('Connect X')
+  const field = ui.$('.bt-cx input')
+  await act(async () => { field[Object.keys(field).find(key => key.startsWith('__reactProps'))].onChange({ target: { value: 'a-token' }, currentTarget: { value: 'a-token' } }) })
+  await act(async () => { ui.$('.bt-cx .bt-send').click() })
+  await ui.click('Close')
+  assert.deepEqual(calls, [['connect', 'api']])
 })

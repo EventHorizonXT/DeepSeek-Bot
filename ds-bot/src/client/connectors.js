@@ -113,7 +113,9 @@ function useCodeCopies(userCode) {
     if (!userCode) return undefined
     void autoCopyCode(userCode)
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
-    const retry = () => {
+    const retry = (event) => {
+      // A button does its own thing: Cancel must leave the clipboard alone.
+      if (event.target?.closest?.('button')) return
       if ((codeCopies.get(userCode) ?? 0) === 0) void autoCopyCode(userCode)
     }
     window.addEventListener('focus', retry)
@@ -892,9 +894,12 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     }, (failure) => {
       failed?.(failure)
       patch(key, { quiet: false, error: failure?.message ?? String(failure) })
-    }).finally(() => patch(key, { busy: false, retrying: false }))
+    }).finally(() => patch(key, { busy: false, retrying: false, signing: false }))
   }
-  const signIn = (app, payload = {}) => void run(actions.connectorConnect(app.id, payload))
+  const signIn = (app, payload = {}) => {
+    patch(live.current?.key, { signing: true })
+    void run(actions.connectorConnect(app.id, payload))
+  }
   const go = (app) => {
     const auth = app.auth ?? {}
     if (auth.kind === 'cli') return signIn(app, { mode: 'cli' })
@@ -923,7 +928,7 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     if (current === null) return
     const app = apps.find(entry => entry.id === current.id)
     // Closed before the sign-in page was ready: nothing is waiting for an answer yet.
-    if (cancel || (current.busy && (current.form === null || current.form === 'cli') && !app?.pending && app?.state !== 'ready')) {
+    if (cancel || (current.busy && (current.form === null || current.signing) && !app?.pending && app?.state !== 'ready')) {
       void Promise.resolve(actions.connectorCancel?.(current.id)).catch(() => {})
     }
     setLive(null)

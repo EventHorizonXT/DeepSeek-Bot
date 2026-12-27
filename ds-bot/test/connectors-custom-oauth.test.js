@@ -198,8 +198,10 @@ test('a sign-in that could not be found when the server was added is found by Tr
     if (away) throw new Error('unreachable')
     if (url.includes('oauth-protected-resource')) return url.includes('strict.test') ? json({ resource: 'https://strict.test/mcp', authorization_servers: ['https://as.test'] }) : new Response('', { status: 404 })
     if (url.includes('oauth-authorization-server')) return json(AS)
-    // One server says who may come in, the other complains about the empty request first.
-    if (url.includes('strict.test') || url.includes('plain.test')) return new Response('', { status: 400 })
+    // One server refuses only a well-formed request, the others are not about signing in.
+    if (url.includes('strict.test')) return new Response('', { status: JSON.parse(init.body).method === 'initialize' ? 403 : 400 })
+    if (url.includes('plain.test')) return new Response('', { status: 400 })
+    if (url.includes('trouble.test')) return new Response('', { status: 503, headers: { 'www-authenticate': 'Bearer' } })
     return new Response('', { status: 403, headers: url.includes('closed.test') ? {} : { 'www-authenticate': 'Bearer' } })
   }
   t.after(() => { globalThis.fetch = real })
@@ -216,6 +218,7 @@ test('a sign-in that could not be found when the server was added is found by Tr
   assert.equal(await oauth.wantsSignIn('https://closed.test/mcp'), false, 'a bare 403 does not ask for a sign-in')
   assert.equal(await oauth.wantsSignIn('https://strict.test/mcp'), true)
   assert.equal(await oauth.wantsSignIn('https://plain.test/mcp'), false, 'a bad request alone is no sign-in')
+  assert.equal(await oauth.wantsSignIn('https://trouble.test/mcp'), false, 'an outage must not turn a server into one that signs in')
   const row = rowIn(await rt.connectorEndpoint('connector-retry', { id: added.created }))
   assert.equal(row.auth.kind, 'oauth')
   assert.equal(row.pending.kind, 'browser')

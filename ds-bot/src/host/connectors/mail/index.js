@@ -1924,7 +1924,8 @@ export function install(rt, host) {
     // Several addresses may be signing in; the user is looking at the latest.
     cancelSignIn() {
       forgetGoogleFailure()
-      const key = [...googlePendings.keys()].at(-1)
+      // The one on screen: an attempt whose page is not ready yet is not shown.
+      const key = ([...googlePendings].findLast(([, pending]) => pending.url) ?? [...googlePendings].at(-1))?.[0]
       if (key !== undefined) dropGooglePending(key)
     },
     searchUnread,

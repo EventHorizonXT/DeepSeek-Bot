@@ -80018,7 +80018,8 @@ function useCodeCopies(userCode) {
     if (!userCode) return void 0;
     void autoCopyCode(userCode);
     if (typeof window === "undefined" || typeof window.addEventListener !== "function") return void 0;
-    const retry = () => {
+    const retry = (event) => {
+      if (event.target?.closest?.("button")) return;
       if ((codeCopies.get(userCode) ?? 0) === 0) void autoCopyCode(userCode);
     };
     window.addEventListener("focus", retry);
@@ -81008,9 +81009,12 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     }, (failure) => {
       failed?.(failure);
       patch(key, { quiet: false, error: failure?.message ?? String(failure) });
-    }).finally(() => patch(key, { busy: false, retrying: false }));
+    }).finally(() => patch(key, { busy: false, retrying: false, signing: false }));
   };
-  const signIn = (app2, payload = {}) => void run2(actions.connectorConnect(app2.id, payload));
+  const signIn = (app2, payload = {}) => {
+    patch(live2.current?.key, { signing: true });
+    void run2(actions.connectorConnect(app2.id, payload));
+  };
   const go = (app2) => {
     const auth = app2.auth ?? {};
     if (auth.kind === "cli") return signIn(app2, { mode: "cli" });
@@ -81032,7 +81036,7 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     const current2 = live2.current;
     if (current2 === null) return;
     const app2 = apps.find((entry) => entry.id === current2.id);
-    if (cancel || current2.busy && (current2.form === null || current2.form === "cli") && !app2?.pending && app2?.state !== "ready") {
+    if (cancel || current2.busy && (current2.form === null || current2.signing) && !app2?.pending && app2?.state !== "ready") {
       void Promise.resolve(actions.connectorCancel?.(current2.id)).catch(() => {
       });
     }
