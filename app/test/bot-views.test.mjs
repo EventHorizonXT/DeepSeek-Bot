@@ -2185,6 +2185,47 @@ test('render-process-gone bumps previewEmulationGen so in-flight preview emulati
   assert.equal(manager.sync('a')[0].previewAppearance, 'system')
 })
 
+test('stale preview emulation resolving after render-process-gone and fast Bot re-attach does not overwrite previewAppearance', async t => {
+  const { manager, views } = fixture()
+  t.after(() => manager.dispose())
+  const entry = manager.create('a', { tabId: 'P2', url: 'https://example.com/preview-gen' })
+  const wc = views[0].webContents
+  const dbg = wc.debugger
+  const origSendCommand = dbg.sendCommand.bind(dbg)
+
+  let resolveFirstEmulation
+  const firstEmulationStarted = Promise.withResolvers()
+  let emulationCalls = 0
+  dbg.sendCommand = async (method, params, childSessionId) => {
+    if (method === 'Emulation.setEmulatedMedia') {
+      emulationCalls += 1
+      if (emulationCalls === 1) {
+        firstEmulationStarted.resolve()
+        return await new Promise(resolve => { resolveFirstEmulation = resolve })
+      }
+    }
+    return origSendCommand(method, params, childSessionId)
+  }
+
+  const firstOp = manager.operate('a', 'preview', { tabId: 'P2', options: { appearance: 'dark' } })
+  await firstEmulationStarted.promise
+
+  // Crash resets debugger + bumps previewEmulationGen, then a Bot quickly re-attaches on the new renderer.
+  wc.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 11 })
+  const socket = await openSocket(await manager.endpoint('a'))
+  t.after(() => socket.close())
+  const reattached = await request(socket, 1, 'Target.attachToTarget', { targetId: 'P2', flatten: true })
+  assert.equal(reattached.error, undefined)
+  assert.equal(dbg.attached, true)
+
+  // Now the pre-crash emulation command resolves late: gen check must reject stale state write!
+  resolveFirstEmulation({})
+  await firstOp
+
+  assert.equal(entry.previewEmulating, false, 'stale pre-crash emulation must not set previewEmulating=true after re-attach')
+  assert.equal(manager.sync('a')[0].previewAppearance, 'system', 'stale pre-crash emulation must not restore dark previewAppearance')
+})
+
 test('session-scoped Target.attachToTarget passes through to native debugger and registers returned child session', async t => {
   const { manager, views } = fixture()
   t.after(() => manager.dispose())

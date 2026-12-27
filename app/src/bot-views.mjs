@@ -232,6 +232,7 @@ export class BotViews {
       desiredPreviewAppearance: dormant?.previewAppearance ?? 'system',
       previewZoom: dormant?.previewZoom ?? 1,
       previewEmulationGen: 0,
+      previewProcessGen: 0,
       previewEmulationQueue: Promise.resolve(),
       picking: false,
       pickingGen: 0,
@@ -323,6 +324,7 @@ export class BotViews {
         entry.consolePublishTimer = null
       }
       entry.previewEmulationGen += 1
+      entry.previewProcessGen += 1
       entry.debuggerAttached = false
       entry.previewEmulating = false
       entry.previewAppearance = 'system'
@@ -924,6 +926,7 @@ export class BotViews {
       entry.sessionMaps.clear()
       entry.previewEmulating = false
       entry.previewEmulationGen += 1
+      entry.previewProcessGen += 1
       this.#releaseDebugger(entry)
       this.#liveContents(entry)?.close({ waitForBeforeUnload: false })
     }
@@ -1304,8 +1307,9 @@ export class BotViews {
 
   #applyPreviewEmulation(entry, requestedMode, { internal = false } = {}) {
     const gen = ++entry.previewEmulationGen
+    const procGen = entry.previewProcessGen
     const run = async () => {
-      if (gen !== entry.previewEmulationGen) return
+      if (gen !== entry.previewEmulationGen || procGen !== entry.previewProcessGen) return
       if (this.#views.get(entry.tabId) !== entry) return
       const mode = internal ? entry.desiredPreviewAppearance : requestedMode
       const contents = this.#liveContents(entry)
@@ -1322,10 +1326,11 @@ export class BotViews {
           await contents.debugger.sendCommand('Emulation.setEmulatedMedia', {
             features: [{ name: 'prefers-color-scheme', value: mode }],
           })
-          if (this.#views.get(entry.tabId) !== entry || (!entry.debuggerAttached && contents.debugger.isAttached?.() !== true)) return
+          if (procGen !== entry.previewProcessGen || this.#views.get(entry.tabId) !== entry || (!entry.debuggerAttached && contents.debugger.isAttached?.() !== true)) return
           entry.previewEmulating = true
           entry.previewAppearance = mode
         } catch {
+          if (procGen !== entry.previewProcessGen || this.#views.get(entry.tabId) !== entry) return
           const stillAttached = entry.debuggerAttached || contents.debugger.isAttached?.() === true
           if (entry.sessions.size > 0 && prevEmulating && stillAttached) {
             entry.previewEmulating = true
@@ -1349,6 +1354,7 @@ export class BotViews {
         } catch {
           cleared = false
         }
+        if (procGen !== entry.previewProcessGen || this.#views.get(entry.tabId) !== entry) return
         if (!cleared && entry.sessions.size > 0) {
           // Bot still owns the CDP session so we cannot detach; keep the real emulated state.
           entry.previewEmulating = true
