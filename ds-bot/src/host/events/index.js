@@ -861,7 +861,6 @@ export function install(rt) {
           privateBotId,
           excludeWatchId: watchObj?.id,
           excludeTargetKey: passesPrimaryOnly && target ? tKey : null,
-          quietWatchId: !passesPrimaryOnly ? watchObj?.id : null,
         })
         const persistedDeliveryPlan = primaryPlanEntry ? [primaryPlanEntry, ...fanoutPlan] : fanoutPlan
 
@@ -883,6 +882,11 @@ export function install(rt) {
               token,
             })
           : null
+        if (!passesPrimaryOnly) {
+          // Persist primary watch `aside` BEFORE committing terminal `filtered_only` so a
+          // crash or write error never seals the decision while losing the aside title.
+          router.recordAside?.(watchObj.id, record, { token, throwOnError: true })
+        }
         await eventLedger.recordDecision({
           eventId: record.id,
           deliveryKey: dKey,
@@ -928,7 +932,7 @@ export function install(rt) {
                   })
                 }
               } else {
-                router.recordAside?.(watchObj.id, existingEv, { token })
+                router.recordAside?.(watchObj.id, existingEv, { token, throwOnError: true })
               }
               await eventLedger.recordDecision({
                 eventId: existingEv.id,

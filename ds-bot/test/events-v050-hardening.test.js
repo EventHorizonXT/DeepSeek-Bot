@@ -19,7 +19,7 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createServer } from 'node:http'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -6601,8 +6601,8 @@ test('PR4697-R14-2: pollWatchdogInner enforces late-resolved roomId/botId fencin
 // PR #4697 R14-3 (P2 Neon + P2 Helium):
 //   (1) onPausedTrailingEvent dedupe recovery resumes non-in-flight `immediate`
 //       fan-out entries (aligned with acceptEvent's scheduledKeys);
-//   (2) writeJsonAtomic propagates real directory durability errors rather than
-//       swallowing them (verified via syncDirSync contract).
+//   (2) writeJsonAtomic returns { published: true, durable } and warns without
+//       rolling back in-memory state if post-publish syncDirSync fails.
 // =============================================================================
 test('PR4697-R14-3: onPausedTrailingEvent dedupe recovery resumes unfinished immediate fan-out entries and writeJsonAtomic succeeds cleanly with strict syncDirSync', async (t) => {
   const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true, recoveryRetryMs: 60_000 } })
@@ -7103,5 +7103,689 @@ test('PR4697-R15-4: pollWatch aborts without dead-lettering trailing events or a
   assert.ok(
     h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.watchId === wFail.id && d.summary.includes('PR #102')),
     'retry poll after watches.json recovery must preserve PR #102 into DLQ',
+  )
+})
+
+// =============================================================================
+// PR #4697 R16-1 (P1-1 + P1-2):
+//   (1) writeJsonAtomic treats post-publish syncDirSync failure as published+warn
+//       (matching store.js) so callers never roll back memory after disk publish;
+//   (2) onPausedTrailingEvent persists watch.aside BEFORE committing terminal
+//       filtered_only ledger decision (and refuses to seal filtered_only if
+//       watches.json fails during recordAside)
+// =============================================================================
+test('PR4697-R16-1: writeJsonAtomic warns without post-publish rollback on syncDirSync error, and onPausedTrailingEvent persists watch.aside before filtered_only decision', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true, recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  // --- Part A (P1-1): writeJsonAtomic post-publish syncDirSync error returns published:true + warns ---
+  const warnings = []
+  const origWarn = h.rt.warn
+  h.rt.warn = (...args) => { warnings.push(args.map(String).join(' ')) }
+  t.after(() => { h.rt.warn = origWarn })
+
+  const atomicDir = join(h.home, 'events', 'r16-atomic-dir')
+  mkdirSync(atomicDir, { recursive: true })
+  const atomicPath = join(atomicDir, 'state.json')
+  const normalRes = writeJsonAtomic(h.rt, atomicPath, { step: 1 })
+  assert.equal(normalRes.published, true)
+  assert.equal(JSON.parse(readFileSync(atomicPath, 'utf8')).step, 1)
+
+  // On non-root POSIX, chmod 0o300 (-wx) allows write+rename (replaceFileSync succeeds) while
+  // openSync(dir, 'r') in syncDirSync throws EACCES. Verify writeJsonAtomic publishes, warns,
+  // returns { published: true, durable: false }, and does NOT throw or diverge in-memory DLQ!
+  if (process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() !== 0) {
+    chmodSync(atomicDir, 0o300)
+    try {
+      const warnCountBefore = warnings.length
+      const postErrRes = writeJsonAtomic(h.rt, atomicPath, { step: 2 })
+      assert.equal(postErrRes.published, true, 'post-publish syncDirSync failure must still report published: true')
+      assert.equal(postErrRes.durable, false, 'post-publish syncDirSync failure must report durable: false')
+      assert.ok(warnings.length > warnCountBefore, 'post-publish syncDirSync failure must emit durability warning')
+    } finally {
+      chmodSync(atomicDir, 0o700)
+    }
+    assert.equal(JSON.parse(readFileSync(atomicPath, 'utf8')).step, 2)
+
+    // Verify transactional mutator (recordDeadLetter) stays in sync with disk even when
+    // eventsDir has 0o300 (syncDirSync EACCES after replaceFileSync).
+    const eventsDir = join(h.home, 'events')
+    const wDlq = (await h.call('events-watch-save', {
+      watch: {
+        name: 'R16 atomic DLQ consistency watch',
+        kind: 'push',
+        target: { kind: 'bot', botId: 'b1' },
+        config: { match: { sourceId: 'r16-atomic-dlq' } },
+      },
+    })).value.watch
+    chmodSync(eventsDir, 0o300)
+    try {
+      h.rt.events.router.recordDeadLetter(
+        { id: 'ev-r16-dlq-1', source: { kind: 'api', id: 'r16-atomic-dlq', name: 'R16' }, eventType: 'alert', summary: 'DLQ item 1' },
+        wDlq,
+        { deliveryKey: 'dk-r16-dlq-1', pauseReason: 'rate_limit', reason: 'rate limit' },
+      )
+    } finally {
+      chmodSync(eventsDir, 0o700)
+    }
+    assert.ok(
+      h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === 'dk-r16-dlq-1'),
+      'in-memory deadLetters must stay committed after post-publish syncDirSync warning',
+    )
+    // Subsequent write must NOT clobber dk-r16-dlq-1 on disk
+    h.rt.events.router.recordDeadLetter(
+      { id: 'ev-r16-dlq-2', source: { kind: 'api', id: 'r16-atomic-dlq', name: 'R16' }, eventType: 'alert', summary: 'DLQ item 2' },
+      wDlq,
+      { deliveryKey: 'dk-r16-dlq-2', pauseReason: 'rate_limit', reason: 'rate limit' },
+    )
+    const diskDlq = JSON.parse(readFileSync(join(eventsDir, 'dead-letters.json'), 'utf8'))
+    assert.ok(diskDlq.some(d => d.deliveryKey === 'dk-r16-dlq-1'), 'first DLQ item must NOT be clobbered on disk')
+    assert.ok(diskDlq.some(d => d.deliveryKey === 'dk-r16-dlq-2'), 'second DLQ item must be present on disk')
+  }
+
+  // --- Part B (P1-2): onPausedTrailingEvent persists watch.aside BEFORE recording filtered_only ---
+  const { baseUrl: ghR16Url } = await startHttpServer(t, (req, res) => {
+    const s = req.url ?? ''
+    if (s.includes('/pulls?state=open')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end('[]')
+      return
+    }
+    const m = /\/pulls\/(\d+)$/.exec(s)
+    if (m) {
+      const n = Number(m[1])
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        number: n,
+        title: n === 201 ? 'urgent: PR #201' : 'chore: PR #202 filtered by only',
+        state: 'closed',
+        merged: true,
+        draft: false,
+        html_url: `https://github.com/acme/r16-only/pull/${n}`,
+        user: { login: 'dev' },
+        head: { sha: `r16sha${n}` },
+      }))
+      return
+    }
+    res.writeHead(404)
+    res.end('{}')
+  })
+
+  const wOnly = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R16 only-aside ordering watch',
+      kind: 'github',
+      target: { kind: 'bot', botId: 'b1' },
+      only: ['urgent'],
+      config: {
+        repo: 'acme/r16-only',
+        apiBase: ghR16Url,
+        watch: ['pr_state'],
+        maxPrs: 10,
+        tokenSecret: '',
+        fastPath: { coalesceMs: 0, maxPerHour: 1 },
+      },
+    },
+  })).value.watch
+
+  // Exhaust 1/hr quota slot
+  await h.rt.events.acceptEvent({
+    source: { kind: 'github', id: wOnly.id, name: wOnly.name },
+    eventType: 'github.pr.updated',
+    summary: 'urgent: consume quota',
+    dedupeKey: 'pr4697-r16-only-quota',
+  }, { watch: h.rt.events.router.getWatch(wOnly.id) })
+
+  const rtPath = join(h.home, 'events', 'runtime', `${wOnly.id}.json`)
+  mkdirSync(join(h.home, 'events', 'runtime'), { recursive: true })
+  writeFileSync(rtPath, JSON.stringify({
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '201': { number: 201, title: 'urgent: PR #201', state: 'open', merged: false, draft: false, headSha: 'r16sha201', url: 'https://github.com/acme/r16-only/pull/201', author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+      '202': { number: 202, title: 'chore: PR #202 filtered by only', state: 'open', merged: false, draft: false, headSha: 'r16sha202', url: 'https://github.com/acme/r16-only/pull/202', author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+    },
+  }, null, 2))
+
+  // Spy on recordDecision to assert watch.aside ALREADY has PR #202 at the exact moment filtered_only commits!
+  let asideAlreadyPersistedAtDecisionTime = false
+  const origRecordDecision = h.rt.events.ledger.recordDecision
+  h.rt.events.ledger.recordDecision = async (dec, opts) => {
+    if (dec?.watchId === wOnly.id && dec?.outcome === 'filtered_only') {
+      const liveW = h.rt.events.router.getWatch(wOnly.id)
+      asideAlreadyPersistedAtDecisionTime = Boolean(
+        liveW?.aside?.items?.some(it => it.title?.includes('PR #202')),
+      )
+    }
+    return await origRecordDecision(dec, opts)
+  }
+  try {
+    const pollRes = await h.rt.events.probes.pollWatch(wOnly.id, { nowMs: Date.now() })
+    assert.equal(pollRes.ok, true)
+    assert.equal(pollRes.paused, true)
+  } finally {
+    h.rt.events.ledger.recordDecision = origRecordDecision
+  }
+  assert.equal(
+    asideAlreadyPersistedAtDecisionTime,
+    true,
+    'watch.aside MUST be durably persisted BEFORE terminal filtered_only ledger decision commits',
+  )
+
+  // Also test write failure during recordAside: filtered_only MUST NOT commit if watches.json fails!
+  const watchesPath = join(h.home, 'events', 'watches.json')
+  const origRecordAside = h.rt.events.router.recordAside
+  t.after(() => { h.rt.events.router.recordAside = origRecordAside })
+
+  const wOnly2 = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R16 only-aside failure retry watch',
+      kind: 'github',
+      target: { kind: 'bot', botId: 'b1' },
+      only: ['urgent'],
+      config: {
+        repo: 'acme/r16-only',
+        apiBase: ghR16Url,
+        watch: ['pr_state'],
+        maxPrs: 10,
+        tokenSecret: '',
+        fastPath: { coalesceMs: 0, maxPerHour: 1 },
+      },
+    },
+  })).value.watch
+  await h.rt.events.acceptEvent({
+    source: { kind: 'github', id: wOnly2.id, name: wOnly2.name },
+    eventType: 'github.pr.updated',
+    summary: 'urgent: consume quota 2',
+    dedupeKey: 'pr4697-r16-only2-quota',
+  }, { watch: h.rt.events.router.getWatch(wOnly2.id) })
+
+  const rtPath2 = join(h.home, 'events', 'runtime', `${wOnly2.id}.json`)
+  writeFileSync(rtPath2, JSON.stringify({
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '201': { number: 201, title: 'urgent: PR #201', state: 'open', merged: false, draft: false, headSha: 'r16sha201', url: 'https://github.com/acme/r16-only/pull/201', author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+      '202': { number: 202, title: 'chore: PR #202 filtered by only', state: 'open', merged: false, draft: false, headSha: 'r16sha202', url: 'https://github.com/acme/r16-only/pull/202', author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+    },
+  }, null, 2))
+  let blockOnce = true
+  h.rt.events.router.recordAside = (wid, ev, opts) => {
+    if (wid === wOnly2.id && blockOnce) {
+      blockOnce = false
+      const backupNow = readFileSync(watchesPath, 'utf8')
+      rmSync(watchesPath, { recursive: true, force: true })
+      mkdirSync(watchesPath, { recursive: true })
+      try {
+        return origRecordAside(wid, ev, opts)
+      } finally {
+        rmSync(watchesPath, { recursive: true, force: true })
+        writeFileSync(watchesPath, backupNow)
+      }
+    }
+    return origRecordAside(wid, ev, opts)
+  }
+  const failAsidePoll = await h.rt.events.probes.pollWatch(wOnly2.id, { nowMs: Date.now() })
+  assert.equal(failAsidePoll.ok, false, 'pollWatch must fail when primary recordAside fails on watches.json')
+  const ev202 = h.rt.events.ledger.listEvents({ limit: 50 }).find(e => e.watchId === wOnly2.id && e.summary?.includes('PR #202'))
+  assert.ok(ev202, 'PR #202 event was recorded before recordAside failed')
+  assert.equal(
+    h.rt.events.ledger.readEvent(ev202.id).decisions.some(d => d.watchId === wOnly2.id && d.outcome === 'filtered_only'),
+    false,
+    'filtered_only MUST NOT commit when recordAside threw before recordDecision',
+  )
+  assert.equal(
+    h.rt.events.router.getWatch(wOnly2.id)?.aside?.items?.some(it => it.title?.includes('PR #202')) ?? false,
+    false,
+    'failed recordAside did not partially pollute watch.aside',
+  )
+})
+
+// =============================================================================
+// PR #4697 R16-2 (P1-3): Single-target deliveryPlan stages pendingDeliveries so
+// attemptedSessionIds and targetAccepted receipts persist for crash recovery
+// =============================================================================
+test('PR4697-R16-2: single-target deliveryPlan stages pendingDeliveries with attemptedSessionIds and targetAccepted receipts for zero-duplicate crash recovery', async (t) => {
+  const h = createHost(t, { eventsConfig: { recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const wSingle = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R16 single-target staging watch',
+      kind: 'push',
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r16-single-stage' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+
+  let sawAttemptedInsideDeliver = false
+  const origDeliver = h.rt.deliver
+  let deliverCount = 0
+  h.rt.deliver = async (...args) => {
+    deliverCount += 1
+    const pendingNow = h.rt.events.router.listPendingDeliveries()
+    sawAttemptedInsideDeliver = pendingNow.some(
+      p => p.watchId === wSingle.id && Array.isArray(p.attemptedSessionIds) && p.attemptedSessionIds.includes('b1'),
+    )
+    return await origDeliver(...args)
+  }
+  t.after(() => { h.rt.deliver = origDeliver })
+
+  // Fail recordDecision ONCE right after target accepts so we verify persisted targetAccepted receipt
+  const origRecordDecision = h.rt.events.ledger.recordDecision
+  let failOnce = true
+  h.rt.events.ledger.recordDecision = async (dec, opts) => {
+    if (failOnce && dec?.watchId === wSingle.id && dec?.outcome === 'delivered') {
+      failOnce = false
+      throw Object.assign(new Error('transient ledger disk error'), { code: 'EIO' })
+    }
+    return await origRecordDecision(dec, opts)
+  }
+  t.after(() => { h.rt.events.ledger.recordDecision = origRecordDecision })
+
+  const acceptRes = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r16-single-stage', name: 'R16Single' },
+    eventType: 'ping',
+    summary: 'Single-target crash receipt event',
+    dedupeKey: 'pr4697-r16-single-1',
+  })
+  assert.equal(deliverCount, 1, 'initial delivery must run once')
+  assert.equal(
+    sawAttemptedInsideDeliver,
+    true,
+    'single-target delivery must already have staged pendingDeliveries with attemptedSessionIds before rt.deliver',
+  )
+
+  const dKey = h.rt.events.router.deliveryKeyOf(acceptRes.event.id, wSingle.id, 'bot:b1')
+  const pendingRec = h.rt.events.router.listPendingDeliveries().find(p => p.deliveryKey === dKey)
+  assert.ok(pendingRec, 'single-target pending receipt must remain on disk when recordDecision fails')
+  assert.ok(pendingRec.attemptedSessionIds?.includes('b1'), 'attemptedSessionIds must be persisted on pending receipt')
+  assert.equal(pendingRec.targetAccepted?.deliveryKey, dKey, 'targetAccepted.deliveryKey must match')
+  assert.equal(pendingRec.targetAccepted?.outcome, 'delivered', 'targetAccepted.outcome must be persisted')
+
+  // Simulate session rollover where queryDeliveryStatus cannot find the old session log:
+  // recovery MUST reconcile solely from persisted targetAccepted receipt with ZERO duplicate delivery!
+  const origQuery = h.rt.queryDeliveryStatus
+  h.rt.queryDeliveryStatus = async () => ({ status: 'not_found', consumed: false })
+  t.after(() => { h.rt.queryDeliveryStatus = origQuery })
+
+  h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
+  const rec = await h.rt.events.router.recoverPendingDeliveries()
+  assert.equal(rec.deferred, 0, 'recovery must settle cleanly from persisted targetAccepted receipt')
+  assert.equal(deliverCount, 1, 'recovery must NOT double-deliver single-target event')
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dKey), false)
+  assert.ok(
+    h.rt.events.ledger.readEvent(acceptRes.event.id).decisions.some(d => d.deliveryKey === dKey && d.outcome === 'delivered'),
+    'recovery must commit terminal delivered decision',
+  )
+})
+
+// =============================================================================
+// PR #4697 R16-3 (P1-4): Distinct scoped API principals never fold together in
+// coalesce or quiet-hours queues, and legacy mixed-principal batches enforce
+// createRecoveryAccessChecker per individual event
+// =============================================================================
+test('PR4697-R16-3: distinct API principals do not fold together in coalesce/deferred queues, and legacy mixed-principal batches check principal revocation per event', async (t) => {
+  const h = createHost(t, { eventsConfig: { recoveryRetryMs: 60_000, quietDrainMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const activeKeys = new Set(['k1_valid', 'k2_revokable'])
+  h.rt.apiPrincipalByKeyId = keyId => (
+    activeKeys.has(keyId)
+      ? { keyId, hasScope: () => true, canAccessBot: () => true }
+      : null
+  )
+  t.after(() => { delete h.rt.apiPrincipalByKeyId })
+
+  // --- Part A1: Coalescing watch with two distinct principals sharing entityKey ---
+  const wCoal = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R16 multi-principal coalesce watch',
+      kind: 'push',
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r16-mp-coal' }, fastPath: { coalesceMs: 60_000 } },
+    },
+  })).value.watch
+
+  const eC1 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r16-mp-coal', name: 'R16MP' },
+    eventType: 'job',
+    entityKey: 'shared-job-1',
+    summary: 'Authorized K1 coalesced event',
+    dedupeKey: 'pr4697-r16-mp-c1',
+    meta: { principalScoped: true, keyId: 'k1_valid' },
+  })
+  const eC2 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r16-mp-coal', name: 'R16MP' },
+    eventType: 'job',
+    entityKey: 'shared-job-1',
+    summary: 'Revokable K2 coalesced event',
+    dedupeKey: 'pr4697-r16-mp-c2',
+    meta: { principalScoped: true, keyId: 'k2_revokable' },
+  })
+  // Verify two distinct pending coalescing entries (NOT folded together!)
+  const coalPending = h.rt.events.router.listPendingDeliveries().filter(p => p.watchId === wCoal.id)
+  assert.equal(coalPending.length, 2, 'events from distinct scoped principals must NOT fold into one coalesce entry')
+
+  // Revoke k2 while k1 stays valid -> flush both
+  activeKeys.delete('k2_revokable')
+  await h.rt.events.router.recoverPendingDeliveries({ nowMs: Date.now() + 120_000 })
+  assert.ok(
+    h.rt.events.ledger.readEvent(eC1.event.id).decisions.some(d => d.watchId === wCoal.id && d.outcome === 'delivered'),
+    'authorized K1 coalesced event MUST be delivered when K2 is revoked',
+  )
+  assert.ok(
+    h.rt.events.ledger.readEvent(eC2.event.id).decisions.some(d => d.watchId === wCoal.id && d.outcome === 'denied_source_scope'),
+    'revoked K2 coalesced event MUST be denied_source_scope',
+  )
+
+  // --- Part A2: Quiet-hours deferred watch with two distinct principals sharing entityKey ---
+  activeKeys.add('k2_revokable')
+  const wDef = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R16 multi-principal quiet-hours defer watch',
+      kind: 'push',
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b2' },
+      config: {
+        match: { sourceId: 'r16-mp-defer' },
+        fastPath: {
+          coalesceMs: 0,
+          quietHours: { start: '00:00', end: '06:00', tz: 'UTC', action: 'defer' },
+        },
+      },
+    },
+  })).value.watch
+  const baseUtcDay = Date.now() - (Date.now() % 86_400_000)
+  const quietMs = baseUtcDay + (2 * 3_600_000)
+  const awakeMs = baseUtcDay + (10 * 3_600_000)
+  const eD1 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r16-mp-defer', name: 'R16MPD' },
+    eventType: 'job',
+    entityKey: 'shared-def-1',
+    summary: 'Authorized K1 deferred event',
+    dedupeKey: 'pr4697-r16-mp-d1',
+    meta: { principalScoped: true, keyId: 'k1_valid' },
+  }, { nowMs: quietMs })
+  const eD2 = await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r16-mp-defer', name: 'R16MPD' },
+    eventType: 'job',
+    entityKey: 'shared-def-1',
+    summary: 'Revokable K2 deferred event',
+    dedupeKey: 'pr4697-r16-mp-d2',
+    meta: { principalScoped: true, keyId: 'k2_revokable' },
+  }, { nowMs: quietMs })
+  activeKeys.delete('k2_revokable')
+  await h.rt.events.router.drainDeferred(awakeMs)
+  assert.ok(
+    h.rt.events.ledger.readEvent(eD1.event.id).decisions.some(d => d.watchId === wDef.id && d.outcome === 'delivered'),
+    'authorized K1 deferred event MUST be delivered when K2 is revoked',
+  )
+  assert.ok(
+    h.rt.events.ledger.readEvent(eD2.event.id).decisions.some(d => d.watchId === wDef.id && d.outcome === 'denied_source_scope'),
+    'revoked K2 deferred event MUST be denied_source_scope',
+  )
+
+  // --- Part B1 & B2: Legacy mixed-principal persisted coalesced batches in pending-deliveries.json ---
+  const wLegacy = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R16 legacy mixed-principal batch watch',
+      kind: 'push',
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r16-mp-legacy' }, fastPath: { coalesceMs: 60_000 } },
+    },
+  })).value.watch
+  const nowB = Date.now()
+  // Case B1: K1 (valid) folded under K2 (revoked) leader -> K2 denied, K1 promoted & delivered!
+  const evB1Valid = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r16-mp-legacy', name: 'R16Leg' },
+    eventType: 'job',
+    entityKey: 'leg-1',
+    summary: 'Legacy folded K1 valid',
+    dedupeKey: 'pr4697-r16-leg-b1-valid',
+    meta: { principalScoped: true, keyId: 'k1_valid' },
+  }, { nowMs: nowB })
+  const evB1Revoked = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r16-mp-legacy', name: 'R16Leg' },
+    eventType: 'job',
+    entityKey: 'leg-1',
+    summary: 'Legacy leader K2 revoked',
+    dedupeKey: 'pr4697-r16-leg-b1-revoked',
+    meta: { principalScoped: true, keyId: 'k2_revokable' },
+  }, { nowMs: nowB })
+  // Case B2: K2 (revoked) folded under K1 (valid) leader -> K2 denied (NOT coalesced_into!), K1 delivered!
+  const evB2Revoked = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r16-mp-legacy', name: 'R16Leg' },
+    eventType: 'job',
+    entityKey: 'leg-2',
+    summary: 'Legacy folded K2 revoked',
+    dedupeKey: 'pr4697-r16-leg-b2-revoked',
+    meta: { principalScoped: true, keyId: 'k2_revokable' },
+  }, { nowMs: nowB })
+  const evB2Valid = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r16-mp-legacy', name: 'R16Leg' },
+    eventType: 'job',
+    entityKey: 'leg-2',
+    summary: 'Legacy leader K1 valid',
+    dedupeKey: 'pr4697-r16-leg-b2-valid',
+    meta: { principalScoped: true, keyId: 'k1_valid' },
+  }, { nowMs: nowB })
+
+  const dkB1Valid = h.rt.events.router.deliveryKeyOf(evB1Valid.id, wLegacy.id, 'bot:b1')
+  const dkB1Revoked = h.rt.events.router.deliveryKeyOf(evB1Revoked.id, wLegacy.id, 'bot:b1')
+  const dkB2Revoked = h.rt.events.router.deliveryKeyOf(evB2Revoked.id, wLegacy.id, 'bot:b1')
+  const dkB2Valid = h.rt.events.router.deliveryKeyOf(evB2Valid.id, wLegacy.id, 'bot:b1')
+
+  const pendingPath = join(h.home, 'events', 'pending-deliveries.json')
+  writeFileSync(pendingPath, JSON.stringify([
+    {
+      deliveryKey: dkB1Revoked,
+      kind: 'coalescing',
+      coalesceKey: `${wLegacy.id}\u0000leg-1`,
+      eventId: evB1Revoked.id,
+      event: evB1Revoked,
+      watchId: wLegacy.id,
+      watchVersion: wLegacy.version,
+      mode: 'wake',
+      target: wLegacy.target,
+      isVirtual: false,
+      targetKey: 'bot:b1',
+      privateBotId: null,
+      coalescedCount: 2,
+      folded: [{ eventId: evB1Valid.id, deliveryKey: dkB1Valid, privateBotId: null, eventPrivateBotId: null }],
+      foldedDeliveryKeys: [dkB1Valid],
+      dueAt: nowB - 1000,
+      createdAt: nowB - 2000,
+      updatedAt: nowB - 1000,
+    },
+    {
+      deliveryKey: dkB2Valid,
+      kind: 'coalescing',
+      coalesceKey: `${wLegacy.id}\u0000leg-2`,
+      eventId: evB2Valid.id,
+      event: evB2Valid,
+      watchId: wLegacy.id,
+      watchVersion: wLegacy.version,
+      mode: 'wake',
+      target: wLegacy.target,
+      isVirtual: false,
+      targetKey: 'bot:b1',
+      privateBotId: null,
+      coalescedCount: 2,
+      folded: [{ eventId: evB2Revoked.id, deliveryKey: dkB2Revoked, privateBotId: null, eventPrivateBotId: null }],
+      foldedDeliveryKeys: [dkB2Revoked],
+      dueAt: nowB - 1000,
+      createdAt: nowB - 2000,
+      updatedAt: nowB - 1000,
+    },
+  ], null, 2))
+  h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
+  const recLeg = await h.rt.events.router.recoverPendingDeliveries({ nowMs: nowB + 5000 })
+  assert.equal(recLeg.deferred, 0)
+  // Case B1: K2 leader denied, K1 folded promoted and delivered!
+  assert.ok(h.rt.events.ledger.readEvent(evB1Revoked.id).decisions.some(d => d.deliveryKey === dkB1Revoked && d.outcome === 'denied_source_scope'))
+  assert.ok(h.rt.events.ledger.readEvent(evB1Valid.id).decisions.some(d => d.deliveryKey === dkB1Valid && d.outcome === 'delivered'))
+  // Case B2: K2 folded denied (NOT coalesced_into), K1 leader delivered!
+  const b2RevDecs = h.rt.events.ledger.readEvent(evB2Revoked.id).decisions
+  assert.ok(b2RevDecs.some(d => d.deliveryKey === dkB2Revoked && d.outcome === 'denied_source_scope'))
+  assert.equal(b2RevDecs.some(d => d.outcome === 'coalesced_into'), false, 'revoked folded event must NEVER be closed as coalesced_into')
+  assert.ok(h.rt.events.ledger.readEvent(evB2Valid.id).decisions.some(d => d.deliveryKey === dkB2Valid && d.outcome === 'delivered'))
+})
+
+// =============================================================================
+// PR #4697 R16-4 (P2-1 + P2-2 + P2-3):
+//   (1) markContextHandedOff with mismatched claimId never untracks another
+//       active claim's flight guard;
+//   (2) pollWatchdogInner ignores & prunes unowned non-team DSH sessions;
+//   (3) flushCoalescedEntry DLQ reconciliation records per-item folded outcomes
+//       BEFORE leader decision and omits distinct-outcome folded keys from leader
+// =============================================================================
+test('PR4697-R16-4: mismatched markContextHandedOff preserves live claim flight guard, watchdog prunes unowned non-team sessions, and coalesced DLQ reconciliation orders folded decisions before leader', async (t) => {
+  const h = createHost(t, { eventsConfig: { recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  // --- Part A (P2-1): mismatched markContextHandedOff must NOT strip active claim C2's flight guard ---
+  await h.call('events-watch-save', {
+    watch: {
+      name: 'R16 mismatched claim guard watch',
+      kind: 'push',
+      mode: 'context',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r16-claim-guard' }, fastPath: { coalesceMs: 0 } },
+    },
+  })
+  await h.rt.events.acceptEvent({
+    source: { kind: 'api', id: 'r16-claim-guard', name: 'R16CG' },
+    eventType: 'note',
+    summary: 'Protected context claim C2',
+    dedupeKey: 'pr4697-r16-cg-1',
+  })
+  const origQuery = h.rt.queryDeliveryStatus
+  h.rt.queryDeliveryStatus = async () => ({ status: 'not_found', consumed: false })
+  t.after(() => { h.rt.queryDeliveryStatus = origQuery })
+
+  const claim2 = h.rt.events.router.claimContextForSession('b1')
+  assert.equal(claim2.items.length, 1)
+  const itemId = claim2.items[0].id
+  // Stale call with unrelated claimId MUST return false AND leave C2's flight guard intact!
+  const staleRes = h.rt.events.router.markContextHandedOff('b1', 'cc_stale_unrelated_claim', [itemId])
+  assert.equal(staleRes, false)
+  const recAfterStale = await h.rt.events.router.reconcileContextClaims({ sessionId: 'b1' })
+  assert.equal(recAfterStale.released, 0, 'mismatched markContextHandedOff MUST NOT untrack live claim C2 flight guard')
+  // Cleanly hand off C2 with real claimId
+  assert.equal(h.rt.events.router.markContextHandedOff('b1', claim2.claimId, [itemId]), true)
+
+  // --- Part B (P2-2): pollWatchdogInner ignores and prunes unowned non-team DSH sessions ---
+  const wdGlobal = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R16 global watchdog',
+      kind: 'watchdog',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { stallMs: 1_000 },
+    },
+  })).value.watch
+  const t0 = Date.now()
+  for (const listener of h.ctx.listeners.get('session/event') ?? []) {
+    listener({ id: 'plain-non-team-dsh-session' }, { type: 'turn/start' })
+  }
+  for (const listener of h.ctx.listeners.get('agent/status') ?? []) {
+    listener({ agent: { id: 'plain-non-team-dsh-session' }, status: 'running' })
+  }
+  const wdRes = await h.rt.events.internal.pollWatch(wdGlobal.id, { nowMs: t0 + 120_000 })
+  assert.equal(wdRes.emitted, 0, 'pollWatchdogInner MUST ignore & prune unowned non-team DSH sessions')
+
+  // --- Part C (P2-3): flushCoalescedEntry records folded DLQ outcome BEFORE leader and omits distinct key ---
+  const wDlqOrd = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R16 DLQ order watch',
+      kind: 'push',
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b2' },
+      config: { match: { sourceId: 'r16-dlq-ord' }, fastPath: { coalesceMs: 60_000 } },
+    },
+  })).value.watch
+  const nowC = Date.now()
+  const evFold = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r16-dlq-ord', name: 'R16Ord' },
+    eventType: 'alert',
+    entityKey: 'ord-1',
+    summary: 'Folded item already in rate_limit DLQ',
+    dedupeKey: 'pr4697-r16-ord-fold',
+  }, { nowMs: nowC })
+  const evLead = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r16-dlq-ord', name: 'R16Ord' },
+    eventType: 'alert',
+    entityKey: 'ord-1',
+    summary: 'Leader item without DLQ',
+    dedupeKey: 'pr4697-r16-ord-lead',
+  }, { nowMs: nowC })
+  const dkFold = h.rt.events.router.deliveryKeyOf(evFold.id, wDlqOrd.id, 'bot:b2')
+  const dkLead = h.rt.events.router.deliveryKeyOf(evLead.id, wDlqOrd.id, 'bot:b2')
+
+  // Persist DLQ entry ONLY for folded item, disable watch so entry is ineligible, then recover
+  h.rt.events.router.recordDeadLetter(evFold, wDlqOrd, {
+    deliveryKey: dkFold,
+    pauseReason: 'rate_limit',
+    reason: 'rate limit',
+    nowMs: nowC,
+  })
+  await h.call('events-watch-toggle', { id: wDlqOrd.id, enabled: false })
+
+  const pendingPath = join(h.home, 'events', 'pending-deliveries.json')
+  writeFileSync(pendingPath, JSON.stringify([
+    {
+      deliveryKey: dkLead,
+      kind: 'coalescing',
+      coalesceKey: `${wDlqOrd.id}\u0000ord-1`,
+      eventId: evLead.id,
+      event: evLead,
+      watchId: wDlqOrd.id,
+      watchVersion: wDlqOrd.version,
+      mode: 'wake',
+      target: wDlqOrd.target,
+      isVirtual: false,
+      targetKey: 'bot:b2',
+      privateBotId: null,
+      coalescedCount: 2,
+      folded: [{ eventId: evFold.id, deliveryKey: dkFold, privateBotId: null, eventPrivateBotId: null }],
+      foldedDeliveryKeys: [dkFold],
+      dueAt: nowC - 1000,
+      createdAt: nowC - 2000,
+      updatedAt: nowC - 1000,
+    },
+  ], null, 2))
+  h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
+
+  const recordedOrder = []
+  const origRecDec = h.rt.events.ledger.recordDecision
+  h.rt.events.ledger.recordDecision = async (dec, opts) => {
+    if (dec?.watchId === wDlqOrd.id) {
+      recordedOrder.push({ deliveryKey: dec.deliveryKey, outcome: dec.outcome, foldedDeliveryKeys: dec.foldedDeliveryKeys ?? null })
+    }
+    return await origRecDec(dec, opts)
+  }
+  try {
+    await h.rt.events.router.recoverPendingDeliveries({ nowMs: nowC + 5000 })
+  } finally {
+    h.rt.events.ledger.recordDecision = origRecDec
+  }
+  assert.equal(recordedOrder.length, 2, 'must record both folded paused_rate_limit and leader skipped_stale_watch')
+  assert.equal(recordedOrder[0].deliveryKey, dkFold, 'folded DLQ decision MUST commit BEFORE leader decision')
+  assert.equal(recordedOrder[0].outcome, 'paused_rate_limit')
+  assert.equal(recordedOrder[1].deliveryKey, dkLead)
+  assert.equal(recordedOrder[1].outcome, 'skipped_stale_watch')
+  assert.equal(
+    recordedOrder[1].foldedDeliveryKeys?.includes(dkFold) ?? false,
+    false,
+    'leader skipped_stale_watch MUST NOT include distinct-outcome DLQ folded key in foldedDeliveryKeys',
   )
 })

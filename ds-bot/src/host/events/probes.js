@@ -2746,6 +2746,10 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
     // Work on a deep clone during probing so any mid-poll API failure NEVER persists
     // mutated cursors/seen-sets/trackedPrs for events that were never delivered.
     const workingRtState = structuredClone(rtState)
+    let deliveredCount = 0
+    let pollPauseReason = null
+    let pollPauseDetail = null
+    let trailingDeadLettered = 0
 
     try {
       let result
@@ -2764,10 +2768,6 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
       }
 
       // Commit-after-intake: deliver every emitted event BEFORE persisting cursor/runtime state.
-      let deliveredCount = 0
-      let pollPauseReason = null
-      let pollPauseDetail = null
-      let trailingDeadLettered = 0
       for (let i = 0; i < result.events.length; i += 1) {
         const ev = result.events[i]
         if (!isTokenValid(token)) {
@@ -2876,10 +2876,21 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
         return { ok: false, skipped: 'stale_lease', emitted: 0 }
       }
       const liveWatch = router.getWatch(id)
+      const msg = String(rt.redactSecrets?.(error?.message ?? String(error)) ?? error?.message ?? error).slice(0, 300)
+      const pausedByThisPoll = Boolean(
+        liveWatch
+        && pollPauseReason
+        && liveWatch.status === 'paused'
+        && liveWatch.pauseReason === pollPauseReason
+        && liveWatch.version === startVersion + 1,
+      )
+      if (pausedByThisPoll) {
+        if (!manual) rt.warn?.('ds-bot: external watch %s (%s) paused trailing-event preservation error: %s', watchObj.name, watchObj.id, msg)
+        return { ok: false, error: msg, paused: true, pauseReason: pollPauseReason, emitted: deliveredCount, watch: liveWatch }
+      }
       if (!liveWatch || liveWatch.version !== startVersion) {
         return { ok: true, skipped: 'stale_watch', emitted: 0, watch: liveWatch }
       }
-      const msg = String(rt.redactSecrets?.(error?.message ?? String(error)) ?? error?.message ?? error).slice(0, 300)
       rtState.lastError = msg
       if (error?.authRevoked === true) {
         rtState.pausedReason = `Authorization revoked: ${msg}`
