@@ -223,7 +223,12 @@ function TokenPanel({ connector, actions, run, onDone = null, busy = false }) {
   const isKey = connector.auth?.kind === 'key'
   const connect = () => {
     if (busy || token.trim() === '') return
-    void run(isKey ? actions.connectorConnect(connector.id, { key: token.trim() }) : actions.connectorConnect(connector.id, { token: token.trim() }), () => { setToken(''); onDone?.() })
+    void run(isKey ? actions.connectorConnect(connector.id, { key: token.trim() }) : actions.connectorConnect(connector.id, { token: token.trim() }), (view) => {
+      // The host answers a key that did not work with the app's error: it stays, to be corrected.
+      if (view?.connectors?.find(entry => entry.id === connector.id)?.state === 'error') return
+      setToken('')
+      onDone?.()
+    })
   }
   return h('div', { className: 'bt-connector-form' },
     h('label', { className: 'bt-q-field bt-secret-field' }, h(MaskedInput, { value: token, onChange: setToken, onEnter: connect, label: isKey ? t('{name} key', { name: connector.name }) : t('{name} token', { name: connector.name }), autoFocus: true })),
@@ -507,7 +512,7 @@ export function ConnectorRow({ connector, actions, readOnly = false, onUseLocal 
   else if (installingCli) actionsNode = button(t('Cancel'), () => void run(actions.connectorCancel(connector.id)))
   else if (isDualSetup) actionsNode = on ? button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id))) : null
   else if (connector.state === 'needs-sign-in') actionsNode = [button(t('Sign in again'), signIn, detail), button(t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
-  else if (connector.state === 'error') actionsNode = [button(t('Try again'), connector.auth?.kind === 'cli' || (connector.auth?.kind === 'oauth' && connector.readOnly === undefined) ? signIn : () => void run(actions.connectorRetry(connector.id)), detail), button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
+  else if (connector.state === 'error') actionsNode = [button(t('Try again'), connector.auth?.kind === 'cli' || (connector.auth?.kind === 'oauth' && signsInAgain(connector)) ? signIn : () => void run(actions.connectorRetry(connector.id)), detail), button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))]
   else if (on) actionsNode = button(connector.custom ? t('Remove') : t('Disconnect'), () => void run(actions.connectorDisconnect(connector.id)))
   else {
     actionsNode = [
@@ -696,7 +701,7 @@ export function mailDiagnostics(code, provider) {
 // The add form opens under the Mailbox catalog row. While the host verifies the
 // login every field is disabled, so a second click cannot add twice; a good add
 // closes the form and drops what was typed.
-function MailForm({ mail, actions, onClose, cancelable = true }) {
+function MailForm({ mail, actions, onClose, cancelable = true, onSigning = null }) {
   const [fields, setFields] = useState({ address: '', password: '', provider: '', imapHost: '', smtpHost: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -722,7 +727,10 @@ function MailForm({ mail, actions, onClose, cancelable = true }) {
     void navigator.clipboard?.writeText(mailDiagnostics(error.code, error.provider)).then(() => setCopies(n => n + 1), () => {})
   }
   const add = () => go(() => actions.mailAccountAdd({ address: fields.address.trim(), password: fields.password, provider: chosen, imapHost: fields.imapHost.trim(), smtpHost: fields.smtpHost.trim() }), onClose)
-  const signInWithGoogle = () => go(() => actions.mailAccountAdd({ address: fields.address.trim(), google: true }), onClose)
+  const signInWithGoogle = () => go(async () => {
+    onSigning?.(true)
+    try { return await actions.mailAccountAdd({ address: fields.address.trim(), google: true }) } finally { onSigning?.(false) }
+  }, onClose)
   const input = (key, label, extra = {}) => h('input', { className: 'bt-input', 'aria-label': label, placeholder: label, value: fields[key], autoComplete: 'off', spellCheck: false, disabled: busy, onChange: e => set(key, e.target.value), ...extra })
   return h('div', { className: 'bt-connector-form bt-mail-form' },
     h(Segmented, { label: t('Provider'), value: chosen, className: 'bt-mail-seg' },
@@ -870,6 +878,9 @@ export function mailboxOf(mail) {
 
 export const connectAppsOf = roster => [mailboxOf(roster?.connectors?.mail), ...(roster?.connectors?.connectors ?? []).filter(entry => entry.id !== 'mail')]
 
+// Without a credential, or after a sign-in that failed, there is nothing to retry with.
+const signsInAgain = app => app.readOnly === undefined || app.signInFailed === true
+
 const isAllowlisted = app => Boolean(app.auth?.allowlist && !app.auth.client?.id)
 
 // What has to be filled in before this app can connect, or null when a click is enough.
@@ -899,7 +910,7 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
   // `signing`: the task leads to a sign-in, so closing the dialog before its page is ready ends it.
   const run = (task, after, failed, signing = false) => {
     const key = live.current?.key
-    patch(key, { busy: true, error: null, signing, ...(signing ? { asked: true } : {}) })
+    patch(key, { busy: true, error: null, signing })
     return Promise.resolve(task).then((value) => {
       if (live.current?.key === key && live.current.quiet) setLive(null)
       after?.(value)
@@ -912,8 +923,7 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
   const go = (app) => {
     const auth = app.auth ?? {}
     if (auth.kind === 'cli') return signIn(app, { mode: 'cli' })
-    // Without a credential, or after a sign-in that failed, there is nothing to retry with: it signs in again.
-    if (auth.kind === 'oauth' && (app.state !== 'error' || app.readOnly === undefined || live.current?.asked)) return signIn(app)
+    if (auth.kind === 'oauth' && (app.state !== 'error' || signsInAgain(app))) return signIn(app)
     if (app.state === 'error') return void run(actions.connectorRetry(app.id))
     return void run(actions.connectorConnect(app.id, {}))
   }
@@ -926,7 +936,7 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     const quiet = rows && !app.pending && form === null && !['oauth', 'cli'].includes(app.auth?.kind) && app.state === 'off'
     // A saved key may be fine and the server was away: try it before asking for another.
     const saved = form === 'token' && app.state === 'error' && (app.auth.kind === 'key' || app.readOnly !== undefined)
-    setLive({ id: app.id, key: seq.current, form, quiet, retrying: saved, asked: Boolean(app.pending), busy: false, error: null })
+    setLive({ id: app.id, key: seq.current, form, quiet, retrying: saved, busy: false, error: null })
     // The client form belongs to the attempt that is already waiting; a new one would
     // change the redirect address the user may have registered.
     if (app.pending || app.state === 'needs-client' || (form !== null && !saved) || app.cli?.setup) return
@@ -951,6 +961,8 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     app, mail, actions, run,
     onStart: () => app && go(app),
     onForm: form => patch(live.current?.key, { form, error: null }),
+    // The mail form sends its own request; closing the dialog has to end that one too.
+    onSigning: (key, on) => patch(key, { busy: on, signing: on }),
     onClose: () => close(),
     onCancel: () => close(true),
     onUseLocal: onUseLocal ? (local) => { setLive(null); onUseLocal(local) } : null,
@@ -958,11 +970,11 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
   return { start, dialog, open: flow !== null, busyId: flow?.busy ? flow.id : null }
 }
 
-function ConnectDialog({ flow, app, mail, actions, run, onStart, onForm, onClose, onCancel, onUseLocal }) {
+function ConnectDialog({ flow, app, mail, actions, run, onStart, onForm, onSigning, onClose, onCancel, onUseLocal }) {
   // One object per change: useLinger stores what it is given and renders again for a new one.
   const current = useMemo(() => flow === null ? null : { flow, app }, [flow, app])
   const [shown, leaving] = useLinger(current, 160)
-  return shown ? h(ConnectSteps, { key: shown.flow.key, ...shown, leaving, mail, actions, run, onStart, onForm, onClose, onCancel, onUseLocal }) : null
+  return shown ? h(ConnectSteps, { key: shown.flow.key, ...shown, leaving, mail, actions, run, onStart, onForm, onSigning, onClose, onCancel, onUseLocal }) : null
 }
 
 function connectStep(app, flow) {
@@ -976,7 +988,7 @@ function connectStep(app, flow) {
   return 'stopped'
 }
 
-function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm, onClose, onCancel, onUseLocal }) {
+function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm, onSigning, onClose, onCancel, onUseLocal }) {
   const [xMode, setXMode] = useState(app.mode === 'api' || app.mode === 'oauth' || app.pending?.kind === 'browser' ? 'api' : 'cli')
   const [pasting, setPasting] = useState(false)
   const [left, setLeft] = useState(visitedPage)
@@ -1028,7 +1040,7 @@ function ConnectSteps({ flow, app, leaving, mail, actions, run, onStart, onForm,
   } else if (step === 'client') content = h(ClientPanel, { connector: app, actions, run, onCancel, busy: flow.busy })
   else if (step === 'token') content = h(TokenPanel, { connector: app, actions, run, busy: flow.busy })
   else if (step === 'allowlist') content = h(AllowlistPanel, { connector: app, onUseLocal })
-  else if (step === 'mail') content = h(MailForm, { mail, actions, cancelable: false, onClose: () => {} })
+  else if (step === 'mail') content = h(MailForm, { mail, actions, cancelable: false, onClose: () => {}, onSigning: on => onSigning(flow.key, on) })
   else if (step === 'cli') content = h(CliPanel, { connector: app, actions, run, onCliConnect: onStart, readOnly: false, busy: flow.busy, xMode, onModeChange: setXMode })
   return h(Dialog, {
     portal: true,
@@ -1133,6 +1145,7 @@ function ConnectorRequest({ sessionId, bot, request, roster, actions, inline = f
   const { start, dialog, open } = useConnect({ apps, mail, actions, readOnly: Boolean(roster?.readOnly) })
   const app = apps.find(entry => entry.id === request.connectorId)
   useEffect(() => { onOpen?.(open) }, [open])
+  useEffect(() => () => { onOpen?.(false) }, [])
   const card = hidden ? h(CellEmpty) : h('div', { className: 'bt-q-inline' }, request.status === 'pending'
     ? h(ConnectorCard, { sessionId, bot, request, actions, inline, onConnect: app ? () => start(app) : null })
     : h(SettledConnector, { bot, request }))

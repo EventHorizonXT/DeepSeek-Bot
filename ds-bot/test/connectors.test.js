@@ -260,8 +260,11 @@ test('the same key sent again clears an old refusal of a running connector', asy
   const connect = async () => (await call(ctx, 'connector-connect', { id: 'amap', key: 'good-key' })).value.connectors.find(row => row.id === 'amap').state
   assert.equal(await connect(), 'ready')
   rt.connectorsInternals.statuses.set('amap', { state: 'needs-sign-in', error: 'Sign in again', owner: 'refresh' })
+  const request = { id: 'r1', connectorId: 'amap', status: 'pending' }
+  rt.state.connectorRequests = { m1: [request] }
   assert.equal(await connect(), 'ready')
   assert.equal(mounts.length, 1)
+  assert.equal(request.status, 'connected', 'the Bot that asked for it hears about it')
 })
 
 test('a new key replaces one that was refused and connects at once', async (t) => {

@@ -429,7 +429,8 @@ export function install(rt) {
     const fp = await fingerprint(id)
     if (mounts.get(id)?.fp === fp) return
     await unmount(id)
-    statuses.set(id, { state: 'connecting', owner: 'mount' })
+    // A sign-in that waits for the user keeps its own state.
+    if (!pendings.has(id)) statuses.set(id, { state: 'connecting', owner: 'mount' })
     const credential = credentialKey(id)
     try {
       const plugin = await loadMcpPlugin()
@@ -449,7 +450,7 @@ export function install(rt) {
       if (stopped || !hasCredential(id)) return
       const message = plainReason(entryFor(id), error)
       mounts.set(id, { fp, credential, error: message })
-      if (statuses.get(id)?.state !== 'needs-sign-in') {
+      if (statuses.get(id)?.state !== 'needs-sign-in' && !pendings.has(id)) {
         statuses.set(id, { state: 'error', error: message, owner: 'mount' })
       }
       rt.warn('ds-bot: connector %s failed: %s', id, reason(error))
@@ -684,11 +685,11 @@ export function install(rt) {
 
   // Starts the one connector the user is connecting. The others keep their tools, and a
   // server that is down does not hold up the answer.
-  const startOne = id => enqueue(async () => {
+  const startOne = (id, wanted = () => true) => enqueue(async () => {
     // Mail and X run their own engines; there is no MCP server to start.
     if (stopped || id === 'mail' || id === 'x') return
     await resolveConnectorSecrets(id)
-    await restartMount(id)
+    if (wanted()) await restartMount(id)
   })
 
   // After a credential was saved. Saving one already starts the connector, so a mount that
@@ -703,6 +704,8 @@ export function install(rt) {
     // A newer sign-in, or a refresh this credential was refused for, keeps its own state.
     const status = statuses.get(id)
     if (status?.owner === 'mount' || status === before.status) statuses.delete(id)
+    // It kept running, so no mount tells the Bots that asked for it.
+    if (running && connectorState(id).state === 'ready') void settleRequests(id)
   })
 
   function remount(id, shouldRetry) {
@@ -1198,6 +1201,7 @@ export function install(rt) {
     if (pendings.has(id)) await endPending(id)
     if (isCatalogCapabilityCollision(id)) throw capabilityCollisionError(id)
     if (!matchesEntryIdentity(entry, entryFor(id))) throw new Error('No such connector')
+    retries.delete(id)
     const marker = { previousStatus, expectedEntry: entry }
     pendings.set(id, marker)
     statuses.set(id, { state: 'connecting', owner: 'sign-in' })
@@ -1709,6 +1713,8 @@ export function install(rt) {
       auth: entry.auth,
       state: state_,
       ...(error !== undefined ? { error } : {}),
+      // Its saved credential, if any, is not what failed: Try again signs in.
+      ...(state_ === 'error' && statuses.get(entry.id)?.owner === 'sign-in' ? { signInFailed: true } : {}),
       account: saved?.account ?? (id => id === 'github' ? saved?.login : undefined)(entry.id) ?? null,
       // Signing in rewrites a row's auth to OAuth, so an added remote server asks about
       // read-only by what it has (an address) rather than by how it signs in; a catalog
@@ -1798,7 +1804,7 @@ export function install(rt) {
     return connectorsView()
   }
 
-  // The latest Try again of each connector; a cancel forgets it.
+  // The latest Try again of each connector; a cancel, a new sign-in or removal forgets it.
   const retries = new Map()
 
   const endpoints = {
@@ -1813,6 +1819,8 @@ export function install(rt) {
         await xApi.connect(body)
         return connectorsView()
       }
+      // What the user does now replaces a Try again that is still on its way.
+      retries.delete(entry.id)
       const before = snapshot(entry.id)
       if (entry.auth.kind === 'none') {
         await saveState(entry.id, { connectedAt: Date.now() })
@@ -1876,6 +1884,8 @@ export function install(rt) {
         await xApi.retry()
         return connectorsView()
       }
+      // A sign-in that waits for the user is already the newer try.
+      if (pendings.has(entry.id)) return connectorsView()
       // The sign-in may not have been found when the address was added: the server was away.
       const attempt = {}
       retries.set(entry.id, attempt)
@@ -1904,7 +1914,7 @@ export function install(rt) {
         if (!current() || entryFor(entry.id) === undefined) return connectorsView()
         statuses.delete(entry.id)
         await rt.loadSecrets()
-        await startOne(entry.id)
+        await startOne(entry.id, current)
         return connectorsView()
       } finally {
         if (current()) retries.delete(entry.id)

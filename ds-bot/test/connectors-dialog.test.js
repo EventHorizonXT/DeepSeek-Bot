@@ -266,9 +266,13 @@ test('Try again after a failed new sign-in signs in, though an old credential is
   const actions = { connectorConnect: () => { calls.push('connect'); return Promise.resolve({ connectors: [] }) }, connectorRetry: () => { calls.push('retry'); return Promise.resolve({ connectors: [] }) } }
   await connectors(ui, { ...acme, readOnly: false, state: 'needs-sign-in' }, actions)
   await ui.click('Sign in again')
-  await connectors(ui, { ...acme, readOnly: false, state: 'error', error: 'refused' }, actions)
+  await connectors(ui, { ...acme, readOnly: false, state: 'error', error: 'refused', signInFailed: true }, actions)
   await act(async () => { ui.$('.bt-cx .bt-send').click() })
   assert.deepEqual(calls, ['connect', 'connect'])
+  // Signed in this time, but the tools did not load: the new credential is good.
+  await connectors(ui, { ...acme, readOnly: false, state: 'error', error: 'away' }, actions)
+  await act(async () => { ui.$('.bt-cx .bt-send').click() })
+  assert.deepEqual(calls, ['connect', 'connect', 'retry'])
 })
 
 test('closing the dialog while Grok CLI starts to install ends it', async (t) => {
@@ -280,4 +284,30 @@ test('closing the dialog while Grok CLI starts to install ends it', async (t) =>
   await ui.click('Install Grok CLI')
   await ui.click('Close')
   assert.deepEqual(calls, [['connect', true], ['cancel', 'x']])
+})
+
+test('a key that did not work stays in the field', async (t) => {
+  const ui = mount(t)
+  const row = { id: 'amap', name: 'Amap', category: 'search', about: '', auth: { kind: 'key' }, state: 'off', offFor: [], tools: 0 }
+  let state = 'error'
+  const actions = { connectorConnect: () => Promise.resolve({ connectors: [{ ...row, state }] }) }
+  await connectors(ui, row, actions)
+  await ui.click('Connect Amap')
+  await type(ui.$('.bt-cx input'), 'a-key')
+  await act(async () => { ui.$('.bt-cx .bt-send').click() })
+  assert.equal(ui.$('.bt-cx input').value, 'a-key')
+  state = 'ready'
+  await act(async () => { ui.$('.bt-cx .bt-send').click() })
+  assert.equal(ui.$('.bt-cx input').value, '')
+})
+
+test('closing the dialog before Google has a sign-in page ends that sign-in', async (t) => {
+  const ui = mount(t)
+  const calls = []
+  await ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: [], mail: { accounts: [], google: true } } }, actions: { mailAccountAdd: () => { calls.push('add'); return new Promise(() => {}) }, connectorCancel: (id) => { calls.push(id); return Promise.resolve() } } }))
+  await ui.click('Connect Mailbox')
+  await ui.click('Gmail')
+  await ui.click('Sign in with Google')
+  await ui.click('Close')
+  assert.deepEqual(calls, ['add', 'mail'])
 })

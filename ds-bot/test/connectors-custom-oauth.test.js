@@ -32,6 +32,10 @@ const AS = {
   grant_types_supported: ['authorization_code', 'refresh_token'],
   code_challenge_methods_supported: ['S256'],
 }
+// Registers clients too: another test file running at the same time may hold the fixed
+// callback port, and without it the client metadata document cannot be used.
+const isSignInPage = url => url.includes('oauth-authorization-server') || url === AS.registration_endpoint
+const signInPage = (url, init) => url === AS.registration_endpoint ? json({ client_id: 'registered', ...JSON.parse(init.body) }, 201) : json(AS)
 
 test('an added server signs in with OAuth, and the ones added before do not change', async (t) => {
   const home = teamHome({ connectors: { legacy: { custom: { name: 'Legacy', url: 'https://legacy.test/mcp', headers: { 'X-Team': 'one' } } } } })
@@ -62,7 +66,7 @@ test('an added server signs in with OAuth, and the ones added before do not chan
     if (local(url)) return real(url, init)
     url = String(url?.url ?? url)
     seen.push(url)
-    if (url.includes('oauth-authorization-server')) return json(AS)
+    if (isSignInPage(url)) return signInPage(url, init)
     if (url === 'https://as.test/token') return json({ access_token: 'AT-SIMULAR', refresh_token: 'RT-SIMULAR', token_type: 'Bearer', expires_in: 3600 })
     return new Response('', { status: 401 })
   }
@@ -73,7 +77,7 @@ test('an added server signs in with OAuth, and the ones added before do not chan
   assert.ok(seen.includes('https://mcp.box.simular.ai/mcp'), 'discovery probes the address the user typed')
   const pending = rt.connectorsInternals.pendings.get(id)
   assert.equal(pending.kind, 'browser')
-  assert.equal(new URL(pending.row.url).searchParams.get('client_id'), oauth.CIMD_CLIENT_ID)
+  assert.equal(new URL(pending.row.url).searchParams.get('client_id'), pending.fixed ? oauth.CIMD_CLIENT_ID : 'registered')
   // The prospective pin stays on the pending attempt in memory until sign-in completes,
   // so cancelling never writes unverified OAuth state to disk.
   assert.equal(rt.state.connectors[id].oauth, undefined, 'pin is not persisted before authorization completes')
@@ -165,7 +169,7 @@ test('an address added with oauth auto signs in only when its server asks for it
     }
     // Refuses the request but names no sign-in: it wants a header of its own.
     if (url.startsWith('https://header.test')) return new Response('', { status: url.endsWith('/mcp') ? 401 : 404 })
-    if (url.includes('oauth-authorization-server')) return json(AS)
+    if (isSignInPage(url)) return signInPage(url, init)
     const scheme = { 'https://basic.test': 'Basic realm="Bearer wall"', 'https://both.test': 'Basic realm="x", Bearer' }[new URL(url).origin]
     return new Response('', { status: 401, headers: scheme ? { 'www-authenticate': scheme } : {} })
   }
@@ -202,7 +206,7 @@ test('a sign-in that could not be found when the server was added is found by Tr
     if (url.startsWith('http://127.0.0.1:')) return real(url, init)
     if (away) throw new Error('unreachable')
     if (url.includes('oauth-protected-resource')) return url.includes('strict.test') ? json({ resource: 'https://strict.test/mcp', authorization_servers: ['https://as.test'] }) : new Response('', { status: 404 })
-    if (url.includes('oauth-authorization-server')) return json(AS)
+    if (isSignInPage(url)) return signInPage(url, init)
     // One server refuses only a well-formed request, the others are not about signing in.
     if (url.includes('strict.test')) return new Response('', { status: JSON.parse(init.body).method === 'initialize' ? 403 : 400 })
     if (url.includes('plain.test')) return new Response('', { status: 400 })
@@ -246,7 +250,7 @@ for (const [what, during, left] of [
     if (away) throw new Error('unreachable')
     asked.resolve()
     await gate.promise
-    return url.includes('oauth-authorization-server') ? json(AS) : new Response('', { status: 401 })
+    return isSignInPage(url) ? signInPage(url, init) : new Response('', { status: 401 })
   }
   t.after(() => { globalThis.fetch = real })
   const home = teamHome()
@@ -276,7 +280,7 @@ test('Try again on a removed server leaves the one added under its name alone', 
     if (url.startsWith('http://127.0.0.1:')) return real(url, init)
     if (away) throw new Error('unreachable')
     if (url.includes('old.test')) { asked.resolve(); await gate.promise; return new Response('', { status: 404 }) }
-    return url.includes('oauth-authorization-server') ? json(AS) : new Response('', { status: 401 })
+    return isSignInPage(url) ? signInPage(url, init) : new Response('', { status: 401 })
   }
   t.after(() => { globalThis.fetch = real })
   const home = teamHome()
@@ -297,6 +301,44 @@ test('Try again on a removed server leaves the one added under its name alone', 
   const row = (await rt.connectorsView()).connectors.find(entry => entry.id === id)
   assert.equal(row.state, 'connecting')
   assert.equal(row.pending.kind, 'browser')
+  await rt.connectorEndpoint('connector-cancel', { id })
+})
+
+test('a sign-in started during Try again is not replaced by it', async (t) => {
+  const real = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    url = String(url?.url ?? url)
+    if (url.startsWith('http://127.0.0.1:')) return real(url, init)
+    return isSignInPage(url) ? signInPage(url, init) : new Response('', { status: 401 })
+  }
+  t.after(() => { globalThis.fetch = real })
+  const home = teamHome()
+  const ctx = fakeContext()
+  const rt = createRuntime(ctx, { home, github: false })
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true }) })
+  await rt.load()
+  const { created: id } = await rt.connectorEndpoint('connector-add', { name: 'Busy', url: 'https://busy.test/mcp', oauth: true })
+  await rt.secretEndpoint('secret-set', { name: `CONNECTOR_${id.toUpperCase()}_TOKEN`, value: 'AT-OLD', scope: [] })
+  rt.connectorsInternals.statuses.set(id, { state: 'error', error: 'away', owner: 'mount' })
+  const load = rt.loadSecrets
+  const waiting = Promise.withResolvers()
+  const gate = Promise.withResolvers()
+  // Try again has forgotten the old error by the time it asks for the credential.
+  rt.loadSecrets = async (...args) => {
+    if (!rt.connectorsInternals.statuses.has(id)) { rt.loadSecrets = load; waiting.resolve(); await gate.promise }
+    return load(...args)
+  }
+  const retry = rt.connectorEndpoint('connector-retry', { id })
+  await waiting.promise
+  await rt.connectorEndpoint('connector-connect', { id })
+  gate.resolve()
+  await retry
+  const row = (await rt.connectorsView()).connectors.find(entry => entry.id === id)
+  assert.equal(row.state, 'connecting')
+  assert.equal(row.pending.kind, 'browser')
+  assert.equal(rt.connectorsInternals.statuses.get(id).owner, 'sign-in')
+  await rt.connectorEndpoint('connector-retry', { id })
+  assert.equal(rt.connectorsInternals.statuses.get(id).owner, 'sign-in', 'nor by one that comes later')
   await rt.connectorEndpoint('connector-cancel', { id })
 })
 
