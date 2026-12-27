@@ -16,11 +16,11 @@ import { memorySummaryText } from '../team/memory.ts'
 import { avatarPhoto } from '../team/avatar-photo.ts'
 import { botMarkState, isTopBlockInView } from '../team/mark-state.ts'
 import { MarksShown } from '../ui/avatar/LiveMark.tsx'
-import { t, timeLabel, weekdayShort } from '../ui/i18n.ts'
+import { messageClock, t, timeLabel, weekdayShort } from '../ui/i18n.ts'
 import { roomTitle } from '../ui/phrases.ts'
 import { BottomSheet } from '../ui/bottom-sheet.tsx'
 import { Button, ChoiceRow, ErrorNote, Field, InputRow, Page, PageScroll, PAGE_INSET, RadioRow, Row, Section, Segmented, SwitchRow } from '../ui/form.tsx'
-import { CheckIcon, ChevronRightIcon, FolderIcon, GearIcon, PauseIcon, PlayIcon, TrashIcon } from '../ui/icons.tsx'
+import { CheckIcon, ChevronRightIcon, CloseIcon, FolderIcon, GearIcon, PauseIcon, PlayIcon, TrashIcon } from '../ui/icons.tsx'
 import { IconButton, Press } from '../ui/press.tsx'
 import { TopBar } from '../ui/top-bar.tsx'
 import { lookOf, PICKER_SHAPES, SHAPES as CHARACTERS } from '../../../ds-bot/src/shared/characters.js'
@@ -154,6 +154,7 @@ export function BotDetails({ route, navigation }: any) {
           <Row label={t('Browser')} onPress={() => navigation.navigate('BotBrowser', { bot })} />
           <ScheduleRow bot={bot} onOpen={() => navigation.navigate('Schedules', { botId: bot.id, name: bot.name, sessionId: bot.sessionId })} />
         </Section>
+        <Duty bot={bot} disabled={busy || Boolean(team?.readOnly)} run={run} onEdit={() => navigation.navigate('BotEdit', { botId: bot.id })} />
         <Section label={t('Records')}>
           {team?.memory === false ? null : <MemoryRow bot={bot} onOpen={() => navigation.navigate('Memory', { id: bot.id, name: bot.name, group: false })} />}
           <UsageRow bot={bot} onOpen={() => navigation.navigate('Usage', { botId: bot.id, name: bot.name, sessionId: bot.sessionId })} />
@@ -181,10 +182,10 @@ function Identity({ name, under }: { name: string; under?: string }) {
 }
 
 // What a Bot is told, or a group is reminded of: the first lines, and the way to edit them.
-function Paragraph({ text, empty, onPress }: { text?: string; empty: string; onPress: () => void }) {
+function Paragraph({ text, empty, disabled, onPress }: { text?: string; empty: string; disabled?: boolean; onPress: () => void }) {
   const { p } = useTheme()
   return (
-    <Press onPress={onPress} style={styles.paragraph}>
+    <Press accessibilityRole="button" disabled={disabled} onPress={onPress} style={styles.paragraph}>
       <Text style={[typeScale.rowPreview, { color: text ? p.ink : p.ink3 }]} numberOfLines={5}>{text || empty}</Text>
     </Press>
   )
@@ -239,7 +240,7 @@ function MemoryRow({ bot, onOpen }: { bot: Bot; onOpen: () => void }) {
 
 const formatTokens = (count: number) => (count >= 1e6 ? `${(count / 1e6).toFixed(1)}M` : count >= 1e3 ? `${(count / 1e3).toFixed(1)}K` : String(count))
 
-// text.js usageOf: every prompt-side bucket plus output, and the cache hit share.
+// bot-figures.js usageOf: every prompt-side bucket plus output, and the cache hit share.
 function UsageRow({ bot, onOpen }: { bot: Bot; onOpen: () => void }) {
   const { call, team } = useTeam()
   const [text, setText] = useState('')
@@ -269,6 +270,27 @@ function ScheduleRow({ bot, onOpen }: { bot: Bot; onOpen: () => void }) {
   const tasks = view?.available ? (view.tasks ?? []).filter(task => task.botId === bot.id && task.status === 'active') : []
   return <Row label={t('Scheduled tasks')} value={tasks.length > 0 ? String(tasks.length) : undefined} onPress={onOpen}
     hint={view?.available === false ? t('Switch on Automation tasks on the Plugins page in Settings.') : tasks.slice(0, 3).map(task => task.title).filter(Boolean).join(' · ')} />
+}
+
+// The desktop's DutyRow (details-drawer.js): what the Bot takes care of by itself, when it
+// looks next and what today came to, and the return it set.
+function Duty({ bot, disabled, run, onEdit }: { bot: Bot; disabled: boolean; run: (endpoint: string, body: Record<string, unknown>) => Promise<boolean>; onEdit: () => void }) {
+  const { p } = useTheme()
+  const { duty, nextLook: look, comeBack: back, ownToday: today } = bot
+  const on = duty?.on === true
+  const save = (patch: Record<string, unknown>) => void run('update-bot', { id: bot.id, duty: patch })
+  return (
+    <Section>
+      <SwitchRow label={t('Finds its own work')} on={on} disabled={disabled} onChange={next => save({ on: next })} />
+      {on ? <Paragraph text={duty?.text} empty={t('What should it take care of? Leave this empty and it asks you.')} disabled={disabled} onPress={onEdit} /> : null}
+      {today !== undefined ? <Row label={t('{count} done today', { count: today.done })} value={t('{tokens} tokens', { tokens: formatTokens(today.tokens) })} /> : null}
+      {look?.held ? <Row label={t('You stopped it')} end={disabled ? undefined : <Button label={t('Continue')} onPress={() => save({ on: true })} />} /> : null}
+      {look?.at !== undefined && look.at > Date.now() ? <Row label={look.for ?? t('Looks again')} value={messageClock(look.at)} /> : null}
+      {back ? <Row label={back.for} value={messageClock(back.at)} end={disabled ? undefined : (
+        <IconButton label={t('Cancel')} onPress={() => void run('come-back-cancel', { botId: bot.id, at: back.at })} style={styles.rowClose}><CloseIcon size={16} color={p.ink3} /></IconButton>
+      )} /> : null}
+    </Section>
+  )
 }
 
 // The desktop's BotCapabilitiesCard: packs first, then by name; a switch per
@@ -304,6 +326,7 @@ export function BotEdit({ route, navigation }: any) {
   const gone = useRef(false)
   gone.current = Boolean(team) && bot === undefined
   if (bot === undefined) return <Page><TopBar title="" onBack={() => navigation.goBack()} /></Page>
+  const readOnly = Boolean(team?.readOnly)
   const save = async (patch: Record<string, unknown>) => !deleting.current && !gone.current && await run('update-bot', { id: bot.id, ...patch })
   const remove = () => {
     deleting.current = true
@@ -331,7 +354,7 @@ export function BotEdit({ route, navigation }: any) {
         <Section label={t('Profile')}>
           <Field label={t('Name')} value={bot.name} placeholder="Bob" required onSave={name => save({ name })} />
           <Field label={t('Label')} value={bot.role} placeholder={t('Research, admin…')} onSave={role => save({ role })} />
-          <Field label={t('What this Bot does')} value={bot.instructions} multiline placeholder={t('What this Bot is responsible for…')} onSave={instructions => save({ instructions })} />
+          <Field label={t('What this Bot does')} value={bot.instructions} multiline placeholder={t('What this Bot is for…')} onSave={instructions => save({ instructions })} />
         </Section>
         <Section label={t('Model')}>
           <ModelMenu bot={bot} onManage={() => navigation.navigate('Settings', { screen: 'Providers', initial: false })} />
@@ -347,6 +370,10 @@ export function BotEdit({ route, navigation }: any) {
         <Section label={t('Photo')}>
           <Row action label={t('Upload photo')} onPress={() => { void upload() }} />
           {bot.avatar?.image ? <Row danger label={t('Remove photo')} onPress={() => save({ avatar: { shape: bot.avatar?.shape } })} /> : null}
+        </Section>
+        <Section>
+          <SwitchRow label={t('Finds its own work')} on={bot.duty?.on === true} disabled={readOnly} onChange={on => save({ duty: { on } })} />
+          {bot.duty?.on === true ? <Field label={t('What it takes care of')} value={bot.duty.text} multiline placeholder={t('What should it take care of? Leave this empty and it asks you.')} disabled={readOnly} onSave={text => save({ duty: { text } })} /> : null}
         </Section>
         <Section>
           <SwitchRow label={t('Private')} hint={t('Other Bots cannot read its folder, memory or chats, and you approve what it shares with them.')}
@@ -1098,6 +1125,8 @@ export function Secrets({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
+  // Its 44px target reaches past the row's padding, so the icon lines up with the chevrons.
+  rowClose: { marginRight: -14, marginVertical: -8 },
   identity: { alignItems: 'center', paddingHorizontal: 32, paddingTop: 14 },
   paragraph: { paddingHorizontal: 16, paddingVertical: 14 },
   member: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 10 },
