@@ -123186,7 +123186,7 @@ function createCascadeLiveSession({
     return created;
   };
   const flushAnnouncement = () => {
-    if (!active2 || muted || suspendedByReadAloud || recordingUtterance || phase !== "listening" && phase !== "thinking" || pendingAnnounce.length === 0) return;
+    if (!active2 || muted || suspendedByReadAloud || recordingUtterance || streamInFlight || activeReplyTurn || speechQueue?.isActive?.() === true || phase !== "listening" && phase !== "thinking" || pendingAnnounce.length === 0) return;
     const next = pendingAnnounce.shift();
     if (!next) return;
     const q2 = ensureQueue();
@@ -123429,6 +123429,7 @@ function createCascadeLiveSession({
             awaitingNewAttempt = false;
             replySilenced = false;
           }
+          flushAnnouncement();
           return;
         }
         if (incomingId !== null && activeAttemptId !== null && incomingId !== activeAttemptId) return;
@@ -123471,7 +123472,7 @@ function createCascadeLiveSession({
         }
         streamInFlight = false;
         if (!recordingUtterance && (data.attemptId === void 0 || data.attemptId === activeAttemptId)) {
-          if (activeAttemptId !== null && !wasEarlySettled) {
+          if (activeAttemptId !== null && (!wasEarlySettled || Boolean(streamedCoverText))) {
             const endMeta = {
               turn: Number.isInteger(data.turn) ? data.turn : activeAttemptMeta.turn,
               step: Number.isInteger(data.step) ? data.step : activeAttemptMeta.step
@@ -123481,6 +123482,7 @@ function createCascadeLiveSession({
           activeAttemptId = null;
           activeAttemptMeta = { turn: null, step: null };
         }
+        flushAnnouncement();
         return;
       }
       if (data.phase !== void 0) return;
@@ -123978,6 +123980,7 @@ function createCascadeLiveSession({
         return;
       }
       if (phase === "thinking" && getRunning?.() !== true) emitPhase(muted ? "muted" : "listening");
+      flushAnnouncement();
     }
   };
   const finishRecordedUtterance = async ({ fromBargeIn = false, triggeredAt = null, endedAt = null } = {}) => {

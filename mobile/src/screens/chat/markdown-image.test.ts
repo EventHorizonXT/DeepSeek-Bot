@@ -561,3 +561,59 @@ test('MarkdownImage clears failed state after replacement fetch succeeds and nev
     clearAllImageCaches()
   }
 })
+
+test('MarkdownImage lightbox passes cached knownRev when reopened for conditional revalidation', async () => {
+  clearAllImageCaches()
+  const fullCalls: Array<{ preview: boolean; knownRev?: string }> = []
+  const previewEntry: CachedImage = {
+    uri: 'data:image/png;base64,UFJF',
+    mime: 'image/png',
+    rev: 'rev-1',
+    isPreview: true,
+    bytes: 3,
+    objectUrl: false,
+    at: Date.now(),
+  }
+  const fullEntry: CachedImage = {
+    uri: 'data:image/png;base64,RlVMTA==',
+    mime: 'image/png',
+    rev: 'rev-1',
+    isPreview: false,
+    bytes: 4,
+    objectUrl: false,
+    at: Date.now(),
+  }
+  const chat = mountMarkdownImage({
+    fetchMarkdownImage: async (_call, _callBinary, params: { preview: boolean; path: string; knownRev?: string }, key) => {
+      if (!params.preview) {
+        fullCalls.push({ preview: params.preview, knownRev: params.knownRev })
+        markdownImageCache.set(key, fullEntry)
+        return fullEntry
+      }
+      markdownImageCache.set(key, previewEntry)
+      return previewEntry
+    },
+  })
+  const first = chat.render('charts/reopen.png', { sessionId: 's-reopen' })
+  await new Promise(resolve => setImmediate(resolve))
+  const loadedTree = chat.render('charts/reopen.png', { sessionId: 's-reopen' })
+  chat.open(loadedTree)
+  const opened1 = chat.render('charts/reopen.png', { sessionId: 's-reopen' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(fullCalls, [{ preview: false, knownRev: undefined }])
+
+  // Close and reopen the lightbox: second full fetch must send cached knownRev!
+  const doneBtn = button(opened1, 'Done')
+  assert.ok(doneBtn, 'lightbox must expose Done button')
+  doneBtn!.props.onPress()
+  const closedTree = chat.render('charts/reopen.png', { sessionId: 's-reopen' })
+  chat.open(closedTree)
+  chat.render('charts/reopen.png', { sessionId: 's-reopen' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(fullCalls, [
+    { preview: false, knownRev: undefined },
+    { preview: false, knownRev: 'rev-1' },
+  ], 'reopening lightbox must send cached full image knownRev for conditional revalidation')
+  chat.unmount()
+  clearAllImageCaches()
+})

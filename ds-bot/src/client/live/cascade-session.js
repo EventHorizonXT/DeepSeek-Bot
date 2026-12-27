@@ -357,8 +357,19 @@ export function createCascadeLiveSession({
   const flushAnnouncement = () => {
     // Allow verbal reminders while listening OR while waiting on a blocked/thinking turn
     // (for example, a tool approval card waiting for confirmation on screen), while
-    // keeping reminders queued until Read Aloud or active microphone recording finishes.
-    if (!active || muted || suspendedByReadAloud || recordingUtterance || (phase !== 'listening' && phase !== 'thinking') || pendingAnnounce.length === 0) return
+    // keeping reminders queued until Read Aloud, active microphone recording, or an
+    // in-flight assistant reply stream / active TTS queue finishes.
+    if (
+      !active
+      || muted
+      || suspendedByReadAloud
+      || recordingUtterance
+      || streamInFlight
+      || activeReplyTurn
+      || speechQueue?.isActive?.() === true
+      || (phase !== 'listening' && phase !== 'thinking')
+      || pendingAnnounce.length === 0
+    ) return
     const next = pendingAnnounce.shift()
     if (!next) return
     const q = ensureQueue()
@@ -658,6 +669,7 @@ export function createCascadeLiveSession({
           // When NOT awaiting a steered turn (e.g. user clicked Stop speaking), keep
           // replySilenced = true so the settled message of this interrupted turn is
           // consumed silently instead of replaying from sentence 0.
+          flushAnnouncement()
           return
         }
         // Ignore a stale `phase:'end'` belonging to a different attempt than the currently
@@ -708,7 +720,7 @@ export function createCascadeLiveSession({
         // legitimate speech. Keep lastEndedAttempt so user barge-in before settlement can
         // still retire the attempt by ID.
         if (!recordingUtterance && (data.attemptId === undefined || data.attemptId === activeAttemptId)) {
-          if (activeAttemptId !== null && !wasEarlySettled) {
+          if (activeAttemptId !== null && (!wasEarlySettled || Boolean(streamedCoverText))) {
             const endMeta = {
               turn: Number.isInteger(data.turn) ? data.turn : activeAttemptMeta.turn,
               step: Number.isInteger(data.step) ? data.step : activeAttemptMeta.step,
@@ -718,6 +730,7 @@ export function createCascadeLiveSession({
           activeAttemptId = null
           activeAttemptMeta = { turn: null, step: null }
         }
+        flushAnnouncement()
         return
       }
       if (data.phase !== undefined) return
@@ -1354,6 +1367,7 @@ export function createCascadeLiveSession({
         return
       }
       if (phase === 'thinking' && getRunning?.() !== true) emitPhase(muted ? 'muted' : 'listening')
+      flushAnnouncement()
     }
   }
 

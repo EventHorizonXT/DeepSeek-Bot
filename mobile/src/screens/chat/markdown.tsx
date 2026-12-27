@@ -483,7 +483,9 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
   useEffect(() => {
     if (!open || remote || !sessionId || !href || loaded?.isPreview !== true) return
     let active = true
-    void fetchMarkdownImage(call, callBinary, { sessionId, path: href, botId, preview: false }, `${cacheKey}:full`)
+    const fullCacheKey = `${cacheKey}:full`
+    const knownRev = markdownImageCache.get(fullCacheKey)?.rev
+    void fetchMarkdownImage(call, callBinary, { sessionId, path: href, botId, preview: false, knownRev }, fullCacheKey)
       .then(entry => {
         if (!active || entry === null || entry.uri === undefined) return
         holdEntry(fullHoldRef, entry)

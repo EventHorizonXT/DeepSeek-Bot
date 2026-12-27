@@ -7871,6 +7871,72 @@ test('Cascade fails closed on unattributed post-user turnless replies (zero-text
       'end:Second serialized utterance',
     ])
     bfSession.stop()
+
+    // 12. Neon P1 & P2: flushAnnouncement() must NOT splice background announcements into an
+    //     active streaming reply when TTS momentarily drains between sentences during a pause,
+    //     and early-settled stream end with remaining streamedCoverText must record lastEndedAttempt.
+    const annListeners = new Set()
+    const annSpoken = []
+    let annRunning = true
+    const annSession = createCascadeLiveSession({
+      sessionId: 'b-announce-streaming-guard',
+      actions: {
+        send: async () => {},
+        synthesizeSpeech: async ({ text }) => { annSpoken.push(text); return clip() },
+        watchStream: (_sid, fn) => { annListeners.add(fn); return () => annListeners.delete(fn) },
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => annRunning,
+    })
+    const emitAnn = (ev, data) => { for (const fn of annListeners) fn(ev, data) }
+    await annSession.start()
+
+    // Start streaming Attempt A, emit Sentence 1, queue a work reminder, then let Sentence 1 finish
+    // BEFORE Sentence 2 arrives (TTS queue drains while streamInFlight && activeReplyTurn are true).
+    emitAnn('stream', { sessionId: 'b-announce-streaming-guard', phase: 'start', attemptId: 'att-ann-1', turn: 1, step: 0 })
+    emitAnn('stream', { sessionId: 'b-announce-streaming-guard', attemptId: 'att-ann-1', turn: 1, step: 0, text: 'First sentence of reply. Second ' })
+    await tick()
+    assert.deepEqual(annSpoken, ['First sentence of reply.'])
+    annSession.notifyWorkEvent('Background build finished.')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    await tick()
+    assert.deepEqual(annSpoken, ['First sentence of reply.'], 'queued announcement must NOT splice mid-stream between sentences')
+
+    // Finish Attempt A stream and settle; once Sentence 2 finishes playing, the queued reminder flushes cleanly.
+    emitAnn('stream', { sessionId: 'b-announce-streaming-guard', attemptId: 'att-ann-1', turn: 1, step: 0, text: 'First sentence of reply. Second sentence done.' })
+    emitAnn('stream', { sessionId: 'b-announce-streaming-guard', phase: 'end', attemptId: 'att-ann-1', turn: 1, step: 0 })
+    emitAnn('message', { sessionId: 'b-announce-streaming-guard', item: { kind: 'bot', seq: 401, attemptId: 'att-ann-1', turn: 1, step: 0, text: 'First sentence of reply. Second sentence done.' } })
+    await tick()
+    assert.deepEqual(annSpoken, ['First sentence of reply.', 'Second sentence done.'])
+    annRunning = false
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    await tick()
+    assert.deepEqual(annSpoken, ['First sentence of reply.', 'Second sentence done.', 'Background build finished.'], 'queued announcement must flush cleanly after streaming reply finishes')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+
+    // Early-settled Block 0 before phase:'end' leaves Block 1 in streamedCoverText; when Attempt 2
+    // starts before Block 1 settles, lastEndedAttempt transfers Block 1's cover so Block 1 does not replay.
+    annSpoken.length = 0
+    annRunning = true
+    emitAnn('stream', { sessionId: 'b-announce-streaming-guard', phase: 'start', attemptId: 'att-early-1', turn: 2, step: 0 })
+    emitAnn('stream', { sessionId: 'b-announce-streaming-guard', attemptId: 'att-early-1', turn: 2, step: 0, text: 'Block zero finished. Block one already streamed.' })
+    await tick()
+    emitAnn('message', { sessionId: 'b-announce-streaming-guard', item: { kind: 'bot', seq: 402, attemptId: 'att-early-1', turn: 2, step: 0, text: 'Block zero finished.' } })
+    emitAnn('stream', { sessionId: 'b-announce-streaming-guard', phase: 'end', attemptId: 'att-early-1', turn: 2, step: 0 })
+    // Drain audio from Attempt 1 before Attempt 2 starts:
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    const spokenAfterEarly = annSpoken.length
+    emitAnn('stream', { sessionId: 'b-announce-streaming-guard', phase: 'start', attemptId: 'att-early-2', turn: 2, step: 1 })
+    emitAnn('message', { sessionId: 'b-announce-streaming-guard', item: { kind: 'bot', seq: 402, attemptId: 'att-early-1', turn: 2, step: 0, text: 'Block one already streamed.' } })
+    await tick()
+    assert.equal(annSpoken.length, spokenAfterEarly, 'delayed Block 1 from early-settled attempt must deduplicate via lastEndedAttempt/endedAttemptCovers instead of replaying')
+    annSession.stop()
   } finally {
     globalThis.window = prevWin
     if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
