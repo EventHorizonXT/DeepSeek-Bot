@@ -80484,14 +80484,14 @@ function ConnectorRow({ connector, actions, readOnly = false, onUseLocal = null,
     actionsNode = [
       waiting ? pending || installingCli ? (0, import_react65.createElement)("button", { key: "go", type: "button", className: "bt-send bt-soft-sm", disabled: locked, onClick: () => onConnect() }, t("Continue")) : null : (0, import_react65.createElement)("button", { key: "go", type: "button", className: "bt-send bt-soft-sm", disabled: locked, onClick: () => onConnect() }, connector.state === "needs-sign-in" ? t("Sign in again") : connector.state === "needs-client" ? t("Continue") : connector.state === "error" ? t("Try again") : t("Connect")),
       // Nothing is saved for an app that has never been connected, so there is nothing to disconnect.
-      waiting && (pending || installingCli || neverConnected) ? (0, import_react65.createElement)("button", { key: "end", type: "button", className: "bt-soft bt-soft-sm", disabled: locked, onClick: () => void run2(actions.connectorCancel(connector.id)) }, t("Cancel")) : on2 || connector.custom ? (0, import_react65.createElement)("button", { key: "end", type: "button", className: "bt-soft bt-soft-sm", disabled: locked, onClick: () => void run2(actions.connectorDisconnect(connector.id)) }, connector.custom ? t("Remove") : neverConnected ? t("Dismiss") : t("Disconnect")) : null
+      waiting && (pending || installingCli || neverConnected) || connector.state === "needs-client" && !connector.custom ? (0, import_react65.createElement)("button", { key: "end", type: "button", className: "bt-soft bt-soft-sm", disabled: locked, onClick: () => void run2(actions.connectorCancel(connector.id)) }, t("Cancel")) : on2 || connector.custom ? (0, import_react65.createElement)("button", { key: "end", type: "button", className: "bt-soft bt-soft-sm", disabled: locked, onClick: () => void run2(actions.connectorDisconnect(connector.id)) }, connector.custom ? t("Remove") : neverConnected ? t("Dismiss") : t("Disconnect")) : null
     ];
   } else if (pending || form || connector.state === "needs-client") actionsNode = null;
   else if (allowlistBlocked) actionsNode = connector.state === "needs-sign-in" ? button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id))) : null;
   else if (installingCli) actionsNode = button(t("Cancel"), () => void run2(actions.connectorCancel(connector.id)));
   else if (isDualSetup) actionsNode = on2 ? button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id))) : null;
   else if (connector.state === "needs-sign-in") actionsNode = [button(t("Sign in again"), signIn, detail), button(t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
-  else if (connector.state === "error") actionsNode = [button(t("Try again"), connector.auth?.kind === "cli" ? signIn : () => void run2(actions.connectorRetry(connector.id)), detail), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
+  else if (connector.state === "error") actionsNode = [button(t("Try again"), connector.auth?.kind === "cli" || connector.auth?.kind === "oauth" && connector.readOnly === void 0 ? signIn : () => void run2(actions.connectorRetry(connector.id)), detail), button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)))];
   else if (on2) actionsNode = button(connector.custom ? t("Remove") : t("Disconnect"), () => void run2(actions.connectorDisconnect(connector.id)));
   else {
     actionsNode = [
@@ -113095,6 +113095,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     if (tourRef.current || same2(routeRef.current)) {
       if (transition.busy() && !same2(askedRef.current)) {
         connectorStateRef.current.nav = null;
+        connectorStateRef.current.connect = null;
         transition.cancel();
       }
       return apply2();
@@ -113253,6 +113254,7 @@ function SettingsPages({ page, id, roster, actions: hostActions, useUpdate, leav
     if (leaving) {
       pendingSettingRef.current = null;
       connectorStateRef.current.nav = null;
+      connectorStateRef.current.connect = null;
       connectorStateRef.current.scrollTop = null;
       clearSearchHighlight();
     }

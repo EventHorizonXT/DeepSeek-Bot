@@ -146,6 +146,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
       // Back to where the page already is: a change on its way elsewhere is dropped.
       if (transition.busy() && !same(askedRef.current)) {
         connectorStateRef.current.nav = null
+        connectorStateRef.current.connect = null
         transition.cancel()
       }
       return apply()
@@ -324,6 +325,7 @@ export function SettingsPages({ page, id, roster, actions: hostActions, useUpdat
     if (leaving) {
       pendingSettingRef.current = null
       connectorStateRef.current.nav = null
+      connectorStateRef.current.connect = null
       connectorStateRef.current.scrollTop = null
       clearSearchHighlight()
     }

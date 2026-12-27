@@ -73,7 +73,10 @@ export async function wantsSignIn(serverUrl, { fetch: request = fetch } = {}) {
     await probe.body?.cancel()
     if (probe.status < 400) return false
     const found = await discover(serverUrl, { fetch: request, probe })
-    return found.metadata !== undefined && (probe.status === 401 || probe.headers.has('www-authenticate') || found.resourceMetadata !== undefined)
+    // A server that asks for a password (Basic) or a signature is not asking for a browser.
+    const challenge = probe.headers.get('www-authenticate')
+    const asks = challenge === null ? probe.status === 401 : /(?:^|,)\s*Bearer\b/i.test(challenge)
+    return found.metadata !== undefined && (asks || found.resourceMetadata !== undefined)
   } catch {
     return false
   }

@@ -195,10 +195,11 @@ export function install(rt) {
     const status = Number(detail.match(/\bHTTP (\d{3})\b/)?.[1])
     if (status >= 500) return unreachable
     if (status === 429) return `${entry.name} is getting too many requests. Try again in a moment.`
+    const noHandshake = /^(?:Error POSTing|Version negotiation probe failed)/.test(detail)
     // A key service may answer a wrong key with no HTTP error at all.
-    if (entry.auth.kind === 'key' && status !== 404) return `${entry.name} did not accept the connection. Check the key and try again.`
+    if (entry.auth.kind === 'key' && status !== 404 && (status >= 400 || noHandshake)) return `${entry.name} did not accept the connection. Check the key and try again.`
     if (entry.custom?.url !== undefined && (status === 401 || status === 403)) return `${entry.name} did not accept the connection. Check that your account or key has access.`
-    if (entry.custom?.url !== undefined && (status >= 400 || /^(?:Error POSTing|Version negotiation probe failed)/.test(detail))) return 'No MCP server answered at this address. Check it and try again.'
+    if (entry.custom?.url !== undefined && (status >= 400 || noHandshake)) return 'No MCP server answered at this address. Check it and try again.'
     return detail
   }
   const isAllowlistBlocked = (entry) => Boolean(entry?.auth?.allowlist && !entry.auth.client?.id)
@@ -1884,26 +1885,30 @@ export function install(rt) {
         const open = custom?.url !== undefined && !custom.oauth && Object.keys(custom.headers ?? {}).length === 0
         return open && current() && !stopped && rt.readOnly() === undefined && !isCatalogCapabilityCollision(entry.id) && connectorState(entry.id).state === 'error' ? custom : undefined
       }
-      const url = unsigned()?.url
-      if (url !== undefined && await oauth.wantsSignIn(url)) {
-        // Checked again in the queue that removal uses: it may have gone while the server answered.
-        const switched = await mutateConnector(entry.id, async () => {
-          const custom = unsigned()
-          if (custom?.url !== url) return false
-          await saveState(entry.id, { custom: { ...custom, oauth: true } })
-          return true
-        })
-        if (switched) {
-          await unmount(entry.id, { invalidate: true })
-          if (current() && entryFor(entry.id) !== undefined) await beginSignIn(entry.id)
-          return connectorsView()
+      try {
+        const url = unsigned()?.url
+        if (url !== undefined && await oauth.wantsSignIn(url)) {
+          // Checked again in the queue that removal uses: it may have gone while the server answered.
+          const switched = await mutateConnector(entry.id, async () => {
+            const custom = unsigned()
+            if (custom?.url !== url) return false
+            await saveState(entry.id, { custom: { ...custom, oauth: true } })
+            return true
+          })
+          if (switched) {
+            await unmount(entry.id, { invalidate: true })
+            if (current() && entryFor(entry.id) !== undefined) await beginSignIn(entry.id)
+            return connectorsView()
+          }
         }
+        if (!current() || entryFor(entry.id) === undefined) return connectorsView()
+        statuses.delete(entry.id)
+        await rt.loadSecrets()
+        await startOne(entry.id)
+        return connectorsView()
+      } finally {
+        if (current()) retries.delete(entry.id)
       }
-      if (!current() || entryFor(entry.id) === undefined) return connectorsView()
-      statuses.delete(entry.id)
-      await rt.loadSecrets()
-      await startOne(entry.id)
-      return connectorsView()
     },
     async 'connector-cancel'(body) {
       const entry = known(body.id)
@@ -1970,7 +1975,11 @@ export function install(rt) {
         ...(rawClientSecret !== undefined ? { clientSecret: rawClientSecret } : {}),
         ...oauth.clientTrustScope(pending.discovery),
       }
-      await startBrowserFlow(entry.id, entry, { ...pending, pendingClient }, pending)
+      try {
+        await startBrowserFlow(entry.id, entry, { ...pending, pendingClient }, pending)
+      } catch (error) {
+        throw new Error(plainReason(entryFor(entry.id), error), { cause: error })
+      }
       return connectorsView()
     },
     async 'connector-set'(body) {

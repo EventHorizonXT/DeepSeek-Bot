@@ -1392,3 +1392,21 @@ test('Recommended grid features Feishu in place of Slack', () => {
   assert.ok(text.includes('Feishu'), 'Feishu appears in Recommended')
   assert.ok(!text.includes('Slack'), 'Slack is no longer in Recommended')
 })
+
+test('a failed app that was never connected signs in again in place, and an unfinished client form can be canceled', async () => {
+  const calls = []
+  const linear = extra => ({ id: 'linear', name: 'Linear', category: 'work', auth: { kind: 'oauth' }, ...extra })
+  const actions = Object.fromEntries(['connectorConnect', 'connectorRetry', 'connectorCancel'].map(name => [name, (id) => { calls.push([name, id]); return Promise.resolve({ connectors: [] }) }]))
+  slots.length = 0
+  renderPage({ ...pageWith(linear({ state: 'error', error: 'refused' }), actions), only: 'linear' })
+  click('Try again')
+  await flush()
+  assert.deepEqual(calls, [['connectorConnect', 'linear']])
+  calls.length = 0
+  slots.length = 0
+  renderPage(pageWith(linear({ state: 'needs-client' }), actions))
+  has('bt-app-main').find(node => flatten(node).includes('Linear')).props.onClick()
+  click('Cancel')
+  await flush()
+  assert.deepEqual(calls, [['connectorCancel', 'linear']])
+})

@@ -162,10 +162,13 @@ test('an address added with oauth auto signs in only when its server asks for it
     // Refuses the request but names no sign-in: it wants a header of its own.
     if (url.startsWith('https://header.test')) return new Response('', { status: url.endsWith('/mcp') ? 401 : 404 })
     if (url.includes('oauth-authorization-server')) return json(AS)
-    return new Response('', { status: 401 })
+    const scheme = { 'https://basic.test': 'Basic realm="Bearer wall"', 'https://both.test': 'Basic realm="x", Bearer' }[new URL(url).origin]
+    return new Response('', { status: 401, headers: scheme ? { 'www-authenticate': scheme } : {} })
   }
   t.after(() => { globalThis.fetch = real })
   assert.equal(await oauth.wantsSignIn('https://signs.test/mcp'), true)
+  assert.equal(await oauth.wantsSignIn('https://basic.test/mcp'), false, 'a password is not a browser sign-in')
+  assert.equal(await oauth.wantsSignIn('https://both.test/mcp'), true)
   assert.equal(await oauth.wantsSignIn('https://open.test/mcp'), false)
   assert.equal(await oauth.wantsSignIn('https://header.test/mcp'), false)
   assert.equal(await oauth.wantsSignIn('https://down.test/mcp'), false)
@@ -316,5 +319,7 @@ test('a server that does not start says what to do, not what the protocol said',
   assert.equal(plainReason(added, failed('the server answered with HTTP 403')), 'Mine did not accept the connection. Check that your account or key has access.')
   assert.equal(plainReason(added, failed('the server answered with HTTP 429')), 'Mine is getting too many requests. Try again in a moment.')
   assert.equal(plainReason(added, failed('tool names collide')), 'tool names collide')
+  assert.equal(plainReason(amap, failed('tool names collide')), 'tool names collide', 'nothing says the key is wrong')
+  assert.equal(plainReason(amap, failed('the server answered with HTTP 401')), 'Amap did not accept the connection. Check the key and try again.')
   assert.equal(plainReason(added, new Error('This DSH cannot load connectors')), 'This DSH cannot load connectors')
 })
