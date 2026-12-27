@@ -1624,20 +1624,23 @@ export function install(rt, host) {
     if (disposed) throw new Error('Mail connector is closed')
     if (rt.readOnly?.() !== undefined) throw new Error(rt.readOnly())
     const client = googleClient()
-    const discovery = await discover(GOOGLE_ISSUER, { originFallback: true, fetch: rt.config.mail?.fetch ?? fetch })
-    if (disposed) throw new Error('Mail connector is closed')
-    if (discovery.metadata?.token_endpoint) {
-      googleDiscovery = { authorizationServerUrl: discovery.authorizationServerUrl, metadata: discovery.metadata, resource: undefined, scope: GOOGLE_SCOPES }
-    }
+    // Known from the first moment, so it can be canceled before Google has answered.
     dropGooglePending(address)
-    const pending = { discovery, address: address || undefined, key: address }
+    const pending = { address: address || undefined, key: address }
     forgetGoogleFailure()
     googleResult.delete(address)
     googlePendings.set(address, pending)
     let listener
     try {
+      const discovery = await discover(GOOGLE_ISSUER, { originFallback: true, fetch: rt.config.mail?.fetch ?? fetch })
+      if (disposed) throw new Error('Mail connector is closed')
+      if (discovery.metadata?.token_endpoint) {
+        googleDiscovery = { authorizationServerUrl: discovery.authorizationServerUrl, metadata: discovery.metadata, resource: undefined, scope: GOOGLE_SCOPES }
+      }
+      pending.discovery = discovery
       const { createServer } = await import('node:http')
       if (disposed) throw new Error('Mail connector is closed')
+      if (googlePendings.get(address) !== pending) return mailView()
       listener = createServer((req, res) => {
         req.on('error', () => res.destroy())
         res.on('error', () => req.destroy())
@@ -1734,7 +1737,8 @@ export function install(rt, host) {
   async function saveGoogleAccount(body, response, finishing) {
     if (rt.readOnly?.() !== undefined) throw new Error(rt.readOnly())
     const address = String(body.address ?? '').toLowerCase()
-    const pending = googlePendings.get(address) ?? [...googlePendings.values()][0]
+    // Only an attempt whose page was ready can have an answer.
+    const pending = [googlePendings.get(address), ...googlePendings.values()].find(attempt => attempt?.url)
     if (pending === undefined) throw new Error('No Google sign-in is waiting')
     const input = String(body.input ?? '').trim()
     const url = /^https?:/i.test(input) ? new URL(input) : undefined
@@ -1921,12 +1925,16 @@ export function install(rt, host) {
   return {
     hasAccounts,
     mailView,
-    // Several addresses may be signing in; the user is looking at the latest.
-    cancelSignIn() {
+    // Several addresses may be signing in. `url` names the one on screen; without it, it is
+    // the latest whose page is not ready yet. `read`: only the failure was closed.
+    cancelSignIn({ url, read = false } = {}) {
       forgetGoogleFailure()
-      // The one on screen: an attempt whose page is not ready yet is not shown.
-      const key = ([...googlePendings].findLast(([, pending]) => pending.url) ?? [...googlePendings].at(-1))?.[0]
-      if (key !== undefined) dropGooglePending(key)
+      if (read) return
+      const all = [...googlePendings]
+      const found = typeof url === 'string'
+        ? all.find(([, pending]) => pending.url === url)
+        : all.findLast(([, pending]) => !pending.url) ?? all.at(-1)
+      if (found !== undefined) dropGooglePending(found[0])
     },
     searchUnread,
     connect,

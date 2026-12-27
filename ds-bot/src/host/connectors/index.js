@@ -1928,7 +1928,7 @@ export function install(rt) {
         return connectorsView()
       }
       if (entry.id === 'mail') {
-        mailApi.cancelSignIn()
+        mailApi.cancelSignIn({ url: body.url, read: body.read === true })
         return connectorsView()
       }
       const previous = pendings.get(entry.id)?.previousStatus

@@ -809,6 +809,14 @@ test('X connector concurrency queue, abort, offFor TOCTOU, disconnect-during-con
   assert.equal(connectRes.ok, false)
   const afterDisc = await call(ctx, 'state')
   assert.equal(afterDisc.value.connectors.connectors.find(c => c.id === 'x').state, 'off')
+
+  // So does closing the dialog before the probe has answered.
+  const closedConnect = call(ctx, 'connector-connect', { id: 'x' })
+  await new Promise(r => setTimeout(r, 10))
+  await call(ctx, 'connector-cancel', { id: 'x' })
+  releaseProbe()
+  assert.equal((await closedConnect).ok, false)
+  assert.equal((await call(ctx, 'state')).value.connectors.connectors.find(c => c.id === 'x').state, 'off')
   blockProbe = false
 
   // Re-connect, launch a long run, and verify ctx.dispose() awaits the in-flight subprocess cleanup.

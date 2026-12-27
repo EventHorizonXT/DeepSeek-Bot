@@ -2538,7 +2538,9 @@ test('Google loopback catches a rejected sign-in callback instead of an unhandle
   })
   const home = teamHome()
   const ctx = fakeContext()
+  let google = null
   const rt = createRuntime(ctx, { home, github: false, mail: { fetch: async url => {
+    if (google) { google.asked.resolve(); await google.gate.promise }
     if (String(url).includes('oauth-authorization-server')) return json(AS)
     return notFound()
   } } })
@@ -2564,6 +2566,20 @@ test('Google loopback catches a rejected sign-in callback instead of an unhandle
   assert.deepEqual((await pendingNow()).map(row => row.address), [other], 'the other sign-in goes on')
   await rt.connectorEndpoint('connector-cancel', { id: 'mail' })
   assert.equal(await pendingNow(), undefined)
+  // Canceled before Google has answered: nothing comes back later, and the one on screen stays.
+  const shown = (await rt.connectorEndpoint('mail-account-add', { address: other, google: true })).pending[0].url
+  google = { asked: Promise.withResolvers(), gate: Promise.withResolvers() }
+  const early = rt.connectorEndpoint('mail-account-add', { address: addressAt('gmail.com'), google: true })
+  await google.asked.promise
+  await rt.connectorEndpoint('connector-cancel', { id: 'mail', read: true })
+  await rt.connectorEndpoint('connector-cancel', { id: 'mail' })
+  google.gate.resolve()
+  await early
+  google = null
+  assert.deepEqual((await pendingNow()).map(row => row.url), [shown])
+  await again()
+  await rt.connectorEndpoint('connector-cancel', { id: 'mail', url: shown })
+  assert.deepEqual((await pendingNow()).map(row => row.address), [addressAt('gmail.com')], 'the one named is the one canceled')
   // Google said yes, but the token request fails: the mailbox says so instead of going blank.
   const url = new URL(await again())
   await fetch(`${url.searchParams.get('redirect_uri')}?code=C&state=${url.searchParams.get('state')}`)

@@ -65,7 +65,7 @@ export const copyCode = (code) => {
 
 export const autoCopyCode = (code) => {
   if (!code) return Promise.resolve(false)
-  if ((codeCopies.get(code) ?? 0) > 0) return Promise.resolve(true)
+  if (copiedNow(code) > 0) return Promise.resolve(true)
   const existing = autoCopyInFlight.get(code)
   if (existing) return existing
   const pending = copyCode(code).finally(() => {

@@ -159,7 +159,7 @@ test('the mailbox waits while Google finishes, and says when it did not', async 
 test('a mailbox sign-in reopened while it waits comes back to its form when it fails', async (t) => {
   const ui = mount(t)
   const canceled = []
-  const actions = { connectorCancel: id => { canceled.push(id); return Promise.resolve() } }
+  const actions = { connectorCancel: (...args) => { canceled.push(args); return Promise.resolve() } }
   const draw = mail => ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: [], mail: { accounts: [], google: true, ...mail } } }, actions }))
   await draw({ pending: [{ kind: 'browser', url: 'https://accounts.test/login' }] })
   await ui.click('Continue')
@@ -167,16 +167,16 @@ test('a mailbox sign-in reopened while it waits comes back to its form when it f
   await draw({ error: 'Could not connect' })
   assert.equal(ui.step(), 'mail')
   await ui.click('Close')
-  assert.deepEqual(canceled, ['mail'], 'once read, the failure goes away')
+  assert.deepEqual(canceled, [['mail', { read: true }]], 'once read, the failure goes away')
 })
 
 test('a mailbox sign-in can be canceled while it waits', async (t) => {
   const ui = mount(t)
   const canceled = []
-  await ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: [], mail: { accounts: [], google: true, pending: [{ kind: 'browser', url: 'https://accounts.test/login' }] } } }, actions: { connectorCancel: id => { canceled.push(id); return Promise.resolve() } } }))
+  await ui.draw(h(ui.ConnectorsPage, { roster: { connectors: { connectors: [], mail: { accounts: [], google: true, pending: [{ kind: 'browser', url: 'https://accounts.test/login' }] } } }, actions: { connectorCancel: (...args) => { canceled.push(args); return Promise.resolve() } } }))
   await ui.click('Continue')
   await ui.click('Cancel')
-  assert.deepEqual(canceled, ['mail'])
+  assert.deepEqual(canceled, [['mail', { url: 'https://accounts.test/login' }]])
 })
 
 test('connecting from the inbox keeps the dialog after the card has gone', async (t) => {
@@ -310,4 +310,20 @@ test('closing the dialog before Google has a sign-in page ends that sign-in', as
   await ui.click('Sign in with Google')
   await ui.click('Close')
   assert.deepEqual(calls, ['add', 'mail'])
+})
+
+test('the code is copied again when its dialog opens after the link was copied', async (t) => {
+  const ui = mount(t)
+  const written = []
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { clipboard: { writeText: text => { written.push(text); return Promise.resolve() } } } })
+  t.after(() => { Object.defineProperty(globalThis, 'navigator', real) })
+  const app = { id: 'github', name: 'GitHub', category: 'dev', about: '', auth: { kind: 'oauth', token: true, client: { id: 'c' } }, state: 'connecting', pending: { kind: 'device', userCode: 'AGAIN-01', verificationUri: 'https://gh.test/login' }, offFor: [], tools: 0 }
+  await connectors(ui, app, {})
+  await ui.click('Continue')
+  await ui.click('Copy link')
+  await ui.click('Close')
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 250)) })
+  await ui.click('Continue')
+  assert.deepEqual(written, ['AGAIN-01', 'https://gh.test/login', 'AGAIN-01'])
 })

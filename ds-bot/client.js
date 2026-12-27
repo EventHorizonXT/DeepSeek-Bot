@@ -42049,7 +42049,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
       throw error;
     }),
     connectorSignInCode: (id, input) => after(call2("connector-sign-in-code", { id, input })),
-    connectorCancel: (id) => after(call2("connector-cancel", { id })),
+    connectorCancel: (id, which = {}) => after(call2("connector-cancel", { ...which, id })),
     connectorClient: (id, clientId, clientSecret) => after(call2("connector-client", { id, clientId, clientSecret })),
     connectorSet: (id, patch) => after(call2("connector-set", { id, ...patch })),
     connectorAdd: (spec) => after(call2("connector-add", spec)),
@@ -79699,7 +79699,7 @@ var copyCode = (code) => {
 };
 var autoCopyCode = (code) => {
   if (!code) return Promise.resolve(false);
-  if ((codeCopies.get(code) ?? 0) > 0) return Promise.resolve(true);
+  if (copiedNow(code) > 0) return Promise.resolve(true);
   const existing = autoCopyInFlight.get(code);
   if (existing) return existing;
   const pending = copyCode(code).finally(() => {
@@ -81053,7 +81053,8 @@ function useConnect({ apps, mail = null, actions, readOnly = false, onUseLocal =
     const app2 = apps.find((entry) => entry.id === current2.id);
     const read = app2?.id === "mail" && Boolean(app2.error) && !app2.pending;
     if (cancel || read || current2.busy && (current2.form === null || current2.signing) && !app2?.pending && app2?.state !== "ready") {
-      void Promise.resolve(actions.connectorCancel?.(current2.id)).catch(() => {
+      const which = app2?.id !== "mail" ? [] : read && !cancel && !current2.busy ? [{ read: true }] : app2.pending ? [{ url: app2.pending.url }] : [];
+      void Promise.resolve(actions.connectorCancel?.(current2.id, ...which)).catch(() => {
       });
     }
     setLive(null);

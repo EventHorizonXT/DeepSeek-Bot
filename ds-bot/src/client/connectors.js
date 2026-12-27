@@ -950,7 +950,9 @@ export function useConnect({ apps, mail = null, actions, readOnly = false, onUse
     // A mailbox sign-in that failed has been read by now.
     const read = app?.id === 'mail' && Boolean(app.error) && !app.pending
     if (cancel || read || (current.busy && (current.form === null || current.signing) && !app?.pending && app?.state !== 'ready')) {
-      void Promise.resolve(actions.connectorCancel?.(current.id)).catch(() => {})
+      // Several mailboxes may be signing in: the one meant is the one on screen.
+      const which = app?.id !== 'mail' ? [] : read && !cancel && !current.busy ? [{ read: true }] : app.pending ? [{ url: app.pending.url }] : []
+      void Promise.resolve(actions.connectorCancel?.(current.id, ...which)).catch(() => {})
     }
     setLive(null)
   }
