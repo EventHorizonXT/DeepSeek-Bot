@@ -1192,7 +1192,8 @@ export function createEventRouter(rt, eventLedger, {
   }
 
   // One that is off only because what its Bot takes care of is waits for that in `pace.resting`
-  // (`dutyWatches` in index.js), until the user switches it or it wakes somebody else.
+  // (`dutyWatches` in index.js). Switched by the user, on by anyone, or waking somebody else, it
+  // no longer belongs to that.
   const restsWithDuty = watch => watch?.duty !== undefined && rt.botOf(watch.duty)?.pace?.resting?.includes(watch.id) === true
   const restsNoMore = ({ id, duty }) => {
     const { pace } = rt.botOf(duty)
@@ -1200,11 +1201,6 @@ export function createEventRouter(rt, eventLedger, {
     if (others.length > 0) pace.resting = others
     else delete pace.resting
     void rt.save().catch(() => {})
-  }
-  const releaseWatch = (watch) => {
-    if (!restsWithDuty(watch)) return
-    restsNoMore(watch)
-    delete watch.duty
   }
 
   function saveWatch(input, { isUser = true, callerBotId, validateConfig, token: explicitToken } = {}) {
@@ -1303,10 +1299,12 @@ export function createEventRouter(rt, eventLedger, {
       ),
     )
     const ofDuty = dutyOf(existing?.duty ?? (!isUser && input.duty === true ? callerBotId : undefined), target)
-    const goesOn = ofDuty.duty === undefined && restsWithDuty(existing)
+    const rests = restsWithDuty(existing)
+    const goesOn = rests && ofDuty.duty === undefined
     const enabled = isCircuitPaused
       ? false
       : (input.enabled !== undefined ? Boolean(input.enabled) : goesOn || (existing?.enabled ?? true))
+    const released = rests && (enabled || goesOn)
     let status = existing?.status ?? (enabled ? 'active' : 'disabled')
     let pauseReason = existing?.pauseReason ?? null
     let lastError = existing?.lastError ?? null
@@ -1352,7 +1350,7 @@ export function createEventRouter(rt, eventLedger, {
       config,
       intervalSec,
       createdBy,
-      ...ofDuty,
+      ...(released ? {} : ofDuty),
       ...(only.length > 0 ? { only } : {}),
       // The titles were for whom it woke then, and may be nobody else's business.
       ...(existing?.aside === undefined || targetKey(existing.target) !== targetKey(target) ? {} : { aside: existing.aside }),
@@ -1386,7 +1384,7 @@ export function createEventRouter(rt, eventLedger, {
       clearPendingForWatch(record.id, { token })
     }
     saveWatches(token)
-    if (goesOn) restsNoMore(existing)
+    if (released) restsNoMore(existing)
     onWatchChanged?.(record, existing ? 'updated' : 'created')
     return { ...record }
   }
@@ -1412,7 +1410,8 @@ export function createEventRouter(rt, eventLedger, {
         verifyWatchEnable(watch, { isUser, callerBotId })
       }
     }
-    if (release) releaseWatch(watch)
+    const released = release && restsWithDuty(watch) ? { id, duty: watch.duty } : undefined
+    if (released) delete watch.duty
     const wasEnabled = watch.enabled
     watch.enabled = nextEnabled
     watch.version = (watch.version ?? 1) + 1
@@ -1430,6 +1429,7 @@ export function createEventRouter(rt, eventLedger, {
       clearPendingForWatch(watch.id, { token })
     }
     saveWatches(token)
+    if (released) restsNoMore(released)
     if (!wasEnabled && nextEnabled) onWatchResume?.(watch)
     onWatchChanged?.(watch, 'toggled')
     return { ...watch }
@@ -1452,7 +1452,8 @@ export function createEventRouter(rt, eventLedger, {
     if (typeof verifyWatchEnable === 'function') {
       verifyWatchEnable(watch, { isUser, callerBotId })
     }
-    if (isUser) releaseWatch(watch)
+    const released = restsWithDuty(watch) ? { id, duty: watch.duty } : undefined
+    if (released) delete watch.duty
     watch.enabled = true
     watch.status = 'active'
     delete watch.claimedDeliveryKey
@@ -1463,6 +1464,7 @@ export function createEventRouter(rt, eventLedger, {
     if (hourHits.delete(watch.id)) saveRateHits(token)
     claimedOneShot.delete(watch.id)
     saveWatches(token)
+    if (released) restsNoMore(released)
     onWatchResume?.(watch)
     onWatchChanged?.(watch, 'resumed')
     return { ...watch }

@@ -1130,13 +1130,13 @@ test('a watch the user gives to somebody else no longer waits for the duty', asy
   const target = { kind: 'bot', botId: 'a' }
   const session = { kind: 'session', config: { botId: 'a' } }
   const all = Object.entries({
-    One: session, Two: session, Three: session, Four: session, Push: { kind: 'push', match: { eventTypes: ['came'] } },
+    One: session, Two: session, Three: session, Four: session, Five: session, Push: { kind: 'push', match: { eventTypes: ['came'] } },
     Page: { kind: 'http', config: { url: 'https://example.com/' }, intervalSec: 3600 },
   }).map(([name, what]) => router.saveWatch({
     ...what,
     name, mode: 'wake', target: { kind: 'bot', botId: 'b' }, duty: true,
   }, { isUser: false, callerBotId: 'b' }).id)
-  const [one, two, three, four, push, page] = all
+  const [one, two, three, four, five, push, page] = all
   const enabled = () => all.map(id => router.getWatch(id).enabled)
   await host.rt.updateBot('b', { duty: { on: false } })
   assert.deepEqual([enabled(), host.bot().pace.resting], [all.map(() => false), all])
@@ -1145,7 +1145,8 @@ test('a watch the user gives to somebody else no longer waits for the duty', asy
   await host.api('events-watch-save', { id: three, name: 'Still its own' })
   await host.api('events-sub-save', { id: push, target })
   await host.api('events-watch-resume', { id: four })
-  assert.deepEqual([enabled(), host.bot().pace.resting], [[true, false, false, true, true, false], [three, page]])
+  await host.api('events-watch-save', { id: five, enabled: true })
+  assert.deepEqual([enabled(), host.bot().pace.resting], [[true, false, false, true, true, true, false], [three, page]])
   // Also when the duty comes back at that moment.
   let given
   host.rt.loadSecrets = async () => { given ??= host.api('events-watch-save', { id: page, target: null, mode: 'notify', enabled: false }); await given }
@@ -1153,8 +1154,8 @@ test('a watch the user gives to somebody else no longer waits for the duty', asy
   await host.until(() => host.bot().pace.resting === undefined, 'none waits any more')
   await host.rt.save()
   assert.notEqual(given, undefined)
-  assert.deepEqual(enabled(), [true, false, true, true, true, false])
-  assert.deepEqual(all.map(id => router.getWatch(id).duty), [undefined, undefined, 'b', undefined, undefined, undefined])
+  assert.deepEqual(enabled(), [true, false, true, true, true, true, false])
+  assert.deepEqual(all.map(id => router.getWatch(id).duty), [undefined, undefined, 'b', undefined, undefined, undefined, undefined])
   // One that was given away before this was so.
   await host.close()
   const path = join(host.home, 'events', 'watches.json')
