@@ -326,6 +326,18 @@ export function onSystemVoicesChanged(listener) {
 }
 
 const langPrefixOf = tag => String(tag ?? '').trim().toLowerCase().split(/[-_]/)[0]
+const SCRIPT_SPECIFIC_LANGS = new Set(['zh', 'ja', 'ko'])
+
+// CJK / Kana / Hangul scripts are detected reliably per chunk: require exact match so
+// an English voice never reads Chinese (and vice versa). Latin/unclassified text falls
+// back to 'en-US' in detectSpeechLang, so allow any non-CJK voice (en, fr, de, es, ...).
+const voiceMatchesDetectedLang = (voiceLang, detectedLang) => {
+  const voicePrefix = langPrefixOf(voiceLang)
+  if (!voicePrefix) return true
+  const detectedPrefix = langPrefixOf(detectedLang)
+  if (SCRIPT_SPECIFIC_LANGS.has(detectedPrefix)) return voicePrefix === detectedPrefix
+  return !SCRIPT_SPECIFIC_LANGS.has(voicePrefix)
+}
 
 // Speak one chunk through browser speechSynthesis with clean abort support,
 // Chromium 15s stall-prevention keepalive, and bounded safety watchdog.
@@ -344,9 +356,11 @@ export const playSystemChunk = (text, { signal, rate = 1, voiceURI = '', forceVo
     const match = Array.isArray(voices)
       ? voices.find(v => v?.voiceURI === voiceURI || v?.name === voiceURI)
       : null
-    if (match && (forceVoice || !match.lang || langPrefixOf(match.lang) === langPrefixOf(lang))) {
+    if (match && (forceVoice || voiceMatchesDetectedLang(match.lang, lang))) {
       utterance.voice = match
-      if (forceVoice && match.lang) utterance.lang = match.lang
+      if (match.lang && (forceVoice || !SCRIPT_SPECIFIC_LANGS.has(langPrefixOf(lang)))) {
+        utterance.lang = match.lang
+      }
     }
   }
   let settled = false

@@ -71,6 +71,7 @@ const MAX_WORK_SUMMARY = 480
 const useNullHook = () => null
 const useFalseHook = () => false
 const useZeroHook = () => 0
+const useEmptyListHook = () => []
 const isDesktopShell = () => {
   const scope = typeof window === 'undefined' ? globalThis : window
   return Boolean(scope?.dsBotApp ?? scope?.dshDesktop ?? globalThis.dsBotApp ?? globalThis.dshDesktop)
@@ -78,6 +79,9 @@ const isDesktopShell = () => {
 const INTERACTIVE_PTT_SELECTOR = 'input,textarea,select,button,a[href],summary,[contenteditable="true"],[role="button"],[role="menuitem"],[role="option"],[role="switch"],[role="slider"],[role="tab"],[role="checkbox"],[role="radio"]'
 const isInteractiveOrEditableTarget = (target) => {
   if (!target || typeof target !== 'object') return false
+  // Exempt the Hold-to-talk button itself so keyboard users who focus it can hold Space to speak.
+  if (typeof target.closest === 'function' && target.closest('[data-live-ptt-btn]')) return false
+  if (typeof target.hasAttribute === 'function' && target.hasAttribute('data-live-ptt-btn')) return false
   const tag = String(target.tagName ?? '').toUpperCase()
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || target.isContentEditable === true) {
     return true
@@ -112,6 +116,7 @@ export function LiveVoicePod({
   useUi,
   useSessionStatus,
   useWork,
+  useUserQuestions,
   useBrowserPages,
   useFrame,
   useSidebarPref,
@@ -121,6 +126,7 @@ export function LiveVoicePod({
   const useReadUi = useUi ?? useNullHook
   const useReadPages = useBrowserPages ?? useNullHook
   const useReadWork = useWork ?? useZeroHook
+  const useReadUserQuestions = useUserQuestions ?? useEmptyListHook
   const useReadFrame = useFrame ?? useNullHook
   const useReadSidebarPref = useSidebarPref ?? useNullHook
   const running = useReadStatus(map => map?.get?.(sessionId)?.running === true) === true
@@ -131,6 +137,9 @@ export function LiveVoicePod({
   const voicePrefs = useMemo(() => resolveVoicePrefs(roster?.prefs), [roster?.prefs])
 
   const [engine, setEngine] = useState('cascade')
+  const [engineResolved, setEngineResolved] = useState(
+    () => !(resolveVoicePrefs(roster?.prefs).liveEngine !== 'cascade' && typeof actions?.liveRealtimeStatus === 'function'),
+  )
   const [inputMode, setInputMode] = useState(() => voicePrefs.liveInputMode)
   const [pttActive, setPttActive] = useState(false)
   const [phase, setPhase] = useState('connecting')
@@ -233,12 +242,44 @@ export function LiveVoicePod({
     if (!bot || !Array.isArray(work?.approvals)) return 0
     return work.approvals.filter(a => a.botId === bot.id && !a.roomId && a.answerable !== false).length
   }) ?? 0
-  const hasSessionQuestion = useReadStatus((map) => {
+  const sessionQuestion = useReadStatus((map) => {
     const pending = map?.get?.(sessionId)?.pendingInteraction
-    return Boolean(pending && (pending.kind === 'ask_user_question' || pending.type === 'ask_user_question' || Array.isArray(pending.questions)))
-  }) === true
-  const rosterQuestionCount = roster?.questions?.[sessionId] ? 1 : 0
-  const questionCount = rosterQuestionCount + (hasSessionQuestion ? 1 : 0)
+    if (!pending) return null
+    if (
+      pending.kind === 'question'
+      || pending.kind === 'ask_user_question'
+      || pending.type === 'ask_user_question'
+      || Array.isArray(pending.questions)
+    ) {
+      return pending
+    }
+    return null
+  })
+  const desktopQuestions = useReadUserQuestions((items) => {
+    if (!Array.isArray(items)) return []
+    return items.filter(item => item?.sessionId === sessionId && item.kind !== 'plan-review')
+  })
+  const questionCount = useMemo(() => {
+    const ids = new Set()
+    if (Array.isArray(desktopQuestions)) {
+      desktopQuestions.forEach((item, index) => {
+        const key = item?.callId ?? item?.id ?? `desktop-${index}`
+        ids.add(String(key))
+      })
+    }
+    if (sessionQuestion) {
+      const key = sessionQuestion.callId ?? sessionQuestion.id ?? sessionQuestion.requestId
+      if (key !== undefined && key !== null && key !== '') ids.add(String(key))
+      else if (ids.size === 0) ids.add('session-question')
+    }
+    const rosterQuestion = roster?.questions?.[sessionId]
+    if (rosterQuestion) {
+      const key = rosterQuestion.callId ?? rosterQuestion.id
+      if (key !== undefined && key !== null && key !== '') ids.add(String(key))
+      else if (ids.size === 0) ids.add('roster-question')
+    }
+    return ids.size
+  }, [desktopQuestions, sessionQuestion, roster?.questions, sessionId])
   const approvalCountRef = useRef(approvalCount)
   approvalCountRef.current = approvalCount
   const questionCountRef = useRef(questionCount)
@@ -268,42 +309,97 @@ export function LiveVoicePod({
   // and errors feed back to the Realtime voice front-end automatically.
   useEffect(() => {
     if (engine === 'cascade' || typeof actions?.watchStream !== 'function') return undefined
-    let lastNotified = ''
-    return actions.watchStream(sessionId, (event, data) => {
-      if (event !== 'message') return
-      const kind = data?.item?.kind
-      if (kind !== 'bot' && kind !== 'error') return
-      const summary = clipWorkSummary(data.item.text)
-      if (!summary || summary === lastNotified) return
-      lastNotified = summary
+    let lastNotifiedText = ''
+    const seenItemKeys = new Set()
+    let pendingKind = ''
+    let pendingParts = []
+    let flushTimer = null
+    const flushPending = () => {
+      if (flushTimer !== null) {
+        clearTimeout(flushTimer)
+        flushTimer = null
+      }
+      if (pendingParts.length === 0) return
+      const summary = clipWorkSummary(pendingParts.join(' '))
+      const kind = pendingKind
+      pendingParts = []
+      pendingKind = ''
+      if (!summary) return
       latestReplyRef.current = summary
       sessionRef.current?.notifyWorkEvent(
         kind === 'error'
           ? `The Bot reported an error: ${summary}`
           : `The Bot finished and replied: ${summary}`,
       )
+    }
+    const off = actions.watchStream(sessionId, (event, data) => {
+      if (data?.sessionId !== undefined && data.sessionId !== sessionId) return
+      if (event === 'stream' && data?.phase === 'start') {
+        lastNotifiedText = ''
+        return
+      }
+      if (event !== 'message') return
+      const item = data?.item
+      const kind = item?.kind
+      if (kind === 'user') {
+        lastNotifiedText = ''
+        return
+      }
+      if (kind !== 'bot' && kind !== 'error') return
+      if (String(item?.text ?? '').trim() === '[PASS]') return
+      const summary = clipWorkSummary(item.text)
+      if (!summary) return
+      const rawItemId = item?.id ?? item?.seq ?? item?.at
+      if (rawItemId !== undefined && rawItemId !== null && rawItemId !== '') {
+        const itemKey = `${kind}:${String(rawItemId)}:${summary}`
+        if (seenItemKeys.has(itemKey)) return
+        seenItemKeys.add(itemKey)
+        if (seenItemKeys.size > 64) {
+          const oldest = seenItemKeys.values().next().value
+          if (oldest !== undefined) seenItemKeys.delete(oldest)
+        }
+      } else if (summary === lastNotifiedText) {
+        return
+      }
+      lastNotifiedText = summary
+      if (pendingKind && pendingKind !== kind) flushPending()
+      pendingKind = kind
+      if (!pendingParts.includes(summary)) pendingParts.push(summary)
+      if (flushTimer !== null) clearTimeout(flushTimer)
+      flushTimer = setTimeout(flushPending, 180)
     })
+    return () => {
+      if (flushTimer !== null) clearTimeout(flushTimer)
+      off?.()
+    }
   }, [engine, sessionId, actions])
 
   // Query host for optional Realtime provider availability (official keys only).
   useEffect(() => {
-    if (typeof actions?.liveRealtimeStatus !== 'function') return undefined
+    if (typeof actions?.liveRealtimeStatus !== 'function') {
+      setEngineResolved(true)
+      return undefined
+    }
     let live = true
     void Promise.resolve(actions.liveRealtimeStatus()).then((res) => {
-      if (!live || !res?.providers) return
-      const nextProviders = {
-        openai: res.providers.openai?.configured === true,
-        gemini: res.providers.gemini?.configured === true,
-        wsRelay: res.wsRelay === true,
+      if (!live) return
+      if (res?.providers) {
+        const nextProviders = {
+          openai: res.providers.openai?.configured === true,
+          gemini: res.providers.gemini?.configured === true,
+          wsRelay: res.wsRelay === true,
+        }
+        setRealtimeProviders(nextProviders)
+        if (!userChoseEngineRef.current) {
+          const preferred = resolveVoicePrefs(prefsRef.current).liveEngine
+          const desktop = isDesktopShell()
+          if (preferred === 'openai' && nextProviders.openai) setEngine('openai')
+          else if (preferred === 'gemini' && nextProviders.gemini && (!desktop || nextProviders.wsRelay)) setEngine('gemini')
+        }
       }
-      setRealtimeProviders(nextProviders)
-      if (!userChoseEngineRef.current) {
-        const preferred = resolveVoicePrefs(prefsRef.current).liveEngine
-        const desktop = isDesktopShell()
-        if (preferred === 'openai' && nextProviders.openai) setEngine('openai')
-        else if (preferred === 'gemini' && nextProviders.gemini && (!desktop || nextProviders.wsRelay)) setEngine('gemini')
-      }
-    }).catch(() => {})
+    }).catch(() => {}).finally(() => {
+      if (live) setEngineResolved(true)
+    })
     return () => { live = false }
   }, [actions])
 
@@ -315,6 +411,10 @@ export function LiveVoicePod({
 
   // Mount & drive the active LiveSession (cascade by default, or openai/gemini Realtime).
   useEffect(() => {
+    if (!engineResolved) {
+      setPhase('connecting')
+      return undefined
+    }
     let live = true
     setPttActive(false)
     setMicBlocked(false)
@@ -378,17 +478,24 @@ export function LiveVoicePod({
       if (sessionRef.current === session) sessionRef.current = null
       writeLevel(0)
     }
-  }, [sessionId, engine, inputMode, actions])
+  }, [sessionId, engine, engineResolved, inputMode, actions])
+
+  const pttReadyRef = useRef(false)
+  pttReadyRef.current = !(
+    phase === 'unsupported' || phase === 'setup' || phase === 'preparing' || phase === 'connecting' || phase === 'muted'
+  )
 
   // Spacebar Push-to-Talk shortcut when inputMode is 'ptt' and focus is outside editable or interactive controls.
   useEffect(() => {
     if (inputMode !== 'ptt' || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
     const onKeyDown = (event) => {
       if (event.code !== 'Space' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return
+      if (!pttReadyRef.current) return
       if (isInteractiveOrEditableTarget(event.target)) return
+      const started = sessionRef.current?.beginPushToTalk?.()
+      if (started === false) return
       event.preventDefault()
       setPttActive(true)
-      sessionRef.current?.beginPushToTalk?.()
     }
     const onKeyUp = (event) => {
       if (event.code !== 'Space') return
@@ -472,8 +579,8 @@ export function LiveVoicePod({
   const startPtt = (event) => {
     event.stopPropagation()
     if (blocked || muted) return
+    if (sessionRef.current?.beginPushToTalk?.() === false) return
     setPttActive(true)
-    sessionRef.current?.beginPushToTalk?.()
   }
 
   const endPtt = (event) => {
@@ -548,6 +655,7 @@ export function LiveVoicePod({
         h('button', {
           type: 'button',
           className: 'bt-live-act',
+          'data-live-ptt-btn': '',
           'data-accent': pttActive ? '' : undefined,
           'aria-pressed': pttActive,
           'aria-label': t('Hold to talk'),

@@ -97,6 +97,7 @@ function asrStatusPill(engine, status, catalog, preparingPct) {
   if (engine === 'deepseek') {
     const cap = status?.asr?.deepseek
     if (!cap) return null
+    if (cap.enabled === false) return { state: 'warn', text: t('Off') }
     if (cap.configured && cap.available && cap.ready !== false) return { state: 'ready', text: t('Ready') }
     return { state: 'missing', text: hostText(cap.reason || t('Not ready')) }
   }
@@ -597,52 +598,76 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
     void globalThis.dsBotApp?.microphone?.openSettings?.()
   }
 
-  const save = (patch) => {
-    if (busy || typeof actions?.setVoiceConfig !== 'function') return
+  const save = async (patch) => {
+    if (busy || typeof actions?.setVoiceConfig !== 'function') return false
     setBusy(true)
     let next = null
-    void run(Promise.resolve().then(() => actions.setVoiceConfig(patch)).then((value) => { next = value }))
-      .then((ok) => {
-        if (alive.current && ok && next) setStatus(next)
-      })
-      .finally(() => { if (alive.current) setBusy(false) })
+    try {
+      const ok = await run(Promise.resolve().then(() => actions.setVoiceConfig(patch)).then((value) => { next = value }))
+      if (alive.current && ok && next) setStatus(next)
+      return Boolean(ok)
+    } finally {
+      if (alive.current) setBusy(false)
+    }
   }
 
-  const onSelectAsr = (engine) => {
+  const onSelectAsr = async (engine) => {
     setLoadError('')
-    save({ asrEngine: engine })
+    const savedOk = await save({ asrEngine: engine })
+    if (!savedOk || !alive.current) return
     const speech = typeof actions?.speech === 'function' ? actions.speech() : undefined
-    if (!speech) return
-    const refreshCatalog = () => speechCatalog(speech, { allowDeepseekAsr: engine !== 'local' && roster?.prefs?.deepseekServices?.asr !== false })
-      .then(({ catalog: next }) => { if (alive.current && next) setCatalog(next) })
-      .catch(() => {})
+    const refreshVoiceStatus = () => (typeof actions?.voiceStatus === 'function'
+      ? Promise.resolve().then(() => actions.voiceStatus()).then((value) => { if (alive.current && value) setStatus(value) }).catch(() => {})
+      : Promise.resolve())
+    const refreshCatalog = (allowDs, prefEngine) => (speech
+      ? speechCatalog(speech, { allowDeepseekAsr: allowDs, preferredEngine: prefEngine })
+          .then(({ catalog: next }) => { if (alive.current && next) setCatalog(next) })
+          .catch(() => {})
+      : Promise.resolve())
     const reportConfigureFailure = (failure) => {
       if (alive.current) setLoadError(hostText(failure?.message ?? String(failure)))
     }
-    if (engine === 'local') {
-      const local = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')
-      if (local && typeof speech.configure === 'function') {
-        const langs = Array.isArray(local.languages) ? local.languages : []
-        const language = langs.length === 0 || langs.includes('auto') ? 'auto' : String(langs[0])
-        void Promise.resolve(speech.configure({ providerId: local.id, language }))
-          .then((result) => {
-            if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))
-            return refreshCatalog()
-          })
-          .catch(reportConfigureFailure)
+    const languageFor = (provider) => {
+      const langs = Array.isArray(provider?.languages) ? provider.languages : []
+      return langs.length === 0 || langs.includes('auto') ? 'auto' : String(langs[0])
+    }
+    const isProviderReady = (provider) => {
+      const phase = provider?.preparation?.phase
+      return phase === undefined || phase === 'ready' || phase === 'standby' || phase === 'waking'
+    }
+    try {
+      if (engine === 'local') {
+        const local = (catalog?.providers ?? []).find(p => p?.id && p.id !== 'deepseek-asr')
+        if (speech && local && typeof speech.configure === 'function') {
+          const result = await Promise.resolve(speech.configure({ providerId: local.id, language: languageFor(local) }))
+          if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))
+        }
+        await Promise.all([refreshCatalog(false, 'local'), refreshVoiceStatus()])
+      } else if (engine === 'deepseek') {
+        if (speech && status?.asr?.deepseek?.available && status?.asr?.deepseek?.configured && typeof speech.configure === 'function') {
+          const result = await Promise.resolve(speech.configure({ providerId: 'deepseek-asr', language: 'auto' }))
+          if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))
+        }
+        if (typeof actions?.setDeepseekServices === 'function') {
+          await Promise.resolve(actions.setDeepseekServices({ asr: true }))
+        }
+        await Promise.all([refreshCatalog(true, 'deepseek'), refreshVoiceStatus()])
+      } else if (engine === 'auto') {
+        const allowDs = roster?.prefs?.deepseekServices?.asr !== false
+        const providers = Array.isArray(catalog?.providers) ? catalog.providers : []
+        const local = providers.find(p => p?.id && p.id !== 'deepseek-asr')
+        const ds = allowDs ? providers.find(p => p?.id === 'deepseek-asr') : undefined
+        const preferred = (local && isProviderReady(local))
+          ? local
+          : ((ds && isProviderReady(ds)) ? ds : (local ?? ds))
+        if (speech && preferred && preferred.id !== catalog?.selection?.providerId && typeof speech.configure === 'function') {
+          const result = await Promise.resolve(speech.configure({ providerId: preferred.id, language: languageFor(preferred) }))
+          if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))
+        }
+        await Promise.all([refreshCatalog(allowDs, 'auto'), refreshVoiceStatus()])
       }
-    } else if (engine === 'deepseek' && status?.asr?.deepseek?.available && status?.asr?.deepseek?.configured) {
-      if (typeof speech.configure === 'function') {
-        void Promise.resolve(speech.configure({ providerId: 'deepseek-asr', language: 'auto' }))
-          .then((result) => {
-            if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))
-            return actions?.setDeepseekServices?.({ asr: true })
-          })
-          .then(refreshCatalog)
-          .catch(reportConfigureFailure)
-      }
-    } else if (engine === 'auto') {
-      void refreshCatalog()
+    } catch (failure) {
+      reportConfigureFailure(failure)
     }
   }
 

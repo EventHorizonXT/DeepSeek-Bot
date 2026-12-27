@@ -6,7 +6,7 @@
 export const MAC_MICROPHONE_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
 export const WIN_MICROPHONE_SETTINGS_URL = 'ms-settings:privacy-microphone'
 
-const CLIPBOARD_PERMISSIONS = new Set(['clipboard-read', 'clipboard-sanitized-write'])
+const ALLOWED_MAIN_PERMISSIONS = new Set(['clipboard-read', 'clipboard-sanitized-write', 'fullscreen'])
 const AUDIO_PERMISSIONS = new Set(['media', 'audioCapture'])
 
 function originOf(raw) {
@@ -27,7 +27,7 @@ export function isTrustedHostMainFrame({
 }) {
   const expected = originOf(hostOrigin)
   if (!expected) return false
-  if (mainWebContents && webContents && webContents !== mainWebContents) return false
+  if (!mainWebContents || !webContents || webContents !== mainWebContents) return false
   const reqOrigin = originOf(requestingOrigin) || originOf(details?.securityOrigin) || originOf(details?.requestingUrl)
   if (reqOrigin !== expected) return false
   if (details?.isMainFrame === false) return false
@@ -121,7 +121,7 @@ export function installMainSessionPermissionHandlers(ses, {
         mainWebContents: getMainWebContents?.(),
       })
       if (!trusted) return false
-      if (CLIPBOARD_PERMISSIONS.has(permission)) return true
+      if (ALLOWED_MAIN_PERMISSIONS.has(permission)) return true
       if (isAudioOnlyMediaPermission(permission, details)) {
         if (platform === 'darwin') {
           const { status } = getMicrophoneAccessStatus({ platform, systemPreferences })
@@ -145,7 +145,7 @@ export function installMainSessionPermissionHandlers(ses, {
         callback(false)
         return
       }
-      if (CLIPBOARD_PERMISSIONS.has(permission)) {
+      if (ALLOWED_MAIN_PERMISSIONS.has(permission)) {
         callback(true)
         return
       }

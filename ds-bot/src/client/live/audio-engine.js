@@ -466,7 +466,8 @@ export async function openLiveAudioCapture({
     level: () => (closed || muted ? 0 : currentLevel),
     setMuted(next) {
       muted = Boolean(next)
-      for (const track of stream.getAudioTracks()) track.enabled = !muted
+      const tracks = typeof stream.getAudioTracks === 'function' ? stream.getAudioTracks() : (stream.getTracks?.() ?? [])
+      for (const track of tracks) track.enabled = !muted
       if (muted) {
         currentLevel = 0
         capturing = false

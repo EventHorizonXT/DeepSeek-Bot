@@ -37,6 +37,9 @@ test('trusted host main-frame and audio-only permission guards reject video, sub
 
   assert.equal(isTrustedHostMainFrame({ webContents: mainWc, mainWebContents: mainWc, requestingOrigin: ORIGIN, details: { isMainFrame: true, requestingUrl: `${ORIGIN}/` }, hostOrigin: ORIGIN }), true)
   assert.equal(isTrustedHostMainFrame({ webContents: otherWc, mainWebContents: mainWc, requestingOrigin: ORIGIN, details: { isMainFrame: true }, hostOrigin: ORIGIN }), false)
+  assert.equal(isTrustedHostMainFrame({ webContents: null, mainWebContents: mainWc, requestingOrigin: ORIGIN, details: { isMainFrame: true }, hostOrigin: ORIGIN }), false)
+  assert.equal(isTrustedHostMainFrame({ webContents: mainWc, mainWebContents: null, requestingOrigin: ORIGIN, details: { isMainFrame: true }, hostOrigin: ORIGIN }), false)
+  assert.equal(isTrustedHostMainFrame({ webContents: null, mainWebContents: null, requestingOrigin: ORIGIN, details: { isMainFrame: true }, hostOrigin: ORIGIN }), false)
   assert.equal(isTrustedHostMainFrame({ webContents: mainWc, mainWebContents: mainWc, requestingOrigin: ORIGIN, details: { isMainFrame: false, requestingUrl: `${ORIGIN}/` }, hostOrigin: ORIGIN }), false)
   assert.equal(isTrustedHostMainFrame({ webContents: mainWc, mainWebContents: mainWc, requestingOrigin: ORIGIN, details: { frame: subFrame }, hostOrigin: ORIGIN }), false)
   assert.equal(isTrustedHostMainFrame({ webContents: mainWc, mainWebContents: mainWc, requestingOrigin: 'https://evil.example', details: { isMainFrame: true }, hostOrigin: ORIGIN }), false)
@@ -85,8 +88,11 @@ test('installMainSessionPermissionHandlers grants audio + clipboard on trusted m
   assert.equal(typeof checkHandler, 'function')
   assert.equal(checkHandler(mainWc, 'media', `${ORIGIN}/`, { mediaType: 'audio' }), true)
   assert.equal(checkHandler(mainWc, 'clipboard-sanitized-write', `${ORIGIN}/`, {}), true)
+  assert.equal(checkHandler(mainWc, 'fullscreen', `${ORIGIN}/`, {}), true)
+  assert.equal(checkHandler(null, 'media', `${ORIGIN}/`, { mediaType: 'audio' }), false)
   assert.equal(checkHandler(mainWc, 'media', `${ORIGIN}/`, { mediaType: 'video' }), false)
   assert.equal(checkHandler(mainWc, 'media', 'https://evil.example/', { mediaType: 'audio' }), false)
+  assert.equal(checkHandler(mainWc, 'fullscreen', 'https://evil.example/', {}), false)
 
   const granted = await new Promise((resolve) => {
     reqHandler(mainWc, 'media', resolve, { isMainFrame: true, requestingUrl: `${ORIGIN}/`, mediaTypes: ['audio'] })

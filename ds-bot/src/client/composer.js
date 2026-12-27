@@ -356,10 +356,9 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
     }
     const speech = actions.speech?.()
     if (!speech) {
-      // No host recognizer: in a plain browser the browser's own engine is all there
-      // is, but the desktop app has none that works — say what is missing instead of
-      // starting one that can only answer "Couldn't hear that" (#2425).
-      if (browserDictationUsable()) {
+      // No host recognizer: when the user explicitly chose Local on-device ASR,
+      // never silently route audio to cloud browser SpeechRecognition.
+      if (preferredAsrEngine !== 'local' && browserDictationUsable()) {
         dictation.start()
         return
       }
@@ -372,10 +371,9 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
       .then(async ({ catalog, usable }) => {
         if (!mounted.current || hostGen.current !== gen) return
         if (!usable) {
-          // The selected provider is not prepared: the browser's engine cannot stand
-          // in for it in the desktop app, so point at the settings page that prepares
-          // the provider or moves the selection (#2425).
-          if (browserDictationUsable()) {
+          // The selected provider is not prepared: when the user explicitly chose
+          // Local on-device ASR, keep audio strictly local and point to setup.
+          if (preferredAsrEngine !== 'local' && browserDictationUsable()) {
             dictation.start()
             return
           }

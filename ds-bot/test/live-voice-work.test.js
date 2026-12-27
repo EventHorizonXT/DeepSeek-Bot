@@ -22,6 +22,7 @@ import {
 import { buildLiveContextPayload, collectWorkspaceContext, isSameLiveTarget, resolveRosterBot } from '../src/client/live/context-collector.js'
 import { createCascadeLiveSession } from '../src/client/live/cascade-session.js'
 import { createRealtimeLiveSession } from '../src/client/live/realtime-session.js'
+import { selectedSpeechProvider, transcribeWave } from '../src/client/speech.js'
 import { stripHeader, stripLiveVoiceHeader } from '../src/client/text.js'
 import {
   createLivePcmWorkletRoute,
@@ -3459,4 +3460,472 @@ test('R1 regressions: Host WS relay reserves concurrency slots atomically before
   relay.dispose()
   releaseLoadWs()
   await Promise.allSettled(pending)
+})
+
+test('R2 regressions: Host WS relay releases slots on aborted upgrades/upstream failures, voice-config clears DeepSeek TTS, and post-resolve route change fails closed', async () => {
+  const { createServer } = await import('node:http')
+  const { EventEmitter } = await import('node:events')
+  const { WebSocket } = await import('ws')
+
+  // 1. Aborted WS upgrades (missing Sec-WebSocket-Key) and failing upstream dials must NOT leak RELAY_MAX_ACTIVE slots.
+  let failUpstream = false
+  class ControllableUpstreamWs extends EventEmitter {
+    constructor() {
+      super()
+      this.readyState = 0
+      queueMicrotask(() => {
+        if (failUpstream) {
+          this.readyState = 3
+          this.emit('error', new Error('upstream refused'))
+          this.emit('close', 1006, Buffer.from(''))
+        } else {
+          this.readyState = 1
+          this.emit('open')
+        }
+      })
+    }
+    send() {}
+    close(code = 1000) {
+      if (this.readyState === 3) return
+      this.readyState = 3
+      this.emit('close', code, Buffer.from(''))
+    }
+    terminate() { this.close(1006) }
+  }
+
+  let routeSwitchedToGateway = false
+  const rt = {
+    state: {
+      prefs: {
+        voice: { ttsEngine: 'deepseek', ttsVoice: 'stella' },
+        deepseekServices: { tts: 'deepseek', voice: 'stella' },
+      },
+    },
+    save: async () => {},
+    load: async () => {},
+    botOf: () => ({ id: 'b1', name: 'Coder' }),
+    selfOf: id => id,
+    ctx: {
+      llm: { listConfigurableProviders: () => [{ provider: 'openai', settingsNs: 'llm', settingsPath: ['openai'] }] },
+      connection: { admit: () => ({ peer: { principal: { kind: 'owner' } } }) },
+      webServer: { registerUpgrade: () => () => {} },
+      get: (name) => {
+        if (name === 'credentials') {
+          return {
+            describe: async k => ({ configured: k === 'OPENAI_API_KEY', source: 'file' }),
+            resolve: async (k) => {
+              if (k !== 'OPENAI_API_KEY') return undefined
+              if (routeSwitchedToGateway) {
+                // Simulate concurrent route switch while awaiting resolve().
+                return { value: 'sk-gateway-race', source: 'env' }
+              }
+              return { value: 'sk-official', source: 'file' }
+            },
+          }
+        }
+        if (name === 'settings') {
+          return {
+            describe: () => [{
+              ns: 'llm',
+              value: {
+                openai: {
+                  baseURL: routeSwitchedToGateway ? 'https://gateway.corp.example/v1' : 'https://api.openai.com/v1',
+                },
+              },
+            }],
+          }
+        }
+        return undefined
+      },
+    },
+  }
+
+  const relay = createLiveRealtimeWsRelay(rt, { loadWsImpl: async () => ControllableUpstreamWs })
+  const server = createServer()
+  server.on('upgrade', (req, socket, head) => { void relay.handleUpgrade(req, socket, head) })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+
+  try {
+    // 5 malformed upgrades (missing Sec-WebSocket-Key so ws aborts handshake without invoking callback)
+    // must NOT exhaust the 4-slot RELAY_MAX_ACTIVE pool.
+    for (let i = 0; i < 5; i += 1) {
+      const { ticket } = relay.mintTicket({ provider: 'openai', model: 'gpt-realtime', secret: 'sk-test' })
+      const sock = new EventEmitter()
+      sock.writes = []
+      sock.destroyed = false
+      sock.write = chunk => sock.writes.push(String(chunk))
+      sock.end = () => { sock.destroyed = true; sock.emit('close') }
+      sock.destroy = () => { sock.destroyed = true; sock.emit('close') }
+      await relay.handleUpgrade({
+        method: 'GET',
+        url: `${LIVE_REALTIME_WS_ROUTE}?ticket=${encodeURIComponent(ticket)}`,
+        headers: {
+          host: `127.0.0.1:${port}`,
+          origin: `http://127.0.0.1:${port}`,
+          upgrade: 'websocket',
+          connection: 'Upgrade',
+          // Intentionally omit Sec-WebSocket-Key so ws.handleUpgrade aborts without callback.
+        },
+      }, sock, Buffer.alloc(0))
+    }
+
+    // Failing upstream dial returns HTTP 502 cleanly (does NOT prematurely 101-upgrade client) and releases slot.
+    failUpstream = true
+    const { ticket: failTicket } = relay.mintTicket({ provider: 'openai', model: 'gpt-realtime', secret: 'sk-test' })
+    const failStatus = await new Promise((resolve) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}${LIVE_REALTIME_WS_ROUTE}?ticket=${encodeURIComponent(failTicket)}`, {
+        headers: { Origin: `http://127.0.0.1:${port}` },
+      })
+      ws.on('unexpected-response', (_req, res) => resolve(res.statusCode))
+      ws.on('error', () => {})
+    })
+    assert.equal(failStatus, 502, 'upstream handshake failure must surface as HTTP 502 before client 101')
+
+    // 6th valid upgrade MUST succeed (proving 0 leaked slots).
+    failUpstream = false
+    const { ticket: okTicket } = relay.mintTicket({ provider: 'openai', model: 'gpt-realtime', secret: 'sk-test' })
+    const okWs = new WebSocket(`ws://127.0.0.1:${port}${LIVE_REALTIME_WS_ROUTE}?ticket=${encodeURIComponent(okTicket)}`, {
+      headers: { Origin: `http://127.0.0.1:${port}` },
+    })
+    await new Promise((resolve, reject) => { okWs.once('open', resolve); okWs.once('error', reject) })
+    okWs.close()
+    await tick()
+  } finally {
+    relay.dispose()
+    await new Promise(resolve => server.close(resolve))
+  }
+
+  // 2. voice-config { ttsEngine: null } resets legacy deepseekServices.tts back to 'system'.
+  const routes = liveVoiceRoutes(rt, { relay: { available: () => false, register: () => false } })
+  const cleared = await routes['voice-config'].handler({ body: { ttsEngine: null } })
+  assert.equal(cleared.prefs.ttsEngine, 'system')
+  assert.equal(rt.state.prefs.deepseekServices?.tts, 'system')
+
+  // 3. live-realtime-session refuses WS ticket if relay.register() returns false.
+  const unmountedRoutes = liveVoiceRoutes(rt, { relay: { available: () => true, register: () => false, mintTicket: () => { throw new Error('must not mint') } } })
+  await assert.rejects(
+    unmountedRoutes['live-realtime-session'].handler({ body: { provider: 'openai', transport: 'ws', sessionId: 'b1' } }),
+    err => err?.code === 'bot/unavailable',
+  )
+
+  // 4. Post-resolve route switch to a custom gateway fails closed during resolveCredential().
+  let resolveCount = 0
+  const raceRt = {
+    ...rt,
+    ctx: {
+      ...rt.ctx,
+      get: (name) => {
+        if (name === 'credentials') {
+          return {
+            describe: async () => ({ configured: true, source: 'file' }),
+            resolve: async () => {
+              resolveCount += 1
+              routeSwitchedToGateway = true
+              return { value: 'sk-race', source: 'file' }
+            },
+          }
+        }
+        return rt.ctx.get(name)
+      },
+    },
+  }
+  routeSwitchedToGateway = false
+  const raceRoutes = liveVoiceRoutes(raceRt, { fetchImpl: async () => { throw new Error('must not fetch') } })
+  await assert.rejects(
+    raceRoutes['live-realtime-session'].handler({ body: { provider: 'openai', sessionId: 'b1' } }),
+    err => err?.code === 'bot/unavailable',
+  )
+  assert.equal(resolveCount, 1)
+})
+
+test('R2 regressions: OpenAI Realtime WS cancel frames & post-done interrupt, GA WebRTC PCM format omission, and Gemini setup timeout', async () => {
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevWin = globalThis.window
+  const prevAudioCtx = globalThis.AudioContext
+  const prevRtc = globalThis.RTCPeerConnection
+  const prevWs = globalThis.WebSocket
+  const prevAudio = globalThis.Audio
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const wsInstances = []
+  let startedSources = 0
+  let dcSent = []
+
+  const fakeTrack = { enabled: true, stop() {} }
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [fakeTrack], getAudioTracks: () => [fakeTrack] }) } },
+  })
+  globalThis.Audio = class FakeOutAudio { constructor() { this.muted = false } play() { return Promise.resolve() } pause() {} }
+  globalThis.AudioContext = class FakeAudioCtx {
+    constructor() { this.sampleRate = 24000; this.currentTime = 0; this.destination = {} }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+    createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} } }
+    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null } }
+    createBuffer(_ch, len) { return { copyToChannel() {}, duration: len / 24000 } }
+    createBufferSource() { return { connect() {}, start() { startedSources += 1 }, stop() {}, onended: null } }
+    close() { return Promise.resolve() }
+  }
+  globalThis.WebSocket = class FakeWs {
+    constructor(url) {
+      this.url = url
+      this.readyState = 0
+      this.sent = []
+      wsInstances.push(this)
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.() })
+    }
+    send(payload) { this.sent.push(JSON.parse(payload)) }
+    close() { this.readyState = 3; this.onclose?.() }
+  }
+  globalThis.WebSocket.OPEN = 1
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  globalThis.window = { location: { protocol: 'http:', host: '127.0.0.1:4123', origin: 'http://127.0.0.1:4123' } }
+
+  try {
+    // 1. OpenAI WS: idle PTT press & mute must NOT send response.cancel or WebRTC-only output_audio_buffer.clear;
+    //    interrupting after response.done must NOT silence a subsequent tool-triggered response!
+    const session = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b1',
+      getTransport: () => 'ws',
+      getInputMode: () => 'ptt',
+      hasWsRelay: () => true,
+      actions: {
+        createRealtimeSession: async () => ({
+          provider: 'openai',
+          transport: 'ws',
+          protocol: 'ga',
+          relayPath: LIVE_REALTIME_WS_ROUTE,
+          ticket: 'tkt-ws',
+          model: 'gpt-realtime',
+          instructions: 'Hi',
+        }),
+        send: async () => {},
+      },
+    })
+    await session.start()
+    const ws = wsInstances[0]
+    assert.deepEqual(ws.sent[0].session.audio.input.format, { type: 'audio/pcm', rate: 24000 })
+
+    // Idle PTT press -> no response.cancel, no output_audio_buffer.clear!
+    assert.equal(session.beginPushToTalk(), true)
+    assert.equal(ws.sent.some(m => m.type === 'response.cancel' || m.type === 'output_audio_buffer.clear'), false)
+    session.endPushToTalk()
+
+    // Active response -> response.created -> audio delta -> response.done -> interrupt local audio ->
+    // subsequent tool call response MUST still play audio!
+    const pcm = Buffer.from(new Int16Array([900, -900, 900, -900]).buffer).toString('base64')
+    ws.onmessage({ data: JSON.stringify({ type: 'response.created' }) })
+    await tick()
+    ws.onmessage({ data: JSON.stringify({ type: 'response.output_audio.delta', delta: pcm }) })
+    await tick()
+    assert.equal(startedSources, 1)
+    ws.onmessage({ data: JSON.stringify({ type: 'response.done' }) })
+    await tick()
+    session.interrupt()
+    assert.equal(ws.sent.some(m => m.type === 'output_audio_buffer.clear'), false, 'WS must never send WebRTC-only output_audio_buffer.clear')
+
+    ws.onmessage({ data: JSON.stringify({ type: 'response.function_call_arguments.done', call_id: 'c1', name: 'read_work_status', arguments: '{}' }) })
+    await tick()
+    ws.onmessage({ data: JSON.stringify({ type: 'response.output_audio.delta', delta: pcm }) })
+    await tick()
+    assert.equal(startedSources, 2, 'follow-up tool response audio must NOT stay silenced after post-done interrupt')
+
+    // Muted session beginPushToTalk() returns false.
+    session.mute()
+    assert.equal(session.beginPushToTalk(), false)
+    session.stop()
+
+    // 2. OpenAI GA WebRTC omits raw audio/pcm format fields from session.update.
+    globalThis.RTCPeerConnection = class GaRtcPeer {
+      addTrack() {}
+      createDataChannel() {
+        this._dc = {
+          readyState: 'open',
+          send: payload => dcSent.push(JSON.parse(payload)),
+          close() {},
+        }
+        return this._dc
+      }
+      async createOffer() { return { type: 'offer', sdp: 'v=0\r\n' } }
+      async setLocalDescription() {}
+      async setRemoteDescription() {
+        queueMicrotask(() => this._dc?.onopen?.())
+      }
+      close() {}
+    }
+    const rtcSession = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b1',
+      getTransport: () => 'webrtc',
+      actions: {
+        createRealtimeSession: async () => ({
+          provider: 'openai',
+          transport: 'webrtc',
+          protocol: 'ga',
+          answerSdp: 'v=0\r\n',
+          voice: 'coral',
+          instructions: 'Hi',
+        }),
+      },
+    })
+    await rtcSession.start()
+    await tick()
+    assert.equal(dcSent[0]?.type, 'session.update')
+    assert.equal(dcSent[0]?.session?.audio?.input?.format, undefined, 'GA WebRTC must omit raw audio.input.format')
+    assert.equal(dcSent[0]?.session?.audio?.output?.format, undefined, 'GA WebRTC must omit raw audio.output.format')
+    assert.equal(dcSent[0]?.session?.audio?.output?.voice, 'coral')
+    rtcSession.stop()
+
+    // 3. Gemini Live setup timeout recovers out of 'connecting' to 'muted' with a clear note.
+    const gemPhases = []
+    const gemNotes = []
+    const gemStuck = createRealtimeLiveSession({
+      provider: 'gemini',
+      sessionId: 'b1',
+      hasWsRelay: () => true,
+      connectTimeoutMs: 40,
+      onState: p => gemPhases.push(p),
+      onNote: n => gemNotes.push(n),
+      actions: {
+        createRealtimeSession: async () => ({
+          provider: 'gemini',
+          transport: 'ws',
+          relayPath: LIVE_REALTIME_WS_ROUTE,
+          ticket: 'tkt-stuck',
+          model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+          instructions: 'Hi',
+        }),
+      },
+    })
+    await gemStuck.start()
+    await new Promise(resolve => setTimeout(resolve, 75))
+    assert.equal(gemPhases.at(-1), 'muted', 'stalled Gemini setup must recover out of connecting')
+    assert.ok(gemNotes.some(n => /timed out/i.test(n)))
+    gemStuck.stop()
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.window = prevWin
+    globalThis.AudioContext = prevAudioCtx
+    globalThis.RTCPeerConnection = prevRtc
+    globalThis.WebSocket = prevWs
+    globalThis.Audio = prevAudio
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+  }
+})
+
+test('R2 regressions: Cascade OpenAI ASR precheck, continuous browser PTT accumulation, Auto ASR unready fallback, and non-English Latin voices', async () => {
+  const prevWin = globalThis.window
+  const prevUtt = globalThis.SpeechSynthesisUtterance
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  try {
+    // 1. Cascade OpenAI ASR prechecks voiceStatus and refuses with explicit host reason before opening mic.
+    let getUserMediaCalls = 0
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { mediaDevices: { getUserMedia: async () => { getUserMediaCalls += 1; throw new Error('should not open mic') } } },
+    })
+    const oaiNotes = []
+    const oaiPhases = []
+    const oaiCascade = createCascadeLiveSession({
+      sessionId: 'b1',
+      getPrefs: () => ({ voice: { asrEngine: 'openai' } }),
+      onState: p => oaiPhases.push(p),
+      onNote: n => oaiNotes.push(n),
+      actions: {
+        voiceStatus: async () => ({ asr: { openai: { configured: false, reason: 'API key (OPENAI_API_KEY) is not configured' } } }),
+        transcribeVoice: async () => ({ text: '' }),
+      },
+    })
+    await oaiCascade.start()
+    assert.equal(getUserMediaCalls, 0, 'unconfigured OpenAI ASR must not acquire microphone')
+    assert.equal(oaiPhases.at(-1), 'muted')
+    assert.match(oaiNotes[0], /OPENAI_API_KEY/)
+    oaiCascade.stop()
+
+    // 2. Browser SpeechRecognition fallback in PTT accumulates multiple final segments across mid-hold pause and submits once on release.
+    let activeRec = null
+    const submitted = []
+    let startCount = 0
+    class ContinuousFakeRec {
+      constructor() { this.continuous = false; activeRec = this }
+      start() { startCount += 1 }
+      stop() { this.onend?.() }
+      abort() {}
+    }
+    globalThis.window = { SpeechRecognition: ContinuousFakeRec }
+    const browserPtt = createCascadeLiveSession({
+      sessionId: 'b1',
+      getInputMode: () => 'ptt',
+      actions: { send: async (_sid, text) => { submitted.push(text) } },
+    })
+    await browserPtt.start()
+    assert.equal(browserPtt.beginPushToTalk(), true)
+    assert.equal(activeRec.continuous, true)
+    activeRec.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Draft an email' } }] })
+    assert.deepEqual(submitted, [], 'must not submit early while Talk is still held')
+    // Simulate mid-hold recognition timeout -> must restart automatically while still held.
+    activeRec.onend()
+    assert.equal(startCount, 2, 'must keep capturing if browser ends recognition mid-hold')
+    activeRec.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'but do not send it' } }] })
+    browserPtt.endPushToTalk()
+    await tick()
+    assert.deepEqual(submitted, ['Draft an email but do not send it'])
+    browserPtt.stop()
+
+    // 3. Explicit Auto ASR falls back from an unready pinned local provider to a ready allowed recognizer.
+    const autoCatalog = {
+      maxAudioBytes: 4 * 1024 * 1024,
+      selection: { mode: 'explicit', providerId: 'sensevoice-local', language: 'auto' },
+      providers: [
+        { id: 'sensevoice-local', preparation: { phase: 'unprepared' } },
+        { id: 'deepseek-asr' },
+      ],
+    }
+    assert.equal(selectedSpeechProvider(autoCatalog, { allowDeepseekAsr: true, preferredEngine: 'auto' })?.id, 'deepseek-asr')
+    const sentReqs = []
+    await transcribeWave(
+      { transcribe: async (req) => { sentReqs.push(req); return { ok: true, value: { text: 'bonjour' } } } },
+      autoCatalog,
+      new Uint8Array([1, 2, 3]),
+      undefined,
+      { allowDeepseekAsr: true, preferredEngine: 'auto' },
+    )
+    assert.equal(sentReqs[0].providerId, 'deepseek-asr')
+
+    // 4. playSystemChunk allows non-English Latin voices (fr-FR, de-DE) on Latin replies while still blocking CJK mismatches.
+    let lastUtt = null
+    globalThis.SpeechSynthesisUtterance = class FakeUtt { constructor(text) { this.text = text; this.lang = ''; this.voice = null } }
+    globalThis.window = {
+      speechSynthesis: {
+        getVoices: () => [
+          { voiceURI: 'fr-amelie', name: 'Amelie', lang: 'fr-FR' },
+          { voiceURI: 'zh-tingting', name: 'Tingting', lang: 'zh-CN' },
+        ],
+        speak(u) { lastUtt = u; queueMicrotask(() => u.onend?.()) },
+        cancel() {},
+      },
+    }
+    await playSystemChunk('Bonjour, comment allez-vous ?', { voiceURI: 'fr-amelie', keepaliveMs: 0, watchdogMs: 500 })
+    assert.equal(lastUtt.voice?.voiceURI, 'fr-amelie', 'fr-FR voice must be used on French replies')
+    assert.equal(lastUtt.lang, 'fr-FR')
+
+    await playSystemChunk('Hello world', { voiceURI: 'zh-tingting', keepaliveMs: 0, watchdogMs: 500 })
+    assert.equal(lastUtt.voice, null, 'zh-CN voice must still be rejected on English replies')
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.window = prevWin
+    if (prevUtt === undefined) delete globalThis.SpeechSynthesisUtterance
+    else globalThis.SpeechSynthesisUtterance = prevUtt
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+  }
 })

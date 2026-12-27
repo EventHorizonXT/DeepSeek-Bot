@@ -317,6 +317,10 @@ function resolveProviderKeySpec(ctx, { providerIds, defaultRefs, officialOrigin,
 
 const ENV_LAYER_CREDENTIAL_SOURCES = new Set(['env', 'project-env', 'user-env'])
 
+// When an environment gateway URL is active on a default ref, reject empty/whitespace
+// and all env-layer credential sources (`env`, `project-env`, `user-env`). Non-env
+// persistent stores (including read-only enterprise stores with `writable: false`)
+// remain allowed — see `ds-bot/test/live-realtime-credential-source.test.js`.
 const isAllowedCredentialSource = (ref, source, blockedEnvRefs) => {
   if (!blockedEnvRefs.has(ref)) return true
   const cleanSource = typeof source === 'string' ? source.trim().toLowerCase() : ''
@@ -360,27 +364,27 @@ async function resolveCredential(ctx, refs, blockedEnvRefs = new Set()) {
           && resolved.value.trim() !== ''
           && isAllowedCredentialSource(ref, resolved?.source, blockedEnvRefs)
         ) {
-          return { ref, value: resolved.value.trim() }
+          return { ref, value: resolved.value.trim(), source: resolved?.source }
         }
       } else if (typeof credentials?.get === 'function' && !blockedEnvRefs.has(ref)) {
         const value = await credentials.get(ref)
         if (typeof value === 'string' && value.trim() !== '') {
-          return { ref, value: value.trim() }
+          return { ref, value: value.trim(), source: 'credentials-get' }
         }
       }
     } catch {}
     if (!blockedEnvRefs.has(ref)) {
       const envVal = ctx.get?.('launchEnvironment')?.get?.(ref)?.value
       if (typeof envVal === 'string' && envVal.trim() !== '') {
-        return { ref, value: envVal.trim() }
+        return { ref, value: envVal.trim(), source: 'env' }
       }
     }
   }
   return null
 }
 
-async function describeRealtimeProvider(ctx, kind, { resolveSecret = false } = {}) {
-  const spec = kind === 'openai'
+const providerKeySpecFor = (ctx, kind) => (
+  kind === 'openai'
     ? resolveProviderKeySpec(ctx, {
         providerIds: ['openai', 'openai-official'],
         defaultRefs: ['OPENAI_API_KEY'],
@@ -393,6 +397,10 @@ async function describeRealtimeProvider(ctx, kind, { resolveSecret = false } = {
         officialOrigin: GEMINI_ORIGIN,
         baseUrlEnvs: ['GEMINI_BASE_URL', 'GOOGLE_GEMINI_BASE_URL'],
       })
+)
+
+async function describeRealtimeProvider(ctx, kind, { resolveSecret = false } = {}) {
+  const spec = providerKeySpecFor(ctx, kind)
 
   const model = kind === 'openai' ? DEFAULT_OPENAI_MODEL : DEFAULT_GEMINI_MODEL
   if (spec.blocked) {
@@ -417,6 +425,23 @@ async function describeRealtimeProvider(ctx, kind, { resolveSecret = false } = {
       model,
       ref: spec.refs[0],
       reason: `API key (${spec.refs[0]}) is not configured under Settings → Models`,
+    }
+  }
+  // Post-resolve route re-validation prevents a concurrent model-route or env
+  // change during async credential resolution from leaking a gateway key.
+  const postSpec = providerKeySpecFor(ctx, kind)
+  if (postSpec.blocked) {
+    return { configured: false, model, reason: postSpec.reason, ref: postSpec.ref }
+  }
+  if (
+    !postSpec.refs.includes(found.ref)
+    || !isAllowedCredentialSource(found.ref, found.source, postSpec.blockedEnvRefs)
+  ) {
+    return {
+      configured: false,
+      model,
+      ref: found.ref,
+      reason: 'The model route changed while reading the API key. Try again.',
     }
   }
   return { configured: true, model, ref: found.ref, _secret: found.value }
@@ -608,130 +633,214 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
     }
 
     // Reserve a relay concurrency slot synchronously BEFORE awaiting loadWsImpl()
-    // so concurrent upgrades cannot race past RELAY_MAX_ACTIVE.
-    const pendingSlot = { close: () => { try { socket.destroy() } catch {} } }
+    // and upstream dial so concurrent upgrades cannot race past RELAY_MAX_ACTIVE,
+    // and always release it on socket drop, upstream failure, or aborted upgrade.
+    let upstreamWs = null
+    const pendingSlot = {
+      close: () => {
+        try { upstreamWs?.terminate?.() } catch {}
+        try { socket.destroy() } catch {}
+      },
+    }
+    const releasePending = () => {
+      activeRelays.delete(pendingSlot)
+      socket.off?.('close', onSocketDrop)
+      socket.off?.('error', onSocketDrop)
+    }
+    const onSocketDrop = () => {
+      releasePending()
+      try { upstreamWs?.terminate?.() } catch {}
+    }
     activeRelays.add(pendingSlot)
+    socket.once?.('close', onSocketDrop)
+    socket.once?.('error', onSocketDrop)
 
     let WsCtor
     try {
       WsCtor = await loadWsImpl()
     } catch {
-      activeRelays.delete(pendingSlot)
+      releasePending()
       rejectUpgrade(socket, 503, 'Service Unavailable')
       return
     }
     if (disposed || hostSignal?.aborted || socket.destroyed) {
-      activeRelays.delete(pendingSlot)
+      releasePending()
       rejectUpgrade(socket, 503, 'Service Unavailable')
       return
     }
 
-    wss.handleUpgrade(req, socket, head, (clientWs) => {
-      activeRelays.delete(pendingSlot)
-      const upstreamUrl = entry.provider === 'gemini'
-        ? GEMINI_LIVE_WS_DIRECT
-        : `${OPENAI_REALTIME_WS}?model=${encodeURIComponent(entry.model)}`
-      const upstreamHeaders = entry.provider === 'gemini'
-        ? { 'x-goog-api-key': entry.secret }
-        : {
-            Authorization: `Bearer ${entry.secret}`,
-            ...(isLegacyPreviewModel(entry.model) ? { 'OpenAI-Beta': 'realtime=v1' } : {}),
-          }
-      let upstreamWs
-      try {
-        upstreamWs = new WsCtor(upstreamUrl, {
-          headers: upstreamHeaders,
-          handshakeTimeout: RELAY_CONNECT_TIMEOUT_MS,
-          maxPayload: RELAY_MAX_PAYLOAD_BYTES,
-        })
-      } catch {
-        try { clientWs.close(1011, 'Upstream connection failed') } catch {}
-        return
-      }
-
-      const pendingClientFrames = []
-      let closed = false
-      const relayHandle = {
-        close: () => closeBoth(1001, 'Host shutting down'),
-      }
-      activeRelays.add(relayHandle)
-
-      const safeCode = (code) => (
-        typeof code === 'number' && code >= 1000 && code <= 4999 && code !== 1005 && code !== 1006 && code !== 1015
-          ? code
-          : 1000
-      )
-
-      const closeBoth = (code = 1000, reason = '') => {
-        if (closed) return
-        closed = true
-        pendingClientFrames.length = 0
-        activeRelays.delete(relayHandle)
-        try {
-          if (clientWs.readyState === 0 || clientWs.readyState === 1) {
-            clientWs.close(safeCode(code), String(reason ?? '').slice(0, 100))
-          }
-        } catch {
-          try { clientWs.terminate() } catch {}
+    const upstreamUrl = entry.provider === 'gemini'
+      ? GEMINI_LIVE_WS_DIRECT
+      : `${OPENAI_REALTIME_WS}?model=${encodeURIComponent(entry.model)}`
+    const upstreamHeaders = entry.provider === 'gemini'
+      ? { 'x-goog-api-key': entry.secret }
+      : {
+          Authorization: `Bearer ${entry.secret}`,
+          ...(isLegacyPreviewModel(entry.model) ? { 'OpenAI-Beta': 'realtime=v1' } : {}),
         }
+
+    // Dial upstream BEFORE completing the client 101 upgrade so the client's
+    // connectTimeoutMs covers DNS/proxy/TLS/auth, upstream failures surface
+    // cleanly as HTTP 502/504, and early PCM frames never overflow a queue.
+    const earlyUpstreamFrames = []
+    let clientWsRef = null
+    try {
+      upstreamWs = new WsCtor(upstreamUrl, {
+        headers: upstreamHeaders,
+        handshakeTimeout: RELAY_CONNECT_TIMEOUT_MS,
+        maxPayload: RELAY_MAX_PAYLOAD_BYTES,
+      })
+    } catch {
+      releasePending()
+      rejectUpgrade(socket, 502, 'Bad Gateway')
+      return
+    }
+
+    const onEarlyUpstreamMessage = (data, isBinary) => {
+      if (clientWsRef) {
+        if (clientWsRef.readyState === 1) {
+          try { clientWsRef.send(isBinary ? data : data.toString('utf8')) } catch {}
+        }
+      } else if (earlyUpstreamFrames.length < RELAY_MAX_QUEUED_FRAMES) {
+        earlyUpstreamFrames.push({ data, isBinary })
+      }
+    }
+    upstreamWs.on?.('message', onEarlyUpstreamMessage)
+
+    const upstreamOpenResult = await new Promise((resolve) => {
+      if (upstreamWs.readyState === 1) { resolve('open'); return }
+      let settled = false
+      const finish = (outcome) => {
+        if (settled) return
+        settled = true
+        clearTimeout(dialTimer)
+        upstreamWs.off?.('open', onOpen)
+        upstreamWs.off?.('error', onErr)
+        upstreamWs.off?.('close', onClose)
+        socket.off?.('close', onAbort)
+        socket.off?.('error', onAbort)
+        resolve(outcome)
+      }
+      const onOpen = () => finish('open')
+      const onErr = () => finish('error')
+      const onClose = () => finish('closed')
+      const onAbort = () => finish('aborted')
+      const dialTimer = setTimeout(() => finish('timeout'), RELAY_CONNECT_TIMEOUT_MS)
+      dialTimer.unref?.()
+      if (typeof upstreamWs.once === 'function') {
+        upstreamWs.once('open', onOpen)
+        upstreamWs.once('error', onErr)
+        upstreamWs.once('close', onClose)
+      } else {
+        upstreamWs.on?.('open', onOpen)
+        upstreamWs.on?.('error', onErr)
+        upstreamWs.on?.('close', onClose)
+      }
+      socket.once?.('close', onAbort)
+      socket.once?.('error', onAbort)
+    })
+
+    if (upstreamOpenResult !== 'open' || disposed || hostSignal?.aborted || socket.destroyed) {
+      releasePending()
+      try { terminateSocket(upstreamWs) } catch {
+        try { upstreamWs.terminate?.() } catch {}
+        try { upstreamWs.close?.() } catch {}
+      }
+      if (!socket.destroyed) {
+        rejectUpgrade(
+          socket,
+          upstreamOpenResult === 'timeout' ? 504 : 502,
+          upstreamOpenResult === 'timeout' ? 'Gateway Timeout' : 'Bad Gateway',
+        )
+      }
+      return
+    }
+
+    let upgraded = false
+    try {
+      wss.handleUpgrade(req, socket, head, (clientWs) => {
+        upgraded = true
+        clientWsRef = clientWs
+        releasePending()
+
+        let closed = false
+        const relayHandle = {
+          close: () => closeBoth(1001, 'Host shutting down'),
+        }
+        activeRelays.add(relayHandle)
+
+        const safeCode = (code) => (
+          typeof code === 'number' && code >= 1000 && code <= 4999 && code !== 1005 && code !== 1006 && code !== 1015
+            ? code
+            : 1000
+        )
+
+        const closeBoth = (code = 1000, reason = '') => {
+          if (closed) return
+          closed = true
+          earlyUpstreamFrames.length = 0
+          activeRelays.delete(relayHandle)
+          try {
+            if (clientWs.readyState === 0 || clientWs.readyState === 1) {
+              clientWs.close(safeCode(code), String(reason ?? '').slice(0, 100))
+            }
+          } catch {
+            try { clientWs.terminate() } catch {}
+          }
+          try { terminateSocket(upstreamWs) } catch {
+            try { upstreamWs.terminate?.() } catch {}
+            try { upstreamWs.close?.() } catch {}
+          }
+        }
+
+        while (earlyUpstreamFrames.length > 0 && clientWs.readyState === 1) {
+          const frame = earlyUpstreamFrames.shift()
+          try {
+            clientWs.send(frame.isBinary ? frame.data : frame.data.toString('utf8'))
+          } catch {
+            closeBoth(1011, 'Client send failed')
+            return
+          }
+        }
+
+        clientWs.on('message', (data, isBinary) => {
+          if (closed || upstreamWs.readyState !== 1) return
+          try {
+            upstreamWs.send(isBinary ? data : data.toString('utf8'))
+          } catch {
+            closeBoth(1011, 'Upstream send failed')
+          }
+        })
+
+        upstreamWs.on?.('close', (code, reasonBuf) => {
+          const reason = Buffer.isBuffer(reasonBuf) ? reasonBuf.toString('utf8') : String(reasonBuf ?? '')
+          closeBoth(code || 1000, reason)
+        })
+        upstreamWs.on?.('error', () => {
+          closeBoth(1011, 'Upstream Realtime socket error')
+        })
+        clientWs.on('close', (code, reasonBuf) => {
+          const reason = Buffer.isBuffer(reasonBuf) ? reasonBuf.toString('utf8') : String(reasonBuf ?? '')
+          closeBoth(code || 1000, reason)
+        })
+        clientWs.on('error', () => {
+          closeBoth(1011, 'Client socket error')
+        })
+      })
+    } catch {
+      releasePending()
+      try { terminateSocket(upstreamWs) } catch {
+        try { upstreamWs.terminate?.() } catch {}
+      }
+      if (!socket.destroyed) rejectUpgrade(socket, 400, 'Bad Request')
+    } finally {
+      releasePending()
+      if (!upgraded) {
         try { terminateSocket(upstreamWs) } catch {
           try { upstreamWs.terminate?.() } catch {}
-          try { upstreamWs.close?.() } catch {}
         }
       }
-
-      const forwardToUpstream = (data, isBinary) => {
-        if (closed || upstreamWs.readyState !== 1) return
-        try {
-          upstreamWs.send(isBinary ? data : data.toString('utf8'))
-        } catch {
-          closeBoth(1011, 'Upstream send failed')
-        }
-      }
-
-      clientWs.on('message', (data, isBinary) => {
-        if (closed) return
-        if (upstreamWs.readyState === 1) {
-          forwardToUpstream(data, isBinary)
-          return
-        }
-        if (upstreamWs.readyState === 0 && pendingClientFrames.length < RELAY_MAX_QUEUED_FRAMES) {
-          pendingClientFrames.push({ data, isBinary })
-        }
-      })
-
-      upstreamWs.on('open', () => {
-        if (closed) { closeBoth(); return }
-        while (pendingClientFrames.length > 0 && upstreamWs.readyState === 1) {
-          const frame = pendingClientFrames.shift()
-          forwardToUpstream(frame.data, frame.isBinary)
-        }
-      })
-
-      upstreamWs.on('message', (data, isBinary) => {
-        if (closed || clientWs.readyState !== 1) return
-        try {
-          clientWs.send(isBinary ? data : data.toString('utf8'))
-        } catch {
-          closeBoth(1011, 'Client send failed')
-        }
-      })
-
-      upstreamWs.on('close', (code, reasonBuf) => {
-        const reason = Buffer.isBuffer(reasonBuf) ? reasonBuf.toString('utf8') : String(reasonBuf ?? '')
-        closeBoth(code || 1000, reason)
-      })
-      upstreamWs.on('error', () => {
-        closeBoth(1011, 'Upstream Realtime socket error')
-      })
-      clientWs.on('close', (code, reasonBuf) => {
-        const reason = Buffer.isBuffer(reasonBuf) ? reasonBuf.toString('utf8') : String(reasonBuf ?? '')
-        closeBoth(code || 1000, reason)
-      })
-      clientWs.on('error', () => {
-        closeBoth(1011, 'Client socket error')
-      })
-    })
+    }
   }
 
   let unregister = null
@@ -784,7 +893,7 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
 
   return {
     register,
-    available: () => !disposed && (unregister !== null || typeof serviceOf(ctx, 'webServer')?.registerUpgrade === 'function'),
+    available: () => !disposed && (unregister !== null || (!injectBound && typeof serviceOf(ctx, 'webServer')?.registerUpgrade === 'function')),
     mintTicket,
     handleUpgrade,
     dispose,
@@ -1009,8 +1118,9 @@ export function liveVoiceRoutes(rt, { fetchImpl = globalThis.fetch, signal: host
             : (rawVoice && /^[a-z0-9_-]{2,24}$/i.test(rawVoice) ? rawVoice : prefs.openaiRealtimeVoice)
 
           if (requestedTransport === 'ws') {
-            if (!relayReady) throw unavailable('Host WebSocket relay is not available for OpenAI Realtime')
-            relay.register()
+            if (!relayReady || !relay.register()) {
+              throw unavailable('Host WebSocket relay is not available for OpenAI Realtime')
+            }
             const { ticket, expiresAt } = relay.mintTicket({ provider: 'openai', model, secret: described._secret })
             return {
               provider: 'openai',
@@ -1159,8 +1269,7 @@ export function liveVoiceRoutes(rt, { fetchImpl = globalThis.fetch, signal: host
         const rawVoice = typeof body?.voice === 'string' ? body.voice.trim() : ''
         const voice = GEMINI_REALTIME_VOICES.includes(rawVoice) ? rawVoice : prefs.geminiRealtimeVoice
 
-        if (requestedTransport !== 'direct' && relayReady) {
-          relay.register()
+        if (requestedTransport !== 'direct' && relayReady && relay.register()) {
           const { ticket, expiresAt } = relay.mintTicket({ provider: 'gemini', model, secret: described._secret })
           return {
             provider: 'gemini',
@@ -1282,7 +1391,10 @@ export function liveVoiceRoutes(rt, { fetchImpl = globalThis.fetch, signal: host
         }
 
         // Validate ttsVoice against selected engine allowlist when switching engines.
-        const effectiveEngine = next.ttsEngine ?? (prevDs?.tts === 'deepseek' ? 'deepseek' : 'system')
+        const clearedTtsEngine = Object.hasOwn(body, 'ttsEngine') && body.ttsEngine === null
+        const effectiveEngine = clearedTtsEngine
+          ? 'system'
+          : (next.ttsEngine ?? (prevDs?.tts === 'deepseek' ? 'deepseek' : 'system'))
         if (effectiveEngine === 'deepseek' && next.ttsVoice && !DEEPSEEK_TTS_VOICES.includes(next.ttsVoice)) {
           delete next.ttsVoice
         }
