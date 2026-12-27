@@ -2896,6 +2896,337 @@ test('in-flight appendLine write for deferred pending record stays active in roo
   }
 })
 
+test('in-flight pending deferred write survives >65 cross-room appendLine writes evicting FIFO lineWrites', async (t) => {
+  const { ctx, rt, delivered } = makeHarness(t)
+  await rt.load()
+  attachDurableMemberDelivery(ctx, rt, delivered)
+
+  const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+  const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+  rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+  rt.state.mainBotId = admin.id
+
+  const now = Date.now()
+  const roomA = {
+    id: 'r-fifo-a',
+    name: 'FifoPendingRoomA',
+    sessionId: 'room-s-fifo-a',
+    admin: admin.id,
+    mode: 'admin',
+    members: [admin.id, worker.id],
+    sessions: { [admin.id]: 'm-b1-fifoa' },
+    seen: { [admin.id]: 1 },
+    seq: 1,
+    log: [{ seq: 1, who: 'User', text: '@Chief initial A1', time: now - 20 }],
+  }
+  const roomB = {
+    id: 'r-fifo-b',
+    name: 'FifoNoiseRoomB',
+    sessionId: 'room-s-fifo-b',
+    admin: admin.id,
+    mode: 'admin',
+    members: [admin.id, worker.id],
+    sessions: { [admin.id]: 'm-b1-fifob', [worker.id]: 'm-b2-fifob' },
+    seen: {},
+    seq: 0,
+    log: [],
+  }
+  rt.state.rooms = { [roomA.id]: roomA, [roomB.id]: roomB }
+  rt.indexSessions?.()
+  await rt.save()
+  rt.ensureRoomLog(roomA)
+  rt.ensureRoomLog(roomB)
+
+  const bookA = `group-${roomA.id}`
+  const bookB = `group-${roomB.id}`
+  let inFlightRec
+  let releasePendingWrite
+  let pendingWriteEnteredResolve
+  const pendingWriteEntered = new Promise((resolve) => { pendingWriteEnteredResolve = resolve })
+  let pendingFlushed = false
+  let releaseNoiseWrites
+  const noiseGate = new Promise((resolve) => { releaseNoiseWrites = resolve })
+
+  const origAppend = rt.ledger.append.bind(rt.ledger)
+  const origWritten = rt.ledger.written.bind(rt.ledger)
+  const origIsPersisted = rt.ledger.isPersisted.bind(rt.ledger)
+  const origPersistedSnapshot = rt.ledger.persistedSnapshot.bind(rt.ledger)
+
+  rt.ledger.append = (key, record) => {
+    const res = origAppend(key, record)
+    if (key === bookA && record?.dispatch === 'pending' && inFlightRec === undefined) {
+      inFlightRec = record
+    }
+    return res
+  }
+  let heldWritePromise
+  rt.ledger.written = (key) => {
+    if (key === bookA && inFlightRec !== undefined && !pendingFlushed) {
+      if (heldWritePromise === undefined) {
+        pendingWriteEnteredResolve()
+        heldWritePromise = new Promise((resolve) => {
+          releasePendingWrite = async () => {
+            await origWritten(key)
+            pendingFlushed = true
+            resolve()
+          }
+        })
+      }
+      return heldWritePromise
+    }
+    if (key === bookB) return noiseGate
+    return origWritten(key)
+  }
+  rt.ledger.isPersisted = (key, record) => {
+    if (key === bookA && record === inFlightRec && !pendingFlushed) return false
+    return origIsPersisted(key, record)
+  }
+  rt.ledger.persistedSnapshot = (key) => {
+    const snap = origPersistedSnapshot(key)
+    if (key !== bookA) return snap
+    return record => (record === inFlightRec && !pendingFlushed ? false : snap(record))
+  }
+
+  const origReadEv = rt.readSessionEvidence
+  rt.readSessionEvidence = async (sid, ...rest) => {
+    if (sid === roomA.sessionId) {
+      return {
+        status: 'ok',
+        persisted: true,
+        events: [{
+          seq: 1,
+          type: 'user/message',
+          time: now,
+          data: {
+            id: 'msg-fifoa-2',
+            content: [{ type: 'text', text: '@Chief SURVIVE-FIFO-EVICTION-SEQ-2' }],
+            source: { kind: 'user', rpcId: 'rpc-fifoa-2' },
+          },
+        }],
+      }
+    }
+    return origReadEv(sid, ...rest)
+  }
+
+  const recoveryPromise = rt.recoverPendingRoomLedgerDispatches(roomA.id)
+  await pendingWriteEntered
+  assert.equal(roomA.seq, 2)
+  assert.equal(rt.lineWriteKeysOf(roomA.id).length, 1, 'roomA pending write initially present in lineWrites')
+
+  // Fire 66 cross-room appendLine writes in roomB (> ROOM_LOG_MAX = 60) while roomA's write
+  // stays in flight, evicting roomA's entry from FIFO `lineWrites`.
+  for (let i = 1; i <= 66; i += 1) {
+    rt.logRoom(roomB, { who: 'Chief', botId: admin.id, text: `cross-room line ${i}` })
+  }
+  assert.equal(rt.lineWriteKeysOf(roomA.id).length, 0, 'cross-room writes must evict roomA from FIFO lineWrites')
+  assert.equal(rt.ledger.isPersisted(bookA, inFlightRec), false)
+
+  // Dedicated `inFlightPendingLineWrites` must STILL keep roomA's seq 2 active for snapshots,
+  // `/new-part`, and `advanceRoomCursor`.
+  assert.deepEqual(
+    rt.roomCursorSnapshot(roomA),
+    { watermark: 1, gaps: [] },
+    'trailing in-flight pending seq 2 must survive FIFO lineWrites eviction',
+  )
+
+  roomA.log.push({ seq: 3, who: 'Chief', botId: admin.id, text: 'CONCURRENT-FIFO-REPLY-3', time: now + 5 })
+  roomA.seq = 3
+  assert.deepEqual(
+    rt.roomCursorSnapshot(roomA),
+    { watermark: 3, gaps: [2] },
+    'interior in-flight pending seq 2 must survive FIFO lineWrites eviction',
+  )
+  const npRes = await rt.recoverGroupNewPart(roomA.id, { botIds: [worker.id] })
+  assert.equal(npRes.switched.length, 1)
+  assert.equal(roomA.seen[worker.id], 3)
+  assert.deepEqual(roomA.seenGaps?.[worker.id], [2])
+  assert.equal(roomA.cleanFloor?.[worker.id], 3)
+  assert.deepEqual(roomA.cleanFloorGaps?.[worker.id], [2])
+  rt.advanceRoomCursor(roomA, admin.id)
+  assert.equal(roomA.seen[admin.id], 3)
+  assert.deepEqual(roomA.seenGaps?.[admin.id], [2])
+
+  // Release writes and verify seq 2 recovers cleanly and is seen by Writer on the next turn.
+  releaseNoiseWrites()
+  await releasePendingWrite()
+  await recoveryPromise
+  await waitFor(
+    () => delivered.length >= 1
+      && !rt.roomActive(roomA.id)
+      && rt.ledger.records(bookA).some(r => r.event === 'dispatched' && r.targetSeq === 2),
+    5000,
+    'roomA seq 2 recovery after FIFO eviction stress',
+  )
+  const nextSeq = roomA.seq + 1
+  origAppend(bookA, {
+    seq: nextSeq,
+    who: 'User',
+    text: '@Writer check after FIFO eviction',
+    rpcId: 'rpc-fifoa-post',
+    messageId: 'msg-fifoa-post',
+    dispatch: 'pending',
+    time: now + 20,
+  })
+  await origWritten(bookA)
+  assert.equal(await rt.recoverPendingRoomLedgerDispatches(roomA.id), 1)
+  await waitFor(
+    () => delivered.some(d => d.toId === worker.id)
+      && !rt.roomActive(roomA.id)
+      && rt.ledger.records(bookA).some(r => r.event === 'dispatched' && r.targetSeq === nextSeq),
+    5000,
+    'Writer follow-up seeing seq 2 after FIFO eviction stress',
+  )
+  const writerTurn = delivered.find(d => d.toId === worker.id)
+  assert.ok(writerTurn.text.includes('SURVIVE-FIFO-EVICTION-SEQ-2'))
+  assert.equal(writerTurn.text.includes('CONCURRENT-FIFO-REPLY-3'), false)
+  await ctx.dispose()
+})
+
+test('roomLogHasRecord requires non-empty eventSession and does not match distinct records with undefined eventSession', async (t) => {
+  const { ctx, rt, delivered } = makeHarness(t)
+  await rt.load()
+  attachDurableMemberDelivery(ctx, rt, delivered)
+
+  const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+  rt.state.bots = { [admin.id]: admin }
+  rt.state.mainBotId = admin.id
+
+  const now = Date.now()
+  const room = {
+    id: 'r-evsess-guard',
+    name: 'EventSessionGuardRoom',
+    sessionId: 'room-s-evsess',
+    admin: admin.id,
+    mode: 'admin',
+    members: [admin.id],
+    sessions: { [admin.id]: 'm-b1-evsess' },
+    seen: { [admin.id]: 1 },
+    seq: 2,
+    // Existing seq 1 has eventSeq = 7 with undefined eventSession.
+    log: [{ seq: 1, who: 'User', text: '@Chief earlier line without eventSession', eventSeq: 7, time: now - 10 }],
+  }
+  rt.state.rooms = { [room.id]: room }
+  rt.indexSessions?.()
+
+  const book = `group-${room.id}`
+  rt.ledger.append(book, {
+    seq: 1, who: 'User', text: '@Chief earlier line without eventSession', eventSeq: 7, time: now - 10,
+  })
+  // Distinct pending record seq 2 ALSO has eventSeq = 7 and undefined eventSession.
+  rt.ledger.append(book, {
+    seq: 2,
+    who: 'User',
+    text: '@Chief DISTINCT-SEQ-2-SAME-EVENTSEQ-7',
+    eventSeq: 7,
+    dispatch: 'pending',
+    time: now,
+  })
+  await rt.ledger.written(book)
+
+  rt.ensureRoomLog(room)
+  assert.deepEqual(
+    rt.roomCursorSnapshot(room),
+    { watermark: 1, gaps: [] },
+    'pending seq 2 with matching eventSeq and undefined eventSession must NOT match seq 1 in room.log',
+  )
+
+  assert.equal(await rt.recoverPendingRoomLedgerDispatches(room.id), 1)
+  await waitFor(
+    () => delivered.length >= 1
+      && !rt.roomActive(room.id)
+      && rt.ledger.records(book).some(r => r.event === 'dispatched' && r.targetSeq === 2),
+    5000,
+    'recovery of distinct seq 2 with shared eventSeq and undefined eventSession',
+  )
+  assert.ok(delivered[0].text.includes('DISTINCT-SEQ-2-SAME-EVENTSEQ-7'))
+  assert.equal(room.log.some(line => line.seq === 1), true)
+  assert.equal(room.log.some(line => line.seq === 2 && line.text.includes('DISTINCT-SEQ-2-SAME-EVENTSEQ-7')), true, 'ensureRecordsInRoomLog must insert distinct seq 2 into room.log')
+  await ctx.dispose()
+})
+
+test('read-only ensureRoomLog matches writable ensureRoomLog for settled superseded pending records without a session twin', async (t) => {
+  const runScenario = async ({ readOnly, withSessionTwin }) => {
+    const { ctx, rt } = makeHarness(t)
+    await rt.load()
+    const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+    rt.state.bots = { [admin.id]: admin }
+    rt.state.mainBotId = admin.id
+
+    const now = Date.now()
+    const room = {
+      id: `r-sup-${readOnly ? 'ro' : 'rw'}-${withSessionTwin ? 'twin' : 'notwin'}`,
+      name: 'SupersededParityRoom',
+      sessionId: 'room-s-sup',
+      admin: admin.id,
+      mode: 'admin',
+      members: [admin.id],
+      sessions: { [admin.id]: 'm-b1-sup' },
+      seen: { [admin.id]: 1 },
+      seq: 1,
+      log: [{ seq: 1, who: 'User', text: '@Chief initial 1', time: now - 20 }],
+    }
+    rt.state.rooms = { [room.id]: room }
+    rt.indexSessions?.()
+
+    const book = `group-${room.id}`
+    rt.ledger.append(book, {
+      seq: 1, who: 'User', text: '@Chief initial 1', session: true, time: now - 20,
+    })
+    rt.ledger.append(book, {
+      seq: 2,
+      who: 'User',
+      text: '@Chief SUPERSEDED-PENDING-SEQ-2',
+      rpcId: 'rpc-sup-2',
+      messageId: 'msg-sup-2',
+      dispatch: 'pending',
+      time: now - 10,
+    })
+    rt.ledger.append(book, {
+      event: 'supersede',
+      targetSeq: 2,
+      time: now - 8,
+    })
+    rt.ledger.append(book, {
+      event: 'dispatched',
+      targetSeq: 2,
+      all: true,
+      rpcId: 'rpc-sup-2',
+      messageId: 'msg-sup-2',
+      time: now - 5,
+    })
+    if (withSessionTwin) {
+      rt.ledger.append(book, {
+        seq: 3,
+        who: 'User',
+        text: '@Chief SESSION-TWIN-SEQ-3',
+        rpcId: 'rpc-sup-2',
+        messageId: 'msg-sup-2',
+        session: true,
+        time: now,
+      })
+    }
+    await rt.ledger.written(book)
+    if (readOnly) rt.readOnly = () => 'secondary'
+
+    rt.ensureRoomLog(room)
+    const result = { seq: room.seq, logSeqs: room.log.map(line => line.seq) }
+    await ctx.dispose()
+    return result
+  }
+
+  // Without a session twin: BOTH writable and read-only hosts keep settled superseded pending seq 2.
+  const rwNoTwin = await runScenario({ readOnly: false, withSessionTwin: false })
+  const roNoTwin = await runScenario({ readOnly: true, withSessionTwin: false })
+  assert.deepEqual(rwNoTwin, { seq: 2, logSeqs: [1, 2] })
+  assert.deepEqual(roNoTwin, rwNoTwin, 'read-only ensureRoomLog must match writable ensureRoomLog when superseded pending seq 2 has no session twin')
+
+  // With a session twin: BOTH writable and read-only hosts exclude superseded pending seq 2 and keep seq 3.
+  const rwWithTwin = await runScenario({ readOnly: false, withSessionTwin: true })
+  const roWithTwin = await runScenario({ readOnly: true, withSessionTwin: true })
+  assert.deepEqual(rwWithTwin, { seq: 3, logSeqs: [1, 3] })
+  assert.deepEqual(roWithTwin, rwWithTwin, 'read-only ensureRoomLog must match writable ensureRoomLog when a session twin exists')
+})
+
 test('recovered logged image-only and file-bearing posts enrich room.log and member prompts with rt.imagesForGroup readings and fileLine summaries without duplicating existing text (#3719)', async (t) => {
   const { ctx, rt, delivered } = makeHarness(t)
   await rt.load()

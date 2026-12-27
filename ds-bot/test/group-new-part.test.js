@@ -1053,3 +1053,99 @@ test('group-new-part deferred seenGaps/cleanFloorGaps persist across restart and
   assert.equal(b2PostRecovery.text.includes('PRE-RESET-RESTART-REPLY-3'), false)
   assert.equal(room2.seenGaps?.b2, undefined)
 })
+
+test('roomCursorSnapshot is side-effect-free on persisted cursor gaps so recoverGroupNewPart persists stale-gap cleanup and rolls back cleanly on save failure', async (t) => {
+  const now = Date.now()
+  const team = baseTeam()
+  team.rooms.r1.sessions = { b1: 'g-b1-1' }
+  team.rooms.r1.seen = { b1: 1 }
+  team.rooms.r1.seq = 3
+  team.rooms.r1.log = [
+    { seq: 1, who: 'User', text: '@Chief initial 1', time: now - 30 },
+    { seq: 3, who: 'Chief', botId: 'b1', text: 'logged reply 3', time: now - 10 },
+  ]
+  const { rt, home, agents } = openGroupHost(t, team, {
+    beforeApply(dir) {
+      const ledgerDir = join(dir, 'ledger')
+      mkdirSync(ledgerDir, { recursive: true })
+      const lines = [
+        { seq: 1, who: 'User', text: '@Chief initial 1', session: true, time: now - 30 },
+        { seq: 2, who: 'User', text: '@Chief deferred pending 2', rpcId: 'rpc-se-2', messageId: 'msg-se-2', dispatch: 'pending', time: now - 20 },
+        { seq: 3, who: 'Chief', botId: 'b1', text: 'logged reply 3', time: now - 10 },
+      ]
+      writeFileSync(join(ledgerDir, 'group-r1.jsonl'), `${lines.map(l => JSON.stringify(l)).join('\n')}\n`)
+    },
+  })
+  const room = rt.roomOf('r1')
+  rt.ensureRoomLog(room)
+  assert.deepEqual(rt.roomCursorSnapshot(room), { watermark: 3, gaps: [2] })
+
+  // Anchor sessionless b2 while seq 2 is deferred: persists seenGaps & cleanFloorGaps = [2].
+  const anchorRes = await rt.channelCall('group-new-part', { roomId: 'r1', botIds: ['b2'] })
+  assert.equal(anchorRes.ok, true)
+  assert.equal(room.seen.b2, 3)
+  assert.deepEqual(room.seenGaps?.b2, [2])
+  assert.equal(room.cleanFloor?.b2, 3)
+  assert.deepEqual(room.cleanFloorGaps?.b2, [2])
+
+  // Record gap [2] on b1 as well so we can verify rejected recoverNewPart also does not mutate gaps.
+  rt.advanceRoomCursor(room, 'b1', undefined, { cleanFloor: true })
+  assert.deepEqual(room.seenGaps?.b1, [2])
+  assert.deepEqual(room.cleanFloorGaps?.b1, [2])
+  await rt.save()
+
+  // Now mark seq 2 terminally cancelled in the ledger (without calling backfillSettledDeferredRoomLog).
+  rt.ledger.append('group-r1', {
+    event: 'dispatched', targetSeq: 2, all: true, cancelled: true, rpcId: 'rpc-se-2', messageId: 'msg-se-2', time: now,
+  })
+  await rt.ledger.written('group-r1')
+
+  // 1. roomCursorSnapshot must exclude cancelled seq 2 AND must NOT mutate persisted room cursor maps.
+  assert.deepEqual(
+    rt.roomCursorSnapshot(room),
+    { watermark: 3, gaps: [] },
+    'roomCursorSnapshot must exclude cancelled seq 2 from returned gaps',
+  )
+  assert.deepEqual(room.seenGaps?.b2, [2], 'roomCursorSnapshot must not mutate room.seenGaps in place')
+  assert.deepEqual(room.cleanFloorGaps?.b2, [2], 'roomCursorSnapshot must not mutate room.cleanFloorGaps in place')
+  assert.deepEqual(room.seenGaps?.b1, [2], 'roomCursorSnapshot must not mutate b1 room.seenGaps in place')
+
+  // 2. Rejected recoverNewPart (busy member) must leave room cursor maps untouched.
+  agents.get('g-b1-1').status = 'running'
+  await assert.rejects(
+    () => rt.recoverNewPart('b1', 'g-b1-1', { manual: true, clean: true }),
+    /Wait for the current turn to finish/,
+  )
+  agents.get('g-b1-1').status = 'idle'
+  assert.deepEqual(room.seenGaps?.b1, [2], 'rejected recoverNewPart must leave room.seenGaps untouched')
+  assert.deepEqual(room.cleanFloorGaps?.b1, [2], 'rejected recoverNewPart must leave room.cleanFloorGaps untouched')
+
+  // 3. Failed save during recoverGroupNewPart stale-gap pruning must roll back cursor maps cleanly.
+  const origSave = rt.save
+  let failNextRequired = true
+  rt.save = async (opts) => {
+    if (failNextRequired && opts?.required === true) {
+      failNextRequired = false
+      const undo = opts.stage?.()
+      undo?.()
+      throw new Error('simulated save failure during stale-gap prune')
+    }
+    return origSave(opts)
+  }
+  const failedRes = await rt.channelCall('group-new-part', { roomId: 'r1', botIds: ['b2'] })
+  rt.save = origSave
+  assert.equal(failedRes.ok, true)
+  assert.deepEqual(failedRes.value.skipped, [{ botId: 'b2', name: 'Writer', reason: 'failed' }])
+  assert.deepEqual(room.seenGaps?.b2, [2], 'rolled-back recoverGroupNewPart must restore room.seenGaps')
+  assert.deepEqual(room.cleanFloorGaps?.b2, [2], 'rolled-back recoverGroupNewPart must restore room.cleanFloorGaps')
+
+  // 4. Successful recoverGroupNewPart detects prunesStaleGap and persists cleaned gaps to state.json.
+  const cleanRes = await rt.channelCall('group-new-part', { roomId: 'r1', botIds: ['b2'] })
+  assert.equal(cleanRes.ok, true)
+  assert.equal(cleanRes.value.alreadyClean.some(entry => entry.botId === 'b2'), true)
+  assert.equal(room.seenGaps?.b2, undefined, 'recoverGroupNewPart must prune stale gap from room.seenGaps')
+  assert.equal(room.cleanFloorGaps?.b2, undefined, 'recoverGroupNewPart must prune stale gap from room.cleanFloorGaps')
+  const persisted = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
+  assert.equal(persisted.rooms.r1.seenGaps?.b2, undefined, 'pruned b2 seenGaps must be persisted to state.json')
+  assert.equal(persisted.rooms.r1.cleanFloorGaps?.b2, undefined, 'pruned b2 cleanFloorGaps must be persisted to state.json')
+})

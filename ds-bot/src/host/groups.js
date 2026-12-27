@@ -600,7 +600,6 @@ export function install(rt) {
             trackDeferredRoomLogSeqs(room.id, [record.seq])
             continue
           }
-          if (superseded?.has(record.seq)) continue
           tail.push(cutLine(record))
           if (tail.length > ROOM_LOG_MAX) tail.shift()
         }
@@ -731,6 +730,10 @@ export function install(rt) {
     unpersistedRoomSupersedes.delete(roomId)
     inFlightRecoveredDispatches.delete(roomId)
     deferredRoomLogSeqs.delete(roomId)
+    const pendingWritePrefix = `${bookOf(roomId)}:`
+    for (const key of inFlightPendingLineWrites.keys()) {
+      if (key.startsWith(pendingWritePrefix)) inFlightPendingLineWrites.delete(key)
+    }
     failedRoomLedgerHandovers.delete(roomId)
     pendingColdRoomReconstructions.delete(roomId)
     permanentlyUnverifiablePendingSeqs.delete(roomId)
@@ -856,6 +859,10 @@ export function install(rt) {
   // The write each drawn seq queued, so a caller can name it instead of guessing from the
   // book's tail. Dropped as soon as its outcome is known.
   const lineWrites = new Map()
+  // Tracks pending deferred ledger writes whose async flush is still in flight.
+  // Kept separate from `lineWrites` so cross-room FIFO eviction at `ROOM_LOG_MAX`
+  // can never drop an active in-flight pending write and let cursor snapshots skip it.
+  const inFlightPendingLineWrites = new Map()
   // `room.seq` starts at 1 in every room, so a key of the seq alone would collide across rooms.
   // Exported so a test can pin the key space without pretending to drive the whole round.
   const lineWriteKey = (room, seq) => lineWriteKeyOf(room.id, seq)
@@ -928,9 +935,12 @@ export function install(rt) {
       const key = lineWriteKey(room, record.seq)
       lineWrites.set(key, write)
       if (lineWrites.size > ROOM_LOG_MAX) lineWrites.delete(lineWrites.keys().next().value)
+      if (isPendingDeferred) inFlightPendingLineWrites.set(key, write)
       const clearFailedPendingWrite = () => {
         if (!isPendingDeferred) return
-        clearDeferredRoomLogSeqs(room.id, [record.seq])
+        if (rt.roomOf(room.id) === room || rt.roomOf(room.id) === undefined) {
+          clearDeferredRoomLogSeqs(room.id, [record.seq])
+        }
         if (pruneRoomCursorGaps(room, [record.seq]) && !disposed && rt.readOnly?.() === undefined && rt.roomOf(room.id) === room) {
           saveSoon()
         }
@@ -938,12 +948,14 @@ export function install(rt) {
       void write.then(
         () => {
           if (lineWrites.get(key) === write) lineWrites.delete(key)
+          if (inFlightPendingLineWrites.get(key) === write) inFlightPendingLineWrites.delete(key)
           if (isPendingDeferred && !persistedCheck(bookOf(room.id))(record)) {
             clearFailedPendingWrite()
           }
         },
         () => {
           if (lineWrites.get(key) === write) lineWrites.delete(key)
+          if (inFlightPendingLineWrites.get(key) === write) inFlightPendingLineWrites.delete(key)
           clearFailedPendingWrite()
         },
       )
@@ -2183,7 +2195,13 @@ export function install(rt) {
       line.seq === record.seq
       || (typeof record.rpcId === 'string' && record.rpcId !== '' && line.rpcId === record.rpcId)
       || (typeof record.messageId === 'string' && record.messageId !== '' && line.messageId === record.messageId)
-      || (Number.isInteger(record.eventSeq) && line.eventSeq === record.eventSeq && line.eventSession === record.eventSession)
+      || (
+        Number.isInteger(record.eventSeq)
+        && typeof record.eventSession === 'string'
+        && record.eventSession !== ''
+        && line.eventSeq === record.eventSeq
+        && line.eventSession === record.eventSession
+      )
     ))
   )
   const hasSessionTwinInLedger = (record, ledgerIndex) => {
@@ -2289,6 +2307,9 @@ export function install(rt) {
     }
     return changed
   }
+  // Pure query: never mutates persisted `room` cursor maps (`seenGaps`, `cleanFloorGaps`)
+  // or `deferredRoomLogSeqs` so snapshot callers (e.g. `recoverGroupNewPart`, `moveOn`,
+  // `recoverNewPart`) preserve transactional rollback and stale-gap persistence detection.
   const activeDeferredRoomSeqs = (room, ceilingSeq) => {
     const active = new Set()
     if (room === undefined) return active
@@ -2302,7 +2323,6 @@ export function install(rt) {
     const windowFloor = Array.isArray(room.log) && room.log.length >= ROOM_LOG_MAX
       ? room.log[room.log.length - ROOM_LOG_MAX]?.seq
       : undefined
-    const prunedTerminal = []
     for (const seq of deferredSet) {
       if (
         cancelledAll?.has(seq) === true
@@ -2310,35 +2330,29 @@ export function install(rt) {
         || isPermanentlyUnverifiablePendingSeq(room.id, seq)
         || (Number.isInteger(windowFloor) && seq < windowFloor)
       ) {
-        deferredSet.delete(seq)
-        prunedTerminal.push(seq)
         continue
       }
       const rec = rt.ledger?.record?.(book, seq)
-      const inLog = roomLogHasRecord(room.log, rec)
       if (
         rec === undefined
         || rec.dispatch !== 'pending'
         || !memberLine(rec)
-        || inLog
+        || roomLogHasRecord(room.log, rec)
         || isSupersededDuplicate(rec, superseded, ledgerIndex)
         || isRoomIdentityCancelled(room, { inboxId: rec.messageId, rpcId: rec.rpcId, cancelledIndex })
       ) {
-        deferredSet.delete(seq)
-        if (!inLog) prunedTerminal.push(seq)
         continue
       }
       // Treat durably persisted pending rows AND pending rows whose async ledger write is
-      // still in flight (`lineWrites`) as active deferred gaps: this closes the TOCTOU window
-      // after `appendLine` synchronously bumps `room.seq`, while failed writes (e.g. EIO)
-      // clear `deferredRoomLogSeqs` and prune any recorded cursor gaps on rejection. Keep
-      // settled (non-cancelled) deferred seqs active until `backfillSettledDeferredRoomLog`
-      // actually inserts them into `room.log`, so earlier rounds never skip a withheld record.
-      if (!persisted(rec) && !lineWrites.has(lineWriteKey(room, seq))) continue
+      // still in flight (`inFlightPendingLineWrites`) as active deferred gaps: this closes
+      // the TOCTOU window after `appendLine` synchronously bumps `room.seq`, while failed
+      // writes (e.g. EIO) clear `deferredRoomLogSeqs` and prune any recorded cursor gaps on
+      // rejection. Keep settled (non-cancelled) deferred seqs active until
+      // `backfillSettledDeferredRoomLog` actually inserts them into `room.log`, so earlier
+      // rounds never skip a withheld record.
+      if (!persisted(rec) && !inFlightPendingLineWrites.has(lineWriteKey(room, seq))) continue
       if (ceilingSeq === undefined || seq <= ceilingSeq) active.add(seq)
     }
-    if (deferredSet.size === 0) deferredRoomLogSeqs.delete(room.id)
-    if (prunedTerminal.length > 0) pruneRoomCursorGaps(room, prunedTerminal)
     return active
   }
   const roomCursorSnapshot = (room, ceilingSeq) => {
@@ -7522,17 +7536,11 @@ export function install(rt) {
     if (slot.ledgerDispatchSeqs instanceof Set && slot.ledgerDispatchSeqs.size > 0) {
       const book = bookOf(room.id)
       const present = [...earlier, ...current]
-      const hasLineFor = (rec) => present.some(line => (
-        line.seq === rec.seq
-        || (typeof rec.rpcId === 'string' && rec.rpcId !== '' && line.rpcId === rec.rpcId)
-        || (typeof rec.messageId === 'string' && rec.messageId !== '' && line.messageId === rec.messageId)
-        || (Number.isInteger(rec.eventSeq) && line.eventSeq === rec.eventSeq && line.eventSession === rec.eventSession)
-      ))
       const missing = []
       for (const seq of [...slot.ledgerDispatchSeqs].filter(Number.isInteger).sort((a, b) => a - b)) {
         const rec = (room.log ?? []).find(line => line.seq === seq)
           ?? rt.ledger?.record?.(book, seq)
-        if (rec === undefined || rec.event !== undefined || hasLineFor(rec)) continue
+        if (rec === undefined || rec.event !== undefined || roomLogHasRecord(present, rec)) continue
         const line = cutLine(rec)
         missing.push(line)
         present.push(line)
@@ -9718,6 +9726,7 @@ export function install(rt) {
     unpersistedRoomSupersedes.clear()
     inFlightRecoveredDispatches.clear()
     deferredRoomLogSeqs.clear()
+    inFlightPendingLineWrites.clear()
     failedRoomLedgerHandovers.clear()
     pendingColdRoomReconstructions.clear()
     permanentlyUnverifiablePendingSeqs.clear()
