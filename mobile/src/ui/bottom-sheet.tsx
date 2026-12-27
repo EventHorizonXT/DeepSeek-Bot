@@ -7,7 +7,7 @@ import { t } from './i18n.ts'
 import { CheckIcon } from './icons.tsx'
 import { Press } from './press.tsx'
 import { sheetUp } from './sheet-exit.ts'
-import { SPRING_SHAPE, radius, type as typeScale, useTheme } from './tokens.ts'
+import { SPRING_SHAPE, floorOf, radius, type as typeScale, useTheme } from './tokens.ts'
 
 const GLIDE = { ...SPRING_SHAPE, overshootClamping: true }
 
@@ -145,7 +145,7 @@ export function BottomSheet({ visible, onClose, onWindow, title, locked = false,
           <Animated.View accessibilityViewIsModal onLayout={event => onLayout(event.nativeEvent.layout.height)} style={[styles.hold, { maxHeight: screen * 0.86 }, panel]}>
             {/* Runs on behind the keyboard, whose glass and round corners show what is under them. */}
             <View pointerEvents="none" style={[styles.under, { height: screen, backgroundColor: p.card }]} />
-            <View style={[styles.panel, { backgroundColor: p.card, borderColor: p.line, paddingBottom: Math.max(typing ? 0 : insets.bottom, 12) + 4 }]}>
+            <View style={[styles.panel, { backgroundColor: p.card, borderColor: p.line, paddingBottom: Math.max(typing ? 0 : floorOf(insets.bottom), 12) + 4 }]}>
               <GestureDetector gesture={drag}>
                 <View collapsable={false} style={styles.head}>
                   <View style={[styles.grip, { backgroundColor: p.line2 }]} />

@@ -10,7 +10,7 @@ import { noteInput } from '../../ui/avatar/host.ts'
 import { isZh, t } from '../../ui/i18n.ts'
 import { ArrowUpIcon, CloseIcon, FileIcon, ImageIcon, PeopleIcon, PlusIcon, StopIcon } from '../../ui/icons.tsx'
 import { Avatar } from '../../ui/marks.tsx'
-import { radius, shadow, type as typeScale, type Palette } from '../../ui/tokens.ts'
+import { floorOf, radius, shadow, type as typeScale, type Palette } from '../../ui/tokens.ts'
 import { enterHandler, submitProps } from './composer.enter'
 import {
   activeComposerTrigger,
@@ -143,7 +143,7 @@ export function Composer({
   const transferredIdsRef = useRef(new Set<string>())
 
   const insets = useSafeAreaInsets()
-  const bottom = Math.max(insets.bottom, 10)
+  const bottom = Math.max(floorOf(insets.bottom), 10)
   const canAttach = canAttachImages || canAttachFiles
   const draft = text.trim()
   const ready = (draft !== '' || attachments.length > 0) && !preparing

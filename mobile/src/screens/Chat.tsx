@@ -20,7 +20,7 @@ import { markSeen } from '../team/seen.ts'
 import { t } from '../ui/i18n.ts'
 import { ErrorBoundary } from '../ui/error-boundary.tsx'
 import { afterSheets } from '../ui/sheet-exit.ts'
-import { shadow, useTheme } from '../ui/tokens.ts'
+import { floorOf, shadow, useTheme } from '../ui/tokens.ts'
 import { TopBar } from '../ui/top-bar.tsx'
 import { Avatar, RoomAvatar } from '../ui/marks.tsx'
 import { ArrowDownIcon, FishLogo } from '../ui/icons.tsx'
@@ -1088,7 +1088,7 @@ export function ChatView({ bot, room, agent, focus, focusToken, header, onMissin
     <DraftProvider value={drafts}>
     <SensitiveWipeProvider value={wipeRegistry}>
     <PhotoViewerCtx.Provider value={setPhotos}>
-    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={KEYBOARD_GAP - insets.bottom} style={[styles.screen, { backgroundColor: p.main }]}>
+    <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={KEYBOARD_GAP - floorOf(insets.bottom)} style={[styles.screen, { backgroundColor: p.main }]}>
       {header}
       {room !== undefined && (room as { goal?: Goal }).goal ? <GoalBar goal={(room as { goal?: Goal }).goal!} p={p} /> : null}
       <View style={styles.list} onLayout={event => setChatWidth(event.nativeEvent.layout.width - 24)}>

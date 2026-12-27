@@ -36,3 +36,7 @@ export interface Theme { dark: boolean; p: Palette }
 export const ThemeContext = createContext<Theme>({ dark: false, p: paletteOf() })
 function paletteOf(): Palette { return palette(false) }
 export const useTheme = () => useContext(ThemeContext)
+
+// The room below what sits on the bottom edge. A swipe handle is thin enough to share its
+// room; Android's three buttons fill theirs, so what is above keeps clear of them.
+export const floorOf = (inset: number) => (inset > 40 ? inset + 8 : inset)
