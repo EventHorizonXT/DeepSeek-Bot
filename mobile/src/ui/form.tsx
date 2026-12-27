@@ -208,7 +208,7 @@ export function Field({ label, value, placeholder, multiline, disabled, required
     const next = typed.trim()
     if (off === true || (needed && next === '')) { setDraft(null); return }
     if (next === sending.current?.text) return
-    if (sending.current === null && next === (saved ?? '')) { setDraft(null); return }
+    if (sending.current === null && next === (saved ?? '')) { refused.current = null; setDraft(null); return }
     // Its failure was shown on the page: leaving gives it up.
     if (leaving && next === refused.current) return
     const write = { text: next }

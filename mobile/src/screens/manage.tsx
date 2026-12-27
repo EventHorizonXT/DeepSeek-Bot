@@ -727,7 +727,8 @@ export function Memory({ route, navigation }: any) {
   const [asking, setAsking] = useState(false)
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState<string | null>(null)
-  const [editor, setEditor] = useState<{ index: number | null; scope: string; topic: string; text: string } | null>(null)
+  // `was` is the entry's text as it was opened, which names it to the computer; none for a new one.
+  const [editor, setEditor] = useState<{ was: string | null; scope: string; topic: string; text: string } | null>(null)
   const words = useRef<ComponentRef<typeof TextInput>>(null)
   const owner = isGroup ? { roomId: id } : { botId: id }
   const load = useCallback(() => {
@@ -738,12 +739,10 @@ export function Memory({ route, navigation }: any) {
     confirmDanger(t('Remove from memory'), t('Remove'), () => void call('memory-forget', { ...owner, scope: entry.scope, topic: entry.topic, text: entry.text }).then(load).catch(() => {}), entry.text)
   const saveEditor = () => {
     if (editor === null || !editor.text.trim()) return
-    const existing = editor.index !== null ? view?.entries?.[editor.index] : undefined
-    const body = { ...owner, scope: editor.scope, topic: editor.topic.trim() || null, text: existing?.text ?? '', next: editor.text.trim() }
-    const endpoint = existing === undefined ? 'memory-add' : 'memory-edit'
-    const payload = existing === undefined ? { ...owner, scope: editor.scope, topic: editor.topic.trim() || null, text: editor.text.trim() } : body
+    const entry = { ...owner, scope: editor.scope, topic: editor.topic.trim() || null }
+    const text = editor.text.trim()
     setEditor(null)
-    void call(endpoint, payload).then(load).catch(() => {})
+    void (editor.was === null ? call('memory-add', { ...entry, text }) : call('memory-edit', { ...entry, text: editor.was, next: text })).then(load).catch(() => {})
   }
   const ask = () => { if (!question.trim()) return; setAsking(true); void call('memory-ask', { ...owner, text: question.trim() }).then(v => { const r = v as { reply?: string; view?: typeof view }; setAnswer(typeof r.reply === 'string' ? r.reply : null); if (r.view !== undefined) setView(r.view) }).catch(() => {}).finally(() => setAsking(false)) }
   const summary = memorySummaryText(view?.summary)
@@ -763,7 +762,7 @@ export function Memory({ route, navigation }: any) {
             const meta = [entry.added, by].filter(Boolean).join(' · ')
             return (
               <View key={i} style={styles.split}>
-                <Press onPress={() => setEditor({ index: i, scope: entry.scope, topic: entry.topic ?? '', text: entry.text })} style={styles.splitMain}>
+                <Press onPress={() => setEditor({ was: entry.text, scope: entry.scope, topic: entry.topic ?? '', text: entry.text })} style={styles.splitMain}>
                   {entry.topic ? <Text style={[typeScale.small, { color: p.ink3 }]}>{entry.topic}</Text> : null}
                   <Text style={[typeScale.settingsRow, { color: p.ink }]}>{entry.text}</Text>
                   {meta !== '' ? <Text style={[typeScale.small, { color: p.ink3, marginTop: 2 }]}>{meta}</Text> : null}
@@ -773,10 +772,10 @@ export function Memory({ route, navigation }: any) {
             )
           })}
           {view !== null && (view.entries ?? []).length === 0 ? <Row label={t('Nothing saved yet')} disabled /> : null}
-          <Row action label={t('Add')} onPress={() => setEditor({ index: null, scope: 'own', topic: '', text: '' })} />
+          <Row action label={t('Add')} onPress={() => setEditor({ was: null, scope: 'own', topic: '', text: '' })} />
         </Section>
       </PageScroll>
-      <BottomSheet visible={editor !== null} title={editor?.index === null ? t('Add to memory') : t('Edit memory')}
+      <BottomSheet visible={editor !== null} title={editor?.was === null ? t('Add to memory') : t('Edit memory')}
         onWindow={() => words.current?.focus()} onClose={() => setEditor(null)}>
         <ScrollView style={styles.sheetForm} bounces={false} keyboardShouldPersistTaps="handled">
           <InputRow label={t('Topic')} value={editor?.topic ?? ''} onChangeText={topic => setEditor(prev => prev === null ? null : { ...prev, topic })} />
@@ -795,9 +794,9 @@ const UNITS: [string, number, string][] = [['minutes', 1, 'minutes'], ['hours', 
 
 const todayString = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
-const whenText = (task: { kind: string; time?: string; everySeconds?: number; minutes?: number; weekdays?: number[]; expression?: string; scheduledAt?: number }) => {
+const whenText = (task: { kind: string; time?: string; everySeconds?: number; minutes?: number; weekdays?: number[]; expression?: string; scheduledAt?: string }) => {
   switch (task.kind) {
-    case 'at': return t('Once, {time}', { time: timeLabel(task.scheduledAt ?? 0) })
+    case 'at': return t('Once, {time}', { time: timeLabel(Date.parse(task.scheduledAt ?? '')) })
     case 'every': { const s = task.everySeconds ?? (task.minutes ?? 0) * 60; if (s % 86400 === 0) return s === 86400 ? t('Every day') : t('Every {count} days', { count: s / 86400 }); if (s % 3600 === 0) return s === 3600 ? t('Every hour') : t('Every {count} hours', { count: s / 3600 }); return t('Every {count} minutes', { count: Math.round(s / 60) }) }
     case 'daily': return t('Every day at {time}', { time: task.time ?? '' })
     case 'weekly': {
@@ -822,7 +821,7 @@ export function Schedules({ route, navigation }: any) {
   const { run, once, error, busy: adding } = useWrite(navigation)
   const botId = String(route.params?.botId ?? '')
   const sessionId = String(route.params?.sessionId ?? '')
-  const [tasks, setTasks] = useState<{ id: string; botId?: string; sessionId: string; title: string; prompt?: string; kind: string; status: string; time?: string; everySeconds?: number; weekdays?: number[]; expression?: string; scheduledAt?: number }[]>([])
+  const [tasks, setTasks] = useState<{ id: string; botId?: string; sessionId: string; title: string; prompt?: string; kind: string; status: string; time?: string; everySeconds?: number; weekdays?: number[]; expression?: string; scheduledAt?: string }[]>([])
   const [title, setTitle] = useState('')
   const [prompt, setPrompt] = useState('')
   const [kind, setKind] = useState('daily')
@@ -840,7 +839,7 @@ export function Schedules({ route, navigation }: any) {
   }).catch(() => {})
   // As on the desktop: a one-time task whose time has passed is neither paused nor resumed.
   const pausable = (task: typeof tasks[number]) => canPause && (task.status === 'active' || task.status === 'paused')
-    && !((task.kind === 'at' || task.kind === 'after') && Date.parse(String(task.scheduledAt)) <= Date.now())
+    && !((task.kind === 'at' || task.kind === 'after') && Date.parse(task.scheduledAt ?? '') <= Date.now())
   useEffect(() => { load() }, [botId])
   const when = () => {
     if (kind === 'at') { const at = new Date(`${atDate}T${atTime}`); return Number.isNaN(at.getTime()) ? null : { kind, at: at.toISOString() } }

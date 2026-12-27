@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import * as characters from '../../../ds-bot/src/shared/characters.js'
 import { roomTitle } from '../ui/phrases.ts'
+import { memorySummaryText } from './memory.ts'
 
 type Node = { type: unknown; props: Record<string, any> }
 
@@ -66,6 +67,7 @@ function screen(
     '../../../ds-bot/src/shared/characters.js': characters,
     '../../../ds-bot/src/shared/browser-endpoints.js': { canCallEndpoint: () => true },
     '../ui/phrases.ts': { roomTitle },
+    '../team/memory.ts': { memorySummaryText },
   }
   const animated = {
     default: { View: 'animated-view' }, __esModule: true,
@@ -350,6 +352,26 @@ test('a read-only host leaves what a Bot takes care of as it is', () => {
       if (name === 'BotDetails') assert.ok(tree.some(node => node.props.children === '{tokens} tokens'))
     }
   }
+})
+
+test('a memory being edited keeps naming the entry it was opened on when the list changes under it', async () => {
+  const entry = (text: string) => ({ scope: 'own', topic: null, text })
+  let entries = [entry('First'), entry('Second')]
+  const sent: [string, any][] = []
+  const view = screen(settingsTeam({}), async (name, body) => { if (name !== 'memory-view') sent.push([name, body]); return { entries } })
+  const props = { route: { params: { id: 'b1' } }, navigation: { goBack: () => {} } }
+  const tick = () => new Promise(resolve => setTimeout(resolve))
+  const page = () => nodes(view.render('Memory', props))
+  page(); await tick()
+  page().find(node => node.type === 'press' && nodes(node.props.children).some(child => child.props.children === 'Second'))!.props.onPress()
+  // One removed a moment ago leaves the list only now.
+  entries = [entry('Second')]
+  page().find(node => node.props.label === 'Remove from memory')!.props.onPress(); await tick()
+  sent.length = 0
+  page().find(node => node.props.label === 'Save' && node.props.onPress !== undefined)!.props.onPress(); await tick()
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0][0], 'memory-edit')
+  assert.equal(sent[0][1].text, 'Second')
 })
 
 test('words still being typed do not switch back on what was just switched off', async () => {

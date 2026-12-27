@@ -140,6 +140,26 @@ test('leaving gives up what was refused, and saves what was never sent', async (
   assert.equal(await leave(false), 1)
 })
 
+test('what was refused, taken back and typed again is saved on leaving', async () => {
+  const refs: { current: unknown }[] = []
+  let at = 0
+  let draft: string | null = null
+  let gone = () => {}
+  const sent: string[] = []
+  const own = load({
+    Fragment: 'fragment', isValidElement: isNode, Children: { toArray }, useCallback: (run: unknown) => run,
+    useRef: (value: unknown) => refs[at++] ??= { current: value },
+    useEffect: (run: () => () => void) => { gone = run() },
+    useState: () => [draft, (next: unknown) => { draft = typeof next === 'function' ? next(draft) : next as string | null }],
+  })
+  const type = (text: string) => { draft = text; at = 0; return own.Field({ label: 'Name', value: 'Alice', onSave: async (next: string) => { sent.push(next); return false } }) }
+  const tick = () => new Promise(resolve => setImmediate(resolve))
+  type('Bob').props.onBlur(); await tick()
+  type('Alice').props.onBlur(); await tick()
+  type('Bob'); gone(); await tick()
+  assert.deepEqual(sent, ['Bob', 'Bob'])
+})
+
 test('edits go out in the order they were made, a change back included', async () => {
   const open = (host: string, props: object = {}) => {
     const refs: { current: unknown }[] = []
