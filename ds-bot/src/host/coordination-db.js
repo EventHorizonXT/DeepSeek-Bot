@@ -5887,10 +5887,6 @@ export function openCoordinationDb({
     const hasTaskId = typeof taskId === 'string' && taskId !== ''
     const hasLinkedApiRunId = typeof linkedApiRunId === 'string' && linkedApiRunId !== ''
     if (!hasTaskId && !hasLinkedApiRunId) return undefined
-    if (hasTaskId && !hasLinkedApiRunId) {
-      const direct = stmt.getWork.get(`task:${taskId}`)
-      if (direct && direct.api_run_id === null) return mapWork(direct)
-    }
     const clauses = []
     const args = []
     if (hasLinkedApiRunId) {
@@ -5898,10 +5894,8 @@ export function openCoordinationDb({
       args.push(linkedApiRunId)
     }
     if (hasTaskId) {
-      if (hasLinkedApiRunId) {
-        clauses.push('work_id = ?')
-        args.push(`task:${taskId}`)
-      }
+      clauses.push('work_id = ?')
+      args.push(`task:${taskId}`)
       clauses.push("json_extract(meta_json, '$.taskId') = ?")
       args.push(taskId)
     }
@@ -6158,8 +6152,20 @@ export function openCoordinationDb({
       let fenced = false
       try { assertWriteFence() } catch { fenced = true }
       if (!fenced) {
-        try { db.exec('PRAGMA busy_timeout = 0') } catch {}
-        try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)') } catch {}
+        let truncateAllowed = false
+        try {
+          db.exec('PRAGMA busy_timeout = 0')
+          truncateAllowed = true
+        } catch {}
+        let truncated = false
+        if (truncateAllowed) {
+          try {
+            truncated = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get()?.busy === 0
+          } catch {}
+        }
+        if (!truncated) {
+          try { db.prepare('PRAGMA wal_checkpoint(PASSIVE)').get() } catch {}
+        }
       }
     }
     db.close()
@@ -6316,8 +6322,13 @@ export function install(rt) {
         readonly: access.readonly,
         onWarn: rt.warn,
         onWorkSettled: payload => rt.emitWorkSettled?.(payload),
-        writeFence: !access.readonly && lease !== undefined && typeof assertLease === 'function'
-          ? () => assertLease(lease)
+        writeFence: !access.readonly
+          ? () => {
+              if (rt.readOnly?.() !== undefined) {
+                throw new CoordinationError('coordination/readonly', 'Coordination database host is read-only')
+              }
+              if (lease !== undefined && typeof assertLease === 'function') assertLease(lease)
+            }
           : undefined,
       })
       if (!access.readonly && (!recoveredInvites || !sameLease(recoveredInviteLease, lease))) {

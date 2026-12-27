@@ -260,6 +260,7 @@ test('Fix C: WAL mode sets journal_size_limit = 64 MiB and close() checkpoints W
   const dir = tempDir('dsb-perf-fix-c-wal-')
   const dbPath = join(dir, 'coordination.sqlite')
   const execLog = []
+  const checkpointLog = []
   const db = openCoordinationDb({
     path: dbPath,
     journalMode: 'WAL',
@@ -268,6 +269,10 @@ test('Fix C: WAL mode sets journal_size_limit = 64 MiB and close() checkpoints W
       return wrapSqlite(real, {
         onExec(sql, run) {
           execLog.push(sql)
+          return run()
+        },
+        onPrepare(sql, run) {
+          if (sql.includes('wal_checkpoint')) checkpointLog.push(sql)
           return run()
         },
       })
@@ -290,8 +295,8 @@ test('Fix C: WAL mode sets journal_size_limit = 64 MiB and close() checkpoints W
 
   db.close()
   assert.ok(
-    execLog.includes('PRAGMA wal_checkpoint(TRUNCATE)'),
-    `expected PRAGMA wal_checkpoint(TRUNCATE) on close(), got: ${execLog.join('; ')}`,
+    checkpointLog.includes('PRAGMA wal_checkpoint(TRUNCATE)'),
+    `expected PRAGMA wal_checkpoint(TRUNCATE) on close(), got: ${checkpointLog.join('; ')}`,
   )
   // Calling close() twice is a safe no-op
   assert.doesNotThrow(() => db.close())
@@ -341,16 +346,21 @@ test('Fix C: WAL mode sets journal_size_limit = 64 MiB and close() checkpoints W
   assert.equal(delExecLog.includes('PRAGMA journal_size_limit = 67108864'), false)
   assert.equal(delExecLog.includes('PRAGMA wal_checkpoint(TRUNCATE)'), false)
 
-  // 4. close() swallows checkpoint failures cleanly and still closes the handle
+  // 4. close() swallows checkpoint failures cleanly, falls back to PASSIVE, and still closes the handle
   const errDir = tempDir('dsb-perf-fix-c-err-')
+  const errCheckpointLog = []
   const errDb = openCoordinationDb({
     home: errDir,
     journalMode: 'WAL',
     openDatabase: (p, opts) => {
       const real = opts ? new DatabaseSync(p, opts) : new DatabaseSync(p)
       return wrapSqlite(real, {
-        onExec(sql, run) {
-          if (sql === 'PRAGMA wal_checkpoint(TRUNCATE)') throw new Error('simulated busy checkpoint')
+        onPrepare(sql, run) {
+          if (sql === 'PRAGMA wal_checkpoint(TRUNCATE)') {
+            errCheckpointLog.push(sql)
+            throw new Error('simulated busy checkpoint')
+          }
+          if (sql === 'PRAGMA wal_checkpoint(PASSIVE)') errCheckpointLog.push(sql)
           return run()
         },
       })
@@ -358,6 +368,57 @@ test('Fix C: WAL mode sets journal_size_limit = 64 MiB and close() checkpoints W
   })
   assert.doesNotThrow(() => errDb.close())
   assert.equal(errDb.isClosed(), true)
+  assert.deepEqual(errCheckpointLog, ['PRAGMA wal_checkpoint(TRUNCATE)', 'PRAGMA wal_checkpoint(PASSIVE)'])
+})
+
+test('close() checkpoint falls back to PASSIVE on busy TRUNCATE and never blocks when busy_timeout cannot be disabled', () => {
+  // A busy TRUNCATE result must not be treated as success: close() still checkpoints
+  // whatever frames are available through the non-blocking PASSIVE mode.
+  const busyDir = tempDir('dsb-perf-close-busy-')
+  const busyCheckpointLog = []
+  const busyDb = openCoordinationDb({
+    home: busyDir,
+    journalMode: 'WAL',
+    openDatabase: (p, opts) => {
+      const real = opts ? new DatabaseSync(p, opts) : new DatabaseSync(p)
+      return wrapSqlite(real, {
+        onPrepare(sql, run) {
+          if (sql === 'PRAGMA wal_checkpoint(TRUNCATE)') {
+            busyCheckpointLog.push(sql)
+            return { get: () => ({ busy: 1, log: 1, checkpointed: 0 }) }
+          }
+          if (sql === 'PRAGMA wal_checkpoint(PASSIVE)') busyCheckpointLog.push(sql)
+          return run()
+        },
+      })
+    },
+  })
+  busyDb.close()
+  assert.deepEqual(busyCheckpointLog, ['PRAGMA wal_checkpoint(TRUNCATE)', 'PRAGMA wal_checkpoint(PASSIVE)'])
+
+  // If busy_timeout cannot be disabled, close() must not issue a potentially blocking
+  // TRUNCATE with the old timeout still active; PASSIVE remains safe and non-blocking.
+  const timeoutDir = tempDir('dsb-perf-close-timeout-')
+  const timeoutCheckpointLog = []
+  const timeoutDb = openCoordinationDb({
+    home: timeoutDir,
+    journalMode: 'WAL',
+    openDatabase: (p, opts) => {
+      const real = opts ? new DatabaseSync(p, opts) : new DatabaseSync(p)
+      return wrapSqlite(real, {
+        onExec(sql, run) {
+          if (sql === 'PRAGMA busy_timeout = 0') throw new Error('simulated busy_timeout failure')
+          return run()
+        },
+        onPrepare(sql, run) {
+          if (sql.includes('wal_checkpoint')) timeoutCheckpointLog.push(sql)
+          return run()
+        },
+      })
+    },
+  })
+  timeoutDb.close()
+  assert.deepEqual(timeoutCheckpointLog, ['PRAGMA wal_checkpoint(PASSIVE)'])
 })
 
 test('Fix D: listApiRunWorks & findWorkByTaskId bypass >1000 non-API works via idx_works_api_run, and api/runs.js bounds memRuns', async (t) => {
@@ -454,6 +515,26 @@ test('Fix D: listApiRunWorks & findWorkByTaskId bypass >1000 non-API works via i
   assert.equal(db.findWorkByTaskId('custom-meta-99')?.workId, 'w_custom_task_id')
   assert.equal(db.findWorkByTaskId(undefined, { linkedApiRunId: 'run_custom_99' })?.workId, 'w_custom_task_id')
   assert.equal(db.findWorkByTaskId('missing-task'), undefined)
+
+  // Duplicate legacy/meta rows for one taskId keep the historical listWorks ordering:
+  // newest updated_at wins even when the older row happens to use the task:<id> primary key.
+  db.createWork({
+    workId: 'task:duplicate-order',
+    botId: 'b1',
+    kind: 'task',
+    status: 'running',
+    meta: { taskId: 'duplicate-order', apiRunId: 'run_duplicate_old' },
+  })
+  db.createWork({
+    workId: 'w_duplicate_order_newer',
+    botId: 'b1',
+    kind: 'task',
+    status: 'running',
+    meta: { taskId: 'duplicate-order', apiRunId: 'run_duplicate_new' },
+  })
+  raw.prepare('UPDATE works SET updated_at = ? WHERE work_id = ?').run(10_000, 'task:duplicate-order')
+  raw.prepare('UPDATE works SET updated_at = ? WHERE work_id = ?').run(20_000, 'w_duplicate_order_newer')
+  assert.equal(db.findWorkByTaskId('duplicate-order')?.workId, 'w_duplicate_order_newer')
 
   // Verify createRunCoordinator.listRunsForPrincipal sees the API runs beyond >1,200 non-API works
   const bots = { b1: { id: 'b1', name: 'Chief', private: false } }

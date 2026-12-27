@@ -839,6 +839,32 @@ test('readonly mode safely reads WAL snapshot from active writer, blocks all mut
   assert.equal(rt.coordDb, null)
 })
 
+test('install(rt) write fence applies host read-only demotion before the handle is swapped', () => {
+  const dir = tempDir('dsb-coord-readonly-demotion-')
+  let roReason
+  const disposes = []
+  const rt = {
+    home: dir,
+    readOnly: () => roReason,
+    onAdopted: () => () => {},
+    ctx: { effect: fn => disposes.push(fn()) },
+  }
+  install(rt)
+
+  const db = rt.coordDb
+  assert.equal(db.readonly, false)
+  const fg = db.ensureForegroundWork({ botId: 'botA', sessionId: 's-demotion' }).work
+
+  roReason = 'locked by another host'
+  assert.throws(
+    () => db.receiveMessage({ workId: fg.workId, kind: 'request', bodyPreview: 'must not write after demotion' }),
+    err => err instanceof CoordinationError && err.code === 'coordination/readonly',
+  )
+
+  for (const fn of disposes) fn()
+  assert.equal(db.isClosed(), true)
+})
+
 test('writeFence blocks every mutation path and rolls back a mid-transaction lease loss', (t) => {
   let leaseLost = false
   const leaseError = () => Object.assign(new Error('write lease lost'), { code: 'ELOCKLOST' })
