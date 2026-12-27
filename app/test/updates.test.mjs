@@ -2832,8 +2832,12 @@ describe('version rollback', () => {
     let asked = 0
     const prefsEvents = []
     let failBeforeInstall = false
+    let failQuitAndInstall = false
     let quitInstalled = 0
-    updater.quitAndInstall = () => { quitInstalled += 1 }
+    updater.quitAndInstall = () => {
+      if (failQuitAndInstall) throw new Error('quitAndInstall failed')
+      quitInstalled += 1
+    }
     const updates = watchUpdates({
       updater,
       current: '0.4.15',
@@ -2879,11 +2883,25 @@ describe('version rollback', () => {
     assert.equal(updater.autoInstallOnAppQuit, false)
     assert.equal(asked, 0)
 
-    // If beforeInstall fails, onBeforeRollbackInstall's undo restores prefs.
+    // A stray update-cancelled after rollback finished downloading must not clear the ready rollback.
+    updater.emit('update-cancelled', { version: '0.4.14' })
+    assert.equal(updates.state().phase, 'downloaded')
+    assert.equal(updates.state().action, 'rollback')
+    assert.equal(updates.state().version, '0.4.14')
+
+    // If beforeInstall fails, onBeforeRollbackInstall is never called so prefs are never mutated.
     failBeforeInstall = true
     await assert.rejects(() => updates.install(), /stop host failed/u)
+    assert.deepEqual(prefsEvents, [])
+    assert.equal(quitInstalled, 0)
+
+    // If quitAndInstall fails after onBeforeRollbackInstall commits, its undo restores prefs.
+    failBeforeInstall = false
+    failQuitAndInstall = true
+    await assert.rejects(() => updates.install(), /quitAndInstall failed/u)
     assert.deepEqual(prefsEvents, [['commit', '0.4.14'], ['undo', '0.4.14']])
     assert.equal(quitInstalled, 0)
+    failQuitAndInstall = false
 
     // Cancelling staged rollback discards it cleanly and restores idle.
     updates.cancelRollback()
@@ -2892,7 +2910,6 @@ describe('version rollback', () => {
     assert.equal(await updates.install(), false)
 
     // Re-download and succeed on install.
-    failBeforeInstall = false
     updates.rollback('0.4.14')
     await Promise.resolve()
     resolveDownload()

@@ -410,6 +410,7 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
     && typeof actions.listOwnAppVersions === 'function'
     && typeof actions.rollbackOwnApp === 'function'
   const canRollbackPlugin = ownRow === null
+    && update.rollbackSupported !== false
     && (update.source === 'registry' || update.source === 'git')
     && typeof actions.listUpdateVersions === 'function'
     && typeof actions.rollbackUpdate === 'function'

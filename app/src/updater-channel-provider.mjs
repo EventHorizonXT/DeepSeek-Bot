@@ -267,13 +267,13 @@ async function isCandidateNativelyAvailable(provider, info, isNativeUpdateAvaila
     return Boolean(await Promise.resolve(nativeCheck(info)))
   }
   if (!updater || typeof updater !== 'object') return true
-  const supportedFn = typeof updater.isUpdateSupported === 'function'
-    ? updater.isUpdateSupported.bind(updater)
-    : typeof updater.checkIfUpdateSupported === 'function'
-      ? updater.checkIfUpdateSupported.bind(updater)
-      : null
-  if (supportedFn !== null && !(await Promise.resolve(supportedFn(info)))) {
-    return false
+  if (typeof updater.isUpdateSupported === 'function') {
+    if (!(await Promise.resolve(updater.isUpdateSupported(info)))) return false
+  } else if (typeof updater.checkIfUpdateSupported === 'function') {
+    const sanitized = info && typeof info === 'object' && 'minimumSystemVersion' in info
+      ? { ...info, minimumSystemVersion: undefined }
+      : info
+    if (!(await Promise.resolve(updater.checkIfUpdateSupported(sanitized)))) return false
   }
   const rolloutFn = typeof updater.isUserWithinRollout === 'function'
     ? updater.isUserWithinRollout.bind(updater)
@@ -732,13 +732,13 @@ async function isPinnedUpdateSupported(provider, info) {
   if (!isMinimumSystemVersionSatisfied(info)) return false
   const updater = provider?.updater
   if (!updater || typeof updater !== 'object') return true
-  const supportedFn = typeof updater.isUpdateSupported === 'function'
-    ? updater.isUpdateSupported.bind(updater)
-    : typeof updater.checkIfUpdateSupported === 'function'
-      ? updater.checkIfUpdateSupported.bind(updater)
-      : null
-  if (supportedFn !== null && !(await Promise.resolve(supportedFn(info)))) {
-    return false
+  if (typeof updater.isUpdateSupported === 'function') {
+    if (!(await Promise.resolve(updater.isUpdateSupported(info)))) return false
+  } else if (typeof updater.checkIfUpdateSupported === 'function') {
+    const sanitized = info && typeof info === 'object' && 'minimumSystemVersion' in info
+      ? { ...info, minimumSystemVersion: undefined }
+      : info
+    if (!(await Promise.resolve(updater.checkIfUpdateSupported(sanitized)))) return false
   }
   return true
 }

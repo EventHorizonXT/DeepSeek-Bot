@@ -89384,7 +89384,7 @@ function UpdateButton({ useUpdate, actions }) {
         null,
         (0, import_react76.createElement)("div", { className: "bt-update-title" }, (phase === "installed" || phase === "updated") && !isRollback ? t("Update installed") : t("DS Bot {version}", { version: botTargetVersion })),
         (0, import_react76.createElement)("div", { className: "bt-update-text" }, phase === "installed" ? t("Restart DSH to start using DS Bot {version}.", { version: botTargetVersion }) : phase === "updated" ? t("DS Bot {version} is installed.", { version: botTargetVersion }) : t("You have {version}.", { version: update.current })),
-        message ? (0, import_react76.createElement)("div", { className: "bt-update-error", role: "alert" }, isRollback ? t("The rollback did not finish: {reason}", { reason: message }) : t("The update did not finish: {reason}", { reason: message })) : null,
+        message ? (0, import_react76.createElement)("div", { className: "bt-update-error", role: "alert" }, isRollback ? t("The rollback did not finish: {reason}", { reason: hostText(message) }) : t("The update did not finish: {reason}", { reason: hostText(message) })) : null,
         (0, import_react76.createElement)(
           "div",
           { className: "bt-update-actions" },
@@ -89413,7 +89413,7 @@ function UpdateButton({ useUpdate, actions }) {
         { className: "bt-update-dsh" },
         (0, import_react76.createElement)("div", { className: "bt-update-title" }, t("DSH {version}", { version: dsh.verified })),
         (0, import_react76.createElement)("div", { className: "bt-update-text" }, dshText),
-        dshMessage ? (0, import_react76.createElement)("div", { className: "bt-update-error", role: "alert" }, t("The update did not finish: {reason}", { reason: dshMessage })) : null,
+        dshMessage ? (0, import_react76.createElement)("div", { className: "bt-update-error", role: "alert" }, t("The update did not finish: {reason}", { reason: hostText(dshMessage) })) : null,
         (0, import_react76.createElement)(
           "div",
           { className: "bt-update-actions" },
@@ -91998,7 +91998,7 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
     check();
   } }, checking ? t("Checking…") : t("Check for updates"));
   const canRollbackDesktop = ownRow !== null && update.ownAppCanRollback !== false && update.ownApp?.canRollback !== false && typeof actions.listOwnAppVersions === "function" && typeof actions.rollbackOwnApp === "function";
-  const canRollbackPlugin = ownRow === null && (update.source === "registry" || update.source === "git") && typeof actions.listUpdateVersions === "function" && typeof actions.rollbackUpdate === "function";
+  const canRollbackPlugin = ownRow === null && update.rollbackSupported !== false && (update.source === "registry" || update.source === "git") && typeof actions.listUpdateVersions === "function" && typeof actions.rollbackUpdate === "function";
   const showRollbackRow = canRollbackDesktop || canRollbackPlugin;
   const rollbackBusy = ownRow !== null ? update.ownApp?.phase === "downloading" || update.ownApp?.phase === "checking" : phase === "installing" || checking;
   const dshControl = !dshNew || dshPhase === "installed" ? null : dsh.kind === "app" ? dsh.available ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.openAppUpdates(dsh.verified)) }, t("Open updates")) : null : dsh.available || dshPhase !== "idle" ? (0, import_react81.createElement)(

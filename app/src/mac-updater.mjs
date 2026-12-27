@@ -322,6 +322,7 @@ export function createMacUpdater({
   spawn = defaultSpawn,
   quit,
   onWillQuit,
+  onBeforeRollbackSwap,
   shouldInstallOnQuit = () => true,
   log = console,
   pid = process.pid,
@@ -411,6 +412,9 @@ export function createMacUpdater({
         return
       }
       if (pendingExplicitRelaunch !== null) {
+        if (staged.isRollback === true && typeof onBeforeRollbackSwap === 'function') {
+          onBeforeRollbackSwap(staged.version)
+        }
         installTriggered = true
         spawnSwap({ relaunch: pendingExplicitRelaunch })
         return
@@ -905,6 +909,9 @@ export function createMacUpdater({
         ensureQuitHook()
         quit?.()
         return
+      }
+      if (staged.isRollback === true && typeof onBeforeRollbackSwap === 'function') {
+        onBeforeRollbackSwap(staged.version)
       }
       installTriggered = true
       spawnSwap({ relaunch })

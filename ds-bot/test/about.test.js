@@ -234,6 +234,12 @@ test('ownAppRow and AboutPage handle version rollback states and visibility', ()
   })
   assert.equal(find(pathTree, n => (n.props?.label === 'Roll back version' ? [n] : [])).length, 0)
 
+  const branchGitTree = AboutPage({
+    useUpdate: s => s({ source: 'git', rollbackSupported: false, current: '0.4.15', phase: 'idle' }),
+    actions: pluginActions, run: p => p, Section: 'section', Row: 'row',
+  })
+  assert.equal(find(branchGitTree, n => (n.props?.label === 'Roll back version' ? [n] : [])).length, 0)
+
   const rollbackPlugin = page({ source: 'registry', current: '0.4.15', phase: 'installing', action: 'rollback', targetVersion: '0.4.14' })
   assert.equal(rollbackPlugin.hint, 'Rolling back DS Bot…')
   assert.equal(rollbackPlugin.buttons[0].text, 'Rolling back…')

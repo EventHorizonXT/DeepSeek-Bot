@@ -111,11 +111,14 @@ test('main IPC lists versions, downloads/cancels rollback, and persists autoUpda
   try {
     const installPromise = state.ipc.get('ds-bot:app-update-install')(winEvent(win))
     await waitFor(() => typeof releaseStop === 'function', 'wait for beforeInstall host stop')
-    await state.ipc.get('ds-bot:app-update-channel')(winEvent(win), 'alpha')
+    // Prefs are not mutated until beforeInstall completes, and channel/autoUpdate IPCs
+    // during rollback handoff must be ignored instead of mutating prefs or aborting rollback.
+    await state.ipc.get('ds-bot:app-update-channel')(winEvent(win), 'stable')
+    await state.ipc.get('ds-bot:app-update-auto')(winEvent(win), false)
     assert.deepEqual(
       JSON.parse(readFileSync(join(paths.userData, 'update-prefs.json'), 'utf8')),
-      { autoUpdate: false, channel: 'stable' },
-      'channel IPC during rollback handoff must not overwrite committed rollback prefs',
+      { autoUpdate: true, channel: 'alpha' },
+      'channel/autoUpdate IPCs during rollback handoff must be ignored without touching prefs',
     )
     releaseStop()
     await installPromise

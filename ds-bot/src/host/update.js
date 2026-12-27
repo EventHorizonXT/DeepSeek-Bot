@@ -380,6 +380,7 @@ export function install(rt) {
   const status = {
     name: PKG.name, current: PKG.version, latest: null, source: 'unknown', notesUrl: releasesUrl(),
     checkedAt: 0, phase: 'idle', installed: null, error: null, action: null, targetVersion: null,
+    rollbackSupported: false,
   }
   // Where the newest version was found, and the spec that installs it.
   let target = null
@@ -392,6 +393,7 @@ export function install(rt) {
   async function resolveSource() {
     const source = process.env.DS_BOT_APP === '1' ? { kind: 'app' } : sourceOf(await installSpecOf(ctx))
     status.source = source.kind
+    status.rollbackSupported = source.kind === 'registry' || (source.kind === 'git' && Boolean(source.ref))
     sourceResolved = true
     return source
   }
@@ -433,6 +435,7 @@ export function install(rt) {
     checkedAt: status.checkedAt, phase: status.phase, installed: status.installed, error: status.error,
     action: status.action === 'rollback' ? 'rollback' : null,
     targetVersion: status.action === 'rollback' && status.targetVersion ? status.targetVersion : null,
+    rollbackSupported: status.rollbackSupported,
     available: status.phase !== 'installed' && status.phase !== 'updated' && target !== null && status.latest !== null && isEligiblePluginUpdate(status.latest, status.current, channel),
   })
 

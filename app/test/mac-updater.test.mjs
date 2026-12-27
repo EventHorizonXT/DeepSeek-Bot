@@ -1299,6 +1299,7 @@ describe('createMacUpdater (real macOS bundle contract)', { skip: process.platfo
     let quitHook = null
     let quitCalled = 0
     const spawned = []
+    const swapPrefsCommits = []
     const updater = createMacUpdater({
       current: '0.4.15',
       arch: process.arch,
@@ -1306,6 +1307,7 @@ describe('createMacUpdater (real macOS bundle contract)', { skip: process.platfo
       stagingRoot,
       quit: () => { quitCalled += 1 },
       onWillQuit: (fn) => { quitHook = fn },
+      onBeforeRollbackSwap: (version) => { swapPrefsCommits.push(version) },
       spawn: (cmd, args, opts) => { spawned.push({ cmd, args, opts }); return { unref() {} } },
       log: quietLog(),
     })
@@ -1326,11 +1328,13 @@ describe('createMacUpdater (real macOS bundle contract)', { skip: process.platfo
     assert.equal(events[0].isRollback, true)
     assert.equal(quitHook, null, 'rollback download must not register quit-install hook automatically')
 
-    // Explicit quitAndInstall registers the quit hook and runs the atomic swap on will-quit.
+    // Explicit quitAndInstall registers the quit hook; prefs must NOT commit until will-quit runs the swap.
     updater.quitAndInstall(true, true)
     assert.equal(quitCalled, 1)
     assert.equal(typeof quitHook, 'function')
+    assert.deepEqual(swapPrefsCommits, [], 'rollback prefs must wait for irreversible will-quit swap')
     quitHook()
+    assert.deepEqual(swapPrefsCommits, ['0.4.14'], 'will-quit must commit rollback prefs right before swap')
     assert.equal(spawned.length, 1)
     assert.equal(spawned[0].cmd, '/bin/sh')
   })

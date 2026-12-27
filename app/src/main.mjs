@@ -2286,12 +2286,16 @@ function startUpdates() {
         channel,
         quit: () => { app.quit() },
         onWillQuit: (fn) => { app.once('will-quit', fn) },
+        // Persist rollback prefs only when will-quit commits the irreversible swap so a
+        // cancelled/blocked quit never leaves update-prefs.json diverged from running state.
+        onBeforeRollbackSwap: (targetVersion) => {
+          writeUpdatePrefs(updatePrefsFile(), { autoUpdate: false, channel: defaultUpdateChannel(targetVersion) })
+        },
         shouldInstallOnQuit,
       })
       return watchUpdates({
         updater: macUpdater, current: currentVersion, channel, feed, autoUpdate, locale: updateLocale, ask: throwaway ? undefined : (version, info) => restartPrompt.prompt(version, info),
         beforeInstall: beforeInstallUpdate,
-        onBeforeRollbackInstall: beforeRollbackInstall,
         onInstallAborted: abortInstallUpdate,
         shouldInstallOnQuit,
       })

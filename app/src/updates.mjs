@@ -962,13 +962,16 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
       const version = updateInfo?.version
       if (isRollbackTargetActive(version)) {
         if (updater.allowDowngrade !== true) return false
-        const supportedFn = typeof updater.isUpdateSupported === 'function'
-          ? updater.isUpdateSupported.bind(updater)
-          : typeof updater.checkIfUpdateSupported === 'function'
-            ? updater.checkIfUpdateSupported.bind(updater)
-            : null
-        if (supportedFn !== null && !(await Promise.resolve(supportedFn(updateInfo)))) {
-          return false
+        if (typeof updater.isUpdateSupported === 'function') {
+          if (!(await Promise.resolve(updater.isUpdateSupported(updateInfo)))) return false
+        } else if (typeof updater.checkIfUpdateSupported === 'function') {
+          // isMinimumSystemVersionSatisfied already checked minimumSystemVersion with numeric
+          // OS core tuples (handling Linux ABI strings like 6.8.0-45-generic); strip it here so
+          // AppUpdater's raw semver.lt cannot reject valid distro kernel strings.
+          const sanitized = updateInfo && typeof updateInfo === 'object' && 'minimumSystemVersion' in updateInfo
+            ? { ...updateInfo, minimumSystemVersion: undefined }
+            : updateInfo
+          if (!(await Promise.resolve(updater.checkIfUpdateSupported(sanitized)))) return false
         }
         return true
       }
@@ -1040,22 +1043,18 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
       try { await undo() } catch { /* ignore restore failure */ }
     }
     try {
-      if (isRollbackInstall && typeof onBeforeRollbackInstall === 'function') {
-        undoRollbackPrefs = await onBeforeRollbackInstall(rollbackTargetVersion)
-      }
       await beforeInstall()
-    } catch (error) {
-      await restoreRollbackPrefs()
-      throw error
     } finally {
       installing = false
     }
     if (!canInstallNow()) {
-      await restoreRollbackPrefs()
       if (!stopped) onInstallAborted?.()
       return false
     }
     try {
+      if (isRollbackInstall && typeof onBeforeRollbackInstall === 'function') {
+        undoRollbackPrefs = await onBeforeRollbackInstall(rollbackTargetVersion)
+      }
       updater.quitAndInstall(true, true)
     } catch (error) {
       await restoreRollbackPrefs()
@@ -1212,6 +1211,7 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
     activeDownload = null
     manualDownload = false
     if (rollbackState !== null) {
+      if (rollbackState.status === 'downloaded') return
       rollbackState = null
       pinnedRollbackTarget = null
       updater.allowDowngrade = false
