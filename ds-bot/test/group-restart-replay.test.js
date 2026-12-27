@@ -3227,6 +3227,70 @@ test('read-only ensureRoomLog matches writable ensureRoomLog for settled superse
   assert.deepEqual(roWithTwin, rwWithTwin, 'read-only ensureRoomLog must match writable ensureRoomLog when a session twin exists')
 })
 
+test('backfillSettledDeferredRoomLog prunes superseded pending seq from cursor gaps even when session twin is logged under a higher seq, and ensureRoomLog tolerates undefined room', async (t) => {
+  const { ctx, rt } = makeHarness(t)
+  await rt.load()
+  // Guard check: ensureRoomLog(undefined) must be a safe no-op.
+  assert.doesNotThrow(() => rt.ensureRoomLog(undefined))
+
+  const admin = { id: 'b1', name: 'Chief', role: 'Admin', sessionId: 'b1-own' }
+  const worker = { id: 'b2', name: 'Writer', role: 'Writer', sessionId: 'b2-own' }
+  rt.state.bots = { [admin.id]: admin, [worker.id]: worker }
+  rt.state.mainBotId = admin.id
+
+  const now = Date.now()
+  const room = {
+    id: 'r-sup-prune-gap',
+    name: 'SupersededPruneGapRoom',
+    sessionId: 'room-s-sup-prune',
+    admin: admin.id,
+    mode: 'admin',
+    members: [admin.id, worker.id],
+    sessions: { [admin.id]: 'm-b1-supp' },
+    seen: { [admin.id]: 3, [worker.id]: 3 },
+    seenGaps: { [worker.id]: [2] },
+    cleanFloor: { [worker.id]: 3 },
+    cleanFloorGaps: { [worker.id]: [2] },
+    seq: 3,
+    log: [
+      { seq: 1, who: 'User', text: '@Chief opener 1', time: now - 30 },
+      // Session twin logged under higher seq 3 sharing rpcId/messageId with deferred seq 2.
+      { seq: 3, who: 'User', text: '@Chief SESSION-TWIN-3', rpcId: 'rpc-twin-23', messageId: 'msg-twin-23', session: true, time: now - 10 },
+    ],
+  }
+  rt.state.rooms = { [room.id]: room }
+  rt.indexSessions?.()
+
+  const book = `group-${room.id}`
+  rt.ledger.append(book, {
+    seq: 1, who: 'User', text: '@Chief opener 1', session: true, time: now - 30,
+  })
+  // Start with seq 2 unsuperseded so ensureRoomLog tracks it in deferredRoomLogSeqs, then supersede it.
+  rt.ledger.append(book, {
+    seq: 2, who: 'User', text: '@Chief PENDING-SUPERSEDED-2', rpcId: 'rpc-twin-23', messageId: 'msg-twin-23', dispatch: 'pending', time: now - 20,
+  })
+  rt.ledger.append(book, {
+    seq: 3, who: 'User', text: '@Chief SESSION-TWIN-3', rpcId: 'rpc-twin-23', messageId: 'msg-twin-23', session: true, time: now - 10,
+  })
+  await rt.ledger.written(book)
+
+  // Temporarily remove seq 3 from room.log during initial ensureRoomLog so seq 2 enters deferredRoomLogSeqs,
+  // then re-insert seq 3 and mark seq 2 superseded + dispatched before recovery triggers backfillSettledDeferredRoomLog.
+  const twinLine = room.log.pop()
+  rt.ensureRoomLog(room)
+  room.log.push(twinLine)
+  rt.ledger.append(book, { event: 'supersede', targetSeq: 2, rpcId: 'rpc-twin-23', messageId: 'msg-twin-23', time: now })
+  rt.ledger.append(book, { event: 'dispatched', targetSeq: 2, all: true, rpcId: 'rpc-twin-23', messageId: 'msg-twin-23', time: now + 1 })
+  await rt.ledger.written(book)
+
+  // Running recovery invokes backfillSettledDeferredRoomLog, which must prune seq 2 from
+  // seenGaps & cleanFloorGaps even though twin seq 3 with the same rpcId/messageId is in room.log.
+  await rt.recoverPendingRoomLedgerDispatches(room.id)
+  assert.equal(room.seenGaps, undefined, 'superseded pending seq 2 must be pruned from room.seenGaps despite logged twin seq 3')
+  assert.equal(room.cleanFloorGaps, undefined, 'superseded pending seq 2 must be pruned from room.cleanFloorGaps despite logged twin seq 3')
+  await ctx.dispose()
+})
+
 test('recovered logged image-only and file-bearing posts enrich room.log and member prompts with rt.imagesForGroup readings and fileLine summaries without duplicating existing text (#3719)', async (t) => {
   const { ctx, rt, delivered } = makeHarness(t)
   await rt.load()
