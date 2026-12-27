@@ -5199,3 +5199,82 @@ test('PR4707-R24: roomPrompt taints co-round waiting/joining Bot slots whenever 
   assert.doesNotMatch(groupPrompt, /R24_B3_IM_REPLY/)
   assert.doesNotMatch(groupPrompt, /R24_COROUND_BOT_REPLY_MUST_TAINT/)
 })
+
+test('PR4707-R25: abnormal exit without turn/end followed by turnless non-clean pre-turn message + explicit turn:2 clean message must NOT clear Watch taint or advance resetFloor', async t => {
+  const cleanRoom = {
+    ...TEAM.rooms.r1,
+    sessions: { b2: 'g2', b3: 'g3' },
+    seq: 1,
+    log: [{ seq: 1, who: 'User', text: 'R25 baseline' }],
+  }
+  const { ctx, rt, call, stop } = start({
+    rooms: { r1: cleanRoom },
+    config: { memoryReview: false },
+  })
+  t.after(stop)
+  const emitSessionEvent = (session, event) => {
+    for (const listener of [...(ctx.listeners.get('session/event') ?? [])]) {
+      listener(session, event)
+    }
+  }
+  ctx.sessions.flush = async () => {}
+
+  await call('state', {})
+  rt.ledger.open('group-r1')
+  rt.ledger.append('group-r1', { event: 'anchor', from: 1 })
+  await rt.ledger.written?.('group-r1')
+  const room = rt.roomOf('r1')
+  const chief = rt.botOf('b3')
+
+  // Turn 1 consumes external Watch, produces output, then exits abnormally WITHOUT turn/end(1).
+  // In the pre-turn window, a turnless non-clean schedule message arrives, followed by a clean
+  // Owner message carrying `turn: 2`, then `turn/start(2)`: Turn 2 MUST remain hard-tainted!
+  const events = []
+  const session = { id: 'g3', snapshotEvents: () => events }
+  const pushAndEmit = (ev) => {
+    events.push(ev)
+    emitSessionEvent(session, ev)
+  }
+  pushAndEmit({ seq: 1, type: 'turn/start', data: { turn: 1 } })
+  pushAndEmit({ seq: 2, type: 'user/message', data: { turn: 1, source: { kind: 'bot', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R25_EXT_WATCH_T1' }] } })
+  pushAndEmit({ seq: 3, type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'text', text: 'R25_A1' }] } } })
+  // No turn/end(1) -> abnormal exit!
+  pushAndEmit({ seq: 4, type: 'user/message', data: { source: { kind: 'user', schedule: true }, content: [{ type: 'text', text: 'R25_TURNLESS_SCHEDULE_PRETURN' }] } })
+  pushAndEmit({ seq: 5, type: 'user/message', data: { turn: 2, source: { kind: 'user' }, content: [{ type: 'text', text: 'R25_CLEAN_OWNER_WITH_EXPLICIT_TURN_2' }] } })
+  pushAndEmit({ seq: 6, type: 'turn/start', data: { turn: 2 } })
+
+  await rt.postToRoom(room, chief, 'R25_TURN2_POST_MUST_STAY_TAINTED', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R25_TURN2_POST_MUST_STAY_TAINTED'))?.trust,
+    'external_untrusted',
+    'Turn 2 preceded by abnormal exit + turnless non-clean pre-turn message must remain tainted',
+  )
+
+  // Also verify event-only (no readable snapshot) abnormal exit + turnless non-clean stays tainted:
+  const writer = rt.botOf('b2')
+  emitSessionEvent({ id: 'g2' }, { seq: 1, type: 'turn/start', data: { turn: 1 } })
+  emitSessionEvent({ id: 'g2' }, { seq: 2, type: 'user/message', data: { turn: 1, source: { kind: 'bot', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R25_G2_WATCH_T1' }] } })
+  emitSessionEvent({ id: 'g2' }, { seq: 3, type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'text', text: 'R25_G2_A1' }] } } })
+  emitSessionEvent({ id: 'g2' }, { seq: 4, type: 'user/message', data: { source: { kind: 'user', schedule: true }, content: [{ type: 'text', text: 'R25_G2_TURNLESS_NONCLEAN' }] } })
+  emitSessionEvent({ id: 'g2' }, { seq: 5, type: 'user/message', data: { turn: 2, source: { kind: 'user' }, content: [{ type: 'text', text: 'R25_G2_OWNER_T2' }] } })
+  emitSessionEvent({ id: 'g2' }, { seq: 6, type: 'turn/start', data: { turn: 2 } })
+  await rt.postToRoom(room, writer, 'R25_G2_EVENT_ONLY_MUST_STAY_TAINTED', { callerSessionId: 'g2', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R25_G2_EVENT_ONLY_MUST_STAY_TAINTED'))?.trust,
+    'external_untrusted',
+    'event-only abnormal exit + turnless non-clean pre-turn message must also remain tainted',
+  )
+
+  // Clean Order-1 Turn 3 after abnormal Turn 2 exit WITH readable snapshot and ZERO non-clean
+  // pre-turn messages MUST reset cleanly:
+  pushAndEmit({ seq: 7, type: 'assistant/message', data: { turn: 2, message: { content: [{ type: 'text', text: 'R25_A2' }] } } })
+  // No turn/end(2), no non-clean pre-turn message -> clean Owner Turn 3:
+  pushAndEmit({ seq: 8, type: 'user/message', data: { turn: 3, source: { kind: 'user' }, content: [{ type: 'text', text: 'R25_CLEAN_OWNER_T3' }] } })
+  pushAndEmit({ seq: 9, type: 'turn/start', data: { turn: 3 } })
+  await rt.postToRoom(room, chief, 'R25_TURN3_CLEAN_AFTER_ABNORMAL_EXIT', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R25_TURN3_CLEAN_AFTER_ABNORMAL_EXIT'))?.trust,
+    undefined,
+    'clean Order-1 Turn 3 with readable snapshot and zero intervening non-clean messages must reset Watch taint cleanly',
+  )
+})

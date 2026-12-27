@@ -412,9 +412,15 @@ export function install(rt) {
     statuses.set(id, { state: 'connecting', owner: 'mount' })
     try {
       const plugin = await loadMcpPlugin()
-      if (stopped || isCatalogCapabilityCollision(id)) return
+      if (stopped || isCatalogCapabilityCollision(id)) {
+        if (!stopped && statuses.get(id)?.owner === 'mount') statuses.delete(id)
+        return
+      }
       const config = { ...(await configFor(id)), failOnStartupError: true }
-      if (stopped || isCatalogCapabilityCollision(id)) return
+      if (stopped || isCatalogCapabilityCollision(id)) {
+        if (!stopped && statuses.get(id)?.owner === 'mount') statuses.delete(id)
+        return
+      }
       const fiber = ctx.plugin(plugin, config)
       const mount = { fp, fiber, connecting: true }
       mounts.set(id, mount)
