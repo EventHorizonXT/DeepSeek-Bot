@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { Context } from '@deepseek-ai/cordis'
-import { callOf, installRepeatedCallRows } from '../src/client/repeated-calls.js'
+import { SAME_ID_KIND, callOf, installRepeatedCallRows, sameIdKey } from '../src/client/repeated-calls.js'
 
 // DSH's own sources, so the rows here are the ones its page has.
 const bundle = await build({
@@ -54,15 +54,16 @@ function page({ withDsBot = true } = {}) {
   const nodes = () => {
     assembler.flush()
     const { order, nodes: all } = assembler.snapshot('chat')
-    return order.map(key => all.get(key))
+    return order.map(key => all.get(key)).filter(node => node.visibility === 'visible')
   }
+  const callIn = node => callOf(node, assembler.snapshot('chat').nodes.source(sameIdKey(node.data.root.callId)).getSnapshot())
   const valueOf = (call) => {
     const raw = call.kind === 'tool-result' ? call.call?.argsRaw : call.argsRaw
     return raw === undefined ? call.args.text('label') ?? call.name : JSON.parse(raw).value ?? call.name
   }
   // Where a row stands and what the call it is drawn from says.
-  const rows = () => nodes().map(node => `${node.location.turn?.turn}.${node.location.step?.step}=${valueOf(callOf(node))}`)
-  return { assembler, events, nodes, rows, remove, add: (...list) => { for (const entry of list.flat()) { assembler.append(entry); assembler.flush() } } }
+  const rows = () => nodes().map(node => `${node.location.turn?.turn}.${node.location.step?.step}=${valueOf(callIn(node))}`)
+  return { assembler, events, nodes, rows, remove, callIn, add: (...list) => { for (const entry of list.flat()) { assembler.append(entry); assembler.flush() } } }
 }
 
 // The events of a Session, in the shape DSH writes them to its log.
@@ -124,9 +125,9 @@ test('the first row keeps its call while the next one with its id is written, ru
   const chat = page()
   chat.add(s.turnStart(1), s.steps(1, [['call_0', 11]]), s.stepStart(1, 2))
   const [first] = chat.nodes()
-  const call = callOf(first)
+  const call = chat.callIn(first)
   const same = () => {
-    const now = callOf(chat.nodes()[0])
+    const now = chat.callIn(chat.nodes()[0])
     assert.equal(now.time, call.time)
     assert.equal(now.callTime, call.callTime)
     assert.equal(now.isError, false)
@@ -140,10 +141,10 @@ test('the first row keeps its call while the next one with its id is written, ru
   chat.add(s.call(1, 2, 'call_0', 12))
   same()
   assert.deepEqual(chat.rows(), ['1.1=11', '1.2=12'])
-  assert.equal(callOf(chat.nodes()[1]).phase, 'start', 'a running call is not taken for a stopped one')
+  assert.equal(chat.callIn(chat.nodes()[1]).phase, 'start', 'a running call is not taken for a stopped one')
   chat.add(s.result(1, 2, 'call_0'))
   same()
-  assert.equal(callOf(chat.nodes()[1]).kind, 'tool-result')
+  assert.equal(chat.callIn(chat.nodes()[1]).kind, 'tool-result')
 })
 
 test('a call that was stopped stays stopped after its id is used again', () => {
@@ -151,7 +152,7 @@ test('a call that was stopped stays stopped after its id is used again', () => {
   const chat = page()
   chat.add(s.turnStart(1), s.stepStart(1, 1), s.call(1, 1, 'call_0', 11), s.stepEnd(1, 1), s.turnEnd(1, 'aborted'), s.turn(2, [['call_0', 21]]))
   assert.deepEqual(chat.rows(), ['1.1=11', '2.1=21'])
-  assert.deepEqual(chat.nodes().map(node => callOf(node).error?.code), ['interrupted', undefined])
+  assert.deepEqual(chat.nodes().map(node => chat.callIn(node).error?.code), ['interrupted', undefined])
 })
 
 test('an older page takes the first row of an id to where it was first used', () => {
@@ -192,20 +193,53 @@ test('calls with ids of their own are left to DSH, several in a step too', () =>
   plain.add(log)
   chat.add(log)
   assert.deepEqual(chat.nodes().map(node => node.key), plain.nodes().map(node => node.key))
-  assert.ok(chat.nodes().every(node => callOf(node) === node.data.root))
+  assert.ok(chat.nodes().every(node => chat.callIn(node) === node.data.root))
+  assert.ok(!chat.assembler.snapshot('chat').nodes.values().some(node => node.kind === SAME_ID_KIND))
 })
 
-test('what a script called stays with the row DSH has for it', () => {
+test('what a script called is with that script, also when both used the same ids', () => {
   const s = session()
   const chat = page()
-  const sub = { rootCallId: 'call_0', parentCallId: 'call_0', subCallId: 'call_0:1', name: 'show_view', arguments: { value: 7 } }
-  chat.add(
-    s.turnStart(1), s.stepStart(1, 1), s.call(1, 1, 'call_0', 'script', 'run_code'),
-    s.script('tool/ptc-dispatch-start', sub), s.script('tool/ptc-dispatch', { ...sub, content: [], isError: false }),
-    s.result(1, 1, 'call_0'), s.stepEnd(1, 1), s.steps(1, [['call_0', 12]], 2), s.turnEnd(1),
-  )
-  assert.deepEqual(chat.rows(), ['1.1=script', '1.2=12'])
-  assert.deepEqual(chat.nodes().map(node => callOf(node).subCalls.map(call => call.callId)), [['call_0:1'], []])
+  // The ids and events DSH gives the calls of a script: they say nothing of the turn or step.
+  const script = (turn, step, value) => {
+    const sub = { rootCallId: 'call_0', parentCallId: 'call_0', subCallId: 'call_0:ptc:1', name: 'show_view', arguments: { value } }
+    return [
+      s.stepStart(turn, step), s.call(turn, step, 'call_0', `script ${value}`, 'run_code'),
+      s.script('tool/ptc-dispatch-start', sub), s.script('tool/ptc-dispatch', { ...sub, content: [], isError: false }),
+      s.result(turn, step, 'call_0'), s.stepEnd(turn, step),
+    ]
+  }
+  const subs = () => chat.nodes().map(node => chat.callIn(node).subCalls.map(call => [call.callId, JSON.parse(call.call.argsRaw).value]))
+  chat.add(s.turnStart(1), s.steps(1, [['call_0', 11]]), s.turnEnd(1), s.turnStart(2), script(2, 1, 21), s.turnEnd(2))
+  assert.deepEqual(chat.rows(), ['1.1=11', '2.1=script 21'])
+  assert.deepEqual(subs(), [[], [['call_0:ptc:1', 21]]], 'not with the call that had the id before')
+
+  chat.add(s.turnStart(3), script(3, 1, 31).slice(0, 3))
+  assert.equal(chat.callIn(chat.nodes()[2]).subCalls[0].phase, 'start', 'shown while it runs')
+  assert.deepEqual(chat.nodes().slice(0, 2).map(node => chat.callIn(node).subCalls.length), [0, 1])
+  assert.equal(chat.callIn(chat.nodes()[1]).subCalls[0].modelCallId, 'call_0:ptc:1')
+})
+
+test('the id goes to the newest call, so a waiting card is at one row', () => {
+  const s = session()
+  const chat = page()
+  chat.add(s.turn(1, [['call_0', 11]]), s.turnStart(2), s.stepStart(2, 1), s.call(2, 1, 'call_0', 21))
+  const [first, second] = chat.nodes().map(node => chat.callIn(node))
+  assert.notEqual(first.callId, 'call_0')
+  assert.equal(first.modelCallId, 'call_0')
+  assert.equal(second.callId, 'call_0')
+  assert.equal(second.modelCallId, undefined)
+  chat.add(s.result(2, 1, 'call_0'))
+  assert.equal(chat.callIn(chat.nodes()[0]), first, 'a row is not drawn again for what another call does')
+})
+
+test('calls made in the same millisecond are told apart', () => {
+  const s = session()
+  const log = s.turn(1, [['call_0', 11], ['call_0', 12]])
+  for (const entry of log) entry.event.time = 5_000
+  const chat = page()
+  chat.add(log)
+  assert.deepEqual(chat.rows(), ['1.1=11', '1.2=12'])
 })
 
 test('without DS Bot\'s cells, or on a DSH without these events, DSH\'s rows stay as they are', () => {

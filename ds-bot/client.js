@@ -80539,7 +80539,9 @@ function metaToolTextName(text) {
 
 // src/client/repeated-calls.js
 var CALL_ROW_KIND = "ds-bot:tool-call";
-var STEP_CALLS_KIND = "ds-bot:step-calls";
+var SAME_ID_KIND = "ds-bot:same-id-calls";
+var keyStart = "";
+var sameIdKey = (callId) => `${keyStart}${callId}`;
 var inStep = (dshDefinition, event) => {
   const call2 = dshDefinition()?.match(event);
   const { turn, step } = event.data ?? {};
@@ -80578,36 +80580,56 @@ function repeatedCallRows(dshDefinition) {
     }
   };
 }
-function stepCalls(dshDefinition) {
+var stepKey = (turn, step) => `${turn}.${step}`;
+var asEarlier = (call2, mark2) => ({
+  ...call2,
+  callId: `${call2.callId}@${mark2}`,
+  modelCallId: call2.callId,
+  subCalls: call2.subCalls.map((each) => asEarlier(each, mark2))
+});
+function sameIdCalls(dshDefinition) {
   const match = (event) => {
-    const found = inStep(dshDefinition, event);
-    return found && { id: JSON.stringify([found.turn, found.step]), role: "start" };
+    const call2 = dshDefinition()?.match(event);
+    return call2 ? { id: call2.id, role: "start" } : null;
   };
-  const follow = (context, calls, next, reader) => {
+  const callFor = ({ steps, newest }, { event }) => {
+    if (event.type === "tool/call") return void 0;
+    return event.type === "tool/result" ? steps.get(stepKey(event.data.turn, event.data.step)) : newest;
+  };
+  const follow = (context, state, next, reader) => {
     const definition = dshDefinition();
-    const { id, role } = definition.match(next.event);
-    let state = calls.get(id);
-    if (state === void 0) {
-      state = definition.start(withState(context, void 0), next, reader);
-      if (role === "update") state = definition.update(withState(context, state), next);
-    } else state = definition.update(withState(context, state), next);
-    return new Map(calls).set(id, state);
+    let call2 = callFor(state, next);
+    if (call2 === void 0) {
+      const { turn = next.location.turn?.turn, step = next.location.step?.step } = next.event.data;
+      call2 = { step: stepKey(turn, step), first: next, state: definition.start(withState(context, void 0), next, reader) };
+      if (next.event.type !== "tool/call") call2.state = definition.update(withState(context, call2.state), next);
+      state.steps.set(call2.step, call2);
+      state.newest = call2;
+    } else call2.state = definition.update(withState(context, call2.state), next);
+    return state;
   };
+  const nodeOf = (context, call2) => dshDefinition()?.buildViewNode({ ...withState(context, call2.state), start: call2.first, current: /* @__PURE__ */ new Map() }) ?? null;
   return {
-    kind: STEP_CALLS_KIND,
-    match: { "tool/call": match, "tool/result": match },
-    start: (context, next, reader) => follow(context, /* @__PURE__ */ new Map(), next, reader),
-    update: (context, next) => follow(context, context.state, next),
-    buildLocationData(context, scope, previous) {
-      const location2 = context.start?.location;
-      if (scope !== "step" || location2?.kind !== "step") return null;
-      const value = /* @__PURE__ */ new Map();
-      for (const [id, state] of context.state) {
-        const root = dshDefinition()?.buildViewNode({ ...withState(context, state), current: /* @__PURE__ */ new Map() })?.data.root;
-        if (root !== void 0) value.set(id, root);
-      }
-      const isUnchanged = previous?.value.size === value.size && [...value].every(([id, root]) => previous.value.get(id) === root);
-      return isUnchanged ? previous : { kind: "step", turn: location2.turn.turn, step: location2.step.step, key: STEP_CALLS_KIND, value };
+    kind: SAME_ID_KIND,
+    target: "chat",
+    match: { "tool/call": match, "tool/result": match, "tool/ptc-dispatch-start": match, "tool/ptc-dispatch": match },
+    start(context, next, reader) {
+      keyStart = context.key.slice(0, -context.id.length);
+      return follow(context, { steps: /* @__PURE__ */ new Map(), newest: void 0 }, next, reader);
+    },
+    update: (context, next, reader) => follow(context, context.state, next, reader),
+    buildViewNode(context) {
+      const { steps, newest } = context.state ?? {};
+      const node = steps?.size > 1 ? nodeOf(context, newest) : null;
+      if (node === null) return context.current.get("chat") ?? null;
+      const callAt = (turn, step) => {
+        const call2 = steps.get(stepKey(turn, step));
+        const root = call2 && nodeOf(context, call2)?.data.root;
+        if (root === void 0 || call2 === newest) return root;
+        if (call2.root !== root) Object.assign(call2, { root, earlier: asEarlier(root, call2.step) });
+        return call2.earlier;
+      };
+      return { ...node, kind: SAME_ID_KIND, visibility: "hidden", data: { callAt } };
     }
   };
 }
@@ -80616,17 +80638,15 @@ function installRepeatedCallRows(uiConversation) {
   if (typeof events?.register !== "function" || typeof events.entries !== "function") return () => {
   };
   const dshDefinition = () => events.entries().find((entry) => entry.kind === "tool-call" && entry.target === "chat");
-  const removers = [stepCalls(dshDefinition), repeatedCallRows(dshDefinition)].map((definition) => events.register(definition));
+  const removers = [sameIdCalls(dshDefinition), repeatedCallRows(dshDefinition)].map((definition) => events.register(definition));
   return () => {
     for (const remove of removers.reverse()) remove();
   };
 }
-var isSameCall = (a, b2) => a.kind === b2.kind && a.time === b2.time && a.callTime === b2.callTime;
-function callOf(node) {
+function callOf(node, sameId) {
   const root = node?.data?.root;
   if (!root || typeof root !== "object") return null;
-  const own = node.location?.step?.data?.get?.(STEP_CALLS_KIND)?.get(root.callId);
-  return own === void 0 || isSameCall(own, root) ? root : { ...own, subCalls: root.subCalls };
+  return sameId?.data.callAt(node.location?.turn?.turn, node.location?.step?.step) ?? root;
 }
 
 // src/shared/text-count.js
@@ -87046,10 +87066,10 @@ function renderCall(call2, { sessionId, turn, roster, actions, useRoster, useUi,
       return (0, import_react72.createElement)(CellEmpty);
   }
 }
-function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHeldCards, useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer, actions }) {
+function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHeldCards, useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer, useChatNodeOf, actions }) {
   const roster = useRosterPick(useRoster, TOOL_ROSTER_FIELDS);
   const heldCards = useHeldCards?.((state) => state[sessionId]);
-  const safeRoot = callOf(node);
+  const safeRoot = useChatNodeOf?.(sameIdKey(node?.data?.root?.callId), (sameId) => callOf(node, sameId)) ?? callOf(node);
   const turn = node?.location?.turn?.turn ?? safeRoot?.turn;
   const hidden = isHiddenTurn(roster, sessionId, turn);
   const findBot2 = (nameOrId) => roster?.byId?.[nameOrId] ?? (Array.isArray(roster?.bots) ? roster.bots.find((bot2) => typeof bot2?.name === "string" && bot2.name.toLowerCase() === String(nameOrId ?? "").toLowerCase()) : void 0);
@@ -90613,7 +90633,7 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, 
       return void 0;
     }
     let raf = 0;
-    const stepKey2 = `${tourKey}:${index}`;
+    const stepKey3 = `${tourKey}:${index}`;
     const sync2 = () => {
       const box = cardRef.current;
       if (box && box.offsetWidth > 0 && box.offsetHeight > 0) {
@@ -90621,8 +90641,8 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, 
       }
       const resolved = resolveStep(dialogEl, step);
       const shown = resolved.step ?? step;
-      setResolvedStep((prev2) => prev2?.key === stepKey2 && prev2.step === shown ? prev2 : { key: stepKey2, step: shown });
-      const targetKey = `${stepKey2}:${shown.target}`;
+      setResolvedStep((prev2) => prev2?.key === stepKey3 && prev2.step === shown ? prev2 : { key: stepKey3, step: shown });
+      const targetKey = `${stepKey3}:${shown.target}`;
       if (resolved.targetEl && scrolledRef.current !== targetKey) {
         scrolledRef.current = targetKey;
         resolved.targetEl.scrollIntoView?.({ block: "nearest", inline: "nearest" });
@@ -90660,8 +90680,8 @@ function SettingsTour({ tour, currentPage, dialogRef, hasProviders, onNavigate, 
     };
   }, [active, step, currentPage, dialogRef, tourKey, index]);
   if (!active || !step) return null;
-  const stepKey = `${tourKey}:${index}`;
-  const shownStep = resolvedStep?.key === stepKey ? resolvedStep.step : step;
+  const stepKey2 = `${tourKey}:${index}`;
+  const shownStep = resolvedStep?.key === stepKey2 ? resolvedStep.step : step;
   const activeSpot = step.page && step.page !== currentPage ? null : spot;
   const narrowViewport = typeof window !== "undefined" && typeof window.innerWidth === "number" && window.innerWidth <= 640;
   const fallbackStyle = narrowViewport ? { left: 12, right: 12, bottom: 12 } : { right: 20, bottom: 20 };
@@ -136547,6 +136567,18 @@ ${rules.join("\n")}` : rules.join("\n");
     renderSlot: () => null
   });
   const overlayFace = () => ({ ...face2(), dsh: PLUGIN_DSH });
+  const toolFace = (sessionId) => {
+    const binding = ctx.sessions.binding(sessionId);
+    if (binding === void 0) throw new Error(`ds-bot: unknown session "${sessionId}"`);
+    const chat = ctx.uiConversation.binding(binding).target("chat");
+    return { ...face2(), keyedHooks: {
+      chatNodeOf: (key) => {
+        const snapshot = chat.getSnapshot();
+        if (snapshot === void 0) throw new Error("ds-bot: Chat target is unavailable");
+        return snapshot.nodes.source(key);
+      }
+    } };
+  };
   const installShell = () => [
     () => {
       shellSheets += 1;
@@ -136588,7 +136620,7 @@ ${rules.join("\n")}` : rules.join("\n");
     () => shadow("conversation.chat.text-interaction", { key: "quote", priority: BOT_PRIORITY, locale: "messageQuotes", inject: face2 }, TextSelectionAction),
     () => shadow("conversation.chat.node", { key: "assistant-step", priority: BOT_PRIORITY, locale: "chat", inject: assistantFace }, AssistantCell),
     () => shadow("conversation.chat.node", { key: "turn-trigger", priority: BOT_PRIORITY, locale: "chat", inject: face2 }, TriggerCell),
-    () => shadow("conversation.chat.node", { key: "tool-call", priority: BOT_PRIORITY, locale: "chat", inject: face2 }, ToolCell),
+    () => shadow("conversation.chat.node", { key: "tool-call", priority: BOT_PRIORITY, locale: "chat", inject: toolFace }, ToolCell),
     () => installRepeatedCallRows(ctx.uiConversation),
     () => shadow("conversation.chat.node", { key: "turn-process", priority: BOT_PRIORITY, locale: "chat", inject: face2 }, TurnProcessCell),
     // A failed turn shows what the user can do about it instead of the provider's raw text.

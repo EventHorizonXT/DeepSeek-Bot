@@ -5,12 +5,15 @@
 //
 // DSH lets a plugin follow the same events with definitions of its own. These run DSH's own one,
 // but know a call by its turn and step too. A call whose id came up before gets a row of its own;
-// the first one keeps the row DSH has for it, and `callOf` gives that row its call back. Calls
-// with ids of their own are left to DSH.
+// the first one keeps the row DSH has for it. What each row is for, `callOf` reads from a node
+// that is never drawn. Calls with ids of their own are left to DSH.
 export const CALL_ROW_KIND = 'ds-bot:tool-call'
-export const STEP_CALLS_KIND = 'ds-bot:step-calls'
+export const SAME_ID_KIND = 'ds-bot:same-id-calls'
 
-// The calls a script makes are not told apart: their events do not say in which step they ran.
+// The key DSH's store has a node under is DSH's to make, so it is learned from the first one.
+let keyStart = ''
+export const sameIdKey = callId => `${keyStart}${callId}`
+
 const inStep = (dshDefinition, event) => {
   const call = dshDefinition()?.match(event)
   const { turn, step } = event.data ?? {}
@@ -57,39 +60,66 @@ function repeatedCallRows(dshDefinition) {
   }
 }
 
-// What each call of a step came to, kept with the step. DSH takes one owner a step, so this
-// follows steps, not calls.
-function stepCalls(dshDefinition) {
-  // A step may be loaded from its middle, so any of its events can come first.
+const stepKey = (turn, step) => `${turn}.${step}`
+
+// A form that waits, a request or an approval is looked up by the id of its call, and it is for
+// the newest one. So an earlier call takes an id of its own, as in DS Bot's own chats, and keeps
+// what the model sent as `modelCallId`.
+const asEarlier = (call, mark) => ({
+  ...call,
+  callId: `${call.callId}@${mark}`,
+  modelCallId: call.callId,
+  subCalls: call.subCalls.map(each => asEarlier(each, mark)),
+})
+
+// All calls with one id, each followed for itself.
+function sameIdCalls(dshDefinition) {
+  // The page may start in the middle of a call, so any of its events can come first.
   const match = (event) => {
-    const found = inStep(dshDefinition, event)
-    return found && { id: JSON.stringify([found.turn, found.step]), role: 'start' }
+    const call = dshDefinition()?.match(event)
+    return call ? { id: call.id, role: 'start' } : null
   }
-  const follow = (context, calls, next, reader) => {
+  const callFor = ({ steps, newest }, { event }) => {
+    if (event.type === 'tool/call') return undefined
+    // What a script called does not say in which step, but it runs before the next call does.
+    return event.type === 'tool/result' ? steps.get(stepKey(event.data.turn, event.data.step)) : newest
+  }
+  // `state` starts over whenever DSH reads the events again, so it may grow in place.
+  const follow = (context, state, next, reader) => {
     const definition = dshDefinition()
-    const { id, role } = definition.match(next.event)
-    let state = calls.get(id)
-    if (state === undefined) {
-      state = definition.start(withState(context, undefined), next, reader)
-      if (role === 'update') state = definition.update(withState(context, state), next)
-    } else state = definition.update(withState(context, state), next)
-    return new Map(calls).set(id, state)
+    let call = callFor(state, next)
+    if (call === undefined) {
+      const { turn = next.location.turn?.turn, step = next.location.step?.step } = next.event.data
+      call = { step: stepKey(turn, step), first: next, state: definition.start(withState(context, undefined), next, reader) }
+      if (next.event.type !== 'tool/call') call.state = definition.update(withState(context, call.state), next)
+      state.steps.set(call.step, call)
+      state.newest = call
+    } else call.state = definition.update(withState(context, call.state), next)
+    return state
   }
+  const nodeOf = (context, call) => dshDefinition()?.buildViewNode({ ...withState(context, call.state), start: call.first, current: new Map() }) ?? null
   return {
-    kind: STEP_CALLS_KIND,
-    match: { 'tool/call': match, 'tool/result': match },
-    start: (context, next, reader) => follow(context, new Map(), next, reader),
-    update: (context, next) => follow(context, context.state, next),
-    buildLocationData(context, scope, previous) {
-      const location = context.start?.location
-      if (scope !== 'step' || location?.kind !== 'step') return null
-      const value = new Map()
-      for (const [id, state] of context.state) {
-        const root = dshDefinition()?.buildViewNode({ ...withState(context, state), current: new Map() })?.data.root
-        if (root !== undefined) value.set(id, root)
+    kind: SAME_ID_KIND,
+    target: 'chat',
+    match: { 'tool/call': match, 'tool/result': match, 'tool/ptc-dispatch-start': match, 'tool/ptc-dispatch': match },
+    start(context, next, reader) {
+      keyStart = context.key.slice(0, -context.id.length)
+      return follow(context, { steps: new Map(), newest: undefined }, next, reader)
+    },
+    update: (context, next, reader) => follow(context, context.state, next, reader),
+    buildViewNode(context) {
+      const { steps, newest } = context.state ?? {}
+      const node = steps?.size > 1 ? nodeOf(context, newest) : null
+      if (node === null) return context.current.get('chat') ?? null
+      // Read by row, so a chat with thousands of calls does not make them all again for each.
+      const callAt = (turn, step) => {
+        const call = steps.get(stepKey(turn, step))
+        const root = call && nodeOf(context, call)?.data.root
+        if (root === undefined || call === newest) return root
+        if (call.root !== root) Object.assign(call, { root, earlier: asEarlier(root, call.step) })
+        return call.earlier
       }
-      const isUnchanged = previous?.value.size === value.size && [...value].every(([id, root]) => previous.value.get(id) === root)
-      return isUnchanged ? previous : { kind: 'step', turn: location.turn.turn, step: location.step.step, key: STEP_CALLS_KIND, value }
+      return { ...node, kind: SAME_ID_KIND, visibility: 'hidden', data: { callAt } }
     },
   }
 }
@@ -99,17 +129,14 @@ export function installRepeatedCallRows(uiConversation) {
   const events = uiConversation?.events
   if (typeof events?.register !== 'function' || typeof events.entries !== 'function') return () => {}
   const dshDefinition = () => events.entries().find(entry => entry.kind === 'tool-call' && entry.target === 'chat')
-  const removers = [stepCalls(dshDefinition), repeatedCallRows(dshDefinition)].map(definition => events.register(definition))
+  const removers = [sameIdCalls(dshDefinition), repeatedCallRows(dshDefinition)].map(definition => events.register(definition))
   return () => { for (const remove of removers.reverse()) remove() }
 }
 
-const isSameCall = (a, b) => a.kind === b.kind && a.time === b.time && a.callTime === b.callTime
-
-// The call a row is for: the one that ran where the row stands. What a script under the same id
-// called stays with the row, as DSH has it.
-export function callOf(node) {
+// The call a row is for: the one that ran where the row stands. `sameId` is the node of all calls
+// with the row's id, if any.
+export function callOf(node, sameId) {
   const root = node?.data?.root
   if (!root || typeof root !== 'object') return null
-  const own = node.location?.step?.data?.get?.(STEP_CALLS_KIND)?.get(root.callId)
-  return own === undefined || isSameCall(own, root) ? root : { ...own, subCalls: root.subCalls }
+  return sameId?.data.callAt(node.location?.turn?.turn, node.location?.step?.step) ?? root
 }
