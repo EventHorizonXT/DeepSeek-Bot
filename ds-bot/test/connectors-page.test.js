@@ -1064,7 +1064,7 @@ test('public#1217: allowlisted Figma connector stays out of Recommended and open
 
   // Clicking Add local server opens the Custom server form prefilled with Figma Local + loopback URL.
   click('Add local server')
-  const nameInput = collect(n => n.type === 'input' && n.props?.placeholder === 'Name')[0]
+  const nameInput = collect(n => n.type === 'input' && n.props?.['aria-label'] === 'Name')[0]
   const urlInput = collect(n => n.type === 'input' && n.props?.placeholder === 'https://…')[0]
   assert.equal(nameInput?.props?.value, 'Figma Local')
   assert.equal(urlInput?.props?.value, 'http://127.0.0.1:3845/mcp')
@@ -1328,7 +1328,7 @@ test('connector detail view renders clean hero, aligned Read-only card, per-Bot 
   effects.length = 0
   collectEffects = true
   renderPage({ roster, actions, route: 'custom', routeStateRef: staleStateRef })
-  const nameInput = collect(n => n.type === 'input' && n.props?.placeholder === 'Name')[0]
+  const nameInput = collect(n => n.type === 'input' && n.props?.['aria-label'] === 'Name')[0]
   assert.equal(nameInput?.props?.value, '', 'stale route nav prefill must not leak into unrelated Custom navigation')
   runEffects()
   collectEffects = false
@@ -1350,7 +1350,7 @@ test('connector detail view renders clean hero, aligned Read-only card, per-Bot 
   for (const fn of mountEffects) fn()
   collectEffects = false
   rerender()
-  const freshName = collect(n => n.type === 'input' && n.props?.placeholder === 'Name')[0]
+  const freshName = collect(n => n.type === 'input' && n.props?.['aria-label'] === 'Name')[0]
   assert.equal(freshName?.props?.value, 'Figma Local', 'StrictMode double-effect must preserve captured routeExtra for the same route')
 })
 
@@ -1379,7 +1379,7 @@ test('single-app only mode keeps local server form in local state and Cancel ret
   assert.equal(has('bt-app-only').length, 1, 'starts in single-app view')
   assert.equal(has('bt-apps').length, 0, 'does not show full catalog')
   click('Add local server')
-  const nameInput = collect(n => n.type === 'input' && n.props?.placeholder === 'Name')[0]
+  const nameInput = collect(n => n.type === 'input' && n.props?.['aria-label'] === 'Name')[0]
   assert.equal(nameInput?.props?.value, 'Figma Local', 'local server form is prefilled')
   assert.deepEqual(nav, [], 'opening local server form from single-app view does not navigate settings route')
   click('Cancel')
