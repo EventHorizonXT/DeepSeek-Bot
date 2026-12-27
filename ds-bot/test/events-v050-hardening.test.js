@@ -31,6 +31,15 @@ import * as ledgerMod from '../src/host/ledger.js'
 import * as storeMod from '../src/host/store.js'
 import { fakeContext } from './fake-ctx.js'
 
+async function waitFor(predicate, { timeoutMs = 5_000, intervalMs = 10 } = {}) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (predicate()) return true
+    await delay(intervalMs)
+  }
+  return Boolean(predicate())
+}
+
 function startHttpServer(t, handler) {
   return new Promise((resolve, reject) => {
     const server = createServer(handler)
@@ -3808,7 +3817,7 @@ test('PR4697-R8-1: pauseWatch fences stale watchVersion entries out of DLQ for e
   }, { nowMs: quietTs + 1_000 })
 
   h.rt.events.router.pauseWatch(wDef.id, 'rate_limit', { lastError: 'Rate limit exceeded', nowMs: quietTs + 2_000 })
-  await delay(25)
+  await waitFor(() => h.rt.events.router.listPendingDeliveries().filter(p => p.watchId === wDef.id).length === 0)
 
   const defDlq = h.rt.events.router.listDeadLetters({ limit: 50 }).filter(d => d.watchId === wDef.id)
   assert.equal(
@@ -4356,7 +4365,7 @@ test('PR4697-R8-5: internal part_switch try/finally, roomOwners pruning, GitHub 
   const gen1 = h2.rt.events.leaseGeneration()
   h2.rt.events.syncLease({ forceReload: true })
   assert.equal(h2.rt.events.leaseGeneration(), gen1 + 1)
-  await delay(15)
+  await waitFor(() => queryCalls === 1)
   assert.equal(queryCalls, 1, 'gen-1 recovery must have started and blocked on hung queryDeliveryStatus')
 
   // Trigger gen-2 takeover -> bounded staleRecoveryUnwindMs (30ms) MUST allow gen-2 to proceed and deliver!
@@ -4886,7 +4895,7 @@ test('PR4697-R10-2: pauseWatch preserves non-terminal folded items on terminal l
   h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
 
   h.rt.events.router.pauseWatch(wFoldTerm.id, 'rate_limit', { lastError: 'Rate limit exceeded' })
-  await delay(25)
+  await waitFor(() => h.rt.events.router.listPendingDeliveries().filter(p => p.watchId === wFoldTerm.id).length === 0)
   const dlqItems = h.rt.events.router.listDeadLetters({ limit: 50 }).filter(d => d.watchId === wFoldTerm.id)
   assert.equal(dlqItems.some(d => d.deliveryKey === kLeadPriv), false, 'already terminal leader must not be duplicated into DLQ')
   const foldedDlq = dlqItems.find(d => d.deliveryKey === kFoldPriv)
@@ -5287,7 +5296,7 @@ test('PR4697-R11-3: reconcilingContextClaims token-guarded Map isolates lease ge
 
   // Transition to idle with ONLY agent.session.id -> must clear activeSessions AND emit session.idle!
   h.rt.events.internal.onAgentStatus({ agent: { session: { id: 'b2' } }, status: 'idle', nowMs: t0 + 36_000 })
-  await delay(30)
+  await waitFor(() => h.followups.filter(f => f.sessionId === 'b1').length - b1Before >= 1)
   const wdAfterIdle = await h.rt.events.internal.pollWatch(wdWatch.id, { nowMs: t0 + 180_000 })
   assert.equal(wdAfterIdle.emitted, 0, 'onAgentStatus idle with agent.session.id must delete activeSessions')
   assert.equal(
@@ -5349,7 +5358,7 @@ test('PR4697-R12-1: pauseWatch DLQ failure triggers recovery and resumeWatch fai
   const resumed = h.rt.events.router.resumeWatch(w.id)
   assert.equal(resumed.status, 'active')
   assert.equal(resumed.version, 3)
-  await delay(30)
+  await waitFor(() => !h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === k2))
   assert.ok(
     h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === k2 && d.pauseReason === 'rate_limit'),
     'resumeWatch must preserve prior-version buffered E2 into DLQ',
@@ -5388,7 +5397,7 @@ test('PR4697-R12-1: pauseWatch DLQ failure triggers recovery and resumeWatch fai
     return await origRecordDecision(rec, opts)
   }
   h.rt.events.router.pauseWatch(wLed.id, 'rate_limit', { lastError: 'Rate limit exceeded' })
-  await delay(30)
+  await waitFor(() => h.rt.events.router.listPendingDeliveries().find(p => p.deliveryKey === kLed)?.kind === 'immediate')
   assert.ok(h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === kLed), 'DLQ entry persisted synchronously')
   assert.equal(
     h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === kLed),
