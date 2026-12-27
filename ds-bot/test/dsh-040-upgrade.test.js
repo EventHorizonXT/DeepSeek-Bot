@@ -168,7 +168,10 @@ test('telemetry llm/stream guard fails closed on empty sessionId, privateArchive
   const ctx = fakeContext({
     services: {
       sessions: {
-        get: () => undefined,
+        get: id => (id === 'priv-local-s1' ? { requestHeader: () => ({ config: { provider: 'local' } }) } : undefined),
+      },
+      agents: {
+        get: id => (id === 'priv-local-s1' ? { model: { current: () => ({ provider: 'agent' }) } } : undefined),
       },
       agentDefaultModel: {
         currentSelection: () => ({ provider: 'ollama-local', model: 'qwen3' }),
@@ -220,12 +223,14 @@ test('telemetry llm/stream guard fails closed on empty sessionId, privateArchive
   }, err => err.code === 'PRIVATE_BOT_AUXILIARY_PROVIDER_BLOCKED')
 
   // 4. Local CLI Private Bot ('local/claude-code') fails closed and does NOT fall back to global agentDefaultModel
-  //    for both known DSH auxiliary purposes and unrecognized future plugin purposes.
+  //    or authorize sentinel live providers ('local' / 'agent') for both known and unknown auxiliary purposes.
   for (const purpose of ['session-title', 'future-aux-plugin']) {
-    await assert.rejects(async () => {
-      const it = guard({ purpose, sessionId: 'priv-local-s1', provider: 'ollama-local' }, okStream)
-      await it.next()
-    }, err => err.code === 'PRIVATE_BOT_AUXILIARY_PROVIDER_BLOCKED')
+    for (const provider of ['ollama-local', 'local', 'agent']) {
+      await assert.rejects(async () => {
+        const it = guard({ purpose, sessionId: 'priv-local-s1', provider }, okStream)
+        await it.next()
+      }, err => err.code === 'PRIVATE_BOT_AUXILIARY_PROVIDER_BLOCKED')
+    }
   }
 
   // 4b. Archived Private Bot also fails closed for unrecognized auxiliary purposes.

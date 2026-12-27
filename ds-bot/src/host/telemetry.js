@@ -623,16 +623,19 @@ export function install(rt) {
     const tasks = typeof aux?.list === 'function' ? aux.list() : undefined
     return Array.isArray(tasks) && tasks.some(task => task?.id === purpose)
   }
+  const normalizeCloudProvider = (provider) => {
+    if (typeof provider !== 'string') return undefined
+    const trimmed = provider.trim()
+    return trimmed === '' || trimmed === 'local' || trimmed === 'agent' ? undefined : trimmed
+  }
   const providerPrefixOf = (ref) => {
     if (ref !== null && typeof ref === 'object' && typeof ref.provider === 'string') {
-      const prefix = ref.provider.trim()
-      return prefix === '' || prefix === 'local' || prefix === 'agent' ? undefined : prefix
+      return normalizeCloudProvider(ref.provider)
     }
     if (typeof ref !== 'string') return undefined
     const slash = ref.indexOf('/')
     if (slash <= 0) return undefined
-    const prefix = ref.slice(0, slash).trim()
-    return prefix === '' || prefix === 'local' || prefix === 'agent' ? undefined : prefix
+    return normalizeCloudProvider(ref.slice(0, slash))
   }
   const hasConfiguredModelRef = (ref) => (
     (typeof ref === 'string' && ref.trim() !== '')
@@ -672,11 +675,11 @@ export function install(rt) {
         if (bot?.private === true && botOwnsSession(bot, cur)) addBotProviders(bot)
       }
       const live = sessions?.get?.(cur)
-      const routedProvider = live?.requestHeader?.()?.config?.provider
-      if (typeof routedProvider === 'string' && routedProvider !== '') providers.add(routedProvider)
+      const routedProvider = normalizeCloudProvider(live?.requestHeader?.()?.config?.provider)
+      if (routedProvider !== undefined) providers.add(routedProvider)
       const liveAgent = agents?.get?.(cur)
-      const selectedProvider = liveAgent?.model?.current?.()?.provider
-      if (typeof selectedProvider === 'string' && selectedProvider !== '') providers.add(selectedProvider)
+      const selectedProvider = normalizeCloudProvider(liveAgent?.model?.current?.()?.provider)
+      if (selectedProvider !== undefined) providers.add(selectedProvider)
       const parent = live?.header?.parentSession
       cur = typeof parent === 'string' && parent !== '' ? parent : undefined
     }
@@ -685,8 +688,8 @@ export function install(rt) {
     // stay fail-closed (empty provider set).
     if (matchedLiveBot && providers.size === 0 && !hasExplicitBotModel) {
       const defaultSvc = serviceOf(ctx, 'agentDefaultModel')
-      const fallbackDefault = defaultSvc?.currentSelection?.()?.provider ?? defaultSvc?.get?.()?.provider
-      if (typeof fallbackDefault === 'string' && fallbackDefault !== '') providers.add(fallbackDefault)
+      const fallbackDefault = normalizeCloudProvider(defaultSvc?.currentSelection?.()?.provider ?? defaultSvc?.get?.()?.provider)
+      if (fallbackDefault !== undefined) providers.add(fallbackDefault)
     }
     return providers
   }

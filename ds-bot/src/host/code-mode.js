@@ -484,8 +484,9 @@ export class CodeModeRegistry extends NativeToolRegistry {
   get(name, scope) {
     if (name === 'run_code') return this.runCodeTool
     if (name === 'wait_for_script') return this.waitForScriptTool
-    // Hidden from getAll() outside layered mode, but retained on get() so a stray
-    // call reaches tool_search.execute() and returns mode-specific searchTools() guidance.
+    // Omitted from getAll() outside `layered` mode (so model turns governed by DSH 0.4's
+    // `toolStep.declares()` reject it as undeclared), while retained on get() so stepless
+    // `tools.execute()` callers still receive mode-specific `searchTools()` guidance.
     if (name === 'tool_search') return this.toolSearchTool
     const tool = super.get(name, scope)
     if (tool === undefined || this.config.mode === 'code-only' || this.visibleTools([tool]).length === 0) return undefined
