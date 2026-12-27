@@ -19,6 +19,7 @@ import { createSecretResolver } from './secret-providers/resolver.js'
 import { serviceOf } from './services.js'
 import { executionRoomId } from './threads.js'
 import { replaceFile, syncDir, syncDirRequired, writeFileFlushed } from './files.js'
+import { createTrackedMap, createTrackedObject } from './live-versions.js'
 import { output } from './tools.js'
 
 export const GROUP_SCHEDULE_LOCKED = 'The vault is locked or unavailable. Open Settings → Secrets before scheduling a group message.'
@@ -386,7 +387,11 @@ export function install(rt) {
   // How the file holds the values. `plaintext` is the default and the format older
   // versions wrote; `encrypted` is the optional envelope. The passphrase lives only in
   // this process: never in state.json, a log, or the view.
-  const store = { mode: 'plaintext', locked: false, source: null, reason: null, passphrase: null }
+  const store = createTrackedObject(
+    { mode: 'plaintext', locked: false, source: null, reason: null, passphrase: null },
+    ['mode', 'locked', 'source', 'reason'],
+    () => rt.bumpLive?.('secretStore', 'secrets'),
+  )
   const secretStoreStatus = () => ({
     mode: store.mode,
     locked: store.locked === true,
@@ -396,7 +401,7 @@ export function install(rt) {
   const LOCKED = 'The secrets store is locked. Unlock it in Settings → Secrets, or start DS Bot with DS_BOT_SECRETS_PASSPHRASE_FILE set to a file that holds the passphrase.'
 
   /** @type {Map<string, {name:string, value?:string, kind?:'external', providerId?:string, reference?:string, purpose:string, scope:'all'|string[], requestedBy:string|null, groupPrivate?:boolean, approvedRequesters?:string[], createdAt:number, updatedAt:number, lastUsedAt?:number}>} */
-  const secrets = new Map()
+  const secrets = createTrackedMap(() => rt.bumpLive?.('secrets'))
   let groupTombstones = []
   const providerRegistry = createDefaultProviderRegistry({
     ...rt.config?.secretProviders,
@@ -698,6 +703,7 @@ export function install(rt) {
   }
   // The parsed body becomes the map. Only entries that name a key are kept.
   const fillSecrets = (parsed) => {
+    rt.bumpLive?.('secrets', 'secretStore')
     secrets.clear()
     groupTombstones = (Array.isArray(parsed.groupTombstones) ? parsed.groupTombstones : [])
       .filter(entry => SECRET_NAME.test(entry?.name ?? '') && typeof entry.purpose === 'string'
@@ -1009,6 +1015,7 @@ export function install(rt) {
 
   let usedTimer = null
   const noteUsed = () => {
+    rt.bumpLive?.('secrets')
     if (usedTimer !== null) return
     usedTimer = setTimeout(() => {
       usedTimer = null
@@ -1633,6 +1640,7 @@ export function install(rt) {
     let failed = 0
     let changedAny = false
     let valueChanged = false
+    let viewChanged = false
     const errors = {}
     for (let i = 0; i < items.length; i += 1) {
       const item = items[i]
@@ -1643,6 +1651,7 @@ export function install(rt) {
         if (!hadBefore[i]?.ok || hadBefore[i].value !== res.value) {
           changedAny = true
           valueChanged = true
+          viewChanged = true
         }
       } else {
         failed += 1
@@ -1650,8 +1659,12 @@ export function install(rt) {
         if (hadBefore[i]?.ok) {
           changedAny = true
           valueChanged = true
+          viewChanged = true
         } else if (hadBefore[i] === undefined) {
           changedAny = true
+          viewChanged = true
+        } else if (hadBefore[i].error?.message !== res?.error?.message) {
+          viewChanged = true
         }
       }
     }
@@ -1659,6 +1672,7 @@ export function install(rt) {
       rebuildRedactor()
       scheduleRefreshEnv()
     }
+    if (viewChanged) rt.bumpLive?.('secrets')
     if (valueChanged) rt.secretsChanged?.()
     return { resolved, failed, errors }
   }
@@ -1728,6 +1742,7 @@ export function install(rt) {
     pruneShellFiles()
     rebuildRedactor()
     scheduleRefreshEnv()
+    rt.bumpLive?.('secrets')
     if (hadCachedValues) rt.secretsChanged?.()
   }
   const onPrefsChanged = ({ shellModeChanged = false, providersChanged = false } = {}) => {

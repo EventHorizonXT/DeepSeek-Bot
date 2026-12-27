@@ -8,6 +8,7 @@ import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { replaceFile, syncDirRequired } from '../files.js'
+import { createTrackedMap } from '../live-versions.js'
 import { viewCardImText } from '../parts.js'
 import { isScheduleChangeNotice } from '../schedules.js'
 import { stripReasoning } from '../text.js'
@@ -1293,10 +1294,11 @@ export function install(rt) {
   // ------------------------------------------------------------------ send out
   /** @type {Map<string, {handle:any, queues:Map<string, {jobs:any[], retry?:any}>}>} */
   const runners = new Map()
-  const statuses = new Map()
+  const bumpImStatus = () => rt.bumpLive?.('imStatus')
+  const statuses = createTrackedMap(bumpImStatus)
   /** @type {Map<string, Map<string, {state:string, error?:string, at:number}>>} */
-  const sendStatuses = new Map()
-  const manualWorkerRetries = new Set()
+  const sendStatuses = createTrackedMap(bumpImStatus)
+  const manualWorkerRetries = createTrackedMap(bumpImStatus)
   const failedSends = new Map()
   const pendingSends = new Map()
   const outboundWork = new Set()
@@ -1350,12 +1352,14 @@ export function install(rt) {
       if (byChat === undefined) return
       byChat.delete(chatKey)
       if (byChat.size === 0) sendStatuses.delete(id)
+      rt.bumpLive?.('imStatus')
       return
     }
     let byChat = sendStatuses.get(id)
     if (byChat === undefined) sendStatuses.set(id, byChat = new Map())
     const error = typeof next.error === 'string' && next.error !== '' ? rt.redactSecrets(next.error) : next.error
     byChat.set(chatKey, { ...next, error, at: Date.now() })
+    rt.bumpLive?.('imStatus')
   }
   const combinedStatus = (id) => {
     const adapter = statuses.get(id)
@@ -2512,7 +2516,7 @@ export function install(rt) {
         }
         seen.add(id)
         if (w.imRetry && conn.id !== retryConnId && !workerSends.has(runId)) {
-          manualWorkerRetries.add(conn.id)
+          manualWorkerRetries.set(conn.id, true)
           continue
         }
         const runner = runners.get(conn.id)
@@ -2559,7 +2563,7 @@ export function install(rt) {
           onEvict: () => {
             if (!current()) return
             workerSends.delete(runId)
-            manualWorkerRetries.add(conn.id)
+            manualWorkerRetries.set(conn.id, true)
           },
           onDrop: () => {
             if (epoch !== runtimeEpoch || workerSends.get(runId) !== 'queued') return
@@ -2569,7 +2573,7 @@ export function install(rt) {
             // discard an invalid destination; never auto-repeat an unknown send.
             if (!workerTarget(w)) return flushWorkerIm()
             if (!attempted) return
-            manualWorkerRetries.add(conn.id)
+            manualWorkerRetries.set(conn.id, true)
             rt.warn('ds-bot: Worker IM receipt awaiting manual retry for run %s', runId)
           },
         })
@@ -6419,6 +6423,7 @@ export function install(rt) {
         for (let i = 0; i < keys.length - IM_VIA_SEQS_MAX; i += 1) delete seqs[keys[i]]
       }
       imVia.set(sessionId, seqs)
+      rt.bumpLive?.('imVia')
     }
     // Unknown requests cannot claim a chat. Consumed requests are ignored above,
     // including redelivery after their turn ended; they must not claim it again.
@@ -6814,7 +6819,7 @@ export function install(rt) {
     if (botId === undefined || rt.taskOwners?.has(session.id)) {
       // A group's own chat has no Bot of its own (onRoomLine handles it), and a background
       // task reports back through its foreground chat rather than streaming raw lines to IM.
-      imVia.delete(session.id)
+      if (imVia.delete(session.id)) rt.bumpLive?.('imVia')
       return
     }
     const origin = originOf(session.id)

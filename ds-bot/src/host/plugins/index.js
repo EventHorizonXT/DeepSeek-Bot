@@ -16,6 +16,7 @@ import { encodeUrlComponent } from '../secrets.js'
 import { serviceOf } from '../services.js'
 import { executionRoomId } from '../threads.js'
 import { hostCanControlAppPane } from '../browser-plugins.js'
+import { createTrackedMap } from '../live-versions.js'
 import {
   analyzePackageSpecPin,
   createCatalogManager,
@@ -582,6 +583,7 @@ export function install(rt) {
     return changed
   }
 
+  const bumpPlugins = () => rt.bumpLive?.('plugins')
   let ruleRevision = 0
   let cachedBaseRules = null
   let cachedBaseMeta = null
@@ -592,36 +594,16 @@ export function install(rt) {
     cachedBaseMeta = null
     cachedBotRules.clear()
   }
-  const createTrackedMap = (onMutate) => {
-    const map = new Map()
-    const origSet = map.set.bind(map)
-    const origDelete = map.delete.bind(map)
-    const origClear = map.clear.bind(map)
-    map.set = (key, value) => {
-      const result = origSet(key, value)
-      onMutate()
-      return result
-    }
-    map.delete = (key) => {
-      const removed = origDelete(key)
-      if (removed) onMutate()
-      return removed
-    }
-    map.clear = () => {
-      if (map.size > 0) {
-        origClear()
-        onMutate()
-      }
-    }
-    return map
+  const onPluginRuntimeMutate = () => {
+    invalidatePluginDeniedRules()
+    bumpPlugins()
   }
-
   /** @type {Map<string, any>} */
-  const builtinPlugins = new Map()
+  const builtinPlugins = createTrackedMap(bumpPlugins)
   /** @type {Map<string, () => { ok: boolean, reason?: string }>} */
   const builtinAvailabilityChecks = new Map()
   /** @type {Map<string, any>} */
-  const nativePlugins = createTrackedMap(invalidatePluginDeniedRules)
+  const nativePlugins = createTrackedMap(onPluginRuntimeMutate)
   // Retain the backing DSH package name of registered native providers even after
   // HMR hot-unload calls `unregisterNativePlugin`, so Engine disable still fails closed.
   /** @type {Map<string, string>} */
@@ -641,9 +623,9 @@ export function install(rt) {
   }
   // Active runtime mounts keyed by `slot:<slot>` or `plugin:<id>`.
   /** @type {Map<string, { id: string, slotTargetId?: string, kind: string, packageName?: string, configHash?: string, dispose: () => Promise<void>, handle?: any, ownedTools: Set<string> }>} */
-  const activeMounts = createTrackedMap(invalidatePluginDeniedRules)
+  const activeMounts = createTrackedMap(onPluginRuntimeMutate)
   /** @type {Map<string, { status: string, activeId?: string, desiredId?: string, error?: string, restartReason?: string }>} */
-  const runtimeStatus = createTrackedMap(invalidatePluginDeniedRules)
+  const runtimeStatus = createTrackedMap(onPluginRuntimeMutate)
   // Only read `pluginManager` through `ctx.get(...)`: real Cordis throws when accessing
   // an uninjected service property directly on `ctx`.
   const pluginManager = () => (typeof ctx.get === 'function' ? ctx.get('pluginManager') : null) ?? null
@@ -765,6 +747,7 @@ export function install(rt) {
       pendingRestartMapFor().set(key, value)
       bumpPendingRestartRevision()
       invalidatePluginDeniedRules()
+      bumpPlugins()
       return this
     },
     delete(key) {
@@ -772,6 +755,7 @@ export function install(rt) {
       if (removed) {
         bumpPendingRestartRevision()
         invalidatePluginDeniedRules()
+        bumpPlugins()
       }
       return removed
     },
@@ -781,6 +765,7 @@ export function install(rt) {
         map.clear()
         bumpPendingRestartRevision()
         invalidatePluginDeniedRules()
+        bumpPlugins()
       }
     },
     keys() { return pendingRestartMapFor().keys() },
@@ -1164,6 +1149,7 @@ export function install(rt) {
   async function refreshBundles() {
     const pm = pluginManager()
     if (!pm || typeof pm.listBundles !== 'function') {
+      if (cachedBundles.size > 0) bumpPlugins()
       cachedBundles = new Map()
       bundlesListedOk = false
       invalidatePluginDeniedRules()
@@ -5190,6 +5176,8 @@ function oversizedConsentMessage(hashError) {
   function enqueueReconcile(fn) {
     reconcileQueue = reconcileQueue.then(fn, fn).catch(error => {
       rt.warn?.('ds-bot: plugin reconcile failed: %s', error?.message ?? error)
+    }).finally(() => {
+      bumpPlugins()
     })
     return reconcileQueue
   }
