@@ -385,7 +385,8 @@ export function install(rt) {
   // Where the newest version was found, and the spec that installs it.
   let target = null
   let checking = null
-  const emptyVersionsCache = () => ({ at: 0, supported: false, canInstall: false, versions: [], targets: new Map() })
+  const emptyVersionsCache = () => ({ at: 0, sourceKey: '', supported: false, canInstall: false, versions: [], targets: new Map() })
+  const sourceKeyOf = (source) => (source.kind === 'git' ? `git:${source.owner}/${source.repo}#${source.rest ?? ''}` : source.kind)
   let versionsCache = emptyVersionsCache()
   let versionsLoading = null
   let versionsGen = 0
@@ -677,11 +678,20 @@ export function install(rt) {
       versionsCache = emptyVersionsCache()
       return { supported: false, canInstall: false, versions: [] }
     }
-    if (!fresh && versionsCache.at > 0 && Date.now() - versionsCache.at < CHECK_TTL_MS) {
+    const sourceKey = sourceKeyOf(source)
+    if (versionsCache.sourceKey !== '' && versionsCache.sourceKey !== sourceKey) {
+      versionsGen += 1
+      versionsCache = emptyVersionsCache()
+    }
+    if (!fresh && versionsCache.at > 0 && versionsCache.sourceKey === sourceKey
+      && Date.now() - versionsCache.at < CHECK_TTL_MS) {
       return { supported: versionsCache.supported, canInstall: versionsCache.canInstall, versions: versionsCache.versions }
     }
-    if (!fresh && versionsLoading !== null) return versionsLoading
+    if (!fresh && versionsLoading !== null && versionsLoading.sourceKey === sourceKey) {
+      return versionsLoading.promise
+    }
     const gen = ++versionsGen
+    const entry = { sourceKey, promise: null }
     const task = (async () => {
       const result = source.kind === 'registry'
         ? await versionsFromRegistry()
@@ -690,6 +700,7 @@ export function install(rt) {
       if (gen === versionsGen) {
         versionsCache = {
           at: Date.now(),
+          sourceKey,
           supported: true,
           canInstall: true,
           versions: result.versions,
@@ -698,9 +709,10 @@ export function install(rt) {
       }
       return { supported: true, canInstall: true, versions: result.versions }
     })().finally(() => {
-      if (versionsLoading === task) versionsLoading = null
+      if (versionsLoading === entry) versionsLoading = null
     })
-    versionsLoading = task
+    entry.promise = task
+    versionsLoading = entry
     return task
   }
 
@@ -962,7 +974,9 @@ export function install(rt) {
     if (typeof service?.installBundle !== 'function') {
       throw new Error('The DSH plugin manager is not available in this profile')
     }
-    if (versionsCache.at === 0 || Date.now() - versionsCache.at >= CHECK_TTL_MS || !versionsCache.targets.has(clean)) {
+    const sourceKey = sourceKeyOf(source)
+    if (versionsCache.at === 0 || versionsCache.sourceKey !== sourceKey
+      || Date.now() - versionsCache.at >= CHECK_TTL_MS || !versionsCache.targets.has(clean)) {
       await listVersions({ fresh: true })
     }
     const chosen = versionsCache.targets.get(clean)
