@@ -223,7 +223,7 @@ export function install(rt) {
     for (const [id, entry] of writing) {
       if (entry.sessionId !== sessionId) continue
       if (entry.matchedSeq !== undefined) continue
-      if (entry.afterUserMessage) continue
+      if (entry.afterUserMessage && !(entry.turn !== undefined && eventTurn !== undefined && entry.turn === eventTurn)) continue
       if (!compatible(entry)) continue
       seenIds.add(id)
       candidates.push({ attemptId: id, entry })

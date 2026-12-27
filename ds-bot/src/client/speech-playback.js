@@ -275,8 +275,10 @@ export function createSentenceSplitter({ limit = 800, minChars = 4 } = {}) {
       const clean = plainSpeakableText(rawBuffer)
       lastClean = clean
       if (!clean) return []
+      const hasUnclosedFence = /(?:^|\r?\n)[ \t]*```[\s\S]*$/.test(rawBuffer.replace(/```[\s\S]*?```/g, ' '))
       const hasTrailingSpace = /\s$/.test(rawBuffer)
         || !rawBuffer.trimEnd().endsWith('.')
+        || hasUnclosedFence
         || /(?:```[^\r\n]*|(?:^|\r?\n)[ \t]*\|[^\r\n]*|!?\[[^\]\r\n]*\]\([^)\r\n]*|!\[[^\]\r\n]*\]?)$/.test(rawBuffer)
       const all = extractComplete(clean, { hasTrailingSpace })
       const { fresh, nextBaseline } = diffChunks(baselineChunks, all)

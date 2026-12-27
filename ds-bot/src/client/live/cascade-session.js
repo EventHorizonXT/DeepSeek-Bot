@@ -1502,12 +1502,14 @@ export function createCascadeLiveSession({
         const res = event.results[i]
         const text = res[0]?.transcript ?? ''
         if (res.isFinal) {
-          const fromBargeIn = browserBargeIn || phase === 'speaking'
+          const hadBargeIn = browserBargeIn
+          const fromBargeIn = hadBargeIn || phase === 'speaking'
           const endedAt = nowMs()
           const triggeredAt = browserUtteranceAt || endedAt
           browserBargeIn = false
           browserUtteranceAt = 0
-          if (phase === 'speaking' && text.trim()) {
+          const cleanText = text.trim()
+          if (phase === 'speaking' && cleanText && (hadBargeIn || !isLikelyEcho(cleanText, spokenWindow))) {
             stopPlayback({ silenceCurrent: true, at: endedAt })
             emitPhase('transcribing')
           }
