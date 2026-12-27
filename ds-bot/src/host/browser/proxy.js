@@ -464,7 +464,6 @@ function connectVerifiedTarget({
     const cancelledNow = () => Boolean(
       isCancelled?.()
       || cancelSource?.destroyed
-      || cancelSource?.aborted
       || cancelSource?.socket?.destroyed,
     )
     if (cancelledNow()) {
@@ -506,7 +505,6 @@ function connectVerifiedTarget({
       clearStagger()
       clearDeadline()
       untrack()
-      cancelSource?.off?.('aborted', onCancel)
       cancelSource?.off?.('close', onCancel)
     }
     const onCancel = () => {
@@ -517,7 +515,6 @@ function connectVerifiedTarget({
       reject(Object.assign(new Error('Connection cancelled.'), { status: 502 }))
     }
     untrack = trackInflight(onCancel)
-    cancelSource?.once?.('aborted', onCancel)
     cancelSource?.once?.('close', onCancel)
 
     if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
@@ -756,7 +753,6 @@ function openUpstreamConnectTunnel({
     const cancelledNow = () => Boolean(
       isCancelled?.()
       || cancelSource?.destroyed
-      || cancelSource?.aborted
       || cancelSource?.socket?.destroyed,
     )
     if (cancelledNow()) {
@@ -798,12 +794,10 @@ function openUpstreamConnectTunnel({
     const untrack = trackInflight(cancel)
     const onCancel = () => cancel()
     cancelSource?.once?.('close', onCancel)
-    cancelSource?.once?.('aborted', onCancel)
     const finish = () => {
       clearDeadline()
       untrack()
       cancelSource?.off?.('close', onCancel)
-      cancelSource?.off?.('aborted', onCancel)
     }
     if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
       timeoutTimer = setTimeout(() => {
@@ -874,7 +868,6 @@ async function openUpstreamTlsConnectTunnel({
   const cancelledNow = () => Boolean(
     isCancelled?.()
     || cancelSource?.destroyed
-    || cancelSource?.aborted
     || cancelSource?.socket?.destroyed,
   )
   if (cancelledNow()) {
@@ -908,7 +901,6 @@ async function openUpstreamTlsConnectTunnel({
     rawSocket.destroy()
   }
   const untrack = trackInflight(onCancel)
-  cancelSource?.once?.('aborted', onCancel)
   cancelSource?.once?.('close', onCancel)
   if (deadline !== null) {
     const left = deadline - Date.now()
@@ -987,7 +979,6 @@ async function openUpstreamTlsConnectTunnel({
   } finally {
     if (timeoutTimer !== null) clearTimeout(timeoutTimer)
     untrack()
-    cancelSource?.off?.('aborted', onCancel)
     cancelSource?.off?.('close', onCancel)
   }
 }
@@ -1009,7 +1000,6 @@ async function openUpstreamSocksTunnel({
   const cancelledNow = () => Boolean(
     isCancelled?.()
     || cancelSource?.destroyed
-    || cancelSource?.aborted
     || cancelSource?.socket?.destroyed,
   )
   if (cancelledNow()) {
@@ -1041,7 +1031,6 @@ async function openUpstreamSocksTunnel({
     socket.destroy()
   }
   const untrack = trackInflight(onCancel)
-  cancelSource?.once?.('aborted', onCancel)
   cancelSource?.once?.('close', onCancel)
   if (deadline !== null) {
     const left = deadline - Date.now()
@@ -1171,7 +1160,6 @@ async function openUpstreamSocksTunnel({
   } finally {
     if (timeoutTimer !== null) clearTimeout(timeoutTimer)
     untrack()
-    cancelSource?.off?.('aborted', onCancel)
     cancelSource?.off?.('close', onCancel)
   }
 }
@@ -1572,7 +1560,6 @@ export async function createBrowserGuardProxy({
       }
       res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers)
       upstreamRes.on('error', abortDownstream)
-      upstreamRes.on('aborted', abortDownstream)
       upstreamRes.on('close', () => {
         if (!upstreamRes.complete) abortDownstream()
       })
@@ -1598,7 +1585,8 @@ export async function createBrowserGuardProxy({
       }
       cleanup()
     })
-    req.on('aborted', () => {
+    req.once('close', () => {
+      if (req.complete) return
       activeUpstreamRes?.destroy()
       upstream.destroy()
       tunnel?.socket?.destroy()
