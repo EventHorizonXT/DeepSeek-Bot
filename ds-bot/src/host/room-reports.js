@@ -891,13 +891,17 @@ export function createRoomReports(rt, deps) {
     const target = back ?? part
     // Never carry a group IM origin onto the Bot's own chat if the Bot left or the origin group was deleted.
     const replyOrigin = report.imOriginMixed === true ? { mixed: true } : report.imOrigin
-    const safeOrigin = replyOrigin !== undefined && !(report.fromRoomId !== undefined && back === undefined) ? replyOrigin : undefined
+    const orphanedFromRoom = report.fromRoomId !== undefined && back === undefined
+    const safeOrigin = replyOrigin !== undefined && !orphanedFromRoom ? replyOrigin : undefined
 
     if (!writeLease.isStillValid()) return
     const liveHandle = entryHandle ?? writableDb()
     const coordDbExpected = writeLease.expectCoordDb || hasCoordDbConfigured()
     if (coordDbExpected && liveHandle === null) return
 
+    if (orphanedFromRoom && report.imOrigin !== undefined) {
+      patchReport(report.id, { imOrigin: null, imOriginMixed: true })
+    }
     if (safeOrigin !== undefined) {
       rt.rememberImReplyOrigin?.(reportKey, safeOrigin)
     }

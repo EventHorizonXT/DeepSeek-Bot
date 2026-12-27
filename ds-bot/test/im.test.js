@@ -6014,6 +6014,8 @@ test('IM-bound group post_to_group fallback to Bot own chat after member removal
   const fallbackMsg = s.agentOf('b').lastFollowup
   assert.equal(fallbackMsg.source.role, 'report')
   assert.equal(s.rt.imReplyOrigin(reportId), undefined, 'fallback to own chat must not remember room:r1 IM origin')
+  assert.equal(s.rt.coordDb.getWork(`room-report:${reportId}`)?.apiMeta?.imOriginMixed, true, 'R20: orphaned room report must clear persisted SQLite imOrigin before settling')
+  assert.equal(s.rt.coordDb.getWork(`room-report:${reportId}`)?.apiMeta?.imOrigin, null)
 
   // Defense-in-depth: even if a stale room:r1 origin entry exists, own chat must reject binding mismatch.
   s.rt.rememberImReplyOrigin(reportId, { connId: one.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' })
@@ -10477,5 +10479,18 @@ test('P1-05 R11: extractCallImOrigin honors persisted childWork apiMeta taint, r
   assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'R19: cold-cache tainted room-report:<uuid> must block stale source.imOrigin restoration')
   s.emitEvent('ga', 'turn/end', { turn: 219, reason: { kind: 'completed' } })
   s.rt.dropRoomReport('rep-r19-cold-taint')
+
+  // (f) R20 P1 (Helium): `isDispatchReturn` must honor `source.imOrigin = { mixed: true }`
+  //     even when `imReplyOrigin` / SQLite still holds an untainted origin for `replyTo`!
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  s.rt.rememberImReplyOrigin('rep-r20-source-mixed', g1R19Origin)
+  s.emitEvent('ga', 'turn/start', { turn: 220 })
+  s.emitEvent('ga', 'user/message', {
+    source: { kind: 'bot', form: 'relay', role: 'reply', replyTo: 'rep-r20-source-mixed', imOrigin: { mixed: true } },
+    content: [{ type: 'text', text: 'Mixed dispatch return from dsh-adapter' }],
+  })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'R20: source.imOrigin.mixed === true must override untainted imReplyOrigin/coordDb entry')
+  s.emitEvent('ga', 'turn/end', { turn: 220, reason: { kind: 'completed' } })
   clearMockRoomQueue()
 })

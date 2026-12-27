@@ -9086,7 +9086,9 @@ export function install(rt) {
         ])
         const lastMsg = msgs.at(-1)
         const msgPayload = lastMsg?.payload ?? {}
-        const extraSource = msgPayload.source && typeof msgPayload.source === 'object' ? msgPayload.source : {}
+        const extraSource = msgPayload.source && typeof msgPayload.source === 'object' ? { ...msgPayload.source } : {}
+        delete extraSource.imOrigin
+        delete extraSource.imOriginMixed
         const resolvedRole = msgPayload.role
           ?? msgPayload.callMeta?.role
           ?? msgPayload.workMeta?.role

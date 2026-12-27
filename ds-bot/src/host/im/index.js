@@ -1488,14 +1488,14 @@ export function install(rt) {
     }
     const direct = normalizeCoordImOrigin(call.meta?.imOrigin)
     if (db && call.parentWorkId) {
-      if (taintedCoordWorks.has(call.parentWorkId)) {
-        const parent = db.getWork(call.parentWorkId)
-        if (parent === undefined || parent.kind !== 'foreground') return { mixed: true }
-      } else {
-        const parent = db.getWork(call.parentWorkId)
-        if (parent !== undefined && parent.kind !== 'foreground' && extractWorkImOrigin(parent)?.mixed === true) {
-          return { mixed: true }
-        }
+      const parent = db.getWork(call.parentWorkId)
+      if (taintedCoordWorks.has(call.parentWorkId) && (parent === undefined || parent.kind !== 'foreground')) {
+        return { mixed: true }
+      }
+      const fromParent = parent === undefined ? undefined : extractWorkImOrigin(parent)
+      if (fromParent?.mixed === true) return { mixed: true }
+      if (fromParent !== undefined && direct !== undefined && !sameImOrigin(fromParent, direct)) {
+        return { mixed: true }
       }
     }
     if (db && call.childWorkId) {
@@ -2136,7 +2136,14 @@ export function install(rt) {
     handoffSourceProvenance.delete(sessionId)
     detachHeldOrigin(sessionId)
     const room = rt.roomOf(sessionId)
-    if (room !== undefined) roomWebRounds.delete(room.id)
+    if (room !== undefined) {
+      roomWebRounds.delete(room.id)
+      for (const memberSid of Object.values(room.sessions ?? {})) {
+        if (typeof memberSid !== 'string' || memberSid === '') continue
+        handoffTurnMixed.delete(memberSid)
+        handoffSourceProvenance.delete(memberSid)
+      }
+    }
   }
   const clearRoomWebRound = (roomId) => {
     if (roomId !== undefined) roomWebRounds.delete(roomId)
@@ -6969,8 +6976,8 @@ export function install(rt) {
           recordHandoffProvenance(sessionId, { kind: 'room-im', roomId: room.id, origin: { ...live } })
         }
       } else {
-        // Group members delegating via `ask_bot`, nested `post_to_group(report_back: true)`,
-        // or a group task during a clean proactive round or clean IM `room-report` round return
+        // Group members delegating via `ask_bot` or nested `post_to_group(report_back: true)`
+        // during a clean proactive round or clean IM/proactive `room-report` round return
         // without a `room:<id>` binding. Preserve the active room round iff the return carries
         // matching clean `room-report` origin or matching same-round `memberProvenance`; stale,
         // Web, mixed, or cross-chat returns still fall through to fail-closed taint below.
@@ -7307,7 +7314,10 @@ export function install(rt) {
           // dispatch returns joining an IM turn drop origin, and IM dispatch returns
           // joining a non-IM turn never hijack it.
           const replySaved = rt.imReplyOrigin?.(source.replyTo)
-          const coordSaved = replySaved?.mixed === true ? { mixed: true } : coordImOriginOfCall(source.replyTo, dispatchCallId)
+          const sourceMixed = imOrigin?.mixed === true
+          const coordSaved = (sourceMixed || replySaved?.mixed === true)
+            ? { mixed: true }
+            : coordImOriginOfCall(source.replyTo, dispatchCallId)
           const saved = coordSaved !== undefined
             ? coordSaved
             : (replySaved ?? normalizeCoordImOrigin(imOrigin))
