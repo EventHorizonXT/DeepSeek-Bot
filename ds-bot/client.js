@@ -98440,13 +98440,13 @@ function RowMenu({ label, items, disabled = false }) {
 }
 function AccountRow({ account, readOnly = false, nested = false, quota = null, onAdd, onEdit, onRemove, onLogout, onChanged, onLoginOpenChange }) {
   const [open, setOpen] = (0, import_react94.useState)(false);
-  const actions = (0, import_react94.useRef)(null);
+  const actionsRef = (0, import_react94.useRef)(null);
   const wasOpen = (0, import_react94.useRef)(false);
   const onLoginOpenRef = (0, import_react94.useRef)(onLoginOpenChange);
   onLoginOpenRef.current = onLoginOpenChange;
   const effectiveOpen = open && !readOnly;
   (0, import_react94.useEffect)(() => {
-    if (wasOpen.current && !effectiveOpen && !readOnly) (actions.current?.querySelector?.("button.bt-la-more") ?? actions.current?.querySelector?.("button"))?.focus();
+    if (wasOpen.current && !effectiveOpen && !readOnly) (actionsRef.current?.querySelector?.("button.bt-la-more") ?? actionsRef.current?.querySelector?.("button"))?.focus();
     if (wasOpen.current !== effectiveOpen) onLoginOpenRef.current?.(effectiveOpen);
     wasOpen.current = effectiveOpen;
   }, [effectiveOpen, readOnly]);
@@ -98483,7 +98483,7 @@ function AccountRow({ account, readOnly = false, nested = false, quota = null, o
     ),
     (0, import_react94.createElement)(
       "div",
-      { ref: actions, className: "bt-set-control bt-la-actions" },
+      { ref: actionsRef, className: "bt-set-control bt-la-actions" },
       quota,
       guided && !signedIn ? (0, import_react94.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy, onClick: () => {
         if (!busy) setOpen(true);

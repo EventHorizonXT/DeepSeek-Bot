@@ -442,13 +442,13 @@ export function AccountRow({ account, readOnly = false, nested = false, quota = 
   const [open, setOpen] = useState(false)
   // Focus goes back to the row when the panel closes: to its menu, as Sign in goes away once
   // the account is signed in.
-  const actions = useRef(null)
+  const actionsRef = useRef(null)
   const wasOpen = useRef(false)
   const onLoginOpenRef = useRef(onLoginOpenChange)
   onLoginOpenRef.current = onLoginOpenChange
   const effectiveOpen = open && !readOnly
   useEffect(() => {
-    if (wasOpen.current && !effectiveOpen && !readOnly) (actions.current?.querySelector?.('button.bt-la-more') ?? actions.current?.querySelector?.('button'))?.focus()
+    if (wasOpen.current && !effectiveOpen && !readOnly) (actionsRef.current?.querySelector?.('button.bt-la-more') ?? actionsRef.current?.querySelector?.('button'))?.focus()
     if (wasOpen.current !== effectiveOpen) onLoginOpenRef.current?.(effectiveOpen)
     wasOpen.current = effectiveOpen
   }, [effectiveOpen, readOnly])
@@ -482,7 +482,7 @@ export function AccountRow({ account, readOnly = false, nested = false, quota = 
         version && !nested ? h('span', { className: 'bt-la-ver', title: version }, version) : null),
       line !== '' ? h('span', { className: 'bt-la-state', title: line }, line) : null,
       message),
-    h('div', { ref: actions, className: 'bt-set-control bt-la-actions' },
+    h('div', { ref: actionsRef, className: 'bt-set-control bt-la-actions' },
       quota,
       guided && !signedIn ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: () => { if (!busy) setOpen(true) } }, t('Sign in')) : null,
       canCopy ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', title: t('Copies the sign-in command'), onClick: copy }, t('Sign in')) : null,
