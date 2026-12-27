@@ -345,7 +345,7 @@ export function useTeamLink(computer: SavedComputer, identity: PhoneIdentity, ho
         return answer.value
       } catch (writeFailure) {
         const code = (writeFailure as { code?: unknown } | null)?.code
-        if (code === 'bot/read-only' || code === 'READ_ONLY') {
+        if (clientRef.current === client && (code === 'bot/read-only' || code === 'READ_ONLY')) {
           // Record read-only BEFORE releasing the queue in `finally` so queued writes
           // immediately abort without hitting the wire, and void older in-flight replies
           // so a stale reply cannot clear read-only before a fresh full state arrives.

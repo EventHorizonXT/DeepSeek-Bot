@@ -2363,3 +2363,53 @@ test('rapid Host A -> Host B -> Host A switch does not let stale Host A finally(
   await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal((h.render(hostA).team as TeamState).bots[0].avatar?.image, 'fresh-img-from-second-visit')
 })
+
+test('stale client bot/read-only write rejection after host switch does not poison readOnly on the new host', async (t) => {
+  const hostA = { server: 's-a', hostDeviceId: 'host-ro-a', hostKey: 'ka', name: 'Mac A' }
+  const hostB = { server: 's-b', hostDeviceId: 'host-ro-b', hostKey: 'kb', name: 'Mac B' }
+  let currentHost = 'host-ro-a'
+  let rejectHostAWrite: ((err: Error) => void) | undefined
+  let hostBWriteCalls = 0
+
+  const h = mountUseTeamLink({
+    async onStateCall() {
+      return {
+        revision: 1,
+        bots: [{ id: 'b1', name: currentHost === 'host-ro-a' ? 'Alpha' : 'Beta' }],
+      } as TeamState
+    },
+    async onCallBotState(endpoint) {
+      if (endpoint === 'bot-update') {
+        if (currentHost === 'host-ro-a') {
+          return await new Promise((_resolve, reject) => { rejectHostAWrite = reject })
+        }
+        hostBWriteCalls += 1
+        return { value: { ok: true }, state: { revision: 2, bots: [{ id: 'b1', name: 'Beta2' }] } as TeamState }
+      }
+      return { value: true }
+    },
+  })
+  t.after(h.cleanup)
+
+  // 1. Mount on Host A and start an optimistic write that stays in flight.
+  h.render(hostA)
+  await new Promise(resolve => setTimeout(resolve, 30))
+  const staleWrite = h.render(hostA).call('bot-update', { id: 'b1', name: 'Alpha2' }).catch((err: unknown) => err)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.ok(rejectHostAWrite, 'Host A write should be in flight')
+
+  // 2. Switch to writable Host B.
+  currentHost = 'host-ro-b'
+  h.render(hostB)
+  await new Promise(resolve => setTimeout(resolve, 30))
+
+  // 3. Stale Host A write rejects with bot/read-only after switch -> MUST NOT mark Host B read-only!
+  rejectHostAWrite(Object.assign(new Error('read-only'), { code: 'bot/read-only' }))
+  const err = await staleWrite
+  assert.equal((err as { code?: string })?.code, 'bot/read-only')
+  await new Promise(resolve => setTimeout(resolve, 20))
+
+  // 4. Subsequent write on Host B must still go through without failing READ_ONLY.
+  await h.render(hostB).call('bot-update', { id: 'b1', name: 'Beta2' })
+  assert.equal(hostBWriteCalls, 1, 'writable Host B must not be poisoned by stale Host A read-only rejection')
+})
