@@ -789,6 +789,7 @@ export function ModelMenu({ bot, onManage, inlineEffort = false }: { bot: Bot; o
   const [open, setOpen] = useState(false)
   const [effortReset, setEffortReset] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const readOnly = Boolean(team?.readOnly)
   const mounted = useRef(true)
   const effortGen = useRef(0)
   useEffect(() => () => { mounted.current = false }, [])
@@ -821,7 +822,7 @@ export function ModelMenu({ bot, onManage, inlineEffort = false }: { bot: Bot; o
     : missing ? t('{provider} · not available', { provider: model.provider }) : [model.provider, level].filter(Boolean).join(' · ')
   return (
     <>
-      <Press accessibilityLabel={[t('Model'), model?.name ?? t('Choose a model'), under].filter(Boolean).join(', ')} onPress={() => { setError(null); setOpen(true) }} style={styles.trigger}>
+      <Press accessibilityLabel={[t('Model'), model?.name ?? t('Choose a model'), under].filter(Boolean).join(', ')} disabled={readOnly} onPress={() => { setError(null); setOpen(true) }} style={[styles.trigger, readOnly ? { opacity: 0.45 } : null]}>
         {model?.local ? <AgentMark route={routeOf(model.ref)} name={model.provider} size={22} /> : null}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={[typeScale.settingsRow, { color: p.ink, fontWeight: '500' }]} numberOfLines={1}>{model?.name ?? t('Choose a model')}</Text>
@@ -840,6 +841,7 @@ export function ModelMenu({ bot, onManage, inlineEffort = false }: { bot: Bot; o
             reasoning={reasoning}
             current={reasoning?.efforts?.some(e => e.id === bot.effort) ? bot.effort : undefined}
             resetToken={effortReset}
+            disabled={readOnly}
             onPick={saveEffort}
           />
         </View>

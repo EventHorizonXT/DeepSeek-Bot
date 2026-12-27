@@ -306,7 +306,7 @@ function BotCapabilities({ bot, team, run }: { bot: Bot; team: TeamState | null;
     <Section label={t('Capabilities')}>
       {items.map(item => (
         <SwitchRow key={item.name} label={item.name} hint={attached.has(item.name) ? capabilityStatusText(statuses[item.name]) : undefined}
-          on={attached.has(item.name)} onChange={next => void run('bot-capability', { botId: bot.id, name: item.name, attached: next })} />
+          on={attached.has(item.name)} disabled={Boolean(team?.readOnly)} onChange={next => void run('bot-capability', { botId: bot.id, name: item.name, attached: next })} />
       ))}
     </Section>
   )
@@ -329,11 +329,15 @@ export function BotEdit({ route, navigation }: any) {
   // and have nothing left to save to.
   const gone = useRef(false)
   gone.current = bot === undefined
-  if (bot === undefined) return <Page><TopBar title="" onBack={() => navigation.goBack()} /></Page>
   const readOnly = Boolean(team?.readOnly)
+  const readOnlyNow = useRef(readOnly)
+  if (bot === undefined) return <Page><TopBar title="" onBack={() => navigation.goBack()} /></Page>
+  readOnlyNow.current = readOnly
+  // The switch shows its new state at once (optimistic.ts), so this follows it with no wait for the computer.
   dutyOn.current = bot.duty?.on === true
-  const save = async (patch: Record<string, unknown>) => !deleting.current && !gone.current && await run('update-bot', { id: bot.id, ...patch })
+  const save = async (patch: Record<string, unknown>) => !readOnlyNow.current && !deleting.current && !gone.current && await run('update-bot', { id: bot.id, ...patch })
   const remove = () => {
+    if (readOnlyNow.current) return
     deleting.current = true
     void run('delete-bot', { id: bot.id }, () => openChat(navigation)).then(done => { deleting.current = done })
   }
@@ -357,24 +361,24 @@ export function BotEdit({ route, navigation }: any) {
         </View>
         <ErrorNote text={error || photoError} />
         <Section label={t('Profile')}>
-          <Field label={t('Name')} value={bot.name} placeholder="Bob" required onSave={name => save({ name })} />
-          <Field label={t('Label')} value={bot.role} placeholder={t('Research, admin…')} onSave={role => save({ role })} />
-          <Field label={t('What this Bot does')} value={bot.instructions} multiline placeholder={t('What this Bot is for…')} onSave={instructions => save({ instructions })} />
+          <Field label={t('Name')} value={bot.name} placeholder="Bob" required disabled={readOnly} onSave={name => save({ name })} />
+          <Field label={t('Label')} value={bot.role} placeholder={t('Research, admin…')} disabled={readOnly} onSave={role => save({ role })} />
+          <Field label={t('What this Bot does')} value={bot.instructions} multiline placeholder={t('What this Bot is for…')} disabled={readOnly} onSave={instructions => save({ instructions })} />
         </Section>
         <Section label={t('Model')}>
           <ModelMenu bot={bot} onManage={() => navigation.navigate('Settings', { screen: 'Providers', initial: false })} />
         </Section>
         <Section label={t('Character shape')}>
-          <PickGrid columns={5} ids={SHAPES} name={shapeName} picked={shape} onPick={id => save({ avatar: { ...bot.avatar, shape: id } })}
+          <PickGrid columns={5} ids={SHAPES} name={shapeName} picked={shape} disabled={readOnly} onPick={id => save({ avatar: { ...bot.avatar, shape: id } })}
             draw={(id, size) => <Avatar bot={{ ...bot, avatar: { ...bot.avatar, shape: id }, color } as Bot} dark={dark} size={size * 0.72} ring={p.card} />} />
         </Section>
         <Section label={t('Character color')}>
-          <PickGrid columns={6} ids={COLORS} name={colorName} picked={color} onPick={id => save({ color: id })}
+          <PickGrid columns={6} ids={COLORS} name={colorName} picked={color} disabled={readOnly} onPick={id => save({ color: id })}
             draw={(id, size) => <View style={{ width: size * 0.52, height: size * 0.52, borderRadius: size, backgroundColor: COLOR_PAINT[id] ?? inkColor(id, dark) }} />} />
         </Section>
         <Section label={t('Photo')}>
-          <Row action label={t('Upload photo')} onPress={() => { void upload() }} />
-          {bot.avatar?.image ? <Row danger label={t('Remove photo')} onPress={() => save({ avatar: { shape: bot.avatar?.shape } })} /> : null}
+          <Row action label={t('Upload photo')} disabled={readOnly} onPress={() => { void upload() }} />
+          {bot.avatar?.image ? <Row danger label={t('Remove photo')} disabled={readOnly} onPress={() => save({ avatar: { shape: bot.avatar?.shape } })} /> : null}
         </Section>
         <Section>
           <SwitchRow label={t('Finds its own work')} on={bot.duty?.on === true} disabled={readOnly} onChange={on => { dutyOn.current = on; void save({ duty: { on } }) }} />
@@ -382,16 +386,16 @@ export function BotEdit({ route, navigation }: any) {
         </Section>
         <Section>
           <SwitchRow label={t('Private')} hint={t('Other Bots cannot read its folder, memory or chats, and you approve what it shares with them.')}
-            on={bot.private === true} onChange={next => save({ private: next })} />
+            on={bot.private === true} disabled={readOnly} onChange={next => save({ private: next })} />
           {bot.private === true ? null : (
             <SwitchRow label={t('Main Bot')} hint={t('Can create and change Bots, and runs every group chat.')}
-              on={main} onChange={next => void run('set-main', { id: bot.id, main: next })} />
+              on={main} disabled={readOnly} onChange={next => void run('set-main', { id: bot.id, main: next })} />
           )}
         </Section>
         <BotCapabilities bot={bot} team={team} run={run} />
         <Section>
-          {bot.private === true ? null : <Row action disabled={busy} label={t('Duplicate')} hint={t('A copy with the same job and model, and fresh memory.')} onPress={() => void once('duplicate-bot', { id: bot.id }, value => open({ kind: 'bot', id: (value as Bot).id }))} />}
-          <Row danger label={t('Delete Bot')} onPress={() => confirmDanger(t('Delete {name}?', { name: bot.name }), t('Delete Bot'), remove)} />
+          {bot.private === true ? null : <Row action disabled={busy || readOnly} label={t('Duplicate')} hint={t('A copy with the same job and model, and fresh memory.')} onPress={() => void once('duplicate-bot', { id: bot.id }, value => open({ kind: 'bot', id: (value as Bot).id }))} />}
+          <Row danger label={t('Delete Bot')} disabled={readOnly} onPress={() => confirmDanger(t('Delete {name}?', { name: bot.name }), t('Delete Bot'), remove)} />
         </Section>
       </PageScroll>
     </Page>
@@ -405,15 +409,15 @@ const shapeName = (id: string) => t((CHARACTERS as Record<string, { label: strin
 const colorName = (id: string) => t(id.charAt(0).toUpperCase() + id.slice(1))
 
 // Square choices in even columns that fill the card's width.
-function PickGrid({ columns, ids, name, picked, onPick, draw }: { columns: number; ids: string[]; name: (id: string) => string; picked: string; onPick: (id: string) => void; draw: (id: string, size: number) => React.ReactNode }) {
+function PickGrid({ columns, ids, name, picked, disabled = false, onPick, draw }: { columns: number; ids: string[]; name: (id: string) => string; picked: string; disabled?: boolean; onPick: (id: string) => void; draw: (id: string, size: number) => React.ReactNode }) {
   const { p } = useTheme()
   const [width, setWidth] = useState(0)
   const gap = 8
   const size = width === 0 ? 0 : Math.floor((width - gap * (columns - 1)) / columns)
   return (
-    <View onLayout={event => setWidth(event.nativeEvent.layout.width - 24)} style={[styles.grid, { gap }]}>
+    <View onLayout={event => setWidth(event.nativeEvent.layout.width - 24)} style={[styles.grid, { gap }, disabled ? { opacity: 0.45 } : null]}>
       {size > 0 ? ids.map(id => (
-        <Pressable key={id} accessibilityRole="radio" accessibilityLabel={name(id)} accessibilityState={{ checked: picked === id }} onPress={() => onPick(id)}
+        <Pressable key={id} accessibilityRole="radio" accessibilityLabel={name(id)} accessibilityState={{ checked: picked === id, disabled }} disabled={disabled} onPress={() => onPick(id)}
           style={({ pressed }) => [styles.cell, { width: size, height: size, borderColor: picked === id ? p.accent : 'transparent', backgroundColor: pressed || picked === id ? p.hover : 'transparent' }]}>
           {draw(id, size)}
         </Pressable>

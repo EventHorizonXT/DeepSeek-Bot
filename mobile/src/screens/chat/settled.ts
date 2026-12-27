@@ -80,7 +80,9 @@ export function settledViewReplies(item: Pick<ChatItem, 'views' | 'answers'>) {
 }
 
 interface ViewNode { children?: ViewNode[]; fields?: { id?: string; label?: unknown }[] }
-const nodesOf = (node: ViewNode): ViewNode[] => [node, ...(node.children ?? []).flatMap(nodesOf)]
+// A model wrote the view, so a node may be anything.
+const nodesOf = (node: ViewNode | null | undefined): ViewNode[] =>
+  node === null || typeof node !== 'object' ? [] : [node, ...(Array.isArray(node.children) ? node.children : []).flatMap(nodesOf)]
 
 // What the user answered, whole, for the message menu to copy: a card shows a shortened line of it.
 export function settledAnswerText(item: Pick<ChatItem, 'views' | 'answers'>): string {
@@ -88,12 +90,12 @@ export function settledAnswerText(item: Pick<ChatItem, 'views' | 'answers'>): st
   const replies = settledViewReplies(item)
   if (replies.length === 0) return (item.answers ?? []).map(picks).join('\n')
   return replies.map(({ view, answer, detail }) => {
-    const nodes = view === undefined ? [] : nodesOf(view as ViewNode)
+    const nodes = nodesOf(view as ViewNode | undefined)
     const { fields, selected, inputs } = answer?.values ?? {}
     const around = inputs === undefined || view === undefined ? '' : viewAnswerText(view, { ...answer, values: { inputs } } as never)
     const whole = (lines: string[]) => [...lines, around].filter(line => line !== '').join('\n')
     if (fields !== undefined) {
-      const labels = new Map(nodes.flatMap(node => node.fields ?? []).map(field => [field.id, field.label]))
+      const labels = new Map(nodes.flatMap(node => Array.isArray(node.fields) ? node.fields : []).map(field => [field.id, field.label]))
       return whole(Object.entries(fields).map(([id, value]) => {
         const label = labels.get(id)
         return `${typeof label === 'string' && label !== '' ? label : id}: ${value}`

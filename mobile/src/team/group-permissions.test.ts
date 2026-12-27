@@ -354,6 +354,23 @@ test('a read-only host leaves what a Bot takes care of as it is', () => {
   }
 })
 
+test('a read-only host leaves nothing on the Bot page to change', () => {
+  for (const readOnly of [undefined, 'Opened in another window']) {
+    const team: Record<string, unknown> = settingsTeam({}, { readOnly })
+    team.bots = [{ id: 'b1', name: 'Chief', sessionId: 's-1', avatar: { image: 'x' }, capabilities: [] }]
+    team.capabilities = [{ name: 'Browse the web' }]
+    const tree = nodes(screen(team).render('BotEdit', { route: { params: { botId: 'b1' } }, navigation: { navigate: () => {}, goBack: () => {} } }))
+    for (const label of ['Name', 'Label', 'What this Bot does', 'Upload photo', 'Remove photo', 'Finds its own work', 'Private', 'Main Bot', 'Browse the web', 'Duplicate', 'Delete Bot']) {
+      const row = tree.find(node => node.props.label === label && (node.props.onPress ?? node.props.onChange ?? node.props.onSave) !== undefined)
+      assert.ok(row, label)
+      assert.equal(Boolean(row.props.disabled), readOnly !== undefined, label)
+    }
+    const grids = tree.filter(node => Array.isArray(node.props.ids))
+    assert.equal(grids.length, 2)
+    for (const grid of grids) assert.equal(grid.props.disabled, readOnly !== undefined)
+  }
+})
+
 test('a memory being edited keeps naming the entry it was opened on when the list changes under it', async () => {
   const entry = (text: string) => ({ scope: 'own', topic: null, text })
   let entries = [entry('First'), entry('Second')]

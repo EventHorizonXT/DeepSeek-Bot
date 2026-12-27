@@ -132,6 +132,7 @@ export function BottomSheet({ visible, onClose, onWindow, title, locked = false,
 
   const scrim = useAnimatedStyle(() => ({ opacity: height.value > 0 ? interpolate(y.value, [0, height.value], [1, 0], 'clamp') : 0 }))
   const panel = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }] }))
+  // iOS keeps the Modal for its onDismiss; React Native's own renders nothing, children included, while it is not visible.
   if (!mounted && Platform.OS !== 'ios') return null
   const view = shown.current
   // On its way out it takes no more touches: a second tap must not repeat what the first did.

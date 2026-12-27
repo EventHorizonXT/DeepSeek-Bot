@@ -30,7 +30,9 @@ export function Page({ children, plain = false }: { children: ReactNode; plain?:
 // What a page holds. On iOS the keyboard slides over the page, so the scroll itself makes
 // room and brings the field being typed in above it; a drag down puts the keyboard away.
 export function PageScroll({ contentContainerStyle, ...rest }: ScrollViewProps) {
-  return <ScrollView automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.page, contentContainerStyle]} {...rest} />
+  // Android's three navigation buttons are as tall as the room left below the last card.
+  const { bottom } = useSafeAreaInsets()
+  return <ScrollView automaticallyAdjustKeyboardInsets keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled" contentContainerStyle={[{ paddingBottom: Math.max(48, bottom + 24) }, contentContainerStyle]} {...rest} />
 }
 
 // Rows given through fragments and conditions still count one by one, so every pair of
@@ -261,7 +263,6 @@ const REACH_SEGMENT = { top: 3, bottom: 3 }
 const REACH_BUTTON = { top: 2, bottom: 2 }
 
 const styles = StyleSheet.create({
-  page: { paddingBottom: 48 },
   section: { marginTop: 24 },
   label: { marginHorizontal: PAGE_INSET + 16, marginBottom: 8, fontWeight: '500' },
   footer: { marginHorizontal: PAGE_INSET + 16, marginTop: 8 },

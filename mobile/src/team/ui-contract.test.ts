@@ -91,6 +91,15 @@ test('the message menu copies a submitted answer whole', () => {
   assert.equal(settledAnswerText({ answers: [{ id: 'q', selected: ['A', 'B'], custom: 'C' }, { id: 'r', selected: ['D'] }] }), 'A, B, C\nD')
 })
 
+test('a malformed view still leaves an answer to copy', () => {
+  for (const view of [null, { type: 'stack', children: 'text' }, { type: 'stack', children: [null, 'text', { type: 'form', id: 'f', fields: 'none' }] }]) {
+    assert.equal(settledAnswerText({
+      views: [{ id: 'v', title: 'Release', view: view as never }],
+      answers: [{ id: 'v', action: 'f', values: { fields: { note: 'Ship it' } } }],
+    }), 'note: Ship it', JSON.stringify(view))
+  }
+})
+
 test('a settled form leaves an unsubmitted field blank even when the blueprint has a default', () => {
   const view = { type: 'form', id: 'release', fields: [{ id: 'note', value: 'Draft release' }, { id: 'owner', value: 'Team' }] }
   const [reply] = settledViewReplies({
