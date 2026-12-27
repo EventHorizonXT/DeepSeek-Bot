@@ -72,7 +72,7 @@ export function install(rt) {
   const failedDeletes = new Set()
   /** @type {Set<string>} Sessions whose last disk read hit a non-ENOENT I/O error; guards against clobbering disk history. */
   const readErrors = new Set()
-  /** @type {Map<string, { job: Promise<Record<string, any> | undefined>, seq: number }>} */
+  /** @type {Map<string, { job: Promise<Record<string, any> | undefined>, seq: number, token: number }>} */
   const inFlightReads = new Map()
   /** @type {Map<string, number>} Count of all active loadResolvedViews jobs per session (including superseded ones). */
   const activeReadCount = new Map()
@@ -267,7 +267,7 @@ export function install(rt) {
   // never served as settled revisions and deleted files cannot resurrect, preserves valid
   // cache on transient I/O errors, flushes unpersisted dirty writes upon disk recovery, and
   // revalidates disk stamps when running as a read-only secondary host.
-  async function loadResolvedViews(sessionId, { forceReload = false } = {}) {
+  async function loadResolvedViews(sessionId, { forceReload = false, _retried = false } = {}) {
     const sid = sessionIdOf(sessionId)
     if (sid === undefined) return undefined
     if (failedDeletes.has(sid)) return inlineOf(sid)
@@ -283,11 +283,25 @@ export function install(rt) {
     latestReadToken.set(sid, readToken)
     activeReadCount.set(sid, (activeReadCount.get(sid) ?? 0) + 1)
     const isCurrentRead = () => !stopped && latestReadToken.get(sid) === readToken
-    const job = (async () => {
+    let job
+    const followSuperseded = async () => {
+      while (pendingOps.has(sid)) await pendingOps.get(sid)
+      if (!stopped) {
+        const newer = inFlightReads.get(sid)
+        // Strictly monotonic `readToken` guarantees delegating to `newer.token > readToken` cannot cycle.
+        if (newer !== undefined && newer.token > readToken) return newer.job
+        if (!_retried && !failedDeletes.has(sid) && !readErrors.has(sid) && !cache.has(sid) && dir !== undefined) {
+          if (inFlightReads.get(sid)?.job === job) inFlightReads.delete(sid)
+          return loadResolvedViews(sid, { forceReload, _retried: true })
+        }
+      }
+      return resolvedViewsOf(sid)
+    }
+    job = (async () => {
       while (pendingOps.has(sid)) {
         await pendingOps.get(sid)
       }
-      if (!isCurrentRead()) return resolvedViewsOf(sid)
+      if (!isCurrentRead()) return followSuperseded()
       if (failedDeletes.has(sid)) return inlineOf(sid)
       const readOnlyNow = rt.readOnly?.() !== undefined
       if (!forceReload && !readOnlyNow && cache.has(sid) && !readErrors.has(sid)) {
@@ -297,7 +311,7 @@ export function install(rt) {
       const seqAtStart = opSeq.get(sid) ?? 0
       if (!forceReload && readOnlyNow && cache.has(sid) && !readErrors.has(sid)) {
         const currentStamp = await statDisk(sid)
-        if (!isCurrentRead()) return resolvedViewsOf(sid)
+        if (!isCurrentRead()) return followSuperseded()
         if (currentStamp !== null && currentStamp === diskStamps.get(sid)) {
           touchCache(sid, cache.get(sid))
           return resolvedViewsOf(sid)
@@ -305,10 +319,7 @@ export function install(rt) {
       }
       const { status, data: disk, stamp } = await readFromDisk(sid)
       const stillCurrent = isCurrentRead() && (opSeq.get(sid) ?? 0) === seqAtStart
-      if (!stillCurrent) {
-        while (pendingOps.has(sid)) await pendingOps.get(sid)
-        return resolvedViewsOf(sid)
-      }
+      if (!stillCurrent) return followSuperseded()
       if (status === 'error') {
         readErrors.add(sid)
         return resolvedViewsOf(sid)
@@ -371,11 +382,13 @@ export function install(rt) {
               }
             }
           })
+          if (!isCurrentRead()) return followSuperseded()
           // If the write lease was lost during recovery persist, reload authoritative disk once
           // so callers do not observe empty state after rollbackUncommitted cleared cache.
-          if (outcome === 'lease-lost' && isCurrentRead() && (opSeq.get(sid) ?? 0) === persistSeq && !failedDeletes.has(sid)) {
+          if (outcome === 'lease-lost' && (opSeq.get(sid) ?? 0) === persistSeq && !failedDeletes.has(sid)) {
             const fresh = await readFromDisk(sid)
-            if (isCurrentRead() && (opSeq.get(sid) ?? 0) === persistSeq && !failedDeletes.has(sid)) {
+            if (!isCurrentRead()) return followSuperseded()
+            if ((opSeq.get(sid) ?? 0) === persistSeq && !failedDeletes.has(sid)) {
               if (fresh.status === 'error') {
                 readErrors.add(sid)
               } else {
@@ -432,7 +445,7 @@ export function install(rt) {
       }
       cleanupSeq(sid)
     })
-    inFlightReads.set(sid, { job, seq: curSeq })
+    inFlightReads.set(sid, { job, seq: curSeq, token: readToken })
     return job
   }
 

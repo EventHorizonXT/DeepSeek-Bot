@@ -852,6 +852,28 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const persistedAfterRecover = JSON.parse(readFileSync(errRvFile, 'utf8'))
   assert.equal(persistedAfterRecover['@1:old']?.view?.value, 123, 'recovery persist preserves disk history on disk')
   assert.equal(persistedAfterRecover['@3:dirty']?.view?.value, 333, 'recovery persist durably flushes unpersisted write to disk')
+
+  // Part H: superseded loadResolvedViews (racing with a concurrent forceReload) awaits the newer
+  // in-flight reload instead of returning cold/stale cache (both writable cold cache & read-only host).
+  // 1. Cold cache on writable host: seed a separate session file `s-cold` that is not in cache.
+  const coldFile = join(errHome, 'resolved-views', 's-cold.json')
+  writeFileSync(coldFile, JSON.stringify({ '@1:hist': { callId: 'h1', base: 0, step: 1, revision: 1, title: '', view: metric(444), interactive: false } }))
+  const coldNormal = errRt.loadResolvedViews('s-cold')
+  const coldForced = errRt.loadResolvedViews('s-cold', { forceReload: true })
+  const [coldNormalRes, coldForcedRes] = await Promise.all([coldNormal, coldForced])
+  assert.equal(coldNormalRes?.['@1:hist']?.view?.value, 444, 'superseded cold loadResolvedViews awaits newer forceReload instead of returning undefined')
+  assert.equal(coldForcedRes?.['@1:hist']?.view?.value, 444)
+
+  // 2. Read-only host with stale cached value v1 while disk has updated v2: racing normal query + forceReload returns v2.
+  writeFileSync(join(errHome, 'state.lock'), JSON.stringify({ pid: process.ppid, host: hostname(), token: 'other-owner-4', since: Date.now() }))
+  await errRt.refresh()
+  assert.notEqual(errRt.readOnly(), undefined)
+  writeFileSync(errRvFile, JSON.stringify({ '@1:old': { callId: 'o1', base: 0, step: 1, revision: 20, title: '', view: metric(900), interactive: false } }))
+  const roQuery = errRt.queryResolvedViews('s1', { keys: ['@1:old'] })
+  const roReload = errRt.loadResolvedViews('s1', { forceReload: true })
+  const [roQueryRes, roReloadRes] = await Promise.all([roQuery, roReload])
+  assert.equal(roQueryRes.entries['@1:old']?.view?.value, 900, 'read-only queryResolvedViews superseded by forceReload returns fresh v2, never stale v1')
+  assert.equal(roReloadRes?.['@1:old']?.view?.value, 900)
 })
 
 test('WidgetCell coalesces on-demand resolved-views fetches, refreshes in place without blanking, rejects stale out-of-order replies, and falls back on error', async () => {
