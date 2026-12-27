@@ -617,6 +617,12 @@ export function install(rt) {
   //    `translation`, `auto-review`, etc.) for a Private Bot or its descendant sessions send
   //    conversation content to a provider outside that Private Bot's authorized provider(s).
   const DSH_AUXILIARY_PURPOSES = new Set(['session-title', 'timeline-report', 'translation', 'auto-review'])
+  const isDeclaredAuxiliaryPurpose = (purpose) => {
+    if (DSH_AUXILIARY_PURPOSES.has(purpose)) return true
+    const aux = serviceOf(ctx, 'auxiliaryModel')
+    const tasks = typeof aux?.list === 'function' ? aux.list() : undefined
+    return Array.isArray(tasks) && tasks.some(task => task?.id === purpose)
+  }
   const providerPrefixOf = (ref) => {
     if (ref !== null && typeof ref === 'object' && typeof ref.provider === 'string') {
       const prefix = ref.provider.trim()
@@ -688,15 +694,16 @@ export function install(rt) {
     const purpose = typeof options?.purpose === 'string' ? options.purpose.trim() : ''
     if (purpose === '') return next()
     const sid = typeof options?.sessionId === 'string' ? options.sessionId : ''
-    const isDshAux = DSH_AUXILIARY_PURPOSES.has(purpose)
+    const isDshAux = isDeclaredAuxiliaryPurpose(purpose)
     if (sid === '' && !isDshAux) return next()
     const privateHit = isPrivateSession(sid, { failClosed: isDshAux })
     if (!privateHit) return next()
     const targetProvider = typeof options?.provider === 'string' ? options.provider.trim() : ''
     const allowed = authorizedProvidersForPrivateSession(sid)
-    const blocked = targetProvider === ''
-      ? isDshAux
-      : (allowed.size === 0 ? isDshAux : !allowed.has(targetProvider))
+    // Fail closed for any confirmed private session (including local-agent and offline/archived
+    // Private Bots whose authorized cloud provider set is empty) regardless of whether `purpose`
+    // is in the static DSH set or introduced by a newer auxiliary plugin.
+    const blocked = targetProvider === '' || !allowed.has(targetProvider)
     if (!blocked) return next()
     const error = Object.assign(
       new Error(`Blocked auxiliary LLM call (${purpose}) for private session "${sid}" to unauthorized provider "${targetProvider || 'unknown'}"`),

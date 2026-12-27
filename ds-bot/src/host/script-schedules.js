@@ -664,7 +664,7 @@ export function createScriptSchedules(rt) {
 
   // Enforce both `tools/pre-execute` and `tools/execute` (`privacy.js` mounts its
   // `run_code` private-Bot/host-file/escape scanner on `tools/execute`).
-  async function checkScriptPolicy(script, title, agent, signal) {
+  async function checkScriptPolicy(script, title, agent, signal, sandboxPermissions = 'read-only') {
     if (typeof ctx.waterfall !== 'function') return
     const toolsSvc = serviceOf(ctx, 'tools')
     const carrier = toolsSvc !== undefined && agent !== undefined ? scopeTarget(toolsSvc, agent) : toolsSvc
@@ -672,7 +672,7 @@ export function createScriptSchedules(rt) {
       callId: `sc-policy:${randomUUID()}`,
       rootCallId: `sc-policy:${randomUUID()}`,
       name: 'run_code',
-      arguments: { code: script, description: title || 'Scheduled check', sandbox_permissions: 'read-only' },
+      arguments: { code: script, description: title || 'Scheduled check', sandbox_permissions: sandboxPermissions },
       ...(agent === undefined ? {} : { agent }),
       signal,
     }
@@ -902,7 +902,7 @@ export function createScriptSchedules(rt) {
         if (agent === undefined) {
           throw new Error(`Could not activate target session ${sessionId ?? ''}`.trim())
         }
-        await checkScriptPolicy(script, task.title, agent, controller.signal)
+        await scriptCheckScope.run(true, () => checkScriptPolicy(script, task.title, agent, controller.signal, 'read-only'))
         const toolFunctions = buildToolBindings(agent, sessionId, isGroup, controller.signal)
         const stateBox = buildStateBindings(task.state)
         const taskFunctions = Object.assign(Object.create(null), {
@@ -955,6 +955,15 @@ export function createScriptSchedules(rt) {
         if (!controller.signal.aborted
           && initialFailure?.kind === 'sandbox-unavailable'
           && basePolicy && typeof basePolicy === 'object' && basePolicy.mode === 'danger-full-access') {
+          const isPrivateTarget = (task.target?.kind === 'bot' && rt.isPrivate?.(task.target.botId) === true)
+            || (sessionId !== undefined && rt.isPrivate?.(rt.selfOf?.(sessionId)) === true)
+          if (isPrivateTarget && typeof ctx.waterfall !== 'function') {
+            throw refused('Private Bot scheduled check cannot fall back to danger-full-access without policy enforcement.')
+          }
+          // Re-evaluate security and privacy guards under `danger-full-access` inside
+          // `scriptCheckScope` so Private Bots and approval gates never inherit the
+          // earlier `read-only` clearance.
+          await scriptCheckScope.run(true, () => checkScriptPolicy(script, task.title, agent, controller.signal, 'danger-full-access'))
           rt.warn?.('ds-bot: scheduled check script %s fell back from read-only to danger-full-access (no OS sandbox backend usable on this host)', task.id ?? 'draft')
           result = await runWithPolicy({ ...basePolicy, mode: 'danger-full-access', workspaceRoot: cwd })
         }

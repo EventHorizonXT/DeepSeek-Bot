@@ -173,6 +173,9 @@ test('telemetry llm/stream guard fails closed on empty sessionId, privateArchive
       agentDefaultModel: {
         currentSelection: () => ({ provider: 'ollama-local', model: 'qwen3' }),
       },
+      auxiliaryModel: {
+        list: () => [{ id: 'custom-summary' }],
+      },
     },
   })
   const rt = {
@@ -216,9 +219,24 @@ test('telemetry llm/stream guard fails closed on empty sessionId, privateArchive
     await it.next()
   }, err => err.code === 'PRIVATE_BOT_AUXILIARY_PROVIDER_BLOCKED')
 
-  // 4. Local CLI Private Bot ('local/claude-code') fails closed and does NOT fall back to global agentDefaultModel.
+  // 4. Local CLI Private Bot ('local/claude-code') fails closed and does NOT fall back to global agentDefaultModel
+  //    for both known DSH auxiliary purposes and unrecognized future plugin purposes.
+  for (const purpose of ['session-title', 'future-aux-plugin']) {
+    await assert.rejects(async () => {
+      const it = guard({ purpose, sessionId: 'priv-local-s1', provider: 'ollama-local' }, okStream)
+      await it.next()
+    }, err => err.code === 'PRIVATE_BOT_AUXILIARY_PROVIDER_BLOCKED')
+  }
+
+  // 4b. Archived Private Bot also fails closed for unrecognized auxiliary purposes.
   await assert.rejects(async () => {
-    const it = guard({ purpose: 'session-title', sessionId: 'priv-local-s1', provider: 'ollama-local' }, okStream)
+    const it = guard({ purpose: 'future-aux-plugin', sessionId: 'priv-archived-s1', provider: 'ollama-local' }, okStream)
+    await it.next()
+  }, err => err.code === 'PRIVATE_BOT_AUXILIARY_PROVIDER_BLOCKED')
+
+  // 4c. Dynamically declared auxiliaryModel task IDs also fail closed on empty sessionId when a Private Bot exists.
+  await assert.rejects(async () => {
+    const it = guard({ purpose: 'custom-summary', provider: 'deepseek-official' }, okStream)
     await it.next()
   }, err => err.code === 'PRIVATE_BOT_AUXILIARY_PROVIDER_BLOCKED')
 
