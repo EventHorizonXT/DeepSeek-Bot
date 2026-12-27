@@ -8418,7 +8418,7 @@ test('P1-05 R5 (P1-2/3/4): coordDb same-bot scan & fail-closed, queued Web posts
 
   // Independent scenario: reset room mixed state from the task-report collision above so card delivery & answer collision is tested cleanly.
   s.rt.clearImOrigin(roomSid)
-  // Card answer on `ga` while Bot A owns that active Web coordDb work is ALSO blocked!
+  // Card delivery AND stale button clicks on `ga` while Bot A owns that active Web coordDb work are BOTH blocked!
   s.rt.state.questions.ga = {
     id: 'q-r5-same-bot-card',
     question: 'Approve g2 card?',
@@ -8426,15 +8426,13 @@ test('P1-05 R5 (P1-2/3/4): coordDb same-bot scan & fail-closed, queued Web posts
     imOrigin: { connId: one.id, chatKey: 'g2', senderId: 'u1', binding: 'room:r1' },
   }
   await s.rt.save()
-  await waitFor(() => s.fake.sent.some(e => e.chat.key === 'g2' && e.text.includes('Approve g2 card?')))
+  await s.flush()
+  assert.equal(s.fake.sent.some(e => e.chat.key === 'g2' && e.text.includes('Approve g2 card?')), false, 'R21: cardOrigin must withhold g2 card while Bot A owns active Web coordDb work')
   s.agentOf('ga').lastFollowup = undefined
   await s.fake.handlers.onAction({ chat: { key: 'g2', kind: 'group', title: 'Ops IM 2' }, sender: { id: 'u1', name: 'User u1' }, data: 'q:q-r5-same-bot-card:0', messageId: 1 })
-  const g2CardAns = s.agentOf('ga').lastFollowup
-  assert.match(String(g2CardAns?.source?.rpcId ?? ''), /^im:/)
-  s.emitEvent('ga', 'turn/start', { turn: 2 })
-  s.emitEvent('ga', 'user/message', { source: g2CardAns.source, content: g2CardAns.content })
-  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'same-bot unrelated Web coordDb work must block stale g2 card answer')
-  s.emitEvent('ga', 'turn/end', { turn: 2, reason: { kind: 'completed' } })
+  assert.equal(s.agentOf('ga').lastFollowup, undefined, 'same-bot unrelated Web coordDb work must block stale g2 card answer')
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'same-bot unrelated Web coordDb work must keep room origin cleared')
+  delete s.rt.state.questions.ga
   await s.flush()
   s.rt.coordDb.stopWork('r5-same-bot-web-work')
 
@@ -10492,5 +10490,39 @@ test('P1-05 R11: extractCallImOrigin honors persisted childWork apiMeta taint, r
   })
   assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'R20: source.imOrigin.mixed === true must override untainted imReplyOrigin/coordDb entry')
   s.emitEvent('ga', 'turn/end', { turn: 220, reason: { kind: 'completed' } })
+  clearMockRoomQueue()
+
+  // (g) R21 P1 (Helium): post-restart `cardOrigin` must check coordDb (`coordImOriginOfRoom` /
+  //     `hasCoordNonImRoomWork` / active tainted `room-report`) and reject cards even when all
+  //     in-memory sets (`origins`, `roomWebRounds`, `mixed`) are empty!
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r21-card-taint',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: g1R19Origin,
+  })
+  s.rt.coordDb.updateApiMeta('room-report:rep-r21-card-taint', cur => ({ ...cur, imOrigin: null, imOriginMixed: true }))
+  s.rt.clearImOrigin(roomSid)
+  s.rt.clearRoomWebRound('r1')
+  s.rt.state.questions.ga = {
+    id: 'q-r21-post-restart-card',
+    question: 'Should be blocked by tainted room-report in coordDb',
+    options: [{ label: 'Allow' }],
+    imOrigin: g1R19Origin,
+  }
+  s.prompts.length = 0
+  await s.fake.handlers.onAction({
+    chat: { key: 'g1', kind: 'group', title: 'Ops IM' },
+    sender: { id: 'u1', name: 'Alice' },
+    data: 'q:q-r21-post-restart-card:0',
+    messageId: 903,
+  })
+  assert.equal(s.prompts.length, 0, 'R21: cardOrigin must reject persisted group card when coordDb has tainted room-report after restart')
+  delete s.rt.state.questions.ga
+  s.rt.dropRoomReport('rep-r21-card-taint')
   clearMockRoomQueue()
 })

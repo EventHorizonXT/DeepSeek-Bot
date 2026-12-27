@@ -2110,6 +2110,8 @@ export interface HostRuntime {
   undeliveredReplyOf: any
   /** @owner src/host/resume.js */
   unreadOf: any
+  /** @owner src/host/im/index.js */
+  untaintCoordReport: any
   /** @owner src/host/roster.js */
   updateBot: any
   /** @owner src/host/update.js */

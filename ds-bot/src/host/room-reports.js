@@ -370,7 +370,7 @@ export function createRoomReports(rt, deps) {
     const wId = reportWorkId(id)
     const work = handle.getWork(wId)
     if (!work || ['done', 'failed', 'stopped'].includes(work.status)) return
-    handle.stopWork(wId, { reason: 'Report cancelled before delivery' })
+    handle.stopWork(wId, { reason: 'Report cancelled before delivery', notifyParents: false })
   }
 
   // Only already-tracking non-scoped reports carry whole-room outcomes (such as group_goal
@@ -573,6 +573,9 @@ export function createRoomReports(rt, deps) {
         imOrigin: saved.imOrigin !== undefined ? saved.imOrigin : null,
         imOriginMixed: saved.imOriginMixed === true,
       })
+      if (saved.imOriginMixed !== true) {
+        rt.untaintCoordReport?.(reportWorkId(id))
+      }
     }
     bumpOriginVersion(roomId)
   }
@@ -1176,6 +1179,7 @@ export function createRoomReports(rt, deps) {
       || (typeof isRoomIdle === 'function' ? isRoomIdle(room) : (!isRoomWorking(room) && rt.roomHasLiveWork?.(roomId) !== true))
     if (roomIdle) {
       clearRoomOriginState(roomId)
+      onRoomIdle?.(room)
     } else {
       // Preserve `roomWebRounds`, taint all active reports, and mark `roomOrigins` mixed
       // while live/stopping room work or settling reports are still winding down so stale

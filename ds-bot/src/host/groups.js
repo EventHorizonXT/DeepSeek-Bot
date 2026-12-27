@@ -11570,7 +11570,7 @@ export function install(rt) {
       let loggedSeq
       let callOutcome
       try {
-        if (openingBotPost) rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId })
+        if (openingBotPost) rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
         const { tainted } = openingBotPost
           ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, wasWorking: true, proactiveOrigin: postExtra.proactiveOrigin === true })
           : { tainted: false }
@@ -11731,8 +11731,8 @@ export function install(rt) {
           return undefined
         }
         if (openingBotPost) {
-          rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId })
-          applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId })
+          rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
+          applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
         }
         drawLine(room, record)
       } finally {
@@ -11766,7 +11766,16 @@ export function install(rt) {
     // (`dedupAdmitted`/`dedupDuplicateIds` travel with it and the round never re-scans or
     // re-merges), their content merges into the existing executions exactly once, and the
     // entry caller learns synchronously whether the post woke anybody at all.
+    const snapshot = openingBotPost ? snapshotOriginState(room.id) : undefined
+    const originUpdate = openingBotPost
+      ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
+      : { tainted: false, version: undefined }
+    if (openingBotPost) {
+      rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
+    }
+
     let coldDuplicate = false
+    let dedupMerged = false
     if (!noticeOnly) {
       const opening = openingCall(room, { ...postExtra, botId: sender.id, name: sender.name, text })
       if ((opening.kind === 'call' || opening.kind === 'invite') && opening.speakers.length > 0) {
@@ -11774,6 +11783,7 @@ export function install(rt) {
         if (deduped.duplicates.length > 0) {
           postExtra.dedupAdmitted = true
           postExtra.dedupDuplicateIds = deduped.duplicates.map(item => item.peer?.id).filter(Boolean)
+          dedupMerged = deduped.duplicates.some(item => item.merged !== false)
           coldDuplicate = deduped.speakers.length === 0
         }
       }
@@ -11781,10 +11791,6 @@ export function install(rt) {
 
     const tracksRelay = externalInviteReply === true || postExtra.reportBack === true
       || (!noticeOnly && (text !== '' || files.length > 0 || presented.length > 0 || openingSpeakers(room, { ...postExtra, botId: sender.id, name: sender.name, text }).length > 0))
-    const snapshot = openingBotPost ? snapshotOriginState(room.id) : undefined
-    const originUpdate = openingBotPost
-      ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
-      : { tainted: false, version: undefined }
     if (postExtra.reportBack === true) {
       registerQueuedReport(room, sender, postExtra, { imOrigin, tainted: (imOrigin !== undefined || postExtra.proactiveOrigin === true) && originUpdate.tainted })
     }
@@ -11811,9 +11817,6 @@ export function install(rt) {
         } catch (error) {
           sayUnsaved(room, error)
           throw error
-        }
-        if (openingBotPost) {
-          rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
         }
         drawLine(room, record)
         if ((roomStopGen.get(room.id) ?? 0) !== stopGen || rt.roomOf(room.id) !== room) {
@@ -11849,7 +11852,7 @@ export function install(rt) {
         if (tracksChildParent) clearPendingChildRelay(postExtra.parentWorkId, exchangeId)
         if (tracksRelay) roomRelayTaken(room.id, exchangeId)
         if (postExtra.reportId !== undefined) dropRoomReport(postExtra.reportId)
-        if (snapshot !== undefined) restoreOriginState(room.id, snapshot, originUpdate.version)
+        if (snapshot !== undefined && !dedupMerged) restoreOriginState(room.id, snapshot, originUpdate.version)
         if (tracksRelay || postExtra.reportId !== undefined || snapshot !== undefined) {
           void settleRoomReports(room.id).catch(err => rt.warn('ds-bot: settling reports after withdrawn post failed: %s', err))
         }

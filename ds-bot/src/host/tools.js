@@ -836,6 +836,15 @@ export function install(rt) {
       }
 
       const targetChat = rt.chatOf(target.id)
+      const askCallerProv = fromSessionId !== undefined && imOrigin === undefined
+        ? rt.noteMemberDelegation?.(fromSessionId, [])
+        : undefined
+      const askCallerWork = fromSessionId !== undefined ? rt.resolveWorkForSession?.(fromSessionId) : undefined
+      const askProactiveOrigin = imOrigin === undefined && (
+        askCallerProv?.kind === 'room-proactive'
+        || askCallerProv?.kind === 'room-proactive-report'
+        || (askCallerWork?.meta?.proactiveOrigin === true && rt.coordWorkImOrigin?.(askCallerWork.workId)?.mixed !== true)
+      )
       let created
       try {
         created = rt.openCall({
@@ -873,7 +882,7 @@ export function install(rt) {
               pairExchange: { id: exchangeId, from: sender.id, to: target.id, work: exchangeId },
             },
           },
-          meta: { ...(fromPart ? { fromPart } : {}), when, ...rt.givenBy?.(fromSessionId) },
+          meta: { ...(fromPart ? { fromPart } : {}), ...(askProactiveOrigin ? { proactiveOrigin: true } : {}), when, ...rt.givenBy?.(fromSessionId) },
         })
       } catch (error) {
         if (error?.code === 'coordination/wait_cycle') {
@@ -2097,8 +2106,11 @@ export function install(rt) {
       const delegationProv = reportBack && reportId !== undefined
         ? rt.noteMemberDelegation?.(exec.agent?.id, [reportId, `room-report:${reportId}`, `call:report:${reportId}`])
         : undefined
-      const proactiveOrigin = imOrigin === undefined
-        && (delegationProv?.kind === 'room-proactive' || delegationProv?.kind === 'room-proactive-report')
+      const proactiveOrigin = imOrigin === undefined && (
+        delegationProv?.kind === 'room-proactive'
+        || delegationProv?.kind === 'room-proactive-report'
+        || (activeWork?.meta?.proactiveOrigin === true && rt.coordWorkImOrigin?.(activeWork.workId)?.mixed !== true)
+      )
       let posted
       try {
         posted = await rt.postToRoom(room, sender, long.text, {

@@ -2332,6 +2332,26 @@ export function install(rt) {
     if (entry.binding === undefined || bindingOf(conn, entry.chatKey) !== entry.binding) return undefined
     return { conn, chatKey: entry.chatKey, chat, senderId: entry.senderId, binding: entry.binding }
   }
+  const untaintCoordReport = (workId) => {
+    if (typeof workId === 'string' && workId !== '') taintedCoordWorks.delete(workId)
+  }
+  const hasActiveUnmatchedRoomReport = (roomId, expectedOrigin) => {
+    const db = readableCoordDb()
+    if (!db || !roomId) return false
+    try {
+      const raw = db.listWorks({ kind: 'room_work', roomId, activeOnly: true, limit: COORD_WORK_SCAN_LIMIT })
+      if (raw.length >= COORD_WORK_SCAN_LIMIT) return true
+      for (const work of raw) {
+        if (work.meta?.kind !== 'room_report' && !work.workId?.startsWith('room-report:')) continue
+        const origin = extractWorkImOrigin(work)
+        if (origin === undefined || origin.mixed === true) return true
+        if (expectedOrigin !== undefined && !sameImOrigin(origin, expectedOrigin)) return true
+      }
+      return false
+    } catch {
+      return true
+    }
+  }
   rt.roomHasImOrigin = roomId => originOf(rt.roomOf(roomId)?.sessionId ?? roomId) !== undefined
   const cardOrigin = (sessionId, card) => {
     if (card === undefined || card === null) return undefined
@@ -2339,6 +2359,7 @@ export function install(rt) {
     if (owner === undefined) {
       const room = rt.roomOf(sessionId)
       const activeRoomReport = room === undefined ? undefined : rt.roomReportImOrigin?.(room.id)
+      const coordRoom = room === undefined ? undefined : coordImOriginOfRoom(room.id)
       if (
         mixed.has(sessionId)
         || apiOrigins.has(sessionId)
@@ -2347,7 +2368,13 @@ export function install(rt) {
         || (room !== undefined && (
           roomWebRounds.has(room.id)
           || nonImInput.has(sessionId)
-          || (activeRoomReport !== undefined && (activeRoomReport.mixed === true || card.imOrigin === undefined || !sameImOrigin(activeRoomReport, card.imOrigin)))
+          || coordRoom?.mixed === true
+          || (activeRoomReport !== undefined && (card.imOrigin === undefined || !sameImOrigin(activeRoomReport, card.imOrigin)))
+          || (card.imOrigin !== undefined && (
+            (coordRoom !== undefined && !sameImOrigin(coordRoom, card.imOrigin))
+            || hasCoordNonImRoomWork(room.id, { expectedOrigin: card.imOrigin })
+          ))
+          || hasActiveUnmatchedRoomReport(room.id, card.imOrigin)
         ))
       ) return undefined
       if (card.imOrigin === undefined) return originOf(sessionId)
@@ -2357,6 +2384,7 @@ export function install(rt) {
     }
     const roomSid = rt.roomOf(owner.roomId)?.sessionId ?? owner.roomId
     const activeRoomReport = rt.roomReportImOrigin?.(owner.roomId)
+    const coordRoom = coordImOriginOfRoom(owner.roomId)
     if (
       mixed.has(roomSid)
       || mixed.has(sessionId)
@@ -2369,7 +2397,13 @@ export function install(rt) {
       || proactiveTurns.has(roomSid)
       || proactiveTurns.has(sessionId)
       || roomWebRounds.has(owner.roomId)
-      || (activeRoomReport !== undefined && (activeRoomReport.mixed === true || card.imOrigin === undefined || !sameImOrigin(activeRoomReport, card.imOrigin)))
+      || coordRoom?.mixed === true
+      || (activeRoomReport !== undefined && (card.imOrigin === undefined || !sameImOrigin(activeRoomReport, card.imOrigin)))
+      || (card.imOrigin !== undefined && (
+        (coordRoom !== undefined && !sameImOrigin(coordRoom, card.imOrigin))
+        || hasCoordNonImRoomWork(owner.roomId, { expectedOrigin: card.imOrigin })
+      ))
+      || hasActiveUnmatchedRoomReport(owner.roomId, card.imOrigin)
     ) return undefined
     const saved = card.imOrigin
     if (saved === undefined || saved.binding !== `room:${owner.roomId}`) return undefined
@@ -6942,7 +6976,7 @@ export function install(rt) {
   // (`reply` / `report`). Never lets an async return retroactively claim a turn that began
   // with non-IM input, and never re-arms a group while a live Web round or late Web member
   // is still working in that group.
-  const restoreSavedOrigin = (sessionId, saved, { roomId, requireBinding = false, dropWhenUnsaved = false, excludeWorkIds, memberProvenance, isReportReturn = false, reportReplyTo } = {}) => {
+  const restoreSavedOrigin = (sessionId, saved, { roomId, requireBinding = false, dropWhenUnsaved = false, excludeWorkIds, memberProvenance, isReportReturn = false, reportReplyTo, dispatchCallId, coordWorkId } = {}) => {
     if (roomId !== undefined) {
       const room = rt.roomOf(roomId)
       const roomSid = room === undefined ? undefined : rt.sessionOfRoom(room)
@@ -7002,23 +7036,38 @@ export function install(rt) {
             && sameImOrigin(saved, cleanRoomReportOrigin(room.id))
           const isProactiveDelegation = memberProvenance?.kind === 'room-proactive'
             || memberProvenance?.kind === 'room-proactive-report'
-          let reportProvenanceClean = true
-          if (isReportReturn && isProactiveDelegation) {
+          let delegationWorkClean = true
+          if (isProactiveDelegation) {
             const db = readableCoordDb()
-            const reportKey = typeof reportReplyTo === 'string' && reportReplyTo !== ''
-              ? (reportReplyTo.startsWith('room-report:') ? reportReplyTo : `room-report:${reportReplyTo}`)
-              : undefined
-            const reportWork = db && reportKey ? db.getWork(reportKey) : undefined
-            reportProvenanceClean = reportWork !== undefined
-              && reportWork.meta?.proactiveOrigin === true
-              && extractWorkImOrigin(reportWork)?.mixed !== true
+            const lookupIds = isReportReturn
+              ? [typeof reportReplyTo === 'string' && reportReplyTo !== ''
+                  ? (reportReplyTo.startsWith('room-report:') ? reportReplyTo : `room-report:${reportReplyTo}`)
+                  : undefined]
+              : [dispatchCallId, reportReplyTo]
+            let foundWork
+            if (db) {
+              for (const key of lookupIds) {
+                if (typeof key !== 'string' || key === '') continue
+                const call = db.getCall(key)
+                const candidate = call?.childWorkId
+                  ? db.getWork(call.childWorkId)
+                  : (db.getWork(key) ?? db.getWorkByRef(key))
+                if (candidate) {
+                  foundWork = candidate
+                  break
+                }
+              }
+            }
+            delegationWorkClean = foundWork !== undefined
+              && foundWork.meta?.proactiveOrigin === true
+              && extractWorkImOrigin(foundWork)?.mixed !== true
           }
           const matchesCleanProvenance = saved === undefined
             && memberProvenance !== undefined
             && (memberProvenance.kind === 'room-proactive'
               || memberProvenance.kind === 'room-report'
               || memberProvenance.kind === 'room-proactive-report')
-            && reportProvenanceClean
+            && delegationWorkClean
             && memberProvenanceMatchesRoom(sessionId, memberProvenance, { restore: false })
           if (matchesCleanReport || matchesCleanProvenance) {
             recordHandoffProvenance(sessionId, captureMemberLaunchProvenance(sessionId) ?? { mixed: true })
@@ -7053,6 +7102,13 @@ export function install(rt) {
             valid || saved.mixed === true ? 'turn origin was dropped or mixed' : 'IM origin is no longer routable',
             saved.mixed === true ? undefined : platformOfOrigin(saved.connId),
           )
+        }
+        if (typeof coordWorkId === 'string' && coordWorkId !== '' && !coordWorkId.startsWith('fg:')) {
+          const db = readableCoordDb()
+          const targetWork = db?.getWork(coordWorkId)
+          if (targetWork !== undefined && targetWork.kind !== 'foreground') {
+            markCoordTainted(coordWorkId)
+          }
         }
         dropOrigin(sessionId)
       }
@@ -7337,6 +7393,8 @@ export function install(rt) {
             memberProvenance,
             isReportReturn: source.role === 'report',
             reportReplyTo: source.replyTo,
+            dispatchCallId,
+            coordWorkId: source.coordWorkId,
           })
         } else if (typeof rpcId === 'string' && rpcId.startsWith('im:')) {
           admitImRpc(session.id, rpcId, savedRequest, event.seq)
@@ -7465,15 +7523,17 @@ export function install(rt) {
                 if (memberRoom === undefined || workIds.length === 0) return false
                 const db = readableCoordDb()
                 if (!db) return false
+                const activeReportOrigin = liveRoomOrigin === undefined ? cleanRoomReportOrigin(memberRoom.id) : undefined
                 try {
                   for (const wid of workIds) {
                     const work = db.getWork(wid)
                     if (!work) return false
                     if (work.kind !== 'room_work' || work.originKind !== 'group' || work.roomId !== memberRoom.id) return false
-                    if (work.meta?.kind === 'room_report' || ['done', 'failed', 'stopped'].includes(work.status)) return false
+                    if (work.meta?.kind === 'room_report' || ['idle', 'done', 'failed', 'stopped'].includes(work.status)) return false
                     const workOrigin = extractWorkImOrigin(work)
                     if (workOrigin?.mixed === true) return false
                     if (liveRoomOrigin !== undefined && (workOrigin === undefined || !sameImOrigin(workOrigin, liveRoomOrigin))) return false
+                    if (activeReportOrigin !== undefined && (workOrigin === undefined || !sameImOrigin(workOrigin, activeReportOrigin))) return false
                   }
                   return true
                 } catch {
@@ -7522,7 +7582,7 @@ export function install(rt) {
                       || fromProv.kind === 'room-proactive-report')
                       && memberProvenanceMatchesRoom(session.id, fromProv, { restore: false })
                   }
-                  return workIds.length > 0
+                  return liveRoomOrigin !== undefined && workIds.length > 0
                 }
                 if (source.role === 'retry' && source.retried === true) {
                   if (source.roomId !== undefined && source.roomId !== memberRoom.id) return false
@@ -8187,7 +8247,7 @@ export function install(rt) {
     return [id, { state: status.state, ...(status.error !== undefined ? { error: status.error } : {}), at: status.at }]
   }))
 
-  Object.assign(rt, { imView, imStatusView, imViaView, questionImWithheld, imEndpoint, imProactiveList, imProactiveSet, imProactiveRoutes, imDeliverProactiveNotify, imWhenIdle, holdImOrigin, peekImOrigin, dropImOrigin, captureImOrigin, captureCleanRoomReportOrigin, cleanRoomReportOrigin: cleanRoomReportOriginForRoom, hasCleanProactiveRoomReport: hasCleanProactiveRoomReportForRoom, noteMemberDelegation, coordWorkImOrigin, clearImOrigin, clearRoomWebRound, taintRoomImOrigin, classifyRoomUserSource,
+  Object.assign(rt, { imView, imStatusView, imViaView, questionImWithheld, imEndpoint, imProactiveList, imProactiveSet, imProactiveRoutes, imDeliverProactiveNotify, imWhenIdle, holdImOrigin, peekImOrigin, dropImOrigin, captureImOrigin, captureCleanRoomReportOrigin, cleanRoomReportOrigin: cleanRoomReportOriginForRoom, hasCleanProactiveRoomReport: hasCleanProactiveRoomReportForRoom, untaintCoordReport, noteMemberDelegation, coordWorkImOrigin, clearImOrigin, clearRoomWebRound, taintRoomImOrigin, classifyRoomUserSource,
     flushWorkerIm,
     taskReportHasImOrigin: taskId => taskReportImOrigin(taskId)?.connId !== undefined,
   })

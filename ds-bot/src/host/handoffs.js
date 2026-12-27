@@ -2348,10 +2348,11 @@ export function install(rt) {
   const answerMissed = () => {}
   const mergeWorkImOrigin = (id, nextImOrigin) => {
     const existing = imReplyOrigin(id)
+    const work = findDbWork(id)
     const cleanNext = normalizeImOrigin(nextImOrigin)
-    if (existing !== undefined && existing.mixed !== true && !sameImOrigin(existing, cleanNext)) {
+    const proactiveMerge = work?.meta?.proactiveOrigin === true
+    if (proactiveMerge || (existing !== undefined && existing.mixed !== true && !sameImOrigin(existing, cleanNext))) {
       rememberImReplyOrigin(id, { mixed: true })
-      const work = findDbWork(id)
       if (work !== undefined) {
         if (work.workId !== id) rememberImReplyOrigin(work.workId, { mixed: true })
         const db = existingCoordDb()

@@ -1676,6 +1676,15 @@ test('P1-05 R14: clean proactive and cold IM room-report rounds preserve member 
   })
   s.emitEvent('g_a', 'job/registered', { jobId: 'job-r14-proactive', owner: 'g_a' })
   s.emitEvent('g_a', 'subagent/catalog', { version: 3, childId: 'sub-r14-proactive', mode: 'one-shot', childCreatedAt: 1, label: 'Check' })
+  s.rt.coordDb.createWork({
+    workId: 'work-r14-proactive-ask',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'task:work-r14-proactive-ask',
+    status: 'running',
+    originKind: 'bot',
+    meta: { proactiveOrigin: true },
+  })
   s.rt.noteMemberDelegation('g_a', ['work-r14-proactive-ask', 'c_work-r14-proactive-ask'])
   // Same-turn job notice:
   s.emitEvent('g_a', 'user/message', {
@@ -1933,6 +1942,15 @@ test('P1-05 R14: clean proactive and cold IM room-report rounds preserve member 
   //    'room-proactive-report' provenance across background jobs, nested delegations, part-switch
   //    handoff, and transient role:'retry' without self-tainting — while a stale job from another
   //    proactive report round fails closed!
+  s.rt.coordDb.createWork({
+    workId: 'call-r18-nested-ask',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'task:call-r18-nested-ask',
+    status: 'running',
+    originKind: 'bot',
+    meta: { proactiveOrigin: true },
+  })
   const nestedProv = s.rt.noteMemberDelegation('g_a', ['call-r18-nested-ask'])
   assert.equal(nestedProv?.kind, 'room-proactive-report')
   assert.equal(nestedProv?.reportKey, 'room-report:rep-r17-proactive-clean')
@@ -2040,4 +2058,40 @@ test('P1-05 R14: clean proactive and cold IM room-report rounds preserve member 
   s.emitEvent('g_a', 'turn/end', { turn: 504, reason: { kind: 'completed' } })
   assert.equal(s.rt.coordDb.getWork('room-report:rep-r18-round-2')?.apiMeta?.imOriginMixed, true, 'R18: stale delegation from rep-1 arriving during rep-2 must fail closed and taint rep-2')
   s.rt.dropRoomReport('rep-r18-round-2')
+
+  // 10) R21 P1 (Neon): proactive group `ask_bot` child work tainted by duplicate/merge
+  //     (mergeWorkImOrigin) must fail closed on return and suppress proactive IM push!
+  await delay(25)
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.delete('r1')
+  s.fake.sent.length = 0
+  s.emitEvent(roomSid, 'turn/start', { turn: 505 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'schedule', id: 'sch-r21-ask-bot-taint' },
+    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nAsk helper bot' }],
+  })
+  s.emitEvent(roomSid, 'turn/end', { turn: 505, reason: { kind: 'completed' } })
+  s.rt.coordDb.createWork({
+    workId: 'work-r21-proactive-ask',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'task:work-r21-proactive-ask',
+    status: 'running',
+    originKind: 'bot',
+    meta: { proactiveOrigin: true },
+  })
+  s.rt.noteMemberDelegation('g_a', ['work-r21-proactive-ask'])
+  // Web/cross-channel caller deduplicates/merges into the proactive child work -> marks it mixed!
+  s.rt.mergeWorkImOrigin('work-r21-proactive-ask', undefined)
+  assert.equal(s.rt.coordDb.getWork('work-r21-proactive-ask')?.apiMeta?.imOriginMixed, true, 'R21: mergeWorkImOrigin on proactiveOrigin child work must persist imOriginMixed')
+  s.emitEvent('g_a', 'turn/start', { turn: 505 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'reply', replyTo: 'work-r21-proactive-ask' },
+    content: [{ type: 'text', text: 'Reply after Web merge into proactive ask_bot work' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 505, reason: { kind: 'completed' } })
+  s.rt.logRoom(room, { who: 'Chief', botId: 'a', text: 'Must NOT push after tainted proactive ask_bot reply.' })
+  await delay(40)
+  assert.equal(s.fake.sent.length, 0, 'R21: tainted proactive ask_bot reply must suppress proactive IM delivery')
+  s.rt.coordDb.stopWork('work-r21-proactive-ask')
 })
