@@ -542,6 +542,7 @@ export function createMacUpdater({
           releaseNotes: release.releaseNotes,
           isRollback,
         }
+        pendingExplicitRelaunch = null
         if (previousStageDir && previousStageDir !== stageDir) safeRm(previousStageDir)
 
         if (!isRollback && updater.autoInstallOnAppQuit === true) ensureQuitHook()
@@ -576,12 +577,12 @@ export function createMacUpdater({
     return downloadAndStageRelease(pendingRelease, cancellationToken, { isRollback: false })
   }
 
-  const listVersions = async ({ fresh = false, locale, signal } = {}) => {
+  const fetchRollbackCatalog = async ({ fresh = false, locale, signal } = {}) => {
     const localeKey = typeof locale === 'string' ? locale : ''
     if (localeKey !== '') lastRollbackLocale = localeKey
     if (!fresh && rollbackCache.at > 0 && (rollbackCache.locale ?? '') === localeKey
       && Date.now() - rollbackCache.at < ROLLBACK_CACHE_TTL_MS) {
-      return { supported: true, canInstall: true, versions: rollbackCache.versions }
+      return { supported: true, canInstall: true, versions: rollbackCache.versions, releases: rollbackCache.releases }
     }
     if (!fresh && rollbackListInFlight !== null && !signal && rollbackListInFlight.locale === localeKey) {
       return rollbackListInFlight.promise
@@ -639,13 +640,18 @@ export function createMacUpdater({
       if (gen === rollbackListGen) {
         rollbackCache = { at: Date.now(), locale: localeKey, versions, releases: releaseMap }
       }
-      return { supported: true, canInstall: true, versions }
+      return { supported: true, canInstall: true, versions, releases: releaseMap }
     })().finally(() => {
       if (rollbackListInFlight === entry) rollbackListInFlight = null
     })
     entry.promise = task
     rollbackListInFlight = entry
     return task
+  }
+
+  const listVersions = async (options = {}) => {
+    const res = await fetchRollbackCatalog(options)
+    return { supported: res.supported, canInstall: res.canInstall, versions: res.versions }
   }
 
   const downloadRollback = async (targetVersion, cancellationToken) => {
@@ -657,19 +663,35 @@ export function createMacUpdater({
     if (cancellationToken?.cancelled || cancellationToken?.signal?.aborted) {
       throw makeCancelledError()
     }
-    if (!rollbackCache.releases.has(clean)) {
-      await listVersions({
+    if (activeDownload !== null) {
+      const prevCancel = activeCancel
+      const prevDownload = activeDownload
+      try { prevCancel?.cancel?.() } catch { /* ignore */ }
+      await prevDownload.catch(() => {})
+      if (cancellationToken?.cancelled || cancellationToken?.signal?.aborted) {
+        throw makeCancelledError()
+      }
+      if (activeDownload !== null) {
+        throw new Error('Another update download is already in progress')
+      }
+    }
+    let release = rollbackCache.releases.get(clean) ?? null
+    if (!release) {
+      const fetched = await fetchRollbackCatalog({
         fresh: true,
         locale: lastRollbackLocale || undefined,
         signal: cancellationToken?.signal,
       })
+      if (cancellationToken?.cancelled || cancellationToken?.signal?.aborted) {
+        throw makeCancelledError()
+      }
+      release = fetched.releases.get(clean) ?? rollbackCache.releases.get(clean) ?? null
     }
-    if (cancellationToken?.cancelled || cancellationToken?.signal?.aborted) {
-      throw makeCancelledError()
-    }
-    const release = rollbackCache.releases.get(clean)
     if (!release) {
       throw new Error(`Version ${clean} is not available for macOS (${arch})`)
+    }
+    if (activeDownload !== null) {
+      throw new Error('Another update download is already in progress')
     }
     return await downloadAndStageRelease(release, cancellationToken, { isRollback: true })
   }

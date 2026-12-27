@@ -318,22 +318,29 @@ export function isRollbackEligible(candidate, current, { minVersion = MIN_COMPAT
 }
 
 /**
- * Checks `updateInfo.minimumSystemVersion` against the host OS release, normalizing
- * SemVer build metadata and trailing bare `+` suffixes (e.g. Linux `6.6.105+`) that
- * cause `electron-updater`'s `checkIfUpdateSupported` to fail open.
+ * Checks `updateInfo.minimumSystemVersion` against the host OS release by comparing
+ * numeric major.minor.patch tuples so Linux distro ABI tags (`6.8.0-45-generic`,
+ * `6.6.105-microsoft-standard-WSL2`) and dirty-tree suffixes (`6.6.105+`) are neither
+ * treated as SemVer prereleases nor rejected by strict SemVer parsing.
  */
 export function isMinimumSystemVersionSatisfied(updateInfo, currentOs = osRelease()) {
   const minSys = typeof updateInfo?.minimumSystemVersion === 'string'
     ? updateInfo.minimumSystemVersion.trim()
     : ''
   if (minSys === '') return true
-  if (parseVersion(minSys) === null) return true
+  const minParsed = parseVersion(minSys)
+  if (minParsed === null) return true
   const rawOs = typeof currentOs === 'string' ? currentOs.trim() : ''
-  const normalizedOs = parseVersion(rawOs) !== null
-    ? rawOs
-    : rawOs.replace(/\+.*$/u, '')
-  if (parseVersion(normalizedOs) === null) return true
-  return !isNewer(minSys, normalizedOs)
+  const osCoreMatch = /^v?(\d+(?:\.\d+){0,2})(?:$|[-+])/u.exec(rawOs)
+  if (!osCoreMatch) return true
+  const osParsed = parseVersion(osCoreMatch[1])
+  if (osParsed === null) return true
+  for (let index = 0; index < 3; index += 1) {
+    if (osParsed.core[index] !== minParsed.core[index]) {
+      return osParsed.core[index] > minParsed.core[index]
+    }
+  }
+  return true
 }
 
 export function cleanReleaseVersion(value) {
@@ -1082,7 +1089,8 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
   }
   // The download's progress, for the failure page's update banner: once per whole per cent.
   const onDownloadProgress = (progress) => {
-    if (stopped || installing || cancelling !== null || checks.isStaleEvent()) return
+    const activeMacRollback = rollbackState !== null && rollbackState.seq === checkSeq && rollbackState.started === true
+    if (stopped || installing || cancelling !== null || (!activeMacRollback && checks.isStaleEvent())) return
     const currentState = holder.state()
     const percent = Math.floor(Number(progress?.percent))
     if (currentState.phase !== 'downloading' || !Number.isFinite(percent) || percent === currentState.percent) return
@@ -1107,6 +1115,12 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
       return
     }
     if (info?.isRollback === true) return
+    if (rollbackState !== null) {
+      // A racing forward download finished while a rollback is downloading or ready:
+      // ignore it completely so it cannot drop rollback's cancel token, flip the UI, or arm quit-install.
+      updater.autoInstallOnAppQuit = false
+      return
+    }
     const notes = summarizeReleaseNotes(info?.releaseNotes, { locale }) || pendingNotes
     if (nextVersion !== null && !isCandidateEligible(nextVersion, activeChannel)) {
       // If a valid, eligible downloaded update is already ready on the active channel,
@@ -1142,7 +1156,8 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
   }
   // A downloaded update stays ready: a later failed check does not hide it.
   const onError = (error) => {
-    if (stopped || installing || cancelling !== null || checks.isStaleEvent()) return
+    const activeMacRollback = rollbackState !== null && rollbackState.seq === checkSeq && rollbackState.started === true
+    if (stopped || installing || cancelling !== null || (!activeMacRollback && checks.isStaleEvent())) return
     checks.markEventSettled()
     activeCancel = null
     activeDownload = null
@@ -1164,7 +1179,8 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
     recoverFailedDownload(holder.state())
   }
   const onUpdateCancelled = () => {
-    if (stopped || installing || cancelling !== null || checks.isStaleEvent()) return
+    const activeMacRollback = rollbackState !== null && rollbackState.seq === checkSeq && rollbackState.started === true
+    if (stopped || installing || cancelling !== null || (!activeMacRollback && checks.isStaleEvent())) return
     checks.markEventSettled()
     activeCancel = null
     activeDownload = null
@@ -1569,12 +1585,8 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
         }
         if (stopped || seq !== checkSeq || token.cancelled || rollbackState === null) return
 
-        if (typeof updater.downloadRollback === 'function') {
-          await updater.downloadRollback(cleanTarget, token)
-          return
-        }
-
-        // Wait for any in-flight forward check so electron-updater does not return a memoized promise.
+        // Wait for any in-flight forward check (and any cancellation it triggers) before
+        // starting a rollback download on either macOS or electron-updater.
         let timedOutCheck = null
         while (checks.shouldWait(true)) {
           const pendingCheck = checks.current()
@@ -1585,7 +1597,21 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
             break
           }
         }
+        while (cancelling !== null) {
+          const pendingCancel = cancelling
+          const settledCancel = await waitBounded(pendingCancel, inFlightWaitMs)
+          if (stopped || seq !== checkSeq || token.cancelled || rollbackState === null) return
+          if (!settledCancel && cancelling === pendingCancel) {
+            throw new Error('Timed out waiting for previous update download to cancel')
+          }
+        }
         if (stopped || seq !== checkSeq || token.cancelled || rollbackState === null) return
+
+        if (typeof updater.downloadRollback === 'function') {
+          rollbackState = { ...rollbackState, started: true }
+          await updater.downloadRollback(cleanTarget, token)
+          return
+        }
 
         const entry = checks.start(seq, activeChannel)
         let result

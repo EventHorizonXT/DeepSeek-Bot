@@ -2855,7 +2855,7 @@ describe('version rollback', () => {
 
     // Start rollback -> streams progress, never arms autoInstallOnAppQuit.
     updates.rollback('0.4.14')
-    await Promise.resolve()
+    for (let i = 0; i < 20 && updates.state().percent === 0; i += 1) await sleep(5)
     assert.equal(updates.state().phase, 'downloading')
     assert.equal(updates.state().action, 'rollback')
     assert.equal(updates.state().version, '0.4.14')
@@ -2904,9 +2904,13 @@ describe('version rollback', () => {
     updates.stop()
   })
 
-  test('isMinimumSystemVersionSatisfied normalizes dirty Linux kernel suffixes like 6.6.105+', () => {
+  test('isMinimumSystemVersionSatisfied compares numeric OS core tuples across Linux distro and dirty kernel suffixes', () => {
     assert.equal(isMinimumSystemVersionSatisfied({ minimumSystemVersion: '999.0.0' }, '6.6.105+'), false)
     assert.equal(isMinimumSystemVersionSatisfied({ minimumSystemVersion: '1.0.0' }, '6.6.105+'), true)
+    assert.equal(isMinimumSystemVersionSatisfied({ minimumSystemVersion: '6.6.105' }, '6.6.105+'), true)
+    assert.equal(isMinimumSystemVersionSatisfied({ minimumSystemVersion: '6.8.0' }, '6.8.0-45-generic'), true)
+    assert.equal(isMinimumSystemVersionSatisfied({ minimumSystemVersion: '6.8.1' }, '6.8.0-45-generic'), false)
+    assert.equal(isMinimumSystemVersionSatisfied({ minimumSystemVersion: '6.6.105' }, '6.6.105-microsoft-standard-WSL2'), true)
     assert.equal(isMinimumSystemVersionSatisfied({ minimumSystemVersion: '999.0.0' }, '25.3.0'), false)
     assert.equal(isMinimumSystemVersionSatisfied({ minimumSystemVersion: '10.15' }, '25.3.0'), true)
     assert.equal(isMinimumSystemVersionSatisfied({}, '6.6.105+'), true)
@@ -3043,6 +3047,64 @@ describe('version rollback', () => {
     assert.equal(updates.state().phase, 'downloaded')
     assert.equal(updates.state().version, '0.5.1')
     assert.equal(updates.state().action, undefined)
+    updates.stop()
+  })
+
+  test('racing forward update-downloaded event during active rollback is ignored without corrupting cancel token or UI', async () => {
+    const updater = new FakeUpdater()
+    let rollbackCancelled = false
+    let resolveRollback
+    updater.downloadRollback = async (version, token) => {
+      await new Promise((resolve, reject) => {
+        resolveRollback = () => {
+          updater.emit('update-downloaded', { version, isRollback: true })
+          resolve(['/tmp/rb'])
+        }
+        token?.onCancel?.(() => {
+          rollbackCancelled = true
+          reject(Object.assign(new Error('cancelled'), { name: 'AbortError' }))
+        })
+      })
+    }
+    const updates = watchUpdates({
+      updater,
+      current: '0.4.12',
+      autoUpdate: false,
+      beforeInstall: async () => {},
+      log: quietLog(),
+    })
+
+    // Start rollback to 0.4.8; while downloading, a racing forward 0.4.13 update-downloaded arrives.
+    updates.rollback('0.4.8')
+    await Promise.resolve()
+    updater.emit('update-downloaded', { version: '0.4.13' })
+
+    // Rollback UI and cancel token must remain intact, and quit-install must stay false.
+    assert.equal(updates.state().phase, 'downloading')
+    assert.equal(updates.state().action, 'rollback')
+    assert.equal(updates.state().version, '0.4.8')
+    assert.equal(updater.autoInstallOnAppQuit, false)
+
+    // Cancelling must still reach the rollback's cancellation token.
+    updates.cancelRollback()
+    assert.equal(rollbackCancelled, true)
+    assert.equal(updates.state().phase, 'idle')
+
+    // Even once rollback is downloaded, a stray forward update-downloaded must not overwrite rollback UI.
+    rollbackCancelled = false
+    updates.rollback('0.4.8')
+    await Promise.resolve()
+    resolveRollback()
+    await sleep(10)
+    assert.equal(updates.state().phase, 'downloaded')
+    assert.equal(updates.state().action, 'rollback')
+    assert.equal(updates.state().version, '0.4.8')
+
+    updater.emit('update-downloaded', { version: '0.4.13' })
+    assert.equal(updates.state().phase, 'downloaded')
+    assert.equal(updates.state().action, 'rollback')
+    assert.equal(updates.state().version, '0.4.8')
+    assert.equal(updater.autoInstallOnAppQuit, false)
     updates.stop()
   })
 })
