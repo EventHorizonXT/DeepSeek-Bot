@@ -119302,10 +119302,10 @@ function isLikelyEcho(transcript, spokenWindow, { tailOnly = false } = {}) {
   if (tailOnly) {
     const hasCjk = ECHO_CJK.test(heard);
     if (hasCjk) {
-      if (heard.length < 6) return false;
+      if (heard.length < 8) return false;
     } else {
       const words = String(transcript ?? "").trim().split(/\s+/).filter(Boolean);
-      if (heard.length < 10 || words.length < 3) return false;
+      if (heard.length < 20 || words.length < 4) return false;
     }
     if (spoken.endsWith(heard)) return true;
     if (heard.length < Math.ceil(spoken.length * 0.75)) return false;
@@ -120082,7 +120082,8 @@ function collectWorkspaceContext({ ui, roster, sessionId, browserPages, panelVis
             endLine: rp.fileEndLine,
             sessionId: rp.fileSessionId,
             botId: rp.fileBotId,
-            root: rp.fileRoot
+            root: rp.fileRoot,
+            resolvedRoot: rp.fileResolvedRoot
           };
         }
       }
@@ -120623,6 +120624,9 @@ function createCascadeLiveSession({
       return;
     }
     const priorInFlight = streamInFlight || activeReplyTurn || replySilenced;
+    const hadZeroTextSilence = pendingZeroTextSilence;
+    const priorZeroTextMeta = pendingZeroTextMeta;
+    const priorSilencedId = silencedAttemptId;
     const priorAttempt = activeAttemptId ?? lastEndedAttempt?.id ?? silencedAttemptId;
     const priorMeta = activeAttemptId !== null ? activeAttemptMeta : lastEndedAttempt?.meta ?? null;
     const priorRaw = lastStreamRaw;
@@ -120651,10 +120655,15 @@ function createCascadeLiveSession({
     } else {
       replySilenced = false;
       const hadUnsettledAttempt = activeAttemptId !== null || lastEndedAttempt !== null || Boolean(priorCover);
-      silencedAttemptId = hadUnsettledAttempt ? priorAttempt : null;
+      silencedAttemptId = hadUnsettledAttempt ? priorAttempt : hadZeroTextSilence ? priorSilencedId : null;
       if (hadUnsettledAttempt) retireAttempt(priorAttempt, priorCover, priorMeta);
       silencedCoverText = priorCover;
-      clearZeroTextSilence();
+      if (hadZeroTextSilence && !hadUnsettledAttempt) {
+        pendingZeroTextSilence = true;
+        pendingZeroTextMeta = priorZeroTextMeta;
+      } else {
+        clearZeroTextSilence();
+      }
       steerUserMessageSeq = null;
       sawSteerUserMessage = false;
       awaitingNewAttempt = false;
@@ -120879,6 +120888,14 @@ function createCascadeLiveSession({
         sawSteerUserMessage = false;
       }
       if (!streamInFlight) {
+        if (replySilenced && !hadSteerUser) {
+          const hasSilencedCover = Boolean(
+            silencedCoverText || silencedAttemptId !== null && retiredAttempts.get(silencedAttemptId)?.cover
+          );
+          if (!hasSilencedCover && !pendingZeroTextSilence) {
+            armZeroTextSilence(silencedAttemptId);
+          }
+        }
         if (lastEndedAttempt !== null && streamedCoverText) {
           recordEndedAttemptCover(
             lastEndedAttempt.id,
@@ -120940,8 +120957,11 @@ function createCascadeLiveSession({
               const olderByTurn = msgTurn !== null && ended.turn !== null && msgTurn === ended.turn && lastUserMessageTurn !== null && msgTurn < lastUserMessageTurn;
               if (!olderBySeq && !olderByTurn) continue;
             }
+            const turnConflict = msgTurn !== null && ended.turn !== null && msgTurn !== ended.turn;
+            const stepConflict = msgStep !== null && ended.step !== null && msgStep !== ended.step;
+            if (turnConflict || stepConflict) continue;
             const metaMatch = msgTurn !== null && ended.turn !== null && msgTurn === ended.turn && msgStep !== null && ended.step !== null && msgStep === ended.step;
-            const coverMatch = Boolean(canonicalPreview) && Boolean(ended.cover) && (ended.cover.includes(canonicalPreview) || canonicalPreview.startsWith(ended.cover) || matchesRetiredCover(ended.cover, cleanPreview));
+            const coverMatch = Boolean(cleanPreview) && Boolean(ended.cover) && matchesRetiredCover(ended.cover, cleanPreview);
             if (metaMatch || coverMatch) {
               matchedEndedId = endedId;
               break;

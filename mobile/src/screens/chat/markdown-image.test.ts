@@ -492,3 +492,72 @@ test('MarkdownImage synchronously retains Web Blob URLs in .then() before handof
     clearAllImageCaches()
   }
 })
+
+test('MarkdownImage clears failed state after replacement fetch succeeds and never binds unretained Web Blob URL on initial state', async () => {
+  clearAllImageCaches()
+  const prevDoc = (globalThis as Record<string, unknown>).document
+  const origRevoke = URL.revokeObjectURL
+  const revoked: string[] = []
+  ;(globalThis as Record<string, unknown>).document = {}
+  URL.revokeObjectURL = (url: string) => { revoked.push(url) }
+
+  try {
+    // 1. Pre-populate markdownImageCache with a Web Blob URL entry (refCount === 0).
+    //    First synchronous render before effects retain must NOT bind an unretained Blob URL;
+    //    after effect retains it, cacheGen clear must release the old hold when key is absent.
+    const key = 's-init::charts/cached.png'
+    const blobEntry: CachedImage = {
+      uri: 'blob:initial-unretained',
+      mime: 'image/png',
+      rev: 'r1',
+      isPreview: false,
+      bytes: 16,
+      objectUrl: true,
+      at: Date.now(),
+    }
+    markdownImageCache.set(key, blobEntry)
+    let callCount = 0
+    const okEntry: CachedImage = {
+      uri: 'data:image/png;base64,T0s=',
+      mime: 'image/png',
+      rev: 'r2',
+      isPreview: false,
+      bytes: 2,
+      objectUrl: false,
+      at: Date.now(),
+    }
+    const chat = mountMarkdownImage({
+      platform: 'web',
+      fetchMarkdownImage: async () => {
+        callCount += 1
+        if (callCount === 1) throw Object.assign(new Error('not found'), { code: 'bot/not-found' })
+        return okEntry
+      },
+    })
+    // Initial render runs useState (null for Web objectUrl) then runs useEffect which retains blobEntry & sets loaded.
+    const firstRender = chat.render('charts/cached.png', { sessionId: 's-init' })
+    assert.equal(imagesOf(firstRender).length, 0, 'initial frame before useEffect must not bind unretained Web Blob URL')
+    assert.equal(blobEntry.refCount, 1, 'effect must retain cached Web Blob URL')
+
+    // Clearing caches bumps cacheGen: effect re-runs, releases old evicted blobEntry (revoking it!), and fetches -> fails first time.
+    clearAllImageCaches()
+    chat.render('charts/cached.png', { sessionId: 's-init' })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(revoked.includes('blob:initial-unretained'), true, 'cacheGen advance must release stale held Web Blob URL when absent from fresh cache')
+    const failedTree = chat.render('charts/cached.png', { sessionId: 's-init' })
+    assert.equal(imagesOf(failedTree).length, 0, 'first fetch failure renders fallback')
+
+    // Next cacheGen triggers replacement fetch which succeeds -> must clear `failed` and render recovered image!
+    clearAllImageCaches()
+    chat.render('charts/cached.png', { sessionId: 's-init' })
+    await new Promise(resolve => setImmediate(resolve))
+    const recoveredTree = chat.render('charts/cached.png', { sessionId: 's-init' })
+    assert.ok(imagesOf(recoveredTree).some(img => img.props.source.uri === okEntry.uri), 'successful replacement fetch must clear failed state')
+    chat.unmount()
+  } finally {
+    URL.revokeObjectURL = origRevoke
+    if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document
+    else (globalThis as Record<string, unknown>).document = prevDoc
+    clearAllImageCaches()
+  }
+})

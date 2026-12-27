@@ -424,7 +424,7 @@ export function createTeam({ onPluginsChange } = {}) {
   // chats, and tasks inside one shared `BotPanel` strip.
   const WORKSPACE_TABS_STORAGE_KEY = 'dsb.workspace.tabs.v1'
   const MAX_SAVED_WORKSPACE_SESSIONS = 30
-  const EMPTY_RIGHT_PANEL = { tabs: [], tab: 'files', previews: {}, collapsedPreviewTabs: [], file: null, fileLine: null, fileEndLine: null, fileSessionId: null, fileBotId: null, fileRoot: null, fileFallback: null, revealDir: null, revealNonce: 0, changes: null, terminalNonce: 0 }
+  const EMPTY_RIGHT_PANEL = { tabs: [], tab: 'files', previews: {}, collapsedPreviewTabs: [], file: null, fileLine: null, fileEndLine: null, fileSessionId: null, fileBotId: null, fileRoot: null, fileResolvedRoot: null, fileFallback: null, revealDir: null, revealNonce: 0, changes: null, terminalNonce: 0 }
   const isPreviewTabId = id => id === 'preview' || (typeof id === 'string' && id.startsWith('preview:'))
   const loadSavedWorkspaceMap = () => {
     const out = new Map()
@@ -600,6 +600,7 @@ export function createTeam({ onPluginsChange } = {}) {
         fileSessionId: activePreview.sessionId ?? null,
         fileBotId: activePreview.botId ?? null,
         fileRoot: activePreview.root ?? null,
+        fileResolvedRoot: activePreview.resolvedRoot ?? null,
         fileFallback: activePreview.fallback ?? null,
       }
     }
@@ -613,6 +614,7 @@ export function createTeam({ onPluginsChange } = {}) {
       fileSessionId: fallbackPreview?.sessionId ?? null,
       fileBotId: fallbackPreview?.botId ?? null,
       fileRoot: fallbackPreview?.root ?? null,
+      fileResolvedRoot: fallbackPreview?.resolvedRoot ?? null,
       fileFallback: fallbackPreview?.fallback ?? null,
     }
   }
@@ -631,6 +633,7 @@ export function createTeam({ onPluginsChange } = {}) {
         sessionId: prev.fileSessionId ?? null,
         botId: prev.fileBotId ?? null,
         root: prev.fileRoot ?? null,
+        resolvedRoot: prev.fileResolvedRoot ?? null,
         fallback: prev.fileFallback ?? null,
       }
     }
@@ -652,6 +655,7 @@ export function createTeam({ onPluginsChange } = {}) {
       || prev.fileSessionId !== null
       || prev.fileBotId !== null
       || prev.fileRoot !== null
+      || prev.fileResolvedRoot !== null
       || prev.revealDir !== null
       || prev.changes !== null
     if (!changed) return prev
@@ -667,6 +671,7 @@ export function createTeam({ onPluginsChange } = {}) {
       fileSessionId: null,
       fileBotId: null,
       fileRoot: null,
+      fileResolvedRoot: null,
       fileFallback: null,
       revealDir: null,
       changes: null,

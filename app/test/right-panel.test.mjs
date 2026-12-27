@@ -6062,6 +6062,8 @@ test('R4 P1: string-form openFile stamps active Bot sessionId/botId and Workspac
     const privRelEntry = rpPrivRel.previews[rpPrivRel.tab]
     assert.equal(privRelEntry.root, null, 'relative openFile keeps root null for primary workspace resolution')
     assert.equal(privRelEntry.resolvedRoot, '/work/private', 'relative openFile records effectiveRoot in resolvedRoot')
+    assert.equal(rpPrivRel.fileRoot, null)
+    assert.equal(rpPrivRel.fileResolvedRoot, '/work/private', 'syncActivePreviewFields must mirror resolvedRoot into fileResolvedRoot')
     assert.equal(privRelEntry.sessionId, 'bot-priv')
     assert.equal(privRelEntry.botId, 'bot-priv')
     assert.equal(privRelEntry.fallback, privFallback)

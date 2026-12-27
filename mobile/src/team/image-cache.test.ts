@@ -626,3 +626,22 @@ test('fetchChatImageEntry holds handoff ref across concurrent Web LRU eviction a
     clearAllImageCaches()
   }
 })
+
+test('fetchMarkdownImage rejects with ImageCacheInvalidatedError even on empty SVG payload when cacheGen advances', async () => {
+  clearAllImageCaches()
+  let release!: () => void
+  const pending = fetchMarkdownImage(
+    async () => {
+      await new Promise<void>(resolve => { release = resolve })
+      return { mime: 'image/svg+xml', bytes: '' }
+    },
+    undefined,
+    { sessionId: 's-svg-inv', path: './empty.svg', preview: false },
+    's-svg-inv::./empty.svg',
+  )
+  await new Promise(resolve => setTimeout(resolve, 5))
+  clearAllImageCaches()
+  release()
+  await assert.rejects(pending, isImageCacheInvalidatedError, 'empty SVG after cache clear must reject with ImageCacheInvalidatedError rather than resolving null')
+  clearAllImageCaches()
+})

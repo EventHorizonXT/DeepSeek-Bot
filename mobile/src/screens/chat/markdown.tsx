@@ -369,7 +369,12 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
     const uri = dataRead?.photo === undefined ? href : photoUri(dataRead.photo)
     return { uri, mime: dataRead?.photo?.mime, bytes: 0, objectUrl: false, at: 0 }
   }, [remote, blockedCleartext, dataUri, href, dataRead])
-  const [loaded, setLoaded] = useState<CachedImage | null>(() => (remote ? remoteEntry : markdownImageCache.get(cacheKey) ?? null))
+  const [loaded, setLoaded] = useState<CachedImage | null>(() => {
+    if (remote) return remoteEntry
+    const hit = markdownImageCache.get(cacheKey)
+    // Avoid binding an unretained Web Blob URL in initial render state before useEffect retains it.
+    return hit !== undefined && !hit.objectUrl ? hit : null
+  })
   const [fullLoaded, setFullLoaded] = useState<CachedImage | null>(null)
   const [failed, setFailed] = useState(false)
   const [aspect, setAspect] = useState<number>(16 / 9)
@@ -377,6 +382,7 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
   const [epoch, setEpoch] = useState(mdImageEpoch)
   const [cacheGen, setCacheGen] = useState(getImageCacheGeneration)
   const lastKeyRef = useRef(cacheKey)
+  const lastGenRef = useRef(cacheGen)
   const loadedHoldRef = useRef<{ entry: CachedImage; release: () => void } | null>(null)
   const fullHoldRef = useRef<{ entry: CachedImage; release: () => void } | null>(null)
   const insets = useSafeAreaInsets()
@@ -417,6 +423,8 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
       return
     }
     const cached = markdownImageCache.get(cacheKey)
+    const genChanged = lastGenRef.current !== cacheGen
+    lastGenRef.current = cacheGen
     if (lastKeyRef.current !== cacheKey) {
       lastKeyRef.current = cacheKey
       holdEntry(loadedHoldRef, cached ?? null)
@@ -426,9 +434,16 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
     } else if (cached !== undefined) {
       holdEntry(loadedHoldRef, cached)
       setLoaded(cached)
+    } else if (genChanged) {
+      holdEntry(loadedHoldRef, null)
+      setLoaded(null)
     }
     if (cached !== undefined && Date.now() - cached.at < MD_IMAGE_TTL_MS) return
-    if (!sessionId || !href) { setFailed(true); return }
+    if (!sessionId || !href) {
+      holdEntry(loadedHoldRef, null)
+      setFailed(true)
+      return
+    }
     let active = true
     void fetchMarkdownImage(call, callBinary, { sessionId, path: href, botId, preview: true, knownRev: cached?.rev }, cacheKey)
       .then(entry => {
@@ -440,6 +455,7 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
           return
         }
         holdEntry(loadedHoldRef, entry)
+        setFailed(false)
         setLoaded(prev => (prev === entry ? prev : entry))
       })
       .catch((err: unknown) => {

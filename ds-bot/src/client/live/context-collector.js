@@ -522,6 +522,7 @@ export function collectWorkspaceContext({ ui, roster, sessionId, browserPages, p
             sessionId: rp.fileSessionId,
             botId: rp.fileBotId,
             root: rp.fileRoot,
+            resolvedRoot: rp.fileResolvedRoot,
           }
         }
       }

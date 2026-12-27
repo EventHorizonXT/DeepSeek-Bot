@@ -515,6 +515,7 @@ export function fetchMarkdownImage(
     }
 
     if (mime === 'image/svg+xml') {
+      if (ownGen !== cacheGen) throw new ImageCacheInvalidatedError()
       const svgBytes = fullBytes
         ?? (rawBinary instanceof Uint8Array
           ? rawBinary
@@ -529,6 +530,7 @@ export function fetchMarkdownImage(
       return entry
     }
 
+    if (ownGen !== cacheGen) throw new ImageCacheInvalidatedError()
     let encoded: { uri: string; objectUrl: boolean; bytes: number; blob?: Blob } | undefined
     if (fullBytes !== undefined) {
       if (fullBytes.byteLength > 0) encoded = bytesToImageUri(fullBytes, mime)

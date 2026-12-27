@@ -6599,8 +6599,11 @@ test('Cascade post-TTS echo window never drops short confirmations or multi-seco
   // Unit assertions on tailOnly vs barge-in mode.
   assert.equal(isLikelyEcho('Yes', 'Say yes to continue.'), true, 'barge-in mode catches short active bleed')
   assert.equal(isLikelyEcho('Yes', 'Say yes to continue.', { tailOnly: true }), false, 'post-TTS tail must never drop short "Yes" confirmation')
+  assert.equal(isLikelyEcho('Restart the server', 'Should I restart the server?', { tailOnly: true }), false, 'post-TTS tail must never drop 3-word confirmation even when it matches the end of the prompt')
   assert.equal(isLikelyEcho('Restart the server', 'Should I restart the server now?', { tailOnly: true }), false, 'post-TTS tail must never drop interior phrase "Restart the server"')
-  assert.equal(isLikelyEcho('unit tests passed cleanly', 'The unit tests passed cleanly.', { tailOnly: true }), true, 'post-TTS tail still drops substantive trailing echo')
+  assert.equal(isLikelyEcho('重启服务器吧', '要重启服务器吧？', { tailOnly: true }), false, 'post-TTS tail must never drop short 6-char CJK confirmation')
+  assert.equal(isLikelyEcho('unit tests passed cleanly', 'The unit tests passed cleanly.', { tailOnly: true }), true, 'post-TTS tail still drops substantive 4-word trailing echo')
+  assert.equal(isLikelyEcho('权限校验的问题修好了', '刚才的权限校验的问题修好了。', { tailOnly: true }), true, 'post-TTS tail still drops substantive >=8-char CJK trailing echo')
 
   setupAudioEnv()
   const prevWin = globalThis.window
@@ -6994,4 +6997,158 @@ test('Cascade browser SpeechRecognition unmute InvalidStateError retry passes ig
     globalThis.cancelAnimationFrame = prevCaf
     if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
   }
+})
+
+test('Cascade preserves armed pendingZeroTextSilence across submitSpoken, arms zero-text debt after running=false, and guards endedAttemptCovers against conflicting turn/step and short covers', async () => {
+  setupAudioEnv()
+  const prevWin = globalThis.window
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevDsBotApp = globalThis.dsBotApp
+  delete globalThis.dsBotApp
+
+  const recognizers = []
+  class FakeRecognition {
+    constructor() { recognizers.push(this) }
+    start() {} stop() {} abort() {}
+  }
+  globalThis.window = { SpeechRecognition: FakeRecognition }
+  Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true })
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  try {
+    const streamListeners = new Set()
+    const spoken = []
+    const session = createCascadeLiveSession({
+      sessionId: 'b-r15-p1',
+      actions: {
+        send: async () => {},
+        synthesizeSpeech: async ({ text }) => { spoken.push(text); return clip() },
+        watchStream: (_sid, fn) => { streamListeners.add(fn); return () => streamListeners.delete(fn) },
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => false,
+    })
+    const emit = (ev, data) => { for (const fn of streamListeners) fn(ev, data) }
+    await session.start()
+
+    // P1-1: Interrupted zero-text attempt ends BEFORE submitSpoken runs -> submitSpoken MUST preserve
+    //       pendingZeroTextSilence so the interrupted attempt's delayed settled message stays swallowed!
+    emit('stream', { sessionId: 'b-r15-p1', attemptId: 'z-early', phase: 'start', turn: 1, step: 0 })
+    session.interrupt()
+    emit('stream', { sessionId: 'b-r15-p1', attemptId: 'z-early', phase: 'end', turn: 1, step: 0 })
+    // Now user speaks a fresh turn via SpeechRecognition (calls submitSpoken while streamInFlight=false, replySilenced=false, pendingZeroTextSilence=true).
+    recognizers[0].onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Check deployment status' } }] })
+    await tick()
+    emit('message', { sessionId: 'b-r15-p1', item: { kind: 'user', seq: 10, turn: 2, text: 'Check deployment status' } })
+    // Delayed unattributed settled message from interrupted Turn 1 Step 0 arrives AFTER submitSpoken & user/message.
+    emit('message', { sessionId: 'b-r15-p1', item: { kind: 'bot', seq: 11, turn: 1, step: 0, text: 'Stale Turn 1 reply.' } })
+    await tick()
+    assert.deepEqual(spoken, [], 'submitSpoken must preserve already-armed pendingZeroTextSilence')
+    // Real Turn 2 reply arrives -> MUST speak!
+    emit('message', { sessionId: 'b-r15-p1', item: { kind: 'bot', seq: 12, turn: 2, step: 0, text: 'Deployment is healthy.' } })
+    await tick()
+    assert.deepEqual(spoken, ['Deployment is healthy.'])
+    FakeAudio.all.at(-1).end()
+    await tick()
+
+    // P1-2: endedAttemptCovers must reject conflicting (turn, step) AND short (<12 char) cover tokens like "OK".
+    spoken.length = 0
+    emit('stream', { sessionId: 'b-r15-p1', attemptId: 'short-A', phase: 'start', turn: 3, step: 0 })
+    emit('stream', { sessionId: 'b-r15-p1', attemptId: 'short-A', text: 'OK.' })
+    emit('stream', { sessionId: 'b-r15-p1', attemptId: 'short-A', phase: 'end', turn: 3, step: 0 })
+    await tick()
+    assert.deepEqual(spoken, ['OK.'])
+    FakeAudio.all.at(-1).end()
+    await tick()
+    // Next attempt starts before short-A settles -> short-A moves to endedAttemptCovers with turn:3, step:0, cover:'OK.'
+    emit('stream', { sessionId: 'b-r15-p1', attemptId: 'short-B', phase: 'start', turn: 3, step: 1 })
+    // Unattributed settled message for (turn: 3, step: 1) starting with "OK." must NOT be hijacked by short-A!
+    emit('message', { sessionId: 'b-r15-p1', item: { kind: 'bot', seq: 20, turn: 3, step: 1, text: 'OK. Starting deployment now.' } })
+    await tick()
+    assert.deepEqual(spoken, ['OK.', 'OK.', 'Starting deployment now.'], 'conflicting (turn, step) must not be hijacked by endedAttemptCovers')
+    while (FakeAudio.all.some(a => !a.paused)) {
+      FakeAudio.all.find(a => !a.paused)?.end()
+      await tick()
+    }
+
+    // Also on turnless feed, a short (<12 char) ended cover "OK." must NOT hijack a longer unrelated reply "OK. All done."
+    spoken.length = 0
+    emit('stream', { sessionId: 'b-r15-p1', attemptId: 'tl-A', phase: 'start' })
+    emit('stream', { sessionId: 'b-r15-p1', attemptId: 'tl-A', text: 'OK.' })
+    emit('stream', { sessionId: 'b-r15-p1', attemptId: 'tl-A', phase: 'end' })
+    await tick()
+    FakeAudio.all.at(-1).end()
+    await tick()
+    emit('stream', { sessionId: 'b-r15-p1', attemptId: 'tl-B', phase: 'start' })
+    emit('message', { sessionId: 'b-r15-p1', item: { kind: 'bot', seq: 21, text: 'OK. All services restarted cleanly.' } })
+    await tick()
+    assert.deepEqual(spoken, ['OK.', 'OK.', 'All services restarted cleanly.'], 'short <12-char cover must not prefix-match a longer unrelated reply')
+    while (FakeAudio.all.some(a => !a.paused)) {
+      FakeAudio.all.find(a => !a.paused)?.end()
+      await tick()
+    }
+
+    // P1-3: Zero-text interrupted attempt gets syncRunning(false) BEFORE phase:'end' -> steer's own
+    //       user/message arrives -> must arm pendingZeroTextSilence before clearing replySilenced so
+    //       the interrupted attempt's delayed settled message is STILL swallowed!
+    spoken.length = 0
+    session.syncRunning(true)
+    emit('stream', { sessionId: 'b-r15-p1', attemptId: 'run-zero', phase: 'start', turn: 5, step: 0 })
+    recognizers[0].onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Wait, check staging instead' } }] })
+    await tick()
+    // running flips false BEFORE stream phase:'end' arrives.
+    session.syncRunning(false)
+    // Steer's own committed user/message arrives while streamInFlight === false and replySilenced === true.
+    emit('message', { sessionId: 'b-r15-p1', item: { kind: 'user', seq: 30, turn: 6, text: 'Wait, check staging instead' } })
+    // Interrupted zero-text attempt's unattributed settled message arrives (turnless or turn 5 step 0) -> MUST be swallowed!
+    emit('message', { sessionId: 'b-r15-p1', item: { kind: 'bot', seq: 31, text: 'Stale pre-steer answer that must stay silent.' } })
+    await tick()
+    assert.deepEqual(spoken, [], 'user/message after running=false must arm pendingZeroTextSilence before clearing replySilenced')
+    // Real steered Turn 6 reply arrives -> MUST speak!
+    emit('message', { sessionId: 'b-r15-p1', item: { kind: 'bot', seq: 32, turn: 6, step: 0, text: 'Staging checks look green.' } })
+    await tick()
+    assert.deepEqual(spoken, ['Staging checks look green.'])
+
+    session.stop()
+  } finally {
+    globalThis.window = prevWin
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+    if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+  }
+})
+
+test('collectWorkspaceContext uses rp.fileResolvedRoot on legacy rp.file fallback to block Private Bot paths', () => {
+  const roster = {
+    bots: [
+      { id: 'bot-pub', sessionId: 'bot-pub', name: 'Public', workDir: '/work/public' },
+      { id: 'bot-priv', sessionId: 'bot-priv', name: 'Private', private: true, workDir: '/shared/private' },
+    ],
+    byId: {
+      'bot-pub': { id: 'bot-pub', sessionId: 'bot-pub', name: 'Public', workDir: '/work/public' },
+      'bot-priv': { id: 'bot-priv', sessionId: 'bot-priv', name: 'Private', private: true, workDir: '/shared/private' },
+    },
+  }
+  const blocked = collectWorkspaceContext({
+    sessionId: 'bot-pub',
+    roster,
+    ui: {
+      details: true,
+      view: 'workspace',
+      rightPanel: {
+        tab: 'preview',
+        file: 'private/secret.md',
+        fileSessionId: 'bot-pub',
+        fileBotId: 'bot-pub',
+        fileRoot: null,
+        fileResolvedRoot: '/shared',
+      },
+    },
+    panelVisible: true,
+  })
+  assert.equal(blocked?.filePath, undefined, 'rp.file fallback must use fileResolvedRoot so /shared/private/secret.md is blocked')
 })

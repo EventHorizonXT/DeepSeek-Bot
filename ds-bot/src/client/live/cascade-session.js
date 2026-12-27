@@ -330,6 +330,9 @@ export function createCascadeLiveSession({
     // unsettled Turn 1 reply to drop when an assistant stream is actually in flight
     // (not merely when tools are running with no open assistant stream).
     const priorInFlight = streamInFlight || activeReplyTurn || replySilenced
+    const hadZeroTextSilence = pendingZeroTextSilence
+    const priorZeroTextMeta = pendingZeroTextMeta
+    const priorSilencedId = silencedAttemptId
     const priorAttempt = activeAttemptId ?? lastEndedAttempt?.id ?? silencedAttemptId
     const priorMeta = activeAttemptId !== null ? activeAttemptMeta : (lastEndedAttempt?.meta ?? null)
     const priorRaw = lastStreamRaw
@@ -358,10 +361,18 @@ export function createCascadeLiveSession({
     } else {
       replySilenced = false
       const hadUnsettledAttempt = activeAttemptId !== null || lastEndedAttempt !== null || Boolean(priorCover)
-      silencedAttemptId = hadUnsettledAttempt ? priorAttempt : null
+      silencedAttemptId = hadUnsettledAttempt ? priorAttempt : (hadZeroTextSilence ? priorSilencedId : null)
       if (hadUnsettledAttempt) retireAttempt(priorAttempt, priorCover, priorMeta)
       silencedCoverText = priorCover
-      clearZeroTextSilence()
+      // Preserve an already-armed zero-text silence debt (from an interrupted zero-text
+      // attempt whose phase:'end' already ran before submitSpoken) so its delayed settled
+      // message is still suppressed until settled or proven newer.
+      if (hadZeroTextSilence && !hadUnsettledAttempt) {
+        pendingZeroTextSilence = true
+        pendingZeroTextMeta = priorZeroTextMeta
+      } else {
+        clearZeroTextSilence()
+      }
       steerUserMessageSeq = null
       sawSteerUserMessage = false
       awaitingNewAttempt = false
@@ -631,6 +642,18 @@ export function createCascadeLiveSession({
         sawSteerUserMessage = false
       }
       if (!streamInFlight) {
+        if (replySilenced && !hadSteerUser) {
+          // If a zero-text interrupted attempt lost streamInFlight via syncRunning(false)
+          // before phase:'end', transfer suppression to one-shot pendingZeroTextSilence
+          // before clearing replySilenced on the steer's own committed user/message.
+          const hasSilencedCover = Boolean(
+            silencedCoverText
+            || (silencedAttemptId !== null && retiredAttempts.get(silencedAttemptId)?.cover),
+          )
+          if (!hasSilencedCover && !pendingZeroTextSilence) {
+            armZeroTextSilence(silencedAttemptId)
+          }
+        }
         if (lastEndedAttempt !== null && streamedCoverText) {
           recordEndedAttemptCover(
             lastEndedAttempt.id,
@@ -705,13 +728,12 @@ export function createCascadeLiveSession({
                 && lastUserMessageTurn !== null && msgTurn < lastUserMessageTurn
               if (!olderBySeq && !olderByTurn) continue
             }
+            const turnConflict = msgTurn !== null && ended.turn !== null && msgTurn !== ended.turn
+            const stepConflict = msgStep !== null && ended.step !== null && msgStep !== ended.step
+            if (turnConflict || stepConflict) continue
             const metaMatch = msgTurn !== null && ended.turn !== null && msgTurn === ended.turn
               && msgStep !== null && ended.step !== null && msgStep === ended.step
-            const coverMatch = Boolean(canonicalPreview) && Boolean(ended.cover) && (
-              ended.cover.includes(canonicalPreview)
-              || canonicalPreview.startsWith(ended.cover)
-              || matchesRetiredCover(ended.cover, cleanPreview)
-            )
+            const coverMatch = Boolean(cleanPreview) && Boolean(ended.cover) && matchesRetiredCover(ended.cover, cleanPreview)
             if (metaMatch || coverMatch) {
               matchedEndedId = endedId
               break

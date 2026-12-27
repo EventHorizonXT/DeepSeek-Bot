@@ -204,10 +204,10 @@ export function isLikelyEcho(transcript, spokenWindow, { tailOnly = false } = {}
   if (tailOnly) {
     const hasCjk = ECHO_CJK.test(heard)
     if (hasCjk) {
-      if (heard.length < 6) return false
+      if (heard.length < 8) return false
     } else {
       const words = String(transcript ?? '').trim().split(/\s+/).filter(Boolean)
-      if (heard.length < 10 || words.length < 3) return false
+      if (heard.length < 20 || words.length < 4) return false
     }
     if (spoken.endsWith(heard)) return true
     if (heard.length < Math.ceil(spoken.length * 0.75)) return false
