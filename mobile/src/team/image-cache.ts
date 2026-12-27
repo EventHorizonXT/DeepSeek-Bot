@@ -467,7 +467,7 @@ export function fetchMarkdownImage(
     let cached = markdownImageCache.get(cacheKey)
     // If the cached entry was LRU-evicted while our conditional request was in flight,
     // re-fetch once without knownRev so we never turn an unchanged response into a broken image.
-    if (meta.unchanged === true && cached === undefined && params.knownRev !== undefined) {
+    if (meta.unchanged === true && (cached === undefined || (cached.uri === undefined && cached.svg === undefined)) && params.knownRev !== undefined) {
       const retried = await runOnce(undefined)
       if (ownGen !== cacheGen) throw new ImageCacheInvalidatedError()
       meta = retried.meta

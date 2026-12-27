@@ -953,7 +953,17 @@ export function createTeam({ onPluginsChange } = {}) {
           const entryCanon = canonicalPreviewPath(entry.path, entryRoot)
           return entryCanon !== '' && entryCanon === targetCanon
         })
-        const tabId = matchedExisting?.id ?? previewTabIdFor(target, explicitBotId ? `${explicitSessionId ?? activeSid ?? ''}:${explicitBotId}` : explicitSessionId, effectiveRoot)
+        const baseTabId = previewTabIdFor(target, explicitBotId ? `${explicitSessionId ?? activeSid ?? ''}:${explicitBotId}` : explicitSessionId, effectiveRoot)
+        const occupying = currentPanel?.previews?.[baseTabId] ?? null
+        const occupiedByOther = occupying !== null && (
+          (occupying.sessionId ?? null) !== fileSessionId
+          || (occupying.botId ?? null) !== fileBotId
+        )
+        const tabId = matchedExisting?.id ?? (
+          occupiedByOther
+            ? previewTabIdFor(target, fileBotId ? `${fileSessionId ?? activeSid ?? ''}:${fileBotId}` : fileSessionId, effectiveRoot)
+            : baseTabId
+        )
         openWorkspaceTab(tabId, (prev) => {
           const rawPrev = prev.previews?.[tabId] ?? null
           const prevEntry = rawPrev !== null

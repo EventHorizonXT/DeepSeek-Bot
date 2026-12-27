@@ -8715,7 +8715,7 @@ export function install(rt) {
     if (botId === undefined) return undefined
     return rt.chatOf?.(botId) === sessionId ? botId : undefined
   }
-  const previewText = item => String(stripLiveVoiceHeader(item.text || '') || item.title || item.texts?.join(' ') || (Array.isArray(item.presented) ? item.presented.map(file => presentedFileName(file.path)).join(', ') : '') || (Array.isArray(item.files) ? item.files.map(file => file.name).filter(Boolean).join(', ') : '')).replace(/\s+/g, ' ').trim()
+  const previewText = item => String((item.kind === 'user' ? stripLiveVoiceHeader(item.text || '') : (item.text || '')) || item.title || item.texts?.join(' ') || (Array.isArray(item.presented) ? item.presented.map(file => presentedFileName(file.path)).join(', ') : '') || (Array.isArray(item.files) ? item.files.map(file => file.name).filter(Boolean).join(', ') : '')).replace(/\s+/g, ' ').trim()
   const isBotReplyItem = item => item.kind === 'bot' || (item.kind === 'view' && item.pending !== true)
   const positiveTurn = value => (typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined)
   const nonNegativeNumber = value => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined)

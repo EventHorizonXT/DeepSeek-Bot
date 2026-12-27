@@ -576,7 +576,7 @@ export function createStreamingSpeechQueue({
           for (let i = 0; i < Math.min(lookahead, queue.length); i += 1) startSynth(queue[i])
           onState?.('speaking', item.text)
           const played = await playClip(res.clip, item.abort.signal)
-          playing = false
+          if (own === generation) playing = false
           activeControllers.delete(item.abort)
           if (own !== generation || played === 'aborted') { outcome = 'aborted'; break }
           if (played === 'failed') { outcome = 'failed'; break }
@@ -586,7 +586,7 @@ export function createStreamingSpeechQueue({
           playing = true
           onState?.('speaking', item.text)
           const played = await playSystemChunk(item.text, { signal: abort.signal, rate: systemRate, voiceURI: systemVoiceURI })
-          playing = false
+          if (own === generation) playing = false
           activeControllers.delete(abort)
           if (own !== generation || played === 'aborted') { outcome = 'aborted'; break }
           if (played === 'failed') { outcome = 'failed'; break }

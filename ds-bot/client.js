@@ -53607,7 +53607,7 @@ function createStreamingSpeechQueue({
           for (let i = 0; i < Math.min(lookahead, queue2.length); i += 1) startSynth(queue2[i]);
           onState?.("speaking", item.text);
           const played = await playClip(res.clip, item.abort.signal);
-          playing = false;
+          if (own === generation) playing = false;
           activeControllers.delete(item.abort);
           if (own !== generation || played === "aborted") {
             outcome = "aborted";
@@ -53623,7 +53623,7 @@ function createStreamingSpeechQueue({
           playing = true;
           onState?.("speaking", item.text);
           const played = await playSystemChunk(item.text, { signal: abort.signal, rate: systemRate, voiceURI: systemVoiceURI });
-          playing = false;
+          if (own === generation) playing = false;
           activeControllers.delete(abort);
           if (own !== generation || played === "aborted") {
             outcome = "aborted";
@@ -120429,6 +120429,7 @@ function createCascadeLiveSession({
   };
   let turnTtsFailed = false;
   let queueCycle = 0;
+  let pendingEndedFinish = false;
   let lastStreamRaw = "";
   let streamedCoverText = "";
   let streamedCoverSeq = null;
@@ -120497,6 +120498,7 @@ function createCascadeLiveSession({
   };
   const stopPlayback = ({ silenceCurrent = false, at: at3 = nowMs() } = {}) => {
     queueCycle += 1;
+    pendingEndedFinish = false;
     const prev = speechQueue;
     if (phase === "speaking" || prev?.isPlaying?.() === true) {
       lastSpokeAt = at3;
@@ -120820,7 +120822,9 @@ function createCascadeLiveSession({
           return;
         }
         const endedUnspoken = replySilenced || awaitingNewAttempt || turnTtsFailed || muted || suspendedByReadAloud || recordingUtterance || SILENT_SENTINEL.test(lastStreamRaw);
-        if (!endedUnspoken && activeReplyTurn) {
+        const spokeDuringAttempt = !endedUnspoken && activeReplyTurn;
+        if (spokeDuringAttempt) {
+          pendingEndedFinish = false;
           const tail = splitter.flush();
           streamedCoverText = splitter.spokenSoFar();
           streamedCoverSeq = null;
@@ -120829,6 +120833,18 @@ function createCascadeLiveSession({
           if (tail.length > 0) {
             const q2 = ensureQueue();
             if (q2) for (const sentence of tail) q2.enqueue(sentence);
+          }
+        } else if (pendingEndedFinish) {
+          pendingEndedFinish = false;
+          const q2 = speechQueue;
+          if (q2) {
+            const ownCycle = ++queueCycle;
+            void q2.finish().then((outcome) => {
+              if (!active || outcome === "aborted" || speechQueue !== q2 || ownCycle !== queueCycle || q2.isActive() || q2.isBusy()) return;
+              if (!recordingUtterance && (phase === "speaking" || phase === "thinking")) {
+                emitPhase(muted ? "muted" : getRunning?.() === true ? "thinking" : "listening");
+              }
+            });
           }
         }
         streamInFlight = false;
@@ -121049,6 +121065,7 @@ function createCascadeLiveSession({
           if (q2) {
             for (const sentence of endedRemaining) q2.enqueue(sentence);
             if (!newerAttemptActive) {
+              pendingEndedFinish = false;
               if (msgSeq !== null) activeMessageSeq = msgSeq;
               const ownCycle = ++queueCycle;
               void q2.finish().then((outcome) => {
@@ -121057,6 +121074,8 @@ function createCascadeLiveSession({
                   emitPhase(muted ? "muted" : getRunning?.() === true ? "thinking" : "listening");
                 }
               });
+            } else {
+              pendingEndedFinish = true;
             }
           }
         }

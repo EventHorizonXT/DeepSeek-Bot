@@ -1597,9 +1597,19 @@ export function install(rt) {
       scanning: scanning !== undefined,
     }
     if (includeMeta === true) {
-      const baseMetaFilter = ownerFilter !== undefined
-        ? (ownerFilter.sessions !== undefined ? { sessions: ownerFilter.sessions } : { excludeSessions: ownerFilter.excludeSessions })
-        : (excludeAgents && agentSessions.size > 0 ? { excludeSessions: agentSessions } : undefined)
+      const mergeExcluded = (filter) => {
+        if (!excludeAgents || agentSessions.size === 0) return filter
+        if (filter === undefined) return { excludeSessions: agentSessions }
+        const merged = filter.excludeSessions !== undefined
+          ? new Set([...filter.excludeSessions, ...agentSessions])
+          : agentSessions
+        return { ...filter, excludeSessions: merged }
+      }
+      const baseMetaFilter = mergeExcluded(
+        ownerFilter !== undefined
+          ? (ownerFilter.sessions !== undefined ? { sessions: ownerFilter.sessions } : { excludeSessions: ownerFilter.excludeSessions })
+          : undefined,
+      )
       const min = book.minSlot(baseMetaFilter)
       view.firstHour = min === null ? null : hourOf(min * SLOT_MS)
       const modelTotals = Object.create(null)
@@ -1615,7 +1625,9 @@ export function install(rt) {
         const key = metaFocus.slice('owner:'.length)
         if ((!excludeAgents || !isAgentOwnerKey(key)) && (!hasOwner || key === ownerKey)) {
           focusOwner = { key, ...(hasOwner ? ownerFilter : resolveOwnerFilter(key)) }
-          metaFilter = focusOwner.sessions !== undefined ? { sessions: focusOwner.sessions } : { excludeSessions: focusOwner.excludeSessions }
+          metaFilter = mergeExcluded(
+            focusOwner.sessions !== undefined ? { sessions: focusOwner.sessions } : { excludeSessions: focusOwner.excludeSessions },
+          )
         }
       } else if (metaFocus !== null && metaFocus.startsWith('model:')) {
         const key = metaFocus.slice('model:'.length)

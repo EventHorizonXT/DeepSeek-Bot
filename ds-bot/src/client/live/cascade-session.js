@@ -82,6 +82,7 @@ export function createCascadeLiveSession({
   }
   let turnTtsFailed = false
   let queueCycle = 0
+  let pendingEndedFinish = false
   let lastStreamRaw = ''
   let streamedCoverText = ''
   let streamedCoverSeq = null
@@ -163,6 +164,7 @@ export function createCascadeLiveSession({
     // Detach speechQueue BEFORE calling stop() so synchronous onState('idle') callbacks
     // from the stopped queue can never re-enter flushAnnouncement() and orphan a live queue.
     queueCycle += 1
+    pendingEndedFinish = false
     const prev = speechQueue
     if (phase === 'speaking' || prev?.isPlaying?.() === true) {
       lastSpokeAt = at
@@ -529,7 +531,9 @@ export function createCascadeLiveSession({
           return
         }
         const endedUnspoken = replySilenced || awaitingNewAttempt || turnTtsFailed || muted || suspendedByReadAloud || recordingUtterance || SILENT_SENTINEL.test(lastStreamRaw)
-        if (!endedUnspoken && activeReplyTurn) {
+        const spokeDuringAttempt = !endedUnspoken && activeReplyTurn
+        if (spokeDuringAttempt) {
+          pendingEndedFinish = false
           const tail = splitter.flush()
           streamedCoverText = splitter.spokenSoFar()
           streamedCoverSeq = null
@@ -538,6 +542,18 @@ export function createCascadeLiveSession({
           if (tail.length > 0) {
             const q = ensureQueue()
             if (q) for (const sentence of tail) q.enqueue(sentence)
+          }
+        } else if (pendingEndedFinish) {
+          pendingEndedFinish = false
+          const q = speechQueue
+          if (q) {
+            const ownCycle = ++queueCycle
+            void q.finish().then((outcome) => {
+              if (!active || outcome === 'aborted' || speechQueue !== q || ownCycle !== queueCycle || q.isActive() || q.isBusy()) return
+              if (!recordingUtterance && (phase === 'speaking' || phase === 'thinking')) {
+                emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
+              }
+            })
           }
         }
         streamInFlight = false
@@ -814,6 +830,7 @@ export function createCascadeLiveSession({
             // this shared speechQueue at any moment, do NOT overwrite activeMessageSeq, bump
             // queueCycle, or call q.finish() (which marks ended=true on the shared queue).
             if (!newerAttemptActive) {
+              pendingEndedFinish = false
               if (msgSeq !== null) activeMessageSeq = msgSeq
               const ownCycle = ++queueCycle
               void q.finish().then((outcome) => {
@@ -822,6 +839,8 @@ export function createCascadeLiveSession({
                   emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
                 }
               })
+            } else {
+              pendingEndedFinish = true
             }
           }
         }
