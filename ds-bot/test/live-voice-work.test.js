@@ -6406,3 +6406,64 @@ test('OpenAI Realtime bridge tool completion sends function_call_output but skip
     if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
   }
 })
+
+test('Cascade retired stream phase:end clears activeAttemptId so next attempt phase:start does not cut off interim work announcement', async () => {
+  setupAudioEnv()
+  const prevWin = globalThis.window
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevDsBotApp = globalThis.dsBotApp
+  delete globalThis.dsBotApp
+
+  const recognizers = []
+  class FakeRecognition { constructor() { recognizers.push(this) } start() {} stop() {} abort() {} }
+  globalThis.window = { SpeechRecognition: FakeRecognition }
+  Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true })
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  try {
+    const streamListeners = new Set()
+    const spoken = []
+    const session = createCascadeLiveSession({
+      sessionId: 'b-ann',
+      actions: {
+        send: async () => {},
+        synthesizeSpeech: async ({ text }) => { spoken.push(text); return clip() },
+        watchStream: (_sid, fn) => { streamListeners.add(fn); return () => streamListeners.delete(fn) },
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => true,
+    })
+    const emit = (ev, data) => { for (const fn of streamListeners) fn(ev, data) }
+    await session.start()
+
+    // 1. Attempt a1 starts -> user interrupts (retiring a1 while activeAttemptId === 'a1') -> a1 emits phase:'end'.
+    emit('stream', { sessionId: 'b-ann', attemptId: 'ann-a1', phase: 'start', turn: 1, step: 0 })
+    emit('stream', { sessionId: 'b-ann', attemptId: 'ann-a1', text: 'Interrupted sentence.' })
+    session.interrupt()
+    emit('stream', { sessionId: 'b-ann', attemptId: 'ann-a1', phase: 'end', turn: 1, step: 0 })
+    await tick()
+
+    // 2. An interim verbal work announcement begins playing before Attempt a2 starts.
+    session.notifyWorkEvent('Worker finished indexing.')
+    await tick()
+    assert.deepEqual(spoken, ['Worker finished indexing.'])
+    const annClip = FakeAudio.all.at(-1)
+    assert.equal(annClip.paused, false, 'interim work announcement is playing')
+
+    // 3. Attempt a2 emits phase:'start' -> MUST NOT see stale activeAttemptId='ann-a1' or call stopPlayback()!
+    emit('stream', { sessionId: 'b-ann', attemptId: 'ann-a2', phase: 'start', turn: 2, step: 0 })
+    assert.equal(annClip.paused, false, 'new attempt phase:start after retired attempt end must NOT cut off interim announcement')
+
+    annClip.end()
+    session.stop()
+  } finally {
+    globalThis.window = prevWin
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+    if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+  }
+})

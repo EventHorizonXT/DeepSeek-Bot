@@ -2753,16 +2753,23 @@ test('P2-18: plugin-mode paired browsers filter Classic DSH Agent owners and row
     ],
     kinds: ['agent-turn', 'chat', 'group'],
     rows: [
-      ['2026-12-25 10', 0, 0, 0, 100, 0, 0, 50, 1],
+      ['2026-12-24 09', 0, 0, 0, 100, 0, 0, 50, 1],
       ['2026-12-25 10', 1, 1, 1, 200, 10, 0, 80, 2],
       ['2026-12-25 11', 2, 0, 0, 300, 0, 0, 90, 3],
       ['2026-12-25 11', 3, 1, 2, 400, 20, 5, 120, 4],
     ],
+    firstHour: '2026-12-24 09',
+    modelTotals: { 'anthropic/agent-only': 540, 'deepseek/chat': 835 },
+    dailyTotals: { '2026-12-24': 150, '2026-12-25': 1225 },
+    activeDays: ['2026-12-24', '2026-12-25'],
+    metaFocus: 'owner:agent:a1',
     now: '2026-12-25 12',
     scanning: false,
   }
 
-  // Unit check: sanitizeUsageForBrowser drops agent owners & rows, drops agent-only models/kinds, and remaps indices cleanly.
+  // Unit check: sanitizeUsageForBrowser drops agent owners & rows, drops agent-only models/kinds,
+  // remaps indices cleanly, recomputes dailyTotals/activeDays/modelTotals/firstHour from non-agent rows,
+  // and clears metaFocus targeting a stripped agent owner or agent-only model.
   const sanitized = sanitizeUsageForBrowser(usageFixture)
   assert.deepEqual(sanitized.owners.map(o => o.key), ['m1', 'room:r1'])
   assert.deepEqual(sanitized.models.map(m => m.key), ['deepseek/chat'])
@@ -2771,6 +2778,21 @@ test('P2-18: plugin-mode paired browsers filter Classic DSH Agent owners and row
     ['2026-12-25 10', 0, 0, 0, 200, 10, 0, 80, 2],
     ['2026-12-25 11', 1, 0, 1, 400, 20, 5, 120, 4],
   ])
+  assert.equal(sanitized.firstHour, '2026-12-25 10')
+  assert.deepEqual({ ...sanitized.dailyTotals }, { '2026-12-25': 835 })
+  assert.deepEqual(sanitized.activeDays, ['2026-12-25'])
+  assert.deepEqual({ ...sanitized.modelTotals }, { 'deepseek/chat': 835 })
+  assert.equal(sanitized.metaFocus, null)
+
+  // Agent-only model metaFocus is also cleared, while a valid kept non-agent owner focus is preserved and scoped.
+  const agentModelFocus = sanitizeUsageForBrowser({ ...usageFixture, metaFocus: 'model:anthropic/agent-only' })
+  assert.equal(agentModelFocus.metaFocus, null)
+  assert.deepEqual({ ...agentModelFocus.dailyTotals }, { '2026-12-25': 835 })
+
+  const validOwnerFocus = sanitizeUsageForBrowser({ ...usageFixture, metaFocus: 'owner:m1' })
+  assert.equal(validOwnerFocus.metaFocus, 'owner:m1')
+  assert.deepEqual({ ...validOwnerFocus.dailyTotals }, { '2026-12-25': 290 })
+  assert.deepEqual(validOwnerFocus.activeDays, ['2026-12-25'])
 
   // End-to-end via callBot: plugin-mode browser gets filtered usage, while phone and desktop-app browser keep Classic Agents.
   for (const ownWindow of [false, true]) {

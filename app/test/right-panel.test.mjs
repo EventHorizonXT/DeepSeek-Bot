@@ -6080,6 +6080,34 @@ test('R4 P1: string-form openFile stamps active Bot sessionId/botId and Workspac
     assert.equal(pubAbsEntry.botId, 'bot-pub')
     assert.equal(pubAbsEntry.root, null, 'must not inherit bot-priv root across session owners')
     assert.equal(pubAbsEntry.fallback, null, 'must not inherit bot-priv fallback across session owners')
+
+    // saveSessionWorkspace & loadSavedWorkspaceMap must persist and restore resolvedRoot across
+    // session switches and full app reloads (recreating createTeam from localStorage).
+    baseTeam.actions.openSession('bot-priv')
+    const rpPrivAfterSwitch = uiProbe.render().props
+    const switchedRelEntry = Object.values(rpPrivAfterSwitch.previews).find(p => p.path === 'notes.md')
+    assert.equal(switchedRelEntry?.resolvedRoot, '/work/private', 'resolvedRoot must survive switching sessions via saveSessionWorkspace')
+
+    const persistedRaw = storageMap.get('dsb.workspace.tabs.v1')
+    assert.ok(persistedRaw, 'workspace tabs should be persisted to localStorage')
+    const persisted = JSON.parse(persistedRaw)
+    const savedPrivRel = Object.values(persisted['bot-priv']?.previews ?? {}).find(p => p.path === 'notes.md')
+    assert.equal(savedPrivRel?.root, null)
+    assert.equal(savedPrivRel?.resolvedRoot, '/work/private', 'saveSessionWorkspace must persist resolvedRoot')
+
+    const reloadedTeam = createTeam()
+    const reloadedProbe = mount(() => ({ type: 'probe', props: reloadedTeam.hooks.useUi(s => s.rightPanel) }), {})
+    try {
+      await reloadedTeam.actions.refreshLocale()
+      reloadedTeam.actions.openFiles()
+      reloadedTeam.actions.openSession('bot-priv')
+      const rpReloaded = reloadedProbe.render().props
+      const reloadedRelEntry = Object.values(rpReloaded.previews).find(p => p.path === 'notes.md')
+      assert.equal(reloadedRelEntry?.root, null)
+      assert.equal(reloadedRelEntry?.resolvedRoot, '/work/private', 'resolvedRoot must survive reload via loadSavedWorkspaceMap')
+    } finally {
+      reloadedProbe.unmount()
+    }
   } finally {
     body?.unmount()
     uiProbe.unmount()

@@ -447,6 +447,7 @@ export function createTeam({ onPluginsChange } = {}) {
             sessionId: typeof meta.sessionId === 'string' && meta.sessionId !== '' ? meta.sessionId : null,
             botId: typeof meta.botId === 'string' && meta.botId !== '' ? meta.botId : null,
             root: typeof meta.root === 'string' && meta.root !== '' ? meta.root : null,
+            resolvedRoot: typeof meta.resolvedRoot === 'string' && meta.resolvedRoot !== '' ? meta.resolvedRoot : null,
             fallback: null,
           }
         }
@@ -498,6 +499,7 @@ export function createTeam({ onPluginsChange } = {}) {
         sessionId: typeof entry.sessionId === 'string' && entry.sessionId !== '' ? entry.sessionId : null,
         botId: typeof entry.botId === 'string' && entry.botId !== '' ? entry.botId : null,
         root: typeof entry.root === 'string' && entry.root !== '' ? entry.root : null,
+        resolvedRoot: typeof entry.resolvedRoot === 'string' && entry.resolvedRoot !== '' ? entry.resolvedRoot : null,
         fallback: null,
       }
     }

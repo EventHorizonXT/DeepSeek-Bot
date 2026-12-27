@@ -441,6 +441,7 @@ export function fetchMarkdownImage(
   }
 
   const ownGen = cacheGen
+  let releaseHandoff: (() => void) | undefined
   const promise = runBounded(async () => {
     let { meta, rawBinary } = await runOnce(params.knownRev)
     if (ownGen !== cacheGen) return null
@@ -531,13 +532,24 @@ export function fetchMarkdownImage(
     }
     if (ownGen !== cacheGen) {
       revokeNow(entry)
+      entry.uri = undefined
       return null
     }
+    // Hold a brief handoff reference across promise settlement so concurrent LRU eviction
+    // cannot revoke a newly created Blob URL before callers' `.then()` runs `retainImageEntry`.
+    if (entry.objectUrl) releaseHandoff = retainImageEntry(entry)
     markdownImageCache.set(cacheKey, entry)
     return entry
   }).finally(() => {
     if (inFlightMarkdown.get(flightKey) === promise) inFlightMarkdown.delete(flightKey)
   })
+  const clearHandoff = () => {
+    if (releaseHandoff === undefined) return
+    const release = releaseHandoff
+    releaseHandoff = undefined
+    release()
+  }
+  void promise.then(() => { queueMicrotask(clearHandoff) }, clearHandoff)
 
   inFlightMarkdown.set(flightKey, promise)
   return promise

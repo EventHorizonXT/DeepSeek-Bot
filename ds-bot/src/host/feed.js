@@ -621,6 +621,7 @@ export function install(rt) {
       localListeners.clear()
       taps.clear()
       writing.clear()
+      recentEndedAttempts.clear()
     }
   }, 'ds-bot: live feed')
 }

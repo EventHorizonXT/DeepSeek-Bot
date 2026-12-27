@@ -640,13 +640,25 @@ export function sanitizeUsageForBrowser(view) {
   if (!isPlainObject(view) || !Array.isArray(view.owners) || !Array.isArray(view.rows)) return view
   const ownerMap = new Map()
   const owners = []
+  const keptOwnerKeys = new Set()
   for (let i = 0; i < view.owners.length; i += 1) {
     const entry = view.owners[i]
     if (entry?.kind === 'agent' || (typeof entry?.key === 'string' && entry.key.startsWith('agent:'))) continue
     ownerMap.set(i, owners.length)
     owners.push(entry)
+    if (typeof entry?.key === 'string' && entry.key !== '') keptOwnerKeys.add(entry.key)
   }
-  if (owners.length === view.owners.length) return view
+  const strippedAgents = owners.length !== view.owners.length
+  const initialModelKeys = new Set(
+    Array.isArray(view.models)
+      ? view.models.map(entry => entry?.key).filter(key => typeof key === 'string' && key !== '')
+      : [],
+  )
+  const focusInvalid = typeof view.metaFocus === 'string' && (
+    (view.metaFocus.startsWith('owner:') && (view.metaFocus.startsWith('owner:agent:') || !keptOwnerKeys.has(view.metaFocus.slice('owner:'.length))))
+    || (view.metaFocus.startsWith('model:') && Array.isArray(view.models) && !initialModelKeys.has(view.metaFocus.slice('model:'.length)))
+  )
+  if (!strippedAgents && !focusInvalid) return view
   const rows = []
   const usedModels = new Set()
   const usedKinds = new Set()
@@ -688,13 +700,68 @@ export function sanitizeUsageForBrowser(view) {
       if (kindMap.has(row[3])) row[3] = kindMap.get(row[3])
     }
   }
-  return {
+  const keptModelKeys = new Set(
+    Array.isArray(models)
+      ? models.map(entry => entry?.key).filter(key => typeof key === 'string' && key !== '')
+      : [],
+  )
+  const sanitized = {
     ...view,
     owners,
     models,
     kinds,
     rows,
   }
+  // Defense-in-depth when sanitizing an unfiltered view that still included agent rows or
+  // an agent/stripped focus: recompute metadata strictly from kept non-agent rows and clear
+  // metaFocus whenever it points at a stripped owner or model.
+  const recomputeMeta = strippedAgents || focusInvalid
+  if (recomputeMeta && ('dailyTotals' in view || 'activeDays' in view || 'modelTotals' in view || 'firstHour' in view || 'metaFocus' in view)) {
+    let nextMetaFocus = view.metaFocus ?? null
+    if (typeof nextMetaFocus === 'string') {
+      if (nextMetaFocus.startsWith('owner:')) {
+        const key = nextMetaFocus.slice('owner:'.length)
+        if (key.startsWith('agent:') || !keptOwnerKeys.has(key)) nextMetaFocus = null
+      } else if (nextMetaFocus.startsWith('model:')) {
+        const key = nextMetaFocus.slice('model:'.length)
+        if (!keptModelKeys.has(key)) nextMetaFocus = null
+      }
+    }
+    const focusOwnerIdx = typeof nextMetaFocus === 'string' && nextMetaFocus.startsWith('owner:')
+      ? owners.findIndex(entry => entry?.key === nextMetaFocus.slice('owner:'.length))
+      : -1
+    const focusModelIdx = typeof nextMetaFocus === 'string' && nextMetaFocus.startsWith('model:') && Array.isArray(models)
+      ? models.findIndex(entry => entry?.key === nextMetaFocus.slice('model:'.length))
+      : -1
+    const dailyTotals = Object.create(null)
+    const activeDays = new Set()
+    const modelTotals = Object.create(null)
+    let firstHour = null
+    for (const row of rows) {
+      const hour = typeof row[0] === 'string' ? row[0] : ''
+      const total = (Number(row[4]) || 0) + (Number(row[5]) || 0) + (Number(row[6]) || 0) + (Number(row[7]) || 0)
+      if (hour !== '' && (firstHour === null || hour < firstHour)) firstHour = hour
+      if (Array.isArray(models) && Number.isInteger(row[2])) {
+        const modelKey = models[row[2]]?.key
+        if (typeof modelKey === 'string' && modelKey !== '') {
+          modelTotals[modelKey] = (modelTotals[modelKey] ?? 0) + total
+        }
+      }
+      if (focusOwnerIdx >= 0 && row[1] !== focusOwnerIdx) continue
+      if (focusModelIdx >= 0 && row[2] !== focusModelIdx) continue
+      if (total > 0 && hour.length >= 10) {
+        const day = hour.slice(0, 10)
+        activeDays.add(day)
+        dailyTotals[day] = (dailyTotals[day] ?? 0) + total
+      }
+    }
+    if ('dailyTotals' in view) sanitized.dailyTotals = dailyTotals
+    if ('activeDays' in view) sanitized.activeDays = [...activeDays].sort()
+    if ('modelTotals' in view) sanitized.modelTotals = modelTotals
+    if ('firstHour' in view) sanitized.firstHour = firstHour
+    if ('metaFocus' in view) sanitized.metaFocus = nextMetaFocus
+  }
+  return sanitized
 }
 
 export function phoneRoutes(rt) {

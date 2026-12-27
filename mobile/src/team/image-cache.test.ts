@@ -479,6 +479,51 @@ test('fetchChatImageEntry holds handoff ref across concurrent Web LRU eviction a
     assert.deepEqual(gens, [startGen + 1], 'clearAllImageCaches must notify generation subscribers')
     await new Promise(resolve => setTimeout(resolve, 5))
     assert.equal(revoked.includes(unretainedUri), true, 'unretained evicted entry must revoke once handoff drains')
+
+    // 3. fetchMarkdownImage holds the same Web Blob URL handoff reference across immediate LRU eviction.
+    let mdSeenUri: string | undefined
+    let mdRelease: (() => void) | undefined
+    let mdEvictedBeforeThen = false
+    const origMdSet = markdownImageCache.set.bind(markdownImageCache)
+    let mdFlooding = false
+    ;(markdownImageCache as { set: typeof markdownImageCache.set }).set = (k, v) => {
+      origMdSet(k, v)
+      if (!mdFlooding && k === 's-md-lru::./victim.png') {
+        mdFlooding = true
+        for (let i = 1; i <= 64; i += 1) {
+          origMdSet(`s-md-lru::./flood-${i}.png`, {
+            uri: `blob:md-flood-${i}`,
+            mime: 'image/png',
+            bytes: 16,
+            objectUrl: true,
+            isPreview: false,
+            at: Date.now(),
+          })
+        }
+        mdEvictedBeforeThen = v.evicted === true && mdSeenUri === undefined
+        mdFlooding = false
+      }
+    }
+    try {
+      const mdPromise = fetchMarkdownImage(
+        async () => ({ mime: 'image/png', rev: 'r-md-1', bytes: Buffer.from([9, 8, 7]).toString('base64') }),
+        undefined,
+        { sessionId: 's-md-lru', path: './victim.png', preview: false },
+        's-md-lru::./victim.png',
+      )
+      await mdPromise.then((entry) => {
+        mdSeenUri = entry?.uri
+        mdRelease = retainImageEntry(entry)
+      })
+    } finally {
+      ;(markdownImageCache as { set: typeof markdownImageCache.set }).set = origMdSet
+    }
+    assert.equal(mdEvictedBeforeThen, true, 'markdown victim must be evicted strictly before caller .then() runs')
+    assert.ok(mdSeenUri?.startsWith('blob:handoff-'), 'fetchMarkdownImage .then() must receive live non-revoked Blob URL after immediate LRU eviction')
+    await new Promise(resolve => setTimeout(resolve, 5))
+    assert.equal(revoked.includes(mdSeenUri!), false, 'retained markdown Blob URL must not revoke while held')
+    mdRelease!()
+    assert.equal(revoked.includes(mdSeenUri!), true, 'evicted markdown Blob URL must revoke once caller releases')
   } finally {
     unsub()
     URL.createObjectURL = origCreate

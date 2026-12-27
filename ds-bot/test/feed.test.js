@@ -1062,4 +1062,10 @@ test('HTTP feed correlates attemptId onto settled bot messages across steer user
   assert.equal(activeBotFrame.data.item.attemptId, 'att-with-internal-msg', 'internal non-user user/message must not strip active attemptId')
   emitStream(ctx, { agent, frame: { type: 'end', attemptId: 'att-with-internal-msg', outcome: { kind: 'committed', eventType: 'assistant/message', seq: 271 } } })
   assert.equal((await next()).data.phase, 'end')
+
+  // 8. Feed dispose clears recentEndedAttempts alongside writing so disposed instances release memory cleanly.
+  emitStream(ctx, { agent, frame: { type: 'start', attemptId: 'att-before-dispose', turn: 28, step: 1 } })
+  assert.equal((await next()).data.phase, 'start')
+  emitStream(ctx, { agent, frame: { type: 'end', attemptId: 'att-before-dispose', outcome: { kind: 'committed', eventType: 'assistant/message', seq: 281 } } })
+  assert.equal((await next()).data.phase, 'end')
 })

@@ -120354,6 +120354,8 @@ function createCascadeLiveSession({
               covered = rawCovered;
               retireAttempt(incomingId, rawCovered);
             }
+            activeAttemptId = null;
+            activeAttemptMeta = { turn: null, step: null };
           }
           if (covered && silencedAttemptId === incomingId) silencedCoverText = covered;
           if (awaitingNewAttempt && silencedAttemptId === incomingId) {

@@ -1441,7 +1441,7 @@ export function install(rt) {
   }
 
   // Tokens per hour, owner, model, and use, for the browser to sum by day, week, or month.
-  async function usageView({ timeZone, sinceMs, untilMs, ownerKey, focusKey, includeMeta } = {}) {
+  async function usageView({ timeZone, sinceMs, untilMs, ownerKey, focusKey, includeMeta, excludeAgents = false } = {}) {
     if (!disposed) {
       const job = scan().catch(error => rt.warn('ds-bot: usage scan failed: %s', error))
       let timer
@@ -1528,12 +1528,24 @@ export function install(rt) {
       }
       return kindIndex.get(kind)
     }
+    const isAgentOwnerKey = key => typeof key === 'string' && key.startsWith('agent:')
+    const agentSessions = new Set()
+    if (excludeAgents) {
+      for (const [sessionId, entry] of live) {
+        if (isAgentOwnerKey(entry.owner)) agentSessions.add(sessionId)
+      }
+      for (const [sessionId, entry] of stored) {
+        if (!live.has(sessionId) && isAgentOwnerKey(entry.owner)) agentSessions.add(sessionId)
+      }
+    }
     const hasSince = typeof sinceMs === 'number' && Number.isFinite(sinceMs)
     const hasUntil = typeof untilMs === 'number' && Number.isFinite(untilMs)
     const hasOwner = typeof ownerKey === 'string' && ownerKey !== ''
     const startSlot = hasSince ? Math.floor((sinceMs - TZ_MARGIN_MS) / SLOT_MS) : undefined
     const endSlot = hasUntil ? Math.floor((untilMs + TZ_MARGIN_MS) / SLOT_MS) + 1 : undefined
-    const ownerFilter = hasOwner ? resolveOwnerFilter(ownerKey) : undefined
+    const ownerFilter = hasOwner
+      ? (excludeAgents && isAgentOwnerKey(ownerKey) ? { sessions: new Set(), name: '' } : resolveOwnerFilter(ownerKey))
+      : undefined
     const groups = hasSince || hasUntil || hasOwner
       ? book.groupsInRange(startSlot, endSlot, ownerFilter?.sessions)
       : book.groups()
@@ -1541,6 +1553,7 @@ export function install(rt) {
     const buckets = new Map()
     const storedKinds = book.kinds()
     for (const group of groups) {
+      if (excludeAgents && agentSessions.has(group.session)) continue
       if (ownerFilter?.excludeSessions !== undefined && ownerFilter.excludeSessions.has(group.session)) continue
       const kind = group.kind === 'turn' ? (groupSessions.has(group.session) || storedKinds.get(group.session) === 'group' ? 'group' : 'chat') : group.kind
       const row = [hourOf(group.slot * SLOT_MS), ownerOf(group.session), modelOf(group.provider, group.model), kindOf(kind)]
@@ -1566,7 +1579,7 @@ export function install(rt) {
     if (includeMeta === true) {
       const baseMetaFilter = ownerFilter !== undefined
         ? (ownerFilter.sessions !== undefined ? { sessions: ownerFilter.sessions } : { excludeSessions: ownerFilter.excludeSessions })
-        : undefined
+        : (excludeAgents && agentSessions.size > 0 ? { excludeSessions: agentSessions } : undefined)
       const min = book.minSlot(baseMetaFilter)
       view.firstHour = min === null ? null : hourOf(min * SLOT_MS)
       const modelTotals = Object.create(null)
@@ -1580,7 +1593,7 @@ export function install(rt) {
       let metaFilter = baseMetaFilter
       if (metaFocus !== null && metaFocus.startsWith('owner:')) {
         const key = metaFocus.slice('owner:'.length)
-        if (!hasOwner || key === ownerKey) {
+        if ((!excludeAgents || !isAgentOwnerKey(key)) && (!hasOwner || key === ownerKey)) {
           focusOwner = { key, ...(hasOwner ? ownerFilter : resolveOwnerFilter(key)) }
           metaFilter = focusOwner.sessions !== undefined ? { sessions: focusOwner.sessions } : { excludeSessions: focusOwner.excludeSessions }
         }
