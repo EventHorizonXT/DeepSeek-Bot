@@ -53,6 +53,9 @@
     "test": "node scripts/run-tests.mjs",
     "ios:archive": "sh scripts/ios-archive.sh"
   },
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "private": true,
   "license": "Apache-2.0"
 }
