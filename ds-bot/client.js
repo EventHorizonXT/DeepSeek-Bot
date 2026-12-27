@@ -80582,6 +80582,7 @@ function repeatedCallRows(dshDefinition) {
 }
 var stepKey = (turn, step) => `${turn}.${step}`;
 var NO_STEP = stepKey();
+var stepOf = ({ event, location: location2 }) => stepKey(event.data.turn ?? location2.turn?.turn, event.data.step ?? location2.step?.step);
 var asEarlier = (call2, mark2) => ({
   ...call2,
   callId: `${call2.callId}@${mark2}`,
@@ -80593,10 +80594,11 @@ function sameIdCalls(dshDefinition) {
     const call2 = dshDefinition()?.match(event);
     return call2 ? { id: call2.id, role: "start" } : null;
   };
-  const callFor = ({ steps, newest }, { event }) => {
+  const callFor = ({ steps, newest }, next) => {
+    const { event } = next;
     if (event.type === "tool/call") return void 0;
     if (event.type !== "tool/result") return newest;
-    const step = stepKey(event.data.turn, event.data.step);
+    const step = stepOf(next);
     if (!steps.has(step) && newest?.step === NO_STEP) {
       steps.delete(NO_STEP);
       steps.set(step, Object.assign(newest, { step }));
@@ -80607,8 +80609,7 @@ function sameIdCalls(dshDefinition) {
     const definition = dshDefinition();
     let call2 = callFor(state, next);
     if (call2 === void 0) {
-      const { turn = next.location.turn?.turn, step = next.location.step?.step } = next.event.data;
-      call2 = { step: stepKey(turn, step), first: next, state: definition.start(withState(context, void 0), next) };
+      call2 = { step: stepOf(next), first: next, state: definition.start(withState(context, void 0), next) };
       if (next.event.type !== "tool/call") call2.state = definition.update(withState(context, call2.state), next);
       state.steps.set(call2.step, call2);
       state.newest = call2;
@@ -80653,7 +80654,8 @@ function installRepeatedCallRows(uiConversation) {
 function callOf(node, sameId) {
   const root = node?.data?.root;
   if (!root || typeof root !== "object") return null;
-  return sameId?.data.callAt(node.location?.turn?.turn, node.location?.step?.step) ?? root;
+  if (sameId?.kind !== SAME_ID_KIND) return root;
+  return sameId.data.callAt(node.location?.turn?.turn, node.location?.step?.step) ?? root;
 }
 
 // src/shared/text-count.js

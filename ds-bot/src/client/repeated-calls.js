@@ -62,6 +62,7 @@ function repeatedCallRows(dshDefinition) {
 
 const stepKey = (turn, step) => `${turn}.${step}`
 const NO_STEP = stepKey()
+const stepOf = ({ event, location }) => stepKey(event.data.turn ?? location.turn?.turn, event.data.step ?? location.step?.step)
 
 // A form that waits, a request or an approval is looked up by the id of its call, and it is for
 // the newest one. So an earlier call takes an id of its own, as in DS Bot's own chats, and keeps
@@ -80,11 +81,12 @@ function sameIdCalls(dshDefinition) {
     const call = dshDefinition()?.match(event)
     return call ? { id: call.id, role: 'start' } : null
   }
-  const callFor = ({ steps, newest }, { event }) => {
+  const callFor = ({ steps, newest }, next) => {
+    const { event } = next
     if (event.type === 'tool/call') return undefined
     // What a script called does not say in which step, but it runs before the next call does.
     if (event.type !== 'tool/result') return newest
-    const step = stepKey(event.data.turn, event.data.step)
+    const step = stepOf(next)
     // On a page that starts within a script, only its result says where the script ran.
     if (!steps.has(step) && newest?.step === NO_STEP) {
       steps.delete(NO_STEP)
@@ -97,8 +99,7 @@ function sameIdCalls(dshDefinition) {
     const definition = dshDefinition()
     let call = callFor(state, next)
     if (call === undefined) {
-      const { turn = next.location.turn?.turn, step = next.location.step?.step } = next.event.data
-      call = { step: stepKey(turn, step), first: next, state: definition.start(withState(context, undefined), next) }
+      call = { step: stepOf(next), first: next, state: definition.start(withState(context, undefined), next) }
       if (next.event.type !== 'tool/call') call.state = definition.update(withState(context, call.state), next)
       state.steps.set(call.step, call)
       state.newest = call
@@ -146,5 +147,7 @@ export function installRepeatedCallRows(uiConversation) {
 export function callOf(node, sameId) {
   const root = node?.data?.root
   if (!root || typeof root !== 'object') return null
-  return sameId?.data.callAt(node.location?.turn?.turn, node.location?.step?.step) ?? root
+  // Until the first call the start of the keys is not known, and an id may be the key of another node.
+  if (sameId?.kind !== SAME_ID_KIND) return root
+  return sameId.data.callAt(node.location?.turn?.turn, node.location?.step?.step) ?? root
 }

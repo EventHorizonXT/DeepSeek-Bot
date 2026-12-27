@@ -247,6 +247,16 @@ test('an empty id does not break the rows of other ids', () => {
   assert.deepEqual(chat.rows(), ['1.1=11', '1.2=12', '1.3=1', '1.4=2'])
 })
 
+test('a result that does not say its step is with the call of the step it stands in', () => {
+  const s = session()
+  const chat = page()
+  const log = s.turn(1, [['call_0', 11], ['call_0', 12]])
+  for (const { event } of log) if (event.type === 'tool/result') { delete event.data.turn; delete event.data.step }
+  chat.add(log)
+  const node = chat.assembler.snapshot('chat').nodes.values().find(each => each.kind === SAME_ID_KIND)
+  assert.deepEqual([1, 2].map(step => JSON.parse(node.data.callAt(1, step).call.argsRaw).value), [11, 12])
+})
+
 test('the id goes to the newest call, so a waiting card is at one row', () => {
   const s = session()
   const chat = page()
@@ -282,4 +292,5 @@ test('without DS Bot\'s cells, or on a DSH without these events, DSH\'s rows sta
   const root = { callId: 'x', kind: 'tool-result' }
   assert.equal(callOf({ data: { root } }), root)
   assert.equal(callOf({}), null)
+  assert.equal(callOf({ data: { root } }, { kind: 'assistant-step', data: {} }), root, 'another node is not taken for the calls of an id')
 })
