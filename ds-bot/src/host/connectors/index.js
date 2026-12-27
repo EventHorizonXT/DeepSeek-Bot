@@ -666,7 +666,8 @@ export function install(rt) {
   // Starts the one connector the user is connecting. The others keep their tools, and a
   // server that is down does not hold up the answer.
   const startOne = id => enqueue(async () => {
-    if (stopped) return
+    // Mail and X run their own engines; there is no MCP server to start.
+    if (stopped || id === 'mail' || id === 'x') return
     await resolveConnectorSecrets(id)
     await restartMount(id)
   })

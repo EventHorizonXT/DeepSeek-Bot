@@ -207,6 +207,15 @@ test('connecting one server leaves the ones already running alone', async (t) =>
   assert.deepEqual(mounts.map(mount => [mount.config.serverName, mount.disposed === true]), [['one', false], ['two', true], ['two', false]])
 })
 
+test('retrying the mailbox never starts an MCP server', async (t) => {
+  const { ctx, home, mounts, rt } = setup()
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  await call(ctx, 'state', {})
+  rt.state.connectors = { ...rt.state.connectors, mail: { offFor: [] } }
+  await call(ctx, 'connector-retry', { id: 'mail' })
+  assert.deepEqual(mounts, [])
+})
+
 test('deleting GITHUB_TOKEN on the Secrets page unmounts GitHub', async (t) => {
   const realFetch = globalThis.fetch
   t.after(() => { globalThis.fetch = realFetch })
