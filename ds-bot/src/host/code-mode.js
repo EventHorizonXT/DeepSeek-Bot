@@ -956,8 +956,8 @@ export class CodeModeExecutor {
           const agent = exec.agent
           // Clone toolArgs so middleware mutations on nestedExec.arguments never diverge
           // `tool/ptc-dispatch` from its matching `tool/ptc-dispatch-start` payload.
+          const dispatchArgs = cloneToolArgs(toolArgs)
           const nestedArgs = cloneToolArgs(toolArgs)
-          const startArgs = cloneToolArgs(toolArgs)
           const emitInProcessDispatch = (type, data) => {
             try {
               self.ctx.emit?.('ds-bot/ptc-dispatch', {
@@ -976,7 +976,7 @@ export class CodeModeExecutor {
             parentCallId: exec.callId,
             subCallId,
             name: toolName,
-            arguments: startArgs,
+            arguments: cloneToolArgs(dispatchArgs),
           }
           let startAppended = false
           if (agent?.session?.append && self.canAppendToolEvent(agent, originLog)) {
@@ -988,7 +988,10 @@ export class CodeModeExecutor {
             }
           }
           if (!startAppended) {
-            emitInProcessDispatch('tool/ptc-dispatch-start', startData)
+            emitInProcessDispatch('tool/ptc-dispatch-start', {
+              ...startData,
+              arguments: cloneToolArgs(dispatchArgs),
+            })
           }
           const nestedExec = {
             callId: subCallId,
@@ -1038,13 +1041,12 @@ export class CodeModeExecutor {
                 isError: result.isError,
                 content: result.content,
               })
-              const endArgs = cloneToolArgs(toolArgs)
               const endData = {
                 rootCallId,
                 parentCallId: exec.callId,
                 subCallId,
                 name: toolName,
-                arguments: endArgs,
+                arguments: cloneToolArgs(dispatchArgs),
                 isError: result.isError,
                 ...(result.error?.info === undefined ? {} : { error: result.error.info }),
                 content: logged,
@@ -1060,7 +1062,10 @@ export class CodeModeExecutor {
                 }
               }
               if (!endAppended) {
-                emitInProcessDispatch('tool/ptc-dispatch', endData)
+                emitInProcessDispatch('tool/ptc-dispatch', {
+                  ...endData,
+                  arguments: cloneToolArgs(dispatchArgs),
+                })
               }
             } catch (err) {
               self.ctx.logger?.warn?.('ds-bot: ptc-dispatch log failed: %s', err)
@@ -1216,11 +1221,15 @@ export class CodeModeExecutor {
                     throw new Error('Script output exceeded aggregate item or byte limit')
                   }
                 },
-                onImage: (imageBlock) => {
+                onImage: (imageBlock, meta) => {
                   const admitted = ledger.admitImage(imageBlock)
                   if (!admitted.delivered && admitted.reason === 'output-cap') {
-                    throw new Error('Script image output exceeded aggregate limit')
+                    if (meta?.autoReturn) return admitted
+                    const err = new Error('Script image output exceeded aggregate limit')
+                    err.code = 'OUTPUT_CAP'
+                    throw err
                   }
+                  return admitted
                 },
                 onNotify: (message) => {
                   const admitted = notify(message)

@@ -26,6 +26,7 @@ const TOOLS_REACH_IDENTIFIERS = new Set([
   'eval',
   'Function',
   'constructor',
+  '__proto__',
   'Reflect',
   'Proxy',
   'getPrototypeOf',
@@ -33,25 +34,10 @@ const TOOLS_REACH_IDENTIFIERS = new Set([
   'getOwnPropertyDescriptors',
 ])
 
-function isSuspiciousComputedKey(propNode) {
-  if (!propNode || typeof propNode.type !== 'string') return false
-  if (propNode.type === 'Literal') {
-    return typeof propNode.value === 'string' && TOOLS_REACH_IDENTIFIERS.has(propNode.value)
-  }
-  if (propNode.type === 'TemplateLiteral' || propNode.type === 'CallExpression' || propNode.type === 'TaggedTemplateExpression' || propNode.type === 'ConditionalExpression' || propNode.type === 'SequenceExpression') {
-    return true
-  }
-  if (propNode.type === 'BinaryExpression') {
-    // Allow simple numeric index arithmetic (e.g. arr[i + 1], arr[n - 1]);
-    // flag string concatenation or anything involving string literals/nested expressions.
-    return (
-      propNode.operator === '+' &&
-      (propNode.left?.type === 'Literal' && typeof propNode.left.value === 'string' ||
-        propNode.right?.type === 'Literal' && typeof propNode.right.value === 'string' ||
-        isSuspiciousComputedKey(propNode.left) ||
-        isSuspiciousComputedKey(propNode.right))
-    )
-  }
+function isSafeStaticComputedKey(propNode) {
+  if (!propNode || propNode.type !== 'Literal') return false
+  if (typeof propNode.value === 'number') return true
+  if (typeof propNode.value === 'string') return !TOOLS_REACH_IDENTIFIERS.has(propNode.value)
   return false
 }
 
@@ -374,18 +360,10 @@ export function preflightScript({
         (node.type === 'Identifier' && TOOLS_REACH_IDENTIFIERS.has(node.name)) ||
         (node.type === 'Literal' && typeof node.value === 'string' && TOOLS_REACH_IDENTIFIERS.has(node.value)) ||
         (node.type === 'TemplateElement' && typeof node.value?.cooked === 'string' && TOOLS_REACH_IDENTIFIERS.has(node.value.cooked)) ||
-        (node.type === 'Property' && node.computed === true) ||
-        (node.type === 'MemberExpression' &&
+        (node.type === 'MemberExpression' && node.computed === true && !isSafeStaticComputedKey(node.property)) ||
+        ((node.type === 'Property' || node.type === 'MethodDefinition' || node.type === 'PropertyDefinition') &&
           node.computed === true &&
-          (node.object?.type === 'FunctionExpression' ||
-            node.object?.type === 'ArrowFunctionExpression' ||
-            node.object?.type === 'ClassExpression' ||
-            node.object?.type === 'CallExpression' ||
-            node.object?.type === 'ObjectExpression' ||
-            isSuspiciousComputedKey(node.property))) ||
-        ((node.type === 'CallExpression' || node.type === 'NewExpression') &&
-          node.callee?.type === 'MemberExpression' &&
-          node.callee.computed === true))
+          !isSafeStaticComputedKey(node.key)))
     ) {
       mayInvokeTools = true
     }

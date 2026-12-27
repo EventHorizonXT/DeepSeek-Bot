@@ -1708,24 +1708,46 @@ ${DESCRIBE_TOOL_SOURCE}
   })
 })`
 
+const AUTO_RETURN_IMAGE_KEYS = new Set([
+  'type',
+  'source',
+  'attachment',
+  'data',
+  'mimeType',
+  'mediaType',
+  'path',
+])
+
+function isPlainAutoReturnImage(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value) || value.type !== 'image') {
+    return false
+  }
+  const keys = Object.keys(value)
+  for (let i = 0; i < keys.length; i++) {
+    if (!AUTO_RETURN_IMAGE_KEYS.has(keys[i])) return false
+  }
+  return true
+}
+
 function tryFastJsonSerialize(value, remainingBudget) {
   if (value === null || typeof value !== 'object') return null
-  let nodeCount = 0
+  let primitiveCount = 0
+  let containerCount = 0
   const seen = new Set()
   function check(node, depth) {
     if (depth > 64) return false
     if (node === null) {
-      nodeCount += 1
+      primitiveCount += 1
       return true
     }
     const t = typeof node
     if (t === 'boolean' || t === 'string') {
-      nodeCount += 1
+      primitiveCount += 1
       return true
     }
     if (t === 'number') {
       if (!Number.isFinite(node) || Object.is(node, -0)) return false
-      nodeCount += 1
+      primitiveCount += 1
       return true
     }
     if (t !== 'object') return false
@@ -1733,7 +1755,7 @@ function tryFastJsonSerialize(value, remainingBudget) {
     seen.add(node)
     try {
       if (Array.isArray(node)) {
-        nodeCount += 1
+        containerCount += 1
         for (let i = 0; i < node.length; i++) {
           if (!(i in node) || node[i] === undefined) return false
           if (!check(node[i], depth + 1)) return false
@@ -1743,7 +1765,7 @@ function tryFastJsonSerialize(value, remainingBudget) {
       const proto = Object.getPrototypeOf(node)
       if (proto !== Object.prototype && proto !== null) return false
       if (typeof node.toJSON === 'function') return false
-      nodeCount += 1
+      containerCount += 1
       const keys = Object.keys(node)
       for (let i = 0; i < keys.length; i++) {
         const v = node[keys[i]]
@@ -1755,14 +1777,14 @@ function tryFastJsonSerialize(value, remainingBudget) {
       seen.delete(node)
     }
   }
-  if (!check(value, 0) || nodeCount < 8) return null
+  if (!check(value, 0) || (primitiveCount + containerCount) < 8) return null
   const json = JSON.stringify(value)
   if (typeof json !== 'string') return null
   const jsonBytes = Buffer.byteLength(json, 'utf8')
-  const estimatedBytes = jsonBytes + nodeCount * 16
+  const estimatedBytes = jsonBytes + primitiveCount * 16 + containerCount * 64
   // Require both 4x JSON headroom and estimatedBytes to fit before entering the fast path
-  // so dense primitive arrays under tight heap limits fall back cleanly to recursive accounting
-  // instead of parsing and throwing a spurious OOM.
+  // so dense primitive arrays or object-heavy graphs under tight heap limits fall back cleanly
+  // to recursive accounting instead of parsing and throwing a spurious OOM.
   if (Number.isFinite(remainingBudget) && Math.max(jsonBytes * 4, estimatedBytes) >= remainingBudget) {
     return null
   }
@@ -2470,12 +2492,7 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
         finishWithHostError('program', readError.message || String(readError))
         return
       }
-    } else if (
-      rawReturn !== null &&
-      typeof rawReturn === 'object' &&
-      !Array.isArray(rawReturn) &&
-      rawReturn.type === 'image'
-    ) {
+    } else if (isPlainAutoReturnImage(rawReturn)) {
       const checkedImg = validateAndNormalizeImage(rawReturn)
       if (!checkedImg.error) {
         try {
@@ -3017,8 +3034,11 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
   } catch (err) {
     bridgeObj.dispose()
     const msg = err?.message || 'Failed to transfer script config'
-    const isOom = /out of memory/i.test(msg)
-    finishWithHostError(isOom ? 'memory' : 'runtime', isOom ? 'out of memory' : msg)
+    const isOom = oomTriggered || /out of memory/i.test(msg) || (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes)
+    if (isOom) finishWithHostError('memory', 'out of memory')
+    else if (cpuTimedOut) finishWithHostError('interrupted', `Script CPU step limit exceeded (${stepCpuMs} ms)`)
+    else if (interrupted) finishWithHostError('interrupted', 'Execution cancelled')
+    else finishWithHostError('runtime', msg)
     return null
   }
 
@@ -3208,8 +3228,11 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
         } catch (err) {
           entry.deferred.dispose()
           const errMsg = err?.message || 'Failed to transfer tool result'
-          const isOom = /out of memory/i.test(errMsg)
-          finishWithHostError(isOom ? 'memory' : 'runtime', isOom ? 'out of memory' : errMsg)
+          const isOom = oomTriggered || /out of memory/i.test(errMsg) || (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes)
+          if (isOom) finishWithHostError('memory', 'out of memory')
+          else if (cpuTimedOut) finishWithHostError('interrupted', `Script CPU step limit exceeded (${stepCpuMs} ms)`)
+          else if (interrupted) finishWithHostError('interrupted', 'Execution cancelled')
+          else finishWithHostError('runtime', errMsg)
           return
         }
         let resolveErr = null
@@ -3545,12 +3568,13 @@ function runDryRunEvaluation(quickjs, frame, evalDiscovery, onDone) {
   } catch (err) {
     bridgeObj.dispose()
     const msg = err?.message || 'Failed to transfer dry-run config'
-    const isOom = /out of memory/i.test(msg)
+    const isOom = oomTriggered || /out of memory/i.test(msg) || (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes)
+    const reason = isOom ? 'memory' : timedOut ? 'timeout' : interrupted ? 'cancelled' : 'error'
     sendDryResult({
       ok: false,
       truncated: true,
-      reason: isOom ? 'memory' : 'error',
-      ...(isOom ? {} : { error: msg }),
+      reason,
+      ...(reason === 'error' ? { error: msg } : {}),
     })
     return null
   }

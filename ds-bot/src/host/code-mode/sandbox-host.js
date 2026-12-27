@@ -694,12 +694,19 @@ export class ScriptWorkerPool {
           }
 
           if (frame.type === 'image') {
+            if (typeof onImage !== 'function') {
+              if (frame.autoReturn) autoImageFallback = omitImageData(frame.value)
+              return
+            }
             try {
-              onImage?.(frame.value, frame.autoReturn ? { autoReturn: true } : undefined)
-            } catch (err) {
-              if (frame.autoReturn) {
+              const admitted = onImage(frame.value, frame.autoReturn ? { autoReturn: true } : undefined)
+              if (frame.autoReturn && admitted && admitted.delivered === false && admitted.reason === 'output-cap') {
                 // Auto-returned top-level images that exceed output budget gracefully fall back
                 // to omitted-data text on completion instead of failing the run and losing storeOps.
+                autoImageFallback = omitImageData(frame.value)
+              }
+            } catch (err) {
+              if (frame.autoReturn && err?.code === 'OUTPUT_CAP') {
                 autoImageFallback = omitImageData(frame.value)
               } else {
                 failFromCallback(err)

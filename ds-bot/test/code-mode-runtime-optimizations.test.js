@@ -79,10 +79,13 @@ describe('code-mode runtime & ergonomics optimizations', () => {
         exit()
       `,
       bindings: [{ path: ['ping'], toolName: 'ping' }],
-      onToolCall: async ({ input }) => {
+      onToolCall: async ({ input, signal }) => {
         startedAfterAbort.push(input.i)
         if (input.i === 0) return 'ok'
-        return new Promise(r => setTimeout(r, 40, input.i))
+        return new Promise(resolve => {
+          if (signal?.aborted) { resolve(input.i); return }
+          signal?.addEventListener('abort', () => resolve(input.i), { once: true })
+        })
       },
     }).result
     assert.equal(exitBurst.status, 'exited', JSON.stringify(exitBurst.error))
@@ -96,10 +99,13 @@ describe('code-mode runtime & ergonomics optimizations', () => {
         await Promise.all(Array.from({ length: 80 }, (_, i) => tools.ping({ i })))
       `,
       bindings: [{ path: ['ping'], toolName: 'ping' }],
-      onToolCall: async ({ input }) => {
+      onToolCall: async ({ input, signal }) => {
         startedOnReject.push(input.i)
         if (input.i === 0) throw new Error('boom-0')
-        return new Promise(r => setTimeout(r, 40, input.i))
+        return new Promise(resolve => {
+          if (signal?.aborted) { resolve(input.i); return }
+          signal?.addEventListener('abort', () => resolve(input.i), { once: true })
+        })
       },
     }).result
     assert.equal(rejectBurst.status, 'failed')
@@ -392,8 +398,9 @@ describe('code-mode runtime & ergonomics optimizations', () => {
     assert.equal(directRes.storeOps.length, 1)
     assert.equal(directRes.storeOps[0].key, 'lastShot')
 
-    // R2 Devin #2: When onImage rejects an auto-returned image (e.g. >5 MiB output ledger cap),
-    // the run still completes, commits storeOps, and falls back to omitted-data text placeholder.
+    // R2 Devin #2 + R3 Helium P2: When onImage rejects an auto-returned image for output-cap
+    // (either structured return or OUTPUT_CAP error), the run completes, commits storeOps,
+    // and falls back to omitted-data placeholder. Unexpected non-budget errors still fail the run.
     const fallbackRes = await pool.run({
       code: `
         const img = await tools.read_image({ path: 'huge.png' })
@@ -406,8 +413,11 @@ describe('code-mode runtime & ergonomics optimizations', () => {
         path: 'huge.png',
         source: { type: 'base64', mediaType: 'image/png', data: sampleBase64 },
       }),
-      onImage: () => {
-        throw new Error('Script image output exceeded aggregate limit')
+      onImage: (_img, meta) => {
+        if (meta?.autoReturn) return { delivered: false, reason: 'output-cap' }
+        const err = new Error('Script image output exceeded aggregate limit')
+        err.code = 'OUTPUT_CAP'
+        throw err
       },
     }).result
     assert.equal(fallbackRes.status, 'completed', JSON.stringify(fallbackRes.error))
@@ -415,10 +425,50 @@ describe('code-mode runtime & ergonomics optimizations', () => {
     assert.equal(fallbackRes.returnValue?.source?.data, IMAGE_DATA_PLACEHOLDER)
     assert.equal(fallbackRes.storeOps.length, 1)
     assert.equal(fallbackRes.storeOps[0].key, 'checkpoint')
+
+    // Unexpected non-OUTPUT_CAP runtime error in onImage is NOT swallowed
+    const unexpectedErrRes = await pool.run({
+      code: 'return await tools.read_image({})',
+      bindings: [{ path: ['read_image'], toolName: 'read_image' }],
+      onToolCall: async () => ({
+        type: 'image',
+        source: { type: 'base64', mediaType: 'image/png', data: sampleBase64 },
+      }),
+      onImage: () => {
+        throw new Error('unexpected image callback bug')
+      },
+    }).result
+    assert.equal(unexpectedErrRes.status, 'failed')
+    assert.match(unexpectedErrRes.error?.message || '', /unexpected image callback bug/)
+
+    // Direct ScriptWorkerPool.run() caller omitting onImage preserves omitted-data returnValue
+    const noHandlerRes = await pool.run({
+      code: 'return await tools.read_image({})',
+      bindings: [{ path: ['read_image'], toolName: 'read_image' }],
+      onToolCall: async () => ({
+        type: 'image',
+        source: { type: 'base64', mediaType: 'image/png', data: sampleBase64 },
+      }),
+    }).result
+    assert.equal(noHandlerRes.status, 'completed', JSON.stringify(noHandlerRes.error))
+    assert.equal(noHandlerRes.returnValue?.type, 'image')
+    assert.equal(noHandlerRes.returnValue?.source?.data, IMAGE_DATA_PLACEHOLDER)
+
+    // Image object with extra custom fields (e.g. caption) preserves those fields instead of stripping them
+    const extraFieldImgs = []
+    const extraFieldRes = await pool.run({
+      code: `return { type: 'image', caption: 'important', source: { type: 'base64', mediaType: 'image/png', data: '${sampleBase64}' } }`,
+      bindings: [],
+      onImage: img => extraFieldImgs.push(img),
+    }).result
+    assert.equal(extraFieldRes.status, 'completed', JSON.stringify(extraFieldRes.error))
+    assert.equal(extraFieldImgs.length, 0)
+    assert.equal(extraFieldRes.returnValue?.caption, 'important')
+    assert.equal(extraFieldRes.returnValue?.source?.data, IMAGE_DATA_PLACEHOLDER)
   })
 
   it('preflightScript accurately flags mayInvokeTools and skips dry-run only for provably tool-free scripts', async () => {
-    const noTools = preflightScript({ code: 'const xs = [1, 2, 3]; return xs.map(x => x * 2);' })
+    const noTools = preflightScript({ code: 'const xs = [1, 2, 3]; const obj = { name: "ok" }; return xs[0] + obj["name"].length + xs.map(x => x * 2).length;' })
     assert.equal(noTools.ok, true)
     assert.equal(noTools.mayInvokeTools, false)
 
@@ -432,6 +482,9 @@ describe('code-mode runtime & ergonomics optimizations', () => {
       'return Object["constructor"];',
       'const { ["constructor"]: Fn } = () => {}; return Fn;',
       'return Reflect.get(() => {}, "k");',
+      'const a = "con", b = "structor", o = {}; return o[a + b];',
+      'const fn = () => {}; const k = "constructor"; return fn[k];',
+      'const fn = () => {}; return fn[inputs.k];',
     ]) {
       const res = preflightScript({ code: src, bindings: [{ dotPath: 'read', toolName: 'read' }] })
       assert.equal(res.ok, true)
