@@ -92,6 +92,7 @@ export function install(rt) {
   const opSeq = new Map()
   let accepting = true
   let stopped = false
+  let notifySeq = 0
 
   const activeSessionIds = () => {
     const ids = new Set()
@@ -181,6 +182,7 @@ export function install(rt) {
   }
 
   const notifyLiveViews = () => {
+    notifySeq += 1
     if (typeof rt.notifyLive === 'function') rt.notifyLive('resolvedViewsRev')
     else rt.bumpLive?.('resolvedViewsRev')
   }
@@ -533,15 +535,16 @@ export function install(rt) {
     const clean = sanitizeMap(next) ?? null
     const seq = (opSeq.get(sid) ?? 0) + 1
     opSeq.set(sid, seq)
-    failedDeletes.delete(sid)
-    needsReload.delete(sid)
     const hadReadError = readErrors.has(sid)
     const hadPrevCache = cache.has(sid)
     const prevCached = cache.get(sid)
     const prevStamp = diskStamps.get(sid)
     const prevDirty = dirtySnapshots.has(sid)
     const prevFailedDelete = failedDeletes.has(sid)
+    const prevNeedsReload = needsReload.has(sid)
     const prevPresent = present.has(sid)
+    failedDeletes.delete(sid)
+    needsReload.delete(sid)
     const prevNorm = isPlainObject(prevCached) ? prevCached : null
     const prevInline = hadReadError ? inlineOf(sid) : undefined
     const prevMerged = hadReadError
@@ -567,6 +570,8 @@ export function install(rt) {
       else dirtySnapshots.delete(sid)
       if (prevFailedDelete) failedDeletes.add(sid)
       else failedDeletes.delete(sid)
+      if (prevNeedsReload) needsReload.add(sid)
+      else needsReload.delete(sid)
       if (prevPresent) present.add(sid)
       else present.delete(sid)
       bumpRev(sid)
@@ -790,16 +795,16 @@ export function install(rt) {
     for (const sid of targets) {
       if (!accepting || stopped) return false
       const revBefore = revSeq.get(sid)
+      const notifyBefore = notifySeq
       const loaded = await loadResolvedViews(sid, { forceReload })
       if (prevCache !== undefined) {
         const prev = prevCache.get(sid)
         const prevNorm = isPlainObject(prev) ? prev : undefined
         if (JSON.stringify(prevNorm ?? null) !== JSON.stringify(loaded ?? null)) {
-          // Skip double-bumping/notifying when `loadResolvedViews` already bumped and notified.
-          if (revSeq.get(sid) === revBefore) {
-            bumpRev(sid)
-            needsNotify = true
-          }
+          if (revSeq.get(sid) === revBefore) bumpRev(sid)
+          // Notify live versions whenever content changed and `loadResolvedViews` did not already notify
+          // (e.g. initial `ensureRev` on recovery from startup read error or adoption).
+          if (notifySeq === notifyBefore) needsNotify = true
         }
       }
     }
@@ -920,12 +925,13 @@ export function install(rt) {
     for (const sid of onlyIds) {
       if (!accepting || stopped) return
       const revBefore = revSeq.get(sid)
+      const notifyBefore = notifySeq
       const loaded = await loadResolvedViews(sid, { forceReload })
       const prev = prevCache.get(sid)
       const prevNorm = isPlainObject(prev) ? prev : undefined
-      if (JSON.stringify(prevNorm ?? null) !== JSON.stringify(loaded ?? null) && revSeq.get(sid) === revBefore) {
-        bumpRev(sid)
-        needsNotify = true
+      if (JSON.stringify(prevNorm ?? null) !== JSON.stringify(loaded ?? null)) {
+        if (revSeq.get(sid) === revBefore) bumpRev(sid)
+        if (notifySeq === notifyBefore) needsNotify = true
       }
     }
     if (needsNotify) notifyLiveViews()
@@ -951,6 +957,11 @@ export function install(rt) {
   const offForgotten = rt.onSessionForgotten?.((sid) => {
     void deleteResolvedViews([sid])
   })
+  const offRoomMemberDropped = rt.onRoomMemberDropped?.((event) => {
+    if (event?.reason !== 'retire' && Array.isArray(event?.sessionIds) && event.sessionIds.length > 0) {
+      void deleteResolvedViews(event.sessionIds)
+    }
+  }, { after: true })
   // Drain any in-flight file renames/unlinks before `store.js` releases `state.lock`.
   // `ctx.effect` teardown flips `accepting = false` first (LIFO before `store`), while `stopped`
   // waits until `drainPendingOps()` completes here so already-queued writes/unlinks commit cleanly.
@@ -973,6 +984,7 @@ export function install(rt) {
     offRefresh?.()
     offAdopted?.()
     offForgotten?.()
+    offRoomMemberDropped?.()
   }, 'ds-bot: resolved views')
 
   Object.assign(rt, {

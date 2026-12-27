@@ -965,6 +965,188 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   assert.equal(await inflightPersist, true, 'in-flight setResolvedViews commits cleanly during ctx.dispose() before lock release')
   const drainedFile = join(drainHome, 'resolved-views', resolvedViewsFile('s-drain'))
   assert.equal(JSON.parse(readFileSync(drainedFile, 'utf8'))['@1:final']?.view?.value, 777)
+
+  // Part M: startup warmActiveSessions readError -> refresh recovery notifies liveVersions ('resolvedViewsRev')
+  //         even when loadResolvedViews initialized revSeq via ensureRev without bumping on change.
+  const recHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-rec-'))
+  t.after(() => rmSync(recHome, { recursive: true, force: true }))
+  writeFileSync(join(recHome, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['b1'],
+    revision: 1,
+    bots: { b1: { id: 'b1', name: 'Chief', sessionId: 's-rec', createdAt: 1 } },
+    rooms: {},
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+  }))
+  const recRvFile = join(recHome, 'resolved-views', resolvedViewsFile('s-rec'))
+  mkdirSync(recRvFile, { recursive: true })
+  const recCtx = fakeContext()
+  recCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
+  let recRoute
+  const recOrigReg = recCtx.connection.fetch.register
+  recCtx.connection.fetch.register = (r) => { recRoute = r; return recOrigReg(r) }
+  const recRt = createRuntime(recCtx, { home: recHome, github: false })
+  t.after(async () => { await recCtx.dispose() })
+  await recRt.load()
+  const recStateBefore = await (await recRoute.fetch(new Request('http://localhost/api/bot', {
+    method: 'POST',
+    body: JSON.stringify({ endpoint: 'state', payload: {} }),
+  }))).json()
+  assert.equal(recStateBefore.value.resolvedViewsRev['s-rec'], undefined, 'startup readError leaves s-rec absent in cached resolvedViewsRev')
+  // Restore real persisted file and run refresh() -> channel.js domainCache must invalidate & publish token!
+  rmSync(recRvFile, { recursive: true, force: true })
+  writeFileSync(recRvFile, JSON.stringify({ '@1:rec': { callId: 'rc1', base: 0, step: 1, revision: 1, title: '', view: metric(606), interactive: false } }))
+  await recRt.refresh()
+  const recStateAfter = await (await recRoute.fetch(new Request('http://localhost/api/bot', {
+    method: 'POST',
+    body: JSON.stringify({ endpoint: 'state', payload: {} }),
+  }))).json()
+  assert.match(String(recStateAfter.value.resolvedViewsRev['s-rec']), /^[^:]+:[1-9]\d*$/, 'refresh recovery advances resolvedViewsRev live domain so /api/bot/state publishes token')
+
+  // Part N: dropGroupSession cleans resolved-views files and legacy state.resolvedViews for rotated segments
+  //         (both when active session exists and when only segments exist), while retireGroupSession preserves segments.
+  const grpHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-grp-'))
+  t.after(() => rmSync(grpHome, { recursive: true, force: true }))
+  writeFileSync(join(grpHome, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['b1'],
+    revision: 1,
+    bots: {
+      b1: { id: 'b1', name: 'Chief', sessionId: 'b1-chat', createdAt: 1 },
+      b2: { id: 'b2', name: 'Writer', sessionId: 'b2-chat', createdAt: 1 },
+    },
+    rooms: {
+      r1: {
+        id: 'r1',
+        name: 'Team',
+        sessionId: 'r1-chat',
+        members: ['b1', 'b2'],
+        sessions: { b1: 'g-b1-cur' },
+        segments: {
+          b1: [{ sessionId: 'g-b1-seg1', startedAt: 1 }],
+          b2: [{ sessionId: 'g-b2-seg-only', startedAt: 1 }],
+        },
+        createdAt: 1,
+      },
+    },
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+  }))
+  const grpCtx = fakeContext()
+  grpCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
+  const grpRt = createRuntime(grpCtx, { home: grpHome, github: false })
+  t.after(async () => { await grpCtx.dispose() })
+  await grpRt.load()
+  const snap = v => ({ '@1:card': { callId: 'gc1', base: 0, step: 1, revision: 1, title: '', view: metric(v), interactive: false } })
+  await grpRt.setResolvedViews('g-b1-cur', snap(1))
+  await grpRt.setResolvedViews('g-b1-seg1', snap(2))
+  await grpRt.setResolvedViews('g-b2-seg-only', snap(3))
+  const fileFor = sid => join(grpHome, 'resolved-views', resolvedViewsFile(sid))
+  assert.equal(existsSync(fileFor('g-b1-cur')), true)
+  assert.equal(existsSync(fileFor('g-b1-seg1')), true)
+  assert.equal(existsSync(fileFor('g-b2-seg-only')), true)
+  // retireGroupSession must preserve rotated segments!
+  grpRt.retireGroupSession(grpRt.state.rooms.r1, 'b1')
+  await grpRt.loadResolvedViews('g-b1-seg1')
+  assert.equal(existsSync(fileFor('g-b1-seg1')), true, 'retireGroupSession preserves earlier segment resolved-views file')
+  // Re-attach active session for b1, then dropGroupSession for b1 (active + seg) and b2 (seg-only, sessionId===undefined).
+  grpRt.state.rooms.r1.sessions.b1 = 'g-b1-cur'
+  grpRt.state.resolvedViews['g-b2-seg-only'] = snap(30)
+  await grpRt.dropGroupSession(grpRt.state.rooms.r1, 'b1')
+  await grpRt.dropGroupSession(grpRt.state.rooms.r1, 'b2')
+  // Wait for queued async unlinks by querying/loading each deleted session.
+  await Promise.all([
+    grpRt.loadResolvedViews('g-b1-cur'),
+    grpRt.loadResolvedViews('g-b1-seg1'),
+    grpRt.loadResolvedViews('g-b2-seg-only'),
+  ])
+  assert.equal(existsSync(fileFor('g-b1-cur')), false, 'dropGroupSession deletes active member resolved-views file')
+  assert.equal(existsSync(fileFor('g-b1-seg1')), false, 'dropGroupSession deletes rotated segment resolved-views file')
+  assert.equal(existsSync(fileFor('g-b2-seg-only')), false, 'dropGroupSession deletes segment-only resolved-views file when sessionId is undefined')
+  assert.equal(grpRt.state.resolvedViews['g-b2-seg-only'], undefined, 'dropGroupSession clears legacy state.resolvedViews for segment-only drop')
+
+  // Part O: failed rollbackOnError write after failed delete preserves failedDeletes tombstone.
+  const tombHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-tomb-'))
+  t.after(() => rmSync(tombHome, { recursive: true, force: true }))
+  writeFileSync(join(tombHome, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['b1'],
+    revision: 1,
+    bots: { b1: { id: 'b1', name: 'Chief', sessionId: 's-tomb', createdAt: 1 } },
+    rooms: {},
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+  }))
+  const tombCtx = fakeContext()
+  tombCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
+  const tombRt = createRuntime(tombCtx, { home: tombHome, github: false })
+  t.after(async () => { await tombCtx.dispose() })
+  await tombRt.load()
+  const tombFile = join(tombHome, 'resolved-views', resolvedViewsFile('s-tomb'))
+  await tombRt.setResolvedViews('s-tomb', snap(50))
+  const staleBackup = readFileSync(tombFile, 'utf8')
+  unlinkSync(tombFile)
+  mkdirSync(tombFile, { recursive: true })
+  // Delete fails unlink with EISDIR -> sets failedDeletes tombstone.
+  await tombRt.deleteResolvedViews(['s-tomb'])
+  // Subsequent rollbackOnError write also fails with EISDIR -> must restore failedDeletes tombstone!
+  const rbFail = await tombRt.setResolvedViews('s-tomb', snap(60), { rollbackOnError: true })
+  assert.equal(rbFail, false)
+  // Even if the stale file is still on disk after obstacle clears, failedDeletes prevents resurrection.
+  rmSync(tombFile, { recursive: true, force: true })
+  writeFileSync(tombFile, staleBackup)
+  assert.equal(await tombRt.loadResolvedViews('s-tomb', { forceReload: true }), undefined, 'failed rollbackOnError write preserves failedDeletes tombstone')
+
+  // Part P: concurrent show_view calls serialize read-modify-write so a failing call A never leaks into call B.
+  const serHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-ser-'))
+  t.after(() => rmSync(serHome, { recursive: true, force: true }))
+  writeFileSync(join(serHome, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['b1'],
+    revision: 1,
+    bots: { b1: { id: 'b1', name: 'Chief', sessionId: 's-ser', createdAt: 1 } },
+    rooms: {},
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+  }))
+  const serCtx = fakeContext()
+  serCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
+  const serRt = createRuntime(serCtx, { home: serHome, github: false })
+  t.after(async () => { await serCtx.dispose() })
+  await serRt.load()
+  const serTool = serRt.teamTools.find(entry => entry.name === 'show_view')
+  const origSet = serRt.setResolvedViews
+  let firstCall = true
+  serRt.setResolvedViews = async (sid, next, opts) => {
+    if (firstCall) {
+      firstCall = false
+      // Simulate slow failing disk write for Call A while Call B is queued concurrently.
+      await new Promise(resolve => setTimeout(resolve, 25))
+      return false
+    }
+    return origSet(sid, next, opts)
+  }
+  serRt.live.set('s-ser', {
+    texts: [], shown: 0, turn: 1,
+    calls: new Map([
+      ['ca', { name: 'show_view', step: 1, seq: 1, since: 1001 }],
+      ['cb', { name: 'show_view', step: 2, seq: 2, since: 1002 }],
+    ]),
+  })
+  const [resA, resB] = await Promise.all([
+    serTool.execute({ view_id: 'viewA', view: metric(111) }, { agent: { id: 's-ser' }, callId: 'ca' }),
+    serTool.execute({ view_id: 'viewB', view: metric(222) }, { agent: { id: 's-ser' }, callId: 'cb' }),
+  ])
+  assert.equal(isRefusedViewResult(resA), true, 'failing Call A returns refusal')
+  assert.match(resB, /revision: 1/, 'concurrent Call B succeeds after Call A rolls back')
+  const savedSer = serRt.resolvedViewsOf('s-ser')
+  assert.equal(savedSer?.['@1:viewA'], undefined, 'Call A rejected snapshot never leaks into Call B')
+  assert.equal(savedSer?.['@1:viewB']?.callId, 'cb')
 })
 
 test('WidgetCell coalesces on-demand resolved-views fetches, refreshes in place without blanking, rejects stale out-of-order replies, and falls back on error', async () => {
