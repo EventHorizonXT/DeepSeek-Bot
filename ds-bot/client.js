@@ -43095,6 +43095,7 @@ function assembleTeamActions({
     voiceSetup: (providerId) => host.voiceSetup?.(providerId) ?? null,
     closingReply: (sessionId, turn) => host.closingReply?.(sessionId, turn),
     turnFacts: (sessionId) => host.turnFacts?.(sessionId),
+    refreshCards: () => after(Promise.resolve()),
     watchTurns: (sessionId, listener) => host.watchTurns?.(sessionId, listener) ?? (() => {
     }),
     watchStream: (sessionId, listener) => host.watchStream?.(sessionId, listener) ?? (() => {
@@ -71374,13 +71375,49 @@ function PendingView({ sessionId, view, actions, inline, bare: bare3 = false }) 
     (0, import_react47.createElement)(BlueprintCard, { key: view.id, title: view.title ?? "", view: view.view, onSubmit, onDismiss, busy, sessionId })
   );
 }
+var viewCells = /* @__PURE__ */ new Map();
+function useCardWait({ sessionId, turn, viewId, baseRevision, done, actions }) {
+  const ranHere = (0, import_react47.useRef)(false);
+  const key = viewId === void 0 || turn === void 0 ? void 0 : JSON.stringify([sessionId, turn, viewId]);
+  (0, import_react47.useEffect)(() => {
+    if (key === void 0) return void 0;
+    const cells = viewCells.get(key) ?? /* @__PURE__ */ new Set();
+    viewCells.set(key, cells.add(ranHere));
+    return () => {
+      cells.delete(ranHere);
+      if (cells.size === 0 && viewCells.get(key) === cells) viewCells.delete(key);
+    };
+  }, [key]);
+  const [first = ranHere] = viewCells.get(key) ?? [];
+  const isUpdate = baseRevision !== void 0 || first !== ranHere;
+  if (!done) ranHere.current = true;
+  const isAsking = done && ranHere.current && viewId !== void 0;
+  const [isKnown, setKnown] = (0, import_react47.useState)(false);
+  (0, import_react47.useEffect)(() => {
+    if (!isAsking) return void 0;
+    let isGone = false;
+    void Promise.resolve(actions?.refreshCards?.()).catch(() => {
+    }).then(() => {
+      if (!isGone) setKnown(true);
+    });
+    return () => {
+      isGone = true;
+      setKnown(false);
+    };
+  }, [isAsking, actions]);
+  return viewId !== void 0 && isUpdate && (!done || isAsking && !isKnown);
+}
 function WidgetCell({ sessionId, turn, step, callSeq, callTime, revision, refused, callId, modelCallId = callId, closedAs, args, done, isError, roster, actions, heldCards }) {
   const record = roster.views?.[sessionId];
   const isPending = record !== void 0 && (record.callSessionId ?? sessionId) === sessionId && isWaitingCall(record, { callId, modelCallId, callSeq, callTime });
   const held = isPending && heldCards?.[heldCardKey("view", record.id)] > 0;
   const skipShown = isPending || done && isError;
   const saved = !skipShown && callId !== void 0 ? roster.resolvedViews?.[sessionId] : void 0;
-  const savedResolved = savedView(saved, { turn, step, callTime, revision, refused, viewId: args?.text?.("view_id"), baseRevision: args?.value?.("base_revision"), callId: modelCallId });
+  const viewId = args?.text?.("view_id");
+  const baseRevision = args?.value?.("base_revision");
+  const isWaiting = useCardWait({ sessionId, turn, viewId, baseRevision, done, actions });
+  const known = savedView(saved, { turn, step, callTime, revision, refused, viewId, baseRevision, callId: modelCallId });
+  const savedResolved = known === void 0 && isWaiting && closedAs === void 0 ? null : known;
   const rawView = skipShown || savedResolved !== void 0 ? null : args?.value?.("view") ?? args?.text?.("view");
   const resolved = skipShown || savedResolved === null ? null : savedResolved !== void 0 ? { shown: savedResolved } : resolveViewInput(args?.text?.("title"), rawView);
   const shown = resolved === null ? null : resolved.error === void 0 ? resolved.shown : { error: resolved.error };
