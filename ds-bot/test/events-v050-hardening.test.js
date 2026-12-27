@@ -9667,3 +9667,219 @@ test('PR4697-R22-1: rollbackEventsPreStep restores activeSessionCausal/activeBot
     'rolling back latest pre-step restores prior active causal chain',
   )
 })
+
+// =============================================================================
+// PR #4697 R23-1 (P1 + P2):
+//   - P1: Deleted circuit-broken Watch recovery preserves authentic watchKind &
+//         createdBy from DLQ / pending metadata (never spoofs 'user'/'push'),
+//         so Bot creator mail offFor isolation still denies unauthorized folded
+//         events AND non-push internal watches preserve valid folded room events.
+//   - P2: findDecisionByDeliveryKey aligns with hasTerminalDecision for folded
+//         and legacy (eventId, watchId, targetKey) matches.
+// =============================================================================
+test('PR4697-R23-1: deleted circuit-broken Watch recovery honors authentic watchKind/createdBy and findDecisionByDeliveryKey matches hasTerminalDecision', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true, recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const pendingPath = join(h.home, 'events', 'pending-deliveries.json')
+  const dlqPath = join(h.home, 'events', 'dead-letters.json')
+  const now = Date.now()
+
+  // --- P1 Case A: Bot-created mail Watch deleted after leader hit rate_limit DLQ, and
+  // creator bot 'b2' is in connectors.mail.offFor -> folded mail event MUST be denied
+  // (denied_source_scope) and NEVER laundered into dead-letters.json with createdBy:'user'!
+  h.rt.state.connectors = { ...(h.rt.state.connectors ?? {}), mail: { offFor: ['b2'] } }
+  const mailEv1 = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'mail', id: 'mail-1', name: 'Mail' },
+    eventType: 'mail.message',
+    summary: 'folded mail event while b2 offFor',
+    dedupeKey: 'r23-mail-1',
+  }, { nowMs: now })
+  const mailEv2 = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'mail', id: 'mail-1', name: 'Mail' },
+    eventType: 'mail.message',
+    summary: 'leader mail event',
+    dedupeKey: 'r23-mail-2',
+  }, { nowMs: now + 1 })
+  const delMailWatchId = 'wch_r23_deleted_mail'
+  const dkMail1 = h.rt.events.router.deliveryKeyOf(mailEv1.id, delMailWatchId, 'bot:b1')
+  const dkMail2 = h.rt.events.router.deliveryKeyOf(mailEv2.id, delMailWatchId, 'bot:b1')
+
+  // --- P1 Case B: Internal non-push 'room' Watch (no config.match) deleted after leader
+  // hit rate_limit DLQ -> folded room event MUST be preserved to DLQ with watchKind:'room'
+  // and createdBy:'b1' (NOT falsely denied by wildcard-push restriction!).
+  const roomEv1 = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'room', id: 'r1', name: 'Core Team' },
+    trust: 'internal',
+    sourceScope: { kind: 'room', roomId: 'r1' },
+    eventType: 'room.message',
+    summary: 'folded room event on deleted non-push watch',
+    dedupeKey: 'r23-room-1',
+  }, { nowMs: now + 2 })
+  const roomEv2 = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'room', id: 'r1', name: 'Core Team' },
+    trust: 'internal',
+    sourceScope: { kind: 'room', roomId: 'r1' },
+    eventType: 'room.message',
+    summary: 'leader room event on deleted non-push watch',
+    dedupeKey: 'r23-room-2',
+  }, { nowMs: now + 3 })
+  const delRoomWatchId = 'wch_r23_deleted_room'
+  const dkRoom1 = h.rt.events.router.deliveryKeyOf(roomEv1.id, delRoomWatchId, 'bot:b1')
+  const dkRoom2 = h.rt.events.router.deliveryKeyOf(roomEv2.id, delRoomWatchId, 'bot:b1')
+  // Also record terminal paused_rate_limit on dkRoom2 to exercise the terminal-leader branch (router.js:7822)
+  await h.rt.events.ledger.recordDecision({
+    eventId: roomEv2.id,
+    deliveryKey: dkRoom2,
+    watchId: delRoomWatchId,
+    subId: delRoomWatchId,
+    outcome: 'paused_rate_limit',
+    reason: 'rate limit exceeded',
+    target: { kind: 'bot', botId: 'b1' },
+  }, { nowMs: now + 4 })
+
+  // --- P2: Leader terminal decision matched ONLY via legacy (eventId, watchId, targetKey)
+  // fallback (different deliveryKey string!) -> findDecisionByDeliveryKey MUST match
+  // hasTerminalDecision and preserve folded item into DLQ instead of defaulting to 'delivered'!
+  const p2Watch = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R23 P2 fallback watch',
+      kind: 'push',
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r23-p2' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  const p2Ev1 = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r23-p2', name: 'R23P2' },
+    eventType: 'ping',
+    summary: 'folded event under legacy fallback paused leader',
+    dedupeKey: 'r23-p2-1',
+  }, { nowMs: now + 5 })
+  const p2Ev2 = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r23-p2', name: 'R23P2' },
+    eventType: 'ping',
+    summary: 'leader event with legacy decision key',
+    dedupeKey: 'r23-p2-2',
+  }, { nowMs: now + 6 })
+  const dkP2_1 = h.rt.events.router.deliveryKeyOf(p2Ev1.id, p2Watch.id, 'bot:b1')
+  const dkP2_2 = h.rt.events.router.deliveryKeyOf(p2Ev2.id, p2Watch.id, 'bot:b1')
+  // Record paused_rate_limit with a DIFFERENT deliveryKey string (legacy format) matching via (eventId, watchId, targetKey)
+  await h.rt.events.ledger.recordDecision({
+    eventId: p2Ev2.id,
+    deliveryKey: `legacy_alt:${p2Ev2.id}:${p2Watch.id}`,
+    watchId: p2Watch.id,
+    subId: p2Watch.id,
+    outcome: 'paused_rate_limit',
+    reason: 'legacy pause',
+    target: { kind: 'bot', botId: 'b1' },
+  }, { nowMs: now + 7 })
+
+  writeFileSync(dlqPath, JSON.stringify([
+    {
+      id: 'dlq_r23_mail_leader',
+      deliveryKey: dkMail2,
+      eventId: mailEv2.id,
+      watchId: delMailWatchId,
+      watchKind: 'mail',
+      createdBy: 'b2',
+      watchName: 'Deleted bot mail watch',
+      target: { kind: 'bot', botId: 'b1' },
+      mode: 'wake',
+      pauseReason: 'rate_limit',
+      reason: 'rate limit exceeded',
+      time: now + 4,
+    },
+    {
+      id: 'dlq_r23_room_leader',
+      deliveryKey: dkRoom2,
+      eventId: roomEv2.id,
+      watchId: delRoomWatchId,
+      watchKind: 'room',
+      createdBy: 'b1',
+      watchName: 'Deleted room watch',
+      target: { kind: 'bot', botId: 'b1' },
+      mode: 'wake',
+      pauseReason: 'rate_limit',
+      reason: 'rate limit exceeded',
+      time: now + 4,
+    },
+  ], null, 2))
+  writeFileSync(pendingPath, JSON.stringify([
+    {
+      deliveryKey: dkMail2,
+      kind: 'immediate',
+      eventId: mailEv2.id,
+      event: mailEv2,
+      watchId: delMailWatchId,
+      watchVersion: 1,
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      targetKey: 'bot:b1',
+      privateBotId: null,
+      coalescedCount: 2,
+      folded: [{ eventId: mailEv1.id, deliveryKey: dkMail1, eventPrivateBotId: null }],
+      dueAt: now,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      deliveryKey: dkRoom2,
+      kind: 'immediate',
+      eventId: roomEv2.id,
+      event: roomEv2,
+      watchId: delRoomWatchId,
+      watchVersion: 1,
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      targetKey: 'bot:b1',
+      privateBotId: null,
+      coalescedCount: 2,
+      folded: [{ eventId: roomEv1.id, deliveryKey: dkRoom1, eventPrivateBotId: null }],
+      dueAt: now,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      deliveryKey: dkP2_2,
+      kind: 'immediate',
+      eventId: p2Ev2.id,
+      event: p2Ev2,
+      watchId: p2Watch.id,
+      watchVersion: 1,
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      targetKey: 'bot:b1',
+      privateBotId: null,
+      coalescedCount: 2,
+      folded: [{ eventId: p2Ev1.id, deliveryKey: dkP2_1, eventPrivateBotId: null }],
+      dueAt: now,
+      createdAt: now,
+      updatedAt: now,
+    },
+  ], null, 2))
+
+  h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
+  await h.rt.events.router.recoverPendingDeliveries({ nowMs: now + 500 })
+
+  const dlqs = h.rt.events.router.listDeadLetters({ limit: 50 })
+  // P1 Case A: mailEv1 MUST NOT be in DLQ (denied_source_scope because createdBy:'b2' is in mail.offFor)
+  assert.equal(dlqs.some(d => d.deliveryKey === dkMail1), false, 'deleted bot-created mail watch must NOT bypass mail.offFor via spoofed createdBy:user')
+  assert.ok(
+    h.rt.events.ledger.readEvent(mailEv1.id).decisions.some(d => d.deliveryKey === dkMail1 && d.outcome === 'denied_source_scope'),
+    'folded mail event under offFor bot creator must record denied_source_scope',
+  )
+  // P1 Case B: roomEv1 MUST be preserved in DLQ with authentic watchKind:'room' and createdBy:'b1'
+  const roomFoldedDlq = dlqs.find(d => d.deliveryKey === dkRoom1)
+  assert.ok(roomFoldedDlq, 'folded room event on deleted non-push room watch must be preserved in DLQ (not denied as wildcard push)')
+  assert.equal(roomFoldedDlq.watchKind, 'room')
+  assert.equal(roomFoldedDlq.createdBy, 'b1')
+  // P2: p2Ev1 MUST be preserved in DLQ as paused_rate_limit (NOT misclassified as coalesced_into delivered!)
+  assert.ok(dlqs.some(d => d.deliveryKey === dkP2_1), 'legacy-fallback paused leader must preserve folded event into DLQ')
+  assert.equal(
+    h.rt.events.ledger.readEvent(p2Ev1.id).decisions.some(d => d.deliveryKey === dkP2_1 && d.outcome === 'coalesced_into'),
+    false,
+    'folded event under legacy-fallback paused leader must NOT be marked coalesced_into delivered',
+  )
+})

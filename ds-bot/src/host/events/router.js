@@ -2045,8 +2045,12 @@ export function createEventRouter(rt, eventLedger, {
       if (leaderTerminal) {
         const leaderDecision = eventLedger.findDecisionByDeliveryKey?.(item.deliveryKey, {
           outcomes: TERMINAL_DECISION_OUTCOMES,
+          eventId: item.eventId,
+          watchId: pausedWatch.id,
+          targetKey: item.targetKey,
           privateBotId: item.privateBotId ?? undefined,
           nowMs,
+          includeFolded: true,
         })
         if (
           leaderDecision
@@ -2156,6 +2160,48 @@ export function createEventRouter(rt, eventLedger, {
     })
     trackCircuitBreakFlush(pausedWatch.id, settlePromise)
     return keepPendingKeys
+  }
+
+  function pendingWatchMeta(watch) {
+    if (!watch || typeof watch !== 'object') return {}
+    const matchSnap = snapshotWatchMatch(watch)
+    return {
+      ...(watch.kind ? { watchKind: watch.kind } : {}),
+      ...(watch.createdBy ? { watchCreatedBy: watch.createdBy } : {}),
+      ...(watch.name ? { watchName: watch.name } : {}),
+      ...(matchSnap ? { watchMatch: matchSnap } : {}),
+      ...(watch?.config?.mandate && typeof watch.config.mandate === 'object'
+        ? { watchMandate: { ...watch.config.mandate } }
+        : {}),
+      ...(watch?.config?.speculative === true || watch?.speculative === true
+        ? { watchSpeculative: true }
+        : {}),
+    }
+  }
+
+  function buildSyntheticPausedWatchFromDlq(item, dlq, fallbackTarget) {
+    const kind = dlq?.watchKind ?? item?.watchKind ?? null
+    const createdBy = dlq?.createdBy ?? item?.watchCreatedBy ?? null
+    if (!kind || !createdBy) return null
+    const match = dlq?.match ?? item?.watchMatch ?? null
+    const mandate = dlq?.mandate && typeof dlq.mandate === 'object'
+      ? { ...dlq.mandate }
+      : (item?.watchMandate && typeof item.watchMandate === 'object' ? { ...item.watchMandate } : null)
+    const speculative = dlq?.speculative === true || item?.watchSpeculative === true
+    const cfg = {}
+    if (match) cfg.match = match
+    if (mandate) cfg.mandate = mandate
+    if (speculative) cfg.speculative = true
+    return {
+      id: item.watchId,
+      name: dlq?.watchName || item?.watchName || '',
+      kind,
+      mode: dlq?.mode ?? item?.mode ?? 'wake',
+      target: dlq?.target ?? fallbackTarget,
+      createdBy,
+      ...(speculative ? { speculative: true } : {}),
+      ...(Object.keys(cfg).length > 0 ? { config: cfg } : {}),
+    }
   }
 
   function pauseWatch(id, pauseReason, { status = 'paused', lastError, nowMs = Date.now(), excludeDeliveryKey, keepDeliveryKeys, token: explicitToken } = {}) {
@@ -2288,8 +2334,12 @@ export function createEventRouter(rt, eventLedger, {
         if (leaderTerminal) {
           const leaderDecision = eventLedger.findDecisionByDeliveryKey?.(item.deliveryKey, {
             outcomes: TERMINAL_DECISION_OUTCOMES,
+            eventId: item.eventId,
+            watchId: nextWatch.id,
+            targetKey: item.targetKey,
             privateBotId: item.privateBotId ?? undefined,
             nowMs,
+            includeFolded: true,
           })
           if (
             leaderDecision
@@ -6392,6 +6442,7 @@ export function createEventRouter(rt, eventLedger, {
         event,
         watchId: watch.id,
         watchVersion: versionToEnforce,
+        ...pendingWatchMeta(watch),
         isVirtual: Boolean(isVirtual),
         targetKey: tKey,
         privateBotId: decisionPrivateBotId ?? null,
@@ -6464,6 +6515,7 @@ export function createEventRouter(rt, eventLedger, {
           watchVersion: existing.watchVersion,
           mode: watch.mode,
           target: watch.target,
+          ...pendingWatchMeta(watch),
           isVirtual: false,
           targetKey: tKey,
           privateBotId: decisionPrivateBotId ?? null,
@@ -6617,6 +6669,7 @@ export function createEventRouter(rt, eventLedger, {
         watchVersion: versionToEnforce,
         mode: watch.mode,
         target: watch.target,
+        ...pendingWatchMeta(watch),
         isVirtual: false,
         targetKey: tKey,
         privateBotId: decisionPrivateBotId ?? null,
@@ -7809,8 +7862,12 @@ export function createEventRouter(rt, eventLedger, {
         if (Array.isArray(item.folded) && item.folded.length > 0) {
           const leaderDecision = eventLedger.findDecisionByDeliveryKey?.(item.deliveryKey, {
             outcomes: TERMINAL_DECISION_OUTCOMES,
+            eventId: item.eventId,
+            watchId: item.watchId,
+            targetKey: item.targetKey,
             privateBotId: item.privateBotId ?? undefined,
             nowMs,
+            includeFolded: true,
           })
           const liveWatch = watches.find(w => w.id === item.watchId)
           const fallbackTarget = liveWatch?.target ?? item.target ?? (item.targetKey?.startsWith('room:')
@@ -7821,26 +7878,63 @@ export function createEventRouter(rt, eventLedger, {
             || leaderDecision?.outcome === 'paused_context_queue_full'
           ) {
             const pauseReason = leaderDecision.outcome === 'paused_context_queue_full' ? 'context_queue_full' : 'rate_limit'
-            const pausedWatch = liveWatch ?? {
-              id: item.watchId,
-              name: '',
-              kind: 'push',
-              mode: item.mode ?? 'wake',
-              target: fallbackTarget,
-              createdBy: 'user',
-            }
-            try {
-              await preserveEventsOnCircuitBreak(pausedWatch, coalesceFoldedCandidates(item), {
-                pauseReason,
-                reason: leaderDecision.reason || pausedWatch.lastError || `Watch paused (${pauseReason})`,
-                nowMs,
-                token: activeToken,
-              })
-            } catch (cbErr) {
-              if (cbErr?.code === 'ELOCKLOST' || cbErr?.code === 'bot/read-only' || !isTokenValid(activeToken)) break
-              rt.warn?.('ds-bot: failed to preserve folded circuit-broken events during recovery for %s: %s', item.deliveryKey, cbErr?.message ?? cbErr)
-              deferred += 1
-              continue
+            const leaderDlq = liveWatch
+              ? null
+              : (deadLetters.find(d => d.deliveryKey === item.deliveryKey && CIRCUIT_BREAK_DLQ_REASONS.has(d.pauseReason))
+                ?? deadLetters.find(d => d.deliveryKey === item.deliveryKey)
+                ?? null)
+            const pausedWatch = liveWatch ?? buildSyntheticPausedWatchFromDlq(item, leaderDlq, fallbackTarget)
+            if (pausedWatch) {
+              try {
+                await preserveEventsOnCircuitBreak(pausedWatch, coalesceFoldedCandidates(item), {
+                  pauseReason,
+                  reason: leaderDecision.reason || pausedWatch.lastError || `Watch paused (${pauseReason})`,
+                  nowMs,
+                  token: activeToken,
+                })
+              } catch (cbErr) {
+                if (cbErr?.code === 'ELOCKLOST' || cbErr?.code === 'bot/read-only' || !isTokenValid(activeToken)) break
+                rt.warn?.('ds-bot: failed to preserve folded circuit-broken events during recovery for %s: %s', item.deliveryKey, cbErr?.message ?? cbErr)
+                deferred += 1
+                continue
+              }
+            } else {
+              // Watch was deleted and neither DLQ nor pending entry carries authentic
+              // watchKind/createdBy metadata: fail closed instead of spoofing 'user'/'push'.
+              let staleFail = false
+              for (const prevItem of item.folded) {
+                if (!prevItem?.eventId || !prevItem?.deliveryKey) continue
+                if (eventLedger.hasTerminalDecision?.(prevItem.deliveryKey, {
+                  eventId: prevItem.eventId,
+                  watchId: item.watchId,
+                  privateBotId: prevItem.privateBotId ?? undefined,
+                  nowMs,
+                  includeFolded: false,
+                })) continue
+                try {
+                  await eventLedger.recordDecision({
+                    eventId: prevItem.eventId,
+                    deliveryKey: prevItem.deliveryKey,
+                    watchId: item.watchId,
+                    subId: item.watchId,
+                    outcome: 'skipped_stale_watch',
+                    reason: 'Watch deleted before folded circuit-break recovery (no creator metadata)',
+                    target: fallbackTarget,
+                  }, { privateBotId: prevItem.privateBotId ?? undefined, nowMs })
+                } catch (staleErr) {
+                  if (staleErr?.code === 'ELOCKLOST' || staleErr?.code === 'bot/read-only' || !isTokenValid(activeToken)) {
+                    staleFail = true
+                    break
+                  }
+                  staleFail = true
+                  deferred += 1
+                  break
+                }
+              }
+              if (staleFail) {
+                if (!isTokenValid(activeToken)) break
+                continue
+              }
             }
           } else {
             await recordFoldedTerminalOutcomes(item.folded, leaderDecision ?? { outcome: 'delivered' }, {
@@ -7936,21 +8030,15 @@ export function createEventRouter(rt, eventLedger, {
                         : {}),
                     }))
                   if (missingFolded.length > 0) {
-                    const syntheticPausedWatch = {
-                      id: item.watchId,
-                      name: existingLeaderCbDlq.watchName || '',
-                      kind: 'push',
-                      mode: existingLeaderCbDlq.mode ?? item.mode ?? 'wake',
-                      target: leaderTarget,
-                      createdBy: 'user',
-                      ...(existingLeaderCbDlq.match ? { config: { match: existingLeaderCbDlq.match } } : {}),
+                    const syntheticPausedWatch = buildSyntheticPausedWatchFromDlq(item, existingLeaderCbDlq, leaderTarget)
+                    if (syntheticPausedWatch) {
+                      await preserveEventsOnCircuitBreak(syntheticPausedWatch, missingFolded, {
+                        pauseReason: existingLeaderCbDlq.pauseReason,
+                        reason: leaderCbReason,
+                        nowMs,
+                        token: activeToken,
+                      })
                     }
-                    await preserveEventsOnCircuitBreak(syntheticPausedWatch, missingFolded, {
-                      pauseReason: existingLeaderCbDlq.pauseReason,
-                      reason: leaderCbReason,
-                      nowMs,
-                      token: activeToken,
-                    })
                   }
                 }
                 for (const { prevItem, cbDlq } of foldedWithCbDlq) {
