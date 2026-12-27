@@ -86,6 +86,7 @@
 | [搜索来源摘要](2026-11-14-search-summaries.md) | `auto` 联网搜索接入同源官方 Search API 与来源 summary 透传 |
 | [DeepSeek 文档识别](2026-11-14-read-document.md) | 独立 DeepSeek API Key 驱动的只读 `read_document` OCR 与凭据隔离 |
 | [DeepSeek 语音](2026-11-14-deepseek-services.md) | 独立 DeepSeek API Key 驱动的 ASR 听写与分段串行 TTS 朗读 |
+| [全栈语音能力（Real Voice Stack）](2026-12-26-real-voice-stack.md) | macOS 原生麦克风 TCC 与权限、同源 AudioWorklet 与代理穿透 Realtime WS 中继、多引擎 ASR/TTS、Live 闭环与统一语音设置页（英文） |
 | [Office 文档](2026-10-27-office-documents.md) | 离线读写 `.docx` / `.pptx` / `.xlsx` 与页面渲染核对 |
 
 ### 6. 桌面应用、移动端、IM 与外部访问

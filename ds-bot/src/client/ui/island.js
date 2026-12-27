@@ -369,9 +369,9 @@ export const ISLAND_CSS = `
 :where(.bt-live-ctx-text){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :where(.bt-live-engine){display:flex;align-items:center}
 :where(.bt-live-controls){display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-:where(.bt-live-panel .bt-seg){border-radius:8px}
-:where(.bt-live-panel .bt-seg button){min-height:24px;padding:0 10px;border-radius:6px;font-size:12px;line-height:24px}
-:where(.bt-live-panel .bt-seg>.bt-thumb){border-radius:6px}
+.bt-live-panel .bt-seg{border-radius:8px}
+.bt-live-panel .bt-seg button{min-height:24px;padding:0 10px;border-radius:6px;font-size:12px;line-height:24px}
+.bt-live-panel .bt-seg>.bt-thumb{border-radius:6px}
 :where(.bt-live-setup-row){display:flex;align-items:center}
 :where(.bt-live-note){font-size:12px;line-height:16px;color:var(--bt-danger)}
 @media (prefers-reduced-motion:reduce){:where(.bt-island-panel,.bt-live-wave i){animation:none}:where(.bt-island-slot,.bt-island-page-btn,.bt-island-page-dot,.bt-live-wave i,.bt-live-act){transition:none}}

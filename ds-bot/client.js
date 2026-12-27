@@ -51435,9 +51435,9 @@ var ISLAND_CSS = `
 :where(.bt-live-ctx-text){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 :where(.bt-live-engine){display:flex;align-items:center}
 :where(.bt-live-controls){display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-:where(.bt-live-panel .bt-seg){border-radius:8px}
-:where(.bt-live-panel .bt-seg button){min-height:24px;padding:0 10px;border-radius:6px;font-size:12px;line-height:24px}
-:where(.bt-live-panel .bt-seg>.bt-thumb){border-radius:6px}
+.bt-live-panel .bt-seg{border-radius:8px}
+.bt-live-panel .bt-seg button{min-height:24px;padding:0 10px;border-radius:6px;font-size:12px;line-height:24px}
+.bt-live-panel .bt-seg>.bt-thumb{border-radius:6px}
 :where(.bt-live-setup-row){display:flex;align-items:center}
 :where(.bt-live-note){font-size:12px;line-height:16px;color:var(--bt-danger)}
 @media (prefers-reduced-motion:reduce){:where(.bt-island-panel,.bt-live-wave i){animation:none}:where(.bt-island-slot,.bt-island-page-btn,.bt-island-page-dot,.bt-live-wave i,.bt-live-act){transition:none}}
@@ -110971,16 +110971,16 @@ var import_react111 = require("react");
 init_i18n();
 var VOICE_SETTINGS_CSS = `
 .bt-voice-set{display:grid;gap:20px}
-.bt-voice-set-state{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--bt-ink-2);white-space:nowrap}
+.bt-voice-set-state{display:inline-flex;align-items:flex-start;gap:6px;font-size:12px;line-height:16px;color:var(--bt-ink-2);max-width:100%}
 .bt-voice-set-state[data-state=missing]{color:var(--bt-danger)}
-.bt-voice-set-dot{flex:none;width:7px;height:7px;border-radius:50%;corner-shape:round;background:var(--bt-ink-3)}
+.bt-voice-set-dot{flex:none;width:7px;height:7px;margin-top:4px;border-radius:50%;corner-shape:round;background:var(--bt-ink-3)}
 .bt-voice-set-state[data-state=ready] .bt-voice-set-dot{background:var(--bt-green)}
 .bt-voice-set-state[data-state=warn] .bt-voice-set-dot{background:var(--bt-warn)}
 .bt-voice-set-state[data-state=missing] .bt-voice-set-dot{background:var(--bt-danger)}
 .bt-voice-set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;min-width:0;max-width:100%}
 @container (max-width:440px){.bt-voice-set-actions{justify-content:flex-start}}
 .bt-voice-set-meter{width:96px;height:8px;border-radius:999px;background:var(--bt-hover);overflow:hidden;flex:none}
-.bt-voice-set-meter-fill{display:block;height:100%;width:100%;background:var(--bt-accent);transform-origin:left center;transform:scaleX(var(--bt-mic-level,0));transition:transform .08s linear}
+.bt-voice-set-meter-fill{display:block;height:100%;width:100%;background:var(--bt-accent);transform-origin:left center;transform:scaleX(var(--bt-level,0));transition:transform .08s linear}
 .bt-voice-set-slider{width:180px;max-width:100%}
 .bt-voice-set-note{font-size:12px;line-height:16px;color:var(--bt-ink-2)}
 .bt-voice-set :focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
@@ -111199,11 +111199,10 @@ function VoiceSettingsForm({
       { key: "asr", title: t("Speech recognition") },
       (0, import_react111.createElement)(
         Row4,
-        { label: t("Engine"), settingId: "voice-asr-engine" },
+        { label: t("Engine"), hint: asrPill ? (0, import_react111.createElement)(Pill2, asrPill) : void 0, settingId: "voice-asr-engine" },
         (0, import_react111.createElement)(
           "div",
           { className: "bt-voice-set-actions" },
-          asrPill ? (0, import_react111.createElement)(Pill2, asrPill) : null,
           (0, import_react111.createElement)(Choice3, {
             label: t("Speech recognition engine"),
             value: prefs.asrEngine,
@@ -111228,11 +111227,10 @@ function VoiceSettingsForm({
       { key: "tts", title: t("Read aloud") },
       (0, import_react111.createElement)(
         Row4,
-        { label: t("Engine"), settingId: "voice-tts-engine" },
+        { label: t("Engine"), hint: ttsPill ? (0, import_react111.createElement)(Pill2, ttsPill) : void 0, settingId: "voice-tts-engine" },
         (0, import_react111.createElement)(
           "div",
           { className: "bt-voice-set-actions" },
-          ttsPill ? (0, import_react111.createElement)(Pill2, ttsPill) : null,
           (0, import_react111.createElement)(Choice3, {
             label: t("Read aloud engine"),
             value: prefs.ttsEngine,
@@ -111302,11 +111300,10 @@ function VoiceSettingsForm({
       { key: "live", title: t("Live voice") },
       (0, import_react111.createElement)(
         Row4,
-        { label: t("Default engine"), settingId: "voice-live-engine" },
+        { label: t("Default engine"), hint: livePill ? (0, import_react111.createElement)(Pill2, livePill) : void 0, settingId: "voice-live-engine" },
         (0, import_react111.createElement)(
           "div",
           { className: "bt-voice-set-actions" },
-          livePill ? (0, import_react111.createElement)(Pill2, livePill) : null,
           (0, import_react111.createElement)(Choice3, {
             label: t("Live voice engine"),
             value: prefs.liveEngine,
@@ -111383,6 +111380,7 @@ function VoiceSettingsPage({ roster, actions, run: run2, Section: Section2, Row:
   const micMeterRef = (0, import_react111.useRef)(null);
   const probeRef = (0, import_react111.useRef)(null);
   const micTestGenRef = (0, import_react111.useRef)(0);
+  const micSmoothRef = (0, import_react111.useRef)(0);
   const alive = (0, import_react111.useRef)(true);
   (0, import_react111.useEffect)(() => () => {
     alive.current = false;
@@ -111476,10 +111474,11 @@ function VoiceSettingsPage({ roster, actions, run: run2, Section: Section2, Row:
   }, [preparingPct !== null, actions]);
   const stopMicTest = () => {
     micTestGenRef.current += 1;
+    micSmoothRef.current = 0;
     probeRef.current?.close?.();
     probeRef.current = null;
     setMicTesting(false);
-    micMeterRef.current?.style?.setProperty("--bt-mic-level", "0");
+    micMeterRef.current?.style?.setProperty("--bt-level", "0");
   };
   const onToggleMicTest = () => {
     if (micTesting) {
@@ -111487,15 +111486,18 @@ function VoiceSettingsPage({ roster, actions, run: run2, Section: Section2, Row:
       return;
     }
     const ownGen = ++micTestGenRef.current;
+    micSmoothRef.current = 0;
     setMicError("");
     setMicTesting(true);
-    micMeterRef.current?.style?.setProperty("--bt-mic-level", "0.06");
+    micMeterRef.current?.style?.setProperty("--bt-level", "0.06");
     void openMicLevelProbe({
       deviceId: micDeviceId || void 0,
       onLevel: (level) => {
         if (!alive.current || ownGen !== micTestGenRef.current) return;
-        const scaled = Math.max(0.06, Math.min(1, level * 2.4));
-        micMeterRef.current?.style?.setProperty("--bt-mic-level", String(scaled));
+        const next = Math.max(level, micSmoothRef.current * 0.84);
+        micSmoothRef.current = next;
+        const scaled = Math.max(0.06, Math.min(1, next * 2.4));
+        micMeterRef.current?.style?.setProperty("--bt-level", String(scaled));
       }
     }).then((probe) => {
       if (!alive.current || ownGen !== micTestGenRef.current) {
@@ -111508,7 +111510,7 @@ function VoiceSettingsPage({ roster, actions, run: run2, Section: Section2, Row:
     }).catch((error) => {
       if (!alive.current || ownGen !== micTestGenRef.current) return;
       setMicTesting(false);
-      micMeterRef.current?.style?.setProperty("--bt-mic-level", "0");
+      micMeterRef.current?.style?.setProperty("--bt-level", "0");
       const name = String(error?.name ?? "");
       if (error?.kind === "blocked" || name === "NotAllowedError" || name === "SecurityError") setMicError(t("Microphone access is blocked"));
       else if (name === "NotFoundError") setMicError(t("No microphone found"));
@@ -113091,7 +113093,7 @@ var NAV_GROUPS = [
   }
 ];
 var DSH_ICONS = { account: import_dsh_client_ui_primitives.IconUserOutlineMedium, "agent-presets": import_dsh_client_ui_primitives.IconAgentPresetOutlineMedium, plugins: PuzzleIcon, "archived-sessions": import_dsh_client_ui_primitives.IconArchiveOutlineMedium };
-var PAGE_ICONS = { guide: CompassIcon, general: GearIcon, voice: WaveIcon, bots: PeopleIcon, groups: ChatsIcon, usage: GaugeIcon, overview: OverviewIcon, account: PersonIcon, shortcuts: KeyboardIcon, appearance: PaletteIcon, models: SlidersIcon, "bot-models": LayersIcon, "local-agents": TerminalIcon, connectors: ConnectorIcon, im: SendIcon, phone: PhoneIcon, api: ApiIcon, capabilities: BlocksIcon, "deepseek-services": WaveIcon, browser: GlobeIcon, "web-search": SearchIcon, plugins: PuzzleIcon, computer: MonitorIcon, schedules: ClockIcon, secrets: KeyIcon, privacy: ShieldIcon, feedback: FeedbackIcon, about: InfoIcon };
+var PAGE_ICONS = { guide: CompassIcon, general: GearIcon, voice: MicIcon, bots: PeopleIcon, groups: ChatsIcon, usage: GaugeIcon, overview: OverviewIcon, account: PersonIcon, shortcuts: KeyboardIcon, appearance: PaletteIcon, models: SlidersIcon, "bot-models": LayersIcon, "local-agents": TerminalIcon, connectors: ConnectorIcon, im: SendIcon, phone: PhoneIcon, api: ApiIcon, capabilities: BlocksIcon, "deepseek-services": WaveIcon, browser: GlobeIcon, "web-search": SearchIcon, plugins: PuzzleIcon, computer: MonitorIcon, schedules: ClockIcon, secrets: KeyIcon, privacy: ShieldIcon, feedback: FeedbackIcon, about: InfoIcon };
 function partAt(box) {
   const parts = [...box?.querySelectorAll?.("[data-part]") ?? []];
   if (parts.length === 0) return null;
