@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { launchTestBrowser } from './helpers/test-browser.mjs'
 
@@ -46,4 +48,29 @@ test('every desktop browser test launches through the shared helper, so none can
     .filter(name => /\bchromium\s*\.\s*launch\w*\s*\(/u.test(readFileSync(new URL(name, helperDir), 'utf8')))
     .map(name => `helpers/${name}`)
   assert.deepEqual([...directTests, ...directHelpers], [])
+})
+
+test('run-tests.mjs rejects positional file selectors and shared file reporter destinations across two batches', () => {
+  const runner = fileURLToPath(new URL('../scripts/run-tests.mjs', import.meta.url))
+  const run = args => spawnSync(process.execPath, [runner, ...args], { encoding: 'utf8' })
+
+  const positional = run(['--browser-only', 'test/app-patch.test.mjs'])
+  assert.equal(positional.status, 2)
+  assert.match(positional.stderr, /Unsupported argument/u)
+
+  const sharedDestEq = run(['--test-reporter=junit', '--test-reporter-destination=results.xml'])
+  assert.equal(sharedDestEq.status, 2)
+  assert.match(sharedDestEq.stderr, /--test-reporter-destination/u)
+
+  const sharedDestSpace = run(['--test-reporter', 'junit', '--test-reporter-destination', 'results.xml'])
+  assert.equal(sharedDestSpace.status, 2)
+  assert.match(sharedDestSpace.stderr, /--test-reporter-destination/u)
+
+  const missingVal = run(['--unit-only', '--test-name-pattern'])
+  assert.equal(missingVal.status, 2)
+  assert.match(missingVal.stderr, /requires a value/u)
+
+  const bothModes = run(['--unit-only', '--browser-only'])
+  assert.equal(bothModes.status, 2)
+  assert.match(bothModes.stderr, /Cannot pass both/u)
 })

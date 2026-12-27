@@ -17,22 +17,68 @@ const rawArgs = process.argv.slice(2)
 let browserOnly = false
 let unitOnly = false
 const passThroughArgs = []
+const TEST_VALUE_FLAGS = new Set([
+  '--test-concurrency',
+  '--test-coverage-branches',
+  '--test-coverage-exclude',
+  '--test-coverage-functions',
+  '--test-coverage-include',
+  '--test-coverage-lines',
+  '--test-global-setup',
+  '--test-isolation',
+  '--test-name-pattern',
+  '--test-random-seed',
+  '--test-reporter',
+  '--test-reporter-destination',
+  '--test-rerun-failures',
+  '--test-shard',
+  '--test-skip-pattern',
+  '--test-tag-filter',
+  '--test-timeout',
+])
+const normalizeFlag = flag => (flag.startsWith('--') ? `--${flag.slice(2).replaceAll('_', '-')}` : flag)
+let hasFileReporterDest = false
 for (let i = 0; i < rawArgs.length; i += 1) {
   const arg = rawArgs[i]
-  if (arg === '--') {
-    passThroughArgs.push(...rawArgs.slice(i))
-    break
-  }
   if (arg === '--browser-only') {
     browserOnly = true
-  } else if (arg === '--unit-only') {
-    unitOnly = true
-  } else {
-    passThroughArgs.push(arg)
+    continue
   }
+  if (arg === '--unit-only') {
+    unitOnly = true
+    continue
+  }
+  const eqIdx = arg.indexOf('=')
+  const flagName = normalizeFlag(eqIdx === -1 ? arg : arg.slice(0, eqIdx))
+  if (arg === '--' || !flagName.startsWith('--test-')) {
+    console.error(`Unsupported argument "${arg}".\nUsage: node scripts/run-tests.mjs [--unit-only | --browser-only] [--test-* flags]\nRun a single file directly with: node --import ./test/reset-env.mjs --test <file>`)
+    process.exit(2)
+  }
+  if (eqIdx === -1 && TEST_VALUE_FLAGS.has(flagName)) {
+    if (i + 1 >= rawArgs.length) {
+      console.error(`Option "${arg}" requires a value`)
+      process.exit(2)
+    }
+    const value = rawArgs[i + 1]
+    if (flagName === '--test-reporter-destination' && value !== 'stdout' && value !== 'stderr') {
+      hasFileReporterDest = true
+    }
+    passThroughArgs.push(arg, value)
+    i += 1
+    continue
+  }
+  if (eqIdx !== -1 && flagName === '--test-reporter-destination') {
+    const value = arg.slice(eqIdx + 1)
+    if (value !== 'stdout' && value !== 'stderr') hasFileReporterDest = true
+  }
+  passThroughArgs.push(arg)
 }
 if (browserOnly && unitOnly) {
   console.error('Cannot pass both --browser-only and --unit-only')
+  process.exit(2)
+}
+if (hasFileReporterDest && !browserOnly && !unitOnly) {
+  console.error('Cannot share a file --test-reporter-destination across both unit and browser batches; pass --unit-only or --browser-only with separate output files')
   process.exit(2)
 }
 
