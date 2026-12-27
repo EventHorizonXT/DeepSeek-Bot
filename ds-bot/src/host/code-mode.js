@@ -465,6 +465,11 @@ export class CodeModeRegistry extends NativeToolRegistry {
       .filter(Boolean)
   }
 
+  // Under DSH 0.4, ToolsService.execute() checks toolStep.declares(entry) against
+  // the definitions captured from getAll(), so a tool cannot be called directly unless
+  // declared here. Default `layered` mode and `strictScriptDirectCalls: true` stay
+  // strictly slim; non-strict `script` mode includes program tools to keep soft-direct
+  // nudges working without patching DSH.
   #allowsDirectTool(tool) {
     return (this.config.mode === 'script' && !this.config.strictScriptDirectCalls)
       || isDirectTool(tool, this.config.mode, { foldMcpInHybrid: this.config.foldMcpInHybrid })
@@ -697,6 +702,7 @@ export class CodeModeRegistry extends NativeToolRegistry {
     const self = this
     return defineTool({
       name: 'tool_search',
+      finalizeContent: (_exec, result) => self.finalizeContent(result),
       description: TOOL_SEARCH_DESCRIPTION,
       parameters: {
         query: { type: 'string', required: true, description: 'Keyword, tool name, or namespace.' },
@@ -1446,9 +1452,21 @@ export class CodeModeRegistry extends NativeToolRegistry {
       this._waitCalls -= 1
       this.#finalizeWhenDone()
     }
+    const refuseClosedTurn = (kind) => {
+      const err = new Error(`Refused to append ${kind} outside an open turn/step`)
+      err.code = 'CODE_MODE_CLOSED_TURN'
+      this.ctx.logger?.warn?.('ds-bot: %s (session=%s)', err.message, input.agent?.session?.id ?? 'unknown')
+      throw err
+    }
+    if (input.log !== undefined && Array.isArray(input.calls) && input.calls.length > 0 && !this.canAppendToolEvent(input.agent, input.log)) {
+      refuseClosedTurn('tool/call')
+    }
     const outerCap = this.config.maxResultChars ?? (this.config.sharedTextBudget + 1024)
     const pipeline = new ToolExecutionPipeline(this.ctx, {
-      get: (name, scope) => registry.get(name, scope),
+      get: (name, scope, toolStep) => {
+        const entry = registry.get(name, scope)
+        return entry !== undefined && (toolStep?.declares(entry) ?? true) ? entry : undefined
+      },
     })
     const batchPipeline = {
       executionMode: exec => pipeline.executionMode(exec),
@@ -1457,6 +1475,9 @@ export class CodeModeRegistry extends NativeToolRegistry {
       complete: async (exec, outcome) => {
         const result = await pipeline.complete(exec, outcome)
         close(exec.callId)
+        if (input.log !== undefined && !this.canAppendToolEvent(input.agent, input.log)) {
+          refuseClosedTurn('tool/result')
+        }
         if (exec.name === 'run_code' || exec.name === 'wait_for_script' || exec.name === 'tool_search') {
           return capResultContent(result, outerCap)
         }
