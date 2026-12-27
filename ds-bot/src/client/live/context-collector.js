@@ -102,6 +102,55 @@ const matchesLiveTarget = (roster, sessionId, candidateId) => {
     || (Array.isArray(room.ownParts) && room.ownParts.includes(candidateId))
 }
 
+const SHA256_K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]
+
+// Pure-JS synchronous SHA-256 (24-hex-char prefix matching host `side-app.js` `rootTag`)
+// so browser client code can resolve Reader/Canvas `workspaceTag` back to `workDir`/`extraDirs`.
+const sha256Hex24 = (str) => {
+  const bytes = new TextEncoder().encode(String(str ?? ''))
+  const bitLen = bytes.length * 8
+  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64
+  const buf = new Uint8Array(paddedLen)
+  buf.set(bytes)
+  buf[bytes.length] = 0x80
+  const view = new DataView(buf.buffer)
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false)
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false)
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19
+  const w = new Int32Array(64)
+  for (let off = 0; off < paddedLen; off += 64) {
+    for (let i = 0; i < 16; i += 1) w[i] = view.getInt32(off + i * 4, false)
+    for (let i = 16; i < 64; i += 1) {
+      const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3)
+      const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10)
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7
+    for (let i = 0; i < 64; i += 1) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))
+      const ch = (e & f) ^ (~e & g)
+      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) | 0
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))
+      const maj = (a & b) ^ (a & c) ^ (b & c)
+      const temp2 = (S0 + maj) | 0
+      h = g; g = f; f = e; e = (d + temp1) | 0; d = c; c = b; b = a; a = (temp1 + temp2) | 0
+    }
+    h0 = (h0 + a) | 0; h1 = (h1 + b) | 0; h2 = (h2 + c) | 0; h3 = (h3 + d) | 0
+    h4 = (h4 + e) | 0; h5 = (h5 + f) | 0; h6 = (h6 + g) | 0; h7 = (h7 + h) | 0
+  }
+  return [h0, h1, h2].map(v => (v >>> 0).toString(16).padStart(8, '0')).join('')
+}
+
 const normalizePathForCompare = (raw) => {
   if (typeof raw !== 'string') return ''
   let s = raw.trim()
@@ -137,12 +186,86 @@ const normalizePathForCompare = (raw) => {
       parts.push(caseInsensitive ? part.toLowerCase() : part)
     }
   }
-  return prefix + parts.join('/')
+  let out = prefix + parts.join('/')
+  // Normalize macOS symlink root aliases (/private/tmp, /private/var, /private/etc)
+  // so /tmp/... and /private/tmp/... compare equal across host & preview paths.
+  if (prefix === '/') {
+    if (out === '/private/tmp' || out.startsWith('/private/tmp/')) out = out.slice('/private'.length)
+    else if (out === '/private/var' || out.startsWith('/private/var/')) out = out.slice('/private'.length)
+    else if (out === '/private/etc' || out.startsWith('/private/etc/')) out = out.slice('/private'.length)
+  }
+  return out
+}
+
+const isTildePath = (raw) => {
+  const s = typeof raw === 'string' ? raw.trim() : ''
+  return s === '~' || s.startsWith('~/') || s.startsWith('~\\')
+}
+
+const normalizeTildeSuffix = (raw) => {
+  const s = String(raw ?? '').trim().replace(/\\/g, '/')
+  if (s === '~') return { suffix: '', escaped: false }
+  const rest = s.slice(2)
+  const parts = []
+  let escaped = false
+  for (const part of rest.split('/')) {
+    if (part === '' || part === '.') continue
+    if (part === '..') {
+      if (parts.length > 0) parts.pop()
+      else escaped = true
+    } else {
+      parts.push(part)
+    }
+  }
+  return { suffix: parts.join('/'), escaped }
+}
+
+const extractHomeDir = (dirPath) => {
+  const norm = normalizePathForCompare(dirPath)
+  if (!norm) return null
+  const posix = /^(\/(?:Users|home)\/[^/]+)(?:\/|$)/.exec(norm)
+  if (posix) return posix[1]
+  if (norm === '/root' || norm.startsWith('/root/')) return '/root'
+  const win = /^([a-z]:\/users\/[^/]+)(?:\/|$)/.exec(norm)
+  if (win) return win[1]
+  return null
+}
+
+const collectKnownHomeDirs = (roster) => {
+  const homes = new Set()
+  const addHome = (candidate) => {
+    const norm = normalizePathForCompare(candidate)
+    if (norm && isAbsoluteNormPath(norm)) homes.add(norm)
+  }
+  const addFromPath = (p) => {
+    const h = extractHomeDir(p)
+    if (h) homes.add(h)
+  }
+  if (typeof roster?.homeDir === 'string') addHome(roster.homeDir)
+  if (typeof roster?.userHome === 'string') addHome(roster.userHome)
+  for (const bot of allRosterBots(roster)) {
+    if (bot?.workDir) addFromPath(bot.workDir)
+    if (Array.isArray(bot?.extraDirs)) for (const dir of bot.extraDirs) addFromPath(dir)
+  }
+  if (Array.isArray(roster?.rooms)) {
+    for (const room of roster.rooms) {
+      if (room?.workDir) addFromPath(room.workDir)
+      if (Array.isArray(room?.extraDirs)) for (const dir of room.extraDirs) addFromPath(dir)
+    }
+  }
+  if (Array.isArray(roster?.privateArchives)) {
+    for (const archive of roster.privateArchives) {
+      if (archive?.workDir) addFromPath(archive.workDir)
+      if (Array.isArray(archive?.extraDirs)) for (const dir of archive.extraDirs) addFromPath(dir)
+    }
+  }
+  return [...homes]
 }
 
 const isAbsoluteNormPath = norm => norm.startsWith('/') || /^[a-z]:\//.test(norm)
 
 const resolveEntryPath = (filePath, root) => {
+  if (isTildePath(filePath)) return normalizePathForCompare(filePath)
   const norm = normalizePathForCompare(filePath)
   if (!norm) return ''
   if (isAbsoluteNormPath(norm)) return norm
@@ -151,30 +274,88 @@ const resolveEntryPath = (filePath, root) => {
   return normalizePathForCompare(`${normRoot}/${filePath}`)
 }
 
+const findRosterRoom = (roster, candidateSessionId) => {
+  if (!roster || typeof roster !== 'object' || !candidateSessionId) return null
+  return roster.roomsById?.[candidateSessionId]
+    ?? (Array.isArray(roster.rooms)
+      ? roster.rooms.find(r => r && (
+        r.id === candidateSessionId
+        || r.sessionId === candidateSessionId
+        || (Array.isArray(r.parts) && r.parts.includes(candidateSessionId))
+        || (Array.isArray(r.ownParts) && r.ownParts.includes(candidateSessionId))
+      ))
+      : null)
+}
+
+const collectAuthorizedRootsFor = (roster, candidateSessionId, candidateBotId) => {
+  const roots = []
+  const pushDir = (dir) => {
+    if (typeof dir === 'string' && dir.trim() !== '' && !roots.includes(dir.trim())) roots.push(dir.trim())
+  }
+  const room = findRosterRoom(roster, candidateSessionId)
+  if (room) {
+    pushDir(room.workDir)
+    if (Array.isArray(room.extraDirs)) for (const dir of room.extraDirs) pushDir(dir)
+    if (candidateBotId) {
+      const member = resolveRosterBot(roster, candidateBotId)
+      pushDir(member?.workDir)
+      if (Array.isArray(member?.extraDirs)) for (const dir of member.extraDirs) pushDir(dir)
+    }
+    return roots
+  }
+  const ownerBot = (candidateBotId ? resolveRosterBot(roster, candidateBotId) : null)
+    ?? (candidateSessionId ? resolveRosterBot(roster, candidateSessionId) : null)
+  pushDir(ownerBot?.workDir)
+  if (Array.isArray(ownerBot?.extraDirs)) for (const dir of ownerBot.extraDirs) pushDir(dir)
+  return roots
+}
+
 const resolveWorkDirFor = (roster, candidateSessionId, candidateBotId) => {
   if (!roster || typeof roster !== 'object') return null
-  if (candidateSessionId) {
-    const room = roster.roomsById?.[candidateSessionId]
-      ?? (Array.isArray(roster.rooms)
-        ? roster.rooms.find(r => r && (
-          r.id === candidateSessionId
-          || r.sessionId === candidateSessionId
-          || (Array.isArray(r.parts) && r.parts.includes(candidateSessionId))
-          || (Array.isArray(r.ownParts) && r.ownParts.includes(candidateSessionId))
-        ))
-        : null)
-    if (room) {
-      if (typeof room.workDir === 'string' && room.workDir.trim() !== '') return room.workDir.trim()
-      if (candidateBotId) {
-        const member = resolveRosterBot(roster, candidateBotId)
-        if (typeof member?.workDir === 'string' && member.workDir.trim() !== '') return member.workDir.trim()
-      }
-      return null
+  const room = findRosterRoom(roster, candidateSessionId)
+  if (room) {
+    if (typeof room.workDir === 'string' && room.workDir.trim() !== '') return room.workDir.trim()
+    if (candidateBotId) {
+      const member = resolveRosterBot(roster, candidateBotId)
+      if (typeof member?.workDir === 'string' && member.workDir.trim() !== '') return member.workDir.trim()
     }
+    return null
   }
   const ownerBot = (candidateBotId ? resolveRosterBot(roster, candidateBotId) : null)
     ?? (candidateSessionId ? resolveRosterBot(roster, candidateSessionId) : null)
   return typeof ownerBot?.workDir === 'string' && ownerBot.workDir.trim() !== '' ? ownerBot.workDir.trim() : null
+}
+
+// Resolve a Reader/Canvas file tab's `workspaceTag` back to the exact authorized root
+// (`workDir` or `extraDirs` entry) using the host's SHA-256 24-hex `rootTag` scheme or
+// direct normalized path match. Returns `{ matched: true, root }` on hit, `{ matched: false,
+// unresolvedHex: true }` when a 24-hex tag matches none of the current roots (so relative
+// paths fail closed against private isolation), or `{ matched: false, unresolvedHex: false }`
+// when no tag (or a legacy non-hex tag) is present.
+const resolveRootForWorkspaceTag = (workspaceTag, roster, candidateSessionId, candidateBotId) => {
+  const tag = typeof workspaceTag === 'string' ? workspaceTag.trim() : ''
+  if (!tag) return { matched: false, unresolvedHex: false, root: null }
+  const roots = collectAuthorizedRootsFor(roster, candidateSessionId, candidateBotId)
+  const normTag = normalizePathForCompare(tag)
+  for (const dir of roots) {
+    if (normTag && normalizePathForCompare(dir) === normTag) {
+      return { matched: true, unresolvedHex: false, root: dir }
+    }
+  }
+  if (/^[0-9a-f]{24}$/i.test(tag)) {
+    const tagLower = tag.toLowerCase()
+    for (const dir of roots) {
+      const variants = [dir, dir.replace(/[\\/]+$/, ''), normalizePathForCompare(dir)]
+      for (const candidate of variants) {
+        if (!candidate) continue
+        if (sha256Hex24(candidate) === tagLower || sha256Hex24(candidate.toLowerCase()) === tagLower) {
+          return { matched: true, unresolvedHex: false, root: dir }
+        }
+      }
+    }
+    return { matched: false, unresolvedHex: true, root: null }
+  }
+  return { matched: false, unresolvedHex: false, root: null }
 }
 
 const isPathWithinDir = (filePath, dirPath, root = null) => {
@@ -205,21 +386,51 @@ const allRosterBots = (roster) => {
 
 const isOtherPrivatePath = (filePath, root, roster, targetBotId) => {
   if (!filePath) return false
-  const resolved = resolveEntryPath(filePath, root)
-  if (!resolved) return false
-  const isRelativeUnresolved = !isAbsoluteNormPath(resolved)
+  const tilde = isTildePath(filePath)
+  const tildeInfo = tilde ? normalizeTildeSuffix(filePath) : null
+  const knownHomes = tilde ? collectKnownHomeDirs(roster) : []
+  const resolved = tilde ? '' : resolveEntryPath(filePath, root)
+  if (!tilde && !resolved) return false
+  const isRelativeUnresolved = !tilde && !isAbsoluteNormPath(resolved)
+  const checkDirMatch = (dir) => {
+    if (!dir) return false
+    if (tilde) {
+      if (tildeInfo.escaped) return true
+      if (isTildePath(dir)) {
+        const dirInfo = normalizeTildeSuffix(dir)
+        if (dirInfo.escaped) return true
+        const f = tildeInfo.suffix
+        const d = dirInfo.suffix
+        if (!d) return true
+        return f === d || f.startsWith(`${d}/`)
+      }
+      const candidates = new Set(knownHomes)
+      const dirHome = extractHomeDir(dir)
+      if (dirHome) candidates.add(dirHome)
+      if (candidates.size === 0) return true
+      for (const home of candidates) {
+        const expanded = tildeInfo.suffix ? `${home}/${tildeInfo.suffix}` : home
+        if (isPathWithinDir(expanded, dir, null)) return true
+      }
+      return false
+    }
+    return isPathWithinDir(filePath, dir, root)
+  }
   const matchesProtectedEntry = (entry) => {
     if (!entry || typeof entry !== 'object') return false
     if (targetBotId && entry.id && entry.id === targetBotId) return false
     // Fail closed when a relative path cannot be resolved to an absolute location
     // while another Private Bot or privateArchive exists in the roster.
     if (isRelativeUnresolved) return true
-    if (entry.workDir && isPathWithinDir(filePath, entry.workDir, root)) return true
+    if (entry.workDir && checkDirMatch(entry.workDir)) return true
     if (Array.isArray(entry.extraDirs)) {
       for (const dir of entry.extraDirs) {
-        if (dir && isPathWithinDir(filePath, dir, root)) return true
+        if (dir && checkDirMatch(dir)) return true
       }
     }
+    // Fail closed for tilde paths when another protected entry exists without a
+    // resolvable home directory (e.g. a private bot outside /Users or /home).
+    if (tilde && knownHomes.length === 0 && !extractHomeDir(entry.workDir)) return true
     return false
   }
   for (const bot of allRosterBots(roster)) {
@@ -360,10 +571,22 @@ export function collectWorkspaceContext({ ui, roster, sessionId, browserPages, p
               && (!tabSessionId || matchesLiveTarget(roster, sessionId, tabSessionId)))
             : (ownerMatches && ownerId !== null && (panelOwnerId !== null || ui?.details === true))
         )
+        const keyTag = typeof activeFile.key === 'string' && activeFile.key.includes('\u0000')
+          ? activeFile.key.split('\u0000')[1]
+          : ''
+        const tagResolution = resolveRootForWorkspaceTag(
+          activeFile.workspaceTag || keyTag,
+          roster,
+          tabSessionId ?? ownerId ?? sessionId,
+          tabBotId ?? targetBotId,
+        )
         const tabRoot = (typeof activeFile.root === 'string' && activeFile.root.trim() !== '' ? activeFile.root.trim() : null)
           ?? (typeof activeFile.resolvedRoot === 'string' && activeFile.resolvedRoot.trim() !== '' ? activeFile.resolvedRoot.trim() : null)
-          ?? resolveWorkDirFor(roster, tabSessionId ?? ownerId ?? sessionId, tabBotId ?? targetBotId)
-          ?? (typeof bot?.workDir === 'string' && bot.workDir.trim() !== '' ? bot.workDir.trim() : null)
+          ?? (tagResolution.matched ? tagResolution.root : null)
+          ?? (tagResolution.unresolvedHex
+            ? null
+            : (resolveWorkDirFor(roster, tabSessionId ?? ownerId ?? sessionId, tabBotId ?? targetBotId)
+              ?? (typeof bot?.workDir === 'string' && bot.workDir.trim() !== '' ? bot.workDir.trim() : null)))
         const rawNorm = normalizePathForCompare(rawPath)
         const displayNorm = normalizePathForCompare(displayPath)
         const tabPrivateLeak = isOtherPrivatePath(rawPath || filePath, tabRoot, roster, targetBotId)

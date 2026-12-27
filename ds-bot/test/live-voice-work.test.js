@@ -6594,3 +6594,404 @@ test('Cascade interrupting, muting, or Read-Aloud-suspending a zero-text step do
     if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
   }
 })
+
+test('Cascade post-TTS echo window never drops short confirmations or multi-second replies while keeping active barge-in echo suppression', async () => {
+  // Unit assertions on tailOnly vs barge-in mode.
+  assert.equal(isLikelyEcho('Yes', 'Say yes to continue.'), true, 'barge-in mode catches short active bleed')
+  assert.equal(isLikelyEcho('Yes', 'Say yes to continue.', { tailOnly: true }), false, 'post-TTS tail must never drop short "Yes" confirmation')
+  assert.equal(isLikelyEcho('Restart the server', 'Should I restart the server now?', { tailOnly: true }), false, 'post-TTS tail must never drop interior phrase "Restart the server"')
+  assert.equal(isLikelyEcho('unit tests passed cleanly', 'The unit tests passed cleanly.', { tailOnly: true }), true, 'post-TTS tail still drops substantive trailing echo')
+
+  setupAudioEnv()
+  const prevWin = globalThis.window
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevDsBotApp = globalThis.dsBotApp
+  const prevPerfNow = performance.now
+  delete globalThis.dsBotApp
+
+  let fakeNow = 80_000
+  performance.now = () => fakeNow
+  const recognizers = []
+  class FakeRecognition {
+    constructor() { recognizers.push(this) }
+    start() {} stop() {} abort() {}
+  }
+  globalThis.window = { SpeechRecognition: FakeRecognition }
+  Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true })
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  try {
+    const streamListeners = new Set()
+    const sent = []
+    const session = createCascadeLiveSession({
+      sessionId: 'b-echo-tail',
+      actions: {
+        send: async (_sid, text) => { sent.push(text) },
+        synthesizeSpeech: async () => clip(),
+        watchStream: (_sid, fn) => { streamListeners.add(fn); return () => streamListeners.delete(fn) },
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => false,
+    })
+    const emit = (ev, data) => { for (const fn of streamListeners) fn(ev, data) }
+    await session.start()
+
+    // (a) Bot asks "Say yes to continue.", TTS ends -> user says "Yes" 300ms later -> MUST submit!
+    emit('message', { sessionId: 'b-echo-tail', item: { kind: 'bot', seq: 1, text: 'Say yes to continue.' } })
+    await tick()
+    FakeAudio.all.at(-1).end()
+    await tick()
+    fakeNow += 300
+    recognizers[0].onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Yes' } }] })
+    await tick()
+    assert.deepEqual(sent, ['Yes'], 'short confirmation "Yes" 300ms after TTS end must be submitted')
+
+    // (b) Bot asks "Should I restart the server now?", TTS ends -> user starts at T+200ms and
+    //     finishes at T+2500ms saying "Restart the server" -> MUST submit!
+    emit('message', { sessionId: 'b-echo-tail', item: { kind: 'bot', seq: 2, text: 'Should I restart the server now?' } })
+    await tick()
+    FakeAudio.all.at(-1).end()
+    await tick()
+    fakeNow += 200
+    recognizers[0].onresult({ resultIndex: 0, results: [{ isFinal: false, 0: { transcript: 'Restart' } }] })
+    fakeNow += 2300
+    recognizers[0].onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Restart the server' } }] })
+    await tick()
+    assert.deepEqual(sent, ['Yes', 'Restart the server'], 'multi-second user reply starting at T+200ms and finishing at T+2500ms must be submitted')
+
+    // (c) Even a quick 400ms "Restart the server" after "Should I restart the server now?" must submit.
+    emit('message', { sessionId: 'b-echo-tail', item: { kind: 'bot', seq: 3, text: 'Should I restart the server now?' } })
+    await tick()
+    FakeAudio.all.at(-1).end()
+    await tick()
+    fakeNow += 400
+    recognizers[0].onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Restart the server' } }] })
+    await tick()
+    assert.deepEqual(sent, ['Yes', 'Restart the server', 'Restart the server'])
+
+    // (d) Active playback barge-in echo while TTS is speaking MUST still be suppressed.
+    emit('message', { sessionId: 'b-echo-tail', item: { kind: 'bot', seq: 4, text: 'Should I restart the server now?' } })
+    await tick()
+    // TTS clip is still actively playing (phase === 'speaking')!
+    recognizers[0].onresult({ resultIndex: 0, results: [{ isFinal: false, 0: { transcript: 'restart the' } }] })
+    recognizers[0].onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'restart the server' } }] })
+    await tick()
+    assert.equal(sent.length, 3, 'active playback barge-in echo must still be suppressed')
+
+    session.stop()
+  } finally {
+    performance.now = prevPerfNow
+    globalThis.window = prevWin
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+    if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+  }
+})
+
+test('Cascade clears stale streamedCoverText on new user turns and keeps cover-only dedup for normally-ended attempts', async () => {
+  setupAudioEnv()
+  const prevWin = globalThis.window
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevDsBotApp = globalThis.dsBotApp
+  delete globalThis.dsBotApp
+
+  class FakeRecognition { start() {} stop() {} abort() {} }
+  globalThis.window = { SpeechRecognition: FakeRecognition }
+  Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true })
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  try {
+    const streamListeners = new Set()
+    const spoken = []
+    const session = createCascadeLiveSession({
+      sessionId: 'b-cover-dedup',
+      actions: {
+        send: async () => {},
+        synthesizeSpeech: async ({ text }) => { spoken.push(text); return clip() },
+        watchStream: (_sid, fn) => { streamListeners.add(fn); return () => streamListeners.delete(fn) },
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => false,
+    })
+    const emit = (ev, data) => { for (const fn of streamListeners) fn(ev, data) }
+    await session.start()
+
+    // (a) Turn 1 streams & emits phase:'end', then is abandoned without a settled assistant/message.
+    //     Turn 2 user message clears stale streamedCoverText so Turn 2's identical non-streamed reply speaks!
+    emit('stream', { sessionId: 'b-cover-dedup', attemptId: 'ab-1', phase: 'start', turn: 1, step: 0 })
+    emit('stream', { sessionId: 'b-cover-dedup', attemptId: 'ab-1', text: 'All checks passed cleanly.' })
+    emit('stream', { sessionId: 'b-cover-dedup', attemptId: 'ab-1', phase: 'end', turn: 1, step: 0 })
+    await tick()
+    assert.deepEqual(spoken, ['All checks passed cleanly.'])
+    FakeAudio.all.at(-1).end()
+    await tick()
+
+    emit('message', { sessionId: 'b-cover-dedup', item: { kind: 'user', seq: 2, text: 'Re-run checks' } })
+    emit('message', { sessionId: 'b-cover-dedup', item: { kind: 'bot', seq: 3, text: 'All checks passed cleanly.' } })
+    await tick()
+    assert.deepEqual(spoken, ['All checks passed cleanly.', 'All checks passed cleanly.'], 'non-streamed Turn 2 reply must not be swallowed by abandoned Turn 1 streamedCoverText')
+    FakeAudio.all.at(-1).end()
+    await tick()
+
+    // (b) Normally-ended Attempt A (stream truncated before unclosed image finished) followed by
+    //     Attempt B phase:'start' BEFORE Attempt A's settled assistant/message arrives:
+    //     Attempt A's already-spoken prefix is deduplicated while its unspoken tail IS spoken,
+    //     and Attempt B's live stream continues undisturbed!
+    spoken.length = 0
+    emit('stream', { sessionId: 'b-cover-dedup', attemptId: 'norm-A', phase: 'start', turn: 3, step: 0 })
+    emit('stream', { sessionId: 'b-cover-dedup', attemptId: 'norm-A', text: 'Intro sentence.\n![chart](https://x/a.png' })
+    emit('stream', { sessionId: 'b-cover-dedup', attemptId: 'norm-A', phase: 'end', turn: 3, step: 0 })
+    await tick()
+    assert.deepEqual(spoken, ['Intro sentence.'])
+
+    emit('stream', { sessionId: 'b-cover-dedup', attemptId: 'norm-B', phase: 'start', turn: 3, step: 1 })
+    emit('message', {
+      sessionId: 'b-cover-dedup',
+      item: { kind: 'bot', seq: 10, attemptId: 'norm-A', text: 'Intro sentence.\n![chart](https://x/a.png)\nUnspoken final verdict.' },
+    })
+    await tick()
+    assert.deepEqual(spoken, ['Intro sentence.', 'Unspoken final verdict.'], 'normally-ended Attempt A must still speak unspoken tail without replaying already-spoken prefix')
+
+    emit('stream', { sessionId: 'b-cover-dedup', attemptId: 'norm-B', text: 'Follow-up step complete.' })
+    emit('stream', { sessionId: 'b-cover-dedup', attemptId: 'norm-B', phase: 'end', turn: 3, step: 1 })
+    while (FakeAudio.all.some(a => !a.paused)) {
+      FakeAudio.all.find(a => !a.paused)?.end()
+      await tick()
+    }
+    await tick()
+    assert.deepEqual(spoken, ['Intro sentence.', 'Unspoken final verdict.', 'Follow-up step complete.'])
+
+    session.stop()
+  } finally {
+    globalThis.window = prevWin
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+    if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+  }
+})
+
+test('collectWorkspaceContext blocks tilde and macOS /private aliases in isOtherPrivatePath and resolves extra-folder workspaceTag', async () => {
+  const { createHash } = await import('node:crypto')
+  const tagOf = p => createHash('sha256').update(p).digest('hex').slice(0, 24)
+  const extraTag = tagOf('/shared')
+  const unknownTag = tagOf('/removed-folder')
+
+  const macHome = ['', 'Users', 'example'].join('/')
+  const roster = {
+    bots: [
+      { id: 'bot-pub', sessionId: 'bot-pub', name: 'Public', workDir: `${macHome}/public`, extraDirs: ['/shared'] },
+      { id: 'bot-priv-home', sessionId: 'bot-priv-home', name: 'PrivHome', private: true, workDir: `${macHome}/priv-bot` },
+      { id: 'bot-priv-tmp', sessionId: 'bot-priv-tmp', name: 'PrivTmp', private: true, workDir: '/private/tmp/priv-vault' },
+      { id: 'bot-priv-var', sessionId: 'bot-priv-var', name: 'PrivVar', private: true, workDir: '/private/var/priv-data' },
+      { id: 'bot-priv-extra', sessionId: 'bot-priv-extra', name: 'PrivExtra', private: true, workDir: '/shared/private' },
+      { id: 'bot-priv-win', sessionId: 'bot-priv-win', name: 'PrivWin', private: true, workDir: 'C:\\Users\\Alice\\WinPriv' },
+    ],
+    byId: {},
+    privateArchives: [
+      { id: 'arch-1', workDir: `${macHome}/archived-priv` },
+    ],
+  }
+  for (const b of roster.bots) roster.byId[b.id] = b
+
+  // 1. macOS /tmp <-> /private/tmp and /var <-> /private/var aliases must be blocked!
+  for (const aliasPath of ['/tmp/priv-vault/secret.md', '/var/priv-data/key.txt']) {
+    const ctx = collectWorkspaceContext({
+      sessionId: 'bot-pub',
+      roster,
+      ui: {
+        details: true,
+        view: 'workspace',
+        rightPanel: {
+          tab: 'preview:1',
+          previews: { 'preview:1': { path: aliasPath, botId: 'bot-pub', sessionId: 'bot-pub' } },
+        },
+      },
+      panelVisible: true,
+    })
+    assert.equal(ctx?.filePath, undefined, `${aliasPath} must be blocked via macOS /private alias normalization`)
+  }
+
+  // 2. Tilde paths matching active Private Bot, Windows Private Bot, or privateArchives must be blocked,
+  //    while ~/public/readme.md remains allowed.
+  for (const badTilde of ['~/priv-bot/secret.md', '~/public/../priv-bot/secret.md', '~/archived-priv/old.md', '~\\WinPriv\\secret.txt', '~/../../priv-bot/x.md']) {
+    const ctx = collectWorkspaceContext({
+      sessionId: 'bot-pub',
+      roster,
+      ui: {
+        details: true,
+        view: 'workspace',
+        rightPanel: {
+          tab: 'preview:1',
+          previews: { 'preview:1': { path: badTilde, botId: 'bot-pub', sessionId: 'bot-pub' } },
+        },
+      },
+      panelVisible: true,
+    })
+    assert.equal(ctx?.filePath, undefined, `${badTilde} must be blocked by tilde private-path check`)
+  }
+  const allowedTilde = collectWorkspaceContext({
+    sessionId: 'bot-pub',
+    roster,
+    ui: {
+      details: true,
+      view: 'workspace',
+      rightPanel: {
+        tab: 'preview:1',
+        previews: { 'preview:1': { path: '~/public/readme.md', botId: 'bot-pub', sessionId: 'bot-pub' } },
+      },
+    },
+    panelVisible: true,
+  })
+  assert.equal(allowedTilde.filePath, '~/public/readme.md')
+
+  // Unresolvable tilde path when no home dir exists in roster must fail closed if any private bot exists.
+  const noHomeRoster = {
+    bots: [
+      { id: 'p1', sessionId: 'p1', name: 'Pub', workDir: '/srv/pub' },
+      { id: 'p2', sessionId: 'p2', name: 'Priv', private: true, workDir: '/srv/priv' },
+    ],
+    byId: {
+      p1: { id: 'p1', sessionId: 'p1', name: 'Pub', workDir: '/srv/pub' },
+      p2: { id: 'p2', sessionId: 'p2', name: 'Priv', private: true, workDir: '/srv/priv' },
+    },
+  }
+  const unresolvedTilde = collectWorkspaceContext({
+    sessionId: 'p1',
+    roster: noHomeRoster,
+    ui: {
+      details: true,
+      view: 'workspace',
+      rightPanel: {
+        tab: 'preview:1',
+        previews: { 'preview:1': { path: '~/anything.md', botId: 'p1', sessionId: 'p1' } },
+      },
+    },
+    panelVisible: true,
+  })
+  assert.equal(unresolvedTilde?.filePath, undefined, 'unresolvable tilde path must fail closed when another Private Bot exists')
+
+  // 3. Reader/Canvas extra-folder workspaceTag resolves to matching extraDir ('/shared'):
+  //    - 'private/secret.md' inside '/shared' resolves to '/shared/private/secret.md' -> BLOCKED!
+  //    - 'docs/guide.md' inside '/shared' resolves to '/shared/docs/guide.md' -> ALLOWED!
+  //    - unknown 24-hex workspaceTag with relative path fails closed -> BLOCKED!
+  const blockedExtra = collectWorkspaceContext({
+    sessionId: 'bot-pub',
+    roster,
+    ui: {
+      details: 'bot-pub',
+      view: 'reader',
+      fileTab: `reader\u0000${extraTag}\u0000private/secret.md`,
+      fileTabs: {
+        'bot-pub': [{ key: `reader\u0000${extraTag}\u0000private/secret.md`, app: 'reader', workspaceTag: extraTag, displayPath: 'private/secret.md', sessionId: 'bot-pub' }],
+      },
+    },
+    panelVisible: true,
+  })
+  assert.equal(blockedExtra?.filePath, undefined, 'extra-folder file resolving inside Private Bot workDir must be blocked')
+
+  const allowedExtra = collectWorkspaceContext({
+    sessionId: 'bot-pub',
+    roster,
+    ui: {
+      details: 'bot-pub',
+      view: 'reader',
+      fileTab: `reader\u0000${extraTag}\u0000docs/guide.md`,
+      fileTabs: {
+        'bot-pub': [{ key: `reader\u0000${extraTag}\u0000docs/guide.md`, app: 'reader', workspaceTag: extraTag, displayPath: 'docs/guide.md', sessionId: 'bot-pub' }],
+      },
+    },
+    panelVisible: true,
+  })
+  assert.equal(allowedExtra?.filePath, 'docs/guide.md')
+
+  const blockedUnknownTag = collectWorkspaceContext({
+    sessionId: 'bot-pub',
+    roster,
+    ui: {
+      details: 'bot-pub',
+      view: 'reader',
+      fileTab: `reader\u0000${unknownTag}\u0000secret.md`,
+      fileTabs: {
+        'bot-pub': [{ key: `reader\u0000${unknownTag}\u0000secret.md`, app: 'reader', workspaceTag: unknownTag, displayPath: 'secret.md', sessionId: 'bot-pub' }],
+      },
+    },
+    panelVisible: true,
+  })
+  assert.equal(blockedUnknownTag?.filePath, undefined, 'unmatched 24-hex workspaceTag must fail closed against private bots')
+})
+
+test('Cascade browser SpeechRecognition unmute InvalidStateError retry passes ignoreInitialMuted: true', async () => {
+  setupAudioEnv()
+  const prevWin = globalThis.window
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevDsBotApp = globalThis.dsBotApp
+  delete globalThis.dsBotApp
+
+  let startCalls = 0
+  class FlakyRecognition {
+    start() {
+      startCalls += 1
+      if (startCalls === 2) {
+        const err = new Error('recognition has already started')
+        err.name = 'InvalidStateError'
+        throw err
+      }
+    }
+    stop() {}
+    abort() {}
+  }
+  globalThis.window = { SpeechRecognition: FlakyRecognition }
+  Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true })
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  try {
+    const phases = []
+    const session = createCascadeLiveSession({
+      sessionId: 'b-unmute-retry',
+      actions: {
+        send: async () => {},
+        synthesizeSpeech: async () => clip(),
+        watchStream: () => () => {},
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getInitialMuted: () => true,
+      getRunning: () => false,
+      onState: p => phases.push(p),
+    })
+    await session.start()
+    assert.equal(phases.at(-1), 'muted')
+
+    session.unmute()
+    await tick()
+    assert.equal(phases.at(-1), 'listening')
+
+    session.mute()
+    assert.equal(phases.at(-1), 'muted')
+
+    // Second start() throws InvalidStateError -> unmute retry must pass ignoreInitialMuted: true
+    // and reach 'listening' instead of silently re-muting!
+    session.unmute()
+    await tick()
+    assert.equal(startCalls, 3)
+    assert.equal(phases.at(-1), 'listening', 'unmute retry after InvalidStateError must stay listening even when getInitialMuted() returns true')
+
+    session.stop()
+  } finally {
+    globalThis.window = prevWin
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+    if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+  }
+})
