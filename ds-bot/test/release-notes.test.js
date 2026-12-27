@@ -2095,3 +2095,59 @@ test('createUpdateController.setOwnAppUpdateChannel updates local ownApp immedia
   })
   await assert.rejects(() => unchangedReturning.actions.setOwnAppUpdateChannel('stable'), /unchanged/i)
 })
+
+test('the deck draws each feature once, returns to earlier cards and resets on version change without writing', withDom(async ({ dom, root }) => {
+  const { ReleaseNotesDialog } = loadWithRealReact(await getUiBundleCode())
+  const entry = getReleaseEntry('0.5.0', RELEASE_NOTES)
+  const releases = [{ ...entry, version: '0.5.1' }, entry]
+  const calls = []
+  const actions = {
+    setPrefs: prefs => calls.push(prefs),
+    setOwnAppUpdateChannel: channel => calls.push(channel),
+    openSettings: (...args) => calls.push(args),
+  }
+  const render = current => act(async () => {
+    root.render(React.createElement(ReleaseNotesDialog, {
+      current, releases, actions, updateChannel: 'stable', onClose: () => calls.push('close'),
+    }))
+  })
+  const $ = selector => dom.window.document.querySelector(selector)
+  const face = () => $('.bt-rn-slide[data-active=true]').dataset.cardId
+  const click = selector => act(async () => { $(selector).click() })
+  await render('0.5.0')
+  assert.equal(face(), 'settings-layout')
+  assert.equal($('.bt-rn-more').open, false)
+  await click('.bt-rn-more summary')
+  assert.ok($('.bt-rn-more .bt-rn-link'))
+  assert.ok($('.bt-rn-more .bt-rn-list'))
+  await click('.bt-rn-nav-next')
+  assert.equal(face(), 'extensions-hub')
+  await click('.bt-rn-nav-next')
+  assert.equal(face(), 'alpha-channel')
+  assert.equal($('.bt-rn-nav-next').textContent, 'Got it')
+  await click('.bt-rn-nav-prev')
+  assert.equal(face(), 'extensions-hub')
+  await render('0.5.1')
+  assert.equal(face(), 'settings-layout')
+  assert.equal($('.bt-rn-more').open, false)
+  assert.deepEqual(calls, [])
+  await click('.bt-rn-settings')
+  assert.deepEqual(calls, ['close', ['overview', null, { reopen: true }]])
+}))
+
+test('a single update has no draw controls and still exposes its notes and dismiss action', withDom(async ({ dom, root }) => {
+  const { ReleaseNotesDialog } = loadWithRealReact(await getUiBundleCode())
+  const entry = getReleaseEntry('0.5.0', RELEASE_NOTES)
+  const en = entry.notes.en
+  const one = { ...entry, notes: { en: { ...en, cards: en.cards.slice(0, 1) } } }
+  let closed = 0
+  await act(async () => {
+    root.render(React.createElement(ReleaseNotesDialog, {
+      current: entry.version, releases: [one], onClose: () => { closed += 1 },
+    }))
+  })
+  assert.equal(dom.window.document.querySelector('.bt-rn-controls'), null)
+  assert.ok(dom.window.document.querySelector('.bt-rn-link'))
+  await act(async () => { dom.window.document.querySelector('.bt-rn-ok').click() })
+  assert.equal(closed, 1)
+}))

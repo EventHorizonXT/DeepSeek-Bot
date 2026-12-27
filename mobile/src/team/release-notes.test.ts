@@ -41,6 +41,7 @@ before(async () => {
     resolve(specifier, context, nextResolve) {
       if (
         specifier === '../storage'
+        || specifier === './ReleaseFoil.tsx'
         || specifier === 'react-native'
         || specifier === '../team/app-version.ts'
         || specifier === '../team/app-update-store.ts'
@@ -58,6 +59,9 @@ before(async () => {
           shortCircuit: true,
           source: 'export const WHEN_UNLOCKED_THIS_DEVICE_ONLY = 1; export async function getItemAsync() { return null }; export async function setItemAsync() {}',
         }
+      }
+      if (url === 'mock:rn:./ReleaseFoil.tsx') {
+        return { format: 'module', shortCircuit: true, source: 'export const ReleaseFoil = () => null' }
       }
       if (url === 'mock:rn:react-native') {
         return {
@@ -638,6 +642,7 @@ test('ReleaseNotesModal stateful hooks handle optimistic channel switch, { ok: f
   const sharedReleaseNotes = await import('../../../ds-bot/src/shared/release-notes.js')
   const cjsMod = { exports: {} as Record<string, unknown> }
   const localRequire = (id: string) => {
+    if (id === './ReleaseFoil.tsx') return { ReleaseFoil: () => null }
     if (id === 'react') return reactRuntime
     if (id === 'react-native') {
       return {

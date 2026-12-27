@@ -17,8 +17,9 @@ export const RELEASE_NOTES = [
         "cards": [
           {
             "id": "settings-layout",
-            "title": "设置页更新",
+            "title": "全新设置页",
             "preview": "settings-layout",
+            "summary": "输入想改的内容，确认后生效。",
             "platforms": [
               "desktop",
               "plugin"
@@ -29,12 +30,12 @@ export const RELEASE_NOTES = [
               "options": [
                 {
                   "value": "legacy",
-                  "label": "保留旧版设置页",
+                  "label": "保留旧版",
                   "statusLabel": "已保留旧版"
                 },
                 {
                   "value": "intent",
-                  "label": "启用新版设置页",
+                  "label": "默认用新版",
                   "statusLabel": "已启用新版"
                 }
               ]
@@ -44,7 +45,7 @@ export const RELEASE_NOTES = [
             "id": "extensions-hub",
             "title": "扩展中心升级",
             "preview": "extensions-hub",
-            "summary": "插件与连接器归入同一入口，支持按名称快速检索。",
+            "summary": "插件和连接器放在一起，按名称就能找到。",
             "platforms": [
               "desktop",
               "plugin"
@@ -59,7 +60,7 @@ export const RELEASE_NOTES = [
             "id": "alpha-channel",
             "title": "Alpha 抢先版",
             "preview": "alpha-channel",
-            "summary": "抢先体验最新功能，随时可在关于中切回稳定版。",
+            "summary": "提前体验新功能，可在「关于」切回稳定版。",
             "platforms": [
               "desktop",
               "plugin",
@@ -99,6 +100,7 @@ export const RELEASE_NOTES = [
             "id": "settings-layout",
             "title": "Redesigned settings",
             "preview": "settings-layout",
+            "summary": "Type what you want to change or open the full settings page.",
             "platforms": [
               "desktop",
               "plugin"
@@ -109,12 +111,12 @@ export const RELEASE_NOTES = [
               "options": [
                 {
                   "value": "legacy",
-                  "label": "Keep classic settings",
+                  "label": "Keep classic",
                   "statusLabel": "Classic active"
                 },
                 {
                   "value": "intent",
-                  "label": "Use new settings",
+                  "label": "Use new by default",
                   "statusLabel": "New active"
                 }
               ]

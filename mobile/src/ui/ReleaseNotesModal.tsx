@@ -18,6 +18,7 @@ import {
   type MobileReleaseNotesEntry,
   type MobileReleaseSponsorNote,
 } from '../team/release-notes.ts'
+import { ReleaseFoil } from './ReleaseFoil.tsx'
 import { getLang, t } from './i18n.ts'
 import { radius, shadow, type, useTheme } from './tokens.ts'
 
@@ -211,35 +212,14 @@ export function ReleaseNotesModal({
                         ? (channelAction.options.find(opt => opt.value === displayChannel)?.statusLabel ?? '')
                         : ''
                       return (
-                        <View style={[styles.featureCard, { backgroundColor: p.sidebar, borderColor: p.line2 }]}>
+                        <View style={[styles.featureCard, { backgroundColor: p.sidebar, borderColor: '#c9a765' }]}>
+                          <ReleaseFoil preview={activeCard.preview} />
                           <View style={styles.featureBody}>
                             <View style={styles.featureTop}>
                               <Text style={[styles.featureTitle, { color: p.ink }]}>{activeCard.title}</Text>
                               {channelStatus ? (
                                 <View style={[styles.featureStatus, { backgroundColor: p.tagBg }]}>
                                   <Text style={[styles.featureStatusText, { color: p.tagInk }]}>{channelStatus}</Text>
-                                </View>
-                              ) : null}
-                              {cards.length > 1 ? (
-                                <View style={styles.featureNav}>
-                                  <Pressable
-                                    accessibilityRole="button"
-                                    accessibilityLabel={t('Previous feature')}
-                                    disabled={cardIndex <= 0}
-                                    onPress={() => setCardIndex(i => Math.max(0, i - 1))}
-                                    style={[styles.featureNavBtn, { borderColor: p.line2, backgroundColor: p.main, opacity: cardIndex <= 0 ? 0.35 : 1 }]}
-                                  >
-                                    <Text style={{ color: p.ink2, fontSize: 13 }}>‹</Text>
-                                  </Pressable>
-                                  <Pressable
-                                    accessibilityRole="button"
-                                    accessibilityLabel={t('Next feature')}
-                                    disabled={cardIndex >= cards.length - 1}
-                                    onPress={() => setCardIndex(i => Math.min(cards.length - 1, i + 1))}
-                                    style={[styles.featureNavBtn, { borderColor: p.line2, backgroundColor: p.main, opacity: cardIndex >= cards.length - 1 ? 0.35 : 1 }]}
-                                  >
-                                    <Text style={{ color: p.ink2, fontSize: 13 }}>›</Text>
-                                  </Pressable>
                                 </View>
                               ) : null}
                             </View>
@@ -284,19 +264,37 @@ export function ReleaseNotesModal({
                     })()}
                     {cards.length > 1 ? (
                       <View style={styles.featureDots}>
-                        {cards.map((c, idx) => (
-                          <Pressable
-                            key={c.id}
-                            onPress={() => setCardIndex(idx)}
-                            style={[
-                              styles.featureDot,
-                              {
-                                backgroundColor: idx === Math.min(cardIndex, cards.length - 1) ? p.accent : p.line2,
-                                width: idx === Math.min(cardIndex, cards.length - 1) ? 18 : 6,
-                              },
-                            ]}
-                          />
-                        ))}
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t('Previous feature')}
+                          disabled={cardIndex === 0}
+                          onPress={() => setCardIndex(i => Math.max(0, i - 1))}
+                          style={[styles.featureNavBtn, { opacity: cardIndex === 0 ? 0.35 : 1 }]}
+                        >
+                          <Text style={{ color: p.ink, fontSize: 20 }}>‹</Text>
+                        </Pressable>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.featureNav}>
+                          {cards.map((c, idx) => (
+                            <Pressable
+                              key={c.id}
+                              accessibilityRole="button"
+                              accessibilityLabel={t('Slide {current} of {total}', { current: idx + 1, total: cards.length })}
+                              accessibilityState={{ selected: idx === cardIndex }}
+                              onPress={() => setCardIndex(idx)}
+                              style={styles.featureNavBtn}
+                            >
+                              <View style={[styles.featureDot, { backgroundColor: idx === cardIndex ? p.accent : p.line2, width: idx === cardIndex ? 18 : 6 }]} />
+                            </Pressable>
+                          ))}
+                        </ScrollView>
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={cardIndex >= cards.length - 1}
+                          onPress={() => setCardIndex(i => Math.min(cards.length - 1, i + 1))}
+                          style={{ paddingVertical: 10, opacity: cardIndex >= cards.length - 1 ? 0.35 : 1 }}
+                        >
+                          <Text style={[type.small, { color: p.ink }]}>{t('Draw next card')} ›</Text>
+                        </Pressable>
                       </View>
                     ) : null}
                   </View>
@@ -439,7 +437,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   featureSummary: {
-    fontSize: 12.5,
+    fontSize: 13,
     lineHeight: 18,
   },
   featureSeg: {
@@ -468,20 +466,17 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   featureLinkText: {
-    fontSize: 12.5,
+    fontSize: 13,
     lineHeight: 16,
     fontWeight: '500',
   },
   featureNav: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    flexGrow: 1,
+    justifyContent: 'center',
   },
   featureNavBtn: {
-    width: 24,
-    height: 24,
-    borderRadius: radius.pill,
-    borderWidth: StyleSheet.hairlineWidth,
+    width: 32,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },

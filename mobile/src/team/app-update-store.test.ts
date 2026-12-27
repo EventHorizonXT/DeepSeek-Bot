@@ -21,6 +21,7 @@ interface StoreMocks {
   writePrefsImpl: ((patch: Record<string, string>) => Promise<void>) | null
   checkImpl: (args: any) => Promise<any>
   downloadImpl: (url: string, fileName: string, sha256: string, size: number) => Promise<any>
+  cancelImpl?: () => Promise<void>
   cancelCalls: number
   cleanupCalls: (string | null)[]
   cachedApk: { path: string; size: number; sha256: string } | null
@@ -117,7 +118,7 @@ before(async () => {
             export const canInstallPackages = async () => globalThis.__updMocks.canInstall
             export const getCachedApk = async () => globalThis.__updMocks.cachedApk
             export const downloadApk = (...args) => globalThis.__updMocks.downloadImpl(...args)
-            export const cancelApkDownload = async () => { globalThis.__updMocks.cancelCalls += 1 }
+            export const cancelApkDownload = async () => { globalThis.__updMocks.cancelCalls += 1; await globalThis.__updMocks.cancelImpl?.() }
             export const installApk = async () => true
             export const cleanupUpdateCache = async (keep) => { globalThis.__updMocks.cleanupCalls.push(keep) }
             export const openInstallPermissionSettings = async () => {}
@@ -144,6 +145,7 @@ function resetMocks() {
   mocks.prefs = {}
   mocks.writePrefsImpl = null
   mocks.cancelCalls = 0
+  mocks.cancelImpl = undefined
   mocks.cleanupCalls = []
   mocks.cachedApk = null
   mocks.canInstall = true
@@ -319,9 +321,10 @@ test('saveUpdateChannel invalidates checks started during queued writes and allo
   const secondSwitch = updateStore.saveUpdateChannel('stable')
   await new Promise(resolve => setImmediate(resolve))
 
-  // First write finishes (superseded by stable); prefs temporarily holds 'alpha' while second write waits.
+  // First write finishes; prefs temporarily hold 'alpha' while second write waits.
   releaseAlphaWrite()
-  assert.deepEqual(await firstSwitch, { ok: false })
+  assert.deepEqual(await firstSwitch, { ok: true, value: 'alpha' })
+  assert.equal(updateStore.getAppUpdateState().channel, 'alpha')
   await new Promise(resolve => setImmediate(resolve))
 
   // A concurrent check starts before the queued stable write commits and reads the temporary 'alpha' pref.
@@ -394,4 +397,29 @@ test('saveUpdateChannel preserves in-flight check and active download when write
   resolveDl({ path: '/cache/updates/ds-bot-0.4.0-arm64.apk', size: 40_000_000, sha256: 'a'.repeat(64) })
   await dl
   assert.equal(updateStore.getAppUpdateState().phase, 'ready')
+})
+
+test('a queued write waits for APK cancellation and cannot undo an earlier commit on failure', async () => {
+  resetMocks()
+  updateStore.resetAppUpdateStoreForTest({ phase: 'downloading', channel: 'stable', release: SAMPLE_RELEASE })
+  const cancel = Promise.withResolvers<void>()
+  mocks.cancelImpl = () => cancel.promise
+  const writes: string[] = []
+  mocks.writePrefsImpl = async patch => {
+    if (!patch.updateChannel) return
+    writes.push(patch.updateChannel)
+    if (patch.updateChannel === 'stable') throw new Error('disk full')
+    Object.assign(mocks.prefs, patch)
+  }
+  const first = updateStore.saveUpdateChannel('alpha')
+  const second = assert.rejects(updateStore.saveUpdateChannel('stable'), /disk full/)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(writes, ['alpha'])
+  assert.equal(mocks.cancelCalls, 1)
+  cancel.resolve()
+  assert.deepEqual(await first, { ok: true, value: 'alpha' })
+  await second
+  assert.equal(mocks.prefs.updateChannel, 'alpha')
+  assert.equal(updateStore.getAppUpdateState().channel, 'alpha')
+  assert.equal(updateStore.getAppUpdateState().release, null)
 })

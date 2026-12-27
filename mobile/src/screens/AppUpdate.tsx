@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { readPrefs, writePrefs } from '../store.ts'
-import { defaultUpdateChannel, formatMegabytes, LATEST_RELEASE_URL, normalizeUpdateChannel, type UpdateChannel } from '../team/app-update.ts'
+import { formatMegabytes, LATEST_RELEASE_URL, type UpdateChannel } from '../team/app-update.ts'
 import { saveUpdateChannel, saveUpdateMirror, useAppUpdate } from '../team/app-update-store.ts'
 import { t } from '../ui/i18n.ts'
 import { radius, type as typeScale, useTheme } from '../ui/tokens.ts'
@@ -16,7 +16,10 @@ export function AppUpdate({ navigation }: any) {
   const { p } = useTheme()
   const update = useAppUpdate()
   const [autoCheck, setAutoCheck] = useState(true)
-  const [channel, setChannel] = useState<UpdateChannel>(update.channel)
+  const channel = update.channel
+  const [savingChannel, setSavingChannel] = useState(false)
+  const saving = useRef(false)
+  const [channelError, setChannelError] = useState('')
   const [mirror, setMirror] = useState('')
   const [editingMirror, setEditingMirror] = useState(false)
   const [mirrorDraft, setMirrorDraft] = useState('')
@@ -25,16 +28,11 @@ export function AppUpdate({ navigation }: any) {
   useEffect(() => {
     void readPrefs().then(prefs => {
       setAutoCheck(prefs.autoUpdate !== 'off')
-      setChannel(normalizeUpdateChannel(prefs.updateChannel) ?? defaultUpdateChannel(update.currentVersion))
       const saved = prefs.updateMirror ?? ''
       setMirror(saved)
       setMirrorDraft(saved)
     })
   }, [update.currentVersion])
-
-  useEffect(() => {
-    setChannel(update.channel)
-  }, [update.channel])
 
   const toggleAutoCheck = (on: boolean) => {
     setAutoCheck(on)
@@ -42,17 +40,19 @@ export function AppUpdate({ navigation }: any) {
   }
 
   const pickChannel = async (next: UpdateChannel) => {
-    if (next === channel) return
-    setChannel(next)
+    if (saving.current || next === channel) return
+    saving.current = true
+    setSavingChannel(true)
+    setChannelError('')
     try {
       const res = await saveUpdateChannel(next)
-      if (!res.ok) {
-        setChannel(update.channel)
-        return
-      }
-      void update.check()
+      if (res.ok) void update.check()
+      else setChannelError(t('Could not save. Try again.'))
     } catch {
-      setChannel(update.channel)
+      setChannelError(t('Could not save. Try again.'))
+    } finally {
+      saving.current = false
+      setSavingChannel(false)
     }
   }
 
@@ -221,7 +221,8 @@ export function AppUpdate({ navigation }: any) {
                     <Pressable
                       key={id}
                       accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
+                      accessibilityState={{ selected: active, disabled: savingChannel }}
+                      disabled={savingChannel}
                       onPress={() => void pickChannel(id)}
                       style={[styles.channelBtn, active && { backgroundColor: p.card }]}>
                       <Text style={[typeScale.small, { color: active ? p.ink : p.ink2, fontWeight: active ? '600' : '400' }]}>
@@ -233,6 +234,7 @@ export function AppUpdate({ navigation }: any) {
               </View>
             }
           />
+          {channelError ? <Text accessibilityRole="alert" style={[typeScale.caption, { color: p.danger }]}>{channelError}</Text> : null}
           <Row
             label={t('Download mirror')}
             value={mirror || t('Default')}

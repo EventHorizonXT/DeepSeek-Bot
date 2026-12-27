@@ -101,6 +101,7 @@ export function ReleaseNotesDialog({
 }) {
   const titleId = useId()
   const dialogRef = useRef(null)
+  const deckRef = useRef(null)
   const locale = language()
 
   const cleanCurrent = cleanSemver(current)
@@ -177,11 +178,26 @@ export function ReleaseNotesDialog({
   const hasSponsorLogo = Boolean(sponsorProvider && matchProviderId({ provider: sponsorProvider }) !== null)
   const sponsorLogo = hasSponsorLogo ? h(ProviderLogo, { provider: sponsorProvider, size: 20 }) : null
 
+  const changelog = h('a', {
+    className: 'bt-rn-link',
+    href: changelogHref,
+    target: '_blank',
+    rel: 'noopener noreferrer',
+  }, t('Full changelog'))
+  const notes = entry && block ? h('div', { className: 'bt-rn-section' },
+    block.intro ? h('p', { className: 'bt-rn-intro' }, block.intro) : null,
+    h('ul', { className: 'bt-rn-list' },
+      block.items.map((item, idx) => h('li', { key: `${entry.version}-${idx}`, className: 'bt-rn-item' },
+        h('span', { className: 'bt-rn-dot', 'aria-hidden': true }),
+        h('span', { className: 'bt-rn-text' }, item)))),
+    block.outro ? h('p', { className: 'bt-rn-outro' }, block.outro) : null,
+    cards.length > 1 ? changelog : null) : null
+
   return h(Dialog, {
     open: true,
     leaving,
     dialogRef,
-    initialFocusRef: dialogRef,
+    initialFocusRef: cards.length ? deckRef : dialogRef,
     ariaLabelledBy: titleId,
     escapePriority: ESCAPE_PRIORITY.SHORTCUTS,
     focusTrap: true,
@@ -204,11 +220,11 @@ export function ReleaseNotesDialog({
   h('div', { className: 'bt-rn-body' },
     entry && block
       ? h('section', { className: 'bt-rn-section', 'data-version': entry.version },
-          block.intro ? h('p', { className: 'bt-rn-intro' }, block.intro) : null,
           cards.length > 0
             ? h(ReleaseNotesCardCarousel, {
                 cards,
-                version: cleanCurrent,
+                key: cleanCurrent,
+                focusRef: deckRef,
                 changelogHref,
                 leaving,
                 prefs,
@@ -218,11 +234,10 @@ export function ReleaseNotesDialog({
                 onClose,
               })
             : null,
-          h('ul', { className: 'bt-rn-list' },
-            block.items.map((item, idx) => h('li', { key: `${entry.version}-${idx}`, className: 'bt-rn-item' },
-              h('span', { className: 'bt-rn-dot', 'aria-hidden': true }),
-              h('span', { className: 'bt-rn-text' }, item)))),
-          block.outro ? h('p', { className: 'bt-rn-outro' }, block.outro) : null)
+          cards.length > 0
+            ? h('details', { key: cleanCurrent + '-updates', className: 'bt-rn-more' },
+                h('summary', null, t('All updates')), notes)
+            : notes)
       : h('p', { className: 'bt-rn-empty' }, t('No release notes for this version yet.'))),
   entry && sponsor
       ? h('aside', { className: 'bt-rn-sponsor', 'aria-label': t('Sponsored') },
@@ -250,13 +265,8 @@ export function ReleaseNotesDialog({
                   : null)
             : null)
       : null,
-  h('div', { className: 'bt-rn-foot' },
-    h('a', {
-      className: 'bt-rn-link',
-      href: changelogHref,
-      target: '_blank',
-      rel: 'noopener noreferrer',
-    }, t('Full changelog')),
+  cards.length > 1 ? null : h('div', { className: 'bt-rn-foot' },
+    changelog,
     h('button', {
       type: 'button',
       className: 'bt-send bt-rn-ok',
