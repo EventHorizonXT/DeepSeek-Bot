@@ -10725,12 +10725,15 @@ export function install(rt) {
           if (pending !== undefined) {
             if (pending.consumed !== true || pending.preTurnNonClean === true || pending.unclosedNonClean === true) {
               // Unconsumed idle Watch injection or non-clean pre-turn message sits ahead of this
-              // clean trigger: if this event already carries a turn number, bind hard taint
-              // immediately; otherwise keep `pending` armed until `turn/start` hard-taints it.
-              if (Number.isInteger(msgTurn)) {
-                recordTaintedSessionTurn(sid, msgTurn)
+              // clean trigger: if this event already carries an explicit turn number (or an
+              // active turn is open without an abnormal-exit `unclosedNonClean` guard), bind
+              // hard taint immediately; otherwise keep `pending` armed until `turn/start`
+              // hard-taints the new turn rather than consuming onto a stale prior turn.
+              if (Number.isInteger(explicitMsgTurn) || (pending.unclosedNonClean !== true && Number.isInteger(msgTurn))) {
+                const targetTurn = explicitMsgTurn ?? msgTurn
+                recordTaintedSessionTurn(sid, targetTurn)
                 pending.consumed = true
-                pending.consumingTurn = msgTurn
+                pending.consumingTurn = targetTurn
                 pending.tentative = false
                 pending.preTurnNonClean = false
                 pending.preTurnClean = false
