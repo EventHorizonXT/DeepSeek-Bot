@@ -18,7 +18,7 @@ const star = { shape: 'star', color: 'yellow' }
 
 // A separate print layer lets the reflected light move independently of the
 // engraving and keeps motion away from the controls and type.
-export const ReleaseFoil = memo(function ReleaseFoil({ preview }) {
+function Foil({ preview }) {
   const id = useId()
   const { colors, waves, stars } = releaseFoil(preview)
   const ink = name => `url(#${id}-${name})`
@@ -54,4 +54,6 @@ export const ReleaseFoil = memo(function ReleaseFoil({ preview }) {
       ? extensions.map(item => h(BotMark, { key: item.shape, look: item, size: 66 }))
       : h(BotMark, { look, size: look === star ? 92 : 114 })),
     h('div', { className: 'bt-rn-shine' }))
-})
+}
+
+export const ReleaseFoil = typeof memo === 'function' ? memo(Foil) : Foil

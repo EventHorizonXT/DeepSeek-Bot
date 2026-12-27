@@ -117777,7 +117777,7 @@ var extensions = [
   { shape: "spark", color: "orange" }
 ];
 var star = { shape: "star", color: "yellow" };
-var ReleaseFoil = (0, import_react119.memo)(function ReleaseFoil2({ preview }) {
+function Foil({ preview }) {
   const id = (0, import_react119.useId)();
   const { colors, waves, stars } = releaseFoil(preview);
   const ink = (name) => `url(#${id}-${name})`;
@@ -117838,7 +117838,8 @@ var ReleaseFoil = (0, import_react119.memo)(function ReleaseFoil2({ preview }) {
     (0, import_react119.createElement)("div", { className: "bt-rn-cast" }, group ? extensions.map((item) => (0, import_react119.createElement)(BotMark, { key: item.shape, look: item, size: 66 })) : (0, import_react119.createElement)(BotMark, { look, size: look === star ? 92 : 114 })),
     (0, import_react119.createElement)("div", { className: "bt-rn-shine" })
   );
-});
+}
+var ReleaseFoil = typeof import_react119.memo === "function" ? (0, import_react119.memo)(Foil) : Foil;
 
 // src/client/release-notes-cards.js
 var import_react120 = require("react");
