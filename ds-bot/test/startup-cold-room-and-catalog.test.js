@@ -257,6 +257,41 @@ test('prepareStateCatalog mid-flight dropCatalog() after timeout still warms rep
   assert.deepEqual(rt.cachedCatalog().map(e => e.ref), ['deepseek-account/fresh-model'])
 })
 
+test('dropCatalog() multi-tick burst after cold timeout debounces into one replacement listing', async () => {
+  const firstListing = deferred()
+  let listCalls = 0
+  const { rt } = makeModelsRuntime({
+    providers: [{ id: 'deepseek-account', name: 'DeepSeek Account' }],
+    listModels: async () => {
+      listCalls += 1
+      if (listCalls === 1) {
+        await firstListing.promise
+        return [{ id: 'stale-model' }]
+      }
+      return [{ id: 'fresh-model' }]
+    },
+    config: { stateCatalogWaitMs: 25, coldCatalogRefreshDebounceMs: 40 },
+  })
+
+  await rt.prepareStateCatalog()
+  assert.equal(listCalls, 1)
+
+  // Simulate 4 adapter/settings invalidations arriving across separate ticks during startup.
+  for (let i = 0; i < 4; i += 1) {
+    rt.dropCatalog()
+    await delay(8)
+  }
+
+  const deadline = Date.now() + 2_000
+  while (rt.cachedCatalog().length === 0 && Date.now() < deadline) {
+    await delay(10)
+  }
+  await delay(60)
+  assert.equal(listCalls, 2, `4 multi-tick dropCatalog bursts must coalesce into 1 replacement listing, got ${listCalls - 1}`)
+  assert.deepEqual(rt.cachedCatalog().map(e => e.ref), ['deepseek-account/fresh-model'])
+  firstListing.resolve()
+})
+
 test('catalogEntriesDiffer compares answerable subsets so refused models never trigger duplicate live wakeups', async () => {
   let gate = null
   const { rt, feedEvents } = makeModelsRuntime({
@@ -514,6 +549,94 @@ test('providers repairStoredRoutes does not cache a clean snapshot when configEd
   assert.equal(piUser.providers['local-vllm'].requestImageMaxBytes, 4 * 1024 * 1024)
 })
 
+test('providers repairStoredRoutes does not cache a clean snapshot on malformed non-throwing configEditor output', async () => {
+  let revision = 1
+  const piUser = {
+    providers: {
+      'local-lmstudio': {
+        displayName: 'Local LM Studio',
+        api: 'openai-completions',
+        baseURL: 'http://127.0.0.1:1234/v1',
+        compat: {
+          supportsDeveloperRole: false,
+          supportsStore: false,
+          maxTokensField: 'max_tokens',
+          requiresReasoningContentOnAssistantMessages: true,
+        },
+        models: [{ id: 'qwen', contextWindow: 32_000 }],
+      },
+    },
+  }
+  let configCalls = 0
+  let mutated = false
+  const services = {
+    settings: {
+      writable: true,
+      describe: () => [
+        { ns: 'llm-deepseek', revision: 0, value: {}, user: {}, base: {} },
+        {
+          ns: 'llm-pi-ai',
+          revision,
+          value: structuredClone(piUser),
+          user: structuredClone(piUser),
+          base: { providers: { 'local-lmstudio': { requestImageMaxBytes: 1 * 1024 * 1024 } } },
+        },
+      ],
+      mutate: async (_ns, ops) => {
+        mutated = true
+        for (const op of ops) {
+          const parent = op.path.slice(0, -1).reduce((acc, key) => (acc[key] ??= {}), piUser)
+          parent[op.path.at(-1)] = op.value
+        }
+        revision += 1
+      },
+    },
+    credentials: {
+      describe: async () => ({ configured: true, writable: true }),
+      set: async () => {},
+      unset: async () => {},
+    },
+    configEditor: {
+      configuration: () => {
+        configCalls += 1
+        // First pass returns malformed array `inherited` without throwing.
+        if (configCalls === 1) return [{ entry: { options: { id: 'llm-pi-ai' } }, inherited: [] }]
+        return [{ entry: { options: { id: 'llm-pi-ai' } }, inherited: { providers: {} } }]
+      },
+    },
+  }
+  const ctx = {
+    effect: (fn) => { fn() },
+    on: () => () => {},
+    get: name => services[name],
+    llm: {
+      listProviders: () => [{ id: 'local-lmstudio', name: 'Local LM Studio' }],
+      listModels: async () => piUser.providers['local-lmstudio'].models,
+      listConfigurableProviders: () => [{
+        provider: 'local-lmstudio',
+        displayName: 'Local LM Studio',
+        settingsNs: 'llm-pi-ai',
+        settingsPath: ['providers', 'local-lmstudio'],
+        declared: true,
+      }],
+      imageRequestTarget: fakePiAiImageRequestTarget(() => ['local-lmstudio']),
+      discoverModels: async () => [],
+    },
+  }
+  const rt = { ctx, state: { bots: {} } }
+  installModels(rt)
+  installProviders(rt)
+
+  await rt.missingKeys(['local-lmstudio'])
+  assert.equal(configCalls, 1)
+  assert.equal(mutated, false)
+
+  await rt.missingKeys(['local-lmstudio'])
+  assert.equal(configCalls, 2)
+  assert.equal(mutated, true)
+  assert.equal(piUser.providers['local-lmstudio'].requestImageMaxBytes, 4 * 1024 * 1024)
+})
+
 function makeColdRoomHarness(t, { roomCount = 1, config = {} } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-cold-room-'))
   const ctx = fakeContext()
@@ -676,4 +799,100 @@ test('settleRoomBatches yields between rooms so event-loop callbacks interleave 
   const idxTick = trace.indexOf('http-tick')
   const idxSecond = trace.indexOf(`read:${roomIds[1]}`)
   assert.ok(idxFirst >= 0 && idxTick > idxFirst && idxSecond > idxTick, `expected event-loop tick between rooms, got ${JSON.stringify(trace)}`)
+})
+
+test('settleRoomBatches reconciles urgent rooms before slow idle rooms and bounds idle startup sweep without aborting reads', async (t) => {
+  const { rt, roomIds } = makeColdRoomHarness(t, {
+    roomCount: 4,
+    config: { startupIdleRoomSweepBudgetMs: 60, roomEvidenceTimeoutMs: 5_000 },
+  })
+  // Mark room 4 as urgent via a pending secret request; rooms 1-3 are slow idle cold rooms.
+  rt.state.secretRequests = {
+    'bot-1': [{ id: 'sr-1', roomId: roomIds[3], status: 'pending' }],
+  }
+  const slowGate = deferred()
+  let slowAborted = false
+  let secretRecoveryRanAt = -1
+  const readOrder = []
+  let slowFinished = false
+
+  rt.recoverGroupSecretAnswers = async () => {
+    secretRecoveryRanAt = readOrder.length
+    return new Set()
+  }
+  rt.readSessionEvidence = async (sid, signal) => {
+    readOrder.push(sid)
+    if (sid === roomIds[3]) {
+      return { status: 'ok', events: [], persisted: true, source: 'persisted' }
+    }
+    if (sid === roomIds[0]) {
+      await new Promise((resolve, reject) => {
+        signal?.addEventListener('abort', () => {
+          slowAborted = true
+          reject(new Error('session observation was aborted'))
+        }, { once: true })
+        void slowGate.promise.then(resolve)
+      })
+      slowFinished = true
+    }
+    return { status: 'ok', events: [], persisted: true, source: 'persisted' }
+  }
+
+  const startedAt = Date.now()
+  await rt.settleRoomBatches()
+  const elapsed = Date.now() - startedAt
+
+  assert.equal(readOrder[0], roomIds[3], 'urgent room must be recovered before slow idle rooms')
+  assert.equal(secretRecoveryRanAt, 1, 'saved group secret/work reconciliation must run right after urgent rooms, before idle sweep')
+  assert.ok(elapsed < 500, `settleRoomBatches must return after startupIdleRoomSweepBudgetMs, took ${elapsed}ms`)
+  assert.equal(slowAborted, false, 'handing off an in-flight idle room past startup budget must NOT abort its cold read')
+
+  // Let the handed-off idle room finish in background and verify it completes cleanly.
+  slowGate.resolve()
+  const deadline = Date.now() + 2_000
+  while (!slowFinished && Date.now() < deadline) {
+    await delay(10)
+  }
+  assert.equal(slowFinished, true, 'handed-off idle cold room read must finish warming in background')
+})
+
+test('same-session interactive stopRoomWork bypasses cross-room permit queue to coalesce with active cold read', async (t) => {
+  const { rt, roomIds } = makeColdRoomHarness(t, {
+    roomCount: 2,
+    config: { coldRoomEvidenceConcurrency: 1, roomEvidenceTimeoutMs: 5_000 },
+  })
+  const activeGate = deferred()
+  const firstEntered = deferred()
+  const secondEnteredSameSession = deferred()
+  let room0Reads = 0
+
+  rt.readSessionEvidence = async (sid) => {
+    if (sid === roomIds[0]) {
+      room0Reads += 1
+      if (room0Reads === 1) firstEntered.resolve()
+      if (room0Reads === 2) secondEnteredSameSession.resolve()
+      await activeGate.promise
+      return { status: 'ok', events: [], persisted: true, source: 'persisted' }
+    }
+    return { status: 'ok', events: [], persisted: true, source: 'persisted' }
+  }
+
+  // Fill the single cold-read permit with room 0's background recovery.
+  const recovery = rt.recoverPendingRoomLedgerDispatches(roomIds[0])
+  await firstEntered.promise
+
+  // While room 0 holds the only permit, an interactive stopRoomWork on the SAME room
+  // must enter readSessionEvidence immediately (allowing dsh-adapter inFlightColdObservations
+  // coalescing) instead of deadlocking or queueing behind room 0's own permit.
+  const stopPromise = rt.stopRoomWork(roomIds[0])
+  await Promise.race([
+    secondEnteredSameSession.promise,
+    delay(500).then(() => {
+      throw new Error('same-session stopRoomWork blocked behind its own active cold-read permit')
+    }),
+  ])
+
+  activeGate.resolve()
+  await Promise.all([recovery, stopPromise])
+  assert.equal(room0Reads, 2)
 })

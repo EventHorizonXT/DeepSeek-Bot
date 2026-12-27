@@ -18,6 +18,8 @@ const CATALOG_OK_TTL_MS = 60_000
 // Bound how long a cold `state` request waits for remote provider model listings before
 // returning the roster and letting the catalog finish warming in the background.
 const STATE_CATALOG_WAIT_MS = 2_500
+// Debounce replacement cold-catalog warmups across multi-tick startup registration bursts (#1937).
+const COLD_REFRESH_DEBOUNCE_MS = 50
 const ROUTE_WAIT_MS = 30_000
 // Providers register one by one at every start; a provider that was added or removed
 // re-applies the team's models once after the registrations settle (#1937).
@@ -959,7 +961,7 @@ export function install(rt) {
   let keptRead = 0
   let droppedAt = 0
   let coldCatalogRefreshPending = false
-  let coldRefreshScheduled = false
+  let coldRefreshTimer
   // Routes DSH serves that cannot answer a request at all — a hosted loop engine
   // publishes one so its Sessions can be prompted. Once one refuses with
   // HOSTED_ENGINE_ROUTE it is remembered with the models its provider served then,
@@ -985,6 +987,16 @@ export function install(rt) {
   // only with the provider, which also drops the catalog cache.
   const reasoningCache = new Map()
   let syncedKey
+  const clearColdCatalogRefreshTimer = () => {
+    if (coldRefreshTimer !== undefined) {
+      clearTimeout(coldRefreshTimer)
+      coldRefreshTimer = undefined
+    }
+  }
+  const coldRefreshDebounceMs = () => {
+    const raw = rt.config?.coldCatalogRefreshDebounceMs
+    return Number.isFinite(raw) && raw >= 0 ? raw : COLD_REFRESH_DEBOUNCE_MS
+  }
   const startColdCatalogWarmup = () => {
     if (closing || catalogReady() || catalogPending !== undefined || llm() === undefined) return
     const gen = droppedAt
@@ -994,13 +1006,14 @@ export function install(rt) {
     })
   }
   const scheduleColdCatalogRefresh = () => {
-    if (!coldCatalogRefreshPending || coldRefreshScheduled || closing || llm() === undefined) return
-    coldRefreshScheduled = true
-    queueMicrotask(() => {
-      coldRefreshScheduled = false
+    if (!coldCatalogRefreshPending || closing || llm() === undefined) return
+    clearColdCatalogRefreshTimer()
+    coldRefreshTimer = setTimeout(() => {
+      coldRefreshTimer = undefined
       if (!coldCatalogRefreshPending) return
       startColdCatalogWarmup()
-    })
+    }, coldRefreshDebounceMs())
+    coldRefreshTimer.unref?.()
   }
   const dropCatalog = () => {
     droppedAt = ++catalogReads
@@ -1315,6 +1328,7 @@ export function install(rt) {
       catalogPreview = undefined
       previewPending = undefined
       coldCatalogRefreshPending = false
+      clearColdCatalogRefreshTimer()
       if (!closing && changed) rt.publishFeed?.('live', {})
     }
     return { entries: answerable(entries), failed }
@@ -2658,6 +2672,7 @@ export function install(rt) {
   ctx.effect?.(() => () => {
     closing = true
     coldCatalogRefreshPending = false
+    clearColdCatalogRefreshTimer()
     offSessionForgotten?.()
     lifetime.abort()
     for (const replay of effortReplays.values()) finishEffortReplay(replay)

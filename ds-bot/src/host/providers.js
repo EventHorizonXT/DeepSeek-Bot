@@ -619,21 +619,27 @@ export function install(rt, { fetchImpl = globalThis.fetch } = {}) {
   const readRawPiAiInherited = () => {
     if (typeof ctx?.get !== 'function') return { inherited: undefined, ok: true }
     try {
-      const rows = ctx.get('configEditor')?.configuration?.()
-      const row = Array.isArray(rows) ? rows.find(item => item?.entry?.options?.id === PI_AI) : undefined
-      const inherited = row?.inherited
+      const editor = ctx.get('configEditor')
+      if (typeof editor?.configuration !== 'function') return { inherited: undefined, ok: true }
+      const rows = editor.configuration()
+      if (!Array.isArray(rows)) return { inherited: undefined, ok: false }
+      const row = rows.find(item => item?.entry?.options?.id === PI_AI)
+      if (row === undefined || row.inherited === undefined) return { inherited: undefined, ok: true }
+      const inherited = row.inherited
       // Anything structurally abnormal cannot prove provenance: an array
       // `inherited`, a non-object `providers`, or a non-object provider entry
       // all mean the raw layer is unreadable. Falling through to `undefined`
       // is the conservative choice — the schema-expanded base then stands in,
       // so a hand-set budget visible there is never overwritten by a machine
-      // 4 MiB merely because this seam returned garbage.
-      if (!isRecord(inherited)) return { inherited: undefined, ok: true }
+      // 4 MiB merely because this seam returned garbage. Returning `ok: false`
+      // keeps `repairedSnapshot` from caching a skipped backfill on transient
+      // malformed output.
+      if (!isRecord(inherited)) return { inherited: undefined, ok: false }
       const providers = inherited.providers
-      if (providers !== undefined && !isRecord(providers)) return { inherited: undefined, ok: true }
+      if (providers !== undefined && !isRecord(providers)) return { inherited: undefined, ok: false }
       if (isRecord(providers)) {
         for (const entry of Object.values(providers)) {
-          if (entry !== undefined && !isRecord(entry)) return { inherited: undefined, ok: true }
+          if (entry !== undefined && !isRecord(entry)) return { inherited: undefined, ok: false }
         }
       }
       return { inherited, ok: true }
@@ -693,11 +699,14 @@ export function install(rt, { fetchImpl = globalThis.fetch } = {}) {
       const configurable = typeof llmService?.listConfigurableProviders === 'function'
         ? llmService.listConfigurableProviders().map(entry => [entry?.provider ?? null, entry?.declared ?? null])
         : null
+      const piValueDefaults = isRecord(section?.value?.providers)
+        ? Object.entries(section.value.providers).map(([id, p]) => [id, p?.defaultContextWindow ?? null])
+        : null
       return JSON.stringify([
         section?.revision ?? null,
         section?.user?.providers ?? null,
         section?.base?.providers ?? null,
-        section?.value?.providers ?? null,
+        piValueDefaults,
         dsSection?.revision ?? null,
         dsSection?.user?.models ?? null,
         dsSection?.base?.models ?? null,
