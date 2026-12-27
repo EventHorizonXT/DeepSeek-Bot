@@ -1183,15 +1183,26 @@ test('pluginDeniedRules cache invalidates immediately on offFor, slot, pendingRe
   await rt.plugins.buildPluginsView({ refreshCatalog: true })
   assert.equal(rt.isPluginToolBlockedForBot('chief', 'v2beta_run'), true)
 
-  // 3. addTeamTool / removeTeamTool immediately refresh protectedCore in cached rules.
+  // 3. addTeamTool / removeTeamTool immediately refresh protectedCore in cached rules,
+  // including same-length replacement where cachedBaseMeta.teamToolsLength is unchanged.
   const coreTool = { name: 'beta_core_guard', description: 'core', parameters: { type: 'object', properties: {} }, execute: async () => 'ok' }
+  const coreToolV2 = { name: 'beta_core_guard_v2', description: 'core v2', parameters: { type: 'object', properties: {} }, execute: async () => 'ok' }
   assert.equal(rt.isPluginToolBlockedForBot('chief', 'beta_core_guard'), true)
   rt.addTeamTool(coreTool)
   assert.equal(rt.pluginDeniedRules('chief').protectedTools.has('beta_core_guard'), true)
   assert.equal(rt.isPluginToolBlockedForBot('chief', 'beta_core_guard'), false)
+  assert.equal(rt.isPluginToolBlockedForBot('chief', 'beta_core_guard_v2'), true)
+  const teamToolsLenBeforeReplace = rt.teamTools.length
   rt.removeTeamTool('beta_core_guard')
+  rt.addTeamTool(coreToolV2)
+  assert.equal(rt.teamTools.length, teamToolsLenBeforeReplace)
   assert.equal(rt.pluginDeniedRules('chief').protectedTools.has('beta_core_guard'), false)
   assert.equal(rt.isPluginToolBlockedForBot('chief', 'beta_core_guard'), true)
+  assert.equal(rt.pluginDeniedRules('chief').protectedTools.has('beta_core_guard_v2'), true)
+  assert.equal(rt.isPluginToolBlockedForBot('chief', 'beta_core_guard_v2'), false)
+  rt.removeTeamTool('beta_core_guard_v2')
+  assert.equal(rt.pluginDeniedRules('chief').protectedTools.has('beta_core_guard_v2'), false)
+  assert.equal(rt.isPluginToolBlockedForBot('chief', 'beta_core_guard_v2'), true)
 
   // 4. cachedBundles refresh immediately invalidates cache (installed inactive slot bundle masks alpha_).
   assert.equal(rt.isPluginToolBlockedForBot('chief', 'alpha_open'), false)
@@ -1702,6 +1713,71 @@ test('shared pending-restart state across reload invalidates new instance cache 
     true,
     'shared pending-restart mutation from another instance on the same pluginManager must invalidate B cache immediately',
   )
+})
+
+test('syncOcrTool fallback push/splice branches invalidate pluginDeniedRules cache when addTeamTool/removeTeamTool are unavailable', async (t) => {
+  const env = startEnv({
+    catalog: [
+      {
+        id: 'dsh:read-plugin',
+        name: 'Read Plugin',
+        category: 'tools',
+        kind: 'dsh',
+        toolPrefixes: ['read_'],
+        install: { spec: 'read-plugin@1.0.0', packageName: 'read-plugin' },
+      },
+    ],
+    state: {
+      version: 1,
+      mainBotIds: ['chief'],
+      bots: {
+        chief: { id: 'chief', name: 'Chief', sessionId: 'sess-chief', createdAt: 1 },
+      },
+      rooms: {},
+      plugins: {
+        slots: {},
+        enabled: {},
+        offFor: { 'dsh:read-plugin': ['chief'] },
+        custom: {},
+        snapshots: {},
+        sources: [],
+        knownPrefixes: {},
+        consent: {},
+      },
+    },
+  })
+  t.after(env.stop)
+
+  await env.rt.load()
+  await env.rt.plugins.buildPluginsView({ refreshCatalog: true })
+
+  // Warm cache: OCR is off by default, so read_document is not in rt.teamTools and is blocked by read_.
+  assert.equal(env.rt.teamTools.some(tool => tool.name === 'read_document'), false)
+  assert.equal(env.rt.pluginDeniedRules('chief').protectedTools.has('read_document'), false)
+  assert.equal(env.rt.isPluginToolBlockedForBot('chief', 'read_document'), true)
+
+  // Force syncOcrTool to take its direct push/splice fallback branches.
+  env.rt.addTeamTool = undefined
+  env.rt.removeTeamTool = undefined
+
+  let invalidateCalls = 0
+  const origInvalidate = env.rt.plugins.invalidateDeniedRules
+  env.rt.plugins.invalidateDeniedRules = () => {
+    invalidateCalls += 1
+    return origInvalidate()
+  }
+
+  await env.rt.deepseekEndpoint('deepseek-services-config', { ocr: true })
+  assert.equal(invalidateCalls, 1, 'syncOcrTool fallback push must call rt.plugins.invalidateDeniedRules()')
+  assert.equal(env.rt.teamTools.some(tool => tool.name === 'read_document'), true)
+  assert.equal(env.rt.pluginDeniedRules('chief').protectedTools.has('read_document'), true)
+  assert.equal(env.rt.isPluginToolBlockedForBot('chief', 'read_document'), false)
+
+  await env.rt.deepseekEndpoint('deepseek-services-config', { ocr: false })
+  assert.equal(invalidateCalls, 2, 'syncOcrTool fallback splice must call rt.plugins.invalidateDeniedRules()')
+  assert.equal(env.rt.teamTools.some(tool => tool.name === 'read_document'), false)
+  assert.equal(env.rt.pluginDeniedRules('chief').protectedTools.has('read_document'), false)
+  assert.equal(env.rt.isPluginToolBlockedForBot('chief', 'read_document'), true)
 })
 
 test('bridge set_bundle and set_plugin point at restarting/updating the desktop app for unverifiable non-removable bundles and keep remove-and-reinstall for removable ones (#4064)', async (t) => {
