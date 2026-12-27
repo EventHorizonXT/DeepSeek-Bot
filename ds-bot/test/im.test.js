@@ -9611,6 +9611,14 @@ test('P1-05 R9: post-restart claimOrigin, unset-live restore taint, pendingReset
   await gm(s, 'u1', 'g1 before legitimate member handoff')
   s.imTurn('r1')
   clearMockRoomQueue()
+  s.rt.groupOwners.set('ga-old', { botId: 'a', roomId: 'r1' })
+  s.emitEvent('ga-old', 'turn/start', { turn: 95 })
+  s.emitEvent('ga-old', 'user/message', {
+    source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' },
+    content: [{ type: 'text', text: 'Original IM g1 member turn before part switch' }],
+  })
+  s.emitEvent('ga-old', 'turn/end', { turn: 95, reason: { kind: 'completed' } })
+  s.rt.groupOwners.delete('ga-old')
   s.rt.pastOwners.set('ga-old', { botId: 'a', roomId: 'r1' })
   s.emitEvent('ga', 'turn/start', { turn: 96 })
   s.emitEvent('ga', 'user/message', {
@@ -9620,6 +9628,7 @@ test('P1-05 R9: post-restart claimOrigin, unset-live restore taint, pendingReset
   assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1', 'verified same-room member handoff must preserve live g1 origin')
   s.emitEvent('ga', 'turn/end', { turn: 96, reason: { kind: 'completed' } })
   s.emitEvent(roomSid, 'turn/end', { turn: s.prompts.length, reason: { kind: 'completed' } })
+  s.rt.pastOwners.delete('ga-old')
   s.rt.pastOwners.delete('ga-old')
 })
 
@@ -10269,5 +10278,119 @@ test('P1-05 R11: extractCallImOrigin honors persisted childWork apiMeta taint, r
   s.emitEvent('ga', 'turn/end', { turn: 211, reason: { kind: 'completed' } })
   s.emitEvent(roomSid, 'turn/end', { turn: 211, reason: { kind: 'completed' } })
   s.rt.pastOwners.delete('ga-tainted-old')
+  clearMockRoomQueue()
+
+  // 7) R15 P1/P2 (Neon & Helium):
+  //    (a) Active IM `@mention` `room_work` (NOT a `room_report`) must NOT block `cardOrigin` for `ask_user` cards.
+  //    (b) Delayed `role: 'handoff'` after `fromSid` `turn/end` must fail closed when `fromSid` ran EITHER a
+  //        Web internal `role: 'room'` round OR a different IM chat (`g2`) round.
+  //    (c) `coordImOriginOfRoom` / `hasCoordNonImRoomWork` treats differing `senderId` on the same `chatKey` as mixed.
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  await gm(s, 'u1', 'g1 @mention round with ask_user card')
+  const g1CardReq = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 212 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1CardReq }, content: [{ type: 'text', text: 'g1 @mention round with ask_user card' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1')
+  s.rt.coordDb.createWork({
+    workId: 'r15-mention-work',
+    botId: 'b',
+    roomId: 'r1',
+    kind: 'room_work',
+    logicalAddress: 'room-work:r1:r15-mention',
+    status: 'running',
+    title: '@mention member work',
+    originKind: 'group',
+    sessionId: 'gb',
+    imOrigin: g1Origin,
+    meta: { kind: 'room_work', roomId: 'r1', imOrigin: g1Origin },
+  })
+  s.fake.sent.length = 0
+  s.rt.state.questions.ga = { id: 'q-r15-mention-card', question: 'Confirm R15?', options: [{ label: 'Yes' }], imOrigin: g1Origin }
+  await s.rt.save()
+  await waitFor(() => s.fake.sent.some(m => m.chat.key === 'g1' && m.text.includes('Confirm R15?')))
+  delete s.rt.state.questions.ga
+  s.rt.coordDb.stopWork('r15-mention-work')
+  s.emitEvent(roomSid, 'turn/end', { turn: 212, reason: { kind: 'completed' } })
+
+  // (b1) Delayed handoff from a Web internal `role: 'room'` turn on `ga-web-old`:
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  s.rt.groupOwners.set('ga-web-old', { botId: 'a', roomId: 'r1' })
+  s.emitEvent(roomSid, 'turn/start', { turn: 213 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'Web round' }] })
+  s.emitEvent('ga-web-old', 'turn/start', { turn: 213 })
+  s.emitEvent('ga-web-old', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'Web member work' }] })
+  s.emitEvent('ga-web-old', 'turn/end', { turn: 213, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 213, reason: { kind: 'completed' } })
+  s.rt.groupOwners.delete('ga-web-old')
+  s.rt.pastOwners.set('ga-web-old', { botId: 'a', roomId: 'r1' })
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  await gm(s, 'u1', 'g1 after Web internal member turn')
+  const g1AfterWebHandoff = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 214 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1AfterWebHandoff }, content: [{ type: 'text', text: 'g1 after Web internal member turn' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1')
+  s.emitEvent('ga', 'turn/start', { turn: 214 })
+  s.emitEvent('ga', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'handoff', handoff: true, handoffFrom: 'ga-web-old', roomId: 'r1' }, content: [{ type: 'text', text: 'Delayed Web handoff' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'delayed handoff from Web internal member turn must fail closed')
+  s.emitEvent('ga', 'turn/end', { turn: 214, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 214, reason: { kind: 'completed' } })
+  s.rt.pastOwners.delete('ga-web-old')
+
+  // (b2) Delayed handoff from IM Chat `g2` member turn arriving during IM Chat `g1` round:
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  s.rt.groupOwners.set('ga-g2-old', { botId: 'a', roomId: 'r1' })
+  await gm(s, 'u1', 'g2 member turn before handoff', { chat: { key: 'g2', kind: 'group', title: 'Ops IM 2' } })
+  const g2HandoffReq = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 215 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g2HandoffReq }, content: [{ type: 'text', text: 'g2 member turn before handoff' }] })
+  s.emitEvent('ga-g2-old', 'turn/start', { turn: 215 })
+  s.emitEvent('ga-g2-old', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'g2 member work' }] })
+  s.emitEvent('ga-g2-old', 'turn/end', { turn: 215, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 215, reason: { kind: 'completed' } })
+  s.rt.groupOwners.delete('ga-g2-old')
+  s.rt.pastOwners.set('ga-g2-old', { botId: 'a', roomId: 'r1' })
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  await gm(s, 'u1', 'g1 round receiving delayed g2 handoff')
+  const g1AfterG2Handoff = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 216 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1AfterG2Handoff }, content: [{ type: 'text', text: 'g1 round receiving delayed g2 handoff' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1')
+  s.emitEvent('ga', 'turn/start', { turn: 216 })
+  s.emitEvent('ga', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'handoff', handoff: true, handoffFrom: 'ga-g2-old', roomId: 'r1' }, content: [{ type: 'text', text: 'Delayed g2 handoff' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'delayed handoff from different IM chat g2 must fail closed during g1 round')
+  s.emitEvent('ga', 'turn/end', { turn: 216, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 216, reason: { kind: 'completed' } })
+  s.rt.pastOwners.delete('ga-g2-old')
+
+  // (c) Differing senderId on the same chatKey (`u1` vs `u2`) in active coordDb works is treated as mixed:
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  const g1User2Origin = { connId: one.id, chatKey: 'g1', senderId: 'u2', binding: 'room:r1' }
+  one.paired.push({ id: 'u2', name: 'User u2', at: 2 })
+  s.rt.coordDb.createWork({
+    workId: 'r15-sender-u2-work',
+    botId: 'b',
+    roomId: 'r1',
+    kind: 'room_work',
+    logicalAddress: 'room-work:r1:r15-u2',
+    status: 'running',
+    title: 'u2 room work',
+    originKind: 'group',
+    sessionId: 'gb',
+    imOrigin: g1User2Origin,
+    meta: { kind: 'room_work', roomId: 'r1', imOrigin: g1User2Origin },
+  })
+  await gm(s, 'u1', 'u1 message collides with u2 active room work on same g1 chat')
+  const g1SenderCollisionReq = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 217 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1SenderCollisionReq }, content: [{ type: 'text', text: 'u1 message collides with u2 active room work' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'different senderId on same chatKey must be treated as mixed by coord room work checks')
+  s.emitEvent(roomSid, 'turn/end', { turn: 217, reason: { kind: 'completed' } })
+  s.rt.coordDb.stopWork('r15-sender-u2-work')
   clearMockRoomQueue()
 })

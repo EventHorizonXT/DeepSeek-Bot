@@ -9091,7 +9091,16 @@ export function install(rt) {
           ?? msgPayload.workMeta?.role
           ?? (lastMsg?.kind === 'ask' ? 'ask_back' : lastMsg?.kind === 'answer' ? 'answer' : lastMsg?.kind === 'result' ? 'reply' : 'request')
         const resolvedRoomId = msgPayload.roomId ?? msgPayload.workMeta?.roomId ?? work.roomId
-        const resolvedImOrigin = msgPayload.imOrigin ?? msgPayload.workMeta?.imOrigin ?? work.imOrigin
+        const workApiMeta = work.apiMeta && typeof work.apiMeta === 'object' ? work.apiMeta : undefined
+        const workOriginMixed = workApiMeta?.imOriginMixed === true || workApiMeta?.imOrigin?.mixed === true
+        const workOriginAuthoritative = workOriginMixed
+          ? { mixed: true }
+          : (workApiMeta !== undefined && Object.hasOwn(workApiMeta, 'imOrigin')
+            ? (workApiMeta.imOrigin === null ? undefined : workApiMeta.imOrigin)
+            : work.imOrigin)
+        const resolvedImOrigin = workOriginMixed
+          ? { mixed: true }
+          : (msgPayload.imOrigin ?? msgPayload.workMeta?.imOrigin ?? workOriginAuthoritative)
         const resolvedWorkRef = msgPayload.workRef ?? msgPayload.source?.workRef ?? work.workRef
         const resolvedReplyTo = msgPayload.replyTo ?? msgPayload.source?.replyTo
         const resolvedSenderName = msgPayload.senderName ?? msgPayload.source?.senderName ?? rt.botOf?.(lastMsg?.senderBotId)?.name
