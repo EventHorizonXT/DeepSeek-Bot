@@ -2361,6 +2361,10 @@ test('groups provenance: clean DM postToRoom, clean lateRoomReply race, replay f
   await rt.postToRoom(room, chief, 'STILL_TAINTED_AFTER_REPLAY', { callerSessionId: 'g3', route: { kind: 'visible' } })
   const stillTainted = room.log.find(line => line.text?.includes('STILL_TAINTED_AFTER_REPLAY'))
   assert.equal(stillTainted?.trust, 'external_untrusted', 'replay/recovery/PAUSE_NOTE room messages must not clear active Watch taint')
+  // Finish the replay turn that consumed the non-clean replay/PAUSE_NOTE messages before testing
+  // a fresh verified owner turn in step 3.
+  emitSessionEvent(g3Session, { seq: 4, type: 'turn/start', data: { turn: 99 } })
+  emitSessionEvent(g3Session, { seq: 4, type: 'turn/end', data: { turn: 99, reason: { kind: 'completed' } } })
 
   // 3) Per-session owner reset vs room-wide @other post:
   //    First, an owner post addressed to `@Writer` in `room.log` (without delivering any verified
@@ -2393,12 +2397,13 @@ test('groups provenance: clean DM postToRoom, clean lateRoomReply race, replay f
     type: 'user/message',
     data: { source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'Verified owner message delivered to g3' }] },
   })
+  emitSessionEvent(g3Session, { seq: 5, type: 'turn/start', data: { turn: 2 } })
   await rt.lateRoomReply('g3', { roomId: 'r1' }, 'CLEAN_AFTER_ROOM_OWNER_RESET_1', { turn: 2 })
   await drainRelay('r1', 'CLEAN_AFTER_ROOM_OWNER_RESET_1')
-  await rt.lateRoomReply('g3', { roomId: 'r1' }, 'CLEAN_AFTER_ROOM_OWNER_RESET_2', { turn: 2 })
+  await rt.lateRoomReply('g3', { roomId: 'r1' }, 'CLEAN_AFTER_ROOM_OWNER_RESET_2', { turn: 3 })
   await drainRelay('r1', 'CLEAN_AFTER_ROOM_OWNER_RESET_2')
   assert.equal(room.log.find(line => line.text?.includes('CLEAN_AFTER_ROOM_OWNER_RESET_1'))?.trust, undefined, 'first check after verified g3 owner reset stays clean without reviving Turn 1 Watch')
-  assert.equal(room.log.find(line => line.text?.includes('CLEAN_AFTER_ROOM_OWNER_RESET_2'))?.trust, undefined, 'second check after verified g3 owner reset also stays clean via reset floor')
+  assert.equal(room.log.find(line => line.text?.includes('CLEAN_AFTER_ROOM_OWNER_RESET_2'))?.trust, undefined, 'second check (uncached turn 3) also stays clean via reset floor')
 
   // 4) Clean lateRoomReply for Turn 4 must NOT get retroactively tainted when Turn 5 starts & gets
   //    tainted while lateRoomReply is awaiting `rt.turnChanges`.
@@ -3667,4 +3672,204 @@ test('R12: snapshot mid-turn steer in seeking/earlier stays tainted, clean compl
   assert.equal(sinceBySeq.get(7)?.external, true, 'partLines(since=4): Turn 2 Step 1 reply marked external across since boundary')
   assert.equal(sinceBySeq.get(8)?.external, undefined, 'partLines(since=4): Turn 2 owner steer stays owner')
   assert.equal(sinceBySeq.get(9)?.external, true, 'partLines(since=4): Turn 2 Step 2 reply marked external across since boundary')
+})
+
+test('R14: pre-turn non-clean messages stay tainted across TTFT steers and pre-turn coalescing (live + cold), and verified internal Watch resets consumed Watch taint', async (t) => {
+  const cleanRoom = {
+    ...TEAM.rooms.r1,
+    sessions: { b2: 'g2', b3: 'g3' },
+    seq: 1,
+    log: [{ who: 'User', text: 'Owner kickoff: R14', seq: 1 }],
+  }
+  const { ctx, rt, call, stop } = start({
+    rooms: { r1: cleanRoom },
+    replies: [JSON.stringify({ changes: [] })],
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+
+  const emitSessionEvent = (session, event) => {
+    for (const listener of [...(ctx.listeners.get('session/event') ?? [])]) {
+      listener(session, event)
+    }
+  }
+  ctx.sessions.flush = async () => {}
+
+  await call('state', {})
+  rt.ledger.open('group-r1')
+  rt.ledger.append('group-r1', { event: 'anchor', from: 1 })
+  await rt.ledger.written?.('group-r1')
+  const room = rt.roomOf('r1')
+  const writer = rt.botOf('b2')
+  const chief = rt.botOf('b3')
+
+  // 1) Live Order 1: Turn 1 Watch -> turn/end(1) -> pre-turn non-clean B2 (`subagent`) ->
+  //    turn/start(2) -> TTFT mid-turn owner steer U2 (BEFORE any assistant/tool event!) ->
+  //    Turn 2 MUST stay hard-tainted!
+  emitSessionEvent({ id: 'g3' }, { seq: 1, type: 'turn/start', data: { turn: 1 } })
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 2,
+    type: 'user/message',
+    data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R14_WATCH_T1' }] },
+  })
+  emitSessionEvent({ id: 'g3' }, { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 4,
+    type: 'user/message',
+    data: { source: { kind: 'subagent' }, content: [{ type: 'text', text: 'R14_PRETURN_SUBAGENT_B2' }] },
+  })
+  emitSessionEvent({ id: 'g3' }, { seq: 5, type: 'turn/start', data: { turn: 2 } })
+  // TTFT owner steer arrives BEFORE any assistant/message or tool/call!
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 6,
+    type: 'user/message',
+    data: { turn: 2, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'R14 TTFT owner steer' }] },
+  })
+  await rt.postToRoom(room, chief, 'R14_LIVE_PRETURN_B2_TTFT_STEER_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R14_LIVE_PRETURN_B2_TTFT_STEER_POST'))?.trust,
+    'external_untrusted',
+    'live Order 1 pre-turn non-clean B2 must stay hard-tainted despite TTFT owner steer before first assistant/tool',
+  )
+  emitSessionEvent({ id: 'g3' }, { seq: 7, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } })
+
+  // 2a) Live Order 1 coalesced (B2 then U2 in pre-turn before turn/start(3)) -> MUST stay tainted!
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 8,
+    type: 'user/message',
+    data: { source: { kind: 'bot', role: 'room', userOriginated: true, schedule: true }, content: [{ type: 'text', text: 'R14_COALESCED_B3' }] },
+  })
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 9,
+    type: 'user/message',
+    data: { source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'R14 coalesced owner U3' }] },
+  })
+  emitSessionEvent({ id: 'g3' }, { seq: 10, type: 'turn/start', data: { turn: 3 } })
+  await rt.postToRoom(room, chief, 'R14_LIVE_COALESCED_B_THEN_U_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R14_LIVE_COALESCED_B_THEN_U_POST'))?.trust,
+    'external_untrusted',
+    'live Order 1 coalesced B then U in pre-turn must stay tainted',
+  )
+  emitSessionEvent({ id: 'g3' }, { seq: 11, type: 'turn/end', data: { turn: 3, reason: { kind: 'completed' } } })
+
+  // 2b) Live Order 1 reverse coalesced (U then B in pre-turn before turn/start(4)) -> MUST stay tainted!
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 12,
+    type: 'user/message',
+    data: { source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'R14 reverse coalesced owner U4' }] },
+  })
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 13,
+    type: 'user/message',
+    data: { source: { kind: 'subagent' }, content: [{ type: 'text', text: 'R14_REVERSE_COALESCED_B4' }] },
+  })
+  emitSessionEvent({ id: 'g3' }, { seq: 14, type: 'turn/start', data: { turn: 4 } })
+  await rt.postToRoom(room, chief, 'R14_LIVE_COALESCED_U_THEN_B_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R14_LIVE_COALESCED_U_THEN_B_POST'))?.trust,
+    'external_untrusted',
+    'live Order 1 coalesced U then B in pre-turn must stay tainted',
+  )
+  emitSessionEvent({ id: 'g3' }, { seq: 15, type: 'turn/end', data: { turn: 4, reason: { kind: 'completed' } } })
+
+  // 3) P2: Verified non-silent internal Watch (`role: 'event', trust: 'internal'`) resets consumed
+  //    Watch taint on Turn 5, while an UNCONSUMED external Watch context still taints Turn 6!
+  emitSessionEvent({ id: 'g3' }, { seq: 16, type: 'turn/start', data: { turn: 5 } })
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 17,
+    type: 'user/message',
+    data: { turn: 5, source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'Internal cron/system health Watch' }] },
+  })
+  await rt.postToRoom(room, chief, 'R14_INTERNAL_WATCH_CLEAN_TURN5_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R14_INTERNAL_WATCH_CLEAN_TURN5_POST'))?.trust,
+    undefined,
+    'verified internal Watch (trust: internal) must reset consumed external Watch taint',
+  )
+  emitSessionEvent({ id: 'g3' }, { seq: 18, type: 'turn/end', data: { turn: 5, reason: { kind: 'completed' } } })
+
+  // Unconsumed idle external Watch sits ahead of an internal Watch -> Turn 6 MUST stay tainted!
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 19,
+    type: 'user/message',
+    data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted', silent: true, contextId: 'ctx-r14-unconsumed' }, content: [{ type: 'text', text: 'R14_UNCONSUMED_WATCH' }] },
+  })
+  emitSessionEvent({ id: 'g3' }, { seq: 20, type: 'turn/start', data: { turn: 6 } })
+  emitSessionEvent({ id: 'g3' }, {
+    seq: 21,
+    type: 'user/message',
+    data: { turn: 6, source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'Internal Watch after unconsumed external context' }] },
+  })
+  await rt.postToRoom(room, chief, 'R14_INTERNAL_AFTER_UNCONSUMED_WATCH_POST', { callerSessionId: 'g3', route: { kind: 'visible' } })
+  assert.equal(
+    room.log.find(line => line.text?.includes('R14_INTERNAL_AFTER_UNCONSUMED_WATCH_POST'))?.trust,
+    'external_untrusted',
+    'unconsumed idle external Watch ahead of internal Watch must still hard-taint Turn 6',
+  )
+  emitSessionEvent({ id: 'g3' }, { seq: 22, type: 'turn/end', data: { turn: 6, reason: { kind: 'completed' } } })
+
+  // 4) Cold/restart snapshot scanner (`sessionSnapshotHasUntrustedEvent`) for ALL THREE pre-turn
+  //    non-clean shapes + clean internal Watch control!
+  const coldPreTurnSteer = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'COLD_WATCH_1' }] } },
+    { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { seq: 4, type: 'user/message', data: { source: { kind: 'subagent' }, content: [{ type: 'text', text: 'COLD_PRETURN_B2' }] } },
+    { seq: 5, type: 'turn/start', data: { turn: 2 } },
+    { seq: 6, type: 'user/message', data: { turn: 2, source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'COLD_TTFT_STEER_U2' }] } },
+    { seq: 7, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Reply' }] } } },
+    { seq: 8, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
+  ]
+  const coldCoalescedBThenU = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'COLD_WATCH_2' }] } },
+    { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { seq: 4, type: 'user/message', data: { source: { kind: 'subagent' }, content: [{ type: 'text', text: 'COLD_COALESCED_B2' }] } },
+    { seq: 5, type: 'user/message', data: { source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'COLD_COALESCED_U2' }] } },
+    { seq: 6, type: 'turn/start', data: { turn: 2 } },
+    { seq: 7, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Reply' }] } } },
+    { seq: 8, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
+  ]
+  const coldCoalescedUThenB = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'COLD_WATCH_3' }] } },
+    { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { seq: 4, type: 'user/message', data: { source: { kind: 'bot', role: 'room', userOriginated: true }, content: [{ type: 'text', text: 'COLD_REVERSE_U2' }] } },
+    { seq: 5, type: 'user/message', data: { source: { kind: 'subagent' }, content: [{ type: 'text', text: 'COLD_REVERSE_B2' }] } },
+    { seq: 6, type: 'turn/start', data: { turn: 2 } },
+    { seq: 7, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Reply' }] } } },
+    { seq: 8, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
+  ]
+  const coldInternalWatchClean = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', data: { turn: 1, source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'COLD_WATCH_4' }] } },
+    { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { seq: 4, type: 'turn/start', data: { turn: 2 } },
+    { seq: 5, type: 'user/message', data: { turn: 2, source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'COLD_INTERNAL_WATCH_2' }] } },
+    { seq: 6, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'Clean internal reply' }] } } },
+    { seq: 7, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } },
+  ]
+  const origGet = ctx.get
+  ctx.get = name => (name === 'agents'
+    ? new Map([
+        ['g2-r14-steer', { id: 'g2-r14-steer', session: { id: 'g2-r14-steer', snapshotEvents: () => coldPreTurnSteer } }],
+        ['g2-r14-bu', { id: 'g2-r14-bu', session: { id: 'g2-r14-bu', snapshotEvents: () => coldCoalescedBThenU } }],
+        ['g2-r14-ub', { id: 'g2-r14-ub', session: { id: 'g2-r14-ub', snapshotEvents: () => coldCoalescedUThenB } }],
+        ['g2-r14-internal', { id: 'g2-r14-internal', session: { id: 'g2-r14-internal', snapshotEvents: () => coldInternalWatchClean } }],
+      ])
+    : origGet(name))
+
+  for (const [sid, label, expectedTrust] of [
+    ['g2-r14-steer', 'R14_COLD_PRETURN_STEER', 'external_untrusted'],
+    ['g2-r14-bu', 'R14_COLD_COALESCED_BU', 'external_untrusted'],
+    ['g2-r14-ub', 'R14_COLD_COALESCED_UB', 'external_untrusted'],
+    ['g2-r14-internal', 'R14_COLD_INTERNAL_CLEAN', undefined],
+  ]) {
+    rt.live.set(sid, { turn: 2 })
+    await rt.postToRoom(room, writer, label, { callerSessionId: sid, route: { kind: 'visible' } })
+    rt.live.delete(sid)
+    assert.equal(room.log.find(line => line.text?.includes(label))?.trust, expectedTrust, `cold snapshot ${label}`)
+  }
 })

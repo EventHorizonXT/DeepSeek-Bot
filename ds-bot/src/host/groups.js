@@ -1001,9 +1001,19 @@ export function install(rt) {
     }
     return false
   }
-  // A clean turn trigger for taint/snapshot boundary checks: either a verified owner message OR
-  // a fresh clean `role: 'room'` delegation/invite/result delivery (because untrusted Watch
-  // wakes, tainted peer delegations/results, and IM/API user posts always carry `trust`/`via`/`imOrigin`).
+  const isSilentInternalEventSource = source => source !== null
+    && typeof source === 'object'
+    && source.kind === SOURCE_KIND
+    && source.role === 'event'
+    && source.trust === 'internal'
+    && source.silent === true
+    && source.via === undefined
+    && source.imOrigin === undefined
+  // A clean turn trigger for taint/snapshot boundary checks: either a verified owner message,
+  // a verified non-silent internal Watch event (`role: 'event', trust: 'internal'`, matching
+  // `memory-review.js` and `parts.js`), OR a fresh clean `role: 'room'` delegation/invite/result
+  // delivery (because untrusted Watch wakes, tainted peer delegations/results, and IM/API user
+  // posts always carry `trust`/`via`/`imOrigin`).
   const isCleanTurnTrigger = (source, content) => {
     if (isTrustedOwnerSessionMessage(source, content)) return true
     if (!source || typeof source !== 'object') return false
@@ -1011,7 +1021,8 @@ export function install(rt) {
     if (source.via !== undefined || source.imOrigin !== undefined || source.schedule === true) return false
     if (isReplayOrRecoveryRoomSource(source)) return false
     if (content !== undefined && textOf(content) === PAUSE_NOTE) return false
-    return source.kind === SOURCE_KIND && source.role === 'room'
+    if (source.kind === SOURCE_KIND && source.role === 'room') return true
+    return source.kind === SOURCE_KIND && source.role === 'event' && source.trust === 'internal' && source.silent !== true
   }
   const recordTaintedSessionTurn = (sessionId, turn) => {
     if (typeof sessionId !== 'string' || sessionId === '' || !Number.isInteger(turn)) return
@@ -1080,6 +1091,7 @@ export function install(rt) {
     let clearedTargetTurn = false
     let sawAnyTurnEnd = false
     let sawCleanTrigger = false
+    let nonCleanInPreTurn = false
     let seenUntrustedInUnclosedTail = false
     let seenCleanInUnclosedTail = false
     let seekScanned = 0
@@ -1120,6 +1132,7 @@ export function install(rt) {
       }
       if (ev.type === 'turn/end' && Number.isInteger(ev.data?.turn)) {
         sawAnyTurnEnd = true
+        nonCleanInPreTurn = false
         seenUntrustedInUnclosedTail = false
         seenCleanInUnclosedTail = false
         if (phase === 'seeking') {
@@ -1148,10 +1161,12 @@ export function install(rt) {
             // wrote `turn/end(T+1)` after an unclosed target turn `T`, so turnless pre-turn
             // silent Watch messages immediately before `turn/start(T)` are never skipped.
             phase = 'pre-turn'
+            nonCleanInPreTurn = false
           } else if (ev.data.turn < turn) {
             if (sawCleanTrigger) break
             clearedTargetTurn = true
             phase = 'earlier'
+            nonCleanInPreTurn = false
           } else {
             // Crossing `turn/start(T' > turn)` exits a later completed turn `T'`: reset
             // `sawAnyTurnEnd` so turnless events inside an earlier unclosed turn `T`
@@ -1167,9 +1182,11 @@ export function install(rt) {
           // Do not stop at `turn/start`: continue into `pre-turn` to inspect any unconsumed
           // silent Watch event appended while the session was idle before this turn opened.
           phase = 'pre-turn'
+          nonCleanInPreTurn = false
           continue
         }
         // Already in `pre-turn` and hit an older `turn/start` with no intervening `turn/end`.
+        nonCleanInPreTurn = false
         if (sawCleanTrigger) break
         clearedTargetTurn = true
         phase = 'earlier'
@@ -1185,6 +1202,7 @@ export function install(rt) {
         (explicitTurn && Number.isInteger(ev.data?.turn) && ev.data.turn < turn)
         || isTurnBodyExecution
       )) {
+        nonCleanInPreTurn = false
         if (sawCleanTrigger) break
         clearedTargetTurn = true
         phase = 'earlier'
@@ -1214,16 +1232,23 @@ export function install(rt) {
           if (phase !== 'seeking' || ev.data?.turn === turn) return true
           if (!sawAnyTurnEnd) seenUntrustedInUnclosedTail = true
         } else if (isCleanTurnTrigger(src, ev.data?.content)) {
-          if (phase !== 'seeking' || ev.data?.turn === turn) {
+          if (phase === 'pre-turn') {
+            if (!nonCleanInPreTurn) sawCleanTrigger = true
+          } else if (phase !== 'seeking' || ev.data?.turn === turn) {
             sawCleanTrigger = true
           } else if (!sawAnyTurnEnd) {
             seenCleanInUnclosedTail = true
           }
-        } else if (phase === 'in-turn' || phase === 'earlier') {
-          sawCleanTrigger = false
-        } else if (phase === 'seeking' && (!sawAnyTurnEnd || (explicitTurn && ev.data?.turn === turn))) {
-          sawCleanTrigger = false
-          seenCleanInUnclosedTail = false
+        } else if (!isSilentInternalEventSource(src)) {
+          if (phase === 'pre-turn') {
+            sawCleanTrigger = false
+            nonCleanInPreTurn = true
+          } else if (phase === 'in-turn' || phase === 'earlier') {
+            sawCleanTrigger = false
+          } else if (phase === 'seeking' && (!sawAnyTurnEnd || (explicitTurn && ev.data?.turn === turn))) {
+            sawCleanTrigger = false
+            seenCleanInUnclosedTail = false
+          }
         }
       }
     }
@@ -10242,13 +10267,26 @@ export function install(rt) {
         setBoundedSessionMap(sessionOpenTurn, sid, startedTurn)
         const pending = sessionUntrustedContext.get(sid)
         if (pending !== undefined) {
-          if (pending.consumed !== true) {
-            // Carry any unconsumed idle silent Watch injection onto the turn that now opens to
-            // consume it — hard-tainted even when triggered by a trusted owner message.
+          if (pending.consumed !== true || pending.preTurnNonClean === true) {
+            // Carry any unconsumed idle silent Watch injection OR pre-turn non-clean wake
+            // (subagent/background/schedule/replay/IM) onto the opening turn as hard-tainted
+            // so a coalesced pre-turn message or TTFT mid-turn steer cannot strip taint.
             recordTaintedSessionTurn(sid, startedTurn)
             pending.consumed = true
             pending.consumingTurn = startedTurn
             pending.tentative = false
+            pending.preTurnNonClean = false
+            pending.preTurnClean = false
+          } else if (pending.consumingTurn === startedTurn) {
+            // Already bound to `startedTurn` by a pre-`turn/start` message carrying `turn`;
+            // keep its existing `tentative` state instead of downgrading hard taint to tentative.
+            recordTaintedSessionTurn(sid, startedTurn)
+          } else if (pending.preTurnClean === true) {
+            // Order 1 (`turn/end` -> clean pre-turn trigger(s) with zero intervening non-clean
+            // or untrusted messages -> `turn/start`): reset Watch taint cleanly for `startedTurn`.
+            recordWatchResetFloor(sid, pending)
+            sessionUntrustedContext.delete(sid)
+            recordCleanObservedTurn(sid, startedTurn)
           } else {
             // Consumed Watch taint from an earlier turn (ended cleanly or exited abnormally):
             // tentatively inherit taint onto this new turn until either (a) a fresh verified
@@ -10272,6 +10310,8 @@ export function install(rt) {
         if (pending !== undefined && pending.consumingTurn === endedTurn) {
           pending.consumingTurn = undefined
           pending.tentative = false
+          pending.preTurnNonClean = false
+          pending.preTurnClean = false
         }
       } else if (event?.type === 'assistant/message' || event?.type === 'tool/call' || event?.type === 'tool/ptc-dispatch-start') {
         commitTentativeWatchTurn(sid)
@@ -10285,6 +10325,8 @@ export function install(rt) {
             consumed: Number.isInteger(openTurn),
             consumingTurn: Number.isInteger(openTurn) ? openTurn : undefined,
             tentative: false,
+            preTurnNonClean: false,
+            preTurnClean: false,
             watchEventSeq: Number.isInteger(event?.seq) ? event.seq : undefined,
             watchTailLen: sessionEventLength(session ?? liveSessionOf(sid)),
           })
@@ -10294,22 +10336,24 @@ export function install(rt) {
             ? event.data.turn
             : sessionOpenTurn.get(sid)
           if (pending !== undefined) {
-            if (pending.consumed !== true) {
-              // Unconsumed idle Watch injection sits ahead of this clean trigger in the session:
-              // if this event already carries a turn number, bind hard taint immediately;
-              // otherwise keep `pending` unconsumed until `turn/start` hard-taints the opening turn.
+            if (pending.consumed !== true || pending.preTurnNonClean === true) {
+              // Unconsumed idle Watch injection or non-clean pre-turn message sits ahead of this
+              // clean trigger: if this event already carries a turn number, bind hard taint
+              // immediately; otherwise keep `pending` armed until `turn/start` hard-taints it.
               if (Number.isInteger(msgTurn)) {
                 recordTaintedSessionTurn(sid, msgTurn)
                 pending.consumed = true
                 pending.consumingTurn = msgTurn
                 pending.tentative = false
+                pending.preTurnNonClean = false
+                pending.preTurnClean = false
               }
             } else if (pending.consumingTurn === undefined
               && !(Number.isInteger(msgTurn) && taintedSessionTurns.get(sid)?.has(msgTurn) === true)) {
-              // Order 1 (`turn/end` -> pre-turn clean trigger -> `turn/start`): previous tainted
-              // turn already completed; reset Watch taint cleanly for this session.
-              recordWatchResetFloor(sid, pending)
-              sessionUntrustedContext.delete(sid)
+              // Order 1 (`turn/end` -> pre-turn clean trigger -> `turn/start`): stage clean reset
+              // until `turn/start` closes the pre-turn window so a coalesced non-clean message
+              // arriving right after in the same pre-turn window can still veto the reset.
+              pending.preTurnClean = true
             } else if (pending.tentative === true
               && Number.isInteger(msgTurn)
               && pending.consumingTurn === msgTurn) {
@@ -10331,11 +10375,19 @@ export function install(rt) {
             // tool turns remain clean without false-positive truncation.
             recordCleanObservedTurn(sid, msgTurn)
           }
-        } else {
-          // Any non-clean `user/message` (background/subagent/schedule/retry/replay/IM/PAUSE_NOTE)
-          // inside a tentative turn commits it as hard-tainted so a later mid-turn owner steer
-          // cannot clear its taint.
+        } else if (!isSilentInternalEventSource(event.data?.source)) {
+          // Any non-clean `user/message` (background/subagent/schedule/retry/replay/IM/PAUSE_NOTE):
+          // - inside a tentative turn: commits it as hard-tainted so a later mid-turn steer
+          //   cannot clear its taint;
+          // - in the idle pre-turn window (`consumingTurn === undefined`): marks `preTurnNonClean`
+          //   and clears `preTurnClean` so neither a coalesced pre-turn clean message nor a TTFT
+          //   mid-turn steer before the first assistant/tool event can clear Turn T's taint.
           commitTentativeWatchTurn(sid)
+          const pending = sessionUntrustedContext.get(sid)
+          if (pending !== undefined && pending.consumingTurn === undefined) {
+            pending.preTurnNonClean = true
+            pending.preTurnClean = false
+          }
         }
       }
     }
