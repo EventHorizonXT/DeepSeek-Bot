@@ -319,6 +319,7 @@ test('opt-in Group chat proactive push delivers scheduled and event group replie
     source: { kind: 'schedule', id: 'sch-grp' },
     content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nStandup check-in' }],
   })
+  s.rt.roomInbox.delete('r1')
   s.emitEvent(roomSid, 'turn/end', { turn: 1, reason: { kind: 'completed' } })
 
   // Group member posts reply AFTER room orchestrator turn ended
@@ -333,6 +334,7 @@ test('opt-in Group chat proactive push delivers scheduled and event group replie
     source: { kind: SOURCE_KIND, role: 'event', eventId: 'ev_grp_1' },
     content: [{ type: 'text', text: '[External Event] Issue #99 opened' }],
   })
+  s.rt.roomInbox.delete('r1')
   s.emitEvent(roomSid, 'turn/end', { turn: 2, reason: { kind: 'completed' } })
   s.rt.logRoom(room, { who: 'Writer', botId: 'b', text: 'Triaged Issue #99 as P1.' })
   await waitFor(() => s.fake.sent.find(m => m.chat.key === 'g1' && m.text.includes('Triaged Issue #99 as P1.')), { label: 'group event reply pushed' })
@@ -716,6 +718,7 @@ test('P1-05: group proactive delivery blocks cross-channel leaks across zero-wak
     source: { kind: 'schedule', id: 'sch-path-b' },
     content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nNightly check' }],
   })
+  s.rt.roomInbox.delete('r1')
   s.emitEvent(roomSid, 'turn/end', { turn: 1, reason: { kind: 'completed' } })
   const runningRound = { roomId: 'r1', slots: [], nudge: () => {}, closed: false, abort: new AbortController(), passed: [], failed: [], started: [] }
   s.rt.roomProgress.set('live-proactive-r1', runningRound)
@@ -731,6 +734,7 @@ test('P1-05: group proactive delivery blocks cross-channel leaks across zero-wak
     source: { kind: SOURCE_KIND, role: 'event', eventId: 'ev-path-b-dm' },
     content: [{ type: 'text', text: '[External Event] Deploy started' }],
   })
+  s.rt.roomInbox.delete('r1')
   s.emitEvent(roomSid, 'turn/end', { turn: 2, reason: { kind: 'completed' } })
   await s.fake.handlers.onMessage({
     chat: { key: 'dm-u1', kind: 'direct', title: 'Alice' },
@@ -754,6 +758,7 @@ test('P1-05: group proactive delivery blocks cross-channel leaks across zero-wak
     source: { kind: 'schedule', id: 'sch-path-a' },
     content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nHealth check' }],
   })
+  s.rt.roomInbox.delete('r1')
   s.emitEvent(roomSid, 'turn/end', { turn: 3, reason: { kind: 'completed' } })
   await tool('post_to_group', { group: 'Ops', message: 'Desktop zero-wake notice during proactive', intent: 'notice', report_back: false }, 'a')
   await delay(40)
@@ -774,6 +779,7 @@ test('P1-05: group proactive delivery blocks cross-channel leaks across zero-wak
   await waitFor(() => s.fake.sent.find(m => m.chat.key === 'g1' && m.text.includes('Proactive member step progress')), {
     label: 'in-round member progress must still push during a clean proactive round',
   })
+  s.rt.roomInbox.delete('r1')
 
   // Path C: Non-IM background task-report arriving on member after/during a proactive round must drop proactiveTurns!
   s.fake.sent.length = 0
@@ -1359,6 +1365,7 @@ test('P1-05 R3: IM message joining active proactive or Desktop/Web group round d
   s.rt.roomInbox.delete('r1')
   s.emitEvent(roomSid, 'turn/start', { turn: 8 })
   s.emitEvent(roomSid, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'Finished Desktop round' }] })
+  s.rt.roomInbox.delete('r1')
   s.emitEvent(roomSid, 'turn/end', { turn: 8, reason: { kind: 'completed' } })
   const req4 = await gmG1('fresh g1 question after idle')
   s.emitEvent(roomSid, 'turn/start', { turn: 9 })
@@ -1501,5 +1508,118 @@ test('P1-05 R7: back-to-back proactive triggers queued in roomAgent.inbox.nextTu
   s.emitEvent(roomSid, 'turn/end', { turn: 2, reason: { kind: 'completed' } })
   await waitFor(() => s.fake.sent.find(m => m.chat.key === 'g1' && m.text.includes('Second back-to-back standup delivered.')), {
     label: 'second back-to-back proactive trigger delivers cleanly to g1',
+  })
+})
+
+test('P1-05 R8: proactive trigger with pre-set proactiveTainted still taints active IM coordDb work & drops origin; pending IM ledger/inbox blocks proactive delivery while own eventSeq delivers cleanly', async (t) => {
+  const s = await start(t)
+  await s.call('im-proactive-set', { connId: s.conn.id, chatKey: 'g1', schedules: true, events: true })
+  const room = s.rt.roomOf('r1')
+  const roomSid = s.rt.sessionOfRoom(room)
+
+  // 1) P1-1: `proactiveTainted` is ALREADY set on `roomSid`, `origins` is empty, and an active IM1 `coordDb`
+  //    work + `room_report` exist for `r1`. A proactive schedule trigger arriving MUST still call
+  //    `taintCoordForRoom(r1, undefined)` AND `dropOrigin(roomSid)` (marking the IM1 work/report `imOriginMixed: true`
+  //    and setting `mixed` on `roomSid`)!
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.delete('r1')
+  // Arm `proactiveTainted` first via a taint while no IM work is open yet:
+  s.rt.taintRoomImOrigin('r1', undefined)
+  s.rt.clearRoomWebRound('r1')
+  s.rt.coordDb.createWork({
+    workId: 'r8-im1-active-work',
+    botId: 'a',
+    roomId: 'r1',
+    kind: 'room_work',
+    logicalAddress: 'room-work:r1:r8-im1',
+    status: 'running',
+    title: 'Active IM1 room work',
+    originKind: 'group',
+    sessionId: 'g_a',
+    imOrigin: { connId: s.conn.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' },
+    meta: { kind: 'room_work', roomId: 'r1', imOrigin: { connId: s.conn.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' } },
+  })
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r8-proactive-tainted',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: { connId: s.conn.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' },
+  })
+  // Keep member g_a live so turn/start(10) sees roomHasLiveWork === true (does NOT arm pendingReset)
+  // and proactiveTainted stays set when the proactive schedule user/message runs!
+  s.emitEvent('g_a', 'turn/start', { turn: 10 })
+  s.fake.sent.length = 0
+  s.emitEvent(roomSid, 'turn/start', { turn: 10 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'schedule', id: 'sch-r8-taint-im1' },
+    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nProactive schedule over pre-tainted room with active IM1 work' }],
+  })
+  assert.equal(s.rt.coordDb.getWork('r8-im1-active-work')?.apiMeta?.imOriginMixed, true, 'proactive trigger with pre-set proactiveTainted must still taint active IM1 coordDb work')
+  assert.equal(s.rt.coordDb.getWork('room-report:rep-r8-proactive-tainted')?.apiMeta?.imOriginMixed, true, 'proactive trigger with pre-set proactiveTainted must still taint active IM1 room_report')
+  s.rt.logRoom(room, { who: 'Writer', botId: 'b', text: 'Proactive line over IM1 work must never push to g1.' })
+  s.emitEvent(roomSid, 'turn/end', { turn: 10, reason: { kind: 'completed' } })
+  s.emitEvent('g_a', 'turn/end', { turn: 10, reason: { kind: 'completed' } })
+  await delay(40)
+  assert.equal(s.fake.sent.length, 0, 'proactive trigger colliding with IM1 work must not push to g1')
+  s.rt.coordDb.stopWork('r8-im1-active-work')
+  s.rt.dropRoomReport('rep-r8-proactive-tainted')
+  s.rt.roomInbox.delete('r1')
+
+  // 2) P1-2A: Queued IM user entry in `rt.roomInbox` (with different/no eventSeq) blocks proactive trigger!
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.set('r1', [{ text: 'Un-drained IM Chat A prompt', via: 'telegram', rpcId: 'im:telegram:r8-pending', eventSeq: 500, eventSession: roomSid }])
+  s.fake.sent.length = 0
+  s.emitEvent(roomSid, 'turn/start', { turn: 11 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'schedule', id: 'sch-r8-blocked-inbox' },
+    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nSchedule arriving over un-drained IM roomInbox entry' }],
+  })
+  s.rt.logRoom(room, { who: 'Writer', botId: 'b', text: 'Blocked by un-drained roomInbox entry.' })
+  s.emitEvent(roomSid, 'turn/end', { turn: 11, reason: { kind: 'completed' } })
+  await delay(40)
+  assert.equal(s.fake.sent.length, 0, 'un-drained IM roomInbox entry must block proactive delivery')
+  s.rt.roomInbox.delete('r1')
+
+  // 3) P1-2B: Pending IM ledger dispatch (`via: 'telegram'`, `rpcId: 'im:...'`) blocks proactive trigger!
+  s.rt.clearImOrigin(roomSid)
+  const pendingRec = s.rt.ledger.append(`group-${room.id}`, {
+    seq: 902,
+    who: 'User',
+    via: 'telegram',
+    rpcId: 'im:telegram:r8-ledger-pending',
+    text: 'Pending IM ledger message',
+    dispatch: 'pending',
+    time: Date.now(),
+  })
+  await s.rt.ledger.written?.(`group-${room.id}`)
+  s.fake.sent.length = 0
+  s.emitEvent(roomSid, 'turn/start', { turn: 12 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'event', eventId: 'ev-r8-blocked-ledger' },
+    content: [{ type: 'text', text: '[External Event] Event arriving over pending IM ledger dispatch' }],
+  })
+  s.rt.logRoom(room, { who: 'Writer', botId: 'b', text: 'Blocked by pending IM ledger dispatch.' })
+  s.emitEvent(roomSid, 'turn/end', { turn: 12, reason: { kind: 'completed' } })
+  await delay(40)
+  assert.equal(s.fake.sent.length, 0, 'pending IM ledger dispatch must block proactive delivery')
+  s.rt.roomInbox.delete('r1')
+  s.rt.ledger.append(`group-${room.id}`, { event: 'dispatched', seq: pendingRec?.seq ?? 902, all: true, time: Date.now() })
+  await s.rt.ledger.written?.(`group-${room.id}`)
+
+  // 4) Once room is clean and idle, a fresh proactive schedule/event (whose own `turns.js` inbox entry carries
+  //    `eventSeq === event.seq`) is NOT self-blocked and delivers cleanly to g1!
+  s.rt.clearImOrigin(roomSid)
+  s.fake.sent.length = 0
+  s.emitEvent(roomSid, 'turn/start', { turn: 13 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'event', eventId: 'ev-r8-clean-own-seq' },
+    content: [{ type: 'text', text: '[External Event] Clean event with own eventSeq' }],
+  })
+  s.rt.logRoom(room, { who: 'Writer', botId: 'b', text: 'Clean own-eventSeq proactive event delivered.' })
+  s.emitEvent(roomSid, 'turn/end', { turn: 13, reason: { kind: 'completed' } })
+  await waitFor(() => s.fake.sent.find(m => m.chat.key === 'g1' && m.text.includes('Clean own-eventSeq proactive event delivered.')), {
+    label: 'clean proactive event with own eventSeq in roomInbox delivers to g1',
   })
 })

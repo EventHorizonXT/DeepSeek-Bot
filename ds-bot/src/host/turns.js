@@ -4906,6 +4906,7 @@ export function install(rt) {
             ...(source.exchangeId ? { exchangeId: source.exchangeId } : {}),
             ...(source.eventId ? { eventId: source.eventId } : {}),
             ...(source.watchId ? { watchId: source.watchId } : {}),
+            ...(Number.isInteger(event.seq) ? { eventSeq: event.seq, eventSession: id } : {}),
             ...(source.sourceKind ? { sourceKind: source.sourceKind } : {}),
             ...(source.sourceName ? { sourceName: source.sourceName } : {}),
             ...(source.trust ? { trust: source.trust } : {}),
@@ -4960,7 +4961,10 @@ export function install(rt) {
             markTaken()
           }
         } else if (source?.kind === 'schedule' && rt.roomOf(id)) {
-          queueRoomMessage(rt.roomOf(id).id, { text: reminderText(textOf(event.data.content)) })
+          queueRoomMessage(rt.roomOf(id).id, {
+            text: reminderText(textOf(event.data.content)),
+            ...(Number.isInteger(event.seq) ? { eventSeq: event.seq, eventSession: id } : {}),
+          })
         } else if (source?.kind === REFERENCE_KIND && rt.roomOf(id)) {
           attachReference(roomInbox.get(rt.roomOf(id).id), source, textOf(event.data.content))
         } else if (source?.kind === 'subagent-settled') {

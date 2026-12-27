@@ -8740,23 +8740,22 @@ export function install(rt) {
   rt.roomRounds = roomId => [...(roundRuns.get(roomId) ?? [])]
   const runningRound = roomId => [...rt.roomProgress.values()].find(round => round.roomId === roomId)
   const pendingIdleOriginClear = new Map()
-  const hasPendingNonImRoomLedgerWork = (room) => {
-    if (room === undefined) return false
-    if (hasUnpersistedRoomSupersedes(room.id) || failedRoomLedgerHandovers.has(room.id)) return true
-    return pendingRoomLedgerDispatches(room).some((item) => {
-      const rec = item?.record
-      if (rec === undefined) return true
-      if (rec.botId !== undefined) return true
-      return !viaIsIm(rec.via) && !(typeof rec.rpcId === 'string' && rec.rpcId.startsWith('im:'))
-    })
+  const hasBlockingRoomInbox = (room, excludeInboxEventSeq) => {
+    const roomSid = rt.sessionOfRoom(room)
+    return (rt.roomInbox.get(room.id) ?? []).some(post => !(
+      Number.isInteger(excludeInboxEventSeq)
+      && !isBotPendingPost(post)
+      && post?.eventSeq === excludeInboxEventSeq
+      && (post?.eventSession === undefined || post.eventSession === roomSid)
+    ))
   }
-  const isRoomTrulyIdle = (room, { ignoreRoomTurn = false, ignoreRoomInbox = false, ignoreIncomingTurn = false } = {}) => {
+  const isRoomTrulyIdle = (room, { ignoreRoomTurn = false, ignoreRoomInbox = false, ignoreIncomingTurn = false, excludeInboxEventSeq } = {}) => {
     if (room === undefined || disposed || rt.roomOf(room.id) !== room) return false
     if (rt.roomActive?.(room.id) === true || runningRound(room.id) !== undefined || finalizing.has(room.id)) return false
     if ((pendingRoomPosts.get(room.id) ?? 0) > 0) return false
     if (ignoreIncomingTurn) {
-      if ((rt.roomInbox.get(room.id) ?? []).some(isBotPendingPost) || (laterPosts.get(room.id)?.length ?? 0) > 0) return false
-      if (hasPendingNonImRoomLedgerWork(room) || inFlightRecoveredDispatches.has(room.id)) return false
+      if (hasBlockingRoomInbox(room, excludeInboxEventSeq) || (laterPosts.get(room.id)?.length ?? 0) > 0) return false
+      if (hasPendingRoomLedgerWork(room) || inFlightRecoveredDispatches.has(room.id)) return false
     } else {
       const inbox = rt.roomInbox.get(room.id) ?? []
       const hasBlockingInbox = ignoreRoomInbox
@@ -8806,19 +8805,19 @@ export function install(rt) {
     if ([...(rt.switchJobs?.() ?? [])].some(job => job.roomId === room.id)) return false
     return true
   }
-  rt.roomHasLiveWork = (roomId) => {
+  rt.roomHasLiveWork = (roomId, { excludeInboxEventSeq } = {}) => {
     const room = rt.roomOf(roomId)
     if (room === undefined) return false
-    return !isRoomTrulyIdle(room, { ignoreRoomTurn: true, ignoreRoomInbox: true, ignoreIncomingTurn: true })
+    return !isRoomTrulyIdle(room, { ignoreRoomTurn: true, ignoreRoomInbox: false, ignoreIncomingTurn: true, excludeInboxEventSeq })
   }
-  rt.roomHasPendingWork = (roomId, { excludeSessionId, includeRoomCalls = false } = {}) => {
+  rt.roomHasPendingWork = (roomId, { excludeSessionId, includeRoomCalls = false, excludeInboxEventSeq } = {}) => {
     const room = rt.roomOf(roomId)
     if (room === undefined) return false
     if (rt.roomActive?.(room.id) === true || runningRound(room.id) !== undefined || finalizing.has(room.id)) return true
     if ((pendingRoomPosts.get(room.id) ?? 0) > 0) return true
     if ((laterPosts.get(room.id)?.length ?? 0) > 0) return true
-    if ((rt.roomInbox.get(room.id) ?? []).some(isBotPendingPost)) return true
-    if (hasPendingNonImRoomLedgerWork(room) || inFlightRecoveredDispatches.has(room.id)) return true
+    if (hasBlockingRoomInbox(room, excludeInboxEventSeq)) return true
+    if (hasPendingRoomLedgerWork(room) || inFlightRecoveredDispatches.has(room.id)) return true
     for (const byRoom of inflightDequeuedPosts.values()) {
       if ((byRoom.get(room.id)?.length ?? 0) > 0) return true
     }

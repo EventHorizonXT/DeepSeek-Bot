@@ -401,8 +401,10 @@ export function createRoomReports(rt, deps) {
         if (report.imOrigin === undefined) continue
         if (!sameImOrigin(report.imOrigin, incomingOrigin)) toTaint.push(report.id)
       }
-      if (toTaint.length > 0 && writableDb() !== null) {
-        for (const id of toTaint) patchReport(id, { imOrigin: null, imOriginMixed: true })
+      if (toTaint.length > 0) {
+        if (writableDb() !== null) {
+          for (const id of toTaint) patchReport(id, { imOrigin: null, imOriginMixed: true })
+        }
         tainted = true
       }
     }

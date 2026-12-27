@@ -2255,7 +2255,21 @@ export function install(rt) {
   const workImOrigin = (id) => {
     const work = findDbWork(id)
     if (work === undefined) return undefined
-    if (work.meta?.imOriginMixed === true) return { mixed: true }
+    const apiMeta = work.apiMeta && typeof work.apiMeta === 'object' ? work.apiMeta : undefined
+    const meta = work.meta && typeof work.meta === 'object' ? work.meta : undefined
+    if (
+      apiMeta?.imOriginMixed === true
+      || apiMeta?.imOrigin?.mixed === true
+      || meta?.imOriginMixed === true
+      || meta?.imOrigin?.mixed === true
+      || work.imOrigin?.mixed === true
+    ) return { mixed: true }
+    if (apiMeta !== undefined && Object.hasOwn(apiMeta, 'imOrigin')) {
+      return apiMeta.imOrigin === null ? undefined : (apiMeta.imOrigin ?? undefined)
+    }
+    if (meta !== undefined && Object.hasOwn(meta, 'imOrigin')) {
+      return meta.imOrigin === null ? undefined : (meta.imOrigin ?? undefined)
+    }
     return work.imOrigin ?? undefined
   }
 
