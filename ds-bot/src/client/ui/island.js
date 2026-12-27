@@ -146,13 +146,13 @@ export function IslandPod({
 }
 
 // Standardized expanded panel body inside DynamicIsland.
-export function IslandPanel({ label, className = '', footer = null, children }) {
+export function IslandPanel({ label, className = '', footer = null, children, bodyRef }) {
   return h('div', {
     className: className ? `bt-island-panel ${className}` : 'bt-island-panel',
     role: 'region',
     'aria-label': label,
   },
-  h('div', { className: 'bt-island-panel-body' }, children),
+  h('div', { className: 'bt-island-panel-body', ref: bodyRef }, children),
   footer ? h('div', { className: 'bt-island-panel-foot' }, footer) : null)
 }
 
@@ -326,6 +326,10 @@ export const ISLAND_CSS = `
 :where(.bt-todo-island-item[data-status=in_progress] .bt-todo-island-mark)::before{border:0;background:var(--bt-accent)}
 :where(.bt-todo-island-mark svg){width:14px;height:14px}
 :where(.bt-todo-island-text){min-width:0;overflow-wrap:anywhere}
+:where([data-worker-row]){justify-content:space-between}
+:where([data-worker-row]+[data-worker-row]){border-top:1px solid var(--bt-line);padding-top:8px}
+:where(.bt-worker-history){margin-block:6px}
+:where(.bt-worker-history ol){max-height:35vh;overflow:auto;overscroll-behavior:contain;padding-inline-start:22px;white-space:pre-wrap;overflow-wrap:anywhere}
 :where(.bt-cgoal-island-bar .bt-island-pod-label){display:flex;align-items:center;gap:8px}
 :where(.bt-cgoal-island-bar[data-phase=active] .bt-island-pod-ico){color:var(--bt-accent)}
 :where(.bt-cgoal-island-bar[data-phase=blocked] .bt-island-pod-ico){color:var(--bt-danger)}
