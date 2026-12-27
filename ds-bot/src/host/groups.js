@@ -9554,6 +9554,7 @@ export function install(rt) {
     trackRoomSessionOwner(room)
     roomRoundSeq.set(room.id, (roomRoundSeq.get(room.id) ?? 0) + 1)
     rt.roomProgress.set(key, holder)
+    rt.bumpLive?.('work', 'activity')
     rt.publishFeed?.('live', {})
     const queuedRecoveredSeqs = batch
       .map(post => post?.ledgerDispatchSeq)
@@ -9577,6 +9578,7 @@ export function install(rt) {
         const leftover = rt.roomProgress.get(key)
         if (leftover !== undefined && (leftover === holder || leftover === holder.round)) {
           rt.roomProgress.delete(key)
+          rt.bumpLive?.('work', 'activity')
           rt.publishFeed?.('live', {})
         }
         if (!recoveredFinalized) {
@@ -10205,6 +10207,7 @@ export function install(rt) {
         // Keep `laterPosts` intact in FIFO order behind partially delivered recovered record(s)
         // whose remaining member(s) are still pending/unreadable, and retry them before draining.
         schedulePendingRoomLedgerRetry(room.id, { resetBackoff: true })
+        rt.bumpLive?.('work', 'activity')
         rt.publishFeed?.('live', {})
         void settleRoomReports(room.id).catch(error => rt.warn('ds-bot: settling reports in %s failed: %s', room.name, error))
       } else {
@@ -10230,6 +10233,7 @@ export function install(rt) {
           } else {
             clearPendingRoomLedgerRetry(room.id)
           }
+          rt.bumpLive?.('work', 'activity')
           rt.publishFeed?.('live', {})
           void settleRoomReports(room.id)
             .then(() => { clearRoomImOriginIfIdle(rt.roomOf(room.id)) })
