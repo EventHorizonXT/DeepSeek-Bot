@@ -2221,7 +2221,7 @@ export function install(rt) {
         options,
         multiSelect: args.multiSelect === true,
         ...(args.allowCustom === true ? { allowCustom: true } : {}),
-        ...(owner === undefined ? {} : { imOrigin: rt.captureImOrigin?.(rt.roomOf(owner.roomId)?.sessionId ?? owner.roomId) }),
+        ...(owner === undefined ? {} : { imOrigin: rt.captureImOrigin?.(id, owner.roomId) ?? rt.captureCleanRoomReportOrigin?.(id) }),
         askedAt: Date.now(),
       }
       state.questions[id] = card
@@ -2414,7 +2414,9 @@ export function install(rt) {
         }
         return `The view is on screen.${revisionNote}`
       }
-      const imOrigin = rt.captureImOrigin?.(owner === undefined ? id : rt.roomOf(owner.roomId)?.sessionId ?? owner.roomId)
+      const imOrigin = owner === undefined
+        ? rt.captureImOrigin?.(id)
+        : (rt.captureImOrigin?.(id, owner.roomId) ?? rt.captureCleanRoomReportOrigin?.(id))
       const prevView = rt.own(state.views, id)
       const mark = callMark(rt, id, exec.callId)
       if (prevView !== undefined && ((prevView.callSessionId ?? id) !== id || !isWaitingCall(prevView, { callId: exec.callId, ...mark }))) {

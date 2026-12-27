@@ -1730,6 +1730,8 @@ test('member cards follow only the originating IM group and answers return throu
   assert.equal(await ask(args), 'Question cards only work in your own chat. In a group, ask in your message instead.')
   await firstHandlers.onMessage({ chat: { key: 'g1', kind: 'group' }, sender: { id: 'u1' }, text: 'ask the group', mentioned: true })
   s.imTurn('r1')
+  s.emitEvent('member-b', 'turn/start', { turn: 1 })
+  s.emitEvent('member-b', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'ask the group' }] })
   s.fake.sent.length = 0
   assert.match(await ask({ ...args, allowCustom: true }), /Group question cards accept listed choices only/)
   assert.equal(s.rt.state.questions['member-b'], undefined)
@@ -1785,6 +1787,8 @@ test('IM view buttons and numbered replies answer the asking member, not other c
     await s.rt.save()
     await gm(s, 'u1', 'confirm the plan')
     s.imTurn('r1')
+    s.emitEvent('member-b', 'turn/start', { turn: 1 })
+    s.emitEvent('member-b', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'confirm the plan' }] })
     s.fake.sent.length = 0
     let concluded = false
     await s.rt.teamTools.find(tool => tool.name === 'show_view').execute({ title: 'Proceed?', view: { type: 'confirm', id: 'proceed' } }, { agent: { id: 'member-b' }, concludeTurn() { concluded = true } })
@@ -1828,6 +1832,8 @@ test('a later IM round cannot read or answer another chat\'s pending member card
     await s.rt.save()
     await gm(s, 'u1', 'private choice')
     s.imTurn('r1')
+    s.emitEvent('member-b', 'turn/start', { turn: 1 })
+    s.emitEvent('member-b', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'private choice' }] })
     await s.rt.teamTools.find(tool => tool.name === (kind === 'question' ? 'ask_user' : 'show_view')).execute(kind === 'question'
       ? { question: 'Private route?', options: [{ label: 'A' }] }
       : { title: 'Private route?', view: { type: 'confirm', id: 'go' } }, { agent: { id: 'member-b' } })
@@ -1860,6 +1866,8 @@ test('answering persisted member cards restores the room origin after a restart'
     await s.rt.save()
     await gm(s, 'u1', 'choose')
     s.imTurn('r1')
+    s.emitEvent('member-b', 'turn/start', { turn: 1 })
+    s.emitEvent('member-b', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'choose' }] })
     await s.rt.teamTools.find(tool => tool.name === (kind === 'question' ? 'ask_user' : 'show_view')).execute(kind === 'question'
       ? { question: 'Choose?', options: [{ label: 'A' }] }
       : { title: 'Choose?', view: { type: 'confirm', id: 'go' } }, { agent: { id: 'member-b' } })
@@ -1917,6 +1925,8 @@ test('group token views accept every complex input kind through the shared view 
     await s.rt.save()
     await gm(s, 'u1', 'show a form')
     s.imTurn('r1')
+    s.emitEvent('member-b', 'turn/start', { turn: 1 })
+    s.emitEvent('member-b', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'show a form' }] })
     s.fake.sent.length = 0
     await s.rt.teamTools.find(tool => tool.name === 'show_view').execute({ title: entry.name, view: entry.view }, { agent: { id: 'member-b' }, concludeTurn() {} })
     const pending = s.rt.state.views['member-b']
@@ -1948,6 +1958,8 @@ test('token view answers enforce pairing, mention, chat, origin, binding and sta
   await s.rt.save()
   await gm(s, 'u1', 'show inputs')
   s.imTurn('r1')
+  s.emitEvent('member-b', 'turn/start', { turn: 1 })
+  s.emitEvent('member-b', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'show inputs' }] })
   const show = () => s.rt.teamTools.find(tool => tool.name === 'show_view').execute({ title: 'Count', view: { type: 'stack', children: [
     { type: 'number', id: 'n', label: 'Count', min: 1, max: 10, value: 2 }, { type: 'submit', id: 'send' },
   ] } }, { agent: { id: 'member-b' }, concludeTurn() {} })
@@ -2064,6 +2076,10 @@ test('pending legacy code cards receive the new reply instructions once with the
     }
     await message('form please')
     s.imTurn(grouped ? 'r1' : 'a')
+    if (grouped) {
+      s.emitEvent(sessionId, 'turn/start', { turn: 1 })
+      s.emitEvent(sessionId, 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'form please' }] })
+    }
     const view = { type: 'form', id: 'details', fields: [{ id: 'name', label: 'Name' }] }
     await s.rt.teamTools.find(tool => tool.name === 'show_view').execute({ title: 'Details', view }, { agent: { id: sessionId }, concludeTurn() {} })
     const id = s.rt.state.views[sessionId].id
@@ -2445,6 +2461,8 @@ test('legacy question deliveries are resent with bindings and still accept butto
       await s.rt.save()
       await gm(s, 'u1', 'choose')
       s.imTurn('r1')
+      s.emitEvent('member-b', 'turn/start', { turn: 1 })
+      s.emitEvent('member-b', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'choose' }] })
       await s.rt.teamTools.find(tool => tool.name === 'ask_user').execute({ question: 'Legacy route?', options: [{ label: 'A' }, { label: 'B' }] }, { agent: { id: 'member-b' }, concludeTurn() {} })
       const questionId = s.rt.state.questions['member-b'].id
       await s.flush()
@@ -2664,6 +2682,7 @@ test('a member question preserves its unshown lead-in in the room and originatin
   s.imTurn('r1')
   s.fake.sent.length = 0
   s.emitEvent('member-b', 'turn/start', { turn: 1 })
+  s.emitEvent('member-b', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'choose a route' }] })
   s.emitEvent('member-b', 'assistant/message', { message: { content: [{ type: 'text', text: 'Both routes are safe; A is shorter.' }] } })
   await s.rt.teamTools.find(tool => tool.name === 'ask_user').execute({ question: 'Which route?', options: [{ label: 'A' }, { label: 'B' }] }, { agent: { id: 'member-b' }, concludeTurn() {} })
   s.emitEvent('member-b', 'turn/end', { reason: { kind: 'completed' } })
@@ -2726,6 +2745,8 @@ test('numbered group answers keep the mention gate and resume the asking member'
   await s.rt.save()
   await gm(s, 'u1', 'ask')
   s.imTurn('r1')
+  s.emitEvent('member-b', 'turn/start', { turn: 1 })
+  s.emitEvent('member-b', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'ask' }] })
   await s.rt.teamTools.find(tool => tool.name === 'ask_user').execute({ question: 'Which?', options: [{ label: 'A' }, { label: 'B' }] }, { agent: { id: 'member-b' } })
   await s.flush()
   await gm(s, 'u1', '2', { mentioned: false })
@@ -10524,5 +10545,46 @@ test('P1-05 R11: extractCallImOrigin honors persisted childWork apiMeta taint, r
   assert.equal(s.prompts.length, 0, 'R21: cardOrigin must reject persisted group card when coordDb has tainted room-report after restart')
   delete s.rt.state.questions.ga
   s.rt.dropRoomReport('rep-r21-card-taint')
+
+  // (h) R22 P1 (Neon): resuming part-switch handoff carrying `role: 'room'` ALONGSIDE
+  //     `handoff: true` + `handoffFrom` must run the handoffFrom provenance gate (not bypass via role==='room')!
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  s.rt.groupOwners.set('ga-r22-web-old', { botId: 'a', roomId: 'r1' })
+  s.emitEvent('ga-r22-web-old', 'turn/start', { turn: 221 })
+  s.emitEvent('ga-r22-web-old', 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'Web turn before part switch' }] })
+  s.emitEvent('ga-r22-web-old', 'turn/end', { turn: 221, reason: { kind: 'completed' } })
+  s.rt.groupOwners.delete('ga-r22-web-old')
+  s.rt.pastOwners.set('ga-r22-web-old', { botId: 'a', roomId: 'r1' })
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  await gm(s, 'u1', 'clean g1 round receiving resumed Web handoff')
+  const g1R22Req = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 222 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1R22Req }, content: [{ type: 'text', text: 'clean g1 round receiving resumed Web handoff' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1')
+  s.emitEvent('ga', 'turn/start', { turn: 222 })
+  s.emitEvent('ga', 'user/message', {
+    source: { kind: 'bot', form: 'relay', role: 'room', handoff: true, handoffFrom: 'ga-r22-web-old', roomId: 'r1' },
+    content: [{ type: 'text', text: 'Resumed Web turn handoff' }],
+  })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'R22: resumed part-switch handoff with role:room + handoff:true from Web turn must fail closed')
+  s.emitEvent('ga', 'turn/end', { turn: 222, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 222, reason: { kind: 'completed' } })
+  s.rt.pastOwners.delete('ga-r22-web-old')
+
+  // (i) R22 P1 (Neon): mixed batch with non-reply/non-report trailing role (`revise`) and
+  //     `imOrigin: { mixed: true }` must drop an active foreground IM origin!
+  await dm(s, 'u1', 'active foreground IM turn before mixed revise batch')
+  const dmR22Req = s.prompts.at(-1).requestId
+  s.emitEvent('a', 'turn/start', { turn: 223 })
+  s.emitEvent('a', 'user/message', { source: { kind: 'user', rpcId: dmR22Req }, content: [{ type: 'text', text: 'active foreground IM turn' }] })
+  assert.equal(s.rt.captureImOrigin('a')?.chatKey, 'dm-u1')
+  s.emitEvent('a', 'user/message', {
+    source: { kind: 'bot', form: 'relay', role: 'revise', imOrigin: { mixed: true } },
+    content: [{ type: 'text', text: 'Mixed batch ending in revise' }],
+  })
+  assert.equal(s.rt.captureImOrigin('a'), undefined, 'R22: source.imOrigin.mixed === true on non-reply role must drop active foreground IM origin')
+  s.emitEvent('a', 'turn/end', { turn: 223, reason: { kind: 'completed' } })
   clearMockRoomQueue()
 })

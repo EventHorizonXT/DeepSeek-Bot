@@ -11767,12 +11767,12 @@ export function install(rt) {
     // re-merges), their content merges into the existing executions exactly once, and the
     // entry caller learns synchronously whether the post woke anybody at all.
     const snapshot = openingBotPost ? snapshotOriginState(room.id) : undefined
+    const taintedIm = openingBotPost
+      ? rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true }) === true
+      : false
     const originUpdate = openingBotPost
       ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
       : { tainted: false, version: undefined }
-    if (openingBotPost) {
-      rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
-    }
 
     let coldDuplicate = false
     let dedupMerged = false
@@ -11792,7 +11792,7 @@ export function install(rt) {
     const tracksRelay = externalInviteReply === true || postExtra.reportBack === true
       || (!noticeOnly && (text !== '' || files.length > 0 || presented.length > 0 || openingSpeakers(room, { ...postExtra, botId: sender.id, name: sender.name, text }).length > 0))
     if (postExtra.reportBack === true) {
-      registerQueuedReport(room, sender, postExtra, { imOrigin, tainted: (imOrigin !== undefined || postExtra.proactiveOrigin === true) && originUpdate.tainted })
+      registerQueuedReport(room, sender, postExtra, { imOrigin, tainted: (imOrigin !== undefined || postExtra.proactiveOrigin === true) && (originUpdate.tainted || taintedIm) })
     }
     const tracksChildParent = !coldDuplicate && typeof postExtra.parentWorkId === 'string' && postExtra.parentWorkId !== '' && isCallRoute(postExtra.route)
     if (tracksChildParent) notePendingChildRelay(postExtra.parentWorkId, exchangeId)

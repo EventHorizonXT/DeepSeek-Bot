@@ -2094,4 +2094,25 @@ test('P1-05 R14: clean proactive and cold IM room-report rounds preserve member 
   await delay(40)
   assert.equal(s.fake.sent.length, 0, 'R21: tainted proactive ask_bot reply must suppress proactive IM delivery')
   s.rt.coordDb.stopWork('work-r21-proactive-ask')
+
+  // 11) R22 P1 (Neon): Web user message arriving on callee Bot B's session while executing a
+  //     proactiveOrigin child work must taint that child work in coordDb (even on shared fg session)!
+  s.rt.coordDb.createWork({
+    workId: 'work-r22-callee-web',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'task:work-r22-callee-web',
+    status: 'running',
+    originKind: 'bot',
+    sessionId: 'b',
+    meta: { proactiveOrigin: true },
+  })
+  s.emitEvent('b', 'turn/start', { turn: 506 })
+  s.emitEvent('b', 'user/message', {
+    source: { kind: 'user' },
+    content: [{ type: 'text', text: 'Private Web input on Bot B while running proactive ask_bot work' }],
+  })
+  s.emitEvent('b', 'turn/end', { turn: 506, reason: { kind: 'completed' } })
+  assert.equal(s.rt.coordDb.getWork('work-r22-callee-web')?.apiMeta?.imOriginMixed, true, 'R22: Web input on callee session must taint active proactiveOrigin child work in coordDb')
+  s.rt.coordDb.stopWork('work-r22-callee-web')
 })

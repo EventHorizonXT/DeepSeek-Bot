@@ -430,8 +430,8 @@ export function createRoomReports(rt, deps) {
     }
     if (tainted) {
       roomOrigins.set(roomId, { origin: undefined, mixed: true })
-      bumpOriginVersion(roomId)
     }
+    bumpOriginVersion(roomId)
     return tainted
   }
 

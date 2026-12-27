@@ -1611,13 +1611,47 @@ export function install(rt) {
     } catch { /* best-effort */ }
     return undefined
   }
-  const taintCoordForSession = (sessionId) => {
+  const taintCoordForSession = (sessionId, { incomingOrigin, excludeWorkId } = {}) => {
     const db = readableCoordDb()
-    if (!db || !sessionId) return
+    if (!db || !sessionId) return false
+    let tainted = false
+    const checkWork = (work) => {
+      if (!work || work.kind === 'foreground' || work.status === 'idle' || work.status === 'queued') return
+      if (excludeWorkId !== undefined && work.workId === excludeWorkId) return
+      if (work.meta?.proactiveOrigin === true) {
+        markCoordTainted(work.workId)
+        tainted = true
+        return
+      }
+      const origin = extractWorkImOrigin(work)
+      if (incomingOrigin === undefined) {
+        if (origin !== undefined) {
+          markCoordTainted(work.workId)
+          tainted = true
+        }
+        return
+      }
+      if (origin !== undefined && (origin.mixed === true || !sameImOrigin(origin, incomingOrigin))) {
+        markCoordTainted(work.workId)
+        tainted = true
+      }
+    }
     try {
-      const work = db.getWorkBySessionId(sessionId)
-      if (work && work.kind !== 'foreground') markCoordTainted(work.workId)
-    } catch { /* best-effort */ }
+      checkWork(db.getWorkBySessionId(sessionId))
+      const botId = rt.chatOwners.get(sessionId)
+      if (botId !== undefined) {
+        const raw = db.listWorks({ botId, activeOnly: true, limit: COORD_WORK_SCAN_LIMIT })
+        if (raw.length >= COORD_WORK_SCAN_LIMIT) tainted = true
+        for (const work of raw) {
+          if (work.apiRunId !== null || work.originKind === 'request_dedup') continue
+          if (work.sessionId !== sessionId) continue
+          checkWork(work)
+        }
+      }
+    } catch {
+      return true
+    }
+    return tainted
   }
   const taintCoordForRoom = (roomId, incomingOrigin, { excludeReportId } = {}) => {
     let tainted = false
@@ -2015,6 +2049,13 @@ export function install(rt) {
         dropOrigin(sessionId)
         return
       }
+    } else if (claimedRoom === undefined) {
+      const taintedSessionWork = taintCoordForSession(sessionId, { incomingOrigin: nextOrigin })
+      if (taintedSessionWork) {
+        markWithheldOrigin(sessionId, 'turn origin was dropped or mixed', platformOfOrigin(connId))
+        dropOrigin(sessionId)
+        return
+      }
     }
     for (const [token, held] of resumedOrigins) {
       if (held.activeOn === sessionId && (held.connId !== connId || held.chatKey !== chatKey || held.senderId !== senderId)) {
@@ -2150,7 +2191,7 @@ export function install(rt) {
   }
   const taintRoomImOrigin = (roomId, incomingOrigin, opts) => {
     const room = rt.roomOf(roomId)
-    if (room === undefined) return
+    if (room === undefined) return false
     const taintedCoord = taintCoordForRoom(room.id, incomingOrigin, opts)
     const roomSid = rt.sessionOfRoom(room)
     const live = origins.get(roomSid)
@@ -2158,19 +2199,21 @@ export function install(rt) {
       if (!sameImOrigin(live, incomingOrigin)) {
         dropOrigin(roomSid)
         roomWebRounds.add(room.id)
+        return true
       }
-    } else {
-      if (proactiveTurns.has(roomSid)) {
-        dropOrigin(roomSid)
-        roomWebRounds.add(room.id)
-      } else {
-        proactiveTurns.delete(roomSid)
-        proactiveTainted.add(roomSid)
-        if ((incomingOrigin === undefined && opts?.proactiveOrigin !== true) || taintedCoord) {
-          roomWebRounds.add(room.id)
-        }
-      }
+      return taintedCoord
     }
+    if (proactiveTurns.has(roomSid)) {
+      dropOrigin(roomSid)
+      roomWebRounds.add(room.id)
+      return true
+    }
+    proactiveTurns.delete(roomSid)
+    proactiveTainted.add(roomSid)
+    if ((incomingOrigin === undefined && opts?.proactiveOrigin !== true) || taintedCoord) {
+      roomWebRounds.add(room.id)
+    }
+    return taintedCoord
   }
   const hasActiveWebWork = (room, excludeSessionId, expectedOrigin, { excludeWorkIds, excludeInboxEventSeq, excludeInboxRpcId } = {}) => {
     if (room === undefined) return false
@@ -2396,6 +2439,7 @@ export function install(rt) {
       || nonImInput.has(sessionId)
       || proactiveTurns.has(roomSid)
       || proactiveTurns.has(sessionId)
+      || memberRoundOrigins.get(sessionId)?.mixed === true
       || roomWebRounds.has(owner.roomId)
       || coordRoom?.mixed === true
       || (activeRoomReport !== undefined && (card.imOrigin === undefined || !sameImOrigin(activeRoomReport, card.imOrigin)))
@@ -7323,7 +7367,16 @@ export function install(rt) {
           resetOrigin(session.id, { excludeInboxEventSeq: event.seq, excludeInboxRpcId: rpcId })
         }
         if (typeof rpcId === 'string' && rpcId.startsWith('api:') && !origins.has(session.id)) apiOrigins.add(session.id)
-        if (source?.kind === 'tool-jobs' || source?.kind === 'subagent-settled') {
+        if (imOrigin?.mixed === true) {
+          if (typeof source?.coordWorkId === 'string' && source.coordWorkId !== '' && !source.coordWorkId.startsWith('fg:')) {
+            const db = readableCoordDb()
+            const targetWork = db?.getWork(source.coordWorkId)
+            if (targetWork !== undefined && targetWork.kind !== 'foreground') {
+              markCoordTainted(source.coordWorkId)
+            }
+          }
+          dropOrigin(session.id)
+        } else if (source?.kind === 'tool-jobs' || source?.kind === 'subagent-settled') {
           const owned = ownsNotice(session.id, event.data)
           consumeNoticeLaunch(session.id, event.data)
           if (!owned && !restoreLateNoticeOrigin(session.id, event.data)) {
@@ -7548,16 +7601,7 @@ export function install(rt) {
               }
               const isVerifiedInternalMemberRole = () => {
                 if (source?.kind !== SOURCE_KIND || memberRoom === undefined) return false
-                if (source.role === 'room') {
-                  return source.roomId === undefined || source.roomId === memberRoom.id
-                }
-                if (source.role === 'continue') {
-                  if (source.roomId !== undefined && source.roomId !== memberRoom.id) return false
-                  const workIds = [...new Set([source.coordWorkId, source.work].filter(id => typeof id === 'string' && id !== ''))]
-                  if (workIds.length > 0) return verifyRoomWorks(workIds)
-                  return source.roomId === memberRoom.id && source.byUser !== true
-                }
-                if (source.role === 'handoff') {
+                if (source.handoff === true || source.role === 'handoff') {
                   if (source.handoff !== true) return false
                   if (source.roomId !== undefined && source.roomId !== memberRoom.id) return false
                   const fromSid = typeof source.handoffFrom === 'string' && source.handoffFrom !== '' ? source.handoffFrom : undefined
@@ -7583,6 +7627,15 @@ export function install(rt) {
                       && memberProvenanceMatchesRoom(session.id, fromProv, { restore: false })
                   }
                   return liveRoomOrigin !== undefined && workIds.length > 0
+                }
+                if (source.role === 'room') {
+                  return source.roomId === undefined || source.roomId === memberRoom.id
+                }
+                if (source.role === 'continue') {
+                  if (source.roomId !== undefined && source.roomId !== memberRoom.id) return false
+                  const workIds = [...new Set([source.coordWorkId, source.work].filter(id => typeof id === 'string' && id !== ''))]
+                  if (workIds.length > 0) return verifyRoomWorks(workIds)
+                  return source.roomId === memberRoom.id && source.byUser !== true
                 }
                 if (source.role === 'retry' && source.retried === true) {
                   if (source.roomId !== undefined && source.roomId !== memberRoom.id) return false
@@ -7648,6 +7701,7 @@ export function install(rt) {
                 }
               }
             } else if (proactiveTrigger !== undefined) {
+              taintCoordForSession(session.id)
               if (!origins.has(session.id)) nonImTurn.add(session.id)
               nonImInput.add(session.id)
               if (!proactiveTainted.has(session.id) && !origins.has(session.id) && !mixed.has(session.id) && !apiOrigins.has(session.id)) {
@@ -7666,6 +7720,7 @@ export function install(rt) {
                 }
               }
             } else {
+              taintCoordForSession(session.id, { excludeWorkId: source?.kind === SOURCE_KIND ? source.coordWorkId : undefined })
               if ((source?.kind === 'user' || source?.kind === REPLY_KIND) && selfStarted.delete(session.id)) dropOrigin(session.id)
               if (!origins.has(session.id)) nonImTurn.add(session.id)
               nonImInput.add(session.id)
