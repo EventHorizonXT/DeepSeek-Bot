@@ -1501,7 +1501,9 @@ export const Transcript = memo(function Transcript({
             finishPending(target.anchor, synced)
           } else {
             target.positionAttempts = (target.positionAttempts ?? 0) + 1
-            if (target.positionAttempts >= MAX_ANCHOR_POSITION_ATTEMPTS) finishPending(target.anchor, synced)
+            if ((!moved && !synced) || target.positionAttempts >= MAX_ANCHOR_POSITION_ATTEMPTS) {
+              finishPending(target.anchor, synced)
+            }
           }
           return 'positioned'
         }

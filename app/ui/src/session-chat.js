@@ -2819,21 +2819,26 @@ export function SessionTranscript({
     const measured = measuredHeightsRef.current.map
     const rowHeightCtx = { classic, showThinking, roster, sessionId, rooms: roster?.rooms, visibleTurnTails, approvals: sessionApprovals }
     const offsets = new Float64Array(n + 1)
-    const staleHeightKeys = []
+    const staleHeightCandidates = []
+    const pendingApprovalToolKeys = new Set()
     let acc = 0
     for (let i = 0; i < n; i += 1) {
       offsets[i] = acc
       if (skipLeadingPartStartKey !== null && rows[i].key === skipLeadingPartStartKey) continue
       const real = measured.get(rows[i].key)
+      if (rows[i].kind === 'tool' && !classic && hasPendingToolApproval(rows[i], rowHeightCtx)) {
+        pendingApprovalToolKeys.add(rows[i].key)
+      }
       // Structurally hidden rows, dismissed off-screen `turn-tail` rows, and off-screen
       // non-Bot tool rows whose inline approval resolved collapse to 0; newly visible
       // `turn-tail` rows ignore stale `real === 0` via `resolveVirtualRowHeight`, and
-      // stale cache entries are pruned in `useLayoutEffect` so this `useMemo` stays pure.
+      // stale cache entries for unmounted rows are pruned in `useLayoutEffect` so this
+      // `useMemo` stays pure and never fights `measureMountedSlice()` on mounted rows.
       const resolvedH = resolveVirtualRowHeight(rows[i], real, rowHeightCtx)
       if (real !== undefined) {
         if ((rows[i].kind === 'turn-tail' || (rows[i].kind === 'tool' && !classic))
           && ((resolvedH === 0 && real > 0) || (resolvedH > 0 && real === 0))) {
-          staleHeightKeys.push(rows[i].key)
+          staleHeightCandidates.push({ index: i, key: rows[i].key })
         }
       }
       acc += resolvedH
@@ -2985,6 +2990,10 @@ export function SessionTranscript({
     for (let i = Math.floor((start + end) / 2); i < end; i += 1) {
       if (offsets[i + 1] > offsets[i]) { pushMarker(i); break }
     }
+    const staleHeightKeys = []
+    for (const entry of staleHeightCandidates) {
+      if (entry.index < start || entry.index >= end) staleHeightKeys.push(entry.key)
+    }
     return {
       start,
       end,
@@ -2995,10 +3004,13 @@ export function SessionTranscript({
       earliestSeq,
       markers,
       staleHeightKeys,
+      pendingApprovalToolKeys,
       livePrependDelta,
       offsets,
     }
   }, [sessionId, virtualActive, displayCommitted, earliestSeq, skipLeadingPartStartKey, classic, showThinking, roster, visibleTurnTails, sessionApprovals, activeMetrics.height, activeMetrics.scrollTop, activeMetrics.flowTop, activeMetrics.scrollTopSynced, following, heightTick, forceEarlierParts])
+  const pendingApprovalToolKeysRef = useRef(null)
+  pendingApprovalToolKeysRef.current = virtualLayout?.pendingApprovalToolKeys ?? null
   // Resolve a persisted scroll anchor to a scrollTop inside the current virtual row
   // list. The anchor row may be in `displayCommitted` while far outside the mounted
   // window, so callers cannot rely on finding it in the DOM until we position there.
@@ -3107,17 +3119,20 @@ export function SessionTranscript({
       bucket.width = width
     }
     const vTails = visibleTurnTailsRef.current
+    const vPendingTools = pendingApprovalToolKeysRef.current
     for (let el = flow.firstElementChild; el; el = el.nextElementSibling) {
       const key = el.getAttribute('data-bt-vrow')
       if (!key) continue
       const hPx = el.getBoundingClientRect().height
       const nextH = hPx > 0 ? hPx + VIRTUAL_ROW_GAP_PX : 0
       // Do not cache a transient 0px measurement for a `turn-tail` that is expected visible
-      // (e.g. while `LearningTurnTail` suspends on its lazy chunk or before turnFacts render).
+      // (e.g. while `LearningTurnTail` suspends on its lazy chunk or before turnFacts render)
+      // or for a mounted non-Bot `tool` row with an active pending approval.
       if (nextH === 0 && vTails !== null && key.startsWith('turn-tail:')) {
         const turnNum = Number(key.slice(10))
         if (vTails === 'all' || (Number.isInteger(turnNum) && vTails.has(turnNum))) continue
       }
+      if (nextH === 0 && vPendingTools !== null && vPendingTools.has(key)) continue
       const prevH = map.get(key)
       // Do not overwrite a previously measured full height with a smaller loading-placeholder
       // height while async images inside this remounted row are still loading; retain only

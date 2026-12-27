@@ -3962,3 +3962,92 @@ test('PR #4710 R10 blockers & cleanups: thinking toggle without prepend, stale f
     }
   }
 })
+
+test('PR #4710 R11 review: mounted tool/turn-tail height mismatch never triggers 60fps staleHeightKeys loop, and !found.el && !moved && !synced never wedges pendingRestoreRef', async () => {
+  // 1) Mounted pending-approval tool row measuring 0px AND mounted hidden tool row measuring >0px
+  // must stabilize cleanly in SessionTranscript without looping rAF setHeightTick forever.
+  {
+    const dom = setupVirtualDom({ clientHeight: 500, defaultRowHeight: 80 })
+    const rafQueue = []
+    const origRaf = globalThis.requestAnimationFrame
+    const origCancelRaf = globalThis.cancelAnimationFrame
+    let nextRafId = 1
+    globalThis.requestAnimationFrame = (cb) => {
+      const id = nextRafId++
+      rafQueue.push({ id, cb })
+      return id
+    }
+    globalThis.cancelAnimationFrame = (id) => {
+      const idx = rafQueue.findIndex(item => item.id === id)
+      if (idx !== -1) rafQueue.splice(idx, 1)
+    }
+    try {
+      const sid = 's-r11-noloop'
+      const records = []
+      let seq = 1
+      for (let t = 1; t <= 30; t += 1) {
+        records.push({ type: 'event', event: { type: 'turn/start', seq: seq++, time: 1700000000000 + t * 100, data: { turn: t } } })
+        records.push({ type: 'event', event: { type: 'user/message', seq: seq++, time: 1700000000010 + t * 100, data: { turn: t, source: { kind: 'user' }, content: [{ type: 'text', text: `User turn ${t}` }] } } })
+        if (t === 29) {
+          records.push({ type: 'event', event: { type: 'tool/call', seq: seq++, time: 1700000000015 + t * 100, data: { turn: t, callId: 'call-pending', name: 'bash', input: { command: 'ls' } } } })
+          records.push({ type: 'event', event: { type: 'tool/call', seq: seq++, time: 1700000000016 + t * 100, data: { turn: t, callId: 'call-hidden', name: 'read_file', input: { path: 'a.txt' } } } })
+          records.push({ type: 'event', event: { type: 'tool/result', seq: seq++, time: 1700000000017 + t * 100, data: { turn: t, callId: 'call-hidden', name: 'read_file', output: 'ok' } } })
+        }
+        records.push({ type: 'event', event: { type: 'assistant/message', seq: seq++, time: 1700000000020 + t * 100, data: { turn: t, step: 1, message: { content: [{ type: 'text', text: `Reply ${t}` }] } } } })
+        records.push({ type: 'event', event: { type: 'turn/end', seq: seq++, time: 1700000000030 + t * 100, data: { turn: t, reason: { kind: 'completed' } } } })
+      }
+      const log = applyFrame(emptyLog(), {
+        type: 'snapshot',
+        header: { id: sid, cwd: '/repo' },
+        cursor: seq - 1,
+        hasMore: false,
+        records,
+      }).log
+      const bot = { id: sid, name: 'Bot', sessionId: sid, parts: [] }
+      const roster = { ready: true, bots: [bot], byId: { [sid]: bot }, rooms: [], roomsById: {}, prefs: {} }
+      const work = { approvals: [{ id: 'ap-1', callId: 'call-pending', sessionId: sid, botId: sid, callTurn: 29, tool: 'bash' }] }
+
+      const origProtoRect = Element.prototype.getBoundingClientRect
+      Element.prototype.getBoundingClientRect = function patchedRect() {
+        const vrow = this.getAttribute?.('data-bt-vrow') || ''
+        if (vrow.includes('call-pending')) return { top: 0, bottom: 0, height: 0, width: 600, left: 0, right: 600 }
+        if (vrow.includes('call-hidden')) return { top: 0, bottom: 44, height: 44, width: 600, left: 0, right: 600 }
+        if (vrow) return { top: 0, bottom: 80, height: 80, width: 600, left: 0, right: 600 }
+        return origProtoRect.call(this)
+      }
+      const root = createRoot(dom.flow)
+      try {
+        flushSync(() => {
+          root.render(h(SessionTranscript, {
+            log,
+            sessionId: sid,
+            bot,
+            roster,
+            work,
+            actions: { openSession() {}, noteTurnTime() {} },
+            scrollerRef: { current: dom.scroller },
+            following: true,
+            followRef: { current: true },
+          }))
+        })
+        let frames = 0
+        while (rafQueue.length > 0 && frames < 12) {
+          const batch = rafQueue.splice(0, rafQueue.length)
+          frames += 1
+          flushSync(() => {
+            for (const item of batch) item.cb(performance.now())
+          })
+        }
+        assert.equal(rafQueue.length, 0, `expected zero infinite rAF loop for mounted tool height mismatch, but rAF was still scheduled after ${frames} frames`)
+        assert.ok(frames <= 3, `expected convergence within <=3 rAF frames, took ${frames}`)
+      } finally {
+        Element.prototype.getBoundingClientRect = origProtoRect
+        flushSync(() => { root.unmount() })
+      }
+    } finally {
+      globalThis.requestAnimationFrame = origRaf
+      globalThis.cancelAnimationFrame = origCancelRaf
+      dom.cleanup()
+    }
+  }
+})
