@@ -29071,6 +29071,2009 @@ var init_i18n = __esm({
   }
 });
 
+// src/shared/failure-reason.js
+function isAuthLikeFailure(code, status) {
+  if (code === "AUTH" || code === "HTTP_401" || code === "HTTP_403") return true;
+  if (code === "CONTENT_POLICY" || code === "CONTENT_REFUSED") return false;
+  const numeric2 = Number(status);
+  return numeric2 === 401 || numeric2 === 403;
+}
+function shouldShowProviderReason(code, status, message) {
+  if (isAuthLikeFailure(code, status)) return false;
+  if (typeof code !== "string" || code === "") return true;
+  if (DETAIL_BEARING_CODES.has(code) || /^HTTP_\d{3}$/.test(code)) return true;
+  if (code === "LOCAL_AGENT_MISSING") return typeof message === "string" && LOCAL_AGENT_PROFILE_REMOVED.test(message.trim());
+  return !Object.hasOwn(FAILURE_SHORT_LABELS, code);
+}
+function jsonEmbeddedReason(text) {
+  const jsonStart = text.search(/[{[]/);
+  if (jsonStart < 0 || jsonStart > 0 && !/[:\s]$/.test(text.slice(0, jsonStart))) return "";
+  const candidate = text.slice(jsonStart);
+  try {
+    const picked = pickJsonReason(JSON.parse(candidate));
+    if (picked !== "") return picked;
+    return "";
+  } catch {
+    const match = /"(?:message|msg|detail)"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(candidate);
+    if (match !== null) return decodeJsonString(match[1]);
+    const cut = /"(?:message|msg|detail)"\s*:\s*"((?:[^"\\]|\\(?:u[0-9a-fA-F]{4}|[^u]))*)(?:\\(?:u[0-9a-fA-F]{0,3})?)?$/.exec(candidate);
+    if (cut === null) return "";
+    const partial = decodeJsonString(cut[1]).trim();
+    return partial === "" ? "" : `${partial}…`;
+  }
+}
+function htmlEmbeddedReason(text) {
+  const start = text.search(/<(?:!doctype|html|head|body)\b/i);
+  if (start < 0 || start > 0 && !/[:\s]$/.test(text.slice(0, start))) return "";
+  const page = text.slice(start);
+  const title = /<title[^>]*>([^<]+)<\/title>/i.exec(page)?.[1]?.trim();
+  return title || stripHtmlTags(page);
+}
+function extractEmbeddedReason(rawText, { code } = {}) {
+  let text = rawText.trim();
+  if (text === "") return "";
+  const exactCode = typeof code === "string" && /^[A-Z][A-Z0-9_]*$/.test(code) ? code : void 0;
+  for (let guard = 0; guard < 6 && text !== ""; guard += 1) {
+    if (exactCode !== void 0) {
+      const own = new RegExp(`^${escapeRegExp(exactCode)}(?:\\s+\\d{3})?\\s*:\\s*`).exec(text);
+      if (own !== null) {
+        text = text.slice(own[0].length).trim();
+        continue;
+      }
+    }
+    const direct = structuredReason(text);
+    if (direct !== "") {
+      text = direct;
+      continue;
+    }
+    const status = STATUS_PREFIX.exec(text);
+    if (status !== null) {
+      const rest = text.slice(status[0].length);
+      if (structuredReason(rest) !== "" || CLASS_PREFIX.test(rest) || FOREIGN_PREFIX.test(rest) || /^\s*</.test(rest)) {
+        text = rest.trim();
+        continue;
+      }
+    }
+    const klass = CLASS_PREFIX.exec(text);
+    if (klass !== null) {
+      text = text.slice(klass[0].length).trim();
+      continue;
+    }
+    const foreign = FOREIGN_PREFIX.exec(text);
+    if (foreign !== null) {
+      const rest = text.slice(foreign[0].length).trim();
+      if (foreign[2] !== void 0 || structuredReason(rest) !== "") {
+        text = rest;
+        continue;
+      }
+    }
+    break;
+  }
+  return stripRequestId(text.replace(/\s+/g, " ")).trim();
+}
+function extractLocalAgentDetail(message) {
+  const stripped = message.trim();
+  for (const pattern of LOCAL_AGENT_DETAIL_WRAPPERS) {
+    const match = pattern.exec(stripped);
+    if (match === null) continue;
+    const [, prefix, inner] = match;
+    let cleanedInner = dropHostGuidance(extractEmbeddedReason(inner) || inner.trim().replace(/\s+/g, " "));
+    if (HTML_TAG.test(cleanedInner)) cleanedInner = stripHtmlTags(cleanedInner);
+    if (cleanedInner === "" || RAW_JSON_PAYLOAD.test(cleanedInner)) return prefix.replace(/:\s*$/, "").trim();
+    return `${prefix}${cleanedInner}`.replace(/\s+/g, " ").trim();
+  }
+  return null;
+}
+function extractFailureReason(raw, { code, max = PROVIDER_REASON_MAX } = {}) {
+  if (typeof raw !== "string") return "";
+  const text = raw.trim();
+  if (text === "") return "";
+  let extracted;
+  if (LOCAL_AGENT_HOST_REASON_CODES.has(code)) {
+    const withoutCode = typeof code === "string" ? text.replace(new RegExp(`^${escapeRegExp(code)}(?:\\s+\\d{3})?\\s*:\\s*`), "").trim() : text;
+    extracted = extractLocalAgentDetail(withoutCode) ?? extractEmbeddedReason(withoutCode, { code });
+  } else {
+    extracted = extractEmbeddedReason(text, { code });
+  }
+  if (extracted === "" || RAW_JSON_PAYLOAD.test(extracted) || GENERIC_NOISE_MESSAGE.test(extracted) || /^\d{3}\s+status\s+code\b(?:\s*\(no body\))?$/i.test(extracted)) return "";
+  return max !== false && extracted.length > max ? `${extracted.slice(0, max - 1).trimEnd()}…` : extracted;
+}
+var LOCAL_AGENT_FAILURE_CODES, LOCAL_AGENT_HOST_REASON_CODES, LOCAL_AGENT_DETAIL_WRAPPERS, LOCAL_AGENT_PROFILE_REMOVED, FAILURE_SHORT_LABELS, DETAIL_BEARING_CODES, PROVIDER_REASON_MAX, CLASS_PREFIX, STATUS_PREFIX, FOREIGN_PREFIX, escapeRegExp, pickJsonReason, decodeJsonString, stripHtmlTags, HTML_TAG, structuredReason, stripRequestId, HOST_GUIDANCE_TAILS, dropHostGuidance, RAW_JSON_PAYLOAD, GENERIC_NOISE_MESSAGE;
+var init_failure_reason = __esm({
+  "src/shared/failure-reason.js"() {
+    LOCAL_AGENT_FAILURE_CODES = /* @__PURE__ */ new Set([
+      "LOCAL_AGENT_MISSING",
+      "LOCAL_AGENT_SIGNIN",
+      "LOCAL_AGENT_QUOTA",
+      "LOCAL_AGENT_BUSY",
+      "LOCAL_AGENT_EXIT",
+      "LOCAL_AGENT_ERROR",
+      "LOCAL_AGENT_MODEL",
+      "LOCAL_AGENT_MODE",
+      "LOCAL_AGENT_SESSION_LOST"
+    ]);
+    LOCAL_AGENT_HOST_REASON_CODES = /* @__PURE__ */ new Set([
+      "LOCAL_AGENT_MISSING",
+      "LOCAL_AGENT_EXIT",
+      "LOCAL_AGENT_MODEL",
+      "LOCAL_AGENT_MODE",
+      "LOCAL_AGENT_SESSION_LOST"
+    ]);
+    LOCAL_AGENT_DETAIL_WRAPPERS = [
+      /^(.+? did not switch to the model .+?:\s+)([\s\S]+?)(\.\s*Pick another model in the Bot's settings\.?)?$/,
+      /^(.+? could not start:\s+)([\s\S]+)()$/,
+      /^(.+? stopped reading input:\s+)([\s\S]+)()$/,
+      /^(.+? exited with code [^:]+:\s+)([\s\S]+)()$/,
+      /^(.+? exited on [^:]+:\s+)([\s\S]+)()$/,
+      /^(.+? exited \([^)]+\):\s+)([\s\S]+)()$/,
+      /^(.+? exited:\s+)([\s\S]+)()$/
+    ];
+    LOCAL_AGENT_PROFILE_REMOVED = /\bstopped: the local agent profile was removed\.?\s*$/;
+    FAILURE_SHORT_LABELS = {
+      MISSING_CREDENTIAL: "The model has no API key",
+      INVALID_CREDENTIAL: "The API key is not in the right format",
+      AUTH: "The API key was rejected",
+      CONTENT_POLICY: "The model service blocked the content",
+      CONTENT_REFUSED: "The model service refused the content",
+      INPUT_CONTENT_BLOCKED: "The model service blocked this input",
+      QUOTA: "The account is out of quota",
+      ACCOUNT_QUOTA: "The account is out of quota",
+      ACCOUNT_SIGN_IN_REQUIRED: "The DeepSeek account needs a sign-in",
+      ACCOUNT_SIGNED_OUT: "The DeepSeek account is signed out",
+      ACCOUNT_TOKEN_INVALID: "The DeepSeek account sign-in has expired",
+      RATE_LIMIT: "Too many requests to the model",
+      CONTEXT_WINDOW_EXCEEDED: "The conversation is too long for the model",
+      IMAGE_REQUEST_TOO_LARGE: "An image in the request is too large for the model service",
+      REQUEST_TOO_LARGE: "The request is too large for the model service",
+      TOOL_HISTORY_INVALID: "The conversation history has an incomplete tool call",
+      LOCAL_AGENT_SESSION_LOST: "The local agent session could not be resumed",
+      LOCAL_AGENT_MISSING: "The local agent is not available",
+      LOCAL_AGENT_SIGNIN: "The local agent needs a sign-in",
+      LOCAL_AGENT_QUOTA: "The local agent is out of quota",
+      LOCAL_AGENT_BUSY: "The local agent is busy right now",
+      LOCAL_AGENT_EXIT: "The local agent closed unexpectedly",
+      LOCAL_AGENT_ERROR: "The local agent failed",
+      LOCAL_AGENT_MODEL: "The local agent could not switch to that model",
+      LOCAL_AGENT_MODE: "The local agent could not switch permission mode",
+      INVALID_REQUEST: "The model service refused the request",
+      BAD_REQUEST: "The model service refused the request",
+      SERVER: "The model service failed",
+      NO_ADAPTER: "The model service this Bot is set to no longer exists",
+      UNKNOWN_MODEL: "This model is unavailable or not found",
+      MODEL_UNSUPPORTED: "This model is not supported by the provider",
+      UNSUPPORTED_CONTENT: "This model does not support part of the message",
+      UNSUPPORTED_OPTION: "This model does not support one of the request settings",
+      UNSUPPORTED_REASONING_EFFORT: "This model does not support the chosen thinking level",
+      EMPTY_RESPONSE: "The model returned an empty reply",
+      STREAM_CLOSED: "The connection closed before the model finished",
+      INVALID_TOOL_ARGUMENTS: "The model returned an unreadable reply",
+      MALFORMED_RESPONSE: "The model returned an unreadable reply",
+      INVALID_REPLAY_STATE: "The conversation history could not be replayed",
+      INVALID_CONFIG: "The model configuration is invalid",
+      CLIENT_UPGRADE_REQUIRED: "DS Bot needs to be updated to use this model service",
+      TIMEOUT: "The model took too long to answer",
+      TRANSPORT: "Could not reach the model service",
+      INTERRUPTED: "DeepSeek Harness stopped before this turn finished",
+      MODEL_SWITCH_COMPACTION_FAILED: "The conversation could not be compacted for the model switch",
+      TURN_PAUSED_LOOP: "Paused to prevent a repeating loop",
+      TURN_PAUSED_SWITCH_LIMIT: "Paused after repeated automatic part switches",
+      COORDINATION: "The team coordination service hit an error",
+      SESSION: "Its group conversation could not open",
+      SESSION_RESET: "Its group conversation could not open, so it starts a new one next time"
+    };
+    DETAIL_BEARING_CODES = /* @__PURE__ */ new Set([
+      "INVALID_REQUEST",
+      "BAD_REQUEST",
+      "PI_AI_ERROR",
+      "UNKNOWN",
+      "SERVER",
+      "UNSUPPORTED_CONTENT",
+      "UNSUPPORTED_OPTION",
+      "UNSUPPORTED_REASONING_EFFORT",
+      "INVALID_CONFIG",
+      "INVALID_REPLAY_STATE",
+      "LOCAL_AGENT_ERROR",
+      "LOCAL_AGENT_EXIT",
+      "LOCAL_AGENT_MODEL",
+      "LOCAL_AGENT_MODE",
+      "LOCAL_AGENT_SESSION_LOST",
+      "COORDINATION",
+      "SESSION",
+      "SESSION_RESET"
+    ]);
+    PROVIDER_REASON_MAX = 180;
+    CLASS_PREFIX = /^(?:BadRequestError|AuthenticationError|PermissionDeniedError|NotFoundError|ConflictError|UnprocessableEntityError|RateLimitError|InternalServerError|APIConnectionError|APIError|LlmError|Error)\s*:\s*/i;
+    STATUS_PREFIX = /^(?:(?:HTTP\s*)?\d{3})(?::\s*|\s+)/i;
+    FOREIGN_PREFIX = /^([A-Z][A-Z0-9_]{2,})(?:\s+(\d{3}))?\s*:\s*/;
+    escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    pickJsonReason = (value, depth = 0) => {
+      if (depth > 4 || value === null || value === void 0) return "";
+      if (typeof value === "string") return value.trim();
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          const picked = pickJsonReason(item, depth + 1);
+          if (picked !== "") return picked;
+        }
+        return "";
+      }
+      if (typeof value !== "object") return "";
+      if (value.error !== void 0) {
+        const nested = pickJsonReason(value.error, depth + 1);
+        if (nested !== "") return nested;
+      }
+      if (Array.isArray(value.errors)) {
+        const nested = pickJsonReason(value.errors, depth + 1);
+        if (nested !== "") return nested;
+      }
+      for (const key of ["message", "msg", "detail", "error_description", "reason"]) {
+        if (typeof value[key] === "string" && value[key].trim() !== "") return value[key].trim();
+      }
+      const code = typeof value.code === "string" ? value.code.trim() : "";
+      const type = typeof value.type === "string" ? value.type.trim() : "";
+      if (code !== "" && !/^invalid_request_error$/i.test(code)) return code;
+      if (type !== "" && !/^(?:error|invalid_request_error)$/i.test(type)) return type;
+      return "";
+    };
+    decodeJsonString = (body) => {
+      try {
+        return JSON.parse(`"${body}"`);
+      } catch {
+        return body;
+      }
+    };
+    stripHtmlTags = (text) => text.replace(/<[^>]*>/g, " ").replace(/<[^>]*$/, " ").replace(/\s+/g, " ").trim();
+    HTML_TAG = /<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/i;
+    structuredReason = (text) => jsonEmbeddedReason(text) || htmlEmbeddedReason(text);
+    stripRequestId = (text) => text.replace(/\s*[([]\s*(?:request[-_ ]?id|x-request-id)\s*[:=]\s*[^\])]+[)\]]\s*$/i, "");
+    HOST_GUIDANCE_TAILS = [
+      /(?:^|\s+)Pick another model in the Bot's settings\.?\s*$/i,
+      /(?:^|\s+)Pick a permission preset for this Session\.?\s*$/i
+    ];
+    dropHostGuidance = (text) => {
+      for (const tail of HOST_GUIDANCE_TAILS) {
+        if (tail.test(text)) return text.replace(tail, "").trim();
+      }
+      return text;
+    };
+    RAW_JSON_PAYLOAD = /^(?:(?:HTTP\s*)?\d{3}(?::\s*|\s+))?(?:\{|\[(?:\s*\{|\s*"|\s*\]))/i;
+    GENERIC_NOISE_MESSAGE = /^(?:(?:http\s*)?\d{3}(?:\s*[:\-–]\s*|\s+)?)?(?:bad request|invalid request|payload too large|request entity too large|content too large|internal server error|bad gateway|service unavailable|gateway timeout|forbidden|unauthorized|not found|too many requests|status code(?:\s*\(no body\))?|request failed|the model call failed|unknown error|error)\.?$/i;
+  }
+});
+
+// src/client/diagnostics.js
+function noteClientError(where, error) {
+  if (error !== null && typeof error === "object") {
+    if (noted.has(error)) return;
+    noted.add(error);
+  }
+  const message = String(error?.message ?? error ?? "error").slice(0, 300);
+  const code = typeof error?.code === "string" ? error.code : void 0;
+  const text = `${where}: ${message}`;
+  const now3 = Date.now();
+  const last = entries.at(-1);
+  if (last && last.text === text && now3 - last.time < REPEAT_MS) {
+    last.time = now3;
+    last.count = (last.count ?? 1) + 1;
+    return;
+  }
+  entries.push({ time: now3, level: "error", text, ...code ? { code } : {} });
+  if (entries.length > MAX) entries.splice(0, entries.length - MAX);
+}
+function clientFacts() {
+  return {
+    surface: globalThis.dsBotApp ? "DS Bot Desktop" : globalThis.dsBotPlugins ? "DS Bot Web" : window.dshDesktop ? "DSH Desktop" : "DSH Web",
+    language: language(),
+    userAgent: navigator.userAgent
+  };
+}
+function extractProviderReason(raw, code, status) {
+  if (isAuthLikeFailure(code, status) || typeof raw !== "string") return "";
+  const extracted = extractFailureReason(raw, { code, max: false });
+  if (extracted === "") return "";
+  const text = HOST_REASON_CODES.has(code) ? localAgentHostText(extracted) : extracted;
+  return text.length > PROVIDER_REASON_MAX ? `${text.slice(0, PROVIDER_REASON_MAX - 1).trimEnd()}…` : text;
+}
+function failureLabel(code, message, status) {
+  if (isAuthLikeFailure(code, status)) return knownFailure("AUTH");
+  return knownFailure(code) ?? (message || code || t("Unknown error"));
+}
+function failureLabelWithStatus(code, status, message) {
+  const authLike = isAuthLikeFailure(code, status);
+  const base = authLike ? knownFailure("AUTH") : knownFailure(code) ?? (extractProviderReason(message, code, status) || message || code || t("Unknown error"));
+  if (status === void 0 || status === null || status === "") return base;
+  const codeText = String(status);
+  return base.includes(`(${codeText})`) ? base : `${base} (${codeText})`;
+}
+function issueUrl(base, { what = "", diagnostics }) {
+  const text = what.trim().slice(0, WHAT_MAX);
+  const title = text.split("\n")[0].slice(0, 80);
+  const build = (body) => `${base}?${new URLSearchParams({ template: "bug.yml", ...title ? { title } : {}, ...text ? { what: text } : {}, diagnostics: body })}`;
+  const full2 = build(diagnostics);
+  if (full2.length <= URL_LIMIT) return { url: full2, inline: true };
+  const facts2 = build(`${diagnostics.split("\n\n")[0]}
+
+${REST_NOTE}`);
+  return { url: facts2.length <= URL_LIMIT ? facts2 : build(PASTE_NOTE), inline: false };
+}
+var MAX, REPEAT_MS, entries, noted, markNoted, quietly, clearClientErrors, clientErrors, HOST_REASON_CODES, knownFailure, URL_LIMIT, WHAT_MAX, PASTE_NOTE, REST_NOTE;
+var init_diagnostics = __esm({
+  "src/client/diagnostics.js"() {
+    init_i18n();
+    init_failure_reason();
+    MAX = 30;
+    REPEAT_MS = 5 * 60 * 1e3;
+    entries = [];
+    noted = /* @__PURE__ */ new WeakSet();
+    markNoted = (error) => {
+      if (error !== null && typeof error === "object") noted.add(error);
+      return error;
+    };
+    quietly = (where) => (error) => noteClientError(where, error);
+    clearClientErrors = () => {
+      entries.length = 0;
+    };
+    clientErrors = () => entries.map((entry) => entry.count > 1 ? { ...entry, text: `${entry.text} (×${entry.count})` } : { ...entry });
+    HOST_REASON_CODES = LOCAL_AGENT_HOST_REASON_CODES;
+    knownFailure = (code) => Object.hasOwn(FAILURE_SHORT_LABELS, code ?? "") ? t(FAILURE_SHORT_LABELS[code]) : void 0;
+    URL_LIMIT = 7e3;
+    WHAT_MAX = 2e3;
+    PASTE_NOTE = "DS Bot copied the diagnostics to the clipboard. Paste them here.";
+    REST_NOTE = "The recent errors do not fit in the link. DS Bot copied the diagnostics to the clipboard: paste them below this line.";
+  }
+});
+
+// src/shared/learning-answer.js
+function failedLearningProposalsForBot(botId) {
+  if (!botId || failedAnswers.size === 0) return [];
+  const out = [];
+  for (const entry of failedAnswers.values()) {
+    if (entry?.proposal && entry.proposal.botId === botId) out.push(entry.proposal);
+  }
+  return out;
+}
+function mergeLearningProposals(proposals = [], settled = [], failedProposals = []) {
+  const pendingIds = /* @__PURE__ */ new Set();
+  for (const entry of proposals) if (entry?.id) pendingIds.add(entry.id);
+  const visible = [];
+  const seenIds = /* @__PURE__ */ new Set();
+  for (const entry of settled) {
+    if (!entry || entry.id && pendingIds.has(entry.id)) continue;
+    visible.push(entry);
+    if (entry.id) seenIds.add(entry.id);
+  }
+  for (const entry of proposals) {
+    if (!entry) continue;
+    visible.push(entry);
+    if (entry.id) seenIds.add(entry.id);
+  }
+  for (const entry of failedProposals) {
+    if (!entry || entry.id && seenIds.has(entry.id)) continue;
+    visible.push(entry);
+    if (entry.id) seenIds.add(entry.id);
+  }
+  return visible;
+}
+var answerKeepsCard, failedAnswers, failedAnswerListeners, failedAnswersRev, failedAnswersVersion, notifyFailedAnswers, subscribeFailedAnswers;
+var init_learning_answer = __esm({
+  "src/shared/learning-answer.js"() {
+    answerKeepsCard = (failure) => failure?.code !== "bot/stale";
+    failedAnswers = /* @__PURE__ */ new Map();
+    failedAnswerListeners = /* @__PURE__ */ new Set();
+    failedAnswersRev = 0;
+    failedAnswersVersion = () => failedAnswersRev;
+    notifyFailedAnswers = () => {
+      failedAnswersRev += 1;
+      for (const listener of failedAnswerListeners) listener();
+    };
+    subscribeFailedAnswers = (listener) => {
+      if (typeof listener !== "function") return () => {
+      };
+      failedAnswerListeners.add(listener);
+      return () => {
+        failedAnswerListeners.delete(listener);
+      };
+    };
+  }
+});
+
+// src/shared/learning-card-model.js
+function proposalPlacement(proposal, turns2) {
+  const settled = proposal?.outcome !== void 0;
+  if (!Number.isFinite(proposal?.at) || typeof turns2?.values !== "function") return { kind: settled ? "none" : "dock" };
+  const lastBy = (time) => {
+    let found;
+    for (const location2 of turns2.values()) {
+      const end = location2?.end?.time;
+      if (location2?.status !== "closed" || !Number.isFinite(end) || end > time) continue;
+      if (found === void 0 || end > found.end.time || end === found.end.time && location2.turn > found.turn) found = location2;
+    }
+    return found;
+  };
+  const turn = (lastBy(proposal.at) ?? lastBy(settled ? proposal.settledAt ?? proposal.at : Infinity))?.turn;
+  if (turn === void 0) return { kind: settled ? "none" : "dock" };
+  return { kind: "turn", turn };
+}
+function fileLines(text) {
+  const body = String(text ?? "").replace(/\n+$/, "");
+  return body === "" ? [] : body.split("\n");
+}
+function editLines(text) {
+  return typeof text === "string" ? text.split(/\r?\n/) : [];
+}
+function agentEditRows(edit) {
+  return [
+    ...(edit.op === "add" ? [] : editLines(edit.old)).map((line) => ({ kind: "removed", line })),
+    ...(edit.op === "remove" ? [] : editLines(edit.text)).map((line) => ({ kind: "added", line }))
+  ];
+}
+function lineDiff(before, after) {
+  const a = fileLines(before);
+  const b2 = fileLines(after);
+  let start = 0;
+  while (start < a.length && start < b2.length && a[start] === b2[start]) start++;
+  let tail = 0;
+  while (tail < a.length - start && tail < b2.length - start && a[a.length - 1 - tail] === b2[b2.length - 1 - tail]) tail++;
+  const midA = a.slice(start, a.length - tail);
+  const midB = b2.slice(start, b2.length - tail);
+  const rows2 = b2.slice(0, start).map((line, index) => ({ kind: "same", line, number: index + 1 }));
+  const added = (j) => ({ kind: "added", line: midB[j], number: start + j + 1 });
+  if (midA.length * midB.length > DIFF_CELLS) {
+    rows2.push(...midA.map((line) => ({ kind: "removed", line })), ...midB.map((_, j) => added(j)));
+  } else {
+    const keep = Array.from({ length: midA.length + 1 }, () => new Array(midB.length + 1).fill(0));
+    for (let i2 = midA.length - 1; i2 >= 0; i2--) {
+      for (let j2 = midB.length - 1; j2 >= 0; j2--) {
+        keep[i2][j2] = midA[i2] === midB[j2] ? keep[i2 + 1][j2 + 1] + 1 : Math.max(keep[i2 + 1][j2], keep[i2][j2 + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < midA.length || j < midB.length) {
+      if (i < midA.length && j < midB.length && midA[i] === midB[j]) {
+        rows2.push({ kind: "same", line: midB[j], number: start + j + 1 });
+        i++;
+        j++;
+      } else if (i < midA.length && (j === midB.length || keep[i + 1][j] >= keep[i][j + 1])) {
+        rows2.push({ kind: "removed", line: midA[i] });
+        i++;
+      } else {
+        rows2.push(added(j));
+        j++;
+      }
+    }
+  }
+  const offset = b2.length - tail;
+  rows2.push(...b2.slice(offset).map((line, index) => ({ kind: "same", line, number: offset + index + 1 })));
+  return rows2;
+}
+function answerFailure(record, proposal, failure) {
+  if (!answerKeepsCard(failure)) return withoutEntry(record, proposal.id);
+  return { ...record, [proposal.id]: { proposal, error: failure?.message ?? String(failure) } };
+}
+function proposalCards({ proposals = [], settled = [], failures = {} }) {
+  const visible = [...settled.filter((entry) => !proposals.some((proposal) => proposal.id === entry.id)), ...proposals];
+  for (const entry of Object.values(failures)) {
+    if (!proposals.some((proposal) => proposal.id === entry.proposal.id) && !visible.some((proposal) => proposal.id === entry.proposal.id)) visible.push(entry.proposal);
+  }
+  return visible.sort((a, b2) => (a.at ?? 0) - (b2.at ?? 0));
+}
+var DIFF_CELLS, withoutEntry;
+var init_learning_card_model = __esm({
+  "src/shared/learning-card-model.js"() {
+    init_learning_answer();
+    init_learning_answer();
+    DIFF_CELLS = 25e4;
+    withoutEntry = (state, key) => {
+      if (!(key in state)) return state;
+      const next = { ...state };
+      delete next[key];
+      return next;
+    };
+  }
+});
+
+// src/client/btw-model.js
+function seqNum(value) {
+  const seq = value !== null && typeof value === "object" ? value.seq : value;
+  if (typeof seq === "bigint") return Number(seq);
+  return typeof seq === "number" && Number.isFinite(seq) ? seq : void 0;
+}
+function turnClosed(turn) {
+  return seqNum(turn?.end) !== void 0;
+}
+function anchorOf(card) {
+  if (card == null || card.anchorSeq == null) return void 0;
+  return seqNum(card.anchorSeq);
+}
+function turnContaining(seq, turns2) {
+  let closed;
+  let closedStart = -Infinity;
+  let open;
+  let openStart = -Infinity;
+  for (const turn of turns2.values()) {
+    const start = seqNum(turn?.start);
+    if (start === void 0 || seq < start) continue;
+    const end = seqNum(turn?.end);
+    if (end !== void 0) {
+      if (seq > end || start < closedStart) continue;
+      closed = turn;
+      closedStart = start;
+      continue;
+    }
+    if (start < openStart) continue;
+    open = turn;
+    openStart = start;
+  }
+  return closed ?? open;
+}
+function turnStartedBy(seq, turns2) {
+  let best;
+  let bestStart = -Infinity;
+  for (const turn of turns2.values()) {
+    const start = seqNum(turn?.start);
+    if (start === void 0 || start > seq || start < bestStart) continue;
+    best = turn;
+    bestStart = start;
+  }
+  return best;
+}
+function owningTurn(card, turns2) {
+  if (!turns2 || typeof turns2.values !== "function") return void 0;
+  const anchor = anchorOf(card);
+  if (anchor !== void 0) return turnContaining(anchor, turns2);
+  const at3 = seqNum(card?.atSeq);
+  if (at3 === void 0) return void 0;
+  return turnStartedBy(at3, turns2);
+}
+function sameTurn(owner, turn) {
+  if (!owner || !turn) return false;
+  if (typeof owner.turn === "number" && typeof turn.turn === "number") return owner.turn === turn.turn;
+  return owner === turn;
+}
+function dockCards(cards, facts2) {
+  const turns2 = facts2?.turns;
+  return (Array.isArray(cards) ? cards : []).filter((card) => {
+    const owner = owningTurn(card, turns2);
+    return owner === void 0 || !turnClosed(owner);
+  });
+}
+function tailCards(cards, turn, turns2) {
+  if (!turn || !turnClosed(turn) || !turns2) return [];
+  return (Array.isArray(cards) ? cards : []).filter((card) => sameTurn(owningTurn(card, turns2), turn));
+}
+function sessionCards(roster, sessionId) {
+  if (!roster?.ready || roster.roomsById?.[sessionId]) return [];
+  const bot = roster.byId?.[sessionId];
+  if (!bot) return [];
+  const cards = roster.btwCards?.[bot.id];
+  return (Array.isArray(cards) ? cards : []).filter((card) => card?.partId === sessionId);
+}
+function partChain(bot) {
+  return [...bot?.parts ?? [], bot?.sessionId].filter((id) => typeof id === "string" && id !== "");
+}
+function partIndexOf(bot, sessionId, cursor) {
+  if (Number.isInteger(cursor?.part)) return cursor.part;
+  return partChain(bot).indexOf(sessionId) - 1;
+}
+function rowTurn(item) {
+  return typeof item?.turn === "number" && Number.isInteger(item.turn) ? item.turn : void 0;
+}
+function rowSeq(item) {
+  return seqNum(item?.seq ?? item?.atSeq);
+}
+function segmentsOf(items) {
+  const segments = [];
+  let current2 = null;
+  const close = () => {
+    if (current2) segments.push(current2);
+    current2 = null;
+  };
+  for (const item of items) {
+    if (item?.kind === "divider") {
+      close();
+      segments.push({ kind: "divider", items: [item] });
+      continue;
+    }
+    const turn = rowTurn(item);
+    if (!current2 || current2.turn !== turn) {
+      close();
+      current2 = { kind: "rows", items: [], turn, startSeq: void 0 };
+    }
+    current2.items.push(item);
+    const seq = rowSeq(item);
+    if (seq !== void 0 && (current2.startSeq === void 0 || seq < current2.startSeq)) current2.startSeq = seq;
+  }
+  close();
+  return segments;
+}
+function segmentAt(seq, content) {
+  let best;
+  let bestSeq = Infinity;
+  for (const segment of content) {
+    for (const item of segment.items) {
+      const row = rowSeq(item);
+      if (row === void 0 || row < seq || row >= bestSeq) continue;
+      best = segment;
+      bestSeq = row;
+    }
+  }
+  return best;
+}
+function segmentStartedBy(seq, content) {
+  let best;
+  let bestStart = -Infinity;
+  for (const segment of content) {
+    const start = segment.startSeq;
+    if (start === void 0 || start > seq || start < bestStart) continue;
+    best = segment;
+    bestStart = start;
+  }
+  return best;
+}
+function cardTurn(card) {
+  if (card == null || typeof card !== "object") return void 0;
+  const value = "turn" in card ? card.turn : card.atTurn;
+  return typeof value === "number" && Number.isInteger(value) ? value : void 0;
+}
+function segmentByTurn(turn, content) {
+  let match;
+  for (const segment of content) if (segment.turn === turn) match = segment;
+  return match;
+}
+function ownerSegment(card, content) {
+  const turn = cardTurn(card);
+  if (turn !== void 0) return segmentByTurn(turn, content);
+  const anchor = anchorOf(card);
+  if (anchor !== void 0) return segmentAt(anchor, content);
+  const at3 = seqNum(card?.atSeq);
+  if (at3 === void 0) return void 0;
+  return segmentStartedBy(at3, content);
+}
+function withBtwRows(items, cards) {
+  const list = Array.isArray(items) ? items : [];
+  const pending = (Array.isArray(cards) ? cards : []).filter((card) => card && card.id !== void 0 && card.id !== null);
+  if (pending.length === 0) return list;
+  const segments = segmentsOf(list);
+  const content = segments.filter((segment) => segment.kind === "rows");
+  let floor;
+  for (const segment of content) {
+    if (segment.startSeq === void 0) continue;
+    if (floor === void 0 || segment.startSeq < floor) floor = segment.startSeq;
+  }
+  const buckets = /* @__PURE__ */ new Map();
+  const aside = [];
+  for (const card of pending) {
+    const owner = ownerSegment(card, content);
+    if (owner) {
+      const bucket = buckets.get(owner) ?? [];
+      bucket.push(card);
+      buckets.set(owner, bucket);
+      continue;
+    }
+    if (cardTurn(card) !== void 0) {
+      aside.push(card);
+      continue;
+    }
+    const at3 = seqNum(card?.atSeq);
+    if (floor !== void 0 && at3 !== void 0 && at3 < floor) continue;
+    aside.push(card);
+  }
+  if (content.length === 0) return [...list, ...aside.map(btwRow)];
+  const out = [];
+  for (const segment of segments) {
+    out.push(...segment.items);
+    const bucket = buckets.get(segment);
+    if (bucket) for (const card of bucket) out.push(btwRow(card));
+  }
+  for (const card of aside) out.push(btwRow(card));
+  return out;
+}
+var btwRow;
+var init_btw_model = __esm({
+  "src/client/btw-model.js"() {
+    btwRow = (card) => ({ kind: "btw", card });
+  }
+});
+
+// src/shared/mentions.js
+function parseFenceLead(value, lineStart, fencePos) {
+  let i = lineStart;
+  let openQuotes = 0;
+  let afterLastQuote = lineStart;
+  let hasListMarker = false;
+  let sp = 0;
+  while (i < fencePos && value.charCodeAt(i) === 32 && sp < 3) {
+    i += 1;
+    sp += 1;
+  }
+  while (i < fencePos) {
+    const c = value.charCodeAt(i);
+    if (c === 62) {
+      openQuotes += 1;
+      i += 1;
+      if (i < fencePos && value.charCodeAt(i) === 32) i += 1;
+      afterLastQuote = i;
+      hasListMarker = false;
+    } else if (c === 45 || c === 42 || c === 43) {
+      i += 1;
+      if (i >= fencePos || value.charCodeAt(i) !== 32) return null;
+      while (i < fencePos && value.charCodeAt(i) === 32) i += 1;
+      hasListMarker = true;
+      continue;
+    } else if (c >= 48 && c <= 57) {
+      let d = 0;
+      while (i < fencePos && value.charCodeAt(i) >= 48 && value.charCodeAt(i) <= 57 && d < 9) {
+        i += 1;
+        d += 1;
+      }
+      if (i >= fencePos || value.charCodeAt(i) !== 46 && value.charCodeAt(i) !== 41) return null;
+      i += 1;
+      if (i >= fencePos || value.charCodeAt(i) !== 32) return null;
+      while (i < fencePos && value.charCodeAt(i) === 32) i += 1;
+      hasListMarker = true;
+      continue;
+    } else {
+      return null;
+    }
+    let leadSp = 0;
+    while (i < fencePos && value.charCodeAt(i) === 32 && leadSp < 3) {
+      i += 1;
+      leadSp += 1;
+    }
+  }
+  const maxCloseSpaces = hasListMarker ? fencePos - afterLastQuote + 3 : 3;
+  return { openQuotes, maxCloseSpaces };
+}
+function literalSpans(text) {
+  const value = String(text ?? "");
+  if (value === "") return [];
+  const hasLink = value.indexOf("](") !== -1 || value.indexOf("][") !== -1;
+  if (value.indexOf("`") === -1 && value.indexOf("~") === -1 && !hasLink) return [];
+  const spans = [];
+  const len2 = value.length;
+  const matchFenceLine = (lineStart, contentEnd) => {
+    let s = lineStart;
+    while (s < contentEnd) {
+      const c = value.charCodeAt(s);
+      if (c === 96 || c === 126) break;
+      s += 1;
+    }
+    if (s >= contentEnd) return null;
+    const fenceChar = value.charCodeAt(s);
+    if (s + 2 >= contentEnd || value.charCodeAt(s + 1) !== fenceChar || value.charCodeAt(s + 2) !== fenceChar) return null;
+    const leadInfo = parseFenceLead(value, lineStart, s);
+    if (leadInfo === null) return null;
+    let run2 = 3;
+    while (s + run2 < contentEnd && value.charCodeAt(s + run2) === fenceChar) run2 += 1;
+    if (fenceChar === 96) {
+      for (let j2 = s + run2; j2 < contentEnd; j2 += 1) {
+        if (value.charCodeAt(j2) === 96) return null;
+      }
+    }
+    const { openQuotes, maxCloseSpaces } = leadInfo;
+    let j = contentEnd;
+    while (j < len2 && value.charCodeAt(j) !== 10) j += 1;
+    let prevLineEnd = contentEnd;
+    let closeEnd = len2;
+    while (j < len2) {
+      if (value.charCodeAt(j) === 10) j += 1;
+      let cPos = j;
+      let matchedQuotes = 0;
+      while (matchedQuotes < openQuotes) {
+        let sp2 = 0;
+        while (cPos < len2 && value.charCodeAt(cPos) === 32 && sp2 < 3) {
+          cPos += 1;
+          sp2 += 1;
+        }
+        if (cPos < len2 && value.charCodeAt(cPos) === 62) {
+          cPos += 1;
+          if (cPos < len2 && value.charCodeAt(cPos) === 32) cPos += 1;
+          matchedQuotes += 1;
+        } else {
+          break;
+        }
+      }
+      if (matchedQuotes < openQuotes) {
+        closeEnd = prevLineEnd;
+        break;
+      }
+      let sp = 0;
+      while (cPos < len2 && value.charCodeAt(cPos) === 32 && sp < maxCloseSpaces) {
+        cPos += 1;
+        sp += 1;
+      }
+      let closeRun = 0;
+      while (cPos + closeRun < len2 && value.charCodeAt(cPos + closeRun) === fenceChar) closeRun += 1;
+      if (closeRun >= run2) {
+        let k = cPos + closeRun;
+        while (k < len2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9 || value.charCodeAt(k) === 13)) k += 1;
+        if (k === len2 || value.charCodeAt(k) === 10) {
+          closeEnd = k;
+          break;
+        }
+      }
+      while (j < len2 && value.charCodeAt(j) !== 10) j += 1;
+      prevLineEnd = j > 0 && value.charCodeAt(j - 1) === 13 ? j - 1 : j;
+    }
+    return { start: s, end: closeEnd };
+  };
+  const indexBacktickRuns = (lineStart, lineEnd2) => {
+    const runs = /* @__PURE__ */ new Map();
+    let j = lineStart;
+    while (j < lineEnd2) {
+      if (value.charCodeAt(j) === 96) {
+        const start = j;
+        while (j < lineEnd2 && value.charCodeAt(j) === 96) j += 1;
+        const runLen = j - start;
+        let entry = runs.get(runLen);
+        if (!entry) {
+          entry = { starts: [], cursor: 0 };
+          runs.set(runLen, entry);
+        }
+        entry.starts.push(start);
+      } else {
+        j += 1;
+      }
+    }
+    return runs;
+  };
+  const matchInlineCodeAt = (pos, lineEnd2, btRuns) => {
+    let run2 = 0;
+    while (pos + run2 < lineEnd2 && value.charCodeAt(pos + run2) === 96) run2 += 1;
+    const entry = btRuns.get(run2);
+    if (!entry) return -1;
+    const afterOpen = pos + run2;
+    while (entry.cursor < entry.starts.length && entry.starts[entry.cursor] < afterOpen) {
+      entry.cursor += 1;
+    }
+    if (entry.cursor < entry.starts.length) {
+      return entry.starts[entry.cursor] + run2;
+    }
+    return -1;
+  };
+  const matchLinkDestAfter = (pos, lineEnd2, lastCloseParen) => {
+    if (pos >= lineEnd2) return -1;
+    const next = value.charCodeAt(pos);
+    if (next === 40) {
+      if (lastCloseParen < pos) return -1;
+      let k = pos + 1;
+      while (k < lineEnd2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9)) k += 1;
+      if (k < lineEnd2 && value.charCodeAt(k) === 60) {
+        k += 1;
+        while (k < lineEnd2 && value.charCodeAt(k) !== 62) {
+          const c = value.charCodeAt(k);
+          if (c === 60) return -1;
+          if (c === 92 && k + 1 < lineEnd2) {
+            k += 2;
+            continue;
+          }
+          k += 1;
+        }
+        if (k >= lineEnd2 || value.charCodeAt(k) !== 62) return -1;
+        k += 1;
+        const hadSpace = k < lineEnd2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9);
+        while (k < lineEnd2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9)) k += 1;
+        if (k >= lineEnd2) return -1;
+        const q2 = value.charCodeAt(k);
+        if (q2 === 41) return k + 1;
+        if (hadSpace && (q2 === 34 || q2 === 39)) {
+          k += 1;
+          while (k < lineEnd2 && value.charCodeAt(k) !== q2) {
+            if (value.charCodeAt(k) === 92 && k + 1 < lineEnd2) k += 2;
+            else k += 1;
+          }
+          if (k >= lineEnd2 || value.charCodeAt(k) !== q2) return -1;
+          k += 1;
+          while (k < lineEnd2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9)) k += 1;
+          return k < lineEnd2 && value.charCodeAt(k) === 41 ? k + 1 : -1;
+        }
+        return -1;
+      }
+      let pDepth = 1;
+      while (k < lineEnd2 && pDepth > 0) {
+        const c = value.charCodeAt(k);
+        if (c === 92 && k + 1 < lineEnd2) {
+          k += 2;
+          continue;
+        }
+        if (c === 32 || c === 9) {
+          while (k < lineEnd2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9)) k += 1;
+          if (k >= lineEnd2) return -1;
+          const q2 = value.charCodeAt(k);
+          if (q2 === 41 && pDepth === 1) return k + 1;
+          if (q2 === 34 || q2 === 39) {
+            k += 1;
+            while (k < lineEnd2 && value.charCodeAt(k) !== q2) {
+              if (value.charCodeAt(k) === 92 && k + 1 < lineEnd2) k += 2;
+              else k += 1;
+            }
+            if (k >= lineEnd2 || value.charCodeAt(k) !== q2) return -1;
+            k += 1;
+            while (k < lineEnd2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9)) k += 1;
+            return k < lineEnd2 && value.charCodeAt(k) === 41 && pDepth === 1 ? k + 1 : -1;
+          }
+          return -1;
+        }
+        if (c === 40) {
+          pDepth += 1;
+          if (pDepth > 33) return -1;
+        } else if (c === 41) {
+          pDepth -= 1;
+        }
+        k += 1;
+      }
+      return pDepth === 0 ? k : -1;
+    }
+    if (next === 91) {
+      let k = pos + 1;
+      while (k < lineEnd2) {
+        const c = value.charCodeAt(k);
+        if (c === 91) return -1;
+        if (c === 92 && k + 1 < lineEnd2) {
+          k += 2;
+          continue;
+        }
+        if (c === 93) return k + 1;
+        k += 1;
+      }
+      return -1;
+    }
+    return -1;
+  };
+  const pushSpan = (start, end) => {
+    while (spans.length > 0 && spans[spans.length - 1].start >= start) spans.pop();
+    spans.push({ start, end });
+  };
+  let i = 0;
+  while (i < len2) {
+    let lineEnd2 = value.indexOf("\n", i);
+    if (lineEnd2 === -1) lineEnd2 = len2;
+    const contentEnd = lineEnd2 > i && value.charCodeAt(lineEnd2 - 1) === 13 ? lineEnd2 - 1 : lineEnd2;
+    const fence = matchFenceLine(i, contentEnd);
+    if (fence !== null) {
+      pushSpan(fence.start, fence.end);
+      i = fence.end < len2 && value.charCodeAt(fence.end) === 10 ? fence.end + 1 : fence.end;
+      continue;
+    }
+    const bracketStack = [];
+    let btRuns = null;
+    let lastCloseParen = -2;
+    let p = i;
+    while (p < contentEnd) {
+      const c = value.charCodeAt(p);
+      if (c === 92 && p + 1 < contentEnd) {
+        p += 2;
+        continue;
+      }
+      if (c === 96) {
+        if (btRuns === null) btRuns = indexBacktickRuns(p, contentEnd);
+        const closeEnd = matchInlineCodeAt(p, contentEnd, btRuns);
+        if (closeEnd !== -1) {
+          pushSpan(p, closeEnd);
+          p = closeEnd;
+          continue;
+        }
+        while (p < contentEnd && value.charCodeAt(p) === 96) p += 1;
+        continue;
+      }
+      if (hasLink) {
+        if (c === 91) {
+          bracketStack.push(p);
+          p += 1;
+          continue;
+        }
+        if (c === 93 && bracketStack.length > 0) {
+          const open = bracketStack.pop();
+          if (lastCloseParen === -2 && p + 1 < contentEnd && value.charCodeAt(p + 1) === 40) {
+            let q2 = contentEnd - 1;
+            while (q2 >= i && value.charCodeAt(q2) !== 41) q2 -= 1;
+            lastCloseParen = q2 >= i ? q2 : -1;
+          }
+          const linkEnd = matchLinkDestAfter(p + 1, contentEnd, lastCloseParen);
+          if (linkEnd !== -1) {
+            pushSpan(open, linkEnd);
+            p = linkEnd;
+            continue;
+          }
+          p += 1;
+          continue;
+        }
+      }
+      p += 1;
+    }
+    i = lineEnd2 < len2 ? lineEnd2 + 1 : len2;
+  }
+  return spans;
+}
+function sortedBotEntries(bots) {
+  if (!Array.isArray(bots) || bots.length === 0) return [];
+  const cached = sortedBotsCache.get(bots);
+  if (cached !== void 0 && cached.sourceLen === bots.length) {
+    let valid = true;
+    const entries4 = cached.entries;
+    if (cached.validCount === bots.length) {
+      for (let i = 0; i < entries4.length; i += 1) {
+        const entry = entries4[i];
+        if (bots[entry.index] !== entry.bot || entry.bot?.name !== entry.name) {
+          valid = false;
+          break;
+        }
+      }
+      if (valid) return entries4;
+    }
+  }
+  const entries3 = [];
+  for (let i = 0; i < bots.length; i += 1) {
+    const bot = bots[i];
+    const name = bot?.name;
+    if (!name) continue;
+    const lower = name.toLowerCase();
+    entries3.push({ bot, name, lower, len: name.length, first: lower.charCodeAt(0), index: i });
+  }
+  entries3.sort((a, b2) => b2.len - a.len);
+  sortedBotsCache.set(bots, { sourceLen: bots.length, validCount: entries3.length, entries: entries3 });
+  return entries3;
+}
+function nameProblem(name) {
+  const text = String(name ?? "").trim();
+  if (text === "") return "A Bot needs a name";
+  if (/[@`\r\n]/.test(text)) return "A Bot name cannot contain @, ` or a line break";
+  if (ALL_WORDS.includes(text.toLowerCase())) return `"${text}" calls everyone in a group, so it cannot be a Bot name`;
+  if (USER_NAMES.includes(text.toLowerCase())) return `"${text}" stands for the user in a chat, so it cannot be a Bot name`;
+  return void 0;
+}
+function referenceSpans(text, labels3 = []) {
+  if (!labels3 || labels3.length === 0 || text.indexOf("@") === -1) return [];
+  const spans = [];
+  for (const label of [...labels3].sort((a, b2) => b2.length - a.length)) {
+    const mention = `@${label}`;
+    for (let at3 = text.indexOf(mention); at3 !== -1; at3 = text.indexOf(mention, at3 + 1)) {
+      const end = at3 + mention.length;
+      if (at3 > 0 && isAddressBefore(text.charCodeAt(at3 - 1)) || isGoesOnAt(text, end) || overlaps(spans, at3, end)) continue;
+      spans.push({ start: at3, end, label });
+      break;
+    }
+  }
+  return spans.sort((a, b2) => a.start - b2.start);
+}
+function mentionSpans(text, bots, { references = [] } = {}) {
+  const value = String(text ?? "");
+  let at3 = value.indexOf("@");
+  if (at3 === -1) return [];
+  const skip = literalSpans(value);
+  if (references.length > 0) {
+    const refs = referenceSpans(value, references);
+    for (let i = 0; i < refs.length; i += 1) skip.push(refs[i]);
+    if (skip.length > 1) skip.sort((a, b2) => a.start - b2.start);
+  }
+  const byLength = sortedBotEntries(bots);
+  const spans = [];
+  let skipIdx = 0;
+  for (; at3 !== -1; at3 = value.indexOf("@", at3 + 1)) {
+    if (at3 > 0 && isAddressBefore(value.charCodeAt(at3 - 1))) continue;
+    while (skipIdx < skip.length && skip[skipIdx].end <= at3) skipIdx += 1;
+    if (skipIdx < skip.length && skip[skipIdx].start <= at3) {
+      at3 = skip[skipIdx].end - 1;
+      continue;
+    }
+    let bot;
+    for (let i = 0; i < byLength.length; i += 1) {
+      const c = byLength[i];
+      if (fitsAtLower(value, at3 + 1, c.lower, c.len, c.first)) {
+        bot = c.bot;
+        break;
+      }
+    }
+    let all;
+    if (!bot) {
+      for (let i = 0; i < ALL_ENTRIES.length; i += 1) {
+        const entry = ALL_ENTRIES[i];
+        if (fitsAtLower(value, at3 + 1, entry.lower, entry.len, entry.first)) {
+          all = entry.word;
+          break;
+        }
+      }
+    }
+    if (!bot && !all) continue;
+    const end = at3 + 1 + (bot ? bot.name.length : all.length);
+    spans.push(bot ? { start: at3, end, bot } : { start: at3, end, all: true });
+    at3 = end - 1;
+  }
+  return spans;
+}
+function historicalMentionSpans(text, bots, time, options) {
+  if (!Number.isFinite(time)) return mentionSpans(text, bots, options);
+  const names2 = [];
+  for (const bot of bots) {
+    if (!bot || Number.isFinite(bot.createdAt) && bot.createdAt > time) continue;
+    const prior = bot.mentionNames?.find((entry) => time < entry.until);
+    names2.push(prior ? { name: prior.name, bot } : { name: bot.name, bot });
+  }
+  return mentionSpans(text, names2, options).map((span) => span.bot ? { ...span, bot: span.bot.bot, renamed: span.bot.name !== span.bot.bot.name } : span);
+}
+function resolvedMentionSpans(text, bots, time, { references = [], refs } = {}) {
+  if (refs === void 0) return historicalMentionSpans(text, bots, time, { references });
+  const skip = referenceSpans(text, references);
+  return refs.flatMap(({ start, end, botId }) => {
+    if (end > text.length || text[start] !== "@" || overlaps(skip, start, end)) return [];
+    const bot = bots.find((item) => item?.id === botId);
+    return bot ? [{ start, end, bot, renamed: true }] : [];
+  });
+}
+var ALL_WORDS, USER_NAMES, speakerOf, isWordAscii, isGoesOnAt, isAddressBefore, ALL_ENTRIES, asciiLower, fitsAtLower, overlaps, sortedBotsCache, captureMentionRefs, sliceMentionRefs;
+var init_mentions = __esm({
+  "src/shared/mentions.js"() {
+    ALL_WORDS = ["all", "everyone", "所有人", "全体"];
+    USER_NAMES = ["user", "you"];
+    speakerOf = (line) => line.botId !== void 0 && USER_NAMES.includes(String(line.who ?? "").trim().toLowerCase()) ? `Bot "${line.who}"` : line.who;
+    isWordAscii = (c) => c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c === 95 || c === 45;
+    isGoesOnAt = (text, pos) => {
+      if (pos >= text.length) return false;
+      const c = text.charCodeAt(pos);
+      if (isWordAscii(c) || c === 47 || c === 92) return true;
+      if (c === 46 && pos + 1 < text.length) return isWordAscii(text.charCodeAt(pos + 1));
+      return false;
+    };
+    isAddressBefore = (c) => c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c === 95 || c === 46 || c === 47;
+    ALL_ENTRIES = ALL_WORDS.map((word) => ({ word, lower: word.toLowerCase(), len: word.length, first: word.toLowerCase().charCodeAt(0) }));
+    asciiLower = (c) => c >= 65 && c <= 90 ? c + 32 : c;
+    fitsAtLower = (text, at3, lower, len2, first) => {
+      if (at3 + len2 > text.length) return false;
+      const c0 = text.charCodeAt(at3);
+      if (c0 < 128 && first < 128 && asciiLower(c0) !== first) return false;
+      if (isGoesOnAt(text, at3 + len2)) return false;
+      return text.slice(at3, at3 + len2).toLowerCase() === lower;
+    };
+    overlaps = (spans, start, end) => spans.some((span) => start < span.end && span.start < end);
+    sortedBotsCache = /* @__PURE__ */ new WeakMap();
+    captureMentionRefs = (text, bots, options) => mentionSpans(text, bots, options).flatMap(({ start, end, bot }) => bot ? [{ start, end, botId: bot.id }] : []);
+    sliceMentionRefs = (refs, start, end) => refs?.flatMap((ref) => ref.start >= start && ref.end <= end ? [{ ...ref, start: ref.start - start, end: ref.end - start }] : []);
+  }
+});
+
+// src/shared/assistant-text.js
+var DSML_NAME, DSML_CLOSING_TAG, DSML_EDGE_TOP, DSML_EDGE_END, DSML_TAG_LINE, DSML_TAG_INLINE, stripLongNote, stripToolCallTags;
+var init_assistant_text = __esm({
+  "src/shared/assistant-text.js"() {
+    DSML_NAME = "(?:\\uFF5C\\uFF5C)?DSML(?:\\uFF5C\\uFF5C)?";
+    DSML_CLOSING_TAG = new RegExp(`<\\/\\s*${DSML_NAME}\\s+(?:invoke|calls)\\s*>`, "i");
+    DSML_EDGE_TOP = new RegExp(`^(?:[ \\t]*<\\/\\s*${DSML_NAME}\\s+(?:invoke|calls)\\s*>[ \\t]*(?:\\r?\\n|$))+`, "i");
+    DSML_EDGE_END = new RegExp(`(?:\\r?\\n[ \\t]*<\\/\\s*${DSML_NAME}\\s+(?:invoke|calls)\\s*>[ \\t]*)+$`, "i");
+    DSML_TAG_LINE = new RegExp(`\\r?\\n[ \\t]*<\\/\\s*${DSML_NAME}\\s+(?:invoke|calls)\\s*>[ \\t]*(?=\\r?\\n)`, "gi");
+    DSML_TAG_INLINE = new RegExp(`[ \\t]*<\\/\\s*${DSML_NAME}\\s+(?:invoke|calls)\\s*>[ \\t]*`, "gi");
+    stripLongNote = (text) => typeof text === "string" ? text.replace(/^\[A long message: \d+ characters\.[^\]\n]*\]\n/, "") : "";
+    stripToolCallTags = (text) => {
+      const value = String(text ?? "");
+      if (!DSML_CLOSING_TAG.test(value)) return value;
+      return value.replace(DSML_EDGE_TOP, "").replace(DSML_EDGE_END, "").replace(DSML_TAG_LINE, "").replace(DSML_TAG_INLINE, (match, offset, whole2) => {
+        const before = offset > 0 ? whole2[offset - 1] : "";
+        const after = whole2[offset + match.length] ?? "";
+        return before && after && !/\s/.test(before) && !/\s/.test(after) ? " " : "";
+      });
+    };
+  }
+});
+
+// src/client/text.js
+function linkMentions(text, bots, selfId, time, refs) {
+  if (!text || !text.includes("@")) return text;
+  let out = "";
+  let cursor = 0;
+  for (const span of resolvedMentionSpans(text, bots, time, { refs })) {
+    if (!span.bot || span.bot.id === selfId) continue;
+    const label = span.renamed ? span.bot.name : text.slice(span.start + 1, span.end);
+    out += `${text.slice(cursor, span.start)}[${label.replace(/[[\]\\]/g, "\\$&")}](${MENTION_ORIGIN}${span.bot.id})`;
+    cursor = span.end;
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
+function fenceOpen(line) {
+  const match = /^[ ]{0,3}(`{3,}|~{3,})([^\r\n]*)\r?\n?$/.exec(line);
+  if (!match) return null;
+  const marker = match[1];
+  if (marker[0] === "`" && match[2].includes("`")) return null;
+  return { char: marker[0], length: marker.length };
+}
+function fenceClose(line, fence) {
+  const match = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*\r?\n?$/.exec(line);
+  return Boolean(match && match[1][0] === fence.char && match[1].length >= fence.length);
+}
+function findCodeSpanEnd(text, from, ticks) {
+  let i = from;
+  while (i < text.length) {
+    if (text[i] === "\n") {
+      const next = i + 1;
+      const nextEnd = lineEnd(text, next);
+      if (next < text.length && isBlankLine(text, next, nextEnd)) return -1;
+      i = next;
+      continue;
+    }
+    if (text[i] === "`") {
+      let end = i;
+      while (end < text.length && text[end] === "`") end += 1;
+      if (end - i === ticks) return end;
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+  return -1;
+}
+function skipLinkWs(text, from) {
+  let i = from;
+  while (i < text.length && (text[i] === " " || text[i] === "	")) i += 1;
+  if (text[i] === "\r" && text[i + 1] === "\n") i += 2;
+  else if (text[i] === "\n") i += 1;
+  else return i;
+  while (i < text.length && (text[i] === " " || text[i] === "	")) i += 1;
+  return i;
+}
+function skipOptionalTitleAndClose(text, from) {
+  let i = skipLinkWs(text, from);
+  if (i >= text.length) return -1;
+  if (text[i] === ")") return i + 1;
+  const open = text[i];
+  if (open !== '"' && open !== "'" && open !== "(") return -1;
+  if (i === from) return -1;
+  const close = open === "(" ? ")" : open;
+  i += 1;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === "\\" && i + 1 < text.length) {
+      i += 2;
+      continue;
+    }
+    if (ch === "\n") {
+      const nextEnd = lineEnd(text, i + 1);
+      if (i + 1 < text.length && isBlankLine(text, i + 1, nextEnd)) return -1;
+      i += 1;
+      continue;
+    }
+    if (open === "(" && ch === "(") return -1;
+    if (ch === close) {
+      const after = skipLinkWs(text, i + 1);
+      return text[after] === ")" ? after + 1 : -1;
+    }
+    i += 1;
+  }
+  return -1;
+}
+function normalizeFileLinks(text) {
+  if (typeof text !== "string" || !text.includes("](") || !WINDOWS_DRIVE_LINK_RE.test(text)) return text;
+  let out = "";
+  let cursor = 0;
+  let i = 0;
+  let atLineStart = true;
+  let canIndentCode = true;
+  let fence = null;
+  while (i < text.length) {
+    if (atLineStart) {
+      const end = lineEnd(text, i);
+      const line = text.slice(i, end);
+      if (fence !== null) {
+        if (fenceClose(line, fence)) fence = null;
+        i = end;
+        canIndentCode = false;
+        continue;
+      }
+      if (isBlankLine(text, i, end)) {
+        i = end;
+        canIndentCode = true;
+        continue;
+      }
+      const opened = fenceOpen(line);
+      if (opened !== null) {
+        fence = opened;
+        i = end;
+        canIndentCode = false;
+        continue;
+      }
+      if (canIndentCode && /^(?: {4}|\t)/.test(line)) {
+        i = end;
+        continue;
+      }
+      atLineStart = false;
+      canIndentCode = false;
+    }
+    const ch = text[i];
+    if (ch === "\n") {
+      atLineStart = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "`" && !isEscaped(text, i)) {
+      let ticksEnd = i;
+      while (ticksEnd < text.length && text[ticksEnd] === "`") ticksEnd += 1;
+      const spanEnd = findCodeSpanEnd(text, ticksEnd, ticksEnd - i);
+      if (spanEnd !== -1) {
+        i = spanEnd;
+        atLineStart = text[i - 1] === "\n";
+        continue;
+      }
+      i = ticksEnd;
+      continue;
+    }
+    if (ch === "]" && text[i + 1] === "(" && !isEscaped(text, i)) {
+      const destStart = skipLinkWs(text, i + 2);
+      let destInnerStart = destStart;
+      let destInnerEnd = -1;
+      let afterDest = -1;
+      if (text[destStart] === "<") {
+        destInnerStart = destStart + 1;
+        let j = destInnerStart;
+        while (j < text.length && text[j] !== ">" && text[j] !== "\n" && text[j] !== "\r") {
+          if (text[j] === "\\" && j + 1 < text.length && !DRIVE_BACKSLASH_PATH.test(text.slice(destInnerStart, destInnerStart + 3))) {
+            j += 2;
+            continue;
+          }
+          j += 1;
+        }
+        if (text[j] === ">") {
+          destInnerEnd = j;
+          afterDest = j + 1;
+        }
+      } else {
+        const isWinDrive = DRIVE_BACKSLASH_PATH.test(text.slice(destStart, destStart + 3));
+        let j = destStart;
+        let depth = 0;
+        while (j < text.length) {
+          const c = text[j];
+          if (c === " " || c === "	" || c === "\n" || c === "\r") break;
+          if (!isWinDrive && c === "\\" && j + 1 < text.length) {
+            j += 2;
+            continue;
+          }
+          if (c === "(") depth += 1;
+          else if (c === ")") {
+            if (depth === 0) break;
+            depth -= 1;
+          }
+          j += 1;
+        }
+        if (j > destStart && depth === 0) {
+          destInnerEnd = j;
+          afterDest = j;
+        }
+      }
+      if (afterDest !== -1) {
+        const linkEnd = skipOptionalTitleAndClose(text, afterDest);
+        if (linkEnd !== -1) {
+          const dest = text.slice(destInnerStart, destInnerEnd);
+          if (DRIVE_BACKSLASH_PATH.test(dest)) {
+            out += text.slice(cursor, destInnerStart) + dest.replace(/\\/g, "/");
+            cursor = destInnerEnd;
+          }
+          i = linkEnd;
+          atLineStart = text[i - 1] === "\n";
+          continue;
+        }
+      }
+    }
+    i += 1;
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
+function mentionTarget(event) {
+  const anchor = event.target instanceof Element ? event.target.closest(`a[href^="${MENTION_ORIGIN}"]`) : null;
+  return anchor ? anchor.getAttribute("href").slice(MENTION_ORIGIN.length) : null;
+}
+function formatDateCached(ms, key, options) {
+  const value = ms instanceof Date ? ms.getTime() : ms;
+  if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > MAX_DATE_MS) return "Invalid Date";
+  const locale = dateLocale();
+  const cacheKey = `${locale}\0${key}`;
+  let fmt2 = dateFormatters.get(cacheKey);
+  if (fmt2 === void 0) {
+    fmt2 = new Intl.DateTimeFormat(locale, options);
+    if (dateFormatters.size > 32) dateFormatters.clear();
+    dateFormatters.set(cacheKey, fmt2);
+  }
+  return fmt2.format(value);
+}
+function clockTime(ms) {
+  return formatDateCached(ms, "hm", { hour: "numeric", minute: "2-digit" });
+}
+function dayLabel(ms) {
+  const date = new Date(ms);
+  const today = /* @__PURE__ */ new Date();
+  const sameDay = date.toDateString() === today.toDateString();
+  return sameDay ? t("Today {time}", { time: clock(ms) }) : `${formatDateCached(date, "wmd", { weekday: "short", month: "short", day: "numeric" })} ${clock(ms)}`;
+}
+function clockLabel(time, now3 = Date.now()) {
+  const date = new Date(time);
+  const days = daysBefore(date, now3);
+  const stamp = clock(time);
+  if (days === 0) return t("Today {time}", { time: stamp });
+  if (days === 1) return t("Yesterday {time}", { time: stamp });
+  if (days === -1) return t("Tomorrow {time}", { time: stamp });
+  const sameYear = date.getFullYear() === new Date(now3).getFullYear();
+  const day = sameYear ? formatDateCached(date, "wmd", { weekday: "short", month: "short", day: "numeric" }) : formatDateCached(date, "wmdy", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  return `${day} ${stamp}`;
+}
+function messageClock(time, now3 = Date.now()) {
+  return daysBefore(new Date(time), now3) === 0 ? clock(time) : clockLabel(time, now3);
+}
+function clockTitle(time, shown = messageClock(time), now3 = Date.now()) {
+  if (!Number.isFinite(time)) return void 0;
+  const full2 = clockLabel(time, now3);
+  return full2 && full2 !== shown ? full2 : void 0;
+}
+function relativeShort(ms) {
+  const diff = Math.max(0, Date.now() - ms);
+  if (diff < 6e4) return t("just now");
+  if (diff < 36e5) return t("{n} min", { n: Math.floor(diff / 6e4) });
+  if (diff < 864e5) return t("{n} h", { n: Math.floor(diff / 36e5) });
+  if (diff < 30 * 864e5) return t("{n} d", { n: Math.floor(diff / 864e5) });
+  return formatDateCached(ms, "md", { month: "short", day: "numeric" });
+}
+function elapsedLabel(ms) {
+  const total = Math.max(0, Math.floor(ms / 1e3));
+  const hours = Math.floor(total / 3600);
+  return `${hours > 0 ? `${hours}h ` : ""}${total >= 60 ? `${Math.floor(total / 60) % 60}m ` : ""}${total % 60}s`;
+}
+function reminderPrompts(text) {
+  const one = /^reminder_prompt_json: (.*)$/m.exec(text);
+  const batch = /^reminders_json: (.*)$/m.exec(text);
+  try {
+    const prompts = [...one ? [JSON.parse(one[1])] : [], ...batch ? JSON.parse(batch[1]).map((entry) => entry.reminder_prompt) : []];
+    return prompts.filter((prompt) => typeof prompt === "string" && prompt.trim() !== "");
+  } catch {
+    return [];
+  }
+}
+function latestMemoryChange(news, ids) {
+  const at3 = (id) => news?.[id]?.seen ? news[id].at ?? 0 : 0;
+  return ids.reduce((best, id) => at3(id) > at3(best) ? id : best, ids[0] ?? null);
+}
+function summaryBlocks(text) {
+  const blocks2 = [];
+  let paragraph = [];
+  const flush = () => {
+    if (paragraph.length > 0) blocks2.push({ kind: "p", text: paragraph.join(" ") });
+    paragraph = [];
+  };
+  for (const raw of String(text ?? "").split("\n")) {
+    const line = raw.trim().replace(/\*\*|__/g, "");
+    const heading = /^#{1,6}\s+(.+)$/.exec(line);
+    if (heading) {
+      flush();
+      blocks2.push({ kind: "h", text: heading[1].trim() });
+    } else if (line === "") {
+      flush();
+    } else {
+      paragraph.push(line.replace(/^[-*•]\s+/, ""));
+    }
+  }
+  flush();
+  return blocks2;
+}
+function isHiddenTurn(roster, sessionId, turn) {
+  if (sessionId === void 0 || turn === void 0) return false;
+  return (roster.exchangeTurns[sessionId] ?? []).includes(turn);
+}
+function toolArgs(root) {
+  const args = root?.args;
+  if (typeof args?.text === "function") {
+    return {
+      text: (k) => args.text(k) ?? void 0,
+      // DSH PartialArguments.value() returns undefined for strings; fall back to text().
+      value: (k) => {
+        const v = args.value?.(k);
+        return v !== void 0 ? v : args.text(k) ?? void 0;
+      }
+    };
+  }
+  let parsed;
+  const object = () => {
+    if (parsed === void 0) {
+      try {
+        parsed = JSON.parse(root?.argsRaw ?? root?.call?.argsRaw ?? "");
+      } catch {
+        parsed = null;
+      }
+      if (typeof parsed !== "object" || Array.isArray(parsed)) parsed = null;
+    }
+    return parsed;
+  };
+  return {
+    text: (key) => {
+      const value = object()?.[key];
+      return typeof value === "string" ? value : void 0;
+    },
+    value: (key) => object()?.[key]
+  };
+}
+function relaysBefore(contexts, steps, step) {
+  const index = steps.findIndex((entry) => entry?.step === step?.step);
+  if (index === -1) return [];
+  let prev = -Infinity;
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    if (stepShows(steps[cursor])) {
+      prev = steps[cursor].time;
+      break;
+    }
+  }
+  return (contexts ?? []).filter((data) => isRelayContext(data) && typeof data.time === "number" && data.time >= prev && data.time < step.time);
+}
+function commRunIndex(order2, peers, hiddenTurns = []) {
+  const turns2 = [];
+  for (const entry of order2) {
+    const peer = peers[entry];
+    const hidden = hiddenTurns.includes(entry);
+    if (hidden && peer === void 0) continue;
+    turns2.push({ turn: entry, peer, hidden });
+  }
+  const at3 = /* @__PURE__ */ new Map();
+  for (let index = 0; index < turns2.length; index += 1) {
+    const turn = turns2[index].turn;
+    if (!at3.has(turn)) at3.set(turn, index);
+  }
+  const countFrom = [];
+  const peerIdsFrom = [];
+  for (let index = turns2.length - 1; index >= 0; index -= 1) {
+    const entry = turns2[index];
+    if (entry.peer === void 0) continue;
+    const next = entry.hidden && index + 1 < turns2.length && turns2[index + 1].peer !== void 0 ? index + 1 : -1;
+    countFrom[index] = (entry.hidden ? 2 : 1) + (next >= 0 ? countFrom[next] : 0);
+    const rest = next >= 0 ? peerIdsFrom[next] : [];
+    peerIdsFrom[index] = [entry.peer, ...rest.filter((id) => id !== entry.peer)];
+  }
+  return { turns: turns2, at: at3, countFrom, peerIdsFrom };
+}
+function commRunFromIndex(index, turn) {
+  const at3 = index.at.get(turn);
+  if (at3 === void 0) return null;
+  const turns2 = index.turns;
+  if (turns2[at3].peer === void 0) return null;
+  const previous = turns2[at3 - 1];
+  if (previous?.peer !== void 0 && previous.hidden) return "folded";
+  return { count: index.countFrom[at3], peerIds: index.peerIdsFrom[at3] };
+}
+function commRunOf(order2, peers, turn, hiddenTurns = []) {
+  return commRunFromIndex(commRunIndex(order2, peers, hiddenTurns), turn);
+}
+function turnOutlineOf(list, id) {
+  return list.projectionsBySession?.[id]?.values?.turnOutline ?? list.byId[id]?.projectionValues?.turnOutline;
+}
+function previewOf(list, id, hiddenTurns = []) {
+  const outline2 = turnOutlineOf(list, id);
+  if (!Array.isArray(outline2)) return "";
+  for (let index = outline2.length - 1; index >= 0; index -= 1) {
+    const entry = outline2[index];
+    if (hiddenTurns.includes(entry.turn)) continue;
+    const text = entry.response || promptOf(entry);
+    if (text !== "") return stripHeader(text).replace(/\s+/g, " ").trim();
+  }
+  return "";
+}
+function mainViewSessionOf(list) {
+  const byId = list?.byId;
+  if (!byId || typeof byId !== "object") return void 0;
+  for (const key in byId) {
+    if (!Object.hasOwn(byId, key)) continue;
+    const session = byId[key];
+    if ((session?.retainedBy?.mainView ?? 0) > 0) return session;
+  }
+  return void 0;
+}
+var MENTION_ORIGIN, DRIVE_BACKSLASH_PATH, isEscaped, lineEnd, isBlankLine, WINDOWS_DRIVE_LINK_RE, MAX_DATE_MS, dateFormatters, clock, midnight, daysBefore, contentText, HEADER, promptOf, currentPart, SCHEDULE_CHANGE_FIRST_LINE, isScheduleChangeText, LIVE_VOICE_HEADER_RE, stripLiveVoiceHeader, stripHeader, toolName, SELF_START_ROLES, selfStartLabel, RELAY_ROLES, isRelayContext, stepShows, stepHasReasoning, relayPart;
+var init_text = __esm({
+  "src/client/text.js"() {
+    init_i18n();
+    init_mentions();
+    init_assistant_text();
+    MENTION_ORIGIN = "https://bots.local/";
+    DRIVE_BACKSLASH_PATH = /^[A-Za-z]:\\/;
+    isEscaped = (text, index) => {
+      let slashes = 0;
+      for (let i = index - 1; i >= 0 && text[i] === "\\"; i -= 1) slashes += 1;
+      return (slashes & 1) === 1;
+    };
+    lineEnd = (text, from) => {
+      const nl = text.indexOf("\n", from);
+      return nl === -1 ? text.length : nl + 1;
+    };
+    isBlankLine = (text, start, end) => /^[ \t]*\r?\n?$/.test(text.slice(start, end));
+    WINDOWS_DRIVE_LINK_RE = /[A-Za-z]:\\/;
+    MAX_DATE_MS = 864e13;
+    dateFormatters = /* @__PURE__ */ new Map();
+    clock = clockTime;
+    midnight = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+    daysBefore = (date, now3) => Math.round((midnight(new Date(now3)) - midnight(date)) / 864e5);
+    contentText = (content) => (content ?? []).filter((block) => block?.type === "text").map((block) => typeof block.text === "string" ? stripToolCallTags(block.text) : "").join("\n");
+    HEADER = /^\[(Message from|Reply from|Work(?:\s+#W\d+)?(?:\s+from|\s+completed\s+by|\s+cancelled\s+by|\s+·)|Note from|Stopped by|Waiting given up|Group chat|Group post from|Bot team setup|Handoff · part|Secret card|Live voice|Your own time · what you take care of|You are back, as you set)(?:[^\r\n]*\]\r?\n|[^\]\r\n]*\])/;
+    promptOf = (entry) => /^\[(?:Your own time · what you take care of|You are back, as you set)\]/.test(entry.prompt ?? "") ? "" : entry.prompt ?? "";
+    currentPart = (bot) => bot.sessionId ?? bot.id;
+    SCHEDULE_CHANGE_FIRST_LINE = /^\[SCHEDULE CHANGE\](?:\r?\n|$)/;
+    isScheduleChangeText = (text) => SCHEDULE_CHANGE_FIRST_LINE.test(String(text ?? "").trimStart());
+    LIVE_VOICE_HEADER_RE = /^\[Live voice · [^\r\n]*\]\r?\n/;
+    stripLiveVoiceHeader = (text) => String(text ?? "").replace(LIVE_VOICE_HEADER_RE, "");
+    stripHeader = (text) => text.replace(HEADER, "");
+    toolName = (root) => root.name || root.call?.name;
+    SELF_START_ROLES = /* @__PURE__ */ new Set(["own-time", "come-back"]);
+    selfStartLabel = (role, text) => {
+      const named = typeof text === "string" && text !== "";
+      if (role === "come-back") return named ? t("Back to it: {text}", { text }) : t("Back to it");
+      return named ? t("Working on its own: {text}", { text }) : t("Working on its own");
+    };
+    RELAY_ROLES = /* @__PURE__ */ new Set(["request", "reply", "stopped", "ask_back", "answer"]);
+    isRelayContext = (data) => {
+      const source = data?.source;
+      if (source === null || typeof source !== "object" || source.kind !== "bot" || source.handoff === true) return false;
+      if (source.deferred === true || source.resumed === true || source.retried === true || source.silent === true) return false;
+      return RELAY_ROLES.has(source.role) && typeof source.senderSessionId === "string";
+    };
+    stepShows = (step) => (step?.blocks ?? []).some((block) => {
+      if (block === void 0 || block.kind === "tool-call") return false;
+      return block.kind === "text" || block.kind === "reasoning" ? String(block.text ?? "").trim() !== "" : true;
+    });
+    stepHasReasoning = (step) => (step?.blocks ?? []).some((block) => block?.kind === "reasoning" && String(block.text ?? "").trim() !== "");
+    relayPart = (data, groupPart) => groupPart === void 0 || (stepHasReasoning(data) ? groupPart === "reasoning" : groupPart === "response");
+  }
+});
+
+// src/client/transcript-compaction.js
+function walkCalls(root) {
+  if (!root || typeof root !== "object") return [];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const st2 = Array.isArray(root.computerGroup) ? [...root.computerGroup].reverse() : [root];
+  while (st2.length > 0) {
+    const c = st2.pop();
+    if (!c || typeof c !== "object" || seen.has(c.callId ?? c)) continue;
+    seen.add(c.callId ?? c);
+    out.push(c);
+    if (Array.isArray(c.subCalls)) for (let i = c.subCalls.length - 1; i >= 0; i -= 1) st2.push(c.subCalls[i]);
+  }
+  return out;
+}
+function isEventOnlyTool(block, roster, sid, turn) {
+  if (!block || typeof block !== "object" || roster?.exchangeTurns && sid && isHiddenTurn(roster, sid, turn ?? block.turn)) return false;
+  let vis = 0;
+  for (const c of walkCalls(block)) {
+    const n = toolName(c);
+    if (CARD_TOOLS.has(n) || isCua(n)) return false;
+    if (!EVENT_TOOLS.has(n)) {
+      if (!isDone(c)) return false;
+      continue;
+    }
+    if (!isDone(c) || c.isError === true) return false;
+    const { text: arg } = toolArgs(c);
+    const res = contentText(c.content);
+    if (n === "create_bot") {
+      if (findBot(roster, arg("name"))) vis += 1;
+    } else if (n === "update_bot") {
+      if (!res.startsWith("Updated ")) return false;
+      if (findBot(roster, arg("name")) || findBot(roster, arg("bot")) || !arg("bot") && roster?.byId?.[sid]) vis += 1;
+    } else if (n === "read_group_chat") {
+      if (roster?.rooms?.some((r) => r?.name === arg("group"))) vis += 1;
+    } else if (n.endsWith("_group") || n === "post_to_group") {
+      if (!GRP_OK.test(res)) return false;
+      vis += 1;
+    } else if (n.includes("remember") || n.includes("forget")) {
+      if (!MEM_OK.test(res)) return false;
+      vis += 1;
+    } else vis += 1;
+  }
+  return vis > 0;
+}
+function learningProposalTurn(proposal, turns2) {
+  const placement = proposalPlacement(proposal, turns2);
+  return placement.kind === "turn" ? placement.turn : void 0;
+}
+function deriveTurnsFromRows(rows2) {
+  const turns2 = /* @__PURE__ */ new Map();
+  const bounds = /* @__PURE__ */ new Map();
+  for (const r of rows2) {
+    if (!r || typeof r !== "object") continue;
+    if (r.kind === "turn-tail" && r.turnInfo && Number.isInteger(r.turnInfo.turn)) {
+      turns2.set(r.turnInfo.turn, r.turnInfo);
+      continue;
+    }
+    if (!Number.isInteger(r.turn)) continue;
+    let entry = bounds.get(r.turn);
+    if (!entry) {
+      entry = { turn: r.turn, minSeq: void 0, maxSeq: void 0, minTime: void 0, maxTime: void 0, closed: false };
+      bounds.set(r.turn, entry);
+    }
+    if (Number.isFinite(r.seq)) {
+      if (entry.minSeq === void 0 || r.seq < entry.minSeq) entry.minSeq = r.seq;
+      if (entry.maxSeq === void 0 || r.seq > entry.maxSeq) entry.maxSeq = r.seq;
+    }
+    if (Array.isArray(r.seqs)) {
+      for (const s of r.seqs) {
+        if (!Number.isFinite(s)) continue;
+        if (entry.minSeq === void 0 || s < entry.minSeq) entry.minSeq = s;
+        if (entry.maxSeq === void 0 || s > entry.maxSeq) entry.maxSeq = s;
+      }
+    }
+    const ts = rowTime(r);
+    if (Number.isFinite(ts)) {
+      if (entry.minTime === void 0 || ts < entry.minTime) entry.minTime = ts;
+      if (entry.maxTime === void 0 || ts > entry.maxTime) entry.maxTime = ts;
+    }
+    if (r.kind === "turn-tail") entry.closed = true;
+  }
+  for (const entry of bounds.values()) {
+    if (turns2.has(entry.turn)) continue;
+    if (entry.minSeq === void 0 && entry.maxSeq === void 0 && entry.maxTime === void 0) continue;
+    const startSeq = entry.minSeq ?? entry.maxSeq;
+    const endSeq = entry.maxSeq ?? entry.minSeq;
+    if (entry.closed) {
+      turns2.set(entry.turn, {
+        turn: entry.turn,
+        status: "closed",
+        ...startSeq !== void 0 ? { start: { seq: startSeq, ...entry.minTime !== void 0 ? { time: entry.minTime } : {} } } : {},
+        end: {
+          ...endSeq !== void 0 ? { seq: endSeq } : {},
+          ...entry.maxTime !== void 0 ? { time: entry.maxTime } : {}
+        }
+      });
+    } else if (startSeq !== void 0) {
+      turns2.set(entry.turn, {
+        turn: entry.turn,
+        status: "open",
+        start: { seq: startSeq, ...entry.minTime !== void 0 ? { time: entry.minTime } : {} }
+      });
+    }
+  }
+  return turns2;
+}
+function visibleTurnTailSet(rows2, roster, sessionId, knownTurns = null) {
+  if (!Array.isArray(rows2) || !roster || !sessionId || roster.roomsById?.[sessionId]) return null;
+  const bot = roster.byId?.[sessionId];
+  if (!bot) return null;
+  const rawBtw = !roster?.ready ? null : roster.btwCards?.[bot.id];
+  const btwCards = Array.isArray(rawBtw) ? rawBtw.filter((card) => card && card.partId === sessionId) : [];
+  const onCurrentPart = currentPart(bot) === sessionId;
+  const rawLearning = onCurrentPart && Array.isArray(roster.learning?.[bot.id]) ? roster.learning[bot.id] : [];
+  const rawSettled = onCurrentPart && Array.isArray(roster.learningSettled?.[bot.id]) ? roster.learningSettled[bot.id] : [];
+  const rawFailed = onCurrentPart ? failedLearningProposalsForBot(bot.id) : [];
+  const learningCards = rawLearning.length > 0 || rawSettled.length > 0 || rawFailed.length > 0 ? mergeLearningProposals(rawLearning, rawSettled, rawFailed) : [];
+  const workerTurns = [];
+  if (Array.isArray(bot.workers)) {
+    for (const worker of bot.workers) {
+      if (!worker || (worker.resultSessionId ?? worker.parentSessionId) !== sessionId) continue;
+      if (worker.resultTurn === null || !isVisibleWorkerReceipt(worker)) continue;
+      const turn = worker.resultTurn ?? worker.parentTurn;
+      if (Number.isInteger(turn)) workerTurns.push(turn);
+    }
+  }
+  if (btwCards.length === 0 && learningCards.length === 0 && workerTurns.length === 0) return null;
+  const turns2 = knownTurns && typeof knownTurns.values === "function" && knownTurns.size > 0 ? knownTurns : deriveTurnsFromRows(rows2);
+  const visible = new Set(workerTurns);
+  for (const card of btwCards) {
+    if (turns2.size > 0) {
+      const owner = owningTurn(card, turns2);
+      if (owner && turnClosed(owner) && Number.isInteger(owner.turn)) visible.add(owner.turn);
+      continue;
+    }
+    const explicitTurn = Number.isInteger(card.turn) ? card.turn : Number.isInteger(card.atTurn) ? card.atTurn : void 0;
+    if (explicitTurn !== void 0) visible.add(explicitTurn);
+    else return "all";
+  }
+  for (const proposal of learningCards) {
+    if (turns2.size > 0) {
+      const targetTurn = learningProposalTurn(proposal, turns2);
+      if (targetTurn !== void 0) visible.add(targetTurn);
+      continue;
+    }
+    if (Number.isInteger(proposal?.turn)) visible.add(proposal.turn);
+    else return "all";
+  }
+  return visible.size > 0 ? visible : null;
+}
+function isInvisible(r, classic, showThinking, visibleTurnTails = null) {
+  if (!r) return true;
+  if (r.kind === "turn-tail") {
+    if (visibleTurnTails === "all") return false;
+    return !(visibleTurnTails !== null && Number.isInteger(r.turn) && visibleTurnTails.has(r.turn));
+  }
+  if (!classic && (r.kind === "compaction" || r.kind === "context")) return true;
+  if (!classic && r.kind === "tool" && !walkCalls(r.block).some((c) => {
+    const n = toolName(c);
+    return EVENT_TOOLS.has(n) || CARD_TOOLS.has(n) || isCua(n);
+  })) return r.block?.kind === "tool-result";
+  return r.kind === "assistant" && (r.texts?.length ?? 0) === 0 && (r.images?.length ?? 0) === 0 && !(showThinking && ((r.activity?.length ?? 0) > 0 || r.reasoning !== ""));
+}
+function turnErrorSignature(e) {
+  if (!e || typeof e !== "object") return "unknown\0\0";
+  const c = typeof e.code === "string" ? e.code.trim() : "";
+  const s = e.status != null && e.status !== "" ? String(e.status) : "";
+  const reason = shouldShowProviderReason(c, e.status, e.message) ? extractProviderReason(e.message, c, e.status) : "";
+  const detail = reason !== "" ? reason : (() => {
+    const m = normErrMsg(e.message);
+    return m !== "" ? `h:${hashText(m)}` : "";
+  })();
+  return `${c}\0${s}\0${detail}`;
+}
+function collectRun(list, start, { gap = GAP_MS, skip, keep, match }) {
+  const run2 = [list[start]];
+  const bridged = [];
+  let lastTs = rowTime(list[start]);
+  let cur = start + 1;
+  while (cur < list.length) {
+    let p = cur;
+    const step = [];
+    if (skip) while (p < list.length && skip(list[p], lastTs)) {
+      if (!keep || keep(list[p])) step.push(list[p]);
+      p += 1;
+    }
+    const next = list[p];
+    const ts = rowTime(next);
+    if (next && !hasGap(lastTs, ts, gap) && match(next, ts)) {
+      bridged.push(...step);
+      run2.push(next);
+      if (Number.isFinite(ts)) lastTs = ts;
+      cur = p + 1;
+    } else break;
+  }
+  return { run: run2, bridged, lastTs, end: cur - 1 };
+}
+function compactSessionRows(rows2, { classic = false, roster = null, sessionId = "", showThinking = false, firstUnreadKey = null, separatorGapMs = GAP_MS, turns: turns2 = null } = {}) {
+  if (!Array.isArray(rows2) || rows2.length === 0) return rows2;
+  const visibleTurnTails = visibleTurnTailSet(rows2, roster, sessionId, turns2);
+  const inv = (r) => isInvisible(r, classic, showThinking, visibleTurnTails);
+  const isUnread = (r) => firstUnreadKey !== null && r?.key === firstUnreadKey;
+  const hostFailure = sessionId ? roster?.byId?.[sessionId]?.failures?.[sessionId] : void 0;
+  const errOf = (r) => hostFailure !== void 0 && hostFailure.turn === r?.turn ? { ...r.error, ...hostFailure } : r?.error;
+  const afterErr = [];
+  let changed = false;
+  for (let i = 0; i < rows2.length; i += 1) {
+    const row = rows2[i];
+    if (row?.kind !== "turn-error") {
+      afterErr.push(row);
+      continue;
+    }
+    const sig = turnErrorSignature(errOf(row));
+    const { run: run2, bridged, end } = collectRun(rows2, i, {
+      gap: separatorGapMs,
+      skip: (r, lastTs) => !isUnread(r) && (inv(r) || r?.kind === "event" && (r.eventKind === "continue" || r.eventKind === "retry") && !hasGap(lastTs, rowTime(r), separatorGapMs)),
+      keep: (r) => r?.kind !== "event",
+      match: (r) => !isUnread(r) && r.kind === "turn-error" && turnErrorSignature(errOf(r)) === sig
+    });
+    if (run2.length > 1) {
+      changed = true;
+      const latest = run2[run2.length - 1];
+      afterErr.push({ ...latest, repeatCount: run2.length, ...isUnread(row) && latest.key !== firstUnreadKey ? { unreadHere: true } : {} }, ...bridged);
+      i = end;
+    } else afterErr.push(row);
+  }
+  if (classic) return changed ? afterErr : rows2;
+  const afterEv = [];
+  for (let i = 0; i < afterErr.length; i += 1) {
+    const row = afterErr[i];
+    if (!isFoldSessionEv(row, roster, sessionId)) {
+      afterEv.push(row);
+      continue;
+    }
+    const { run: run2, bridged, lastTs, end } = collectRun(afterErr, i, {
+      gap: separatorGapMs,
+      skip: (r) => !isUnread(r) && inv(r),
+      match: (r) => !isUnread(r) && isFoldSessionEv(r, roster, sessionId)
+    });
+    if (run2.length >= 2) {
+      changed = true;
+      afterEv.push({ kind: "event-group", key: `event-group:${run2[0].key}`, items: run2, time: run2[0].time, endTime: lastTs ?? run2[0].time, ...isUnread(run2[0]) ? { unreadHere: true } : {} }, ...bridged);
+      i = end;
+    } else afterEv.push(row);
+  }
+  const out = afterEv.slice();
+  for (let i = 0; i < out.length; i += 1) {
+    const row = out[i];
+    if (row?.kind !== "assistant" || row.streaming || !Number.isInteger(row.turn) || (row.texts?.length ?? 0) === 0 && (row.images?.length ?? 0) === 0) continue;
+    let p = i + 1;
+    while (p < out.length && !isUnread(out[p]) && inv(out[p])) p += 1;
+    const next = out[p];
+    if (next?.kind === "changes" && next.turn === row.turn && !isUnread(next) && !hasGap(row.time, next.time, separatorGapMs)) {
+      changed = true;
+      const groupTime = Number.isFinite(row.time) ? row.time : next.time;
+      out[p] = { ...next, attachedToAssistant: true, ...Number.isFinite(groupTime) ? { groupTime } : {} };
+    }
+  }
+  return changed ? out : rows2;
+}
+function compactRelayList(list, o) {
+  if (!Array.isArray(list) || list.length === 0) return list;
+  const pass1 = [];
+  let changed = false;
+  let unreadFail = false;
+  for (let i = 0; i < list.length; i += 1) {
+    const cur = list[i];
+    if (o.visit && !unreadFail && cur?.kind !== "divider" && unseenAt(o.visit, rowTime(cur))) unreadFail = true;
+    if (!o.isFail(cur)) {
+      pass1.push(cur);
+      continue;
+    }
+    const sig = groupFailureSignature(cur.reply);
+    const { run: run2, lastTs, end } = collectRun(list, i, {
+      gap: o.gap,
+      match: (r, ts) => o.isFail(r) && !(o.visit && !unreadFail && unseenAt(o.visit, ts)) && groupFailureSignature(r.reply) === sig
+    });
+    if (run2.length > 1) {
+      changed = true;
+      pass1.push(o.mergeFail(cur, run2[run2.length - 1], run2.length, lastTs));
+      i = end;
+    } else pass1.push(cur);
+  }
+  const out = [];
+  let unreadEv = false;
+  for (let i = 0; i < pass1.length; i += 1) {
+    const cur = pass1[i];
+    if (o.visit && !unreadEv && cur?.kind !== "divider" && unseenAt(o.visit, rowTime(cur))) unreadEv = true;
+    if (!o.isEv(cur)) {
+      out.push(cur);
+      continue;
+    }
+    const { run: run2, lastTs, end } = collectRun(pass1, i, {
+      gap: o.gap,
+      match: (r, ts) => o.isEv(r) && !(o.visit && !unreadEv && unseenAt(o.visit, ts))
+    });
+    if (run2.length >= 2) {
+      changed = true;
+      out.push(o.group(run2, lastTs));
+      i = end;
+    } else out.push(cur);
+  }
+  return changed ? out : list;
+}
+var GAP_MS, EVENT_TOOLS, CARD_TOOLS, FOLD_EVENTS, FOLD_RELAYS, MEM_OK, GRP_OK, REQ_ID_TAIL, isCua, isDone, hasGap, unseenAt, rowTime, normErrMsg, hashText, findBot, isFoldSessionEv, isWorkerWaiting, isVisibleWorkerReceipt, groupFailureSignature, isFoldableRelay, isFoldableChatEventRow, compactChatRows, compactGroupReplies;
+var init_transcript_compaction = __esm({
+  "src/client/transcript-compaction.js"() {
+    init_learning_answer();
+    init_learning_card_model();
+    init_btw_model();
+    init_diagnostics();
+    init_text();
+    GAP_MS = 18e5;
+    EVENT_TOOLS = new Set("message_bot,delegate_work,ask_back,answer_work,cancel_work,note_bot,stop_bot,create_bot,update_bot,create_group,update_group,delete_group,post_to_group,read_group_chat,bot_remember,bot_forget,remember,forget,wait_for_script,tool_search".split(","));
+    CARD_TOOLS = new Set("group_relay,ask_user,request_secret,request_connector,mail_send,ask_user_question,show_view,browser_handoff,computer_handoff,open_canvas,open_reader".split(","));
+    FOLD_EVENTS = new Set("update,resume,retry,continue,schedule,report,request,reply,stopped,cancelled,note,ask_back,answer".split(","));
+    FOLD_RELAYS = new Set("goal,lookup,missed,admin-passed,resumed,cut,approval,working,folder,schedule,stopped,done".split(","));
+    MEM_OK = /^(?:Saved to|Updated in|Removed from|Already in) /;
+    GRP_OK = /^(?:Created group|Updated|Nothing changed in|Deleted|Posted in) "([^"]+)"/;
+    REQ_ID_TAIL = /\s*[([]\s*(?:request[-_ ]?id|x-request-id)\s*[:=]\s*[^\])]+[)\]]\s*$/i;
+    isCua = (n) => n === "cua" || n === "cua_run_code" || n?.startsWith("cua_driver_native__") === true;
+    isDone = (c) => c?.kind === "tool-result" || c?.phase === "result";
+    hasGap = (a, b2, g) => Number.isFinite(a) && Number.isFinite(b2) && b2 - a >= g;
+    unseenAt = (v, ts) => typeof v?.seen === "number" && Number.isFinite(ts) && ts > v.seen && ts <= v.entered;
+    rowTime = (r) => Number.isFinite(r?.time) ? r.time : r?.reply?.time;
+    normErrMsg = (raw) => typeof raw === "string" ? raw.replace(REQ_ID_TAIL, "").replace(/\s+/g, " ").trim() : "";
+    hashText = (s) => {
+      let a = 2166136261;
+      let b2 = 2654435761;
+      for (let i = 0; i < s.length; i += 1) {
+        const ch = s.charCodeAt(i);
+        a = Math.imul(a ^ ch, 16777619) >>> 0;
+        b2 = Math.imul(b2 ^ ch, 2246822507) >>> 0;
+      }
+      return `${a.toString(36)}_${b2.toString(36)}`;
+    };
+    findBot = (roster, ref) => ref && roster ? roster.byId?.[ref] ?? roster.bots?.find((b2) => typeof b2?.name === "string" && b2.name.toLowerCase() === String(ref).toLowerCase()) : void 0;
+    isFoldSessionEv = (r, roster, sid) => Boolean(r && typeof r === "object" && (r.kind === "event" ? FOLD_EVENTS.has(r.eventKind) && !(r.eventKind === "schedule" && typeof r.fullText === "string" && r.fullText.trim() !== "") : r.kind === "tool" && isEventOnlyTool(r.block, roster, sid, r.turn)));
+    isWorkerWaiting = (w) => w?.status === "needs_input" || w?.status === "blocked";
+    isVisibleWorkerReceipt = (w) => Boolean(w?.report) && !isWorkerWaiting(w) && (!w.delivery || w.delivery === "direct" || ["failed", "needs_verification", "partial", "stopped"].includes(w.status));
+    groupFailureSignature = (r) => !r || typeof r !== "object" ? "" : `${r.botId ?? ""}\0${turnErrorSignature({ code: r.code, status: r.status, message: r.text })}`;
+    isFoldableRelay = (r) => Boolean(r && typeof r === "object" && FOLD_RELAYS.has(r.kind) && !(r.kind === "done" && r.changes !== void 0) && !(r.kind === "schedule" && isScheduleChangeText(r.text)));
+    isFoldableChatEventRow = (r) => Boolean(r && typeof r === "object" && (r.kind === "event" && FOLD_EVENTS.has(r.role) && !(r.role === "schedule" && (typeof r.text === "string" && r.text.trim() !== "" || typeof r.fullText === "string" && r.fullText.trim() !== "")) || r.kind === "relay" && isFoldableRelay(r.reply)));
+    compactChatRows = (rows2, { visit = null, separatorGapMs = GAP_MS } = {}) => compactRelayList(rows2, {
+      visit,
+      gap: separatorGapMs,
+      isFail: (r) => r?.kind === "relay" && r.reply?.kind === "failed",
+      isEv: isFoldableChatEventRow,
+      mergeFail: (a, b2, repeatCount, end) => ({ ...b2, reply: { ...b2.reply, repeatCount }, time: rowTime(a) ?? rowTime(b2), end: end ?? rowTime(b2) }),
+      group: (items, end) => ({ kind: "event-group", items, time: rowTime(items[0]), end: end ?? rowTime(items[0]) })
+    });
+    compactGroupReplies = (stacked, { separatorGapMs = GAP_MS } = {}) => compactRelayList(stacked, {
+      gap: separatorGapMs,
+      isFail: (e) => e?.reply?.kind === "failed",
+      isEv: (e) => isFoldableRelay(e?.reply),
+      mergeFail: (_a, b2, repeatCount) => ({ ...b2, reply: { ...b2.reply, repeatCount } }),
+      group: (items) => ({ kind: "event-group", index: items[0].index, items })
+    });
+  }
+});
+
 // src/client/line-icon.js
 var import_react, lineIcon;
 var init_line_icon = __esm({
@@ -33444,12 +35447,16 @@ function WorkerQuestionTail({ ctx }) {
     return worker.resultSessionId === ctx.sessionId && worker.resultTurn === null && visibleReceipt(worker) ? (0, import_react16.createElement)(WorkerResult, props) : null;
   });
 }
-function WorkerResult({ botId, worker, actions }) {
+function WorkerResult({ botId, worker, actions, rowKey, rowSession }) {
   const [open, setOpen] = (0, import_react16.useState)(worker.resultTurn !== void 0);
   const { summary, gap } = worker.report;
   return (0, import_react16.createElement)(
     "div",
-    { className: "bt-q-inline" },
+    {
+      className: "bt-q-inline",
+      ...rowKey ? { "data-bt-row-key": rowKey } : {},
+      ...rowKey && rowSession ? { "data-bt-row-session": rowSession } : {}
+    },
     (0, import_react16.createElement)(DeepView, {
       settled: true,
       wide: true,
@@ -33469,958 +35476,31 @@ function WorkerResult({ botId, worker, actions }) {
     ))
   );
 }
-function WorkerTurnTail({ sessionId, turn, useRoster, actions }) {
+function WorkerTurnTail({ sessionId, turn, useRoster, actions, rowKey }) {
   const bot = useRoster((r) => r?.byId?.[sessionId]?.workers ? r.byId[sessionId] : null);
   if (!bot) return null;
-  return bot.workers.filter((w) => (w.resultSessionId ?? w.parentSessionId) === sessionId && w.resultTurn !== null && (w.resultTurn ?? w.parentTurn) === turn?.turn && visibleReceipt(w)).map((worker) => (0, import_react16.createElement)(WorkerResult, { key: worker.id, botId: bot.id, worker, actions }));
+  const matched = bot.workers.filter((w) => (w.resultSessionId ?? w.parentSessionId) === sessionId && w.resultTurn !== null && (w.resultTurn ?? w.parentTurn) === turn?.turn && visibleReceipt(w));
+  if (matched.length === 0) return null;
+  return matched.map((worker, index) => (0, import_react16.createElement)(WorkerResult, {
+    key: worker.id,
+    botId: bot.id,
+    worker,
+    actions,
+    rowKey: index === 0 ? rowKey : void 0,
+    rowSession: index === 0 ? sessionId : void 0
+  }));
 }
 var import_react16, visibleReceipt;
 var init_worker_result = __esm({
   "src/client/worker-result.js"() {
     import_react16 = require("react");
     init_i18n();
+    init_transcript_compaction();
     init_deep_view();
     init_deep_view_blocks();
     init_worker_island();
     init_worker_island();
-    visibleReceipt = (w) => w.report && !waiting(w) && (!w.delivery || w.delivery === "direct" || ["failed", "needs_verification", "partial", "stopped"].includes(w.status));
-  }
-});
-
-// src/shared/mentions.js
-function parseFenceLead(value, lineStart, fencePos) {
-  let i = lineStart;
-  let openQuotes = 0;
-  let afterLastQuote = lineStart;
-  let hasListMarker = false;
-  let sp = 0;
-  while (i < fencePos && value.charCodeAt(i) === 32 && sp < 3) {
-    i += 1;
-    sp += 1;
-  }
-  while (i < fencePos) {
-    const c = value.charCodeAt(i);
-    if (c === 62) {
-      openQuotes += 1;
-      i += 1;
-      if (i < fencePos && value.charCodeAt(i) === 32) i += 1;
-      afterLastQuote = i;
-      hasListMarker = false;
-    } else if (c === 45 || c === 42 || c === 43) {
-      i += 1;
-      if (i >= fencePos || value.charCodeAt(i) !== 32) return null;
-      while (i < fencePos && value.charCodeAt(i) === 32) i += 1;
-      hasListMarker = true;
-      continue;
-    } else if (c >= 48 && c <= 57) {
-      let d = 0;
-      while (i < fencePos && value.charCodeAt(i) >= 48 && value.charCodeAt(i) <= 57 && d < 9) {
-        i += 1;
-        d += 1;
-      }
-      if (i >= fencePos || value.charCodeAt(i) !== 46 && value.charCodeAt(i) !== 41) return null;
-      i += 1;
-      if (i >= fencePos || value.charCodeAt(i) !== 32) return null;
-      while (i < fencePos && value.charCodeAt(i) === 32) i += 1;
-      hasListMarker = true;
-      continue;
-    } else {
-      return null;
-    }
-    let leadSp = 0;
-    while (i < fencePos && value.charCodeAt(i) === 32 && leadSp < 3) {
-      i += 1;
-      leadSp += 1;
-    }
-  }
-  const maxCloseSpaces = hasListMarker ? fencePos - afterLastQuote + 3 : 3;
-  return { openQuotes, maxCloseSpaces };
-}
-function literalSpans(text) {
-  const value = String(text ?? "");
-  if (value === "") return [];
-  const hasLink = value.indexOf("](") !== -1 || value.indexOf("][") !== -1;
-  if (value.indexOf("`") === -1 && value.indexOf("~") === -1 && !hasLink) return [];
-  const spans = [];
-  const len2 = value.length;
-  const matchFenceLine = (lineStart, contentEnd) => {
-    let s = lineStart;
-    while (s < contentEnd) {
-      const c = value.charCodeAt(s);
-      if (c === 96 || c === 126) break;
-      s += 1;
-    }
-    if (s >= contentEnd) return null;
-    const fenceChar = value.charCodeAt(s);
-    if (s + 2 >= contentEnd || value.charCodeAt(s + 1) !== fenceChar || value.charCodeAt(s + 2) !== fenceChar) return null;
-    const leadInfo = parseFenceLead(value, lineStart, s);
-    if (leadInfo === null) return null;
-    let run2 = 3;
-    while (s + run2 < contentEnd && value.charCodeAt(s + run2) === fenceChar) run2 += 1;
-    if (fenceChar === 96) {
-      for (let j2 = s + run2; j2 < contentEnd; j2 += 1) {
-        if (value.charCodeAt(j2) === 96) return null;
-      }
-    }
-    const { openQuotes, maxCloseSpaces } = leadInfo;
-    let j = contentEnd;
-    while (j < len2 && value.charCodeAt(j) !== 10) j += 1;
-    let prevLineEnd = contentEnd;
-    let closeEnd = len2;
-    while (j < len2) {
-      if (value.charCodeAt(j) === 10) j += 1;
-      let cPos = j;
-      let matchedQuotes = 0;
-      while (matchedQuotes < openQuotes) {
-        let sp2 = 0;
-        while (cPos < len2 && value.charCodeAt(cPos) === 32 && sp2 < 3) {
-          cPos += 1;
-          sp2 += 1;
-        }
-        if (cPos < len2 && value.charCodeAt(cPos) === 62) {
-          cPos += 1;
-          if (cPos < len2 && value.charCodeAt(cPos) === 32) cPos += 1;
-          matchedQuotes += 1;
-        } else {
-          break;
-        }
-      }
-      if (matchedQuotes < openQuotes) {
-        closeEnd = prevLineEnd;
-        break;
-      }
-      let sp = 0;
-      while (cPos < len2 && value.charCodeAt(cPos) === 32 && sp < maxCloseSpaces) {
-        cPos += 1;
-        sp += 1;
-      }
-      let closeRun = 0;
-      while (cPos + closeRun < len2 && value.charCodeAt(cPos + closeRun) === fenceChar) closeRun += 1;
-      if (closeRun >= run2) {
-        let k = cPos + closeRun;
-        while (k < len2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9 || value.charCodeAt(k) === 13)) k += 1;
-        if (k === len2 || value.charCodeAt(k) === 10) {
-          closeEnd = k;
-          break;
-        }
-      }
-      while (j < len2 && value.charCodeAt(j) !== 10) j += 1;
-      prevLineEnd = j > 0 && value.charCodeAt(j - 1) === 13 ? j - 1 : j;
-    }
-    return { start: s, end: closeEnd };
-  };
-  const indexBacktickRuns = (lineStart, lineEnd2) => {
-    const runs = /* @__PURE__ */ new Map();
-    let j = lineStart;
-    while (j < lineEnd2) {
-      if (value.charCodeAt(j) === 96) {
-        const start = j;
-        while (j < lineEnd2 && value.charCodeAt(j) === 96) j += 1;
-        const runLen = j - start;
-        let entry = runs.get(runLen);
-        if (!entry) {
-          entry = { starts: [], cursor: 0 };
-          runs.set(runLen, entry);
-        }
-        entry.starts.push(start);
-      } else {
-        j += 1;
-      }
-    }
-    return runs;
-  };
-  const matchInlineCodeAt = (pos, lineEnd2, btRuns) => {
-    let run2 = 0;
-    while (pos + run2 < lineEnd2 && value.charCodeAt(pos + run2) === 96) run2 += 1;
-    const entry = btRuns.get(run2);
-    if (!entry) return -1;
-    const afterOpen = pos + run2;
-    while (entry.cursor < entry.starts.length && entry.starts[entry.cursor] < afterOpen) {
-      entry.cursor += 1;
-    }
-    if (entry.cursor < entry.starts.length) {
-      return entry.starts[entry.cursor] + run2;
-    }
-    return -1;
-  };
-  const matchLinkDestAfter = (pos, lineEnd2, lastCloseParen) => {
-    if (pos >= lineEnd2) return -1;
-    const next = value.charCodeAt(pos);
-    if (next === 40) {
-      if (lastCloseParen < pos) return -1;
-      let k = pos + 1;
-      while (k < lineEnd2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9)) k += 1;
-      if (k < lineEnd2 && value.charCodeAt(k) === 60) {
-        k += 1;
-        while (k < lineEnd2 && value.charCodeAt(k) !== 62) {
-          const c = value.charCodeAt(k);
-          if (c === 60) return -1;
-          if (c === 92 && k + 1 < lineEnd2) {
-            k += 2;
-            continue;
-          }
-          k += 1;
-        }
-        if (k >= lineEnd2 || value.charCodeAt(k) !== 62) return -1;
-        k += 1;
-        const hadSpace = k < lineEnd2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9);
-        while (k < lineEnd2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9)) k += 1;
-        if (k >= lineEnd2) return -1;
-        const q2 = value.charCodeAt(k);
-        if (q2 === 41) return k + 1;
-        if (hadSpace && (q2 === 34 || q2 === 39)) {
-          k += 1;
-          while (k < lineEnd2 && value.charCodeAt(k) !== q2) {
-            if (value.charCodeAt(k) === 92 && k + 1 < lineEnd2) k += 2;
-            else k += 1;
-          }
-          if (k >= lineEnd2 || value.charCodeAt(k) !== q2) return -1;
-          k += 1;
-          while (k < lineEnd2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9)) k += 1;
-          return k < lineEnd2 && value.charCodeAt(k) === 41 ? k + 1 : -1;
-        }
-        return -1;
-      }
-      let pDepth = 1;
-      while (k < lineEnd2 && pDepth > 0) {
-        const c = value.charCodeAt(k);
-        if (c === 92 && k + 1 < lineEnd2) {
-          k += 2;
-          continue;
-        }
-        if (c === 32 || c === 9) {
-          while (k < lineEnd2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9)) k += 1;
-          if (k >= lineEnd2) return -1;
-          const q2 = value.charCodeAt(k);
-          if (q2 === 41 && pDepth === 1) return k + 1;
-          if (q2 === 34 || q2 === 39) {
-            k += 1;
-            while (k < lineEnd2 && value.charCodeAt(k) !== q2) {
-              if (value.charCodeAt(k) === 92 && k + 1 < lineEnd2) k += 2;
-              else k += 1;
-            }
-            if (k >= lineEnd2 || value.charCodeAt(k) !== q2) return -1;
-            k += 1;
-            while (k < lineEnd2 && (value.charCodeAt(k) === 32 || value.charCodeAt(k) === 9)) k += 1;
-            return k < lineEnd2 && value.charCodeAt(k) === 41 && pDepth === 1 ? k + 1 : -1;
-          }
-          return -1;
-        }
-        if (c === 40) {
-          pDepth += 1;
-          if (pDepth > 33) return -1;
-        } else if (c === 41) {
-          pDepth -= 1;
-        }
-        k += 1;
-      }
-      return pDepth === 0 ? k : -1;
-    }
-    if (next === 91) {
-      let k = pos + 1;
-      while (k < lineEnd2) {
-        const c = value.charCodeAt(k);
-        if (c === 91) return -1;
-        if (c === 92 && k + 1 < lineEnd2) {
-          k += 2;
-          continue;
-        }
-        if (c === 93) return k + 1;
-        k += 1;
-      }
-      return -1;
-    }
-    return -1;
-  };
-  const pushSpan = (start, end) => {
-    while (spans.length > 0 && spans[spans.length - 1].start >= start) spans.pop();
-    spans.push({ start, end });
-  };
-  let i = 0;
-  while (i < len2) {
-    let lineEnd2 = value.indexOf("\n", i);
-    if (lineEnd2 === -1) lineEnd2 = len2;
-    const contentEnd = lineEnd2 > i && value.charCodeAt(lineEnd2 - 1) === 13 ? lineEnd2 - 1 : lineEnd2;
-    const fence = matchFenceLine(i, contentEnd);
-    if (fence !== null) {
-      pushSpan(fence.start, fence.end);
-      i = fence.end < len2 && value.charCodeAt(fence.end) === 10 ? fence.end + 1 : fence.end;
-      continue;
-    }
-    const bracketStack = [];
-    let btRuns = null;
-    let lastCloseParen = -2;
-    let p = i;
-    while (p < contentEnd) {
-      const c = value.charCodeAt(p);
-      if (c === 92 && p + 1 < contentEnd) {
-        p += 2;
-        continue;
-      }
-      if (c === 96) {
-        if (btRuns === null) btRuns = indexBacktickRuns(p, contentEnd);
-        const closeEnd = matchInlineCodeAt(p, contentEnd, btRuns);
-        if (closeEnd !== -1) {
-          pushSpan(p, closeEnd);
-          p = closeEnd;
-          continue;
-        }
-        while (p < contentEnd && value.charCodeAt(p) === 96) p += 1;
-        continue;
-      }
-      if (hasLink) {
-        if (c === 91) {
-          bracketStack.push(p);
-          p += 1;
-          continue;
-        }
-        if (c === 93 && bracketStack.length > 0) {
-          const open = bracketStack.pop();
-          if (lastCloseParen === -2 && p + 1 < contentEnd && value.charCodeAt(p + 1) === 40) {
-            let q2 = contentEnd - 1;
-            while (q2 >= i && value.charCodeAt(q2) !== 41) q2 -= 1;
-            lastCloseParen = q2 >= i ? q2 : -1;
-          }
-          const linkEnd = matchLinkDestAfter(p + 1, contentEnd, lastCloseParen);
-          if (linkEnd !== -1) {
-            pushSpan(open, linkEnd);
-            p = linkEnd;
-            continue;
-          }
-          p += 1;
-          continue;
-        }
-      }
-      p += 1;
-    }
-    i = lineEnd2 < len2 ? lineEnd2 + 1 : len2;
-  }
-  return spans;
-}
-function sortedBotEntries(bots) {
-  if (!Array.isArray(bots) || bots.length === 0) return [];
-  const cached = sortedBotsCache.get(bots);
-  if (cached !== void 0 && cached.sourceLen === bots.length) {
-    let valid = true;
-    const entries4 = cached.entries;
-    if (cached.validCount === bots.length) {
-      for (let i = 0; i < entries4.length; i += 1) {
-        const entry = entries4[i];
-        if (bots[entry.index] !== entry.bot || entry.bot?.name !== entry.name) {
-          valid = false;
-          break;
-        }
-      }
-      if (valid) return entries4;
-    }
-  }
-  const entries3 = [];
-  for (let i = 0; i < bots.length; i += 1) {
-    const bot = bots[i];
-    const name = bot?.name;
-    if (!name) continue;
-    const lower = name.toLowerCase();
-    entries3.push({ bot, name, lower, len: name.length, first: lower.charCodeAt(0), index: i });
-  }
-  entries3.sort((a, b2) => b2.len - a.len);
-  sortedBotsCache.set(bots, { sourceLen: bots.length, validCount: entries3.length, entries: entries3 });
-  return entries3;
-}
-function nameProblem(name) {
-  const text = String(name ?? "").trim();
-  if (text === "") return "A Bot needs a name";
-  if (/[@`\r\n]/.test(text)) return "A Bot name cannot contain @, ` or a line break";
-  if (ALL_WORDS.includes(text.toLowerCase())) return `"${text}" calls everyone in a group, so it cannot be a Bot name`;
-  if (USER_NAMES.includes(text.toLowerCase())) return `"${text}" stands for the user in a chat, so it cannot be a Bot name`;
-  return void 0;
-}
-function referenceSpans(text, labels3 = []) {
-  if (!labels3 || labels3.length === 0 || text.indexOf("@") === -1) return [];
-  const spans = [];
-  for (const label of [...labels3].sort((a, b2) => b2.length - a.length)) {
-    const mention = `@${label}`;
-    for (let at3 = text.indexOf(mention); at3 !== -1; at3 = text.indexOf(mention, at3 + 1)) {
-      const end = at3 + mention.length;
-      if (at3 > 0 && isAddressBefore(text.charCodeAt(at3 - 1)) || isGoesOnAt(text, end) || overlaps(spans, at3, end)) continue;
-      spans.push({ start: at3, end, label });
-      break;
-    }
-  }
-  return spans.sort((a, b2) => a.start - b2.start);
-}
-function mentionSpans(text, bots, { references = [] } = {}) {
-  const value = String(text ?? "");
-  let at3 = value.indexOf("@");
-  if (at3 === -1) return [];
-  const skip = literalSpans(value);
-  if (references.length > 0) {
-    const refs = referenceSpans(value, references);
-    for (let i = 0; i < refs.length; i += 1) skip.push(refs[i]);
-    if (skip.length > 1) skip.sort((a, b2) => a.start - b2.start);
-  }
-  const byLength = sortedBotEntries(bots);
-  const spans = [];
-  let skipIdx = 0;
-  for (; at3 !== -1; at3 = value.indexOf("@", at3 + 1)) {
-    if (at3 > 0 && isAddressBefore(value.charCodeAt(at3 - 1))) continue;
-    while (skipIdx < skip.length && skip[skipIdx].end <= at3) skipIdx += 1;
-    if (skipIdx < skip.length && skip[skipIdx].start <= at3) {
-      at3 = skip[skipIdx].end - 1;
-      continue;
-    }
-    let bot;
-    for (let i = 0; i < byLength.length; i += 1) {
-      const c = byLength[i];
-      if (fitsAtLower(value, at3 + 1, c.lower, c.len, c.first)) {
-        bot = c.bot;
-        break;
-      }
-    }
-    let all;
-    if (!bot) {
-      for (let i = 0; i < ALL_ENTRIES.length; i += 1) {
-        const entry = ALL_ENTRIES[i];
-        if (fitsAtLower(value, at3 + 1, entry.lower, entry.len, entry.first)) {
-          all = entry.word;
-          break;
-        }
-      }
-    }
-    if (!bot && !all) continue;
-    const end = at3 + 1 + (bot ? bot.name.length : all.length);
-    spans.push(bot ? { start: at3, end, bot } : { start: at3, end, all: true });
-    at3 = end - 1;
-  }
-  return spans;
-}
-function historicalMentionSpans(text, bots, time, options) {
-  if (!Number.isFinite(time)) return mentionSpans(text, bots, options);
-  const names2 = [];
-  for (const bot of bots) {
-    if (!bot || Number.isFinite(bot.createdAt) && bot.createdAt > time) continue;
-    const prior = bot.mentionNames?.find((entry) => time < entry.until);
-    names2.push(prior ? { name: prior.name, bot } : { name: bot.name, bot });
-  }
-  return mentionSpans(text, names2, options).map((span) => span.bot ? { ...span, bot: span.bot.bot, renamed: span.bot.name !== span.bot.bot.name } : span);
-}
-function resolvedMentionSpans(text, bots, time, { references = [], refs } = {}) {
-  if (refs === void 0) return historicalMentionSpans(text, bots, time, { references });
-  const skip = referenceSpans(text, references);
-  return refs.flatMap(({ start, end, botId }) => {
-    if (end > text.length || text[start] !== "@" || overlaps(skip, start, end)) return [];
-    const bot = bots.find((item) => item?.id === botId);
-    return bot ? [{ start, end, bot, renamed: true }] : [];
-  });
-}
-var ALL_WORDS, USER_NAMES, speakerOf, isWordAscii, isGoesOnAt, isAddressBefore, ALL_ENTRIES, asciiLower, fitsAtLower, overlaps, sortedBotsCache, captureMentionRefs, sliceMentionRefs;
-var init_mentions = __esm({
-  "src/shared/mentions.js"() {
-    ALL_WORDS = ["all", "everyone", "所有人", "全体"];
-    USER_NAMES = ["user", "you"];
-    speakerOf = (line) => line.botId !== void 0 && USER_NAMES.includes(String(line.who ?? "").trim().toLowerCase()) ? `Bot "${line.who}"` : line.who;
-    isWordAscii = (c) => c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c === 95 || c === 45;
-    isGoesOnAt = (text, pos) => {
-      if (pos >= text.length) return false;
-      const c = text.charCodeAt(pos);
-      if (isWordAscii(c) || c === 47 || c === 92) return true;
-      if (c === 46 && pos + 1 < text.length) return isWordAscii(text.charCodeAt(pos + 1));
-      return false;
-    };
-    isAddressBefore = (c) => c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c === 95 || c === 46 || c === 47;
-    ALL_ENTRIES = ALL_WORDS.map((word) => ({ word, lower: word.toLowerCase(), len: word.length, first: word.toLowerCase().charCodeAt(0) }));
-    asciiLower = (c) => c >= 65 && c <= 90 ? c + 32 : c;
-    fitsAtLower = (text, at3, lower, len2, first) => {
-      if (at3 + len2 > text.length) return false;
-      const c0 = text.charCodeAt(at3);
-      if (c0 < 128 && first < 128 && asciiLower(c0) !== first) return false;
-      if (isGoesOnAt(text, at3 + len2)) return false;
-      return text.slice(at3, at3 + len2).toLowerCase() === lower;
-    };
-    overlaps = (spans, start, end) => spans.some((span) => start < span.end && span.start < end);
-    sortedBotsCache = /* @__PURE__ */ new WeakMap();
-    captureMentionRefs = (text, bots, options) => mentionSpans(text, bots, options).flatMap(({ start, end, bot }) => bot ? [{ start, end, botId: bot.id }] : []);
-    sliceMentionRefs = (refs, start, end) => refs?.flatMap((ref) => ref.start >= start && ref.end <= end ? [{ ...ref, start: ref.start - start, end: ref.end - start }] : []);
-  }
-});
-
-// src/shared/assistant-text.js
-var DSML_NAME, DSML_CLOSING_TAG, DSML_EDGE_TOP, DSML_EDGE_END, DSML_TAG_LINE, DSML_TAG_INLINE, stripLongNote, stripToolCallTags;
-var init_assistant_text = __esm({
-  "src/shared/assistant-text.js"() {
-    DSML_NAME = "(?:\\uFF5C\\uFF5C)?DSML(?:\\uFF5C\\uFF5C)?";
-    DSML_CLOSING_TAG = new RegExp(`<\\/\\s*${DSML_NAME}\\s+(?:invoke|calls)\\s*>`, "i");
-    DSML_EDGE_TOP = new RegExp(`^(?:[ \\t]*<\\/\\s*${DSML_NAME}\\s+(?:invoke|calls)\\s*>[ \\t]*(?:\\r?\\n|$))+`, "i");
-    DSML_EDGE_END = new RegExp(`(?:\\r?\\n[ \\t]*<\\/\\s*${DSML_NAME}\\s+(?:invoke|calls)\\s*>[ \\t]*)+$`, "i");
-    DSML_TAG_LINE = new RegExp(`\\r?\\n[ \\t]*<\\/\\s*${DSML_NAME}\\s+(?:invoke|calls)\\s*>[ \\t]*(?=\\r?\\n)`, "gi");
-    DSML_TAG_INLINE = new RegExp(`[ \\t]*<\\/\\s*${DSML_NAME}\\s+(?:invoke|calls)\\s*>[ \\t]*`, "gi");
-    stripLongNote = (text) => typeof text === "string" ? text.replace(/^\[A long message: \d+ characters\.[^\]\n]*\]\n/, "") : "";
-    stripToolCallTags = (text) => {
-      const value = String(text ?? "");
-      if (!DSML_CLOSING_TAG.test(value)) return value;
-      return value.replace(DSML_EDGE_TOP, "").replace(DSML_EDGE_END, "").replace(DSML_TAG_LINE, "").replace(DSML_TAG_INLINE, (match, offset, whole2) => {
-        const before = offset > 0 ? whole2[offset - 1] : "";
-        const after = whole2[offset + match.length] ?? "";
-        return before && after && !/\s/.test(before) && !/\s/.test(after) ? " " : "";
-      });
-    };
-  }
-});
-
-// src/client/text.js
-function linkMentions(text, bots, selfId, time, refs) {
-  if (!text || !text.includes("@")) return text;
-  let out = "";
-  let cursor = 0;
-  for (const span of resolvedMentionSpans(text, bots, time, { refs })) {
-    if (!span.bot || span.bot.id === selfId) continue;
-    const label = span.renamed ? span.bot.name : text.slice(span.start + 1, span.end);
-    out += `${text.slice(cursor, span.start)}[${label.replace(/[[\]\\]/g, "\\$&")}](${MENTION_ORIGIN}${span.bot.id})`;
-    cursor = span.end;
-  }
-  return cursor === 0 ? text : out + text.slice(cursor);
-}
-function fenceOpen(line) {
-  const match = /^[ ]{0,3}(`{3,}|~{3,})([^\r\n]*)\r?\n?$/.exec(line);
-  if (!match) return null;
-  const marker = match[1];
-  if (marker[0] === "`" && match[2].includes("`")) return null;
-  return { char: marker[0], length: marker.length };
-}
-function fenceClose(line, fence) {
-  const match = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*\r?\n?$/.exec(line);
-  return Boolean(match && match[1][0] === fence.char && match[1].length >= fence.length);
-}
-function findCodeSpanEnd(text, from, ticks) {
-  let i = from;
-  while (i < text.length) {
-    if (text[i] === "\n") {
-      const next = i + 1;
-      const nextEnd = lineEnd(text, next);
-      if (next < text.length && isBlankLine(text, next, nextEnd)) return -1;
-      i = next;
-      continue;
-    }
-    if (text[i] === "`") {
-      let end = i;
-      while (end < text.length && text[end] === "`") end += 1;
-      if (end - i === ticks) return end;
-      i = end;
-      continue;
-    }
-    i += 1;
-  }
-  return -1;
-}
-function skipLinkWs(text, from) {
-  let i = from;
-  while (i < text.length && (text[i] === " " || text[i] === "	")) i += 1;
-  if (text[i] === "\r" && text[i + 1] === "\n") i += 2;
-  else if (text[i] === "\n") i += 1;
-  else return i;
-  while (i < text.length && (text[i] === " " || text[i] === "	")) i += 1;
-  return i;
-}
-function skipOptionalTitleAndClose(text, from) {
-  let i = skipLinkWs(text, from);
-  if (i >= text.length) return -1;
-  if (text[i] === ")") return i + 1;
-  const open = text[i];
-  if (open !== '"' && open !== "'" && open !== "(") return -1;
-  if (i === from) return -1;
-  const close = open === "(" ? ")" : open;
-  i += 1;
-  while (i < text.length) {
-    const ch = text[i];
-    if (ch === "\\" && i + 1 < text.length) {
-      i += 2;
-      continue;
-    }
-    if (ch === "\n") {
-      const nextEnd = lineEnd(text, i + 1);
-      if (i + 1 < text.length && isBlankLine(text, i + 1, nextEnd)) return -1;
-      i += 1;
-      continue;
-    }
-    if (open === "(" && ch === "(") return -1;
-    if (ch === close) {
-      const after = skipLinkWs(text, i + 1);
-      return text[after] === ")" ? after + 1 : -1;
-    }
-    i += 1;
-  }
-  return -1;
-}
-function normalizeFileLinks(text) {
-  if (typeof text !== "string" || !text.includes("](") || !WINDOWS_DRIVE_LINK_RE.test(text)) return text;
-  let out = "";
-  let cursor = 0;
-  let i = 0;
-  let atLineStart = true;
-  let canIndentCode = true;
-  let fence = null;
-  while (i < text.length) {
-    if (atLineStart) {
-      const end = lineEnd(text, i);
-      const line = text.slice(i, end);
-      if (fence !== null) {
-        if (fenceClose(line, fence)) fence = null;
-        i = end;
-        canIndentCode = false;
-        continue;
-      }
-      if (isBlankLine(text, i, end)) {
-        i = end;
-        canIndentCode = true;
-        continue;
-      }
-      const opened = fenceOpen(line);
-      if (opened !== null) {
-        fence = opened;
-        i = end;
-        canIndentCode = false;
-        continue;
-      }
-      if (canIndentCode && /^(?: {4}|\t)/.test(line)) {
-        i = end;
-        continue;
-      }
-      atLineStart = false;
-      canIndentCode = false;
-    }
-    const ch = text[i];
-    if (ch === "\n") {
-      atLineStart = true;
-      i += 1;
-      continue;
-    }
-    if (ch === "`" && !isEscaped(text, i)) {
-      let ticksEnd = i;
-      while (ticksEnd < text.length && text[ticksEnd] === "`") ticksEnd += 1;
-      const spanEnd = findCodeSpanEnd(text, ticksEnd, ticksEnd - i);
-      if (spanEnd !== -1) {
-        i = spanEnd;
-        atLineStart = text[i - 1] === "\n";
-        continue;
-      }
-      i = ticksEnd;
-      continue;
-    }
-    if (ch === "]" && text[i + 1] === "(" && !isEscaped(text, i)) {
-      const destStart = skipLinkWs(text, i + 2);
-      let destInnerStart = destStart;
-      let destInnerEnd = -1;
-      let afterDest = -1;
-      if (text[destStart] === "<") {
-        destInnerStart = destStart + 1;
-        let j = destInnerStart;
-        while (j < text.length && text[j] !== ">" && text[j] !== "\n" && text[j] !== "\r") {
-          if (text[j] === "\\" && j + 1 < text.length && !DRIVE_BACKSLASH_PATH.test(text.slice(destInnerStart, destInnerStart + 3))) {
-            j += 2;
-            continue;
-          }
-          j += 1;
-        }
-        if (text[j] === ">") {
-          destInnerEnd = j;
-          afterDest = j + 1;
-        }
-      } else {
-        const isWinDrive = DRIVE_BACKSLASH_PATH.test(text.slice(destStart, destStart + 3));
-        let j = destStart;
-        let depth = 0;
-        while (j < text.length) {
-          const c = text[j];
-          if (c === " " || c === "	" || c === "\n" || c === "\r") break;
-          if (!isWinDrive && c === "\\" && j + 1 < text.length) {
-            j += 2;
-            continue;
-          }
-          if (c === "(") depth += 1;
-          else if (c === ")") {
-            if (depth === 0) break;
-            depth -= 1;
-          }
-          j += 1;
-        }
-        if (j > destStart && depth === 0) {
-          destInnerEnd = j;
-          afterDest = j;
-        }
-      }
-      if (afterDest !== -1) {
-        const linkEnd = skipOptionalTitleAndClose(text, afterDest);
-        if (linkEnd !== -1) {
-          const dest = text.slice(destInnerStart, destInnerEnd);
-          if (DRIVE_BACKSLASH_PATH.test(dest)) {
-            out += text.slice(cursor, destInnerStart) + dest.replace(/\\/g, "/");
-            cursor = destInnerEnd;
-          }
-          i = linkEnd;
-          atLineStart = text[i - 1] === "\n";
-          continue;
-        }
-      }
-    }
-    i += 1;
-  }
-  return cursor === 0 ? text : out + text.slice(cursor);
-}
-function mentionTarget(event) {
-  const anchor = event.target instanceof Element ? event.target.closest(`a[href^="${MENTION_ORIGIN}"]`) : null;
-  return anchor ? anchor.getAttribute("href").slice(MENTION_ORIGIN.length) : null;
-}
-function formatDateCached(ms, key, options) {
-  const value = ms instanceof Date ? ms.getTime() : ms;
-  if (typeof value !== "number" || !Number.isFinite(value) || Math.abs(value) > MAX_DATE_MS) return "Invalid Date";
-  const locale = dateLocale();
-  const cacheKey = `${locale}\0${key}`;
-  let fmt2 = dateFormatters.get(cacheKey);
-  if (fmt2 === void 0) {
-    fmt2 = new Intl.DateTimeFormat(locale, options);
-    if (dateFormatters.size > 32) dateFormatters.clear();
-    dateFormatters.set(cacheKey, fmt2);
-  }
-  return fmt2.format(value);
-}
-function clockTime(ms) {
-  return formatDateCached(ms, "hm", { hour: "numeric", minute: "2-digit" });
-}
-function dayLabel(ms) {
-  const date = new Date(ms);
-  const today = /* @__PURE__ */ new Date();
-  const sameDay = date.toDateString() === today.toDateString();
-  return sameDay ? t("Today {time}", { time: clock(ms) }) : `${formatDateCached(date, "wmd", { weekday: "short", month: "short", day: "numeric" })} ${clock(ms)}`;
-}
-function clockLabel(time, now3 = Date.now()) {
-  const date = new Date(time);
-  const days = daysBefore(date, now3);
-  const stamp = clock(time);
-  if (days === 0) return t("Today {time}", { time: stamp });
-  if (days === 1) return t("Yesterday {time}", { time: stamp });
-  if (days === -1) return t("Tomorrow {time}", { time: stamp });
-  const sameYear = date.getFullYear() === new Date(now3).getFullYear();
-  const day = sameYear ? formatDateCached(date, "wmd", { weekday: "short", month: "short", day: "numeric" }) : formatDateCached(date, "wmdy", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
-  return `${day} ${stamp}`;
-}
-function messageClock(time, now3 = Date.now()) {
-  return daysBefore(new Date(time), now3) === 0 ? clock(time) : clockLabel(time, now3);
-}
-function clockTitle(time, shown = messageClock(time), now3 = Date.now()) {
-  if (!Number.isFinite(time)) return void 0;
-  const full2 = clockLabel(time, now3);
-  return full2 && full2 !== shown ? full2 : void 0;
-}
-function relativeShort(ms) {
-  const diff = Math.max(0, Date.now() - ms);
-  if (diff < 6e4) return t("just now");
-  if (diff < 36e5) return t("{n} min", { n: Math.floor(diff / 6e4) });
-  if (diff < 864e5) return t("{n} h", { n: Math.floor(diff / 36e5) });
-  if (diff < 30 * 864e5) return t("{n} d", { n: Math.floor(diff / 864e5) });
-  return formatDateCached(ms, "md", { month: "short", day: "numeric" });
-}
-function elapsedLabel(ms) {
-  const total = Math.max(0, Math.floor(ms / 1e3));
-  const hours = Math.floor(total / 3600);
-  return `${hours > 0 ? `${hours}h ` : ""}${total >= 60 ? `${Math.floor(total / 60) % 60}m ` : ""}${total % 60}s`;
-}
-function reminderPrompts(text) {
-  const one = /^reminder_prompt_json: (.*)$/m.exec(text);
-  const batch = /^reminders_json: (.*)$/m.exec(text);
-  try {
-    const prompts = [...one ? [JSON.parse(one[1])] : [], ...batch ? JSON.parse(batch[1]).map((entry) => entry.reminder_prompt) : []];
-    return prompts.filter((prompt) => typeof prompt === "string" && prompt.trim() !== "");
-  } catch {
-    return [];
-  }
-}
-function latestMemoryChange(news, ids) {
-  const at3 = (id) => news?.[id]?.seen ? news[id].at ?? 0 : 0;
-  return ids.reduce((best, id) => at3(id) > at3(best) ? id : best, ids[0] ?? null);
-}
-function summaryBlocks(text) {
-  const blocks2 = [];
-  let paragraph = [];
-  const flush = () => {
-    if (paragraph.length > 0) blocks2.push({ kind: "p", text: paragraph.join(" ") });
-    paragraph = [];
-  };
-  for (const raw of String(text ?? "").split("\n")) {
-    const line = raw.trim().replace(/\*\*|__/g, "");
-    const heading = /^#{1,6}\s+(.+)$/.exec(line);
-    if (heading) {
-      flush();
-      blocks2.push({ kind: "h", text: heading[1].trim() });
-    } else if (line === "") {
-      flush();
-    } else {
-      paragraph.push(line.replace(/^[-*•]\s+/, ""));
-    }
-  }
-  flush();
-  return blocks2;
-}
-function isHiddenTurn(roster, sessionId, turn) {
-  if (sessionId === void 0 || turn === void 0) return false;
-  return (roster.exchangeTurns[sessionId] ?? []).includes(turn);
-}
-function toolArgs(root) {
-  const args = root?.args;
-  if (typeof args?.text === "function") {
-    return {
-      text: (k) => args.text(k) ?? void 0,
-      // DSH PartialArguments.value() returns undefined for strings; fall back to text().
-      value: (k) => {
-        const v = args.value?.(k);
-        return v !== void 0 ? v : args.text(k) ?? void 0;
-      }
-    };
-  }
-  let parsed;
-  const object = () => {
-    if (parsed === void 0) {
-      try {
-        parsed = JSON.parse(root?.argsRaw ?? root?.call?.argsRaw ?? "");
-      } catch {
-        parsed = null;
-      }
-      if (typeof parsed !== "object" || Array.isArray(parsed)) parsed = null;
-    }
-    return parsed;
-  };
-  return {
-    text: (key) => {
-      const value = object()?.[key];
-      return typeof value === "string" ? value : void 0;
-    },
-    value: (key) => object()?.[key]
-  };
-}
-function relaysBefore(contexts, steps, step) {
-  const index = steps.findIndex((entry) => entry?.step === step?.step);
-  if (index === -1) return [];
-  let prev = -Infinity;
-  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-    if (stepShows(steps[cursor])) {
-      prev = steps[cursor].time;
-      break;
-    }
-  }
-  return (contexts ?? []).filter((data) => isRelayContext(data) && typeof data.time === "number" && data.time >= prev && data.time < step.time);
-}
-function commRunIndex(order2, peers, hiddenTurns = []) {
-  const turns2 = [];
-  for (const entry of order2) {
-    const peer = peers[entry];
-    const hidden = hiddenTurns.includes(entry);
-    if (hidden && peer === void 0) continue;
-    turns2.push({ turn: entry, peer, hidden });
-  }
-  const at3 = /* @__PURE__ */ new Map();
-  for (let index = 0; index < turns2.length; index += 1) {
-    const turn = turns2[index].turn;
-    if (!at3.has(turn)) at3.set(turn, index);
-  }
-  const countFrom = [];
-  const peerIdsFrom = [];
-  for (let index = turns2.length - 1; index >= 0; index -= 1) {
-    const entry = turns2[index];
-    if (entry.peer === void 0) continue;
-    const next = entry.hidden && index + 1 < turns2.length && turns2[index + 1].peer !== void 0 ? index + 1 : -1;
-    countFrom[index] = (entry.hidden ? 2 : 1) + (next >= 0 ? countFrom[next] : 0);
-    const rest = next >= 0 ? peerIdsFrom[next] : [];
-    peerIdsFrom[index] = [entry.peer, ...rest.filter((id) => id !== entry.peer)];
-  }
-  return { turns: turns2, at: at3, countFrom, peerIdsFrom };
-}
-function commRunFromIndex(index, turn) {
-  const at3 = index.at.get(turn);
-  if (at3 === void 0) return null;
-  const turns2 = index.turns;
-  if (turns2[at3].peer === void 0) return null;
-  const previous = turns2[at3 - 1];
-  if (previous?.peer !== void 0 && previous.hidden) return "folded";
-  return { count: index.countFrom[at3], peerIds: index.peerIdsFrom[at3] };
-}
-function commRunOf(order2, peers, turn, hiddenTurns = []) {
-  return commRunFromIndex(commRunIndex(order2, peers, hiddenTurns), turn);
-}
-function turnOutlineOf(list, id) {
-  return list.projectionsBySession?.[id]?.values?.turnOutline ?? list.byId[id]?.projectionValues?.turnOutline;
-}
-function previewOf(list, id, hiddenTurns = []) {
-  const outline2 = turnOutlineOf(list, id);
-  if (!Array.isArray(outline2)) return "";
-  for (let index = outline2.length - 1; index >= 0; index -= 1) {
-    const entry = outline2[index];
-    if (hiddenTurns.includes(entry.turn)) continue;
-    const text = entry.response || promptOf(entry);
-    if (text !== "") return stripHeader(text).replace(/\s+/g, " ").trim();
-  }
-  return "";
-}
-function mainViewSessionOf(list) {
-  const byId = list?.byId;
-  if (!byId || typeof byId !== "object") return void 0;
-  for (const key in byId) {
-    if (!Object.hasOwn(byId, key)) continue;
-    const session = byId[key];
-    if ((session?.retainedBy?.mainView ?? 0) > 0) return session;
-  }
-  return void 0;
-}
-var MENTION_ORIGIN, DRIVE_BACKSLASH_PATH, isEscaped, lineEnd, isBlankLine, WINDOWS_DRIVE_LINK_RE, MAX_DATE_MS, dateFormatters, clock, midnight, daysBefore, contentText, HEADER, promptOf, currentPart, SCHEDULE_CHANGE_FIRST_LINE, isScheduleChangeText, LIVE_VOICE_HEADER_RE, stripLiveVoiceHeader, stripHeader, toolName, SELF_START_ROLES, selfStartLabel, RELAY_ROLES, isRelayContext, stepShows, stepHasReasoning, relayPart;
-var init_text = __esm({
-  "src/client/text.js"() {
-    init_i18n();
-    init_mentions();
-    init_assistant_text();
-    MENTION_ORIGIN = "https://bots.local/";
-    DRIVE_BACKSLASH_PATH = /^[A-Za-z]:\\/;
-    isEscaped = (text, index) => {
-      let slashes = 0;
-      for (let i = index - 1; i >= 0 && text[i] === "\\"; i -= 1) slashes += 1;
-      return (slashes & 1) === 1;
-    };
-    lineEnd = (text, from) => {
-      const nl = text.indexOf("\n", from);
-      return nl === -1 ? text.length : nl + 1;
-    };
-    isBlankLine = (text, start, end) => /^[ \t]*\r?\n?$/.test(text.slice(start, end));
-    WINDOWS_DRIVE_LINK_RE = /[A-Za-z]:\\/;
-    MAX_DATE_MS = 864e13;
-    dateFormatters = /* @__PURE__ */ new Map();
-    clock = clockTime;
-    midnight = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
-    daysBefore = (date, now3) => Math.round((midnight(new Date(now3)) - midnight(date)) / 864e5);
-    contentText = (content) => (content ?? []).filter((block) => block?.type === "text").map((block) => typeof block.text === "string" ? stripToolCallTags(block.text) : "").join("\n");
-    HEADER = /^\[(Message from|Reply from|Work(?:\s+#W\d+)?(?:\s+from|\s+completed\s+by|\s+cancelled\s+by|\s+·)|Note from|Stopped by|Waiting given up|Group chat|Group post from|Bot team setup|Handoff · part|Secret card|Live voice|Your own time · what you take care of|You are back, as you set)(?:[^\r\n]*\]\r?\n|[^\]\r\n]*\])/;
-    promptOf = (entry) => /^\[(?:Your own time · what you take care of|You are back, as you set)\]/.test(entry.prompt ?? "") ? "" : entry.prompt ?? "";
-    currentPart = (bot) => bot.sessionId ?? bot.id;
-    SCHEDULE_CHANGE_FIRST_LINE = /^\[SCHEDULE CHANGE\](?:\r?\n|$)/;
-    isScheduleChangeText = (text) => SCHEDULE_CHANGE_FIRST_LINE.test(String(text ?? "").trimStart());
-    LIVE_VOICE_HEADER_RE = /^\[Live voice · [^\r\n]*\]\r?\n/;
-    stripLiveVoiceHeader = (text) => String(text ?? "").replace(LIVE_VOICE_HEADER_RE, "");
-    stripHeader = (text) => text.replace(HEADER, "");
-    toolName = (root) => root.name || root.call?.name;
-    SELF_START_ROLES = /* @__PURE__ */ new Set(["own-time", "come-back"]);
-    selfStartLabel = (role, text) => {
-      const named = typeof text === "string" && text !== "";
-      if (role === "come-back") return named ? t("Back to it: {text}", { text }) : t("Back to it");
-      return named ? t("Working on its own: {text}", { text }) : t("Working on its own");
-    };
-    RELAY_ROLES = /* @__PURE__ */ new Set(["request", "reply", "stopped", "ask_back", "answer"]);
-    isRelayContext = (data) => {
-      const source = data?.source;
-      if (source === null || typeof source !== "object" || source.kind !== "bot" || source.handoff === true) return false;
-      if (source.deferred === true || source.resumed === true || source.retried === true || source.silent === true) return false;
-      return RELAY_ROLES.has(source.role) && typeof source.senderSessionId === "string";
-    };
-    stepShows = (step) => (step?.blocks ?? []).some((block) => {
-      if (block === void 0 || block.kind === "tool-call") return false;
-      return block.kind === "text" || block.kind === "reasoning" ? String(block.text ?? "").trim() !== "" : true;
-    });
-    stepHasReasoning = (step) => (step?.blocks ?? []).some((block) => block?.kind === "reasoning" && String(block.text ?? "").trim() !== "");
-    relayPart = (data, groupPart) => groupPart === void 0 || (stepHasReasoning(data) ? groupPart === "reasoning" : groupPart === "response");
+    visibleReceipt = isVisibleWorkerReceipt;
   }
 });
 
@@ -35153,346 +36233,6 @@ __export(index_exports, {
 });
 module.exports = __toCommonJS(index_exports);
 
-// src/shared/failure-reason.js
-var LOCAL_AGENT_FAILURE_CODES = /* @__PURE__ */ new Set([
-  "LOCAL_AGENT_MISSING",
-  "LOCAL_AGENT_SIGNIN",
-  "LOCAL_AGENT_QUOTA",
-  "LOCAL_AGENT_BUSY",
-  "LOCAL_AGENT_EXIT",
-  "LOCAL_AGENT_ERROR",
-  "LOCAL_AGENT_MODEL",
-  "LOCAL_AGENT_MODE",
-  "LOCAL_AGENT_SESSION_LOST"
-]);
-var LOCAL_AGENT_HOST_REASON_CODES = /* @__PURE__ */ new Set([
-  "LOCAL_AGENT_MISSING",
-  "LOCAL_AGENT_EXIT",
-  "LOCAL_AGENT_MODEL",
-  "LOCAL_AGENT_MODE",
-  "LOCAL_AGENT_SESSION_LOST"
-]);
-var LOCAL_AGENT_DETAIL_WRAPPERS = [
-  /^(.+? did not switch to the model .+?:\s+)([\s\S]+?)(\.\s*Pick another model in the Bot's settings\.?)?$/,
-  /^(.+? could not start:\s+)([\s\S]+)()$/,
-  /^(.+? stopped reading input:\s+)([\s\S]+)()$/,
-  /^(.+? exited with code [^:]+:\s+)([\s\S]+)()$/,
-  /^(.+? exited on [^:]+:\s+)([\s\S]+)()$/,
-  /^(.+? exited \([^)]+\):\s+)([\s\S]+)()$/,
-  /^(.+? exited:\s+)([\s\S]+)()$/
-];
-var LOCAL_AGENT_PROFILE_REMOVED = /\bstopped: the local agent profile was removed\.?\s*$/;
-var FAILURE_SHORT_LABELS = {
-  MISSING_CREDENTIAL: "The model has no API key",
-  INVALID_CREDENTIAL: "The API key is not in the right format",
-  AUTH: "The API key was rejected",
-  CONTENT_POLICY: "The model service blocked the content",
-  CONTENT_REFUSED: "The model service refused the content",
-  INPUT_CONTENT_BLOCKED: "The model service blocked this input",
-  QUOTA: "The account is out of quota",
-  ACCOUNT_QUOTA: "The account is out of quota",
-  ACCOUNT_SIGN_IN_REQUIRED: "The DeepSeek account needs a sign-in",
-  ACCOUNT_SIGNED_OUT: "The DeepSeek account is signed out",
-  ACCOUNT_TOKEN_INVALID: "The DeepSeek account sign-in has expired",
-  RATE_LIMIT: "Too many requests to the model",
-  CONTEXT_WINDOW_EXCEEDED: "The conversation is too long for the model",
-  IMAGE_REQUEST_TOO_LARGE: "An image in the request is too large for the model service",
-  REQUEST_TOO_LARGE: "The request is too large for the model service",
-  TOOL_HISTORY_INVALID: "The conversation history has an incomplete tool call",
-  LOCAL_AGENT_SESSION_LOST: "The local agent session could not be resumed",
-  LOCAL_AGENT_MISSING: "The local agent is not available",
-  LOCAL_AGENT_SIGNIN: "The local agent needs a sign-in",
-  LOCAL_AGENT_QUOTA: "The local agent is out of quota",
-  LOCAL_AGENT_BUSY: "The local agent is busy right now",
-  LOCAL_AGENT_EXIT: "The local agent closed unexpectedly",
-  LOCAL_AGENT_ERROR: "The local agent failed",
-  LOCAL_AGENT_MODEL: "The local agent could not switch to that model",
-  LOCAL_AGENT_MODE: "The local agent could not switch permission mode",
-  INVALID_REQUEST: "The model service refused the request",
-  BAD_REQUEST: "The model service refused the request",
-  SERVER: "The model service failed",
-  NO_ADAPTER: "The model service this Bot is set to no longer exists",
-  UNKNOWN_MODEL: "This model is unavailable or not found",
-  MODEL_UNSUPPORTED: "This model is not supported by the provider",
-  UNSUPPORTED_CONTENT: "This model does not support part of the message",
-  UNSUPPORTED_OPTION: "This model does not support one of the request settings",
-  UNSUPPORTED_REASONING_EFFORT: "This model does not support the chosen thinking level",
-  EMPTY_RESPONSE: "The model returned an empty reply",
-  STREAM_CLOSED: "The connection closed before the model finished",
-  INVALID_TOOL_ARGUMENTS: "The model returned an unreadable reply",
-  MALFORMED_RESPONSE: "The model returned an unreadable reply",
-  INVALID_REPLAY_STATE: "The conversation history could not be replayed",
-  INVALID_CONFIG: "The model configuration is invalid",
-  CLIENT_UPGRADE_REQUIRED: "DS Bot needs to be updated to use this model service",
-  TIMEOUT: "The model took too long to answer",
-  TRANSPORT: "Could not reach the model service",
-  INTERRUPTED: "DeepSeek Harness stopped before this turn finished",
-  MODEL_SWITCH_COMPACTION_FAILED: "The conversation could not be compacted for the model switch",
-  TURN_PAUSED_LOOP: "Paused to prevent a repeating loop",
-  TURN_PAUSED_SWITCH_LIMIT: "Paused after repeated automatic part switches",
-  COORDINATION: "The team coordination service hit an error",
-  SESSION: "Its group conversation could not open",
-  SESSION_RESET: "Its group conversation could not open, so it starts a new one next time"
-};
-var DETAIL_BEARING_CODES = /* @__PURE__ */ new Set([
-  "INVALID_REQUEST",
-  "BAD_REQUEST",
-  "PI_AI_ERROR",
-  "UNKNOWN",
-  "SERVER",
-  "UNSUPPORTED_CONTENT",
-  "UNSUPPORTED_OPTION",
-  "UNSUPPORTED_REASONING_EFFORT",
-  "INVALID_CONFIG",
-  "INVALID_REPLAY_STATE",
-  "LOCAL_AGENT_ERROR",
-  "LOCAL_AGENT_EXIT",
-  "LOCAL_AGENT_MODEL",
-  "LOCAL_AGENT_MODE",
-  "LOCAL_AGENT_SESSION_LOST",
-  "COORDINATION",
-  "SESSION",
-  "SESSION_RESET"
-]);
-function isAuthLikeFailure(code, status) {
-  if (code === "AUTH" || code === "HTTP_401" || code === "HTTP_403") return true;
-  if (code === "CONTENT_POLICY" || code === "CONTENT_REFUSED") return false;
-  const numeric2 = Number(status);
-  return numeric2 === 401 || numeric2 === 403;
-}
-function shouldShowProviderReason(code, status, message) {
-  if (isAuthLikeFailure(code, status)) return false;
-  if (typeof code !== "string" || code === "") return true;
-  if (DETAIL_BEARING_CODES.has(code) || /^HTTP_\d{3}$/.test(code)) return true;
-  if (code === "LOCAL_AGENT_MISSING") return typeof message === "string" && LOCAL_AGENT_PROFILE_REMOVED.test(message.trim());
-  return !Object.hasOwn(FAILURE_SHORT_LABELS, code);
-}
-var PROVIDER_REASON_MAX = 180;
-var CLASS_PREFIX = /^(?:BadRequestError|AuthenticationError|PermissionDeniedError|NotFoundError|ConflictError|UnprocessableEntityError|RateLimitError|InternalServerError|APIConnectionError|APIError|LlmError|Error)\s*:\s*/i;
-var STATUS_PREFIX = /^(?:(?:HTTP\s*)?\d{3})(?::\s*|\s+)/i;
-var FOREIGN_PREFIX = /^([A-Z][A-Z0-9_]{2,})(?:\s+(\d{3}))?\s*:\s*/;
-var escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-var pickJsonReason = (value, depth = 0) => {
-  if (depth > 4 || value === null || value === void 0) return "";
-  if (typeof value === "string") return value.trim();
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const picked = pickJsonReason(item, depth + 1);
-      if (picked !== "") return picked;
-    }
-    return "";
-  }
-  if (typeof value !== "object") return "";
-  if (value.error !== void 0) {
-    const nested = pickJsonReason(value.error, depth + 1);
-    if (nested !== "") return nested;
-  }
-  if (Array.isArray(value.errors)) {
-    const nested = pickJsonReason(value.errors, depth + 1);
-    if (nested !== "") return nested;
-  }
-  for (const key of ["message", "msg", "detail", "error_description", "reason"]) {
-    if (typeof value[key] === "string" && value[key].trim() !== "") return value[key].trim();
-  }
-  const code = typeof value.code === "string" ? value.code.trim() : "";
-  const type = typeof value.type === "string" ? value.type.trim() : "";
-  if (code !== "" && !/^invalid_request_error$/i.test(code)) return code;
-  if (type !== "" && !/^(?:error|invalid_request_error)$/i.test(type)) return type;
-  return "";
-};
-function jsonEmbeddedReason(text) {
-  const jsonStart = text.search(/[{[]/);
-  if (jsonStart < 0 || jsonStart > 0 && !/[:\s]$/.test(text.slice(0, jsonStart))) return "";
-  const candidate = text.slice(jsonStart);
-  try {
-    const picked = pickJsonReason(JSON.parse(candidate));
-    if (picked !== "") return picked;
-    return "";
-  } catch {
-    const match = /"(?:message|msg|detail)"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(candidate);
-    if (match !== null) return decodeJsonString(match[1]);
-    const cut = /"(?:message|msg|detail)"\s*:\s*"((?:[^"\\]|\\(?:u[0-9a-fA-F]{4}|[^u]))*)(?:\\(?:u[0-9a-fA-F]{0,3})?)?$/.exec(candidate);
-    if (cut === null) return "";
-    const partial = decodeJsonString(cut[1]).trim();
-    return partial === "" ? "" : `${partial}…`;
-  }
-}
-var decodeJsonString = (body) => {
-  try {
-    return JSON.parse(`"${body}"`);
-  } catch {
-    return body;
-  }
-};
-function htmlEmbeddedReason(text) {
-  const start = text.search(/<(?:!doctype|html|head|body)\b/i);
-  if (start < 0 || start > 0 && !/[:\s]$/.test(text.slice(0, start))) return "";
-  const page = text.slice(start);
-  const title = /<title[^>]*>([^<]+)<\/title>/i.exec(page)?.[1]?.trim();
-  return title || stripHtmlTags(page);
-}
-var stripHtmlTags = (text) => text.replace(/<[^>]*>/g, " ").replace(/<[^>]*$/, " ").replace(/\s+/g, " ").trim();
-var HTML_TAG = /<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/i;
-var structuredReason = (text) => jsonEmbeddedReason(text) || htmlEmbeddedReason(text);
-var stripRequestId = (text) => text.replace(/\s*[([]\s*(?:request[-_ ]?id|x-request-id)\s*[:=]\s*[^\])]+[)\]]\s*$/i, "");
-function extractEmbeddedReason(rawText, { code } = {}) {
-  let text = rawText.trim();
-  if (text === "") return "";
-  const exactCode = typeof code === "string" && /^[A-Z][A-Z0-9_]*$/.test(code) ? code : void 0;
-  for (let guard = 0; guard < 6 && text !== ""; guard += 1) {
-    if (exactCode !== void 0) {
-      const own = new RegExp(`^${escapeRegExp(exactCode)}(?:\\s+\\d{3})?\\s*:\\s*`).exec(text);
-      if (own !== null) {
-        text = text.slice(own[0].length).trim();
-        continue;
-      }
-    }
-    const direct = structuredReason(text);
-    if (direct !== "") {
-      text = direct;
-      continue;
-    }
-    const status = STATUS_PREFIX.exec(text);
-    if (status !== null) {
-      const rest = text.slice(status[0].length);
-      if (structuredReason(rest) !== "" || CLASS_PREFIX.test(rest) || FOREIGN_PREFIX.test(rest) || /^\s*</.test(rest)) {
-        text = rest.trim();
-        continue;
-      }
-    }
-    const klass = CLASS_PREFIX.exec(text);
-    if (klass !== null) {
-      text = text.slice(klass[0].length).trim();
-      continue;
-    }
-    const foreign = FOREIGN_PREFIX.exec(text);
-    if (foreign !== null) {
-      const rest = text.slice(foreign[0].length).trim();
-      if (foreign[2] !== void 0 || structuredReason(rest) !== "") {
-        text = rest;
-        continue;
-      }
-    }
-    break;
-  }
-  return stripRequestId(text.replace(/\s+/g, " ")).trim();
-}
-var HOST_GUIDANCE_TAILS = [
-  /(?:^|\s+)Pick another model in the Bot's settings\.?\s*$/i,
-  /(?:^|\s+)Pick a permission preset for this Session\.?\s*$/i
-];
-var dropHostGuidance = (text) => {
-  for (const tail of HOST_GUIDANCE_TAILS) {
-    if (tail.test(text)) return text.replace(tail, "").trim();
-  }
-  return text;
-};
-var RAW_JSON_PAYLOAD = /^(?:(?:HTTP\s*)?\d{3}(?::\s*|\s+))?(?:\{|\[(?:\s*\{|\s*"|\s*\]))/i;
-function extractLocalAgentDetail(message) {
-  const stripped = message.trim();
-  for (const pattern of LOCAL_AGENT_DETAIL_WRAPPERS) {
-    const match = pattern.exec(stripped);
-    if (match === null) continue;
-    const [, prefix, inner] = match;
-    let cleanedInner = dropHostGuidance(extractEmbeddedReason(inner) || inner.trim().replace(/\s+/g, " "));
-    if (HTML_TAG.test(cleanedInner)) cleanedInner = stripHtmlTags(cleanedInner);
-    if (cleanedInner === "" || RAW_JSON_PAYLOAD.test(cleanedInner)) return prefix.replace(/:\s*$/, "").trim();
-    return `${prefix}${cleanedInner}`.replace(/\s+/g, " ").trim();
-  }
-  return null;
-}
-var GENERIC_NOISE_MESSAGE = /^(?:(?:http\s*)?\d{3}(?:\s*[:\-–]\s*|\s+)?)?(?:bad request|invalid request|payload too large|request entity too large|content too large|internal server error|bad gateway|service unavailable|gateway timeout|forbidden|unauthorized|not found|too many requests|status code(?:\s*\(no body\))?|request failed|the model call failed|unknown error|error)\.?$/i;
-function extractFailureReason(raw, { code, max = PROVIDER_REASON_MAX } = {}) {
-  if (typeof raw !== "string") return "";
-  const text = raw.trim();
-  if (text === "") return "";
-  let extracted;
-  if (LOCAL_AGENT_HOST_REASON_CODES.has(code)) {
-    const withoutCode = typeof code === "string" ? text.replace(new RegExp(`^${escapeRegExp(code)}(?:\\s+\\d{3})?\\s*:\\s*`), "").trim() : text;
-    extracted = extractLocalAgentDetail(withoutCode) ?? extractEmbeddedReason(withoutCode, { code });
-  } else {
-    extracted = extractEmbeddedReason(text, { code });
-  }
-  if (extracted === "" || RAW_JSON_PAYLOAD.test(extracted) || GENERIC_NOISE_MESSAGE.test(extracted) || /^\d{3}\s+status\s+code\b(?:\s*\(no body\))?$/i.test(extracted)) return "";
-  return max !== false && extracted.length > max ? `${extracted.slice(0, max - 1).trimEnd()}…` : extracted;
-}
-
-// src/client/diagnostics.js
-init_i18n();
-var MAX = 30;
-var REPEAT_MS = 5 * 60 * 1e3;
-var entries = [];
-var noted = /* @__PURE__ */ new WeakSet();
-var markNoted = (error) => {
-  if (error !== null && typeof error === "object") noted.add(error);
-  return error;
-};
-function noteClientError(where, error) {
-  if (error !== null && typeof error === "object") {
-    if (noted.has(error)) return;
-    noted.add(error);
-  }
-  const message = String(error?.message ?? error ?? "error").slice(0, 300);
-  const code = typeof error?.code === "string" ? error.code : void 0;
-  const text = `${where}: ${message}`;
-  const now3 = Date.now();
-  const last = entries.at(-1);
-  if (last && last.text === text && now3 - last.time < REPEAT_MS) {
-    last.time = now3;
-    last.count = (last.count ?? 1) + 1;
-    return;
-  }
-  entries.push({ time: now3, level: "error", text, ...code ? { code } : {} });
-  if (entries.length > MAX) entries.splice(0, entries.length - MAX);
-}
-var quietly = (where) => (error) => noteClientError(where, error);
-var clearClientErrors = () => {
-  entries.length = 0;
-};
-var clientErrors = () => entries.map((entry) => entry.count > 1 ? { ...entry, text: `${entry.text} (×${entry.count})` } : { ...entry });
-function clientFacts() {
-  return {
-    surface: globalThis.dsBotApp ? "DS Bot Desktop" : globalThis.dsBotPlugins ? "DS Bot Web" : window.dshDesktop ? "DSH Desktop" : "DSH Web",
-    language: language(),
-    userAgent: navigator.userAgent
-  };
-}
-var HOST_REASON_CODES = LOCAL_AGENT_HOST_REASON_CODES;
-function extractProviderReason(raw, code, status) {
-  if (isAuthLikeFailure(code, status) || typeof raw !== "string") return "";
-  const extracted = extractFailureReason(raw, { code, max: false });
-  if (extracted === "") return "";
-  const text = HOST_REASON_CODES.has(code) ? localAgentHostText(extracted) : extracted;
-  return text.length > PROVIDER_REASON_MAX ? `${text.slice(0, PROVIDER_REASON_MAX - 1).trimEnd()}…` : text;
-}
-var knownFailure = (code) => Object.hasOwn(FAILURE_SHORT_LABELS, code ?? "") ? t(FAILURE_SHORT_LABELS[code]) : void 0;
-function failureLabel(code, message, status) {
-  if (isAuthLikeFailure(code, status)) return knownFailure("AUTH");
-  return knownFailure(code) ?? (message || code || t("Unknown error"));
-}
-function failureLabelWithStatus(code, status, message) {
-  const authLike = isAuthLikeFailure(code, status);
-  const base = authLike ? knownFailure("AUTH") : knownFailure(code) ?? (extractProviderReason(message, code, status) || message || code || t("Unknown error"));
-  if (status === void 0 || status === null || status === "") return base;
-  const codeText = String(status);
-  return base.includes(`(${codeText})`) ? base : `${base} (${codeText})`;
-}
-var URL_LIMIT = 7e3;
-var WHAT_MAX = 2e3;
-var PASTE_NOTE = "DS Bot copied the diagnostics to the clipboard. Paste them here.";
-var REST_NOTE = "The recent errors do not fit in the link. DS Bot copied the diagnostics to the clipboard: paste them below this line.";
-function issueUrl(base, { what = "", diagnostics }) {
-  const text = what.trim().slice(0, WHAT_MAX);
-  const title = text.split("\n")[0].slice(0, 80);
-  const build = (body) => `${base}?${new URLSearchParams({ template: "bug.yml", ...title ? { title } : {}, ...text ? { what: text } : {}, diagnostics: body })}`;
-  const full2 = build(diagnostics);
-  if (full2.length <= URL_LIMIT) return { url: full2, inline: true };
-  const facts2 = build(`${diagnostics.split("\n\n")[0]}
-
-${REST_NOTE}`);
-  return { url: facts2.length <= URL_LIMIT ? facts2 : build(PASTE_NOTE), inline: false };
-}
-
 // src/client/rpc-error.js
 var DELIVERY_PHASE = Object.freeze({
   NOT_DELIVERED: "not-delivered",
@@ -35541,6 +36281,7 @@ function classifyRpcFailure(error) {
 
 // src/client/api.js
 init_i18n();
+init_diagnostics();
 var ROUTE = "api/bot";
 var REFUSALS = /* @__PURE__ */ new Set([
   "bot/refused",
@@ -46011,6 +46752,7 @@ function dropSession(tabKey, sessionId) {
 }
 
 // src/client/team-core/actions.js
+init_diagnostics();
 init_i18n();
 init_text();
 function sectionFoldWrites() {
@@ -48122,7 +48864,7 @@ var VSCODE_DEFAULTS = { dark: "#1e1e1e", light: "#ffffff", accent: "#4d6bfe" };
 var channels = (hex) => [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16));
 var toHex = (rgb) => `#${rgb.map((value) => Math.round(Math.min(255, Math.max(0, value))).toString(16).padStart(2, "0")).join("")}`;
 var distance = (a, b2) => Math.max(...channels(a).map((value, index) => Math.abs(value - channels(b2)[index])));
-var anchorOf = (color, mode) => {
+var anchorOf2 = (color, mode) => {
   const [toText, toBg] = [distance(color, mode.text), distance(color, mode.bg)];
   if (Math.min(toText, toBg) > 24) return void 0;
   return toText <= toBg ? "text" : "bg";
@@ -48139,7 +48881,7 @@ function followBasics(mode, change) {
     const mean = known.reduce((sum, value) => sum + value, 0) / known.length;
     next[key] = toHex(at3.map((value, index) => newBg[index] + (value ?? mean) * (newText[index] - newBg[index])));
   }
-  const [user, userText] = [anchorOf(mode.user, mode), anchorOf(mode.userText, mode)];
+  const [user, userText] = [anchorOf2(mode.user, mode), anchorOf2(mode.userText, mode)];
   if (user !== userText || user === void 0) {
     if (user !== void 0) next.user = next[user];
     if (userText !== void 0) next.userText = next[userText];
@@ -72482,6 +73224,7 @@ setBlueprintRenderer(BlueprintCard);
 
 // src/client/error-boundary.js
 var import_react49 = require("react");
+init_diagnostics();
 init_i18n();
 var HAS_COMPONENT = typeof import_react49.Component === "function";
 var BaseComponent = HAS_COMPONENT ? import_react49.Component : class {
@@ -80730,6 +81473,7 @@ init_icons();
 init_overlay_hooks();
 init_deep_view();
 init_deep_view_blocks();
+init_diagnostics();
 var TOKEN_URL = "https://github.com/settings/personal-access-tokens/new";
 function ConnectorMark({ connector }) {
   const Mark = MARKS[connector.id];
@@ -83620,605 +84364,6 @@ function peekEarlierPage(sessionId) {
   return entries3?.[0]?.page ?? null;
 }
 
-// src/shared/learning-answer.js
-var answerKeepsCard = (failure) => failure?.code !== "bot/stale";
-var failedAnswers = /* @__PURE__ */ new Map();
-var failedAnswerListeners = /* @__PURE__ */ new Set();
-var failedAnswersRev = 0;
-var failedAnswersVersion = () => failedAnswersRev;
-var notifyFailedAnswers = () => {
-  failedAnswersRev += 1;
-  for (const listener of failedAnswerListeners) listener();
-};
-var subscribeFailedAnswers = (listener) => {
-  if (typeof listener !== "function") return () => {
-  };
-  failedAnswerListeners.add(listener);
-  return () => {
-    failedAnswerListeners.delete(listener);
-  };
-};
-function failedLearningProposalsForBot(botId) {
-  if (!botId || failedAnswers.size === 0) return [];
-  const out = [];
-  for (const entry of failedAnswers.values()) {
-    if (entry?.proposal && entry.proposal.botId === botId) out.push(entry.proposal);
-  }
-  return out;
-}
-function mergeLearningProposals(proposals = [], settled = [], failedProposals = []) {
-  const pendingIds = /* @__PURE__ */ new Set();
-  for (const entry of proposals) if (entry?.id) pendingIds.add(entry.id);
-  const visible = [];
-  const seenIds = /* @__PURE__ */ new Set();
-  for (const entry of settled) {
-    if (!entry || entry.id && pendingIds.has(entry.id)) continue;
-    visible.push(entry);
-    if (entry.id) seenIds.add(entry.id);
-  }
-  for (const entry of proposals) {
-    if (!entry) continue;
-    visible.push(entry);
-    if (entry.id) seenIds.add(entry.id);
-  }
-  for (const entry of failedProposals) {
-    if (!entry || entry.id && seenIds.has(entry.id)) continue;
-    visible.push(entry);
-    if (entry.id) seenIds.add(entry.id);
-  }
-  return visible;
-}
-
-// src/client/btw-model.js
-function seqNum(value) {
-  const seq = value !== null && typeof value === "object" ? value.seq : value;
-  if (typeof seq === "bigint") return Number(seq);
-  return typeof seq === "number" && Number.isFinite(seq) ? seq : void 0;
-}
-function turnClosed(turn) {
-  return seqNum(turn?.end) !== void 0;
-}
-function anchorOf2(card) {
-  if (card == null || card.anchorSeq == null) return void 0;
-  return seqNum(card.anchorSeq);
-}
-function turnContaining(seq, turns2) {
-  let closed;
-  let closedStart = -Infinity;
-  let open;
-  let openStart = -Infinity;
-  for (const turn of turns2.values()) {
-    const start = seqNum(turn?.start);
-    if (start === void 0 || seq < start) continue;
-    const end = seqNum(turn?.end);
-    if (end !== void 0) {
-      if (seq > end || start < closedStart) continue;
-      closed = turn;
-      closedStart = start;
-      continue;
-    }
-    if (start < openStart) continue;
-    open = turn;
-    openStart = start;
-  }
-  return closed ?? open;
-}
-function turnStartedBy(seq, turns2) {
-  let best;
-  let bestStart = -Infinity;
-  for (const turn of turns2.values()) {
-    const start = seqNum(turn?.start);
-    if (start === void 0 || start > seq || start < bestStart) continue;
-    best = turn;
-    bestStart = start;
-  }
-  return best;
-}
-function owningTurn(card, turns2) {
-  if (!turns2 || typeof turns2.values !== "function") return void 0;
-  const anchor = anchorOf2(card);
-  if (anchor !== void 0) return turnContaining(anchor, turns2);
-  const at3 = seqNum(card?.atSeq);
-  if (at3 === void 0) return void 0;
-  return turnStartedBy(at3, turns2);
-}
-function sameTurn(owner, turn) {
-  if (!owner || !turn) return false;
-  if (typeof owner.turn === "number" && typeof turn.turn === "number") return owner.turn === turn.turn;
-  return owner === turn;
-}
-function dockCards(cards, facts2) {
-  const turns2 = facts2?.turns;
-  return (Array.isArray(cards) ? cards : []).filter((card) => {
-    const owner = owningTurn(card, turns2);
-    return owner === void 0 || !turnClosed(owner);
-  });
-}
-function tailCards(cards, turn, turns2) {
-  if (!turn || !turnClosed(turn) || !turns2) return [];
-  return (Array.isArray(cards) ? cards : []).filter((card) => sameTurn(owningTurn(card, turns2), turn));
-}
-function sessionCards(roster, sessionId) {
-  if (!roster?.ready || roster.roomsById?.[sessionId]) return [];
-  const bot = roster.byId?.[sessionId];
-  if (!bot) return [];
-  const cards = roster.btwCards?.[bot.id];
-  return (Array.isArray(cards) ? cards : []).filter((card) => card?.partId === sessionId);
-}
-function partChain(bot) {
-  return [...bot?.parts ?? [], bot?.sessionId].filter((id) => typeof id === "string" && id !== "");
-}
-function partIndexOf(bot, sessionId, cursor) {
-  if (Number.isInteger(cursor?.part)) return cursor.part;
-  return partChain(bot).indexOf(sessionId) - 1;
-}
-function rowTurn(item) {
-  return typeof item?.turn === "number" && Number.isInteger(item.turn) ? item.turn : void 0;
-}
-function rowSeq(item) {
-  return seqNum(item?.seq ?? item?.atSeq);
-}
-function segmentsOf(items) {
-  const segments = [];
-  let current2 = null;
-  const close = () => {
-    if (current2) segments.push(current2);
-    current2 = null;
-  };
-  for (const item of items) {
-    if (item?.kind === "divider") {
-      close();
-      segments.push({ kind: "divider", items: [item] });
-      continue;
-    }
-    const turn = rowTurn(item);
-    if (!current2 || current2.turn !== turn) {
-      close();
-      current2 = { kind: "rows", items: [], turn, startSeq: void 0 };
-    }
-    current2.items.push(item);
-    const seq = rowSeq(item);
-    if (seq !== void 0 && (current2.startSeq === void 0 || seq < current2.startSeq)) current2.startSeq = seq;
-  }
-  close();
-  return segments;
-}
-function segmentAt(seq, content) {
-  let best;
-  let bestSeq = Infinity;
-  for (const segment of content) {
-    for (const item of segment.items) {
-      const row = rowSeq(item);
-      if (row === void 0 || row < seq || row >= bestSeq) continue;
-      best = segment;
-      bestSeq = row;
-    }
-  }
-  return best;
-}
-function segmentStartedBy(seq, content) {
-  let best;
-  let bestStart = -Infinity;
-  for (const segment of content) {
-    const start = segment.startSeq;
-    if (start === void 0 || start > seq || start < bestStart) continue;
-    best = segment;
-    bestStart = start;
-  }
-  return best;
-}
-function cardTurn(card) {
-  if (card == null || typeof card !== "object") return void 0;
-  const value = "turn" in card ? card.turn : card.atTurn;
-  return typeof value === "number" && Number.isInteger(value) ? value : void 0;
-}
-function segmentByTurn(turn, content) {
-  let match;
-  for (const segment of content) if (segment.turn === turn) match = segment;
-  return match;
-}
-function ownerSegment(card, content) {
-  const turn = cardTurn(card);
-  if (turn !== void 0) return segmentByTurn(turn, content);
-  const anchor = anchorOf2(card);
-  if (anchor !== void 0) return segmentAt(anchor, content);
-  const at3 = seqNum(card?.atSeq);
-  if (at3 === void 0) return void 0;
-  return segmentStartedBy(at3, content);
-}
-var btwRow = (card) => ({ kind: "btw", card });
-function withBtwRows(items, cards) {
-  const list = Array.isArray(items) ? items : [];
-  const pending = (Array.isArray(cards) ? cards : []).filter((card) => card && card.id !== void 0 && card.id !== null);
-  if (pending.length === 0) return list;
-  const segments = segmentsOf(list);
-  const content = segments.filter((segment) => segment.kind === "rows");
-  let floor;
-  for (const segment of content) {
-    if (segment.startSeq === void 0) continue;
-    if (floor === void 0 || segment.startSeq < floor) floor = segment.startSeq;
-  }
-  const buckets = /* @__PURE__ */ new Map();
-  const aside = [];
-  for (const card of pending) {
-    const owner = ownerSegment(card, content);
-    if (owner) {
-      const bucket = buckets.get(owner) ?? [];
-      bucket.push(card);
-      buckets.set(owner, bucket);
-      continue;
-    }
-    if (cardTurn(card) !== void 0) {
-      aside.push(card);
-      continue;
-    }
-    const at3 = seqNum(card?.atSeq);
-    if (floor !== void 0 && at3 !== void 0 && at3 < floor) continue;
-    aside.push(card);
-  }
-  if (content.length === 0) return [...list, ...aside.map(btwRow)];
-  const out = [];
-  for (const segment of segments) {
-    out.push(...segment.items);
-    const bucket = buckets.get(segment);
-    if (bucket) for (const card of bucket) out.push(btwRow(card));
-  }
-  for (const card of aside) out.push(btwRow(card));
-  return out;
-}
-
-// src/client/transcript-compaction.js
-init_text();
-var GAP_MS = 18e5;
-var EVENT_TOOLS = new Set("message_bot,delegate_work,ask_back,answer_work,cancel_work,note_bot,stop_bot,create_bot,update_bot,create_group,update_group,delete_group,post_to_group,read_group_chat,bot_remember,bot_forget,remember,forget,wait_for_script,tool_search".split(","));
-var CARD_TOOLS = new Set("group_relay,ask_user,request_secret,request_connector,mail_send,ask_user_question,show_view,browser_handoff,computer_handoff,open_canvas,open_reader".split(","));
-var FOLD_EVENTS = new Set("update,resume,retry,continue,schedule,report,request,reply,stopped,cancelled,note,ask_back,answer".split(","));
-var FOLD_RELAYS = new Set("goal,lookup,missed,admin-passed,resumed,cut,approval,working,folder,schedule,stopped,done".split(","));
-var MEM_OK = /^(?:Saved to|Updated in|Removed from|Already in) /;
-var GRP_OK = /^(?:Created group|Updated|Nothing changed in|Deleted|Posted in) "([^"]+)"/;
-var REQ_ID_TAIL = /\s*[([]\s*(?:request[-_ ]?id|x-request-id)\s*[:=]\s*[^\])]+[)\]]\s*$/i;
-var isCua = (n) => n === "cua" || n === "cua_run_code" || n?.startsWith("cua_driver_native__") === true;
-var isDone = (c) => c?.kind === "tool-result" || c?.phase === "result";
-var hasGap = (a, b2, g) => Number.isFinite(a) && Number.isFinite(b2) && b2 - a >= g;
-var unseenAt = (v, ts) => typeof v?.seen === "number" && Number.isFinite(ts) && ts > v.seen && ts <= v.entered;
-var rowTime = (r) => Number.isFinite(r?.time) ? r.time : r?.reply?.time;
-var normErrMsg = (raw) => typeof raw === "string" ? raw.replace(REQ_ID_TAIL, "").replace(/\s+/g, " ").trim() : "";
-var hashText = (s) => {
-  let a = 2166136261;
-  let b2 = 2654435761;
-  for (let i = 0; i < s.length; i += 1) {
-    const ch = s.charCodeAt(i);
-    a = Math.imul(a ^ ch, 16777619) >>> 0;
-    b2 = Math.imul(b2 ^ ch, 2246822507) >>> 0;
-  }
-  return `${a.toString(36)}_${b2.toString(36)}`;
-};
-function walkCalls(root) {
-  if (!root || typeof root !== "object") return [];
-  const out = [];
-  const seen = /* @__PURE__ */ new Set();
-  const st2 = Array.isArray(root.computerGroup) ? [...root.computerGroup].reverse() : [root];
-  while (st2.length > 0) {
-    const c = st2.pop();
-    if (!c || typeof c !== "object" || seen.has(c.callId ?? c)) continue;
-    seen.add(c.callId ?? c);
-    out.push(c);
-    if (Array.isArray(c.subCalls)) for (let i = c.subCalls.length - 1; i >= 0; i -= 1) st2.push(c.subCalls[i]);
-  }
-  return out;
-}
-var findBot = (roster, ref) => ref && roster ? roster.byId?.[ref] ?? roster.bots?.find((b2) => typeof b2?.name === "string" && b2.name.toLowerCase() === String(ref).toLowerCase()) : void 0;
-function isEventOnlyTool(block, roster, sid, turn) {
-  if (!block || typeof block !== "object" || roster?.exchangeTurns && sid && isHiddenTurn(roster, sid, turn ?? block.turn)) return false;
-  let vis = 0;
-  for (const c of walkCalls(block)) {
-    const n = toolName(c);
-    if (CARD_TOOLS.has(n) || isCua(n)) return false;
-    if (!EVENT_TOOLS.has(n)) {
-      if (!isDone(c)) return false;
-      continue;
-    }
-    if (!isDone(c) || c.isError === true) return false;
-    const { text: arg } = toolArgs(c);
-    const res = contentText(c.content);
-    if (n === "create_bot") {
-      if (findBot(roster, arg("name"))) vis += 1;
-    } else if (n === "update_bot") {
-      if (!res.startsWith("Updated ")) return false;
-      if (findBot(roster, arg("name")) || findBot(roster, arg("bot")) || !arg("bot") && roster?.byId?.[sid]) vis += 1;
-    } else if (n === "read_group_chat") {
-      if (roster?.rooms?.some((r) => r?.name === arg("group"))) vis += 1;
-    } else if (n.endsWith("_group") || n === "post_to_group") {
-      if (!GRP_OK.test(res)) return false;
-      vis += 1;
-    } else if (n.includes("remember") || n.includes("forget")) {
-      if (!MEM_OK.test(res)) return false;
-      vis += 1;
-    } else vis += 1;
-  }
-  return vis > 0;
-}
-var isFoldSessionEv = (r, roster, sid) => Boolean(r && typeof r === "object" && (r.kind === "event" ? FOLD_EVENTS.has(r.eventKind) && !(r.eventKind === "schedule" && typeof r.fullText === "string" && r.fullText.trim() !== "") : r.kind === "tool" && isEventOnlyTool(r.block, roster, sid, r.turn)));
-function learningProposalTurn(proposal, turns2) {
-  const settled = proposal?.outcome !== void 0;
-  if (!Number.isFinite(proposal?.at) || typeof turns2?.values !== "function") return void 0;
-  const lastBy = (time) => {
-    let found;
-    for (const location2 of turns2.values()) {
-      const end = location2?.end?.time;
-      if (location2?.status !== "closed" || !Number.isFinite(end) || end > time) continue;
-      if (found === void 0 || end > found.end.time || end === found.end.time && location2.turn > found.turn) found = location2;
-    }
-    return found;
-  };
-  return (lastBy(proposal.at) ?? lastBy(settled ? proposal.settledAt ?? proposal.at : Infinity))?.turn;
-}
-function deriveTurnsFromRows(rows2) {
-  const turns2 = /* @__PURE__ */ new Map();
-  const bounds = /* @__PURE__ */ new Map();
-  for (const r of rows2) {
-    if (!r || typeof r !== "object") continue;
-    if (r.kind === "turn-tail" && r.turnInfo && Number.isInteger(r.turnInfo.turn)) {
-      turns2.set(r.turnInfo.turn, r.turnInfo);
-      continue;
-    }
-    if (!Number.isInteger(r.turn)) continue;
-    let entry = bounds.get(r.turn);
-    if (!entry) {
-      entry = { turn: r.turn, minSeq: void 0, maxSeq: void 0, minTime: void 0, maxTime: void 0, closed: false };
-      bounds.set(r.turn, entry);
-    }
-    if (Number.isFinite(r.seq)) {
-      if (entry.minSeq === void 0 || r.seq < entry.minSeq) entry.minSeq = r.seq;
-      if (entry.maxSeq === void 0 || r.seq > entry.maxSeq) entry.maxSeq = r.seq;
-    }
-    if (Array.isArray(r.seqs)) {
-      for (const s of r.seqs) {
-        if (!Number.isFinite(s)) continue;
-        if (entry.minSeq === void 0 || s < entry.minSeq) entry.minSeq = s;
-        if (entry.maxSeq === void 0 || s > entry.maxSeq) entry.maxSeq = s;
-      }
-    }
-    const ts = rowTime(r);
-    if (Number.isFinite(ts)) {
-      if (entry.minTime === void 0 || ts < entry.minTime) entry.minTime = ts;
-      if (entry.maxTime === void 0 || ts > entry.maxTime) entry.maxTime = ts;
-    }
-    if (r.kind === "turn-tail") entry.closed = true;
-  }
-  for (const entry of bounds.values()) {
-    if (turns2.has(entry.turn)) continue;
-    if (entry.minSeq === void 0 && entry.maxSeq === void 0 && entry.maxTime === void 0) continue;
-    const startSeq = entry.minSeq ?? entry.maxSeq;
-    const endSeq = entry.maxSeq ?? entry.minSeq;
-    if (entry.closed) {
-      turns2.set(entry.turn, {
-        turn: entry.turn,
-        status: "closed",
-        ...startSeq !== void 0 ? { start: { seq: startSeq, ...entry.minTime !== void 0 ? { time: entry.minTime } : {} } } : {},
-        end: {
-          ...endSeq !== void 0 ? { seq: endSeq } : {},
-          ...entry.maxTime !== void 0 ? { time: entry.maxTime } : {}
-        }
-      });
-    } else if (startSeq !== void 0) {
-      turns2.set(entry.turn, {
-        turn: entry.turn,
-        status: "open",
-        start: { seq: startSeq, ...entry.minTime !== void 0 ? { time: entry.minTime } : {} }
-      });
-    }
-  }
-  return turns2;
-}
-function visibleTurnTailSet(rows2, roster, sessionId, knownTurns = null) {
-  if (!Array.isArray(rows2) || !roster || !sessionId || roster.roomsById?.[sessionId]) return null;
-  const bot = roster.byId?.[sessionId];
-  if (!bot) return null;
-  const rawBtw = !roster?.ready ? null : roster.btwCards?.[bot.id];
-  const btwCards = Array.isArray(rawBtw) ? rawBtw.filter((card) => card && card.partId === sessionId) : [];
-  const onCurrentPart = currentPart(bot) === sessionId;
-  const rawLearning = onCurrentPart && Array.isArray(roster.learning?.[bot.id]) ? roster.learning[bot.id] : [];
-  const rawSettled = onCurrentPart && Array.isArray(roster.learningSettled?.[bot.id]) ? roster.learningSettled[bot.id] : [];
-  const rawFailed = onCurrentPart ? failedLearningProposalsForBot(bot.id) : [];
-  const learningCards = rawLearning.length > 0 || rawSettled.length > 0 || rawFailed.length > 0 ? mergeLearningProposals(rawLearning, rawSettled, rawFailed) : [];
-  if (btwCards.length === 0 && learningCards.length === 0) return null;
-  const turns2 = knownTurns && typeof knownTurns.values === "function" && knownTurns.size > 0 ? knownTurns : deriveTurnsFromRows(rows2);
-  const visible = /* @__PURE__ */ new Set();
-  for (const card of btwCards) {
-    if (turns2.size > 0) {
-      const owner = owningTurn(card, turns2);
-      if (owner && turnClosed(owner) && Number.isInteger(owner.turn)) visible.add(owner.turn);
-      continue;
-    }
-    const explicitTurn = Number.isInteger(card.turn) ? card.turn : Number.isInteger(card.atTurn) ? card.atTurn : void 0;
-    if (explicitTurn !== void 0) visible.add(explicitTurn);
-    else return "all";
-  }
-  for (const proposal of learningCards) {
-    if (turns2.size > 0) {
-      const targetTurn = learningProposalTurn(proposal, turns2);
-      if (targetTurn !== void 0) visible.add(targetTurn);
-      continue;
-    }
-    if (Number.isInteger(proposal?.turn)) visible.add(proposal.turn);
-    else return "all";
-  }
-  return visible.size > 0 ? visible : null;
-}
-function isInvisible(r, classic, showThinking, visibleTurnTails = null) {
-  if (!r) return true;
-  if (r.kind === "turn-tail") {
-    if (visibleTurnTails === "all") return false;
-    return !(visibleTurnTails !== null && Number.isInteger(r.turn) && visibleTurnTails.has(r.turn));
-  }
-  if (!classic && (r.kind === "compaction" || r.kind === "context")) return true;
-  if (!classic && r.kind === "tool" && !walkCalls(r.block).some((c) => {
-    const n = toolName(c);
-    return EVENT_TOOLS.has(n) || CARD_TOOLS.has(n) || isCua(n);
-  })) return r.block?.kind === "tool-result";
-  return r.kind === "assistant" && (r.texts?.length ?? 0) === 0 && (r.images?.length ?? 0) === 0 && !(showThinking && ((r.activity?.length ?? 0) > 0 || r.reasoning !== ""));
-}
-function turnErrorSignature(e) {
-  if (!e || typeof e !== "object") return "unknown\0\0";
-  const c = typeof e.code === "string" ? e.code.trim() : "";
-  const s = e.status != null && e.status !== "" ? String(e.status) : "";
-  const reason = shouldShowProviderReason(c, e.status, e.message) ? extractProviderReason(e.message, c, e.status) : "";
-  const detail = reason !== "" ? reason : (() => {
-    const m = normErrMsg(e.message);
-    return m !== "" ? `h:${hashText(m)}` : "";
-  })();
-  return `${c}\0${s}\0${detail}`;
-}
-var groupFailureSignature = (r) => !r || typeof r !== "object" ? "" : `${r.botId ?? ""}\0${turnErrorSignature({ code: r.code, status: r.status, message: r.text })}`;
-var isFoldableRelay = (r) => Boolean(r && typeof r === "object" && FOLD_RELAYS.has(r.kind) && !(r.kind === "done" && r.changes !== void 0) && !(r.kind === "schedule" && isScheduleChangeText(r.text)));
-var isFoldableChatEventRow = (r) => Boolean(r && typeof r === "object" && (r.kind === "event" && FOLD_EVENTS.has(r.role) && !(r.role === "schedule" && (typeof r.text === "string" && r.text.trim() !== "" || typeof r.fullText === "string" && r.fullText.trim() !== "")) || r.kind === "relay" && isFoldableRelay(r.reply)));
-function collectRun(list, start, { gap = GAP_MS, skip, keep, match }) {
-  const run2 = [list[start]];
-  const bridged = [];
-  let lastTs = rowTime(list[start]);
-  let cur = start + 1;
-  while (cur < list.length) {
-    let p = cur;
-    const step = [];
-    if (skip) while (p < list.length && skip(list[p], lastTs)) {
-      if (!keep || keep(list[p])) step.push(list[p]);
-      p += 1;
-    }
-    const next = list[p];
-    const ts = rowTime(next);
-    if (next && !hasGap(lastTs, ts, gap) && match(next, ts)) {
-      bridged.push(...step);
-      run2.push(next);
-      if (Number.isFinite(ts)) lastTs = ts;
-      cur = p + 1;
-    } else break;
-  }
-  return { run: run2, bridged, lastTs, end: cur - 1 };
-}
-function compactSessionRows(rows2, { classic = false, roster = null, sessionId = "", showThinking = false, firstUnreadKey = null, separatorGapMs = GAP_MS, turns: turns2 = null } = {}) {
-  if (!Array.isArray(rows2) || rows2.length === 0) return rows2;
-  const visibleTurnTails = visibleTurnTailSet(rows2, roster, sessionId, turns2);
-  const inv = (r) => isInvisible(r, classic, showThinking, visibleTurnTails);
-  const isUnread = (r) => firstUnreadKey !== null && r?.key === firstUnreadKey;
-  const hostFailure = sessionId ? roster?.byId?.[sessionId]?.failures?.[sessionId] : void 0;
-  const errOf = (r) => hostFailure !== void 0 && hostFailure.turn === r?.turn ? { ...r.error, ...hostFailure } : r?.error;
-  const afterErr = [];
-  let changed = false;
-  for (let i = 0; i < rows2.length; i += 1) {
-    const row = rows2[i];
-    if (row?.kind !== "turn-error") {
-      afterErr.push(row);
-      continue;
-    }
-    const sig = turnErrorSignature(errOf(row));
-    const { run: run2, bridged, end } = collectRun(rows2, i, {
-      gap: separatorGapMs,
-      skip: (r, lastTs) => !isUnread(r) && (inv(r) || r?.kind === "event" && (r.eventKind === "continue" || r.eventKind === "retry") && !hasGap(lastTs, rowTime(r), separatorGapMs)),
-      keep: (r) => r?.kind !== "event",
-      match: (r) => !isUnread(r) && r.kind === "turn-error" && turnErrorSignature(errOf(r)) === sig
-    });
-    if (run2.length > 1) {
-      changed = true;
-      const latest = run2[run2.length - 1];
-      afterErr.push({ ...latest, repeatCount: run2.length, ...isUnread(row) && latest.key !== firstUnreadKey ? { unreadHere: true } : {} }, ...bridged);
-      i = end;
-    } else afterErr.push(row);
-  }
-  if (classic) return changed ? afterErr : rows2;
-  const afterEv = [];
-  for (let i = 0; i < afterErr.length; i += 1) {
-    const row = afterErr[i];
-    if (!isFoldSessionEv(row, roster, sessionId)) {
-      afterEv.push(row);
-      continue;
-    }
-    const { run: run2, bridged, lastTs, end } = collectRun(afterErr, i, {
-      gap: separatorGapMs,
-      skip: (r) => !isUnread(r) && inv(r),
-      match: (r) => !isUnread(r) && isFoldSessionEv(r, roster, sessionId)
-    });
-    if (run2.length >= 2) {
-      changed = true;
-      afterEv.push({ kind: "event-group", key: `event-group:${run2[0].key}`, items: run2, time: run2[0].time, endTime: lastTs ?? run2[0].time, ...isUnread(run2[0]) ? { unreadHere: true } : {} }, ...bridged);
-      i = end;
-    } else afterEv.push(row);
-  }
-  const out = afterEv.slice();
-  for (let i = 0; i < out.length; i += 1) {
-    const row = out[i];
-    if (row?.kind !== "assistant" || row.streaming || !Number.isInteger(row.turn) || (row.texts?.length ?? 0) === 0 && (row.images?.length ?? 0) === 0) continue;
-    let p = i + 1;
-    while (p < out.length && !isUnread(out[p]) && inv(out[p])) p += 1;
-    const next = out[p];
-    if (next?.kind === "changes" && next.turn === row.turn && !isUnread(next) && !hasGap(row.time, next.time, separatorGapMs)) {
-      changed = true;
-      const groupTime = Number.isFinite(row.time) ? row.time : next.time;
-      out[p] = { ...next, attachedToAssistant: true, ...Number.isFinite(groupTime) ? { groupTime } : {} };
-    }
-  }
-  return changed ? out : rows2;
-}
-function compactRelayList(list, o) {
-  if (!Array.isArray(list) || list.length === 0) return list;
-  const pass1 = [];
-  let changed = false;
-  let unreadFail = false;
-  for (let i = 0; i < list.length; i += 1) {
-    const cur = list[i];
-    if (o.visit && !unreadFail && cur?.kind !== "divider" && unseenAt(o.visit, rowTime(cur))) unreadFail = true;
-    if (!o.isFail(cur)) {
-      pass1.push(cur);
-      continue;
-    }
-    const sig = groupFailureSignature(cur.reply);
-    const { run: run2, lastTs, end } = collectRun(list, i, {
-      gap: o.gap,
-      match: (r, ts) => o.isFail(r) && !(o.visit && !unreadFail && unseenAt(o.visit, ts)) && groupFailureSignature(r.reply) === sig
-    });
-    if (run2.length > 1) {
-      changed = true;
-      pass1.push(o.mergeFail(cur, run2[run2.length - 1], run2.length, lastTs));
-      i = end;
-    } else pass1.push(cur);
-  }
-  const out = [];
-  let unreadEv = false;
-  for (let i = 0; i < pass1.length; i += 1) {
-    const cur = pass1[i];
-    if (o.visit && !unreadEv && cur?.kind !== "divider" && unseenAt(o.visit, rowTime(cur))) unreadEv = true;
-    if (!o.isEv(cur)) {
-      out.push(cur);
-      continue;
-    }
-    const { run: run2, lastTs, end } = collectRun(pass1, i, {
-      gap: o.gap,
-      match: (r, ts) => o.isEv(r) && !(o.visit && !unreadEv && unseenAt(o.visit, ts))
-    });
-    if (run2.length >= 2) {
-      changed = true;
-      out.push(o.group(run2, lastTs));
-      i = end;
-    } else out.push(cur);
-  }
-  return changed ? out : list;
-}
-var compactChatRows = (rows2, { visit = null, separatorGapMs = GAP_MS } = {}) => compactRelayList(rows2, {
-  visit,
-  gap: separatorGapMs,
-  isFail: (r) => r?.kind === "relay" && r.reply?.kind === "failed",
-  isEv: isFoldableChatEventRow,
-  mergeFail: (a, b2, repeatCount, end) => ({ ...b2, reply: { ...b2.reply, repeatCount }, time: rowTime(a) ?? rowTime(b2), end: end ?? rowTime(b2) }),
-  group: (items, end) => ({ kind: "event-group", items, time: rowTime(items[0]), end: end ?? rowTime(items[0]) })
-});
-var compactGroupReplies = (stacked, { separatorGapMs = GAP_MS } = {}) => compactRelayList(stacked, {
-  gap: separatorGapMs,
-  isFail: (e) => e?.reply?.kind === "failed",
-  isEv: (e) => isFoldableRelay(e?.reply),
-  mergeFail: (_a, b2, repeatCount) => ({ ...b2, reply: { ...b2.reply, repeatCount } }),
-  group: (items) => ({ kind: "event-group", index: items[0].index, items })
-});
-
 // src/client/goal-model.js
 init_i18n();
 var REPORTED = /* @__PURE__ */ new Set(["reported", "done"]);
@@ -84328,6 +84473,7 @@ var import_react72 = require("react");
 init_text();
 init_icons();
 init_motion();
+init_diagnostics();
 init_i18n();
 init_deep_view();
 var OFFICIAL = "deepseek-official";
@@ -84990,6 +85136,8 @@ init_icons();
 init_motion();
 init_text();
 init_scroll_fade();
+init_transcript_compaction();
+init_transcript_compaction();
 var ROLE_PREFIX = { stopped: "Stopped by", cancelled: "Cancelled by", note: "Note from", ask_back: "Question from", answer: "Answer from", reply: "Reply from" };
 var GROUP_ACTION_RE = /^(Created group|Updated|Nothing changed in|Deleted|Posted in) "([^"]+)"/;
 var MEMORY_SAVED = /^(Saved to|Updated in|Removed from) /;
@@ -85901,6 +86049,7 @@ var import_react74 = require("react");
 init_i18n();
 init_icons();
 init_text();
+init_btw_model();
 init_deep_view();
 var EMPTY_TURN_FACTS2 = { turns: void 0, openTurn: void 0 };
 var EMPTY_CARDS = [];
@@ -86767,7 +86916,9 @@ init_text();
 init_icons();
 init_i18n();
 init_motion();
+init_transcript_compaction();
 init_scroll_fade();
+init_btw_model();
 init_overlay_hooks();
 init_popup_ownership();
 var useNullUi = () => null;
@@ -89041,6 +89192,7 @@ function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork, useHel
 // src/client/activity-row.js
 var import_react77 = require("react");
 var import_react_dom14 = require("react-dom");
+init_diagnostics();
 init_motion();
 init_text();
 init_i18n();
@@ -89540,6 +89692,8 @@ init_text();
 init_icons();
 init_motion();
 init_i18n();
+init_diagnostics();
+init_diagnostics();
 init_overlay_hooks();
 var MAX_COLLAPSE_RETRIES = 3;
 function useMarkedUnread(id, active2, marked2, actions) {
@@ -91989,6 +92143,7 @@ function ErrorToast({ useUi, actions }) {
 
 // src/client/feedback.js
 var import_react82 = require("react");
+init_diagnostics();
 init_i18n();
 init_motion();
 var FeedbackIcon = () => (0, import_react82.createElement)(
@@ -113256,6 +113411,7 @@ var import_react117 = require("react");
 init_icons();
 init_collapse();
 init_controls();
+init_diagnostics();
 init_i18n();
 init_enter_key();
 var PAGES = /* @__PURE__ */ new Set(["overview", "account", "general", "shortcuts", "appearance", "models", "local-agents", "bot-models", "deepseek-services", "bots", "groups", "schedules", "connectors", "plugins", "im", "phone", "api", "computer", "browser", "web-search", "capabilities", "secrets", "usage", "about", "privacy", "feedback"]);
@@ -119013,6 +119169,7 @@ function ReleaseNotesDialog({
 
 // src/client/overlay-boundary.js
 var import_react124 = require("react");
+init_diagnostics();
 init_i18n();
 var OverlayBoundary = class extends import_react124.Component {
   state = { failed: false, wasActive: this.props.active !== false, reset: this.props.reset };
@@ -120682,97 +120839,9 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{disp
 @media (prefers-reduced-motion:reduce){.bt-island,.bt-pill-swap>*,.bt-goal-segs i,.bt-goal-chev svg{transition:none!important}.bt-goal-panel,.bt-apv-panel{animation:none}}
 `;
 
-// src/shared/learning-card-model.js
-function proposalPlacement(proposal, turns2) {
-  const settled = proposal?.outcome !== void 0;
-  if (!Number.isFinite(proposal?.at) || typeof turns2?.values !== "function") return { kind: settled ? "none" : "dock" };
-  const lastBy = (time) => {
-    let found;
-    for (const location2 of turns2.values()) {
-      const end = location2?.end?.time;
-      if (location2?.status !== "closed" || !Number.isFinite(end) || end > time) continue;
-      if (found === void 0 || end > found.end.time || end === found.end.time && location2.turn > found.turn) found = location2;
-    }
-    return found;
-  };
-  const turn = (lastBy(proposal.at) ?? lastBy(settled ? proposal.settledAt ?? proposal.at : Infinity))?.turn;
-  if (turn === void 0) return { kind: settled ? "none" : "dock" };
-  return { kind: "turn", turn };
-}
-function fileLines(text) {
-  const body = String(text ?? "").replace(/\n+$/, "");
-  return body === "" ? [] : body.split("\n");
-}
-function editLines(text) {
-  return typeof text === "string" ? text.split(/\r?\n/) : [];
-}
-function agentEditRows(edit) {
-  return [
-    ...(edit.op === "add" ? [] : editLines(edit.old)).map((line) => ({ kind: "removed", line })),
-    ...(edit.op === "remove" ? [] : editLines(edit.text)).map((line) => ({ kind: "added", line }))
-  ];
-}
-var DIFF_CELLS = 25e4;
-function lineDiff(before, after) {
-  const a = fileLines(before);
-  const b2 = fileLines(after);
-  let start = 0;
-  while (start < a.length && start < b2.length && a[start] === b2[start]) start++;
-  let tail = 0;
-  while (tail < a.length - start && tail < b2.length - start && a[a.length - 1 - tail] === b2[b2.length - 1 - tail]) tail++;
-  const midA = a.slice(start, a.length - tail);
-  const midB = b2.slice(start, b2.length - tail);
-  const rows2 = b2.slice(0, start).map((line, index) => ({ kind: "same", line, number: index + 1 }));
-  const added = (j) => ({ kind: "added", line: midB[j], number: start + j + 1 });
-  if (midA.length * midB.length > DIFF_CELLS) {
-    rows2.push(...midA.map((line) => ({ kind: "removed", line })), ...midB.map((_, j) => added(j)));
-  } else {
-    const keep = Array.from({ length: midA.length + 1 }, () => new Array(midB.length + 1).fill(0));
-    for (let i2 = midA.length - 1; i2 >= 0; i2--) {
-      for (let j2 = midB.length - 1; j2 >= 0; j2--) {
-        keep[i2][j2] = midA[i2] === midB[j2] ? keep[i2 + 1][j2 + 1] + 1 : Math.max(keep[i2 + 1][j2], keep[i2][j2 + 1]);
-      }
-    }
-    let i = 0;
-    let j = 0;
-    while (i < midA.length || j < midB.length) {
-      if (i < midA.length && j < midB.length && midA[i] === midB[j]) {
-        rows2.push({ kind: "same", line: midB[j], number: start + j + 1 });
-        i++;
-        j++;
-      } else if (i < midA.length && (j === midB.length || keep[i + 1][j] >= keep[i][j + 1])) {
-        rows2.push({ kind: "removed", line: midA[i] });
-        i++;
-      } else {
-        rows2.push(added(j));
-        j++;
-      }
-    }
-  }
-  const offset = b2.length - tail;
-  rows2.push(...b2.slice(offset).map((line, index) => ({ kind: "same", line, number: offset + index + 1 })));
-  return rows2;
-}
-var withoutEntry = (state, key) => {
-  if (!(key in state)) return state;
-  const next = { ...state };
-  delete next[key];
-  return next;
-};
-function answerFailure(record, proposal, failure) {
-  if (!answerKeepsCard(failure)) return withoutEntry(record, proposal.id);
-  return { ...record, [proposal.id]: { proposal, error: failure?.message ?? String(failure) } };
-}
-function proposalCards({ proposals = [], settled = [], failures = {} }) {
-  const visible = [...settled.filter((entry) => !proposals.some((proposal) => proposal.id === entry.id)), ...proposals];
-  for (const entry of Object.values(failures)) {
-    if (!proposals.some((proposal) => proposal.id === entry.proposal.id) && !visible.some((proposal) => proposal.id === entry.proposal.id)) visible.push(entry.proposal);
-  }
-  return visible.sort((a, b2) => (a.at ?? 0) - (b2.at ?? 0));
-}
-
 // src/client/learning-state.js
 var import_react128 = require("react");
+init_learning_answer();
 init_text();
 var MAX_FAILED_ANSWERS = 128;
 var recordFailedAnswer = (proposal, failure) => {
@@ -120809,6 +120878,7 @@ function usePendingLearning(sessionId, useRoster) {
 
 // src/client/learning-card.js
 var import_react129 = require("react");
+init_learning_card_model();
 init_text();
 init_i18n();
 init_icons();
@@ -121041,6 +121111,7 @@ var LEARNING_CSS = `
 
 // src/client/task-board.js
 var import_react130 = require("react");
+init_diagnostics();
 init_text();
 init_i18n();
 var OPEN2 = ["active", "review", "blocked"];
@@ -126454,6 +126525,7 @@ var SIDE_APP_CSS = `
 
 // src/client/request-registry.js
 init_text();
+init_learning_answer();
 var VALID_SCOPES = /* @__PURE__ */ new Set(["any", "dm", "room"]);
 var EMPTY_OBJ2 = Object.freeze({});
 var EMPTY_LIST = Object.freeze([]);
@@ -136489,6 +136561,7 @@ registerLocalePack("fr", { dict: FR, hostErrors: HOST_ERRORS_FR, dsh: DSH_FR });
 registerLocalePack("de", { dict: DE, hostErrors: HOST_ERRORS_DE, dsh: DSH_DE });
 
 // src/client/command-actions.js
+init_diagnostics();
 init_icons();
 init_i18n();
 init_new_part_syntax();
@@ -138031,6 +138104,7 @@ var import_react163 = require("react");
 init_text();
 init_worker_result();
 init_i18n();
+init_diagnostics();
 var inject = ["sessions", "uiWorkspace", "uiConversation", "uiSession", "slots", "theme", "layout"];
 var WINDOWS = globalThis.navigator?.userAgentData?.platform === "Windows" || String(globalThis.navigator?.platform ?? "").startsWith("Win");
 var SuppressTakeover = () => (0, import_react163.createElement)("span", { "data-bt-suppress-takeover": "", hidden: true });

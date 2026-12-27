@@ -4,6 +4,7 @@
 //   2. Group runs of >= 2 consecutive quiet system/collaboration events into one `event-group`.
 //   3. Attach a same-turn DM `changes` row to its owning assistant reply as one changes group.
 import { failedLearningProposalsForBot, mergeLearningProposals } from '../shared/learning-answer.js'
+import { proposalPlacement } from '../shared/learning-card-model.js'
 import { owningTurn, turnClosed } from './btw-model.js'
 import { extractProviderReason, shouldShowProviderReason } from './diagnostics.js'
 import { contentText, currentPart, isHiddenTurn, isScheduleChangeText, toolArgs, toolName } from './text.js'
@@ -81,19 +82,13 @@ const isFoldSessionEv = (r, roster, sid) => Boolean(r && typeof r === 'object' &
     : r.kind === 'tool' && isEventOnlyTool(r.block, roster, sid, r.turn)
 ))
 
+export const isWorkerWaiting = w => w?.status === 'needs_input' || w?.status === 'blocked'
+export const isVisibleWorkerReceipt = w => Boolean(w?.report) && !isWorkerWaiting(w)
+  && (!w.delivery || w.delivery === 'direct' || ['failed', 'needs_verification', 'partial', 'stopped'].includes(w.status))
+
 function learningProposalTurn(proposal, turns) {
-  const settled = proposal?.outcome !== undefined
-  if (!Number.isFinite(proposal?.at) || typeof turns?.values !== 'function') return undefined
-  const lastBy = (time) => {
-    let found
-    for (const location of turns.values()) {
-      const end = location?.end?.time
-      if (location?.status !== 'closed' || !Number.isFinite(end) || end > time) continue
-      if (found === undefined || end > found.end.time || (end === found.end.time && location.turn > found.turn)) found = location
-    }
-    return found
-  }
-  return (lastBy(proposal.at) ?? lastBy(settled ? proposal.settledAt ?? proposal.at : Infinity))?.turn
+  const placement = proposalPlacement(proposal, turns)
+  return placement.kind === 'turn' ? placement.turn : undefined
 }
 
 function deriveTurnsFromRows(rows) {
@@ -156,9 +151,9 @@ function deriveTurnsFromRows(rows) {
 }
 
 // Identifies closed turn numbers whose `turn-tail` row currently owns a visible
-// BTW or Learning card (including client-retained failed Learning answers) so
-// compaction never collapses/reorders rows across them and virtual scroll preserves
-// non-zero heights for them.
+// BTW, Worker receipt, or Learning card (including client-retained failed Learning
+// answers) so compaction never collapses/reorders rows across them and virtual scroll
+// preserves non-zero heights for them.
 export function visibleTurnTailSet(rows, roster, sessionId, knownTurns = null) {
   if (!Array.isArray(rows) || !roster || !sessionId || roster.roomsById?.[sessionId]) return null
   const bot = roster.byId?.[sessionId]
@@ -172,12 +167,21 @@ export function visibleTurnTailSet(rows, roster, sessionId, knownTurns = null) {
   const learningCards = (rawLearning.length > 0 || rawSettled.length > 0 || rawFailed.length > 0)
     ? mergeLearningProposals(rawLearning, rawSettled, rawFailed)
     : []
-  if (btwCards.length === 0 && learningCards.length === 0) return null
+  const workerTurns = []
+  if (Array.isArray(bot.workers)) {
+    for (const worker of bot.workers) {
+      if (!worker || (worker.resultSessionId ?? worker.parentSessionId) !== sessionId) continue
+      if (worker.resultTurn === null || !isVisibleWorkerReceipt(worker)) continue
+      const turn = worker.resultTurn ?? worker.parentTurn
+      if (Number.isInteger(turn)) workerTurns.push(turn)
+    }
+  }
+  if (btwCards.length === 0 && learningCards.length === 0 && workerTurns.length === 0) return null
 
   const turns = (knownTurns && typeof knownTurns.values === 'function' && knownTurns.size > 0)
     ? knownTurns
     : deriveTurnsFromRows(rows)
-  const visible = new Set()
+  const visible = new Set(workerTurns)
   for (const card of btwCards) {
     if (turns.size > 0) {
       const owner = owningTurn(card, turns)

@@ -79,7 +79,7 @@ const anchorSessionOf = anchor => (
 
 const baseTurnTailKey = key => (
   typeof key === 'string' && key.startsWith('turn-tail:')
-    ? key.replace(/:(?:btw|learning)$/, '')
+    ? key.replace(/:(?:btw|learning|worker)$/, '')
     : key
 )
 
@@ -263,7 +263,8 @@ function anchorOffsetForElement(el, anchor) {
     anchor?.kind === 'vrow'
     && el
     && !el.hasAttribute?.('data-bt-vrow')
-    && !el.hasAttribute?.('data-bt-row-key')
+    && anchor.msgKey
+    && el.getAttribute?.('data-bt-message-id') === anchor.msgKey
     && Number.isFinite(anchor.msgOffset)
   ) {
     return anchor.msgOffset

@@ -1624,7 +1624,7 @@ function turnFactsSignature(facts) {
 
 const baseTurnTailKey = key => (
   typeof key === 'string' && key.startsWith('turn-tail:')
-    ? key.replace(/:(?:btw|learning)$/, '')
+    ? key.replace(/:(?:btw|learning|worker)$/, '')
     : key
 )
 
@@ -1632,7 +1632,7 @@ const TurnTailRow = memo(function TurnTailRow({ row, sessionId, useRoster, actio
   if (typeof actions?.turnFacts !== 'function' || typeof actions?.watchTurns !== 'function') return null
   return h(Fragment, null,
     h(BtwTurnTail, { turn: row.turnInfo, sessionId, useRoster, actions, rowKey: rowKey ? `${rowKey}:btw` : undefined, facts: turnFacts }),
-    h(WorkerTurnTail, { turn: row.turnInfo, sessionId, useRoster, actions }),
+    h(WorkerTurnTail, { turn: row.turnInfo, sessionId, useRoster, actions, rowKey: rowKey ? `${rowKey}:worker` : undefined }),
     h(LearningTurnTail, { turn: row.turnInfo, sessionId, useRoster, actions, rowKey: rowKey ? `${rowKey}:learning` : undefined, facts: turnFacts }))
 })
 

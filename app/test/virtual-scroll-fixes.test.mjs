@@ -4051,3 +4051,34 @@ test('PR #4710 R11 review: mounted tool/turn-tail height mismatch never triggers
     }
   }
 })
+
+test('PR #4710 post-Router review: visibleTurnTailSet includes visible WorkerTurnTail receipts and preserves compaction/height', async () => {
+  const { visibleTurnTailSet, compactSessionRows } = await import('../../ds-bot/src/client/transcript-compaction.js')
+  const sid = 'bot-worker-tail'
+  const rows = [
+    { key: 'err-1', kind: 'turn-error', turn: 1, error: { message: 'rate limit' }, time: 1000 },
+    { key: 'turn-tail:1', kind: 'turn-tail', turn: 1, turnInfo: { turn: 1, status: 'closed', end: { seq: 5, time: 1100 } } },
+    { key: 'err-2', kind: 'turn-error', turn: 2, error: { message: 'rate limit' }, time: 2000 },
+    { key: 'turn-tail:2', kind: 'turn-tail', turn: 2, turnInfo: { turn: 2, status: 'closed', end: { seq: 9, time: 2100 } } },
+  ]
+  const rosterWithVisibleWorker = {
+    ready: true,
+    byId: {
+      [sid]: {
+        id: sid,
+        sessionId: sid,
+        workers: [
+          // Turn 1 has a visible direct worker receipt -> turn-tail:1 MUST be visible!
+          { id: 'w-1', parentSessionId: sid, parentTurn: 1, resultSessionId: sid, resultTurn: 1, status: 'completed', delivery: 'direct', report: { summary: 'Done' } },
+          // Turn 2 has a waiting worker -> NOT rendered in WorkerTurnTail (rendered in WorkerQuestionTail), so turn-tail:2 stays invisible!
+          { id: 'w-2', parentSessionId: sid, parentTurn: 2, resultSessionId: sid, resultTurn: 2, status: 'needs_input', delivery: 'direct', report: { summary: 'Need info' } },
+        ],
+      },
+    },
+  }
+  const visible = visibleTurnTailSet(rows, rosterWithVisibleWorker, sid)
+  assert.ok(visible instanceof Set && visible.has(1), 'visible WorkerTurnTail receipt on Turn 1 must be included in visibleTurnTailSet')
+  assert.equal(visible.has(2), false, 'waiting worker on Turn 2 must not mark turn-tail:2 visible')
+  const compacted = compactSessionRows(rows, { roster: rosterWithVisibleWorker, sessionId: sid, visibleTurnTails: visible })
+  assert.equal(compacted.filter(r => r.kind === 'turn-error').length, 2, 'visible WorkerTurnTail on Turn 1 must prevent err-1 and err-2 from collapsing across it')
+})
