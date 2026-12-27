@@ -463,12 +463,17 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
   const fnCall = Function.prototype.call
   const reflectApply = Reflect.apply
   const mapSet = fnCall.bind(Map.prototype.set)
+  const mapHas = fnCall.bind(Map.prototype.has)
   const mapDelete = fnCall.bind(Map.prototype.delete)
   const mapForEach = fnCall.bind(Map.prototype.forEach)
+  const getMapSize = fnCall.bind(Object.getOwnPropertyDescriptor(Map.prototype, 'size').get)
   const wmGet = fnCall.bind(WeakMap.prototype.get)
   const wmSet = fnCall.bind(WeakMap.prototype.set)
   const wmHas = fnCall.bind(WeakMap.prototype.has)
   const wmDelete = fnCall.bind(WeakMap.prototype.delete)
+  const wsHas = fnCall.bind(WeakSet.prototype.has)
+  const wsAdd = fnCall.bind(WeakSet.prototype.add)
+  const strSlice = fnCall.bind(String.prototype.slice)
   const getOwnPropDesc = Object.getOwnPropertyDescriptor
   const defineProp = Object.defineProperty
   const setProtoOf = Object.setPrototypeOf
@@ -489,24 +494,32 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
   // instrumented async functions) so rejections handled via .catch() or try { await } catch {}
   // never trigger false lateErrors after script return, while unhandled rejections (including
   // adoption through Promise.resolve().then() / new Promise()) still surface accurately.
+  const MAX_LATE_ERRORS = 64
+  const MAX_LATE_ERROR_CHARS = 4096
   const trackedPromises = new WeakMap()
+  const wrappedAsyncFns = new WeakSet()
   const unhandledLateRejections = new Map()
+  let droppedLateRejections = 0
   let scriptReturned = false
   let internalObserverDepth = 0
   const reflectConstruct = Reflect.construct
   const speciesSymbol = Symbol.species
 
+  function clipLateReason(str) {
+    return str.length > MAX_LATE_ERROR_CHARS ? strSlice(str, 0, MAX_LATE_ERROR_CHARS) + '…' : str
+  }
+
   function formatLateReason(reason) {
     try {
-      if (typeof reason === 'string') return reason
+      if (typeof reason === 'string') return clipLateReason(reason)
       if (reason !== null && typeof reason === 'object') {
         const desc = getOwnPropDesc(reason, 'message')
-        if (desc && typeof desc.value === 'string' && desc.value.length > 0) return desc.value
+        if (desc && typeof desc.value === 'string' && desc.value.length > 0) return clipLateReason(desc.value)
         const msg = reason.message
-        if (typeof msg === 'string' && msg.length > 0) return msg
+        if (typeof msg === 'string' && msg.length > 0) return clipLateReason(msg)
       }
       if (reason === undefined) return 'Tool call failed'
-      return origString(reason)
+      return clipLateReason(origString(reason))
     } catch {
       return 'Tool call failed'
     }
@@ -515,13 +528,18 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
   function trackPromise(p) {
     if (p === null || (typeof p !== 'object' && typeof p !== 'function')) return p
     if (wmHas(trackedPromises, p)) return p
-    const node = { hasHandler: false }
+    const node = { hasHandler: false, dropped: false }
     wmSet(trackedPromises, p, node)
     internalObserverDepth++
     try {
       callPromiseThen(p, undefined, function observeLateRejection(reason) {
         if (!node.hasHandler && scriptReturned) {
-          mapSet(unhandledLateRejections, p, formatLateReason(reason))
+          if (mapHas(unhandledLateRejections, p) || getMapSize(unhandledLateRejections) < MAX_LATE_ERRORS) {
+            mapSet(unhandledLateRejections, p, formatLateReason(reason))
+          } else if (!node.dropped) {
+            node.dropped = true
+            droppedLateRejections += 1
+          }
         }
       })
     } catch {
@@ -537,6 +555,7 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
     if (arguments.length >= 2) {
       return trackPromise(reflectApply(fn, undefined, methodArgs))
     }
+    if (typeof fn !== 'function' || wsHas(wrappedAsyncFns, fn)) return fn
     const wrapped = {
       f() {
         return trackPromise(reflectApply(fn, this, arguments))
@@ -546,6 +565,7 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
       defineProp(wrapped, 'name', { value: fn.name, configurable: true })
       defineProp(wrapped, 'length', { value: fn.length, configurable: true })
     } catch {}
+    wsAdd(wrappedAsyncFns, wrapped)
     return wrapped
   }
 
@@ -587,14 +607,18 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
 
   defineProp(OrigPromise.prototype, 'then', {
     value: function then(onFulfilled, onRejected) {
+      const child = callPromiseThen(this, onFulfilled, onRejected)
       if (this !== null && (typeof this === 'object' || typeof this === 'function')) {
         const node = wmGet(trackedPromises, this)
         if (node) {
           node.hasHandler = true
+          if (node.dropped) {
+            node.dropped = false
+            if (droppedLateRejections > 0) droppedLateRejections -= 1
+          }
           mapDelete(unhandledLateRejections, this)
         }
       }
-      const child = callPromiseThen(this, onFulfilled, onRejected)
       return trackPromise(child)
     },
     writable: true,
@@ -1096,9 +1120,10 @@ ${DESCRIBE_TOOL_SOURCE}
       const fields = { __proto__: null }
       let length = 0
       mapForEach(unhandledLateRejections, (msg) => {
-        fields[length++] = msg
+        if (length < MAX_LATE_ERRORS) fields[length++] = msg
       })
       fields.length = length
+      fields.dropped = droppedLateRejections
       return fields
     },
     // Four fields per write, one after the other, on an object without a prototype: reading them
@@ -2479,10 +2504,15 @@ function runEvaluation(quickjs, frame, onDone) {
     }
   }
 
+  const MAX_LATE_ERRORS_READ = 65
+  const MAX_LATE_ERROR_CHARS = 4096
+  const MAX_LATE_ERRORS_TOTAL_BYTES = 256 * 1024
+
   function readLateErrors() {
     if (!helpers || !helpers.getLateErrors) return []
     readingStoreOps = true
-    try { rt.setMemoryLimit(-1) } catch {}
+    const readHeapLimit = heapBytes > 0 ? readMemoryUsedBytes(rt) + ERROR_READ_HEAP_BYTES : -1
+    try { rt.setMemoryLimit(readHeapLimit) } catch {}
     try {
       const res = ctx.callFunction(helpers.getLateErrors, ctx.undefined)
       if (res.error) {
@@ -2492,16 +2522,36 @@ function runEvaluation(quickjs, frame, onDone) {
       const fieldsH = res.value
       try {
         const lengthH = ctx.getProp(fieldsH, 'length')
-        const length = ctx.typeof(lengthH) === 'number' ? ctx.getNumber(lengthH) : 0
+        const rawLength = ctx.typeof(lengthH) === 'number' ? ctx.getNumber(lengthH) : 0
         lengthH.dispose()
+        const droppedH = ctx.getProp(fieldsH, 'dropped')
+        const rawDropped = ctx.typeof(droppedH) === 'number' ? ctx.getNumber(droppedH) : 0
+        droppedH.dispose()
+        const totalRecorded = Math.max(0, Math.floor(rawLength))
+        const count = Math.min(totalRecorded, MAX_LATE_ERRORS_READ)
+        let omitted = Math.max(0, Math.floor(rawDropped)) + (totalRecorded - count)
         const out = []
-        for (let i = 0; i < length; i++) {
+        let totalBytes = 0
+        for (let i = 0; i < count; i++) {
           const itemH = ctx.getProp(fieldsH, i)
           try {
-            if (ctx.typeof(itemH) === 'string') out.push(ctx.getString(itemH))
+            if (ctx.typeof(itemH) === 'string') {
+              const raw = ctx.getString(itemH)
+              const clipped = raw.length > MAX_LATE_ERROR_CHARS ? `${raw.slice(0, MAX_LATE_ERROR_CHARS)}…` : raw
+              const bytes = Buffer.byteLength(clipped, 'utf8')
+              if (totalBytes + bytes > MAX_LATE_ERRORS_TOTAL_BYTES) {
+                omitted += count - i
+                break
+              }
+              totalBytes += bytes
+              out.push(clipped)
+            }
           } finally {
             itemH.dispose()
           }
+        }
+        if (omitted > 0) {
+          out.push(`... and ${omitted} more unhandled rejection(s)`)
         }
         return out
       } finally {
@@ -2575,7 +2625,7 @@ function runEvaluation(quickjs, frame, onDone) {
     }
 
     let { ops: storeOps, error: storeOpsError } = readStoreOps()
-    const lateErrors = readLateErrors()
+    let lateErrors = readLateErrors()
     if (readError) {
       if (readError instanceof ValueTooLargeError && storeOps.length > 0) {
         returnValue = `[code-mode: return value omitted because it exceeded the ${MAX_VALUE_BYTES}-byte IPC frame limit]`
@@ -2585,7 +2635,7 @@ function runEvaluation(quickjs, frame, onDone) {
       }
     }
 
-    function buildDoneFrame(retVal, hasRet, ops, opsErr) {
+    function buildDoneFrame(retVal, hasRet, ops, opsErr, errs = lateErrors) {
       let header
       let buffers = []
       if (ops.length > 0) {
@@ -2616,7 +2666,7 @@ function runEvaluation(quickjs, frame, onDone) {
         header = { type: 'done', hasReturn: false }
       }
       if (opsErr) header.storeOpsError = opsErr
-      if (lateErrors.length > 0) header.lateErrors = lateErrors
+      if (errs.length > 0) header.lateErrors = errs
       if (activeTimers.size > 0) header.droppedTimers = activeTimers.size
       if (lastSettled) header.settled = lastSettled
       return { header, buffers }
@@ -2625,17 +2675,25 @@ function runEvaluation(quickjs, frame, onDone) {
     const hasReturn = returnValue !== undefined
     let parts
     try {
-      const built = buildDoneFrame(returnValue, hasReturn, storeOps, storeOpsError)
+      const built = buildDoneFrame(returnValue, hasReturn, storeOps, storeOpsError, lateErrors)
       parts = encodeCheckedFrame(built.header, built.buffers)
     } catch (err) {
       if (storeOps.length === 0) {
         finishWithHostError('program', `Return value exceeds IPC frame limit: ${err instanceof Error ? err.message : String(err)}`)
         return
       }
-      // Measure storeOps first so valid store() commits survive when returnValue pushes
-      // the combined done frame past MAX_HEADER_BYTES or MAX_SLOTS_BYTES (32 MiB).
+      // Measure storeOps first so valid store() commits survive when returnValue or lateErrors
+      // pushes the combined done frame past MAX_HEADER_BYTES or MAX_SLOTS_BYTES (32 MiB).
       try {
-        const storeOnly = buildDoneFrame(undefined, false, storeOps, storeOpsError)
+        let storeOnly = buildDoneFrame(undefined, false, storeOps, storeOpsError, lateErrors)
+        if (!frameFitsLimits(storeOnly.header, storeOnly.buffers).fits && lateErrors.length > 0) {
+          lateErrors = [`${lateErrors.length} unhandled rejection(s) omitted to fit IPC frame limit`]
+          storeOnly = buildDoneFrame(undefined, false, storeOps, storeOpsError, lateErrors)
+          if (!frameFitsLimits(storeOnly.header, storeOnly.buffers).fits) {
+            lateErrors = []
+            storeOnly = buildDoneFrame(undefined, false, storeOps, storeOpsError, lateErrors)
+          }
+        }
         if (!frameFitsLimits(storeOnly.header, storeOnly.buffers).fits) {
           storeOps = []
           storeOpsError = storeOpsError || `Store operations exceed IPC frame size limit (${MAX_SLOTS_BYTES} bytes)`

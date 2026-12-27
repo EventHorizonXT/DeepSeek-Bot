@@ -517,6 +517,50 @@ describe('code-mode sandbox host and worker', () => {
     const asyncGenCaught = await start('async function* gen() { yield await tools.save({ n: 13 }) }; gen().next().catch(() => {}); return "ok"')
     assert.equal(asyncGenCaught.lateErrors, undefined)
 
+    const staticBlockUncaught = await start('class C { static { async function bg() { await tools.save({ n: 13 }) } bg() } }; return "ok"')
+    assert.equal(staticBlockUncaught.lateErrors?.length, 1)
+    assert.match(staticBlockUncaught.lateErrors[0], /disk full/)
+
+    const switchCaseUncaught = await start('switch (2) { case 1: async function bg() { await tools.save({ n: 13 }) } break; case 2: bg(); break }; return "ok"')
+    assert.equal(switchCaseUncaught.lateErrors?.length, 1)
+    assert.match(switchCaseUncaught.lateErrors[0], /disk full/)
+
+    const throwingSpeciesLate = await start(`
+      let armed = false
+      class BadSpecies extends Promise {
+        static get [Symbol.species]() { if (armed) throw new Error('species boom'); return Promise }
+      }
+      const p = new BadSpecies((res, rej) => { tools.save({ n: 13 }).then(res, rej) })
+      armed = true
+      try { p.then(() => {}) } catch {}
+      return "ok"
+    `)
+    assert.equal(throwingSpeciesLate.lateErrors?.length, 1)
+    assert.match(throwingSpeciesLate.lateErrors[0], /disk full/)
+
+    // Unbounded late rejections with large strings must stay capped and never drop store() ops.
+    const lateFlood = await start(`
+      store('kept', 'yes', 'must survive late rejection flood')
+      const slow = tools.save({ n: 1 })
+      slow.then(() => {
+        for (let i = 0; i < 100; i++) {
+          Promise.reject('E' + i + ':' + 'x'.repeat(20_000))
+        }
+      })
+      return 'flood-ok'
+    `)
+    assert.equal(lateFlood.status, 'completed', JSON.stringify(lateFlood.error))
+    assert.equal(lateFlood.returnValue, 'flood-ok')
+    assert.equal(lateFlood.storeOps?.length, 1)
+    assert.equal(lateFlood.storeOps[0].key, 'kept')
+    assert.equal(lateFlood.storeOps[0].json, '"yes"')
+    assert.ok(lateFlood.lateErrors && lateFlood.lateErrors.length >= 2 && lateFlood.lateErrors.length <= 65)
+    assert.ok(lateFlood.lateErrors.every(m => m.length <= 4097))
+    const summaryLine = lateFlood.lateErrors.at(-1)
+    const m = /^\.\.\. and (\d+) more unhandled rejection\(s\)$/.exec(summaryLine)
+    assert.ok(m, `expected overflow summary line, got ${JSON.stringify(summaryLine)}`)
+    assert.equal((lateFlood.lateErrors.length - 1) + Number(m[1]), 100)
+
     // Custom [Symbol.species] returning a non-Promise object must not crash .then().
     const customSpecies = await start(`
       class FakeP extends Promise {

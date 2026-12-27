@@ -145,10 +145,45 @@ export function instrumentAsyncFunctions(code) {
       walkStatements(node.body, node.start + 1)
       return
     }
-    if (node.type === 'SwitchCase') {
-      if (node.test) walk(node.test, node)
-      if (Array.isArray(node.consequent) && node.consequent.length > 0) {
-        walkStatements(node.consequent, node.consequent[0].start)
+    if (node.type === 'StaticBlock') {
+      const braceIdx = code.indexOf('{', node.start)
+      if (braceIdx !== -1 && braceIdx < node.end) {
+        walkStatements(node.body, braceIdx + 1)
+      } else {
+        for (const stmt of node.body ?? []) walk(stmt, node)
+      }
+      return
+    }
+    if (node.type === 'SwitchStatement') {
+      if (node.discriminant) walk(node.discriminant, node)
+      const cases = Array.isArray(node.cases) ? node.cases : []
+      // FunctionDeclarations across switch cases hoist to the switch block scope, so collect
+      // all async declarations once and insert idempotent wrappers at every non-empty case entry.
+      const declAsyncByName = new Map()
+      for (const sc of cases) {
+        for (const stmt of sc?.consequent ?? []) {
+          if (stmt && stmt.type === 'FunctionDeclaration' && stmt.id?.name) {
+            declAsyncByName.set(stmt.id.name, Boolean(stmt.async && !stmt.generator))
+          }
+        }
+      }
+      const hoistedNames = []
+      for (const [name, isAsync] of declAsyncByName) {
+        if (isAsync) hoistedNames.push(name)
+      }
+      const assigns = hoistedNames.length > 0
+        ? hoistedNames.map(n => `${n}=${trackFnName}(${n});`).join('')
+        : ''
+      if (assigns) hasAsync = true
+      for (const sc of cases) {
+        if (!sc) continue
+        if (sc.test) walk(sc.test, sc)
+        if (Array.isArray(sc.consequent) && sc.consequent.length > 0) {
+          if (assigns) {
+            edits.push({ pos: sc.consequent[0].start, delLen: 0, text: assigns, order: 0 })
+          }
+          for (const stmt of sc.consequent) walk(stmt, sc)
+        }
       }
       return
     }

@@ -41,7 +41,44 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
   if (typeof Float16Array === 'function') INTRINSIC_TYPED_ARRAYS.Float16Array = Float16Array
   if (typeof BigInt64Array === 'function') INTRINSIC_TYPED_ARRAYS.BigInt64Array = BigInt64Array
   if (typeof BigUint64Array === 'function') INTRINSIC_TYPED_ARRAYS.BigUint64Array = BigUint64Array
-  const taintedBuffers = isTaintedValue ? new WeakSet() : null
+  const taintedBufferRanges = isTaintedValue ? new WeakMap() : null
+
+  function markTaintedBufferRange(buf, start, end) {
+    if (!taintedBufferRanges || !buf) return
+    let ranges = taintedBufferRanges.get(buf)
+    if (!ranges) {
+      ranges = []
+      taintedBufferRanges.set(buf, ranges)
+    }
+    ranges.push([start, end])
+  }
+
+  function isTaintedBufferInput(input) {
+    if (!taintedBufferRanges || input === null || typeof input !== 'object') return false
+    let buf = null
+    let viewStart = 0
+    let viewEnd = 0
+    if (input instanceof ArrayBuffer) {
+      buf = input
+      viewStart = 0
+      viewEnd = input.byteLength
+    } else if (_ArrayBufferIsView(input)) {
+      buf = input.buffer
+      viewStart = input.byteOffset
+      viewEnd = input.byteOffset + input.byteLength
+    }
+    if (!buf) return false
+    const ranges = taintedBufferRanges.get(buf)
+    if (!ranges) return false
+    for (let i = 0; i < ranges.length; i++) {
+      const start = ranges[i][0]
+      const end = ranges[i][1]
+      if ((viewStart < end && viewEnd > start) || (viewStart === viewEnd && viewStart >= start && viewStart < end)) {
+        return true
+      }
+    }
+    return false
+  }
 
   function makeDomError(name, message) {
     const err = new Error(message)
@@ -237,8 +274,8 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     }
     encodeInto(source = '', destination) {
       if (isTaintedValue && (isTaintedValue(source) || isTaintedValue(destination))) {
-        if (taintedBuffers && destination instanceof Uint8Array && destination.buffer) {
-          taintedBuffers.add(destination.buffer)
+        if (taintedBufferRanges && destination instanceof Uint8Array && destination.buffer) {
+          markTaintedBufferRange(destination.buffer, destination.byteOffset, destination.byteOffset + destination.byteLength)
         }
         return { read: makeTainted(), written: makeTainted() }
       }
@@ -349,104 +386,117 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     throw new TypeError('The "input" argument must be an ArrayBuffer or ArrayBufferView.')
   }
 
+  const decState = new WeakMap()
+  function getDecState(self) {
+    const st = decState.get(self)
+    if (!st) throw new TypeError('Illegal invocation')
+    return st
+  }
+  function resetDecStream(st) {
+    st.bomSeen = false
+    st.state = { cp: 0, needed: 0, lower: 0x80, upper: 0xbf }
+    st.utf16LeadByte = -1
+    st.utf16LeadSurrogate = 0
+  }
+  function decodeUtf16Stream(st, bytes, stream, littleEndian) {
+    const out = []
+    const emitError = () => {
+      if (st.fatal) {
+        resetDecStream(st)
+        throw new TypeError('The encoded data was not valid for encoding ' + st.encoding)
+      }
+      out.push('\uFFFD')
+    }
+    const pushUnit = cu => {
+      if (st.utf16LeadSurrogate !== 0) {
+        if (cu >= 0xdc00 && cu <= 0xdfff) {
+          out.push(_StringFromCharCode(st.utf16LeadSurrogate, cu))
+          st.utf16LeadSurrogate = 0
+          return
+        }
+        st.utf16LeadSurrogate = 0
+        emitError()
+      }
+      if (cu >= 0xd800 && cu <= 0xdbff) {
+        st.utf16LeadSurrogate = cu
+      } else if (cu >= 0xdc00 && cu <= 0xdfff) {
+        emitError()
+      } else {
+        out.push(_StringFromCharCode(cu))
+      }
+    }
+    let i = 0
+    if (st.utf16LeadByte !== -1 && bytes.length > 0) {
+      const b0 = st.utf16LeadByte
+      const b1 = bytes[0]
+      st.utf16LeadByte = -1
+      pushUnit(littleEndian ? (b0 | (b1 << 8)) : ((b0 << 8) | b1))
+      i = 1
+    }
+    for (; i + 1 < bytes.length; i += 2) {
+      const b0 = bytes[i]
+      const b1 = bytes[i + 1]
+      pushUnit(littleEndian ? (b0 | (b1 << 8)) : ((b0 << 8) | b1))
+    }
+    if (i < bytes.length) {
+      st.utf16LeadByte = bytes[i]
+    }
+    if (!stream) {
+      if (st.utf16LeadSurrogate !== 0) {
+        st.utf16LeadSurrogate = 0
+        emitError()
+      }
+      if (st.utf16LeadByte !== -1) {
+        st.utf16LeadByte = -1
+        emitError()
+      }
+    }
+    let text = out.join('')
+    if (!st.ignoreBOM && !st.bomSeen && text.length > 0) {
+      st.bomSeen = true
+      if (text.charCodeAt(0) === 0xfeff) text = text.slice(1)
+    }
+    if (!stream) resetDecStream(st)
+    return text
+  }
+
   class TextDecoder {
     constructor(label = 'utf-8', options = {}) {
       const normalized = String(label).replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '').toLowerCase()
+      let encoding
       if (UTF8_LABELS.has(normalized)) {
-        this._encoding = 'utf-8'
+        encoding = 'utf-8'
       } else if (WIN1252_LABELS.has(normalized)) {
-        this._encoding = 'windows-1252'
+        encoding = 'windows-1252'
       } else if (UTF16LE_LABELS.has(normalized)) {
-        this._encoding = 'utf-16le'
+        encoding = 'utf-16le'
       } else if (UTF16BE_LABELS.has(normalized)) {
-        this._encoding = 'utf-16be'
+        encoding = 'utf-16be'
       } else {
         throw new RangeError('The encoding label provided (' + JSON.stringify(String(label)) + ') is invalid.')
       }
       const opts = options && typeof options === 'object' ? options : {}
-      this._fatal = Boolean(opts.fatal)
-      this._ignoreBOM = Boolean(opts.ignoreBOM)
-      this._resetStream()
+      const st = {
+        encoding,
+        fatal: Boolean(opts.fatal),
+        ignoreBOM: Boolean(opts.ignoreBOM),
+        bomSeen: false,
+        state: { cp: 0, needed: 0, lower: 0x80, upper: 0xbf },
+        utf16LeadByte: -1,
+        utf16LeadSurrogate: 0,
+      }
+      decState.set(this, st)
     }
-    _resetStream() {
-      this._bomSeen = false
-      this._state = { cp: 0, needed: 0, lower: 0x80, upper: 0xbf }
-      this._utf16LeadByte = -1
-      this._utf16LeadSurrogate = 0
-    }
-    get encoding() { return this._encoding }
-    get fatal() { return this._fatal }
-    get ignoreBOM() { return this._ignoreBOM }
-    _decodeUtf16(bytes, stream, littleEndian) {
-      const out = []
-      const emitError = () => {
-        if (this._fatal) {
-          this._resetStream()
-          throw new TypeError('The encoded data was not valid for encoding ' + this._encoding)
-        }
-        out.push('\uFFFD')
-      }
-      const pushUnit = cu => {
-        if (this._utf16LeadSurrogate !== 0) {
-          if (cu >= 0xdc00 && cu <= 0xdfff) {
-            out.push(_StringFromCharCode(this._utf16LeadSurrogate, cu))
-            this._utf16LeadSurrogate = 0
-            return
-          }
-          this._utf16LeadSurrogate = 0
-          emitError()
-        }
-        if (cu >= 0xd800 && cu <= 0xdbff) {
-          this._utf16LeadSurrogate = cu
-        } else if (cu >= 0xdc00 && cu <= 0xdfff) {
-          emitError()
-        } else {
-          out.push(_StringFromCharCode(cu))
-        }
-      }
-      let i = 0
-      if (this._utf16LeadByte !== -1 && bytes.length > 0) {
-        const b0 = this._utf16LeadByte
-        const b1 = bytes[0]
-        this._utf16LeadByte = -1
-        pushUnit(littleEndian ? (b0 | (b1 << 8)) : ((b0 << 8) | b1))
-        i = 1
-      }
-      for (; i + 1 < bytes.length; i += 2) {
-        const b0 = bytes[i]
-        const b1 = bytes[i + 1]
-        pushUnit(littleEndian ? (b0 | (b1 << 8)) : ((b0 << 8) | b1))
-      }
-      if (i < bytes.length) {
-        this._utf16LeadByte = bytes[i]
-      }
-      if (!stream) {
-        if (this._utf16LeadSurrogate !== 0) {
-          this._utf16LeadSurrogate = 0
-          emitError()
-        }
-        if (this._utf16LeadByte !== -1) {
-          this._utf16LeadByte = -1
-          emitError()
-        }
-      }
-      let text = out.join('')
-      if (!this._ignoreBOM && !this._bomSeen && text.length > 0) {
-        this._bomSeen = true
-        if (text.charCodeAt(0) === 0xfeff) text = text.slice(1)
-      }
-      if (!stream) this._resetStream()
-      return text
-    }
+    get encoding() { return getDecState(this).encoding }
+    get fatal() { return getDecState(this).fatal }
+    get ignoreBOM() { return getDecState(this).ignoreBOM }
     decode(input, options) {
+      const st = getDecState(this)
       if (isTaintedValue && isTaintedValue(input)) return makeTainted()
-      if (taintedBuffers && input !== null && typeof input === 'object') {
-        const buf = input instanceof ArrayBuffer ? input : (_ArrayBufferIsView(input) ? input.buffer : null)
-        if (buf && taintedBuffers.has(buf)) return makeTainted()
-      }
+      if (isTaintedBufferInput(input)) return makeTainted()
       const stream = Boolean(options && typeof options === 'object' && options.stream)
       const bytes = toByteView(input)
-      if (this._encoding === 'windows-1252') {
+      if (st.encoding === 'windows-1252') {
         const out = new Array(bytes.length)
         for (let i = 0; i < bytes.length; i++) {
           const b = bytes[i]
@@ -454,29 +504,29 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         }
         return out.join('')
       }
-      if (this._encoding === 'utf-16le' || this._encoding === 'utf-16be') {
-        return this._decodeUtf16(bytes, stream, this._encoding === 'utf-16le')
+      if (st.encoding === 'utf-16le' || st.encoding === 'utf-16be') {
+        return decodeUtf16Stream(st, bytes, stream, st.encoding === 'utf-16le')
       }
       let text
       try {
-        text = decodeUtf8Strict(bytes, this._fatal, this._state)
+        text = decodeUtf8Strict(bytes, st.fatal, st.state)
       } catch (err) {
-        this._resetStream()
+        resetDecStream(st)
         throw err
       }
-      if (!stream && this._state.needed > 0) {
-        this._resetStream()
-        if (this._fatal) {
+      if (!stream && st.state.needed > 0) {
+        resetDecStream(st)
+        if (st.fatal) {
           throw new TypeError('The encoded data was not valid for encoding utf-8')
         }
         text += '\uFFFD'
       }
-      if (!this._ignoreBOM && !this._bomSeen && text.length > 0) {
-        this._bomSeen = true
+      if (!st.ignoreBOM && !st.bomSeen && text.length > 0) {
+        st.bomSeen = true
         if (text.charCodeAt(0) === 0xfeff) text = text.slice(1)
       }
       if (!stream) {
-        this._resetStream()
+        resetDecStream(st)
       }
       return text
     }
@@ -881,31 +931,70 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
     return list
   }
 
+  const spState = new WeakMap()
+  const urlState = new WeakMap()
+
+  function getSpState(self) {
+    const st = spState.get(self)
+    if (!st) throw new TypeError('Illegal invocation')
+    return st
+  }
+
+  function getUrlState(self) {
+    const st = urlState.get(self)
+    if (!st) throw new TypeError('Illegal invocation')
+    return st
+  }
+
+  function serializeSearchParams(st) {
+    if ((st.taintedKeys || st.taintedValues) && makeTainted) return makeTainted()
+    const out = []
+    for (let i = 0; i < st.list.length; i++) {
+      out.push(formEncode(st.list[i][0]) + '=' + formEncode(st.list[i][1]))
+    }
+    return out.join('&')
+  }
+
+  function syncSpToUrl(st) {
+    if (st.urlSt) {
+      if (st.taintedKeys || st.taintedValues) {
+        st.urlSt.tainted = true
+        return
+      }
+      const s = serializeSearchParams(st)
+      st.urlSt.query = s ? s : null
+    }
+  }
+
   class URLSearchParams {
     constructor(init = '') {
-      this._list = []
-      this._url = null
-      this._taintedKeys = false
-      this._taintedValues = false
+      const st = {
+        list: [],
+        urlSt: null,
+        taintedKeys: false,
+        taintedValues: false,
+      }
+      spState.set(this, st)
       if (init === undefined || init === null || init === '') return
       if (isTaintedValue && isTaintedValue(init)) {
-        this._taintedKeys = true
-        this._taintedValues = true
+        st.taintedKeys = true
+        st.taintedValues = true
         return
       }
       if (typeof init === 'string') {
-        this._list = parseQueryPairs(init)
-      } else if (init instanceof URLSearchParams) {
-        this._taintedKeys = init._taintedKeys
-        this._taintedValues = init._taintedValues
-        for (let i = 0; i < init._list.length; i++) {
-          this._list.push([init._list[i][0], init._list[i][1]])
+        st.list = parseQueryPairs(init)
+      } else if (spState.has(init)) {
+        const src = spState.get(init)
+        st.taintedKeys = src.taintedKeys
+        st.taintedValues = src.taintedValues
+        for (let i = 0; i < src.list.length; i++) {
+          st.list.push([src.list[i][0], src.list[i][1]])
         }
       } else if (typeof init === 'object' && typeof init[_SymbolIterator] === 'function') {
         for (const pair of init) {
           if (isTaintedValue && isTaintedValue(pair)) {
-            this._taintedKeys = true
-            this._taintedValues = true
+            st.taintedKeys = true
+            st.taintedValues = true
             continue
           }
           if (pair === null || typeof pair !== 'object' || typeof pair[_SymbolIterator] !== 'function') {
@@ -918,15 +1007,15 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
           const keyTainted = Boolean(isTaintedValue && isTaintedValue(items[0]))
           const valTainted = Boolean(isTaintedValue && isTaintedValue(items[1]))
           if (keyTainted) {
-            this._taintedKeys = true
-            this._taintedValues = true
+            st.taintedKeys = true
+            st.taintedValues = true
             continue
           }
           if (valTainted) {
-            this._taintedValues = true
-            this._list.push([toUSVString(items[0]), makeTainted()])
+            st.taintedValues = true
+            st.list.push([toUSVString(items[0]), makeTainted()])
           } else {
-            this._list.push([toUSVString(items[0]), toUSVString(items[1])])
+            st.list.push([toUSVString(items[0]), toUSVString(items[1])])
           }
         }
       } else if (typeof init === 'object') {
@@ -936,142 +1025,139 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
           const k = keys[i]
           const val = init[k]
           if (isTaintedValue && isTaintedValue(k)) {
-            this._taintedKeys = true
-            this._taintedValues = true
+            st.taintedKeys = true
+            st.taintedValues = true
             continue
           }
           const normKey = toUSVString(k)
           if (isTaintedValue && isTaintedValue(val)) {
-            this._taintedValues = true
+            st.taintedValues = true
             dedup.set(normKey, makeTainted())
           } else {
             dedup.set(normKey, toUSVString(val))
           }
         }
-        dedup.forEach((v, k) => { this._list.push([k, v]) })
+        dedup.forEach((v, k) => { st.list.push([k, v]) })
       } else {
-        this._list = parseQueryPairs(String(init))
-      }
-    }
-    _syncUrl() {
-      if (this._url) {
-        if (this._taintedKeys || this._taintedValues) {
-          this._url._tainted = true
-          return
-        }
-        const s = this.toString()
-        this._url._query = s ? s : null
+        st.list = parseQueryPairs(String(init))
       }
     }
     get size() {
-      return this._taintedKeys && makeTainted ? makeTainted() : this._list.length
+      const st = getSpState(this)
+      return st.taintedKeys && makeTainted ? makeTainted() : st.list.length
     }
     append(name, value) {
+      const st = getSpState(this)
       if (arguments.length < 2) throw new TypeError("Failed to execute 'append' on 'URLSearchParams': 2 arguments required.")
       if (isTaintedValue && isTaintedValue(name)) {
-        this._taintedKeys = true
-        this._taintedValues = true
-        this._syncUrl()
+        st.taintedKeys = true
+        st.taintedValues = true
+        syncSpToUrl(st)
         return
       }
       if (isTaintedValue && isTaintedValue(value)) {
-        this._taintedValues = true
-        this._list.push([toUSVString(name), makeTainted()])
-        this._syncUrl()
+        st.taintedValues = true
+        st.list.push([toUSVString(name), makeTainted()])
+        syncSpToUrl(st)
         return
       }
-      this._list.push([toUSVString(name), toUSVString(value)])
-      this._syncUrl()
+      st.list.push([toUSVString(name), toUSVString(value)])
+      syncSpToUrl(st)
     }
     delete(name, value) {
+      const st = getSpState(this)
       if (arguments.length < 1) throw new TypeError("Failed to execute 'delete' on 'URLSearchParams': 1 argument required.")
       if (isTaintedValue && isTaintedValue(name)) {
-        this._list = []
-        this._taintedKeys = true
-        this._taintedValues = true
-        this._syncUrl()
+        st.list = []
+        st.taintedKeys = true
+        st.taintedValues = true
+        syncSpToUrl(st)
         return
       }
       const k = toUSVString(name)
       if (value !== undefined && isTaintedValue && isTaintedValue(value)) {
-        const hadKey = this._list.some(entry => entry[0] === k)
+        const hadKey = st.list.some(entry => entry[0] === k)
         if (!hadKey) {
-          this._syncUrl()
+          syncSpToUrl(st)
           return
         }
-        this._list = this._list.filter(entry => entry[0] !== k)
-        this._taintedKeys = true
-        this._taintedValues = true
-        this._syncUrl()
+        st.list = st.list.filter(entry => entry[0] !== k)
+        st.taintedKeys = true
+        st.taintedValues = true
+        syncSpToUrl(st)
         return
       }
       const hasVal = value !== undefined
       const v = hasVal ? toUSVString(value) : ''
       const next = []
-      for (let i = 0; i < this._list.length; i++) {
-        const entry = this._list[i]
+      for (let i = 0; i < st.list.length; i++) {
+        const entry = st.list[i]
         if (entry[0] === k && (!hasVal || (!isTaintedValue || !isTaintedValue(entry[1])) && entry[1] === v)) continue
         next.push(entry)
       }
-      this._list = next
-      this._syncUrl()
+      st.list = next
+      syncSpToUrl(st)
     }
     get(name) {
+      const st = getSpState(this)
       if (arguments.length < 1) throw new TypeError("Failed to execute 'get' on 'URLSearchParams': 1 argument required.")
       if (isTaintedValue && isTaintedValue(name)) return makeTainted()
       const k = toUSVString(name)
-      for (let i = 0; i < this._list.length; i++) {
-        if (this._list[i][0] === k) return this._list[i][1]
+      for (let i = 0; i < st.list.length; i++) {
+        if (st.list[i][0] === k) return st.list[i][1]
       }
-      return this._taintedKeys && makeTainted ? makeTainted() : null
+      return st.taintedKeys && makeTainted ? makeTainted() : null
     }
     getAll(name) {
+      const st = getSpState(this)
       if (arguments.length < 1) throw new TypeError("Failed to execute 'getAll' on 'URLSearchParams': 1 argument required.")
       if (isTaintedValue && isTaintedValue(name)) return [makeTainted()]
       const k = toUSVString(name)
       const out = []
-      for (let i = 0; i < this._list.length; i++) {
-        if (this._list[i][0] === k) out.push(this._list[i][1])
+      for (let i = 0; i < st.list.length; i++) {
+        if (st.list[i][0] === k) out.push(st.list[i][1])
       }
-      if (out.length === 0 && this._taintedKeys && makeTainted) return [makeTainted()]
+      if (out.length === 0 && st.taintedKeys && makeTainted) return [makeTainted()]
       return out
     }
     has(name, value) {
+      const st = getSpState(this)
       if (arguments.length < 1) throw new TypeError("Failed to execute 'has' on 'URLSearchParams': 1 argument required.")
       if (isTaintedValue && isTaintedValue(name)) return true
       const k = toUSVString(name)
       const hasVal = value !== undefined
       const valTainted = hasVal && Boolean(isTaintedValue && isTaintedValue(value))
       const v = hasVal && !valTainted ? toUSVString(value) : ''
-      for (let i = 0; i < this._list.length; i++) {
-        if (this._list[i][0] === k) {
+      for (let i = 0; i < st.list.length; i++) {
+        if (st.list[i][0] === k) {
           if (!hasVal || valTainted) return true
-          if (isTaintedValue && isTaintedValue(this._list[i][1])) return true
-          if (this._list[i][1] === v) return true
+          if (isTaintedValue && isTaintedValue(st.list[i][1])) return true
+          if (st.list[i][1] === v) return true
         }
       }
-      return this._taintedKeys ? true : false
+      return st.taintedKeys ? true : false
     }
     set(name, value) {
+      const st = getSpState(this)
       if (arguments.length < 2) throw new TypeError("Failed to execute 'set' on 'URLSearchParams': 2 arguments required.")
       if (isTaintedValue && isTaintedValue(name)) {
-        this._taintedKeys = true
-        this._taintedValues = true
+        st.taintedKeys = true
+        st.taintedValues = true
         // A dynamic key may overwrite any existing entry's value at runtime.
-        for (let i = 0; i < this._list.length; i++) {
-          this._list[i][1] = makeTainted()
+        for (let i = 0; i < st.list.length; i++) {
+          st.list[i][1] = makeTainted()
         }
-        this._syncUrl()
+        syncSpToUrl(st)
         return
       }
       const k = toUSVString(name)
       const valTainted = Boolean(isTaintedValue && isTaintedValue(value))
-      if (valTainted) this._taintedValues = true
+      if (valTainted) st.taintedValues = true
       const v = valTainted ? makeTainted() : toUSVString(value)
       let replaced = false
       const next = []
-      for (let i = 0; i < this._list.length; i++) {
-        const entry = this._list[i]
+      for (let i = 0; i < st.list.length; i++) {
+        const entry = st.list[i]
         if (entry[0] === k) {
           if (!replaced) {
             next.push([k, v])
@@ -1082,47 +1168,47 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         }
       }
       if (!replaced) next.push([k, v])
-      this._list = next
-      this._syncUrl()
+      st.list = next
+      syncSpToUrl(st)
     }
     sort() {
-      this._list.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
-      this._syncUrl()
+      const st = getSpState(this)
+      st.list.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+      syncSpToUrl(st)
     }
     forEach(callback, thisArg) {
+      const st = getSpState(this)
       if (typeof callback !== 'function') throw new TypeError('Callback must be a function.')
-      for (let i = 0; i < this._list.length; i++) {
-        callback.call(thisArg, this._list[i][1], this._list[i][0], this)
+      for (let i = 0; i < st.list.length; i++) {
+        callback.call(thisArg, st.list[i][1], st.list[i][0], this)
       }
-      if (this._taintedKeys && makeTainted) {
+      if (st.taintedKeys && makeTainted) {
         callback.call(thisArg, makeTainted(), makeTainted(), this)
       }
     }
     *entries() {
-      for (let i = 0; i < this._list.length; i++) yield [this._list[i][0], this._list[i][1]]
-      if (this._taintedKeys && makeTainted) {
+      const st = getSpState(this)
+      for (let i = 0; i < st.list.length; i++) yield [st.list[i][0], st.list[i][1]]
+      if (st.taintedKeys && makeTainted) {
         yield [makeTainted(), makeTainted()]
       }
     }
     *keys() {
-      for (let i = 0; i < this._list.length; i++) yield this._list[i][0]
-      if (this._taintedKeys && makeTainted) {
+      const st = getSpState(this)
+      for (let i = 0; i < st.list.length; i++) yield st.list[i][0]
+      if (st.taintedKeys && makeTainted) {
         yield makeTainted()
       }
     }
     *values() {
-      for (let i = 0; i < this._list.length; i++) yield this._list[i][1]
-      if (this._taintedKeys && makeTainted) {
+      const st = getSpState(this)
+      for (let i = 0; i < st.list.length; i++) yield st.list[i][1]
+      if (st.taintedKeys && makeTainted) {
         yield makeTainted()
       }
     }
     toString() {
-      if ((this._taintedKeys || this._taintedValues) && makeTainted) return makeTainted()
-      const out = []
-      for (let i = 0; i < this._list.length; i++) {
-        out.push(formEncode(this._list[i][0]) + '=' + formEncode(this._list[i][1]))
-      }
-      return out.join('&')
+      return serializeSearchParams(getSpState(this))
     }
   }
   URLSearchParams.prototype[_SymbolIterator] = URLSearchParams.prototype.entries
@@ -1365,16 +1451,19 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
         hostname = auth.hostname
         port = auth.port
         pathname = pathPart ? normalizePathSegments(pathPart, true, false) : ''
+      } else if (rest.startsWith('/')) {
+        pathname = normalizePathSegments(rest, true, false)
       } else {
         pathname = percentEncodeBytes(rest, b => b > 0x1f && b < 0x7f)
+        return { protocol, hasAuthority, hasOpaquePath: true, username, password, hostname, port, pathname, query, fragment }
       }
-      return { protocol, hasAuthority, username, password, hostname, port, pathname, query, fragment }
+      return { protocol, hasAuthority, hasOpaquePath: false, username, password, hostname, port, pathname, query, fragment }
     }
 
     if (!baseRecord) {
       throw new TypeError('Invalid URL')
     }
-    if (!baseRecord.hasAuthority && !trimmed.startsWith('#') && trimmed !== '') {
+    if (baseRecord.hasOpaquePath && !trimmed.startsWith('#') && trimmed !== '') {
       throw new TypeError('Invalid URL')
     }
 
@@ -1397,6 +1486,7 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       return {
         protocol: baseRecord.protocol,
         hasAuthority: baseRecord.hasAuthority,
+        hasOpaquePath: baseRecord.hasOpaquePath,
         username: baseRecord.username,
         password: baseRecord.password,
         hostname: baseRecord.hostname,
@@ -1451,11 +1541,47 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       pathname = normalizePathSegments(baseDir + normPrefix, true, isFile)
     }
 
-    return { protocol, hasAuthority, username, password, hostname, port, pathname, query, fragment }
+    return { protocol, hasAuthority, hasOpaquePath: false, username, password, hostname, port, pathname, query, fragment }
   }
 
   function isTaintedUrlInput(v) {
-    return Boolean((isTaintedValue && isTaintedValue(v)) || (v instanceof URL && v._tainted))
+    return Boolean((isTaintedValue && isTaintedValue(v)) || (urlState.get(v)?.tainted))
+  }
+
+  function applyUrlRecord(st, rec) {
+    st.protocol = rec.protocol
+    st.hasAuthority = rec.hasAuthority
+    st.hasOpaquePath = Boolean(rec.hasOpaquePath)
+    st.username = rec.username
+    st.password = rec.password
+    st.hostname = rec.hostname
+    st.port = rec.port
+    st.pathname = rec.pathname
+    st.query = rec.query
+    st.fragment = rec.fragment
+    if (st.searchParams) {
+      const spSt = spState.get(st.searchParams)
+      if (spSt) {
+        spSt.taintedKeys = false
+        spSt.taintedValues = false
+        spSt.list = parseQueryPairs(st.query ?? '')
+      }
+    }
+  }
+
+  function urlStateToRecord(st) {
+    return {
+      protocol: st.protocol,
+      hasAuthority: st.hasAuthority,
+      hasOpaquePath: st.hasOpaquePath,
+      username: st.username,
+      password: st.password,
+      hostname: st.hostname,
+      port: st.port,
+      pathname: st.pathname,
+      query: st.query,
+      fragment: st.fragment,
+    }
   }
 
   class URL {
@@ -1468,91 +1594,86 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       }
       let baseRecord = null
       if (base !== undefined) {
-        baseRecord = base instanceof URL ? base._toRecord() : parseUrlRecord(base, null, true, false)
+        baseRecord = urlState.has(base) ? urlStateToRecord(urlState.get(base)) : parseUrlRecord(base, null, true, false)
       }
       const rec = parseUrlRecord(input, baseRecord, true, false)
-      this._tainted = false
-      this._applyRecord(rec)
-      this._searchParams = new URLSearchParams(this._query ?? '')
-      this._searchParams._url = this
-    }
-    _applyRecord(rec) {
-      this._protocol = rec.protocol
-      this._hasAuthority = rec.hasAuthority
-      this._username = rec.username
-      this._password = rec.password
-      this._hostname = rec.hostname
-      this._port = rec.port
-      this._pathname = rec.pathname
-      this._query = rec.query
-      this._fragment = rec.fragment
-      if (this._searchParams) {
-        this._searchParams._taintedKeys = false
-        this._searchParams._taintedValues = false
-        this._searchParams._list = parseQueryPairs(this._query ?? '')
+      const st = {
+        tainted: false,
+        protocol: '',
+        hasAuthority: false,
+        hasOpaquePath: false,
+        username: '',
+        password: '',
+        hostname: '',
+        port: '',
+        pathname: '',
+        query: null,
+        fragment: null,
+        searchParams: null,
       }
-    }
-    _toRecord() {
-      return {
-        protocol: this._protocol,
-        hasAuthority: this._hasAuthority,
-        username: this._username,
-        password: this._password,
-        hostname: this._hostname,
-        port: this._port,
-        pathname: this._pathname,
-        query: this._query,
-        fragment: this._fragment,
-      }
+      urlState.set(this, st)
+      applyUrlRecord(st, rec)
+      const sp = new URLSearchParams(st.query ?? '')
+      spState.get(sp).urlSt = st
+      st.searchParams = sp
     }
     get href() {
-      if (this._tainted && makeTainted) return makeTainted()
-      let out = this._protocol
-      if (this._hasAuthority) {
+      const st = getUrlState(this)
+      if (st.tainted && makeTainted) return makeTainted()
+      let out = st.protocol
+      if (st.hasAuthority) {
         out += '//'
-        if (this._username || this._password) {
-          out += this._username
-          if (this._password) out += ':' + this._password
+        if (st.username || st.password) {
+          out += st.username
+          if (st.password) out += ':' + st.password
           out += '@'
         }
-        out += this.host
+        out += st.port ? st.hostname + ':' + st.port : st.hostname
       }
-      out += this._pathname
-      if (this._query !== null) out += '?' + this._query
-      if (this._fragment !== null) out += '#' + this._fragment
+      out += st.pathname
+      if (st.query !== null) out += '?' + st.query
+      if (st.fragment !== null) out += '#' + st.fragment
       return out
     }
     set href(val) {
+      const st = getUrlState(this)
       if (isTaintedUrlInput(val)) {
-        this._tainted = true
-        if (this._searchParams) {
-          this._searchParams._list = []
-          this._searchParams._taintedKeys = true
-          this._searchParams._taintedValues = true
+        st.tainted = true
+        const spSt = st.searchParams ? spState.get(st.searchParams) : null
+        if (spSt) {
+          spSt.list = []
+          spSt.taintedKeys = true
+          spSt.taintedValues = true
         }
         return
       }
       const rec = parseUrlRecord(val, null, true, false)
-      this._tainted = false
-      this._applyRecord(rec)
+      st.tainted = false
+      applyUrlRecord(st, rec)
     }
     get origin() {
-      if (this._tainted && makeTainted) return makeTainted()
+      const st = getUrlState(this)
+      if (st.tainted && makeTainted) return makeTainted()
       if (
-        this._protocol === 'http:' ||
-        this._protocol === 'https:' ||
-        this._protocol === 'ws:' ||
-        this._protocol === 'wss:' ||
-        this._protocol === 'ftp:'
+        st.protocol === 'http:' ||
+        st.protocol === 'https:' ||
+        st.protocol === 'ws:' ||
+        st.protocol === 'wss:' ||
+        st.protocol === 'ftp:'
       ) {
-        return this._protocol + '//' + this.host
+        const host = st.port ? st.hostname + ':' + st.port : st.hostname
+        return st.protocol + '//' + host
       }
       return 'null'
     }
-    get protocol() { return this._tainted && makeTainted ? makeTainted() : this._protocol }
+    get protocol() {
+      const st = getUrlState(this)
+      return st.tainted && makeTainted ? makeTainted() : st.protocol
+    }
     set protocol(val) {
+      const st = getUrlState(this)
       if (isTaintedValue && isTaintedValue(val)) {
-        this._tainted = true
+        st.tainted = true
         return
       }
       const str = String(val)
@@ -1560,77 +1681,95 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       const raw = (colonIdx === -1 ? str : str.slice(0, colonIdx)).toLowerCase()
       if (!SCHEME_RE.test(raw)) return
       const next = raw + ':'
-      if (isSpecialProtocol(this._protocol) !== isSpecialProtocol(next)) return
-      if (next === 'file:' && (this._username || this._password || this._port)) return
-      if (this._protocol === 'file:' && next !== 'file:' && this._hostname === '') return
-      this._protocol = next
-      if (SPECIAL_PORTS[next] && this._port === SPECIAL_PORTS[next]) this._port = ''
-      if (next === 'file:') this._port = ''
+      if (isSpecialProtocol(st.protocol) !== isSpecialProtocol(next)) return
+      if (next === 'file:' && (st.username || st.password || st.port)) return
+      if (st.protocol === 'file:' && next !== 'file:' && st.hostname === '') return
+      st.protocol = next
+      if (SPECIAL_PORTS[next] && st.port === SPECIAL_PORTS[next]) st.port = ''
+      if (next === 'file:') st.port = ''
     }
-    get username() { return this._tainted && makeTainted ? makeTainted() : this._username }
+    get username() {
+      const st = getUrlState(this)
+      return st.tainted && makeTainted ? makeTainted() : st.username
+    }
     set username(val) {
+      const st = getUrlState(this)
       if (isTaintedValue && isTaintedValue(val)) {
-        this._tainted = true
+        st.tainted = true
         return
       }
-      if (!this._hasAuthority || this._protocol === 'file:') return
-      this._username = percentEncodeBytes(String(val), keepUserinfoByte)
+      if (!st.hasAuthority || st.protocol === 'file:') return
+      st.username = percentEncodeBytes(String(val), keepUserinfoByte)
     }
-    get password() { return this._tainted && makeTainted ? makeTainted() : this._password }
+    get password() {
+      const st = getUrlState(this)
+      return st.tainted && makeTainted ? makeTainted() : st.password
+    }
     set password(val) {
+      const st = getUrlState(this)
       if (isTaintedValue && isTaintedValue(val)) {
-        this._tainted = true
+        st.tainted = true
         return
       }
-      if (!this._hasAuthority || this._protocol === 'file:') return
-      this._password = percentEncodeBytes(String(val), keepUserinfoByte)
+      if (!st.hasAuthority || st.protocol === 'file:') return
+      st.password = percentEncodeBytes(String(val), keepUserinfoByte)
     }
     get host() {
-      if (this._tainted && makeTainted) return makeTainted()
-      return this._port ? this._hostname + ':' + this._port : this._hostname
+      const st = getUrlState(this)
+      if (st.tainted && makeTainted) return makeTainted()
+      return st.port ? st.hostname + ':' + st.port : st.hostname
     }
     set host(val) {
+      const st = getUrlState(this)
       if (isTaintedValue && isTaintedValue(val)) {
-        this._tainted = true
+        st.tainted = true
         return
       }
-      if (!this._hasAuthority) return
+      if (!st.hasAuthority) return
       const str = String(val)
       if (str.includes('@')) return
       try {
-        const auth = parseAuthority(str, this._protocol)
-        this._hostname = auth.hostname
-        if (auth.hasPort) this._port = auth.port
+        const auth = parseAuthority(str, st.protocol)
+        st.hostname = auth.hostname
+        if (auth.hasPort) st.port = auth.port
       } catch {
         // WHATWG URL setters ignore invalid host assignments.
       }
     }
-    get hostname() { return this._tainted && makeTainted ? makeTainted() : this._hostname }
+    get hostname() {
+      const st = getUrlState(this)
+      return st.tainted && makeTainted ? makeTainted() : st.hostname
+    }
     set hostname(val) {
+      const st = getUrlState(this)
       if (isTaintedValue && isTaintedValue(val)) {
-        this._tainted = true
+        st.tainted = true
         return
       }
-      if (!this._hasAuthority) return
+      if (!st.hasAuthority) return
       const str = String(val)
       if (str.includes('@') || (!str.startsWith('[') && str.includes(':'))) return
       try {
-        const auth = parseAuthority(str, this._protocol)
-        this._hostname = auth.hostname
+        const auth = parseAuthority(str, st.protocol)
+        st.hostname = auth.hostname
       } catch {
         // Ignore invalid hostname assignments.
       }
     }
-    get port() { return this._tainted && makeTainted ? makeTainted() : this._port }
+    get port() {
+      const st = getUrlState(this)
+      return st.tainted && makeTainted ? makeTainted() : st.port
+    }
     set port(val) {
+      const st = getUrlState(this)
       if (isTaintedValue && isTaintedValue(val)) {
-        this._tainted = true
+        st.tainted = true
         return
       }
-      if (!this._hasAuthority || this._protocol === 'file:') return
+      if (!st.hasAuthority || st.protocol === 'file:') return
       const str = String(val).trim()
       if (str === '') {
-        this._port = ''
+        st.port = ''
         return
       }
       const m = /^(\d+)/.exec(str)
@@ -1638,62 +1777,74 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       const portNum = Number(m[1])
       if (!Number.isInteger(portNum) || portNum < 0 || portNum > 65535) return
       const normPort = String(portNum)
-      this._port = SPECIAL_PORTS[this._protocol] === normPort ? '' : normPort
+      st.port = SPECIAL_PORTS[st.protocol] === normPort ? '' : normPort
     }
-    get pathname() { return this._tainted && makeTainted ? makeTainted() : this._pathname }
+    get pathname() {
+      const st = getUrlState(this)
+      return st.tainted && makeTainted ? makeTainted() : st.pathname
+    }
     set pathname(val) {
+      const st = getUrlState(this)
       if (isTaintedValue && isTaintedValue(val)) {
-        this._tainted = true
+        st.tainted = true
         return
       }
-      if (!this._hasAuthority) return
+      if (st.hasOpaquePath) return
       const str = String(val)
-      const special = isSpecialProtocol(this._protocol)
-      const isFile = this._protocol === 'file:'
-      this._pathname = normalizePathSegments(special ? str.replace(/\\/g, '/') : str, true, isFile)
+      const special = isSpecialProtocol(st.protocol)
+      const isFile = st.protocol === 'file:'
+      st.pathname = normalizePathSegments(special ? str.replace(/\\/g, '/') : str, true, isFile)
     }
     get search() {
-      if (this._tainted && makeTainted) return makeTainted()
-      return this._query ? '?' + this._query : ''
+      const st = getUrlState(this)
+      if (st.tainted && makeTainted) return makeTainted()
+      return st.query ? '?' + st.query : ''
     }
     set search(val) {
+      const st = getUrlState(this)
       if (isTaintedValue && isTaintedValue(val)) {
-        this._tainted = true
-        if (this._searchParams) {
-          this._searchParams._list = []
-          this._searchParams._taintedKeys = true
-          this._searchParams._taintedValues = true
+        st.tainted = true
+        const spSt = st.searchParams ? spState.get(st.searchParams) : null
+        if (spSt) {
+          spSt.list = []
+          spSt.taintedKeys = true
+          spSt.taintedValues = true
         }
         return
       }
       const str = String(val)
       if (str === '') {
-        this._query = null
+        st.query = null
       } else {
         const raw = str.startsWith('?') ? str.slice(1) : str
-        const special = isSpecialProtocol(this._protocol)
-        this._query = percentEncodeBytes(raw, b => keepQueryByte(b, special))
+        const special = isSpecialProtocol(st.protocol)
+        st.query = percentEncodeBytes(raw, b => keepQueryByte(b, special))
       }
-      this._searchParams._taintedKeys = false
-      this._searchParams._taintedValues = false
-      this._searchParams._list = parseQueryPairs(this._query ?? '')
+      const spSt = st.searchParams ? spState.get(st.searchParams) : null
+      if (spSt) {
+        spSt.taintedKeys = false
+        spSt.taintedValues = false
+        spSt.list = parseQueryPairs(st.query ?? '')
+      }
     }
-    get searchParams() { return this._searchParams }
+    get searchParams() { return getUrlState(this).searchParams }
     get hash() {
-      if (this._tainted && makeTainted) return makeTainted()
-      return this._fragment ? '#' + this._fragment : ''
+      const st = getUrlState(this)
+      if (st.tainted && makeTainted) return makeTainted()
+      return st.fragment ? '#' + st.fragment : ''
     }
     set hash(val) {
+      const st = getUrlState(this)
       if (isTaintedValue && isTaintedValue(val)) {
-        this._tainted = true
+        st.tainted = true
         return
       }
       const str = String(val)
       if (str === '') {
-        this._fragment = null
+        st.fragment = null
       } else {
         const raw = str.startsWith('#') ? str.slice(1) : str
-        this._fragment = percentEncodeBytes(raw, keepHashByte)
+        st.fragment = percentEncodeBytes(raw, keepHashByte)
       }
     }
     toString() { return this.href }
@@ -1740,6 +1891,12 @@ export const GUEST_WEB_APIS_SOURCE = String.raw`(function installGuestWebApis(dr
       throw makeDomError('DataCloneError', 'Cannot clone a detached ArrayBuffer.')
     }
     const copy = buf.slice(0)
+    if (taintedBufferRanges) {
+      const ranges = taintedBufferRanges.get(buf)
+      if (ranges) {
+        taintedBufferRanges.set(copy, ranges.map(r => [r[0], r[1]]))
+      }
+    }
     seen.set(buf, copy)
     return copy
   }

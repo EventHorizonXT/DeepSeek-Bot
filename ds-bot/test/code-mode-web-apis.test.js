@@ -101,13 +101,24 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       const protoEmptyFileToHttp = new URL('file:///tmp/x')
       protoEmptyFileToHttp.protocol = 'http:'
 
-      // Opaque-path URLs ignore pathname assignment; same-scheme relative file: URLs resolve against base
+      // Opaque-path URLs ignore pathname assignment; hostless hierarchical custom:/old allows pathname writes;
+      // same-scheme relative file: URLs resolve against base
       const mailtoMut = new URL('mailto:a@b.com')
       mailtoMut.pathname = 'c@d.com'
+      const customHier = new URL('custom:/old')
+      customHier.pathname = '/new'
+      const customHierRel = new URL('sub', 'custom:/a/b')
       const fileRelSame = new URL('file:foo', 'file:///a/b')
       const fileRelSlash = new URL('file:/foo', 'file:///C:/a/b')
       const fileRelDrive = new URL('file:C:/foo', 'file:///D:/a/b')
       const fileRelHost = new URL('file:foo', 'file://host/a/b')
+
+      // Internal state must not leak as own properties or JSON serialization fields
+      const ownPropsLeak = {
+        urlKeys: Object.getOwnPropertyNames(u),
+        spJson: JSON.stringify(u.searchParams),
+        decJson: JSON.stringify(new TextDecoder()),
+      }
 
       // URLSearchParams USVString surrogate normalization, record dedupe, and sort parity
       const spLone = new URLSearchParams()
@@ -213,10 +224,13 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         protoPortToFile: protoPortToFile.href,
         protoEmptyFileToHttp: protoEmptyFileToHttp.href,
         mailtoMut: mailtoMut.href,
+        customHier: customHier.href,
+        customHierRel: customHierRel.href,
         fileRelSame: fileRelSame.href,
         fileRelSlash: fileRelSlash.href,
         fileRelDrive: fileRelDrive.href,
         fileRelHost: fileRelHost.href,
+        ownPropsLeak,
         spLoneRes,
         hostKeptPort,
         hostTrailingColonKeptPort,
@@ -322,10 +336,17 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       protoPortToFile: 'http://example.com:8080/',
       protoEmptyFileToHttp: 'file:///tmp/x',
       mailtoMut: 'mailto:a@b.com',
+      customHier: 'custom:/new',
+      customHierRel: 'custom:/a/sub',
       fileRelSame: 'file:///a/foo',
       fileRelSlash: 'file:///C:/foo',
       fileRelDrive: 'file:///C:/foo',
       fileRelHost: 'file://host/a/foo',
+      ownPropsLeak: {
+        urlKeys: [],
+        spJson: '{}',
+        decJson: '{}',
+      },
       spLoneRes: {
         str: '%EE%80%80=2&%EF%BF%BD=1',
         getFffd: '1',
@@ -723,18 +744,27 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
           await tools.web_fetch({ url: 12345 })
         }
 
-        // 5. encodeInto(tainted, dst) taints dst.buffer so TextDecoder.decode(subarray) stays tainted
-        const dst = new Uint8Array(16)
-        const { written } = new TextEncoder().encodeInto(dyn, dst)
-        const decodedDyn = new TextDecoder().decode(dst.subarray(0, written))
+        // 5. encodeInto(tainted, subView) taints subView (surviving structuredClone) without tainting disjoint slices
+        const sharedBuf = new ArrayBuffer(24)
+        const headerView = new Uint8Array(sharedBuf, 0, 8)
+        new TextEncoder().encodeInto('HEADER01', headerView)
+        const payloadView = new Uint8Array(sharedBuf, 8, 16)
+        const { written } = new TextEncoder().encodeInto(dyn, payloadView)
+        const clonedPayload = structuredClone(payloadView)
+        const decodedDyn = new TextDecoder().decode(payloadView.subarray(0, written))
+        const decodedCloned = new TextDecoder().decode(clonedPayload)
+        if (new TextDecoder().decode(headerView) !== 'HEADER01') {
+          await tools.web_fetch({ url: 12345 })
+        }
         await tools.env_check({ env: decodedDyn })
+        await tools.env_check({ env: decodedCloned })
       `,
       bindings: strictBindings,
       toolSchemas: strictSchemas,
     })
     assert.equal(advancedTaintDry.ok, true, JSON.stringify(advancedTaintDry))
     assert.equal(advancedTaintDry.truncated, undefined, JSON.stringify(advancedTaintDry))
-    assert.equal(advancedTaintDry.calls.length, 7)
+    assert.equal(advancedTaintDry.calls.length, 8)
   })
 
   it('end-to-end: primitive false/0/null tool returns stay falsy inside script logic', async () => {
