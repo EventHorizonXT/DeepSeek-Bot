@@ -17,6 +17,7 @@ import {
   omitImageData,
 } from './protocol.js'
 import { readMemoryAfterGrowth } from './quickjs-memory.js'
+import { GUEST_WEB_APIS_SOURCE } from './guest-web-apis.js'
 
 const BASE64_PATTERN = /^[A-Za-z0-9+/=\s]+$/
 const DATA_IMAGE_URI_PATTERN = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/
@@ -457,6 +458,125 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
 
   const executeResults = new WeakSet()
 
+  const fnCall = Function.prototype.call
+  const mapSet = fnCall.bind(Map.prototype.set)
+  const mapDelete = fnCall.bind(Map.prototype.delete)
+  const mapForEach = fnCall.bind(Map.prototype.forEach)
+  const wmGet = fnCall.bind(WeakMap.prototype.get)
+  const wmSet = fnCall.bind(WeakMap.prototype.set)
+  const wmHas = fnCall.bind(WeakMap.prototype.has)
+  const arrPush = fnCall.bind(Array.prototype.push)
+  const arrPop = fnCall.bind(Array.prototype.pop)
+  const getOwnPropDesc = Object.getOwnPropertyDescriptor
+  const origString = String
+  const callPromiseThen = fnCall.bind(Promise.prototype.then)
+  const callPromiseAll = fnCall.bind(Promise.all)
+  const callPromiseRace = fnCall.bind(Promise.race)
+  const callPromiseAny = fnCall.bind(Promise.any)
+  const callPromiseAllSettled = fnCall.bind(Promise.allSettled)
+
+  // Track tool-call promises and derived chains so rejections handled via .catch(),
+  // .then(_, onRejected), or Promise.allSettled() do not produce false lateErrors after
+  // the script returns, while unhandled rejections still surface on the closing line.
+  const trackedPromises = new WeakMap()
+  const unhandledLateRejections = new Map()
+  const combinatorStack = []
+  let scriptReturned = false
+
+  function formatLateReason(reason) {
+    try {
+      if (typeof reason === 'string') return reason
+      if (reason !== null && typeof reason === 'object') {
+        const desc = getOwnPropDesc(reason, 'message')
+        if (desc && typeof desc.value === 'string' && desc.value.length > 0) return desc.value
+        const msg = reason.message
+        if (typeof msg === 'string' && msg.length > 0) return msg
+      }
+      if (reason === undefined) return 'Tool call failed'
+      return origString(reason)
+    } catch {
+      return 'Tool call failed'
+    }
+  }
+
+  function trackPromise(p) {
+    if (p === null || (typeof p !== 'object' && typeof p !== 'function')) return p
+    if (wmHas(trackedPromises, p)) return p
+    const node = { hasHandler: false }
+    wmSet(trackedPromises, p, node)
+    callPromiseThen(p, undefined, function observeLateRejection(reason) {
+      if (!node.hasHandler && scriptReturned) {
+        mapSet(unhandledLateRejections, p, formatLateReason(reason))
+      }
+    })
+    return p
+  }
+
+  Object.defineProperty(Promise.prototype, 'then', {
+    value: function then(onFulfilled, onRejected) {
+      if (this === null || (typeof this !== 'object' && typeof this !== 'function')) {
+        return callPromiseThen(this, onFulfilled, onRejected)
+      }
+      const node = wmGet(trackedPromises, this)
+      if (!node) {
+        return callPromiseThen(this, onFulfilled, onRejected)
+      }
+      node.hasHandler = true
+      mapDelete(unhandledLateRejections, this)
+      if (combinatorStack.length > 0) {
+        combinatorStack[combinatorStack.length - 1] = true
+      }
+      const child = callPromiseThen(this, onFulfilled, onRejected)
+      trackPromise(child)
+      return child
+    },
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  })
+
+  function wrapPromiseCombinator(callOrigFn, name) {
+    const wrapped = function combinator(iterable) {
+      arrPush(combinatorStack, false)
+      let out
+      try {
+        out = callOrigFn(this, iterable)
+      } finally {
+        const sawTracked = arrPop(combinatorStack)
+        if (sawTracked && out) trackPromise(out)
+      }
+      return out
+    }
+    Object.defineProperty(wrapped, 'name', { value: name, configurable: true })
+    Object.defineProperty(wrapped, 'length', { value: 1, configurable: true })
+    return wrapped
+  }
+
+  Object.defineProperty(Promise, 'all', {
+    value: wrapPromiseCombinator(callPromiseAll, 'all'),
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  })
+  Object.defineProperty(Promise, 'race', {
+    value: wrapPromiseCombinator(callPromiseRace, 'race'),
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  })
+  Object.defineProperty(Promise, 'any', {
+    value: wrapPromiseCombinator(callPromiseAny, 'any'),
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  })
+  Object.defineProperty(Promise, 'allSettled', {
+    value: wrapPromiseCombinator(callPromiseAllSettled, 'allSettled'),
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  })
+
   function throwBridgeError(res) {
     if (res && typeof res === 'object' && res.__dsbErr === true) {
       const Ctor = res.kind === 'TypeError' ? TypeError
@@ -505,7 +625,7 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
     const label = 'tools.' + path.join('.')
     const fn = function toolCall(input) {
       const stack = new Error().stack || ''
-      return throwBridgeError(bridge.callTool(toolName, path, label, input, stack))
+      return trackPromise(throwBridgeError(bridge.callTool(toolName, path, label, input, stack)))
     }
     return Object.freeze(fn)
   }
@@ -721,11 +841,7 @@ ${DESCRIBE_TOOL_SOURCE}
   const storeMap = new Map()
   const initialStoreKeys = new Set()
   const storeOpsByKey = new Map()
-  // The writes are read once the script is over and its limits no longer apply. These are the
-  // built-ins from before the script ran: it can replace the ones on Map.prototype.
-  const mapSet = Function.prototype.call.bind(Map.prototype.set)
-  const mapDelete = Function.prototype.call.bind(Map.prototype.delete)
-  const mapForEach = Function.prototype.call.bind(Map.prototype.forEach)
+  // The writes are read once the script is over and its limits no longer apply.
   const isArray = Array.isArray
 
   if (config.storeSnapshot && typeof config.storeSnapshot === 'object') {
@@ -843,6 +959,8 @@ ${DESCRIBE_TOOL_SOURCE}
     })
   }
 
+  ${GUEST_WEB_APIS_SOURCE}(null)
+
   return {
     registerExecuteResult(obj) {
       if (obj !== null && typeof obj === 'object') executeResults.add(obj)
@@ -857,6 +975,18 @@ ${DESCRIBE_TOOL_SOURCE}
       return false
     },
     keysOf: Object.keys,
+    markReturned() {
+      scriptReturned = true
+    },
+    getLateErrors() {
+      const fields = { __proto__: null }
+      let length = 0
+      mapForEach(unhandledLateRejections, (msg) => {
+        fields[length++] = msg
+      })
+      fields.length = length
+      return fields
+    },
     // Four fields per write, one after the other, on an object without a prototype: reading them
     // reaches no getter and no toJSON() of the script.
     getStoreOps() {
@@ -1672,6 +1802,8 @@ ${DESCRIBE_TOOL_SOURCE}
       configurable: false,
     })
   }
+
+  ${GUEST_WEB_APIS_SOURCE}({ isTaintedValue, makeTainted })
 })`
 
 function toGuestHandle(ctx, value, budget = null) {
@@ -1846,7 +1978,6 @@ function runEvaluation(quickjs, frame, onDone) {
 
   const pendingCalls = new Map()
   let returned = false
-  const lateErrors = []
   const activeTimers = new Map()
   let mainPromiseHandle = null
   let helpers = null
@@ -1886,6 +2017,8 @@ function runEvaluation(quickjs, frame, onDone) {
       helpers.isOneOf.dispose()
       helpers.keysOf.dispose()
       helpers.getStoreOps?.dispose()
+      helpers.markReturned?.dispose()
+      helpers.getLateErrors?.dispose()
       helpers = null
     }
 
@@ -2231,6 +2364,42 @@ function runEvaluation(quickjs, frame, onDone) {
     }
   }
 
+  function readLateErrors() {
+    if (!helpers || !helpers.getLateErrors) return []
+    readingStoreOps = true
+    try { rt.setMemoryLimit(-1) } catch {}
+    try {
+      const res = ctx.callFunction(helpers.getLateErrors, ctx.undefined)
+      if (res.error) {
+        res.error.dispose()
+        return []
+      }
+      const fieldsH = res.value
+      try {
+        const lengthH = ctx.getProp(fieldsH, 'length')
+        const length = ctx.typeof(lengthH) === 'number' ? ctx.getNumber(lengthH) : 0
+        lengthH.dispose()
+        const out = []
+        for (let i = 0; i < length; i++) {
+          const itemH = ctx.getProp(fieldsH, i)
+          try {
+            if (ctx.typeof(itemH) === 'string') out.push(ctx.getString(itemH))
+          } finally {
+            itemH.dispose()
+          }
+        }
+        return out
+      } finally {
+        fieldsH.dispose()
+      }
+    } catch {
+      return []
+    } finally {
+      readingStoreOps = false
+      try { rt.setMemoryLimit(heapBytes) } catch {}
+    }
+  }
+
   function checkMainPromise() {
     if (ended || !mainPromiseHandle) return
     if (exited) {
@@ -2242,7 +2411,14 @@ function runEvaluation(quickjs, frame, onDone) {
     // Calls that were not awaited still belong to the script: ending here would cancel them.
     const waitsForCalls = state.type === 'fulfilled' && pendingCalls.size > 0
     if (waitsForCalls) {
-      returned = true
+      if (!returned) {
+        returned = true
+        if (helpers?.markReturned) {
+          const markRes = ctx.callFunction(helpers.markReturned, ctx.undefined)
+          if (markRes.error) markRes.error.dispose()
+          else markRes.value.dispose()
+        }
+      }
       state.value.dispose()
     }
     if (state.type === 'pending' || waitsForCalls) {
@@ -2284,6 +2460,7 @@ function runEvaluation(quickjs, frame, onDone) {
     }
 
     let { ops: storeOps, error: storeOpsError } = readStoreOps()
+    const lateErrors = readLateErrors()
     if (readError) {
       if (readError instanceof ValueTooLargeError && storeOps.length > 0) {
         returnValue = `[code-mode: return value omitted because it exceeded the ${MAX_VALUE_BYTES}-byte IPC frame limit]`
@@ -2827,6 +3004,8 @@ function runEvaluation(quickjs, frame, onDone) {
     isOneOf: ctx.getProp(helperObj, 'isOneOf'),
     keysOf: ctx.getProp(helperObj, 'keysOf'),
     getStoreOps: ctx.getProp(helperObj, 'getStoreOps'),
+    markReturned: ctx.getProp(helperObj, 'markReturned'),
+    getLateErrors: ctx.getProp(helperObj, 'getLateErrors'),
   }
   helperObj.dispose()
 
@@ -2877,7 +3056,6 @@ function runEvaluation(quickjs, frame, onDone) {
           errText = msg.value !== undefined ? JSON.stringify(msg.value) : 'Tool call failed'
         }
         const fullMsg = `${entry.label}: ${errText}`
-        if (returned) lateErrors.push(fullMsg)
         let kindH
         let msgH
         let stackH

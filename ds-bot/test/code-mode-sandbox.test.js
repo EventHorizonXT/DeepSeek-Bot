@@ -358,6 +358,71 @@ describe('code-mode sandbox host and worker', () => {
     assert.equal(failed.lateErrors.length, 1)
     assert.match(failed.lateErrors[0], /save.*disk full/)
 
+    // Handled late rejections via .catch(), .then(_, onRejected), .finally().catch(),
+    // Promise.allSettled(), Promise.all().catch(), and winning Promise.race() stay silent.
+    const caughtTexts = []
+    const caught = await pool.run({
+      code: 'tools.save({ n: 13 }).catch(e => text("caught:" + e.message)); return "ok"',
+      bindings: [{ path: ['save'], toolName: 'save' }],
+      onToolCall,
+      onText: ev => caughtTexts.push(ev.value),
+    }).result
+    assert.equal(caught.status, 'completed')
+    assert.equal(caught.returnValue, 'ok')
+    assert.equal(caught.lateErrors, undefined)
+    assert.equal(caughtTexts.length, 1)
+    assert.match(caughtTexts[0], /^caught:.*disk full/)
+
+    const thenHandled = await start('tools.save({ n: 13 }).then(() => {}, () => "handled"); return "ok"')
+    assert.equal(thenHandled.lateErrors, undefined)
+
+    const finallyHandled = await start('tools.save({ n: 13 }).finally(() => {}).catch(() => {}); return "ok"')
+    assert.equal(finallyHandled.lateErrors, undefined)
+
+    const settled = await start('Promise.allSettled([tools.save({ n: 13 })]); return "ok"')
+    assert.equal(settled.lateErrors, undefined)
+
+    const allCaught = await start('Promise.all([tools.save({ n: 13 })]).catch(() => {}); return "ok"')
+    assert.equal(allCaught.lateErrors, undefined)
+
+    const fallbackOk = await start('tools.save({ n: 13 }).catch(() => tools.save({ n: 7 })); return "ok"')
+    assert.equal(fallbackOk.lateErrors, undefined)
+    assert.ok(finished.includes(7))
+
+    // Unhandled derived rejections MUST still surface in lateErrors.
+    const thenOnly = await start('tools.save({ n: 13 }).then(v => v * 2); return "ok"')
+    assert.equal(thenOnly.lateErrors?.length, 1)
+    assert.match(thenOnly.lateErrors[0], /disk full/)
+
+    const finallyOnly = await start('tools.save({ n: 13 }).finally(() => {}); return "ok"')
+    assert.equal(finallyOnly.lateErrors?.length, 1)
+    assert.match(finallyOnly.lateErrors[0], /disk full/)
+
+    const catchRethrow = await start('tools.save({ n: 13 }).catch(e => { throw new Error("rethrow:" + e.message) }); return "ok"')
+    assert.equal(catchRethrow.lateErrors?.length, 1)
+    assert.match(catchRethrow.lateErrors[0], /rethrow:.*disk full/)
+
+    const allUncaught = await start('Promise.all([tools.save({ n: 13 })]); return "ok"')
+    assert.equal(allUncaught.lateErrors?.length, 1)
+    assert.match(allUncaught.lateErrors[0], /disk full/)
+
+    const splitBranch = await start('const p = tools.save({ n: 13 }); p.catch(() => {}); p.then(v => v); return "ok"')
+    assert.equal(splitBranch.lateErrors?.length, 1)
+    assert.match(splitBranch.lateErrors[0], /disk full/)
+
+    const fallbackFail = await start('tools.save({ n: 13 }).catch(() => tools.save({ n: 13 })); return "ok"')
+    assert.equal(fallbackFail.lateErrors?.length, 1)
+    assert.match(fallbackFail.lateErrors[0], /disk full/)
+
+    const forEachFail = await start('[1, 13].forEach(async n => { await tools.save({ n }) }); return "ok"')
+    assert.equal(forEachFail.lateErrors?.length, 1)
+    assert.match(forEachFail.lateErrors[0], /disk full/)
+
+    // Hostile prototype tampering cannot suppress unhandled late errors.
+    const hostile = await start('Map.prototype.forEach = () => {}; Promise.prototype.then = () => {}; tools.save({ n: 13 }); return "ok"')
+    assert.equal(hostile.lateErrors?.length, 1)
+    assert.match(hostile.lateErrors[0], /disk full/)
+
     const exited = await start('tools.save({ n: 9 }); exit()')
     assert.equal(exited.status, 'exited')
     assert.equal(exited.inFlightCount, 1)
