@@ -492,7 +492,11 @@ test('non-revision show_view rejections neither advance viewSnapshots nor draw a
 test('resolvedViews persist per session out of state.json, survive restart, and migrate legacy state.json entries', async (t) => {
   const { resolvedViewsFile } = await import('../src/host/resolved-views.js')
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-rv-persist-'))
-  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+  const cleanupCtxs = []
+  t.after(async () => {
+    for (const c of cleanupCtxs) await c.dispose().catch(() => {})
+    rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  })
 
   // 1. Seed a legacy state.json that still stores resolvedViews inline.
   writeFileSync(join(home, 'state.json'), JSON.stringify({
@@ -515,6 +519,7 @@ test('resolvedViews persist per session out of state.json, survive restart, and 
   let route
   const boot = () => {
     const ctx = fakeContext()
+    cleanupCtxs.push(ctx)
     ctx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
     const origRegister = ctx.connection.fetch.register
     ctx.connection.fetch.register = (r) => { route = r; return origRegister(r) }
@@ -588,7 +593,6 @@ test('resolvedViews persist per session out of state.json, survive restart, and 
 
   // 2. Restart from disk: all persisted cards survive and load lazily for archived parts.
   const second = boot()
-  t.after(async () => { await second.ctx.dispose() })
   second.ctx.sessionController = {
     page: async ({ address }) => (address.sessionId === 'old-part' ? {
       records: [
@@ -627,8 +631,15 @@ test('resolvedViews persist per session out of state.json, survive restart, and 
 })
 
 test('read-only secondary host revalidates resolved-views disk stamps and concurrent delete/refresh never resurrect stale data', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-ro-'))
-  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const cleanupCtxs = []
+  const cleanupDirs = []
+  const trackCtx = (c) => { cleanupCtxs.push(c); return c }
+  const trackDir = (dir) => { cleanupDirs.push(dir); return dir }
+  t.after(async () => {
+    for (const c of cleanupCtxs) await c.dispose().catch(() => {})
+    for (const dir of cleanupDirs) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  })
+  const home = trackDir(mkdtempSync(join(tmpdir(), 'dsb-resolved-views-ro-')))
   writeFileSync(join(home, 'state.json'), JSON.stringify({
     version: 1,
     mainBotIds: ['b1'],
@@ -658,7 +669,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const lockPath = join(home, 'state.lock')
   writeFileSync(lockPath, JSON.stringify({ pid: process.ppid, host: hostname(), token: 'writer-dsh', since: Date.now() }))
   const reader = bootHost()
-  t.after(async () => { await reader.ctx.dispose() })
+  trackCtx(reader.ctx)
   await reader.rt.load()
   assert.notEqual(reader.rt.readOnly(), undefined, 'secondary host boots genuinely read-only when another process holds state.lock')
 
@@ -701,7 +712,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
 
   // Part B: Writable host concurrency — onRefresh awaits pendingOps and deleteResolvedViews never resurrects.
   const writer = bootHost()
-  t.after(async () => { await writer.ctx.dispose() })
+  trackCtx(writer.ctx)
   await writer.rt.load()
   assert.equal(writer.rt.readOnly(), undefined, 'writer host owns the real team write lease')
   const tool = writer.rt.teamTools.find(entry => entry.name === 'show_view')
@@ -724,8 +735,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
 
   // Part C: Transient non-ENOENT read error (e.g. EISDIR) must neither poison cache as null nor overwrite disk history.
   await writer.ctx.dispose()
-  const errHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-ioerr-'))
-  t.after(() => rmSync(errHome, { recursive: true, force: true }))
+  const errHome = trackDir(mkdtempSync(join(tmpdir(), 'dsb-resolved-views-ioerr-')))
   writeFileSync(join(errHome, 'state.json'), JSON.stringify({
     version: 1,
     mainBotIds: ['b1'],
@@ -746,7 +756,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const errOrigRegister = errCtx.connection.fetch.register
   errCtx.connection.fetch.register = (r) => { errRoute = r; return errOrigRegister(r) }
   const errRt = createRuntime(errCtx, { home: errHome, github: false })
-  t.after(async () => { await errCtx.dispose() })
+  trackCtx(errCtx)
   await errRt.load()
   // queryResolvedViews on an unreadable uncached file must fail with bot/io instead of returning an empty cache-poisoning 200.
   const errRpc = await (await errRoute.fetch(new Request('http://localhost/api/bot', {
@@ -944,8 +954,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   assert.equal(await errRt.loadResolvedViews('s1', { forceReload: true }), undefined, 'failed null unlink tombstones session so stale disk file does not resurrect')
 
   // Part L: ctx.dispose() drains in-flight setResolvedViews writes in onBeforeLockRelease before stopped=true aborts them.
-  const drainHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-drain-'))
-  t.after(() => rmSync(drainHome, { recursive: true, force: true }))
+  const drainHome = trackDir(mkdtempSync(join(tmpdir(), 'dsb-resolved-views-drain-')))
   writeFileSync(join(drainHome, 'state.json'), JSON.stringify({
     version: 1,
     mainBotIds: ['b1'],
@@ -956,7 +965,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
     exchangeTurns: {},
     questions: {},
   }))
-  const drainCtx = fakeContext()
+  const drainCtx = trackCtx(fakeContext())
   drainCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
   const drainRt = createRuntime(drainCtx, { home: drainHome, github: false })
   await drainRt.load()
@@ -968,8 +977,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
 
   // Part M: startup warmActiveSessions readError -> refresh recovery notifies liveVersions ('resolvedViewsRev')
   //         even when loadResolvedViews initialized revSeq via ensureRev without bumping on change.
-  const recHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-rec-'))
-  t.after(() => rmSync(recHome, { recursive: true, force: true }))
+  const recHome = trackDir(mkdtempSync(join(tmpdir(), 'dsb-resolved-views-rec-')))
   writeFileSync(join(recHome, 'state.json'), JSON.stringify({
     version: 1,
     mainBotIds: ['b1'],
@@ -988,7 +996,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const recOrigReg = recCtx.connection.fetch.register
   recCtx.connection.fetch.register = (r) => { recRoute = r; return recOrigReg(r) }
   const recRt = createRuntime(recCtx, { home: recHome, github: false })
-  t.after(async () => { await recCtx.dispose() })
+  trackCtx(recCtx)
   await recRt.load()
   const recStateBefore = await (await recRoute.fetch(new Request('http://localhost/api/bot', {
     method: 'POST',
@@ -1007,8 +1015,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
 
   // Part N: dropGroupSession cleans resolved-views files and legacy state.resolvedViews for rotated segments
   //         (both when active session exists and when only segments exist), while retireGroupSession preserves segments.
-  const grpHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-grp-'))
-  t.after(() => rmSync(grpHome, { recursive: true, force: true }))
+  const grpHome = trackDir(mkdtempSync(join(tmpdir(), 'dsb-resolved-views-grp-')))
   writeFileSync(join(grpHome, 'state.json'), JSON.stringify({
     version: 1,
     mainBotIds: ['b1'],
@@ -1038,7 +1045,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const grpCtx = fakeContext()
   grpCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
   const grpRt = createRuntime(grpCtx, { home: grpHome, github: false })
-  t.after(async () => { await grpCtx.dispose() })
+  trackCtx(grpCtx)
   await grpRt.load()
   const snap = v => ({ '@1:card': { callId: 'gc1', base: 0, step: 1, revision: 1, title: '', view: metric(v), interactive: false } })
   await grpRt.setResolvedViews('g-b1-cur', snap(1))
@@ -1069,8 +1076,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   assert.equal(grpRt.state.resolvedViews['g-b2-seg-only'], undefined, 'dropGroupSession clears legacy state.resolvedViews for segment-only drop')
 
   // Part O: failed rollbackOnError write after failed delete preserves failedDeletes tombstone.
-  const tombHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-tomb-'))
-  t.after(() => rmSync(tombHome, { recursive: true, force: true }))
+  const tombHome = trackDir(mkdtempSync(join(tmpdir(), 'dsb-resolved-views-tomb-')))
   writeFileSync(join(tombHome, 'state.json'), JSON.stringify({
     version: 1,
     mainBotIds: ['b1'],
@@ -1084,7 +1090,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const tombCtx = fakeContext()
   tombCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
   const tombRt = createRuntime(tombCtx, { home: tombHome, github: false })
-  t.after(async () => { await tombCtx.dispose() })
+  trackCtx(tombCtx)
   await tombRt.load()
   const tombFile = join(tombHome, 'resolved-views', resolvedViewsFile('s-tomb'))
   await tombRt.setResolvedViews('s-tomb', snap(50))
@@ -1102,8 +1108,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   assert.equal(await tombRt.loadResolvedViews('s-tomb', { forceReload: true }), undefined, 'failed rollbackOnError write preserves failedDeletes tombstone')
 
   // Part P: concurrent show_view calls serialize read-modify-write so a failing call A never leaks into call B.
-  const serHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-ser-'))
-  t.after(() => rmSync(serHome, { recursive: true, force: true }))
+  const serHome = trackDir(mkdtempSync(join(tmpdir(), 'dsb-resolved-views-ser-')))
   writeFileSync(join(serHome, 'state.json'), JSON.stringify({
     version: 1,
     mainBotIds: ['b1'],
@@ -1117,7 +1122,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const serCtx = fakeContext()
   serCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
   const serRt = createRuntime(serCtx, { home: serHome, github: false })
-  t.after(async () => { await serCtx.dispose() })
+  trackCtx(serCtx)
   await serRt.load()
   const serTool = serRt.teamTools.find(entry => entry.name === 'show_view')
   const origSet = serRt.setResolvedViews
@@ -1174,8 +1179,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
 
   // Part R: transient read error in show_view's loadResolvedViews refuses instead of computing
   //         placeView/keepViewApart against unverified undefined state and clobbering @turn:viewId on disk.
-  const clobHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-clobber-'))
-  t.after(() => rmSync(clobHome, { recursive: true, force: true }))
+  const clobHome = trackDir(mkdtempSync(join(tmpdir(), 'dsb-resolved-views-clobber-')))
   writeFileSync(join(clobHome, 'state.json'), JSON.stringify({
     version: 1,
     mainBotIds: ['b1'],
@@ -1192,7 +1196,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const clobCtx = fakeContext()
   clobCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
   const clobRt = createRuntime(clobCtx, { home: clobHome, github: false })
-  t.after(async () => { await clobCtx.dispose() })
+  trackCtx(clobCtx)
   await clobRt.load()
   const clobTool = clobRt.teamTools.find(entry => entry.name === 'show_view')
   clobRt.live.set('s-clob', {
@@ -1225,8 +1229,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
 
   // Part S: legacy migration bumps opSeq so a concurrent pre-migration loadResolvedViews
   //         observing ENOENT never poisons the writable cache with null.
-  const migHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-mig-race-'))
-  t.after(() => rmSync(migHome, { recursive: true, force: true }))
+  const migHome = trackDir(mkdtempSync(join(tmpdir(), 'dsb-resolved-views-mig-race-')))
   writeFileSync(join(migHome, 'state.json'), JSON.stringify({
     version: 1,
     mainBotIds: ['b1'],
@@ -1243,7 +1246,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const migCtx = fakeContext()
   migCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
   const migRt = createRuntime(migCtx, { home: migHome, github: false })
-  t.after(async () => { await migCtx.dispose() })
+  trackCtx(migCtx)
   // Start a concurrent cold loadResolvedViews while rt.load() runs onAdopted + legacy migration.
   const [migLoadRes] = await Promise.all([migRt.loadResolvedViews('s-mig'), migRt.load()])
   assert.equal(migRt.resolvedViewsOf('s-mig')?.['@1:keep']?.view?.value, 515, 'migrated snapshot stays cached after concurrent loadResolvedViews')
@@ -1252,8 +1255,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
 
   // Part T: lock takeover refreshSessions() bumps refreshGen to fence pre-takeover in-flight
   //         archived-session reads so stale pre-takeover data never poisons writable cache.
-  const takeHome = mkdtempSync(join(tmpdir(), 'dsb-resolved-views-takeover-'))
-  t.after(() => rmSync(takeHome, { recursive: true, force: true }))
+  const takeHome = trackDir(mkdtempSync(join(tmpdir(), 'dsb-resolved-views-takeover-')))
   writeFileSync(join(takeHome, 'state.json'), JSON.stringify({
     version: 1,
     mainBotIds: ['b1'],
@@ -1269,7 +1271,7 @@ test('read-only secondary host revalidates resolved-views disk stamps and concur
   const takeCtx = fakeContext()
   takeCtx.workspaceRegistry = { get: () => undefined, list: () => [], archiveSession: async () => {} }
   const takeRt = createRuntime(takeCtx, { home: takeHome, github: false })
-  t.after(async () => { await takeCtx.dispose() })
+  trackCtx(takeCtx)
   await takeRt.load()
   assert.notEqual(takeRt.readOnly(), undefined)
   // Start archived-session read while read-only (disk file missing), then primary writes file & exits, and secondary takes over lock.
