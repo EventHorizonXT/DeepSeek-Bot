@@ -9098,9 +9098,39 @@ export function install(rt) {
         const workMeta = work.meta && typeof work.meta === 'object' ? work.meta : undefined
         let batchMixed = false
         let batchExplicitNull = false
-        let batchReportOmitsOrigin = false
+        let batchReturnOmitsOrigin = false
         let batchOrigin
+        let batchEffectiveOrigin
         let batchHasNonIm = false
+        const lookupMessageCoordOrigin = (p, role) => {
+          if (role !== 'reply' && role !== 'report') return undefined
+          const replyTo = typeof p.replyTo === 'string' && p.replyTo !== ''
+            ? p.replyTo
+            : (typeof p.source?.replyTo === 'string' && p.source.replyTo !== '' ? p.source.replyTo : undefined)
+          const callId = typeof p.callId === 'string' && p.callId !== ''
+            ? p.callId
+            : (typeof p.source?.callId === 'string' && p.source.callId !== '' ? p.source.callId : undefined)
+          const check = (candidate) => {
+            if (!candidate || typeof candidate !== 'object') return undefined
+            return candidate.mixed === true ? { mixed: true } : candidate
+          }
+          if (replyTo !== undefined) {
+            const saved = check(rt.imReplyOrigin?.(replyTo))
+            if (saved !== undefined) return saved
+            const direct = check(rt.workImOrigin?.(replyTo))
+            if (direct !== undefined) return direct
+            const reportWork = check(rt.workImOrigin?.(`room-report:${replyTo}`))
+            if (reportWork !== undefined) return reportWork
+          }
+          if (callId !== undefined && !coordDb.isClosed?.()) {
+            const call = coordDb.getCall?.(callId)
+            if (call !== undefined) {
+              const childOrigin = check(rt.workImOrigin?.(call.childWorkId))
+              if (childOrigin !== undefined) return childOrigin
+            }
+          }
+          return undefined
+        }
         for (const msg of msgs) {
           const p = msg?.payload ?? {}
           const role = p.role ?? p.callMeta?.role ?? p.workMeta?.role
@@ -9121,19 +9151,38 @@ export function install(rt) {
             continue
           }
           const rawMOrigin = p.imOrigin !== undefined ? p.imOrigin : p.workMeta?.imOrigin
-          const cleanMOrigin = rawMOrigin && typeof rawMOrigin === 'object' && rawMOrigin.mixed !== true
+          const cleanInlineOrigin = rawMOrigin && typeof rawMOrigin === 'object' && rawMOrigin.mixed !== true
             ? rawMOrigin
             : undefined
-          if (cleanMOrigin === undefined) {
-            batchHasNonIm = true
-            if (role === 'report') batchReportOmitsOrigin = true
-          } else if (batchOrigin === undefined) {
-            batchOrigin = cleanMOrigin
-          } else if (!sameImOrigin(batchOrigin, cleanMOrigin)) {
+          const coordMOrigin = cleanInlineOrigin === undefined && msg?.kind !== 'revise'
+            ? lookupMessageCoordOrigin(p, role)
+            : undefined
+          if (coordMOrigin?.mixed === true) {
             batchMixed = true
+            continue
+          }
+          const effectiveMOrigin = cleanInlineOrigin ?? (coordMOrigin && typeof coordMOrigin === 'object' ? coordMOrigin : undefined)
+          if (cleanInlineOrigin === undefined && (role === 'report' || role === 'reply' || msg?.kind === 'revise')) {
+            batchReturnOmitsOrigin = true
+          }
+          if (effectiveMOrigin === undefined) {
+            batchHasNonIm = true
+          } else {
+            if (batchEffectiveOrigin === undefined) {
+              batchEffectiveOrigin = effectiveMOrigin
+            } else if (!sameImOrigin(batchEffectiveOrigin, effectiveMOrigin)) {
+              batchMixed = true
+            }
+            if (cleanInlineOrigin !== undefined) {
+              if (batchOrigin === undefined) {
+                batchOrigin = cleanInlineOrigin
+              } else if (!sameImOrigin(batchOrigin, cleanInlineOrigin)) {
+                batchMixed = true
+              }
+            }
           }
         }
-        if (batchOrigin !== undefined && batchHasNonIm) {
+        if (batchEffectiveOrigin !== undefined && batchHasNonIm) {
           batchMixed = true
         }
         const workOriginMixed = workApiMeta?.imOriginMixed === true
@@ -9156,16 +9205,16 @@ export function install(rt) {
         const workOriginAuthoritative = rawWorkAuthoritative && typeof rawWorkAuthoritative === 'object'
           ? rawWorkAuthoritative
           : undefined
-        const payloadConflictsWork = batchOrigin !== undefined
+        const payloadConflictsWork = batchEffectiveOrigin !== undefined
           && workOriginAuthoritative !== undefined
           && workOriginAuthoritative.mixed !== true
-          && !sameImOrigin(batchOrigin, workOriginAuthoritative)
+          && !sameImOrigin(batchEffectiveOrigin, workOriginAuthoritative)
         const resolvedImOrigin = (workOriginMixed || batchMixed || payloadConflictsWork)
           ? { mixed: true }
-          : (workOriginExplicitNull || batchExplicitNull || batchReportOmitsOrigin
+          : (workOriginExplicitNull || batchExplicitNull || batchReturnOmitsOrigin
             ? undefined
             : (batchOrigin ?? workOriginAuthoritative))
-        const mixedMultiBatch = batchMixed && msgs.length > 1
+        const mixedMultiBatch = msgs.length > 1 && (batchMixed || batchHasNonIm)
         if (mixedMultiBatch) {
           delete extraSource.replyTo
           delete extraSource.callId

@@ -493,10 +493,15 @@ export function createRoomReports(rt, deps) {
 
   // Records a new opening post or user message entering `room`, returning whether an
   // incoming IM origin collided with unrelated active/queued work in the same room.
-  const applyIncomingOrigin = (room, incomingOrigin, { excludeReportId, wasWorking, proactiveOrigin = false } = {}) => {
+  const applyIncomingOrigin = (room, incomingOrigin, { excludeReportId, wasWorking, proactiveOrigin = false, forceTaint = false } = {}) => {
     const working = wasWorking ?? (isRoomWorking(room) || (typeof isRoomIdle === 'function' && !isRoomIdle(room)))
     const origin = normalizeImOrigin(incomingOrigin)
     const otherReports = listActiveReports(room.id).filter(report => report.id !== excludeReportId)
+    if (forceTaint) {
+      roomOrigins.set(room.id, { origin: undefined, mixed: true })
+      taintRoomReportOrigins(room.id, undefined)
+      return { tainted: true, version: bumpOriginVersion(room.id) }
+    }
     if (!working && otherReports.length === 0) {
       roomOrigins.set(room.id, { origin, mixed: false, ...(proactiveOrigin ? { proactive: true } : {}) })
       return { tainted: false, version: bumpOriginVersion(room.id) }
@@ -902,12 +907,21 @@ export function createRoomReports(rt, deps) {
     const coordDbExpected = writeLease.expectCoordDb || hasCoordDbConfigured()
     if (coordDbExpected && liveHandle === null) return
 
-    if (orphanedFromRoom && report.imOrigin !== undefined) {
+    if (orphanedFromRoom && replyOrigin !== undefined) {
       patchReport(report.id, { imOrigin: null, imOriginMixed: true })
+      if (report.sub !== undefined && report.sub !== report.id) {
+        rt.rememberImReplyOrigin?.(reportKey, { mixed: true })
+        if (liveHandle !== null && typeof liveHandle.updateApiMeta === 'function') {
+          try {
+            liveHandle.updateApiMeta(reportKey, current => ({ ...current, imOrigin: null, imOriginMixed: true }))
+          } catch { /* best-effort: reportKey already tainted in transientImOrigins */ }
+        }
+      }
     }
     if (safeOrigin !== undefined) {
       rt.rememberImReplyOrigin?.(reportKey, safeOrigin)
     }
+    const metaImOrigin = orphanedFromRoom && replyOrigin !== undefined ? { mixed: true } : safeOrigin
 
     // Atomic single-settlement in SQLite: writes `inbox(kind='result')` onto the caller's work,
     // resolves `wait(kind='call')`, and enqueues `ready` in ONE transaction. `dsh-adapter.js`
@@ -923,7 +937,7 @@ export function createRoomReports(rt, deps) {
         ...(target ? { sessionId: target } : {}),
         ...(long?.files ? { files: long.files } : {}),
         ...(long?.length !== undefined ? { length: long.length, ...(Number.isFinite(long?.displayLength) ? { displayLength: long.displayLength } : {}) } : {}),
-        ...(safeOrigin !== undefined ? { imOrigin: safeOrigin } : {}),
+        ...(metaImOrigin !== undefined ? { imOrigin: metaImOrigin } : {}),
         ...(work ? { work } : {}),
         source: {
           replyTo: reportKey,

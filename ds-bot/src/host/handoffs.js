@@ -1407,6 +1407,9 @@ export function install(rt) {
     const callerBot = rt.botOf(callerBotId)
     const calleeBot = rt.botOf(calleeBotId)
     const cleanOrigin = normalizeImOrigin(imOrigin)
+    const incomingMergeOrigin = (imOrigin?.mixed === true || meta?.proactiveOrigin === true)
+      ? { mixed: true }
+      : cleanOrigin
     const privacyScoped = Boolean(callerBot?.private === true || calleeBot?.private === true)
     const effectiveScope = visibleScope ?? (privacyScoped ? 'private' : (roomId ? 'room' : 'direct'))
     const roster = Object.values(state.bots ?? {})
@@ -1449,6 +1452,7 @@ export function install(rt) {
               senderName: callerBot?.name ?? 'a teammate',
               extraPayload: {
                 source: initPayload.source ?? {},
+                imOrigin: incomingMergeOrigin ?? null,
                 ...(Array.isArray(initPayload.files) && initPayload.files.length > 0 ? { files: initPayload.files } : {}),
                 ...(initPayload.length !== undefined ? { length: initPayload.length } : {}),
                 ...(collisionWork !== undefined && callerBotId !== calleeBotId ? {
@@ -1582,7 +1586,7 @@ export function install(rt) {
     })
     if (outcome?.duplicate !== undefined) {
       if (outcome.duplicate.merged === true && outcome.duplicate.mergedWorkId !== undefined) {
-        mergeWorkImOrigin(outcome.duplicate.mergedWorkId, cleanOrigin)
+        mergeWorkImOrigin(outcome.duplicate.mergedWorkId, incomingMergeOrigin)
       }
       if (outcome.duplicate.pairRecord !== undefined) {
         recordPairExchangeBestEffort({
@@ -2349,9 +2353,14 @@ export function install(rt) {
   const mergeWorkImOrigin = (id, nextImOrigin) => {
     const existing = imReplyOrigin(id)
     const work = findDbWork(id)
-    const cleanNext = normalizeImOrigin(nextImOrigin)
+    const nextMixed = nextImOrigin?.mixed === true
+    const cleanNext = nextMixed ? undefined : normalizeImOrigin(nextImOrigin)
     const proactiveMerge = work?.meta?.proactiveOrigin === true
-    if (proactiveMerge || (existing !== undefined && existing.mixed !== true && !sameImOrigin(existing, cleanNext))) {
+    const originConflict = existing !== undefined
+      && existing.mixed !== true
+      && (nextMixed || !sameImOrigin(existing, cleanNext))
+    const webReceivesImOrMixed = existing === undefined && (nextMixed || cleanNext !== undefined)
+    if (proactiveMerge || originConflict || webReceivesImOrMixed) {
       rememberImReplyOrigin(id, { mixed: true })
       if (work !== undefined) {
         if (work.workId !== id) rememberImReplyOrigin(work.workId, { mixed: true })
@@ -3020,6 +3029,7 @@ export function install(rt) {
             senderName,
             extraPayload: {
               source: payload?.source ?? {},
+              imOrigin: payload?.imOrigin ?? null,
               ...(Array.isArray(payload?.files) && payload.files.length > 0 ? { files: payload.files } : {}),
               ...(payload?.length !== undefined ? { length: payload.length } : {}),
               ...(callerBotId !== calleeBotId ? {
@@ -3078,6 +3088,9 @@ export function install(rt) {
         }
       })
       if (outcome?.duplicate !== undefined) {
+        if (outcome.duplicate.merged === true && outcome.duplicate.mergedWorkId !== undefined) {
+          mergeWorkImOrigin(outcome.duplicate.mergedWorkId, payload?.imOrigin)
+        }
         if (outcome.duplicate.pairRecord !== undefined) {
           recordPairExchangeBestEffort({
             ...outcome.duplicate.pairRecord,

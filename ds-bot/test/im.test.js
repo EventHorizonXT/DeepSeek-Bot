@@ -10588,3 +10588,244 @@ test('P1-05 R11: extractCallImOrigin honors persisted childWork apiMeta taint, r
   s.emitEvent('a', 'turn/end', { turn: 223, reason: { kind: 'completed' } })
   clearMockRoomQueue()
 })
+
+test('R23: cross-room dedup merge taints existing IM work, running-round postToRoom honors taintRoomImOrigin, dsh-adapter strips mixed multi-batch replyTo & omits work fallback on non-IM reply, and orphaned legacy report.sub taints reportKey (#1836, #1894)', async (t) => {
+  const seed = TEAM()
+  seed.bots.c = { id: 'c', name: 'Tester', role: 'Test', sessionId: 'c', createdAt: 3 }
+  seed.rooms.r1.sessions = { a: 'ga', b: 'gb' }
+  const s = await start({ seed })
+  t.after(s.stop)
+  const { one } = await pairedConn(s)
+  one.chats.g1 = { kind: 'group', title: 'Ops IM', target: { roomId: 'r1' }, at: 1 }
+  one.chats.g2 = { kind: 'group', title: 'Other IM', target: { roomId: 'r1' }, at: 2 }
+  await s.rt.save()
+  const room = s.rt.roomOf('r1')
+  const roomSid = s.rt.sessionOfRoom(room)
+  const dmOrigin = { connId: one.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
+  const g1Origin = { connId: one.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' }
+  const g2Origin = { connId: one.id, chatKey: 'g2', senderId: 'u2', binding: 'room:r1' }
+
+  // 1) Neon P1 #1: Cross-room/private `mergeDuplicateRevision` via `post_to_group` (`dedupeInviteSpeakers`)
+  //    and `openRoomCall` must taint the existing IM task work's `imOrigin` in SQLite + transientImOrigins
+  //    AND mark the revise inbox payload with explicit `imOrigin: null` so Web content never leaks to Chat A.
+  const fgA = s.rt.ensureForegroundWorkForBot('a')
+  const created = s.rt.createCall({
+    workId: 'w-r23-priv-im',
+    callId: 'c-r23-priv-im',
+    parentWorkId: fgA.workId,
+    callerBotId: 'a',
+    calleeBotId: 'b',
+    returnAddr: `fg:a`,
+    title: 'audit release checklist',
+    imOrigin: dmOrigin,
+    initialMessage: {
+      senderAddress: 'fg:a',
+      senderBotId: 'a',
+      bodyPreview: 'audit release checklist',
+      payload: { role: 'request', text: 'audit release checklist', imOrigin: dmOrigin },
+    },
+  })
+  assert.equal(created.work.workId, 'w-r23-priv-im')
+  // Move work from idle/queued to running so dedup merges a revise cleanly and kicks scheduler.
+  s.rt.coordDb.claimReady({ workId: 'w-r23-priv-im', owner: 'test-r23' })
+  assert.equal(s.rt.workImOrigin('w-r23-priv-im')?.chatKey, 'dm-u1')
+
+  // Web/Desktop post in room r1 mentions @Writer with the same goal -> dedupeInviteSpeakers merges into w-r23-priv-im.
+  const tool = (name, args, sessionId) => s.rt.teamTools.find(d => d.name === name).execute(args, { agent: { id: sessionId } })
+  await tool('post_to_group', { group: 'Ops', message: '@Writer audit release checklist', report_back: false }, 'a')
+  assert.equal(s.rt.workImOrigin('w-r23-priv-im')?.mixed, true, 'R23: dedupeInviteSpeakers merge from Web group must taint IM task work in memory')
+  const taintedPriv = s.rt.coordDb.getWork('w-r23-priv-im')
+  assert.equal(taintedPriv?.apiMeta?.imOriginMixed, true, 'R23: dedupeInviteSpeakers merge must persist imOriginMixed=true in SQLite')
+  assert.equal(taintedPriv?.apiMeta?.imOrigin, null, 'R23: dedupeInviteSpeakers merge must null apiMeta.imOrigin in SQLite')
+  const reviseMsgs = s.rt.coordDb.listInbox('w-r23-priv-im').filter(m => m.kind === 'revise')
+  assert.equal(reviseMsgs.length >= 1, true, 'R23: duplicate group mention must append a revise inbox row')
+  assert.equal(reviseMsgs.at(-1)?.payload?.imOrigin, null, 'R23: Web group revise payload must carry explicit imOrigin: null')
+
+  // Also test `openRoomCall` partial/full duplicate merge path directly!
+  s.rt.createCall({
+    workId: 'w-r23-open-call-dup',
+    callId: 'c-r23-open-call-dup',
+    parentWorkId: fgA.workId,
+    callerBotId: 'a',
+    calleeBotId: 'c',
+    returnAddr: 'fg:a',
+    title: 'verify billing export',
+    imOrigin: dmOrigin,
+    initialMessage: {
+      senderAddress: 'fg:a',
+      senderBotId: 'a',
+      bodyPreview: 'verify billing export',
+      payload: { role: 'request', text: 'verify billing export', imOrigin: dmOrigin },
+    },
+  })
+  s.rt.coordDb.claimReady({ workId: 'w-r23-open-call-dup', owner: 'test-r23' })
+  s.rt.clearImOrigin(roomSid)
+  const openedDup = s.rt.openRoomCall(room, 'a', [s.rt.botOf('c')], { goalText: 'verify billing export' })
+  assert.equal(openedDup?.duplicate, true)
+  assert.equal(s.rt.workImOrigin('w-r23-open-call-dup')?.mixed, true, 'R23: openRoomCall duplicate merge must taint existing IM work')
+  assert.equal(s.rt.coordDb.getWork('w-r23-open-call-dup')?.apiMeta?.imOriginMixed, true)
+  s.rt.coordDb.settleWork({ workId: 'w-r23-priv-im', outcome: 'stopped', force: true, summary: 'cleanup', notifyParents: false })
+  s.rt.coordDb.settleWork({ workId: 'w-r23-open-call-dup', outcome: 'stopped', force: true, summary: 'cleanup', notifyParents: false })
+
+  // 2) Neon P1 #2: Running-round `postToRoom` must propagate `rt.taintRoomImOrigin` return value
+  //    so a `report_back` report queued while a held conflicting `room_work` (IM Chat B) exists
+  //    in `coordDb` is registered as tainted (`imOriginMixed: true`), AND cold-round `postToRoom`
+  //    forces `roomOrigins` mixed when `taintedIm === true`.
+  s.rt.clearImOrigin(roomSid)
+  s.rt.clearRoomWebRound('r1')
+  s.rt.coordDb.createWork({
+    workId: 'rw-r23-held-g2',
+    botId: 'b',
+    kind: 'room_work',
+    logicalAddress: 'room:r1:b',
+    status: 'paused',
+    priority: 'background',
+    roomId: 'r1',
+    originKind: 'group',
+    imOrigin: g2Origin,
+    meta: { kind: 'room_call', roomId: 'r1', imOrigin: g2Origin },
+  })
+  // Simulate an active running round in r1 while `rw-r23-held-g2` is held in coordDb.
+  const fakeRoundId = 'round-r23-running'
+  s.rt.roomProgress.set(fakeRoundId, {
+    id: fakeRoundId,
+    roomId: 'r1',
+    nudge: () => {},
+    closed: false,
+    abort: new AbortController(),
+    slots: [],
+    failed: [],
+  })
+  try {
+    await s.rt.postToRoom(room, s.rt.botOf('a'), 'Follow-up report from g1', {
+      reportBack: true,
+      reportId: 'rep-r23-running-taint',
+      imOrigin: g1Origin,
+    })
+  } finally {
+    s.rt.roomProgress.delete(fakeRoundId)
+  }
+  const queuedRep = s.rt.coordDb.getWork('room-report:rep-r23-running-taint')
+  assert.equal(queuedRep?.meta?.imOriginMixed, true, 'R23: running-round postToRoom must propagate taintRoomImOrigin into registerQueuedReport')
+  assert.equal(queuedRep?.imOrigin ?? null, null, 'R23: tainted queued report must not persist an IM origin')
+  assert.equal(s.rt.workImOrigin('room-report:rep-r23-running-taint')?.mixed, true, 'R23: workImOrigin must report mixed for tainted queued report')
+  assert.equal(s.rt.coordDb.getWork('rw-r23-held-g2')?.apiMeta?.imOriginMixed, true, 'R23: held conflicting room_work must be tainted')
+  assert.equal(s.rt.roomReportImOrigin('r1'), undefined, 'R23: roomOrigins must be forced mixed when taintRoomImOrigin returned true')
+  s.rt.dropRoomReport('rep-r23-running-taint')
+  s.rt.coordDb.settleWork({ workId: 'rw-r23-held-g2', outcome: 'stopped', force: true, summary: 'cleanup', notifyParents: false })
+
+  // 3) Neon P2 #1: `dsh-adapter` must (a) NOT fall back to `work.imOrigin` when a non-IM `reply`
+  //    omits `payload.imOrigin`, and (b) mark mixed & strip `replyTo`/`callId` when a multi-message
+  //    batch mixes a non-IM report with a trailing `coordDb`-only IM reply.
+  const wImParent = s.rt.coordDb.createWork({
+    workId: 'w-r23-im-parent',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r23-im-parent',
+    status: 'waiting',
+    priority: 'interactive',
+    sessionId: 'a',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  }).work
+  const wNonImChild = s.rt.coordDb.createWork({
+    workId: 'w-r23-nonim-child',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r23-nonim-child',
+    status: 'running',
+    priority: 'interactive',
+    parentWorkId: wImParent.workId,
+    meta: {},
+  }).work
+  s.rt.coordDb.receiveMessage({
+    workId: wImParent.workId,
+    kind: 'result',
+    senderAddress: 'work:b:w-r23-nonim-child',
+    senderBotId: 'b',
+    bodyPreview: 'Non-IM child result',
+    payload: {
+      role: 'reply',
+      replyTo: wNonImChild.workId,
+      renderedText: '[Work · Writer replied]\nNon-IM child result',
+      source: { replyTo: wNonImChild.workId },
+    },
+    wake: true,
+  })
+  s.agentOf('a').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'a', workId: wImParent.workId })
+  await waitFor(() => s.agentOf('a').lastFollowup !== undefined)
+  assert.equal(s.agentOf('a').lastFollowup.source.imOrigin, undefined, 'R23: non-IM reply omitting imOrigin must never inherit parent work.imOrigin')
+  s.rt.coordDb.settleWork({ workId: wNonImChild.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+  s.rt.coordDb.settleWork({ workId: wImParent.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+
+  // (3b) Multi-message batch mixing non-IM report + trailing coordDb-only IM reply strips replyTo/callId & marks mixed!
+  const wImChildOnlyDb = s.rt.coordDb.createWork({
+    workId: 'w-r23-im-child-db',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r23-im-child-db',
+    status: 'done',
+    priority: 'interactive',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  }).work
+  s.rt.coordDb.receiveMessage({
+    workId: fgA.workId,
+    kind: 'result',
+    senderAddress: 'room:r1',
+    bodyPreview: 'Web report',
+    payload: {
+      role: 'report',
+      roomId: 'r1',
+      replyTo: 'rep-r23-web-only',
+      renderedText: '[Group chat]\nWeb report',
+      source: { replyTo: 'rep-r23-web-only' },
+    },
+    wake: false,
+  })
+  s.rt.coordDb.receiveMessage({
+    workId: fgA.workId,
+    kind: 'result',
+    senderAddress: 'work:b:w-r23-im-child-db',
+    senderBotId: 'b',
+    bodyPreview: 'IM child reply',
+    payload: {
+      role: 'reply',
+      replyTo: wImChildOnlyDb.workId,
+      callId: 'c-r23-im-child',
+      renderedText: '[Work]\nIM child reply',
+      source: { replyTo: wImChildOnlyDb.workId, callId: 'c-r23-im-child' },
+    },
+    wake: true,
+  })
+  s.agentOf('a').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'a', workId: fgA.workId })
+  await waitFor(() => s.agentOf('a').lastFollowup !== undefined)
+  const mixedBatchSource = s.agentOf('a').lastFollowup.source
+  assert.equal(mixedBatchSource.imOrigin?.mixed, true, 'R23: mixed non-IM report + coordDb-only IM reply batch must resolve imOrigin.mixed === true')
+  assert.equal(mixedBatchSource.replyTo, undefined, 'R23: mixed multi-message batch must strip replyTo')
+  assert.equal(mixedBatchSource.callId, undefined, 'R23: mixed multi-message batch must strip callId')
+
+  // 4) Helium P2 #2: Orphaned legacy `report.sub` (`sub !== id`) must taint `reportKey` (`report.sub`)
+  //    AND persist `imOrigin: { mixed: true }` in `resultMeta`.
+  s.rt.state.rooms.r2 = { id: 'r2', name: 'Lab2', members: ['b', 'c'], mode: 'everyone', admin: 'b', named: true, sessions: { b: 'lb2', c: 'lc2' }, log: [], seq: 0 }
+  const r2 = s.rt.roomOf('r2')
+  s.rt.openRoomReportCall(r2, {
+    id: 'rep-r23-legacy-sub',
+    sub: 'sub-r23-legacy-key',
+    botId: 'b',
+    name: 'Writer',
+    fromRoomId: 'deleted-room-r23',
+    status: 'tracking',
+    fromSeq: 1,
+    imOrigin: g1Origin,
+  })
+  s.rt.rememberImReplyOrigin('sub-r23-legacy-key', g1Origin)
+  s.rt.logRoom(r2, { who: 'Tester', botId: 'c', text: 'Legacy sub report body' })
+  s.agentOf('b').lastFollowup = undefined
+  await s.rt.settleRoomReports('r2')
+  await waitFor(() => s.agentOf('b').lastFollowup !== undefined)
+  assert.equal(s.rt.imReplyOrigin('sub-r23-legacy-key')?.mixed, true, 'R23: orphaned legacy report.sub must taint reportKey in transientImOrigins')
+  assert.equal(s.agentOf('b').lastFollowup.source.imOrigin?.mixed, true, 'R23: orphaned legacy report delivery must carry imOrigin.mixed === true')
+})

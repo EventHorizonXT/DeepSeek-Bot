@@ -1684,6 +1684,9 @@ export function install(rt) {
         if (origin !== undefined && (origin.mixed === true || !sameImOrigin(origin, incomingOrigin))) {
           markCoordTainted(work.workId)
           tainted = true
+        } else if (origin === undefined && incomingOrigin !== undefined && work.status !== 'idle') {
+          markCoordTainted(work.workId)
+          tainted = true
         }
       }
     } catch {
@@ -7518,6 +7521,7 @@ export function install(rt) {
                   || proactiveTurns.has(session.id)
                   || mixed.has(session.id)
                   || apiOrigins.has(session.id)
+                  || nonImTurn.has(session.id)
                   || roomWebRounds.has(room.id)
                   || taintedOther
                 proactiveTurns.delete(session.id)
@@ -7533,6 +7537,7 @@ export function install(rt) {
                   || proactiveTurns.has(session.id)
                   || mixed.has(session.id)
                   || apiOrigins.has(session.id)
+                  || nonImTurn.has(session.id)
                   || roomWebRounds.has(room.id)
                   || taintedOther
                 proactiveTurns.delete(session.id)

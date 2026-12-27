@@ -5680,6 +5680,10 @@ export function install(rt) {
           return { cycle: true, target: peer, parentWork: undefined }
         }
       }
+      const roomImOrigin = rt.captureImOrigin?.(rt.sessionOfRoom(room))
+        ?? (typeof rt.cleanRoomReportOrigin === 'function' ? rt.cleanRoomReportOrigin(room.id) : roomReports.roomReportImOrigin(room.id))
+      const roomProactiveReport = roomImOrigin === undefined && rt.hasCleanProactiveRoomReport?.(room.id) === true
+      const mergeOrigin = roomProactiveReport ? { mixed: true } : roomImOrigin
       if (admitted.length === 0) {
         // Everything is a duplicate: merge content into the existing executions where they
         // can honestly consume it — never into a group `room_work` (its inbox is skipped,
@@ -5687,6 +5691,7 @@ export function install(rt) {
         // and never for a duplicate inside the same room, where the mention already stands
         // in the room log the callee reads.
         const kickTargets = []
+        const mergedWorkIds = []
         for (const dup of duplicates) {
           const existing = dup.existing
           if (existing === undefined || existing.roomId === room.id) continue
@@ -5701,17 +5706,18 @@ export function install(rt) {
             senderAddress: `room:${room.id}:${callerBotId}`,
             senderBotId: callerBotId,
             senderName: callerBot?.name ?? 'teammate',
+            extraPayload: { imOrigin: mergeOrigin ?? null },
           })
           dup.merged = merge.merged === true
           dup.mergeSkipped = merge.skipped
-          if (merge.merged === true) kickTargets.push({ botId: dup.peer.id, workId: existing.workId })
+          if (merge.merged === true) {
+            mergedWorkIds.push(existing.workId)
+            kickTargets.push({ botId: dup.peer.id, workId: existing.workId })
+          }
         }
-        return { cycle: false, duplicate: true, duplicates, parentWork: undefined, children: [], kickTargets }
+        return { cycle: false, duplicate: true, duplicates, parentWork: undefined, children: [], kickTargets, mergedWorkIds, mergeOrigin }
       }
       const chainWork = ensureRoomChainWork(handle, room, callerBotId)
-      const roomImOrigin = rt.captureImOrigin?.(rt.sessionOfRoom(room))
-        ?? (typeof rt.cleanRoomReportOrigin === 'function' ? rt.cleanRoomReportOrigin(room.id) : roomReports.roomReportImOrigin(room.id))
-      const roomProactiveReport = roomImOrigin === undefined && rt.hasCleanProactiveRoomReport?.(room.id) === true
       const parentCreated = parentWork === undefined
       if (parentWork === undefined) {
         const callerId = `rw_caller_${randomUUID()}`
@@ -5804,6 +5810,7 @@ export function install(rt) {
       // Partial fan-out: merge the repeated input into each duplicate's existing execution
       // under the same rules as a full duplicate, so nothing is silently dropped.
       const kickTargets = []
+      const mergedWorkIds = []
       for (const dup of duplicates) {
         const existing = dup.existing
         if (existing === undefined || existing.roomId === room.id) continue
@@ -5818,13 +5825,20 @@ export function install(rt) {
           senderAddress: `room:${room.id}:${callerBotId}`,
           senderBotId: callerBotId,
           senderName: callerBot?.name ?? 'teammate',
+          extraPayload: { imOrigin: mergeOrigin ?? null },
         })
         dup.merged = merge.merged === true
         dup.mergeSkipped = merge.skipped
-        if (merge.merged === true) kickTargets.push({ botId: dup.peer.id, workId: existing.workId })
+        if (merge.merged === true) {
+          mergedWorkIds.push(existing.workId)
+          kickTargets.push({ botId: dup.peer.id, workId: existing.workId })
+        }
       }
-      return { cycle: false, parentWork, children, duplicates, kickTargets }
+      return { cycle: false, parentWork, children, duplicates, kickTargets, mergedWorkIds, mergeOrigin }
     })
+    for (const workId of outcome?.mergedWorkIds ?? []) {
+      rt.mergeWorkImOrigin?.(workId, outcome.mergeOrigin)
+    }
     // The transaction has committed, so merged revisions are durable: wake each callee's
     // scheduler so an idle/queued/waiting existing execution picks its revision up promptly.
     for (const target of outcome?.kickTargets ?? []) {
@@ -5841,7 +5855,9 @@ export function install(rt) {
   // execution under exactly the rules of `openRoomCall` (never into a group `room_work`,
   // never into a paused work, never across caller/room boundaries, nothing merged for a
   // duplicate inside the same room where the post already stands in the room log).
-  const dedupeInviteSpeakers = (room, callerBotId, speakers, goalText, { priorDuplicates, excludeExchangeId, fullText, files } = {}) => {
+  const dedupeInviteSpeakers = (room, callerBotId, speakers, goalText, opts = {}) => {
+    const { priorDuplicates, excludeExchangeId, fullText, files, postOrigin } = opts
+    const hasPostOrigin = Object.hasOwn(opts, 'postOrigin')
     // A post already deduped at admission (a queued cold-round post) never scans or merges
     // again: the admission-time outcome is the single point of decision, so the input is
     // merged exactly once and the same speakers stay excluded however long the post waits.
@@ -5860,6 +5876,15 @@ export function install(rt) {
     const goalKey = normalizeGoalKey(stripLeadingMentions(keySource, roster))
     const claimKeys = extractClaimKeys(keySource)
     if (goalKey === undefined && claimKeys.length === 0) return { speakers, duplicates: [] }
+    const fallbackRoomOrigin = hasPostOrigin
+      ? undefined
+      : (rt.captureImOrigin?.(rt.sessionOfRoom(room))
+        ?? (typeof rt.cleanRoomReportOrigin === 'function' ? rt.cleanRoomReportOrigin(room.id) : roomReports.roomReportImOrigin(room.id)))
+    const mergeOrigin = hasPostOrigin
+      ? postOrigin
+      : (fallbackRoomOrigin === undefined && rt.hasCleanProactiveRoomReport?.(room.id) === true
+        ? { mixed: true }
+        : fallbackRoomOrigin)
     const outcome = handle.transaction(() => {
       const duplicates = []
       const admitted = []
@@ -5872,6 +5897,7 @@ export function install(rt) {
         }
       }
       const kickTargets = []
+      const mergedWorkIds = []
       for (const dup of duplicates) {
         const existing = dup.existing
         if (existing === undefined || existing.roomId === room.id) continue
@@ -5886,16 +5912,25 @@ export function install(rt) {
           senderAddress: `room:${room.id}:${callerBotId}`,
           senderBotId: callerBotId,
           senderName: callerBot?.name ?? 'teammate',
-          ...(Array.isArray(files) && files.length > 0 ? { extraPayload: { files } } : {}),
+          extraPayload: {
+            imOrigin: mergeOrigin ?? null,
+            ...(Array.isArray(files) && files.length > 0 ? { files } : {}),
+          },
         })
         dup.merged = merge.merged === true
         dup.mergeSkipped = merge.skipped
-        if (merge.merged === true && !(existing.kind === 'task' && existing.status === 'idle')) {
-          kickTargets.push({ botId: dup.peer.id, workId: existing.workId })
+        if (merge.merged === true) {
+          mergedWorkIds.push(existing.workId)
+          if (!(existing.kind === 'task' && existing.status === 'idle')) {
+            kickTargets.push({ botId: dup.peer.id, workId: existing.workId })
+          }
         }
       }
-      return { admitted, duplicates, kickTargets }
+      return { admitted, duplicates, kickTargets, mergedWorkIds }
     })
+    for (const workId of outcome?.mergedWorkIds ?? []) {
+      rt.mergeWorkImOrigin?.(workId, mergeOrigin)
+    }
     for (const target of outcome?.kickTargets ?? []) {
       void rt.kickScheduler?.({ botId: target.botId, workId: target.workId })?.catch?.(() => {})
     }
@@ -11570,12 +11605,14 @@ export function install(rt) {
       let loggedSeq
       let callOutcome
       try {
-        if (openingBotPost) rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
+        const taintedIm = openingBotPost
+          ? rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true }) === true
+          : false
         const { tainted } = openingBotPost
-          ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, wasWorking: true, proactiveOrigin: postExtra.proactiveOrigin === true })
+          ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, wasWorking: true, proactiveOrigin: postExtra.proactiveOrigin === true, forceTaint: taintedIm })
           : { tainted: false }
         if (postExtra.reportBack === true) {
-          registerQueuedReport(room, sender, postExtra, { imOrigin, tainted: (imOrigin !== undefined || postExtra.proactiveOrigin === true) && tainted })
+          registerQueuedReport(room, sender, postExtra, { imOrigin, tainted: (imOrigin !== undefined || postExtra.proactiveOrigin === true) && (tainted || taintedIm) })
         }
         if (postExtra.failed !== undefined) {
           running.failed.push(sender.name)
@@ -11731,8 +11768,8 @@ export function install(rt) {
           return undefined
         }
         if (openingBotPost) {
-          rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
-          applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
+          const taintedIm = rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true }) === true
+          applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true, forceTaint: taintedIm })
         }
         drawLine(room, record)
       } finally {
@@ -11771,7 +11808,7 @@ export function install(rt) {
       ? rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true }) === true
       : false
     const originUpdate = openingBotPost
-      ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true })
+      ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true, forceTaint: taintedIm })
       : { tainted: false, version: undefined }
 
     let coldDuplicate = false
@@ -11779,7 +11816,10 @@ export function install(rt) {
     if (!noticeOnly) {
       const opening = openingCall(room, { ...postExtra, botId: sender.id, name: sender.name, text })
       if ((opening.kind === 'call' || opening.kind === 'invite') && opening.speakers.length > 0) {
-        const deduped = dedupeInviteSpeakers(room, sender.id, opening.speakers, text, { excludeExchangeId: exchangeId, fullText: postExtra.fullText, files })
+        const coldMergeOrigin = (originUpdate.tainted || taintedIm || postExtra.proactiveOrigin === true)
+          ? { mixed: true }
+          : postOrigin
+        const deduped = dedupeInviteSpeakers(room, sender.id, opening.speakers, text, { excludeExchangeId: exchangeId, fullText: postExtra.fullText, files, postOrigin: coldMergeOrigin })
         if (deduped.duplicates.length > 0) {
           postExtra.dedupAdmitted = true
           postExtra.dedupDuplicateIds = deduped.duplicates.map(item => item.peer?.id).filter(Boolean)
