@@ -1,3 +1,4 @@
+import * as acorn from 'acorn'
 import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core'
 import variant from '@jitl/quickjs-ng-wasmfile-release-sync'
 import {
@@ -212,6 +213,174 @@ function formatConsoleValue(item) {
   } catch {
     return String(item)
   }
+}
+
+function findAsyncKeywordSpan(code, from, to) {
+  const slice = code.slice(from, to)
+  try {
+    for (const token of acorn.tokenizer(slice, { ecmaVersion: 'latest' })) {
+      if (token.type?.label === 'name' && token.value === 'async') {
+        return { start: from + token.start, end: from + token.end }
+      }
+    }
+  } catch {
+    // Ignore incomplete slices; QuickJS reports syntax errors directly.
+  }
+  return null
+}
+
+function findParamsCloseOffset(code, from, to) {
+  const slice = code.slice(from, to)
+  let lastEnd = -1
+  try {
+    for (const token of acorn.tokenizer(slice, { ecmaVersion: 'latest' })) {
+      if (token.type?.label === ')') {
+        lastEnd = from + token.end
+      }
+    }
+  } catch {
+    return -1
+  }
+  return lastEnd
+}
+
+function directiveEndOffset(statements, fallbackStart) {
+  let offset = fallbackStart
+  for (const stmt of statements) {
+    if (stmt && stmt.type === 'ExpressionStatement' && typeof stmt.directive === 'string') {
+      offset = stmt.end
+      continue
+    }
+    break
+  }
+  return offset
+}
+
+// Wrap async functions/methods without adding newlines so QuickJS stack line numbers stay exact
+// and every async-returned Promise is registered with the guest rejection tracker.
+function instrumentAsyncFunctions(code) {
+  if (typeof code !== 'string' || !/\basync\b/.test(code)) {
+    return { code, trackFnName: null }
+  }
+  let ast
+  try {
+    ast = acorn.parse(code, {
+      ecmaVersion: 'latest',
+      sourceType: 'script',
+      allowAwaitOutsideFunction: true,
+      allowReturnOutsideFunction: true,
+    })
+  } catch {
+    return { code, trackFnName: null }
+  }
+
+  let trackFnName = '__t'
+  while (code.includes(trackFnName)) trackFnName += '_'
+
+  const edits = []
+  let hasAsync = false
+
+  function walkStatements(statements, containerStart) {
+    if (!Array.isArray(statements) || statements.length === 0) return
+    const declAsyncByName = new Map()
+    for (const stmt of statements) {
+      if (stmt && stmt.type === 'FunctionDeclaration' && stmt.id?.name) {
+        declAsyncByName.set(stmt.id.name, Boolean(stmt.async && !stmt.generator))
+      }
+    }
+    const hoistedNames = []
+    for (const [name, isAsync] of declAsyncByName) {
+      if (isAsync) hoistedNames.push(name)
+    }
+    if (hoistedNames.length > 0) {
+      hasAsync = true
+      const insertAt = directiveEndOffset(statements, containerStart)
+      const prefix = insertAt > containerStart && code[insertAt - 1] !== ';' ? ';' : ''
+      const assigns = hoistedNames.map(n => `${n}=${trackFnName}(${n});`).join('')
+      edits.push({ pos: insertAt, delLen: 0, text: prefix + assigns, order: 0 })
+    }
+    for (const stmt of statements) walk(stmt, null)
+  }
+
+  function walk(node, parent) {
+    if (!node || typeof node !== 'object') return
+
+    if (node.type === 'Program') {
+      walkStatements(node.body, 0)
+      return
+    }
+    if (node.type === 'BlockStatement') {
+      walkStatements(node.body, node.start + 1)
+      return
+    }
+    if (node.type === 'SwitchCase') {
+      if (node.test) walk(node.test, node)
+      if (Array.isArray(node.consequent) && node.consequent.length > 0) {
+        walkStatements(node.consequent, node.consequent[0].start)
+      }
+      return
+    }
+
+    const isAsyncMethod =
+      (node.type === 'MethodDefinition' && node.kind === 'method' && node.value?.async && !node.value?.generator) ||
+      (node.type === 'Property' && node.method === true && node.value?.async && !node.value?.generator)
+
+    if (isAsyncMethod) {
+      const span = findAsyncKeywordSpan(code, node.start, node.key.start)
+      const paramsClose = node.value?.body?.type === 'BlockStatement'
+        ? findParamsCloseOffset(code, node.value.start, node.value.body.start)
+        : -1
+      if (span && paramsClose >= 0) {
+        hasAsync = true
+        edits.push({ pos: span.start, delLen: span.end - span.start, text: ' '.repeat(span.end - span.start), order: 0 })
+        edits.push({ pos: node.value.start, delLen: 0, text: `(){return ${trackFnName}(async`, order: 1 })
+        edits.push({ pos: paramsClose, delLen: 0, text: '=>', order: 1 })
+        edits.push({ pos: node.value.body.end, delLen: 0, text: ',arguments)}', order: 0 })
+      }
+      if (node.computed) walk(node.key, node)
+      if (node.value) {
+        for (const p of node.value.params ?? []) walk(p, node.value)
+        walk(node.value.body, node.value)
+      }
+      return
+    }
+
+    const isWrappedExpr =
+      (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') &&
+      node.async &&
+      !node.generator &&
+      !(parent && (parent.type === 'MethodDefinition' || (parent.type === 'Property' && parent.method === true)) && parent.value === node)
+
+    if (isWrappedExpr) {
+      hasAsync = true
+      edits.push({ pos: node.start, delLen: 0, text: `${trackFnName}(`, order: 2 })
+      edits.push({ pos: node.end, delLen: 0, text: ')', order: -1 })
+    }
+
+    for (const key of Object.keys(node)) {
+      if (key === 'type' || key === 'start' || key === 'end' || key === 'loc') continue
+      const child = node[key]
+      if (Array.isArray(child)) {
+        for (const item of child) {
+          if (item && typeof item.type === 'string') walk(item, node)
+        }
+      } else if (child && typeof child.type === 'string') {
+        walk(child, node)
+      }
+    }
+  }
+
+  walk(ast, null)
+  if (!hasAsync || edits.length === 0) {
+    return { code, trackFnName: null }
+  }
+
+  edits.sort((a, b) => (b.pos - a.pos) || (b.order - a.order))
+  let out = code
+  for (const e of edits) {
+    out = out.slice(0, e.pos) + e.text + out.slice(e.pos + e.delLen)
+  }
+  return { code: out, trackFnName }
 }
 
 // searchTools() over ALL_TOOLS, for scripts and for their dry run: the dry run checks the
@@ -459,29 +628,40 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
   const executeResults = new WeakSet()
 
   const fnCall = Function.prototype.call
+  const reflectApply = Reflect.apply
   const mapSet = fnCall.bind(Map.prototype.set)
   const mapDelete = fnCall.bind(Map.prototype.delete)
   const mapForEach = fnCall.bind(Map.prototype.forEach)
   const wmGet = fnCall.bind(WeakMap.prototype.get)
   const wmSet = fnCall.bind(WeakMap.prototype.set)
   const wmHas = fnCall.bind(WeakMap.prototype.has)
-  const arrPush = fnCall.bind(Array.prototype.push)
-  const arrPop = fnCall.bind(Array.prototype.pop)
+  const wmDelete = fnCall.bind(WeakMap.prototype.delete)
   const getOwnPropDesc = Object.getOwnPropertyDescriptor
+  const defineProp = Object.defineProperty
+  const setProtoOf = Object.setPrototypeOf
   const origString = String
-  const callPromiseThen = fnCall.bind(Promise.prototype.then)
-  const callPromiseAll = fnCall.bind(Promise.all)
-  const callPromiseRace = fnCall.bind(Promise.race)
-  const callPromiseAny = fnCall.bind(Promise.any)
-  const callPromiseAllSettled = fnCall.bind(Promise.allSettled)
+  const OrigPromise = Promise
+  const callPromiseThen = fnCall.bind(OrigPromise.prototype.then)
+  const callPromiseResolve = fnCall.bind(OrigPromise.resolve)
+  const callPromiseReject = fnCall.bind(OrigPromise.reject)
+  const callPromiseAll = fnCall.bind(OrigPromise.all)
+  const callPromiseRace = fnCall.bind(OrigPromise.race)
+  const callPromiseAny = fnCall.bind(OrigPromise.any)
+  const callPromiseAllSettled = fnCall.bind(OrigPromise.allSettled)
+  const callPromiseWithResolvers = typeof OrigPromise.withResolvers === 'function'
+    ? fnCall.bind(OrigPromise.withResolvers)
+    : null
 
-  // Track tool-call promises and derived chains so rejections handled via .catch(),
-  // .then(_, onRejected), or Promise.allSettled() do not produce false lateErrors after
-  // the script returns, while unhandled rejections still surface on the closing line.
+  // Track all guest Promises (tool calls, new Promise, .then chains, combinators, and
+  // instrumented async functions) so rejections handled via .catch() or try { await } catch {}
+  // never trigger false lateErrors after script return, while unhandled rejections (including
+  // adoption through Promise.resolve().then() / new Promise()) still surface accurately.
   const trackedPromises = new WeakMap()
   const unhandledLateRejections = new Map()
-  const combinatorStack = []
   let scriptReturned = false
+  let internalObserverDepth = 0
+  const reflectConstruct = Reflect.construct
+  const speciesSymbol = Symbol.species
 
   function formatLateReason(reason) {
     try {
@@ -504,74 +684,149 @@ const BOOTSTRAP_SOURCE = `(function bootstrapSandbox(bridge, config) {
     if (wmHas(trackedPromises, p)) return p
     const node = { hasHandler: false }
     wmSet(trackedPromises, p, node)
-    callPromiseThen(p, undefined, function observeLateRejection(reason) {
-      if (!node.hasHandler && scriptReturned) {
-        mapSet(unhandledLateRejections, p, formatLateReason(reason))
-      }
-    })
+    internalObserverDepth++
+    try {
+      callPromiseThen(p, undefined, function observeLateRejection(reason) {
+        if (!node.hasHandler && scriptReturned) {
+          mapSet(unhandledLateRejections, p, formatLateReason(reason))
+        }
+      })
+    } catch {
+      // Custom [Symbol.species] may return a non-native-Promise object from .then().
+      wmDelete(trackedPromises, p)
+    } finally {
+      internalObserverDepth--
+    }
     return p
   }
 
-  Object.defineProperty(Promise.prototype, 'then', {
+  function trackAsyncFn(fn, methodArgs) {
+    if (arguments.length >= 2) {
+      return trackPromise(reflectApply(fn, undefined, methodArgs))
+    }
+    const wrapped = {
+      f() {
+        return trackPromise(reflectApply(fn, this, arguments))
+      },
+    }.f
+    try {
+      defineProp(wrapped, 'name', { value: fn.name, configurable: true })
+      defineProp(wrapped, 'length', { value: fn.length, configurable: true })
+    } catch {}
+    return wrapped
+  }
+
+  function WrappedPromise(executor) {
+    if (!new.target) {
+      throw new TypeError("Constructor Promise requires 'new'")
+    }
+    const p = reflectConstruct(OrigPromise, [executor], new.target)
+    return internalObserverDepth > 0 ? p : trackPromise(p)
+  }
+  setProtoOf(WrappedPromise, OrigPromise)
+  defineProp(WrappedPromise, 'name', { value: 'Promise', configurable: true })
+  defineProp(WrappedPromise, 'length', { value: 1, configurable: true })
+  defineProp(WrappedPromise, 'prototype', {
+    value: OrigPromise.prototype,
+    writable: false,
+    enumerable: false,
+    configurable: false,
+  })
+  defineProp(WrappedPromise, speciesSymbol, {
+    get() {
+      return internalObserverDepth > 0 ? OrigPromise : this
+    },
+    enumerable: false,
+    configurable: true,
+  })
+  // Setting constructor to WrappedPromise ensures 'await p' inside async functions invokes
+  // Promise.prototype.then (marking the awaited promise handled while the enclosing async
+  // function's tracked promise owns the final outcome), while Promise.resolve(p) === p holds.
+  defineProp(OrigPromise.prototype, 'constructor', {
+    value: WrappedPromise,
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  })
+
+  defineProp(OrigPromise.prototype, 'then', {
     value: function then(onFulfilled, onRejected) {
-      if (this === null || (typeof this !== 'object' && typeof this !== 'function')) {
-        return callPromiseThen(this, onFulfilled, onRejected)
-      }
-      const node = wmGet(trackedPromises, this)
-      if (!node) {
-        return callPromiseThen(this, onFulfilled, onRejected)
-      }
-      node.hasHandler = true
-      mapDelete(unhandledLateRejections, this)
-      if (combinatorStack.length > 0) {
-        combinatorStack[combinatorStack.length - 1] = true
+      if (this !== null && (typeof this === 'object' || typeof this === 'function')) {
+        const node = wmGet(trackedPromises, this)
+        if (node) {
+          node.hasHandler = true
+          mapDelete(unhandledLateRejections, this)
+        }
       }
       const child = callPromiseThen(this, onFulfilled, onRejected)
-      trackPromise(child)
-      return child
+      return trackPromise(child)
     },
     writable: true,
     enumerable: false,
     configurable: true,
   })
 
-  function wrapPromiseCombinator(callOrigFn, name) {
-    const wrapped = function combinator(iterable) {
-      arrPush(combinatorStack, false)
-      let out
-      try {
-        out = callOrigFn(this, iterable)
-      } finally {
-        const sawTracked = arrPop(combinatorStack)
-        if (sawTracked && out) trackPromise(out)
-      }
-      return out
+  function wrapStaticPromiseMethod(callOrigFn, name) {
+    const wrapped = function promiseStatic(arg) {
+      return trackPromise(callOrigFn(this, arg))
     }
-    Object.defineProperty(wrapped, 'name', { value: name, configurable: true })
-    Object.defineProperty(wrapped, 'length', { value: 1, configurable: true })
+    defineProp(wrapped, 'name', { value: name, configurable: true })
+    defineProp(wrapped, 'length', { value: 1, configurable: true })
     return wrapped
   }
 
-  Object.defineProperty(Promise, 'all', {
-    value: wrapPromiseCombinator(callPromiseAll, 'all'),
+  defineProp(WrappedPromise, 'resolve', {
+    value: wrapStaticPromiseMethod(callPromiseResolve, 'resolve'),
     writable: true,
     enumerable: false,
     configurable: true,
   })
-  Object.defineProperty(Promise, 'race', {
-    value: wrapPromiseCombinator(callPromiseRace, 'race'),
+  defineProp(WrappedPromise, 'reject', {
+    value: wrapStaticPromiseMethod(callPromiseReject, 'reject'),
     writable: true,
     enumerable: false,
     configurable: true,
   })
-  Object.defineProperty(Promise, 'any', {
-    value: wrapPromiseCombinator(callPromiseAny, 'any'),
+  defineProp(WrappedPromise, 'all', {
+    value: wrapStaticPromiseMethod(callPromiseAll, 'all'),
     writable: true,
     enumerable: false,
     configurable: true,
   })
-  Object.defineProperty(Promise, 'allSettled', {
-    value: wrapPromiseCombinator(callPromiseAllSettled, 'allSettled'),
+  defineProp(WrappedPromise, 'race', {
+    value: wrapStaticPromiseMethod(callPromiseRace, 'race'),
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  })
+  defineProp(WrappedPromise, 'any', {
+    value: wrapStaticPromiseMethod(callPromiseAny, 'any'),
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  })
+  defineProp(WrappedPromise, 'allSettled', {
+    value: wrapStaticPromiseMethod(callPromiseAllSettled, 'allSettled'),
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  })
+  if (callPromiseWithResolvers) {
+    const wrappedWithResolvers = function withResolvers() {
+      const out = callPromiseWithResolvers(this)
+      if (out && out.promise) trackPromise(out.promise)
+      return out
+    }
+    defineProp(wrappedWithResolvers, 'name', { value: 'withResolvers', configurable: true })
+    defineProp(WrappedPromise, 'withResolvers', {
+      value: wrappedWithResolvers,
+      writable: true,
+      enumerable: false,
+      configurable: true,
+    })
+  }
+  defineProp(globalThis, 'Promise', {
+    value: WrappedPromise,
     writable: true,
     enumerable: false,
     configurable: true,
@@ -978,6 +1233,7 @@ ${DESCRIBE_TOOL_SOURCE}
     markReturned() {
       scriptReturned = true
     },
+    trackAsyncFn,
     getLateErrors() {
       const fields = { __proto__: null }
       let length = 0
@@ -2018,6 +2274,7 @@ function runEvaluation(quickjs, frame, onDone) {
       helpers.keysOf.dispose()
       helpers.getStoreOps?.dispose()
       helpers.markReturned?.dispose()
+      helpers.trackAsyncFn?.dispose()
       helpers.getLateErrors?.dispose()
       helpers = null
     }
@@ -3005,6 +3262,7 @@ function runEvaluation(quickjs, frame, onDone) {
     keysOf: ctx.getProp(helperObj, 'keysOf'),
     getStoreOps: ctx.getProp(helperObj, 'getStoreOps'),
     markReturned: ctx.getProp(helperObj, 'markReturned'),
+    trackAsyncFn: ctx.getProp(helperObj, 'trackAsyncFn'),
     getLateErrors: ctx.getProp(helperObj, 'getLateErrors'),
   }
   helperObj.dispose()
@@ -3018,8 +3276,24 @@ function runEvaluation(quickjs, frame, onDone) {
       finishWithHostError('interrupted', 'Execution cancelled')
       return
     }
-    const wrapped = `(async () => {\n${String(frame.code ?? '')}\n})()`
-    const evalRes = withStepCpuBudget(() => ctx.evalCode(wrapped, scriptOrigin))
+    const { code: instrumentedCode, trackFnName } = instrumentAsyncFunctions(String(frame.code ?? ''))
+    let evalRes
+    if (trackFnName) {
+      const factorySource = `((${trackFnName}) => (async () => {\n${instrumentedCode}\n})())`
+      const factoryRes = withStepCpuBudget(() => ctx.evalCode(factorySource, scriptOrigin))
+      if (factoryRes.error) {
+        evalRes = factoryRes
+      } else {
+        try {
+          evalRes = withStepCpuBudget(() => ctx.callFunction(factoryRes.value, ctx.undefined, helpers.trackAsyncFn))
+        } finally {
+          factoryRes.value.dispose()
+        }
+      }
+    } else {
+      const wrapped = `(async () => {\n${instrumentedCode}\n})()`
+      evalRes = withStepCpuBudget(() => ctx.evalCode(wrapped, scriptOrigin))
+    }
     if (evalRes.error) {
       const errH = evalRes.error
       try {

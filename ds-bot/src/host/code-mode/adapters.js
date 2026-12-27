@@ -241,12 +241,15 @@ function adaptGenericResult(value, content, imageBlocks) {
     isPlainObject(value) ||
     Array.isArray(value) ||
     typeof value === 'boolean' ||
-    typeof value === 'number' ||
-    value === null
+    (typeof value === 'number' && Number.isFinite(value))
   ) {
     return value
   }
   const text = textOf(content)
+  if (value === null) {
+    if (!text || text.trim() === 'null') return null
+    return parsedJson(text) ?? text
+  }
   if (text) {
     return parsedJson(text) ?? text
   }

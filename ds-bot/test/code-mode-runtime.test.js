@@ -353,8 +353,17 @@ test('adapters: bash 3-branch union normalization, formatExecuteValue, web_fetch
     null,
   )
   assert.strictEqual(
-    adaptToolResult('find_record', {}, { isError: false, value: null, content: [{ type: 'text', text: 'No record found.' }] }).value,
+    adaptToolResult('find_record', {}, { isError: false, value: null, content: [] }).value,
     null,
+  )
+  // Legacy tools that use value: null as a placeholder while carrying real prose/JSON in content keep their text.
+  assert.strictEqual(
+    adaptToolResult('legacy_text_tool', {}, { isError: false, value: null, content: [{ type: 'text', text: 'Updated 3 records' }] }).value,
+    'Updated 3 records',
+  )
+  assert.strictEqual(
+    adaptToolResult('non_finite_tool', {}, { isError: false, value: Number.NaN, content: [{ type: 'text', text: 'NaN' }] }).value,
+    'NaN',
   )
   assert.strictEqual(
     adaptToolResult('mcp__custom__flag', {}, { isError: false, value: false, content: [{ type: 'text', text: 'false' }] }).value,

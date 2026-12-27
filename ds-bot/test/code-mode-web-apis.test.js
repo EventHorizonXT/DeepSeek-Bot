@@ -44,6 +44,43 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       u.search = '?fresh=yes'
       const afterSearchSet = u.searchParams.get('fresh')
 
+      // Same-scheme relative URLs with colons must stay on base origin and never recurse infinitely
+      const sameSchemeEvil = new URL('http:https://evil.com/x', 'http://trusted.example/a')
+      const sameSchemeColon = new URL('http:foo:bar', 'http://trusted.example/a')
+      const sameSchemeMany = new URL('http:'.repeat(300) + 'x', 'http://trusted.example/a')
+
+      // Setting URL.host without a port (or trailing ':') preserves existing non-default port; explicit non-empty port updates/clears it
+      const hostPort = new URL('https://example.org:8443/data')
+      hostPort.host = 'mirror.example'
+      const hostKeptPort = hostPort.href
+      hostPort.host = 'mirror.example:'
+      const hostTrailingColonKeptPort = hostPort.href
+      hostPort.host = '[::1]'
+      const ipv6KeptPort = hostPort.href
+      hostPort.host = 'mirror.example:9000'
+      const hostNewPort = hostPort.href
+      hostPort.host = 'mirror.example:443'
+      const hostDefaultPort = hostPort.href
+
+      // Empty query '?' and empty fragment '#' markers survive in href while search/hash getters return ''
+      const emptyMarkers = new URL('https://example.org/a?#')
+      const emptyMarkerRel = new URL('#next', 'https://example.org/a?')
+      const emptyMarkerCleared = new URL('https://example.org/a?#')
+      emptyMarkerCleared.search = ''
+      emptyMarkerCleared.hash = ''
+      const emptyMarkerSet = new URL('https://example.org/a')
+      emptyMarkerSet.search = '?'
+      emptyMarkerSet.hash = '#'
+
+      // Windows file:///C:/ drive letters survive parent traversal (..) and root-relative resolution
+      const winUp = new URL('../../b', 'file:///C:/a/f')
+      const winRootRel = new URL('/d/e', 'file:///C:/a/f')
+      const winPipe = new URL('file:///C|/a/../b')
+
+      // IDNA / Punycode + percent-decoded special hostnames
+      const idna = new URL('https://bücher.example/path')
+      const pctHost = new URL('https://%65xample.com/ok')
+
       return {
         href: u.href,
         origin: u.origin,
@@ -75,9 +112,32 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         invalidThrew,
         badPairThrew,
         afterSearchSet,
+        sameSchemeEvil: { href: sameSchemeEvil.href, origin: sameSchemeEvil.origin },
+        sameSchemeColon: { href: sameSchemeColon.href, origin: sameSchemeColon.origin },
+        sameSchemeManyOrigin: sameSchemeMany.origin,
+        hostKeptPort,
+        hostTrailingColonKeptPort,
+        ipv6KeptPort,
+        hostNewPort,
+        hostDefaultPort,
+        emptyMarkers: { href: emptyMarkers.href, search: emptyMarkers.search, hash: emptyMarkers.hash },
+        emptyMarkerRel: emptyMarkerRel.href,
+        emptyMarkerCleared: emptyMarkerCleared.href,
+        emptyMarkerSet: emptyMarkerSet.href,
+        winUp: winUp.href,
+        winRootRel: winRootRel.href,
+        winPipe: winPipe.href,
+        idnaHost: idna.hostname,
+        pctHost: pctHost.hostname,
       }
     `)
     assert.equal(res.status, 'completed', JSON.stringify(res.error))
+    // Cross-check key URL invariants directly against Node's native WHATWG URL implementation
+    const nativeSameSchemeEvil = new URL('http:https://evil.com/x', 'http://trusted.example/a')
+    const nativeEmptyMarkers = new URL('https://example.org/a?#')
+    const nativeWinUp = new URL('../../b', 'file:///C:/a/f')
+    const nativeIdna = new URL('https://bücher.example/path')
+    const nativePctHost = new URL('https://%65xample.com/ok')
     assert.deepEqual(res.returnValue, {
       href: 'https://user:p%40ss@example.com/a/c?fresh=yes#sec',
       origin: 'https://example.com',
@@ -109,6 +169,23 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       invalidThrew: true,
       badPairThrew: true,
       afterSearchSet: 'yes',
+      sameSchemeEvil: { href: nativeSameSchemeEvil.href, origin: nativeSameSchemeEvil.origin },
+      sameSchemeColon: { href: 'http://trusted.example/foo:bar', origin: 'http://trusted.example' },
+      sameSchemeManyOrigin: 'http://trusted.example',
+      hostKeptPort: 'https://mirror.example:8443/data',
+      hostTrailingColonKeptPort: 'https://mirror.example:8443/data',
+      ipv6KeptPort: 'https://[::1]:8443/data',
+      hostNewPort: 'https://mirror.example:9000/data',
+      hostDefaultPort: 'https://mirror.example/data',
+      emptyMarkers: { href: nativeEmptyMarkers.href, search: nativeEmptyMarkers.search, hash: nativeEmptyMarkers.hash },
+      emptyMarkerRel: 'https://example.org/a?#next',
+      emptyMarkerCleared: 'https://example.org/a',
+      emptyMarkerSet: 'https://example.org/a?#',
+      winUp: nativeWinUp.href,
+      winRootRel: 'file:///C:/d/e',
+      winPipe: 'file:///C:/b',
+      idnaHost: nativeIdna.hostname,
+      pctHost: nativePctHost.hostname,
     })
   })
 
@@ -148,6 +225,15 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       // windows-1252 / latin1 mapping for 0x80..0x9F
       const w1252 = new TextDecoder('latin1').decode(new Uint8Array([0x80, 0x20, 0xe9]))
 
+      // UTF-16LE and UTF-16BE (including BOM stripping, ignoreBOM, streaming odd-byte & surrogate split)
+      const u16le = new TextDecoder('utf-16le').decode(new Uint8Array([0xff, 0xfe, 0x41, 0x00, 0x3d, 0xd8, 0x80, 0xde]))
+      const u16leKeepBom = new TextDecoder('utf-16le', { ignoreBOM: true }).decode(new Uint8Array([0xff, 0xfe, 0x41, 0x00]))
+      const u16beDec = new TextDecoder('utf-16be')
+      const u16be = u16beDec.decode(new Uint8Array([0xfe, 0xff, 0x00, 0x42, 0xd8]), { stream: true })
+        + u16beDec.decode(new Uint8Array([0x3d, 0xde, 0x80]), { stream: false })
+      let u16FatalErr = false
+      try { new TextDecoder('utf-16le', { fatal: true }).decode(new Uint8Array([0x00, 0xd8])) } catch (e) { u16FatalErr = e instanceof TypeError }
+
       // atob / btoa
       const b64 = btoa('hello world')
       const unb64 = atob('aGVs\\nbG8g d29ybGQ')
@@ -171,6 +257,10 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         surrogateErr,
         afterFatal,
         w1252,
+        u16le,
+        u16leKeepBomCode: u16leKeepBom.charCodeAt(0),
+        u16be,
+        u16FatalErr,
         b64,
         unb64,
         nonLatin1Err,
@@ -193,6 +283,10 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       surrogateErr: true,
       afterFatal: 'ok',
       w1252: '€ é',
+      u16le: 'A🚀',
+      u16leKeepBomCode: 0xfeff,
+      u16be: 'B🚀',
+      u16FatalErr: true,
       b64: 'aGVsbG8gd29ybGQ=',
       unb64: 'hello world',
       nonLatin1Err: 'InvalidCharacterError',
@@ -242,6 +336,15 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       let fnErrName = ''
       try { structuredClone({ fn: () => {} }) } catch (e) { fnErrName = e.name }
 
+      const nonCloneableErrs = [
+        new URL('https://example.com'),
+        new URLSearchParams('a=1'),
+        new TextEncoder(),
+        new TextDecoder(),
+      ].map(v => {
+        try { structuredClone(v); return 'cloned' } catch (e) { return e.name }
+      })
+
       // Non-enumerable globals, zero host capability leakage
       const enumerableCheck = Object.keys(globalThis).filter(k =>
         ['URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'atob', 'btoa', 'structuredClone'].includes(k),
@@ -261,6 +364,7 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
         errOk: clonedErr instanceof TypeError && clonedErr.message === 'bad input' && clonedErr.cause?.code === 400,
         aggOk: clonedAgg instanceof AggregateError && clonedAgg.errors[0] instanceof RangeError && clonedAgg.errors[1] === clonedAgg,
         fnErrName,
+        nonCloneableErrs,
         enumerableCheck,
       }
     `)
@@ -279,6 +383,7 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       errOk: true,
       aggOk: true,
       fnErrName: 'DataCloneError',
+      nonCloneableErrs: ['DataCloneError', 'DataCloneError', 'DataCloneError', 'DataCloneError'],
       enumerableCheck: [],
     })
   })
@@ -350,6 +455,35 @@ describe('code-mode guest Web APIs (real sandbox + dry-run parity)', () => {
       taintedDry.calls[1].input.tainted || taintedDry.calls[1].input.taintedPaths.includes('url'),
       `expected tainted url path, got ${JSON.stringify(taintedDry.calls[1].input)}`,
     )
+
+    // Dry-run URLSearchParams retains known keys with tainted values so Object.fromEntries(sp)
+    // satisfies required schema fields instead of dropping them, and URL <-> searchParams stay in sync.
+    const paramsToObjDry = await dryRunScript({
+      workerPool: pool,
+      code: `
+        const dynUrl = await tools.get_slug({})
+        const sp = new URLSearchParams()
+        sp.set('url', dynUrl)
+        const trimmed = sp.get('url').trim()
+        const payload = Object.fromEntries(sp)
+        await tools.web_fetch(payload)
+
+        const u = new URL('https://api.example.com/?mode=strict')
+        u.search = dynUrl
+        await tools.web_fetch({ url: u.searchParams.toString() })
+
+        u.href = 'https://clean.example/?a=1'
+        await tools.web_fetch({ url: u.searchParams.get('a') + '|' + trimmed })
+      `,
+      bindings,
+      toolSchemas,
+    })
+    assert.equal(paramsToObjDry.ok, true, JSON.stringify(paramsToObjDry))
+    assert.equal(paramsToObjDry.truncated, undefined, JSON.stringify(paramsToObjDry))
+    assert.equal(paramsToObjDry.calls.length, 4)
+    assert.ok(paramsToObjDry.calls[1].input.taintedPaths.includes('url'))
+    assert.ok(paramsToObjDry.calls[2].input.taintedPaths.includes('url'))
+    assert.ok(paramsToObjDry.calls[3].input.taintedPaths.includes('url'))
   })
 
   it('end-to-end: primitive false/0/null tool returns stay falsy inside script logic', async () => {

@@ -385,11 +385,64 @@ describe('code-mode sandbox host and worker', () => {
     const allCaught = await start('Promise.all([tools.save({ n: 13 })]).catch(() => {}); return "ok"')
     assert.equal(allCaught.lateErrors, undefined)
 
+    const raceWon = await pool.run({
+      code: 'Promise.race([tools.save({ n: 1 }), tools.save({ n: 13 })]); return "ok"',
+      bindings: [{ path: ['save'], toolName: 'save' }],
+      onToolCall: async ({ input }) => {
+        await new Promise(resolve => setTimeout(resolve, input.n === 1 ? 5 : 40))
+        if (input.n === 13) throw new Error('disk full')
+        return input.n * 10
+      },
+    }).result
+    assert.equal(raceWon.status, 'completed')
+    assert.equal(raceWon.lateErrors, undefined)
+
     const fallbackOk = await start('tools.save({ n: 13 }).catch(() => tools.save({ n: 7 })); return "ok"')
     assert.equal(fallbackOk.lateErrors, undefined)
     assert.ok(finished.includes(7))
 
-    // Unhandled derived rejections MUST still surface in lateErrors.
+    // Handled fire-and-forget async functions (try/catch around await, asyncFn().catch(),
+    // hoisted async declarations, and async class/object methods) must NOT produce false lateErrors.
+    const asyncIifeCaught = await start('(async () => { try { await tools.save({ n: 13 }) } catch {} })(); return "ok"')
+    assert.equal(asyncIifeCaught.lateErrors, undefined)
+
+    const forEachCaught = await start('[1, 13].forEach(async n => { try { await tools.save({ n }) } catch {} }); return "ok"')
+    assert.equal(forEachCaught.lateErrors, undefined)
+
+    const asyncFnDotCatch = await start('bg().catch(() => {}); return "ok"\nasync function bg() { return await tools.save({ n: 13 }) }')
+    assert.equal(asyncFnDotCatch.lateErrors, undefined)
+
+    const asyncSecondAwaitCaught = await start(`
+      async function bg() {
+        await tools.save({ n: 1 })
+        try { await tools.save({ n: 13 }) } catch {}
+      }
+      bg()
+      return "ok"
+    `)
+    assert.equal(asyncSecondAwaitCaught.lateErrors, undefined)
+
+    const asyncMethodCaught = await start(`
+      class Base { tag() { return "base" } }
+      class Runner extends Base {
+        async go(n)
+        {
+          try { await tools.save({ n }) } catch { return super.tag() + ":" + this.tag() + ":" + arguments.length }
+        }
+      }
+      const res = await new Runner().go(13)
+      new Runner().go(13)
+      return res
+    `)
+    assert.equal(asyncMethodCaught.status, 'completed', JSON.stringify(asyncMethodCaught.error))
+    assert.equal(asyncMethodCaught.returnValue, 'base:base:1')
+    assert.equal(asyncMethodCaught.lateErrors, undefined)
+
+    const resolveWrapCaught = await start('Promise.resolve(tools.save({ n: 13 })).catch(() => {}); return "ok"')
+    assert.equal(resolveWrapCaught.lateErrors, undefined)
+
+    // Unhandled derived rejections MUST still surface in lateErrors (including adoption via
+    // Promise.resolve().then(), new Promise(), and uncaught async functions/methods).
     const thenOnly = await start('tools.save({ n: 13 }).then(v => v * 2); return "ok"')
     assert.equal(thenOnly.lateErrors?.length, 1)
     assert.match(thenOnly.lateErrors[0], /disk full/)
@@ -417,6 +470,46 @@ describe('code-mode sandbox host and worker', () => {
     const forEachFail = await start('[1, 13].forEach(async n => { await tools.save({ n }) }); return "ok"')
     assert.equal(forEachFail.lateErrors?.length, 1)
     assert.match(forEachFail.lateErrors[0], /disk full/)
+
+    const resolveThenUncaught = await start('Promise.resolve().then(() => tools.save({ n: 13 })); return "ok"')
+    assert.equal(resolveThenUncaught.lateErrors?.length, 1)
+    assert.match(resolveThenUncaught.lateErrors[0], /disk full/)
+
+    const resolveThenCaught = await start('Promise.resolve().then(() => tools.save({ n: 13 })).catch(() => {}); return "ok"')
+    assert.equal(resolveThenCaught.lateErrors, undefined)
+
+    const newPromiseUncaught = await start('new Promise((res, rej) => { tools.save({ n: 13 }).then(res, rej) }); return "ok"')
+    assert.equal(newPromiseUncaught.lateErrors?.length, 1)
+    assert.match(newPromiseUncaught.lateErrors[0], /disk full/)
+
+    const newPromiseCaught = await start('new Promise((res, rej) => { tools.save({ n: 13 }).then(res, rej) }).catch(() => {}); return "ok"')
+    assert.equal(newPromiseCaught.lateErrors, undefined)
+
+    const asyncPostToolThrow = await start('(async () => { await tools.save({ n: 1 }); throw new Error("post-tool boom") })(); return "ok"')
+    assert.equal(asyncPostToolThrow.lateErrors?.length, 1)
+    assert.match(asyncPostToolThrow.lateErrors[0], /post-tool boom/)
+
+    const asyncMethodUncaught = await start('const obj = { async go() { await tools.save({ n: 13 }) } }; obj.go(); return "ok"')
+    assert.equal(asyncMethodUncaught.lateErrors?.length, 1)
+    assert.match(asyncMethodUncaught.lateErrors[0], /disk full/)
+
+    // Custom [Symbol.species] returning a non-Promise object must not crash .then().
+    const customSpecies = await start(`
+      class FakeP extends Promise {
+        static get [Symbol.species]() {
+          return function FakeCtor(exec) { exec(() => {}, () => {}); return { fake: true } }
+        }
+      }
+      const fp = FakeP.resolve(1)
+      const derived = fp.then(x => x + 1)
+      return {
+        fake: derived.fake === true,
+        instOk: Promise.resolve(1) instanceof Promise,
+        sameRef: (() => { const p = Promise.resolve(1); return Promise.resolve(p) === p })(),
+      }
+    `)
+    assert.equal(customSpecies.status, 'completed', JSON.stringify(customSpecies.error))
+    assert.deepEqual(customSpecies.returnValue, { fake: true, instOk: true, sameRef: true })
 
     // Hostile prototype tampering cannot suppress unhandled late errors.
     const hostile = await start('Map.prototype.forEach = () => {}; Promise.prototype.then = () => {}; tools.save({ n: 13 }); return "ok"')
