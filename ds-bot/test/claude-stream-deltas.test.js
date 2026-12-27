@@ -1,0 +1,630 @@
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { LocalAgentAdapter } from '../src/host/local-agents/adapter.js'
+import { ClaudeEngine } from '../src/host/local-agents/claude.js'
+
+const user = (id, text) => ({ id, role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } })
+
+const trackedDirs = new Set()
+const rmTempDir = (dir) => {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 })
+    trackedDirs.delete(dir)
+  } catch {}
+}
+after(() => {
+  for (const dir of trackedDirs) rmTempDir(dir)
+})
+
+function makeTempDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  trackedDirs.add(dir)
+  return dir
+}
+
+function makeClaudeEngine(fixture, opts = {}) {
+  return new ClaudeEngine(
+    'local-claude-code',
+    { name: 'Claude Code', kind: 'claude', command: process.execPath, args: [fixture] },
+    { findExecutable: path => path, ...opts },
+  )
+}
+
+function makeClaudeAdapter({ claude, claudeOpts = {} }) {
+  const ownedCwds = []
+  const records = {}
+  const adapter = new LocalAgentAdapter({
+    rt: { warn: () => {} },
+    customAgents: () => [],
+    findExecutable: path => path,
+    spawnEngine: (_kind, route, spec) => new ClaudeEngine(
+      route,
+      { ...spec, command: process.execPath, args: [claude] },
+      { findExecutable: path => path, ...claudeOpts },
+    ),
+    record: sessionId => records[sessionId],
+    saveRecord: (sessionId, record) => { records[sessionId] = record },
+    presetFor: () => 'workspace-write',
+    reviewFor: () => false,
+    cwdFor: async () => {
+      const dir = makeTempDir('dsb-cwd-')
+      ownedCwds.push(dir)
+      return dir
+    },
+    probeCwd: () => {
+      const dir = makeTempDir('dsb-probe-')
+      ownedCwds.push(dir)
+      return dir
+    },
+    toolsFor: () => [],
+  })
+  const origDispose = adapter.dispose.bind(adapter)
+  adapter.dispose = async (...args) => {
+    try {
+      return await origDispose(...args)
+    } finally {
+      for (const dir of ownedCwds.splice(0)) rmTempDir(dir)
+    }
+  }
+  return adapter
+}
+
+async function nextEvent(session, timeoutMs = 5_000) {
+  let timer
+  try {
+    return await Promise.race([
+      session.next(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`timed out waiting for session event after ${timeoutMs}ms`)), timeoutMs)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function drainUntilDone(session) {
+  const events = []
+  for (;;) {
+    const event = await nextEvent(session)
+    events.push(event)
+    if (event.type === 'done' || event.type === 'error') return events
+  }
+}
+
+test('claude: streams thinking_delta and text_delta incrementally before assistant arrives with zero duplication', async (t) => {
+  const dir = makeTempDir('dsb-claude-stream-inc-')
+  t.after(() => rmTempDir(dir))
+  const fixture = join(dir, 'fake-claude-stream.mjs')
+  writeFileSync(fixture, `
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
+let buf = ''
+let mode = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let nl
+  while ((nl = buf.indexOf('\\n')) !== -1) {
+    const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1)
+    if (!line) continue
+    let msg
+    try { msg = JSON.parse(line) } catch { continue }
+    if (msg.type !== 'user') continue
+    const text = (msg.message?.content ?? []).map(b => b.text ?? '').join('\\n')
+    if (text === 'release') {
+      if (mode === 'full-assistant') {
+        send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 1 } })
+        send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 9 } } })
+        send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+        send({
+          type: 'assistant',
+          parent_tool_use_id: null,
+          message: {
+            id: 'msg_full_1',
+            content: [
+              { type: 'thinking', thinking: 'First thought. Second thought.' },
+              { type: 'text', text: 'Hello, streaming world!' },
+            ],
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 10, output_tokens: 9 },
+          },
+        })
+        send({ type: 'result', subtype: 'success', session_id: 's-inc', result: 'Hello, streaming world!', usage: { input_tokens: 10, output_tokens: 9 } })
+      }
+      continue
+    }
+    send({ type: 'system', subtype: 'init', session_id: 's-inc', model: 'claude-sonnet' })
+    if (text.includes('gated-full')) {
+      mode = 'full-assistant'
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_full_1', usage: { input_tokens: 10, output_tokens: 1 } } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'First thought. ' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Second thought.' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'sig_ignored' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Hello, ' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'streaming ' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'world!' } } })
+      // Pause here until test sends 'release' so the test proves deltas arrive before assistant/result.
+    } else if (text.includes('adapter-stream')) {
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_adp_1', usage: { input_tokens: 8, output_tokens: 1 } } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Plan ' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'ready.' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_adp_1', content: [{ type: 'thinking', thinking: 'Plan ready.' }], stop_reason: null } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Answer ' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '42.' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 1 } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_adp_1', content: [{ type: 'text', text: 'Answer 42.' }], stop_reason: null, usage: { input_tokens: 8, output_tokens: 4 } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+      send({ type: 'result', subtype: 'success', session_id: 's-inc', result: 'Answer 42.', usage: { input_tokens: 8, output_tokens: 4 } })
+    }
+  }
+})
+`)
+
+  // 1. Direct ClaudeEngine check: deltas must arrive BEFORE the finalized assistant frame is even sent.
+  const engine = makeClaudeEngine(fixture)
+  t.after(() => engine.close())
+  const session = await engine.open('inc-1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(session, [{ type: 'text', text: 'gated-full' }])
+
+  const preAssistant = []
+  for (let i = 0; i < 5; i += 1) preAssistant.push(await nextEvent(session))
+  assert.deepEqual(preAssistant, [
+    { type: 'thought', text: 'First thought. ' },
+    { type: 'thought', text: 'Second thought.' },
+    { type: 'text', text: 'Hello, ' },
+    { type: 'text', text: 'streaming ' },
+    { type: 'text', text: 'world!' },
+  ])
+
+  // Release the finalized assistant frame + result; neither thought nor text may be re-emitted.
+  session.write({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'release' }] } })
+  const tail = await drainUntilDone(session)
+  assert.deepEqual(tail.filter(e => e.type === 'text' || e.type === 'thought'), [])
+  assert.equal(tail.some(e => e.type === 'context' && e.used === 19), true)
+  assert.equal(tail.at(-1)?.type, 'done')
+
+  // 2. End-to-end through LocalAgentAdapter: incremental reasoning-delta + text-delta, zero duplication.
+  const adapter = makeClaudeAdapter({ claude: fixture })
+  t.after(() => adapter.dispose())
+  const reasoningDeltas = []
+  const textDeltas = []
+  let finish
+  for await (const chunk of adapter.stream({
+    provider: 'local-claude-code',
+    model: 'claude-sonnet',
+    sessionId: 'adp-1',
+    messages: [user('m1', 'adapter-stream')],
+    signal: AbortSignal.timeout(5_000),
+  })) {
+    if (chunk.type === 'reasoning-delta') reasoningDeltas.push(chunk.text)
+    else if (chunk.type === 'text-delta') textDeltas.push(chunk.text)
+    else if (chunk.type === 'finish') finish = chunk.reason
+  }
+  assert.equal(finish?.kind, 'stop')
+  assert.deepEqual(reasoningDeltas, ['Plan ', 'ready.'])
+  assert.deepEqual(textDeltas, ['Answer ', '42.'])
+})
+
+test('claude: handles initial block content, unstreamed suffixes, trimmed finals, empty starts, and unstreamed sibling blocks', async (t) => {
+  const dir = makeTempDir('dsb-claude-stream-edge-')
+  t.after(() => rmTempDir(dir))
+  const fixture = join(dir, 'fake-claude-edge.mjs')
+  writeFileSync(fixture, `
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
+let buf = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let nl
+  while ((nl = buf.indexOf('\\n')) !== -1) {
+    const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1)
+    if (!line) continue
+    let msg
+    try { msg = JSON.parse(line) } catch { continue }
+    if (msg.type !== 'user') continue
+    send({ type: 'system', subtype: 'init', session_id: 's-edge', model: 'claude-sonnet' })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_edge', usage: { input_tokens: 5, output_tokens: 1 } } } })
+    // Block 0: thinking with non-empty initial text + delta + unstreamed suffix on assistant.
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: 'Init ' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'mid' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+    // Block 1: text with non-empty initial text + delta + unstreamed suffix.
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 1, content_block: { type: 'text', text: 'Alpha' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '-beta' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 1 } })
+    // Block 2: text started empty with no deltas; full text only arrives on assistant.
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 2, content_block: { type: 'text', text: '' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 2 } })
+    // Block 3: text whose finalized version is a shorter prefix (trimmed trailing space).
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 3, content_block: { type: 'text', text: '' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 3, delta: { type: 'text_delta', text: 'Trimmed ' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 3 } })
+    // Finalized assistant carries suffixes, empty-started block, trimmed block, and an extra unstreamed block.
+    send({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        id: 'msg_edge',
+        content: [
+          { type: 'thinking', thinking: 'Init mid tail' },
+          { type: 'text', text: 'Alpha-beta-gamma' },
+          { type: 'text', text: 'From-assistant-only' },
+          { type: 'text', text: 'Trimmed' },
+          { type: 'text', text: 'Extra-unstreamed' },
+        ],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 5, output_tokens: 12 },
+      },
+    })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 12 } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+    send({ type: 'result', subtype: 'success', session_id: 's-edge', result: 'ok', usage: { input_tokens: 5, output_tokens: 12 } })
+  }
+})
+`)
+
+  const engine = makeClaudeEngine(fixture)
+  t.after(() => engine.close())
+  const session = await engine.open('edge-1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(session, [{ type: 'text', text: 'go' }])
+  const events = await drainUntilDone(session)
+
+  const thoughts = events.filter(e => e.type === 'thought').map(e => e.text)
+  const texts = events.filter(e => e.type === 'text').map(e => e.text)
+  assert.deepEqual(thoughts, ['Init ', 'mid', ' tail'])
+  assert.equal(thoughts.join(''), 'Init mid tail')
+  assert.deepEqual(texts, ['Alpha', '-beta', 'Trimmed ', '-gamma', 'From-assistant-only', 'Extra-unstreamed'])
+})
+
+test('claude: mixed thinking + text + tool_use and multi-step turns with multiple message ids', async (t) => {
+  const dir = makeTempDir('dsb-claude-stream-multi-')
+  t.after(() => rmTempDir(dir))
+  const fixture = join(dir, 'fake-claude-multi.mjs')
+  writeFileSync(fixture, `
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
+let buf = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let nl
+  while ((nl = buf.indexOf('\\n')) !== -1) {
+    const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1)
+    if (!line) continue
+    let msg
+    try { msg = JSON.parse(line) } catch { continue }
+    if (msg.type !== 'user') continue
+    send({ type: 'system', subtype: 'init', session_id: 's-multi', model: 'claude-sonnet' })
+    // Step 1 (msg_1): thinking + text + tool_use with per-block assistant frames.
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_1', usage: { input_tokens: 10, output_tokens: 1 } } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Need to ' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'read a.js' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+    send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_1', content: [{ type: 'thinking', thinking: 'Need to read a.js' }], stop_reason: null } })
+
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Checking ' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'a.js.' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 1 } })
+    send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_1', content: [{ type: 'text', text: 'Checking a.js.' }], stop_reason: null } })
+
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 2, content_block: { type: 'tool_use', id: 'toolu_1', name: 'Read', input: {} } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '{"file_path":"src/a.js"}' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 2 } })
+    send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_1', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Read', input: { file_path: 'src/a.js' } }], stop_reason: 'tool_use', usage: { input_tokens: 10, output_tokens: 5 } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+
+    send({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'export const x = 1' }] } })
+
+    // Step 2 (msg_2): streamed deltas + finalized assistant.
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_2', usage: { input_tokens: 20, output_tokens: 1 } } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Found ' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'x = 1.' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+    send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_2', content: [{ type: 'text', text: 'Found x = 1.' }], stop_reason: 'end_turn', usage: { input_tokens: 20, output_tokens: 6 } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 6 } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+
+    // Step 3 (msg_3): non-streamed assistant message reusing text from msg_2 must still emit.
+    send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_3', content: [{ type: 'text', text: 'Found x = 1.' }], stop_reason: 'end_turn', usage: { input_tokens: 25, output_tokens: 4 } } })
+
+    send({ type: 'result', subtype: 'success', session_id: 's-multi', result: 'Found x = 1.', usage: { input_tokens: 25, output_tokens: 15 } })
+  }
+})
+`)
+
+  const engine = makeClaudeEngine(fixture)
+  t.after(() => engine.close())
+  const session = await engine.open('multi-1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(session, [{ type: 'text', text: 'inspect a.js' }])
+  const events = await drainUntilDone(session)
+
+  assert.deepEqual(
+    events.filter(e => e.type !== 'context' && e.type !== 'done'),
+    [
+      { type: 'thought', text: 'Need to ' },
+      { type: 'thought', text: 'read a.js' },
+      { type: 'text', text: 'Checking ' },
+      { type: 'text', text: 'a.js.' },
+      { type: 'activity', text: '▸ Read src/a.js' },
+      { type: 'idle' },
+      { type: 'text', text: 'Found ' },
+      { type: 'text', text: 'x = 1.' },
+      { type: 'text', text: 'Found x = 1.' },
+    ],
+  )
+  const done = events.at(-1)
+  assert.equal(done?.type, 'done')
+  assert.equal(done.usage?.calls, 3)
+  assert.equal(engine.toolRunning(session), false)
+})
+
+test('claude: mid-stream cancel suppresses trailing deltas and resets stream tracking for the next prompt', async (t) => {
+  const dir = makeTempDir('dsb-claude-stream-cancel-')
+  t.after(() => rmTempDir(dir))
+  const fixture = join(dir, 'fake-claude-cancel.mjs')
+  writeFileSync(fixture, `
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
+let buf = ''
+let turn = 0
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let nl
+  while ((nl = buf.indexOf('\\n')) !== -1) {
+    const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1)
+    if (!line) continue
+    let msg
+    try { msg = JSON.parse(line) } catch { continue }
+    if (msg.type === 'control_request' && msg.request?.subtype === 'interrupt') {
+      // Simulate trailing deltas and finalized assistant arriving before the cancelled result.
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'SHOULD_NOT_EMIT' } } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_same', content: [{ type: 'text', text: 'Partial SHOULD_NOT_EMIT' }] } })
+      send({ type: 'result', subtype: 'success', session_id: 's-cancel', result: 'interrupted', usage: { input_tokens: 1, output_tokens: 1 } })
+      continue
+    }
+    if (msg.type !== 'user') continue
+    turn += 1
+    if (turn === 1) {
+      send({ type: 'system', subtype: 'init', session_id: 's-cancel', model: 'claude-sonnet' })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_same', usage: { input_tokens: 5, output_tokens: 1 } } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Partial ' } } })
+    } else {
+      // Reuse the same message id and text without stream_event to prove cancelled stream state was wiped.
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_same', content: [{ type: 'text', text: 'Partial ' }], stop_reason: 'end_turn', usage: { input_tokens: 6, output_tokens: 2 } } })
+      send({ type: 'result', subtype: 'success', session_id: 's-cancel', result: 'Partial ', usage: { input_tokens: 6, output_tokens: 2 } })
+    }
+  }
+})
+`)
+
+  const engine = makeClaudeEngine(fixture)
+  t.after(() => engine.close())
+  const session = await engine.open('cancel-1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(session, [{ type: 'text', text: 'first' }])
+
+  const firstChunk = await nextEvent(session)
+  assert.deepEqual(firstChunk, { type: 'text', text: 'Partial ' })
+
+  engine.cancel(session)
+  // Turn 2 waits for cancel acknowledgement, then runs cleanly on the same process.
+  await engine.prompt(session, [{ type: 'text', text: 'second' }])
+  const events = await drainUntilDone(session)
+
+  assert.deepEqual(
+    events.filter(e => e.type === 'text' || e.type === 'thought'),
+    [{ type: 'text', text: 'Partial ' }],
+  )
+  assert.equal(events.at(-1)?.type, 'done')
+})
+
+test('claude: subagent parent_tool_use_id stream_events are ignored while subagent assistant frames emit intact without affecting top-level dedup', async (t) => {
+  const dir = makeTempDir('dsb-claude-stream-sub-')
+  t.after(() => rmTempDir(dir))
+  const fixture = join(dir, 'fake-claude-sub.mjs')
+  writeFileSync(fixture, `
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
+let buf = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let nl
+  while ((nl = buf.indexOf('\\n')) !== -1) {
+    const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1)
+    if (!line) continue
+    let msg
+    try { msg = JSON.parse(line) } catch { continue }
+    if (msg.type !== 'user') continue
+    send({ type: 'system', subtype: 'init', session_id: 's-sub', model: 'claude-sonnet' })
+    // Top-level streams text before delegating; subagent events arrive before top-level assistant frame.
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_top', usage: { input_tokens: 10, output_tokens: 1 } } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Shared phrase' } } })
+    // Subagent stream_events must be ignored (not emitted and must not reset top-level stream state).
+    send({ type: 'stream_event', parent_tool_use_id: 'toolu_agent_1', event: { type: 'message_start', message: { id: 'msg_sub' } } })
+    send({ type: 'stream_event', parent_tool_use_id: 'toolu_agent_1', event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+    send({ type: 'stream_event', parent_tool_use_id: 'toolu_agent_1', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Subagent delta' } } })
+    // Subagent assistant frame with identical text must emit verbatim AND must not consume top-level's block.
+    send({ type: 'assistant', parent_tool_use_id: 'toolu_agent_1', message: { id: 'msg_sub', content: [{ type: 'thinking', thinking: 'Sub thinking' }, { type: 'text', text: 'Shared phrase' }] } })
+    // Top-level finalized assistant frame must still deduplicate its own streamed text.
+    send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_top', content: [{ type: 'text', text: 'Shared phrase' }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 3 } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } } })
+    send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+    send({ type: 'result', subtype: 'success', session_id: 's-sub', result: 'Shared phrase', usage: { input_tokens: 10, output_tokens: 3 } })
+  }
+})
+`)
+
+  const engine = makeClaudeEngine(fixture)
+  t.after(() => engine.close())
+  const session = await engine.open('sub-1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(session, [{ type: 'text', text: 'delegate' }])
+  const events = await drainUntilDone(session)
+
+  assert.deepEqual(
+    events.filter(e => e.type === 'text' || e.type === 'thought'),
+    [
+      { type: 'text', text: 'Shared phrase' },
+      { type: 'thought', text: 'Sub thinking' },
+      { type: 'text', text: 'Shared phrase' },
+    ],
+  )
+})
+
+test('claude: falls back cleanly when --include-partial-messages is unsupported (noPartialMessages)', async (t) => {
+  const dir = makeTempDir('dsb-claude-stream-nopartial-')
+  t.after(() => rmTempDir(dir))
+  const fixture = join(dir, 'fake-claude-nopartial.mjs')
+  writeFileSync(fixture, `
+if (process.argv.includes('--include-partial-messages')) {
+  process.stderr.write("error: unknown option '--include-partial-messages'\\n")
+  process.exit(1)
+}
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
+let buf = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let nl
+  while ((nl = buf.indexOf('\\n')) !== -1) {
+    const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1)
+    if (!line) continue
+    let msg
+    try { msg = JSON.parse(line) } catch { continue }
+    if (msg.type !== 'user') continue
+    send({ type: 'system', subtype: 'init', session_id: 's-nopartial', model: 'claude-sonnet' })
+    send({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        id: 'msg_np_1',
+        content: [
+          { type: 'thinking', thinking: 'Legacy thought' },
+          { type: 'text', text: 'Legacy reply' },
+        ],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 4, output_tokens: 3 },
+      },
+    })
+    send({ type: 'result', subtype: 'success', session_id: 's-nopartial', result: 'Legacy reply', usage: { input_tokens: 4, output_tokens: 3 } })
+  }
+})
+`)
+
+  const adapter = makeClaudeAdapter({ claude: fixture })
+  t.after(() => adapter.dispose())
+  let reasoning = ''
+  let text = ''
+  let finish
+  for await (const chunk of adapter.stream({
+    provider: 'local-claude-code',
+    model: 'claude-sonnet',
+    sessionId: 'np-1',
+    messages: [user('m1', 'hello')],
+    signal: AbortSignal.timeout(5_000),
+  })) {
+    if (chunk.type === 'reasoning-delta') reasoning += chunk.text
+    else if (chunk.type === 'text-delta') text += chunk.text
+    else if (chunk.type === 'finish') finish = chunk.reason
+  }
+  assert.equal(finish?.kind, 'stop')
+  assert.equal(adapter.engines.get('local-claude-code').noPartialMessages, true)
+  assert.equal(reasoning, 'Legacy thought')
+  assert.equal(text, 'Legacy reply')
+})
+
+test('claude: steered prompt mid-stream keeps in-flight dedup intact and result-omitted fallback works for delta-only streams', async (t) => {
+  const dir = makeTempDir('dsb-claude-stream-steer-')
+  t.after(() => rmTempDir(dir))
+  const fixture = join(dir, 'fake-claude-steer-stream.mjs')
+  writeFileSync(fixture, `
+const send = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
+let buf = ''
+let turn = 0
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buf += chunk
+  let nl
+  while ((nl = buf.indexOf('\\n')) !== -1) {
+    const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1)
+    if (!line) continue
+    let msg
+    try { msg = JSON.parse(line) } catch { continue }
+    if (msg.type !== 'user') continue
+    const text = (msg.message?.content ?? []).map(b => b.text ?? '').join('\\n')
+    turn += 1
+    if (text === 'delta-only-no-result') {
+      send({ type: 'system', subtype: 'init', session_id: 's-delta-only', model: 'claude-sonnet' })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_do', usage: { input_tokens: 7, output_tokens: 1 } } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Only ' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'deltas.' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_stop', index: 0 } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+      continue
+    }
+    if (turn === 1) {
+      send({ type: 'system', subtype: 'init', session_id: 's-steer-stream', model: 'claude-sonnet' })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_s1', usage: { input_tokens: 5, output_tokens: 1 } } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'First reply' } } })
+    } else if (turn === 2) {
+      // Turn 1 finishes AFTER steer arrived; its assistant frame must still deduplicate.
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_s1', content: [{ type: 'text', text: 'First reply' }], stop_reason: 'end_turn' } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+      send({ type: 'result', subtype: 'success', session_id: 's-steer-stream', result: 'First reply', usage: { input_tokens: 5, output_tokens: 2 } })
+      // Turn 2 then streams and finishes.
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_start', message: { id: 'msg_s2', usage: { input_tokens: 8, output_tokens: 1 } } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Second reply' } } })
+      send({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_s2', content: [{ type: 'text', text: 'Second reply' }], stop_reason: 'end_turn' } })
+      send({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'message_stop' } })
+      send({ type: 'result', subtype: 'success', session_id: 's-steer-stream', result: 'Second reply', usage: { input_tokens: 8, output_tokens: 3 } })
+    }
+  }
+})
+`)
+
+  // 1. Steer while Turn 1 is mid-stream.
+  const engine = makeClaudeEngine(fixture, { resultGraceMs: 50, resultFallbackMs: 100 })
+  t.after(() => engine.close())
+  const s1 = await engine.open('steer-s1', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(s1, [{ type: 'text', text: 'turn-1' }])
+  assert.deepEqual(await nextEvent(s1), { type: 'text', text: 'First reply' })
+  await engine.steer(s1, [{ type: 'text', text: 'turn-2' }])
+  const t1Tail = await drainUntilDone(s1)
+  assert.deepEqual(t1Tail.filter(e => e.type === 'text'), [])
+  assert.equal(t1Tail.at(-1)?.type, 'done')
+  const t2Events = await drainUntilDone(s1)
+  assert.deepEqual(t2Events.filter(e => e.type === 'text'), [{ type: 'text', text: 'Second reply' }])
+  assert.equal(t2Events.at(-1)?.type, 'done')
+
+  // 2. Delta-only stream without assistant or result completes via resultGraceMs fallback.
+  const s2 = await engine.open('delta-only', { cwd: dir, mode: 'default', model: 'claude-sonnet' })
+  await engine.prompt(s2, [{ type: 'text', text: 'delta-only-no-result' }])
+  const deltaOnlyEvents = await drainUntilDone(s2)
+  assert.deepEqual(deltaOnlyEvents.filter(e => e.type === 'text'), [
+    { type: 'text', text: 'Only ' },
+    { type: 'text', text: 'deltas.' },
+  ])
+  assert.equal(deltaOnlyEvents.at(-1)?.type, 'done')
+  assert.equal(deltaOnlyEvents.at(-1)?.usage?.inputTokens, 7)
+  assert.equal(deltaOnlyEvents.at(-1)?.usage?.outputTokens, 3)
+  assert.equal(s2.dead, true)
+})

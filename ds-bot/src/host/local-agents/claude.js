@@ -215,6 +215,9 @@ class ClaudeSession {
     this.turnSawStreamEvent = false
     this.turnHasAssistantOutput = false
     this.turnUsage = undefined
+    this.streamMessageId = null
+    this.streamBlocks = []
+    this.streamBlockByIndex = new Map()
     this.resultTimer = undefined
   }
 
@@ -511,26 +514,50 @@ class ClaudeSession {
         if (wasRetrying && !this.engine.toolRunning(this)) this.emit({ type: 'idle' })
         this.turnSawStreamEvent = true
         const inner = event.event
+        const blockIndex = Number.isSafeInteger(inner?.index) ? inner.index : null
         switch (inner?.type) {
-          case 'message_start':
+          case 'message_start': {
             this.cancelResultTimer()
+            const msgId = typeof inner.message?.id === 'string' && inner.message.id !== '' ? inner.message.id : null
             this.inMessage = true
+            if (msgId !== null) this.lastMessageId = msgId
             this.messageHasToolUse = false
             this.messageStopReason = null
             this.messageStopped = false
+            this.resetStreamState(msgId)
             this.recordTurnUsage(inner.message?.usage)
             break
-          case 'content_block_start':
+          }
+          case 'content_block_start': {
             this.cancelResultTimer()
-            if (inner.content_block?.type === 'tool_use') {
+            const blockType = inner.content_block?.type
+            if (blockType === 'tool_use') {
               this.messageHasToolUse = true
               this.turnHasAssistantOutput = false
+            } else if (blockType === 'text' || blockType === 'thinking') {
+              const initial = blockType === 'text' ? inner.content_block?.text : inner.content_block?.thinking
+              this.recordStreamBlockStart(blockIndex, blockType, typeof initial === 'string' ? initial : '')
             }
             break
-          case 'content_block_delta':
-          case 'content_block_stop':
+          }
+          case 'content_block_delta': {
             this.cancelResultTimer()
+            const delta = inner.delta
+            if (delta?.type === 'text_delta' && typeof delta.text === 'string' && delta.text !== '') {
+              this.recordStreamDelta(blockIndex, 'text', delta.text)
+            } else if (delta?.type === 'thinking_delta' && typeof delta.thinking === 'string' && delta.thinking !== '') {
+              this.recordStreamDelta(blockIndex, 'thinking', delta.thinking)
+            }
             break
+          }
+          case 'content_block_stop': {
+            this.cancelResultTimer()
+            const entry = blockIndex !== null
+              ? this.streamBlockByIndex.get(blockIndex)
+              : this.streamBlocks.findLast(item => item.index === null && !item.closed)
+            if (entry !== undefined) entry.closed = true
+            break
+          }
           case 'message_delta':
             this.cancelResultTimer()
             if (typeof inner.delta?.stop_reason === 'string') this.messageStopReason = inner.delta.stop_reason
@@ -552,10 +579,10 @@ class ClaudeSession {
         // what the context holds now. A subagent's (parent_tool_use_id) is its own.
         const usage = event.message?.usage
         const wasRetrying = topLevel && this.retryingApi
+        const msgId = topLevel && typeof event.message?.id === 'string' && event.message.id !== '' ? event.message.id : null
         if (topLevel) {
           this.retryingApi = false
           this.cancelResultTimer()
-          const msgId = typeof event.message?.id === 'string' && event.message.id !== '' ? event.message.id : null
           if (msgId !== null && msgId !== this.lastMessageId) {
             this.lastMessageId = msgId
             if (!this.inMessage) {
@@ -567,15 +594,27 @@ class ClaudeSession {
         }
         if (this.cancelledPrompts > 0) break
         if (usage !== undefined && topLevel) {
-          if (typeof event.message?.id === 'string' && event.message.id !== '') this.turnCalls.add(event.message.id)
+          if (msgId !== null) this.turnCalls.add(msgId)
           this.recordTurnUsage(usage)
           const used = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'].reduce((sum, key) => sum + (usage[key] ?? 0), 0)
           if (used > 0) this.emit({ type: 'context', used })
         }
+        // Finalized assistant frames replay text/thinking already streamed via
+        // top-level stream_event deltas for the same message; deduplicate only
+        // matching top-level blocks so subagents and unstreamed blocks emit intact.
+        const canDedup = topLevel
+          && this.streamBlocks.length > 0
+          && !(msgId !== null && this.streamMessageId !== null && msgId !== this.streamMessageId)
         for (const block of event.message?.content ?? []) {
-          if (block.type === 'text') this.emit({ type: 'text', text: block.text ?? '' })
-          else if (block.type === 'thinking') this.emit({ type: 'thought', text: block.thinking ?? '' })
-          else if (block.type === 'tool_use') {
+          if (block.type === 'text') {
+            const raw = typeof block.text === 'string' ? block.text : ''
+            const text = canDedup ? this.unstreamedBlockText('text', raw) : raw
+            if (text !== '') this.emit({ type: 'text', text })
+          } else if (block.type === 'thinking') {
+            const raw = typeof block.thinking === 'string' ? block.thinking : ''
+            const text = canDedup ? this.unstreamedBlockText('thinking', raw) : raw
+            if (text !== '') this.emit({ type: 'thought', text })
+          } else if (block.type === 'tool_use') {
             // Shells, subagents and custom tools may change cwd without reporting it.
             if (!CWD_PRESERVING_TOOLS.has(block.name)) this.cwd = undefined
             const team = String(block.name ?? '').startsWith('mcp__dsbot__')
@@ -607,6 +646,7 @@ class ClaudeSession {
             this.messageStopReason = null
           }
         }
+        if (sawToolResult && !this.inMessage) this.resetStreamState()
         // Once the last open tool completes, restore the normal idle window and
         // clear any stale tool indicator (same as AcpEngine on terminal tool_call_update).
         if (sawToolResult && hadOpenTool && this.cancelledPrompts === 0 && !this.engine.toolRunning(this)) {
@@ -846,6 +886,75 @@ class ClaudeSession {
     }
   }
 
+  resetStreamState(msgId = null) {
+    this.streamMessageId = msgId
+    this.streamBlocks = []
+    this.streamBlockByIndex.clear()
+  }
+
+  emitStreamBlock(type, text) {
+    if (type === 'text') {
+      if (!this.messageHasToolUse) this.turnHasAssistantOutput = true
+      this.emit({ type: 'text', text })
+    } else if (type === 'thinking') {
+      this.emit({ type: 'thought', text })
+    }
+  }
+
+  recordStreamBlockStart(index, type, initialText) {
+    let entry = index !== null ? this.streamBlockByIndex.get(index) : undefined
+    if (entry === undefined || entry.type !== type || entry.consumed) {
+      entry = { index, type, text: '', closed: false, consumed: false }
+      this.streamBlocks.push(entry)
+      if (index !== null) this.streamBlockByIndex.set(index, entry)
+    }
+    if (initialText !== '') {
+      entry.text += initialText
+      this.emitStreamBlock(type, initialText)
+    }
+  }
+
+  recordStreamDelta(index, type, text) {
+    let entry = index !== null
+      ? this.streamBlockByIndex.get(index)
+      : this.streamBlocks.findLast(item => item.index === null && item.type === type && !item.closed && !item.consumed)
+    if (entry === undefined || entry.type !== type || entry.consumed) {
+      entry = { index, type, text: '', closed: false, consumed: false }
+      this.streamBlocks.push(entry)
+      if (index !== null) this.streamBlockByIndex.set(index, entry)
+    }
+    entry.text += text
+    this.emitStreamBlock(type, text)
+  }
+
+  unstreamedBlockText(type, finalText) {
+    if (finalText === '') {
+      const empty = this.streamBlocks.find(entry => !entry.consumed && entry.type === type && entry.text === '')
+      if (empty !== undefined) empty.consumed = true
+      return ''
+    }
+    const exact = this.streamBlocks.find(entry => !entry.consumed && entry.type === type && entry.text === finalText)
+    if (exact !== undefined) {
+      exact.consumed = true
+      return ''
+    }
+    const prefix = this.streamBlocks.find(entry =>
+      !entry.consumed
+      && entry.type === type
+      && entry.text !== ''
+      && (finalText.startsWith(entry.text) || entry.text.startsWith(finalText)))
+    if (prefix !== undefined) {
+      prefix.consumed = true
+      return finalText.length > prefix.text.length ? finalText.slice(prefix.text.length) : ''
+    }
+    const empty = this.streamBlocks.find(entry => !entry.consumed && entry.type === type && entry.text === '')
+    if (empty !== undefined) {
+      empty.consumed = true
+      return finalText
+    }
+    return finalText
+  }
+
   resetTurnState() {
     this.cancelResultTimer()
     this.turnCalls.clear()
@@ -861,6 +970,7 @@ class ClaudeSession {
     this.turnSawStreamEvent = false
     this.turnHasAssistantOutput = false
     this.turnUsage = undefined
+    this.resetStreamState()
   }
 
   noteAssistantBlocks(blocks) {
