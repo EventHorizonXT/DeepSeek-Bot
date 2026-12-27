@@ -1731,7 +1731,8 @@ function handleIpc() {
   })
   ipcMain.handle(IPC.appUpdateInstall, async (event) => {
     assertWindow(event)
-    if (updates?.state().phase === 'downloaded') await updates.install()
+    if (updates?.state().phase !== 'downloaded') return false
+    return await updates.install()
   })
   ipcMain.handle(IPC.appUpdateOpen, (event) => {
     assertWindow(event)

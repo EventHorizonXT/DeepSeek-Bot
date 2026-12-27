@@ -321,6 +321,9 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
   const [rollbackOpen, setRollbackOpen] = useState(false)
   const [rollbackShown, rollbackLeaving] = useLinger(rollbackOpen, 160)
   useEffect(() => {
+    if (update.ownApp?.phase !== 'downloaded') setInstallingOwn(false)
+  }, [update.ownApp?.phase])
+  useEffect(() => {
     let live = true
     actions.repoStars().then((count) => { if (live && Number.isInteger(count)) setStars(count) }, () => {})
     return () => { live = false }
@@ -350,10 +353,18 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
   const installOwn = () => {
     if (installingOwn) return
     setInstallingOwn(true)
-    void run(actions.installOwnApp()).then((installed) => {
-      if (installed === false) setInstallingOwn(false)
-    }, () => {
-      setInstallingOwn(false)
+    let started = false
+    let pending
+    try {
+      pending = actions.installOwnApp()
+    } catch (error) {
+      pending = Promise.reject(error)
+    }
+    void run(Promise.resolve(pending).then((ok) => {
+      started = ok !== false
+      return ok
+    })).then((done) => {
+      if (!done || !started) setInstallingOwn(false)
     })
   }
   const ownRow = update.source === 'app' ? ownAppRow(update.ownApp) : null

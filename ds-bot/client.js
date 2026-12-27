@@ -42393,9 +42393,7 @@ function createUpdateController({
     checkOwnApp: async () => {
       await getOwnAppUpdates()?.check?.();
     },
-    installOwnApp: async () => {
-      await getOwnAppUpdates()?.install?.();
-    },
+    installOwnApp: async () => await getOwnAppUpdates()?.install?.(),
     openOwnApp: async () => {
       await getOwnAppUpdates()?.open?.();
     },
@@ -91917,6 +91915,9 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
   const [rollbackOpen, setRollbackOpen] = (0, import_react81.useState)(false);
   const [rollbackShown, rollbackLeaving] = useLinger(rollbackOpen, 160);
   (0, import_react81.useEffect)(() => {
+    if (update.ownApp?.phase !== "downloaded") setInstallingOwn(false);
+  }, [update.ownApp?.phase]);
+  (0, import_react81.useEffect)(() => {
     let live2 = true;
     actions.repoStars().then((count) => {
       if (live2 && Number.isInteger(count)) setStars(count);
@@ -91954,10 +91955,18 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
   const installOwn = () => {
     if (installingOwn) return;
     setInstallingOwn(true);
-    void run2(actions.installOwnApp()).then((installed) => {
-      if (installed === false) setInstallingOwn(false);
-    }, () => {
-      setInstallingOwn(false);
+    let started = false;
+    let pending;
+    try {
+      pending = actions.installOwnApp();
+    } catch (error) {
+      pending = Promise.reject(error);
+    }
+    void run2(Promise.resolve(pending).then((ok) => {
+      started = ok !== false;
+      return ok;
+    })).then((done) => {
+      if (!done || !started) setInstallingOwn(false);
     });
   };
   const ownRow = update.source === "app" ? ownAppRow(update.ownApp) : null;

@@ -1003,7 +1003,7 @@ export function createUpdateController({
       if (sameVersion(app?.version, verified)) await appUpdates.open?.()
     },
     checkOwnApp: async () => { await getOwnAppUpdates()?.check?.() },
-    installOwnApp: async () => { await getOwnAppUpdates()?.install?.() },
+    installOwnApp: async () => await getOwnAppUpdates()?.install?.(),
     openOwnApp: async () => { await getOwnAppUpdates()?.open?.() },
     downloadOwnApp: async () => { await getOwnAppUpdates()?.download?.() },
     setOwnAppAutoUpdate: async (enabled) => { await getOwnAppUpdates()?.setAutoUpdate?.(enabled === true) },

@@ -603,14 +603,24 @@ export function createMacUpdater({
     const gen = ++rollbackListGen
     const entry = signal ? null : { locale: localeKey, promise: null }
     const task = (async () => {
+      const localHttp = allowLocalHttp()
       const releases = await fetchGitHubReleasesPages({
         current,
         feed: feedUrl,
         fetch,
         signal,
         validateUrl: isAllowedFeedUrl,
+        isEligibleRelease: (release, ver) => {
+          if (!Array.isArray(release.assets)) return false
+          const assetName = `DS-Bot-${ver}-mac-${arch}.zip`
+          if (!isSafeSingleName(assetName)) return false
+          const zipAsset = release.assets.find(entry => entry?.name === assetName)
+          const sumsAsset = release.assets.find(entry => entry?.name === SUMS_ASSET)
+          return Boolean(zipAsset && sumsAsset
+            && isAllowedAssetUrl(zipAsset.browser_download_url, localHttp)
+            && isAllowedAssetUrl(sumsAsset.browser_download_url, localHttp))
+        },
       })
-      const localHttp = allowLocalHttp()
       const byVersion = new Map()
       const releaseMap = new Map()
       for (const release of releases) {

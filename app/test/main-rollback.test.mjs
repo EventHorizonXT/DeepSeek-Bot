@@ -75,6 +75,11 @@ test('main IPC lists versions, downloads/cancels rollback, and persists autoUpda
   const cancelled = await state.ipc.get('ds-bot:app-update-cancel-rollback')(winEvent(win))
   assert.equal(cancelled.phase, 'idle')
   assert.ok(discarded >= 1)
+  assert.equal(
+    await state.ipc.get('ds-bot:app-update-install')(winEvent(win)),
+    false,
+    'app-update-install IPC must return false when no update/rollback is downloaded',
+  )
   assert.deepEqual(
     JSON.parse(readFileSync(join(paths.userData, 'update-prefs.json'), 'utf8')),
     { autoUpdate: true, channel: 'alpha' },
@@ -121,7 +126,7 @@ test('main IPC lists versions, downloads/cancels rollback, and persists autoUpda
       'channel/autoUpdate IPCs during rollback handoff must be ignored without touching prefs',
     )
     releaseStop()
-    await installPromise
+    assert.equal(await installPromise, true, 'app-update-install IPC must return true when install commits')
   } finally {
     HostProcess.prototype.stop = origStop
   }

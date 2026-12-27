@@ -803,9 +803,16 @@ export async function listGitHubRollbackVersions(provider, { currentVersion, loc
     let stableOlderCount = 0
     for (const release of page1) {
       if (release === null || typeof release !== 'object' || release.draft === true) continue
-      const ver = cleanReleaseVersion(release.tag_name)
+      const tag = typeof release.tag_name === 'string' ? release.tag_name.trim() : ''
+      if (!isSafeTag(tag)) continue
+      const ver = cleanReleaseVersion(tag)
       if (!ver || release.prerelease === true || parseVersion(ver)?.pre !== null) continue
-      if (isRollbackEligible(ver, currentVersion)) stableOlderCount += 1
+      if (!isRollbackEligible(ver, currentVersion)) continue
+      const assets = Array.isArray(release.assets) ? release.assets : []
+      const assetNames = new Set(assets.map(entry => entry?.name).filter(name => typeof name === 'string'))
+      if (candidateYmlNamesForVersion(provider, ver).some(name => assetNames.has(name))) {
+        stableOlderCount += 1
+      }
     }
     if (stableOlderCount < MIN_STABLE_ROLLBACK_ENTRIES) {
       const extras = await Promise.allSettled([

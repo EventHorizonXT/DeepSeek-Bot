@@ -363,6 +363,7 @@ export async function fetchGitHubReleasesPages({
   fetch = globalThis.fetch,
   signal,
   validateUrl = null,
+  isEligibleRelease = null,
 }) {
   const headers = { accept: 'application/vnd.github+json', 'user-agent': `DS-Bot/${current}` }
   if (validateUrl && !validateUrl(feed)) {
@@ -383,7 +384,9 @@ export async function fetchGitHubReleasesPages({
       if (release === null || typeof release !== 'object' || release.draft === true) continue
       const ver = cleanReleaseVersion(release.tag_name)
       if (!ver || release.prerelease === true || parseVersion(ver)?.pre !== null) continue
-      if (isRollbackEligible(ver, current)) stableOlderCount += 1
+      if (isRollbackEligible(ver, current) && (!isEligibleRelease || isEligibleRelease(release, ver))) {
+        stableOlderCount += 1
+      }
     }
     if (stableOlderCount < MIN_STABLE_ROLLBACK_ENTRIES) {
       const extras = await Promise.allSettled([
@@ -607,7 +610,15 @@ export function watchReleases({ current, arch, fetch = globalThis.fetch, ask, op
     const gen = ++rollbackListGen
     const entry = { locale: resolvedLocale, promise: null }
     const task = (async () => {
-      const releases = await fetchGitHubReleasesPages({ current, feed, fetch, validateUrl: isAllowedFeedUrl })
+      const releases = await fetchGitHubReleasesPages({
+        current,
+        feed,
+        fetch,
+        validateUrl: isAllowedFeedUrl,
+        isEligibleRelease: (release, ver) => Array.isArray(release.assets)
+          && release.assets.some(entry => entry?.name === assetName(ver))
+          && isHttpsPage(release.html_url),
+      })
       const byVersion = new Map()
       const pages = new Map()
       for (const release of releases) {

@@ -956,7 +956,7 @@ export function install(rt) {
     if (typeof service?.installBundle !== 'function') {
       throw new Error('The DSH plugin manager is not available in this profile')
     }
-    if (!versionsCache.targets.has(clean)) {
+    if (versionsCache.at === 0 || Date.now() - versionsCache.at >= CHECK_TTL_MS || !versionsCache.targets.has(clean)) {
       await listVersions({ fresh: true })
     }
     const chosen = versionsCache.targets.get(clean)
