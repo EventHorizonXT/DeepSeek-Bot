@@ -475,6 +475,7 @@ export function install(rt) {
         if (userInput && isTransientTurnFailure(failure)) continue
         try {
           if (!batch.agent.inbox.remove(message.id)) continue
+          markSessionInboxDirty(session)
         } catch (error) {
           rt.warn?.('ds-bot: failed to discard returned claim in %s: %s', session.id, error?.message ?? error)
           continue

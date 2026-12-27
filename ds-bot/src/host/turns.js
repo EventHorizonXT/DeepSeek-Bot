@@ -6229,7 +6229,7 @@ export function install(rt) {
         rawResultValue: result?.value,
         content: result?.content,
         isError: result?.isError === true,
-        parentCallId: exec?.parent,
+        parentCallId: typeof exec?.parent === 'string' ? exec.parent : undefined,
         rootCallId: exec?.rootCallId,
       })
       return
