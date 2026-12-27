@@ -14,6 +14,7 @@ import { onPrefsChange, readPrefs, writePrefs } from '../store.ts'
 import { enterMode } from './chat/enter-key.ts'
 import { useTheme } from '../ui/tokens.ts'
 import { PageScroll, ChoiceRow, Row, Section, SwitchRow } from '../ui/form.tsx'
+import { afterSheets } from '../ui/sheet-exit.ts'
 
 export function Settings({ navigation }: { navigation?: any }) {
   const { p } = useTheme()
@@ -100,7 +101,8 @@ export function Settings({ navigation }: { navigation?: any }) {
       <Section label={t('Phone')}>
         <ChoiceRow label={t('Appearance')} value={theme as 'system' | 'light' | 'dark'} onPick={next => set('theme', next)}
           options={[{ id: 'system', label: t('System') }, { id: 'light', label: t('Light') }, { id: 'dark', label: t('Dark') }]} />
-        <ChoiceRow label={t('Language')} value={lang as 'system' | 'zh' | 'en'} onPick={next => { set('lang', next); setLang(next); bump(v => v + 1) }}
+        {/* A new language rebuilds every page, this one included: not under a sheet still leaving. */}
+        <ChoiceRow label={t('Language')} value={lang as 'system' | 'zh' | 'en'} onPick={next => afterSheets(() => { set('lang', next); setLang(next); bump(v => v + 1) })}
           options={[{ id: 'system', label: t('Follow system') }, { id: 'zh', label: '简体中文' }, { id: 'en', label: 'English' }]} />
         {Platform.OS === 'android' || Platform.OS === 'ios' ? (
           <Row

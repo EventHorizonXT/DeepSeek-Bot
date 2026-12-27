@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { afterSheets, sheetUp } from './sheet-exit.ts'
@@ -28,4 +29,9 @@ test('one that fails neither stops the others nor goes unseen', t => {
   assert.deepEqual(ran, ['page'])
   assert.equal(later.length, 1)
   assert.throws(() => later[0]!(), /broken/)
+})
+
+test('the app changes language, which rebuilds every page, only once the picker has gone', () => {
+  const settings = readFileSync(new URL('../screens/Settings.tsx', import.meta.url), 'utf8')
+  assert.match(settings, /label=\{t\('Language'\)\}[^\n]*onPick=\{next => afterSheets\(\(\) => \{ set\('lang', next\); setLang\(next\)/)
 })

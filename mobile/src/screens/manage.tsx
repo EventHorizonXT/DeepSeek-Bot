@@ -322,9 +322,10 @@ export function BotEdit({ route, navigation }: any) {
   // What is still being typed goes with the Bot, not after it.
   const deleting = useRef(false)
   const bot = botOf(team, route.params?.botId ?? '')
-  // Deleted from another device: the fields leave with it and have nothing left to save to.
+  // Deleted elsewhere, or the phone turned to another computer: the fields leave with it
+  // and have nothing left to save to.
   const gone = useRef(false)
-  gone.current = Boolean(team) && bot === undefined
+  gone.current = bot === undefined
   if (bot === undefined) return <Page><TopBar title="" onBack={() => navigation.goBack()} /></Page>
   const readOnly = Boolean(team?.readOnly)
   const save = async (patch: Record<string, unknown>) => !deleting.current && !gone.current && await run('update-bot', { id: bot.id, ...patch })
@@ -535,7 +536,7 @@ export function GroupSettings({ route, navigation }: any) {
   const deleting = useRef(false)
   const room = roomOf(team, route.params?.roomId ?? '')
   const gone = useRef(false)
-  gone.current = Boolean(team) && room === undefined
+  gone.current = room === undefined
   if (room === undefined) return <Page><TopBar title="" onBack={() => navigation.goBack()} /></Page>
   const bots = team?.bots ?? []
   const permissions = team?.permissions
