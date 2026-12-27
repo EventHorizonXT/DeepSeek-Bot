@@ -2115,4 +2115,52 @@ test('P1-05 R14: clean proactive and cold IM room-report rounds preserve member 
   s.emitEvent('b', 'turn/end', { turn: 506, reason: { kind: 'completed' } })
   assert.equal(s.rt.coordDb.getWork('work-r22-callee-web')?.apiMeta?.imOriginMixed, true, 'R22: Web input on callee session must taint active proactiveOrigin child work in coordDb')
   s.rt.coordDb.stopWork('work-r22-callee-web')
+
+  // 12) R27 P1 #3 (Neon): Group member part switch (`handoff: true, handoffFrom: 'g_a'`) during a
+  //     resumed delegation `reply` turn in a clean proactive round falls back to `handoffSourceProvenance`
+  //     and preserves proactive IM delivery to g1 without tainting the room!
+  await delay(25)
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.delete('r1')
+  s.fake.sent.length = 0
+  s.emitEvent(roomSid, 'turn/start', { turn: 507 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'schedule', id: 'sch-r27-part-switch' },
+    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nRun proactive check with part switch' }],
+  })
+  s.emitEvent(roomSid, 'turn/end', { turn: 507, reason: { kind: 'completed' } })
+  const wProPartChild = s.rt.coordDb.createWork({
+    workId: 'work-r27-pro-part-child',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'task:work-r27-pro-part-child',
+    status: 'done',
+    originKind: 'bot',
+    meta: { proactiveOrigin: true },
+  }).work
+  const r27Prov = s.rt.noteMemberDelegation('g_a', [wProPartChild.workId])
+  assert.equal(r27Prov?.kind, 'room-proactive', 'R27: noteMemberDelegation must capture room-proactive provenance')
+  s.emitEvent('g_a', 'turn/start', { turn: 507 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'reply', replyTo: wProPartChild.workId },
+    content: [{ type: 'text', text: 'Proactive child reply on part 1' }],
+  })
+  // Simulate mid-turn part switch: g_a moves to pastOwners, g_a_p2 resumes same reply with handoff: true!
+  s.rt.groupOwners.delete('g_a')
+  s.rt.pastOwners.set('g_a', { botId: 'a', roomId: 'r1' })
+  s.rt.groupOwners.set('g_a_p2', { botId: 'a', roomId: 'r1' })
+  s.emitEvent('g_a_p2', 'turn/start', { turn: 508 })
+  s.emitEvent('g_a_p2', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'reply', replyTo: wProPartChild.workId, handoff: true, handoffFrom: 'g_a' },
+    content: [{ type: 'text', text: 'Resumed proactive child reply on part 2' }],
+  })
+  assert.equal(s.rt.hasCleanProactiveRoomReport('r1'), true, 'R27: part switch during resumed proactive reply must preserve clean proactive room state')
+  s.emitEvent('g_a_p2', 'turn/end', { turn: 508, reason: { kind: 'completed' } })
+  s.rt.logRoom(room, { who: 'Chief', botId: 'a', text: 'R27 proactive summary after reply part switch.' })
+  await waitFor(() => s.fake.sent.find(m => m.chat.key === 'g1' && m.text.includes('R27 proactive summary after reply part switch.')), {
+    label: 'R27: proactive IM summary must still deliver after member part switch during delegation reply',
+  })
+  s.rt.groupOwners.delete('g_a_p2')
+  s.rt.pastOwners.delete('g_a')
+  s.rt.groupOwners.set('g_a', { botId: 'a', roomId: 'r1' })
 })

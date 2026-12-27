@@ -399,27 +399,31 @@ export function createRoomReports(rt, deps) {
   // Unrelated local Web input or a conflicting Bot post entering a room while an IM-origin
   // report is pending taints the report's IM origin so unrelated replies and local approvals
   // never leak back to the IM chat.
-  const taintRoomReportOrigins = (roomId, incomingOrigin, { excludeReportId } = {}) => {
+  const taintRoomReportOrigins = (roomId, incomingOrigin, { excludeReportId, ignoreHeldForReturn = false } = {}) => {
     let tainted = false
     const existing = existingDb()
     if (existing !== null && !existing.isClosed?.()) {
       try {
         const toTaint = []
+        let nonHeldHit = false
         for (const report of listActiveReports(roomId)) {
           if (report.id === excludeReportId) continue
+          const isHeld = report.paused === true
           if (report.proactiveOrigin === true) {
-            toTaint.push(report.id)
+            if (report.imOriginMixed !== true) toTaint.push(report.id)
+            if (!ignoreHeldForReturn || !isHeld) nonHeldHit = true
             continue
           }
           if (report.imOrigin === undefined) continue
-          if (!sameImOrigin(report.imOrigin, incomingOrigin)) toTaint.push(report.id)
-        }
-        if (toTaint.length > 0) {
-          if (writableDb() !== null) {
-            for (const id of toTaint) patchReport(id, { imOrigin: null, imOriginMixed: true })
+          if (!sameImOrigin(report.imOrigin, incomingOrigin)) {
+            toTaint.push(report.id)
+            if (!ignoreHeldForReturn || !isHeld) nonHeldHit = true
           }
-          tainted = true
         }
+        if (toTaint.length > 0 && writableDb() !== null) {
+          for (const id of toTaint) patchReport(id, { imOrigin: null, imOriginMixed: true })
+        }
+        if (nonHeldHit) tainted = true
       } catch {
         tainted = true
       }
@@ -569,8 +573,8 @@ export function createRoomReports(rt, deps) {
   // Only roll back if no concurrent post, user message, or stop mutated this room's
   // origin state while the failed flush was awaiting (fail-closed against erasing taint).
   const restoreOriginState = (roomId, snapshot, expectedVersion) => {
-    if (snapshot === undefined) return
-    if (expectedVersion !== undefined && (originVersions.get(roomId) ?? 0) !== expectedVersion) return
+    if (snapshot === undefined) return false
+    if (expectedVersion !== undefined && (originVersions.get(roomId) ?? 0) !== expectedVersion) return false
     if (snapshot.priorRoom === undefined) roomOrigins.delete(roomId)
     else roomOrigins.set(roomId, snapshot.priorRoom)
     for (const [id, saved] of snapshot.reportOrigins) {
@@ -583,6 +587,7 @@ export function createRoomReports(rt, deps) {
       }
     }
     bumpOriginVersion(roomId)
+    return true
   }
 
   const registerQueuedReport = (room, sender, postExtra, { imOrigin, tainted = false } = {}) => {

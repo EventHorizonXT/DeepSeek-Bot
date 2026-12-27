@@ -11249,3 +11249,200 @@ test('R26b: approvalOrigin verifies coordDb room taint before returning liveRoom
   s.rt.coordDb.settleWork({ workId: 'rw-r26-mixed-live', outcome: 'stopped', force: true, summary: 'cleanup', notifyParents: false })
   s.emitEvent(roomSid, 'turn/end', { turn: 262, reason: { kind: 'completed' } })
 })
+
+test('R27: parked/idle coordDb works never permanently lock out fresh IM claims, taintRoomImOrigin drops live origin on coord taint, proactive member reply part-switch preserves provenance, and dsh-adapter cross-checks inline IM origin against coordDb (#1836, #1894)', async (t) => {
+  const seed = TEAM()
+  seed.rooms.r1.sessions = { a: 'ga', b: 'gb' }
+  const s = await start({ seed })
+  t.after(s.stop)
+  const { one } = await pairedConn(s)
+  one.chats['dm-u1'] = { kind: 'dm', title: 'Alice', target: { botId: 'a' }, at: 1 }
+  one.chats.g1 = { kind: 'group', title: 'Ops IM', target: { roomId: 'r1' }, at: 1 }
+  await s.rt.save()
+  const room = s.rt.roomOf('r1')
+  const roomSid = s.rt.sessionOfRoom(room)
+  const g1Origin = { connId: one.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' }
+
+  // 1) Neon P1 #1: Parked (`waiting`/`paused`) tainted or proactive work on Bot A's chat session
+  //    must NOT permanently lock out fresh direct IM messages to Bot A, while an actively `running`
+  //    proactive work DOES withhold the direct IM claim!
+  s.rt.coordDb.createWork({
+    workId: 'w-r27-parked-proactive',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r27-parked-proactive',
+    status: 'waiting',
+    priority: 'interactive',
+    sessionId: 'a',
+    meta: { proactiveOrigin: true },
+  })
+  await dm(s, 'u1', 'fresh direct IM while parked proactive work is waiting')
+  const dmReq1 = s.prompts.at(-1).requestId
+  s.emitEvent('a', 'turn/start', { turn: 270 })
+  s.emitEvent('a', 'user/message', { source: { kind: 'user', rpcId: dmReq1 }, content: [{ type: 'text', text: 'fresh direct IM' }] })
+  assert.equal(s.rt.captureImOrigin('a')?.chatKey, 'dm-u1', 'R27: parked waiting proactive work must NOT lock out fresh direct IM')
+  assert.equal(s.rt.coordDb.getWork('w-r27-parked-proactive')?.apiMeta?.imOriginMixed, true, 'R27: parked proactive work must still be tainted in SQLite')
+  s.emitEvent('a', 'turn/end', { turn: 270, reason: { kind: 'completed' } })
+  // Second fresh direct IM with already-tainted parked work must ALSO succeed!
+  await dm(s, 'u1', 'second fresh direct IM while parked work is already mixed')
+  const dmReq2 = s.prompts.at(-1).requestId
+  s.emitEvent('a', 'turn/start', { turn: 271 })
+  s.emitEvent('a', 'user/message', { source: { kind: 'user', rpcId: dmReq2 }, content: [{ type: 'text', text: 'second direct IM' }] })
+  assert.equal(s.rt.captureImOrigin('a')?.chatKey, 'dm-u1', 'R27: already-tainted parked work must NOT lock out subsequent direct IM turns')
+  s.emitEvent('a', 'turn/end', { turn: 271, reason: { kind: 'completed' } })
+  // Contrast: an actively `running` conflicting/proactive work on session 'a' MUST reject direct IM claim!
+  s.rt.coordDb.createWork({
+    workId: 'w-r27-running-proactive',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r27-running-proactive',
+    status: 'running',
+    priority: 'interactive',
+    sessionId: 'a',
+    meta: { proactiveOrigin: true },
+  })
+  await dm(s, 'u1', 'direct IM while running proactive work executes')
+  const dmReq3 = s.prompts.at(-1).requestId
+  s.emitEvent('a', 'turn/start', { turn: 272 })
+  s.emitEvent('a', 'user/message', { source: { kind: 'user', rpcId: dmReq3 }, content: [{ type: 'text', text: 'blocked direct IM' }] })
+  assert.equal(s.rt.captureImOrigin('a'), undefined, 'R27: actively running proactive work on session must reject direct IM claim')
+  s.emitEvent('a', 'turn/end', { turn: 272, reason: { kind: 'completed' } })
+  s.rt.coordDb.settleWork({ workId: 'w-r27-parked-proactive', outcome: 'done', force: true, summary: 'cleanup', notifyParents: false })
+  s.rt.coordDb.settleWork({ workId: 'w-r27-running-proactive', outcome: 'done', force: true, summary: 'cleanup', notifyParents: false })
+
+  // 2) Neon P1 #2: An `idle` group task work OR `paused` tainted/proactive `room_work` / `room-report`
+  //    must NOT permanently lock out fresh IM messages to the bound group chat!
+  s.rt.coordDb.createWork({
+    workId: 'task:t-r27-idle-group',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'task:t-r27-idle-group',
+    status: 'idle',
+    priority: 'background',
+    roomId: 'r1',
+    meta: { proactiveOrigin: true },
+  })
+  s.rt.coordDb.createWork({
+    workId: 'rw-r27-paused-mixed',
+    botId: 'b',
+    kind: 'room_work',
+    logicalAddress: 'room:r1:b',
+    status: 'paused',
+    priority: 'background',
+    roomId: 'r1',
+    originKind: 'group',
+    meta: { kind: 'room_call', roomId: 'r1', proactiveOrigin: true },
+  })
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r27-paused-proactive',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    paused: true,
+    fromSeq: room.seq + 1,
+    proactiveOrigin: true,
+  })
+  await gm(s, 'u1', 'fresh g1 message while idle task and paused works exist')
+  const g1Req1 = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 273 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1Req1 }, content: [{ type: 'text', text: 'fresh g1 message' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1', 'R27: idle task and paused room works/reports must NOT lock out fresh group IM claim')
+  assert.equal(s.rt.coordDb.getWork('rw-r27-paused-mixed')?.apiMeta?.imOriginMixed, true, 'R27: paused conflicting room_work must still be tainted in SQLite')
+  assert.equal(s.rt.coordDb.getWork('room-report:rep-r27-paused-proactive')?.apiMeta?.imOriginMixed, true, 'R27: paused proactive room-report must still be tainted in SQLite')
+
+  // 3) Helium P1 #4: `taintRoomImOrigin` with matching live origin (`g1`) MUST drop `origins` and
+  //    mark `roomWebRounds` when `coordDb` has a conflicting/non-IM active work!
+  s.rt.coordDb.createWork({
+    workId: 'rw-r27-running-web',
+    botId: 'b',
+    kind: 'room_work',
+    logicalAddress: 'room:r1:b-web',
+    status: 'running',
+    priority: 'background',
+    roomId: 'r1',
+    originKind: 'group',
+    meta: { kind: 'room_call', roomId: 'r1' },
+  })
+  const tainted = s.rt.taintRoomImOrigin('r1', g1Origin)
+  assert.equal(tainted, true, 'R27: taintRoomImOrigin must return true when active non-IM room_work exists')
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'R27: taintRoomImOrigin must drop live room origin when coordDb is tainted even if incomingOrigin matches live')
+  s.emitEvent(roomSid, 'turn/end', { turn: 273, reason: { kind: 'completed' } })
+  s.rt.coordDb.settleWork({ workId: 'task:t-r27-idle-group', outcome: 'done', force: true, summary: 'cleanup', notifyParents: false })
+  s.rt.coordDb.settleWork({ workId: 'rw-r27-paused-mixed', outcome: 'stopped', force: true, summary: 'cleanup', notifyParents: false })
+  s.rt.coordDb.settleWork({ workId: 'rw-r27-running-web', outcome: 'stopped', force: true, summary: 'cleanup', notifyParents: false })
+  s.rt.dropRoomReport('rep-r27-paused-proactive')
+})
+
+test('R27b: dsh-adapter cross-checks inline IM origin against coordDb and marks proactive work receiving inline IM mixed (#1836, #1894)', async (t) => {
+  const seed = TEAM()
+  seed.rooms.r1.sessions = { a: 'ga', b: 'gb' }
+  const s = await start({ seed })
+  t.after(s.stop)
+  const { one } = await pairedConn(s)
+  one.chats['dm-u1'] = { kind: 'dm', title: 'Alice', target: { botId: 'a' }, at: 1 }
+  await s.rt.save()
+  const dmOrigin = { connId: one.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
+
+  // 1) Helium P2 #3a: `dsh-adapter` cross-checks inline IM origin against tainted coordDb on reply/report!
+  const wTaintedChild = s.rt.coordDb.createWork({
+    workId: 'w-r27-tainted-child',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r27-tainted-child',
+    status: 'done',
+    priority: 'interactive',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  }).work
+  s.rt.coordDb.updateApiMeta(wTaintedChild.workId, cur => ({ ...cur, imOrigin: null, imOriginMixed: true }))
+  const fgA = s.rt.ensureForegroundWorkForBot('a')
+  s.rt.coordDb.receiveMessage({
+    workId: fgA.workId,
+    kind: 'result',
+    senderAddress: 'work:b:w-r27-tainted-child',
+    senderBotId: 'b',
+    bodyPreview: 'Stale inline IM reply whose child was tainted',
+    payload: {
+      role: 'reply',
+      replyTo: wTaintedChild.workId,
+      imOrigin: dmOrigin,
+      renderedText: '[Work]\nStale inline IM reply',
+      source: { replyTo: wTaintedChild.workId },
+    },
+    wake: true,
+  })
+  s.agentOf('a').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'a', workId: fgA.workId })
+  await waitFor(() => s.agentOf('a').lastFollowup !== undefined)
+  assert.equal(s.agentOf('a').lastFollowup.source.imOrigin?.mixed, true, 'R27: dsh-adapter must escalate stale inline imOrigin to mixed when coordDb child work is tainted')
+
+  // 2) Helium P2 #3b: proactive non-foreground work receiving inline IM origin escalates to { mixed: true }!
+  const wProWork = s.rt.coordDb.createWork({
+    workId: 'w-r27-pro-work',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r27-pro-work',
+    status: 'waiting',
+    priority: 'interactive',
+    sessionId: 'b',
+    meta: { proactiveOrigin: true },
+  }).work
+  s.rt.coordDb.receiveMessage({
+    workId: wProWork.workId,
+    kind: 'request',
+    senderAddress: 'fg:a',
+    senderBotId: 'a',
+    bodyPreview: 'Conflicting IM message into proactive work',
+    payload: {
+      role: 'request',
+      imOrigin: dmOrigin,
+      renderedText: '[Work]\nConflicting IM',
+    },
+    wake: true,
+  })
+  s.agentOf('b').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'b', workId: wProWork.workId })
+  await waitFor(() => s.agentOf('b').lastFollowup !== undefined)
+  assert.equal(s.agentOf('b').lastFollowup.source.imOrigin?.mixed, true, 'R27: proactive work receiving inline IM message must emit imOrigin.mixed === true')
+  s.rt.coordDb.settleWork({ workId: wProWork.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
+})

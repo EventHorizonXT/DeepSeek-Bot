@@ -1506,12 +1506,12 @@ export function install(rt) {
         // Persisted apiMeta or meta explicitly clearing/replacing imOrigin on the child work
         // is authoritative over the call's creation-time `call.meta.imOrigin`.
         if (child.apiMeta !== undefined && child.apiMeta !== null && Object.hasOwn(child.apiMeta, 'imOrigin')) {
-          if (child.apiMeta.imOrigin === null) return undefined
+          if (child.apiMeta.imOrigin === null) return { mixed: true }
           if (fromChild !== undefined && direct !== undefined && !sameImOrigin(fromChild, direct)) return { mixed: true }
           return fromChild
         }
         if (child.meta !== undefined && child.meta !== null && Object.hasOwn(child.meta, 'imOrigin') && child.meta.imOrigin === null) {
-          return undefined
+          return { mixed: true }
         }
         if (fromChild !== undefined) {
           if (direct !== undefined && !sameImOrigin(fromChild, direct)) return { mixed: true }
@@ -1613,29 +1613,31 @@ export function install(rt) {
     } catch { /* best-effort */ }
     return undefined
   }
-  const taintCoordForSession = (sessionId, { incomingOrigin, excludeWorkId } = {}) => {
+  const HELD_COORD_STATUSES = new Set(['paused', 'needs_verification'])
+  const taintCoordForSession = (sessionId, { incomingOrigin, excludeWorkId, rejectOnlyRunning = false } = {}) => {
     const db = readableCoordDb()
     if (!db || !sessionId) return false
     let tainted = false
     const checkWork = (work) => {
       if (!work || work.kind === 'foreground' || work.status === 'idle' || work.status === 'queued') return
       if (excludeWorkId !== undefined && work.workId === excludeWorkId) return
+      const shouldReject = !rejectOnlyRunning || work.status === 'running'
       if (work.meta?.proactiveOrigin === true) {
         markCoordTainted(work.workId)
-        tainted = true
+        if (shouldReject) tainted = true
         return
       }
       const origin = extractWorkImOrigin(work)
       if (incomingOrigin === undefined) {
         if (origin !== undefined) {
           markCoordTainted(work.workId)
-          tainted = true
+          if (shouldReject) tainted = true
         }
         return
       }
       if (origin !== undefined && (origin.mixed === true || !sameImOrigin(origin, incomingOrigin))) {
         markCoordTainted(work.workId)
-        tainted = true
+        if (shouldReject) tainted = true
       }
     }
     try {
@@ -1655,11 +1657,11 @@ export function install(rt) {
     }
     return tainted
   }
-  const taintCoordForRoom = (roomId, incomingOrigin, { excludeReportId } = {}) => {
+  const taintCoordForRoom = (roomId, incomingOrigin, { excludeReportId, ignoreHeldForReturn = false } = {}) => {
     let tainted = false
     if (roomId) {
       try {
-        if (rt.taintRoomReportOrigins?.(roomId, incomingOrigin, { excludeReportId }) === true) {
+        if (rt.taintRoomReportOrigins?.(roomId, incomingOrigin, { excludeReportId, ignoreHeldForReturn }) === true) {
           tainted = true
         }
       } catch {
@@ -1674,21 +1676,22 @@ export function install(rt) {
     try {
       const raw = db.listWorks({ roomId, activeOnly: true, limit: COORD_WORK_SCAN_LIMIT })
       if (raw.length >= COORD_WORK_SCAN_LIMIT) tainted = true
-      const works = raw.filter(w => w.apiRunId === null && w.originKind !== 'request_dedup')
+      const works = raw.filter(w => w.apiRunId === null && w.originKind !== 'request_dedup' && w.status !== 'idle')
       for (const work of works) {
         if (excludedWorkId !== undefined && work.workId === excludedWorkId) continue
+        const countsForReturn = !ignoreHeldForReturn || !HELD_COORD_STATUSES.has(work.status)
         if (work.meta?.proactiveOrigin === true) {
           markCoordTainted(work.workId)
-          tainted = true
+          if (countsForReturn) tainted = true
           continue
         }
         const origin = extractWorkImOrigin(work)
         if (origin !== undefined && (origin.mixed === true || !sameImOrigin(origin, incomingOrigin))) {
           markCoordTainted(work.workId)
-          tainted = true
-        } else if (origin === undefined && incomingOrigin !== undefined && work.status !== 'idle') {
+          if (countsForReturn) tainted = true
+        } else if (origin === undefined && incomingOrigin !== undefined) {
           markCoordTainted(work.workId)
-          tainted = true
+          if (countsForReturn) tainted = true
         }
       }
     } catch {
@@ -1696,14 +1699,15 @@ export function install(rt) {
     }
     return tainted
   }
-  const hasCoordNonImRoomWork = (roomId, { excludeWorkIds, expectedOrigin } = {}) => {
+  const hasCoordNonImRoomWork = (roomId, { excludeWorkIds, expectedOrigin, includeHeld = true } = {}) => {
     const db = readableCoordDb()
     if (!db || !roomId) return false
     const excluded = excludeWorkIds !== undefined ? new Set(excludeWorkIds) : undefined
     try {
       const raw = db.listWorks({ roomId, activeOnly: true, limit: COORD_WORK_SCAN_LIMIT })
       if (raw.length >= COORD_WORK_SCAN_LIMIT) return true
-      const works = raw.filter(w => w.apiRunId === null && w.originKind !== 'request_dedup' && w.status !== 'idle')
+      const works = raw.filter(w => w.apiRunId === null && w.originKind !== 'request_dedup' && w.status !== 'idle'
+        && (includeHeld || !HELD_COORD_STATUSES.has(w.status)))
       return works.some((work) => {
         if (excluded !== undefined && excluded.has(work.workId)) return false
         const origin = extractWorkImOrigin(work)
@@ -2012,7 +2016,8 @@ export function install(rt) {
     const nextOrigin = { connId, chatKey, senderId, binding: bound, accountEpoch }
     const claimedRoom = rt.roomOf(sessionId)
     if (claimedRoom !== undefined) {
-      const taintedOther = taintCoordForRoom(claimedRoom.id, nextOrigin)
+      const freshRoomClaim = previous === undefined && !skipRoomActiveCheck
+      const taintedOther = taintCoordForRoom(claimedRoom.id, nextOrigin, { ignoreHeldForReturn: freshRoomClaim })
       const turnBlocked = proactiveTurns.has(sessionId) || nonImTurn.has(sessionId)
       const persistedBlocked = !taintedOther
         && !turnBlocked
@@ -2022,6 +2027,7 @@ export function install(rt) {
           excludeWorkIds,
           excludeInboxEventSeq,
           excludeInboxRpcId,
+          ignoreHeldCoordWorks: true,
         })
       // Re-read `roomWebRounds` AFTER `hasActiveWebWork` so a stale marker from a finished
       // Web round that `hasActiveWebWork` just cleared does not falsely drop a fresh IM turn,
@@ -2055,7 +2061,7 @@ export function install(rt) {
         return
       }
     } else if (claimedRoom === undefined) {
-      const taintedSessionWork = taintCoordForSession(sessionId, { incomingOrigin: nextOrigin })
+      const taintedSessionWork = taintCoordForSession(sessionId, { incomingOrigin: nextOrigin, rejectOnlyRunning: true })
       if (taintedSessionWork) {
         markWithheldOrigin(sessionId, 'turn origin was dropped or mixed', platformOfOrigin(connId))
         dropOrigin(sessionId)
@@ -2202,12 +2208,12 @@ export function install(rt) {
     const roomSid = rt.sessionOfRoom(room)
     const live = origins.get(roomSid)
     if (live !== undefined) {
-      if (!sameImOrigin(live, incomingOrigin)) {
+      if (!sameImOrigin(live, incomingOrigin) || taintedCoord) {
         dropOrigin(roomSid)
         roomWebRounds.add(room.id)
         return true
       }
-      return taintedCoord
+      return false
     }
     if (proactiveTurns.has(roomSid)) {
       dropOrigin(roomSid)
@@ -2221,7 +2227,7 @@ export function install(rt) {
     }
     return taintedCoord
   }
-  const hasActiveWebWork = (room, excludeSessionId, expectedOrigin, { excludeWorkIds, excludeInboxEventSeq, excludeInboxRpcId } = {}) => {
+  const hasActiveWebWork = (room, excludeSessionId, expectedOrigin, { excludeWorkIds, excludeInboxEventSeq, excludeInboxRpcId, ignoreHeldCoordWorks = false } = {}) => {
     if (room === undefined) return false
     if (rt.roomActive?.(room.id) === true) return true
     const excludeBotId = excludeSessionId === undefined ? undefined : rt.groupOwners.get(excludeSessionId)?.botId
@@ -2258,7 +2264,7 @@ export function install(rt) {
         || hasSessionExtraWork(roomSid, { ignoreMatchingCard: true })
         || rt.roomHasPendingWork?.(room.id, { excludeSessionId, includeRoomCalls: true, excludeInboxEventSeq, excludeInboxRpcId, excludeInFlightLate: false }) === true
         || rt.roomBatchPending?.(room.id) === true
-        || hasCoordNonImRoomWork(room.id, { excludeWorkIds, expectedOrigin })
+        || hasCoordNonImRoomWork(room.id, { excludeWorkIds, expectedOrigin, includeHeld: !ignoreHeldCoordWorks })
         || (room.members ?? []).some((id) => {
           if (id === excludeBotId) return false
           const sid = room.sessions?.[id]
@@ -2289,7 +2295,7 @@ export function install(rt) {
       || (excludeSessionId !== roomSid && (roomMidTurn || nonImTurn.has(roomSid)))
       || hasSessionExtraWork(roomSid, { ignoreMatchingCard: true })
       || rt.roomHasPendingWork?.(room.id, { excludeSessionId, includeRoomCalls: false, excludeInboxEventSeq, excludeInboxRpcId, excludeInFlightLate: false }) === true
-      || hasCoordNonImRoomWork(room.id, { excludeWorkIds, expectedOrigin })) return true
+      || hasCoordNonImRoomWork(room.id, { excludeWorkIds, expectedOrigin, includeHeld: !ignoreHeldCoordWorks })) return true
     if ((room.members ?? []).some(id => hasNonImRoomTask(id))) return true
     if (excludeBotId !== undefined && hasNonImRoomTask(excludeBotId)) return true
     const hasMatchingCoordWork = (botId) => {
@@ -7471,7 +7477,7 @@ export function install(rt) {
             ? coordSaved
             : (replySaved ?? normalizeCoordImOrigin(imOrigin))
           const owner = rt.groupOwners.get(session.id)
-          const memberProvenance = owner !== undefined
+          let memberProvenance = owner !== undefined
             ? consumeMemberDelegation(session.id, [
                 dispatchCallId,
                 source.replyTo,
@@ -7479,6 +7485,31 @@ export function install(rt) {
                 typeof source.replyTo === 'string' && source.replyTo !== '' ? `call:report:${source.replyTo}` : undefined,
               ])
             : undefined
+          if (
+            owner !== undefined
+            && memberProvenance === undefined
+            && source.handoff === true
+            && typeof source.handoffFrom === 'string'
+            && source.handoffFrom !== ''
+          ) {
+            const fromSid = source.handoffFrom
+            const fromOwner = rt.pastOwners?.get(fromSid) ?? rt.groupOwners.get(fromSid)
+            const fromProv = handoffSourceProvenance.get(fromSid)
+            const fromUntainted = !nonImTurn.has(fromSid)
+              && !nonImInput.has(fromSid)
+              && !mixed.has(fromSid)
+              && memberRoundOrigins.get(fromSid)?.mixed !== true
+            if (
+              fromOwner !== undefined
+              && fromOwner.roomId === owner.roomId
+              && fromOwner.botId === owner.botId
+              && fromUntainted
+              && fromProv !== undefined
+              && fromProv.mixed !== true
+            ) {
+              memberProvenance = fromProv
+            }
+          }
           restoreSavedOrigin(session.id, saved, {
             roomId: owner?.roomId,
             requireBinding: true,

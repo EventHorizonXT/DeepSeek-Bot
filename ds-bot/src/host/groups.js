@@ -11893,7 +11893,15 @@ export function install(rt) {
         if (tracksChildParent) clearPendingChildRelay(postExtra.parentWorkId, exchangeId)
         if (tracksRelay) roomRelayTaken(room.id, exchangeId)
         if (postExtra.reportId !== undefined) dropRoomReport(postExtra.reportId)
-        if (snapshot !== undefined && !dedupMerged) restoreOriginState(room.id, snapshot, originUpdate.version)
+        if (snapshot !== undefined && !dedupMerged) {
+          const restored = restoreOriginState(room.id, snapshot, originUpdate.version)
+          const hadCleanImReports = snapshot.priorRoom?.mixed !== true
+            && snapshot.reportOrigins.size > 0
+            && [...snapshot.reportOrigins.values()].every(r => r.imOrigin !== undefined && !r.imOriginMixed)
+          if (restored && hadCleanImReports) {
+            rt.clearRoomWebRound?.(room.id)
+          }
+        }
         if (tracksRelay || postExtra.reportId !== undefined || snapshot !== undefined) {
           void settleRoomReports(room.id).catch(err => rt.warn('ds-bot: settling reports after withdrawn post failed: %s', err))
         }
