@@ -9834,7 +9834,7 @@ export function install(rt) {
     } else if (reply?.answer) {
       const answerText = typeof reply.text === 'string' && !isPass(reply.text) ? reply.text : ''
       if (answerText !== '' || files.length > 0) {
-        const turnTrust = isSessionTurnTainted(activeSid, finishedTurn) ? 'external_untrusted' : undefined
+        const turnTrust = (slot.trust === 'external_untrusted' || isSessionTurnTainted(activeSid, finishedTurn)) ? 'external_untrusted' : undefined
         posted.push(postInRound(room, member, answerText, Date.now() - startedAt, undefined, changes, roomVisible(), files, slot.explicitCalls, { ...(turnTrust ? { trust: turnTrust } : {}), trustResolved: true }))
       }
       slot.status = 'waiting-answer'

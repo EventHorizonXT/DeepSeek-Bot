@@ -5040,3 +5040,39 @@ test('PR4707-R22: IM/API external origins taint Bot sessions for cross-chat post
   assert.doesNotMatch(prompt, /R22_CROSS_CHAT_API_POST_MUST_TAINT/)
   assert.doesNotMatch(prompt, /R22_GROUP_IM_MEMBER_REPLY_MUST_TAINT/)
 })
+
+test('PR4707-R23: mid-turn Owner steer inside an automated internal Watch turn after external Watch never clears external taint in memory-review or partLines', async t => {
+  const history = {
+    m1: [
+      { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+      { event: { seq: 2, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'external_untrusted' }, content: [{ type: 'text', text: 'R23_EXT_WATCH_T1' }] } } },
+      { event: { seq: 3, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R23_EXT_WATCH_A1' }] } } } },
+      { event: { seq: 4, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } } },
+      { event: { seq: 5, type: 'turn/start', data: { turn: 2 } } },
+      { event: { seq: 6, type: 'user/message', data: { source: { kind: 'bot', form: 'event', role: 'event', trust: 'internal' }, content: [{ type: 'text', text: 'R23_INTERNAL_WATCH_T2' }] } } },
+      { event: { seq: 7, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'R23_OWNER_STEER_T2' }] } } },
+      { event: { seq: 8, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R23_TAINTED_REPLY_A2' }] } } } },
+      { event: { seq: 9, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } } },
+    ],
+  }
+  const { ctx, rt, call, requests, stop } = start({
+    history,
+    replies: [JSON.stringify({ changes: [] })],
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+  await call('state', {})
+
+  const tracked = []
+  for await (const line of rt.partLines('m1', AbortSignal.timeout(5_000), { pages: 10, trackExternal: true })) tracked.push(line)
+  const bySeq = new Map(tracked.map(l => [l.seq, l]))
+  assert.equal(bySeq.get(6)?.external, true, 'partLines: internal Watch opening Turn 2 after external Watch must stay external')
+  assert.equal(bySeq.get(8)?.external, true, 'partLines: A2 after Owner steer inside internal Watch Turn 2 must stay external')
+
+  await idleReview(ctx, call, 'm1')
+  assert.equal(requests.length, 1, 'memory-review may include verified Owner steer text')
+  const prompt = requests[0].messages[0].content[0].text
+  assert.match(prompt, /R23_OWNER_STEER_T2/)
+  assert.doesNotMatch(prompt, /R23_INTERNAL_WATCH_T2/)
+  assert.doesNotMatch(prompt, /R23_TAINTED_REPLY_A2/)
+})

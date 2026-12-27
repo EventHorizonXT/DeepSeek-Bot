@@ -1301,12 +1301,14 @@ export function install(rt) {
     const hasBuffered = () => unseenEntries.length > 0 || pendingUsers.length > 0 || turnSteps.length > 0 || pendingTail.length > 0 || answers.length > 0
     const hasVerifiedTurnOpener = () => {
       if (pendingUsers.length > 0) {
-        return pendingUsers.some(item => !item.botLine)
+        const kept = pendingUsers.filter(item => item.keepAnswers !== false)
+        return kept.length > 0 && kept.every(item => !item.botLine)
       }
       if (answers.length === 0 && turnSteps.length > 0) {
         const oldest = turnSteps[turnSteps.length - 1]
         if (oldest.relayOpener === true) return false
-        return oldest.users.some(item => !item.botLine)
+        const kept = oldest.users.filter(item => item.keepAnswers !== false)
+        return kept.length > 0 && kept.every(item => !item.botLine)
       }
       return false
     }
