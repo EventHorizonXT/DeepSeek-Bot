@@ -4,12 +4,14 @@ import { join } from 'node:path'
 import { probePermissionFlag as probePermissionWithEnv, unpackedAsarPath, workerReadAllowArgs } from '../sandbox-permission.js'
 import {
   DEFAULT_HEAP_BYTES,
+  DEFAULT_MAX_PENDING_CALLS,
   MAX_HEADER_BYTES,
   MAX_SLOTS_BYTES,
   PROTOCOL_VERSION,
   createFrameReader,
   encodeFrame,
   liftStringSlots,
+  omitImageData,
 } from './protocol.js'
 
 const WORKER_MODULE_PATH = join(import.meta.dirname, 'sandbox-worker.mjs')
@@ -21,7 +23,7 @@ export function resolveWorkerScriptPath(basePath = WORKER_MODULE_PATH, options) 
 export const DEFAULT_GLOBAL_HELD_BYTES = 512 * 1024 * 1024
 const DEFAULT_DRY_RUN_TIMEOUT_MS = 500
 const DEFAULT_DRY_RUN_HEAP_BYTES = 32 * 1024 * 1024
-const DEFAULT_DRY_RUN_MAX_CALLS = 128
+const DEFAULT_DRY_RUN_MAX_CALLS = DEFAULT_MAX_PENDING_CALLS
 
 const ALLOWED_ENV_EXACT = new Set([
   'TZ',
@@ -661,6 +663,8 @@ export class ScriptWorkerPool {
           hold(payloadBytes)
         }
 
+        let autoImageFallback = null
+
         worker.onFrame = frame => {
           if (finished) return
 
@@ -691,9 +695,15 @@ export class ScriptWorkerPool {
 
           if (frame.type === 'image') {
             try {
-              onImage?.(frame.value)
+              onImage?.(frame.value, frame.autoReturn ? { autoReturn: true } : undefined)
             } catch (err) {
-              failFromCallback(err)
+              if (frame.autoReturn) {
+                // Auto-returned top-level images that exceed output budget gracefully fall back
+                // to omitted-data text on completion instead of failing the run and losing storeOps.
+                autoImageFallback = omitImageData(frame.value)
+              } else {
+                failFromCallback(err)
+              }
             }
             return
           }
@@ -750,6 +760,9 @@ export class ScriptWorkerPool {
             } else {
               if (frame.hasReturn) out.returnValue = frame.returnValue
               out.storeOps = Array.isArray(frame.storeOps) ? frame.storeOps : []
+            }
+            if (out.returnValue === undefined && autoImageFallback !== null) {
+              out.returnValue = autoImageFallback
             }
             if (typeof frame.storeOpsError === 'string' && frame.storeOpsError) {
               out.storeOpsError = frame.storeOpsError
@@ -1082,6 +1095,7 @@ export class ScriptWorkerPool {
               recordedCalls: Array.isArray(frame.recordedCalls) ? frame.recordedCalls : [],
               unboundCalls: Array.isArray(frame.unboundCalls) ? frame.unboundCalls : [],
             }
+            if (frame.callsOverflowed === true) out.callsOverflowed = true
             if (typeof frame.reason === 'string') out.reason = frame.reason
             if (typeof frame.error === 'string') out.error = frame.error
             finish(out, recycle)

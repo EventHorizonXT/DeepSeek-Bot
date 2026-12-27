@@ -25,7 +25,7 @@ const URL_PATTERN = /^(?:https?|file):\/\//
 const TAINT_SENTINEL = '\u0000__DS_TAINT__\u0000'
 const DEFAULT_DRY_RUN_TIMEOUT_MS = 500
 const DEFAULT_DRY_RUN_HEAP_BYTES = 32 * 1024 * 1024
-const DEFAULT_DRY_RUN_MAX_CALLS = 128
+const DEFAULT_DRY_RUN_MAX_CALLS = DEFAULT_MAX_PENDING_CALLS
 const MEM_USED_RE = /^memory used\s+\d+\s+(\d+)/m
 const MEM_CHECK_INTERVAL_MS = 10
 const MAX_VALUE_BYTES = Math.min(MAX_HEADER_BYTES, MAX_SLOTS_BYTES)
@@ -1759,13 +1759,17 @@ function tryFastJsonSerialize(value, remainingBudget) {
   const json = JSON.stringify(value)
   if (typeof json !== 'string') return null
   const jsonBytes = Buffer.byteLength(json, 'utf8')
-  // Require 4x headroom so the temporary JSON string inside QuickJS never causes
-  // a spurious OOM near tight heapBytes boundaries; fall back to recursive handles otherwise.
-  if (Number.isFinite(remainingBudget) && jsonBytes * 4 >= remainingBudget) return null
-  return { json, estimatedBytes: jsonBytes + nodeCount * 16 }
+  const estimatedBytes = jsonBytes + nodeCount * 16
+  // Require both 4x JSON headroom and estimatedBytes to fit before entering the fast path
+  // so dense primitive arrays under tight heap limits fall back cleanly to recursive accounting
+  // instead of parsing and throwing a spurious OOM.
+  if (Number.isFinite(remainingBudget) && Math.max(jsonBytes * 4, estimatedBytes) >= remainingBudget) {
+    return null
+  }
+  return { json, estimatedBytes }
 }
 
-function toGuestHandle(ctx, value, budget = null, jsonParseFn = null) {
+function toGuestHandle(ctx, value, budget = null, jsonParseFn = null, isStopped = null) {
   if (value === null) return ctx.null
   if (value === undefined) return ctx.undefined
   const t = typeof value
@@ -1808,15 +1812,30 @@ function toGuestHandle(ctx, value, budget = null, jsonParseFn = null) {
       if (!parsedRes.error) {
         if (budget !== null) {
           budget.remaining -= fast.estimatedBytes
-          if (budget.remaining < 0) {
-            parsedRes.value.dispose()
-            throw new RangeError('out of memory')
-          }
         }
         return parsedRes.value
       }
+      let parseErrMsg = ''
+      try {
+        if (ctx.typeof(parsedRes.error) === 'object') {
+          const msgH = ctx.getProp(parsedRes.error, 'message')
+          try {
+            if (ctx.typeof(msgH) === 'string') parseErrMsg = ctx.getString(msgH)
+          } finally {
+            msgH.dispose()
+          }
+        } else if (ctx.typeof(parsedRes.error) === 'string') {
+          parseErrMsg = ctx.getString(parsedRes.error)
+        }
+      } catch {}
       parsedRes.error.dispose()
-      // Fall through to recursive handle construction on parse failure (or OOM check).
+      if (isStopped?.() || /out of memory/i.test(parseErrMsg)) {
+        throw new RangeError(/out of memory/i.test(parseErrMsg) ? 'out of memory' : (parseErrMsg || 'interrupted'))
+      }
+      if (/interrupted/i.test(parseErrMsg)) {
+        throw new Error(parseErrMsg)
+      }
+      // Fall through to recursive handle construction on unexpected non-fatal parse failure.
     }
   }
 
@@ -2420,6 +2439,11 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
     }
 
     const valH = state.value
+    if (oomTriggered) {
+      valH.dispose()
+      finishWithHostError('memory', 'out of memory')
+      return
+    }
     let rawReturn
     let returnValue
     let readError
@@ -2458,6 +2482,7 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
           const { skeleton, slots, buffers } = liftStringSlots(checkedImg.image)
           const imgHeader = {
             type: 'image',
+            autoReturn: true,
             slotTarget: 'value',
             value: skeleton,
           }
@@ -2679,7 +2704,7 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
     const deferred = ctx.newPromise()
     totalPendingCalls++
     inFlightInputBytes += inputBytes
-    if (pendingCalls.size < wireWindow) {
+    if (pendingCalls.size < wireWindow && queuedHead === queuedCalls.length) {
       pendingCalls.set(id, { deferred, label, toolName, inputBytes, callSiteStack })
       writeEncodedParts(parts)
     } else {
@@ -2936,6 +2961,8 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
   ctx.setProp(bridgeObj, 'readStored', readStoredFn)
   readStoredFn.dispose()
 
+  const isEvalStopped = () => interrupted || cpuTimedOut || oomTriggered || (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes)
+
   const readDiscoveryFn = ctx.newFunction('readDiscovery', () => {
     if (ended || exited) return ctx.undefined
     try {
@@ -2945,16 +2972,28 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
         { catalog: evalDiscovery.catalog, toolDocs: evalDiscovery.toolDocs },
         Number.isFinite(remaining) ? { remaining } : null,
         nativeJsonParse,
+        isEvalStopped,
       )
       if (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes) {
         handle.dispose()
         oomTriggered = true
+        interrupted = true
         return { error: ctx.newError('out of memory') }
       }
       return handle
     } catch (err) {
+      const actualOom = heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes
+      if (actualOom) {
+        oomTriggered = true
+        interrupted = true
+        return { error: ctx.newError('out of memory') }
+      }
       const msg = err?.message || 'Failed to transfer tool discovery metadata'
-      if (/out of memory/i.test(msg)) oomTriggered = true
+      if (/out of memory/i.test(msg)) {
+        // Pre-flight budget rejection caught before actual heap exhaustion: return a clean
+        // catchable error without poisoning oomTriggered, matching readStored().
+        return { error: ctx.newError('Tool discovery metadata does not fit in the memory left to this script') }
+      }
       return { error: ctx.newError(msg) }
     }
   })
@@ -2970,7 +3009,7 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
       storeSnapshot: storedMeta,
       storeLimits: frame.storeLimits && typeof frame.storeLimits === 'object' ? frame.storeLimits : null,
       maxTimerDelayMs: MAX_TIMER_DELAY_MS,
-    }, Number.isFinite(remaining) ? { remaining } : null, nativeJsonParse)
+    }, Number.isFinite(remaining) ? { remaining } : null, nativeJsonParse, isEvalStopped)
     if (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes) {
       configHandle.dispose()
       throw new RangeError('out of memory')
@@ -3082,7 +3121,6 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
       totalPendingCalls = Math.max(0, totalPendingCalls - 1)
       inFlightInputBytes = Math.max(0, inFlightInputBytes - entry.inputBytes)
       lastSettled = { label: entry.label, ordinal: ++settledCount }
-      flushQueuedCalls()
 
       if (msg.isError) {
         let errText
@@ -3162,7 +3200,7 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
         let valH
         try {
           const remaining = heapBytes > 0 ? Math.max(0, heapBytes - readMemoryUsedBytes(rt)) : Infinity
-          valH = toGuestHandle(ctx, msg.value, Number.isFinite(remaining) ? { remaining } : null, nativeJsonParse)
+          valH = toGuestHandle(ctx, msg.value, Number.isFinite(remaining) ? { remaining } : null, nativeJsonParse, isEvalStopped)
           if (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes) {
             valH.dispose()
             throw new RangeError('out of memory')
@@ -3200,6 +3238,7 @@ function runEvaluation(quickjs, frame, evalDiscovery, onDone) {
       }
 
       pumpJobs()
+      if (!ended && !exited) flushQueuedCalls()
     },
     cancel() {
       if (ended) return
@@ -3242,6 +3281,7 @@ function runDryRunEvaluation(quickjs, frame, evalDiscovery, onDone) {
 
   const recordedCalls = []
   const unboundCalls = []
+  let callsOverflowed = false
   let ended = false
   let exited = false
   let interrupted = false
@@ -3272,6 +3312,7 @@ function runDryRunEvaluation(quickjs, frame, evalDiscovery, onDone) {
     try {
       writeFrame({
         type: 'dry_run_result',
+        ...(callsOverflowed ? { callsOverflowed: true } : {}),
         ...payload,
         recordedCalls,
         unboundCalls,
@@ -3369,7 +3410,10 @@ function runDryRunEvaluation(quickjs, frame, evalDiscovery, onDone) {
 
   const recordCallFn = ctx.newFunction('recordCall', (toolNameH, pathH, inputJsonH, rawArgTypeH, argCountH, stackH) => {
     if (ended || exited) return ctx.undefined
-    if (recordedCalls.length >= maxRecordedCalls) return ctx.undefined
+    if (recordedCalls.length >= maxRecordedCalls) {
+      callsOverflowed = true
+      return ctx.undefined
+    }
 
     const toolName = ctx.getString(toolNameH)
     const path = readStringArray(pathH)
@@ -3418,7 +3462,10 @@ function runDryRunEvaluation(quickjs, frame, evalDiscovery, onDone) {
 
   const recordUnboundFn = ctx.newFunction('recordUnbound', (pathH, stackH) => {
     if (ended || exited) return ctx.undefined
-    if (unboundCalls.length >= maxRecordedCalls) return ctx.undefined
+    if (unboundCalls.length >= maxRecordedCalls) {
+      callsOverflowed = true
+      return ctx.undefined
+    }
 
     const path = readStringArray(pathH)
     const callSiteStack = stackH && ctx.typeof(stackH) === 'string' ? ctx.getString(stackH) : ''
@@ -3445,6 +3492,8 @@ function runDryRunEvaluation(quickjs, frame, evalDiscovery, onDone) {
   ctx.setProp(bridgeObj, 'emitExit', emitExitFn)
   emitExitFn.dispose()
 
+  const isDryStopped = () => interrupted || timedOut || oomTriggered || (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes)
+
   const readDiscoveryFn = ctx.newFunction('readDiscovery', () => {
     if (ended || exited) return ctx.undefined
     try {
@@ -3454,16 +3503,26 @@ function runDryRunEvaluation(quickjs, frame, evalDiscovery, onDone) {
         { catalog: evalDiscovery.catalog, toolDocs: evalDiscovery.toolDocs },
         Number.isFinite(remaining) ? { remaining } : null,
         nativeJsonParse,
+        isDryStopped,
       )
       if (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes) {
         handle.dispose()
         oomTriggered = true
+        interrupted = true
         return { error: ctx.newError('out of memory') }
       }
       return handle
     } catch (err) {
+      const actualOom = heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes
+      if (actualOom) {
+        oomTriggered = true
+        interrupted = true
+        return { error: ctx.newError('out of memory') }
+      }
       const msg = err?.message || 'Failed to transfer dry-run discovery metadata'
-      if (/out of memory/i.test(msg)) oomTriggered = true
+      if (/out of memory/i.test(msg)) {
+        return { error: ctx.newError('Tool discovery metadata does not fit in the memory left to this script') }
+      }
       return { error: ctx.newError(msg) }
     }
   })
@@ -3478,7 +3537,7 @@ function runDryRunEvaluation(quickjs, frame, evalDiscovery, onDone) {
       inputs: frame.inputs && typeof frame.inputs === 'object' ? frame.inputs : {},
       storeKeysMeta: Array.isArray(frame.storeKeysMeta) ? frame.storeKeysMeta : undefined,
       taintSentinelJson: JSON.stringify(TAINT_SENTINEL),
-    }, Number.isFinite(remaining) ? { remaining } : null, nativeJsonParse)
+    }, Number.isFinite(remaining) ? { remaining } : null, nativeJsonParse, isDryStopped)
     if (heapBytes > 0 && readMemoryUsedBytes(rt) > heapBytes) {
       configHandle.dispose()
       throw new RangeError('out of memory')

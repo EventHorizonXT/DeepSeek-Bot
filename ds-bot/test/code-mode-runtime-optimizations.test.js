@@ -8,10 +8,11 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { mountAgentLoopTestDependencies, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as codeMode from '../code-mode.js'
+import { dryRunScript } from '../src/host/code-mode/dry-run.js'
 import { preflightScript } from '../src/host/code-mode/preflight.js'
 import { ScriptWorkerPool } from '../src/host/code-mode/sandbox-host.js'
 import { ScriptSessionStore } from '../src/host/code-mode/session-store.js'
-import { DEFAULT_MAX_PENDING_CALLS, WIRE_INFLIGHT_WINDOW } from '../src/host/code-mode/protocol.js'
+import { DEFAULT_MAX_PENDING_CALLS, IMAGE_DATA_PLACEHOLDER, WIRE_INFLIGHT_WINDOW } from '../src/host/code-mode/protocol.js'
 
 describe('code-mode runtime & ergonomics optimizations', () => {
   const pool = new ScriptWorkerPool()
@@ -47,8 +48,7 @@ describe('code-mode runtime & ergonomics optimizations', () => {
       sum: (239 * 240) / 2,
     })
     assert.ok(maxActiveOnHost <= WIRE_INFLIGHT_WINDOW, `wire window exceeded: ${maxActiveOnHost} > ${WIRE_INFLIGHT_WINDOW}`)
-    assert.equal(seenOrder[0], 0)
-    assert.equal(seenOrder[239], 239)
+    assert.deepEqual(seenOrder, Array.from({ length: 240 }, (_, i) => i))
 
     // Unawaited burst > wireWindow still drains every queued call before script completes
     let drained = 0
@@ -68,6 +68,43 @@ describe('code-mode runtime & ergonomics optimizations', () => {
     }).result
     assert.equal(unawaitedBurst.status, 'completed', JSON.stringify(unawaitedBurst.error))
     assert.equal(drained, 90)
+
+    // R2 P1: When settling call #0 causes an uncaught rejection or calls exit(), queued call #64
+    // must NOT be flushed to the host, and exit() must report active + queued count accurately.
+    const startedAfterAbort = []
+    const exitBurst = await pool.run({
+      code: `
+        const calls = Array.from({ length: 80 }, (_, i) => tools.ping({ i }))
+        await calls[0]
+        exit()
+      `,
+      bindings: [{ path: ['ping'], toolName: 'ping' }],
+      onToolCall: async ({ input }) => {
+        startedAfterAbort.push(input.i)
+        if (input.i === 0) return 'ok'
+        return new Promise(r => setTimeout(r, 40, input.i))
+      },
+    }).result
+    assert.equal(exitBurst.status, 'exited', JSON.stringify(exitBurst.error))
+    assert.equal(startedAfterAbort.length, WIRE_INFLIGHT_WINDOW, 'must never flush queued call #64 when call #0 triggers exit()')
+    assert.ok(!startedAfterAbort.includes(WIRE_INFLIGHT_WINDOW))
+    assert.equal(exitBurst.inFlightCount, 79, 'inFlightCount must include both active wire calls (63) and queued calls (16)')
+
+    const startedOnReject = []
+    const rejectBurst = await pool.run({
+      code: `
+        await Promise.all(Array.from({ length: 80 }, (_, i) => tools.ping({ i })))
+      `,
+      bindings: [{ path: ['ping'], toolName: 'ping' }],
+      onToolCall: async ({ input }) => {
+        startedOnReject.push(input.i)
+        if (input.i === 0) throw new Error('boom-0')
+        return new Promise(r => setTimeout(r, 40, input.i))
+      },
+    }).result
+    assert.equal(rejectBurst.status, 'failed')
+    assert.equal(startedOnReject.length, WIRE_INFLIGHT_WINDOW, 'must never flush queued call #64 after uncaught Promise.all rejection')
+    assert.ok(!startedOnReject.includes(WIRE_INFLIGHT_WINDOW))
 
     // Explicit tight limits.maxInflightCalls remains a synchronous hard cap
     const tightRes = await pool.run({
@@ -164,6 +201,75 @@ describe('code-mode runtime & ergonomics optimizations', () => {
     }).result
     assert.equal(r4.status, 'completed')
     assert.equal(r4.returnValue, 0)
+
+    // Verify wire-level reuseDiscovery=true and omission of catalog/toolDocs across dry_run <-> eval
+    const spyPool = new ScriptWorkerPool()
+    const sentFrames = []
+    try {
+      await spyPool.run({ code: 'return 0', bindings: [], catalog: catA, toolDocs: docsA }).result
+      const warmWorker = spyPool._idle?.worker
+      assert.ok(warmWorker, 'expected a recycled warm worker')
+      const origSend = warmWorker.send.bind(warmWorker)
+      warmWorker.send = (header, buffers) => {
+        sentFrames.push(header)
+        return origSend(header, buffers)
+      }
+      const dryHit = await spyPool.runDryRun({
+        code: 'return ALL_TOOLS.length',
+        bindings: [],
+        catalog: catA,
+        toolDocs: docsA,
+      })
+      assert.equal(dryHit.ok, true)
+      const evalHit = await spyPool.run({
+        code: 'return ALL_TOOLS.length',
+        bindings: [],
+        catalog: catA,
+        toolDocs: docsA,
+      }).result
+      assert.equal(evalHit.status, 'completed')
+      assert.equal(evalHit.returnValue, 20)
+      assert.equal(sentFrames.length, 2)
+      assert.equal(sentFrames[0].type, 'dry_run')
+      assert.equal(sentFrames[0].reuseDiscovery, true)
+      assert.equal(sentFrames[0].catalog, undefined)
+      assert.equal(sentFrames[0].toolDocs, undefined)
+      assert.equal(sentFrames[1].type, 'eval')
+      assert.equal(sentFrames[1].reuseDiscovery, true)
+      assert.equal(sentFrames[1].catalog, undefined)
+      assert.equal(sentFrames[1].toolDocs, undefined)
+    } finally {
+      await spyPool.dispose()
+    }
+
+    // R2 P1: caught readDiscovery memory refusal under tight heapBytes must NOT poison oomTriggered
+    const hugeDocs = Object.fromEntries(
+      Array.from({ length: 120 }, (_, i) => [`huge_${i}`, 'x'.repeat(20_000)]),
+    )
+    const hugeCatalog = Array.from({ length: 120 }, (_, i) => ({
+      name: `huge_${i}`,
+      path: `huge_${i}`,
+      namespace: 'huge',
+      description: 'desc',
+    }))
+    const caughtDisc = await pool.run({
+      code: `
+        let caughtMsg = null
+        try {
+          void ALL_TOOLS
+        } catch (e) {
+          caughtMsg = e.message
+        }
+        return { caughtMsg, okAfter: 1 + 1 }
+      `,
+      bindings: [],
+      catalog: hugeCatalog,
+      toolDocs: hugeDocs,
+      limits: { heapBytes: 1500 * 1024 },
+    }).result
+    assert.equal(caughtDisc.status, 'completed', JSON.stringify(caughtDisc.error))
+    assert.match(caughtDisc.returnValue.caughtMsg, /does not fit in the memory left|out of memory/i)
+    assert.equal(caughtDisc.returnValue.okAfter, 2)
   })
 
   it('fast C-native JSON.parse toGuestHandle preserves large structured objects, __proto__ own keys, unicode/escaped strings, and tight heapBytes fallback', async () => {
@@ -244,6 +350,18 @@ describe('code-mode runtime & ergonomics optimizations', () => {
     }).result
     assert.equal(tightRes.status, 'completed', JSON.stringify(tightRes.error))
     assert.equal(tightRes.returnValue, 40)
+
+    // R2 P2: Dense numeric array where 4*jsonBytes < remainingBudget < estimatedBytes (jsonBytes + nodeCount*16)
+    // must fall back cleanly to recursive 8-byte/element accounting instead of throwing spurious OOM.
+    const denseNums = Array.from({ length: 80_000 }, () => 0) // jsonBytes ≈ 160 KB (4x ≈ 640 KB), estimatedBytes ≈ 1.44 MB
+    const denseRes = await pool.run({
+      code: 'const arr = await tools.fetch_dense({}); return { len: arr.length, first: arr[0], last: arr[arr.length - 1] }',
+      bindings: [{ path: ['fetch_dense'], toolName: 'fetch_dense' }],
+      limits: { heapBytes: 2_000_000 }, // leaves ~1.2 MB remaining: passes 4*jsonBytes, exceeds estimatedBytes, fits recursive!
+      onToolCall: async () => denseNums,
+    }).result
+    assert.equal(denseRes.status, 'completed', JSON.stringify(denseRes.error))
+    assert.deepEqual(denseRes.returnValue, { len: 80_000, first: 0, last: 0 })
   })
 
   it('auto-emits a direct top-level returned image block as an image while preserving wrapped omitImageData behavior', async () => {
@@ -270,8 +388,33 @@ describe('code-mode runtime & ergonomics optimizations', () => {
     assert.equal(emittedImages.length, 1)
     assert.equal(emittedImages[0].type, 'image')
     assert.equal(emittedImages[0].source.data, sampleBase64)
+    assert.equal(emittedImages[0].path, undefined, 'normalized auto-returned image strips extra metadata cleanly')
     assert.equal(directRes.storeOps.length, 1)
     assert.equal(directRes.storeOps[0].key, 'lastShot')
+
+    // R2 Devin #2: When onImage rejects an auto-returned image (e.g. >5 MiB output ledger cap),
+    // the run still completes, commits storeOps, and falls back to omitted-data text placeholder.
+    const fallbackRes = await pool.run({
+      code: `
+        const img = await tools.read_image({ path: 'huge.png' })
+        store('checkpoint', 'saved-ok')
+        return img
+      `,
+      bindings: [{ path: ['read_image'], toolName: 'read_image' }],
+      onToolCall: async () => ({
+        type: 'image',
+        path: 'huge.png',
+        source: { type: 'base64', mediaType: 'image/png', data: sampleBase64 },
+      }),
+      onImage: () => {
+        throw new Error('Script image output exceeded aggregate limit')
+      },
+    }).result
+    assert.equal(fallbackRes.status, 'completed', JSON.stringify(fallbackRes.error))
+    assert.equal(fallbackRes.returnValue?.type, 'image')
+    assert.equal(fallbackRes.returnValue?.source?.data, IMAGE_DATA_PLACEHOLDER)
+    assert.equal(fallbackRes.storeOps.length, 1)
+    assert.equal(fallbackRes.storeOps[0].key, 'checkpoint')
   })
 
   it('preflightScript accurately flags mayInvokeTools and skips dry-run only for provably tool-free scripts', async () => {
@@ -284,11 +427,32 @@ describe('code-mode runtime & ergonomics optimizations', () => {
       'const g = globalThis; return g.x;',
       'return this;',
       'return ({}).constructor.constructor("return 1")();',
+      'try { throw {} } catch ({ x = tools.read({ bad: 1 }) }) { return x; }',
+      'const Fn = (async () => {})["constr" + "uctor"]; return await Fn("return 1")();',
+      'return Object["constructor"];',
+      'const { ["constructor"]: Fn } = () => {}; return Fn;',
+      'return Reflect.get(() => {}, "k");',
     ]) {
       const res = preflightScript({ code: src, bindings: [{ dotPath: 'read', toolName: 'read' }] })
       assert.equal(res.ok, true)
       assert.equal(res.mayInvokeTools, true, `expected mayInvokeTools=true for: ${src}`)
     }
+
+    // R2 Devin #1: Dry-run recording limit aligns with DEFAULT_MAX_PENDING_CALLS (1024),
+    // catching invalid dynamically constructed args beyond call #128 before any real tool executes.
+    const burstDry = await dryRunScript({
+      workerPool: pool,
+      code: `
+        const reqs = Array.from({ length: 150 }, (_, i) => i === 144 ? {} : { msg: "ok_" + i })
+        return await Promise.all(reqs.map(arg => tools.echo_val(arg)))
+      `,
+      bindings: [{ path: ['echo_val'], dotPath: 'echo_val', toolName: 'echo_val' }],
+      toolSchemas: new Map([
+        ['echo_val', { type: 'object', properties: { msg: { type: 'string' } }, required: ['msg'], additionalProperties: false }],
+      ]),
+    })
+    assert.equal(burstDry.ok, false, 'dry-run must validate call #145 in a 150-call burst')
+    assert.match(burstDry.message, /missing required property "msg"/)
 
     // Verify end-to-end executor skips workerPool.runDryRun for tool-free scripts, but runs it when tools are referenced
     const tmpDir = mkdtempSync(join(tmpdir(), 'cm-opt-dry-'))
