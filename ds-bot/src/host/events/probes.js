@@ -2817,6 +2817,15 @@ export function createProbeRunner(rt, router, { leaseFence, onEvent, onPausedTra
             if (!isTokenValid(token)) {
               return { ok: false, skipped: 'stale_lease', emitted: deliveredCount }
             }
+            const liveTrailing = router.getWatch(id)
+            if (
+              !liveTrailing
+              || liveTrailing.status !== 'paused'
+              || liveTrailing.pauseReason !== pollPauseReason
+              || liveTrailing.version !== startVersion + 1
+            ) {
+              break
+            }
             if (typeof onPausedTrailingEvent === 'function') {
               const trailingRes = await onPausedTrailingEvent(result.events[j], watchObj, {
                 nowMs: effectiveNowMs,

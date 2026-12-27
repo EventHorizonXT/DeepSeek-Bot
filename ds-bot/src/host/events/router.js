@@ -1008,15 +1008,18 @@ export function createEventRouter(rt, eventLedger, {
   }
 
   function removePendingKeys(keys, token) {
-    if (!keys || keys.size === 0 || !isTokenValid(token)) return false
-    const next = pendingDeliveries.filter(p => !keys.has(p.deliveryKey))
+    const keySet = keys instanceof Set
+      ? keys
+      : (Array.isArray(keys) ? new Set(keys.filter(Boolean)) : null)
+    if (!keySet || keySet.size === 0 || !isTokenValid(token)) return false
+    const next = pendingDeliveries.filter(p => !keySet.has(p.deliveryKey))
     if (next.length !== pendingDeliveries.length) {
       if (!savePendingDeliveries(token, next)) return false
       pendingDeliveries = next
-      for (const key of keys) clearCoalesceRetry(key)
+      for (const key of keySet) clearCoalesceRetry(key)
       return true
     }
-    for (const key of keys) clearCoalesceRetry(key)
+    for (const key of keySet) clearCoalesceRetry(key)
     return false
   }
 
@@ -1948,6 +1951,8 @@ export function createEventRouter(rt, eventLedger, {
         hasDeliveryAttemptOrReceipt(item)
         || inFlightDeliveries.has(item.deliveryKey)
         || flushingCoalescedKeys.has(item.deliveryKey)
+        || item.onlyFiltered === true
+        || (item.event && !canWatchReceiveEvent(rt, pausedWatch, item.event).allowed)
       ) {
         effectiveKeepKeys.add(item.deliveryKey)
       }
@@ -2016,6 +2021,24 @@ export function createEventRouter(rt, eventLedger, {
         privateBotId: item.privateBotId ?? undefined,
         nowMs,
       }))
+      if (leaderTerminal) {
+        const leaderDecision = eventLedger.findDecisionByDeliveryKey?.(item.deliveryKey, {
+          outcomes: TERMINAL_DECISION_OUTCOMES,
+          privateBotId: item.privateBotId ?? undefined,
+          nowMs,
+        })
+        if (
+          leaderDecision
+          && leaderDecision.outcome !== 'paused_rate_limit'
+          && leaderDecision.outcome !== 'paused_context_queue_full'
+        ) {
+          // Leader already settled with a non-circuit-break terminal outcome (e.g. `delivered`):
+          // keep pending for recovery to seal its folded items via `leaderDecision` instead of
+          // writing them into `dead-letters.json`.
+          preservedPendingKeys.add(item.deliveryKey)
+          continue
+        }
+      }
       if (!leaderTerminal && item.event?.id) {
         preservedPendingKeys.add(item.deliveryKey)
         unpreservedCandidates.push({
@@ -2052,7 +2075,7 @@ export function createEventRouter(rt, eventLedger, {
     }
     if (unpreservedCandidates.length === 0) {
       incompleteCircuitBreakWatches.delete(pausedWatch.id)
-      return new Set()
+      return preservedPendingKeys
     }
     for (const cand of unpreservedCandidates) {
       if (cand?.deliveryKey) preservedPendingKeys.add(cand.deliveryKey)
@@ -2219,12 +2242,10 @@ export function createEventRouter(rt, eventLedger, {
       // Track the exact pre-pause `pendingDeliveries` keys to remove on flush settlement so
       // an async flush finishing after `resumeWatch` can never delete newly arrived events.
       const snapshotPendingKeysToRemove = new Set()
+      let keptNonPauseFoldedLeader = false
       for (const item of pendingDeliveries) {
         if (item.watchId !== nextWatch.id) continue
         if (isExcluded(item.deliveryKey)) continue
-        snapshotPendingKeysToRemove.add(item.deliveryKey)
-        const isStaleVersion = item.watchVersion != null && item.watchVersion !== watch.version
-        const dest = isStaleVersion ? staleCandidates : bufferedCandidates
         const leaderTerminal = Boolean(eventLedger.hasTerminalDecision?.(item.deliveryKey, {
           eventId: item.eventId,
           watchId: nextWatch.id,
@@ -2232,6 +2253,27 @@ export function createEventRouter(rt, eventLedger, {
           privateBotId: item.privateBotId ?? undefined,
           nowMs,
         }))
+        if (leaderTerminal) {
+          const leaderDecision = eventLedger.findDecisionByDeliveryKey?.(item.deliveryKey, {
+            outcomes: TERMINAL_DECISION_OUTCOMES,
+            privateBotId: item.privateBotId ?? undefined,
+            nowMs,
+          })
+          if (
+            leaderDecision
+            && leaderDecision.outcome !== 'paused_rate_limit'
+            && leaderDecision.outcome !== 'paused_context_queue_full'
+          ) {
+            // Leader already settled with a non-circuit-break terminal outcome (e.g. `delivered`):
+            // do NOT write its folded items into `dead-letters.json` or strip `item.deliveryKey`;
+            // leave it for `recoverPendingDeliveries` to seal folded items via `leaderDecision`.
+            keptNonPauseFoldedLeader = true
+            continue
+          }
+        }
+        snapshotPendingKeysToRemove.add(item.deliveryKey)
+        const isStaleVersion = item.watchVersion != null && item.watchVersion !== watch.version
+        const dest = isStaleVersion ? staleCandidates : bufferedCandidates
         if (!leaderTerminal && item.event?.id) {
           dest.push({
             event: item.event,
@@ -2289,6 +2331,9 @@ export function createEventRouter(rt, eventLedger, {
             onRecoveryNeeded?.(token)
           }
         }
+      }
+      if (keptNonPauseFoldedLeader && isTokenValid(token)) {
+        onRecoveryNeeded?.(token)
       }
       if (dlqPreserved) {
         const decisionFlushes = []
@@ -6746,6 +6791,8 @@ export function createEventRouter(rt, eventLedger, {
         isVirtual: Boolean(entry.isVirtual),
         ...(entry.isPrimaryWatch === true ? { isPrimaryWatch: true } : {}),
         ...(entry.onlyFiltered === true ? { onlyFiltered: true } : {}),
+        ...(entry.pausedTrailing === true ? { pausedTrailing: true } : {}),
+        ...(entry.pausedReason ? { pausedReason: entry.pausedReason } : {}),
         ...(entry.isVirtual ? { virtualWatch: buildDirectVirtualWatch(event, entry) } : {}),
         targetKey: entry.targetKey ?? targetKey(entry.target),
         privateBotId: priv ?? null,
@@ -6978,13 +7025,15 @@ export function createEventRouter(rt, eventLedger, {
       return { watchId: entry.watchId, ...(entry.isPrimaryWatch ? {} : { subId: entry.watchId }), outcome: 'denied_source_scope', denied: true, targetKey: tKey }
     }
 
-    // Recovery / post-resume handling for an unfinished `only`-filtered primary trailing entry
-    // persisted by `onPausedTrailingEvent`: re-evaluate `getsThrough(liveWatch.only, event)`
-    // whenever the watch is still paused or resumed on the same target so a crash or write error
-    // between `recordEvent` and `recordAside` never drops `watch.aside` or suppresses delivery
-    // when the user removed/broadened `only` before resuming.
+    // Recovery / post-resume handling for an unfinished primary trailing entry persisted by
+    // `onPausedTrailingEvent` (both `onlyFiltered: true` and `pausedTrailing: true`):
+    // re-evaluate `canWatchReceiveEvent` and `getsThrough(liveWatch.only, event)` whenever the
+    // watch is still paused or resumed on the same target so a crash or write error between
+    // `recordEvent` and `stagePlannedDeliveries`/`recordDeadLetter`/`recordAside` never drops
+    // `watch.aside`, never degrades `causal_loop`/`denied_source_scope` into `skipped_stale_watch`,
+    // and delivers normally if the watch was resumed before DLQ preservation ran.
     if (
-      entry.onlyFiltered === true
+      (entry.onlyFiltered === true || entry.pausedTrailing === true)
       && liveWatch
       && !targetMismatch
       && !claimedByOther
@@ -7085,8 +7134,61 @@ export function createEventRouter(rt, eventLedger, {
           targetKey: tKey,
         }
       }
-      // `only` was removed or broadened so the event now passes!
+      // Event passes `canWatchReceiveEvent` and `only`!
       if (liveWatch.enabled && liveWatch.status === 'active') {
+        // If `recordDeadLetter` ALREADY preserved this entry into DLQ before resume, reconcile
+        // the DLQ pause decision instead of double-delivering into the active watch.
+        const existingTrailingCbDlq = deadLetters.find(d => d.deliveryKey === dKey && CIRCUIT_BREAK_DLQ_REASONS.has(d.pauseReason))
+        if (existingTrailingCbDlq) {
+          const cbOutcome = pauseOutcomeFor(existingTrailingCbDlq.pauseReason)
+          const cbReason = existingTrailingCbDlq.reason || `Watch paused (${existingTrailingCbDlq.pauseReason})`
+          try {
+            await eventLedger.recordDecision({
+              eventId: event.id,
+              deliveryKey: dKey,
+              watchId: liveWatch.id,
+              subId: liveWatch.id,
+              outcome: cbOutcome,
+              reason: cbReason,
+              target: existingTrailingCbDlq.target ?? liveWatch.target,
+            }, { privateBotId: priv, nowMs })
+          } catch (recErr) {
+            if (recErr?.code === 'ELOCKLOST' || recErr?.code === 'bot/read-only' || !isTokenValid(activeToken)) {
+              return {
+                watchId: liveWatch.id,
+                ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
+                outcome: 'aborted_lease_lost',
+                skipped: true,
+                targetKey: tKey,
+              }
+            }
+            rt.warn?.('ds-bot: failed to record trailing DLQ decision for %s: %s', dKey, recErr?.message ?? recErr)
+            return {
+              watchId: liveWatch.id,
+              ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
+              outcome: cbOutcome,
+              pauseReason: existingTrailingCbDlq.pauseReason,
+              reason: cbReason,
+              bookkeepingComplete: false,
+              targetKey: tKey,
+            }
+          }
+          try {
+            removePending(dKey, activeToken)
+          } catch (remErr) {
+            if (remErr?.code !== 'ELOCKLOST' && remErr?.code !== 'bot/read-only' && isTokenValid(activeToken)) {
+              rt.warn?.('ds-bot: failed to remove pending entry %s after trailing DLQ reconciliation: %s', dKey, remErr?.message ?? remErr)
+            }
+          }
+          return {
+            watchId: liveWatch.id,
+            ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
+            outcome: cbOutcome,
+            pauseReason: existingTrailingCbDlq.pauseReason,
+            reason: cbReason,
+            targetKey: tKey,
+          }
+        }
         const res = await dispatchForWatch(event, liveWatch, {
           privateBotId: priv,
           nowMs,
@@ -7101,16 +7203,43 @@ export function createEventRouter(rt, eventLedger, {
         }
       }
       if (liveWatch.status === 'paused' && liveWatch.pauseReason === 'causal_loop') {
-        await eventLedger.recordDecision({
-          eventId: event.id,
-          deliveryKey: dKey,
-          watchId: liveWatch.id,
-          subId: liveWatch.id,
-          outcome: 'blocked_causal_loop',
-          reason: liveWatch.lastError || 'Watch paused (causal_loop)',
-          target: liveWatch.target,
-        }, { privateBotId: priv, nowMs })
-        removePending(dKey, activeToken)
+        try {
+          await eventLedger.recordDecision({
+            eventId: event.id,
+            deliveryKey: dKey,
+            watchId: liveWatch.id,
+            subId: liveWatch.id,
+            outcome: 'blocked_causal_loop',
+            reason: liveWatch.lastError || 'Watch paused (causal_loop)',
+            target: liveWatch.target,
+          }, { privateBotId: priv, nowMs })
+        } catch (recErr) {
+          if (recErr?.code === 'ELOCKLOST' || recErr?.code === 'bot/read-only' || !isTokenValid(activeToken)) {
+            return {
+              watchId: liveWatch.id,
+              ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
+              outcome: 'aborted_lease_lost',
+              skipped: true,
+              targetKey: tKey,
+            }
+          }
+          rt.warn?.('ds-bot: failed to record blocked_causal_loop decision for %s: %s', dKey, recErr?.message ?? recErr)
+          return {
+            watchId: liveWatch.id,
+            ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
+            outcome: 'blocked_causal_loop',
+            pauseReason: 'causal_loop',
+            bookkeepingComplete: false,
+            targetKey: tKey,
+          }
+        }
+        try {
+          removePending(dKey, activeToken)
+        } catch (remErr) {
+          if (remErr?.code !== 'ELOCKLOST' && remErr?.code !== 'bot/read-only' && isTokenValid(activeToken)) {
+            rt.warn?.('ds-bot: failed to remove pending entry %s after blocked_causal_loop recovery: %s', dKey, remErr?.message ?? remErr)
+          }
+        }
         return {
           watchId: liveWatch.id,
           ...(entry.isPrimaryWatch ? {} : { subId: liveWatch.id }),
@@ -8230,6 +8359,7 @@ export function createEventRouter(rt, eventLedger, {
     isDeliveryInFlight: dKey => inFlightDeliveries.has(dKey),
     planEventDeliveries,
     stagePlannedDeliveries,
+    removePendingKeys,
     executeDeliveryPlan,
     recoverPendingDeliveries,
     bufferStats: () => {

@@ -882,6 +882,8 @@ export function install(rt) {
               isVirtual: false,
               privateBotId: privateBotId ?? null,
               isPrimaryWatch: true,
+              pausedTrailing: true,
+              ...(pauseReason ? { pausedReason: pauseReason } : {}),
               ...(primaryAccess.allowed && !passesPrimaryOnly ? { onlyFiltered: true } : {}),
             }
           : null
@@ -900,37 +902,57 @@ export function install(rt) {
           target,
           deliveryPlan: persistedDeliveryPlan,
         }, { privateBotId, nowMs })
-        const dlqEntry = shouldDlq
-          ? router.recordDeadLetter(record, watchObj, {
-              privateBotId,
-              deliveryKey: dKey,
-              reason,
-              pauseReason,
-              nowMs,
-              token,
-            })
-          : null
-        if (primaryAccess.allowed && !passesPrimaryOnly) {
-          // Persist primary watch `aside` BEFORE committing terminal `filtered_only` so a
-          // crash or write error never seals the decision while losing the aside title.
-          router.recordAside?.(watchObj.id, record, { token, throwOnError: true })
+        try {
+          if (persistedDeliveryPlan.length > 0) {
+            router.stagePlannedDeliveries?.(record, persistedDeliveryPlan, { nowMs, token })
+          }
+          const dlqEntry = shouldDlq
+            ? router.recordDeadLetter(record, watchObj, {
+                privateBotId,
+                deliveryKey: dKey,
+                reason,
+                pauseReason,
+                nowMs,
+                token,
+              })
+            : null
+          if (primaryAccess.allowed && !passesPrimaryOnly) {
+            // Persist primary watch `aside` BEFORE committing terminal `filtered_only` so a
+            // crash or write error never seals the decision while losing the aside title.
+            router.recordAside?.(watchObj.id, record, { token, throwOnError: true })
+          }
+          await eventLedger.recordDecision({
+            eventId: record.id,
+            deliveryKey: dKey,
+            watchId: watchObj.id,
+            subId: watchObj.id,
+            outcome,
+            reason: primaryReason,
+            target,
+          }, { privateBotId, nowMs })
+          if (primaryPlanEntry?.deliveryKey) {
+            try {
+              router.removePendingKeys?.([primaryPlanEntry.deliveryKey], token)
+            } catch (remErr) {
+              if (remErr?.code !== 'ELOCKLOST' && remErr?.code !== 'bot/read-only' && leaseFence.isCurrent(token)) {
+                rt.warn?.('ds-bot: failed to remove staged primary pending entry %s: %s', primaryPlanEntry.deliveryKey, remErr?.message ?? remErr)
+                notifyRecoveryNeeded(token)
+              }
+            }
+          }
+          const fanoutDecisions = await router.executeDeliveryPlan(record, fanoutPlan, {
+            nowMs,
+            token,
+            privateBotId,
+            recordNoMatchIfEmpty: false,
+          })
+          return { eventId: record.id, record, dlqEntry, outcome, decisions: fanoutDecisions }
+        } catch (trailingErr) {
+          if (trailingErr?.code !== 'ELOCKLOST' && trailingErr?.code !== 'bot/read-only' && leaseFence.isCurrent(token)) {
+            notifyRecoveryNeeded(token)
+          }
+          throw trailingErr
         }
-        await eventLedger.recordDecision({
-          eventId: record.id,
-          deliveryKey: dKey,
-          watchId: watchObj.id,
-          subId: watchObj.id,
-          outcome,
-          reason: primaryReason,
-          target,
-        }, { privateBotId, nowMs })
-        const fanoutDecisions = await router.executeDeliveryPlan(record, fanoutPlan, {
-          nowMs,
-          token,
-          privateBotId,
-          recordNoMatchIfEmpty: false,
-        })
-        return { eventId: record.id, record, dlqEntry, outcome, decisions: fanoutDecisions }
       })
 
       if (guardRes?.deduplicated) {
@@ -940,71 +962,86 @@ export function install(rt) {
         if (!guardRes.inFlightDeduplicated && guardRes.eventId) {
           existingEv = eventLedger.readEvent(guardRes.eventId, { privateBotId, includeShared: !privateBotId })
           if (existingEv) {
-            const dKey = router.deliveryKeyOf(existingEv.id, watchObj.id, tKey)
-            if (!eventLedger.hasTerminalDecision?.(dKey, {
-              eventId: existingEv.id,
-              watchId: watchObj.id,
-              targetKey: tKey,
-              privateBotId,
-              nowMs,
-            })) {
-              if (primaryAccess.allowed) {
-                if (passesPrimaryOnly) {
-                  if (shouldDlq) {
-                    recoveredDlqEntry = router.recordDeadLetter(existingEv, watchObj, {
-                      privateBotId,
-                      deliveryKey: dKey,
-                      reason,
-                      pauseReason,
-                      nowMs,
-                      token,
-                    })
-                  }
-                } else {
-                  router.recordAside?.(watchObj.id, existingEv, { token, throwOnError: true })
-                }
-              }
-              await eventLedger.recordDecision({
+            try {
+              const dKey = router.deliveryKeyOf(existingEv.id, watchObj.id, tKey)
+              if (!eventLedger.hasTerminalDecision?.(dKey, {
                 eventId: existingEv.id,
-                deliveryKey: dKey,
                 watchId: watchObj.id,
-                subId: watchObj.id,
-                outcome,
-                reason: primaryReason,
-                target,
-              }, { privateBotId, nowMs })
-            }
-            if (Array.isArray(existingEv.deliveryPlan) && existingEv.deliveryPlan.length > 0) {
-              const pendingList = router.listPendingDeliveries()
-              const scheduledKeys = new Set()
-              for (const p of pendingList) {
-                if (p.kind === 'coalescing' || p.kind === 'deferred') {
-                  if (p.deliveryKey) scheduledKeys.add(p.deliveryKey)
-                  if (Array.isArray(p.foldedDeliveryKeys)) {
-                    for (const fk of p.foldedDeliveryKeys) scheduledKeys.add(fk)
+                targetKey: tKey,
+                privateBotId,
+                nowMs,
+              })) {
+                if (primaryAccess.allowed) {
+                  if (passesPrimaryOnly) {
+                    if (shouldDlq) {
+                      recoveredDlqEntry = router.recordDeadLetter(existingEv, watchObj, {
+                        privateBotId,
+                        deliveryKey: dKey,
+                        reason,
+                        pauseReason,
+                        nowMs,
+                        token,
+                      })
+                    }
+                  } else {
+                    router.recordAside?.(watchObj.id, existingEv, { token, throwOnError: true })
+                  }
+                }
+                await eventLedger.recordDecision({
+                  eventId: existingEv.id,
+                  deliveryKey: dKey,
+                  watchId: watchObj.id,
+                  subId: watchObj.id,
+                  outcome,
+                  reason: primaryReason,
+                  target,
+                }, { privateBotId, nowMs })
+                try {
+                  router.removePendingKeys?.([dKey], token)
+                } catch (remErr) {
+                  if (remErr?.code !== 'ELOCKLOST' && remErr?.code !== 'bot/read-only' && leaseFence.isCurrent(token)) {
+                    rt.warn?.('ds-bot: failed to remove staged primary pending entry %s on dedupe recovery: %s', dKey, remErr?.message ?? remErr)
+                    notifyRecoveryNeeded(token)
                   }
                 }
               }
-              const remainingFanout = existingEv.deliveryPlan.filter((entry) => {
-                if (!entry?.deliveryKey || entry.watchId === watchObj.id) return false
-                if (router.isDeliveryInFlight?.(entry.deliveryKey)) return false
-                if (scheduledKeys.has(entry.deliveryKey)) return false
-                return !eventLedger.hasTerminalDecision?.(entry.deliveryKey, {
-                  eventId: existingEv.id,
-                  watchId: entry.watchId,
-                  targetKey: entry.targetKey,
-                  privateBotId: entry.privateBotId ?? privateBotId,
-                  nowMs,
+              if (Array.isArray(existingEv.deliveryPlan) && existingEv.deliveryPlan.length > 0) {
+                const pendingList = router.listPendingDeliveries()
+                const scheduledKeys = new Set()
+                for (const p of pendingList) {
+                  if (p.kind === 'coalescing' || p.kind === 'deferred') {
+                    if (p.deliveryKey) scheduledKeys.add(p.deliveryKey)
+                    if (Array.isArray(p.foldedDeliveryKeys)) {
+                      for (const fk of p.foldedDeliveryKeys) scheduledKeys.add(fk)
+                    }
+                  }
+                }
+                const remainingFanout = existingEv.deliveryPlan.filter((entry) => {
+                  if (!entry?.deliveryKey || entry.watchId === watchObj.id) return false
+                  if (router.isDeliveryInFlight?.(entry.deliveryKey)) return false
+                  if (scheduledKeys.has(entry.deliveryKey)) return false
+                  return !eventLedger.hasTerminalDecision?.(entry.deliveryKey, {
+                    eventId: existingEv.id,
+                    watchId: entry.watchId,
+                    targetKey: entry.targetKey,
+                    privateBotId: entry.privateBotId ?? privateBotId,
+                    nowMs,
+                  })
                 })
-              })
-              if (remainingFanout.length > 0) {
-                recoveredDecisions = await router.executeDeliveryPlan(existingEv, remainingFanout, {
-                  nowMs,
-                  token,
-                  privateBotId,
-                  recordNoMatchIfEmpty: false,
-                })
+                if (remainingFanout.length > 0) {
+                  recoveredDecisions = await router.executeDeliveryPlan(existingEv, remainingFanout, {
+                    nowMs,
+                    token,
+                    privateBotId,
+                    recordNoMatchIfEmpty: false,
+                  })
+                }
               }
+            } catch (dedupeErr) {
+              if (dedupeErr?.code !== 'ELOCKLOST' && dedupeErr?.code !== 'bot/read-only' && leaseFence.isCurrent(token)) {
+                notifyRecoveryNeeded(token)
+              }
+              throw dedupeErr
             }
           }
         }

@@ -4871,7 +4871,7 @@ test('PR4697-R10-2: pauseWatch preserves non-terminal folded items on terminal l
     deliveryKey: kLeadPriv,
     watchId: wFoldTerm.id,
     subId: wFoldTerm.id,
-    outcome: 'delivered',
+    outcome: 'paused_rate_limit',
     target: { kind: 'bot', botId: 'bPriv10' },
   }, { privateBotId: 'bPriv10' })
   // Seed pending entry with terminal leader and legacy folded item (omitting eventPrivateBotId!)
@@ -8693,4 +8693,403 @@ test('PR4697-R18-3: legacy claimed deferred one-shot promotes, deleted-watch DLQ
     false,
     'denied trailing event must NOT enter watch.aside',
   )
+})
+
+// =============================================================================
+// PR #4697 R19-1 (P1): Paused trailing event staged in pendingDeliveries and
+// tagged pausedTrailing: true so neither recordDeadLetter failure nor crash
+// before stagePlannedDeliveries + resumeWatch drops it as skipped_stale_watch
+// =============================================================================
+test('PR4697-R19-1: paused trailing event survives recordDeadLetter failure via staged pending on resumeWatch and survives pre-stage crash + resumeWatch via pausedTrailing recovery', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true, recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  const { baseUrl: ghR19Url } = await startHttpServer(t, (req, res) => {
+    const s = req.url ?? ''
+    if (s.includes('/pulls?state=open')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end('[]')
+      return
+    }
+    const m = /\/pulls\/(\d+)$/.exec(s)
+    if (m) {
+      const n = Number(m[1])
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        number: n,
+        title: `PR #${n}`,
+        state: 'closed',
+        merged: true,
+        draft: false,
+        html_url: `https://github.com/acme/r19-trail/pull/${n}`,
+        user: { login: 'dev' },
+        head: { sha: `r19sha${n}` },
+      }))
+      return
+    }
+    res.writeHead(404)
+    res.end('{}')
+  })
+
+  // --- Subcase A: recordDeadLetter fails after stagePlannedDeliveries -> resumeWatch preserves ev2 into DLQ ---
+  const wStage = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R19 staged trailing watch',
+      kind: 'github',
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        repo: 'acme/r19-stage',
+        apiBase: ghR19Url,
+        watch: ['pr_state'],
+        maxPrs: 10,
+        tokenSecret: '',
+        fastPath: { coalesceMs: 0, maxPerHour: 1 },
+      },
+    },
+  })).value.watch
+  await h.rt.events.acceptEvent({
+    source: { kind: 'github', id: wStage.id, name: wStage.name },
+    eventType: 'github.pr.updated',
+    summary: 'Exhaust quota A',
+    dedupeKey: 'pr4697-r19-quota-a',
+  }, { watch: h.rt.events.router.getWatch(wStage.id) })
+
+  mkdirSync(join(h.home, 'events', 'runtime'), { recursive: true })
+  writeFileSync(join(h.home, 'events', 'runtime', `${wStage.id}.json`), JSON.stringify({
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '501': { number: 501, title: 'PR #501', state: 'open', merged: false, draft: false, headSha: 'r19sha501', url: 'https://github.com/acme/r19-trail/pull/501', author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+      '502': { number: 502, title: 'PR #502', state: 'open', merged: false, draft: false, headSha: 'r19sha502', url: 'https://github.com/acme/r19-trail/pull/502', author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+    },
+  }, null, 2))
+
+  const origRecordDlq = h.rt.events.router.recordDeadLetter
+  let failDlqOnce = true
+  h.rt.events.router.recordDeadLetter = (ev, w, opts) => {
+    if (failDlqOnce && w?.id === wStage.id && ev?.summary?.includes('PR #502')) {
+      failDlqOnce = false
+      throw Object.assign(new Error('transient DLQ disk error'), { code: 'EIO' })
+    }
+    return origRecordDlq(ev, w, opts)
+  }
+  let pollFailA
+  try {
+    pollFailA = await h.rt.events.probes.pollWatch(wStage.id, { nowMs: Date.now() })
+  } finally {
+    h.rt.events.router.recordDeadLetter = origRecordDlq
+  }
+  assert.equal(pollFailA.ok, false, 'pollWatch must fail when trailing recordDeadLetter throws')
+  const ev502 = h.rt.events.ledger.listEvents({ limit: 100 }).find(e => e.watchId === wStage.id && e.summary?.includes('PR #502'))
+  assert.ok(ev502, 'PR #502 was persisted to ledger before recordDeadLetter failed')
+  const dk502 = h.rt.events.router.deliveryKeyOf(ev502.id, wStage.id, 'bot:b1')
+  assert.ok(
+    h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dk502 && p.pausedTrailing === true),
+    'PR #502 MUST be staged in pendingDeliveries with pausedTrailing: true before recordDeadLetter runs',
+  )
+
+  // Resume watch BEFORE recovery runs -> preservePendingBeforeCircuitBreakTransition MUST preserve PR #502 to DLQ!
+  await h.call('events-watch-resume', { id: wStage.id })
+  assert.ok(
+    h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === dk502),
+    'resumeWatch MUST preserve staged paused-trailing PR #502 into dead-letters.json',
+  )
+  assert.equal(
+    await waitFor(() => h.rt.events.ledger.readEvent(ev502.id).decisions.some(d => d.deliveryKey === dk502 && d.outcome === 'paused_rate_limit')),
+    true,
+    'resumeWatch pre-transition flush must commit paused_rate_limit for PR #502 (never skipped_stale_watch)',
+  )
+
+  // --- Subcase B: Crash between recordEvent and stagePlannedDeliveries -> resumeWatch -> next poll delivers PR #504! ---
+  const wCrash = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R19 pre-stage crash trailing watch',
+      kind: 'github',
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        repo: 'acme/r19-crash',
+        apiBase: ghR19Url,
+        watch: ['pr_state'],
+        maxPrs: 10,
+        tokenSecret: '',
+        fastPath: { coalesceMs: 0, maxPerHour: 1 },
+      },
+    },
+  })).value.watch
+  await h.rt.events.acceptEvent({
+    source: { kind: 'github', id: wCrash.id, name: wCrash.name },
+    eventType: 'github.pr.updated',
+    summary: 'Exhaust quota B',
+    dedupeKey: 'pr4697-r19-quota-b',
+  }, { watch: h.rt.events.router.getWatch(wCrash.id) })
+
+  writeFileSync(join(h.home, 'events', 'runtime', `${wCrash.id}.json`), JSON.stringify({
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '503': { number: 503, title: 'PR #503', state: 'open', merged: false, draft: false, headSha: 'r19sha503', url: 'https://github.com/acme/r19-trail/pull/503', author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+      '504': { number: 504, title: 'PR #504', state: 'open', merged: false, draft: false, headSha: 'r19sha504', url: 'https://github.com/acme/r19-trail/pull/504', author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+    },
+  }, null, 2))
+
+  const origStage = h.rt.events.router.stagePlannedDeliveries
+  let failStageOnce = true
+  h.rt.events.router.stagePlannedDeliveries = (ev, plan, opts) => {
+    if (failStageOnce && ev?.watchId === wCrash.id && ev?.summary?.includes('PR #504')) {
+      failStageOnce = false
+      throw Object.assign(new Error('simulated crash between recordEvent and stagePlannedDeliveries'), { code: 'EIO' })
+    }
+    return origStage(ev, plan, opts)
+  }
+  let pollFailB
+  try {
+    pollFailB = await h.rt.events.probes.pollWatch(wCrash.id, { nowMs: Date.now() })
+  } finally {
+    h.rt.events.router.stagePlannedDeliveries = origStage
+  }
+  assert.equal(pollFailB.ok, false)
+  const ev504 = h.rt.events.ledger.listEvents({ limit: 100 }).find(e => e.watchId === wCrash.id && e.summary?.includes('PR #504'))
+  assert.ok(ev504, 'PR #504 recorded in ledger before pre-stage crash')
+  const dk504 = h.rt.events.router.deliveryKeyOf(ev504.id, wCrash.id, 'bot:b1')
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dk504), false)
+  assert.equal(h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === dk504), false)
+
+  // Resume watch BEFORE recovery runs -> next poll re-emits PR #504 hitting acceptEvent dedupe -> MUST DELIVER!
+  await h.call('events-watch-resume', { id: wCrash.id })
+  const followupsBeforeB = h.followups.length
+  const pollResumeB = await h.rt.events.probes.pollWatch(wCrash.id, { nowMs: Date.now() })
+  assert.equal(pollResumeB.ok, true)
+  const decs504 = h.rt.events.ledger.readEvent(ev504.id).decisions
+  assert.ok(
+    decs504.some(d => d.deliveryKey === dk504 && d.outcome === 'delivered'),
+    'post-resume dedupe for un-DLQ pausedTrailing PR #504 MUST deliver instead of tombstoning skipped_stale_watch',
+  )
+  assert.equal(decs504.some(d => d.outcome === 'skipped_stale_watch'), false)
+  assert.ok(h.followups.slice(followupsBeforeB).some(f => JSON.stringify(f.msg ?? '').includes('PR #504')))
+})
+
+// =============================================================================
+// PR #4697 R19-2 (P2-1 + P2-2 + P2-4):
+//   - P2-1: pollWatch paused trailing loop re-checks live watch across awaits
+//   - P2-2: pausedTrailing recovery preserves blocked_causal_loop / denied_source_scope
+//   - P2-4: pauseWatch skips DLQ for folded items of an already-delivered leader
+// =============================================================================
+test('PR4697-R19-2: pollWatch trailing loop aborts on concurrent watch delete, pausedTrailing preserves causal_loop/denied outcomes, and pauseWatch skips DLQ for folded items of delivered leader', async (t) => {
+  const h = createHost(t, { eventsConfig: { allowLoopbackHttp: true, recoveryRetryMs: 60_000 } })
+  await h.rt.load()
+  await h.rt.events.waitForRecovery()
+
+  // --- P2-1: Concurrent watch delete during trailing PR #602 aborts BEFORE PR #603 writes phantom DLQ ---
+  const { baseUrl: ghR19P2Url } = await startHttpServer(t, (req, res) => {
+    const s = req.url ?? ''
+    if (s.includes('/pulls?state=open')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end('[]')
+      return
+    }
+    const m = /\/pulls\/(\d+)$/.exec(s)
+    if (m) {
+      const n = Number(m[1])
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        number: n,
+        title: `PR #${n}`,
+        state: 'closed',
+        merged: true,
+        draft: false,
+        html_url: `https://github.com/acme/r19-p2/pull/${n}`,
+        user: { login: 'dev' },
+        head: { sha: `r19p2sha${n}` },
+      }))
+      return
+    }
+    res.writeHead(404)
+    res.end('{}')
+  })
+
+  const wMid = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R19 concurrent delete trailing watch',
+      kind: 'github',
+      target: { kind: 'bot', botId: 'b1' },
+      config: {
+        repo: 'acme/r19-p2',
+        apiBase: ghR19P2Url,
+        watch: ['pr_state'],
+        maxPrs: 10,
+        tokenSecret: '',
+        fastPath: { coalesceMs: 0, maxPerHour: 1 },
+      },
+    },
+  })).value.watch
+  await h.rt.events.acceptEvent({
+    source: { kind: 'github', id: wMid.id, name: wMid.name },
+    eventType: 'github.pr.updated',
+    summary: 'Exhaust quota P2-1',
+    dedupeKey: 'pr4697-r19-p2-quota',
+  }, { watch: h.rt.events.router.getWatch(wMid.id) })
+
+  mkdirSync(join(h.home, 'events', 'runtime'), { recursive: true })
+  writeFileSync(join(h.home, 'events', 'runtime', `${wMid.id}.json`), JSON.stringify({
+    baselined: true,
+    openPageTracked: true,
+    etags: {},
+    trackedPrs: {
+      '601': { number: 601, title: 'PR #601', state: 'open', merged: false, draft: false, headSha: 'r19p2sha601', url: 'https://github.com/acme/r19-p2/pull/601', author: 'alice', actor: 'alice', trackedAt: 1000, onOpenPage: true },
+      '602': { number: 602, title: 'PR #602', state: 'open', merged: false, draft: false, headSha: 'r19p2sha602', url: 'https://github.com/acme/r19-p2/pull/602', author: 'bob', actor: 'bob', trackedAt: 1000, onOpenPage: true },
+      '603': { number: 603, title: 'PR #603', state: 'open', merged: false, draft: false, headSha: 'r19p2sha603', url: 'https://github.com/acme/r19-p2/pull/603', author: 'carol', actor: 'carol', trackedAt: 1000, onOpenPage: true },
+    },
+  }, null, 2))
+
+  // Delete wMid during PR #602's recordDecision await!
+  const origRecDec = h.rt.events.ledger.recordDecision
+  let deletedMidLoop = false
+  h.rt.events.ledger.recordDecision = async (dec, opts) => {
+    const out = await origRecDec(dec, opts)
+    if (!deletedMidLoop && dec?.watchId === wMid.id && dec?.outcome === 'paused_rate_limit') {
+      const evObj = h.rt.events.ledger.readEvent(dec.eventId)
+      if (evObj?.summary?.includes('PR #602')) {
+        deletedMidLoop = true
+        h.rt.events.router.deleteWatch(wMid.id, { isUser: true })
+      }
+    }
+    return out
+  }
+  let midPollRes
+  try {
+    midPollRes = await h.rt.events.probes.pollWatch(wMid.id, { nowMs: Date.now() })
+  } finally {
+    h.rt.events.ledger.recordDecision = origRecDec
+  }
+  assert.equal(deletedMidLoop, true)
+  assert.equal(midPollRes.skipped, 'stale_watch')
+  assert.equal(
+    h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.watchId === wMid.id && d.summary?.includes('PR #603')),
+    false,
+    'deleted watch MUST NOT write phantom DLQ entry for trailing PR #603',
+  )
+  assert.equal(
+    h.rt.events.ledger.listEvents({ limit: 100 }).some(e => e.watchId === wMid.id && e.summary?.includes('PR #603')),
+    false,
+    'trailing loop MUST break before recording PR #603 once watch is deleted',
+  )
+
+  // --- P2-2: pausedTrailing recovery on causal_loop paused watch records blocked_causal_loop (not skipped_stale_watch) ---
+  const wLoop = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R19 causal_loop trailing recovery watch',
+      kind: 'push',
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b1' },
+      config: { match: { sourceId: 'r19-loop-rec' }, fastPath: { coalesceMs: 0 } },
+    },
+  })).value.watch
+  h.rt.events.router.pauseWatch(wLoop.id, 'causal_loop', { lastError: 'Loop detected' })
+  const nowLoop = Date.now()
+  const evLoopId = h.rt.events.ledger.newEventId()
+  const dkLoop = h.rt.events.router.deliveryKeyOf(evLoopId, wLoop.id, 'bot:b1')
+  await h.rt.events.ledger.recordEvent({
+    id: evLoopId,
+    watchId: wLoop.id,
+    source: { kind: 'api', id: 'r19-loop-rec', name: 'R19Loop' },
+    eventType: 'ping',
+    summary: 'Causal loop trailing event',
+    dedupeKey: 'pr4697-r19-loop-1',
+    deliveryPlan: [{
+      deliveryKey: dkLoop,
+      watchId: wLoop.id,
+      watchVersion: wLoop.version,
+      target: wLoop.target,
+      targetKey: 'bot:b1',
+      mode: 'wake',
+      isVirtual: false,
+      privateBotId: null,
+      isPrimaryWatch: true,
+      pausedTrailing: true,
+      pausedReason: 'causal_loop',
+    }],
+  }, { nowMs: nowLoop })
+  await h.rt.events.router.recoverPendingDeliveries({ nowMs: nowLoop + 1000 })
+  assert.ok(
+    h.rt.events.ledger.readEvent(evLoopId).decisions.some(d => d.deliveryKey === dkLoop && d.outcome === 'blocked_causal_loop'),
+    'pausedTrailing recovery on causal_loop paused watch MUST commit blocked_causal_loop (not skipped_stale_watch)',
+  )
+
+  // --- P2-4: pauseWatch skips DLQ for folded item of an already-delivered leader ---
+  const wFoldDel = (await h.call('events-watch-save', {
+    watch: {
+      name: 'R19 delivered-leader folded pauseWatch guard',
+      kind: 'push',
+      mode: 'wake',
+      target: { kind: 'bot', botId: 'b2' },
+      config: { match: { sourceId: 'r19-fold-del' }, fastPath: { coalesceMs: 60_000 } },
+    },
+  })).value.watch
+  const nowF = Date.now()
+  const evF = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r19-fold-del', name: 'R19FD' },
+    eventType: 'ping',
+    summary: 'Folded F under already-delivered leader L',
+    dedupeKey: 'pr4697-r19-fd-f',
+  }, { nowMs: nowF })
+  const evL = await h.rt.events.ledger.recordEvent({
+    source: { kind: 'api', id: 'r19-fold-del', name: 'R19FD' },
+    eventType: 'ping',
+    summary: 'Already-delivered leader L',
+    dedupeKey: 'pr4697-r19-fd-l',
+  }, { nowMs: nowF })
+  const dkF = h.rt.events.router.deliveryKeyOf(evF.id, wFoldDel.id, 'bot:b2')
+  const dkL = h.rt.events.router.deliveryKeyOf(evL.id, wFoldDel.id, 'bot:b2')
+  // Commit terminal `delivered` ONLY for leader L (without foldedDeliveryKeys), leave L+F in pendingDeliveries without attemptedSessionIds/targetAccepted
+  await h.rt.events.ledger.recordDecision({
+    eventId: evL.id,
+    deliveryKey: dkL,
+    watchId: wFoldDel.id,
+    subId: wFoldDel.id,
+    outcome: 'delivered',
+    target: wFoldDel.target,
+  }, { nowMs: nowF })
+  const pendingPath = join(h.home, 'events', 'pending-deliveries.json')
+  writeFileSync(pendingPath, JSON.stringify([{
+    deliveryKey: dkL,
+    kind: 'immediate',
+    eventId: evL.id,
+    event: evL,
+    watchId: wFoldDel.id,
+    watchVersion: wFoldDel.version,
+    mode: 'wake',
+    target: wFoldDel.target,
+    isVirtual: false,
+    targetKey: 'bot:b2',
+    privateBotId: null,
+    coalescedCount: 2,
+    folded: [{ eventId: evF.id, deliveryKey: dkF, privateBotId: null, eventPrivateBotId: null }],
+    foldedDeliveryKeys: [dkF],
+    dueAt: nowF - 1000,
+    createdAt: nowF - 2000,
+    updatedAt: nowF - 1000,
+  }], null, 2))
+  h.rt.events.router.reloadForLease(h.rt.events.leaseFence.sync())
+
+  // Trigger circuit-break pauseWatch -> MUST NOT write F into dead-letters.json and MUST preserve L's pending for Phase 2!
+  h.rt.events.router.pauseWatch(wFoldDel.id, 'rate_limit', { lastError: 'Rate limit hit', nowMs: nowF + 500 })
+  assert.equal(
+    h.rt.events.router.listDeadLetters({ limit: 50 }).some(d => d.deliveryKey === dkF),
+    false,
+    'pauseWatch MUST NOT write folded F into dead-letters.json when leader L is already delivered',
+  )
+  assert.ok(
+    h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkL),
+    'pauseWatch must retain L pending entry so recovery seals F via leaderDecision',
+  )
+  // Recovery seals F as coalesced_into L and prunes pending!
+  await h.rt.events.router.recoverPendingDeliveries({ nowMs: nowF + 1000 })
+  assert.ok(
+    h.rt.events.ledger.readEvent(evF.id).decisions.some(d => d.deliveryKey === dkF && d.outcome === 'coalesced_into' && d.reason === dkL),
+    'recovery must seal folded F as coalesced_into delivered leader L',
+  )
+  assert.equal(h.rt.events.router.listPendingDeliveries().some(p => p.deliveryKey === dkL), false)
 })
