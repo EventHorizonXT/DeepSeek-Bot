@@ -95,11 +95,12 @@ export { isSameLiveTarget, resolveRosterBot }
 const matchesLiveTarget = (roster, sessionId, candidateId) => {
   if (!sessionId || !candidateId) return false
   if (isSameLiveTarget(roster, sessionId, candidateId)) return true
-  const room = roster?.roomsById?.[sessionId]
+  const room = findRosterRoom(roster, sessionId)
   if (!room) return false
   return candidateId === room.id
     || (room.sessionId && candidateId === room.sessionId)
     || (Array.isArray(room.ownParts) && room.ownParts.includes(candidateId))
+    || (Array.isArray(room.parts) && room.parts.includes(candidateId))
 }
 
 const SHA256_K = [

@@ -7409,3 +7409,68 @@ test('createSentenceSplitter holds back unclosed relative markdown link without 
   const c3 = splitter.flush()
   assert.deepEqual([...c2, ...c3], ['Open API now.', 'Next sentence.'], 'closing relative link must speak cleanly once with zero replay')
 })
+
+test('Cascade announcement TTS failure emits error note once and matchesLiveTarget covers room parts', async () => {
+  setupAudioEnv()
+  const prevWin = globalThis.window
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevDsBotApp = globalThis.dsBotApp
+  delete globalThis.dsBotApp
+  class FakeRecNoteOnce { start() {} stop() {} abort() {} }
+  globalThis.window = { SpeechRecognition: FakeRecNoteOnce }
+  Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true })
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  try {
+    const notes = []
+    const session = createCascadeLiveSession({
+      sessionId: 'b-note-once',
+      actions: {
+        send: async () => {},
+        synthesizeSpeech: async () => { throw new Error('tts down') },
+        watchStream: () => () => {},
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => false,
+      onNote: (msg) => notes.push(msg),
+    })
+    await session.start()
+    await tick()
+    session.notifyWorkEvent('Approval waiting on screen.')
+    await tick()
+    await tick()
+    assert.deepEqual(notes, ["Couldn't read the reply"], 'announcement TTS failure must emit onNote exactly once')
+    session.stop()
+  } finally {
+    globalThis.window = prevWin
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+    if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+  }
+
+  // matchesLiveTarget recognizes rolled room parts via findRosterRoom fallback.
+  const roomRoster = {
+    bots: [],
+    rooms: [{ id: 'room-1', sessionId: 'room-1-main', parts: ['room-1-p1'], ownParts: ['room-1-own'], workDir: '/work/room' }],
+  }
+  const ctx = collectWorkspaceContext({
+    sessionId: 'room-1-p1',
+    roster: roomRoster,
+    ui: {
+      details: 'room-1',
+      view: 'workspace',
+      rightPanel: {
+        tab: 'preview',
+        sessionId: 'room-1-own',
+        previews: {
+          preview: { path: '/work/room/spec.md', sessionId: 'room-1-main' },
+        },
+      },
+    },
+    panelVisible: true,
+  })
+  assert.equal(ctx?.filePath, '/work/room/spec.md')
+})

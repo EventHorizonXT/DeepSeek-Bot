@@ -119659,9 +119659,9 @@ var baseName = (filePath) => {
 var matchesLiveTarget = (roster, sessionId, candidateId) => {
   if (!sessionId || !candidateId) return false;
   if (isSameLiveTarget(roster, sessionId, candidateId)) return true;
-  const room2 = roster?.roomsById?.[sessionId];
+  const room2 = findRosterRoom(roster, sessionId);
   if (!room2) return false;
-  return candidateId === room2.id || room2.sessionId && candidateId === room2.sessionId || Array.isArray(room2.ownParts) && room2.ownParts.includes(candidateId);
+  return candidateId === room2.id || room2.sessionId && candidateId === room2.sessionId || Array.isArray(room2.ownParts) && room2.ownParts.includes(candidateId) || Array.isArray(room2.parts) && room2.parts.includes(candidateId);
 };
 var SHA256_K = [
   1116352408,
@@ -120631,7 +120631,6 @@ function createCascadeLiveSession({
     q2.enqueue(next);
     void q2.finish().then((outcome) => {
       if (!active || outcome === "aborted" || speechQueue !== q2 || ownCycle !== queueCycle || q2.isActive() || q2.isBusy()) return;
-      if (outcome === "failed") onNote?.("Couldn't read the reply");
       if (phase === "speaking") emitPhase(muted ? "muted" : getRunning?.() === true ? "thinking" : "listening");
       flushAnnouncement();
     });

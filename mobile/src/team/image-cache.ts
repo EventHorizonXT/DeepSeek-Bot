@@ -499,9 +499,13 @@ export function fetchMarkdownImage(
       }
       return undefined
     }
+    const findReusableFullRes = (): CachedImage | undefined => (
+      reusableFullRes(markdownImageCache.get(cacheKey))
+      ?? (params.preview ? reusableFullRes(markdownImageCache.get(`${cacheKey}:full`)) : undefined)
+    )
     // If a full-res copy is already cached and this was only a preview request with same rev,
     // reuse it without leaking a Blob URL or reading remaining chunks unnecessarily.
-    const fullResBefore = reusableFullRes(markdownImageCache.get(cacheKey))
+    const fullResBefore = findReusableFullRes()
     if (fullResBefore !== undefined) return handoff(fullResBefore)
 
     let fullBytes: Uint8Array | undefined
@@ -510,7 +514,7 @@ export function fetchMarkdownImage(
       if (ownGen !== cacheGen) throw new ImageCacheInvalidatedError()
       // A concurrent full-res fetch may have completed while remaining chunks were streaming;
       // re-check before decoding or allocating/overwriting a Blob URL in the cache.
-      const fullResAfter = reusableFullRes(markdownImageCache.get(cacheKey))
+      const fullResAfter = findReusableFullRes()
       if (fullResAfter !== undefined) return handoff(fullResAfter)
     }
 

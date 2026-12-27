@@ -261,7 +261,7 @@ export function install(rt) {
   const pruneWriting = (now = Date.now()) => {
     for (const [id, entry] of writing) {
       if (rt.live?.get(entry.sessionId)?.turn !== undefined) continue
-      if (now - entry.updatedAt > WRITING_TTL_MS) dropWriting(id, entry)
+      if (now - entry.updatedAt > WRITING_TTL_MS) dropWriting(id, entry, { recordEnded: false })
     }
   }
   const clearWritingFor = (sessionId, { dropRecent = false } = {}) => {

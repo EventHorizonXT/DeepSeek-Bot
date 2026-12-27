@@ -300,7 +300,6 @@ export function createCascadeLiveSession({
     q.enqueue(next)
     void q.finish().then((outcome) => {
       if (!active || outcome === 'aborted' || speechQueue !== q || ownCycle !== queueCycle || q.isActive() || q.isBusy()) return
-      if (outcome === 'failed') onNote?.("Couldn't read the reply")
       if (phase === 'speaking') emitPhase(muted ? 'muted' : (getRunning?.() === true ? 'thinking' : 'listening'))
       flushAnnouncement()
     })
