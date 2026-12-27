@@ -641,7 +641,7 @@ export function createMacUpdater({
         })
       }
       const versions = [...byVersion.values()].sort((a, b) => compareVersionDesc(a.version, b.version))
-      if (gen === rollbackListGen) {
+      if (gen === rollbackListGen && !signal?.aborted) {
         rollbackCache = { at: Date.now(), locale: localeKey, versions, releases: releaseMap }
       }
       return { supported: true, canInstall: true, versions, releases: releaseMap }

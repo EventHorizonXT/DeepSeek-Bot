@@ -210,9 +210,14 @@ export function updateRoutes(rt, ch) {
   return {
     'update-check': {
       readOnly: true,
-      handler: async ({ body }) => {
+      handler: async ({ body, remote }) => {
         const fresh = body.fresh === true
-        return { ...(await rt.updateCheck({ fresh })), dsh: (await rt.dshUpdateCheck?.({ fresh })) ?? null }
+        const checked = await rt.updateCheck({ fresh })
+        return {
+          ...checked,
+          ...(remote ? { rollbackSupported: false } : {}),
+          dsh: (await rt.dshUpdateCheck?.({ fresh })) ?? null,
+        }
       },
     },
     'update-install': {

@@ -1756,6 +1756,17 @@ test('plugin version rollback lists older versions from registry/git and install
     assert.equal(checked.installed, null)
     assert.equal(checked.action, null)
     assert.equal(checked.targetVersion, null)
+    assert.equal(checked.rollbackSupported, true)
+
+    // Remote update-check masks rollbackSupported to false while local keeps it true.
+    const { updateRoutes } = await import('../src/host/channel-routes/domains.js')
+    const routes = updateRoutes(restarted, { fail: (message, code) => Object.assign(new Error(message), { code }) })
+    const localReply = await routes['update-check'].handler({ body: { fresh: false }, remote: false })
+    const remoteReply = await routes['update-check'].handler({ body: { fresh: false }, remote: true })
+    assert.equal(localReply.rollbackSupported, true)
+    assert.equal(remoteReply.rollbackSupported, false)
+    await assert.rejects(() => routes['update-versions'].handler({ body: {}, remote: true }), { code: 'bot/refused' })
+    await assert.rejects(() => routes['update-rollback'].handler({ body: { version: '0.4.10' }, remote: true }), { code: 'bot/refused' })
   } finally {
     rmSync(restartHome, { recursive: true, force: true, maxRetries: 5 })
   }

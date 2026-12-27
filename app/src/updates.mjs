@@ -398,6 +398,9 @@ export async function fetchGitHubReleasesPages({
           return res.json()
         }),
       ])
+      if (signal?.aborted) {
+        throw signal.reason ?? Object.assign(new Error('Aborted'), { name: 'AbortError' })
+      }
       const latestItem = extras[0].status === 'fulfilled' ? extras[0].value : null
       if (latestItem && typeof latestItem === 'object' && !Array.isArray(latestItem)) {
         combined.push(latestItem)
@@ -1044,20 +1047,24 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
     }
     try {
       await beforeInstall()
-    } finally {
-      installing = false
-    }
-    if (!canInstallNow()) {
-      if (!stopped) onInstallAborted?.()
-      return false
-    }
-    try {
+      if (!canInstallNow()) {
+        installing = false
+        if (!stopped) onInstallAborted?.()
+        return false
+      }
       if (isRollbackInstall && typeof onBeforeRollbackInstall === 'function') {
         undoRollbackPrefs = await onBeforeRollbackInstall(rollbackTargetVersion)
+        if (!canInstallNow()) {
+          await restoreRollbackPrefs()
+          installing = false
+          if (!stopped) onInstallAborted?.()
+          return false
+        }
       }
       updater.quitAndInstall(true, true)
     } catch (error) {
       await restoreRollbackPrefs()
+      installing = false
       throw error
     }
     return true

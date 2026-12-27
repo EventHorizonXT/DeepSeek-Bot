@@ -91912,6 +91912,7 @@ function VersionRollbackDialog({
 function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4, Switch: Switch2 = null, onStartTour = null, inlineFeedback = false }) {
   const update = useUpdate((value) => value) ?? {};
   const [checking, setChecking] = (0, import_react81.useState)(false);
+  const [installingOwn, setInstallingOwn] = (0, import_react81.useState)(false);
   const [stars, setStars] = (0, import_react81.useState)(null);
   const [rollbackOpen, setRollbackOpen] = (0, import_react81.useState)(false);
   const [rollbackShown, rollbackLeaving] = useLinger(rollbackOpen, 160);
@@ -91950,10 +91951,19 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
   const markState = checking ? "searching" : phase === "installing" || dshPhase === "installing" ? "working" : cheer ? "done" : "idle";
   const dshNew = showsDshRow(dsh, update.app);
   const dshShown = dshNew && dsh.available;
+  const installOwn = () => {
+    if (installingOwn) return;
+    setInstallingOwn(true);
+    void run2(actions.installOwnApp()).then((installed) => {
+      if (installed === false) setInstallingOwn(false);
+    }, () => {
+      setInstallingOwn(false);
+    });
+  };
   const ownRow = update.source === "app" ? ownAppRow(update.ownApp) : null;
-  const ownControl = ownRow?.button === "restart" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-fb-primary", onClick: () => run2(actions.installOwnApp()) }, t("Restart to update")) : ownRow?.button === "restart-rollback" ? [
-    typeof actions.cancelOwnAppRollback === "function" ? (0, import_react81.createElement)("button", { key: "cancel", type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.cancelOwnAppRollback()) }, t("Cancel")) : null,
-    (0, import_react81.createElement)("button", { key: "restart", type: "button", className: "bt-fb-primary", onClick: () => run2(actions.installOwnApp()) }, t("Restart to roll back"))
+  const ownControl = ownRow?.button === "restart" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-fb-primary", disabled: installingOwn, "aria-busy": installingOwn || void 0, onClick: installOwn }, t("Restart to update")) : ownRow?.button === "restart-rollback" ? [
+    typeof actions.cancelOwnAppRollback === "function" ? (0, import_react81.createElement)("button", { key: "cancel", type: "button", className: "bt-soft bt-soft-sm", disabled: installingOwn, onClick: () => run2(actions.cancelOwnAppRollback()) }, t("Cancel")) : null,
+    (0, import_react81.createElement)("button", { key: "restart", type: "button", className: "bt-fb-primary", disabled: installingOwn, "aria-busy": installingOwn || void 0, onClick: installOwn }, t("Restart to roll back"))
   ] : ownRow?.button === "cancel-rollback" ? typeof actions.cancelOwnAppRollback === "function" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.cancelOwnAppRollback()) }, t("Cancel")) : null : ownRow?.button === "check" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.checkOwnApp()) }, t("Check for updates")) : ownRow?.button === "download" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.downloadOwnApp()) }, t("Download")) : ownRow?.button === "open" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.openOwnApp()) }, t("Download")) : null;
   const isPluginRollback = phase !== "idle" && update.action === "rollback";
   const canRetryPluginRollback = isPluginRollback && phase === "failed" && typeof update.targetVersion === "string" && update.targetVersion !== "" && typeof actions.rollbackUpdate === "function";
@@ -92000,7 +92010,7 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
   const canRollbackDesktop = ownRow !== null && update.ownAppCanRollback !== false && update.ownApp?.canRollback !== false && typeof actions.listOwnAppVersions === "function" && typeof actions.rollbackOwnApp === "function";
   const canRollbackPlugin = ownRow === null && update.rollbackSupported !== false && (update.source === "registry" || update.source === "git") && typeof actions.listUpdateVersions === "function" && typeof actions.rollbackUpdate === "function";
   const showRollbackRow = canRollbackDesktop || canRollbackPlugin;
-  const rollbackBusy = ownRow !== null ? update.ownApp?.phase === "downloading" || update.ownApp?.phase === "checking" : phase === "installing" || checking;
+  const rollbackBusy = ownRow !== null ? update.ownApp?.phase === "downloading" || update.ownApp?.phase === "checking" || installingOwn : phase === "installing" || checking;
   const dshControl = !dshNew || dshPhase === "installed" ? null : dsh.kind === "app" ? dsh.available ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.openAppUpdates(dsh.verified)) }, t("Open updates")) : null : dsh.available || dshPhase !== "idle" ? (0, import_react81.createElement)(
     "button",
     { ref: dshBtnStable.ref, type: "button", className: "bt-fb-primary", style: dshBtnStable.style, disabled: dshPhase === "installing", "aria-busy": dshPhase === "installing" || void 0, onClick: () => {
@@ -92043,13 +92053,14 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
       ownRow !== null && Switch2 && typeof update.ownApp?.autoUpdate === "boolean" ? (0, import_react81.createElement)(
         Row4,
         { label: t("Automatic updates"), settingId: "auto-update" },
-        (0, import_react81.createElement)(Switch2, { label: t("Automatic updates"), on: update.ownApp.autoUpdate, onChange: (on2) => run2(actions.setOwnAppAutoUpdate(on2)) })
+        (0, import_react81.createElement)(Switch2, { label: t("Automatic updates"), on: update.ownApp.autoUpdate, disabled: installingOwn, onChange: (on2) => run2(actions.setOwnAppAutoUpdate(on2)) })
       ) : null,
       ownRow !== null && typeof update.ownApp?.channel === "string" && typeof actions.setOwnAppUpdateChannel === "function" ? (0, import_react81.createElement)(
         Row4,
         { label: t("Update channel"), settingId: "update-channel" },
         (0, import_react81.createElement)(SelectMenu, {
           "aria-label": t("Update channel"),
+          disabled: installingOwn,
           value: update.ownApp.channel === "alpha" ? "alpha" : "stable",
           options: [
             { value: "stable", label: t("Stable") },

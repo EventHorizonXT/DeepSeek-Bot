@@ -4,6 +4,7 @@ import { describe, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
   compareVersionDesc,
+  fetchGitHubReleasesPages,
   isEligibleUpdate,
   isMinimumSystemVersionSatisfied,
   isNewer,
@@ -3256,7 +3257,43 @@ describe('version rollback', () => {
     assert.equal(await installPromise, true)
     assert.deepEqual(prefsEvents, [['commit', '0.4.15']])
     assert.equal(quitInstalled, 1)
+
+    // After quitAndInstall commits (async Electron shutdown in progress), installing stays locked:
+    // late cancelRollback / setChannel / setAutoUpdate / rollback / duplicate install are all ignored.
+    assert.equal(updates.isInstallingRollback(), true)
+    let discarded = 0
+    updater.discardRollback = () => { discarded += 1 }
+    updates.cancelRollback()
+    updates.setChannel('stable')
+    updates.setAutoUpdate(false)
+    assert.equal(await updates.install(), false)
+    assert.equal(discarded, 0, 'cancelRollback during async shutdown must not discard staged rollback')
+    assert.equal(quitInstalled, 1, 'duplicate install during async shutdown must not re-enter quitAndInstall')
     updates.stop()
+  })
+
+  test('aborted fetchGitHubReleasesPages during page-2 lookup rejects instead of returning truncated page 1', async () => {
+    const controller = new AbortController()
+    const page1 = Array.from({ length: 100 }, (_, i) => ({
+      tag_name: `v0.4.16-alpha.${105 - i}`,
+      draft: false,
+      prerelease: true,
+      html_url: `https://github.com/Fei-Craft/DS-Bot/releases/tag/v0.4.16-alpha.${105 - i}`,
+      assets: [{ name: `DS-Bot-0.4.16-alpha.${105 - i}-mac-arm64.zip` }],
+    }))
+    let page2Hit
+    const page2Started = new Promise(resolve => { page2Hit = resolve })
+    const fakeFetch = async (url, init) => {
+      if (url === RELEASES_URL) return { ok: true, status: 200, json: async () => page1 }
+      page2Hit()
+      return await new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })))
+      })
+    }
+    const pending = fetchGitHubReleasesPages({ current: '0.4.16-alpha.102', fetch: fakeFetch, signal: controller.signal })
+    await page2Started
+    controller.abort()
+    await assert.rejects(() => pending, { name: 'AbortError' })
   })
 
   test('watchReleases.listVersions rejects non-HTTPS non-loopback custom feed URLs and untrusted redirects', async () => {

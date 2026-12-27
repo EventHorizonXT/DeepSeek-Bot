@@ -316,6 +316,7 @@ export function VersionRollbackDialog({
 export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null, onStartTour = null, inlineFeedback = false }) {
   const update = useUpdate(value => value) ?? {}
   const [checking, setChecking] = useState(false)
+  const [installingOwn, setInstallingOwn] = useState(false)
   const [stars, setStars] = useState(null)
   const [rollbackOpen, setRollbackOpen] = useState(false)
   const [rollbackShown, rollbackLeaving] = useLinger(rollbackOpen, 160)
@@ -346,15 +347,24 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
   // Same rule as the sidebar card.
   const dshNew = showsDshRow(dsh, update.app)
   const dshShown = dshNew && dsh.available
+  const installOwn = () => {
+    if (installingOwn) return
+    setInstallingOwn(true)
+    void run(actions.installOwnApp()).then((installed) => {
+      if (installed === false) setInstallingOwn(false)
+    }, () => {
+      setInstallingOwn(false)
+    })
+  }
   const ownRow = update.source === 'app' ? ownAppRow(update.ownApp) : null
   const ownControl = ownRow?.button === 'restart'
-    ? h('button', { type: 'button', className: 'bt-fb-primary', onClick: () => run(actions.installOwnApp()) }, t('Restart to update'))
+    ? h('button', { type: 'button', className: 'bt-fb-primary', disabled: installingOwn, 'aria-busy': installingOwn || undefined, onClick: installOwn }, t('Restart to update'))
     : ownRow?.button === 'restart-rollback'
       ? [
           typeof actions.cancelOwnAppRollback === 'function'
-            ? h('button', { key: 'cancel', type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => run(actions.cancelOwnAppRollback()) }, t('Cancel'))
+            ? h('button', { key: 'cancel', type: 'button', className: 'bt-soft bt-soft-sm', disabled: installingOwn, onClick: () => run(actions.cancelOwnAppRollback()) }, t('Cancel'))
             : null,
-          h('button', { key: 'restart', type: 'button', className: 'bt-fb-primary', onClick: () => run(actions.installOwnApp()) }, t('Restart to roll back')),
+          h('button', { key: 'restart', type: 'button', className: 'bt-fb-primary', disabled: installingOwn, 'aria-busy': installingOwn || undefined, onClick: installOwn }, t('Restart to roll back')),
         ]
       : ownRow?.button === 'cancel-rollback'
         ? (typeof actions.cancelOwnAppRollback === 'function'
@@ -416,7 +426,7 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
     && typeof actions.rollbackUpdate === 'function'
   const showRollbackRow = canRollbackDesktop || canRollbackPlugin
   const rollbackBusy = ownRow !== null
-    ? (update.ownApp?.phase === 'downloading' || update.ownApp?.phase === 'checking')
+    ? (update.ownApp?.phase === 'downloading' || update.ownApp?.phase === 'checking' || installingOwn)
     : (phase === 'installing' || checking)
   const dshControl = !dshNew || dshPhase === 'installed' ? null
     : dsh.kind === 'app'
@@ -443,12 +453,13 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
       h(Row, { label: 'DS Bot', hint: ownRow?.hint ?? botHint(update) }, botControl, update.available && update.notesUrl ? h('a', linkProps(update.notesUrl), t("What's new")) : null),
       ownRow !== null && Switch && typeof update.ownApp?.autoUpdate === 'boolean'
         ? h(Row, { label: t('Automatic updates'), settingId: 'auto-update' },
-            h(Switch, { label: t('Automatic updates'), on: update.ownApp.autoUpdate, onChange: on => run(actions.setOwnAppAutoUpdate(on)) }))
+            h(Switch, { label: t('Automatic updates'), on: update.ownApp.autoUpdate, disabled: installingOwn, onChange: on => run(actions.setOwnAppAutoUpdate(on)) }))
         : null,
       ownRow !== null && typeof update.ownApp?.channel === 'string' && typeof actions.setOwnAppUpdateChannel === 'function'
         ? h(Row, { label: t('Update channel'), settingId: 'update-channel' },
             h(SelectMenu, {
               'aria-label': t('Update channel'),
+              disabled: installingOwn,
               value: update.ownApp.channel === 'alpha' ? 'alpha' : 'stable',
               options: [
                 { value: 'stable', label: t('Stable') },

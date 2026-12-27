@@ -1537,4 +1537,48 @@ describe('createMacUpdater (real macOS bundle contract)', { skip: process.platfo
     assert.equal(feedCalls, 2, 'independent listVersions must issue its own uncancelled fetch')
     assert.deepEqual(listed.versions.map(v => v.version), ['0.4.14'])
   })
+
+  test('aborted downloadRollback catalog fetch during page-2 does not poison rollbackCache', async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'ds-bot-mac-rb-abort-cache-'))
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    const page1 = Array.from({ length: 100 }, (_, i) => makeRelease(`0.4.16-alpha.${105 - i}`, { arch: 'arm64', prerelease: true }))
+    const stableOlder = makeRelease('0.4.14', { arch: 'arm64', prerelease: false })
+    let page2StartedResolve
+    const page2Started = new Promise(resolve => { page2StartedResolve = resolve })
+    let attempt = 0
+    const updater = createMacUpdater({
+      current: '0.4.16-alpha.102',
+      arch: 'arm64',
+      appPath: '/Applications/DS Bot.app',
+      stagingRoot: join(root, 'staging'),
+      log: quietLog(),
+      fetch: async (url, init) => {
+        if (url === 'https://api.github.com/repos/Fei-Craft/DS-Bot/releases?per_page=100') {
+          attempt += 1
+          return makeResponse(page1, { url })
+        }
+        if (attempt === 1) {
+          page2StartedResolve()
+          return await new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })))
+          })
+        }
+        if (url.endsWith('/releases/latest')) return makeResponse(stableOlder, { url })
+        return makeResponse([stableOlder], { url })
+      },
+    })
+    updater.on('error', () => {})
+
+    const controller = new AbortController()
+    const token = { cancelled: false, signal: controller.signal, cancel() { this.cancelled = true; controller.abort() } }
+    const rbPromise = updater.downloadRollback('0.4.14', token)
+    await page2Started
+    token.cancel()
+    await assert.rejects(() => rbPromise)
+
+    // Subsequent uncancelled listVersions({ fresh: false }) must NOT get truncated page-1-only cache.
+    const listed = await updater.listVersions({ fresh: false })
+    assert.equal(attempt, 2, 'aborted catalog fetch must not populate rollbackCache')
+    assert.ok(listed.versions.some(v => v.version === '0.4.14'), 'must include stable release from page 2 / latest')
+  })
 })
