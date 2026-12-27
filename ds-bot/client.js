@@ -71300,8 +71300,21 @@ function PendingView({ sessionId, view, actions, inline, bare: bare3 = false }) 
     (0, import_react47.createElement)(BlueprintCard, { key: view.id, title: view.title ?? "", view: view.view, onSubmit, onDismiss, busy, sessionId })
   );
 }
-function useCardWait({ viewId, isUpdate, done, actions }) {
+var viewCells = /* @__PURE__ */ new Map();
+function useCardWait({ sessionId, turn, viewId, baseRevision, done, actions }) {
   const ranHere = (0, import_react47.useRef)(false);
+  const key = viewId === void 0 || turn === void 0 ? void 0 : JSON.stringify([sessionId, turn, viewId]);
+  (0, import_react47.useEffect)(() => {
+    if (key === void 0) return void 0;
+    const cells = viewCells.get(key) ?? /* @__PURE__ */ new Set();
+    viewCells.set(key, cells.add(ranHere));
+    return () => {
+      cells.delete(ranHere);
+      if (cells.size === 0 && viewCells.get(key) === cells) viewCells.delete(key);
+    };
+  }, [key]);
+  const [first = ranHere] = viewCells.get(key) ?? [];
+  const isUpdate = baseRevision !== void 0 || first !== ranHere;
   if (!done) ranHere.current = true;
   const isAsking = done && ranHere.current && viewId !== void 0;
   const [isKnown, setKnown] = (0, import_react47.useState)(false);
@@ -71327,7 +71340,7 @@ function WidgetCell({ sessionId, turn, step, callSeq, callTime, revision, refuse
   const saved = !skipShown && callId !== void 0 ? roster.resolvedViews?.[sessionId] : void 0;
   const viewId = args?.text?.("view_id");
   const baseRevision = args?.value?.("base_revision");
-  const isWaiting = useCardWait({ viewId, isUpdate: baseRevision !== void 0, done, actions });
+  const isWaiting = useCardWait({ sessionId, turn, viewId, baseRevision, done, actions });
   const known = savedView(saved, { turn, step, callTime, revision, refused, viewId, baseRevision, callId: modelCallId });
   const savedResolved = known === void 0 && isWaiting && closedAs === void 0 ? null : known;
   const rawView = skipShown || savedResolved !== void 0 ? null : args?.value?.("view") ?? args?.text?.("view");

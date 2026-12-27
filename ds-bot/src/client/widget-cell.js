@@ -222,9 +222,23 @@ export function PendingView({ sessionId, view, actions, inline, bare = false }) 
 
 // Which call draws a card is saved by the host, and a page that asks for it now and then has it
 // late. A call that ran while the page was open asks at once. Until the answer is in, an update
-// is not known to be one of a card further up, and would draw a second one below it.
-function useCardWait({ viewId, isUpdate, done, actions }) {
+// is not known to be one of a card further up, and would draw a second one below it. A call is an
+// update if it says so, or if the page already has a call of that view in that turn.
+const viewCells = new Map()
+function useCardWait({ sessionId, turn, viewId, baseRevision, done, actions }) {
   const ranHere = useRef(false)
+  const key = viewId === undefined || turn === undefined ? undefined : JSON.stringify([sessionId, turn, viewId])
+  useEffect(() => {
+    if (key === undefined) return undefined
+    const cells = viewCells.get(key) ?? new Set()
+    viewCells.set(key, cells.add(ranHere))
+    return () => {
+      cells.delete(ranHere)
+      if (cells.size === 0 && viewCells.get(key) === cells) viewCells.delete(key)
+    }
+  }, [key])
+  const [first = ranHere] = viewCells.get(key) ?? []
+  const isUpdate = baseRevision !== undefined || first !== ranHere
   if (!done) ranHere.current = true
   const isAsking = done && ranHere.current && viewId !== undefined
   const [isKnown, setKnown] = useState(false)
@@ -248,7 +262,7 @@ export function WidgetCell({ sessionId, turn, step, callSeq, callTime, revision,
   const saved = !skipShown && callId !== undefined ? roster.resolvedViews?.[sessionId] : undefined
   const viewId = args?.text?.('view_id')
   const baseRevision = args?.value?.('base_revision')
-  const isWaiting = useCardWait({ viewId, isUpdate: baseRevision !== undefined, done, actions })
+  const isWaiting = useCardWait({ sessionId, turn, viewId, baseRevision, done, actions })
   const known = savedView(saved, { turn, step, callTime, revision, refused, viewId, baseRevision, callId: modelCallId })
   const savedResolved = known === undefined && isWaiting && closedAs === undefined ? null : known
   const rawView = skipShown || savedResolved !== undefined ? null : (args?.value?.('view') ?? args?.text?.('view'))

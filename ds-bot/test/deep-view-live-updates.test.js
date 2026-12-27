@@ -79,6 +79,25 @@ test('an update never shows next to the card it changes', async (t) => {
   assert.deepEqual(values(), ['two'])
 })
 
+test('the whole view sent again under its id does not show next to the card either', async (t) => {
+  const { values, start, settle, answer } = await page(t)
+  await start('a', { view_id: 'report', view: metric('one') })
+  await settle('a', 1, metric('one'))
+  await start('b', { view_id: 'report', view: metric('two') })
+  assert.deepEqual(values(), ['one'])
+  await settle('b', 2, metric('two'))
+  assert.deepEqual(values(), ['one'])
+  await answer()
+  assert.deepEqual(values(), ['two'])
+  // In the next turn it is a card of its own, and there from the start.
+  await start('c', { view_id: 'report', view: metric('three') }, 2)
+  assert.deepEqual(values(), ['two', 'three'])
+  await settle('c', 3, metric('three'))
+  assert.deepEqual(values(), ['two', 'three'])
+  await answer()
+  assert.deepEqual(values(), ['two', 'three'])
+})
+
 test('a page asks once for each call that ends in front of the user, and only with a view id', async (t) => {
   const { asked, start, settle, answer } = await page(t)
   await start('a', { view: metric('one') })
