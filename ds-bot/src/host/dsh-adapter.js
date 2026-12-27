@@ -9123,31 +9123,44 @@ export function install(rt) {
             if (candidateWork.meta?.imOriginMixed === true || candidateWork.meta?.imOrigin?.mixed === true) return false
             return true
           }
-          let origin
+          const originsFound = []
           let proactive = false
+          const collectOrigin = (raw) => {
+            const checked = check(raw)
+            if (checked !== undefined) originsFound.push(checked)
+          }
           if (replyTo !== undefined) {
-            origin = check(rt.imReplyOrigin?.(replyTo))
-              ?? check(rt.workImOrigin?.(replyTo))
-              ?? check(rt.coordWorkImOrigin?.(replyTo))
-              ?? check(rt.workImOrigin?.(`room-report:${replyTo}`))
-              ?? check(rt.coordWorkImOrigin?.(`room-report:${replyTo}`))
-            if (origin === undefined && !coordDb.isClosed?.()) {
+            collectOrigin(rt.coordWorkImOrigin?.(replyTo))
+            collectOrigin(rt.coordWorkImOrigin?.(`room-report:${replyTo}`))
+            collectOrigin(rt.workImOrigin?.(replyTo))
+            collectOrigin(rt.workImOrigin?.(`room-report:${replyTo}`))
+            collectOrigin(rt.imReplyOrigin?.(replyTo))
+            if (!coordDb.isClosed?.()) {
               const directWork = coordDb.getWork?.(replyTo)
-              const reportWork = directWork === undefined ? coordDb.getWork?.(`room-report:${replyTo}`) : undefined
-              proactive = isCleanProactiveWork(directWork ?? reportWork)
+              const reportWork = coordDb.getWork?.(`room-report:${replyTo}`)
+              if (isCleanProactiveWork(directWork) || isCleanProactiveWork(reportWork)) proactive = true
             }
           }
-          if (origin === undefined && callId !== undefined && !coordDb.isClosed?.()) {
-            const call = coordDb.getCall?.(callId)
-            if (call !== undefined && call.childWorkId) {
-              origin = check(rt.workImOrigin?.(call.childWorkId))
-                ?? check(rt.coordWorkImOrigin?.(call.childWorkId))
-              if (origin === undefined && !proactive) {
-                proactive = isCleanProactiveWork(coordDb.getWork?.(call.childWorkId))
+          if (callId !== undefined) {
+            collectOrigin(rt.coordWorkImOrigin?.(callId))
+            if (!coordDb.isClosed?.()) {
+              const call = coordDb.getCall?.(callId)
+              if (call !== undefined && call.childWorkId) {
+                collectOrigin(rt.coordWorkImOrigin?.(call.childWorkId))
+                collectOrigin(rt.workImOrigin?.(call.childWorkId))
+                collectOrigin(rt.imReplyOrigin?.(call.childWorkId))
+                if (isCleanProactiveWork(coordDb.getWork?.(call.childWorkId))) proactive = true
               }
             }
           }
-          return { origin, proactive }
+          let mergedOrigin
+          for (const candidate of originsFound) {
+            if (candidate.mixed === true) return { origin: { mixed: true }, proactive: false }
+            if (mergedOrigin === undefined) mergedOrigin = candidate
+            else if (!sameImOrigin(mergedOrigin, candidate)) return { origin: { mixed: true }, proactive: false }
+          }
+          if (mergedOrigin !== undefined && proactive) return { origin: { mixed: true }, proactive: false }
+          return { origin: mergedOrigin, proactive }
         }
         for (const msg of msgs) {
           const p = msg?.payload ?? {}

@@ -1571,7 +1571,8 @@ export function install(rt) {
     return undefined
   }
   const COORD_WORK_SCAN_LIMIT = 500
-  const coordImOriginOfRoom = (roomId, botId) => {
+  const HELD_COORD_STATUSES = new Set(['paused', 'needs_verification'])
+  const coordImOriginOfRoom = (roomId, botId, { includeHeld = true } = {}) => {
     const db = readableCoordDb()
     if (!db || !roomId) return undefined
     try {
@@ -1580,6 +1581,7 @@ export function install(rt) {
       const candidates = raw.filter(w => w.apiRunId === null
         && w.originKind !== 'request_dedup'
         && w.status !== 'idle'
+        && (includeHeld || !HELD_COORD_STATUSES.has(w.status))
         && (botId === undefined || w.botId === botId))
       let picked
       let hasNonIm = false
@@ -1613,7 +1615,6 @@ export function install(rt) {
     } catch { /* best-effort */ }
     return undefined
   }
-  const HELD_COORD_STATUSES = new Set(['paused', 'needs_verification'])
   const taintCoordForSession = (sessionId, { incomingOrigin, excludeWorkId, rejectOnlyRunning = false } = {}) => {
     const db = readableCoordDb()
     if (!db || !sessionId) return false
@@ -1636,6 +1637,9 @@ export function install(rt) {
         return
       }
       if (origin !== undefined && (origin.mixed === true || !sameImOrigin(origin, incomingOrigin))) {
+        markCoordTainted(work.workId)
+        if (shouldReject) tainted = true
+      } else if (origin === undefined) {
         markCoordTainted(work.workId)
         if (shouldReject) tainted = true
       }
@@ -2053,8 +2057,7 @@ export function install(rt) {
         || proactiveTurns.has(memberRoomSid)
         || roomWebRounds.has(memberRoom.id)
         || roomLive === undefined
-        || !sameImChat(roomLive, nextOrigin)
-        || roomLive.binding !== nextOrigin.binding
+        || !sameImOrigin(roomLive, nextOrigin)
       ) {
         markWithheldOrigin(sessionId, 'turn origin was dropped or mixed', platformOfOrigin(connId))
         dropOrigin(sessionId)
@@ -2390,13 +2393,14 @@ export function install(rt) {
   const untaintCoordReport = (workId) => {
     if (typeof workId === 'string' && workId !== '') taintedCoordWorks.delete(workId)
   }
-  const hasActiveUnmatchedRoomReport = (roomId, expectedOrigin) => {
+  const hasActiveUnmatchedRoomReport = (roomId, expectedOrigin, { includeHeld = true } = {}) => {
     const db = readableCoordDb()
     if (!db || !roomId) return false
     try {
       const raw = db.listWorks({ kind: 'room_work', roomId, activeOnly: true, limit: COORD_WORK_SCAN_LIMIT })
       if (raw.length >= COORD_WORK_SCAN_LIMIT) return true
       for (const work of raw) {
+        if (!includeHeld && HELD_COORD_STATUSES.has(work.status)) continue
         if (work.meta?.kind !== 'room_report' && !work.workId?.startsWith('room-report:')) continue
         const origin = extractWorkImOrigin(work)
         if (origin === undefined || origin.mixed === true) return true
@@ -2413,8 +2417,13 @@ export function install(rt) {
     const owner = rt.groupOwners.get(sessionId)
     if (owner === undefined) {
       const room = rt.roomOf(sessionId)
+      const live = origins.get(sessionId)
+      const hasMatchingLiveRoom = room !== undefined
+        && live !== undefined
+        && (card.imOrigin === undefined || sameImChat(live, card.imOrigin))
+      const includeHeld = !hasMatchingLiveRoom
       const activeRoomReport = room === undefined ? undefined : rt.roomReportImOrigin?.(room.id)
-      const coordRoom = room === undefined ? undefined : coordImOriginOfRoom(room.id)
+      const coordRoom = room === undefined ? undefined : coordImOriginOfRoom(room.id, undefined, { includeHeld })
       if (
         mixed.has(sessionId)
         || apiOrigins.has(sessionId)
@@ -2427,19 +2436,24 @@ export function install(rt) {
           || (activeRoomReport !== undefined && (card.imOrigin === undefined || !sameImOrigin(activeRoomReport, card.imOrigin)))
           || (card.imOrigin !== undefined && (
             (coordRoom !== undefined && !sameImOrigin(coordRoom, card.imOrigin))
-            || hasCoordNonImRoomWork(room.id, { expectedOrigin: card.imOrigin })
+            || hasCoordNonImRoomWork(room.id, { expectedOrigin: card.imOrigin, includeHeld })
           ))
-          || hasActiveUnmatchedRoomReport(room.id, card.imOrigin)
+          || hasActiveUnmatchedRoomReport(room.id, card.imOrigin, { includeHeld })
         ))
       ) return undefined
       if (card.imOrigin === undefined) return originOf(sessionId)
-      const live = origins.get(sessionId)
       if (live !== undefined && !sameImChat(live, card.imOrigin)) return undefined
       return originFromSaved(card.imOrigin)
     }
     const roomSid = rt.roomOf(owner.roomId)?.sessionId ?? owner.roomId
+    const live = origins.get(roomSid)
+    const hasMatchingLiveRoom = live !== undefined
+      && card.imOrigin !== undefined
+      && card.imOrigin.binding === `room:${owner.roomId}`
+      && sameImChat(live, card.imOrigin)
+    const includeHeld = !hasMatchingLiveRoom
     const activeRoomReport = rt.roomReportImOrigin?.(owner.roomId)
-    const coordRoom = coordImOriginOfRoom(owner.roomId)
+    const coordRoom = coordImOriginOfRoom(owner.roomId, undefined, { includeHeld })
     if (
       mixed.has(roomSid)
       || mixed.has(sessionId)
@@ -2457,13 +2471,12 @@ export function install(rt) {
       || (activeRoomReport !== undefined && (card.imOrigin === undefined || !sameImOrigin(activeRoomReport, card.imOrigin)))
       || (card.imOrigin !== undefined && (
         (coordRoom !== undefined && !sameImOrigin(coordRoom, card.imOrigin))
-        || hasCoordNonImRoomWork(owner.roomId, { expectedOrigin: card.imOrigin })
+        || hasCoordNonImRoomWork(owner.roomId, { expectedOrigin: card.imOrigin, includeHeld })
       ))
-      || hasActiveUnmatchedRoomReport(owner.roomId, card.imOrigin)
+      || hasActiveUnmatchedRoomReport(owner.roomId, card.imOrigin, { includeHeld })
     ) return undefined
     const saved = card.imOrigin
     if (saved === undefined || saved.binding !== `room:${owner.roomId}`) return undefined
-    const live = origins.get(roomSid)
     if (live !== undefined && !sameImChat(live, saved)) return undefined
     return originFromSaved(saved)
   }
@@ -2690,18 +2703,20 @@ export function install(rt) {
         return undefined
       }
       const liveRoomOrigin = originOf(roomSid)
-      const coordRoom = coordImOriginOfRoom(entry.roomId)
-      if (coordRoom?.mixed === true) return undefined
       if (liveRoomOrigin !== undefined) {
         const rawLive = origins.get(roomSid)
+        const coordRoomLive = coordImOriginOfRoom(entry.roomId, undefined, { includeHeld: false })
+        if (coordRoomLive?.mixed === true) return undefined
         const memberRound = ownerSid === undefined ? undefined : memberRoundOrigins.get(ownerSid)
-        if (memberRound !== undefined && (memberRound.mixed === true || memberRound.roomId !== entry.roomId || !sameImChat(memberRound.origin, rawLive))) {
+        if (memberRound !== undefined && (memberRound.mixed === true || memberRound.roomId !== entry.roomId || !sameImOrigin(memberRound.origin, rawLive))) {
           return undefined
         }
-        if (coordRoom !== undefined && !sameImOrigin(coordRoom, rawLive)) return undefined
-        if (hasCoordNonImRoomWork(entry.roomId, { expectedOrigin: rawLive })) return undefined
+        if (coordRoomLive !== undefined && !sameImOrigin(coordRoomLive, rawLive)) return undefined
+        if (hasCoordNonImRoomWork(entry.roomId, { expectedOrigin: rawLive, includeHeld: false })) return undefined
         return liveRoomOrigin
       }
+      const coordRoom = coordImOriginOfRoom(entry.roomId)
+      if (coordRoom?.mixed === true) return undefined
       const hasRoomReports = typeof rt.roomReportImOrigin === 'function'
       const liveReport = hasRoomReports ? rt.roomReportImOrigin(entry.roomId, entry.botId) : coordRoom
       if (liveReport === undefined || liveReport.mixed === true) return undefined

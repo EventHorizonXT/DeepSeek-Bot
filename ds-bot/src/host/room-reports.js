@@ -183,6 +183,7 @@ export function createRoomReports(rt, deps) {
       fromSeq: merged.fromSeq,
       ...(Array.isArray(merged.ids) ? { ids: merged.ids } : {}),
       ...(merged.paused === true || work.status === 'paused' ? { paused: true } : {}),
+      ...(merged.paused === true || work.status === 'paused' || work.status === 'needs_verification' ? { held: true } : {}),
       passed: Array.isArray(merged.passed) ? merged.passed : [],
       failed: Array.isArray(merged.failed) ? merged.failed : [],
       worked: merged.worked === true,
@@ -401,6 +402,7 @@ export function createRoomReports(rt, deps) {
   // never leak back to the IM chat.
   const taintRoomReportOrigins = (roomId, incomingOrigin, { excludeReportId, ignoreHeldForReturn = false } = {}) => {
     let tainted = false
+    let taintedHeldOnly = false
     const existing = existingDb()
     if (existing !== null && !existing.isClosed?.()) {
       try {
@@ -408,7 +410,7 @@ export function createRoomReports(rt, deps) {
         let nonHeldHit = false
         for (const report of listActiveReports(roomId)) {
           if (report.id === excludeReportId) continue
-          const isHeld = report.paused === true
+          const isHeld = report.held === true || report.paused === true
           if (report.proactiveOrigin === true) {
             if (report.imOriginMixed !== true) toTaint.push(report.id)
             if (!ignoreHeldForReturn || !isHeld) nonHeldHit = true
@@ -424,15 +426,25 @@ export function createRoomReports(rt, deps) {
           for (const id of toTaint) patchReport(id, { imOrigin: null, imOriginMixed: true })
         }
         if (nonHeldHit) tainted = true
+        else if (ignoreHeldForReturn && toTaint.length > 0) taintedHeldOnly = true
       } catch {
         tainted = true
       }
     }
     const prior = roomOrigins.get(roomId)
-    if (prior !== undefined && prior.mixed !== true && ((prior.origin !== undefined && !sameImOrigin(prior.origin, incomingOrigin)) || (prior.proactive === true && excludeReportId === undefined))) {
-      tainted = true
-    }
-    if (tainted) {
+    const priorConflicts = prior !== undefined
+      && prior.mixed !== true
+      && ((prior.origin !== undefined && !sameImOrigin(prior.origin, incomingOrigin))
+        || (prior.proactive === true && excludeReportId === undefined))
+    if (priorConflicts) {
+      const room = rt.roomOf(roomId)
+      const roomBusy = room === undefined
+        || hasRoomPendingWork(room)
+        || room.members.some(id => memberBusyForReport(room, id))
+        || hasActiveRoomCalls(room.id)
+      if (!ignoreHeldForReturn || !taintedHeldOnly || roomBusy) tainted = true
+      roomOrigins.set(roomId, { origin: undefined, mixed: true })
+    } else if (tainted) {
       roomOrigins.set(roomId, { origin: undefined, mixed: true })
     }
     bumpOriginVersion(roomId)

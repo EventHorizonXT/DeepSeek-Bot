@@ -11446,3 +11446,171 @@ test('R27b: dsh-adapter cross-checks inline IM origin against coordDb and marks 
   assert.equal(s.agentOf('b').lastFollowup.source.imOrigin?.mixed, true, 'R27: proactive work receiving inline IM message must emit imOrigin.mixed === true')
   s.rt.coordDb.settleWork({ workId: wProWork.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
 })
+
+test('R28: running non-IM ask_bot work blocks direct IM claim, held room works do not block live group IM cards/approvals, and dsh-adapter checks all coord/report taint sources without ?? short-circuit (#1836, #1894)', async (t) => {
+  const seed = TEAM()
+  seed.rooms.r1.sessions = { a: 'ga', b: 'gb' }
+  const s = await start({ seed })
+  t.after(s.stop)
+  const { one } = await pairedConn(s)
+  one.chats['dm-u1'] = { kind: 'dm', title: 'Alice', target: { botId: 'a' }, at: 1 }
+  one.chats.g1 = { kind: 'group', title: 'Ops IM', target: { roomId: 'r1' }, at: 1 }
+  await s.rt.save()
+  const room = s.rt.roomOf('r1')
+  const roomSid = s.rt.sessionOfRoom(room)
+  const dmOrigin = { connId: one.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
+  const g1Origin = { connId: one.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' }
+
+  // 1) Neon P1 #1: Actively running Web/non-IM non-foreground work on Bot A's chat session
+  //    MUST block incoming direct IM `claimOrigin` AND be tainted in SQLite!
+  s.rt.coordDb.createWork({
+    workId: 'w-r28-running-web-ask',
+    botId: 'a',
+    kind: 'task',
+    logicalAddress: 'work:a:w-r28-running-web-ask',
+    status: 'running',
+    priority: 'interactive',
+    sessionId: 'a',
+    meta: {},
+  })
+  await dm(s, 'u1', 'direct IM while Web ask_bot work is running on Bot A')
+  const dmReq = s.prompts.at(-1).requestId
+  s.emitEvent('a', 'turn/start', { turn: 280 })
+  s.emitEvent('a', 'user/message', { source: { kind: 'user', rpcId: dmReq }, content: [{ type: 'text', text: 'direct IM' }] })
+  assert.equal(s.rt.captureImOrigin('a'), undefined, 'R28: actively running Web ask_bot work on session must reject direct IM claim')
+  assert.equal(s.rt.coordDb.getWork('w-r28-running-web-ask')?.apiMeta?.imOriginMixed, true, 'R28: running Web ask_bot work must be tainted in SQLite')
+  s.emitEvent('a', 'turn/end', { turn: 280, reason: { kind: 'completed' } })
+  s.rt.coordDb.settleWork({ workId: 'w-r28-running-web-ask', outcome: 'done', force: true, summary: 'done', notifyParents: false })
+
+  // 2) Neon P1 #2: When a fresh bound-group IM turn is admitted alongside a parked `paused`
+  //    room work / `needs_verification` room report, question cards and tool approvals in that
+  //    live IM turn MUST still deliver to `g1` (not permanently stall)!
+  s.rt.coordDb.createWork({
+    workId: 'rw-r28-paused-old',
+    botId: 'b',
+    kind: 'room_work',
+    logicalAddress: 'room:r1:b-paused',
+    status: 'paused',
+    priority: 'background',
+    roomId: 'r1',
+    originKind: 'group',
+    meta: { kind: 'room_call', roomId: 'r1' },
+  })
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r28-nv-old',
+    botId: 'b',
+    name: 'Writer',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    proactiveOrigin: true,
+  })
+  s.rt.coordDb.pauseWork('room-report:rep-r28-nv-old', { reason: 'needs_verification_test', status: 'needs_verification' })
+  await gm(s, 'u1', 'fresh g1 turn alongside held paused/needs_verification works')
+  const g1Req = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 281 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1Req }, content: [{ type: 'text', text: 'fresh g1 turn' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1', 'R28: fresh g1 turn must claim alongside paused & needs_verification room works')
+  // Tool approval during live g1 turn must still deliver to g1!
+  s.fake.sent.length = 0
+  const heldLiveApp = s.fireApprovals(
+    { agent: s.agentOf('ga'), toolName: 'bash', callId: 'r28-held-live', reason: 'R28_HELD_LIVE_APP', signal: new AbortController().signal },
+    () => new Promise(() => {}),
+  )
+  await waitFor(() => s.fake.sent.some(m => m.chat.key === 'g1' && m.text.includes('R28_HELD_LIVE_APP')))
+  for (const entry of s.rt.approvalsView()) s.rt.answerApproval(entry.id, 'reject')
+  await heldLiveApp
+  // Question card during live g1 turn must still deliver to g1 and remain answerable!
+  s.fake.sent.length = 0
+  s.rt.state.questions.ga = {
+    id: 'q-r28-held-live',
+    question: 'Proceed with R28?',
+    options: [{ label: 'Yes' }],
+    imOrigin: g1Origin,
+  }
+  await s.rt.save()
+  await waitFor(() => s.fake.sent.some(entry => entry.chat.key === 'g1' && entry.text.includes('Proceed with R28?')))
+  s.agentOf('ga').lastFollowup = undefined
+  await s.fake.handlers.onAction({
+    chat: { key: 'g1', kind: 'group', title: 'Ops IM' },
+    sender: { id: 'u1', name: 'Alice' },
+    data: 'q:q-r28-held-live:0',
+    messageId: 928,
+  })
+  assert.equal(s.rt.state.questions.ga, undefined, 'R28: question card in live g1 turn must remain answerable despite old held paused/needs_verification works')
+  assert.ok(s.agentOf('ga').lastFollowup !== undefined, 'R28: answering live g1 question card must forward followup to group member')
+  delete s.rt.state.questions.ga
+  s.emitEvent(roomSid, 'turn/end', { turn: 281, reason: { kind: 'completed' } })
+  s.rt.coordDb.settleWork({ workId: 'rw-r28-paused-old', outcome: 'stopped', force: true, summary: 'cleanup', notifyParents: false })
+  s.rt.dropRoomReport('rep-r28-nv-old')
+
+  // 3) Helium P1 #3: Multi-message batch where `msg1` has stale clean `transientImOrigins`
+  //    (`rememberImReplyOrigin`) while `room-report:${id}` was tainted in `taintedCoordWorks`
+  //    (simulating failed SQLite write), batched ahead of clean `msg2`: `dsh-adapter` MUST NOT
+  //    short-circuit on `imReplyOrigin`, MUST emit `{ mixed: true }`, and MUST strip `replyTo`/`callId`!
+  const fgA = s.rt.ensureForegroundWorkForBot('a')
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r28-tainted-mem-only',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: dmOrigin,
+  })
+  // Record stale clean origin under bare UUID in transientImOrigins, then taint `room-report:<id>` in memory only (readOnly)!
+  s.rt.rememberImReplyOrigin('rep-r28-tainted-mem-only', dmOrigin)
+  const prevRO = s.rt.readOnly
+  s.rt.readOnly = () => 'secondary-window'
+  try {
+    s.rt.taintRoomImOrigin('r1', undefined)
+  } finally {
+    s.rt.readOnly = prevRO
+  }
+  assert.equal(s.rt.coordWorkImOrigin('room-report:rep-r28-tainted-mem-only')?.mixed, true)
+  const wCleanMsg2 = s.rt.coordDb.createWork({
+    workId: 'w-r28-clean-msg2',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r28-clean-msg2',
+    status: 'done',
+    priority: 'interactive',
+    imOrigin: dmOrigin,
+    meta: { imOrigin: dmOrigin },
+  }).work
+  s.rt.coordDb.receiveMessage({
+    workId: fgA.workId,
+    kind: 'result',
+    senderAddress: 'room:r1',
+    bodyPreview: 'Tainted report msg1',
+    payload: {
+      role: 'report',
+      roomId: 'r1',
+      replyTo: 'rep-r28-tainted-mem-only',
+      imOrigin: dmOrigin,
+      renderedText: '[Group chat]\nTainted report msg1',
+      source: { replyTo: 'rep-r28-tainted-mem-only' },
+    },
+    wake: false,
+  })
+  s.rt.coordDb.receiveMessage({
+    workId: fgA.workId,
+    kind: 'result',
+    senderAddress: 'work:b:w-r28-clean-msg2',
+    senderBotId: 'b',
+    bodyPreview: 'Clean reply msg2',
+    payload: {
+      role: 'reply',
+      replyTo: wCleanMsg2.workId,
+      callId: 'c-r28-clean-msg2',
+      renderedText: '[Work]\nClean reply msg2',
+      source: { replyTo: wCleanMsg2.workId, callId: 'c-r28-clean-msg2' },
+    },
+    wake: true,
+  })
+  s.agentOf('a').lastFollowup = undefined
+  await s.rt.kickScheduler({ botId: 'a', workId: fgA.workId })
+  await waitFor(() => s.agentOf('a').lastFollowup !== undefined)
+  assert.equal(s.agentOf('a').lastFollowup.source.imOrigin?.mixed, true, 'R28: lookupMessageCoordInfo must not short-circuit on stale imReplyOrigin when room-report:<id> is tainted in coordWorkImOrigin')
+  assert.equal(s.agentOf('a').lastFollowup.source.replyTo, undefined, 'R28: mixed multi-message batch must strip replyTo of trailing clean msg2')
+  assert.equal(s.agentOf('a').lastFollowup.source.callId, undefined, 'R28: mixed multi-message batch must strip callId of trailing clean msg2')
+  s.rt.dropRoomReport('rep-r28-tainted-mem-only')
+})

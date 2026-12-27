@@ -11805,6 +11805,9 @@ export function install(rt) {
     // re-merges), their content merges into the existing executions exactly once, and the
     // entry caller learns synchronously whether the post woke anybody at all.
     const snapshot = openingBotPost ? snapshotOriginState(room.id) : undefined
+    const hadCleanReportBefore = openingBotPost
+      && typeof rt.cleanRoomReportOrigin === 'function'
+      && rt.cleanRoomReportOrigin(room.id) !== undefined
     const taintedIm = openingBotPost
       ? rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true }) === true
       : false
@@ -11895,10 +11898,7 @@ export function install(rt) {
         if (postExtra.reportId !== undefined) dropRoomReport(postExtra.reportId)
         if (snapshot !== undefined && !dedupMerged) {
           const restored = restoreOriginState(room.id, snapshot, originUpdate.version)
-          const hadCleanImReports = snapshot.priorRoom?.mixed !== true
-            && snapshot.reportOrigins.size > 0
-            && [...snapshot.reportOrigins.values()].every(r => r.imOrigin !== undefined && !r.imOriginMixed)
-          if (restored && hadCleanImReports) {
+          if (restored && hadCleanReportBefore) {
             rt.clearRoomWebRound?.(room.id)
           }
         }
