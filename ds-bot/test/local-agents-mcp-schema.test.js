@@ -7,6 +7,7 @@ import { DEFAULT_CORE_TOOLS, LoopbackMcp, META_CALL_TOOL, META_LIST_TOOLS, flatt
 import { ENGINES, engineOf, localTeamCall } from '../src/host/local-agents/engines.js'
 import { LocalAgentAdapter } from '../src/host/local-agents/adapter.js'
 import { botBrowserToolDefs } from '../src/host/browser-plugins.js'
+import { BUILTIN_PACKS } from '../src/host/builtin-packs.js'
 import { CATALOG_PACK_TOOLS, GROUP_ONLY_TOOLS, LAZY_MCP_TOOLS } from '../src/host/constants.js'
 import { fakeContext } from './fake-ctx.js'
 import { createRuntime } from '../index.js'
@@ -537,6 +538,48 @@ test('packMcpTools uses DM headroom for Tier 2 browser & management tools under 
     assert.ok(groupNames.has(META_CALL_TOOL))
     for (const name of ['approve_agent_action', 'delegate_work', 'post_to_group', 'read_group_chat', 'group_task', 'bot_recall', 'bot_remember']) {
       assert.ok(groupNames.has(name), `Group Tier 1 tool ${name} stays directly exposed`)
+    }
+
+    // Production bridged harness tools (present + schedule_* + plugin_manager) consume
+    // additional Tier 1 bytes; verify both Main and non-Main DM sessions still promote
+    // Tier 2 tools ahead of rare tools while staying strictly <= Antigravity's budget.
+    const bridgedHarnessTools = [
+      makeSizedTool('present', 858),
+      makeSizedTool('schedule_create', 2_418),
+      makeSizedTool('schedule_list', 339),
+      makeSizedTool('schedule_view', 17),
+      makeSizedTool('schedule_edit', 1_275),
+      makeSizedTool('plugin_manager', 1_030),
+    ]
+    const hiddenMainOnly = new Set(BUILTIN_PACKS['team-admin'].tools)
+    for (const [role, filterRole] of [
+      ['main', () => true],
+      ['non-main', tool => !hiddenMainOnly.has(tool.name)],
+    ]) {
+      const dmBridgedBrowser = [...dmWithBrowser.filter(filterRole), ...bridgedHarnessTools]
+      const packedBridgedBrowser = packMcpTools(dmBridgedBrowser, { schemaBudget: budget })
+      assert.ok(packedBytesOf(packedBridgedBrowser.tools) <= budget, `${role} DM+harness+browser (${packedBytesOf(packedBridgedBrowser.tools)} B) <= ${budget}`)
+      assert.ok(packedBridgedBrowser.deferred.length > 0)
+      const bridgedBrowserNames = new Set(packedBridgedBrowser.tools.map(tool => tool.name))
+      assert.ok(bridgedBrowserNames.has(META_LIST_TOOLS))
+      assert.ok(bridgedBrowserNames.has(META_CALL_TOOL))
+      for (const name of ['approve_agent_action', 'delegate_work', 'present', 'bot_recall', 'bot_remember', 'ask_user', 'come_back', 'schedule_list']) {
+        assert.ok(bridgedBrowserNames.has(name), `${role} DM+harness Tier 1 ${name} stays directly exposed`)
+      }
+      assert.ok(bridgedBrowserNames.has('browser_exec'), `${role} DM+harness+browser promotes Tier 2 browser_exec`)
+      assert.ok(bridgedBrowserNames.has('browser_resume'), `${role} DM+harness+browser pairs Tier 2 browser_resume`)
+      assert.ok(!bridgedBrowserNames.has('delete_capability'), `${role} DM+harness+browser defers delete_capability`)
+      assert.ok(!bridgedBrowserNames.has('list_secrets'), `${role} DM+harness+browser defers list_secrets`)
+
+      const dmBridgedNoBrowser = [...dmNoBrowser.filter(filterRole), ...bridgedHarnessTools]
+      const packedBridgedNoBrowser = packMcpTools(dmBridgedNoBrowser, { schemaBudget: budget })
+      assert.ok(packedBytesOf(packedBridgedNoBrowser.tools) <= budget, `${role} DM+harness-no-browser (${packedBytesOf(packedBridgedNoBrowser.tools)} B) <= ${budget}`)
+      assert.ok(packedBridgedNoBrowser.deferred.length > 0)
+      const bridgedNoBrowserNames = new Set(packedBridgedNoBrowser.tools.map(tool => tool.name))
+      assert.ok(bridgedNoBrowserNames.has('schedule_view'), `${role} DM+harness-no-browser promotes Tier 2 schedule_view`)
+      assert.ok(bridgedNoBrowserNames.has('cancel_work'), `${role} DM+harness-no-browser promotes Tier 2 cancel_work`)
+      assert.ok(!bridgedNoBrowserNames.has('delete_capability'), `${role} DM+harness-no-browser defers delete_capability`)
+      assert.ok(!bridgedNoBrowserNames.has('list_secrets'), `${role} DM+harness-no-browser defers list_secrets`)
     }
     ctx.dispose?.()
   } finally {

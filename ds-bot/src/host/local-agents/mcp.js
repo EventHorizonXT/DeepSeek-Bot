@@ -134,6 +134,7 @@ export const DEFAULT_CORE_TOOLS = Object.freeze([
   'browser_press',
   'browser_select',
   'browser_handoff',
+  'browser_resume',
   'read_browser',
   'open_browser',
   // Tier 2: coordination, memory, and schedule follow-up tools.
