@@ -1668,48 +1668,42 @@ test('Full-access Private Bot scheduled check hitting sandbox-unavailable does N
     entry => rt.answerApproval(entry.id, 'allow'),
   )
 
-  // 1. Under danger-full-access preset (`approval: 'never'`), re-checking policy for
-  //    `danger-full-access` inside `scriptCheckScope` (`inScheduledCheck() === true`) must
-  //    hit privacy.js's approve() and reject the unconfined retry instead of running without OS confinement.
+  // 1. Under danger-full-access preset (`approval: 'never'`), Private Bot scheduled checks
+  //    stay strictly fail-closed on `sandbox-unavailable` and never retry unconfined.
   const dryRun = await schedTool.execute({
     action: 'run',
     id: created.id,
     dry_run: true,
   }, { agent: agentsMap.get('p1') })
   assert.equal(dryRun.outcome, 'error')
-  assert.match(dryRun.error, /not allowed|approval/i)
+  assert.match(dryRun.error, /no sandbox backend is usable/i)
   assert.deepEqual(seenModes, ['read-only'])
   assert.deepEqual(seenPolicyModes, [
     { sandbox: 'read-only', inCheck: true },
-    { sandbox: 'danger-full-access', inCheck: true },
   ])
 
-  // 2. With interactive approval (`approval: 'ask'`), explicit user approval allows the
-  //    unconfined retry, while rejection keeps it blocked.
-  setApprovalPolicy(privSession, 'ask')
-  let nextDecision = 'rejected'
-  const offApprove = stack.dsh.on('approval/request', () => nextDecision, { prepend: true })
+  // 2. Even with interactive approval (`approval: 'ask'`) and an idle session (no open turn),
+  //    Private Bot scheduled checks stay strictly fail-closed without prompting out-of-turn
+  //    or retrying under `danger-full-access`.
+  const idlePrivSession = await stack.makeSession('p1', 'danger-full-access', { cwd: privWorkDir }, { openTurn: false })
+  setApprovalPolicy(idlePrivSession, 'ask')
+  agentsMap.set('p1', { id: 'p1', session: idlePrivSession, options: { subagentDepth: 0 } })
+  let approvalHits = 0
+  const offApprove = stack.dsh.on('approval/request', () => {
+    approvalHits += 1
+    return 'allowed-once'
+  }, { prepend: true })
   t.after(offApprove)
   seenModes.length = 0
-  const deniedRun = await schedTool.execute({
+  const idleRun = await schedTool.execute({
     action: 'run',
     id: created.id,
     dry_run: true,
   }, { agent: agentsMap.get('p1') })
-  assert.equal(deniedRun.outcome, 'error')
-  assert.match(deniedRun.error, /not allowed/i)
+  assert.equal(idleRun.outcome, 'error')
+  assert.match(idleRun.error, /no sandbox backend is usable/i)
+  assert.equal(approvalHits, 0)
   assert.deepEqual(seenModes, ['read-only'])
-
-  seenModes.length = 0
-  nextDecision = 'allowed-once'
-  const approvedRun = await schedTool.execute({
-    action: 'run',
-    id: created.id,
-    dry_run: true,
-  }, { agent: agentsMap.get('p1') })
-  assert.equal(approvedRun.outcome, 'triggered')
-  assert.equal(approvedRun.prompt, 'unconfined-ran')
-  assert.deepEqual(seenModes, ['read-only', 'danger-full-access'])
 })
 
 test('delegated subagent downgrade protection holds across segmented chats, depth-2 offline intermediates, and Classic user-session parents', async (t) => {

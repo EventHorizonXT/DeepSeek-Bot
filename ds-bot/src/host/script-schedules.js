@@ -952,17 +952,16 @@ export function createScriptSchedules(rt) {
         // `DSH_PERMISSION_MODE=danger-full-access`) fall back once while keeping all check
         // fences (`wrapHardenedProgram`, `DISALLOWED_SCRIPT_TOOLS`, `privacy.js`, `scriptCheckScope`).
         const initialFailure = result?.error ?? result?.failure
+        const isPrivateTarget = (task.target?.kind === 'bot' && rt.isPrivate?.(task.target.botId) === true)
+          || (sessionId !== undefined && rt.isPrivate?.(rt.selfOf?.(sessionId)) === true)
         if (!controller.signal.aborted
           && initialFailure?.kind === 'sandbox-unavailable'
+          && !isPrivateTarget
           && basePolicy && typeof basePolicy === 'object' && basePolicy.mode === 'danger-full-access') {
-          const isPrivateTarget = (task.target?.kind === 'bot' && rt.isPrivate?.(task.target.botId) === true)
-            || (sessionId !== undefined && rt.isPrivate?.(rt.selfOf?.(sessionId)) === true)
-          if (isPrivateTarget && typeof ctx.waterfall !== 'function') {
-            throw refused('Private Bot scheduled check cannot fall back to danger-full-access without policy enforcement.')
-          }
-          // Re-evaluate security and privacy guards under `danger-full-access` inside
-          // `scriptCheckScope` so Private Bots and approval gates never inherit the
-          // earlier `read-only` clearance.
+          // Private Bots stay strictly fail-closed on `sandbox-unavailable` (never drop OS
+          // `read-only` confinement on automated scheduled checks, matching both dry-run and
+          // idle background timer ticks). For non-Private Full-access sessions, re-evaluate
+          // security/privacy policy under `danger-full-access` inside `scriptCheckScope` first.
           await scriptCheckScope.run(true, () => checkScriptPolicy(script, task.title, agent, controller.signal, 'danger-full-access'))
           rt.warn?.('ds-bot: scheduled check script %s fell back from read-only to danger-full-access (no OS sandbox backend usable on this host)', task.id ?? 'draft')
           result = await runWithPolicy({ ...basePolicy, mode: 'danger-full-access', workspaceRoot: cwd })
