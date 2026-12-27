@@ -1506,12 +1506,12 @@ export function install(rt) {
         // Persisted apiMeta or meta explicitly clearing/replacing imOrigin on the child work
         // is authoritative over the call's creation-time `call.meta.imOrigin`.
         if (child.apiMeta !== undefined && child.apiMeta !== null && Object.hasOwn(child.apiMeta, 'imOrigin')) {
-          if (child.apiMeta.imOrigin === null) return { mixed: true }
+          if (child.apiMeta.imOrigin === null) return direct !== undefined ? { mixed: true } : undefined
           if (fromChild !== undefined && direct !== undefined && !sameImOrigin(fromChild, direct)) return { mixed: true }
           return fromChild
         }
         if (child.meta !== undefined && child.meta !== null && Object.hasOwn(child.meta, 'imOrigin') && child.meta.imOrigin === null) {
-          return { mixed: true }
+          return direct !== undefined ? { mixed: true } : undefined
         }
         if (fromChild !== undefined) {
           if (direct !== undefined && !sameImOrigin(fromChild, direct)) return { mixed: true }
@@ -1540,6 +1540,23 @@ export function install(rt) {
     const db = readableCoordDb()
     if (!db) return undefined
     try {
+      let picked
+      const merge = (found) => {
+        if (found === undefined) return true
+        if (found.mixed === true) {
+          picked = { mixed: true }
+          return false
+        }
+        if (picked === undefined) {
+          picked = found
+          return true
+        }
+        if (!sameImOrigin(picked, found)) {
+          picked = { mixed: true }
+          return false
+        }
+        return true
+      }
       const callIds = [
         coordCallId,
         replyTo,
@@ -1550,28 +1567,30 @@ export function install(rt) {
       for (const cid of callIds) {
         if (!cid) continue
         const call = db.getCall(cid)
-        if (call) {
-          const found = extractCallImOrigin(call, db)
-          if (found !== undefined) return found
-        }
+        if (call && !merge(extractCallImOrigin(call, db))) return { mixed: true }
       }
       if (replyTo) {
         const reportWorkId = typeof replyTo === 'string' && replyTo !== '' && !replyTo.startsWith('room-report:')
           ? `room-report:${replyTo}`
           : undefined
-        const work = db.getWork(replyTo)
-          ?? (reportWorkId !== undefined ? db.getWork(reportWorkId) : undefined)
-          ?? db.getWorkByRef(replyTo)
-        if (work) {
-          const found = extractWorkImOrigin(work)
-          if (found !== undefined) return found
+        const seenWorks = new Set()
+        for (const work of [
+          db.getWork(replyTo),
+          reportWorkId !== undefined ? db.getWork(reportWorkId) : undefined,
+          db.getWorkByRef(replyTo),
+        ]) {
+          if (!work || seenWorks.has(work.workId)) continue
+          seenWorks.add(work.workId)
+          if (!merge(extractWorkImOrigin(work))) return { mixed: true }
         }
       }
+      return picked
     } catch { /* best-effort */ }
     return undefined
   }
   const COORD_WORK_SCAN_LIMIT = 500
   const HELD_COORD_STATUSES = new Set(['paused', 'needs_verification'])
+  const isHeldCoordWork = work => HELD_COORD_STATUSES.has(work?.status) || work?.apiMeta?.paused === true || work?.meta?.paused === true
   const coordImOriginOfRoom = (roomId, botId, { includeHeld = true } = {}) => {
     const db = readableCoordDb()
     if (!db || !roomId) return undefined
@@ -1581,7 +1600,7 @@ export function install(rt) {
       const candidates = raw.filter(w => w.apiRunId === null
         && w.originKind !== 'request_dedup'
         && w.status !== 'idle'
-        && (includeHeld || !HELD_COORD_STATUSES.has(w.status))
+        && (includeHeld || !isHeldCoordWork(w))
         && (botId === undefined || w.botId === botId))
       let picked
       let hasNonIm = false
@@ -1683,7 +1702,7 @@ export function install(rt) {
       const works = raw.filter(w => w.apiRunId === null && w.originKind !== 'request_dedup' && w.status !== 'idle')
       for (const work of works) {
         if (excludedWorkId !== undefined && work.workId === excludedWorkId) continue
-        const countsForReturn = !ignoreHeldForReturn || !HELD_COORD_STATUSES.has(work.status)
+        const countsForReturn = !ignoreHeldForReturn || !isHeldCoordWork(work)
         if (work.meta?.proactiveOrigin === true) {
           markCoordTainted(work.workId)
           if (countsForReturn) tainted = true
@@ -1711,7 +1730,7 @@ export function install(rt) {
       const raw = db.listWorks({ roomId, activeOnly: true, limit: COORD_WORK_SCAN_LIMIT })
       if (raw.length >= COORD_WORK_SCAN_LIMIT) return true
       const works = raw.filter(w => w.apiRunId === null && w.originKind !== 'request_dedup' && w.status !== 'idle'
-        && (includeHeld || !HELD_COORD_STATUSES.has(w.status)))
+        && (includeHeld || !isHeldCoordWork(w)))
       return works.some((work) => {
         if (excluded !== undefined && excluded.has(work.workId)) return false
         const origin = extractWorkImOrigin(work)
@@ -2063,7 +2082,8 @@ export function install(rt) {
         || proactiveTurns.has(memberRoomSid)
         || roomWebRounds.has(memberRoom.id)
         || roomLive === undefined
-        || !sameImOrigin(roomLive, nextOrigin)
+        || !sameImChat(roomLive, nextOrigin)
+        || roomLive.binding !== nextOrigin.binding
       ) {
         markWithheldOrigin(sessionId, 'turn origin was dropped or mixed', platformOfOrigin(connId))
         dropOrigin(sessionId)
@@ -2406,7 +2426,7 @@ export function install(rt) {
       const raw = db.listWorks({ kind: 'room_work', roomId, activeOnly: true, limit: COORD_WORK_SCAN_LIMIT })
       if (raw.length >= COORD_WORK_SCAN_LIMIT) return true
       for (const work of raw) {
-        if (!includeHeld && HELD_COORD_STATUSES.has(work.status)) continue
+        if (!includeHeld && isHeldCoordWork(work)) continue
         if (work.meta?.kind !== 'room_report' && !work.workId?.startsWith('room-report:')) continue
         const origin = extractWorkImOrigin(work)
         if (origin === undefined || origin.mixed === true) return true
@@ -2714,7 +2734,7 @@ export function install(rt) {
         const coordRoomLive = coordImOriginOfRoom(entry.roomId, undefined, { includeHeld: false })
         if (coordRoomLive?.mixed === true) return undefined
         const memberRound = ownerSid === undefined ? undefined : memberRoundOrigins.get(ownerSid)
-        if (memberRound !== undefined && (memberRound.mixed === true || memberRound.roomId !== entry.roomId || !sameImOrigin(memberRound.origin, rawLive))) {
+        if (memberRound !== undefined && (memberRound.mixed === true || memberRound.roomId !== entry.roomId || !sameImChat(memberRound.origin, rawLive))) {
           return undefined
         }
         if (coordRoomLive !== undefined && !sameImOrigin(coordRoomLive, rawLive)) return undefined
@@ -7494,13 +7514,21 @@ export function install(rt) {
           // dispatch returns joining an IM turn drop origin, and IM dispatch returns
           // joining a non-IM turn never hijack it.
           const replySaved = rt.imReplyOrigin?.(source.replyTo)
+          const sourceOrigin = normalizeCoordImOrigin(imOrigin)
           const sourceMixed = imOrigin?.mixed === true
           const coordSaved = (sourceMixed || replySaved?.mixed === true)
             ? { mixed: true }
             : coordImOriginOfCall(source.replyTo, dispatchCallId)
-          const saved = coordSaved !== undefined
+          let saved = coordSaved !== undefined
             ? coordSaved
-            : (replySaved ?? normalizeCoordImOrigin(imOrigin))
+            : (replySaved ?? sourceOrigin)
+          if (saved !== undefined && saved.mixed !== true) {
+            if (coordSaved !== undefined && replySaved !== undefined && !sameImOrigin(coordSaved, replySaved)) {
+              saved = { mixed: true }
+            } else if (sourceOrigin !== undefined && !sameImOrigin(saved, sourceOrigin)) {
+              saved = { mixed: true }
+            }
+          }
           const owner = rt.groupOwners.get(session.id)
           let memberProvenance = owner !== undefined
             ? consumeMemberDelegation(session.id, [

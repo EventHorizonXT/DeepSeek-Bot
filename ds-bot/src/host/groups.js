@@ -11806,8 +11806,8 @@ export function install(rt) {
     // entry caller learns synchronously whether the post woke anybody at all.
     const snapshot = openingBotPost ? snapshotOriginState(room.id) : undefined
     const hadCleanReportBefore = openingBotPost
-      && typeof rt.cleanRoomReportOrigin === 'function'
-      && rt.cleanRoomReportOrigin(room.id) !== undefined
+      && ((typeof rt.cleanRoomReportOrigin === 'function' && rt.cleanRoomReportOrigin(room.id) !== undefined)
+        || rt.hasCleanProactiveRoomReport?.(room.id) === true)
     const taintedIm = openingBotPost
       ? rt.taintRoomImOrigin?.(room.id, postOrigin, { excludeReportId: postExtra.reportId, proactiveOrigin: postExtra.proactiveOrigin === true }) === true
       : false

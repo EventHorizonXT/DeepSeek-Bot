@@ -11671,3 +11671,136 @@ test('R28: running non-IM ask_bot work blocks direct IM claim, held room works d
   assert.equal(s.agentOf('a').lastFollowup.source.callId, undefined, 'R28: mixed multi-message batch must strip callId of trailing clean msg2')
   s.rt.dropRoomReport('rep-r28-tainted-mem-only')
 })
+
+test('R29: multi-user paired group card answers keep room IM origin, apiMeta.paused waiting reports stay held, non-IM apiMeta.imOrigin:null does not poison call lookup, and conflicting callId/replyTo fails closed (#1836, #1894)', async (t) => {
+  const seed = TEAM()
+  seed.rooms.r1.sessions = { a: 'ga', b: 'gb' }
+  const s = await start({ seed })
+  t.after(s.stop)
+  const { one } = await pairedConn(s)
+  one.paired.push({ id: 'u2', name: 'Bob', at: 2 })
+  one.chats['dm-u1'] = { kind: 'dm', title: 'Alice', target: { botId: 'a' }, at: 1 }
+  one.chats['dm-u2'] = { kind: 'dm', title: 'Bob', target: { botId: 'a' }, at: 2 }
+  one.chats.g1 = { kind: 'group', title: 'Ops IM', target: { roomId: 'r1' }, at: 1 }
+  await s.rt.save()
+  const room = s.rt.roomOf('r1')
+  const roomSid = s.rt.sessionOfRoom(room)
+  const dmU1Origin = { connId: one.id, chatKey: 'dm-u1', senderId: 'u1', binding: 'bot:a' }
+  const dmU2Origin = { connId: one.id, chatKey: 'dm-u2', senderId: 'u2', binding: 'bot:a' }
+  const g1U1Origin = { connId: one.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' }
+
+  // 1) P1 #2: A room-report paused via `patchReport({ paused: true })` keeps SQLite `status: 'waiting'`
+  //    while setting `apiMeta.paused = true`. Fresh g1 IM turn + approvals + cards MUST NOT be withheld!
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r29-api-paused',
+    botId: 'b',
+    name: 'Writer',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: dmU2Origin,
+  })
+  s.rt.coordDb.updateApiMeta('room-report:rep-r29-api-paused', { paused: true })
+  assert.equal(s.rt.coordDb.getWork('room-report:rep-r29-api-paused')?.status, 'waiting')
+
+  await gm(s, 'u1', 'fresh g1 turn from u1 alongside apiMeta.paused waiting report')
+  const g1Req = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 290 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1Req }, content: [{ type: 'text', text: 'u1 group msg' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1', 'R29: apiMeta.paused waiting report must be treated as held for fresh IM turn')
+
+  // 2) P1 #1: Paired u2 in the same bound IM group g1 answers a question card opened during u1's turn:
+  //    admitImRpc -> claimOrigin(memberSid, ..., 'u2') MUST NOT drop/taint the room's IM origin!
+  s.fake.sent.length = 0
+  s.rt.state.questions.ga = {
+    id: 'q-r29-multi-user',
+    question: 'Approve by any paired group member?',
+    options: [{ label: 'Approve' }],
+    imOrigin: g1U1Origin,
+  }
+  await s.rt.save()
+  await waitFor(() => s.fake.sent.some(entry => entry.chat.key === 'g1' && entry.text.includes('Approve by any paired group member?')))
+  s.agentOf('ga').lastFollowup = undefined
+  await s.fake.handlers.onAction({
+    chat: { key: 'g1', kind: 'group', title: 'Ops IM' },
+    sender: { id: 'u2', name: 'Bob' },
+    data: 'q:q-r29-multi-user:0',
+    messageId: 929,
+  })
+  assert.equal(s.rt.state.questions.ga, undefined, 'R29: paired u2 must be able to answer u1 group card')
+  const answerRpcId = s.agentOf('ga').lastFollowup?.source?.rpcId
+  assert.ok(answerRpcId, 'R29: answering group card must record rpcId')
+  s.emitEvent('ga', 'turn/start', { turn: 291 })
+  s.emitEvent('ga', 'user/message', { source: { kind: 'user', rpcId: answerRpcId }, content: [{ type: 'text', text: 'Approve' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1', 'R29: paired u2 answering u1 group card must preserve room IM origin')
+  assert.equal(s.rt.captureImOrigin('ga')?.chatKey, 'g1', 'R29: paired u2 answering u1 group card must preserve member IM origin')
+  // Tool approval raised right after u2 answered must still deliver to g1!
+  s.fake.sent.length = 0
+  const multiUserApp = s.fireApprovals(
+    { agent: s.agentOf('ga'), toolName: 'bash', callId: 'r29-multi-user-app', reason: 'R29_MULTI_USER_APP', signal: new AbortController().signal },
+    () => new Promise(() => {}),
+  )
+  await waitFor(() => s.fake.sent.some(m => m.chat.key === 'g1' && m.text.includes('R29_MULTI_USER_APP')))
+  for (const entry of s.rt.approvalsView()) s.rt.answerApproval(entry.id, 'reject')
+  await multiUserApp
+  s.emitEvent('ga', 'turn/end', { turn: 291, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 290, reason: { kind: 'completed' } })
+  s.rt.dropRoomReport('rep-r29-api-paused')
+
+  // 3) P2 #1: Non-IM/proactive report whose rollback wrote apiMeta `{ imOrigin: null, imOriginMixed: false }`
+  //    MUST resolve to `undefined` (NOT `{ mixed: true }`) via `coordWorkImOrigin('call:report:...')`!
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r29-proactive-restored',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    proactiveOrigin: true,
+  })
+  s.rt.coordDb.updateApiMeta('room-report:rep-r29-proactive-restored', { imOrigin: null, imOriginMixed: false })
+  assert.equal(s.rt.coordWorkImOrigin('call:report:rep-r29-proactive-restored'), undefined, 'R29: restored non-IM/proactive report call must not become mixed:true')
+  s.rt.dropRoomReport('rep-r29-proactive-restored')
+
+  // 4) P2 #3: Conflicting `callId` (dm-u1) and `replyTo` (dm-u2) on a dispatch-return message
+  //    MUST fail closed as `{ mixed: true }` and drop IM origin on the target session!
+  const fgA = s.rt.ensureForegroundWorkForBot('a')
+  s.rt.coordDb.createWork({
+    workId: 'w-r29-call-child-u1',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r29-call-child-u1',
+    status: 'running',
+    priority: 'interactive',
+    parentWorkId: fgA.workId,
+    imOrigin: dmU1Origin,
+    meta: { imOrigin: dmU1Origin },
+  })
+  s.rt.coordDb.createCall({
+    callId: 'c-r29-u1',
+    parentWorkId: fgA.workId,
+    childWorkId: 'w-r29-call-child-u1',
+    callerBotId: 'a',
+    calleeBotId: 'b',
+    returnAddress: fgA.logicalAddress,
+    visibleScope: 'direct',
+    required: true,
+    meta: { imOrigin: dmU1Origin },
+  })
+  s.rt.coordDb.settleWork({ workId: 'w-r29-call-child-u1', outcome: 'done', force: true, summary: 'done', notifyParents: false })
+  s.rt.coordDb.createWork({
+    workId: 'w-r29-reply-u2',
+    botId: 'b',
+    kind: 'task',
+    logicalAddress: 'work:b:w-r29-reply-u2',
+    status: 'done',
+    priority: 'interactive',
+    imOrigin: dmU2Origin,
+    meta: { imOrigin: dmU2Origin },
+  })
+  s.emitEvent('a', 'turn/start', { turn: 292 })
+  s.emitEvent('a', 'user/message', {
+    source: { kind: 'bot', role: 'reply', callId: 'c-r29-u1', replyTo: 'w-r29-reply-u2' },
+    content: [{ type: 'text', text: 'conflicting callId vs replyTo' }],
+  })
+  assert.equal(s.rt.captureImOrigin('a'), undefined, 'R29: conflicting callId (u1) and replyTo (u2) must fail closed and drop origin')
+  s.emitEvent('a', 'turn/end', { turn: 292, reason: { kind: 'completed' } })
+})
