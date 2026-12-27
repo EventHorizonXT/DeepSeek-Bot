@@ -44,6 +44,8 @@ test('trusted host main-frame and audio-only permission guards reject video, sub
   assert.equal(isTrustedHostMainFrame({ webContents: mainWc, mainWebContents: mainWc, requestingOrigin: ORIGIN, details: { frame: subFrame }, hostOrigin: ORIGIN }), false)
   assert.equal(isTrustedHostMainFrame({ webContents: mainWc, mainWebContents: mainWc, requestingOrigin: 'https://evil.example', details: { isMainFrame: true }, hostOrigin: ORIGIN }), false)
   assert.equal(isTrustedHostMainFrame({ webContents: mainWc, mainWebContents: mainWc, requestingOrigin: ORIGIN, details: { isMainFrame: true, requestingUrl: 'https://evil.example/' }, hostOrigin: ORIGIN }), false)
+  assert.equal(isTrustedHostMainFrame({ webContents: mainWc, mainWebContents: mainWc, requestingOrigin: ORIGIN, details: { isMainFrame: true, requestingUrl: `${ORIGIN}/`, securityOrigin: 'null' }, hostOrigin: ORIGIN }), false)
+  assert.equal(isTrustedHostMainFrame({ webContents: mainWc, mainWebContents: mainWc, requestingOrigin: ORIGIN, details: { isMainFrame: true, requestingUrl: `${ORIGIN}/`, securityOrigin: 'https://evil.example' }, hostOrigin: ORIGIN }), false)
 
   assert.equal(isAudioOnlyMediaPermission('media', { mediaTypes: ['audio'] }), true)
   assert.equal(isAudioOnlyMediaPermission('media', { mediaType: 'audio' }), true)

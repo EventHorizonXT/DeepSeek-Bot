@@ -122187,12 +122187,14 @@ function createRealtimeLiveSession({
   let decodeChain = Promise.resolve();
   let sessionCtl = null;
   let cancelHandshake = null;
+  let webRtcConnectTimer = null;
   let geminiSetupTimer = null;
   let geminiTurnInFlight = false;
   let silencedGeminiTurn = false;
   let openAiResponseActive = false;
   let openAiOutputSilenced = false;
   let pendingOpenAiWorkPrompt = "";
+  let pendingGeminiWorkPrompt = "";
   let openAiDeltaBuf = "";
   let geminiInputBuf = "";
   let geminiOutputBuf = "";
@@ -122225,6 +122227,10 @@ function createRealtimeLiveSession({
     connected = false;
     pttHolding = false;
     pttTurnPending = false;
+    if (webRtcConnectTimer !== null) {
+      clearTimeout(webRtcConnectTimer);
+      webRtcConnectTimer = null;
+    }
     if (geminiSetupTimer !== null) {
       clearTimeout(geminiSetupTimer);
       geminiSetupTimer = null;
@@ -122234,6 +122240,7 @@ function createRealtimeLiveSession({
     openAiResponseActive = false;
     openAiOutputSilenced = false;
     pendingOpenAiWorkPrompt = "";
+    pendingGeminiWorkPrompt = "";
     openAiDeltaBuf = "";
     geminiInputBuf = "";
     geminiOutputBuf = "";
@@ -122565,6 +122572,7 @@ function createRealtimeLiveSession({
         });
       }
     };
+    const willAwaitChannel = getTransport?.() === "auto" && hasWsRelay?.() === true;
     let resolveChannelOpen = null;
     let rejectChannelOpen = null;
     const channelReady = new Promise((resolve2, reject) => {
@@ -122573,11 +122581,22 @@ function createRealtimeLiveSession({
     });
     channelReady.catch(() => {
     });
+    const failPreConnect = (message) => {
+      if (willAwaitChannel) {
+        rejectChannelOpen?.(new Error(message));
+        return;
+      }
+      if (!active || ownStart !== startGen || connected) return;
+      teardownTransport();
+      muted = true;
+      onNote?.(message);
+      emitPhase("muted");
+    };
     peer.onconnectionstatechange = () => {
       if (!active || ownStart !== startGen || pc !== peer) return;
       if (peer.connectionState === "failed" || peer.connectionState === "closed" || peer.connectionState === "disconnected") {
         if (!connected) {
-          rejectChannelOpen?.(new Error(`OpenAI WebRTC connection ${peer.connectionState}`));
+          failPreConnect(`OpenAI WebRTC connection ${peer.connectionState}`);
           return;
         }
         teardownTransport();
@@ -122591,6 +122610,10 @@ function createRealtimeLiveSession({
     dc = channel3;
     channel3.onopen = () => {
       if (!active || ownStart !== startGen || dc !== channel3) return;
+      if (webRtcConnectTimer !== null) {
+        clearTimeout(webRtcConnectTimer);
+        webRtcConnectTimer = null;
+      }
       connected = true;
       safeSend(channel3, buildOpenAiSessionUpdate({
         protocol: sessionInfo?.protocol || "beta",
@@ -122604,8 +122627,11 @@ function createRealtimeLiveSession({
     };
     channel3.onclose = () => {
       if (dc !== channel3) return;
-      rejectChannelOpen?.(new Error("OpenAI Realtime data channel closed"));
-      if (active && ownStart === startGen && connected) {
+      if (!connected) {
+        failPreConnect("OpenAI Realtime data channel closed");
+        return;
+      }
+      if (active && ownStart === startGen) {
         teardownTransport();
         muted = true;
         onNote?.("Realtime session disconnected");
@@ -122614,7 +122640,7 @@ function createRealtimeLiveSession({
     };
     channel3.onerror = () => {
       if (dc !== channel3) return;
-      rejectChannelOpen?.(new Error("OpenAI Realtime data channel error"));
+      if (!connected) failPreConnect("OpenAI Realtime data channel error");
     };
     channel3.onmessage = (event) => {
       handleOpenAiMessage(event.data, ownStart);
@@ -122658,7 +122684,7 @@ function createRealtimeLiveSession({
     }
     if (!active || ownStart !== startGen) return;
     await peer.setRemoteDescription({ type: "answer", sdp: answerSdp });
-    if (getTransport?.() === "auto" && hasWsRelay?.() === true) {
+    if (willAwaitChannel) {
       await new Promise((resolve2, reject) => {
         let settled = false;
         const timer3 = setTimeout(() => done(reject, new Error("OpenAI WebRTC connection timed out")), connectTimeoutMs);
@@ -122673,6 +122699,13 @@ function createRealtimeLiveSession({
         cancelHandshake = abortHandshake;
         channelReady.then(() => done(resolve2), (err) => done(reject, err));
       });
+    } else if (!connected) {
+      webRtcConnectTimer = setTimeout(() => {
+        webRtcConnectTimer = null;
+        if (!active || ownStart !== startGen || pc !== peer || connected) return;
+        failPreConnect("OpenAI WebRTC connection timed out");
+      }, connectTimeoutMs);
+      webRtcConnectTimer.unref?.();
     }
   };
   const startGeminiWebSocket = async (ownStart) => {
@@ -122783,7 +122816,13 @@ function createRealtimeLiveSession({
           geminiTurnInFlight = false;
           silencedGeminiTurn = false;
           geminiOutputBuf = "";
-          if (activeSources.size === 0 && (phase === "thinking" || phase === "speaking")) {
+          if (pendingGeminiWorkPrompt && !pttHolding && active && !muted && !suspendedByReadAloud && connected && ws === socket && socket.readyState === 1) {
+            const nextPrompt = pendingGeminiWorkPrompt;
+            pendingGeminiWorkPrompt = "";
+            sendGeminiWorkPrompt(nextPrompt);
+            return;
+          }
+          if (!pttHolding && activeSources.size === 0 && (phase === "thinking" || phase === "speaking")) {
             emitPhase(muted ? "muted" : "listening");
           }
         }
@@ -122880,6 +122919,22 @@ function createRealtimeLiveSession({
     });
     if (sent) sendOpenAiEvent({ type: "response.create" });
   };
+  const sendGeminiWorkPrompt = (prompt) => {
+    if (wsKind !== "gemini" || ws?.readyState !== 1) return false;
+    silencedGeminiTurn = false;
+    return safeSend(ws, {
+      clientContent: {
+        turns: [{ role: "user", parts: [{ text: prompt }] }],
+        turnComplete: true
+      }
+    });
+  };
+  const closeGeminiPttIfHeld = () => {
+    if (wsKind !== "gemini" || !pttHolding) return;
+    capture?.flushPcm?.();
+    pttHolding = false;
+    safeSend(ws, { realtimeInput: { activityEnd: {} } });
+  };
   const cancelOpenAiOutput = () => {
     clearPcmAudio();
     if (openAiResponseActive) {
@@ -122893,6 +122948,7 @@ function createRealtimeLiveSession({
   const liveAudioOwner = {
     onSuspend() {
       suspendedByReadAloud = true;
+      closeGeminiPttIfHeld();
       pttHolding = false;
       if (ws && wsKind === "gemini" && geminiTurnInFlight) silencedGeminiTurn = true;
       capture?.setMuted(true);
@@ -122963,6 +123019,7 @@ function createRealtimeLiveSession({
     start,
     mute() {
       muted = true;
+      closeGeminiPttIfHeld();
       pttHolding = false;
       if (ws && wsKind === "gemini" && geminiTurnInFlight) silencedGeminiTurn = true;
       capture?.setMuted(true);
@@ -123036,13 +123093,11 @@ function createRealtimeLiveSession({
         }
         sendOpenAiWorkPrompt(prompt);
       } else if (wsKind === "gemini" && ws?.readyState === 1) {
-        silencedGeminiTurn = false;
-        safeSend(ws, {
-          clientContent: {
-            turns: [{ role: "user", parts: [{ text: prompt }] }],
-            turnComplete: true
-          }
-        });
+        if (pttHolding || geminiTurnInFlight) {
+          pendingGeminiWorkPrompt = pendingGeminiWorkPrompt ? `${pendingGeminiWorkPrompt} ${summary}` : prompt;
+          return;
+        }
+        sendGeminiWorkPrompt(prompt);
       }
     },
     stop() {
@@ -124895,9 +124950,13 @@ function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voi
     if (asrEngine === "openai" && typeof actions.transcribeVoice === "function") {
       const gen2 = ++hostGen.current;
       setHostBusy(true);
-      const precheck = typeof actions.voiceStatus === "function" ? Promise.resolve(actions.voiceStatus()).catch(() => null) : Promise.resolve(null);
+      const precheck = typeof actions.voiceStatus === "function" ? Promise.resolve(actions.voiceStatus()).catch(() => ({ __failed: true })) : Promise.resolve(null);
       void precheck.then((st2) => {
         if (!mounted2.current || hostGen.current !== gen2) return null;
+        if (st2?.__failed) {
+          actions.notice?.(t("Couldn't reach the speech service"), { tone: "warn" });
+          return null;
+        }
         if (st2?.asr?.openai && st2.asr.openai.configured !== true) {
           actions.notice?.(
             hostText(st2.asr.openai.reason || t("Needs an API key")),

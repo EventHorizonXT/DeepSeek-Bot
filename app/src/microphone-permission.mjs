@@ -30,6 +30,9 @@ export function isTrustedHostMainFrame({
   if (!mainWebContents || !webContents || webContents !== mainWebContents) return false
   const reqOrigin = originOf(requestingOrigin) || originOf(details?.securityOrigin) || originOf(details?.requestingUrl)
   if (reqOrigin !== expected) return false
+  if (typeof details?.securityOrigin === 'string' && details.securityOrigin.trim() !== '') {
+    if (originOf(details.securityOrigin) !== expected) return false
+  }
   if (details?.isMainFrame === false) return false
   if (details?.frame && details.frame.parent) return false
   if (typeof details?.requestingUrl === 'string' && details.requestingUrl !== '') {

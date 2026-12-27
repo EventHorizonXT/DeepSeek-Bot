@@ -343,11 +343,15 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
       const gen = ++hostGen.current
       setHostBusy(true)
       const precheck = typeof actions.voiceStatus === 'function'
-        ? Promise.resolve(actions.voiceStatus()).catch(() => null)
+        ? Promise.resolve(actions.voiceStatus()).catch(() => ({ __failed: true }))
         : Promise.resolve(null)
       void precheck
         .then((st) => {
           if (!mounted.current || hostGen.current !== gen) return null
+          if (st?.__failed) {
+            actions.notice?.(t("Couldn't reach the speech service"), { tone: 'warn' })
+            return null
+          }
           if (st?.asr?.openai && st.asr.openai.configured !== true) {
             actions.notice?.(
               hostText(st.asr.openai.reason || t('Needs an API key')),

@@ -869,23 +869,26 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
     }
   }
 
+  let mounted = false
   let unregister = null
   let injectBound = false
   const mountOnWebServer = (webServer) => {
-    if (disposed || unregister || typeof webServer?.registerUpgrade !== 'function') return null
+    if (disposed || mounted || typeof webServer?.registerUpgrade !== 'function') return null
     const off = webServer.registerUpgrade({
       path: LIVE_REALTIME_WS_ROUTE,
       handler: handleUpgrade,
     })
-    unregister = off
+    mounted = true
+    unregister = typeof off === 'function' ? off : null
     return () => {
+      mounted = false
       if (unregister === off) unregister = null
       try { off?.() } catch {}
     }
   }
   const register = () => {
     if (disposed) return false
-    if (unregister) return true
+    if (mounted) return true
     if (typeof ctx.inject === 'function') {
       if (!injectBound) {
         injectBound = true
@@ -899,15 +902,16 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
           }
         })
       }
-      if (unregister) return true
+      if (mounted) return true
     }
     const webServer = serviceOf(ctx, 'webServer')
     if (webServer) mountOnWebServer(webServer)
-    return Boolean(unregister)
+    return mounted
   }
 
   const dispose = () => {
     disposed = true
+    mounted = false
     for (const id of Array.from(tickets.keys())) deleteTicket(id)
     for (const handle of Array.from(activeRelays)) handle.close()
     activeRelays.clear()
@@ -920,7 +924,7 @@ export function createLiveRealtimeWsRelay(rt, { loadWsImpl = loadWs, signal: hos
 
   return {
     register,
-    available: () => !disposed && (unregister !== null || (!injectBound && typeof serviceOf(ctx, 'webServer')?.registerUpgrade === 'function')),
+    available: () => !disposed && (mounted || (!injectBound && typeof serviceOf(ctx, 'webServer')?.registerUpgrade === 'function')),
     mintTicket,
     handleUpgrade,
     dispose,
@@ -1028,12 +1032,14 @@ export function liveVoiceRoutes(rt, { fetchImpl = globalThis.fetch, signal: host
         ? Promise.resolve().then(() => rt.servicesStatus()).catch(() => null)
         : Promise.resolve(null),
     ])
-    const speechController = ctx.get?.('speechController')
+    const speechController = serviceOf(ctx, 'speechController') ?? serviceOf(ctx, 'speechToText')
     let localAsr = { available: Boolean(speechController), ready: false, providerId: null, phase: 'unavailable', reason: undefined }
     if (speechController && typeof speechController.catalog === 'function') {
       try {
         const cat = await speechController.catalog()
-        const providers = Array.isArray(cat?.providers) ? cat.providers : []
+        const providers = Array.isArray(cat?.providers)
+          ? cat.providers
+          : (Array.isArray(cat?.value?.providers) ? cat.value.providers : [])
         const localProvider = providers.find(p => p?.id && p.id !== 'deepseek-asr')
         const phase = localProvider?.preparation?.phase ?? (localProvider ? 'ready' : 'unavailable')
         localAsr = {

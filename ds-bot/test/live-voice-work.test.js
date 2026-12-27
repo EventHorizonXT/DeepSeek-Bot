@@ -4184,3 +4184,169 @@ test('R3 regressions: WS relay keeps persistent error/close listeners across pos
   }
   assert.equal(selectedSpeechProvider(bothReadyCatalog, { allowDeepseekAsr: true, preferredEngine: 'auto' })?.id, 'sensevoice-local')
 })
+
+test('R4 regressions: direct OpenAI WebRTC cleans up mic on pre-connect ICE failure/timeout, Gemini PTT sends activityEnd on mute/suspend and defers notifyWorkEvent, and relay mounted flag works without unregister return', async () => {
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevWin = globalThis.window
+  const prevAudioCtx = globalThis.AudioContext
+  const prevRtc = globalThis.RTCPeerConnection
+  const prevWs = globalThis.WebSocket
+  const prevAudio = globalThis.Audio
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  let stoppedTracks = 0
+  let closedAudioCtx = 0
+  const wsInstances = []
+
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        getUserMedia: async () => {
+          const track = { enabled: true, stop() { stoppedTracks += 1 } }
+          return { getTracks: () => [track], getAudioTracks: () => [track] }
+        },
+      },
+    },
+  })
+  globalThis.Audio = class FakeAudioEl { constructor() { this.muted = false } play() { return Promise.resolve() } pause() {} }
+  globalThis.AudioContext = class FakeAudioCtx {
+    constructor() { this.sampleRate = 16000; this.currentTime = 0; this.destination = {} }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+    createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} } }
+    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null } }
+    createBuffer(_ch, len) { return { copyToChannel() {}, duration: len / 24000 } }
+    createBufferSource() { return { connect() {}, start() {}, stop() {}, onended: null } }
+    close() { closedAudioCtx += 1; return Promise.resolve() }
+  }
+  globalThis.WebSocket = class FakeWs {
+    constructor(url) {
+      this.url = url
+      this.readyState = 0
+      this.sent = []
+      wsInstances.push(this)
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.() })
+    }
+    send(payload) { this.sent.push(JSON.parse(payload)) }
+    close() { this.readyState = 3; this.onclose?.() }
+  }
+  globalThis.WebSocket.OPEN = 1
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  globalThis.window = { location: { protocol: 'http:', host: '127.0.0.1:4123', origin: 'http://127.0.0.1:4123' } }
+
+  try {
+    // 1. Direct OpenAI WebRTC (`liveTransport='webrtc'`, no WS fallback): pre-connect ICE 'failed'
+    //    must tear down transport, stop microphone tracks, emit 'muted' (NOT wedge in 'connecting'), and show note.
+    let createdPeer = null
+    globalThis.RTCPeerConnection = class DirectFailPeer {
+      constructor() { this.connectionState = 'connecting'; createdPeer = this }
+      addTrack() {}
+      createDataChannel() { return { readyState: 'connecting', close() {} } }
+      async createOffer() { return { type: 'offer', sdp: 'v=0\r\n' } }
+      async setLocalDescription() {}
+      async setRemoteDescription() {}
+      close() {}
+    }
+    const phases = []
+    const notes = []
+    const directRtc = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b1',
+      getTransport: () => 'webrtc',
+      hasWsRelay: () => false,
+      connectTimeoutMs: 500,
+      onState: p => phases.push(p),
+      onNote: n => notes.push(n),
+      actions: {
+        createRealtimeSession: async () => ({ provider: 'openai', transport: 'webrtc', protocol: 'ga', answerSdp: 'v=0\r\n' }),
+      },
+    })
+    await directRtc.start()
+    assert.equal(phases.at(-1), 'connecting')
+    createdPeer.connectionState = 'failed'
+    createdPeer.onconnectionstatechange?.()
+    assert.equal(phases.at(-1), 'muted', 'direct WebRTC pre-connect failure must exit connecting to muted')
+    assert.ok(stoppedTracks >= 1, 'microphone track must be stopped on direct WebRTC pre-connect failure')
+    assert.ok(closedAudioCtx >= 1, 'AudioContext must be closed on direct WebRTC pre-connect failure')
+    assert.ok(notes.some(n => /failed/i.test(n)))
+    directRtc.stop()
+
+    // 2. Direct OpenAI WebRTC hanging handshake times out cleanly without leaking microphone.
+    const timeoutTracksBefore = stoppedTracks
+    const timeoutPhases = []
+    const hangingRtc = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b1',
+      getTransport: () => 'webrtc',
+      hasWsRelay: () => false,
+      connectTimeoutMs: 35,
+      onState: p => timeoutPhases.push(p),
+      actions: {
+        createRealtimeSession: async () => ({ provider: 'openai', transport: 'webrtc', protocol: 'ga', answerSdp: 'v=0\r\n' }),
+      },
+    })
+    await hangingRtc.start()
+    await new Promise(resolve => setTimeout(resolve, 65))
+    assert.equal(timeoutPhases.at(-1), 'muted', 'hanging direct WebRTC must time out to muted')
+    assert.ok(stoppedTracks > timeoutTracksBefore, 'microphone track must be stopped on WebRTC connect timeout')
+    hangingRtc.stop()
+
+    // 3. Gemini Live PTT: notifyWorkEvent defers while PTT is held, and mute() closes open activityStart with activityEnd.
+    const gem = createRealtimeLiveSession({
+      provider: 'gemini',
+      sessionId: 'b1',
+      getInputMode: () => 'ptt',
+      hasWsRelay: () => true,
+      actions: {
+        createRealtimeSession: async () => ({
+          provider: 'gemini',
+          transport: 'ws',
+          relayPath: LIVE_REALTIME_WS_ROUTE,
+          ticket: 'tkt-gem-ptt',
+          model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+          instructions: 'Hi',
+        }),
+      },
+    })
+    await gem.start()
+    const gws = wsInstances[0]
+    gws.onmessage({ data: JSON.stringify({ setupComplete: {} }) })
+    await tick()
+    assert.equal(gem.beginPushToTalk(), true)
+    assert.ok(gws.sent.some(m => m.realtimeInput?.activityStart), 'activityStart sent on PTT press')
+    const sentCountBeforeNotify = gws.sent.length
+    gem.notifyWorkEvent('Tests passed')
+    assert.equal(
+      gws.sent.slice(sentCountBeforeNotify).some(m => m.clientContent),
+      false,
+      'Gemini notifyWorkEvent must defer while PTT is held',
+    )
+    gem.mute()
+    assert.ok(gws.sent.some(m => m.realtimeInput?.activityEnd), 'mute() while holding Gemini PTT must send activityEnd')
+    gem.stop()
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.window = prevWin
+    globalThis.AudioContext = prevAudioCtx
+    globalThis.RTCPeerConnection = prevRtc
+    globalThis.WebSocket = prevWs
+    globalThis.Audio = prevAudio
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+  }
+
+  // 4. Relay mounted state stays true even if host webServer.registerUpgrade returns undefined.
+  let registered = 0
+  const noDisposerRelay = createLiveRealtimeWsRelay({
+    ctx: {
+      webServer: { registerUpgrade: () => { registered += 1; return undefined } },
+      get: () => undefined,
+    },
+  })
+  assert.equal(noDisposerRelay.register(), true)
+  assert.equal(noDisposerRelay.available(), true)
+  assert.equal(registered, 1)
+  noDisposerRelay.dispose()
+  assert.equal(noDisposerRelay.available(), false)
+})
