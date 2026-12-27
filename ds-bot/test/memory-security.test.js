@@ -5076,3 +5076,126 @@ test('PR4707-R23: mid-turn Owner steer inside an automated internal Watch turn a
   assert.doesNotMatch(prompt, /R23_INTERNAL_WATCH_T2/)
   assert.doesNotMatch(prompt, /R23_TAINTED_REPLY_A2/)
 })
+
+test('PR4707-R24: roomPrompt taints co-round waiting/joining Bot slots whenever unread room.log lines shown to the member include IM/API or untrusted Bot posts', async t => {
+  // End-to-end test via groups.js + memory-review.js:
+  // 1) Owner joins a round whose unread room.log tail includes an IM message (`via: 'telegram'`, `rpcId: 'im:1'`)
+  //    or a Watch-tainted visible `late: true` Bot reply (`trust: 'external_untrusted'`).
+  // 2) When the co-round Bot's slot runs, its delivered `role: 'room'` message MUST carry
+  //    `trust: 'external_untrusted'`, and its outgoing reply in `room.log` MUST carry
+  //    `trust: 'external_untrusted'` so `groupBatch` excludes it!
+  const cleanRoom = {
+    ...TEAM.rooms.r1,
+    mode: 'everyone',
+    sessions: { b2: 'g2', b3: 'g3' },
+    seq: 1,
+    log: [{ seq: 1, who: 'User', text: 'R24 clean baseline' }],
+    seen: { b2: 1, b3: 1 },
+  }
+  const deliveredSources = []
+  const { ctx, rt, call, requests, stop } = start({
+    rooms: { r1: cleanRoom },
+    replies: [JSON.stringify({ changes: [] })],
+    config: { memoryReviewDelayMs: 0 },
+  })
+  t.after(stop)
+  ctx.sessions.flush = async () => {}
+
+  await call('state', {})
+  rt.ledger.open('group-r1')
+  rt.ledger.append('group-r1', { event: 'anchor', from: 1 })
+  await rt.ledger.written?.('group-r1')
+  const room = rt.roomOf('r1')
+  const roomSid = rt.sessionOfRoom(room)
+  const relayTool = rt.teamTools.find(d => d.name === 'group_relay')
+
+  const origDeliver = rt.deliver
+  rt.deliver = async (req) => {
+    deliveredSources.push({ toId: req.toId, trust: req.trust, via: req.via, text: req.text })
+    // Immediately answer the member's roomTurn via rt.finishRoomTurn / roomWaiters so postInRound runs!
+    const res = await origDeliver(req)
+    return res
+  }
+  const emitSessionEvent = (session, event) => {
+    for (const listener of [...(ctx.listeners.get('session/event') ?? [])]) {
+      listener(session, event)
+    }
+  }
+  const g2Agent = {
+    id: 'g2',
+    session: { id: 'g2', snapshotEvents: () => [] },
+    inbox: { nextStep: [], nextTurn: [] },
+    followup(msg) {
+      deliveredSources.push({ toId: 'b2', source: msg.source, text: msg.content?.[0]?.text })
+      const waiter = [...rt.roomWaiters.values()].find(w => w.sessionId === 'g2')
+      if (waiter) {
+        queueMicrotask(() => {
+          emitSessionEvent({ id: 'g2', snapshotEvents: () => [] }, { seq: 10, type: 'turn/start', data: { turn: 1 } })
+          emitSessionEvent({ id: 'g2', snapshotEvents: () => [] }, { seq: 11, type: 'user/message', data: { turn: 1, source: msg.source, content: msg.content } })
+          emitSessionEvent({ id: 'g2', snapshotEvents: () => [] }, { seq: 12, type: 'assistant/message', data: { turn: 1, message: { content: [{ type: 'text', text: 'R24_COROUND_BOT_REPLY_MUST_TAINT' }] } } })
+          emitSessionEvent({ id: 'g2', snapshotEvents: () => [] }, { seq: 13, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+        })
+      }
+    },
+  }
+  // Path A (co-round): IM user message opens Round 1 (seq 2, round.startSeq = 2) mentioning @Coder (b3),
+  // and while Round 1 is running, Owner joins the same round mentioning @Writer (b2) (seq 3).
+  // `b2`'s `current` slice contains seq 2 (IM), so `b2` MUST receive `trust: 'external_untrusted'`!
+  let releaseB3
+  const b3Gate = new Promise((resolve) => { releaseB3 = resolve })
+  const g3Agent = {
+    id: 'g3',
+    session: { id: 'g3', snapshotEvents: () => [] },
+    inbox: { nextStep: [], nextTurn: [] },
+    followup(msg) {
+      deliveredSources.push({ toId: 'b3', source: msg.source, text: msg.content?.[0]?.text })
+      void b3Gate.then(() => {
+        emitSessionEvent({ id: 'g3', snapshotEvents: () => [] }, { seq: 10, type: 'turn/start', data: { turn: 1 } })
+        emitSessionEvent({ id: 'g3', snapshotEvents: () => [] }, { seq: 11, type: 'user/message', data: { turn: 1, source: msg.source, content: msg.content } })
+        emitSessionEvent({ id: 'g3', snapshotEvents: () => [] }, { seq: 12, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'R24_B3_IM_REPLY' }] } } })
+        emitSessionEvent({ id: 'g3', snapshotEvents: () => [] }, { seq: 13, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+      })
+    },
+  }
+  const origResolve = rt.resolveAgent
+  rt.resolveAgent = async (sid) => (sid === 'g2' ? g2Agent : sid === 'g3' ? g3Agent : origResolve(sid))
+
+  emitSessionEvent({ id: roomSid, snapshotEvents: () => [] }, {
+    seq: 20,
+    type: 'user/message',
+    data: { source: { kind: 'user', rpcId: 'im:tg:99' }, content: [{ type: 'text', text: '@Coder R24_IM_INJECTION_OPENING' }] },
+  })
+  const relayPromise = relayTool.execute({}, { agent: { id: roomSid, inbox: { nextStep: [], nextTurn: [] } }, callId: 'r24-relay-1', signal: new AbortController().signal })
+  const waitB3Deadline = Date.now() + 5_000
+  while (!deliveredSources.some(d => d.toId === 'b3' && d.source?.role === 'room') && Date.now() < waitB3Deadline) {
+    await new Promise(r => setTimeout(r, 20))
+  }
+  // While b3 is still running in Round 1, Owner joins the SAME round addressing @Writer (b2):
+  emitSessionEvent({ id: roomSid, snapshotEvents: () => [] }, {
+    seq: 21,
+    type: 'user/message',
+    data: { source: { kind: 'user' }, content: [{ type: 'text', text: '@Writer R24_OWNER_FOLLOWUP' }] },
+  })
+  await relayTool.execute({}, { agent: { id: roomSid, inbox: { nextStep: [], nextTurn: [] } }, callId: 'r24-relay-2', signal: new AbortController().signal })
+  releaseB3()
+  await relayPromise
+
+  // Wait for round to finish and b2's reply to land in room.log
+  const deadline = Date.now() + 5_000
+  while (!room.log.some(l => l.text?.includes('R24_COROUND_BOT_REPLY_MUST_TAINT')) && Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 20))
+  }
+  const b2Delivered = deliveredSources.find(d => d.toId === 'b2' && d.source?.role === 'room')
+  assert.equal(b2Delivered?.source?.trust, 'external_untrusted', 'co-round Bot whose roomPrompt includes current-round IM line must receive trust=external_untrusted')
+  const b2Reply = room.log.find(l => l.text?.includes('R24_COROUND_BOT_REPLY_MUST_TAINT'))
+  assert.equal(b2Reply?.trust, 'external_untrusted', 'co-round Bot reply after reading current-round IM line must be stamped trust=external_untrusted in room.log')
+
+  // Verify groupBatch excludes the IM injection, b3's IM reply, and b2's co-round tainted reply while keeping Owner text
+  await idleReview(ctx, call, 'g3')
+  assert.equal(requests.length, 1)
+  const groupPrompt = requests[0].messages[0].content[0].text
+  assert.match(groupPrompt, /R24_OWNER_FOLLOWUP/)
+  assert.doesNotMatch(groupPrompt, /R24_IM_INJECTION_OPENING/)
+  assert.doesNotMatch(groupPrompt, /R24_B3_IM_REPLY/)
+  assert.doesNotMatch(groupPrompt, /R24_COROUND_BOT_REPLY_MUST_TAINT/)
+})

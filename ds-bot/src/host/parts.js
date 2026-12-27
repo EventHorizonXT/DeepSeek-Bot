@@ -1401,12 +1401,13 @@ export function install(rt) {
       }
       const source = event.data?.source
       const rpcId = typeof source?.rpcId === 'string' ? source.rpcId : ''
+      const hasExternalRpcId = rpcId.startsWith('im:') || rpcId.startsWith('api:')
       const externalTrust = source?.trust === 'external'
         || source?.trust === 'external_untrusted'
-        || (source?.role === 'event' && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined))
-        || (source?.silent === true && (source?.contextId !== undefined || source?.contextClaimId !== undefined) && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined))
-      const hasExternalOrigin = source?.via !== undefined || source?.imOrigin !== undefined || entry.via !== undefined
-      const externalUser = entry.who === 'user' && (rpcId.startsWith('im:') || rpcId.startsWith('api:') || hasExternalOrigin || externalTrust)
+        || (source?.role === 'event' && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined || hasExternalRpcId))
+        || (source?.silent === true && (source?.contextId !== undefined || source?.contextClaimId !== undefined) && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined || hasExternalRpcId))
+      const hasExternalOrigin = source?.via !== undefined || source?.imOrigin !== undefined || entry.via !== undefined || hasExternalRpcId
+      const externalUser = entry.who === 'user' && (hasExternalOrigin || externalTrust)
       const externalRelay = entry.who === 'bot' && (hasExternalOrigin || externalTrust)
       const internalEvent = entry.who === 'bot'
         && entry.keepAnswers
@@ -1415,6 +1416,7 @@ export function install(rt) {
         && source?.silent !== true
         && source?.via === undefined
         && source?.imOrigin === undefined
+        && !hasExternalRpcId
       const external = externalUser || externalRelay
       const attachments = event.type === 'user/message' ? countMessageAttachments([{ content: event.data?.content }]) : 0
       const line = entry.text !== ''

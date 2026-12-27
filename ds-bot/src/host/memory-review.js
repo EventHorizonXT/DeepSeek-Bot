@@ -168,22 +168,26 @@ export function installReview(rt, memory) {
   // token any program on the machine can hold. A missing or foreign rpcId is the
   // composer's own: card answers and phone-link sends go through the same
   // api/bot channel as the composer's typing.
+  const hasExternalRpcId = (source) => {
+    const rpcId = typeof source?.rpcId === 'string' ? source.rpcId : ''
+    return rpcId.startsWith('im:') || rpcId.startsWith('api:')
+  }
   const isUntrustedEventSource = (source) => source?.trust === 'external'
     || source?.trust === 'external_untrusted'
-    || (source?.role === 'event' && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined))
-    || (source?.silent === true && (source?.contextId !== undefined || source?.contextClaimId !== undefined) && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined))
+    || (source?.role === 'event' && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined || hasExternalRpcId(source)))
+    || (source?.silent === true && (source?.contextId !== undefined || source?.contextClaimId !== undefined) && (source?.trust !== 'internal' || source?.via !== undefined || source?.imOrigin !== undefined || hasExternalRpcId(source)))
   const isInternalEventSource = source => source?.role === 'event'
     && source?.trust === 'internal'
     && source?.silent !== true
     && source?.via === undefined
     && source?.imOrigin === undefined
+    && !hasExternalRpcId(source)
 
   const trustOf = (who, source) => {
     if (isUntrustedEventSource(source)) return 'external'
-    if (source?.imOrigin !== undefined || source?.via !== undefined) return 'external'
+    if (source?.imOrigin !== undefined || source?.via !== undefined || hasExternalRpcId(source)) return 'external'
     if (who !== 'user') return 'bot'
-    const rpcId = typeof source?.rpcId === 'string' ? source.rpcId : ''
-    return rpcId.startsWith('im:') || rpcId.startsWith('api:') ? 'external' : 'owner'
+    return 'owner'
   }
 
   // What one part says, newest first, with each line's trust beside it. This is

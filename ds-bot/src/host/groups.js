@@ -8415,6 +8415,11 @@ export function install(rt) {
       footer,
     ].filter(Boolean).join('\n\n')
     const shown = [...earlier, ...owed.flatMap(result => result.line ?? []), ...current]
+    // Taint this member's slot whenever ANY line delivered for THIS round (`current`) or
+    // `owed` child results is untrusted (covering co-round IM/API posts and Watch-tainted
+    // visible `late`/`progress` Bot replies without tainting subsequent clean Owner rounds
+    // whose only untrusted entry sits in `earlier` from a prior completed round).
+    const promptUntrusted = [...owed.flatMap(result => result.line ?? []), ...current].some(line => isUntrustedRoomPost(line))
     // If this turn's prompt is already delivering the text of an uncompleted pending ledger
     // dispatch addressed to `member` (e.g. a concurrent message B's turn picked up an earlier
     // recovered message A via `unseenWindow`), bind that seq to `slot.ledgerDispatchSeqs` so
@@ -8478,7 +8483,7 @@ export function install(rt) {
         }
       }
     }
-    return { text, images: shown.flatMap(line => line.images ?? []), files, meta: nextMeta, seenSnapshot }
+    return { text, images: shown.flatMap(line => line.images ?? []), files, meta: nextMeta, seenSnapshot, ...(promptUntrusted ? { untrusted: true } : {}) }
   }
 
   async function finishedLines(room, slot) {
@@ -9706,6 +9711,7 @@ export function install(rt) {
         ? { names: [...(slot.finished.names ?? [])], results: [...(slot.finished.results ?? [])] }
         : undefined
       const prompt = await roomPrompt(room, member, round, slot, await finishedLines(room, slot), session.id)
+      if (prompt.untrusted === true) slot.trust = 'external_untrusted'
       round.shown?.push(member.id)
       const text = session.brief === undefined ? prompt.text : `${session.brief}\n\n${prompt.text}`
       const said = []
