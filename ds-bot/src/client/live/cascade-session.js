@@ -398,6 +398,9 @@ export function createCascadeLiveSession({
             }
           } else if (replySilenced && silencedAttemptId === incomingId && !covered) {
             armZeroTextSilence(incomingId)
+            // One-shot zero-text silence debt now owns suppression so a strictly newer
+            // non-streamed (turn, step) reply is not additionally trapped by replySilenced.
+            replySilenced = false
           }
         }
         return
@@ -631,7 +634,7 @@ export function createCascadeLiveSession({
       const activeClean = activeReplyTurn ? plainSpeakableText(lastStreamRaw) : ''
       const belongsToCurrent = Boolean(cleanPreview) && (
         (activeClean && (cleanPreview.startsWith(activeClean) || activeClean.includes(cleanPreview)))
-        || (streamedCoverText && (streamedCoverText.includes(canonicalPreview) || canonicalPreview.startsWith(streamedCoverText)))
+        || (Boolean(canonicalPreview) && Boolean(streamedCoverText) && (streamedCoverText.includes(canonicalPreview) || canonicalPreview.startsWith(streamedCoverText)))
       )
       // Causality guard: if a bot message strictly predates the latest committed user
       // message in the session log while a prior attempt was retired/silenced, swallow it
@@ -687,31 +690,35 @@ export function createCascadeLiveSession({
           }
         }
       }
-      if (
-        pendingZeroTextSilence
-        && steerUserMessageSeq !== null
-        && msgSeq !== null
-        && msgSeq > steerUserMessageSeq
-      ) {
-        // Release pendingZeroTextSilence on an unattributed post-steer bot message only
-        // when turn/step provenance proves it is strictly newer than the retired zero-text
-        // attempt (or when the retired attempt carried no turn metadata at all on legacy
-        // turnless feeds). Otherwise fail closed and keep the silence debt latched.
+      if (pendingZeroTextSilence) {
+        // Release pendingZeroTextSilence on an unattributed bot message when (turn, step)
+        // provenance proves it is strictly newer than the retired zero-text attempt (even
+        // after mute/interrupt/Read-Aloud suspend with no steer user message), or after a
+        // steer user message on legacy turnless/stepless feeds. Otherwise fail closed.
         const retiredTurn = pendingZeroTextMeta.turn
         const retiredStep = pendingZeroTextMeta.step
-        const provablyNewer = retiredTurn === null
-          ? true
-          : (
+        const afterSteer = steerUserMessageSeq !== null && msgSeq !== null && msgSeq > steerUserMessageSeq
+        const provablyNewer = retiredTurn !== null
+          ? (
               msgTurn !== null
               && (
                 msgTurn > retiredTurn
-                || (msgTurn === retiredTurn && msgStep !== null && (retiredStep === null || msgStep > retiredStep))
+                || (
+                  msgTurn === retiredTurn
+                  && msgStep !== null
+                  && (retiredStep !== null ? msgStep > retiredStep : afterSteer)
+                )
               )
             )
+          : afterSteer
         if (provablyNewer) {
           clearZeroTextSilence()
           steerUserMessageSeq = null
           sawSteerUserMessage = false
+          replySilenced = false
+          awaitingNewAttempt = false
+          silencedAttemptId = null
+          silencedCoverText = ''
         }
       }
       if (pendingZeroTextSilence && !belongsToCurrent && (itemAttemptId === null || itemAttemptId === silencedAttemptId)) {
@@ -736,7 +743,17 @@ export function createCascadeLiveSession({
       clearZeroTextSilence()
       streamInFlight = false
       lastStreamRaw = ''
-      const matchesSilencedAttempt = itemAttemptId === null || itemAttemptId === silencedAttemptId
+      const silencedMeta = silencedAttemptId !== null ? retiredAttempts.get(silencedAttemptId) : null
+      const strictlyNewerThanSilenced = itemAttemptId === null
+        && silencedMeta !== null
+        && silencedMeta !== undefined
+        && silencedMeta.turn !== null
+        && msgTurn !== null
+        && (
+          msgTurn > silencedMeta.turn
+          || (msgTurn === silencedMeta.turn && silencedMeta.step !== null && msgStep !== null && msgStep > silencedMeta.step)
+        )
+      const matchesSilencedAttempt = (itemAttemptId === null && !strictlyNewerThanSilenced) || itemAttemptId === silencedAttemptId
       if (awaitingNewAttempt) {
         if (matchesSilencedAttempt) {
           // Consume the settled message of the interrupted Turn 1 silently without

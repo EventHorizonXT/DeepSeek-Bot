@@ -8,7 +8,16 @@ import type { Token, Tokens } from 'marked'
 import { checkShownView, compileDeepUiLang } from '../../../../ds-bot/src/deep-view/core-lite.js'
 import { isDeepViewFenceLanguage, isDeepViewHtmlFenceLanguage } from '../../../../ds-bot/src/deep-view/fence-languages.js'
 import { useTeam } from '../../team/context.tsx'
-import { fetchMarkdownImage, markdownImageCache, photoFromCachedImage, retainImageEntry, type CachedImage } from '../../team/image-cache.ts'
+import {
+  fetchMarkdownImage,
+  getImageCacheGeneration,
+  isImageCacheInvalidatedError,
+  markdownImageCache,
+  photoFromCachedImage,
+  retainImageEntry,
+  subscribeImageCacheGeneration,
+  type CachedImage,
+} from '../../team/image-cache.ts'
 import { t } from '../../ui/i18n.ts'
 import { MONO, radius, type as typeScale, type Palette } from '../../ui/tokens.ts'
 import { photoFromDataUri, photoUri, type PhotoUnavailable } from '../../team/photo-bytes.ts'
@@ -366,14 +375,16 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
   const [aspect, setAspect] = useState<number>(16 / 9)
   const [open, setOpen] = useState(false)
   const [epoch, setEpoch] = useState(mdImageEpoch)
+  const [cacheGen, setCacheGen] = useState(getImageCacheGeneration)
   const lastKeyRef = useRef(cacheKey)
   const insets = useSafeAreaInsets()
 
   // Hold Web Blob URLs alive while this image is mounted, even if LRU evicts them.
   useEffect(() => retainImageEntry(loaded), [loaded])
   useEffect(() => retainImageEntry(fullLoaded), [fullLoaded])
-  // Drop stale lightbox full-res URI whenever the underlying file rev updates.
-  useEffect(() => { setFullLoaded(null) }, [loaded?.rev, cacheKey])
+  useEffect(() => subscribeImageCacheGeneration(setCacheGen), [])
+  // Drop stale lightbox full-res URI whenever the underlying file rev or cache generation updates.
+  useEffect(() => { setFullLoaded(null) }, [loaded?.rev, cacheKey, cacheGen])
 
   useEffect(() => {
     const sync = (next: number) => setEpoch(next)
@@ -406,7 +417,7 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
         setLoaded(prev => (prev?.rev !== undefined && prev.rev === entry.rev && prev.uri === entry.uri && prev.svg === entry.svg ? prev : entry))
       })
       .catch((err: unknown) => {
-        if (!active) return
+        if (!active || isImageCacheInvalidatedError(err)) return
         const code = (err as { code?: string })?.code
         if (code === 'bot/not-found' || code === 'bot/forbidden' || code === 'bot/invalid' || code === 'bot/refused') {
           setLoaded(null)
@@ -416,7 +427,7 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
         if (markdownImageCache.get(cacheKey) === undefined) setFailed(true)
       })
     return () => { active = false }
-  }, [call, callBinary, cacheKey, href, remote, remoteEntry, sessionId, botId, epoch])
+  }, [call, callBinary, cacheKey, href, remote, remoteEntry, sessionId, botId, epoch, cacheGen])
 
   // Load full-resolution image lazily only when the user opens the lightbox.
   useEffect(() => {
@@ -428,7 +439,7 @@ function MarkdownImage({ href, alt, linkHref, p, ink, sessionId, botId }: {
       })
       .catch(() => {})
     return () => { active = false }
-  }, [open, remote, sessionId, href, botId, loaded?.isPreview, loaded?.rev, call, callBinary, cacheKey])
+  }, [open, remote, sessionId, href, botId, loaded?.isPreview, loaded?.rev, call, callBinary, cacheKey, cacheGen])
 
   const shownEntry = remote ? remoteEntry : loaded
   const hasLink = linkHref !== undefined && /^https?:\/\//i.test(linkHref)

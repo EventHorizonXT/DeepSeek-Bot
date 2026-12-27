@@ -13,6 +13,7 @@ import {
   previewImageCache,
   retainImageEntry,
   subscribeImageCacheGeneration,
+  type CachedImage,
 } from './image-cache.ts'
 
 test('fetchChatImage deduplicates concurrent requests, bounds concurrency to 3, and caches binary responses', async () => {
@@ -373,13 +374,12 @@ test('clearAllImageCaches invalidates in-flight markdown and chat image fetches 
     assert.equal(mdCalls, 2)
     assert.equal(freshMd?.rev, 'rev-fresh')
 
-    // Now resolve the stale pre-clear RPCs: markdown returns null, chat rejects with CACHE_INVALIDATED
-    // (never resolving undefined or a stale data: URI), and neither may overwrite caches.
+    // Now resolve the stale pre-clear RPCs: BOTH markdown and chat reject with CACHE_INVALIDATED
+    // (never resolving null/undefined or a stale data: URI), and neither may overwrite caches.
     releaseMd()
     releaseChat()
-    const staleMd = await mdPending
+    await assert.rejects(mdPending, isImageCacheInvalidatedError, 'stale pre-clear fetchMarkdownImage must reject with CACHE_INVALIDATED')
     await assert.rejects(chatPending, isImageCacheInvalidatedError, 'stale pre-clear fetchChatImage must reject with CACHE_INVALIDATED')
-    assert.equal(staleMd, null, 'stale pre-clear markdown fetch must return null')
     assert.equal(markdownImageCache.get('s-gen::./shot.png')?.rev, 'rev-fresh', 'stale markdown fetch must not overwrite fresh cache entry')
     assert.equal(previewImageCache.get('s-gen:att-gen'), undefined, 'stale chat fetch must not repopulate cleared cache')
     assert.deepEqual(revoked, [])
@@ -524,6 +524,99 @@ test('fetchChatImageEntry holds handoff ref across concurrent Web LRU eviction a
     assert.equal(revoked.includes(mdSeenUri!), false, 'retained markdown Blob URL must not revoke while held')
     mdRelease!()
     assert.equal(revoked.includes(mdSeenUri!), true, 'evicted markdown Blob URL must revoke once caller releases')
+
+    // 4. Reused cached Blob URL entries returned from fetchMarkdownImage (unchanged:true,
+    //    fullResBefore, and fullResAfter) must also hold the handoff ref across concurrent
+    //    eviction / clearAllImageCaches() until caller .then() runs retainImageEntry.
+    for (const mode of ['unchanged', 'fullResBefore', 'fullResAfter'] as const) {
+      clearAllImageCaches()
+      revoked.length = 0
+      const reusedKey = `s-reuse::./${mode}.png`
+      const reusedUri = `blob:reused-${mode}`
+      const reusedEntry: CachedImage = {
+        uri: reusedUri,
+        mime: 'image/png',
+        rev: 'rev-same',
+        isPreview: false,
+        bytes: 16,
+        objectUrl: true,
+        at: Date.now() - 120_000,
+      }
+      if (mode !== 'fullResAfter') markdownImageCache.set(reusedKey, reusedEntry)
+
+      let releaseChunk1!: () => void
+      const waitChunk1 = new Promise<void>(resolve => { releaseChunk1 = resolve })
+      const p = fetchMarkdownImage(
+        async (_ep, payload) => {
+          const req = payload as { knownRev?: string; offset?: number }
+          if (mode === 'unchanged') {
+            assert.equal(req.knownRev, 'rev-same')
+            return { unchanged: true, rev: 'rev-same' }
+          }
+          if (mode === 'fullResBefore') {
+            return { mime: 'image/png', preview: true, rev: 'rev-same:p', bytes: Buffer.from([1, 2]).toString('base64') }
+          }
+          if (req.offset === undefined) {
+            return { mime: 'image/png', preview: true, rev: 'rev-same:p', bytes: Buffer.from([1, 2]).toString('base64'), nextOffset: 2, done: false }
+          }
+          await waitChunk1
+          return { mime: 'image/png', preview: true, rev: 'rev-same:p', bytes: Buffer.from([3, 4]).toString('base64'), nextOffset: 4, done: true }
+        },
+        undefined,
+        { sessionId: 's-reuse', path: `./${mode}.png`, preview: mode !== 'unchanged', ...(mode === 'unchanged' ? { knownRev: 'rev-same' } : {}) },
+        reusedKey,
+      )
+
+      if (mode === 'fullResAfter') {
+        // Let chunk 0 finish while full-res is absent, then populate full-res before chunk 1 resolves.
+        await new Promise(resolve => setTimeout(resolve, 5))
+        markdownImageCache.set(reusedKey, reusedEntry)
+        releaseChunk1()
+      }
+
+      // Trigger eviction strictly after the inner fetch resolves? Attach a microtask flood right as
+      // the promise settles by racing LRU eviction after runOnce completes: flood cache immediately
+      // once the RPC resolves so refCount === 0 would immediately revoke if handoff were missing.
+      let seenReusedUri: string | undefined
+      let reuseRelease: (() => void) | undefined
+      const origGet = markdownImageCache.get.bind(markdownImageCache)
+      let evictedInFlight = false
+      ;(markdownImageCache as { get: typeof markdownImageCache.get }).get = (k) => {
+        const res = origGet(k)
+        if (k === reusedKey && res === reusedEntry && !evictedInFlight) {
+          evictedInFlight = true
+          // Queue LRU eviction on next microtask right after handoff(reusedEntry) runs
+          // and before caller .then() can settle if handoff wasn't held.
+          queueMicrotask(() => {
+            for (let i = 1; i <= 64; i += 1) {
+              markdownImageCache.set(`s-reuse::./flood-${mode}-${i}.png`, {
+                uri: `blob:reuse-flood-${mode}-${i}`,
+                mime: 'image/png',
+                bytes: 16,
+                objectUrl: true,
+                isPreview: false,
+                at: Date.now(),
+              })
+            }
+          })
+        }
+        return res
+      }
+      try {
+        await p.then((entry) => {
+          seenReusedUri = entry?.uri
+          reuseRelease = retainImageEntry(entry)
+        })
+      } finally {
+        ;(markdownImageCache as { get: typeof markdownImageCache.get }).get = origGet
+      }
+      assert.equal(evictedInFlight, true, `${mode}: reuse path must hit cache`)
+      assert.equal(seenReusedUri, reusedUri, `${mode}: reused Blob URL must stay live across concurrent LRU eviction`)
+      await new Promise(resolve => setTimeout(resolve, 5))
+      assert.equal(revoked.includes(reusedUri), false, `${mode}: retained reused Blob URL must not revoke while held`)
+      reuseRelease!()
+      assert.equal(revoked.includes(reusedUri), true, `${mode}: evicted reused Blob URL must revoke once caller releases`)
+    }
   } finally {
     unsub()
     URL.createObjectURL = origCreate

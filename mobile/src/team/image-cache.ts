@@ -315,7 +315,19 @@ export function fetchChatImageEntry(
   const cache = preview ? previewImageCache : originalImageCache
   const cacheKey = `${sessionId}:${attachmentId}`
   const hit = cache.get(cacheKey)
-  if (hit?.uri !== undefined) return Promise.resolve(hit)
+  if (hit?.uri !== undefined) {
+    if (!hit.objectUrl) return Promise.resolve(hit)
+    let releaseHit: (() => void) | undefined = retainImageEntry(hit)
+    const resolved = Promise.resolve(hit)
+    const clearHitHandoff = () => {
+      if (releaseHit === undefined) return
+      const release = releaseHit
+      releaseHit = undefined
+      release()
+    }
+    void resolved.then(() => { queueMicrotask(clearHitHandoff) }, clearHitHandoff)
+    return resolved
+  }
 
   const flightKey = `${preview ? 'p' : 'o'}:${cacheKey}`
   const existing = inFlightImages.get(flightKey)
@@ -442,24 +454,31 @@ export function fetchMarkdownImage(
 
   const ownGen = cacheGen
   let releaseHandoff: (() => void) | undefined
+  // Hold a brief handoff reference across promise settlement so concurrent LRU eviction
+  // or cache clears cannot revoke a Blob URL (newly allocated or reused) before callers'
+  // `.then()` runs `retainImageEntry`.
+  const handoff = (entry: CachedImage): CachedImage => {
+    if (entry.objectUrl) releaseHandoff = retainImageEntry(entry)
+    return entry
+  }
   const promise = runBounded(async () => {
     let { meta, rawBinary } = await runOnce(params.knownRev)
-    if (ownGen !== cacheGen) return null
+    if (ownGen !== cacheGen) throw new ImageCacheInvalidatedError()
     let cached = markdownImageCache.get(cacheKey)
     // If the cached entry was LRU-evicted while our conditional request was in flight,
     // re-fetch once without knownRev so we never turn an unchanged response into a broken image.
     if (meta.unchanged === true && cached === undefined && params.knownRev !== undefined) {
       const retried = await runOnce(undefined)
-      if (ownGen !== cacheGen) return null
+      if (ownGen !== cacheGen) throw new ImageCacheInvalidatedError()
       meta = retried.meta
       rawBinary = retried.rawBinary
       cached = markdownImageCache.get(cacheKey)
     }
-    if (meta.unchanged === true && cached !== undefined) {
+    if (meta.unchanged === true && cached !== undefined && (cached.uri !== undefined || cached.svg !== undefined)) {
       // Mutate in place so refCount ownership on the existing Blob URL entry stays unified.
       cached.rev = meta.rev ?? cached.rev
       cached.at = Date.now()
-      return cached
+      return handoff(cached)
     }
 
     const mime = meta.mime ?? 'image/png'
@@ -483,16 +502,16 @@ export function fetchMarkdownImage(
     // If a full-res copy is already cached and this was only a preview request with same rev,
     // reuse it without leaking a Blob URL or reading remaining chunks unnecessarily.
     const fullResBefore = reusableFullRes(markdownImageCache.get(cacheKey))
-    if (fullResBefore !== undefined) return fullResBefore
+    if (fullResBefore !== undefined) return handoff(fullResBefore)
 
     let fullBytes: Uint8Array | undefined
     if (meta.done === false && typeof meta.nextOffset === 'number') {
       fullBytes = await readRemainingImageChunks('markdown-image', 'bytes', basePayload, meta, rawBinary, call, callBinary)
-      if (ownGen !== cacheGen) return null
+      if (ownGen !== cacheGen) throw new ImageCacheInvalidatedError()
       // A concurrent full-res fetch may have completed while remaining chunks were streaming;
       // re-check before decoding or allocating/overwriting a Blob URL in the cache.
       const fullResAfter = reusableFullRes(markdownImageCache.get(cacheKey))
-      if (fullResAfter !== undefined) return fullResAfter
+      if (fullResAfter !== undefined) return handoff(fullResAfter)
     }
 
     if (mime === 'image/svg+xml') {
@@ -505,7 +524,7 @@ export function fetchMarkdownImage(
       if (svgBytes === undefined) return null
       const svg = new TextDecoder().decode(svgBytes)
       const entry: CachedImage = { svg, mime, rev: meta.rev, isPreview: false, bytes: svg.length, objectUrl: false, at: Date.now() }
-      if (ownGen !== cacheGen) return null
+      if (ownGen !== cacheGen) throw new ImageCacheInvalidatedError()
       markdownImageCache.set(cacheKey, entry)
       return entry
     }
@@ -533,11 +552,9 @@ export function fetchMarkdownImage(
     if (ownGen !== cacheGen) {
       revokeNow(entry)
       entry.uri = undefined
-      return null
+      throw new ImageCacheInvalidatedError()
     }
-    // Hold a brief handoff reference across promise settlement so concurrent LRU eviction
-    // cannot revoke a newly created Blob URL before callers' `.then()` runs `retainImageEntry`.
-    if (entry.objectUrl) releaseHandoff = retainImageEntry(entry)
+    handoff(entry)
     markdownImageCache.set(cacheKey, entry)
     return entry
   }).finally(() => {

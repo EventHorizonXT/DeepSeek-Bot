@@ -108,16 +108,16 @@ function resolveProviderKeySpec(ctx, { providerIds, defaultRefs, officialOrigin,
     const profile = sections && Array.isArray(entry.settingsPath)
       ? entry.settingsPath.reduce((val, k) => val?.[k], sections.get(entry.settingsNs)?.value)
       : undefined
-    const hasConfiguredProfile = profile !== undefined && profile !== null && typeof profile === 'object'
-    const explicitKeyRef = isRef(profile?.apiKeyEnv) ? profile.apiKeyEnv : null
+    const profileObj = profile !== undefined && profile !== null && typeof profile === 'object' ? profile : undefined
+    const explicitKeyRef = isRef(profileObj?.apiKeyEnv) ? profileObj.apiKeyEnv : null
 
     const envUrlNames = [...toStringList(entry.baseURLEnv), ...baseUrlEnvList]
     const envBase = envUrlNames
       .map(name => envGet(name))
       .find(val => typeof val === 'string' && val.trim() !== '')
-    const profileBase = typeof profile?.baseURL === 'string' && profile.baseURL.trim() !== ''
-      ? profile.baseURL.trim()
-      : (typeof profile?.baseUrl === 'string' && profile.baseUrl.trim() !== '' ? profile.baseUrl.trim() : undefined)
+    const profileBase = typeof profileObj?.baseURL === 'string' && profileObj.baseURL.trim() !== ''
+      ? profileObj.baseURL.trim()
+      : (typeof profileObj?.baseUrl === 'string' && profileObj.baseUrl.trim() !== '' ? profileObj.baseUrl.trim() : undefined)
     const entryDefaultBase = typeof entry.defaultBaseURL === 'string' && entry.defaultBaseURL.trim() !== ''
       ? entry.defaultBaseURL.trim()
       : (typeof entry.defaultBaseUrl === 'string' && entry.defaultBaseUrl.trim() !== '' ? entry.defaultBaseUrl.trim() : undefined)
@@ -138,6 +138,7 @@ function resolveProviderKeySpec(ctx, { providerIds, defaultRefs, officialOrigin,
       }
       continue
     }
+    if (profileObj?.enabled === false) continue
     if (explicitKeyRef) {
       if (!explicitOfficialRefs.includes(explicitKeyRef)) explicitOfficialRefs.push(explicitKeyRef)
       // Without an explicit profile.baseURL, the route depends on env base URL layers
@@ -147,7 +148,9 @@ function resolveProviderKeySpec(ctx, { providerIds, defaultRefs, officialOrigin,
       if (profileBase === undefined && !explicitEnvBaseRefs.includes(explicitKeyRef)) {
         explicitEnvBaseRefs.push(explicitKeyRef)
       }
-    } else if (hasConfiguredProfile) {
+    } else if (profileBase !== undefined && originOf(profileBase) === officialOrigin) {
+      // Require an explicit official profile endpoint (not a bare `{}` or schema-default
+      // placeholder) before treating the profile as claiming default official credentials.
       sawDefaultOfficialProfile = true
     }
   }
@@ -232,14 +235,18 @@ function resolveProviderKeySpec(ctx, { providerIds, defaultRefs, officialOrigin,
       const origin = originOf(value)
       return origin !== undefined && origin !== officialOrigin
     }))
+  const winningGatewayEnvName = allEnvUrlNames.find((name) => {
+    const origin = originOf(envGet(name))
+    return origin !== undefined && origin !== officialOrigin
+  })
   const envGatewayActive = gatewayEnvName !== undefined
   if (envGatewayActive) {
     for (const ref of [...defaultRefs, ...explicitEnvBaseRefs]) blockedEnvRefs.add(ref)
   }
-  if (envGatewayActive && !sawDefaultOfficialProfile && !explicitUsesDefault) {
+  if (winningGatewayEnvName !== undefined && !sawDefaultOfficialProfile && !explicitUsesDefault) {
     for (const ref of defaultRefs) blockedRefs.add(ref)
     if (!blockReason) {
-      blockReason = `${gatewayEnvName} points to a custom gateway; official Realtime requires an official API key.`
+      blockReason = `${winningGatewayEnvName} points to a custom gateway; official Realtime requires an official API key.`
     }
   }
 

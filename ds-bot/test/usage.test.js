@@ -191,7 +191,13 @@ function start(home, { listedExtra, logsExtra, subagentsExtra, background = fals
   const pages = []
   const warnings = []
   const ctx = fakeContext()
-  ctx.logger.warn = (template, ...args) => warnings.push([template, ...args])
+  ctx.logger.warn = (template, ...args) => {
+    const text = [template, ...args].map(v => String(v ?? '')).join(' ')
+    // Headless Linux environments without Chromium log a startup browser-slot fallback
+    // unrelated to usage ledger diagnostics.
+    if (text.includes('plugin slot browser fell back')) return
+    warnings.push([template, ...args])
+  }
   ctx.sessionController = {
     list: async () => ({ items: [
       { sessionId: 's-x', projections: { kind: 'cached', asOfSeq: 1, values: {} } },

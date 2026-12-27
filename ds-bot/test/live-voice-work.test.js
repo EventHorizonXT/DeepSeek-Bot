@@ -6467,3 +6467,130 @@ test('Cascade retired stream phase:end clears activeAttemptId so next attempt ph
     if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
   }
 })
+
+test('Cascade interrupting, muting, or Read-Aloud-suspending a zero-text step does not swallow strictly newer non-streamed replies', async () => {
+  setupAudioEnv()
+  const prevWin = globalThis.window
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevDsBotApp = globalThis.dsBotApp
+  delete globalThis.dsBotApp
+
+  class FakeRecognition { start() {} stop() {} abort() {} }
+  globalThis.window = { SpeechRecognition: FakeRecognition }
+  Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true })
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+
+  try {
+    for (const trigger of ['interrupt', 'mute', 'suspend']) {
+      const streamListeners = new Set()
+      const spoken = []
+      const session = createCascadeLiveSession({
+        sessionId: `b-zts-${trigger}`,
+        actions: {
+          send: async () => {},
+          synthesizeSpeech: async ({ text }) => { spoken.push(text); return clip() },
+          watchStream: (_sid, fn) => { streamListeners.add(fn); return () => streamListeners.delete(fn) },
+        },
+        getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+        getRunning: () => true,
+      })
+      const emit = (ev, data) => { for (const fn of streamListeners) fn(ev, data) }
+      await session.start()
+
+      // 1. Turn 1 Step 0 starts streaming with zero text (e.g. tool-call step), then user
+      //    interrupts / mutes / plays Read Aloud, and Step 0 ends with zero text.
+      emit('stream', { sessionId: `b-zts-${trigger}`, attemptId: 'att-0', phase: 'start', turn: 1, step: 0 })
+      if (trigger === 'interrupt') {
+        session.interrupt()
+      } else if (trigger === 'mute') {
+        session.mute()
+      } else {
+        speechController.toggleMessage({
+          key: `m:zts-${trigger}`,
+          text: 'Read aloud interrupts.',
+          prefs: { deepseekServices: { tts: 'deepseek', voice: 'stella' } },
+          synthesizeSpeech: async () => clip(),
+        })
+        await tick()
+      }
+      emit('stream', { sessionId: `b-zts-${trigger}`, attemptId: 'att-0', phase: 'end', turn: 1, step: 0 })
+      session.syncRunning(false)
+      if (trigger === 'mute') session.unmute()
+      if (trigger === 'suspend') {
+        FakeAudio.all.at(-1)?.end()
+        await tick()
+      }
+      await tick()
+
+      // 2. Real reply arrives non-streamed (attemptId omitted) on Turn 1 Step 1 -> MUST speak!
+      emit('message', {
+        sessionId: `b-zts-${trigger}`,
+        item: { kind: 'bot', seq: 12, turn: 1, step: 1, text: 'Build succeeded with zero errors.' },
+      })
+      await tick()
+      assert.deepEqual(
+        spoken,
+        ['Build succeeded with zero errors.'],
+        `${trigger}: strictly newer non-streamed (turn:1, step:1) reply must be spoken`,
+      )
+      while (FakeAudio.all.some(a => !a.paused)) {
+        FakeAudio.all.find(a => !a.paused)?.end()
+        await tick()
+      }
+
+      // 3. Same-turn/same-step stale settled message (turn: 2, step: 0) after interrupting zero-text
+      //    step (turn: 2, step: 0) MUST still be swallowed, while Turn 3 Step 0 speaks!
+      spoken.length = 0
+      emit('stream', { sessionId: `b-zts-${trigger}`, attemptId: 'att-t2', phase: 'start', turn: 2, step: 0 })
+      session.interrupt()
+      emit('stream', { sessionId: `b-zts-${trigger}`, attemptId: 'att-t2', phase: 'end', turn: 2, step: 0 })
+      emit('message', {
+        sessionId: `b-zts-${trigger}`,
+        item: { kind: 'bot', seq: 20, turn: 2, step: 0, text: 'Stale interrupted step zero.' },
+      })
+      await tick()
+      assert.deepEqual(spoken, [], `${trigger}: stale (turn:2, step:0) settled reply must stay swallowed`)
+
+      emit('stream', { sessionId: `b-zts-${trigger}`, attemptId: 'att-t2b', phase: 'start', turn: 2, step: 1 })
+      session.interrupt()
+      emit('stream', { sessionId: `b-zts-${trigger}`, attemptId: 'att-t2b', phase: 'end', turn: 2, step: 1 })
+      emit('message', {
+        sessionId: `b-zts-${trigger}`,
+        item: { kind: 'bot', seq: 25, turn: 3, step: 0, text: 'Next turn update ready.' },
+      })
+      await tick()
+      assert.deepEqual(
+        spoken,
+        ['Next turn update ready.'],
+        `${trigger}: strictly newer non-streamed (turn:3, step:0) reply must be spoken`,
+      )
+
+      // 4. Even if phase:'end' was dropped before a newer (turn, step) non-streamed reply arrives,
+      //    strictly newer (turn, step) must not be swallowed by replySilenced.
+      spoken.length = 0
+      emit('stream', { sessionId: `b-zts-${trigger}`, attemptId: 'att-no-end', phase: 'start', turn: 4, step: 0 })
+      session.interrupt()
+      emit('message', {
+        sessionId: `b-zts-${trigger}`,
+        item: { kind: 'bot', seq: 30, turn: 4, step: 1, text: 'Recovered without stream end.' },
+      })
+      await tick()
+      assert.deepEqual(
+        spoken,
+        ['Recovered without stream end.'],
+        `${trigger}: strictly newer (turn:4, step:1) reply must speak even when prior attempt missed phase:end`,
+      )
+
+      session.stop()
+    }
+  } finally {
+    globalThis.window = prevWin
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+    if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+  }
+})

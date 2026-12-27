@@ -120397,6 +120397,7 @@ function createCascadeLiveSession({
             }
           } else if (replySilenced && silencedAttemptId === incomingId && !covered) {
             armZeroTextSilence(incomingId);
+            replySilenced = false;
           }
         }
         return;
@@ -120588,7 +120589,7 @@ function createCascadeLiveSession({
       const cleanPreview = text && !SILENT_SENTINEL.test(text) ? plainSpeakableText(text) : "";
       const canonicalPreview = canonicalSpoken(cleanPreview);
       const activeClean = activeReplyTurn ? plainSpeakableText(lastStreamRaw) : "";
-      const belongsToCurrent = Boolean(cleanPreview) && (activeClean && (cleanPreview.startsWith(activeClean) || activeClean.includes(cleanPreview)) || streamedCoverText && (streamedCoverText.includes(canonicalPreview) || canonicalPreview.startsWith(streamedCoverText)));
+      const belongsToCurrent = Boolean(cleanPreview) && (activeClean && (cleanPreview.startsWith(activeClean) || activeClean.includes(cleanPreview)) || Boolean(canonicalPreview) && Boolean(streamedCoverText) && (streamedCoverText.includes(canonicalPreview) || canonicalPreview.startsWith(streamedCoverText)));
       if (!belongsToCurrent && msgSeq !== null && lastUserMessageSeq !== null && msgSeq < lastUserMessageSeq && (retiredAttempts.size > 0 || silencedAttemptId !== null)) {
         silencedMessageSeq = msgSeq;
         if (pendingZeroTextSilence) {
@@ -120628,14 +120629,19 @@ function createCascadeLiveSession({
           }
         }
       }
-      if (pendingZeroTextSilence && steerUserMessageSeq !== null && msgSeq !== null && msgSeq > steerUserMessageSeq) {
+      if (pendingZeroTextSilence) {
         const retiredTurn = pendingZeroTextMeta.turn;
         const retiredStep = pendingZeroTextMeta.step;
-        const provablyNewer = retiredTurn === null ? true : msgTurn !== null && (msgTurn > retiredTurn || msgTurn === retiredTurn && msgStep !== null && (retiredStep === null || msgStep > retiredStep));
+        const afterSteer = steerUserMessageSeq !== null && msgSeq !== null && msgSeq > steerUserMessageSeq;
+        const provablyNewer = retiredTurn !== null ? msgTurn !== null && (msgTurn > retiredTurn || msgTurn === retiredTurn && msgStep !== null && (retiredStep !== null ? msgStep > retiredStep : afterSteer)) : afterSteer;
         if (provablyNewer) {
           clearZeroTextSilence();
           steerUserMessageSeq = null;
           sawSteerUserMessage = false;
+          replySilenced = false;
+          awaitingNewAttempt = false;
+          silencedAttemptId = null;
+          silencedCoverText = "";
         }
       }
       if (pendingZeroTextSilence && !belongsToCurrent && (itemAttemptId === null || itemAttemptId === silencedAttemptId)) {
@@ -120660,7 +120666,9 @@ function createCascadeLiveSession({
       clearZeroTextSilence();
       streamInFlight = false;
       lastStreamRaw = "";
-      const matchesSilencedAttempt = itemAttemptId === null || itemAttemptId === silencedAttemptId;
+      const silencedMeta = silencedAttemptId !== null ? retiredAttempts.get(silencedAttemptId) : null;
+      const strictlyNewerThanSilenced = itemAttemptId === null && silencedMeta !== null && silencedMeta !== void 0 && silencedMeta.turn !== null && msgTurn !== null && (msgTurn > silencedMeta.turn || msgTurn === silencedMeta.turn && silencedMeta.step !== null && msgStep !== null && msgStep > silencedMeta.step);
+      const matchesSilencedAttempt = itemAttemptId === null && !strictlyNewerThanSilenced || itemAttemptId === silencedAttemptId;
       if (awaitingNewAttempt) {
         if (matchesSilencedAttempt) {
           awaitingNewAttempt = false;

@@ -481,16 +481,36 @@ test('cross-provider isolation respects effective endpoint precedence and keeps 
   )
   assert.equal(bareDefaultBlocked.fetchCalls.length, 0)
 
-  //    Whereas an explicitly configured official 'openai' profile (even with default official baseURL)
-  //    still keeps persistent 'file' credentials usable while blocking env-sourced ones.
-  const configuredDefaultProfile = makeMultiProviderRoutes({
+  //    Empty `{}` or explicitly disabled `{ enabled: false, baseURL: official }` placeholder
+  //    profiles must ALSO fail closed (not be mistaken for an official profile claim).
+  for (const placeholderProfile of [{}, { enabled: false }, { enabled: false, baseURL: 'https://api.openai.com/v1' }]) {
+    const placeholderBlocked = makeMultiProviderRoutes({
+      providers: baseProviders,
+      settingsValue: { openai: placeholderProfile },
+      source: 'file',
+    })
+    assert.equal(
+      (await placeholderBlocked.routes['live-realtime-status'].handler({})).providers.openai.configured,
+      false,
+      `placeholder profile ${JSON.stringify(placeholderProfile)} must fail closed`,
+    )
+    await assert.rejects(
+      placeholderBlocked.routes['live-realtime-session'].handler({ body: { provider: 'openai' } }),
+      error => error?.code === 'bot/unavailable',
+    )
+    assert.equal(placeholderBlocked.fetchCalls.length, 0)
+  }
+
+  //    Whereas an explicitly configured official 'openai' profile naming `apiKeyEnv` (or official
+  //    `baseURL`, tested above) still keeps persistent 'file' credentials usable while blocking env.
+  const configuredExplicitRef = makeMultiProviderRoutes({
     providers: baseProviders,
-    settingsValue: { openai: {} },
+    settingsValue: { openai: { apiKeyEnv: 'OPENAI_API_KEY' } },
     source: 'file',
   })
-  assert.equal((await configuredDefaultProfile.routes['live-realtime-status'].handler({})).providers.openai.configured, true)
-  await configuredDefaultProfile.routes['live-realtime-session'].handler({ body: { provider: 'openai' } })
-  assert.equal(configuredDefaultProfile.fetchCalls.length, 1)
+  assert.equal((await configuredExplicitRef.routes['live-realtime-status'].handler({})).providers.openai.configured, true)
+  await configuredExplicitRef.routes['live-realtime-session'].handler({ body: { provider: 'openai' } })
+  assert.equal(configuredExplicitRef.fetchCalls.length, 1)
 })
 
 test('liveVoiceRoutes accepts canonical models/ Gemini Live custom model overrides and normalizes bare names', async () => {

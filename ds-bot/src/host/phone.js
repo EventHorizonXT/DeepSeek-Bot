@@ -713,8 +713,10 @@ export function sanitizeUsageForBrowser(view) {
     rows,
   }
   // Defense-in-depth when sanitizing an unfiltered view that still included agent rows or
-  // an agent/stripped focus: recompute metadata strictly from kept non-agent rows and clear
-  // metaFocus whenever it points at a stripped owner or model.
+  // an agent/stripped focus: recomputation here is intentionally fail-closed and scoped to
+  // the queried `rows` window (clearing metaFocus whenever it points at a stripped owner
+  // or model). Normal browser callers pass `excludeAgents: true` into `usageView` whenever
+  // `!allowBrowserAgents()` so full 52-week non-agent metadata is filtered at the source.
   const recomputeMeta = strippedAgents || focusInvalid
   if (recomputeMeta && ('dailyTotals' in view || 'activeDays' in view || 'modelTotals' in view || 'firstHour' in view || 'metaFocus' in view)) {
     let nextMetaFocus = view.metaFocus ?? null
@@ -1642,13 +1644,16 @@ export function install(rt, {
       supportsBinary,
       ...(browser ? { browser: true, allowBrowserAgents: browserAgentsAllowed } : {}),
     })
+    // Re-evaluate browser agent access AFTER awaiting `serve(...)` so an in-flight
+    // `usage` RPC cannot bypass sanitization if access was revoked mid-flight.
+    const browserAgentsStillAllowed = browser ? allowBrowserAgents() : false
     const result = STATE_VIEW_ENDPOINTS.has(endpoint) && answer?.ok === true && isPlainObject(answer.value)
       ? { ...answer, value: remoteState(answer.value, remoteStateOpts(browser)) }
       : endpoint === 'folders' && answer?.ok === true
         ? { ...answer, value: remoteFolders(answer.value) }
         : browser && endpoint === 'hello' && answer?.ok === true && isPlainObject(answer.value)
           ? { ...answer, value: sanitizeHelloForBrowser(answer.value) }
-          : browser && !browserAgentsAllowed && endpoint === 'usage' && answer?.ok === true && isPlainObject(answer.value)
+          : browser && !browserAgentsStillAllowed && endpoint === 'usage' && answer?.ok === true && isPlainObject(answer.value)
             ? { ...answer, value: sanitizeUsageForBrowser(answer.value) }
             : browser && endpoint === 'notices' && answer?.ok === true && isPlainObject(answer.value) && Array.isArray(answer.value.notices)
               ? {

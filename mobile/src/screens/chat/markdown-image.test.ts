@@ -3,7 +3,16 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
-import { clearAllImageCaches, markdownImageCache, photoFromCachedImage, type CachedImage } from '../../team/image-cache.ts'
+import {
+  clearAllImageCaches,
+  fetchMarkdownImage as realFetchMarkdownImage,
+  getImageCacheGeneration,
+  isImageCacheInvalidatedError,
+  markdownImageCache,
+  photoFromCachedImage,
+  subscribeImageCacheGeneration,
+  type CachedImage,
+} from '../../team/image-cache.ts'
 import { MAX_PHOTO_BYTES, photoFromDataUri, photoUri } from '../../team/photo-bytes.ts'
 
 const source = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
@@ -123,6 +132,9 @@ function mountMarkdownImage(options?: {
     styles: { imgFallback: {}, imgFrame: {}, imgViewer: {}, imgBackdrop: {}, imgClose: {}, actions: {}, row: {}, action: {}, label: {}, status: {} },
     t: (key: string) => key,
     markdownImageCache,
+    getImageCacheGeneration,
+    subscribeImageCacheGeneration,
+    isImageCacheInvalidatedError,
     retainImageEntry: () => () => {},
     fetchMarkdownImage: options?.fetchMarkdownImage ?? (async () => { throw new Error('no computer call in this test') }),
     photoFromCachedImage,
@@ -311,4 +323,74 @@ test('an image behind a link is shown as the link, and says the phone cannot kee
   assert.deepEqual(imagesOf(tree).map(node => node.props.source.uri), [href, href])
   assert.deepEqual(chat.saved, [])
   assert.deepEqual(chat.shared, [])
+})
+
+test('MarkdownImage recovers cleanly when clearAllImageCaches() races in-flight preview and lightbox fetches', async () => {
+  clearAllImageCaches()
+  let previewCalls = 0
+  let fullCalls = 0
+  let releaseStalePreview!: () => void
+  let releaseStaleFull!: () => void
+  const previewBytes = Buffer.from('PREVIEW_IMG').toString('base64')
+  const fullBytes = Buffer.from('FULL_IMG').toString('base64')
+
+  const chat = mountMarkdownImage({
+    fetchMarkdownImage: (_call, _callBinary, params, cacheKey) =>
+      realFetchMarkdownImage(
+        async (_ep, payload) => {
+          const req = payload as { preview?: boolean }
+          if (req.preview === true) {
+            previewCalls += 1
+            if (previewCalls === 1) await new Promise<void>(resolve => { releaseStalePreview = resolve })
+            return { mime: 'image/png', preview: true, rev: `rev-p-${previewCalls}`, bytes: previewBytes }
+          }
+          fullCalls += 1
+          if (fullCalls === 1) await new Promise<void>(resolve => { releaseStaleFull = resolve })
+          return { mime: 'image/png', preview: false, rev: `rev-f-${fullCalls}`, bytes: fullBytes }
+        },
+        undefined,
+        { sessionId: 's-race', path: params.path, preview: params.preview },
+        cacheKey,
+      ),
+  })
+
+  const href = 'charts/recover.png'
+  // 1. Start preview fetch; clearAllImageCaches() fires while request #1 is in flight.
+  chat.render(href, { sessionId: 's-race' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(previewCalls, 1)
+
+  clearAllImageCaches()
+  releaseStalePreview()
+  await new Promise(resolve => setImmediate(resolve))
+  await new Promise(resolve => setImmediate(resolve))
+
+  // Re-render picks up updated cacheGen -> retries cleanly instead of sticking on fallback.
+  chat.render(href, { sessionId: 's-race' })
+  await new Promise(resolve => setImmediate(resolve))
+  await new Promise(resolve => setImmediate(resolve))
+  const recovered = chat.render(href, { sessionId: 's-race' })
+  assert.equal(previewCalls, 2, 'MarkdownImage must retry preview fetch after cacheGen advances')
+  assert.ok(imagesOf(recovered).length >= 1, 'MarkdownImage must render recovered image instead of permanent fallback')
+  assert.ok(imagesOf(recovered).every(img => img.props.source.uri === `data:image/png;base64,${previewBytes}`))
+
+  // 2. Open lightbox -> full-res fetch #1 starts -> clearAllImageCaches() fires mid-flight -> retries cleanly!
+  chat.open(recovered)
+  chat.render(href, { sessionId: 's-race' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(fullCalls, 1)
+
+  clearAllImageCaches()
+  releaseStaleFull()
+  await new Promise(resolve => setImmediate(resolve))
+  await new Promise(resolve => setImmediate(resolve))
+
+  // Re-render processes bumped cacheGen for both preview and open lightbox full-res effect.
+  chat.render(href, { sessionId: 's-race' })
+  await new Promise(resolve => setImmediate(resolve))
+  await new Promise(resolve => setImmediate(resolve))
+  const lightboxRecovered = chat.render(href, { sessionId: 's-race' })
+  assert.ok(fullCalls >= 2, 'lightbox must re-fetch full-resolution image after cacheGen advances')
+  assert.equal(button(lightboxRecovered, 'Save to gallery')!.props.disabled, false, 'recovered full-res image must re-enable Save to gallery')
+  clearAllImageCaches()
 })

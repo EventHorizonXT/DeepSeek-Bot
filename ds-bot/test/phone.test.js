@@ -2839,4 +2839,54 @@ test('P2-18: plugin-mode paired browsers filter Classic DSH Agent owners and row
     await browserLink.client.close()
     await phoneLink.client.close()
   }
+
+  // Mid-flight revocation: if browser agent access is revoked while `serve('usage', ...)` is
+  // awaiting `usageView`, `callBot` must re-check `allowBrowserAgents()` after await and still
+  // sanitize the response before returning it to the browser.
+  {
+    const home = mkdtempSync(join(tmpdir(), 'dsb-browser-usage-midflight-'))
+    const ctx = fakeContext()
+    const rt = {
+      home,
+      ctx,
+      config: { ownWindow: true },
+      state: { revision: 1 },
+      load: async () => {},
+      readOnly: () => undefined,
+    }
+    installPhone(rt)
+    let releaseUsage
+    const usageStarted = new Promise(resolve => {
+      rt.phoneServe(async (endpoint, _payload, _signal, meta) => {
+        if (endpoint === 'usage') {
+          assert.equal(meta?.allowBrowserAgents, true, 'RPC started while browser agent access was allowed')
+          resolve()
+          await new Promise(r => { releaseUsage = r })
+          return { ok: true, value: usageFixture }
+        }
+        return { ok: true, value: { revision: 1 } }
+      })
+    })
+    t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+    await rt.phoneEndpoint('phone-set', { server: server.url, on: true })
+    await until(async () => rt.phoneView(), view => view.status === 'online')
+
+    const pairBrowser = await rt.phoneEndpoint('phone-pair', {})
+    const browserLink = phone(parsePairingUri(pairBrowser.pairing.browserUri), { pairingCode: parsePairingUri(pairBrowser.pairing.browserUri).code, name: 'Web' })
+    await browserLink.client.connect()
+
+    const pendingUsage = browserLink.client.rpc('bot', { endpoint: 'usage', payload: {} })
+    await usageStarted
+    // Revoke browser agent access mid-flight before serve('usage') resolves!
+    rt.config.ownWindow = false
+    releaseUsage()
+    const res = await pendingUsage
+    assert.equal(res.ok, true)
+    assert.deepEqual(res.value.owners.map(o => o.key), ['m1', 'room:r1'])
+    assert.deepEqual(res.value.rows, sanitized.rows)
+    assert.equal(res.value.metaFocus, null)
+    assert.equal(JSON.stringify(res.value).includes('Secret Classic Agent'), false)
+
+    await browserLink.client.close()
+  }
 })
