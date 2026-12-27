@@ -1040,6 +1040,7 @@ export const PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 .bt-pv-logo[data-size="44"]{width:44px;height:44px;border-radius:12px;font-size:17px}
 .bt-pv-logo-plus{background:color-mix(in srgb,var(--bt-accent) 12%,transparent);color:var(--bt-accent)}
 .bt-pv-list .bt-set-card{padding:0}
+.bt-pv-list .bt-set-card>*+*,.bt-pv-skeleton-row+.bt-pv-skeleton-row{border-top:.5px solid var(--bt-line)}
 .bt-pv-row{width:100%;gap:12px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;transition:background .12s ease}
 .bt-pv-row:hover{background:var(--bt-hover)}
 .bt-pv-row:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
@@ -1056,9 +1057,8 @@ export const PROVIDERS_CSS = `${PROVIDER_LOGO_CSS}
 .bt-pv-state[data-state=set]::before{background:var(--bt-green)}
 .bt-pv-state[data-state=missing]{color:var(--bt-danger)}
 .bt-pv-state[data-state=missing]::before{background:var(--bt-danger)}
-.bt-pv-skeleton{display:flex;flex-direction:column;gap:2px;border:1px solid var(--bt-line);border-radius:12px;overflow:hidden}
-.bt-pv-skeleton-row{display:flex;align-items:center;gap:12px;height:56px;padding:0 12px}
-.bt-pv-skeleton-row+.bt-pv-skeleton-row{border-top:1px solid var(--bt-line)}
+.bt-pv-skeleton{display:flex;flex-direction:column}
+.bt-pv-skeleton-row{display:flex;align-items:center;gap:12px;height:62px}
 .bt-pv-skeleton-row span{display:block;height:10px;border-radius:4px;background:var(--bt-hover)}
 .bt-pv-skeleton-row span:first-child{width:32px;height:32px;border-radius:8px}
 .bt-pv-skeleton-row span:last-child{width:38%}

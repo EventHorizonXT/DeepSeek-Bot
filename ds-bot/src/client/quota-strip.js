@@ -334,7 +334,7 @@ export function QuotaGlance({ result, loading = false }) {
       if (least === null || entry.remainingFraction < least.entry.remainingFraction) least = { entry, group }
     }
   }
-  if (least === null) return loading ? h('span', { className: 'bt-la-glance', 'aria-hidden': true }, h('span', { className: 'bt-la-q-skel' })) : null
+  if (least === null) return loading ? h('span', { className: 'bt-la-glance bt-la-q-meter', 'aria-hidden': true }, h('span', { className: 'bt-la-q-skel' })) : null
   const { entry, group } = least
   const label = windowLabel(entry)
   const value = percent.format(entry.remainingFraction)
