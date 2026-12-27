@@ -43,6 +43,7 @@ function makeModelsRuntime({ providers, listModels, resolveModelInfo, config = {
     ctx,
     config,
     state: { bots: {}, rooms: {}, prefs: {} },
+    save: () => {},
     warn: (...args) => warnings.push(format(...args)),
     publishFeed: (event, data) => feedEvents.push([event, data]),
     isLocalAgentRoute: id => id === 'claude-code',
@@ -213,6 +214,81 @@ test('prepareStateCatalog swallows late preview rejections cleanly after wait ti
   assert.ok(
     warnings.some(line => line.includes('cold model catalog preview failed')),
     'late background preview failure should be logged instead of becoming an unhandled rejection',
+  )
+})
+
+test('prepareStateCatalog mid-flight dropCatalog() after timeout still warms replacement catalog and emits live wakeup', async () => {
+  const firstListing = deferred()
+  let call = 0
+  const { rt, feedEvents } = makeModelsRuntime({
+    providers: [{ id: 'deepseek-account', name: 'DeepSeek Account' }],
+    listModels: async () => {
+      call += 1
+      if (call === 1) {
+        await firstListing.promise
+        return [{ id: 'stale-model', name: 'Stale Model' }]
+      }
+      return [{ id: 'fresh-model', name: 'Fresh Model' }]
+    },
+    config: { stateCatalogWaitMs: 30 },
+  })
+
+  await rt.prepareStateCatalog()
+  assert.deepEqual(rt.cachedCatalog(), [])
+  assert.equal(call, 1)
+
+  // Invalidate while the timed-out cold flight is still pending (e.g. settings/document-updated
+  // or providers.js repairStoredRoutes() calling rt.dropCatalog()).
+  rt.dropCatalog()
+
+  const deadline = Date.now() + 2_000
+  while (rt.cachedCatalog().length === 0 && Date.now() < deadline) {
+    await delay(10)
+  }
+  assert.deepEqual(rt.cachedCatalog().map(e => e.ref), ['deepseek-account/fresh-model'])
+  assert.ok(
+    feedEvents.some(([event]) => event === 'live'),
+    'replacement cold warmup after mid-flight dropCatalog must publish a live feed wakeup',
+  )
+
+  // Settling the obsolete generation afterwards must not overwrite the fresh catalog.
+  firstListing.resolve()
+  await delay(30)
+  assert.deepEqual(rt.cachedCatalog().map(e => e.ref), ['deepseek-account/fresh-model'])
+})
+
+test('catalogEntriesDiffer compares answerable subsets so refused models never trigger duplicate live wakeups', async () => {
+  let gate = null
+  const { rt, feedEvents } = makeModelsRuntime({
+    providers: [{ id: 'deepseek-account', name: 'DeepSeek Account' }],
+    listModels: async () => {
+      if (gate !== null) await gate.promise
+      return [
+        { id: 'refused-model', name: 'Refused Model' },
+        { id: 'good-model', name: 'Good Model' },
+      ]
+    },
+    config: { stateCatalogWaitMs: 25 },
+  })
+  // Record a refused route via the real routeRefused seam, then drop the catalog back
+  // to cold state while `refused` retains the entry.
+  await rt.routeRefused('deepseek-account/refused-model')
+  rt.dropCatalog()
+  feedEvents.length = 0
+
+  gate = deferred()
+  await rt.prepareStateCatalog()
+  gate.resolve()
+  const deadline = Date.now() + 2_000
+  while (rt.cachedCatalog().length === 0 && Date.now() < deadline) {
+    await delay(10)
+  }
+  await delay(30)
+  assert.deepEqual(rt.cachedCatalog().map(e => e.ref), ['deepseek-account/good-model'])
+  assert.equal(
+    feedEvents.filter(([event]) => event === 'live').length,
+    1,
+    'full catalog commit matching the answerable preview must not emit a duplicate live wakeup',
   )
 })
 

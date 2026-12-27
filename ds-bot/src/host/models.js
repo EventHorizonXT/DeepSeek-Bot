@@ -958,6 +958,8 @@ export function install(rt) {
   let catalogReads = 0
   let keptRead = 0
   let droppedAt = 0
+  let coldCatalogRefreshPending = false
+  let coldRefreshScheduled = false
   // Routes DSH serves that cannot answer a request at all — a hosted loop engine
   // publishes one so its Sessions can be prompted. Once one refuses with
   // HOSTED_ENGINE_ROUTE it is remembered with the models its provider served then,
@@ -983,6 +985,23 @@ export function install(rt) {
   // only with the provider, which also drops the catalog cache.
   const reasoningCache = new Map()
   let syncedKey
+  const startColdCatalogWarmup = () => {
+    if (closing || catalogReady() || catalogPending !== undefined || llm() === undefined) return
+    const gen = droppedAt
+    void listedCatalog().catch((error) => {
+      if (gen === droppedAt) coldCatalogRefreshPending = false
+      rt.warn?.('ds-bot: model catalog warmup failed: %s', error)
+    })
+  }
+  const scheduleColdCatalogRefresh = () => {
+    if (!coldCatalogRefreshPending || coldRefreshScheduled || closing || llm() === undefined) return
+    coldRefreshScheduled = true
+    queueMicrotask(() => {
+      coldRefreshScheduled = false
+      if (!coldCatalogRefreshPending) return
+      startColdCatalogWarmup()
+    })
+  }
   const dropCatalog = () => {
     droppedAt = ++catalogReads
     catalogCache = { at: 0, value: [] }
@@ -991,6 +1010,7 @@ export function install(rt) {
     catalogPreview = undefined
     baseCatalogPending = undefined
     reasoningCache.clear()
+    if (coldCatalogRefreshPending) scheduleColdCatalogRefresh()
   }
   // A key set or a sign-in may be the user's fix for a Bot's failed turn (turns.js); a
   // key removed or a sign-out is not. A provider added or removed changes whether a
@@ -1123,7 +1143,10 @@ export function install(rt) {
       const candidate = next[idx]
       return !candidate
         || entry.ref !== candidate.ref
+        || entry.name !== candidate.name
+        || entry.providerName !== candidate.providerName
         || Boolean(entry.needsKey) !== Boolean(candidate.needsKey)
+        || JSON.stringify(entry.input ?? null) !== JSON.stringify(candidate.input ?? null)
         || JSON.stringify(entry.reasoning ?? null) !== JSON.stringify(candidate.reasoning ?? null)
     })
   )
@@ -1140,7 +1163,7 @@ export function install(rt) {
         const previewFlight = { promise: null, timedOut: false, settled: false }
         const pending = readCatalog(false, { fresh: false }).then(({ entries }) => {
           if (generation === droppedAt && catalogCache.at === 0 && llm() !== undefined) {
-            const changed = catalogEntriesDiffer(visibleCatalog(), entries)
+            const changed = catalogEntriesDiffer(answerable(visibleCatalog()), answerable(entries))
             catalogPreview = entries
             if (!closing && previewFlight.timedOut && changed) rt.publishFeed?.('live', {})
           }
@@ -1158,9 +1181,13 @@ export function install(rt) {
         if (generation === droppedAt) break
         continue
       }
-      if (active.timedOut) break
+      if (active.timedOut) {
+        coldCatalogRefreshPending = true
+        break
+      }
       const remaining = deadline - Date.now()
       const notePreviewTimeout = () => {
+        coldCatalogRefreshPending = true
         if (!active.timedOut) {
           active.timedOut = true
           void active.promise.catch(error => rt.warn?.('ds-bot: cold model catalog preview failed: %s', error))
@@ -1185,9 +1212,7 @@ export function install(rt) {
       if (outcome && typeof outcome === 'object' && 'error' in outcome) throw outcome.error
       if (generation === droppedAt) break
     }
-    if (!closing && !catalogReady() && catalogPending === undefined && llm() !== undefined) {
-      void listedCatalog().catch(error => rt.warn?.('ds-bot: model catalog warmup failed: %s', error))
-    }
+    startColdCatalogWarmup()
   }
 
   // List every active provider in parallel and resolve key status once; concurrent
@@ -1283,12 +1308,13 @@ export function install(rt) {
     }
     if (localReasoning) {
       const prevVisible = visibleCatalog()
-      const hadColdOrPreview = catalogCache.at === 0 || catalogPreview !== undefined
-      const changed = hadColdOrPreview && catalogEntriesDiffer(prevVisible, entries)
+      const hadColdOrPreview = catalogCache.at === 0 || catalogPreview !== undefined || coldCatalogRefreshPending
+      const changed = hadColdOrPreview && catalogEntriesDiffer(answerable(prevVisible), answerable(entries))
       keptRead = read
       catalogCache = { at: Date.now(), value: entries, failed }
       catalogPreview = undefined
       previewPending = undefined
+      coldCatalogRefreshPending = false
       if (!closing && changed) rt.publishFeed?.('live', {})
     }
     return { entries: answerable(entries), failed }
@@ -2631,6 +2657,7 @@ export function install(rt) {
 
   ctx.effect?.(() => () => {
     closing = true
+    coldCatalogRefreshPending = false
     offSessionForgotten?.()
     lifetime.abort()
     for (const replay of effortReplays.values()) finishEffortReplay(replay)

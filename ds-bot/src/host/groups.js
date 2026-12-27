@@ -1162,7 +1162,7 @@ export function install(rt) {
       return
     }
     await new Promise((resolve, reject) => {
-      const entry = { settled: false, onAbort: null, grant: null }
+      const entry = { priority: Boolean(priority), settled: false, onAbort: null, grant: null }
       const cleanup = () => {
         if (entry.onAbort !== null) {
           disposeController.signal.removeEventListener('abort', entry.onAbort)
@@ -1192,8 +1192,13 @@ export function install(rt) {
         resolve()
         return true
       }
-      if (priority) coldRoomReadQueue.unshift(entry)
-      else coldRoomReadQueue.push(entry)
+      if (entry.priority) {
+        const firstNormal = coldRoomReadQueue.findIndex(item => !item.priority)
+        if (firstNormal === -1) coldRoomReadQueue.push(entry)
+        else coldRoomReadQueue.splice(firstNormal, 0, entry)
+      } else {
+        coldRoomReadQueue.push(entry)
+      }
       disposeController.signal.addEventListener('abort', entry.onAbort, { once: true })
       if (disposed || disposeController.signal.aborted) entry.onAbort()
     })
@@ -2279,7 +2284,7 @@ export function install(rt) {
           } finally {
             try { await handle?.close?.() } catch { /* best-effort handle cleanup */ }
           }
-        })
+        }, { priority: true })
       } catch {
         return false
       }
@@ -2288,6 +2293,7 @@ export function install(rt) {
       try {
         const evidence = await withColdRoomEvidenceRead(
           signal => rt.readSessionEvidence(roomSid, signal, { preferPersisted: true }),
+          { priority: true },
         )
         return evidence?.status === 'ok'
           && evidence.persisted === true
@@ -2581,7 +2587,7 @@ export function install(rt) {
           } finally {
             try { await handle?.close?.() } catch { /* best-effort handle cleanup */ }
           }
-        })
+        }, { priority: true })
       } catch (error) {
         return { persistedSeqs: [], unpersistedSeqs: seqList, error }
       }
@@ -2591,6 +2597,7 @@ export function install(rt) {
       try {
         const evidence = await withColdRoomEvidenceRead(
           signal => rt.readSessionEvidence(sessionId, signal, { preferPersisted: true }),
+          { priority: true },
         )
         if (evidence?.status === 'ok' && evidence.persisted === true && Array.isArray(evidence.events)) {
           const persistedSeqs = []

@@ -685,7 +685,10 @@ export function install(rt, { fetchImpl = globalThis.fetch } = {}) {
     }
   }, 'ds-bot: provider route repair invalidation')
 
-  const repairInputFingerprint = (section, dsSection, llmService) => {
+  // Intentionally excludes `configEditor.configuration()`, which synchronously reloads
+  // the profile directory and overlays from disk (#4771); DSH config edits reconcile
+  // through Loader and emit `settings/document-updated` / `llm/adapters-updated`.
+  const repairInputFingerprint = (section, dsSection, llmService, configEditor) => {
     try {
       const configurable = typeof llmService?.listConfigurableProviders === 'function'
         ? llmService.listConfigurableProviders().map(entry => [entry?.provider ?? null, entry?.declared ?? null])
@@ -702,6 +705,7 @@ export function install(rt, { fetchImpl = globalThis.fetch } = {}) {
         dsSection?.user?.defaultContextWindow ?? null,
         dsSection?.base?.defaultContextWindow ?? null,
         configurable,
+        configEditor?.documentPath ?? null,
       ])
     } catch {
       return null
@@ -717,7 +721,7 @@ export function install(rt, { fetchImpl = globalThis.fetch } = {}) {
     const dsSection = map.get(DEEPSEEK)
     const configEditor = typeof ctx?.get === 'function' ? ctx.get('configEditor') : undefined
     const llmService = serviceOf(ctx, 'llm')
-    const inputKey = repairInputFingerprint(section, dsSection, llmService)
+    const inputKey = repairInputFingerprint(section, dsSection, llmService, configEditor)
     if (
       !repairDirty
       && inputKey !== null
