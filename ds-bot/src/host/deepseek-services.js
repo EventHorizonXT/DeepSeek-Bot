@@ -13,7 +13,7 @@ import { eventAttachmentBlocks, findReceivedAttachment, receivedAttachmentAtPath
 import { serviceOf } from './services.js'
 import { own } from './store.js'
 import { toolCallerBotId } from './threads.js'
-import { normalizeVoicePrefs } from '../shared/voice-prefs.js'
+import { normalizeVoicePrefs, resolveVoicePrefs } from '../shared/voice-prefs.js'
 
 // The text answer every team tool gives (tools.js exports the same shape).
 const output = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
@@ -512,10 +512,11 @@ export function install(rt) {
   const TTS_VOICES = VOICES
   async function synthesize(body, signal) {
     const prefs = servicePrefs(rt)
-    if (prefs.tts !== 'deepseek') throw unavailable('DeepSeek text-to-speech is off. Turn it on in DS Bot settings.')
+    const voicePrefs = resolveVoicePrefs(rt.state?.prefs)
+    if (voicePrefs.ttsEngine !== 'deepseek') throw unavailable('DeepSeek text-to-speech is off. Turn it on in DS Bot settings.')
     const text = typeof body?.text === 'string' ? body.text : ''
     if (text.trim() === '') throw invalid('Give the text to read')
-    const voice = body?.voice === undefined ? prefs.voice : String(body.voice)
+    const voice = body?.voice === undefined ? (voicePrefs.ttsVoice || prefs.voice) : String(body.voice)
     if (!TTS_VOICES.includes(voice)) throw invalid(`Voice must be one of ${TTS_VOICES.join(', ')}`)
     const billed = billedLength(text)
     if (billed > TTS_BILLED_MAX) throw invalid(`The text is too long to read in one go (${billed} billed characters; at most ${TTS_BILLED_MAX}). Split it into shorter parts.`)

@@ -4033,6 +4033,7 @@ test('R3 regressions: WS relay keeps persistent error/close listeners across pos
   const order = []
   const wsInstances = []
   const fakeTrack = { enabled: true, stop() {} }
+  let lastProcessor = null
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
     value: {
@@ -4048,7 +4049,10 @@ test('R3 regressions: WS relay keeps persistent error/close listeners across pos
     constructor() { this.sampleRate = 24000; this.currentTime = 0; this.destination = {} }
     createMediaStreamSource() { return { connect() {}, disconnect() {} } }
     createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} } }
-    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null } }
+    createScriptProcessor() {
+      lastProcessor = { connect() {}, disconnect() {}, onaudioprocess: null }
+      return lastProcessor
+    }
     createBuffer(_ch, len) { return { copyToChannel() {}, duration: len / 24000 } }
     createBufferSource() { return { connect() {}, start() {}, stop() {}, onended: null } }
     close() { return Promise.resolve() }
@@ -4097,8 +4101,20 @@ test('R3 regressions: WS relay keeps persistent error/close listeners across pos
     assert.deepEqual(order, ['getUserMedia', 'createRealtimeSession'], 'mic must be acquired before minting 30s WS relay ticket')
 
     const ws = wsInstances[0]
-    // Short PTT tap error must exit stuck 'thinking' phase back to 'listening'.
+    const emitPcm = () => {
+      const sample = new Float32Array(240).fill(0.25) // 10ms @ 24kHz
+      lastProcessor?.onaudioprocess?.({ inputBuffer: { getChannelData: () => sample } })
+    }
+    // 0-byte PTT tap skips input_audio_buffer.commit and response.create cleanly.
+    const sentBeforeEmpty = ws.sent.length
     session.beginPushToTalk()
+    session.endPushToTalk()
+    assert.equal(ws.sent.slice(sentBeforeEmpty).some(m => m.type === 'input_audio_buffer.commit' || m.type === 'response.create'), false)
+    assert.equal(phases.at(-1), 'listening')
+
+    // Short PTT tap error (server-rejected tiny audio buffer) must exit stuck 'thinking' phase back to 'listening'.
+    session.beginPushToTalk()
+    emitPcm()
     session.endPushToTalk()
     assert.equal(phases.at(-1), 'thinking')
     ws.onmessage({ data: JSON.stringify({ type: 'error', error: { code: 'input_audio_buffer_commit_empty', message: 'Buffer too small' } }) })
@@ -4118,6 +4134,7 @@ test('R3 regressions: WS relay keeps persistent error/close listeners across pos
       false,
       'work announcement must not drain while user holds PTT',
     )
+    emitPcm()
     session.endPushToTalk()
     // User's PTT response starts and finishes -> NOW queued work announcement drains cleanly.
     ws.onmessage({ data: JSON.stringify({ type: 'response.created' }) })
@@ -4894,5 +4911,535 @@ test('R6 regressions: bidirectional asrEngine <-> deepseekServices.asr sync, ove
     globalThis.Audio = prevAudio
     globalThis.requestAnimationFrame = prevRaf
     globalThis.cancelAnimationFrame = prevCaf
+  }
+})
+
+test('R7 regressions: Realtime notifyWorkEvent queues during in-flight bridge tools and response.create RTT, PTT keeps output silenced until cancelled, Windows mic settings CTA reachable, onSelectAsr rolls back on failure, and deepseek-synthesize honors resolveVoicePrefs', async () => {
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevWin = globalThis.window
+  const prevAudioCtx = globalThis.AudioContext
+  const prevWs = globalThis.WebSocket
+  const prevAudio = globalThis.Audio
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const wsInstances = []
+  let startedSources = 0
+  let lastProcessor = null
+  let throwNextSendMatch = null
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      mediaDevices: {
+        getUserMedia: async () => {
+          const track = { enabled: true, stop() {} }
+          return { getTracks: () => [track], getAudioTracks: () => [track] }
+        },
+      },
+    },
+  })
+  globalThis.Audio = class FakeAudioR7 { constructor() { this.muted = false } play() { return Promise.resolve() } pause() {} }
+  globalThis.AudioContext = class FakeAudioCtxR7 {
+    constructor() { this.sampleRate = 24000; this.currentTime = 0; this.destination = {} }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} } }
+    createGain() { return { gain: { value: 0 }, connect() {}, disconnect() {} } }
+    createScriptProcessor() {
+      lastProcessor = { connect() {}, disconnect() {}, onaudioprocess: null }
+      return lastProcessor
+    }
+    createBuffer(_ch, len) { return { copyToChannel() {}, duration: len / 24000 } }
+    createBufferSource() { return { connect() {}, start() { startedSources += 1 }, stop() {}, onended: null } }
+    close() { return Promise.resolve() }
+  }
+  globalThis.WebSocket = class FakeWsR7 {
+    constructor(url) {
+      this.url = url
+      this.readyState = 0
+      this.sent = []
+      wsInstances.push(this)
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.() })
+    }
+    send(payload) {
+      const parsed = JSON.parse(payload)
+      if (throwNextSendMatch && throwNextSendMatch(parsed)) {
+        throwNextSendMatch = null
+        throw new Error('simulated send failure')
+      }
+      this.sent.push(parsed)
+    }
+    close() { this.readyState = 3; this.onclose?.() }
+  }
+  globalThis.WebSocket.OPEN = 1
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  globalThis.window = { location: { protocol: 'http:', host: '127.0.0.1:4123', origin: 'http://127.0.0.1:4123' } }
+
+  try {
+    // 1. OpenAI Realtime: notifyWorkEvent queues while bridge tool call is in flight AND
+    //    back-to-back notifyWorkEvent calls within one RTT send only ONE response.create.
+    let resolveOaiTool
+    const oaiPhases = []
+    const oai = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b1',
+      getTransport: () => 'ws',
+      getInputMode: () => 'ptt',
+      hasWsRelay: () => true,
+      onState: p => oaiPhases.push(p),
+      actions: {
+        createRealtimeSession: async () => ({
+          provider: 'openai',
+          transport: 'ws',
+          protocol: 'ga',
+          relayPath: LIVE_REALTIME_WS_ROUTE,
+          ticket: 'tkt-r7-oai',
+          instructions: 'Hi',
+        }),
+        send: async () => new Promise((r) => { resolveOaiTool = r }),
+      },
+    })
+    await oai.start()
+    const oaiWs = wsInstances[0]
+    const pcm = Buffer.from(new Int16Array([900, -900, 900, -900]).buffer).toString('base64')
+
+    // 1a. Active tool call spanning response.done: notifyWorkEvent must wait for tool output + follow-up response.
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.created' }) })
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.function_call_arguments.done', call_id: 'c_tool', name: 'dispatch_work', arguments: JSON.stringify({ instruction: 'run build' }) }) })
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.done' }) })
+    await tick()
+    const sentBeforeToolNotify = oaiWs.sent.length
+    oai.notifyWorkEvent('Approval requested')
+    assert.equal(
+      oaiWs.sent.slice(sentBeforeToolNotify).some(m => m.type === 'conversation.item.create' || m.type === 'response.create'),
+      false,
+      'OpenAI notifyWorkEvent must queue while bridge tool call is in flight even after response.done',
+    )
+    resolveOaiTool()
+    await tick()
+    const afterToolMsgs = oaiWs.sent.slice(sentBeforeToolNotify)
+    assert.equal(afterToolMsgs.filter(m => m.type === 'conversation.item.create' && m.item?.type === 'function_call_output').length, 1)
+    assert.equal(afterToolMsgs.filter(m => m.type === 'conversation.item.create' && m.item?.type === 'message').length, 0, 'work prompt must wait until follow-up tool response finishes')
+    assert.equal(afterToolMsgs.filter(m => m.type === 'response.create').length, 1)
+    // Another notifyWorkEvent before server sends response.created must also queue (openAiResponsePending === true).
+    oai.notifyWorkEvent('Lint finished')
+    assert.equal(oaiWs.sent.slice(sentBeforeToolNotify).filter(m => m.type === 'response.create').length, 1)
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.created' }) })
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.done' }) })
+    await tick()
+    const drainedAfterTool = oaiWs.sent.slice(sentBeforeToolNotify).find(m => m.type === 'conversation.item.create' && m.item?.type === 'message')
+    assert.ok(drainedAfterTool, 'queued OpenAI work prompts must drain after tool follow-up response finishes')
+    const drainedText = drainedAfterTool.item.content[0].text
+    assert.ok(drainedText.includes('Approval requested') && drainedText.includes('Lint finished'))
+    // Finish that drained response turn cleanly.
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.created' }) })
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.done' }) })
+    await tick()
+
+    // 1b. Back-to-back notifyWorkEvent within one RTT sends only ONE conversation.item.create + response.create.
+    const sentBeforeBurst = oaiWs.sent.length
+    oai.notifyWorkEvent('Task A done')
+    oai.notifyWorkEvent('Task B done')
+    const burstMsgs = oaiWs.sent.slice(sentBeforeBurst)
+    assert.equal(burstMsgs.filter(m => m.type === 'conversation.item.create').length, 1, 'second notifyWorkEvent within one RTT must queue')
+    assert.equal(burstMsgs.filter(m => m.type === 'response.create').length, 1, 'second notifyWorkEvent within one RTT must not emit concurrent response.create')
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.created' }) })
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.done' }) })
+    await tick()
+    const burstMsgsAfter = oaiWs.sent.slice(sentBeforeBurst)
+    assert.equal(burstMsgsAfter.filter(m => m.type === 'conversation.item.create').length, 2)
+    assert.ok(burstMsgsAfter[2].item.content[0].text.includes('Task B done'))
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.created' }) })
+    oaiWs.onmessage({ data: JSON.stringify({ type: 'response.done' }) })
+    await tick()
+
+    // 1c. Failed function_call_output send still drains queued work prompt without wedging.
+    let resolveFailTool
+    oai.stop()
+    const oaiDrain = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b1',
+      getTransport: () => 'ws',
+      hasWsRelay: () => true,
+      actions: {
+        createRealtimeSession: async () => ({
+          provider: 'openai',
+          transport: 'ws',
+          protocol: 'ga',
+          relayPath: LIVE_REALTIME_WS_ROUTE,
+          ticket: 'tkt-r7-oai-drain',
+          instructions: 'Hi',
+        }),
+        send: async () => new Promise((r) => { resolveFailTool = r }),
+      },
+    })
+    await oaiDrain.start()
+    const oaiDrainWs = wsInstances[1]
+    oaiDrainWs.onmessage({ data: JSON.stringify({ type: 'response.created' }) })
+    oaiDrainWs.onmessage({ data: JSON.stringify({ type: 'response.function_call_arguments.done', call_id: 'c_drop', name: 'dispatch_work', arguments: JSON.stringify({ instruction: 'check' }) }) })
+    oaiDrainWs.onmessage({ data: JSON.stringify({ type: 'response.done' }) })
+    await tick()
+    oaiDrain.notifyWorkEvent('Recovered update')
+    throwNextSendMatch = m => m.type === 'conversation.item.create' && m.item?.type === 'function_call_output'
+    resolveFailTool()
+    await tick()
+    assert.ok(
+      oaiDrainWs.sent.some(m => m.type === 'conversation.item.create' && m.item?.content?.[0]?.text?.includes('Recovered update')),
+      'queued OpenAI work prompt must drain even when tool output send fails without spawning a response',
+    )
+    oaiDrain.stop()
+
+    // 1d. OpenAI PTT beginPushToTalk keeps openAiOutputSilenced until response.cancelled/response.done
+    //     so trailing audio/transcript deltas cannot leak playback or flip phase back to speaking.
+    const pttPhases = []
+    const oaiPtt = createRealtimeLiveSession({
+      provider: 'openai',
+      sessionId: 'b1',
+      getTransport: () => 'ws',
+      getInputMode: () => 'ptt',
+      hasWsRelay: () => true,
+      onState: p => pttPhases.push(p),
+      actions: {
+        createRealtimeSession: async () => ({
+          provider: 'openai',
+          transport: 'ws',
+          protocol: 'ga',
+          relayPath: LIVE_REALTIME_WS_ROUTE,
+          ticket: 'tkt-r7-ptt',
+          instructions: 'Hi',
+        }),
+      },
+    })
+    await oaiPtt.start()
+    const pttWs = wsInstances[2]
+    const sourcesBefore = startedSources
+    pttWs.onmessage({ data: JSON.stringify({ type: 'response.created' }) })
+    await tick()
+    assert.equal(oaiPtt.beginPushToTalk(), true)
+    assert.ok(pttWs.sent.some(m => m.type === 'response.cancel'))
+    // Stale audio & transcript deltas arriving before response.cancelled must be silenced.
+    pttWs.onmessage({ data: JSON.stringify({ type: 'response.output_audio.delta', delta: pcm }) })
+    pttWs.onmessage({ data: JSON.stringify({ type: 'response.output_audio_transcript.delta', delta: 'stale tail' }) })
+    await tick()
+    assert.equal(startedSources, sourcesBefore, 'stale audio delta before response.cancelled must stay silenced')
+    assert.equal(pttPhases.at(-1), 'hearing', 'stale transcript delta must not flip PTT phase back to speaking')
+    pttWs.onmessage({ data: JSON.stringify({ type: 'response.cancelled' }) })
+    await tick()
+    const sentBeforeEmptyRelease = pttWs.sent.length
+    oaiPtt.endPushToTalk()
+    assert.equal(
+      pttWs.sent.slice(sentBeforeEmptyRelease).some(m => m.type === 'input_audio_buffer.commit' || m.type === 'response.create'),
+      false,
+      'empty WS PTT release must skip input_audio_buffer.commit and response.create',
+    )
+    assert.equal(pttPhases.at(-1), 'listening')
+    oaiPtt.stop()
+
+    // 2. Gemini Live: notifyWorkEvent queues during in-flight toolCall (even if turnComplete arrives early),
+    //    queues while waiting for follow-up turn after toolResponse, and queues back-to-back within one RTT.
+    let resolveGemTool
+    const gem = createRealtimeLiveSession({
+      provider: 'gemini',
+      sessionId: 'b1',
+      hasWsRelay: () => true,
+      actions: {
+        createRealtimeSession: async () => ({
+          provider: 'gemini',
+          transport: 'ws',
+          relayPath: LIVE_REALTIME_WS_ROUTE,
+          ticket: 'tkt-r7-gem',
+          model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+          instructions: 'Hi',
+        }),
+        send: async () => new Promise((r) => { resolveGemTool = r }),
+      },
+    })
+    await gem.start()
+    const gemWs = wsInstances[3]
+    gemWs.onmessage({ data: JSON.stringify({ setupComplete: {} }) })
+    await tick()
+    gemWs.onmessage({ data: JSON.stringify({ toolCall: { functionCalls: [{ id: 'g1', name: 'dispatch_work', args: { instruction: 'test' } }] } }) })
+    await tick()
+    gem.notifyWorkEvent('Gem queued during tool')
+    gemWs.onmessage({ data: JSON.stringify({ serverContent: { turnComplete: true } }) })
+    await tick()
+    assert.equal(gemWs.sent.some(m => m.clientContent), false, 'Gemini must not send clientContent before toolResponse even on early turnComplete')
+    resolveGemTool()
+    await tick()
+    assert.equal(gemWs.sent.filter(m => m.toolResponse).length, 1)
+    assert.equal(gemWs.sent.some(m => m.clientContent), false, 'Gemini must keep work prompt queued while awaiting model response to toolResponse')
+    gem.notifyWorkEvent('Gem queued after toolResponse')
+    assert.equal(gemWs.sent.some(m => m.clientContent), false)
+    gemWs.onmessage({ data: JSON.stringify({ serverContent: { turnComplete: true } }) })
+    await tick()
+    const gemDrained = gemWs.sent.filter(m => m.clientContent)
+    assert.equal(gemDrained.length, 1)
+    const gemDrainedText = gemDrained[0].clientContent.turns[0].parts[0].text
+    assert.ok(gemDrainedText.includes('Gem queued during tool') && gemDrainedText.includes('Gem queued after toolResponse'))
+    gemWs.onmessage({ data: JSON.stringify({ serverContent: { turnComplete: true } }) })
+    await tick()
+
+    // 2b. Back-to-back notifyWorkEvent within one RTT sends only ONE clientContent.
+    const gemClientBefore = gemWs.sent.filter(m => m.clientContent).length
+    gem.notifyWorkEvent('Gem A')
+    gem.notifyWorkEvent('Gem B')
+    assert.equal(gemWs.sent.filter(m => m.clientContent).length, gemClientBefore + 1, 'second Gemini notifyWorkEvent within one RTT must queue')
+    gemWs.onmessage({ data: JSON.stringify({ serverContent: { turnComplete: true } }) })
+    await tick()
+    assert.equal(gemWs.sent.filter(m => m.clientContent).length, gemClientBefore + 2)
+    assert.ok(gemWs.sent.filter(m => m.clientContent).at(-1).clientContent.turns[0].parts[0].text.includes('Gem B'))
+    gemWs.onmessage({ data: JSON.stringify({ serverContent: { turnComplete: true } }) })
+    await tick()
+
+    // 2c. Failed toolResponse send still drains queued work prompt cleanly in finally.
+    let resolveGemFailTool
+    gem.stop()
+    const gemDrain = createRealtimeLiveSession({
+      provider: 'gemini',
+      sessionId: 'b1',
+      hasWsRelay: () => true,
+      actions: {
+        createRealtimeSession: async () => ({
+          provider: 'gemini',
+          transport: 'ws',
+          relayPath: LIVE_REALTIME_WS_ROUTE,
+          ticket: 'tkt-r7-gem-drain',
+          model: 'gemini-2.5-flash-native-audio-preview-12-2025',
+          instructions: 'Hi',
+        }),
+        send: async () => new Promise((r) => { resolveGemFailTool = r }),
+      },
+    })
+    await gemDrain.start()
+    const gemDrainWs = wsInstances[4]
+    gemDrainWs.onmessage({ data: JSON.stringify({ setupComplete: {} }) })
+    await tick()
+    gemDrainWs.onmessage({ data: JSON.stringify({ toolCall: { functionCalls: [{ id: 'g_drop', name: 'dispatch_work', args: { instruction: 'test' } }] } }) })
+    await tick()
+    gemDrain.notifyWorkEvent('Gem recovered update')
+    throwNextSendMatch = m => Boolean(m.toolResponse)
+    resolveGemFailTool()
+    await tick()
+    assert.ok(
+      gemDrainWs.sent.some(m => m.clientContent?.turns?.[0]?.parts?.[0]?.text?.includes('Gem recovered update')),
+      'Gemini queued work prompt must drain if toolResponse send fails',
+    )
+    gemDrain.stop()
+    assert.ok(oaiPhases.length > 0)
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.window = prevWin
+    globalThis.AudioContext = prevAudioCtx
+    globalThis.WebSocket = prevWs
+    globalThis.Audio = prevAudio
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+  }
+
+  // 3. VoiceSettingsForm Windows mic settings CTA + VoiceSettingsPage onSelectAsr rollback.
+  const { runInNewContext } = await import('node:vm')
+  const { fileURLToPath } = await import('node:url')
+  const { build } = await import('esbuild')
+  const { outputFiles } = await build({
+    stdin: {
+      contents: "export { VoiceSettingsForm, VoiceSettingsPage } from './src/client/voice-settings.js'",
+      resolveDir: fileURLToPath(new URL('..', import.meta.url)),
+    },
+    bundle: true,
+    format: 'cjs',
+    platform: 'browser',
+    write: false,
+    logLevel: 'silent',
+    external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
+  })
+  const hookSlots = []
+  const effects = []
+  let hookCursor = 0
+  const fakeReact = {
+    Fragment: Symbol('Fragment'),
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+    createContext: initial => ({ value: initial, Provider: ({ children }) => children }),
+    useContext: ctx => ctx.value,
+    useCallback: fn => fn,
+    useId: () => 'id',
+    useSyncExternalStore: (_sub, get) => get(),
+    useState(initial) {
+      const i = hookCursor++
+      if (hookSlots[i] === undefined) hookSlots[i] = { v: typeof initial === 'function' ? initial() : initial }
+      const slot = hookSlots[i]
+      return [slot.v, v => { slot.v = typeof v === 'function' ? v(slot.v) : v }]
+    },
+    useRef(initial) {
+      const i = hookCursor++
+      if (hookSlots[i] === undefined) hookSlots[i] = { current: initial }
+      return hookSlots[i]
+    },
+    useMemo: make => make(),
+    useEffect(fn, deps) {
+      const i = hookCursor++
+      const prev = hookSlots[i]
+      const changed = !prev || !deps || !prev.deps || deps.some((d, idx) => d !== prev.deps[idx])
+      hookSlots[i] = { deps }
+      if (changed) effects.push(fn)
+    },
+  }
+  const vmMod = { exports: {} }
+  runInNewContext(outputFiles[0].text, {
+    module: vmMod,
+    exports: vmMod.exports,
+    Promise,
+    AbortController,
+    AbortSignal,
+    setTimeout,
+    clearTimeout,
+    require: name => (name === 'react'
+      ? fakeReact
+      : name === 'react-dom'
+        ? { createPortal: node => node }
+        : { MarkdownText: () => null }),
+  })
+  const collectText = (node) => {
+    if (node == null || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(collectText).join(' ')
+    if (typeof node === 'object') {
+      if (typeof node.type === 'function') return collectText(node.type(node.props ?? {}))
+      return collectText(node.props?.children)
+    }
+    return ''
+  }
+  const walkTree = (node, hit = []) => {
+    if (!node || typeof node !== 'object') return hit
+    if (Array.isArray(node)) { for (const child of node) walkTree(child, hit); return hit }
+    hit.push(node)
+    if (node.props?.children) walkTree(node.props.children, hit)
+    return hit
+  }
+
+  // 3a. Windows mic permission `{ status: 'unknown', platform: 'win32', canOpenSettings: true }`
+  //     surfaces Open system settings when mic test hits blocked error.
+  const winTree = vmMod.exports.VoiceSettingsForm({
+    prefs: resolveVoicePrefs({}),
+    status: null,
+    catalog: null,
+    micDevices: [],
+    micDeviceId: '',
+    micPerm: { status: 'unknown', platform: 'win32', canOpenSettings: true },
+    micTesting: false,
+    micMeterRef: { current: null },
+    micError: 'Microphone access is blocked',
+    systemVoices: [],
+    previewState: 'idle',
+    preparingPct: null,
+    busy: false,
+    onPickMic: () => {},
+    onOpenSystemMic: () => {},
+    onToggleMicTest: () => {},
+    onSave: () => {},
+    onSelectAsr: () => {},
+    onTogglePreview: () => {},
+    Section: ({ children }) => fakeReact.createElement('section', null, children),
+    Row: ({ label, hint, children }) => fakeReact.createElement('div', null, label, hint, children),
+    Segmented: ({ children }) => fakeReact.createElement('div', null, children),
+    SelectMenu: () => fakeReact.createElement('select', null),
+  })
+  assert.ok(collectText(winTree).includes('Open system settings'), 'Windows blocked mic error must expose Open system settings button')
+
+  // 3b. onSelectAsr('deepseek') rolls back deepseekServices.asr and explicit speech selection when setVoiceConfig fails.
+  const dsCalls = []
+  const configureCalls = []
+  const pageProps = {
+    roster: { prefs: { voice: { asrEngine: 'local' }, deepseekServices: { asr: false } } },
+    actions: {
+      voiceStatus: async () => ({
+        prefs: { asrEngine: 'local', ttsEngine: 'system', ttsVoice: '', ttsRate: 1, liveEngine: 'cascade', liveInputMode: 'vad', liveTransport: 'auto', openaiRealtimeVoice: 'verse', geminiRealtimeVoice: 'Aoede' },
+        asr: { local: { available: true, ready: true }, deepseek: { available: true, configured: true, enabled: false, ready: true }, openai: { available: true, configured: false } },
+        tts: { system: { available: true, configured: true }, deepseek: { available: true, configured: false }, openai: { available: true, configured: false } },
+        realtime: { wsRelay: true, openai: { configured: false }, gemini: { configured: false } },
+      }),
+      setDeepseekServices: async (patch) => { dsCalls.push(patch) },
+      setVoiceConfig: async () => { throw new Error('persist failed') },
+      speech: () => ({
+        catalog: async () => ({
+          ok: true,
+          value: {
+            selection: { mode: 'explicit', providerId: 'sensevoice-local', language: 'zh' },
+            providers: [
+              { id: 'sensevoice-local', preparation: { phase: 'ready' } },
+              { id: 'deepseek-asr' },
+            ],
+          },
+        }),
+        configure: async (req) => { configureCalls.push(req); return { ok: true } },
+      }),
+    },
+    run: p => p.then(() => true, () => false),
+    Section: ({ children }) => fakeReact.createElement('section', null, children),
+    Row: ({ children }) => fakeReact.createElement('div', null, children),
+    Segmented: ({ children }) => fakeReact.createElement('div', null, children),
+    SelectMenu: () => fakeReact.createElement('select', null),
+  }
+  const renderPage = () => {
+    hookCursor = 0
+    const tree = vmMod.exports.VoiceSettingsPage(pageProps)
+    while (effects.length > 0) { effects.shift()() }
+    return tree
+  }
+  renderPage()
+  await tick()
+  const tree1 = renderPage()
+  const formNode = walkTree(tree1).find(n => typeof n?.props?.onSelectAsr === 'function')
+  await formNode.props.onSelectAsr('deepseek')
+  const plain = value => JSON.parse(JSON.stringify(value))
+  assert.deepEqual(plain(dsCalls), [{ asr: true }, { asr: false }], 'failed setVoiceConfig must roll back deepseekServices.asr to false')
+  assert.deepEqual(plain(configureCalls), [
+    { providerId: 'deepseek-asr', language: 'auto' },
+    { providerId: 'sensevoice-local', language: 'zh' },
+  ], 'failed setVoiceConfig must roll back explicit speech controller selection')
+
+  // 4. deepseek-synthesize honors resolveVoicePrefs(rt.state.prefs) across desynced prefs fields.
+  const { install: installDeepseekServices } = await import('../src/host/deepseek-services.js')
+  const wavBuf = new Uint8Array(44 + 8)
+  const wavView = new DataView(wavBuf.buffer)
+  wavBuf.set([0x52, 0x49, 0x46, 0x46], 0)
+  wavView.setUint32(4, 36 + 8, true)
+  wavBuf.set([0x57, 0x41, 0x56, 0x45, 0x66, 0x6d, 0x74, 0x20], 8)
+  wavView.setUint32(16, 16, true)
+  wavView.setUint16(20, 1, true)
+  wavView.setUint16(22, 1, true)
+  wavView.setUint32(24, 16000, true)
+  wavView.setUint32(28, 32000, true)
+  wavView.setUint16(32, 2, true)
+  wavView.setUint16(34, 16, true)
+  wavBuf.set([0x64, 0x61, 0x74, 0x61], 36)
+  wavView.setUint32(40, 8, true)
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(wavBuf, { status: 200, headers: { 'content-type': 'audio/wav' } })
+  try {
+    const desyncState = { prefs: { voice: { ttsEngine: 'deepseek', ttsVoice: 'tide' }, deepseekServices: { tts: 'system' } } }
+    const desyncRt = {
+      ctx: {
+        llm: { listConfigurableProviders: () => [] },
+        get: (name) => (name === 'credentials'
+          ? { describe: async () => ({ configured: true }), resolve: async () => ({ value: 'sk-ds-test', source: 'file' }) }
+          : undefined),
+        inject: () => {},
+        effect: () => {},
+      },
+      state: desyncState,
+      teamTools: [],
+      load: async () => {},
+      save: async () => {},
+    }
+    installDeepseekServices(desyncRt)
+    const okRes = await desyncRt.deepseekEndpoint('deepseek-synthesize', { text: 'hello' })
+    assert.equal(okRes.mediaType, 'audio/wav')
+
+    // Explicit voice.ttsEngine='system' overrides stale deepseekServices.tts='deepseek'.
+    desyncState.prefs = { voice: { ttsEngine: 'system' }, deepseekServices: { tts: 'deepseek' } }
+    await assert.rejects(
+      () => desyncRt.deepseekEndpoint('deepseek-synthesize', { text: 'hello' }),
+      /off/,
+    )
+  } finally {
+    globalThis.fetch = prevFetch
   }
 })

@@ -208,6 +208,12 @@ export function VoiceSettingsForm({
   SelectMenu,
 }) {
   const micPermView = micPermissionPill(micPerm)
+  const showOpenSystemMic = typeof onOpenSystemMic === 'function' && (
+    micPerm?.status === 'denied'
+    || micPerm?.status === 'restricted'
+    || (micPerm?.canOpenSettings === true && micError === t('Microphone access is blocked'))
+  )
+  const effectiveMicPermView = micPermView ?? (showOpenSystemMic ? { state: 'missing', text: t('Blocked') } : null)
   const asrPill = asrStatusPill(prefs.asrEngine, status, catalog, preparingPct)
   const ttsPill = ttsStatusPill(prefs.ttsEngine, status)
   const livePill = liveEnginePill(prefs.liveEngine, status)
@@ -276,13 +282,13 @@ export function VoiceSettingsForm({
           options: micOptions,
           onChange: onPickMic,
         })),
-      micPermView ? h(Row, { label: t('Microphone access') },
+      effectiveMicPermView ? h(Row, { label: t('Microphone access') },
         h('div', { className: 'bt-voice-set-actions' },
-          h(Pill, micPermView),
+          h(Pill, effectiveMicPermView),
           micPerm?.status === 'not-determined' && typeof onRequestMic === 'function'
             ? h('button', { type: 'button', className: 'bt-send bt-soft-sm', onClick: onRequestMic }, t('Allow'))
             : null,
-          (micPerm?.status === 'denied' || micPerm?.status === 'restricted') && typeof onOpenSystemMic === 'function'
+          showOpenSystemMic
             ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onOpenSystemMic }, t('Open system settings'))
             : null)) : null,
       h(Row, { label: t('Microphone test'), hint: micError || undefined, settingId: 'voice-mic-test' },
@@ -650,6 +656,29 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
       const langs = Array.isArray(provider?.languages) ? provider.languages : []
       return langs.length === 0 || langs.includes('auto') ? 'auto' : String(langs[0])
     }
+    const dsWasOff = roster?.prefs?.deepseekServices?.asr === false || status?.asr?.deepseek?.enabled === false
+    const prevSel = catalog?.selection
+    const prevSelProviderId = prevSel?.mode !== 'auto' && typeof prevSel?.providerId === 'string' && prevSel.providerId.trim() !== ''
+      ? prevSel.providerId.trim()
+      : null
+    const prevSelLang = typeof prevSel?.language === 'string' && prevSel.language.trim() !== ''
+      ? prevSel.language.trim()
+      : undefined
+    let didEnableDsAsr = false
+    let didConfigureSpeech = false
+    const rollback = async () => {
+      if (didConfigureSpeech && prevSelProviderId && typeof speech?.configure === 'function') {
+        didConfigureSpeech = false
+        await Promise.resolve(speech.configure({
+          providerId: prevSelProviderId,
+          ...(prevSelLang ? { language: prevSelLang } : {}),
+        })).catch(() => {})
+      }
+      if (didEnableDsAsr && typeof actions?.setDeepseekServices === 'function') {
+        didEnableDsAsr = false
+        await Promise.resolve(actions.setDeepseekServices({ asr: false })).catch(() => {})
+      }
+    }
     try {
       // Apply host speech controller / DeepSeek service prerequisites BEFORE committing
       // `prefs.voice.asrEngine` so a failed host switch never leaves DS Bot prefs out of sync.
@@ -658,22 +687,34 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
         if (speech && local && typeof speech.configure === 'function') {
           const result = await Promise.resolve(speech.configure({ providerId: local.id, language: languageFor(local) }))
           if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))
+          didConfigureSpeech = true
         }
       } else if (engine === 'deepseek') {
-        if (typeof actions?.setDeepseekServices === 'function') {
+        if (dsWasOff && typeof actions?.setDeepseekServices === 'function') {
           await Promise.resolve(actions.setDeepseekServices({ asr: true }))
+          didEnableDsAsr = true
         }
         if (speech && status?.asr?.deepseek?.available && status?.asr?.deepseek?.configured && typeof speech.configure === 'function') {
           const result = await Promise.resolve(speech.configure({ providerId: 'deepseek-asr', language: 'auto' }))
           if (result?.ok === false) throw new Error(result?.error?.message ?? t('Could not save. Try again.'))
+          didConfigureSpeech = true
         }
       }
-      if (!alive.current) return
+      if (!alive.current) {
+        await rollback()
+        return
+      }
       let next = null
       const savedOk = await run(Promise.resolve().then(() => actions.setVoiceConfig({ asrEngine: engine })).then((value) => { next = value }))
-      if (!alive.current) return
+      if (!alive.current) {
+        if (!savedOk) await rollback()
+        return
+      }
       if (savedOk && next) setStatus(next)
-      if (!savedOk) return
+      if (!savedOk) {
+        await rollback()
+        return
+      }
 
       if (engine === 'local') {
         await Promise.all([refreshCatalog(false, 'local'), refreshVoiceStatus()])
@@ -686,6 +727,7 @@ export function VoiceSettingsPage({ roster, actions, run, Section, Row, Segmente
         await Promise.all([refreshCatalog(allowDs, 'auto'), refreshVoiceStatus()])
       }
     } catch (failure) {
+      await rollback()
       if (alive.current) setLoadError(hostText(failure?.message ?? String(failure)))
     } finally {
       if (alive.current) setBusy(false)
