@@ -584,9 +584,9 @@ export function createTeam({ onPluginsChange } = {}) {
     if (!normRoot) return normTarget
     return normalizePreviewPosix(`${normRoot}/${normTarget}`)
   }
-  const previewTabIdFor = (path, sessionId, root) => {
+  const previewTabIdFor = (path, sessionId, root, { forceScope = false } = {}) => {
     const canon = canonicalPreviewPath(path, root)
-    if (canon.startsWith('/') || /^[a-z]:\//.test(canon)) return `preview:${canon}`
+    if (!forceScope && (canon.startsWith('/') || /^[a-z]:\//.test(canon))) return `preview:${canon}`
     return `preview:${sessionId ?? ''}:${root ?? ''}:${canon || path}`
   }
   const syncActivePreviewFields = (panel) => {
@@ -961,7 +961,7 @@ export function createTeam({ onPluginsChange } = {}) {
         )
         const tabId = matchedExisting?.id ?? (
           occupiedByOther
-            ? previewTabIdFor(target, fileBotId ? `${fileSessionId ?? activeSid ?? ''}:${fileBotId}` : fileSessionId, effectiveRoot)
+            ? previewTabIdFor(target, `${fileSessionId ?? ''}|${fileBotId ?? ''}`, effectiveRoot, { forceScope: true })
             : baseTabId
         )
         openWorkspaceTab(tabId, (prev) => {

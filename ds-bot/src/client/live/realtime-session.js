@@ -355,7 +355,7 @@ export function createRealtimeLiveSession({
       } else if (msg.type === 'response.done') {
         if (phase === 'speaking' || phase === 'thinking') emitPhase(muted ? 'muted' : 'listening')
       } else if (msg.type === 'response.function_call_arguments.done') {
-        if (!muted) emitPhase('thinking')
+        if (!muted && !suspendedByReadAloud) emitPhase('thinking')
         void executeBridgeTool(msg.name, msg.arguments)
           .catch((err) => {
             const message = err?.message ?? String(err)

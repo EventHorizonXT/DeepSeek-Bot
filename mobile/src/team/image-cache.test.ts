@@ -645,3 +645,34 @@ test('fetchMarkdownImage rejects with ImageCacheInvalidatedError even on empty S
   await assert.rejects(pending, isImageCacheInvalidatedError, 'empty SVG after cache clear must reject with ImageCacheInvalidatedError rather than resolving null')
   clearAllImageCaches()
 })
+
+test('legacy host without meta.rev does not reuse stale full-res cache on preview refetch after cache bump', async () => {
+  clearAllImageCaches()
+  const fullBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4])
+  const updatedPreviewBytes = new Uint8Array([137, 80, 78, 71, 9, 8, 7, 6])
+  let calls = 0
+  const call = async (_method: string, payload?: unknown) => {
+    calls += 1
+    const params = (payload ?? {}) as Record<string, unknown>
+    if (params.preview) {
+      return { mime: 'image/png', bytes: Buffer.from(updatedPreviewBytes).toString('base64'), done: true, preview: true }
+    }
+    return { mime: 'image/png', bytes: Buffer.from(fullBytes).toString('base64'), done: true }
+  }
+  const full = await fetchMarkdownImage(call, undefined, { sessionId: 's-norev', path: './chart.png', preview: false }, 's-norev::./chart.png:full')
+  assert.ok(full && full.uri, 'full-res entry cached without rev')
+  assert.equal(full.isPreview, false)
+  const fullUri = full.uri
+
+  // Simulate bumpMarkdownImageCache() invalidating cached timestamps on disk edit.
+  const cachedFull = markdownImageCache.get('s-norev::./chart.png:full')
+  assert.ok(cachedFull)
+  cachedFull.at = 0
+
+  const freshPreview = await fetchMarkdownImage(call, undefined, { sessionId: 's-norev', path: './chart.png', preview: true }, 's-norev::./chart.png')
+  assert.equal(calls, 2, 'preview refetch must query host after cache bump')
+  assert.ok(freshPreview && freshPreview.uri, 'fresh preview returned')
+  assert.equal(freshPreview.isPreview, true, 'must not reuse stale unversioned full-res entry')
+  assert.notEqual(freshPreview.uri, fullUri, 'fresh preview must not return stale full-res URI')
+  clearAllImageCaches()
+})

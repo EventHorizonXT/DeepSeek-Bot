@@ -2351,9 +2351,10 @@ test('Cascade Live clears zero-text silence after user message commit and does n
     FakeAudio.all.at(-1).end()
     await tick()
 
-    // 2. Zero-text steered attempt that never emits a settled bot message MUST expire
-    //    pendingZeroTextSilence once the steered user message commits, so the next
-    //    non-streamed bot reply speaks cleanly.
+    // 2. Zero-text steered attempt on a turnless feed MUST fail closed against an
+    //    unattributed delayed settled bot message (even with seq > steerUserMessageSeq,
+    //    since feed.js strips attemptId via afterUserMessage), and a fresh stream attempt
+    //    or post-consumption reply speaks cleanly.
     emit('stream', { sessionId: 'b-noise', attemptId: 'att-zero', phase: 'start' })
     nextTranscript = 'Check status now'
     performance.now = () => fakeNow
@@ -2365,10 +2366,14 @@ test('Cascade Live clears zero-text silence after user message commit and does n
     }
     await tick()
     await tick()
+    const countBeforeAttZero = spoken.length
     emit('stream', { sessionId: 'b-noise', attemptId: 'att-zero', phase: 'end' })
     emit('message', { sessionId: 'b-noise', item: { kind: 'user', seq: 100, text: 'Check status now' } })
     running = false
-    emit('message', { sessionId: 'b-noise', item: { kind: 'bot', seq: 101, text: 'Status is green.' } })
+    emit('message', { sessionId: 'b-noise', item: { kind: 'bot', seq: 101, text: 'Stale zero-text delayed reply.' } })
+    await tick()
+    assert.equal(spoken.length, countBeforeAttZero, 'delayed unattributed turnless reply after zero-text steer must fail closed')
+    emit('message', { sessionId: 'b-noise', item: { kind: 'bot', seq: 102, text: 'Status is green.' } })
     await tick()
     assert.equal(spoken.at(-1), 'Status is green.')
     FakeAudio.all.at(-1).end()
@@ -4663,14 +4668,16 @@ test('R3 P2: Cascade syncRunning(false) keeps zero-text interrupted silence inta
       await tick()
       assert.deepEqual(spoken, [], 'Turn 1 user/message seq: 10 must not clear pendingZeroTextSilence for Turn 1 seq: 11')
 
-      // Now test user/message(seq: 300) arriving BEFORE stream-end(a1, zero text), followed by non-streamed Turn 2 (seq: 301).
-      emit('stream', { sessionId: 'b-r4-zts', attemptId: 'a1', phase: 'start' })
+      // Now test user/message(seq: 300) arriving BEFORE stream-end(a1, zero text):
+      // an unattributed same-turn/turnless reply (seq: 301) MUST fail closed (feed.js strips
+      // attemptId via afterUserMessage), while a provably newer Turn 2 reply (turn: 2) speaks cleanly!
+      emit('stream', { sessionId: 'b-r4-zts', attemptId: 'a1', phase: 'start', turn: 1, step: 0 })
       await speakUser('Switch to non-streamed Turn 2')
       emit('message', { sessionId: 'b-r4-zts', item: { kind: 'user', seq: 300, text: 'Switch to non-streamed Turn 2' } })
-      emit('stream', { sessionId: 'b-r4-zts', attemptId: 'a1', phase: 'end' })
-      emit('message', { sessionId: 'b-r4-zts', item: { kind: 'bot', seq: 301, text: 'Non-streamed Turn 2 answer.' } })
+      emit('stream', { sessionId: 'b-r4-zts', attemptId: 'a1', phase: 'end', turn: 1, step: 0 })
+      emit('message', { sessionId: 'b-r4-zts', item: { kind: 'bot', seq: 301, turn: 2, step: 0, text: 'Non-streamed Turn 2 answer.' } })
       await tick()
-      assert.deepEqual(spoken, ['Non-streamed Turn 2 answer.'], 'non-streamed Turn 2 strictly after steer user/message must not be swallowed')
+      assert.deepEqual(spoken, ['Non-streamed Turn 2 answer.'], 'provably newer non-streamed Turn 2 after steer user/message must not be swallowed')
       session.stop()
     }
     {
@@ -5073,15 +5080,19 @@ test('R6 P1-2 & P2: zero-text steer silence survives steer user/message commit a
     FakeAudio.all.at(-1).end()
     await tick()
 
-    // Case 4b: Turn-bearing stream frame WITHOUT `step` (`retiredStep === null`) must NOT
-    //          silence a legitimate same-turn post-steer reply carrying `step` (`msgSeq > steerUserMessageSeq`),
-    //          while a stepless same-turn reply still fails closed.
+    // Case 4b: Turn-bearing stream frame WITHOUT `step` (`retiredStep === null`) MUST fail closed
+    //          for any unattributed same-turn message (even carrying `step: 1` with seq > steer),
+    //          while a strictly newer turn (`turn: 47`) still speaks cleanly.
+    const countBeforeNoStep = spoken.length
     emit('stream', { sessionId: 'b-r6', attemptId: 'r6-a4b', phase: 'start', turn: 46 })
     rec.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Check logs instead' } }] })
     await tick()
     emit('stream', { sessionId: 'b-r6', attemptId: 'r6-a4b', phase: 'end', turn: 46 })
     emit('message', { sessionId: 'b-r6', item: { kind: 'user', seq: 460, text: 'Check logs instead' } })
-    emit('message', { sessionId: 'b-r6', item: { kind: 'bot', seq: 461, turn: 46, step: 1, text: 'Logs look clean.' } })
+    emit('message', { sessionId: 'b-r6', item: { kind: 'bot', seq: 461, turn: 46, step: 1, text: 'Ambiguous same-turn reply.' } })
+    await tick()
+    assert.equal(spoken.length, countBeforeNoStep, 'same-turn unattributed reply must fail closed when retiredStep is null')
+    emit('message', { sessionId: 'b-r6', item: { kind: 'bot', seq: 462, turn: 47, step: 1, text: 'Logs look clean.' } })
     await tick()
     assert.equal(spoken.at(-1), 'Logs look clean.')
     FakeAudio.all.at(-1).end()
@@ -6394,6 +6405,31 @@ test('OpenAI Realtime bridge tool completion sends function_call_output but skip
     assert.equal(postResolve.some(e => e.type === 'response.create'), false, 'response.create must NOT be sent while muted')
     assert.equal(phases.at(-1), 'muted')
 
+    // Unmute, then suspend via Read Aloud: an in-flight OpenAI function_call_arguments.done
+    // must NOT flicker phase to 'thinking' while suspendedByReadAloud is true.
+    session.unmute()
+    await tick()
+    speechController.toggleMessage({
+      key: 'oai-ra-suspend',
+      text: 'Reading message aloud.',
+      prefs: { deepseekServices: { tts: 'deepseek', voice: 'stella' } },
+      synthesizeSpeech: () => new Promise(() => {}),
+    })
+    const phasesBeforeSuspendTool = phases.length
+    dcRef.onmessage?.({
+      data: JSON.stringify({
+        type: 'response.function_call_arguments.done',
+        call_id: 'call-suspended-1',
+        name: 'dispatch_work',
+        arguments: JSON.stringify({ instruction: 'Status check' }),
+      }),
+    })
+    await tick()
+    assert.equal(phases.slice(phasesBeforeSuspendTool).includes('thinking'), false, 'OpenAI tool call must not transition phase to thinking while suspended by Read Aloud')
+    resolveTool?.()
+    await tick()
+    speechController.stop()
+
     session.stop()
   } finally {
     globalThis.window = prevWin
@@ -7473,4 +7509,103 @@ test('Cascade announcement TTS failure emits error note once and matchesLiveTarg
     panelVisible: true,
   })
   assert.equal(ctx?.filePath, '/work/room/spec.md')
+})
+
+test('Cascade fails closed on unattributed post-user turnless replies (zero-text & endedAttemptCovers) and preserves splitter across early settled block before phase:end', async () => {
+  setupAudioEnv()
+  const prevWin = globalThis.window
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevRaf = globalThis.requestAnimationFrame
+  const prevCaf = globalThis.cancelAnimationFrame
+  const prevDsBotApp = globalThis.dsBotApp
+  delete globalThis.dsBotApp
+  const recognizers = []
+  class FakeRecStrict {
+    constructor() { recognizers.push(this) }
+    start() {} stop() {} abort() {}
+  }
+  globalThis.window = { SpeechRecognition: FakeRecStrict }
+  Object.defineProperty(globalThis, 'navigator', { value: { language: 'en-US' }, configurable: true })
+  globalThis.requestAnimationFrame = () => 1
+  globalThis.cancelAnimationFrame = () => {}
+  try {
+    const listeners = new Set()
+    const spoken = []
+    const phases = []
+    let running = false
+    const session = createCascadeLiveSession({
+      sessionId: 'b-strict',
+      actions: {
+        send: async () => {},
+        synthesizeSpeech: async ({ text }) => { spoken.push(text); return clip() },
+        watchStream: (_sid, fn) => { listeners.add(fn); return () => listeners.delete(fn) },
+      },
+      getPrefs: () => ({ deepseekServices: { tts: 'deepseek', voice: 'stella' } }),
+      getRunning: () => running,
+      onState: p => phases.push(p),
+    })
+    const emit = (ev, data) => { for (const fn of listeners) fn(ev, data) }
+    await session.start()
+    const rec = recognizers[0]
+
+    // 1. Helium P1: turnless zero-text steered attempt A -> end -> user(seq=5) -> delayed
+    //    unattributed assistant/message(seq=6) (feed.js stripped attemptId via afterUserMessage)
+    //    MUST stay silenced; a fresh streaming attempt B unblocks and speaks cleanly.
+    running = true
+    emit('stream', { sessionId: 'b-strict', attemptId: 'z-a', phase: 'start' })
+    rec.onresult({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Wait stop' } }] })
+    await tick()
+    emit('stream', { sessionId: 'b-strict', attemptId: 'z-a', phase: 'end' })
+    emit('message', { sessionId: 'b-strict', item: { kind: 'user', seq: 5, text: 'Wait stop' } })
+    emit('message', { sessionId: 'b-strict', item: { kind: 'bot', seq: 6, text: 'Old interrupted answer must stay silent.' } })
+    await tick()
+    assert.deepEqual(spoken, [], 'interrupted zero-text attempt arriving at seq > steerUserMessageSeq without attemptId/turn must stay silent')
+
+    // 2. Parallel endedAttemptCovers case: normally-ended spoken attempt (>=12 chars) ->
+    //    user(seq=15) -> delayed unattributed turnless assistant/message(seq=16) MUST NOT re-speak!
+    const longMsg = 'Deployment completed cleanly on production servers.'
+    emit('stream', { sessionId: 'b-strict', attemptId: 'norm-a', phase: 'start' })
+    emit('stream', { sessionId: 'b-strict', attemptId: 'norm-a', text: longMsg })
+    emit('stream', { sessionId: 'b-strict', attemptId: 'norm-a', phase: 'end' })
+    await tick()
+    assert.deepEqual(spoken, [longMsg])
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    emit('message', { sessionId: 'b-strict', item: { kind: 'user', seq: 15, text: 'Thanks' } })
+    emit('message', { sessionId: 'b-strict', item: { kind: 'bot', seq: 16, text: longMsg } })
+    await tick()
+    assert.deepEqual(spoken, [longMsg], 'delayed unattributed turnless settled message matching already-spoken cover must not replay after user boundary')
+
+    // 3. Helium P2: early settled assistant/message block 0 arriving BEFORE phase:'end' MUST NOT
+    //    reset splitter or activeReplyTurn so subsequent cumulative chunks for the same attemptId
+    //    never replay sentence 0, and phase:'end' still settles the queue cleanly.
+    spoken.length = 0
+    running = false
+    emit('stream', { sessionId: 'b-strict', attemptId: 'early-1', phase: 'start', turn: 10, step: 0 })
+    emit('stream', { sessionId: 'b-strict', attemptId: 'early-1', text: 'First sentence. Second sentence is still' })
+    await tick()
+    assert.deepEqual(spoken, ['First sentence.'])
+    emit('message', { sessionId: 'b-strict', item: { kind: 'bot', seq: 20, block: 0, turn: 10, step: 0, attemptId: 'early-1', text: 'First sentence.' } })
+    await tick()
+    // Subsequent cumulative chunk for same attemptId before phase:'end':
+    emit('stream', { sessionId: 'b-strict', attemptId: 'early-1', text: 'First sentence. Second sentence is still streaming and done.' })
+    emit('stream', { sessionId: 'b-strict', attemptId: 'early-1', phase: 'end', turn: 10, step: 0 })
+    await tick()
+    assert.deepEqual(spoken, ['First sentence.', 'Second sentence is still streaming and done.'], 'subsequent cumulative chunk after early block 0 must NOT replay sentence 0')
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    await tick()
+    FakeAudio.all.at(-1)?.end()
+    await tick()
+    await tick()
+    assert.equal(phases.at(-1), 'listening', 'phase:end after early settled block must settle queue back to listening')
+
+    session.stop()
+  } finally {
+    globalThis.window = prevWin
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    globalThis.requestAnimationFrame = prevRaf
+    globalThis.cancelAnimationFrame = prevCaf
+    if (prevDsBotApp !== undefined) globalThis.dsBotApp = prevDsBotApp
+  }
 })

@@ -488,9 +488,10 @@ export function fetchMarkdownImage(
         && entry !== undefined
         && entry.isPreview === false
         && (entry.uri !== undefined || entry.svg !== undefined)
+        && typeof meta.rev === 'string'
+        && meta.rev !== ''
         && (
-          meta.rev === undefined
-          || entry.rev === meta.rev
+          entry.rev === meta.rev
           || (meta.rev.endsWith(':p') && entry.rev === meta.rev.slice(0, -2))
         )
       ) {

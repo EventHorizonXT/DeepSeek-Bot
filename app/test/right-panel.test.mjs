@@ -6074,6 +6074,23 @@ test('R4 P1: string-form openFile stamps active Bot sessionId/botId and Workspac
     assert.equal(rpPrivAbs.previews[sharedTabId].sessionId, 'bot-priv')
     assert.equal(rpPrivAbs.previews[sharedTabId].root, '/work/private')
 
+    // Opening the same canonical absolute path for a different explicit owner while bot-priv's
+    // entry still occupies `preview:/shared/common.md` MUST allocate a distinct owner-scoped tabId
+    // instead of clobbering bot-priv's preview entry, and subsequent calls reuse it.
+    baseTeam.actions.openFile({ path: '/shared/common.md', sessionId: 'bot-pub', botId: 'bot-pub' })
+    const rpCollision = uiProbe.render().props
+    const pubScopedTabId = rpCollision.tab
+    assert.notEqual(pubScopedTabId, sharedTabId, 'occupiedByOther must allocate a distinct owner-scoped tabId for absolute canonical paths')
+    assert.equal(rpCollision.previews[sharedTabId]?.sessionId, 'bot-priv', 'existing bot-priv absolute preview entry must remain intact')
+    assert.equal(rpCollision.previews[sharedTabId]?.root, '/work/private')
+    assert.equal(rpCollision.previews[pubScopedTabId]?.sessionId, 'bot-pub')
+    assert.equal(rpCollision.previews[pubScopedTabId]?.botId, 'bot-pub')
+    assert.equal(rpCollision.previews[pubScopedTabId]?.root, null)
+    baseTeam.actions.openFile({ path: '/shared/common.md', sessionId: 'bot-pub', botId: 'bot-pub', line: 12 })
+    const rpCollisionReuse = uiProbe.render().props
+    assert.equal(rpCollisionReuse.tab, pubScopedTabId, 'matchedExisting must reuse the owner-scoped absolute tabId')
+    assert.equal(rpCollisionReuse.previews[pubScopedTabId]?.line, 12)
+
     baseTeam.actions.openSession('bot-pub')
     baseTeam.actions.openFile('/shared/common.md')
     const rpPubAbs = uiProbe.render().props
