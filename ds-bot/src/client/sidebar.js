@@ -1773,9 +1773,9 @@ function UpdateButton({ useUpdate, actions }) {
         message ? h('div', { className: 'bt-update-error', role: 'alert' }, isRollback ? t('The rollback did not finish: {reason}', { reason: message }) : t('The update did not finish: {reason}', { reason: message })) : null,
         h('div', { className: 'bt-update-actions' },
           update.notesUrl ? h('a', { className: 'bt-update-notes', href: update.notesUrl, target: '_blank', rel: 'noopener noreferrer' }, t("What's new")) : null,
-          phase === 'installed' || phase === 'updated' || (isRollback && phase === 'failed') ? null : h('button', {
+          phase === 'installed' || phase === 'updated' || (isRollback && phase === 'failed' && !update.available) ? null : h('button', {
             type: 'button', className: 'bt-update-go', disabled: phase === 'installing', onClick: start,
-          }, phase === 'installing' ? (isRollback ? t('Rolling back…') : t('Updating…')) : phase === 'failed' ? t('Try again') : t('Update')))) : null,
+          }, phase === 'installing' ? (isRollback ? t('Rolling back…') : t('Updating…')) : phase === 'failed' && !isRollback ? t('Try again') : t('Update')))) : null,
       dshRow ? h('div', { className: 'bt-update-dsh' },
         h('div', { className: 'bt-update-title' }, t('DSH {version}', { version: dsh.verified })),
         h('div', { className: 'bt-update-text' }, dshText),

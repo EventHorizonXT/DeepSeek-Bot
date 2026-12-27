@@ -73,13 +73,21 @@ export function isEligiblePluginUpdate(candidate, current, channel) {
 }
 
 /**
- * Whether `candidate` is a valid explicit rollback target from `current`:
- * strictly older in SemVer order.
+ * Lowest historical release eligible for automatic in-place plugin rollback:
+ * v0.4.5 introduced coordination database `SCHEMA_VERSION = 4`; earlier builds refuse
+ * to open a schema-4 team database on restart.
  */
-export function isEligiblePluginRollback(candidate, current) {
+export const MIN_COMPATIBLE_ROLLBACK_VERSION = '0.4.5'
+
+/**
+ * Whether `candidate` is a valid explicit rollback target from `current`:
+ * strictly older in SemVer order and at or above the persisted-data compatibility floor.
+ */
+export function isEligiblePluginRollback(candidate, current, { minVersion = MIN_COMPATIBLE_ROLLBACK_VERSION } = {}) {
   const cleanCand = cleanVersion(candidate)
   const cleanCur = cleanVersion(current)
   if (cleanCand === null || cleanCur === null) return false
+  if (minVersion !== null && cleanVersion(minVersion) !== null && newer(minVersion, cleanCand)) return false
   return newer(cleanCur, cleanCand)
 }
 
@@ -376,8 +384,17 @@ export function install(rt) {
   // Where the newest version was found, and the spec that installs it.
   let target = null
   let checking = null
-  let versionsCache = { at: 0, supported: false, canInstall: false, versions: [], targets: new Map() }
+  const emptyVersionsCache = () => ({ at: 0, supported: false, canInstall: false, versions: [], targets: new Map() })
+  let versionsCache = emptyVersionsCache()
   let versionsLoading = null
+  let versionsGen = 0
+  let sourceResolved = false
+  async function resolveSource() {
+    const source = process.env.DS_BOT_APP === '1' ? { kind: 'app' } : sourceOf(await installSpecOf(ctx))
+    status.source = source.kind
+    sourceResolved = true
+    return source
+  }
   // The in-flight update/rollback promise: stopping DSH aborts the running pnpm, but
   // the rollback repair that follows must finish rather than die with the host.
   let inFlight = null
@@ -509,8 +526,7 @@ export function install(rt) {
 
   async function runCheck() {
     // The desktop app updates as a whole, with this package inside it.
-    const source = process.env.DS_BOT_APP === '1' ? { kind: 'app' } : sourceOf(await installSpecOf(ctx))
-    status.source = source.kind
+    const source = await resolveSource()
     let found = null
     try {
       if (source.kind === 'registry') found = await newestFromRegistry()
@@ -538,7 +554,10 @@ export function install(rt) {
 
   /** Ask where the package came from for its newest version; a fresh check ignores the last answer. */
   async function check({ fresh = false } = {}) {
-    if (!enabled) return view()
+    if (!enabled) {
+      if (!sourceResolved) await resolveSource().catch(() => {})
+      return view()
+    }
     if (checking) return checking
     if (!fresh && Date.now() - status.checkedAt < CHECK_TTL_MS) return view()
     const clearFailed = fresh && status.phase === 'failed'
@@ -644,26 +663,30 @@ export function install(rt) {
 
   /** List older versions available for rollback from the package's install source. */
   async function listVersions({ fresh = false } = {}) {
-    const source = process.env.DS_BOT_APP === '1' ? { kind: 'app' } : sourceOf(await installSpecOf(ctx))
-    status.source = source.kind
+    const source = await resolveSource()
     if (source.kind !== 'registry' && (source.kind !== 'git' || !source.ref)) {
+      versionsGen += 1
+      versionsCache = emptyVersionsCache()
       return { supported: false, canInstall: false, versions: [] }
     }
     if (!fresh && versionsCache.at > 0 && Date.now() - versionsCache.at < CHECK_TTL_MS) {
       return { supported: versionsCache.supported, canInstall: versionsCache.canInstall, versions: versionsCache.versions }
     }
-    if (versionsLoading !== null) return versionsLoading
+    if (!fresh && versionsLoading !== null) return versionsLoading
+    const gen = ++versionsGen
     const task = (async () => {
       const result = source.kind === 'registry'
         ? await versionsFromRegistry()
         : await versionsFromGitHub(source)
       if (!result) return { supported: false, canInstall: false, versions: [] }
-      versionsCache = {
-        at: Date.now(),
-        supported: true,
-        canInstall: true,
-        versions: result.versions,
-        targets: result.targets,
+      if (gen === versionsGen) {
+        versionsCache = {
+          at: Date.now(),
+          supported: true,
+          canInstall: true,
+          versions: result.versions,
+          targets: result.targets,
+        }
       }
       return { supported: true, canInstall: true, versions: result.versions }
     })().finally(() => {
@@ -677,7 +700,7 @@ export function install(rt) {
     if (status.phase === 'installing') return view()
     const service = manager()
     if (typeof service?.installBundle !== 'function') throw new Error('The DSH plugin manager is not available in this profile')
-    Object.assign(status, { phase: 'installing', error: null, action, targetVersion: chosen.version })
+    Object.assign(status, { phase: 'installing', installed: null, error: null, action, targetVersion: chosen.version })
     const options = chosen.registry ? { registry: chosen.registry } : {}
     const note = (template, ...args) => { try { rt.warn(template, ...args) } catch { /* our context is disposed */ } }
     const mark = async (error) => {
@@ -918,7 +941,13 @@ export function install(rt) {
     if (status.phase === 'installing') return view()
     const clean = cleanVersion(version)
     if (!clean || !isEligiblePluginRollback(clean, status.current)) {
-      throw new Error(`Rollback target must be older than ${status.current}`)
+      throw new Error(`Rollback target must be an older compatible version (at least ${MIN_COMPATIBLE_ROLLBACK_VERSION} and older than ${status.current})`)
+    }
+    const source = await resolveSource()
+    if (source.kind !== 'registry' && (source.kind !== 'git' || !source.ref)) {
+      versionsGen += 1
+      versionsCache = emptyVersionsCache()
+      throw new Error('Version rollback is not available for this update source')
     }
     const service = manager()
     if (typeof service?.installBundle !== 'function') {

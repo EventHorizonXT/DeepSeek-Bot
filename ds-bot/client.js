@@ -89382,12 +89382,12 @@ function UpdateButton({ useUpdate, actions }) {
           "div",
           { className: "bt-update-actions" },
           update.notesUrl ? (0, import_react76.createElement)("a", { className: "bt-update-notes", href: update.notesUrl, target: "_blank", rel: "noopener noreferrer" }, t("What's new")) : null,
-          phase === "installed" || phase === "updated" || isRollback && phase === "failed" ? null : (0, import_react76.createElement)("button", {
+          phase === "installed" || phase === "updated" || isRollback && phase === "failed" && !update.available ? null : (0, import_react76.createElement)("button", {
             type: "button",
             className: "bt-update-go",
             disabled: phase === "installing",
             onClick: start
-          }, phase === "installing" ? isRollback ? t("Rolling back…") : t("Updating…") : phase === "failed" ? t("Try again") : t("Update"))
+          }, phase === "installing" ? isRollback ? t("Rolling back…") : t("Updating…") : phase === "failed" && !isRollback ? t("Try again") : t("Update"))
         )
       ) : null,
       dshRow ? (0, import_react76.createElement)(
@@ -91746,10 +91746,16 @@ function VersionRollbackDialog({
     if (submitting) return;
     if (item.canInstall === false) {
       setSubmitting(true);
-      void Promise.resolve(onSelectVersion(item)).finally(() => {
-        setSubmitting(false);
-        onClose();
-      });
+      void Promise.resolve(onSelectVersion(item)).then(
+        () => {
+          setSubmitting(false);
+          onClose();
+        },
+        (failure) => {
+          setSubmitting(false);
+          setError(hostText(failure?.message ?? String(failure)));
+        }
+      );
       return;
     }
     setConfirmItem(item);
@@ -91932,10 +91938,33 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
   ] : ownRow?.button === "cancel-rollback" ? typeof actions.cancelOwnAppRollback === "function" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.cancelOwnAppRollback()) }, t("Cancel")) : null : ownRow?.button === "check" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.checkOwnApp()) }, t("Check for updates")) : ownRow?.button === "download" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.downloadOwnApp()) }, t("Download")) : ownRow?.button === "open" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.openOwnApp()) }, t("Download")) : null;
   const isPluginRollback = phase !== "idle" && update.action === "rollback";
   const canRetryPluginRollback = isPluginRollback && phase === "failed" && typeof update.targetVersion === "string" && update.targetVersion !== "" && typeof actions.rollbackUpdate === "function";
-  const botControl = ownRow !== null ? ownControl : phase === "installed" || phase === "updated" || update.source === "app" ? null : canRetryPluginRollback ? (0, import_react81.createElement)("button", { ref: botBtnStable.ref, type: "button", className: "bt-fb-primary", style: botBtnStable.style, onClick: () => {
+  const botControl = ownRow !== null ? ownControl : phase === "installed" || phase === "updated" || update.source === "app" ? null : canRetryPluginRollback ? [
+    (0, import_react81.createElement)("button", {
+      key: "retry-rollback",
+      ref: update.available ? void 0 : botBtnStable.ref,
+      type: "button",
+      className: update.available ? "bt-soft bt-soft-sm" : "bt-fb-primary",
+      style: update.available ? void 0 : botBtnStable.style,
+      onClick: () => {
+        if (!update.available) botBtnStable.capture();
+        void run2(actions.rollbackUpdate(update.targetVersion));
+      }
+    }, t("Try again")),
+    update.available ? (0, import_react81.createElement)("button", {
+      key: "forward-update",
+      ref: botBtnStable.ref,
+      type: "button",
+      className: "bt-fb-primary",
+      style: botBtnStable.style,
+      onClick: () => {
+        botBtnStable.capture();
+        void run2(actions.installUpdate());
+      }
+    }, t("Update")) : null
+  ] : isPluginRollback && phase === "failed" ? update.available ? (0, import_react81.createElement)("button", { ref: botBtnStable.ref, type: "button", className: "bt-fb-primary", style: botBtnStable.style, onClick: () => {
     botBtnStable.capture();
-    void run2(actions.rollbackUpdate(update.targetVersion));
-  } }, t("Try again")) : isPluginRollback && phase === "failed" ? (0, import_react81.createElement)("button", { ref: botBtnStable.ref, type: "button", className: "bt-soft bt-soft-sm", style: botBtnStable.style, disabled: checking || update.enabled === false, "aria-busy": checking || void 0, onClick: () => {
+    void run2(actions.installUpdate());
+  } }, t("Update")) : (0, import_react81.createElement)("button", { ref: botBtnStable.ref, type: "button", className: "bt-soft bt-soft-sm", style: botBtnStable.style, disabled: checking || update.enabled === false, "aria-busy": checking || void 0, onClick: () => {
     botBtnStable.capture();
     check();
   } }, checking ? t("Checking…") : t("Check for updates")) : update.available || phase === "installing" ? (0, import_react81.createElement)(
@@ -92040,7 +92069,7 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
       current: update.current ?? "",
       isDesktop: canRollbackDesktop,
       loadVersions: (opts) => canRollbackDesktop ? actions.listOwnAppVersions(opts) : actions.listUpdateVersions(opts),
-      onSelectVersion: (item) => run2(canRollbackDesktop ? actions.rollbackOwnApp(item.version) : actions.rollbackUpdate(item.version)),
+      onSelectVersion: (item) => canRollbackDesktop ? actions.rollbackOwnApp(item.version) : actions.rollbackUpdate(item.version),
       onClose: () => setRollbackOpen(false)
     }) : null
   ];

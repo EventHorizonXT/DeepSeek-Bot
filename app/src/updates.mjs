@@ -297,12 +297,23 @@ export function compareVersionDesc(left, right) {
 }
 
 /**
- * Whether `candidate` is a valid explicit rollback target from `current`:
- * strictly older in SemVer order so background checks stay monotonic and
- * rollbacks never target the same or a newer version.
+ * Lowest historical release eligible for automatic in-app rollback:
+ * - v0.4.0 introduced `update-prefs.json` (`autoUpdate: false` honored on startup so old
+ *   binaries do not immediately re-upgrade back over the rollback).
+ * - v0.4.5 introduced coordination database `SCHEMA_VERSION = 4`; earlier builds refuse
+ *   to open a schema-4 team database on restart.
  */
-export function isRollbackEligible(candidate, current) {
+export const MIN_COMPATIBLE_ROLLBACK_VERSION = '0.4.5'
+
+/**
+ * Whether `candidate` is a valid explicit rollback target from `current`:
+ * strictly older in SemVer order and at or above the compatibility floor so
+ * background checks stay monotonic and rollbacks never target releases that
+ * cannot honor `update-prefs.json` or open the current coordination schema.
+ */
+export function isRollbackEligible(candidate, current, { minVersion = MIN_COMPATIBLE_ROLLBACK_VERSION } = {}) {
   if (parseVersion(candidate) === null || parseVersion(current) === null) return false
+  if (minVersion !== null && parseVersion(minVersion) !== null && isNewer(minVersion, candidate)) return false
   return isNewer(current, candidate)
 }
 
@@ -1085,6 +1096,8 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
       activeCancel = null
       activeDownload = null
       manualDownload = false
+      // The rollback payload has now replaced any previously staged forward bundle on disk.
+      readyDownload.disarm()
       const targetVersion = rollbackState.version
       rollbackState = { ...rollbackState, status: 'downloaded' }
       // Never auto-install a rollback on app quit; wait for an explicit restart click.
@@ -1454,7 +1467,9 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
       try { updater.discardRollback() } catch { /* ignore */ }
     }
     syncQuitInstall()
-    if (resetState) set({ phase: 'idle' })
+    if (resetState) {
+      if (!restoreReadyUpdate()) set({ phase: 'idle' })
+    }
   }
   const setChannel = (nextChannel) => {
     const normalized = normalizeUpdateChannel(nextChannel)
@@ -1521,7 +1536,13 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
       manualDownload = false
       cancelBackgroundDownload(cancel, dl)
     }
-    readyDownload.disarm()
+    if (hasStaging()) {
+      // Staging updaters (macOS) preserve the prior forward bundle until the rollback
+      // bundle finishes verification; keep readyDownload recoverable on cancel/failure.
+      if (readyDownload.hasEligible()) readyDownload.beginUpgrade()
+    } else {
+      readyDownload.disarm()
+    }
     if (typeof updater.discardRollback === 'function') {
       try { updater.discardRollback() } catch { /* ignore */ }
     }
@@ -1610,6 +1631,7 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
           pinnedRollbackTarget = null
           updater.allowDowngrade = false
           updater.autoDownload = auto
+          if (readyDownload.hasEligible()) readyDownload.finishUpgrade()
           syncQuitInstall()
           log.error(`DS Bot: rollback to ${cleanTarget} failed: ${error instanceof Error ? error.message : String(error)}`)
           set({ phase: 'failed', action: 'rollback', version: cleanTarget })

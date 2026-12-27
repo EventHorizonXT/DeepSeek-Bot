@@ -341,8 +341,10 @@ export function createMacUpdater({
   let quitHookRegistered = false
   let pendingExplicitRelaunch = null
   let installTriggered = false
-  let rollbackCache = { at: 0, versions: [], releases: new Map() }
+  let rollbackCache = { at: 0, locale: '', versions: [], releases: new Map() }
   let rollbackListInFlight = null
+  let rollbackListGen = 0
+  let lastRollbackLocale = ''
 
   const abortInFlightCheck = () => {
     checkGen += 1
@@ -576,13 +578,15 @@ export function createMacUpdater({
 
   const listVersions = async ({ fresh = false, locale, signal } = {}) => {
     const localeKey = typeof locale === 'string' ? locale : ''
+    if (localeKey !== '') lastRollbackLocale = localeKey
     if (!fresh && rollbackCache.at > 0 && (rollbackCache.locale ?? '') === localeKey
       && Date.now() - rollbackCache.at < ROLLBACK_CACHE_TTL_MS) {
       return { supported: true, canInstall: true, versions: rollbackCache.versions }
     }
-    if (rollbackListInFlight !== null && !signal && rollbackListInFlight.locale === localeKey) {
+    if (!fresh && rollbackListInFlight !== null && !signal && rollbackListInFlight.locale === localeKey) {
       return rollbackListInFlight.promise
     }
+    const gen = ++rollbackListGen
     const entry = { locale: localeKey, promise: null }
     const task = (async () => {
       const releases = await fetchGitHubReleasesPages({
@@ -632,7 +636,9 @@ export function createMacUpdater({
         })
       }
       const versions = [...byVersion.values()].sort((a, b) => compareVersionDesc(a.version, b.version))
-      rollbackCache = { at: Date.now(), locale: localeKey, versions, releases: releaseMap }
+      if (gen === rollbackListGen) {
+        rollbackCache = { at: Date.now(), locale: localeKey, versions, releases: releaseMap }
+      }
       return { supported: true, canInstall: true, versions }
     })().finally(() => {
       if (rollbackListInFlight === entry) rollbackListInFlight = null
@@ -652,7 +658,11 @@ export function createMacUpdater({
       throw makeCancelledError()
     }
     if (!rollbackCache.releases.has(clean)) {
-      await listVersions({ fresh: true, signal: cancellationToken?.signal })
+      await listVersions({
+        fresh: true,
+        locale: lastRollbackLocale || undefined,
+        signal: cancellationToken?.signal,
+      })
     }
     if (cancellationToken?.cancelled || cancellationToken?.signal?.aborted) {
       throw makeCancelledError()
@@ -849,7 +859,9 @@ export function createMacUpdater({
       const next = typeof options === 'string' ? options : options?.url
       if (typeof next === 'string' && next.trim() !== '') {
         feedUrl = next.trim()
-        rollbackCache = { at: 0, versions: [], releases: new Map() }
+        rollbackListGen += 1
+        rollbackCache = { at: 0, locale: '', versions: [], releases: new Map() }
+        rollbackListInFlight = null
       }
     },
     checkForUpdates,

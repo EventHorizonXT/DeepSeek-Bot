@@ -2963,4 +2963,82 @@ describe('version rollback', () => {
     assert.equal(forwardEventsHandled, 0, 'late events from timed-out forward check must stay suppressed')
     updates.stop()
   })
+
+  test('isRollbackEligible enforces compatibility floor (>= 0.4.5) and rejects schema-3 / pre-update-prefs releases', () => {
+    assert.equal(isRollbackEligible('0.4.5', '0.4.15'), true)
+    assert.equal(isRollbackEligible('0.4.14', '0.4.15'), true)
+    assert.equal(isRollbackEligible('0.4.3', '0.4.15'), false)
+    assert.equal(isRollbackEligible('0.3.10', '0.4.15'), false)
+    assert.equal(isRollbackEligible('0.4.5-alpha.1', '0.4.15'), false)
+  })
+
+  test('macOS staged forward update survives cancelled or failed rollback and is restored instead of falsely reporting current', async () => {
+    const updater = new FakeUpdater()
+    let stagedForward = null
+    let stagedRollback = null
+    let rejectRollback = null
+    updater.getStagedVersion = () => stagedForward
+    updater.getStagedRollbackVersion = () => stagedRollback
+    updater.discardRollback = () => { stagedRollback = null }
+    updater.isUpdateAvailable = async (info) => {
+      if (stagedForward && !isNewer(info?.version, stagedForward)) return false
+      return true
+    }
+    updater.checkForUpdates = async () => {
+      if (stagedForward === '0.5.1') {
+        updater.emit('update-not-available', { version: '0.5.1' })
+        return { isUpdateAvailable: false, updateInfo: { version: '0.5.1' } }
+      }
+      stagedForward = '0.5.1'
+      updater.emit('update-available', { version: '0.5.1' })
+      updater.emit('update-downloaded', { version: '0.5.1' })
+      return { isUpdateAvailable: true, updateInfo: { version: '0.5.1' } }
+    }
+    updater.downloadRollback = async (_version, token) => {
+      await new Promise((_resolve, reject) => {
+        rejectRollback = reject
+        token?.onCancel?.(() => reject(Object.assign(new Error('cancelled'), { name: 'AbortError' })))
+      })
+    }
+
+    const updates = watchUpdates({
+      updater,
+      current: '0.5.0',
+      autoUpdate: true,
+      beforeInstall: async () => {},
+      log: quietLog(),
+    })
+    await updates.latest()
+    assert.equal(updates.state().phase, 'downloaded')
+    assert.equal(updates.state().version, '0.5.1')
+
+    // 1. Start rollback, then cancel while downloading -> staged forward 0.5.1 is restored immediately.
+    updates.rollback('0.4.15')
+    await Promise.resolve()
+    assert.equal(updates.state().phase, 'downloading')
+    assert.equal(updates.state().action, 'rollback')
+    updates.cancelRollback()
+    assert.equal(updates.state().phase, 'downloaded')
+    assert.equal(updates.state().version, '0.5.1')
+    assert.equal(updates.state().action, undefined)
+    assert.equal(updater.autoInstallOnAppQuit, true)
+
+    // 2. Start rollback, then fail download -> shows rollback failed, and next check restores 0.5.1 (never 'current').
+    rejectRollback = null
+    updates.rollback('0.4.15')
+    for (let i = 0; i < 20 && rejectRollback === null; i += 1) await sleep(5)
+    assert.ok(rejectRollback !== null)
+    rejectRollback(new Error('network reset'))
+    await sleep(15)
+    assert.equal(updates.state().phase, 'failed')
+    assert.equal(updates.state().action, 'rollback')
+    assert.equal(updates.state().version, '0.4.15')
+
+    updates.check()
+    await updates.latest()
+    assert.equal(updates.state().phase, 'downloaded')
+    assert.equal(updates.state().version, '0.5.1')
+    assert.equal(updates.state().action, undefined)
+    updates.stop()
+  })
 })

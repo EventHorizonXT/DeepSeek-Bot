@@ -238,7 +238,7 @@ test('ownAppRow and AboutPage handle version rollback states and visibility', ()
   assert.equal(rollbackPlugin.hint, 'Rolling back DS Bot…')
   assert.equal(rollbackPlugin.buttons[0].text, 'Rolling back…')
 
-  // Failed plugin rollback when a newer update is also available must retry rollback, never upgrade forward.
+  // Failed plugin rollback when a newer update is also available keeps rollback retry AND exposes forward Update.
   const failedPluginRollback = page({
     source: 'registry',
     current: '0.4.14',
@@ -250,15 +250,41 @@ test('ownAppRow and AboutPage handle version rollback states and visibility', ()
     error: 'network error',
   })
   assert.equal(failedPluginRollback.hint, 'The rollback did not finish: network error')
-  assert.deepEqual(failedPluginRollback.buttons.map(b => b.text), ['Try again'])
+  assert.deepEqual(failedPluginRollback.buttons.map(b => b.text), ['Try again', 'Update'])
   failedPluginRollback.buttons[0].click()
-  assert.deepEqual(failedPluginRollback.calls, [['rollbackUpdate', '0.4.13']])
+  failedPluginRollback.buttons[1].click()
+  assert.deepEqual(failedPluginRollback.calls, [['rollbackUpdate', '0.4.13'], 'installUpdate'])
 
-  const failedRollbackNoTarget = page({
+  const failedRollbackOnly = page({
+    source: 'registry',
+    current: '0.4.14',
+    available: false,
+    phase: 'failed',
+    action: 'rollback',
+    targetVersion: '0.4.13',
+    error: 'network error',
+  })
+  assert.deepEqual(failedRollbackOnly.buttons.map(b => b.text), ['Try again'])
+  failedRollbackOnly.buttons[0].click()
+  assert.deepEqual(failedRollbackOnly.calls, [['rollbackUpdate', '0.4.13']])
+
+  const failedRollbackNoTargetWithUpdate = page({
     source: 'registry',
     current: '0.4.14',
     latest: '0.4.15',
     available: true,
+    phase: 'failed',
+    action: 'rollback',
+    error: 'network error',
+  })
+  assert.deepEqual(failedRollbackNoTargetWithUpdate.buttons.map(b => b.text), ['Update'])
+  failedRollbackNoTargetWithUpdate.buttons[0].click()
+  assert.deepEqual(failedRollbackNoTargetWithUpdate.calls, ['installUpdate'])
+
+  const failedRollbackNoTarget = page({
+    source: 'registry',
+    current: '0.4.14',
+    available: false,
     phase: 'failed',
     action: 'rollback',
     error: 'network error',

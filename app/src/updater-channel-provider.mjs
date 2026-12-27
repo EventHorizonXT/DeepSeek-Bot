@@ -984,6 +984,7 @@ export function installChannelAwareProvider(updater, {
   }
   let rollbackCache = emptyRollbackCache()
   let rollbackInFlight = null
+  let rollbackListGen = 0
   const isActive = () => !disposed && activeProviderInstalls.get(updater) === installToken
 
   const ensureClient = async () => {
@@ -1036,6 +1037,7 @@ export function installChannelAwareProvider(updater, {
           }
         }
         if (replaced) {
+          rollbackListGen += 1
           rollbackCache = emptyRollbackCache()
           rollbackInFlight = null
         }
@@ -1063,6 +1065,7 @@ export function installChannelAwareProvider(updater, {
       try { unpatch() } catch { /* ignore */ }
     }
     patchedClients.clear()
+    rollbackListGen += 1
     rollbackCache = emptyRollbackCache()
     rollbackInFlight = null
   }
@@ -1072,6 +1075,7 @@ export function installChannelAwareProvider(updater, {
     const localeKey = typeof locale === 'string' ? locale : ''
     const client = await ensureClient()
     if (!isActive() || !client || !isGitHubProvider(client)) {
+      rollbackListGen += 1
       rollbackCache = emptyRollbackCache()
       return { supported: false, canInstall: false, versions: [] }
     }
@@ -1084,12 +1088,14 @@ export function installChannelAwareProvider(updater, {
     if (!fresh && cacheMatches) {
       return { supported: rollbackCache.supported, canInstall: rollbackCache.canInstall, versions: rollbackCache.versions }
     }
-    if (rollbackInFlight !== null
+    if (!fresh
+      && rollbackInFlight !== null
       && rollbackInFlight.client === client
       && rollbackInFlight.providerKey === key
       && rollbackInFlight.locale === localeKey) {
       return rollbackInFlight.promise
     }
+    const gen = ++rollbackListGen
     const entry = { client, providerKey: key, locale: localeKey, promise: null }
     const task = (async () => {
       const cv = typeof currentVersion === 'string' && currentVersion.trim() !== ''
@@ -1098,7 +1104,7 @@ export function installChannelAwareProvider(updater, {
           ? updater.currentVersion
           : (updater.currentVersion?.raw ?? updater.currentVersion?.version ?? ''))
       const res = await listGitHubRollbackVersions(client, { currentVersion: cv, locale })
-      if (isActive()) {
+      if (isActive() && gen === rollbackListGen) {
         rollbackCache = {
           at: Date.now(),
           client,
