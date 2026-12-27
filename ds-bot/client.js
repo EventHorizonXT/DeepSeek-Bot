@@ -89349,8 +89349,8 @@ function UpdateButton({ useUpdate, actions }) {
     setDshError("");
     void actions.installDshUpdate().catch((failure) => setDshError(hostText(failure?.message ?? String(failure))));
   };
-  const isRollback = update?.action === "rollback";
-  const botTargetVersion = update?.installed ?? update?.targetVersion ?? update?.latest;
+  const isRollback = phase !== "idle" && update?.action === "rollback";
+  const botTargetVersion = phase === "idle" ? update?.latest : update?.installed ?? update?.targetVersion ?? update?.latest;
   const label = phase === "installing" ? isRollback ? t("Rolling back DS Bot…") : t("Updating DS Bot…") : dshPhase === "installing" ? t("Updating DSH…") : phase === "installed" ? t("DS Bot {version} is installed. Restart DSH to use it.", { version: botTargetVersion }) : phase === "updated" ? t("DS Bot {version} is installed.", { version: botTargetVersion }) : dshPhase === "installed" ? t("Restart DSH to start using DSH {version}.", { version: dsh.installed ?? dsh.verified }) : update?.available ? t("DS Bot {version} is available", { version: update.latest }) : t("DSH {version} is available", { version: dsh?.verified });
   const message = error || (phase === "failed" ? update.error : "");
   const dshMessage = dshError || (dshPhase === "failed" ? dsh?.error : "");
@@ -91930,8 +91930,15 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
     typeof actions.cancelOwnAppRollback === "function" ? (0, import_react81.createElement)("button", { key: "cancel", type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.cancelOwnAppRollback()) }, t("Cancel")) : null,
     (0, import_react81.createElement)("button", { key: "restart", type: "button", className: "bt-fb-primary", onClick: () => run2(actions.installOwnApp()) }, t("Restart to roll back"))
   ] : ownRow?.button === "cancel-rollback" ? typeof actions.cancelOwnAppRollback === "function" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.cancelOwnAppRollback()) }, t("Cancel")) : null : ownRow?.button === "check" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.checkOwnApp()) }, t("Check for updates")) : ownRow?.button === "download" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.downloadOwnApp()) }, t("Download")) : ownRow?.button === "open" ? (0, import_react81.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => run2(actions.openOwnApp()) }, t("Download")) : null;
-  const isPluginRollback = update.action === "rollback";
-  const botControl = ownRow !== null ? ownControl : phase === "installed" || phase === "updated" || update.source === "app" ? null : update.available || phase === "installing" ? (0, import_react81.createElement)(
+  const isPluginRollback = phase !== "idle" && update.action === "rollback";
+  const canRetryPluginRollback = isPluginRollback && phase === "failed" && typeof update.targetVersion === "string" && update.targetVersion !== "" && typeof actions.rollbackUpdate === "function";
+  const botControl = ownRow !== null ? ownControl : phase === "installed" || phase === "updated" || update.source === "app" ? null : canRetryPluginRollback ? (0, import_react81.createElement)("button", { ref: botBtnStable.ref, type: "button", className: "bt-fb-primary", style: botBtnStable.style, onClick: () => {
+    botBtnStable.capture();
+    void run2(actions.rollbackUpdate(update.targetVersion));
+  } }, t("Try again")) : isPluginRollback && phase === "failed" ? (0, import_react81.createElement)("button", { ref: botBtnStable.ref, type: "button", className: "bt-soft bt-soft-sm", style: botBtnStable.style, disabled: checking || update.enabled === false, "aria-busy": checking || void 0, onClick: () => {
+    botBtnStable.capture();
+    check();
+  } }, checking ? t("Checking…") : t("Check for updates")) : update.available || phase === "installing" ? (0, import_react81.createElement)(
     "button",
     { ref: botBtnStable.ref, type: "button", className: "bt-fb-primary", style: botBtnStable.style, disabled: phase === "installing", "aria-busy": phase === "installing" || void 0, onClick: () => {
       botBtnStable.capture();

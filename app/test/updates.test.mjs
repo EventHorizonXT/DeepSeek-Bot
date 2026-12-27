@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import {
   compareVersionDesc,
   isEligibleUpdate,
+  isMinimumSystemVersionSatisfied,
   isNewer,
   isRollbackEligible,
   isSameVersion,
@@ -2900,6 +2901,66 @@ describe('version rollback', () => {
     assert.deepEqual(prefsEvents, [['commit', '0.4.14'], ['undo', '0.4.14'], ['commit', '0.4.14']])
     assert.equal(quitInstalled, 1)
     assert.equal(updater.allowDowngrade, false, 'allowDowngrade must remain false')
+    updates.stop()
+  })
+
+  test('isMinimumSystemVersionSatisfied normalizes dirty Linux kernel suffixes like 6.6.105+', () => {
+    assert.equal(isMinimumSystemVersionSatisfied({ minimumSystemVersion: '999.0.0' }, '6.6.105+'), false)
+    assert.equal(isMinimumSystemVersionSatisfied({ minimumSystemVersion: '1.0.0' }, '6.6.105+'), true)
+    assert.equal(isMinimumSystemVersionSatisfied({ minimumSystemVersion: '999.0.0' }, '25.3.0'), false)
+    assert.equal(isMinimumSystemVersionSatisfied({ minimumSystemVersion: '10.15' }, '25.3.0'), true)
+    assert.equal(isMinimumSystemVersionSatisfied({}, '6.6.105+'), true)
+  })
+
+  test('watchUpdates.rollback refuses a reused timed-out forward check promise and keeps late forward events suppressed', async () => {
+    const updater = new FakeUpdater()
+    let memoized = null
+    let resolveForward
+    let checkCalls = 0
+    let forwardEventsHandled = 0
+    updater.checkForUpdates = () => {
+      checkCalls += 1
+      if (memoized !== null) return memoized
+      memoized = new Promise((resolve) => {
+        resolveForward = () => {
+          memoized = null
+          const info = { version: '0.4.16' }
+          updater.emit('update-available', info)
+          resolve({ isUpdateAvailable: true, updateInfo: info })
+        }
+      })
+      return memoized
+    }
+    const updates = watchUpdates({
+      updater,
+      current: '0.4.15',
+      autoUpdate: false,
+      inFlightWaitMs: 20,
+      beforeInstall: async () => {},
+      log: quietLog(),
+    })
+    updates.subscribe((state) => {
+      if (state.phase === 'available' && state.version === '0.4.16') forwardEventsHandled += 1
+    })
+
+    // Start a stuck forward check, then request rollback -> wait times out, updater returns same memoized promise.
+    updates.check()
+    await sleep(5)
+    updates.rollback('0.4.14')
+    for (let i = 0; i < 40 && updates.state().phase === 'downloading'; i += 1) {
+      await sleep(10)
+    }
+
+    assert.equal(checkCalls, 2)
+    assert.equal(updates.state().phase, 'failed')
+    assert.equal(updates.state().action, 'rollback')
+    assert.equal(updates.state().version, '0.4.14')
+    assert.equal(updater.allowDowngrade, false)
+
+    // Late resolution of the timed-out forward check must stay suppressed and never clobber state.
+    resolveForward()
+    await sleep(15)
+    assert.equal(forwardEventsHandled, 0, 'late events from timed-out forward check must stay suppressed')
     updates.stop()
   })
 })

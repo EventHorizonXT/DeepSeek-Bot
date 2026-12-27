@@ -1742,8 +1742,8 @@ function UpdateButton({ useUpdate, actions }) {
     setDshError('')
     void actions.installDshUpdate().catch(failure => setDshError(hostText(failure?.message ?? String(failure))))
   }
-  const isRollback = update?.action === 'rollback'
-  const botTargetVersion = update?.installed ?? update?.targetVersion ?? update?.latest
+  const isRollback = phase !== 'idle' && update?.action === 'rollback'
+  const botTargetVersion = phase === 'idle' ? update?.latest : (update?.installed ?? update?.targetVersion ?? update?.latest)
   const label = phase === 'installing' ? (isRollback ? t('Rolling back DS Bot…') : t('Updating DS Bot…'))
     : dshPhase === 'installing' ? t('Updating DSH…')
       : phase === 'installed' ? t('DS Bot {version} is installed. Restart DSH to use it.', { version: botTargetVersion })

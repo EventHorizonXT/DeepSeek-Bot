@@ -575,10 +575,15 @@ export function createMacUpdater({
   }
 
   const listVersions = async ({ fresh = false, locale, signal } = {}) => {
-    if (!fresh && rollbackCache.at > 0 && Date.now() - rollbackCache.at < ROLLBACK_CACHE_TTL_MS) {
+    const localeKey = typeof locale === 'string' ? locale : ''
+    if (!fresh && rollbackCache.at > 0 && (rollbackCache.locale ?? '') === localeKey
+      && Date.now() - rollbackCache.at < ROLLBACK_CACHE_TTL_MS) {
       return { supported: true, canInstall: true, versions: rollbackCache.versions }
     }
-    if (rollbackListInFlight !== null && !signal) return rollbackListInFlight
+    if (rollbackListInFlight !== null && !signal && rollbackListInFlight.locale === localeKey) {
+      return rollbackListInFlight.promise
+    }
+    const entry = { locale: localeKey, promise: null }
     const task = (async () => {
       const releases = await fetchGitHubReleasesPages({
         current,
@@ -627,12 +632,13 @@ export function createMacUpdater({
         })
       }
       const versions = [...byVersion.values()].sort((a, b) => compareVersionDesc(a.version, b.version))
-      rollbackCache = { at: Date.now(), versions, releases: releaseMap }
+      rollbackCache = { at: Date.now(), locale: localeKey, versions, releases: releaseMap }
       return { supported: true, canInstall: true, versions }
     })().finally(() => {
-      if (rollbackListInFlight === task) rollbackListInFlight = null
+      if (rollbackListInFlight === entry) rollbackListInFlight = null
     })
-    rollbackListInFlight = task
+    entry.promise = task
+    rollbackListInFlight = entry
     return task
   }
 

@@ -2,6 +2,7 @@
 // read-only/translocated macOS installs and Linux debs ask before opening the release page.
 // main.mjs asks the questions, in the dialog.update.* copy of start/text.mjs.
 
+import { release as osRelease } from 'node:os'
 import { installChannelAwareProvider } from './updater-channel-provider.mjs'
 
 const CHECK_EVERY_MS = 4 * 60 * 60_000
@@ -305,6 +306,25 @@ export function isRollbackEligible(candidate, current) {
   return isNewer(current, candidate)
 }
 
+/**
+ * Checks `updateInfo.minimumSystemVersion` against the host OS release, normalizing
+ * SemVer build metadata and trailing bare `+` suffixes (e.g. Linux `6.6.105+`) that
+ * cause `electron-updater`'s `checkIfUpdateSupported` to fail open.
+ */
+export function isMinimumSystemVersionSatisfied(updateInfo, currentOs = osRelease()) {
+  const minSys = typeof updateInfo?.minimumSystemVersion === 'string'
+    ? updateInfo.minimumSystemVersion.trim()
+    : ''
+  if (minSys === '') return true
+  if (parseVersion(minSys) === null) return true
+  const rawOs = typeof currentOs === 'string' ? currentOs.trim() : ''
+  const normalizedOs = parseVersion(rawOs) !== null
+    ? rawOs
+    : rawOs.replace(/\+.*$/u, '')
+  if (parseVersion(normalizedOs) === null) return true
+  return !isNewer(minSys, normalizedOs)
+}
+
 export function cleanReleaseVersion(value) {
   if (typeof value !== 'string') return null
   const clean = value.trim().replace(/^v/u, '')
@@ -541,13 +561,16 @@ export function watchReleases({ current, arch, fetch = globalThis.fetch, ask, op
     run({ manual: true })
     return holder.state()
   }
-  let rollbackCache = { at: 0, versions: [], pages: new Map() }
+  let rollbackCache = { at: 0, locale: '', versions: [], pages: new Map() }
   let rollbackInFlight = null
-  const listVersions = async ({ fresh = false } = {}) => {
-    if (!fresh && rollbackCache.at > 0 && Date.now() - rollbackCache.at < ROLLBACK_CACHE_TTL_MS) {
+  const listVersions = async ({ fresh = false, locale: explicitLocale } = {}) => {
+    const resolvedLocale = resolveNotesLocale(explicitLocale ?? locale) ?? ''
+    if (!fresh && rollbackCache.at > 0 && rollbackCache.locale === resolvedLocale
+      && Date.now() - rollbackCache.at < ROLLBACK_CACHE_TTL_MS) {
       return { supported: true, canInstall: false, versions: rollbackCache.versions }
     }
-    if (rollbackInFlight !== null) return rollbackInFlight
+    if (rollbackInFlight !== null && rollbackInFlight.locale === resolvedLocale) return rollbackInFlight.promise
+    const entry = { locale: resolvedLocale, promise: null }
     const task = (async () => {
       const releases = await fetchGitHubReleasesPages({ current, feed, fetch })
       const byVersion = new Map()
@@ -560,7 +583,7 @@ export function watchReleases({ current, arch, fetch = globalThis.fetch, ask, op
         if (!Array.isArray(release.assets) || !release.assets.some(entry => entry?.name === assetName(version))) continue
         if (!isHttpsPage(release.html_url)) continue
         if (byVersion.has(version)) continue
-        const summary = summarizeReleaseNotes(release.body, { maxItems: 1, maxChars: 140, locale })
+        const summary = summarizeReleaseNotes(release.body, { maxItems: 1, maxChars: 140, locale: resolvedLocale || undefined })
         pages.set(version, release.html_url)
         byVersion.set(version, {
           version,
@@ -573,12 +596,13 @@ export function watchReleases({ current, arch, fetch = globalThis.fetch, ask, op
         })
       }
       const versions = [...byVersion.values()].sort((a, b) => compareVersionDesc(a.version, b.version))
-      rollbackCache = { at: Date.now(), versions, pages }
+      rollbackCache = { at: Date.now(), locale: resolvedLocale, versions, pages }
       return { supported: true, canInstall: false, versions }
     })().finally(() => {
-      if (rollbackInFlight === task) rollbackInFlight = null
+      if (rollbackInFlight === entry) rollbackInFlight = null
     })
-    rollbackInFlight = task
+    entry.promise = task
+    rollbackInFlight = entry
     return task
   }
   const openVersion = async (targetVersion) => {
@@ -894,9 +918,19 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
     updater.__dsbRawIsUpdateAvailable = boundIsUpdateAvailable
     updater.isUpdateAvailable = async (updateInfo) => {
       if (stopped || installing || checks.isStaleEvent()) return false
+      if (!isMinimumSystemVersionSatisfied(updateInfo)) return false
       const version = updateInfo?.version
       if (isRollbackTargetActive(version)) {
-        return boundIsUpdateAvailable(updateInfo)
+        if (updater.allowDowngrade !== true) return false
+        const supportedFn = typeof updater.isUpdateSupported === 'function'
+          ? updater.isUpdateSupported.bind(updater)
+          : typeof updater.checkIfUpdateSupported === 'function'
+            ? updater.checkIfUpdateSupported.bind(updater)
+            : null
+        if (supportedFn !== null && !(await Promise.resolve(supportedFn(updateInfo)))) {
+          return false
+        }
+        return true
       }
       if (!isCandidateEligible(version, activeChannel)) return false
       if (readyDownload.hasEligible() && !readyDownload.isStrictlyNewer(version)) return false
@@ -1461,13 +1495,14 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
     if (!installing) run({ waitInFlight: true })
     return holder.state()
   }
-  const listVersions = async ({ fresh = false } = {}) => {
+  const listVersions = async ({ fresh = false, locale: explicitLocale } = {}) => {
     if (stopped) return { supported: false, canInstall: false, versions: [] }
+    const resolvedLocale = resolveNotesLocale(explicitLocale ?? locale)
     if (typeof updater.listVersions === 'function') {
-      return await updater.listVersions({ fresh, locale })
+      return await updater.listVersions({ fresh, locale: resolvedLocale })
     }
     if (typeof uninstallChannelProvider.listVersions === 'function') {
-      return await uninstallChannelProvider.listVersions({ fresh, locale })
+      return await uninstallChannelProvider.listVersions({ fresh, locale: resolvedLocale })
     }
     return { supported: false, canInstall: false, versions: [] }
   }
@@ -1518,12 +1553,13 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
         }
 
         // Wait for any in-flight forward check so electron-updater does not return a memoized promise.
+        let timedOutCheck = null
         while (checks.shouldWait(true)) {
           const pendingCheck = checks.current()
           const settledCheck = await waitBounded(pendingCheck.promise, inFlightWaitMs)
           if (stopped || seq !== checkSeq || token.cancelled || rollbackState === null) return
           if (!settledCheck && checks.current() === pendingCheck) {
-            checks.markTimedOut(pendingCheck)
+            timedOutCheck = checks.markTimedOut(pendingCheck)
             break
           }
         }
@@ -1537,7 +1573,18 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
         updater.autoInstallOnAppQuit = false
         updater.allowDowngrade = true
         try {
-          const rawCheck = updater.checkForUpdates()
+          let rawCheck
+          try {
+            rawCheck = updater.checkForUpdates()
+          } catch (error) {
+            checks.restore(entry, timedOutCheck)
+            throw error
+          }
+          const reused = checks.lookupTimedOut(rawCheck)
+          if (reused !== null) {
+            checks.restore(entry, reused)
+            throw new Error('Timed out waiting for previous update check to finish')
+          }
           const checkPromise = checks.track(entry, rawCheck, (staleResult) => {
             if (staleResult?.cancellationToken || staleResult?.downloadPromise) {
               cancelBackgroundDownload(staleResult?.cancellationToken, staleResult?.downloadPromise)

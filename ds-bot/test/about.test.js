@@ -40,7 +40,7 @@ function page(update) {
   const actions = new Proxy({ repoStars: async () => null }, {
     get: (target, name) => target[name] ?? ((...args) => calls.push(args.length > 0 ? [name, ...args] : name)),
   })
-  const run = promise => promise
+  const run = promise => Promise.resolve(promise)
   const tree = AboutPage({ useUpdate: select => select(update), actions, run, Section: 'section', Row: 'row', Switch: 'switch' })
   const find = (node, pick) => (Array.isArray(node) ? node.flatMap(one => find(one, pick))
     : node && typeof node === 'object' ? [...pick(node), ...find(node.children, pick)] : [])
@@ -237,6 +237,35 @@ test('ownAppRow and AboutPage handle version rollback states and visibility', ()
   const rollbackPlugin = page({ source: 'registry', current: '0.4.15', phase: 'installing', action: 'rollback', targetVersion: '0.4.14' })
   assert.equal(rollbackPlugin.hint, 'Rolling back DS Bot…')
   assert.equal(rollbackPlugin.buttons[0].text, 'Rolling back…')
+
+  // Failed plugin rollback when a newer update is also available must retry rollback, never upgrade forward.
+  const failedPluginRollback = page({
+    source: 'registry',
+    current: '0.4.14',
+    latest: '0.4.15',
+    available: true,
+    phase: 'failed',
+    action: 'rollback',
+    targetVersion: '0.4.13',
+    error: 'network error',
+  })
+  assert.equal(failedPluginRollback.hint, 'The rollback did not finish: network error')
+  assert.deepEqual(failedPluginRollback.buttons.map(b => b.text), ['Try again'])
+  failedPluginRollback.buttons[0].click()
+  assert.deepEqual(failedPluginRollback.calls, [['rollbackUpdate', '0.4.13']])
+
+  const failedRollbackNoTarget = page({
+    source: 'registry',
+    current: '0.4.14',
+    latest: '0.4.15',
+    available: true,
+    phase: 'failed',
+    action: 'rollback',
+    error: 'network error',
+  })
+  assert.deepEqual(failedRollbackNoTarget.buttons.map(b => b.text), ['Check for updates'])
+  failedRollbackNoTarget.buttons[0].click()
+  assert.deepEqual(failedRollbackNoTarget.calls, ['checkUpdate'])
 
   assert.equal(typeof VersionRollbackDialog, 'function')
 })

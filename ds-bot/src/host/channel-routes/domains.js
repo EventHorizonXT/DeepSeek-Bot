@@ -227,7 +227,6 @@ export function updateRoutes(rt, ch) {
       },
     },
     'update-rollback': {
-      readOnly: true,
       handler: async ({ body, remote }) => {
         if (remote) throw ch.fail('Version rollback is only available on this computer', 'bot/refused')
         if (typeof body.version !== 'string' || body.version.trim() === '') {

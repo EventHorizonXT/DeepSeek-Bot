@@ -529,9 +529,11 @@ export function install(rt) {
     }
     status.latest = found.version
     target = isEligiblePluginUpdate(found.version, status.current, channel) ? found : null
-    // The note that reported the last update is a one-time message; a newer
-    // release found later in the same run still offers itself.
-    if (target !== null && status.phase === 'updated') status.phase = 'idle'
+    // The note that reported the last update/rollback is a one-time message; a newer
+    // release found later in the same run clears stale install/rollback metadata and offers itself.
+    if (target !== null && status.phase === 'updated') {
+      Object.assign(status, { phase: 'idle', installed: null, action: null, targetVersion: null, error: null })
+    }
   }
 
   /** Ask where the package came from for its newest version; a fresh check ignores the last answer. */
@@ -539,7 +541,12 @@ export function install(rt) {
     if (!enabled) return view()
     if (checking) return checking
     if (!fresh && Date.now() - status.checkedAt < CHECK_TTL_MS) return view()
-    checking = runCheck().finally(() => { checking = null })
+    const clearFailed = fresh && status.phase === 'failed'
+    checking = runCheck().then(() => {
+      if (clearFailed && status.phase === 'failed') {
+        Object.assign(status, { phase: 'idle', installed: null, action: null, targetVersion: null, error: null })
+      }
+    }).finally(() => { checking = null })
     await checking
     return view()
   }

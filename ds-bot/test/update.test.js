@@ -1696,4 +1696,34 @@ test('plugin version rollback lists older versions from registry/git and install
   const gitListed = await gitRt.updateVersions({ fresh: true })
   assert.equal(gitListed.supported, true)
   assert.deepEqual(gitListed.versions.map(v => v.version), ['0.4.1'])
+
+  // After restarting onto a rolled-back version, discovering a newer version clears stale installed/action metadata.
+  const restartHome = newHome()
+  try {
+    writeFileSync(join(restartHome, 'update.json'), JSON.stringify({
+      from: '9.0.0',
+      to: PKG.version,
+      spec: `${PKG.name}@${PKG.version}`,
+      action: 'rollback',
+      startedAt: new Date().toISOString(),
+    }))
+    const { rt: restarted } = start({
+      home: restartHome,
+      source: `${PKG.name}@^${PKG.version}`,
+      answers: { [`https://registry.npmjs.org/${PKG.name}/latest`]: { version: '9.0.0' } },
+    })
+    assert.equal(restarted.updateView().phase, 'updated')
+    assert.equal(restarted.updateView().action, 'rollback')
+    assert.equal(restarted.updateView().installed, PKG.version)
+
+    const checked = await restarted.updateCheck({ fresh: true })
+    assert.equal(checked.phase, 'idle')
+    assert.equal(checked.available, true)
+    assert.equal(checked.latest, '9.0.0')
+    assert.equal(checked.installed, null)
+    assert.equal(checked.action, undefined)
+    assert.equal(checked.targetVersion, undefined)
+  } finally {
+    rmSync(restartHome, { recursive: true, force: true, maxRetries: 5 })
+  }
 })

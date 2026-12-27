@@ -360,9 +360,18 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
             : ownRow?.button === 'open'
               ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => run(actions.openOwnApp()) }, t('Download'))
               : null
-  const isPluginRollback = update.action === 'rollback'
+  const isPluginRollback = phase !== 'idle' && update.action === 'rollback'
+  const canRetryPluginRollback = isPluginRollback
+    && phase === 'failed'
+    && typeof update.targetVersion === 'string'
+    && update.targetVersion !== ''
+    && typeof actions.rollbackUpdate === 'function'
   const botControl = ownRow !== null ? ownControl
     : phase === 'installed' || phase === 'updated' || update.source === 'app' ? null
+    : canRetryPluginRollback
+      ? h('button', { ref: botBtnStable.ref, type: 'button', className: 'bt-fb-primary', style: botBtnStable.style, onClick: () => { botBtnStable.capture(); void run(actions.rollbackUpdate(update.targetVersion)) } }, t('Try again'))
+    : isPluginRollback && phase === 'failed'
+      ? h('button', { ref: botBtnStable.ref, type: 'button', className: 'bt-soft bt-soft-sm', style: botBtnStable.style, disabled: checking || update.enabled === false, 'aria-busy': checking || undefined, onClick: () => { botBtnStable.capture(); check() } }, checking ? t('Checking…') : t('Check for updates'))
     : update.available || phase === 'installing'
       ? h('button', { ref: botBtnStable.ref, type: 'button', className: 'bt-fb-primary', style: botBtnStable.style, disabled: phase === 'installing', 'aria-busy': phase === 'installing' || undefined, onClick: () => { botBtnStable.capture(); void run(actions.installUpdate()) } },
           phase === 'installing' ? (isPluginRollback ? t('Rolling back…') : t('Updating…')) : phase === 'failed' ? t('Try again') : t('Update'))

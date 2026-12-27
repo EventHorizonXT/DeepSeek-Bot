@@ -20,6 +20,7 @@ import {
   cleanReleaseVersion,
   defaultUpdateChannel,
   isEligibleUpdate,
+  isMinimumSystemVersionSatisfied,
   isNewer,
   isRollbackEligible,
   normalizeUpdateChannel,
@@ -259,6 +260,7 @@ function resolveNativeAvailabilityCheck(updater, explicitCheck) {
 }
 
 async function isCandidateNativelyAvailable(provider, info, isNativeUpdateAvailable) {
+  if (!isMinimumSystemVersionSatisfied(info)) return false
   const updater = provider?.updater
   const nativeCheck = resolveNativeAvailabilityCheck(updater, isNativeUpdateAvailable)
   if (nativeCheck !== null) {
@@ -727,6 +729,7 @@ function isHttpsUrl(value) {
 }
 
 async function isPinnedUpdateSupported(provider, info) {
+  if (!isMinimumSystemVersionSatisfied(info)) return false
   const updater = provider?.updater
   if (!updater || typeof updater !== 'object') return true
   const supportedFn = typeof updater.isUpdateSupported === 'function'
@@ -957,7 +960,29 @@ export function installChannelAwareProvider(updater, {
   const installToken = Symbol('dsbChannelProviderInstall')
   let pendingConfigInit = null
   let disposed = false
-  let rollbackCache = { at: 0, supported: false, canInstall: false, versions: [], tags: new Map() }
+  const emptyRollbackCache = () => ({
+    at: 0,
+    client: null,
+    providerKey: '',
+    locale: '',
+    supported: false,
+    canInstall: false,
+    versions: [],
+    tags: new Map(),
+  })
+  const providerCacheKey = (client) => {
+    const opts = client?.options && typeof client.options === 'object' ? client.options : {}
+    return [
+      opts.provider ?? '',
+      opts.owner ?? '',
+      opts.repo ?? '',
+      opts.protocol ?? '',
+      opts.host ?? '',
+      opts.port ?? '',
+      client?.baseUrl?.href ?? '',
+    ].join('|')
+  }
+  let rollbackCache = emptyRollbackCache()
   let rollbackInFlight = null
   const isActive = () => !disposed && activeProviderInstalls.get(updater) === installToken
 
@@ -1002,11 +1027,17 @@ export function installChannelAwareProvider(updater, {
       })
       if (unpatch !== null) {
         // Prune any previous client unpatcher if setFeedURL replaced the provider.
+        let replaced = false
         for (const [prevClient, prevUnpatch] of patchedClients) {
           if (prevClient !== client) {
             try { prevUnpatch() } catch { /* ignore */ }
             patchedClients.delete(prevClient)
+            replaced = true
           }
+        }
+        if (replaced) {
+          rollbackCache = emptyRollbackCache()
+          rollbackInFlight = null
         }
         patchedClients.set(client, unpatch)
       }
@@ -1032,31 +1063,59 @@ export function installChannelAwareProvider(updater, {
       try { unpatch() } catch { /* ignore */ }
     }
     patchedClients.clear()
+    rollbackCache = emptyRollbackCache()
+    rollbackInFlight = null
   }
 
   cleanup.listVersions = async ({ fresh = false, locale } = {}) => {
     if (!isActive()) return { supported: false, canInstall: false, versions: [] }
-    if (!fresh && rollbackCache.at > 0 && Date.now() - rollbackCache.at < ROLLBACK_CACHE_TTL_MS) {
+    const localeKey = typeof locale === 'string' ? locale : ''
+    const client = await ensureClient()
+    if (!isActive() || !client || !isGitHubProvider(client)) {
+      rollbackCache = emptyRollbackCache()
+      return { supported: false, canInstall: false, versions: [] }
+    }
+    const key = providerCacheKey(client)
+    const cacheMatches = rollbackCache.at > 0
+      && rollbackCache.client === client
+      && rollbackCache.providerKey === key
+      && rollbackCache.locale === localeKey
+      && Date.now() - rollbackCache.at < ROLLBACK_CACHE_TTL_MS
+    if (!fresh && cacheMatches) {
       return { supported: rollbackCache.supported, canInstall: rollbackCache.canInstall, versions: rollbackCache.versions }
     }
-    if (rollbackInFlight !== null) return rollbackInFlight
+    if (rollbackInFlight !== null
+      && rollbackInFlight.client === client
+      && rollbackInFlight.providerKey === key
+      && rollbackInFlight.locale === localeKey) {
+      return rollbackInFlight.promise
+    }
+    const entry = { client, providerKey: key, locale: localeKey, promise: null }
     const task = (async () => {
-      const client = await ensureClient()
-      if (!isActive() || !client || !isGitHubProvider(client)) {
-        return { supported: false, canInstall: false, versions: [] }
-      }
       const cv = typeof currentVersion === 'string' && currentVersion.trim() !== ''
         ? currentVersion
         : (typeof updater.currentVersion === 'string'
           ? updater.currentVersion
           : (updater.currentVersion?.raw ?? updater.currentVersion?.version ?? ''))
       const res = await listGitHubRollbackVersions(client, { currentVersion: cv, locale })
-      rollbackCache = { at: Date.now(), supported: res.supported, canInstall: res.canInstall, versions: res.versions, tags: res.tags }
+      if (isActive()) {
+        rollbackCache = {
+          at: Date.now(),
+          client,
+          providerKey: key,
+          locale: localeKey,
+          supported: res.supported,
+          canInstall: res.canInstall,
+          versions: res.versions,
+          tags: res.tags,
+        }
+      }
       return { supported: res.supported, canInstall: res.canInstall, versions: res.versions }
     })().finally(() => {
-      if (rollbackInFlight === task) rollbackInFlight = null
+      if (rollbackInFlight === entry) rollbackInFlight = null
     })
-    rollbackInFlight = task
+    entry.promise = task
+    rollbackInFlight = entry
     return task
   }
 
