@@ -400,6 +400,7 @@ export function install(rt) {
   // The in-flight update/rollback promise: stopping DSH aborts the running pnpm, but
   // the rollback repair that follows must finish rather than die with the host.
   let inFlight = null
+  let installSeq = 0
 
   // A remove-and-install update under hot reload drops this host with its bundle;
   // a note in the data folder carries the result to the start that follows it.
@@ -561,11 +562,15 @@ export function install(rt) {
       if (!sourceResolved) await resolveSource().catch(() => {})
       return view()
     }
-    if (checking) return checking
+    if (checking) {
+      await checking
+      return view()
+    }
     if (!fresh && Date.now() - status.checkedAt < CHECK_TTL_MS) return view()
     const clearFailed = fresh && status.phase === 'failed'
+    const capturedInstallSeq = installSeq
     checking = runCheck().then(() => {
-      if (clearFailed && status.phase === 'failed') {
+      if (clearFailed && status.phase === 'failed' && installSeq === capturedInstallSeq) {
         Object.assign(status, { phase: 'idle', installed: null, action: null, targetVersion: null, error: null })
       }
     }).finally(() => { checking = null })
@@ -703,6 +708,7 @@ export function install(rt) {
     if (status.phase === 'installing') return view()
     const service = manager()
     if (typeof service?.installBundle !== 'function') throw new Error('The DSH plugin manager is not available in this profile')
+    installSeq += 1
     Object.assign(status, { phase: 'installing', installed: null, error: null, action, targetVersion: chosen.version })
     const options = chosen.registry ? { registry: chosen.registry } : {}
     const note = (template, ...args) => { try { rt.warn(template, ...args) } catch { /* our context is disposed */ } }

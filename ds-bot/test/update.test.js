@@ -1767,6 +1767,28 @@ test('plugin version rollback lists older versions from registry/git and install
     assert.equal(remoteReply.rollbackSupported, false)
     await assert.rejects(() => routes['update-versions'].handler({ body: {}, remote: true }), { code: 'bot/refused' })
     await assert.rejects(() => routes['update-rollback'].handler({ body: { version: '0.4.10' }, remote: true }), { code: 'bot/refused' })
+
+    // Concurrent updateCheck() calls while a check is in flight must both resolve to full views (never undefined).
+    let releaseSlowFetch
+    const slowFetchStarted = new Promise(resolve => { releaseSlowFetch = resolve })
+    let finishSlowFetch
+    const { rt: concurrentRt } = start({
+      source: `${PKG.name}@^${PKG.version}`,
+    })
+    globalThis.fetch = async () => {
+      releaseSlowFetch()
+      await new Promise(resolve => { finishSlowFetch = resolve })
+      return { ok: true, status: 200, json: async () => ({ version: '9.0.0' }) }
+    }
+    const firstCheck = concurrentRt.updateCheck({ fresh: true })
+    await slowFetchStarted
+    const secondCheck = concurrentRt.updateCheck({ fresh: false })
+    finishSlowFetch()
+    const [viewA, viewB] = await Promise.all([firstCheck, secondCheck])
+    assert.equal(viewA?.current, PKG.version)
+    assert.equal(viewB?.current, PKG.version)
+    assert.equal(viewB?.latest, '9.0.0')
+    assert.equal(viewB?.rollbackSupported, true)
   } finally {
     rmSync(restartHome, { recursive: true, force: true, maxRetries: 5 })
   }

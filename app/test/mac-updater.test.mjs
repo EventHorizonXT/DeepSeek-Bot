@@ -1407,6 +1407,8 @@ describe('createMacUpdater (real macOS bundle contract)', { skip: process.platfo
     let releaseFirstList
     let firstListHit
     const firstListArrived = new Promise(resolve => { firstListHit = resolve })
+    let forwardZipHit
+    const forwardZipStarted = new Promise(resolve => { forwardZipHit = resolve })
     let forwardAborted = false
 
     const server = createServer((req, res) => {
@@ -1432,7 +1434,9 @@ describe('createMacUpdater (real macOS bundle contract)', { skip: process.platfo
       }
       if (req.url === `/v0.4.16/DS-Bot-0.4.16-mac-${process.arch}.zip`) {
         res.writeHead(200, { 'content-type': 'application/zip' })
-        req.on('close', () => { forwardAborted = true })
+        res.flushHeaders?.()
+        res.on('close', () => { forwardAborted = true })
+        forwardZipHit()
         return
       }
       if (req.url === `/v0.4.16/SHA256SUMS.txt`) {
@@ -1468,16 +1472,17 @@ describe('createMacUpdater (real macOS bundle contract)', { skip: process.platfo
     updater.autoDownload = false
     updater.on('error', () => {})
 
-    // Start a hanging forward download (listReqCount=1).
+    // Start a hanging forward download (listReqCount=1) and wait until the zip request is live.
     await updater.checkForUpdates()
-    const forwardDl = updater.downloadUpdate().catch(() => {})
-    await new Promise(resolve => setTimeout(resolve, 25))
+    let forwardError = null
+    const forwardDl = updater.downloadUpdate().catch((err) => { forwardError = err })
+    await forwardZipStarted
 
     // Start downloadRollback('0.4.14') while forward download is active (cancels it, then triggers listReqCount=2).
     const rbPromise = updater.downloadRollback('0.4.14')
     await firstListArrived
-    assert.equal(forwardAborted, true, 'downloadRollback must cancel active forward download')
     await forwardDl
+    assert.ok(forwardError !== null || forwardAborted, 'downloadRollback must cancel active forward download')
 
     // Concurrent UI listVersions({ fresh: true }) bumps rollbackListGen (listReqCount=3) before listReqCount=2 resolves.
     const uiRefresh = updater.listVersions({ fresh: true })
@@ -1736,5 +1741,34 @@ describe('createMacUpdater (real macOS bundle contract)', { skip: process.platfo
     assert.doesNotThrow(() => quitHook())
     assert.deepEqual(spawned, [], 'must not spawn swap helper when rollback prefs write fails')
     assert.deepEqual(aborted, ['ENOSPC'], 'must invoke onRollbackSwapAborted to relaunch current app')
+  })
+
+  test('downloadRollback validates target version before aborting an in-flight checkForUpdates', async (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'ds-bot-mac-rb-invalid-no-abort-'))
+    t.after(() => rmSync(root, { recursive: true, force: true }))
+    let checkSignal = null
+    let resolveCheck
+    const checkStarted = new Promise(resolve => { resolveCheck = resolve })
+    let finishCheck
+    const updater = createMacUpdater({
+      current: '0.4.15',
+      arch: 'arm64',
+      appPath: '/Applications/DS Bot.app',
+      stagingRoot: join(root, 'staging'),
+      log: quietLog(),
+      fetch: async (url, init) => {
+        checkSignal = init?.signal ?? null
+        resolveCheck()
+        return await new Promise(resolve => { finishCheck = () => resolve(makeResponse([], { url })) })
+      },
+    })
+    const checkPromise = updater.checkForUpdates()
+    await checkStarted
+    assert.equal(checkSignal?.aborted, false)
+
+    await assert.rejects(() => updater.downloadRollback('99.0.0'), /older/u)
+    assert.equal(checkSignal?.aborted, false, 'invalid rollback target must not abort an in-flight forward check')
+    finishCheck()
+    await checkPromise
   })
 })

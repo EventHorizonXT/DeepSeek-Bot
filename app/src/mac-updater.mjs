@@ -180,6 +180,15 @@ function isAllowedFeedUrl(url) {
   }
 }
 
+function isHttpsPageUrl(url) {
+  if (typeof url !== 'string') return false
+  try {
+    return new URL(url).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 function isAllowedAssetUrl(url, allowLocalHttp) {
   if (typeof url !== 'string' || url.trim() === '') return false
   try {
@@ -641,7 +650,7 @@ export function createMacUpdater({
         if (byVersion.has(version)) continue
         const releaseNotes = typeof release.body === 'string' ? release.body : ''
         const summary = summarizeReleaseNotes(releaseNotes, { maxItems: 1, maxChars: 140, locale })
-        const page = typeof release.html_url === 'string' && /^https:\/\//u.test(release.html_url) ? release.html_url : null
+        const page = isHttpsPageUrl(release.html_url) ? release.html_url : null
         releaseMap.set(version, {
           version,
           assetName,
@@ -680,7 +689,6 @@ export function createMacUpdater({
   }
 
   const downloadRollback = async (targetVersion, cancellationToken) => {
-    abortInFlightCheck()
     const clean = cleanReleaseVersion(targetVersion)
     if (!clean || !isRollbackEligible(clean, current)) {
       throw new Error(`Rollback target must be older than ${current}`)
@@ -688,6 +696,7 @@ export function createMacUpdater({
     if (cancellationToken?.cancelled || cancellationToken?.signal?.aborted) {
       throw makeCancelledError()
     }
+    abortInFlightCheck()
     if (activeDownload !== null) {
       const prevCancel = activeCancel
       const prevDownload = activeDownload
