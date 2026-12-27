@@ -360,6 +360,8 @@ export interface HostRuntime {
   cleanExtraDirs: any
   /** @owner src/host/permissions.js */
   cleanRoomPermission: any
+  /** @owner src/host/im/index.js */
+  cleanRoomReportOrigin: any
   /** @owner src/host/folders.js */
   cleanWorkDir: any
   /** @owner src/host/turns.js */

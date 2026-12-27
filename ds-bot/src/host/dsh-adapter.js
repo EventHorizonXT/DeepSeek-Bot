@@ -9093,6 +9093,7 @@ export function install(rt) {
         const resolvedRoomId = msgPayload.roomId ?? msgPayload.workMeta?.roomId ?? work.roomId
         const workApiMeta = work.apiMeta && typeof work.apiMeta === 'object' ? work.apiMeta : undefined
         const workOriginMixed = workApiMeta?.imOriginMixed === true || workApiMeta?.imOrigin?.mixed === true
+        const workOriginExplicitNull = workApiMeta !== undefined && Object.hasOwn(workApiMeta, 'imOrigin') && workApiMeta.imOrigin === null
         const workOriginAuthoritative = workOriginMixed
           ? { mixed: true }
           : (workApiMeta !== undefined && Object.hasOwn(workApiMeta, 'imOrigin')
@@ -9100,7 +9101,9 @@ export function install(rt) {
             : work.imOrigin)
         const resolvedImOrigin = workOriginMixed
           ? { mixed: true }
-          : (msgPayload.imOrigin ?? msgPayload.workMeta?.imOrigin ?? workOriginAuthoritative)
+          : (workOriginExplicitNull
+            ? undefined
+            : (msgPayload.imOrigin ?? msgPayload.workMeta?.imOrigin ?? workOriginAuthoritative))
         const resolvedWorkRef = msgPayload.workRef ?? msgPayload.source?.workRef ?? work.workRef
         const resolvedReplyTo = msgPayload.replyTo ?? msgPayload.source?.replyTo
         const resolvedSenderName = msgPayload.senderName ?? msgPayload.source?.senderName ?? rt.botOf?.(lastMsg?.senderBotId)?.name

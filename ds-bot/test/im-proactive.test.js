@@ -1784,4 +1784,68 @@ test('P1-05 R14: clean proactive and cold IM room-report rounds preserve member 
   assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'persisted Web member question card must block IM claimOrigin even when roomWebRounds is empty')
   delete s.rt.state.questions.g_a
   s.emitEvent(roomSid, 'turn/end', { turn: 45, reason: { kind: 'completed' } })
+  s.rt.roomInbox.delete('r1')
+
+  // 4) R16 P1 (Neon): Back-to-back same-kind proactive triggers preserve proactiveTurns.seq so
+  //    in-flight member jobs/subagents/delegations from trigger #1 do NOT self-sabotage on settlement!
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.delete('r1')
+  s.fake.sent.length = 0
+  s.emitEvent(roomSid, 'turn/start', { turn: 46 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'schedule', id: 'sch-r16-first' },
+    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nTrigger 1' }],
+  })
+  s.emitEvent(roomSid, 'turn/end', { turn: 46, reason: { kind: 'completed' } })
+  s.emitEvent('g_a', 'turn/start', { turn: 46 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'room', roomId: 'r1' },
+    content: [{ type: 'text', text: 'Work for trigger 1' }],
+  })
+  s.emitEvent('g_a', 'job/registered', { jobId: 'job-r16-t1', owner: 'g_a' })
+  // Second same-kind schedule trigger arrives while g_a is still running:
+  s.emitEvent(roomSid, 'turn/start', { turn: 47 })
+  s.emitEvent(roomSid, 'user/message', {
+    source: { kind: 'schedule', id: 'sch-r16-second' },
+    content: [{ type: 'text', text: '[SCHEDULE REMINDER]\nTrigger 2' }],
+  })
+  s.emitEvent(roomSid, 'turn/end', { turn: 47, reason: { kind: 'completed' } })
+  // Now trigger 1's member job settles: must preserve proactive delivery!
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: 'tool-jobs', progress: false },
+    content: [{ type: 'text', text: 'background job job-r16-t1 completed' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 46, reason: { kind: 'completed' } })
+  s.rt.logRoom(room, { who: 'Chief', botId: 'a', text: 'R16 back-to-back same-kind proactive summary.' })
+  await waitFor(() => s.fake.sent.find(m => m.chat.key === 'g1' && m.text.includes('R16 back-to-back same-kind proactive summary.')), {
+    label: 'back-to-back same-kind proactive triggers preserve proactiveTurns.seq for in-flight member jobs',
+  })
+
+  // 5) R16 P1 (Helium): cleanRoomReportOrigin returns undefined when a sibling non-IM room_work or
+  //    roomWebRounds is active so groups.js:openRoomCall never stamps stale IM origin onto new works!
+  s.rt.clearImOrigin(roomSid)
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r16-mixed-sibling',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    imOrigin: dmOrigin,
+  })
+  assert.equal(s.rt.cleanRoomReportOrigin('r1')?.binding, 'bot:a')
+  s.rt.coordDb.createWork({
+    workId: 'r16-non-im-sibling',
+    botId: 'b',
+    roomId: 'r1',
+    kind: 'room_work',
+    logicalAddress: 'room-work:r1:r16-non-im',
+    status: 'running',
+    title: 'Sibling non-IM work',
+    originKind: 'group',
+    sessionId: 'g_b',
+    meta: { kind: 'room_work', roomId: 'r1' },
+  })
+  assert.equal(s.rt.cleanRoomReportOrigin('r1'), undefined, 'cleanRoomReportOrigin must fail closed when a sibling non-IM room_work is active')
+  s.rt.coordDb.stopWork('r16-non-im-sibling')
+  s.rt.dropRoomReport('rep-r16-mixed-sibling')
 })

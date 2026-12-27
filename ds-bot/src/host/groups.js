@@ -5709,7 +5709,8 @@ export function install(rt) {
         return { cycle: false, duplicate: true, duplicates, parentWork: undefined, children: [], kickTargets }
       }
       const chainWork = ensureRoomChainWork(handle, room, callerBotId)
-      const roomImOrigin = rt.captureImOrigin?.(rt.sessionOfRoom(room)) ?? roomReports.roomReportImOrigin(room.id)
+      const roomImOrigin = rt.captureImOrigin?.(rt.sessionOfRoom(room))
+        ?? (typeof rt.cleanRoomReportOrigin === 'function' ? rt.cleanRoomReportOrigin(room.id) : roomReports.roomReportImOrigin(room.id))
       const parentCreated = parentWork === undefined
       if (parentWork === undefined) {
         const callerId = `rw_caller_${randomUUID()}`
