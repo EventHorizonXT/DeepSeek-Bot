@@ -1928,6 +1928,53 @@ test('P1-05 R14: clean proactive and cold IM room-report rounds preserve member 
   s.emitEvent('g_a', 'turn/end', { turn: 50, reason: { kind: 'completed' } })
   assert.equal(s.rt.coordDb.getWork('room-report:rep-r17-proactive-clean')?.apiMeta?.imOriginMixed, undefined, 'clean proactive room_report must NOT self-taint during target room member turn')
   assert.equal(s.rt.hasCleanProactiveRoomReport('r1'), true, 'hasCleanProactiveRoomReport must stay true for clean proactive room_report')
+
+  // 8) R18 P1 (Neon): Target room member running a clean proactive room-report must keep
+  //    'room-proactive-report' provenance across background jobs, nested delegations, part-switch
+  //    handoff, and transient role:'retry' without self-tainting — while a stale job from another
+  //    proactive report round fails closed!
+  const nestedProv = s.rt.noteMemberDelegation('g_a', ['call-r18-nested-ask'])
+  assert.equal(nestedProv?.kind, 'room-proactive-report')
+  assert.equal(nestedProv?.reportKey, 'room-report:rep-r17-proactive-clean')
+  s.emitEvent('g_a', 'turn/start', { turn: 500 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'room', roomId: 'r1' },
+    content: [{ type: 'text', text: 'Target member launches a background job' }],
+  })
+  s.emitEvent('g_a', 'job/registered', { owner: 'g_a', jobId: 'job-r18-proactive-report' })
+  s.emitEvent('g_a', 'turn/end', { turn: 500, reason: { kind: 'completed' } })
+  s.emitEvent('g_a', 'turn/start', { turn: 501 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: 'tool-jobs' },
+    content: [{ type: 'text', text: 'background job job-r18-proactive-report finished' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 501, reason: { kind: 'completed' } })
+  // Transient auto-retry on the clean member turn must also preserve the proactive report!
+  s.emitEvent('g_a', 'turn/start', { turn: 502 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'retry', retried: true },
+    content: [{ type: 'text', text: 'Retry clean member turn' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 502, reason: { kind: 'completed' } })
+  // Nested ask_bot reply returning to g_a must preserve the proactive report!
+  s.emitEvent('g_a', 'turn/start', { turn: 503 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'reply', replyTo: 'call-r18-nested-ask' },
+    content: [{ type: 'text', text: 'Nested peer reply' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 503, reason: { kind: 'completed' } })
+  // Part-switch handoff during the clean proactive report must also preserve provenance!
+  s.emitEvent('g_a', 'turn/start', { turn: 504 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'handoff', handoff: true, handoffFrom: 'g_a', roomId: 'r1' },
+    content: [{ type: 'text', text: 'Part switch handoff during clean proactive report' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 504, reason: { kind: 'completed' } })
+  const activeR18Work = s.rt.coordDb.getWork('room-report:rep-r17-proactive-clean')
+  assert.notEqual(activeR18Work?.status, 'done', 'R18: report work must still be active during assertion')
+  assert.equal(activeR18Work?.apiMeta?.imOriginMixed, undefined, 'R18: background job, retry, nested reply, and handoff during clean proactive room-report must NOT self-taint')
+  assert.equal(s.rt.hasCleanProactiveRoomReport('r1'), true)
+
   // Settle the target room's clean report (just as deliverRoomReport does before returning to the caller room),
   // then deliver the settled clean report return to g_a during its active proactive turn -> must SUCCEED!
   s.rt.coordDb.settleWork({
@@ -1956,4 +2003,41 @@ test('P1-05 R14: clean proactive and cold IM room-report rounds preserve member 
   await delay(40)
   assert.equal(s.fake.sent.length, 1, 'clean cross-room proactive report return must preserve proactive IM delivery')
   s.rt.dropRoomReport('rep-r17-proactive-clean')
+
+  // 9) R18 cross-round guard: a stale delegation from rep-1 arriving during a DIFFERENT proactive
+  //    report rep-2 must fail closed and taint rep-2 (reportKey mismatch)!
+  await delay(25)
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.delete('r1')
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r18-round-1',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    proactiveOrigin: true,
+  })
+  s.rt.taintRoomImOrigin('r1', undefined, { excludeReportId: 'rep-r18-round-1', proactiveOrigin: true })
+  const staleProv = s.rt.noteMemberDelegation('g_a', ['call-r18-stale-from-round-1'])
+  assert.equal(staleProv?.reportKey, 'room-report:rep-r18-round-1')
+  s.rt.coordDb.settleWork({ workId: 'room-report:rep-r18-round-1', outcome: 'done', force: true, summary: 'R1 done' })
+  s.rt.clearImOrigin(roomSid)
+  s.rt.roomInbox.delete('r1')
+  s.rt.openRoomReportCall(room, {
+    id: 'rep-r18-round-2',
+    botId: 'a',
+    name: 'Chief',
+    status: 'tracking',
+    fromSeq: room.seq + 1,
+    proactiveOrigin: true,
+  })
+  s.rt.taintRoomImOrigin('r1', undefined, { excludeReportId: 'rep-r18-round-2', proactiveOrigin: true })
+  s.emitEvent('g_a', 'turn/start', { turn: 504 })
+  s.emitEvent('g_a', 'user/message', {
+    source: { kind: SOURCE_KIND, role: 'reply', replyTo: 'call-r18-stale-from-round-1' },
+    content: [{ type: 'text', text: 'Stale reply from round 1 arriving during round 2' }],
+  })
+  s.emitEvent('g_a', 'turn/end', { turn: 504, reason: { kind: 'completed' } })
+  assert.equal(s.rt.coordDb.getWork('room-report:rep-r18-round-2')?.apiMeta?.imOriginMixed, true, 'R18: stale delegation from rep-1 arriving during rep-2 must fail closed and taint rep-2')
+  s.rt.dropRoomReport('rep-r18-round-2')
 })

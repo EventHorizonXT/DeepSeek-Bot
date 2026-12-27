@@ -2100,7 +2100,8 @@ export function install(rt) {
       const delegationProv = reportBack && reportId !== undefined
         ? rt.noteMemberDelegation?.(exec.agent?.id, [reportId, `room-report:${reportId}`, `call:report:${reportId}`])
         : undefined
-      const proactiveOrigin = imOrigin === undefined && delegationProv?.kind === 'room-proactive'
+      const proactiveOrigin = imOrigin === undefined
+        && (delegationProv?.kind === 'room-proactive' || delegationProv?.kind === 'room-proactive-report')
       let posted
       try {
         posted = await rt.postToRoom(room, sender, long.text, {

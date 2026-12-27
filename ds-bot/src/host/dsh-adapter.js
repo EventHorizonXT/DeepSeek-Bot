@@ -9092,22 +9092,31 @@ export function install(rt) {
           ?? (lastMsg?.kind === 'ask' ? 'ask_back' : lastMsg?.kind === 'answer' ? 'answer' : lastMsg?.kind === 'result' ? 'reply' : 'request')
         const resolvedRoomId = msgPayload.roomId ?? msgPayload.workMeta?.roomId ?? work.roomId
         const workApiMeta = work.apiMeta && typeof work.apiMeta === 'object' ? work.apiMeta : undefined
+        const workMeta = work.meta && typeof work.meta === 'object' ? work.meta : undefined
         const workOriginMixed = workApiMeta?.imOriginMixed === true
           || workApiMeta?.imOrigin?.mixed === true
-          || work.meta?.imOriginMixed === true
-          || work.meta?.imOrigin?.mixed === true
+          || workMeta?.imOriginMixed === true
+          || workMeta?.imOrigin?.mixed === true
           || work.imOrigin?.mixed === true
-        const workOriginExplicitNull = workApiMeta !== undefined && Object.hasOwn(workApiMeta, 'imOrigin') && workApiMeta.imOrigin === null
+        const hasApiMetaOrigin = workApiMeta !== undefined && Object.hasOwn(workApiMeta, 'imOrigin')
+        const hasMetaOrigin = workMeta !== undefined && Object.hasOwn(workMeta, 'imOrigin')
+        const workOriginExplicitNull = hasApiMetaOrigin
+          ? workApiMeta.imOrigin === null
+          : (hasMetaOrigin && workMeta.imOrigin === null)
         const workOriginAuthoritative = workOriginMixed
           ? { mixed: true }
-          : (workApiMeta !== undefined && Object.hasOwn(workApiMeta, 'imOrigin')
+          : (hasApiMetaOrigin
             ? (workApiMeta.imOrigin === null ? undefined : workApiMeta.imOrigin)
-            : work.imOrigin)
+            : (hasMetaOrigin
+              ? (workMeta.imOrigin === null ? undefined : workMeta.imOrigin)
+              : work.imOrigin))
         const resolvedImOrigin = workOriginMixed
           ? { mixed: true }
           : (workOriginExplicitNull
             ? undefined
-            : (msgPayload.imOrigin ?? msgPayload.workMeta?.imOrigin ?? workOriginAuthoritative))
+            : (work.kind !== 'foreground' && (hasApiMetaOrigin || hasMetaOrigin)
+              ? workOriginAuthoritative
+              : (msgPayload.imOrigin ?? msgPayload.workMeta?.imOrigin ?? workOriginAuthoritative)))
         const resolvedWorkRef = msgPayload.workRef ?? msgPayload.source?.workRef ?? work.workRef
         const resolvedReplyTo = msgPayload.replyTo ?? msgPayload.source?.replyTo
         const resolvedSenderName = msgPayload.senderName ?? msgPayload.source?.senderName ?? rt.botOf?.(lastMsg?.senderBotId)?.name
