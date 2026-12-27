@@ -17,7 +17,7 @@ export const SETTINGS_LOOK_CSS = `
 .bt-intent .bt-set-row,.bt-intent ${CARD}>.bt-set-row:is(:first-child,:last-child),.bt-intent ${CARD}>:is(:first-child,:last-child)>.bt-set-row{border-radius:10px}
 /* Three sizes of heading and no more: the page, a part of it, a group of rows. */
 .bt-intent ${GROUP}{margin:0;padding:0;font-size:12.5px;line-height:18px;font-weight:500;letter-spacing:.005em;color:var(--bt-ink-2)}
-.bt-intent :is(.bt-part-head,.bt-ov-head,.bt-about-ask){margin:0;padding-inline:0}
+.bt-intent :is(.bt-part-head,.bt-ov-head){margin:0;padding-inline:0}
 .bt-intent :is(.bt-set-section,.bt-app-section,.bt-plg-section){gap:4px;margin-top:0}
 .bt-intent .bt-settings-scroll{gap:28px}
 .bt-intent .bt-set-part{gap:24px}

@@ -46052,7 +46052,7 @@ body[data-ds-dark-theme] .bt-scrim{background:rgba(0,0,0,.5)}
 @keyframes bt-vt-to{to{translate:var(--bt-vt-to,0 0)}}
 .bt-settings-form{display:flex;flex-direction:column;gap:20px}
 .bt-set-section{display:flex;flex-direction:column;gap:8px}
-.bt-la-sec-head>:only-child{margin-left:auto}
+.bt-la-sec-head>:only-child:not(h3){margin-left:auto}
 .bt-set-section>h3,.bt-la-sec-head>h3{font-size:12.5px;line-height:18px;font-weight:500;letter-spacing:.005em;color:var(--bt-ink-2);margin:0;padding:0 4px}
 .bt-set-collapse{cursor:pointer}
 .bt-set-collapse-title{font-weight:500}
@@ -91374,6 +91374,7 @@ function botHint(update) {
   const checked = t("Checked {time}", { time: whenText(update.checkedAt) });
   return `${update.latest ? t("Up to date") : t("Could not check for updates.")} · ${checked}`;
 }
+var updatesSection = (Section2, rows2) => rows2.some(Boolean) ? (0, import_react81.createElement)(Section2, { key: "updates", title: t("Updates"), settingId: "about-updates" }, ...rows2) : null;
 function ownAppRow(ownApp) {
   if (ownApp === null || typeof ownApp !== "object") return null;
   const version2 = typeof ownApp.version === "string" ? ownApp.version : "";
@@ -91494,9 +91495,7 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
         stars === null ? null : (0, import_react81.createElement)("span", { className: "bt-star-count" }, starCount(stars))
       ) : null
     ),
-    (0, import_react81.createElement)(
-      Section2,
-      { key: "updates", title: t("Updates"), settingId: "about-updates" },
+    updatesSection(Section2, [
       (ownRow?.hint ?? botHint(update)) || botControl || update.available && update.notesUrl ? (0, import_react81.createElement)(Row4, { label: "DS Bot", hint: ownRow?.hint ?? botHint(update) }, botControl, update.available && update.notesUrl ? (0, import_react81.createElement)("a", linkProps(update.notesUrl), t("What's new")) : null) : null,
       ownRow !== null && Switch2 && typeof update.ownApp?.autoUpdate === "boolean" ? (0, import_react81.createElement)(
         Row4,
@@ -91520,7 +91519,7 @@ function AboutPage({ useUpdate, actions, run: run2, Section: Section2, Row: Row4
         })
       ) : null,
       dsh?.current ? (0, import_react81.createElement)(Row4, { label: "DeepSeek Harness", hint: dshHint(dsh, dshShown) }, dshControl) : null
-    ),
+    ]),
     (0, import_react81.createElement)(
       Section2,
       { key: "links" },
@@ -98732,7 +98731,7 @@ function LocalAgentsPage({ run: run2, readOnly = false }) {
     (0, import_react95.createElement)(
       "section",
       { key: "custom", className: "bt-set-section" },
-      (0, import_react95.createElement)(
+      view.custom.length === 0 && editing === "new" ? null : (0, import_react95.createElement)(
         "div",
         { className: "bt-la-sec-head" },
         view.custom.length > 0 ? (0, import_react95.createElement)("h3", null, t("Custom agents")) : null,
@@ -112788,7 +112787,7 @@ var SETTINGS_LOOK_CSS = `
 .bt-intent .bt-set-row,.bt-intent ${CARD}>.bt-set-row:is(:first-child,:last-child),.bt-intent ${CARD}>:is(:first-child,:last-child)>.bt-set-row{border-radius:10px}
 /* Three sizes of heading and no more: the page, a part of it, a group of rows. */
 .bt-intent ${GROUP}{margin:0;padding:0;font-size:12.5px;line-height:18px;font-weight:500;letter-spacing:.005em;color:var(--bt-ink-2)}
-.bt-intent :is(.bt-part-head,.bt-ov-head,.bt-about-ask){margin:0;padding-inline:0}
+.bt-intent :is(.bt-part-head,.bt-ov-head){margin:0;padding-inline:0}
 .bt-intent :is(.bt-set-section,.bt-app-section,.bt-plg-section){gap:4px;margin-top:0}
 .bt-intent .bt-settings-scroll{gap:28px}
 .bt-intent .bt-set-part{gap:24px}

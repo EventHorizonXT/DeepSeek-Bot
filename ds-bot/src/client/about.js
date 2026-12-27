@@ -32,9 +32,14 @@ function botHint(update) {
   return `${update.latest ? t('Up to date') : t('Could not check for updates.')} · ${checked}`
 }
 
+// No heading when there is nothing to update here.
+const updatesSection = (Section, rows) => rows.some(Boolean)
+  ? h(Section, { key: 'updates', title: t('Updates'), settingId: 'about-updates' }, ...rows)
+  : null
+
 // The DS Bot row in the desktop app shows the app's own update state, kept as ownApp on
 // the update value. Anything that is not a state object (DSH Desktop, DSH Web, an
-// unpackaged app) leaves the row with today's "comes with the app" text.
+// unpackaged app) has no row of its own to show.
 export function ownAppRow(ownApp) {
   if (ownApp === null || typeof ownApp !== 'object') return null
   const version = typeof ownApp.version === 'string' ? ownApp.version : ''
@@ -131,7 +136,7 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
       },
       h('span', { className: 'bt-star-main' }, h('span', { className: 'bt-star-icon' }, h(StarLineIcon)), 'Star'),
       stars === null ? null : h('span', { className: 'bt-star-count' }, starCount(stars))) : null),
-    h(Section, { key: 'updates', title: t('Updates'), settingId: 'about-updates' },
+    updatesSection(Section, [
       (ownRow?.hint ?? botHint(update)) || botControl || (update.available && update.notesUrl)
         ? h(Row, { label: 'DS Bot', hint: ownRow?.hint ?? botHint(update) }, botControl, update.available && update.notesUrl ? h('a', linkProps(update.notesUrl), t("What's new")) : null)
         : null,
@@ -154,7 +159,8 @@ export function AboutPage({ useUpdate, actions, run, Section, Row, Switch = null
               },
             }))
         : null,
-      dsh?.current ? h(Row, { label: 'DeepSeek Harness', hint: dshHint(dsh, dshShown) }, dshControl) : null),
+      dsh?.current ? h(Row, { label: 'DeepSeek Harness', hint: dshHint(dsh, dshShown) }, dshControl) : null,
+    ]),
     h(Section, { key: 'links' },
       onStartTour ? h(Row, { label: t('Settings guide'), settingId: 'settings-guide' }, h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', onClick: onStartTour }, h(CompassIcon), t('Start'))) : null,
       repo ? h(Row, { label: t('Source code'), hint: repo.replace(/^https:\/\//, '') }, h('a', linkProps(repo), h(GitHubMark), t('Open'))) : null,

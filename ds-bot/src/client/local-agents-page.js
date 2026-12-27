@@ -352,7 +352,7 @@ export function LocalAgentsPage({ run, readOnly = false }) {
           })
           : null)),
     h('section', { key: 'custom', className: 'bt-set-section' },
-      h('div', { className: 'bt-la-sec-head' },
+      view.custom.length === 0 && editing === 'new' ? null : h('div', { className: 'bt-la-sec-head' },
         view.custom.length > 0 ? h('h3', null, t('Custom agents')) : null,
         editing === 'new' ? null : h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', disabled: readOnly, 'aria-label': t('Add agent'), 'data-tour': 'la-add', onClick: () => { if (!readOnly) { setArmedRemove(null); setEditing('new') } } }, h(PlusIcon), t('Add agent'))),
       view.custom.length === 0 && editing !== 'new' ? null : h('div', { className: 'bt-set-card' },
