@@ -50,12 +50,14 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     ui.set(state => ({ ...state, details: sessionId, view: 'side', side: chatId ?? null, renaming: false, tab: null, panelYield: yieldTo(state, 'side') }))
   }
   const clearShortcutsPatch = state => (state.shortcuts ? { shortcuts: false } : {})
+  let settingsSession = 0
   // `id` opens one Bot (page 'bots') or one group chat (page 'groups').
   const openSettings = (page = 'overview', id = null, options) => {
     ui.set(state => {
       // A preview opened over About must start in the selected layout, even when
-      // the existing Settings window has already expanded to show its pages.
-      const session = (state.settings?.session ?? 0) + (options?.reopen ? 1 : 0)
+      // the existing Settings window has already expanded or is still exiting.
+      if (options?.reopen) settingsSession = Math.max(settingsSession, state.settings?.session ?? 0) + 1
+      const session = options?.reopen ? settingsSession : (state.settings?.session ?? 0)
       const settings = session ? { page, id, session } : { page, id }
       return { ...state, ...clearShortcutsPatch(state), settings, menu: null, palette: null, newChat: null }
     })

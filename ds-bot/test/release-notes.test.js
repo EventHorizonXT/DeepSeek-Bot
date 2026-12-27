@@ -2036,9 +2036,10 @@ test('ReleaseNotesDialog alpha-channel card switches channel on desktop, rolls b
   assert.ok(fallbackLink, 'fallback View releases link renders')
   assert.equal(fallbackLink.getAttribute('href'), 'https://github.com/Fei-Craft/DS-Bot/releases')
 
-  // Injected stylesheet disables transitions when body[data-bt-effects=off].
+  // Injected stylesheet disables transitions on animated card/control elements for effects=off and effects=reduced.
   const cardStyleText = [...dom.window.document.head.querySelectorAll('style')].map(s => s.textContent).join('\n')
-  assert.match(cardStyleText, /body\[data-bt-effects=off\]\s+\.bt-rn-track[\s\S]*\{transition:none\}/)
+  assert.match(cardStyleText, /body\[data-bt-effects=off\]\s+:is\(\.bt-rn-slide,\.bt-rn-nav,\.bt-rn-dot-pill,\.bt-rn-cast,\.bt-rn-shine\),body\[data-bt-effects=reduced\]\s+:is\(\.bt-rn-slide,\.bt-rn-nav,\.bt-rn-dot-pill,\.bt-rn-cast,\.bt-rn-shine\)\{transition:none\}/)
+  assert.doesNotMatch(cardStyleText, /body\[data-bt-effects=off\]\s+\.bt-rn-track/)
 }))
 
 test('createUpdateController.setOwnAppUpdateChannel updates local ownApp immediately from returned state', async () => {
@@ -2150,4 +2151,79 @@ test('a single update has no draw controls and still exposes its notes and dismi
   assert.ok(dom.window.document.querySelector('.bt-rn-link'))
   await act(async () => { dom.window.document.querySelector('.bt-rn-ok').click() })
   assert.equal(closed, 1)
+}))
+
+test('ReleaseNotesCardCarousel guards zero-size reflect rects and cleans up drags when pointerId is undefined', withDom(async ({ dom, root }) => {
+  dom.window.matchMedia = query => ({
+    matches: !String(query).includes('prefers-reduced-motion'),
+    addEventListener() {},
+    removeEventListener() {},
+  })
+  const { ReleaseNotesDialog } = loadWithRealReact(await getUiBundleCode())
+  await act(async () => {
+    root.render(React.createElement(ReleaseNotesDialog, {
+      current: '0.5.0',
+      releases: RELEASE_NOTES,
+      prefs: { settingsExpanded: false },
+      updateChannel: 'stable',
+      platform: 'desktop',
+      actions: { setPrefs: async () => {}, openSettings: () => {} },
+      onClose: () => {},
+    }))
+  })
+
+  const carousel = dom.window.document.querySelector('.bt-rn-carousel')
+  assert.ok(carousel)
+  const face = () => dom.window.document.querySelector('.bt-rn-slide[data-active="true"]').dataset.cardId
+  const fire = (type, init = {}) => {
+    const ev = new dom.window.Event(type, { bubbles: true, cancelable: true })
+    Object.assign(ev, { button: 0, isPrimary: true, clientX: 0, clientY: 0 }, init)
+    carousel.dispatchEvent(ev)
+  }
+
+  let rect = { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 }
+  let rectCalls = 0
+  carousel.getBoundingClientRect = () => { rectCalls += 1; return rect }
+  const captureCalls = []
+  carousel.hasPointerCapture = (id) => { captureCalls.push(['has', id]); return true }
+  carousel.releasePointerCapture = (id) => { captureCalls.push(['release', id]) }
+
+  // Zero-size bounding rect must not write NaN/Infinity into CSS custom properties.
+  await act(async () => { fire('pointermove', { clientX: 50, clientY: 20, pointerId: 1 }) })
+  assert.equal(rectCalls, 1)
+  assert.equal(carousel.style.getPropertyValue('--rn-x'), '')
+  assert.equal(carousel.style.getPropertyValue('--rn-y'), '')
+  assert.equal(carousel.style.getPropertyValue('--rn-drag'), '')
+  assert.equal('dragging' in carousel.dataset, false)
+
+  // Non-zero rect writes valid numbers, and pointerup with undefined pointerId still clears drag without calling capture APIs.
+  rect = { left: 0, top: 0, width: 200, height: 200, right: 200, bottom: 200 }
+  await act(async () => { fire('pointerdown', { clientX: 120, clientY: 100, pointerId: 1 }) })
+  await act(async () => { fire('pointermove', { clientX: 100, clientY: 100, pointerId: 1 }) })
+  assert.equal(carousel.style.getPropertyValue('--rn-x'), '0')
+  assert.equal(carousel.style.getPropertyValue('--rn-y'), '0')
+  assert.ok(carousel.style.getPropertyValue('--rn-drag') !== '')
+  assert.equal('dragging' in carousel.dataset, true)
+  await act(async () => { fire('pointerup', { clientX: 100, clientY: 100, pointerId: undefined }) })
+  assert.equal(carousel.style.getPropertyValue('--rn-x'), '')
+  assert.equal(carousel.style.getPropertyValue('--rn-y'), '')
+  assert.equal(carousel.style.getPropertyValue('--rn-drag'), '')
+  assert.equal('dragging' in carousel.dataset, false)
+  assert.deepEqual(captureCalls, [])
+
+  // Mismatched defined pointerIds must not clear an active drag, while a follow-up drag after cleanup still advances.
+  await act(async () => { fire('pointerdown', { clientX: 160, clientY: 100, pointerId: 2 }) })
+  await act(async () => { fire('pointermove', { clientX: 70, clientY: 100, pointerId: 2 }) })
+  await act(async () => { fire('pointerup', { clientX: 70, clientY: 100, pointerId: 3 }) })
+  assert.equal(face(), 'settings-layout')
+  assert.equal('dragging' in carousel.dataset, true)
+  await act(async () => { fire('pointerup', { clientX: 70, clientY: 100, pointerId: 2 }) })
+  assert.equal(face(), 'extensions-hub')
+  assert.deepEqual(captureCalls, [['has', 2], ['release', 2]])
+
+  // undefined pointerId on pointerdown is also cleared cleanly by a defined pointerup.
+  await act(async () => { fire('pointerdown', { clientX: 160, clientY: 100, pointerId: undefined }) })
+  await act(async () => { fire('pointerup', { clientX: 60, clientY: 100, pointerId: 4 }) })
+  assert.equal(face(), 'alpha-channel')
+  assert.equal('dragging' in carousel.dataset, false)
 }))

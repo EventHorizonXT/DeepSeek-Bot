@@ -346,6 +346,7 @@ export function ReleaseNotesCardCarousel({
     if (leaving || reducedEffects() || (drag && event.pointerId !== drag.pointerId)) return
     const node = event.currentTarget
     const box = node.getBoundingClientRect()
+    if (!(box.width > 0) || !(box.height > 0)) return
     const x = Math.max(-1, Math.min(1, 2 * (event.clientX - box.left) / box.width - 1))
     const y = Math.max(-1, Math.min(1, 2 * (event.clientY - box.top) / box.height - 1))
     node.style.setProperty('--rn-x', String(x))
@@ -362,20 +363,22 @@ export function ReleaseNotesCardCarousel({
     node.style.removeProperty('--rn-x')
     node.style.removeProperty('--rn-y')
   }
+  const matchesDrag = (drag, event) => (
+    Boolean(drag) && (drag.pointerId === undefined || event.pointerId === undefined || event.pointerId === drag.pointerId)
+  )
   const clearDrag = (event) => {
     const node = event.currentTarget
-    if (dragRef.current?.pointerId !== event.pointerId) return
+    if (!matchesDrag(dragRef.current, event)) return
     dragRef.current = null
     delete node.dataset.dragging
     node.style.removeProperty('--rn-drag')
     resetLight(node)
-    if (node.hasPointerCapture?.(event.pointerId)) node.releasePointerCapture(event.pointerId)
+    if (event.pointerId !== undefined && node.hasPointerCapture?.(event.pointerId)) node.releasePointerCapture(event.pointerId)
   }
 
   const handlePointerUp = (event) => {
     const start = dragRef.current
-    if (!start) return
-    if (start.pointerId !== undefined && event.pointerId !== undefined && event.pointerId !== start.pointerId) return
+    if (!matchesDrag(start, event)) return
     clearDrag(event)
     if (leaving || !hasMultiple) return
     const dx = event.clientX - start.x
@@ -532,7 +535,7 @@ export const RELEASE_NOTES_CARDS_CSS = `
   .bt-rn-card-seg.bt-seg button{font-size:12px}
   .bt-rn-number{font-size:11px;top:13px;left:15px}
 }
-body[data-bt-effects=off] .bt-rn-track,body[data-bt-effects=reduced] .bt-rn-slide{transition:none}
+body[data-bt-effects=off] :is(.bt-rn-slide,.bt-rn-nav,.bt-rn-dot-pill,.bt-rn-cast,.bt-rn-shine),body[data-bt-effects=reduced] :is(.bt-rn-slide,.bt-rn-nav,.bt-rn-dot-pill,.bt-rn-cast,.bt-rn-shine){transition:none}
 @media (prefers-reduced-motion:reduce){
   .bt-rn-slide,.bt-rn-nav,.bt-rn-dot-pill,.bt-rn-cast,.bt-rn-shine{transition:none}
 }
