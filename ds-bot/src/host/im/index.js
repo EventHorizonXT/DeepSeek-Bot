@@ -1506,6 +1506,8 @@ export function install(rt) {
         // Persisted apiMeta or meta explicitly clearing/replacing imOrigin on the child work
         // is authoritative over the call's creation-time `call.meta.imOrigin`.
         if (child.apiMeta !== undefined && child.apiMeta !== null && Object.hasOwn(child.apiMeta, 'imOrigin')) {
+          if (child.apiMeta.imOrigin === null) return undefined
+          if (fromChild !== undefined && direct !== undefined && !sameImOrigin(fromChild, direct)) return { mixed: true }
           return fromChild
         }
         if (child.meta !== undefined && child.meta !== null && Object.hasOwn(child.meta, 'imOrigin') && child.meta.imOrigin === null) {
@@ -2682,9 +2684,18 @@ export function install(rt) {
         return undefined
       }
       const liveRoomOrigin = originOf(roomSid)
-      if (liveRoomOrigin !== undefined) return liveRoomOrigin
       const coordRoom = coordImOriginOfRoom(entry.roomId)
       if (coordRoom?.mixed === true) return undefined
+      if (liveRoomOrigin !== undefined) {
+        const rawLive = origins.get(roomSid)
+        const memberRound = ownerSid === undefined ? undefined : memberRoundOrigins.get(ownerSid)
+        if (memberRound !== undefined && (memberRound.mixed === true || memberRound.roomId !== entry.roomId || !sameImChat(memberRound.origin, rawLive))) {
+          return undefined
+        }
+        if (coordRoom !== undefined && !sameImOrigin(coordRoom, rawLive)) return undefined
+        if (hasCoordNonImRoomWork(entry.roomId, { expectedOrigin: rawLive })) return undefined
+        return liveRoomOrigin
+      }
       const hasRoomReports = typeof rt.roomReportImOrigin === 'function'
       const liveReport = hasRoomReports ? rt.roomReportImOrigin(entry.roomId, entry.botId) : coordRoom
       if (liveReport === undefined || liveReport.mixed === true) return undefined
@@ -6929,9 +6940,9 @@ export function install(rt) {
       || mixed.has(roomSid)
       || apiOrigins.has(roomSid)
       || nonImTurn.has(roomSid)
-      || proactiveTurns.has(roomSid)
       || roomWebRounds.has(room.id)
     ) return false
+    if (proactiveTurns.has(roomSid)) return !proactiveTainted.has(roomSid)
     return hasCleanProactiveRoomReport(room.id)
   }
   const captureMemberLaunchProvenance = (sessionId) => {
@@ -7038,27 +7049,39 @@ export function install(rt) {
       const valid = saved !== undefined && saved.mixed !== true
         && originFromSaved(saved) !== undefined
         && saved.binding === `room:${room.id}`
+      const memberOwner = rt.groupOwners.get(sessionId)
+      const failRoomRestore = () => {
+        if (memberOwner !== undefined) {
+          nonImTurn.add(sessionId)
+          nonImInput.add(sessionId)
+          dropOrigin(sessionId)
+        } else {
+          roomWebRounds.add(room.id)
+          dropOrigin(roomSid)
+        }
+      }
       if (valid) {
         if (nonImTurn.has(sessionId) || nonImTurn.has(roomSid) || proactiveTurns.has(roomSid)) {
-          dropOrigin(roomSid)
+          failRoomRestore()
           return
         }
         const live = origins.get(roomSid)
-        const memberOwner = rt.groupOwners.get(sessionId)
         if (live === undefined && !mixed.has(roomSid) && !hasActiveWebWork(room, sessionId, saved, { excludeWorkIds })) {
           // Restore after restart even while sibling IM tasks run, but never reopen
           // an active round, live Web work, or a round blocked by conflicting IM claims.
           claimOrigin(roomSid, saved.connId, saved.chatKey, saved.senderId, saved.binding, { accountEpoch: saved.accountEpoch ?? 0, skipRoomActiveCheck: true })
           const restored = origins.get(roomSid)
-          if (memberOwner !== undefined && memberOwner.roomId === room.id && restored !== undefined) {
+          if (restored === undefined || mixed.has(roomSid) || !sameImChat(restored, saved)) {
+            failRoomRestore()
+          } else if (memberOwner !== undefined && memberOwner.roomId === room.id) {
             memberRoundOrigins.set(sessionId, { roomId: room.id, origin: { ...restored } })
             recordHandoffProvenance(sessionId, { kind: 'room-im', roomId: room.id, origin: { ...restored } })
           }
         } else if (live === undefined || !sameImChat(live, saved)) {
           // Either active non-IM/conflicting room work blocked restoration while `live` was
           // unset (or `roomSid` was already mixed), or a different IM chat currently owns
-          // the room; drop/taint so neither side leaks into the other's report or replies.
-          dropOrigin(roomSid)
+          // the room; drop/taint both member and room so neither side leaks.
+          failRoomRestore()
         } else if (memberOwner !== undefined && memberOwner.roomId === room.id) {
           memberRoundOrigins.set(sessionId, { roomId: room.id, origin: { ...live } })
           recordHandoffProvenance(sessionId, { kind: 'room-im', roomId: room.id, origin: { ...live } })
@@ -7069,7 +7092,6 @@ export function install(rt) {
         // without a `room:<id>` binding. Preserve the active room round iff the return carries
         // matching clean `room-report` origin or matching same-round `memberProvenance`; stale,
         // Web, mixed, or cross-chat returns still fall through to fail-closed taint below.
-        const memberOwner = rt.groupOwners.get(sessionId)
         if (
           memberOwner !== undefined
           && memberOwner.roomId === room.id
@@ -7133,12 +7155,20 @@ export function install(rt) {
         const hadActiveWeb = dropWhenUnsaved && hasActiveWebWork(room, sessionId, undefined, { excludeWorkIds })
         const taintedRoomWork = taintCoordForRoom(room.id, undefined)
         if (!hadOrigin) nonImTurn.add(sessionId)
-        if (memberOwner !== undefined) recordHandoffProvenance(sessionId, { mixed: true })
+        if (memberOwner !== undefined) {
+          memberRoundOrigins.set(sessionId, { mixed: true })
+          recordHandoffProvenance(sessionId, { mixed: true })
+        }
         roomWebRounds.add(room.id)
         proactiveTurns.delete(roomSid)
         proactiveTainted.add(roomSid)
         if (saved !== undefined || hadOrigin || hadProactive || hadActiveWeb || taintedRoomWork) {
-          dropOrigin(roomSid)
+          if (memberOwner !== undefined) {
+            nonImInput.add(sessionId)
+            dropOrigin(sessionId)
+          } else {
+            dropOrigin(roomSid)
+          }
         }
       }
       return
@@ -7672,7 +7702,7 @@ export function install(rt) {
                 const roomOrigin = origins.get(memberRoomSid)
                 const round = memberRoundOrigins.get(session.id)
                 const clean = !nonImTurn.has(session.id) && !nonImInput.has(session.id)
-                  && (round === undefined || (round.mixed !== true && round.roomId === memberRoom.id && sameImChat(round.origin, roomOrigin)))
+                  && (round === undefined || (round.mixed !== true && round.roomId === memberRoom.id && sameImOrigin(round.origin, roomOrigin)))
                 memberRoundOrigins.set(session.id, clean ? { roomId: memberRoom.id, origin: { ...roomOrigin } } : { mixed: true })
                 recordHandoffProvenance(session.id, clean ? { kind: 'room-im', roomId: memberRoom.id, origin: { ...roomOrigin } } : { mixed: true })
               } else {

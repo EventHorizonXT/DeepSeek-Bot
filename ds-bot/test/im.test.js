@@ -11158,3 +11158,94 @@ test('R23: cross-room dedup merge taints existing IM work, running-round postToR
   assert.equal(s.agentOf('a').lastFollowup.source.imOrigin?.mixed, true, 'R25: explicit imOrigin: null on IM-origin work must escalate to { mixed: true }')
   s.rt.coordDb.settleWork({ workId: wExplicitNullConflict.workId, outcome: 'done', force: true, summary: 'done', notifyParents: false })
 })
+
+test('R26: restoreSavedOrigin taints member provenance and roomWebRounds on conflict, and approvalOrigin verifies coordDb taint before liveRoomOrigin (#1836, #1894)', async (t) => {
+  const seed = TEAM()
+  seed.rooms.r1.sessions = { a: 'ga', b: 'gb' }
+  const s = await start({ seed })
+  t.after(s.stop)
+  const { one } = await pairedConn(s)
+  one.chats.g1 = { kind: 'group', title: 'Ops IM', target: { roomId: 'r1' }, at: 1 }
+  one.chats.g2 = { kind: 'group', title: 'Other IM', target: { roomId: 'r1' }, at: 2 }
+  await s.rt.save()
+  const room = s.rt.roomOf('r1')
+  const roomSid = s.rt.sessionOfRoom(room)
+  const g1Origin = { connId: one.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' }
+
+  // 1) R26 Neon P1: When a late cross-channel IM return (`g1`) hits a group member (`ga`) running
+  //    a `g2` round, `restoreSavedOrigin` must taint BOTH `ga` (`memberRoundOrigins`, `mixed`,
+  //    `nonImTurn`, `handoffSourceProvenance`) AND `roomWebRounds`, so a new `g2` message arriving
+  //    while `ga` is still mid-turn CANNOT re-claim `g2` and leak `g1`'s data into `g2`!
+  const g2Chat = { key: 'g2', kind: 'group', title: 'Other IM' }
+  await gm(s, 'u1', 'g2 opens round in r1', { chat: g2Chat })
+  const g2Req1 = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 260 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g2Req1 }, content: [{ type: 'text', text: 'g2 opens round in r1' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g2', 'R26: g2 must cleanly claim r1 initially')
+  s.emitEvent('ga', 'turn/start', { turn: 260 })
+  s.emitEvent('ga', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'room', roomId: 'r1' }, content: [{ type: 'text', text: 'g2 invited Chief' }] })
+  // Room relay turn ends while member 'ga' continues running.
+  s.emitEvent(roomSid, 'turn/end', { turn: 260, reason: { kind: 'completed' } })
+  // Late task-report from g1 (also bound to room:r1) lands on running member 'ga' -> conflict!
+  s.rt.rememberImReplyOrigin('rep-r26-late-g1', g1Origin)
+  s.emitEvent('ga', 'user/message', {
+    source: { kind: 'bot', form: 'relay', role: 'report', replyTo: 'rep-r26-late-g1', imOrigin: g1Origin },
+    content: [{ type: 'text', text: 'Confidential g1 report' }],
+  })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'R26: conflicting g1 report must drop g2 room origin')
+  // While contaminated 'ga' is STILL mid-turn, g2 sends a new message -> must NOT re-claim g2!
+  await gm(s, 'u1', 'g2 follow-up while contaminated ga is running', { chat: g2Chat })
+  const g2Req2 = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 261 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g2Req2 }, content: [{ type: 'text', text: 'g2 follow-up' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'R26: g2 must NOT re-claim roomSid while contaminated member ga is still mid-turn')
+  s.fake.sent.length = 0
+  s.rt.logRoom(room, { who: 'Chief', botId: 'a', text: 'R26 leaked g1 secret' })
+  await s.flush()
+  assert.deepEqual(s.fake.sent, [], 'R26: contaminated member reply must never leak to g2')
+  s.emitEvent('ga', 'turn/end', { turn: 260, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 261, reason: { kind: 'completed' } })
+})
+
+test('R26b: approvalOrigin verifies coordDb room taint before returning liveRoomOrigin (#1836, #1894)', async (t) => {
+  const seed = TEAM()
+  seed.rooms.r1.sessions = { a: 'ga', b: 'gb' }
+  const s = await start({ seed })
+  t.after(s.stop)
+  const { one } = await pairedConn(s)
+  one.chats.g1 = { kind: 'group', title: 'Ops IM', target: { roomId: 'r1' }, at: 1 }
+  await s.rt.save()
+  const room = s.rt.roomOf('r1')
+  const roomSid = s.rt.sessionOfRoom(room)
+  const g1Origin = { connId: one.id, chatKey: 'g1', senderId: 'u1', binding: 'room:r1' }
+
+  await gm(s, 'u1', 'clean g1 turn before coordDb room_work taint')
+  const g1Req26 = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 262 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1Req26 }, content: [{ type: 'text', text: 'clean g1 turn' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1')
+  s.rt.coordDb.createWork({
+    workId: 'rw-r26-mixed-live',
+    botId: 'a',
+    kind: 'room_work',
+    logicalAddress: 'room:r1:a',
+    status: 'running',
+    priority: 'background',
+    roomId: 'r1',
+    originKind: 'group',
+    imOrigin: g1Origin,
+    meta: { kind: 'room_call', roomId: 'r1', imOrigin: g1Origin },
+  })
+  s.rt.mergeWorkImOrigin('rw-r26-mixed-live', undefined)
+  s.fake.sent.length = 0
+  const mixedLiveApp = s.fireApprovals(
+    { agent: s.agentOf('ga'), toolName: 'bash', callId: 'r26-mixed-live', reason: 'R26_MIXED_LIVE_APP', signal: new AbortController().signal },
+    () => new Promise(() => {}),
+  )
+  await s.flush()
+  assert.equal(s.fake.sent.some(m => m.text.includes('R26_MIXED_LIVE_APP')), false, 'R26: approvalOrigin must not forward to liveRoomOrigin when coordDb room_work is mixed')
+  for (const entry of s.rt.approvalsView()) s.rt.answerApproval(entry.id, 'reject')
+  await mixedLiveApp
+  s.rt.coordDb.settleWork({ workId: 'rw-r26-mixed-live', outcome: 'stopped', force: true, summary: 'cleanup', notifyParents: false })
+  s.emitEvent(roomSid, 'turn/end', { turn: 262, reason: { kind: 'completed' } })
+})
