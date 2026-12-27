@@ -10222,4 +10222,47 @@ test('P1-05 R11: extractCallImOrigin honors persisted childWork apiMeta taint, r
   s.emitEvent('ga', 'turn/end', { turn: 208, reason: { kind: 'completed' } })
   s.emitEvent(roomSid, 'turn/end', { turn: 207, reason: { kind: 'completed' } })
   clearMockRoomQueue()
+
+  // 6) R13 P1 (Neon & Helium):
+  //    (a) Dropping origin on a group member (unknown/stale im: request) cascades to drop roomSid origin.
+  //    (b) Non-IM direct input on `ga-old` persists taintedHandoffSources across `ga-old`'s `turn/end`
+  //        so a delayed `role: 'handoff'` referencing `ga-old` during a fresh IM round fails closed,
+  //        and unknown `handoffFrom` (absent from pastOwners/groupOwners) also fails closed.
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  await gm(s, 'u1', 'g1 before unknown member im rpc')
+  const g1BeforeUnknown = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 209 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1BeforeUnknown }, content: [{ type: 'text', text: 'g1 before unknown member im rpc' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1')
+  s.emitEvent('ga', 'turn/start', { turn: 209 })
+  s.emitEvent('ga', 'user/message', { source: { kind: 'user', rpcId: 'im:fake:unknown-r13' }, content: [{ type: 'text', text: 'stale card answer' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'dropOrigin on group member must cascade to drop roomSid IM origin')
+  s.emitEvent('ga', 'turn/end', { turn: 209, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 209, reason: { kind: 'completed' } })
+
+  // Handoff from unknown `handoffFrom` and from a member that took non-IM input before turn/end:
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  s.rt.pastOwners.set('ga-tainted-old', { botId: 'a', roomId: 'r1' })
+  s.rt.groupOwners.set('ga-tainted-old', { botId: 'a', roomId: 'r1' })
+  s.emitEvent('ga-tainted-old', 'turn/start', { turn: 210 })
+  s.emitEvent('ga-tainted-old', 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'Direct Web input on old part' }] })
+  s.emitEvent('ga-tainted-old', 'turn/end', { turn: 210, reason: { kind: 'completed' } })
+  s.rt.groupOwners.delete('ga-tainted-old')
+  // Now start a clean IM round on roomSid and deliver a delayed handoff from ga-tainted-old:
+  s.rt.clearImOrigin(roomSid)
+  clearMockRoomQueue()
+  await gm(s, 'u1', 'g1 before delayed tainted handoff')
+  const g1BeforeHandoff = s.prompts.at(-1).requestId
+  s.emitEvent(roomSid, 'turn/start', { turn: 211 })
+  s.emitEvent(roomSid, 'user/message', { source: { kind: 'user', rpcId: g1BeforeHandoff }, content: [{ type: 'text', text: 'g1 before delayed tainted handoff' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid)?.chatKey, 'g1')
+  s.emitEvent('ga', 'turn/start', { turn: 211 })
+  s.emitEvent('ga', 'user/message', { source: { kind: 'bot', form: 'relay', role: 'handoff', handoff: true, handoffFrom: 'ga-tainted-old', roomId: 'r1' }, content: [{ type: 'text', text: 'Delayed handoff from tainted part' }] })
+  assert.equal(s.rt.captureImOrigin(roomSid), undefined, 'delayed handoff from non-IM-tainted member must fail closed even after fromSid turn/end')
+  s.emitEvent('ga', 'turn/end', { turn: 211, reason: { kind: 'completed' } })
+  s.emitEvent(roomSid, 'turn/end', { turn: 211, reason: { kind: 'completed' } })
+  s.rt.pastOwners.delete('ga-tainted-old')
+  clearMockRoomQueue()
 })
