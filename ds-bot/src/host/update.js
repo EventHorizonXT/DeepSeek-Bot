@@ -431,8 +431,8 @@ export function install(rt) {
     name: status.name, current: status.current, latest: status.latest, source: status.source, notesUrl: status.notesUrl,
     repoUrl: repoUrl(), enabled, channel,
     checkedAt: status.checkedAt, phase: status.phase, installed: status.installed, error: status.error,
-    ...(status.action === 'rollback' ? { action: 'rollback' } : {}),
-    ...(status.action === 'rollback' && status.targetVersion ? { targetVersion: status.targetVersion } : {}),
+    action: status.action === 'rollback' ? 'rollback' : null,
+    targetVersion: status.action === 'rollback' && status.targetVersion ? status.targetVersion : null,
     available: status.phase !== 'installed' && status.phase !== 'updated' && target !== null && status.latest !== null && isEligiblePluginUpdate(status.latest, status.current, channel),
   })
 

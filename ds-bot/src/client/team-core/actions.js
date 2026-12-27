@@ -904,7 +904,10 @@ export function createUpdateController({
 }) {
   const mergeUpdate = (value) => {
     if (!value || typeof value !== 'object') return
-    update.set(previous => ({ ...previous, ...value, app: previous.app, ownApp: previous.ownApp }))
+    update.set((previous) => {
+      const { action: _action, targetVersion: _targetVersion, ...rest } = previous
+      return { ...rest, ...value, app: previous.app, ownApp: previous.ownApp }
+    })
   }
   let wakeUpdate = () => {}
   let scheduleUpdate = () => {}

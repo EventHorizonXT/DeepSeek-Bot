@@ -1738,6 +1738,11 @@ function UpdateButton({ useUpdate, actions }) {
     setError('')
     void actions.installUpdate().catch(failure => setError(hostText(failure?.message ?? String(failure))))
   }
+  const startRollback = () => {
+    if (!update?.targetVersion || typeof actions.rollbackUpdate !== 'function') return
+    setError('')
+    void actions.rollbackUpdate(update.targetVersion).catch(failure => setError(hostText(failure?.message ?? String(failure))))
+  }
   const startDsh = () => {
     setDshError('')
     void actions.installDshUpdate().catch(failure => setDshError(hostText(failure?.message ?? String(failure))))
@@ -1773,9 +1778,20 @@ function UpdateButton({ useUpdate, actions }) {
         message ? h('div', { className: 'bt-update-error', role: 'alert' }, isRollback ? t('The rollback did not finish: {reason}', { reason: message }) : t('The update did not finish: {reason}', { reason: message })) : null,
         h('div', { className: 'bt-update-actions' },
           update.notesUrl ? h('a', { className: 'bt-update-notes', href: update.notesUrl, target: '_blank', rel: 'noopener noreferrer' }, t("What's new")) : null,
-          phase === 'installed' || phase === 'updated' || (isRollback && phase === 'failed' && !update.available) ? null : h('button', {
-            type: 'button', className: 'bt-update-go', disabled: phase === 'installing', onClick: start,
-          }, phase === 'installing' ? (isRollback ? t('Rolling back…') : t('Updating…')) : phase === 'failed' && !isRollback ? t('Try again') : t('Update')))) : null,
+          phase === 'installed' || phase === 'updated'
+            ? null
+            : isRollback && phase === 'failed'
+              ? (update.targetVersion && typeof actions.rollbackUpdate === 'function'
+                  ? h('button', { type: 'button', className: 'bt-update-go', onClick: startRollback }, t('Try again'))
+                  : null)
+              : h('button', {
+                  type: 'button', className: 'bt-update-go', disabled: phase === 'installing', onClick: start,
+                }, phase === 'installing' ? (isRollback ? t('Rolling back…') : t('Updating…')) : phase === 'failed' ? t('Try again') : t('Update')))) : null,
+      isRollback && phase === 'failed' && update?.available && update?.latest ? h('div', { className: 'bt-update-dsh' },
+        h('div', { className: 'bt-update-title' }, t('DS Bot {version}', { version: update.latest })),
+        h('div', { className: 'bt-update-text' }, t('You have {version}.', { version: update.current })),
+        h('div', { className: 'bt-update-actions' },
+          h('button', { type: 'button', className: 'bt-update-go', onClick: start }, t('Update')))) : null,
       dshRow ? h('div', { className: 'bt-update-dsh' },
         h('div', { className: 'bt-update-title' }, t('DSH {version}', { version: dsh.verified })),
         h('div', { className: 'bt-update-text' }, dshText),

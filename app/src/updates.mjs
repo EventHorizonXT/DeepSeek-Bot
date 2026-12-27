@@ -1154,6 +1154,7 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
       pinnedRollbackTarget = null
       updater.allowDowngrade = false
       if (!rollbackPinnedChecking) updater.autoDownload = auto
+      if (readyDownload.hasEligible()) readyDownload.finishUpgrade()
       syncQuitInstall()
       log.error(`DS Bot: rollback to ${failedVersion} failed: ${error instanceof Error ? error.message : String(error)}`)
       set({ phase: 'failed', action: 'rollback', version: failedVersion })
@@ -1174,7 +1175,7 @@ export function watchUpdates({ updater, current, beforeInstall, onBeforeRollback
       updater.allowDowngrade = false
       if (!rollbackPinnedChecking) updater.autoDownload = auto
       syncQuitInstall()
-      set({ phase: 'idle' })
+      if (!restoreReadyUpdate()) set({ phase: 'idle' })
       return
     }
     recoverFailedDownload(holder.state())

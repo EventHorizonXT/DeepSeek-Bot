@@ -1754,8 +1754,8 @@ test('plugin version rollback lists older versions from registry/git and install
     assert.equal(checked.available, true)
     assert.equal(checked.latest, '9.0.0')
     assert.equal(checked.installed, null)
-    assert.equal(checked.action, undefined)
-    assert.equal(checked.targetVersion, undefined)
+    assert.equal(checked.action, null)
+    assert.equal(checked.targetVersion, null)
   } finally {
     rmSync(restartHome, { recursive: true, force: true, maxRetries: 5 })
   }

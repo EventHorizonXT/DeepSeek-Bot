@@ -42285,7 +42285,10 @@ function createUpdateController({
 }) {
   const mergeUpdate = (value) => {
     if (!value || typeof value !== "object") return;
-    update.set((previous) => ({ ...previous, ...value, app: previous.app, ownApp: previous.ownApp }));
+    update.set((previous) => {
+      const { action: _action, targetVersion: _targetVersion, ...rest } = previous;
+      return { ...rest, ...value, app: previous.app, ownApp: previous.ownApp };
+    });
   };
   let wakeUpdate = () => {
   };
@@ -89345,6 +89348,11 @@ function UpdateButton({ useUpdate, actions }) {
     setError("");
     void actions.installUpdate().catch((failure) => setError(hostText(failure?.message ?? String(failure))));
   };
+  const startRollback = () => {
+    if (!update?.targetVersion || typeof actions.rollbackUpdate !== "function") return;
+    setError("");
+    void actions.rollbackUpdate(update.targetVersion).catch((failure) => setError(hostText(failure?.message ?? String(failure))));
+  };
   const startDsh = () => {
     setDshError("");
     void actions.installDshUpdate().catch((failure) => setDshError(hostText(failure?.message ?? String(failure))));
@@ -89382,12 +89390,23 @@ function UpdateButton({ useUpdate, actions }) {
           "div",
           { className: "bt-update-actions" },
           update.notesUrl ? (0, import_react76.createElement)("a", { className: "bt-update-notes", href: update.notesUrl, target: "_blank", rel: "noopener noreferrer" }, t("What's new")) : null,
-          phase === "installed" || phase === "updated" || isRollback && phase === "failed" && !update.available ? null : (0, import_react76.createElement)("button", {
+          phase === "installed" || phase === "updated" ? null : isRollback && phase === "failed" ? update.targetVersion && typeof actions.rollbackUpdate === "function" ? (0, import_react76.createElement)("button", { type: "button", className: "bt-update-go", onClick: startRollback }, t("Try again")) : null : (0, import_react76.createElement)("button", {
             type: "button",
             className: "bt-update-go",
             disabled: phase === "installing",
             onClick: start
-          }, phase === "installing" ? isRollback ? t("Rolling back…") : t("Updating…") : phase === "failed" && !isRollback ? t("Try again") : t("Update"))
+          }, phase === "installing" ? isRollback ? t("Rolling back…") : t("Updating…") : phase === "failed" ? t("Try again") : t("Update"))
+        )
+      ) : null,
+      isRollback && phase === "failed" && update?.available && update?.latest ? (0, import_react76.createElement)(
+        "div",
+        { className: "bt-update-dsh" },
+        (0, import_react76.createElement)("div", { className: "bt-update-title" }, t("DS Bot {version}", { version: update.latest })),
+        (0, import_react76.createElement)("div", { className: "bt-update-text" }, t("You have {version}.", { version: update.current })),
+        (0, import_react76.createElement)(
+          "div",
+          { className: "bt-update-actions" },
+          (0, import_react76.createElement)("button", { type: "button", className: "bt-update-go", onClick: start }, t("Update"))
         )
       ) : null,
       dshRow ? (0, import_react76.createElement)(

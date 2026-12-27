@@ -3023,16 +3023,20 @@ describe('version rollback', () => {
     assert.equal(updates.state().action, undefined)
     assert.equal(updater.autoInstallOnAppQuit, true)
 
-    // 2. Start rollback, then fail download -> shows rollback failed, and next check restores 0.5.1 (never 'current').
+    // 2. Start rollback, emit 'error' before rejecting (as mac-updater does) -> shows rollback failed,
+    //    clears readyDownload.upgrading immediately, and next check restores 0.5.1 (never 'current').
     rejectRollback = null
     updates.rollback('0.4.15')
     for (let i = 0; i < 20 && rejectRollback === null; i += 1) await sleep(5)
     assert.ok(rejectRollback !== null)
-    rejectRollback(new Error('network reset'))
+    const err = new Error('network reset')
+    updater.emit('error', err)
+    rejectRollback(err)
     await sleep(15)
     assert.equal(updates.state().phase, 'failed')
     assert.equal(updates.state().action, 'rollback')
     assert.equal(updates.state().version, '0.4.15')
+    assert.equal(updater.autoInstallOnAppQuit, true)
 
     updates.check()
     await updates.latest()
